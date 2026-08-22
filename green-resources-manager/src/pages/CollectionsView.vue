@@ -6,7 +6,7 @@
 
     <div class="collections-body">
       <div v-if="collections.length === 0" class="placeholder">
-        <div class="icon">🗂️</div>
+        <div class="icon"><AppIcon name="folder" decorative size="48" /></div>
         <h3>{{ $t('collections.noCollections') }}</h3>
         <p>{{ $t('collections.createFirst') }}</p>
       </div>
@@ -28,7 +28,7 @@
       <div class="modal-content" @click.stop>
         <div class="modal-header">
           <h3>{{ $t('collections.addCollection') }}</h3>
-          <button class="btn-close" @click="closeAddCollectionDialog">✕</button>
+          <button class="btn-close" :aria-label="$t('common.close')" @click="closeAddCollectionDialog"><AppIcon name="close" decorative size="14" /></button>
         </div>
         <div class="modal-body">
           <form @submit.prevent="addCollection">
@@ -104,10 +104,11 @@ import VideoManager from '../utils/VideoManager.ts'
 import saveManager from '../utils/SaveManager.ts'
 import FormField from '../components/FormField.vue'
 import VideoSelector from './video/VideoSelector.vue'
+import AppIcon from '../components/common/AppIcon.vue'
 
 export default {
   name: 'CollectionsView',
-  components: { FormField, VideoSelector },
+  components: { FormField, VideoSelector, AppIcon },
   data() {
     return {
       videoManager: null,

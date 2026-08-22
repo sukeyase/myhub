@@ -3,6 +3,13 @@
 
 // 1. 基础层 - 变量和重置
 @import './styles/base/variables.css';
+// 第 21 阶段令牌层：新令牌 + 旧名别名（在 variables.css 之后导入以接管别名）
+@import './styles/base/tokens.css';
+// 第 21 阶段主题覆盖层（在 tokens.css 之后导入以覆盖令牌）
+@import './styles/themes/dark.css';
+@import './styles/themes/legacy.css';
+@import './styles/themes/custom.css';
+@import './styles/themes/abd.css';
 @import './styles/base/reset';
 
 // 2. 布局层 - 页面布局样式
@@ -17,6 +24,8 @@
 @import './styles/components/grid';
 @import './styles/components/drag-drop';
 @import './styles/components/audio-player';
+// 第 21 阶段 Fix1：批量导入覆盖层共享样式（App.vue 与 BatchImportDialog 共同命中）
+@import './styles/components/batch-import-overlay';
 
 // 4. 工具类层 - 实用工具
 @import './styles/utilities/spacing';

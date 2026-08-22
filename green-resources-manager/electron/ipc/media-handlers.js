@@ -16,6 +16,7 @@
  */
 
 const fs = require('fs')
+const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 const { spawn } = require('child_process')
 const { shell } = require('electron')
@@ -28,7 +29,7 @@ const { shell } = require('electron')
  */
 function registerIpcHandlers(ipcMain, shell, pathUtils) {
   // 打开文件夹
-  ipcMain.handle('open-folder', async (event, folderPath) => {
+  secureHandle(ipcMain, 'open-folder', async (event, folderPath) => {
     try {
       // 处理空路径或无效路径
       if (!folderPath || folderPath.trim() === '' || folderPath === '.') {
@@ -85,7 +86,7 @@ function registerIpcHandlers(ipcMain, shell, pathUtils) {
   })
 
   // 重命名文件夹
-  ipcMain.handle('rename-folder', async (event, oldPath, newPath) => {
+  secureHandle(ipcMain, 'rename-folder', async (event, oldPath, newPath) => {
     try {
       if (!oldPath || !newPath || oldPath.trim() === '' || newPath.trim() === '') {
         return { success: false, error: '无效的文件夹路径' }
@@ -129,7 +130,7 @@ function registerIpcHandlers(ipcMain, shell, pathUtils) {
   })
 
   // 专门用于读取伪装图片的 API
-  ipcMain.handle('read-disguise-images', async () => {
+  secureHandle(ipcMain, 'read-disguise-images', async () => {
     try {
 
 

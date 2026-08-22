@@ -8,7 +8,7 @@
           <div class="reader-footer">
             <div class="reader-navigation">
               <button class="btn-prev" @click="prevPage" :disabled="!canGoPrevious">
-                <span class="btn-icon">←</span>
+                <AppIcon name="chevron-left" decorative size="14" />
                 上一页
               </button>
               <div class="progress-section">
@@ -29,7 +29,7 @@
               </div>
               <button class="btn-next" @click="nextPage" :disabled="!canGoNext">
                 下一页
-                <span class="btn-icon">→</span>
+                <AppIcon name="chevron-right" decorative size="14" />
               </button>
             </div>
           </div>
@@ -53,11 +53,13 @@
 </template>
 <script>
 import MenuBar from './MenuBar.vue'
+import AppIcon from '../common/AppIcon.vue'
 import ePub from 'epubjs'
 
 export default {
     components:{
-        MenuBar
+        MenuBar,
+        AppIcon
     },
     props: {
         filePath: {
@@ -422,10 +424,6 @@ export default {
 }
 
 /* Icon样式 */
-.icon-bright::before {
-  content: "☀";
-}
-
 [class^="icon-"], [class*=" icon-"] {
   display: inline-block;
   font-style: normal;

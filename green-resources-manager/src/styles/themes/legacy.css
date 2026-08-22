@@ -1,0 +1,166 @@
+/* ============================================================================
+   内置遗留命名主题迁移（Round 1 骨架）
+   ----------------------------------------------------------------------------
+   ukiyoe / chinese / forest / ocean / light / cream：把 variables.css 中
+   [data-theme="..."] 块的既有值原样迁移为新令牌（值为中性候选，保持原视觉）。
+   旧名别名自动跟随；未迁移的旧变量（--sidebar-*、--shadow-* 色值等）由
+   variables.css 的对应块继续生效。
+   ============================================================================ */
+
+[data-theme="ukiyoe"] {
+  --bg-page: #f5f1e8;
+  --bg-card: #fff8f0;
+  --bg-popover: #f0e6d2;
+  --text-primary: #2c1810;
+  --text-secondary: #5d4037;
+  --text-tertiary: #8d6e63;
+  --border-color: #d7ccc8;
+  --color-accent: #d32f2f;
+  --color-accent-hover: #b71c1c;
+  --color-accent-soft: rgba(211, 47, 47, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+}
+
+[data-theme="chinese"] {
+  --bg-page: #f6f3ef;
+  --bg-card: #e7e2dc;
+  --bg-popover: #cbb7a2;
+  --text-primary: #4a3c39;
+  --text-secondary: #6c7a7c;
+  --text-tertiary: #b8745f;
+  --border-color: #cbb7a2;
+  --color-accent: #c6493a;
+  --color-accent-hover: #8c3b2a;
+  --color-accent-soft: rgba(198, 73, 58, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+}
+
+[data-theme="forest"] {
+  --bg-page: #f1f8e9;
+  --bg-card: #e8f5e8;
+  --bg-popover: #dcedc8;
+  --text-primary: #1b5e20;
+  --text-secondary: #2e7d32;
+  --text-tertiary: #4caf50;
+  --border-color: #c8e6c9;
+  --color-accent: #4caf50;
+  --color-accent-hover: #388e3c;
+  --color-accent-soft: rgba(76, 175, 80, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+}
+
+[data-theme="ocean"] {
+  --bg-page: #e3f2fd;
+  --bg-card: #e1f5fe;
+  --bg-popover: #b3e5fc;
+  --text-primary: #0d47a1;
+  --text-secondary: #1565c0;
+  --text-tertiary: #1976d2;
+  --border-color: #90caf9;
+  --color-accent: #2196f3;
+  --color-accent-hover: #1976d2;
+  --color-accent-soft: rgba(33, 150, 243, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+}
+
+/* 仓鼠娘主题（原 [data-theme="light"]，迁移为令牌覆盖，值保持原样） */
+[data-theme="light"] {
+  --bg-page: #fffcf7;
+  --bg-card: #ffffff;
+  --bg-popover: #ffefc4;
+  --text-primary: #2e140c;
+  --text-secondary: #8d6e63;
+  --text-tertiary: #a1887f;
+  --border-color: #ffcc80;
+  --color-accent: #f2ab39;
+  --color-accent-hover: #d4912b;
+  --color-accent-soft: rgba(242, 171, 57, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+}
+
+/* 奶油冰淇淋主题 */
+[data-theme="cream"] {
+  --bg-page: #f7f6f5;
+  --bg-card: #ffffff;
+  --bg-popover: #f0dfea;
+  --text-primary: #5d5063;
+  --text-secondary: #8b7d94;
+  --text-tertiary: #a495ae;
+  --border-color: #ddd1e9;
+  --color-accent: #eabcdd;
+  --color-accent-hover: #d8a9cc;
+  --color-accent-soft: rgba(234, 188, 221, 0.2);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+}

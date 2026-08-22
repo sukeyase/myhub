@@ -2,27 +2,30 @@
   <div v-if="visible" class="detail-overlay" @mousedown="handleOverlayMouseDown">
     <div class="detail-content" @mousedown.stop>
       <div class="detail-header">
-        <button 
-          class="detail-favorite" 
-          :class="{ 'favorited': item?.isFavorite?.value ?? item?.isFavorite }"
+        <button
+          v-if="favoriteAllowed"
+          class="detail-favorite"
+          :class="{ 'favorited': itemFavorited }"
           @click="handleFavoriteClick"
-          :title="(item?.isFavorite?.value ?? item?.isFavorite) ? '取消收藏' : '收藏'"
+          :title="itemFavorited ? '取消收藏' : '收藏'"
+          :aria-label="itemFavorited ? '取消收藏' : '收藏'"
         >
-          {{ (item?.isFavorite?.value ?? item?.isFavorite) ? '⭐' : '☆' }}
+          <AppIcon :name="itemFavorited ? 'star-filled' : 'star-outline'" decorative size="20" />
         </button>
-        <button class="detail-close" @click="close">✕</button>
+        <button class="detail-close" @click="close" aria-label="关闭"><AppIcon name="close" decorative size="18" /></button>
       </div>
       <div class="detail-body" v-if="item">
         <div class="detail-left">
           <div class="detail-image">
-            <img 
-              :src="resolveImage((item.coverPath?.value ?? item.coverPath) || (item.image?.value ?? item.image) || (item.cover?.value ?? item.cover) || (item.thumbnail?.value ?? item.thumbnail) || (item.favicon?.value ?? item.favicon))" 
+            <img
+              :key="detailImageKey()"
+              :src="resolveImage((item.coverPath?.value ?? item.coverPath) || (item.image?.value ?? item.image) || (item.cover?.value ?? item.cover) || (item.thumbnail?.value ?? item.thumbnail) || (item.favicon?.value ?? item.favicon))"
               :alt="item.name?.value ?? item.name"
               @error="handleImageError"
             >
             <!-- 文件不存在错误图标 -->
             <div v-if="showFileError" class="file-error-icon" title="本地文件不存在">
-              ⚠️
+              <AppIcon name="warning" decorative size="16" />
             </div>
           </div>
           
@@ -66,11 +69,20 @@
           <div class="detail-tags" v-if="(item.tags?.value ?? item.tags) && (item.tags?.value ?? item.tags).length > 0">
             <h4 class="tags-title">{{ tagsTitle }}</h4>
             <div class="tags-container">
-              <fun-tag 
-                v-for="tag in (item.tags?.value ?? item.tags)" 
-                :key="tag" 
-                :text="tag"
-              />
+              <!-- Phase 14 裁决 D6：详情面板 tag 可点击（键盘可达），进入 Tag 查询路由契约 -->
+              <span
+                v-for="tag in (item.tags?.value ?? item.tags)"
+                :key="tag"
+                class="detail-tag-clickable"
+                role="button"
+                tabindex="0"
+                :aria-label="tagAriaLabel(tag)"
+                @click="$emit('tag-click', tag)"
+                @keydown.enter.prevent="$emit('tag-click', tag)"
+                @keydown.space.prevent="$emit('tag-click', tag)"
+              >
+                <fun-tag :text="tag" />
+              </span>
             </div>
           </div>
           
@@ -92,25 +104,24 @@
               v-for="action in computedActions" 
               :key="action.key"
               :class="action.class"
-              @click="(e) => {
-                console.log('📋 [DetailPanel] 按钮被点击:', {
-                  actionKey: action.key,
-                  actionLabel: action.label,
-                  event: e,
-                  target: e.target,
-                  currentTarget: e.currentTarget,
-                  timestamp: new Date().toISOString()
-                })
-                handleAction(action.key)
-              }"
+              @click="handleAction(action.key)"
             >
-              <span class="btn-icon">{{ action.icon }}</span>
+              <span class="btn-icon"><AppIcon :name="resolveIconKey(action.icon)" decorative size="16" /></span>
               {{ action.label }}
             </button>
           </div>
         </div>
       </div>
       
+      <!-- Phase 16: 所属媒体组 -->
+      <div v-if="groupData" class="detail-group-section">
+        <h4 class="group-section-title"><AppIcon name="link" decorative size="14" /> {{ groupLabel }}</h4>
+        <div class="group-info" @click="$emit('open-group', groupData.id)" style="cursor:pointer">
+          <span class="group-name">{{ groupData.displayName || groupData.id }}</span>
+          <span class="group-role" v-if="groupMemberRole">· {{ groupMemberRole }}</span>
+        </div>
+      </div>
+
       <!-- 额外的内容区域（如图片分页等） -->
       <div v-if="$slots.extra" class="extra-section">
         <slot name="extra"></slot>
@@ -120,8 +131,17 @@
 </template>
 
 <script>
+import { isResourceFavorited, isFavoritableResourceType } from '../utils/favoriteStatus'
+import AppIcon from './common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
+import i18n from '../locales'
+import { resolveCover } from '../utils/themeRuntime'
+import { applyCoverFallback } from '../utils/coverFallback'
+import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
+
 export default {
   name: 'DetailPanel',
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,
@@ -148,18 +168,44 @@ export default {
       type: Array,
       default: () => []
     },
-    // 统一的更新函数（如果提供，组件内部会自动处理评分、评论和收藏）
+    // 统一的更新函数（如果提供，组件内部会自动处理评分、评论）
     onUpdateResource: {
       type: Function,
       default: null
+    },
+    // Phase 12: 统一收藏切换入口（favoriteService.toggleFavorite）。
+    onToggleFavorite: {
+      type: Function,
+      default: null
+    },
+    // Phase 16: 媒体组数据（资源所属的组信息）
+    groupData: {
+      type: Object,
+      default: null
+    },
+    groupMemberRole: {
+      type: String,
+      default: ''
     }
   },
-  emits: ['close', 'action', 'update-rating', 'update-comment', 'toggle-favorite'],
+  emits: ['close', 'action', 'update-rating', 'update-comment', 'toggle-favorite', 'tag-click', 'open-group'],
   data() {
     return {
+      _releaseThemeLease: null // 主题资产租约 disposer（created acquire / beforeUnmount release）
     }
   },
   computed: {
+    // Phase 16: 媒体组标签
+    groupLabel() { return this.groupData ? '所属媒体组' : '' },
+    // Phase 12: 严格收藏判定（true/1 → true），与全局口径一致
+    itemFavorited() {
+      return isResourceFavorited(this.item)
+    },
+    // Phase 12: 容器（audioFolder/videoFolder/animation）不显示收藏按钮
+    favoriteAllowed() {
+      const raw = this.item?.resourceType?.value ?? this.item?.resourceType
+      return isFavoritableResourceType(raw)
+    },
     descriptionTitle() {
       // 从配置中读取，如果没有配置返回默认值
       const config = this.detailPanelConfig
@@ -247,7 +293,7 @@ export default {
       // 如果资源正在运行，在最前面显示运行状态（从配置中判断）
       const records = []
       if (this.isRunning && config?.showRunningStatus !== false) {
-        records.push({ label: '运行状态', value: '▶️ 运行中' })
+        records.push({ label: '运行状态', value: '运行中' })
       }
       
       config.dataRecords.forEach(recordConfig => {
@@ -293,37 +339,18 @@ export default {
       return []
     },
     computedActions() {
-      console.log('📋 [DetailPanel] computedActions 被调用:', {
-        type: this.type,
-        actions: this.actions,
-        actionsIsArray: Array.isArray(this.actions),
-        actionsLength: this.actions ? this.actions.length : 0,
-        timestamp: new Date().toISOString()
-      })
-      
       // 如果传递了 actions prop 且不为空，使用传递的 actions
       if (this.actions && Array.isArray(this.actions) && this.actions.length > 0) {
-        console.log('📋 [DetailPanel] 使用传递的 actions:', this.actions)
         return this.actions
       }
-      
+
       // 尝试从配置中获取按钮组
       const config = this.detailPanelConfig
-      console.log('📋 [DetailPanel] 检查配置:', {
-        hasConfig: !!config,
-        hasActions: !!(config?.actions),
-        actionsIsArray: Array.isArray(config?.actions),
-        actionsLength: config?.actions?.length || 0,
-        actions: config?.actions
-      })
       if (config?.actions && Array.isArray(config.actions)) {
-        const generatedActions = this.generateActionsFromConfig(config.actions)
-        console.log('📋 [DetailPanel] 从配置生成的按钮:', generatedActions)
-        return generatedActions
+        return this.generateActionsFromConfig(config.actions)
       }
-      
+
       // 如果没有配置，返回空数组（不再提供向后兼容的默认值）
-      console.log('📋 [DetailPanel] 没有配置的 actions，返回空数组')
       return []
     },
     hasRating() {
@@ -348,6 +375,11 @@ export default {
     }
   },
   methods: {
+    resolveIconKey,
+    /** Phase 14: tag aria-label（经 i18n 单例，不依赖应用级 $t 注入） */
+    tagAriaLabel(tag) {
+      try { return i18n.global.t('categories.tag.searchAria', { tag }) } catch (_) { return tag }
+    },
     close() {
       this.$emit('close')
     },
@@ -399,24 +431,19 @@ export default {
       if (!this.item || !itemId) {
         return
       }
-      
-      // 如果提供了统一的更新函数，直接调用
-      if (this.onUpdateResource && typeof this.onUpdateResource === 'function') {
+
+      // Phase 12: 统一收藏切换入口。
+      // 本组件不计算目标状态、不写任何本地收藏状态：
+      // favoriteService 在数据库成功后写共享实例（commit-after-success），
+      // 本组件经响应式自动更新；失败时保持旧状态（toast 由服务统一发出）。
+      if (this.onToggleFavorite && typeof this.onToggleFavorite === 'function') {
         try {
-          const currentFavorite = this.item.isFavorite?.value ?? this.item.isFavorite
-          const newFavoriteStatus = !currentFavorite
-          await this.onUpdateResource(itemId, { isFavorite: newFavoriteStatus })
-          // 立即更新UI
-          if (this.item.isFavorite?.value !== undefined) {
-            this.item.isFavorite.value = newFavoriteStatus
-          } else {
-            this.item.isFavorite = newFavoriteStatus
-          }
+          await this.onToggleFavorite(this.item)
         } catch (error) {
-          console.error('切换收藏状态失败:', error)
+          // 保持旧状态；不重复提示
         }
       } else {
-        // 否则 emit 事件（向后兼容）
+        // 兼容分支：无统一入口时仅 emit（不持久化、不写本地状态）
         this.$emit('toggle-favorite', this.item)
       }
     },
@@ -433,18 +460,7 @@ export default {
       }
     },
     handleAction(actionKey) {
-      const itemId = this.item?.id?.value ?? this.item?.id
-      const itemName = this.item?.name?.value ?? this.item?.name
-      console.log('📋 [DetailPanel] handleAction 被调用:', {
-        actionKey,
-        type: this.type,
-        item: this.item ? { id: itemId, name: itemName } : null,
-        actions: this.actions,
-        computedActions: this.computedActions,
-        timestamp: new Date().toISOString()
-      })
       this.$emit('action', actionKey, this.item)
-      console.log('📋 [DetailPanel] action 事件已发出:', actionKey)
     },
     async handleRatingChange(rating) {
       // 检查 item 是否存在，避免在面板关闭时触发更新
@@ -507,13 +523,13 @@ export default {
       if (imagePath?.value !== undefined) {
         imagePath = imagePath.value
       }
-      
+
       // 获取配置（只获取一次）
       const config = this.detailPanelConfig
-      
-      // 空值返回默认图片（从配置中读取，如果没有配置使用通用默认图片）
+
+      // 空值返回主题默认封面（按 item.resourceType 解析）
       if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
-        return config?.defaultImage || './default-image.png'
+        return this.getThemeCoverPath()
       }
       
       // 网络资源直接返回
@@ -556,7 +572,7 @@ export default {
     resolveVideoThumbnail(thumbnail) {
       // 处理视频缩略图路径，参考VideoView.vue的逻辑
       if (!thumbnail) {
-        return './default-video.png'
+        return this.getThemeCoverPath()
       }
       
       // 相对路径处理（以 SaveData 开头）
@@ -583,9 +599,29 @@ export default {
       return thumbnail
     },
     handleImageError(event) {
-      // 从配置中读取默认图片，如果没有配置使用通用默认图片
-      const config = this.detailPanelConfig
-      event.target.src = config?.defaultImage || './default-image.png'
+      // 有限回退状态机：用户封面失败 → 当前主题封面 → /default-image.png → 隐藏终止
+      const img = event?.currentTarget || event?.target
+      if (!img) return
+      applyCoverFallback(img, {
+        themeCoverPath: this.getThemeCoverPath()
+      })
+    },
+    // 主题默认封面路径：按 item.resourceType 解析（兼容 ResourceField .value 包装）
+    getThemeCoverPath() {
+      const raw = this.item?.resourceType?.value ?? this.item?.resourceType ?? this.type
+      return resolveCover(raw, { themeId: getThemePack() })
+    },
+    // 详情封面 img key（方法，随每次渲染重新求值）：资源身份 + resourceType + 原始封面来源 + 当前主题包。
+    // 来源或主题包变化时重新创建 img，避免复用旧图片元素的 FSM 终态。只读 getThemePack()，不 acquire。
+    detailImageKey() {
+      const id = this.item?.id?.value ?? this.item?.id ?? ''
+      const rt = this.item?.resourceType?.value ?? this.item?.resourceType ?? this.type
+      const cover = (this.item?.coverPath?.value ?? this.item?.coverPath) ||
+        (this.item?.image?.value ?? this.item?.image) ||
+        (this.item?.cover?.value ?? this.item?.cover) ||
+        (this.item?.thumbnail?.value ?? this.item?.thumbnail) ||
+        (this.item?.favicon?.value ?? this.item?.favicon) || ''
+      return `${id}::${rt}::${String(cover)}::${getThemePack()}`
     },
     formatDate(date) {
       if (!date) return '未知'
@@ -709,6 +745,17 @@ export default {
       })
       
       return actions
+    }
+  },
+  created() {
+    // 主题资产租约：只 acquire 一次（getter 内仅只读 getThemePack，不重复 acquire）
+    this._releaseThemeLease = acquireThemeAssets()
+  },
+  beforeUnmount() {
+    // 释放主题资产租约（幂等）
+    if (this._releaseThemeLease) {
+      this._releaseThemeLease()
+      this._releaseThemeLease = null
     }
   }
 }
@@ -972,6 +1019,16 @@ export default {
   font-weight: 600;
   margin: 0 0 10px 0;
   transition: color 0.3s ease;
+}
+
+.detail-tag-clickable {
+  display: inline-flex;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.detail-tag-clickable:focus-visible {
+  outline: 2px solid var(--primary-color, #3b82f6);
+  outline-offset: 1px;
 }
 
 .tags-container {

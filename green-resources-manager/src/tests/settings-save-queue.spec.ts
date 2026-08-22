@@ -1,0 +1,221 @@
+/**
+ * SaveManager settings FIFO 队列测试（Phase 19 Round 1，设计报告 v11 §13）
+ *
+ * 覆盖九项保证（FIFO-01 ~ FIFO-09）：
+ * 1. 入队时深拷贝独立 snapshot；
+ * 2. B 不得越过 A（A 的 IPC 完成前 B 不调用 sqliteSaveSettings）；
+ * 3. A 失败不阻塞 B；
+ * 4. 每个调用返回自己的 Promise<boolean> 结果；
+ * 5. 只有对应 IPC 成功后才更新 committed settingsCache；
+ * 6. 失败 snapshot 不得污染 loadSettings 返回值；
+ * 7. settingsSaveTail 吸收链错误，后续任务继续（调用方仍获得自己的失败结果）；
+ * 8. 入队克隆失败 → resolve false（不 reject、不调用 IPC、不修改 cache、不破坏 tail）；
+ * 9. IPC 前二次克隆失败 → 当前 task 返回 false，其余同 8。
+ * 另覆盖：既有 saveSettings 调用方与 enqueueSettingsSave 同队列、singleton 重置。
+ *
+ * 隔离：全部 mock window.electronAPI（sqliteSaveSettings / sqliteGetSettings），
+ * 不访问真实 SaveData。测试前后重置 singleton 队列、cache 和 mock；
+ * 每个测试先 await 自己的任务结束再重置，防止旧任务晚到污染下一测试。
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import saveManager from '../utils/SaveManager'
+
+let saveMock: ReturnType<typeof vi.fn>
+let getSettingsMock: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+  saveManager.__resetSettingsSaveStateForTest()
+  saveMock = vi.fn().mockResolvedValue({ ok: true })
+  getSettingsMock = vi.fn().mockResolvedValue({ ok: true, settings: { defaultTheme: 'auto' } })
+  ;(window as any).electronAPI = {
+    sqliteSaveSettings: saveMock,
+    sqliteGetSettings: getSettingsMock,
+  }
+})
+
+afterEach(() => {
+  // 重置 singleton 队列与 cache（设计报告 §13.3）
+  saveManager.__resetSettingsSaveStateForTest()
+  delete (window as any).electronAPI
+  vi.restoreAllMocks()
+})
+
+describe('FIFO-01 入队时深拷贝独立 snapshot', () => {
+  it('入队后修改原 settings 对象不影响已入队快照', async () => {
+    const settings: Record<string, any> = { theme: 'dark', nested: { a: 1 } }
+    const p = saveManager.saveSettings(settings)
+    settings.theme = 'light'
+    settings.nested.a = 999
+
+    expect(await p).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(1)
+    expect(saveMock.mock.calls[0][0]).toEqual({ theme: 'dark', nested: { a: 1 } })
+  })
+})
+
+describe('FIFO-02 B 不得越过 A', () => {
+  it('A 的 IPC 完成前 B 不调用 sqliteSaveSettings', async () => {
+    let resolveA: (v: { ok: boolean }) => void = () => {}
+    saveMock
+      .mockImplementationOnce(() => new Promise(res => { resolveA = res }))
+      .mockResolvedValueOnce({ ok: true })
+
+    const pa = saveManager.saveSettings({ id: 'A' })
+    const pb = saveManager.saveSettings({ id: 'B' })
+
+    // 让 A 的 task 启动
+    await new Promise(r => setTimeout(r, 0))
+    expect(saveMock).toHaveBeenCalledTimes(1)          // 仅 A 调用 IPC
+    expect(saveMock.mock.calls[0][0]).toEqual({ id: 'A' })
+
+    resolveA({ ok: true })
+    expect(await pa).toBe(true)
+    expect(await pb).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(2)          // A 完成后 B 才调用
+    expect(saveMock.mock.calls[1][0]).toEqual({ id: 'B' })
+  })
+})
+
+describe('FIFO-03 / FIFO-04 A 失败不阻塞 B，各自返回自己的结果', () => {
+  it('A 失败（IPC ok:false）→ A 返回 false，B 随后成功返回 true', async () => {
+    saveMock
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true })
+
+    const pa = saveManager.saveSettings({ id: 'A' })
+    const pb = saveManager.saveSettings({ id: 'B' })
+    expect(await pa).toBe(false)
+    expect(await pb).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(2)
+    expect(saveMock.mock.calls[0][0]).toEqual({ id: 'A' })
+    expect(saveMock.mock.calls[1][0]).toEqual({ id: 'B' })
+  })
+
+  it('A 抛错（IPC reject）→ A 返回 false，B 继续成功，tail 吸收链错误', async () => {
+    saveMock
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ ok: true })
+
+    const pa = saveManager.saveSettings({ id: 'A' })
+    const pb = saveManager.saveSettings({ id: 'B' })
+    expect(await pa).toBe(false)                        // 不 reject，按失败处理
+    expect(await pb).toBe(true)                         // 队列未被破坏
+  })
+})
+
+describe('FIFO-05 只有对应 IPC ok 后才更新 committed settingsCache', () => {
+  it('失败保存不更新 cache，成功保存更新 cache，loadSettings 返回最新 committed', async () => {
+    saveMock
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true })
+
+    expect(await saveManager.saveSettings({ id: 'A', v: 1 })).toBe(false)
+    expect(await saveManager.saveSettings({ id: 'B', v: 2 })).toBe(true)
+
+    // loadSettings 直接读 cache（不触发 sqliteGetSettings）
+    const loaded = await saveManager.loadSettings()
+    expect(getSettingsMock).not.toHaveBeenCalled()
+    expect(loaded).toMatchObject({ id: 'B', v: 2 })
+  })
+})
+
+describe('FIFO-06 失败 snapshot 不得污染 loadSettings 返回值', () => {
+  it('全部失败时 cache 保持为空，loadSettings 走 sqliteGetSettings 返回基线数据', async () => {
+    saveMock.mockResolvedValue({ ok: false })
+    expect(await saveManager.saveSettings({ evil: 1 })).toBe(false)
+
+    const loaded = await saveManager.loadSettings()
+    expect(getSettingsMock).toHaveBeenCalledTimes(1)
+    expect((loaded as any).evil).toBeUndefined()
+    expect(loaded).toMatchObject({ defaultTheme: 'auto' })
+  })
+})
+
+describe('FIFO-07 settingsSaveTail 吸收链错误，后续任务继续', () => {
+  it('A 的 task 抛错后 B 仍执行（tail catch 语义）', async () => {
+    saveMock
+      .mockImplementationOnce(() => { throw new Error('sync throw') })
+      .mockResolvedValueOnce({ ok: true })
+
+    const pa = saveManager.saveSettings({ id: 'A' })
+    const pb = saveManager.saveSettings({ id: 'B' })
+    expect(await pa).toBe(false)
+    expect(await pb).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('FIFO-08 入队克隆失败（BigInt / 循环引用等）', () => {
+  it('resolve false、不 reject、不调用 IPC、不修改 cache、不破坏 tail', async () => {
+    const cyclic: Record<string, any> = { a: 1 }
+    cyclic.self = cyclic                       // 循环引用 → JSON.stringify 抛错
+    const badInput = { evilBad: 1, cyclic }
+
+    const p = saveManager.saveSettings(badInput as any)
+    expect(await p).toBe(false)                // resolve false 而非 reject
+    expect(saveMock).not.toHaveBeenCalled()    // 不调用 IPC
+    expect(getSettingsMock).not.toHaveBeenCalled()
+
+    // cache 未被污染
+    const loaded = await saveManager.loadSettings()
+    expect((loaded as any).evilBad).toBeUndefined()
+    expect(loaded).toMatchObject({ defaultTheme: 'auto' })
+
+    // tail 未破坏：后续合法保存继续
+    expect(await saveManager.saveSettings({ theme: 'dark' })).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('FIFO-09 IPC 前二次克隆失败', () => {
+  it('当前 task 返回 false，不调用 IPC，tail 不破坏', async () => {
+    const spy = vi.spyOn(JSON, 'stringify')
+      .mockImplementationOnce((v: any) => JSON.stringify(v))   // 入队克隆成功
+      .mockImplementationOnce(() => { throw new Error('boom') }) // IPC 前二次克隆失败
+
+    const p = saveManager.saveSettings({ theme: 'dark' })
+    expect(await p).toBe(false)
+    expect(saveMock).not.toHaveBeenCalled()
+    spy.mockRestore()
+
+    // tail 未破坏
+    expect(await saveManager.saveSettings({ theme: 'light' })).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('既有调用方入队与 singleton 重置（设计报告 §13.3）', () => {
+  it('saveSettings（兼容包装）与 enqueueSettingsSave 共用同一 FIFO 队列', async () => {
+    let resolveA: (v: { ok: boolean }) => void = () => {}
+    saveMock
+      .mockImplementationOnce(() => new Promise(res => { resolveA = res }))
+      .mockResolvedValueOnce({ ok: true })
+
+    const pa = saveManager.saveSettings({ id: 'A' })            // 既有包装调用方
+    const pb = saveManager.enqueueSettingsSave({ id: 'B' })     // 新接口
+    await new Promise(r => setTimeout(r, 0))
+    expect(saveMock).toHaveBeenCalledTimes(1)
+
+    resolveA({ ok: true })
+    expect(await pa).toBe(true)
+    expect(await pb).toEqual({ ok: true })
+    expect(saveMock).toHaveBeenCalledTimes(2)
+    expect(saveMock.mock.calls[1][0]).toEqual({ id: 'B' })
+  })
+
+  it('__resetSettingsSaveStateForTest 重置队列与 cache，可继续保存', async () => {
+    expect(await saveManager.saveSettings({ id: 'A' })).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(1)
+
+    saveManager.__resetSettingsSaveStateForTest()
+    getSettingsMock.mockClear()
+
+    // cache 已清空 → loadSettings 重新走 sqliteGetSettings
+    const loaded = await saveManager.loadSettings()
+    expect(getSettingsMock).toHaveBeenCalledTimes(1)
+
+    // 新队列可继续保存
+    expect(await saveManager.saveSettings({ id: 'B' })).toBe(true)
+    expect(saveMock).toHaveBeenCalledTimes(2)
+  })
+})

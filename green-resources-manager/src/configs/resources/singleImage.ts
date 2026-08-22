@@ -1,8 +1,8 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectSingleImageFile, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectSingleImageFile,
 	FormField as FormFieldType,
 	FormField
 } from './base/FormField.ts'
@@ -24,27 +24,27 @@ export class SingleImage extends BaseResources {
 		saveable: true,
 		defaultValue: 'single-image'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('图片名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('图片简介', false)
 	})
-	
+
 	author: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('作者', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('图片标签', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectSingleImageFile('图片文件', [
@@ -90,7 +90,9 @@ export class SingleImage extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
@@ -102,17 +104,17 @@ export class SingleImage extends BaseResources {
 
 	// 静态配置：右键菜单项
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'open', icon: '🖼️', label: '打开图片' },
-		{ key: 'folder', icon: '📁', label: '打开文件夹' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'remove', icon: '🗑️', label: '删除图片' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'open', icon: 'icon:single-image', label: '打开图片' },
+		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'remove', icon: 'icon:trash', label: '删除图片' }
 	]
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'open',
-		icon: '🖼️',
+		icon: 'icon:single-image',
 		label: '打开图片',
 		handlerName: 'openImage' // 组件中对应的方法名
 	}
@@ -203,25 +205,25 @@ export class SingleImage extends BaseResources {
 		actions: [
 			{
 				key: 'open',
-				icon: '🖼️',
+				icon: 'icon:single-image',
 				label: '打开图片',
 				class: 'btn-play'
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除图片',
 				class: 'btn-remove'
 			}

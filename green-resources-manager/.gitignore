@@ -85,3 +85,7 @@ jspm_packages/
 # Electron
 out/
 SaveData
+Backups/
+
+# Personal Claude Code permissions
+.claude/settings.local.json

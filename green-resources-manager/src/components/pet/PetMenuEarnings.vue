@@ -5,12 +5,20 @@
       <p class="earnings-subtitle">资源收益统计</p>
     </div>
     
+    <!-- Round 5B-Fix 8：统计失败独立状态（不覆盖已有计数），显示脱敏文案 + 重试 -->
+    <div v-if="countError" class="earnings-error">
+      <span class="earnings-error-text">{{ countErrorCopy.message }}</span>
+      <button type="button" class="earnings-retry-btn" :disabled="isLoading" @click="retryLoad">
+        {{ countErrorCopy.retry }}
+      </button>
+    </div>
+
     <!-- 收益内容区域 -->
     <div class="earnings-content">
       <div class="earnings-section">
         <div class="earnings-blocks">
           <EarningsResourceItem
-            icon="🎮"
+            icon="game"
             label="游戏数量"
             :count="gameCount"
             :is-loading="isLoading"
@@ -20,7 +28,7 @@
           />
           
           <EarningsResourceItem
-            icon="📚"
+            icon="novel"
             label="小说数量"
             :count="novelCount"
             :is-loading="isLoading"
@@ -30,7 +38,7 @@
           />
           
           <EarningsResourceItem
-            icon="🎬"
+            icon="video"
             label="视频数量"
             :count="videoCount"
             :is-loading="isLoading"
@@ -40,7 +48,7 @@
           />
           
           <EarningsResourceItem
-            icon="🖼️"
+            icon="manga"
             label="图片数量"
             :count="imageCount"
             :is-loading="isLoading"
@@ -50,7 +58,7 @@
           />
           
           <EarningsResourceItem
-            icon="🎵"
+            icon="audio"
             label="音频数量"
             :count="audioCount"
             :is-loading="isLoading"
@@ -65,8 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import saveManager from '../../utils/SaveManager'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import EarningsResourceItem from './EarningsResourceItem.vue'
 
 const props = defineProps<{
@@ -80,8 +87,26 @@ const videoCount = ref(0)
 const imageCount = ref(0)
 const audioCount = ref(0)
 const isLoading = ref(false)
+// Round 5B-Fix 8：统计失败独立状态（不得把已有计数覆盖成 0）
+const countError = ref(false)
 const currentTime = ref(Date.now())
 let updateTimer: number | null = null
+
+// 四语言文案（桌宠窗口未接入 vue-i18n，使用内联映射；不使用 Emoji）
+const COUNT_ERROR_COPY: Record<string, { message: string; retry: string }> = {
+  'zh-CN': { message: '资源统计暂不可用', retry: '重试' },
+  'zh-TW': { message: '資源統計暫不可用', retry: '重試' },
+  en: { message: 'Resource stats unavailable', retry: 'Retry' },
+  ja: { message: 'リソース統計は利用できません', retry: '再試行' },
+}
+function resolveCountErrorCopy(): { message: string; retry: string } {
+  const lang = (navigator.language || 'zh-CN').toLowerCase()
+  if (lang.startsWith('zh-tw')) return COUNT_ERROR_COPY['zh-TW']
+  if (lang.startsWith('zh')) return COUNT_ERROR_COPY['zh-CN']
+  if (lang.startsWith('ja')) return COUNT_ERROR_COPY.ja
+  return COUNT_ERROR_COPY.en
+}
+const countErrorCopy = ref(resolveCountErrorCopy())
 
 // 使用 prop 的 lastEarningsTime
 // 注意：lastEarningsTime 应该由收益系统管理，这里直接使用 prop 的值
@@ -96,57 +121,42 @@ const videoHourlyEarnings = computed(() => videoCount.value)
 const imageHourlyEarnings = computed(() => imageCount.value)
 const audioHourlyEarnings = computed(() => audioCount.value)
 
-// 加载数据
+// 加载数据（Round 5B-Fix 7：专用只读聚合接口 getPetResourceCounts，SQLite 真实计数）
+// Round 5B-Fix 8：统计失败只标记独立错误状态，不得把已有正确计数覆盖成 0。
 async function loadData() {
+  if (!window.electronAPI || !window.electronAPI.getPetResourceCounts) {
+    countError.value = true
+    return
+  }
   isLoading.value = true
   try {
-    // 并行加载所有资源数据
-    const [games, novels, videos, images, audios] = await Promise.all([
-      saveManager.loadGames(),
-      saveManager.loadNovels(),
-      saveManager.loadVideos(),
-      saveManager.loadImages(),
-      saveManager.loadAudios()
-    ])
-    
-    gameCount.value = games.length
-    novelCount.value = novels.length
-    videoCount.value = videos.length
-    imageCount.value = images.length
-    audioCount.value = audios.length
-    
-    // lastEarningsTime 现在通过 props 传递，不需要在这里加载
-  } catch (error) {
-    console.error('加载数据失败:', error)
-    gameCount.value = 0
-    novelCount.value = 0
-    videoCount.value = 0
-    imageCount.value = 0
-    audioCount.value = 0
+    const result = await window.electronAPI.getPetResourceCounts()
+    if (result && result.ok && result.data) {
+      gameCount.value = result.data.games ?? 0
+      novelCount.value = result.data.novels ?? 0
+      videoCount.value = result.data.videos ?? 0
+      imageCount.value = result.data.images ?? 0
+      audioCount.value = result.data.audios ?? 0
+      countError.value = false
+    } else {
+      countError.value = true
+    }
+  } catch {
+    countError.value = true
   } finally {
     isLoading.value = false
   }
 }
 
-// 更新当前时间（每秒更新一次）
-function updateCurrentTime() {
-  const newTime = Date.now()
-  console.log('[PetMenuEarnings] 更新当前时间:', {
-    oldTime: currentTime.value,
-    newTime,
-    timeString: new Date(newTime).toISOString(),
-    lastEarningsTime: props.lastEarningsTime
-  })
-  currentTime.value = newTime
+// Round 5B-Fix 8：重试按钮再次真实调用 getPetResourceCounts
+async function retryLoad() {
+  await loadData()
 }
 
-// 监听 lastEarningsTime prop 的变化
-watch(() => props.lastEarningsTime, (newValue, oldValue) => {
-  console.log('[PetMenuEarnings] lastEarningsTime prop 变化:', {
-    oldValue,
-    newValue
-  })
-}, { immediate: true })
+// 更新当前时间（每秒更新一次，仅更新数值，不输出日志）
+function updateCurrentTime() {
+  currentTime.value = Date.now()
+}
 
 // 组件挂载时加载数据并启动定时器
 onMounted(() => {
@@ -188,6 +198,38 @@ onUnmounted(() => {
   font-size: 12px;
   color: #999;
   margin: 0;
+}
+
+.earnings-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  background: #fff7ed;
+  border-bottom: 1px solid #fde0c4;
+  font-size: 13px;
+  color: #b45309;
+}
+
+.earnings-error-text {
+  flex: 1;
+}
+
+.earnings-retry-btn {
+  flex-shrink: 0;
+  padding: 4px 14px;
+  border: 1px solid #d97706;
+  border-radius: 6px;
+  background: #fff;
+  color: #b45309;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.earnings-retry-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .earnings-content {

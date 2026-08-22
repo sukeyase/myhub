@@ -18,23 +18,23 @@
           @click="clearFilter(filter.key)" 
           v-if="(filter.selected && filter.selected.length > 0) || (filter.excluded && filter.excluded.length > 0)"
         >
-          ✕ 清除筛选
+          <AppIcon name="close" decorative size="12" /> 清除筛选
         </button>
       </div>
       <div class="filter-list">
-        <div 
-          v-for="item in filter.items" 
+        <div
+          v-for="item in filter.items"
           :key="item.name"
           class="filter-item"
-          :class="{ 
+          :class="{
             active: filter.selected && filter.selected.includes(item.name),
             excluded: filter.excluded && filter.excluded.includes(item.name)
           }"
           @click="selectFilter(filter.key, item.name)"
           @contextmenu.prevent="excludeFilter(filter.key, item.name)"
         >
-          <span v-if="filter.selected && filter.selected.includes(item.name)" class="include-indicator">✓</span>
-          <span v-if="filter.excluded && filter.excluded.includes(item.name)" class="exclude-indicator">∅</span>
+          <span v-if="filter.selected && filter.selected.includes(item.name)" class="include-indicator"><AppIcon name="check" decorative size="12" /></span>
+          <span v-if="filter.excluded && filter.excluded.includes(item.name)" class="exclude-indicator"><AppIcon name="x-circle" decorative size="12" /></span>
           <span class="filter-name">{{ getDisplayName(item.name) }}</span>
           <span class="filter-count">({{ item.count }})</span>
         </div>
@@ -46,7 +46,7 @@
     
     <!-- 空状态 -->
     <div v-else class="empty-state">
-      <div class="empty-icon">🔍</div>
+      <div class="empty-icon"><AppIcon name="search" decorative size="22" /></div>
       <p class="empty-text">暂无筛选器数据</p>
     </div>
   </div>
@@ -56,11 +56,13 @@
 import disguiseManager from '../utils/DisguiseManager'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import FunLoading from '../fun-ui/feedback/Loading/FunLoading.vue'
+import AppIcon from './common/AppIcon.vue'
 
 export default {
   name: 'FilterSidebar',
   components: {
-    FunLoading
+    FunLoading,
+    AppIcon
   },
   props: {
     filters: {
@@ -181,7 +183,9 @@ export default {
 
 <style scoped>
 .filter-sidebar {
-  width: 250px;
+  /* Round 4C：筛选器已内迁至个人媒体库左辅助区（AdaptiveWorkspaceShell 面板），宽度跟随面板 */
+  width: 100%;
+  min-width: 0;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border-color);
   display: flex;

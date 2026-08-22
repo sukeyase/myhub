@@ -87,7 +87,7 @@ export default {
     api.navigation.register({
       id: 'calendar-manager',
       name: '日期管理',
-      icon: '📅',
+      icon: 'recent',
       position: 'filter-sidebar', // 在筛选栏显示
       onClick: () => {
         this.showCalendarView(api)
@@ -127,9 +127,9 @@ export default {
     let html = `
       <div class="calendar-container">
         <div class="calendar-header">
-          <button class="calendar-nav-btn" data-action="prev-month">◀</button>
+          <button class="calendar-nav-btn" data-action="prev-month" aria-label="上一月"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg></button>
           <h3 class="calendar-title">${year}年 ${month + 1}月</h3>
-          <button class="calendar-nav-btn" data-action="next-month">▶</button>
+          <button class="calendar-nav-btn" data-action="next-month" aria-label="下一月"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></button>
         </div>
         <div class="calendar-grid">
           <div class="calendar-weekdays">

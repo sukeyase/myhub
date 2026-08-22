@@ -5,11 +5,11 @@
       <!-- 音频信息 -->
       <div class="audio-info">
         <div class="audio-thumbnail">
-          <img v-if="currentAudio && currentAudio.coverPath" 
-               :src="getThumbnailUrl(currentAudio.coverPath)" 
-               :alt="currentAudio.name" 
+          <img v-if="currentAudio && currentAudio.coverPath"
+               :src="getThumbnailUrl(currentAudio.coverPath)"
+               :alt="currentAudio.name"
                class="thumbnail-img">
-          <div v-else class="thumbnail-icon">🎵</div>
+          <div v-else class="thumbnail-icon"><AppIcon name="audio" decorative size="22" /></div>
         </div>
         <div class="audio-details">
           <h4 class="audio-title">{{ currentAudio ? currentAudio.name : '无音频' }}</h4>
@@ -19,20 +19,20 @@
 
       <!-- 播放控制 -->
       <div class="player-controls">
-        <button class="control-btn" @click="previousTrack" :disabled="!canGoPrevious">
-          <span class="btn-icon">⏮️</span>
+        <button class="control-btn" @click="previousTrack" :disabled="!canGoPrevious" aria-label="上一首">
+          <span class="btn-icon"><AppIcon name="skip-back" decorative size="18" /></span>
         </button>
-        <button class="control-btn play-btn" @click="togglePlayPause" :disabled="!currentAudio">
-          <span class="btn-icon">{{ isPlaying ? '⏸️' : '▶️' }}</span>
+        <button class="control-btn play-btn" @click="togglePlayPause" :disabled="!currentAudio" :aria-label="isPlaying ? '暂停' : '播放'">
+          <span class="btn-icon"><AppIcon :name="isPlaying ? 'pause' : 'play'" decorative size="18" /></span>
         </button>
-        <button class="control-btn" @click="nextTrack" :disabled="!canGoNext">
-          <span class="btn-icon">⏭️</span>
+        <button class="control-btn" @click="nextTrack" :disabled="!canGoNext" aria-label="下一首">
+          <span class="btn-icon"><AppIcon name="skip-forward" decorative size="18" /></span>
         </button>
-        <button class="control-btn" @click="toggleShuffle" :class="{ active: isShuffled }">
-          <span class="btn-icon">🔀</span>
+        <button class="control-btn" @click="toggleShuffle" :class="{ active: isShuffled }" aria-label="随机播放">
+          <span class="btn-icon"><AppIcon name="shuffle" decorative size="16" /></span>
         </button>
-        <button class="control-btn" @click="toggleRepeat" :class="{ active: repeatMode !== 'none' }">
-          <span class="btn-icon">{{ repeatIcon }}</span>
+        <button class="control-btn" @click="toggleRepeat" :class="{ active: repeatMode !== 'none' }" aria-label="循环播放">
+          <span class="btn-icon"><AppIcon :name="repeatIcon" decorative size="16" /></span>
         </button>
       </div>
 
@@ -50,8 +50,8 @@
 
       <!-- 音量控制 -->
       <div class="volume-section">
-        <button class="control-btn" @click="toggleMute">
-          <span class="btn-icon">{{ isMuted ? '🔇' : '🔊' }}</span>
+        <button class="control-btn" @click="toggleMute" :aria-label="isMuted ? '取消静音' : '静音'">
+          <span class="btn-icon"><AppIcon :name="isMuted ? 'volume-mute' : 'volume'" decorative size="18" /></span>
         </button>
         <div class="volume-bar" @click="setVolume">
           <div class="volume-track">
@@ -62,14 +62,14 @@
       </div>
 
       <!-- 播放列表按钮 -->
-      <button class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }">
-        <span class="btn-icon">📋</span>
+      <button class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }" aria-label="播放列表">
+        <span class="btn-icon"><AppIcon name="clipboard" decorative size="16" /></span>
         <span class="playlist-count" v-if="playlist.length > 0">{{ playlist.length }}</span>
       </button>
 
       <!-- 隐藏按钮 -->
-      <button class="control-btn hide-btn" @click="hidePlayer" title="隐藏播放器">
-        <span class="btn-icon">⬇️</span>
+      <button class="control-btn hide-btn" @click="hidePlayer" title="隐藏播放器" aria-label="隐藏播放器">
+        <span class="btn-icon"><AppIcon name="chevron-down" decorative size="16" /></span>
       </button>
     </div>
 
@@ -77,31 +77,31 @@
     <div class="playlist-panel" v-if="showPlaylist && !isHidden">
       <div class="playlist-header">
         <h4>播放列表</h4>
-        <button class="btn-close-playlist" @click="showPlaylist = false">×</button>
+        <button class="btn-close-playlist" @click="showPlaylist = false" aria-label="关闭"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="playlist-content">
-        <div class="playlist-item" 
-             v-for="(audio, index) in playlist" 
+        <div class="playlist-item"
+             v-for="(audio, index) in playlist"
              :key="audio.id"
-             :class="{ 
+             :class="{
                'current': index === currentIndex,
                'playing': index === currentIndex && isPlaying
              }"
              @click="playTrack(index)">
           <div class="item-thumbnail">
-            <img v-if="audio.coverPath" 
-                 :src="getThumbnailUrl(audio.coverPath)" 
-                 :alt="audio.name" 
+            <img v-if="audio.coverPath"
+                 :src="getThumbnailUrl(audio.coverPath)"
+                 :alt="audio.name"
                  class="item-thumbnail-img">
-            <div v-else class="item-thumbnail-icon">🎵</div>
+            <div v-else class="item-thumbnail-icon"><AppIcon name="audio" decorative size="18" /></div>
           </div>
           <div class="item-info">
             <div class="item-title">{{ audio.name }}</div>
             <div class="item-artist">{{ audio.artist || '未知艺术家' }}</div>
           </div>
           <div class="item-duration">{{ formatDuration(audio.duration) }}</div>
-          <button class="btn-remove" @click.stop="removeFromPlaylist(index)" title="从播放列表移除">
-            ×
+          <button class="btn-remove" @click.stop="removeFromPlaylist(index)" title="从播放列表移除" aria-label="从播放列表移除">
+            <AppIcon name="close" decorative size="14" />
           </button>
         </div>
         <div v-if="playlist.length === 0" class="empty-playlist">
@@ -111,7 +111,7 @@
     </div>
 
     <!-- 隐藏的音频元素 -->
-    <audio 
+    <audio
       ref="audioElement"
       @loadedmetadata="onLoadedMetadata"
       @timeupdate="onTimeUpdate"
@@ -126,46 +126,41 @@
     <!-- 显示按钮（当播放器隐藏时显示） -->
     <div class="show-player-btn" v-if="isHidden" @click="showPlayer">
       <div class="show-btn-content">
-        <span class="show-btn-icon">🎵</span>
+        <span class="show-btn-icon"><AppIcon name="audio" decorative size="18" /></span>
         <span class="show-btn-text" v-if="currentAudio">{{ currentAudio.name }}</span>
         <span class="show-btn-text" v-else>音频播放器</span>
-        <span class="show-btn-arrow">⬆️</span>
+        <span class="show-btn-arrow"><AppIcon name="chevron-up" decorative size="16" /></span>
       </div>
     </div>
   </div>
 </template>
 
 <script>
-import { unlockAchievement } from '../pages/user/AchievementView.vue'
+import { unlockAchievement } from '../utils/achievementUtils'
+import AppIcon from './common/AppIcon.vue'
 import { formatDuration } from '../utils/formatters'
+import { dispatchAudioPlaybackConfirmed } from '../utils/audioPlaybackConfirmation'
+import { resolveResourceAvailability } from '../services/ResourceAvailabilityService'
+import { getInsertDriveDialogCoordinator } from '../services/InsertDriveDialogCoordinator'
+import { getInsertDriveDialog } from '../services/dialogRegistry'
 
 export default {
   name: 'GlobalAudioPlayer',
+  components: { AppIcon },
   data() {
     return {
-      // 播放状态
       isPlaying: false,
       isMuted: false,
       currentTime: 0,
       duration: 0,
       volume: 0.7,
-      
-      // 播放列表
       playlist: [],
       currentIndex: -1,
-      
-      // 播放模式
       isShuffled: false,
-      repeatMode: 'none', // 'none', 'one', 'all'
-      
-      // UI状态
+      repeatMode: 'none',
       showPlaylist: false,
       isHidden: false,
-      
-      // 当前音频
       currentAudio: null,
-      
-      // 事件监听器
       listeners: []
     }
   },
@@ -181,174 +176,240 @@ export default {
     },
     repeatIcon() {
       switch (this.repeatMode) {
-        case 'one': return '🔂'
-        case 'all': return '🔁'
-        default: return '🔁'
+        case 'one': return 'repeat'
+        case 'all': return 'repeat'
+        default: return 'repeat'
       }
     }
   },
   methods: {
-    // 播放控制
-    async playAudio(audio) {
-      try {
-        console.log('🎵 开始播放音频:', audio.name)
-        
-        // 如果音频不在播放列表中，添加到播放列表
-        const existingIndex = this.playlist.findIndex(item => item.id === audio.id)
-        if (existingIndex === -1) {
-          this.addToPlaylist(audio)
-          this.currentIndex = this.playlist.length - 1
-        } else {
-          this.currentIndex = existingIndex
+
+    /**
+     * 共享辅助：处理 DRIVE_NOT_CONNECTED / BINDING_UNRELIABLE 的插盘对话框流程。
+     * - NEW → 显示 dialog
+     * - SHARED → 等待同一 Promise
+     * - BUSY → 立即抛错
+     * - RETRY_OK / REBIND_OK → pendingAction 已执行
+     */
+    async _handleDriveDialog(res, binding, audioItem, resourceKey, doPlay) {
+      const c = getInsertDriveDialogCoordinator()
+      const op = 'ad_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)
+      const k = resourceKey
+      const rb = res.binding || binding
+      if (!rb) throw new Error('NO_BINDING')
+
+      const reqResult = c.requestDialog(op, k, rb, async (bo) => {
+        const b = bo || rb
+        const r2 = await resolveResourceAvailability(b, audioItem.filePath, false)
+        if (!r2.success || r2.status !== 'AVAILABLE') throw new Error(r2.status || 'FAIL')
+        await doPlay(r2.resolvedPath)
+      })
+
+      if (reqResult.disposition === 'NEW') {
+        const dialog = getInsertDriveDialog()
+        if (!dialog) {
+          c.cancel(op)
+          throw new Error('DIALOG_UNAVAILABLE')
         }
-        
-        this.currentAudio = audio
-        await this.loadAndPlay()
-        
-        // 发送全局事件
-        this.$emit('audio-started', audio)
-        
-      } catch (error) {
-        console.error('播放音频失败:', error)
-        this.showNotification('播放失败', `无法播放音频: ${audio.name}`)
+        dialog.show({
+          operationId: op,
+          resourceName: audioItem.name || '',
+          binding: rb,
+          resourceId: audioItem.id || '',
+          resourceType: 'audio',
+          entryKind: rb.entryKind || 'file',
+        })
+      } else if (reqResult.disposition === 'BUSY') {
+        throw new Error('BUSY')
       }
+      // SHARED: 等待同一 Promise
+
+      const result = await reqResult.promise
+      if (result.status === 'RETRY_OK' || result.status === 'REBIND_OK') return true
+      throw new Error(result.status)
     },
-    
+
+    async playAudio(audio) {
+      const oldPlaylist = [...this.playlist]
+      const oldIndex = this.currentIndex
+      const oldAudio = this.currentAudio
+      const existingIndex = oldPlaylist.findIndex(item => item.id === audio.id)
+      const candidateIndex = existingIndex === -1 ? oldPlaylist.length : existingIndex
+      const binding = audio.storageBinding || null
+      const res = await resolveResourceAvailability(binding, audio.filePath, false)
+      const doPlay = async (resolvedPath) => {
+        await this.playResolvedPath(audio, candidateIndex, resolvedPath)
+        if (existingIndex === -1) this.playlist = [...oldPlaylist, audio]
+        this.$emit('audio-started', audio)
+      }
+      if (res.success && res.status === 'AVAILABLE') {
+        try { await doPlay(res.resolvedPath) } catch (e) {
+          this.playlist = oldPlaylist; this.currentIndex = oldIndex; this.currentAudio = oldAudio
+          this.showNotification('play failed', '')
+          throw e
+        }
+        return true
+      }
+      if (res.status === 'DRIVE_NOT_CONNECTED' || res.status === 'BINDING_UNRELIABLE') {
+        try {
+          return await this._handleDriveDialog(res, binding, audio, 'audio:' + audio.id, doPlay)
+        } catch (e) {
+          this.playlist = oldPlaylist; this.currentIndex = oldIndex; this.currentAudio = oldAudio
+          throw e
+        }
+      }
+      throw new Error(res.status || 'UNAVAILABLE')
+    },
+
+    waitForMediaReady(el, src) {
+      return new Promise((resolve, reject) => {
+        let settled = false
+        let t = null
+
+        const cleanup = () => {
+          clearTimeout(t)
+          el.removeEventListener('canplay', onOk)
+          el.removeEventListener('error', onErr)
+        }
+
+        const onOk = () => { if (settled) return; settled = true; cleanup(); resolve() }
+        const onErr = () => { if (settled) return; settled = true; cleanup(); reject(new Error('cannot load')) }
+
+        el.addEventListener('canplay', onOk)
+        el.addEventListener('error', onErr)
+
+        t = setTimeout(() => { if (!settled) { settled = true; cleanup(); reject(new Error('timeout')) } }, 10000)
+
+        try {
+          el.src = src
+          if (typeof el.load === 'function') el.load()
+        } catch (e) {
+          if (!settled) { settled = true; cleanup(); reject(new Error('cannot load')) }
+        }
+      })
+    },
+
+    async playResolvedPath(candidate, candidateIndex, resolvedPath) {
+      const audioUrl = await this.getAudioUrl(resolvedPath)
+      const oldIndex = this.currentIndex
+      const oldAudio = this.currentAudio
+      const oldIsPlaying = this.isPlaying
+      const realEl = this.$refs.audioElement
+      const oldSrc = realEl.src
+      const oldTime = realEl.currentTime || 0
+      const oldPaused = realEl.paused
+      const tempAudio = new Audio()
+      try {
+        await this.waitForMediaReady(tempAudio, audioUrl)
+        realEl.volume = this.isMuted ? 0 : this.volume
+        await this.waitForMediaReady(realEl, audioUrl)
+        await realEl.play()
+      } catch (e) {
+        realEl.src = oldSrc
+        if (oldSrc && oldSrc !== '') {
+          try { await this.waitForMediaReady(realEl, oldSrc) } catch (_) {}
+        }
+        realEl.currentTime = oldTime
+        if (oldPaused) {
+          realEl.pause()
+        } else {
+          try { await realEl.play() } catch (_) {}
+        }
+        this.currentIndex = oldIndex
+        this.currentAudio = oldAudio
+        this.isPlaying = oldIsPlaying
+        throw new Error('PLAY_FAILED')
+      } finally {
+        try { tempAudio.pause() } catch (_) {}
+        tempAudio.src = ''
+        if (typeof tempAudio.load === 'function') { try { tempAudio.load() } catch (_) {} }
+      }
+      this.currentIndex = candidateIndex
+      this.currentAudio = candidate
+      this.isPlaying = true
+      dispatchAudioPlaybackConfirmed(candidate.activityRequestId || null)
+      this.checkNocturneAchievement()
+      return true
+    },
+
+    async attemptTrackChange(candidateIndex) {
+      if (candidateIndex < 0 || candidateIndex >= this.playlist.length) throw new Error('bad index')
+      const candidate = this.playlist[candidateIndex]
+      const binding = candidate.storageBinding || null
+      const res = await resolveResourceAvailability(binding, candidate.filePath, false)
+      const doPlay = async (resolvedPath) => {
+        await this.playResolvedPath(candidate, candidateIndex, resolvedPath)
+      }
+      if (res.success && res.status === 'AVAILABLE') {
+        return doPlay(res.resolvedPath)
+      }
+      if (res.status === 'DRIVE_NOT_CONNECTED' || res.status === 'BINDING_UNRELIABLE') {
+        return await this._handleDriveDialog(res, binding, candidate, 'audio:' + (candidate.id || candidateIndex), doPlay)
+      }
+      throw new Error(res.status || 'UNAVAILABLE')
+    },
+
     async loadAndPlay() {
       if (!this.currentAudio) return
-      
       try {
-        const audioElement = this.$refs.audioElement
-        if (!audioElement) return
-        
-        // 获取音频URL
-        const audioUrl = await this.getAudioUrl(this.currentAudio.filePath)
-        audioElement.src = audioUrl
-        
-        // 设置音量
-        audioElement.volume = this.isMuted ? 0 : this.volume
-        
-        // 等待音频加载
-        await new Promise((resolve, reject) => {
-          const onCanPlay = () => {
-            audioElement.removeEventListener('canplay', onCanPlay)
-            audioElement.removeEventListener('error', onError)
-            resolve()
-          }
-          
-          const onError = (error) => {
-            audioElement.removeEventListener('canplay', onCanPlay)
-            audioElement.removeEventListener('error', onError)
-            reject(error)
-          }
-          
-          audioElement.addEventListener('canplay', onCanPlay)
-          audioElement.addEventListener('error', onError)
-          
-          // 超时处理
-          setTimeout(() => {
-            audioElement.removeEventListener('canplay', onCanPlay)
-            audioElement.removeEventListener('error', onError)
-            reject(new Error('音频加载超时'))
-          }, 10000)
-        })
-        
-        // 开始播放
-        await audioElement.play()
-        this.isPlaying = true
-        
-        console.log('✅ 音频播放成功:', this.currentAudio.name)
-        
-        // 检查是否在半夜1点之后播放音乐，解锁"夜曲"成就
-        this.checkNocturneAchievement()
-        
-      } catch (error) {
-        console.error('加载或播放音频失败:', error)
-        this.isPlaying = false
-        throw error
-      }
-    },
-    
-    async togglePlayPause() {
-      if (!this.currentAudio) return
-      
-      const audioElement = this.$refs.audioElement
-      if (!audioElement) return
-      
-      try {
-        if (this.isPlaying) {
-          audioElement.pause()
-        } else {
-          if (audioElement.src) {
-            await audioElement.play()
-          } else {
-            await this.loadAndPlay()
-          }
+        const cp = this.currentAudio.filePath
+        const b = this.currentAudio.storageBinding || null
+        const r = await resolveResourceAvailability(b, cp, false)
+        const doPlay = async (resolvedPath) => {
+          await this.playResolvedPath(this.currentAudio, this.currentIndex >= 0 ? this.currentIndex : 0, resolvedPath)
         }
-      } catch (error) {
-        console.error('播放/暂停失败:', error)
+        if (r.success && r.status === 'AVAILABLE') {
+          return doPlay(r.resolvedPath)
+        }
+        if (r.status === 'DRIVE_NOT_CONNECTED' || r.status === 'BINDING_UNRELIABLE') {
+          return await this._handleDriveDialog(r, b, this.currentAudio, 'audio:' + this.currentAudio.id, doPlay)
+        }
+        throw new Error(r.status || 'UNAVAILABLE')
+      } catch (e) {
+        console.error('loadAndPlay:', e)
+        throw e
       }
     },
-    
+
+    async togglePlayPause() {
+      if (!this.currentAudio) return; const el = this.$refs.audioElement; if (!el) return
+      try { if (this.isPlaying) el.pause(); else { if (el.src) await el.play(); else await this.loadAndPlay() } } catch (e) { throw e }
+    },
+
     async previousTrack() {
-      if (!this.canGoPrevious) return
-      
-      let newIndex = this.currentIndex - 1
-      if (newIndex < 0 && this.repeatMode === 'all') {
-        newIndex = this.playlist.length - 1
-      }
-      
-      if (newIndex >= 0) {
-        this.currentIndex = newIndex
-        this.currentAudio = this.playlist[this.currentIndex]
-        await this.loadAndPlay()
-      }
+      if (!this.canGoPrevious) return; var i = this.currentIndex - 1
+      if (i < 0 && this.repeatMode === 'all') i = this.playlist.length - 1
+      if (i >= 0) await this.attemptTrackChange(i)
     },
-    
+
     async nextTrack() {
-      if (!this.canGoNext) return
-      
-      let newIndex = this.currentIndex + 1
-      if (newIndex >= this.playlist.length && this.repeatMode === 'all') {
-        newIndex = 0
-      }
-      
-      if (newIndex < this.playlist.length) {
-        this.currentIndex = newIndex
-        this.currentAudio = this.playlist[this.currentIndex]
-        await this.loadAndPlay()
-      }
+      if (!this.canGoNext) return; var i = this.currentIndex + 1
+      if (i >= this.playlist.length && this.repeatMode === 'all') i = 0
+      if (i < this.playlist.length) await this.attemptTrackChange(i)
     },
-    
+
     async playTrack(index) {
       if (index < 0 || index >= this.playlist.length) return
-      
-      this.currentIndex = index
-      this.currentAudio = this.playlist[index]
-      await this.loadAndPlay()
+      await this.attemptTrackChange(index)
     },
-    
-    // 播放列表管理
+
     addToPlaylist(audio) {
-      // 检查是否已存在
       const exists = this.playlist.some(item => item.id === audio.id)
       if (!exists) {
         this.playlist.push(audio)
         console.log('📋 添加到播放列表:', audio.name)
       }
     },
-    
+
     removeFromPlaylist(index) {
       if (index < 0 || index >= this.playlist.length) return
-      
+
       const removedAudio = this.playlist[index]
       this.playlist.splice(index, 1)
-      
-      // 调整当前索引
+
       if (index < this.currentIndex) {
         this.currentIndex--
       } else if (index === this.currentIndex) {
-        // 如果移除的是当前播放的音频
         if (this.playlist.length > 0) {
           this.currentIndex = Math.min(this.currentIndex, this.playlist.length - 1)
           this.currentAudio = this.playlist[this.currentIndex]
@@ -364,10 +425,10 @@ export default {
           }
         }
       }
-      
+
       console.log('🗑️ 从播放列表移除:', removedAudio.name)
     },
-    
+
     clearPlaylist() {
       this.playlist = []
       this.currentIndex = -1
@@ -380,71 +441,67 @@ export default {
       }
       console.log('🧹 清空播放列表')
     },
-    
-    // 播放模式
+
     toggleShuffle() {
       this.isShuffled = !this.isShuffled
       if (this.isShuffled) {
         this.shufflePlaylist()
       }
     },
-    
+
     shufflePlaylist() {
       const currentAudio = this.currentAudio
       const shuffled = [...this.playlist]
-      
-      // Fisher-Yates 洗牌算法
+
       for (let i = shuffled.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
       }
-      
-      // 保持当前播放的音频在第一位
+
       const currentIndex = shuffled.findIndex(item => item.id === currentAudio.id)
       if (currentIndex > 0) {
         [shuffled[0], shuffled[currentIndex]] = [shuffled[currentIndex], shuffled[0]]
         this.currentIndex = 0
       }
-      
+
       this.playlist = shuffled
       console.log('🔀 播放列表已随机排序')
     },
-    
+
     toggleRepeat() {
       const modes = ['none', 'one', 'all']
       const currentModeIndex = modes.indexOf(this.repeatMode)
       this.repeatMode = modes[(currentModeIndex + 1) % modes.length]
       console.log('🔁 重复模式:', this.repeatMode)
     },
-    
-    // 进度控制
+
     seekTo(event) {
       const audioElement = this.$refs.audioElement
       if (!audioElement || this.duration === 0) return
-      
+
       const rect = event.currentTarget.getBoundingClientRect()
       const clickX = event.clientX - rect.left
       const percentage = clickX / rect.width
       const newTime = percentage * this.duration
-      
+
       audioElement.currentTime = newTime
       this.currentTime = newTime
     },
-    
+
     setVolume(event) {
       const rect = event.currentTarget.getBoundingClientRect()
       const clickX = event.clientX - rect.left
       const percentage = Math.max(0, Math.min(1, clickX / rect.width))
-      
+
       this.volume = percentage
       this.isMuted = false
-      
+
       const audioElement = this.$refs.audioElement
       if (audioElement) {
         audioElement.volume = this.volume
       }
     },
-    
+
     toggleMute() {
       this.isMuted = !this.isMuted
       const audioElement = this.$refs.audioElement
@@ -452,24 +509,22 @@ export default {
         audioElement.volume = this.isMuted ? 0 : this.volume
       }
     },
-    
-    // UI控制
+
     togglePlaylist() {
       this.showPlaylist = !this.showPlaylist
     },
-    
+
     hidePlayer() {
       this.isHidden = true
       this.showPlaylist = false
       console.log('🎵 播放器已隐藏')
     },
-    
+
     showPlayer() {
       this.isHidden = false
       console.log('🎵 播放器已显示')
     },
-    
-    // 音频事件处理
+
     onLoadedMetadata() {
       const audioElement = this.$refs.audioElement
       if (audioElement) {
@@ -477,88 +532,81 @@ export default {
         console.log('📊 音频元数据加载完成，时长:', this.formatTime(this.duration))
       }
     },
-    
+
     onTimeUpdate() {
       const audioElement = this.$refs.audioElement
       if (audioElement) {
         this.currentTime = audioElement.currentTime || 0
       }
     },
-    
+
     async onTrackEnded() {
       console.log('🏁 音频播放结束')
-      
+
       if (this.repeatMode === 'one') {
-        // 单曲循环
         const audioElement = this.$refs.audioElement
         if (audioElement) {
           audioElement.currentTime = 0
           await audioElement.play()
         }
       } else if (this.repeatMode === 'all' || this.currentIndex < this.playlist.length - 1) {
-        // 列表循环或还有下一首
         await this.nextTrack()
       } else {
-        // 播放结束
         this.isPlaying = false
         this.$emit('playlist-ended')
       }
     },
-    
+
     onAudioError(event) {
       console.error('❌ 音频播放错误:', event)
       this.isPlaying = false
       this.showNotification('播放错误', `无法播放音频: ${this.currentAudio ? this.currentAudio.name : '未知'}`)
     },
-    
+
     onCanPlay() {
       console.log('✅ 音频可以播放')
     },
-    
+
     onWaiting() {
       console.log('⏳ 音频缓冲中...')
     },
-    
+
     onPlaying() {
       this.isPlaying = true
       console.log('▶️ 音频开始播放')
     },
-    
+
     onPause() {
       this.isPlaying = false
       console.log('⏸️ 音频暂停')
     },
-    
-    // 工具方法
+
     async getAudioUrl(filePath) {
       if (!filePath) return ''
-      
+
       try {
-        // 优先尝试使用 readFileAsDataUrl 方法
         if (window.electronAPI && window.electronAPI.readFileAsDataUrl) {
           const result = await window.electronAPI.readFileAsDataUrl(filePath)
           if (result.success) {
             return result.dataUrl
           }
         }
-        
-        // 降级到 getFileUrl 方法
+
         if (window.electronAPI && window.electronAPI.getFileUrl) {
           const result = await window.electronAPI.getFileUrl(filePath)
           if (result.success) {
             return result.url
           }
         }
-        
-        // 最后的降级处理
+
         return filePath.startsWith('file://') ? filePath : `file://${filePath}`
-        
+
       } catch (error) {
         console.error('获取音频URL失败:', error)
         return filePath.startsWith('file://') ? filePath : `file://${filePath}`
       }
     },
-    
+
     getThumbnailUrl(thumbnailPath) {
       if (!thumbnailPath) return ''
       if (window.electronAPI && window.electronAPI.getFileUrl) {
@@ -566,15 +614,15 @@ export default {
       }
       return thumbnailPath.startsWith('file://') ? thumbnailPath : `file://${thumbnailPath}`
     },
-    
+
     formatTime(seconds) {
       return formatDuration(seconds, '0:00')
     },
-    
+
     formatDuration(seconds) {
       return this.formatTime(seconds)
     },
-    
+
     showNotification(title, message) {
       if (window.electronAPI && window.electronAPI.showNotification) {
         window.electronAPI.showNotification(title, message)
@@ -582,16 +630,12 @@ export default {
         new Notification(title, { body: message })
       }
     },
-    
-    // 检查并解锁"夜曲"成就
+
     async checkNocturneAchievement() {
       try {
         const now = new Date()
         const currentHour = now.getHours()
-        
-        // 检查是否在半夜1点之后（1:00-23:59，即凌晨1点到晚上11点59分）
-        // 通常"半夜1点之后"指的是凌晨1点到早上某个时间，这里理解为1:00-6:00
-        // 但用户说"半夜1点之后"，更可能是1:00-5:59（凌晨1点到早上6点前）
+
         if (currentHour >= 1 && currentHour < 6) {
           console.log('🌙 检测到在半夜1点之后播放音乐，尝试解锁"夜曲"成就')
           await unlockAchievement('nocturne')
@@ -601,49 +645,43 @@ export default {
       }
     }
   },
-  
+
   mounted() {
-    // 设置初始音量
     const audioElement = this.$refs.audioElement
     if (audioElement) {
       audioElement.volume = this.volume
     }
-    
-    // 监听全局事件
+
     this.listeners = [
       { event: 'global-play-audio', handler: (event) => this.playAudio(event.detail) },
       { event: 'global-add-to-playlist', handler: (event) => this.addToPlaylist(event.detail) },
       { event: 'global-clear-playlist', handler: () => this.clearPlaylist() }
     ]
-    
+
     this.listeners.forEach(({ event, handler }) => {
       window.addEventListener(event, handler)
     })
-    
+
     console.log('🎵 全局音频播放器已初始化')
   },
-  
+
   beforeUnmount() {
-    // 清理事件监听器
     this.listeners.forEach(({ event, handler }) => {
       window.removeEventListener(event, handler)
     })
-    
-    // 停止播放
+
     const audioElement = this.$refs.audioElement
     if (audioElement) {
       audioElement.pause()
       audioElement.src = ''
     }
-    
+
     console.log('🎵 全局音频播放器已销毁')
   }
 }
 </script>
 
 <style scoped>
-/* 全局音频播放器样式已移至全局样式文件 */
-
 .player-main {
   display: flex;
   align-items: center;
@@ -654,7 +692,6 @@ export default {
   margin: 0 auto;
 }
 
-/* 音频信息 */
 .audio-info {
   display: flex;
   align-items: center;
@@ -710,7 +747,6 @@ export default {
   text-overflow: ellipsis;
 }
 
-/* 播放控制 */
 .player-controls {
   display: flex;
   align-items: center;
@@ -762,7 +798,6 @@ export default {
   line-height: 1;
 }
 
-/* 进度条 */
 .progress-section {
   display: flex;
   align-items: center;
@@ -819,7 +854,6 @@ export default {
   opacity: 1;
 }
 
-/* 音量控制 */
 .volume-section {
   display: flex;
   align-items: center;
@@ -868,7 +902,6 @@ export default {
   opacity: 1;
 }
 
-/* 播放列表按钮 */
 .playlist-btn {
   position: relative;
 }
@@ -887,7 +920,6 @@ export default {
   line-height: 1;
 }
 
-/* 隐藏按钮 */
 .hide-btn {
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -898,7 +930,6 @@ export default {
   transform: scale(1.05);
 }
 
-/* 显示播放器按钮 */
 .show-player-btn {
   position: fixed;
   bottom: 20px;
@@ -947,7 +978,6 @@ export default {
   opacity: 0.7;
 }
 
-/* 暗色主题下的显示按钮 */
 [data-theme="dark"] .show-player-btn {
   background: rgba(42, 71, 94, 0.3);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -959,7 +989,6 @@ export default {
   box-shadow: 0 6px 25px rgba(0, 0, 0, 0.4);
 }
 
-/* 浮世绘主题下的显示按钮 */
 [data-theme="ukiyoe"] .show-player-btn {
   background: rgba(255, 248, 240, 0.2);
   border: 1px solid rgba(211, 47, 47, 0.3);
@@ -971,7 +1000,6 @@ export default {
   box-shadow: 0 6px 25px rgba(211, 47, 47, 0.3);
 }
 
-/* 中国古风主题下的显示按钮 */
 [data-theme="chinese"] .show-player-btn {
   background: rgba(231, 226, 220, 0.2);
   border: 1px solid rgba(198, 73, 58, 0.3);
@@ -983,7 +1011,6 @@ export default {
   box-shadow: 0 6px 25px rgba(198, 73, 58, 0.3);
 }
 
-/* 森林主题下的显示按钮 */
 [data-theme="forest"] .show-player-btn {
   background: rgba(232, 245, 232, 0.2);
   border: 1px solid rgba(76, 175, 80, 0.3);
@@ -995,7 +1022,6 @@ export default {
   box-shadow: 0 6px 25px rgba(76, 175, 80, 0.3);
 }
 
-/* 海洋主题下的显示按钮 */
 [data-theme="ocean"] .show-player-btn {
   background: rgba(225, 245, 254, 0.2);
   border: 1px solid rgba(33, 150, 243, 0.3);
@@ -1007,7 +1033,6 @@ export default {
   box-shadow: 0 6px 25px rgba(33, 150, 243, 0.3);
 }
 
-/* 播放列表面板 */
 .playlist-panel {
   position: absolute;
   bottom: 100%;
@@ -1176,38 +1201,37 @@ export default {
   font-size: 0.9rem;
 }
 
-/* 响应式设计 */
 @media (max-width: 768px) {
   .player-main {
     padding: 10px 15px;
     gap: 15px;
   }
-  
+
   .audio-info {
     min-width: 150px;
   }
-  
+
   .audio-thumbnail {
     width: 32px;
     height: 32px;
   }
-  
+
   .audio-title {
     font-size: 0.8rem;
   }
-  
+
   .audio-artist {
     font-size: 0.75rem;
   }
-  
+
   .progress-section {
     min-width: 120px;
   }
-  
+
   .volume-section {
     min-width: 80px;
   }
-  
+
   .playlist-panel {
     right: 10px;
     width: calc(100vw - 20px);
@@ -1220,32 +1244,32 @@ export default {
     flex-wrap: wrap;
     gap: 10px;
   }
-  
+
   .audio-info {
     order: 1;
     flex: 1;
     min-width: 0;
   }
-  
+
   .player-controls {
     order: 2;
   }
-  
+
   .progress-section {
     order: 3;
     flex: 1;
     min-width: 0;
   }
-  
+
   .volume-section {
     order: 4;
     min-width: 60px;
   }
-  
+
   .playlist-btn {
     order: 5;
   }
-  
+
   .show-player-btn {
     bottom: 10px;
     left: 10px;
@@ -1253,7 +1277,7 @@ export default {
     transform: none;
     width: auto;
   }
-  
+
   .show-btn-text {
     max-width: 150px;
   }

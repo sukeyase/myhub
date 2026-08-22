@@ -5,6 +5,7 @@
 import { ref, type Ref } from 'vue'
 import notify from '../utils/NotificationService'
 import confirmService from '../utils/ConfirmService'
+import type { DetailPanelStateController } from './useDetailPanelState'
 
 export interface ResourceCRUDConfig<T> {
   items: Ref<T[]>
@@ -15,6 +16,10 @@ export interface ResourceCRUDConfig<T> {
   onSave?: () => Promise<void>
   getItemName: (item: T) => string
   itemType: string
+  // Round 22C8：详情打开/选择状态由注入的详情控制器唯一拥有；CRUD 只消费
+  // closeDetail（showEdit / 删除成功），不再定义任何详情 ref 或方法。
+  // 可选：createResourcePage 总会注入（单一注入点），CRUD 缺失时安全跳过关闭。
+  detailPanel?: DetailPanelStateController<T>
 }
 
 /**
@@ -29,14 +34,13 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
     onLoad,
     onSave,
     getItemName,
-    itemType
+    itemType,
+    detailPanel
   } = config
 
-  // 对话框状态
+  // 对话框状态（详情对话框状态由注入的 detailPanel 唯一拥有，此处不再定义）
   const showAddDialog = ref(false)
   const showEditDialog = ref(false)
-  const showDetailDialog = ref(false)
-  const selectedItem = ref<T | null>(null)
   const editForm = ref<Partial<T> | null>(null)
 
   /**
@@ -73,28 +77,14 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
   }
 
   /**
-   * 显示详情
-   */
-  const showDetail = (item: T) => {
-    selectedItem.value = item
-    showDetailDialog.value = true
-  }
-
-  /**
-   * 关闭详情
-   */
-  const closeDetail = () => {
-    showDetailDialog.value = false
-    selectedItem.value = null
-  }
-
-  /**
    * 显示编辑对话框
+   * Round 22C8：编辑前调用注入 controller.closeDetail（同一控制器），
+   * 详情打开/选择状态不再由 CRUD 拥有。
    */
   const showEdit = (item: T) => {
     editForm.value = { ...item } as Partial<T>
     showEditDialog.value = true
-    closeDetail()
+    detailPanel?.closeDetail()
   }
 
   /**
@@ -150,7 +140,7 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
       }
 
       notify.toast('success', '删除成功', `已成功删除${itemType} "${itemName}"`)
-      closeDetail()
+      detailPanel?.closeDetail()
     } catch (error: any) {
       console.error(`删除${itemType}失败:`, error)
       notify.toast('error', '删除失败', `无法删除${itemType} "${itemName}": ${error.message}`)
@@ -165,19 +155,16 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
   }
 
   return {
-    // 对话框状态
+    // 对话框状态（Round 22C8：详情对话框状态由注入 detailPanel 唯一拥有，
+    // 此处不再返回 showDetailDialog / selectedItem / showDetail / closeDetail）
     showAddDialog,
     showEditDialog,
-    showDetailDialog,
-    selectedItem,
     editForm,
 
     // 方法
     showAddDialogHandler,
     closeAddDialog,
     handleAddConfirm,
-    showDetail,
-    closeDetail,
     showEdit,
     closeEdit,
     handleEditConfirm,

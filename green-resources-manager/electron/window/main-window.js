@@ -30,7 +30,11 @@
  */
 
 const { BrowserWindow, app } = require('electron')
+const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
+const { resolvePreloadPath } = require('../utils/resolve-preload-path')
+const { isPageAllowedForRole } = require('../utils/validate-sender-frame')
+const smokeHooks = require('../smoke/smoke-hooks')
 
 // 主窗口实例
 let mainWindow = null
@@ -49,64 +53,14 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
     return mainWindow
   }
 
-  // ============================================================================
-  // 【重要】路径解析修复说明
-  // ============================================================================
-  // 
-  // 【之前的错误代码】
-  // const indexPath = path.join(__dirname, '../../dist/index.html')
-  // 
-  // 【问题原因】
-  // 1. 在打包后的 Electron 应用中，文件结构发生了变化：
-  //    - 开发环境：项目根目录/electron/window/main-window.js
-  //    - 打包后：resources/app/electron/window/main-window.js (或 app.asar 中)
-  // 
-  // 2. __dirname 在打包后指向 resources/app/electron/window/
-  //    使用 ../../dist/index.html 会解析到错误的位置，导致找不到文件
-  // 
-  // 3. 结果：页面空白，body 中没有任何元素（因为 index.html 加载失败）
-  // 
-  // 【修复方案】
-  // 使用 app.getAppPath() 获取应用根目录，无论是否打包都能正确工作：
-  //    - 开发环境：返回项目根目录
-  //    - 打包后：返回 resources/app/ 或 resources/app.asar/
-  // 
-  // 【学习要点】
-  // - 在 Electron 打包后，不能依赖 __dirname 的相对路径
-  // - 应该使用 app.getAppPath() 获取应用根目录，然后构建绝对路径
-  // - 这是 Electron 应用打包时的常见陷阱
-  // 
-  // ============================================================================
-  
   // 获取应用路径（在打包后也能正确工作）
   const appPath = app.getAppPath()
-  
-  // 确定 preload.js 路径
-  let preloadPath
-  if (isDev) {
-    // 开发环境：使用相对路径（preload.js 现在在 electron/ 目录下）
-    preloadPath = path.join(__dirname, '../preload.js')
-  } else {
-    // 生产环境：尝试多个可能的路径
-    const fs = require('fs')
-    const possiblePaths = [
-      path.join(appPath, 'electron', 'preload.js'), // resources/app/electron/preload.js
-      path.join(appPath, 'preload.js'),             // resources/app/preload.js (备用)
-      path.join(__dirname, '../preload.js')         // 备用路径
-    ]
-    
-    // 查找存在的 preload.js 文件
-    preloadPath = possiblePaths.find(p => fs.existsSync(p))
-    
-    if (!preloadPath) {
-      // 如果都找不到，使用第一个路径（让 Electron 报错）
-      preloadPath = possiblePaths[0]
-      console.warn('⚠️ 警告: 找不到 preload.js 文件，尝试的路径:', possiblePaths)
-      console.warn('⚠️ 将使用路径:', preloadPath)
-    } else {
-      console.log('✅ 找到 preload.js 文件:', preloadPath)
-    }
-  }
+  // Round 5B-Fix 3：真实 dist/index.html 的规范化绝对路径（生产导航唯一白名单）
+  const indexPath = path.join(appPath, 'dist', 'index.html')
+
+  // 使用共享 preload 路径解析器（第11阶段）
+  const preloadPath = resolvePreloadPath(isDev)
+  console.log('主窗口 preload 路径:', preloadPath)
   
   // 创建浏览器窗口
   mainWindow = new BrowserWindow({
@@ -120,8 +74,8 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
       enableRemoteModule: false,
       // preload 路径：使用确定的路径
       preload: preloadPath,
-      // 允许在 http(s) 环境下加载 file:// 资源（用于本地视频缩略图生成）
-      webSecurity: false
+      // Round 5B-Fix 3：恢复 webSecurity:true（应用为 file:// 或 dev origin 同源，无需关闭）
+      webSecurity: true
     },
     // 图标路径：开发环境用相对路径，生产环境用 appPath
     icon: isDev
@@ -131,6 +85,48 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
     autoHideMenuBar: true, // 自动隐藏菜单栏（Windows/Linux 上可通过 Alt 键显示）
     show: false // 先不显示，等加载完成后再显示
   })
+
+  // 第21阶段 Round 1 修复：登记主窗口 webContents 为可信 IPC sender
+  // （themePackages:* 等严格 IPC 的身份校验；窗口关闭时注销）
+  const { registerTrustedWebContents } = require('../utils/trusted-webcontents')
+  // Round 21A：窗口销毁后 mainWindow.webContents 会抛 "Object has been destroyed"，
+  // 因此在这里捕获 webContents 原始对象引用；关闭时按原始引用注销（Round 5B-Fix 5：
+  // 禁止传 { id } 临时对象，必须与登记时同一对象身份），避免访问已销毁对象。
+  // Round 5B-Fix 7：登记携带该窗口绑定的页面策略（main → 应用主入口）
+  const mainWindowTrustedContents = mainWindow.webContents
+  const mainWindowWebContentsId = mainWindowTrustedContents.id
+  registerTrustedWebContents(mainWindowTrustedContents, 'main', { type: 'main' })
+
+  // Round 21A：冒烟测试标记 —— 窗口已创建
+  smokeHooks.emit('window-created', { id: mainWindowWebContentsId })
+
+  // Round 21A：冒烟测试标记 —— 页面加载失败 / 渲染进程异常 / 渲染进程 console 错误
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
+    smokeHooks.emit('page-load-failed', { errorCode, errorDescription, url: validatedURL })
+  })
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    smokeHooks.emit('renderer-gone', { reason: details && details.reason, exitCode: details && details.exitCode })
+  })
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    // Electron 各版本 level 可能是字符串 'error' 或数字 3，二者都视为错误
+    if (level === 'error' || level === 3) {
+      smokeHooks.emit('renderer-console-error', { message, line, sourceId })
+    }
+  })
+
+  // ==========================================================================
+  // Round 5B-Fix 2 / Fix 3 / Fix 7：主窗口导航边界 —— 复用统一页面授权规则
+  // ==========================================================================
+  // dev 只允许应用主入口 shell（/ 或 /index.html，拒绝 /pet.html、/@fs、/src、
+  // /node_modules 等 Vite 内部路径）；prod 只允许真实 dist/index.html。
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (!isPageAllowedForRole(navigationUrl, 'main')) {
+      console.warn('[main-window] 阻止导航到外部页面:', navigationUrl)
+      event.preventDefault()
+    }
+  })
+  // 默认拒绝新窗口（外部网站必须经主进程受控 shell.openExternal 打开）
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   // 加载应用
   console.log('当前环境:', isDev ? '开发环境' : '生产环境')
@@ -154,7 +150,7 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
     // 
     // 【修复后的正确代码】
     // ✅ 使用 appPath 构建路径，确保在打包后也能正确找到文件
-    const indexPath = path.join(appPath, 'dist', 'index.html')
+    //（indexPath 已在 createMainWindow 顶部计算，供 will-navigate 精确白名单复用）
     console.log('应用路径:', appPath)
     console.log('正在加载文件:', indexPath)
     
@@ -193,22 +189,49 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
     }
   })
   
-  // 检查 electronAPI 是否已加载（用于调试）
+  // 检查 electronAPI 是否已加载（用于调试 + Round 21A 冒烟标记）
   mainWindow.webContents.once('did-finish-load', () => {
-    // 在页面加载完成后，检查 electronAPI 是否可用
+    // 在页面加载完成后，检查 electronAPI 是否可用，并把结果返回给主进程
     mainWindow.webContents.executeJavaScript(`
-      console.log('🔍 检查 electronAPI 是否可用:', {
-        hasElectronAPI: typeof window.electronAPI !== 'undefined',
-        electronAPIKeys: typeof window.electronAPI !== 'undefined' ? Object.keys(window.electronAPI) : [],
-        hasSetSaveDataDirectory: typeof window.electronAPI !== 'undefined' && typeof window.electronAPI.setSaveDataDirectory !== 'undefined'
+      (() => {
+        const hasElectronAPI = typeof window.electronAPI !== 'undefined'
+        const keys = hasElectronAPI ? Object.keys(window.electronAPI) : []
+        console.log('🔍 检查 electronAPI 是否可用:', {
+          hasElectronAPI,
+          electronAPIKeys: keys,
+          hasSetSaveDataDirectory: hasElectronAPI && typeof window.electronAPI.setSaveDataDirectory !== 'undefined'
+        })
+        return { hasElectronAPI, keys }
+      })()
+    `).then((result) => {
+      if (!result) return
+      const preloadPresent = result.hasElectronAPI === true
+      smokeHooks.emit('page-loaded', {
+        url: mainWindow.webContents.getURL(),
+        preloadPresent,
+        apiKeys: result.keys,
       })
-    `).catch(err => {
+      // Round 21A：冒烟测试 —— 页面加载成功后延迟正常退出，验证完整退出链路。
+      // 仅 GRM_SMOKE_TEST=1 生效；正常启动不受影响。
+      if (smokeHooks.isSmokeTest()) {
+        setTimeout(() => {
+          const { app: electronApp } = require('electron')
+          if (electronApp) electronApp.quit()
+        }, 800)
+      }
+    }).catch(err => {
       console.error('检查 electronAPI 失败:', err)
+      smokeHooks.emit('page-loaded', { url: mainWindow.webContents.getURL(), preloadPresent: false, apiKeys: [], error: String(err && err.message || err) })
     })
   })
 
   // 当窗口被关闭时触发
   mainWindow.on('closed', () => {
+    // 第21阶段 Round 1 修复：窗口销毁 → 注销可信身份（立即失去 IPC 权限）
+    // Round 21A/5B-Fix 5：使用创建时捕获的原始 webContents 对象引用注销
+    // （=== 身份匹配），避免访问已销毁对象、避免误删同 id 新窗口身份
+    const { unregisterTrustedWebContents } = require('../utils/trusted-webcontents')
+    unregisterTrustedWebContents(mainWindowTrustedContents)
     mainWindow = null
   })
   
@@ -216,8 +239,9 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
   mainWindow.on('close', (event) => {
     const minimizeToTrayEnabled = getMinimizeToTrayEnabled ? getMinimizeToTrayEnabled() : false
     const tray = getSystemTray ? getSystemTray() : null
-    
-    if (minimizeToTrayEnabled && tray) {
+    // Round 21A：冒烟测试模式不拦截窗口关闭，否则 app.quit() 被最小化到托盘逻辑中止，
+    // 应用无法正常退出（smoke test 会超时）
+    if (minimizeToTrayEnabled && tray && !smokeHooks.isSmokeTest()) {
       // 阻止默认的关闭行为
       event.preventDefault()
       // 最小化到托盘
@@ -287,14 +311,14 @@ function showAndFocusMainWindow() {
  */
 function registerIpcHandlers(ipcMain) {
   // 最小化窗口
-  ipcMain.handle('minimize-window', () => {
+  secureHandle(ipcMain, 'minimize-window', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.minimize()
     }
   })
 
   // 最大化/还原窗口
-  ipcMain.handle('maximize-window', () => {
+  secureHandle(ipcMain, 'maximize-window', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMaximized()) {
         mainWindow.unmaximize()
@@ -305,56 +329,56 @@ function registerIpcHandlers(ipcMain) {
   })
 
   // 关闭窗口
-  ipcMain.handle('close-window', () => {
+  secureHandle(ipcMain, 'close-window', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.close()
     }
   })
 
   // 重新加载窗口
-  ipcMain.handle('reload-window', () => {
+  secureHandle(ipcMain, 'reload-window', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.reload()
     }
   })
 
   // 强制重新加载窗口（忽略缓存）
-  ipcMain.handle('force-reload-window', () => {
+  secureHandle(ipcMain, 'force-reload-window', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.reloadIgnoringCache()
     }
   })
 
   // 切换开发者工具
-  ipcMain.handle('toggle-dev-tools', () => {
+  secureHandle(ipcMain, 'toggle-dev-tools', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.toggleDevTools()
     }
   })
 
   // 设置全屏
-  ipcMain.handle('set-fullscreen', (event, fullscreen) => {
+  secureHandle(ipcMain, 'set-fullscreen', (event, fullscreen) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setFullScreen(fullscreen)
     }
   })
 
   // 切换全屏
-  ipcMain.handle('toggle-fullscreen', () => {
+  secureHandle(ipcMain, 'toggle-fullscreen', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setFullScreen(!mainWindow.isFullScreen())
     }
   })
 
   // 设置缩放级别
-  ipcMain.handle('set-zoom-level', (event, zoomLevel) => {
+  secureHandle(ipcMain, 'set-zoom-level', (event, zoomLevel) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.setZoomLevel(zoomLevel)
     }
   })
 
   // 获取当前缩放级别
-  ipcMain.handle('get-zoom-level', () => {
+  secureHandle(ipcMain, 'get-zoom-level', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       return mainWindow.webContents.getZoomLevel()
     }
@@ -362,7 +386,7 @@ function registerIpcHandlers(ipcMain) {
   })
 
   // 放大
-  ipcMain.handle('zoom-in', () => {
+  secureHandle(ipcMain, 'zoom-in', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       const currentZoom = mainWindow.webContents.getZoomLevel()
       mainWindow.webContents.setZoomLevel(currentZoom + 0.5)
@@ -370,7 +394,7 @@ function registerIpcHandlers(ipcMain) {
   })
 
   // 缩小
-  ipcMain.handle('zoom-out', () => {
+  secureHandle(ipcMain, 'zoom-out', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       const currentZoom = mainWindow.webContents.getZoomLevel()
       mainWindow.webContents.setZoomLevel(currentZoom - 0.5)
@@ -378,7 +402,7 @@ function registerIpcHandlers(ipcMain) {
   })
 
   // 重置缩放
-  ipcMain.handle('reset-zoom', () => {
+  secureHandle(ipcMain, 'reset-zoom', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.setZoomLevel(0)
     }

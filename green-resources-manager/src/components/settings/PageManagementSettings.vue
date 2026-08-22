@@ -5,12 +5,8 @@
       <p class="section-desc">管理侧边栏显示的页面，可以排序或隐藏不需要的页面。</p>
 
       <div class="actions-bar">
-        <!-- 注释掉添加新页面按钮 -->
-        <!-- <button class="btn-primary" @click="showAddPageDialog">
-          <span class="icon">➕</span> 添加新页面
-        </button> -->
         <button class="btn-primary" @click="openConfigDirectory">
-          <span class="icon">📁</span> 打开配置目录
+          <span class="icon"><AppIcon name="folder" decorative size="16" /></span> 打开配置目录
         </button>
       </div>
 
@@ -32,7 +28,7 @@
           >
             ⋮⋮
           </div>
-          <div class="page-icon">{{ page.icon }}</div>
+          <div class="page-icon"><AppIcon :name="resolveIconKey(page.icon)" decorative size="20" /></div>
           <div class="page-info">
             <div class="page-name">
               {{ page.name }}
@@ -49,7 +45,7 @@
               @click="moveUp(getActualIndex(page.id))"
               :disabled="getActualIndex(page.id) === 0"
             >
-              ▲
+              <AppIcon name="chevron-up" decorative size="16" />
             </button>
             <button
               class="btn-icon"
@@ -57,17 +53,17 @@
               @click="moveDown(getActualIndex(page.id))"
               :disabled="getActualIndex(page.id) === pages.length - 1"
             >
-              ▼
+              <AppIcon name="chevron-down" decorative size="16" />
             </button>
             <button
               class="btn-icon"
               :title="page.isHidden ? '显示页面' : '隐藏页面'"
               @click="toggleVisibility(page)"
             >
-              {{ page.isHidden ? '🚫' : '👁️' }}
+              <AppIcon v-if="!page.isHidden" name="eye" decorative size="16" />
             </button>
             <button class="btn-icon" title="编辑" @click="editPage(page)">
-              ✏️
+              <AppIcon name="edit" decorative size="16" />
             </button>
           </div>
         </div>
@@ -85,6 +81,8 @@
 
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref } from 'vue'
+import AppIcon from '../common/AppIcon.vue'
+import { resolveIconKey } from '../../utils/iconRegistry'
 import pageConfigManager from '../../utils/PageConfigManager'
 import alertService from '../../utils/AlertService.ts'
 import { PageConfig } from '../../types/page'
@@ -105,7 +103,7 @@ const TYPE_NAME_MAP: Record<string, string> = {
 
 export default defineComponent({
   name: 'PageManagementSettings',
-  components: { PageConfigEditor },
+  components: { PageConfigEditor, AppIcon },
   emits: ['pages-updated'],
   setup(_, { emit }) {
     const pages = ref<PageConfig[]>([])
@@ -267,7 +265,8 @@ export default defineComponent({
       editingPageId,
       editPage,
       handleEditorClose,
-      handleEditorSave
+      handleEditorSave,
+      resolveIconKey
     }
   }
 })

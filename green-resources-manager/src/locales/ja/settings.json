@@ -45,6 +45,10 @@
     "chinese": "中国古風",
     "forest": "森のテーマ",
     "ocean": "海のテーマ",
+    "cream": "クリームアイス",
+    "a": "A · ミニマルガラス",
+    "b": "B · やわらかコレクション",
+    "d": "D · アニメスターライト",
     "auto": "システムに従う"
   },
   "autoStart": {
@@ -118,6 +122,11 @@
     "backgroundSetTo": "ページ背景画像が設定されました: {path}",
     "backgroundCleared": "背景画像がクリアされました",
     "backgroundRemoved": "ページ背景画像が削除されました"
+  },
+  "recommendations": {
+    "title": "スマートおすすめを有効にする",
+    "description": "タグとアクティビティに基づいて類似リソースをおすすめします",
+    "saveFailed": "おすすめ設定の保存に失敗しました"
   },
   "general": {
     "safetyKeyShortcut": "セーフティキーショートカット",

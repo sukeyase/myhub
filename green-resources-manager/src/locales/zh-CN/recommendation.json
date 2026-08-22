@@ -1,0 +1,27 @@
+{
+  "refresh": "刷新推荐",
+  "loading": "加载中...",
+  "empty": "暂无推荐",
+  "error": "推荐加载失败",
+  "databaseBusy": "数据库繁忙，稍后重试",
+  "driveOffline": "存储设备未连接",
+  "generalRecommendation": "为您推荐",
+  "notInterested": "不感兴趣",
+  "reduceTag": "减少\"{tag}\"推荐",
+  "clearFeedback": "清除推荐反馈",
+  "clearFeedbackConfirm": "确定清除所有推荐反馈？",
+  "feedbackSaveFailed": "推荐反馈保存失败",
+  "feedbackLoadFailed": "推荐反馈读取失败",
+  "reasons": {
+    "tagOverlap": "标签相似",
+    "favorite": "您收藏过类似资源",
+    "recentActivity": "最近浏览过",
+    "recentlyAdded": "最近新增",
+    "folderCollapse": "文件夹中多项匹配",
+    "groupMembers": "媒体组相关成员"
+  },
+  "folderSummary": {
+    "hitsInFolder": "此文件夹中命中 {count} 个",
+    "expandToSee": "展开查看"
+  }
+}

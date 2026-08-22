@@ -3,7 +3,7 @@
     <div class="sidebar-header">
       <h2 v-if="!isCollapsed">{{ $t('help.sidebar.title') }}</h2>
       <button class="collapse-toggle" @click="toggleCollapse" :title="isCollapsed ? $t('help.sidebar.expandMenu') : $t('help.sidebar.collapseMenu')">
-        {{ isCollapsed ? '→' : '←' }}
+        <AppIcon :name="isCollapsed ? 'chevron-right' : 'chevron-left'" decorative size="14" />
       </button>
     </div>
     <nav class="sidebar-nav">
@@ -23,6 +23,7 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FunMenu from '../../fun-ui/navigation/Menu/FunMenu.vue'
+import AppIcon from '../common/AppIcon.vue'
 import type { MenuItem } from '../../fun-ui/navigation/Menu/FunMenu.vue'
 
 interface Props {
@@ -45,37 +46,36 @@ const toggleCollapse = () => {
 const menuItems = computed<MenuItem[]>(() => [
   {
     id: 'user-manual',
-    icon: '📖',
+    icon: 'novel',
     label: t('help.sidebar.userManual'),
     children: [
-      { id: 'intro', icon: '🏠', label: t('help.sidebar.intro') },
-      { id: 'general', icon: '🛠️', label: t('help.sidebar.general') },
-      { id: 'game', icon: '🎮', label: t('help.sidebar.game') },
-      { id: 'image', icon: '🖼️', label: t('help.sidebar.image') },
-      { id: 'video', icon: '🎬', label: t('help.sidebar.video') },
-      { id: 'novel', icon: '📚', label: t('help.sidebar.novel') },
-      { id: 'website', icon: '🌐', label: t('help.sidebar.website') },
-      { id: 'audio', icon: '🎵', label: t('help.sidebar.audio') },
-      { id: 'faq', icon: '❓', label: t('help.sidebar.faq') },
+      { id: 'intro', icon: 'home', label: t('help.sidebar.intro') },
+      { id: 'general', icon: 'settings', label: t('help.sidebar.general') },
+      { id: 'game', icon: 'game', label: t('help.sidebar.game') },
+      { id: 'image', icon: 'manga', label: t('help.sidebar.image') },
+      { id: 'video', icon: 'video', label: t('help.sidebar.video') },
+      { id: 'novel', icon: 'novel', label: t('help.sidebar.novel') },
+      { id: 'website', icon: 'website', label: t('help.sidebar.website') },
+      { id: 'audio', icon: 'audio', label: t('help.sidebar.audio') },
+      { id: 'faq', icon: 'help', label: t('help.sidebar.faq') },
 
     ]
   },
   {
     id: 'api',
-    icon: '🔌',
+    icon: 'puzzle',
     label: t('help.sidebar.apiManual'),
     children: [
-      { id: 'api-games', icon: '🎮', label: t('help.sidebar.apiGames') },
-      { id: 'api-manga', icon: '📚', label: t('help.sidebar.apiManga') },
-      { id: 'api-videos', icon: '🎬', label: t('help.sidebar.apiVideos') },
-      { id: 'api-novels', icon: '📖', label: t('help.sidebar.apiNovels') },
-      { id: 'api-websites', icon: '🌐', label: t('help.sidebar.apiWebsites') },
-      { id: 'api-audio', icon: '🎵', label: t('help.sidebar.apiAudio') }
+      { id: 'api-games', icon: 'game', label: t('help.sidebar.apiGames') },
+      { id: 'api-manga', icon: 'novel', label: t('help.sidebar.apiManga') },
+      { id: 'api-videos', icon: 'video', label: t('help.sidebar.apiVideos') },
+      { id: 'api-novels', icon: 'novel', label: t('help.sidebar.apiNovels') },
+      { id: 'api-websites', icon: 'website', label: t('help.sidebar.apiWebsites') },
+      { id: 'api-audio', icon: 'audio', label: t('help.sidebar.apiAudio') }
     ]
   },
-  { id: 'workshop', icon: '🎨', label: t('help.sidebar.workshop') },
-  { id: 'support', icon: '💬', label: t('help.sidebar.support') },
-  { id: 'about', icon: 'ℹ️', label: t('help.sidebar.about') },
+  { id: 'support', icon: 'messages', label: t('help.sidebar.support') },
+  { id: 'about', icon: 'placeholder', label: t('help.sidebar.about') },
 ])
 
 const isItemActive = (item: MenuItem): boolean => {

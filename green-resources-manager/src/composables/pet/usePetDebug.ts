@@ -74,7 +74,7 @@ export function usePetDebug(
     regions.forEach((region) => region.remove())
   }
 
-  // 显示点击标记（爱心）
+  // 显示点击标记（纯 CSS 圆点，不使用文本符号冒充图标）
   function showClickMarker(clientX: number, clientY: number, regionName: string) {
     if (!debugOverlayRef.value || !petImageRef.value) return
 
@@ -95,14 +95,11 @@ export function usePetDebug(
 
     const marker = document.createElement('div')
     marker.className = 'debug-click-marker'
-    marker.textContent = '❤️'
-    // 设置位置，使用 transform 来居中
+    // 设置位置，使用 transform 来居中；图标用 CSS 圆点（圆形背景 span）绘制
     marker.style.position = 'absolute'
     marker.style.left = relativeX + 'px'
     marker.style.top = relativeY + 'px'
     marker.style.transform = 'translate(-50%, -50%)'
-    marker.style.fontSize = '20px'
-    marker.style.lineHeight = '1'
     marker.style.pointerEvents = 'none'
     marker.style.zIndex = '10'
     marker.style.userSelect = 'none'

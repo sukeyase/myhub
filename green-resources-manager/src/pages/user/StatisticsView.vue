@@ -6,38 +6,33 @@
       <div class="statistics-body">
         <!-- 时间统计 -->
         <div class="statistics-section">
-          <h5>⏰ 时间统计</h5>
+          <h5>时间统计</h5>
           <div class="time-statistics-grid">
             <div class="time-statistics-card">
-              <div class="time-statistics-icon">📅</div>
               <div class="time-statistics-content">
                 <div class="time-statistics-label">第一次使用时间</div>
                 <div class="time-statistics-value">{{ formatJoinDate }}</div>
               </div>
             </div>
             <div class="time-statistics-card">
-              <div class="time-statistics-icon">🕒</div>
               <div class="time-statistics-content">
                 <div class="time-statistics-label">本次登录时间</div>
                 <div class="time-statistics-value">{{ formatCurrentLogin }}</div>
               </div>
             </div>
             <div class="time-statistics-card">
-              <div class="time-statistics-icon">🕐</div>
               <div class="time-statistics-content">
                 <div class="time-statistics-label">上一次登录时间</div>
                 <div class="time-statistics-value">{{ formatLastActive }}</div>
               </div>
             </div>
             <div class="time-statistics-card">
-              <div class="time-statistics-icon">⏱️</div>
               <div class="time-statistics-content">
                 <div class="time-statistics-label">总使用时长</div>
                 <div class="time-statistics-value">{{ formatTotalUsageTimeWithSession }}</div>
               </div>
             </div>
             <div class="time-statistics-card">
-              <div class="time-statistics-icon">🕐</div>
               <div class="time-statistics-content">
                 <div class="time-statistics-label">本次会话时长</div>
                 <div class="time-statistics-value">{{ formatCurrentSessionTime }}</div>
@@ -48,7 +43,7 @@
 
         <!-- 登录日历 -->
         <div class="statistics-section">
-          <h5>📅 登录日历</h5>
+          <h5>登录日历</h5>
           <div class="calendar-container">
             <div class="calendar-header">
               <button @click="previousMonth" class="calendar-nav-btn">‹</button>
@@ -68,7 +63,7 @@
                 }]"
               >
                 <span class="day-number">{{ day.day }}</span>
-                <span v-if="day.isChecked" class="check-mark">✓</span>
+                <span v-if="day.isChecked" class="check-mark"><AppIcon name="check" decorative size="10" /></span>
               </div>
             </div>
             <div class="calendar-stats">
@@ -90,7 +85,7 @@
 
         <!-- 媒体数量总览 -->
         <div class="statistics-section">
-          <h5>📈 媒体数量总览</h5>
+          <h5>媒体数量总览</h5>
           <div class="stats-grid">
             <div class="stat-card" :class="{ loading: isLoading }" v-for="stat in mediaStats" :key="stat.type">
               <fun-statistic
@@ -105,13 +100,13 @@
 
         <!-- 游戏数据总览 -->
         <div class="statistics-section">
-          <h5>🎮 游戏数据总览</h5>
+          <h5><AppIcon name="game" decorative size="18" /> 游戏数据总览</h5>
           <div class="media-overview-grid">
             <div class="media-overview-card">
               <fun-statistic
                 :value="gameStats.count"
                 label="游戏总数"
-                icon="📊"
+                icon="chart"
                 :loading="isLoading"
               />
             </div>
@@ -119,7 +114,7 @@
               <fun-statistic
                 :value="gameStats.storage"
                 label="空间占用"
-                icon="💾"
+                icon="software"
                 :loading="isLoading"
               />
             </div>
@@ -127,7 +122,6 @@
               <fun-statistic
                 :value="gameStats.totalTime"
                 label="总游戏时长"
-                icon="⏱️"
                 :loading="isLoading"
               />
             </div>
@@ -135,7 +129,6 @@
               <fun-statistic
                 :value="gameStats.playedCount"
                 label="已启动游戏"
-                icon="🎯"
                 :loading="isLoading"
               />
             </div>
@@ -144,13 +137,13 @@
 
         <!-- 图片数据总览 -->
         <div class="statistics-section">
-          <h5>🖼️ 图片数据总览</h5>
+          <h5><AppIcon name="manga" decorative size="18" /> 图片数据总览</h5>
           <div class="media-overview-grid">
             <div class="media-overview-card">
               <fun-statistic
                 :value="imageStats.count"
                 label="图片总数"
-                icon="📊"
+                icon="chart"
                 :loading="isLoading"
               />
             </div>
@@ -158,7 +151,7 @@
               <fun-statistic
                 :value="imageStats.storage"
                 label="空间占用"
-                icon="💾"
+                icon="software"
                 :loading="isLoading"
               />
             </div>
@@ -167,13 +160,13 @@
 
         <!-- 视频数据总览 -->
         <div class="statistics-section">
-          <h5>🎬 视频数据总览</h5>
+          <h5><AppIcon name="video" decorative size="18" /> 视频数据总览</h5>
           <div class="media-overview-grid">
             <div class="media-overview-card">
               <fun-statistic
                 :value="videoStats.count"
                 label="视频总数"
-                icon="📊"
+                icon="chart"
                 :loading="isLoading"
               />
             </div>
@@ -181,7 +174,7 @@
               <fun-statistic
                 :value="videoStats.storage"
                 label="空间占用"
-                icon="💾"
+                icon="software"
                 :loading="isLoading"
               />
             </div>
@@ -190,13 +183,13 @@
 
         <!-- 小说数据总览 -->
         <div class="statistics-section">
-          <h5>📚 小说数据总览</h5>
+          <h5><AppIcon name="novel" decorative size="18" /> 小说数据总览</h5>
           <div class="media-overview-grid">
             <div class="media-overview-card">
               <fun-statistic
                 :value="novelStats.count"
                 label="小说总数"
-                icon="📊"
+                icon="chart"
                 :loading="isLoading"
               />
             </div>
@@ -204,7 +197,7 @@
               <fun-statistic
                 :value="novelStats.storage"
                 label="空间占用"
-                icon="💾"
+                icon="software"
                 :loading="isLoading"
               />
             </div>
@@ -213,13 +206,13 @@
 
         <!-- 网站数据总览 -->
         <div class="statistics-section">
-          <h5>🌐 网站数据总览</h5>
+          <h5><AppIcon name="website" decorative size="18" /> 网站数据总览</h5>
           <div class="media-overview-grid">
             <div class="media-overview-card">
               <fun-statistic
                 :value="websiteStats.count"
                 label="网站总数"
-                icon="📊"
+                icon="chart"
                 :loading="isLoading"
               />
             </div>
@@ -227,7 +220,7 @@
               <fun-statistic
                 :value="websiteStats.storage"
                 label="空间占用"
-                icon="💾"
+                icon="software"
                 :loading="isLoading"
               />
             </div>
@@ -236,13 +229,13 @@
 
         <!-- 音频数据总览 -->
         <div class="statistics-section">
-          <h5>🎵 音频数据总览</h5>
+          <h5><AppIcon name="audio" decorative size="18" /> 音频数据总览</h5>
           <div class="media-overview-grid">
             <div class="media-overview-card">
               <fun-statistic
                 :value="audioStats.count"
                 label="音频总数"
-                icon="📊"
+                icon="chart"
                 :loading="isLoading"
               />
             </div>
@@ -250,7 +243,7 @@
               <fun-statistic
                 :value="audioStats.storage"
                 label="空间占用"
-                icon="💾"
+                icon="software"
                 :loading="isLoading"
               />
             </div>
@@ -259,7 +252,7 @@
 
         <!-- 月度报告 -->
         <div class="statistics-section">
-          <h5>📅 月度报告</h5>
+          <h5>月度报告</h5>
           <div class="report-container">
             <div class="report-header">
               <div class="report-title">
@@ -268,16 +261,16 @@
               </div>
               <div class="report-actions">
                 <button @click="refreshMonthlyReport" class="refresh-btn" :disabled="isLoadingReport">
-                  <span class="btn-icon">🔄</span>
+                  <span class="btn-icon"><AppIcon name="refresh" decorative size="14" /></span>
                   <span>刷新</span>
                 </button>
               </div>
             </div>
-            
+
             <div class="report-content">
               <!-- 使用概览 -->
               <div class="report-section">
-                <h7>📊 使用概览</h7>
+                <h7><AppIcon name="chart" decorative size="16" /> 使用概览</h7>
                 <div class="overview-grid">
                   <div class="overview-item">
                     <div class="overview-number">{{ currentMonthReport.overview.newMediaCount }}</div>
@@ -296,9 +289,11 @@
 
 <script lang="ts">
 import saveManager from '../../utils/SaveManager.ts'
+import AppIcon from '../../components/common/AppIcon.vue'
 
 export default {
   name: 'StatisticsView',
+  components: { AppIcon },
   data() {
     return {
       userProfile: {
@@ -313,12 +308,12 @@ export default {
       currentSessionTime: 0, // 当前会话使用时长（秒）
       usageTimer: null, // 定时器引用
       mediaStats: [
-        { type: 'games', label: '游戏', icon: '🎮', count: 0 },
-        { type: 'images', label: '图片', icon: '🖼️', count: 0 },
-        { type: 'videos', label: '视频', icon: '🎬', count: 0 },
-        { type: 'novels', label: '小说', icon: '📚', count: 0 },
-        { type: 'websites', label: '网站', icon: '🌐', count: 0 },
-        { type: 'audios', label: '音频', icon: '🎵', count: 0 }
+        { type: 'games', label: '游戏', icon: 'game', count: 0 },
+        { type: 'images', label: '图片', icon: 'manga', count: 0 },
+        { type: 'videos', label: '视频', icon: 'video', count: 0 },
+        { type: 'novels', label: '小说', icon: 'novel', count: 0 },
+        { type: 'websites', label: '网站', icon: 'website', count: 0 },
+        { type: 'audios', label: '音频', icon: 'audio', count: 0 }
       ],
       isLoading: true,
       isLoadingReport: false,

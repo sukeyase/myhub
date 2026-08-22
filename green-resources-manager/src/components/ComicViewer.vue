@@ -11,17 +11,21 @@
         <div class="comic-controls">
           <fun-button
             type="secondary"
-            icon="🔍-"
             @click="zoomOut"
             :disabled="zoomLevel <= 0.5"
-          />
+            aria-label="缩小"
+          >
+            <AppIcon name="search" decorative size="16" />
+          </fun-button>
           <span class="zoom-level">{{ Math.round(zoomLevel * 100) }}%</span>
           <fun-button
             type="secondary"
-            icon="🔍+"
             @click="zoomIn"
             :disabled="zoomLevel >= 3"
-          />
+            aria-label="放大"
+          >
+            <AppIcon name="search" decorative size="16" />
+          </fun-button>
           <div class="quality-controls">
             <select v-model="imageQuality" @change="setImageQuality(imageQuality)" class="quality-select">
               <option value="high">高质量</option>
@@ -31,16 +35,17 @@
           </div>
           <fun-button
             type="secondary"
-            icon="⛶"
             @click="toggleFullscreen"
           >
             全屏
           </fun-button>
           <fun-button
             type="danger"
-            icon="✕"
             @click="closeViewer"
-          />
+            aria-label="关闭"
+          >
+            <AppIcon name="close" decorative size="16" />
+          </fun-button>
         </div>
       </div>
       
@@ -58,8 +63,9 @@
               @click="jumpToThumbnailPage(index)"
             >
               <div class="thumbnail-number">{{ index + 1 }}</div>
-              <img 
-                :src="getThumbnailUrl(page)" 
+              <img
+                :key="thumbnailKey(page, index)"
+                :src="getThumbnailUrl(page)"
                 :alt="`第 ${index + 1} 页`"
                 class="thumbnail-image"
                 @load="onThumbnailLoad"
@@ -72,9 +78,10 @@
         <!-- 主阅读区域 -->
         <div class="main-reading-area">
           <div class="comic-image-container" ref="imageContainer">
-            <img 
+            <img
               v-if="currentPageImage"
-              :src="currentPageImage" 
+              :key="mainImageKey()"
+              :src="currentPageImage"
               :alt="`第 ${currentPageIndex + 1} 页`"
               class="comic-image"
               :style="{ transform: `translate3d(${imageOffsetX}px, ${imageOffsetY}px, 0) scale(${zoomLevel})` }"
@@ -105,10 +112,10 @@
         <div class="navigation-controls">
           <fun-button
             type="primary"
-            icon="◀"
             @click="previousPage"
             :disabled="currentPageIndex <= 0"
           >
+            <AppIcon name="chevron-left" decorative size="16" />
             上一页
           </fun-button>
           <div class="page-jump">
@@ -129,10 +136,10 @@
           </div>
           <fun-button
             type="primary"
-            icon="▶"
             @click="nextPage"
             :disabled="currentPageIndex >= pages.length - 1"
           >
+            <AppIcon name="chevron-right" decorative size="16" />
             下一页
           </fun-button>
         </div>
@@ -142,8 +149,16 @@
 </template>
 
 <script>
+import AppIcon from './common/AppIcon.vue'
+import { resolveCover } from '../utils/themeRuntime'
+import { applyCoverFallback } from '../utils/coverFallback'
+import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
+
 export default {
   name: 'ComicViewer',
+  components: {
+    AppIcon
+  },
   props: {
     visible: {
       type: Boolean,
@@ -191,7 +206,8 @@ export default {
       cacheSize: 50,
       preloadCount: 3,
       hardwareAcceleration: true,
-      renderQuality: 'high'
+      renderQuality: 'high',
+      _releaseThemeLease: null // 主题资产租约 disposer（created acquire / beforeUnmount release）
     }
   },
   watch: {
@@ -407,7 +423,7 @@ export default {
     // 异步图片解析 - 用于需要DataURL的场景（如封面预览）
     async resolveImageAsync(imagePath) {
       if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
-        return './default-image.png'
+        return this.getThemeCover()
       }
       if (typeof imagePath === 'string' && (imagePath.startsWith('http://') || imagePath.startsWith('https://'))) {
         return imagePath
@@ -579,9 +595,15 @@ export default {
       // 图片加载完成后的处理
     },
 
-    onImageError() {
+    onImageError(event) {
       console.error('图片加载失败:', this.pages[this.currentPageIndex])
-      this.currentPageImage = './default-image.png'
+      // 正文页加载失败走有限回退状态机：当前主题漫画封面 → /default-image.png → 隐藏终止。
+      // 不把漫画正文页永久替换为资源封面——每元素有界回退。
+      const img = event?.currentTarget || event?.target
+      if (!img) return
+      applyCoverFallback(img, {
+        themeCoverPath: this.getThemeCover()
+      })
     },
 
     // 鼠标滚轮缩放
@@ -756,7 +778,7 @@ export default {
     // 获取缩略图URL
     getThumbnailUrl(imagePath) {
       if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
-        return './default-image.png'
+        return this.getThemeCover()
       }
       if (typeof imagePath === 'string' && (imagePath.startsWith('http://') || imagePath.startsWith('https://'))) {
         return imagePath
@@ -780,7 +802,24 @@ export default {
 
     // 缩略图加载失败
     onThumbnailError(event) {
-      event.target.src = './default-image.png'
+      const img = event?.currentTarget || event?.target
+      if (!img) return
+      applyCoverFallback(img, {
+        themeCoverPath: this.getThemeCover()
+      })
+    },
+    // 漫画主题默认封面（所有封面/占位路径统一为 manga）
+    getThemeCover() {
+      return resolveCover('manga', { themeId: getThemePack() })
+    },
+    // 正文页 img key（方法，随每次渲染重新求值）：页面索引 + 页面图源 + 当前主题包。
+    // 页/源/主题包变化时重新创建 img，避免复用旧图片元素的 FSM 终态。只读 getThemePack()，不 acquire。
+    mainImageKey() {
+      return `main-${this.currentPageIndex}-${this.currentPageImage || ''}-${getThemePack()}`
+    },
+    // 缩略图 img key（方法）：索引 + 缩略图源 + 当前主题包。
+    thumbnailKey(page, index) {
+      return `thumb-${index}-${this.getThumbnailUrl(page)}-${getThemePack()}`
     },
 
     // 点击缩略图跳转到指定页面
@@ -810,10 +849,20 @@ export default {
     }
   },
 
+  created() {
+    // 主题资产租约：只 acquire 一次（getter 内仅只读 getThemePack，不重复 acquire）
+    this._releaseThemeLease = acquireThemeAssets()
+  },
   beforeUnmount() {
     // 清理事件监听器
     document.removeEventListener('keydown', this.handleKeydown)
     this.cleanup()
+
+    // 释放主题资产租约（幂等；保留以上全部既有清理）
+    if (this._releaseThemeLease) {
+      this._releaseThemeLease()
+      this._releaseThemeLease = null
+    }
   }
 }
 </script>

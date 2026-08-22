@@ -3,7 +3,7 @@
     <div class="modal-content">
       <div class="modal-header">
         <h3>编辑页面</h3>
-        <button class="close-btn" @click="handleClose">×</button>
+        <button class="close-btn" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="16" /></button>
       </div>
       <div class="modal-body">
         <h4 class="section-title">基础设置</h4>
@@ -64,7 +64,7 @@
           <fun-input
             type="text"
             v-model="editingPage.emptyStateConfig.icon"
-            placeholder="例如：📚"
+            placeholder="例如：novel"
           />
         </div>
         <div class="form-group">
@@ -148,7 +148,7 @@
                 title="删除排序选项"
                 @click="removeSortOption(index)"
               >
-                🗑️
+                <AppIcon name="trash" decorative size="16" />
               </button>
             </div>
             <div class="sort-option-fields">
@@ -182,7 +182,7 @@
           </div>
         </div>
         <button class="btn-secondary add-sort-btn" @click="addSortOption">
-          ➕ 添加排序选项
+          <AppIcon name="plus" decorative size="16" /> 添加排序选项
         </button>
       </div>
       <div class="modal-footer">
@@ -195,6 +195,7 @@
 
 <script lang="ts">
 import { defineComponent, ref, watch } from 'vue'
+import AppIcon from './common/AppIcon.vue'
 import alertService from '../utils/AlertService.ts'
 import { pageConfigLoader } from '../configs/pages/PageConfigLoader'
 
@@ -240,7 +241,7 @@ interface EditingPage {
 
 export default defineComponent({
   name: 'PageConfigEditor',
-  components: {},
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,

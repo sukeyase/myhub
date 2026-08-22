@@ -11,61 +11,34 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch, toRefs } from 'vue'
+import { computed } from 'vue'
 
 const props = defineProps<{
   lastEarningsTime: string | null
   currentTime: number
 }>()
 
-// 监听 props 变化，用于调试
-watch(() => props.currentTime, (newTime, oldTime) => {
-  console.log('[EarningsProgressBar] currentTime prop 变化:', {
-    oldTime,
-    newTime,
-    newTimeDate: new Date(newTime).toISOString(),
-    diff: newTime - (oldTime || newTime)
-  })
-}, { immediate: true })
-
 const EARNINGS_INTERVAL_MS = 60 * 60 * 1000 // 1小时（毫秒）
 
 // 计算剩余时间（毫秒）
 const timeRemaining = computed(() => {
-  console.log('[EarningsProgressBar] 计算剩余时间:', {
-    lastEarningsTime: props.lastEarningsTime,
-    currentTime: props.currentTime,
-    currentTimeDate: new Date(props.currentTime).toISOString()
-  })
-  
   if (!props.lastEarningsTime) {
     // 如果没有上次收益时间，使用当前时间作为基准，显示完整周期倒计时
     // 这样可以看到倒计时在减少，即使还没有设置lastEarningsTime
-    console.log('[EarningsProgressBar] 没有上次收益时间，使用当前时间作为基准')
     return EARNINGS_INTERVAL_MS
   }
   const lastTime = new Date(props.lastEarningsTime).getTime()
   const elapsed = props.currentTime - lastTime
-  
+
   if (elapsed < 0) {
     // 时间异常，返回完整周期
-    console.log('[EarningsProgressBar] 时间异常，返回完整周期')
     return EARNINGS_INTERVAL_MS
   }
-  
+
   const modulo = elapsed % EARNINGS_INTERVAL_MS
   // 如果模运算结果为0且已过去时间大于0，说明正好到了收益时间点，应该显示为0
   const remaining = modulo === 0 && elapsed > 0 ? 0 : EARNINGS_INTERVAL_MS - modulo
-  const result = Math.max(0, remaining)
-  console.log('[EarningsProgressBar] 剩余时间计算结果:', {
-    lastTime,
-    elapsed,
-    modulo,
-    remaining,
-    result,
-    resultSeconds: Math.floor(result / 1000)
-  })
-  return result
+  return Math.max(0, remaining)
 })
 
 // 进度百分比（0-100）

@@ -1,7 +1,7 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
 	FormField as FormFieldType,
 	FormField
 } from './base/FormField.ts'
@@ -24,22 +24,22 @@ export class Website extends BaseResources {
 		saveable: true,
 		defaultValue: 'website'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('网站名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('网站描述', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('网站URL', true)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('网站标签', false)
@@ -81,7 +81,9 @@ export class Website extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
@@ -93,17 +95,17 @@ export class Website extends BaseResources {
 
 	// 静态配置：右键菜单项
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'visit', icon: '🔗', label: '访问网站' },
-		{ key: 'refresh-favicon', icon: '🔄', label: '刷新图标' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'delete', icon: '🗑️', label: '删除网站' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'visit', icon: 'icon:link', label: '访问网站' },
+		{ key: 'refresh-favicon', icon: 'icon:refresh', label: '刷新图标' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'delete', icon: 'icon:trash', label: '删除网站' }
 	]
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'visit',
-		icon: '🌐',
+		icon: 'icon:website',
 		label: '访问网站',
 		handlerName: 'openWebsite' // 组件中对应的方法名
 	}
@@ -188,19 +190,19 @@ export class Website extends BaseResources {
 		actions: [
 			{
 				key: 'visit',
-				icon: '🔗',
+				icon: 'icon:link',
 				label: '访问网站',
 				class: 'btn-play'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'delete',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除网站',
 				class: 'btn-remove'
 			}

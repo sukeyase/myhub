@@ -15,15 +15,15 @@ import { RESOURCE_TYPES } from '../types/page'
 
 // 资源类型配置映射
 const resourceConfigMap: Record<ResourceType, { name: string; icon: string }> = {
-  Game: { name: '游戏', icon: '🎮' },
-  Software: { name: '软件', icon: '💾' },
-  Image: { name: '图片', icon: '🖼️' },
-  SingleImage: { name: '单图', icon: '🖼️' },
-  Video: { name: '电影', icon: '🎬' },
-  Anime: { name: '番剧', icon: '📺' },
-  Novel: { name: '小说', icon: '📚' },
-  Website: { name: '网站', icon: '🌐' },
-  Audio: { name: '音频', icon: '🎵' }
+  Game: { name: '游戏', icon: 'game' },
+  Software: { name: '软件', icon: 'software' },
+  Image: { name: '图片', icon: 'manga' },
+  SingleImage: { name: '单图', icon: 'single-image' },
+  Video: { name: '电影', icon: 'video' },
+  Anime: { name: '番剧', icon: 'anime' },
+  Novel: { name: '小说', icon: 'novel' },
+  Website: { name: '网站', icon: 'website' },
+  Audio: { name: '音频', icon: 'audio' }
 }
 
 export default {
@@ -39,7 +39,7 @@ export default {
   },
   computed: {
     resourceConfig() {
-      return resourceConfigMap[this.resourceType as ResourceType] || { name: '未知', icon: '📄' }
+      return resourceConfigMap[this.resourceType as ResourceType] || { name: '未知', icon: 'file' }
     }
   }
 }

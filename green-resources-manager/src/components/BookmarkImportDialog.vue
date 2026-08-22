@@ -7,7 +7,7 @@
     <div class="bookmark-import-content" @mousedown.stop>
       <div class="bookmark-import__header">
         <div class="bookmark-import__icon">
-          <span>🔖</span>
+          <AppIcon name="bookmark" decorative size="24" />
         </div>
         <h3 class="bookmark-import__title">导入书签</h3>
       </div>
@@ -21,7 +21,7 @@
               class="bookmark-import__file-input"
               @change="handleFileSelect"
             />
-            <div class="bookmark-import__upload-icon">📁</div>
+            <div class="bookmark-import__upload-icon"><AppIcon name="folder" decorative size="48" /></div>
             <h4 class="bookmark-import__upload-title">选择书签文件</h4>
             <p class="bookmark-import__upload-description">
               从浏览器导出的HTML格式书签文件
@@ -33,12 +33,11 @@
           <p class="bookmark-import__loading-text">正在解析书签文件...</p>
         </div>
         <div v-else-if="error" class="bookmark-import__error">
-          <div class="bookmark-import__error-icon">❌</div>
+          <div class="bookmark-import__error-icon"><AppIcon name="x-circle" decorative size="36" /></div>
           <p class="bookmark-import__error-text">{{ error }}</p>
           <button class="bookmark-import__retry-button" @click="reset">重试</button>
         </div>
         <div v-else-if="bookmarks.length === 0" class="bookmark-import__empty">
-          <div class="bookmark-import__empty-icon">📭</div>
           <p class="bookmark-import__empty-text">未找到书签</p>
         </div>
         <div v-else>
@@ -99,6 +98,7 @@
 
 <script setup lang="ts">
 import { ref, watch, computed, onBeforeUnmount } from 'vue'
+import AppIcon from './common/AppIcon.vue'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
 import { parseBookmarkFromFile, deduplicateBookmarks, type ParsedBookmark } from '../utils/BookmarkParser.ts'
 
@@ -419,12 +419,6 @@ defineExpose({
   justify-content: center;
   padding: var(--spacing-2xl);
   text-align: center;
-}
-
-.bookmark-import__empty-icon {
-  font-size: var(--font-size-3xl);
-  margin-bottom: var(--spacing-md);
-  color: var(--text-secondary);
 }
 
 .bookmark-import__empty-text {

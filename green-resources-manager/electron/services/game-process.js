@@ -37,6 +37,7 @@
  */
 
 const { spawn } = require('child_process')
+const { secureHandle } = require('../utils/ipc-gate')
 const { exec } = require('child_process')
 const fs = require('fs')
 const path = require('path')
@@ -842,22 +843,22 @@ async function minimizeAllGameWindows() {
  */
 function registerIpcHandlers(ipcMain, getMainWindow) {
   // 启动游戏
-  ipcMain.handle('launch-game', async (event, executablePath, gameName) => {
+  secureHandle(ipcMain, 'launch-game', async (event, executablePath, gameName) => {
     return await launchGame(executablePath, gameName, getMainWindow)
   })
 
   // 使用转区工具启动游戏（LEProc -run <path>）
-  ipcMain.handle('launch-game-with-locale', async (event, localeEmulatorPath, executablePath, gameName) => {
+  secureHandle(ipcMain, 'launch-game-with-locale', async (event, localeEmulatorPath, executablePath, gameName) => {
     return await launchGameWithLocale(localeEmulatorPath, executablePath, gameName, getMainWindow)
   })
 
   // 强制结束游戏
-  ipcMain.handle('terminate-game', async (event, executablePath, gameName) => {
+  secureHandle(ipcMain, 'terminate-game', async (event, executablePath, gameName) => {
     return await terminateGame(executablePath, getMainWindow, gameName)
   })
 
   // 通过 PID 获取进程的所有窗口标题
-  ipcMain.handle('get-all-window-titles-by-pid', async (event, pid) => {
+  secureHandle(ipcMain, 'get-all-window-titles-by-pid', async (event, pid) => {
     try {
       if (!pid) {
         return { success: false, error: 'PID 不能为空' }

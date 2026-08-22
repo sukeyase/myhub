@@ -11,6 +11,9 @@ import recent from './recent.json'
 import help from './help.json'
 import resourceTypes from './resourceTypes.json'
 import messages from './messages.json'
+import categories from './categories.json'
+import recommendation from './recommendation.json'
+import reading from './reading.json'
 
 export default {
   app,
@@ -25,5 +28,8 @@ export default {
   recent,
   help,
   resourceTypes,
-  messages
+  messages,
+  categories,
+  recommendation,
+  reading
 }

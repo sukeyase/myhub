@@ -30,7 +30,6 @@ import ApiNovelsSection from '../components/help/sections/api-pages/ApiNovelsSec
 import ApiWebsitesSection from '../components/help/sections/api-pages/ApiWebsitesSection.vue'
 import ApiAudioSection from '../components/help/sections/api-pages/ApiAudioSection.vue'
 import FaqSection from '../components/help/sections/FaqSection.vue'
-import WorkshopSection from '../components/help/sections/WorkshopSection.vue'
 import SupportSection from '../components/help/sections/SupportSection.vue'
 import AboutSection from '../components/help/sections/AboutSection.vue'
 
@@ -55,8 +54,7 @@ export default defineComponent({
     ApiAudioSection,
     FaqSection,
     SupportSection,
-    AboutSection,
-    WorkshopSection
+    AboutSection
   },
   setup() {
     const activeSection = ref('intro')
@@ -79,8 +77,7 @@ export default defineComponent({
       'api-audio': ApiAudioSection,
       faq: FaqSection,
       support: SupportSection,
-      about: AboutSection,
-      workshop: WorkshopSection
+      about: AboutSection
     }
 
     const currentSectionComponent = computed(() => {

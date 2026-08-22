@@ -1,5 +1,4 @@
 import { createI18n } from 'vue-i18n'
-import type { I18n } from 'vue-i18n'
 import zhCN from './zh-CN'
 import zhTW from './zh-TW'
 import en from './en'
@@ -44,7 +43,10 @@ const getSavedLanguage = (): string => {
   return detectSystemLanguage()
 }
 
-const i18n: I18n<{ messages: typeof messages }, {}, {}, string, false> = createI18n<{ messages: typeof messages }, string, false>({
+// Phase 14 修复轮：移除手写的 I18n/createI18n 泛型标注（新增 categories 命名空间后
+// 该显式泛型组合与 createI18n 重载的返回类型不再匹配）。
+// 让 createI18n 依据 legacy: false 字面量自行推断组合式 API 实例类型，类型安全且零断言。
+const i18n = createI18n({
   legacy: false,
   locale: getSavedLanguage(),
   fallbackLocale: 'zh-CN',
@@ -57,6 +59,8 @@ export default i18n
 export const setLanguage = (lang: string): void => {
   if (typeof window !== 'undefined') {
     localStorage.setItem('app-language', lang)
+    // Round 5B-Fix 2：四语言切换时同步 html lang（a11y / 浏览器语言相关选择器）
+    document.documentElement.lang = lang
   }
   i18n.global.locale.value = lang as any
 }

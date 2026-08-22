@@ -5,6 +5,141 @@
 
 const path = require('path')
 const fs = require('fs')
+const { resolveTableName, isAllowedTableName, RESOURCE_TABLES: RESOURCE_TABLE_SET } = require("./resource-table-map")
+// Phase 13: 动态页面表入口加固 —— pageId 必须先过遗留白名单校验再派生表名
+// （legacyPageIdToPageTableName 内部即 LEGACY_PAGE_ID_RE + 长度校验；非法返回 null）
+const { legacyPageIdToPageTableName, SYSTEM_CATEGORY_IDS, validateCategoryId } = require('./category-ids')
+// Phase 12: 集中式规范身份（身份 ≠ 表名，audio 与 audioFolder 共表但身份不同）
+const {
+  canonicalResourceIdentity,
+  identityToTableName,
+  CONTAINER_IDENTITIES,
+  TABLE_LEGACY_DEFAULT_TYPE,
+} = require('./resource-identity')
+const { syncEntityTagsTx, deleteEntityTagsTx } = require('./tag-index-repository')
+
+/** Phase 17: 仅当 resource_tags 表已存在时才同步 Tag 索引（兼容未迁移的测试数据库） */
+function tagIndexTableExists(db) {
+  return !!db.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='resource_tags'"
+  ).get()
+}
+
+// Phase 12: 普通保存的结构化业务错误文案（不透传驱动 err.message）
+const SAVE_BIZ_MESSAGES = {
+  INVALID_INPUT: '保存失败：资源数据无效或与目标类型不符',
+  EXISTING_ROW_CORRUPTED: '保存失败：该资源现有数据已损坏，收藏状态无法安全保留，请先修复或删除该资源',
+}
+
+/**
+ * Phase 16: Transaction helper error — throws to trigger rollback.
+ * @param {string} code
+ */
+function bizError(code) { const e = new Error(code); e.bizCode = code; return e }
+
+/**
+ * Phase 12: 把普通保存路径的异常映射为脱敏的结构化返回。
+ * @param {any} err
+ * @returns {{ ok: false, code: string, message: string }}
+ */
+function mapSaveError(err) {
+  if (err && err.bizCode) {
+    return { ok: false, code: err.bizCode, message: SAVE_BIZ_MESSAGES[err.bizCode] || '保存失败，请稍后重试' }
+  }
+  if (err && err.code === 'SQLITE_BUSY') {
+    return { ok: false, code: 'DATABASE_BUSY', message: '数据库忙，请稍后重试' }
+  }
+  return { ok: false, code: 'DATABASE_ERROR', message: '保存失败，请稍后重试' }
+}
+
+/**
+ * Phase 12: 在 IMMEDIATE 写事务内规范化资源保存载荷并继承数据库权威 isFavorite。
+ *
+ * favorite-set（favorites-repository）是修改既有资源 isFavorite 的唯一权威入口；
+ * 普通保存（saveResourceToTable / savePageResources）写既有行前必须在同一写事务内
+ * 读取并继承数据库当前 isFavorite。本函数必须在已持有 IMMEDIATE 写锁的事务内调用。
+ *
+ * 支持两种保存契约：
+ *  - 普通资源对象（深拷贝后处理）
+ *  - { id, jsonData: string, timestamp?, version? } 包装格式（解析 → 在真实对象上继承 → 重新序列化）
+ *
+ * @param {import('better-sqlite3').Database} db 调用方已打开的连接（不在此函数内开/关）
+ * @param {string} tableName 已通过白名单解析的安全表名
+ * @param {object} resource 调用方传入载荷（不会被修改）
+ * @param {string} requestedIdentity 调用方经 canonicalResourceIdentity 规范化后的请求身份
+ * @returns {{ ok: true, jsonToStore: string, timestamp: any, version: any }
+ *          |{ ok: false, code: 'INVALID_INPUT' | 'EXISTING_ROW_CORRUPTED' }}
+ */
+function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity) {
+  // 1. 得到"真实资源对象" inner（两种契约统一；全程不修改传入对象与原字符串）
+  let inner
+  if (typeof resource.jsonData === 'string') {
+    try {
+      inner = JSON.parse(resource.jsonData)
+    } catch (_) {
+      return { ok: false, code: 'INVALID_INPUT' }
+    }
+    if (inner === null || typeof inner !== 'object' || Array.isArray(inner)) {
+      return { ok: false, code: 'INVALID_INPUT' }
+    }
+  } else {
+    inner = JSON.parse(JSON.stringify(resource))
+  }
+
+  // 2. 载荷身份判定与目标表校验（audio/audioFolder 共表，必须以身份而非表名区分）
+  let payloadIdentity
+  if (inner.resourceType !== undefined && inner.resourceType !== null) {
+    payloadIdentity = canonicalResourceIdentity(inner.resourceType)
+    if (!payloadIdentity) {
+      return { ok: false, code: 'INVALID_INPUT' }               // 未知内层身份，不得写库
+    }
+    if (identityToTableName(payloadIdentity) !== tableName) {
+      return { ok: false, code: 'INVALID_INPUT' }               // 身份与目标表不匹配（如 videoFolder 表伪造 video）
+    }
+    if (requestedIdentity && payloadIdentity !== requestedIdentity) {
+      return { ok: false, code: 'INVALID_INPUT' }               // 与请求身份不兼容（如 audio 请求伪造 audioFolder）
+    }
+  } else {
+    // 内层缺失 resourceType：使用调用方已验证的请求身份。
+    // 不得只用表默认值 —— audio 表默认 'audio' 会把 audioFolder 请求误判为叶子。
+    if (!requestedIdentity) {
+      return { ok: false, code: 'INVALID_INPUT' }
+    }
+    payloadIdentity = requestedIdentity
+  }
+
+  // 3. 在写锁内读取既有行，继承/规范化 isFavorite
+  const existing = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(resource.id)
+  if (!existing) {
+    // 新行：仅接受严格 boolean true；缺失、"true"、1、其它一律 false
+    let fav = inner.isFavorite === true
+    // 容器新建规则：新建容器行强制 false（即使传入严格 true；含请求为 audioFolder 且内层缺类型的情况）
+    if (CONTAINER_IDENTITIES.has(payloadIdentity)) fav = false
+    inner.isFavorite = fav
+  } else {
+    let current
+    try {
+      current = JSON.parse(existing.jsonData)
+    } catch (_) {
+      // 既有行损坏：不得静默用陈旧 incoming isFavorite 覆盖
+      return { ok: false, code: 'EXISTING_ROW_CORRUPTED' }
+    }
+    // 只从数据库继承当前收藏状态（true/1 → true，其余 → false）；容器行历史值被动保留
+    inner.isFavorite = current.isFavorite === true || current.isFavorite === 1
+  }
+
+  // 4. 重新序列化；外层 timestamp/version 保持既有三元语义
+  return {
+    ok: true,
+    jsonToStore: JSON.stringify(inner),
+    timestamp: resource.timestamp != null ? resource.timestamp : new Date().toISOString(),
+    version: resource.version != null ? resource.version : null,
+  }
+}
+
+let __testDbPath = null
+function __setTestDbPath(p) { __testDbPath = p }
+function __resetTestDbPath() { __testDbPath = null }
 
 // 资源表名列表（使用 id + jsonData + timestamp + version 存储）
 const RESOURCE_TABLES = [
@@ -17,6 +152,17 @@ const RESOURCE_TABLES = [
  * @returns {string} SaveData 目录路径
  */
 function getSaveDataDirectory() {
+  // Round 21A：临时数据根覆盖（开发/冒烟隔离），优先级最高，绝不读取真实设置文件。
+  const dataRoot = require('../utils/data-root')
+  const tempRoot = dataRoot.getTempDataRoot()
+  if (tempRoot) {
+    console.log('[SQLite] 使用临时数据根（真实 SaveData 不受影响）:', tempRoot)
+    return path.join(tempRoot, 'SaveData')
+  }
+  if (dataRoot.isSmokeTest()) {
+    // fail-closed：冒烟测试必须显式提供临时数据根，禁止回退真实 SaveData
+    throw new Error('GRM_TEMP_DATA_ROOT must be set in smoke test mode; refusing real SaveData')
+  }
   try {
     // 先尝试从设置文件读取自定义路径
     const defaultSaveDataPath = path.join(process.cwd(), 'SaveData')
@@ -63,6 +209,11 @@ function getSaveDataDirectory() {
  * @returns {string} 数据库文件路径
  */
 function getDatabasePath() {
+  if (__testDbPath) return __testDbPath;
+  // Phase 17: fail-closed —— 测试环境未注入测试数据库时立即抛错，绝不回退到真实 SaveData
+  if (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test') {
+    throw new Error('TEST_DB_NOT_CONFIGURED: sqlite 公开方法需要 __setTestDbPath 注入, 测试中禁止打开真实 SaveData 数据库')
+  }
   let saveDataDir = getSaveDataDirectory()
   
   try {
@@ -276,7 +427,9 @@ function getResourcesByIds(db, tableName, ids) {
  * @param {object} conditions - 查询条件
  * @returns {Promise<Array<any>>} 资源数组
  */
-async function getTableResources(tableName, conditions) {
+async function getTableResources(inputType, conditions) {
+  var safeName = resolveTableName(inputType); if (!safeName) return [];
+  var tableName = safeName;
   try {
     const Database = require('better-sqlite3')
     const dbPath = getDatabasePath()
@@ -314,7 +467,9 @@ async function getTableResources(tableName, conditions) {
  * @param {string} resourceId - 资源 ID
  * @returns {Promise<Object|null>} 资源对象，不存在则返回 null
  */
-async function getResourceById(tableName, resourceId) {
+async function getResourceById(inputType, resourceId) {
+  var safeName = resolveTableName(inputType); if (!safeName) return null;
+  var tableName = safeName;
   try {
     const Database = require('better-sqlite3')
     const dbPath = getDatabasePath()
@@ -483,8 +638,12 @@ async function getAllTablesData() {
 
     // 为每个页面创建独立的表
     for (const pageId of allPageIds) {
-      // 将页面ID转换为有效的表名（替换连字符为下划线，确保SQL安全）
-      const tableName = `${pageId.replace(/-/g, '_')}_page`
+      // Phase 13: 非法 pageId（含引号/大写/超长等）直接跳过，绝不进入 SQL 标识符
+      const tableName = legacyPageIdToPageTableName(pageId)
+      if (!tableName) {
+        console.warn('[SQLite] 跳过非法 pageId（动态页面表加固）')
+        continue
+      }
       // 使用双引号包裹表名以确保SQL安全
       const quotedTableName = `"${tableName}"`
 
@@ -529,13 +688,17 @@ async function getAllTablesData() {
  * @returns {Promise<{ ok: boolean, data?: Array<any>, message?: string }>}
  */
 async function getPageData(pageId) {
+  // Phase 13: 动态页面表入口加固 —— 非法 pageId 直接拒绝，不进入 SQL 标识符
+  const safePageTable = legacyPageIdToPageTableName(pageId)
+  if (!safePageTable) {
+    return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
+  }
   try {
     const Database = require('better-sqlite3')
     const dbPath = getDatabasePath()
     const db = new Database(dbPath)
 
-    // 将页面ID转换为表名
-    const tableName = `${pageId.replace(/-/g, '_')}_page`
+    const tableName = safePageTable
     const quotedTableName = `"${tableName}"`
 
     // 检查页面表是否存在
@@ -569,7 +732,7 @@ async function getPageData(pageId) {
       const resourceType = resource.resourceType ?? resource.resourcetype
       const resourceId = resource.resourceId ?? resource.resourceid
       if (!resourceType || !resourceId) continue
-      const tableName = mapResourceTypeToTableName(resourceType)  // 映射到实际表名，如 'animation' -> 'videoFolder'
+      const tableName = mapResourceTypeToTableName(resourceType); if (!tableName) continue; //
       if (!resourcesByType[tableName]) {
         resourcesByType[tableName] = []
       }
@@ -611,17 +774,18 @@ async function getPageData(pageId) {
  * @returns {Promise<{ ok: boolean, message?: string }>}
  */
 async function saveResourceToTable(resourceType, resource) {
+  let db = null
   try {
     const Database = require('better-sqlite3')
     const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
+    db = new Database(dbPath)
 
-    if (!resource.id) {
-      db.close()
-      return { ok: false, message: '资源缺少 id 字段' }
+    if (!resource || !resource.id) {
+      return { ok: false, code: 'INVALID_INPUT', message: '资源缺少 id 字段' }
     }
 
     // settings / user 与资源表统一结构 (id, jsonData, timestamp, version)
+    // Phase 12: 该分支保持原有语义，完全不经过收藏继承 helper
     if (resourceType === 'settings' || resourceType === 'user') {
       db.exec(`
         CREATE TABLE IF NOT EXISTS "${resourceType}" (
@@ -638,27 +802,58 @@ async function saveResourceToTable(resourceType, resource) {
       const version = resource.version != null ? resource.version : null
       const insertStmt = db.prepare(`INSERT OR REPLACE INTO "${resourceType}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
       insertStmt.run(resource.id, jsonToStore, timestamp, version)
-      db.close()
       return { ok: true }
     }
 
+    const safeTableName = resolveTableName(resourceType)
+    if (!safeTableName) {
+      return { ok: false, code: 'INVALID_INPUT', message: 'invalid resourceType' }
+    }
     ensureResourceTablesExist(db)
 
-    // 若已是 { id, jsonData } 格式（jsonData 为字符串），直接使用；否则序列化整个对象
-    const jsonToStore = (typeof resource.jsonData === 'string')
-      ? resource.jsonData
-      : JSON.stringify(resource)
-    const timestamp = resource.timestamp != null ? resource.timestamp : new Date().toISOString()
-    const version = resource.version != null ? resource.version : null
+    const requestedIdentity = canonicalResourceIdentity(resourceType)
+    if (!requestedIdentity) {
+      return { ok: false, code: 'INVALID_INPUT', message: 'invalid resourceType' }
+    }
 
-    const insertStmt = db.prepare(`INSERT OR REPLACE INTO "${resourceType}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
-    insertStmt.run(resource.id, jsonToStore, timestamp, version)
+    // Phase 12: "读取既有 isFavorite + 载荷规范化 + 写入"必须原子完成。
+    // IMMEDIATE 写事务在 SELECT 前取得写保留锁，其他连接（含 favorite-set）
+    // 在提交/回滚前无法写库 —— 禁止以"同一连接"或广播替代该原子性。
+    const run = db.transaction(() => {
+      const norm = normalizeResourcePayloadForSave(db, safeTableName, resource, requestedIdentity)
+      if (!norm.ok) {
+        const e = new Error(norm.code)
+        e.bizCode = norm.code
+        throw e
+      }
+      db.prepare(`INSERT OR REPLACE INTO "${safeTableName}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
+        .run(resource.id, norm.jsonToStore, norm.timestamp, norm.version)
 
-    db.close()
+      // Phase 17: Tag 索引使用真实持久化载荷中的 identity 和 tags
+      if (tagIndexTableExists(db)) {
+        let persistedTags = []
+        try {
+          const p = JSON.parse(norm.jsonToStore)
+          if (p && typeof p === 'object' && !Array.isArray(p)) {
+            persistedTags = Array.isArray(p.tags) ? p.tags : []
+          }
+        } catch (_) { /* malformed — skip tag sync */ }
+        syncEntityTagsTx(db, {
+          entityKind: 'resource',
+          resourceType: requestedIdentity,
+          resourceId: resource.id,
+          tags: persistedTags,
+        })
+      }
+    })
+    run.immediate()
+
     return { ok: true }
   } catch (err) {
-    console.error(`[SQLite] 保存资源到 ${resourceType} 表失败:`, err.message)
-    return { ok: false, message: err.message }
+    console.error(`[SQLite] 保存资源到 ${resourceType} 表失败:`, err && err.message)
+    return mapSaveError(err)
+  } finally {
+    try { if (db && db.open) db.close() } catch (_) { /* 关闭失败不掩盖主结果 */ }
   }
 }
 
@@ -670,13 +865,17 @@ async function saveResourceToTable(resourceType, resource) {
  * @returns {Promise<{ ok: boolean, message?: string }>}
  */
 async function addResourceToPage(pageId, resourceType, resourceId) {
+  // Phase 13: 动态页面表入口加固 —— 非法 pageId 直接拒绝，不进入 SQL 标识符
+  const safePageTable = legacyPageIdToPageTableName(pageId)
+  if (!safePageTable) {
+    return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
+  }
   try {
     const Database = require('better-sqlite3')
     const dbPath = getDatabasePath()
     const db = new Database(dbPath)
 
-    // 将页面ID转换为表名
-    const tableName = `${pageId.replace(/-/g, '_')}_page`
+    const tableName = safePageTable
     const quotedTableName = `"${tableName}"`
 
     // 确保页面表存在
@@ -721,34 +920,9 @@ async function addResourceToPage(pageId, resourceType, resourceId) {
  * @returns {string} 数据库表名（如 'games', 'audio'）
  */
 function mapResourceTypeToTableName(resourceType) {
-  const mapping = {
-    'game': 'games',
-    'games': 'games',
-    'software': 'software',
-    'soft': 'software',
-    'manga': 'manga',
-    'image': 'manga',
-    'images': 'manga',
-    'novel': 'novel',
-    'novels': 'novel',
-    'video': 'video',
-    'videos': 'video',
-    'movie': 'video',
-    'audio': 'audio',
-    'website': 'website',
-    'websites': 'website',
-    'single-image': 'singleImage',
-    'singleImage': 'singleImage',
-    'other': 'other',
-    'videoFolder': 'videoFolder',
-    'video-folder': 'videoFolder',
-    'animation': 'videoFolder',  // VideoFolder 类的 defaultValue
-    'anime': 'videoFolder',
-    'anime-series': 'videoFolder'
-  }
-
-  return mapping[resourceType] || resourceType
+  return resolveTableName(resourceType);
 }
+
 
 /**
  * 保存页面资源（批量操作：保存所有资源到资源表，并更新页面索引）
@@ -757,13 +931,19 @@ function mapResourceTypeToTableName(resourceType) {
  * @returns {Promise<{ ok: boolean, message?: string }>}
  */
 async function savePageResources(pageId, resources) {
+  // Phase 13: 动态页面表入口加固 —— 非法 pageId 直接拒绝，不进入 SQL 标识符
+  const safePageTable = legacyPageIdToPageTableName(pageId)
+  if (!safePageTable) {
+    return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
+  }
+  let db = null
   try {
     if (!resources || !Array.isArray(resources)) {
       return { ok: false, message: '未收到任何资源数据' }
     }
     const Database = require('better-sqlite3')
     const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
+    db = new Database(dbPath)
     ensureResourceTablesExist(db)
 
     // 页面ID到资源类型的映射（用于推断资源类型）
@@ -809,23 +989,44 @@ async function savePageResources(pageId, resources) {
           }
 
           // 映射到数据库表名
-          const tableName = mapResourceTypeToTableName(resourceType)
+          const tableName = mapResourceTypeToTableName(resourceType); if (!tableName) { console.warn("skip invalid"); continue; }
           console.log(`[SQLite] 保存资源到表 ${tableName}, resourceType: ${resourceType}, id: ${resource.id}`)
+
+          // Phase 12: 请求身份使用整页保存的真实推断结果（不得只依赖 audio 表默认）
+          const requestedIdentity = canonicalResourceIdentity(resourceType)
+          if (!requestedIdentity) { console.warn("skip unknown identity"); continue; }
 
           // 保存映射关系
           resourceTableMap.set(resource.id, tableName)
 
-          const timestamp = resource.timestamp != null ? resource.timestamp : new Date().toISOString()
-          const version = resource.version != null ? resource.version : null
+          // Phase 12: 在同一 IMMEDIATE 写事务内继承数据库权威 isFavorite；
+          // helper 失败抛错 → 整个事务回滚（页面索引与其他资源不被部分修改）
+          const norm = normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity)
+          if (!norm.ok) {
+            const e = new Error(norm.code)
+            e.bizCode = norm.code
+            throw e
+          }
           const insertStmt = db.prepare(`INSERT OR REPLACE INTO "${tableName}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
-          insertStmt.run(resource.id, JSON.stringify(resource), timestamp, version)
+          insertStmt.run(resource.id, norm.jsonToStore, norm.timestamp, norm.version)
           insertedCount++
+          // Phase 17: Tag 索引同步（从真实持久化载荷解析）
+          if (tagIndexTableExists(db)) {
+            let persistedTags = []
+            try {
+              const p = JSON.parse(norm.jsonToStore)
+              if (p && typeof p === 'object' && !Array.isArray(p)) {
+                persistedTags = Array.isArray(p.tags) ? p.tags : []
+              }
+            } catch (_) { /* malformed */ }
+            syncEntityTagsTx(db, { entityKind: 'resource', resourceType: requestedIdentity, resourceId: resource.id, tags: persistedTags })
+          }
           console.log(`[SQLite] 资源保存成功，insertedCount 现在为: ${insertedCount}`)
         }
       }
 
-      // 2. 清空页面表
-      const tableName = `${pageId.replace(/-/g, '_')}_page`
+      // 2. 清空页面表（表名已在函数入口经 legacyPageIdToPageTableName 白名单校验）
+      const tableName = safePageTable
       const quotedTableName = `"${tableName}"`
 
       // 确保页面表存在
@@ -875,8 +1076,9 @@ async function savePageResources(pageId, resources) {
       console.log(`[SQLite] 页面 ${pageId} 资源保存完成，共 ${resources.length} 条记录`)
     })
 
-    transaction()
-    db.close()
+    // Phase 12: IMMEDIATE 模式 —— 收藏继承 SELECT、资源写入、页面索引重建
+    // 全部处于同一写事务、同一连接内，事务开始即持写保留锁
+    transaction.immediate()
 
     // 允许空数组的情况（清空页面）
     if (resources.length === 0) {
@@ -887,53 +1089,265 @@ async function savePageResources(pageId, resources) {
     }
     return { ok: true }
   } catch (err) {
-    console.error(`[SQLite] 保存页面 ${pageId} 资源失败:`, err.message)
-    return { ok: false, message: err.message }
+    console.error(`[SQLite] 保存页面 ${pageId} 资源失败:`, err && err.message)
+    return mapSaveError(err)
+  } finally {
+    try { if (db && db.open) db.close() } catch (_) { /* 关闭失败不掩盖主结果 */ }
   }
 }
 
 /**
- * 删除数据库中的资源记录
- * @param {string} tableName - 表名
- * @param {string} resourceId - 资源ID
- * @returns {Promise<{ ok: boolean, message?: string }>}
+ * Phase 16: 可信页面表枚举。
+ * 来源：系统分类 + validateCategoryId 通过的 custom-* 分类 + sqlite_master 复核。
+ * 不使用 LIKE '%_page' 通配扫描。
  */
-async function deleteResourceFromTable(tableName, resourceId) {
+function enumerateTrustedPageTableNames(db) {
+  const tables = new Set()
+  for (const sysId of SYSTEM_CATEGORY_IDS) {
+    const pt = legacyPageIdToPageTableName(sysId)
+    if (pt) tables.add(pt)
+  }
   try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 1. 从资源表中删除记录
-    const deleteStmt = db.prepare(`DELETE FROM "${tableName}" WHERE id = ?`)
-    const result = deleteStmt.run(resourceId)
-
-    if (result.changes === 0) {
-      db.close()
-      return { ok: false, message: '未找到要删除的记录' }
+    // categories table may not exist before migration 004
+    const catExists = db.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='categories'"
+    ).get()
+    if (catExists) {
+      const rows = db.prepare('SELECT id FROM categories').all()
+      for (const r of rows) {
+        if (!validateCategoryId(r.id)) continue
+        const pt = legacyPageIdToPageTableName(r.id)
+        if (pt) tables.add(pt)
+      }
     }
+  } catch (_) { /* categories table may not exist before migration */ }
+  const existing = new Set(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name)
+  )
+  return [...tables].filter(t => existing.has(t))
+}
 
-    // 2. 从所有页面索引表中删除该资源的索引
-    // 获取所有页面表
-    const tablesStmt = db.prepare(`
-      SELECT name FROM sqlite_master 
-      WHERE type='table' AND name LIKE '%_page'
-    `)
-    const pageTables = tablesStmt.all()
+/**
+ * Phase 16: 在已有 db 事务内创建资源行。
+ * 复用 normalizeResourcePayloadForSave，使用 getSaveData() 兼容的完整默认结构。
+ * storageBinding 必须是 { version:1, stableId, identitySource, identityReliable,
+ *   relativePath, entryKind, originalDriveLetter, volumeLabelHint, createdAt, updatedAt }。
+ */
+function createResourceRowTx(db, payload) {
+  const { tableName, resourceType, resourceId, name, resourcePath, storageBinding, tags } = payload
+  if (!tableName || !RESOURCE_TABLE_SET.has(tableName)) throw bizError('INVALID_INPUT')
 
-    // 从每个页面表中删除该资源的索引
-    for (const table of pageTables) {
-      const pageTableName = table.name
-      const deletePageIndexStmt = db.prepare(`DELETE FROM "${pageTableName}" WHERE resourceId = ?`)
-      deletePageIndexStmt.run(resourceId)
+  const requestedIdentity = canonicalResourceIdentity(resourceType)
+  if (!requestedIdentity) throw bizError('INVALID_RESOURCE_TYPE')
+  if (identityToTableName(requestedIdentity) !== tableName) throw bizError('INVALID_RESOURCE_TYPE')
+
+  const now = new Date().toISOString()
+
+  // Build complete resource object matching getSaveData() shape
+  let resource
+  if (resourceType === 'video' || requestedIdentity === 'video') {
+    resource = {
+      id: resourceId, resourceType: 'video', name: name || '',
+      description: '', series: '',
+      tags: Array.isArray(tags) ? [...tags] : [],
+      actors: [],
+      resourcePath: resourcePath || '',  // plain string — not { value: ... }
+      thumbnail: '', duration: 0, visitedSessions: [],
+      addedDate: now, rating: 0, comment: '',
+      isFavorite: false, storageBinding: storageBinding || null, parentFolderId: null,
     }
+  } else if (resourceType === 'singleImage' || requestedIdentity === 'singleImage') {
+    resource = {
+      id: resourceId, resourceType: 'singleImage', name: name || '',
+      description: '', author: '',
+      tags: Array.isArray(tags) ? [...tags] : [],
+      resourcePath: resourcePath || '',
+      visitedSessions: [],
+      addedDate: now, rating: 0, comment: '',
+      isFavorite: false, storageBinding: storageBinding || null, parentFolderId: null,
+    }
+  } else if (resourceType === 'audio' || requestedIdentity === 'audio') {
+    resource = {
+      id: resourceId, resourceType: 'audio', name: name || '',
+      description: '', artist: '',
+      tags: Array.isArray(tags) ? [...tags] : [],
+      actors: [],
+      resourcePath: resourcePath || '',
+      coverPath: '', duration: 0, visitedSessions: [],
+      addedDate: now, rating: 0, comment: '',
+      isFavorite: false, storageBinding: storageBinding || null, parentFolderId: null,
+    }
+  } else {
+    // other
+    resource = {
+      id: resourceId, resourceType: 'other', name: name || '',
+      description: '', category: '',
+      tags: Array.isArray(tags) ? [...tags] : [],
+      resourcePath: resourcePath || '',
+      coverPath: '', folderSize: 0, visitedSessions: [],
+      addedDate: now, rating: 0, comment: '',
+      isFavorite: false, storageBinding: storageBinding || null, parentFolderId: null,
+    }
+  }
 
-    db.close()
+  const norm = normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity)
+  if (!norm.ok) throw bizError(norm.code)
+
+  db.prepare(
+    `INSERT INTO "${tableName}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`
+  ).run(resourceId, norm.jsonToStore, norm.timestamp, norm.version)
+
+  // Phase 17: Tag 索引同步（从真实持久化载荷解析）
+  if (tagIndexTableExists(db)) {
+    let persistedTags = []
+    try {
+      const p = JSON.parse(norm.jsonToStore)
+      if (p && typeof p === 'object' && !Array.isArray(p)) {
+        persistedTags = Array.isArray(p.tags) ? p.tags : []
+      }
+    } catch (_) { /* malformed */ }
+    syncEntityTagsTx(db, {
+      entityKind: 'resource',
+      resourceType: requestedIdentity,
+      resourceId,
+      tags: persistedTags,
+    })
+  }
+}
+
+const PUBLIC_DELETE_ERROR_CODES = new Set([
+  'INVALID_RESOURCE_TYPE', 'RESOURCE_NOT_FOUND', 'RESOURCE_TYPE_MISMATCH', 'DATABASE_ERROR', 'DATABASE_BUSY',
+])
+
+function mapDeleteError(err) {
+  if (err && err.bizCode && PUBLIC_DELETE_ERROR_CODES.has(err.bizCode)) {
+    return { ok: false, code: err.bizCode, message: '删除失败，请稍后重试' }
+  }
+  return { ok: false, code: 'DATABASE_ERROR', message: '删除失败，请稍后重试' }
+}
+
+/**
+ * Phase 16: 原子删除——在同一 IMMEDIATE 事务中：
+ *   (a) 读取真实 canonicalIdentity
+ *   (b) 删除资源行
+ *   (c) 删除页面索引（按 resourceType + resourceId）
+ *   (d) 调用 repairGroupAfterResourceDeletionTx
+ * 任一步失败全部回滚。
+ *
+ * @param {string} inputType
+ * @param {string} resourceId
+ * @returns {Promise<{ ok: boolean, code?: string, message?: string }>}
+ */
+async function deleteResourceFromTable(inputType, resourceId) {
+  const tableName = resolveTableName(inputType)
+  if (!tableName) return { ok: false, code: 'INVALID_RESOURCE_TYPE', message: '无效的资源类型' }
+
+  const Database = require('better-sqlite3')
+  let db
+  try { db = new Database(getDatabasePath()) }
+  catch (err) { return { ok: false, code: 'DATABASE_ERROR', message: '删除失败，请稍后重试' } }
+
+  try {
+    const apply = db.transaction(() => {
+      // (a) Read real canonicalIdentity from the row
+      const row = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(resourceId)
+      if (!row) throw bizError('RESOURCE_NOT_FOUND')
+
+      let jsonData
+      try { jsonData = JSON.parse(row.jsonData) }
+      catch (_) { throw bizError('DATABASE_ERROR') }
+
+      // Resolve canonical identity:
+      // - If resourceType is truly missing (undefined/null/empty string): use table legacy default
+      // - If resourceType exists but is unknown/invalid: reject
+      const rawResourceType = jsonData.resourceType
+      let canonicalIdentity
+      if (rawResourceType === undefined || rawResourceType === null || rawResourceType === '') {
+        // Old data truly missing resourceType → fallback
+        canonicalIdentity = canonicalResourceIdentity(TABLE_LEGACY_DEFAULT_TYPE[tableName])
+      } else {
+        // resourceType field is present — must be valid
+        canonicalIdentity = canonicalResourceIdentity(rawResourceType)
+        if (!canonicalIdentity) throw bizError('INVALID_RESOURCE_TYPE')
+      }
+      if (!canonicalIdentity) throw bizError('INVALID_RESOURCE_TYPE')
+      if (identityToTableName(canonicalIdentity) !== tableName) throw bizError('RESOURCE_TYPE_MISMATCH')
+
+      // (b) Delete the resource row
+      db.prepare(`DELETE FROM "${tableName}" WHERE id = ?`).run(resourceId)
+
+      // (c) Delete page indices — trusted enumeration
+      const ptNames = enumerateTrustedPageTableNames(db)
+      for (const pt of ptNames) {
+        db.prepare(`DELETE FROM "${pt}" WHERE resourceType = ? AND resourceId = ?`)
+          .run(canonicalIdentity, resourceId)
+      }
+
+      // (d) Phase 17: 清除 Tag 索引
+      if (tagIndexTableExists(db)) {
+        deleteEntityTagsTx(db, { entityKind: 'resource', resourceType: canonicalIdentity, resourceId })
+      }
+
+      // (e) Repair media groups in same transaction
+      const mgRepo = require('./media-group-repository')
+      mgRepo.repairGroupAfterResourceDeletionTx(db, canonicalIdentity, resourceId)
+    })
+    apply.immediate()
+
     return { ok: true }
   } catch (err) {
-    console.error(`[SQLite] 从 ${tableName} 表删除资源 ${resourceId} 失败:`, err.message)
-    return { ok: false, message: err.message }
+    return mapDeleteError(err)
+  } finally {
+    try { if (db && db.open) db.close() } catch (_) {}
   }
+}
+
+/**
+ * Phase 16: Transaction helper variant of deleteResourceFromTable.
+ * Receives caller's db connection. Caller wraps in transaction.
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} inputType
+ * @param {string} resourceId
+ */
+function deleteResourceFromTableTx(db, inputType, resourceId) {
+  const tableName = resolveTableName(inputType)
+  if (!tableName) throw bizError('INVALID_RESOURCE_TYPE')
+
+  const row = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(resourceId)
+  if (!row) throw bizError('RESOURCE_NOT_FOUND')
+
+  let jsonData
+  try { jsonData = JSON.parse(row.jsonData) }
+  catch (_) { throw bizError('DATABASE_ERROR') }
+
+  // Resolve canonical identity: only use legacy default when resourceType is truly missing
+  const rawResourceType = jsonData.resourceType
+  let canonicalIdentity
+  if (rawResourceType === undefined || rawResourceType === null || rawResourceType === '') {
+    canonicalIdentity = canonicalResourceIdentity(TABLE_LEGACY_DEFAULT_TYPE[tableName])
+  } else {
+    canonicalIdentity = canonicalResourceIdentity(rawResourceType)
+    if (!canonicalIdentity) throw bizError('INVALID_RESOURCE_TYPE')
+  }
+  if (!canonicalIdentity) throw bizError('INVALID_RESOURCE_TYPE')
+  if (identityToTableName(canonicalIdentity) !== tableName) throw bizError('RESOURCE_TYPE_MISMATCH')
+
+  db.prepare(`DELETE FROM "${tableName}" WHERE id = ?`).run(resourceId)
+
+  const ptNames = enumerateTrustedPageTableNames(db)
+  for (const pt of ptNames) {
+    db.prepare(`DELETE FROM "${pt}" WHERE resourceType = ? AND resourceId = ?`)
+      .run(canonicalIdentity, resourceId)
+  }
+
+  // Phase 17: 清除 Tag 索引
+  if (tagIndexTableExists(db)) {
+    deleteEntityTagsTx(db, { entityKind: 'resource', resourceType: canonicalIdentity, resourceId })
+  }
+
+  const mgRepo = require('./media-group-repository')
+  mgRepo.repairGroupAfterResourceDeletionTx(db, canonicalIdentity, resourceId)
 }
 
 /**
@@ -1317,4 +1731,59 @@ async function saveUserToSqlite(user) {
   }
 }
 
-module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, migrateOldSqlToJsonFormat, migrateAchievementsFromJson, migrateSettingsFromJson, getSettingsFromSqlite, saveSettingsToSqlite, migrateUserFromJson, getUserFromSqlite, saveUserToSqlite }
+/**
+ * Phase 12 前置修复：应用启动第 0 步 —— 打开数据库并执行待办迁移。
+ *
+ * 永不 reject：所有失败路径折叠为结构化 { ok: false }。
+ * runMigrations 的四种结构化结果（ok:true / CONFIG_ERROR / BACKUP_FAILED / MIGRATION_FAILED）
+ * 原样透传；wrapper 仅补两类自有错误码：
+ *  - DB_OPEN_FAILED：数据库文件打开失败
+ *  - DATABASE_INITIALIZATION_FAILED：runMigrations 之外的意外异常（如读取 PRAGMA 抛错）
+ * 两者 message 为固定文案，不含路径、堆栈或驱动内部信息。
+ *
+ * @param {object} [options] 仅供测试：{ dbFactory?: () => Database, migrations?, backupDir? }
+ * @returns {Promise<object>} main.js 消费的结构化结果
+ */
+async function initializeDatabase(options = {}) {
+  let db = null
+  try {
+    const Database = require('better-sqlite3')
+    db = options.dbFactory ? options.dbFactory() : new Database(getDatabasePath())
+  } catch (err) {
+    console.error('[SQLite] 打开数据库失败:', err && err.message)
+    return {
+      ok: false,
+      code: 'DB_OPEN_FAILED',
+      message: '无法打开数据库文件，请检查磁盘空间与文件权限后重试',
+      fromVersion: null,
+      failedVersion: null,
+      appliedMigrations: [],
+      backupPath: null,
+    }
+  }
+  try {
+    const { runMigrations } = require('./migrations/migration-runner')
+    // 原样透传：ok:true / CONFIG_ERROR / BACKUP_FAILED / MIGRATION_FAILED
+    return await runMigrations(db, {
+      migrations: options.migrations,   // undefined → 正式 MIGRATIONS 注册表
+      backupDir: options.backupDir,     // undefined → SaveData/Backups
+    })
+  } catch (err) {
+    // 仅兜 runMigrations 之外的意外异常（如 runMigrations 读取 user_version PRAGMA 抛错）。
+    // 配置类校验失败不会走到这里（runMigrations 内部已折叠为 CONFIG_ERROR）。
+    console.error('[SQLite] 数据库初始化意外异常:', err && err.message)
+    return {
+      ok: false,
+      code: 'DATABASE_INITIALIZATION_FAILED',
+      message: '数据库初始化失败，请检查数据库文件完整性后重试',
+      fromVersion: null,
+      failedVersion: null,
+      appliedMigrations: [],
+      backupPath: null,
+    }
+  } finally {
+    try { if (db && db.open) db.close() } catch (_) { /* 关闭失败不掩盖主结果 */ }
+  }
+}
+
+module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, migrateOldSqlToJsonFormat, migrateAchievementsFromJson, migrateSettingsFromJson, getSettingsFromSqlite, saveSettingsToSqlite, migrateUserFromJson, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, __setTestDbPath, __resetTestDbPath }

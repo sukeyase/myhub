@@ -1,6 +1,6 @@
 <template>
   <HelpSection 
-    title="ℹ️ 关于我们" 
+    title="关于我们"
     subtitle="了解 GreenResourcesManager 的更多信息">
     <!-- 帽子社艺术化展示区域 -->
     <div class="hat-soft-showcase">
@@ -17,15 +17,13 @@
         </p>
         <div class="hat-soft-links">
           <div class="hat-soft-link-item" @click="openExternalLink('https://qm.qq.com/q/sUCdrpPNkc')">
-            <span class="link-icon">💬</span>
-            <div class="link-content">
+                        <div class="link-content">
               <span class="link-title">通知中心</span>
               <span class="link-subtitle">加入QQ群</span>
             </div>
           </div>
           <div class="hat-soft-link-item" @click="openExternalLink('https://hat-soft.top/')">
-            <span class="link-icon">🌐</span>
-            <div class="link-content">
+                        <div class="link-content">
               <span class="link-title">官方网站</span>
               <span class="link-subtitle">hat-soft.top</span>
             </div>
@@ -46,8 +44,7 @@
         </p>
         <div class="personal-links">
           <div class="personal-link-item" @click="openExternalLink('https://klsdf.github.io/Profile/')">
-            <span class="link-icon">💼</span>
-            <div class="link-content">
+                        <div class="link-content">
               <span class="link-title">个人作品集</span>
               <span class="link-subtitle">查看更多项目</span>
             </div>

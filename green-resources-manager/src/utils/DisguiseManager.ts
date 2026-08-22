@@ -1,7 +1,15 @@
 /**
  * 伪装图片管理器
  * 用于管理伪装模式下的图片替换功能
+ *
+ * Round 5A · B5：没有可用伪装图片时返回统一的 generic/other 主题封面。
+ * - 单例不得在模块加载时 acquire，也不得注册永久 appearance listener；
+ * - getRandomDisguiseImage(originalPath, themeId?) 传入 themeId 时必须使用该主题；
+ * - 省略 themeId 时只在本次调用内读取一次权威 appearance（themePackForAppearance），不订阅；
+ * - 默认封面统一经 resolveCover('other', { themeId })，不写回模型/数据库。
  */
+import appearanceManager from '../composables/useAppearance'
+import { resolveCover, themePackForAppearance } from './themeRuntime'
 
 class DisguiseManager {
   private disguiseImages: string[] = []
@@ -155,19 +163,24 @@ class DisguiseManager {
   /**
    * 获取随机伪装图片
    * @param {string} originalPath - 原始图片路径，用作缓存键
-   * @returns {string} 伪装图片路径或默认图片路径
+   * @param {string} [themeId] - 显式主题包 id（a/b/d）；省略时只在本次调用内读取一次权威 appearance
+   * @returns {string} 伪装图片路径或主题封面路径
    */
-  async getRandomDisguiseImage(originalPath = '') {
+  async getRandomDisguiseImage(originalPath = '', themeId?: string) {
     console.log('getRandomDisguiseImage被调用，原始路径:', originalPath)
-    
+
     // 确保已初始化
     const hasImages = await this.initialize()
     console.log('初始化结果，是否有图片:', hasImages)
 
-    // 如果没有伪装图片，返回默认图片
+    // 如果没有伪装图片，返回统一的 generic/other 主题封面
     if (this.disguiseImages.length === 0) {
-      console.log('❌ 没有可用的伪装图片，返回默认图片')
-      return './default-image.png'
+      console.log('❌ 没有可用的伪装图片，返回主题封面')
+      // 显式 themeId 优先；省略 themeId 时只在本次调用内读取一次权威 appearance（不注册、不 acquire）
+      const pack = themeId !== undefined && themeId !== null && String(themeId).trim() !== ''
+        ? themeId
+        : themePackForAppearance(appearanceManager.getAppearance()?.themeId)
+      return resolveCover('other', { themeId: pack })
     }
 
      // 每次都随机选择一张伪装图片（不使用缓存，确保每次都是随机的）

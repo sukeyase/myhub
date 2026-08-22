@@ -2,7 +2,7 @@
        <div class="menu-bar">
             <div class="menu-wrapper" :class="{'hide-box-shadow':ifSettingShow}">
                 <div class="icon-wrapper">
-                <span class="icon-bright icon" @click="showSetting(1)"></span>
+                <span class="icon-bright icon" @click="showSetting(1)"><AppIcon name="sun" decorative size="16" /></span>
                 </div>
                 <div class="icon-wrapper">
                     <span class="icon-a icon" @click="showSetting(0)">A</span>
@@ -17,7 +17,7 @@
                 <div class="setting-header">
                     <span class="setting-title">{{ getSettingTitle() }}</span>
                     <button class="btn-close-setting" @click="hideSetting" title="关闭">
-                        <span class="close-icon">✕</span>
+                        <AppIcon name="close" decorative size="14" />
                     </button>
                 </div>
                 <div class="setting-font-size" v-if="showTag === 0">
@@ -30,7 +30,7 @@
                             @click="setFontSize(item.fontSize)">
                             <span class="font-size-preview" :style="{fontSize: item.fontSize + 'px'}">A</span>
                             <span class="font-size-value">{{ item.fontSize }}px</span>
-                            <span class="font-size-check" v-if="defaultFontSize === item.fontSize">✓</span>
+                            <AppIcon v-if="defaultFontSize === item.fontSize" name="check" decorative size="14" />
                         </li>
                     </ul>
                 </div>
@@ -52,7 +52,7 @@
                             @click="setFontColor(item.color)">
                             <span class="font-color-preview" :style="{color: item.color}">A</span>
                             <span class="font-color-name">{{ item.name }}</span>
-                            <span class="font-color-check" v-if="defaultFontColor === item.color">✓</span>
+                            <AppIcon v-if="defaultFontColor === item.color" name="check" decorative size="14" />
                         </li>
                     </ul>
                 </div>
@@ -61,7 +61,12 @@
        </div>
 </template>
 <script>
+import AppIcon from '../common/AppIcon.vue'
+
 export default {
+    components: {
+        AppIcon
+    },
     props:{
         ifTitleAndMenuShow :{
             type:Boolean,
@@ -144,10 +149,6 @@ export default {
 }
 
 /* Icon样式 */
-.icon-bright::before {
-  content: "☀";
-}
-
 [class^="icon-"], [class*=" icon-"] {
   display: inline-block;
   font-style: normal;

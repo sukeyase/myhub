@@ -1,0 +1,27 @@
+{
+  "refresh": "重新整理推薦",
+  "loading": "載入中...",
+  "empty": "暫無推薦",
+  "error": "推薦載入失敗",
+  "databaseBusy": "資料庫忙碌，稍後重試",
+  "driveOffline": "儲存裝置未連接",
+  "generalRecommendation": "為您推薦",
+  "notInterested": "不感興趣",
+  "reduceTag": "減少「{tag}」推薦",
+  "clearFeedback": "清除推薦回饋",
+  "clearFeedbackConfirm": "確定清除所有推薦回饋？",
+  "feedbackSaveFailed": "推薦回饋儲存失敗",
+  "feedbackLoadFailed": "推薦回饋讀取失敗",
+  "reasons": {
+    "tagOverlap": "標籤相似",
+    "favorite": "您收藏過類似資源",
+    "recentActivity": "最近瀏覽過",
+    "recentlyAdded": "最近新增",
+    "folderCollapse": "資料夾中多項匹配",
+    "groupMembers": "媒體組相關成員"
+  },
+  "folderSummary": {
+    "hitsInFolder": "此資料夾中命中 {count} 個",
+    "expandToSee": "展開查看"
+  }
+}

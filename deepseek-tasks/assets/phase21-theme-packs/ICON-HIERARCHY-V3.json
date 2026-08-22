@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 3,
+  "status": "classification-approved-before-production",
+  "themes": {
+    "a": {
+      "name": "二次元简约",
+      "characterDirection": "清爽、简洁、蓝青白；角色身份待用户确定",
+      "variants": ["compact", "decorated", "character"]
+    },
+    "b": {
+      "name": "二次元温馨",
+      "characterDirection": "温暖日常、奶油米白、鼠尾草绿、蜜桃、淡紫；角色身份待用户确定",
+      "variants": ["compact", "decorated", "character"]
+    },
+    "d": {
+      "name": "二次元天爱星",
+      "characterDirection": "马剃天爱星；黑色盘发、蓝眼、白色短袖校服、蓝白蝴蝶结、蓝色百褶裙",
+      "variants": ["compact", "decorated", "character"]
+    }
+  },
+  "levels": {
+    "L0": {
+      "name": "瞬时动作与状态",
+      "uiPixels": [14, 16, 20, 24],
+      "masterCanvas": "24x24 SVG",
+      "variants": ["compact"],
+      "characterAllowed": false,
+      "decorationLimit": "最多一个不超过画布8%的主题色焦点；危险与成功状态不加装饰",
+      "keys": [
+        "plus", "minus", "edit", "trash", "eye", "close", "check",
+        "chevron-up", "chevron-down", "chevron-left", "chevron-right",
+        "refresh", "warning", "check-circle", "x-circle", "spinner",
+        "play", "stop", "star-filled", "star-outline", "pause",
+        "skip-back", "skip-forward", "shuffle", "volume", "volume-mute",
+        "repeat", "more-horizontal", "maximize", "minimize", "zoom-in",
+        "zoom-out", "reset-zoom"
+      ]
+    },
+    "L1": {
+      "name": "工具与文件操作",
+      "uiPixels": [20, 24, 32],
+      "masterCanvas": "24x24 SVG",
+      "variants": ["compact", "decorated"],
+      "characterAllowed": false,
+      "decorationLimit": "装饰版允许主题底托、叶片、蝴蝶结或星点，附加元素不超过画布15%",
+      "keys": [
+        "placeholder", "file", "folder", "folder-open", "tag", "link",
+        "clipboard", "camera", "archive", "bookmark", "window", "details",
+        "drive-offline", "drive-online", "filter", "fullscreen", "grid-view",
+        "list-view", "open-system", "panel-left-close", "panel-left-open",
+        "panel-right-close", "panel-right-open", "sort", "viewer-internal",
+        "sidebar", "panel", "menu", "download", "upload", "external-link",
+        "info", "lock", "cloud-off", "wifi", "wifi-off", "device-mobile",
+        "monitor", "package-add", "package-remove", "layers", "unlock"
+      ]
+    },
+    "L2": {
+      "name": "主导航与主要入口",
+      "uiPixels": [24, 32, 40, 48],
+      "masterCanvas": "48x48 SVG",
+      "variants": ["compact", "decorated", "character-badge"],
+      "characterAllowed": true,
+      "characterShare": "仅40/48px角色徽章版允许头像或半身剪影，占画布15%–25%；24/32px使用compact/decorated",
+      "keys": [
+        "home", "search", "favorites", "category-center", "recent",
+        "resource-view", "database", "messages", "help", "changelog",
+        "user", "settings", "import", "palette", "puzzle", "paw",
+        "chart", "trophy", "shopping-cart", "coins", "apple", "gift",
+        "sun", "medicine"
+      ]
+    },
+    "L3": {
+      "name": "资源大类与资源包",
+      "uiPixels": [48, 64, 80, 96],
+      "masterCanvas": "512x512 transparent PNG plus 48x48 SVG fallback",
+      "variants": ["decorated", "character"],
+      "characterAllowed": true,
+      "characterShare": "角色占画布20%–38%；资源语义主体占45%–70%，角色不得遮挡语义主体",
+      "keys": [
+        "game", "software", "manga", "single-image", "video", "anime",
+        "novel", "website", "audio", "other", "resource-package"
+      ]
+    }
+  },
+  "L4": {
+    "name": "大型叙事资产（不计入110个功能键）",
+    "uiPixels": [96, 128, 160, 256, 512],
+    "masterCanvas": "1024x1024 or 1024x1536 transparent PNG; 1920x1080 background",
+    "variants": ["character-scene", "empty-state", "hero", "cover"],
+    "characterAllowed": true,
+    "characterShare": "空状态25%–45%；Hero/欢迎区30%–55%；背景中的人物不得处于文字安全区",
+    "assetFamilies": [
+      "empty-library", "empty-search", "empty-favorites", "empty-folder",
+      "empty-offline", "empty-filter", "empty-import", "empty-error",
+      "welcome-hero", "import-hero", "right-character-panel",
+      "default-category-covers", "splash-background", "widescreen-background"
+    ]
+  },
+  "commonRules": {
+    "minimumHitTarget": 44,
+    "svgViewBox": "0 0 24 24 for L0/L1; 0 0 48 48 for L2/L3 fallback",
+    "rasterScale": "at least 2x the largest normal logical display size",
+    "noEmoji": true,
+    "noBakedText": true,
+    "noExternalUrlInSvg": true,
+    "dangerActionsNeverUseCharacters": true,
+    "referenceOrder": ["d", "a", "b"]
+  }
+}

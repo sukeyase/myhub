@@ -1,26 +1,26 @@
 <template>
   <HelpSection 
-    title="🏠 关于GreenResourcesManager<br/>（绿色资源管理器）" 
+    title="关于GreenResourcesManager<br/>（绿色资源管理器）"
     subtitle="您的个人多媒体资源管理器">
     <div class="intro-content">
-      <DetailCard title="🎯 项目简介">
+      <DetailCard title="项目简介">
         <p>GreenResourcesManager（绿色资源管理器）
           是一个专为仓鼠症用户设计的绿色多媒体资源管理器。它非常善于帮助您管理大量且类型丰富复杂的媒体文件，包括游戏、图片、视频、小说、网站和音频文件。您不用再依赖于windows本地的原生管理方式，而是可以享受更加自由和便捷的管理体验。
         </p>
       </DetailCard>
-      <DetailCard title="📖 开发背景">
+      <DetailCard title="开发背景">
         <p>Green Resources Manager 是一款专为"仓鼠症"用户设计的全能多媒体资源管理器。随着存储成本的降低，个人拥有大容量存储已成为可能，但管理海量资源的难度也随之增加。当资源超过 10TB 后，无论是按种类还是按常用程度分类，都难以满足需求。</p>
         <p style="margin-top: 15px;"><strong>Green Resources Manager 应运而生</strong>，提供统一界面管理游戏、漫画、视频、音频、小说、网站等各类多媒体资源，让资源管理变得优雅而高效。</p>
       </DetailCard>
 
-      <DetailCard title="🎯 目标用户">
+      <DetailCard title="目标用户">
         <ul>
           <li>拥有强烈仓鼠症的用户</li>
           <li>希望以更优雅方式管理软件和媒体的用户</li>
         </ul>
       </DetailCard>
 
-      <DetailCard title="✨ 核心特性">
+      <DetailCard title="核心特性">
         <ul>
           <li><strong>完全本地、绝对隐私：</strong>所有数据保存在本地，绝不联网（至少现在是这样）。</li>
           <li><strong>类Steam的应用管理：</strong>可以为所有EXE文件提供时长记录、截图功能。</li>
@@ -29,7 +29,7 @@
           <li><strong>多种资源支持：</strong>不同于steam单一的游戏管理逻辑，本管理器不仅可以管理应用还支持漫画、视频、音频、小说、网站等多种资源的管理。</li>
         </ul>
       </DetailCard>
-      <DetailCard title="🛠️ 技术栈">
+      <DetailCard title="技术栈">
         <div class="tech-stack">
           <span class="tech-tag">Vue.js 3</span>
           <span class="tech-tag">Electron</span>
@@ -41,7 +41,7 @@
           <span class="tech-tag">EPUB.js</span>
         </div>
       </DetailCard>
-      <DetailCard title="📜 开源协议">
+      <DetailCard title="开源协议">
         <p>本项目采用 <strong>PolyForm Noncommercial License 1.0.0</strong> 开源协议。</p>
         <ul>
           <li><strong>非商业使用：</strong>您可以自由使用、修改、分发本软件，但仅限于非商业用途</li>
@@ -58,26 +58,23 @@
         </p>
       </DetailCard>
 
-      <DetailCard title="📂 项目地址">
+      <DetailCard title="项目地址">
         我要star！我要star！star、star要要要~
         <div class="project-links">
           <div @click="openExternalLink(GITHUB_REPO.cloneUrl)"
             class="project-link">
-            <span class="link-icon">🐙</span>
-            <span class="link-text">GitHub 仓库</span>
+                        <span class="link-text">GitHub 仓库</span>
           </div>
           <div @click="openExternalLink(GITHUB_REPO.releasesUrl)"
             class="project-link">
-            <span class="link-icon">📦</span>
-            <span class="link-text">下载最新版本</span>
+                        <span class="link-text">下载最新版本</span>
           </div>
         </div>
       </DetailCard>
-      <DetailCard title="📧 联系方式兼客服中心（BuShi">
+      <DetailCard title="联系方式兼客服中心（BuShi">
         <div class="contact-methods">
           <div class="contact-method">
-            <span class="contact-icon">💬</span>
-            <div class="contact-details">
+                        <div class="contact-details">
               <h4>GitHub</h4>
               <p>可以去issues板块反馈技术问题</p>
               <span @click="openExternalLink(GITHUB_REPO.issuesUrl)"
@@ -88,8 +85,7 @@
           </div>
 
           <div class="contact-method">
-            <span class="contact-icon">💬</span>
-            <div class="contact-details">
+                        <div class="contact-details">
               <h4>QQ</h4>
               <p>吹水用，以及有什么建议可以在这里反馈</p>
               <span @click="openExternalLink('https://qm.qq.com/q/motJp8Bryu')" class="external-link">

@@ -45,6 +45,10 @@
     "chinese": "Chinese Traditional Style",
     "forest": "Forest Theme",
     "ocean": "Ocean Theme",
+    "cream": "Cream Ice Cream",
+    "a": "A · Minimal Glass",
+    "b": "B · Soft Collection",
+    "d": "D · Anime Starlight",
     "auto": "Follow System"
   },
   "autoStart": {
@@ -118,6 +122,11 @@
     "backgroundSetTo": "Page background image set to: {path}",
     "backgroundCleared": "Background Image Cleared",
     "backgroundRemoved": "Page background image removed"
+  },
+  "recommendations": {
+    "title": "Enable Smart Recommendations",
+    "description": "Recommend similar resources based on tags and activity",
+    "saveFailed": "Failed to save recommendation settings"
   },
   "general": {
     "safetyKeyShortcut": "Safety Key Shortcut",

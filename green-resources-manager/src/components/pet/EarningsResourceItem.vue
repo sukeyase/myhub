@@ -1,7 +1,7 @@
 <template>
   <div class="earnings-block-wrapper">
     <div class="earnings-block">
-      <div class="earnings-icon">{{ icon }}</div>
+      <div class="earnings-icon"><AppIcon :name="resolveIconKey(icon)" decorative size="32" /></div>
       <div class="earnings-info">
         <div class="earnings-label">{{ label }}</div>
         <div class="earnings-value" v-if="!isLoading">{{ count }}</div>
@@ -22,8 +22,9 @@
 </template>
 
 <script setup lang="ts">
-import { watch } from 'vue'
 import EarningsProgressBar from './EarningsProgressBar.vue'
+import AppIcon from '../common/AppIcon.vue'
+import { resolveIconKey } from '../../utils/iconRegistry'
 
 const props = defineProps<{
   icon: string
@@ -34,16 +35,6 @@ const props = defineProps<{
   currentTime: number
   hourlyEarnings?: number
 }>()
-
-// 监听 currentTime 变化，用于调试
-watch(() => props.currentTime, (newTime, oldTime) => {
-  console.log(`[EarningsResourceItem:${props.label}] currentTime 变化:`, {
-    oldTime,
-    newTime,
-    newTimeDate: new Date(newTime).toISOString(),
-    diff: newTime - (oldTime || newTime)
-  })
-}, { immediate: true })
 </script>
 
 <style scoped>

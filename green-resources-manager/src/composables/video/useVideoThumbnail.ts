@@ -1,9 +1,21 @@
 /**
  * 视频缩略图处理 Composable
  * 负责缩略图的生成、URL转换、缓存管理
+ *
+ * Round 5A · B5：缩略图为空 / 加载失败统一走主题封面解析与有限回退状态机
+ * （固定使用 video 封面键）：
+ *   用户缩略图失败 → 当前 A/B/D 主题 video 封面 → legacy 封面 → 停止/隐藏。
+ * 主题来源：composable 初始化时执行一次——有效 Vue scope 内 useThemePack()
+ * （自动 lease/release）；scope 外只做一次性权威读取 themePackForAppearance(...)，
+ * 不注册 listener、不 acquire、不持有永久主题租约。
  */
-import { ref, type Ref } from 'vue'
+import { getCurrentScope, ref, type Ref } from 'vue'
 import saveManager from '../../utils/SaveManager'
+import appearanceManager from '../useAppearance'
+import { resolveCover, themePackForAppearance } from '../../utils/themeRuntime'
+import { applyCoverFallback, COVER_FALLBACK_STEP_ATTR } from '../../utils/coverFallback'
+import { useThemePack } from '../themeAssets/useThemeAssets'
+import type { BuiltinThemePack } from '../../utils/themeAssetIndex'
 
 export interface VideoThumbnailOptions {
   /**
@@ -17,6 +29,95 @@ export interface VideoThumbnailOptions {
  */
 export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
   const thumbnailUrlCache = ref(options.thumbnailUrlCache || new Map<string, string>())
+
+  // ---------------------------------------------------------------------------
+  // Round 5A · B5 — 主题来源与统一缩略图降级状态机（每 composable 实例独立）
+  // ---------------------------------------------------------------------------
+
+  // composable 初始化时执行一次：有效 Vue scope 内 useThemePack（自动 lease/release）；
+  // scope 外（防御性）只做一次性权威读取 themePackForAppearance(...)，不注册、不 acquire、
+  // 不持有永久主题租约。禁止在逐次 getter / 图片错误回调 / 循环中调用 useThemePack/acquire。
+  const themePackRef = getCurrentScope() ? useThemePack() : null
+  let staticThemeId: BuiltinThemePack | null = null
+  if (!themePackRef) {
+    staticThemeId = themePackForAppearance(appearanceManager.getAppearance()?.themeId)
+  }
+
+  function currentThemeId(): BuiltinThemePack {
+    return themePackRef ? themePackRef.value : (staticThemeId ?? 'a')
+  }
+
+  /** 当前主题包 video 封面受信相对路径（固定 video 键） */
+  function currentVideoCover(): string {
+    return resolveCover('video', { themeId: currentThemeId() })
+  }
+
+  // 每元素 FSM 记录：上次由 FSM 赋值的归一化 src + FSM 所属主题包 ID + 被 FSM 清空前捕获的
+  // 既有 onerror（terminal 置空后用于恢复，不创建新的匿名监听器）。
+  // 元素被 GC 时 WeakMap 条目自动释放，组件卸载 / scope 销毁后不残留元素状态。
+  interface ThumbnailFsmRecord {
+    lastAssignedSrc: string
+    themeId: BuiltinThemePack
+    originalOnerror?: ((ev: Event) => unknown) | null
+  }
+  const fsmRecords = new WeakMap<HTMLImageElement, ThumbnailFsmRecord>()
+
+  function normalizeSrcForFsm(value: string): string {
+    if (!value) return ''
+    try {
+      return new URL(value, 'http://local.invalid/').pathname.replace(/^\/+/, '')
+    } catch {
+      return value.replace(/^\/+/, '')
+    }
+  }
+
+  function currentImgSrc(img: HTMLImageElement): string {
+    return img.currentSrc || img.getAttribute('src') || img.src || ''
+  }
+
+  /**
+   * 重置元素的 FSM 状态（视频来源变化或主题变化时调用）：
+   * 清掉 data-cover-fallback-step、恢复 display、恢复被 terminal 置空的既有 onerror，
+   * 然后删除该元素旧 FSM 记录，使下次错误从 step 0 重新开始降级。
+   */
+  function resetElementFsm(target: HTMLImageElement, record: ThumbnailFsmRecord | undefined): void {
+    target.removeAttribute(COVER_FALLBACK_STEP_ATTR)
+    target.style.display = ''
+    if (record && record.originalOnerror !== undefined) {
+      // 只恢复 FSM 清空前捕获的既有 handler，绝不创建新的匿名监听器
+      target.onerror = record.originalOnerror
+    }
+    fsmRecords.delete(target)
+  }
+
+  /**
+   * 统一缩略图错误状态机（thumbnail 与 preview 共用）：
+   * 用户缩略图失败 → 当前主题 video 封面 → legacy 封面 → 停止/隐藏。
+   * 视频来源变化后自动重置元素 FSM 状态（不继承旧 terminal 状态）；
+   * 主题变化独立生效：只切换 A/B/D 主题、不改写 img.src，也会从新主题 video 封面重新开始降级。
+   * 每个 HTMLImageElement 状态相互独立。只操作 img 元素，绝不写回模型/数据库。
+   */
+  function applyThumbnailError(target: HTMLImageElement | null | undefined): void {
+    if (!target) return
+    const themeId = currentThemeId()
+    const capturedOnerror = target ? target.onerror : null
+    const record = fsmRecords.get(target)
+    // 1) 视频来源变化：当前 src 与 FSM 上次赋值不一致 → 该元素已换新缩略图/新路径，重置 FSM。
+    const srcChanged = record !== undefined && normalizeSrcForFsm(currentImgSrc(target)) !== record.lastAssignedSrc
+    // 2) 主题变化：FSM 所属主题与当前主题不同 → 从新主题封面重新开始降级
+    //    （不依赖调用方改写 img.src、不依赖组件按 key 重建 img、不要求资源同时变化）。
+    const themeChanged = record !== undefined && record.themeId !== themeId
+    if (srcChanged || themeChanged) {
+      resetElementFsm(target, record)
+    }
+    applyCoverFallback(target, { themeCoverPath: resolveCover('video', { themeId }) })
+    const existing = fsmRecords.get(target)
+    fsmRecords.set(target, {
+      lastAssignedSrc: normalizeSrcForFsm(currentImgSrc(target)),
+      themeId,
+      originalOnerror: existing && existing.originalOnerror !== undefined ? existing.originalOnerror : capturedOnerror,
+    })
+  }
 
   /**
    * 构建文件URL的辅助方法
@@ -47,9 +148,9 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
    * 支持多种格式：base64 dataURL、本地文件路径、HTTP URL
    */
   const getThumbnailUrl = (thumbnail: string): string => {
-    // 1. 空值检查：如果没有缩略图，返回默认图标
+    // 1. 空值检查：如果没有缩略图，返回当前主题包 video 封面
     if (!thumbnail) {
-      return './default-video.png'
+      return currentVideoCover()
     }
     
     // 2. 缓存检查：如果已经处理过这个缩略图，直接返回缓存结果
@@ -95,10 +196,10 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
         return url
       } catch (error) {
         console.error('转换缩略图路径失败:', error)
-        return './default-video.png'
+        return currentVideoCover()
       }
     }
-    
+
     // 6. 直接返回：对于 base64 dataURL、HTTP URL 等格式，直接返回原值
     return thumbnail
   }
@@ -110,7 +211,7 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
   const getThumbnailUrlAsync = async (thumbnail: string): Promise<string> => {
     // 1. 空值检查
     if (!thumbnail) {
-      return './default-video.png'
+      return currentVideoCover()
     }
     
     // 2. 缓存检查：避免重复的异步操作
@@ -151,70 +252,30 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
         return url
       } catch (error) {
         console.error('转换缩略图路径失败:', error)
-        return './default-video.png'
+        return currentVideoCover()
       }
     }
-    
+
     // 7. 直接返回：对于 base64 dataURL、HTTP URL 等格式，直接返回原值
     return thumbnail
   }
 
   /**
-   * 处理缩略图加载失败的情况
+   * 处理缩略图加载失败的情况 — 统一有限回退状态机（固定 video 封面）：
+   * 用户缩略图失败 → 当前主题 video 封面 → legacy 封面 → 停止/隐藏。
+   * 主题或视频来源变化后自动重置 FSM 状态；只操作 img 元素，不写回模型/数据库。
    */
-  const handleThumbnailError = async (event: Event): Promise<void> => {
-    console.log('缩略图加载失败，尝试使用异步方法')
-    
-    const target = event.target as HTMLImageElement
-    const originalSrc = target.getAttribute('data-original-src')
-    
-    // 检查是否为本地文件路径
-    if (originalSrc && !originalSrc.startsWith('data:') && !originalSrc.startsWith('/') && !originalSrc.startsWith('http')) {
-      try {
-        // 使用异步方法重新获取正确的 URL
-        const asyncUrl = await getThumbnailUrlAsync(originalSrc)
-        
-        if (asyncUrl && asyncUrl !== '/icon.svg') {
-          console.log('异步方法获取到缩略图 URL:', asyncUrl)
-          target.src = asyncUrl
-          return
-        }
-      } catch (error) {
-        console.error('异步获取缩略图失败:', error)
-      }
-    }
-    
-    // 降级处理：如果异步方法也失败，使用默认图标
-    console.log('使用默认图标')
-    target.src = './default-video.png'
+  const handleThumbnailError = (event: Event): void => {
+    const target = (event.currentTarget || event.target) as HTMLImageElement | null
+    applyThumbnailError(target)
   }
 
   /**
-   * 处理缩略图预览加载错误
+   * 处理缩略图预览加载错误 — 与 handleThumbnailError 使用同一统一状态机。
    */
-  const handleThumbnailPreviewError = async (event: Event, thumbnailPath: string): Promise<void> => {
-    console.log('缩略图预览加载失败，尝试使用异步方法')
-    
-    const target = event.target as HTMLImageElement
-    
-    if (thumbnailPath && !thumbnailPath.startsWith('data:') && !thumbnailPath.startsWith('/') && !thumbnailPath.startsWith('http')) {
-      try {
-        // 使用异步方法重新获取正确的 URL
-        const asyncUrl = await getThumbnailUrlAsync(thumbnailPath)
-        
-        if (asyncUrl && asyncUrl !== '/icon.svg') {
-          console.log('异步方法获取到缩略图 URL:', asyncUrl)
-          target.src = asyncUrl
-          return
-        }
-      } catch (error) {
-        console.error('异步获取缩略图失败:', error)
-      }
-    }
-    
-    // 降级处理：隐藏图片
-    console.log('使用默认处理')
-    target.style.display = 'none'
+  const handleThumbnailPreviewError = (event: Event): void => {
+    const target = (event.currentTarget || event.target) as HTMLImageElement | null
+    applyThumbnailError(target)
   }
 
   /**

@@ -73,3 +73,10 @@ export interface FilterConfig<T = any> {
    */
   params?: Record<string, any>
 }
+
+/**
+ * 解析后的筛选配置：fieldAccessor 已由 resolveFilterConfigs 收窄为函数（不再是字符串）。
+ */
+export interface ResolvedFilterConfig<T> extends Omit<FilterConfig<T>, 'fieldAccessor'> {
+  fieldAccessor?: (item: T) => unknown
+}

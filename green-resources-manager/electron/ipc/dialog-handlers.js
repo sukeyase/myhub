@@ -22,6 +22,7 @@
  */
 
 const fs = require('fs')
+const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 
 /**
@@ -132,7 +133,7 @@ function processScreenshotDir(screenshotDir) {
  */
 function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   // 选择可执行文件
-  ipcMain.handle('select-executable-file', async () => {
+  secureHandle(ipcMain, 'select-executable-file', async () => {
     try {
       const mainWindow = getMainWindow()
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -157,7 +158,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   })
 
   // 选择图片文件
-  ipcMain.handle('select-image-file', async (event, defaultPath = null) => {
+  secureHandle(ipcMain, 'select-image-file', async (event, defaultPath = null) => {
     try {
       const dialogOptions = {
         title: '选择图片',
@@ -188,7 +189,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   })
 
   // 选择截图作为封面
-  ipcMain.handle('select-screenshot-image', async (event, screenshotDir) => {
+  secureHandle(ipcMain, 'select-screenshot-image', async (event, screenshotDir) => {
     try {
       const dialogOptions = {
         title: '选择截图作为封面',
@@ -219,7 +220,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   })
 
   // 选择文件夹
-  ipcMain.handle('select-folder', async () => {
+  secureHandle(ipcMain, 'select-folder', async () => {
     try {
       const mainWindow = getMainWindow()
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -238,7 +239,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   })
 
   // 选择视频文件
-  ipcMain.handle('select-video-file', async () => {
+  secureHandle(ipcMain, 'select-video-file', async () => {
     try {
       const mainWindow = getMainWindow()
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -261,7 +262,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   })
 
   // 选择音频文件
-  ipcMain.handle('select-audio-file', async () => {
+  secureHandle(ipcMain, 'select-audio-file', async () => {
     try {
       const mainWindow = getMainWindow()
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -283,7 +284,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   })
 
   // 选择小说文件
-  ipcMain.handle('select-novel-file', async () => {
+  secureHandle(ipcMain, 'select-novel-file', async () => {
     try {
       const mainWindow = getMainWindow()
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -307,7 +308,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
 
   // 根据过滤器数组选择文件（统一入口）
   // 接收过滤器数组，每个过滤器包含 name 和 extensions
-  ipcMain.handle('select-file-with-extensions', async (event, filters = [], defaultPath = null, title = '选择文件') => {
+  secureHandle(ipcMain, 'select-file-with-extensions', async (event, filters = [], defaultPath = null, title = '选择文件') => {
     try {
       // 构建对话框选项
       const dialogOptions = {
@@ -370,7 +371,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   })
 
   // 自动识别转区工具（如 Locale Emulator）路径
-  ipcMain.handle('detect-locale-emulator', async () => {
+  secureHandle(ipcMain, 'detect-locale-emulator', async () => {
     const candidates = [
       path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Locale Emulator', 'LEProc.exe'),
       path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Locale Emulator', 'LEProc.exe'),

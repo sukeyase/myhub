@@ -4,282 +4,36 @@
       <div class="modal-content" @mousedown.stop>
       <div class="modal-header">
         <h3>{{ getTitle() }}</h3>
-        <button class="btn-close" @click="handleClose">✕</button>
+        <button class="btn-close" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="modal-body">
-        <!-- 调试信息：如果 resourceClass 不可用，显示警告 -->
-        <div v-if="!resourceClass || typeof resourceClass !== 'function'" class="form-error-message">
-          <p>⚠️ 资源类未正确加载，请检查 resourceClass prop 是否正确传递</p>
-          <p>resourceClass: {{ resourceClass }}</p>
-        </div>
-        <!-- 根据资源类自动生成表单字段 -->
-        <div 
-          v-for="(field, key) in formFields" 
-          :key="key" 
-          class="form-field-wrapper"
+        <ResourceMetadataForm
+          :resource-class="resourceClass"
+          :form-data="formData"
+          :is-edit-mode="isEditMode"
+          :folder-mode="false"
+          :is-electron-environment="isElectronEnvironment"
+          :enable-engine-auto-detect="enableEngineAutoDetect"
+          :enable-screenshot-cover="enableScreenshotCover"
+          :enable-first-image-cover="enableFirstImageCover"
+          :enable-select-from-folder="enableSelectFromFolder"
+          :enable-select-from-folder-covers="enableSelectFromFolderCovers"
+          :enable-randomize-thumbnail="enableRandomizeThumbnail"
+          :available-tags="availableTags"
+          :available-tags-by-field="availableTagsByField"
+          @update:formData="formData = $event"
+          @video-file-selected="(key, path, data) => $emit('video-file-selected', key, path, data)"
+          @use-first-image-cover="(key, data, cb) => $emit('use-first-image-cover', key, data, cb)"
+          @select-from-folder-cover="(key, data, cb) => $emit('select-from-folder-cover', key, data, cb)"
+          @select-from-folder-covers="(key, data, cb) => $emit('select-from-folder-covers', key, data, cb)"
+          @randomize-thumbnail="(key, data, cb) => $emit('randomize-thumbnail', key, data, cb)"
         >
-          <label :for="key" class="form-label">
-            {{ getFieldLabel(key, field) }}
-          </label>
-          
-          <!-- 文本字段 -->
-          <fun-input
-            v-if="field instanceof FormField_Text"
-            :id="key"
-            v-model="formData[key]"
-            type="text"
-            :placeholder="getFieldPlaceholder(key, field)"
-          />
-          
-          <!-- 文本域字段 -->
-          <fun-textarea
-            v-else-if="field instanceof FormField_Textarea"
-            :id="key"
-            v-model="formData[key]"
-            :placeholder="getFieldPlaceholder(key, field)"
-            :rows="3"
-          />
-          
-          <!-- 数字字段 -->
-          <fun-input
-            v-else-if="field instanceof FormField_Number"
-            :id="key"
-            v-model.number="formData[key]"
-            type="number"
-            :placeholder="getFieldPlaceholder(key, field)"
-          />
-          
-          <!-- 选择字段（引擎类型，自带检测引擎按钮） -->
-          <template v-else-if="field instanceof FormField_SelectEngine">
-            <fun-select-slot
-              :id="key"
-              v-model="formData[key]"
-              :placeholder="getFieldPlaceholder(key, field)"
-            >
-              <fun-option
-                v-for="option in getSelectOptions(key, field)"
-                :key="option.value"
-                :value="option.value"
-                :label="option.label"
-              >
-                <div>
-                  <img :src="getOptionIcon(option.icon)" alt="icon" style="width: 16px; height: 16px">&nbsp;
-                  <span>{{option.label}}</span>
-                </div>
-              </fun-option>
-            </fun-select-slot>
-            <div class="engine-auto-detect">
-              <button 
-                type="button" 
-                class="btn-auto-detect" 
-                @click="handleAutoDetectEngine"
-                :disabled="!getExecutablePathValue() || !isElectronEnvironment"
-                :title="!getExecutablePathValue() ? '请先选择游戏文件' : (isElectronEnvironment ? '根据游戏路径自动识别引擎' : '仅 Electron 环境支持')"
-              >
-                <span class="btn-icon">🔍</span>
-                检测引擎
-              </button>
-            </div>
+          <template #extra-fields="{ formData: fd, isEditMode: iem }">
+            <slot name="extra-fields" :formData="fd" :isEditMode="iem" />
           </template>
-          
-
-
-
-
-
-
-
-          <!-- 普通选择字段 -->
-          <fun-select
-            v-else-if="field instanceof FormField_Select"
-            :id="key"
-            v-model="formData[key]"
-            :options="getSelectOptions(key, field)"
-            :placeholder="getFieldPlaceholder(key, field)"
-          />
-          
-          <!-- 标签字段 -->
-          <fun-tag-input
-            v-else-if="field instanceof FormField_Tags"
-            :id="key"
-            :ref="(el: any) => setTagInputRef(key, el)"
-            v-model="formData[key]"
-            :placeholder="getFieldPlaceholder(key, field)"
-            :allowDuplicate="false"
-          />
-          
-          <!-- 复选框字段 -->
-          <label v-else-if="field instanceof FormField_Checkbox" class="checkbox-label">
-            <input 
-              type="checkbox" 
-              :id="key"
-              v-model="formData[key]"
-            />
-            <span class="checkbox-text">{{ field.fieldName }}</span>
-          </label>
-          
-          <!-- 单图片文件选择（仅预览 +「选择图片」） -->
-          <template v-else-if="field instanceof FormField_SelectSingleImageFile">
-            <div class="cover-selection-container">
-              <div class="cover-preview" v-if="formData[key]">
-                <img :src="getImageUrl(formData[key])" :alt="'图片预览'" @error="handleImageError">
-                <div class="cover-preview-info">
-                  <span class="cover-filename">{{ getImageFileName(formData[key]) }}</span>
-                </div>
-              </div>
-              <div class="cover-actions">
-                <button type="button" class="btn-cover-action" @click="() => handleBrowseFile(key, field)">
-                  <span class="btn-icon">📁</span>
-                  选择图片
-                </button>
-              </div>
-            </div>
-          </template>
-          
-          <!-- 文件选择字段（封面类型，需要特殊处理） -->
-          <template v-else-if="isCoverField(field)">
-            <div class="cover-selection-container">
-              <div class="cover-preview" v-if="formData[key]">
-                <img :src="getImageUrl(formData[key])" :alt="'封面预览'" @error="handleImageError">
-                <div class="cover-preview-info">
-                  <span class="cover-filename">{{ getImageFileName(formData[key]) }}</span>
-                </div>
-              </div>
-              <div class="cover-actions">
-                <!-- 游戏封面：使用截图作为封面 -->
-                <button 
-                  v-if="field instanceof FormField_SelectGameCover && enableScreenshotCover"
-                  type="button" 
-                  class="btn-cover-action" 
-                  @click="() => handleUseScreenshotAsCover(key)"
-                  :disabled="isEditMode ? false : !getExecutablePathValue()"
-                >
-                  <span class="btn-icon">📸</span>
-                  使用截图作为封面
-                </button>
-                <!-- 游戏封面：选择第一张封面（自带） -->
-                <button 
-                  v-if="field instanceof FormField_SelectGameCover"
-                  type="button" 
-                  class="btn-cover-action" 
-                  @click="() => handleUseFirstImageAsGameCover(key)"
-                  :disabled="!canGetGameScreenshotFolderPath"
-                  title="使用该游戏截图文件夹内第一张图片作为封面"
-                >
-                  <span class="btn-icon">🖼️</span>
-                  选择第一张封面
-                </button>
-                <!-- 漫画封面：使用第一张图片（自带） -->
-                <button 
-                  v-if="field instanceof FormField_SelectMangaCover"
-                  type="button" 
-                  class="btn-cover-action" 
-                  @click="() => handleUseFirstImageAsCover(key)"
-                  :disabled="!getFolderPathValue()"
-                  title="使用漫画文件夹内第一张图片作为封面"
-                >
-                  <span class="btn-icon">🖼️</span>
-                  使用第一张图片
-                </button>
-                <!-- 漫画封面：从文件夹选择（自带） -->
-                <button 
-                  v-if="field instanceof FormField_SelectMangaCover"
-                  type="button" 
-                  class="btn-cover-action" 
-                  @click="() => handleSelectFromFolder(key)"
-                  :disabled="!getFolderPathValue()"
-                  title="从文件夹中挑选一张图片作为封面"
-                >
-                  <span class="btn-icon">📂</span>
-                  从文件夹选择
-                </button>
-                <!-- 视频缩略图：随机封面 -->
-                <button 
-                  v-if="field instanceof FormField_SelectVideoThumbnail && enableRandomizeThumbnail"
-                  type="button" 
-                  class="btn-cover-action" 
-                  @click="() => handleRandomizeThumbnail(key)"
-                  :disabled="!getFilePathValue()"
-                >
-                  <span class="btn-icon">🎲</span>
-                  随机封面
-                </button>
-                <!-- 视频缩略图：从封面文件夹选择（用于文件夹） -->
-                <button 
-                  v-if="field instanceof FormField_SelectVideoThumbnail && enableSelectFromFolderCovers"
-                  type="button" 
-                  class="btn-cover-action" 
-                  @click="() => handleSelectFromFolderCovers(key)"
-                  :disabled="!getFolderPathValue()"
-                >
-                  <span class="btn-icon">📂</span>
-                  从封面文件夹选择
-                </button>
-                <button type="button" class="btn-cover-action" @click="() => handleBrowseImage(key)">
-                  <span class="btn-icon">📁</span>
-                  选择自定义封面
-                </button>
-                <button 
-                  type="button" 
-                  class="btn-cover-action btn-clear" 
-                  @click="() => handleClearCover(key)"
-                  :disabled="!formData[key]"
-                  :title="formData[key] ? '清除当前封面' : '当前无封面'"
-                >
-                  <span class="btn-icon">🗑️</span>
-                  清除封面
-                </button>
-              </div>
-            </div>
-          </template>
-          
-          <!-- 文件夹选择字段 -->
-          <div v-else-if="field instanceof FormField_SelectFolder" class="file-input-group">
-            <fun-input
-              :id="key"
-              type="text"
-              v-model="formData[key]"
-              :placeholder="getFieldPlaceholder(key, field)"
-              :readonly="true"
-            />
-            <button 
-              type="button" 
-              class="btn-browse" 
-              @click="() => handleBrowseFolder(key, field)"
-              :disabled="!isElectronEnvironment"
-            >
-              浏览
-            </button>
-          </div>
-          
-          <!-- 文件选择字段（普通文件） -->
-          <div v-else-if="field instanceof FormField_SelectFile && !isCoverField(field)" class="file-input-group">
-            <fun-input
-              :id="key"
-              type="text"
-              v-model="formData[key]"
-              :placeholder="getFieldPlaceholder(key, field)"
-              :readonly="true"
-            />
-            <button 
-              type="button" 
-              class="btn-browse" 
-              @click="() => handleBrowseFile(key, field)"
-              :disabled="!isElectronEnvironment"
-            >
-              浏览
-            </button>
-            <!-- 图片预览 -->
-            <div v-if="isImageFile(formData[key]) && formData[key]" class="image-preview">
-              <img :src="getImageUrl(formData[key])" :alt="field.fieldName" @error="handleImageError" />
-            </div>
-          </div>
-        </div>
-        
-        <!-- 自定义插槽，用于添加额外的表单字段 -->
-        <slot name="extra-fields" :formData="formData" :isEditMode="isEditMode"></slot>
+        </ResourceMetadataForm>
       </div>
-      <div class="modal-footer">
+<div class="modal-footer">
         <button class="btn-cancel" @click="handleClose">取消</button>
         <button class="btn-confirm" @click="() => { console.log('[ResourcesEditDialog] 确认按钮被点击，canConfirm:', canConfirm); handleConfirm() }" :disabled="!canConfirm">
           {{ getConfirmButtonText() }}
@@ -299,7 +53,11 @@
 
 <script lang="ts">
 import {computed, nextTick, PropType} from 'vue'
+import {useThemePack} from '../composables/themeAssets/useThemeAssets'
+import {resolveCover} from '../utils/themeRuntime'
+import AppIcon from './common/AppIcon.vue'
 import TagSelectionPanel from './TagSelectionPanel.vue'
+import ResourceMetadataForm from './ResourceMetadataForm.vue'
 import saveManager from '../utils/SaveManager.ts'
 import notify from '../utils/NotificationService.ts'
 import alertService from '../utils/AlertService.ts'
@@ -329,13 +87,15 @@ import FunSelectSlot from "../fun-ui/data-input/Select/FunSelectSlot.vue";
 export default {
   name: 'ResourcesEditDialog',
   components: {
+    AppIcon,
     FunSelectSlot,
     FunOption,
     FunTagInput,
     FunTextarea,
     FunInput,
     FunSelect,
-    TagSelectionPanel
+    TagSelectionPanel,
+    ResourceMetadataForm
   },
   props: {
     visible: {
@@ -434,6 +194,10 @@ export default {
   },
   emits: ['close', 'confirm', 'use-first-image-cover', 'select-from-folder-cover', 'select-from-folder-covers', 'randomize-thumbnail', 'video-file-selected'],
   setup(props) {
+    // Round 5A · B5：主题封面来源——setup 顶层只初始化一次 useThemePack（scope 销毁自动 release）。
+    // getImageUrl / computed 中只读 this.themePack（Vue 自动解包），禁止再 acquire / 创建 listener。
+    const themePack = useThemePack()
+
     // 提取所有 FormField 类型的字段，保持类中定义的顺序
     // 支持两种形式：直接使用 FormField 或使用 ResourceField（从 editType 中提取）
     const formFields = computed(() => {
@@ -471,6 +235,7 @@ export default {
     
     return {
       formFields,
+      themePack,
       FormField_Text,
       FormField_Textarea,
       FormField_Number,
@@ -1100,9 +865,31 @@ export default {
       const fileExt = this.getFileExtension(filePath).toLowerCase()
       return videoExtensions.includes(fileExt) || videoExtensions.includes(`.${fileExt}`)
     },
+    /** 从资源实例读取 resourceType（支持 ResourceField / 原始字符串 / 带 value 的对象） */
+    getResourceTypeValue(): string {
+      const ri = this.createResourceInstance()
+      if (!ri) return ''
+      const rt = (ri as any).resourceType
+      if (rt instanceof ResourceField) {
+        const v = rt.value ?? rt.defaultValue
+        return typeof v === 'string' ? v : ''
+      }
+      if (typeof rt === 'string') return rt
+      if (rt && typeof rt === 'object' && ('value' in rt || 'defaultValue' in rt)) {
+        const v = (rt as any).value ?? (rt as any).defaultValue
+        return typeof v === 'string' ? v : ''
+      }
+      return ''
+    },
     getImageUrl(filePath: string): string {
       if (!filePath || (typeof filePath === 'string' && filePath.trim() === '')) {
-        return '/default-game.png'
+        // 路径为空/不可用：有明确 resourceType 用对应类型主题封面；否则 generic/other 封面。
+        // 只读 this.themePack（setup 已取得一次），禁止在此 acquire / 创建 listener。
+        const resourceType = this.getResourceTypeValue()
+        const themeId = this.themePack
+        return resourceType
+          ? resolveCover(resourceType, { themeId })
+          : resolveCover('other', { themeId })
       }
       if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
         return filePath
@@ -1518,6 +1305,7 @@ export default {
       }
     },
     async handleConfirm() {
+      if (!this.visible) return
       if (!this.canConfirm) {
         console.warn('[ResourcesEditDialog] 确认按钮被禁用，canConfirm:', this.canConfirm)
         return

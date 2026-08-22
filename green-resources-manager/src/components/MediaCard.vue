@@ -11,8 +11,9 @@
     @contextmenu="$emit('contextmenu', $event, item)"
   >
     <div class="media-image">
-      <img 
-        :src="resolveImage(coverImagePath)" 
+      <img
+        :key="mediaCoverKey()"
+        :src="resolveImage(coverImagePath)"
         :alt="itemName"
         loading="lazy"
         @error="handleImageError"
@@ -33,24 +34,28 @@
       <div v-if="showFileError || showArchiveIcon" class="top-left-indicators">
         <!-- 文件不存在错误图标 -->
         <div v-if="showFileError" class="file-error-icon" title="本地文件不存在">
-          ⚠️
+          <AppIcon name="warning" decorative size="16" />
         </div>
         <!-- 压缩包标识 -->
         <div v-if="showArchiveIcon" class="archive-icon" title="压缩包文件">
-          📦
+          <AppIcon name="other" decorative size="16" />
         </div>
       </div>
       <!-- 文件夹标识 -->
       <div v-if="type === 'folder'" class="folder-indicator" title="文件夹">
-        📁
+        <AppIcon name="folder" decorative size="16" />
+      </div>
+      <!-- Phase 16: 媒体组标识 -->
+      <div v-if="groupBadge" class="group-badge" :title="groupBadge" @click.stop="$emit('group-badge-click', groupBadge)">
+        <AppIcon name="link" decorative size="14" />
       </div>
       <!-- 收藏标识 -->
       <div v-if="itemIsFavorite && !isMultiSelectMode" class="favorite-indicator" title="已收藏">
-        ⭐
+        <AppIcon name="star-filled" decorative size="16" />
       </div>
       <div class="media-overlay" v-if="showActionButton && !isMultiSelectMode">
         <div class="action-button" @click.stop="$emit('action', item)">
-          <span class="action-icon">{{ actionIcon }}</span>
+          <span class="action-icon"><AppIcon :name="resolveIconKey(actionIcon)" decorative size="18" /></span>
         </div>
       </div>
     </div>
@@ -94,13 +99,23 @@
       <!-- 描述（如果 subtitle 和 extra 都不是 description，则显示 description） -->
       <p class="media-description" v-if="cardDescription && scale >= 50">{{ cardDescription }}</p>
       
-      <!-- 标签 -->
+      <!-- 标签（Phase 14 裁决 D6：tagsClickable 开启时可点击；stop/prevent 不触发卡片详情） -->
       <div class="media-tags" v-if="displayTags.length > 0 && scale >= 40">
-        <fun-tag 
-          v-for="tag in displayTags.slice(0, maxDisplayTags)" 
-          :key="tag" 
-          :text="tag"
-        />
+        <template v-for="(tag, tagIndex) in displayTags.slice(0, maxDisplayTags)" :key="tagIndex + '::' + tag">
+          <span
+            v-if="tagsClickable"
+            class="media-tag-clickable"
+            role="button"
+            tabindex="0"
+            :aria-label="tagAriaLabel(originalTagAt(tagIndex))"
+            @click.stop.prevent="emitTagClick(tagIndex, $event)"
+            @keydown.enter.stop.prevent="emitTagClick(tagIndex, $event)"
+            @keydown.space.stop.prevent="emitTagClick(tagIndex, $event)"
+          >
+            <fun-tag :text="tag" />
+          </span>
+          <fun-tag v-else :text="tag" />
+        </template>
         <span v-if="displayTags.length > maxDisplayTags" class="media-tag-more">+{{ displayTags.length - maxDisplayTags }}</span>
       </div>
       
@@ -133,7 +148,7 @@
             <span v-if="stat.label" class="stat-label">{{ stat.label }}</span>
             <span v-if="stat.showRunningStatus && isRunning" class="running-info">
               <span class="running-indicator">
-                <span class="running-icon">▶️</span>
+                <span class="running-icon"><AppIcon name="play" decorative size="12" /></span>
                 <span class="running-text">运行中</span>
               </span>
               <span class="session-time" v-if="sessionDuration > 0">
@@ -150,6 +165,9 @@
 
 <script>
 import { formatPlayTime, formatLastPlayed, formatDuration, formatVideoDuration } from '../utils/formatters'
+import AppIcon from './common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
+import i18n from '../locales'
 import { useGameRunningStore } from '../stores/game-running'
 import disguiseManager from '../utils/DisguiseManager'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
@@ -157,6 +175,9 @@ import { getGameScreenshotFolderPath } from '../composables/game/useGameScreensh
 import { ResourceField } from '@resources/base/ResourceField.ts'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import coverManager from '../utils/CoverManager.ts'
+import { resolveCover } from '../utils/themeRuntime'
+import { applyCoverFallback } from '../utils/coverFallback'
+import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
 
 /**
  * 安全获取资源属性值的辅助函数
@@ -286,6 +307,7 @@ function getFirstAvailableField(item, fields) {
 
 export default {
   name: 'MediaCard',
+  components: { AppIcon },
   props: {
     item: {
       type: Object,
@@ -294,7 +316,7 @@ export default {
     type: {
       type: String,
       required: true,
-      validator: value => ['game', 'image', 'singleimage', 'novel', 'video', 'audio', 'folder', 'anime'].includes(value)
+      validator: value => ['game', 'image', 'singleimage', 'novel', 'video', 'audio', 'folder', 'anime', 'website', 'other'].includes(value)
     },
     isRunning: {
       type: Boolean,
@@ -319,9 +341,19 @@ export default {
     isSelected: {
       type: Boolean,
       default: false
+    },
+    /** Phase 14: 标签是否可点击（默认 false，未启用的旧消费方行为零变化） */
+    tagsClickable: {
+      type: Boolean,
+      default: false
+    },
+    /** Phase 16: 媒体组标记——资源属于媒体组时传入组ID，显示组徽章 */
+    groupBadge: {
+      type: String,
+      default: null
     }
   },
-  emits: ['click', 'contextmenu', 'action', 'toggle-select'],
+  emits: ['click', 'contextmenu', 'action', 'toggle-select', 'tag-click', 'group-badge-click'],
   data() {
     return {
       imageCache: {},
@@ -335,16 +367,17 @@ export default {
       gameRunningStore: null, // 游戏运行状态 store
       sessionUpdateTimer: null, // 会话时长更新定时器
       updateTrigger: 0, // 用于触发响应式更新的时间戳
-      screenshotCoverPath: null // 从截图文件夹读取的第一张图片路径（仅用于游戏类型）
+      screenshotCoverPath: null, // 从截图文件夹读取的第一张图片路径（仅用于游戏类型）
+      _releaseThemeLease: null // 主题资产租约 disposer（created acquire / beforeUnmount release）
     }
   },
   computed: {
     actionIcon() {
       if (this.type === 'game' && this.isRunning) {
-        return '⏹️'
+        return 'stop'
       }
       const configIcon = this.item?.constructor?.actionConfig?.icon
-      return configIcon ?? '▶️'
+      return configIcon ?? 'play'
     },
     showActionButton() {
       // 对于压缩包类型的游戏，不显示 action 按钮
@@ -725,6 +758,30 @@ export default {
     }
   },
   methods: {
+    resolveIconKey,
+    /** Phase 14: tag aria-label（经 i18n 单例，不依赖应用级 $t 注入） */
+    tagAriaLabel(tag) {
+      try { return i18n.global.t('categories.tag.searchAria', { tag }) } catch (_) { return tag }
+    },
+    /** Phase 14: 取原始标签（伪装模式下 displayTags 是伪装文本，契约按真实数据 emit 原始 tag） */
+    originalTagAt(index) {
+      const config = this.cardDisplayConfig
+      const tagsField = config?.tags || 'tags'
+      const tags = getNestedFieldValue(this.item, tagsField)
+      const original = Array.isArray(tags) ? tags[index] : undefined
+      if (typeof original === 'string') return original
+      const shown = this.displayTags[index]
+      return typeof shown === 'string' ? shown : ''
+    },
+    /** Phase 14: tag 点击/键盘触发；stop+prevent 阻断冒泡，绝不触发卡片详情 */
+    emitTagClick(index, event) {
+      if (event) {
+        try { event.stopPropagation() } catch (_) { /* ignore */ }
+        try { event.preventDefault() } catch (_) { /* ignore */ }
+      }
+      const tag = this.originalTagAt(index)
+      if (tag) this.$emit('tag-click', tag)
+    },
     handleCardClick() {
       if (this.isMultiSelectMode) {
         this.$emit('toggle-select')
@@ -1136,16 +1193,23 @@ export default {
       }
     },
     getDefaultImage() {
-      // 使用资源类的配置，如果没有配置则使用基类的默认值
-      if (this.item && this.item.constructor && typeof this.item.constructor.getDefaultIcon === 'function') {
-        return this.item.constructor.getDefaultIcon()
-      }
-      // 使用基类的默认值
-      return BaseResources.getDefaultIcon()
+      // 主题默认封面：按当前 type 解析，Anime → anime 不依赖 constructor.name
+      return resolveCover(this.type, { themeId: getThemePack() })
+    },
+    // 封面 img key（方法，随每次渲染重新求值）：资源身份 + type + 原始封面来源 + 当前主题包。
+    // 封面来源或主题包变化时重新创建 img，避免复用旧图片元素的 FSM 终态
+    // （data-cover-fallback-step=end / display:none / 移除的 src）。只读 getThemePack()，不 acquire。
+    mediaCoverKey() {
+      const id = getFieldValue(this.item?.id)
+      return `${id ?? ''}::${this.type}::${this.coverImagePath}::${getThemePack()}`
     },
     handleImageError(event) {
-      const defaultImage = this.getDefaultImage()
-      event.target.src = defaultImage
+      // 有限回退状态机：用户封面失败 → 当前主题封面 → /default-image.png → 隐藏终止
+      const img = event?.currentTarget || event?.target
+      if (!img) return
+      applyCoverFallback(img, {
+        themeCoverPath: resolveCover(this.type, { themeId: getThemePack() })
+      })
     },
     
     /**
@@ -1304,6 +1368,10 @@ export default {
     }
     
   },
+  created() {
+    // 主题资产租约：只 acquire 一次（getter 内仅只读 getThemePack，不重复 acquire）
+    this._releaseThemeLease = acquireThemeAssets()
+  },
   mounted() {
     // 初始化游戏运行状态 store
     this.gameRunningStore = useGameRunningStore()
@@ -1354,11 +1422,17 @@ export default {
     // 清理事件监听器
     window.removeEventListener('storage', this.handleStorageChange)
     window.removeEventListener('disguise-mode-changed', this.updateDisguiseModeState)
-    
+
     // 清理会话时长更新定时器
     if (this.sessionUpdateTimer) {
       clearInterval(this.sessionUpdateTimer)
       this.sessionUpdateTimer = null
+    }
+
+    // 释放主题资产租约（幂等；保留以上全部既有清理）
+    if (this._releaseThemeLease) {
+      this._releaseThemeLease()
+      this._releaseThemeLease = null
     }
   },
   watch: {
@@ -1711,6 +1785,16 @@ $running-color-dark: #10b981;
   margin-bottom: 10px;
 }
 
+
+.media-tag-clickable {
+  display: inline-flex;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.media-tag-clickable:focus-visible {
+  outline: 2px solid var(--primary-color, #3b82f6);
+  outline-offset: 1px;
+}
 
 .media-tag-more {
   background: var(--bg-tertiary);

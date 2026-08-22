@@ -11,7 +11,7 @@
           class="user-nav-item"
           active-class="active"
         >
-          <span class="nav-icon">{{ tab.icon }}</span>
+          <span class="nav-icon"><AppIcon :name="resolveIconKey(tab.icon)" decorative size="16" /></span>
           <span class="nav-text">{{ tab.name }}</span>
         </router-link>
       </div>
@@ -25,28 +25,35 @@
 </template>
 
 <script lang="ts">
+import AppIcon from '../components/common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
+
 export default {
   name: 'UserView',
+  components: { AppIcon },
   data() {
     return {
       userTabs: [
         {
           id: 'profile',
           name: '用户资料',
-          icon: '👤'
+          icon: 'user'
         },
         {
           id: 'achievements',
           name: '成就',
-          icon: '🏆'
+          icon: 'trophy'
         },
         {
           id: 'statistics',
           name: '统计',
-          icon: '📊'
+          icon: 'chart'
         }
       ]
     }
+  },
+  methods: {
+    resolveIconKey
   },
   mounted() {
     console.log('用户页面已加载')

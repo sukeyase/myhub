@@ -3,7 +3,7 @@
     <div class="modal-content scraper-dialog" @mousedown.stop>
       <div class="modal-header">
         <h3>刮削补全</h3>
-        <button class="btn-close" @click="handleCancel">✕</button>
+        <button class="btn-close" @click="handleCancel" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="modal-body">
         <p v-if="matches.length === 0" class="empty-hint">未找到匹配的刮削数据</p>
@@ -59,9 +59,11 @@
 <script>
 // 刮削数据专有字段，不写入主存档
 const SCRAPER_ONLY_KEYS = ['resourceFileName', 'resourceFolderName']
+import AppIcon from './common/AppIcon.vue'
 
 export default {
   name: 'ScraperUpdateDialog',
+  components: { AppIcon },
   props: {
     visible: { type: Boolean, default: false },
     matches: { type: Array, default: () => [] },

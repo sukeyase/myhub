@@ -5,6 +5,15 @@ import notificationStore from '../fun-ui/feedback/Notification/NotificationStore
  * 提供统一的 Toast 通知和消息中心功能
  */
 
+interface NotificationOptions {
+  silent?: boolean
+  persistent?: boolean
+  duration?: number
+  position?: string
+  animation?: string
+  sound?: boolean
+}
+
 class NotificationService {
 
   toastComponent: any
@@ -31,7 +40,7 @@ class NotificationService {
   }
 
   // 显示成功通知
-  success(title, message, options = {}) {
+  success(title, message, options: NotificationOptions = {}) {
     if (!this.checkInitialized()) return null
     const result = this.toastComponent.success(title, message, options)
     if (!options.silent) {
@@ -41,7 +50,7 @@ class NotificationService {
   }
 
   // 显示错误通知
-  error(title, message, options = {}) {
+  error(title, message, options: NotificationOptions = {}) {
     if (!this.checkInitialized()) return null
     const result = this.toastComponent.error(title, message, options)
     if (!options.silent) {
@@ -51,7 +60,7 @@ class NotificationService {
   }
 
   // 显示警告通知
-  warning(title, message, options = {}) {
+  warning(title, message, options: NotificationOptions = {}) {
     if (!this.checkInitialized()) return null
     const result = this.toastComponent.warning(title, message, options)
     if (!options.silent) {
@@ -61,7 +70,7 @@ class NotificationService {
   }
 
   // 显示信息通知
-  info(title, message, options = {}) {
+  info(title, message, options: NotificationOptions = {}) {
     if (!this.checkInitialized()) return null
     const result = this.toastComponent.info(title, message, options)
     if (!options.silent) {
@@ -223,13 +232,12 @@ class NotificationService {
   achievementUnlocked(achievement) {
     if (!this.checkInitialized()) return null
     
-    const title = '🏆 成就解锁！'
+    const title = '成就解锁！'
     const message = `${achievement.title}\n${achievement.description}`
-    
+
     return this.show('success', title, message, {
       duration: 5000, // 成就通知显示更久一些
       persistent: false,
-      icon: '🏆',
       position: 'bottom-right',
       animation: 'slide-in-right',
       sound: true // 可以添加音效
@@ -249,15 +257,14 @@ class NotificationService {
       return this.achievementUnlocked(achievements[0])
     }
     
-    const title = `🏆 解锁了 ${achievements.length} 个成就！`
+    const title = `解锁了 ${achievements.length} 个成就！`
     const message = achievements
       .map((achievement, index) => `${index + 1}. ${achievement.title}`)
       .join('\n')
-    
+
     return this.show('success', title, message, {
       duration: 6000,
       persistent: false,
-      icon: '🏆',
       position: 'bottom-right',
       animation: 'slide-in-right'
     })

@@ -31,6 +31,7 @@
  */
 
 const { globalShortcut, shell } = require('electron')
+const { secureHandle } = require('../utils/ipc-gate')
 
 // 存储当前注册的快捷键
 let currentGlobalShortcut = null
@@ -281,7 +282,7 @@ function unregisterAllShortcuts() {
  */
 function registerIpcHandlers(ipcMain, getMainWindow, getGameProcess, showAndFocusMainWindow) {
   // 更新全局快捷键
-  ipcMain.handle('update-global-shortcut', async (event, newKey) => {
+  secureHandle(ipcMain, 'update-global-shortcut', async (event, newKey) => {
     try {
       const result = updateGlobalShortcut(newKey, getMainWindow)
       return result
@@ -292,12 +293,12 @@ function registerIpcHandlers(ipcMain, getMainWindow, getGameProcess, showAndFocu
   })
 
   // 检查全局快捷键是否可用
-  ipcMain.handle('check-global-shortcut-available', async (event, key) => {
+  secureHandle(ipcMain, 'check-global-shortcut-available', async (event, key) => {
     return checkShortcutAvailable(key)
   })
 
   // 设置安全键
-  ipcMain.handle('set-safety-key', async (event, enabled, url) => {
+  secureHandle(ipcMain, 'set-safety-key', async (event, enabled, url) => {
     try {
       const result = updateSafetyKey(enabled, url, getMainWindow, getGameProcess)
       return result
@@ -308,7 +309,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getGameProcess, showAndFocu
   })
 
   // 更新显示窗口快捷键
-  ipcMain.handle('update-show-window-shortcut', async (event, newKey) => {
+  secureHandle(ipcMain, 'update-show-window-shortcut', async (event, newKey) => {
     try {
       const result = updateShowWindowShortcut(newKey, getMainWindow, showAndFocusMainWindow)
       return result

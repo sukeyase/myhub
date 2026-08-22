@@ -1,6 +1,6 @@
 <template>
   <HelpSection 
-    title="❓ 常见问题" 
+    title="常见问题"
     subtitle="这里本来没有问题，问的人多了就有了问题">
     <div class="faq-content">
       <div class="faq-category">

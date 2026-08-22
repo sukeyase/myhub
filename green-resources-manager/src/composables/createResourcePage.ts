@@ -8,6 +8,7 @@ import { useResourceCRUD, type ResourceCRUDConfig } from './useResourceCRUD'
 import { useResourceContextMenu, type ContextMenuItem } from './useResourceContextMenu'
 import { usePagination } from './usePagination'
 import { useDisplayLayout } from './useDisplayLayout'
+import type { DetailPanelStateController } from './useDetailPanelState'
 
 export interface ResourcePageOptions<T> {
   // 页面配置（可以是 ResourcePageConfig 接口或 BasePage 实例）
@@ -20,7 +21,10 @@ export interface ResourcePageOptions<T> {
   sortBy: Ref<string>
   
   // CRUD操作
-  crudConfig: ResourceCRUDConfig<T>
+  crudConfig: ResourceCRUDConfig<T>,
+
+  // Round 22C8：详情打开状态与当前选中资源唯一所有者（由调用方创建并注入）
+  detailPanel: DetailPanelStateController<T>
   
   // 右键菜单
   contextMenuItems: ContextMenuItem[]
@@ -71,6 +75,7 @@ export function createResourcePage<T>(options: ResourcePageOptions<T>) {
     searchQuery,
     sortBy,
     crudConfig,
+    detailPanel,
     contextMenuItems,
     contextMenuHandlers,
     emptyState,
@@ -91,7 +96,9 @@ export function createResourcePage<T>(options: ResourcePageOptions<T>) {
   const pagination = usePagination(filteredItems, pageConfig, itemType)
   
   // ========== CRUD操作 ==========
-  const crud = useResourceCRUD(crudConfig)
+  // Round 22C8：CRUD 通过最小依赖注入消费详情控制器（showEdit/删除成功调用
+  // 同一 controller.closeDetail），详情 refs/方法由 detailPanel 唯一拥有。
+  const crud = useResourceCRUD({ ...crudConfig, detailPanel })
   
   // ========== 右键菜单 ==========
   const contextMenu = useResourceContextMenu(contextMenuHandlers)
@@ -135,14 +142,15 @@ export function createResourcePage<T>(options: ResourcePageOptions<T>) {
   }
 
   // ========== 计算属性 ==========
+  // Round 22C8：itemStats/itemActions 读取 controller.selectedItem（同一选中真相）
   const itemStats = computed(() => {
-    if (!crud.selectedItem.value || !getStats) return []
-    return getStats(crud.selectedItem.value)
+    if (!detailPanel.selectedItem.value || !getStats) return []
+    return getStats(detailPanel.selectedItem.value)
   })
 
   const itemActions = computed(() => {
-    if (!crud.selectedItem.value || !getActions) return []
-    return getActions(crud.selectedItem.value)
+    if (!detailPanel.selectedItem.value || !getActions) return []
+    return getActions(detailPanel.selectedItem.value)
   })
 
   // ========== 方法 ==========
@@ -169,8 +177,12 @@ export function createResourcePage<T>(options: ResourcePageOptions<T>) {
     // 分页（包含：currentPage、pageSize、totalPages、paginatedItems、updatePagination、handlePageChange、resetToFirstPage、loadPaginationSettings）
     ...pagination,
     
-    // CRUD（包含：对话框状态、添加/编辑/删除/详情方法）
+    // CRUD（包含：对话框状态、添加/编辑/删除方法）
     ...crud,
+
+    // Round 22C8：详情状态（showDetailDialog/selectedItem/showDetail/closeDetail）
+    // 直接来自唯一 controller（同一 Ref / 同一函数，不复制第二份）
+    ...detailPanel,
     
     // 右键菜单（包含：handleContextMenuClick）
     ...contextMenu,

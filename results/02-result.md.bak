@@ -1,0 +1,189 @@
+# 第 2 次任务完成报告（最终版）：版本化数据迁移与测试夹具
+
+## 执行日期
+
+2026-07-13
+
+## Git 状态
+
+| 项目 | 值 |
+|------|-----|
+| 分支 | `main` |
+| HEAD | `4643cb00e9717c13cdae53de51c5aa62c31c86a2` |
+| push.default | `nothing` |
+| origin push | `DISABLED` |
+
+### git status --short
+
+```
+ M electron/database/sqlite.js
+ M electron/main.js
+ M electron/services/auto-updater.js    (第 1 次任务)
+ M package-lock.json                     (第 1 次任务)
+ M package.json                          (第 1 次任务)
+?? electron/database/migrations/         (本阶段新增)
+?? src/tests/helpers/                    (第 1 次任务)
+?? src/tests/migration-runner.spec.ts    (本阶段新增)
+```
+
+---
+
+## 新增文件
+
+### 1. `electron/database/migrations/index.js`
+迁移注册表。不自动排序，乱序声明被拒。导出 `MIGRATIONS`、`getMigrations()`、`getLatestVersion(migrations?)`。
+
+### 2. `electron/database/migrations/migration-runner.js`
+核心运行器。DI 支持、校验、备份、事务执行、统一返回结构。
+
+### 3. `electron/database/migrations/migrations/001-initial-baseline.js`
+基线迁移 v1，包含四个阶段：
+- **阶段 1**：旧格式资源表检测与语义字段映射转换
+- **阶段 2**：系统表迁移（settings/user key/value → jsonData，pages/achievements 列补齐）
+- **阶段 3**：所有页面索引表创建与校验（默认 11 个 + pages 表动态自定义页面）
+- **阶段 4**：约束修复（原子重建保留数据） + Post-migration validate（约束级校验）
+
+### 4. `src/tests/migration-runner.spec.ts`
+47 个测试用例。
+
+## 修改文件
+
+### `electron/database/sqlite.js`
+`initializeDatabase()` — try/finally 确保 db.close()。
+
+### `electron/main.js`
+app.whenReady 改为 async；await initializeDatabase() 在最前；失败时 dialog.showErrorBox + app.quit()。
+
+---
+
+## 验证命令及真实输出
+
+### `npm run test:run`
+
+```
+Test Files  5 passed (5)
+     Tests  79 passed (79)
+  Duration  1.70s
+```
+
+### `npx tsc --noEmit --pretty false`
+
+- **107 个 TypeScript 错误**（全部为上游已有错误）
+- **0 个错误**来自本阶段新增/修改文件
+
+### `npm run build`
+
+```
+✓ built in 5.34s
+```
+
+---
+
+## 页面索引表处理逻辑
+
+### 默认页面 ID 列表
+`games`, `software`, `images`, `single-image`, `videos`, `anime-series`, `novels`, `websites`, `audio`, `other`, `test-game`
+
+### 动态页面
+从 `pages` 表读取自定义页面 ID，通过 `pageIdToTableName()` 安全转换为 `_page` 后缀表名。
+
+### 表名安全
+`pageIdToTableName()` 校验只允许 `[a-zA-Z0-9_-]`，拒绝危险字符。
+
+### 处理规则
+1. 不存在 → 创建（含联合索引 `idx_<table>_resource`）
+2. 存在且结构正确 → 保留数据，补建缺失索引
+3. 结构无法识别（缺必需列） → 抛异常回滚
+4. 约束缺失（无 PK/NOT NULL） → 原子重建保留数据
+
+## Schema 约束验证规则
+
+基于 `PRAGMA table_info`（pk、notnull、dflt_value）、`PRAGMA index_list`、`PRAGMA index_info`：
+
+| 表类型 | 约束要求 |
+|--------|----------|
+| 资源表 (10个) | id PRIMARY KEY, jsonData TEXT NOT NULL, timestamp, version |
+| settings | id PRIMARY KEY, jsonData TEXT NOT NULL, timestamp, version |
+| user | id PRIMARY KEY, jsonData TEXT NOT NULL, timestamp, version |
+| achievements | achievementId PRIMARY KEY, unlocked NOT NULL/DEFAULT, unlockTime |
+| pages | id PRIMARY KEY, name TEXT NOT NULL, description, icon, addedDate, updatedDate |
+| 页面索引表 | id PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL, idx_\<table\>_resource(resourceType, resourceId) |
+
+### 修复策略
+- 列齐全但约束缺失 → `rebuildTableAtomically()` 原子重建保留全部数据
+- 列不齐全 → ALTER TABLE ADD COLUMN 补齐（pages description/icon/addedDate/updatedDate, achievements unlockTime）
+- 无法修复 → 抛异常回滚，user_version 保持为 0
+
+---
+
+## 新增测试名称（47 tests）
+
+### validateMigrations / getPendingMigrations (8)
+1-8: 重复版本、乱序、断档、版本过高、合法列表、0/1/3 过滤
+
+### 字段映射 (8)
+9-16: executablePath/filePath/folderPath/url→resourcePath, thumbnail/cover→coverPath
+
+### visitedSessions (3)
+17-19: lastPlayed/lastWatched→[], null→[]
+
+### 系统表迁移 (3)
+20-22: settings/user key/value转换, settings不兼容结构失败
+
+### JSON 安全解析 (2)
+23-24: 无效JSON中止, 空字符串→[]
+
+### 综合场景 (5)
+25-29: 空库迁移, 全旧库迁移, 幂等, 失败回滚+备份, 高版本fromVersion
+
+### 页面索引表 (7) — 新
+30: 空数据库迁移后所有默认页面索引表存在
+31: 所有默认页面索引表结构正确（参数化测试11个页面）
+32: games_page 不兼容结构→迁移失败, user_version=0
+33: 正确结构页面索引表迁移后数据完全不变
+34: 缺失页面索引表正确创建
+35: 验证索引 idx_\<table\>_resource 存在
+36: pages 表自定义页面 ID 生成对应索引表
+
+### 约束验证 (8) — 新
+37: settings 列齐缺PK/NOT NULL→自动修复保留数据
+38: 资源表 games id 不是主键→约束校验失败
+39: 页面索引表 resourceType 缺 NOT NULL→自动修复保留数据
+40: pages.name 缺 NOT NULL→自动修复保留数据
+41: 页面表缺联合索引→自动创建
+42: validate 失败→数据+表结构+user_version 全部回滚
+43: 所有默认页面索引表参数化列结构测试
+
+### fromJSON / DI / 禁止业务表 (4)
+44-47: fromJSON加载, DI顺序, 乱序拒绝, 禁止业务表
+
+---
+
+## Definition of Done 逐项检查
+
+| 标准 | 状态 |
+|------|------|
+| PRAGMA user_version 唯一 schema version | ✅ |
+| 空库和旧库均可迁移 | ✅ |
+| 字段语义映射正确 | ✅ 8 种映射 |
+| 系统表兼容/拒绝 | ✅ |
+| 所有页面索引表处理 | ✅ 默认11+动态 |
+| 约束级校验（PK/NOT NULL/索引） | ✅ PRAGMA table_info/index_list/index_info |
+| 约束修复（原子重建保留数据） | ✅ rebuildTableAtomically |
+| 无效 JSON 中止不静默丢数据 | ✅ |
+| 幂等、失败回滚+备份 | ✅ |
+| 启动顺序 async + 失败退出 | ✅ |
+| try/finally 关闭连接 | ✅ |
+| DI / 乱序拒绝 | ✅ |
+| 无禁止业务表 | ✅ |
+| 测试全临时数据库 | ✅ |
+| 未修改真实 SaveData | ✅ |
+| 未上传/发布 | ✅ |
+| npm run test:run 79 passed | ✅ |
+| npx tsc --noEmit 107 上游错误, 0 本阶段 | ✅ |
+| npm run build ✓ | ✅ |
+
+## 已知遗留问题
+
+- 107 个项目原有 TypeScript 错误（help sections .vue 缺失、composables 类型不匹配等），非本阶段引入
+- Electron 手工运行验证待第 6 阶段回归时执行

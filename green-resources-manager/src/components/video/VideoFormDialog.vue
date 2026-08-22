@@ -4,7 +4,7 @@
       <div class="modal-content" @mousedown.stop>
       <div class="modal-header">
         <h3>{{ mode === 'add' ? '添加视频' : '编辑视频' }}</h3>
-        <button class="btn-close" @click="handleClose">✕</button>
+        <button class="btn-close" aria-label="关闭" @click="handleClose"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="modal-body">
         <FormField
@@ -111,6 +111,7 @@
 
 <script lang="ts">
 import { ref, computed, watch } from 'vue'
+import AppIcon from '../common/AppIcon.vue'
 import FormField from '../FormField.vue'
 import TagSelectionPanel from '../TagSelectionPanel.vue'
 import type { VideoForm } from '../../types/video'
@@ -119,7 +120,8 @@ export default {
   name: 'VideoFormDialog',
   components: {
     FormField,
-    TagSelectionPanel
+    TagSelectionPanel,
+    AppIcon
   },
   props: {
     visible: {

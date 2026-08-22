@@ -3,7 +3,7 @@
     <div class="modal-content" @click.stop>
       <div class="modal-header">
         <h3>添加视频</h3>
-        <button class="btn-close" @click="closeDialog">✕</button>
+        <button class="btn-close" :aria-label="$t('common.close')" @click="closeDialog"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="modal-body">
         <form @submit.prevent="handleAddVideo">
@@ -84,11 +84,13 @@
 
 <script>
 import FormField from '../../components/FormField.vue'
+import AppIcon from '../../components/common/AppIcon.vue'
 
 export default {
   name: 'AddVideoDialog',
   components: {
-    FormField
+    FormField,
+    AppIcon
   },
   props: {
     visible: {

@@ -18,6 +18,7 @@
  */
 
 const fs = require('fs')
+const { secureHandle } = require('../utils/ipc-gate')
 
 /**
  * 注册与路径/URL 相关的 IPC 处理器。
@@ -26,7 +27,7 @@ const fs = require('fs')
  */
 function registerIpcHandlers(ipcMain, pathUtils) {
   // 获取文件URL，用于在渲染进程中正确显示本地文件
-  ipcMain.handle('get-file-url', async (event, filePath) => {
+  secureHandle(ipcMain, 'get-file-url', async (event, filePath) => {
     try {
       if (!filePath || filePath.trim() === '') {
         return { success: false, error: '文件路径为空' }
@@ -51,7 +52,7 @@ function registerIpcHandlers(ipcMain, pathUtils) {
   })
 
   // 将本地图片转为 data:URL 返回，避免 http(s) 环境下直接加载 file:// 被拦截
-  ipcMain.handle('read-file-as-data-url', async (event, filePath) => {
+  secureHandle(ipcMain, 'read-file-as-data-url', async (event, filePath) => {
     try {
       const dataUrl = pathUtils.readFileAsDataUrl(filePath)
       if (!dataUrl) {
@@ -65,7 +66,7 @@ function registerIpcHandlers(ipcMain, pathUtils) {
   })
 
   // 获取应用根目录路径
-  ipcMain.handle('get-app-root-path', async () => {
+  secureHandle(ipcMain, 'get-app-root-path', async () => {
     try {
       const appRootPath = pathUtils.getAppRootPath()
       console.log('应用根目录路径:', appRootPath)

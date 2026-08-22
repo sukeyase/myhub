@@ -28,7 +28,7 @@ export function usePetShop(coins: Ref<number>) {
       name: '美味食物',
       description: '增加食欲 +10',
       price: 50,
-      icon: '🍎',
+      icon: 'apple',
       effect: { appetite: 10 }
     },
     {
@@ -36,7 +36,7 @@ export function usePetShop(coins: Ref<number>) {
       name: '精美礼物',
       description: '增加好感度 +5',
       price: 100,
-      icon: '🎁',
+      icon: 'gift',
       effect: { affection: 5 }
     },
     {
@@ -44,7 +44,7 @@ export function usePetShop(coins: Ref<number>) {
       name: '安眠药',
       description: '增加睡眠欲 +10',
       price: 60,
-      icon: '💊',
+      icon: 'medicine',
       effect: { sleepiness: 10 }
     }
   ])

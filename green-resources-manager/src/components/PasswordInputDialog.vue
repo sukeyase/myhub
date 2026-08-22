@@ -3,7 +3,7 @@
     <div class="modal-content" @mousedown.stop>
       <div class="modal-header">
         <h3>{{ title }}</h3>
-        <button class="btn-close" @click="handleCancel">✕</button>
+        <button class="btn-close" @click="handleCancel" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="modal-body">
         <p class="dialog-message">{{ message }}</p>
@@ -30,8 +30,11 @@
 </template>
 
 <script>
+import AppIcon from './common/AppIcon.vue'
+
 export default {
   name: 'PasswordInputDialog',
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,

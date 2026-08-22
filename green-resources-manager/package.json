@@ -1,6 +1,7 @@
 {
   "name": "green-resources-manager",
   "version": "0.7.5",
+  "private": true,
   "description": "一款全能、免费的文件管理器，可以管理你的游戏、漫画、视频、音频、小说、网站等资源。",
   "main": "electron/main.js",
   "homepage": "./",
@@ -8,10 +9,16 @@
     "dev": "vite",
     "test": "vitest",
     "test:run": "vitest run",
+    "pretest:run": "npm run rebuild:node",
     "build": "vite build",
-    "electron-dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
+    "electron-dev": "node scripts/electron-dev.cjs",
+    "preelectron-dev": "node scripts/ensure-electron-native.cjs",
+    "electron:prod": "node scripts/electron-dev.cjs --prod",
+    "electron:smoke": "node scripts/electron-smoke.cjs",
     "electron-build": "npm run build && electron-builder --win",
-    "build-help": "vite build --config vite.config.help.js && node scripts/post-build-help.js"
+    "build-help": "vite build --config vite.config.help.js && node scripts/post-build-help.js",
+    "rebuild:node": "npm rebuild better-sqlite3",
+    "rebuild:electron": "npx electron-rebuild"
   },
   "keywords": [
     "vue",
@@ -93,11 +100,6 @@
         "to": "configs"
       }
     ],
-    "publish": {
-      "provider": "github",
-      "owner": "klsdf",
-      "repo": "GreenResourcesManager"
-    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

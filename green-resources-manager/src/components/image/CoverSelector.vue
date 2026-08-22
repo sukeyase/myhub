@@ -15,7 +15,7 @@
           @click="handleUseFirstImage" 
           :disabled="!folderPath"
         >
-          <span class="btn-icon">🖼️</span>
+          <span class="btn-icon"><AppIcon name="manga" decorative size="16" /></span>
           使用第一张图片
         </button>
         <button 
@@ -24,7 +24,7 @@
           @click="handleSelectFromFolder" 
           :disabled="!folderPath"
         >
-          <span class="btn-icon">📂</span>
+          <span class="btn-icon"><AppIcon name="folder-open" decorative size="16" /></span>
           从文件夹选择
         </button>
         <button 
@@ -32,7 +32,7 @@
           class="btn-cover-action" 
           @click="handleBrowse"
         >
-          <span class="btn-icon">📁</span>
+          <span class="btn-icon"><AppIcon name="folder" decorative size="16" /></span>
           选择自定义封面
         </button>
         <button 
@@ -41,7 +41,7 @@
           @click="handleClear" 
           v-if="cover"
         >
-          <span class="btn-icon">🗑️</span>
+          <span class="btn-icon"><AppIcon name="trash" decorative size="16" /></span>
           清除封面
         </button>
       </div>
@@ -51,9 +51,11 @@
 
 <script lang="ts">
 import { computed } from 'vue'
+import AppIcon from '../common/AppIcon.vue'
 
 export default {
   name: 'CoverSelector',
+  components: { AppIcon },
   props: {
     cover: {
       type: String,

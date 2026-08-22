@@ -15,14 +15,6 @@
     "name": "本地存檔",
     "description": "展示存檔的資料"
   },
-  "scraper-library": {
-    "name": "本地刮削庫",
-    "description": "本地刮削庫（暫未開放）"
-  },
-  "workshop": {
-    "name": "創意工坊",
-    "description": "分享和發現社區創作內容"
-  },
   "users": {
     "name": "用戶",
     "description": "記錄您的個人資料已經本軟體的各種資料"
@@ -39,10 +31,6 @@
     "name": "更新記錄",
     "description": "版本更新與功能變更記錄"
   },
-  "sponsor": {
-    "name": "贊助產品",
-    "description": "支持專案持續開發"
-  },
   "settings": {
     "name": "設定",
     "description": "管理應用設定和偏好"
@@ -54,5 +42,17 @@
   "resource-view": {
     "name": "資源視圖",
     "description": "資源視圖頁面"
+  },
+  "favorites": {
+    "name": "收藏中心",
+    "description": "跨類型收藏中心，集中查看全部收藏資源"
+  },
+  "category-center": {
+    "name": "分類中心",
+    "description": "管理系統分類與自訂分類"
+  },
+  "recent": {
+    "name": "最近瀏覽",
+    "description": "檢視最近瀏覽的內容"
   }
 }

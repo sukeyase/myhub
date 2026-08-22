@@ -1,40 +1,60 @@
 <template>
   <div class="settings-view">
-    <div class="settings-layout">
-      <!-- 左侧导航栏 -->
-      <div class="settings-sidebar">
-        <div class="sidebar-header">
-          <h3>{{ $t('settings.title') }}</h3>
-        </div>
-        <nav class="settings-nav">
-          <div 
-            v-for="category in settingsCategories" 
-            :key="category.id"
-            class="nav-item"
-            :class="{ 'active': currentCategory === category.id }"
-            @click="selectCategory(category.id)"
-          >
-            <span class="nav-icon">{{ category.icon }}</span>
-            <span class="nav-label">{{ $t(`settings.categories.${category.id}`) }}</span>
+    <!-- Round 4C：页面级共享页头 + 个人工作区外壳（左侧分类导航可隐藏/弹出/窄窗覆盖） -->
+    <AdaptiveWorkspaceShell
+      class="settings-workspace"
+      :left-open="leftOpen"
+      :right-open="rightOpen"
+      left-label="设置分类"
+      @update:left-open="setLeftOpen"
+      @update:right-open="setRightOpen"
+    >
+      <template #header>
+        <AppPageHeader
+          :title="$t('views.settings.name')"
+          :description="$t('views.settings.description')"
+          icon="settings"
+        />
+      </template>
+
+      <!-- 左侧分类导航栏（个人收藏柜风格的设置分类架） -->
+      <template #left>
+        <div class="settings-sidebar">
+          <div class="sidebar-header">
+            <h3>{{ $t('settings.title') }}</h3>
           </div>
-        </nav>
-      </div>
+          <nav class="settings-nav">
+            <div
+              v-for="category in settingsCategories"
+              :key="category.id"
+              class="nav-item"
+              :class="{ 'active': currentCategory === category.id }"
+              @click="selectCategory(category.id)"
+            >
+              <span class="nav-icon"><AppIcon :name="resolveIconKey(category.icon)" decorative size="20" /></span>
+              <span class="nav-label">{{ $t(`settings.categories.${category.id}`) }}</span>
+            </div>
+          </nav>
+        </div>
+      </template>
 
       <!-- 右侧设置内容 -->
-      <div class="settings-content">
-        <div class="content-header">
-          <h2>{{ getCurrentCategoryName() }}</h2>
-          <p>{{ getCurrentCategoryDescription() }}</p>
-        </div>
-        
+      <template #main>
+        <div class="settings-content">
+          <div class="content-header">
+            <h2>{{ getCurrentCategoryName() }}</h2>
+            <p>{{ getCurrentCategoryDescription() }}</p>
+          </div>
+
         <div class="settings-container">
           <!-- 通用设置 -->
-          <GeneralSettings 
+          <GeneralSettings
             v-if="currentCategory === 'general'"
             :settings="settings"
             @update:settings="handleSettingUpdate"
             @theme-changed="onThemeChanged"
             @action="handleGeneralAction"
+            @request-recommendations-toggle="handleRecommendationsToggleRequest"
           />
 
           <!-- 个性化设置 -->
@@ -109,15 +129,16 @@
           />
 
           <!-- 桌宠设置 -->
-          <PetSettings 
+          <PetSettings
             v-if="currentCategory === 'pet'"
             :settings="settings"
             @update:settings="handleSettingUpdate"
           />
         </div>
-        
-      </div>
-    </div>
+
+        </div>
+      </template>
+    </AdaptiveWorkspaceShell>
   </div>
 </template>
 
@@ -128,6 +149,19 @@ import notify from '../utils/NotificationService.ts'
 import alertService from '../utils/AlertService.ts'
 import confirmService from '../utils/ConfirmService.ts'
 import GeneralSettings from '../components/settings/GeneralSettings.vue'
+import AppIcon from '../components/common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
+import appearanceManager from '../composables/useAppearance.ts'
+import {
+  DEFAULT_APPEARANCE,
+  applyAppearancePath,
+  buildResetAppearanceSettings,
+  migrateAppearance,
+  normalizeAppearance,
+  syncLegacyProjection,
+  updateAppearanceBackground,
+} from '../models/appearance.ts'
+import { getKnownThemeIds } from '../utils/themePackage.ts'
 
 const DEFAULT_MAX_BACKUP_COUNT = 5
 const DEFAULT_AUTO_BACKUP_INTERVAL = 5
@@ -142,6 +176,9 @@ import ArchiveSettings from '../components/settings/ArchiveSettings.vue'
 import PetSettings from '../components/settings/PetSettings.vue'
 import PersonalizationSettings from '../components/settings/PersonalizationSettings.vue'
 import PageManagementSettings from '../components/settings/PageManagementSettings.vue'
+import AppPageHeader from '../components/common/AppPageHeader.vue'
+import AdaptiveWorkspaceShell from '../components/ui-shell/AdaptiveWorkspaceShell.vue'
+import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 
 export default {
   name: 'SettingsView',
@@ -157,28 +194,36 @@ export default {
     ArchiveSettings,
     PetSettings,
     PersonalizationSettings,
-    PageManagementSettings
+    PageManagementSettings,
+    AppIcon,
+    AppPageHeader,
+    AdaptiveWorkspaceShell
   },
   setup() {
     const { t } = useI18n()
-    return { t }
+    // Round 4C：左侧分类导航为个人工作区的左辅助区（桌面停靠、窄窗覆盖弹出）
+    const { leftOpen, rightOpen, setLeftOpen, setRightOpen } = useWorkspacePanels({
+      leftOpen: true,
+      rightOpen: false,
+    })
+    return { t, resolveIconKey, leftOpen, rightOpen, setLeftOpen, setRightOpen }
   },
   data() {
     return {
       currentCategory: 'general',
       settingsCategories: [
-        { id: 'general', name: '通用', icon: '⚙️', description: '应用的基本设置和外观配置' },
-        { id: 'personalization', name: '个性化', icon: '🎨', description: '个性化外观和主题设置' },
-        { id: 'pageManagement', name: '页面管理', icon: '🧩', description: '添加/编辑/排序/隐藏自定义页面' },
-        { id: 'games', name: '游戏', icon: '🎮', description: '游戏相关的设置选项' },
-        { id: 'images', name: '图片', icon: '🖼️', description: '图片管理和显示设置' },
-        { id: 'videos', name: '视频', icon: '🎬', description: '视频播放和管理设置' },
-        { id: 'audios', name: '音频', icon: '🎵', description: '音频播放和管理设置' },
-        { id: 'novels', name: '小说', icon: '📚', description: '小说阅读和管理设置' },
-        { id: 'websites', name: '网站', icon: '🌐', description: '网站收藏和管理设置' },
-        { id: 'archive', name: '解压/压缩', icon: '📦', description: '压缩包解压和压缩相关设置' },
-        { id: 'pet', name: '桌宠', icon: '🐾', description: '桌宠显示和管理设置' },
-        { id: 'updates', name: '更新', icon: '🔄', description: '应用更新和版本管理' }
+        { id: 'general', name: '通用', icon: 'settings', description: '应用的基本设置和外观配置' },
+        { id: 'personalization', name: '个性化', icon: 'palette', description: '个性化外观和主题设置' },
+        { id: 'pageManagement', name: '页面管理', icon: 'puzzle', description: '添加/编辑/排序/隐藏自定义页面' },
+        { id: 'games', name: '游戏', icon: 'game', description: '游戏相关的设置选项' },
+        { id: 'images', name: '图片', icon: 'manga', description: '图片管理和显示设置' },
+        { id: 'videos', name: '视频', icon: 'video', description: '视频播放和管理设置' },
+        { id: 'audios', name: '音频', icon: 'audio', description: '音频播放和管理设置' },
+        { id: 'novels', name: '小说', icon: 'novel', description: '小说阅读和管理设置' },
+        { id: 'websites', name: '网站', icon: 'website', description: '网站收藏和管理设置' },
+        { id: 'archive', name: '解压/压缩', icon: 'other', description: '压缩包解压和压缩相关设置' },
+        { id: 'pet', name: '桌宠', icon: 'paw', description: '桌宠显示和管理设置' },
+        { id: 'updates', name: '更新', icon: 'refresh', description: '应用更新和版本管理' }
       ],
       settings: {
         theme: 'auto',
@@ -210,8 +255,8 @@ export default {
         screenshotNotification: true,
         autoOpenScreenshotFolder: false,
         smartWindowDetection: true,
-        // 视频播放设置
-        videoPlayMode: 'external',
+        // 视频播放设置（Round 4C: 默认内置播放，系统默认程序打开为显式操作）
+        videoPlayMode: 'internal',
         // 小说设置
         novelDefaultOpenMode: 'internal',
         novelFontSize: 16,
@@ -249,40 +294,87 @@ export default {
         // 更新设置
         autoCheckUpdates: true
       },
+      // 推荐开关状态机（Phase 19 Round 2，设计报告 v11 §10.1）
+      recToggleSequence: 0,
+      recToggleGeneration: 0,
+      recCommittedEnabled: true,
+      recLastBroadcastEnabled: true,
+      recTogglePendingCount: 0,
+      recDeferredDirty: false,
+      recDeferredRevision: 0,
+      recDeferredAttempts: 0,
+      recDeferredExhaustedNotifiedRevision: null,
+      recToggleMutationGuard: false,
+      recLastObservedSettingsSnapshot: null,
       // 自动保存相关
       autoSaveTimer: null,
       isAutoSaving: false,
       lastSaveTime: null,
       // 初始化标志，避免在初始化时触发watcher
       isInitializing: true,
+      // 第21阶段：主进程已验证安装的主题包 id 集合（内置 ∪ 已装包）
+      knownThemeIds: [] as string[],
       // 更新相关（由UpdateSettings组件管理，这里只存储版本号）
       currentVersion: '0.4.0'
     }
   },
   watch: {
-    // 监听所有设置变化，实现自动保存
+    // 监听所有设置变化（Phase 19 Round 2，设计报告 v11 §12 权威分支顺序）
     settings: {
-      handler(newSettings, oldSettings) {
-        // 避免初始化时触发自动保存
-        if (oldSettings && this.lastSaveTime) {
+      handler(newSettings) {
+        if (this.isInitializing) return
+
+        const guard = this.recToggleMutationGuard
+        this.recToggleMutationGuard = false
+
+        // 1. 克隆快照
+        let currentSnapshot: Record<string, any>
+        let prevSnapshot: Record<string, any>
+        try {
+          currentSnapshot = JSON.parse(JSON.stringify(newSettings))
+          prevSnapshot = this.recLastObservedSettingsSnapshot || {}
+        } catch {
+          console.warn('[SettingsView] settings snapshot clone failed')
+          this.scheduleAutoSave()
+          return
+        }
+
+        // 2. 分别比较
+        const prevOther = { ...prevSnapshot }; delete prevOther.recommendations
+        const curOther = { ...currentSnapshot }; delete curOther.recommendations
+        const otherChanged = JSON.stringify(prevOther) !== JSON.stringify(curOther)
+        const prevRec = prevSnapshot.recommendations?.enabled ?? true
+        const curRec = currentSnapshot.recommendations?.enabled ?? true
+        const recChanged = prevRec !== curRec
+
+        // 3. 分支判定（权威顺序: ① no-op → ② toggle-only 跳过 → ③ pendingCount>0 dirty → ④ scheduleAutoSave）
+        if (!otherChanged && !recChanged) {
+          // ① no-op
+        } else if (guard && recChanged && !otherChanged) {
+          // ② 受控 toggle-only: 跳过 autoSave，不 deferred
+        } else if (this.recTogglePendingCount > 0) {
+          // ③ 新 dirty revision
+          this.recDeferredDirty = true
+          this.recDeferredRevision++
+          this.recDeferredAttempts = 0
+          this.recDeferredExhaustedNotifiedRevision = null
+        } else {
+          // ④ scheduleAutoSave
           this.scheduleAutoSave()
         }
+
+        // 4. 同步快照
+        this.recLastObservedSettingsSnapshot = currentSnapshot
       },
-      deep: true
+      deep: true,
     },
-    
+
     // 监听特定设置项的变化，立即应用某些设置
     'settings.theme'(newTheme) {
+      // Round 1 修复：若外观单例已应用相同 themeId，跳过重复应用（防双广播/双写入）
+      if (appearanceManager.getAppearance()?.themeId === newTheme) return
       this.applyTheme(newTheme)
     },
-    
-    // 以下设置项的变化处理已移至对应的子组件：
-    // 'settings.autoStart' - 已移至 GeneralSettings 组件
-    // 'settings.minimizeToTray' - 已移至 GeneralSettings 组件
-    // 'settings.screenshotKey' - 已移至 GameSettings 组件
-    // 'settings.screenshotLocation' - 已移至 GameSettings 组件
-    // 'settings.saveDataLocation' - 已移至 GeneralSettings 组件
-    // 'settings.safetyKeyUrl' - 已移至 GeneralSettings 组件
   },
   methods: {
     selectCategory(categoryId) {
@@ -306,6 +398,25 @@ export default {
         settingsBeforeUpdate: JSON.parse(JSON.stringify(this.settings))
       })
       
+      // 第21阶段 Round 1: 旧 theme 更新必须经 applyAppearancePath 双写
+      // （settings.theme 与 appearance.themeId 同步；未验证 id 拒绝，不写入不保存）
+      if (key === 'theme') {
+        const r = applyAppearancePath(this.settings, 'appearance.themeId', value, {
+          knownThemeIds: this.knownThemeIds,
+        })
+        if (r.ok === false) {
+          console.warn('[SettingsView] 主题更新被拒绝（不写入、不触发保存）:', r.error)
+          return
+        }
+        // Round 1 修复：同步外观单例的已验证主题集（白名单仍来自主进程列表），
+        // 保证自定义主题经 settings.theme watcher → applyThemeOnly 立即应用而不会被误拒
+        appearanceManager.setKnownThemeIds(this.knownThemeIds)
+        this.settings.appearance = r.settings.appearance
+        this.settings.theme = r.settings.theme
+        console.log('[SettingsView] theme 双写完成:', { theme: this.settings.theme, themeId: this.settings.appearance?.themeId })
+        return
+      }
+
       // 处理嵌套键（如 'game.listPageSize'）
       const keys = key.split('.')
       if (keys.length === 1) {
@@ -318,13 +429,45 @@ export default {
         }
         this.settings[keys[0]][keys[1]] = value
       }
-      
+
       console.log('[SettingsView] handleSettingUpdate 更新完成', {
         key,
         value,
         settingsAfterUpdate: JSON.parse(JSON.stringify(this.settings)),
         updatedValue: keys.length === 2 ? this.settings[keys[0]][keys[1]] : this.settings[key]
       })
+    },
+
+    // 第21阶段 Round 1: appearance 受控写入（§6.4 选型 B）
+    // 只允许 APPEARANCE_KEYS 白名单路径；非法更新不修改内存 settings、不触发保存。
+    // Round 1 修复：合法更新成功后立即经外观单例应用（DOM/CSS 令牌/背景事件）；
+    // 持久化仍由既有自动保存队列负责（不重复保存、不触发 watcher）。
+    updateAppearancePath(key: string, value: any) {
+      const r = applyAppearancePath(this.settings, key, value, {
+        knownThemeIds: this.knownThemeIds,
+      })
+      if (r.ok === false) {
+        console.warn('[SettingsView] appearance 更新被拒绝（不写入、不触发保存）:', r.error)
+        return { ok: false, error: r.error }
+      }
+      this.settings.appearance = r.settings.appearance
+      this.settings.theme = r.settings.theme
+      appearanceManager.applyControlledSettings(r.settings, { knownThemeIds: this.knownThemeIds })
+      return { ok: true }
+    },
+
+    // appearance.background 整对象更新（§6.4-4；source 必须显式携带）
+    // Round 1 修复：携带 knownThemeIds（自定义主题不被背景更新清成 auto）并立即应用背景。
+    updateAppearanceBackground(patch: Record<string, any>, opts: { strictFileCheck?: boolean; probe?: any } = {}) {
+      const r = updateAppearanceBackground(this.settings, patch, { ...opts, knownThemeIds: this.knownThemeIds })
+      if (r.ok === false) {
+        console.warn('[SettingsView] appearance.background 更新被拒绝（不写入、不触发保存）:', r.error)
+        return { ok: false, error: r.error }
+      }
+      this.settings.appearance = r.settings.appearance
+      this.settings.backgroundImagePath = r.settings.backgroundImagePath
+      appearanceManager.applyControlledSettings(r.settings, { knownThemeIds: this.knownThemeIds })
+      return { ok: true }
     },
     
     // 处理主题变化事件
@@ -368,122 +511,31 @@ export default {
     },
     
     async autoSave() {
-      if (this.isAutoSaving) {
-        return // 如果正在保存，跳过
-      }
-      
+      if (this.isAutoSaving) return
+      this.isAutoSaving = true
       try {
-        this.isAutoSaving = true
-        
-        // 构建设置对象（复用原有的saveSettings逻辑）
-        const cleanSettings = { ...this.settings }
-        
-        // 构建novel对象
-        cleanSettings.novel = {
-          defaultOpenMode: this.settings.novelDefaultOpenMode || 'internal',
-          readerSettings: {
-            fontSize: this.settings.novelFontSize || 16,
-            lineHeight: this.settings.novelLineHeight || 1.6,
-            fontFamily: this.settings.novelFontFamily || 'Microsoft YaHei, sans-serif',
-            backgroundColor: this.settings.novelBackgroundColor || '#ffffff',
-            textColor: this.settings.novelTextColor || '#333333',
-            wordsPerPage: this.settings.novelWordsPerPage || 1000,
-            showProgress: this.settings.novelShowProgress !== undefined ? this.settings.novelShowProgress : true
-          }
-        }
-        
-        // 构建image对象
-        cleanSettings.image = {
-          listPageSize: parseInt(this.settings.image?.listPageSize) || 20,
-          jpegQuality: this.settings.image?.jpegQuality || 80,
-          thumbnailSize: this.settings.image?.thumbnailSize || 200,
-          cacheSize: this.settings.image?.cacheSize || 50,
-          enableThumbnails: this.settings.image?.enableThumbnails !== undefined ? this.settings.image.enableThumbnails : true,
-          preloadCount: this.settings.image?.preloadCount || 3,
-          hardwareAcceleration: this.settings.image?.hardwareAcceleration !== undefined ? this.settings.image.hardwareAcceleration : true,
-          renderQuality: this.settings.image?.renderQuality || 'high',
-          detailPageSize: parseInt(this.settings.image?.detailPageSize) || 50
-        }
-        
-        // 构建video对象
-        cleanSettings.video = {
-          listPageSize: parseInt(this.settings.video?.listPageSize) || 20
-        }
-        
-        // 构建audio对象
-        cleanSettings.audio = {
-          listPageSize: parseInt(this.settings.audio?.listPageSize) || 20
-        }
-        
-        // 构建game对象
-        cleanSettings.game = {
-          listPageSize: parseInt(this.settings.game?.listPageSize) || 20,
-          localeEmulatorPath: (this.settings.game?.localeEmulatorPath || '').trim()
-        }
-        
-        // 构建novel对象（包含分页设置）
-        cleanSettings.novel = {
-          listPageSize: parseInt(this.settings.novel?.listPageSize) || 20,
-          defaultOpenMode: this.settings.novelDefaultOpenMode || 'internal',
-          readerSettings: {
-            fontSize: this.settings.novelFontSize || 16,
-            lineHeight: this.settings.novelLineHeight || 1.6,
-            fontFamily: this.settings.novelFontFamily || 'Microsoft YaHei, sans-serif',
-            backgroundColor: this.settings.novelBackgroundColor || '#ffffff',
-            textColor: this.settings.novelTextColor || '#333333',
-            wordsPerPage: this.settings.novelWordsPerPage || 1000,
-            showProgress: this.settings.novelShowProgress !== undefined ? this.settings.novelShowProgress : true
-          }
-        }
-        
-        // 清理单独的字段
-        delete cleanSettings.novelDefaultOpenMode
-        delete cleanSettings.novelFontSize
-        delete cleanSettings.novelLineHeight
-        delete cleanSettings.novelFontFamily
-        delete cleanSettings.novelBackgroundColor
-        delete cleanSettings.novelTextColor
-        delete cleanSettings.novelWordsPerPage
-        delete cleanSettings.novelShowProgress
-        // 保留安全键快捷键设置
-        cleanSettings.safetyKeyShortcut = this.settings.safetyKeyShortcut || 'Esc'
-        
-        console.log('[SettingsView] autoSave 准备保存设置', {
-          cleanSettings,
-          gameListPageSize: cleanSettings.game?.listPageSize,
-          imageListPageSize: cleanSettings.image?.listPageSize,
-          videoListPageSize: cleanSettings.video?.listPageSize,
-          audioListPageSize: cleanSettings.audio?.listPageSize,
-          novelListPageSize: cleanSettings.novel?.listPageSize
-        })
-        
-        // 保存设置
+        const revisionAtSave = this.recDeferredRevision
+        const cleanSettings = this.buildCleanSettingsSnapshot()
+        console.log('[SettingsView] autoSave', { cleanSettings })
         const success = await saveManager.saveSettings(cleanSettings)
-        
+
         if (success) {
           this.lastSaveTime = new Date()
           this.$emit('settings-saved', cleanSettings)
           console.log('设置自动保存成功')
-          
-          // 使用NotificationService显示成功通知
-
           notify.autoSaveSettings(true)
+          if (this.recDeferredDirty && revisionAtSave === this.recDeferredRevision) {
+            this.recDeferredDirty = false
+            this.recDeferredAttempts = 0
+            this.recDeferredExhaustedNotifiedRevision = null
+          }
         } else {
           console.error('设置自动保存失败')
-          
-          // 使用NotificationService显示错误通知
-          
           notify.autoSaveSettings(false)
         }
-      } catch (error) {
+      } catch (error: any) {
         console.error('自动保存设置失败:', error)
-        
-        // 使用NotificationService显示错误通知
-        try {
-          notify.autoSaveSettings(false, error.message)
-        } catch (importError) {
-          console.error('无法导入NotificationService:', importError)
-        }
+        try { notify.autoSaveSettings(false, error?.message) } catch {}
       } finally {
         this.isAutoSaving = false
       }
@@ -492,19 +544,121 @@ export default {
     // onThemeChange, onAutoStartChange, onMinimizeToTrayChange, onDisguiseModeChange,
     // onSafetyKeyChange, onScreenshotKeyChange, onScreenshotLocationChange, onSaveDataLocationChange,
     // onAutoBackupEnabledChange, onAutoBackupIntervalChange, onMaxBackupCountChange 已移至 GeneralSettings 和 GameSettings 组件
-    applyTheme(theme) {
-      // 处理跟随系统主题
-      let actualTheme = theme
-      if (theme === 'auto') {
-        // 检测系统主题偏好
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-        actualTheme = prefersDark ? 'dark' : 'light'
+
+    /** 构建完整设置快照（复用原 autoSave 的构建逻辑） */
+    buildCleanSettingsSnapshot() {
+      const s: Record<string, any> = { ...this.settings }
+      // 构建嵌套对象
+      s.novel = { listPageSize: parseInt(this.settings.novel?.listPageSize) || 20, defaultOpenMode: this.settings.novelDefaultOpenMode || 'internal', readerSettings: { fontSize: this.settings.novelFontSize || 16, lineHeight: this.settings.novelLineHeight || 1.6, fontFamily: this.settings.novelFontFamily || 'Microsoft YaHei, sans-serif', backgroundColor: this.settings.novelBackgroundColor || '#ffffff', textColor: this.settings.novelTextColor || '#333333', wordsPerPage: this.settings.novelWordsPerPage || 1000, showProgress: this.settings.novelShowProgress !== undefined ? this.settings.novelShowProgress : true } }
+      s.image = { listPageSize: parseInt(this.settings.image?.listPageSize) || 20, jpegQuality: this.settings.image?.jpegQuality || 80, thumbnailSize: this.settings.image?.thumbnailSize || 200, cacheSize: this.settings.image?.cacheSize || 50, enableThumbnails: this.settings.image?.enableThumbnails !== undefined ? this.settings.image.enableThumbnails : true, preloadCount: this.settings.image?.preloadCount || 3, hardwareAcceleration: this.settings.image?.hardwareAcceleration !== undefined ? this.settings.image.hardwareAcceleration : true, renderQuality: this.settings.image?.renderQuality || 'high', detailPageSize: parseInt(this.settings.image?.detailPageSize) || 50 }
+      s.video = { listPageSize: parseInt(this.settings.video?.listPageSize) || 20 }
+      s.audio = { listPageSize: parseInt(this.settings.audio?.listPageSize) || 20 }
+      s.game = { listPageSize: parseInt(this.settings.game?.listPageSize) || 20, localeEmulatorPath: (this.settings.game?.localeEmulatorPath || '').trim() }
+      // 删除扁平字段
+      delete s.novelDefaultOpenMode; delete s.novelFontSize; delete s.novelLineHeight; delete s.novelFontFamily; delete s.novelBackgroundColor; delete s.novelTextColor; delete s.novelWordsPerPage; delete s.novelShowProgress
+      s.safetyKeyShortcut = this.settings.safetyKeyShortcut || 'Esc'
+      // 保留 recommendations 结构
+      if (!s.recommendations) s.recommendations = { enabled: true }
+      return JSON.parse(JSON.stringify(s))
+    },
+
+    buildDeferredSnapshot() {
+      const s = this.buildCleanSettingsSnapshot()
+      s.recommendations = { enabled: this.recCommittedEnabled }
+      return s
+    },
+
+    notifyDeferredFailureOnce(revision: number) {
+      if (this.recDeferredExhaustedNotifiedRevision !== revision) {
+        this.recDeferredExhaustedNotifiedRevision = revision
+        notify.toast('error', this.t('settings.saveFailed'), this.t('settings.recommendations.saveFailed'))
       }
-      
-      // 应用主题
-      document.documentElement.setAttribute('data-theme', actualTheme)
-      localStorage.setItem('butter-manager-theme', theme)
-      
+    },
+
+    async handleRecommendationsToggleRequest(newValue: boolean) {
+      if ((this.settings.recommendations?.enabled ?? true) === newValue) return
+
+      const seq = ++this.recToggleSequence
+      const generation = ++this.recToggleGeneration
+      this.recTogglePendingCount++
+
+      try {
+        this.recToggleMutationGuard = true
+        if (!this.settings.recommendations) this.settings.recommendations = {}
+        this.settings.recommendations.enabled = newValue
+
+        const result = await saveManager.saveSettings(this.buildCleanSettingsSnapshot())
+        if (result) this.recCommittedEnabled = newValue
+
+        if (seq === this.recToggleSequence && !result) {
+          this.recToggleMutationGuard = true
+          this.settings.recommendations.enabled = this.recCommittedEnabled
+        }
+      } catch {
+        if (seq === this.recToggleSequence) {
+          this.recToggleMutationGuard = true
+          this.settings.recommendations.enabled = this.recCommittedEnabled
+        }
+      } finally {
+        this.recTogglePendingCount--
+        if (this.recTogglePendingCount === 0) {
+          this.finalizeRecommendationsToggle(generation).catch((err: any) => {
+            console.warn('[SettingsView] finalize failed', err)
+          })
+        }
+      }
+    },
+
+    async finalizeRecommendationsToggle(generation: number) {
+      const MAX_DEFERRED_ATTEMPTS = 2
+      const revision = this.recDeferredRevision
+
+      while (this.recDeferredDirty
+             && revision === this.recDeferredRevision
+             && generation === this.recToggleGeneration
+             && this.recTogglePendingCount === 0
+             && this.recDeferredAttempts < MAX_DEFERRED_ATTEMPTS) {
+
+        let snapshot: Record<string, any>
+        try { snapshot = this.buildDeferredSnapshot() } catch { this.recDeferredAttempts++; this.notifyDeferredFailureOnce(revision); break }
+        this.recDeferredAttempts++
+        let ok = false
+        try { ok = await saveManager.saveSettings(snapshot) } catch { ok = false }
+
+        if (revision !== this.recDeferredRevision) return
+        if (generation !== this.recToggleGeneration) return
+        if (this.recTogglePendingCount !== 0) return
+
+        if (ok) {
+          this.recDeferredDirty = false
+          this.recDeferredAttempts = 0
+          this.recDeferredExhaustedNotifiedRevision = null
+          break
+        }
+      }
+
+      if (this.recDeferredDirty && revision === this.recDeferredRevision) {
+        this.notifyDeferredFailureOnce(revision)
+      }
+
+      if (revision !== this.recDeferredRevision) return
+      if (generation !== this.recToggleGeneration) return
+      if (this.recTogglePendingCount !== 0) return
+
+      const finalEnabled = this.recCommittedEnabled
+      if (finalEnabled !== this.recLastBroadcastEnabled) {
+        this.recLastBroadcastEnabled = finalEnabled
+        window.dispatchEvent(new CustomEvent('recommendations-toggled', {
+          detail: { enabled: finalEnabled },
+        }))
+      }
+    },
+
+    applyTheme(theme) {
+      // 第 21 阶段 Round 1：委托 useAppearance 单一入口（DOM 写入收敛到单例）
+      appearanceManager.applyThemeOnly(theme)
+      const actualTheme = appearanceManager.getResolvedTheme()
+
       // 通知父组件主题变化
       this.$emit('theme-changed', actualTheme)
     },
@@ -538,8 +692,8 @@ export default {
             screenshotNotification: true,
             autoOpenScreenshotFolder: false,
             smartWindowDetection: true,
-            // 视频播放设置
-            videoPlayMode: 'external',
+            // 视频播放设置（Round 4C: 默认内置播放）
+            videoPlayMode: 'internal',
             // 小说设置
             novelDefaultOpenMode: 'internal',
             novelFontSize: 16,
@@ -584,20 +738,14 @@ export default {
             backgroundImagePath: ''
           }
           
-          // 应用主题
-          this.applyTheme(this.settings.theme)
-          
-          // 清除背景图片
-          if (this.settings.backgroundImagePath) {
-            try {
-              const event = new CustomEvent('background-image-changed', {
-                detail: { path: '' }
-              })
-              window.dispatchEvent(event)
-            } catch (error) {
-              console.error('触发背景图片清除事件失败:', error)
-            }
-          }
+          // 第21阶段 Round 1: reset 契约（§6.3-3）
+          // appearance = DEFAULT_APPEARANCE；theme='auto'；backgroundImagePath=''
+          this.settings = buildResetAppearanceSettings(this.settings)
+
+          // appearanceManager 立即应用默认外观（data-theme/令牌/广播）
+          appearanceManager.applyAppearance(JSON.parse(JSON.stringify(DEFAULT_APPEARANCE)))
+          // 清除当前背景显示（background-image-changed 兼容事件，path 为空）
+          appearanceManager.applyBackground('none', '')
           
           // 使用NotificationService显示重置成功通知
 
@@ -1187,8 +1335,36 @@ export default {
               console.log('使用设置文件中的最小化到托盘状态:', this.settings.minimizeToTray)
             }
             
+            // Phase 19 Round 2: 初始化推荐开关状态（设计报告 §10.3）
+            const loadedEnabled = loadedSettings?.recommendations?.enabled !== false
+            this.recCommittedEnabled = loadedEnabled
+            this.recLastBroadcastEnabled = loadedEnabled
+
+            // 第21阶段 Round 1: 保证 settings.appearance 为完整规范对象
+            // （loadSettings → 已装包集合 → migrate → normalize(known) → 投影(known)）
+            try {
+              const known = await getKnownThemeIds()
+              this.knownThemeIds = known
+              // Round 1 修复：同步外观单例已验证集（白名单仍来自主进程列表），
+              // 保证 manager 的白名单与当前已装包一致（已装自定义主题可立即应用）
+              appearanceManager.setKnownThemeIds(known)
+              const migrated = migrateAppearance(this.settings)
+              const appearance = normalizeAppearance(migrated.settings.appearance, { knownThemeIds: known })
+              // Round 1 修复：投影必须携带 knownThemeIds——否则已安装自定义主题 id
+              // 会被空集合回退成 auto（加载链破坏自定义主题）
+              const projected = syncLegacyProjection({ ...migrated.settings, appearance }, { knownThemeIds: known })
+              if (JSON.stringify(projected) !== JSON.stringify(this.settings)) {
+                this.settings = projected
+                // 迁移落盘：复用 SaveManager 队列（isInitializing=true 期间 watcher no-op）
+                saveManager.saveSettings(projected).catch(() => {})
+              }
+            } catch (error) {
+              console.warn('appearance 规范化失败（保持原值）:', error)
+            }
+
             // 设置初始保存时间，启用自动保存
             this.lastSaveTime = new Date()
+            this.recLastObservedSettingsSnapshot = JSON.parse(JSON.stringify(this.settings))
             // 初始化完成，启用watcher
             this.isInitializing = false
             console.log('设置页面已加载，自动保存功能已启用')
@@ -1233,20 +1409,21 @@ export default {
 
 <style scoped>
 .settings-view {
-  height: 100vh;
+  height: 100%;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--bg-color);
 }
 
-.settings-layout {
-  display: flex;
+/* Round 4C：设置页由 AdaptiveWorkspaceShell 承担个人工作区外壳 */
+.settings-workspace {
   flex: 1;
-  overflow: hidden;
+  min-height: 0;
 }
 
 .settings-sidebar {
-  width: 250px;
+  width: 100%;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border-color);
   display: flex;
@@ -1304,7 +1481,7 @@ export default {
 }
 
 .settings-content {
-  flex: 1;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;

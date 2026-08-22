@@ -76,22 +76,47 @@ interface PageOrderConfig {
   isDefault: boolean
 }
 
+/**
+ * R5 v3：静态页面配置的唯一事实来源是 configs/pages/*.json（真实配置）。
+ * 主进程 file-utils 的路径语义已修复（开发=项目根/configs，打包=win-unpacked/configs，
+ * SaveData 仍基于 cwd），因此这里不再需要内置简化兜底——
+ * 上一轮 SYSTEM_PAGE_SEEDS/DEFAULT_SYSTEM_PAGE_CONFIGS 是与真实 JSON 有差异的
+ * 第二套事实来源，且会掩盖真实路径/配置错误，已删除。
+ * 真实配置缺失或损坏时：记录结构化错误并返回空配置（导航为空 + 控制台报错），
+ * 绝不静默替换页面资源类型或工具栏功能。
+ */
+
+// 页面配置文件名白名单（防止 fileName 注入任意路径）
+const PAGE_FILE_NAME_RE = /^[A-Za-z0-9._-]+\.json$/
+
 // 动态读取所有JSON配置文件
 const loadAllPageConfigs = async (): Promise<{ metaConfigs: PageConfigMeta[], idToFileNameMap: Map<string, string>, fileNameToIdMap: Map<string, string> }> => {
+  // 结构化失败结果（不启用简化兜底）
+  const fail = (stage: string, detail: unknown): { metaConfigs: PageConfigMeta[], idToFileNameMap: Map<string, string>, fileNameToIdMap: Map<string, string> } => {
+    console.error(`[PageConfigLoader] 加载真实页面配置失败（${stage}）——不启用简化兜底，资源导航将为空直到配置恢复:`, detail)
+    return { metaConfigs: [], idToFileNameMap: new Map(), fileNameToIdMap: new Map() }
+  }
+
   try {
     // 读取页面顺序配置
     const pageOrderResult = await electronAPI.readJsonFile('configs/pages/pageOrder.json')
     if (!pageOrderResult.success || !pageOrderResult.data) {
-      throw new Error(`Failed to load page order: ${pageOrderResult.error}`)
+      return fail('pageOrder', pageOrderResult.error || 'pageOrder 缺失')
+    }
+    if (!Array.isArray(pageOrderResult.data) || pageOrderResult.data.length === 0) {
+      return fail('pageOrder', 'pageOrder 数据不是非空数组')
     }
     const pageOrder = pageOrderResult.data as PageOrderConfig[]
-    
+
     // 读取所有页面配置文件
     const pageConfigs: PageConfigMeta[] = []
     const idToFileNameMap = new Map<string, string>()
     const fileNameToIdMap = new Map<string, string>()
-    
+
     for (const orderConfig of pageOrder) {
+      if (typeof orderConfig.fileName !== 'string' || !PAGE_FILE_NAME_RE.test(orderConfig.fileName)) {
+        throw new Error(`pageOrder 中包含非法 fileName: ${String(orderConfig.fileName)}`)
+      }
       const configResult = await electronAPI.readJsonFile(`configs/pages/${orderConfig.fileName}`)
       if (!configResult.success || !configResult.data) {
         throw new Error(`Failed to load page config ${orderConfig.fileName}: ${configResult.error}`)
@@ -106,11 +131,10 @@ const loadAllPageConfigs = async (): Promise<{ metaConfigs: PageConfigMeta[], id
       idToFileNameMap.set(config.id, orderConfig.fileName)
       fileNameToIdMap.set(orderConfig.fileName, config.id)
     }
-    
+
     return { metaConfigs: pageConfigs, idToFileNameMap, fileNameToIdMap }
   } catch (error) {
-    console.error('Failed to load page configs:', error)
-    return { metaConfigs: [], idToFileNameMap: new Map(), fileNameToIdMap: new Map() }
+    return fail('加载过程异常', error)
   }
 }
 

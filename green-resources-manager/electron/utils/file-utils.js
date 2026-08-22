@@ -33,6 +33,8 @@
 const fs = require('fs')
 const path = require('path')
 const { MAX_BACKUP_FILES } = require('./constants')
+const { resolveJsonFilePath } = require('./path-resolution')
+const destructivePathGuard = require('./destructive-path-guard')
 
 /**
  * 写入 JSON 文件（带原子性写入和备份机制）
@@ -42,8 +44,16 @@ const { MAX_BACKUP_FILES } = require('./constants')
  */
 async function writeJsonFile(filePath, data) {
   let tempFilePath = null
-  
+
   try {
+    // R5 v3：路径语义修复——configs/ 静态配置走应用配置根（开发=项目根，打包=win-unpacked），
+    // SaveData/ 等普通相对路径基于 process.cwd()；绝对路径原样；路径逃逸 fail-closed。
+    // 写入目标解析失败或逃逸 → 结构化写入失败，不回退其他危险目录。
+    const resolved = resolveJsonFilePath(filePath, { forWrite: true })
+    if (!resolved.path) {
+      return { success: false, error: resolved.error || '无效的文件路径' }
+    }
+    filePath = resolved.path
     // 确保目录存在
     const dir = path.dirname(filePath)
     if (!fs.existsSync(dir)) {
@@ -242,11 +252,17 @@ async function writeJsonFile(filePath, data) {
  */
 async function readJsonFile(filePath) {
   try {
-    if (!fs.existsSync(filePath)) {
+    // R5 v3：与 writeJsonFile 相同的路径语义（读取允许只读 asar 场景，但解析结果
+    // 优先外部 extraFiles configs；路径逃逸同样 fail-closed）
+    const resolved = resolveJsonFilePath(filePath)
+    if (!resolved.path) {
+      return { success: false, error: resolved.error || '无效的文件路径' }
+    }
+    if (!fs.existsSync(resolved.path)) {
       return { success: false, error: '文件不存在' }
     }
     
-    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+    const data = JSON.parse(fs.readFileSync(resolved.path, 'utf8'))
     return { success: true, data }
   } catch (error) {
     return { success: false, error: error.message }
@@ -333,15 +349,54 @@ async function saveThumbnail(filePath, dataUrl) {
   }
 }
 
+/** 破坏性路径守卫配置（main.js 可注入；默认基于 process.cwd() 构建） */
+let deleteGuardConfig = null
+
 /**
- * 删除文件
+ * 注入破坏性路径守卫配置（生产在 main.js 启动时调用；测试亦可注入）。
+ * @param {object} cfg - destructive-path-guard.buildGuardConfig() 的返回值
+ */
+function setDeleteGuardConfig(cfg) {
+  deleteGuardConfig = cfg
+}
+
+function getDeleteGuardConfig() {
+  if (!deleteGuardConfig) {
+    const appRoot = process.cwd()
+    // Round 5B-Fix 3：dataDirectory 取 sqlite 单一事实来源（默认 + 自定义存档 + 临时覆盖）；
+    // 临时目录由 buildGuardConfig 自动收窄到 %TEMP%\GreenResourcesManager。
+    let dataDirectory
+    try {
+      dataDirectory = require('./database/sqlite').getSaveDataDirectory()
+    } catch (_) {
+      dataDirectory = path.join(appRoot, 'SaveData')
+    }
+    deleteGuardConfig = destructivePathGuard.buildGuardConfig({
+      dataDirectory,
+      appRoot,
+      tempDir: require('os').tmpdir(),
+    })
+  }
+  return deleteGuardConfig
+}
+
+/** 稳定公开拒绝文案（不泄露具体路径） */
+const FORBIDDEN_DELETE_MESSAGE = '拒绝删除受保护路径'
+
+/**
+ * 删除文件（Round 5B-Fix 2：先经破坏性路径守卫校验，拒绝盘符根/UNC/系统目录/
+ * SaveData 根/数据库/设置/符号链接越界等危险目标；合法缓存/缩略图/备份删除放行）。
  * @param {string} filePath - 文件路径
- * @returns {Promise<Object>} { success: boolean, error?: string }
+ * @returns {Promise<Object>} { success: boolean, code?: string, error?: string }
  */
 async function deleteFile(filePath) {
   try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath)
+    const guarded = destructivePathGuard.assertSafeDeletePath(filePath, getDeleteGuardConfig(), { kind: 'file' })
+    if (!guarded.ok) {
+      return { success: false, code: guarded.code, error: FORBIDDEN_DELETE_MESSAGE }
+    }
+    if (fs.existsSync(guarded.resolved)) {
+      fs.unlinkSync(guarded.resolved)
     }
     return { success: true }
   } catch (error) {
@@ -351,10 +406,10 @@ async function deleteFile(filePath) {
 }
 
 /**
- * 删除目录
+ * 删除目录（Round 5B-Fix 2：先经破坏性路径守卫校验，拒绝盘符根/UNC/系统目录/
+ * SaveData 根/应用根/符号链接越界等危险目标；合法 CustomPages 等应用内子目录删除放行）。
  * @param {string} dirPath - 目录路径
- * @returns {Promise<Object>} { success: boolean, error?: string }
- * @throws 如果尝试删除受保护的关键目录会抛出错误
+ * @returns {Promise<Object>} { success: boolean, code?: string, error?: string }
  */
 async function deleteDirectory(dirPath) {
   try {
@@ -363,72 +418,32 @@ async function deleteDirectory(dirPath) {
       return { success: false, error: '无效的目录路径' }
     }
 
-    // 规范化路径以进行安全比较
-    const normalizedPath = path.resolve(dirPath)
-    const appRootPath = path.resolve(__dirname, '../../..')
-
-    // 定义受保护的关键目录
-    const protectedPatterns = [
-      // 根目录
-      appRootPath,
-      // SaveData 根目录
-      path.resolve(appRootPath, 'SaveData'),
-      // 系统路径
-      path.resolve('C:\\'),
-      path.resolve('C:\\Windows'),
-      path.resolve('C:\\Program Files'),
-      path.resolve('C:\\Program Files (x86)'),
-      // Unix 系统路径
-      '/',
-      '/bin',
-      '/sbin',
-      '/usr',
-      '/usr/bin',
-      '/usr/local',
-      '/etc',
-      '/var',
-      '/home',
-      '/root'
-    ]
-
-    // 检查路径是否为受保护的关键目录或其父目录
-    const isProtected = protectedPatterns.some(pattern => {
-      const normalizedPattern = path.resolve(pattern)
-      // 如果要删除的路径是保护路径本身或保护路径的父路径，则阻止
-      return (
-        normalizedPath === normalizedPattern ||
-        normalizedPath.startsWith(normalizedPattern + path.sep)
-      )
-    })
-
-    if (isProtected) {
-      return {
-        success: false,
-        error: `无法删除受保护的目录: ${dirPath}。此目录是系统关键目录或应用数据目录。`
-      }
+    const guarded = destructivePathGuard.assertSafeDeletePath(dirPath, getDeleteGuardConfig(), { kind: 'directory' })
+    if (!guarded.ok) {
+      return { success: false, code: guarded.code, error: FORBIDDEN_DELETE_MESSAGE }
     }
 
     // 检查目录是否存在
-    if (!fs.existsSync(normalizedPath)) {
+    if (!fs.existsSync(guarded.resolved)) {
       return {
         success: false,
-        error: `目录不存在: ${dirPath}`
+        error: '目录不存在'
       }
     }
 
     // 检查目录权限（可选）
     try {
-      fs.accessSync(normalizedPath, fs.constants.W_OK)
+      fs.accessSync(guarded.resolved, fs.constants.W_OK)
     } catch (accessError) {
       return {
         success: false,
-        error: `无权限删除目录: ${dirPath}`
+        error: '无权限删除目录'
       }
     }
 
     // 执行删除操作
-    fs.rmSync(normalizedPath, { recursive: true, force: false })
-    
+    fs.rmSync(guarded.resolved, { recursive: true, force: false })
+
     return { success: true }
   } catch (error) {
     console.error('删除目录失败:', error)
@@ -772,6 +787,7 @@ module.exports = {
   saveThumbnail,
   deleteFile,
   deleteDirectory,
+  setDeleteGuardConfig,
   ensureDirectory,
   listFiles,
   getFileStats,

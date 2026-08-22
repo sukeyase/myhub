@@ -4,7 +4,7 @@
       <div class="modal-content" @mousedown.stop>
         <div class="modal-header">
           <h3>批量增加标签</h3>
-          <button class="btn-close" @click="handleClose">✕</button>
+          <button class="btn-close" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
         </div>
         <div class="modal-body">
           <div class="form-field-wrapper">
@@ -27,9 +27,11 @@
 
 <script lang="ts">
 import { defineComponent, ref, watch } from 'vue'
+import AppIcon from './common/AppIcon.vue'
 
 export default defineComponent({
   name: 'BatchAddTagDialog',
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,

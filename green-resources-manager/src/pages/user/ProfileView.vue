@@ -18,14 +18,15 @@
                 @blur="saveUserProfile"
                 @keyup.enter="saveUserProfile"
               />
-              <button 
+              <button
                 v-if="userProfile.name && userProfile.name !== originalName"
                 @click="saveUserProfile"
                 class="save-btn"
                 :disabled="isSaving"
+                aria-label="保存"
               >
                 <span v-if="isSaving">保存中...</span>
-                <span v-else>💾</span>
+                <span v-else><AppIcon name="software" decorative size="18" /></span>
               </button>
             </div>
             <p class="input-hint">这个功能现在没有用，是之后会用到的神秘功能</p>
@@ -39,9 +40,11 @@
 
 <script>
 import saveManager from '../../utils/SaveManager.ts'
+import AppIcon from '../../components/common/AppIcon.vue'
 
 export default {
   name: 'ProfileView',
+  components: { AppIcon },
   data() {
     return {
       userProfile: {

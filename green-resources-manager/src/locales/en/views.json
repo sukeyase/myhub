@@ -15,14 +15,6 @@
     "name": "Local Save",
     "description": "Show save data"
   },
-  "scraper-library": {
-    "name": "Local Scraper Library",
-    "description": "Local scraper library (not yet available)"
-  },
-  "workshop": {
-    "name": "Workshop",
-    "description": "Share and discover community creations"
-  },
   "users": {
     "name": "Users",
     "description": "Record your personal data and various software data"
@@ -39,10 +31,6 @@
     "name": "Changelog",
     "description": "Version updates and feature changes"
   },
-  "sponsor": {
-    "name": "Sponsor",
-    "description": "Support the project's continued development"
-  },
   "settings": {
     "name": "Settings",
     "description": "Manage app settings and preferences"
@@ -54,5 +42,17 @@
   "resource-view": {
     "name": "Resource View",
     "description": "Resource view page"
+  },
+  "favorites": {
+    "name": "Favorites",
+    "description": "Cross-type favorites center for all starred resources"
+  },
+  "category-center": {
+    "name": "Category Center",
+    "description": "Manage system and custom categories"
+  },
+  "recent": {
+    "name": "Recent",
+    "description": "View recently browsed content"
   }
 }

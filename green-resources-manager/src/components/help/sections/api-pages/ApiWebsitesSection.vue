@@ -1,10 +1,10 @@
 <template>
   <HelpSection 
-    title="🌐 网站管理 API" 
+    title="网站管理 API"
     subtitle="通过 HTTP API 管理网站书签数据"
     intro="网站管理 API 提供了完整的 CRUD 操作，允许您通过 HTTP 请求获取、创建、更新和删除网站书签数据。">
     
-    <DetailCard title="📥 获取所有网站">
+    <DetailCard title="获取所有网站">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/websites</code>
@@ -17,7 +17,7 @@
       <CodeBlock :code="CODE.pyGetAll" language="python" />
     </DetailCard>
 
-    <DetailCard title="📥 获取单个网站">
+    <DetailCard title="获取单个网站">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/websites/:id</code>
@@ -31,7 +31,7 @@
       <CodeBlock :code="CODE.pyGetOne" language="python" />
     </DetailCard>
 
-    <DetailCard title="➕ 创建网站">
+    <DetailCard title="创建网站">
       <div class="api-endpoint">
         <div class="method post">POST</div>
         <code>/api/websites</code>
@@ -46,7 +46,7 @@
       <CodeBlock :code="CODE.pyCreate" language="python" />
     </DetailCard>
 
-    <DetailCard title="✏️ 更新网站">
+    <DetailCard title="更新网站">
       <div class="api-endpoint">
         <div class="method put">PUT</div>
         <code>/api/websites/:id</code>
@@ -62,7 +62,7 @@
       <CodeBlock :code="CODE.pyUpdate" language="python" />
     </DetailCard>
 
-    <DetailCard title="🗑️ 删除网站">
+    <DetailCard title="删除网站">
       <div class="api-endpoint">
         <div class="method delete">DELETE</div>
         <code>/api/websites/:id</code>
@@ -76,7 +76,7 @@
       <CodeBlock :code="CODE.pyDelete" language="python" />
     </DetailCard>
 
-    <DetailCard title="📊 网站数据字段说明">
+    <DetailCard title="网站数据字段说明">
       <p>网站对象包含以下字段：</p>
       <ul>
         <li><code>id</code> - 网站唯一标识符（自动生成，不可修改）</li>
@@ -93,7 +93,7 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="⚠️ 错误处理">
+    <DetailCard title="错误处理">
       <p>API 使用标准的 HTTP 状态码：</p>
       <ul>
         <li><code>200 OK</code> - 请求成功</li>

@@ -1,4 +1,4 @@
-import { createRouter, createWebHashHistory, RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHashHistory, type RouterHistory, RouteRecordRaw } from 'vue-router'
 import type { PageConfig } from '../types/page'
 import pageConfigManager from '../utils/PageConfigManager'
 
@@ -10,7 +10,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/HomeView.vue'),
     meta: {
       title: '主页',
-      icon: '🏠',
+      icon: 'home',
       description: '欢迎页面，快速访问各个功能模块',
       requiresFilter: false
     }
@@ -21,7 +21,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/SearchView.vue'),
     meta: {
       title: '搜索',
-      icon: '🔍',
+      icon: 'search',
       description: '在所有资源中搜索内容',
       requiresFilter: false
     }
@@ -32,7 +32,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/DebugView.vue'),
     meta: {
       title: 'Debug',
-      icon: '🐛',
+      icon: '',
       description: '用于各种调试和测试',
       requiresFilter: false
     }
@@ -43,30 +43,8 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/DatabaseView.vue'),
     meta: {
       title: '数据库',
-      icon: '🗄️',
+      icon: 'database',
       description: '这里是存档的数据',
-      requiresFilter: false
-    }
-  },
-  {
-    path: '/scraper-library',
-    name: 'scraper-library',
-    component: () => import('../pages/ScraperLibraryView.vue'),
-    meta: {
-      title: '本地刮削库',
-      icon: '📚',
-      description: '本地刮削库，对资源右键点击刮削即可使用',
-      requiresFilter: false
-    }
-  },
-  {
-    path: '/workshop',
-    name: 'workshop',
-    component: () => import('../pages/WorkshopView.vue'),
-    meta: {
-      title: '创意工坊',
-      icon: '🎨',
-      description: '分享和发现社区创作内容',
       requiresFilter: false
     }
   },
@@ -76,7 +54,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/UserView.vue'),
     meta: {
       title: '用户',
-      icon: '👤',
+      icon: 'user',
       description: '记录您的个人数据已经本软件的各种数据',
       requiresFilter: false
     },
@@ -100,8 +78,12 @@ const fixedRoutes: RouteRecordRaw[] = [
         meta: { title: '统计' }
       },
       {
+        // Round 5B-Fix 2：空路径子路由必须命名（否则触发 Vue Router 警告
+        // "route named users has a child without a name and an empty path"）；
+        // redirect 用路由名避免 "No match found for location with path profile"。
         path: '',
-        redirect: 'profile'
+        name: 'users-default',
+        redirect: { name: 'users-profile' }
       }
     ]
   },
@@ -111,7 +93,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/MessageCenterView.vue'),
     meta: {
       title: '信息中心',
-      icon: '📢',
+      icon: 'messages',
       description: '查看系统通知和操作历史',
       requiresFilter: false
     }
@@ -122,7 +104,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/SettingsView.vue'),
     meta: {
       title: '设置',
-      icon: '⚙️',
+      icon: 'settings',
       description: '管理应用设置和偏好',
       requiresFilter: false
     }
@@ -133,7 +115,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/HelpView.vue'),
     meta: {
       title: '帮助',
-      icon: '❓',
+      icon: 'help',
       description: '了解应用功能和使用方法',
       requiresFilter: false
     }
@@ -144,19 +126,8 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/ChangelogView.vue'),
     meta: {
       title: '更新记录',
-      icon: '📋',
+      icon: 'changelog',
       description: '版本更新与功能变更记录',
-      requiresFilter: false
-    }
-  },
-  {
-    path: '/sponsor',
-    name: 'sponsor',
-    component: () => import('../pages/SponsorView.vue'),
-    meta: {
-      title: '赞助产品',
-      icon: '❤️',
-      description: '支持项目持续开发',
       requiresFilter: false
     }
   },
@@ -166,7 +137,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/CollectionsView.vue'),
     meta: {
       title: '合集',
-      icon: '🗂️',
+      icon: 'folder',
       description: '管理你的合集',
       requiresFilter: false
     }
@@ -177,9 +148,43 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/RecentView.vue'),
     meta: {
       title: '最近浏览',
-      icon: '🕒',
+      icon: 'recent',
       description: '查看最近浏览的内容',
       requiresFilter: false
+    }
+  },
+  {
+    path: '/favorites',
+    name: 'favorites',
+    component: () => import('../pages/FavoritesView.vue'),
+    meta: {
+      title: '收藏中心',
+      icon: 'favorites',
+      description: '跨类型收藏中心',
+      requiresFilter: false
+    }
+  },
+  {
+    path: '/category-center',
+    name: 'category-center',
+    component: () => import('../pages/CategoryCenterView.vue'),
+    meta: {
+      title: '分类中心',
+      icon: 'category-center',
+      description: '管理系统分类与自定义分类',
+      requiresFilter: false
+    }
+  },
+  {
+    path: '/category/:categoryId',
+    name: 'category-detail',
+    component: () => import('../pages/CategoryResourceView.vue'),
+    props: true,
+    meta: {
+      title: '分类资源',
+      requiresFilter: false,
+      // Phase 14: 带参数路由不作为 lastView 恢复目标（navigateTo(name) 不带 params 会失败回落主页）
+      skipLastView: true
     }
   },
   {
@@ -188,7 +193,7 @@ const fixedRoutes: RouteRecordRaw[] = [
     component: () => import('../pages/ResourceView.vue'),
     meta: {
       title: '资源视图',
-      icon: '📊',
+      icon: 'chart',
       description: '资源视图页面',
       requiresFilter: false
     }
@@ -230,14 +235,26 @@ export async function loadDynamicRoutes(): Promise<RouteRecordRaw[]> {
 
 /**
  * 创建路由实例
+ * @param routerHistory 可选 history 注入（测试传 createMemoryHistory() 以避免
+ *        hash history 的全局 location/popstate 监听在测试环境残留；生产不传，行为不变）
  */
-export async function createAppRouter() {
+export async function createAppRouter(routerHistory?: RouterHistory) {
   // 加载动态路由
   const dynamicRoutes = await loadDynamicRoutes()
   
   // 合并所有路由
   const routes: RouteRecordRaw[] = [
     ...fixedRoutes,
+    {
+      path: '/folder/:folderId',
+      name: 'folder-window',
+      component: () => import('../pages/FolderWindowPage.vue'),
+      meta: {
+        title: '文件夹视图',
+        requiresFilter: false,
+        isFolderWindow: true,
+      },
+    },
     ...dynamicRoutes,
     {
       path: '/:pathMatch(.*)*',
@@ -246,12 +263,16 @@ export async function createAppRouter() {
   ]
 
   const router = createRouter({
-    history: createWebHashHistory(),
+    history: routerHistory ?? createWebHashHistory(),
     routes
   })
 
   // 路由守卫：保存最后访问的页面
   router.afterEach((to) => {
+    // Phase 11: folder-window 路由不写入主窗口 lastView
+    if (to.meta?.isFolderWindow) return
+    // Phase 14: 带参数路由（category-detail）不写入 lastView
+    if (to.meta?.skipLastView) return
     // 保存到 localStorage 或通过事件通知 App.vue
     if (to.name && to.name !== 'home') {
       window.dispatchEvent(new CustomEvent('route-changed', {

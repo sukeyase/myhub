@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="A 二次元简约 list-view"><defs><linearGradient id="a-listview" x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse"><stop stop-color="#2468F2"/><stop offset="1" stop-color="#19C3D3"/></linearGradient></defs><g fill="none" stroke="url(#a-listview)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+  
+  <g fill="none" stroke="#3976cf" stroke-width="1.8"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="18" r="1"/></g>
+</g><circle cx="19.3" cy="4.7" r="1.05" fill="#19C3D3"/></svg>

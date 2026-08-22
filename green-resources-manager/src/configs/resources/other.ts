@@ -1,8 +1,8 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectFile, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectFile,
 	FormField_SelectGameCover,
 	FormField as FormFieldType,
 	FormField
@@ -18,39 +18,39 @@ export class Other extends BaseResources {
 
 	// 接受的文件扩展名（接受所有类型）
 	static acceptedExtensions = ['*']  // * 表示接受所有文件类型
-	
+
 	resourceType: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		defaultValue: 'other'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('资源名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('资源简介', false)
 	})
-	
+
 	category: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('资源分类', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('资源标签', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFile('资源文件', [
 			{ name: '所有文件', extensions: ['*'] }
 		], true)
 	})
-	
+
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectGameCover('资源封面', false)
@@ -107,7 +107,9 @@ export class Other extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
@@ -119,12 +121,12 @@ export class Other extends BaseResources {
 
 	// 静态配置：右键菜单项
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'launch', icon: '▶️', label: '打开资源' },
-		{ key: 'folder', icon: '📁', label: '打开文件夹' },
-		{ key: 'update-folder-size', icon: '📊', label: '更新文件夹大小' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'remove', icon: '🗑️', label: '删除资源' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'launch', icon: 'icon:play', label: '打开资源' },
+		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'update-folder-size', icon: 'icon:chart', label: '更新文件夹大小' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'remove', icon: 'icon:trash', label: '删除资源' }
 	]
 
 	// 静态配置：工具栏配置
@@ -139,7 +141,7 @@ export class Other extends BaseResources {
 	// 静态配置：启动方式配置（用系统默认应用打开）
 	static actionConfig = {
 		key: 'launch',
-		icon: '▶️',
+		icon: 'icon:play',
 		label: '打开资源',
 		handlerName: 'launchDefault' // 用系统默认应用打开文件
 	}
@@ -241,7 +243,7 @@ export class Other extends BaseResources {
 		actions: [
 			{
 				key: 'launch',
-				icon: '▶️',
+				icon: 'icon:play',
 				label: '打开资源',
 				class: 'btn-play',
 				showCondition: {
@@ -250,19 +252,19 @@ export class Other extends BaseResources {
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除资源',
 				class: 'btn-remove'
 			}

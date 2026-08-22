@@ -19,6 +19,7 @@
  */
 
 const fs = require('fs')
+const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 
 /**
@@ -31,8 +32,9 @@ async function copySaveDataToNewDirectory(newDirectory) {
     console.log('=== 开始复制存档数据 ===')
     console.log('目标目录:', newDirectory)
 
-    // 获取当前存档目录
-    const currentSaveDataDir = path.join(process.cwd(), 'SaveData')
+    // 获取当前存档目录（Round 21A：临时数据根覆盖时指向隔离目录）
+    const dataRoot = require('../utils/data-root')
+    const currentSaveDataDir = dataRoot.getSaveDataDir()
     console.log('当前存档目录:', currentSaveDataDir)
 
     // 检查当前存档目录是否存在
@@ -205,13 +207,13 @@ async function copySaveDataToNewDirectory(newDirectory) {
  * @param {Function} getMainWindow - 获取主窗口的函数。
  */
 function registerIpcHandlers(ipcMain, app, dialog, getMainWindow) {
-  // 获取存档目录路径
-  ipcMain.handle('get-save-data-directory', () => {
-    return path.join(process.cwd(), 'SaveData')
+  // 获取存档目录路径（Round 21A：临时数据根覆盖时返回隔离目录）
+  secureHandle(ipcMain, 'get-save-data-directory', () => {
+    return require('../utils/data-root').getSaveDataDir()
   })
 
   // 设置存档文件夹目录
-  ipcMain.handle('set-save-data-directory', async () => {
+  secureHandle(ipcMain, 'set-save-data-directory', async () => {
     try {
       const mainWindow = getMainWindow()
       const result = await dialog.showOpenDialog(mainWindow, {
@@ -248,7 +250,7 @@ function registerIpcHandlers(ipcMain, app, dialog, getMainWindow) {
   })
 
   // 设置开机自启
-  ipcMain.handle('set-auto-start', async (event, enabled) => {
+  secureHandle(ipcMain, 'set-auto-start', async (event, enabled) => {
     try {
       console.log('设置开机自启:', enabled)
 
@@ -275,7 +277,7 @@ function registerIpcHandlers(ipcMain, app, dialog, getMainWindow) {
   })
 
   // 获取开机自启状态
-  ipcMain.handle('get-auto-start', async () => {
+  secureHandle(ipcMain, 'get-auto-start', async () => {
     try {
       const loginItemSettings = app.getLoginItemSettings()
       const enabled = loginItemSettings.openAtLogin

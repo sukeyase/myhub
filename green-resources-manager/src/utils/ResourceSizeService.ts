@@ -168,20 +168,43 @@ export async function calculateAndUpdateResourceSize(
 }
 
 /**
- * 批量计算资源大小
- * @param resources - 资源实例数组
+ * 批量计算的提交门禁（第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断）。
+ *
+ * calculateResourceSizesBatch 不再直接修改传入的资源对象：计算与提交分离，
+ * 异步结果只有在调用方验证自身生命周期与资源身份后才能写入。
+ */
+export interface ResourceSizeCommitGate {
+  /** 调用方生命周期仍有效时返回 true；false 时批量计算立即停止（不再探测、不再提交）。 */
+  isAlive: () => boolean
+  /**
+   * 将 size 提交到调用方验证身份后的当前资源；返回是否已成功提交。
+   * 提交门禁由调用方实现（如 useResourceEnrichment.commit），本服务不直接修改资源。
+   */
+  commit: (resource: unknown, size: number) => boolean
+}
+
+/**
+ * 批量计算资源大小（计算与提交分离；提交必须经过 gate 门禁）
+ * @param resources - 资源实例数组（仅用于读取路径，本函数不修改它们）
  * @param isElectronEnvironment - 是否为 Electron 环境
  * @param calculateFolderSize - 是否计算文件所在文件夹的大小（如果资源是文件）
  * @param onProgress - 进度回调 (current, total)
- * @returns 成功更新的数量
+ * @param gate - 提交门禁：每次探测前后验证调用方生命周期；仅当 gate.commit 返回 true 计数
+ * @returns 成功提交的数量
  */
 export async function calculateResourceSizesBatch(
   resources: any[],
   isElectronEnvironment: boolean,
   calculateFolderSize: boolean = false,
-  onProgress?: (current: number, total: number) => void
+  onProgress: ((current: number, total: number) => void) | undefined = undefined,
+  gate?: ResourceSizeCommitGate
 ): Promise<number> {
   if (!isElectronEnvironment || !window.electronAPI) {
+    return 0
+  }
+  if (!gate) {
+    // fail-closed：缺少提交门禁时拒绝整批计算，避免不受调用方生命周期控制的直接修改
+    console.warn('[ResourceSizeService] calculateResourceSizesBatch 缺少提交门禁，已拒绝执行')
     return 0
   }
 
@@ -189,11 +212,20 @@ export async function calculateResourceSizesBatch(
   const total = resources.length
 
   for (let i = 0; i < resources.length; i++) {
+    // 每次探测前先验证调用方生命周期；失效立即停止（不再探测、不再提交）
+    if (!gate.isAlive()) {
+      return successCount
+    }
     const resource = resources[i]
     const size = await calculateResourceSize(resource, isElectronEnvironment, calculateFolderSize)
+    // await 返回后再次验证：只有调用方确认身份仍有效时才允许写入
+    if (!gate.isAlive()) {
+      return successCount
+    }
     if (size !== null) {
-      updateResourceSize(resource, size)
-      successCount++
+      if (gate.commit(resource, size)) {
+        successCount++
+      }
     }
 
     if (onProgress) {

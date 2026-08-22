@@ -33,6 +33,7 @@
  */
 
 const fs = require('fs')
+const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 const { shell } = require('electron')
 const AdmZip = require('adm-zip')
@@ -50,53 +51,53 @@ const CBZ_ARCHIVE_EXT = ['.cbz', '.zip']
  */
 function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   // JSON 文件操作
-  ipcMain.handle('write-json-file', async (event, filePath, data) => {
+  secureHandle(ipcMain, 'write-json-file', async (event, filePath, data) => {
     return await fileUtils.writeJsonFile(filePath, data)
   })
 
-  ipcMain.handle('read-json-file', async (event, filePath) => {
+  secureHandle(ipcMain, 'read-json-file', async (event, filePath) => {
     return await fileUtils.readJsonFile(filePath)
   })
 
-  ipcMain.handle('delete-file', async (event, filePath) => {
+  secureHandle(ipcMain, 'delete-file', async (event, filePath) => {
     return await fileUtils.deleteFile(filePath)
   })
 
-  ipcMain.handle('delete-directory', async (event, dirPath) => {
+  secureHandle(ipcMain, 'delete-directory', async (event, dirPath) => {
     return await fileUtils.deleteDirectory(dirPath)
   })
 
-  ipcMain.handle('ensure-directory', async (event, dirPath) => {
+  secureHandle(ipcMain, 'ensure-directory', async (event, dirPath) => {
     return await fileUtils.ensureDirectory(dirPath)
   })
 
   // 普通文件操作
-  ipcMain.handle('write-file', async (event, filePath, buffer) => {
+  secureHandle(ipcMain, 'write-file', async (event, filePath, buffer) => {
     return await fileUtils.writeFile(filePath, buffer)
   })
 
-  ipcMain.handle('save-thumbnail', async (event, filePath, dataUrl) => {
+  secureHandle(ipcMain, 'save-thumbnail', async (event, filePath, dataUrl) => {
     return await fileUtils.saveThumbnail(filePath, dataUrl)
   })
 
-  ipcMain.handle('list-files', async (event, dirPath) => {
+  secureHandle(ipcMain, 'list-files', async (event, dirPath) => {
     return await fileUtils.listFiles(dirPath)
   })
 
-  ipcMain.handle('search-matching-files', async (event, rootDir, extensions) => {
+  secureHandle(ipcMain, 'search-matching-files', async (event, rootDir, extensions) => {
     return await fileUtils.searchMatchingFiles(rootDir, extensions)
   })
 
-  ipcMain.handle('get-file-stats', async (event, filePath) => {
+  secureHandle(ipcMain, 'get-file-stats', async (event, filePath) => {
     return await fileUtils.getFileStats(filePath)
   })
 
-  ipcMain.handle('read-text-file', async (event, filePath) => {
+  secureHandle(ipcMain, 'read-text-file', async (event, filePath) => {
     return await fileUtils.readTextFile(filePath)
   })
 
   // 打开文件所在文件夹
-  ipcMain.handle('open-file-folder', async (event, filePath) => {
+  secureHandle(ipcMain, 'open-file-folder', async (event, filePath) => {
     try {
       if (!filePath) {
         return { success: false, error: '文件路径不能为空' }
@@ -122,7 +123,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   })
 
   // 检查文件是否存在
-  ipcMain.handle('check-file-exists', async (event, filePath) => {
+  secureHandle(ipcMain, 'check-file-exists', async (event, filePath) => {
     try {
       if (!filePath || filePath.trim() === '') {
         return { success: false, error: '无效的文件路径' }
@@ -142,7 +143,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   })
 
   // 获取文件夹大小
-  ipcMain.handle('get-folder-size', async (event, filePath) => {
+  secureHandle(ipcMain, 'get-folder-size', async (event, filePath) => {
     try {
       if (!filePath || filePath.trim() === '') {
         return { success: false, error: '无效的文件路径' }
@@ -182,7 +183,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   })
 
   // 列出指定文件夹下的图片文件
-  ipcMain.handle('list-image-files', async (event, folderPath) => {
+  secureHandle(ipcMain, 'list-image-files', async (event, folderPath) => {
     try {
       if (!folderPath) {
         return { success: false, error: '未提供文件夹路径' }
@@ -205,7 +206,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   })
 
   // 列出 CBZ/ZIP 漫画包内的图片条目（返回条目名称，用于 archive:// URL）
-  ipcMain.handle('list-image-files-in-archive', async (event, archivePath) => {
+  secureHandle(ipcMain, 'list-image-files-in-archive', async (event, archivePath) => {
     try {
       if (!archivePath || typeof archivePath !== 'string') {
         return { success: false, error: '未提供压缩包路径' }
@@ -233,17 +234,17 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   })
 
   // 保存封面到文件夹
-  ipcMain.handle('save-cover-to-folder', async (event, sourceImagePath, saveDataDir, resourceType, resourceId) => {
+  secureHandle(ipcMain, 'save-cover-to-folder', async (event, sourceImagePath, saveDataDir, resourceType, resourceId) => {
     return await fileUtils.saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, resourceId)
   })
 
   // 从 DataURL 保存封面到文件夹
-  ipcMain.handle('save-cover-from-dataurl', async (event, dataUrl, saveDataDir, resourceType, resourceId) => {
+  secureHandle(ipcMain, 'save-cover-from-dataurl', async (event, dataUrl, saveDataDir, resourceType, resourceId) => {
     return await fileUtils.saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resourceId)
   })
 
   // 获取封面的完整路径（用于显示）
-  ipcMain.handle('get-cover-full-path', async (event, coverPath, saveDataDir) => {
+  secureHandle(ipcMain, 'get-cover-full-path', async (event, coverPath, saveDataDir) => {
     try {
       if (!coverPath) {
         return { success: false, error: '封面路径为空' }
@@ -264,7 +265,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   })
 
   // 备份整个存档目录
-  ipcMain.handle('backup-save-data-directory', async (event, saveDataDir, maxBackups = MAX_BACKUP_FILES) => {
+  secureHandle(ipcMain, 'backup-save-data-directory', async (event, saveDataDir, maxBackups = MAX_BACKUP_FILES) => {
     try {
       console.log('=== 开始备份整个存档目录 ===')
       console.log('存档目录:', saveDataDir)

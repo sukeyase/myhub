@@ -1,10 +1,10 @@
 <template>
   <HelpSection 
-    title="📚 漫画管理 API" 
+    title="漫画管理 API"
     subtitle="通过 HTTP API 管理漫画数据"
     intro="漫画管理 API 提供了完整的 CRUD 操作，允许您通过 HTTP 请求获取、创建、更新和删除漫画数据。">
     
-    <DetailCard title="📥 获取所有漫画">
+    <DetailCard title="获取所有漫画">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/manga</code>
@@ -17,7 +17,7 @@
       <CodeBlock :code="CODE.pyGetAll" language="python" />
     </DetailCard>
 
-    <DetailCard title="📥 获取单个漫画">
+    <DetailCard title="获取单个漫画">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/manga/:id</code>
@@ -31,7 +31,7 @@
       <CodeBlock :code="CODE.pyGetOne" language="python" />
     </DetailCard>
 
-    <DetailCard title="➕ 创建漫画">
+    <DetailCard title="创建漫画">
       <div class="api-endpoint">
         <div class="method post">POST</div>
         <code>/api/manga</code>
@@ -46,7 +46,7 @@
       <CodeBlock :code="CODE.pyCreate" language="python" />
     </DetailCard>
 
-    <DetailCard title="✏️ 更新漫画">
+    <DetailCard title="更新漫画">
       <div class="api-endpoint">
         <div class="method put">PUT</div>
         <code>/api/manga/:id</code>
@@ -62,7 +62,7 @@
       <CodeBlock :code="CODE.pyUpdate" language="python" />
     </DetailCard>
 
-    <DetailCard title="🗑️ 删除漫画">
+    <DetailCard title="删除漫画">
       <div class="api-endpoint">
         <div class="method delete">DELETE</div>
         <code>/api/manga/:id</code>
@@ -76,7 +76,7 @@
       <CodeBlock :code="CODE.pyDelete" language="python" />
     </DetailCard>
 
-    <DetailCard title="📊 漫画数据字段说明">
+    <DetailCard title="漫画数据字段说明">
       <p>漫画对象包含以下字段：</p>
       <ul>
         <li><code>id</code> - 漫画唯一标识符（自动生成，不可修改）</li>
@@ -95,7 +95,7 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="⚠️ 错误处理">
+    <DetailCard title="错误处理">
       <p>API 使用标准的 HTTP 状态码：</p>
       <ul>
         <li><strong>200 OK：</strong>请求成功</li>

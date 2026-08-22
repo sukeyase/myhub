@@ -2,7 +2,7 @@
   <div class="debug-view">
     <div class="debug-content">
       <div class="debug-header">
-        <h2>🐛 Debug 页面</h2>
+        <h2>Debug 页面</h2>
         <p>用于各种调试和测试</p>
       </div>
 

@@ -1,8 +1,8 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectFile, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectFile,
 	FormField_SelectMangaCover,
 	FormField_SelectFolder,
 	FormField as FormFieldType,
@@ -28,32 +28,32 @@ export class Manga extends BaseResources {
 		saveable: true,
 		defaultValue: 'manga'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('漫画名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('漫画简介', false)
 	})
-	
+
 	author: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('作者', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('漫画标签', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFolder('漫画文件夹路径', true)
 	})
-	
+
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectMangaCover('封面图片', false)
@@ -110,7 +110,9 @@ export class Manga extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
@@ -122,17 +124,17 @@ export class Manga extends BaseResources {
 
 	// 静态配置：右键菜单项
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'open', icon: '📖', label: '打开漫画' },
-		{ key: 'folder', icon: '📁', label: '打开文件夹' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'remove', icon: '🗑️', label: '删除漫画' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'open', icon: 'icon:novel', label: '打开漫画' },
+		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'remove', icon: 'icon:trash', label: '删除漫画' }
 	]
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'open',
-		icon: '📖',
+		icon: 'icon:novel',
 		label: '打开漫画',
 		handlerName: 'openAlbum' // 组件中对应的方法名
 	}
@@ -229,25 +231,25 @@ export class Manga extends BaseResources {
 		actions: [
 			{
 				key: 'open',
-				icon: '📖',
+				icon: 'icon:novel',
 				label: '开始阅读',
 				class: 'btn-play'
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除漫画',
 				class: 'btn-remove'
 			}

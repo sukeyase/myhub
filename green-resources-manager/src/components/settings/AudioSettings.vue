@@ -3,7 +3,7 @@
     <div class="settings-grid">
       <!-- 音频相关设置可以在这里添加 -->
       <div class="empty-state">
-        <div class="empty-icon">🎵</div>
+        <div class="empty-icon"><AppIcon name="audio" decorative size="48" /></div>
         <h4>更多音频设置</h4>
         <p>更多音频相关的设置选项将在这里显示</p>
       </div>
@@ -12,12 +12,14 @@
 </template>
 
 <script lang="ts">
+import AppIcon from '../common/AppIcon.vue'
 import SettingSlider from './SettingSlider.vue'
 
 export default {
   name: 'AudioSettings',
   components: {
-    SettingSlider
+    SettingSlider,
+    AppIcon
   },
   props: {
     settings: {

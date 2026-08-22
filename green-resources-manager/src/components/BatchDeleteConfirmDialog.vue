@@ -4,11 +4,11 @@
       <div class="modal-content" @mousedown.stop>
         <div class="modal-header">
           <h3>批量删除文件</h3>
-          <button class="btn-close" @click="handleClose">✕</button>
+          <button class="btn-close" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
         </div>
         <div class="modal-body">
           <div class="delete-warning">
-            <div class="warning-icon">⚠️</div>
+            <div class="warning-icon"><AppIcon name="warning" decorative size="24" /></div>
             <div class="warning-content">
               <p class="warning-title">确定要删除选中的项目吗？</p>
               <p class="warning-description">
@@ -28,9 +28,11 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue'
+import AppIcon from './common/AppIcon.vue'
 
 export default defineComponent({
   name: 'BatchDeleteConfirmDialog',
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,

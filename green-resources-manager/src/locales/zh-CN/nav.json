@@ -1,8 +1,16 @@
 {
+  "showNavigation": "显示导航栏",
+  "collapseNavigation": "隐藏导航栏",
   "home": "首页",
   "recent": "最近",
   "collections": "收藏",
   "search": "搜索",
   "settings": "设置",
-  "help": "帮助"
+  "help": "帮助",
+  "sections": {
+    "resources": "资源",
+    "management": "管理",
+    "system": "系统"
+  },
+  "batchImport": "批量导入"
 }

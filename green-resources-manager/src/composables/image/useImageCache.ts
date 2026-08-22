@@ -1,8 +1,19 @@
 /**
  * 图片缓存管理 Composable
  * 处理图片解析、缩略图生成、缓存管理等
+ *
+ * Round 5A · B5：图片为空 / 加载失败的降级统一走主题封面解析与有限回退状态机：
+ *   用户封面失败 → 当前 A/B/D 主题封面 → legacy 封面（/default-image.png）→ 停止/隐藏。
+ * 主题来源：composable 初始化时执行一次——有效 Vue scope 内 useThemePack()
+ * （自动 lease/release）；scope 外只做一次性权威读取 themePackForAppearance(...)，
+ * 不注册 listener、不 acquire、不持有永久主题租约。
  */
-import { ref, type Ref } from 'vue'
+import { getCurrentScope, ref, type Ref } from 'vue'
+import appearanceManager from '../useAppearance'
+import { resolveCover, themePackForAppearance } from '../../utils/themeRuntime'
+import { applyCoverFallback, COVER_FALLBACK_STEP_ATTR } from '../../utils/coverFallback'
+import { useThemePack } from '../themeAssets/useThemeAssets'
+import type { BuiltinThemePack } from '../../utils/themeAssetIndex'
 
 export interface ImageCacheOptions {
   /**
@@ -44,6 +55,12 @@ export interface ImageCacheOptions {
    * 图片页面列表（用于预加载）
    */
   pages?: Ref<string[]>
+
+  /**
+   * 图片为空或加载失败时的封面回退键（缺省 manga）。
+   * 经当前主题包 resolveCover 解析为受信主题封面路径。
+   */
+  fallbackCoverKey?: string
 }
 
 interface CacheEntry {
@@ -64,13 +81,74 @@ export function useImageCache(options: ImageCacheOptions = {}) {
     preloadCount = 3,
     isComicViewer = ref(false),
     isDetailModal = ref(false),
-    pages = ref([])
+    pages = ref([]),
+    fallbackCoverKey = 'manga'
   } = options
 
   // 缓存状态
   const imageCache = ref(new Map<string, CacheEntry>())
   const imageCacheSize = ref(0)
   const isPreloading = ref(false)
+
+  // ---------------------------------------------------------------------------
+  // Round 5A · B5 — 主题来源与统一封面降级状态机（每 composable 实例独立）
+  // ---------------------------------------------------------------------------
+
+  // composable 初始化时执行一次：有效 Vue scope 内 useThemePack（自动 lease/release）；
+  // scope 外（防御性）只做一次性权威读取 themePackForAppearance(...)，不注册、不 acquire、
+  // 不持有永久主题租约。禁止在逐次 getter / 图片错误回调 / 循环中调用 useThemePack/acquire。
+  const themePackRef = getCurrentScope() ? useThemePack() : null
+  let staticThemeId: BuiltinThemePack | null = null
+  if (!themePackRef) {
+    staticThemeId = themePackForAppearance(appearanceManager.getAppearance()?.themeId)
+  }
+
+  function currentThemeId(): BuiltinThemePack {
+    return themePackRef ? themePackRef.value : (staticThemeId ?? 'a')
+  }
+
+  /** 当前主题包封面（fallbackCoverKey）受信相对路径 */
+  function currentThemeCover(): string {
+    return resolveCover(fallbackCoverKey, { themeId: currentThemeId() })
+  }
+
+  // 每元素 FSM 记录：上次由 FSM 赋值的归一化 src + FSM 所属主题包 ID + 被 FSM 清空前捕获的
+  // 既有 onerror（terminal 置空后用于恢复，不创建新的匿名监听器）。
+  // 元素被 GC 时 WeakMap 条目自动释放，组件卸载 / scope 销毁后不残留元素状态，也不影响其他实例。
+  interface ImageFsmRecord {
+    lastAssignedSrc: string
+    themeId: BuiltinThemePack
+    originalOnerror?: ((ev: Event) => unknown) | null
+  }
+  const fsmRecords = new WeakMap<HTMLImageElement, ImageFsmRecord>()
+
+  function normalizeSrcForFsm(value: string): string {
+    if (!value) return ''
+    try {
+      return new URL(value, 'http://local.invalid/').pathname.replace(/^\/+/, '')
+    } catch {
+      return value.replace(/^\/+/, '')
+    }
+  }
+
+  function currentImgSrc(img: HTMLImageElement): string {
+    return img.currentSrc || img.getAttribute('src') || img.src || ''
+  }
+
+  /**
+   * 重置元素的 FSM 状态（来源路径变化或主题变化时调用）：
+   * 清掉 data-cover-fallback-step、恢复 display、恢复被 terminal 置空的既有 onerror，
+   * 然后删除该元素旧 FSM 记录，使下次错误从 step 0 重新开始降级。
+   */
+  function resetElementFsm(target: HTMLImageElement, record: ImageFsmRecord | undefined): void {
+    target.removeAttribute(COVER_FALLBACK_STEP_ATTR)
+    target.style.display = ''
+    if (record && record.originalOnerror !== undefined) {
+      // 只恢复 FSM 清空前捕获的既有 handler，绝不创建新的匿名监听器
+      target.onerror = record.originalOnerror
+    }
+    fsmRecords.delete(target)
+  }
 
   /**
    * 规范化图片路径
@@ -314,7 +392,7 @@ export function useImageCache(options: ImageCacheOptions = {}) {
    */
   function resolveCoverImage(imagePath: string): string {
     if (!isValidImagePath(imagePath)) {
-      return './default-image.png'
+      return currentThemeCover()
     }
     
     if (isExternalUrl(imagePath)) {
@@ -348,7 +426,7 @@ export function useImageCache(options: ImageCacheOptions = {}) {
    */
   function resolveImage(imagePath: string): string {
     if (!isValidImagePath(imagePath)) {
-      return './default-image.png'
+      return currentThemeCover()
     }
     
     if (isExternalUrl(imagePath)) {
@@ -394,7 +472,7 @@ export function useImageCache(options: ImageCacheOptions = {}) {
    */
   async function resolveImageAsync(imagePath: string): Promise<string> {
     if (!isValidImagePath(imagePath)) {
-      return './default-image.png'
+      return currentThemeCover()
     }
     
     if (isExternalUrl(imagePath)) {
@@ -439,13 +517,15 @@ export function useImageCache(options: ImageCacheOptions = {}) {
           addToCache(imagePath, dataUrl, estimatedSize)
           return dataUrl
         } else {
-          addToCache(imagePath, './default-image.png', 0)
-          return './default-image.png'
+          const cover = currentThemeCover()
+          addToCache(imagePath, cover, 0)
+          return cover
         }
       } catch (error) {
         console.error('读取图片文件失败:', error)
-        addToCache(imagePath, './default-image.png', 0)
-        return './default-image.png'
+        const cover = currentThemeCover()
+        addToCache(imagePath, cover, 0)
+        return cover
       }
     } else {
       // 使用 buildFileUrl 函数正确处理 Windows 路径和中文
@@ -524,13 +604,35 @@ export function useImageCache(options: ImageCacheOptions = {}) {
   }
 
   /**
-   * 处理图片加载错误
+   * 处理图片加载错误 — 统一封面降级状态机：
+   *   用户封面失败 → 当前主题封面 → legacy 封面 → 停止/隐藏。
+   * 资源、来源路径或主题变化后自动重置元素 FSM 状态（不继承旧 terminal 状态）；
+   * 主题变化独立生效：只切换 A/B/D 主题、不改写 img.src，也会从新主题封面重新开始降级；
+   * 每个 HTMLImageElement 状态相互独立；同一失败 URL 不会被重复赋值。
+   * 只操作 img 元素（src / dataset / style），绝不写回模型 / 数据库 / SaveManager。
    */
   function handleImageError(event: Event) {
-    const target = event.target as HTMLImageElement
-    if (target) {
-      target.src = './default-image.png'
+    const target = (event.currentTarget || event.target) as HTMLImageElement | null
+    if (!target) return
+    // 进入错误处理时读取当前主题 ID（纯读，不 acquire、不注册）
+    const themeId = currentThemeId()
+    const capturedOnerror = target.onerror
+    const record = fsmRecords.get(target)
+    // 1) 来源路径变化：当前 src 与 FSM 上次赋值不一致 → 该元素已换新资源/新路径，重置 FSM。
+    const srcChanged = record !== undefined && normalizeSrcForFsm(currentImgSrc(target)) !== record.lastAssignedSrc
+    // 2) 主题变化：FSM 所属主题与当前主题不同 → 从新主题封面重新开始降级
+    //    （不依赖调用方改写 img.src、不依赖组件按 key 重建 img、不要求资源同时变化）。
+    const themeChanged = record !== undefined && record.themeId !== themeId
+    if (srcChanged || themeChanged) {
+      resetElementFsm(target, record)
     }
+    applyCoverFallback(target, { themeCoverPath: resolveCover(fallbackCoverKey, { themeId }) })
+    const existing = fsmRecords.get(target)
+    fsmRecords.set(target, {
+      lastAssignedSrc: normalizeSrcForFsm(currentImgSrc(target)),
+      themeId,
+      originalOnerror: existing && existing.originalOnerror !== undefined ? existing.originalOnerror : capturedOnerror,
+    })
   }
 
   /**

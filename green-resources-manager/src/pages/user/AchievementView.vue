@@ -40,6 +40,7 @@
 </template>
 
 <script lang="ts">
+import { unlockAchievement as _unlockAchievement, setAchievementDefinitionMap } from '../../utils/achievementUtils'
 import saveManager from '../../utils/SaveManager.ts'
 import  notify  from '../../utils/NotificationService.ts'
 
@@ -324,6 +325,7 @@ const allAchievementDefinitions: Achievement[] = [
 const achievementDefinitionMap = new Map(
   allAchievementDefinitions.map(achievement => [achievement.id, achievement])
 )
+setAchievementDefinitionMap(achievementDefinitionMap)
 
 function playAchievementSoundEffect() {
   try {
@@ -341,7 +343,10 @@ function playAchievementSoundEffect() {
 /*
 **给外部使用的解锁逻辑
 ***/
-export async function unlockAchievement(achievementId) {
+// Moved to src/utils/achievementUtils.ts; re-exported below
+export { unlockAchievement } from '../../utils/achievementUtils'
+/* OLD IMPL — replaced by achievementUtils.ts
+export async function _old_unlockAchievement(achievementId) {
   try {
     const definition = achievementDefinitionMap.get(achievementId)
 
@@ -396,6 +401,7 @@ export async function unlockAchievement(achievementId) {
     }
   }
 }
+*/
 
 export default {
   name: 'AchievementView',

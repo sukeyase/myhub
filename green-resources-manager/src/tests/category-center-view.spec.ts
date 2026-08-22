@@ -1,0 +1,395 @@
+/**
+ * Phase 14 — T-V1: CategoryCenterView（真实组件 + 真实 useCategories composable；
+ * 仅 mock window.electronAPI 与 NotificationService 边界）
+ */
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createRouter, createMemoryHistory, type Router } from 'vue-router'
+import { setLanguage } from '../locales'
+import type {
+  CategoryRecord,
+  CategoryEnvelope,
+  CategoryCountsResult,
+  CategoryUpdateInput,
+  CategoryReorderInput,
+  CategoriesChangedPayload,
+} from '../types/category'
+
+vi.mock('../utils/NotificationService.ts', () => ({
+  default: { toast: vi.fn(), native: vi.fn() },
+}))
+import notify from '../utils/NotificationService.ts'
+import CategoryCenterView from '../pages/CategoryCenterView.vue'
+
+const CUSTOM_ID = 'custom-1234567890-deadbeef'
+
+function systemCat(id: string, name: string, sortOrder: number, overrides: Partial<CategoryRecord> = {}): CategoryRecord {
+  return {
+    id, kind: 'system', displayName: name, icon: '🎮', color: '', description: `${name}描述`,
+    allowedResourceTypes: [id === 'audio' ? 'audio' : 'games'], sortOrder, isHidden: false, version: 1,
+    createdAt: 't', updatedAt: 't', ...overrides,
+  }
+}
+
+function customCat(overrides: Partial<CategoryRecord> = {}): CategoryRecord {
+  return {
+    id: CUSTOM_ID, kind: 'custom', displayName: '我的合集', icon: '', color: '#5285e0',
+    description: '', allowedResourceTypes: [], sortOrder: 11, isHidden: false, version: 2,
+    createdAt: 't', updatedAt: 't', ...overrides,
+  }
+}
+
+function baseCategories(): CategoryRecord[] {
+  return [
+    systemCat('games', '游戏', 1),
+    systemCat('videos', '电影', 2),
+    customCat(),
+  ]
+}
+
+let broadcastHandler: ((payload: any) => void) | null = null
+
+/** 修复轮：vi.fn 全部携带明确函数签名（mock.calls 元组类型正确，零 any 掩盖） */
+function makeApi(categories: CategoryRecord[] = baseCategories()) {
+  const api = {
+    categoryList: vi.fn<() => Promise<CategoryEnvelope<{ categories: CategoryRecord[] }>>>(
+      async () => ({ ok: true, data: { categories } })
+    ),
+    categoryResourceCounts: vi.fn<() => Promise<CategoryEnvelope<CategoryCountsResult>>>(
+      async () => ({ ok: true, data: { counts: { games: 12, videos: 3, [CUSTOM_ID]: 5 } } })
+    ),
+    categoryUpdate: vi.fn<(input: CategoryUpdateInput) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
+      async () => ({ ok: true, data: { category: customCat({ version: 3 }) } })
+    ),
+    categoryReorder: vi.fn<(input: CategoryReorderInput) => Promise<CategoryEnvelope<{ categories: CategoryRecord[] }>>>(
+      async () => ({ ok: true, data: { categories } })
+    ),
+    categoryResetSystem: vi.fn<(input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
+      async () => ({ ok: true, data: { category: systemCat('games', '游戏', 1) } })
+    ),
+    categoryDelete: vi.fn<(input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<{ removedMembers: number; removedPending: number }>>>(
+      async () => ({ ok: true, data: { removedMembers: 5, removedPending: 0 } })
+    ),
+    categoryGet: vi.fn<(input: { categoryId: string }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
+      async () => ({ ok: true, data: { category: customCat({ version: 3 }) } })
+    ),
+    onCategoriesChanged: vi.fn<(cb: (payload: CategoriesChangedPayload) => void) => () => void>((cb) => {
+      broadcastHandler = cb
+      return () => { broadcastHandler = null }
+    }),
+  }
+  ;(window as any).electronAPI = api
+  return api
+}
+
+function makeRouter(): Router {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'home', component: { template: '<div />' } },
+      { path: '/games', name: 'games', component: { template: '<div />' } },
+      { path: '/videos', name: 'videos', component: { template: '<div />' } },
+      { path: '/category-center', name: 'category-center', component: { template: '<div />' } },
+      { path: '/category/:categoryId', name: 'category-detail', component: { template: '<div />' } },
+    ],
+  })
+}
+
+async function mountView(api = makeApi()) {
+  const router = makeRouter()
+  await router.push({ name: 'category-center' })
+  await router.isReady()
+  const w = mount(CategoryCenterView, {
+    global: { plugins: [router] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { w, router, api }
+}
+
+beforeAll(() => {
+  setLanguage('zh-CN')
+})
+
+/** happy-dom 下 window.confirm 可能不存在：安全 stub + afterEach 恢复（不删除产品二次确认行为） */
+let restoreConfirm: (() => void) | null = null
+function stubConfirm(impl: (message?: string) => boolean) {
+  const prev = Object.getOwnPropertyDescriptor(window, 'confirm')
+  const fn = vi.fn(impl)
+  Object.defineProperty(window, 'confirm', { value: fn, configurable: true, writable: true })
+  restoreConfirm = () => {
+    if (prev) Object.defineProperty(window, 'confirm', prev)
+    else delete (window as any).confirm
+  }
+  return fn
+}
+
+afterEach(() => {
+  delete (window as any).electronAPI
+  broadcastHandler = null
+  if (restoreConfirm) { restoreConfirm(); restoreConfirm = null }
+  vi.mocked(notify.toast).mockClear()
+  vi.restoreAllMocks()
+  document.body.innerHTML = ''
+})
+
+describe('CategoryCenterView 渲染 (T-V1)', () => {
+  it('系统/自定义分区、计数、颜色条、描述渲染正确', async () => {
+    const { w } = await mountView()
+    const text = w.text()
+    expect(text).toContain('系统分类')
+    expect(text).toContain('自定义分类')
+    expect(text).toContain('游戏')
+    expect(text).toContain('我的合集')
+    expect(text).toContain('12 项资源')
+    expect(text).toContain('5 项资源')
+    expect(w.find('.category-card-colorbar').exists()).toBe(true) // 自定义有色条
+    w.unmount()
+  })
+
+  it('隐藏分类带徽标；"显示隐藏分类"关闭后从视图过滤（纯视图开关，不写库）', async () => {
+    const api = makeApi([systemCat('games', '游戏', 1), customCat({ isHidden: true })])
+    const { w } = await mountView(api)
+    expect(w.text()).toContain('已隐藏')
+    await w.find('.category-center-toggle input').setValue(false)
+    expect(w.text()).not.toContain('我的合集')
+    expect(api.categoryUpdate).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('系统分类卡片无删除按钮；自定义分类有', async () => {
+    const { w } = await mountView()
+    const cards = w.findAll('.category-card')
+    const systemCard = cards.find((c) => c.text().includes('游戏'))!
+    const customCard = cards.find((c) => c.text().includes('我的合集'))!
+    expect(systemCard.find('.category-action-danger').exists()).toBe(false)
+    expect(customCard.find('.category-action-danger').exists()).toBe(true)
+    // 系统卡片有"恢复默认"，自定义没有
+    expect(systemCard.text()).toContain('恢复默认')
+    expect(customCard.text()).not.toContain('恢复默认')
+    w.unmount()
+  })
+
+  it('卡片点击：系统 → 稳定 pageId 路由；自定义 → category-detail', async () => {
+    const { w, router } = await mountView()
+    const cards = w.findAll('.category-card')
+    await cards.find((c) => c.text().includes('游戏'))!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('games')
+
+    await router.push({ name: 'category-center' })
+    await cards.find((c) => c.text().includes('我的合集'))!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('category-detail')
+    expect(router.currentRoute.value.params.categoryId).toBe(CUSTOM_ID)
+    w.unmount()
+  })
+
+  it('自定义分类卡提供"进入资源"主按钮；点击直达 category-detail（零资源也可进入空页）', async () => {
+    const { w, router } = await mountView()
+    const cards = w.findAll('.category-card')
+    const systemCard = cards.find((c) => c.text().includes('游戏'))!
+    const customCard = cards.find((c) => c.text().includes('我的合集'))!
+    // 系统与自定义分类都必须有"进入资源"主动作（辅助"在搜索中查看"不得取代它）
+    expect(systemCard.find('.category-action-enter').exists()).toBe(true)
+    expect(customCard.find('.category-action-enter').exists()).toBe(true)
+    expect(customCard.find('.category-action-enter').text()).toContain('进入资源')
+    // 点击"进入资源" → category-detail（与卡片点击同路由）
+    await customCard.find('.category-action-enter').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('category-detail')
+    expect(router.currentRoute.value.params.categoryId).toBe(CUSTOM_ID)
+    w.unmount()
+  })
+})
+
+describe('CategoryCenterView 写操作 (T-V1)', () => {
+  it('隐藏按钮 → categoryUpdate({ isHidden: true }) 携带当前 version', async () => {
+    const { w, api } = await mountView()
+    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
+    const hideBtn = customCard.findAll('.category-action-btn').find((b) => b.text() === '隐藏')!
+    await hideBtn.trigger('click')
+    await flushPromises()
+    expect(api.categoryUpdate).toHaveBeenCalledWith({
+      categoryId: CUSTOM_ID, expectedVersion: 2, updates: { isHidden: true },
+    })
+    w.unmount()
+  })
+
+  it('上移/下移 → categoryReorder 携带全集 orderedIds + expectedVersions', async () => {
+    const { w, api } = await mountView()
+    const videosCard = w.findAll('.category-card').find((c) => c.text().includes('电影'))!
+    const upBtn = videosCard.findAll('.category-action-btn').find((b) => b.find('svg.app-icon[data-icon-key="chevron-up"]').exists())!
+    await upBtn.trigger('click')
+    await flushPromises()
+    expect(api.categoryReorder).toHaveBeenCalledTimes(1)
+    const input = api.categoryReorder.mock.calls[0][0]
+    expect(input.orderedIds).toEqual(['videos', 'games', CUSTOM_ID]) // 相邻交换后的全集
+    expect(input.expectedVersions).toEqual({ games: 1, videos: 1, [CUSTOM_ID]: 2 })
+    w.unmount()
+  })
+
+  it('恢复默认：confirm 通过 → categoryResetSystem；取消 → 零调用', async () => {
+    const confirmSpy = stubConfirm(() => true)
+    const { w, api } = await mountView()
+    const systemCard = w.findAll('.category-card').find((c) => c.text().includes('游戏'))!
+    const resetBtn = systemCard.findAll('.category-action-btn').find((b) => b.text() === '恢复默认')!
+    await resetBtn.trigger('click')
+    await flushPromises()
+    expect(api.categoryResetSystem).toHaveBeenCalledWith({ categoryId: 'games', expectedVersion: 1 })
+
+    confirmSpy.mockReturnValue(false)
+    await resetBtn.trigger('click')
+    await flushPromises()
+    expect(api.categoryResetSystem).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it('VERSION_CONFLICT → toast 提示 + 整表重载（v3 §3.4 协议）', async () => {
+    const api = makeApi()
+    api.categoryUpdate.mockResolvedValue({ ok: false, code: 'VERSION_CONFLICT' })
+    const { w } = await mountView(api)
+    expect(api.categoryList).toHaveBeenCalledTimes(1)
+    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
+    const hideBtn = customCard.findAll('.category-action-btn').find((b) => b.text() === '隐藏')!
+    await hideBtn.trigger('click')
+    await flushPromises()
+    expect(vi.mocked(notify.toast)).toHaveBeenCalled()
+    expect(api.categoryList.mock.calls.length).toBeGreaterThanOrEqual(2) // 冲突后重载
+    w.unmount()
+  })
+
+  it('删除确认流：确认后 toast 携带 removedMembers；系统分类删除被服务端拒绝时 toast 错误', async () => {
+    const { w, api } = await mountView()
+    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
+    await customCard.find('.category-action-danger').trigger('click')
+    await flushPromises()
+    // 删除确认对话框出现（知情勾选 + 确认）
+    const dialog = w.find('.category-delete-dialog')
+    expect(dialog.exists()).toBe(true)
+    await dialog.find('input[type="checkbox"]').setValue(true)
+    await dialog.find('.category-btn-danger').trigger('click')
+    await flushPromises()
+    expect(api.categoryDelete).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(notify.toast)).toHaveBeenCalledWith('success', expect.any(String), expect.stringContaining('5'))
+    w.unmount()
+  })
+})
+
+describe('CategoryCenterView 广播同步与清理 (T-V1)', () => {
+  it('members 广播 → 300ms 防抖后计数重载', async () => {
+    vi.useFakeTimers()
+    try {
+      const { w, api } = await mountView()
+      expect(api.categoryResourceCounts).toHaveBeenCalledTimes(1)
+      broadcastHandler!({ changeType: 'members' })
+      broadcastHandler!({ changeType: 'members' }) // 防抖合并
+      await vi.advanceTimersByTimeAsync(350)
+      expect(api.categoryResourceCounts).toHaveBeenCalledTimes(2)
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('卸载后广播不再触发重载（订阅清理）', async () => {
+    const { w, api } = await mountView()
+    const callsBefore = api.categoryList.mock.calls.length
+    w.unmount()
+    expect(broadcastHandler).toBeNull() // 退订已执行
+    expect(api.categoryList.mock.calls.length).toBe(callsBefore)
+  })
+
+  it('加载失败 → 错误态 + 重试按钮可用', async () => {
+    const api = makeApi()
+    api.categoryList.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    const { w } = await mountView(api)
+    expect(w.text()).toContain('分类加载失败')
+    const retryBtn = w.findAll('button').find((b) => b.text() === '重试')!
+    await retryBtn.trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('我的合集')
+    w.unmount()
+  })
+
+  it('键盘可达：分类卡片 tabindex=0，Enter 进入分类', async () => {
+    const { w, router } = await mountView()
+    const card = w.findAll('.category-card').find((c) => c.text().includes('游戏'))!
+    expect(card.attributes('tabindex')).toBe('0')
+    expect(card.attributes('role')).toBe('button')
+    await card.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('games')
+    w.unmount()
+  })
+})
+
+describe('CategoryCenterView VERSION_CONFLICT 父子集成（修复轮，v3 §3.4） (T-V1)', () => {
+  it('编辑冲突：对话框保持打开保留输入 + 父级整表重载（categoryList 与 categoryResourceCounts 均重调）+ 冲突 toast', async () => {
+    const { w, api } = await mountView()
+    api.categoryUpdate.mockResolvedValue({ ok: false, code: 'VERSION_CONFLICT' })
+    const listCallsBefore = api.categoryList.mock.calls.length
+    const countsCallsBefore = api.categoryResourceCounts.mock.calls.length
+
+    // 打开自定义分类的编辑对话框
+    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
+    const editBtn = customCard.findAll('.category-action-btn').find((b) => b.text().includes('编辑'))!
+    await editBtn.trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-dialog')
+    expect(dialog.exists()).toBe(true)
+
+    // 修改名称并提交 → 冲突
+    const nameInput = dialog.find('input[type="text"]')
+    await nameInput.setValue('冲突后保留的输入')
+    await dialog.find('.category-btn-primary').trigger('click')
+    await flushPromises()
+
+    // 对话框保持打开、输入保留、expectedVersion 已经 categoryGet 刷新
+    expect(w.find('.category-dialog').exists()).toBe(true)
+    expect((w.find('.category-dialog input[type="text"]').element as HTMLInputElement).value).toBe('冲突后保留的输入')
+    expect(api.categoryGet).toHaveBeenCalled()
+    // 父级整表重载：两个只读通道均重调
+    expect(api.categoryList.mock.calls.length).toBeGreaterThan(listCallsBefore)
+    expect(api.categoryResourceCounts.mock.calls.length).toBeGreaterThan(countsCallsBefore)
+    // 固定冲突 toast
+    expect(vi.mocked(notify.toast)).toHaveBeenCalledWith(
+      'warning', expect.any(String), expect.stringContaining('已为你刷新最新数据')
+    )
+    w.unmount()
+  })
+
+  it('删除冲突：确认框关闭 + 父级整表重载（两通道均重调）+ 冲突 toast', async () => {
+    const { w, api } = await mountView()
+    api.categoryDelete.mockResolvedValueOnce({ ok: false, code: 'VERSION_CONFLICT' })
+    const listCallsBefore = api.categoryList.mock.calls.length
+    const countsCallsBefore = api.categoryResourceCounts.mock.calls.length
+
+    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
+    await customCard.find('.category-action-danger').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    expect(dialog.exists()).toBe(true)
+    await dialog.find('input[type="checkbox"]').setValue(true)
+    await dialog.find('.category-btn-danger').trigger('click')
+    await flushPromises()
+
+    // 确认框已关闭（由父级刷新后重新发起）
+    expect(w.find('.category-delete-dialog').exists()).toBe(false)
+    expect(api.categoryList.mock.calls.length).toBeGreaterThan(listCallsBefore)
+    expect(api.categoryResourceCounts.mock.calls.length).toBeGreaterThan(countsCallsBefore)
+    expect(vi.mocked(notify.toast)).toHaveBeenCalledWith(
+      'warning', expect.any(String), expect.stringContaining('已为你刷新最新数据')
+    )
+    w.unmount()
+  })
+
+  it('CategoryCenterView-R2B: 页面渲染 AppIcon，不渲染功能 Emoji', async () => {
+    const { w } = await mountView()
+    await flushPromises()
+    expect(w.findAll('svg.app-icon').length).toBeGreaterThan(0)
+    const emo = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{25A0}-\u{25FF}\u{2190}-\u{21FF}]/u
+    expect(emo.test(w.html()), 'CategoryCenterView 渲染出功能 Emoji').toBe(false)
+    w.unmount()
+  })
+})

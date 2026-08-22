@@ -42,31 +42,54 @@
             <slot></slot>
 
             <!-- 空状态组件 -->
-                <fun-empty-state 
-                    v-if="currentEmptyState" 
-                    :icon="currentEmptyState.icon" 
+                <fun-empty-state
+                    v-if="currentEmptyState"
+                    :icon="currentEmptyState.icon"
                     :title="currentEmptyState.title"
-                    :description="currentEmptyState.description" 
+                    :description="currentEmptyState.description"
                     :show-button="currentEmptyState.showButton"
-                    :button-text="currentEmptyState.buttonText" 
-                    @action="handleEmptyStateAction" 
-                />
+                    :button-text="currentEmptyState.buttonText"
+                    @action="handleEmptyStateAction"
+                >
+                    <template #icon>
+                        <!-- Round 5A B6：受信主题空态插画（装饰性 aria-hidden）；与既有 AppIcon 互斥（v-else）：
+                             插画有效时只显示插画；resolveThemeEmptyState 返回 null 时回退既有 AppIcon，绝不同时渲染两个视觉元素 -->
+                        <img
+                            v-if="emptyStateIllustration"
+                            :src="emptyStateIllustration"
+                            alt=""
+                            aria-hidden="true"
+                            class="base-view-empty-state-illustration"
+                        />
+                        <AppIcon
+                            v-else
+                            :name="resolveIconKey(currentEmptyState.icon)"
+                            decorative
+                            size="40"
+                        />
+                    </template>
+                </fun-empty-state>
             </div>
         </div>
 
-        <!-- 右键菜单 -->
-        <fun-context-menu :visible="showContextMenu" :position="contextMenuPos" :menu-items="contextMenuItems"
+        <!-- 右键菜单：优先使用单次打开的 activeContextMenuItems -->
+        <fun-context-menu :visible="showContextMenu" :position="contextMenuPos" :menu-items="activeContextMenuItems"
             @item-click="handleContextMenuClick" />
     </div>
 </template>
 
 <script>
 import GameToolbar from './Toolbar.vue'
+import AppIcon from './common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
+import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
+import { resolveThemeEmptyState } from '../utils/themeRuntime'
 
 export default {
     name: 'BaseView',
     components: {
-        GameToolbar
+        GameToolbar,
+        AppIcon
     },
     props: {
         // 空状态相关属性
@@ -86,10 +109,10 @@ export default {
                 emptyDescription: '',
                 emptyButtonText: '',
                 emptyButtonAction: null,
-                noResultsIcon: '🔍',
+                noResultsIcon: 'search',
                 noResultsTitle: '没有找到匹配的内容',
                 noResultsDescription: '尝试使用不同的搜索词',
-                noPageDataIcon: '📄',
+                noPageDataIcon: 'file',
                 noPageDataTitle: '当前页没有内容',
                 noPageDataDescription: '请切换到其他页面查看'
             })
@@ -141,6 +164,23 @@ export default {
         isMultiSelectMode: {
             type: Boolean,
             default: false
+        },
+        // 是否有可见内容（普通资源或文件夹）。用于覆盖空状态判断。
+        hasVisibleContent: {
+            type: Boolean,
+            default: false
+        },
+        // 文件夹列表（用于空状态判断和工具栏联动）
+        folders: {
+            type: Array,
+            default: () => []
+        },
+        // Round 5B：显式空状态语义键（library/folder/search/filter）。缺省时沿用
+        // 自动判断（空库→library、搜索无结果→search）；由父组件（GenericResourceView）
+        // 在真实文件夹上下文 / 仅筛选无结果时传入覆盖。只接受白名单键，不做路径拼接。
+        emptyStateKind: {
+            type: String,
+            default: ''
         }
     },
     emits: [
@@ -160,9 +200,50 @@ export default {
     ],
     computed: {
         currentEmptyState() {
+            // 如果有文件夹或者通过 hasVisibleContent 明确告知有内容 → 不显示空状态
+            if (this.hasVisibleContent || this.folders.length > 0) {
+                return null
+            }
+            // Round 5B：显式语义覆盖（GenericResourceView 传入 folder/filter/search/library）。
+            // 只接受白名单键；文案 / 按钮 / 动作行为沿用 emptyStateConfig 既有配置，不做路径拼接。
+            const explicitKind = this.emptyStateKind
+            if (explicitKind === 'folder') {
+                return {
+                    kind: 'folder',
+                    icon: this.emptyStateConfig.emptyIcon,
+                    title: this.emptyStateConfig.emptyTitle,
+                    description: this.emptyStateConfig.emptyDescription,
+                    showButton: !!this.emptyStateConfig.emptyButtonText,
+                    buttonText: this.emptyStateConfig.emptyButtonText,
+                    onAction: this.emptyStateConfig.emptyButtonAction
+                }
+            }
+            if (explicitKind === 'search' || explicitKind === 'filter') {
+                return {
+                    kind: explicitKind,
+                    icon: this.emptyStateConfig.noResultsIcon,
+                    title: this.emptyStateConfig.noResultsTitle,
+                    description: this.emptyStateConfig.noResultsDescription,
+                    showButton: false,
+                    buttonText: '',
+                    onAction: null
+                }
+            }
+            if (explicitKind === 'library') {
+                return {
+                    kind: 'library',
+                    icon: this.emptyStateConfig.emptyIcon,
+                    title: this.emptyStateConfig.emptyTitle,
+                    description: this.emptyStateConfig.emptyDescription,
+                    showButton: !!this.emptyStateConfig.emptyButtonText,
+                    buttonText: this.emptyStateConfig.emptyButtonText,
+                    onAction: this.emptyStateConfig.emptyButtonAction
+                }
+            }
             // 如果没有任何数据
             if (this.items.length === 0) {
                 return {
+                    kind: 'library',
                     icon: this.emptyStateConfig.emptyIcon,
                     title: this.emptyStateConfig.emptyTitle,
                     description: this.emptyStateConfig.emptyDescription,
@@ -175,6 +256,7 @@ export default {
             // 如果有数据但没有搜索结果
             if (this.filteredItems.length === 0) {
                 return {
+                    kind: 'search',
                     icon: this.emptyStateConfig.noResultsIcon,
                     title: this.emptyStateConfig.noResultsTitle,
                     description: this.emptyStateConfig.noResultsDescription,
@@ -186,6 +268,15 @@ export default {
 
             // 没有空状态需要显示
             return null
+        },
+        // Round 5A B6 + Round 5B：空态受信主题插画（只读 getThemePack，不重复 acquire）。
+        // 空库 → library；搜索无结果 → search；文件夹上下文 → folder；仅筛选 → filter；
+        // 其余状态 / resolveThemeEmptyState 返回 null → 不显示插画。
+        emptyStateIllustration() {
+            if (!this.currentEmptyState) return null
+            const semantic = this.currentEmptyState.kind
+            if (semantic !== 'library' && semantic !== 'search' && semantic !== 'folder' && semantic !== 'filter') return null
+            return resolveThemeEmptyState(getThemePack(), semantic)
         }
     },
     data() {
@@ -193,14 +284,21 @@ export default {
             // 右键菜单相关数据
             showContextMenu: false,
             contextMenuPos: { x: 0, y: 0 },
-            selectedItem: null
+            selectedItem: null,
+            // 每次打开菜单时设置的菜单项，优先于 prop contextMenuItems
+            activeContextMenuItems: [],
         }
     },
     mounted() {
         console.log('🔍 BaseView mounted, 初始 sortBy:', this.sortBy)
     },
+    created() {
+        // Round 5A B6：取得主题资产租约（幂等 disposer；beforeUnmount 中恰好释放一次）
+        this._releaseThemeLease = acquireThemeAssets()
+    },
     // 移除了 watch 监听器，因为现在通过事件直接传递
     methods: {
+        resolveIconKey,
         // 处理空状态按钮点击
         handleEmptyStateAction() {
             if (this.currentEmptyState && this.currentEmptyState.onAction) {
@@ -258,25 +356,36 @@ export default {
         },
 
         // 显示右键菜单
-        showContextMenuHandler(event, item) {
+        // customMenuItems: 可选。不传时使用 prop contextMenuItems（全局菜单）
+        showContextMenuHandler(event, item, customMenuItems) {
             event.preventDefault()
             this.selectedItem = item
+            this.activeContextMenuItems = customMenuItems && customMenuItems.length > 0
+                ? customMenuItems
+                : this.contextMenuItems
             this.contextMenuPos = { x: event.clientX, y: event.clientY }
             this.showContextMenu = true
         },
 
         // 处理右键菜单点击
-        handleContextMenuClick(item) {
+        handleContextMenuClick(menuItem) {
             this.showContextMenu = false
             this.$emit('context-menu-click', {
-                item: item,
-                selectedItem: this.selectedItem
+                item: menuItem,
+                selectedItem: this.selectedItem,
+            })
+            // 清理本次菜单：避免旧菜单污染下一次操作
+            this.$nextTick(() => {
+                this.selectedItem = null
+                this.activeContextMenuItems = []
             })
         },
 
         // 关闭右键菜单
         closeContextMenu() {
             this.showContextMenu = false
+            this.selectedItem = null
+            this.activeContextMenuItems = []
         },
 
         // 处理分页变化
@@ -291,9 +400,14 @@ export default {
     beforeUnmount() {
         // 清理事件监听器
         document.removeEventListener('click', this.closeContextMenu)
+        // Round 5A B6：释放主题资产租约（幂等 disposer，恰好一次；与 created 一一对应）
+        if (this._releaseThemeLease) {
+            this._releaseThemeLease()
+            this._releaseThemeLease = null
+        }
     },
     // 暴露方法给父组件
-    expose: ['showContextMenuHandler']
+    expose: ['showContextMenuHandler', 'handleContextMenuClick', 'closeContextMenu', 'handleAddFolder']
 }
 </script>
 
@@ -349,5 +463,13 @@ export default {
 /* 空状态内容可以接收点击事件 */
 .content-wrapper .fun-empty-state > * {
     pointer-events: auto;
+}
+
+/* Round 5A B6：受信主题空态插画（装饰性静态，无持续动画） */
+.base-view-empty-state-illustration {
+    max-width: 128px;
+    width: 60%;
+    height: auto;
+    flex-shrink: 0;
 }
 </style>

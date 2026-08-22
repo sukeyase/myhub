@@ -1,23 +1,38 @@
 <template>
   <div class="database-view">
     <div class="database-content">
-      <div v-if="loading" class="loading">加载中…</div>
-      <div v-else-if="error" class="error">{{ error }}</div>
-      <template v-else>
-        <div class="action-bar">
+      <!-- Round 4B：统一共享页头（转换/编辑模式入 actions 插槽） -->
+      <AppPageHeader
+        :title="$t('views.database.name')"
+        :description="$t('views.database.description')"
+        icon="database"
+      >
+        <template #actions>
           <button
             type="button"
             class="btn-convert"
             :disabled="converting"
             @click="handleConvertToNewArchive"
           >
-            {{ converting ? '转换中...' : '转换旧存档为新存档' }}
+            {{ converting ? $t('common.database.converting') : $t('common.database.convert') }}
           </button>
           <label class="edit-mode-toggle">
             <FunSwitch v-model="editMode" />
-            <span class="edit-mode-label">启用编辑模式</span>
+            <span class="edit-mode-label">{{ $t('common.database.enableEditMode') }}</span>
           </label>
-        </div>
+        </template>
+      </AppPageHeader>
+
+      <!-- 加载/错误态（AppStateBlock） -->
+      <AppStateBlock v-if="loading" state="loading" :description="$t('app.loading')" />
+      <AppStateBlock
+        v-else-if="error"
+        state="error"
+        :title="error"
+        icon="warning"
+        illustration-semantic="error"
+      />
+      <template v-else>
         <nav class="table-nav">
           <button
             v-for="(table, index) in tables"
@@ -36,7 +51,7 @@
           <div v-if="currentTable.rows && currentTable.rows.length && Object.keys(currentTable.rows[0] || {}).length > 0" class="table-wrap">
             <!-- 编辑模式提示 -->
             <div v-if="editMode" class="edit-mode-hint">
-              💡 双击单元格进行编辑，建议没事不要编辑！很容易坏档！！！编辑前记得备份存档！！
+              双击单元格进行编辑，建议没事不要编辑！很容易坏档！！！编辑前记得备份存档！！
             </div>
             <!-- 分页组件 -->
             <FunPagination
@@ -68,7 +83,7 @@
               </template>
             </FunDataTable>
           </div>
-          <div v-else class="empty">暂无数据</div>
+          <AppStateBlock v-else state="empty" :title="$t('common.database.emptyTable')" illustration-semantic="library" />
         </div>
       </template>
     </div>
@@ -80,6 +95,8 @@ import { ref, onMounted, computed, watch } from 'vue'
 import alertService from '../utils/AlertService.ts'
 import confirmService from '../utils/ConfirmService.ts'
 import { usePagination } from '../composables/usePagination'
+import AppPageHeader from '../components/common/AppPageHeader.vue'
+import AppStateBlock from '../components/common/AppStateBlock.vue'
 import FunPagination from '../fun-ui/navigation/Pagination/FunPagination.vue'
 import FunDataTable from '../fun-ui/basic/DataTable/FunDataTable.vue'
 import FunSwitch from '../fun-ui/basic/Switch/FunSwitch.vue'
@@ -592,14 +609,6 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-.action-bar {
-  display: flex;
-  gap: var(--spacing-md);
-  align-items: center;
-  padding-bottom: var(--spacing-md);
-  flex-shrink: 0;
-}
-
 .edit-mode-toggle {
   display: flex;
   align-items: center;
@@ -610,26 +619,27 @@ onMounted(async () => {
 
 .edit-mode-label {
   color: var(--text-primary);
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
 }
 
 .btn-convert,
 .btn-migrate {
-  padding: var(--spacing-md) var(--spacing-xl);
-  border: none;
+  padding: 4px 12px;
+  border: 1px solid var(--color-primary);
   border-radius: var(--radius-md);
-  background: var(--accent-color, #4a90e2);
-  color: #fff;
-  font-size: 0.95rem;
+  background: var(--color-primary);
+  color: var(--text-inverse);
+  font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.2s, transform 0.2s;
+  transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
 }
 
 .btn-convert:hover:not(:disabled),
 .btn-migrate:hover:not(:disabled) {
-  background: var(--accent-hover, #3a7bc8);
+  background: var(--color-primary-hover);
   transform: translateY(-1px);
 }
 
@@ -691,21 +701,6 @@ onMounted(async () => {
   padding-bottom: var(--spacing-sm);
   border-bottom: 2px solid var(--border-color);
   flex-shrink: 0;
-}
-
-.loading,
-.error,
-.empty {
-  color: var(--text-secondary);
-  padding: var(--spacing-md);
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.error {
-  color: var(--error-color, #e74c3c);
 }
 
 .table-wrap {

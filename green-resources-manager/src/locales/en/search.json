@@ -1,10 +1,93 @@
 {
-  "title": "🔍 Global Search",
+  "title": "Global Search",
   "description": "Search across all resources",
   "placeholder": "Enter keywords to search...",
   "clearSearch": "Clear search",
   "results": "Search Results",
   "foundResults": "Found {count} results",
   "noResults": "No matching results found",
-  "startSearch": "Enter keywords to start searching..."
+  "startSearch": "Enter keywords or pick tags to start searching...",
+  "tagQuery": {
+    "title": "Tag query:",
+    "pending": "Tag query will be available in a future version; this is a placeholder entry and does not affect keyword search below",
+    "invalid": "Invalid tag parameters",
+    "clear": "Clear"
+  },
+  "conditionBar": {
+    "tags": "Tags",
+    "excludeTags": "Exclude",
+    "keyword": "Keyword",
+    "categoryIds": "Categories",
+    "resourceTypes": "Resource types",
+    "favorite": "Favorites only",
+    "availability": "Availability",
+    "sort": "Sort",
+    "dates": "Date range",
+    "other": "Other conditions",
+    "modeAll": "AND all",
+    "modeAny": "OR any",
+    "removeTag": "Remove tag {tag}",
+    "removeExcludeTag": "Remove excluded tag {tag}",
+    "removeKeyword": "Remove keyword",
+    "removeCategoryIds": "Remove category condition",
+    "removeResourceTypes": "Remove resource type condition",
+    "removeFavorite": "Remove favorite condition",
+    "removeAvailability": "Remove availability condition",
+    "removeSort": "Remove sort condition",
+    "removeDates": "Remove date condition",
+    "clearAll": "Clear all conditions"
+  },
+  "facet": {
+    "title": "Narrow down",
+    "count": "{count}",
+    "addTag": "Add tag {tag}",
+    "includeLabel": "AND",
+    "anyLabel": "OR",
+    "excludeLabel": "Excl.",
+    "includeHint": "Add tag {tag} (AND, {count} items)",
+    "anyHint": "Add tag {tag} (OR, {count} items)",
+    "excludeHint": "Exclude tag {tag} ({count} items)"
+  },
+  "kinds": {
+    "resource": "Resource",
+    "folder": "Folder",
+    "mediaGroup": "Media group"
+  },
+  "status": {
+    "loading": "Searching…",
+    "loadMore": "Load more",
+    "loadingMore": "Loading…"
+  },
+  "busy": {
+    "databaseBusy": "Database is busy, please try again later",
+    "reconcileBusy": "Index maintenance in progress, please try again later",
+    "indexMaintenance": "Index maintenance in progress, search is temporarily unavailable",
+    "repairIndex": "Repair index",
+    "repairDone": "Index repaired",
+    "repairFailed": "Index repair failed, please try again later",
+    "repairRunning": "Index maintenance…"
+  },
+  "errors": {
+    "invalidInput": "Some search conditions were invalid and ignored",
+    "invalidCursor": "Pagination cursor expired, back to the first page",
+    "databaseError": "Search failed, please try again later",
+    "unauthorized": "Search request was rejected",
+    "unknown": "An unknown error occurred",
+    "retry": "Retry"
+  },
+  "actions": {
+    "open": "Open",
+    "showInFolder": "Show in folder",
+    "openFolder": "Open folder",
+    "openDetail": "View details"
+  },
+  "mediaGroup": {
+    "memberCount": "{count} members"
+  },
+  "availability": {
+    "available": "Available",
+    "missing": "Missing",
+    "driveOffline": "Drive offline",
+    "unknown": "Unknown"
+  }
 }

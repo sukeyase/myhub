@@ -13,17 +13,38 @@
       </div>
     </div>
 
-    <!-- 标签栏 - 始终显示，覆盖在侧边栏上方 -->
-    <TabBar @tabs-changed="onTabsChanged" v-show="!isLoading" />
+    <!-- 标签栏 - 始终显示，覆盖在侧边栏上方，文件夹窗口不显示 -->
+    <TabBar v-if="!isFolderWindow" @tabs-changed="onTabsChanged" v-show="!isLoading" />
+
+    <button
+      v-if="!isFolderWindow && activeTabIsHome"
+      v-show="!isLoading"
+      class="app-sidebar-toggle"
+      type="button"
+      :class="{ 'app-sidebar-toggle--open': shell.state.sidebarVisible }"
+      :style="sidebarToggleStyle"
+      :aria-expanded="shell.state.sidebarVisible"
+      aria-controls="app-primary-navigation"
+      :aria-label="shell.state.sidebarVisible ? $t('nav.collapseNavigation') : $t('nav.showNavigation')"
+      @click="shell.toggleSidebar()"
+    >
+      <AdaptiveThemeIcon
+        :name="shell.state.sidebarVisible ? 'panel-left-close' : 'panel-left-open'"
+        :theme-id="themePackId"
+        size="20"
+        decorative
+      />
+    </button>
 
     <!-- 左侧导航栏 - 只在活动标签页是主页时显示 -->
-    <nav class="sidebar" v-show="!isLoading && activeTabIsHome" :class="{ 'sidebar-narrow': sidebarWidth < 200 }" :style="sidebarStyle">
+    <nav id="app-primary-navigation" v-if="!isFolderWindow" class="sidebar" v-show="!isLoading && activeTabIsHome && shell.state.sidebarVisible" :class="{ 'sidebar-narrow': shell.isSidebarNarrow() }" :style="sidebarStyle">
       <div class="sidebar-header">
-        <img 
-          :src="logoIcon" 
-          alt="Butter Manager" 
+        <img
+          :src="logoIcon"
+          alt="Butter Manager"
           class="sidebar-logo"
           @click="onLogoClick"
+          @error="onLogoError"
         >
         <h1>{{ customAppTitle || $t('app.appTitle') }}</h1>
         <p>{{ customAppSubtitle || $t('app.appSubtitle') }}</p>
@@ -31,160 +52,110 @@
       </div>
 
       <ul class="nav-menu">
-        <!-- 主页（可展开/折叠） -->
-        <li class="nav-item-wrapper">
-          <div 
-            class="nav-item" 
-            :class="{ active: $route.name === 'home' || isResourcePageActive }"
-          >
-            <div class="nav-item-content" @click="navigateTo('home')">
-              <span class="nav-icon">{{ viewConfig.home?.icon || '🏠' }}</span>
-              <span class="nav-text">{{ $t('views.home.name') }}</span>
-            </div>
-            <span 
-              class="nav-arrow" 
-              :class="{ expanded: isHomeMenuExpanded }"
-              @click.stop="toggleHomeMenu"
-            >
-              ▶
-            </span>
-          </div>
-          <!-- 资源页面子菜单 -->
-          <ul class="nav-submenu" :class="{ expanded: isHomeMenuExpanded }">
-            <li 
-              v-for="page in resourcePages" 
-              :key="page.id"
-              class="nav-submenu-item"
-            >
-              <div 
-                class="nav-item nav-item-child"
-                :class="{ active: $route.name === page.id }"
-                @click="navigateTo(page.id)"
-              >
-                <span class="nav-icon">{{ page.icon }}</span>
-                <span class="nav-text">{{ page.name }}</span>
+        <!-- 第21阶段 Round 3：navGroups 驱动分组导航 -->
+        <template v-for="group in navGroups" :key="group.key">
+          <li class="nav-group-title">{{ group.title }}</li>
+          <template v-for="item in group.items" :key="item.id">
+            <!-- 带子菜单的项（主页：可展开/折叠资源子菜单） -->
+            <li v-if="item.children" class="nav-item-wrapper">
+              <div class="nav-item" :class="{ active: item.isActive }">
+                <div class="nav-item-content" @click="navigateTo(item.id)">
+                  <span class="nav-icon"><AdaptiveThemeIcon :name="item.icon" :theme-id="themePackId" decorative size="20" /></span>
+                  <span class="nav-text">{{ item.label }}</span>
+                </div>
+                <span
+                  class="nav-arrow"
+                  :class="{ expanded: isHomeMenuExpanded }"
+                  @click.stop="toggleHomeMenu"
+                ><AdaptiveThemeIcon name="chevron-right" :theme-id="themePackId" decorative size="14" /></span>
+              </div>
+              <ul class="nav-submenu" :class="{ expanded: isHomeMenuExpanded }">
+                <li v-for="child in item.children" :key="child.id" class="nav-submenu-item">
+                  <div
+                    class="nav-item nav-item-child"
+                    :class="{ active: child.isActive }"
+                    @click="child.onClick"
+                  >
+                    <span class="nav-icon"><AdaptiveThemeIcon :name="child.icon" :theme-id="themePackId" decorative size="20" /></span>
+                    <span class="nav-text">{{ child.label }}</span>
+                  </div>
+                </li>
+              </ul>
+            </li>
+            <!-- 批量导入一级入口（特殊处理：打开对话框而非路由跳转） -->
+            <li v-else-if="item.action === 'batch-import'" class="nav-item-wrapper">
+              <div class="nav-item" @click="openSidebarBatchImport">
+                <span class="nav-icon nav-icon-import"><AdaptiveThemeIcon name="import" :theme-id="themePackId" decorative size="20" /></span>
+                <span class="nav-text">{{ item.label }}</span>
               </div>
             </li>
-          </ul>
-        </li>
-        
-        <!-- 搜索（一级菜单） -->
-        <li 
-          class="nav-item-wrapper"
-          :class="{ active: $route.name === 'search' }"
-        >
-          <div 
-            class="nav-item"
-            :class="{ active: $route.name === 'search' }"
-            @click="navigateTo('search')"
-          >
-            <span class="nav-icon">{{ viewConfig.search?.icon || '🔍' }}</span>
-            <span class="nav-text">{{ $t('views.search.name') }}</span>
-          </div>
-        </li>
-
-        <!-- 本地存档（一级菜单） -->
-        <li 
-          class="nav-item-wrapper"
-          :class="{ active: $route.name === 'database' }"
-        >
-          <div 
-            class="nav-item"
-            :class="{ active: $route.name === 'database' }"
-            @click="navigateTo('database')"
-          >
-            <span class="nav-icon">{{ viewConfig.database?.icon || '🗄️' }}</span>
-            <span class="nav-text">{{ $t('views.database.name') }}</span>
-          </div>
-        </li>
-
-        <!-- 本地刮削库（一级菜单） -->
-        <li 
-          class="nav-item-wrapper"
-          :class="{ active: $route.name === 'scraper-library' }"
-        >
-          <div 
-            class="nav-item"
-            :class="{ active: $route.name === 'scraper-library' }"
-            @click="navigateTo('scraper-library')"
-          >
-            <span class="nav-icon">{{ viewConfig['scraper-library']?.icon || '📚' }}</span>
-            <span class="nav-text">{{ $t('views.scraper-library.name') }}</span>
-          </div>
-        </li>
-
-        <!-- 资源视图（一级菜单） -->
-        <li 
-          class="nav-item-wrapper"
-          :class="{ active: $route.name === 'resource-view' }"
-        >
-          <div 
-            class="nav-item"
-            :class="{ active: $route.name === 'resource-view' }"
-            @click="navigateTo('resource-view')"
-          >
-            <span class="nav-icon">{{ viewConfig['resource-view']?.icon || '📊' }}</span>
-            <span class="nav-text">{{ $t('views.resource-view.name') }}</span>
-          </div>
-        </li>
-        
+            <!-- 普通导航项 -->
+            <li v-else class="nav-item-wrapper">
+              <div
+                class="nav-item"
+                :class="{ active: item.isActive }"
+                @click="navigateTo(item.id)"
+              >
+                <span class="nav-icon"><AdaptiveThemeIcon :name="item.icon" :theme-id="themePackId" decorative size="20" /></span>
+                <span class="nav-text">{{ item.label }}</span>
+              </div>
+            </li>
+          </template>
+        </template>
         <!-- 插件注册的导航项 -->
-        <li 
-          v-for="navItem in pluginNavigationItems" 
+        <li
+          v-for="navItem in pluginNavigationItems"
           :key="navItem.id"
           class="nav-item-wrapper"
         >
-          <div 
+          <div
             class="nav-item"
             @click="handlePluginNavigation(navItem)"
           >
-            <span class="nav-icon">{{ navItem.icon }}</span>
+            <span class="nav-icon"><AdaptiveThemeIcon :name="navItem.icon" :theme-id="themePackId" decorative size="20" /></span>
             <span class="nav-text">{{ navItem.name }}</span>
           </div>
         </li>
       </ul>
 
-      <!-- 底部按钮 -->
+      <!-- 底部按钮（第21阶段 Round 3：精简为用户 + 设置两项） -->
       <div class="nav-footer">
-        <div v-for="viewId in footerViews" :key="viewId" 
-          :class="['nav-item', `${viewId}-item`, { active: $route.name === viewId }]" 
-          @click="navigateTo(viewId)">
-          <span class="nav-icon">{{ viewConfig[viewId]?.icon || '' }}</span>
-          <span class="nav-text">{{ $t('views.' + viewId + '.name') }}</span>
+        <div
+          v-for="item in footerNavItems"
+          :key="item.id"
+          :class="['nav-item', { active: item.isActive }]"
+          @click="navigateTo(item.id)"
+        >
+          <span class="nav-icon"><AdaptiveThemeIcon :name="item.icon" :theme-id="themePackId" decorative size="20" /></span>
+          <span class="nav-text">{{ item.label }}</span>
         </div>
+        <p class="version">v{{ version }}</p>
       </div>
     </nav>
 
     <!-- 侧边栏拖拽条 - 只在显示侧边栏时出现 -->
     <div
-      v-show="!isLoading && activeTabIsHome"
+      v-if="!isFolderWindow"
+      v-show="!isLoading && activeTabIsHome && shell.state.sidebarVisible"
       class="sidebar-resizer"
-      :style="{ left: sidebarWidth + 'px' }"
-      @mousedown.prevent="startSidebarResize"
+      :style="{ left: shell.state.sidebarWidth + 'px' }"
+      @mousedown.prevent="shell.startSidebarResize"
     />
 
-    <!-- 主内容区域 -->
-    <main class="main-content" :class="{ 'with-tabs': hasTabs && !activeTabIsHome }" :style="mainContentStyle" v-show="!isLoading">
+    <!-- 主内容区域（tabindex=-1：作为批量导入弹窗关闭后原入口失效时的安全焦点回退区） -->
+    <main class="main-content" tabindex="-1" :class="{ 'with-tabs': hasTabs && !activeTabIsHome }" :style="mainContentStyle" v-show="!isLoading">
 
       <!-- 主页内容 - 只在活动标签页是主页时显示 -->
       <template v-if="activeTabIsHome">
-        <!-- 标题和简介 -->
-        <header class="content-header">
+        <!-- 标题和简介（Round 4A 视觉修复：home/search 由页面组件自渲染 AppPageHeader，此处不再重复） -->
+        <header v-if="!currentViewOwnsHeader" class="content-header">
           <h2>{{ getCurrentViewTitle() }}</h2>
           <p>{{ getCurrentViewDescription() }}</p>
         </header>
 
-        <div class="content-body" :class="{ 'with-filter': showFilterSidebar }">
-          <!-- 筛选器侧边栏 - 只在需要筛选的页面显示 -->
-          <div v-if="showFilterSidebar" class="filter-sidebar-container">
-            <FilterSidebar 
-              :filters="currentFilterData.filters" 
-              :isLoading="isFilterSidebarLoading"
-              @filter-select="onFilterSelect"
-              @filter-exclude="onFilterExclude" 
-              @filter-clear="onFilterClear" 
-            />
-          </div>
+        <div class="content-body">
+          <!-- Round 4C：筛选器侧边栏已内迁至 GenericResourceView 的个人媒体库左辅助区，
+               此处不再由 App.vue 渲染，避免双筛选栏。 -->
 
           <!-- 页面内容区域 -->
           <div class="page-content" :class="{ 'has-background': backgroundImageUrl }" :style="pageContentStyle">
@@ -192,7 +163,7 @@
           <div v-if="pluginView.visible" class="plugin-view-container">
             <div class="plugin-view-header">
               <h3>{{ pluginView.title }}</h3>
-              <button class="plugin-view-close" @click="closePluginView">✕</button>
+              <button class="plugin-view-close" @click="closePluginView" aria-label="close"><AppIcon name="close" decorative size="14" /></button>
             </div>
             <div class="plugin-view-body" ref="pluginViewBody" v-html="pluginView.content"></div>
           </div>
@@ -218,11 +189,15 @@
     <!-- 全局 Alert 组件 -->
     <fun-alert ref="alert" />
 
-    <!-- 全局 Confirm 组件 -->
-    <fun-confirm-dialog ref="confirm" default-cancel="true" />
+    <!-- 全局插盘对话框（第5阶段） -->
+    <InsertDriveDialog ref="insertDriveDialog" @rebind-requested="onRebindRequested" />
 
-    <!-- 启动时版本更新弹窗（显示全部更新内容 + 开发者配置的注意事项） -->
+    <!-- 全局 Confirm 组件 -->
+    <fun-confirm-dialog ref="confirm" :default-cancel="true" />
+
+    <!-- 启动时版本更新弹窗（显示全部更新内容 + 开发者配置的注意事项），文件夹窗口不显示 -->
     <FunModal
+      v-if="!isFolderWindow"
       v-model="showVersionModal"
       :title="$t('versionModal.title')"
       :max-width="'560px'"
@@ -239,41 +214,118 @@
         <button type="button" class="btn-confirm" @click="onVersionModalClose">{{ $t('versionModal.gotIt') }}</button>
       </template>
     </FunModal>
+
+    <!-- 第21阶段 Round 3：唯一全局批量导入对话框（coordinator 驱动，单实例） -->
+    <!-- 全局入口（侧边栏/首页）：先选择目标资源页 -->
+    <div
+      v-if="batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'"
+      class="batch-import-overlay"
+      @mousedown="batchImportCoordinator.close()"
+    >
+      <div
+        ref="batchImportTargetDialog"
+        class="batch-import-content"
+        tabindex="-1"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="$t('nav.batchImport')"
+        @mousedown.stop
+      >
+        <div class="batch-import__header">
+          <h3 class="batch-import__title">{{ $t('nav.batchImport') }}</h3>
+          <button class="batch-import__close-btn" @click="batchImportCoordinator.close()" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="16" /></button>
+        </div>
+        <div class="batch-import__body" style="padding:1.5rem">
+          <p style="margin:0 0 1rem 0;color:var(--text-secondary,#666)">{{ $t('common.batchImport.selectTargetPage') }}</p>
+          <div class="target-page-list">
+            <div
+              v-for="page in batchImportCoordinator.state.availablePages"
+              :key="page.id"
+              class="target-page-item"
+              role="button"
+              tabindex="0"
+              @click="onTargetPageClick(page)"
+              @keydown.enter.self="onTargetPageClick(page)"
+              @keydown.space.self.prevent="onTargetPageClick(page)"
+            >
+              <span class="target-page-icon"><AppIcon :name="page.icon" decorative size="18" /></span>
+              <span class="target-page-name">{{ page.name }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- 所有入口共用同一个 BatchImportDialog（扫描/候选/导入/摘要阶段） -->
+    <BatchImportDialog
+      v-if="batchImportCoordinator.state.phase !== 'idle' && batchImportCoordinator.state.phase !== 'selecting-target'"
+      ref="sharedBatchImportDialog"
+      :visible="batchImportCoordinator.state.visible"
+      :candidates="batchImportCoordinator.state.candidates"
+      :root-path="batchImportCoordinator.state.rootPath"
+      :loading="batchImportCoordinator.state.loading"
+      :show-summary="batchImportCoordinator.state.showSummary"
+      :summary="batchImportCoordinator.state.summary"
+      :target-folder-context="batchImportCoordinator.state.targetFolderContext"
+      :mg-page-id="batchImportCoordinator.state.mgPageId"
+      @close="batchImportCoordinator.close()"
+      @confirm="onSharedBatchImportConfirm"
+    />
   </div>
 </template>
 
 <script lang="ts">
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
+import InsertDriveDialog from './components/InsertDriveDialog.vue'
 import FilterSidebar from './components/FilterSidebar.vue'
 import TabBar from './components/TabBar.vue'
 import FunLoading from './fun-ui/feedback/Loading/FunLoading.vue'
 import FunModal from './fun-ui/feedback/Modal/FunModal.vue'
 import ChangelogEntryCard from './components/ChangelogEntryCard.vue'
+import BatchImportDialog from './components/BatchImportDialog.vue'
+import AppIcon from './components/common/AppIcon.vue'
+import AdaptiveThemeIcon from './components/theme-icons/AdaptiveThemeIcon.vue'
+import { resolveIconKey } from './utils/iconRegistry'
+import { themePackForAppearance, resolveThemeAppMark, themeAssetToUrl } from './utils/themeRuntime'
+import { useBatchImportCoordinator } from './composables/useBatchImportCoordinator'
+import { useNavigation } from './composables/useNavigation'
+import { useAppShell } from './composables/useAppShell'
+import { useBackgroundTasks } from './composables/useBackgroundTasks'
+import { useAppUsageTracking } from './composables/useAppUsageTracking'
 import { changelogEntries } from './data/changelog'
 import { updateDynamicRoutes } from './router/index'
 
 
 import notificationService from './utils/NotificationService.ts'
+import appearanceManager from './composables/useAppearance.ts'
 import alertService from './utils/AlertService.ts'
 import confirmService from './utils/ConfirmService.ts'
 
 import saveManager from './utils/SaveManager.ts'
+import { registerInsertDriveDialog, unregisterInsertDriveDialog } from './services/dialogRegistry'
+import { getInsertDriveDialogCoordinator } from './services/InsertDriveDialogCoordinator'
+import { handleRebindRequested } from './utils/rebindStorageHandler'
 // ✨ 使用新的配置管理器（基于配置文件，无需存档）
 import pageConfigManager from './utils/PageConfigManager.ts'
+import { decorateResourcePages, visibleCustomCategories, loadRegistryCategories, subscribeCategoriesChanged } from './composables/useCategoryRegistryOverlay'
 import pluginManager from './utils/PluginManager.ts'
 import pluginNavigationManager from './utils/PluginNavigationManager.ts'
-import { unlockAchievement } from './pages/user/AchievementView.vue'
+import { unlockAchievement } from './utils/achievementUtils'
+import { activateFocusTrap, isolateBackground, getFocusableElements } from './utils/modalFocus'
 
 
 export default {
   name: 'App',
   components: {
     GlobalAudioPlayer,
+    InsertDriveDialog,
     FilterSidebar,
     TabBar,
     FunLoading,
     FunModal,
-    ChangelogEntryCard
+    ChangelogEntryCard,
+    BatchImportDialog,
+    AppIcon,
+    AdaptiveThemeIcon
   },
   data() {
     return {
@@ -284,23 +336,13 @@ export default {
       changelogEntries, // 全部更新记录（来自 data/changelog）
       isInitialized: false, // 存档系统是否已初始化
       isLogoClicked: false, // logo 是否被点击过
+      themeAppMarkFailed: false, // 主题 App mark 加载失败（回退既有产品标识）
       // 筛选器相关数据
       showFilterSidebar: false,
       isFilterSidebarLoading: false,
       currentFilterData: {
         filters: []
       },
-      // 全局游戏运行状态管理
-      runningGames: new Map(), // 存储正在运行的游戏信息 {gameId: {id, pid, windowTitles: string[], gameName, startTime}}
-      statusCheckInterval: null, // 定期检查运行状态的定时器
-      playtimeUpdateInterval: null, // 定期更新游戏时长的定时器（每1秒）
-      playtimeSaveInterval: null, // 定期保存游戏时长的定时器（每1分钟）
-      // 保存队列管理
-      saveQueue: [], // 保存任务队列
-      isProcessingSaveQueue: false, // 是否正在处理保存队列
-      // 应用使用时长跟踪
-      appSessionStartTime: null, // 应用会话开始时间
-      appUsageTimer: null, // 应用使用时长定时器
       // 文件丢失检测控制
       hasCheckedFileLoss: false, // 是否已经检测过文件丢失（应用启动时检测一次）
       // WinRAR 检测相关
@@ -315,10 +357,6 @@ export default {
       appZoomHintPercent: 100,
       appZoomHintTimer: null,
       removeAppZoomChanged: null,
-      // 自动备份相关
-      autoBackupInterval: 0, // 自动备份时间间隔（分钟），0表示禁用
-      autoBackupTimer: null, // 自动备份定时器
-      lastBackupTime: null, // 上次备份时间
       // 个性化设置
       customAppTitle: '', // 自定义软件标题
       customAppSubtitle: '', // 自定义软件副标题
@@ -339,98 +377,126 @@ export default {
         onMount: null as ((container: HTMLElement) => void) | null
       },
       viewConfig: {
-        // 固定页面
+        // 固定页面（icon 为规范图标键，渲染前一律经 resolveIconKey）
         home: {
           name: '主页',
-          icon: '🏠',
+          icon: 'home',
           description: '欢迎页面，快速访问各个功能模块'
         },
         search: {
           name: '搜索',
-          icon: '🔍',
+          icon: 'search',
           description: '在所有资源中搜索内容'
         },
         debug: {
           name: 'Debug',
-          icon: '🐛',
+          icon: '',
           description: '用于各种调试和测试'
         },
         database: {
           name: '本地存档',
-          icon: '🗄️',
+          icon: 'database',
           description: '展示存档的数据'
-        },
-        'scraper-library': {
-          name: '本地刮削库',
-          icon: '📚',
-          description: '本地刮削库（暂未开放）'
-        },
-        workshop: {
-          name: '创意工坊',
-          icon: '🎨',
-          description: '分享和发现社区创作内容'
         },
         users: {
           name: '用户',
-          icon: '👤',
+          icon: 'user',
           description: '记录您的个人数据已经本软件的各种数据'
         },
         messages: {
           name: '信息中心',
-          icon: '📢',
+          icon: 'messages',
           description: '查看系统通知和操作历史'
         },
         help: {
           name: '帮助',
-          icon: '❓',
+          icon: 'help',
           description: '了解应用功能和使用方法'
         },
         changelog: {
           name: '更新记录',
-          icon: '📋',
+          icon: 'changelog',
           description: '版本更新与功能变更记录'
-        },
-        sponsor: {
-          name: '赞助产品',
-          icon: '❤️',
-          description: '支持项目持续开发'
         },
         settings: {
           name: '设置',
-          icon: '⚙️',
+          icon: 'settings',
           description: '管理应用设置和偏好'
         },
         // 合集页面（暂时注释）
         collections: {
           name: '合集',
-          icon: '🗂️',
+          icon: '',
           description: '管理你的合集'
+        },
+        recent: {
+          name: '最近浏览',
+          icon: 'recent',
+          description: '查看最近浏览的内容'
         },
         'resource-view': {
           name: '资源视图',
-          icon: '📊',
+          icon: 'resource-view',
           description: '资源视图页面'
+        },
+        favorites: {
+          name: '收藏中心',
+          icon: 'favorites',
+          description: '跨类型收藏中心'
+        },
+        'category-center': {
+          name: '分类中心',
+          icon: 'category-center',
+          description: '管理系统分类与自定义分类'
         }
       },
       navItems: [],
       // 标签页相关
       hasTabs: false, // 是否有标签页（不包括主页标签）
       activeTabIsHome: true, // 当前活动标签页是否是主页
-      // 侧边栏可拖拽宽度
-      sidebarWidth: 280,
-      isSidebarResizing: false,
-      sidebarResizeStartX: 0,
-      sidebarResizeStartWidth: 0
+      // Phase 14: 分类注册表 overlay（null = 未加载/失败，回退 pageConfig 原样）
+      registryCategories: null as any,
+      unsubCategoriesChanged: null as (() => void) | null,
+      registryReloadTimer: null as ReturnType<typeof setTimeout> | null,
+      // 第21阶段 Round 3：唯一批量导入协调器（侧边栏/首页/资源页三入口复用）
+      batchImportCoordinator: useBatchImportCoordinator(),
+      // 稳定引用的事件处理器（用于 removeEventListener）
+      _homeOpenBatchImportHandler: null as ((() => void) | null),
+      _appearanceChangedHandler: null as (((event: CustomEvent) => void) | null),
+      // Fix1：批量导入目标分类选择对话框的焦点与 ESC 处理
+      _batchImportPrevFocus: null as HTMLElement | null,
+      // Fix3：ESC 处理器必须接收 KeyboardEvent，只对真正的 Escape 键关闭弹窗
+      _batchImportEscHandler: null as ((event: KeyboardEvent) => void) | null,
+      // Fix2：模态焦点约束 —— 焦点循环 + 背景隔离的组合清理函数与 phase watcher 句柄
+      _batchImportModalCleanup: null as (() => void) | null,
+      _batchImportPhaseWatcherStop: null as (() => void) | null,
+      // 第23阶段 B2：窗口级 IPC/事件监听稳定引用（用于卸载时精确对称清理）
+      _pluginShowCustomViewHandler: null as ((event: CustomEvent) => void) | null,
+      _customAppTitleChangedHandler: null as ((event: CustomEvent) => void) | null,
+      _customAppSubtitleChangedHandler: null as ((event: CustomEvent) => void) | null,
+      _backgroundImageChangedHandler: null as ((event: CustomEvent) => void) | null,
+      _safetyKeyChangedHandler: null as ((event: CustomEvent) => void) | null,
+      _customPagesUpdatedHandler: null as (() => void) | null,
+      _safetyKeyTriggeredUnsubscribe: null as (() => void) | null
     }
   },
   computed: {
-    sidebarStyle(): Record<string, string> {
-      if (this.isLoading || !this.activeTabIsHome) return {}
-      return { width: this.sidebarWidth + 'px', minWidth: this.sidebarWidth + 'px' }
+    isFolderWindow(): boolean {
+      return (this.$route.meta as any)?.isFolderWindow === true
     },
+    // Round 22C3：派生样式唯一实现位于 useAppShell；此处仅薄适配（不复制状态/规则）
+    sidebarStyle(): Record<string, string> {
+      return this.shell.sidebarStyle({ isLoading: this.isLoading, activeTabIsHome: this.activeTabIsHome })
+    },
+    sidebarToggleStyle(): Record<string, string> {
+      return this.shell.sidebarToggleStyle()
+    },
+    themePackId() {
+      return themePackForAppearance(this.theme)
+    },
+    // Round 22C3：mainContentStyle 唯一实现位于 useAppShell；此处仅薄适配
     mainContentStyle(): Record<string, string> {
-      if (!this.activeTabIsHome) return {}
-      return { marginLeft: this.sidebarWidth + 'px' }
+      return this.shell.mainContentStyle(this.activeTabIsHome)
     },
     currentPageConfig() {
       // 从路由 meta 中获取页面配置
@@ -441,26 +507,144 @@ export default {
       // 兼容旧逻辑：从 pages 中查找
       return this.pages.find(p => p.id === route.name && !p.isHidden)
     },
+    // 第21阶段 Round 4A/4B：页头所有权
+    // 已迁移到页面组件自渲染 AppPageHeader 的固定页面（Round 4A：home/search；
+    // Round 4B：favorites/category-center/recent/database/resource-view/category-detail；
+    // Round 4C：settings 与动态资源页（GenericResourceView 自渲染 AppPageHeader）），
+    // App.vue 不再渲染全局 content-header，避免双页头。
+    // 其余尚未迁移页面（messages/help/changelog/users/...）继续由 App.vue 的全局 content-header 提供标题。
+    // 只对精确命中的已迁移页面返回 true，不做模糊字符串匹配；动态资源页经 currentPageConfig 命中。
+    currentViewOwnsHeader(): boolean {
+      const name = this.$route.name
+      return (
+        name === 'home' ||
+        name === 'search' ||
+        name === 'favorites' ||
+        name === 'category-center' ||
+        name === 'recent' ||
+        name === 'database' ||
+        name === 'resource-view' ||
+        name === 'category-detail' ||
+        // Round 4C：设置页 + 动态资源页（route meta 带 pageConfig）
+        name === 'settings' ||
+        !!this.currentPageConfig
+      )
+    },
     // 主导航页面ID列表（一级菜单）
     mainNavViewIds() {
-      // 主页、搜索、本地存档、本地刮削库是一级菜单，资源页面是主页的子菜单
-      return ['home', 'search', 'database', 'scraper-library', 'resource-view']
+      // Round 5B-Fix 3：移除已删除的独立刮削库入口
+      return ['home', 'search', 'database', 'resource-view']
     },
     // 资源页面列表（主页的子菜单）
+    // Phase 14: 注册表 overlay 只读投影——displayName/icon/isHidden/sortOrder 以注册表为准，
+    // 路由跳转仍用稳定 pageId；registryCategories 为 null（加载失败）时回退 pageConfig 原样
     resourcePages() {
-      return this.pages.filter(p => !p.isHidden)
+      const base = this.pages.filter(p => !p.isHidden)
+      return decorateResourcePages(base, this.registryCategories)
+    },
+    // Phase 14（裁决 D1）：可见自定义分类导航项
+    customCategoryNavItems() {
+      return visibleCustomCategories(this.registryCategories)
     },
     // 检查当前是否在资源页面（用于高亮主页）
     isResourcePageActive() {
       return this.resourcePages.some(page => this.$route.name === page.id)
     },
-    // 底部导航页面ID列表
-    footerViews() {
-      return ['workshop', 'users', 'messages', 'help', 'changelog', 'sponsor', 'settings']
+    // 底部导航页面ID列表（第21阶段 Round 3：精简为用户 + 设置两项；Round 2A：图标经受信注册表解析）
+    footerNavItems() {
+      return [
+        {
+          id: 'users',
+          label: this.$t('views.users.name'),
+          icon: resolveIconKey(this.viewConfig.users?.icon || ''),
+          isActive: this.$route.name === 'users'
+        },
+        {
+          id: 'settings',
+          label: this.$t('views.settings.name'),
+          icon: resolveIconKey(this.viewConfig.settings?.icon || ''),
+          isActive: this.$route.name === 'settings'
+        }
+      ]
     },
-    // 根据点击状态返回对应的 logo 图标
+    // 第21阶段 Round 5B-Fix 3：赞助 / 创意工坊 / 独立刮削库已整体移除（路由与页面一并删除）
+    hiddenNavViewIds() {
+      return []
+    },
+    // 第21阶段 Round 3：navGroups 结构化导航（单一事实来源）
+    // Round 2A：所有配置图标先经 resolveIconKey 解析为受信图标键（未知值回退 placeholder）
+    navGroups() {
+      const t = (key: string) => this.$t(key)
+      const vc = this.viewConfig
+      const route = this.$route
+      const groups: any[] = []
+
+      // 分组 A：资源
+      const resourceItems: any[] = [
+        {
+          id: 'home',
+          label: t('views.home.name'),
+          icon: resolveIconKey(vc.home?.icon || ''),
+          isActive: route.name === 'home' || this.isResourcePageActive,
+          children: [
+            ...this.resourcePages.map((p: any) => ({
+              id: p.id,
+              label: p.name,
+              icon: resolveIconKey(p.icon),
+              isActive: route.name === p.id,
+              onClick: () => this.navigateTo(p.id)
+            })),
+            ...this.customCategoryNavItems.map((c: any) => ({
+              id: 'custom-cat-' + c.categoryId,
+              label: c.name,
+              icon: resolveIconKey(c.icon),
+              isActive: route.name === 'category-detail' && route.params.categoryId === c.categoryId,
+              onClick: () => this.navigateToCustomCategory(c.categoryId)
+            }))
+          ]
+        },
+        {
+          id: 'batch-import',
+          label: t('nav.batchImport'),
+          icon: 'import',
+          action: 'batch-import',
+          isActive: false
+        }
+      ]
+      groups.push({ key: 'resources', title: t('nav.sections.resources'), items: resourceItems })
+
+      // 分组 B：管理
+      const managementItems: any[] = [
+        { id: 'search', label: t('views.search.name'), icon: resolveIconKey(vc.search?.icon || ''), isActive: route.name === 'search' },
+        { id: 'favorites', label: t('views.favorites.name'), icon: resolveIconKey(vc.favorites?.icon || ''), isActive: route.name === 'favorites' },
+        { id: 'category-center', label: t('views.category-center.name'), icon: resolveIconKey(vc['category-center']?.icon || ''), isActive: route.name === 'category-center' },
+        { id: 'resource-view', label: t('views.resource-view.name'), icon: resolveIconKey(vc['resource-view']?.icon || ''), isActive: route.name === 'resource-view' },
+        { id: 'recent', label: t('views.recent.name'), icon: resolveIconKey(vc.recent?.icon || ''), isActive: route.name === 'recent' },
+        { id: 'database', label: t('views.database.name'), icon: resolveIconKey(vc.database?.icon || ''), isActive: route.name === 'database' }
+      ]
+      groups.push({ key: 'management', title: t('nav.sections.management'), items: managementItems })
+
+      // 分组 C：系统
+      const systemItems: any[] = [
+        { id: 'messages', label: t('views.messages.name'), icon: resolveIconKey(vc.messages?.icon || ''), isActive: route.name === 'messages' },
+        { id: 'help', label: t('views.help.name'), icon: resolveIconKey(vc.help?.icon || ''), isActive: route.name === 'help' },
+        { id: 'changelog', label: t('views.changelog.name'), icon: resolveIconKey(vc.changelog?.icon || ''), isActive: route.name === 'changelog' }
+      ]
+      groups.push({ key: 'system', title: t('nav.sections.system'), items: systemItems })
+
+      return groups
+    },
+    // Round 5B：当前主题包可信 App mark URL（经冻结索引 + 白名单解析，失败 → ''）
+    themeAppMarkUrl(): string {
+      if (this.themeAppMarkFailed) return ''
+      const path = resolveThemeAppMark(this.theme)
+      if (!path) return ''
+      return themeAssetToUrl(path) || ''
+    },
+    // 产品标识：优先当前主题 App mark；解析失败/加载失败回退既有品牌标识
     logoIcon() {
-      return this.isLogoClicked ? './hide-icon.png' : './butter-icon.png'
+      if (this.isLogoClicked) return './hide-icon.png'
+      return this.themeAppMarkUrl || './butter-icon.png'
     },
     // 页面内容区域的样式（包含背景图片）
     pageContentStyle() {
@@ -472,30 +656,11 @@ export default {
     },
   },
   methods: {
-    startSidebarResize(e: MouseEvent) {
-      this.isSidebarResizing = true
-      this.sidebarResizeStartX = e.clientX
-      this.sidebarResizeStartWidth = this.sidebarWidth
-      document.addEventListener('mousemove', this.onSidebarResizeMove)
-      document.addEventListener('mouseup', this.onSidebarResizeEnd)
-      document.body.style.cursor = 'col-resize'
-      document.body.style.userSelect = 'none'
-    },
-    onSidebarResizeMove(e: MouseEvent) {
-      if (!this.isSidebarResizing) return
-      const delta = e.clientX - this.sidebarResizeStartX
-      let w = this.sidebarResizeStartWidth + delta
-      w = Math.max(100, Math.min(480, w))
-      this.sidebarWidth = w
-      this.sidebarResizeStartX = e.clientX
-      this.sidebarResizeStartWidth = w
-    },
-    onSidebarResizeEnd() {
-      this.isSidebarResizing = false
-      document.removeEventListener('mousemove', this.onSidebarResizeMove)
-      document.removeEventListener('mouseup', this.onSidebarResizeEnd)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
+    // Round 5B：主题 App mark 资源加载失败 → 标记回退既有产品标识（不隐藏应用名称/导航）
+    onLogoError() {
+      if (this.themeAppMarkUrl) {
+        this.themeAppMarkFailed = true
+      }
     },
     // 点击 logo 的处理方法
     onLogoClick() {
@@ -622,7 +787,7 @@ export default {
         this.navItems = this.mainNavViewIds.map(viewId => ({
           id: viewId,
           name: this.viewConfig[viewId]?.name || viewId,
-          icon: this.viewConfig[viewId]?.icon || '📄',
+          icon: this.viewConfig[viewId]?.icon || '',
           description: this.viewConfig[viewId]?.description || ''
         }))
 
@@ -646,15 +811,24 @@ export default {
       }
     },
     
-    navigateTo(viewId: string) {
-      this.$router.push({ name: viewId }).catch(err => {
-        // 忽略重复导航错误
-        if (err.name !== 'NavigationDuplicated') {
-          console.error('导航失败:', err)
-          // 如果路由不存在，跳转到主页
-          this.$router.push({ name: 'home' })
-        }
+    // Phase 14: 自定义分类导航（带参数路由，不经 navigateTo）；唯一实现位于 useNavigation
+    navigateToCustomCategory(categoryId: string) {
+      return this.navigation.navigateToCustomCategory(categoryId)
+    },
+    // Phase 14: 加载注册表 overlay 并订阅广播（300ms 防抖）
+    async initCategoryRegistryOverlay() {
+      this.registryCategories = await loadRegistryCategories()
+      this.unsubCategoriesChanged = subscribeCategoriesChanged(() => {
+        if (this.registryReloadTimer) clearTimeout(this.registryReloadTimer)
+        this.registryReloadTimer = setTimeout(async () => {
+          this.registryReloadTimer = null
+          this.registryCategories = await loadRegistryCategories()
+        }, 300)
       })
+    },
+    // 导航唯一实现位于 useNavigation；此处仅保留薄适配供模板/coordinator 调用
+    navigateTo(viewId: string) {
+      return this.navigation.navigateTo(viewId)
     },
     // 处理插件导航项点击
     handlePluginNavigation(navItem: any) {
@@ -713,6 +887,78 @@ export default {
     toggleHomeMenu() {
       this.isHomeMenuExpanded = !this.isHomeMenuExpanded
     },
+    // Round 2A：图标统一经受信注册表解析（兼容旧调用方 / 外部插件）
+    filterNavIcon(icon: string): string { return resolveIconKey(icon) },
+    // Round 2A 修复：侧边栏与首页共用同一目标页构造 helper，禁止两份漂移逻辑。
+    // - 只包含真实存在且未隐藏的资源页面；
+    // - resourceTypes 一律取权威 PageConfig.type（PageConfig 无 resourceTypes 字段，
+    //   不信任显示层/自定义分类伪造的字段）；
+    // - name/icon 沿用显示层（用户侧栏看到的名称与图标，图标经 resolveIconKey/AppIcon 处理）。
+    buildBatchImportTargetPages(): Array<{ id: string; name: string; icon: string; resourceTypes: string[] }> {
+      const configById = new Map<string, any>()
+      for (const pc of this.pages) {
+        if (!pc.isHidden) configById.set(pc.id, pc)
+      }
+      return this.resourcePages
+        .filter((p: any) => configById.has(p.id))
+        .map((p: any) => {
+          const pc = configById.get(p.id)
+          return {
+            id: pc.id,
+            name: p.name,
+            icon: p.icon,
+            resourceTypes: [pc.type],
+          }
+        })
+    },
+    // 第21阶段 Round 3 v4：侧边栏入口 → coordinator 打开目标选择
+    openSidebarBatchImport() {
+      this.batchImportCoordinator.openFromGlobal(this.buildBatchImportTargetPages())
+    },
+    // 全局入口选中目标页 → 先导航，coordinator 等待 context 注册后再扫描
+    onTargetPageClick(page: { id: string; name: string; resourceTypes: string[] }) {
+      this.batchImportCoordinator.onTargetPageSelected({
+        pageId: page.id,
+        navigateTo: (id: string) => this.navigateTo(id),
+      })
+    },
+    // 共享对话框确认 → delegate 到 coordinator
+    onSharedBatchImportConfirm(selectedCandidates: any[], commonTags: string[]) {
+      this.batchImportCoordinator.confirm(selectedCandidates, commonTags)
+    },
+    // Fix2：激活目标分类选择器的焦点循环与背景隔离，返回组合清理函数（幂等）
+    _setupBatchImportModal(el: HTMLElement): () => void {
+      const teardownTrap = activateFocusTrap({ container: el, initialFocus: el })
+      const teardownIsolation = isolateBackground({ modalElement: el })
+      let done = false
+      return () => {
+        if (done) return
+        done = true
+        teardownTrap()
+        teardownIsolation()
+      }
+    },
+    // Fix2：停用焦点循环、恢复背景状态并恢复焦点（幂等；ESC/遮罩/关闭/选择目标/卸载共用）
+    _teardownBatchImportModal() {
+      if (this._batchImportModalCleanup) {
+        this._batchImportModalCleanup()
+        this._batchImportModalCleanup = null
+      }
+      const previous = this._batchImportPrevFocus
+      this._batchImportPrevFocus = null
+      if (previous && previous.isConnected) {
+        try { previous.focus(); return } catch (_) { /* 忽略 */ }
+      }
+      // 原入口已被销毁或不可聚焦 → 安全回退到应用主区域
+      const main = document.querySelector<HTMLElement>('.main-content')
+      if (main && main.isConnected) {
+        try {
+          const first = getFocusableElements(main)[0]
+          if (first) first.focus()
+          else main.focus()
+        } catch (_) { /* 忽略 */ }
+      }
+    },
     // switchView(viewId: string) {
     //   // 兼容旧代码，重定向到 navigateTo
     //   this.navigateTo(viewId)
@@ -747,349 +993,6 @@ export default {
       window.dispatchEvent(new CustomEvent('filter-clear', {
         detail: filterKey
       }))
-    },
-    // 全局游戏运行状态管理方法
-    addRunningGame(gameInfo) {
-      // gameInfo: { id: string, pid: number, windowTitles?: string[], gameName?: string }
-      const runtimeGameData = {
-        id: gameInfo.id,
-        pid: gameInfo.pid,
-        windowTitles: gameInfo.windowTitles || [],
-        gameName: gameInfo.gameName || null,
-        startTime: Date.now()
-      }
-      this.runningGames.set(gameInfo.id, runtimeGameData)
-      console.log('全局添加运行游戏:', runtimeGameData, '当前运行游戏:', Array.from(this.runningGames.keys()))
-    },
-    removeRunningGame(gameId) {
-      console.log(`[DEBUG] 🗑️ removeRunningGame 被调用，gameId: ${gameId}`)
-      const runtimeGameData = this.runningGames.get(gameId)
-      if (runtimeGameData) {
-        // 计算本次会话的游戏时长
-        const sessionDuration = Math.floor((Date.now() - runtimeGameData.startTime) / 1000) // 转换为秒
-        console.log(`[DEBUG] ⏱️ 游戏 ${gameId} 本次会话时长: ${sessionDuration} 秒`, '游戏信息:', runtimeGameData)
-        
-        // 通知游戏视图（GenericResourceView）更新游戏时长，游戏结束时需要保存
-        console.log(`[DEBUG] 💾 调用 updateGamePlayTime，gameId: ${gameId}, sessionDuration: ${sessionDuration}, shouldSave: true`)
-        this.updateGamePlayTime(gameId, sessionDuration, true)
-      } else {
-        console.log(`[DEBUG] ⚠️ removeRunningGame: 未找到 gameId ${gameId} 的运行数据`)
-      }
-      
-      this.runningGames.delete(gameId)
-      console.log(`[DEBUG] ✅ 已从 runningGames 中移除 gameId: ${gameId}，当前运行游戏:`, Array.from(this.runningGames.keys()))
-    },
-    isGameRunning(gameId) {
-      return this.runningGames.has(gameId)
-    },
-    // 获取当前游戏页视图（GenericResourceView，与 GameView 兼容的 games/saveGames 接口）
-    getGameView() {
-      if (this.$route?.name !== 'games') return null
-      const rv = this.$refs.routerView
-      return rv?.$refs?.innerView || null
-    },
-    // 更新游戏时长（只更新内存，不立即保存）
-    updateGamePlayTime(gameId, sessionDuration, shouldSave = false) {
-      const gameView = this.getGameView()
-      if (!gameView || !gameView.games) {
-        console.log('游戏视图不可用，无法更新游戏时长')
-        return
-      }
-      
-      const game = gameView.games.find(g => (g.id?.value ?? g.id) === gameId)
-      if (game) {
-        // 累加游戏时长（兼容 ResourceField：可能是 .value 或直接值）
-        const prev = (game.playTime?.value ?? game.playTime) || 0
-        const next = prev + sessionDuration
-        if (game.playTime && typeof game.playTime === 'object' && 'value' in game.playTime) {
-          game.playTime.value = next
-        } else {
-          game.playTime = next
-        }
-        
-        // 只有在 shouldSave 为 true 时才保存（游戏结束时）
-        if (shouldSave) {
-          this.saveGamesSafely(gameView)
-          const name = game.name?.value ?? game.name
-          console.log(`游戏 ${name} 总时长更新为: ${next} 秒 (本次增加: ${sessionDuration} 秒)，已保存`)
-        } else {
-          // console.log(`游戏 ${game.name} 总时长更新为: ${game.playTime} 秒 (本次增加: ${sessionDuration} 秒)，暂存内存`)
-        }
-      } else {
-        console.warn('未找到对应的游戏:', gameId)
-      }
-    },
-    // 安全保存游戏数据（使用队列机制，防止并发写入）
-    async saveGamesSafely(gameView) {
-      // 将保存任务添加到队列
-      return new Promise((resolve, reject) => {
-        const saveTask = {
-          gameView,
-          resolve,
-          reject,
-          timestamp: Date.now()
-        }
-        
-        this.saveQueue.push(saveTask)
-        console.log(`📝 保存任务已加入队列，当前队列长度: ${this.saveQueue.length}`)
-        
-        // 如果队列处理程序没有运行，启动它
-        if (!this.isProcessingSaveQueue) {
-          this.processSaveQueue()
-        }
-      })
-    },
-    // 处理保存队列（按顺序执行保存任务）
-    async processSaveQueue() {
-      if (this.isProcessingSaveQueue) {
-        return // 已经在处理中，避免重复启动
-      }
-      
-      this.isProcessingSaveQueue = true
-      console.log('🔄 开始处理保存队列')
-      
-      while (this.saveQueue.length > 0) {
-        const task = this.saveQueue.shift() // 从队列头部取出任务
-        
-        if (!task || !task.gameView) {
-          console.warn('⚠️ 无效的保存任务，跳过')
-          if (task && task.reject) {
-            task.reject(new Error('无效的保存任务'))
-          }
-          continue
-        }
-        
-        try {
-          console.log(`💾 执行保存任务 (队列剩余: ${this.saveQueue.length})`)
-          
-          if (typeof task.gameView.saveGames === 'function') {
-            await task.gameView.saveGames()
-            console.log('✅ 保存任务完成')
-            
-            if (task.resolve) {
-              task.resolve()
-            }
-          } else {
-            throw new Error('gameView.saveGames 方法不可用')
-          }
-        } catch (error) {
-          console.error('❌ 保存任务失败:', error)
-          
-          if (task.reject) {
-            task.reject(error)
-          }
-        }
-        
-        // 任务之间稍作延迟，避免过于频繁的写入
-        if (this.saveQueue.length > 0) {
-          await new Promise(resolve => setTimeout(resolve, 50))
-        }
-      }
-      
-      this.isProcessingSaveQueue = false
-      console.log('✅ 保存队列处理完成')
-    },
-    // 更新运行游戏的窗口标题列表
-    async updateRunningGamesWindowTitles() {
-      if (!window.electronAPI || !window.electronAPI.getAllWindowTitlesByPID) {
-        console.log('无法更新窗口标题：Electron API 不可用')
-        return
-      }
-      
-      const runningGamesToUpdate: Array<[string, any]> = Array.from(this.runningGames.entries())
-      
-      for (const [gameId, runtimeGameData] of runningGamesToUpdate) {
-        try {
-          // 获取进程的所有窗口标题
-          const result = await window.electronAPI.getAllWindowTitlesByPID(runtimeGameData.pid)
-          
-          if (result.success && result.windowTitles && result.windowTitles.length > 0) {
-            // 检查是否有新的窗口标题
-            const oldTitles = runtimeGameData.windowTitles || []
-            const newTitles = result.windowTitles.filter(title => title && title.trim())
-            
-            // 合并去重，保留所有窗口标题
-            const allTitles = [...new Set([...oldTitles, ...newTitles])]
-            
-            // 如果有新增的窗口标题，更新数据
-            if (allTitles.length !== oldTitles.length || 
-                allTitles.some(title => !oldTitles.includes(title))) {
-              runtimeGameData.windowTitles = allTitles
-              console.log(`✅ 更新游戏 ${runtimeGameData.gameName || gameId} 的窗口标题列表:`, allTitles)
-            }
-          }
-        } catch (error) {
-          console.warn(`更新游戏 ${runtimeGameData.gameName || gameId} 窗口标题失败:`, error.message)
-          // 出错时不影响其他游戏，继续处理
-        }
-      }
-    },
-    // 检查所有游戏的运行状态
-    async checkAllGamesRunningStatus() {
-      if (!window.electronAPI || !window.electronAPI.getAllWindowTitlesByPID) {
-        console.log('无法检查游戏运行状态：Electron API 不可用')
-        return
-      }
-      
-      const gameView = this.getGameView()
-      if (!gameView || !gameView.games) {
-        console.log('游戏视图不可用，跳过状态检查')
-        return
-      }
-      
-      console.log(`[DEBUG] 🔍 开始检查所有游戏的运行状态，当前运行游戏数量: ${this.runningGames.size}`)
-      const runningGamesToCheck: Array<[string, any]> = Array.from(this.runningGames.entries())
-      console.log(`[DEBUG] 📋 待检查的游戏列表:`, runningGamesToCheck.map(([id, data]) => ({ id, pid: data.pid, gameName: data.gameName })))
-      
-      for (const [gameId, runtimeGameData] of runningGamesToCheck) {
-        const game = gameView.games.find(g => (g.id?.value ?? g.id) === gameId)
-        if (!game) {
-          // 游戏不存在，从运行列表中移除
-          this.runningGames.delete(gameId)
-          console.log(`游戏 ${gameId} 不存在，从运行列表中移除`)
-          continue
-        }
-        
-        const gameName = game.name?.value ?? game.name
-        try {
-          // 通过 PID 检查游戏进程是否还在运行（尝试获取窗口标题，如果失败说明进程已结束）
-          console.log(`[DEBUG] 🔍 检查游戏 ${gameName} (ID: ${gameId}, PID: ${runtimeGameData.pid}) 的运行状态...`)
-          const result = await window.electronAPI.getAllWindowTitlesByPID(runtimeGameData.pid)
-          console.log(`[DEBUG] 📋 getAllWindowTitlesByPID 结果:`, { success: result.success, windowTitles: result.windowTitles, error: result.error })
-          
-          if (!result.success) {
-            // 无法获取窗口标题，可能是进程已结束
-            // 如果之前有窗口标题但现在获取不到，可能是进程结束了
-            console.log(`[DEBUG] ⚠️ 无法获取窗口标题，之前记录的窗口标题:`, runtimeGameData.windowTitles)
-            if (runtimeGameData.windowTitles && runtimeGameData.windowTitles.length > 0) {
-              // 之前有窗口，现在获取不到，可能是进程结束了
-              console.log(`[DEBUG] 🔴 游戏 ${gameName} 进程已结束（之前有窗口但现在获取不到），从运行列表中移除`)
-              this.removeRunningGame(gameId)
-            } else {
-              console.log(`[DEBUG] ⚠️ 游戏 ${gameName} 之前没有窗口标题，无法判断进程是否结束，保留运行状态`)
-            }
-          } else {
-            console.log(`[DEBUG] ✅ 游戏 ${gameName} 进程仍在运行，窗口标题:`, result.windowTitles)
-          }
-        } catch (error) {
-          console.error(`[DEBUG] ❌ 检查游戏 ${gameName} 运行状态失败:`, error)
-          // 出错时保守处理，保留运行状态
-        }
-      }
-      
-      console.log('游戏运行状态检查完成，正在运行的游戏:', Array.from(this.runningGames.keys()))
-    },
-    // 启动定期检查运行状态
-    startPeriodicStatusCheck() {
-      // 每30秒检查一次运行状态
-      this.statusCheckInterval = setInterval(async () => {
-        if (this.runningGames.size > 0) {
-          console.log('定期检查游戏运行状态...')
-          await this.checkAllGamesRunningStatus()
-          // 同时更新窗口标题列表（检测新创建的窗口）
-          await this.updateRunningGamesWindowTitles()
-        }
-      }, 3000) // 3秒
-    },
-    // 启动定期更新游戏时长
-    startPeriodicPlaytimeUpdate() {
-      // 每1秒更新一次游戏时长（只更新内存）
-      this.playtimeUpdateInterval = setInterval(() => {
-        if (this.runningGames.size > 0) {
-          this.updateRunningGamesPlaytime()
-        }
-      }, 1000) // 1秒
-      
-      // 每1分钟保存一次游戏时长
-      this.playtimeSaveInterval = setInterval(() => {
-        if (this.runningGames.size > 0) {
-          this.saveRunningGamesPlaytime()
-        }
-      }, 60000) // 60秒 = 1分钟
-    },
-    // 更新正在运行游戏的时长（只更新内存，不保存）
-    updateRunningGamesPlaytime() {
-      const now = Date.now()
-      
-      for (const [gameId, runtimeGameData] of this.runningGames) {
-        if (runtimeGameData.startTime) {
-          const sessionDuration = Math.floor((now - runtimeGameData.startTime) / 1000)
-          
-          // 更新会话开始时间（重置计时器）
-          runtimeGameData.startTime = now
-          
-          // 更新游戏时长（不保存，只更新内存）
-          this.updateGamePlayTime(gameId, sessionDuration, false)
-        }
-      }
-    },
-    // 保存正在运行游戏的时长（每1分钟执行一次）
-    async saveRunningGamesPlaytime() {
-      const gameView = this.getGameView()
-      if (!gameView || !gameView.games) {
-        console.log('游戏视图不可用，无法保存游戏时长')
-        return
-      }
-      
-      // 检查是否有正在运行的游戏需要保存
-      let hasRunningGames = false
-      for (const [gameId] of this.runningGames) {
-        const game = gameView.games.find(g => (g.id?.value ?? g.id) === gameId)
-        if (game) {
-          hasRunningGames = true
-          break
-        }
-      }
-      
-      if (hasRunningGames) {
-        try {
-          await this.saveGamesSafely(gameView)
-          console.log('✅ 定期保存游戏时长完成（每1分钟）')
-        } catch (error) {
-          console.error('定期保存游戏时长失败:', error)
-        }
-      }
-    },
-    // 停止定期检查
-    stopPeriodicStatusCheck() {
-      if (this.statusCheckInterval) {
-        clearInterval(this.statusCheckInterval)
-        this.statusCheckInterval = null
-        console.log('已停止定期检查游戏运行状态')
-      }
-    },
-    // 停止定期更新游戏时长
-    stopPeriodicPlaytimeUpdate() {
-      if (this.playtimeUpdateInterval) {
-        clearInterval(this.playtimeUpdateInterval)
-        this.playtimeUpdateInterval = null
-        console.log('已停止定期更新游戏时长')
-      }
-      if (this.playtimeSaveInterval) {
-        clearInterval(this.playtimeSaveInterval)
-        this.playtimeSaveInterval = null
-        console.log('已停止定期保存游戏时长')
-      }
-    },
-    // 开始应用使用时长跟踪
-    async startAppUsageTracking() {
-      try {
-        await saveManager.startUsageTracking()
-        this.appSessionStartTime = new Date()
-        console.log('应用使用时长跟踪已开始')
-      } catch (error) {
-        console.error('开始应用使用时长跟踪失败:', error)
-      }
-    },
-    // 停止应用使用时长跟踪
-    async stopAppUsageTracking() {
-      try {
-        await saveManager.endUsageTracking()
-        this.appSessionStartTime = null
-        console.log('应用使用时长跟踪已停止')
-      } catch (error) {
-        console.error('停止应用使用时长跟踪失败:', error)
-      }
     },
     getCurrentViewTitle() {
       const route = this.$route
@@ -1148,17 +1051,9 @@ export default {
     applyTheme(theme) {
       this.theme = theme
 
-      // 处理跟随系统主题
-      let actualTheme = theme
-      if (theme === 'auto') {
-        // 检测系统主题偏好
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-        actualTheme = prefersDark ? 'dark' : 'light'
-      }
-
-      // 应用实际主题
-      document.documentElement.setAttribute('data-theme', actualTheme)
-      localStorage.setItem('butter-manager-theme', theme)
+      // 第 21 阶段 Round 1：委托 useAppearance 单一入口（DOM 写入收敛到单例）
+      appearanceManager.applyThemeOnly(theme)
+      const actualTheme = appearanceManager.getResolvedTheme()
 
       console.log('应用主题:', theme, '实际主题:', actualTheme)
     },
@@ -1171,7 +1066,21 @@ export default {
     },
     onPlaylistEnded() {
       console.log('🏁 播放列表播放完毕')
-      // 可以在这里添加播放列表结束后的逻辑
+    },
+    async onRebindRequested(payload) {
+      // Phase 19 Round 3 v5: 与测试共用 handleRebindRequested 生产实现
+      const selectPath = async (entryKind?: string) => {
+        if (entryKind === 'directory') return window.electronAPI.selectFolder()
+        return window.electronAPI.selectFileWithExtensions()
+      }
+      await handleRebindRequested(payload, {
+        selectPath,
+        rebindStorage: (ident, newPath, expectedOldBinding) =>
+          window.electronAPI.rebindStorage(ident, newPath, expectedOldBinding),
+        onRebindComplete: (opId, binding) => {
+          this.$refs.insertDriveDialog?.onRebindComplete(opId, binding)
+        },
+      })
     },
     onTabsChanged(hasTabs, activeTabId) {
       // hasTabs 表示是否有非主页标签页
@@ -1209,34 +1118,6 @@ export default {
         this.hasTabs = false
       }
     },
-    async saveCurrentView(viewId: string) {
-      try {
-        const settings = await saveManager.loadSettings()
-        if (settings) {
-          settings.lastView = viewId
-          await saveManager.saveSettings(settings)
-          console.log('✅ 已保存最后访问页面:', viewId)
-        }
-      } catch (error) {
-        console.warn('保存最后访问页面失败:', error)
-      }
-    },
-    async loadLastView() {
-      try {
-        const settings = await saveManager.loadSettings()
-        if (settings && settings.lastView) {
-          // 验证页面ID是否有效（从配置中获取所有有效的视图ID）
-          const validViews = Object.keys(this.viewConfig)
-          if (validViews.includes(settings.lastView)) {
-            console.log('✅ 加载最后访问页面:', settings.lastView)
-            return settings.lastView
-          }
-        }
-      } catch (error) {
-        console.warn('加载最后访问页面失败:', error)
-      }
-      return 'home' // 默认返回主页
-    },
     
     // 加载安全键设置
     async loadSafetyKeySettings() {
@@ -1249,27 +1130,6 @@ export default {
         }
       } catch (error) {
         console.warn('加载安全键设置失败:', error)
-      }
-    },
-    
-    // 加载自动备份设置
-    async loadAutoBackupSettings() {
-      try {
-        const settings = await saveManager.loadSettings()
-        if (settings) {
-          // 如果开启了自动备份，使用设置的时间间隔，否则为0
-          if (settings.autoBackupEnabled) {
-            this.autoBackupInterval = settings.autoBackupInterval || 5
-          } else {
-            this.autoBackupInterval = 0
-          }
-          console.log('✅ 已加载自动备份设置:', settings.autoBackupEnabled ? `${this.autoBackupInterval} 分钟` : '已禁用')
-          
-          // 启动自动备份定时器
-          this.startAutoBackupTimer()
-        }
-      } catch (error) {
-        console.warn('加载自动备份设置失败:', error)
       }
     },
     
@@ -1307,60 +1167,6 @@ export default {
       }
     },
     
-    // 执行自动备份
-    async performAutoBackup() {
-      try {
-        console.log('🔄 开始执行自动备份...')
-        // 获取保留备份数量设置
-        const settings = await saveManager.loadSettings()
-        const maxBackups = settings?.maxBackupCount || 5
-        const result = await saveManager.backupEntireSaveData(maxBackups)
-        if (result.success) {
-          this.lastBackupTime = new Date()
-          console.log('✅ 自动备份成功:', result.backupPath)
-          // 显示通知
-          notificationService.success('自动备份成功', `存档已备份到: ${result.backupPath}`)
-        } else {
-          console.error('❌ 自动备份失败:', result.error)
-          notificationService.error('自动备份失败', result.error)
-        }
-      } catch (error) {
-        console.error('执行自动备份失败:', error)
-        notificationService.error('自动备份失败', error.message)
-      }
-    },
-    
-    // 启动自动备份定时器
-    startAutoBackupTimer() {
-      // 先停止现有的定时器
-      this.stopAutoBackupTimer()
-      
-      // 如果时间间隔为0，则不启动定时器
-      if (this.autoBackupInterval <= 0) {
-        console.log('自动备份已禁用')
-        return
-      }
-      
-      // 转换为毫秒
-      const intervalMs = this.autoBackupInterval * 60 * 1000
-      
-      console.log(`启动自动备份定时器，间隔: ${this.autoBackupInterval} 分钟 (${intervalMs} 毫秒)`)
-      
-      // 启动定时器
-      this.autoBackupTimer = setInterval(() => {
-        this.performAutoBackup()
-      }, intervalMs)
-    },
-    
-    // 停止自动备份定时器
-    stopAutoBackupTimer() {
-      if (this.autoBackupTimer) {
-        clearInterval(this.autoBackupTimer)
-        this.autoBackupTimer = null
-        console.log('已停止自动备份定时器')
-      }
-    },
-    
     // 设置安全键监听
     async setupSafetyKeyListener() {
       try {
@@ -1377,8 +1183,99 @@ export default {
       }
     }
   },
+  created() {
+    // Round 22C3：左侧导航栏布局状态域依赖注入（不复制 App 实例；唯一实现位于 useAppShell）。
+    this.shell = useAppShell()
+    // Round 22C4：自动备份后台任务域依赖注入（不复制 App 实例；唯一实现位于 useBackgroundTasks）。
+    // 不在此处注册主窗口事件：register() 由主窗口 mounted 流程调用，folder-window 不注册。
+    this.backgroundTasks = useBackgroundTasks({ saveManager, notifier: notificationService })
+    // Round 22C5：应用使用时长跟踪生命周期域依赖注入（不复制 App 实例；唯一实现位于 useAppUsageTracking）。
+    // 不在此处启动：start() 由主窗口 mounted 流程调用，folder-window 不启动。
+    this.usageTracking = useAppUsageTracking({ saveManager })
+    // Round 22C2：导航状态域依赖注入（不复制 App 实例；唯一实现位于 useNavigation）。
+    // getRoute/getValidViewIds/getHiddenViewIds 均为惰性 getter，读取时已具备响应式数据。
+    this.navigation = useNavigation({
+      router: this.$router,
+      getRoute: () => this.$route,
+      saveManager,
+      getHiddenViewIds: () => this.hiddenNavViewIds,
+      getValidViewIds: () => Object.keys(this.viewConfig),
+    })
+  },
   async mounted() {
-    // 监听应用整体缩放变化（菜单/快捷键），显示“缩放至 XX%”提示
+    // Keep themed navigation assets in sync with the appearance singleton.
+    // Register before init(), because init() broadcasts the resolved theme immediately.
+    this._appearanceChangedHandler = (event: CustomEvent) => {
+      const themeId = event?.detail?.themeId
+      if (typeof themeId === 'string') {
+        // 主题切换后重置失败标志，允许新的主题 App mark 生效
+        this.themeAppMarkFailed = false
+        this.theme = themeId
+      }
+    }
+    window.addEventListener('appearance-changed', this._appearanceChangedHandler as EventListener)
+
+    // Phase 11: folder-window shell — skip main window initialization
+    if (this.isFolderWindow) {
+      if (this.$refs.insertDriveDialog) { registerInsertDriveDialog(this.$refs.insertDriveDialog) }
+      try { notificationService.init(this.$refs.toastNotification) } catch {}
+      this.batchImportCoordinator.setGlobalNotify({ toast: (type: string, title: string, msg: string) => { try { notificationService.toast(type, title, msg) } catch {} } })
+      try { alertService.init(this.$refs.alert) } catch {}
+      try { confirmService.init(this.$refs.confirm) } catch {}
+      try {
+        await saveManager.initialize()
+        // 第21阶段 Round 1：folder window 初始化 appearance（每个 renderer 仅一套监听）
+        await appearanceManager.init()
+        const settings = await saveManager.loadSettings()
+        this.safetyKeyEnabled = settings?.safetyKeyEnabled || false
+        this.safetyKeyUrl = settings?.safetyKeyUrl || ''
+        this.setupSafetyKeyListener()
+      } catch {}
+      this.isLoading = false
+      return
+    }
+
+    if (this.$refs.insertDriveDialog) { registerInsertDriveDialog(this.$refs.insertDriveDialog) }
+
+    // Fix1/Fix3：批量导入“目标分类选择”覆盖层 —— 唯一可靠的 ESC 关闭入口。
+    // Fix3 修复：处理器必须接收 KeyboardEvent 并只对 event.key === 'Escape' 关闭，
+    // Tab/Shift+Tab/方向键/Enter/Space/字母键等普通按键绝不关闭弹窗。
+    // 覆盖层模板原有的 @keydown.esc.stop 已移除，避免双重 close 路径；
+    // 此 document 级监听在弹窗打开期间捕获所有 ESC（无论焦点在弹窗内还是被
+    // focusin 守卫拉回），关闭后焦点恢复仍由 phase watcher 统一处理。
+    this._batchImportEscHandler = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && this.batchImportCoordinator.state.phase === 'selecting-target') {
+        this.batchImportCoordinator.close()
+      }
+    }
+    document.addEventListener('keydown', this._batchImportEscHandler)
+    // Fix2：模态焦点约束 —— 打开时启用 Tab/Shift+Tab 焦点循环 + 背景 inert/aria-hidden 隔离；
+    // 所有关闭路径（ESC / 遮罩 / 关闭按钮 / 选择目标分类后的阶段切换）都经过 phase 变化，
+    // 统一走 _teardownBatchImportModal 完成相同清理与焦点恢复。
+    this._batchImportPhaseWatcherStop = this.$watch(() => this.batchImportCoordinator.state.phase, (phase: string, prev: string) => {
+      if (phase === 'selecting-target' && prev !== 'selecting-target') {
+        this._batchImportPrevFocus = document.activeElement as HTMLElement | null
+        this.$nextTick(() => {
+          const el = this.$refs.batchImportTargetDialog as HTMLElement | null
+          const st = this.batchImportCoordinator.state
+          // 旧异步 nextTick 结果不得污染新状态：必须仍处于 selecting-target 且可见
+          if (!el || !st.visible || st.phase !== 'selecting-target') return
+          // 快速 打开→关闭→再次打开：先停用可能残留的旧焦点循环/背景隔离（不触碰
+          // _batchImportPrevFocus 与焦点，避免关闭时丢失原入口），再建立新激活
+          if (this._batchImportModalCleanup) {
+            this._batchImportModalCleanup()
+            this._batchImportModalCleanup = null
+          }
+          this._batchImportModalCleanup = this._setupBatchImportModal(el)
+        })
+      } else if (prev === 'selecting-target' && phase !== 'selecting-target') {
+        this._teardownBatchImportModal()
+      }
+    }, { immediate: true })
+
+    // Phase 14: 分类注册表 overlay（失败自动回退 pageConfig，不阻断启动）
+    try { this.initCategoryRegistryOverlay() } catch (_) { /* 回退 pageConfig */ }
+    // 监听应用整体缩放变化（菜单/快捷键），显示”缩放至 XX%”提示
     if (window.electronAPI && typeof window.electronAPI.onAppZoomChanged === 'function') {
       this.removeAppZoomChanged = window.electronAPI.onAppZoomChanged((data) => {
         const zoomLevel = data && typeof data.zoomLevel === 'number' ? data.zoomLevel : 0
@@ -1449,24 +1346,16 @@ export default {
       console.error('❌ 页面配置加载失败:', error)
     }
 
-    // 加载最后访问的页面
-    try {
-      const lastView = await this.loadLastView()
-      // 安全地导航到最后访问的页面
-      this.$router.push({ name: lastView }).catch(() => {
-        // 如果路由不存在，跳转到主页
-        this.$router.push({ name: 'home' })
-      })
-      console.log('🎯 已设置当前页面为:', lastView)
-    } catch (error) {
-      console.warn('加载最后访问页面失败，使用默认页面:', error)
-      this.$router.push({ name: 'home' })
-    }
+    // 加载并恢复最后访问页面（读取/校验/导航/失败回退的唯一实现位于 useNavigation.restoreLastView）
+    const lastView = await this.navigation.restoreLastView()
+    console.log('🎯 已设置当前页面为:', lastView)
 
     // 监听路由变化，更新筛选器状态
     this.$watch(
       () => this.$route,
       (route) => {
+        // Phase 11: folder-window 路由不触发主窗口路由行为
+        if ((route.meta as any)?.isFolderWindow) return
         if (route.name) {
           // 路由变化时关闭插件视图
           if (this.pluginView.visible) {
@@ -1478,8 +1367,8 @@ export default {
           this.resetFilterData()
           this.isFilterSidebarLoading = requiresFilter
           
-          // 保存当前页面
-          this.saveCurrentView(route.name as string)
+          // 保存当前页面（folder window / 无名路由排除的唯一实现位于 useNavigation.persistCurrentView）
+          this.navigation.persistCurrentView()
           
           // 如果当前在资源页面，自动展开主页菜单
           const isResourcePage = this.resourcePages.some(page => route.name === page.id)
@@ -1530,29 +1419,24 @@ export default {
       console.error('Confirm 服务初始化失败:', error)
     }
 
-    // 然后从 SaveManager 加载设置（所有降级逻辑由 SaveManager 处理）
+    // 第21阶段 Round 1：唯一 appearance 初始化入口（App 不再独立读取旧 theme/background）
+    // loadSettings → migrate → normalize(known) → 投影 → 应用 → 必要时保存一次
     try {
-      const settings = await saveManager.loadSettings()
-      const theme = settings?.theme || 'auto'
-      console.log('从 SaveManager 加载主题设置:', theme)
-      this.applyTheme(theme)
-      
-      // 加载个性化设置
-      if (settings?.customAppTitle) {
+      const appearanceResult = await appearanceManager.init()
+      const settings = appearanceResult.settings || {}
+
+      // 加载个性化设置（非 appearance 字段，仅文案）
+      if (settings.customAppTitle) {
         this.customAppTitle = settings.customAppTitle
       }
-      if (settings?.customAppSubtitle) {
+      if (settings.customAppSubtitle) {
         this.customAppSubtitle = settings.customAppSubtitle
       }
-      
-      // 加载背景图片设置
-      if (settings?.backgroundImagePath) {
-        await this.applyBackgroundImage(settings.backgroundImagePath)
-      }
+      // 背景显示由 init 广播的 background-image-changed 兼容事件驱动
+      // （user 路径 / none、theme 空路径清理），不再由本组件直接读取旧 backgroundImagePath。
     } catch (error) {
-      console.warn('从 SaveManager 加载设置失败，使用默认主题:', error)
-      // 如果 SaveManager 也失败了，使用默认主题
-      this.applyTheme('auto')
+      console.warn('初始化外观失败，使用默认主题:', error)
+      // appearanceManager.init 内部已回退 auto（不丢失原设置）
     }
 
     await this.checkFirstLoginAchievement()
@@ -1562,23 +1446,18 @@ export default {
       console.error('后台获取磁盘信息失败:', error)
     })
 
-    // 启动游戏运行状态检查
-    this.startPeriodicStatusCheck()
-
     // 在应用空闲时预热各资源页面
     this.prefetchResourceViews()
     
-    // 启动游戏时长更新
-    this.startPeriodicPlaytimeUpdate()
-    
-    // 开始应用使用时长跟踪
-    await this.startAppUsageTracking()
+    // 开始应用使用时长跟踪（唯一实现位于 useAppUsageTracking）
+    await this.usageTracking.start()
     
     // 加载安全键设置
     await this.loadSafetyKeySettings()
     
-    // 加载自动备份设置
-    await this.loadAutoBackupSettings()
+    // 加载自动备份设置（唯一实现位于 useBackgroundTasks；register 只注册一次设置变更监听）
+    this.backgroundTasks.register()
+    await this.backgroundTasks.loadAutoBackupSettings()
     
     // 检测 WinRAR 安装状态
     await this.checkWinRARInstallation()
@@ -1602,27 +1481,36 @@ export default {
     }
     window.addEventListener('plugin-navigation-updated', this.handlePluginNavigationUpdate)
     
-    // 监听插件自定义视图显示事件
-    const handlePluginShowCustomView = (event: CustomEvent) => {
+    // 监听插件自定义视图显示事件（稳定实例字段引用，卸载时对称移除）
+    this._pluginShowCustomViewHandler = (event: CustomEvent) => {
       const { title, content, onMount } = event.detail
       this.showPluginView({ title, content, onMount })
     }
-    window.addEventListener('plugin-show-custom-view', handlePluginShowCustomView as EventListener)
+    window.addEventListener('plugin-show-custom-view', this._pluginShowCustomViewHandler as EventListener)
     
-    // 监听自定义标题变化事件
-    window.addEventListener('custom-app-title-changed', (event: CustomEvent) => {
+    // 监听自定义标题变化事件（稳定实例字段引用，卸载时对称移除）
+    this._customAppTitleChangedHandler = (event: CustomEvent) => {
       const { title } = event.detail
       this.customAppTitle = title || ''
-    })
+    }
+    window.addEventListener('custom-app-title-changed', this._customAppTitleChangedHandler as EventListener)
     
-    // 监听自定义副标题变化事件
-    window.addEventListener('custom-app-subtitle-changed', (event: CustomEvent) => {
+    // 监听自定义副标题变化事件（稳定实例字段引用，卸载时对称移除）
+    this._customAppSubtitleChangedHandler = (event: CustomEvent) => {
       const { subtitle } = event.detail
       this.customAppSubtitle = subtitle || ''
-    })
+    }
+    window.addEventListener('custom-app-subtitle-changed', this._customAppSubtitleChangedHandler as EventListener)
     
-    // 监听背景图片变化事件
-    window.addEventListener('background-image-changed', async (event: CustomEvent) => {
+    // 第21阶段 Round 3：首页批量导入快捷入口 → 打开 coordinator 目标选择
+    // Round 2A 修复：与侧边栏共用 buildBatchImportTargetPages
+    this._homeOpenBatchImportHandler = () => {
+      this.batchImportCoordinator.openFromGlobal(this.buildBatchImportTargetPages())
+    }
+    window.addEventListener('home-open-batch-import', this._homeOpenBatchImportHandler)
+
+    // 监听背景图片变化事件（稳定实例字段引用，卸载时对称移除）
+    this._backgroundImageChangedHandler = async (event: CustomEvent) => {
       const { path } = event.detail
       this.backgroundImagePath = path || ''
       if (path) {
@@ -1630,34 +1518,29 @@ export default {
       } else {
         this.backgroundImageUrl = ''
       }
-    })
+    }
+    window.addEventListener('background-image-changed', this._backgroundImageChangedHandler as EventListener)
     
-    // 监听安全键设置变化事件
-    window.addEventListener('safety-key-changed', async (event: CustomEvent) => {
+    // 监听安全键设置变化事件（稳定实例字段引用，卸载时对称移除）
+    this._safetyKeyChangedHandler = async (event: CustomEvent) => {
       const { enabled, url } = event.detail
       this.safetyKeyEnabled = enabled
       if (url) {
         this.safetyKeyUrl = url
       }
       await this.setupSafetyKeyListener()
-    })
+    }
+    window.addEventListener('safety-key-changed', this._safetyKeyChangedHandler as EventListener)
     
-    // 监听自动备份时间间隔变化事件
-    window.addEventListener('auto-backup-interval-changed', async (event: CustomEvent) => {
-      const { interval } = event.detail
-      this.autoBackupInterval = interval || 0
-      console.log('自动备份时间间隔已更新:', this.autoBackupInterval, '分钟')
-      this.startAutoBackupTimer()
-    })
-
-    // 监听页面管理变更（设置页新增/隐藏/排序后刷新导航）
-    window.addEventListener('custom-pages-updated', () => {
+    // 监听页面管理变更（设置页新增/隐藏/排序后刷新导航；稳定实例字段引用，卸载时对称移除）
+    this._customPagesUpdatedHandler = () => {
       this.reloadCustomPages()
-    })
+    }
+    window.addEventListener('custom-pages-updated', this._customPagesUpdatedHandler)
     
-    // 监听安全键触发事件（来自主进程）
+    // 监听安全键触发事件（来自主进程；保存真实 preload 返回的退订函数，卸载时精确退订）
     if (window.electronAPI && window.electronAPI.onSafetyKeyTriggered) {
-      window.electronAPI.onSafetyKeyTriggered(() => {
+      this._safetyKeyTriggeredUnsubscribe = window.electronAPI.onSafetyKeyTriggered(() => {
         console.log('收到安全键触发事件（来自主进程）')
         // 主进程已经处理了最小化和打开网页，这里可以添加额外的UI反馈
       })
@@ -1683,23 +1566,81 @@ export default {
     // this.showVersionModal = true
   },
   beforeUnmount() {
-    // 停止定期检查游戏运行状态
-    this.stopPeriodicStatusCheck()
-    
-    // 停止定期更新游戏时长
-    this.stopPeriodicPlaytimeUpdate()
-    
-    // 停止应用使用时长跟踪
-    this.stopAppUsageTracking()
-    
-    // 停止自动备份定时器
-    this.stopAutoBackupTimer()
+    // Round 22C3：卸载时清理左侧导航栏拖拽监听器与 body 样式（幂等；拖拽未结束也清理）
+    this.shell.dispose()
+    // Round 22C4：卸载时清理自动备份定时器与设置变更监听（幂等）
+    this.backgroundTasks.dispose()
+    // 第21阶段 Round 1：释放 appearance 监听（matchMedia 移除，防泄漏）
+    try { appearanceManager.dispose() } catch (_) {}
+    if (this._appearanceChangedHandler) {
+      window.removeEventListener('appearance-changed', this._appearanceChangedHandler as EventListener)
+      this._appearanceChangedHandler = null
+    }
+    // Phase 11: folder-window shell — only cleanup renderer-side services
+    if (this.isFolderWindow) {
+      unregisterInsertDriveDialog()
+      return
+    }
+    unregisterInsertDriveDialog()
+    // Phase 14: 注册表 overlay 清理
+    if (this.registryReloadTimer) { clearTimeout(this.registryReloadTimer); this.registryReloadTimer = null }
+    if (this.unsubCategoriesChanged) { try { this.unsubCategoriesChanged() } catch (_) {} this.unsubCategoriesChanged = null }
+    // 停止应用使用时长跟踪（唯一实现位于 useAppUsageTracking；pending start 成功后自动串联 end）
+    this.usageTracking.dispose()
     
     // 移除插件导航项更新事件监听
     if (this.handlePluginNavigationUpdate) {
       window.removeEventListener('plugin-navigation-updated', this.handlePluginNavigationUpdate)
     }
-    
+    // 第21阶段 Round 3：移除首页批量导入事件监听
+    if (this._homeOpenBatchImportHandler) {
+      window.removeEventListener('home-open-batch-import', this._homeOpenBatchImportHandler)
+      this._homeOpenBatchImportHandler = null
+    }
+    // 第23阶段 B2：窗口级监听对称清理（6 个 window 事件 + 1 个 IPC 退订；均用挂载时同一稳定引用）
+    if (this._pluginShowCustomViewHandler) {
+      window.removeEventListener('plugin-show-custom-view', this._pluginShowCustomViewHandler as EventListener)
+      this._pluginShowCustomViewHandler = null
+    }
+    if (this._customAppTitleChangedHandler) {
+      window.removeEventListener('custom-app-title-changed', this._customAppTitleChangedHandler as EventListener)
+      this._customAppTitleChangedHandler = null
+    }
+    if (this._customAppSubtitleChangedHandler) {
+      window.removeEventListener('custom-app-subtitle-changed', this._customAppSubtitleChangedHandler as EventListener)
+      this._customAppSubtitleChangedHandler = null
+    }
+    if (this._backgroundImageChangedHandler) {
+      window.removeEventListener('background-image-changed', this._backgroundImageChangedHandler as EventListener)
+      this._backgroundImageChangedHandler = null
+    }
+    if (this._safetyKeyChangedHandler) {
+      window.removeEventListener('safety-key-changed', this._safetyKeyChangedHandler as EventListener)
+      this._safetyKeyChangedHandler = null
+    }
+    if (this._customPagesUpdatedHandler) {
+      window.removeEventListener('custom-pages-updated', this._customPagesUpdatedHandler)
+      this._customPagesUpdatedHandler = null
+    }
+    // 安全键触发事件：调用真实 preload 返回的退订函数（精确 removeListener，恰一次）
+    if (this._safetyKeyTriggeredUnsubscribe) {
+      this._safetyKeyTriggeredUnsubscribe()
+      this._safetyKeyTriggeredUnsubscribe = null
+    }
+    // Fix1：移除批量导入 ESC 监听
+    if (this._batchImportEscHandler) {
+      document.removeEventListener('keydown', this._batchImportEscHandler)
+      this._batchImportEscHandler = null
+    }
+    // Fix2：组件卸载时停止 phase watcher，并执行焦点循环停用 + 背景隔离恢复
+    if (this._batchImportPhaseWatcherStop) {
+      this._batchImportPhaseWatcherStop()
+      this._batchImportPhaseWatcherStop = null
+    }
+    this._teardownBatchImportModal()
+    // Coordinator 清理
+    this.batchImportCoordinator.close()
+
     // 关闭插件视图
     this.closePluginView()
     
@@ -1816,6 +1757,63 @@ export default {
 }
 .sidebar-resizer:hover {
   background: rgba(255, 255, 255, 0.15);
+}
+
+.app-sidebar-toggle {
+  position: fixed;
+  top: 48px;
+  z-index: 1035;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+  box-shadow: var(--shadow-sm, 0 6px 20px rgba(15, 23, 42, 0.14));
+  backdrop-filter: blur(14px) saturate(130%);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  cursor: pointer;
+  transition: left 0.2s ease, transform 0.15s ease, background-color 0.15s ease;
+}
+
+.app-sidebar-toggle:hover {
+  background: var(--bg-card);
+}
+
+.app-sidebar-toggle:active {
+  transform: scale(0.96);
+}
+
+.app-sidebar-toggle:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 800px) {
+  .sidebar {
+    position: fixed;
+    top: 40px;
+    left: 0;
+    height: calc(100vh - 40px);
+    z-index: 1030;
+    width: min(82vw, 22rem) !important;
+    min-width: 0 !important;
+  }
+
+  .sidebar-resizer {
+    display: none;
+  }
+
+  .main-content {
+    margin-left: 0 !important;
+  }
+
+  .app-sidebar-toggle--open {
+    left: min(calc(82vw - 52px), 19rem) !important;
+  }
 }
 
 /* 侧边栏窄屏模式（< 200px）：只显示图标 */

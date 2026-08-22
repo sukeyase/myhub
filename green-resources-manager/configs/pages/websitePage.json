@@ -1,7 +1,7 @@
 {
   "id": "websites",
   "name": "网站",
-  "icon": "🌐",
+  "icon": "icon:website",
   "description": "可以管理网站，需要手动传入网址，也可以拖拽收藏夹进来",
   "settingsKey": "website",
   "defaultPageSize": 20,
@@ -17,7 +17,7 @@
     { "id": "addedDate-desc", "label": "按添加时间（降序）", "field": "addedDate", "order": "desc" }
   ],
   "emptyStateConfig": {
-    "icon": "🌐",
+    "icon": "icon:website",
     "title": "你的网站库是空的",
     "description": "点击\"添加网站\"按钮来添加你的第一个网站",
     "buttonText": "添加第一个网站",
@@ -29,20 +29,20 @@
         "type": "button",
         "label": "添加网站",
         "action": "showAddDialog",
-        "icon": "➕",
+        "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
         "label": "导入书签",
         "action": "showBookmarkImportDialog",
-        "icon": "🔖"
+        "icon": "icon:bookmark"
       },
       {
         "type": "button",
         "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
-        "icon": "📥"
+        "icon": "icon:import"
       },
       {
         "type": "search",

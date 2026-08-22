@@ -8,15 +8,14 @@
       </div>
       <div class="toolbar-right">
         <button class="btn btn-secondary" @click="testNotifications">
-          <span class="btn-icon">🧪</span>
           测试通知
         </button>
         <button class="btn btn-secondary" @click="clearAllMessages" :disabled="messages.length === 0">
-          <span class="btn-icon">🗑️</span>
+          <span class="btn-icon"><AppIcon name="trash" decorative size="16" /></span>
           清空所有
         </button>
         <button class="btn btn-primary" @click="refreshMessages">
-          <span class="btn-icon">🔄</span>
+          <span class="btn-icon"><AppIcon name="refresh" decorative size="16" /></span>
           刷新
         </button>
       </div>
@@ -31,7 +30,7 @@
           :class="['tab-btn', { active: activeTab === tab.type }]"
           @click="activeTab = tab.type"
         >
-          <span class="tab-icon">{{ tab.icon }}</span>
+          <span class="tab-icon"><AppIcon :name="resolveIconKey(tab.icon)" decorative size="16" /></span>
           {{ tab.label }}
           <span class="tab-count">({{ getMessagesByType(tab.type).length }})</span>
         </button>
@@ -44,14 +43,13 @@
           placeholder="搜索消息内容..."
           class="search-input"
         >
-        <span class="search-icon">🔍</span>
+        <span class="search-icon"><AppIcon name="search" decorative size="16" /></span>
       </div>
     </div>
 
     <!-- 消息列表 -->
     <div class="messages-container">
       <div v-if="paginatedMessages.length === 0" class="empty-state">
-        <div class="empty-icon">📭</div>
         <h4>暂无消息</h4>
         <p>{{ getEmptyMessage() }}</p>
       </div>
@@ -63,11 +61,11 @@
           :class="['message-item', `message-${message.type}`]"
         >
           <div class="message-icon">
-            <span v-if="message.type === 'success'">✅</span>
-            <span v-else-if="message.type === 'error'">❌</span>
-            <span v-else-if="message.type === 'warning'">⚠️</span>
-            <span v-else-if="message.type === 'info'">ℹ️</span>
-            <span v-else">📢</span>
+            <span v-if="message.type === 'success'"><AppIcon name="check-circle" decorative size="20" /></span>
+            <span v-else-if="message.type === 'error'"><AppIcon name="x-circle" decorative size="20" /></span>
+            <span v-else-if="message.type === 'warning'"><AppIcon name="warning" decorative size="20" /></span>
+            <span v-else-if="message.type === 'info'"><AppIcon name="messages" decorative size="20" /></span>
+            <span v-else><AppIcon name="messages" decorative size="20" /></span>
           </div>
           
           <div class="message-content">
@@ -81,10 +79,10 @@
           
           <div class="message-actions">
             <button class="action-btn" @click="removeMessage(message.id)" title="删除消息">
-              <span>🗑️</span>
+              <span><AppIcon name="trash" decorative size="16" /></span>
             </button>
             <button class="action-btn" @click="copyMessage(message)" title="复制消息">
-              <span>📋</span>
+              <span><AppIcon name="clipboard" decorative size="16" /></span>
             </button>
           </div>
         </div>
@@ -133,9 +131,12 @@
 <script lang="ts">
 import notificationService from '../utils/NotificationService.ts'
 import notificationStore from '../fun-ui/feedback/Notification/NotificationStore'
+import AppIcon from '../components/common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
 
 export default {
   name: 'MessageCenterView',
+  components: { AppIcon },
   data() {
     return {
       activeTab: 'all',
@@ -143,11 +144,11 @@ export default {
       currentPage: 1,
       pageSize: 20,
       messageTabs: [
-        { type: 'all', label: '全部', icon: '📋' },
-        { type: 'success', label: '成功', icon: '✅' },
-        { type: 'error', label: '错误', icon: '❌' },
-        { type: 'warning', label: '警告', icon: '⚠️' },
-        { type: 'info', label: '信息', icon: 'ℹ️' }
+        { type: 'all', label: '全部', icon: 'clipboard' },
+        { type: 'success', label: '成功', icon: 'check-circle' },
+        { type: 'error', label: '错误', icon: 'x-circle' },
+        { type: 'warning', label: '警告', icon: 'warning' },
+        { type: 'info', label: '信息', icon: 'messages' }
       ],
       unsubscribe: null,
       localMessages: []
@@ -194,6 +195,7 @@ export default {
     }
   },
   methods: {
+    resolveIconKey,
     // 根据类型获取消息
     getMessagesByType(type) {
       if (type === 'all') {

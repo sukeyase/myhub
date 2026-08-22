@@ -23,6 +23,7 @@
  */
 
 const { spawn } = require('child_process')
+const { secureHandle } = require('../utils/ipc-gate')
 const { Notification } = require('electron')
 const path = require('path')
 const fs = require('fs')
@@ -37,12 +38,12 @@ const fs = require('fs')
  */
 function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow) {
   // 获取应用版本
-  ipcMain.handle('get-app-version', () => {
+  secureHandle(ipcMain, 'get-app-version', () => {
     return app.getVersion()
   })
 
   // 获取系统信息
-  ipcMain.handle('get-system-info', () => {
+  secureHandle(ipcMain, 'get-system-info', () => {
     return {
       platform: process.platform,
       arch: process.arch,
@@ -52,7 +53,7 @@ function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow) {
   })
 
   // 列出逻辑磁盘（盘符）
-  ipcMain.handle('list-logical-drives', async () => {
+  secureHandle(ipcMain, 'list-logical-drives', async () => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, error: '此功能仅在 Windows 系统上可用' }
@@ -90,7 +91,7 @@ function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow) {
   })
 
   // 获取所有物理磁盘信息（包括类型：SSD/HDD）
-  ipcMain.handle('get-disk-info', async () => {
+  secureHandle(ipcMain, 'get-disk-info', async () => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, error: '此功能仅在 Windows 系统上可用' }
@@ -151,7 +152,7 @@ function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow) {
   })
 
   // 获取所有逻辑磁盘的完整信息（包括盘符、容量、使用情况、磁盘类型）
-  ipcMain.handle('get-logical-drives-info', async () => {
+  secureHandle(ipcMain, 'get-logical-drives-info', async () => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, error: '此功能仅在 Windows 系统上可用' }
@@ -261,7 +262,7 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 压缩文件或文件夹
-  ipcMain.handle('compress-file', async (event, sourcePath, archivePath) => {
+  secureHandle(ipcMain, 'compress-file', async (event, sourcePath, archivePath) => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, error: '此功能仅在 Windows 系统上可用' }
@@ -414,7 +415,7 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 根据文件路径获取所在磁盘的类型（SSD/HDD）
-  ipcMain.handle('get-disk-type-by-path', async (event, filePath) => {
+  secureHandle(ipcMain, 'get-disk-type-by-path', async (event, filePath) => {
     try {
       return await windowsUtils.getDiskType(filePath)
     } catch (error) {
@@ -424,7 +425,7 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 显示系统通知
-  ipcMain.handle('show-notification', (event, title, body) => {
+  secureHandle(ipcMain, 'show-notification', (event, title, body) => {
     try {
       if (Notification.isSupported()) {
         const mainWindow = getMainWindow()
@@ -459,52 +460,49 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 打开外部链接或文件（使用系统默认程序）
-  ipcMain.handle('open-external', async (event, urlOrPath) => {
+  // Round 5B-Fix 2：外部链接只允许白名单协议 https:/http:，拒绝 file:/data:/javascript:/vbscript: 等。
+  // Round 5B-Fix 5：open-external 是视频播放器最小 preload 唯一暴露的通道，
+  // 视频窗口（role=video）必须能调用；主窗口/文件夹窗口同样合法使用。pet 角色拒绝。
+  secureHandle(ipcMain, 'open-external', async (event, urlOrPath) => {
     try {
-      console.log('=== Electron: 开始打开外部链接/文件 ===')
-      console.log('URL/路径:', urlOrPath)
-
-      if (!urlOrPath) {
-        console.log('❌ URL/路径为空')
+      if (typeof urlOrPath !== 'string' || urlOrPath.trim() === '') {
         return { success: false, error: '无效的URL或路径' }
       }
+      const input = urlOrPath.trim()
 
-      // 检查是否是URL（以http://或https://开头）
-      if (urlOrPath.startsWith('http://') || urlOrPath.startsWith('https://')) {
-        console.log('✅ 检测到URL，正在调用 shell.openExternal...')
-        await shell.openExternal(urlOrPath)
-        console.log('✅ URL打开成功')
+      // 白名单协议：https: / http: 外部链接
+      if (/^https?:\/\//i.test(input)) {
+        await shell.openExternal(input)
         return { success: true }
       }
 
-      // 对于本地文件路径，检查文件是否存在
+      // 其他带 scheme 的值一律拒绝（javascript: data: file: vbscript: 等）；
+      // Windows 盘符路径（C:\…）除外，按本地文件处理
+      const schemeMatch = input.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/)
+      if (schemeMatch && !/^[a-zA-Z]:[\\/]/.test(input)) {
+        return { success: false, error: '不支持的协议' }
+      }
+
+      // 本地文件路径：检查存在后用系统默认程序打开
       const fs = require('fs')
-      if (!fs.existsSync(urlOrPath)) {
-        console.log('❌ 文件不存在:', urlOrPath)
+      if (!fs.existsSync(input)) {
         return { success: false, error: '文件不存在' }
       }
-
-      console.log('✅ 文件存在，正在调用 shell.openPath...')
-      const result = await shell.openPath(urlOrPath)
-      console.log('shell.openPath 返回结果:', result)
-
+      const result = await shell.openPath(input)
       if (result) {
-        // openPath 返回非空字符串表示错误信息
-        console.log('❌ 打开文件失败，错误信息:', result)
-        return { success: false, error: result }
+        // openPath 返回非空字符串表示错误信息（不泄露给渲染进程，避免暴露绝对路径）
+        console.error('❌ 打开文件失败:', result)
+        return { success: false, error: '打开文件失败' }
       }
-
-      console.log('✅ 文件打开成功')
       return { success: true }
     } catch (error) {
       console.error('❌ 打开外部文件失败:', error)
-      console.error('错误堆栈:', error.stack)
-      return { success: false, error: error.message }
+      return { success: false, error: '打开文件失败' }
     }
-  })
+  }, { allowedRoles: ['main', 'folder', 'video'] })
 
   // 检测 WinRAR 是否已安装
-  ipcMain.handle('check-winrar-installed', async () => {
+  secureHandle(ipcMain, 'check-winrar-installed', async () => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, installed: false, error: '此功能仅在 Windows 系统上可用' }
@@ -582,7 +580,7 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 解压压缩包文件
-  ipcMain.handle('extract-archive', async (event, archivePath, outputDir, password) => {
+  secureHandle(ipcMain, 'extract-archive', async (event, archivePath, outputDir, password) => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, error: '此功能仅在 Windows 系统上可用' }
@@ -876,6 +874,12 @@ $results | ConvertTo-Json -Depth 10
 
   // 获取真正的 SaveData 目录路径（考虑自定义路径）
   function getSaveDataDirectory() {
+    // Round 21A：临时数据根覆盖（开发/冒烟隔离）
+    const dataRoot = require('../utils/data-root')
+    const tempRoot = dataRoot.getTempDataRoot()
+    if (tempRoot) {
+      return path.join(tempRoot, 'SaveData')
+    }
     try {
       // 先尝试从设置文件读取自定义路径
       const defaultSaveDataPath = path.join(process.cwd(), 'SaveData')
@@ -908,7 +912,7 @@ $results | ConvertTo-Json -Depth 10
   }
 
   // 测试压缩包密码（不实际解压，只验证密码）
-  ipcMain.handle('test-archive-password', async (event, archivePath, password) => {
+  secureHandle(ipcMain, 'test-archive-password', async (event, archivePath, password) => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, error: '此功能仅在 Windows 系统上可用' }
@@ -1121,7 +1125,7 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 读取常用密码列表
-  ipcMain.handle('read-archive-passwords', async () => {
+  secureHandle(ipcMain, 'read-archive-passwords', async () => {
     try {
       // 获取真正的 SaveData 目录路径
       const saveDataDir = getSaveDataDirectory()
@@ -1182,7 +1186,7 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 写入密码列表到文件
-  ipcMain.handle('write-archive-passwords', async (event, passwords) => {
+  secureHandle(ipcMain, 'write-archive-passwords', async (event, passwords) => {
     try {
       // 获取真正的 SaveData 目录路径
       const saveDataDir = getSaveDataDirectory()
@@ -1215,7 +1219,7 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 获取文件图标（主要用于 exe 文件）
-  ipcMain.handle('get-file-icon', async (event, filePath, size = 32) => {
+  secureHandle(ipcMain, 'get-file-icon', async (event, filePath, size = 32) => {
     try {
       if (process.platform !== 'win32') {
         return { success: false, error: '此功能仅在 Windows 系统上可用' }

@@ -31,9 +31,10 @@ export default {
   emits: ['update:settings'],
   data() {
     return {
+      // Round 4C: 默认内置播放（internal 置顶），外部打开明确标注“使用系统默认程序打开”
       videoPlayModeOptions: [
-        { value: 'external', label: '使用外部默认播放器' },
-        { value: 'internal', label: '在本应用新窗口中播放' }
+        { value: 'internal', label: '在本应用新窗口中播放（默认）' },
+        { value: 'external', label: '使用系统默认程序打开' }
       ]
     }
   },

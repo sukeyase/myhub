@@ -1,21 +1,24 @@
 <template>
   <div class="resource-view">
     <div class="resource-content">
+      <!-- Round 4B：统一共享页头 -->
+      <AppPageHeader
+        :title="$t('views.resource-view.name')"
+        :description="$t('views.resource-view.description')"
+        icon="resource-view"
+      />
       <div class="resources-container">
-        <div v-if="isLoading" class="loading-state">
-          <div class="loading-spinner"></div>
-          <p>正在加载数据...</p>
-        </div>
+        <AppStateBlock v-if="isLoading" state="loading" :description="$t('app.loading')" />
 
         <div v-else>
           <!-- 硬盘信息总览 -->
           <div class="disk-section">
-            <h3 class="section-title">💾 硬盘存储概览</h3>
+            <h3 class="section-title"><AppIcon name="software" decorative size="18" /> 硬盘存储概览</h3>
             <div class="disk-grid">
               <div v-for="disk in diskInfo" :key="disk.drive" class="disk-card">
                 <div class="disk-header">
                   <div class="disk-info-left">
-                    <span class="disk-icon">{{ getDiskIcon(disk.mediaType) }}</span>
+                    <span class="disk-icon"><AppIcon :name="resolveIconKey(getDiskIcon(disk.mediaType))" decorative size="18" /></span>
                     <div class="disk-info">
                       <h4 class="disk-name">{{ disk.drive }}</h4>
                     </div>
@@ -67,7 +70,7 @@
 
           <!-- 资源分布 -->
           <div class="distribution-section">
-            <h3 class="section-title">📊 资源分布</h3>
+            <h3 class="section-title"><AppIcon name="chart" decorative size="18" /> 资源分布</h3>
             
             <!-- 筛选器 -->
             <div class="filter-section">
@@ -82,7 +85,7 @@
                 <label>按资源类型筛选:</label>
                 <select v-model="selectedResourceType" @change="applyFilters">
                   <option value="all">全部类型</option>
-                  <option v-for="type in resourceTypes" :key="type.id" :value="type.id">{{ type.icon }} {{ type.name }}</option>
+                  <option v-for="type in resourceTypes" :key="type.id" :value="type.id"><AppIcon :name="resolveIconKey(type.icon)" decorative size="14" /> {{ type.name }}</option>
                 </select>
               </div>
             </div>
@@ -109,7 +112,7 @@
                 <h4>按类型分布</h4>
                 <div class="distribution-list">
                   <div v-for="item in distributionByType" :key="item.type" class="distribution-item">
-                    <span class="distribution-label">{{ item.icon }} {{ item.name }}</span>
+                    <span class="distribution-label"><AppIcon :name="resolveIconKey(item.icon)" decorative size="14" /> {{ item.name }}</span>
                     <div class="distribution-bar-wrapper">
                       <div 
                         class="distribution-bar" 
@@ -129,9 +132,17 @@
 </template>
 
 <script lang="ts">
+import AppIcon from '../components/common/AppIcon.vue'
+import AppPageHeader from '../components/common/AppPageHeader.vue'
+import AppStateBlock from '../components/common/AppStateBlock.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
+
 export default {
   name: 'ResourceView',
   components: {
+    AppIcon,
+    AppPageHeader,
+    AppStateBlock
   },
   data() {
     return {
@@ -142,13 +153,13 @@ export default {
       selectedDrive: 'all',
       selectedResourceType: 'all',
       resourceTypes: [
-        { id: 'game', name: '游戏', icon: '🎮' },
-        { id: 'image', name: '图片', icon: '🖼️' },
-        { id: 'video', name: '视频', icon: '🎬' },
-        { id: 'anime', name: '动画', icon: '📺' },
-        { id: 'novel', name: '小说', icon: '📚' },
-        { id: 'website', name: '网站', icon: '🌐' },
-        { id: 'audio', name: '音频', icon: '🎵' }
+        { id: 'game', name: '游戏', icon: 'game' },
+        { id: 'image', name: '图片', icon: 'manga' },
+        { id: 'video', name: '视频', icon: 'video' },
+        { id: 'anime', name: '动画', icon: 'anime' },
+        { id: 'novel', name: '小说', icon: 'novel' },
+        { id: 'website', name: '网站', icon: 'website' },
+        { id: 'audio', name: '音频', icon: 'audio' }
       ]
     }
   },
@@ -179,7 +190,7 @@ export default {
       this.filteredResources.forEach(resource => {
         const type = resource.type
         if (!typeMap[type]) {
-          const typeInfo = this.resourceTypes.find(t => t.id === type) || { name: type, icon: '📦' }
+          const typeInfo = this.resourceTypes.find(t => t.id === type) || { name: type, icon: 'other' }
           typeMap[type] = { type, name: typeInfo.name, icon: typeInfo.icon, size: 0, count: 0 }
         }
         typeMap[type].size += resource.size || 0
@@ -196,6 +207,7 @@ export default {
     }
   },
   methods: {
+    resolveIconKey,
     async loadData() {
       try {
         this.isLoading = true
@@ -318,13 +330,13 @@ export default {
     },
     getDiskIcon(mediaType: string) {
       const type = (mediaType || '').toLowerCase()
-      if (type.includes('ssd')) return '💿'
-      if (type.includes('hdd')) return '💾'
-      return '📀'
+      if (type.includes('ssd')) return 'software'
+      if (type.includes('hdd')) return 'database'
+      return 'other'
     },
     getResourceTypeIcon(type: string) {
       const typeInfo = this.resourceTypes.find(t => t.id === type)
-      return typeInfo ? typeInfo.icon : '📦'
+      return typeInfo ? typeInfo.icon : 'other'
     },
     getResourceTypeName(type: string) {
       const typeInfo = this.resourceTypes.find(t => t.id === type)
@@ -362,37 +374,16 @@ export default {
 
 .resource-content {
   flex: 1;
-  padding: 2rem;
+  padding: var(--spacing-2xl);
   overflow-y: auto;
-  background: var(--bg-primary);
+  background: var(--bg-page);
 }
 
 .resources-container {
-  background: var(--bg-secondary);
+  background: var(--bg-card);
   border-radius: var(--radius-lg);
-  padding: 1.5rem;
-  box-shadow: 0 2px 4px var(--shadow-light);
-}
-
-.loading-state {
-  text-align: center;
-  padding: 3rem;
-  color: var(--text-tertiary);
-}
-
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid var(--bg-tertiary);
-  border-top: 4px solid var(--accent-color);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin: 0 auto 1rem;
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+  padding: var(--spacing-xl);
+  box-shadow: var(--shadow-sm);
 }
 
 .disk-section,

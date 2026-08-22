@@ -1,33 +1,33 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
-// 暴露安全的API给渲染进程
+// Expose secure APIs to renderer process
 contextBridge.exposeInMainWorld('electronAPI', {
-  // 系统信息
+  // System info
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   listLogicalDrives: () => ipcRenderer.invoke('list-logical-drives'),
   
-  // 窗口控制
+  // Window controls
   minimizeWindow: () => ipcRenderer.invoke('minimize-window'),
   maximizeWindow: () => ipcRenderer.invoke('maximize-window'),
   closeWindow: () => ipcRenderer.invoke('close-window'),
   
-  // 窗口内容控制
+  // Window content controls
   reloadWindow: () => ipcRenderer.invoke('reload-window'),
   forceReloadWindow: () => ipcRenderer.invoke('force-reload-window'),
   toggleDevTools: () => ipcRenderer.invoke('toggle-dev-tools'),
   setFullscreen: (fullscreen) => ipcRenderer.invoke('set-fullscreen', fullscreen),
   toggleFullscreen: () => ipcRenderer.invoke('toggle-fullscreen'),
   
-  // 缩放控制
+  // Zoom controls
   setZoomLevel: (zoomLevel) => ipcRenderer.invoke('set-zoom-level', zoomLevel),
   getZoomLevel: () => ipcRenderer.invoke('get-zoom-level'),
   zoomIn: () => ipcRenderer.invoke('zoom-in'),
   zoomOut: () => ipcRenderer.invoke('zoom-out'),
   resetZoom: () => ipcRenderer.invoke('reset-zoom'),
   
-  // 文件操作（已移除 openFile 和 saveFile，因为 electron.js 中没有对应的 IPC 处理程序）
+  // ...
   
-  // JSON 文件操作
+  // ...
   writeJsonFile: (filePath, data) => ipcRenderer.invoke('write-json-file', filePath, data),
   readJsonFile: (filePath) => ipcRenderer.invoke('read-json-file', filePath),
   deleteFile: (filePath) => ipcRenderer.invoke('delete-file', filePath),
@@ -35,83 +35,89 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ensureDirectory: (dirPath) => ipcRenderer.invoke('ensure-directory', dirPath),
   renameFolder: (oldPath, newPath) => ipcRenderer.invoke('rename-folder', oldPath, newPath),
   
-  // 文件操作
+  // ...
   writeFile: (filePath, buffer) => ipcRenderer.invoke('write-file', filePath, buffer),
   saveThumbnail: (filePath, dataUrl) => ipcRenderer.invoke('save-thumbnail', filePath, dataUrl),
   getFileStats: (filePath) => ipcRenderer.invoke('get-file-stats', filePath),
   listFiles: (dirPath) => ipcRenderer.invoke('list-files', dirPath),
   searchMatchingFiles: (rootDir, extensions) => ipcRenderer.invoke('search-matching-files', rootDir, extensions),
+  // 异步导入候选扫描器（第6阶段�?
+  scanImportCandidates: (options) => ipcRenderer.invoke('scan-import-candidates', options),
   
-  // 伪装图片功能
+  // ...
   readDisguiseImages: () => ipcRenderer.invoke('read-disguise-images'),
   getAppRootPath: () => ipcRenderer.invoke('get-app-root-path'),
   
-  // 文件选择对话框
+  // ...
   selectExecutableFile: () => ipcRenderer.invoke('select-executable-file'),
   detectLocaleEmulator: () => ipcRenderer.invoke('detect-locale-emulator'),
   selectImageFile: (defaultPath) => ipcRenderer.invoke('select-image-file', defaultPath),
   selectScreenshotImage: (screenshotDir) => ipcRenderer.invoke('select-screenshot-image', screenshotDir),
   selectVideoFile: () => ipcRenderer.invoke('select-video-file'),
   selectFolder: () => ipcRenderer.invoke('select-folder'),
-  // 根据过滤器数组选择文件（统一入口）
+  // ...
   selectFileWithExtensions: (filters, defaultPath, title) => ipcRenderer.invoke('select-file-with-extensions', filters, defaultPath, title),
   listImageFiles: (folderPath) => ipcRenderer.invoke('list-image-files', folderPath),
   getFolderSize: (filePath) => ipcRenderer.invoke('get-folder-size', filePath),
   checkFileExists: (filePath) => ipcRenderer.invoke('check-file-exists', filePath),
-  
-  // 文件URL处理
+
+  // 主题包只读 API（第21阶段 Round 1；数据经主进程校验、脱敏）
+  themePackagesList: () => ipcRenderer.invoke('themePackages:list'),
+  themePackagesGet: (themeId) => ipcRenderer.invoke('themePackages:get', themeId),
+
+  // Select file with extension filters (unified entry)
   getFileUrl: (filePath) => ipcRenderer.invoke('get-file-url', filePath),
-  // 将本地文件读为 data:URL（用于在 http 源下安全显示本地图片）
+  // ...
   readFileAsDataUrl: (filePath) => ipcRenderer.invoke('read-file-as-data-url', filePath),
   openExternal: (filePath) => ipcRenderer.invoke('open-external', filePath),
   
-  // 游戏启动
+  // ...
   launchGame: (executablePath, gameName) => ipcRenderer.invoke('launch-game', executablePath, gameName),
-  // 使用转区工具启动游戏（LEProc -run）
+  // ...
   launchGameWithLocale: (localeEmulatorPath, executablePath, gameName) => ipcRenderer.invoke('launch-game-with-locale', localeEmulatorPath, executablePath, gameName),
-  // 强制结束游戏
+  // ...
   terminateGame: (executablePath) => ipcRenderer.invoke('terminate-game', executablePath),
-  // 通过 PID 获取所有窗口标题
+  // ...
   getAllWindowTitlesByPID: (pid) => ipcRenderer.invoke('get-all-window-titles-by-pid', pid),
   
-  // 系统信息
+  // Launch game with locale emulator
   getSystemInfo: () => ipcRenderer.invoke('get-system-info'),
   
-  // 磁盘信息
+  // ...
   getDiskInfo: () => ipcRenderer.invoke('get-disk-info'),
   getDiskTypeByPath: (filePath) => ipcRenderer.invoke('get-disk-type-by-path', filePath),
   getLogicalDrivesInfo: () => ipcRenderer.invoke('get-logical-drives-info'),
   
-  // 获取文件图标
+  // ...
   getFileIcon: (filePath, size) => ipcRenderer.invoke('get-file-icon', filePath, size),
   
-  // 检测 WinRAR 是否已安装
+  // ...
   checkWinRARInstalled: () => ipcRenderer.invoke('check-winrar-installed'),
   
-  // 解压压缩包文件
+  // ...
   extractArchive: (archivePath, outputDir, password) => ipcRenderer.invoke('extract-archive', archivePath, outputDir, password),
   
-  // 测试压缩包密码（不实际解压，只验证密码）
+  // Read page data from database
   testArchivePassword: (archivePath, password) => ipcRenderer.invoke('test-archive-password', archivePath, password),
   
-  // 压缩文件或文件夹
+  // ...
   compressFile: (sourcePath, archivePath) => ipcRenderer.invoke('compress-file', sourcePath, archivePath),
   
-  // 读取常用密码列表
+  // Save page resources (batch)
   readArchivePasswords: () => ipcRenderer.invoke('read-archive-passwords'),
   
-  // 写入密码列表到文件
+  // ...
   writeArchivePasswords: (passwords) => ipcRenderer.invoke('write-archive-passwords', passwords),
   
-  // 通知
+  // ֪ͨ
   showNotification: (title, body) => ipcRenderer.invoke('show-notification', title, body),
   
-  // 截图功能
+  // ...
   takeScreenshot: (directory, format, quality, runningGameNames) => ipcRenderer.invoke('take-screenshot', directory, format, quality, runningGameNames),
   getScreenshotsDirectory: () => ipcRenderer.invoke('get-screenshots-directory'),
   setScreenshotsDirectory: () => ipcRenderer.invoke('set-screenshots-directory'),
   
-  // 存档文件夹功能
+  // Migrate user from JSON
   getSaveDataDirectory: () => ipcRenderer.invoke('get-save-data-directory'),
   setSaveDataDirectory: () => ipcRenderer.invoke('set-save-data-directory'),
   
@@ -121,26 +127,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateGlobalShortcut: (newKey) => ipcRenderer.invoke('update-global-shortcut', newKey),
   checkGlobalShortcutAvailable: (key) => ipcRenderer.invoke('check-global-shortcut-available', key),
   
-  // 选择音频文件
+  // ...
   selectAudioFile: () => ipcRenderer.invoke('select-audio-file'),
   
-  // 选择小说文件
+  // ...
   selectNovelFile: () => ipcRenderer.invoke('select-novel-file'),
   
-  // 读取文本文件内容
+  // ...
   readTextFile: (filePath) => ipcRenderer.invoke('read-text-file', filePath),
   
-  // 打开文件所在文件夹
+  // ...
   openFileFolder: (filePath) => ipcRenderer.invoke('open-file-folder', filePath),
   
-  // 打开视频播放窗口
+  // ...
   openVideoWindow: (filePath, options) => ipcRenderer.invoke('open-video-window', filePath, options),
   
-  // 开机自启功能
+  // ...
   setAutoStart: (enabled) => ipcRenderer.invoke('set-auto-start', enabled),
   getAutoStart: () => ipcRenderer.invoke('get-auto-start'),
   
-  // 系统托盘功能
+  // Extract archive
   createTray: () => ipcRenderer.invoke('create-tray'),
   destroyTray: () => ipcRenderer.invoke('destroy-tray'),
   setTrayTooltip: (tooltip) => ipcRenderer.invoke('set-tray-tooltip', tooltip),
@@ -150,36 +156,40 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setMinimizeToTray: (enabled) => ipcRenderer.invoke('set-minimize-to-tray', enabled),
   getMinimizeToTray: () => ipcRenderer.invoke('get-minimize-to-tray'),
   
-  // 自动更新功能
+  // ...
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   quitAndInstall: () => ipcRenderer.invoke('quit-and-install'),
   
-  // 监听事件
+  // ...
   onMenuAction: (callback) => ipcRenderer.on('menu-action', callback),
   onAppUpdate: (callback) => ipcRenderer.on('app-update', callback),
   onGameProcessEnded: (callback) => ipcRenderer.on('game-process-ended', callback),
   onGlobalScreenshotTrigger: (callback) => ipcRenderer.on('global-screenshot-trigger', callback),
   onFlashPlayerError: (callback) => ipcRenderer.on('flash-player-error', callback),
   
-  // 移除事件监听器
+  // ...
   removeGlobalScreenshotListener: () => ipcRenderer.removeAllListeners('global-screenshot-trigger'),
   removeFlashPlayerErrorListener: () => ipcRenderer.removeAllListeners('flash-player-error'),
   removeAllListeners: (channel) => ipcRenderer.removeAllListeners(channel),
   
-  // 自动更新事件监听
+  // ...
   onUpdateChecking: (callback) => ipcRenderer.on('update-checking', callback),
   onUpdateAvailable: (callback) => ipcRenderer.on('update-available', callback),
   onUpdateNotAvailable: (callback) => ipcRenderer.on('update-not-available', callback),
   onUpdateError: (callback) => ipcRenderer.on('update-error', callback),
   
-  // 安全键功能
+  // ...
   setSafetyKey: (enabled, url) => ipcRenderer.invoke('set-safety-key', enabled, url),
-  onSafetyKeyTriggered: (callback) => ipcRenderer.on('safety-key-triggered', callback),
+  onSafetyKeyTriggered: (callback) => {
+    const fn = () => callback()
+    ipcRenderer.on('safety-key-triggered', fn)
+    return () => ipcRenderer.removeListener('safety-key-triggered', fn)
+  },
   
-  // 备份整个存档目录
+  // ...
   backupSaveDataDirectory: (saveDataDir, maxBackups) => ipcRenderer.invoke('backup-save-data-directory', saveDataDir, maxBackups),
   
-  // 桌宠功能
+  // ...
   showPetWindow: () => ipcRenderer.invoke('show-pet-window'),
   hidePetWindow: () => ipcRenderer.invoke('hide-pet-window'),
   togglePetWindow: () => ipcRenderer.invoke('toggle-pet-window'),
@@ -191,33 +201,149 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePetAffection: (affection) => ipcRenderer.invoke('save-pet-affection', affection),
   getPetData: () => ipcRenderer.invoke('get-pet-data'),
   savePetData: (data) => ipcRenderer.invoke('save-pet-data', data),
-  // 桌宠窗口缩放
+  // ...
   setPetWindowZoom: (zoomLevel) => ipcRenderer.invoke('set-pet-window-zoom', zoomLevel),
   getPetWindowZoom: () => ipcRenderer.invoke('get-pet-window-zoom'),
   adjustPetWindowZoom: (delta) => ipcRenderer.invoke('adjust-pet-window-zoom', delta),
-  // 获取游戏数据（用于收益页面）
+  // ...
   getPetGamesData: () => ipcRenderer.invoke('get-pet-games-data'),
   
-  // 标签页管理
+  // ...
   tabCreate: (options) => ipcRenderer.invoke('tab-create', options),
   tabClose: (tabId) => ipcRenderer.invoke('tab-close', { tabId }),
   tabActivate: (tabId) => ipcRenderer.invoke('tab-activate', { tabId }),
   tabGetAll: () => ipcRenderer.invoke('tab-get-all'),
   tabNavigate: (tabId, url) => ipcRenderer.invoke('tab-navigate', { tabId, url }),
   
-  // 标签页事件监听
+  // ...
   onTabLoaded: (callback) => ipcRenderer.on('tab-loaded', (event, data) => callback(data)),
   onTabClosed: (callback) => ipcRenderer.on('tab-closed', (event, data) => callback(data)),
   onTabActivated: (callback) => ipcRenderer.on('tab-activated', (event, data) => callback(data)),
-  onTabTitleUpdated: (callback) => ipcRenderer.on('tab-title-updated', (event, data) => callback(data))
+  onTabTitleUpdated: (callback) => ipcRenderer.on('tab-title-updated', (event, data) => callback(data)),
+
+    // ...
+    listStorageVolumes: () => ipcRenderer.invoke('list-storage-volumes'),
+    getStorageInfoForPath: (filePath) => ipcRenderer.invoke('get-storage-info-for-path', filePath),
+
+	    // StorageBinding (Phase 5)
+	    createStorageBinding: (filePath) => ipcRenderer.invoke('create-storage-binding', filePath),
+	    resolveResourcePath: (storageBinding, originalPath, isWebsite) => ipcRenderer.invoke('resolve-resource-path', storageBinding, originalPath, isWebsite),
+	    rebindStorage: (reference, newPath, expectedOldBinding) => ipcRenderer.invoke('rebind-storage', reference, newPath, expectedOldBinding),
+	    bindStorageToResource: (reference, binding) => ipcRenderer.invoke('bind-storage-to-resource', reference, binding),
+
+	// 资源文件夹操作（�?阶段�?
+	folderCreate: (input) => ipcRenderer.invoke('folder-create', input),
+	folderUpdate: (input) => ipcRenderer.invoke('folder-update', input),
+	folderGet: (input) => ipcRenderer.invoke('folder-get', input),
+	folderList: (input) => ipcRenderer.invoke('folder-list', input),
+	folderDelete: (input) => ipcRenderer.invoke('folder-delete', input),
+	folderAssign: (input) => ipcRenderer.invoke('folder-assign', input),
+	folderUnassign: (input) => ipcRenderer.invoke('folder-unassign', input),
+	folderChildren: (input) => ipcRenderer.invoke('folder-children', input),
+
+	// 文件夹独立窗口（第11阶段）
+	openFolderWindow: (input) => ipcRenderer.invoke('open-folder-window', input),
+	focusMainWindow: () => ipcRenderer.invoke('focus-main-window'),
+
+		// �ļ��з������ǩͬ������9�׶Σ�
+		folderCoverStage: (input) => ipcRenderer.invoke('folder-cover-stage', input),
+		folderCoverFinalize: (input) => ipcRenderer.invoke('folder-cover-finalize', input),
+		folderCoverDiscard: (input) => ipcRenderer.invoke('folder-cover-discard', input),
+		folderCoverClear: (input) => ipcRenderer.invoke('folder-cover-clear', input),
+		folderCoverStagingPreview: (input) => ipcRenderer.invoke('folder-cover-staging-preview', input),
+		folderSyncTags: (input) => ipcRenderer.invoke('folder-sync-tags', input),
+		folderAssignMany: (input) => ipcRenderer.invoke('folder-assign-many', input),
+		// 嵌套文件夹树（第15阶段）
+		folderMove: (input) => ipcRenderer.invoke('folder-move', input),
+		folderMoveResources: (input) => ipcRenderer.invoke('folder-move-resources', input),
+		folderTreeChildren: (input) => ipcRenderer.invoke('folder-tree-children', input),
+		folderAncestors: (input) => ipcRenderer.invoke('folder-ancestors', input),
+		folderChildCounts: (input) => ipcRenderer.invoke('folder-child-counts', input),
+		folderDeletePreview: (input) => ipcRenderer.invoke('folder-delete-preview', input),
+		folderTreeSearch: (input) => ipcRenderer.invoke('folder-tree-search', input),
+		onFoldersChanged: (callback) => {
+			const fn = (_event, data) => callback(data)
+			ipcRenderer.on('folders-changed', fn)
+			return () => ipcRenderer.removeListener('folders-changed', fn)
+		},
+
+	// 收藏中心与统一收藏写入口（第12阶段）
+	favoritesList: (input) => ipcRenderer.invoke('favorites-list-resources', input),
+	favoriteSet: (input) => ipcRenderer.invoke('favorite-set', input),
+	onResourceFavoriteChanged: (callback) => {
+		const fn = (event, data) => callback(data)
+		ipcRenderer.on('resource-favorite-changed', fn)
+		return () => ipcRenderer.removeListener('resource-favorite-changed', fn)
+	},
+
+	// 统一分类注册表（第13阶段）
+	categoryList: () => ipcRenderer.invoke('category-list'),
+	categoryGet: (input) => ipcRenderer.invoke('category-get', input),
+	categoryCreate: (input) => ipcRenderer.invoke('category-create', input),
+	categoryUpdate: (input) => ipcRenderer.invoke('category-update', input),
+	categoryReorder: (input) => ipcRenderer.invoke('category-reorder', input),
+	categoryResetSystem: (input) => ipcRenderer.invoke('category-reset-system', input),
+	categoryDelete: (input) => ipcRenderer.invoke('category-delete', input),
+	categoryMembersAdd: (input) => ipcRenderer.invoke('category-members-add', input),
+	categoryMembersRemove: (input) => ipcRenderer.invoke('category-members-remove', input),
+	categoryMembersList: (input) => ipcRenderer.invoke('category-members-list', input),
+	categoriesForResource: (input) => ipcRenderer.invoke('category-categories-for-resource', input),
+	categoryResourceCounts: () => ipcRenderer.invoke('category-resource-counts'),
+	categoryMembersHydrate: (input) => ipcRenderer.invoke('category-members-hydrate', input),
+	categoryMembersApply: (input) => ipcRenderer.invoke('category-members-apply', input),
+	onCategoriesChanged: (callback) => {
+		const fn = (event, data) => callback(data)
+		ipcRenderer.on('categories-changed', fn)
+		return () => ipcRenderer.removeListener('categories-changed', fn)
+	},
+
+		// 媒体组（第16阶段）
+		mediaGroupCreate: (input) => ipcRenderer.invoke('media-group-create', input),
+		mediaGroupGet: (input) => ipcRenderer.invoke('media-group-get', input),
+		mediaGroupList: (input) => ipcRenderer.invoke('media-group-list', input),
+		mediaGroupListUngrouped: (input) => ipcRenderer.invoke('media-group-list-ungrouped', input),
+		mediaGroupAddMember: (input) => ipcRenderer.invoke('media-group-add-member', input),
+		mediaGroupRemoveMember: (input) => ipcRenderer.invoke('media-group-remove-member', input),
+		mediaGroupChangeRole: (input) => ipcRenderer.invoke('media-group-change-role', input),
+		mediaGroupChangeMain: (input) => ipcRenderer.invoke('media-group-change-main', input),
+		mediaGroupMerge: (input) => ipcRenderer.invoke('media-group-merge', input),
+		mediaGroupSplit: (input) => ipcRenderer.invoke('media-group-split', input),
+		mediaGroupDissolve: (input) => ipcRenderer.invoke('media-group-dissolve', input),
+		mediaGroupSelectScanRoot: () => ipcRenderer.invoke('media-group-select-scan-root'),
+		mediaGroupStartScan: (input) => ipcRenderer.invoke('media-group-start-scan', input),
+		mediaGroupConfirmCandidates: (input) => ipcRenderer.invoke('media-group-confirm-candidates', input),
+		mediaGroupGetByResource: (input) => ipcRenderer.invoke('media-group-get-by-resource', input),
+		onMediaGroupsChanged: (callback) => {
+			const fn = (_event, data) => callback(data)
+			ipcRenderer.on('media-groups-changed', fn)
+			return () => ipcRenderer.removeListener('media-groups-changed', fn)
+		},
+
+		// 全局搜索（第17阶段）
+		searchQuery: (input) => ipcRenderer.invoke('search-query', input),
+		searchTagReconcile: (input) => ipcRenderer.invoke('search-tag-reconcile', input),
+
+		// 本地 Tag 相似推荐（第18阶段 Round 2）
+		recommendQuery: (input) => ipcRenderer.invoke('recommend-query', input),
+		// 文本阅读（第20阶段 Round 3，9 通道）
+		createTextSession: (input) => ipcRenderer.invoke('createTextSession', input),
+		closeTextSession: (input) => ipcRenderer.invoke('closeTextSession', input),
+		closeTextCursor: (input) => ipcRenderer.invoke('closeTextCursor', input),
+		cancelTextOperation: (input) => ipcRenderer.invoke('cancelTextOperation', input),
+		readTextChunk: (input) => ipcRenderer.invoke('readTextChunk', input),
+		buildTextIndex: (input) => ipcRenderer.invoke('buildTextIndex', input),
+		searchText: (input) => ipcRenderer.invoke('searchText', input),
+		updateNovelReadingState: (input) => ipcRenderer.invoke('updateNovelReadingState', input),
+		getNovelReadingState: (input) => ipcRenderer.invoke('getNovelReadingState', input),
+
 })
 
-// 监听来自主进程的消息
+// Cover management
 ipcRenderer.on('app-ready', () => {
-  console.log('Electron应用已准备就绪')
+  // ...
 })
 
-// 监听窗口事件
+// Pet functionality
 window.addEventListener('DOMContentLoaded', () => {
-  console.log('Vue应用已加载完成')
+  // ...
 })

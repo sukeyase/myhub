@@ -1,13 +1,15 @@
 <template>
   <div class="recent-view">
     <div class="recent-content">
-      <div class="page-header">
-        <h2 class="page-title">{{ $t('recent.title') }}</h2>
-        <p class="page-description">{{ $t('recent.description') }}</p>
-      </div>
+      <!-- Round 4B：统一共享页头 -->
+      <AppPageHeader
+        :title="$t('recent.title')"
+        :description="$t('recent.description')"
+        icon="recent"
+      />
 
       <div class="resources-container">
-        <FunLoading v-if="isLoading" :text="$t('app.loading')" />
+        <AppStateBlock v-if="isLoading" state="loading" :description="$t('app.loading')" />
         <div v-else-if="recentResources.length > 0" class="resources-grid">
           <ResourceCard
             v-for="resource in recentResources"
@@ -16,9 +18,7 @@
             @click="handleResourceClick(resource)"
           />
         </div>
-        <div v-else class="empty-state">
-          <p>{{ $t('recent.noRecent') }}</p>
-        </div>
+        <AppStateBlock v-else state="empty" :title="$t('recent.noRecent')" illustration-semantic="library" />
       </div>
     </div>
   </div>
@@ -27,7 +27,8 @@
 <script lang="ts">
 import saveManager from '../utils/SaveManager.ts'
 import ResourceCard from '../components/home/ResourceCard.vue'
-import FunLoading from '../fun-ui/feedback/Loading/FunLoading.vue'
+import AppPageHeader from '../components/common/AppPageHeader.vue'
+import AppStateBlock from '../components/common/AppStateBlock.vue'
 
 interface UnifiedResource {
   id: string
@@ -49,7 +50,8 @@ export default {
   name: 'RecentView',
   components: {
     ResourceCard,
-    FunLoading
+    AppPageHeader,
+    AppStateBlock
   },
   data() {
     return {
@@ -323,49 +325,22 @@ export default {
 
 .recent-content {
   flex: 1;
-  padding: 2rem;
+  padding: var(--spacing-2xl);
   overflow-y: auto;
-  background: #f5f5f5;
-}
-
-.page-header {
-  margin-bottom: 2rem;
-  background: white;
-  border-radius: 8px;
-  padding: 1.5rem;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.page-title {
-  font-size: 1.8rem;
-  font-weight: 600;
-  margin: 0 0 0.5rem 0;
-  color: #333;
-}
-
-.page-description {
-  font-size: 0.95rem;
-  color: #666;
-  margin: 0;
+  background: var(--bg-page);
 }
 
 .resources-container {
-  background: white;
-  border-radius: 8px;
-  padding: 1.5rem;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.empty-state {
-  text-align: center;
-  padding: 3rem;
-  color: #999;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-xl);
+  box-shadow: var(--shadow-sm);
 }
 
 .resources-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 1.5rem;
+  gap: var(--spacing-xl);
 }
 
 /* 响应式设计 */
@@ -379,9 +354,9 @@ export default {
   .resources-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   }
-  
+
   .recent-content {
-    padding: 1rem;
+    padding: var(--spacing-md);
   }
 }
 </style>

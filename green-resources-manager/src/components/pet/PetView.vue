@@ -1,18 +1,22 @@
 <template>
   <div class="pet-view">
-    <img
+    <!-- Round 5B-Fix 10 Lite：角色在小窗口中水平居中、靠近底部（几何来自 shared/pet-layout.json） -->
+    <AnimatedPetSprite
       ref="petImageRef"
       id="pet-image"
       class="pet-image"
-      src="/imgs/pets/仓鼠娘.png"
-      alt="桌宠"
+      :style="spriteBoxStyle"
+      src="./imgs/pets/tianai-xing/spritesheet.webp"
+      fallback-src="./imgs/pets/仓鼠娘.png"
+      alt="天爱星桌宠"
     />
 
-    <!-- 交互区域 -->
+    <!-- 交互区域（与角色区域几何一致，拖动窗口 + 缩放仍保留；不覆盖整个透明窗口） -->
     <div
       ref="interactionAreaRef"
       id="interaction-area"
       class="interaction-area"
+      :style="spriteBoxStyle"
       @mousedown="handleMouseDown"
       @mousemove="handleMouseMove"
       @mouseup="handleMouseUp"
@@ -20,50 +24,49 @@
       @wheel="handleWheel"
     ></div>
 
-    <!-- 调试覆盖层 -->
-    <div ref="debugOverlayRef" id="debug-overlay" class="debug-overlay"></div>
+    <!-- Round 5B-Fix 9 Lite：活动功能（调试 / 输入 / 对话框 / 菜单）仅显示版本隐藏。
+         收益、商店、背包、好感度、规则、状态衰减、资源统计与互动行为推迟到桌面端最后阶段。 -->
+    <template v-if="PET_ACTIVITY_ENABLED">
+      <div ref="debugOverlayRef" id="debug-overlay" class="debug-overlay" :style="spriteBoxStyle"></div>
 
-    <!-- 调试切换按钮 -->
-    <button
-      id="debug-toggle"
-      class="debug-toggle-button"
-      :class="{ active: debugMode }"
-      title="调试模式 (D)"
-      @click="toggleDebugMode"
-    >
-      D
-    </button>
+      <button
+        id="debug-toggle"
+        class="debug-toggle-button"
+        :class="{ active: debugMode }"
+        title="调试模式 (D)"
+        @click="toggleDebugMode"
+      >
+        D
+      </button>
 
-    <!-- 输入框容器 -->
-    <PetInput @send="handleSendMessage" @menu-click="menu.toggleMenu" />
+      <PetInput @send="handleSendMessage" @menu-click="menu.toggleMenu" />
 
-    <!-- 对话框 -->
-    <PetDialog :is-visible="dialog.isVisible.value" :text="dialog.text.value" @close="dialog.hideDialog" />
+      <PetDialog :is-visible="dialog.isVisible.value" :text="dialog.text.value" @close="dialog.hideDialog" />
 
-    <!-- 菜单页面 -->
-    <PetMenu
-      :is-visible="menu.isVisible.value"
-      :affection-level="petData.affectionSystem.level.value"
-      :affection-exp="petData.affectionSystem.exp.value"
-      :affection-exp-required="petData.affectionSystem.expRequired.value"
-      :affection-exp-progress="petData.affectionSystem.expProgress.value"
-      :affection-total-exp="petData.affectionSystem.getTotalExp()"
-      :appetite="petData.appetite.value"
-      :sleepiness="petData.sleepiness.value"
-      :libido="petData.libido.value"
-      :debug-mode="debugMode"
-      :debug-info="debugInfo"
-      :coins="petData.coins.value"
-      :inventory-items="inventory.inventoryItems.value"
-      :last-earnings-time="petData.lastEarningsTime.value"
-      @buy="handleBuyItem"
-      @use="handleUseItem"
-    />
+      <PetMenu
+        :is-visible="menu.isVisible.value"
+        :affection-level="petData.affectionSystem.level.value"
+        :affection-exp="petData.affectionSystem.exp.value"
+        :affection-exp-required="petData.affectionSystem.expRequired.value"
+        :affection-exp-progress="petData.affectionSystem.expProgress.value"
+        :affection-total-exp="petData.affectionSystem.getTotalExp()"
+        :appetite="petData.appetite.value"
+        :sleepiness="petData.sleepiness.value"
+        :libido="petData.libido.value"
+        :debug-mode="debugMode"
+        :debug-info="debugInfo"
+        :coins="petData.coins.value"
+        :inventory-items="inventory.inventoryItems.value"
+        :last-earnings-time="petData.lastEarningsTime.value"
+        @buy="handleBuyItem"
+        @use="handleUseItem"
+      />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { usePetData } from '../../composables/pet/usePetData'
 import { usePetInteraction } from '../../composables/pet/usePetInteraction'
 import { usePetDialog } from '../../composables/pet/usePetDialog'
@@ -74,52 +77,98 @@ import { usePetShop } from '../../composables/pet/usePetShop'
 import { usePetInventory } from '../../composables/pet/usePetInventory'
 import { usePetResourceEarnings } from '../../composables/pet/usePetResourceEarnings'
 import { regionConfig } from '../../composables/pet/usePetRegions'
+import { PET_ACTIVITY_ENABLED } from '../../config/petActivity'
+import petLayout from '../../../shared/pet-layout.json'
 import PetDialog from './PetDialog.vue'
 import PetMenu from './PetMenu.vue'
 import PetInput from './PetInput.vue'
+import AnimatedPetSprite from './AnimatedPetSprite.vue'
+
+// Round 5B-Fix 10 Lite：角色与交互区域几何（唯一事实来源 shared/pet-layout.json）
+const spriteBoxStyle = {
+  left: `${petLayout.safeMargin}px`,
+  bottom: `${petLayout.safeMargin}px`,
+  width: `${petLayout.spriteWidth}px`,
+  height: `${petLayout.spriteHeight}px`,
+}
 
 // Refs
-const petImageRef = ref<HTMLElement | null>(null)
+type AnimatedPetSpriteHandle = {
+  playIdle: () => void
+  playWave: () => void
+  playJump: () => void
+  playFailure: () => void
+  playWaiting: () => void
+  playWorking: () => void
+  playReview: () => void
+  playMovement: (direction: 'left' | 'right') => void
+  lookAt: (clientX: number, clientY: number, bounds: DOMRect) => void
+  stopLook: () => void
+  dispose: () => void
+  $el: HTMLElement
+}
+
+const petImageRef = ref<AnimatedPetSpriteHandle | null>(null)
 const interactionAreaRef = ref<HTMLElement | null>(null)
 const debugOverlayRef = ref<HTMLElement | null>(null)
 
-// Composables
+const petElementRef = {
+  get value() {
+    return petImageRef.value?.$el ?? null
+  }
+}
+
+// Composables（活动开关关闭时，仅保留显示/拖动/缩放所需能力）
 const petData = usePetData()
 const dialog = usePetDialog()
 const menu = usePetMenu()
 
-const interaction = usePetInteraction(petImageRef, regionConfig)
+const interaction = usePetInteraction(petElementRef, regionConfig)
 
 const { debugMode, debugInfo, toggleDebugMode, showClickMarker, updateDebugInfo } = usePetDebug(
   debugOverlayRef,
-  petImageRef,
+  petElementRef,
   regionConfig
 )
 
 const { handleWheel } = usePetZoom()
 
-// 商店和仓库（使用 petData.coins 作为金币源）
+// 商店和仓库（使用 petData.coins 作为金币源）—— 仅显示版本保留源码，UI 入口隐藏
 const shop = usePetShop(petData.coins)
 const inventory = usePetInventory()
 
-// 资源收益系统
-usePetResourceEarnings(petData.coins, petData.lastEarningsTime, petData.savePetData)
+// Round 5B-Fix 9 Lite：资源收益系统 —— 活动关闭时不实例化（不加载资源统计、
+// 不启动收益定时器、不产生收益、不调用 savePetData）
+if (PET_ACTIVITY_ENABLED) {
+  usePetResourceEarnings(petData.coins, petData.lastEarningsTime, petData.savePetData)
+}
 
-// 处理鼠标事件
+// 处理鼠标事件（拖动窗口保留；活动互动在开关关闭时跳过）
 function handleMouseDown(e: MouseEvent) {
   interaction.handleMouseDown(e)
 }
 
 function handleMouseMove(e: MouseEvent) {
   interaction.handleMouseMove(e)
+  const bounds = petImageRef.value?.$el?.getBoundingClientRect()
+  if (interaction.isWindowDragging.value) {
+    petImageRef.value?.playMovement(e.movementX < 0 ? 'left' : 'right')
+  } else if (bounds) {
+    petImageRef.value?.lookAt(e.clientX, e.clientY, bounds)
+  }
 }
 
 function handleMouseUp(e: MouseEvent) {
+  const wasDragging = interaction.isDragging.value || interaction.isWindowDragging.value
   const clickData = interaction.handleMouseUp(e)
 
   // 只有在不是拖动的情况下才处理点击
-  if (!interaction.isDragging.value && !interaction.isWindowDragging.value) {
-    if (clickData) {
+  if (!wasDragging) {
+    if (!PET_ACTIVITY_ENABLED) {
+      // 仅显示版本：点击只做动画反馈，不进行好感度/对话框/点击标记等互动
+      petImageRef.value?.playWave()
+    } else if (clickData) {
+      petImageRef.value?.playWave()
       // 显示点击标记
       showClickMarker(e.clientX, e.clientY, clickData.region.name)
 
@@ -141,12 +190,13 @@ function handleMouseUp(e: MouseEvent) {
         dialog.showDialog(clickData.region)
       }
     } else {
+      petImageRef.value?.playWave()
       // 点击位置不在任何区域内（但确实是点击，不是拖动）
       showClickMarker(e.clientX, e.clientY, '无区域')
 
       if (debugMode.value) {
         if (petImageRef.value) {
-          const imageRect = petImageRef.value.getBoundingClientRect()
+          const imageRect = petImageRef.value.$el.getBoundingClientRect()
           updateDebugInfo('点击位置不在任何区域内', {
             region: { name: '无', x: [0, 0], y: [0, 0], color: '#000000', dialogs: [] },
             relativeX: (e.clientX - imageRect.left) / imageRect.width,
@@ -171,23 +221,29 @@ function handleMouseUp(e: MouseEvent) {
       }
     }
   }
+  if (wasDragging) petImageRef.value?.playIdle()
   // 如果是拖动，不处理点击事件，直接返回
 }
 
 function handleMouseLeave() {
   interaction.handleMouseLeave()
+  petImageRef.value?.stopLook()
 }
 
 // 处理发送消息
 function handleSendMessage(message: string) {
+  if (!PET_ACTIVITY_ENABLED) return
+  petImageRef.value?.playWaiting()
   dialog.showMessage(message)
   petData.increaseAffection(1)
 }
 
 // 处理购买物品
 async function handleBuyItem(item: any) {
+  if (!PET_ACTIVITY_ENABLED) return
   const result = shop.buyItem(item)
   if (result.success) {
+    petImageRef.value?.playJump()
     // 添加到仓库（传递完整的物品信息）
     inventory.addItem(item, 1)
     // 保存金币变化
@@ -195,14 +251,17 @@ async function handleBuyItem(item: any) {
     // 显示提示
     dialog.showMessage(result.message || `成功购买 ${item.name}`)
   } else {
+    petImageRef.value?.playFailure()
     dialog.showMessage(result.message || '购买失败')
   }
 }
 
 // 处理使用物品
 function handleUseItem(item: any) {
+  if (!PET_ACTIVITY_ENABLED) return
   const result = inventory.useItem(item)
   if (result.success && result.effect) {
+    petImageRef.value?.playJump()
     // 应用效果
     if (result.effect.affection) {
       // 使用经验值系统增加好感度
@@ -221,6 +280,7 @@ function handleUseItem(item: any) {
     // 显示提示
     dialog.showMessage(result.message || `使用了 ${item.name}`)
   } else {
+    petImageRef.value?.playFailure()
     dialog.showMessage(result.message || '使用失败')
   }
 }
@@ -255,25 +315,30 @@ function setupMenuScroll() {
 }
 
 onMounted(async () => {
-  // 加载桌宠数据
+  // Round 5B-Fix 9 Lite：加载桌宠数据为只读初始化（不保存、不修改 coins/lastEarningsTime）
   await petData.loadPetData()
 
-  // 初始化菜单（默认隐藏）
-  menu.hideMenu()
+  if (PET_ACTIVITY_ENABLED) {
+    // 初始化菜单（默认隐藏）
+    menu.hideMenu()
+    // 设置快捷键
+    document.addEventListener('keydown', handleKeyDown)
+    // 设置菜单滚动
+    setupMenuScroll()
+  }
+})
 
-  // 设置快捷键
-  document.addEventListener('keydown', handleKeyDown)
-
-  // 设置菜单滚动
-  setupMenuScroll()
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleKeyDown)
+  petImageRef.value?.dispose()
 })
 </script>
 
 <style scoped>
-/* 全局动画样式，确保动态创建的元素也能应用 */
+/* Round 5B-Fix 10 Lite：桌宠铺满当前窗口（100%），不再使用旧菜单 800px 布局 */
 .pet-view {
-  width: 800px; /* 500px 菜单 + 300px 主区域 */
-  height: 700px;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   background: transparent;
   cursor: default;
@@ -283,23 +348,15 @@ onMounted(async () => {
   padding: 0;
 }
 
+/* 几何（left/bottom/width/height）由 shared/pet-layout.json 内联注入，角色水平居中、靠近底部 */
 .interaction-area {
   position: absolute;
-  top: 0;
-  left: 500px;
-  width: 350px;
-  height: calc(100% - 50px);
   z-index: 2;
   pointer-events: auto;
 }
 
 .pet-image {
   position: absolute;
-  top: 0;
-  left: 500px;
-  width: 350px;
-  height: calc(100% - 50px);
-  object-fit: cover;
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
@@ -308,10 +365,6 @@ onMounted(async () => {
 
 .debug-overlay {
   position: absolute;
-  top: 0;
-  left: 500px;
-  width: 350px;
-  height: calc(100% - 50px);
   z-index: 3;
   pointer-events: none;
   display: block;
@@ -414,4 +467,3 @@ onMounted(async () => {
   background: rgba(255, 0, 0, 0.8);
 }
 </style>
-

@@ -8,7 +8,7 @@
     <!-- 好感度显示 -->
     <div class="affection-section">
       <div class="affection-display-card">
-        <div class="affection-icon">💕</div>
+        <div class="affection-icon"><AppIcon name="favorites" decorative size="48" /></div>
         <div class="affection-info">
           <div class="affection-label">当前等级</div>
           <div class="affection-value-large">Lv.{{ level }}</div>
@@ -34,7 +34,7 @@
       <div class="story-list">
         <!-- 占位符：剧情列表 -->
         <div class="story-item" v-for="n in 5" :key="n">
-          <div class="story-icon">📖</div>
+          <div class="story-icon"><AppIcon name="novel" decorative size="24" /></div>
           <div class="story-info">
             <div class="story-title">剧情 {{ n }}</div>
             <div class="story-description">需要等级达到 Lv.{{ n }} 解锁</div>
@@ -49,6 +49,8 @@
 </template>
 
 <script setup lang="ts">
+import AppIcon from '../common/AppIcon.vue'
+
 defineProps<{
   level: number
   exp: number

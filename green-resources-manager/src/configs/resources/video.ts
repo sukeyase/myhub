@@ -1,8 +1,8 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectFile, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectFile,
 	FormField_SelectVideoThumbnail,
 	FormField as FormFieldType,
 	FormField
@@ -25,32 +25,32 @@ export class Video extends BaseResources {
 		saveable: true,
 		defaultValue: 'movie'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('视频名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('视频描述', false)
 	})
-	
+
 	series: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('系列名', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('视频标签', false)
 	})
-	
+
 	actors: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('演员', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFile('视频文件', [
@@ -58,7 +58,7 @@ export class Video extends BaseResources {
 			{ name: '所有文件', extensions: ['*'] }
 		], true)
 	})
-	
+
 	thumbnail: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectVideoThumbnail('缩略图', false)
@@ -110,7 +110,9 @@ export class Video extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
@@ -121,18 +123,20 @@ export class Video extends BaseResources {
 	}
 
 	// 静态配置：右键菜单项
+	// Round 4C: 默认内置播放；「使用系统默认程序打开」作为显式外部打开操作保留
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'play', icon: '▶️', label: '播放视频' },
-		{ key: 'folder', icon: '📁', label: '打开文件夹' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'remove', icon: '🗑️', label: '删除视频' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'play', icon: 'icon:play', label: '播放视频' },
+		{ key: 'openWithDefault', icon: 'icon:window', label: '使用系统默认程序打开' },
+		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'remove', icon: 'icon:trash', label: '删除视频' }
 	]
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'play',
-		icon: '▶️',
+		icon: 'icon:play',
 		label: '播放视频',
 		handlerName: 'playVideo' // 组件中对应的方法名
 	}
@@ -235,25 +239,25 @@ export class Video extends BaseResources {
 		actions: [
 			{
 				key: 'play',
-				icon: '▶️',
+				icon: 'icon:play',
 				label: '播放视频',
 				class: 'btn-play'
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除视频',
 				class: 'btn-remove'
 			}

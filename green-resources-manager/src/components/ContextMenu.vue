@@ -18,9 +18,9 @@
         :class="{ 'has-submenu': item.children && item.children.length > 0 }"
         @click="handleItemClick(item)"
       >
-        <span class="context-icon">{{ item.icon }}</span>
+        <span class="context-icon"><AppIcon :name="resolveIconKey(item.icon)" decorative size="16" /></span>
         <span class="context-label">{{ item.label }}</span>
-        <span v-if="item.children && item.children.length > 0" class="context-arrow">▶</span>
+        <span v-if="item.children && item.children.length > 0" class="context-arrow"><AppIcon name="chevron-right" decorative size="12" /></span>
       </div>
       <!-- 二级菜单 -->
       <div 
@@ -37,7 +37,7 @@
           class="context-item"
           @click="handleItemClick(subItem)"
         >
-          <span class="context-icon">{{ subItem.icon }}</span>
+          <span class="context-icon"><AppIcon :name="resolveIconKey(subItem.icon)" decorative size="16" /></span>
           <span class="context-label">{{ subItem.label }}</span>
         </div>
       </div>
@@ -46,8 +46,12 @@
 </template>
 
 <script>
+import AppIcon from './common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
+
 export default {
   name: 'ContextMenu',
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,
@@ -71,6 +75,7 @@ export default {
     }
   },
   methods: {
+    resolveIconKey,
     handleItemClick(item) {
       // 如果有子菜单，不触发点击事件
       if (item.children && item.children.length > 0) {

@@ -46,6 +46,9 @@
     "forest": "护眼森林",
     "ocean": "蓝色海洋",
     "cream": "奶油冰淇淋",
+    "a": "A · 简约毛玻璃",
+    "b": "B · 柔和收藏馆",
+    "d": "D · 二次元星愿",
     "auto": "跟随系统"
   },
   "autoStart": {
@@ -119,6 +122,11 @@
     "backgroundSetTo": "页面背景图片已设置为: {path}",
     "backgroundCleared": "背景图片已清除",
     "backgroundRemoved": "已移除页面背景图片"
+  },
+  "recommendations": {
+    "title": "启用智能推荐",
+    "description": "基于标签和活动推荐相似资源",
+    "saveFailed": "推荐设置保存失败"
   },
   "general": {
     "safetyKeyShortcut": "安全键快捷键",

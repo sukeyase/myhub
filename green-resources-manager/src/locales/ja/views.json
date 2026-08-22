@@ -15,14 +15,6 @@
     "name": "ローカルセーブ",
     "description": "セーブデータを表示"
   },
-  "scraper-library": {
-    "name": "ローカルスクレイパーライブラリ",
-    "description": "ローカルスクレイパーライブラリ（まだ利用不可）"
-  },
-  "workshop": {
-    "name": "ワークショップ",
-    "description": "コミュニティの作品を共有・発見"
-  },
   "users": {
     "name": "ユーザー",
     "description": "個人データとソフトウェアの各種データを記録"
@@ -39,10 +31,6 @@
     "name": "更新履歴",
     "description": "バージョン更新と機能変更"
   },
-  "sponsor": {
-    "name": "スポンサー",
-    "description": "プロジェクトの継続開発をサポート"
-  },
   "settings": {
     "name": "設定",
     "description": "アプリの設定と環境設定を管理"
@@ -54,5 +42,17 @@
   "resource-view": {
     "name": "リソースビュー",
     "description": "リソースビューページ"
+  },
+  "favorites": {
+    "name": "お気に入り",
+    "description": "すべてのお気に入りリソースを横断的に表示"
+  },
+  "category-center": {
+    "name": "カテゴリセンター",
+    "description": "システムカテゴリとカスタムカテゴリを管理"
+  },
+  "recent": {
+    "name": "最近閲覧",
+    "description": "最近閲覧したコンテンツを表示"
   }
 }

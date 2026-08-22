@@ -1,10 +1,10 @@
 <template>
   <HelpSection 
-    title="🎬 视频管理 API" 
+    title="视频管理 API"
     subtitle="通过 HTTP API 管理视频数据"
     intro="视频管理 API 提供了完整的 CRUD 操作，允许您通过 HTTP 请求获取、创建、更新和删除视频数据。">
     
-    <DetailCard title="📥 获取所有视频">
+    <DetailCard title="获取所有视频">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/videos</code>
@@ -17,7 +17,7 @@
       <CodeBlock :code="CODE.pyGetAll" language="python" />
     </DetailCard>
 
-    <DetailCard title="📥 获取单个视频">
+    <DetailCard title="获取单个视频">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/videos/:id</code>
@@ -31,7 +31,7 @@
       <CodeBlock :code="CODE.pyGetOne" language="python" />
     </DetailCard>
 
-    <DetailCard title="➕ 创建视频">
+    <DetailCard title="创建视频">
       <div class="api-endpoint">
         <div class="method post">POST</div>
         <code>/api/videos</code>
@@ -46,7 +46,7 @@
       <CodeBlock :code="CODE.pyCreate" language="python" />
     </DetailCard>
 
-    <DetailCard title="✏️ 更新视频">
+    <DetailCard title="更新视频">
       <div class="api-endpoint">
         <div class="method put">PUT</div>
         <code>/api/videos/:id</code>
@@ -62,7 +62,7 @@
       <CodeBlock :code="CODE.pyUpdate" language="python" />
     </DetailCard>
 
-    <DetailCard title="🗑️ 删除视频">
+    <DetailCard title="删除视频">
       <div class="api-endpoint">
         <div class="method delete">DELETE</div>
         <code>/api/videos/:id</code>
@@ -76,7 +76,7 @@
       <CodeBlock :code="CODE.pyDelete" language="python" />
     </DetailCard>
 
-    <DetailCard title="📊 视频数据字段说明">
+    <DetailCard title="视频数据字段说明">
       <p>视频对象包含以下字段：</p>
       <ul>
         <li><code>id</code> - 视频唯一标识符（自动生成，不可修改）</li>
@@ -97,7 +97,7 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="⚠️ 错误处理">
+    <DetailCard title="错误处理">
       <p>API 使用标准的 HTTP 状态码：</p>
       <ul>
         <li><strong>200 OK：</strong>请求成功</li>

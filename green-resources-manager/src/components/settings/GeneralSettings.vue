@@ -44,6 +44,13 @@
         :model-value="settings.safetyKeyEnabled"
         @update:model-value="onSafetyKeyChange"
       />
+
+      <SettingToggle
+        :title="$t('settings.recommendations.title')"
+        :description="$t('settings.recommendations.description')"
+        :model-value="settings.recommendations?.enabled !== false"
+        @update:model-value="$emit('request-recommendations-toggle', $event)"
+      />
       
       <div class="setting-item" v-if="settings.safetyKeyEnabled">
         <label class="setting-label">
@@ -146,7 +153,7 @@
         </label>
         <div class="setting-control">
           <button class="btn-open-save-data-folder" @click="openSaveDataFolder">
-            <span class="btn-icon">📁</span>
+            <span class="btn-icon"><AppIcon name="folder" decorative size="16" /></span>
             {{ $t('settings.saveData.openFolderButton') }}
           </button>
         </div>
@@ -159,7 +166,7 @@
         </label>
         <div class="setting-control">
           <button class="btn-reset-settings" @click="resetSettings">
-            <span class="btn-icon">🔄</span>
+            <span class="btn-icon"><AppIcon name="refresh" decorative size="16" /></span>
             {{ $t('settings.general.resetButton') }}
           </button>
         </div>
@@ -170,11 +177,13 @@
 
 <script lang="ts">
 import { useI18n } from 'vue-i18n'
+import AppIcon from '../common/AppIcon.vue'
 import { setLanguage, getCurrentLanguage, availableLanguages } from '../../locales'
 import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService'
 import confirmService from '../../utils/ConfirmService'
+import appearanceManager from '../../composables/useAppearance'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
 import SettingInput from './SettingInput.vue'
@@ -190,7 +199,8 @@ export default {
     SettingInput,
     SettingSlider,
     SettingFilePicker,
-    FunShortcutInput
+    FunShortcutInput,
+    AppIcon
   },
   props: {
     settings: {
@@ -198,7 +208,7 @@ export default {
       required: true
     }
   },
-  emits: ['update:settings', 'theme-changed', 'action'],
+  emits: ['update:settings', 'theme-changed', 'action', 'request-recommendations-toggle'],
   setup() {
     const { t } = useI18n()
     return { t }
@@ -222,6 +232,9 @@ export default {
         { value: 'forest', label: this.t('settings.theme.forest') },
         { value: 'ocean', label: this.t('settings.theme.ocean') },
         { value: 'cream', label: this.t('settings.theme.cream') },
+        { value: 'a', label: this.t('settings.theme.a') },
+        { value: 'b', label: this.t('settings.theme.b') },
+        { value: 'd', label: this.t('settings.theme.d') },
         { value: 'auto', label: this.t('settings.theme.auto') }
       ]
     },
@@ -252,18 +265,10 @@ export default {
     },
     
     applyTheme(theme: string) {
-      // 处理跟随系统主题
-      let actualTheme = theme
-      if (theme === 'auto') {
-        // 检测系统主题偏好
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-        actualTheme = prefersDark ? 'dark' : 'light'
-      }
-      
-      // 应用主题
-      document.documentElement.setAttribute('data-theme', actualTheme)
-      localStorage.setItem('butter-manager-theme', theme)
-      
+      // 第 21 阶段 Round 1：委托 useAppearance 单一入口（DOM 写入收敛到单例）
+      appearanceManager.applyThemeOnly(theme)
+      const actualTheme = appearanceManager.getResolvedTheme()
+
       // 通知父组件主题变化
       this.$emit('theme-changed', actualTheme)
     },

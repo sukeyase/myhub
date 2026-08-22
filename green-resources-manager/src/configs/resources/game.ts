@@ -1,9 +1,9 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectEngine, 
-	FormField_SelectFile, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectEngine,
+	FormField_SelectFile,
 	FormField_SelectGameCover,
 	FormField as FormFieldType,
 	FormField
@@ -16,7 +16,7 @@ import { ResourceField } from './base/ResourceField.ts'
  * 游戏类
  */
 export class Game extends BaseResources {
-	
+
 	// 接受的文件扩展名（用于拖拽文件时自动匹配资源类型）
 	static acceptedExtensions = [
 		'.exe',  // 可执行文件
@@ -25,13 +25,13 @@ export class Game extends BaseResources {
 		'.lnk',  // Windows 快捷方式
 		'.zip', '.rar', '.7z', '.tar', '.gz', '.tar.gz', '.bz2', '.tar.bz2', '.xz', '.tar.xz'  // 压缩包
 	]
-	
+
 	resourceType: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		defaultValue: 'game'
 	})
 
-    
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('游戏名', true)
@@ -56,33 +56,33 @@ export class Game extends BaseResources {
 		saveable: true,
 		editType: new FormField_Text('日文名', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('游戏简介', false)
 	})
-	
+
 	developers: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('开发商', false)
 	})
-	
+
 	publisher: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('发行商', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('标签', false)
 	})
-	
+
 	engine: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectEngine('选择游戏引擎', false)
 	})
 
-	
+
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectGameCover('游戏封面', false)
@@ -169,11 +169,13 @@ export class Game extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
-	  
+
   // 静态配置：编辑对话框配置
   static editDialogConfig = {
     addTitle: '添加游戏',
@@ -182,38 +184,38 @@ export class Game extends BaseResources {
 
   // 静态配置：右键菜单项
   static contextMenuItems = [
-    { key: 'detail', icon: '👁️', label: '查看详情' },
-    { key: 'launch', icon: '▶️', label: '启动游戏' },
-    { key: 'launchWithLocale', icon: '🌐', label: '转区启动' },
-    { key: 'folder', icon: '📁', label: '打开文件夹' },
-    { key: 'screenshot-folder', icon: '📸', label: '打开截图文件夹' },
-    { key: 'update-folder-size', icon: '📊', label: '更新文件夹大小' },
-    { 
-      key: 'compress', 
-      icon: '🗜️', 
+    { key: 'detail', icon: 'icon:eye', label: '查看详情' },
+    { key: 'launch', icon: 'icon:play', label: '启动游戏' },
+    { key: 'launchWithLocale', icon: 'icon:website', label: '转区启动' },
+    { key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+    { key: 'screenshot-folder', icon: 'icon:camera', label: '打开截图文件夹' },
+    { key: 'update-folder-size', icon: 'icon:chart', label: '更新文件夹大小' },
+    {
+      key: 'compress',
+      icon: 'icon:archive',
       label: '压缩文件',
       children: [
-        { key: 'compress-to', icon: '🗜️', label: '压缩到指定目录...' },
-        { key: 'compress-here', icon: '🗜️', label: '压缩到当前目录' }
+        { key: 'compress-to', icon: 'icon:archive', label: '压缩到指定目录...' },
+        { key: 'compress-here', icon: 'icon:archive', label: '压缩到当前目录' }
       ]
     },
-    { 
-      key: 'extract', 
-      icon: '📦', 
+    {
+      key: 'extract',
+      icon: 'icon:other',
       label: '解压文件',
       children: [
-        { key: 'extract', icon: '📦', label: '解压到指定目录...' },
-        { key: 'extract-here', icon: '📦', label: '解压到当前目录' }
+        { key: 'extract', icon: 'icon:other', label: '解压到指定目录...' },
+        { key: 'extract-here', icon: 'icon:other', label: '解压到当前目录' }
       ]
     },
-    { key: 'edit', icon: '✏️', label: '编辑信息' },
-    { key: 'remove', icon: '🗑️', label: '删除游戏' }
+    { key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+    { key: 'remove', icon: 'icon:trash', label: '删除游戏' }
   ]
 
   // 静态配置：启动方式配置
   static actionConfig = {
     key: 'launch',
-    icon: '▶️',
+    icon: 'icon:play',
     label: '启动游戏',
     handlerName: 'launchExecutable' // 使用通用的可执行文件启动 handler
   }
@@ -235,9 +237,9 @@ export class Game extends BaseResources {
 
 	// 静态配置：卡片显示配置
 	static cardDisplayConfig = {
-		title: 'name', 
-		subtitle: 'description', 
-		extra: 'developers', 
+		title: 'name',
+		subtitle: 'description',
+		extra: 'developers',
 		tags: 'tags', // 标签字段
 		maxTags: 9, // 最多显示 9 个标签
 		showExeIcon: true, // 显示 EXE 图标
@@ -269,7 +271,7 @@ export class Game extends BaseResources {
 			field: 'name', // 使用 name 字段作为主标题
 			formatter: undefined // 可选：格式化函数名
 		},
-		
+
 		// 客观信息区（资源地址、开发商等，可以配置任意数量）
 		// 这些信息会显示在主标题下方，描述上方
 		objectiveInfo: [
@@ -296,7 +298,7 @@ export class Game extends BaseResources {
 				fallbackFields: ['executablePath'] // 如果 resourcePath 为空，尝试使用这些字段
 			}
 		],
-		
+
 		// 数据记录区（游玩次数、游戏时长等，可以配置任意数量）
 		// 这些信息会显示在统计信息区域
 		dataRecords: [
@@ -331,12 +333,12 @@ export class Game extends BaseResources {
 				defaultValue: '未知'
 			}
 		],
-		
+
 		// 按钮组配置
 		actions: [
 			{
 				key: 'launch', // 按钮唯一标识
-				icon: '▶️', // 按钮图标
+				icon: 'icon:play', // 按钮图标
 				label: '开始游戏', // 按钮文本
 				class: 'btn-play', // CSS 类名
 				// 条件显示：根据资源状态决定是否显示
@@ -346,7 +348,7 @@ export class Game extends BaseResources {
 					// 如果资源正在运行，显示不同的按钮
 					runningAlternative: {
 						key: 'terminate',
-						icon: '⏹️',
+						icon: 'icon:stop',
 						label: '结束游戏',
 						class: 'btn-stop-game'
 					}
@@ -354,19 +356,19 @@ export class Game extends BaseResources {
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除游戏',
 				class: 'btn-remove'
 			}

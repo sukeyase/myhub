@@ -36,7 +36,7 @@
         <div class="rule-blocks">
           <div class="rule-block">
             <div class="rule-number">1</div>
-            <div class="rule-text">桌宠有三大欲♂望，分别是食欲、睡眠欲和性欲</div>
+            <div class="rule-text">桌宠有三大欲望，分别是食欲、睡眠欲和性欲</div>
           </div>
           <div class="rule-block">
             <div class="rule-number">2</div>

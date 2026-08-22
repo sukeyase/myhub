@@ -11,7 +11,7 @@
           <span class="btn-icon">+</span>
         </button>
         <button class="btn-toolbar" @click="resetZoom" title="重置缩放">
-          <span class="btn-icon">⌂</span>
+          <AppIcon name="home" decorative size="14" />
         </button>
       </div>
     </div>
@@ -41,7 +41,7 @@
     <!-- 底部导航栏 -->
     <div class="pdf-navigation">
       <button class="btn-nav" @click="previousPage" :disabled="currentPage <= 1" title="上一页">
-        <span class="btn-icon">←</span>
+        <AppIcon name="chevron-left" decorative size="14" />
         上一页
       </button>
       <span class="page-info">
@@ -49,7 +49,7 @@
       </span>
       <button class="btn-nav" @click="nextPage" :disabled="currentPage >= totalPages" title="下一页">
         下一页
-        <span class="btn-icon">→</span>
+        <AppIcon name="chevron-right" decorative size="14" />
       </button>
     </div>
   </div>
@@ -57,6 +57,7 @@
 
 <script lang="ts">
 import { ref, shallowRef, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import AppIcon from './common/AppIcon.vue'
 
 // Polyfill for Promise.try (not available in older environments, required by pdfjs-dist 5.x)
 if (typeof (Promise as any).try === 'undefined') {
@@ -115,6 +116,9 @@ export default {
     }
   },
   emits: ['page-changed', 'scale-changed'],
+  components: {
+    AppIcon
+  },
   setup(props, { emit }) {
     const loading = ref(true)
     const error = ref<string | null>(null)

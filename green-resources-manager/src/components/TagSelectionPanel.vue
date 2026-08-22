@@ -39,7 +39,7 @@
             >
               <span class="tag-name">{{ getTagName(tagItem) }}</span>
               <span v-if="getTagCount(tagItem)" class="tag-count">{{ getTagCount(tagItem) }}</span>
-              <span v-if="isTagSelectedInField(tagItem, field.currentTags)" class="tag-check">✓</span>
+              <span v-if="isTagSelectedInField(tagItem, field.currentTags)" class="tag-check"><AppIcon name="check" decorative size="12" /></span>
             </button>
           </div>
           <div v-else class="tag-empty-state tag-empty-inline">
@@ -65,7 +65,7 @@
             >
               <span class="tag-name">{{ getTagName(tagItem) }}</span>
               <span v-if="getTagCount(tagItem)" class="tag-count">{{ getTagCount(tagItem) }}</span>
-              <span v-if="isTagSelected(tagItem)" class="tag-check">✓</span>
+              <span v-if="isTagSelected(tagItem)" class="tag-check"><AppIcon name="check" decorative size="12" /></span>
             </button>
           </div>
         </div>
@@ -86,9 +86,11 @@
 
 <script lang="ts">
 import { computed, ref } from 'vue'
+import AppIcon from './common/AppIcon.vue'
 
 export default {
   name: 'TagSelectionPanel',
+  components: { AppIcon },
   props: {
     visible: {
       type: Boolean,

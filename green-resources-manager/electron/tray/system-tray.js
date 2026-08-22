@@ -46,6 +46,7 @@
  */
 
 const { Tray, Menu, nativeImage, app } = require('electron')
+const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 
 // 托盘实例
@@ -210,7 +211,7 @@ function displayBalloon(options = {}) {
  */
 function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, setMinimizeToTrayEnabled) {
   // 创建系统托盘
-  ipcMain.handle('create-tray', async () => {
+  secureHandle(ipcMain, 'create-tray', async () => {
     try {
       if (!tray) {
         const mainWindow = getMainWindow()
@@ -226,7 +227,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   })
 
   // 销毁系统托盘
-  ipcMain.handle('destroy-tray', async () => {
+  secureHandle(ipcMain, 'destroy-tray', async () => {
     try {
       if (tray) {
         destroyTray()
@@ -241,7 +242,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   })
 
   // 设置托盘提示文本
-  ipcMain.handle('set-tray-tooltip', async (event, tooltip) => {
+  secureHandle(ipcMain, 'set-tray-tooltip', async (event, tooltip) => {
     try {
       if (tray) {
         tray.setToolTip(tooltip)
@@ -256,7 +257,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   })
 
   // 设置托盘右键菜单
-  ipcMain.handle('set-tray-context-menu', async (event, menuTemplate) => {
+  secureHandle(ipcMain, 'set-tray-context-menu', async (event, menuTemplate) => {
     try {
       if (tray) {
         const contextMenu = Menu.buildFromTemplate(menuTemplate)
@@ -272,7 +273,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   })
 
   // 最小化到托盘
-  ipcMain.handle('minimize-to-tray', async () => {
+  secureHandle(ipcMain, 'minimize-to-tray', async () => {
     try {
       const mainWindow = getMainWindow()
       if (mainWindow && tray) {
@@ -288,7 +289,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   })
 
   // 从托盘恢复
-  ipcMain.handle('restore-from-tray', async () => {
+  secureHandle(ipcMain, 'restore-from-tray', async () => {
     try {
       const mainWindow = getMainWindow()
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -305,7 +306,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   })
 
   // 设置最小化到托盘功能
-  ipcMain.handle('set-minimize-to-tray', async (event, enabled) => {
+  secureHandle(ipcMain, 'set-minimize-to-tray', async (event, enabled) => {
     try {
       if (setMinimizeToTrayEnabled) {
         setMinimizeToTrayEnabled(enabled)
@@ -319,7 +320,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   })
 
   // 获取最小化到托盘功能状态
-  ipcMain.handle('get-minimize-to-tray', async () => {
+  secureHandle(ipcMain, 'get-minimize-to-tray', async () => {
     try {
       const enabled = getMinimizeToTrayEnabled ? getMinimizeToTrayEnabled() : false
       return { success: true, enabled }

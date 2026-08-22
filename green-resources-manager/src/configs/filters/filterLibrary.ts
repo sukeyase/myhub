@@ -1,4 +1,5 @@
 import type { FilterItem } from '../../types/filter'
+import { isFavoritableAndFavorited } from '../../utils/favoriteStatus'
 
 /**
  * Filter 函数库
@@ -95,6 +96,44 @@ export const filterLibrary = {
 				})
 			}
 
+			return true
+		}
+	}),
+
+	/**
+	 * 收藏筛选器（第12阶段）
+	 *
+	 * 唯一实现：extractFn/matchFn 均在此，注入方不得另写第二套。
+	 * - 只产出一个筛选项；name 即显示值与选择值（FilterItem 真实契约 {name, count}）
+	 * - name 经 params.getLabel() 在每次提取时读取当前语言，不捕获创建时字符串
+	 * - matchFn 使用存在性语义（selected/excluded 非空即生效），不比较 name 字符串，
+	 *   语言切换不破坏匹配正确性
+	 * - 容器（audioFolder/videoFolder/animation）恒不计入、恒不匹配
+	 */
+	favoriteStatus: (params: { getLabel: () => string }) => ({
+		extractFn: (items: any[]): FilterItem[] => {
+			let favoriteCount = 0
+			items.forEach((item: any) => {
+				if (isFavoritableAndFavorited(item)) {
+					favoriteCount++
+				}
+			})
+			return [
+				{
+					name: params.getLabel(),
+					count: favoriteCount
+				}
+			]
+		},
+
+		matchFn: (item: any, selected: string[], excluded: string[]): boolean => {
+			const favorite = isFavoritableAndFavorited(item)
+			if (selected.length > 0 && !favorite) {
+				return false
+			}
+			if (excluded.length > 0 && favorite) {
+				return false
+			}
 			return true
 		}
 	}),

@@ -1,5 +1,36 @@
-const { BrowserView } = require('electron')
+const { BrowserView, shell } = require('electron')
 const path = require('path')
+const { sameWindowsPath } = require('../utils/validate-sender-frame')
+
+/**
+ * 标签页是否允许加载（Round 5B-Fix 3：只允许应用内部入口与内部路由；
+ * 外部网址只能经 shell.openExternal 打开）。
+ * @param {string|null|undefined} url
+ * @param {boolean} isDev
+ * @returns {boolean}
+ */
+function isAllowedTabUrl(url, isDev) {
+  if (typeof url !== 'string' || !url.trim()) return false
+  let parsed
+  try { parsed = new URL(url) } catch { return false }
+  if (isDev) {
+    if (parsed.protocol !== 'http:') return false
+    if (!['localhost', '127.0.0.1'].includes(parsed.hostname)) return false
+    if (parsed.port !== '5173') return false
+    return true
+  }
+  if (parsed.protocol !== 'file:') return false
+  // 应用自身 dist/index.html（精确路径，Windows 大小写不敏感）
+  let indexPath = null
+  try {
+    const { app } = require('electron')
+    indexPath = path.join(app.getAppPath(), 'dist', 'index.html')
+  } catch (_) { /* 忽略 */ }
+  if (indexPath && sameWindowsPath(url, indexPath)) return true
+  // 应用自有空白页
+  const basename = path.basename(decodeURIComponent(parsed.pathname)).toLowerCase()
+  return basename === 'blank-tab.html'
+}
 
 /**
  * 标签页管理器
@@ -15,12 +46,12 @@ class TabManager {
     this.headerHeight = 0 // 标签页从窗口顶部开始
     this.audioPlayerHeight = 80 // 底部音频播放器高度
     this.tabBarHeight = 40 // 标签栏高度
-    
+
     // 监听窗口大小变化
     if (mainWindow) {
       mainWindow.on('resize', () => this.updateAllTabBounds())
     }
-    
+
     // 创建默认主页标签页
     this.createHomeTab()
   }
@@ -57,42 +88,60 @@ class TabManager {
    */
   createTab(url = null, title = '新标签页') {
     const tabId = `tab-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
-    
-    // 创建 BrowserView
+
+    // Round 5B-Fix 3：恢复 webSecurity:true（标签页只加载应用内部入口/内部路由）
     const view = new BrowserView({
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
-        webSecurity: false
+        webSecurity: true
       }
     })
 
-    // 确定要加载的 URL
+    // 确定要加载的 URL（Round 5B-Fix 3：外部网址只能经 shell.openExternal）
     let targetUrl = url
+    if (targetUrl && !isAllowedTabUrl(targetUrl, this.isDev)) {
+      // 外部网址不进入标签页，改用系统默认浏览器打开
+      try { shell.openExternal(targetUrl) } catch (_) { /* 忽略 */ }
+      targetUrl = null
+    }
     if (!targetUrl) {
       // 加载空白页面
       const { app } = require('electron')
       const appPath = app.getAppPath()
-      
+
       // 尝试多个可能的路径
       const possiblePaths = [
         path.join(appPath, 'public', 'html', 'blank-tab.html'),
         path.join(appPath, 'html', 'blank-tab.html'),
         path.join(__dirname, '../../html/blank-tab.html')
       ]
-      
+
       const fs = require('fs')
       let blankPagePath = possiblePaths.find(p => fs.existsSync(p))
-      
+
       if (!blankPagePath) {
         // 如果都找不到，使用第一个路径（让 Electron 报错）
         blankPagePath = possiblePaths[0]
         console.warn('⚠️ 警告: 找不到 blank-tab.html 文件，尝试的路径:', possiblePaths)
       }
-      
+
       targetUrl = `file://${blankPagePath.replace(/\\/g, '/')}`
       console.log('✅ 空白标签页路径:', targetUrl)
     }
+
+    // Round 5B-Fix 3：标签页导航白名单 + 拒绝新窗口（外部走 shell.openExternal）
+    view.webContents.on('will-navigate', (event, navigationUrl) => {
+      if (!isAllowedTabUrl(navigationUrl, this.isDev)) {
+        try { shell.openExternal(navigationUrl) } catch (_) { /* 忽略 */ }
+        event.preventDefault()
+      }
+    })
+    // 一律拒绝新窗口；target=_blank 的外部链接经系统默认浏览器打开
+    view.webContents.setWindowOpenHandler(({ url: openUrl }) => {
+      try { shell.openExternal(openUrl) } catch (_) { /* 忽略 */ }
+      return { action: 'deny' }
+    })
 
     // 加载 URL
     view.webContents.loadURL(targetUrl).catch(err => {
@@ -260,13 +309,19 @@ class TabManager {
   }
 
   /**
-   * 更新标签页 URL
+   * 更新标签页 URL（Round 5B-Fix 3：只允许应用内部入口/内部路由；
+   * 外部网址经 shell.openExternal 打开，不在标签页内加载）
    * @param {string} tabId - 标签页 ID
    * @param {string} url - 新 URL
    */
   navigateTab(tabId, url) {
     if (!this.tabs.has(tabId)) {
       console.warn('标签页不存在:', tabId)
+      return
+    }
+    if (!isAllowedTabUrl(url, this.isDev)) {
+      try { shell.openExternal(url) } catch (_) { /* 忽略 */ }
+      console.warn('标签页拒绝加载外部网址（已转系统浏览器）:', url)
       return
     }
 

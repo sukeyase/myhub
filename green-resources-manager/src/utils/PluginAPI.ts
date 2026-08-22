@@ -104,7 +104,7 @@ class PluginAPIImplementation implements PluginAPI {
         pluginNavigationManager.register({
           id: config.id || `plugin-${this.pluginId}-nav`,
           name: config.name || '未命名',
-          icon: config.icon || '📦',
+          icon: config.icon || 'other',
           onClick: config.onClick || (() => {}),
           pluginId: this.pluginId
         })

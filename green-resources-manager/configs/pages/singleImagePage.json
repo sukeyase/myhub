@@ -1,7 +1,7 @@
 {
   "id": "single-image",
   "name": "单图喵",
-  "icon": "🖼️",
+  "icon": "icon:single-image",
   "description": "可以管理单一图片文件喵~~~",
   "settingsKey": "singleImage",
   "defaultPageSize": 20,
@@ -39,7 +39,7 @@
     }
   ],
   "emptyStateConfig": {
-    "icon": "🖼️",
+    "icon": "icon:single-image",
     "title": "你的单图库是空的",
     "description": "点击\"添加单图\"按钮来添加你的第一张图片",
     "buttonText": "添加第一张图片",
@@ -51,14 +51,14 @@
         "type": "button",
         "label": "添加单图",
         "action": "showAddDialog",
-        "icon": "➕",
+        "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
         "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
-        "icon": "📥"
+        "icon": "icon:import"
       },
       {
         "type": "search",

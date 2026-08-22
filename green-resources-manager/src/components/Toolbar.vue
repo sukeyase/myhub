@@ -6,22 +6,22 @@
         <fun-button
           v-if="item.type === 'button'"
           :type="item.buttonType || 'primary'"
-          :icon="item.icon"
           @click="handleButtonClick(item)"
         >
+          <AppIcon v-if="item.icon" :name="resolveIconKey(item.icon)" decorative size="16" />
           {{ item.label }}
         </fun-button>
 
         <!-- 搜索框 -->
         <div v-else-if="item.type === 'search'" class="search-box">
-          <input 
-            type="text" 
-            :value="searchQuery" 
+          <input
+            type="text"
+            :value="searchQuery"
             @input="handleSearchInput($event, item)"
             :placeholder="item.placeholder"
             class="search-input"
           >
-          <span class="search-icon">🔍</span>
+          <span class="search-icon"><AppIcon name="search" decorative size="16" /></span>
         </div>
       </template>
     </div>
@@ -62,12 +62,15 @@
 
 <script>
 import LayoutControl from './LayoutControl.vue'
+import AppIcon from './common/AppIcon.vue'
+import { resolveIconKey } from '../utils/iconRegistry'
 import saveManager from '../utils/SaveManager.ts'
 
 export default {
   name: 'Toolbar',
   components: {
-    LayoutControl
+    LayoutControl,
+    AppIcon
   },
   props: {
     searchQuery: {
@@ -155,7 +158,7 @@ export default {
           type: 'button',
           label: this.addButtonText,
           action: 'add-item',
-          icon: '➕',
+          icon: 'plus',
           buttonType: 'primary'
         })
       }
@@ -164,7 +167,7 @@ export default {
           type: 'button',
           label: this.addFolderButtonText,
           action: 'add-folder',
-          icon: '📁',
+          icon: 'folder',
           buttonType: 'secondary'
         })
       }
@@ -173,7 +176,7 @@ export default {
           type: 'button',
           label: this.importBookmarkButtonText,
           action: 'import-bookmark',
-          icon: '📑',
+          icon: 'bookmark',
           buttonType: 'secondary'
         })
       }
@@ -215,6 +218,7 @@ export default {
     }
   },
   methods: {
+    resolveIconKey,
     getItemKey(item) {
       if (item.type === 'button') {
         return `button-${item.action}`

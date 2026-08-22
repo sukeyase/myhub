@@ -7,11 +7,52 @@ import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import { isArchiveFile } from '../composables/useArchive'
 import notify from './NotificationService.ts'
 import saveManager from './SaveManager.ts'
+import type { ResourceActivityAction } from '../types/resourceActivity'
+import { createAudioConfirmationListener, waitForAudioPlaybackConfirmation } from './audioPlaybackConfirmation'
+import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
+import { classifyNovelFile } from '../constants/novelExtensions'
+import type { ComicPagesResult, ComicViewerLease } from '../composables/useComicViewerSession'
+
+// ============================================================================
+// Phase 11: ActionExecutionResult — every handler must return this
+// ============================================================================
+
+export interface ActionExecutionResult {
+  ok: boolean
+  /** Only present when ok:true. The activity type to record. */
+  action?: 'open' | 'play' | 'read'
+  /** Only present when ok:false. */
+  code?: string
+}
+
+function isValidActionExecutionResult(v: any): v is ActionExecutionResult {
+  return v && typeof v === 'object' && 'ok' in v && typeof v.ok === 'boolean'
+}
+
+// ============================================================================
+// Phase 11: Handler descriptor with declared activity action
+// ============================================================================
+
+interface ActionHandlerDescriptor {
+  activityAction?: 'open' | 'play' | 'read'
+}
+
+const actionHandlerDescriptors = new Map<string, ActionHandlerDescriptor>()
+
+function getDeclaredActivityAction(
+  handlerName: string,
+): 'open' | 'play' | 'read' | null {
+  return actionHandlerDescriptors.get(handlerName)?.activityAction ?? null
+}
 
 /**
  * Action Handler 函数类型
  */
-export type ActionHandler = (resource: any, context: ActionHandlerContext) => Promise<void> | void
+export type ActionHandler = (
+  resource: any,
+  context: ActionHandlerContext,
+  resolvedPath?: string,
+) => Promise<ActionExecutionResult> | ActionExecutionResult
 
 /**
  * Action Handler 上下文
@@ -57,14 +98,22 @@ export interface ActionHandlerContext {
   // 清空页面数据的方法（用于图片/漫画资源）
   clearPages?: () => void
   
-  // 更新浏览信息的方法（用于图片/漫画资源）
-  updateViewInfo?: (album: any) => Promise<void>
-  
-  // 加载专辑页面的方法（用于图片/漫画资源）
-  loadAlbumPages?: () => Promise<void>
-  
-  // 显示阅读器的方法（用于图片/漫画资源）
-  showComicViewer?: (show: boolean) => void
+  // 更新浏览信息的方法（用于图片/漫画资源）；lease 为会话事务边界（PLAN-031）
+  updateViewInfo?: (album: any, lease?: ComicViewerLease | null) => Promise<void>
+
+  // Phase 11: loadAlbumPages accepts optional resolvedPath and returns result.
+  // PLAN-032：可辨识联合——ok:true 时 pageCount>0 且 lease 必填；ok:false 携带明确 code。
+  loadAlbumPages?: (resolvedPath?: string) => Promise<ComicPagesResult>
+
+  // 显示阅读器的方法（用于图片/漫画资源）；show=true 时要求 lease 仍当前
+  showComicViewer?: (show: boolean, lease?: ComicViewerLease | null) => void
+
+  // 会话事务 lease 校验（PLAN-031/032）：未 dispose、generation 仍当前、完整权威身份一致
+  isComicLeaseCurrent?: (lease: ComicViewerLease) => boolean
+
+  // PLAN-032 唯一可见提交点：同步原子地把查看器置为可见并返回是否提交成功。
+  // 必须在任何不可撤销的 visitedSessions/save/activity 之前调用。
+  commitComicOpen?: (lease: ComicViewerLease) => boolean
   
   // 小说阅读器相关方法
   setCurrentNovel?: (novel: any) => void
@@ -86,8 +135,15 @@ const actionHandlers = new Map<string, ActionHandler>()
  * @param handlerName Handler 名称（对应资源类的 actionConfig.handlerName）
  * @param handler Handler 函数
  */
-export function registerActionHandler(handlerName: string, handler: ActionHandler) {
+export function registerActionHandler(
+  handlerName: string,
+  handler: ActionHandler,
+  descriptor?: ActionHandlerDescriptor,
+): void {
   actionHandlers.set(handlerName, handler)
+  if (descriptor) {
+    actionHandlerDescriptors.set(handlerName, descriptor)
+  }
   console.log(`[ResourceActionHandlers] 已注册 handler: ${handlerName}`)
 }
 
@@ -106,67 +162,77 @@ export function getActionHandler(handlerName: string): ActionHandler | null {
  * @param context Handler 上下文
  * @returns 是否成功找到并执行了 handler
  */
+/**
+ * Phase 11: executeActionHandler returns ActionExecutionResult.
+ *
+ * Uses a local variable pattern: guarded callback is Promise<void>, but we
+ * capture the handler's ActionExecutionResult in a closure variable.
+ *
+ * @param resource
+ * @param context
+ * @param overrideHandlerName  - Optional handler name override (e.g. 'launchWithLocale').
+ *                               Passed as explicit parameter; does NOT mutate resource.constructor.
+ */
 export async function executeActionHandler(
   resource: any,
-  context: ActionHandlerContext
-): Promise<boolean> {
-  console.log('[ResourceActionHandlers] executeActionHandler 被调用', {
-    resource,
-    resourceConstructor: resource?.constructor?.name,
-    hasConstructor: !!resource?.constructor
-  })
-  
-  // 通过 resource.constructor 获取运行时的实际构造函数
-  if (!resource || !resource.constructor) {
-    console.warn('[ResourceActionHandlers] 资源或构造函数不存在', {
-      hasResource: !!resource,
-      hasConstructor: !!resource?.constructor
-    })
-    return false
-  }
+  context: ActionHandlerContext,
+  overrideHandlerName?: string,
+): Promise<ActionExecutionResult> {
+  const handlerName =
+    overrideHandlerName ??
+    (typeof resource.constructor?.getActionHandlerName === 'function'
+      ? resource.constructor.getActionHandlerName()
+      : null)
 
-  // 获取 handler 名称
-  const hasGetActionHandlerName = typeof resource.constructor.getActionHandlerName === 'function'
-  console.log('[ResourceActionHandlers] 检查 getActionHandlerName 方法', {
-    hasMethod: hasGetActionHandlerName,
-    actionConfig: resource.constructor.actionConfig
-  })
-  
-  const handlerName = hasGetActionHandlerName ? resource.constructor.getActionHandlerName() : null
-  console.log('[ResourceActionHandlers] 获取到的 handlerName', { handlerName })
-  
   if (!handlerName) {
-    console.warn('[ResourceActionHandlers] 资源类型未配置 action handler', {
-      constructorName: resource.constructor.name,
-      actionConfig: resource.constructor.actionConfig
-    })
-    return false
+    return { ok: false, code: 'HANDLER_NOT_FOUND' }
   }
 
-  // 查找并执行 handler
   const handler = getActionHandler(handlerName)
-  console.log('[ResourceActionHandlers] 查找 handler', {
-    handlerName,
-    found: !!handler,
-    registeredHandlers: Array.from(actionHandlers.keys())
-  })
-  
   if (!handler) {
-    console.warn(`[ResourceActionHandlers] 未找到 handler: ${handlerName}`, {
-      availableHandlers: Array.from(actionHandlers.keys())
-    })
-    return false
+    return { ok: false, code: 'HANDLER_NOT_FOUND' }
   }
+
+  const resourceType = BaseResources.extractPrimitiveValue(
+    resource.resourceType?.value || resource.resourceType,
+  ) || ''
+
+  let handlerResult: ActionExecutionResult | null = null
 
   try {
-    console.log('[ResourceActionHandlers] 开始执行 handler', { handlerName })
-    await handler(resource, context)
-    console.log('[ResourceActionHandlers] handler 执行成功', { handlerName })
-    return true
-  } catch (error) {
-    console.error(`[ResourceActionHandlers] 执行 handler ${handlerName} 失败:`, error)
-    notify.toast('error', '操作失败', `执行操作失败: ${error.message}`)
-    return false
+    await executeGuardedResourceAction(resource, resourceType, async (resolvedPath) => {
+      const result = await handler(resource, context, resolvedPath)
+
+      if (!isValidActionExecutionResult(result)) {
+        handlerResult = { ok: false, code: 'INVALID_HANDLER_RESULT' }
+        const err: any = new Error('INVALID_HANDLER_RESULT')
+        err.code = 'INVALID_HANDLER_RESULT'
+        throw err
+      }
+
+      handlerResult = result
+
+      // Handler returned failure → notify Coordinator the pendingAction failed
+      if (!result.ok) {
+        const err: any = new Error(result.code || 'ACTION_FAILED')
+        err.code = result.code || 'ACTION_FAILED'
+        throw err
+      }
+    })
+
+    // Guard completed + callback executed successfully
+    if (handlerResult?.ok) {
+      return handlerResult
+    }
+
+    // Guard completed but callback didn't execute (same resourceKey shared Coordinator Promise).
+    // The action was already performed by a concurrent call.
+    const declaredAction = getDeclaredActivityAction(handlerName)
+    return declaredAction
+      ? { ok: true, action: declaredAction }
+      : { ok: false, code: 'INVALID_HANDLER_RESULT' }
+  } catch (error: any) {
+    return { ok: false, code: error?.code || 'ACTION_FAILED' }
   }
 }
 
@@ -174,110 +240,65 @@ export async function executeActionHandler(
  * 启动可执行文件的通用 Handler
  * 适用于所有可执行资源（Game, Software 等）
  */
-export const launchExecutableHandler: ActionHandler = async (resource, context) => {
+export const launchExecutableHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
-    // 获取资源属性值（支持 ResourceField 和普通属性）
-    const executablePath = BaseResources.extractPrimitiveValue(
+    const rawPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.executablePath?.value || resource.resourcePath || resource.executablePath
     )
+    const executablePath = resolvedPath || rawPath
+    if (!executablePath?.trim()) {
+      notify.toast('error', '启动失败', '未找到可执行路径')
+      return { ok: false, code: 'NO_PATH' }
+    }
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
     const isArchiveValue = BaseResources.extractPrimitiveValue(resource.isArchive?.value ?? resource.isArchive)
+    const isArchive = Boolean(isArchiveValue) || (executablePath && isArchiveFile(executablePath))
+    if (isArchive) {
+      notify.toast('warning', '无法运行', '压缩包文件无法直接运行。请先解压后再运行。')
+      return { ok: false, code: 'IS_ARCHIVE' }
+    }
+
+    if (context.isResourceRunning && context.isResourceRunning(resource)) {
+      if (context.showTerminateConfirmDialog) {
+        context.showTerminateConfirmDialog(resource)
+      }
+      return { ok: false, code: 'ALREADY_RUNNING' }
+    }
+
     const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
     const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
     const playCountValue = BaseResources.extractPrimitiveValue(resource.playCount?.value || resource.playCount) || 0
     const playTimeValue = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
-    
-    // 检查是否为压缩包，压缩包不能运行
-    const isArchive = Boolean(isArchiveValue) || (executablePath && isArchiveFile(executablePath))
-    if (isArchive) {
-      notify.toast('warning', '无法运行', `压缩包文件无法直接运行。请先解压后再运行。`)
-      return
-    }
 
-    // 检查资源是否正在运行
-    if (context.isResourceRunning && context.isResourceRunning(resource)) {
-      // 如果资源正在运行，显示确认对话框
-      if (context.showTerminateConfirmDialog) {
-        context.showTerminateConfirmDialog(resource)
-      }
-      return
-    }
-
-    console.log('启动资源:', resourceName, executablePath)
-    console.log('更新前 - visitedSessions 数量:', visitedSessions.length)
-    console.log('更新前 - playCount:', playCountValue)
-
-    // 更新资源统计（每次启动记录到 visitedSessions）
     const launchTime = new Date().toISOString()
-    const updates: any = {
-      visitedSessions: [...visitedSessions, launchTime],
-      playCount: playCountValue + 1
-    }
-
+    const updates: any = { visitedSessions: [...visitedSessions, launchTime], playCount: playCountValue + 1 }
     await context.updateResource(resourceId, updates)
-    console.log('更新后 - 本次启动时间:', launchTime)
-    console.log('更新后 - playCount:', updates.playCount)
-    console.log('资源数据已保存')
 
-    if (context.isElectronEnvironment && window.electronAPI && window.electronAPI.launchGame) {
-      console.log('使用 Electron API 启动资源')
-      const result = await window.electronAPI.launchGame(executablePath, resourceName)
-
-      if (result.success) {
-        console.log('------------------------------')
-        console.log('资源启动成功，进程ID:', result.pid)
-        console.log('资源窗口标题列表:', result.windowTitles)
-        console.log('------------------------------')
-
-        // 将资源添加到全局运行列表中（包含完整信息）
-        if (context.addRunningResource) {
-          context.addRunningResource({
-            id: resourceId,
-            pid: result.pid,
-            windowTitles: result.windowTitles || [],
-            gameName: resourceName
-          })
-        }
-        
-        // 保存资源启动时的初始 playTime
-        if (context.saveInitialPlayTime) {
-          context.saveInitialPlayTime(resourceId, playTimeValue)
-        }
-
-        // 显示成功提示
-        notify.toast('success', '启动成功', `${resourceName} 已启动`)
-      } else {
-        console.error('资源启动失败:', result.error)
-        notify.toast('error', '启动失败', `启动失败: ${result.error}`)
-        return
-      }
-    } else {
-      // 提供更详细的错误信息
-      let errorMessage = `无法启动: ${resourceName}\n\n`
-      if (!context.isElectronEnvironment) {
-        errorMessage += `❌ 错误：未检测到 Electron 环境\n`
-        errorMessage += `当前环境：${navigator.userAgent.includes('Electron') ? 'Electron 但 API 未加载' : '浏览器环境'}\n\n`
-        errorMessage += `解决方案：\n`
-        errorMessage += `1. 确保在打包后的应用中运行\n`
-        errorMessage += `2. 检查 preload.js 是否正确加载\n`
-        errorMessage += `3. 重新构建应用\n\n`
-      } else {
-        errorMessage += `❌ 错误：Electron API 不可用\n`
-        errorMessage += `请检查应用是否正确打包\n\n`
-      }
-      errorMessage += `资源路径: ${executablePath}`
-      notify.toast('error', '启动失败', errorMessage)
-      return
+    if (!context.isElectronEnvironment || !window.electronAPI?.launchGame) {
+      notify.toast('error', '启动失败', '当前环境不支持')
+      return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
 
-    // 关闭详情页面
-    if (context.closeDetail) {
-      context.closeDetail()
+    const result = await window.electronAPI.launchGame(executablePath, resourceName)
+    if (!result.success) {
+      notify.toast('error', '启动失败', result.error || '未知错误')
+      return { ok: false, code: 'LAUNCH_FAILED' }
     }
-  } catch (error) {
+
+    if (context.addRunningResource) {
+      context.addRunningResource({ id: resourceId, pid: result.pid, windowTitles: result.windowTitles || [], gameName: resourceName })
+    }
+    if (context.saveInitialPlayTime) {
+      context.saveInitialPlayTime(resourceId, playTimeValue)
+    }
+    notify.toast('success', '启动成功', `${resourceName} 已启动`)
+    if (context.closeDetail) context.closeDetail()
+    return { ok: true, action: 'open' }
+  } catch (error: any) {
     console.error('启动资源失败:', error)
     notify.toast('error', '启动失败', `启动失败: ${error.message}`)
+    return { ok: false, code: 'LAUNCH_FAILED' }
   }
 }
 
@@ -285,119 +306,130 @@ export const launchExecutableHandler: ActionHandler = async (resource, context) 
  * 使用转区工具（如 Locale Emulator）启动可执行文件。
  * 需在设置中配置 game.localeEmulatorPath（LEProc.exe 路径），调用方式：LEProc.exe -run <目标路径>。
  */
-export const launchWithLocaleHandler: ActionHandler = async (resource, context) => {
+export const launchWithLocaleHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
-    const executablePath = BaseResources.extractPrimitiveValue(
+    const rawPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.executablePath?.value || resource.resourcePath || resource.executablePath
     )
+    const executablePath = resolvedPath || rawPath
+    if (!executablePath?.trim()) {
+      notify.toast('error', '启动失败', '未找到可执行路径')
+      return { ok: false, code: 'NO_PATH' }
+    }
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
     const isArchiveValue = BaseResources.extractPrimitiveValue(resource.isArchive?.value ?? resource.isArchive)
-    const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
-    const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
-    const playCountValue = BaseResources.extractPrimitiveValue(resource.playCount?.value || resource.playCount) || 0
-    const playTimeValue = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
-
     const isArchive = Boolean(isArchiveValue) || (executablePath && isArchiveFile(executablePath))
     if (isArchive) {
-      notify.toast('warning', '无法运行', '压缩包文件无法直接运行。请先解压后再运行。')
-      return
+      notify.toast('warning', '无法运行', '压缩包文件无法直接运行')
+      return { ok: false, code: 'IS_ARCHIVE' }
     }
 
     if (context.isResourceRunning?.(resource) && context.showTerminateConfirmDialog) {
       context.showTerminateConfirmDialog(resource)
-      return
+      return { ok: false, code: 'ALREADY_RUNNING' }
     }
 
     const settings = await saveManager.loadSettings()
     const localeEmulatorPath = (settings?.game?.localeEmulatorPath || '').trim()
     if (!localeEmulatorPath) {
-      notify.toast('warning', '转区启动', '请先在设置 → 游戏中指定转区工具路径（如 Locale Emulator 的 LEProc.exe）。')
-      return
+      notify.toast('warning', '转区启动', '请先在设置中指定转区工具路径')
+      return { ok: false, code: 'NO_LOCALE_EMULATOR' }
     }
+
+    const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
+    const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
+    const playCountValue = BaseResources.extractPrimitiveValue(resource.playCount?.value || resource.playCount) || 0
+    const playTimeValue = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
 
     const launchTime = new Date().toISOString()
-    const updates: any = {
-      visitedSessions: [...visitedSessions, launchTime],
-      playCount: playCountValue + 1
-    }
+    const updates: any = { visitedSessions: [...visitedSessions, launchTime], playCount: playCountValue + 1 }
     await context.updateResource(resourceId, updates)
 
-    if (context.isElectronEnvironment && window.electronAPI?.launchGameWithLocale) {
-      const result = await window.electronAPI.launchGameWithLocale(localeEmulatorPath, executablePath, resourceName)
-      if (result.success) {
-        if (context.addRunningResource) {
-          context.addRunningResource({
-            id: resourceId,
-            pid: result.pid,
-            windowTitles: result.windowTitles || [],
-            gameName: resourceName
-          })
-        }
-        if (context.saveInitialPlayTime) {
-          context.saveInitialPlayTime(resourceId, playTimeValue)
-        }
-        notify.toast('success', '启动成功', `已使用转区启动: ${resourceName}`)
-      } else {
-        notify.toast('error', '启动失败', result.error || '未知错误')
-      }
-    } else {
-      notify.toast('error', '启动失败', '当前环境不支持转区启动或未配置转区工具。')
+    if (!context.isElectronEnvironment || !window.electronAPI?.launchGameWithLocale) {
+      notify.toast('error', '启动失败', '当前环境不支持转区启动')
+      return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
+
+    const result = await window.electronAPI.launchGameWithLocale(localeEmulatorPath, executablePath, resourceName)
+    if (!result.success) {
+      notify.toast('error', '启动失败', result.error || '未知错误')
+      return { ok: false, code: 'LAUNCH_FAILED' }
+    }
+
+    if (context.addRunningResource) {
+      context.addRunningResource({ id: resourceId, pid: result.pid, windowTitles: result.windowTitles || [], gameName: resourceName })
+    }
+    if (context.saveInitialPlayTime) context.saveInitialPlayTime(resourceId, playTimeValue)
+    notify.toast('success', '启动成功', `已使用转区启动: ${resourceName}`)
+    if (context.closeDetail) context.closeDetail()
+    return { ok: true, action: 'open' }
   } catch (error: any) {
     console.error('转区启动失败:', error)
     notify.toast('error', '启动失败', error.message || '未知错误')
+    return { ok: false, code: 'LAUNCH_FAILED' }
   }
 }
 
 /**
  * 打开专辑/漫画的通用 Handler
  * 适用于图片专辑、漫画等资源类型
+ *
+ * PLAN-032 唯一可见提交点：
+ *   1. loadAlbumPages 成功（ok:true 且 pageCount>0）必须携带有效 lease，否则
+ *      INVALID_COMIC_LEASE fail-closed（不回退无 lease 打开，不调用 updateViewInfo /
+ *      show / commit，不产生 activity/save）。
+ *   2. 在任何不可撤销的 visitedSessions 修改 / saveData / 外层 activity 之前，
+ *      先调用 commitComicOpen(lease) 同步原子地把查看器置为可见；提交失败
+ *      （B 接管 / close / dispose / 身份缺失 / pages 为空）→ 立即 STALE，
+ *      零持久化、零 activity。
+ *   3. 可见提交成功后，一次 visitedSessions/save/activity 对应一次真实显示的浏览；
+ *      保存 pending 期间即使 B 接管 / close / dispose，handler 不得再次 open、
+ *      不得重开或覆盖当前会话，也不得把已完成的真实可见提交伪装成失败。
  */
-export const openAlbumHandler: ActionHandler = async (resource, context) => {
+export const openAlbumHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
-    const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    console.log('开始打开专辑:', resourceName)
-    
-    // 设置当前专辑
-    if (context.setCurrentAlbum) {
-      context.setCurrentAlbum(resource)
-    }
-    
-    // 设置当前页面索引为 0
-    if (context.setCurrentPageIndex) {
-      context.setCurrentPageIndex(0)
-    }
-    
-    // 清空之前的页面数据，确保重新加载
-    if (context.clearPages) {
-      context.clearPages()
-    }
-    
-    // 增加浏览次数
-    if (context.updateViewInfo) {
-      try {
-        await context.updateViewInfo(resource)
-      } catch (error) {
-        console.warn('更新浏览信息失败:', error)
-        // 不阻止打开阅读器，继续执行
-      }
-    }
-    
-    // 先加载当前专辑的图片文件，再显示阅读器
+    if (context.setCurrentAlbum) context.setCurrentAlbum(resource)
+    if (context.setCurrentPageIndex) context.setCurrentPageIndex(0)
+    if (context.clearPages) context.clearPages()
+
+    // Load pages FIRST — do NOT update stats before confirming success
+    let pageResult: ComicPagesResult = { ok: false, pageCount: 0, code: 'READ_FAILED' }
     if (context.loadAlbumPages) {
-      await context.loadAlbumPages()
+      pageResult = await context.loadAlbumPages(resolvedPath)
     }
-    
-    // 确保pages数组已加载完成后再显示阅读器
-    console.log('页面加载完成，显示阅读器')
-    if (context.showComicViewer) {
-      context.showComicViewer(true)
+    if (pageResult.ok === false) {
+      return { ok: false, code: pageResult.code || 'READ_FAILED' }
     }
-  } catch (error) {
-    console.error('打开专辑失败:', error)
+    if (pageResult.pageCount === 0) {
+      return { ok: false, code: 'READ_FAILED' }
+    }
+
+    // PLAN-032：成功结果必须携带有效 lease（判别联合在类型层强制；此处为运行时防御）。
+    if (!pageResult.lease) {
+      return { ok: false, code: 'INVALID_COMIC_LEASE' }
+    }
+    const lease = pageResult.lease
+
+    // PLAN-032 唯一可见提交点：同步原子可见提交必须先于任何不可撤销的持久化。
+    // 缺少 commitComicOpen 的旧 context 一律 fail-closed（不保留无 lease 旧式回退）。
+    if (!context.commitComicOpen) {
+      return { ok: false, code: 'INVALID_COMIC_LEASE' }
+    }
+    if (!context.commitComicOpen(lease)) {
+      return { ok: false, code: 'STALE' }
+    }
+
+    // 可见提交已成功：本次浏览真实显示，以下一次 visitedSessions/save 合法；
+    // 保存 pending 期间会话变化不得使 handler 重开/覆盖或伪装失败。
+    if (context.updateViewInfo) {
+      try { await context.updateViewInfo(resource, lease) } catch { /* non-blocking */ }
+    }
+    return { ok: true, action: 'read' }
+  } catch (error: any) {
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    notify.toast('error', '打开失败', `无法打开 "${resourceName}": ${error.message || '未知错误'}`)
+    notify.toast('error', '打开失败', `无法打开 "${resourceName}"`)
+    return { ok: false, code: 'READ_FAILED' }
   }
 }
 
@@ -405,21 +437,22 @@ export const openAlbumHandler: ActionHandler = async (resource, context) => {
  * 打开单图的 Handler
  * 复用漫画阅读器逻辑：将单图视为「仅一页的专辑」，走 setCurrentAlbum -> loadAlbumPages -> showComicViewer
  */
-export const openImageHandler: ActionHandler = async (resource, context) => {
-  await openAlbumHandler(resource, context)
+export const openImageHandler: ActionHandler = (resource, context, resolvedPath) => {
+  return openAlbumHandler(resource, context, resolvedPath)
 }
 
 /**
  * 打开小说阅读器的通用 Handler
  * 适用于小说资源类型
  */
-export const openNovelReaderHandler: ActionHandler = async (resource, context) => {
+export const openNovelReaderHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
     const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    const filePath = BaseResources.extractPrimitiveValue(
+    const rawNovPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.filePath?.value || resource.resourcePath || resource.filePath
     )
+    const filePath = resolvedPath || rawNovPath
     
     if (resourceId && context.updateResource && resource.visitedSessions) {
       const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
@@ -452,44 +485,28 @@ export const openNovelReaderHandler: ActionHandler = async (resource, context) =
     console.log('[ResourceActionHandlers] 打开模式:', openMode)
     
     if (openMode === 'external') {
-      // 使用外部应用打开
-      if (context.isElectronEnvironment && window.electronAPI && window.electronAPI.openExternal) {
-        const result = await window.electronAPI.openExternal(filePath)
-        if (result.success) {
-          notify.native('打开成功', `"${resourceName}" 已用默认程序打开`)
-          // 更新阅读统计
-          if (context.updateReadingStats) {
-            await context.updateReadingStats(resource)
-          }
-        } else {
-          notify.toast('error', '打开失败', `打开失败: ${result.error || '未知错误'}`)
-        }
-      } else {
+      if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
         notify.toast('info', '文件位置', `小说文件位置:\n${filePath}\n\n请手动打开此文件进行阅读`)
+        return { ok: false, code: 'API_NOT_AVAILABLE' }
       }
-      
-      // 关闭详情页面
-      if (context.closeDetail) {
-        context.closeDetail()
+      const result = await window.electronAPI.openExternal(filePath)
+      if (!result.success) {
+        notify.toast('error', '打开失败', `打开失败: ${result.error || '未知错误'}`)
+        return { ok: false, code: 'OPEN_FAILED' }
       }
+      notify.native('打开成功', `"${resourceName}" 已用默认程序打开`)
+      if (context.updateReadingStats) await context.updateReadingStats(resource)
+      if (context.closeDetail) context.closeDetail()
+      return { ok: true, action: 'read' }
     } else {
-      // 使用应用内阅读器
-      // 检查文件类型
-      let fileType = 'txt'
-      if (context.getFileType) {
-        fileType = context.getFileType(filePath)
-      } else {
-        // 简单的文件类型检测
-        const ext = filePath.toLowerCase().substring(filePath.lastIndexOf('.'))
-        if (ext === '.epub') fileType = 'epub'
-        else if (ext === '.mobi') fileType = 'mobi'
-        else if (ext === '.pdf') fileType = 'pdf'
-        else fileType = 'txt'
-      }
-      
-      console.log('[ResourceActionHandlers] 文件类型:', fileType)
-      
-      if (fileType === 'epub') {
+      // 使用应用内阅读器；统一扩展名分派（v7 §十二，单一来源 classifyNovelFile）
+      const fileKind = context.getFileType
+        ? (context.getFileType(filePath) as string)
+        : classifyNovelFile(filePath)
+
+      console.log('[ResourceActionHandlers] 文件类型:', fileKind)
+
+      if (fileKind === 'epub') {
         // EPUB 文件使用 EPUB 阅读器 V2
         if (context.setEbookReaderV2FilePath) {
           context.setEbookReaderV2FilePath(filePath)
@@ -500,8 +517,8 @@ export const openNovelReaderHandler: ActionHandler = async (resource, context) =
         if (context.updateReadingStats) {
           await context.updateReadingStats(resource)
         }
-      } else {
-        // 其他文件类型使用内部阅读器（PDF/TXT）
+      } else if (fileKind === 'pdf' || fileKind === 'text') {
+        // PDF/文本格式使用内部阅读器（PdfReader/TextReader 由视图按分类分派）
         if (context.setCurrentNovel) {
           context.setCurrentNovel(resource)
         }
@@ -511,19 +528,32 @@ export const openNovelReaderHandler: ActionHandler = async (resource, context) =
         if (context.updateReadingStats) {
           await context.updateReadingStats(resource)
         }
+      } else {
+        // MOBI/AZW/AZW3/DOC/DOCX/RTF 及未知格式：禁止默认当 TXT，提示外部程序打开
+        if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
+          notify.toast('info', '文件位置', `小说文件位置:\n${filePath}\n\n此格式不支持应用内阅读，请手动打开此文件`)
+          return { ok: false, code: 'API_NOT_AVAILABLE' }
+        }
+        const result = await window.electronAPI.openExternal(filePath)
+        if (!result.success) {
+          notify.toast('error', '打开失败', `打开失败: ${result.error || '未知错误'}`)
+          return { ok: false, code: 'OPEN_FAILED' }
+        }
+        notify.native('已用外部程序打开', `"${resourceName}" 已用默认程序打开`)
+        if (context.closeDetail) context.closeDetail()
+        return { ok: true, action: 'read' }
       }
-      
+
       notify.native('开始阅读', `"${resourceName}" 已在应用内打开`)
-      
-      // 关闭详情页面
-      if (context.closeDetail) {
-        context.closeDetail()
-      }
+      if (context.closeDetail) context.closeDetail()
+      return { ok: true, action: 'read' }
     }
-  } catch (error) {
+    return { ok: false, code: 'NO_PATH' }
+  } catch (error: any) {
     console.error('[ResourceActionHandlers] 打开小说失败:', error)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     notify.toast('error', '打开失败', `无法打开 "${resourceName}": ${error.message || '未知错误'}`)
+    return { ok: false, code: 'READ_FAILED' }
   }
 }
 
@@ -559,29 +589,24 @@ export const openWebsiteHandler: ActionHandler = async (resource, context) => {
       }
     }
 
-    // 打开网站
-    if (context.isElectronEnvironment && window.electronAPI && window.electronAPI.openExternal) {
-      const result = await window.electronAPI.openExternal(url)
-      if (result.success) {
-        console.log('[ResourceActionHandlers] 网站访问成功:', resourceName)
-        notify.native('网站已打开', `正在访问: ${resourceName}`)
-      } else {
-        notify.toast('error', '访问失败', `无法打开网站: ${result.error || '未知错误'}`)
-      }
-    } else {
-      // 降级处理：在浏览器中打开
-      window.open(url, '_blank')
-      notify.native('网站已打开', `正在访问: ${resourceName}`)
+    // 打开网站 — 仅使用 openExternal IPC，不降级到 window.open
+    if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
+      notify.toast('error', '访问失败', '当前环境不支持')
+      return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
-    
-    // 关闭详情页面
-    if (context.closeDetail) {
-      context.closeDetail()
+    const result = await window.electronAPI.openExternal(url)
+    if (!result.success) {
+      notify.toast('error', '访问失败', result.error || '未知错误')
+      return { ok: false, code: 'OPEN_FAILED' }
     }
-  } catch (error) {
+    notify.native('网站已打开', `正在访问: ${resourceName}`)
+    if (context.closeDetail) context.closeDetail()
+    return { ok: true, action: 'open' }
+  } catch (error: any) {
     console.error('[ResourceActionHandlers] 打开网站失败:', error)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     notify.toast('error', '打开失败', `无法打开网站 "${resourceName}": ${error.message || '未知错误'}`)
+    return { ok: false, code: 'OPEN_FAILED' }
   }
 }
 
@@ -590,46 +615,32 @@ export const openWebsiteHandler: ActionHandler = async (resource, context) => {
  * 适用于 Audio 资源类型
  * 完全参考 AudioView.vue 中的 playAudio 实现
  */
-export const playAudioHandler: ActionHandler = async (resource, context) => {
+export const playAudioHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
-    // 提取资源属性值（支持 ResourceField 和普通属性）
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
-    const resourcePath = BaseResources.extractPrimitiveValue(
-      resource.resourcePath?.value || resource.resourcePath
-    )
-    const filePath = resourcePath // Audio 类使用 resourcePath，但 GlobalAudioPlayer 期望 filePath
-    
-    console.log('[ResourceActionHandlers] 开始播放音频:', resourceName)
-    
-    // 检查音频文件路径是否存在
+    const rawAudPath = BaseResources.extractPrimitiveValue(resource.resourcePath?.value || resource.resourcePath)
+    const filePath = resolvedPath || rawAudPath
+
     if (!filePath) {
       notify.toast('error', '播放失败', `音频 "${resourceName}" 没有配置文件路径`)
-      return
+      return { ok: false, code: 'NO_PATH' }
     }
-    
+
     const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
     const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
     const updates = { visitedSessions: [...visitedSessions, new Date().toISOString()] }
-    
     if (context.updateResource && resourceId) {
-      try {
-        await context.updateResource(resourceId, updates)
-        console.log('[ResourceActionHandlers] 播放统计已更新')
-      } catch (error) {
-        console.warn('[ResourceActionHandlers] 更新播放统计失败:', error)
-        // 继续执行，不阻止播放
-      }
+      try { await context.updateResource(resourceId, updates) } catch (error) { console.warn('[ResourceActionHandlers] 更新播放统计失败:', error) }
     }
-    
-    // 构建传递给 GlobalAudioPlayer 的音频对象
-    // GlobalAudioPlayer 期望普通对象格式，需要将 ResourceField 转换为普通值
-    // 并且需要 filePath 字段（而不是 resourcePath）
+
+    const activityRequestId = `audio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+
     const audioForPlayer: any = {
       id: resourceId,
       name: resourceName,
-      filePath: filePath, // GlobalAudioPlayer 使用 filePath
-      resourcePath: filePath, // 也保留 resourcePath 以防万一
+      filePath,
+      resourcePath: filePath,
       artist: BaseResources.extractPrimitiveValue(resource.artist?.value || resource.artist) || '',
       duration: BaseResources.extractPrimitiveValue(resource.duration?.value || resource.duration) || 0,
       playCount: updates.visitedSessions.length,
@@ -642,25 +653,26 @@ export const playAudioHandler: ActionHandler = async (resource, context) => {
       addedDate: BaseResources.extractPrimitiveValue(resource.addedDate?.value || resource.addedDate) || '',
       rating: BaseResources.extractPrimitiveValue(resource.rating?.value || resource.rating) || 0,
       comment: BaseResources.extractPrimitiveValue(resource.comment?.value || resource.comment) || '',
-      isFavorite: BaseResources.extractPrimitiveValue(resource.isFavorite?.value ?? resource.isFavorite) || false
+      isFavorite: BaseResources.extractPrimitiveValue(resource.isFavorite?.value ?? resource.isFavorite) || false,
+      activityRequestId,
     }
-    
-    // 触发全局播放事件（GlobalAudioPlayer 会监听此事件）
-    // 参考 useAudioPlayback.playAudio 的实现
-    console.log('🎵 通过全局播放器播放音频:', resourceName)
+
+    // Register listener BEFORE dispatching event
+    const confirmationPromise = waitForAudioPlaybackConfirmation(activityRequestId, 5000)
     window.dispatchEvent(new CustomEvent('global-play-audio', { detail: audioForPlayer }))
-    
-    // 显示播放通知（参考 useAudioPlayback.playAudio 的实现）
-    notify.native('开始播放', `正在播放: ${resourceName}`)
-    
-    // 关闭详情页面
-    if (context.closeDetail) {
-      context.closeDetail()
+
+    const confirmed = await confirmationPromise
+    if (confirmed) {
+      notify.native('开始播放', `正在播放: ${resourceName}`)
+      if (context.closeDetail) context.closeDetail()
+      return { ok: true, action: 'play' }
     }
-  } catch (error) {
+    return { ok: false, code: 'PLAY_TIMEOUT' }
+  } catch (error: any) {
     console.error('[ResourceActionHandlers] 播放音频失败:', error)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     notify.toast('error', '播放失败', `播放音频失败: ${error.message || '未知错误'}`)
+    return { ok: false, code: 'PLAY_FAILED' }
   }
 }
 
@@ -668,13 +680,14 @@ export const playAudioHandler: ActionHandler = async (resource, context) => {
  * 播放视频的 Handler
  * 适用于 Video 资源类型，逻辑与 VideoView / useVideoPlayback 一致
  */
-export const playVideoHandler: ActionHandler = async (resource, context) => {
+export const playVideoHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
     const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    const filePath = BaseResources.extractPrimitiveValue(
+    const rawVidPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.resourcePath
     )
+    const filePath = resolvedPath || rawVidPath
     const fileExists = BaseResources.extractPrimitiveValue(resource.fileExists?.value ?? resource.fileExists)
 
     if (!filePath) {
@@ -688,61 +701,46 @@ export const playVideoHandler: ActionHandler = async (resource, context) => {
     }
 
     const settings = await saveManager.loadSettings()
-    const playMode = settings?.videoPlayMode === 'internal' ? 'internal' : 'external'
+    // Round 4C: 视频默认内置播放；仅当显式设置为 external 时才走系统默认程序
+    const playMode = settings?.videoPlayMode === 'external' ? 'external' : 'internal'
 
     if (playMode === 'internal') {
-      if (window.electronAPI?.getFileUrl) {
-        const accessResult = await window.electronAPI.getFileUrl(filePath)
-        if (!accessResult?.success) {
-          notify.toast('error', '播放失败', `视频文件不可访问: ${accessResult?.error || '未知错误'}`)
-          return
-        }
-      }
-      if (window.electronAPI?.openVideoWindow) {
-        const result = await window.electronAPI.openVideoWindow(filePath, {
-          title: resourceName,
-          width: 1200,
-          height: 800,
-          resizable: true,
-          minimizable: true,
-          maximizable: true
-        })
-        if (!result?.success) {
-          notify.toast('error', '播放失败', result?.error || '打开视频窗口失败')
-          return
-        }
-      } else {
+      if (!window.electronAPI?.openVideoWindow) {
         notify.toast('error', '播放失败', '内部播放器不可用')
-        return
+        return { ok: false, code: 'API_NOT_AVAILABLE' }
+      }
+      const result = await window.electronAPI.openVideoWindow(filePath, {
+        title: resourceName, width: 1200, height: 800,
+        resizable: true, minimizable: true, maximizable: true,
+      })
+      if (!result?.success) {
+        notify.toast('error', '播放失败', result?.error || '打开视频窗口失败')
+        return { ok: false, code: 'PLAY_FAILED' }
       }
     } else {
-      if (window.electronAPI?.openExternal) {
-        await window.electronAPI.openExternal(filePath)
-      } else {
+      if (!window.electronAPI?.openExternal) {
         notify.toast('error', '播放失败', '无法打开外部播放器')
-        return
+        return { ok: false, code: 'API_NOT_AVAILABLE' }
+      }
+      const result = await window.electronAPI.openExternal(filePath)
+      if (!result?.success) {
+        notify.toast('error', '播放失败', result?.error || '未知错误')
+        return { ok: false, code: 'PLAY_FAILED' }
       }
     }
 
     const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
     const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
     if (context.updateResource && resourceId) {
-      try {
-        await context.updateResource(resourceId, {
-          visitedSessions: [...visitedSessions, new Date().toISOString()]
-        })
-      } catch (e) {
-        console.warn('[ResourceActionHandlers] 更新观看统计失败:', e)
-      }
+      try { await context.updateResource(resourceId, { visitedSessions: [...visitedSessions, new Date().toISOString()] }) } catch (e) { console.warn('[ResourceActionHandlers] 更新观看统计失败:', e) }
     }
-
-    if (context.closeDetail) {
-      context.closeDetail()
-    }
+    if (context.closeDetail) context.closeDetail()
+    return { ok: true, action: 'play' }
   } catch (error: any) {
     console.error('[ResourceActionHandlers] 播放视频失败:', error)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     notify.toast('error', '播放失败', `播放视频失败: ${error?.message || '未知错误'}`)
+    return { ok: false, code: 'PLAY_FAILED' }
   }
 }
 
@@ -750,13 +748,14 @@ export const playVideoHandler: ActionHandler = async (resource, context) => {
  * 用系统默认应用打开资源
  * 适用于 Other 等任意文件类型，调用 shell.openPath / openExternal 用系统默认程序打开
  */
-export const launchDefaultHandler: ActionHandler = async (resource, context) => {
+export const launchDefaultHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
     const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    const filePath = BaseResources.extractPrimitiveValue(
+    const rawDefPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.resourcePath || resource.filePath?.value || resource.filePath
     )
+    const filePath = resolvedPath || rawDefPath
     if (!filePath || !filePath.trim()) {
       notify.toast('error', '打开失败', `资源 "${resourceName}" 没有配置文件路径`)
       return
@@ -770,26 +769,51 @@ export const launchDefaultHandler: ActionHandler = async (resource, context) => 
         console.warn('[ResourceActionHandlers] 更新访问记录失败:', e)
       }
     }
-    if (context.isElectronEnvironment && window.electronAPI?.openExternal) {
-      await window.electronAPI.openExternal(filePath)
-      if (context.closeDetail) context.closeDetail()
-    } else {
+    if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
       notify.toast('warning', '打开失败', '当前环境无法用系统默认应用打开文件')
+      return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
+    const result = await window.electronAPI.openExternal(filePath)
+    if (!result.success) {
+      notify.toast('error', '打开失败', result.error || '未知错误')
+      return { ok: false, code: 'OPEN_FAILED' }
+    }
+    if (context.closeDetail) context.closeDetail()
+    return { ok: true, action: 'open' }
   } catch (error: any) {
     console.error('[ResourceActionHandlers] 用默认应用打开失败:', error)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     notify.toast('error', '打开失败', `${resourceName}: ${error?.message || '未知错误'}`)
+    return { ok: false, code: 'OPEN_FAILED' }
   }
 }
 
+// Phase 11: openFolderHandler — opens folder in shell (videoFolder/audioFolder)
+export const openFolderHandler: ActionHandler = async (resource, context, resolvedPath) => {
+  // resolvedPath comes from executeActionHandler → executeGuardedResourceAction
+  // Do NOT call executeGuardedResourceAction again inside this handler
+  if (!resolvedPath) {
+    return { ok: false, code: 'NO_PATH' }
+  }
+  const api = (window as any).electronAPI
+  if (!context.isElectronEnvironment || !api?.openFolder) {
+    return { ok: false, code: 'API_NOT_AVAILABLE' }
+  }
+  const result = await api.openFolder(resolvedPath)
+  if (!result?.success) {
+    return { ok: false, code: 'OPEN_FAILED' }
+  }
+  return { ok: true, action: 'open' }
+}
+
 // 注册默认的 handlers
-registerActionHandler('launchExecutable', launchExecutableHandler)
-registerActionHandler('launchDefault', launchDefaultHandler)
-registerActionHandler('launchWithLocale', launchWithLocaleHandler)
-registerActionHandler('openAlbum', openAlbumHandler)
-registerActionHandler('openNovelReader', openNovelReaderHandler)
-registerActionHandler('openWebsite', openWebsiteHandler)
-registerActionHandler('playAudio', playAudioHandler)
-registerActionHandler('playVideo', playVideoHandler)
-registerActionHandler('openImage', openImageHandler)
+registerActionHandler('launchExecutable', launchExecutableHandler, { activityAction: 'open' })
+registerActionHandler('launchDefault', launchDefaultHandler, { activityAction: 'open' })
+registerActionHandler('launchWithLocale', launchWithLocaleHandler, { activityAction: 'open' })
+registerActionHandler('openAlbum', openAlbumHandler, { activityAction: 'read' })
+registerActionHandler('openNovelReader', openNovelReaderHandler, { activityAction: 'read' })
+registerActionHandler('openWebsite', openWebsiteHandler, { activityAction: 'open' })
+registerActionHandler('playAudio', playAudioHandler, { activityAction: 'play' })
+registerActionHandler('playVideo', playVideoHandler, { activityAction: 'play' })
+registerActionHandler('openImage', openImageHandler, { activityAction: 'read' })
+registerActionHandler('openFolder', openFolderHandler, { activityAction: 'open' })

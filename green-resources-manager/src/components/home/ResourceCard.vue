@@ -1,8 +1,9 @@
 <template>
   <div class="resource-card" @click="$emit('click', resource)">
     <div class="resource-thumbnail">
-      <img 
-        :src="thumbnailUrl" 
+      <img
+        :key="thumbnailKey()"
+        :src="thumbnailUrl"
         :alt="resource.name"
         @error="handleImageError"
       >
@@ -12,7 +13,7 @@
       </div>
       <!-- 文件丢失标识 -->
       <div v-if="showFileError" class="file-error-indicator" title="本地文件不存在">
-        ⚠️
+        <AppIcon name="warning" decorative size="16" />
       </div>
     </div>
     <div class="resource-info">
@@ -25,6 +26,10 @@
 
 <script lang="ts">
 import type { UnifiedResourceType } from '../../types/page'
+import AppIcon from '../common/AppIcon.vue'
+import { resolveCover } from '../../utils/themeRuntime'
+import { applyCoverFallback } from '../../utils/coverFallback'
+import { acquireThemeAssets, getThemePack } from '../../composables/themeAssets/useThemeAssets'
 
 interface UnifiedResource {
   id: string
@@ -44,6 +49,7 @@ interface UnifiedResource {
 
 export default {
   name: 'ResourceCard',
+  components: { AppIcon },
   props: {
     resource: {
       type: Object as () => UnifiedResource,
@@ -56,7 +62,8 @@ export default {
       imageError: false,
       resolvedImageUrl: null as string | null,
       isElectronEnvironment: typeof window !== 'undefined' && window.electronAPI !== undefined,
-      isMounted: false
+      isMounted: false,
+      _releaseThemeLease: null as null | (() => void)
     }
   },
   computed: {
@@ -140,20 +147,24 @@ export default {
         this.resolveImagePath(img)
       }
     },
-    handleImageError() {
-      this.imageError = true
+    handleImageError(event: Event) {
+      // 有限回退状态机：用户封面失败 → 当前主题封面 → /default-image.png → 隐藏终止。
+      // FSM 直接作用于 img 元素，不把 imageError 置 true（否则 thumbnailUrl 会丢用户缩略图）。
+      const img = (event?.currentTarget || event?.target) as HTMLImageElement | null
+      if (!img) return
+      applyCoverFallback(img, {
+        themeCoverPath: resolveCover(this.resource.type, { themeId: getThemePack() })
+      })
     },
     getDefaultImage(): string {
-      const defaultImages: { [key: string]: string } = {
-        game: './default-game.png',
-        image: './default-image.png',
-        video: './default-video.png',
-        anime: './default-video.png',
-        audio: './default-audio.png',
-        novel: './default-novel.png',
-        website: './default-web.png'
-      }
-      return defaultImages[this.resource.type] || './default-image.png'
+      // 主题默认封面：按资源真实语义类型解析（删除 defaultImages 硬编码表）
+      return resolveCover(this.resource.type, { themeId: getThemePack() })
+    },
+    // 缩略图 img key（方法，随每次渲染重新求值）：资源身份 + type + 原始缩略图来源 + 当前主题包。
+    // 来源或主题包变化时重新创建 img，避免复用旧图片元素的 FSM 终态。只读 getThemePack()，不 acquire。
+    thumbnailKey(): string {
+      const raw = this.resource.thumbnail || (this.resource as any).coverPath || this.resource.image || this.resource.cover || ''
+      return `${this.resource?.id ?? ''}::${this.resource?.type ?? ''}::${raw}::${getThemePack()}`
     },
     getDefaultCategory(): string {
       const categories: { [key: string]: string } = {
@@ -249,6 +260,10 @@ export default {
       this.handleResourceChange()
     }
   },
+  created() {
+    // 主题资产租约：只 acquire 一次（getter 内仅只读 getThemePack，不重复 acquire）
+    this._releaseThemeLease = acquireThemeAssets()
+  },
   mounted() {
     // 标记组件已挂载
     this.isMounted = true
@@ -261,6 +276,12 @@ export default {
     // 组件卸载前清理
     this.resolvedImageUrl = null
     this.imageError = false
+
+    // 释放主题资产租约（幂等；保留以上全部既有清理）
+    if (this._releaseThemeLease) {
+      this._releaseThemeLease()
+      this._releaseThemeLease = null
+    }
   }
 }
 </script>

@@ -23,14 +23,15 @@
         @click="toggleSelection(video.id)"
       >
         <div class="video-thumbnail">
-          <img 
-            :src="getThumbnailUrl(video.thumbnail)" 
+          <img
+            :key="videoThumbKey(video)"
+            :src="getThumbnailUrl(video.thumbnail)"
             :alt="video.name"
             @error="handleImageError"
           >
           <div class="selection-overlay">
             <div class="checkbox" :class="{ 'checked': isSelected(video.id) }">
-              <span v-if="isSelected(video.id)" class="checkmark">✓</span>
+              <span v-if="isSelected(video.id)" class="checkmark"><AppIcon name="check" decorative size="14" /></span>
             </div>
           </div>
         </div>
@@ -49,8 +50,14 @@
 </template>
 
 <script>
+import AppIcon from '../../components/common/AppIcon.vue'
+import { resolveCover } from '../../utils/themeRuntime'
+import { applyCoverFallback } from '../../utils/coverFallback'
+import { acquireThemeAssets, getThemePack } from '../../composables/themeAssets/useThemeAssets'
+
 export default {
   name: 'VideoSelector',
+  components: { AppIcon },
   props: {
     videos: {
       type: Array,
@@ -66,7 +73,18 @@ export default {
     }
   },
   emits: ['update:selectedVideos'],
+  data() {
+    return {
+      _releaseThemeLease: null // 主题资产租约 disposer（created acquire / beforeUnmount release）
+    }
+  },
   methods: {
+    // 缩略图 img key（方法，随每次渲染重新求值）：视频身份 + 缩略图来源 + 当前主题包。
+    // 来源或主题包变化时重新创建 img，避免复用旧图片元素的 FSM 终态。只读 getThemePack()，不 acquire。
+    videoThumbKey(video) {
+      return `${video?.id ?? ''}::${video?.thumbnail || ''}::${getThemePack()}`
+    },
+
     isSelected(videoId) {
       return this.selectedVideos.includes(videoId)
     },
@@ -90,7 +108,7 @@ export default {
     
     getThumbnailUrl(thumbnail) {
       if (!thumbnail) {
-        return './default-video.png'
+        return resolveCover('video', { themeId: getThemePack() })
       }
       
       // 处理不同类型的缩略图路径
@@ -109,13 +127,18 @@ export default {
           return 'file://' + encoded
         } catch (error) {
           console.error('转换缩略图路径失败:', error)
-          return './default-video.png'
+          return resolveCover('video', { themeId: getThemePack() })
         }
       }
     },
-    
+
     handleImageError(event) {
-      event.target.src = './default-video.png'
+      // 有限回退状态机：用户封面失败 → 当前主题封面 → /default-image.png → 隐藏终止
+      const img = event?.currentTarget || event?.target
+      if (!img) return
+      applyCoverFallback(img, {
+        themeCoverPath: resolveCover('video', { themeId: getThemePack() })
+      })
     },
     
     formatDuration(minutes) {
@@ -131,6 +154,17 @@ export default {
       } else {
         return `${mins}:${secs.toString().padStart(2, '0')}`
       }
+    }
+  },
+  created() {
+    // 主题资产租约：只 acquire 一次（getter 内仅只读 getThemePack，不重复 acquire）
+    this._releaseThemeLease = acquireThemeAssets()
+  },
+  beforeUnmount() {
+    // 释放主题资产租约（幂等）
+    if (this._releaseThemeLease) {
+      this._releaseThemeLease()
+      this._releaseThemeLease = null
     }
   }
 }

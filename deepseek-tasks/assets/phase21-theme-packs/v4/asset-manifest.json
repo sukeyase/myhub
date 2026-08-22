@@ -1,0 +1,36 @@
+{
+  "version": "4.0.0-candidate",
+  "runtimeIntegrated": false,
+  "themes": {
+    "a": {
+      "character": "Hiyuki",
+      "motifs": ["frost crystal", "red ribbon", "white blossom", "black-gold hardware"],
+      "backgrounds": {
+        "workspace": { "file": "a/workspace-background-character-left.png", "safeArea": [0.28, 0.13, 0.88, 0.86] },
+        "detail": { "file": "a/detail-background-character-right.png", "safeArea": [0.07, 0.10, 0.72, 0.88] },
+        "welcome": { "file": "a/welcome-background-character-center-bottom.png", "safeArea": [0.16, 0.05, 0.84, 0.56] }
+      }
+    },
+    "b": {
+      "character": "Chizuru Hishiro",
+      "motifs": ["black cat", "search notebook", "green bookmark", "quiet library"],
+      "backgrounds": {
+        "workspace": { "file": "b/workspace-background-character-left.png", "safeArea": [0.25, 0.12, 0.90, 0.86] },
+        "detail": { "file": "b/detail-background-character-right.png", "safeArea": [0.06, 0.10, 0.72, 0.88] },
+        "welcome": { "file": "b/welcome-background-character-center-bottom.png", "safeArea": [0.12, 0.05, 0.88, 0.56] }
+      }
+    },
+    "d": {
+      "character": "Tiara Basori",
+      "motifs": ["layered blue bow", "student-council tabs", "hydrangea", "flustered contrast"],
+      "backgrounds": {
+        "workspace": { "file": "d/workspace-background-character-left.png", "safeArea": [0.24, 0.12, 0.88, 0.86] },
+        "detail": { "file": "d/detail-background-character-right.png", "safeArea": [0.06, 0.10, 0.72, 0.88] },
+        "welcome": { "file": "d/welcome-background-character-center-bottom.png", "safeArea": [0.12, 0.05, 0.88, 0.56] }
+      }
+    }
+  },
+  "largeIllustrations": ["import", "search", "favorite", "game", "books", "empty"],
+  "positionPolicy": "function-driven",
+  "smallIconPolicy": "L0/L1 remain code-native; complete character art starts at L2"
+}

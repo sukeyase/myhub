@@ -1,11 +1,11 @@
 <template>
   <HelpSection
-    title="🎮 游戏管理 API"
+    title="游戏管理 API"
     subtitle="通过 HTTP API 管理游戏数据"
     intro="游戏的CRUD操作。">
 
 
-    <DetailCard title="📥 获取游戏信息">
+    <DetailCard title="获取游戏信息">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/games</code>
@@ -24,7 +24,7 @@
       <CodeBlock :code="CODE.pyGetAll" language="python" />
     </DetailCard>
 
-    <DetailCard title="📥 获取单个游戏">
+    <DetailCard title="获取单个游戏">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/games/:id</code>
@@ -38,7 +38,7 @@
       <CodeBlock :code="CODE.pyGetOne" language="python" />
     </DetailCard>
 
-    <DetailCard title="➕ 创建游戏">
+    <DetailCard title="创建游戏">
       <div class="api-endpoint">
         <div class="method post">POST</div>
         <code>/api/games</code>
@@ -53,7 +53,7 @@
       <CodeBlock :code="CODE.pyCreate" language="python" />
     </DetailCard>
 
-    <DetailCard title="✏️ 更新游戏">
+    <DetailCard title="更新游戏">
       <div class="api-endpoint">
         <div class="method put">PUT</div>
         <code>/api/games/:id</code>
@@ -69,7 +69,7 @@
       <CodeBlock :code="CODE.pyUpdate" language="python" />
     </DetailCard>
 
-    <DetailCard title="🗑️ 删除游戏">
+    <DetailCard title="删除游戏">
       <div class="api-endpoint">
         <div class="method delete">DELETE</div>
         <code>/api/games/:id</code>
@@ -83,7 +83,7 @@
       <CodeBlock :code="CODE.pyDelete" language="python" />
     </DetailCard>
 
-    <DetailCard title="📊 游戏数据字段说明">
+    <DetailCard title="游戏数据字段说明">
       <p>游戏对象包含以下字段：</p>
       <ul>
         <li><code>id</code> - 游戏唯一标识符（自动生成，不可修改）</li>
@@ -110,7 +110,7 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="⚠️ 错误处理">
+    <DetailCard title="错误处理">
       <p>API 使用标准的 HTTP 状态码：</p>
       <ul>
         <li><strong>200 OK：</strong>请求成功</li>

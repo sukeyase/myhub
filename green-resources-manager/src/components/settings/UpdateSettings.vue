@@ -38,17 +38,17 @@
       <!-- 更新状态显示 -->
       <div v-if="updateStatus" class="update-status">
         <div class="status-item" v-if="updateStatus.checking">
-          <div class="status-icon">🔄</div>
+          <div class="status-icon"><AppIcon name="refresh" decorative size="20" /></div>
           <div class="status-text">正在检查更新...</div>
         </div>
         
         <div class="status-item" v-if="updateStatus.notAvailable">
-          <div class="status-icon">✅</div>
+          <div class="status-icon"><AppIcon name="check-circle" decorative size="20" /></div>
           <div class="status-content">
             <div class="status-text">当前已是最新版本</div>
             <div class="status-actions">
               <button class="btn btn-info" @click="openGitHubPage">
-                <span class="btn-icon">🌐</span>
+                <span class="btn-icon"><AppIcon name="website" decorative size="16" /></span>
                 查看GitHub发布页
               </button>
             </div>
@@ -56,7 +56,7 @@
         </div>
         
         <div class="status-item" v-if="updateStatus.available">
-          <div class="status-icon">✨</div>
+          <div class="status-icon"></div>
           <div class="status-content">
             <div class="status-text">
               发现新版本 {{ updateStatus.version }}
@@ -66,7 +66,7 @@
             </div>
             <div class="status-actions">
               <button class="btn btn-info" @click="openGitHubPage">
-                <span class="btn-icon">🌐</span>
+                <span class="btn-icon"><AppIcon name="website" decorative size="16" /></span>
                 手动下载
               </button>
             </div>
@@ -74,12 +74,12 @@
         </div>
         
         <div class="status-item" v-if="updateStatus.error && !updateStatus.checksumError">
-          <div class="status-icon">❌</div>
+          <div class="status-icon"><AppIcon name="x-circle" decorative size="20" /></div>
           <div class="status-content">
             <div class="status-text">更新检查失败: {{ updateStatus.error }}</div>
             <div class="status-actions">
               <button class="btn btn-info" @click="openGitHubPage">
-                <span class="btn-icon">🌐</span>
+                <span class="btn-icon"><AppIcon name="website" decorative size="16" /></span>
                 手动下载
               </button>
             </div>
@@ -91,13 +91,15 @@
 </template>
 
 <script lang="ts">
+import AppIcon from '../common/AppIcon.vue'
 import SettingToggle from './SettingToggle.vue'
 import { GITHUB_REPO } from '../../utils/constants'
 
 export default {
   name: 'UpdateSettings',
   components: {
-    SettingToggle
+    SettingToggle,
+    AppIcon
   },
   props: {
     settings: {

@@ -1,8 +1,8 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectFolder, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectFolder,
 	FormField_SelectFile
 } from './base/FormField.ts'
 import { BaseResources } from './base/ResourcesDataBase.ts'
@@ -21,37 +21,37 @@ export class AudioFolder extends BaseResources {
 		saveable: true,
 		defaultValue: 'audioFolder'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('文件夹名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('文件夹描述', false)
 	})
-	
+
 	artist: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('艺术家', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('标签', false)
 	})
-	
+
 	actors: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('演员', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFolder('文件夹路径', true)
 	})
-	
+
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFile('缩略图', [
@@ -97,14 +97,16 @@ export class AudioFolder extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'open',
-		icon: '📁',
+		icon: 'icon:folder',
 		label: '打开文件夹',
 		handlerName: 'openFolder'
 	}
@@ -205,19 +207,19 @@ export class AudioFolder extends BaseResources {
 		actions: [
 			{
 				key: 'open',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-play'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除文件夹',
 				class: 'btn-remove'
 			}

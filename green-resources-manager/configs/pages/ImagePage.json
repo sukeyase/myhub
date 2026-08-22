@@ -1,7 +1,7 @@
 {
   "id": "images",
   "name": "漫画",
-  "icon": "🖼️",
+  "icon": "icon:manga",
   "description": "可以管理图片文件夹，暂不支持单一图片的管理",
   "settingsKey": "image",
   "defaultPageSize": 8,
@@ -25,7 +25,7 @@
     { "id": "viewCount-desc", "label": "按查看次数（降序）", "field": "viewCount", "order": "desc" }
   ],
   "emptyStateConfig": {
-    "icon": "🖼️",
+    "icon": "icon:manga",
     "title": "你的图片库是空的",
     "description": "点击\"添加图片\"按钮来添加你的第一个图片文件夹",
     "buttonText": "添加第一个图片",
@@ -37,14 +37,14 @@
         "type": "button",
         "label": "添加漫画",
         "action": "showAddDialog",
-        "icon": "➕",
+        "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
         "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
-        "icon": "📥"
+        "icon": "icon:import"
       },
       {
         "type": "search",

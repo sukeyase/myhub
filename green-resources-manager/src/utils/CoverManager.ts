@@ -180,10 +180,166 @@ export async function getCoverUrl(coverPath: string): Promise<string> {
   }
 }
 
+// ---- Phase 9: Folder Cover Management ----
+
+interface FolderOpState {
+  generation: number
+  committed?: {
+    operationId: string
+    stagingToken: string
+  }
+}
+
+const folderOps = new Map<string, FolderOpState>()
+let globalGeneration = 0
+
+function nextGeneration(folderId: string): number {
+  const gen = ++globalGeneration
+  const current = folderOps.get(folderId)
+  folderOps.set(folderId, { generation: gen, committed: current?.committed })
+  return gen
+}
+
+export async function cacheFolderCover(params: {
+  folderId: string
+  coverMode: 'child-resource' | 'custom'
+  coverResourceId?: string
+  sourcePath?: string
+}): Promise<{
+  ok: boolean
+  stagingToken?: string; stagingExt?: string
+  stagingSize?: { width: number; height: number }
+  code?: string; message?: string
+}> {
+  if (!window.electronAPI?.folderCoverStage) {
+    return { ok: false, code: 'NOT_AVAILABLE', message: '环境不可用' }
+  }
+  const opId = `${Date.now().toString(36)}_${globalGeneration}_${Math.random().toString(16).slice(2, 8)}`
+  const previous = folderOps.get(params.folderId)
+  const requestGeneration = nextGeneration(params.folderId)
+
+  const result = await window.electronAPI.folderCoverStage({
+    folderId: params.folderId,
+    coverMode: params.coverMode,
+    coverResourceId: params.coverResourceId,
+    sourcePath: params.sourcePath,
+    operationId: opId,
+  })
+
+  const current = folderOps.get(params.folderId)
+  if (!current || current.generation !== requestGeneration) {
+    if (result.ok && result.stagingToken) {
+      try {
+        await window.electronAPI.folderCoverDiscard({
+          folderId: params.folderId,
+          stagingToken: result.stagingToken,
+          expectedOperationId: opId,
+        })
+      } catch { /* ignore */ }
+    }
+    return { ok: false, code: 'OPERATION_EXPIRED', message: '操作已过期' }
+  }
+
+  if (!result.ok) return result
+
+  folderOps.set(params.folderId, {
+    generation: requestGeneration,
+    committed: { operationId: opId, stagingToken: result.stagingToken },
+  })
+
+  return result
+}
+
+export async function finalizeFolderCover(params: {
+  folderId: string
+  coverMode: 'child-resource' | 'custom'
+  coverResourceId?: string
+}): Promise<{
+  ok: boolean; cachedCoverPath?: string; code?: string; message?: string
+}> {
+  if (!window.electronAPI?.folderCoverFinalize) {
+    return { ok: false, code: 'NOT_AVAILABLE', message: '环境不可用' }
+  }
+  const current = folderOps.get(params.folderId)
+  if (!current?.committed?.stagingToken) {
+    return { ok: false, code: 'NO_STAGING', message: '没有暂存的封面' }
+  }
+  const sourceOpId = crypto.randomUUID()
+  return await window.electronAPI.folderCoverFinalize({
+    folderId: params.folderId,
+    stagingToken: current.committed.stagingToken,
+    expectedOperationId: current.committed.operationId,
+    sourceOpId,
+  })
+}
+
+export async function discardStaging(folderId: string): Promise<void> {
+  if (!window.electronAPI?.folderCoverDiscard) return
+  const captured = folderOps.get(folderId)
+  if (!captured?.committed?.stagingToken) return
+  try {
+    await window.electronAPI.folderCoverDiscard({
+      folderId,
+      stagingToken: captured.committed.stagingToken,
+      expectedOperationId: captured.committed.operationId,
+    })
+  } catch { /* ignore */ }
+  const current = folderOps.get(folderId)
+  if (current?.committed?.stagingToken === captured.committed.stagingToken) {
+    folderOps.delete(folderId)
+  }
+}
+
+export async function clearFolderCover(folderId: string): Promise<{ ok: boolean; code?: string; message?: string }> {
+  if (!window.electronAPI?.folderCoverClear) {
+    return { ok: false, code: 'NOT_AVAILABLE', message: '环境不可用' }
+  }
+  const sourceOpId = crypto.randomUUID()
+  return await window.electronAPI.folderCoverClear({ folderId, sourceOpId })
+}
+
+export async function getFolderCoverUrl(folder: {
+  cachedCoverPath?: string
+}): Promise<string | null> {
+  if (folder.cachedCoverPath) {
+    try {
+      return await getCoverUrl(folder.cachedCoverPath)
+    } catch { /* fall through */ }
+  }
+  return null
+}
+
+export function invalidateCoverOperations(folderId: string): void {
+  const current = folderOps.get(folderId)
+  if (current) {
+    folderOps.set(folderId, {
+      generation: current.generation + 1,
+      committed: current.committed,
+    })
+  }
+}
+
+export async function getStagingPreviewDataUrl(
+  folderId: string,
+  stagingToken: string,
+): Promise<string | null> {
+  if (!window.electronAPI?.folderCoverStagingPreview) return null
+  const result = await window.electronAPI.folderCoverStagingPreview({ folderId, stagingToken })
+  if (result.ok && result.dataUrl) return result.dataUrl
+  return null
+}
+
 export default {
   processCoverForResource,
   getCoverUrl,
   extractCoverFromResource,
   shouldProcessCover,
-  getResourceTypeDir
+  getResourceTypeDir,
+  cacheFolderCover,
+  finalizeFolderCover,
+  discardStaging,
+  clearFolderCover,
+  getFolderCoverUrl,
+  invalidateCoverOperations,
+  getStagingPreviewDataUrl,
 }

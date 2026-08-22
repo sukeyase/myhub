@@ -10,7 +10,7 @@ export interface PaginationConfig {
 }
 
 export interface PageConfigForPagination {
-  defaultPageSize: number
+  defaultPageSize?: number
 }
 
 /**

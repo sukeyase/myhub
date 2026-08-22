@@ -1,0 +1,187 @@
+// =============================================================================
+// 第 21 阶段 Fix1：批量导入覆盖层共享样式（非 scoped）
+//
+// 背景：App.vue 的“目标分类选择”覆盖层与 BatchImportDialog 的“扫描/候选/导入”
+// 覆盖层是不同组件渲染的节点，此前定位/遮罩/居中样式只存在于
+// BatchImportDialog.vue 的 scoped style，App.vue 节点无法命中，导致选择器
+// 挤在窗口最右侧。Fix1 将这些布局样式提取为全局共享文件，由真实拥有节点的
+// 组件（App.vue / BatchImportDialog.vue）共同命中；不再跨组件借用 scoped 样式。
+//
+// 契约：
+//   - overlay 固定定位铺满视口并显示遮罩（覆盖应用内容区，背景不可交互）
+//   - content 居中、限宽限高、flex 列布局；仅 body 区纵向滚动，头部/底部保持可见
+//   - 交互目标最小 44×44（关闭按钮、分类项）
+//   - 窄窗口不产生横向滚动（width: min(92vw, Npx)）
+//   - 仅使用语义令牌；正式 UI 无 Emoji
+// =============================================================================
+
+.batch-import-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-modal, 3000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  padding: var(--spacing-md, 12px);
+  box-sizing: border-box;
+}
+
+.batch-import-content {
+  background: var(--bg-secondary);
+  border-radius: var(--radius-xl, 12px);
+  box-shadow: 0 20px 40px var(--shadow-medium, rgba(0, 0, 0, 0.3));
+  width: min(92vw, 680px);
+  max-height: min(85vh, 720px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  animation: batch-import-slide-in var(--transition-slow, 0.25s) ease-out;
+  outline: none;
+}
+
+@keyframes batch-import-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .batch-import-content {
+    animation: none;
+  }
+}
+
+// 头部：保持可见（flex-shrink 0）
+.batch-import__header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+  padding: var(--spacing-md, 12px) var(--spacing-lg, 20px);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+.batch-import__title {
+  margin: 0;
+  font-size: var(--font-size-xl, 18px);
+  font-weight: 600;
+  color: var(--text-primary);
+  flex: 1;
+  min-width: 0;
+}
+
+// 关闭按钮：44×44 命中目标，仅图标
+.batch-import__close-btn {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary, #666);
+  cursor: pointer;
+  border-radius: var(--radius-md, 8px);
+
+  &:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary, #333);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.batch-import__x-icon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  position: relative;
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: 1px;
+    left: 6px;
+    width: 2px;
+    height: 12px;
+    background: currentColor;
+    border-radius: 1px;
+  }
+  &::before { transform: rotate(45deg); }
+  &::after { transform: rotate(-45deg); }
+}
+
+// 主体：唯一允许纵向滚动的区域
+.batch-import__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--spacing-xl, 20px) var(--spacing-lg, 20px);
+  box-sizing: border-box;
+}
+
+// 目标分类列表：分类很多时仅列表区滚动
+.target-page-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(50vh, 360px);
+  overflow-y: auto;
+}
+
+.target-page-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  border: 1px solid var(--border-color, #e2e8f0);
+  box-sizing: border-box;
+
+  &:hover {
+    background: var(--bg-sidebar-hover, rgba(37, 99, 235, 0.08));
+    border-color: var(--color-primary, #2563eb);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.target-page-icon {
+  font-size: 1.25rem;
+  width: 32px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.target-page-name {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-primary, #333);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

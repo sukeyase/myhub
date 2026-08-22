@@ -1,0 +1,35 @@
+src/composables/audio/useAudioDragDrop.ts(7,44): error TS2307: Cannot find module '../../types/audio' or its corresponding type declarations.
+src/composables/audio/useAudioFilter.ts(6,53): error TS2307: Cannot find module '../../types/audio' or its corresponding type declarations.
+src/composables/audio/useAudioManagement.ts(8,28): error TS2307: Cannot find module '../../types/audio' or its corresponding type declarations.
+src/composables/audio/useAudioPlayback.ts(8,28): error TS2307: Cannot find module '../../types/audio' or its corresponding type declarations.
+src/composables/createResourcePage.ts(91,51): error TS2345: Argument of type 'ResourcePageConfig' is not assignable to parameter of type 'PageConfigForPagination'.
+src/composables/game/useGameDragAndDrop.ts(60,5): error TS2339: Property 'games' does not exist on type 'GameDragDropOptions'.
+src/composables/game/useGameFilter.ts(5,34): error TS2305: Module '"../useResourceFilter"' has no exported member 'PageConfigWithFilter'.
+src/composables/game/useGamePlayTime.ts(26,42): error TS2339: Property 'executablePath' does not exist on type 'Game'.
+src/composables/game/useGamePlayTime.ts(35,27): error TS2345: Argument of type 'ResourceField<string>' is not assignable to parameter of type 'string'.
+src/composables/game/useGamePlayTime.ts(64,14): error TS2365: Operator '+' cannot be applied to types 'number' and 'number | ResourceField<number>'.
+src/composables/game/useGamePlayTime.ts(72,58): error TS2365: Operator '>' cannot be applied to types 'number | ResourceField<number>' and 'number'.
+src/composables/game/useGameRunning.ts(23,32): error TS2345: Argument of type 'string | ResourceField<string>' is not assignable to parameter of type 'string'.
+src/composables/game/useGameRunning.ts(71,42): error TS2367: This comparison appears to be unintentional because the types 'ResourceField<string>' and 'string' have no overlap.
+src/composables/image/useImageAlbum.ts(277,31): error TS2345: Argument of type '{ resourceType: { value: string; defaultValue?: string; saveable: boolean; editType: { fieldName: string; required?: boolean; }; }; name: { value: string; defaultValue?: string; saveable: boolean; editType: { ...; }; }; ... 18 more ...; parentFolderId: { ...; }; }' is not assignable to parameter of type 'Manga'.
+src/composables/image/useImageAlbum.ts(359,9): error TS2322: Type 'boolean' is not assignable to type '{ value: boolean; defaultValue?: boolean; saveable: boolean; editType: { fieldName: string; required?: boolean; }; }'.
+src/composables/image/useImageDragDrop.ts(10,48): error TS2307: Cannot find module '../../types/image' or its corresponding type declarations.
+src/composables/image/useImageFilter.ts(161,77): error TS2551: Property 'value' does not exist on type 'string'. Did you mean 'valueOf'?
+src/composables/image/useImageFilter.ts(162,77): error TS2551: Property 'value' does not exist on type 'string'. Did you mean 'valueOf'?
+src/composables/image/useImageFilter.ts(163,75): error TS2551: Property 'value' does not exist on type 'number'. Did you mean 'valueOf'?
+src/composables/image/useImageFilter.ts(164,75): error TS2551: Property 'value' does not exist on type 'number'. Did you mean 'valueOf'?
+src/composables/novel/useNovelFilter.ts(6,53): error TS2307: Cannot find module '../../types/novel' or its corresponding type declarations.
+src/composables/novel/useNovelManagement.ts(8,28): error TS2307: Cannot find module '../../types/novel' or its corresponding type declarations.
+src/composables/useResourceDragDrop.ts(67,30): error TS2339: Property 'contains' does not exist on type 'EventTarget'.
+src/composables/useResourceFilter.ts(244,35): error TS2349: This expression is not callable.
+src/composables/useResourceFilter.ts(285,31): error TS2349: This expression is not callable.
+src/composables/useResourceFilter.ts(333,37): error TS2349: This expression is not callable.
+src/composables/video/useVideoDragDrop.ts(7,57): error TS2307: Cannot find module '../../types/video' or its corresponding type declarations.
+src/composables/video/useVideoFilter.ts(6,85): error TS2307: Cannot find module '../../types/video' or its corresponding type declarations.
+src/composables/video/useVideoFolder.ts(9,47): error TS2307: Cannot find module '../../types/video' or its corresponding type declarations.
+src/composables/video/useVideoManagement.ts(8,28): error TS2307: Cannot find module '../../types/video' or its corresponding type declarations.
+src/composables/video/useVideoPlayback.ts(8,28): error TS2307: Cannot find module '../../types/video' or its corresponding type declarations.
+src/utils/NotificationService.ts(37,18): error TS2339: Property 'silent' does not exist on type '{}'.
+src/utils/NotificationService.ts(47,18): error TS2339: Property 'silent' does not exist on type '{}'.
+src/utils/NotificationService.ts(57,18): error TS2339: Property 'silent' does not exist on type '{}'.
+src/utils/NotificationService.ts(67,18): error TS2339: Property 'silent' does not exist on type '{}'.

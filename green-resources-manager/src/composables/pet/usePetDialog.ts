@@ -44,12 +44,10 @@ export function usePetDialog() {
     if (region && region.dialogs && region.dialogs.length > 0) {
       const randomIndex = Math.floor(Math.random() * region.dialogs.length)
       dialogText = region.dialogs[randomIndex]
-      console.log(`区域 "${region.name}" 的对话:`, dialogText)
     } else {
       // 否则使用默认对话
       dialogText = defaultDialogTexts[currentTextIndex % defaultDialogTexts.length]
       currentTextIndex++
-      console.log('默认对话:', dialogText)
     }
 
     // 打字机效果显示文本

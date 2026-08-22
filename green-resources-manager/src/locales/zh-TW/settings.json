@@ -45,6 +45,10 @@
     "chinese": "中國古風",
     "forest": "森林主題",
     "ocean": "海洋主題",
+    "cream": "奶油冰淇淋",
+    "a": "A · 簡約毛玻璃",
+    "b": "B · 柔和收藏館",
+    "d": "D · 二次元星願",
     "auto": "跟隨系統"
   },
   "autoStart": {
@@ -118,6 +122,11 @@
     "backgroundSetTo": "頁面背景圖片已設定為: {path}",
     "backgroundCleared": "背景圖片已清除",
     "backgroundRemoved": "已移除頁面背景圖片"
+  },
+  "recommendations": {
+    "title": "啟用智慧推薦",
+    "description": "基於標籤和活動推薦相似資源",
+    "saveFailed": "推薦設定儲存失敗"
   },
   "general": {
     "safetyKeyShortcut": "安全鍵快速鍵",

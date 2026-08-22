@@ -1,10 +1,10 @@
 <template>
   <HelpSection 
-    title="📖 小说管理 API" 
+    title="小说管理 API"
     subtitle="通过 HTTP API 管理小说数据"
     intro="小说管理 API 提供了完整的 CRUD 操作，允许您通过 HTTP 请求获取、创建、更新和删除小说数据。">
     
-    <DetailCard title="📥 获取所有小说">
+    <DetailCard title="获取所有小说">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/novels</code>
@@ -17,7 +17,7 @@
       <CodeBlock :code="CODE.pyGetAll" language="python" />
     </DetailCard>
 
-    <DetailCard title="📥 获取单个小说">
+    <DetailCard title="获取单个小说">
       <div class="api-endpoint">
         <div class="method get">GET</div>
         <code>/api/novels/:id</code>
@@ -31,7 +31,7 @@
       <CodeBlock :code="CODE.pyGetOne" language="python" />
     </DetailCard>
 
-    <DetailCard title="➕ 创建小说">
+    <DetailCard title="创建小说">
       <div class="api-endpoint">
         <div class="method post">POST</div>
         <code>/api/novels</code>
@@ -46,7 +46,7 @@
       <CodeBlock :code="CODE.pyCreate" language="python" />
     </DetailCard>
 
-    <DetailCard title="✏️ 更新小说">
+    <DetailCard title="更新小说">
       <div class="api-endpoint">
         <div class="method put">PUT</div>
         <code>/api/novels/:id</code>
@@ -62,7 +62,7 @@
       <CodeBlock :code="CODE.pyUpdate" language="python" />
     </DetailCard>
 
-    <DetailCard title="🗑️ 删除小说">
+    <DetailCard title="删除小说">
       <div class="api-endpoint">
         <div class="method delete">DELETE</div>
         <code>/api/novels/:id</code>
@@ -76,7 +76,7 @@
       <CodeBlock :code="CODE.pyDelete" language="python" />
     </DetailCard>
 
-    <DetailCard title="📊 小说数据字段说明">
+    <DetailCard title="小说数据字段说明">
       <p>小说对象包含以下字段：</p>
       <ul>
         <li><code>id</code> - 小说唯一标识符（自动生成，不可修改）</li>
@@ -97,7 +97,7 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="⚠️ 错误处理">
+    <DetailCard title="错误处理">
       <p>API 使用标准的 HTTP 状态码：</p>
       <ul>
         <li><code>200 OK</code> - 请求成功</li>

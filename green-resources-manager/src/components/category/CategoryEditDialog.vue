@@ -1,0 +1,479 @@
+<template>
+  <div
+    v-if="visible"
+    class="category-dialog-overlay"
+    @keydown.esc.stop="requestClose"
+    @keydown.tab="trapFocus"
+  >
+    <div
+      ref="dialogEl"
+      class="category-dialog"
+      role="dialog"
+      aria-modal="true"
+      :aria-labelledby="titleId"
+      @click.stop
+    >
+      <div class="category-dialog-header">
+        <h3 :id="titleId">{{ isCreate ? t('categories.edit.createTitle') : t('categories.edit.editTitle') }}</h3>
+        <button class="category-dialog-close" :aria-label="t('common.close')" @click="requestClose"><AppIcon name="close" decorative size="16" /></button>
+      </div>
+
+      <div class="category-dialog-body">
+        <!-- 并发冲突提示（保留输入，version 已刷新，可直接重试） -->
+        <div v-if="conflictNotice" class="category-dialog-notice">{{ t('categories.edit.conflictNotice') }}</div>
+        <!-- 收窄冲突提示 -->
+        <div v-if="typeConflictNotice" class="category-dialog-notice category-dialog-notice-error">
+          {{ t('categories.edit.typeConflictNotice') }}
+        </div>
+        <div v-if="serverError" class="category-dialog-notice category-dialog-notice-error">{{ serverError }}</div>
+
+        <label class="category-field">
+          <span class="category-field-label">{{ t('categories.edit.nameLabel') }} *</span>
+          <input
+            ref="nameInput"
+            v-model="form.displayName"
+            type="text"
+            class="category-field-input"
+            :placeholder="t('categories.edit.namePlaceholder')"
+            :aria-invalid="!!nameError"
+          >
+          <span v-if="nameError" class="category-field-error" role="alert">{{ nameError }}</span>
+          <span v-else-if="nameTakenError" class="category-field-error" role="alert">{{ t('categories.errors.CATEGORY_NAME_TAKEN') }}</span>
+        </label>
+
+        <label class="category-field">
+          <span class="category-field-label">{{ t('categories.edit.iconLabel') }}</span>
+          <input
+            v-model="form.icon"
+            type="text"
+            class="category-field-input category-field-icon"
+            :placeholder="t('categories.edit.iconPlaceholder')"
+          >
+          <span v-if="iconError" class="category-field-error" role="alert">{{ iconError }}</span>
+        </label>
+
+        <div class="category-field">
+          <span class="category-field-label">{{ t('categories.edit.colorLabel') }}</span>
+          <div class="category-color-row">
+            <button
+              v-for="preset in COLOR_PRESETS"
+              :key="preset"
+              type="button"
+              class="category-color-swatch"
+              :class="{ active: form.color === preset }"
+              :style="{ background: preset }"
+              :aria-label="preset"
+              :aria-pressed="form.color === preset"
+              @click="form.color = preset"
+            />
+            <button
+              type="button"
+              class="category-color-none"
+              :class="{ active: form.color === '' }"
+              :aria-pressed="form.color === ''"
+              @click="form.color = ''"
+            >{{ t('categories.edit.colorNone') }}</button>
+            <input
+              v-model="form.color"
+              type="text"
+              class="category-field-input category-color-input"
+              placeholder="#RRGGBB"
+              :aria-label="t('categories.edit.colorLabel')"
+            >
+          </div>
+          <span v-if="colorError" class="category-field-error" role="alert">{{ colorError }}</span>
+        </div>
+
+        <label class="category-field">
+          <span class="category-field-label">{{ t('categories.edit.descriptionLabel') }}</span>
+          <textarea
+            v-model="form.description"
+            class="category-field-input category-field-textarea"
+            rows="3"
+            :placeholder="t('categories.edit.descriptionPlaceholder')"
+          />
+          <span v-if="descriptionError" class="category-field-error" role="alert">{{ descriptionError }}</span>
+        </label>
+
+        <fieldset class="category-field category-types-field">
+          <legend class="category-field-label">{{ t('categories.edit.typesLabel') }}</legend>
+          <p v-if="isSystem" class="category-field-hint">{{ t('categories.edit.typesSystemReadonly') }}</p>
+          <p v-else class="category-field-hint">{{ t('categories.edit.typesUnlimitedHint') }}</p>
+          <div class="category-types-grid">
+            <label
+              v-for="identity in ALL_IDENTITIES"
+              :key="identity"
+              class="category-type-option"
+            >
+              <input
+                type="checkbox"
+                :value="identity"
+                v-model="form.allowedResourceTypes"
+                :disabled="isSystem"
+              >
+              <span>{{ t('categories.types.' + identity) }}</span>
+            </label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="category-dialog-footer">
+        <button class="category-btn" @click="requestClose">{{ t('categories.edit.cancel') }}</button>
+        <button
+          class="category-btn category-btn-primary"
+          :disabled="!canSubmit || submitting"
+          @click="submit"
+        >{{ t('categories.edit.save') }}</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import { defineComponent, ref, reactive, computed, watch, nextTick, type PropType } from 'vue'
+import i18n from '../../locales'
+import AppIcon from '../common/AppIcon.vue'
+import { resolveIconKey } from '../../utils/iconRegistry'
+import type { CategoryRecord } from '../../types/category'
+
+const ALL_IDENTITIES = [
+  'games', 'software', 'manga', 'singleImage', 'video', 'videoFolder',
+  'novel', 'website', 'audio', 'audioFolder', 'other',
+]
+
+const COLOR_PRESETS = ['#e05252', '#e0a052', '#52a852', '#5285e0', '#8a52e0', '#e052b8']
+
+const NAME_MAX = 50
+const ICON_MAX = 16
+const DESCRIPTION_MAX = 500
+const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F]/
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/
+
+let dialogSeq = 0
+
+export default defineComponent({
+  name: 'CategoryEditDialog',
+  components: { AppIcon },
+  props: {
+    visible: { type: Boolean, default: false },
+    /** 'create' | 'edit' */
+    mode: { type: String, default: 'create' },
+    category: { type: Object as PropType<CategoryRecord | null>, default: null },
+  },
+  emits: ['close', 'saved', 'conflict'],
+  setup(props, { emit }) {
+    const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
+    const titleId = `category-edit-dialog-title-${++dialogSeq}`
+    const dialogEl = ref<HTMLElement | null>(null)
+    const nameInput = ref<HTMLInputElement | null>(null)
+
+    const form = reactive({
+      displayName: '',
+      icon: '',
+      color: '',
+      description: '',
+      allowedResourceTypes: [] as string[],
+    })
+    const expectedVersion = ref(1)
+    const submitting = ref(false)
+    const serverError = ref('')
+    const nameTakenError = ref(false)
+    const conflictNotice = ref(false)
+    const typeConflictNotice = ref(false)
+    let previousFocus: HTMLElement | null = null
+
+    const isCreate = computed(() => props.mode === 'create')
+    const isSystem = computed(() => !!props.category && props.category.kind === 'system')
+
+    const cp = (s: string) => Array.from(s).length
+
+    const nameError = computed(() => {
+      const value = form.displayName.normalize('NFC').trim()
+      if (value.length === 0) return t('categories.edit.nameRequired')
+      if (cp(value) > NAME_MAX) return t('categories.edit.nameTooLong', { max: NAME_MAX })
+      if (CONTROL_CHAR_RE.test(value)) return t('categories.edit.nameControlChars')
+      return ''
+    })
+    const iconError = computed(() => {
+      const value = form.icon.normalize('NFC').trim()
+      if (cp(value) > ICON_MAX) return t('categories.edit.iconTooLong', { max: ICON_MAX })
+      if (CONTROL_CHAR_RE.test(value)) return t('categories.edit.nameControlChars')
+      return ''
+    })
+    const colorError = computed(() => {
+      const value = form.color.trim()
+      if (value !== '' && !COLOR_RE.test(value)) return t('categories.edit.colorInvalid')
+      return ''
+    })
+    const descriptionError = computed(() => {
+      const value = form.description.normalize('NFC').trim()
+      if (cp(value) > DESCRIPTION_MAX) return t('categories.edit.descriptionTooLong', { max: DESCRIPTION_MAX })
+      if (CONTROL_CHAR_RE.test(value)) return t('categories.edit.nameControlChars')
+      return ''
+    })
+
+    const canSubmit = computed(() =>
+      !nameError.value && !iconError.value && !colorError.value && !descriptionError.value
+    )
+
+    const isDirty = computed(() => {
+      if (isCreate.value) {
+        return form.displayName !== '' || form.icon !== '' || form.color !== '' ||
+          form.description !== '' || form.allowedResourceTypes.length > 0
+      }
+      const c = props.category
+      if (!c) return false
+      return form.displayName !== c.displayName || form.icon !== c.icon ||
+        form.color !== c.color || form.description !== c.description ||
+        JSON.stringify([...form.allowedResourceTypes].sort()) !== JSON.stringify([...c.allowedResourceTypes].sort())
+    })
+
+    function resetForm(): void {
+      serverError.value = ''
+      nameTakenError.value = false
+      conflictNotice.value = false
+      typeConflictNotice.value = false
+      if (props.category) {
+        form.displayName = props.category.displayName
+        form.icon = props.category.icon
+        form.color = props.category.color
+        form.description = props.category.description
+        form.allowedResourceTypes = [...props.category.allowedResourceTypes]
+        expectedVersion.value = props.category.version
+      } else {
+        form.displayName = ''
+        form.icon = ''
+        form.color = ''
+        form.description = ''
+        form.allowedResourceTypes = []
+        expectedVersion.value = 1
+      }
+    }
+
+    // 修复轮：immediate —— 首次以 visible=true 挂载与 false→true 走完全相同的初始化路径
+    watch(() => props.visible, (v) => {
+      if (v) {
+        previousFocus = document.activeElement as HTMLElement | null
+        resetForm()
+        nextTick(() => { nameInput.value?.focus() })
+      } else if (previousFocus) {
+        try { previousFocus.focus() } catch (_) { /* 忽略 */ }
+        previousFocus = null
+      }
+    }, { immediate: true })
+
+    function requestClose(): void {
+      if (isDirty.value && !window.confirm(t('categories.edit.discardConfirm'))) return
+      emit('close')
+    }
+
+    /** 焦点循环限制在对话框内 */
+    function trapFocus(event: KeyboardEvent): void {
+      const root = dialogEl.value
+      if (!root) return
+      const focusables = root.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+      if (focusables.length === 0) return
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    function errorText(code: string | undefined): string {
+      const key = `categories.errors.${code || ''}`
+      const translated = code ? t(key) : ''
+      if (!code || translated === key) return t('categories.errors.fallback')
+      return translated
+    }
+
+    async function submit(): Promise<void> {
+      if (!canSubmit.value || submitting.value) return
+      submitting.value = true
+      serverError.value = ''
+      nameTakenError.value = false
+      typeConflictNotice.value = false
+      const apiObj = (window as any).electronAPI
+      try {
+        let result: any
+        if (isCreate.value) {
+          // Fix1：allowedResourceTypes 必须是 IPC 可结构化克隆的普通数组。
+          // 直接传 Vue reactive 代理数组会让 ipcRenderer.invoke 抛
+          // “An object could not be cloned” → 被 catch 折叠成 DATABASE_ERROR。
+          result = await apiObj.categoryCreate({
+            displayName: form.displayName,
+            icon: form.icon,
+            color: form.color.trim(),
+            description: form.description,
+            allowedResourceTypes: Array.isArray(form.allowedResourceTypes) ? [...form.allowedResourceTypes] : [],
+          })
+        } else {
+          const updates: any = {
+            displayName: form.displayName,
+            icon: form.icon,
+            color: form.color.trim(),
+            description: form.description,
+          }
+          if (!isSystem.value) {
+            updates.allowedResourceTypes = Array.isArray(form.allowedResourceTypes) ? [...form.allowedResourceTypes] : []
+          }
+          result = await apiObj.categoryUpdate({
+            categoryId: props.category!.id,
+            expectedVersion: expectedVersion.value,
+            updates,
+          })
+        }
+        if (result && result.ok) {
+          emit('saved', result.data.category)
+          emit('close')
+          return
+        }
+        const code = result && result.code
+        if (code === 'CATEGORY_NAME_TAKEN') {
+          nameTakenError.value = true
+        } else if (code === 'VERSION_CONFLICT' && !isCreate.value) {
+          // v3 §3.4：不关闭、保留输入，仅刷新 expectedVersion 并提示可重试；
+          // 同时 emit('conflict') 通知父级整表重载（categoryList + counts）+ 冲突 toast
+          conflictNotice.value = true
+          try {
+            const fresh = await apiObj.categoryGet({ categoryId: props.category!.id })
+            if (fresh && fresh.ok && fresh.data) expectedVersion.value = fresh.data.category.version
+          } catch (_) { /* 保持旧 version，重试仍会冲突并再次刷新 */ }
+          emit('conflict')
+        } else if (code === 'CATEGORY_MEMBERS_TYPE_CONFLICT') {
+          typeConflictNotice.value = true
+        } else {
+          serverError.value = errorText(code)
+        }
+      } catch (_) {
+        // 内部诊断只记录固定标签与脱敏结果，绝不输出异常原文/堆栈/路径/用户输入
+        console.warn('[CategoryEditDialog] submit 失败，已脱敏为 DATABASE_ERROR')
+        serverError.value = errorText('DATABASE_ERROR')
+      } finally {
+        submitting.value = false
+      }
+    }
+
+    return {
+      t,
+      titleId, dialogEl, nameInput,
+      form, submitting, serverError, nameTakenError, conflictNotice, typeConflictNotice,
+      isCreate, isSystem,
+      nameError, iconError, colorError, descriptionError, canSubmit,
+      requestClose, trapFocus, submit,
+      ALL_IDENTITIES, COLOR_PRESETS,
+    }
+  },
+})
+</script>
+
+<style scoped>
+.category-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.category-dialog {
+  width: min(520px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--card-bg, #ffffff);
+  color: var(--text-color, #1f2937);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+.category-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+}
+.category-dialog-header h3 { margin: 0; font-size: 16px; }
+.category-dialog-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.category-dialog-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+.category-dialog-notice {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.15);
+  font-size: 12px;
+}
+.category-dialog-notice-error { background: rgba(239, 68, 68, 0.12); }
+.category-field { display: flex; flex-direction: column; gap: 4px; border: none; padding: 0; margin: 0; }
+.category-field-label { font-size: 13px; font-weight: 600; }
+.category-field-input {
+  padding: 6px 10px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.category-field-icon { max-width: 120px; }
+.category-field-textarea { resize: vertical; }
+.category-field-error { font-size: 12px; color: #dc2626; }
+.category-field-hint { font-size: 12px; opacity: 0.7; margin: 0; }
+.category-color-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.category-color-swatch {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.category-color-swatch.active { border-color: var(--text-color, #1f2937); }
+.category-color-none {
+  padding: 2px 10px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.category-color-none.active { border-color: var(--text-color, #1f2937); }
+.category-color-input { max-width: 110px; }
+.category-types-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 4px 10px;
+}
+.category-type-option { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.category-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+.category-btn {
+  padding: 6px 16px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.category-btn-primary {
+  background: var(--primary-color, #3b82f6);
+  border-color: var(--primary-color, #3b82f6);
+  color: #ffffff;
+}
+.category-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>

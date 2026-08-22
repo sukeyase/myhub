@@ -36,7 +36,7 @@
         </label>
         <div class="setting-control">
           <button class="btn-clear-background" @click="clearBackgroundImage">
-            <span class="btn-icon">🗑️</span>
+            <span class="btn-icon"><AppIcon name="trash" decorative size="16" /></span>
             {{ $t('settings.personalization.clearButton') }}
           </button>
         </div>
@@ -47,6 +47,7 @@
 
 <script lang="ts">
 import { useI18n } from 'vue-i18n'
+import AppIcon from '../common/AppIcon.vue'
 import notify from '../../utils/NotificationService'
 import SettingFilePicker from './SettingFilePicker.vue'
 import SettingInput from './SettingInput.vue'
@@ -55,7 +56,8 @@ export default {
   name: 'PersonalizationSettings',
   components: {
     SettingFilePicker,
-    SettingInput
+    SettingInput,
+    AppIcon
   },
   props: {
     settings: {

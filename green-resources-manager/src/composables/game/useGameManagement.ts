@@ -1,7 +1,7 @@
 import { ref, type Ref } from 'vue'
 import saveManager from '../../utils/SaveManager.ts'
 import notify from '../../utils/NotificationService.ts'
-import { unlockAchievement } from '../../pages/user/AchievementView.vue'
+import { unlockAchievement } from '../../utils/achievementUtils'
 import { Game as GameClass } from '@resources/game.ts'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import { ResourceField } from '@resources/base/ResourceField.ts'

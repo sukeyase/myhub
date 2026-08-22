@@ -1,9 +1,9 @@
 <template>
   <HelpSection 
-    title="🛠️ 通用管理模块" 
+    title="通用管理模块"
     subtitle="不知道往哪里放的说明我都会放这里"
     intro="通用管理模块是整个应用所通用的功能和特性。">
-    <DetailCard title="🎯 窗口管理">
+    <DetailCard title="窗口管理">
       <ul>
         <li><strong>全屏窗口：</strong>F11</li>
         <li><strong>最小化窗口：</strong>Ctrl+M</li>
@@ -11,7 +11,7 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="🎯 视图管理">
+    <DetailCard title="视图管理">
       <ul>
         <li><strong>重新加载：</strong>Ctrl+R</li>
         <li><strong>强制重新加载：</strong>Ctrl+Shift+R</li>
@@ -19,11 +19,11 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="🎯 伪装模式">
+    <DetailCard title="伪装模式">
       伪装模式是一个非常使用的功能，打开这个模式后，所有资源的封面图
     </DetailCard>
 
-    <DetailCard title="🎯 数据的存储">
+    <DetailCard title="数据的存储">
       <ul>
         <li><strong>数据的存储位置：</strong>默认在应用目录的 SaveData 文件夹中</li>
         <li><strong>会存储哪些内容：</strong>存档会自动保存添加的所有资源路径和信息。同时会自动复制封面图到文件夹中。游戏的截图也会保存到存档中</li>
@@ -31,7 +31,7 @@
       </ul>
     </DetailCard>
 
-    <DetailCard title="🎯 tag索引系统">
+    <DetailCard title="tag索引系统">
       <b>这个功能是管理器最重要的核心功能。</b><br>
       <ul>
         <li><strong>tag索引系统：</strong>管理器会自动收集所有资源的tag，并显示到不同资源的左侧导航栏</li>

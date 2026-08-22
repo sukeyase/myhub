@@ -2,45 +2,108 @@
  * ============================================================================
  * 视频播放窗口管理模块 (Video Window Manager)
  * ============================================================================
- * 
+ *
  * 功能说明：
  * 本模块负责创建和管理独立的视频播放窗口，用于在应用中播放视频文件。
  * 支持多种视频格式，包含完整的视频播放器功能。
- * 
- * 主要功能：
- * 1. 创建独立的视频播放窗口（可同时打开多个）
- * 2. 加载视频播放器 HTML 页面（video-player.html，包含完整的播放器 UI 和逻辑）
- * 3. 支持多种视频格式（mp4, webm, avi, mkv, mov, flv, wmv 等）
- * 4. 视频播放控制（播放、暂停、进度控制）
- * 5. 键盘快捷键支持（空格播放/暂停、左右箭头快进/快退、ESC 退出全屏）
- * 6. 错误处理和降级方案（支持使用外部播放器打开）
- * 7. 管理视频窗口生命周期（创建、关闭、清理）
- * 
- * 导出的函数：
- * - openVideoWindow()          打开视频播放窗口
- * - getAllVideoWindows()       获取所有视频窗口实例
- * - registerIpcHandlers()      注册视频窗口相关的 IPC 处理器
- * 
- * IPC 处理器：
- * - open-video-window           打开视频播放窗口
- * 
- * 视频播放器特性：
- * - 支持多种视频格式和 MIME 类型
- * - 自动检测视频格式并设置正确的 MIME 类型
- * - 处理中文路径和特殊字符
- * - 完整的错误处理机制
- * - 支持使用外部播放器作为降级方案
- * - 键盘快捷键控制
- * 
+ *
+ * Round 5B-Fix 4 修复：
+ *  1. 导航授权：用统一的 file URL → Windows 绝对路径解析（去 query/hash 后
+ *     fileURLToPath 归一化），比较规范化 Windows 绝对路径，而不是 URL 字符串
+ *     （此前 `file:///C:/...` 与 `C:/...` 直接小写比较永远不相等，视频页无法加载）。
+ *  2. 生命周期：创建后立即捕获 trustedContents 原始引用；closed/destroyed/
+ *     loadURL 失败统一走幂等 cleanup；不再在窗口销毁后读取 webContents。
+ *  3. 图标路径：开发/生产分别解析真实图标，文件不存在时安全降级（不传 icon）。
  * ============================================================================
  */
 
 const { BrowserWindow, app } = require('electron')
+const { secureHandle } = require('../utils/ipc-gate')
+const { normalizeFileUrlToWindowsPath } = require('../utils/validate-sender-frame')
+const { pathToFileURL } = require('url')
 const path = require('path')
 const fs = require('fs')
 
 // 持有视频窗口的全局引用，防止被垃圾回收
 const videoWindows = []
+
+/**
+ * Round 5B-Fix 5：对 renderer 返回的未知错误脱敏——绝不返回本地绝对路径 / 内部异常信息。
+ * 已知受控错误（文案不含路径）原样返回，其余一律替换为稳定公开文案。
+ * @param {unknown} msg
+ * @returns {string}
+ */
+function sanitizeVideoError(msg) {
+  if (typeof msg === 'string' && msg.length > 0) {
+    // 只拦截真实泄露：盘符绝对路径 / UNC / 设备路径 / 堆栈帧 / URL scheme /
+    // 分隔符路径（含扩展名的 / 或 \ 分隔路径段）。
+    // 受控文案（如“找不到 video-player.html 文件”）不含以上特征，原样透传。
+    if (
+      !/[A-Za-z]:[\\/]/.test(msg) &&
+      !/\\\\/.test(msg) &&
+      !/\\\?\\/.test(msg) &&
+      !/\n\s+at\s+/.test(msg) &&
+      !/\b(?:file|data|javascript):/i.test(msg) &&
+      !/[\\/][^\\/\s]*\.[A-Za-z0-9]{1,10}\b/.test(msg)
+    ) {
+      return msg
+    }
+  }
+  return '视频播放器加载失败，请稍后重试'
+}
+
+/**
+ * 判断导航目标是否等于精确的视频播放器页面绝对路径（Round 5B-Fix 4）。
+ * 使用统一的 file URL → Windows 绝对路径归一化（去 query/hash、percent-decode、
+ * path.normalize、Windows 大小写不敏感）。只允许规范化绝对路径完全相等；
+ * 禁止 basename / endsWith / 目录级模糊判断。
+ * @param {string} navigationUrl - will-navigate 的 navigationUrl
+ * @param {string} videoPagePath - 本次真实 video-player.html 绝对路径
+ * @returns {boolean}
+ */
+function isAllowedVideoNavigation(navigationUrl, videoPagePath) {
+  if (typeof videoPagePath !== 'string' || videoPagePath.length === 0) return false
+  const nav = normalizeFileUrlToWindowsPath(navigationUrl)
+  if (nav === null) return false
+  const target = path.normalize(videoPagePath).toLowerCase()
+  return nav === target
+}
+
+/**
+ * Round 5B-Fix 6：用 pathToFileURL 构造规范的 video-player.html file URL，
+ * 再经 URL.searchParams 设置 path/title（禁止手工拼接 `file://${path}`）。
+ * 返回规范 `file:///C:/...` 形式，能正确处理中文/空格/#/? 等字符。
+ * @param {string} videoPlayerHtmlPath - 视频页面绝对路径
+ * @param {string} filePath - 视频文件路径（进入 query 参数）
+ * @param {string} [title]
+ * @returns {string}
+ */
+function buildVideoPageUrl(videoPlayerHtmlPath, filePath, title) {
+  const u = pathToFileURL(videoPlayerHtmlPath)
+  u.searchParams.set('path', filePath)
+  u.searchParams.set('title', title || '视频播放器')
+  return u.toString()
+}
+
+/**
+ * 解析视频窗口图标路径（开发/生产）。
+ * - 开发：public/butter-icon.ico（真实存在）。
+ * - 生产：优先 dist/发布目录内的图标；不存在时回退 public/butter-icon.ico。
+ * - 文件不存在时返回空字符串（调用方不传 icon，安全降级）。
+ * @param {boolean} isDev
+ * @param {string} appPath
+ * @returns {string}
+ */
+function resolveVideoIconPath(isDev, appPath) {
+  const candidates = isDev
+    ? [path.join(appPath, 'public', 'butter-icon.ico')]
+    : [
+        path.join(appPath, 'dist', 'public', 'butter-icon.ico'),
+        path.join(appPath, 'public', 'butter-icon.ico'),
+        path.join(appPath, 'butter-icon.ico'),
+      ]
+  return candidates.find(p => fs.existsSync(p)) || ''
+}
 
 /**
  * 打开视频播放窗口
@@ -50,48 +113,58 @@ const videoWindows = []
  * @returns {Promise<Object>} 结果对象
  */
 async function openVideoWindow(filePath, options = {}, isDev = false) {
+  let videoWindow = null
+  let trustedContents = null
+  let cleaned = false
+
+  // Round 5B-Fix 5：幂等 cleanup —— 只执行一次；注销使用登记时的原始 webContents 对象引用
+  // （绝不传 {id} 临时对象、绝不读取已销毁窗口）；loadURL 失败时销毁仍存活的失败窗口。
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    const idx = videoWindows.indexOf(videoWindow)
+    if (idx > -1) videoWindows.splice(idx, 1)
+    if (trustedContents) {
+      const { unregisterTrustedWebContents } = require('../utils/trusted-webcontents')
+      unregisterTrustedWebContents(trustedContents)
+      trustedContents = null
+    }
+    // 失败路径：销毁仍存活的失败窗口（正常 closed/destroyed 时窗口已销毁，此分支不触发）
+    if (videoWindow && !videoWindow.isDestroyed()) {
+      try { videoWindow.destroy() } catch (_) { /* 忽略 */ }
+    }
+  }
+
   try {
-    console.log('=== Electron: 开始打开视频播放窗口 ===')
-    console.log('视频文件路径:', filePath)
-    console.log('窗口选项:', options)
-    
     if (!filePath) {
-      console.log('❌ 视频文件路径为空')
       return { success: false, error: '无效的视频文件路径' }
     }
-    
-    // 检查文件是否存在
     if (!fs.existsSync(filePath)) {
-      console.log('❌ 视频文件不存在:', filePath)
       return { success: false, error: '视频文件不存在' }
     }
-    
-    // 获取应用路径
+
     const appPath = app.getAppPath()
-    
+
     // 确定 video-player.html 路径
     let videoPlayerHtmlPath
     if (isDev) {
-      // 开发环境：使用 public/html 目录下的文件
-      videoPlayerHtmlPath = path.join(__dirname, '../../html/video-player.html')
+      const sourcePath = path.join(__dirname, '..', '..', 'public', 'html', 'video-player.html')
+      videoPlayerHtmlPath = fs.existsSync(sourcePath) ? sourcePath : path.join(__dirname, '../../html/video-player.html')
     } else {
-      // 生产环境：尝试多个可能的路径
       const possiblePaths = [
         path.join(appPath, 'dist', 'html', 'video-player.html'),
         path.join(appPath, 'html', 'video-player.html'),
-        path.join(__dirname, '../../html/video-player.html')
+        path.join(__dirname, '../../html/video-player.html'),
       ]
       videoPlayerHtmlPath = possiblePaths.find(p => fs.existsSync(p))
-      
       if (!videoPlayerHtmlPath) {
-        const errorMsg = `找不到 video-player.html 文件。尝试的路径: ${possiblePaths.join(', ')}`
-        console.error('❌', errorMsg)
-        return { success: false, error: errorMsg }
+        return { success: false, error: '找不到 video-player.html 文件' }
       }
     }
-    
-    // 创建视频播放窗口
-    const videoWindow = new BrowserWindow({
+
+    // 图标路径（文件不存在时为空 → 不传 icon，安全降级）
+    const iconPath = resolveVideoIconPath(isDev, appPath)
+    const winOptions = {
       width: options.width || 1200,
       height: options.height || 800,
       minWidth: 800,
@@ -105,46 +178,51 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
         nodeIntegration: false,
         contextIsolation: true,
         enableRemoteModule: false,
-        webSecurity: false, // 允许访问本地文件
-        allowRunningInsecureContent: true, // 允许不安全内容
-        preload: path.join(__dirname, '../../preload.js')
+        webSecurity: true,
+        preload: path.join(__dirname, '..', 'preload', 'video-preload.js'),
       },
-      icon: path.join(__dirname, '../../butter-icon.ico'),
-      show: true
-    })
-    
-    // 保持全局引用，防止被GC
-    videoWindows.push(videoWindow)
-    
-    // 构建 URL，通过 query string 传递视频路径和标题
-    const videoPathEncoded = encodeURIComponent(filePath)
-    const titleEncoded = encodeURIComponent(options.title || '视频播放器')
-    
-    if (isDev) {
-      // 开发环境：通过 Vite 服务器加载
-      const url = `http://localhost:5173/html/video-player.html?path=${videoPathEncoded}&title=${titleEncoded}`
-      await videoWindow.loadURL(url)
-    } else {
-      // 生产环境：使用 file:// 协议加载
-      const url = `file://${videoPlayerHtmlPath.replace(/\\/g, '/')}?path=${videoPathEncoded}&title=${titleEncoded}`
-      await videoWindow.loadURL(url)
+      show: true,
     }
-    
-    console.log('✅ 视频播放窗口已创建并开始加载内容')
-    
-    // 窗口关闭时清理
-    videoWindow.on('closed', () => {
-      console.log('视频播放窗口已关闭')
-      const index = videoWindows.indexOf(videoWindow)
-      if (index > -1) {
-        videoWindows.splice(index, 1)
+    if (iconPath) winOptions.icon = iconPath
+    videoWindow = new BrowserWindow(winOptions)
+
+    // Round 5B-Fix 7：页面路径由主进程在窗口创建时确定，并**绑定到本窗口的登记条目**
+    // （避免全局角色→路径被后创建窗口覆盖 / TOCTOU）
+    trustedContents = videoWindow.webContents
+    const { registerTrustedWebContents } = require('../utils/trusted-webcontents')
+    registerTrustedWebContents(trustedContents, 'video', { type: 'video', path: videoPlayerHtmlPath })
+
+    videoWindows.push(videoWindow)
+
+    // 导航授权：仅允许精确等于本次真实 video-player.html 的规范化 Windows 绝对路径
+    videoWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+      if (!isAllowedVideoNavigation(navigationUrl, videoPlayerHtmlPath)) {
+        console.warn('[video-window] 阻止导航到非视频播放器页面:', navigationUrl)
+        event.preventDefault()
       }
     })
-    
+    videoWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+
+    // 生命周期：closed / destroyed / loadURL 失败都走幂等 cleanup
+    videoWindow.on('closed', cleanup)
+    videoWindow.on('destroyed', cleanup)
+
+    // Round 5B-Fix 6：pathToFileURL + searchParams 构造规范 file:/// URL
+    const url = buildVideoPageUrl(videoPlayerHtmlPath, filePath, options.title)
+
+    try {
+      await videoWindow.loadURL(url)
+    } catch (err) {
+      console.error('[video-window] loadURL 失败，清理窗口')
+      cleanup()
+      return { success: false, error: sanitizeVideoError(err && err.message) }
+    }
+
     return { success: true }
   } catch (error) {
-    console.error('❌ 打开视频播放窗口失败:', error)
-    return { success: false, error: error.message }
+    cleanup()
+    console.error('[video-window] 打开视频播放窗口失败')
+    return { success: false, error: sanitizeVideoError(error && error.message) }
   }
 }
 
@@ -162,14 +240,19 @@ function getAllVideoWindows() {
  * @param {boolean} isDev - 是否为开发环境
  */
 function registerIpcHandlers(ipcMain, isDev = false) {
-  ipcMain.handle('open-video-window', async (event, filePath, options = {}) => {
+  // Round 5B-Fix 5：open-video-window 是“创建入口”，只允许 main / folder 角色调用
+  // （普通主窗口或文件夹窗口打开视频播放器；video 窗口自身不需要再开新窗口，pet 角色拒绝）
+  secureHandle(ipcMain, 'open-video-window', async (event, filePath, options = {}) => {
     return await openVideoWindow(filePath, options, isDev)
-  })
+  }, { allowedRoles: ['main', 'folder'] })
 }
 
 module.exports = {
   openVideoWindow,
   getAllVideoWindows,
-  registerIpcHandlers
+  registerIpcHandlers,
+  isAllowedVideoNavigation,
+  resolveVideoIconPath,
+  sanitizeVideoError,
+  buildVideoPageUrl,
 }
-

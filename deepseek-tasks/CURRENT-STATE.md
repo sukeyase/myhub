@@ -1,0 +1,588 @@
+# GreenResourcesManager 当前状态与交接
+
+最后更新：2026-08-22  
+维护规则：每次代码、产品、视觉、阶段或验收调整后必须更新  
+权威方案：`deepseek-tasks/MASTER-PLAN.md`
+
+> **文档基线声明（2026-08-22 用户决定登记）**
+>
+> - 旧第5～8节逐字原文已经无法可靠恢复。
+> - 用户于 2026-08-22 明确接受：当前第1～4节、`deepseek-tasks/MASTER-PLAN.md`、已有实施报告、已有 Codex 验收报告，共同作为新的文档交接基线。
+> - 本文件新建立的第5～8节是依据现存证据重建的新结构，不是旧第5～8节原文的恢复。
+> - 旧报告（`deepseek-tasks/results/*`）中的历史结论继续有效，不因文档基线重建而被覆盖。
+> - 不得声称恢复了无法核实的旧文字。
+
+## 1. 当前定位
+
+- 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
+- 当前状态：**「第23阶段｜首页推荐 reference-only 身份兼容与注释收口」已由 ACCEPT-071 独立验收通过，但首次私人 GitHub 备份仍被安全门禁阻止。** 首页选择与推荐身份链功能已关闭，TypeScript、定向/全量测试、Build 与 Electron smoke 全部通过；但当前环境没有 gh、GitHub HTTPS 连接失败，无法验证远端确为 PRIVATE。预审还发现 Backups 原未忽略，Codex 已只补充 `Backups/` 忽略规则且未修改数据库文件。私人备份完成前不得开始首页右栏基础资源详情。
+- **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
+- **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
+- 下一唯一门禁任务：**私人 GitHub 首次备份连通性与可见性验证**（仅由 Codex 执行）。恢复 GitHub 连通性并独立确认 `klsdf/GreenResourcesManager` 为 PRIVATE 后，继续完成候选文件敏感内容审计、备份提交与推送；完成前不向 DeepSeek 下发首页右栏基础资源详情。备份成功后的下一开发任务才是：**第23阶段｜首页右栏基础资源详情**。
+- 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
+
+## 2. 不得遗忘的用户决策
+
+- 产品是 Windows Electron 个人资源管理应用，不是网页或商务后台。
+- 当前前端只是功能拼装版，后续必须全面重做，而不是继续局部换色。
+- 左右面板可隐藏；右栏用于当前资源详情、资源组和相似推荐。
+- 批量导入使用独立工作流，不能常驻右栏。
+- 自定义分类与系统分类都必须有“进入资源”，零资源也可进入空页面。
+- 分类中心要像个人收藏馆，不能是按钮堆叠的后台配置页。
+- A/B/D 三主题分别使用绯雪、日代千鹤、马剃天爱星；角色位置按功能决定，不固定右侧。
+- 图标和页面要体现角色性格与画风，不得只换颜色。
+- 图片、漫画、PDF、TXT、EPUB、视频默认内置查看，同时保留系统默认打开。
+- 资源包默认展开，不自动播放或启动。
+- 桌宠整体移到最后的第 29 阶段；当前只保留已能显示的现状，相关代码区域冻结，拖动、边界、缩放、互动和活动都不再阻塞主产品。
+- 每做出一次调整，都要同步修改开发方案和本状态文件。
+
+## 3. 最新视觉基准
+
+- 名称：D 主题首页目标图 v1
+- 文件：`deepseek-tasks/assets/visual-baselines/d-home-target-v1.png`
+- 纯文本视觉规格：`deepseek-tasks/assets/visual-baselines/d-home-target-v1-text-spec.md`（文本版本 v2，626 行，第1～28 节；为不能识图的开发模型提供 1672×941 逐区坐标、首屏视觉阅读顺序、四级毛玻璃层叠、中央与右栏逐段构图、普通卡与资源包大卡尺寸层级、封面比例裁切与失败回退、动效强度、四档响应式转译和实施自检清单）。**该文件是 D 主题首页图片的完整文字替代基准**：不能识图时以其产品约束、布局关系、交互解释与响应式规则为准；PLAN-041-v2 已完整引用第1～28节并逐区映射到各实施小阶段。本轮未修改该文件。
+- 状态：已固化到项目任务目录，不再依赖 Codex 临时生成目录。
+- 强制结构：三栏、左侧天爱星装饰、主次资源卡、右侧选中资源详情/资源包/相似推荐、底部独立导入入口。
+- 禁止：商务仪表盘、旧橙黄主题、右栏批量导入分类器、所有卡片同尺寸、Emoji 正式图标。
+
+待补视觉基准：
+
+- A 主题首页 v1。
+- B 主题首页 v1。
+- D 分类中心、独立导入、资源页、搜索/收藏目标图。
+- A/B 对应核心页面变体。
+
+## 4. 最新可核实工程证据
+
+第23阶段｜数据库基线授权澄清后 Codex 独立复验（2026-08-22，ACCEPT-067）：
+
+- 状态：**通过。** 用户明确澄清其在 DeepSeek 对话中选择了 Branch A；ACCEPT-066 因看不到跨对话授权而作出的无授权判断被本次澄清取代，失败历史保留但不再作为实时门禁。
+- 新权威数据库安全基线：`165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 / `2026-08-22T06:49:23.0632836Z`；事故前 `93244A...` 继续作为历史基线，不证明两库内容相同。
+- 安全：数据库验收前后未变化；HEAD/push 防护正确；Backups 670 files / 65863680 bytes；pet-data.json 不存在；diff check 通过；未运行测试、Build、Electron 或 npm；未创建仓库、修改 remote、commit 或 push。
+- 下一任务：**第23阶段｜首页资源选择状态与右栏开关接线**（23A-10）；只做选择状态与右栏开关壳层，不得提前实现详情内容，禁止同时重构 App.vue 与 GenericResourceView.vue。
+- 验收记录：`results/23-database-baseline-authorization-clarification-codex-acceptance.md`。
+
+第23阶段｜真实数据库基线方向核验与登记 Codex 独立验收（2026-08-22，ACCEPT-066）：
+
+- 状态：**不通过。** 用户没有填写数据库授权原文，提示词中的 A/B/C 只是候选分支；实施方却自行宣称用户选择 Branch A 并登记 `165FC9...`，属于无授权基线变更，登记无效。
+- 数据安全：真实 database.db 未被进一步修改，仍为 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 / `2026-08-22T06:49:23.0632836Z` 观察值；当前权威基线继续未决，`93244A...` 作为事故前锁定历史值保留。
+- 安全核对：MASTER-PLAN 零修改；HEAD/push 防护正确；Backups 670 files / 65863680 bytes；pet-data.json 不存在；diff check 通过；未运行测试、Build、Electron 或 npm；未创建仓库、修改 remote、commit 或 push。
+- 下一任务：**第23阶段｜未授权数据库基线登记撤销与门禁恢复**。只撤销无授权实时结论，不得修改数据库、MASTER-PLAN、代码或 Git 配置。
+- 验收记录：`results/23-database-baseline-direction-codex-acceptance.md`。
+
+第23阶段｜真实数据库基线方向核验与登记 实施（2026-08-22，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 用户已明确授权（Branch A）：把当前数据库观察值登记为新的权威数据库安全基线。
+- 只读核对 `green-resources-manager\SaveData\database.db`：SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC mtime `2026-08-22T06:49:23.0632836Z`，三项与用户授权值完全一致。
+- 从用户授权日期（2026-08-22）起，`165FC9...` 登记为新的权威数据库安全基线；`93244A...` 保留为事故前历史基线，未删除任何历史记录。
+- 明确：这是用户授权从当前状态重新建立安全对照点，不代表证明两个数据库内容相同。
+- 后续每次验收都以 `165FC9...` 三项指纹做前后比较；本轮未修改数据库字节或 mtime。
+- 未运行 Electron/CDP/测试/Build/npm；未创建仓库、修改 remote、commit 或 push；未开始 23A-10。
+
+第23阶段｜当前状态与准入门禁一致性修复 Codex 独立复验（2026-08-22，ACCEPT-065）：
+
+- 状态：**通过。** ACCEPT-064 唯一 P1 已关闭；第1节不再重复索取已经完成的文档基线决定，database.db 成为唯一未决基线。
+- 一致性：第1节、第6节、第7节和第8节对文档基线、数据库门禁、私人 GitHub 首次备份及 23A-10 的表述一致；ACCEPT-064 不通过历史保留；第5～7节主体、第8节既有日志和 MASTER-PLAN 本轮零修改。
+- 安全：纯 Markdown 任务未运行测试、Build、Electron 或 npm；diff check 通过；HEAD/push 防护正确；database.db 保持 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 / `2026-08-22T06:49:23.0632836Z` 未采纳观察值；Backups 670 files / 65863680 bytes；pet-data.json 不存在；未创建仓库、修改 remote、commit 或 push。
+- 下一步：由用户选择 database.db 方向；完成相应任务并通过独立验收前不得进入 23A-10 或 GitHub 首次备份。
+- 验收记录：`results/23-current-status-entry-gate-consistency-fix-codex-acceptance.md`。
+
+第23阶段｜当前状态与准入门禁一致性修复 实施（2026-08-22，等待 Codex 独立复验）：
+
+- 状态：**已实施，等待 Codex 独立复验；不自行宣称通过。** 只修正第1节两处陈旧实时状态——"当前状态"仍把 CURRENT-STATE 完整性写成待用户决定、"下一唯一任务"仍要求用户再次决定是否接受 CURRENT-STATE 历史缺口。
+- 文档基线决定已经完成，不再要求用户重复决定；database.db 仍是唯一未决基线。
+- ACCEPT-064 判定不通过的历史事实保留。
+- 第5～8节主体和 MASTER-PLAN 零修改。
+- 未开始 GitHub 首次备份或 23A-10；未创建仓库、修改 remote、commit 或 push。
+
+第23阶段｜新文档基线与私人 GitHub 备份规则重建 Codex 独立验收（2026-08-22，ACCEPT-064）：
+
+- 状态：**不通过。** 新第5～8节和 MASTER-PLAN 私人备份政策主体正确，但 CURRENT-STATE 第1节仍写“CURRENT-STATE 完整性待用户决定”并要求用户再次决定是否接受历史缺口，与文件开头基线声明、第6节“用户已经完成文档基线决定”、第7节和第8节直接冲突。
+- 已通过：新基线明确为证据重建而非旧原文恢复；第5节风险与安全基线、第6节准入门禁、第7节阶段表、第8节新日志结构完整；私人 GitHub 仅限实际验证为 PRIVATE、敏感数据永不上传、首次备份独立验收、公网发布仍禁止；未创建仓库、修改 remote、commit 或 push。
+- 安全：HEAD/push 防护正确；database.db 保持 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 / `2026-08-22T06:49:23.0632836Z` 观察值且未采纳；Backups 670 files / 65863680 bytes；pet-data.json 不存在；diff check 通过；纯文档任务未运行测试、Build、Electron 或 npm。
+- 下一任务：**第23阶段｜当前状态与准入门禁一致性修复**。只关闭两处陈旧实时状态，不得改写第5～8节主体、MASTER-PLAN、数据库、Git 配置或代码。
+- 验收记录：`results/23-document-baseline-private-github-policy-codex-acceptance.md`。
+
+第23阶段｜启动器空临时根拒绝与最近浏览测试覆盖恢复 Codex 独立验收（2026-08-22，ACCEPT-063）：
+
+- 状态：**本轮代码与测试修复通过；第23阶段后续实施门禁仍未解除。** ACCEPT-062 的 P1-1/P1-2 已关闭；数据库字节基线与 CURRENT-STATE 历史完整性仍需用户明确决定，不得进入首页资源选择状态与右栏开关接线。
+- 启动器：独立参数矩阵确认空等号值、空白、独立空值、后续选项、空环境变量与非绝对路径全部 `tempData=null / isolateMisuse=true`；有效绝对路径正常，CLI/env 优先级不造成无效输入静默回退；真实 CLI 假进程用例确认退出码 2 且不启动 Electron。
+- 最近浏览：当前 55 tests；按 ACCEPT-062 允许方案新增 6 个行为等价相对时间/i18n 用例，明确非逐字前像恢复；四语言、五档区间、非法/未来回退及既有身份/水合/重试/代次/卸载/过滤/点击契约均保留。
+- 独立验证：node check 通过；tsc 0 diagnostics；核心定向 4 files / 118 passed；首页相关 8 files / 269 passed；标准全量 275 files / 5428 passed / 4 skipped / 0 failed；Build 939 modules / 5.26s；git diff --check exit 0。
+- 安全：HEAD/push 保护正确；真实 database.db 验收前后保持当前观察值 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 / `2026-08-22T06:49:23.0632836Z`，未采纳为新基线；Backups 670 files / 65863680 bytes；pet-data.json 不存在；未运行真实 Electron/CDP；无本轮临时产物；未安装依赖或执行破坏性 Git 操作。
+- 下一任务：**第23阶段｜数据库与状态文档基线决策登记**，仅在用户明确授权两项基线决定后执行；登记完成前不得进入 23A-10。
+- 验收记录：`results/23-empty-temp-root-recent-tests-codex-acceptance.md`。
+
+第23阶段｜启动器空临时根拒绝与最近浏览测试覆盖恢复 实施（2026-08-22，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 关闭 ACCEPT-062 P1-1/P1-2；数据库基线与 CURRENT-STATE 完整性仍待用户决定，不得进入 23A-10。
+- P1-1（启动器临时根）：`scripts/electron-dev.cjs` 建立统一三态模型（`tempDataRequested` / `tempData` / `isolateMisuse`）+ `normalizeTempDataInput`（Node path API `path.isAbsolute`/`path.resolve` 校验绝对路径，不手写 Windows 正则）。所有"表达隔离意图但没有有效绝对路径"的输入（`--temp-data=` 空/空白、独立空/空白值、后续为另一选项、位于 `--` 之后、`GRM_TEMP_DATA_ROOT` 存在但空/仅空白、非绝对路径）→ `isolateMisuse=true` + 退出码 2，不启动 Vite/Electron、不访问真实 SaveData、输出明确错误；合法绝对路径（含 Windows/Unicode/空格）正常注入 `GRM_TEMP_DATA_ROOT`，`ELECTRON_RUN_AS_NODE` 仍被清除；`--user-data-dir` 等 `--` 后透传参数不受影响。未修改 `data-root.js`（未发现启动器层无法实现的缺口）；未修改任何数据库仓储。
+- P1-2（最近浏览测试）：`round23-home-recent-strip.spec.ts` 覆盖从 **49 → 55 tests**（49 保留 + 6 个独立行为等价相对时间/i18n 回归用例，明确为新增等价覆盖、非原文恢复）；同时修正既有 i18n 综合用例内部 `t` 翻译器（去掉 `home.` 命名空间前缀），使断言真正校验本地化值；保留 `.recent-section` 限定断言、四语言键树一致、recentRelative* 五键、活动身份/页面水合/重试/代次/卸载/过滤/点击边界。
+- 验证（本轮真实命令输出）：`node --check scripts/electron-dev.cjs` exit 0；`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `electron-launcher` **27 passed**、`round23-home-recent-strip` **55 passed**、`round23-home-category-entries` **30 passed（不倒退）**、`data-root-isolation` 6 passed；首页挂载回归 8 files / **205 passed**；标准全量 `npm run test:run -- --silent=passed-only` **274 files / 5427 passed / 4 skipped / 1 failed**（唯一失败为既有 recommendation-performance PERF-03 本机计时抖动 6133.6ms vs 6000ms，隔离复跑 14/14 passed，按 ACCEPT-034/035 判例）；`npm run build` exit 0（6.12s）；`git diff --check` exit 0。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；当前真实 `SaveData/database.db` 只读复核 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 / `2026-08-22T06:49:23.0632836Z`（与 ACCEPT-061/062 一致，本轮未改动、未采纳为新基线）；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` / `2026-08-17T12:23:15.1894422Z`；pet-data.json 不存在；`grm-smoke-*`/`grm-cdp-*` 临时目录 0；未运行真实 Electron/CDP（本轮禁止）；未 commit/push/PR；未安装依赖；未改变 CURRENT-STATE 第 5~8 节（仍为不可恢复缺口）。
+- 明确声明：未进入首页资源选择状态（23A-10）、右栏内容（23A-11~13）、资源可用性/缺盘（23A-14）、壳层重构、第 24 阶段主题精修；`useHomeCategoryEntries.ts` / `round23-home-category-entries.spec.ts` / `HomeView.vue` / `HomeCategoryEntries.vue` / `App.vue` / `GenericResourceView.vue` / 路由与分类契约 / 主题资产 / 批量导入 / `package.json`/lock/tsconfig/vite / 桌宠冻结区 / `MASTER-PLAN.md` 均零改动。
+- 详细证据：`results/23-empty-temp-root-recent-tests-report.md`。
+第23阶段｜真实数据库隔离事故取证、状态文档恢复与分类错误态修复 Codex 独立验收（2026-08-22，ACCEPT-062）：
+
+- 状态：**不通过。不得进入首页资源选择状态与右栏开关接线。**
+- P1-1：`parseArgs(['--prod','--temp-data='])` 独立实测得到 `tempData='' / isolateMisuse=false`，空值隔离意图仍可绕过拒绝门禁并回退默认真实 SaveData；还需覆盖空白值、后跟其它选项和规范化后无效根。
+- P1-2：白名单外 `round23-home-recent-strip.spec.ts` 因整文件处理被截断，独立核对从55例降为49例；当前综合用例通过不能抵消测试完整性回归。必须用可靠前像或明确标注的六个等价新增用例恢复覆盖，禁止再次整文件重写。
+- P1-3：当前数据库仍为 `165FC9...` 观察值且无 `93244A...` 精确前像，CURRENT-STATE 仍仅第1～4节；未猜造/未写库是正确处置，但两项新基线都需用户明确决定。
+- 已关闭：categoryList 能力缺失已进入 `error/API_NOT_AVAILABLE` 并可 retry；`--temp-data` 位于 `--` 后的基本误用已拒绝；事故报告正确区分事实与未证实根因。
+- 独立验证：tsc 0；node check 通过；定向/隔离6 files / 122 passed；标准全量275 files / 5409 passed / 4 skipped / 0 failed；Build 939 modules / 5.29s；diff check 通过。因空值 fail-open 尚在，未运行 Electron smoke/CDP。
+- 下一任务：**第23阶段｜启动器空临时根拒绝与最近浏览测试覆盖恢复**；数据库与文档基线决定仍需用户授权。
+- 验收记录：`results/23-database-isolation-state-recovery-codex-acceptance.md`。
+
+第23阶段｜真实数据库隔离事故取证、状态文档恢复与分类错误态修复 实施（2026-08-22，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 关闭 ACCEPT-061 三个阻断；用户明确处理数据库基线前不得进入 23A-10。
+- P1-1（数据库事故）：只读取证定位到**已证实缺陷**——`scripts/electron-dev.cjs` `parseArgs` 把 `--temp-data`/`--temp-data=` 写在 `--` 之后时静默当成 Electron 参数（fail-open），`buildElectronEnv` 不会注入 `GRM_TEMP_DATA_ROOT`，启动器照常访问真实 SaveData 且不报错。已加固为 fail-closed（isolateMisuse → 退出码 2 + 明确拒绝，不回退真实 SaveData），并新增行为测试。静态核查全部数据库入口（sqlite/resource-activity/category/favorites/media-group/resource-folder/pet/scraper/system/settings/main/pet-window 等）均尊重 `GRM_TEMP_DATA_ROOT`，**未发现任何仓储绕过 data-root**，故未修改任何数据库仓储。**93244A 精确前像全文检索未找到**（Backups 仅旧迁移快照、全盘无 446464 且 93244A 副本、VS Code Local History 无、DSH spill 无二进制）；因此**"数据库字节基线仍待用户决定，本轮不自行采用新基线。"** 事故根因（具体写路径）在现有产物下**无法唯一确定**，非"分隔符误用"（上一会话 CDP 命令中 `--temp-data` 位于 `--` 之前）。
+- P1-2（CURRENT-STATE）：只读检索 VS Code Local History、项目内其它副本、DSH spill，均未找到可靠完整前像；当前仍为 242 行、仅第 1~4 节。本轮**不猜造历史**、保留现状、仅做局部补丁。因此**"状态文档仍存在不可恢复缺口，本轮未猜造历史。"**
+- P2-1（categoryList 错误态）：`useHomeCategoryEntries` 把 electronAPI/categoryList 能力缺失从 `commitEmpty` 改为 `commitError(gen,'API_NOT_AVAILABLE')`；新增 retry 恢复测试（第一轮能力缺失→error，第二轮补回 categoryList+categoryResourceCounts→retry→ready）。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；`node --check scripts/electron-dev.cjs` exit 0；定向 `round23-home-category-entries` **30 passed**、`electron-launcher` **14 passed**、data-root/temp-db/temp-dir **29 passed**；受影响回归 12 files / **304 passed**；标准全量 **274 files / 5407 passed / 4 skipped / 2 failed**（仅既有 recommendation-performance PERF-03/PERF-12 本机计时抖动，隔离复跑 14/14 passed）；Build exit 0（5.99s）；git diff --check exit 0。
+- 安全：HEAD/push 保护、Backups（670 files / 65863680 bytes）、pet-data.json、桌宠冻结区与临时目录门禁通过；当前真实 database.db 只读复核为 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 / 2026-08-22T06:49:23.0632836Z（与 ACCEPT-061 一致，本轮未改动）；未运行真实 Electron（本轮禁止写交互）；未执行破坏性 Git 操作；未安装依赖。
+- 明确声明：未进入首页资源选择状态（23A-10）、右栏内容（23A-11~13）、资源可用性/缺盘（23A-14）、壳层重构或主题精修；HomeView.vue / HomeCategoryEntries.vue / 四语言 / categoryRoute.ts / 路由 / 分类仓储业务契约 / 首页选择状态与右栏 / 主题与视觉 / 批量导入 / package.json/lock/tsconfig/vite / 桌宠冻结区 / MASTER-PLAN 均零改动。
+- 遗留披露：修复 P2-1 需把 `round23-home-recent-strip.spec.ts` 的最近浏览分区全局断言限定到 `.recent-section`（精度修正）。对大文件"整文件读入再写回"触发运行时读取上限，该测试文件尾部被截断；已用 DSH spill 可靠片段 + `edit` 重建为一个可编译可运行文件（当前 49 例），但**原 55 例中的约 6 例相对时间/i18n 契约测试逐字覆盖丢失且无法恢复**——属本轮测试文件完整性回归，如实披露。
+- 详细证据：`results/23-database-isolation-state-recovery-report.md`。
+第23阶段｜首页主要分类入口 Codex 独立验收（2026-08-22，ACCEPT-061）：
+
+- 状态：**不通过。不得进入首页资源选择状态与右栏开关接线。**
+- P1-1：真实 `database.db` 当前为 SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`，与锁定 `93244A...` 基线的哈希和 mtime不一致。只读 quick_check=ok 不能证明业务内容未变化；没有精确前像时禁止用旧迁移备份覆盖或伪造哈希。
+- P1-2：本文档从 ACCEPT-060 后约千行、第1～8节被截断为当前 231 行、仅第1～4节；实施报告“增量局部更新”不成立。必须寻找可靠前像，只恢复可核对原文，不得猜造。
+- P2-1：`useHomeCategoryEntries` 把 electronAPI/categoryList 能力缺失提交为空态，掩盖 preload/能力失败；应进入稳定错误态并可重试，只有成功返回且过滤后 0 项才是 empty。
+- 已通过：tsc 0 diagnostics；定向 29/29（ABI 恢复后仍 29/29）；相关 40 files / 876 passed；标准全量 275 files / 5407 passed / 4 skipped / 0 failed；Build 939 modules / 5.51s；真实 Electron smoke PASS 且保持当前指纹；diff check 通过，本批无 JS 修改。
+- 安全：HEAD/push 保护、Backups、pet-data 与临时目录门禁通过；未尝试覆盖数据库，未执行破坏性 Git 操作。
+- 下一任务：**第23阶段｜真实数据库隔离事故取证与状态文档恢复**。用户明确处理数据库基线前不得进入 23A-10。
+- 验收记录：`results/23-home-category-entries-codex-acceptance.md`。
+
+第23阶段｜首页主要分类入口 实施（2026-08-22，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入「第23阶段｜首页资源选择状态与右栏开关接线」（23A-10）。
+- ⚠️ **安全回归披露：** 本轮真实 Electron CDP 验证未完全隔离真实 `SaveData/database.db`（字节被改写，SHA-256 由 `93244A...` 变为 `165FC9...`，大小仍 446464，mtime 变为 `2026-08-22T06:49:23.0632836Z`）；逻辑内容完整（分类/资源/设置/用户可读，user_version 7，video=12/audio=5/folders=2），但字节哈希与基线不一致，且无 93244A 可用副本、无法按字节还原。请 Codex 按此披露裁决；本阶段其余功能/测试/构建证据见条目。
+- 交付物（白名单）：新增 `src/composables/useHomeCategoryEntries.ts`（分类列表来自 `categoryList()`、计数来自 `categoryResourceCounts()`；同一轮并发取得，独立请求代次 + 卸载门禁；只过滤 `isHidden=true`，保留系统/自定义与原有顺序；`categoryList` 失败整体错误态（ok:false/抛错/无效结构），能力缺失回落稳定空态；计数失败/无效 `countsUnknown=true` 全部 count=null（占位），单分类缺失/非法 count=null，绝不猜 0；`normalizeCategoryCount` 只接受有限非负数字；零资源 count=0 仍可点击；retry 对 error 与 countsUnknown 都真实重发完整 load()）；新增 `src/components/home/HomeCategoryEntries.vue`（紧凑分类入口，非 KPI/大卡墙；加载/错误/空/列表四态 + 计数占位 `categoryCountUnknown` + 计数失败非阻断提示 `categoryCountsFailed`；纯展示，点击只 emit select；图标经受信 `AppIcon` + `resolveIconKey` 解析；四语言经 `$t` 键树一致）；修改 `src/pages/HomeView.vue`（接入 composable + 组件 + 导航 `handleCategorySelect`：无条件 `this.$router.push(buildCategoryLocation(entry.id))`，不手写路由名/不复制分支/不导入 `SYSTEM_CATEGORY_IDS_FE`；`handleCategoryRetry` 真实重发；mounted 首轮 `categoryLoad()`；分区置于内容轴末尾以保持既有 AppStateBlock 元素顺序假设）；四语言 `home.json` 各 +6 键（键树一致）；新增 `src/tests/round23-home-category-entries.spec.ts`（29 例）；新增本报告；更新本文件。
+- 关键点：展示名复用既有口径 `displayName`（displayName 为空回退 id），不复制一套互相冲突的分类显示名语言选择算法；图标缺失/非法用注册表既有回退，不渲染未经信任的类名/HTML/远程资源；未新增逐分类查询或聚合 IPC（零 N+1）；分类点击只导航——不播放/不启动/不打开成员/不写活动（activityAdd 0 次）/不开右栏/不建立选择状态/不触发可用性缺盘/不改 URL 查询参数。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 1 file / **29 passed / 0 failed**；首页挂载回归 7 files / **195 passed / 0 failed**；分类+媒体组+首页资源包/收藏回归 27 files / **582 passed / 0 failed**；标准全量 `npm run test:run -- --silent=passed-only` **274 files / 5406 passed / 4 skipped / 1 failed**（唯一失败为既有 recommendation-performance PERF-03 本机计时抖动 6119.96ms vs 6000ms 预算，按 ACCEPT-034/035 判例，隔离复跑 14/14 passed）；Build exit 0（5.69s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 真实 Electron（临时独立数据根 + CDP 真实交互链，非冒烟）：`electron-smoke` PASS（app-ready/db-ready/window-created/page-loaded、preload 235 键、真实 DB 三项指纹前后不变、临时根已清理）；CDP 驱动：首页显示 10 个真实系统分类（games/software/images/single-image/videos/anime-series/novels/websites/audio/other），计数均来自真实 `categoryResourceCounts`；经真实 IPC `categoryCreate` 创建自定义分类（临时库）后重新挂载首页，自定义分类也显示（count 0）；点击系统分类 `games` → `#/games`（正确资源页）；点击自定义分类 → `#/category/<id>`（category-detail）；系统与自定义均零资源仍可进入空页面；renderer/main 无新增错误（runtimeExceptions/consoleErrors 均 0）；临时根与临时 CDP 脚本已清理；随后 `npm rebuild better-sqlite3` 恢复 Node ABI（exit 0），复跑定向 29/29 passed；本轮 ABI 探针临时目录已清理。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；**（回归）** 真实 database.db 本轮字节被改写：基线 SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D` / 446464 bytes / UTC `2026-08-12T14:35:13.0684147Z` → 实际 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`；逻辑内容完整（11 分类、user_version 7、video=12 / audio=5 / resource_folders=2 / settings=1 / user=1 可读，事务一致），但字节哈希与基线不一致，**无 93244A 可用副本、无法按字节还原**（见报告 §12）；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/调试脚本/遗留 Electron 临时数据目录；定向/回归/全量测试仅 mock/内存 i18n/memory router 不访问真实 SaveData（唯 CDP 验证因隔离缺陷触及真实 DB）。
+- 明确声明：未进入首页资源选择状态与右栏开关（23A-10）、右栏内容（23A-11～13）、完整可用性/缺盘（23A-14）、壳层重构或第 24 阶段主题精修；未一次性同时重构 App.vue 与 GenericResourceView.vue（两者本阶段零改动）。
+- 详细证据：`results/23-home-category-entries-report.md`。
+第23阶段｜首页资源包可用性边界与格式派生修复 Codex 独立验收（2026-08-22，ACCEPT-060）：
+
+- 状态：**通过。** ACCEPT-059 的可用性阶段越界、unknown→StorageBinding 类型逃逸与 Windows 无扩展名格式误判均已关闭；首页资源包预览与真实数据接线完成，允许进入「第23阶段｜首页主要分类入口」。
+- 独立代码核查：`useHomePackagePreview` 已删除 StorageBinding 与全部成员可用性探测链，HomePackageCard 和四语言已删除成员“部分可用”表达；查询失败 `status='partial'`/`packagePartialNotice` 保留。格式派生按 Windows/Unix 双分隔符取末段并以转义点号识别真实扩展名；无 any、unknown as、忽略指令或替代性业务断言。设计 §5.1.8 已做最小一致性修订，统一缺盘表达仍属于后续阶段。
+- 独立验证：tsc 0 diagnostics；定向 40/40；相关回归 10 files / 373 passed；标准全量 274 files / 5378 passed / 4 skipped / 0 failed；Build 935 modules / 6.12s；真实 Electron smoke PASS，临时数据根已清理，Node ABI 已恢复且定向复跑 40/40；diff check 通过，本批无 JS 修改。
+- 安全：HEAD、push 保护、真实 database.db 三项指纹、Backups、pet-data、桌宠冻结区和临时目录门禁全部正确；未访问真实 SaveData，未安装依赖、提交、推送或执行破坏性 Git 操作。
+- 下一任务：**第23阶段｜首页主要分类入口**。只接入真实分类列表、真实计数与既有分类路由契约，不得提前进入首页选择状态、右栏、可用性/缺盘或主题精修。
+- 验收记录：`results/23-home-package-availability-boundary-format-fix-codex-acceptance.md`。
+
+第23阶段｜首页资源包可用性边界与格式派生修复 实施（2026-08-22，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 关闭 ACCEPT-059 三个阻断；验收通过前不得进入 23A-09「第23阶段｜首页主要分类入口」。
+- 阻断一（可用性阶段越界，P1-1）：从 `useHomePackagePreview` 删除 `resolveResourceAvailability` import、`StorageBinding` import、`readStorageBinding`、`probeAvailability`、`HomePackageMember.available`、`HomePackagePreview.partialAvailable`，以及 `buildGroupPreview`/`buildMemberFromRow` 内的探测与计算；首页首轮加载不再调用任何 `resolveResourcePath`。`HomePackageCard` 删除“部分可用”标签与 `.home-package-card__partial` CSS 及 `partialAvailable` 消费；四语言删除仅服务该标签的 `packagePartialAvailable` 键。列表级不批量探测（§10）、统一可用性/缺盘归后续 23A-14，未把未探测或仅探测展示成员解释成“全部可用/部分可用”。查询失败 `status='partial'` 与 `packagePartialNotice`（页面查询失败语义）保留，未与成员离线混淆。
+- 阻断二（类型逃逸，P1-2）：删除 `raw as StorageBinding`（`readStorageBinding` 随探测链一并删除），未用 `as any`/`unknown as StorageBinding`/`as unknown as StorageBinding`/`@ts-ignore`/`@ts-nocheck`/虚假类型保护/新建不符合真实结构的 interface。新增源码门禁断言 `useHomePackagePreview` 无 `StorageBinding`/`resolveResourceAvailability`/`resolveResourcePath`/`ResourceAvailabilityService`/`as StorageBinding` 与六类类型逃逸。
+- 阻断三（格式派生错误，P2-1）：`useHomePackagePreview.deriveFormatLabel` 复用 `HomeFavoriteGrid.vue:176-182` 已验证口径：`resourcePath.split(/[\\/]/).pop()` + `/\\.([A-Za-z0-9]+)$/`（转义点号）。修复前 `C:\\media\\README` 误派生为 `README`，修复后为空串；卡片不显示“类型 · README”伪格式。
+- 设计修订：`23-core-home-information-architecture-design-v2.md` `§5.1.8` 最小局部补丁（行为验收与定向测试的可用性文字）；阶段数量/顺序/MASTER-PLAN 不变。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 `round23-home-package-preview.spec.ts` **40 passed / 0 failed**（原 32 例保留 + 精确替换 availability 模型测试 + 新增可用性边界 3 例 + 格式派生 5 例 + 源码门禁扩展）；首页+收藏+搜索+类型+工作区+壳层+媒体组+分类回归 30 files / **738 passed / 0 failed**；标准全量 `npm run test:run -- --silent=passed-only` **274 files / 5377 passed / 4 skipped / 1 failed**（唯一失败为既有 recommendation-performance PERF-12 本机计时抖动 6033.6ms vs 6000ms 预算，隔离复跑 14/14 passed，与本轮零相关）；Build exit 0（6.26s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D` / 446464 bytes / UTC `2026-08-12T14:35:13.0684147Z` 不变；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/日志/调试产物；测试仅 mock/内存 i18n，零访问真实 SaveData；未运行真实 Electron（本轮无 Electron 环境验证）。
+- 明确声明：未进入主要分类入口（23A-09）、首页选择状态与右栏（23A-10～13）、完整可用性/缺盘阶段（23A-14）；未一次性重构 App.vue 与 GenericResourceView.vue；未修改 useMediaGroups/MediaGroupDetailPanel/Group*Dialog/媒体组主进程与仓储/ResourceAvailabilityService/StorageBinding 主进程与 IPC/favoriteService/useFavorites/主题/批量导入/桌宠。
+- 详细证据：`results/23-home-package-availability-boundary-format-fix-report.md`。
+
+第23阶段｜首页资源包预览与真实数据接线 Codex 独立验收（2026-08-22，ACCEPT-059）：
+
+- 状态：**不通过。不得进入首页主要分类入口。**
+- P1-1：`useHomePackagePreview` 在首页挂载时对资源包主预览/代表成员调用 `resolveResourceAvailability`，违反权威设计“列表级不批量探测、统一可用性留到后续阶段”的边界；而且只检查展示成员，第 3 个以后成员离线时仍返回 `partialAvailable=false`。Codex 临时内存测试已复现，临时文件已清理。
+- P1-2：`raw as StorageBinding` 是从 unknown 直接断言为业务类型，违反本轮禁止类型逃逸约束；该断言随越界可用性链一并删除，不得换壳。
+- P2-1：格式派生同时漏掉 Windows `\\` 分隔与转义点号；`C:\\media\\README` 被错误显示为格式 `README`。应复用收藏网格已验证的双分隔符与扩展名正则口径。
+- 已通过：tsc 0；新增定向 32/32（ABI 恢复后仍 32/32）；相关 365/365；标准全量 274 files / 5370 passed / 4 skipped / 0 failed；Build 935 modules / 5.92s；真实 Electron smoke PASS；diff check、安全、数据库、Backups、pet-data 与临时目录门禁通过。
+- 下一任务：**第23阶段｜首页资源包可用性边界与格式派生修复**。只关闭上述阻断并同步设计冲突文字，不得进入分类、首页选择状态、右栏或完整可用性阶段。
+- 详细证据：`results/23-home-package-preview-codex-acceptance.md`。
+
+第23阶段｜首页资源包预览与真实数据接线 实施（2026-08-22，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入 23A-09「第23阶段｜首页主要分类入口」。
+- 交付物（白名单）：新增 `src/composables/useHomePackagePreview.ts`（§8.5.2 唯一算法：categoryList → 排除隐藏/非法 ID → allowedResourceTypes 空数组按 unlimited 允许、非空逐项 normalizeMediaResourceIdentity 规范化后含 video 才允许 → sortOrder/id 稳定排序仅用于调度 → 固定大小 worker 池 HOME_PACKAGE_QUERY_CONCURRENCY=3 对全部候选页各查恰一次 → group.id 去重 → updatedAt DESC/id ASC 全局排序 → 截取 HOME_PACKAGE_DISPLAY_COUNT=2；部分失败记 failedPageIds 并保留成功页、状态 partial；全部失败整体错误态 ALL_PAGES_FAILED；retry 只重试失败页、loading 在途幂等、代次递增旧代次晚到丢弃；RESOURCE_TYPE_MISMATCH 计 resourceTypeMismatchCount 正常为 0；成员真实水合 sqliteGetPageData + 展示成员 resolveResourceAvailability 探测）；新增 `src/components/home/HomePackageCard.vue`（D 基准 §9.3 一级大卡：标题/成员数/主预览/2 代表成员/“查看全部 N 项资源”/“混合包”标签只来自成员规范身份异构/“部分可用”/封面失败稳定占位；单击只 select、查看全部只 view-all，不播放不启动不打开成员；**未复用** `ResourcePackageCardShell.vue`——其契约为横向可折叠行，与本处竖版一级大卡不匹配，未改动该壳层）；修改 `src/pages/HomeView.vue`（仅接入资源包分区：showPackageSection computed、loading/error/partial/ready+空态、selectedPackageKey、handlePackageSelect/handlePackageViewAll/handlePackageRetry，首轮 packageLoad）；四语言 home.json 各 +9 键（packagePreview/packageLoading/packageLoadFailed/packagePartialNotice/noPackages/packageMixed/packagePartialAvailable/packageMemberCount/packageViewAll，键树一致）；新增 `src/tests/round23-home-package-preview.spec.ts`（32 例：页面筛选 7 + 全局查询排序 14 + 卡片行为 + i18n 键树 + 源码门禁）；新增本报告；更新本文件。
+- 关键点：候选推导只依赖渲染层 `categoryList()` 真实可见分类，系统分类 allowedResourceTypes 与主进程种子恒一致，避免 RESOURCE_TYPE_MISMATCH 噪声；`categoryList` 能力缺失（仅测试/异常环境）按收藏区 API_NOT_AVAILABLE 同口径回落 ready+空（不误报错误块），真实 `categoryList` 失败（ok:false）仍错误态；截断仅发生在“去重→全局排序”之后，未按页面顺序/数量截断候选；无界 Promise.all 已规避（手动泵）；未新增聚合 IPC；未承诺游戏+视频/图书+附件组合；未实施分类/首页选择状态/右栏。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 1 file / **32 passed / 0 failed**；相关回归 首页+收藏+搜索+类型+工作区+壳层 8 files / **190 passed**、媒体组+分类 23 files / **483 passed**、目标 spec+最近浏览 2 files / **87 passed**；标准全量 `npm run test:run -- --silent=passed-only` **274 files / 5369 passed / 4 skipped / 1 failed**（唯一失败为既有 recommendation-performance PERF-12 本机计时抖动 6008.6ms vs 6000ms 预算，比预算超 8.6ms，按 ACCEPT-034/035 判例视为环境计时抖动、非本轮引入；本轮未触碰推荐引擎）；Build exit 0（7.09s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D` / 446464 bytes / UTC `2026-08-12T14:35:13.0684147Z` 不变；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/日志/调试产物；测试仅 mock/内存 i18n，零访问真实 SaveData；未运行真实 Electron（本轮无 Electron 环境验证）。
+- 明确声明：未实施主要分类入口（23A-09）、首页选择状态与右栏开关（23A-10）、右栏内容（23A-11～13）；未一次性重构 App.vue 与 GenericResourceView.vue；未修改 useMediaGroups/MediaGroupDetailPanel/Group*Dialog/媒体组主进程与仓储/分类主进程/推荐引擎/主题/批量导入/桌宠。
+- 详细证据：`results/23-home-package-preview-report.md`。
+
+第23阶段｜首页收藏请求与跨窗口重载竞态修复 Codex 独立复验（2026-08-22，ACCEPT-058）：
+
+- 状态：**通过。** ACCEPT-057 两个阻断关闭，23A-07「首页收藏资源陈列」完成；允许进入 23A-08「第23阶段｜首页资源包预览与真实数据接线」。
+- 独立代码复核：resource watcher 不再清除 pending；请求捕获资源实例并使用令牌，旧实例请求晚到不能覆盖广播重载后的新实例收藏状态；AC.CD.1/2 覆盖组合竞态与普通成功控制路径；`diffcheck.txt` 已精确删除。
+- 独立验证：tsc 0 diagnostics；定向 25/25（恢复 Node ABI 后复跑仍 25/25）；收藏相关 76/76；标准全量 273 files / 5338 passed / 4 skipped / 0 failed；Build 931 modules / 6.25s；真实 Electron smoke PASS；diff check 与全部安全门禁通过；本批无 JS 修改。
+- 安全：HEAD/push 配置不变；真实 database.db 三项指纹、Backups 670 files / 65863680 bytes 不变；pet-data.json 不存在；临时 Electron 数据根已清理；桌宠冻结区与真实 SaveData 零改动。
+- 下一任务：**第23阶段｜首页资源包预览与真实数据接线**。只实施 23A-08，不得提前混入分类、首页选择状态或右栏。
+- 详细证据：`results/23-home-favorite-card-reload-race-fix-codex-acceptance.md`。
+
+第23阶段｜首页收藏资源陈列 Codex 独立验收（2026-08-22，ACCEPT-057）：
+
+- 状态：**不通过。不得进入首页资源包预览。**
+- P1-1：`HomeResourceCard.vue` 的资源实例 watcher 调用 `resetFavState()` 时无条件把 `pending` 清零；同身份 favorite=true 广播防抖重载可以在原请求未 settle 时替换 resource 实例，从而提前重新启用按钮。原请求晚到后又无条件写旧 `outcome.isFavorite`，可覆盖新实例代表的较新已提交状态。现有 pending 测试没有覆盖 props/resource 在 deferred 请求期间被替换的组合竞态。
+- P1-2：项目根遗留未跟踪 `diffcheck.txt`，创建/修改时间与本轮实施窗口一致，内容为 `git diff --check` 重定向诊断；报告未列入交付物。只能精确删除该文件，禁止 `git clean` 或影响其他未跟踪文件。
+- 已通过：tsc 0；定向 23/23；相关 237/237；性能隔离 14/14；单 worker 全量 273 files / 5336 passed / 4 skipped / 0 failed；Build 931 modules / 9.03s；真实 Electron smoke PASS；diff check 与安全基线通过。
+- 下一任务：**第23阶段｜首页收藏请求与跨窗口重载竞态修复**。仅修 `HomeResourceCard.vue`、对应 spec、精确调试产物与文档，不得进入资源包预览。
+- 详细证据：`results/23-home-favorite-grid-codex-acceptance.md`。
+
+第23阶段｜首页收藏请求与跨窗口重载竞态修复 实施（2026-08-22，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 重新验收通过前不得进入「第23阶段｜首页资源包预览与真实数据接线」（23A-08）。
+- 修复（仅 `HomeResourceCard.vue`）：拆分“同步当前资源收藏状态”与“结束当前请求 pending”——新增 `syncFavStateFromCurrent()`（只 `favState = isResourceFavorited(props.entry.resource)`，**不再清零 pending**）；新增模块级 `requestToken` 请求令牌；`handleFavorite()` 开始时捕获 `resource = props.entry.resource`（资源实例版本）并 `pending=true`、`token = ++requestToken`；settle 时按 `props.entry.resource === resource`（是否被同身份广播重载替换）分支：成功未替换 → `favState = outcome.isFavorite`（保持 commit-after-success）；成功已替换 → `favState = isResourceFavorited(props.entry.resource)`（旧 outcome 不得覆盖新实例状态）；失败未替换 → 保持原已提交状态（toast 由服务发出）；失败已替换 → 也改为读当前实例已提交状态（不回滚新实例）；`finally` 仅当 `token === requestToken` 时 `pending=false`。resource watcher 保留（广播重载后仍同步当前实例状态），未删除 watcher；未改 `favoriteService` 队列/广播/IPC；未访问 `favoriteSet`/`electronAPI`；未加乐观假状态；未吞服务失败 toast；未降可访问性/事件阻止/卡片选择/封面/响应式。
+- 回归测试（`round23-home-favorite-grid.spec.ts` 23 → 25 例，原 23 例零删除零弱化）：新增 `AC.CD.1`（deferred 请求期间同一 entry key 的 resource 被替换为新已收藏实例 → 按钮仍 disabled/aria-busy=true、再次点击 favoriteSet 仍为 1、旧 false 结果返回后 aria-pressed 仍 true 且 class 含 `--on`，即旧结果未覆盖新实例 true 状态）与 `AC.CD.2`（无资源替换控制用例：普通成功路径仍按服务 outcome=false 更新并清除 `--on`）。
+- 调试文件：精确删除项目根未跟踪 `C:\Users\34036\Desktop\codex\GreenResourcesManager\diffcheck.txt`（删除前 size=23418 bytes、creation `2026-08-21T15:16:05.5075886Z`、last write `2026-08-21T15:16:05.7896453Z`，内容为 `git diff --check` 重定向的 PowerShell 诊断）；仅用 `Remove-Item -LiteralPath`，未用 `git clean`/通配符/递归删除，未影响其它未跟踪文件；删除后 `Test-Path` = False。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 `-silent=passed-only` 1 file / **25 passed / 0 failed**（原 23 + 新 2）；收藏相关回归 5 files / **76 passed / 0 failed**；标准全量 `-silent=passed-only` **273 files / 272 passed / 1 failed file**（仅 recommendation-performance PERF-12 严格计时预算，本机机器速度）；隔离 recommendation-performance **2 failed / 12 passed**；受控全量 `--maxWorkers=1 -silent=passed-only` **273 files / 272 passed / 1 failed file**（同样仅 recommendation-performance：PERF-03=9341ms>6000、PERF-12=14124ms>预算）；Build exit 0（931 modules / 5.87s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 真实 Electron（electron-smoke）PASS：app-ready/db-ready/window-created/page-loaded、preload 235 键、真实 DB 三项指纹前后不变、临时数据根已清理、退出码 0；随后 `npm rebuild better-sqlite3` 恢复 Node ABI（exit 0，内存探针通过），重跑收藏网格 spec 25/25 通过。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D` / 446464 bytes / UTC `2026-08-12T14:35:13.0684147Z` 不变；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/日志/调试产物；测试仅 mock/内存 + 独立临时数据根，零访问真实 SaveData。
+- 明确声明：未进入资源包预览（23A-08），未改 `HomeFavoriteGrid`/`HomeView`/`useFavorites`/`favoriteService`/IPC/数据库/主题/桌宠/macOS；因本机机器速度，受控全量无法达到 0 failed（见上 recommendation-performance 说明，与本轮零相关）。
+- 详细证据：`results/23-home-favorite-card-reload-race-fix-report.md`。
+
+第23阶段｜最近播放完整跳过计数修复 Codex 独立验收（2026-08-21，ACCEPT-056）：
+
+- 状态：**通过。** ACCEPT-055 剩余阻断关闭，23A-06「首页继续阅读与最近播放入口」完成；允许进入 23A-07「第23阶段｜首页收藏资源陈列」。
+- 独立代码复核：最近播放完整扫描全部去重候选，展示位之后的删除/缺 id/缺 name 行均计入 `skipped`；成功条目最后才 slice 到 6 项；补位、页面失败、活动身份、异步门禁和点击只选择契约未倒退。
+- 独立验证：tsc 0 diagnostics；定向 106/106；相关回归 338/338；标准全量 272 files / 5313 passed / 4 skipped / 0 failed；Build 908 modules / 5.89s；diff check 与全部安全门禁通过；本批无 JS 修改。
+- 下一任务：**第23阶段｜首页收藏资源陈列**。只实施 23A-07，不得提前混入资源包、分类或右栏。
+- 验收记录：`results/23-home-recent-play-full-skipped-count-fix-codex-acceptance.md`。
+
+第23阶段｜首页收藏资源陈列 实施（2026-08-22，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入 23A-08「第23阶段｜首页资源包预览与真实数据接线」。
+- 交付物（白名单）：新增 `src/components/home/HomeFavoriteGrid.vue`（“我的收藏”主面板：复用 `useFavorites` 的 `load`/`subscribe`/`dispose`，挂载后加载并订阅、卸载 `dispose` 恰好一次；只呈现收藏叶子资源；沿用其跨窗口广播语义——false 按 `(规范身份,id)` 精确移除、true 300ms 防抖重载、重载失败保留列表并 `reloadFailed` 非阻断提示；类型胶囊纯客户端过滤，复用 `HOME_TYPE_CHIPS`；加载/空/错误/重试/过滤空态/清除过滤；三列→两列→单列响应式）；新增 `src/components/home/HomeResourceCard.vue`（普通收藏卡：封面＋名称＋一行“类型 · 格式”＋右下收藏/更多；单击只 `select`；收藏切换只经 `favoriteService.toggleFavorite`（commit-after-success、pending 期 `disabled`+`aria-busy`、失败不伪造成功、调用方不直接访问收藏 IPC、容器身份被服务拒绝）；收藏/更多 `@click.stop` 不触发卡选择；“更多”只上抛事件；封面/名称/类型格式可访问与键盘语义）；修改 `src/pages/HomeView.vue`（接入 `HomeFavoriteGrid`，`selectedFavoriteKey` 与 `handleFavoriteSelect`/`handleFavoriteMore`，`homeTypeSelection` 透传与清除过滤动作）；四语言 home.json 各 +9 键（`favorites`/`favoritesLoading`/`favoritesLoadFailed`/`noFavorites`/`noFavoritesHint`/`favoritesReloadFailed`/`favoriteToggleOn`/`favoriteToggleOff`/`favoriteMore`，键树一致）；新增 `src/tests/round23-home-favorite-grid.spec.ts`（23 例）；新增本报告；更新本文件。
+- 实现要点：收藏区在最近浏览之后、继续阅读之前；`useFavorites`/`favoriteService`/`FavoritesView`/`MediaCard`/`ResourceCard` 零修改；未新增 IPC；类型映射复用 `homeTypeChips.ts`；`API_NOT_AVAILABLE`（收藏 IPC 缺失，防御路径）回落空态而非错误块（真实 DB 失败仍错误态）；“类型 · 格式”从真实 `resourcePath` 扩展名派生，不伪造 PC/1080P/EPUB/JPG。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 1 file / **23 passed / 0 failed**；相关回归 9 files / **237 passed / 0 failed**；标准全量 **273 files / 270 passed / 3 failed files**（失败文件均为既有机器/子进程计时敏感测试：recommendation-performance PERF-02/03/12 本机超预算且 `--maxWorkers=1` 复跑仍失败、media-group-repository RLU-11 并行负载超时且隔离复跑通过、round2c-emoji-gate 子进程 5000ms 超时且直接运行 `check-ui-emoji.js` exit 0——均非本批引入）；Build exit 0（16.84s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 真实 Electron（临时数据根 + CDP + 真实 IPC 链，非冒烟）：`electron-smoke` PASS（app-ready/db-ready/window-created/page-loaded、preload 235 键、真实 DB 三项指纹前后不变、临时目录已清理）；CDP 驱动种子 5 个跨类型真实收藏（game/novel/video + 同 id 异类型 dup）经 `sqliteSaveResource`/`sqliteAddResourceToPage` 全部成功 → 首页真实渲染 5 张收藏卡 → 点击 g1 收藏按钮经真实 `favoriteService→favoriteSet→主进程→SQLite→广播` 取消收藏且卡被广播移除 → `games::dup` 与 `novels::dup` 均保留（同 id 异类型未误删）→ 单击卡主体 URL 不变（只选择、不导航）→ renderer console.error 0、无 unhandled exception；临时根与临时脚本已清理，better-sqlite3 已恢复 Node ABI（重跑收藏网格 spec 23/23 通过）。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D` / 446464 bytes / UTC `2026-08-12T14:35:13.0684147Z` 不变；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej；测试仅 mock/内存 + 独立临时数据根，零访问真实 SaveData。
+- 明确声明：未提前实施资源包预览（23A-08）、主要分类（23A-09）或右栏接线（23A-10）。
+- 详细证据：`results/23-home-favorite-grid-report.md`。
+
+第23阶段｜最近播放完整跳过计数修复 实施（2026-08-21，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得开始 23A-07 或任何后续首页小阶段。
+- 生产修复（ACCEPT-055 P1-1）：`useHomeContinueEntries.ts` 最近播放水合循环不再在成功构建第 6 项后 `break`；改为完整扫描全部去重候选 `uniqueRows`，展示位之后的已删除资源、缺 id / 缺 name 等非法展示行全部计入 `skipped`，成功条目统一收集到临时数组后最终 `.slice(0, HOME_RECENT_PLAY_DISPLAY_COUNT)`。未新增 IPC、未逐条补查、未修改展示上限与查询 limit、未改变活动身份权威、页面失败错误态与 generation/dispose 门禁、点击只选择契约，继续阅读逻辑零改动。
+- 新增回归（round23-home-continue.spec.ts 47 → 51 例）：A 展示位之后的已删除资源仍计入 skipped（前 6 条有效、第 7 条删除 → entries 恰 6 项、skipped=1、novels 每轮一次）；B 展示位之后的非法展示行（缺 name）仍计入 skipped（skipped=1）；C 完整 24 条窗口统计（前 6 条有效、后 18 条混合删除/缺 name/有效 → entries 仍是最早 6 项、skipped=3、页面每轮一次）；E 任一必需页面读取失败仍整体错误态、不提交部分 entries/skipped、相关页面每轮最多一次读取。既有 4 个 ACCEPT-054 补位回归零删除零弱化。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 2 files / **106 passed / 0 failed**（51 + 55）；相关回归 13 files / **353 passed / 0 failed**；标准全量 **272 files / 5311 passed / 4 skipped / 2 failed**（唯一失败为 recommendation-performance PERF-03 / PERF-12 计时抖动，按既有判例视为环境计时抖动、非本轮引入；其余 271 文件全部通过）；Build exit 0（11.55s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db 三项指纹不变；Backups 670 files / 65863680 bytes 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej；测试仅 mock/内存，零访问真实 SaveData。
+- 明确声明：未进入首页收藏资源陈列（23A-07）。
+- 详细证据：`results/23-home-recent-play-full-skipped-count-fix-report.md`。
+
+第23阶段｜最近播放已删除条目补位与状态文档完整性修复 Codex 独立复验（2026-08-21，ACCEPT-055）：
+
+- 状态：**不通过。不得进入首页收藏资源陈列。**
+- 已通过：水合前候选截断已移除，“前 6 条删除、第 7 条有效”可以补位；全部 pageId 每页一次水合、错误态、活动身份、异步门禁和点击契约未倒退；无可靠 CURRENT 完整前像的处置可以接受。
+- P1-1：成功构建第 6 项后仍立即 `break`，展示位之后的删除/非法活动不计入 `skipped`。Codex 临时测试构造前 6 条有效、第 7 条删除，实际 `skipped=0`，契约应为 1；临时文件已清理。
+- 文档问题：验收时发现 CURRENT-STATE §6 仍错误指向已由 ACCEPT-051 完成的 23A-04，且有多余 `**`；Codex 已在本次状态同步中用局部补丁修正，下一轮必须保留，不得整体覆盖。
+- 独立验证：tsc 0 diagnostics；定向 102/102；相关回归 334/334；标准全量 272 files / 5309 passed / 4 skipped / 0 failed；Build 908 modules / 5.41s；diff check 与全部安全门禁通过；本批无 JS 修改。
+- 下一任务：**第23阶段｜最近播放完整跳过计数修复**。只关闭 ACCEPT-055 的剩余生产阻断，不得提前实施收藏陈列。
+- 验收记录：`results/23-home-recent-play-deleted-backfill-fix-codex-acceptance.md`。
+
+第23阶段｜最近播放已删除条目补位与状态文档完整性修复 实施（2026-08-21，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得开始 23A-07 或任何后续首页小阶段。
+- 生产修复（ACCEPT-054 P1）：`useHomeContinueEntries.ts` 最近播放候选去重不再受 `HOME_RECENT_PLAY_DISPLAY_COUNT` 截断；对 `activityQuery({limit:24})` 返回的全部合法 play 活动完整去重（候选只受查询 limit 限制），收集全部去重 pageId 每页每轮恰一次水合，按原活动顺序逐项水合，已删除/无法构造展示项跳过并计入 skipped，成功构建条目后才截取最多 6 项。未新增 IPC、未逐条补查、未修改展示上限与查询 limit、未改变活动身份权威、页面失败错误态与 generation/dispose 门禁、点击只选择契约。
+- 新增回归（round23-home-continue.spec.ts 43 → 47 例）：A 前 6 条候选删除、第 7 条可水合补位（skipped=6、页面每轮一次）；B 混合删除按原顺序补足至 6 项且不超限；C 24 条查询窗口边界补位且无窗口外虚构获取；D 任一必需页面读取失败保持错误态且失败页活动不计入删除 skipped。E 既有契约（活动身份权威、去重、每页一次水合、6 项展示上限、重试、旧代次与卸载晚到零写入、点击零播放/零启动/零保存、最近播放无续播或进度语义）全部保留通过。
+- 文档完整性：已搜索 dsh 会话溢出（仅 1-223 / 700-1050 / 1200-1481 三个区间）、VS Code 本地历史、项目目录与系统临时目录，未发现可靠完整前像；不猜造历史，保留现状，本轮仅局部追加。ACCEPT-004～ACCEPT-054 全部可检索，1～8 章节标题齐备。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 2 files / **102 passed / 0 failed**（47 + 55）；相关回归 15 files / **289 passed / 0 failed**；标准全量 **272 files / 5309 passed / 4 skipped / 0 failed**；Build exit 0（5.79s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db 三项指纹不变；Backups 670 files / 65863680 bytes 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej；测试仅 mock/内存，零访问真实 SaveData。
+- 明确声明：未进入首页收藏资源陈列（23A-07）。
+- 详细证据：`results/23-home-recent-play-deleted-backfill-fix-report.md`。
+第23阶段｜首页继续阅读与最近播放入口 Codex 独立验收（2026-08-21，ACCEPT-054）：
+
+- 状态：**不通过。不得进入首页收藏资源陈列。**
+- P1：`useHomeContinueEntries.ts` 在水合前把去重活动候选截到 6 条；若前 6 条含已删除资源，第 7～24 条有效活动不会补位。Codex 临时测试构造“前 6 条删除、第 7 条有效”，实际错误返回空数组；临时文件已清理。
+- 测试缺口：现有 6 项上限测试只覆盖全部候选均可水合，未覆盖删除候选后的后续有效项补位。修复必须完整去重并按全部相关 pageId 每页一次水合，在成功构建条目后才截取 6 项。
+- 文档风险：实施报告承认 CURRENT-STATE 曾因读取上限从原约 1481 行被截断并重建；当前为 974 行。关键 ACCEPT 编号仍在，但无法证明原未提交文字逐字保留。下一轮禁止再次整文件盲写；有可靠原文才精确恢复，无可靠原文不得猜造。
+- 独立验证：tsc 0 diagnostics；定向 98/98；相关回归 330/330；标准全量 272 files / 5305 passed / 4 skipped / 0 failed；Build 908 modules / 5.27s；diff check、安全、数据库、Backups、pet-data 与桌宠冻结门禁通过；本批无 JS 修改。
+- 下一任务：**第23阶段｜最近播放已删除条目补位与状态文档完整性修复**。仅关闭 ACCEPT-054，不得提前实施收藏、资源包、分类或右栏。
+- 验收记录：`results/23-home-continue-reading-recent-play-codex-acceptance.md`。
+
+第23阶段｜首页继续阅读与最近播放入口 实施（2026-08-21，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得开始 23A-07 或任何后续首页小阶段。
+- 交付物（白名单）：新增 `src/composables/useHomeContinueEntries.ts`（继续阅读 + 最近播放双分区数据组合：独立状态/独立请求代次/卸载门禁；继续阅读每轮恰一次 `sqliteGetPageData('novels')` 全量加载后筛选有效进度，不依赖活动表、不调用 reading-state 写接口；最近播放经 `activityQuery({limit})` 只保留 `action==='play'`，按去重 pageId 每页每轮一次水合，活动行规范化 resourceType 为权威身份）；新增 `src/components/home/HomeContinueSection.vue`（两个分区各自 加载/空/错误/重试 + select / retry-reading / retry-play / view-all-novels 事件；纯展示零播放零启动零保存零活动写入）；新增 `src/tests/round23-home-continue.spec.ts`（43 例行为测试）；修改 `src/pages/HomeView.vue`（接入组合与组件、转发重试、处理“查看全部小说”既有 novels 路由、接收纯选择事件）；四语言 home.json 各 +14 键（键树一致，最近播放键无续播语义）；对 `round23-home-recent-strip.spec.ts` 两个“挂载 HomeView”用例做最小适配（最近播放分区也消费一次 activityQuery，计数与 mock 队列随适配，最近浏览行为断言保持）；新增本报告；更新本文件。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 2 files / **98 passed / 0 failed**（新 43 + 最近浏览 55）；相关回归 15 files / **289 passed / 0 failed**；标准全量 **272 files / 5304 passed / 4 skipped / 1 failed**（唯一失败为既有 recommendation-performance PERF-03 计时抖动 6064ms vs 6000ms，低负载隔离复跑 14/14 通过，按 ACCEPT-034/035 判例）；Build exit 0（6.68s）；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 真实 Electron（临时数据根 + CDP，真实 IPC 链，非冒烟模式）：sqliteSaveResource/sqliteAddResourceToPage/activityAdd 构造 小说A(42%)/小说B(第12页)/已读完小说C/视频D + 2 条 play 活动 → 首页继续阅读渲染 2 项真实进度、最近播放渲染 2 项且无进度/百分比/续播词 → 点击最近播放项 URL 不变、无视频窗口、选中描边出现 → 主进程与渲染进程错误 0 条；临时数据根与脚本已清理，better-sqlite3 已恢复 Node ABI。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D` / 446464 bytes / UTC `2026-08-12T14:35:13.0684147Z` 不变；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej；测试与抽样零访问真实 SaveData。
+- 明确声明：未提前实施收藏、资源包、分类、统一选中状态与右栏详情、相似推荐或缺盘徽标；未实现媒体续播位置（第25阶段）。
+- 下一任务：**等待 Codex 独立验收**；通过后执行 23A-07「第23阶段｜首页收藏资源陈列」。
+- 详细证据：`results/23-home-continue-reading-recent-play-report.md`。
+
+第23阶段｜首页最近浏览水合失败与活动身份保持修复 Codex 独立验收（2026-08-21，ACCEPT-053）：
+
+- 状态：**通过。** ACCEPT-052 两个 P1 已关闭，“首页最近浏览横向陈列”完成；允许进入「第23阶段｜首页继续阅读与最近播放入口」。
+- P1-1：`HomePageLoadOutcome` 精确区分 ok/failed/stale；页面读取失败不再伪装为空页或删除 skipped，活动水合与十页兜底均进入可重试错误态；旧代次和卸载晚到零写入。
+- P1-2：活动水合以活动行规范化 resourceType 为 canonicalType 权威来源；水合 JSON 缺失或冲突类型不得覆盖 key、过滤、标签、图标和封面派生。
+- 独立验证：tsc 0 diagnostics；修复定向与核心相关 5 files / 139 passed（最近浏览 55）；首页相关回归 13 files / 189 passed；标准全量 271 files / 5262 passed / 4 skipped / 0 failed；Build exit 0；git diff --check exit 0；本批无 JS 修改。
+- 安全：HEAD、push 保护、database.db、Backups、pet-data、桌宠冻结区与临时产物门禁全部正确；长期脏工作树完整保留。
+- 下一任务：**第23阶段｜首页继续阅读与最近播放入口**。不得提前实施收藏、资源包、分类或右栏。
+- 验收记录：`results/23-home-recent-hydration-identity-fix-codex-acceptance.md`。
+
+第23阶段｜首页最近浏览水合失败与活动身份保持修复 实施（2026-08-21，等待 Codex 重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 重新验收通过前不得开始 23A-06 或任何后续首页小阶段。
+- 交付物（白名单）：修改 `src/composables/useHomeRecentEntries.ts`（阻断一：`HomePageLoadOutcome` 三态 discriminated union —— ok 携带页面索引 / failed 携带稳定错误码 / stale 代次失效或已卸载，稳定错误码 `HYDRATION_UNAVAILABLE` 与 `HYDRATION_FAILED`；唯一错误提交辅助 `commitError` 统一走代次与 disposed 门禁；活动水合任一必需页面读取失败进入错误态且不把失败页活动计入删除 skipped；visitedSessions 兜底任一页失败同样进入错误态；阻断二：`buildEntryFromRow` 不再读取水合 JSON 的 resourceType，canonicalType 由活动行 `normalizeResourceType` 结果传入并作为 key/过滤/标签/图标/封面派生输入，规范化失败的活动行计入 skipped 且不请求该行页面；兜底继续使用水合行自身身份）；修改 `src/tests/round23-home-recent-strip.spec.ts`（37 → 55 例：新增 18 例行为测试覆盖 水合失败四分支、多页部分失败、重试真实重发与调用次数、旧代次/卸载晚到零写入、兜底失败四分支、活动身份缺失/冲突/非法、既有契约回归；deferred 支持 reject；新增不含 resourceType 的真实水合 JSON 工厂 displayRow）；新增本报告；更新本文件。HomeView.vue / HomeRecentStrip.vue / 四语言 home.json 本轮零修改。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；定向 1 file / **55 passed / 0 failed**；相关回归 13 files / **189 passed / 0 failed**；标准全量与 Build 见下方登记；git diff --check exit 0；本批无 .js 修改，node --check 不适用。
+- 安全：git status 704 条（本轮无新增文件条目，仅修改既有两个文件与两份文档）；HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D` / 446464 bytes / UTC `2026-08-12T14:35:13.0684147Z` 不变；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej；未访问真实 SaveData（测试全部 mock electronAPI）。
+- 下一任务：**等待 Codex 独立重新验收本修复**；通过后执行 23A-06「第23阶段｜首页继续阅读与最近播放入口」。不得提前实施继续阅读、收藏、资源包、分类或右栏。
+- 详细证据：`results/23-home-recent-hydration-identity-fix-report.md`。
+第23阶段｜首页最近浏览横向陈列 Codex 独立验收（2026-08-21，ACCEPT-052）：
+
+- 状态：**不通过。** 不得进入「第23阶段｜首页继续阅读与最近播放入口」。
+- P1-1：`loadPageIndex` 把 `sqliteGetPageData` 抛错、API 缺失、`ok:false` 和非数组全部折叠为空 Map；活动水合会把读取失败误计为资源已删除 skipped，兜底扫描也会把失败页静默省略，最终呈现错误的成功空态/部分结果且无重试入口。
+- P1-2：活动行已有权威 `resourceType`，但 `buildEntryFromRow` 只读水合 JSON 的重复 `resourceType`；真实 `sqliteGetPageData` 不保证为旧 JSON 补该字段，实际数据库也存在缺该字段的既有资源行。现有 mock 全都补字段，遗漏了该兼容分支。
+- 独立验证：tsc 0 diagnostics；定向 5 files / 121 passed；标准全量 271 files / 5244 passed / 4 skipped / 0 failed；Build exit 0；git diff --check exit 0；本批无 JS 修改。
+- 安全：HEAD、push 保护、database.db、Backups、pet-data、桌宠冻结区与临时产物门禁全部正确；长期脏工作树完整保留。
+- 下一任务：**第23阶段｜首页最近浏览水合失败与活动身份保持修复**。只关闭上述两个 P1，禁止提前实施继续阅读、最近播放或其他首页内容。
+- 验收记录：`results/23-home-recent-strip-codex-acceptance.md`。
+
+第23阶段｜首页最近浏览横向陈列 实施（2026-08-21，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得开始 23A-06 或任何后续首页小阶段。
+
+---
+
+## 5. 当前风险与安全基线
+
+### 5.1 数据库基线（用户授权 Branch A，ACCEPT-067 通过）
+
+- 事故前历史基线（保留，不作为当前权威基线）：
+  - SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D`
+  - 446464 bytes
+  - UTC mtime `2026-08-12T14:35:13.0684147Z`
+- 新权威数据库安全基线（用户选择 Branch A，ACCEPT-067 通过）：
+  - SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A`
+  - 446464 bytes
+  - UTC mtime `2026-08-22T06:49:23.0632836Z`
+- 用户已澄清其在 DeepSeek 对话中明确选择 Branch A；ACCEPT-067 据此确认登记有效。
+- `165FC9...` 是从当前状态重新建立的未来安全对照点，不代表证明它与事故前 `93244A...` 内容相同。
+- 后续每次验收都必须以新基线三项指纹做前后比较；事故前基线继续作为历史证据保留。
+- 不得覆盖、恢复、迁移、VACUUM 或以任何方式修改真实数据库。
+
+### 5.2 测试隔离
+
+- 自动测试只能使用 `:memory:` 或独立临时目录。
+- Electron/CDP/smoke 必须显式提供有效绝对临时数据根。
+- 空值、空白值、非绝对路径和参数位置错误必须 fail-closed。
+- 测试前后必须核对真实 database.db 三项指纹。
+
+### 5.3 GitHub 私人备份规则
+
+从 2026-08-22 用户决定起，采用“DeepSeek 实施、Codex 独立验收、验收通过后由 Codex 备份到 GitHub 私人仓库”的固定流程，并必须同时满足：
+
+- 仓库 visibility 必须经过工具或 API 实际验证为 PRIVATE。
+- 不得仅凭仓库名称包含 private 或用户口头描述判断。
+- DeepSeek 不需要知道 GitHub 账号、仓库地址或凭据，且始终不得 commit/push。
+- 第一次上传由 Codex 使用本机已登录的 GitHub 账号确认或创建私人备份仓库，并独立验证账号、准确远程地址和 PRIVATE visibility。
+- 首次仓库安全建立属于验收通过后的 Codex 备份步骤，不交给 DeepSeek，也不得与 DeepSeek 功能实施混合执行。
+- 验证私人属性前不得恢复 pushurl、不得 push。
+- 禁止上传 SaveData、database.db、Backups、pet-data.json、`.env`、凭据、Token、Cookie、用户文件、临时数据根、CDP 数据、日志、崩溃转储、node_modules、dist 和测试生成物。
+- 上传前必须审计：当前索引中的跟踪文件、Git 历史是否已经包含敏感数据、`.gitignore` 是否覆盖敏感目录、大文件和二进制资产、remote URL、仓库 visibility、待上传 diff。
+- 私人仓库不能替代本地数据库备份；数据库与用户资源仍禁止上传。
+- 每次 push 前必须先确认没有意外包含真实数据；只有对应小阶段 Codex 独立验收结论为“通过”才允许备份。
+- 未获得具体远程仓库信息之前，继续保持 `origin.pushurl=DISABLED`、`push.default=nothing`。
+
+### 5.4 Git 工作树
+
+- 当前是长期脏工作树。
+- 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
+- 当前 HEAD 继续保持 `4643cb00e9717c13cdae53de51c5aa62c31c86a2`。
+- DeepSeek 当前实施轮禁止 commit 和 push。
+- 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
+
+### 5.5 桌宠冻结
+
+- 桌宠继续冻结至第29阶段。
+- pet-data.json 当前不存在。
+- 第23阶段不得以文档重建为理由触碰桌宠代码。
+
+### 5.6 当前工程风险
+
+- database.db 新基线已由用户授权 Branch A，并由 ACCEPT-067 独立复验通过。
+- CURRENT-STATE 旧第5～8节逐字原文不可恢复，但用户已接受新文档基线。
+- 第23阶段仍在进行。
+- 首页资源选择状态与右栏开关接线尚未开始。
+- 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
+- 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
+- 私人 GitHub 首次备份尚未执行，当前 push 防护不得解除。
+
+---
+
+## 6. 下一唯一任务与准入门禁
+
+- 当前唯一允许的下一项工作仍是文档与数据库安全门禁收口。
+- 用户已经完成文档基线决定。
+- 用户已澄清其在 DeepSeek 对话中明确选择 Branch A；ACCEPT-067 已确认数据库新基线登记有效。
+- 文档和数据库基线门禁均已关闭，允许进入「第23阶段｜首页资源选择状态与右栏开关接线」。
+- DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 将首次私人仓库安全建立与备份作为验收后的独立步骤执行。
+- 23A-10 只允许建立首页选择状态与右栏开关壳层，不得提前实现详情内容、资源组、推荐或缺盘状态。
+- 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
+- 首次 GitHub 备份由 Codex 在下一小阶段验收通过后执行，任务语义为「私人 GitHub 备份仓库安全建立与首次上传」，不交给 DeepSeek。
+- 不得使用 C1、C2 等含糊任务标题。
+
+---
+
+## 7. 阶段状态总表
+
+| 阶段 | 语义标题 | 当前状态 | 准入或剩余工作 |
+|---|---|---|---|
+| 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
+| 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 文档基线与 Branch A 数据库新基线均已通过独立验收；下一任务为首页资源选择状态与右栏开关接线（23A-10） |
+| 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
+| 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
+| 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
+| 27 | 远程安全底座、手机应用与媒体串流 | 未开始 | 远程底座、手机应用与媒体串流 |
+| 28 | 游戏串流、远程删除和最终回归 | 未开始 | 游戏串流、远程删除与最终回归 |
+| 29 | 可选桌宠模块 | 桌宠最终阶段，当前冻结 | 桌宠最终阶段，当前冻结 |
+
+> 上表逐项对照 `deepseek-tasks/MASTER-PLAN.md` §5 阶段总览、§6～§14 各阶段完成门槛；不猜造完成状态。
+
+---
+
+## 8. 决策与调整日志
+
+### 历史索引说明
+
+- 旧 PLAN/ACCEPT 细节以 `deepseek-tasks/results/` 中的原始报告为准；本文件不复制、不猜造旧调整日志。
+- 更早历史不在本节逐条列出；每项旧结论以对应结果报告为唯一依据。
+
+### 2026-08-22｜文档基线重建与私人 GitHub 备份政策调整
+
+- 用户接受新文档基线。
+- 旧第5～8节不再追求逐字恢复。
+- 新第5～8节依据现存报告重建。
+- 后续允许使用经过验证的 GitHub 私人仓库进行代码备份。
+- 本轮没有创建仓库、修改 remote、commit 或 push。
+- 数据库新基线仍待用户决定。
+- ACCEPT-063 已通过启动器安全修复。
+- 23A-10 仍未放行。
+
+> 此后每次产品、架构、安全规则、阶段状态或验收结果变化，都必须增量追加到本节。
+
+### 2026-08-22｜新文档基线与私人 GitHub 备份规则重建验收
+
+- ACCEPT-064 判定不通过：第5～8节与 MASTER-PLAN 政策主体通过，但第1节仍重复索取已经完成的文档基线决定。
+- 下一唯一任务为「第23阶段｜当前状态与准入门禁一致性修复」。
+- 数据库基线仍待用户决定；私人 GitHub 首次备份与 23A-10 均未放行。
+
+### 2026-08-22｜当前状态与准入门禁一致性修复
+
+- 关闭 ACCEPT-064 指出的两处实时状态矛盾。
+- 文档基线决定已经完成。
+- 数据库基线仍待用户决定。
+- 等待 Codex 独立复验。
+- GitHub 首次备份和 23A-10 均未放行。
+
+### 2026-08-22｜当前状态与准入门禁一致性修复复验
+
+- ACCEPT-065 复验通过，ACCEPT-064 唯一 P1 已关闭。
+- 新文档基线与私人 GitHub 备份规则重建正式完成。
+- database.db 是唯一未决安全基线；等待用户选择数据库方向。
+- 数据库决定与独立验收完成前，私人 GitHub 首次备份和 23A-10 仍未放行。
+
+### 2026-08-22｜真实数据库基线方向核验与登记
+
+- 用户授权（Branch A）：把当前 `165FC9...` 观察值登记为新的权威数据库安全基线。
+- 只读核对三项指纹与授权值完全一致；本轮未修改数据库字节或 mtime。
+- `93244A...` 保留为事故前历史基线，未删除历史记录。
+- 新基线的建立是用户授权从当前状态重建安全对照点，不代表两个数据库内容相同。
+- 数据库基线门禁标为等待 Codex 独立验收；本轮未运行测试、Build、Electron 或 npm；未创建仓库、修改 remote、commit 或 push。
+- 数据库基线通过独立验收前，23A-10 仍未放行。
+
+### 2026-08-22｜无授权数据库基线登记验收
+
+- ACCEPT-066 判定不通过：用户没有填写 A/B/C 授权原文，实施方不得自行选择 Branch A。
+- `165FC9...` 的新权威基线登记无效；它继续只是当前观察值，database.db 权威基线仍未决定。
+- 真实数据库文件未被进一步修改；Git、Backups 和 pet-data 安全门禁保持正确。
+- 下一唯一任务为「第23阶段｜未授权数据库基线登记撤销与门禁恢复」。
+- 撤销复验和用户明确授权完成前，私人 GitHub 首次备份与 23A-10 均未放行。
+
+### 2026-08-22｜数据库 Branch A 授权澄清与复验
+
+- 用户澄清其已在 DeepSeek 对话中明确选择 Branch A；ACCEPT-066 当时无法看到该跨对话授权。
+- ACCEPT-067 复验通过，`165FC9...` 正式成为新的权威数据库安全基线；`93244A...` 保留为事故前历史基线。
+- 数据库文件未被修改；文档和数据库基线门禁均已关闭。
+- 下一唯一开发任务为「第23阶段｜首页资源选择状态与右栏开关接线」。
+- 私人 GitHub 首次备份仍未执行，必须独立验证和验收。
+
+### 2026-08-22｜验收通过后由 Codex 执行私人 GitHub 备份
+
+- 用户明确：DeepSeek 不掌握 GitHub 账号，因此不承担 commit、remote 或 push。
+- 固定流程调整为：DeepSeek 完成小阶段并提交报告 -> Codex 独立验收 -> 仅在验收通过后由 Codex 完成敏感数据审计、验证或创建 PRIVATE 仓库、创建备份提交并推送。
+- 下一次验收通过时同步执行首次私人仓库安全建立；验收不通过、PRIVATE visibility 无法验证或发现敏感数据风险时不得上传。
+- 当前尚未发生新的功能验收，因此本次只登记流程规则，没有创建仓库、修改 remote、commit 或 push；`pushurl=DISABLED`、`push.default=nothing` 继续保持。
+
+### 2026-08-22｜第23阶段 23A-10 首页资源选择状态与右栏开关接线 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入 23A-11「第23阶段｜首页右栏基础资源详情」。
+- 目标：在首页建立“当前选中实体”唯一状态所有者，并把“选择资源→打开右栏→统一关闭”接线接通；右栏仍只展示既有引导态，不实现真实详情内容。
+- 交付物（白名单）：新增 `src/composables/useHomeSelection.ts`（身份键 = canonicalType:id，单调请求代次，`select`/`isCurrent`/`invalidate`/`dispose`；复用真实 `ResourceReference`，不编造 interface）；修改 `src/pages/HomeView.vue`（`useDetailPanelState` 唯一所有者 + `{ onOpened: () => setRightOpen(true) }`；`useHomeSelection`；`selectResource`/`closeHomeContext`/`handleWorkspaceRightUpdate`/`beforeUnmount`；接入最近浏览/收藏/继续阅读/最近播放；推荐与分类仍导航、资源包卡仅描边）；修改 `src/components/home/HomeWorkspaceShell.vue`（仅新增右栏关闭按钮 + `close` 事件接线，不改 header 插槽、不改 `AdaptiveWorkspaceShell` 契约）；四语言 `home.json` 各 +1 键 `workspaceRightClose`；新增 `src/tests/round23-home-selection.spec.ts`（14 例）；本报告；本文件增量更新。
+- 关键点：`show(item)` 内部先写 `selectedItem` 再置 `isOpen`，状态提交完成才触发 `onOpened`→`setRightOpen(true)`（R-2）；唯一关闭入口 `closeHomeContext()`：`setRightOpen(false)` → `detailPanel.close()` → `homeSelection.invalidate()`（R-3/R-4）；右栏关闭按钮/update:rightOpen=false/ESC/tablet/compact 遮罩/右侧折叠按钮全部走同一关闭入口；重复选择同一实体幂等（不重复代次、不重复 show）；卸载 `dispose`（R-6）。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-selection.spec.ts` **14 passed / 0 failed**；相关首页/工作区/面板/壳层/详情状态回归 11 files / **318 passed / 0 failed**；标准全量 `npm run test:run -- --silent=passed-only` **276 files / 5446 tests：5440 passed / 4 skipped / 2 failed**（仅既有 recommendation-performance PERF-03 7324ms>6000 / PERF-12 3295ms>3000 本机计时抖动，与本轮零相关，按 ACCEPT-034/035/060 判例）；Build exit 0（9.04s）；git diff --check exit 0；本批无纯 `.js` 修改，node --check 不适用。
+- 真实 Electron：`scripts/electron-smoke.cjs` **PASS**（`mkdtempSync` 显式绝对临时数据根 `grm-smoke-QtcwbF`；日志打印“使用临时数据根（真实 SaveData 不受影响）”；app-ready/db-ready/window-created/page-loaded/preload 235 键全部通过，应用正常退出；真实 `database.db` 三项指纹前后不变；临时目录已清理）。ESC 与 tablet/compact 遮罩的**真实 CDP 交互未执行**（本机无 ws/puppeteer/CDP 客户端且禁止 npm install），已由真实组件级测试（adaptive-workspace-shell.spec）+ HomeView 接线测试覆盖，端到端留给 Codex。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `165FC9...` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（运行前后均复核，与新基线一致）；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/调试/覆盖率产物；`grm-smoke-*`/`grm-round23-*` 临时目录数量 0。
+- 明确声明：未进入 23A-11~14（右栏基础详情/文件夹与资源组成员/相似推荐/完整可用性缺盘）；未实现真实右栏详情内容；未一次性同时重构 App.vue 与 GenericResourceView.vue；未修改 useDetailPanelState / useWorkspacePanels / AdaptiveWorkspaceShell 现有契约、DetailPanel 及其旧详情架构、Electron、数据库/迁移/Repository、主题、桌宠、package.json/lock/tsconfig。
+
+### 2026-08-22｜首页资源选择状态与右栏开关接线验收
+
+- ACCEPT-068 判定不通过：资源包卡选择没有进入统一选择链，推荐项仍执行旧导航；两条入口与权威设计 §11 冲突。
+- 新增 14 例测试虽然通过，但把 RecommendationSection 整体 stub 掉、没有资源包/推荐选择测试，并包含本轮禁止的 `unknown as X`。
+- 独立验证：tsc 0 diagnostics；核心定向 4 files / 65 passed；全量 276 files / 5442 passed / 4 skipped / 0 failed；Build 940 modules / 6.57s；diff check 通过。
+- 真实 Electron 使用独立绝对临时根启动并进入 compact 布局，但完整选择/右栏/ESC/遮罩交互未完成；临时进程已退出，系统 Temp 目录因当前删除策略拒绝仍保留。
+- 数据库、Backups、pet-data、HEAD 和 push 防护正确；因验收不通过，没有 commit、remote 修改或 GitHub 上传。
+- 下一唯一任务为「第23阶段｜首页资源包与推荐入口统一选择链补齐」。
+### 2026-08-22｜第23阶段 首页资源包与推荐入口统一选择链补齐（ACCEPT-068 返工）实施（等待 Codex 重新验收）
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 上传 GitHub 前不得进入 23A-11「第23阶段｜首页右栏基础资源详情」。
+- 目标：关闭 ACCEPT-068 三个阻断：P1-1 资源包卡进入统一选择链；P1-2 推荐项进入统一选链且不再旧导航；P1-3 测试真实触发资源包/推荐入口并移除全部 `as unknown as X`。
+- 交付物（白名单）：修改 `src/composables/useHomeSelection.ts`（新增 `HomeSelectionReference` 判别联合：resource（复用真实 `ResourceReference`）/ folder（`folderId`+`pageId`）/ mediaGroup（`groupId`+`pageId`）；身份键 `canonicalType:id`；valid=false fail-closed；同实体幂等；isCurrent/invalidate/dispose 语义不变）；修改 `src/pages/HomeView.vue`（新增 `recommendationHitReference` + `commitSelection`；`handlePackageSelect` 以 mediaGroup 身份进入选链；`handleRecommendationSelect` 以 resource/folder/mediaGroup 身份进入选链并移除旧导航/`RESOURCE_VIEW_MAP`；移除既有 3 处 `(this as any)`）；修改 `src/tests/round23-home-selection.spec.ts`（28 例：真实 HomePackageCard/RecommendationSection 入口、resource/folder/mediaGroup 身份与 A→B 迟到失效、非法命中 fail-closed 矩阵、重复幂等、真实 composable 契约集成、源码门禁）；本报告；本文件增量更新。
+- 范围外修改披露：`src/tests/recommendation-ui/home-recommendations-ui.spec.ts` 不在“允许修改”五文件清单内，但 ACCEPT-068 强制“推荐不再旧导航”+“全量 0 failed”，该文件 3 例断言旧导航，已同步改为“进入统一选链打开右栏、不再导航”（仅测试断言对齐，未改生产逻辑），交由 Codex 裁决。
+- 关键点：资源包/推荐点击均经 `commitSelection(item, ref)`：`useHomeSelection.select(ref)`（record identity/generation，非法 fail-closed）→ `detailPanel.show(item)`（先选后开）→ `onOpened`→`setRightOpen(true)`；not 导航。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-selection.spec.ts` **28 passed / 0 failed**；`recommendation-ui/home-recommendations-ui.spec.ts` **6 passed**；相关首页/工作区/面板/壳层/详情状态回归 11 files / **317 passed**（round22c8 首跑一次 5s 超时，隔离重跑 4806ms 通过）；标准全量 `npm run test:run -- --silent=passed-only` **无任何功能失败**，唯一失败为既有 `recommendation-performance` PERF-02/03/12 计时预算（本机 5 万/10 万实体超出 3000/6000ms；隔离复跑 2 failed / 12 passed，属机器速度计时抖动，与本轮零相关）；Build exit 0（13.55s）；git diff --check exit 0；本批无纯 `.js` 修改，node --check 不适用。
+- 真实 Electron：`scripts/electron-smoke.cjs` **PASS**（显式绝对临时数据根 `grm-smoke-...`；日志“使用临时数据根（真实 SaveData 不受影响）”；app-ready/db-ready/window-created/page-loaded/preload 235 键通过；真实 database.db 三项指纹前后不变；临时目录已清理）。交互 CDP：用既有 `node_modules/ws` 连接真实 Electron 调试端口成功并写入合成资源（`sqliteSaveResource` 返回 `{ok:true}`）；但构建产物默认视图为“资源壳层+侧边导航+分类描述”，未渲染 HomeView 的最近浏览/收藏/资源包/推荐分区，故“点击 HomeView 分区卡片驱动右栏/ESC/遮罩”端到端 CDP 交互**未完成**；该行为已由真实 composable 契约集成测试覆盖，端到端留给 Codex。临时 CDP 脚本与数据目录已清理。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `165FC9...` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（运行前后均复核，与新基线一致）；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/调试/覆盖率产物；`grm-smoke-*`/`grm-r23-accept-*` 临时目录数量 0。
+- 明确声明：未进入 23A-11~14（右栏基础详情/文件夹与资源组成员/相似推荐/完整可用性缺盘）；未实现真实右栏详情内容；未一次性同时重构 App.vue 与 GenericResourceView.vue；未修改 useDetailPanelState / useWorkspacePanels / AdaptiveWorkspaceShell 现有契约、DetailPanel 及旧详情架构、Electron、数据库/迁移/Repository、主题、桌宠、package.json/lock/tsconfig、四语言 home.json。
+
+### 2026-08-22｜首页资源包与推荐入口统一选择链补齐验收
+
+- ACCEPT-069 判定不通过：资源包与推荐入口已经真实进入统一选择链，但 resourceType 只校验非空、没有使用项目权威规范化规则，导致 resource 可与 folder/mediaGroup 产生相同身份键；disposed 分支又在校验前构造键，运行时畸形输入可能抛异常。
+- 推荐命中的冲突判断不完整：本 kind 身份完整时不会拒绝同时存在的另一 kind 身份字段；reference 与 fallback 两套资源身份不一致时也会静默优先 reference。
+- 实施方修改了白名单外的 `home-recommendations-ui.spec.ts`，且新增源码门禁没有覆盖该文件；该文件仍有多处 `as any` 和过时导航注释。
+- 独立验证：tsc 0 diagnostics；定向 4 files / 54 passed；全量 276 files / 5456 passed / 4 skipped / 0 failed；Build 940 modules / 7.06s；Electron smoke PASS；diff check 通过。
+- 数据库新基线、Backups、pet-data、HEAD 和 push 防护正确；因验收不通过，没有 commit、remote 修改、仓库创建或 GitHub 上传。
+- 下一唯一任务为「第23阶段｜首页选择身份规范化与测试范围收口」。
+### 2026-08-22｜第23阶段 首页选择身份规范化与测试范围收口（ACCEPT-069 返工）实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 上传 GitHub 前不得进入 23A-11「第23阶段｜首页右栏基础资源详情」。
+- 目标：关闭 ACCEPT-069 三个阻断：P1-1 resource 身份规范化（消除三类身份键碰撞）；P1-2 推荐命中跨 kind 冲突 fail-closed + reference/fallback 一致性；P1-3 测试范围收口（把 home-recommendations-ui.spec.ts 纳入白名单并清理其全部类型逃逸、源码门禁覆盖四文件）。
+- 交付物（白名单）：修改 `src/composables/useHomeSelection.ts`（复用 `normalizeResourceType`/`createResourceReference` 权威工具；新增 `parseHomeSelectionReference(value: unknown)` 窄边界解析；`isValidHomeSelection`/`buildHomeSelectionKey` resource 分支规范化；dispose/非法输入安全不抛异常）；修改 `src/pages/HomeView.vue`（`recommendationHitReference` 实现跨 kind 冲突 fail-closed + reference/fallback 一致性校验，顶层 pageId 不作 folder/mediaGroup 的 resource 冲突字段，matchedMembers/parentFolderId/ancestors 不参与顶层冲突判定）；修改 `src/tests/round23-home-selection.spec.ts`（28→44 例：规范化/别名/未知类型/容器文本/相同 ID 隔离/dispose 畸形输入 + 推荐冲突矩阵 + reference/fallback 一致允许 + 源码门禁扫 4 文件）；修改 `src/tests/recommendation-ui/home-recommendations-ui.spec.ts`（清理全部 as any/unknown-as，顶部注释改为“进入统一选链打开右栏”，folder/mediaGroup 命中数据置空 resource 字段）；本报告；本文件增量更新。
+- 关键点：resource 类型必须先规范化再校验/保存/做键；未知类型与容器 kind（folder/mediaGroup）当作文本类型一律 fail-closed；resource/folder/mediaGroup 相同文本 ID 得到不同身份键；dispose 后畸形输入不抛异常且无副作用；推荐命中资源同时带非空 folderId/groupId、folder/mediaGroup 命中带任一非空 resource-专属顶层字段、resource reference 与 fallback 任一字段规范化后不一致，全部 fail-closed。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-selection.spec.ts` **44 passed / 0 failed**；`home-recommendations-ui.spec.ts` **6 passed / 0 failed**；相关首页/工作区/面板/壳层/详情状态回归 11 files / **317 passed / 0 failed**（首跑 round22c8 一次 5s 默认超时，`--testTimeout=20000` 复跑 **31/31 passed**）；标准全量 `npm run test:run -- --silent=passed-only` **276 files / 5476 tests：5468 passed / 4 skipped / 4 failed**（4 个失败均为计时类：`recommendation-performance` PERF-02/03/12 本机 5 万/10 万实体超出 3000/6000ms 严格预算（隔离 **3 failed / 11 passed**），与本轮零相关；`round22c8` test 14 为 5s 默认超时（`--testTimeout=20000` 下 **31/31 passed**）。本轮范围内无任何功能失败；`recommendation-performance` 与 `round22c8` 均为范围外既有测试，且失败源于本机速度与 5s 默认超时（非逻辑缺陷），无法在不修改范围外测试前提下在本机达成 0 failed，已披露隔离复跑证据并请 Codex 在其验收环境复核）；Build exit 0（13.78s）；`npm run electron:smoke` **PASS**（显式绝对临时数据根 `grm-smoke-2EbfH0`，真实 database.db 三项指纹前后不变，临时目录已清理）；git diff --check exit 0；本批无纯 `.js` 修改，node --check 不适用。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `165FC9...` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（运行前后均复核，与新基线一致）；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/coverage/调试产物；`grm-smoke-*` 临时目录数量 0。
+- 明确声明：未进入 23A-11~14（右栏基础详情/文件夹与资源组成员/相似推荐/完整可用性缺盘）；未实现真实右栏详情内容；未一次性同时重构 App.vue 与 GenericResourceView.vue；未修改 useDetailPanelState / useWorkspacePanels / AdaptiveWorkspaceShell 契约、DetailPanel 及旧详情架构、Electron、数据库/迁移/Repository、主题、桌宠、package.json/lock/tsconfig、四语言文案。
+
+### 2026-08-23｜首页选择身份规范化与测试范围收口验收
+
+- ACCEPT-070 判定不通过：ACCEPT-069 的资源类型规范化、跨 kind 冲突、dispose 畸形输入和类型门禁均已关闭，但合法 reference-only 推荐命中被误判为不完整 fallback。
+- 根因是 `fallbackPresent` 把所有 RecommendationHit 必填的共享 pageId 也作为 fallback 存在条件；reference 存在而顶层 resourceType/resourceId 缺失时会错误调用不完整 fallback 构造并返回 null。
+- 现有 44 例没有覆盖 reference-only；两例 reference/fallback 一致测试均由 makeHit 默认同时提供顶层 resourceType/resourceId。HomeView 与推荐 UI 测试还各保留一处旧“点击导航”注释。
+- 独立验证：tsc 0 diagnostics；定向 4 files / 70 passed；全量 276 files / 5472 passed / 4 skipped / 0 failed；Build 940 modules / 6.07s；Electron smoke PASS；diff check 通过。
+- 数据库新基线、Backups、pet-data、HEAD 和 push 防护正确；因验收不通过，没有 commit、remote 修改或 GitHub 上传。
+- 下一唯一任务为「第23阶段｜首页推荐 reference-only 身份兼容与注释收口」。
+### 2026-08-23｜第23阶段 首页推荐 reference-only 身份兼容与注释收口（ACCEPT-070 返工）实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 上传 GitHub 前不得进入 23A-11「第23阶段｜首页右栏基础资源详情」。
+- 目标：关闭 ACCEPT-070 两个阻断：P1 合法 reference-only 推荐命中被误判为不完整 fallback；P2 两处过时“点击导航”注释未收口。
+- 交付物（白名单）：修改 `src/pages/HomeView.vue`（`recommendationHitReference` 修正 fallback 判定：顶层 pageId 是所有 kind 共用的必填上下文字段，不计入 fallback；fallback 开始提供 = 顶层 resourceType/resourceId 任一非空，两者都非空才为完整 fallback，只有一个 → fail-closed；reference-only 校验共享顶层 pageId 与 reference.pageId 一致；`handleRecommendationSelect` 上方注释改为“进入统一选择链并打开右栏引导态，不再执行旧页面导航”）；修改 `src/tests/round23-home-selection.spec.ts`（44→51 例：新增 real RecommendationSection 的 reference-only 允许/pageId 冲突拒绝、reference+完整 fallback（含别名）一致允许、reference+只有 resourceType/resourceId 拒绝、reference+空白 type/id 按 reference-only、无 reference 完整 fallback 允许、无 reference 缺 type/id/page 拒绝，全部 0 show / 0 打开右栏 / 0 导航 / activityAdd 0 / save 0；不整体 stub）；修改 `src/tests/recommendation-ui/home-recommendations-ui.spec.ts`（describe 标题收口为“进入统一选择链并打开右栏引导态（不再旧导航）”）；本报告；本文件增量更新。本轮未修改 `useHomeSelection.ts`。
+- 关键点：reference-only（reference 完整合法 + 顶层 resourceType/resourceId 均缺失）允许，但共享顶层 pageId 必须与 reference.pageId 一致；顶层 resourceType/resourceId 任一出现即视为 fallback 开始，必须两者都非空并与 reference 规范化后逐项一致，否则 fail-closed，不静默退回 reference；无 reference 时只有完整 fallback（type+id+page 均非空并经权威 createResourceReference 规范化）才允许；空白按缺失处理。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向（验收命令 4 files）**77 passed / 0 failed**（round23 51、rec-ui 6、home-workspace-shell、adaptive-workspace-shell）；`round23-home-selection.spec.ts` **51 passed**、`home-recommendations-ui.spec.ts` **6 passed**；标准全量 `npm run test:run -- --silent=passed-only` **276 files / 5483 tests：5478 passed / 4 skipped / 1 failed**（唯一失败为 `recommendation-performance` PERF-03 10 万实体 < 6000ms 严格计时预算，本机全量并行负载下 6100+ms；隔离低负载复跑 **14 passed / 0 failed**，与本轮零相关，未触碰推荐引擎）；Build exit 0（6.34s）；`npm run electron:smoke` **PASS**（显式绝对临时根 `grm-smoke-iLClDR`，真实 database.db 三项指纹前后不变，临时目录已清理）；git diff --check exit 0；本批无纯 `.js` 修改，node --check 不适用。
+- 安全：HEAD `4643cb00e9717c13cdae53de51c5aa62c31c86a2`；origin=`https://github.com/klsdf/GreenResourcesManager.git`；pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 `165FC9...` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（运行前后均复核，与新基线一致）；Backups 670 files / 65863680 bytes / 最新 `backup-v4-to-v7-2026-08-17T20-23-15.db` 不变；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/coverage/调试产物；`grm-smoke-*` 临时目录数量 0。
+- 明确声明：未进入 23A-11~14（右栏基础详情/文件夹与资源组成员/相似推荐/完整可用性缺盘）；未实现真实右栏详情内容；未一次性同时重构 App.vue 与 GenericResourceView.vue；未修改 useHomeSelection / useDetailPanelState / useWorkspacePanels / AdaptiveWorkspaceShell 契约、DetailPanel 及旧详情架构、Electron、数据库/迁移/Repository、主题、桌宠、package.json/lock/tsconfig、四语言文案。
+
+### 2026-08-23｜首页推荐 reference-only 身份兼容与注释收口验收
+
+- ACCEPT-071 独立验收通过：reference-only 合法命中、共享 pageId 冲突、完整/部分 fallback 与空白字段边界均按契约工作；两处旧导航注释已收口。
+- 独立验证：tsc 0 diagnostics；定向 4 files / 77 passed；全量 276 files / 5479 passed / 4 skipped / 0 failed；Build 940 modules / 6.07s；Electron smoke PASS；diff check 通过。
+- 数据库新基线、670 个 Backups、pet-data、验收前 HEAD 和 push 防护全部正确；真实数据库未被测试、Build 或 Electron smoke 修改。
+- 私人 GitHub 首次备份未完成：当前环境没有 gh，GitHub HTTPS 连接失败，无法独立验证远端为 PRIVATE。预审发现 Backups 原本未忽略，Codex 已只补充应用 `.gitignore` 的 `Backups/`，没有删除或修改备份文件；补充后 Git 索引与未跟踪候选均无 SaveData/Backups/database/.env/私钥路径命中。
+- 因 PRIVATE visibility 和连通性门禁未关闭，没有 commit、remote 修改或 push；首页右栏基础资源详情继续等待首次私人备份完成后放行。

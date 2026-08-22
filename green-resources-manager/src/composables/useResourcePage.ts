@@ -229,10 +229,10 @@ export function createEmptyStateConfig(
     emptyDescription,
     emptyButtonText,
     emptyButtonAction,
-    noResultsIcon: '🔍',
+    noResultsIcon: 'search',
     noResultsTitle: `没有找到匹配的${itemType}`,
     noResultsDescription: '尝试使用不同的搜索词',
-    noPageDataIcon: '📄',
+    noPageDataIcon: 'file',
     noPageDataTitle: `当前页没有${itemType}`,
     noPageDataDescription: '请切换到其他页面查看'
   }

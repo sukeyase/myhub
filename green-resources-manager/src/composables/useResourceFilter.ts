@@ -1,12 +1,13 @@
-import { ref, computed, type Ref } from 'vue'
+import { ref, computed, watch, type Ref } from 'vue'
 import type { FilterItem } from '../types/filter'
-import type { FilterConfig } from '../types/filter'
+import type { FilterConfig, ResolvedFilterConfig } from '../types/filter'
 import type { SortOptionConfig } from '../types/sort'
 import { ResourceField } from '@resources/base/ResourceField.ts'
 import { sortBy as sortByUtil } from '../utils/sortBy'
 import type { SortConfig } from '../utils/sortBy'
 import { getFilterFunctions } from '../configs/filters/filterLibrary.ts'
 import { pageConfigLoader } from '../configs/pages/PageConfigLoader.ts'
+import i18n from '../locales'
 
 const DATE_FIELDS = ['addedDate', 'lastRead', 'lastPlayed', 'lastViewed']
 
@@ -43,8 +44,13 @@ function getFieldValue<T>(field: any): T | undefined {
  * @param filterConfigs 原始筛选配置数组
  * @returns 解析后的筛选配置数组
  */
-function resolveFilterConfigs<T = any>(filterConfigs: FilterConfig<T>[]): FilterConfig<T>[] {
-  return filterConfigs.map(config => {
+function resolveFilterConfigs<T = any>(filterConfigs: FilterConfig<T>[]): ResolvedFilterConfig<T>[] {
+  return filterConfigs.map((config): ResolvedFilterConfig<T> => {
+    const rawAccessor = config.fieldAccessor
+    const resolvedFieldAccessor: ((item: any) => any) | undefined =
+      typeof rawAccessor === 'string'
+        ? (item: any) => getFieldValue(item[rawAccessor])
+        : rawAccessor
     // 处理 filterType
     if (config.filterType && config.params) {
       // 特殊处理 resourceField 类型
@@ -63,6 +69,7 @@ function resolveFilterConfigs<T = any>(filterConfigs: FilterConfig<T>[]): Filter
       const functions = getFilterFunctions(config.filterType, config.params)
       return {
         ...config,
+        fieldAccessor: resolvedFieldAccessor,
         extractFn: functions.extractFn,
         matchFn: functions.matchFn
       }
@@ -80,7 +87,10 @@ function resolveFilterConfigs<T = any>(filterConfigs: FilterConfig<T>[]): Filter
       }
     }
     
-    return config
+    return {
+      ...config,
+      fieldAccessor: resolvedFieldAccessor,
+    }
   })
 }
 
@@ -97,11 +107,12 @@ function resolveFilterConfigs<T = any>(filterConfigs: FilterConfig<T>[]): Filter
  * @returns 筛选器相关的状态和方法
  */
 export function useResourceFilter<T = any>(
-  items: Ref<T[]>, 
-  searchQuery: Ref<string>, 
+  items: Ref<T[]>,
+  searchQuery: Ref<string>,
   sortBy: Ref<string>,
   pageId: string,
-  additionalData?: any
+  additionalData?: any,
+  options?: { onFiltersRebuilt?: () => void }
 ) {
   // 从 PageConfigLoader 获取页面配置
   const pageConfig = pageConfigLoader.getPageConfig(pageId)
@@ -113,15 +124,34 @@ export function useResourceFilter<T = any>(
       filteredGames: ref([]),
       extractAllFilters: () => {},
       getFilterData: () => ({ filters: [] }),
-      filterStates: {}
+      filterStates: {},
+      stopLocaleWatch: () => {}
     }
   }
 
   // 获取筛选配置
-  let filterConfigs = pageConfig.filterConfig || []
-  
-  // 解析 filterType 配置，将 filterType 转换为实际的函数
-  filterConfigs = resolveFilterConfigs(filterConfigs)
+  // Phase 12: 显式建立 FilterConfig<T>[] 类型边界，并复制原数组 ——
+  // 避免注入项写回共享页面配置，也避免页面配置的窄类型在下方产生连锁诊断
+  let rawFilterConfigs: FilterConfig<T>[] = [
+    ...(((pageConfig.filterConfig ?? []) as unknown) as FilterConfig<T>[])
+  ]
+
+  // Phase 12: 无条件注入"仅看收藏"筛选器配置引用。
+  // 唯一实现位于 filterLibrary.favoriteStatus 工厂；此处只注入 filterType + params，
+  // 经下方 resolveFilterConfigs → getFilterFunctions 的真实链解析，不得另写第二套。
+  const hasFavoritesFilter = rawFilterConfigs.some((config: FilterConfig<T>) => config.key === 'favorites')
+  if (!hasFavoritesFilter) {
+    const favoritesFilterConfig: FilterConfig<T> = {
+      key: 'favorites',
+      title: i18n.global.t('common.favorites.filterTitle') as string,
+      filterType: 'favoriteStatus',
+      params: { getLabel: () => i18n.global.t('common.favorites.onlyFavorites') as string }
+    }
+    rawFilterConfigs = [favoritesFilterConfig, ...rawFilterConfigs]
+  }
+
+  // 解析 filterType 配置，将 filterType 转换为实际的函数（收窄为 ResolvedFilterConfig）
+  let filterConfigs: ResolvedFilterConfig<T>[] = resolveFilterConfigs(rawFilterConfigs)
   
   // 保护机制：确保"丢失的资源"筛选始终存在
   // 检查是否已经有 missing-resources 筛选器
@@ -129,7 +159,7 @@ export function useResourceFilter<T = any>(
   
   if (!hasMissingResourcesFilter) {
     // 如果没有，创建一个默认的"丢失的资源"筛选配置
-    const missingResourcesFilter: FilterConfig<T> = {
+    const missingResourcesFilter: ResolvedFilterConfig<T> = {
       key: 'missing-resources',
       title: '丢失的资源',
       fieldAccessor: (item: any) => null,
@@ -252,7 +282,7 @@ export function useResourceFilter<T = any>(
    */
   function defaultMatchFn(
     item: T,
-    config: FilterConfig<T>,
+    config: ResolvedFilterConfig<T>,
     selected: string[],
     excluded: string[]
   ): boolean {
@@ -423,19 +453,49 @@ export function useResourceFilter<T = any>(
   // 生成动态方法
   const filterMethods = createFilterMethods()
 
+  // Phase 12: 语言切换规则（七步）——
+  // 1. 仅清除 favorites 的 selected/excluded（旧语言 name 不残留）
+  // 2. 更新注入配置的 title
+  // 3. extractFn 经 params.getLabel() 每次读取当前语言，无需处理
+  // 4. extractAllFilters() 以新语言重建条目
+  // 5. 触发 onFiltersRebuilt 回调（调用方推送新数据给 FilterSidebar）
+  // 6. 其它筛选器的 selected/excluded 一律不动
+  // 7. stop 句柄由调用方在 onBeforeUnmount 显式清理
+  const stopLocaleWatch = watch(
+    () => i18n.global.locale.value,
+    () => {
+      const favState = filterStates['favorites']
+      if (favState) {
+        favState.selected.value = []
+        favState.excluded.value = []
+      }
+      const favConfig = filterConfigs.find((config: FilterConfig<T>) => config.key === 'favorites')
+      if (favConfig) {
+        favConfig.title = i18n.global.t('common.favorites.filterTitle') as string
+      }
+      extractAllFilters()
+      if (options?.onFiltersRebuilt) {
+        try { options.onFiltersRebuilt() } catch (_) { /* 回调异常不影响筛选状态 */ }
+      }
+    }
+  )
+
   return {
     // 计算属性
     filteredItems, // 通用名称，替代 filteredGames
     filteredGames: filteredItems, // 保持向后兼容
-    
+
     // 方法
     extractAllFilters,
     getFilterData,
-    
+
     // 动态生成的筛选方法
     ...filterMethods,
-    
+
     // 暴露筛选状态（用于访问特定筛选器的状态）
-    filterStates
+    filterStates,
+
+    // Phase 12: 语言切换 watcher 的显式清理句柄
+    stopLocaleWatch
   }
 }

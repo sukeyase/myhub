@@ -3,7 +3,7 @@
     <div class="settings-grid">
       <!-- 网站相关设置可以在这里添加 -->
       <div class="empty-state">
-        <div class="empty-icon">🌐</div>
+        <div class="empty-icon"><AppIcon name="website" decorative size="48" /></div>
         <h4>网站设置</h4>
         <p>网站相关的设置选项将在这里显示</p>
       </div>
@@ -12,8 +12,13 @@
 </template>
 
 <script lang="ts">
+import AppIcon from '../common/AppIcon.vue'
+
 export default {
   name: 'WebsiteSettings',
+  components: {
+    AppIcon
+  },
   props: {
     settings: {
       type: Object,

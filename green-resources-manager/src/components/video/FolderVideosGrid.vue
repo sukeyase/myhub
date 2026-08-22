@@ -16,15 +16,15 @@
             >
           </div>
           <div class="folder-video-thumbnail placeholder" v-else>
-            <span>🎬</span>
+            <AppIcon name="video" decorative size="32" />
           </div>
           <div class="video-overlay">
-            <button 
-              class="overlay-action-button play-btn" 
+            <button
+              class="overlay-action-button play-btn"
               @click.stop="handlePlayVideo(video)"
               title="播放视频"
             >
-              ▶️
+              <AppIcon name="play" decorative size="20" />
             </button>
           </div>
         </div>
@@ -37,7 +37,8 @@
               :disabled="video.isGeneratingThumbnail"
               :title="video.thumbnail ? '重新生成缩略图' : '生成缩略图'"
             >
-              {{ video.isGeneratingThumbnail ? '⏳' : '📷' }}
+              <AppIcon v-if="video.isGeneratingThumbnail" name="spinner" decorative size="16" />
+              <AppIcon v-else name="camera" decorative size="16" />
             </button>
           </div>
         </div>
@@ -50,10 +51,12 @@
 </template>
 
 <script lang="ts">
+import AppIcon from '../common/AppIcon.vue'
 import type { FolderVideo } from '../../types/video'
 
 export default {
   name: 'FolderVideosGrid',
+  components: { AppIcon },
   props: {
     videos: {
       type: Array as () => FolderVideo[],

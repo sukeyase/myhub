@@ -1,7 +1,7 @@
 {
   "id": "anime-series",
   "name": "番剧",
-  "icon": "📺",
+  "icon": "icon:anime",
   "description": "可以管理番剧和电视剧",
   "settingsKey": "anime",
   "defaultPageSize": 20,
@@ -18,7 +18,7 @@
     { "id": "addedDate-desc", "label": "按添加时间（降序）", "field": "addedDate", "order": "desc" }
   ],
   "emptyStateConfig": {
-    "icon": "📺",
+    "icon": "icon:anime",
     "title": "你的番剧库是空的",
     "description": "点击\"添加番剧\"按钮来添加你的第一部番剧",
     "buttonText": "添加第一部番剧",
@@ -30,14 +30,14 @@
         "type": "button",
         "label": "添加番剧",
         "action": "showAddDialog",
-        "icon": "➕",
+        "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
         "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
-        "icon": "📥"
+        "icon": "icon:import"
       },
       {
         "type": "search",

@@ -1,8 +1,8 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectFile, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectFile,
 	FormField_SelectGameCover,
 	FormField as FormFieldType,
 	FormField
@@ -14,7 +14,7 @@ import { ResourceField } from './base/ResourceField.ts'
  * 软件类
  */
 export class Software extends BaseResources {
-	
+
 	// 接受的文件扩展名（用于拖拽文件时自动匹配资源类型）
 	static acceptedExtensions = [
 		'.exe',  // 可执行文件
@@ -26,12 +26,12 @@ export class Software extends BaseResources {
 		'.sh',   // Shell 脚本
 		'.zip', '.rar', '.7z', '.tar', '.gz', '.tar.gz', '.bz2', '.tar.bz2', '.xz', '.tar.xz'  // 压缩包
 	]
-	
+
 	resourceType: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		defaultValue: 'software'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('软件名称', false)
@@ -41,22 +41,22 @@ export class Software extends BaseResources {
 		saveable: true,
 		editType: new FormField_Text('软件别名', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('软件简介', false)
 	})
-	
+
 	developer: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('开发商', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('软件标签', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFile('软件文件', [
@@ -64,7 +64,7 @@ export class Software extends BaseResources {
 			{ name: '压缩文件', extensions: ['zip', 'rar', '7z', 'tar', 'gz', 'tar.gz', 'bz2', 'tar.bz2', 'xz', 'tar.xz'] },
 		], true)
 	})
-	
+
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectGameCover('软件封面', false)
@@ -131,7 +131,9 @@ export class Software extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
@@ -143,19 +145,19 @@ export class Software extends BaseResources {
 
 	// 静态配置：右键菜单项
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'launch', icon: '▶️', label: '启动软件' },
-		{ key: 'folder', icon: '📁', label: '打开文件夹' },
-		{ key: 'update-folder-size', icon: '📊', label: '更新文件夹大小' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'remove', icon: '🗑️', label: '删除软件' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'launch', icon: 'icon:play', label: '启动软件' },
+		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'update-folder-size', icon: 'icon:chart', label: '更新文件夹大小' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'remove', icon: 'icon:trash', label: '删除软件' }
 	]
 
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'launch',
-		icon: '▶️',
+		icon: 'icon:play',
 		label: '启动软件',
 		handlerName: 'launchExecutable' // 使用通用的可执行文件启动 handler
 	}
@@ -256,14 +258,14 @@ export class Software extends BaseResources {
 		actions: [
 			{
 				key: 'launch',
-				icon: '▶️',
+				icon: 'icon:play',
 				label: '启动软件',
 				class: 'btn-play',
 				showCondition: {
 					notArchive: true,
 					runningAlternative: {
 						key: 'terminate',
-						icon: '⏹️',
+						icon: 'icon:stop',
 						label: '结束软件',
 						class: 'btn-stop-software'
 					}
@@ -271,19 +273,19 @@ export class Software extends BaseResources {
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除软件',
 				class: 'btn-remove'
 			}

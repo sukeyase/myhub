@@ -9,7 +9,7 @@
       <div class="shop-item" v-for="item in shopItems" :key="item.id">
         <!-- 第一行：icon 和名字 -->
         <div class="item-header">
-          <div class="item-icon">{{ item.icon }}</div>
+          <div class="item-icon"><AppIcon :name="resolveIconKey(item.icon)" decorative size="24" /></div>
           <div class="item-name">{{ item.name }}</div>
         </div>
         <!-- 第二行：描述 -->
@@ -39,6 +39,8 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import AppIcon from '../common/AppIcon.vue'
+import { resolveIconKey } from '../../utils/iconRegistry'
 
 interface ShopItem {
   id: string
@@ -69,7 +71,7 @@ const shopItems = ref<ShopItem[]>([
     name: '美味食物',
     description: '增加食欲 +10',
     price: 50,
-    icon: '🍎',
+    icon: 'apple',
     effect: { appetite: 10 }
   },
   {
@@ -77,7 +79,7 @@ const shopItems = ref<ShopItem[]>([
     name: '精美礼物',
     description: '增加好感度 +5',
     price: 100,
-    icon: '🎁',
+    icon: 'gift',
     effect: { affection: 5 }
   }
 ])

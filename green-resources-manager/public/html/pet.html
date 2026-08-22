@@ -492,9 +492,17 @@
 
   <!-- 输入框容器 -->
   <div id="input-container">
-    <button id="menu-button" title="菜单">☰</button>
+    <button id="menu-button" title="菜单">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="18" x2="20" y2="18" />
+      </svg>
+    </button>
     <input type="text" id="chat-input" placeholder="输入消息..." />
-    <button id="send-button" title="发送">➤</button>
+    <button id="send-button" title="发送">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" />
+      </svg>
+    </button>
   </div>
   
   <!-- 对话框 -->
@@ -916,7 +924,7 @@
       
       const marker = document.createElement('div');
       marker.className = 'debug-click-marker';
-      marker.textContent = '❤️'; // 爱心 emoji
+      marker.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>'; // 爱心图标
       marker.style.left = relativeX + 'px';
       marker.style.top = relativeY + 'px';
       debugOverlay.appendChild(marker);

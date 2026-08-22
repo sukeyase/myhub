@@ -29,6 +29,10 @@
  * - 检查时机：仅应用启动后5秒检查一次（不进行定时检查，用户可手动检查）
  */
 
+// Round 21A：secureHandle 必须位于模块顶层作用域；此前误放在 initAutoUpdater 函数内，
+// 导致 registerIpcHandlers 调用 secureHandle 时 ReferenceError，应用启动即崩溃。
+const { secureHandle } = require('../utils/ipc-gate')
+
 /**
  * 显示更新通知。
  * @param {Object} info - 更新信息对象。
@@ -77,40 +81,25 @@ function showUpdateReadyDialog(info, getMainWindow, dialog, autoUpdater) {
  * @param {boolean} isDev - 是否为开发环境。
  */
 function initAutoUpdater(autoUpdater, getMainWindow, displayBalloon, dialog, isDev) {
-  // 开发环境下给出提示，但仍允许尝试检查更新（用于测试）
+  // 开发环境下给出提示
   if (isDev) {
-    console.warn('[AutoUpdater] 开发环境：自动更新功能可能无法正常工作，但允许尝试检查更新')
+    console.warn('[AutoUpdater] 开发环境：自动更新功能不适用')
   }
 
   // 配置自动更新选项 - 只检查更新，不自动下载
   autoUpdater.autoDownload = false // 禁用自动下载
   autoUpdater.autoInstallOnAppQuit = false // 禁用自动安装
 
-  // 设置更新服务器
-  try {
-    // GitHub 仓库配置常量
-    const GITHUB_OWNER = 'klsdf'
-    const GITHUB_REPO = 'GreenResourcesManager'
-    
-    // 使用正确的 GitHub 配置方式
-    autoUpdater.setFeedURL({
-      provider: 'github',
-      owner: GITHUB_OWNER,
-      repo: GITHUB_REPO
-    })
-    console.log(`[AutoUpdater] 更新服务器已设置为 GitHub: ${GITHUB_OWNER}/${GITHUB_REPO}`)
-  } catch (error) {
-    console.warn('[AutoUpdater] 设置更新服务器失败，使用默认配置:', error.message)
-  }
+  // ============================================================
+  // 私人构建：不连接公开 GitHub release，防止上游覆盖本地修改
+  // ============================================================
+  const appVersion = require('../../package.json').version
+  console.log('[AutoUpdater] 私人构建：跳过公开 GitHub 更新服务器配置')
+  console.log('[AutoUpdater] 私人构建：启动时不自动检查更新')
+  console.log(`[AutoUpdater] 版本: ${appVersion}-private — 更新功能已禁用，请手动管理版本`)
 
-  // 应用启动时立即检查一次更新
-  setTimeout(() => {
-    console.log('[AutoUpdater] 应用启动后自动检查更新...')
-    autoUpdater.checkForUpdatesAndNotify()
-  }, 5000) // 延迟5秒，确保应用完全启动
-
-  // 注意：已取消定时检查，只在应用启动时检查一次
-  // 用户可以通过设置页面手动检查更新
+  // 注意：私人构建不设置 GitHub feed URL，不自动检查更新
+  // 如需恢复上游更新，请参阅 PRIVATE_ROADMAP.md
 
   // 监听更新检查事件
   autoUpdater.on('checking-for-update', () => {
@@ -192,56 +181,16 @@ function initAutoUpdater(autoUpdater, getMainWindow, displayBalloon, dialog, isD
  * @param {Function} getMainWindow - 获取主窗口的函数。
  */
 function registerIpcHandlers(ipcMain, autoUpdater, isDev, getMainWindow) {
-  // 手动检查更新
-  ipcMain.handle('check-for-updates', async () => {
-    try {
-      console.log('[AutoUpdater] 收到手动检查更新请求, isDev:', isDev)
-      
-      // 开发环境下给出警告，但仍允许尝试检查更新
-      if (isDev) {
-        console.warn('[AutoUpdater] 开发环境：尝试检查更新（可能无法正常工作）')
-      }
-      
-      console.log('[AutoUpdater] 调用 autoUpdater.checkForUpdates()...')
-      // 不返回 autoUpdater.checkForUpdates() 的结果，因为它包含无法序列化的对象
-      // 而是通过事件监听器来处理更新检查结果
-      const checkResult = await autoUpdater.checkForUpdates()
-      console.log('[AutoUpdater] checkForUpdates() 调用完成，结果:', checkResult ? '有返回值' : 'null')
-      
-      // 注意：checkForUpdates() 返回一个 Promise，可能返回 null（如果已在检查中）
-      // 或者返回 UpdateCheckResult 对象（包含 updateInfo）
-      // 事件将通过 autoUpdater 的事件系统异步触发
-      return { success: true, message: '更新检查已启动，请等待结果' }
-    } catch (error) {
-      console.error('[AutoUpdater] 检查更新异常:', error)
-      if (getMainWindow) {
-        const mainWindow = getMainWindow()
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          // 发送错误事件
-          mainWindow.webContents.send('update-error', {
-            message: error.message || '检查更新时发生错误',
-            code: error.code || 'UNKNOWN'
-          })
-        }
-      }
-      // 如果调用本身失败，立即返回错误
-      return { success: false, error: error.message || '检查更新时发生错误' }
-    }
+  // 手动检查更新（私人构建已禁用）
+  secureHandle(ipcMain, 'check-for-updates', async () => {
+    console.log('[AutoUpdater] 收到手动检查更新请求 — 私人构建已禁用自动更新')
+    return { success: false, error: '私人构建不支持自动更新。请手动管理版本。' }
   })
 
-  // 立即重启并安装更新
-  ipcMain.handle('quit-and-install', async () => {
-    try {
-      if (!isDev) {
-        autoUpdater.quitAndInstall()
-        return { success: true }
-      } else {
-        return { success: false, error: '开发环境不支持自动更新' }
-      }
-    } catch (error) {
-      console.error('安装更新失败:', error)
-      return { success: false, error: error.message }
-    }
+  // 立即重启并安装更新（私人构建已禁用）
+  secureHandle(ipcMain, 'quit-and-install', async () => {
+    console.log('[AutoUpdater] 收到安装更新请求 — 私人构建已禁用自动更新')
+    return { success: false, error: '私人构建不支持自动更新。' }
   })
 }
 

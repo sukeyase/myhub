@@ -1,8 +1,16 @@
 {
+  "showNavigation": "ナビゲーションを表示",
+  "collapseNavigation": "ナビゲーションを隠す",
   "home": "ホーム",
   "recent": "最近",
   "collections": "コレクション",
   "search": "検索",
   "settings": "設定",
-  "help": "ヘルプ"
+  "help": "ヘルプ",
+  "sections": {
+    "resources": "リソース",
+    "management": "管理",
+    "system": "システム"
+  },
+  "batchImport": "一括インポート"
 }

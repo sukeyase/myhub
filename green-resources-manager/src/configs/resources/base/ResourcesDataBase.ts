@@ -9,17 +9,17 @@ export interface ResourceDisplayTexts {
 	 * 从未访问的默认文本（当没有访问记录时显示）
 	 */
 	neverAccessed: string
-	
+
 	/**
 	 * 刚刚访问的文本（1分钟内）
 	 */
 	justAccessed: string
-	
+
 	/**
 	 * 访问动作的文本（用于"X分钟前访问"等）
 	 */
 	accessAction: string
-	
+
 	/**
 	 * 昨天访问的文本
 	 */
@@ -32,7 +32,7 @@ export interface ResourceDisplayTexts {
  * 子类必须实现或重写这些抽象属性
  */
 export abstract class BaseResources {
-	
+
 	/**
 	 * 静态方法：获取显示文本配置
 	 * 子类可以覆盖此方法来自定义显示文本
@@ -95,51 +95,66 @@ export abstract class BaseResources {
 	id: ResourceField<string> = new ResourceField<string>({
 		saveable: true
 	})
-	
+
 	/**
 	 * 是否存在文件
 	 */
 	fileExists: ResourceField<boolean> = new ResourceField<boolean>({
 		saveable: false
 	})
-	
+
 	/**
 	 * 添加日期
 	 */
 	addedDate: ResourceField<string> = new ResourceField<string>({
 		saveable: true
 	})
-	
+
 	/**
 	 * 评分
 	 */
 	rating: ResourceField<number> = new ResourceField<number>({
 		saveable: true
 	})
-	
+
 	/**
 	 * 评论
 	 */
 	comment: ResourceField<string> = new ResourceField<string>({
 		saveable: true
 	})
-	
+
 	/**
 	 * 是否为收藏
 	 */
 	isFavorite: ResourceField<boolean> = new ResourceField<boolean>({
 		saveable: true
 	})
-	
+
 
 	/**
 	 * 是否为压缩包文件
 	 */
 	isArchive: ResourceField<boolean> = new ResourceField<boolean>({
-		saveable: false
+			saveable: false
+		})
+
+	storageBinding: ResourceField<any> = new ResourceField<any>({
+		saveable: true,
+		defaultValue: null
 	})
-	
-	
+
+	/**
+	 * 父文件夹 ID。
+	 * 无 editType — 不出现在普通资源编辑表单中。
+	 * 缺失 / null / 空字符串 / 非字符串归一为 null。
+	 */
+	parentFolderId: ResourceField<string | null> = new ResourceField<string | null>({
+		saveable: true,
+		defaultValue: null
+	})
+
+
 
     //子类必须实现的字段
 	abstract tags: ResourceField<string[]> // 资源标签
@@ -218,7 +233,7 @@ export abstract class BaseResources {
 			const valueType = isArray ? 'array' : 'object'
 			const constructorName = value.constructor?.name
 			const hasProxyIndicator = constructorName !== (isArray ? 'Array' : 'Object')
-			
+
 			// if (hasProxyIndicator || valueType === 'array') {
 			// 	console.log(`[BaseResources.extractPrimitiveValue] 检测到 ${valueType}，constructor: ${constructorName}，尝试序列化检查:`, {
 			// 		canStringify: (() => {
@@ -245,7 +260,7 @@ export abstract class BaseResources {
 	static getSaveableData(instance: BaseResources): any {
 		const saveableData: any = {}
 		console.log(`[BaseResources.getSaveableData] 开始提取，instance 类型:`, instance?.constructor?.name)
-		
+
 		for (const key in instance) {
 			const field = (instance as any)[key]
 			if (field instanceof ResourceField && field.saveable) {
@@ -254,7 +269,7 @@ export abstract class BaseResources {
 				// 使用 extractPrimitiveValue 确保保存的是原始值
 				const extracted = BaseResources.extractPrimitiveValue(valueToSave)
 				saveableData[key] = extracted
-				
+
 				// 记录关键字段的类型信息
 				if (key === 'id' || key === 'resourceType' || key === 'tags' || key === 'developers') {
 					console.log(`[BaseResources.getSaveableData] 字段 ${key}:`, {
@@ -266,7 +281,7 @@ export abstract class BaseResources {
 				}
 			}
 		}
-		
+
 		console.log(`[BaseResources.getSaveableData] 提取完成，返回对象 keys:`, Object.keys(saveableData))
 		return saveableData
 	}
@@ -282,12 +297,12 @@ export abstract class BaseResources {
 		jsonData: any
 	): T {
 		const instance = new this()
-		
+
 		console.log('[BaseResources.fromJSON] 开始解析:', {
 			jsonData,
 			jsonDataKeys: Object.keys(jsonData || {})
 		})
-		
+
 		// 遍历实例的所有属性，将 JSON 数据赋值给 ResourceField.value
 		for (const key in instance) {
 			const field = (instance as any)[key]
@@ -295,8 +310,14 @@ export abstract class BaseResources {
 				// 如果 JSON 数据中有这个字段，赋值给 ResourceField.value
 				if (jsonData[key] !== undefined && jsonData[key] !== null) {
 					// 使用 extractPrimitiveValue 确保提取的是原始值
-					const value = BaseResources.extractPrimitiveValue(jsonData[key])
-					
+					let value = BaseResources.extractPrimitiveValue(jsonData[key])
+					// parentFolderId 归一化：空字符串、非字符串 → null
+					if (key === 'parentFolderId') {
+						if (typeof value !== 'string' || value.trim() === '') {
+							value = null
+						}
+					}
+
 					// console.log('[BaseResources.fromJSON] 处理字段:', {
 					// 	key,
 					// 	originalValue: jsonData[key],
@@ -305,9 +326,9 @@ export abstract class BaseResources {
 					// 	isObject: typeof value === 'object' && value !== null,
 					// 	isArray: Array.isArray(value)
 					// })
-					
+
 					field.value = value
-					
+
 					// console.log('[BaseResources.fromJSON] 赋值完成:', {
 					// 	key,
 					// 	finalValue: field.value,
@@ -316,8 +337,8 @@ export abstract class BaseResources {
 				}
 			}
 		}
-		
+
 		return instance
 	}
 }
-  
+

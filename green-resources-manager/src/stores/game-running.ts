@@ -64,10 +64,16 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     return initialPlayTime + sessionDuration // 总时长 = 初始时长 + 本次会话时长
   }
 
-  function removeRunningGame(gameId: string): number | null {
+  function removeRunningGame(gameId: string, expectedStartTime?: number): number | null {
     const runtimeInfo = runningGames.value.get(gameId)
     if (!runtimeInfo) {
       console.warn(`⚠️ 未找到游戏运行信息: ${gameId}`)
+      return null
+    }
+
+    // 晚到异步检查守卫：仅当期望的会话 startTime 与当前登记一致时才移除，
+    // 防止旧会话的异步进程检查结果误删已重新启动的同 ID 新会话。
+    if (expectedStartTime !== undefined && runtimeInfo.startTime !== expectedStartTime) {
       return null
     }
 
@@ -75,6 +81,23 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     runningGames.value.delete(gameId)
     console.log(`✅ 移除运行游戏: ${gameId}, 会话时长: ${sessionDuration}秒`)
     
+    return sessionDuration
+  }
+
+  // 一次性消费运行会话（生产完成信号唯一副作用门槛）：
+  // 仅当当前登记会话的 pid 与期望 pid 一致时才移除并返回会话时长（秒）；
+  // 找不到会话、pid 不匹配（旧进程事件 / 已重启的新会话）或已消费的重复事件一律返回 null。
+  function consumeRunningGame(gameId: string, expectedPid: number | null): number | null {
+    const runtimeInfo = runningGames.value.get(gameId)
+    if (!runtimeInfo) {
+      return null
+    }
+    if (expectedPid === null || runtimeInfo.pid !== expectedPid) {
+      return null
+    }
+    const sessionDuration = Math.floor((Date.now() - runtimeInfo.startTime) / 1000)
+    runningGames.value.delete(gameId)
+    console.log(`✅ 消费运行会话: ${gameId}, 会话时长: ${sessionDuration}秒`)
     return sessionDuration
   }
 
@@ -175,6 +198,7 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     // Actions
     addRunningGame,
     removeRunningGame,
+    consumeRunningGame,
     isGameRunning,
     getRunningGame,
     getRunningGamesMap,

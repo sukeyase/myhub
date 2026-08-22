@@ -3,7 +3,7 @@
     <div id="menu-header" class="menu-header">
       <div id="menu-title" class="menu-title">桌宠菜单</div>
       <div class="menu-coins" v-if="coins !== undefined">
-        <span class="coins-icon">🪙</span>
+        <span class="coins-icon"></span>
         <span class="coins-value">{{ coins }}</span>
       </div>
     </div>
@@ -17,7 +17,7 @@
           :class="{ active: currentTab === tab.id }"
           @click="currentTab = tab.id"
         >
-          <span class="sidebar-icon">{{ tab.icon }}</span>
+          <span class="sidebar-icon"><AppIcon :name="resolveIconKey(tab.icon)" decorative size="20" /></span>
           <span class="sidebar-label">{{ tab.label }}</span>
         </button>
       </div>
@@ -64,6 +64,8 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import AppIcon from '../common/AppIcon.vue'
+import { resolveIconKey } from '../../utils/iconRegistry'
 import PetMenuStatus from './PetMenuStatus.vue'
 import PetMenuAffection from './PetMenuAffection.vue'
 import PetMenuShop from './PetMenuShop.vue'
@@ -100,12 +102,12 @@ const emit = defineEmits<{
 const currentTab = ref<'status' | 'affection' | 'shop' | 'inventory' | 'earnings' | 'rules'>('status')
 
 const tabs = [
-  { id: 'status' as const, label: '状态', icon: '📊' },
-  { id: 'affection' as const, label: '好感度', icon: '💕' },
-  { id: 'shop' as const, label: '商店', icon: '🛒' },
-  { id: 'inventory' as const, label: '仓库', icon: '📦' },
-  { id: 'earnings' as const, label: '收益', icon: '💰' },
-  { id: 'rules' as const, label: '玩法', icon: '📖' }
+  { id: 'status' as const, label: '状态', icon: 'chart' },
+  { id: 'affection' as const, label: '好感度', icon: 'favorites' },
+  { id: 'shop' as const, label: '商店', icon: 'shopping-cart' },
+  { id: 'inventory' as const, label: '仓库', icon: 'other' },
+  { id: 'earnings' as const, label: '收益', icon: 'coins' },
+  { id: 'rules' as const, label: '玩法', icon: 'novel' }
 ]
 
 function handleBuy(item: any) {

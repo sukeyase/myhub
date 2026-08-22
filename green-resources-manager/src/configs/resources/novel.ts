@@ -1,27 +1,28 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
 	FormField_Number,
-	FormField_SelectFile, 
+	FormField_SelectFile,
 	FormField_SelectGameCover,
 	FormField as FormFieldType,
 	FormField
 } from './base/FormField.ts'
 import { BaseResources } from './base/ResourcesDataBase.ts'
 import { ResourceField } from './base/ResourceField.ts'
+import { NOVEL_IMPORT_EXTENSIONS } from '../../constants/novelExtensions'
+
+/** 导入文件选择器扩展名（无点号，与 NOVEL_IMPORT_EXTENSIONS 同源） */
+const NOVEL_IMPORT_FILTER_EXTENSIONS = NOVEL_IMPORT_EXTENSIONS.map((ext) => ext.slice(1))
 
 /**
  * 小说类
  */
 export class Novel extends BaseResources {
-	
-	// 接受的文件扩展名
-	static acceptedExtensions = [
-		'.txt', '.epub', '.pdf', '.mobi', '.azw', '.azw3',  // 电子书格式
-		'.doc', '.docx', '.rtf', '.md'  // 文档格式
-	]
-	
+
+	// 接受的文件扩展名（与 constants/novelExtensions 单一来源一致，v7 §十二）
+	static acceptedExtensions = [...NOVEL_IMPORT_EXTENSIONS]
+
 	resourceType: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		defaultValue: 'novel'
@@ -31,39 +32,39 @@ export class Novel extends BaseResources {
 		saveable: true,
 		editType: new FormField_Text('小说名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('小说简介', false)
 	})
-	
+
 	author: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('作者', false)
 	})
-	
+
 	genre: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('类型', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('小说标签', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFile('小说文件', [
-			{ name: '小说文件', extensions: ['txt', 'epub', 'mobi', 'pdf'] },
+			{ name: '小说文件', extensions: NOVEL_IMPORT_FILTER_EXTENSIONS },
 		], true)
 	})
-	
+
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectGameCover('封面图片', false)
 	})
-	
+
 	publishYear: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('出版年份', false)
@@ -72,6 +73,100 @@ export class Novel extends BaseResources {
 	visitedSessions: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		defaultValue: []
+	})
+
+	// ========== 第 20 阶段：阅读状态字段（8 项） ==========
+
+	/** 阅读进度 0-100（百分比） */
+	readProgress: ResourceField<number> = new ResourceField<number>({
+		saveable: true,
+		defaultValue: 0
+	})
+
+	/** 当前页 */
+	currentPage: ResourceField<number> = new ResourceField<number>({
+		saveable: true,
+		defaultValue: 0
+	})
+
+	/** 当前章节 */
+	currentChapter: ResourceField<number> = new ResourceField<number>({
+		saveable: true,
+		defaultValue: 0
+	})
+
+	/** 累计阅读时间（秒） */
+	readTime: ResourceField<number> = new ResourceField<number>({
+		saveable: true,
+		defaultValue: 0
+	})
+
+	/** 总字数 */
+	totalWords: ResourceField<number> = new ResourceField<number>({
+		saveable: true,
+		defaultValue: 0
+	})
+
+	/** 总字符数（code points） */
+	totalChars: ResourceField<number> = new ResourceField<number>({
+		saveable: true,
+		defaultValue: 0
+	})
+
+	/** 阅读编码（Round 1 支持值或 auto） */
+	encoding: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		defaultValue: 'auto'
+	})
+
+	/** 文本文件指纹（{size, mtimeMs} 或 null） */
+	textFileFingerprint: ResourceField<{ size: number; mtimeMs: number } | null> = new ResourceField<{ size: number; mtimeMs: number } | null>({
+		saveable: true,
+		defaultValue: null
+	})
+
+	// ========== 第 20 阶段：书籍元数据字段（7 项，可编辑） ==========
+
+	/** 出版社 */
+	publisher: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_Text('出版社', false)
+	})
+
+	/** 丛书 */
+	series: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_Text('丛书', false)
+	})
+
+	/** 译者 */
+	translator: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_Text('译者', false)
+	})
+
+	/** 出版日期 */
+	publishDate: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_Text('出版日期', false)
+	})
+
+	/** ISBN */
+	isbn: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_Text('ISBN', false)
+	})
+
+	/** 语言 */
+	language: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_Text('语言', false)
+	})
+
+	/** 卷号 */
+	volume: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		editType: new FormField_Text('卷号', false)
 	})
 
 	get lastRead(): string | null {
@@ -104,7 +199,26 @@ export class Novel extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
+			// 第 20 阶段：阅读状态字段（saveable，但无 editType 不进表单）
+			readProgress: this.readProgress.value ?? 0,
+			currentPage: this.currentPage.value ?? 0,
+			currentChapter: this.currentChapter.value ?? 0,
+			readTime: this.readTime.value ?? 0,
+			totalWords: this.totalWords.value ?? 0,
+			totalChars: this.totalChars.value ?? 0,
+			encoding: this.encoding.value ?? 'auto',
+			textFileFingerprint: this.textFileFingerprint.value ?? null,
+			// 第 20 阶段：书籍元数据字段
+			publisher: this.publisher.value || '',
+			series: this.series.value || '',
+			translator: this.translator.value || '',
+			publishDate: this.publishDate.value || '',
+			isbn: this.isbn.value || '',
+			language: this.language.value || '',
+			volume: this.volume.value || '',
 		}
 	}
 
@@ -116,18 +230,18 @@ export class Novel extends BaseResources {
 
 	// 静态配置：右键菜单项
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'read', icon: '📖', label: '开始阅读' },
-		{ key: 'read-v2', icon: '📚', label: 'EPUB阅读器V2' },
-		{ key: 'folder', icon: '📁', label: '打开文件夹' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'remove', icon: '🗑️', label: '删除小说' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'read', icon: 'icon:novel', label: '开始阅读' },
+		{ key: 'read-v2', icon: 'icon:novel', label: 'EPUB阅读器V2' },
+		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'remove', icon: 'icon:trash', label: '删除小说' }
 	]
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'read',
-		icon: '📖',
+		icon: 'icon:novel',
 		label: '开始阅读',
 		handlerName: 'openNovelReader' // 组件中对应的方法名
 	}
@@ -201,6 +315,42 @@ export class Novel extends BaseResources {
 				label: '类型',
 				formatter: undefined
 			},
+			// 第 20 阶段：书籍元数据字段（DetailPanel 只渲染有值字段，空值自动隐藏）
+			{
+				field: 'publisher',
+				label: '出版社',
+				formatter: undefined
+			},
+			{
+				field: 'series',
+				label: '丛书',
+				formatter: undefined
+			},
+			{
+				field: 'translator',
+				label: '译者',
+				formatter: undefined
+			},
+			{
+				field: 'publishDate',
+				label: '出版日期',
+				formatter: undefined
+			},
+			{
+				field: 'isbn',
+				label: 'ISBN',
+				formatter: undefined
+			},
+			{
+				field: 'language',
+				label: '语言',
+				formatter: undefined
+			},
+			{
+				field: 'volume',
+				label: '卷号',
+				formatter: undefined
+			},
 			{
 				field: 'publishYear',
 				label: '出版年份',
@@ -241,25 +391,25 @@ export class Novel extends BaseResources {
 		actions: [
 			{
 				key: 'read',
-				icon: '📖',
+				icon: 'icon:novel',
 				label: '开始阅读',
 				class: 'btn-play'
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'remove',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除小说',
 				class: 'btn-remove'
 			}

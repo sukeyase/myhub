@@ -117,7 +117,7 @@
         </label>
         <div class="setting-control">
           <button class="btn-open-screenshot-folder" @click="openScreenshotFolder">
-            <span class="btn-icon">📸</span>
+            <span class="btn-icon"><AppIcon name="camera" decorative size="16" /></span>
             打开文件夹
           </button>
         </div>
@@ -127,6 +127,7 @@
 </template>
 
 <script lang="ts">
+import AppIcon from '../common/AppIcon.vue'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService.ts'
 import SettingToggle from './SettingToggle.vue'
@@ -142,7 +143,8 @@ export default {
     SettingSelect,
     SettingSlider,
     SettingFilePicker,
-    FunShortcutInput
+    FunShortcutInput,
+    AppIcon
   },
   props: {
     settings: {

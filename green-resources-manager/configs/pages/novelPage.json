@@ -1,7 +1,7 @@
 {
   "id": "novels",
   "name": "小说",
-  "icon": "📚",
+  "icon": "icon:novel",
   "description": "可以管理小说文件，支持 TXT、EPUB、PDF 等格式",
   "settingsKey": "novel",
   "defaultPageSize": 8,
@@ -23,7 +23,7 @@
     { "id": "lastRead-desc", "label": "按最后阅读（降序）", "field": "lastRead", "order": "desc" }
   ],
   "emptyStateConfig": {
-    "icon": "📚",
+    "icon": "icon:novel",
     "title": "你的小说库是空的",
     "description": "点击\"添加小说\"按钮来添加你的第一本小说",
     "buttonText": "添加第一本小说",
@@ -35,14 +35,14 @@
         "type": "button",
         "label": "添加小说",
         "action": "showAddDialog",
-        "icon": "➕",
+        "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
         "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
-        "icon": "📥"
+        "icon": "icon:import"
       },
       {
         "type": "search",

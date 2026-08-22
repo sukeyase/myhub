@@ -1,9 +1,42 @@
 <template>
   <div class="generic-resource-view">
-    <BaseView 
-      ref="baseView" 
-      :items="items" 
-      :filtered-items="filteredItems" 
+    <!-- Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区；窄窗覆盖弹出/隐藏） -->
+    <AdaptiveWorkspaceShell
+      class="generic-resource-workspace"
+      :left-open="workspaceLeftOpen"
+      :right-open="workspaceRightOpen"
+      left-label="筛选"
+      right-label="资源详情"
+      @update:left-open="setWorkspaceLeftOpen"
+      @update:right-open="onRightPanelToggle"
+    >
+      <template #header>
+        <AppPageHeader
+          :title="pageHeaderTitle"
+          :description="pageHeaderDescription"
+          :icon="pageHeaderIcon"
+        />
+      </template>
+
+      <!-- 左辅助区：筛选器（个人收藏柜风格的筛选架） -->
+      <template #left>
+        <FilterSidebar
+          :filters="pageFilterData.filters"
+          :is-loading="pageFilterLoading"
+          @filter-select="dispatchFilterSelect"
+          @filter-exclude="dispatchFilterExclude"
+          @filter-clear="dispatchFilterClear"
+        />
+      </template>
+
+      <!-- 主内容区：个人媒体库页框 + 资源画廊网格 -->
+      <template #main>
+        <LibraryPageFrame>
+          <BaseView
+      ref="baseView"
+      :items="items"
+      :filtered-items="filteredItems"
+      :empty-state-kind="emptyStateKind"
       :empty-state-config="emptyStateConfig"
       :toolbar-config="toolbarConfig" 
       :context-menu-items="contextMenuItems"
@@ -13,9 +46,12 @@
       :scale="scale" 
       :show-layout-control="true"
       :is-multi-select-mode="isMultiSelectMode"
+      :has-visible-content="paginatedItems.length > 0 || folders.length > 0"
+      :folders="folders"
       @update:scale="updateScale"
       @empty-state-action="handleEmptyStateAction" 
-      @add-item="showAddDialogHandler" 
+      @add-item="showAddDialogHandler"
+      @add-folder="openAddFolderDialog"
       @button-click="handleButtonClick"
       @sort-changed="handleSortChanged"
       @search-query-changed="handleSearchQueryChanged" 
@@ -36,7 +72,7 @@
     >
       <!-- 使用 FunGrid 组件进行布局 -->
       <FunGrid
-        v-if="paginatedItems.length > 0"
+        v-if="viewMode === 'grid' && (paginatedItems.length > 0 || folders.length > 0)"
         mode="auto-fill"
         :scale="scale"
         :baseWidth="displayLayoutBaseWidth"
@@ -59,51 +95,188 @@
           :is-running="isResourceRunning(item)"
           :is-multi-select-mode="isMultiSelectMode"
           :is-selected="isItemSelected(item)"
+          :tags-clickable="true"
           @click="() => (this as any).showDetail(item)"
           @contextmenu.prevent="handleContextMenu($event, item)"
           @action="handleResourceAction"
           @toggle-select="() => toggleSelectItem(item)"
+          @tag-click="handleTagClick"
+        />
+        <!-- 文件夹卡片 + 原位展开区（第8阶段 + 第10阶段）
+             Phase 12: "仅看收藏"激活时整体隐藏分类文件夹卡（容器不可收藏） -->
+        <template v-if="!favoritesFilterActive">
+        <template v-for="folder in folders" :key="'folder-group-' + folder.id">
+          <ExpandableResourceFolderCard
+            :folder="folder"
+            :child-count="folderChildCounts[folder.id] || 0"
+            :scale="scale"
+            :is-expanded="expandedFolderId === folder.id"
+            @click="handleFolderClick(folder)"
+            @contextmenu="handleFolderCardContextMenu"
+          />
+          <!-- Phase 15: nested tree children -->
+          <FolderTreeChildren
+            v-if="folderTree.isExpanded(folder.id)"
+            :page-id="currentPageId"
+            :parent-folder-id="folder.id"
+            :expanded-ids="folderTree.expandedIds.value"
+            :node-states="folderTree.nodeStates"
+            :children-cache="folderTree.childrenCache.value"
+            @toggle="(fid: string) => handleFolderRecToggle(fid)"
+            @resource-click="(r: any) => handleResourceAction(r)"
+          >
+            <template #resource-card="{ resource }">
+              <MediaCard
+                :item="resource"
+                :scale="scale"
+                :is-electron-environment="isElectronEnvironment"
+                :is-multi-select-mode="isMultiSelectMode"
+                :file-exists="getFileExists"
+                :is-running="isResourceRunning"
+                :is-selected="isItemSelected"
+                @click="(item: any) => showDetail(item)"
+                @contextmenu="(event: MouseEvent, item: any) => handleContextMenu(event, item)"
+                @toggle-select="(item: any) => toggleSelectItem(item)"
+              />
+            </template>
+            <!-- Phase 19 Round 2 v3: 嵌套文件夹推荐扩展点（递归 slot） -->
+            <template #recommendation="{ folderId: nestedFid }">
+              <RecommendationSection
+                v-if="!isFolderWindow && activeRecommendationFolderId === nestedFid && folderRecommendations && folderRecommendations.state"
+                :hits="folderRecommendations.state.hits"
+                :loading="folderRecommendations.state.loading"
+                :disabled="folderRecommendations.state.disabled"
+                :error="folderRecommendations.state.error"
+                :error-code="folderRecommendations.state.errorCode"
+                :limit="4"
+                :feedback-enabled="true"
+                @refresh="folderRecommendations.refresh()"
+                @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
+                @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
+                @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
+              />
+            </template>
+          </FolderTreeChildren>
+          <!-- Phase 19 Round 2 v3：顶层文件夹展开推荐 -->
+          <RecommendationSection
+            v-if="!isFolderWindow && activeRecommendationFolderId === folder.id && folderRecommendations && folderRecommendations.state"
+            :hits="folderRecommendations.state.hits"
+            :loading="folderRecommendations.state.loading"
+            :disabled="folderRecommendations.state.disabled"
+            :error="folderRecommendations.state.error"
+            :error-code="folderRecommendations.state.errorCode"
+            :limit="4"
+            :feedback-enabled="true"
+            @refresh="folderRecommendations.refresh()"
+            @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
+            @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
+            @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
+          />
+        </template>
+        </template>
+      </FunGrid>
+      <!-- Phase 16: Groups mode -->
+      <FunGrid
+        v-if="viewMode === 'groups' && (mg.groups.value.length > 0 || mg.ungrouped.value.length > 0)"
+        mode="auto-fill"
+        :scale="scale"
+        :baseWidth="displayLayoutBaseWidth"
+        :minScaledWidth="displayLayoutMinWidth"
+        :maxScaledWidth="displayLayoutMaxWidth"
+        gap="20px"
+        padding="10px 20px"
+        :singleColumnOnMobile="true"
+      >
+        <MediaGroupCard
+          v-for="group in mg.groups.value"
+          :key="'g-' + group.id"
+          :group="group"
+          @click="(g: MediaGroupData) => { selectedGroup = g; showGroupDetailPanel = true }"
+          @contextmenu.prevent="(e: MouseEvent, g: MediaGroupData) => handleGroupContextMenu(e, g)"
+        />
+        <!-- Ungrouped resources in groups mode -->
+        <MediaCard
+          v-for="item in mgUngroupedItems"
+          :key="'u-' + (item.id?.value || item.id)"
+          :item="item"
+          :type="(resourceType || 'game').toLowerCase()"
+          :is-electron-environment="isElectronEnvironment"
+          :file-exists="true"
+          :scale="scale"
+          :is-running="false"
+          :is-multi-select-mode="false"
+          :is-selected="false"
+          @click="(item: any) => showDetail(item)"
         />
       </FunGrid>
-      <div v-else class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
+      <div v-else-if="viewMode === 'groups'" class="empty-grid">{{ $t('mediaGroups.noCandidates') }}</div>
+      <div v-else-if="viewMode === 'grid'" class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
+      <!-- Phase 16: toolbar view mode toggle button (rendered via toolbarConfig.buttons) -->
     </div>
-    </BaseView>
-    
-    <!-- 详情面板 -->
-    <DetailPanel
-      :visible="showDetailDialog && !!selectedItem"
-      :item="selectedItem"
-      :type="detailPanelType"
-      :is-running="selectedItem ? isResourceRunning(selectedItem) : false"
-      :on-update-resource="updateResource"
-      @close="closeDetail"
-      @action="handleDetailAction"
-    >
-      <!-- 图片/漫画预览（Image/Manga 类型） -->
-      <template #extra>
-        <AlbumPagesGrid
-          v-if="shouldShowPreview"
-          :pages="detailPages"
-          :currentPage="detailCurrentPage"
-          :pageSize="detailPageSize"
-          :totalPages="detailTotalPages"
-          :resolveImage="resolveImage"
-          :handleImageError="handleImageError"
-          @page-click="handleDetailPageClick"
-          @page-change="handleDetailPageChange"
-        />
-        <!-- 番剧/文件夹视频列表（Anime 类型，用于替换视频页） -->
-        <FolderVideosGrid
-          v-else-if="isAnimeWithFolderVideos"
-          :videos="selectedItem?.folderVideos || []"
-          :get-thumbnail-url="getThumbnailUrlForFolderVideo"
-          :handle-thumbnail-error="handleFolderVideoThumbnailError"
-          @play-video="playFolderVideo"
-          @generate-thumbnail="generateFolderVideoThumbnail"
-        />
+          </BaseView>
+        </LibraryPageFrame>
       </template>
-    </DetailPanel>
-    
+
+      <!-- Round 5B-Fix 2：右侧资源详情真正接入工作区右侧面板（#right slot）。
+           开启详情 → 打开右侧面板；关闭右侧面板（toggle/Escape/遮罩）→ 关闭详情。
+           800px 以下由 AdaptiveWorkspaceShell 作为 overlay 弹出，无横向滚动。 -->
+      <template #right>
+        <DetailPanel
+          v-if="showDetailDialog && selectedItem"
+          :visible="true"
+          :item="selectedItem"
+          :type="detailPanelType"
+          :is-running="selectedItem ? isResourceRunning(selectedItem) : false"
+          :on-update-resource="updateResource"
+          :on-toggle-favorite="handleToggleFavorite"
+          @close="closeDetail"
+          @action="handleDetailAction"
+          @tag-click="handleTagClick"
+        >
+          <!-- 图片/漫画预览（Image/Manga 类型） -->
+          <template #extra>
+            <AlbumPagesGrid
+              v-if="shouldShowPreview"
+              :pages="detailPages"
+              :currentPage="detailCurrentPage"
+              :pageSize="detailPageSize"
+              :totalPages="detailTotalPages"
+              :resolveImage="resolveImage"
+              :handleImageError="handleImageError"
+              @page-click="handleDetailPageClick"
+              @page-change="handleDetailPageChange"
+            />
+            <!-- 番剧/文件夹视频列表（Anime 类型，用于替换视频页） -->
+            <FolderVideosGrid
+              v-else-if="isAnimeWithFolderVideos"
+              :videos="selectedItem?.folderVideos || []"
+              :get-thumbnail-url="getThumbnailUrlForFolderVideo"
+              :handle-thumbnail-error="handleFolderVideoThumbnailError"
+              @play-video="playFolderVideo"
+              @generate-thumbnail="generateFolderVideoThumbnail"
+            />
+            <!-- Phase 19 Round 2: 资源详情推荐（设计报告 §2）
+                 Round 5B-Fix 5：文件夹独立窗口绝不渲染详情推荐（!isFolderWindow 守卫） -->
+            <RecommendationSection
+              v-if="!isFolderWindow && detailRecommendations && detailRecommendations.state"
+              :hits="detailRecommendations.state.hits"
+              :loading="detailRecommendations.state.loading"
+              :disabled="detailRecommendations.state.disabled"
+              :error="detailRecommendations.state.error"
+              :error-code="detailRecommendations.state.errorCode"
+              :limit="4"
+              :feedback-enabled="true"
+              @refresh="detailRecommendations.refresh()"
+              @dismiss="setFeedbackSource('detail'); handleRecDismiss($event)"
+              @reduce-tag="setFeedbackSource('detail'); handleRecReduceTag($event)"
+              @clear-feedback="setFeedbackSource('detail'); handleRecClearFeedback()"
+            />
+          </template>
+        </DetailPanel>
+        <div v-else class="grv-right-panel-empty">{{ $t('common.detail.rightEmptyHint') }}</div>
+      </template>
+    </AdaptiveWorkspaceShell>
+
     <!-- 添加资源对话框 -->
     <ResourcesEditDialog
       :visible="showAddDialog"
@@ -164,8 +337,8 @@
             <p class="reader-author">{{ getNovelAuthor(currentReadingNovel) }}</p>
           </div>
           <div class="reader-controls">
-            <button class="btn-close-reader" @click="closeNovelReader" title="关闭阅读器">
-              <span class="btn-icon">✕</span>
+            <button class="btn-close-reader" @click="closeNovelReader" title="关闭阅读器" aria-label="关闭阅读器">
+              <span class="btn-icon"><AppIcon name="close" decorative size="14" /></span>
             </button>
           </div>
         </div>
@@ -177,13 +350,12 @@
             :initial-page="getNovelCurrentPage(currentReadingNovel) || 1"
             @page-changed="handlePdfPageChanged"
           />
-          <!-- TXT 文件使用文本阅读器 -->
+          <!-- 文本格式（统一扩展名契约 TEXT_READER_EXTENSIONS）使用新版分块阅读器 -->
           <TextReader
-            v-else-if="getNovelFileType(currentReadingNovel) === 'txt'"
-            :file-path="getNovelFilePath(currentReadingNovel)"
-            :initial-page="getNovelCurrentPage(currentReadingNovel) || 1"
-            @page-changed="handleTextPageChanged"
-            @progress-changed="handleTextProgressChanged"
+            v-else-if="getNovelFileType(currentReadingNovel) === 'text' && novelReaderResourceRef"
+            :resource-ref="novelReaderResourceRef"
+            :title="getNovelName(currentReadingNovel)"
+            @close="closeNovelReader"
           />
         </div>
       </div>
@@ -197,8 +369,8 @@
             <h3>{{ getNovelNameByPath(ebookReaderV2FilePath) }}</h3>
           </div>
           <div class="reader-controls">
-            <button class="btn-close-reader" @click="closeEbookReaderV2" title="关闭阅读器">
-              <span class="btn-icon">✕</span>
+            <button class="btn-close-reader" @click="closeEbookReaderV2" title="关闭阅读器" aria-label="关闭阅读器">
+              <span class="btn-icon"><AppIcon name="close" decorative size="14" /></span>
             </button>
           </div>
         </div>
@@ -275,13 +447,23 @@
       @close="closeBatchDeleteConfirmDialog"
       @confirm="handleBatchDeleteConfirm"
     />
+
+    <!-- Phase 14: 分类选择器（单资源 / 批量；一次 categoryMembersApply 原子提交） -->
+    <CategoryPickerDialog
+      :visible="categoryPickerVisible"
+      :mode="categoryPickerMode"
+      :members="categoryPickerMembers"
+      :skipped-count="categoryPickerSkipped"
+      @close="closeCategoryPicker"
+      @applied="handleCategoryApplied"
+    />
     
     <!-- 强制结束程序确认对话框 -->
     <div v-if="showTerminateConfirmDialog" class="modal-overlay" @click="closeTerminateConfirmDialog">
       <div class="modal-content" @click.stop>
         <div class="modal-header">
           <h3>强制结束程序</h3>
-          <button class="btn-close" @click="closeTerminateConfirmDialog">✕</button>
+          <button class="btn-close" @click="closeTerminateConfirmDialog" aria-label="关闭"><AppIcon name="close" decorative size="16" /></button>
         </div>
         <div class="modal-body">
           <p>确定要强制结束程序 <strong>{{ terminateResourceName }}</strong> 吗？</p>
@@ -297,16 +479,8 @@
     </div>
   </div>
 
-  <!-- 批量导入对话框 -->
-  <BatchImportDialog
-    ref="batchImportDialogRef"
-    :visible="showBatchImportDialog"
-    :files="batchImportFiles"
-    :folder-path="batchImportFolderPath"
-    @close="closeBatchImportDialog"
-    @confirm="handleBatchImportConfirm"
-  />
-  
+  <!-- 批量导入由 App.vue 的 BatchImportCoordinator 接管（第21阶段 Round 3） -->
+
   <!-- 书签导入对话框 -->
   <BookmarkImportDialog
     ref="bookmarkImportDialogRef"
@@ -314,13 +488,151 @@
     @close="closeBookmarkImportDialog"
     @confirm="handleBookmarkImportConfirm"
   />
+
+  <!-- Phase 16: 媒体组详情面板 -->
+  <MediaGroupDetailPanel
+    :visible="showGroupDetailPanel"
+    :group="selectedGroup"
+    @close="showGroupDetailPanel = false"
+    @change-main="handleGroupChangeMain"
+    @add-member="handleGroupAddMember"
+    @remove-member="handleGroupRemoveMember"
+    @dissolve="handleGroupDissolve"
+  />
+  <!-- Phase 16: 创建媒体组对话框 -->
+  <GroupCreateDialog
+    :visible="showGroupCreateDialog"
+    :pageId="currentPageId"
+    :ungrouped="mg.ungrouped.value"
+    :has-more="mg.ungroupedHasMore.value"
+    :loading="mg.ungroupedLoading.value"
+    :load-error="mg.loadError.value"
+    @close="showGroupCreateDialog = false"
+    @created="handleGroupCreated"
+    @load-more="mg.loadMoreUngrouped(currentPageId)"
+  />
+
+  <!-- Phase 16: 合并媒体组对话框 -->
+  <GroupMergeConfirmDialog
+    :visible="showGroupMergeDialog"
+    :source-groups="mergeSourceGroups"
+    :target-group="selectedGroup"
+    :submitting="groupMutating"
+    :has-more="mergeHasMore"
+    @close="showGroupMergeDialog = false"
+    @merge="handleGroupMergeConfirm"
+    @load-more="handleMergeLoadMore"
+  />
+
+  <!-- Phase 16: 拆分媒体组对话框 -->
+  <GroupSplitDialog
+    :visible="showGroupSplitDialog"
+    :group="selectedGroup"
+    :submitting="groupMutating"
+    @close="showGroupSplitDialog = false"
+    @split="handleGroupSplitConfirm"
+  />
+
+  <!-- Phase 16: 添加成员选择器 -->
+  <div v-if="showGroupAddMemberPicker" class="grm-dialog-overlay" @mousedown="showGroupAddMemberPicker = false"><div class="grm-dialog" @mousedown.stop role="dialog" aria-modal="true">
+    <div class="grm-dialog-header"><h3>{{ $t('mediaGroups.addMember') }}</h3><button class="grm-dialog-close" @click="showGroupAddMemberPicker = false" aria-label="关闭"><AppIcon name="close" decorative size="16" /></button></div>
+    <div class="grm-dialog-body">
+      <div v-if="mg.loadError.value" class="grm-error">{{ mg.loadError.value }}</div>
+      <div v-if="mg.ungrouped.value.length === 0 && !mg.loadError.value" class="grm-empty">{{ $t('mediaGroups.noCandidates') }}</div>
+      <div v-else-if="mg.ungrouped.value.length > 0" class="grm-member-list">
+        <label v-for="u in mg.ungrouped.value" :key="u.resourceType + '::' + u.resourceId" class="grm-picker-option" :class="{ selected: addMemberSelected === u.resourceType + '::' + u.resourceId }">
+          <input type="radio" :value="u.resourceType + '::' + u.resourceId" v-model="addMemberSelected" @change="onAddMemberSelect(u.resourceType)">
+          <span>{{ u.resourceType }}/{{ u.resourceId }}</span>
+        </label>
+      </div>
+      <select v-if="addMemberSelected" v-model="addMemberRole" class="grm-select">
+        <option v-for="r in addMemberCompatibleRoles" :key="r" :value="r">{{ $t('mediaGroups.' + roleKey(r)) }}</option>
+      </select>
+      <div v-if="mg.ungroupedHasMore.value" class="grm-pagination"><button class="grm-btn" :disabled="mg.ungroupedLoading.value" @click="mg.loadMoreUngrouped(currentPageId)">{{ $t('mediaGroups.loadMore') }}</button></div>
+    </div>
+    <div class="grm-dialog-footer">
+      <button class="grm-btn" @click="showGroupAddMemberPicker = false">{{ $t('cancel') }}</button>
+      <button class="grm-btn grm-btn-primary" :disabled="!addMemberCanConfirm" @click="handleGroupAddMemberConfirm">{{ $t('confirm') }}</button>
+    </div>
+  </div></div>
+
+  <!-- Phase 16: 更换主资源选择器 -->
+  <div v-if="showGroupChangeMainPicker" class="grm-dialog-overlay" @mousedown="showGroupChangeMainPicker = false"><div class="grm-dialog" @mousedown.stop role="dialog" aria-modal="true">
+    <div class="grm-dialog-header"><h3>{{ $t('mediaGroups.changeMain') }}</h3><button class="grm-dialog-close" @click="showGroupChangeMainPicker = false" aria-label="关闭"><AppIcon name="close" decorative size="16" /></button></div>
+    <div class="grm-dialog-body">
+      <div v-if="changeMainCandidates.length === 0" class="grm-empty">{{ $t('mediaGroups.noAlternateVideo') }}</div>
+      <label v-for="m in changeMainCandidates" :key="m.id" class="grm-picker-option" :class="{ selected: changeMainSelected === m.id }">
+        <input type="radio" :value="m.id" v-model="changeMainSelected">
+        <span>{{ m.resourceType }}/{{ m.resourceId }} ({{ m.role }})</span>
+      </label>
+    </div>
+    <div class="grm-dialog-footer">
+      <button class="grm-btn" @click="showGroupChangeMainPicker = false">{{ $t('cancel') }}</button>
+      <button class="grm-btn grm-btn-primary" :disabled="!changeMainSelected || groupMutating" @click="handleGroupChangeMainConfirm">{{ $t('confirm') }}</button>
+    </div>
+  </div></div>
+
+  <!-- Phase 15: 文件夹编辑对话框 -->
+  <ResourceFolderEditDialog
+    :visible="showFolderDialog"
+    :mode="folderDialogMode"
+    :resource-class="ResourceClass"
+    :folder-data="editingFolder"
+    :is-electron-environment="isElectronEnvironment"
+    :available-tags="allTags"
+    :available-tags-by-field="availableTagsByField"
+    :parent-folder-id="pendingCreateParentFolderId"
+    :track-pending-op="(id: string) => folderTree.trackPendingOp(id)"
+    :clear-pending-op="(id: string) => folderTree.clearPendingOp(id)"
+    @close="closeFolderDialog"
+    @confirm="handleFolderConfirm"
+  />
+
+  <!-- Phase 15: 树形文件夹选择器 -->
+  <FolderPickerDialog
+    :visible="showFolderPicker"
+    :page-id="currentPageId"
+    :show-root-option="pickerShowRootOption"
+    :disabled-folder-ids="pickerDisabledFolderIds"
+    :title="pickerTitle"
+    :descendant-scanning="pickerDescendantScanning"
+    :descendant-error="pickerDescendantError"
+    @close="closeFolderPicker"
+    @select="handlePickerSelect"
+    @create-new="openAddFolderDialog"
+  />
+
+  <!-- Phase 15: 删除确认对话框 -->
+  <FolderDeleteConfirmDialog
+    :visible="showDeleteConfirm"
+    :folder-id="deletingFolder?.id || ''"
+    :is-leaf="deletePreview?.isLeaf || false"
+    :preview="deletePreview"
+    :loading-preview="deletePreviewLoading"
+    :error-msg="deletePreviewError"
+    :confirming="deleteConfirming"
+    @cancel="cancelDelete"
+    @confirm="handleDeleteConfirm"
+  />
+
+  <!-- Phase 16: HTML-based group context menu (i18n) -->
+  <div v-if="showGroupContextMenu" class="group-context-menu" :style="{ position: 'fixed', left: groupContextMenuPos.x + 'px', top: groupContextMenuPos.y + 'px', zIndex: 9999, background: 'var(--card-bg, #fff)', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,.15)', padding: '6px 0', minWidth: '180px' }" @click.stop @mouseleave="showGroupContextMenu = false">
+    <div v-for="item in [{l:$t('mediaGroups.openDetail'),a:'openDetail'},{l:$t('mediaGroups.play'),a:'play'},{l:$t('mediaGroups.addMember'),a:'addMember'},{l:$t('mediaGroups.changeMain'),a:'changeMain'},{l:$t('mediaGroups.merge'),a:'merge'},{l:$t('mediaGroups.split'),a:'split'},{type:'sep'},{l:$t('mediaGroups.dissolve'),a:'dissolve',danger:true}]" :key="item.a||'sep'" @click="item.a && handleGroupContextAction(item.a)" :style="{padding:'6px 14px',cursor:item.a?'pointer':'default',fontSize:'13px',color:item.danger?'#b91c1c':item.type==='sep'?'transparent':(item.a?'inherit':'transparent'),borderTop:item.type==='sep'?'1px solid rgba(128,128,128,.15)':'none',margin:item.type==='sep'?'3px 0':'0'}">{{ item.type === 'sep' ? '' : item.l }}</div>
+  </div>
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch, toRefs } from 'vue'
+import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch, toRefs, getCurrentInstance } from 'vue'
 import BaseView from './BaseView.vue'
 import MediaCard from './MediaCard.vue'
 import DetailPanel from './DetailPanel.vue'
+import AppIcon from './common/AppIcon.vue'
+import AppPageHeader from './common/AppPageHeader.vue'
+import AdaptiveWorkspaceShell from './ui-shell/AdaptiveWorkspaceShell.vue'
+import LibraryPageFrame from './library-shell/LibraryPageFrame.vue'
+import FilterSidebar from './FilterSidebar.vue'
+import { useWorkspacePanels } from '../composables/useWorkspacePanels'
+import { resolveIconKey } from '../utils/iconRegistry'
 import AlbumPagesGrid from './image/AlbumPagesGrid.vue'
 import ComicViewer from './ComicViewer.vue'
 import PdfReader from './PdfReader.vue'
@@ -328,15 +640,24 @@ import TextReader from './TextReader.vue'
 import EbookReader from './epub-reader-v2/EbookReader.vue'
 import ContentView from './epub-reader-v2/ContentView.vue'
 import PathUpdateDialog from './PathUpdateDialog.vue'
-import BatchImportDialog from './BatchImportDialog.vue'
+import { useBatchImportCoordinator } from '../composables/useBatchImportCoordinator'
 import BatchAddTagDialog from './BatchAddTagDialog.vue'
 import BatchDeleteTagDialog from './BatchDeleteTagDialog.vue'
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog.vue'
+import CategoryPickerDialog from './category/CategoryPickerDialog.vue'
 import BookmarkImportDialog from './BookmarkImportDialog.vue'
 import { createResourcePage } from '../composables/createResourcePage'
 // // import { FunDropZone } from '../fun-ui'  // 临时移除，避免性能问题  // 临时移除，避免性能问题
 import FunGrid from '../fun-ui/layout/Grid/FunGrid.vue'
 import { useDragAndDrop } from '../composables/useDragAndDrop'
+import { useResourceFolders } from '../composables/useResourceFolders'
+import { useResourceFolderActions } from '../composables/useResourceFolderActions'
+import { useFolderTree } from '../composables/useFolderTree'
+import FolderTreeChildren from './FolderTreeChildren.vue'
+import FolderBreadcrumb from './FolderBreadcrumb.vue'
+import FolderDeleteConfirmDialog from './FolderDeleteConfirmDialog.vue'
+import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
+import type { ImportCandidate, BatchImportSummary } from '../types/batch-import'
 // 资源类导入
 import { Game } from '@resources/game.ts'
 import { Software } from '@resources/soft.ts'
@@ -347,16 +668,45 @@ import { VideoFolder } from '@resources/videoFolder.ts'
 import { Novel } from '@resources/novel.ts'
 import { Website } from '@resources/website.ts'
 import { Audio } from '@resources/audio.ts'
+import { AudioFolder } from '@resources/audioFolder.ts'
 import { Other } from '@resources/other.ts'
 import { pageConfigLoader, type PageConfig } from '../configs/pages/PageConfigLoader.ts'
-import { executeActionHandler, getActionHandler, type ActionHandlerContext } from '../utils/ResourceActionHandlers'
+import { executeActionHandler, getActionHandler, type ActionHandlerContext, type ActionExecutionResult } from '../utils/ResourceActionHandlers'
+import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
+import { classifyNovelFile } from '../constants/novelExtensions'
+import { executeResourceFolderAction } from '../utils/genericResourceFolderAction'
+import { recordActivityFromParts } from '../services/ResourceActivityService'
+import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
+// Phase 12: 统一收藏切换入口 + 广播订阅 + 深链消费
+import { toggleFavorite as toggleFavoriteService, onFavoriteChanged } from '../services/favoriteService'
+import { canonicalTypeOf } from '../utils/favoriteStatus'
+import { inspectResourceReferenceQuery, removeReferenceFields } from '../utils/resourceRouteReference'
+import { normalizeResourceType } from '../utils/resourceReference'
+import { categoryMemberRefFromItem, categoryMemberRefsFromItems } from '../utils/categoryMemberRef'
+import { buildTagSearchLocation } from '../utils/tagQueryRoute'
+import { useRoute, useRouter } from 'vue-router'
+import i18n from '../locales'
 import { useGameRunningStore } from '../stores/game-running'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import notify from '../utils/NotificationService.ts'
 import saveManager from '../utils/SaveManager.ts'
-import { calculateAndUpdateResourceSize, calculateResourceSizesBatch } from '../utils/ResourceSizeService.ts'
+import { calculateAndUpdateResourceSize, calculateResourceSizesBatch, updateResourceSize } from '../utils/ResourceSizeService.ts'
 import { getGameScreenshotFolderPath, useGameScreenshot } from '../composables/game/useGameScreenshot'
+// Phase 19 Round 2: 推荐界面 + 深链
+import RecommendationSection from '../components/recommendation/RecommendationSection.vue'
+import { useRecommendations } from '../composables/useRecommendations'
+import { useFolderRecommendation } from '../composables/useFolderRecommendation'
+import { inspectUnifiedDeepLink, removeAllDeepLinkFields, fingerprintOf, invalidFingerprintOf } from '../utils/recommendationDeepLink'
+import { hydrateFolder } from '../composables/useFolderHydration'
+import { handleFeedbackDismiss, handleFeedbackReduceTag, handleFeedbackClear } from '../composables/recommendationFeedbackOwner'
+import type { RecommendationContext } from '../types/recommendation'
 import { useResourceFilter } from '../composables/useResourceFilter'
+import { useResourceCollection } from '../composables/useResourceCollection'
+import { useDetailPanelState } from '../composables/useDetailPanelState'
+import { useResourceViewers } from '../composables/useResourceViewers'
+import { useComicViewerSession, resourceIdentityKey, type ComicViewerLease } from '../composables/useComicViewerSession'
+// 第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断：六类富集作业统一生命周期门禁
+import { useResourceEnrichment } from '../composables/useResourceEnrichment'
 import { useImagePages } from '../composables/image/useImagePages'
 import { useImageCache } from '../composables/image/useImageCache'
 import { useVideoDuration } from '../composables/video/useVideoDuration'
@@ -366,9 +716,27 @@ import { useVideoPlayback } from '../composables/video/useVideoPlayback'
 import { useVideoThumbnail } from '../composables/video/useVideoThumbnail'
 import FolderVideosGrid from './video/FolderVideosGrid.vue'
 import ResourcesEditDialog from './ResourcesEditDialog.vue'
+import ResourceFolderEditDialog from './ResourceFolderEditDialog.vue'
+import ResourceFolderCard from './ResourceFolderCard.vue'
+import ExpandableResourceFolderCard from './ExpandableResourceFolderCard.vue'
+import FolderChildrenGrid from './FolderChildrenGrid.vue'
+import FolderPickerDialog from './FolderPickerDialog.vue'
 import ScraperUpdateDialog from './ScraperUpdateDialog.vue'
 import type { FilterItem } from '../types/filter'
 import coverManager from '../utils/CoverManager.ts'
+import { assignImportedResourcesToFolder, assignImportedWithTracking } from '../services/folderCreateImportFlow'
+import { useInlineFolderExpansion } from '../composables/useInlineFolderExpansion'
+import { useInlineFolderMutationRefresh } from '../composables/useInlineFolderMutationRefresh'
+import { useDescendantScan } from '../composables/useDescendantScan'
+// Phase 16: Media groups
+import MediaGroupCard from './MediaGroupCard.vue'
+import GroupCreateDialog from './GroupCreateDialog.vue'
+import GroupMergeConfirmDialog from './GroupMergeConfirmDialog.vue'
+import GroupSplitDialog from './GroupSplitDialog.vue'
+import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
+import { useMediaGroups } from '../composables/useMediaGroups'
+import type { MediaGroupData } from '../types/MediaGroup'
+import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles } from '../utils/mediaResourceIdentity'
 
 // 刮削数据专有字段，不写入主存档
 const SCRAPER_ONLY_KEYS = ['resourceFileName', 'resourceFolderName']
@@ -388,42 +756,8 @@ const RESOURCE_TYPE_TO_SCRAPER_TABLE: Record<string, string> = {
   Other: 'other'
 }
 
-// 资源类型到资源类的映射
-const resourceClassMap: Record<string, { resourceClass: any }> = {
-  Game: {
-    resourceClass: Game
-  },
-  Software: {
-    resourceClass: Software
-  },
-  Image: {
-    resourceClass: Manga
-  },
-  Manga: {
-    resourceClass: Manga
-  },
-  SingleImage: {
-    resourceClass: SingleImage
-  },
-  Video: {
-    resourceClass: Video
-  },
-  Anime: {
-    resourceClass: VideoFolder // 番剧使用文件夹结构
-  },
-  Novel: {
-    resourceClass: Novel
-  },
-  Website: {
-    resourceClass: Website
-  },
-  Audio: {
-    resourceClass: Audio
-  },
-  Other: {
-    resourceClass: Other // Other 类型使用独立的 Other 资源类
-  }
-}
+// 资源类型到资源类的映射（使用共享生产配置，包含完整 ResourceClassDescriptor）
+const resourceClassMap = PRODUCTION_RESOURCE_CLASS_MAP as Record<string, { resourceClass: any; resourceTypeValue: string }>
 
 export default defineComponent({
   name: 'GenericResourceView',
@@ -431,6 +765,11 @@ export default defineComponent({
     BaseView,
     MediaCard,
     DetailPanel,
+    AppIcon,
+    AppPageHeader,
+    AdaptiveWorkspaceShell,
+    LibraryPageFrame,
+    FilterSidebar,
     AlbumPagesGrid,
     ComicViewer,
     PdfReader,
@@ -438,16 +777,32 @@ export default defineComponent({
     EbookReader,
     ContentView,
     ResourcesEditDialog,
+    ResourceFolderEditDialog,
+    ResourceFolderCard,
+    ExpandableResourceFolderCard,
+    FolderChildrenGrid,
+    FolderTreeChildren,
+    FolderBreadcrumb,
+    FolderDeleteConfirmDialog,
+    FolderPickerDialog,
     PathUpdateDialog,
     ScraperUpdateDialog,
     FolderVideosGrid,
-    BatchImportDialog,
     BatchAddTagDialog,
     BatchDeleteTagDialog,
     BatchDeleteConfirmDialog,
+    CategoryPickerDialog,
     BookmarkImportDialog,
     // FunDropZone,  // 临时移除，避免性能问题
-    FunGrid
+    FunGrid,
+    // Phase 16: Media groups
+    MediaGroupCard,
+    MediaGroupDetailPanel,
+    GroupCreateDialog,
+    GroupMergeConfirmDialog,
+    GroupSplitDialog,
+    // Phase 19 Round 2: 推荐区
+    RecommendationSection,
   },
   emits: ['filter-data-updated'],
   props: {
@@ -464,9 +819,53 @@ export default defineComponent({
     items: {
       type: Array,
       default: () => []
-    }
+    },
+    folderWindowScope: {
+      type: Object,
+      required: false,
+      default: null,
+    },
   },
   setup(props, { emit }) {
+    const t = (key: string) => i18n.global.t(key) as string
+    const isFolderWindow = computed(() => props.folderWindowScope !== null)
+
+    // Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区；窄窗覆盖弹出/隐藏）
+    const {
+      leftOpen: workspaceLeftOpen,
+      rightOpen: workspaceRightOpen,
+      setLeftOpen: setWorkspaceLeftOpen,
+      setRightOpen: setWorkspaceRightOpen,
+    } = useWorkspacePanels({ leftOpen: true, rightOpen: false })
+
+    // 页面级共享页头（pageConfig 驱动；icon 经受信注册表解析）
+    const pageHeaderTitle = computed(() => props.pageConfig?.name || props.resourceType || '资源')
+    const pageHeaderDescription = computed(() => props.pageConfig?.description || '')
+    const pageHeaderIcon = computed(() => resolveIconKey(props.pageConfig?.icon || ''))
+
+    // 筛选器数据本地镜像：供页面内 FilterSidebar 渲染（同时保持向上 emit 兼容 App.vue）
+    const pageFilterData = ref<{ filters: any[] }>({ filters: [] })
+    const pageFilterLoading = ref(true)
+    const publishFilterData = (filterData: any) => {
+      pageFilterData.value = filterData && Array.isArray(filterData.filters) ? filterData : { filters: [] }
+      pageFilterLoading.value = false
+      emit('filter-data-updated', pageFilterData.value)
+    }
+    // 本地 FilterSidebar → 直接调用组件 handleFilterEvent（主窗口与文件夹窗口均可用，无全局事件依赖）
+    const currentInstance = getCurrentInstance()
+    const dispatchFilterSelect = (payload: any) => {
+      const proxy = currentInstance?.proxy as any
+      if (proxy && typeof proxy.handleFilterEvent === 'function') proxy.handleFilterEvent('filter-select', payload)
+    }
+    const dispatchFilterExclude = (payload: any) => {
+      const proxy = currentInstance?.proxy as any
+      if (proxy && typeof proxy.handleFilterEvent === 'function') proxy.handleFilterEvent('filter-exclude', payload)
+    }
+    const dispatchFilterClear = (filterKey: string) => {
+      const proxy = currentInstance?.proxy as any
+      if (proxy && typeof proxy.handleFilterEvent === 'function') proxy.handleFilterEvent('filter-clear', filterKey)
+    }
+
     // 从 pageConfig 或 resourceType prop 获取资源类型
     const resourceType = computed(() => {
       return props.pageConfig?.type || props.resourceType || 'Game'
@@ -492,6 +891,459 @@ export default defineComponent({
     }
 
     const ResourceClass = resourceConfig.resourceClass
+    const canonicalResourceType = resourceConfig.resourceTypeValue
+
+    // ==========================================================================
+    // ==========================================================================
+    // 文件夹状态（第8阶段 + 第9阶段）
+    // ==========================================================================
+    const folderComposable = useResourceFolders()
+    // Phase 16: Media groups mode
+    const viewMode = ref<'grid' | 'groups'>('grid')
+    const mg = useMediaGroups()
+    const showGroupCreateDialog = ref(false)
+    const showGroupDetailPanel = ref(false)
+    const showGroupMergeDialog = ref(false)
+    const showGroupSplitDialog = ref(false)
+    const showGroupAddMemberPicker = ref(false)
+    const showGroupChangeMainPicker = ref(false)
+    const selectedGroup = ref<MediaGroupData | null>(null)
+    const mergeSourceGroups = ref<MediaGroupData[]>([])
+    const mergeOffset = ref(0)
+    const mergeHasMore = ref(false)
+    const mergeLoading = ref(false)
+    const addMemberSelected = ref('')
+    const addMemberRole = ref('cover')
+
+    const addMemberCompatibleRoles = computed(() => {
+      if (!addMemberSelected.value) return []
+      const [rt] = addMemberSelected.value.split('::')
+      const identity = normalizeMediaResourceIdentity(rt)
+      return identity ? getCompatibleRolesForAddMember(identity) : []
+    })
+
+    function onAddMemberSelect(rawType: string) {
+      const roles = getCompatibleRolesForAddMember(normalizeMediaResourceIdentity(rawType) || '')
+      addMemberRole.value = roles.length > 0 ? roles[0] : ''
+    }
+
+    const addMemberCanConfirm = computed(() => {
+      if (!addMemberSelected.value || groupMutating.value) return false
+      if (addMemberCompatibleRoles.value.length === 0) return false
+      return addMemberCompatibleRoles.value.includes(addMemberRole.value)
+    })
+    const changeMainSelected = ref('')
+    const groupMutating = ref(false)
+    let groupsSubscribed = false
+
+    // Toolbar button for mode toggle
+    const toolbarConfig = computed(() => ({
+      buttons: [
+        { id: 'toggle-groups-mode', icon: viewMode.value === 'groups' ? 'clipboard' : 'category-center', label: viewMode.value === 'groups' ? 'modeGrid' : 'modeGroups', action: 'toggleViewMode' },
+        ...(viewMode.value === 'groups' ? [{ id: 'create-group', icon: 'plus', label: 'create', action: 'showGroupCreateDialog' }] : []),
+      ],
+    }))
+
+    // Map ungrouped refs to actual items for MediaCard rendering
+    const mgUngroupedItems = computed(() => {
+      const ug = mg.ungrouped.value
+      if (!ug || !ug.length) return []
+      return ug.map(u => items.value.find((it: any) => {
+        const id = it.id?.value || it.id
+        const itRt = normalizeMediaResourceIdentity(it.resourceType?.value || it.resourceType)
+        const uRt = normalizeMediaResourceIdentity(u.resourceType)
+        return id === u.resourceId && itRt === uRt
+      })).filter(Boolean)
+    })
+
+    function toggleViewMode() {
+      if (viewMode.value === 'grid') {
+        viewMode.value = 'groups'
+        mg.fetchGroups(currentPageId.value)
+        mg.fetchUngrouped(currentPageId.value)
+        if (!groupsSubscribed) {
+          groupsSubscribed = true
+          mg.subscribe((payload) => {
+            if (payload.pageId === currentPageId.value || payload.invalidateScope === 'page') {
+              mg.fetchGroups(currentPageId.value)
+              mg.fetchUngrouped(currentPageId.value)
+            }
+          })
+        }
+      } else {
+        viewMode.value = 'grid'
+      }
+    }
+
+    const showGroupContextMenu = ref(false)
+    const groupContextMenuPos = ref({ x: 0, y: 0 })
+
+    function handleGroupContextMenu(event: MouseEvent, group: MediaGroupData) {
+      event.preventDefault()
+      selectedGroup.value = group
+      groupContextMenuPos.value = { x: event.clientX, y: event.clientY }
+      showGroupContextMenu.value = true
+    }
+
+    function handleGroupContextAction(action: string) {
+      showGroupContextMenu.value = false
+      if (!selectedGroup.value) return
+      switch (action) {
+        case 'openDetail': showGroupDetailPanel.value = true; break
+        case 'addMember': handleGroupAddMember(); break
+        case 'changeMain': handleGroupChangeMain(); break
+        case 'merge': handleGroupMerge(); break
+        case 'split': handleGroupSplit(); break
+        case 'dissolve': handleGroupDissolve(); break
+        case 'play': handleGroupPlay(); break
+      }
+    }
+
+    const showFolderDialog = ref(false)
+    const folderDialogMode = ref<'add' | 'edit'>('add')
+    const editingFolder = ref<any>(null)
+    const showFolderPicker = ref(false)
+    // Phase 15: separate picker targets by mode
+    const pickerMode = ref<'assign-resource' | 'move-resource' | 'move-folder'>('assign-resource')
+    const pickerTargetResource = ref<any>(null)
+    const pickerTargetFolder = ref<any>(null)
+    const pickerShowRootOption = computed(() => pickerMode.value === 'move-resource' || pickerMode.value === 'move-folder')
+    // Phase 15 Round B3: descendant scan via composable
+    const descendantScan = useDescendantScan({
+      getApi: () => (window as any).electronAPI,
+      getPageId: () => currentPageId.value,
+    })
+    const pickerDisabledFolderIds = descendantScan.disabledFolderIds
+    const pickerDescendantScanning = descendantScan.scanning
+    const pickerDescendantError = descendantScan.error
+    // Load descendants when picker opens in move-folder mode
+    watch(showFolderPicker, (open) => {
+      if (!open) {
+        descendantScan.reset()
+        return
+      }
+      if (pickerMode.value === 'move-folder' && pickerTargetFolder.value) {
+        descendantScan.startScan(pickerTargetFolder.value.id)
+      } else {
+        pickerDisabledFolderIds.value = []
+      }
+    }, { immediate: false })
+    const pickerTitle = computed(() => {
+      if (pickerMode.value === 'move-folder') return i18n.global.t('common.folders.tree.moveFolderTitle')
+      if (pickerMode.value === 'move-resource') return i18n.global.t('common.folders.tree.moveResourceTitle')
+      return i18n.global.t('common.folders.tree.selectTargetFolder')
+    })
+    const pendingCreateParentFolderId = ref<string | null>(null)
+    const showSyncTagsDialog = ref(false)
+    const showFolderCoverPicker = ref(false)
+    // Phase 9: pending folder context for create+import flow
+    const pendingFolderContext = ref<{ folderId: string; folderTags: string[]; syncTags: boolean } | null>(null)
+    // Phase 15: nested folder tree
+    const folderTree = useFolderTree()
+    const showDeleteConfirm = ref(false)
+    const deletingFolder = ref<any>(null)
+    const deletePreview = ref<any>(null)
+    const deletePreviewLoading = ref(false)
+    const deleteConfirming = ref(false)
+    const deletePreviewError = ref<string | null>(null)
+
+    // ==========================================================================
+    // Phase 10: 原位展开文件夹 (composable)
+    // ==========================================================================
+    const expansion = useInlineFolderExpansion({
+      getChildResourcesResult: (folderId: string) => folderComposable.getChildResourcesResult(folderId),
+      getItems: () => items.value,
+    })
+    const {
+      expandedFolderId,
+      expandedChildren,
+      expandedChildrenLoading,
+      expandedChildrenError,
+      expandedChildrenWarning,
+      loadExpandedChildren,
+      expandFolder,
+      forceExpandFolder,
+      collapseFolder,
+      toggleFolder,
+      reloadExpandedChildren,
+      dispose: disposeExpansion,
+    } = expansion
+
+    // Phase 11: helper to resolve resource class for mixed child types
+    function getResourceClassForItem(raw: any): any {
+      const rt = (raw.resourceType || '').toString().toLowerCase()
+      const map: Record<string, any> = {
+        'game': Game, 'games': Game,
+        'software': Software, 'soft': Software,
+        'manga': Manga, 'image': Manga, 'images': Manga,
+        'single-image': SingleImage, 'singleimage': SingleImage,
+        'video': Video, 'movie': Video,
+        'videofolder': VideoFolder, 'animation': VideoFolder,
+        'novel': Novel,
+        'website': Website,
+        'audio': Audio,
+        'audiofolder': AudioFolder, // Phase 17 修复：audioFolder 行必须水合成 AudioFolder 实例（此前误映射 Audio 导致分派到 playAudio）
+        'other': Other,
+      }
+      return map[rt] || null
+    }
+
+    function handleFolderClick(folder: any) {
+      if (folder.defaultOpenMode === 'window') {
+        const api = (window as any).electronAPI
+        if (api?.openFolderWindow) {
+          api.openFolderWindow({ folderId: folder.id }).catch((err: any) => {
+            console.error('[GenericResourceView] openFolderWindow failed:', err)
+          })
+        }
+      } else {
+        handleFolderRecToggle(folder.id)
+      }
+    }
+
+    function handleExpandedFolderImport(folderId: string) {
+      const folder = folderComposable.folders.value.find((f: any) => f.id === folderId)
+      if (!folder) return
+      pendingFolderContext.value = {
+        folderId: folder.id,
+        folderTags: folder.tags || [],
+        syncTags: true,
+      }
+      if (isElectronEnvironment.value && (window as any).electronAPI) {
+        // 第21阶段 Round 3 v4：委托给 coordinator，附带 cleanup 和不可变 folderId
+        const capturedFolderId = pendingFolderContext.value?.folderId
+        batchImportCoordinator.openForResourcePage({
+          pageId: currentPageId.value || pageConfig.value?.id || '',
+          resourceType: resourceType.value,
+          existingItems: items, saveData, notify,
+          targetFolderContext: pendingFolderContext.value
+            ? { targetFolderId: capturedFolderId, syncFolderTags: pendingFolderContext.value.syncTags, folderTags: pendingFolderContext.value.folderTags }
+            : null,
+          mgPageId: currentPageId.value,
+          onCleanup: () => { pendingFolderContext.value = null },
+          onImported: async () => {
+            await reloadCurrentView()
+            if (capturedFolderId) folderTree?.refreshNode?.(capturedFolderId)
+            pendingFolderContext.value = null
+          },
+        })
+      }
+    }
+
+    // Phase 9: clear pending folder context from all exit paths
+    function clearPendingFolderContext() {
+      pendingFolderContext.value = null
+    }
+
+    // v10：解析本次批量导入的文件夹目标。
+    // - 文件夹独立窗口（folderWindowScope）：目标固定为当前文件夹窗口作用域 folderId，
+    //   不依赖 pendingFolderContext（clearPendingFolderContext 不会丢失它）。
+    // - 普通分类页：使用 pendingFolderContext（显式选择的目标文件夹）。
+    function resolveImportFolderTarget(): { targetFolderId?: string; syncFolderTags?: boolean; folderTags?: string[] } | null {
+      if (isFolderWindow.value && props.folderWindowScope?.folderId) {
+        return { targetFolderId: props.folderWindowScope.folderId, syncFolderTags: false, folderTags: [] }
+      }
+      const pfc = pendingFolderContext.value
+      if (pfc?.folderId) {
+        return { targetFolderId: pfc.folderId, syncFolderTags: pfc.syncTags, folderTags: pfc.folderTags }
+      }
+      return null
+    }
+
+    // 确定当前页面的文件夹查询 resourceTypes（audio 页需要查两种）
+    const folderQueryTypes = computed<string[]>(() => {
+      if (resourceType.value === 'Audio') return ['audio', 'audioFolder']
+      return [canonicalResourceType]
+    })
+
+    // 加载文件夹
+    const loadFolders = async () => {
+      const pid = pageConfig.value?.id
+      if (!pid) return
+      const types = folderQueryTypes.value
+      try {
+        await folderComposable.loadFolders(pid, types)
+      } catch (e: any) {
+        console.error('[GenericResourceView] loadFolders failed:', e)
+      }
+    }
+
+    // 子资源计数缓存
+    const folderChildCounts = ref<Record<string, number>>({})
+
+    const refreshFolderChildCounts = async () => {
+      const folders = folderComposable.folders?.value || []
+      for (const f of folders) {
+        try {
+          const count = await folderComposable.getChildCount(f.id)
+          folderChildCounts.value = { ...folderChildCounts.value, [f.id]: count }
+        } catch { /* ignore */ }
+      }
+    }
+
+    // 文件夹对话框
+    const openAddFolderDialog = (parentId?: string | null) => {
+      folderDialogMode.value = 'add'
+      editingFolder.value = null
+      pendingCreateParentFolderId.value = parentId ?? null
+      showFolderDialog.value = true
+    }
+
+    const openEditFolderDialog = (folder: any) => {
+      folderDialogMode.value = 'edit'
+      editingFolder.value = folder
+      showFolderDialog.value = true
+    }
+
+    const closeFolderDialog = () => {
+      showFolderDialog.value = false
+      pendingCreateParentFolderId.value = null
+    }
+
+    const handleFolderConfirm = async (folderData: any) => {
+      const pid = pageConfig.value?.id
+      if (!pid) return
+      const sourceOpId = crypto.randomUUID()
+      folderTree.trackPendingOp(sourceOpId)
+      try {
+      if (folderDialogMode.value === 'add') {
+        const syncTags = folderData.syncTagsToNewImports ?? true
+        delete folderData.syncTagsToNewImports
+        const result = await folderComposable.createFolder({
+          pageId: pid,
+          resourceType: canonicalResourceType,
+          folder: { ...folderData, parentFolderId: pendingCreateParentFolderId.value },
+        }, sourceOpId)
+        if (result) {
+          showFolderDialog.value = false
+          await refreshFolderChildCounts()
+          // v8: 创建成功后立即捕获不可变 folderId（不再异步读取可变 pendingFolderContext）
+          const capturedFolderId = result.id
+          const capturedFolderTags = result.tags || []
+          // Phase 9: set pending folder context for auto-open import
+          pendingFolderContext.value = {
+            folderId: capturedFolderId,
+            folderTags: capturedFolderTags,
+            syncTags,
+          }
+          // 第21阶段 Round 3 v8：auto-trigger 委托给 coordinator
+          if (isElectronEnvironment.value && window.electronAPI) {
+            batchImportCoordinator.openForResourcePage({
+              pageId: currentPageId.value || pageConfig.value?.id || '',
+              resourceType: resourceType.value,
+              existingItems: items, saveData, notify,
+              targetFolderContext: { targetFolderId: capturedFolderId, syncFolderTags: syncTags, folderTags: capturedFolderTags },
+              mgPageId: currentPageId.value,
+              onCleanup: () => { pendingFolderContext.value = null },
+              onImported: async () => {
+                await reloadCurrentView()
+                if (capturedFolderId) folderTree?.refreshNode?.(capturedFolderId)
+                pendingFolderContext.value = null
+              },
+            })
+          }
+        }
+      } else {
+        if (editingFolder.value?.id) {
+          // Strip immutable fields from folderUpdate (parentFolderId, cover, etc.)
+          const { coverMode, coverResourceId, cachedCoverPath, hasStagingCover, syncTagsToNewImports, parentFolderId, ...updatableFields } = folderData
+          const result = await folderComposable.updateFolder(editingFolder.value.id, updatableFields, sourceOpId)
+          if (result) {
+            if (hasStagingCover && coverMode) {
+              const finalResult = await coverManager.finalizeFolderCover({
+                folderId: editingFolder.value.id,
+                coverMode,
+                coverResourceId,
+              })
+              if (!finalResult.ok) {
+                notify.toast('warning', '封面设置失败', '文件夹信息已保存，封面设置失败：' + (finalResult.message || '未知错误'))
+              }
+            }
+            showFolderDialog.value = false
+          }
+        }
+      }
+      } finally {
+        folderTree.clearPendingOp(sourceOpId)
+      }
+    }
+
+    // Phase 15: 文件夹选择器
+    const openFolderPickerForResource = (resource: any) => {
+      pickerMode.value = 'assign-resource'
+      pickerTargetResource.value = resource
+      pickerTargetFolder.value = null
+      showFolderPicker.value = true
+    }
+    const openFolderPickerForMoveResource = (resource: any) => {
+      pickerMode.value = 'move-resource'
+      pickerTargetResource.value = resource
+      pickerTargetFolder.value = null
+      showFolderPicker.value = true
+    }
+    const openFolderPickerForMoveFolder = (folder: any) => {
+      pickerMode.value = 'move-folder'
+      pickerTargetFolder.value = folder
+      pickerTargetResource.value = null
+      showFolderPicker.value = true
+    }
+    const closeFolderPicker = () => {
+      showFolderPicker.value = false
+      pickerTargetResource.value = null
+      pickerTargetFolder.value = null
+    }
+    const handlePickerSelect = async (selectedFolderId: string | null) => {
+      if (pickerMode.value === 'move-folder' && pickerTargetFolder.value) {
+        const folder = pickerTargetFolder.value
+        const oldParent = folder.parentFolderId ?? null
+        const sourceOpId = crypto.randomUUID()
+        folderTree.trackPendingOp(sourceOpId)
+        try {
+          const api = (window as any).electronAPI
+          const result = await api.folderMove({
+            folderId: folder.id,
+            targetParentFolderId: selectedFolderId,
+            expectedOldParentFolderId: oldParent,
+            sourceOpId,
+          })
+          if (result.ok) {
+            closeFolderPicker()
+            await loadFolders()
+            if (oldParent) folderTree.invalidateNode(oldParent)
+            if (selectedFolderId) folderTree.invalidateNode(selectedFolderId)
+            refreshFolderChildCounts()
+          } else {
+            notify.toast('error', '移动失败', result.message || '移动文件夹失败')
+          }
+        } catch (e: any) {
+          notify.toast('error', '移动失败', e?.message || '未知错误')
+        } finally {
+          folderTree.clearPendingOp(sourceOpId)
+        }
+        return
+      }
+      // Resource modes
+      const r = pickerTargetResource.value
+      if (!r) return
+      if (pickerMode.value === 'move-resource') {
+        await handleMoveResource(r, selectedFolderId)
+      } else {
+        // assign-resource
+        if (selectedFolderId) {
+          const sourceOpId = crypto.randomUUID()
+          folderTree.trackPendingOp(sourceOpId)
+          try {
+            const api = (window as any).electronAPI
+            const rt = r.resourceType || (r.jsonData?.resourceType) || 'other'
+            await api.folderAssign({ resourceId: r.id, resourceType: rt, folderId: selectedFolderId, sourceOpId })
+          } catch { /* ignore */ }
+          finally {
+            folderTree.clearPendingOp(sourceOpId)
+          }
+        }
+      }
+      closeFolderPicker()
+    }
 
     // 资源类型到页面配置 ID 的映射
     const resourceTypeToPageIdMap: Record<string, string> = {
@@ -522,6 +1374,15 @@ export default defineComponent({
       return config
     })
 
+    // Phase 15: reactive pageId for tree and picker
+    const currentPageId = computed(() => pageConfig.value?.id || '')
+    // Keep folderTree pageId in sync
+    watch(currentPageId, (pid) => { if (pid) folderTree.setPageId(pid) }, { immediate: true })
+
+    // Phase 19 Round 2 v4: 统一文件夹推荐状态（必须在 currentPageId 定义之后）
+    const recFolder = useFolderRecommendation({ folderTree, currentPageId })
+    const { activeRecommendationFolderId, setActiveRecFolder, handleFolderRecToggle, resetActiveRecFolder } = recFolder
+
     // 获取对话框配置
     const dialogConfig = computed(() => {
       return pageConfig.value?.dialogConfig || {
@@ -547,14 +1408,49 @@ export default defineComponent({
     const isMultiSelectMode = ref(false)
     const selectedItems = ref<Set<string>>(new Set())
     
-    // 数据加载状态
-    const isLoadingData = ref(false)
+    // 数据加载状态（Round 22C6：资源集合加载状态域唯一实现位于 useResourceCollection；
+    // items 写入唯一位于新 composable，此处仅保留别名供既有深链 watcher 读取）
+    const collection = useResourceCollection<BaseResources>({
+      items,
+      api: window.electronAPI ?? undefined,
+      isElectronEnvironment: isElectronEnvironment.value,
+      normalHydrator: (row: unknown, index: number): BaseResources | null => {
+        const rowClass = getResourceClassForItem(row)
+        if (!rowClass) return null
+        try {
+          return rowClass.fromJSON(row)
+        } catch (e) {
+          console.error(`[GenericResourceView] fromJSON 第 ${index} 条失败（不输出原始记录）`, e)
+          throw e
+        }
+      },
+      scopedHydrator: (row: unknown, index: number): BaseResources | null => {
+        try {
+          const resourceClass = getResourceClassForItem(row)
+          if (!resourceClass?.fromJSON) return null
+          return resourceClass.fromJSON(row)
+        } catch (e) {
+          console.error(`[GenericResourceView] scoped fromJSON 第 ${index} 条失败（不输出原始记录）`, e)
+          return null
+        }
+      },
+      onNormalCommitted: () => {
+        if (filterComposable.extractAllFilters) {
+          filterComposable.extractAllFilters()
+          setTimeout(() => {
+            publishFilterData(filterComposable.getFilterData())
+          }, 100)
+        }
+      },
+      onScopedCommitted: (committedItems: readonly BaseResources[]) => {
+        scopedSaver.initSnapshots(committedItems)
+      },
+    })
+    const isLoadingData = collection.isLoadingData
+    const hasLoadedData = collection.hasLoadedData
     
-    // 批量导入对话框相关
-    const showBatchImportDialog = ref(false)
-    const batchImportFiles = ref<string[]>([])
-    const batchImportFolderPath = ref<string>('')
-    const batchImportDialogRef = ref<any>(null)
+    // 第21阶段 Round 3：批量导入由 App.vue 的 coordinator 统一管理
+    const batchImportCoordinator = useBatchImportCoordinator()
 
     // 书签导入对话框相关
     const showBookmarkImportDialog = ref(false)
@@ -571,6 +1467,22 @@ export default defineComponent({
 
     const { getVideoDuration } = useVideoDuration()
     const { getAudioDuration } = useAudioDuration()
+    // 音频时长 single-flight（第22阶段）：probeKey → in-flight Promise。
+    // 防止 mounted 批次与 items.length watcher 批次对同一音频并发发起重复 IPC 探测；
+    // 新批次遇到旧批次发起的在途探测时复用同一 Promise（不重复探测），
+    // settle 后经门禁由当前有效批次提交；条目在 Promise settle 后立即移除（最终正确释放）。
+    const audioDurationInFlight = new Map<string, Promise<number>>()
+
+    // 第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断：
+    // 六类页面富集作业（checkFileExistence / calculateResourceSizes /
+    // calculateMangaPagesCounts / calculateAnimeVideoCounts /
+    // refreshUnknownVideoDurations / refreshUnknownAudioDurations）的统一生命周期门禁。
+    // onMounted 与 items.length watcher 都不再直接启动作业，只经由 runEnrichmentBatch：
+    // 每次调度递增 generation（最新批次胜出），onBeforeUnmount 调 dispose 作废全部在途批次。
+    const enrichment = useResourceEnrichment({ getItems: () => items.value })
+
+    // 音频 single-flight 在途探测键的只读观察口（诊断/测试用；不暴露 Promise 本体）
+    const audioDurationInFlightKeys = (): string[] => Array.from(audioDurationInFlight.keys())
 
     // 番剧页面：文件夹视频列表、播放、缩略图（用于替换视频页时展示集数列表）
     const videoFolderComposable = useVideoFolder(pageConfig.value?.id || '')
@@ -601,7 +1513,6 @@ export default defineComponent({
      */
     const handleFileDrop = async (files: File[]) => {
       try {
-        console.log('[GenericResourceView] 拖拽文件数量:', files.length)
         
         if (files.length === 0) {
           notify.toast('error', '拖拽失败', '请拖拽文件到此处')
@@ -639,7 +1550,6 @@ export default defineComponent({
               return isLikelyDirectory
             })()
             
-            console.log(`[GenericResourceView] 处理文件: ${file.name}, 扩展名: ${fileExt}, 是否为文件夹: ${isFolder}`)
             
             // 检查是否已存在相同路径
             const existingItem = items.value.find((item: any) => {
@@ -650,14 +1560,12 @@ export default defineComponent({
             })
             
             if (existingItem) {
-              console.log(`[GenericResourceView] 资源已存在: ${file.name}`)
               failedCount++
               continue
             }
             
             // 根据页面配置的 resourceTypes 自动匹配资源类型
             const pageResourceTypes = props.pageConfig?.resourceTypes || [resourceType.value]
-            console.log('[GenericResourceView] 页面支持的资源类型:', pageResourceTypes)
             
             let matchedResourceType: string | null = null
             let MatchedResourceClass: any = null
@@ -673,13 +1581,11 @@ export default defineComponent({
               const ResourceClassToCheck = config.resourceClass
               const acceptedExtensions = ResourceClassToCheck.acceptedExtensions || []
               
-              console.log(`[GenericResourceView] 检查资源类型 ${resType}, 接受的扩展名:`, acceptedExtensions)
               
               // 检查是否接受所有文件类型
               if (acceptedExtensions.includes('*')) {
                 matchedResourceType = resType
                 MatchedResourceClass = ResourceClassToCheck
-                console.log(`[GenericResourceView] 匹配成功（接受所有类型）: ${resType}`)
                 break
               }
               
@@ -687,7 +1593,6 @@ export default defineComponent({
               if (isFolder && acceptedExtensions.includes('<folder>')) {
                 matchedResourceType = resType
                 MatchedResourceClass = ResourceClassToCheck
-                console.log(`[GenericResourceView] 匹配成功（文件夹）: ${resType}`)
                 break
               }
               
@@ -695,14 +1600,13 @@ export default defineComponent({
               if (!isFolder && acceptedExtensions.some((ext: string) => ext.toLowerCase() === fileExt)) {
                 matchedResourceType = resType
                 MatchedResourceClass = ResourceClassToCheck
-                console.log(`[GenericResourceView] 匹配成功: ${resType}`)
                 break
               }
             }
             
             // 如果没有匹配的资源类型
             if (!matchedResourceType || !MatchedResourceClass) {
-              console.warn(`[GenericResourceView] 文件 ${file.name} 不匹配页面的资源类型配置`)
+              console.warn('[GenericResourceView] 文件不匹配页面的资源类型配置')
               typeMismatchCount++
               continue
             }
@@ -726,16 +1630,13 @@ export default defineComponent({
             
             // 自动扫描图片并设置封面（仅针对图片/漫画类型）
             if ((matchedResourceType === 'Image' || matchedResourceType === 'Manga') && isElectronEnvironment.value && window.electronAPI) {
-              console.log('[GenericResourceView] 开始扫描图片并设置封面:', filePath)
               
               // 检查是否为压缩包
               const isArchive = /\.(zip|rar|7z|cbz)$/i.test(filePath.toLowerCase())
               
               try {
                 if (isArchive && window.electronAPI.listImageFilesInArchive) {
-                  console.log('[GenericResourceView] 压缩包模式，调用 listImageFilesInArchive')
                   const resp = await window.electronAPI.listImageFilesInArchive(filePath)
-                  console.log('[GenericResourceView] 压缩包扫描结果:', resp)
                   if (resp.success && resp.files && resp.files.length > 0) {
                     // 优先查找名为 cover 的图片
                     const coverImage = resp.files.find((file: string) => {
@@ -745,13 +1646,9 @@ export default defineComponent({
                     const targetImage = coverImage || resp.files[0]
                     const coverPath = `archive://${encodeURIComponent(filePath)}!/${targetImage}`
                     resourceData.coverPath = coverPath
-                    console.log('[GenericResourceView] 压缩包封面设置为:', coverPath)
-                    console.log('[GenericResourceView] 使用的图片:', coverImage ? 'cover图片' : '第一张图片')
                   }
                 } else if (window.electronAPI.listImageFiles) {
-                  console.log('[GenericResourceView] 文件夹模式，调用 listImageFiles')
                   const resp = await window.electronAPI.listImageFiles(filePath)
-                  console.log('[GenericResourceView] 文件夹扫描结果:', resp)
                   if (resp.success && resp.files && resp.files.length > 0) {
                     // 优先查找名为 cover 的图片
                     const coverImage = resp.files.find((file: string) => {
@@ -760,8 +1657,6 @@ export default defineComponent({
                     })
                     const targetImage = coverImage || resp.files[0]
                     resourceData.coverPath = targetImage
-                    console.log('[GenericResourceView] 文件夹封面设置为:', targetImage)
-                    console.log('[GenericResourceView] 使用的图片:', coverImage ? 'cover图片' : '第一张图片')
                   }
                 }
               } catch (error) {
@@ -769,7 +1664,6 @@ export default defineComponent({
                 // 扫描失败不影响添加，继续使用空封面
               }
               
-              console.log('[GenericResourceView] 封面设置完成')
             }
             
             // 获取文件大小（失败则抛出，不静默吞错）
@@ -789,7 +1683,6 @@ export default defineComponent({
             
             // 使用匹配到的资源类创建实例
             const resource = MatchedResourceClass.fromJSON(resourceData)
-            console.log(`[GenericResourceView] 创建资源对象 (类型: ${matchedResourceType}):`, resource)
             
             // 添加到列表
           items.value.push(resource)
@@ -843,28 +1736,105 @@ export default defineComponent({
     /**
      * 保存页面数据到文件
      */
-    const saveData = async () => {
+    // Phase 11: scoped resource saver with serialized per-resource saves
+    const scopedSaver = createScopedResourceSaver({
+      getSaveData: (item: any) => (item as any).getSaveData(),
+      saveResource: async (resourceType: string, data: any) => {
+        return window.electronAPI.sqliteSaveResource(resourceType, data)
+      },
+      extractId: (item: any) => {
+        const id = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
+        return id ? String(id) : null
+      },
+      extractResourceType: (item: any) => {
+        return BaseResources.extractPrimitiveValue(
+          item.resourceType?.value || item.resourceType
+        ) || resourceType.value
+      },
+    })
+
+    const saveData = isFolderWindow.value
+      ? async () => { await scopedSaver.saveDirtyResources(items.value) }
+      : async () => {
       const pageId = pageConfig.value?.id
       if (!pageId) {
         throw new Error('无法保存数据：pageId 不存在')
       }
-      
+
       if (!isElectronEnvironment.value || !window.electronAPI || !window.electronAPI.sqliteSavePageResources) {
         throw new Error('不在 Electron 环境或数据库 API 不可用，无法保存')
       }
       const saveableData = items.value.map(item => (item as any).getSaveData())
-      console.log(`[GenericResourceView] 保存页面 ${pageId} 数据到数据库，共 ${saveableData.length} 条记录`)
-      console.log('[GenericResourceView] saveableData 完整内容:', saveableData)
       saveableData.forEach((item, index) => {
-        console.log(`[GenericResourceView] 第 ${index} 条记录 - id: ${item.id}, resourceType: ${item.resourceType}`)
-        console.log(`[GenericResourceView] 第 ${index} 条记录 所有字段:`, Object.keys(item))
       })
       const result = await window.electronAPI.sqliteSavePageResources(pageId, saveableData)
       if (!result || !result.ok) {
         throw new Error((result && result.message) ? result.message : '保存页面数据到数据库失败')
       }
-      console.log(`[GenericResourceView] 页面 ${pageId} 数据保存成功`)
       return true
+    }
+
+    // 第21阶段 Round 3 v3：注册当前页面 import context（全局入口通过 pageId 查找）
+    const _pageIdForContext = pageConfig.value?.id || currentPageId.value || ''
+    const unregisterImportContext = batchImportCoordinator.registerPageContext(_pageIdForContext, {
+      pageId: _pageIdForContext,
+      resourceType: resourceType.value,
+      existingItems: items,
+      saveData,
+      notify,
+      // v10：文件夹独立窗口模式，注册上下文必须携带 folderWindowScope.folderId 作为导入目标。
+      // 该值不依赖 pendingFolderContext（clearPendingFolderContext 不会丢失它）。
+      targetFolderContext: isFolderWindow.value && props.folderWindowScope
+        ? { targetFolderId: props.folderWindowScope.folderId, syncFolderTags: false, folderTags: [] }
+        : null,
+      onImported: async (_summary: BatchImportSummary) => {
+        await reloadCurrentView()
+        pendingFolderContext.value = null
+      },
+      onCleanup: () => {
+        pendingFolderContext.value = null
+      },
+    })
+
+    // 文件夹操作 composable（第8阶段）：统一管理 parentFolderId 状态更新
+    const folderActions = useResourceFolderActions({
+      folderComposable,
+      items,
+      folderChildCounts,
+      saveData,
+      refreshFolderChildCounts,
+      canonicalResourceType,
+      folderPickerTargetResource: pickerTargetResource,
+      showFolderPicker,
+      trackPendingOp: (id: string) => folderTree.trackPendingOp(id),
+      clearPendingOp: (id: string) => folderTree.clearPendingOp(id),
+    })
+    const { setResourceParentFolderId, handleDeleteFolder, handleFolderPickerSelect, handleUnassignResource, handleMoveResource } = folderActions
+
+    // Phase 10: 归属操作包装 (composable)
+    // Complete actions (from useResourceFolderActions) own: API + parentFolderId + counts + save.
+    // The mutation-refresh composable only adds collapse-before-delete and reload-after-success.
+    const mutationRefresh = useInlineFolderMutationRefresh({
+      getExpandedFolderId: () => expandedFolderId.value,
+      collapseFolder,
+      reloadExpandedChildren,
+      deleteFolder: handleDeleteFolder,
+      unassignResource: handleUnassignResource,
+      moveResource: handleMoveResource,
+      refreshFolderChildCounts,
+    })
+    const {
+      deleteFolderAndCollapse,
+      unassignResourceAndRefresh,
+      moveResourceAndRefresh,
+      refreshAfterImport,
+    } = mutationRefresh
+
+    // FolderPicker select → moveResourceAndRefresh with the current picker target.
+    const handleFolderPickerSelectAndRefresh = async (selectedFolderId: string) => {
+      const r = pickerTargetResource.value
+      if (!r) return
+      await moveResourceAndRefresh(r, selectedFolderId)
     }
 
     // 游戏截图功能（仅 Game 类型且 Electron 环境）
@@ -893,15 +1863,25 @@ export default defineComponent({
           )
         : null
 
-    // 图片/漫画查看器相关状态（用于 Image/Manga 资源类型）
-    const currentAlbum = ref<any>(null)
-    const currentPageIndex = ref(0)
-    const pages = ref<string[]>([])
-    const showComicViewer = ref(false)
+    // PLAN-030：漫画查看器会话状态（currentAlbum/pages/currentPageIndex/isOpen）
+    // 由 useComicViewerSession 唯一拥有；GRV 不再定义这四个 ref。
     
     // 详情页图片预览相关状态（用于 Image/Manga 资源类型）
     const detailPages = ref<string[]>([])
-    const showDetailModal = ref(false) // 用于 imageCacheComposable（完全复刻 ImageView.vue）
+
+    // Round 22C8：详情打开状态与当前选中资源唯一所有者（同步基础状态控制器）。
+    // onOpened 为右栏单向桥接：show 状态提交完成后显式打开 workspace right；
+    // controller.close 本身绝不关闭右栏（右栏关闭只由 toggle/ESC/遮罩入口负责）。
+    const detailPanel = useDetailPanelState<unknown>({
+      onOpened: () => {
+        // Round 5B-Fix 2：开启详情 → 打开工作区右侧面板（详情已接入 #right slot）
+        setWorkspaceRightOpen(true)
+      },
+    })
+
+    // 兼容适配（完全复刻 ImageView.vue）：showDetailModal 只为 useImageCache 保留，
+    // 是 controller 打开 Ref 的只读 computed，不复制第二份 boolean，不做 watcher 镜像
+    const showDetailModal = computed(() => detailPanel.showDetailDialog.value)
     
     // 使用详情页图片分页 composable（完全复刻 ImageView.vue）
     const imagePagesComposable = useImagePages({
@@ -909,11 +1889,67 @@ export default defineComponent({
       defaultPageSize: 50
     })
 
+    // Round 22C9：详情预览请求边界（useResourceViewers 唯一 loader）。
+    // selectedItem/isOpen 读自 C8 controller；Electron API、设置读取、分页、
+    // 截图路径解析与 folderVideos 扫描均为注入回调；detailPages 的写入唯一位于
+    // loader（GRV 只读消费 detailPages 与分页结果，不保留第二套 generation 或
+    // 晚到提交链）。旧 GRV 详情预览 watcher 已整体删除。
+    const previewLoader = useResourceViewers({
+      selectedItem: detailPanel.selectedItem,
+      isOpen: detailPanel.isOpen,
+      resourceType: () => resourceType.value,
+      items,
+      detailPages,
+      electronApi: window.electronAPI ?? undefined,
+      isElectronEnvironment: () => isElectronEnvironment.value,
+      loadImageSettings: imagePagesComposable.loadImageSettings,
+      resetPagination: imagePagesComposable.resetPagination,
+      updateTotalPages: imagePagesComposable.updateTotalPages,
+      getGameScreenshotFolderPath,
+      getFolderVideos: videoFolderComposable.getFolderVideos,
+    })
+
+    // PLAN-030：漫画查看器会话（唯一所有者）。isDetailOpen 读自 C8 controller；
+    // onViewActivity 为详情预览 handoff 后的浏览 activity/save 回调（非致命：
+    // 失败不破坏已确认的查看器会话；资源字段写入只命中 items 中同一权威身份）。
+    const comicViewerSession = useComicViewerSession({
+      electronApi: window.electronAPI ?? undefined,
+      isElectronEnvironment: () => isElectronEnvironment.value,
+      isDetailOpen: () => detailPanel.showDetailDialog.value,
+      onViewActivity: async (album: unknown) => {
+        // PLAN-031：按完整权威身份（`${resourceType}:${id}`）匹配，避免同 id 不同资源类型写错对象
+        const albumKey = resourceIdentityKey(album)
+        if (albumKey === null) return
+        const item = items.value.find((i) => resourceIdentityKey(i) === albumKey)
+        if (item) {
+          const now = new Date().toISOString()
+          if (item.visitedSessions != null && typeof item.visitedSessions === 'object' && 'value' in item.visitedSessions) {
+            const sessions = Array.isArray(item.visitedSessions.value) ? item.visitedSessions.value : []
+            item.visitedSessions.value = [...sessions, now]
+          } else if (Array.isArray(item.visitedSessions)) {
+            item.visitedSessions = [...item.visitedSessions, now]
+          } else {
+            item.visitedSessions = [now]
+          }
+          await saveData()
+        }
+      },
+    })
+
     // 小说阅读器相关状态（用于 Novel 资源类型）
     const currentReadingNovel = ref<any>(null)
     const showNovelReader = ref(false)
     const showEbookReaderV2 = ref(false)
     const ebookReaderV2FilePath = ref<string>('')
+
+    // Round 4：TextReader 只接收 resourceRef（不接收 resolvedPath；主进程独立解析）
+    const novelReaderResourceRef = computed(() => {
+      const novel = currentReadingNovel.value
+      if (!novel) return null
+      const id = BaseResources.extractPrimitiveValue(novel.id?.value ?? novel.id)
+      if (id === undefined || id === null || id === '') return null
+      return { resourceType: 'novel', resourceId: String(id) }
+    })
 
     // 检查 Electron 环境
     isElectronEnvironment.value = !!(window as any).electronAPI
@@ -929,6 +1965,8 @@ export default defineComponent({
     
     // 定时器引用（用于定期更新总时长）
     let playtimeUpdateTimer: ReturnType<typeof setInterval> | null = null
+    // 进程结束事件订阅的精确退订句柄（onBeforeUnmount 时调用，幂等）
+    let gameProcessEndedUnsubscribe: (() => void) | null = null
     
     // 强制结束程序确认对话框状态
     const showTerminateConfirmDialog = ref(false)
@@ -1112,25 +2150,360 @@ export default defineComponent({
     const contextMenuItems = computed(() => {
       if (isMultiSelectMode.value) {
         return [
-          { key: 'batchAddTag', icon: '🏷️', label: '批量增加tag' },
-          { key: 'batchDeleteTag', icon: '🏷️', label: '批量删除tag' },
-          { key: 'batchDelete', icon: '🗑️', label: '批量删除文件' }
+          { key: 'batchAddTag', icon: 'tag', label: '批量增加tag' },
+          { key: 'batchDeleteTag', icon: 'tag', label: '批量删除tag' },
+          { key: 'batchAddCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchAdd') },
+          { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
+          { key: 'batchDelete', icon: 'trash', label: '批量删除文件' }
         ]
       } else {
-        return [...(ResourceClass.contextMenuItems || []), { key: 'scraper', icon: '📥', label: '刮削' }]
+        return [
+          ...(ResourceClass.contextMenuItems || []),
+          { key: 'scraper', icon: 'import', label: '刮削' },
+          { key: 'manageCategories', icon: 'category-center', label: i18n.global.t('categories.contextMenu.manage') },
+          { key: 'assignToFolder', icon: 'folder', label: '加入文件夹' },
+          { key: 'unassignFromFolder', icon: 'unlock', label: '解除文件夹归属' },
+        ]
       }
     })
 
-    
+    // 包装 context menu click handler，先处理文件夹操作
+    const handleContextMenuClickWrapper = (payload: any) => {
+      const menuItem = payload?.item
+      const selectedResource = payload?.selectedItem
+      if (menuItem && selectedResource) {
+        const key = menuItem.key
+        if (key === 'assignToFolder') {
+          openFolderPickerForResource(selectedResource)
+          return
+        }
+        if (key === 'moveToFolder') {
+          openFolderPickerForMoveResource(selectedResource)
+          return
+        }
+        if (key === 'unassignFromFolder') {
+          unassignResourceAndRefresh(selectedResource)
+          return
+        }
+        if (key === 'editFolderAction') {
+          openEditFolderDialog(selectedResource)
+          return
+        }
+        if (key === 'edit-cover') {
+          openEditFolderDialog(selectedResource)
+          return
+        }
+        if (key === 'createSubfolder') {
+          openAddFolderDialog(selectedResource.id)
+          return
+        }
+        if (key === 'moveFolderAction') {
+          openFolderPickerForMoveFolder(selectedResource)
+          return
+        }
+        if (key === 'openFolderInWindow') {
+          const api = (window as any).electronAPI
+          if (api?.openFolderWindow) {
+            api.openFolderWindow({ folderId: selectedResource.id }).catch((err: any) => {
+              console.error('[GenericResourceView] openFolderWindow failed:', err)
+            })
+          }
+          return
+        }
+        if (key === 'expandFolderInline') {
+          forceExpandFolder(selectedResource.id)
+          return
+        }
+        if (key === 'deleteFolderAction') {
+          handleDeleteWithPreview(selectedResource)
+          return
+        }
+      }
+      // 委托给原有 handler
+      resourcePage.handleContextMenuClick(payload)
+    }
+
+
     // 使用通用筛选 composable（传入页面配置 ID 和额外数据）
     const filterComposable = useResourceFilter(
-      items, 
-      searchQuery, 
-      sortBy, 
+      items,
+      searchQuery,
+      sortBy,
       pageConfig.value?.id || '',
-      { isGameRunning: isGameRunningForFilter }
+      { isGameRunning: isGameRunningForFilter },
+      // Phase 12: 语言切换重建筛选器后，把新数据推给 FilterSidebar
+      { onFiltersRebuilt: () => { try { publishFilterData(filterComposable.getFilterData()) } catch (_) { /* 忽略 */ } } }
     )
-    
+
+    // ==================== Phase 12: 收藏 ====================
+    // Router 安全边界：无 Router 挂载（隔离冒烟测试等）时 useRoute/useRouter 返回 undefined。
+    // 深链消费仅在真实 Router 注入时启用；无 Router 时不注册任何读取 route 的 watcher，也绝不抛错。
+    const route = useRoute() as ReturnType<typeof useRoute> | undefined
+    const router = useRouter() as ReturnType<typeof useRouter> | undefined
+    const hasRouterContext = !!(route && router)
+
+    /** "仅看收藏"是否激活（激活时隐藏分类文件夹卡并折叠展开区） */
+    const favoritesFilterActive = computed(() => {
+      const st = (filterComposable.filterStates as any)?.favorites
+      return !!(st && ((st.selected?.value?.length || 0) > 0))
+    })
+
+    /** 统一收藏切换入口（注入 DetailPanel）；失败由 favoriteService 统一 toast */
+    const handleToggleFavorite = (item: any) => toggleFavoriteService(item)
+
+    // ==================== Phase 14: 分类选择器 + Tag 契约 ====================
+    const categoryPickerVisible = ref(false)
+    const categoryPickerMode = ref<'single' | 'batchAdd' | 'batchRemove'>('single')
+    const categoryPickerMembers = ref<Array<{ resourceType: string; resourceId: string }>>([])
+    const categoryPickerSkipped = ref(0)
+
+    /** 单资源右键"管理分类" */
+    const openCategoryPickerForResource = (item: any) => {
+      const memberRef = categoryMemberRefFromItem(item, resourceType.value)
+      if (!memberRef) {
+        notify.toast('warning', i18n.global.t('categories.contextMenu.manage') as string,
+          i18n.global.t('categories.picker.skippedInvalid', { count: 1 }) as string)
+        return
+      }
+      categoryPickerMembers.value = [memberRef]
+      categoryPickerSkipped.value = 0
+      categoryPickerMode.value = 'single'
+      categoryPickerVisible.value = true
+    }
+
+    /** 多选集合按 id 反查实例（主列表 + 展开文件夹子资源） */
+    const collectSelectedInstances = (): { instances: any[]; missingCount: number } => {
+      const pool: any[] = [...(items.value as any[]), ...((expandedChildren.value as any[]) || [])]
+      const byId = new Map<string, any>()
+      for (const it of pool) {
+        const rawId = it?.id !== null && typeof it?.id === 'object' && 'value' in it.id ? it.id.value : it?.id
+        if (typeof rawId === 'string') byId.set(rawId, it)
+      }
+      const instances: any[] = []
+      let missingCount = 0
+      for (const id of selectedItems.value) {
+        const found = byId.get(id)
+        if (found) instances.push(found)
+        else missingCount++
+      }
+      return { instances, missingCount }
+    }
+
+    /** 批量加入/移出分类（500 上限在对话框与服务端双保险） */
+    const openBatchCategoryPicker = (mode: 'batchAdd' | 'batchRemove') => {
+      if (selectedItems.value.size === 0) {
+        notify.toast('warning', i18n.global.t(`categories.contextMenu.${mode}`) as string,
+          '请先选择要操作的项目')
+        return
+      }
+      const { instances, missingCount } = collectSelectedInstances()
+      const { refs, skippedCount } = categoryMemberRefsFromItems(instances, resourceType.value)
+      if (refs.length === 0) {
+        notify.toast('warning', i18n.global.t(`categories.contextMenu.${mode}`) as string,
+          i18n.global.t('categories.picker.skippedInvalid', { count: skippedCount + missingCount }) as string)
+        return
+      }
+      categoryPickerMembers.value = refs
+      categoryPickerSkipped.value = skippedCount + missingCount
+      categoryPickerMode.value = mode
+      categoryPickerVisible.value = true
+    }
+
+    const closeCategoryPicker = () => {
+      categoryPickerVisible.value = false
+    }
+
+    const handleCategoryApplied = (data: any) => {
+      const parts: string[] = []
+      if (data && (data.addedCount > 0 || data.duplicateCount > 0)) {
+        parts.push(i18n.global.t('categories.picker.resultAdded', { added: data.addedCount, dup: data.duplicateCount }) as string)
+      }
+      if (data && (data.removedCount > 0 || data.missingCount > 0)) {
+        parts.push(i18n.global.t('categories.picker.resultRemoved', { removed: data.removedCount, missing: data.missingCount }) as string)
+      }
+      notify.toast('success', i18n.global.t('categories.contextMenu.manage') as string,
+        parts.join(' · ') || i18n.global.t('categories.picker.resultNoChange') as string)
+    }
+
+    /** Tag 点击 → 第 17 阶段可复用查询契约（本阶段占位入口，不做搜索） */
+    const handleTagClick = (tag: string) => {
+      if (!hasRouterContext || !router) return
+      router.push(buildTagSearchLocation([tag])).catch(() => { /* 忽略 */ })
+    }
+    // ==================== Phase 14 结束 ====================
+
+    /** 重算筛选计数并推送给 FilterSidebar */
+    const pushFilterData = () => {
+      try {
+        if (filterComposable.extractAllFilters) filterComposable.extractAllFilters()
+        publishFilterData(filterComposable.getFilterData())
+      } catch (_) { /* 忽略 */ }
+    }
+
+    /** 跨窗口收藏广播：规范身份 + resourceId 双条件匹配；同值幂等 */
+    let disposeFavoriteChanged: (() => void) | null = null
+    const handleFavoriteBroadcast = (payload: { resourceType: string; resourceId: string; isFavorite: boolean }) => {
+      if (!payload) return
+      let changed = false
+      for (const item of items.value as any[]) {
+        const id = BaseResources.extractPrimitiveValue(item?.id?.value ?? item?.id)
+        if (String(id) !== payload.resourceId) continue
+        if (canonicalTypeOf(item) !== payload.resourceType) continue
+        const field = item.isFavorite
+        const current = field !== null && typeof field === 'object' && 'value' in field ? field.value : field
+        const currentBool = current === true || current === 1
+        if (currentBool !== payload.isFavorite) {
+          if (field !== null && typeof field === 'object' && 'value' in field) {
+            field.value = payload.isFavorite
+          } else {
+            item.isFavorite = payload.isFavorite
+          }
+          changed = true
+        }
+        // 文件夹窗口：字段级快照补丁（绝不整份覆盖，防冗余脏写且不吞未保存修改）
+        if (isFolderWindow.value) {
+          scopedSaver.applyPersistedPatch(String(id), { isFavorite: payload.isFavorite })
+        }
+      }
+      if (changed) pushFilterData()
+    }
+
+    // ==================== Phase 19 Round 2: 统一深链 consumer（设计报告 v11 §7–§9） ====================
+    let deepLinkBusy = false
+    let deepLinkDisposed = false
+    let deepLinkOpId = 0
+    let lastConsumedFingerprint: string | null = null
+    let lastInvalidFingerprint: string | null = null
+    let lastDeepLinkPageId = currentPageId.value
+
+    /** 提取自旧 consumeResourceReference：资源深链消费（权威双匹配 + action=open + busy 守卫） */
+    async function consumeValidatedResourceReference(
+      ref: { resourceId: string; resourceType: string; pageId: string },
+      action?: 'open',
+    ): Promise<void> {
+      if (deepLinkBusy || deepLinkDisposed) return
+      deepLinkBusy = true
+      try {
+        const target = (items.value as any[]).find((it: any) => {
+          const id = BaseResources.extractPrimitiveValue(it?.id?.value ?? it?.id)
+          if (String(id) !== ref.resourceId) return false
+          const rawType = BaseResources.extractPrimitiveValue(it?.resourceType?.value ?? it?.resourceType ?? it?.constructor?.name)
+          return normalizeResourceType(rawType) === ref.resourceType
+        })
+        if (!target) {
+          notify.toast('error', i18n.global.t('common.error') as string, i18n.global.t('common.resourceNotFound') as string)
+          return
+        }
+        if (action === 'open') {
+          await handleResourceAction(target).catch(() => {})
+        } else {
+          showDetailAndRecordActivity(target)
+        }
+      } finally {
+        deepLinkBusy = false
+      }
+    }
+
+    async function consumeFolderDeepLink(target: { folderId: string; pageId: string }, opId: number) {
+      const capturedOpId = opId
+      const result = await hydrateFolder(target)
+      if (deepLinkDisposed || deepLinkOpId !== capturedOpId) return
+      if (!result.ok) {
+        notify.toast('error', i18n.global.t('common.error') as string, '文件夹未找到')
+        return
+      }
+      router!.push({ name: 'folder-window', params: { folderId: target.folderId } }).catch(() => {})
+    }
+
+    async function consumeMediaGroupDeepLink(target: { groupId: string; pageId: string }, opId: number) {
+      const capturedOpId = opId
+      const result = await window.electronAPI.mediaGroupGet({ groupId: target.groupId })
+      if (deepLinkDisposed || deepLinkOpId !== capturedOpId) return
+      if (!result.ok || !result.data) {
+        notify.toast('error', i18n.global.t('common.error') as string, '媒体组未找到')
+        return
+      }
+      const group = result.data
+      if (group.id !== target.groupId || group.pageId !== target.pageId) {
+        notify.toast('error', i18n.global.t('common.error') as string, '媒体组未找到')
+        return
+      }
+      viewMode.value = 'groups'
+      selectedGroup.value = group as any
+      showGroupDetailPanel.value = true
+    }
+
+    function consumeUnifiedDeepLink(pageId: string, query: Record<string, unknown>) {
+      if (deepLinkDisposed || isFolderWindow.value) return
+      const target = inspectUnifiedDeepLink(query, pageId)
+
+      if (target.kind === 'none') return
+
+      if (target.kind === 'invalid') {
+        ++deepLinkOpId
+        const fp = invalidFingerprintOf(query)
+        if (fp === lastInvalidFingerprint) return
+        lastInvalidFingerprint = fp
+        const cleaned = removeAllDeepLinkFields(query)
+        let p: any
+        try { p = router!.replace({ query: cleaned }) } catch { return }
+        if (p && typeof p.catch === 'function') {
+          p.then(() => { if (lastInvalidFingerprint === fp) lastInvalidFingerprint = null }).catch(() => {})
+        } else {
+          if (lastInvalidFingerprint === fp) lastInvalidFingerprint = null
+        }
+        return
+      }
+
+      const fp = fingerprintOf(target)
+      if (fp === lastConsumedFingerprint) return
+      lastConsumedFingerprint = fp
+
+      const thisOpId = ++deepLinkOpId
+      const cleaned = removeAllDeepLinkFields(query)
+      router!.replace({ query: cleaned }).then(() => {
+        if (lastConsumedFingerprint === fp) lastConsumedFingerprint = null
+      }).catch(() => {})
+
+      switch (target.kind) {
+        case 'resource':
+          consumeValidatedResourceReference({
+            resourceId: target.resourceId,
+            resourceType: normalizeResourceType(target.resourceType),
+            pageId: target.pageId,
+          }, target.action).catch(() => {})
+          break
+        case 'folder':
+          consumeFolderDeepLink(target, thisOpId)
+          break
+        case 'mediaGroup':
+          consumeMediaGroupDeepLink(target, thisOpId)
+          break
+      }
+    }
+
+    // 统一深链 watcher（§7.6 + §9.2）：只保留一套；页面切换递增 opId；immediate 消费 mount 时已存在 query）
+    if (hasRouterContext && route) {
+      watch(
+        [() => currentPageId.value, () => route.query],
+        ([pageId, query]) => {
+          if (pageId !== lastDeepLinkPageId) {
+            lastDeepLinkPageId = pageId as string
+            ++deepLinkOpId
+            lastConsumedFingerprint = null
+            lastInvalidFingerprint = null
+            // 页面切换 → 清空文件夹推荐 active id
+            resetActiveRecFolder()
+          }
+          if (!isLoadingData.value && hasLoadedData.value) {
+            consumeUnifiedDeepLink(pageId as string, (query || {}) as Record<string, unknown>)
+          }
+        },
+        { immediate: true },
+      )
+    }
+    // ==================== 统一深链结束 ====================
+
     // 从筛选器状态中获取所有标签（用于编辑对话框，兼容单一口径）
     const allTags = computed<FilterItem[]>(() => {
       const tagsState = filterComposable.filterStates?.tags
@@ -1157,33 +2530,24 @@ export default defineComponent({
           resource.resourcePath?.value || resource.executablePath?.value || resource.resourcePath || resource.executablePath
         )
         const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
-        
+
         if (!isElectronEnvironment.value || !window.electronAPI || !window.electronAPI.terminateGame) {
           notify.toast('error', '操作失败', '当前环境不支持强制结束程序功能')
           return
         }
 
         const result = await window.electronAPI.terminateGame(executablePath, resourceName)
-        
+
         if (result.success) {
-          // 从运行列表中移除（游戏/软件等可执行程序统一登记，统一移除）
-          gameRunningStore.removeRunningGame(resourceId)
-          
-          // 更新运行时长（使用初始时长逻辑）
-          if (result.playTime && result.playTime > 0) {
+          // 与 process-ended 共用同一“一次消费”语义：只有第一个与当前会话 pid 匹配的
+          // 完成信号才能消费会话并产生副作用（修改时长 + 保存一次）。
+          const sessionDuration = gameRunningStore.consumeRunningGame(resourceId, result.pid ?? null)
+          if (sessionDuration !== null) {
             const currentPlayTime = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
-            const initialPlayTime = gameInitialPlayTimes.value.get(resourceId) || currentPlayTime
-            // 计算最终总时长（使用 store 中的会话时长，如果 store 中还有数据）
-            let totalPlayTime = currentPlayTime
-            if (gameRunningStore.isGameRunning(resourceId)) {
-              // 如果还在运行列表中，使用 store 计算
-              totalPlayTime = gameRunningStore.getCurrentPlayTime(resourceId, initialPlayTime)
-            } else {
-              // 否则直接累加
-              totalPlayTime = currentPlayTime + result.playTime
-            }
-            
-            // 更新资源数据
+            const initialPlayTime = gameInitialPlayTimes.value.get(resourceId)
+            const basePlayTime = initialPlayTime !== undefined ? initialPlayTime : currentPlayTime
+            const totalPlayTime = basePlayTime + sessionDuration
+
             const item = items.value.find((i: any) => (i.id?.value || i.id) === resourceId)
             if (item) {
               if (item.playTime && typeof item.playTime === 'object' && 'value' in item.playTime) {
@@ -1192,24 +2556,23 @@ export default defineComponent({
                 item.playTime = totalPlayTime
               }
             }
-            
-            // 清除保存的初始值
             gameInitialPlayTimes.value.delete(resourceId)
+            await saveData()
           }
-          
+
           notify.toast('success', '程序已结束', `${resourceName} 已强制结束`)
         } else {
-          console.warn('[GenericResourceView] ⚠️ 强制结束程序失败:', result.error)
+          console.warn('[GenericResourceView] 强制结束程序失败:', result.error)
           notify.toast('error', '结束失败', `结束失败: ${result.error || '未知错误'}`)
         }
       } catch (error) {
-        console.error('[GenericResourceView] ❌ 终止程序失败:', error)
+        console.error('[GenericResourceView] 终止程序失败:', error)
         notify.toast('error', '结束失败', `结束失败: ${error.message || '未知错误'}`)
       }
     }
 
     // 处理可执行程序进程结束事件（游戏/软件等）
-    const handleGameProcessEnded = async (data: { executablePath: string; playTime: number; pid: number }) => {
+    const handleGameProcessEnded = async (data: GameProcessEndedEventPayload) => {
       // 根据 executablePath 找到对应的资源
       const resource = items.value.find((item: any) => {
         const itemPath = BaseResources.extractPrimitiveValue(
@@ -1217,46 +2580,42 @@ export default defineComponent({
         )
         return itemPath === data.executablePath
       })
-      
-        if (resource) {
-        const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
-        
-        // 从运行列表中移除（凡用 launchExecutable 启动的都会在此登记，统一移除）
-        gameRunningStore.removeRunningGame(resourceId)
-        
-        // 更新运行时长（使用最终时长更新逻辑）
-        if (data.playTime && data.playTime > 0) {
-          // 获取初始 playTime（从保存的初始值获取，如果不存在则使用当前值）
-          const currentPlayTime = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
-          const initialPlayTime = gameInitialPlayTimes.value.get(resourceId) || currentPlayTime
-          // 计算最终总时长（使用 store 中的会话时长，如果 store 中还有数据）
-          let totalPlayTime = currentPlayTime
-          if (gameRunningStore.isGameRunning(resourceId)) {
-            totalPlayTime = gameRunningStore.getCurrentPlayTime(resourceId, initialPlayTime)
-          } else {
-            totalPlayTime = currentPlayTime + data.playTime
-          }
-          
-          // 更新资源数据
-          if (resource.playTime && typeof resource.playTime === 'object' && 'value' in resource.playTime) {
-            resource.playTime.value = totalPlayTime
-          } else {
-            resource.playTime = totalPlayTime
-          }
-          // visitedSessions 在启动时已记录，此处仅更新 playTime
-          gameInitialPlayTimes.value.delete(resourceId)
-          
-          // 持久化到数据库
-          try {
-            await saveData()
-          } catch (err: any) {
-            console.error('[GenericResourceView] 游戏时长保存到数据库失败:', err)
-            notify.toast('error', '保存失败', `游戏时长未能写入数据库: ${err.message}`)
-            throw err
-          }
-        }
+
+      if (!resource) {
+        console.warn('[GenericResourceView] 未找到对应的资源（executablePath 不匹配）')
+        return
+      }
+
+      const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
+
+      // 一次性消费：仅当事件 pid 与 store 当前会话 pid 一致时才移除并返回会话时长。
+      // 旧 pid、找不到会话、已消费的重复事件一律返回 null，直接退出，不产生副作用。
+      const sessionDuration = gameRunningStore.consumeRunningGame(resourceId, data.pid)
+      if (sessionDuration === null) {
+        return
+      }
+
+      const currentPlayTime = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
+      const initialPlayTime = gameInitialPlayTimes.value.get(resourceId)
+      const basePlayTime = initialPlayTime !== undefined ? initialPlayTime : currentPlayTime
+      const totalPlayTime = basePlayTime + sessionDuration
+
+      // 更新资源数据
+      if (resource.playTime && typeof resource.playTime === 'object' && 'value' in resource.playTime) {
+        resource.playTime.value = totalPlayTime
       } else {
-        console.warn('[GenericResourceView] ⚠️ 未找到对应的资源，executablePath:', data.executablePath)
+        resource.playTime = totalPlayTime
+      }
+      // visitedSessions 在启动时已记录，此处仅更新 playTime
+      gameInitialPlayTimes.value.delete(resourceId)
+
+      // 持久化到数据库
+      try {
+        await saveData()
+      } catch (err) {
+        console.error('[GenericResourceView] 游戏时长保存到数据库失败:', err)
+        notify.toast('error', '保存失败', `游戏时长未能写入数据库: ${err.message}`)
+        throw err
       }
     }
 
@@ -1327,19 +2686,18 @@ export default defineComponent({
           showTerminateConfirmDialog.value = true
           resourceToTerminate.value = resource
         },
-        // 图片/漫画查看器相关方法（用于 Image/Manga 资源类型）
-        setCurrentAlbum: (album: any) => {
-          currentAlbum.value = album
-        },
-        setCurrentPageIndex: (index: number) => {
-          currentPageIndex.value = index
-        },
-        clearPages: () => {
-          pages.value = []
-        },
-        updateViewInfo: async (album: any) => {
-          const albumId = BaseResources.extractPrimitiveValue(album.id?.value || album.id)
-          const item = items.value.find((i: any) => (i.id?.value || i.id) === albumId)
+        // PLAN-030：漫画查看器相关方法全部委托给 useComicViewerSession（唯一所有者）。
+        // updateViewInfo（浏览 activity/save）保持 GRV 注入，供 handler 成功路径消费。
+        setCurrentAlbum: comicViewerSession.setCurrentAlbum,
+        setCurrentPageIndex: comicViewerSession.setCurrentPageIndex,
+        clearPages: comicViewerSession.clearPages,
+        updateViewInfo: async (album: unknown, lease?: ComicViewerLease | null) => {
+          // PLAN-031：会话事务边界——lease 已过期（B 接管 / close / dispose）时不写 activity/save
+          if (lease && !comicViewerSession.isLeaseCurrent(lease)) return
+          // PLAN-031：按完整权威身份（resourceType:id）匹配，避免同 id 不同资源类型写错对象
+          const albumKey = resourceIdentityKey(album)
+          if (albumKey === null) return
+          const item = items.value.find((i) => resourceIdentityKey(i) === albumKey)
           if (!item) return
           const now = new Date().toISOString()
           // 兼容 ResourceField 与纯数组两种结构
@@ -1353,70 +2711,12 @@ export default defineComponent({
           }
           await saveData()
         },
-        loadAlbumPages: async () => {
-          // 加载专辑的图片文件列表（也支持单图：路径为单个图片文件时直接作为一页）
-          if (!currentAlbum.value) {
-            console.warn('[GenericResourceView] 当前专辑为空，无法加载页面')
-            return
-          }
-          
-          const resourcePath = BaseResources.extractPrimitiveValue(
-            currentAlbum.value.resourcePath?.value || currentAlbum.value.resourcePath
-          )
-          
-          if (!resourcePath) {
-            console.warn('[GenericResourceView] 专辑路径为空，无法加载页面')
-            return
-          }
-          
-          // 单图：路径为单个图片文件时，直接作为一页（复用漫画阅读器）
-          const singleImageExt = /\.(jpg|jpeg|png|gif|bmp|webp|svg|ico|tiff|tif|heic|heif)$/i
-          if (singleImageExt.test(resourcePath.trim())) {
-            pages.value = [resourcePath]
-            return
-          }
-          
-          // CBZ/ZIP 漫画包：列出压缩包内图片，使用 archive:// URL 供阅读器加载
-          const cbzExt = /\.(cbz|zip)$/i
-          if (cbzExt.test(resourcePath.trim()) && isElectronEnvironment.value && window.electronAPI?.listImageFilesInArchive) {
-            try {
-              const resp = await window.electronAPI.listImageFilesInArchive(resourcePath)
-              if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-                const base = `archive:///${resourcePath.replace(/\\/g, '/')}`
-                pages.value = resp.files.map((entry: string) => `${base}#${encodeURIComponent(entry)}`)
-              } else {
-                pages.value = resp.success ? [] : []
-                if (!resp.success) console.error('[GenericResourceView] CBZ 加载失败:', resp.error)
-              }
-            } catch (err) {
-              console.error('[GenericResourceView] 加载 CBZ 页面失败:', err)
-              pages.value = []
-            }
-            return
-          }
-          
-          try {
-            if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.listImageFiles) {
-              const resp = await window.electronAPI.listImageFiles(resourcePath)
-              
-              if (resp.success) {
-                pages.value = resp.files || []
-              } else {
-                console.error('[GenericResourceView] 加载图片文件失败:', resp.error)
-                pages.value = []
-              }
-            } else {
-              console.warn('[GenericResourceView] Electron API 不可用，无法加载图片文件')
-              pages.value = []
-            }
-          } catch (error) {
-            console.error('[GenericResourceView] 加载专辑页面失败:', error)
-            pages.value = []
-          }
-        },
-        showComicViewer: (show: boolean) => {
-          showComicViewer.value = show
-        },
+        loadAlbumPages: comicViewerSession.loadAlbumPages,
+        showComicViewer: comicViewerSession.openViewer,
+        isComicLeaseCurrent: comicViewerSession.isLeaseCurrent,
+        // PLAN-032：唯一可见提交点。handler 在任意不可撤销的
+        // visitedSessions/save/activity 之前同步原子完成可见提交。
+        commitComicOpen: comicViewerSession.commitOpen,
         // 小说阅读器相关方法（用于 Novel 资源类型）
         setCurrentNovel: (novel: any) => {
           currentReadingNovel.value = novel
@@ -1450,12 +2750,9 @@ export default defineComponent({
           }
         },
         getFileType: (filePath: string): string => {
-          if (!filePath) return 'txt'
-          const ext = filePath.toLowerCase().substring(filePath.lastIndexOf('.'))
-          if (ext === '.epub') return 'epub'
-          if (ext === '.mobi') return 'mobi'
-          if (ext === '.pdf') return 'pdf'
-          return 'txt'
+          // Round 4：统一扩展名契约（v7 §十二）；未知扩展名不默认当 TXT
+          if (!filePath) return 'unknown'
+          return classifyNovelFile(filePath)
         },
         updateReadingStats: async (novel: any) => {
           const novelId = String(BaseResources.extractPrimitiveValue(novel.id?.value ?? novel.id) ?? '')
@@ -1469,36 +2766,29 @@ export default defineComponent({
         }
       }
 
-      // 若指定了 handlerName（如右键「转区启动」），则执行该 handler；否则按资源 actionConfig 执行
-      const overrideHandlerName = options?.handlerName
-      if (overrideHandlerName) {
-        const handler = getActionHandler(overrideHandlerName)
-        if (handler) {
-          await handler(resource, context)
-          return
+      // Phase 11: use executeActionHandler which returns ActionExecutionResult
+      // overrideHandlerName is passed as explicit parameter, not by mutating constructor
+      const result = await executeActionHandler(resource, context, options?.handlerName)
+
+      // Phase 11: record activity only on confirmed success
+      if (result.ok && result.action) {
+        const rid = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
+        const rtypeRaw = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
+        const pid = isFolderWindow.value
+          ? (props.folderWindowScope?.pageId ?? '')
+          : (pageConfig.value?.id ?? '')
+        if (rid && rtypeRaw && pid) {
+          recordActivityFromParts(String(rid), rtypeRaw, pid, result.action).catch(() => {})
         }
       }
-      await executeActionHandler(resource, context)
+
+      return result  // ActionExecutionResult — caller can check result.ok and result.action
     }
 
-    // 关闭漫画查看器
-    const closeComicViewer = () => {
-      showComicViewer.value = false
-      currentPageIndex.value = 0
-      
-      // 只清空阅读器相关的状态，保留currentAlbum用于详情页显示
-      // 如果是从详情页打开的，保持详情页状态
-      // 如果是从卡片直接打开的，清空详情页状态
-      if (!showDetailModal.value) {
-        currentAlbum.value = null
-        pages.value = []
-      }
-    }
-
-    // 处理漫画查看器页面变化
-    const handleComicViewerPageChange = (newIndex: number) => {
-      currentPageIndex.value = newIndex
-    }
+    // PLAN-030：关闭查看器与翻页统一委托给漫画查看器会话（唯一所有者）。
+    // 关闭语义（详情打开保留 album/pages；否则清空）与幂等性由 session.close 保证。
+    const closeComicViewer = () => comicViewerSession.close()
+    const handleComicViewerPageChange = (newIndex: number) => comicViewerSession.changePage(newIndex)
 
     // 小说阅读器相关方法
     const closeNovelReader = () => {
@@ -1552,13 +2842,10 @@ export default defineComponent({
     }
 
     const getNovelFileType = (novel: any): string => {
+      // Round 4：统一扩展名契约（v7 §十二）；未知扩展名不默认当 TXT
       const filePath = getNovelFilePath(novel)
-      if (!filePath) return 'txt'
-      const ext = filePath.toLowerCase().substring(filePath.lastIndexOf('.'))
-      if (ext === '.epub') return 'epub'
-      if (ext === '.mobi') return 'mobi'
-      if (ext === '.pdf') return 'pdf'
-      return 'txt'
+      if (!filePath) return 'unknown'
+      return classifyNovelFile(filePath)
     }
 
     const getNovelCurrentPage = (novel: any): number => {
@@ -1591,39 +2878,29 @@ export default defineComponent({
       }
     }
 
-    // 处理文本阅读器页面变化
-    const handleTextPageChanged = async (pageNum: number) => {
-      if (!currentReadingNovel.value) return
-      
-      const novelId = BaseResources.extractPrimitiveValue(currentReadingNovel.value.id?.value || currentReadingNovel.value.id)
-      const item = items.value.find((i: any) => (i.id?.value || i.id) === novelId)
-      if (item) {
-        if (item.currentPage && typeof item.currentPage === 'object' && 'value' in item.currentPage) {
-          item.currentPage.value = pageNum
-        } else {
-          item.currentPage = pageNum
-        }
-      }
-    }
-
-    // 处理文本阅读器进度变化
-    const handleTextProgressChanged = async (progress: number) => {
-      if (!currentReadingNovel.value) return
-      
-      const novelId = BaseResources.extractPrimitiveValue(currentReadingNovel.value.id?.value || currentReadingNovel.value.id)
-      const item = items.value.find((i: any) => (i.id?.value || i.id) === novelId)
-      if (item) {
-        if (item.readProgress && typeof item.readProgress === 'object' && 'value' in item.readProgress) {
-          item.readProgress.value = progress
-        } else {
-          item.readProgress = progress
-        }
-      }
-    }
+    // 文本阅读进度由 TextReader → useTextReading → reading-state 仓库权威保存
+    // （不再写入模型字段，避免普通资源保存覆盖 reading-state 权威字段，v7 §9.13）
 
     // 使用筛选 composable 的 filteredItems（已经是响应式的）
     // 直接使用 filterComposable.filteredGames，确保引用正确
     const filteredItems = filterComposable.filteredGames
+
+    // Round 5B：动态资源页空状态语义键（仅传 EmptyStateSemanticKey 白名单键，不 acquire
+    // 主题租约、不拼接路径；供 BaseView 决定受信主题插画）。
+    // - 文件夹窗口（真实文件夹上下文）且无子资源 → folder
+    // - 普通分类页整体为空 → library
+    // - 文字搜索无结果 → search；仅筛选器导致无结果 → filter
+    // - 有可见内容 / 子文件夹 → ''（不覆盖，BaseView 依 hasVisibleContent 不显示空状态）
+    const emptyStateKind = computed(() => {
+      const total = (items.value?.length ?? 0)
+      const visible = (filteredItems.value?.length ?? 0)
+      const hasFolders = (folderComposable.folders.value?.length ?? 0) > 0
+      if (hasFolders || visible > 0) return ''
+      if (isFolderWindow.value && total === 0) return 'folder'
+      if (total === 0) return 'library'
+      const q = (searchQuery.value || '').trim()
+      return q ? 'search' : 'filter'
+    })
     
 
     // 监听 items 变化，自动提取筛选器数据（完全按照 ImageView 的方式）
@@ -1639,12 +2916,22 @@ export default defineComponent({
     // }, { immediate: false, deep: true })
 
     // 创建右键菜单处理器（简化版；launch/folder/terminate/edit/remove 在 handleDetailActionImpl 定义后统一绑定）
+    /** Phase 11: Unified detail entry — all paths go through showDetailAndRecordActivity */
+    const showDetailAndRecordActivity = (item: any) => {
+      resourcePage.showDetail(item)
+      const rid = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
+      const rtypeRaw = BaseResources.extractPrimitiveValue(item.resourceType?.value || item.resourceType) || ''
+      const pid = isFolderWindow.value
+        ? (props.folderWindowScope?.pageId ?? '')
+        : (pageConfig.value?.id ?? '')
+      if (rid && rtypeRaw && pid) {
+        recordActivityFromParts(String(rid), rtypeRaw, pid, 'view').catch(() => {})
+      }
+    }
+
     const contextMenuHandlers: Record<string, (item: any) => void | Promise<void>> = {
       detail: (item: any) => {
-        // 调用 showDetail 方法（从 resourcePage 获取）
-        if ((resourcePage as any).showDetail) {
-          (resourcePage as any).showDetail(item)
-        }
+        showDetailAndRecordActivity(item)
       },
       edit: (item: any) => {
         // 编辑
@@ -1689,7 +2976,6 @@ export default defineComponent({
       'update-folder-size': async (item: any) => {
         if (!isElectronEnvironment.value) {
           const errorMsg = '当前环境不支持文件夹大小计算功能'
-          console.log('[GenericResourceView] 文件夹大小计算失败:', errorMsg)
           notify.toast('error', '操作失败', errorMsg)
           return
         }
@@ -1699,15 +2985,8 @@ export default defineComponent({
                            ? item.constructor.getCardDisplayConfig() 
                            : null)
         
-        console.log('[GenericResourceView] 检查资源类型配置:', {
-          resourceType: item.constructor?.name,
-          cardConfigExists: !!cardConfig,
-          badgeField: cardConfig?.badge?.field
-        })
-        
         if (cardConfig?.badge?.field !== 'folderSize') {
           const errorMsg = `该资源类型(${item.constructor?.name || '未知'})不支持文件夹大小计算，需要配置badge.field为'folderSize'`
-          console.log('[GenericResourceView] 文件夹大小计算失败:', errorMsg)
           notify.toast('error', '操作失败', errorMsg)
           return
         }
@@ -1716,34 +2995,17 @@ export default defineComponent({
           const itemName = BaseResources.extractPrimitiveValue(item.name?.value || item.name) || '未知'
           const oldSize = BaseResources.extractPrimitiveValue(item.folderSize?.value || item.folderSize) || 0
           
-          console.log('[GenericResourceView] 开始计算文件夹大小:', {
-            itemName,
-            oldSize,
-            resourceType: item.constructor?.name
-          })
-         // 计算资源大小
+          // 计算资源大小
           const success = await calculateAndUpdateResourceSize(
             item, 
             isElectronEnvironment.value, 
             resourceType.value === 'Game' // 游戏类型计算文件夹大小
           )
           
-          console.log('[GenericResourceView] 文件夹大小计算结果:', {
-            itemName,
-            success,
-            newSize: BaseResources.extractPrimitiveValue(item.folderSize?.value || item.folderSize) || 0
-          })
-          
           if (success) {
             const newSize = BaseResources.extractPrimitiveValue(item.folderSize?.value || item.folderSize) || 0
             const oldSizeMB = (oldSize / 1024 / 1024).toFixed(2)
             const newSizeMB = (newSize / 1024 / 1024).toFixed(2)
-            
-            console.log('[GenericResourceView] 文件夹大小更新成功:', {
-              itemName,
-              oldSizeMB,
-              newSizeMB
-            })
             
             notify.toast(
               'success',
@@ -1752,7 +3014,6 @@ export default defineComponent({
             )
           } else {
             const errorMsg = `无法获取 "${itemName}" 的文件夹大小`
-            console.log('[GenericResourceView] 文件夹大小计算失败:', errorMsg)
             notify.toast('error', '更新失败', errorMsg)
           }
         } catch (error: any) {
@@ -1778,9 +3039,6 @@ export default defineComponent({
         const oldPath = BaseResources.extractPrimitiveValue(
           existingItem.resourcePath?.value || existingItem.executablePath?.value || existingItem.resourcePath || existingItem.executablePath
         )
-        console.log(`[GenericResourceView] 更新资源 "${itemName}" 的路径:`)
-        console.log(`旧路径: ${oldPath}`)
-        console.log(`新路径: ${newPath}`)
 
         // 更新资源路径
         if (existingItem.resourcePath && typeof existingItem.resourcePath === 'object' && 'value' in existingItem.resourcePath) {
@@ -1808,7 +3066,6 @@ export default defineComponent({
               } else {
                 existingItem.folderSize = result.size
               }
-              console.log(`[GenericResourceView] 资源 ${itemName} 文件夹大小: ${result.size} 字节`)
             }
           } catch (error) {
             console.error('[GenericResourceView] 获取文件夹大小失败:', error)
@@ -1828,7 +3085,6 @@ export default defineComponent({
           `资源 "${itemName}" 的路径已更新`
         )
 
-        console.log(`[GenericResourceView] 资源 "${itemName}" 路径更新完成`)
 
       } catch (error: any) {
         console.error('[GenericResourceView] 更新资源路径失败:', error)
@@ -1903,7 +3159,7 @@ export default defineComponent({
       thumbnailSize: 200,
       maxCacheSize: 50 * 1024 * 1024, // 50MB
       preloadCount: 3,
-      isComicViewer: showComicViewer,
+      isComicViewer: comicViewerSession.isOpen,
       isDetailModal: showDetailModal,
       pages: detailPages
     })
@@ -1922,8 +3178,6 @@ export default defineComponent({
         items: items,
         onAdd: async (data: any) => {
           const newItem = new ResourceClass()
-          console.log('[GenericResourceView] onAdd 开始 - data:', data)
-          console.log('[GenericResourceView] onAdd 开始 - newItem 初始 id:', newItem.id?.value)
           
           for (const key in data) {
             if (key in newItem) {
@@ -1936,16 +3190,13 @@ export default defineComponent({
             }
           }
           
-          console.log('[GenericResourceView] onAdd 处理后 - newItem.id.value:', newItem.id?.value)
           
           // 处理封面：保存到 cover 文件夹
           const resourceId = BaseResources.extractPrimitiveValue(newItem.id?.value || newItem.id)
           if (resourceId) {
-            console.log('[GenericResourceView] 准备处理封面...')
             const processedItem = await coverManager.processCoverForResource(newItem, resourceType.value, resourceId)
             if (processedItem) {
               Object.assign(newItem, processedItem)
-              console.log('[GenericResourceView] 封面处理完成')
             }
           }
           
@@ -1988,13 +3239,11 @@ export default defineComponent({
               field => updates[field] !== undefined
             )
             if (hasCoverUpdate) {
-              console.log('[GenericResourceView] 封面已更新，准备处理封面...')
               const resourceId = BaseResources.extractPrimitiveValue(item.id?.value || item.id)
               if (resourceId) {
                 const processedItem = await coverManager.processCoverForResource(item, resourceType.value, resourceId)
                 if (processedItem) {
                   Object.assign(item, processedItem)
-                  console.log('[GenericResourceView] 封面处理完成')
                 }
               }
             }
@@ -2040,9 +3289,11 @@ export default defineComponent({
         getItemName: (item: any) => item.name?.value || item.name,
         itemType: pageConfig.value?.name || '资源'
       },
+      // Round 22C8：注入同一详情控制器（唯一详情打开/选中状态所有者）
+      detailPanel: detailPanel,
       contextMenuHandlers: contextMenuHandlers,
       emptyState: pageConfig.value?.emptyStateConfig || {
-        icon: '📄',
+        icon: 'file',
         title: '暂无数据',
         description: '点击"添加"按钮添加新项目',
         buttonText: '添加',
@@ -2050,6 +3301,7 @@ export default defineComponent({
       },
       toolbar: {
         ...pageConfigLoader.getToolbarConfig(resourceTypeToPageIdMap[resourceType.value]),
+        addFolderButtonText: '添加文件夹',
         sortOptions: sortOptions.map(option => ({
           id: option.id,
           label: option.label
@@ -2118,43 +3370,11 @@ export default defineComponent({
           showTerminateConfirmDialog.value = true
           resourceToTerminate.value = item
           break
-        case 'folder': {
-          const filePath = getResourceFilePath(item)
-          const folderPath = BaseResources.extractPrimitiveValue(item.folderPath?.value ?? item.folderPath)
-          const path = filePath || folderPath
-          if (!path || !path.trim()) {
-            notify.toast('error', '打开失败', '未找到资源路径')
-            break
-          }
-          if (!isElectronEnvironment.value || !window.electronAPI) {
-            notify.toast('error', '打开失败', '当前环境不支持')
-            break
-          }
-          if (filePath && window.electronAPI.openFileFolder) {
-            window.electronAPI.openFileFolder(filePath).then((result: { success?: boolean; error?: string }) => {
-              if (result.success) {
-                notify.toast('success', '已打开', '已打开文件所在文件夹')
-              } else {
-                notify.toast('error', '打开失败', result.error || '未知错误')
-              }
-            }).catch((err: Error) => {
-              notify.toast('error', '打开失败', err.message || '未知错误')
-            })
-          } else if (folderPath && window.electronAPI.openFolder) {
-            window.electronAPI.openFolder(folderPath).then((result: { success?: boolean; error?: string }) => {
-              if (result.success) {
-                notify.toast('success', '已打开', '已打开文件夹')
-              } else {
-                notify.toast('error', '打开失败', result.error || '未知错误')
-              }
-            }).catch((err: Error) => {
-              notify.toast('error', '打开失败', err.message || '未知错误')
-            })
-          } else {
-            notify.toast('error', '打开失败', 'API 不可用')
-          }
+        case 'folder':
+          executeResourceFolderAction(
+            item, notify, isElectronEnvironment.value, window.electronAPI, getResourceFilePath
+          )
           break
-        }
         case 'edit':
           if ((resourcePage as any).showEdit) {
             (resourcePage as any).showEdit(item)
@@ -2255,95 +3475,183 @@ export default defineComponent({
     contextMenuHandlers.edit = (item: any) => handleDetailActionImpl('edit', item)
     contextMenuHandlers.remove = (item: any) => handleDetailActionImpl('remove', item)
 
+    // Round 4C: 视频显式“使用系统默认程序打开”（默认内置播放，外部打开作为显式操作保留）
+    // 必须把原资源的 canonical resourcePath / storageBinding / id / name 完整传给
+    // playVideoExternal，由 executeGuardedResourceAction 按稳定卷身份执行硬盘守卫并解析
+    // 临时 resolvedPath；不得把 resolvedPath 写回资源，也不得绕过或重复调用守卫。
+    contextMenuHandlers['openWithDefault'] = async (item: any) => {
+      // canonical 路径：兼容 ResourceField.value 与普通值两种模型（不取已解析路径）
+      const canonicalPath = getResourceFilePath(item)
+      if (!canonicalPath) {
+        notify.toast('error', '打开失败', '视频文件路径不存在')
+        return
+      }
+      // 原资源身份字段：extractPrimitiveValue 递归兼容 ResourceField.value 与普通值
+      const storageBinding = BaseResources.extractPrimitiveValue(item.storageBinding)
+      const id = BaseResources.extractPrimitiveValue(item.id)
+      const name = BaseResources.extractPrimitiveValue(item.name)
+      await videoPlaybackComposable.playVideoExternal({
+        name: name || '',
+        filePath: canonicalPath,
+        storageBinding: storageBinding ?? null,
+        id: id ?? '',
+      })
+    }
+
     contextMenuHandlers.batchAddTag = () => handleBatchAddTag()
     contextMenuHandlers.batchDeleteTag = () => handleBatchDeleteTag()
     contextMenuHandlers.batchDelete = () => handleBatchDelete()
+    // Phase 14: 分类管理
+    contextMenuHandlers.manageCategories = (item: any) => openCategoryPickerForResource(item)
+    contextMenuHandlers.batchAddCategory = () => openBatchCategoryPicker('batchAdd')
+    contextMenuHandlers.batchRemoveCategory = () => openBatchCategoryPicker('batchRemove')
 
-    // 通用的文件存在性检查函数
-    const checkFileExistence = async (): Promise<void> => {
+    // ==========================================================================
+    // 第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断
+    // 六类富集作业统一生命周期门禁（generation/dispose/identity，最新批次胜出）。
+    // onMounted 与 items.length watcher 只经由 runEnrichmentBatch 调度；
+    // 每个 await 返回后必须验证 isCurrent(gen)，字段写入必须经 enrichment.commit
+    // 身份门禁（只写当前 items 中同权威身份的实例），saveData 前必须再验证门禁。
+    // ==========================================================================
+
+    /**
+     * 富集批次唯一执行器（最新批次胜出）。
+     * beginBatch 递增 generation：任何一次新调度都使在途旧批次在下一个门禁处失效。
+     * 失效批次不写字段、不发布筛选、不提醒、不 saveData、不 sqliteSavePageResources。
+     */
+    async function runEnrichmentBatch(): Promise<void> {
+      const gen = enrichment.beginBatch()
+      if (gen === null) return
+      // 文件存在性检查
+      await checkFileExistenceGated(gen)
+      if (!enrichment.isCurrent(gen)) return
+      // 自动计算资源大小
+      await calculateResourceSizes(gen)
+      if (!enrichment.isCurrent(gen)) return
+      // 漫画/图片页：刷新所有未设置页数的资源的页数
+      await calculateMangaPagesCounts(gen)
+      if (!enrichment.isCurrent(gen)) return
+      // 番剧页：刷新所有未设置视频数量的资源的视频数
+      await calculateAnimeVideoCounts(gen)
+      if (!enrichment.isCurrent(gen)) return
+      // 视频页：刷新所有未知时长的视频（已有时长的不刷新）
+      if (resourceType.value === 'Video') {
+        void refreshUnknownVideoDurations(gen)
+      }
+      // 音频页：刷新所有未知时长的音频（已有时长的不刷新）
+      if (resourceType.value === 'Audio' || pageConfig.value?.id === 'audio') {
+        void refreshUnknownAudioDurations(gen)
+      }
+    }
+
+    // 通用的文件存在性检查函数（批次门禁版；公开入口 checkFileExistence 在下方）
+    const checkFileExistenceGated = async (gen: number): Promise<void> => {
+      if (!enrichment.isCurrent(gen)) return
       if (!isElectronEnvironment.value || !window.electronAPI || !window.electronAPI.checkFileExists) {
-        // 如果API不可用，默认设置为存在
-        items.value.forEach((item: any) => {
-          setFileExists(item, true)
-        })
-        // 更新筛选器数量
-        if (filterComposable.extractAllFilters) {
+        // 如果API不可用，默认设置为存在（同步路径同样经身份门禁提交）
+        for (const item of items.value) {
+          enrichment.commit(gen, item, (current) => setFileExists(current, true))
+        }
+        // 更新筛选器数量（仅当前有效批次）
+        if (enrichment.isCurrent(gen) && filterComposable.extractAllFilters) {
           filterComposable.extractAllFilters()
           setTimeout(() => {
-            const filterData = filterComposable.getFilterData()
-            emit('filter-data-updated', filterData)
+            if (!enrichment.isCurrent(gen)) return
+            publishFilterData(filterComposable.getFilterData())
           }, 100)
         }
         return
       }
-      
+
       let checkedCount = 0
       let missingCount = 0
-      
-      for (const item of items.value) {
+
+      // 批次启动时快照目标资源；提交时按权威身份在当前 items 中重新定位，
+      // 晚到结果绝不写入批次启动时捕获的旧对象本身
+      const targets = items.value.slice()
+
+      for (const item of targets) {
+        // 门禁：批次失效（新批次启动或组件卸载）后立即停止
+        if (!enrichment.isCurrent(gen)) return
         // 获取文件路径
         const filePath = getResourceFilePath(item)
-        
+
         // 如果没有找到路径，标记为不存在
         if (!filePath) {
-          setFileExists(item, false)
+          enrichment.commit(gen, item, (current) => setFileExists(current, false))
           missingCount++
           checkedCount++
           continue
         }
-        
+
         try {
           const result = await window.electronAPI.checkFileExists(filePath)
+          // await 返回后验证批次仍有效，再经身份门禁写入
+          if (!enrichment.isCurrent(gen)) return
           const exists = result.exists || false
-          
-          // 更新 fileExists 字段
-          setFileExists(item, exists)
-          
+
+          // 更新 fileExists 字段（仅当前 items 中同权威身份的实例）
+          enrichment.commit(gen, item, (current) => setFileExists(current, exists))
+
           if (!exists) {
             missingCount++
           }
         } catch (error) {
-          const itemName = BaseResources.extractPrimitiveValue(item.name?.value || item.name) || '未知资源'
-          console.error(`[GenericResourceView] ❌ 检测文件存在性失败: ${itemName}`, error)
-          
+          console.error('[GenericResourceView] 检测文件存在性失败:', error)
+          if (!enrichment.isCurrent(gen)) return
+
           // 出错时标记为不存在
-          setFileExists(item, false)
+          enrichment.commit(gen, item, (current) => setFileExists(current, false))
           missingCount++
         }
-        
+
         checkedCount++
       }
-      
+
+      // 门禁：批次失效后不显示晚到提醒、不发布陈旧筛选数据
+      if (!enrichment.isCurrent(gen)) return
+
       // 如果有丢失的文件，显示提醒
       if (missingCount > 0) {
         notify.toast('warning', '文件检测完成', `检测到 ${missingCount} 个文件不存在`)
       }
-      
+
       // 更新筛选器数量（特别是"丢失的资源"筛选器）
       if (filterComposable.extractAllFilters) {
         filterComposable.extractAllFilters()
-        // 延迟更新筛选器数据，确保数据已提取
+        // 延迟更新筛选器数据，确保数据已提取；晚到发布被门禁拦截
         setTimeout(() => {
-          const filterData = filterComposable.getFilterData()
-          emit('filter-data-updated', filterData)
+          if (!enrichment.isCurrent(gen)) return
+          publishFilterData(filterComposable.getFilterData())
         }, 100)
       }
     }
 
+    /**
+     * 文件存在性检查公开入口（保持既有 (): Promise<void> 契约）：
+     * 自成一批次，与 runEnrichmentBatch 共享同一 generation 语义（最新批次胜出）。
+     */
+    const checkFileExistence = async (): Promise<void> => {
+      const gen = enrichment.beginBatch()
+      if (gen === null) return
+      await checkFileExistenceGated(gen)
+    }
+
     // 自动计算资源大小（仅针对配置了 folderSize 且尚未有数据的资源；有值则不覆盖）
-    const calculateResourceSizes = async () => {
+    const calculateResourceSizes = async (gen: number) => {
+      if (!enrichment.isCurrent(gen)) return
       if (!isElectronEnvironment.value) {
         return
       }
-      
-      const cardConfig = ResourceClass.cardDisplayConfig || 
-                        (typeof ResourceClass.getCardDisplayConfig === 'function' 
-                          ? ResourceClass.getCardDisplayConfig() 
+
+      const cardConfig = ResourceClass.cardDisplayConfig ||
+                        (typeof ResourceClass.getCardDisplayConfig === 'function'
+                          ? ResourceClass.getCardDisplayConfig()
                           : null)
       if (cardConfig?.badge?.field !== 'folderSize') {
         return
       }
-      
+
       // 筛选：有 resourcePath，且 folderSize 为 undefined、null 或 0 才计算
       const resourcesToCalculate = items.value.filter((item: any) => {
         const resourcePath = BaseResources.extractPrimitiveValue(
@@ -2355,23 +3663,32 @@ export default defineComponent({
         const folderSize = BaseResources.extractPrimitiveValue(item.folderSize?.value ?? item.folderSize)
         return folderSize === undefined || folderSize === null || folderSize === 0
       })
-      
+
       if (resourcesToCalculate.length === 0) {
         return
       }
-      
+
+      // 计算与提交分离：batch 只负责探测，不再直接修改传入资源；
+      // 每次探测前后验证 isCurrent，写入必须经 enrichment.commit 身份门禁
       const updatedCount = await calculateResourceSizesBatch(
         resourcesToCalculate,
         isElectronEnvironment.value,
-        resourceType.value === 'Game' // 游戏类型计算文件夹大小
+        resourceType.value === 'Game', // 游戏类型计算文件夹大小
+        undefined,
+        {
+          isAlive: () => enrichment.isCurrent(gen),
+          commit: (resource, size) => enrichment.commit(gen, resource, (current) => updateResourceSize(current, size)),
+        }
       )
-      if (updatedCount > 0) {
+      // 保存门禁：仅当前有效批次可触发整页保存
+      if (updatedCount > 0 && enrichment.isCurrent(gen)) {
         await saveData()
       }
     }
 
     // 自动计算漫画/图片页数（仅针对配置了 pagesCount 且尚未有数据的资源；有值则不覆盖）
-    const calculateMangaPagesCounts = async () => {
+    const calculateMangaPagesCounts = async (gen: number) => {
+      if (!enrichment.isCurrent(gen)) return
       if (!isElectronEnvironment.value || !window.electronAPI) {
         return
       }
@@ -2404,6 +3721,8 @@ export default defineComponent({
       }
 
       for (let i = 0; i < resourcesToCalculate.length; i++) {
+        // 门禁：批次失效后立即停止
+        if (!enrichment.isCurrent(gen)) return
         const item = resourcesToCalculate[i]
         const resourcePath = BaseResources.extractPrimitiveValue(
           item.resourcePath?.value || item.resourcePath
@@ -2418,24 +3737,30 @@ export default defineComponent({
             const resp = await window.electronAPI.listImageFiles(resourcePath)
             count = resp?.success && Array.isArray(resp.files) ? resp.files.length : 0
           }
-          if (item.pagesCount && typeof item.pagesCount === 'object' && 'value' in item.pagesCount) {
-            item.pagesCount.value = count
-          } else if (item.pagesCount !== undefined) {
-            item.pagesCount = count
-          } else {
-            item.pagesCount = count
-          }
+          // await 返回后验证批次仍有效，再经身份门禁写入当前 items 中同身份实例
+          if (!enrichment.isCurrent(gen)) return
+          enrichment.commit(gen, item, (current) => {
+            if (current.pagesCount && typeof current.pagesCount === 'object' && 'value' in current.pagesCount) {
+              current.pagesCount.value = count
+            } else if (current.pagesCount !== undefined) {
+              current.pagesCount = count
+            } else {
+              current.pagesCount = count
+            }
+          })
         } catch (error) {
-          console.warn('[GenericResourceView] 获取漫画页数失败:', resourcePath, error)
+          console.warn('[GenericResourceView] 获取漫画页数失败:', error)
         }
         if (i < resourcesToCalculate.length - 1) {
           await new Promise(resolve => setTimeout(resolve, 10))
+          if (!enrichment.isCurrent(gen)) return
         }
       }
     }
 
     // 自动计算番剧/视频文件夹的视频数量（仅针对配置了 videoCount 且尚未有数据的资源；有值则不覆盖）
-    const calculateAnimeVideoCounts = async () => {
+    const calculateAnimeVideoCounts = async (gen: number) => {
+      if (!enrichment.isCurrent(gen)) return
       const cardConfig = ResourceClass.cardDisplayConfig ||
                         (typeof ResourceClass.getCardDisplayConfig === 'function'
                           ? ResourceClass.getCardDisplayConfig()
@@ -2461,6 +3786,8 @@ export default defineComponent({
       }
 
       for (let i = 0; i < resourcesToCalculate.length; i++) {
+        // 门禁：批次失效后立即停止
+        if (!enrichment.isCurrent(gen)) return
         const item = resourcesToCalculate[i]
         const resourcePath = BaseResources.extractPrimitiveValue(
           item.resourcePath?.value || item.resourcePath
@@ -2469,14 +3796,22 @@ export default defineComponent({
         try {
           const folder = { ...item, folderPath: resourcePath }
           const folderVideos = await videoFolderComposable.getFolderVideos(folder)
+          // await 返回后验证批次仍有效，再经身份门禁写入
+          if (!enrichment.isCurrent(gen)) return
           const count = folderVideos?.length ?? 0
-          item.videoCount = count
+          enrichment.commit(gen, item, (current) => {
+            current.videoCount = count
+          })
         } catch (error) {
-          console.warn('[GenericResourceView] 获取番剧视频数量失败:', resourcePath, error)
-          item.videoCount = 0
+          console.warn('[GenericResourceView] 获取番剧视频数量失败:', error)
+          if (!enrichment.isCurrent(gen)) return
+          enrichment.commit(gen, item, (current) => {
+            current.videoCount = 0
+          })
         }
         if (i < resourcesToCalculate.length - 1) {
           await new Promise(resolve => setTimeout(resolve, 10))
+          if (!enrichment.isCurrent(gen)) return
         }
       }
     }
@@ -2484,68 +3819,104 @@ export default defineComponent({
     /**
      * 刷新未知时长的视频（仅对 duration 为 0 或未设置的项更新，已有时长的不刷新）
      */
-    const refreshUnknownVideoDurations = async () => {
+    const refreshUnknownVideoDurations = async (gen: number) => {
       const toUpdate = items.value.filter((item: any) => {
         const duration = BaseResources.extractPrimitiveValue(item.duration?.value ?? item.duration)
         return (duration === undefined || duration === null || duration === 0) && item.resourcePath != null
       })
       if (toUpdate.length === 0) return
-      console.log(`[GenericResourceView] 开始刷新 ${toUpdate.length} 个未知时长的视频...`)
       let updatedCount = 0
       for (const item of toUpdate) {
+        // 门禁：批次失效后立即停止
+        if (!enrichment.isCurrent(gen)) return
         const path = BaseResources.extractPrimitiveValue(item.resourcePath?.value || item.resourcePath)
         if (!path || typeof path !== 'string' || !path.trim()) continue
         try {
           const duration = await getVideoDuration(path)
+          // await 返回后验证批次仍有效，再经身份门禁写入
+          if (!enrichment.isCurrent(gen)) return
           if (duration > 0) {
-            if (item.duration && typeof item.duration === 'object' && 'value' in item.duration) {
-              item.duration.value = duration
-            } else {
-              item.duration = duration
-            }
-            updatedCount++
+            const committed = enrichment.commit(gen, item, (current) => {
+              if (current.duration && typeof current.duration === 'object' && 'value' in current.duration) {
+                current.duration.value = duration
+              } else {
+                current.duration = duration
+              }
+            })
+            if (committed) updatedCount++
           }
         } catch (e) {
-          console.warn('[GenericResourceView] 获取视频时长失败:', path, e)
+          console.warn('[GenericResourceView] 获取视频时长失败:', e)
         }
       }
-      if (updatedCount > 0) {
+      // 保存门禁：仅当前有效批次可触发整页保存
+      if (updatedCount > 0 && enrichment.isCurrent(gen)) {
         await saveData()
-        console.log(`[GenericResourceView] 已刷新 ${updatedCount} 个视频时长并保存`)
       }
     }
 
     /**
-     * 刷新未知时长的音频（仅对 duration 为 0 或未设置的项更新，已有时长的不刷新）
+     * 刷新未知时长的音频。
+     *
+     * 真实身份过滤：仅规范化 resourceType === 'audio' 的项进入探测——
+     * audioFolder 等目录型资源（无论是否缺少 duration、是否存在 resourcePath）
+     * 绝不把目录路径传给 getAudioDuration，也不会被动态添加 duration 或触发保存。
+     * 支持 ResourceField 与普通值两种 resourceType 形式。
+     *
+     * single-flight（第22阶段）：probeKey → in-flight Promise。同一资源+路径的探测
+     * 进行中时，后续批次复用同一 Promise（mounted 与 items.length watcher 可能先后
+     * 触发，不重复 IPC）；settle 后条目立即移除（成功/失败都正确释放），由当前
+     * 有效批次经门禁提交，失效批次的晚到结果被丢弃。
      */
-    const refreshUnknownAudioDurations = async () => {
+    const refreshUnknownAudioDurations = async (gen: number) => {
       const toUpdate = items.value.filter((item: any) => {
+        // 真实 audio 身份（规范化比较；audioFolder → canonical 'audioFolder' ≠ 'audio'）
+        const rawType = BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType)
+        if (normalizeResourceType(rawType) !== 'audio') return false
         const duration = BaseResources.extractPrimitiveValue(item.duration?.value ?? item.duration)
         return (duration === undefined || duration === null || duration === 0) && item.resourcePath != null
       })
       if (toUpdate.length === 0) return
-      console.log(`[GenericResourceView] 开始刷新 ${toUpdate.length} 个未知时长的音频...`)
       let updatedCount = 0
       for (const item of toUpdate) {
+        // 门禁：批次失效（新批次启动或组件卸载）后立即停止
+        if (!enrichment.isCurrent(gen)) return
         const path = BaseResources.extractPrimitiveValue(item.resourcePath?.value || item.resourcePath)
         if (!path || typeof path !== 'string' || !path.trim()) continue
+        const rid = String(BaseResources.extractPrimitiveValue(item.id?.value ?? item.id) ?? '')
+        const probeKey = `${rid}::${path}`
+        // single-flight 复用：在途探测（无论由哪个批次发起）复用同一 Promise，不重复 IPC
+        let probe = audioDurationInFlight.get(probeKey)
+        if (!probe) {
+          probe = getAudioDuration(path)
+          audioDurationInFlight.set(probeKey, probe)
+          // settle 后立即移除条目：成功/失败路径都正确释放（最终释放，独立于 dispose）
+          probe.then(
+            () => { audioDurationInFlight.delete(probeKey) },
+            () => { audioDurationInFlight.delete(probeKey) }
+          )
+        }
         try {
-          const duration = await getAudioDuration(path)
+          const duration = await probe
+          // await 返回后验证批次仍有效，再经身份门禁写入
+          if (!enrichment.isCurrent(gen)) return
           if (duration > 0) {
-            if (item.duration && typeof item.duration === 'object' && 'value' in item.duration) {
-              item.duration.value = duration
-            } else {
-              item.duration = duration
-            }
-            updatedCount++
+            const committed = enrichment.commit(gen, item, (current) => {
+              if (current.duration && typeof current.duration === 'object' && 'value' in current.duration) {
+                current.duration.value = duration
+              } else {
+                current.duration = duration
+              }
+            })
+            if (committed) updatedCount++
           }
         } catch (e) {
-          console.warn('[GenericResourceView] 获取音频时长失败:', path, e)
+          console.warn('[GenericResourceView] 获取音频时长失败:', e)
         }
       }
-      if (updatedCount > 0) {
+      // 保存门禁：仅当前有效批次可触发整页保存
+      if (updatedCount > 0 && enrichment.isCurrent(gen)) {
         await saveData()
-        console.log(`[GenericResourceView] 已刷新 ${updatedCount} 个音频时长并保存`)
       }
     }
 
@@ -2597,100 +3968,80 @@ export default defineComponent({
       }
     }
 
-    // 监听游戏进程结束事件
+    /**
+     * Round 22C6：作用域感知的统一刷新（薄适配）。
+     * 资源读取/水合/提交唯一实现位于 useResourceCollection：
+     * - 普通分类页：collection.loadData(pageId)（sqliteGetPageData）→ loadFolders → refreshFolderChildCounts。
+     * - folderWindowScope：仅 collection.loadScoped(folderId)，只刷新该文件夹直接子资源；
+     *   禁止 sqliteGetPageData，禁止写入整个分类，不加载文件夹列表，不刷新整个分类。
+     */
+    async function reloadCurrentView() {
+      if (isFolderWindow.value) {
+        const scope = props.folderWindowScope
+        if (!scope || !scope.folderId) return
+        await collection.loadScoped(scope.folderId)
+        return
+      }
+      // 普通分类页
+      await collection.loadData(pageConfig.value?.id ?? '')
+      await loadFolders()
+      await refreshFolderChildCounts()
+    }
+
     onMounted(async () => {
-      // 1. 加载页面数据（仅从数据库读取）
+      // Phase 12: 订阅跨窗口收藏广播（主窗口与文件夹窗口两种 shell 均生效；
+      // 必须在 scoped 分支 return 之前注册，onBeforeUnmount 释放）
+      disposeFavoriteChanged = onFavoriteChanged(handleFavoriteBroadcast)
+
+      // 1. 加载页面数据（Round 22C6：读取/水合/提交唯一实现位于 useResourceCollection）
       const pageId = pageConfig.value?.id
       if (!pageId) {
         throw new Error('[GenericResourceView] 没有 pageId，无法加载数据')
       }
-      isLoadingData.value = true
       try {
-        if (!isElectronEnvironment.value || !window.electronAPI || !window.electronAPI.sqliteGetPageData) {
-          throw new Error('[GenericResourceView] 不在 Electron 环境或数据库 API 不可用')
-        }
-        console.log(`[GenericResourceView] ====== 加载数据 ====== pageId="${pageId}", resourceType="${resourceType.value}", ResourceClass=${ResourceClass?.name}`)
-        const result = await window.electronAPI.sqliteGetPageData(pageId)
-        console.log(`[GenericResourceView] sqliteGetPageData 返回:`, { ok: result?.ok, dataLength: result?.data?.length, message: result?.message })
-        if (!result || !result.ok) {
-          throw new Error(result?.message || '[GenericResourceView] 获取页面数据失败')
-        }
-        const loadedData = result.data
-        console.log(`[GenericResourceView] loadedData 条数: ${loadedData?.length ?? 0}`, loadedData?.length > 0 ? `首条 keys: ${Object.keys(loadedData[0] || {}).join(',')}` : '')
-        if (ResourceClass && ResourceClass.fromJSON) {
-          const converted: any[] = []
-          for (let i = 0; i < (loadedData?.length || 0); i++) {
-            try {
-              converted.push(ResourceClass.fromJSON(loadedData[i]))
-            } catch (e) {
-              console.error(`[GenericResourceView] fromJSON 第 ${i} 条失败:`, loadedData[i], e)
-              throw e
-            }
-          }
-          items.value = converted
-          console.log(`[GenericResourceView] fromJSON 转换完成，items.length=${items.value.length}`)
+        if (isFolderWindow.value) {
+          // scoped mode — load only folder children；与既有语义一致：不加载文件夹列表、
+          // 不消费深链、不加载分页设置、不注册主窗口监听（原 scoped 分支同样提前 return）
+          const scope = props.folderWindowScope!
+          await collection.loadScoped(scope.folderId)
+          return
         } else {
-          items.value = loadedData || []
-        }
-        if (filterComposable.extractAllFilters) {
-          filterComposable.extractAllFilters()
-          setTimeout(() => {
-            const filterData = filterComposable.getFilterData()
-            emit('filter-data-updated', filterData)
-          }, 100)
+          // Normal mode
+          await collection.loadData(pageId)
         }
       } catch (error) {
-        console.error(`[GenericResourceView] 页面 ${pageId} 数据加载失败:`, error)
-        console.error(`[GenericResourceView] 错误堆栈:`, (error as Error)?.stack)
+        // Round 5B-Fix 5：不输出错误堆栈（含本地路径），只保留受控错误日志
+        console.error(`[GenericResourceView] 页面数据加载失败:`, error)
         throw error
-      } finally {
-        isLoadingData.value = false
       }
-      
+      // Phase 19 Round 2: 数据加载完成后消费统一深链（resource/folder/mediaGroup）
+      if (hasRouterContext && route) {
+        consumeUnifiedDeepLink(pageConfig.value?.id || '', (route.query || {}) as Record<string, unknown>)
+      }
+      // 加载文件夹数据（第8阶段）
+      loadFolders().then(() => refreshFolderChildCounts())
+
       // 3. 加载分页设置
-      console.log('[GenericResourceView] 准备加载分页设置', {
-        pageId,
-        resourceType: resourceType.value,
-        currentPageSize: resourcePage.pageSize,
-        totalPages: resourcePage.totalPages
-      })
       await resourcePage.loadPaginationSettings(pageId)
-      console.log('[GenericResourceView] 分页设置加载完成', {
-        pageId,
-        resourceType: resourceType.value,
-        updatedPageSize: resourcePage.pageSize,
-        totalPages: resourcePage.totalPages,
-        currentPage: resourcePage.currentPage
-      })
-      
-      // 4. 注册事件监听器
+
+      // 4. 注册事件监听器（进程结束事件精确退订：保存 unsubscribe 句柄）
       if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.onGameProcessEnded) {
-        window.electronAPI.onGameProcessEnded((event: any, data: any) => {
+        gameProcessEndedUnsubscribe = window.electronAPI.onGameProcessEnded((_event: unknown, data: GameProcessEndedEventPayload) => {
           handleGameProcessEnded(data)
         })
       }
 
       // 游戏页：注册全局截图快捷键（与 GameView 一致）
-      console.log('[GenericResourceView] 截图相关检查:', {
-        resourceType: resourceType.value,
-        hasTakeScreenshot: !!gameScreenshotComposable?.takeScreenshot,
-        isElectron: isElectronEnvironment.value,
-        hasOnGlobalScreenshotTrigger: !!(window.electronAPI?.onGlobalScreenshotTrigger),
-        hasInitializeGlobalShortcut: !!gameScreenshotComposable?.initializeGlobalShortcut
-      })
       if (gameScreenshotComposable?.takeScreenshot && isElectronEnvironment.value && window.electronAPI?.onGlobalScreenshotTrigger) {
         window.electronAPI.onGlobalScreenshotTrigger(() => {
-          console.log('[GenericResourceView] 收到 global-screenshot-trigger，执行 takeScreenshot')
           gameScreenshotComposable.takeScreenshot()
         })
         // 向主进程注册截图快捷键（否则按键无反应）
         if (gameScreenshotComposable.initializeGlobalShortcut) {
           gameScreenshotComposable.initializeGlobalShortcut().then(() => {
-            console.log('[GenericResourceView] initializeGlobalShortcut 调用完成')
           }).catch((e: any) => {
             console.warn('[GenericResourceView] initializeGlobalShortcut 失败:', e)
           })
-          console.log('[GenericResourceView] 已调用 initializeGlobalShortcut')
         } else {
           console.warn('[GenericResourceView] 无 initializeGlobalShortcut，截图键将不会注册')
         }
@@ -2717,31 +4068,55 @@ export default defineComponent({
         }
       }, 1000) // 每1秒更新一次
       
-      // 组件挂载后自动检查文件存在性
+      // 组件挂载后自动运行富集批次（第22阶段：统一门禁 runEnrichmentBatch；最新批次胜出）
       // 注意：数据加载在前面已经处理了，这里的 items.value 检查是为了处理传入 props.items 的情况
       if (items.value && items.value.length > 0) {
-        await checkFileExistence()
-        // 自动计算资源大小
-        await calculateResourceSizes()
-        // 漫画/图片页：首次进入时刷新所有未设置页数的资源的页数
-        await calculateMangaPagesCounts()
-        // 番剧页：首次进入时刷新所有未设置视频数量的资源的视频数
-        await calculateAnimeVideoCounts()
-        // 视频页：首次进入时刷新所有未知时长的视频（已有时长的不刷新）
-        if (resourceType.value === 'Video') {
-          refreshUnknownVideoDurations()
-        }
-        // 音频页：首次进入时刷新所有未知时长的音频（已有时长的不刷新）
-        if (resourceType.value === 'Audio' || pageConfig.value?.id === 'audio') {
-          refreshUnknownAudioDurations()
-        }
+        await runEnrichmentBatch()
       }
     })
     
     // 组件卸载前清理事件监听器
     onBeforeUnmount(() => {
+      // Round 22C6: 作废旧请求，防 dispose 后晚到写入 items/flags/回调（幂等）
+      collection.dispose()
+      // Round 22C8: 释放详情控制器（清理 open 与 selectedItem；之后 show/close 无副作用）
+      detailPanel.dispose()
+      // Round 22C9: 释放详情预览 loader（作废 pending 请求并停止 watcher；
+      // 之后晚到结果无任何 UI 或资源字段写入）
+      previewLoader.dispose()
+      // PLAN-030: 释放漫画查看器会话（作废 pending 页面加载；之后晚到结果无任何写入）
+      comicViewerSession.dispose()
+      // 第22阶段：作废全部在途页面富集批次（幂等）——晚到的文件存在性/大小/页数/
+      // 视频数/时长结果不写旧对象、不写当前 items、不发布陈旧筛选、不显示晚到提醒、
+      // 不 saveData、不 sqliteSavePageResources；后续调度 beginBatch 返回 null
+      enrichment.dispose()
+      // 第21阶段 Round 3 v3：注销 import context
+      if (unregisterImportContext) { try { unregisterImportContext() } catch (_) {} }
+      // Phase 19 Round 2: disposed 作废旧异步操作
+      deepLinkDisposed = true
+      ++deepLinkOpId
+      resetActiveRecFolder()
+      // Phase 15: dispose descendant scan engine so late results don't write after unmount
+      descendantScan.dispose()
+      // Phase 10: 标记 disposed 并使 token 失效
+      disposeExpansion()
+
+      // Phase 12: 释放收藏广播订阅与语言切换 watcher
+      if (disposeFavoriteChanged) {
+        try { disposeFavoriteChanged() } catch (_) { /* 忽略 */ }
+        disposeFavoriteChanged = null
+      }
+      if (typeof (filterComposable as any).stopLocaleWatch === 'function') {
+        try { (filterComposable as any).stopLocaleWatch() } catch (_) { /* 忽略 */ }
+      }
+
       window.removeEventListener('game-request-update-playtime', handleRequestUpdatePlaytime as EventListener)
       window.removeEventListener('game-request-final-playtime', handleRequestFinalPlaytime as EventListener)
+      // 进程结束事件：精确退订（幂等，不 removeAllListeners）
+      if (gameProcessEndedUnsubscribe) {
+        gameProcessEndedUnsubscribe()
+        gameProcessEndedUnsubscribe = null
+      }
       // 清理定时器
       if (playtimeUpdateTimer) {
         clearInterval(playtimeUpdateTimer)
@@ -2756,7 +4131,23 @@ export default defineComponent({
     })
 
 
-    // 监听 items 变化，当数据更新时自动检查文件存在性和计算大小
+    // Phase 10: 页面切换时折叠展开文件夹
+    watch(
+      () => [pageConfig.value?.id, resourceType.value] as const,
+      () => { collapseFolder() }
+    )
+
+    // Phase 12: "仅看收藏"激活时折叠已展开的文件夹（文件夹卡整体隐藏）
+    watch(favoritesFilterActive, (active) => {
+      if (active) {
+        try { collapseFolder() } catch (_) { /* 忽略 */ }
+      }
+    })
+
+    // 监听 items 变化，当数据更新时自动运行富集批次。
+    // 第22阶段：与 onMounted 共用唯一执行器 runEnrichmentBatch（最新批次胜出）：
+    // 本 watcher 触发的批次使在途旧批次在下一个门禁处失效；卸载后 beginBatch 返回 null，
+    // 延迟回调晚到也不会调度任何作业。
     watch(
       () => items.value.length,
       async (newLength, oldLength) => {
@@ -2764,16 +4155,7 @@ export default defineComponent({
         if (newLength > 0 && (oldLength === 0 || newLength !== oldLength)) {
           // 延迟一点执行，确保数据已经更新完成
           await new Promise(resolve => setTimeout(resolve, 100))
-          await checkFileExistence()
-          await calculateResourceSizes()
-          await calculateMangaPagesCounts()
-          await calculateAnimeVideoCounts()
-          if (resourceType.value === 'Video') {
-            refreshUnknownVideoDurations()
-          }
-          if (resourceType.value === 'Audio' || pageConfig.value?.id === 'audio') {
-            refreshUnknownAudioDurations()
-          }
+          await runEnrichmentBatch()
         }
       },
       { immediate: false }
@@ -2826,7 +4208,8 @@ export default defineComponent({
         }
         const saveManagerModule = await import('../utils/SaveManager.ts')
         const settings = await saveManagerModule.default.loadSettings()
-        const playMode = settings?.videoPlayMode === 'internal' ? 'internal' : 'external'
+        // Round 4C: 视频默认内置播放；仅当显式设置为 external 时才用系统默认程序
+        const playMode = settings?.videoPlayMode === 'external' ? 'external' : 'internal'
         if (playMode === 'internal') {
           await videoPlaybackComposable.playVideoInternal({ name: video.name, filePath: video.path })
         } else {
@@ -2900,23 +4283,15 @@ export default defineComponent({
         
         const videoName = formData?.name || ''
         const currentThumbnail = formData?.thumbnail || ''
-        
-        console.log('=== 开始生成随机封面 ===')
-        console.log('视频文件路径:', filePath)
-        console.log('视频名称:', videoName)
-        console.log('当前缩略图:', currentThumbnail)
-        
+
         const thumb = await videoThumbnailComposable.generateThumbnail(filePath, videoName, currentThumbnail)
-        console.log('随机封面生成结果:', thumb)
-        
+
         if (thumb) {
-          console.log('缩略图生成成功，路径:', thumb)
           if (updateThumbnail) {
             updateThumbnail(thumb)
           }
           notify.toast('success', '设置成功', '已生成随机封面')
         } else {
-          console.log('缩略图生成失败')
           notify.toast('warning', '提示', '生成缩略图失败')
         }
       } catch (error: any) {
@@ -2925,144 +4300,37 @@ export default defineComponent({
       }
     }
     
-    // 监听详情面板显示，同步 showDetailModal（完全复刻 ImageView.vue）
-    watch(
-      () => resourcePage.showDetailDialog.value,
-      (showDetail) => {
-        showDetailModal.value = showDetail
+    // Round 22C8：已删除 showDetailDialog→showDetailModal 的 watcher 镜像
+    // （showDetailModal 现为 controller 打开 Ref 的只读 computed 适配）；
+    // 打开右栏的桥接已收敛到 detailPanel 的显式 onOpened 回调。
+
+    // Round 5B-Fix 2：右侧面板开关（toggle/Escape/遮罩）——关闭右侧面板同时关闭资源详情，
+    // 保持左右辅助区一致的 隐藏/恢复/Escape/遮罩 契约。
+    // 单向契约：open=true 只开右栏，不凭空创建 selectedItem/详情；open=false
+    // 先写 right=false 再 closeDetail（同一 controller）。
+    function onRightPanelToggle(open: boolean) {
+      setWorkspaceRightOpen(open)
+      if (!open && detailPanel.showDetailDialog.value) {
+        detailPanel.closeDetail()
       }
-    )
-    
-    // 监听详情面板显示，加载预览内容（图片列表 或 番剧视频列表）
-    watch(
-      () => [resourcePage.showDetailDialog.value, resourcePage.selectedItem.value],
-      async ([showDetail, selectedItem]) => {
-        if (showDetail && selectedItem) {
-          const ResourceClass = selectedItem.constructor
-          const config = ResourceClass?.detailPanelConfig
-          const previewArea = config?.previewArea
-
-          // 番剧类型：加载文件夹内的视频列表（用于替换视频页时展示集数）
-          const isAnimeFolder = resourceType.value === 'Anime'
-          if (isAnimeFolder) {
-            const folderPath = BaseResources.extractPrimitiveValue(
-              selectedItem.resourcePath?.value || selectedItem.resourcePath
-            )
-            if (folderPath && !selectedItem.folderVideos) {
-              try {
-                const folder = { ...selectedItem, folderPath: folderPath || selectedItem.folderPath }
-                const folderVideos = await videoFolderComposable.getFolderVideos(folder)
-                selectedItem.folderVideos = folderVideos
-                selectedItem.videoCount = folderVideos.length
-                const originalItem = items.value.find((i: any) => (i.id?.value || i.id) === (selectedItem.id?.value || selectedItem.id))
-                if (originalItem) {
-                  originalItem.folderVideos = folderVideos
-                  originalItem.videoCount = folderVideos.length
-                }
-              } catch (error) {
-                console.error('[GenericResourceView] 加载番剧视频列表失败:', error)
-                selectedItem.folderVideos = []
-              }
-            }
-          }
-
-          // Image/Manga 类型：加载图片列表
-          const shouldLoad = previewArea === 'useSelfFolder' || previewArea === 'useScreenshotFolder'
-          if (shouldLoad) {
-            try {
-              detailPages.value = []
-              imagePagesComposable.resetPagination()
-              
-              try {
-                if (imagePagesComposable.loadImageSettings && typeof imagePagesComposable.loadImageSettings === 'function') {
-                  await imagePagesComposable.loadImageSettings()
-                }
-              } catch (error) {
-                console.warn('[GenericResourceView] 加载图片设置失败:', error)
-              }
-              
-              let files: string[] = []
-              if (isElectronEnvironment.value && window.electronAPI) {
-                if (previewArea === 'useSelfFolder') {
-                  const resourcePath = BaseResources.extractPrimitiveValue(
-                    selectedItem.resourcePath?.value || selectedItem.resourcePath
-                  )
-                  if (resourcePath) {
-                    if (/\.(cbz|zip)$/i.test(resourcePath) && window.electronAPI.listImageFilesInArchive) {
-                      const resp = await window.electronAPI.listImageFilesInArchive(resourcePath)
-                      if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-                        const base = `archive:///${resourcePath.replace(/\\/g, '/')}`
-                        files = resp.files.map((entry: string) => `${base}#${encodeURIComponent(entry)}`)
-                      }
-                    } else if (window.electronAPI.listImageFiles) {
-                      const resp = await window.electronAPI.listImageFiles(resourcePath)
-                      if (resp.success) files = resp.files || []
-                    }
-                  }
-                } else if (previewArea === 'useScreenshotFolder' && window.electronAPI?.listImageFiles) {
-                  const gameId = BaseResources.extractPrimitiveValue(selectedItem.id?.value ?? selectedItem.id)
-                  const gameName = BaseResources.extractPrimitiveValue(selectedItem.name?.value ?? selectedItem.name) ?? ''
-                  if (gameId) {
-                    const screenshotFolderPath = await getGameScreenshotFolderPath(gameId, gameName, isElectronEnvironment.value)
-                    const resp = await window.electronAPI.listImageFiles(screenshotFolderPath)
-                    if (resp.success) files = resp.files || []
-                  }
-                }
-              }
-              detailPages.value = files
-              imagePagesComposable.updateTotalPages()
-              
-              if (selectedItem.pagesCount && typeof selectedItem.pagesCount === 'object' && 'value' in selectedItem.pagesCount) {
-                selectedItem.pagesCount.value = files.length
-              } else if (selectedItem.pagesCount !== undefined) {
-                selectedItem.pagesCount = files.length
-              }
-            } catch (error) {
-              console.error('[GenericResourceView] 加载图片列表失败:', error)
-            }
-          }
-        } else if (!showDetail) {
-          // 关闭详情时清空图片列表
-          detailPages.value = []
-        }
-      },
-      { immediate: false }
-    )
-    
+    }
+    // Round 22C9：详情预览加载（图片目录/CBZ/截图/Anime folderVideos/图片设置/
+    // detailPages 提交/资源字段回写）已整体收敛到 useResourceViewers（previewLoader）。
+    // GRV 不再保留第二套 generation 或晚到提交链；模板继续只读消费 detailPages 与分页结果。
     // 注意：resolveImage 和 handleImageError 来自 imageCacheComposable（通过 ...imageCacheComposable 展开）
     // 不需要单独定义，完全复刻 ImageView.vue 的方式
     
-    // 处理图片点击（打开阅读器，完全复刻 ImageView.vue 的 viewPage 方法）
-    const handleDetailPageClick = async (index: number) => {
+    // PLAN-030：详情预览点击只计算实际索引并准备 album/pages 快照，
+    // 然后调用漫画查看器会话的显式 handoff（openFromPreview 原子提交并
+    // 经注入回调保持浏览 activity/save，非致命失败不破坏查看器会话）。
+    const handleDetailPageClick = (index: number) => {
       // 计算实际索引（考虑分页，使用 composable 的 detailCurrentPageStartIndex）
       const actualIndex = imagePagesComposable.detailCurrentPageStartIndex.value + index
-      currentPageIndex.value = actualIndex
-      currentAlbum.value = resourcePage.selectedItem.value
-      pages.value = detailPages.value
-      
-      if (currentAlbum.value) {
-        try {
-          const albumId = BaseResources.extractPrimitiveValue(currentAlbum.value.id?.value || currentAlbum.value.id)
-          const item = items.value.find((i: any) => (i.id?.value || i.id) === albumId)
-          if (item) {
-            const now = new Date().toISOString()
-            if (item.visitedSessions != null && typeof item.visitedSessions === 'object' && 'value' in item.visitedSessions) {
-              const sessions = Array.isArray(item.visitedSessions.value) ? item.visitedSessions.value : []
-              item.visitedSessions.value = [...sessions, now]
-            } else if (Array.isArray(item.visitedSessions)) {
-              item.visitedSessions = [...item.visitedSessions, now]
-            } else {
-              item.visitedSessions = [now]
-            }
-            await saveData()
-          }
-        } catch (error) {
-          console.warn('[GenericResourceView] 更新浏览信息失败:', error)
-        }
-      }
-      
-      // 确保pages数组已加载完成后再显示阅读器
-      showComicViewer.value = true
+      comicViewerSession.openFromPreview({
+        album: resourcePage.selectedItem.value,
+        pages: detailPages.value,
+        initialPageIndex: actualIndex,
+      })
     }
     
     // 处理分页变化
@@ -3105,70 +4373,52 @@ export default defineComponent({
 
     // 处理灵活工具栏按钮点击
     const handleButtonClick = async (item: any) => {
-      console.log('🔘 GenericResourceView 收到按钮点击:', item)
-      
       // 支持直接调用 showAddDialogHandler 和其他预设方法
-      if (item.action === 'showAddDialog') {
+      if (item.action === 'toggleViewMode') {
+        toggleViewMode()
+      } else if (item.action === 'showGroupCreateDialog') {
+        showGroupCreateDialog.value = true
+      } else if (item.action === 'showAddDialog') {
         resourcePage.showAddDialogHandler()
       } else if (item.action === 'filterBySearch') {
         // 搜索操作不需要额外处理，搜索框已经绑定了 searchQuery
       } else if (item.action === 'showBatchImportDialog') {
-        // 批量导入本地资源
+        // 第21阶段 Round 3：委托给唯一 BatchImportCoordinator（完整扫描→导入链路）
+        clearPendingFolderContext()
+
         if (!isElectronEnvironment.value || !window.electronAPI) {
           notify.toast('error', '操作失败', '当前环境不支持此功能')
           return
         }
 
-        try {
-          // 选择文件夹
-          const folderResult = await window.electronAPI.selectFolder()
-          if (!folderResult.success || !folderResult.path) {
-            console.log('[GenericResourceView] 用户取消选择文件夹或选择失败')
-            return
-          }
+        // 捕获当前 pageId（FolderWindow 可能切换，但按钮点击时锁定）
+        const pageId = currentPageId.value || pageConfig.value?.id || ''
+        // v10：文件夹目标解析（文件夹窗口 → folderWindowScope.folderId；普通页 → pendingFolderContext）
+        const folderTarget = resolveImportFolderTarget()
+        const capturedFolderId = folderTarget?.targetFolderId
+        const capturedSyncTags = folderTarget?.syncFolderTags
+        const capturedFolderTags = folderTarget?.folderTags
 
-          // 获取当前页面支持的资源类型
-          const pageResourceTypes = pageConfig.value?.resourceTypes || [resourceType.value]
-
-          // 收集所有匹配的扩展名
-          let allAcceptedExtensions: string[] = []
-          pageResourceTypes.forEach((resType: string) => {
-            const config = resourceClassMap[resType]
-            if (config && config.resourceClass && config.resourceClass.acceptedExtensions) {
-              allAcceptedExtensions = [...allAcceptedExtensions, ...config.resourceClass.acceptedExtensions]
+        batchImportCoordinator.openForResourcePage({
+          pageId,
+          resourceType: resourceType.value,
+          existingItems: items, saveData, notify,
+          targetFolderContext: folderTarget
+            ? { targetFolderId: capturedFolderId, syncFolderTags: capturedSyncTags, folderTags: capturedFolderTags }
+            : null,
+          mgPageId: pageId,
+          onCleanup: () => { pendingFolderContext.value = null },
+          onImported: async (_summary: BatchImportSummary) => {
+            await reloadCurrentView()
+            if (capturedFolderId) {
+              folderTree?.refreshNode?.(capturedFolderId)
             }
-          })
-
-          // 去重
-          allAcceptedExtensions = [...new Set(allAcceptedExtensions)]
-
-          // 使用新的 API 递归搜索匹配的文件
-          const searchResult = await window.electronAPI.searchMatchingFiles(folderResult.path, allAcceptedExtensions)
-          if (!searchResult.success) {
-            notify.toast('error', '搜索文件失败', searchResult.error || '未知错误')
-            return
-          }
-
-          const matchedFiles = searchResult.files || []
-          
-          // 设置文件列表和文件夹路径并显示对话框
-          batchImportFiles.value = matchedFiles
-          batchImportFolderPath.value = folderResult.path
-          showBatchImportDialog.value = true
-        } catch (error: any) {
-          console.error('[GenericResourceView] 批量导入失败:', error)
-          notify.toast('error', '操作失败', error.message || '未知错误')
-        }
+            pendingFolderContext.value = null
+          },
+        })
       } else if (item.action === 'showBookmarkImportDialog') {
         showBookmarkImportDialog.value = true
       }
-    }
-
-    // 关闭批量导入对话框
-    const closeBatchImportDialog = () => {
-      showBatchImportDialog.value = false
-      batchImportFiles.value = []
-      batchImportFolderPath.value = ''
     }
 
     // 关闭书签导入对话框
@@ -3176,131 +4426,267 @@ export default defineComponent({
       showBookmarkImportDialog.value = false
     }
 
-    // 处理批量导入确认
-    const handleBatchImportConfirm = async (selectedFiles: string[], folderPath: string) => {
-      if (selectedFiles.length === 0) {
-        notify.toast('warning', '提示', '请至少选择一个文件')
-        return
+    // 第21阶段 Round 3：批量导入由 App.vue 的 BatchImportCoordinator 统一管理
+    // （不再在本组件内持有独立的 BatchImportDialog 或 useBatchImport 实例）
+
+    // Phase 16: Group handlers
+    // Phase 16: computed candidates for change-main picker
+    const changeMainCandidates = computed(() => {
+      if (!selectedGroup.value) return []
+      return selectedGroup.value.members.filter(m =>
+        m.resourceType === 'video' && m.role !== 'main'
+      )
+    })
+
+    async function handleGroupChangeMain() {
+      if (!selectedGroup.value || groupMutating.value) return
+      if (changeMainCandidates.value.length === 0) { notify.toast('warning', '', t('mediaGroups.noAlternateVideo')); return }
+      changeMainSelected.value = ''
+      showGroupChangeMainPicker.value = true
+    }
+
+    async function handleGroupChangeMainConfirm() {
+      if (!selectedGroup.value || !changeMainSelected.value || groupMutating.value) return
+      groupMutating.value = true
+      try {
+        const r = await mg.changeMain(selectedGroup.value.id, changeMainSelected.value, selectedGroup.value.version)
+        if (!r.ok) {
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
+          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          return
+        }
+        showGroupChangeMainPicker.value = false
+        const g = await mg.fetchGroup(selectedGroup.value.id)
+        if (g) selectedGroup.value = g
+        mg.fetchGroups(currentPageId.value)
+      } finally { groupMutating.value = false }
+    }
+
+    async function handleGroupAddMember() {
+      if (!selectedGroup.value || groupMutating.value) return
+      showGroupAddMemberPicker.value = true
+      addMemberSelected.value = ''
+      addMemberRole.value = 'cover'
+      mg.refreshUngrouped(currentPageId.value)
+    }
+
+    async function handleGroupAddMemberConfirm() {
+      if (!addMemberCanConfirm.value) return
+      if (!selectedGroup.value || !addMemberSelected.value || groupMutating.value) return
+      const [rt, rid] = addMemberSelected.value.split('::')
+      if (!rt || !rid) return
+      const identity = normalizeMediaResourceIdentity(rt)
+      if (!identity) return
+      const roles = getCompatibleRolesForAddMember(identity)
+      if (roles.length === 0 || !roles.includes(addMemberRole.value)) return
+      groupMutating.value = true
+      try {
+        const r = await mg.addMember(selectedGroup.value.id, rt, rid, addMemberRole.value, selectedGroup.value.version)
+        if (!r.ok) {
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
+          else if (r.code === 'RESOURCE_ALREADY_GROUPED') notify.toast('warning', '', t('mediaGroups.alreadyGrouped'))
+          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          return
+        }
+        showGroupAddMemberPicker.value = false
+        const g = await mg.fetchGroup(selectedGroup.value.id)
+        if (g) selectedGroup.value = g
+        mg.fetchGroups(currentPageId.value)
+        mg.fetchUngrouped(currentPageId.value)
+      } finally { groupMutating.value = false }
+    }
+
+    async function handleGroupRemoveMember(memberId: string) {
+      if (!selectedGroup.value || groupMutating.value) return
+      groupMutating.value = true
+      try {
+        const r = await mg.removeMember(selectedGroup.value.id, memberId, selectedGroup.value.version)
+        if (!r.ok) {
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
+          else if (r.code === 'MAIN_CANNOT_BE_REMOVED') notify.toast('warning', '', t('mediaGroups.mainCannotBeRemoved'))
+          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          return
+        }
+        const g = await mg.fetchGroup(selectedGroup.value.id)
+        if (g) selectedGroup.value = g
+        mg.fetchGroups(currentPageId.value)
+        mg.fetchUngrouped(currentPageId.value)
+      } finally { groupMutating.value = false }
+    }
+
+    async function handleGroupPlay() {
+      if (!selectedGroup.value || !selectedGroup.value.hasMain) {
+        notify.toast('warning', '', t('mediaGroups.mainMissingCannotPlay')); return
       }
+      const mainMember = selectedGroup.value.members.find(m => m.role === 'main')
+      if (!mainMember) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
+
+      const resourceId = mainMember.resourceId
+      const canonicalIdentity = normalizeMediaResourceIdentity(mainMember.resourceType)
+      if (!canonicalIdentity) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
+
+      // Step 1: search current items by canonical identity + resourceId
+      let item = items.value.find((it: any) => {
+        const id = it.id?.value || it.id
+        const itIdentity = normalizeMediaResourceIdentity(it.resourceType?.value || it.resourceType)
+        return id === resourceId && itIdentity === canonicalIdentity
+      })
+
+      // Step 2: fallback SQLite lookup using shared pageId mapping
+      if (!item) {
+        try {
+          const api = (window as any).electronAPI
+          const pid = resolveMediaPageId(canonicalIdentity)
+          if (pid && api?.sqliteGetPageData) {
+            const data = await api.sqliteGetPageData(pid)
+            if (data?.ok && Array.isArray(data.data)) {
+              const raw = data.data.find((r: any) =>
+                r.id === resourceId && normalizeMediaResourceIdentity(r.resourceType) === canonicalIdentity
+              )
+              if (raw) {
+                const ResourceClass = getResourceClassForItem(raw)
+                if (ResourceClass) {
+                  item = ResourceClass.fromJSON ? ResourceClass.fromJSON(raw) : new ResourceClass(raw)
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!item) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
 
       try {
-        let addedCount = 0
-        let failedCount = 0
-
-        // 获取当前页面支持的资源类型
-        const pageResourceTypes = pageConfig.value?.resourceTypes || [resourceType.value]
-
-        for (const relativeFilePath of selectedFiles) {
-          // 拼接完整路径
-          const fullFilePath = folderPath + (folderPath.endsWith('\\') || folderPath.endsWith('/') ? '' : '/') + relativeFilePath
-          const fileName = relativeFilePath.split(/[\\/]/).pop() || ''
-
-          // 获取文件扩展名
-          const lowerFileName = fileName.toLowerCase()
-          const fileExt = lowerFileName.includes('.') 
-            ? '.' + lowerFileName.split('.').pop() 
-            : ''
-
-          // 匹配资源类型
-          let matchedResourceType: string | null = null
-          let MatchedResourceClass: any = null
-          
-          for (const resType of pageResourceTypes) {
-            const config = resourceClassMap[resType]
-            if (!config) continue
-            
-            const ResourceClassToCheck = config.resourceClass
-            const acceptedExtensions = ResourceClassToCheck.acceptedExtensions || []
-            
-            // 检查文件扩展名是否匹配
-            if (acceptedExtensions.some((ext: string) => ext.toLowerCase() === fileExt)) {
-              matchedResourceType = resType
-              MatchedResourceClass = ResourceClassToCheck
-              break
-            }
-          }
-
-          if (!matchedResourceType || !MatchedResourceClass) {
-            failedCount++
-            continue
-          }
-
-          // 创建资源数据
-          const resourceData: any = {
-            id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-            resourceType: matchedResourceType === 'Anime' ? 'videoFolder' : (matchedResourceType === 'Video' ? 'video' : matchedResourceType.toLowerCase()),
-            name: extractNameFromPath(fileName),
-            description: '',
-            tags: [],
-            resourcePath: fullFilePath,
-            coverPath: '',
-            folderSize: 0,
-            playTime: 0,
-            playCount: 0,
-            visitedSessions: [],
-            addedDate: new Date().toISOString(),
-            fileExists: true
-          }
-
-          // 获取文件大小
-          if (isElectronEnvironment.value && window.electronAPI) {
-            if (window.electronAPI.getFileStats) {
-              const result = await window.electronAPI.getFileStats(fullFilePath)
-              if (result.success && result.size) {
-                resourceData.folderSize = result.size
-              }
-            } else if (window.electronAPI.getFolderSize) {
-              const result = await window.electronAPI.getFolderSize(fullFilePath)
-              if (result.success) {
-                resourceData.folderSize = result.size
-              }
-            }
-          }
-
-          // 使用匹配到的资源类创建实例
-          const resource = MatchedResourceClass.fromJSON(resourceData)
-          
-          // 检查是否已存在相同路径
-          const existingItem = items.value.find((item: any) => {
-            const itemPath = BaseResources.extractPrimitiveValue(
-              item.resourcePath?.value || item.resourcePath
-            )
-            return itemPath === fullFilePath
-          })
-
-          if (existingItem) {
-            failedCount++
-            continue
-          }
-
-          // 添加到列表
-          items.value.push(resource)
-          addedCount++
+        const result = await executeActionHandler(item, {
+          isElectronEnvironment: isElectronEnvironment.value,
+          updateResource: updateResource,
+        })
+        if (!result.ok) {
+          notify.toast('error', '', result.code || t('mediaGroups.playFailed'))
         }
-
-        // 保存数据
-        if (addedCount > 0) {
-          await saveData()
-        }
-
-        // 显示通知
-        if (addedCount > 0 || failedCount > 0) {
-          notify.toast(
-            addedCount > 0 ? 'success' : 'warning',
-            addedCount > 0 ? '导入成功' : '导入结果',
-            addedCount > 0 
-              ? `成功导入 ${addedCount} 个资源${failedCount > 0 ? `，${failedCount} 个失败` : ''}`
-              : `没有资源被导入（${failedCount} 个失败）`
-          )
-        }
-
-        // 关闭对话框
-        closeBatchImportDialog()
-      } catch (error: any) {
-        console.error('[GenericResourceView] 批量导入确认失败:', error)
-        notify.toast('error', '导入失败', error.message || '未知错误')
+      } catch (e: any) {
+        notify.toast('error', '', e?.message || t('mediaGroups.playFailed'))
       }
     }
+
+    const MERGE_LIMIT = 200
+
+    async function handleGroupMerge() {
+      if (!selectedGroup.value || groupMutating.value) return
+      mergeOffset.value = 0
+      mergeSourceGroups.value = []
+      showGroupMergeDialog.value = true
+      await loadMergeCandidates()
+    }
+
+    async function loadMergeCandidates() {
+      if (!selectedGroup.value || mergeLoading.value) return
+      mergeLoading.value = true
+      try {
+        const api = (window as any).electronAPI
+        if (!api) return
+        const r = await api.mediaGroupList({ pageId: selectedGroup.value.pageId, limit: MERGE_LIMIT, offset: mergeOffset.value })
+        if (r?.ok && Array.isArray(r.data)) {
+          const existing = new Set(mergeSourceGroups.value.map(g => g.id))
+          const newItems = r.data.filter((g: any) => g.id !== selectedGroup.value!.id && !existing.has(g.id))
+          mergeSourceGroups.value = [...mergeSourceGroups.value, ...newItems]
+          mergeHasMore.value = r.data.length >= MERGE_LIMIT
+          mergeOffset.value += r.data.length
+        }
+      } catch (_) {} finally { mergeLoading.value = false }
+    }
+
+    function handleMergeLoadMore() { loadMergeCandidates() }
+    function roleKey(r: string): string {
+      const m: Record<string,string> = { main:'mainResource', cover:'cover', alternateVideo:'alternateVideo', gallery:'gallery', subtitle:'subtitle', audioTrack:'audioTrack', attachment:'attachment' }
+      return m[r] || r
+    }
+
+    async function handleGroupMergeConfirm(payload: { sourceGroupIds: string[]; expectedVersions: Record<string, number> }) {
+      if (!selectedGroup.value || groupMutating.value) return
+      if (!payload.sourceGroupIds || payload.sourceGroupIds.length === 0) return
+      groupMutating.value = true
+      try {
+        const r = await mg.mergeGroups(
+          payload.sourceGroupIds,
+          selectedGroup.value.id,
+          payload.expectedVersions
+        )
+        if (!r.ok) {
+          if (r.code === 'VERSION_CONFLICT') { notify.toast('warning', '', t('mediaGroups.versionConflict')); return }
+          notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          return
+        }
+        showGroupMergeDialog.value = false
+        mergeSourceGroups.value = []
+        const g = await mg.fetchGroup(selectedGroup.value.id)
+        if (g) selectedGroup.value = g
+        mg.fetchGroups(currentPageId.value)
+        mg.fetchUngrouped(currentPageId.value)
+      } catch (e: any) {
+        notify.toast('error', '', e?.message || t('mediaGroups.genericError'))
+      } finally { groupMutating.value = false }
+    }
+
+    async function handleGroupSplit() {
+      if (!selectedGroup.value || groupMutating.value) return
+      if (selectedGroup.value.members.length <= 1) {
+        notify.toast('warning', '', t('mediaGroups.cannotSplitSingle'))
+        return
+      }
+      showGroupSplitDialog.value = true
+    }
+
+    async function handleGroupSplitConfirm(payload: { memberIds: string[]; newMainMemberId: string; originalReplacementMainMemberId?: string; expectedVersion: number }) {
+      if (!selectedGroup.value || groupMutating.value) return
+      groupMutating.value = true
+      try {
+        const r = await mg.splitGroup(
+          selectedGroup.value.id,
+          payload.memberIds,
+          payload.newMainMemberId,
+          payload.expectedVersion,
+          payload.originalReplacementMainMemberId
+        )
+        if (!r.ok) {
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
+          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          return
+        }
+        showGroupSplitDialog.value = false
+        const g = await mg.fetchGroup(selectedGroup.value.id)
+        if (g) selectedGroup.value = g
+        mg.fetchGroups(currentPageId.value)
+        mg.fetchUngrouped(currentPageId.value)
+      } finally { groupMutating.value = false }
+    }
+
+    async function handleGroupDissolve() {
+      if (!selectedGroup.value || groupMutating.value) return
+      const confirmed = confirm(t('mediaGroups.confirmDissolve'))
+      if (!confirmed) return
+      groupMutating.value = true
+      try {
+        const r = await mg.dissolveGroup(selectedGroup.value.id, selectedGroup.value.version)
+        if (!r.ok) {
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
+          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          return
+        }
+        showGroupDetailPanel.value = false
+        selectedGroup.value = null
+        mg.fetchGroups(currentPageId.value)
+        mg.refreshUngrouped(currentPageId.value)
+      } finally { groupMutating.value = false }
+    }
+
+    function handleGroupCreated() {
+      mg.fetchGroups(currentPageId.value)
+      mg.refreshUngrouped(currentPageId.value)
+    }
+
+    // 第21阶段 Round 3：关闭/确认已由 BatchImportCoordinator 统一处理
+    // （不再需要 closeBatchImportDialog / handleBatchImportConfirm）
 
     // 处理书签导入确认
     const handleBookmarkImportConfirm = async (bookmarks: any[]) => {
@@ -3371,6 +4757,58 @@ export default defineComponent({
       }
     }
 
+    // Phase 19 Round 2 v3: 详情推荐 + 文件夹推荐（nullable context，不用 home fallback）
+    const detailRecContext = computed<RecommendationContext | null>(() => {
+      // Round 5B-Fix 5：文件夹独立窗口不得创建有效的详情推荐 context
+      if (isFolderWindow.value) return null
+      const item = resourcePage.selectedItem.value as any
+      if (!item || !resourcePage.showDetailDialog.value) return null
+      const kind = item.resourceType?.value || item.resourceType || item.constructor?.name
+      const rType = normalizeResourceType(kind)
+      const rId = BaseResources.extractPrimitiveValue(item?.id?.value ?? item?.id)
+      const pid = isFolderWindow.value ? (props.folderWindowScope?.pageId ?? '') : (pageConfig.value?.id ?? '')
+      if (!rId || !rType || !pid) return null
+      return { kind: 'resource' as const, resourceType: rType, resourceId: String(rId), pageId: pid }
+    })
+    const detailRecommendations = useRecommendations({
+      context: computed(() => detailRecContext.value),
+      limit: 4,
+    })
+
+    const folderRecContext = computed<RecommendationContext | null>(() => {
+      if (isFolderWindow.value) return null
+      const fid = activeRecommendationFolderId.value
+      const pid = pageConfig.value?.id ?? ''
+      if (!fid || !pid) return null
+      return { kind: 'folder' as const, folderId: fid, pageId: pid }
+    })
+    const folderRecommendations = useRecommendations({
+      context: computed(() => folderRecContext.value),
+      limit: 4,
+    })
+
+    // Round 3: 反馈单一所有者（区分详情/文件夹入口）
+    let lastFeedbackSource: 'detail' | 'folder' | null = null
+    function setFeedbackSource(src: 'detail' | 'folder') { lastFeedbackSource = src }
+    function handleRecDismiss(entityKey: string) {
+      handleFeedbackDismiss(entityKey, () => {
+        if (lastFeedbackSource === 'folder') folderRecommendations.refresh()
+        else detailRecommendations.refresh()
+      })
+    }
+    function handleRecReduceTag(tag: string) {
+      handleFeedbackReduceTag(tag, () => {
+        if (lastFeedbackSource === 'folder') folderRecommendations.refresh()
+        else detailRecommendations.refresh()
+      })
+    }
+    function handleRecClearFeedback() {
+      handleFeedbackClear(() => {
+        if (lastFeedbackSource === 'folder') folderRecommendations.refresh()
+        else detailRecommendations.refresh()
+      })
+    }
+
     return {
       resourceType, // 返回 computed，保持响应式
       isElectronEnvironment,
@@ -3380,13 +4818,24 @@ export default defineComponent({
       toggleMultiSelectMode,
       isItemSelected,
       toggleSelectItem,
-      // 批量导入对话框相关
-      showBatchImportDialog,
-      batchImportFiles,
-      batchImportFolderPath,
-      batchImportDialogRef,
-      closeBatchImportDialog,
-      handleBatchImportConfirm,
+      // 第21阶段 Round 3：批量导入由 App.vue coordinator 统一管理
+      batchImportCoordinator,
+      // Phase 16: Media groups
+      viewMode, toggleViewMode, toolbarConfig, mg, selectedGroup,
+      showGroupCreateDialog, showGroupDetailPanel,
+      handleGroupDissolve, handleGroupCreated,
+      handleGroupChangeMain, handleGroupChangeMainConfirm,
+      handleGroupAddMember, handleGroupAddMemberConfirm, handleGroupRemoveMember,
+      handleGroupMerge, handleGroupMergeConfirm,
+      handleGroupSplit, handleGroupSplitConfirm,
+      handleGroupPlay, handleGroupContextAction,
+      handleGroupContextMenu, mgUngroupedItems,
+      showGroupContextMenu, groupContextMenuPos, groupMutating,
+      showGroupMergeDialog, showGroupSplitDialog, mergeSourceGroups,
+      showGroupAddMemberPicker, showGroupChangeMainPicker,
+      addMemberSelected, addMemberRole, addMemberCompatibleRoles, addMemberCanConfirm, onAddMemberSelect, changeMainSelected, changeMainCandidates,
+      mergeOffset, mergeHasMore, mergeLoading, handleMergeLoadMore, loadMergeCandidates,
+      roleKey, t,
       // 书签导入对话框相关
       showBookmarkImportDialog,
       bookmarkImportDialogRef,
@@ -3407,12 +4856,13 @@ export default defineComponent({
       isResourceRunning,
       handleResourceAction,
       terminateGame,
-      showComicViewer,
-      currentAlbum,
-      pages,
-      currentPageIndex,
-      closeComicViewer,
-      handleComicViewerPageChange,
+      // PLAN-030：漫画查看器会话状态与方法（同一 ref / 同一函数，不复制第二份）
+      showComicViewer: comicViewerSession.showComicViewer,
+      currentAlbum: comicViewerSession.currentAlbum,
+      pages: comicViewerSession.pages,
+      currentPageIndex: comicViewerSession.currentPageIndex,
+      closeComicViewer: comicViewerSession.close,
+      handleComicViewerPageChange: comicViewerSession.changePage,
       // 小说阅读器相关
       showNovelReader,
       currentReadingNovel,
@@ -3431,12 +4881,12 @@ export default defineComponent({
       getNovelFilePath,
       getNovelFileType,
       getNovelCurrentPage,
+      novelReaderResourceRef,
       getNovelNameByPath,
       handlePdfPageChanged,
-      handleTextPageChanged,
-      handleTextProgressChanged,
       getFileExists, // 获取文件存在性状态
-      checkFileExistence, // 文件存在性检查方法
+      checkFileExistence, // 文件存在性检查方法（公开入口：自成一批次，受统一门禁约束）
+      audioDurationInFlightKeys, // 第22阶段：音频时长 single-flight 在途键观察口
       // FunGrid 布局相关
       displayLayoutBaseWidth,
       displayLayoutMinWidth,
@@ -3446,12 +4896,14 @@ export default defineComponent({
       handleButtonClick,
       // 对话框配置
       dialogConfig,
-      // 详情面板相关（从 resourcePage 获取）
-      showDetailDialog: resourcePage.showDetailDialog,
-      selectedItem: resourcePage.selectedItem,
+      // 详情面板相关（Round 22C8：同一 controller，showDetailDialog/selectedItem/
+      // closeDetail 直接引用唯一详情控制器；itemStats/itemActions 由
+      // createResourcePage 读取同一 controller.selectedItem）
+      showDetailDialog: detailPanel.showDetailDialog,
+      selectedItem: detailPanel.selectedItem,
       itemStats: resourcePage.itemStats,
       itemActions: resourcePage.itemActions,
-      closeDetail: resourcePage.closeDetail,
+      closeDetail: detailPanel.closeDetail,
       updateResource: resourcePage.updateResource,
       // 详情面板类型映射（计算属性）
       detailPanelType,
@@ -3480,6 +4932,9 @@ export default defineComponent({
       resetPagination: imagePagesComposable.resetPagination,
       updateTotalPages: imagePagesComposable.updateTotalPages,
       detailPages,
+      // Round 22C9：预览请求边界状态（pending/error 收敛由 previewLoader 唯一拥有）
+      previewLoading: previewLoader.isLoading,
+      previewError: previewLoader.error,
       handleDetailPageClick,
       handleDetailPageChange,
       // 拖拽相关
@@ -3518,11 +4973,50 @@ export default defineComponent({
       // 详情面板操作处理（与右键菜单共用 handleDetailActionImpl）
       handleDetailAction: handleDetailActionImpl,
       ...resourcePage, // 展开所有方法和属性，使模板可以直接访问
+      // Phase 11: unified detail entry with activity recording
+      showDetail: showDetailAndRecordActivity,
+      // Phase 19 Round 2: 详情推荐 + 文件夹推荐
+      detailRecommendations,
+      folderRecommendations,
+      activeRecommendationFolderId,
+      handleFolderRecToggle,
+      handleRecDismiss,
+      handleRecReduceTag,
+      handleRecClearFeedback,
+      setFeedbackSource,
+      // Phase 12: 收藏（统一切换入口 + "仅看收藏"激活态）
+      handleToggleFavorite,
+      favoritesFilterActive,
       // 批量操作相关（必须在 ...resourcePage 之后，以覆盖 resourcePage 中的 contextMenuItems）
       handleBatchAddTag,
       handleBatchDeleteTag,
       handleBatchDelete,
       contextMenuItems,
+
+      // Phase 14: 分类选择器 + Tag 契约
+      categoryPickerVisible,
+      categoryPickerMode,
+      categoryPickerMembers,
+      categoryPickerSkipped,
+      openCategoryPickerForResource,
+      openBatchCategoryPicker,
+      closeCategoryPicker,
+      handleCategoryApplied,
+      handleTagClick,
+
+      // Phase 10: 原位展开文件夹
+      expandedFolderId,
+      expandedChildren,
+      expandedChildrenLoading,
+      expandedChildrenError,
+      expandedChildrenWarning,
+      handleFolderClick,
+      handleExpandedFolderImport,
+      handleDeleteFolderAndCollapse: deleteFolderAndCollapse,
+      handleUnassignResourceAndRefresh: unassignResourceAndRefresh,
+      handleFolderPickerSelectAndRefresh,
+      reloadExpandedChildren,
+
       // 明确声明方法，确保 TypeScript 能正确识别
       updateScale: resourcePage.updateScale,
       handleEmptyStateAction: resourcePage.handleEmptyStateAction,
@@ -3530,19 +5024,30 @@ export default defineComponent({
       handleSortChanged: resourcePage.handleSortChanged,
       handleSearchQueryChanged: resourcePage.handleSearchQueryChanged,
       handleSortByChanged: resourcePage.handleSortByChanged,
-      handleContextMenuClick: resourcePage.handleContextMenuClick,
+      handleContextMenuClick: handleContextMenuClickWrapper,
+		// 文件夹菜单项调度（第8阶段）
+		handleFolderMenuAction(itemKey: string, resource: any) {
+			if (itemKey === 'assignToFolder') {
+				(this as any).openFolderPickerForResource(resource)
+			} else if (itemKey === 'unassignFromFolder') {
+				(this as any).handleUnassignResource(resource)
+			}
+		},
       handlePageChange: resourcePage.handlePageChange,
       // 筛选相关（按照 GameView.vue 的方式暴露所有方法）
-      // 注意：顺序与 GameView.vue 保持一致，先 toRefs 再展开 filterComposable
-      ...toRefs(filterComposable),
+      // Round 5B-Fix 4：filterComposable 为普通对象，toRefs(普通对象) 会触发 Vue 警告，
+      // 且其属性多为 ref/computed，直接展开即可；以无保留前缀名称暴露引用供 methods 使用。
       ...filterComposable,
-      // 保存 filterComposable 引用，供 methods 中使用
-      _filterComposable: filterComposable,
+      filterComposable,
       // 明确暴露 filteredItems 和 paginatedItems，确保模板能正确访问
       // 重要：使用 filterComposable.filteredGames（即 filteredItems），而不是 resourcePage.filteredItems
       // 因为 resourcePage.filteredItems 可能没有正确响应筛选变化
       filteredItems: filterComposable.filteredGames, // 直接使用筛选 composable 的结果
       paginatedItems: resourcePage.paginatedItems,
+      // Round 5B：动态资源页空状态语义键（传给 BaseView 决定 folder/library/search/filter 插画）
+      emptyStateKind,
+      // Round 5B-Fix 4：暴露文件夹窗口作用域状态（模板需据此隐藏推荐区域）
+      isFolderWindow,
       // 编辑对话框相关
       ResourceClass,
       allTags,
@@ -3554,137 +5059,211 @@ export default defineComponent({
       handleEditConfirm: resourcePage.handleEditConfirm,
       // 供 App.vue 游戏时长/保存逻辑使用（与 GameView 兼容）：games 即 items，saveGames 即 saveData
       games: items,
-      saveGames: saveData
+      saveGames: saveData,
+      // 文件夹（第8阶段）
+      folders: folderComposable.folders,
+      folderChildCounts,
+      showFolderDialog,
+      folderDialogMode,
+      editingFolder,
+      showFolderPicker,
+      openAddFolderDialog,
+      openEditFolderDialog,
+      handleFolderConfirm,
+      handleDeleteFolder,
+      openFolderPickerForResource,
+      handleFolderPickerSelect,
+      handleUnassignResource,
+      handleMoveResource,
+      loadFolders,
+      refreshFolderChildCounts,
+      // Phase 15: picker state
+      currentPageId,
+      pendingCreateParentFolderId,
+      pickerShowRootOption,
+      pickerDisabledFolderIds,
+      pickerDescendantScanning,
+      pickerDescendantError,
+      pickerTitle,
+      closeFolderDialog,
+      closeFolderPicker,
+      handlePickerSelect,
+      openFolderPickerForMoveResource,
+      openFolderPickerForMoveFolder,
+      // Phase 15: nested folder tree
+      folderTree,
+      showDeleteConfirm,
+      deletingFolder,
+      deletePreview,
+      deletePreviewLoading,
+      deleteConfirming,
+      deletePreviewError,
+      handleDeleteWithPreview: async (folder: any) => {
+        deletePreviewLoading.value = true
+        deletePreviewError.value = null
+        deletingFolder.value = folder
+        try {
+          const api = (window as any).electronAPI
+          const result = await api.folderDeletePreview({ folderId: folder.id })
+          if (result.ok) {
+            deletePreview.value = result.data
+            showDeleteConfirm.value = true
+          } else {
+            deletePreviewError.value = result.message || '预览失败'
+          }
+        } catch (e: any) {
+          deletePreviewError.value = e?.message || '预览异常'
+        } finally {
+          deletePreviewLoading.value = false
+        }
+      },
+      handleDeleteConfirm: async (payload: { strategy: string; previewToken: string }) => {
+        deleteConfirming.value = true
+        const deletedId = deletingFolder.value?.id
+        const parentId = deletingFolder.value?.parentFolderId ?? null
+        const sourceOpId = crypto.randomUUID()
+        folderTree.trackPendingOp(sourceOpId)
+        try {
+          const api = (window as any).electronAPI
+          const result = await api.folderDelete({
+            folderId: deletedId,
+            strategy: payload.strategy,
+            previewToken: payload.previewToken,
+            sourceOpId,
+          })
+          if (result.ok) {
+            showDeleteConfirm.value = false
+            deletePreview.value = null
+            deletingFolder.value = null
+            await loadFolders()
+            if (parentId) folderTree.invalidateNode(parentId)
+            if (deletedId) {
+              folderTree.invalidateNode(deletedId)
+              if (folderTree.isExpanded(deletedId)) folderTree.collapse(deletedId)
+            }
+            refreshFolderChildCounts()
+          } else {
+            deletePreviewError.value = result.message || '删除失败，请重新预览'
+            deletePreview.value = null
+          }
+        } catch (e: any) {
+          deletePreviewError.value = e?.message || '删除异常'
+          deletePreview.value = null
+        } finally {
+          folderTree.clearPendingOp(sourceOpId)
+          deleteConfirming.value = false
+        }
+      },
+      cancelDelete: () => {
+        showDeleteConfirm.value = false
+        deletePreview.value = null
+        deletingFolder.value = null
+        deletePreviewError.value = null
+      },
+      // Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区）
+      workspaceLeftOpen,
+      workspaceRightOpen,
+      setWorkspaceLeftOpen,
+      setWorkspaceRightOpen,
+      onRightPanelToggle,
+      // Round 4C：页面级共享页头（pageConfig 驱动）
+      pageHeaderTitle,
+      pageHeaderDescription,
+      pageHeaderIcon,
+      // Round 4C：页面内 FilterSidebar 数据镜像与事件转发
+      pageFilterData,
+      pageFilterLoading,
+      publishFilterData,
+      dispatchFilterSelect,
+      dispatchFilterExclude,
+      dispatchFilterClear,
     }
-    
-    // 调试：检查 setup 返回的对象中的筛选方法
-    const setupReturn = {
-      resourceType,
-      isElectronEnvironment,
-      isResourceRunning,
-      handleResourceAction,
-      terminateGame,
-      showComicViewer,
-      currentAlbum,
-      pages,
-      currentPageIndex,
-      closeComicViewer,
-      handleComicViewerPageChange,
-      showNovelReader,
-      currentReadingNovel,
-      showEbookReaderV2,
-      ebookReaderV2FilePath,
-      ebookNavigation,
-      ebookBookAvailable,
-      closeNovelReader,
-      closeEbookReaderV2,
-      handleNavigationUpdated,
-      handleRenditionReady,
-      handleEbookJumpTo,
-      ebookReaderRef,
-      getNovelName,
-      getNovelAuthor,
-      getNovelFilePath,
-      getNovelFileType,
-      getNovelCurrentPage,
-      getNovelNameByPath,
-      handlePdfPageChanged,
-      handleTextPageChanged,
-      handleTextProgressChanged,
-      getFileExists,
-      checkFileExistence,
-      ...resourcePage,
-      updateScale: resourcePage.updateScale,
-      handleEmptyStateAction: resourcePage.handleEmptyStateAction,
-      showAddDialogHandler: resourcePage.showAddDialogHandler,
-      handleSortChanged: resourcePage.handleSortChanged,
-      handleSearchQueryChanged: resourcePage.handleSearchQueryChanged,
-      handleSortByChanged: resourcePage.handleSortByChanged,
-      handleContextMenuClick: resourcePage.handleContextMenuClick,
-      handlePageChange: resourcePage.handlePageChange,
-      ...toRefs(filterComposable),
-      ...filterComposable
-    }
-    
-    return setupReturn as any // 使用 as any 绕过类型检查，因为方法确实存在
+
   },
   methods: {
     handleContextMenu(event: MouseEvent, item: any) {
-      (this.$refs.baseView as any)?.showContextMenuHandler(event, item)
+      const baseView = this.$refs.baseView as any
+      if (!baseView) return
+
+      // 多选模式：仅显示批量操作菜单
+      if ((this as any).isMultiSelectMode) {
+        const batchItems = [
+          { key: 'batchAddTag', icon: 'tag', label: '批量增加tag' },
+          { key: 'batchDeleteTag', icon: 'tag', label: '批量删除tag' },
+          { key: 'batchAddCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchAdd') },
+          { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
+          { key: 'batchDelete', icon: 'trash', label: '批量删除文件' },
+        ]
+        baseView.showContextMenuHandler(event, item, batchItems)
+        return
+      }
+
+      // 为每个资源生成动态右键菜单
+      const pfid = item.parentFolderId && typeof item.parentFolderId === 'object' && 'value' in item.parentFolderId
+        ? item.parentFolderId.value
+        : item.parentFolderId
+      const hasParent = pfid != null && String(pfid) !== ''
+      const dynamicItems = [
+        ...(this.ResourceClass?.contextMenuItems || []),
+        { key: 'scraper', icon: 'import', label: '刮削' },
+        { key: 'manageCategories', icon: 'category-center', label: i18n.global.t('categories.contextMenu.manage') },
+        ...(hasParent
+          ? [
+              { key: 'moveToFolder', icon: 'folder-open', label: '移动到文件夹' },
+              { key: 'unassignFromFolder', icon: 'unlock', label: '解除文件夹归属' },
+            ]
+          : [
+              { key: 'assignToFolder', icon: 'folder', label: '加入文件夹' },
+            ]
+        ),
+      ]
+      baseView.showContextMenuHandler(event, item, dynamicItems)
     },
-    // 更新筛选器数据到 App.vue
+
+    // 处理文件夹卡片右键菜单（第8阶段）
+    handleFolderCardContextMenu(payload: { event: MouseEvent; folder: any; menuItems: Array<{ key: string; icon: string; label: string }> }) {
+      const baseView = this.$refs.baseView as any
+      if (!baseView) return
+      baseView.showContextMenuHandler(payload.event, payload.folder, payload.menuItems)
+    },
+
+    // 文件夹右键菜单处理（第8阶段）
+    handleFolderContextMenu(event: MouseEvent, folder: any) {
+      const self = this as any
+      const menuItems = [
+        { key: 'editFolder', icon: 'icon:edit', label: '编辑文件夹', action: () => self.openEditFolderDialog(folder) },
+        { key: 'deleteFolder', icon: 'icon:trash', label: '删除文件夹', action: async () => {
+          const name = folder.name || folder.id
+          if (confirm('确定要删除文件夹 "' + name + '" 吗？子资源不会被删除。')) {
+            await self.handleDeleteFolder(folder.id)
+          }
+        }},
+      ]
+      ;(this.$refs.baseView as any)?.showContextMenuHandler(event, { contextMenuItems: menuItems })
+    },
+    // 更新筛选器数据到 App.vue（Round 5B-Fix 4：去除高频调试日志，保留必要 warn）
     updateFilterData() {
-      // 优先从 this 访问，如果不存在则从 filterComposable 访问
-      const getFilterDataFn = (this as any).getFilterData || 
-                             ((this as any)._filterComposable && (this as any)._filterComposable.getFilterData)
-      
-      console.log('[GenericResourceView] updateFilterData 被调用')
-      console.log('[GenericResourceView] getFilterDataFn 存在:', !!getFilterDataFn)
-      console.log('[GenericResourceView] _filterComposable 存在:', !!(this as any)._filterComposable)
-      
+      const getFilterDataFn = (this as any).getFilterData
       if (getFilterDataFn && typeof getFilterDataFn === 'function') {
         const filterData = getFilterDataFn()
-        // 详细打印每个筛选器的状态
-        const filtersDetail = filterData?.filters?.map((f: any) => ({
-          key: f.key,
-          title: f.title,
-          itemsCount: f.items?.length || 0,
-          selectedCount: f.selected?.length || 0,
-          excludedCount: f.excluded?.length || 0,
-          selected: f.selected || [],
-          excluded: f.excluded || []
-        })) || []
-        console.log('[GenericResourceView] updateFilterData - 筛选器数据:', {
-          filtersCount: filterData?.filters?.length || 0,
-          filters: filtersDetail
-        })
-        // 特别检查 developers 筛选器的状态
-        const developersFilter = filtersDetail.find((f: any) => f.key === 'developers')
-        if (developersFilter) {
-          console.log('[GenericResourceView] developers 筛选器状态:', {
-            selected: developersFilter.selected,
-            excluded: developersFilter.excluded,
-            itemsCount: developersFilter.itemsCount
-          })
-        }
-        this.$emit('filter-data-updated', filterData)
+        this.publishFilterData(filterData)
       } else {
         console.warn('[GenericResourceView] getFilterData 方法不存在，无法更新筛选器数据')
       }
     },
     // 处理来自 App.vue 的筛选器事件（动态支持所有筛选器，完全按照 GameView 的方式）
     handleFilterEvent(event, data) {
-      console.log('GenericResourceView handleFilterEvent:', event, data)
       const filterKey = data?.filterKey || data
-      
+
       // 动态获取筛选方法名
       const filterMethodName = `filterBy${filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}`
       const excludeMethodName = `excludeBy${filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}`
       const clearMethodName = `clear${filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}Filter`
-      
-      console.log('[GenericResourceView] 筛选方法名:', { filterMethodName, excludeMethodName, clearMethodName })
-      console.log('[GenericResourceView] 方法是否存在:', {
-        filterMethod: !!this[filterMethodName],
-        excludeMethod: !!this[excludeMethodName],
-        clearMethod: !!this[clearMethodName]
-      })
-      
+
       switch (event) {
         case 'filter-select':
           if (this[filterMethodName] && typeof this[filterMethodName] === 'function') {
-            // 获取筛选前的状态
-            const filterComposable = (this as any)._filterComposable
-            const filterState = filterComposable?.filterStates?.[filterKey]
-            const beforeSelected = filterState?.selected?.value ? [...filterState.selected.value] : []
-            console.log('[GenericResourceView] 调用筛选方法前，selected 状态:', beforeSelected)
-            
-            console.log('[GenericResourceView] 调用筛选方法:', filterMethodName, '参数:', data.itemName)
             this[filterMethodName](data.itemName)
-            
-            // 获取筛选后的状态
-            const afterSelected = filterState?.selected?.value ? [...filterState.selected.value] : []
-            console.log('[GenericResourceView] 调用筛选方法后，selected 状态:', afterSelected)
-            console.log('[GenericResourceView] 筛选方法调用完成，更新筛选器数据')
             this.updateFilterData()
           } else {
             console.warn('[GenericResourceView] 筛选方法不存在:', filterMethodName)
@@ -3692,7 +5271,6 @@ export default defineComponent({
           break
         case 'filter-exclude':
           if (this[excludeMethodName] && typeof this[excludeMethodName] === 'function') {
-            console.log('[GenericResourceView] 调用排除方法:', excludeMethodName, '参数:', data.itemName)
             this[excludeMethodName](data.itemName)
             this.updateFilterData()
           } else {
@@ -3701,7 +5279,6 @@ export default defineComponent({
           break
         case 'filter-clear':
           if (this[clearMethodName] && typeof this[clearMethodName] === 'function') {
-            console.log('[GenericResourceView] 调用清除方法:', clearMethodName)
             this[clearMethodName]()
             this.updateFilterData()
           } else {
@@ -3717,9 +5294,7 @@ export default defineComponent({
     
     // 提取所有筛选器数据（使用 useResourceFilter 的方法，完全按照 ImageView loadAlbums 的方式）
     if (this.extractAllFilters && typeof this.extractAllFilters === 'function') {
-      console.log('[GenericResourceView] 调用 extractAllFilters，当前 items 数量:', (this as any).items?.length || 0)
       this.extractAllFilters()
-      console.log('[GenericResourceView] extractAllFilters 执行完成')
     } else {
       console.warn('[GenericResourceView] extractAllFilters 方法不存在')
     }
@@ -3743,6 +5318,34 @@ export default defineComponent({
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+// Round 5B-Fix 2：右侧面板空态（未选择资源时打开右侧面板的占位）
+.grv-right-panel-empty {
+  padding: var(--spacing-xl);
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  text-align: center;
+  user-select: none;
+}
+
+// Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区）高度贯通
+.generic-resource-workspace {
+  flex: 1;
+  min-height: 0;
+}
+
+.generic-resource-workspace :deep(.adaptive-workspace-shell__main) {
+  min-height: 0;
+}
+
+.generic-resource-workspace :deep(.library-page-frame) {
+  height: 100%;
+}
+
+.generic-resource-workspace :deep(.library-page-frame__body),
+.generic-resource-workspace :deep(.library-page-frame__main) {
+  height: 100%;
 }
 
 // resource-content 本身就是 fun-drop-zone，需要直接覆盖样式
@@ -4038,5 +5641,73 @@ export default defineComponent({
     width: 95vw;
     margin: var(--spacing-xl);
   }
+}
+
+/* 文件夹卡片样式（第8阶段） */
+.folder-card {
+  border: 2px dashed var(--border-color);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--bg-secondary);
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 120px;
+}
+.folder-card:hover {
+  border-color: var(--accent-color);
+  box-shadow: 0 4px 12px var(--shadow-medium);
+}
+.folder-card-icon {
+  font-size: 2rem;
+  text-align: center;
+}
+.folder-card-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  text-align: center;
+}
+.folder-card-desc {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+.folder-meta-tag {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.folder-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+}
+.folder-tag {
+  background: var(--accent-color);
+  color: white;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.folder-card-count {
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  margin-top: 4px;
 }
 </style>

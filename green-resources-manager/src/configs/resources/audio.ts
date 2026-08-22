@@ -1,8 +1,8 @@
-import { 
-	FormField_Text, 
-	FormField_Textarea, 
-	FormField_Tags, 
-	FormField_SelectFile, 
+import {
+	FormField_Text,
+	FormField_Textarea,
+	FormField_Tags,
+	FormField_SelectFile,
 	FormField as FormFieldType,
 	FormField
 } from './base/FormField.ts'
@@ -24,32 +24,32 @@ export class Audio extends BaseResources {
 		saveable: true,
 		defaultValue: 'audio'
 	})
-	
+
 	name: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('音频名称', false)
 	})
-	
+
 	description: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Textarea('备注', false)
 	})
-	
+
 	artist: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('艺术家', false)
 	})
-	
+
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('标签', false)
 	})
-	
+
 	actors: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		editType: new FormField_Tags('演员', false)
 	})
-	
+
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFile('音频文件', [
@@ -57,7 +57,7 @@ export class Audio extends BaseResources {
 			{ name: '所有文件', extensions: ['*'] }
 		], true)
 	})
-	
+
 	coverPath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFile('缩略图', [
@@ -112,7 +112,9 @@ export class Audio extends BaseResources {
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,
 			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false
+			isFavorite: this.isFavorite.value || false,
+			storageBinding: this.storageBinding.value ?? null,
+			parentFolderId: this.parentFolderId.value ?? null,
 		}
 	}
 
@@ -124,18 +126,18 @@ export class Audio extends BaseResources {
 
 	// 静态配置：右键菜单项
 	static contextMenuItems = [
-		{ key: 'detail', icon: '👁️', label: '查看详情' },
-		{ key: 'play', icon: '▶️', label: '播放' },
-		{ key: 'addToPlaylist', icon: '➕', label: '添加到播放列表' },
-		{ key: 'folder', icon: '📁', label: '打开文件夹' },
-		{ key: 'edit', icon: '✏️', label: '编辑信息' },
-		{ key: 'delete', icon: '🗑️', label: '删除音频' }
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'play', icon: 'icon:play', label: '播放' },
+		{ key: 'addToPlaylist', icon: 'icon:plus', label: '添加到播放列表' },
+		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'delete', icon: 'icon:trash', label: '删除音频' }
 	]
 
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'play',
-		icon: '▶️',
+		icon: 'icon:play',
 		label: '播放',
 		handlerName: 'playAudio' // 组件中对应的方法名
 	}
@@ -238,25 +240,25 @@ export class Audio extends BaseResources {
 		actions: [
 			{
 				key: 'play',
-				icon: '▶️',
+				icon: 'icon:play',
 				label: '播放',
 				class: 'btn-play'
 			},
 			{
 				key: 'folder',
-				icon: '📁',
+				icon: 'icon:folder',
 				label: '打开文件夹',
 				class: 'btn-open-folder'
 			},
 			{
 				key: 'edit',
-				icon: '✏️',
+				icon: 'icon:edit',
 				label: '编辑信息',
 				class: 'btn-edit'
 			},
 			{
 				key: 'delete',
-				icon: '🗑️',
+				icon: 'icon:trash',
 				label: '删除音频',
 				class: 'btn-remove'
 			}

@@ -1,7 +1,7 @@
 {
   "id": "software",
   "name": "软件",
-  "icon": "💾",
+  "icon": "icon:software",
   "description": "可以管理软件、应用等exe文件",
   "settingsKey": "software",
   "defaultPageSize": 2,
@@ -21,7 +21,7 @@
     { "id": "addedDate-desc", "label": "按添加时间（降序）", "field": "addedDate", "order": "desc" }
   ],
   "emptyStateConfig": {
-    "icon": "💾",
+    "icon": "icon:software",
     "title": "你的软件库是空的",
     "description": "点击\"添加软件\"按钮来添加你的第一个软件，或直接拖拽软件文件（.exe、.swf、.bat）或压缩包（.zip、.rar、.7z 等）到此处",
     "buttonText": "添加第一个软件",
@@ -33,14 +33,14 @@
         "type": "button",
         "label": "添加软件",
         "action": "showAddDialog",
-        "icon": "➕",
+        "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
         "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
-        "icon": "📥"
+        "icon": "icon:import"
       },
       {
         "type": "search",

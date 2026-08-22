@@ -14,6 +14,9 @@ class SaveManager {
   // 设置缓存
   settingsCache: Record<string, any> | null = null
   settingsCacheDirty: boolean = false  // 标记缓存是否已被修改，需要写入磁盘
+  // settings 保存串行化队列（Phase 19 Round 1，设计报告 v11 §13.1）
+  // tail 恒为已吞掉链错误的 Promise，后续任务在 A 的 IPC 完成前不会开始。
+  settingsSaveTail: Promise<void> = Promise.resolve()
 
   constructor() {
     this.dataDirectory = 'SaveData'
@@ -84,7 +87,8 @@ class SaveManager {
         screenshotNotification: true,
         autoOpenScreenshotFolder: false,
         smartWindowDetection: true,
-        videoPlayMode: 'external',
+        // Round 4C: 视频默认内置播放（internal），系统默认程序打开作为显式操作保留
+        videoPlayMode: 'internal',
         lastView: 'games', // 记录最后访问的页面
         // 各页面的排序方式设置
         sortSettings: {
@@ -1428,36 +1432,69 @@ class SaveManager {
   }
 
   /**
-   * 保存设置数据到本地 JSON 文件
+   * 串行化 settings 保存（Phase 19 Round 1，设计报告 v11 §13.1）。
+   * 每个调用捕获自己的不可变深拷贝快照；A 的 IPC 完成前 B 不调用 sqliteSaveSettings；
+   * A 失败不阻塞 B；每个调用返回自己的结果；只有对应 IPC 成功后才更新 committed settingsCache。
+   * @param {Object} settings - 设置数据对象
+   * @returns {Promise<{ok: boolean}>} 保存结果
+   */
+  enqueueSettingsSave(settings) {
+    // 1. 入队快照克隆放入 try/catch（循环引用/BigInt/抛异常 getter 等）
+    let snapshot
+    try {
+      snapshot = JSON.parse(JSON.stringify(settings))
+    } catch {
+      // 克隆失败: resolve false，不 reject，不调用 IPC，不修改 cache，不破坏 tail
+      return Promise.resolve({ ok: false })
+    }
+
+    const task = this.settingsSaveTail.then(async () => {
+      // 7. IPC 前的二次克隆失败也按当前 task 返回 false
+      let payload
+      try {
+        payload = JSON.parse(JSON.stringify(snapshot))
+      } catch {
+        return { ok: false }
+      }
+
+      try {
+        const result = await window.electronAPI.sqliteSaveSettings(payload)
+        if (!result?.ok) return { ok: false }
+        // 5. 只有对应 IPC 成功后才更新 committed settingsCache（snapshot 来自 JSON，二次序列化安全）
+        this.settingsCache = JSON.parse(JSON.stringify(snapshot))
+        this.settingsCacheDirty = false
+        return { ok: true }
+      } catch {
+        return { ok: false }
+      }
+    })
+
+    // 7. queue tail 吞掉链错误，后续任务继续；调用方仍获得自己的结果
+    this.settingsSaveTail = task.then(
+      () => undefined,
+      () => undefined,
+    )
+
+    return task
+  }
+
+  /**
+   * 兼容包装: 所有既有调用方自动进入同一 FIFO 队列，保持 Promise<boolean> 契约
    * @param {Object} settings - 设置数据对象
    * @returns {Promise<boolean>} 保存是否成功
    */
   async saveSettings(settings) {
-    try {
-      // 更新缓存
-      this.settingsCache = JSON.parse(JSON.stringify(settings))
-      this.settingsCacheDirty = true
-      
-      // 只保存到 SQLite
-      if (!window.electronAPI || !window.electronAPI.sqliteSaveSettings) {
-        console.error('当前环境无法访问 SQLite 保存功能（请使用 Electron 运行）')
-        return false
-      }
-      
-      // 传递深拷贝后的纯数据，避免 Vue Proxy 导致 IPC 克隆失败
-      const sqliteResult = await window.electronAPI.sqliteSaveSettings(this.settingsCache)
-      if (sqliteResult?.ok) {
-        console.log('设置数据已保存到 SQLite')
-        this.settingsCacheDirty = false
-        return true
-      } else {
-        console.error('保存设置到 SQLite 失败:', sqliteResult?.message)
-        return false
-      }
-    } catch (error) {
-      console.error('保存设置数据失败:', error)
-      return false
-    }
+    const result = await this.enqueueSettingsSave(settings)
+    return result.ok
+  }
+
+  /**
+   * 测试用: 重置 singleton 队列与 cache，防跨测试污染（禁止在生产代码中调用）
+   */
+  __resetSettingsSaveStateForTest() {
+    this.settingsSaveTail = Promise.resolve()
+    this.settingsCache = null
+    this.settingsCacheDirty = false
   }
 
   /**

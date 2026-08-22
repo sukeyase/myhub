@@ -38,6 +38,7 @@
  */
 
 const { desktopCapturer, app, dialog } = require('electron')
+const { secureHandle } = require('../utils/ipc-gate')
 const fs = require('fs')
 const path = require('path')
 const windowsUtils = require('../utils/windows-utils')
@@ -618,27 +619,27 @@ async function getActiveWindow() {
  */
 function registerIpcHandlers(ipcMain, getMainWindow, appInstance) {
   // 执行截图
-  ipcMain.handle('take-screenshot', async (event, customDirectory, format = 'png', quality = 90, runningGamesInfo = {}) => {
+  secureHandle(ipcMain, 'take-screenshot', async (event, customDirectory, format = 'png', quality = 90, runningGamesInfo = {}) => {
     return await takeScreenshot(customDirectory, format, quality, runningGamesInfo, appInstance)
   })
 
   // 获取截图保存目录
-  ipcMain.handle('get-screenshots-directory', () => {
+  secureHandle(ipcMain, 'get-screenshots-directory', () => {
     return getScreenshotsDirectory(appInstance)
   })
 
   // 设置截图保存目录
-  ipcMain.handle('set-screenshots-directory', async () => {
+  secureHandle(ipcMain, 'set-screenshots-directory', async () => {
     return await setScreenshotsDirectory(getMainWindow, dialog)
   })
 
   // 获取可用窗口列表
-  ipcMain.handle('get-available-windows', async () => {
+  secureHandle(ipcMain, 'get-available-windows', async () => {
     return await getAvailableWindows()
   })
 
   // 获取当前激活的窗口
-  ipcMain.handle('get-active-window', async () => {
+  secureHandle(ipcMain, 'get-active-window', async () => {
     return await getActiveWindow()
   })
 }

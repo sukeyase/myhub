@@ -7,7 +7,7 @@
     
     <div class="inventory-items">
       <div class="inventory-item" v-for="item in inventoryItems" :key="item.id">
-        <div class="item-icon">{{ item.icon }}</div>
+        <div class="item-icon"><AppIcon :name="resolveIconKey(item.icon)" decorative size="24" /></div>
         <div class="item-info">
           <div class="item-name">{{ item.name }}</div>
           <div class="item-count">数量：{{ item.count }}</div>
@@ -30,6 +30,9 @@
 </template>
 
 <script setup lang="ts">
+import AppIcon from '../common/AppIcon.vue'
+import { resolveIconKey } from '../../utils/iconRegistry'
+
 interface InventoryItem {
   id: string
   name: string

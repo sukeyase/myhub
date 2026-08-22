@@ -1,7 +1,7 @@
 {
   "id": "other",
   "name": "其它",
-  "icon": "📦",
+  "icon": "icon:other",
   "description": "可以管理任何类型的文件和文件夹",
   "settingsKey": "other",
   "defaultPageSize": 20,
@@ -17,7 +17,7 @@
     { "id": "addedDate-desc", "label": "按添加时间（降序）", "field": "addedDate", "order": "desc" }
   ],
   "emptyStateConfig": {
-    "icon": "📦",
+    "icon": "icon:other",
     "title": "你的其它资源库是空的",
     "description": "点击\"添加资源\"按钮来添加你的第一个资源",
     "buttonText": "添加第一个资源",
@@ -29,14 +29,14 @@
         "type": "button",
         "label": "添加资源",
         "action": "showAddDialog",
-        "icon": "➕",
+        "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
         "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
-        "icon": "📥"
+        "icon": "icon:import"
       },
       {
         "type": "search",

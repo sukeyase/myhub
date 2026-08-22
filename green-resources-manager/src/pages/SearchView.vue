@@ -1,344 +1,497 @@
 <template>
   <div class="search-view">
     <div class="search-content">
-      <div class="search-header">
-        <h2>{{ $t('search.title') }}</h2>
-        <p>{{ $t('search.description') }}</p>
-      </div>
-      
+      <!-- 第21阶段 Round 4A 视觉修复：统一迁移到共享 AppPageHeader，
+           修复索引按钮放入 actions 插槽（保留原有功能/loading/disabled/事件行为） -->
+      <AppPageHeader
+        :title="$t('search.title')"
+        :description="$t('search.description')"
+        icon="search"
+      >
+        <template #actions>
+          <button
+            class="search-maintain-btn"
+            :disabled="reconciling"
+            @click="repairIndex"
+          >
+            {{ reconciling ? $t('search.busy.repairRunning') : $t('search.busy.repairIndex') }}
+          </button>
+        </template>
+      </AppPageHeader>
+
       <div class="search-box-container">
         <div class="search-box">
-          <input 
-            type="text" 
-            v-model="searchQuery" 
-            @input="handleSearch"
-            @keyup.enter="performSearch"
+          <input
+            type="text"
+            v-model="keywordInput"
+            @input="onKeywordInput"
+            @keyup.enter="commitKeyword"
             :placeholder="$t('search.placeholder')"
             class="search-input"
             ref="searchInput"
           >
-          <span class="search-icon">🔍</span>
-          <button 
-            v-if="searchQuery" 
-            class="clear-btn" 
-            @click="clearSearch"
+          <span class="search-icon"><AppIcon name="search" decorative size="16" /></span>
+          <button
+            v-if="keywordInput"
+            class="clear-btn"
+            @click="clearKeyword"
             :title="$t('search.clearSearch')"
-          >
-            ✕
-          </button>
+            :aria-label="$t('search.clearSearch')"
+          ><AppIcon name="close" decorative size="14" /></button>
         </div>
       </div>
 
-      <div class="search-results" v-if="hasSearched">
-        <div class="results-header">
-          <h3>{{ $t('search.results') }}</h3>
-          <span class="results-count">{{ $t('search.foundResults', { count: totalResults }) }}</span>
-        </div>
-        
-        <div v-if="searchResults.length === 0" class="no-results">
-          <p>{{ $t('search.noResults') }}</p>
-        </div>
-        
-        <div v-else class="results-list">
-          <div 
-            v-for="(results, type) in groupedResults" 
-            :key="type"
-            class="result-group"
-          >
-            <h4 class="result-group-title">
-              {{ getResourceTypeName(type) }}
-              <span class="result-count">({{ results.length }})</span>
-            </h4>
-            <div class="result-items">
-              <div 
-                v-for="result in results" 
-                :key="`${type}-${result.id}`"
-                class="result-item"
-                @click="handleResultClick(result, type)"
-              >
-                <span class="result-icon">{{ getResourceIcon(type) }}</span>
-                <div class="result-content">
-                  <div class="result-name" v-html="highlightKeyword(result.name, searchQueryTrimmed)"></div>
-                  <div class="result-description" v-if="result.description" v-html="highlightKeyword(result.description, searchQueryTrimmed)"></div>
+      <!-- 渐进条件条（多 Tag 默认 AND / OR / 排除 / 逐项移除） -->
+      <SearchConditionBar
+        :conditions="conditions"
+        @remove-tag="removeTag"
+        @remove-exclude="removeExcludeTag"
+        @set-mode="setMode"
+        @remove-condition="removeCondition"
+        @clear-all="clearAllConditions"
+      />
+
+      <div v-if="state.searched" class="search-body">
+        <aside v-if="state.facets.length > 0" class="search-facets">
+          <SearchFacetPanel
+            :facets="state.facets"
+            @facet-include="onFacetAction($event, 'include')"
+            @facet-any="onFacetAction($event, 'any')"
+            @facet-exclude="onFacetAction($event, 'exclude')"
+          />
+        </aside>
+
+        <section class="search-results-area">
+          <!-- loading（AppStateBlock 共享状态块） -->
+          <AppStateBlock
+            v-if="state.loading && state.hits.length === 0"
+            state="loading"
+            :description="$t('search.status.loading')"
+          />
+
+          <!-- error（BUSY 只能提示稍后重试，不提供会再次启动协调的入口） -->
+          <AppStateBlock
+            v-else-if="state.error"
+            state="error"
+            :title="errorText"
+            :action-label="$t('search.errors.retry')"
+            @action="retry"
+          />
+
+          <!-- empty -->
+          <AppStateBlock
+            v-else-if="state.total === 0"
+            state="empty"
+            :title="$t('search.noResults')"
+            :illustration-semantic="emptySemantic"
+          />
+
+          <!-- results -->
+          <div v-else class="results-list">
+            <div
+              v-for="hit in state.hits"
+              :key="hitKey(hit)"
+              class="result-item"
+              :class="'result-kind-' + hit.kind"
+            >
+              <!-- 资源命中 -->
+              <template v-if="hit.kind === 'resource'">
+                <div class="result-main" @click="openResource(hit)" role="button" tabindex="0" @keydown.enter="openResource(hit)">
+                  <span class="result-icon"><AppIcon name="file" decorative size="18" /></span>
+                  <div class="result-content">
+                    <div class="result-name">{{ hit.name || hit.id }}</div>
+                    <div class="result-meta">
+                      <span>{{ $t('search.kinds.resource') }}</span>
+                      <span>·</span>
+                      <span>{{ hit.pageId }}</span>
+                      <span v-if="hit.isFavorite" class="meta-fav"><AppIcon name="star-filled" decorative size="13" /></span>
+                      <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                    </div>
+                    <div v-if="hit.description" class="result-description">{{ hit.description }}</div>
+                    <div v-if="hit.tags.length > 0" class="result-tags">
+                      <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
+                    </div>
+                  </div>
                 </div>
-              </div>
+                <div class="result-actions">
+                  <!-- 打开/播放/阅读/浏览：必须经 openResourceHit → executeActionHandler → executeGuardedResourceAction 守卫链 -->
+                  <button class="btn btn-primary" @click="launchResource(hit)">{{ $t('search.actions.open') }}</button>
+                  <button class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
+                </div>
+              </template>
+
+              <!-- 文件夹命中 -->
+              <template v-else-if="hit.kind === 'folder'">
+                <div class="result-main" @click="locateFolder(hit)">
+                  <span class="result-icon"><AppIcon name="folder" decorative size="18" /></span>
+                  <div class="result-content">
+                    <div class="result-name">{{ hit.name || hit.folderId }}</div>
+                    <div class="result-meta">
+                      <span>{{ $t('search.kinds.folder') }}</span>
+                      <span>·</span>
+                      <span>{{ hit.pageId }}</span>
+                      <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                    </div>
+                    <div v-if="hit.tags.length > 0" class="result-tags">
+                      <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
+                    </div>
+                    <div v-if="hit.ancestors && hit.ancestors.length > 0" class="result-ancestors">
+                      <span v-for="(anc, idx) in hit.ancestors" :key="anc.folderId">
+                        {{ idx > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="result-actions">
+                  <button class="btn btn-primary" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</button>
+                </div>
+              </template>
+
+              <!-- 媒体组命中 -->
+              <template v-else>
+                <div class="result-main" @click="openGroup(hit)">
+                  <span class="result-icon"><AppIcon name="video" decorative size="18" /></span>
+                  <div class="result-content">
+                    <div class="result-name">{{ hit.displayName || hit.groupId }}</div>
+                    <div class="result-meta">
+                      <span>{{ $t('search.kinds.mediaGroup') }}</span>
+                      <span>·</span>
+                      <span>{{ hit.pageId }}</span>
+                      <span>·</span>
+                      <span>{{ $t('search.mediaGroup.memberCount', { count: hit.memberCount }) }}</span>
+                      <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                    </div>
+                    <div v-if="hit.matchedMembers && hit.matchedMembers.length > 0" class="result-tags">
+                      <span v-for="m in hit.matchedMembers" :key="m.resourceType + ':' + m.resourceId" class="tag-pill">{{ m.name }}</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="result-actions">
+                  <button class="btn btn-primary" @click="openGroup(hit)">{{ $t('search.actions.openDetail') }}</button>
+                </div>
+              </template>
+            </div>
+
+            <!-- load more -->
+            <div v-if="state.hasMore" class="load-more-wrap">
+              <button class="btn load-more-btn" :disabled="state.loading" @click="loadMore">
+                {{ state.loading ? $t('search.status.loadingMore') : $t('search.status.loadMore') }}
+              </button>
             </div>
           </div>
-        </div>
+        </section>
       </div>
-      
+
       <div v-else class="search-placeholder">
         <p>{{ $t('search.startSearch') }}</p>
       </div>
     </div>
+
+    <!-- 媒体组详情面板（既有组件，组成员不重复展示为独立结果） -->
+    <MediaGroupDetailPanel
+      :visible="showSearchGroupDetail"
+      :group="searchSelectedGroup"
+      @close="showSearchGroupDetail = false"
+      @dissolve="handleSearchGroupDissolve"
+    />
   </div>
 </template>
 
 <script lang="ts">
-import saveManager from '../utils/SaveManager.ts'
+import { defineComponent } from 'vue'
+import { parseSearchQuery, buildSearchLocation, emptyConditions } from '../utils/searchQueryRoute'
+import { useGlobalSearch } from '../composables/useGlobalSearch'
+import {
+  buildResourceDeepLink,
+  buildResourceLaunchLink,
+  openFolderHit,
+  showInFolderForHit,
+  locateFolderHit,
+  fetchGroupDetail,
+} from '../utils/searchResultActions'
+import type {
+  SearchConditions,
+  SearchFacet,
+  ResourceSearchHit,
+  FolderSearchHit,
+  MediaGroupSearchHit,
+  UnifiedSearchHit,
+  AvailStatus,
+} from '../types/search'
+import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
+import SearchConditionBar from '../components/SearchConditionBar.vue'
+import SearchFacetPanel from '../components/SearchFacetPanel.vue'
+import AppIcon from '../components/common/AppIcon.vue'
+import AppStateBlock from '../components/common/AppStateBlock.vue'
+import AppChip from '../components/common/AppChip.vue'
+import AppPageHeader from '../components/common/AppPageHeader.vue'
+import notify from '../utils/NotificationService.ts'
 
-interface SearchResult {
-  id: string
-  name: string
-  description?: string
-  type: string
-  [key: string]: any
+function newSourceOpId(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
 }
 
-export default {
+export default defineComponent({
   name: 'SearchView',
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, AppIcon, AppStateBlock, AppChip, AppPageHeader },
+  setup() {
+    const search = useGlobalSearch()
+    return { search }
+  },
   data() {
     return {
-      searchQuery: '',
-      searchResults: [] as SearchResult[],
-      hasSearched: false,
-      searchTimeout: null as NodeJS.Timeout | null
+      keywordInput: '',
+      keywordTimeout: null as NodeJS.Timeout | null,
+      showSearchGroupDetail: false,
+      searchSelectedGroup: null as any,
+      /** 独立索引维护运行中（按钮禁用防重复调用） */
+      reconciling: false,
     }
   },
   computed: {
-    searchQueryTrimmed(): string {
-      return (this.searchQuery || '').trim()
+    conditions(): SearchConditions {
+      return this.search.conditions as unknown as SearchConditions
     },
-    totalResults() {
-      return this.searchResults.length
+    state(): any {
+      return this.search.state
     },
-    groupedResults() {
-      const grouped: Record<string, SearchResult[]> = {}
-      this.searchResults.forEach(result => {
-        if (!grouped[result.type]) {
-          grouped[result.type] = []
-        }
-        grouped[result.type].push(result)
-      })
-      return grouped
-    }
+    /**
+     * Round 5B：搜索空状态插画语义。
+     * - 关键词非空 → search（搜索无结果）
+     * - 无关键词但命中筛选（条件字段 / facets）→ filter（仅筛选导致无结果）
+     * - 完全无条件（整库为空）→ search（任务允许 search|filter，取 search）
+     * 仅返回 EmptyStateSemanticKey 白名单键，不拼接任何资产路径。
+     */
+    emptySemantic(): string {
+      const c = this.conditions
+      const hasKeyword = !!(c.keyword && c.keyword.trim())
+      if (hasKeyword) return 'search'
+      const hasFacet = Array.isArray(this.state.facets) && this.state.facets.length > 0
+      const hasConditionFilter =
+        (Array.isArray(c.tags) && c.tags.length > 0) ||
+        (Array.isArray(c.excludeTags) && c.excludeTags.length > 0) ||
+        (Array.isArray(c.categoryIds) && c.categoryIds.length > 0) ||
+        (Array.isArray(c.resourceTypes) && c.resourceTypes.length > 0) ||
+        c.favorite === true ||
+        (c.availability && c.availability !== 'any') ||
+        !!(c.createdAtFrom || c.createdAtTo || c.updatedAtFrom || c.updatedAtTo)
+      return hasFacet || hasConditionFilter ? 'filter' : 'search'
+    },
+    errorText(): string {
+      const code = this.state.error
+      const map: Record<string, string> = {
+        INVALID_INPUT: this.$t('search.errors.invalidInput'),
+        INVALID_CURSOR: this.$t('search.errors.invalidCursor'),
+        DATABASE_BUSY: this.$t('search.busy.databaseBusy'),
+        RECONCILE_BUSY: this.$t('search.busy.reconcileBusy'),
+        DATABASE_ERROR: this.$t('search.errors.databaseError'),
+        UNAUTHORIZED: this.$t('search.errors.unauthorized'),
+      }
+      return map[code] || this.$t('search.errors.unknown')
+    },
+  },
+  watch: {
+    '$route.query': {
+      handler() {
+        this.syncFromUrl()
+      },
+      deep: true,
+    },
+    'conditions': {
+      handler() {
+        this.syncUrlFromConditions()
+      },
+      deep: true,
+    },
   },
   methods: {
-    handleSearch() {
-      // 实时搜索，延迟执行
-      if (this.searchTimeout) {
-        clearTimeout(this.searchTimeout)
+    // ---- URL ⇄ 条件 双向一致（循环防护：JSON 相等即跳过） ----
+    syncFromUrl() {
+      const route = (this as any).$route
+      // 离开搜索页时（深链导航到资源页等）不得把视图拉回搜索页
+      if (!route || route.name !== 'search') return
+      const parsed = parseSearchQuery((route && route.query) || {})
+      if (parsed.conditions.keyword !== this.keywordInput) {
+        this.keywordInput = parsed.conditions.keyword
       }
-      this.searchTimeout = setTimeout(() => {
-        this.performSearch()
-      }, 300)
+      this.search.applyConditions(parsed.conditions)
     },
-    async performSearch() {
-      if (!this.searchQuery.trim()) {
-        this.searchResults = []
-        this.hasSearched = false
+    syncUrlFromConditions() {
+      const route = (this as any).$route
+      if (!route || route.name !== 'search') return
+      const loc = buildSearchLocation(this.conditions as any)
+      const currentQuery = (route && route.query) || {}
+      const nextQuery = (loc && loc.query) || {}
+      if (JSON.stringify(currentQuery) === JSON.stringify(nextQuery)) return
+      ;(this as any).$router.replace({ name: 'search', query: nextQuery as any }).catch(() => { /* 忽略 */ })
+    },
+    // ---- 关键词 ----
+    onKeywordInput() {
+      if (this.keywordTimeout) clearTimeout(this.keywordTimeout)
+      this.keywordTimeout = setTimeout(() => this.commitKeyword(), 300)
+    },
+    commitKeyword() {
+      if (this.keywordTimeout) { clearTimeout(this.keywordTimeout); this.keywordTimeout = null }
+      const kw = (this.keywordInput || '').trim()
+      if (kw !== this.conditions.keyword) {
+        this.search.applyConditions({ keyword: kw })
+      }
+    },
+    clearKeyword() {
+      this.keywordInput = ''
+      if (this.conditions.keyword) this.search.applyConditions({ keyword: '' })
+      if (this.$refs.searchInput) (this.$refs.searchInput as HTMLInputElement).focus()
+    },
+    // ---- 条件条交互 ----
+    removeTag(tag: string) {
+      this.search.removeTag(tag)
+    },
+    removeExcludeTag(tag: string) {
+      this.search.toggleExcludeTag(tag)
+    },
+    setMode(mode: 'all' | 'any') {
+      if (mode !== this.conditions.tagMode) this.search.applyConditions({ tagMode: mode })
+    },
+    removeCondition(key: string) {
+      const patch: Partial<SearchConditions> = {}
+      switch (key) {
+        case 'keyword': patch.keyword = ''; this.keywordInput = ''; break
+        case 'categoryIds': patch.categoryIds = []; break
+        case 'resourceTypes': patch.resourceTypes = []; break
+        case 'favorite': patch.favorite = false; break
+        case 'availability': patch.availability = 'any'; break
+        case 'sort': patch.sort = 'relevance'; break
+        case 'dates':
+          patch.createdAtFrom = ''; patch.createdAtTo = ''
+          patch.updatedAtFrom = ''; patch.updatedAtTo = ''
+          break
+        default: return
+      }
+      this.search.applyConditions(patch)
+    },
+    clearAllConditions() {
+      this.keywordInput = ''
+      this.search.clearAll()
+    },
+    // ---- Facet 三动作：AND 包含 / OR 任一 / 排除（继续叠加搜索） ----
+    onFacetAction(facet: SearchFacet, action: 'include' | 'any' | 'exclude') {
+      this.search.applyFacetAction(facet, action)
+    },
+    // ---- 结果动作 ----
+    openResource(hit: ResourceSearchHit) {
+      // 查看详情：深链到准确资源页（reference 契约），不写回 payload
+      ;(this as any).$router.push(buildResourceDeepLink(hit)).catch(() => { /* 忽略 */ })
+    },
+    /**
+     * 打开/播放/阅读/浏览：深链到目标资源页（权威引用 + action=open 一次性标记）。
+     * 目标 GenericResourceView 水合真实资源后，用其完整生产动作上下文
+     * （handleResourceAction → executeActionHandler → executeGuardedResourceAction）
+     * 执行动作——阅读器可见、守卫执行、统计副作用与普通卡片点击完全一致。
+     * audioFolder 例外：audio 页由页面主类 Audio 转换行，深链会错误触发 playAudio，
+     * 因此直接走 openFolderHit（AudioFolder 实例 + openFolderHandler 完整上下文 + 守卫）。
+     */
+    launchResource(hit: ResourceSearchHit) {
+      if (hit.resourceType === 'audioFolder') {
+        openFolderHit(hit, notify)
         return
       }
-      
-      this.hasSearched = true
-      const query = this.searchQuery.toLowerCase().trim()
-      const results: SearchResult[] = []
-      
+      ;(this as any).$router.push(buildResourceLaunchLink(hit)).catch(() => { /* 忽略 */ })
+    },
+    async showInFolder(hit: ResourceSearchHit) {
+      const api = (window as any).electronAPI
+      await showInFolderForHit(hit, notify, api)
+    },
+    locateFolder(hit: FolderSearchHit) {
+      locateFolderHit(hit)
+    },
+    async openGroup(hit: MediaGroupSearchHit) {
+      const group = await fetchGroupDetail(hit)
+      if (group) {
+        this.searchSelectedGroup = group
+        this.showSearchGroupDetail = true
+        return
+      }
+      // 回退：进入组所在页面并携带 groupId（既有页面契约）
+      ;(this as any).$router.push({ name: hit.pageId, query: { groupId: hit.groupId } }).catch(() => { /* 忽略 */ })
+    },
+    handleSearchGroupDissolve() {
+      this.showSearchGroupDetail = false
+      this.searchSelectedGroup = null
+    },
+    loadMore() {
+      this.search.loadMore()
+    },
+    retry() {
+      this.search.retry()
+    },
+    /**
+     * 独立索引维护入口（与忙状态无关）。
+     * 运行中按钮禁用，禁止重复调用；完成后重新搜索第一页。
+     */
+    async repairIndex() {
+      const api = (window as any).electronAPI
+      if (!api?.searchTagReconcile || this.reconciling) return
+      this.reconciling = true
       try {
-        // 统一从 SQLite 读取
-        const api = (window as any).electronAPI
-        if (!api?.sqliteGetPageData) {
-          this.hasSearched = true
-          return
+        const r = await api.searchTagReconcile({ sourceOpId: newSourceOpId() })
+        if (r && r.ok) {
+          notify.toast('success', '', this.$t('search.busy.repairDone'))
+          this.search.refresh()
+        } else {
+          notify.toast('error', '', this.$t('search.busy.repairFailed'))
         }
-        const pageIds = ['games', 'images', 'videos', 'anime-series', 'novels', 'websites', 'audio'] as const
-        const sqlResults = await Promise.all(pageIds.map((id) => api.sqliteGetPageData(id)))
-        const games = sqlResults[0]?.ok ? (sqlResults[0].data ?? []) : []
-        const images = sqlResults[1]?.ok ? (sqlResults[1].data ?? []) : []
-        const videos = sqlResults[2]?.ok ? (sqlResults[2].data ?? []) : []
-        const animeFolders = sqlResults[3]?.ok ? (sqlResults[3].data ?? []) : []
-        const novels = sqlResults[4]?.ok ? (sqlResults[4].data ?? []) : []
-        const websites = sqlResults[5]?.ok ? (sqlResults[5].data ?? []) : []
-        const audios = sqlResults[6]?.ok ? (sqlResults[6].data ?? []) : []
-        
-        // 搜索游戏（developer 为旧 JSON 字段，developers 为 SQL 表字段）
-        games.forEach((game: any) => {
-          if (this.matchesQuery(game, query, ['name', 'description', 'developer', 'developers', 'publisher'])) {
-            results.push({
-              id: game.id,
-              name: game.name,
-              description: game.description,
-              type: 'game',
-              ...game
-            })
-          }
-        })
-        
-        // 搜索图片
-        images.forEach((image: any) => {
-          if (this.matchesQuery(image, query, ['name', 'description', 'author'])) {
-            results.push({
-              id: image.id,
-              name: image.name,
-              description: image.description,
-              type: 'image',
-              ...image
-            })
-          }
-        })
-        
-        // 搜索视频
-        videos.forEach((video: any) => {
-          if (this.matchesQuery(video, query, ['name', 'description', 'series', 'actors'])) {
-            results.push({
-              id: video.id,
-              name: video.name,
-              description: video.description,
-              type: 'video',
-              ...video
-            })
-          }
-        })
-        
-        // 搜索番剧
-        animeFolders.forEach((anime: any) => {
-          if (this.matchesQuery(anime, query, ['name', 'description', 'series', 'actors', 'voiceActors'])) {
-            results.push({
-              id: anime.id,
-              name: anime.name,
-              description: anime.description,
-              type: 'anime',
-              ...anime
-            })
-          }
-        })
-        
-        // 搜索小说
-        novels.forEach((novel: any) => {
-          if (this.matchesQuery(novel, query, ['name', 'description', 'author', 'genre'])) {
-            results.push({
-              id: novel.id,
-              name: novel.name,
-              description: novel.description,
-              type: 'novel',
-              ...novel
-            })
-          }
-        })
-        
-        // 搜索网站
-        websites.forEach((website: any) => {
-          if (this.matchesQuery(website, query, ['name', 'description', 'url'])) {
-            results.push({
-              id: website.id,
-              name: website.name,
-              description: website.description,
-              type: 'website',
-              ...website
-            })
-          }
-        })
-        
-        // 搜索音频
-        audios.forEach((audio: any) => {
-          if (this.matchesQuery(audio, query, ['name', 'notes', 'artist', 'album', 'genre'])) {
-            results.push({
-              id: audio.id,
-              name: audio.name,
-              description: audio.notes,
-              type: 'audio',
-              ...audio
-            })
-          }
-        })
-        
-        this.searchResults = results
-      } catch (error) {
-        console.error('搜索失败:', error)
-        this.searchResults = []
+      } catch (_) {
+        notify.toast('error', '', this.$t('search.busy.repairFailed'))
+      } finally {
+        this.reconciling = false
       }
     },
-    matchesQuery(item: any, query: string, fields: string[]): boolean {
-      return fields.some(field => {
-        const value = item[field]
-        if (Array.isArray(value)) {
-          return value.some((v: any) => String(v).toLowerCase().includes(query))
-        }
-        return value && String(value).toLowerCase().includes(query)
-      })
-    },
-    /** 将文本中的搜索关键词高亮，返回安全转义后的 HTML（用于 v-html） */
-    highlightKeyword(text: string | undefined | null, query: string): string {
-      if (text == null || text === '') return ''
-      const escapeHtml = (s: string) =>
-        String(s)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-      const escaped = escapeHtml(text)
-      if (!query || !query.trim()) return escaped
-      const q = query.trim()
-      const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      const regex = new RegExp(escapeRegExp(escapeHtml(q)), 'gi')
-      return escaped.replace(regex, (match) => `<mark class="search-highlight">${match}</mark>`)
-    },
-    clearSearch() {
-      this.searchQuery = ''
-      this.searchResults = []
-      this.hasSearched = false
-      if (this.$refs.searchInput) {
-        (this.$refs.searchInput as HTMLInputElement).focus()
+    availabilityLabel(status: AvailStatus): string {
+      const map: Record<string, string> = {
+        available: this.$t('search.availability.available'),
+        missing: this.$t('search.availability.missing'),
+        'drive-offline': this.$t('search.availability.driveOffline'),
+        unknown: this.$t('search.availability.unknown'),
       }
+      return map[status] || status
     },
-    getResourceTypeName(type: string): string {
-      const typeMap: Record<string, string> = {
-        'game': '游戏',
-        'image': '图片',
-        'video': '视频',
-        'anime': '番剧',
-        'novel': '小说',
-        'website': '网站',
-        'audio': '音频'
+    /** availability → AppChip 语义色调（Round 4A：硬编码色改为语义令牌） */
+    availTone(status: AvailStatus): 'default' | 'success' | 'warning' | 'error' {
+      const map: Record<string, 'default' | 'success' | 'warning' | 'error'> = {
+        available: 'success',
+        missing: 'error',
+        'drive-offline': 'warning',
+        unknown: 'default',
       }
-      return typeMap[type] || type
+      return map[status] || 'default'
     },
-    getResourceIcon(type: string): string {
-      const iconMap: Record<string, string> = {
-        'game': '🎮',
-        'image': '🖼️',
-        'video': '🎬',
-        'anime': '📺',
-        'novel': '📚',
-        'website': '🌐',
-        'audio': '🎵'
-      }
-      return iconMap[type] || '📄'
+    hitKey(hit: UnifiedSearchHit): string {
+      if (hit.kind === 'resource') return `r:${hit.resourceType}:${hit.resourceId}`
+      if (hit.kind === 'folder') return `f:${hit.folderId}`
+      return `g:${hit.groupId}`
     },
-    handleResultClick(result: SearchResult, type: string) {
-      // 导航到对应的资源类型页面
-      const viewMap: Record<string, string> = {
-        'game': 'games',
-        'image': 'images',
-        'video': 'videos',
-        'anime': 'anime-series',
-        'novel': 'novels',
-        'website': 'websites',
-        'audio': 'audio'
-      }
-      
-      const viewId = viewMap[type]
-      if (viewId) {
-        this.$router.push({ name: viewId }).then(() => {
-          // 可以在这里添加高亮显示选中项的逻辑
-        })
-      }
-    }
   },
   mounted() {
-    // 自动聚焦搜索框
+    const route = (this as any).$route
+    const hasRouteConditions = !!(route && route.query && Object.keys(route.query).length > 0)
+    this.syncFromUrl()
+    // 无 URL 条件时：空条件 = 全集 U，同样请求第一页（cursor 分页，不一次加载全部）
+    if (!hasRouteConditions && !this.state.searched) {
+      this.search.refresh()
+    }
     this.$nextTick(() => {
-      if (this.$refs.searchInput) {
-        (this.$refs.searchInput as HTMLInputElement).focus()
-      }
+      if (this.$refs.searchInput) (this.$refs.searchInput as HTMLInputElement).focus()
     })
   },
   beforeUnmount() {
-    if (this.searchTimeout) {
-      clearTimeout(this.searchTimeout)
-    }
-  }
-}
+    if (this.keywordTimeout) clearTimeout(this.keywordTimeout)
+  },
+})
 </script>
 
 <style scoped>
@@ -351,29 +504,32 @@ export default {
 
 .search-content {
   flex: 1;
-  padding: 2rem;
+  padding: var(--spacing-2xl);
   overflow-y: auto;
 }
 
-.search-header {
-  margin-bottom: 2rem;
-  text-align: center;
+.search-maintain-btn {
+  margin-top: 8px;
+  padding: 3px 12px;
+  font-size: var(--font-size-xs);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
-
-.search-header h2 {
-  font-size: 2rem;
-  margin-bottom: 0.5rem;
-  color: var(--text-primary, #333);
+.search-maintain-btn:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
-
-.search-header p {
-  font-size: 1rem;
-  color: var(--text-secondary, #666);
+.search-maintain-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .search-box-container {
-  max-width: 600px;
-  margin: 0 auto 2rem;
+  max-width: 640px;
+  margin: 0 auto 14px;
 }
 
 .search-box {
@@ -385,165 +541,175 @@ export default {
 .search-input {
   width: 100%;
   padding: 12px 50px 12px 20px;
-  font-size: 1.1rem;
-  border: 2px solid var(--border-color, #ddd);
-  border-radius: 8px;
+  font-size: var(--font-size-md);
+  border: 2px solid var(--border-color);
+  border-radius: 10px;
   outline: none;
-  transition: border-color 0.3s ease;
+  transition: border-color var(--duration-base) var(--ease-out);
 }
 
 .search-input:focus {
-  border-color: var(--accent-color, #667eea);
+  border-color: var(--color-primary);
 }
 
 .search-icon {
   position: absolute;
   right: 15px;
-  font-size: 1.2rem;
+  font-size: 1.1rem;
   pointer-events: none;
 }
 
 .clear-btn {
   position: absolute;
-  right: 45px;
+  right: 42px;
   background: none;
   border: none;
-  font-size: 1.2rem;
-  color: var(--text-secondary, #999);
+  font-size: 1.1rem;
+  color: var(--text-secondary);
   cursor: pointer;
   padding: 4px 8px;
-  border-radius: 4px;
-  transition: all 0.2s ease;
+  border-radius: var(--radius-sm);
+  transition: all var(--duration-base) var(--ease-out);
 }
 
 .clear-btn:hover {
-  background: var(--bg-secondary, #f0f0f0);
-  color: var(--text-primary, #333);
+  background: var(--bg-input-hover);
+  color: var(--text-primary);
 }
 
-.search-results {
-  max-width: 900px;
-  margin: 0 auto;
-}
-
-.results-header {
+.search-body {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  padding-bottom: 1rem;
-  border-bottom: 2px solid var(--border-color, #eee);
+  gap: var(--spacing-md);
+  max-width: 1100px;
+  margin: 0 auto;
+  align-items: flex-start;
 }
 
-.results-header h3 {
-  font-size: 1.5rem;
-  color: var(--text-primary, #333);
-  margin: 0;
+.search-facets {
+  width: 220px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 8px;
+  max-height: calc(100vh - 240px);
+  overflow-y: auto;
 }
 
-.results-count {
-  font-size: 0.9rem;
-  color: var(--text-secondary, #666);
-}
-
-.no-results {
-  text-align: center;
-  padding: 3rem;
-  color: var(--text-secondary, #999);
+.search-results-area {
+  flex: 1;
+  min-width: 0;
 }
 
 .results-list {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
-}
-
-.result-group {
-  background: var(--bg-secondary, #f9f9f9);
-  border-radius: 8px;
-  padding: 1.5rem;
-}
-
-.result-group-title {
-  font-size: 1.2rem;
-  font-weight: 600;
-  margin-bottom: 1rem;
-  color: var(--text-primary, #333);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.result-count {
-  font-size: 0.9rem;
-  font-weight: normal;
-  color: var(--text-secondary, #666);
-}
-
-.result-items {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+  gap: 10px;
 }
 
 .result-item {
   display: flex;
   align-items: center;
-  padding: 12px;
-  background: white;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  border: 1px solid transparent;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  transition: all var(--duration-fast) var(--ease-out);
 }
 
 .result-item:hover {
-  background: var(--bg-hover, #f0f0f0);
-  border-color: var(--accent-color, #667eea);
-  transform: translateX(4px);
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.result-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-md);
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
 }
 
 .result-icon {
-  font-size: 1.5rem;
-  margin-right: 12px;
+  font-size: 1.3rem;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.result-content { flex: 1; min-width: 0; }
+
+.result-name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-meta {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  margin: 3px 0 6px;
+  flex-wrap: wrap;
+}
+
+/* 收藏星标：语义令牌（Round 4A），非硬编码色 */
+.meta-fav { color: var(--color-favorite); }
+
+/* availability chip：颜色语义由 AppChip tone 承载，这里只保留紧凑字号 */
+.meta-avail { font-size: var(--font-size-xs); }
+
+.result-description {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 6px;
+}
+
+.result-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.tag-pill {
+  padding: 1px 9px;
+  border-radius: 10px;
+  background: var(--color-primary-soft);
+  border: 1px solid var(--color-primary-soft);
+  font-size: var(--font-size-xs);
+  color: var(--color-primary);
+}
+
+.result-ancestors {
+  margin-top: 6px;
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+}
+
+.result-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   flex-shrink: 0;
 }
 
-.result-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.result-name {
-  font-size: 1rem;
-  font-weight: 500;
-  color: var(--text-primary, #333);
-  margin-bottom: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.result-description {
-  font-size: 0.9rem;
-  color: var(--text-secondary, #666);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.search-highlight {
-  background: var(--accent-color, #667eea);
-  color: #fff;
-  padding: 0 2px;
-  border-radius: 2px;
-  font-weight: 500;
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 4px;
 }
 
 .search-placeholder {
   text-align: center;
   padding: 3rem;
-  color: var(--text-secondary, #999);
+  color: var(--text-secondary);
 }
 </style>
-
