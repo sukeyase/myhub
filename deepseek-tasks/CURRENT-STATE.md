@@ -1,6 +1,6 @@
 # GreenResourcesManager 当前状态与交接
 
-最后更新：2026-08-22  
+最后更新：2026-08-23
 维护规则：每次代码、产品、视觉、阶段或验收调整后必须更新  
 权威方案：`deepseek-tasks/MASTER-PLAN.md`
 
@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜首页推荐 reference-only 身份兼容与注释收口」已由 ACCEPT-071 独立验收通过，但首次私人 GitHub 备份仍被安全门禁阻止。** 首页选择与推荐身份链功能已关闭，TypeScript、定向/全量测试、Build 与 Electron smoke 全部通过；但当前环境没有 gh、GitHub HTTPS 连接失败，无法验证远端确为 PRIVATE。预审还发现 Backups 原未忽略，Codex 已只补充 `Backups/` 忽略规则且未修改数据库文件。私人备份完成前不得开始首页右栏基础资源详情。
+- 当前状态：**「第23阶段｜首页右栏基础资源详情」（23A-11）已实施，等待 Codex 独立验收；不自行宣称通过。** 用户确认首次私人 GitHub 备份已完成（本机 Git：HEAD `a5d42d9` “私人备份: 第23阶段首页选择状态与推荐身份链 (ACCEPT-071 通过后首次私人 GitHub 备份)”；`backup` remote = `sukeyase/resourcemanage.git`）。Codex 已用本机 Git 凭据经 GitHub API 认证验证 `sukeyase/resourcemanage` 为 PRIVATE（visibility=private、默认分支 main），远端 main = 备份提交 `a5d42d9`；首次私人 GitHub 备份门禁正式关闭。类型检查、定向/首页回归、标准全量、Build 与 Electron smoke 结果见 `results/23-home-context-detail-report.md`。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一门禁任务：**私人 GitHub 首次备份连通性与可见性验证**（仅由 Codex 执行）。恢复 GitHub 连通性并独立确认 `klsdf/GreenResourcesManager` 为 PRIVATE 后，继续完成候选文件敏感内容审计、备份提交与推送；完成前不向 DeepSeek 下发首页右栏基础资源详情。备份成功后的下一开发任务才是：**第23阶段｜首页右栏基础资源详情**。
+- 下一唯一任务：**第23阶段｜首页右栏文件夹与资源组成员**（23A-12）——等待 23A-11 经 Codex 独立验收通过后放行；DeepSeek 不处理 GitHub 与备份。首次私人 GitHub 备份已由 Codex 完成工具/API 最终验证（PRIVATE 确认、远端 main=`a5d42d9`、临时测试分支已删除、唯一分支为 main）。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -409,14 +409,13 @@
 
 ## 6. 下一唯一任务与准入门禁
 
-- 当前唯一允许的下一项工作仍是文档与数据库安全门禁收口。
-- 用户已经完成文档基线决定。
-- 用户已澄清其在 DeepSeek 对话中明确选择 Branch A；ACCEPT-067 已确认数据库新基线登记有效。
-- 文档和数据库基线门禁均已关闭，允许进入「第23阶段｜首页资源选择状态与右栏开关接线」。
-- DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 将首次私人仓库安全建立与备份作为验收后的独立步骤执行。
-- 23A-10 只允许建立首页选择状态与右栏开关壳层，不得提前实现详情内容、资源组、推荐或缺盘状态。
+- 当前状态：**第23阶段 23A-11｜首页右栏基础资源详情已实施，等待 Codex 独立验收；不自行宣称通过。** 实施报告：`results/23-home-context-detail-report.md`。
+- 用户已经完成文档基线决定；数据库新基线（`165FC9...` / 446464 / `2026-08-22T06:49:23.0632836Z`）已由 ACCEPT-067 确认有效。
+- 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），远端 main = `a5d42d9`，测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。
+- DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
+- 23A-11（右栏基础资源详情）已完成；下一开发任务为 **23A-12｜首页右栏文件夹与资源组成员**，仅在 23A-11 通过 Codex 独立验收后放行。
+- 23A-12 允许在右栏增加“所在文件夹”路径条与“资源包成员”概览（`useHomeContextFolder` / `useHomeContextGroup`），禁止同时实现推荐（23A-13）或缺盘（23A-14）。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
-- 首次 GitHub 备份由 Codex 在下一小阶段验收通过后执行，任务语义为「私人 GitHub 备份仓库安全建立与首次上传」，不交给 DeepSeek。
 - 不得使用 C1、C2 等含糊任务标题。
 
 ---
@@ -427,7 +426,7 @@
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 文档基线与 Branch A 数据库新基线均已通过独立验收；下一任务为首页资源选择状态与右栏开关接线（23A-10） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-11（首页右栏基础资源详情）已实施待 Codex 独立验收；下一任务为 23A-12（首页右栏文件夹与资源组成员） |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -586,3 +585,27 @@
 - 数据库新基线、670 个 Backups、pet-data、验收前 HEAD 和 push 防护全部正确；真实数据库未被测试、Build 或 Electron smoke 修改。
 - 私人 GitHub 首次备份未完成：当前环境没有 gh，GitHub HTTPS 连接失败，无法独立验证远端为 PRIVATE。预审发现 Backups 原本未忽略，Codex 已只补充应用 `.gitignore` 的 `Backups/`，没有删除或修改备份文件；补充后 Git 索引与未跟踪候选均无 SaveData/Backups/database/.env/私钥路径命中。
 - 因 PRIVATE visibility 和连通性门禁未关闭，没有 commit、remote 修改或 push；首页右栏基础资源详情继续等待首次私人备份完成后放行。
+### 2026-08-23｜第23阶段 23A-11 首页右栏基础资源详情 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入 23A-12「第23阶段｜首页右栏文件夹与资源组成员」。
+- 前置门禁：用户确认首次私人 GitHub 备份已完成（本机 Git：HEAD `a5d42d9` “私人备份: 第23阶段首页选择状态与推荐身份链 (ACCEPT-071 通过后首次私人 GitHub 备份)”；`backup` remote = `sukeyase/resourcemanage.git`）。本机无 gh、无法连接 GitHub，未以工具/API 独立验证 PRIVATE visibility，该项按“用户确认”记录并仍待 Codex 最终确认。
+- 交付物（白名单）：新增 `src/components/home/HomeResourceContextContent.vue`（薄组装组件：真实封面/名称/类型·平台/评分/Tag 只读 + favoriteService 收藏切换 + 安全更多入口外壳；不复用 DetailPanel/GenericResourceView/ResourceActionHandlers）；修改 `src/pages/HomeView.vue`（新增右栏详情归一化辅助 + `homeContextDetail` computed + `handleHomeContextTagClick`/`handleHomeContextMore` + 注册组件 + 用带 v-if 的右栏插槽内容（仅当 homeContextDetail 非空时渲染）填充既有 `#right-content` 插槽；未改 HomeWorkspaceShell header 所有权或 AdaptiveWorkspaceShell 契约）；四语言 `home.json` 各 +5 键（`contextRating`/`contextNoRating`/`contextTags`/`contextMore`/`contextTagClick`，键树一致）；新增 `src/tests/round23-home-context-detail.spec.ts`（26 例）；本报告；本文件增量更新。
+- 真实字段来源：只消费 `homeSelection.current.reference`（权威 ResourceReference）+ 选中真实 resource 数据；评分/Tag/收藏仅来自 favorite 入口携带的真实资源对象与 resource 推荐命中（真实 name+tags+resourcePayload）；recent/continue/play 入口只携带展示字段，评分/Tag 为稳定占位。格式（平台行）从真实 resourcePath 扩展名派生，不伪造 PC/1080P/EPUB/JPG。
+- 收藏与 Tag 路由：收藏只经既有 `favoriteService.toggleFavorite`（commit-after-success + 幂等 + 广播 + 失败回滚 + pending 在途）；Tag 点击经既有 `buildTagSearchLocation` 构造规范搜索路由交 Vue Router，不执行全局搜索、不手写 query、空白/非法 Tag 不导航。
+- 危险动作零接线：`HomeResourceContextContent.vue` 不 import `ResourceActionHandlers`/`DetailPanel`/`GenericResourceView`/`saveData`，无 launch/terminate/remove/screenshot/activityAdd；行为断言 `activityAdd` 0 次、`sqliteSaveResource` 0 次；无评分/评论/Tag 编辑入口；不写库、不记录活动、不启动/播放/终止、不删除、不保存 resolvedPath、不调用截图文件夹。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-context-detail.spec.ts` **26 passed / 0 failed**；首页回归 `home-workspace-shell` 11、`round23-home-selection` 51、`round23-home-context-detail` 26（合计 88 passed），另 round23-home-* 七项 **258 passed**；标准全量 `npm run test:run -- --silent=passed-only` **277 files / 5509 tests：5503 passed / 4 skipped / 2 failed**（唯一失败为既有 `recommendation-performance` PERF-03 6985ms>6000 / PERF-12 3030ms>3000 严格计时预算，本机机器速度抖动，隔离低负载复跑 **14/14 passed**，按 ACCEPT-034/035/060/071 判例；本轮未触碰推荐引擎）；`npm run build` exit 0（7.31s）；`npm run electron:smoke` **PASS**（显式绝对临时数据根，preload 235 键，真实 `database.db` 后 SHA-256 `165FC9...` 不变，临时目录已清理）；`git diff --check` exit 0；本批无纯 `.js` 修改，`node --check` 不适用。
+- 安全：HEAD `a5d42d90fcc76c5c55edb29fdf5171563e152286`；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（前后均复核，与授权新基线一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；无新增 tmp/bak/orig/rej/coverage/调试产物；本轮测试产生的空 `grm-*` 临时目录已清理（559→8，仅剩既有非空目录）；测试仅 mock/内存 + 独立绝对临时目录，零访问真实 SaveData。
+- 明确声明：未进入 23A-12（文件夹/资源组成员）、23A-13（相似推荐）、23A-14（可用性/缺盘）；未一次性同时重构 App.vue 与 GenericResourceView.vue；未修改 useHomeSelection / useDetailPanelState / useWorkspacePanels / AdaptiveWorkspaceShell 契约、DetailPanel 及旧详情架构、Electron、数据库/迁移/Repository、主题、桌宠、package.json/lock/tsconfig。未 commit、未 push、未修改 remote。
+- 详细证据：`results/23-home-context-detail-report.md`。
+
+### 2026-08-23｜私人 GitHub 首次备份 Codex 最终验证与状态收口
+
+- ACCEPT-071 通过后，Codex 完成首次私人 GitHub 备份的最终验证与推送。
+- 仓库决策：原计划目标 `klsdf/GreenResourcesManager` 经 GitHub API 实测为 PUBLIC（`"private": false`，匿名可读），违反 §5.3 PRIVATE 门禁；按用户指定改用新私人仓库 `sukeyase/resourcemanage`。
+- PRIVATE 验证：使用本机 Git Credential Manager 已登录账号（sukeyase）经 GitHub API 认证查询，`visibility=private`、`private=true`，默认分支 main；验证通过后才允许推送。
+- 推送结果：463 个历史提交 + 备份提交 `a5d42d9`（父 `4643cb0`，2870 文件变更）全部落地，远端 main = `a5d42d90fcc76c5c55edb29fdf5171563e152286`；连通性测试分支 tmp-test 已删除；仓库当前仅 main 一个分支。
+- 推送过程记录：GitHub 对约 100MB 以上的单包 push 上传后不回包（多次复现，最长等待约 20 分钟），改为按提交分段直连推送后全部成功；期间会话中断未造成对象丢失（fsck 0 missing）；已为本仓库设置 `gc.auto=0` 防止推送期间自动 gc 干扰。
+- 敏感内容审计：暂存集/索引无 SaveData、Backups、database.db、.env、pet-data.json；`.gitignore` 覆盖 SaveData（87 行）、Backups/（88 行）、node_modules、dist、.env；无 >100MB 文件（最大 39.7MB）；pet-data.json 不存在。
+- 历史披露：早期提交曾含 SaveData 初始数据（约 626B~2.2KB），该段历史此前已随 PUBLIC 的 `klsdf/GreenResourcesManager` 公开；本次备份仓库为 PRIVATE，未新增公开暴露。如需从公开仓库移除该历史，属用户另行决定。
+- origin（klsdf/GreenResourcesManager）推送防护未解除：`pushurl=DISABLED`、`push.default=nothing` 保持原位；新增 remote `backup` → `https://github.com/sukeyase/resourcemanage.git`。
+- 23A-11 的功能独立验收不在本次收口范围内；本条目只关闭“私人 GitHub 首次备份”门禁。
