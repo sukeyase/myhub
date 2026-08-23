@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜首页右栏畸形收藏广播布尔门禁修复」已由 ACCEPT-074 独立验收通过，23A-11 系列正式完成。** 严格运行时布尔门禁位于广播修订号与收藏状态写入之前；缺失、字符串、数字、null 均安全忽略，合法 boolean 广播及本地请求/广播竞态保持正确。下一任务已放行为「第23阶段｜首页右栏文件夹与资源组成员」。详见 `results/23-home-context-detail-invalid-favorite-payload-fix-codex-acceptance.md`。
+- 当前状态：**「第23阶段｜首页右栏文件夹与资源组成员」经 ACCEPT-075 独立验收不通过。** 文件夹路径与资源组只读展示主体成立，但成员点击把缩减展示 DTO 当作完整选择对象，丢失已水合成员的真实 resource、parentFolderId、收藏、Tag 和评分；点击后所在文件夹及 23A-11 基础详情能力退化。必须先完成“首页右栏资源包成员真实水合选择链修复”，不得进入相似推荐。详见 `results/23-home-context-folder-group-codex-acceptance.md`。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜首页右栏文件夹与资源组成员**（23A-12）——只增加真实“所在文件夹”路径语义与“资源包成员”概览；不得同时进入相似推荐、完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜首页右栏资源包成员真实水合选择链修复**——只修复 ACCEPT-075 的成员展示 DTO/真实资源选择断层及对应行为测试；不得进入相似推荐、完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -411,7 +411,7 @@
 
 - 当前状态：**第23阶段 23A-11｜首页右栏基础资源详情已实施，等待 Codex 独立验收；不自行宣称通过。** 实施报告：`results/23-home-context-detail-report.md`。
 - 用户已经完成文档基线决定；数据库新基线（`165FC9...` / 446464 / `2026-08-22T06:49:23.0632836Z`）已由 ACCEPT-067 确认有效。
-- 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），远端 main = `a5d42d9`，测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。
+- 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - 23A-11（右栏基础资源详情）已完成；下一开发任务为 **23A-12｜首页右栏文件夹与资源组成员**，仅在 23A-11 通过 Codex 独立验收后放行。
 - 23A-12 允许在右栏增加“所在文件夹”路径条与“资源包成员”概览（`useHomeContextFolder` / `useHomeContextGroup`），禁止同时实现推荐（23A-13）或缺盘（23A-14）。
@@ -617,6 +617,17 @@
 - LICENSE：改为 MIT License，Copyright (c) 2026 sukeyase。
 - 遗留提醒（未处理，待用户决定）：`green-resources-manager/package.json` 的 `author` 字段仍为 “YanChenXiang”；应用内的 QQ 群链接（历史提交“更新qq链接”）未动；代码历史中仍保留原作者的提交记录。
 
+### 2026-08-23｜历史重写为单一用户身份 + 身份残留清理（用户指示）
+
+- 用户指示：彻底清除 Claude 合作作者署名；只保留用户自己的提交记录；删除原作者的 463 个历史提交；同步删除原项目身份残留。
+- 历史重写：全部历史折叠为 7 个提交，作者/提交者均为 sukeyase，时间戳保留：
+  - 旧 `4643cb0`（原作者末次提交）→ 新根提交 `be713fe`「初始提交（项目基线）」
+  - 旧 `a5d42d9` → `8cbbf18`；`9b6f0d5` → `edb9fe5`；`4b4f666` → `efb11f6`；`4a0da67` → `6323d96`；`0b7a3cf` → `e490418`；`96d5856` → `9abb042`（当前 HEAD）
+  - 全部提交消息已移除 Co-Authored-By: Claude 署名行。
+- 身份残留清理（`9abb042`）：`package.json` author → sukeyase；`GITHUB_REPO` 常量 → sukeyase/resourcemanage；移除安全键默认 bilibili 教程链接（App.vue / useSafetyKey / SettingsView）；帮助页重写关于我们（项目简介）与问题反馈（GitHub Issues），移除帽子社展示区、QQ 群链接与客服群文案（AboutSection / SupportSection / IntroSection / HelpView / changelog / zh-CN help.json）；删除 hat-soft.png、qrcode 图片与协作者头像；重建 help-site 静态产物。
+- 保留：deepseek-tasks 历史报告中的原作者相关字样（作为历史记录，不覆盖）；本地安全标签 `pre-history-rewrite` 指向旧历史（仅本机，未推送）；工作树中 23A-12 进行中文件未动。
+- 远端：`backup`（sukeyase/resourcemanage，PRIVATE）已强制更新，main = `9abb042`；origin（klsdf/GreenResourcesManager）未推送、push 防护未解除。
+
 ### 2026-08-23｜首页右栏基础资源详情 Codex 独立验收（ACCEPT-072）
 
 - 状态：**不通过。** 不得进入 23A-12「首页右栏文件夹与资源组成员」。
@@ -670,5 +681,28 @@
 ### 2026-08-23｜ACCEPT-074 通过后私人 GitHub 备份
 
 - 功能与验收闭环提交 `4b4f6667e0c89871a3a045f07423967a8ed20c08` 已显式推送到私人 `backup/main`，推送后远端 main 与该提交一致。
+### 2026-08-23｜第23阶段 23A-12 首页右栏文件夹与资源组成员 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入 23A-13「首页右栏相似推荐与异步状态隔离」。
+- 目标：只在首页右栏基础资源详情下方新增两个只读分区：① 所在文件夹（真实 parentFolderId + folderGet/folderAncestors 路径语义）；② 资源包成员（mediaGroupGetByResource + sqliteGetPageData 水合只读概览）。不实现相似推荐、完整缺盘探测、资源包成员完整编辑器、文件夹树/App.vue/GenericResourceView/DetailPanel 重构。
+- 交付物（白名单）：新增 `src/composables/useHomeContextFolder.ts`（folderGet/folderAncestors 路径 + 代次/卸载门禁）、`src/composables/useHomeContextGroup.ts`（mediaGroupGetByResource + sqliteGetPageData 水合 + 代次/卸载门禁）；修改 `src/components/home/HomeResourceContextContent.vue`（两个只读分区；收藏广播布尔门禁/broadcastRevision/requestToken/identityGeneration/disposer 全部保留）、`src/pages/HomeView.vue`（detail.parentFolderId 派生 + HomeGroupMemberEntry 并入统一选链 + group-member-select/folder-open 事件接线）；四语言 `home.json` 各 +11 键；新增 `src/tests/round23-home-context-folder-group.spec.ts`（36 例）；本报告；本文件增量更新。
+- 真实字段来源：parentFolderId 为 `ResourcesDataBase` saveable 字段（`ResourceField<string|null>`，toJSON 输出 `this.parentFolderId.value ?? null`；fromJSON 把空白/非字符串归 null）；folderGet/folderAncestors 返回真实 folder 行 `{id,name,pageId,parentFolderId}`（主进程 `getFolderAncestors`/`_getAncestorsTx` 返回 root→leaf 不含当前文件夹，folder id 形状 `^[a-z0-9]{1,128}$`）；mediaGroupGetByResource 返回 `MediaGroupData`（成员缺 name/cover/pageId）；成员数据层白名单 `{video,singleImage,manga,audio,other}`；成员水合用 `sqliteGetPageData(group.pageId)`（真实资源行含 resourceType/name/resourcePath/cover*/parentFolderId）。
+- 文件夹路径算法：合法 parentFolderId → folderGet 取直接父文件夹（校验 id===folderId、可选 pageId===reference.pageId，失配 IDENTITY_MISMATCH）；folderAncestors 取真实祖先；组装 root→leaf 完整路径并 fail-closed 校验（空 id / 重复 ID / 循环 / 顶层仍有父 / 断链 → 退化为 [current]）；长路径展示截断至最近 5 层且每层保留 title；点击 crumb → openFolderWindow（主进程守卫，非 shell 真实路径）。
+- 资源包成员：按规范身份调用 mediaGroupGetByResource；data=null → empty（分区不渲染）；成员按 group.members 真实顺序遍历；resourceType 不在白名单 → clickable=false + 类型占位回退；水合成功（id 命中 + resourceType 一致）→ 真实 name/cover/format 且 clickable=true；水合失败/缺行/类型不一致 → clickable=false + 稳定回退；当前成员 = 与 reference 的 resourceType+resourceId 精确匹配者；currentIndex 用于「当前成员序号/总成员数」；成员点击只进统一选链（先 select 后 show，R-2）。「添加成员」加号因无既有安全跳转入口而暂不渲染。
+- 异步门禁：两 composable 均独立单调递增 generation + disposed；所有 await 后先校验代次再写入；A→B 晚到零写入、A→B→A 第一轮 A 不覆盖第二轮 A、卸载后晚到零写入/零异常；文件夹与资源组互不污染；只用规范 resourceType+resourceId（文件夹另计 parentFolderId）。收藏广播 `typeof isFavorite==='boolean'` 门禁与全套竞态门禁保持不退化。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-context-folder-group.spec.ts` **36 passed / 0 failed**；核心定向（round23-home-context-detail 43 + folder-group 36 + round23-home-selection 51 + home-workspace-shell 11）**4 files / 141 passed / 0 failed**；标准全量 `npm run test:run -- --silent=passed-only` **278 files / 5558 passed / 4 skipped / 0 failed**；`npm run build` exit 0（✓ built in 6.00s）；`npm run electron:smoke` **PASS**（真实窗口 + 页面 + preload 235 键 + 正常退出 + 临时数据隔离；显式绝对临时根 `grm-smoke-*`，真实 database.db 后 SHA-256 `165FC9...` 不变，临时目录已清理）；`git diff --check` exit 0；本批无纯 `.js` 修改，`node --check` 不适用。
+- 安全：HEAD `4a0da678fb91cffd0bd22b1f2e0aa0e30df1b477`（与任务给定一致，未回退）；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（前后均复核，与授权新基线一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；`src/fun-ui` 既有脏子模块保留；`grm-smoke-*` 0（临时目录已清理）；未使用 reset/checkout/restore/clean/stash；未 commit、未 push、未修改 remote。
+- 明确声明：未进入 23A-13（相似推荐）、23A-14（可用性/缺盘）；未实现资源包成员完整编辑器；未重构 App.vue / GenericResourceView.vue / DetailPanel / 文件夹树；未修改 useHomeSelection / useDetailPanelState / useWorkspacePanels / HomeWorkspaceShell / ResourceActionHandlers / useFolderTree / useMediaGroups / favoriteService / useFavorites / Electron/preload/IPC / 数据库/迁移/Repository / StorageBinding / 推荐引擎 / 批量导入 / 主题 / 桌宠 / package.json/lock/tsconfig/vite。未新增 IPC、数据库字段、虚假数据结构、新的状态所有者。
+- 详细证据：`results/23-home-context-folder-group-report.md`。
 - 匿名 GitHub API 请求返回 404；旧公开 origin 仍保持 `pushurl=DISABLED`、`push.default=nothing`。
 - 推送前暂存集无 SaveData、Backups、database.db、环境文件、私钥特征或超过 100MB 文件；既有 `src/fun-ui` 脏子模块未进入提交。
+
+### 2026-08-23｜首页右栏文件夹与资源组成员 Codex 独立验收（ACCEPT-075）
+
+- 状态：**不通过。** 不得进入「首页右栏相似推荐与异步状态隔离」。
+- 唯一 P1：`useHomeContextGroup` 虽读取并校验真实资源行，却只把名称、封面、格式与身份复制进展示 DTO；`HomeView` 直接选择该 DTO，导致真实 resource、parentFolderId、收藏、Tag、评分丢失。成员点击后文件夹分区和既有基础详情能力确定性退化。
+- 测试缺口：现有点击集成用例只校验名称变化，水合 mock 不含上述真实字段；收藏广播“不退化”用例没有安装或触发广播，只断言 callback 不存在。
+- 已通过：文件夹路径、组反查/排序/不可水合禁用、异步代次和危险行为门禁主体；tsc 0 diagnostics；定向 36/36；核心四文件 141/141；全量 278 files / 5558 passed / 4 skipped / 0 failed；Build 5.33s；Electron smoke PASS；diff check 通过。
+- 安全：HEAD 与私人远端 main 均为 `0b7a3cff8798d7e99691ef281fbbf6407918afda`；数据库三项指纹、670 个 Backups、pet-data、临时目录和 origin push 防护均保持基线；未 commit/push 本次未通过实现。
+- 下一唯一任务：**第23阶段｜首页右栏资源包成员真实水合选择链修复**。只关闭 DTO/真实资源选择断层并补足真实字段与广播行为测试，不进入相似推荐。
+- 详细证据：`results/23-home-context-folder-group-codex-acceptance.md`。
