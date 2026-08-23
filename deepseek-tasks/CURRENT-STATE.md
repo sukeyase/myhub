@@ -868,3 +868,10 @@
 - 安全：验收前HEAD `d73915bb66e041aed66d4bcc14ce17d60addc703`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data不存在；12个既有ABI探针空目录数量未变；push防护正确；fun-ui既有脏状态与桌宠冻结区保留。
 - 下一唯一任务：**第23阶段｜Electron原生模块ABI探针临时目录清理修复**；通过后进入 **第23阶段｜首页资源可用性与缺盘状态呈现**。不安排无证据的推荐性能优化。
 - 详细证据：`results/23-recommendation-performance-contract-clarification-codex-acceptance.md`。
+
+### 2026-08-23｜ACCEPT-082 通过后私人 GitHub 备份
+
+- 23A-13 首页右栏相似推荐、数据库 Branch B 授权记录、性能契约澄清及 ACCEPT-078～082 验收闭环已提交为 `af5fb4e56246f7ce0ca917cb38e60c76f0ec9b69`，并显式推送到私人 `backup/main`；推送后远端 main 与该提交一致。
+- 推送前暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥特征或超过100MB文件；既有 `src/fun-ui` 脏子模块未进入提交。
+- 首次推送因全局 Git 代理 `127.0.0.1:21000` 不可连接而失败；随后只对该次 Git 命令临时禁用代理并成功推送，未修改全局代理配置。
+- 旧公开 `origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
