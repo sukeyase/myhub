@@ -400,7 +400,7 @@
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- 当前 HEAD：`378b0a8cd0de1188aa7dd6496fd6fda395fe56dc`。
+- 当前 HEAD：`ede795c10c7f6196259fd19587d93f7457dfd23d`。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
@@ -980,3 +980,9 @@
 - 安全：验收前 HEAD `378b0a8cd0de1188aa7dd6496fd6fda395fe56dc`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 目录不变；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
 - 下一唯一任务：**第23阶段｜App 壳层导航区域组件化与应用标识收敛**。不得同时进入全局对话框宿主组件化，不得修改 GenericResourceView.vue。
 - 详细证据：`results/23-app-filter-bridge-cleanup-codex-acceptance.md`。
+
+### 2026-08-23｜ACCEPT-086 通过后私人 GitHub 备份
+
+- 23A-15 App 壳层死筛选镜像与全局筛选事件桥清理、17 例新测试、实施报告及 ACCEPT-086 验收闭环已提交为 `ede795c10c7f6196259fd19587d93f7457dfd23d`，并显式推送到私人 `backup/main`；首次推送后远端 main 与该提交一致。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
+- 推送仅对本次命令临时禁用不可用的全局本地代理，未修改代理配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
