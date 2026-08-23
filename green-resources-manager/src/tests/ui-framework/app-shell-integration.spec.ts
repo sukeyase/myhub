@@ -5,6 +5,8 @@ import { mount } from '@vue/test-utils'
 import AdaptiveThemeIcon from '../../components/theme-icons/AdaptiveThemeIcon.vue'
 
 const source = readFileSync(resolve(process.cwd(), 'src/App.vue'), 'utf8')
+// Round 23A-16：导航壳根迁入 AppSidebar；相关所有权断言转移到新真实所有者
+const sidebarSource = readFileSync(resolve(process.cwd(), 'src/components/app-shell/AppSidebar.vue'), 'utf8')
 
 describe('App shell integration contract', () => {
   it('keeps the primary navigation toggle accessible and at least 44px', () => {
@@ -12,7 +14,9 @@ describe('App shell integration contract', () => {
     // Round 22C3：可见性唯一状态位于 useAppShell.state.sidebarVisible（App.vue 仅模板绑定）
     expect(source).toContain(':aria-expanded="shell.state.sidebarVisible"')
     expect(source).toMatch(/\.app-sidebar-toggle\s*\{[\s\S]*?width:\s*44px;[\s\S]*?height:\s*44px;/)
-    expect(source).toContain('id="app-primary-navigation"')
+    // Round 23A-16：导航壳根迁入 AppSidebar
+    expect(sidebarSource).toContain('id="app-primary-navigation"')
+    expect(sidebarSource).toContain('class="sidebar"')
   })
 
   it('releases the desktop content margin when the sidebar is hidden', () => {
@@ -21,18 +25,25 @@ describe('App shell integration contract', () => {
     expect(shellSource).toMatch(/mainContentStyle[\s\S]*?marginLeft:\s*state\.sidebarVisible\s*\?\s*state\.sidebarWidth\s*\+\s*'px'\s*:\s*'0px'/)
     expect(source).toContain('return this.shell.mainContentStyle(this.activeTabIsHome)')
     expect(source).toContain('v-show="!isLoading && activeTabIsHome && shell.state.sidebarVisible"')
+    // Round 23A-16：导航根由 AppSidebar 持有 v-show="visible"（同上显示边界）
+    expect(sidebarSource).toContain('v-show="visible"')
   })
 
   it('uses an overlay sidebar without squeezing compact content', () => {
     const compactRule = source.match(/@media \(max-width: 800px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? ''
-    expect(compactRule).toMatch(/\.sidebar\s*\{[\s\S]*?position:\s*fixed;/)
+    // App 容器侧（拖拽条/主内容/开关）仍在 App.vue
     expect(compactRule).toMatch(/\.main-content\s*\{[\s\S]*?margin-left:\s*0\s*!important;/)
     expect(compactRule).toMatch(/\.sidebar-resizer\s*\{[\s\S]*?display:\s*none;/)
+    // Round 23A-16：侧边栏 fixed 遮罩迁入全局 sidebar.scss
+    const sidebarCss = readFileSync(resolve(process.cwd(), 'src/styles/layout/sidebar.scss'), 'utf8')
+    const mediaRule = sidebarCss.match(/@media \(max-width: 800px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(mediaRule).toMatch(/\.sidebar\s*\{[\s\S]*?position:\s*fixed;/)
+    expect(mediaRule).toMatch(/\.sidebar\s*\{[\s\S]*?width:\s*min\(82vw,\s*22rem\)\s*!important;/)
   })
 
   it('keeps batch import visible and unrelated personal-project entries hidden', () => {
     expect(source).toContain("action: 'batch-import'")
-    expect(source).toContain('@click="openSidebarBatchImport"')
+    expect(source).toContain('@batch-import="openSidebarBatchImport"')
     expect(source).toMatch(/hiddenNavViewIds\(\)\s*\{\s*return \[\]\s*\}/)
     const navGroups = source.match(/navGroups\(\)[\s\S]*?return groups/)?.[0] ?? ''
     expect(navGroups).not.toMatch(/id:\s*'(?:sponsor|workshop|scraper-library)'/)

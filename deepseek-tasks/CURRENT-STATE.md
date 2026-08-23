@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理」已由 ACCEPT-086 独立验收通过。** App 壳层死筛选镜像与全局窗口事件桥已删除，`GenericResourceView.vue` 页面内真实筛选链保持；当前放行下一小阶段。
+- 当前状态：**「第23阶段｜导航组件化测试类型逃逸与样式作用域修复」已由 ACCEPT-088 独立重新验收通过，23A-16 整体完成。** ACCEPT-087 的测试类型逃逸、自检扫描缺口与 `.version` 全局样式泄漏均已关闭；App 壳层导航组件化行为保持。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜App 壳层导航区域组件化与应用标识收敛（23A-16）**。只抽取左导航、品牌标识、导航菜单与左下用户主题卡并保持行为等价；不得同批进入全局对话框宿主组件化。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化（23A-17）**。按设计抽取全局对话框、批量导入宿主与启动遮罩；不得同批进入 Round 23B。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -424,12 +424,12 @@
 
 ## 6. 下一唯一任务与准入门禁
 
-- 当前状态：**第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理 已由 ACCEPT-086 独立验收通过。** 实施与验收报告：`results/23-app-filter-bridge-cleanup-report.md`、`results/23-app-filter-bridge-cleanup-codex-acceptance.md`。
+- 当前状态：**第23阶段｜导航组件化测试类型逃逸与样式作用域修复 已由 ACCEPT-088 独立重新验收通过；23A-16 整体完成。** 实施、返工及 ACCEPT-087/088 验收报告均已闭环。
 - 数据库当前权威安全基线由用户于 2026-08-23 直接确认 Branch B（ACCEPT-080）：`A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`；`165FC9...` 与 `93244A...` 保留为历史基线。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
-- 23A-11、23A-12 已由 ACCEPT-077 验收通过；23A-13 已由 ACCEPT-082 通过；23A-14 已由 ACCEPT-085 通过；23A-15 已由 ACCEPT-086 通过。
-- 下一唯一任务是 **第23阶段｜App 壳层导航区域组件化与应用标识收敛**（23A-16）：只抽取左导航、品牌标识、导航菜单与左下用户主题卡；禁止同批进入 23A-17 全局对话框宿主，禁止修改 GenericResourceView.vue。
+- 23A-11、23A-12 已由 ACCEPT-077 通过；23A-13 已由 ACCEPT-082 通过；23A-14 已由 ACCEPT-085 通过；23A-15 已由 ACCEPT-086 通过；23A-16 经 ACCEPT-087 返工并由 ACCEPT-088 通过。
+- 下一唯一任务是 **第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化**（23A-17）；禁止同批进入 Round 23B/23C，禁止修改 GenericResourceView.vue。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -441,7 +441,7 @@
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-15（App 壳层死筛选镜像与全局筛选事件桥清理）已由 ACCEPT-086 通过；下一任务为 23A-16（App 壳层导航区域组件化与应用标识收敛） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-16 已由 ACCEPT-088 通过；下一任务为 23A-17（App 壳层全局对话框宿主与启动遮罩组件化） |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -986,3 +986,39 @@
 - 23A-15 App 壳层死筛选镜像与全局筛选事件桥清理、17 例新测试、实施报告及 ACCEPT-086 验收闭环已提交为 `ede795c10c7f6196259fd19587d93f7457dfd23d`，并显式推送到私人 `backup/main`；首次推送后远端 main 与该提交一致。
 - 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
 - 推送仅对本次命令临时禁用不可用的全局本地代理，未修改代理配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
+
+### 2026-08-23｜第23阶段｜App 壳层导航区域组件化与应用标识收敛 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。**
+- 交付物（白名单）：新增 `src/components/app-shell/types.ts`（SidebarNavGroup/Item/Child/FooterItem/PluginNavigationItem 类型契约）、`AppSidebar.vue`、`AppBrandMark.vue`、`AppNavMenu.vue`、`AppUserSummaryCard.vue`；新增 `src/tests/round23-app-shell-navigation-componentization.spec.ts`（28 例）；修改 `src/App.vue`（导航子树模板迁入 AppSidebar，只保留数据下发与事件转发，删除整段 navGroups v-for 与 `item.action === 'batch-import'` 模板分支，新增 onSidebarChildNavigate，保留 openSidebarBatchImport 一行转发 `@batch-import`）；`src/styles/layout/sidebar.scss`（从 App.vue scoped 迁移导航子树结构样式，无视觉改动）；本报告；本状态文件。
+- 既有测试所有权断言最小迁移：round22c3-app-shell、round22c4-background-tasks、round5b-app-mark、round5b-visual-contract、ui-framework/app-shell-integration（把 App.vue 的导航/品牌/批量导入所有权断言转移到新的真实所有者；未删除行为测试、未降低断言强度、未用宽泛字符串匹配代替真实行为验证）。
+- 行为等价：nav.sidebar→#app-primary-navigation 由 AppSidebar 持有；导航分组标题与顺序、普通导航点击与 route 跳转、主页资源子菜单展开/折叠、动态资源页与自定义分类子项、active 状态、隐藏页面过滤、分类注册表 overlay 投影、插件导航项、批量导入入口打开同一 useBatchImportCoordinator、左栏显示/隐藏、sidebarWidth 100～480 与 200 窄栏阈值、拖拽 mousemove/mouseup 精确清理与 body cursor/userSelect 恢复、toggle aria-expanded/aria-controls、主题 App mark 与失败回退、标题/副标题/版本、nav-item/nav-item-child/nav-submenu/nav-footer 选择器、loading/folder window/非 home tab 显示边界，逐项等价。
+- 未进入 23A-17（App 壳层全局对话框宿主与启动遮罩组件化）；未修改 GenericResourceView.vue、ResourceView.vue、HomeView.vue、GlobalDialogHost/GlobalBatchImportHost/AppBootOverlay、BatchImportDialog 业务流程、useBatchImportCoordinator 状态机、Electron main/preload/IPC、数据库/迁移/Repository、StorageBinding、推荐引擎、timeout/Vitest 配置、package.json/lock、tsconfig/Vite、主题资产及主题业务、桌宠冻结区；currentViewOwnsHeader 名单零修改；src/fun-ui 既有脏子模块原样保留。
+- 下一任务：**第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化**（23A-17）。DeepSeek 不处理 GitHub、commit 或 push（私人 GitHub 备份由 Codex 在独立验收通过后执行）。
+
+### 2026-08-23｜App 壳层导航区域组件化与应用标识收敛 Codex 独立验收（ACCEPT-087）
+
+- 状态：**不通过。** 生产组件职责与导航行为定向回归通过，但新增 `round23-app-shell-navigation-componentization.spec.ts:619-620` 使用两处明确禁止的 `as unknown as`；同文件“新增代码无类型逃逸”门禁只扫描四组件与 types.ts，不扫描测试自身，实施报告却错误宣称新增代码完全零逃逸。
+- 样式阻断：`sidebar.scss` 新增裸全局 `.version`，把原 App.vue scoped 规则扩大到全应用；当前无侧栏外精确 `.version` 消费，但不满足结构等价和无全局泄漏契约，须收窄为 `.sidebar .version`，不得改视觉值。
+- 独立验证：tsc 0 diagnostics；受影响定向 14 files / 254 passed；标准全量 283 files / 5691 passed / 4 skipped / 2 failed（仅既有 recommendation-performance PERF-03/PERF-12），性能隔离 14/14；Emoji 门禁通过；Build 11.30s；diff check 通过；无纯 JS 修改，node check 不适用。
+- 安全：HEAD `32ae06c1a12198fc04f1965fb7b2a90ff36ec0fc`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 目录不变；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+- 因验收不通过，本轮未 commit、未 push。下一唯一任务：**第23阶段｜导航组件化测试类型逃逸与样式作用域修复**；通过前不得进入全局对话框宿主组件化。
+- 详细证据：`results/23-app-shell-navigation-componentization-codex-acceptance.md`。
+
+### 2026-08-23｜第23阶段｜导航组件化测试类型逃逸与样式作用域修复 实施（等待 Codex 独立重新验收）
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-087 的 P1/P2，不修改生产组件职责、导航行为或视觉设计；验收通过前不得进入 23A-17（App 壳层全局对话框宿主与启动遮罩组件化）。
+- P1（类型逃逸）：`src/tests/round23-app-shell-navigation-componentization.spec.ts` 第 619～620 行两处 `saveManager as unknown as {...}` / `appearanceManager as unknown as {...}` 改为直接调用公开测试重置方法 `saveManager.__resetSettingsSaveStateForTest()` / `appearanceManager.__resetForTest()`；门禁“新增代码无类型逃逸”升级为 TypeScript AST（`ts.createSourceFile` + 遍历 `ts.AsExpression` 的 `AnyKeyword`/`UnknownKeyword` 真实语法节点 + 注释范围扫描 `@ts-ignore`/`@ts-nocheck`），并新增对测试文件自身的扫描；另加自检断言证明门禁能识别被禁的 `(x as unknown) as T` 形态。测试描述/注释/正则里的这些术语不会自指误报。
+- P2（样式作用域）：`src/styles/layout/sidebar.scss` 裸全局 `.version { ... }` 收窄为 `.sidebar .version { ... }`（放在 `.nav-footer` 之前，避免与 `.nav-footer .version` 同 specificity 时因源序覆盖 footer 视觉），内部视觉值保持原样；`.nav-footer .version` 继续存在并由 specificity 覆盖 footer 版本。新增样式门禁断言：无裸顶层 `.version {`、存在 `.sidebar .version {`、`.nav-footer .version` 保留、App.vue 不重复 `.version {`。
+- 修改文件：以上 spec、sidebar.scss、原实施报告（撤回“新增代码无 as unknown as”并记录 ACCEPT-087）、本返工报告、CURRENT-STATE.md。未修改其他文件。
+- 验证（本轮真实输出）：tsc 0 diagnostics；新 spec 29 passed；定向 6 files / 106 passed；Emoji 门禁通过；Build 通过；git diff --check exit 0；全量与性能结果见返工报告。本批无纯 `.js` 修改，node --check 不适用；本轮不再运行 Electron（禁止改生产组件/行为，禁止为凑验证访问真实 SaveData）。
+- 安全：HEAD `32ae06c1a12198fc04f1965fb7b2a90ff36ec0fc`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 目录不变；grm-smoke-* / grm-cdp-* 为 0；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+
+### 2026-08-23｜导航组件化测试类型逃逸与样式作用域修复 Codex 独立重新验收（ACCEPT-088）
+
+- 状态：**通过。** ACCEPT-087 两项阻断关闭：新增 spec 两处类型逃逸改为直接调用公开重置方法；AST 门禁扫描测试自身并能识别旧违规形态；裸全局 `.version` 收窄为 `.sidebar .version`，footer 细化规则与视觉值保持。23A-16 整体完成。
+- 独立验证：tsc 0 diagnostics；关键定向 7 files / 135 passed；标准全量 283 files / 5694 passed / 4 skipped / 0 failed；Emoji 门禁通过；Build 8.25s；diff check 通过；无纯 JS 修改，node check 不适用。
+- 生产边界：返工未修改 App.vue、四个 app-shell 生产组件、types.ts 或其他既有测试；上一轮导航、折叠、拖拽、品牌回退、插件与批量导入行为保持。按返工边界不重复 Electron，上一轮安全 smoke 证据保留。
+- 安全：验收前 HEAD `32ae06c1a12198fc04f1965fb7b2a90ff36ec0fc`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 目录不变；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化**；不得同批进入 Round 23B。
+- 详细证据：`results/23-app-shell-navigation-componentization-rework-codex-acceptance.md`。

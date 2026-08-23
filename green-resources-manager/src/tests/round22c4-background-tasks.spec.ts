@@ -858,7 +858,7 @@ describe('源码所有权门禁（要求 23/24/25）', () => {
     expect(appSource).toContain('this.shell = useAppShell()')
     expect(appSource).toContain('this.shell.dispose()')
     expect(appSource).toContain("action: 'batch-import'")
-    expect(appSource).toContain('@click="openSidebarBatchImport"')
+    expect(appSource).toContain('@batch-import="openSidebarBatchImport"')
     expect(appSource).toContain("batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'")
     expect(appSource).toContain('this.backgroundTasks.dispose()')
   })

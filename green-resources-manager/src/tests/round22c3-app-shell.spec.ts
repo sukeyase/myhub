@@ -467,6 +467,9 @@ describe('App.vue 集成：resizer 拖拽（要求 13 + 10）', () => {
 describe('源码所有权门禁（要求 14/15）', () => {
   const appSource = readFileSync(resolve(process.cwd(), 'src/App.vue'), 'utf8')
   const shellSource = readFileSync(resolve(process.cwd(), 'src/composables/useAppShell.ts'), 'utf8')
+  // Round 23A-16：导航壳根/识别迁入 AppSidebar 子树；所有权断言转移到新的真实所有者
+  const sidebarSource = readFileSync(resolve(process.cwd(), 'src/components/app-shell/AppSidebar.vue'), 'utf8')
+  const navMenuSource = readFileSync(resolve(process.cwd(), 'src/components/app-shell/AppNavMenu.vue'), 'utf8')
 
   it('App.vue 不再拥有独立的宽度/拖拽状态机或 document mousemove/mouseup 注册逻辑', () => {
     // 只禁止侧边栏拖拽相关的 document 监听注册/移除；批量导入 ESC keydown 监听属另一状态域，不在本域
@@ -523,15 +526,23 @@ describe('源码所有权门禁（要求 14/15）', () => {
     expect(appSource).toContain('this.navigation.restoreLastView()')
     expect(appSource).toContain('return this.navigation.navigateTo(viewId)')
     // folder window 的 v-if/v-show 规则保持由 App 现有页面语义控制
-    expect(appSource).toContain('<nav id="app-primary-navigation" v-if="!isFolderWindow"')
+    // Round 23A-16：导航壳根迁入 AppSidebar；App.vue 只保留 v-if 与显示状态绑定
+    expect(appSource).toContain('<AppSidebar')
     expect(appSource).toContain('v-if="!isFolderWindow"')
-    expect(appSource).toContain('v-show="!isLoading && activeTabIsHome && shell.state.sidebarVisible"')
+    expect(appSource).toContain(':visible="!isLoading && activeTabIsHome && shell.state.sidebarVisible"')
     expect(appSource).toContain('class="sidebar-resizer"')
+    // 新真实所有者：AppSidebar 拥有 #app-primary-navigation / .sidebar 根
+    expect(sidebarSource).toContain('id="app-primary-navigation"')
+    expect(sidebarSource).toContain('class="sidebar"')
+    expect(sidebarSource).toContain('v-show="visible"')
     // tab home/non-home 状态与切换逻辑仍在 App（checkActiveTabIsHome 未动）
     expect(appSource).toContain('checkActiveTabIsHome(activeTabId)')
     // 批量导入入口与覆盖层语义未改
     expect(appSource).toContain("action: 'batch-import'")
-    expect(appSource).toContain('@click="openSidebarBatchImport"')
+    expect(appSource).toContain('@batch-import="openSidebarBatchImport"')
+    // 批量导入识别与渲染迁入 AppSidebar 子树（AppNavMenu）
+    expect(navMenuSource).toContain("item.action === 'batch-import'")
+    expect(navMenuSource).toContain("$emit('batch-import')")
     expect(appSource).toContain("batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'")
     expect(appSource).toContain('@mousedown="batchImportCoordinator.close()"')
   })

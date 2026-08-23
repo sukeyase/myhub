@@ -37,6 +37,15 @@
   }
 }
 
+// 品牌区 header 版本号（从 App.vue scoped 迁移；作用域收窄到 .sidebar，避免全局泄漏）
+.sidebar .version {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.9);
+  margin: 0;
+  opacity: 0.8;
+  font-weight: 400;
+}
+
 .nav-menu {
   list-style: none;
   padding: 20px 0;
@@ -296,3 +305,62 @@
   background: rgba(255, 255, 255, 0.5);
 }
 
+// ============================================================================
+// Round 23A-16：从 App.vue scoped 迁移的导航子树结构样式（AppSidebar 及其子组件
+// AppBrandMark / AppNavMenu / AppUserSummaryCard 共同命中；不重复定义，只做结构等价迁移）
+// ============================================================================
+
+.sidebar-logo {
+  width: 80px;
+  height: 80px;
+  object-fit: contain;
+  margin: 0 auto;
+  display: block;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 15px rgba(0, 0, 0, 0.4);
+  transition: all 0.3s ease;
+  cursor: pointer;
+}
+
+// 窄屏（sidebarWidth < 200px）：只显示图标
+.sidebar.sidebar-narrow .sidebar-header h1,
+.sidebar.sidebar-narrow .sidebar-header p {
+  display: none;
+}
+.sidebar.sidebar-narrow .sidebar-header {
+  padding: 12px 8px;
+}
+.sidebar.sidebar-narrow .nav-text {
+  display: none;
+}
+.sidebar.sidebar-narrow .nav-item,
+.sidebar.sidebar-narrow .nav-item-content {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+.sidebar.sidebar-narrow .nav-item {
+  padding: 12px 8px;
+}
+.sidebar.sidebar-narrow .nav-item-child {
+  padding-left: 0;
+  justify-content: center;
+}
+.sidebar.sidebar-narrow .nav-footer .nav-item {
+  justify-content: center;
+  padding: 12px 8px;
+}
+
+// 窄窗覆盖侧边栏（<800px：fixed 遮罩，不再挤压主内容）
+@media (max-width: 800px) {
+  .sidebar {
+    position: fixed;
+    top: 40px;
+    left: 0;
+    height: calc(100vh - 40px);
+    z-index: 1030;
+    width: min(82vw, 22rem) !important;
+    min-width: 0 !important;
+  }
+}

@@ -185,6 +185,8 @@ describe('Round 5B — useThemeAppMark 响应式切换与租约', () => {
 // ===========================================================================
 describe('Round 5B — App.vue App mark 回退链契约', () => {
   const APP_SRC = () => readFileSync(resolve(process.cwd(), 'src/App.vue'), 'utf8')
+  // Round 23A-16：品牌 <img>/标题/副标题迁入 AppBrandMark；所有权断言转移到新真实所有者
+  const BRAND_SRC = () => readFileSync(resolve(process.cwd(), 'src/components/app-shell/AppBrandMark.vue'), 'utf8')
 
   it('7. logoIcon 优先主题 App mark，失败回退既有产品标识', () => {
     const src = APP_SRC()
@@ -197,13 +199,20 @@ describe('Round 5B — App.vue App mark 回退链契约', () => {
     expect(src).toContain('onLogoError')
     expect(src).toContain('themeAppMarkFailed = true')
     // <img> 绑定 @error
-    expect(src).toMatch(/class="sidebar-logo"[\s\S]*?@error="onLogoError"/)
+    // Round 23A-16：<img> 迁入 AppBrandMark；App.vue 保留 @logo-error 转发
+    expect(src).toMatch(/<AppSidebar[\s\S]*?@logo-error="onLogoError"/)
+    const brand = BRAND_SRC()
+    expect(brand).toMatch(/class="sidebar-logo"[\s\S]*?@click="\$emit\('logo-click'\)"[\s\S]*?@error="\$emit\('logo-error'\)"/)
   })
 
   it('8. 应用名称仍显示：mark 失败不隐藏标题/副标题', () => {
     const src = APP_SRC()
-    expect(src).toMatch(/<h1>\{\{ customAppTitle \|\| \$t\('app\.appTitle'\) \}\}<\/h1>/)
-    expect(src).toContain('customAppSubtitle')
+    // Round 23A-16：标题/副标题标签迁入 AppBrandMark，App.vue 只绑定 prop 输入
+    expect(src).toContain(":app-title=\"customAppTitle || $t('app.appTitle')\"")
+    expect(src).toContain(":app-subtitle=\"customAppSubtitle || $t('app.appSubtitle')\"")
+    const brand = BRAND_SRC()
+    expect(brand).toMatch(/<h1>\{\{ appTitle \}\}<\/h1>/)
+    expect(brand).toMatch(/<p>\{\{ appSubtitle \}\}<\/p>/)
   })
 
   it('9. 禁止直接拼接 themes/${theme} 路径；只用纯解析器', () => {

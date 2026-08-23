@@ -115,7 +115,10 @@ describe('Round 5B-Fix 3 — 导航收口与无关入口移除', () => {
 
   it('9. 批量导入入口保持存在（navGroups action=batch-import + 首页卡片）', () => {
     const app = read('src/App.vue')
-    expect(app).toMatch(/item\.action === 'batch-import'/)
+    // Round 23A-16：批量导入识别迁入 AppNavMenu；App.vue 只在 navGroups 生成 action 数据
+    const navMenu = read('src/components/app-shell/AppNavMenu.vue')
+    expect(navMenu).toMatch(/item\.action === 'batch-import'/)
+    expect(navMenu).toContain("$emit('batch-import')")
     const home = read('src/pages/HomeView.vue')
     expect(home).toContain('openBatchImport')
   })

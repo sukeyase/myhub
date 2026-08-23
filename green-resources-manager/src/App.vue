@@ -36,102 +36,31 @@
       />
     </button>
 
-    <!-- 左侧导航栏 - 只在活动标签页是主页时显示 -->
-    <nav id="app-primary-navigation" v-if="!isFolderWindow" class="sidebar" v-show="!isLoading && activeTabIsHome && shell.state.sidebarVisible" :class="{ 'sidebar-narrow': shell.isSidebarNarrow() }" :style="sidebarStyle">
-      <div class="sidebar-header">
-        <img
-          :src="logoIcon"
-          alt="Butter Manager"
-          class="sidebar-logo"
-          @click="onLogoClick"
-          @error="onLogoError"
-        >
-        <h1>{{ customAppTitle || $t('app.appTitle') }}</h1>
-        <p>{{ customAppSubtitle || $t('app.appSubtitle') }}</p>
-        <p class="version">v{{ version }}</p>
-      </div>
-
-      <ul class="nav-menu">
-        <!-- 第21阶段 Round 3：navGroups 驱动分组导航 -->
-        <template v-for="group in navGroups" :key="group.key">
-          <li class="nav-group-title">{{ group.title }}</li>
-          <template v-for="item in group.items" :key="item.id">
-            <!-- 带子菜单的项（主页：可展开/折叠资源子菜单） -->
-            <li v-if="item.children" class="nav-item-wrapper">
-              <div class="nav-item" :class="{ active: item.isActive }">
-                <div class="nav-item-content" @click="navigateTo(item.id)">
-                  <span class="nav-icon"><AdaptiveThemeIcon :name="item.icon" :theme-id="themePackId" decorative size="20" /></span>
-                  <span class="nav-text">{{ item.label }}</span>
-                </div>
-                <span
-                  class="nav-arrow"
-                  :class="{ expanded: isHomeMenuExpanded }"
-                  @click.stop="toggleHomeMenu"
-                ><AdaptiveThemeIcon name="chevron-right" :theme-id="themePackId" decorative size="14" /></span>
-              </div>
-              <ul class="nav-submenu" :class="{ expanded: isHomeMenuExpanded }">
-                <li v-for="child in item.children" :key="child.id" class="nav-submenu-item">
-                  <div
-                    class="nav-item nav-item-child"
-                    :class="{ active: child.isActive }"
-                    @click="child.onClick"
-                  >
-                    <span class="nav-icon"><AdaptiveThemeIcon :name="child.icon" :theme-id="themePackId" decorative size="20" /></span>
-                    <span class="nav-text">{{ child.label }}</span>
-                  </div>
-                </li>
-              </ul>
-            </li>
-            <!-- 批量导入一级入口（特殊处理：打开对话框而非路由跳转） -->
-            <li v-else-if="item.action === 'batch-import'" class="nav-item-wrapper">
-              <div class="nav-item" @click="openSidebarBatchImport">
-                <span class="nav-icon nav-icon-import"><AdaptiveThemeIcon name="import" :theme-id="themePackId" decorative size="20" /></span>
-                <span class="nav-text">{{ item.label }}</span>
-              </div>
-            </li>
-            <!-- 普通导航项 -->
-            <li v-else class="nav-item-wrapper">
-              <div
-                class="nav-item"
-                :class="{ active: item.isActive }"
-                @click="navigateTo(item.id)"
-              >
-                <span class="nav-icon"><AdaptiveThemeIcon :name="item.icon" :theme-id="themePackId" decorative size="20" /></span>
-                <span class="nav-text">{{ item.label }}</span>
-              </div>
-            </li>
-          </template>
-        </template>
-        <!-- 插件注册的导航项 -->
-        <li
-          v-for="navItem in pluginNavigationItems"
-          :key="navItem.id"
-          class="nav-item-wrapper"
-        >
-          <div
-            class="nav-item"
-            @click="handlePluginNavigation(navItem)"
-          >
-            <span class="nav-icon"><AdaptiveThemeIcon :name="navItem.icon" :theme-id="themePackId" decorative size="20" /></span>
-            <span class="nav-text">{{ navItem.name }}</span>
-          </div>
-        </li>
-      </ul>
-
-      <!-- 底部按钮（第21阶段 Round 3：精简为用户 + 设置两项） -->
-      <div class="nav-footer">
-        <div
-          v-for="item in footerNavItems"
-          :key="item.id"
-          :class="['nav-item', { active: item.isActive }]"
-          @click="navigateTo(item.id)"
-        >
-          <span class="nav-icon"><AdaptiveThemeIcon :name="item.icon" :theme-id="themePackId" decorative size="20" /></span>
-          <span class="nav-text">{{ item.label }}</span>
-        </div>
-        <p class="version">v{{ version }}</p>
-      </div>
-    </nav>
+    <!-- 左侧导航栏 - 只在活动标签页是主页时显示（Round 23A-16：导航子树组件化到 AppSidebar） -->
+    <!-- App.vue 不再渲染整段导航项 v-for/v-if 模板；只提供真实数据与显示状态，并转发用户操作。
+         AppSidebar 内部组合 AppBrandMark / AppNavMenu / AppUserSummaryCard，不上抛业务判断。 -->
+    <AppSidebar
+      v-if="!isFolderWindow"
+      :visible="!isLoading && activeTabIsHome && shell.state.sidebarVisible"
+      :nav-groups="navGroups"
+      :plugin-navigation-items="pluginNavigationItems"
+      :footer-nav-items="footerNavItems"
+      :home-menu-expanded="isHomeMenuExpanded"
+      :theme-id="themePackId"
+      :logo-icon="logoIcon"
+      :app-title="customAppTitle || $t('app.appTitle')"
+      :app-subtitle="customAppSubtitle || $t('app.appSubtitle')"
+      :version="version"
+      :sidebar-style="sidebarStyle"
+      :narrow="shell.isSidebarNarrow()"
+      @navigate="navigateTo"
+      @child-navigate="onSidebarChildNavigate"
+      @toggle-home-menu="toggleHomeMenu"
+      @plugin-navigate="handlePluginNavigation"
+      @batch-import="openSidebarBatchImport"
+      @logo-click="onLogoClick"
+      @logo-error="onLogoError"
+    />
 
     <!-- 侧边栏拖拽条 - 只在显示侧边栏时出现 -->
     <div
@@ -282,6 +211,8 @@ import ChangelogEntryCard from './components/ChangelogEntryCard.vue'
 import BatchImportDialog from './components/BatchImportDialog.vue'
 import AppIcon from './components/common/AppIcon.vue'
 import AdaptiveThemeIcon from './components/theme-icons/AdaptiveThemeIcon.vue'
+import AppSidebar from './components/app-shell/AppSidebar.vue'
+import type { SidebarNavChild } from './components/app-shell/types'
 import { resolveIconKey } from './utils/iconRegistry'
 import { themePackForAppearance, resolveThemeAppMark, themeAssetToUrl } from './utils/themeRuntime'
 import { useBatchImportCoordinator } from './composables/useBatchImportCoordinator'
@@ -322,7 +253,8 @@ export default {
     ChangelogEntryCard,
     BatchImportDialog,
     AppIcon,
-    AdaptiveThemeIcon
+    AdaptiveThemeIcon,
+    AppSidebar
   },
   data() {
     return {
@@ -912,6 +844,14 @@ export default {
         pageId: page.id,
         navigateTo: (id: string) => this.navigateTo(id),
       })
+    },
+    // Round 23A-16：导航资源子菜单项点击（经 AppSidebar child-navigate 事件上抛）。
+    // App.vue 是导航唯一实现者：调用生成子项时已在 navGroups 内构造的导航闭包
+    //（资源页 navigateTo / 自定义分类 navigateToCustomCategory），不复制第二套分发逻辑。
+    onSidebarChildNavigate(child: SidebarNavChild) {
+      if (child.onClick && typeof child.onClick === 'function') {
+        child.onClick()
+      }
     },
     // 共享对话框确认 → delegate 到 coordinator
     onSharedBatchImportConfirm(selectedCandidates: any[], commonTags: string[]) {
@@ -1668,18 +1608,6 @@ export default {
 
 
 
-.sidebar-logo{
-  width: 80px;
-  height: 80px;
-  object-fit: contain;
-  margin: 0 auto;
-  display: block;
-  margin-bottom: 8px;
-  border-radius: 50%;
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.4);
-  transition: all 0.3s ease;
-  cursor: pointer;
-}
 
 /* 侧边栏宽度拖拽条 */
 .sidebar-resizer {
@@ -1730,16 +1658,6 @@ export default {
 }
 
 @media (max-width: 800px) {
-  .sidebar {
-    position: fixed;
-    top: 40px;
-    left: 0;
-    height: calc(100vh - 40px);
-    z-index: 1030;
-    width: min(82vw, 22rem) !important;
-    min-width: 0 !important;
-  }
-
   .sidebar-resizer {
     display: none;
   }
@@ -1753,35 +1671,6 @@ export default {
   }
 }
 
-/* 侧边栏窄屏模式（< 200px）：只显示图标 */
-.sidebar.sidebar-narrow .sidebar-header h1,
-.sidebar.sidebar-narrow .sidebar-header p {
-  display: none;
-}
-.sidebar.sidebar-narrow .sidebar-header {
-  padding: 12px 8px;
-}
-.sidebar.sidebar-narrow .nav-text {
-  display: none;
-}
-.sidebar.sidebar-narrow .nav-item,
-.sidebar.sidebar-narrow .nav-item-content {
-  justify-content: center;
-  padding-left: 0;
-  padding-right: 0;
-}
-.sidebar.sidebar-narrow .nav-item {
-  padding: 12px 8px;
-}
-.sidebar.sidebar-narrow .nav-item-child {
-  padding-left: 0;
-  justify-content: center;
-}
-.sidebar.sidebar-narrow .nav-footer .nav-item {
-  justify-content: center;
-  padding: 12px 8px;
-}
-
 /* 筛选器侧边栏样式 */
 .filter-sidebar-container {
   display: flex;
@@ -1792,15 +1681,6 @@ export default {
   overflow-y: auto;
   transition: background-color 0.3s ease;
   flex-shrink: 0;
-}
-
-/* 版本号样式 */
-.version {
-  font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.9);
-  margin: 0;
-  opacity: 0.8;
-  font-weight: 400;
 }
 
 /* 加载中样式 */
