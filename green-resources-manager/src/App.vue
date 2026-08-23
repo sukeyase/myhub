@@ -171,7 +171,6 @@
           <router-view 
             v-else
             ref="routerView"
-            @filter-data-updated="updateFilterData"
             @navigate="navigateTo"
             @theme-changed="onThemeChanged"
           />
@@ -276,7 +275,6 @@
 <script lang="ts">
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
 import InsertDriveDialog from './components/InsertDriveDialog.vue'
-import FilterSidebar from './components/FilterSidebar.vue'
 import TabBar from './components/TabBar.vue'
 import FunLoading from './fun-ui/feedback/Loading/FunLoading.vue'
 import FunModal from './fun-ui/feedback/Modal/FunModal.vue'
@@ -318,7 +316,6 @@ export default {
   components: {
     GlobalAudioPlayer,
     InsertDriveDialog,
-    FilterSidebar,
     TabBar,
     FunLoading,
     FunModal,
@@ -337,12 +334,6 @@ export default {
       isInitialized: false, // 存档系统是否已初始化
       isLogoClicked: false, // logo 是否被点击过
       themeAppMarkFailed: false, // 主题 App mark 加载失败（回退既有产品标识）
-      // 筛选器相关数据
-      showFilterSidebar: false,
-      isFilterSidebarLoading: false,
-      currentFilterData: {
-        filters: []
-      },
       // 文件丢失检测控制
       hasCheckedFileLoss: false, // 是否已经检测过文件丢失（应用启动时检测一次）
       // WinRAR 检测相关
@@ -963,37 +954,6 @@ export default {
     //   // 兼容旧代码，重定向到 navigateTo
     //   this.navigateTo(viewId)
     // },
-    resetFilterData() {
-      this.currentFilterData = {
-        filters: []
-      }
-    },
-    updateFilterData(filterData) {
-      this.currentFilterData = { ...this.currentFilterData, ...filterData }
-      // 数据更新后取消加载状态
-      this.isFilterSidebarLoading = false
-    },
-    onFilterSelect({ filterKey, itemName }) {
-      console.log('App.vue onFilterSelect:', filterKey, itemName)
-      // 通过全局事件发送筛选器事件
-      window.dispatchEvent(new CustomEvent('filter-select', {
-        detail: { filterKey, itemName }
-      }))
-    },
-    onFilterExclude({ filterKey, itemName }) {
-      console.log('App.vue onFilterExclude:', filterKey, itemName)
-      // 通过全局事件发送筛选器事件
-      window.dispatchEvent(new CustomEvent('filter-exclude', {
-        detail: { filterKey, itemName }
-      }))
-    },
-    onFilterClear(filterKey) {
-      console.log('App.vue onFilterClear:', filterKey)
-      // 通过全局事件发送筛选器事件
-      window.dispatchEvent(new CustomEvent('filter-clear', {
-        detail: filterKey
-      }))
-    },
     getCurrentViewTitle() {
       const route = this.$route
       if (route.meta?.title) {
@@ -1350,7 +1310,7 @@ export default {
     const lastView = await this.navigation.restoreLastView()
     console.log('🎯 已设置当前页面为:', lastView)
 
-    // 监听路由变化，更新筛选器状态
+    // 监听路由变化（插件视图关闭、导航状态持久化、资源页菜单展开；筛选器由 GenericResourceView 本地持有）
     this.$watch(
       () => this.$route,
       (route) => {
@@ -1362,11 +1322,6 @@ export default {
             this.closePluginView()
           }
           
-          const requiresFilter = route.meta?.requiresFilter === true
-          this.showFilterSidebar = requiresFilter
-          this.resetFilterData()
-          this.isFilterSidebarLoading = requiresFilter
-          
           // 保存当前页面（folder window / 无名路由排除的唯一实现位于 useNavigation.persistCurrentView）
           this.navigation.persistCurrentView()
           
@@ -1375,29 +1330,11 @@ export default {
           if (isResourcePage) {
             this.isHomeMenuExpanded = true
           }
-          
-          // 如果是有筛选器的页面，需要手动触发筛选器数据更新
-          if (requiresFilter) {
-            this.$nextTick(() => {
-              // 通过全局事件请求更新筛选器数据
-              window.dispatchEvent(new CustomEvent('filter-request-update'))
-            })
-          }
         }
       },
       { immediate: true }
     )
 
-    // 初次进入带筛选器的页面时，显示加载状态并主动触发一次筛选器数据刷新
-    this.resetFilterData()
-    this.isFilterSidebarLoading = this.showFilterSidebar
-    if (this.showFilterSidebar) {
-      this.$nextTick(() => {
-        // 通过全局事件请求更新筛选器数据
-        window.dispatchEvent(new CustomEvent('filter-request-update'))
-      })
-    }
-    
     // 初始化通知服务
     try {
       notificationService.init(this.$refs.toastNotification)

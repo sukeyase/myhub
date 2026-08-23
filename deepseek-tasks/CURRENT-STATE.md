@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜首页裸路径资源探测边界与异步代次测试修复」已由 ACCEPT-085 独立验收通过。** ACCEPT-084 四项阻断全部关闭：裸路径当前资源经既有服务只读探测，列表与选择边界有真实 HomeView 集成覆盖，A→B→A 使用可区分状态，格式门禁通过。23A-14 首页资源可用性与缺盘状态呈现完成。
+- 当前状态：**「第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理」已由 ACCEPT-086 独立验收通过。** App 壳层死筛选镜像与全局窗口事件桥已删除，`GenericResourceView.vue` 页面内真实筛选链保持；当前放行下一小阶段。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理**。这是行为保持型清理；不得同时修改 GenericResourceView.vue。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜App 壳层导航区域组件化与应用标识收敛（23A-16）**。只抽取左导航、品牌标识、导航菜单与左下用户主题卡并保持行为等价；不得同批进入全局对话框宿主组件化。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -400,7 +400,7 @@
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- 当前 HEAD：`64efcba29e824ab8a2dc647f838f30bbea235d89`。
+- 当前 HEAD：`378b0a8cd0de1188aa7dd6496fd6fda395fe56dc`。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
@@ -424,12 +424,12 @@
 
 ## 6. 下一唯一任务与准入门禁
 
-- 当前状态：**第23阶段｜Electron原生模块ABI探针临时目录清理修复 已实施，等待 Codex 独立验收；不自行宣称通过。** 实施报告：`results/23-electron-abi-probe-temp-cleanup-report.md`。
+- 当前状态：**第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理 已由 ACCEPT-086 独立验收通过。** 实施与验收报告：`results/23-app-filter-bridge-cleanup-report.md`、`results/23-app-filter-bridge-cleanup-codex-acceptance.md`。
 - 数据库当前权威安全基线由用户于 2026-08-23 直接确认 Branch B（ACCEPT-080）：`A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`；`165FC9...` 与 `93244A...` 保留为历史基线。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
-- 23A-11、23A-12 已由 ACCEPT-077 验收通过；23A-13（首页右栏相似推荐与异步状态隔离）已由 ACCEPT-082 验收通过；当前实施小阶段为 **第23阶段｜Electron原生模块ABI探针临时目录清理修复**（已实施，等待 Codex 独立验收）。
-- 本轮只修复 `ensure-electron-native.cjs` 探针临时目录清理；禁止同时实现推荐性能优化、23A-14、App.vue 或 GenericResourceView.vue 重构。
+- 23A-11、23A-12 已由 ACCEPT-077 验收通过；23A-13 已由 ACCEPT-082 通过；23A-14 已由 ACCEPT-085 通过；23A-15 已由 ACCEPT-086 通过。
+- 下一唯一任务是 **第23阶段｜App 壳层导航区域组件化与应用标识收敛**（23A-16）：只抽取左导航、品牌标识、导航菜单与左下用户主题卡；禁止同批进入 23A-17 全局对话框宿主，禁止修改 GenericResourceView.vue。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -441,7 +441,7 @@
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-13（首页右栏相似推荐与异步状态隔离）已由 ACCEPT-082 验收通过；「Electron原生模块ABI探针临时目录清理修复」已实施待 Codex 独立验收；下一任务为 23A-14（首页资源可用性与缺盘状态呈现） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-15（App 壳层死筛选镜像与全局筛选事件桥清理）已由 ACCEPT-086 通过；下一任务为 23A-16（App 壳层导航区域组件化与应用标识收敛） |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -957,3 +957,26 @@
 - GitHub API 独立复核 `sukeyase/resourcemanage`：`private=true`、`visibility=private`。本机 `gh` 命令不可用，改用已配置 Git 凭据只读查询 API，未输出凭据。
 - 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
 - 推送与远端复核仅对相应 Git 命令临时禁用不可用的全局本地代理，未修改代理配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
+
+### 2026-08-23｜第23阶段 App 壳层死筛选镜像与全局筛选事件桥清理 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 前置于 23A-14（ACCEPT-085 已通过）；本阶段为行为保持型死代码清理，无可见 UI 变化；验收通过前不得进入 23A-16（App 壳层导航区域组件化与应用标识收敛）。
+- 目标：删除 App 壳层无真实消费者的筛选镜像状态，以及 App.vue 与 ResourceView.vue 之间已被 GenericResourceView 页面内 FilterSidebar 取代的全局筛选事件桥。
+- 删除项（App.vue）：router-view 的 filter-data-updated 监听、FilterSidebar 导入与注册、showFilterSidebar / isFilterSidebarLoading / currentFilterData、resetFilterData / updateFilterData / onFilterSelect / onFilterExclude / onFilterClear、两处 filter-request-update 派发、route watch 中仅为死镜像服务的 requiresFilter 分支。
+- 删除项（ResourceView.vue）：filter-data-updated 转发与 emits、setup 中 updateFilterData / handleFilterEvent / watch / nextTick / onMounted / onUnmounted / expose、四个 window 筛选事件监听与清理；仍透传 :key=pageConfig.id 与 :page-config。
+- 保留项：App.vue 的 route watch 本身（插件视图关闭 closePluginView、导航状态持久化 persistCurrentView、资源页菜单展开 isHomeMenuExpanded=true）、路由定义与 meta、currentViewOwnsHeader 名单、GenericResourceView.vue 页面内本地筛选链、FilterSidebar.vue、useResourceFilter 及筛选业务实现均零修改。
+- 引用扫描：requiresFilter 只有 App.vue 死镜像分支读取（已删），其它页面/插件无真实调用；未发现新生产调用方，无因误删而停止的部分。GenericResourceView.vue 经 git diff --stat 为空（零修改）。
+- 测试（本轮真实输出）：tsc 0 diagnostics；新增 round23-app-filter-bridge-cleanup.spec.ts 17 passed；round4c-shell 11、round22c2-navigation 28、resource-filter-accessor 2；筛选/资源集合/GRV 定向 8 files / 138 passed；App 壳层/App.vue 回归 10 files / 151 passed；scripts/check-ui-emoji.js exit 0；round2c-emoji-gate 58 passed；recommendation-performance 14/14；标准全量 test:run --silent=passed-only 282 files / 5665 passed / 4 skipped / 0 failed；Build exit 0（7.02s）；git diff --check exit 0；无纯 .js 修改，node --check 不适用。
+- 安全：HEAD 378b0a8cd0de1188aa7dd6496fd6fda395fe56dc（与任务给定一致，未回退）；origin.pushurl=DISABLED；push.default=nothing；真实 database.db SHA-256 A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.4133014Z（前后一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；系统 Temp grm-abi-probe-*-ud 12 个；grm-smoke-* / grm-cdp-* 0；src/fun-ui 既有脏子模块保留；未使用 reset/checkout/restore/clean/stash；未 commit、未 push、未修改 remote；未安装依赖；测试仅 mock / :memory: / 内存路由，零访问真实 SaveData。
+- 未完成事项：无必须未完成项；App.vue 既有历史 as any（458/485/761/1358 行）属历史遗留、不在本阶段删除范围，本轮新增/编写代码零类型逃逸；未组件化导航、未改全局对话框、未进入 23A-16/23A-17。
+- 详细证据：`results/23-app-filter-bridge-cleanup-report.md`。
+
+### 2026-08-23｜App 壳层死筛选镜像与全局筛选事件桥清理 Codex 独立验收（ACCEPT-086）
+
+- 状态：**通过。** `App.vue` 死筛选镜像和派发端、`ResourceView.vue` 窗口监听/转发/暴露层已删除；`GenericResourceView.vue` 零修改并继续本地持有 FilterSidebar、筛选状态与处理链。
+- 独立代码证据：全量 `src` 复扫无残留生产窗口筛选桥；App route watch 的插件关闭、导航持久化和资源菜单展开保留；ResourceView 继续按 `pageConfig.id` 键控并透传配置。新增测试的 select/exclude/clear “不抛错”断言证明力偏弱，但既有 `favorites-filter.spec.ts` 已真实覆盖 FilterSidebar 点击到 `filteredItems` 变化的完整链且本轮通过，不形成覆盖缺口。
+- 独立验证：tsc 0 diagnostics；受影响定向 12 files / 196 passed；round4b 隔离 8/8；Emoji 门禁通过；Build 945 modules / 11.93s；diff check 通过；无纯 JS 修改，node check 不适用。
+- 标准全量真实结果为 282 files / 5661 passed / 4 skipped / 4 failed：一个 `round22c8` 5000ms 并发超时已由整文件定向通过排除；其余为未改动 recommendation-performance 的 PERF-02/03/12 墙钟预算，空闲隔离仍 12/14（PERF-03 6538.1ms>6000，PERF-12 10万 6008.9ms>6000）。本批未触碰推荐引擎/性能测试/预算/timeout/Vitest；结合既有性能契约审计的环境负载波动证据与实施方同交付全绿结果，判定不归因本批、不阻断，但不伪造 Codex 全量为 0 failed。
+- 安全：验收前 HEAD `378b0a8cd0de1188aa7dd6496fd6fda395fe56dc`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 目录不变；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜App 壳层导航区域组件化与应用标识收敛**。不得同时进入全局对话框宿主组件化，不得修改 GenericResourceView.vue。
+- 详细证据：`results/23-app-filter-bridge-cleanup-codex-acceptance.md`。
