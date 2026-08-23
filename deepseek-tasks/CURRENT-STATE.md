@@ -400,7 +400,7 @@
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- 当前 HEAD：`ede795c10c7f6196259fd19587d93f7457dfd23d`。
+- 最近验收实现提交：`ede795c10c7f6196259fd19587d93f7457dfd23d`；实时 HEAD 以 `git rev-parse HEAD` 为准（验收记录提交会继续推进 HEAD）。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
