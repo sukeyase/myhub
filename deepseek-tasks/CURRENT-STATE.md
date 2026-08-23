@@ -400,7 +400,7 @@
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- 最近验收实现提交：`ede795c10c7f6196259fd19587d93f7457dfd23d`；实时 HEAD 以 `git rev-parse HEAD` 为准（验收记录提交会继续推进 HEAD）。
+- 最近验收实现提交：`9b47f98a2f8c1fa3a4bd3a53553ad6ca828a697d`；实时 HEAD 以 `git rev-parse HEAD` 为准（验收记录提交会继续推进 HEAD）。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
@@ -1022,3 +1022,9 @@
 - 安全：验收前 HEAD `32ae06c1a12198fc04f1965fb7b2a90ff36ec0fc`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 目录不变；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
 - 下一唯一任务：**第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化**；不得同批进入 Round 23B。
 - 详细证据：`results/23-app-shell-navigation-componentization-rework-codex-acceptance.md`。
+
+### 2026-08-23｜ACCEPT-088 通过后私人 GitHub 备份
+
+- 23A-16 App 壳层导航区域组件化、ACCEPT-087 返工闭环、29 例新测试、实施/返工/验收报告已提交为 `9b47f98a2f8c1fa3a4bd3a53553ad6ca828a697d`，并显式推送到私人 `backup/main`；首次推送后远端 main 与该提交一致。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
+- 推送仅对本次命令临时禁用不可用的全局本地代理，未修改代理配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
