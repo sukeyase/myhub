@@ -1125,7 +1125,7 @@ export default {
         const settings = await saveManager.loadSettings()
         if (settings) {
           this.safetyKeyEnabled = settings.safetyKeyEnabled || false
-          this.safetyKeyUrl = settings.safetyKeyUrl || 'https://www.bilibili.com/video/BV1jR4y1M78W/?p=17&share_source=copy_web&vd_source=7de8c277f16e8e03b48a5328dddfe2ce&t=466'
+          this.safetyKeyUrl = settings.safetyKeyUrl || ''
           this.setupSafetyKeyListener()
         }
       } catch (error) {

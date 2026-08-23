@@ -90,8 +90,8 @@
       },
       "qq": {
         "title": "QQ",
-        "description": "吹水用，以及有什么建议可以在这里反馈",
-        "joinLinkText": "点击链接加入群聊【GreenResourcesManager客服群】：https://qm.qq.com/q/qD9za7lqOQ"
+        "description": "官方交流渠道",
+        "joinLinkText": "暂未开放官方群聊，如有建议请通过 GitHub Issues 反馈"
       }
     }
   },
@@ -149,12 +149,12 @@
     "title": "关于我们",
     "subtitle": "了解 GreenResourcesManager 的更多信息",
     "community": {
-      "title": "关于社群",
-      "description": "帽子社是一个专注于实验游戏开发和游戏理论研究的社群，同时也会涉猎游戏相关的工具、产品开发。如果对游戏感兴趣，欢迎加入我们。",
+      "title": "关于本项目",
+      "description": "GreenResourcesManager 是一款 Windows 本地多媒体资源管理器，统一管理游戏、漫画、图片、视频、音频、小说、网站等资源，并附带游戏化元素。",
       "notificationCenter": "通知中心",
       "joinQQ": "加入QQ群",
       "officialWebsite": "官方网站",
-      "websiteUrl": "hat-soft.top"
+      "websiteUrl": "github.com/sukeyase/resourcemanage"
     },
     "developer": {
       "title": "关于开发者",

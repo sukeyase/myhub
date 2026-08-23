@@ -89,3 +89,6 @@ Backups/
 
 # Personal Claude Code permissions
 .claude/settings.local.json
+
+# Help site build output (green-resources-manager/help-site)
+help-site/

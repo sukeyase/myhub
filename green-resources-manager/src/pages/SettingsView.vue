@@ -231,7 +231,7 @@ export default {
         minimizeToTray: true,
         disguiseMode: false,
         safetyKeyEnabled: false,
-        safetyKeyUrl: 'https://www.bilibili.com/video/BV1jR4y1M78W/?p=17&share_source=copy_web&vd_source=7de8c277f16e8e03b48a5328dddfe2ce&t=466',
+        safetyKeyUrl: '',
         safetyKeyShortcut: 'Esc',
         showWindowShortcut: 'F2',
         showWindowShortcutEnabled: false,
@@ -673,7 +673,7 @@ export default {
             minimizeToTray: true,
             disguiseMode: false,
             safetyKeyEnabled: false,
-            safetyKeyUrl: 'https://www.bilibili.com/video/BV1jR4y1M78W/?p=17&share_source=copy_web&vd_source=7de8c277f16e8e03b48a5328dddfe2ce&t=466',
+            safetyKeyUrl: '',
             safetyKeyShortcut: 'Esc',
             showWindowShortcut: 'F2',
             showWindowShortcutEnabled: false,
@@ -1221,7 +1221,7 @@ export default {
               this.settings.safetyKeyEnabled = false
             }
             if (!this.settings.safetyKeyUrl) {
-              this.settings.safetyKeyUrl = 'https://www.bilibili.com/video/BV1jR4y1M78W/?p=17&share_source=copy_web&vd_source=7de8c277f16e8e03b48a5328dddfe2ce&t=466'
+              this.settings.safetyKeyUrl = ''
             }
             
             // 加载设置后立即应用主题

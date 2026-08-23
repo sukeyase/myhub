@@ -7,7 +7,7 @@ import saveManager from '../utils/SaveManager'
 
 export function useSafetyKey() {
   const safetyKeyEnabled = ref(false)
-  const safetyKeyUrl = ref('https://www.bilibili.com/video/BV1jR4y1M78W/?p=17&share_source=copy_web&vd_source=7de8c277f16e8e03b48a5328dddfe2ce&t=466')
+  const safetyKeyUrl = ref('')
 
   /**
    * 设置安全键监听
@@ -35,7 +35,7 @@ export function useSafetyKey() {
       const settings = await saveManager.loadSettings()
       if (settings) {
         safetyKeyEnabled.value = settings.safetyKeyEnabled || false
-        safetyKeyUrl.value = settings.safetyKeyUrl || 'https://www.bilibili.com/video/BV1jR4y1M78W/?p=17&share_source=copy_web&vd_source=7de8c277f16e8e03b48a5328dddfe2ce&t=466'
+        safetyKeyUrl.value = settings.safetyKeyUrl || ''
         await setupSafetyKeyListener()
       }
     } catch (error) {

@@ -26,7 +26,7 @@
     "desktop",
     "app"
   ],
-  "author": "YanChenXiang",
+  "author": "sukeyase",
   "devDependencies": {
     "@types/node": "^24.8.0",
     "@vitejs/plugin-vue": "^4.5.0",

@@ -315,102 +315,11 @@ export default defineComponent({
 }
 
 // ============================================
-// 6. 客服群样式
+// 7. 关于项目展示区域样式
 // ============================================
 
-// 客服群卡片容器
-.support-group-card {
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-xl);
-  padding: var(--spacing-2xl);
-  border: 1px solid var(--border-color);
-  margin-top: var(--spacing-lg);
-}
-
-// 群组信息
-.group-info {
-  h3 {
-    font-size: 1.3rem;
-    margin: 0 0 var(--spacing-lg) 0;
-    color: var(--text-primary);
-  }
-
-  ul {
-    margin: var(--spacing-lg) 0;
-    padding-left: var(--spacing-2xl);
-    color: var(--text-secondary);
-    line-height: 1.8;
-
-    li {
-      margin: var(--spacing-sm) 0;
-      list-style: disc;
-    }
-  }
-}
-
-// 群组描述文本
-.group-description {
-  color: var(--text-secondary);
-  margin: var(--spacing-lg) 0 var(--spacing-md) 0;
-  font-weight: 500;
-}
-
-// 群组链接容器
-.group-link-container {
-  margin: var(--spacing-2xl) 0 var(--spacing-lg) 0;
-}
-
-// 群组链接按钮 - 用于跳转到客服群
-.group-link-button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-lg) var(--spacing-2xl);
-  background: var(--accent-color);
-  color: white;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: all var(--transition-base);
-  font-weight: 600;
-  font-size: 1rem;
-
-  // 悬停效果
-  &:hover {
-    background: var(--accent-hover);
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  }
-
-  .link-icon {
-    font-size: 1.2rem;
-  }
-}
-
-// 群组链接提示文本
-.group-link-text {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  margin-top: var(--spacing-md);
-}
-
-// 复制链接按钮
-.copy-link {
-  color: var(--accent-color);
-  cursor: pointer;
-  text-decoration: underline;
-  transition: color var(--transition-base);
-
-  &:hover {
-    color: var(--accent-hover);
-  }
-}
-
-// ============================================
-// 7. 帽子社（Hat Soft）展示区域样式
-// ============================================
-
-// 帽子社展示卡片 - 带有渐变背景和旋转动画效果
-.hat-soft-showcase {
+// 项目简介卡片
+.about-project {
   max-width: 800px;
   margin: 40px auto 60px;
   padding: 60px 40px;
@@ -420,87 +329,32 @@ export default defineComponent({
   text-align: center;
   position: relative;
   overflow: hidden;
-
-  // 背景旋转动画层 - 创建动态视觉效果
-  &::before {
-    content: '';
-    position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 200%;
-    height: 200%;
-    background: radial-gradient(circle, rgba(59, 130, 246, 0.05) 0%, transparent 70%);
-    animation: rotate 20s linear infinite;
-    pointer-events: none;
-  }
 }
 
-// 旋转动画关键帧 - 用于背景装饰效果
-@keyframes rotate {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-// 帽子社 Logo 容器
-.hat-soft-logo-container {
-  margin-bottom: var(--spacing-3xl);
+// 项目简介内容区域
+.project-content {
   position: relative;
   z-index: 1;
 }
 
-// 帽子社 Logo - 悬停时有旋转和缩放效果
-.hat-soft-logo {
-  width: 250px;
-  height: auto;
-  filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.2));
-  transition: transform var(--transition-base);
-
-  &:hover {
-    transform: scale(1.05) rotate(5deg);
-  }
-}
-
-// 帽子社内容区域
-.hat-soft-content {
-  position: relative;
-  z-index: 1;
-}
-
-// 帽子社标题
-.hat-soft-title {
-  font-size: 3rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 var(--spacing-xl) 0;
-  letter-spacing: 2px;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-}
-
-// 帽子社描述文本
-.hat-soft-description {
-  font-size: 1.15rem;
+.project-description {
+  font-size: 1.05rem;
   line-height: 1.8;
   color: var(--text-secondary);
-  margin: 0 auto 40px;
-  max-width: 600px;
-  font-weight: 400;
+  margin: 0 auto 30px;
+  max-width: 560px;
 }
 
-// 帽子社链接容器
-.hat-soft-links {
+// 项目链接
+.project-links {
   display: flex;
   justify-content: center;
-  gap: var(--spacing-3xl);
-  flex-wrap: wrap;
-  margin-top: 40px;
+  gap: 20px;
+  position: relative;
+  z-index: 1;
 }
 
-// 帽子社链接项 - 单个链接卡片
-.hat-soft-link-item {
+.project-link-item {
   display: flex;
   align-items: center;
   gap: var(--spacing-lg);
@@ -513,17 +367,11 @@ export default defineComponent({
   min-width: 200px;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
 
-  // 悬停效果 - 上移、边框和阴影变化
   &:hover {
     transform: translateY(-5px);
     border-color: var(--accent-color);
     box-shadow: 0 8px 25px rgba(59, 130, 246, 0.2);
     background: var(--bg-secondary);
-  }
-
-  .link-icon {
-    font-size: 2rem;
-    flex-shrink: 0;
   }
 
   .link-content {
@@ -575,228 +423,6 @@ export default defineComponent({
 }
 
 // ============================================
-// 9. 个人信息和名片展示区域样式
-// ============================================
-
-// 个人信息展示卡片 - 与帽子社展示区域样式类似
-.personal-showcase {
-  max-width: 800px;
-  margin: 40px auto 60px;
-  padding: 60px 40px;
-  background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-tertiary) 100%);
-  border-radius: 24px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
-  text-align: center;
-  position: relative;
-  overflow: hidden;
-
-  // 背景旋转动画层
-  &::before {
-    content: '';
-    position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 200%;
-    height: 200%;
-    background: radial-gradient(circle, rgba(59, 130, 246, 0.05) 0%, transparent 70%);
-    animation: rotate 20s linear infinite;
-    pointer-events: none;
-  }
-}
-
-// 个人信息内容区域
-.personal-content {
-  position: relative;
-  z-index: 1;
-  margin-top: 40px;
-}
-
-// 个人信息描述文本
-.personal-description {
-  font-size: 1.15rem;
-  line-height: 1.8;
-  color: var(--text-secondary);
-  margin: 0 auto 40px;
-  max-width: 600px;
-  font-weight: 400;
-}
-
-// 个人信息链接容器
-.personal-links {
-  display: flex;
-  justify-content: center;
-  gap: var(--spacing-3xl);
-  flex-wrap: wrap;
-  margin-top: 40px;
-}
-
-// 个人信息链接项 - 单个链接卡片
-.personal-link-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-lg);
-  padding: var(--spacing-xl) 35px;
-  background: var(--bg-primary);
-  border: 2px solid var(--border-color);
-  border-radius: 16px;
-  cursor: pointer;
-  transition: all var(--transition-base);
-  min-width: 200px;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-
-  // 悬停效果
-  &:hover {
-    transform: translateY(-5px);
-    border-color: var(--accent-color);
-    box-shadow: 0 8px 25px rgba(59, 130, 246, 0.2);
-    background: var(--bg-secondary);
-  }
-
-  .link-icon {
-    font-size: 2rem;
-    flex-shrink: 0;
-  }
-
-  .link-content {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 5px;
-  }
-
-  .link-title {
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .link-subtitle {
-    font-size: 0.9rem;
-    color: var(--text-secondary);
-  }
-}
-
-// ============================================
-// 9.1 协作者展示区域样式
-// ============================================
-
-// 协作者展示卡片 - 与个人信息展示区域样式类似
-.collaborators-showcase {
-  max-width: 800px;
-  margin: 40px auto 60px;
-  padding: 60px 40px;
-  background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-tertiary) 100%);
-  border-radius: 24px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
-  text-align: center;
-  position: relative;
-  overflow: hidden;
-
-  // 背景旋转动画层
-  &::before {
-    content: '';
-    position: absolute;
-    top: -50%;
-    left: -50%;
-    width: 200%;
-    height: 200%;
-    background: radial-gradient(circle, rgba(59, 130, 246, 0.05) 0%, transparent 70%);
-    animation: rotate 20s linear infinite;
-    pointer-events: none;
-  }
-}
-
-// 协作者内容区域
-.collaborators-content {
-  position: relative;
-  z-index: 1;
-  margin-top: 40px;
-}
-
-// 协作者描述文本
-.collaborators-description {
-  font-size: 1.15rem;
-  line-height: 1.8;
-  color: var(--text-secondary);
-  margin: 0 auto 40px;
-  max-width: 600px;
-  font-weight: 400;
-}
-
-// 协作者列表容器
-.collaborators-list {
-  display: flex;
-  justify-content: center;
-  gap: var(--spacing-3xl);
-  flex-wrap: wrap;
-  margin-top: 40px;
-}
-
-// 协作者卡片 - 包含图片和名称
-.collaborator-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--spacing-xl);
-  background: var(--bg-primary);
-  border: 2px solid var(--border-color);
-  border-radius: 16px;
-  transition: all var(--transition-base);
-  min-width: 180px;
-  max-width: 220px;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-
-  // 悬停效果
-  &:hover {
-    transform: translateY(-5px);
-    border-color: var(--accent-color);
-    box-shadow: 0 8px 25px rgba(59, 130, 246, 0.2);
-    background: var(--bg-secondary);
-  }
-
-  // 可点击的卡片样式
-  &.clickable {
-    cursor: pointer;
-    
-    &:hover {
-      transform: translateY(-5px);
-      border-color: var(--accent-color);
-      box-shadow: 0 8px 25px rgba(59, 130, 246, 0.2);
-      background: var(--bg-secondary);
-    }
-  }
-
-  .collaborator-image-container {
-    width: 120px;
-    height: 120px;
-    border-radius: 50%;
-    overflow: hidden;
-    margin-bottom: var(--spacing-lg);
-    border: 3px solid var(--border-color);
-    background: var(--bg-tertiary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all var(--transition-base);
-  }
-
-  .collaborator-image {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: 50%;
-  }
-
-  .collaborator-name {
-    font-size: 1.1rem;
-    font-weight: 600;
-    color: var(--text-primary);
-    text-align: center;
-    line-height: 1.4;
-  }
-}
-
-// ============================================
 // 10. 响应式设计
 // ============================================
 
@@ -816,89 +442,7 @@ export default defineComponent({
     flex-direction: column;
   }
 
-  // 移动端：帽子社展示区域调整
-  .hat-soft-showcase {
-    padding: 40px var(--spacing-xl);
-    margin: var(--spacing-3xl) auto 40px;
-  }
 
-  .hat-soft-logo {
-    width: 140px;
-  }
-
-  .hat-soft-title {
-    font-size: 2.2rem;
-  }
-
-  .hat-soft-description {
-    font-size: 1rem;
-    margin-bottom: var(--spacing-3xl);
-  }
-
-  .hat-soft-links {
-    flex-direction: column;
-    gap: var(--spacing-xl);
-    align-items: stretch;
-  }
-
-  .hat-soft-link-item {
-    min-width: auto;
-    justify-content: center;
-  }
-
-  // 移动端：个人信息展示区域调整
-  .personal-showcase {
-    padding: 40px var(--spacing-xl);
-    margin: var(--spacing-3xl) auto 40px;
-  }
-
-  .showcase-title {
-    font-size: 2rem;
-  }
-
-  .personal-description {
-    font-size: 1rem;
-    margin-bottom: var(--spacing-3xl);
-  }
-
-  .personal-links {
-    flex-direction: column;
-    gap: var(--spacing-xl);
-    align-items: stretch;
-  }
-
-  .personal-link-item {
-    min-width: auto;
-    justify-content: center;
-  }
-
-  // 移动端：协作者展示区域调整
-  .collaborators-showcase {
-    padding: 40px var(--spacing-xl);
-    margin: var(--spacing-3xl) auto 40px;
-  }
-
-  .collaborators-description {
-    font-size: 1rem;
-    margin-bottom: var(--spacing-3xl);
-  }
-
-  .collaborators-list {
-    flex-direction: column;
-    gap: var(--spacing-xl);
-    align-items: stretch;
-  }
-
-  .collaborator-card {
-    min-width: auto;
-    max-width: 100%;
-    width: 100%;
-  }
-
-  .collaborator-image-container {
-    width: 100px;
-    height: 100px;
-  }
 }
 
 // ============================================

@@ -6,12 +6,12 @@
  * GitHub 仓库信息
  */
 export const GITHUB_REPO = {
-  owner: 'klsdf',
-  name: 'GreenResourcesManager',
-  url: 'https://github.com/klsdf/GreenResourcesManager',
-  releasesUrl: 'https://github.com/klsdf/GreenResourcesManager/releases',
-  latestReleaseUrl: 'https://github.com/klsdf/GreenResourcesManager/releases/latest',
-  issuesUrl: 'https://github.com/klsdf/GreenResourcesManager/issues',
-  cloneUrl: 'https://github.com/klsdf/GreenResourcesManager.git'
+  owner: 'sukeyase',
+  name: 'resourcemanage',
+  url: 'https://github.com/sukeyase/resourcemanage',
+  releasesUrl: 'https://github.com/sukeyase/resourcemanage/releases',
+  latestReleaseUrl: 'https://github.com/sukeyase/resourcemanage/releases/latest',
+  issuesUrl: 'https://github.com/sukeyase/resourcemanage/issues',
+  cloneUrl: 'https://github.com/sukeyase/resourcemanage.git'
 } as const
 
