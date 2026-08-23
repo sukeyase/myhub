@@ -94,7 +94,13 @@
   "contextRecommendationLoading": "Loading similar recommendations…",
   "contextRecommendationEmpty": "No similar recommendations",
   "contextRecommendationDisabled": "Recommendations are turned off",
-  "contextRecommendationOffline": "Drive offline",
-  "contextRecommendationMissing": "File missing",
-  "contextRecommendationUnknown": "Unknown"
+  "contextAvailability": "Storage status",
+  "availabilityAvailable": "Available",
+  "availabilityDriveOffline": "Drive offline",
+  "availabilityMissing": "File missing",
+  "availabilityBindingRequired": "Binding needs confirmation",
+  "availabilityUnknown": "Status unknown",
+  "availabilityProbing": "Checking…",
+  "availabilityRedetect": "Re-check",
+  "availabilityDriveHint": "Hint: {drive}"
 }

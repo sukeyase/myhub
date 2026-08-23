@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜Electron原生模块ABI探针临时目录清理修复」已由 ACCEPT-083 独立验收通过。** `probeElectronAbi()` 使用调用专属 `mkdtempSync` 目录并在成功/失败/异常路径精确清理；真实Electron探针前后系统Temp保持同一组12个历史目录、无新增残留；全量280 files / 5608 passed / 4 skipped / 0 failed。23A-13与相关工具链阻断均已关闭。
+- 当前状态：**「第23阶段｜首页裸路径资源探测边界与异步代次测试修复」已由 ACCEPT-085 独立验收通过。** ACCEPT-084 四项阻断全部关闭：裸路径当前资源经既有服务只读探测，列表与选择边界有真实 HomeView 集成覆盖，A→B→A 使用可区分状态，格式门禁通过。23A-14 首页资源可用性与缺盘状态呈现完成。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜首页资源可用性与缺盘状态呈现**（23A-14）。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理**。这是行为保持型清理；不得同时修改 GenericResourceView.vue。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -903,3 +903,50 @@
 - ABI探针临时目录清理实现、8例行为测试、实施报告及ACCEPT-083验收闭环已提交为 `6c7bfb54467beff2e0dc1ec45b1ee969f7371eec`，并显式推送到私人 `backup/main`；推送后远端main与该提交一致。
 - 暂存集无SaveData、Backups、database.db、pet-data.json、环境文件、私钥特征或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
 - 推送仅对本次命令临时禁用不可用的全局本地代理；未修改代理配置。旧公开 `origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
+### 2026-08-23｜第23阶段 23A-14 首页资源可用性与缺盘状态呈现 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入 23A-15「App 壳层死筛选镜像与全局筛选事件桥清理」。
+- 目标：统一首页各陈列区与右栏的资源可用性/缺盘表达，让当前选中资源在右栏显示真实可用性/缺盘状态；离线/缺失资源保留名称与身份、仍可选择、选择只用于展示（不自动打开/播放/启动/写活动）。
+- 交付物（白名单）：新增 `src/components/home/HomeAvailabilityBadge.vue`（五类统一状态 available/drive-offline/missing/binding-required/unknown；受信 AppIcon 图标、稳定可访问文本、紧凑+普通两种模式、不执行 IPC/不访问文件系统/不保存数据/不接危险动作、不渲染探测解析路径）；新增 `src/tests/round23-home-availability.spec.ts`（37 例）；修改 `src/components/home/HomeResourceContextContent.vue`（右栏统一徽标 + 当前资源探测 + 推荐项行为修订：移除"只有 available 才能进入统一选链"，不可用项改用 aria-disabled、仍可点击进入右栏，推荐命中直接消费 RecommendationHit.availability 不额外探测）；修改 `src/pages/HomeView.vue`（新增 `buildHomeAvailabilityProbeInput` 组合真实 resourcePath/storageBinding/isWebsite/known，经 `isRealStorageBinding` 运行时校验，绝不猜造）；四语言 home.json 各 +9 键（contextAvailability/availabilityAvailable/availabilityDriveOffline/availabilityMissing/availabilityBindingRequired/availabilityUnknown/availabilityProbing/availabilityRedetect/availabilityDriveHint）并删除 3 个旧 contextRecommendationOffline/Missing/Unknown 键；更新 round23-home-context-recommendation.spec.ts 旧 23A-13 断言；本报告；本文件增量更新。
+- 关键设计裁定（§3.2）：`hasProbeInput` 只认可真实 StorageBinding 或 isWebsite，**不认可仅有 resourcePath 而无 storageBinding** 的资源。推荐命中（known 非空）→ 0 次探测；携带真实 binding/网站 → 每当前身份最多一个在途探测；仅裸路径无 binding（23A-12 组成员、列表级展示条目）→ 不探测、显示 unknown。理由：任务契约明确不据名称猜路径/不据 pageId 猜硬盘/不创建虚假 StorageBinding，且 23A-12 `round23-home-context-folder-group.spec.ts`（不在本轮白名单、须通过）断言组成员点击 resolveResourcePath 0 次。故把探测限定在 binding/网站相关资源上，既呈现真实缺盘/硬盘状态又不破坏 23A-12 既有边界。
+- 九态映射：AVAILABLE→available；DRIVE_NOT_CONNECTED→drive-offline；RESOURCE_NOT_FOUND→missing；BINDING_REQUIRED/BINDING_UNRELIABLE/INVALID_BINDING→binding-required；UNSUPPORTED/INVALID_ARGUMENT/STORAGE_ENUMERATION_FAILED/抛错/API缺失/畸形→unknown；运行时额外 WEBSITE_SKIP→available。
+- 异步隔离：availabilityGeneration（身份切换）+ probeRequestId（每次探测）+ alive（卸载）三重门禁；A→B 迟到零写入、A→B→A 第一轮不覆盖第二轮、清空/卸载零写入零未处理 rejection、重复同身份不重复探测；只读「重新检测」仅对非 available 且 binding/网站相关资源提供、推荐命中不提供。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-availability.spec.ts` **37 passed**、`round23-home-context-recommendation.spec.ts` **21 passed**、`round23-home-context-detail.spec.ts`+`round23-home-context-folder-group.spec.ts` **43+38 passed**（四组合计 139 passed）；`node scripts/check-ui-emoji.js` exit 0；`round2c-emoji-gate.spec.ts` **58 passed**；标准全量 `npm run test:run -- --silent=passed-only` **281 files / 5649 tests：5642 passed / 4 skipped / 3 failed**（全部为既有 `recommendation-performance` PERF-02/03/12 本机计时预算抖动；隔离复跑 12/14；本轮未触碰推荐引擎/性能测试/预算/timeout/Vitest 配置）；`npm run build` exit 0（**948 modules** / 10.92s）；`git diff --check` exit 0（仅既有 LF/CRLF 提示）；本批无纯 `.js` 修改，`node --check` 不适用。
+- 真实 Electron：**未执行**（无法安全构造离线卷/拔盘场景；遵守"绝不访问真实 SaveData"永久约束），以依赖注入 + mock 完成自动测试；**未伪造"真实拔盘验证通过"**，真实拔盘场景保留到 23F 整体验收。
+- 安全：HEAD `0be0328fba2fbe9a4fc9172c03f5fd87690c91ff`（与任务给定一致，未回退）；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db 前后均为 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`（与 ACCEPT-080 权威基线一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；`src/fun-ui` 既有脏子模块保留；系统 Temp 历史 `grm-abi-probe-*` 12 个（既有 `*-ud`，本轮不新增不删除）；测试仅 mock/内存 i18n/memory router，零访问真实 SaveData；未使用 reset/checkout/restore/clean/stash；未 npm install/npm ci；未 commit、未 push、未修改 remote。
+- 明确声明：未批量探测首页列表（最近/继续/播放/收藏/资源包预览无逐项 resolveResourceAvailability、无 Promise.all 批量探测）；未写回探测解析路径（不写回资源模型/resourcePath/canonicalPath/数据库）；未修改 StorageBinding 守卫链（ResourceAvailabilityService.ts/executeGuardedResourceAction.ts/StorageBinding 主进程与 IPC/类型零改动）；未进入 23A-15；未修改推荐引擎/性能测试/预算；未修改 MASTER-PLAN；未 commit/push。
+- 详细证据：`results/23-home-availability-report.md`。
+
+### 2026-08-23｜首页资源可用性与缺盘状态呈现 Codex 独立验收（ACCEPT-084）
+
+- 状态：**不通过。** 当前右栏 `hasProbeInput()` 只接受 StorageBinding 或网站，导致携带真实裸 `resourcePath` 的当前选中资源不调用既有 `resolveResourceAvailability(null, originalPath, false)`；主进程已有路径存在/缺失兼容逻辑，故这是产品契约缺口，不是保守降级。
+- 测试阻断：availability 集成测试把 recent 选择后仍 0 次探测写成通过条件；A→B→A 的 A1/A2 都返回 AVAILABLE，无法证明旧 A 不覆盖新 A；必须分别补“列表 0、选择真实裸路径当前项 1”与可观察不同状态的异步代次覆盖。
+- 独立验证：tsc 0 diagnostics；相关 5 files / 197 passed；性能隔离 14/14；标准全量 281 files / 5645 passed / 4 skipped / 0 failed；Build 948 modules / 5.42s；Emoji 门禁通过；本批无 JS 修改，node check 不适用；`git diff --check` 因本文档原实施尾部新增空行失败。
+- 安全：HEAD `0be0328fba2fbe9a4fc9172c03f5fd87690c91ff`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 探针目录不变；origin/push 防护正确；fun-ui 既有脏状态与桌宠冻结区保留。
+- 因验收不通过，本轮未 commit、未 push。下一唯一任务：**第23阶段｜首页裸路径资源探测边界与异步代次测试修复**；通过前不得进入下一功能小阶段。
+- 详细证据：`results/23-home-availability-codex-acceptance.md`。
+
+### 2026-08-23｜第23阶段｜首页裸路径资源探测边界与异步代次测试修复 实施（等待 Codex 独立重新验收）
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 返工通过前不得进入「App 壳层死筛选镜像与全局筛选事件桥清理」（23A-15）。
+- 依据：ACCEPT-084 四项阻断。只修复四项，未进入新功能。
+- 修复一（P1-1，裸路径探测）：`HomeResourceContextContent.vue` 的 `hasProbeInput()` 改为：`known` 非 null → 直接显示、0 次探测；`known` 为 null 且满足任一真实输入（`storageBinding` 非 null / `resourcePath` 是非空白真实字符串 / `isWebsite === true`）→ 允许探测当前选中资源（裸路径走 `resolveResourceAvailability(null, originalPath, false)`，主进程旧资源兼容分支返回 AVAILABLE/RESOURCE_NOT_FOUND）；三者都没有 → unknown、0 次探测。未创建虚假 StorageBinding、未猜路径、列表仍 0 次批量探测、推荐项仍 0 次额外 IPC、resolvedPath 零写回零渲染。
+- 修复二（P1-2，集成测试边界）：`round23-home-availability.spec.ts` 把原「列表级 0 + recent 选择后 0」拆成三阶段：① 列表仅渲染未选择 → 0 次；② recent 选择（DTO 不携带 resourcePath）→ 诚实 unknown/0 次降级；③ 选择真实携带裸 resourcePath（storageBinding null）的普通资源（真实水合资源组成员入口）→ 恰一次只读探测（断言 `resolveResourcePath(null, 'C:\\m\\v2.mp4', false)`、AVAILABLE→available），并新增组件级「裸路径 + RESOURCE_NOT_FOUND→missing」用例。同时更新 `round23-home-context-folder-group.spec.ts`：资源组成员被选中后的 resolveResourcePath 旧「永久 0 次」断言改为 1 次（当前被选中的真实成员携带裸 resourcePath，允许且仅允许一次只读探测）；列表/成员未选择仍 0；危险动作仍全 0；不削弱其他 23A-12 覆盖。
+- 修复三（P2-1，A→B→A）：让 A2 返回 `RESOURCE_NOT_FOUND` 先提交断言 missing，再让迟到的 A1 返回 `AVAILABLE`，最终仍断言 missing，从而可观察地证明第一轮 A 不覆盖第二轮 A；不以 resolvedPath 证明隔离。A→B、A→B→A 代次隔离、卸载后迟到零写入、重复同身份不重复探测、手动重检仅当前身份、推荐 known 不重检等覆盖均保留。
+- 修复四（P2-2，格式门禁）：清除所有修改文件尾随空白/多余 EOF 空行；最终 `git diff --check` exit 0（仅既有 LF/CRLF 提示）。
+- 修改文件（本返工）：`HomeResourceContextContent.vue`；`round23-home-availability.spec.ts`（37→39 例）；`round23-home-context-folder-group.spec.ts`（仅更新组成员选中后的 resolveResourcePath 断言 0→1）；`CURRENT-STATE.md`；新增本报告。未修改 `HomeAvailabilityBadge.vue`、四语言 `home.json`、`round23-home-context-recommendation.spec.ts`、`HomeView.vue`（未发现需改的真实输入组合缺陷）、`ResourceAvailabilityService.ts`、StorageBinding 类型/服务/仓储/IPC、Electron 主进程/preload、数据库/迁移/Repository、`App.vue`、`GenericResourceView.vue`、推荐引擎/性能测试/预算/timeout、`package.json`/lock/tsconfig/Vite 配置、主题、批量导入、桌宠冻结区、`MASTER-PLAN.md`、`src/fun-ui`。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-availability.spec.ts --reporter=verbose` **39 passed**；`round23-home-context-recommendation.spec.ts`+`round23-home-context-detail.spec.ts`+`round23-home-context-folder-group.spec.ts` **102 passed**（21+43+38）；`node scripts/check-ui-emoji.js` exit 0；`round2c-emoji-gate.spec.ts` **58 passed**；`recommendation-performance.spec.ts` **14/14**；标准全量 `npm run test:run -- --silent=passed-only` **281 files / 5652 tests：5648 passed / 4 skipped / 0 failed**（exit 0）；`npm run build` exit 0（948 modules / 5.79s）；`git diff --check` exit 0；本返工仅改 .vue/.ts/.md，`node --check` 不适用。
+- 真实 Electron：**未执行**（无法安全构造离线卷/拔盘场景；遵守「绝不访问真实 SaveData」永久约束），以依赖注入 + mock 完成自动测试；未伪造「真实拔盘验证通过」，真实拔盘场景保留到 23F 整体验收。
+- 安全：HEAD `0be0328fba2fbe9a4fc9172c03f5fd87690c91ff`（未回退）；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db 前后均为 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`（与 ACCEPT-080 权威基线一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；`src/fun-ui` 既有脏子模块保留；系统 Temp 历史 `grm-abi-probe-*` 12 个（不新增不删除）；测试仅 mock/内存 i18n/memory router，零访问真实 SaveData；未使用 reset/checkout/restore/clean/stash；未 npm install/npm ci；未 commit、未 push、未修改 remote。
+- 明确声明：当前选中裸路径资源确实调用一次既有解析服务（`resolveResourceAvailability(null, originalPath, false)`），不绕服务直连 IPC；首页列表 0 次批量探测；推荐项 0 次额外探测；`resolvedPath` 零写回、零渲染；危险动作零新增；所有异步代次测试使用可观察、可区分的结果；未进入 23A-15；未修改 StorageBinding 守卫链、推荐引擎/性能预算、数据库/迁移/Repository；未 commit/push。
+- 详细证据：`results/23-home-availability-rework-report.md`。
+
+### 2026-08-23｜首页裸路径资源探测边界与异步代次测试修复 Codex 独立验收（ACCEPT-085）
+
+- 状态：**通过。** ACCEPT-084 四项阻断全部关闭，23A-14「首页资源可用性与缺盘状态呈现」完成。
+- 行为：裸路径当前资源以 null binding + 真实 originalPath 进入既有服务；列表未选择仍零探测，recent 无路径诚实降级，真实水合成员选择后恰一次；推荐 known 状态零额外探测；A2 missing 后 A1 available 迟到仍保持 missing；危险动作与 resolvedPath 写回均为零。
+- 独立验证：tsc 0 diagnostics；availability 实际 40/40（返工报告误写 39）；其余相关 102/102；Emoji 58/58；性能 14/14；标准全量 281 files / 5648 passed / 4 skipped / 0 failed；Build 948 modules / 5.34s；diff check 通过；本批无 JS 修改，node check 不适用。
+- 安全：验收前 HEAD `0be0328fba2fbe9a4fc9172c03f5fd87690c91ff`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；12 个历史 ABI 探针目录不变；origin/push 防护正确；fun-ui 既有脏状态与桌宠冻结区保留。
+- 真实拔盘 Electron 未执行，继续保留到 23F，未伪造通过。
+- 下一唯一任务：**第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理**；不得同批修改 GenericResourceView.vue。
+- 详细证据：`results/23-home-availability-rework-codex-acceptance.md`。

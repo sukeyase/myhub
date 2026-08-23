@@ -1077,8 +1077,10 @@ describe('HomeView 接入资源包成员', () => {
     expect(api.screenshot).toHaveBeenCalledTimes(0)
     expect(api.moveFile).toHaveBeenCalledTimes(0)
     expect(api.deleteFile).toHaveBeenCalledTimes(0)
-    // folderGet 只用于显示（不应视为危险动作；此处断言 resolveResourcePath 未写回、db 未直接访问）
-    expect(api.resolveResourcePath).toHaveBeenCalledTimes(0)
+    // folderGet 只用于显示（不应视为危险动作）；当前被选中的真实成员携带裸 resourcePath →
+    // 允许且仅允许一次只读可用性探测（null binding + 真实 originalPath），绝非写回/危险动作；
+    // resolveResourcePath 未写回、db 未直接访问。
+    expect(api.resolveResourcePath).toHaveBeenCalledTimes(1)
     expect(api.resolveResourcePathWriteback).toHaveBeenCalledTimes(0)
     expect(api.dbDirect).toHaveBeenCalledTimes(0)
     w.unmount()

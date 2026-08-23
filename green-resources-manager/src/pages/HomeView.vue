@@ -255,9 +255,11 @@ import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { HOME_TYPE_CHIPS } from '../config/homeTypeChips'
 import type { IconKey } from '../utils/iconRegistry'
 import HomeResourceContextContent from '../components/home/HomeResourceContextContent.vue'
-import type { HomeResourceContextDetail } from '../components/home/HomeResourceContextContent.vue'
+import type { HomeResourceContextDetail, HomeAvailabilityProbeInput } from '../components/home/HomeResourceContextContent.vue'
 import type { HomeContextFolderCrumb } from '../composables/useHomeContextFolder'
 import type { HomeGroupMemberSelection } from '../composables/useHomeContextGroup'
+import type { HomeAvailabilityStatus } from '../components/home/HomeAvailabilityBadge.vue'
+import type { StorageBinding } from '../types/storageBinding'
 
 /** 首页经统一选链打开右栏的“资源实体”（全部为真实组合导出的类型，非虚构 interface）。 */
 type HomeResourceEntryItem = HomeRecentEntry | HomeFavoriteEntry | HomeContinueReadingEntry | HomeRecentPlayEntry
@@ -404,6 +406,8 @@ interface ContextSourceResource {
   readonly rating?: unknown
   readonly tags?: unknown
   readonly parentFolderId?: unknown
+  /** 真实 StorageBinding 持久化字段（运行时是真实资源实例字段；最小结构读取，验证后使用）。 */
+  readonly storageBinding?: unknown
 }
 
 /** 真实名称（'name' in item 窄化到携带 name 的 union 成员；缺失 → ''）。 */
@@ -549,6 +553,94 @@ function deriveHomeContextParentFolderId(item: HomeSelectionItem): string | null
   return null
 }
 
+/** 从真实资源实例读取真实 resourcePath（结构读取；非字符串/空白 → null）。 */
+function readResourcePathValue(resource: ContextSourceResource | null): string | null {
+  if (resource === null) return null
+  const raw = BaseResources.extractPrimitiveValue(resource.resourcePath)
+  return typeof raw === 'string' && raw.trim() !== '' ? raw : null
+}
+
+/** 从真实资源实例读取规范 StorageBinding（结构验证；非真实 binding 形状 → null）。 */
+function readResourceStorageBinding(resource: ContextSourceResource | null): StorageBinding | null {
+  if (resource === null) return null
+  const raw = BaseResources.extractPrimitiveValue(resource.storageBinding)
+  return isRealStorageBinding(raw) ? raw : null
+}
+
+/** 从推荐命中 resourcePayload 读取真实 resourcePath（真实持久化字段）。 */
+function readRecommendationPath(item: RecommendationHit): string | null {
+  const payload = item.resourcePayload
+  if (payload === undefined || payload === null) return null
+  const raw = BaseResources.extractPrimitiveValue(payload.resourcePath)
+  return typeof raw === 'string' && raw.trim() !== '' ? raw : null
+}
+
+/** 从推荐命中 resourcePayload 读取规范 StorageBinding（真实持久化字段；验证后使用）。 */
+function readRecommendationStorageBinding(item: RecommendationHit): StorageBinding | null {
+  const payload = item.resourcePayload
+  if (payload === undefined || payload === null) return null
+  const raw = BaseResources.extractPrimitiveValue(payload.storageBinding)
+  return isRealStorageBinding(raw) ? raw : null
+}
+
+/** 运行时校验真实 StorageBinding 形状（无类型断言；只读关键字段，齐全才视为真 binding）。 */
+function isRealStorageBinding(value: unknown): value is StorageBinding {
+  if (value === null || typeof value !== 'object') return false
+  let version: unknown
+  if ('version' in value) version = value.version
+  else return false
+  let stableId: unknown
+  if ('stableId' in value) stableId = value.stableId
+  else return false
+  let relativePath: unknown
+  if ('relativePath' in value) relativePath = value.relativePath
+  else return false
+  let identitySource: unknown
+  if ('identitySource' in value) identitySource = value.identitySource
+  else return false
+  if (version !== 1) return false
+  if (typeof stableId !== 'string' || stableId.trim() === '') return false
+  if (typeof relativePath !== 'string') return false
+  if (identitySource !== 'volume-guid' && identitySource !== 'volume-serial') return false
+  return true
+}
+
+/** 推荐命中 availability（四态）→ 统一显示状态（直接消费引擎结果；不扩展成虚假 StorageBinding）。 */
+function recommendationAvailabilityStatus(hit: RecommendationHit): HomeAvailabilityStatus {
+  if (hit.availability === 'available') return 'available'
+  if (hit.availability === 'drive-offline') return 'drive-offline'
+  if (hit.availability === 'missing') return 'missing'
+  return 'unknown'
+}
+
+/**
+ * 构造当前选中资源的可用性探测输入（诚实来源，绝不猜造）。
+ * - known：仅推荐 resource 命中携带权威 availability；其余 → null。
+ * - resourcePath / storageBinding：来自真实选中资源、真实 resourcePayload 或现有资源类实例；
+ *   绝不根据名称/位置猜路径、根据 pageId 猜硬盘、创建虚假 StorageBinding。
+ * - isWebsite：按规范身份诚实派生，交给服务契约。
+ * - 绝不包含探测解析路径。
+ */
+function buildHomeAvailabilityProbeInput(item: HomeSelectionItem, reference: ResourceReference): HomeAvailabilityProbeInput {
+  const canonicalType = normalizeResourceType(reference.resourceType)
+  const resource = contextResourceOf(item)
+  let resourcePath: string | null = null
+  let storageBinding: StorageBinding | null = null
+  if (isRecommendationResourceItem(item)) {
+    resourcePath = readRecommendationPath(item)
+    storageBinding = readRecommendationStorageBinding(item)
+  } else {
+    resourcePath = readResourcePathValue(resource)
+    storageBinding = readResourceStorageBinding(resource)
+  }
+  return {
+    known: isRecommendationResourceItem(item) ? recommendationAvailabilityStatus(item) : null,
+    resourcePath,
+    storageBinding,
+    isWebsite: canonicalType === 'website',
+  }
+}
+
 /**
  * 从选中的真实资源条目构造右栏基础详情（cast-free 判别读取）。
  * - favorite 入口携带真实资源对象（resource.rating / resource.tags / resource.isFavorite 真实字段）；
@@ -596,6 +688,7 @@ function buildHomeResourceContextItem(
     favoritable: favouritable,
     resource,
     parentFolderId: deriveHomeContextParentFolderId(item),
+    availability: buildHomeAvailabilityProbeInput(item, reference),
   }
 }
 
@@ -1013,7 +1106,7 @@ export default {
      * 载荷为真实水合资源选择 payload（规范 reference + 真实 ResourceClass.fromJSON 实例 + 展示字段），
      * 不再根据展示 DTO 猜测资源字段。先更新选择（useHomeSelection.select）再经 useDetailPanelState.show
      * 打开/更新右栏（R-2）；reference 与 resource 的 ID/规范类型一致性已在 composable 层 fail-closed，
-     * 不一致成员不会上抛本事件。不启动/不播放/不自动播放/不记录活动/不写资源/不删除文件/不写回 resolvedPath。
+     * 不一致成员不会上抛本事件。不启动/不播放/不自动播放/不记录活动/不写资源/不删除文件/不写回探测解析路径。
      */
     handleGroupMemberSelect(selection: HomeGroupMemberSelection) {
       this.commitSelection(selection, {

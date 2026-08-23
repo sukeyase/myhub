@@ -94,7 +94,13 @@
   "contextRecommendationLoading": "正在載入相似推薦…",
   "contextRecommendationEmpty": "暫無相似推薦",
   "contextRecommendationDisabled": "推薦功能已關閉",
-  "contextRecommendationOffline": "硬碟離線",
-  "contextRecommendationMissing": "檔案缺失",
-  "contextRecommendationUnknown": "未知"
+  "contextAvailability": "儲存狀態",
+  "availabilityAvailable": "可用",
+  "availabilityDriveOffline": "硬碟未連接",
+  "availabilityMissing": "檔案缺失",
+  "availabilityBindingRequired": "綁定需確認",
+  "availabilityUnknown": "狀態未知",
+  "availabilityProbing": "正在檢測",
+  "availabilityRedetect": "重新檢測",
+  "availabilityDriveHint": "提示：{drive}"
 }

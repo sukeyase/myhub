@@ -95,7 +95,13 @@
   "contextRecommendationLoading": "正在加载相似推荐…",
   "contextRecommendationEmpty": "暂无相似推荐",
   "contextRecommendationDisabled": "推荐功能已关闭",
-  "contextRecommendationOffline": "硬盘离线",
-  "contextRecommendationMissing": "文件缺失",
-  "contextRecommendationUnknown": "未知"
+  "contextAvailability": "存储状态",
+  "availabilityAvailable": "可用",
+  "availabilityDriveOffline": "硬盘未连接",
+  "availabilityMissing": "文件缺失",
+  "availabilityBindingRequired": "绑定需确认",
+  "availabilityUnknown": "状态未知",
+  "availabilityProbing": "正在检测",
+  "availabilityRedetect": "重新检测",
+  "availabilityDriveHint": "提示：{drive}"
 }

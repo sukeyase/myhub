@@ -110,6 +110,7 @@ function makeDetail(overrides: Partial<HomeResourceContextDetail> = {}): HomeRes
     favoritable: true,
     resource: { id: { value: 'v1' }, resourceType: { value: 'video' }, isFavorite: { value: false } },
     parentFolderId: null,
+    availability: { known: null, resourcePath: null, storageBinding: null, isWebsite: false },
     ...overrides,
   }
 }
@@ -391,7 +392,7 @@ describe('HomeResourceContextContent 右栏相似推荐', () => {
     w.unmount()
   })
 
-  it('missing/drive-offline 推荐：显示不可用/离线状态、按钮禁用、点击不触发任何资源动作', async () => {
+  it('missing/drive-offline/unknown 推荐：显示统一不可用徽标、仍可选择进入选链、危险动作零调用', async () => {
     const resolveResourcePath = vi.fn(async () => ({ ok: true, status: 'available' as const }))
     const launch = vi.fn(async () => ({ ok: true }))
     const activityAdd = vi.fn(async () => ({ ok: true, data: { id: 'x' } }))
@@ -417,14 +418,19 @@ describe('HomeResourceContextContent 右栏相似推荐', () => {
     const items = w.findAll('[data-testid="home-context-recommendation-item"]')
     expect(items.length).toBe(3)
     for (const item of items) {
-      expect(item.attributes('disabled')).toBe('')
+      // 23A-14：不可用项不再用原生 disabled；改用 aria-disabled 表示不可直接打开，但按钮可聚焦/可点击（用于展示详情）
+      expect(item.attributes('disabled')).toBeUndefined()
+      expect(item.attributes('aria-disabled')).toBe('true')
       expect(item.classes()).toContain('home-resource-context__recommendation-item--unavailable')
     }
-    expect(w.find('[data-testid="home-context-recommendation-item"]').text()).toContain(zhCNHome.contextRecommendationMissing)
-    // 点击不可用项：不触发任何资源动作、不进入选链
+    // 推荐命中直接消费引擎 availability（统一徽标文案；不额外探测）
+    expect(w.find('[data-testid="home-context-recommendation-item"]').text()).toContain(zhCNHome.availabilityMissing)
+    // 点击不可用项：仍上抛 recommendation-select（进入统一选链），但零路径探测/零危险动作
     await items[0].trigger('click')
     await flushPromises()
-    expect(w.emitted('recommendation-select')).toBeUndefined()
+    const emitted = w.emitted('recommendation-select')
+    expect(emitted).toBeTruthy()
+    expect((emitted![0][0] as RecommendationHit).resourceId).toBe('m1')
     expect(resolveResourcePath).toHaveBeenCalledTimes(0)
     expect(launch).toHaveBeenCalledTimes(0)
     expect(activityAdd).toHaveBeenCalledTimes(0)
@@ -723,14 +729,16 @@ describe('回归与源码门禁（23A-13）', () => {
     expect(ctx).not.toContain('DetailPanel')
   })
 
-  it('四语言 home.json 键树一致且新增推荐键为非空字符串', () => {
+  it('四语言 home.json 键树一致且新增可用性键为非空字符串', () => {
     const zhKeys = Object.keys(zhCNHome).sort()
     for (const home of [zhCNHome, zhTWHome, enHome, jaHome] as Array<Record<string, unknown>>) {
       expect(Object.keys(home).sort()).toEqual(zhKeys)
       for (const k of [
         'contextRecommendation', 'contextRecommendationLoading', 'contextRecommendationEmpty',
-        'contextRecommendationDisabled', 'contextRecommendationOffline', 'contextRecommendationMissing',
-        'contextRecommendationUnknown',
+        'contextRecommendationDisabled', 'contextAvailability',
+        'availabilityAvailable', 'availabilityDriveOffline', 'availabilityMissing',
+        'availabilityBindingRequired', 'availabilityUnknown', 'availabilityProbing',
+        'availabilityRedetect', 'availabilityDriveHint',
       ]) {
         expect(home[k], k).toBeTypeOf('string')
         expect((home[k] as string).length).toBeGreaterThan(0)

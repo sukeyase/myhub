@@ -8,7 +8,7 @@
     - 输入 detail 由 HomeView 从当前选中的真实 resource 数据经权威 ResourceReference 归一化而来；
       本组件严格按真实字段渲染，缺失字段显示稳定占位或不渲染，绝不猜造评分/Tag/封面/平台。
     - 只读详情：不提供评分、评论、Tag、元数据编辑入口；不写数据库；不记录活动；
-      不启动/不播放/不终止/不打开真实文件/不删除记录；不保存 resolvedPath；不调用截图等危险动作。
+      不启动/不播放/不终止/不打开真实文件/不删除记录；不保存探测解析路径；不调用截图等危险动作。
     - 收藏切换只经既有 favoriteService.toggleFavorite（幂等 + commit-after-success + 广播）；
       本组件不复制收藏状态系统。
     - Tag 点击经既有 Tag 搜索路由契约（父级 buildTagSearchLocation）；本组件只上抛已净化的 tag。
@@ -66,6 +66,26 @@
     </div>
 
     <p class="home-resource-context__meta">{{ metaLabel }}</p>
+
+    <!-- 第23阶段 23A-14：当前选中资源可用性/缺盘状态（统一徽标；纯展示，不写回解析路径） -->
+    <div
+      class="home-resource-context__availability"
+      :aria-label="$t('home.contextAvailability')"
+      data-testid="home-context-availability"
+    >
+      <HomeAvailabilityBadge
+        :status="currentAvailabilityStatus"
+        :probing="currentAvailabilityProbing"
+        :drive-hint="currentDriveHint"
+      />
+      <button
+        v-if="availabilityCanRedetect"
+        type="button"
+        class="home-resource-context__availability-redetect"
+        data-testid="home-context-availability-redetect"
+        @click="handleAvailabilityRedetect"
+      >{{ $t('home.availabilityRedetect') }}</button>
+    </div>
 
     <div class="home-resource-context__rating" :aria-label="$t('home.contextRating')">
       <span class="home-resource-context__rating-label">{{ $t('home.contextRating') }}</span>
@@ -242,7 +262,7 @@
           type="button"
           class="home-resource-context__recommendation-item"
           :class="{ 'home-resource-context__recommendation-item--unavailable': !isRecommendationAvailable(hit) }"
-          :disabled="!isRecommendationAvailable(hit)"
+          :aria-disabled="!isRecommendationAvailable(hit) ? 'true' : 'false'"
           :title="recommendationItemTitle(hit)"
           :aria-label="recommendationItemAria(hit)"
           data-testid="home-context-recommendation-item"
@@ -263,10 +283,12 @@
               size="20"
               class="home-resource-context__recommendation-fallback"
             />
-            <span
+            <HomeAvailabilityBadge
               v-if="!isRecommendationAvailable(hit)"
+              :status="recommendationBadgeStatus(hit)"
+              compact
               class="home-resource-context__recommendation-offline"
-            >{{ recommendationAvailabilityLabel(hit) }}</span>
+            />
           </span>
           <span class="home-resource-context__recommendation-info">
             <span class="home-resource-context__recommendation-name">{{ recommendationName(hit) }}</span>
@@ -323,12 +345,38 @@ import { useRecommendations } from '../../composables/useRecommendations'
 import type { RecommendationContext, RecommendationHit } from '../../types/recommendation'
 import { BaseResources } from '../../configs/resources/base/ResourcesDataBase'
 import { HOME_TYPE_CHIPS } from '../../config/homeTypeChips'
+import HomeAvailabilityBadge from './HomeAvailabilityBadge.vue'
+import type { HomeAvailabilityStatus } from './HomeAvailabilityBadge.vue'
+import type { StorageBinding, ResolveResult } from '../../types/storageBinding'
+import { resolveResourceAvailability } from '../../services/ResourceAvailabilityService'
 
 /** 真实资源可收藏展示面（与 favoriteService / favoriteStatus 最小字段面一致；不做类型逃逸）。 */
 export interface ContextResourceLike {
   readonly id?: unknown
   readonly resourceType?: unknown
   readonly isFavorite?: unknown
+}
+
+/**
+ * 首页右栏当前选中资源的可用性探测输入（诚实来源：只携带真实字段）。
+ *
+ * 契约：
+ * - known：已有权威可用性。仅当选中项是推荐命中（RecommendationHit.availability）时非空；
+ *   此时直接显示该字段，0 次 resolveResourceAvailability。
+ * - resourcePath / storageBinding：来自真实选中资源、真实 resourcePayload 或现有资源类实例；
+ *   绝不根据名称/位置猜路径、根据 pageId 猜硬盘、创建虚假 StorageBinding。
+ * - isWebsite：按规范身份（reference.resourceType === 'website'）诚实派生，供服务契约使用。
+ * - 绝不包含探测解析路径（探测结果只用于显示，不写回模型/资源对象/数据库）。
+ */
+export interface HomeAvailabilityProbeInput {
+  /** 已有权威可用性（RecommendationHit.availability 映射；null=无）。 */
+  readonly known: HomeAvailabilityStatus | null
+  /** canonical/original resourcePath（真实字段；无 → null）。 */
+  readonly resourcePath: string | null
+  /** 真实 StorageBinding（无 → null）。 */
+  readonly storageBinding: StorageBinding | null
+  /** 是否网站（按规范身份判断）。 */
+  readonly isWebsite: boolean
 }
 
 /** 首页右栏基础资源详情归一化输入（由 HomeView 从真实选中资源组装；只读）。 */
@@ -355,6 +403,8 @@ export interface HomeResourceContextDetail {
   readonly resource: ContextResourceLike | null
   /** 真实资源对象 parentFolderId（null/空白/非法 → 不请求文件夹；仅部分入口携带真实对象）。 */
   readonly parentFolderId?: string | null
+  /** 当前选中资源可用性探测输入（诚实来源；见 HomeAvailabilityProbeInput）。可选：历史/测试夹具可省略，组件按无输入处理。 */
+  readonly availability?: HomeAvailabilityProbeInput
 }
 
 const props = defineProps<{
@@ -492,9 +542,11 @@ const recommendations = useRecommendations({
   limit: 3,
 })
 
-/** 挂载（资源被选中）后发起首轮请求：useRecommendations 的 context watch 非 immediate，需显式 refresh。 */
+/** 挂载（资源被选中）后发起首轮请求：useRecommendations 的 context watch 非 immediate，需显式 refresh；
+  同时启动当前选中资源的可用性探测（watch 非 immediate，首轮需显式触发）。 */
 onMounted(() => {
   recommendations.refresh()
+  startProbeForCurrentIdentity()
 })
 
 /** 展示上限：最多 3 项（层级低于当前详情；列数由外层样式控制）。 */
@@ -590,15 +642,26 @@ function recommendationFavorited(hit: RecommendationHit): boolean | null {
   return typeof raw === 'boolean' ? raw : null
 }
 
-/** availability 语义（保留 RecommendationHit 现有四态：available/missing/drive-offline/unknown）；只有 available 可进入统一选链。 */
+/** availability 语义（RecommendationHit 四态 → 统一显示状态；available 表示可直接打开）。 */
 function isRecommendationAvailable(hit: RecommendationHit): boolean {
   return hit.availability === 'available'
 }
 
+/** 推荐命中 availability → 统一徽标显示状态（直接消费引擎结果；不扩展成虚假 StorageBinding 结果）。 */
+function recommendationBadgeStatus(hit: RecommendationHit): HomeAvailabilityStatus {
+  if (hit.availability === 'available') return 'available'
+  if (hit.availability === 'drive-offline') return 'drive-offline'
+  if (hit.availability === 'missing') return 'missing'
+  return 'unknown'
+}
+
+/** 推荐命中 availability 的统一显示文案（使用统一徽标键；缺失/畸形一律「状态未知」）。 */
 function recommendationAvailabilityLabel(hit: RecommendationHit): string {
-  if (hit.availability === 'drive-offline') return t('home.contextRecommendationOffline')
-  if (hit.availability === 'missing') return t('home.contextRecommendationMissing')
-  return t('home.contextRecommendationUnknown')
+  const status = recommendationBadgeStatus(hit)
+  if (status === 'available') return t('home.availabilityAvailable')
+  if (status === 'drive-offline') return t('home.availabilityDriveOffline')
+  if (status === 'missing') return t('home.availabilityMissing')
+  return t('home.availabilityUnknown')
 }
 
 function recommendationItemTitle(hit: RecommendationHit): string {
@@ -611,15 +674,173 @@ function recommendationItemAria(hit: RecommendationHit): string {
   return t('home.contextRecommendation') + '：' + recommendationItemTitle(hit)
 }
 
-/** 推荐点击：只针对 available 命中上抛 recommend-select（进入首页已有统一选择链）；不可用项不触发任何资源动作。 */
+/** 推荐点击：任何命中都上抛 recommend-select（进入首页已有统一选链；身份校验/选链边界由 HomeView 的 recommendationHitReference 保证）。 */
 function handleRecommendationItemClick(hit: RecommendationHit): void {
-  if (!isRecommendationAvailable(hit)) return
   emit('recommendation-select', hit)
 }
 
 /** 重试必须真实重新发起当前上下文请求（新 operationId）；context 已改变则 operationId 门禁作废旧结果。 */
 function recommendationRetry(): void {
   recommendations.refresh()
+}
+
+// ==========================================================================
+// 第23阶段 23A-14：当前选中资源可用性/缺盘探测（只读，不写回解析路径）。
+//   只对当前选中资源探测（每个身份最多一个在途探测；切换身份后才开始新探测）；
+//   优先复用 resolveResourceAvailability；推荐命中已携带权威 availability → 直接显示，0 次探测。
+//   所有异步结果按「当前资源身份代次 + 探测请求代次 + 存活标记」门禁隔离，避免 A→B、A→B→A、卸载污染。
+// ==========================================================================
+
+/** 九态 StorageResolutionStatus → 五类显示状态（成功态；运行时应答可含 WEBSITE_SKIP 等非枚举值）。 */
+function mapAvailableStatus(status: string): HomeAvailabilityStatus {
+  switch (status) {
+    case 'AVAILABLE': return 'available'
+    case 'DRIVE_NOT_CONNECTED': return 'drive-offline'
+    case 'RESOURCE_NOT_FOUND': return 'missing'
+    case 'BINDING_UNRELIABLE': return 'binding-required'
+    case 'WEBSITE_SKIP': return 'available'
+    default: return 'unknown' // UNSUPPORTED / INVALID_ARGUMENT / STORAGE_ENUMERATION_FAILED / 畸形返回
+  }
+}
+
+/** 从真实 StorageBinding 提取只读硬盘提示（volumeLabelHint 优先；其次 originalDriveLetter；无 → null）。 */
+function driveHintOf(binding: StorageBinding): string | null {
+  const label = binding.volumeLabelHint
+  if (typeof label === 'string' && label.trim() !== '') return label.trim()
+  const letter = binding.originalDriveLetter
+  if (typeof letter === 'string' && letter.trim() !== '') return letter.trim()
+  return null
+}
+
+/** resolve-resource-path 结果 → 统一显示状态 + 只读硬盘提示（成功态只读；失败态不带 binding）。 */
+function mapResolveResult(result: ResolveResult): { status: HomeAvailabilityStatus; driveHint: string | null } {
+  if (result.success === true) {
+    // 运行时应答可能包含类型之外的 WEBSITE_SKIP；此处把它视为网站无需本地检查（可读为可用）。
+    const status: string = result.status
+    const mapped = mapAvailableStatus(status)
+    let driveHint: string | null = null
+    if ((mapped === 'drive-offline' || mapped === 'binding-required') && 'binding' in result && result.binding) {
+      driveHint = driveHintOf(result.binding)
+    }
+    return { status: mapped, driveHint }
+  }
+  const code = result.error.code
+  let mapped: HomeAvailabilityStatus
+  if (code === 'BINDING_REQUIRED' || code === 'BINDING_UNRELIABLE' || code === 'INVALID_BINDING') {
+    mapped = 'binding-required'
+  } else if (code === 'DRIVE_NOT_CONNECTED') {
+    mapped = 'drive-offline'
+  } else if (code === 'RESOURCE_NOT_FOUND') {
+    mapped = 'missing'
+  } else {
+    mapped = 'unknown' // UNSUPPORTED / INVALID_ARGUMENT / STORAGE_ENUMERATION_FAILED / 抛错 / 畸形
+  }
+  return { status: mapped, driveHint: null }
+}
+
+/**
+ * 探测输入是否具备真实可探测依据。
+ *
+ * 规则（与既有服务契约一致）：
+ * - known 非 null（推荐命中已携带权威 availability）→ 直接显示已知状态，0 次探测。
+ * - known 为 null 且满足以下任一真实输入 → 允许探测当前选中资源：
+ *     - storageBinding 非 null；
+ *     - resourcePath 是真实非空白字符串（裸路径，binding 为 null 也走旧资源兼容分支）；
+ *     - isWebsite === true。
+ * - 三者都没有 → unknown，0 次探测。
+ * 裸路径调用传真实 originalPath + null binding，绝不创建虚假 StorageBinding。
+ * 列表渲染阶段仍保持 0 次批量探测；推荐项继续直接消费 RecommendationHit.availability。
+ */
+function hasProbeInput(input: HomeAvailabilityProbeInput): boolean {
+  if (input.known !== null) return false
+  if (input.storageBinding !== null) return true
+  if (typeof input.resourcePath === 'string' && input.resourcePath.trim() !== '') return true
+  if (input.isWebsite === true) return true
+  return false
+}
+
+/** 无可用性输入时的默认值（诚实：无权威 availability，也无真实探测依据 → 状态未知、0 次探测）。 */
+const EMPTY_AVAILABILITY: HomeAvailabilityProbeInput = {
+  known: null,
+  resourcePath: null,
+  storageBinding: null,
+  isWebsite: false,
+}
+
+/** 当前选中资源的可用性探测输入（detail 未携带时回退空输入，避免读写 undefined）。 */
+function probeInputOf(): HomeAvailabilityProbeInput {
+  return props.detail.availability ?? EMPTY_AVAILABILITY
+}
+
+const availabilityState = reactive({
+  status: 'unknown' as HomeAvailabilityStatus,
+  probing: false,
+  driveHint: null as string | null,
+})
+
+/** 当前选中身份可用性代次（身份切换递增；作废旧身份在途探测）。 */
+let availabilityGeneration = 0
+/** 探测请求代次（每次探测递增；作废旧请求结果）。 */
+let probeRequestId = 0
+
+const currentAvailabilityStatus = computed<HomeAvailabilityStatus>(() => availabilityState.status)
+const currentAvailabilityProbing = computed<boolean>(() => availabilityState.probing)
+const currentDriveHint = computed<string | null>(() => availabilityState.driveHint)
+
+/** 无法直接打开（非 available）时可提供只读「重新检测」；推荐命中（known 非空）一律不提供（不额外探测）。 */
+const availabilityCanRedetect = computed<boolean>(() => {
+  const input = probeInputOf()
+  if (input.known !== null) return false
+  if (availabilityState.probing) return false
+  if (availabilityState.status === 'available') return false
+  return hasProbeInput(input)
+})
+
+async function runAvailabilityProbe(): Promise<void> {
+  const gen = availabilityGeneration
+  const input = probeInputOf()
+  if (input.known !== null) {
+    availabilityState.status = input.known
+    availabilityState.probing = false
+    availabilityState.driveHint = null
+    return
+  }
+  if (!hasProbeInput(input)) {
+    availabilityState.status = 'unknown'
+    availabilityState.probing = false
+    availabilityState.driveHint = null
+    return
+  }
+  availabilityState.probing = true
+  const req = ++probeRequestId
+  try {
+    const result = await resolveResourceAvailability(input.storageBinding, input.resourcePath ?? undefined, input.isWebsite)
+    if (!alive || gen !== availabilityGeneration || req !== probeRequestId) return
+    const mapped = mapResolveResult(result)
+    availabilityState.status = mapped.status
+    availabilityState.driveHint = mapped.driveHint
+    availabilityState.probing = false
+  } catch {
+    if (!alive || gen !== availabilityGeneration || req !== probeRequestId) return
+    availabilityState.status = 'unknown'
+    availabilityState.driveHint = null
+    availabilityState.probing = false
+  }
+}
+
+/** 身份切换/首次挂载时重置并探测当前资源。 */
+function startProbeForCurrentIdentity(): void {
+  availabilityGeneration += 1
+  availabilityState.probing = false
+  availabilityState.driveHint = null
+  void runAvailabilityProbe()
+}
+
+/** 只读「重新检测」：只重新探测当前资源；推荐命中（known 非空）不探测。 */
+function handleAvailabilityRedetect(): void {
+  if (!alive) return
+  if (probeInputOf().known !== null) return
+  void runAvailabilityProbe()
 }
 
 /** 封面加载失败专态：切换为受信类型占位图标。 */
@@ -702,6 +923,8 @@ watch(
     requestToken += 1
     pending.value = false
     resyncFavorite()
+    // 23A-14：身份切换 → 启动新身份可用性探测（作废旧身份在途探测）。
+    startProbeForCurrentIdentity()
   },
 )
 
@@ -909,6 +1132,36 @@ resyncFavorite()
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+
+/* 第23阶段 23A-14：当前资源可用性/缺盘状态行（统一徽标 + 只读重检按钮；稳定高度避免跳动）。 */
+.home-resource-context__availability {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  min-height: 28px;
+}
+
+.home-resource-context__availability-redetect {
+  flex: 0 0 auto;
+  padding: 2px var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.home-resource-context__availability-redetect:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.home-resource-context__availability-redetect:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .home-resource-context__rating {
@@ -1232,12 +1485,20 @@ resyncFavorite()
 .home-resource-context__recommendation-offline {
   position: absolute;
   inset: auto 2px 2px auto;
+  max-width: calc(100% - 4px);
   padding: 0 4px;
   border-radius: 4px;
   background: var(--status-warning-soft, rgba(245, 158, 11, 0.16));
   color: var(--text-secondary);
-  font-size: 10px;
   line-height: 1.4;
+}
+
+/* 推荐缩略图内的紧凑徽标：小号 pill，不撑破缩略图。 */
+.home-resource-context__recommendation-offline .home-availability-badge--compact {
+  padding: 1px 4px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
 }
 
 .home-resource-context__recommendation-info {
