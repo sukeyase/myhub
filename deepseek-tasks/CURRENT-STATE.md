@@ -950,3 +950,10 @@
 - 真实拔盘 Electron 未执行，继续保留到 23F，未伪造通过。
 - 下一唯一任务：**第23阶段｜App 壳层死筛选镜像与全局筛选事件桥清理**；不得同批修改 GenericResourceView.vue。
 - 详细证据：`results/23-home-availability-rework-codex-acceptance.md`。
+
+### 2026-08-23｜ACCEPT-085 通过后私人 GitHub 备份
+
+- 23A-14 首页资源可用性、ACCEPT-084 返工闭环、实施与验收报告已提交为 `130dfad4b25defcfe9fbe520ba9e75863d61fd6c`，并显式推送到私人 `backup/main`；推送后远端 main 与该提交一致。
+- GitHub API 独立复核 `sukeyase/resourcemanage`：`private=true`、`visibility=private`。本机 `gh` 命令不可用，改用已配置 Git 凭据只读查询 API，未输出凭据。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
+- 推送与远端复核仅对相应 Git 命令临时禁用不可用的全局本地代理，未修改代理配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
