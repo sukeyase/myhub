@@ -897,3 +897,9 @@
 - 安全：验收前HEAD `64efcba29e824ab8a2dc647f838f30bbea235d89`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data不存在；origin防护、fun-ui既有脏状态与桌宠冻结区保持。
 - 下一唯一任务：**第23阶段｜首页资源可用性与缺盘状态呈现**（23A-14）。
 - 详细证据：`results/23-electron-abi-probe-temp-cleanup-codex-acceptance.md`。
+
+### 2026-08-23｜ACCEPT-083 通过后私人 GitHub 备份
+
+- ABI探针临时目录清理实现、8例行为测试、实施报告及ACCEPT-083验收闭环已提交为 `6c7bfb54467beff2e0dc1ec45b1ee969f7371eec`，并显式推送到私人 `backup/main`；推送后远端main与该提交一致。
+- 暂存集无SaveData、Backups、database.db、pet-data.json、环境文件、私钥特征或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
+- 推送仅对本次命令临时禁用不可用的全局本地代理；未修改代理配置。旧公开 `origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
