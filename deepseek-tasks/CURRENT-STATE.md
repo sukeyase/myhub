@@ -73,6 +73,12 @@
 - 23A-17 整体完成，Round 23A 完成。下一唯一任务：**第23阶段｜批量导入入口统一与独立流程宿主**（23B-01）；Round 23B 全程冻结 App.vue。
 - 详细证据：`results/23-version-modal-close-persistence-rework-codex-acceptance.md`。
 
+### 2026-08-24｜ACCEPT-090 通过后私人 GitHub 备份
+
+- 23A-17 App 壳层全局宿主组件化、ACCEPT-089 返工闭环、实施/返工/验收报告及新增行为测试已提交为 `f132e1b55be6eea1b6968aee3437f3e035f26049`，并显式推送到私人 `backup/main`。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏嵌套工作区未进入提交。
+- 推送仅对本次 Git 命令临时禁用不可用的本地代理，未修改代理配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
+
 
 第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化 实施（2026-08-23，等待 Codex 独立验收）：
 
