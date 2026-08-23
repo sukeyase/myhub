@@ -209,6 +209,7 @@
           @more="handleHomeContextMore"
           @group-member-select="handleGroupMemberSelect"
           @folder-open="handleFolderOpen"
+          @recommendation-select="handleRecommendationSelect"
         />
       </template>
     </HomeWorkspaceShell>

@@ -189,6 +189,112 @@
         </button>
       </div>
     </div>
+
+    <!-- 第23阶段 23A-13：相似推荐（右栏内最弱层级；最多 3 项；只读，不启动/不播放/不解析路径；不写库） -->
+    <div
+      class="home-resource-context__section home-resource-context__recommendation"
+      data-testid="home-context-recommendation"
+    >
+      <div class="home-resource-context__section-header">
+        <h4 class="home-resource-context__section-title">{{ $t('home.contextRecommendation') }}</h4>
+      </div>
+
+      <!-- 推荐功能被设置禁用 -->
+      <p
+        v-if="recommendations.state.disabled"
+        class="home-resource-context__section-note"
+        data-testid="home-context-recommendation-disabled"
+      >{{ $t('home.contextRecommendationDisabled') }}</p>
+
+      <!-- 加载中（首次请求未返回） -->
+      <p
+        v-else-if="recommendations.state.loading && recommendations.state.hits.length === 0"
+        class="home-resource-context__section-note"
+        data-testid="home-context-recommendation-loading"
+      >{{ $t('home.contextRecommendationLoading') }}</p>
+
+      <!-- 一般错误 / DATABASE_BUSY：脱敏文案（error 已是四语言脱敏）+ 真实重试 -->
+      <div
+        v-else-if="recommendations.state.errorCode"
+        class="home-resource-context__section-error"
+        role="alert"
+        data-testid="home-context-recommendation-error"
+      >
+        <span class="home-resource-context__section-error-text">{{ recommendations.state.error }}</span>
+        <button
+          type="button"
+          class="home-resource-context__section-retry"
+          data-testid="home-context-recommendation-retry"
+          @click="recommendationRetry"
+        >{{ $t('home.retry') }}</button>
+      </div>
+
+      <!-- 有结果（最多 3 项；小方封面 + 名称 + 类型·平台 + 评分/收藏 + 可用性） -->
+      <div
+        v-else-if="recommendationDisplayHits.length > 0"
+        class="home-resource-context__recommendation-list"
+        role="list"
+        data-testid="home-context-recommendation-list"
+      >
+        <button
+          v-for="hit in recommendationDisplayHits"
+          :key="hit.entityKey"
+          type="button"
+          class="home-resource-context__recommendation-item"
+          :class="{ 'home-resource-context__recommendation-item--unavailable': !isRecommendationAvailable(hit) }"
+          :disabled="!isRecommendationAvailable(hit)"
+          :title="recommendationItemTitle(hit)"
+          :aria-label="recommendationItemAria(hit)"
+          data-testid="home-context-recommendation-item"
+          @click="handleRecommendationItemClick(hit)"
+        >
+          <span class="home-resource-context__recommendation-thumb">
+            <img
+              v-if="recommendationCover(hit) && !brokenRecommendationCovers.has(hit.entityKey)"
+              :src="recommendationCover(hit)"
+              :alt="recommendationName(hit)"
+              class="home-resource-context__recommendation-img"
+              @error="markRecommendationCoverBroken(hit.entityKey)"
+            />
+            <AppIcon
+              v-else
+              :name="recommendationIconKey(hit)"
+              decorative
+              size="20"
+              class="home-resource-context__recommendation-fallback"
+            />
+            <span
+              v-if="!isRecommendationAvailable(hit)"
+              class="home-resource-context__recommendation-offline"
+            >{{ recommendationAvailabilityLabel(hit) }}</span>
+          </span>
+          <span class="home-resource-context__recommendation-info">
+            <span class="home-resource-context__recommendation-name">{{ recommendationName(hit) }}</span>
+            <span class="home-resource-context__recommendation-meta">{{ recommendationMeta(hit) }}</span>
+            <span
+              v-if="recommendationRating(hit) !== null"
+              class="home-resource-context__recommendation-rating"
+            >
+              <AppIcon name="star-filled" decorative size="12" />
+              <span class="home-resource-context__recommendation-rating-value">{{ recommendationRating(hit) }}</span>
+            </span>
+            <span
+              v-if="recommendationFavorited(hit) && recommendationFavorited(hit) === true"
+              class="home-resource-context__recommendation-favorite"
+            >
+              <AppIcon name="star-filled" decorative size="12" />
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <!-- 空结果 -->
+      <p
+        v-else
+        class="home-resource-context__section-note"
+        data-testid="home-context-recommendation-empty"
+      >{{ $t('home.contextRecommendationEmpty') }}</p>
+    </div>
   </div>
 </template>
 
@@ -199,7 +305,7 @@
  * 类型边界：仅依赖真实类型（ResourceReference / IconKey / 归一化 detail 接口），
  * 不使用宽泛类型断言或显式类型抑制指令，不依赖宽泛索引签名逃逸。
  */
-import { ref, computed, reactive, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, reactive, watch, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import AppChip from '../common/AppChip.vue'
@@ -213,6 +319,10 @@ import { useHomeContextFolder } from '../../composables/useHomeContextFolder'
 import type { HomeContextFolderCrumb, HomeContextFolderSource } from '../../composables/useHomeContextFolder'
 import { useHomeContextGroup } from '../../composables/useHomeContextGroup'
 import type { HomeGroupMemberEntry, HomeGroupMemberSelection, HomeContextGroupSource } from '../../composables/useHomeContextGroup'
+import { useRecommendations } from '../../composables/useRecommendations'
+import type { RecommendationContext, RecommendationHit } from '../../types/recommendation'
+import { BaseResources } from '../../configs/resources/base/ResourcesDataBase'
+import { HOME_TYPE_CHIPS } from '../../config/homeTypeChips'
 
 /** 真实资源可收藏展示面（与 favoriteService / favoriteStatus 最小字段面一致；不做类型逃逸）。 */
 export interface ContextResourceLike {
@@ -256,6 +366,7 @@ const emit = defineEmits<{
   more: []
   'group-member-select': [selection: HomeGroupMemberSelection]
   'folder-open': [crumb: HomeContextFolderCrumb]
+  'recommendation-select': [hit: RecommendationHit]
 }>()
 
 const { t } = useI18n()
@@ -361,6 +472,156 @@ function handleGroupMemberSelect(m: HomeGroupMemberEntry): void {
   emit('group-member-select', m.selection)
 }
 
+// ==========================================================================
+// 第23阶段 23A-13：相似推荐（只读，右栏内最弱层级）。
+//   独立 useRecommendations 实例（与首页主区 { kind: 'home' } 实例完全隔离，
+//   loading/error/hits/retry/operationId 均互不污染）。context = 当前普通资源
+//   规范身份 { kind:'resource', resourceType, resourceId, pageId }；组件仅在资源
+//   选中时挂载，故此处恒为资源身份。不存在 kind:'detail' 或未经契约支持的字段。
+// ==========================================================================
+
+/** 右栏推荐 context（computed：选中实体变化 → useRecommendations 自动刷新 + 新 operationId 作废旧结果）。 */
+const recommendationContext = computed<RecommendationContext | null>(() => {
+  const ref = props.detail.reference
+  return { kind: 'resource', resourceType: ref.resourceType, resourceId: ref.resourceId, pageId: ref.pageId }
+})
+
+/** 独立右栏推荐实例（limit=3）。useRecommendations 内部 operationId 守卫：A→B / null / 卸载后旧结果零写入。 */
+const recommendations = useRecommendations({
+  context: recommendationContext,
+  limit: 3,
+})
+
+/** 挂载（资源被选中）后发起首轮请求：useRecommendations 的 context watch 非 immediate，需显式 refresh。 */
+onMounted(() => {
+  recommendations.refresh()
+})
+
+/** 展示上限：最多 3 项（层级低于当前详情；列数由外层样式控制）。 */
+const RECOMMENDATION_DISPLAY_LIMIT = 3
+const recommendationDisplayHits = computed<readonly RecommendationHit[]>(() =>
+  recommendations.state.hits.slice(0, RECOMMENDATION_DISPLAY_LIMIT),
+)
+
+/** 推荐封面加载失败专态（按 entityKey 记录；切换实体时清除，避免旧实体错误状态泄漏）。 */
+const brokenRecommendationCovers = reactive(new Set<string>())
+function markRecommendationCoverBroken(key: string): void {
+  brokenRecommendationCovers.add(key)
+}
+function clearBrokenRecommendationCovers(): void {
+  brokenRecommendationCovers.clear()
+}
+
+/** 从推荐命中 resourcePayload 读取真实字段（Record 结构读取，不越权；缺失 → ''）。 */
+function recommendationPayload(hit: RecommendationHit): Record<string, unknown> {
+  const p = hit.resourcePayload
+  return p !== undefined && p !== null ? p : {}
+}
+
+function recommendationField(hit: RecommendationHit, key: string): unknown {
+  return BaseResources.extractPrimitiveValue(recommendationPayload(hit)[key])
+}
+
+function recommendationName(hit: RecommendationHit): string {
+  return hit.name || hit.groupId || ''
+}
+
+function recommendationCover(hit: RecommendationHit): string {
+  const payload = recommendationPayload(hit)
+  for (const key of ['coverPath', 'cover', 'thumbnail'] as const) {
+    const raw = BaseResources.extractPrimitiveValue(payload[key])
+    if (typeof raw === 'string' && raw) return raw
+  }
+  return ''
+}
+
+/** 从真实 resourcePath 派生格式（双分隔符 + 转义点号口径；无扩展名 → ''）。 */
+function recommendationFormat(hit: RecommendationHit): string {
+  const raw = recommendationField(hit, 'resourcePath')
+  if (typeof raw !== 'string' || !raw) return ''
+  const last = raw.split(/[\\/]/).pop() ?? ''
+  const m = /\.([A-Za-z0-9]+)$/.exec(last)
+  return m ? m[1].toUpperCase() : ''
+}
+
+/** 规范身份 → 类型标签键 + 图标（唯一事实来源 homeTypeChips.ts；防御回退 other）。 */
+function recommendationChipMeta(canonicalType: string): { labelKey: string; iconKey: IconKey } {
+  for (const chip of HOME_TYPE_CHIPS) {
+    if (chip.resourceTypes.includes(canonicalType)) return { labelKey: chip.labelKey, iconKey: chip.iconKey }
+  }
+  return { labelKey: '', iconKey: 'other' }
+}
+
+function recommendationCanonicalType(hit: RecommendationHit): string {
+  return normalizeResourceType(hit.resourceType || hit.pageId || '')
+}
+
+function recommendationIconKey(hit: RecommendationHit): IconKey {
+  if (hit.kind === 'folder' || hit.kind === 'mediaGroup') return 'folder'
+  return recommendationChipMeta(recommendationCanonicalType(hit)).iconKey
+}
+
+/** 类型/平台展示行：类型 · 格式（两者均可缺失，缺失自然降级）。 */
+function recommendationTypeLabel(hit: RecommendationHit): string {
+  if (hit.kind === 'folder') return t('search.kinds.folder')
+  if (hit.kind === 'mediaGroup') return t('search.kinds.mediaGroup')
+  const meta = recommendationChipMeta(recommendationCanonicalType(hit))
+  if (meta.labelKey) return t(meta.labelKey)
+  return recommendationCanonicalType(hit) || t('search.kinds.resource')
+}
+
+function recommendationMeta(hit: RecommendationHit): string {
+  const type = recommendationTypeLabel(hit)
+  const format = recommendationFormat(hit)
+  return format ? type + ' · ' + format : type
+}
+
+/** 评分：真实 resourcePayload.rating 为有限正数才显示；否则 null（不伪造）。 */
+function recommendationRating(hit: RecommendationHit): number | null {
+  if (hit.kind !== 'resource') return null
+  const raw = recommendationField(hit, 'rating')
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null
+}
+
+/** 收藏状态：真实 resourcePayload.isFavorite 为 boolean 才返回；非布尔/非资源 → null（不伪造）。 */
+function recommendationFavorited(hit: RecommendationHit): boolean | null {
+  if (hit.kind !== 'resource') return null
+  const raw = recommendationField(hit, 'isFavorite')
+  return typeof raw === 'boolean' ? raw : null
+}
+
+/** availability 语义（保留 RecommendationHit 现有四态：available/missing/drive-offline/unknown）；只有 available 可进入统一选链。 */
+function isRecommendationAvailable(hit: RecommendationHit): boolean {
+  return hit.availability === 'available'
+}
+
+function recommendationAvailabilityLabel(hit: RecommendationHit): string {
+  if (hit.availability === 'drive-offline') return t('home.contextRecommendationOffline')
+  if (hit.availability === 'missing') return t('home.contextRecommendationMissing')
+  return t('home.contextRecommendationUnknown')
+}
+
+function recommendationItemTitle(hit: RecommendationHit): string {
+  const name = recommendationName(hit)
+  if (isRecommendationAvailable(hit)) return name
+  return name + ' · ' + recommendationAvailabilityLabel(hit)
+}
+
+function recommendationItemAria(hit: RecommendationHit): string {
+  return t('home.contextRecommendation') + '：' + recommendationItemTitle(hit)
+}
+
+/** 推荐点击：只针对 available 命中上抛 recommend-select（进入首页已有统一选择链）；不可用项不触发任何资源动作。 */
+function handleRecommendationItemClick(hit: RecommendationHit): void {
+  if (!isRecommendationAvailable(hit)) return
+  emit('recommendation-select', hit)
+}
+
+/** 重试必须真实重新发起当前上下文请求（新 operationId）；context 已改变则 operationId 门禁作废旧结果。 */
+function recommendationRetry(): void {
+  recommendations.refresh()
+}
+
 /** 封面加载失败专态：切换为受信类型占位图标。 */
 const coverBroken = ref(false)
 
@@ -437,6 +698,7 @@ watch(
     identityGeneration += 1
     coverBroken.value = false
     clearBrokenGroupCovers()
+    clearBrokenRecommendationCovers()
     requestToken += 1
     pending.value = false
     resyncFavorite()
@@ -889,6 +1151,131 @@ resyncFavorite()
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 第23阶段 23A-13：相似推荐（右栏内最弱层级；小方封面 + 名称 + 类型·平台；列数由外层控制） */
+.home-resource-context__recommendation {
+  border-top: 1px solid var(--border-color);
+  padding-top: var(--spacing-md);
+}
+
+.home-resource-context__recommendation-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  min-width: 0;
+}
+
+.home-resource-context__recommendation-item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  padding: var(--spacing-xs);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.home-resource-context__recommendation-item:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.home-resource-context__recommendation-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.home-resource-context__recommendation-item--unavailable {
+  opacity: 0.6;
+  color: var(--text-tertiary);
+}
+
+.home-resource-context__recommendation-item:disabled {
+  cursor: default;
+}
+
+.home-resource-context__recommendation-item:disabled:hover {
+  border-color: var(--border-color);
+  color: var(--text-tertiary);
+}
+
+.home-resource-context__recommendation-thumb {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-resource-context__recommendation-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.home-resource-context__recommendation-fallback {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.home-resource-context__recommendation-offline {
+  position: absolute;
+  inset: auto 2px 2px auto;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--status-warning-soft, rgba(245, 158, 11, 0.16));
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.home-resource-context__recommendation-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.home-resource-context__recommendation-name {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-resource-context__recommendation-meta {
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-resource-context__recommendation-rating,
+.home-resource-context__recommendation-favorite {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+}
+
+.home-resource-context__recommendation-rating-value {
+  font-weight: var(--font-weight-semibold);
 }
 
 @media (prefers-reduced-motion: reduce) {

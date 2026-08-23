@@ -89,5 +89,12 @@
   "contextGroupCount": "{current} / {total}",
   "contextGroupCurrent": "Current member",
   "contextGroupMemberClick": "Select group member",
-  "contextGroupMemberUnavailable": "This member is temporarily unavailable"
+  "contextGroupMemberUnavailable": "This member is temporarily unavailable",
+  "contextRecommendation": "Similar recommendations",
+  "contextRecommendationLoading": "Loading similar recommendations…",
+  "contextRecommendationEmpty": "No similar recommendations",
+  "contextRecommendationDisabled": "Recommendations are turned off",
+  "contextRecommendationOffline": "Drive offline",
+  "contextRecommendationMissing": "File missing",
+  "contextRecommendationUnknown": "Unknown"
 }

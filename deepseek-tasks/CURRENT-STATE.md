@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜首页右栏文件夹与资源组成员」已由 ACCEPT-077 整体独立验收通过，23A-12 正式完成。** ACCEPT-075 的真实水合选择链与 ACCEPT-076 的帮助站 Emoji 永久门禁均已关闭；build-help 前后门禁稳定通过，标准全量 0 failed。下一任务已放行为「首页右栏相似推荐与异步状态隔离」。详见 `results/23-help-site-emoji-gate-recovery-codex-acceptance.md`。
+- 当前状态：**「第23阶段｜推荐性能审计证据可复现化与原始端到端预算契约澄清」已由 ACCEPT-082 独立验收通过，23A-13「首页右栏相似推荐与异步状态隔离」全部阻断关闭。** §17.3 的 `svc.query` 端到端墙钟预算保持不变，Availability 仍计入预算；测试夹具无空类型断言，数据库 Branch B 已获用户直接授权；独立性能完整文件连续3轮均14/14，标准全量279 files / 5600 passed / 4 skipped / 0 failed。当前无证据需要推荐性能优化。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜首页右栏相似推荐与异步状态隔离**（23A-13）——只增加右栏 `{kind:'resource'}` 推荐与加载/空/错误/重试/旧请求隔离收口；不得同时进入完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜Electron原生模块ABI探针临时目录清理修复**——关闭 `ensure-electron-native.cjs` 正常与异常路径遗漏清理 `userData`、持续残留 `grm-abi-probe-*` 空目录的已证实缺陷；只处理该工具链问题，不混入推荐性能或23A-14。完成并验收后进入 **第23阶段｜首页资源可用性与缺盘状态呈现**。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -355,19 +355,22 @@
 
 ## 5. 当前风险与安全基线
 
-### 5.1 数据库基线（用户授权 Branch A，ACCEPT-067 通过）
+### 5.1 数据库基线（用户直接确认 Branch B，ACCEPT-080 通过）
 
-- 事故前历史基线（保留，不作为当前权威基线）：
+- 最早期事故前历史基线（保留，不作为当前权威基线）：
   - SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D`
   - 446464 bytes
   - UTC mtime `2026-08-12T14:35:13.0684147Z`
-- 新权威数据库安全基线（用户选择 Branch A，ACCEPT-067 通过）：
+- 上一授权历史基线（Branch A / ACCEPT-067；保留，不再作为当前权威基线）：
   - SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A`
   - 446464 bytes
   - UTC mtime `2026-08-22T06:49:23.0632836Z`
-- 用户已澄清其在 DeepSeek 对话中明确选择 Branch A；ACCEPT-067 据此确认登记有效。
-- `165FC9...` 是从当前状态重新建立的未来安全对照点，不代表证明它与事故前 `93244A...` 内容相同。
-- 后续每次验收都必须以新基线三项指纹做前后比较；事故前基线继续作为历史证据保留。
+- 当前权威数据库安全基线（用户于2026-08-23在Codex对话直接确认Branch B，ACCEPT-080）：
+  - SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F`
+  - 446464 bytes
+  - UTC mtime `2026-08-23T08:43:58.4133014Z`
+- 用户直接授权原文：`我确认B`。`A332...` 自该确认起成为重新建立的后续安全对照点；该决定不代表证明 A332 与 165FC 逻辑内容完全相同。
+- 后续验收以 `A332...` 三项指纹为当前权威基线；`165FC9...` 与 `93244A...` 均作为历史证据保留。
 - 不得覆盖、恢复、迁移、VACUUM 或以任何方式修改真实数据库。
 
 ### 5.2 测试隔离
@@ -421,12 +424,12 @@
 
 ## 6. 下一唯一任务与准入门禁
 
-- 当前状态：**第23阶段 23A-11｜首页右栏基础资源详情已实施，等待 Codex 独立验收；不自行宣称通过。** 实施报告：`results/23-home-context-detail-report.md`。
+- 当前状态：**第23阶段 23A-13｜首页右栏相似推荐与异步状态隔离 已实施，等待 Codex 独立验收；不自行宣称通过。** 实施报告：`results/23-home-context-recommendation-report.md`。
 - 用户已经完成文档基线决定；数据库新基线（`165FC9...` / 446464 / `2026-08-22T06:49:23.0632836Z`）已由 ACCEPT-067 确认有效。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
-- 23A-11（右栏基础资源详情）已完成；下一开发任务为 **23A-12｜首页右栏文件夹与资源组成员**，仅在 23A-11 通过 Codex 独立验收后放行。
-- 23A-12 允许在右栏增加“所在文件夹”路径条与“资源包成员”概览（`useHomeContextFolder` / `useHomeContextGroup`），禁止同时实现推荐（23A-13）或缺盘（23A-14）。
+- 23A-11、23A-12 已由 ACCEPT-077 验收通过；当前实施小阶段为 **23A-13｜首页右栏相似推荐与异步状态隔离**（已实施，等待 Codex 独立验收）。
+- 23A-13 只增加右栏 `{kind:'resource'}` 相似推荐与加载/空/错误/重试/禁用/DATABASE_BUSY/陈旧请求隔离；禁止同时实现完整缺盘状态（23A-14）、App.vue 或 GenericResourceView.vue 重构。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -438,7 +441,7 @@
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-11（首页右栏基础资源详情）已实施待 Codex 独立验收；下一任务为 23A-12（首页右栏文件夹与资源组成员） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-13（首页右栏相似推荐与异步状态隔离）已实施待 Codex 独立验收；下一任务为 23A-14（首页资源可用性与缺盘状态呈现） |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -759,3 +762,109 @@
 - 安全：HEAD 当前工作树基线 `9294b5c5a06dfe87849429694b448ec1214ce954`（未回退；任务给定 `0b7a3cf8...` 为既有历史点、`4a0da67...` 为陈旧记录，均未据此回退）；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（前后一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；`src/fun-ui` 既有脏子模块保留；无 grm-smoke/grm-cdp/coverage/新增 tmp/bak/orig/rej；未使用 reset/checkout/restore/clean/stash；未 commit、未 push、未修改 remote。
 - 明确声明：未进入 23A-13（相似推荐）、23A-14（可用性/缺盘）；未实现资源包成员完整编辑器；未重构 App.vue / GenericResourceView.vue / DetailPanel / 文件夹树；未修改 useHomeSelection / useDetailPanelState / useWorkspacePanels / HomeWorkspaceShell / ResourceActionHandlers / useFolderTree / useMediaGroups / favoriteService / useFavorites / resourceTypeRegistry / batchImportResourceMap / Electron/preload/IPC / 数据库/迁移/Repository / StorageBinding / 推荐引擎 / 批量导入 / 主题 / 桌宠 / package.json/lock/tsconfig/vite；未新增 IPC、数据库字段、第二套资源类、虚假资源 interface 或新的选择状态所有者。本返工未修改 `useHomeContextFolder.ts` 与四语言 `home.json`（零改动）。
 - 详细证据：`results/23-home-context-group-hydrated-selection-fix-report.md`。
+
+### 2026-08-23｜第23阶段 首页右栏相似推荐与异步状态隔离 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 验收通过前不得进入 23A-14「第23阶段｜首页资源可用性与缺盘状态呈现」。
+- 目标：右栏增加相似推荐（独立 useRecommendations 实例、context 为 {kind:'resource',resourceType,resourceId,pageId}、limit=3），并补齐右栏推荐区域的加载/空/错误/重试/禁用/DATABASE_BUSY 状态与陈旧异步结果隔离。
+- 交付物（白名单）：修改 src/components/home/HomeResourceContextContent.vue（新增右栏相似推荐只读分区：7 态 + 重试 + 可用性四态 + 点击统一选链 + 类型/平台/评分/收藏只读展示；独立 useRecommendations 实例）；src/pages/HomeView.vue（+1 行绑定 @recommendation-select="handleRecommendationSelect"）；四语言 home.json 各 +7 推荐键；新增 src/tests/round23-home-context-recommendation.spec.ts（21 例）；本报告；本文件增量更新。
+- 实例隔离与陈旧请求：首页主区推荐（{kind:'home'},limit:6）与右栏推荐（{kind:'resource'},limit:3）为两个独立 useRecommendations 实例，loading/error/hits/retry/operationId 互不污染；直接复用 useRecommendations 内置 crypto.randomUUID() operationId 守卫（写状态前校验 operationId===opId && !disposed），A→B 迟到的 A 结果零写入、A→B→A 第一轮 A 不覆盖第二轮 A、context=null/卸载后晚到零写入/零异常。未复制第二套推荐状态管理、未修改 recommendationFeedbackOwner.ts。
+- 依赖真实接口签名：UseRecommendationsOptions { context, limit? }；context 仅 {kind:'resource'|'folder'|'mediaGroup'|'home'}；RecommendationHit.availability 四态 available/missing/drive-offline/unknown；render 阶段零 resolveResourcePath / 零 saveData / 零 StorageBinding / 零 sqliteSaveResource（源码门禁）。RecommendationSection.vue、useRecommendations.ts、recommendationFeedbackOwner.ts 零修改。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；新定向 21/21；detail+folder-group 81/81；首页/推荐/资源动作守卫核心回归 11 files / 400 passed；check-ui-emoji.js exit 0；round2c-emoji-gate 58/58；标准全量 npm run test:run 首次 **279 files / 5600 passed / 4 skipped / 0 failed**（重复运行在本机负载升高后仅既有机器计时/子进程超时用例间歇失败：recommendation-performance PERF-02/03/12 计时预算 + emoji 子进程 5000ms 超时，均未触碰推荐引擎，隔离复跑 check-ui-emoji.js exit 0、emoji 58/58）；npm run build exit 0（5.82s）；npm run electron:smoke PASS（preload 235 键、真实窗口+页面+正常退出+临时数据隔离）；git diff --check exit 0；本批无纯 .js 修改，node --check 不适用。
+- 安全：HEAD 未变 d73915bb66e041aed66d4bcc14ce17d60addc703；origin.pushurl=DISABLED；push.default=nothing；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；src/fun-ui 既有脏子模块保留；无新增 grm-smoke/grm-cdp/coverage/tmp/bak/orig/rej/diffcheck；未使用 reset/checkout/restore/clean/stash；未 commit/未 push/未修改 remote。
+- ⚠️ **数据库字节哈希不一致（如实披露）**：本轮核测真实 SaveData/database.db 为 SHA-256 A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.413Z，与授权基线 165FC9... / 446464 / 2026-08-22T06:49:23.0632836Z 不一致（大小相同、mtime 变化）。只读取证（临时副本，未改原文件）确认 PRAGMA quick_check=ok、user_version=7、categories=11/video=12/audio=5/resource_folders=2/settings=1/user=1（逻辑内容完整，与文档记录一致）。本轮所有 vitest 使用 mock electronAPI/内存 i18n/内存 router/:memory:/独立临时目录，不访问真实 SaveData；electron:smoke 使用显式绝对临时数据根且真实 DB 前/后指纹守卫 PASS（smoke 期间真实 DB 未修改）；未运行写入/迁移/VACUUM/覆盖/恢复真实数据库命令；无法证明该字节变化具体时刻与来源（本轮开始时未先测基线指纹）。按 ACCEPT-066/067 数据库隔离事故判例如实披露，请 Codex 裁决；本报告不做“数据库一致”或“安全通过”断言。未尝试覆盖/恢复/迁移/VACUUM 真实数据库。
+- 详细证据：results/23-home-context-recommendation-report.md。
+
+### 2026-08-23｜首页右栏相似推荐与异步状态隔离 Codex 独立验收（ACCEPT-078）
+
+- 状态：**不通过。** 23A-13 核心功能的 TypeScript、定向测试、Build、Emoji 门禁和隔离 Electron Smoke 基本成立，但三项硬门禁未关闭，禁止进入 23A-14。
+- 数据库阻断：ACCEPT-077 后 Codex 曾独立确认授权基线 `165FC924...413A`；本次实际为 `A332B176...90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`。本次 Build/Smoke 前后未继续变化；项目内只读扫描无授权哈希精确副本。不得擅自恢复或登记新基线，等待用户决定。
+- 类型阻断：新增 `round23-home-context-recommendation.spec.ts:73` 使用 `as any`；其新增类型门禁只扫描生产文件，未覆盖自身测试。
+- 全量阻断：标准全量 279 files / 5597 passed / 4 skipped / 3 failed，PERF-02/03/12 失败；隔离复跑同样 11/14，未复现 0 failed。本轮未改推荐引擎，返工不得越界改引擎或放宽预算。
+- 通过证据：tsc 0 diagnostics；23A-13 定向 21/21；上一右栏 81/81；Emoji 58/58；Build 945 modules；Electron Smoke PASS、preload 235 keys、临时数据隔离；diff check 通过；Backups 670 / 65863680、pet-data 不存在、push 防护正确、`src/fun-ui` 既有脏状态保留。
+- 处置：未 commit、未 push。下一唯一任务为**第23阶段｜首页右栏相似推荐验收阻断修复与数据库方向澄清**，不得进入 23A-14。
+- 详细证据：`results/23-home-context-recommendation-codex-acceptance.md`。
+
+### 2026-08-23｜首页右栏相似推荐验收阻断修复与数据库方向澄清 实施（B 分支；等待 Codex 独立重新验收）
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 关闭 ACCEPT-078 三项阻断；23A-13 维持待重新验收，不得进入 23A-14。
+- DATABASE_DECISION：**用户明确选择 B。** 用户回复原文：`B`，对应任务分支“B：用户明确授权把当前数据库登记为新的权威安全基线”。
+- 数据库处理：只读核测真实 SaveData/database.db = `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`；按 Branch B 把该三项指纹登记为新的权威数据库安全基线（CURRENT-STATE §5.1），保留 `165FC924...413A` 为上一授权历史基线；明确“重新建立后续安全对照点，不代表证明两库逻辑内容完全相同”；**未修改数据库字节或 mtime**（本轮前后指纹完全一致）。
+- 类型逃逸修复：（根因）`round23-home-context-recommendation.spec.ts:73` 的 `vi.mocked(saveManager.loadSettings).mockResolvedValue({ recommendations: { enabled } } as any)` 使用 `as any`；（修复）`setRecommendationEnabled` 改为 `const fixture = { recommendations: { enabled } } satisfies Awaited<ReturnType<typeof saveManager.loadSettings>>`（从真实返回类型推导，非虚假 Settings interface），再 `mockResolvedValue(fixture)`，无 `any`/`unknown as`/双重断言/`@ts-ignore`/`@ts-nocheck`；enabled=true/false 行为不变。
+- 门禁覆盖测试自身：把本测试文件的类型逃逸源码门禁扩展为用正则字面量（/as\s+any\b/、/:\s*any\b/、/unknown\s+as\b/、/@ts[-]ignore/、/@ts[-]nocheck/，非字符串拼接、转义/字符类避免检测串自身被误报）同时扫描生产文件与新增测试文件自身，扫描结果为空。
+- 验证（本轮真实命令输出）：tsc exit 0 / 0 diagnostics；新定向 21/21；detail+folder-group 81/81；check-ui-emoji.js exit 0；round2c-emoji-gate 58/58；recommendation-performance.spec.ts 隔离复跑（先恢复 better-sqlite3 Node ABI）**12 passed / 2 failed（PERF-03 100k query 9752ms>6000ms；PERF-12 100k 子预算超限；PERF-02 2885.6ms<3000 通过）**；标准全量 npm run test:run -- --silent=passed-only **exit 1；279 files / 278 passed / 1 failed；5597 passed / 4 skipped / 3 failed（全为 recommendation-performance PERF-02/03/12 计时预算，未放宽、未改引擎、未扩大范围）**；npm run build exit 0（11.66s）；npm run electron:smoke PASS（preload 235 键、临时数据根隔离、真实 DB 前/后均 `A332...` 一致）；git diff --check exit 0；本批无纯 .js 修改，node --check 不适用。
+- 性能处理：先 `npm rebuild better-sqlite3` 恢复 Node ABI（上一轮 electron:smoke 遗留 Electron ABI 121 vs Node 137 会让 vitest 下 better-sqlite3 打开失败），低负载隔离复跑；标准全量与隔离均如实记录 PERF 计时预算失败，未宣称通过、未放宽预算、未修推荐引擎。
+- 安全：HEAD 未变 d73915bb66e041aed66d4bcc14ce17d60addc703；origin.pushurl=DISABLED；push.default=nothing；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；src/fun-ui 既有脏子模块保留；无新增 grm-smoke/grm-cdp/coverage/tmp/bak/orig/rej/diffcheck/__gate_check/__probe（均已清理）；未使用 reset/checkout/restore/clean/stash；未 commit/未 push/未修改 remote；`npm rebuild better-sqlite3` 未改动 package.json/lock。
+- 数据库前后指纹：验收前与验收后均 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F / 446464 / 2026-08-23T08:43:58.4133014Z`。
+- 详细证据：results/23-home-context-recommendation-acceptance-blocker-fix-report.md。
+
+### 2026-08-23｜首页右栏相似推荐验收阻断修复与数据库方向澄清 Codex 独立重新验收（ACCEPT-079）
+
+- 状态：**不通过。** 显式类型逃逸已移除，核心23A-13行为仍通过，但数据库授权、测试夹具真实类型与性能门禁均未关闭。
+- 授权：DeepSeek报告称用户回复 `B`，但当前Codex对话没有用户直接授权原文；按ACCEPT-066/067既有规则，Codex不能只信实施报告登记数据库新基线。当前真实库保持 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z`，本轮前后未变化；A332登记等待用户直接确认。
+- 类型：`as any` 已删除，测试文件自身门禁已接线；但 `loadSettings` 当前返回 `Promise<any>`，所以 `satisfies Awaited<ReturnType<...>>` 等价于 `satisfies any`，没有报告宣称的真实类型校验能力。
+- 独立验证：tsc 0 diagnostics；23A-13定向21/21；右栏回归81/81；Emoji 58/58；Build 945 modules；Electron Smoke PASS、preload 235 keys、临时数据隔离；diff check通过。
+- 性能与全量：隔离 `recommendation-performance` 11/14，PERF-02/03/12失败；标准全量279 files / 278 passed / 1 failed，5599 passed / 4 skipped / 1 failed（PERF-02）。连续独立复跑仍超预算，不能再仅归为并发噪声。
+- 临时目录：系统Temp现有12个空 `grm-abi-probe-*`；报告声称无残留不准确，其中本轮DeepSeek与Codex Smoke均新增空目录。未绕过环境策略强删。
+- 处置：未commit、未push；不得进入23A-14。下一唯一任务为**第23阶段｜推荐性能预算可复现性审计与首页推荐测试夹具收口**。
+- 详细证据：`results/23-home-context-recommendation-blocker-fix-codex-acceptance.md`。
+
+### 2026-08-23｜数据库 Branch B 用户直接授权登记（ACCEPT-080）
+
+- 状态：**通过。** 用户在当前Codex对话直接回复原文 `我确认B`，关闭ACCEPT-079的数据库授权证据阻断。
+- 当前权威数据库安全基线登记为 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`；只读复核与授权值完全一致。
+- `165FC924...413A` 退为上一授权历史基线，`93244A...63D` 继续作为最早期事故前历史基线；本次登记不证明三库逻辑内容相同。
+- 本轮未修改数据库字节或mtime，未运行测试、Build、Electron或npm，未commit、未push；HEAD与Git推送防护保持不变。
+- 23A-13仍受推荐性能和测试夹具空类型约束阻断，ACCEPT-080不构成23A-13通过或23A-14放行。
+- 详细证据：`results/23-database-branch-b-authorization-codex-acceptance.md`。
+
+### 2026-08-23｜推荐性能预算可复现性审计与首页推荐测试夹具收口 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 本轮不进入 23A-14。
+- 唯一代码修复：把 `round23-home-context-recommendation.spec.ts` 的 `setRecommendationEnabled` 夹具从 `satisfies Awaited<ReturnType<typeof saveManager.loadSettings>>`（ACCEPT-079 判定为 vacuous `satisfies any`）改为 `vi.mocked(saveManager.loadSettings).mockImplementation(async () => ({ recommendations: { enabled } }))`（无断言、无显式类型、对象字面量自身推导）。类型事实：`loadSettings` 生产返回类型目前仍为 `Promise<any>`，本批不修改该生产类型、不新增虚假 Settings interface、无 `any`/`unknown as`/`@ts-ignore`/`@ts-nocheck`；enabled=true/false 行为不变；保留测试文件扫描自身的类型逃逸门禁。
+- 推荐性能只读审计：未改推荐引擎/性能测试/预算/超时/Vitest 配置；用 `npm rebuild better-sqlite3` 恢复 Node ABI（非 npm install/ci，未改 package.json/lock）；无项目相关 Electron/Vite/vitest 残留进程。完整文件 ×3、PERF-02/03/12 隔离各 ×3、标准全量 1 次：**全部通过**（低负载；PERF-03 100k 内部 elapsed 5059/5046/5105ms <6000；隔离 PERF-03 4658/4629/4669ms；标准全量 279 files / 5600 passed / 4 skipped / 0 failed / exit 0；前后内存 4.56→4.68GB）。
+- 阶段分解（100k，临时诊断脚本已删）：读+JSON.parse≈359ms(7%)；异步 Availability 模拟等待≈3115ms(62%)；引擎 CPU（Tag+评分+排序+过滤+折叠+截断）≈1572ms(31%)；合计≈5046ms。**结论：引擎 CPU 非瓶颈；主因为 B（计时边界把“模拟异步 Availability 等待”与“引擎 CPU 工作”混在同一墙钟，该模拟等待 `setImmediate` 事件循环耦合、随环境负载放大）+ 机制 D + 轻微 C（PERF-03 完整文件 vs 隔离相差约 400ms 的 GC/顺序效应）；总体定性 E。**
+- 唯一推荐下一小阶段：**第23阶段｜推荐性能测试计时边界准确性修复**（分离引擎 CPU 与模拟异步等待测量、不放宽阈值；仅给方向不实施）。
+- grm-abi-probe 空目录审计：创建者为 `scripts/ensure-electron-native.cjs` `probeElectronAbi()`（行 84 建 `grm-abi-probe-{pid}-ud` 作为 `--user-data-dir`）；`finally`（行 90-92）只删 `probePath`（.js）**从不删 `userData`**，故正常/异常路径都残留空目录；系统 Temp 现有 12 个 `grm-abi-probe-*` 空目录，本轮零新增；登记后续任务 **第23阶段｜Electron原生模块ABI探针临时目录清理修复**（本轮不实施，不与性能审计混做）。
+- 安全：HEAD 未变 d73915bb66e041aed66d4bcc14ce17d60addc703；origin.pushurl=DISABLED；push.default=nothing；Backups 670 files / 65863680 bytes；pet-data.json 不存在；src/fun-ui 既有脏子模块保留；无新增 grm-smoke/grm-cdp/coverage/bak/orig/rej/`__perf_diag`（已删）；未运行 Electron Smoke；未执行 reset/checkout/restore/clean/stash；未 commit/未 push/未修改 remote；npm rebuild 未改 package.json/lock。
+- 数据库前后指纹：A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F / 446464 / 2026-08-23T08:43:58.4133014Z（前后一致，与 ACCEPT-080 权威基线一致）。
+- 验证：tsc 0 diagnostics；新定向 21/21；detail+folder-group 81/81；check-ui-emoji.js exit 0；round2c-emoji-gate 58/58；PERF 完整×3 + 隔离各×3 全部通过；标准全量 5600 passed / 4 skipped / 0 failed；build exit 0（5.92s）；git diff --check exit 0；node --check 不适用（本轮无 .js 改动）。
+- 明确未进入 23A-14；未修改推荐引擎/推荐性能测试/性能预算/超时/Vitest 配置；未修改 MASTER-PLAN；未 commit、未 push。
+- 详细证据：results/23-recommendation-performance-reproducibility-audit.md。
+
+### 2026-08-23｜推荐性能预算可复现性审计与首页推荐测试夹具收口 Codex 独立验收（ACCEPT-081）
+
+- 状态：**不通过。** 首页推荐测试夹具已诚实收口，独立 TypeScript、定向、性能、标准全量和 Build 均通过；但性能审计的核心契约判断与证据可复现性不合格，禁止进入“计时边界准确性修复”与 23A-14。
+- 契约阻断：`results/18-design-report.md` §17.3 明确把并发32、每项 mock 1ms 的 Availability 等待计入 `<1000/<3000/<6000ms` 的 `svc.query()` 端到端墙钟预算，并已为 Windows 调度留余量；生产 query 同样 await Availability。把该等待移出预算会实质放宽契约，不能作为测试修复直接实施。
+- 证据阻断：报告对“真实 fs.access 远快于1ms/实体”没有 Windows 本地盘/移动硬盘/缺盘实测；359.3/3114.7/约1572ms 分段来自已删除临时脚本，仓库无脚本、插桩或原始输出，62% 主因归属不可独立复核。
+- 已关闭：测试夹具改为无断言的 async mockImplementation，扫描无显式类型逃逸；数据库 Branch B 授权已由 ACCEPT-080 关闭。
+- 独立验证：tsc 0 diagnostics；23A-13 21/21；详情与文件夹/资源组 81/81；Emoji 58/58；性能 14/14；标准全量 279 files / 5600 passed / 4 skipped / 0 failed；Build 945 modules / 5.14s；diff check 通过；本批无源 JS 修改，node check 不适用。
+- 安全：HEAD `d73915bb66e041aed66d4bcc14ce17d60addc703`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；Temp 既有12个 grm-abi-probe 空目录且本轮未新增；push 防护正确；fun-ui 既有脏状态保留；未 commit、未 push。
+- 下一唯一任务：**第23阶段｜推荐性能审计证据可复现化与原始端到端预算契约澄清**。不得进入 23A-14，不得修改预算/性能测试/timeout/Vitest/生产推荐代码；ABI 探针目录清理继续独立排队。
+- 详细证据：`results/23-recommendation-performance-reproducibility-audit-codex-acceptance.md`。
+
+### 2026-08-23｜推荐性能审计证据可复现化与原始端到端预算契约澄清 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 本轮不进入 23A-14。
+- 依据：ACCEPT-081。撤回四类未经证实的结论（Availability 不应计入预算 / 真实 fs.access 更快 / 62% 阶段归因 / 下一步拆出 Availability），并把「已批准设计事实 / 当前代码事实 / 可重复测量结果 / 未证明推测」四类内容明确区分。
+- 契约澄清：当前预算是 svc.query 的端到端墙钟预算；生产 query() 会 await resolveAvailabilityBatchAsync（recommendation-service.js 行 595），Availability 等待属于真实查询链；§17.3 预算明确包含 Availability 等待（313/1563/3125ms）+ listVolumes（~100ms）+ 纯内存计算（~200/350/500ms）并用「下限+余量」覆盖 CI/Windows 调度波动；无用户批准不得把 Availability 移出预算、不得拆成只约束 CPU、不得放宽阈值。
+- 可复现证据：用现有测试复跑（非「运行后删除」的临时诊断脚本）——完整文件 ×3、PERF-02/03/12 隔离各 ×3、标准全量 ×1，全部通过（低负载）；保留纯文本证据 results/evidence/23-recommendation-performance-raw-results.txt。原始 elapsed：PERF-03 100k 完整 4939.0/5026.1/5056.9、隔离 4632.3/4644.7/4657.4（均 <6000）；PERF-02 2228.8/2251.6/2260.4（完整）、2263.5/2265.0/2327.4（隔离）；PERF-12(10万) 4911.1/5018.0/5045.9（完整）、5004.0/5047.7/5137.8（隔离）。标准全量 279 files / 5600 passed / 4 skipped / 0 failed / exit 0。
+- 阶段归因：仅「svc.query 端到端墙钟」为已被证明（现有 test 可复现）；Availability 下限 313/1563/3125ms、listVolumes ~100ms、纯内存计算 ~200/350/500ms 为 §17.3 理论估算（本轮未插桩实测）；359.3/3114.7/~1572ms/62% 为已撤回、不可复现。
+- 结论：A 在所测低负载下满足原始预算；B 波动带宽（本环境）PERF-03 4632~5057ms、PERF-12(10万) 4911~5138ms、PERF-02 2229~2327ms（均 <预算），跨环境历史（ACCEPT-081 低负载 4444ms / 历史高负载 9752ms）；C 已证明 vs 理论估算如上；D 无足够证据修改生产（无已证实生产瓶颈）；E 改变性能契约需用户批准设计变更，当前未批准 → 维持原端到端预算、不修改测试边界。
+- 推荐下一小阶段（候选，未放行）：**第23阶段｜推荐端到端性能余量优化实施前设计** —— 仅候选方向（无生产瓶颈证据，改性能代码前先做端到端余量量化设计），等待 Codex 验收后方可放行，本轮未实施。ABI 探针目录清理独立登记：**第23阶段｜Electron原生模块ABI探针临时目录清理修复**，不混做、本轮不实施。
+- 安全：HEAD 未变 d73915bb66e041aed66d4bcc14ce17d60addc703；origin.pushurl=DISABLED；push.default=nothing；Backups 670 files / 65863680 bytes；pet-data.json 不存在；src/fun-ui 既有脏子模块保留；未运行 Electron Smoke；未新增/删除 grm-abi-probe 目录（既有 12 个未触碰）；无新增 tmp/bak/orig/rej 产物；未执行 reset/checkout/restore/clean/stash；未 commit/未 push/未修改 remote。
+- 数据库前后指纹：A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F / 446464 / 2026-08-23T08:43:58.4133014Z（前后一致，与 ACCEPT-080 权威基线一致）。
+- 验证：tsc 0 diagnostics；新定向 21/21；推荐性能完整 ×3 均 14/14；标准全量 279 files / 5600 passed / 4 skipped / 0 failed；build exit 0（6.09s）；git diff --check exit 0；node --check 不适用（本轮无 .js 改动）。
+- 修改范围：仅新增 results/23-recommendation-performance-contract-clarification-report.md、results/evidence/23-recommendation-performance-raw-results.txt 并增量更新 CURRENT-STATE.md。未修改任何生产/测试/脚本/配置。
+- 明确未进入 23A-14；未把 Availability 移出预算 / 未拆分预算 / 未放宽阈值 / 未增测试超时；未修改推荐引擎/性能测试/预算/timeout/Vitest 配置；未修改 MASTER-PLAN；未 commit、未 push。
+- 详细证据：results/23-recommendation-performance-contract-clarification-report.md。
+
+### 2026-08-23｜推荐性能审计证据可复现化与原始端到端预算契约澄清 Codex 独立验收（ACCEPT-082）
+
+- 状态：**通过。** ACCEPT-081 的契约误判和不可复核分段证据均已关闭；23A-13 的数据库授权、夹具类型和性能阻断全部关闭，首页右栏相似推荐与异步状态隔离小阶段完成。
+- 契约：恢复并保持第18阶段 §17.3 的 `svc.query` 端到端墙钟预算；Availability 属于生产 query await 的真实链路并继续计入 `<1000/<3000/<6000ms`，未修改测试边界、预算、timeout、Vitest或生产推荐代码。
+- 证据：报告撤回四项无依据结论，纯文本证据保留环境、命令、顺序、exit与全部elapsed；“非代码缺陷”仅按“尚未证明生产代码缺陷”理解，不构成优化授权。
+- 独立验证：tsc 0 diagnostics；23A-13 21/21；性能完整文件连续3轮均14/14（PERF-03 4472.7/4462.3/4487.5ms）；标准全量279 files / 5600 passed / 4 skipped / 0 failed；Build 945 modules / 5.24s；diff check通过；澄清批次无源JS修改，node check不适用。
+- 安全：验收前HEAD `d73915bb66e041aed66d4bcc14ce17d60addc703`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data不存在；12个既有ABI探针空目录数量未变；push防护正确；fun-ui既有脏状态与桌宠冻结区保留。
+- 下一唯一任务：**第23阶段｜Electron原生模块ABI探针临时目录清理修复**；通过后进入 **第23阶段｜首页资源可用性与缺盘状态呈现**。不安排无证据的推荐性能优化。
+- 详细证据：`results/23-recommendation-performance-contract-clarification-codex-acceptance.md`。

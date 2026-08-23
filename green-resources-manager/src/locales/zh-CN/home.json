@@ -90,5 +90,12 @@
   "contextGroupCount": "{current} / {total}",
   "contextGroupCurrent": "当前成员",
   "contextGroupMemberClick": "选择资源包成员",
-  "contextGroupMemberUnavailable": "该成员暂时无法查看"
+  "contextGroupMemberUnavailable": "该成员暂时无法查看",
+  "contextRecommendation": "相似推荐",
+  "contextRecommendationLoading": "正在加载相似推荐…",
+  "contextRecommendationEmpty": "暂无相似推荐",
+  "contextRecommendationDisabled": "推荐功能已关闭",
+  "contextRecommendationOffline": "硬盘离线",
+  "contextRecommendationMissing": "文件缺失",
+  "contextRecommendationUnknown": "未知"
 }

@@ -89,5 +89,12 @@
   "contextGroupCount": "{current} / {total}",
   "contextGroupCurrent": "當前成員",
   "contextGroupMemberClick": "選擇資源包成員",
-  "contextGroupMemberUnavailable": "該成員暫時無法檢視"
+  "contextGroupMemberUnavailable": "該成員暫時無法檢視",
+  "contextRecommendation": "相似推薦",
+  "contextRecommendationLoading": "正在載入相似推薦…",
+  "contextRecommendationEmpty": "暫無相似推薦",
+  "contextRecommendationDisabled": "推薦功能已關閉",
+  "contextRecommendationOffline": "硬碟離線",
+  "contextRecommendationMissing": "檔案缺失",
+  "contextRecommendationUnknown": "未知"
 }

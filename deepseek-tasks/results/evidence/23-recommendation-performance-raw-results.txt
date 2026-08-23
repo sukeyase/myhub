@@ -1,0 +1,103 @@
+第23阶段｜推荐性能审计证据可复现化 原始测量记录
+==================================================
+
+日期：2026-08-23
+执行方：DeepSeek（审计纠正，等待 Codex 验收）
+工作目录：green-resources-manager
+
+[环境]
+node -v                                 -> v24.15.0
+CPU                                    -> Intel(R) Core(TM) i9-14900HX
+物理核数                                -> 24
+逻辑处理器                              -> 32
+总内存                                  -> 15.63 GB
+测量前可用内存                          -> 4.61 GB（free）
+better-sqlite3 ABI（node -e 探测）       -> ABI_OK（Node ABI；npm rebuild better-sqlite3 恢复，非 npm install/ci）
+
+[残留进程检查（测量前）]
+命令：Get-CimInstance ... name in (electron.exe,node.exe,vite.exe) 且 CommandLine 匹配 vitest|vite|electron|GreenResourcesManager|recommendation|grm-smoke
+结果：无（PROC_SCAN_DONE，无匹配项）
+
+[数据库指纹（只读，未访问业务内容）]
+测量前：SHA-256=A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F  SIZE=446464  MTIME=2026-08-23T08:43:58.4133014Z
+测量后：SHA-256=A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F  SIZE=446464  MTIME=2026-08-23T08:43:58.4133014Z
+（前后完全一致；与 CURRENT-STATE §5.1 当前权威数据库安全基线 ACCEPT-080 一致）
+
+[测量顺序]
+1. recommendation-performance.spec.ts 完整文件 ×3（连续）
+2. PERF-02 单独 ×3（-t PERF-02:）
+3. PERF-03 单独 ×3（-t PERF-03:）
+4. PERF-12 单独 ×3（-t PERF-12:）
+5. npm run test:run -- --silent=passed-only ×1（标准全量）
+
+[1] 完整文件 ×3  命令：npx vitest run src/tests/recommendation-performance.spec.ts
+--- 运行 #1（exit 0）---
+[PERF-01] 1万实体 query=466.1ms hits=50
+[PERF-02] 5万实体 query=2228.8ms hits=50
+[PERF-03] 10万实体 query=5026.1ms hits=50
+[PERF-12] 10000 资源 query=489.1ms（预算 1000ms）
+[PERF-12] 50000 资源 query=2479.9ms（预算 3000ms）
+[PERF-12] 100000 资源 query=5018.0ms（预算 6000ms）
+Test Files  1 passed (1)
+Tests  14 passed (14)
+--- 运行 #2（exit 0）---
+[PERF-01] 1万实体 query=461.5ms hits=50
+[PERF-02] 5万实体 query=2251.6ms hits=50
+[PERF-03] 10万实体 query=4939.0ms hits=50
+[PERF-12] 10000 资源 query=445.8ms（预算 1000ms）
+[PERF-12] 50000 资源 query=2460.4ms（预算 3000ms）
+[PERF-12] 100000 资源 query=5045.9ms（预算 6000ms）
+Test Files  1 passed (1)
+Tests  14 passed (14)
+--- 运行 #3（exit 0）---
+[PERF-01] 1万实体 query=487.1ms hits=50
+[PERF-02] 5万实体 query=2260.4ms hits=50
+[PERF-03] 10万实体 query=5056.9ms hits=50
+[PERF-12] 10000 资源 query=444.5ms（预算 1000ms）
+[PERF-12] 50000 资源 query=2441.1ms（预算 3000ms）
+[PERF-12] 100000 资源 query=4911.1ms（预算 6000ms）
+Test Files  1 passed (1)
+Tests  14 passed (14)
+
+[2] PERF-02 单独 ×3  命令：npx vitest run src/tests/recommendation-performance.spec.ts -t PERF-02:
+#1 exit 0: [PERF-02] 5万实体 query=2263.5ms hits=50 ; Tests 1 passed | 13 skipped (14)
+#2 exit 0: [PERF-02] 5万实体 query=2265.0ms hits=50 ; Tests 1 passed | 13 skipped (14)
+#3 exit 0: [PERF-02] 5万实体 query=2327.4ms hits=50 ; Tests 1 passed | 13 skipped (14)
+
+[3] PERF-03 单独 ×3  命令：npx vitest run src/tests/recommendation-performance.spec.ts -t PERF-03:
+#1 exit 0: [PERF-03] 10万实体 query=4644.7ms hits=50 ; Tests 1 passed | 13 skipped (14)
+#2 exit 0: [PERF-03] 10万实体 query=4657.4ms hits=50 ; Tests 1 passed | 13 skipped (14)
+#3 exit 0: [PERF-03] 10万实体 query=4632.3ms hits=50 ; Tests 1 passed | 13 skipped (14)
+
+[4] PERF-12 单独 ×3  命令：npx vitest run src/tests/recommendation-performance.spec.ts -t PERF-12:
+#1 exit 0: [PERF-12] 10000=457.3ms(预算1000) / 50000=2283.5ms(预算3000) / 100000=5004.0ms(预算6000) ; Tests 1 passed | 13 skipped (14)
+#2 exit 0: [PERF-12] 10000=465.3ms / 50000=2293.7ms / 100000=5137.8ms ; Tests 1 passed | 13 skipped (14)
+#3 exit 0: [PERF-12] 10000=460.1ms / 50000=2265.1ms / 100000=5047.7ms ; Tests 1 passed | 13 skipped (14)
+
+[5] 标准全量 ×1  命令：npm run test:run -- --silent=passed-only
+exit 0; Test Files 279 passed (279); Tests 5600 passed | 4 skipped (5604); 0 failed
+可用内存（前后）：4.62 GB -> 4.65 GB
+
+[min / median / max —— 内部 elapsed（ms），本文件直接观测值]
+PERF-01 完整×3 : 461.5 / 466.1 / 487.1（预算1000）
+PERF-02 完整×3 : 2228.8 / 2251.6 / 2260.4（预算3000）
+PERF-02 隔离×3 : 2263.5 / 2265.0 / 2327.4（预算3000）
+PERF-03 完整×3 : 4939.0 / 5026.1 / 5056.9（预算6000）
+PERF-03 隔离×3 : 4632.3 / 4644.7 / 4657.4（预算6000）
+PERF-12(1万) 完整×3 : 444.5 / 445.8 / 489.1（预算1000）
+PERF-12(5万) 完整×3 : 2441.1 / 2460.4 / 2479.9（预算3000）
+PERF-12(10万) 完整×3 : 4911.1 / 5018.0 / 5045.9（预算6000）
+PERF-12(1万) 隔离×3 : 457.3 / 460.1 / 465.3（预算1000）
+PERF-12(5万) 隔离×3 : 2265.1 / 2283.5 / 2293.7（预算3000）
+PERF-12(10万) 隔离×3 : 5004.0 / 5047.7 / 5137.8（预算6000）
+
+[观测到的波动带宽（同一测量口径）]
+PERF-03 全部6次 : 4632.3 ~ 5056.9 ms（带宽 ~425ms；均 <6000）
+PERF-12(10万) 全部6次 : 4911.1 ~ 5137.8 ms（带宽 ~227ms；均 <6000）
+PERF-02 全部6次 : 2228.8 ~ 2327.4 ms（带宽 ~99ms；均 <3000）
+（说明：完整文件内与隔离值略有差异；这类同文件内前序用例导致的少量偏差，属设计估算口径内，见报告第 6 节）
+
+[备注]
+- 本文所有 elapsed 为现有 recommendation-performance.spec.ts 中 runQuery 的“内部 elapsed”（仅 svc.query 墙钟），非 Vitest 用例总耗时（后者含 buildLargeDb/DB/resolver 搭建）。
+- 本轮未使用“运行后删除”的临时诊断脚本作为核心证据；未对生产服务或既有性能测试做任何插桩、修改。
+- 未运行 Electron Smoke；未新增/删除 grm-abi-probe 目录；未安装依赖；未 commit/push。

@@ -89,5 +89,12 @@
   "contextGroupCount": "{current} / {total}",
   "contextGroupCurrent": "現在のメンバー",
   "contextGroupMemberClick": "グループメンバーを選択",
-  "contextGroupMemberUnavailable": "このメンバーは一時的に表示できません"
+  "contextGroupMemberUnavailable": "このメンバーは一時的に表示できません",
+  "contextRecommendation": "おすすめ",
+  "contextRecommendationLoading": "おすすめを読み込み中…",
+  "contextRecommendationEmpty": "おすすめはありません",
+  "contextRecommendationDisabled": "おすすめ機能はオフです",
+  "contextRecommendationOffline": "ドライブがオフライン",
+  "contextRecommendationMissing": "ファイルがありません",
+  "contextRecommendationUnknown": "不明"
 }
