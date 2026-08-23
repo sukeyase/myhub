@@ -610,6 +610,13 @@
 - origin（klsdf/GreenResourcesManager）推送防护未解除：`pushurl=DISABLED`、`push.default=nothing` 保持原位；新增 remote `backup` → `https://github.com/sukeyase/resourcemanage.git`。
 - 23A-11 的功能独立验收不在本次收口范围内；本条目只关闭“私人 GitHub 首次备份”门禁。
 
+### 2026-08-23｜README/LICENSE 重写为用户项目身份
+
+- 用户指示：根目录 README.md / README_EN.md / LICENSE 为原项目内容（YanChenXiang / 帽子社 / HAT-SOFT / PolyForm Noncommercial 1.0.0），不是用户自己的，删除重写为符合本项目的版本。
+- README.md / README_EN.md：重写为当前项目（0.7.5）说明——产品介绍、特色（内置查看器/收藏足迹/本地推荐/资源包/A·B·D 主题/四语言/本地数据）、技术栈、开发指南、第三方声明；移除原项目 Bilibili、QQ 群、帽子社链接与“Made by YanChenXiang”署名；帮助手册链接改为根目录 `./help-site/index.html`。
+- LICENSE：改为 MIT License，Copyright (c) 2026 sukeyase。
+- 遗留提醒（未处理，待用户决定）：`green-resources-manager/package.json` 的 `author` 字段仍为 “YanChenXiang”；应用内的 QQ 群链接（历史提交“更新qq链接”）未动；代码历史中仍保留原作者的提交记录。
+
 ### 2026-08-23｜首页右栏基础资源详情 Codex 独立验收（ACCEPT-072）
 
 - 状态：**不通过。** 不得进入 23A-12「首页右栏文件夹与资源组成员」。
