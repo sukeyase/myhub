@@ -78,5 +78,16 @@
   "contextNoRating": "暫無評分",
   "contextTags": "標籤",
   "contextMore": "更多操作",
-  "contextTagClick": "依標籤篩選"
+  "contextTagClick": "依標籤篩選",
+  "contextFolder": "所在資料夾",
+  "contextFolderLoading": "正在載入所在資料夾…",
+  "contextFolderLoadFailed": "所在資料夾載入失敗",
+  "contextFolderOpen": "開啟資料夾",
+  "contextGroup": "資源包成員",
+  "contextGroupLoading": "正在載入資源包成員…",
+  "contextGroupLoadFailed": "資源包成員載入失敗",
+  "contextGroupCount": "{current} / {total}",
+  "contextGroupCurrent": "當前成員",
+  "contextGroupMemberClick": "選擇資源包成員",
+  "contextGroupMemberUnavailable": "該成員暫時無法檢視"
 }

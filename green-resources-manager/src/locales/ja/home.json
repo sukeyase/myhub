@@ -78,5 +78,16 @@
   "contextNoRating": "評価なし",
   "contextTags": "タグ",
   "contextMore": "その他の操作",
-  "contextTagClick": "タグで絞り込む"
+  "contextTagClick": "タグで絞り込む",
+  "contextFolder": "フォルダ",
+  "contextFolderLoading": "フォルダを読み込み中…",
+  "contextFolderLoadFailed": "フォルダの読み込みに失敗しました",
+  "contextFolderOpen": "フォルダを開く",
+  "contextGroup": "グループメンバー",
+  "contextGroupLoading": "グループメンバーを読み込み中…",
+  "contextGroupLoadFailed": "グループメンバーの読み込みに失敗しました",
+  "contextGroupCount": "{current} / {total}",
+  "contextGroupCurrent": "現在のメンバー",
+  "contextGroupMemberClick": "グループメンバーを選択",
+  "contextGroupMemberUnavailable": "このメンバーは一時的に表示できません"
 }

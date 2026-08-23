@@ -207,6 +207,8 @@
           :detail="homeContextDetail"
           @tag="handleHomeContextTagClick"
           @more="handleHomeContextMore"
+          @group-member-select="handleGroupMemberSelect"
+          @folder-open="handleFolderOpen"
         />
       </template>
     </HomeWorkspaceShell>
@@ -253,6 +255,8 @@ import { HOME_TYPE_CHIPS } from '../config/homeTypeChips'
 import type { IconKey } from '../utils/iconRegistry'
 import HomeResourceContextContent from '../components/home/HomeResourceContextContent.vue'
 import type { HomeResourceContextDetail } from '../components/home/HomeResourceContextContent.vue'
+import type { HomeContextFolderCrumb } from '../composables/useHomeContextFolder'
+import type { HomeGroupMemberSelection } from '../composables/useHomeContextGroup'
 
 /** 首页经统一选链打开右栏的“资源实体”（全部为真实组合导出的类型，非虚构 interface）。 */
 type HomeResourceEntryItem = HomeRecentEntry | HomeFavoriteEntry | HomeContinueReadingEntry | HomeRecentPlayEntry
@@ -262,7 +266,7 @@ type HomeResourceEntryItem = HomeRecentEntry | HomeFavoriteEntry | HomeContinueR
  * 资源条目（最近浏览/收藏/继续阅读/最近播放/资源包/推荐命中）。
  * 资源包（HomePackagePreview）与推荐命中（RecommendationHit）来自真实事件载荷。
  */
-type HomeSelectionItem = HomeResourceEntryItem | HomePackagePreview | RecommendationHit
+type HomeSelectionItem = HomeResourceEntryItem | HomePackagePreview | RecommendationHit | HomeGroupMemberSelection
 
 /** 空白字符串按缺失处理（非空即视为存在）。 */
 function nonEmptyIdentity(value: string | undefined): boolean {
@@ -398,6 +402,7 @@ interface ContextSourceResource {
   readonly isFavorite?: unknown
   readonly rating?: unknown
   readonly tags?: unknown
+  readonly parentFolderId?: unknown
 }
 
 /** 真实名称（'name' in item 窄化到携带 name 的 union 成员；缺失 → ''）。 */
@@ -522,6 +527,28 @@ function contextResourceOf(item: HomeSelectionItem): ContextSourceResource | nul
 }
 
 /**
+ * 第23阶段 23A-12：从选中条目派生真实 parentFolderId（所在文件夹权威输入）。
+ * - favorite 入口携带真实资源对象（resource.parentFolderId 真实字段）；
+ * - 推荐 resource 命中可从真实持久化 resourcePayload.parentFolderId 或顶层 parentFolderId 读取；
+ * - recent/continue/play 入口不携带真实资源对象 → null（无合法父文件夹，不请求）。
+ * 空白/非字符串按 null 处理；绝不伪造“根目录”。
+ */
+function deriveHomeContextParentFolderId(item: HomeSelectionItem): string | null {
+  const resource = contextResourceOf(item)
+  const fromResource = readContextString(resource, 'parentFolderId')
+  if (fromResource) return fromResource
+  if (isRecommendationResourceItem(item)) {
+    const payload = item.resourcePayload
+    if (payload !== undefined && payload !== null) {
+      const raw = BaseResources.extractPrimitiveValue(payload.parentFolderId)
+      if (typeof raw === 'string' && raw) return raw
+    }
+    if (typeof item.parentFolderId === 'string' && item.parentFolderId) return item.parentFolderId
+  }
+  return null
+}
+
+/**
  * 从选中的真实资源条目构造右栏基础详情（cast-free 判别读取）。
  * - favorite 入口携带真实资源对象（resource.rating / resource.tags / resource.isFavorite 真实字段）；
  *   recent/continue/play 入口只携带展示字段（名称/封面/格式），不带评分/Tag，因此评分/Tag 为稳定占位。
@@ -567,6 +594,7 @@ function buildHomeResourceContextItem(
     tags,
     favoritable: favouritable,
     resource,
+    parentFolderId: deriveHomeContextParentFolderId(item),
   }
 }
 
@@ -978,6 +1006,33 @@ export default {
      */
     handleHomeContextMore() {
       // 预留：右栏更多菜单操作在后续阶段接线。
+    },
+    /**
+     * 第23阶段 23A-12（ACCEPT-075 返工）：资源包成员点击——只进入首页现有统一选择链。
+     * 载荷为真实水合资源选择 payload（规范 reference + 真实 ResourceClass.fromJSON 实例 + 展示字段），
+     * 不再根据展示 DTO 猜测资源字段。先更新选择（useHomeSelection.select）再经 useDetailPanelState.show
+     * 打开/更新右栏（R-2）；reference 与 resource 的 ID/规范类型一致性已在 composable 层 fail-closed，
+     * 不一致成员不会上抛本事件。不启动/不播放/不自动播放/不记录活动/不写资源/不删除文件/不写回 resolvedPath。
+     */
+    handleGroupMemberSelect(selection: HomeGroupMemberSelection) {
+      this.commitSelection(selection, {
+        kind: 'resource',
+        reference: selection.reference,
+      })
+    },
+    /**
+     * 第23阶段 23A-12：文件夹路径条目点击——复用项目现有 folder 窗口公开契约
+     * electronAPI.openFolderWindow({ folderId })，由主进程守卫；不调用 shell 打开真实路径、
+     * 不新增 IPC、不写数据库、不移动资源、不记录活动。
+     */
+    handleFolderOpen(crumb: HomeContextFolderCrumb) {
+      const api = window.electronAPI
+      if (!api || typeof api.openFolderWindow !== 'function') return
+      api.openFolderWindow({ folderId: crumb.id }).catch((err: unknown) => {
+        if (err instanceof Error) {
+          console.warn('[home-context] 打开文件夹窗口失败:', err.message)
+        }
+      })
     },
   },
   async mounted() {

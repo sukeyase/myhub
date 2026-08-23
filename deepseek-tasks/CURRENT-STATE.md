@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜首页右栏文件夹与资源组成员」经 ACCEPT-075 独立验收不通过。** 文件夹路径与资源组只读展示主体成立，但成员点击把缩减展示 DTO 当作完整选择对象，丢失已水合成员的真实 resource、parentFolderId、收藏、Tag 和评分；点击后所在文件夹及 23A-11 基础详情能力退化。必须先完成“首页右栏资源包成员真实水合选择链修复”，不得进入相似推荐。详见 `results/23-home-context-folder-group-codex-acceptance.md`。
+- 当前状态：**「第23阶段｜首页右栏文件夹与资源组成员」已由 ACCEPT-077 整体独立验收通过，23A-12 正式完成。** ACCEPT-075 的真实水合选择链与 ACCEPT-076 的帮助站 Emoji 永久门禁均已关闭；build-help 前后门禁稳定通过，标准全量 0 failed。下一任务已放行为「首页右栏相似推荐与异步状态隔离」。详见 `results/23-help-site-emoji-gate-recovery-codex-acceptance.md`。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜首页右栏资源包成员真实水合选择链修复**——只修复 ACCEPT-075 的成员展示 DTO/真实资源选择断层及对应行为测试；不得进入相似推荐、完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜首页右栏相似推荐与异步状态隔离**（23A-13）——只增加右栏 `{kind:'resource'}` 推荐与加载/空/错误/重试/旧请求隔离收口；不得同时进入完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -54,6 +54,18 @@
 
 ## 4. 最新可核实工程证据
 
+第23阶段｜帮助站生成产物 Emoji 永久门禁恢复 实施（2026-08-23，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 关闭 ACCEPT-076 的 P1「当前 HEAD 的 help-site 生成产物稳定违反 Emoji 永久门禁」；重新验收 23A-12 整体前不得进入相似推荐、完整缺盘状态或其他 UI 重构。
+- 实体误报根因与修复：`check-ui-emoji.js` 的 `ENT_RE` 把任意 2～6 位十六进制实体无条件当 Emoji/符号命中，从不解析 code point，导致 `&#x2F;`=`/`、`&#x3D;`=`=` 等普通实体误报。现改为：`EMOJI_RANGES` 单一事实来源（`EMOJI_RE` 由其派生）；`parseHexEntity` 解析实体为 code point（非法/畸形/超范围/代理区安全返回 `null`）；`matchAllEmoji` 只对解码后落在 `EMOJI_RANGES` 的实体报告；`findEmojiInText` 及 AST/JSON/CSS/HTML 各入口自动继承新判定；真实行列/上下文定位不变。普通实体不误报，Emoji/符号（🎮/✖/⭐/→）实体仍检出。
+- Prism vendor 字符来源：`help-site/assets/prism-vendor-*.js` 中两处 `✖`（U+2716）来自 `node_modules/prismjs/prism.js`（第 1765/1767 行）file-highlight 插件内部错误字符串（`'✖ Error ' + status + ...` / `'✖ Error: File does not exist or is empty'`），项目 `src` 下零对应字面字符；`help-site/` 为 `.gitignore`（第 94 行）忽略的生成产物、非 git 跟踪，不能靠手工改带 hash 压缩文件。
+- 窄扫描边界：新增 `isPrismVendorChunk`/`PRISM_VENDOR_CHUNK_RE`，只跳过精确形状 `help-site/assets/prism-vendor-<hash>.js`；不匹配 `index-*.js`、`vue-vendor-*.js`、`other-vendor-*.js`、`src` 下 `prism-vendor` 生产文件、`help-site/index.html`；不依赖具体 hash（换 hash 仍正确）；兼容 Windows 分隔符。**未形成任何目录级/宽泛 vendor 豁免**（`ALLOWLIST` 仍为空、`isAllowlisted` 未动、未加 `*vendor*` 通配、未豁免 help-site 或其 sources）。HTML 扫描范围扩展为 `public/` 或精确 `help-site/index.html`（帮助站入口仍被扫描，其中真实 Emoji 仍被发现）。
+- 新增门禁测试（round2c-emoji-gate.spec.ts，39→58 例，原例零删除零弱化）：`&#x2F;`/`&#x3D;`/普通十六进制字母/数字实体不误报；Emoji/箭头/Dingbat 实体检出；畸形/超范围/代理实体安全忽略；实体行列定位准确；`scanTsJsStrings`/`scanLocaleJson` 普通实体不误报、Emoji 实体仍报告；Prism vendor 窄边界精确识别（含当前 `CztPJKWv`）、普通 index/其他 vendor/`src` prism-vendor/`help-site/index.html` 均不被排除、Windows 分隔符、不依赖 hash；边界集成（prism-vendor 第三方 `✖` 被跳过、普通 index chunk 真实 Emoji 仍发现、`help-site/index.html` 真实 Emoji 仍发现）。
+- 验证（本轮真实命令输出）：`node scripts/check-ui-emoji.js` exit 0；`round2c-emoji-gate.spec.ts` 58/58（build-help 前后均通过）；`npm run build-help` exit 0（176 modules、1.78s、hash 与构建前一致、emptyOutDir 无残留孤立旧 chunk、`help-site/index.html` 引用四个资产均存在）；`tsc --noEmit` exit 0 / 0 diagnostics；`round23-home-context-folder-group.spec.ts` 38/38；核心四文件 143/143；标准全量 `test:run --silent=passed-only` **278 files / 5578 passed / 4 skipped / 1 failed**（唯一失败为 recommendation-performance PERF-12 计时预算，全量并行负载下 3167ms>3000 / 6670ms>6000，**隔离低负载复跑该文件 14/14 通过**，属既有机器计时抖动、与本轮零相关、未触碰推荐引擎）；`npm run build` exit 0（945 modules / 11.15s）；`electron:smoke` **PASS**（app-ready/db-ready/window-created/page-loaded、preload 235 键、真实 DB 三项指纹前后不变、临时数据根已清理、退出码 0）；`git diff --check` exit 0；`scripts/check-ui-emoji.js` `node --check` exit 0。
+- 安全：HEAD `9294b5c5a06dfe87849429694b448ec1214ce954`（与私人 `backup/main` 一致）；`origin.pushurl=DISABLED`；`push.default=nothing`；真实 `SaveData/database.db` SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（前后一致）；Backups 670 files / 65863680 bytes；`pet-data.json` 不存在；`src/fun-ui` 既有脏子模块保留原样；未 commit/push/修改 remote/reset/checkout/restore/clean/stash/npm install/npm ci；桌宠冻结区零改动；无新增 grm-smoke/grm-cdp/coverage/tmp/bak/orig/rej 调试产物（`results/02-result.md.bak`、`bakin.png`、`*rejection*.md` 为既有跟踪或合法命名子串命中）。
+- 23A-12 零改动：本轮仅改 `scripts/check-ui-emoji.js`、`src/tests/round2c-emoji-gate.spec.ts`、本状态文件、本报告及 build-help 生成的 help-site；`useHomeContextGroup.ts`/`useHomeContextFolder.ts`/`HomeResourceContextContent.vue`/`HomeView.vue`/`round23-home-context-folder-group.spec.ts`/App/GenericResourceView/DetailPanel/四语言 home.json/Electron/IPC/数据库/StorageBinding/推荐/主题/批量导入/桌宠/package.json/lock/tsconfig/主应用构建结构全部零改动。
+- 未进入相似推荐（23A-13）与资源完整可用性/缺盘状态（23A-14）；未删除 Prism 功能/帮助页代码高亮/合法帮助内容（第三方 chunk 仅由门禁跳过其内部字符串）。
+- 详细证据：`results/23-help-site-emoji-gate-recovery-report.md`。
 第23阶段｜数据库基线授权澄清后 Codex 独立复验（2026-08-22，ACCEPT-067）：
 
 - 状态：**通过。** 用户明确澄清其在 DeepSeek 对话中选择了 Branch A；ACCEPT-066 因看不到跨对话授权而作出的无授权判断被本次澄清取代，失败历史保留但不再作为实时门禁。
@@ -706,3 +718,38 @@
 - 安全：HEAD 与私人远端 main 均为 `0b7a3cff8798d7e99691ef281fbbf6407918afda`；数据库三项指纹、670 个 Backups、pet-data、临时目录和 origin push 防护均保持基线；未 commit/push 本次未通过实现。
 - 下一唯一任务：**第23阶段｜首页右栏资源包成员真实水合选择链修复**。只关闭 DTO/真实资源选择断层并补足真实字段与广播行为测试，不进入相似推荐。
 - 详细证据：`results/23-home-context-folder-group-codex-acceptance.md`。
+
+### 2026-08-23｜首页右栏资源包成员真实水合选择链修复 Codex 独立验收（ACCEPT-076）
+
+- 状态：**功能返工通过，项目整体验收不通过。** ACCEPT-075 的 DTO/真实资源选择断层已关闭，但不得进入相似推荐。
+- 已关闭：成员用现有生产 ResourceClass.fromJSON 契约生成真实选择载荷；实例 ID/规范类型 fail-closed；点击后 parentFolderId、评分、Tag、收藏、封面和格式全部保留；文件夹/资源组按新身份重查；真实广播 callback 与 disposer 回归通过。
+- 唯一当前阻断：`round2c-emoji-gate.spec.ts` 独立复跑稳定 2 failed；当前 HEAD 已提交的 `help-site/assets/index-C_66luxO.js` 与 `prism-vendor-CztPJKWv.js` 共四处命中永久 UI Emoji/符号门禁，不能按“与返工无关”豁免。
+- 独立验证：tsc 0 diagnostics；返工定向 38/38；核心四文件 143/143；全量 278 files / 5557 passed / 4 skipped / 3 failed，其中 launcher 并发超时隔离复跑 27/27、Emoji 两例仍稳定失败；Build 9.16s；Electron smoke PASS；diff check 通过。
+- 安全：HEAD 与私人远端 main 均为 `9294b5c5a06dfe87849429694b448ec1214ce954`；数据库三项指纹、670 个 Backups、pet-data、临时目录和 origin push 防护均保持基线；未 commit/push 未通过快照。
+- 下一唯一任务：**第23阶段｜帮助站生成产物 Emoji 永久门禁恢复**。只修复当前 help-site 构建产物门禁并验证重建稳定性，随后重新验收 23A-12。
+- 详细证据：`results/23-home-context-group-hydrated-selection-fix-codex-acceptance.md`。
+
+### 2026-08-23｜帮助站生成产物 Emoji 永久门禁恢复及 23A-12 整体复验（ACCEPT-077）
+
+- 状态：**通过。** ACCEPT-076 的确定性 Emoji 门禁已关闭，ACCEPT-075 的真实水合选择链保持通过；23A-12「首页右栏文件夹与资源组成员」正式完成。
+- 门禁：普通 HTML 实体按解码码点过滤；仅精确跳过 Prism 第三方生成 chunk；普通入口、其他 vendor、src 和 help-site/index.html 仍扫描；新增 19 例后 Round 2C 为 58/58，build-help 后复跑仍通过。
+- 文档纠正：实施报告误称 help-site 未被 Git 跟踪；独立核对实际有 5 个已跟踪产物。本次确定性 build-help 没有产生 help-site diff，代码结论不受影响。
+- 独立验证：tsc 0 diagnostics；23A-12 定向 38/38；核心四文件 143/143；全量 278 files / 5579 passed / 4 skipped / 0 failed；Build 945 modules / 5.64s；Electron smoke PASS；node check 与 diff check 通过。
+- 安全：验收前 HEAD 与私人远端 main 均为 `9294b5c5a06dfe87849429694b448ec1214ce954`；数据库三项指纹、670 个 Backups、pet-data、临时目录和 origin push 防护均保持基线；`src/fun-ui` 既有脏状态未触碰。
+- 下一唯一任务：**第23阶段｜首页右栏相似推荐与异步状态隔离**。只做右栏资源上下文推荐与异步状态收口，不进入完整缺盘状态或其他大组件重构。
+- 详细证据：`results/23-help-site-emoji-gate-recovery-codex-acceptance.md`。
+
+
+### 2026-08-23｜第23阶段 首页右栏资源包成员真实水合选择链修复 实施（等待 Codex 独立重新验收）
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 验收通过前不得进入 23A-13「首页右栏相似推荐与异步状态隔离」。
+- 目标：关闭 ACCEPT-075 唯一 P1 —— 让资源包成员点击进入统一选链时携带经项目现有生产水合契约生成的真实资源实例；展示 DTO（HomeGroupMemberEntry）与选择载荷（HomeGroupMemberSelection）明确分离；成员点击后 23A-11 基础详情（真实名称/封面/格式/评分/Tag/收藏对象）与所在文件夹/资源组两组合随成员身份重新加载；收藏广播布尔门禁/requestToken/broadcastRevision/identityGeneration/disposer 不退化。
+- 使用的水合契约：复用 `src/utils/resourceTypeRegistry.ts` 公开函数 `createResourceClassByTypeMap()`（从真实 `PRODUCTION_RESOURCE_CLASS_MAP` 构建映射并注册旧数据别名）+ `descriptor.resourceClass.fromJSON(row)`（与 `resolveChildInstances`/`useFavorites.hydrateRow` 同一入口），把 `sqliteGetPageData(group.pageId)` 返回的真实资源行转换为真实资源类实例；不手写假资源对象、不复制第二套映射表、不用名称/数组位置选类。
+- reference 与实例一致性验证（fail-closed）：行 `resourceType` 规范化后必须等于成员规范身份；`classMap[rawType]` 且 `fromJSON` 存在；`fromJSON` 抛错被 catch（不产生未处理 rejection）；实例 `id` 必须等于成员 `resourceId`；实例规范类型必须等于成员规范身份；任一失配 → selection=null 且 clickable=false。
+- 展示/选择分离：`HomeGroupMemberEntry` 新增 `selection: HomeGroupMemberSelection | null`；`HomeGroupMemberSelection` = 规范 reference + 真实水合 resource（`HydratedMemberResource` 只读结构视图，非虚假接口）+ 展示字段。成员按钮点击 `handleGroupMemberSelect(m)` 仅当 clickable+selection 才 `emit('group-member-select', m.selection)`；HomeView 用 `selection.reference` 提交 `selection`，不再根据 DTO 猜测字段。
+- 行为测试：`round23-home-context-folder-group.spec.ts` 36→38 例（+2 新增：水合实例规范类型与成员不一致 fail-closed；ResourceClass.fromJSON 抛错不可点击且不影响其他合法成员）。增强 installApi 真实行（parentFolderId/rating/tags/isFavorite/cover）；增强「点击 v2」用例断言 reference/名称/封面/格式/评分/Tag/收藏按钮 aria-pressed/folderGet({folderId:'f2'})/文件夹路径显示/mediaGroupGetByResource 用 v2 身份重新请求/危险行为零；新增真实 preload 订阅形状广播用例（注入 onResourceFavoriteChanged 捕获并实际触发 callback：合法 boolean 更新、畸形 isFavorite 不写状态不递增修订、切成员旧广播不污染、卸载 disposer 恰一次）。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-context-folder-group.spec.ts` **38 passed / 0 failed**；核心定向（round23-home-context-detail 43 + folder-group 38 + round23-home-selection 51 + home-workspace-shell 11）**4 files / 143 passed / 0 failed**；标准全量 `npm run test:run -- --silent=passed-only` **278 files / 5564 tests / 5556 passed / 4 skipped / 4 failed**（exit 1）；`npm run build` exit 0（✓ built in 10.91s）；`npm run electron:smoke` **PASS**（preload 235 键、真实窗口+页面+正常退出+临时数据隔离）；`git diff --check` exit 0；本返工只改 .ts/.vue/.md，`node --check` 不适用。
+- 标准全量 4 失败与本返工无关：① `round2c-emoji-gate.spec.ts`（2 例）检测到既有提交（身份清理轮重建的 `help-site/assets/index-C_66luxO.js`、`prism-vendor-CztPJKWv.js`）中的 `&#x2F;`/`&#x3D;` 与 `✖`（U+2716），非本返工引入（返工未修改 help-site，新增/修改文件未出现在违规列表）；② `recommendation-performance.spec.ts`（PERF-02/03/12）推荐引擎性能预算在并行负载下超时（未触碰推荐引擎；隔离低负载复跑 PERF-02 `2265.6ms<3000`、PERF-03 `5123.6ms<6000`、PERF-12 `454.9ms<1000` 均通过）。
+- 安全：HEAD 当前工作树基线 `9294b5c5a06dfe87849429694b448ec1214ce954`（未回退；任务给定 `0b7a3cf8...` 为既有历史点、`4a0da67...` 为陈旧记录，均未据此回退）；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（前后一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；`src/fun-ui` 既有脏子模块保留；无 grm-smoke/grm-cdp/coverage/新增 tmp/bak/orig/rej；未使用 reset/checkout/restore/clean/stash；未 commit、未 push、未修改 remote。
+- 明确声明：未进入 23A-13（相似推荐）、23A-14（可用性/缺盘）；未实现资源包成员完整编辑器；未重构 App.vue / GenericResourceView.vue / DetailPanel / 文件夹树；未修改 useHomeSelection / useDetailPanelState / useWorkspacePanels / HomeWorkspaceShell / ResourceActionHandlers / useFolderTree / useMediaGroups / favoriteService / useFavorites / resourceTypeRegistry / batchImportResourceMap / Electron/preload/IPC / 数据库/迁移/Repository / StorageBinding / 推荐引擎 / 批量导入 / 主题 / 桌宠 / package.json/lock/tsconfig/vite；未新增 IPC、数据库字段、第二套资源类、虚假资源 interface 或新的选择状态所有者。本返工未修改 `useHomeContextFolder.ts` 与四语言 `home.json`（零改动）。
+- 详细证据：`results/23-home-context-group-hydrated-selection-fix-report.md`。

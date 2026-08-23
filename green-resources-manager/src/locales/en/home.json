@@ -78,5 +78,16 @@
   "contextNoRating": "No rating",
   "contextTags": "Tags",
   "contextMore": "More actions",
-  "contextTagClick": "Filter by tag"
+  "contextTagClick": "Filter by tag",
+  "contextFolder": "Folder",
+  "contextFolderLoading": "Loading folder…",
+  "contextFolderLoadFailed": "Failed to load folder",
+  "contextFolderOpen": "Open folder",
+  "contextGroup": "Group members",
+  "contextGroupLoading": "Loading group members…",
+  "contextGroupLoadFailed": "Failed to load group members",
+  "contextGroupCount": "{current} / {total}",
+  "contextGroupCurrent": "Current member",
+  "contextGroupMemberClick": "Select group member",
+  "contextGroupMemberUnavailable": "This member is temporarily unavailable"
 }

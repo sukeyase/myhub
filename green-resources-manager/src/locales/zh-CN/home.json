@@ -79,5 +79,16 @@
   "contextNoRating": "暂无评分",
   "contextTags": "标签",
   "contextMore": "更多操作",
-  "contextTagClick": "按标签筛选"
+  "contextTagClick": "按标签筛选",
+  "contextFolder": "所在文件夹",
+  "contextFolderLoading": "正在加载所在文件夹…",
+  "contextFolderLoadFailed": "所在文件夹加载失败",
+  "contextFolderOpen": "打开文件夹",
+  "contextGroup": "资源包成员",
+  "contextGroupLoading": "正在加载资源包成员…",
+  "contextGroupLoadFailed": "资源包成员加载失败",
+  "contextGroupCount": "{current} / {total}",
+  "contextGroupCurrent": "当前成员",
+  "contextGroupMemberClick": "选择资源包成员",
+  "contextGroupMemberUnavailable": "该成员暂时无法查看"
 }

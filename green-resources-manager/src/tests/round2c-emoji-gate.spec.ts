@@ -34,8 +34,12 @@ const {
   scanCssContent,
   extractTemplateContent,
   scanTsJsStrings,
+  scanPublicHtml,
   listScannedFiles,
   runGate,
+  matchAllEmoji,
+  findEmojiInText,
+  isPrismVendorChunk,
 } = G
 
 // ---------------------------------------------------------------------------
@@ -453,5 +457,131 @@ describe('Round 2C 修复轮 — 扫描范围永久回归断言', () => {
     const r = runGate()
     expect(r.errors).toEqual([])
     expect(r.pass).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 16. 修复轮：HTML 实体识别按解码码点判定（不再过宽识别）
+// ---------------------------------------------------------------------------
+describe('Round 2C 修复轮 — HTML 实体识别按解码码点判定', () => {
+  it('普通实体 &#x2F;（解码为 /）不命中', () => {
+    expect(matchAllEmoji('&#x2F;').length).toBe(0)
+  })
+  it('普通实体 &#x3D;（解码为 =）不命中', () => {
+    expect(matchAllEmoji('&#x3D;').length).toBe(0)
+  })
+  it('普通十六进制数字/字母实体不命中（&#x41;=A, &#x30;=0, &#x20;=space）', () => {
+    expect(matchAllEmoji('&#x41; | &#x30; | &#x20; | &#x31;').length).toBe(0)
+  })
+  it('Emoji 十六进制实体命中（&#x1F3AE; 游戏手柄、&#x1F600; 笑脸）', () => {
+    expect(matchAllEmoji('&#x1F3AE;').length).toBe(1)
+    expect(matchAllEmoji('&#x1F600;').length).toBe(1)
+  })
+  it('Dingbat/符号十六进制实体命中（&#x2716; ✖、&#x2B50; ⭐）', () => {
+    expect(matchAllEmoji('&#x2716;').length).toBe(1)
+    expect(matchAllEmoji('&#x2B50;').length).toBe(1)
+  })
+  it('箭头十六进制实体命中（&#x2192; →、&#x21D2; ⇒）', () => {
+    expect(matchAllEmoji('&#x2192;').length).toBe(1)
+    expect(matchAllEmoji('&#x21D2;').length).toBe(1)
+  })
+  it('畸形/超范围/代理实体安全忽略，不抛出未捕获异常', () => {
+    expect(() => {
+      matchAllEmoji('&#xZZ;')
+      matchAllEmoji('&#x110000;')
+      matchAllEmoji('&#xD800;')
+      matchAllEmoji('bad &#x2F')
+    }).not.toThrow()
+    expect(matchAllEmoji('&#x110000;').length).toBe(0)
+    expect(matchAllEmoji('&#xD800;').length).toBe(0)
+    expect(matchAllEmoji('&#xZZ;').length).toBe(0)
+  })
+  it('实体命中的行列定位仍准确（保持真实行列与上下文）', () => {
+    const text = 'const a = "普通文本"\nconst b = "&#x1F3AE;"'
+    const hits = findEmojiInText(text)
+    const e = hits.find((h) => h.char === '&#x1F3AE;')
+    expect(e).toBeTruthy()
+    expect(e.line).toBe(2)
+    expect(e.col).toBeGreaterThan(0)
+    expect(text.slice(e.col - 1)).toContain('&#x1F3AE;')
+  })
+  it('scanTsJsStrings 对普通实体不误报、对 Emoji 实体仍报告', () => {
+    const src = 'const a = "&#x2F;"; const b = "&#x3D;"; const c = "&#x1F3AE;"'
+    const hits = scanTsJsStrings(src, 'src/x/entities.ts', process.cwd())
+    expect(hits.some((h) => h.char === '&#x2F;')).toBe(false)
+    expect(hits.some((h) => h.char === '&#x3D;')).toBe(false)
+    expect(hits.some((h) => h.char === '&#x1F3AE;')).toBe(true)
+  })
+  it('scanLocaleJson 对普通实体不误报、对 Emoji 实体仍报告（含行列）', () => {
+    const loc = JSON.stringify({ help: { link: '&#x2F;', arrow: '&#x2192;' } })
+    const hits = scanLocaleJson(loc, 'help.json', process.cwd())
+    expect(hits.some((h) => h.char === '&#x2F;')).toBe(false)
+    expect(hits.some((h) => h.char === '&#x2192;')).toBe(true)
+    const e = hits.find((h) => h.char === '&#x2192;')
+    expect(e.line).toBeGreaterThan(0)
+    expect(e.col).toBeGreaterThan(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 17. 修复轮：Prism vendor chunk 窄边界（只排除第三方生成 vendor）
+// ---------------------------------------------------------------------------
+describe('Round 2C 修复轮 — Prism vendor chunk 窄边界', () => {
+  it('正确形状 help-site/assets/prism-vendor-<hash>.js 被识别为跳过（含当前 hash）', () => {
+    expect(isPrismVendorChunk('help-site/assets/prism-vendor-CztPJKWv.js')).toBe(true)
+    expect(isPrismVendorChunk('help-site/assets/prism-vendor-aBcD_eFg1.js')).toBe(true)
+  })
+  it('help-site 普通 index chunk 不被排除（仍会被扫描）', () => {
+    expect(isPrismVendorChunk('help-site/assets/index-C_66luxO.js')).toBe(false)
+    expect(isPrismVendorChunk('help-site/assets/index-any123.js')).toBe(false)
+  })
+  it('其他 vendor chunk 不被排除（vue-vendor / other-vendor）', () => {
+    expect(isPrismVendorChunk('help-site/assets/vue-vendor-BScGYcZ1.js')).toBe(false)
+    expect(isPrismVendorChunk('help-site/assets/other-vendor-abc123.js')).toBe(false)
+  })
+  it('src 下名字含 prism-vendor 的生产文件不被排除', () => {
+    expect(isPrismVendorChunk('src/components/prism-vendor-example.ts')).toBe(false)
+    expect(isPrismVendorChunk('src/prism-vendor-any.js')).toBe(false)
+  })
+  it('help-site/index.html 不被排除（帮助站入口仍需扫描）', () => {
+    expect(isPrismVendorChunk('help-site/index.html')).toBe(false)
+  })
+  it('路径判断兼容 Windows 分隔符', () => {
+    expect(isPrismVendorChunk('help-site\\assets\\prism-vendor-CztPJKWv.js')).toBe(true)
+    expect(isPrismVendorChunk('help-site\\assets\\index-C_66luxO.js')).toBe(false)
+  })
+  it('不依赖具体 hash：构建换 hash 后仍正确', () => {
+    expect(isPrismVendorChunk('help-site/assets/prism-vendor-9999aaaA1.js')).toBe(true)
+    expect(isPrismVendorChunk('help-site/assets/prism-vendor-xyz.js')).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 18. 修复轮：窄边界不遮蔽真实 Emoji（集成行为测试）
+// ---------------------------------------------------------------------------
+describe('Round 2C 修复轮 — 窄边界不遮蔽真实 Emoji', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'ui-emoji-gate-prism-'))
+    mkdirSync(join(dir, 'help-site', 'assets'), { recursive: true })
+  })
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+  it('prism-vendor 内第三方 ✖ 被跳过，普通 index chunk 内真实 Emoji 仍被发现', () => {
+    writeFileSync(join(dir, 'help-site', 'assets', 'prism-vendor-abc123.js'), "const err = '\u2716 Error while fetching file'")
+    writeFileSync(join(dir, 'help-site', 'assets', 'index-abc123.js'), "const icon = '\ud83c\udfae'")
+    const r = runGate({ root: dir })
+    expect(r.pass).toBe(false)
+    expect(r.violations.some((v) => v.file.includes('prism-vendor-abc123.js'))).toBe(false)
+    expect(r.violations.some((v) => v.file.includes('index-abc123.js') && v.char === '\ud83c\udfae')).toBe(true)
+  })
+  it('help-site/index.html 中真实 Emoji 仍被发现（帮助站入口进入扫描范围）', () => {
+    writeFileSync(join(dir, 'help-site', 'index.html'), '<html><body>\ud83c\udfae 帮助</body></html>')
+    const listed = listScannedFiles({ root: dir })
+    expect(listed).toContain('help-site/index.html')
+    const r = runGate({ root: dir })
+    expect(r.pass).toBe(false)
+    expect(r.violations.some((v) => v.file === 'help-site/index.html' && v.char === '\ud83c\udfae')).toBe(true)
   })
 })

@@ -1,6 +1,6 @@
 <template>
   <!--
-    第23阶段 23A-11｜首页右栏基础资源详情（薄组装组件）
+    第23阶段 23A-11 基础详情 + 23A-12 所在文件夹/资源包成员（薄组装组件）
 
     契约：
     - 本组件只呈现“首页当前选中普通资源”的只读基础详情；不复用既有模态详情面板根组件
@@ -13,7 +13,8 @@
       本组件不复制收藏状态系统。
     - Tag 点击经既有 Tag 搜索路由契约（父级 buildTagSearchLocation）；本组件只上抛已净化的 tag。
     - “更多”只是安全入口外壳：上抛 more 事件，父级不接任何危险 handler。
-    - 布局遵循 D 文本基准 §24：关闭留白 → 大封面(3:2) → 标题/类型·平台 → 评分 → Tag。
+    - 布局遵循 D 文本基准 §24：关闭留白 → 大封面(3:2) → 标题/类型·平台 → 评分 → Tag →
+      所在文件夹 → 资源包成员。本阶段不出现相似推荐。
   -->
   <div class="home-resource-context" data-testid="home-resource-context">
     <div class="home-resource-context__cover">
@@ -91,6 +92,103 @@
         {{ tag }}
       </AppChip>
     </div>
+
+    <!-- 第23阶段 23A-12：所在文件夹（只读路径条；来自真实 folderGet + folderAncestors） -->
+    <div
+      v-if="folderVisible"
+      class="home-resource-context__section home-resource-context__folder"
+      data-testid="home-context-folder"
+    >
+      <h4 class="home-resource-context__section-title">{{ $t('home.contextFolder') }}</h4>
+      <p v-if="folderStatus === 'loading'" class="home-resource-context__section-note">{{ $t('home.contextFolderLoading') }}</p>
+      <div v-else-if="folderStatus === 'error'" class="home-resource-context__section-error" role="alert">
+        <span class="home-resource-context__section-error-text">{{ $t('home.contextFolderLoadFailed') }}</span>
+        <button
+          type="button"
+          class="home-resource-context__section-retry"
+          data-testid="home-context-folder-retry"
+          @click="folderRetry"
+        >{{ $t('home.retry') }}</button>
+      </div>
+      <nav
+        v-else
+        class="home-resource-context__folder-path"
+        :aria-label="$t('home.contextFolder')"
+        data-testid="home-context-folder-path"
+      >
+        <template v-for="(crumb, idx) in displayFolderPath" :key="crumb.id">
+          <span v-if="idx > 0" class="home-resource-context__folder-sep" aria-hidden="true">›</span>
+          <button
+            type="button"
+            class="home-resource-context__folder-crumb"
+            :class="{ 'home-resource-context__folder-crumb--current': idx === displayFolderPath.length - 1 }"
+            :title="crumb.name"
+            :aria-label="folderCrumbAria(crumb)"
+            @click="$emit('folder-open', crumb)"
+          >{{ crumb.name }}</button>
+        </template>
+      </nav>
+    </div>
+
+    <!-- 第23阶段 23A-12：资源包成员（只读概览；来自真实 mediaGroupGetByResource + 水合） -->
+    <div
+      v-if="groupVisible"
+      class="home-resource-context__section home-resource-context__group"
+      data-testid="home-context-group"
+    >
+      <div class="home-resource-context__section-header">
+        <h4 class="home-resource-context__section-title">{{ $t('home.contextGroup') }}</h4>
+        <span
+          v-if="groupStatus === 'ready' && groupCountLabel"
+          class="home-resource-context__group-count"
+          data-testid="home-context-group-count"
+        >{{ groupCountLabel }}</span>
+      </div>
+      <p v-if="groupStatus === 'loading'" class="home-resource-context__section-note">{{ $t('home.contextGroupLoading') }}</p>
+      <div v-else-if="groupStatus === 'error'" class="home-resource-context__section-error" role="alert">
+        <span class="home-resource-context__section-error-text">{{ $t('home.contextGroupLoadFailed') }}</span>
+        <button
+          type="button"
+          class="home-resource-context__section-retry"
+          data-testid="home-context-group-retry"
+          @click="groupRetry"
+        >{{ $t('home.retry') }}</button>
+      </div>
+      <div
+        v-else-if="groupStatus === 'ready' && groupMembers.length > 0"
+        class="home-resource-context__group-members"
+        role="list"
+        data-testid="home-context-group-members"
+      >
+        <button
+          v-for="m in groupMembers"
+          :key="m.key"
+          type="button"
+          class="home-resource-context__group-member"
+          :class="{
+            'home-resource-context__group-member--current': m.isCurrent,
+            'home-resource-context__group-member--disabled': !m.clickable,
+          }"
+          :disabled="!m.clickable"
+          :title="groupMemberTitle(m)"
+          :aria-label="groupMemberAria(m)"
+          data-testid="home-context-group-member"
+          @click="handleGroupMemberSelect(m)"
+        >
+          <span class="home-resource-context__group-member-thumb">
+            <img
+              v-if="m.cover && !brokenGroupCovers.has(m.key)"
+              :src="m.cover"
+              :alt="m.name"
+              class="home-resource-context__group-member-img"
+              @error="markGroupCoverBroken(m.key)"
+            />
+            <AppIcon v-else :name="m.iconKey" decorative size="20" class="home-resource-context__group-member-fallback" />
+          </span>
+          <span class="home-resource-context__group-member-label">{{ groupMemberLabel(m) }}</span>
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -101,7 +199,7 @@
  * 类型边界：仅依赖真实类型（ResourceReference / IconKey / 归一化 detail 接口），
  * 不使用宽泛类型断言或显式类型抑制指令，不依赖宽泛索引签名逃逸。
  */
-import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { ref, computed, reactive, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import AppChip from '../common/AppChip.vue'
@@ -111,6 +209,10 @@ import { normalizeResourceType } from '../../utils/resourceReference'
 import { isResourceFavorited } from '../../utils/favoriteStatus'
 import { toggleFavorite, onFavoriteChanged } from '../../services/favoriteService'
 import type { FavoriteChangedPayload } from '../../services/favoriteService'
+import { useHomeContextFolder } from '../../composables/useHomeContextFolder'
+import type { HomeContextFolderCrumb, HomeContextFolderSource } from '../../composables/useHomeContextFolder'
+import { useHomeContextGroup } from '../../composables/useHomeContextGroup'
+import type { HomeGroupMemberEntry, HomeGroupMemberSelection, HomeContextGroupSource } from '../../composables/useHomeContextGroup'
 
 /** 真实资源可收藏展示面（与 favoriteService / favoriteStatus 最小字段面一致；不做类型逃逸）。 */
 export interface ContextResourceLike {
@@ -141,6 +243,8 @@ export interface HomeResourceContextDetail {
   readonly favoritable: boolean
   /** 真实收藏资源对象（仅供 favoriteService 切换；不可收藏/未携带时为 null）。 */
   readonly resource: ContextResourceLike | null
+  /** 真实资源对象 parentFolderId（null/空白/非法 → 不请求文件夹；仅部分入口携带真实对象）。 */
+  readonly parentFolderId?: string | null
 }
 
 const props = defineProps<{
@@ -150,9 +254,112 @@ const props = defineProps<{
 const emit = defineEmits<{
   tag: [tag: string]
   more: []
+  'group-member-select': [selection: HomeGroupMemberSelection]
+  'folder-open': [crumb: HomeContextFolderCrumb]
 }>()
 
 const { t } = useI18n()
+
+// ==========================================================================
+// 第23阶段 23A-12：所在文件夹 + 资源包成员（只读组合；均带独立代次/卸载门禁）
+// ==========================================================================
+
+/** 所在文件夹只读组合：权威输入为当前实体规范身份 + 真实 parentFolderId。 */
+const folderSource = (): HomeContextFolderSource => ({
+  reference: props.detail.reference,
+  parentFolderId: props.detail.parentFolderId ?? null,
+})
+const folderCtx = useHomeContextFolder({ getSource: folderSource })
+
+/** 资源包成员只读组合：权威输入为当前实体规范身份（resourceType + resourceId）。 */
+const groupSource = (): HomeContextGroupSource => ({
+  reference: props.detail.reference,
+})
+const groupCtx = useHomeContextGroup({ getSource: groupSource })
+
+/** 成员封面加载失败专态：切换为类型占位图标（按真实 memberId 记录；reactive Set）。 */
+const brokenGroupCovers = reactive(new Set<string>())
+function markGroupCoverBroken(key: string): void {
+  brokenGroupCovers.add(key)
+}
+function clearBrokenGroupCovers(): void {
+  brokenGroupCovers.clear()
+}
+
+/** 所在文件夹分区是否渲染（idle=无合法 parentFolderId → 不渲染；loading/ready/error 渲染）。 */
+const folderVisible = computed<boolean>(() =>
+  folderCtx.status.value === 'loading' ||
+  folderCtx.status.value === 'ready' ||
+  folderCtx.status.value === 'error',
+)
+const folderStatus = computed(() => folderCtx.status.value)
+const folderPath = computed(() => folderCtx.path.value)
+
+/** 长路径截断显示（root→leaf）：至多显示最近的 FOLDER_PATH_MAX 个层级；每个层级保留可访问 title。 */
+const FOLDER_PATH_MAX = 5
+const displayFolderPath = computed<readonly HomeContextFolderCrumb[]>(() => {
+  const p = folderPath.value
+  if (p.length <= FOLDER_PATH_MAX) return p
+  return Object.freeze(p.slice(p.length - FOLDER_PATH_MAX))
+})
+
+function folderCrumbAria(crumb: HomeContextFolderCrumb): string {
+  return t('home.contextFolderOpen') + ' · ' + crumb.name
+}
+
+/** 重试必须真实重新发起请求（新代次），不能只切换 UI。 */
+function folderRetry(): void {
+  void folderCtx.retry()
+}
+
+/** 资源包成员分区是否渲染（empty/idle=当前资源不属于任何组或不可查询 → 不渲染）。 */
+const groupVisible = computed<boolean>(() =>
+  groupCtx.status.value === 'loading' ||
+  groupCtx.status.value === 'ready' ||
+  groupCtx.status.value === 'error',
+)
+const groupStatus = computed(() => groupCtx.status.value)
+const groupMembers = computed(() => groupCtx.members.value)
+const groupCurrentIndex = computed(() => groupCtx.currentIndex.value)
+
+/** “当前成员序号 / 总成员数”（当前成员非本组时以 “- / N” 稳定展示）。 */
+const groupCountLabel = computed<string>(() => {
+  const total = groupMembers.value.length
+  if (total === 0) return ''
+  const current = groupCurrentIndex.value
+  return t('home.contextGroupCount', { current: current === null ? '-' : current, total })
+})
+
+function groupMemberTitle(m: HomeGroupMemberEntry): string {
+  return m.name || m.canonicalType
+}
+
+function groupMemberAria(m: HomeGroupMemberEntry): string {
+  const name = m.name || m.canonicalType
+  const prefix = m.isCurrent ? t('home.contextGroupCurrent') : t('home.contextGroupMemberClick')
+  const suffix = m.clickable ? '' : ' · ' + t('home.contextGroupMemberUnavailable')
+  return prefix + ' · ' + name + suffix
+}
+
+function groupMemberLabel(m: HomeGroupMemberEntry): string {
+  if (m.name) return m.name
+  return m.typeLabelKey ? t(m.typeLabelKey) : m.canonicalType
+}
+
+/** 重试必须真实重新发起请求（新代次），不能只切换 UI。 */
+function groupRetry(): void {
+  void groupCtx.retry()
+}
+
+/**
+ * 资源包成员点击：只对 clickable 且携带真实选择载荷的成员上抛 group-member-select。
+ * 载荷为真实水合资源选择 payload（reference + 真实实例 + 展示字段），
+ * HomeView 不再根据展示 DTO 猜测资源字段。不可点击成员按钮已 disabled，不会触发。
+ */
+function handleGroupMemberSelect(m: HomeGroupMemberEntry): void {
+  if (!m.clickable || !m.selection) return
+  emit('group-member-select', m.selection)
+}
 
 /** 封面加载失败专态：切换为受信类型占位图标。 */
 const coverBroken = ref(false)
@@ -229,6 +436,7 @@ watch(
   () => {
     identityGeneration += 1
     coverBroken.value = false
+    clearBrokenGroupCovers()
     requestToken += 1
     pending.value = false
     resyncFavorite()
@@ -485,6 +693,202 @@ resyncFavorite()
 
 .home-resource-context__tag {
   max-width: 100%;
+}
+
+/* 第23阶段 23A-12：所在文件夹 + 资源包成员 */
+.home-resource-context__section {
+  min-width: 0;
+}
+
+.home-resource-context__section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  min-width: 0;
+}
+
+.home-resource-context__section-title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+  flex: 0 0 auto;
+}
+
+.home-resource-context__section-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
+}
+
+.home-resource-context__section-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  min-width: 0;
+}
+
+.home-resource-context__section-error-text {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.home-resource-context__section-retry {
+  flex: 0 0 auto;
+  padding: 2px var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.home-resource-context__section-retry:hover {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.home-resource-context__section-retry:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* 紧凑路径条：不撑破右栏；每个层级单行省略 + title 保留全名 */
+.home-resource-context__folder-path {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+
+.home-resource-context__folder-sep {
+  color: var(--text-tertiary);
+  flex: 0 0 auto;
+  font-size: var(--font-size-sm);
+}
+
+.home-resource-context__folder-crumb {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 110px;
+  padding: 2px var(--spacing-xs);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-resource-context__folder-crumb:hover {
+  background: var(--color-primary-soft);
+}
+
+.home-resource-context__folder-crumb:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.home-resource-context__folder-crumb--current {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+  cursor: default;
+}
+
+.home-resource-context__group-count {
+  flex: 0 0 auto;
+  font-size: var(--font-size-sm);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.home-resource-context__group-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  min-width: 0;
+}
+
+.home-resource-context__group-member {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 64px;
+  padding: var(--spacing-xs);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.home-resource-context__group-member:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.home-resource-context__group-member:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.home-resource-context__group-member--current {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+.home-resource-context__group-member--disabled {
+  opacity: 0.55;
+  cursor: default;
+  color: var(--text-tertiary);
+}
+
+.home-resource-context__group-member-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-resource-context__group-member-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.home-resource-context__group-member-fallback {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.home-resource-context__group-member-label {
+  font-size: var(--font-size-xs);
+  color: inherit;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

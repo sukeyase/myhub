@@ -47,16 +47,72 @@ const babel = require('@babel/parser')
 // 常量
 // ---------------------------------------------------------------------------
 
-/** 与 Round 2A/2B 门禁一致的 Emoji/符号码点范围（含 Dingbat / 几何 / 箭头） */
-const EMOJI_RE =
-  /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{25A0}-\u{25FF}\u{2190}-\u{21FF}]/gu
+/**
+ * 与 Round 2A/2B 门禁一致的 Emoji/符号码点范围（含 Dingbat / 几何 / 箭头）。
+ * 单一事实来源：EMOJI_RE 由 EMOJI_RANGES 派生，isEmojiCodePoint 也使用同一份范围，
+ * 确保「字面字符」与「HTML 实体解码后的 code point」判定完全一致，避免两套范围漂移。
+ */
+const EMOJI_RANGES = [
+  [0x1f000, 0x1faff],
+  [0x2600, 0x27bf],
+  [0x2300, 0x23ff],
+  [0x2b00, 0x2bff],
+  [0x25a0, 0x25ff],
+  [0x2190, 0x21ff],
+]
+
+const EMOJI_RE = new RegExp(
+  '[' + EMOJI_RANGES.map(([lo, hi]) => `\\u{${lo.toString(16)}}-\\u{${hi.toString(16)}}`).join('') + ']',
+  'gu',
+)
+
+/** 判断 code point 是否落在 Emoji/符号范围内（与 EMOJI_RE 完全一致） */
+function isEmojiCodePoint(cp) {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return false
+  for (const [lo, hi] of EMOJI_RANGES) {
+    if (cp >= lo && cp <= hi) return true
+  }
+  return false
+}
 
 /** HTML 实体（十六进制），如 &#x1F5BC; */
 const ENT_RE = /&#x[0-9A-Fa-f]{2,6};/g
 
-/** 全部字符级命中（Emoji + 实体） */
+/**
+ * 解析单个 HTML 十六进制实体为 code point。
+ * 返回 null 表示非法/畸形/超范围实体（必须安全处理，不得抛出未捕获异常）。
+ * @param {string} entity 形如 '&#x2F;' 的实体文本
+ * @returns {number|null}
+ */
+function parseHexEntity(entity) {
+  if (typeof entity !== 'string' || !/^&#x[0-9A-Fa-f]{2,6};$/.test(entity)) return null
+  const cp = parseInt(entity.slice(3, -1), 16)
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff) return null
+  // 代理区（0xD800–0xDFFF）不是合法独立 code point，且绝不落在 Emoji 范围
+  if (cp >= 0xd800 && cp <= 0xdfff) return null
+  return cp
+}
+
+/**
+ * 扫描单个文本中的所有 Emoji/符号字符命中。
+ * - 字面 Emoji/符号字符（EMOJI_RE）。
+ * - HTML 十六进制实体（ENT_RE）：仅当解码后的 code point 落在 EMOJI_RANGES 才报告；
+ *   普通实体（如 &#x2F;、&#x3D;、字母/数字/标点）不报告。
+ * 返回项兼容 matchAll 的 { 0: 命中文本, index: 起始 offset }。
+ */
 function matchAllEmoji(text) {
-  return [...text.matchAll(EMOJI_RE)].concat([...text.matchAll(ENT_RE)])
+  const out = []
+  for (const m of text.matchAll(EMOJI_RE)) {
+    out.push({ 0: m[0], index: m.index })
+  }
+  for (const m of text.matchAll(ENT_RE)) {
+    const cp = parseHexEntity(m[0])
+    if (cp !== null && isEmojiCodePoint(cp)) {
+      out.push({ 0: m[0], index: m.index })
+    }
+  }
+  out.sort((a, b) => a.index - b.index)
+  return out
 }
 
 /** HTML 注释 */
@@ -111,6 +167,17 @@ const EXCLUDE_PATH_PREFIXES = [
 const ALLOWLIST = [
   // { path: 'src/xxx/yyy.vue', reason: '示例（当前为空，禁止添加生产文件豁免）' },
 ]
+
+// ---------------------------------------------------------------------------
+// 窄边界：Prism vendor 生成 chunk（第三方依赖内部字符串）
+// ---------------------------------------------------------------------------
+
+const PRISM_VENDOR_CHUNK_RE = new RegExp('^help-site/assets/prism-vendor-[A-Za-z0-9_-]+\\.js$')
+
+function isPrismVendorChunk(relPath) {
+  const norm = String(relPath).replace(/\\/g, '/')
+  return PRISM_VENDOR_CHUNK_RE.test(norm)
+}
 
 // ---------------------------------------------------------------------------
 // 通用工具
@@ -578,10 +645,11 @@ function listScannedFiles(opts = {}) {
     if (isExcluded(f, root) || isTestFile(f, root) || isAllowlisted(f, root)) continue
     const ext = path.extname(f)
     const rel = path.relative(root, f).replace(/\\/g, '/')
+    if (isPrismVendorChunk(rel)) continue
     if (ext === '.vue') out.push(rel)
     else if (SCAN_TS_JS_EXTS.has(ext)) out.push(rel)
     else if (ext === '.json' && (rel.startsWith('configs/') || rel.startsWith('src/locales/'))) out.push(rel)
-    else if (ext === '.html' && rel.startsWith('public/')) out.push(rel)
+    else if (ext === '.html' && (rel.startsWith('public/') || rel === 'help-site/index.html')) out.push(rel)
     else if ((ext === '.css' || ext === '.scss') && rel.startsWith('src/styles/')) out.push(rel)
   }
   return out
@@ -605,6 +673,7 @@ function runGate(opts = {}) {
     if (isExcluded(f, root) || isTestFile(f, root) || isAllowlisted(f, root)) continue
     const ext = path.extname(f)
     const rel = path.relative(root, f).replace(/\\/g, '/')
+    if (isPrismVendorChunk(rel)) continue
     try {
       if (ext === '.vue') {
         violations.push(...scanVueFile(fs.readFileSync(f, 'utf8'), f, root))
@@ -614,7 +683,7 @@ function runGate(opts = {}) {
         const text = fs.readFileSync(f, 'utf8')
         if (rel.startsWith('configs/')) violations.push(...scanJsonIconFields(text, f, root))
         else if (rel.startsWith('src/locales/')) violations.push(...scanLocaleJson(text, f, root))
-      } else if (ext === '.html' && rel.startsWith('public/')) {
+      } else if (ext === '.html' && (rel.startsWith('public/') || rel === 'help-site/index.html')) {
         violations.push(...scanPublicHtml(fs.readFileSync(f, 'utf8'), f, root))
       } else if ((ext === '.css' || ext === '.scss') && rel.startsWith('src/styles/')) {
         violations.push(...scanCssContent(fs.readFileSync(f, 'utf8'), f, root))
@@ -666,7 +735,12 @@ if (require.main === module) {
 
 module.exports = {
   EMOJI_RE,
+  EMOJI_RANGES,
+  isEmojiCodePoint,
   ENT_RE,
+  parseHexEntity,
+  PRISM_VENDOR_CHUNK_RE,
+  isPrismVendorChunk,
   matchAllEmoji,
   findEmojiInText,
   lineColAt,
