@@ -33,3 +33,10 @@
 ## 4. 放行结论
 
 23A-11 的基础详情、收藏广播一致性和畸形广播门禁已经形成完整闭环。下一唯一开发任务是 **「第23阶段｜首页右栏文件夹与资源组成员」**；不得同时进入相似推荐、完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。
+
+## 5. 验收后私人备份
+
+- 功能与验收闭环提交：`4b4f6667e0c89871a3a045f07423967a8ed20c08`。
+- 显式推送到已验证私人仓库 `sukeyase/resourcemanage` 的 `main`；推送后远端 main 与该提交一致。
+- 匿名 GitHub API 请求返回 404，旧公开 origin 的禁推配置仍保持 `DISABLED` / `nothing`。
+- 备份候选预审无 SaveData、Backups、database.db、环境文件、私钥特征或超过 100MB 的文件；既有 `src/fun-ui` 脏子模块没有进入提交。

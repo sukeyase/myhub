@@ -659,3 +659,9 @@
 - 安全：验收前 HEAD 与私人远端 main 均为 `9b6f0d50928facee78b33a1165bac3e98bc0b6f9`；origin push 防护不变；真实数据库三项指纹、670 个 Backups、pet-data 和临时目录均保持安全基线；既有 `src/fun-ui` 脏子模块未触碰。
 - 下一唯一任务：**第23阶段｜首页右栏文件夹与资源组成员**。只实现所在文件夹路径语义与资源包成员只读概览，不进入相似推荐、完整缺盘状态或其他大组件重构。
 - 详细证据：`results/23-home-context-detail-invalid-favorite-payload-fix-codex-acceptance.md`。
+
+### 2026-08-23｜ACCEPT-074 通过后私人 GitHub 备份
+
+- 功能与验收闭环提交 `4b4f6667e0c89871a3a045f07423967a8ed20c08` 已显式推送到私人 `backup/main`，推送后远端 main 与该提交一致。
+- 匿名 GitHub API 请求返回 404；旧公开 origin 仍保持 `pushurl=DISABLED`、`push.default=nothing`。
+- 推送前暂存集无 SaveData、Backups、database.db、环境文件、私钥特征或超过 100MB 文件；既有 `src/fun-ui` 脏子模块未进入提交。
