@@ -314,7 +314,6 @@ interface ListenerHygieneVm {
   _safetyKeyTriggeredUnsubscribe: (() => void) | null
   _appearanceChangedHandler: ((event: CustomEvent) => void) | null
   _homeOpenBatchImportHandler: (() => void) | null
-  _batchImportEscHandler: ((event: KeyboardEvent) => void) | null
   handlePluginNavigationUpdate: (() => void) | null
   batchImportCoordinator: { state: { phase: string } }
   updatePluginNavigationItems(): void
@@ -693,7 +692,8 @@ describe('既有稳定引用监听回归抽样', () => {
     w.unmount()
     await flushPromises()
     expect(removeCallsFor(removeSpy, 'keydown').length).toBe(1)
-    expect(vm._batchImportEscHandler).toBeNull()
+    // Round 23A-17：ESC 处理器唯一所有权已迁入 GlobalBatchImportHost（App.vue 不再持有该字段）
+    expect('_batchImportEscHandler' in vm).toBe(false)
   })
 })
 

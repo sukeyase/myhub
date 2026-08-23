@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜导航组件化测试类型逃逸与样式作用域修复」已由 ACCEPT-088 独立重新验收通过，23A-16 整体完成。** ACCEPT-087 的测试类型逃逸、自检扫描缺口与 `.version` 全局样式泄漏均已关闭；App 壳层导航组件化行为保持。
+- 当前状态：**23A-17「App 壳层全局对话框宿主与启动遮罩组件化」及其版本弹窗持久化返工已由 ACCEPT-090 独立重新验收通过，Round 23A 完成。** ACCEPT-089 的唯一 P1 已关闭：底部确认、右上角和遮罩三条关闭入口均只经 `close-version-modal -> App.onVersionModalClose()` 保存一次 `hasShowUpdateDialog=true`；保存失败仍关闭并收敛，无双保存。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化（23A-17）**。按设计抽取全局对话框、批量导入宿主与启动遮罩；不得同批进入 Round 23B。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜批量导入入口统一与独立流程宿主**（23B-01）。Round 23B 全程冻结 App.vue；不得同时修改协调器状态机、BatchImportService 语义或 GenericResourceView 架构。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -53,6 +53,45 @@
 - A/B 对应核心页面变体。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜版本弹窗关闭持久化语义修复 实施（2026-08-24，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 关闭 ACCEPT-089 P1（版本弹窗右上角/遮罩关闭丢失 `hasShowUpdateDialog` 持久化）。未进入 Round 23B，未修改批量导入宿主、启动遮罩、GenericResourceView、IPC/main/preload、数据库、主题、资源卡片/详情栏/推荐、桌宠、fun-ui 通用组件（FunModal 未被修改）、tsconfig、package.json。
+- 根因与修复：迁移后 `GlobalDialogHost.vue` 的 `versionModalModel.set(false)` 只发 `update:showVersionModal`，App.vue 只改 `showVersionModal`，仅底部“知道了”发 `close-version-modal`；FunModal 右上角关闭与点击遮罩只发 `update:modelValue=false`，故不持久化。现改为：`versionModalModel.set(false)` 收敛为唯一契约 `close-version-modal`（移除 `update:showVersionModal` 事件），App.vue 移除 `@update:show-version-modal` 绑定；三条关闭入口（底部“知道了”/FunModal 右上角关闭/点击遮罩 self mousedown）均汇入 `App.onVersionModalClose()`，每次用户关闭动作恰好一次关闭回调与一次 `saveSettings`（`hasShowUpdateDialog=true`），保存失败仍关闭弹窗并收敛为既有 warning、无 unhandled rejection、不重复保存；`isFolderWindow` 仍不显示版本弹窗。
+- 生产改动：仅 `src/components/app-shell/GlobalDialogHost.vue`（`versionModalModel.set` + emit 声明）与 `src/App.vue`（移除 `@update:show-version-modal` 绑定）。
+- 测试增强：`round23-app-shell-global-dialog-host-componentization.spec.ts` 新增 Part D，用真实 GlobalDialogHost + 真实 FunModal 挂载 App，覆盖 `.btn-confirm` / `.fun-modal__close` / `.fun-modal__overlay` self mousedown 三条入口、内容区点击不误关、保存失败收敛（无 unhandled rejection、不重复保存）、`isFolderWindow` 隐藏；类型逃逸 AST 门禁继续扫描生产文件与测试自身。
+- 安全：HEAD `9d2ec01408824551d886ed2c717cd2d6c7abbf53`；`origin.pushurl=DISABLED`；`push.default=nothing`；真实 `SaveData/database.db` SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`（前后一致）；Backups 670 files / 65863680 bytes；`pet-data.json` 不存在；`src/fun-ui` 既有脏子模块保留原样；未 commit/push/修改 remote/reset/checkout/restore/clean/stash/npm install/npm ci；无 tmp/bak/orig/rej 调试产物（临时 `full-run2.log` 已删除）。
+- 验证：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；`round23-app-shell-global-dialog-host-componentization.spec.ts` 20/20；fix1/fix2/fix3 + round5b-fix2-theme + round22c3-app-shell + appearance-startup 73/73；`npm run test:run` 全量 **283 files / 5713 passed / 4 skipped / 1 failed（recommendation-performance PERF-03 计时预算，属既有机器计时抖动、未触碰推荐引擎；隔离复跑该文件 14/14 通过，ACCEPT-089 亦记录同型 flakiness）**；`node scripts/check-ui-emoji.js` exit 0；`npm run build` exit 0（~6.9s）；`git diff --check` exit 0（仅换行提示）；无 JS 修改，`node --check` 不适用。
+- 详细证据：`results/23-version-modal-close-persistence-rework-report.md`；原组件化报告已追加附录 A 纠正行为声明。
+
+第23阶段｜版本弹窗关闭持久化语义修复 Codex 独立重新验收（2026-08-24，ACCEPT-090）：
+
+- 状态：**通过。** ACCEPT-089 唯一 P1 已关闭；三种关闭方式汇入唯一 `close-version-modal` 契约，App.vue 不再保留只改显隐的 update 绑定，每次用户关闭动作只调用一次 `onVersionModalClose()` 和一次设置保存。
+- 独立行为证据：真实 App + GlobalDialogHost + FunModal 测试覆盖底部确认、右上角、遮罩、内容区 self 守卫、保存失败收敛和 folder window 隐藏；成功路径均保存 `hasShowUpdateDialog=true`，失败路径仍关闭且无 unhandled rejection。
+- 独立验证：tsc 0 diagnostics；定向 7 files / 93 passed；标准全量 284 files / 5714 passed / 4 skipped / 0 failed；Emoji 门禁、Build（968 modules）与 diff check 通过；无 JS 修改，node check 不适用。窄返工不重复 Electron，ACCEPT-089 的安全 smoke 证据继续有效。
+- 安全：数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；0 smoke/CDP 临时目录；12 个历史 ABI probe 目录不变；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+- 23A-17 整体完成，Round 23A 完成。下一唯一任务：**第23阶段｜批量导入入口统一与独立流程宿主**（23B-01）；Round 23B 全程冻结 App.vue。
+- 详细证据：`results/23-version-modal-close-persistence-rework-codex-acceptance.md`。
+
+
+第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化 实施（2026-08-23，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 全部全局对话框、批量导入宿主、启动遮罩已完成组件化；23A-17 未进入 Round 23B，也未触碰 GenericResourceView、IPC/preload/主进程/数据库、主题、资源卡片/详情栏/资源组/相似推荐、桌宠、fun-ui、tsconfig、package.json。
+- 生产结构：新增 `src/components/app-shell/GlobalDialogHost.vue`（通知/警告/确认/插盘/版本弹窗宿主 + 服务单例绑定）、`GlobalBatchImportHost.vue`（目标分类选择遮罩 + 共享 BatchImportDialog + buildBatchImportTargetPages + onTargetPageClick/onSharedBatchImportConfirm + 焦点治理 + phase watcher + ESC）、`AppBootOverlay.vue`（启动遮罩）；`App.vue` 仅保留三个宿主挂载与薄层入口转发（`openSidebarBatchImport`/`home-open-batch-import` 转调 `GlobalBatchImportHost.openBatchImport`，`onRebindRequested` 转调 `GlobalDialogHost.handleRebindComplete`）；`home-open-batch-import` 监听所有权（ACCEPT-040）仍留 App.vue 且注册/注销各一次。
+- 行为保持：批量导入目标选择仍是独立居中覆盖层；批量导入 phase 变化不重复安装键盘监听器；ESC 只关闭当前顶层模态且不重复执行回调；对话框关闭后焦点正确恢复；首页与侧栏两个批量导入入口仍有效；启动遮罩出现/消失时机不变（isLoading 来源未改）。
+- scoped 样式迁移：App.vue 内 `.loading-overlay/.loading-content` 原样迁入 AppBootOverlay，`.version-modal-body`/`:deep(.fun-modal__footer) .btn-confirm` 原样迁入 GlobalDialogHost，未退化为无所有者裸全局选择器；批量导入布局样式继续由既有共享 `batch-import-overlay.scss` 持有。
+- 安全：HEAD `9d2ec01408824551d886ed2c717cd2d6c7abbf53`；`origin.pushurl=DISABLED`、`push.default=nothing`；真实 `SaveData/database.db` SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`（前后一致）；`pet-data.json` 不存在；`src/fun-ui` 既有脏子模块保留原样；未 commit/push/修改 remote/reset/checkout/restore/clean/stash/npm install/npm ci；无 grm-smoke/grm-cdp/coverage/tmp/bak/orig/rej 调试产物遗留。
+- 验证：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics（tsconfig strict:false）；新增 `round23-app-shell-global-dialog-host-componentization.spec.ts` 14/14；既有批量导入覆盖层/模态焦点/ESC 回归（fix1/fix2/fix3）通过；App 壳层/导航/侧栏（round22c2/c3/c4/c5、round23-app-shell-*、nav-icon-integration、round5b-fix2-theme 等）通过；`npx vitest run` 全量 **283 passed / 5705 passed / 4 skipped / 3 failed（recommendation-performance PERF-02/03/12 计时预算，属既有机器计时抖动、与本轮零相关、未触碰推荐引擎；隔离复跑同文件非全数通过，ACCEPT-088 亦记录同型 flakiness）**；`node scripts/check-ui-emoji.js` exit 0；`npm run build` exit 0（~11.4s，ABI 恢复前后均通过）；`git diff --check` exit 0（仅 LF/CRLF 提示）；无 JS 修改，`node --check` 不适用；真实 Electron `electron:smoke` PASS（app-ready/db-ready/window-created/page-loaded、preload 235 键、真实 DB 三项指纹前后不变、临时数据根已清理、退出码 0）；CDP 抽样 PASS（page=index.html、启动遮罩消失、侧栏“批量导入”入口触发、覆盖层出现且居中 dx/dy=0、ESC 关闭、控制台无新增错误）；Electron 后已恢复依赖 ABI（`npm run rebuild:node`）并重跑测试/build 抽样通过。
+- 详细证据：`results/23-app-shell-global-dialog-host-componentization-report.md`。
+
+第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化 Codex 独立验收（2026-08-24，ACCEPT-089）：
+
+- 状态：**不通过。** `GlobalDialogHost.vue` 的 `versionModalModel.set` 仅发出 `update:showVersionModal`，App.vue 对该事件仅赋值；只有底部确认按钮发出 `close-version-modal` 才调用 `onVersionModalClose()`。因此 `FunModal` 右上角关闭和点击遮罩虽隐藏弹窗，却不写入 `hasShowUpdateDialog=true`，违反迁移前关闭持久化语义。
+- 测试缺口：新增 spec 未挂载真实 `GlobalDialogHost -> FunModal` 验证底部确认、右上角、遮罩三条关闭入口均恰好调用一次 App 持久化回调，现有绿灯不能覆盖该生产回归。
+- 独立验证：tsc 0 diagnostics；关键定向 13 files / 212 passed；标准全量 284 files / 5708 passed / 4 skipped / 0 failed；Emoji 门禁通过；Build 通过；diff check 通过；Electron smoke PASS；恢复 Node ABI 后 3 files / 42 passed 且 Build 再次通过；无纯 JS 修改，node check 不适用。
+- 安全：HEAD `9d2ec01408824551d886ed2c717cd2d6c7abbf53`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+- 因验收失败，本轮未 commit、未 push。下一唯一任务：**第23阶段｜版本弹窗关闭持久化语义修复**；不得进入 Round 23B。
+- 详细证据：`results/23-app-shell-global-dialog-host-componentization-codex-acceptance.md`。
 
 第23阶段｜帮助站生成产物 Emoji 永久门禁恢复 实施（2026-08-23，等待 Codex 独立重新验收）：
 

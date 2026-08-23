@@ -5,13 +5,8 @@
       {{ $t('app.zoomTo') }} {{ appZoomHintPercent }}%
     </div>
 
-    <!-- 加载中提示 -->
-    <div v-if="isLoading" class="loading-overlay">
-      <div class="loading-content">
-        <h2>Butter Manager</h2>
-        <FunLoading :text="$t('app.initializing')" />
-      </div>
-    </div>
+    <!-- 加载中提示（Round 23A-17：启动遮罩组件化到 AppBootOverlay，时序/视觉逐项保持） -->
+    <AppBootOverlay :visible="isLoading" />
 
     <!-- 标签栏 - 始终显示，覆盖在侧边栏上方，文件夹窗口不显示 -->
     <TabBar v-if="!isFolderWindow" @tabs-changed="onTabsChanged" v-show="!isLoading" />
@@ -111,107 +106,38 @@
       <GlobalAudioPlayer @audio-started="onAudioStarted" @playlist-ended="onPlaylistEnded" />
     </main>
 
-    <!-- 全局通知组件 -->
-    <fun-notification ref="toastNotification" />
+    <!-- Round 23A-17：全局对话框宿主组件化（通知/警告/确认/插盘/版本弹窗）。
+         显示、关闭与事件转发由 GlobalDialogHost 承接；showVersionModal 状态源与服务单例语义不改变。 -->
+    <GlobalDialogHost
+      :show-version-modal="showVersionModal"
+      :is-folder-window="isFolderWindow"
+      @close-version-modal="onVersionModalClose"
+      @rebind-requested="onRebindRequested"
+      ref="globalDialogHost"
+    />
 
-    <!-- 全局 Alert 组件 -->
-    <fun-alert ref="alert" />
-
-    <!-- 全局插盘对话框（第5阶段） -->
-    <InsertDriveDialog ref="insertDriveDialog" @rebind-requested="onRebindRequested" />
-
-    <!-- 全局 Confirm 组件 -->
-    <fun-confirm-dialog ref="confirm" :default-cancel="true" />
-
-    <!-- 启动时版本更新弹窗（显示全部更新内容 + 开发者配置的注意事项），文件夹窗口不显示 -->
-    <FunModal
-      v-if="!isFolderWindow"
-      v-model="showVersionModal"
-      :title="$t('versionModal.title')"
-      :max-width="'560px'"
-    >
-      <div class="version-modal-body">
-        <ChangelogEntryCard
-          v-for="(entry, idx) in changelogEntries"
-          :key="idx"
-          :entry="entry"
-          :highlight-as-latest="idx === 0"
-        />
-      </div>
-      <template #footer>
-        <button type="button" class="btn-confirm" @click="onVersionModalClose">{{ $t('versionModal.gotIt') }}</button>
-      </template>
-    </FunModal>
-
-    <!-- 第21阶段 Round 3：唯一全局批量导入对话框（coordinator 驱动，单实例） -->
-    <!-- 全局入口（侧边栏/首页）：先选择目标资源页 -->
-    <div
-      v-if="batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'"
-      class="batch-import-overlay"
-      @mousedown="batchImportCoordinator.close()"
-    >
-      <div
-        ref="batchImportTargetDialog"
-        class="batch-import-content"
-        tabindex="-1"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="$t('nav.batchImport')"
-        @mousedown.stop
-      >
-        <div class="batch-import__header">
-          <h3 class="batch-import__title">{{ $t('nav.batchImport') }}</h3>
-          <button class="batch-import__close-btn" @click="batchImportCoordinator.close()" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="16" /></button>
-        </div>
-        <div class="batch-import__body" style="padding:1.5rem">
-          <p style="margin:0 0 1rem 0;color:var(--text-secondary,#666)">{{ $t('common.batchImport.selectTargetPage') }}</p>
-          <div class="target-page-list">
-            <div
-              v-for="page in batchImportCoordinator.state.availablePages"
-              :key="page.id"
-              class="target-page-item"
-              role="button"
-              tabindex="0"
-              @click="onTargetPageClick(page)"
-              @keydown.enter.self="onTargetPageClick(page)"
-              @keydown.space.self.prevent="onTargetPageClick(page)"
-            >
-              <span class="target-page-icon"><AppIcon :name="page.icon" decorative size="18" /></span>
-              <span class="target-page-name">{{ page.name }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <!-- 所有入口共用同一个 BatchImportDialog（扫描/候选/导入/摘要阶段） -->
-    <BatchImportDialog
-      v-if="batchImportCoordinator.state.phase !== 'idle' && batchImportCoordinator.state.phase !== 'selecting-target'"
-      ref="sharedBatchImportDialog"
-      :visible="batchImportCoordinator.state.visible"
-      :candidates="batchImportCoordinator.state.candidates"
-      :root-path="batchImportCoordinator.state.rootPath"
-      :loading="batchImportCoordinator.state.loading"
-      :show-summary="batchImportCoordinator.state.showSummary"
-      :summary="batchImportCoordinator.state.summary"
-      :target-folder-context="batchImportCoordinator.state.targetFolderContext"
-      :mg-page-id="batchImportCoordinator.state.mgPageId"
-      @close="batchImportCoordinator.close()"
-      @confirm="onSharedBatchImportConfirm"
+    <!-- Round 23A-17：全局批量导入宿主组件化（目标分类选择遮罩 + 共享 BatchImportDialog）。
+         buildBatchImportTargetPages / onTargetPageSelected / onSharedBatchImportConfirm /
+         焦点治理 / phase watcher / ESC 治理全部迁入 GlobalBatchImportHost.vue。
+         批量导入仍是独立、居中的覆盖层流程，不塞入右侧详情栏，也不变成普通页面。 -->
+    <GlobalBatchImportHost
+      :pages="pages"
+      :registry-categories="registryCategories"
+      :navigate-to="navigateTo"
+      ref="globalBatchImportHost"
     />
   </div>
 </template>
 
 <script lang="ts">
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
-import InsertDriveDialog from './components/InsertDriveDialog.vue'
 import TabBar from './components/TabBar.vue'
-import FunLoading from './fun-ui/feedback/Loading/FunLoading.vue'
-import FunModal from './fun-ui/feedback/Modal/FunModal.vue'
-import ChangelogEntryCard from './components/ChangelogEntryCard.vue'
-import BatchImportDialog from './components/BatchImportDialog.vue'
 import AppIcon from './components/common/AppIcon.vue'
 import AdaptiveThemeIcon from './components/theme-icons/AdaptiveThemeIcon.vue'
 import AppSidebar from './components/app-shell/AppSidebar.vue'
+import GlobalDialogHost from './components/app-shell/GlobalDialogHost.vue'
+import GlobalBatchImportHost from './components/app-shell/GlobalBatchImportHost.vue'
+import AppBootOverlay from './components/app-shell/AppBootOverlay.vue'
 import type { SidebarNavChild } from './components/app-shell/types'
 import { resolveIconKey } from './utils/iconRegistry'
 import { themePackForAppearance, resolveThemeAppMark, themeAssetToUrl } from './utils/themeRuntime'
@@ -220,18 +146,13 @@ import { useNavigation } from './composables/useNavigation'
 import { useAppShell } from './composables/useAppShell'
 import { useBackgroundTasks } from './composables/useBackgroundTasks'
 import { useAppUsageTracking } from './composables/useAppUsageTracking'
-import { changelogEntries } from './data/changelog'
 import { updateDynamicRoutes } from './router/index'
 
 
 import notificationService from './utils/NotificationService.ts'
 import appearanceManager from './composables/useAppearance.ts'
-import alertService from './utils/AlertService.ts'
-import confirmService from './utils/ConfirmService.ts'
 
 import saveManager from './utils/SaveManager.ts'
-import { registerInsertDriveDialog, unregisterInsertDriveDialog } from './services/dialogRegistry'
-import { getInsertDriveDialogCoordinator } from './services/InsertDriveDialogCoordinator'
 import { handleRebindRequested } from './utils/rebindStorageHandler'
 // ✨ 使用新的配置管理器（基于配置文件，无需存档）
 import pageConfigManager from './utils/PageConfigManager.ts'
@@ -239,30 +160,34 @@ import { decorateResourcePages, visibleCustomCategories, loadRegistryCategories,
 import pluginManager from './utils/PluginManager.ts'
 import pluginNavigationManager from './utils/PluginNavigationManager.ts'
 import { unlockAchievement } from './utils/achievementUtils'
-import { activateFocusTrap, isolateBackground, getFocusableElements } from './utils/modalFocus'
 
+
+// Round 23A-17：宿主组件公开方法的明确本地契约（供 App.vue 静态调用，无需 any/unknown 逃逸）。
+interface GlobalBatchImportHostApi {
+  openBatchImport(): void
+}
+interface GlobalDialogHostApi {
+  handleRebindComplete(opId: string, binding: unknown): void
+}
 
 export default {
   name: 'App',
   components: {
     GlobalAudioPlayer,
-    InsertDriveDialog,
     TabBar,
-    FunLoading,
-    FunModal,
-    ChangelogEntryCard,
-    BatchImportDialog,
     AppIcon,
     AdaptiveThemeIcon,
-    AppSidebar
+    AppSidebar,
+    GlobalDialogHost,
+    GlobalBatchImportHost,
+    AppBootOverlay
   },
   data() {
     return {
       theme: 'light',
       version: '0.0.0',
       isLoading: true, // 应用加载状态
-      showVersionModal: false, // 启动时版本更新弹窗
-      changelogEntries, // 全部更新记录（来自 data/changelog）
+      showVersionModal: false, // 启动时版本更新弹窗（状态源保留在 App，宿主只负责显示/关闭转发）
       isInitialized: false, // 存档系统是否已初始化
       isLogoClicked: false, // logo 是否被点击过
       themeAppMarkFailed: false, // 主题 App mark 加载失败（回退既有产品标识）
@@ -386,13 +311,6 @@ export default {
       // 稳定引用的事件处理器（用于 removeEventListener）
       _homeOpenBatchImportHandler: null as ((() => void) | null),
       _appearanceChangedHandler: null as (((event: CustomEvent) => void) | null),
-      // Fix1：批量导入目标分类选择对话框的焦点与 ESC 处理
-      _batchImportPrevFocus: null as HTMLElement | null,
-      // Fix3：ESC 处理器必须接收 KeyboardEvent，只对真正的 Escape 键关闭弹窗
-      _batchImportEscHandler: null as ((event: KeyboardEvent) => void) | null,
-      // Fix2：模态焦点约束 —— 焦点循环 + 背景隔离的组合清理函数与 phase watcher 句柄
-      _batchImportModalCleanup: null as (() => void) | null,
-      _batchImportPhaseWatcherStop: null as (() => void) | null,
       // 第23阶段 B2：窗口级 IPC/事件监听稳定引用（用于卸载时精确对称清理）
       _pluginShowCustomViewHandler: null as ((event: CustomEvent) => void) | null,
       _customAppTitleChangedHandler: null as ((event: CustomEvent) => void) | null,
@@ -579,6 +497,14 @@ export default {
     },
   },
   methods: {
+    // Round 23A-17：宿主组件 ref 的明确本地契约（静态可检查，不使用类型逃逸）。
+    // GlobalBatchImportHost / GlobalDialogHost 通过 defineExpose 公开方法。
+    globalBatchImportHostRef(): GlobalBatchImportHostApi | undefined {
+      return this.$refs.globalBatchImportHost as GlobalBatchImportHostApi | undefined
+    },
+    globalDialogHostRef(): GlobalDialogHostApi | undefined {
+      return this.$refs.globalDialogHost as GlobalDialogHostApi | undefined
+    },
     // Round 5B：主题 App mark 资源加载失败 → 标记回退既有产品标识（不隐藏应用名称/导航）
     onLogoError() {
       if (this.themeAppMarkUrl) {
@@ -812,38 +738,10 @@ export default {
     },
     // Round 2A：图标统一经受信注册表解析（兼容旧调用方 / 外部插件）
     filterNavIcon(icon: string): string { return resolveIconKey(icon) },
-    // Round 2A 修复：侧边栏与首页共用同一目标页构造 helper，禁止两份漂移逻辑。
-    // - 只包含真实存在且未隐藏的资源页面；
-    // - resourceTypes 一律取权威 PageConfig.type（PageConfig 无 resourceTypes 字段，
-    //   不信任显示层/自定义分类伪造的字段）；
-    // - name/icon 沿用显示层（用户侧栏看到的名称与图标，图标经 resolveIconKey/AppIcon 处理）。
-    buildBatchImportTargetPages(): Array<{ id: string; name: string; icon: string; resourceTypes: string[] }> {
-      const configById = new Map<string, any>()
-      for (const pc of this.pages) {
-        if (!pc.isHidden) configById.set(pc.id, pc)
-      }
-      return this.resourcePages
-        .filter((p: any) => configById.has(p.id))
-        .map((p: any) => {
-          const pc = configById.get(p.id)
-          return {
-            id: pc.id,
-            name: p.name,
-            icon: p.icon,
-            resourceTypes: [pc.type],
-          }
-        })
-    },
-    // 第21阶段 Round 3 v4：侧边栏入口 → coordinator 打开目标选择
+    // 第21阶段 Round 3 v4：侧边栏入口 → 转调 GlobalBatchImportHost.openBatchImport()（薄层入口转发）。
+    // 目标页构造/buildBatchImportTargetPages 已迁入宿主，App.vue 不再复制第二套分发逻辑。
     openSidebarBatchImport() {
-      this.batchImportCoordinator.openFromGlobal(this.buildBatchImportTargetPages())
-    },
-    // 全局入口选中目标页 → 先导航，coordinator 等待 context 注册后再扫描
-    onTargetPageClick(page: { id: string; name: string; resourceTypes: string[] }) {
-      this.batchImportCoordinator.onTargetPageSelected({
-        pageId: page.id,
-        navigateTo: (id: string) => this.navigateTo(id),
-      })
+      this.globalBatchImportHostRef()?.openBatchImport()
     },
     // Round 23A-16：导航资源子菜单项点击（经 AppSidebar child-navigate 事件上抛）。
     // App.vue 是导航唯一实现者：调用生成子项时已在 navGroups 内构造的导航闭包
@@ -851,43 +749,6 @@ export default {
     onSidebarChildNavigate(child: SidebarNavChild) {
       if (child.onClick && typeof child.onClick === 'function') {
         child.onClick()
-      }
-    },
-    // 共享对话框确认 → delegate 到 coordinator
-    onSharedBatchImportConfirm(selectedCandidates: any[], commonTags: string[]) {
-      this.batchImportCoordinator.confirm(selectedCandidates, commonTags)
-    },
-    // Fix2：激活目标分类选择器的焦点循环与背景隔离，返回组合清理函数（幂等）
-    _setupBatchImportModal(el: HTMLElement): () => void {
-      const teardownTrap = activateFocusTrap({ container: el, initialFocus: el })
-      const teardownIsolation = isolateBackground({ modalElement: el })
-      let done = false
-      return () => {
-        if (done) return
-        done = true
-        teardownTrap()
-        teardownIsolation()
-      }
-    },
-    // Fix2：停用焦点循环、恢复背景状态并恢复焦点（幂等；ESC/遮罩/关闭/选择目标/卸载共用）
-    _teardownBatchImportModal() {
-      if (this._batchImportModalCleanup) {
-        this._batchImportModalCleanup()
-        this._batchImportModalCleanup = null
-      }
-      const previous = this._batchImportPrevFocus
-      this._batchImportPrevFocus = null
-      if (previous && previous.isConnected) {
-        try { previous.focus(); return } catch (_) { /* 忽略 */ }
-      }
-      // 原入口已被销毁或不可聚焦 → 安全回退到应用主区域
-      const main = document.querySelector<HTMLElement>('.main-content')
-      if (main && main.isConnected) {
-        try {
-          const first = getFocusableElements(main)[0]
-          if (first) first.focus()
-          else main.focus()
-        } catch (_) { /* 忽略 */ }
       }
     },
     // switchView(viewId: string) {
@@ -978,7 +839,7 @@ export default {
         rebindStorage: (ident, newPath, expectedOldBinding) =>
           window.electronAPI.rebindStorage(ident, newPath, expectedOldBinding),
         onRebindComplete: (opId, binding) => {
-          this.$refs.insertDriveDialog?.onRebindComplete(opId, binding)
+          this.globalDialogHostRef()?.handleRebindComplete(opId, binding)
         },
       })
     },
@@ -1117,11 +978,9 @@ export default {
 
     // Phase 11: folder-window shell — skip main window initialization
     if (this.isFolderWindow) {
-      if (this.$refs.insertDriveDialog) { registerInsertDriveDialog(this.$refs.insertDriveDialog) }
-      try { notificationService.init(this.$refs.toastNotification) } catch {}
+      // Round 23A-17：服务单例绑定与插盘对话框注册已迁入 GlobalDialogHost（宿主挂载时执行）；
+      // folder window 仅保留 coordinator 全局通知（宿主不接管该通知通道）。
       this.batchImportCoordinator.setGlobalNotify({ toast: (type: string, title: string, msg: string) => { try { notificationService.toast(type, title, msg) } catch {} } })
-      try { alertService.init(this.$refs.alert) } catch {}
-      try { confirmService.init(this.$refs.confirm) } catch {}
       try {
         await saveManager.initialize()
         // 第21阶段 Round 1：folder window 初始化 appearance（每个 renderer 仅一套监听）
@@ -1135,43 +994,9 @@ export default {
       return
     }
 
-    if (this.$refs.insertDriveDialog) { registerInsertDriveDialog(this.$refs.insertDriveDialog) }
-
-    // Fix1/Fix3：批量导入“目标分类选择”覆盖层 —— 唯一可靠的 ESC 关闭入口。
-    // Fix3 修复：处理器必须接收 KeyboardEvent 并只对 event.key === 'Escape' 关闭，
-    // Tab/Shift+Tab/方向键/Enter/Space/字母键等普通按键绝不关闭弹窗。
-    // 覆盖层模板原有的 @keydown.esc.stop 已移除，避免双重 close 路径；
-    // 此 document 级监听在弹窗打开期间捕获所有 ESC（无论焦点在弹窗内还是被
-    // focusin 守卫拉回），关闭后焦点恢复仍由 phase watcher 统一处理。
-    this._batchImportEscHandler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && this.batchImportCoordinator.state.phase === 'selecting-target') {
-        this.batchImportCoordinator.close()
-      }
-    }
-    document.addEventListener('keydown', this._batchImportEscHandler)
-    // Fix2：模态焦点约束 —— 打开时启用 Tab/Shift+Tab 焦点循环 + 背景 inert/aria-hidden 隔离；
-    // 所有关闭路径（ESC / 遮罩 / 关闭按钮 / 选择目标分类后的阶段切换）都经过 phase 变化，
-    // 统一走 _teardownBatchImportModal 完成相同清理与焦点恢复。
-    this._batchImportPhaseWatcherStop = this.$watch(() => this.batchImportCoordinator.state.phase, (phase: string, prev: string) => {
-      if (phase === 'selecting-target' && prev !== 'selecting-target') {
-        this._batchImportPrevFocus = document.activeElement as HTMLElement | null
-        this.$nextTick(() => {
-          const el = this.$refs.batchImportTargetDialog as HTMLElement | null
-          const st = this.batchImportCoordinator.state
-          // 旧异步 nextTick 结果不得污染新状态：必须仍处于 selecting-target 且可见
-          if (!el || !st.visible || st.phase !== 'selecting-target') return
-          // 快速 打开→关闭→再次打开：先停用可能残留的旧焦点循环/背景隔离（不触碰
-          // _batchImportPrevFocus 与焦点，避免关闭时丢失原入口），再建立新激活
-          if (this._batchImportModalCleanup) {
-            this._batchImportModalCleanup()
-            this._batchImportModalCleanup = null
-          }
-          this._batchImportModalCleanup = this._setupBatchImportModal(el)
-        })
-      } else if (prev === 'selecting-target' && phase !== 'selecting-target') {
-        this._teardownBatchImportModal()
-      }
-    }, { immediate: true })
+    // Round 23A-17：插盘对话框注册、批量导入 ESC 治理、phase watcher 与模态焦点约束
+    // 全部迁入 GlobalBatchImportHost / GlobalDialogHost。App.vue 不再持有第二份
+    // keydown 监听、watcher 或焦点清理函数（避免新旧两套并存）。
 
     // Phase 14: 分类注册表 overlay（失败自动回退 pageConfig，不阻断启动）
     try { this.initCategoryRegistryOverlay() } catch (_) { /* 回退 pageConfig */ }
@@ -1275,26 +1100,8 @@ export default {
       { immediate: true }
     )
 
-    // 初始化通知服务
-    try {
-      notificationService.init(this.$refs.toastNotification)
-    } catch (error) {
-      console.error('通知服务初始化失败:', error)
-    }
-
-    // 初始化 Alert 服务
-    try {
-      alertService.init(this.$refs.alert)
-    } catch (error) {
-      console.error('Alert 服务初始化失败:', error)
-    }
-
-    // 初始化 Confirm 服务
-    try {
-      confirmService.init(this.$refs.confirm)
-    } catch (error) {
-      console.error('Confirm 服务初始化失败:', error)
-    }
+    // Round 23A-17：通知/Alert/Confirm 服务单例绑定已迁入 GlobalDialogHost（宿主挂载时执行）。
+    // App.vue 不再通过 $refs 初始化这些服务单例；notificationService 仅保留 folder-window 通知转发。
 
     // 第21阶段 Round 1：唯一 appearance 初始化入口（App 不再独立读取旧 theme/background）
     // loadSettings → migrate → normalize(known) → 投影 → 应用 → 必要时保存一次
@@ -1379,10 +1186,11 @@ export default {
     }
     window.addEventListener('custom-app-subtitle-changed', this._customAppSubtitleChangedHandler as EventListener)
     
-    // 第21阶段 Round 3：首页批量导入快捷入口 → 打开 coordinator 目标选择
-    // Round 2A 修复：与侧边栏共用 buildBatchImportTargetPages
+    // 第21阶段 Round 3：首页批量导入快捷入口 → 转调 GlobalBatchImportHost.openBatchImport()。
+    // home-open-batch-import 监听所有权（ACCEPT-040 锁定）仍保留在 App.vue，只做一行动作转发；
+    // 目标页构造/buildBatchImportTargetPages 已迁入宿主。
     this._homeOpenBatchImportHandler = () => {
-      this.batchImportCoordinator.openFromGlobal(this.buildBatchImportTargetPages())
+      this.globalBatchImportHostRef()?.openBatchImport()
     }
     window.addEventListener('home-open-batch-import', this._homeOpenBatchImportHandler)
 
@@ -1455,10 +1263,10 @@ export default {
     }
     // Phase 11: folder-window shell — only cleanup renderer-side services
     if (this.isFolderWindow) {
-      unregisterInsertDriveDialog()
+      // Round 23A-17：插盘对话框退订已迁入 GlobalDialogHost 卸载生命周期（宿主挂载时对称清理）
       return
     }
-    unregisterInsertDriveDialog()
+    // Round 23A-17：插盘对话框退订已迁入 GlobalDialogHost 卸载生命周期
     // Phase 14: 注册表 overlay 清理
     if (this.registryReloadTimer) { clearTimeout(this.registryReloadTimer); this.registryReloadTimer = null }
     if (this.unsubCategoriesChanged) { try { this.unsubCategoriesChanged() } catch (_) {} this.unsubCategoriesChanged = null }
@@ -1504,19 +1312,8 @@ export default {
       this._safetyKeyTriggeredUnsubscribe()
       this._safetyKeyTriggeredUnsubscribe = null
     }
-    // Fix1：移除批量导入 ESC 监听
-    if (this._batchImportEscHandler) {
-      document.removeEventListener('keydown', this._batchImportEscHandler)
-      this._batchImportEscHandler = null
-    }
-    // Fix2：组件卸载时停止 phase watcher，并执行焦点循环停用 + 背景隔离恢复
-    if (this._batchImportPhaseWatcherStop) {
-      this._batchImportPhaseWatcherStop()
-      this._batchImportPhaseWatcherStop = null
-    }
-    this._teardownBatchImportModal()
-    // Coordinator 清理
-    this.batchImportCoordinator.close()
+    // Round 23A-17：批量导入 ESC 监听移除、phase watcher 停止、焦点清理与 coordinator.close()
+    // 全部迁入 GlobalBatchImportHost 卸载生命周期。App.vue 不再持有第二份清理逻辑。
 
     // 关闭插件视图
     this.closePluginView()
@@ -1683,33 +1480,6 @@ export default {
   flex-shrink: 0;
 }
 
-/* 加载中样式 */
-.loading-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: var(--bg-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-  transition: opacity 0.3s ease;
-}
-
-.loading-content {
-  text-align: center;
-  color: var(--text-primary);
-}
-
-.loading-content h2 {
-  margin: 0 0 20px 0;
-  font-size: 1.5rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 /* 插件视图样式 */
 .plugin-view-container {
   display: flex;
@@ -1764,28 +1534,4 @@ export default {
   min-height: 0;
 }
 
-/* 启动时版本更新弹窗（条目样式在 ChangelogEntryCard 中统一维护） */
-.version-modal-body {
-  padding: 0;
-  max-height: 60vh;
-  overflow-y: auto;
-}
-.version-modal-body > * {
-  margin-bottom: var(--spacing-sm);
-}
-.version-modal-body > *:last-child {
-  margin-bottom: 0;
-}
-:deep(.fun-modal__footer) .btn-confirm {
-  padding: 8px 20px;
-  border-radius: 8px;
-  border: none;
-  background: var(--color-primary, #0ea5e9);
-  color: #fff;
-  cursor: pointer;
-  font-size: 0.95rem;
-}
-:deep(.fun-modal__footer) .btn-confirm:hover {
-  opacity: 0.9;
-}
 </style>

@@ -470,6 +470,8 @@ describe('源码所有权门禁（要求 14/15）', () => {
   // Round 23A-16：导航壳根/识别迁入 AppSidebar 子树；所有权断言转移到新的真实所有者
   const sidebarSource = readFileSync(resolve(process.cwd(), 'src/components/app-shell/AppSidebar.vue'), 'utf8')
   const navMenuSource = readFileSync(resolve(process.cwd(), 'src/components/app-shell/AppNavMenu.vue'), 'utf8')
+  // Round 23A-17：批量导入覆盖层/共享对话框/焦点治理/phase watcher 所有权断言转移到新真实所有者 GlobalBatchImportHost
+  const batchImportHostSource = readFileSync(resolve(process.cwd(), 'src/components/app-shell/GlobalBatchImportHost.vue'), 'utf8')
 
   it('App.vue 不再拥有独立的宽度/拖拽状态机或 document mousemove/mouseup 注册逻辑', () => {
     // 只禁止侧边栏拖拽相关的 document 监听注册/移除；批量导入 ESC keydown 监听属另一状态域，不在本域
@@ -543,8 +545,13 @@ describe('源码所有权门禁（要求 14/15）', () => {
     // 批量导入识别与渲染迁入 AppSidebar 子树（AppNavMenu）
     expect(navMenuSource).toContain("item.action === 'batch-import'")
     expect(navMenuSource).toContain("$emit('batch-import')")
-    expect(appSource).toContain("batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'")
-    expect(appSource).toContain('@mousedown="batchImportCoordinator.close()"')
+    // Round 23A-17：覆盖层/共享对话框/焦点治理/phase watcher/ESC 所有权已迁移到 GlobalBatchImportHost
+    expect(batchImportHostSource).toContain("coordinator.state.visible && coordinator.state.phase === 'selecting-target'")
+    expect(batchImportHostSource).toContain('@mousedown="coordinator.close()"')
+    // App.vue 不再保留覆盖层模板或重复处理器
+    expect(appSource).not.toContain("batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'")
+    expect(appSource).not.toContain('_setupBatchImportModal')
+    expect(appSource).not.toContain('_teardownBatchImportModal')
   })
 })
 

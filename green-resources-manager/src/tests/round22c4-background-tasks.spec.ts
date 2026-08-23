@@ -805,6 +805,8 @@ describe('App.vue 集成：自动备份后台任务（要求 20/21/22）', () =>
 describe('源码所有权门禁（要求 23/24/25）', () => {
   const appSource = readFileSync(resolve(process.cwd(), 'src/App.vue'), 'utf8')
   const tasksSource = readFileSync(resolve(process.cwd(), 'src/composables/useBackgroundTasks.ts'), 'utf8')
+  // Round 23A-17：批量导入覆盖层所有权断言转移到新真实所有者 GlobalBatchImportHost
+  const batchImportHostSource = readFileSync(resolve(process.cwd(), 'src/components/app-shell/GlobalBatchImportHost.vue'), 'utf8')
 
   it('App.vue 不再包含自动备份状态机、setInterval/clearInterval 或匿名 auto-backup listener', () => {
     expect(appSource).not.toContain('setInterval(')
@@ -859,7 +861,9 @@ describe('源码所有权门禁（要求 23/24/25）', () => {
     expect(appSource).toContain('this.shell.dispose()')
     expect(appSource).toContain("action: 'batch-import'")
     expect(appSource).toContain('@batch-import="openSidebarBatchImport"')
-    expect(appSource).toContain("batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'")
+    // Round 23A-17：覆盖层所有权已迁移到 GlobalBatchImportHost；App.vue 不再持有第二份模板/处理器
+    expect(batchImportHostSource).toContain("coordinator.state.visible && coordinator.state.phase === 'selecting-target'")
+    expect(appSource).not.toContain("batchImportCoordinator.state.visible && batchImportCoordinator.state.phase === 'selecting-target'")
     expect(appSource).toContain('this.backgroundTasks.dispose()')
   })
 })

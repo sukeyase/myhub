@@ -266,8 +266,8 @@ describe('Round 5B-Fix 2 — 已知警告回归', () => {
     console.warn = origWarn
   })
 
-  it('App.vue fun-confirm-dialog default-cancel 为真正 Boolean 绑定', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/App.vue'), 'utf8')
+  it('GlobalDialogHost fun-confirm-dialog default-cancel 为真正 Boolean 绑定（Round 23A-17：宿主组件化）', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/components/app-shell/GlobalDialogHost.vue'), 'utf8')
     expect(src).toContain(':default-cancel="true"')
     expect(src).not.toContain('<fun-confirm-dialog ref="confirm" default-cancel="true" />')
   })
