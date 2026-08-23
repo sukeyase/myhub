@@ -37,3 +37,10 @@
 ## 4. 放行结论
 
 下一唯一开发任务为 **「第23阶段｜首页右栏相似推荐与异步状态隔离」**。只增加右栏资源上下文推荐与右栏整体异步状态收口，不得同时进入完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。
+
+## 5. 验收后私人备份
+
+- 功能与验收闭环提交：`093bf61e907a2bbac8381f3a49c18d2cdcd07be6`。
+- 已显式推送到私人仓库 `sukeyase/resourcemanage` 的 `main`；推送后远端 main 与该提交一致。
+- 备份前暂存集无 SaveData、Backups、database.db、环境文件、私钥特征或超过 100MB 文件；既有 `src/fun-ui` 脏子模块未进入提交。
+- 旧公开 origin 的 `pushurl=DISABLED` 与 `push.default=nothing` 保持不变。

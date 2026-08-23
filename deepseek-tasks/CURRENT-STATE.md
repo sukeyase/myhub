@@ -739,6 +739,12 @@
 - 下一唯一任务：**第23阶段｜首页右栏相似推荐与异步状态隔离**。只做右栏资源上下文推荐与异步状态收口，不进入完整缺盘状态或其他大组件重构。
 - 详细证据：`results/23-help-site-emoji-gate-recovery-codex-acceptance.md`。
 
+### 2026-08-23｜ACCEPT-077 通过后私人 GitHub 备份
+
+- 23A-12 功能、门禁与验收闭环提交 `093bf61e907a2bbac8381f3a49c18d2cdcd07be6` 已显式推送到私人 `backup/main`，推送后远端 main 与该提交一致。
+- 推送前暂存集无 SaveData、Backups、database.db、环境文件、私钥特征或超过 100MB 文件；既有 `src/fun-ui` 脏子模块未进入提交。
+- 旧公开 origin 仍保持 `pushurl=DISABLED`、`push.default=nothing`。
+
 
 ### 2026-08-23｜第23阶段 首页右栏资源包成员真实水合选择链修复 实施（等待 Codex 独立重新验收）
 
