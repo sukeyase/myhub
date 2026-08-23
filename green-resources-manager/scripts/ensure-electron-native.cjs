@@ -55,10 +55,26 @@ function run(cmd, args, opts = {}) {
  * 用真实 Electron 验证 better-sqlite3 ABI。
  * @returns {boolean}
  */
-function probeElectronAbi() {
+function probeElectronAbi(deps = {}) {
+  // 可选依赖注入（仅测试用；生产默认零参数调用保持完全兼容）：
+  //   fs                       文件系统接口（writeFileSync / mkdtempSync / rmSync）
+  //   root                     探针脚本所在项目根（默认 ROOT）
+  //   tmpdir                   返回临时根目录的函数（默认 os.tmpdir）
+  //   resolveElectronExecutable Electron 可执行文件解析函数（默认真实解析）
+  //   run                      electron 子进程运行函数（默认 spawnSync 包装）
+  const fsApi = deps.fs || fs
+  const root = deps.root || ROOT
+  const tmpRoot = deps.tmpdir ? deps.tmpdir() : os.tmpdir()
+  const resolveElectron = deps.resolveElectronExecutable || resolveElectronExecutable
+  const runFn = deps.run || run
+
   // 探针必须位于项目根目录内，require('better-sqlite3') 才能解析到本项目 node_modules
-  const probePath = path.join(ROOT, `.grm-abi-probe-${process.pid}.js`)
-  fs.writeFileSync(probePath, `const { app } = require('electron')
+  const probePath = path.join(root, `.grm-abi-probe-${process.pid}.js`)
+  // 调用专属 userData 目录：mkdtempSync 生成唯一子目录，绝不等于 Temp 根目录本身；
+  // 只在成功创建后才指向该精确路径，未创建时保持 null，避免删除不确定路径。
+  let userData = null
+  try {
+    fsApi.writeFileSync(probePath, `const { app } = require('electron')
 app.whenReady().then(() => {
   let ok = false
   try {
@@ -73,22 +89,26 @@ app.whenReady().then(() => {
   app.exit(ok ? 0 : 1)
 })
 `)
-  try {
     let electronPath
     try {
-      electronPath = resolveElectronExecutable(ROOT).path
+      electronPath = resolveElectron(root).path
     } catch (err) {
       process.stdout.write('ABI_PROBE_FAIL ' + err.message)
       return false
     }
-    const userData = path.join(os.tmpdir(), `grm-abi-probe-${process.pid}-ud`)
+    userData = fsApi.mkdtempSync(path.join(tmpRoot, 'grm-abi-probe-'))
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
-    const result = run(electronPath, [probePath, '--user-data-dir=' + userData], { env })
+    const result = runFn(electronPath, [probePath, '--user-data-dir=' + userData], { env })
     const out = String(result.stdout || '')
     return out.includes('ABI_PROBE_OK')
   } finally {
-    try { fs.rmSync(probePath, { force: true }) } catch (_) { /* 忽略 */ }
+    // probePath 与 userData 分别清理；一项失败不能阻止另一项，
+    // 也不能覆盖已得到的 ABI 结果或原始异常。
+    try { fsApi.rmSync(probePath, { force: true }) } catch (_) { /* 忽略 */ }
+    if (userData) {
+      try { fsApi.rmSync(userData, { recursive: true, force: true }) } catch (_) { /* 忽略 */ }
+    }
   }
 }
 

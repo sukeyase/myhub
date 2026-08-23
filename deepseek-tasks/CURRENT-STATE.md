@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜推荐性能审计证据可复现化与原始端到端预算契约澄清」已由 ACCEPT-082 独立验收通过，23A-13「首页右栏相似推荐与异步状态隔离」全部阻断关闭。** §17.3 的 `svc.query` 端到端墙钟预算保持不变，Availability 仍计入预算；测试夹具无空类型断言，数据库 Branch B 已获用户直接授权；独立性能完整文件连续3轮均14/14，标准全量279 files / 5600 passed / 4 skipped / 0 failed。当前无证据需要推荐性能优化。
+- 当前状态：**「第23阶段｜Electron原生模块ABI探针临时目录清理修复」已由 ACCEPT-083 独立验收通过。** `probeElectronAbi()` 使用调用专属 `mkdtempSync` 目录并在成功/失败/异常路径精确清理；真实Electron探针前后系统Temp保持同一组12个历史目录、无新增残留；全量280 files / 5608 passed / 4 skipped / 0 failed。23A-13与相关工具链阻断均已关闭。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜Electron原生模块ABI探针临时目录清理修复**——关闭 `ensure-electron-native.cjs` 正常与异常路径遗漏清理 `userData`、持续残留 `grm-abi-probe-*` 空目录的已证实缺陷；只处理该工具链问题，不混入推荐性能或23A-14。完成并验收后进入 **第23阶段｜首页资源可用性与缺盘状态呈现**。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜首页资源可用性与缺盘状态呈现**（23A-14）。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -400,7 +400,7 @@
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- 当前 HEAD 继续保持 `4643cb00e9717c13cdae53de51c5aa62c31c86a2`。
+- 当前 HEAD：`64efcba29e824ab8a2dc647f838f30bbea235d89`。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
@@ -424,12 +424,12 @@
 
 ## 6. 下一唯一任务与准入门禁
 
-- 当前状态：**第23阶段 23A-13｜首页右栏相似推荐与异步状态隔离 已实施，等待 Codex 独立验收；不自行宣称通过。** 实施报告：`results/23-home-context-recommendation-report.md`。
-- 用户已经完成文档基线决定；数据库新基线（`165FC9...` / 446464 / `2026-08-22T06:49:23.0632836Z`）已由 ACCEPT-067 确认有效。
+- 当前状态：**第23阶段｜Electron原生模块ABI探针临时目录清理修复 已实施，等待 Codex 独立验收；不自行宣称通过。** 实施报告：`results/23-electron-abi-probe-temp-cleanup-report.md`。
+- 数据库当前权威安全基线由用户于 2026-08-23 直接确认 Branch B（ACCEPT-080）：`A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`；`165FC9...` 与 `93244A...` 保留为历史基线。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
-- 23A-11、23A-12 已由 ACCEPT-077 验收通过；当前实施小阶段为 **23A-13｜首页右栏相似推荐与异步状态隔离**（已实施，等待 Codex 独立验收）。
-- 23A-13 只增加右栏 `{kind:'resource'}` 相似推荐与加载/空/错误/重试/禁用/DATABASE_BUSY/陈旧请求隔离；禁止同时实现完整缺盘状态（23A-14）、App.vue 或 GenericResourceView.vue 重构。
+- 23A-11、23A-12 已由 ACCEPT-077 验收通过；23A-13（首页右栏相似推荐与异步状态隔离）已由 ACCEPT-082 验收通过；当前实施小阶段为 **第23阶段｜Electron原生模块ABI探针临时目录清理修复**（已实施，等待 Codex 独立验收）。
+- 本轮只修复 `ensure-electron-native.cjs` 探针临时目录清理；禁止同时实现推荐性能优化、23A-14、App.vue 或 GenericResourceView.vue 重构。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -441,7 +441,7 @@
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-13（首页右栏相似推荐与异步状态隔离）已实施待 Codex 独立验收；下一任务为 23A-14（首页资源可用性与缺盘状态呈现） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-13（首页右栏相似推荐与异步状态隔离）已由 ACCEPT-082 验收通过；「Electron原生模块ABI探针临时目录清理修复」已实施待 Codex 独立验收；下一任务为 23A-14（首页资源可用性与缺盘状态呈现） |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -875,3 +875,25 @@
 - 推送前暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥特征或超过100MB文件；既有 `src/fun-ui` 脏子模块未进入提交。
 - 首次推送因全局 Git 代理 `127.0.0.1:21000` 不可连接而失败；随后只对该次 Git 命令临时禁用代理并成功推送，未修改全局代理配置。
 - 旧公开 `origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
+
+### 2026-08-23｜第23阶段｜Electron原生模块ABI探针临时目录清理修复 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 关闭 `ensure-electron-native.cjs` 的 `probeElectronAbi()` 在成功/失败/异常路径均遗漏清理调用专属 userData、持续泄漏 `grm-abi-probe-*` 空目录的已证实缺陷；只处理该工具链问题，不混入推荐性能优化或 23A-14。
+- 修复：调用专属 userData 改用 `fs.mkdtempSync(path.join(tmpRoot, 'grm-abi-probe-'))` 生成唯一目录，`finally` 分别独立用 `rmSync(userData, { recursive: true, force: true })` 精确删除；`probePath` 与 `userData` 各自独立 `try/catch`（一项失败不阻止另一项、既不覆盖 ABI 结果也不改变原异常语义）；`userData` 未成功创建时保持 null，不删除不确定路径；无通配符、无 readdir/glob 批量扫描、无 Temp 根递归删除、无环境变量拼接删除目标。新增最小可选依赖注入（fs/root/tmpdir/resolveElectronExecutable/run），生产默认零参数调用完全兼容。
+- 探针行为不变：仍用真实 Electron 验证 better-sqlite3；仍清除 `ELECTRON_RUN_AS_NODE`；成功判断仍基于 `ABI_PROBE_OK`；main 中 prebuild-install → electron-rebuild 回退顺序不变；退出码与用户提示不退化。
+- 新增 `src/tests/ensure-electron-native-cleanup.spec.ts`（8 例，直接调用真实 `probeElectronAbi` + 可控文件系统/依赖注入，不启动真实 Electron、不访问真实 SaveData）：`ABI_PROBE_OK` 成功清理、`ABI_PROBE_FAIL` 两类产物清理、resolve 抛错保留提示+探针清理+不删无关目录、run/spawn 抛错原异常语义+探针与已建 userData 清理、probePath 删除失败仍删 userData、userData 删除失败不改变 ABI 结果、两次连续调用目录互不冲突各自清理、源码安全门禁。
+- 验证（本轮真实命令输出）：`node --check scripts/ensure-electron-native.cjs` exit 0；`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 cleanup spec **8 passed / 0 failed**；`electron-launcher.spec.ts` **27 passed / 0 failed**；`node scripts/ensure-electron-native.cjs` exit 0（Electron 29.4.6，prebuild-install(electron) 后 ABI 验证通过）；标准全量 `npm run test:run -- --silent=passed-only` **280 files / 5608 passed / 4 skipped / 0 failed / exit 0**；`npm run build` exit 0（945 modules / 5.82s）；`git diff --check` exit 0（仅既有 LF/CRLF 提示）。
+- Temp 目录前后：运行 `ensure-electron-native.cjs` 前后系统 Temp 的 `grm-abi-probe-*` 均为 **12**（既有 `*-ud` 目录全部保留，未触碰），无任何新式（非 `-ud`）目录泄漏；项目根 `.grm-abi-probe-*.js` 残留前后均为 0；全量/构建后仍为 12。
+- 安全：HEAD `64efcba29e824ab8a2dc647f838f30bbea235d89`；origin.pushurl=DISABLED；push.default=nothing；真实 database.db 前后均为 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`（与 ACCEPT-080 权威基线一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；src/fun-ui 既有脏子模块保留原样；桌宠冻结区零改动；better-sqlite3 在运行 ABI 探针后经全量 pretest `npm rebuild better-sqlite3` 恢复 Node ABI（真实 Node `:memory:` 建表成功）；未 npm install/npm ci；未 commit/未 push/未修改 remote。
+- 修改范围：`scripts/ensure-electron-native.cjs`（+28 / -8）、`src/tests/ensure-electron-native-cleanup.spec.ts`（新增未跟踪）、本报告、`CURRENT-STATE.md`（本条增量）。未修改 electron-smoke.cjs / package.json / lock / electron-dev.cjs / electron-resolve.cjs。
+- 明确声明：没有删除 12 个历史 `grm-abi-probe-*-ud` 目录；没有进入 23A-14；没有修改推荐引擎/性能测试/预算；没有 commit 或 push。
+- 详细证据：`results/23-electron-abi-probe-temp-cleanup-report.md`。
+
+### 2026-08-23｜Electron原生模块ABI探针临时目录清理修复 Codex 独立验收（ACCEPT-083）
+
+- 状态：**通过。** `probeElectronAbi()`的新调用专属userData目录在成功、失败与异常路径均精确清理，删除边界安全，生产探针语义保持。
+- 独立验证：node check通过；tsc 0 diagnostics；cleanup+launcher 2 files / 35 passed；真实Electron ABI探针exit 0；标准全量280 files / 5608 passed / 4 skipped / 0 failed；Node ABI恢复后`:memory:`建表成功；Build 945 modules / 5.42s；diff check通过。
+- Temp证据：真实探针前后系统Temp均为同一组12个历史 `grm-abi-probe-*-ud`，项目根probe脚本均为0，本轮新增残留0；没有删除历史目录。
+- 安全：验收前HEAD `64efcba29e824ab8a2dc647f838f30bbea235d89`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data不存在；origin防护、fun-ui既有脏状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜首页资源可用性与缺盘状态呈现**（23A-14）。
+- 详细证据：`results/23-electron-abi-probe-temp-cleanup-codex-acceptance.md`。
