@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**「第23阶段｜首页右栏基础资源详情」（23A-11）已实施，等待 Codex 独立验收；不自行宣称通过。** 用户确认首次私人 GitHub 备份已完成（本机 Git：HEAD `a5d42d9` “私人备份: 第23阶段首页选择状态与推荐身份链 (ACCEPT-071 通过后首次私人 GitHub 备份)”；`backup` remote = `sukeyase/resourcemanage.git`）。Codex 已用本机 Git 凭据经 GitHub API 认证验证 `sukeyase/resourcemanage` 为 PRIVATE（visibility=private、默认分支 main），远端 main = 备份提交 `a5d42d9`；首次私人 GitHub 备份门禁正式关闭。类型检查、定向/首页回归、标准全量、Build 与 Electron smoke 结果见 `results/23-home-context-detail-report.md`。
+- 当前状态：**「第23阶段｜首页右栏畸形收藏广播布尔门禁修复」已由 ACCEPT-074 独立验收通过，23A-11 系列正式完成。** 严格运行时布尔门禁位于广播修订号与收藏状态写入之前；缺失、字符串、数字、null 均安全忽略，合法 boolean 广播及本地请求/广播竞态保持正确。下一任务已放行为「第23阶段｜首页右栏文件夹与资源组成员」。详见 `results/23-home-context-detail-invalid-favorite-payload-fix-codex-acceptance.md`。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜首页右栏文件夹与资源组成员**（23A-12）——等待 23A-11 经 Codex 独立验收通过后放行；DeepSeek 不处理 GitHub 与备份。首次私人 GitHub 备份已由 Codex 完成工具/API 最终验证（PRIVATE 确认、远端 main=`a5d42d9`、临时测试分支已删除、唯一分支为 main）。
+- 下一唯一任务：**第23阶段｜首页右栏文件夹与资源组成员**（23A-12）——只增加真实“所在文件夹”路径语义与“资源包成员”概览；不得同时进入相似推荐、完整缺盘状态、App.vue 或 GenericResourceView.vue 重构。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -609,3 +609,53 @@
 - 历史披露：早期提交曾含 SaveData 初始数据（约 626B~2.2KB），该段历史此前已随 PUBLIC 的 `klsdf/GreenResourcesManager` 公开；本次备份仓库为 PRIVATE，未新增公开暴露。如需从公开仓库移除该历史，属用户另行决定。
 - origin（klsdf/GreenResourcesManager）推送防护未解除：`pushurl=DISABLED`、`push.default=nothing` 保持原位；新增 remote `backup` → `https://github.com/sukeyase/resourcemanage.git`。
 - 23A-11 的功能独立验收不在本次收口范围内；本条目只关闭“私人 GitHub 首次备份”门禁。
+
+### 2026-08-23｜首页右栏基础资源详情 Codex 独立验收（ACCEPT-072）
+
+- 状态：**不通过。** 不得进入 23A-12「首页右栏文件夹与资源组成员」。
+- 唯一 P1：`HomeResourceContextContent.vue` 只调用 `toggleFavorite`，没有订阅 `onFavoriteChanged`；收藏列表虽消费广播并移除/重载条目，但 `detailPanel.selectedItem` 仍持有旧资源实例，另一窗口取消收藏后右栏会保留旧星标。实施报告的“幂等 + 广播”结论不成立，新 26 例也没有广播行为测试。
+- 独立验证：tsc 0 diagnostics；核心定向 3 files / 88 passed；其余首页回归 7 files / 258 passed；全量 277 files / 5505 passed / 4 skipped / 0 failed；Build 943 modules；Electron smoke PASS；diff check 通过。
+- 安全：HEAD 与私人远端 main 均为 `9b6f0d50928facee78b33a1165bac3e98bc0b6f9`；origin push 防护不变；真实数据库三项指纹不变；Backups 670 files / 65863680 bytes；pet-data 不存在；smoke 临时根已清理。
+- 下一唯一任务：**第23阶段｜首页右栏收藏广播一致性修复**。只补匹配身份的广播订阅、卸载清理与本地请求/广播竞态测试；不改 favoriteService/useFavorites/IPC/数据库，不进入 23A-12，不 commit/push。
+- 详细证据：`results/23-home-context-detail-codex-acceptance.md`。
+### 2026-08-23｜首页右栏收藏广播一致性修复 实施（等待 Codex 独立重新验收）
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-072 的唯一 P1；重新验收通过前不得进入 23A-12「第23阶段｜首页右栏文件夹与资源组成员」。
+- 目标：让 HomeResourceContextContent.vue 复用 `favoriteService.onFavoriteChanged` 订阅跨窗口收藏广播，按规范 `resourceType + resourceId` 与当前 `detail.reference` 精确匹配，只有命中才更新右栏收藏显示；并正确处理订阅生命周期与本地请求/广播竞态。
+- 交付物（白名单）：修改 `src/components/home/HomeResourceContextContent.vue`（新增 `onFavoriteChanged` 订阅 + `onBeforeUnmount` 恰好一次 disposer + `alive` 存活标记；`matchesCurrentIdentity` 用 `normalizeResourceType(payload.resourceType) === detail.reference.resourceType && payload.resourceId === detail.reference.resourceId`；`identityGeneration`/`broadcastRevision`/`requestToken` 三重门禁处理 A→B 切换、匹配广播与本地请求竞态）；修改 `src/tests/round23-home-context-detail.spec.ts`（26→35 例：新增 `installBroadcastApi` 真实 preload 订阅形状 mock，捕获 `onResourceFavoriteChanged` callback 并返回可断言 disposer；新增 9 例广播/竞态行为测试）；新增本报告；本文件增量更新。
+- 广播身份：只按规范 resourceType + resourceId，不依赖名称/pageId/数组位置/非权威 key；同 ID 异类型、异 ID、空白/畸形 payload 一律安全忽略。
+- 生命周期：setup 恰好订阅一次；`onBeforeUnmount` 置 `alive=false` 并恰好调用一次 disposer；卸载后晚到广播零状态写入/零异常/零通知；A→B 切换经 watch 递增 `identityGeneration` 作废旧身份在途请求与旧广播并 `resyncFavorite`，封面失败态/pending/favState 随新实体正确隔离。
+- 请求/广播竞态：本地请求只经 `toggleFavorite`（commit-after-success、失败回滚、pending 幂等）；settle 时若 `token !== requestToken`（更新请求已发起）、`gen !== identityGeneration`（实体已切换）、或 `broadcastRevision !== rev`（期间有匹配广播更新）则不用旧 outcome 覆盖较新状态，也不强改新实体 pending；兼容“自己发起的 favorite-set 先广播再返回”的真实顺序；不用 setTimeout/强制重载/再查询掩盖竞态。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-context-detail.spec.ts` **35 passed / 0 failed**；首页回归 `home-workspace-shell` 11、`round23-home-selection` 51、`round23-home-context-detail` 35（合计 **97 passed / 0 failed**）；标准全量 `npm run test:run -- --silent=passed-only` **277 files / 5518 tests：5514 passed / 4 skipped / 0 failed**；`npm run build` exit 0（8.79s）；`npm run electron:smoke` **PASS**（显式绝对临时根 `grm-smoke-1D366H`，preload 235 键，真实 `database.db` 后 SHA-256 `165FC9...` 不变，临时目录已清理）；`git diff --check` exit 0；本批无纯 `.js` 修改，`node --check` 不适用。
+- 安全：HEAD `9b6f0d50928facee78b33a1165bac3e98bc0b6f9`（与任务给定一致，未回退）；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（前后均复核，与授权新基线一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；`src/fun-ui` 既有脏子模块保留；`grm-smoke-*` 0；未使用 reset/checkout/restore/clean/stash；未 commit、未 push、未修改 remote。
+- 明确声明：未进入 23A-12（文件夹/资源组成员）、23A-13（相似推荐）、23A-14（可用性/缺盘）；未修改 `favoriteService.ts`、`useFavorites.ts`、`HomeView.vue`、`HomeWorkspaceShell.vue`、`useHomeSelection.ts`、`useDetailPanelState.ts`、`useWorkspacePanels.ts`、`App.vue`、`GenericResourceView.vue`、`DetailPanel.vue`、`ResourceActionHandlers.ts`、Electron/preload/IPC/数据库/迁移/Repository、主题、批量导入、桌宠、package.json/lock/tsconfig/vite。
+- 详细证据：`results/23-home-context-detail-broadcast-fix-report.md`。
+
+### 2026-08-23｜首页右栏收藏广播一致性修复 Codex 独立验收（ACCEPT-073）
+
+- 状态：**不通过。** ACCEPT-072 的主要广播一致性问题已关闭，但不得进入 23A-12。
+- 唯一 P2：`favoriteService.onFavoriteChanged` 只验证 ID/类型字符串，组件命中身份后又直接把 `payload.isFavorite` 写入 `favState`；缺失、字符串、数字等畸形值没有被忽略。实施报告关于“畸形 payload 已由服务守卫”的描述与真实代码不符，新增测试也只覆盖畸形类型而未覆盖畸形收藏值。
+- 已通过：规范身份匹配、异身份隔离、A→B、订阅/disposer、卸载后晚到、本地请求与广播竞态；tsc 0 diagnostics；定向 35 passed；核心回归 97 passed；全量 277 files / 5514 passed / 4 skipped / 0 failed；Build 943 modules；Electron smoke PASS；diff check 通过。
+- 安全：HEAD/私人远端 main 均为 `9b6f0d50928facee78b33a1165bac3e98bc0b6f9`；数据库、Backups、pet-data、临时根和 push 防护均保持基线；未 commit/push。
+- 下一唯一任务：**第23阶段｜首页右栏畸形收藏广播布尔门禁修复**。仅补 `typeof payload.isFavorite === 'boolean'` 门禁及缺失/字符串/数字/null 行为测试，不改 favoriteService/IPC，不进入 23A-12。
+- 详细证据：`results/23-home-context-detail-broadcast-fix-codex-acceptance.md`。
+### 2026-08-23｜首页右栏畸形收藏广播布尔门禁修复 实施（等待 Codex 独立重新验收）
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-073 的唯一剩余阻断（`isFavorite` 运行时布尔门禁）；重新验收通过前不得进入 23A-12「第23阶段｜首页右栏文件夹与资源组成员」。
+- 目标：让 HomeResourceContextContent.vue 的广播入口对 `isFavorite` 做严格 `typeof === 'boolean'` 运行时门禁，缺失/字符串/数字/null 等畸形值完全忽略，不写 `favState`、不递增 `broadcastRevision`、不改 `pending`、无通知无异常；合法 boolean 广播继续生效。
+- 交付物（白名单）：修改 `src/components/home/HomeResourceContextContent.vue`（`handleFavoriteChanged` 增加 `if (typeof payload.isFavorite !== 'boolean') return`，位于身份匹配后、`broadcastRevision += 1` 与 `favState.value = payload.isFavorite` 之前；保留规范 resourceType+resourceId 匹配、`identityGeneration`/`broadcastRevision`/`requestToken` 竞态门禁、订阅一次、卸载 disposer 恰一次与 A到B 隔离）；修改 `src/tests/round23-home-context-detail.spec.ts`（35→43 例：新增 8 例 isFavorite 畸形值行为测试；广播 mock 载荷类型放宽为运行时形状 BroadcastRuntimePayload（isFavorite: unknown），生产类型 FavoriteChangedPayload 保持 boolean 不变）；新增本报告；本文件增量更新。
+- 门禁顺序：`typeof payload.isFavorite !== 'boolean'` 先于 `broadcastRevision += 1` 和 `favState.value = payload.isFavorite`。若畸形广播错误递增 revision，会误判“期间已有匹配广播”而使本地在途请求的合法 outcome 被丢弃；现在畸形广播不触碰 revision，本地请求 settle 时 `broadcastRevision === rev` 仍成立，合法 outcome 正常提交。
+- 测试（全部组件行为测试，非源码字符串断言）：缺失 isFavorite（undefined）忽略；字符串 "false" 忽略不显示为已收藏；字符串 "true" 忽略；数字 0 与 1 均忽略；null 忽略；畸形广播后合法 true 广播仍可更新；畸形广播后合法 false 广播仍可更新；畸形广播不递增 broadcastRevision（deferred 本地请求在途注入畸形广播后 resolve，合法 outcome 正常提交）。
+- 验证（本轮真实命令输出）：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；定向 `round23-home-context-detail.spec.ts` **43 passed / 0 failed**；首页回归 `home-workspace-shell` 11、`round23-home-selection` 51、`round23-home-context-detail` 43（合计 **105 passed / 0 failed**）；标准全量 `npm run test:run -- --silent=passed-only` **277 files / 5526 tests：5521 passed / 4 skipped / 1 failed**（唯一失败为既有 `recommendation-performance` PERF-03 6122ms>6000 本机计时抖动，隔离复跑 **14/14 passed**，按 ACCEPT-034/035/060/071/072 判例）；`npm run build` exit 0（8.53s）；`npm run electron:smoke` **PASS**（显式绝对临时数据根，preload 235 键，真实 `database.db` 后 SHA-256 `165FC9...` 不变，临时目录已清理）；`git diff --check` exit 0；本批无纯 `.js` 修改，`node --check` 不适用。
+- 安全：HEAD `9b6f0d50928facee78b33a1165bac3e98bc0b6f9`（与任务给定一致，未回退）；`origin.pushurl`=DISABLED；`push.default`=nothing；真实 database.db SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A` / 446464 bytes / UTC `2026-08-22T06:49:23.0632836Z`（前后均复核，与授权新基线一致）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；桌宠冻结区零改动；`src/fun-ui` 既有脏子模块保留；`grm-smoke-*` 0、`grm-abi-probe-*` 0（空临时目录已清理）；未使用 reset/checkout/restore/clean/stash；未 commit、未 push、未修改 remote。
+- 明确声明：未进入 23A-12（文件夹/资源组成员）、23A-13（相似推荐）、23A-14（可用性/缺盘）；未修改 `favoriteService.ts`、`useFavorites.ts`、`HomeView.vue`、`HomeWorkspaceShell.vue`、`useHomeSelection.ts`、`useDetailPanelState.ts`、`useWorkspacePanels.ts`、`App.vue`、`GenericResourceView.vue`、`DetailPanel.vue`、`ResourceActionHandlers.ts`、Electron/preload/IPC/数据库/迁移/Repository、主题、批量导入、桌宠、package.json/lock/tsconfig/vite。
+- 详细证据：`results/23-home-context-detail-invalid-favorite-payload-fix-report.md`。
+
+### 2026-08-23｜首页右栏畸形收藏广播布尔门禁修复 Codex 独立验收（ACCEPT-074）
+
+- 状态：**通过。** ACCEPT-073 的唯一剩余阻断已关闭，23A-11 系列正式完成，允许进入「第23阶段｜首页右栏文件夹与资源组成员」。
+- 代码：严格 `typeof payload.isFavorite === 'boolean'` 门禁位于广播修订号与状态写入之前；8 个新增行为用例覆盖 undefined、字符串、数字、null、后续合法广播和在途本地请求修订语义；无 any、类型断言或 TS 抑制逃逸。
+- 独立验证：tsc 0 diagnostics；定向 43/43；核心三文件 105/105；全量 277 files / 5521 passed / 4 skipped / 1 个无关 Electron 启动器并发超时，独立复跑该文件 27/27（同一用例 441ms）；Build 943 modules；Electron smoke PASS；diff check 通过；本批无 JS 修改。
+- 安全：验收前 HEAD 与私人远端 main 均为 `9b6f0d50928facee78b33a1165bac3e98bc0b6f9`；origin push 防护不变；真实数据库三项指纹、670 个 Backups、pet-data 和临时目录均保持安全基线；既有 `src/fun-ui` 脏子模块未触碰。
+- 下一唯一任务：**第23阶段｜首页右栏文件夹与资源组成员**。只实现所在文件夹路径语义与资源包成员只读概览，不进入相似推荐、完整缺盘状态或其他大组件重构。
+- 详细证据：`results/23-home-context-detail-invalid-favorite-payload-fix-codex-acceptance.md`。

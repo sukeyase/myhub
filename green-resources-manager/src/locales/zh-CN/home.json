@@ -74,5 +74,10 @@
   "categoryEntriesLoadFailed": "分类加载失败",
   "noCategoryEntries": "暂无分类",
   "categoryCountUnknown": "未知",
-  "categoryCountsFailed": "分类数量加载失败"
+  "categoryCountsFailed": "分类数量加载失败",
+  "contextRating": "评分",
+  "contextNoRating": "暂无评分",
+  "contextTags": "标签",
+  "contextMore": "更多操作",
+  "contextTagClick": "按标签筛选"
 }

@@ -197,6 +197,18 @@
       />
       </div>
       </template>
+
+      <!-- 第23阶段 23A-11：首页右栏基础资源详情。
+           kind=resource → 填充既有 #right-content 插槽为只读详情；
+           未选中 / folder / mediaGroup → 不提供该插槽内容，HomeWorkspaceShell 保留低干扰引导态。
+           详情组件不写库、不记录活动、不启动/播放/终止/删除、不做右栏相似推荐或文件夹/资源组成员。 -->
+      <template v-if="homeContextDetail" #right-content>
+        <HomeResourceContextContent
+          :detail="homeContextDetail"
+          @tag="handleHomeContextTagClick"
+          @more="handleHomeContextMore"
+        />
+      </template>
     </HomeWorkspaceShell>
   </div>
 </template>
@@ -233,7 +245,14 @@ import { buildCategoryLocation } from '../utils/categoryRoute'
 import type { HomeContinueReadingEntry, HomeRecentPlayEntry } from '../composables/useHomeContinueEntries'
 import { handleFeedbackDismiss, handleFeedbackReduceTag, handleFeedbackClear } from '../composables/recommendationFeedbackOwner'
 import type { RecommendationHit } from '../types/recommendation'
-import { createResourceReference } from '../utils/resourceReference'
+import { createResourceReference, normalizeResourceType } from '../utils/resourceReference'
+import { buildTagSearchLocation } from '../utils/tagQueryRoute'
+import { isFavoritableResourceType } from '../utils/favoriteStatus'
+import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
+import { HOME_TYPE_CHIPS } from '../config/homeTypeChips'
+import type { IconKey } from '../utils/iconRegistry'
+import HomeResourceContextContent from '../components/home/HomeResourceContextContent.vue'
+import type { HomeResourceContextDetail } from '../components/home/HomeResourceContextContent.vue'
 
 /** 首页经统一选链打开右栏的“资源实体”（全部为真实组合导出的类型，非虚构 interface）。 */
 type HomeResourceEntryItem = HomeRecentEntry | HomeFavoriteEntry | HomeContinueReadingEntry | HomeRecentPlayEntry
@@ -346,6 +365,220 @@ function recommendationHitReference(hit: RecommendationHit): HomeSelectionRefere
   return null
 }
 
+/**
+ * 第23阶段 23A-11｜首页右栏基础资源详情 — 归一化辅助（只读，零写库/零活动/零启动/零删除）。
+ *
+ * 真实字段来源（只消费 HomeView 当前已选中的真实 resource 数据与规范 ResourceReference）：
+ * - 规范身份：reference.resourceType / reference.resourceId / reference.pageId（权威，已规范化）。
+ * - 名称：真实 resource 行 name 字段（favorite 携带真实资源对象；recent/continue/play/推荐命中的 name 为真实展示名）。
+ * - 封面：真实资源 cover 候选字段序列（favorite 用 resource 对象；recent/continue/play 用已派生 cover；推荐命中用 resourcePayload）。
+ * - 类型·平台：类型经 homeTypeChips 唯一映射（标签键 + 受信图标）；平台 = 真实格式（resourcePath 扩展名派生），不伪造 PC/1080P。
+ * - 评分：真实资源 rating 字段（{ResourceField<number>} 兼容裸值与 {value} 形态），非有限正数 → null。
+ * - Tag：真实资源 tags 字段（string[]）；空白 Tag 此处净化；无 Tag → []。
+ * - 收藏：真实资源 isFavorite 字段（只读展示 + favoriteService 切换）。
+ * 缺失字段一律返回稳定占位/空，绝不猜造；不根据名称/数组位置/entityKey 伪造资源身份。
+ *
+ * 类型边界：只用结构读取（ResourceField 兼容）、真实导出类型与 homeTypeChips 单一映射事实来源；
+ * 不使用宽泛类型断言或显式类型抑制指令。
+ */
+
+/** 真实资源字段的只读结构读取面（运行时是真实资源实例；字段面为最小所需，绝不新造 interface）。 */
+interface ContextSourceResource {
+  readonly id?: unknown
+  readonly resourceType?: unknown
+  readonly name?: unknown
+  readonly resourcePath?: unknown
+  readonly coverPath?: unknown
+  readonly cover?: unknown
+  readonly thumbnail?: unknown
+  readonly coverImage?: unknown
+  readonly image?: unknown
+  readonly favicon?: unknown
+  readonly icon?: unknown
+  readonly isFavorite?: unknown
+  readonly rating?: unknown
+  readonly tags?: unknown
+}
+
+/** 真实名称（'name' in item 窄化到携带 name 的 union 成员；缺失 → ''）。 */
+function contextName(item: HomeSelectionItem): string {
+  if (!('name' in item)) return ''
+  return item.name
+}
+
+/** 真实封面（'cover' in item 窄化到携带 cover 的 union 成员；缺失 → ''）。 */
+function contextCover(item: HomeSelectionItem): string {
+  if (!('cover' in item)) return ''
+  return item.cover
+}
+
+/** 真实格式（'format' in item 窄化到携带 format 的 union 成员；缺失 → ''）。 */
+function contextFormat(item: HomeSelectionItem): string {
+  if (!('format' in item)) return ''
+  return item.format
+}
+
+/** 读取真实资源字段（兼容 ResourceField {value} 与裸值；BaseResources.extractPrimitiveValue 处理）。 */
+function readContextField(resource: ContextSourceResource | null, key: keyof ContextSourceResource): unknown {
+  if (resource === null) return undefined
+  return BaseResources.extractPrimitiveValue(resource[key])
+}
+
+/** 读取字符串字段（非字符串/缺失 → ''）。 */
+function readContextString(resource: ContextSourceResource | null, key: keyof ContextSourceResource): string {
+  const raw = readContextField(resource, key)
+  return typeof raw === 'string' ? raw : ''
+}
+
+/** 读取真实评分：有限正数为有评分；0/缺失/NaN/Infinity/负数/非数字 → null（不伪造）。 */
+function readContextRating(resource: ContextSourceResource | null): number | null {
+  const raw = readContextField(resource, 'rating')
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : null
+}
+
+/** 读取真实 Tag 数组：只保留非空字符串；非数组 → []（不伪造）。 */
+function readContextTags(resource: ContextSourceResource | null): readonly string[] {
+  const raw = readContextField(resource, 'tags')
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const itemTag of raw) {
+    const value = typeof itemTag === 'string' ? itemTag.trim() : ''
+    if (!value) continue
+    if (seen.has(value)) continue
+    seen.add(value)
+    result.push(value)
+  }
+  return result
+}
+
+/** 规范身份 → 类型标签键 + 图标（唯一事实来源 homeTypeChips.ts；防御回退用规范串 + other 图标）。 */
+function contextChipMeta(canonicalType: string): { labelKey: string; iconKey: IconKey } {
+  for (const chip of HOME_TYPE_CHIPS) {
+    if (chip.resourceTypes.includes(canonicalType)) {
+      return { labelKey: chip.labelKey, iconKey: chip.iconKey }
+    }
+  }
+  return { labelKey: '', iconKey: 'other' }
+}
+
+/** 从真实资源对象构建封面（复用既有候选字段序列；单图资源文件本身即封面）。 */
+function deriveContextCover(resource: ContextSourceResource | null, canonicalType: string): string {
+  const fields: readonly (keyof ContextSourceResource)[] = [
+    'coverPath', 'cover', 'thumbnail', 'coverImage', 'image', 'favicon', 'icon',
+  ]
+  for (const field of fields) {
+    const value = readContextString(resource, field)
+    if (value) return value
+  }
+  if (resource !== null && canonicalType === 'singleImage') {
+    return readContextString(resource, 'resourcePath')
+  }
+  return ''
+}
+
+/** 从真实 resourcePath 派生格式（复用已验证的双分隔符 + 转义点号口径）。 */
+function deriveContextFormat(resource: ContextSourceResource | null): string {
+  const resourcePath = readContextString(resource, 'resourcePath')
+  if (!resourcePath) return ''
+  const lastSegment = resourcePath.split(/[\\/]/).pop() ?? ''
+  const match = /\.([A-Za-z0-9]+)$/.exec(lastSegment)
+  return match ? match[1].toUpperCase() : ''
+}
+
+/** 从推荐命中 resourcePayload 读取封面候选（Payload 为真实持久化字段；Record 读取不越权）。 */
+function deriveRecommendationCover(hit: RecommendationHit): string {
+  const payload = hit.resourcePayload
+  if (payload === undefined || payload === null) return ''
+  for (const key of ['coverPath', 'cover', 'thumbnail'] as const) {
+    const raw = BaseResources.extractPrimitiveValue(payload[key])
+    if (typeof raw === 'string' && raw) return raw
+  }
+  return ''
+}
+
+/** 从推荐命中 resourcePayload 派生格式（真实资源路径扩展名）。 */
+function deriveRecommendationFormat(hit: RecommendationHit): string {
+  const payload = hit.resourcePayload
+  if (payload === undefined || payload === null) return ''
+  const raw = BaseResources.extractPrimitiveValue(payload.resourcePath)
+  if (typeof raw !== 'string' || !raw) return ''
+  const lastSegment = raw.split(/[\\/]/).pop() ?? ''
+  const match = /\.([A-Za-z0-9]+)$/.exec(lastSegment)
+  return match ? match[1].toUpperCase() : ''
+}
+
+/** 是否推荐 resource 命中（携带真实 name + tags + resourcePayload）。 */
+function isRecommendationResourceItem(item: HomeSelectionItem): item is RecommendationHit {
+  return item.kind === 'resource' && 'resourcePayload' in item
+}
+
+/** 从优先携带真实 resource 对象的 union 成员提取 ContextSourceResource（仅 favorite 入口提供）。 */
+function contextResourceOf(item: HomeSelectionItem): ContextSourceResource | null {
+  if (!('resource' in item)) return null
+  const res = item.resource
+  if (res === null || res === undefined) return null
+  return res
+}
+
+/**
+ * 从选中的真实资源条目构造右栏基础详情（cast-free 判别读取）。
+ * - favorite 入口携带真实资源对象（resource.rating / resource.tags / resource.isFavorite 真实字段）；
+ *   recent/continue/play 入口只携带展示字段（名称/封面/格式），不带评分/Tag，因此评分/Tag 为稳定占位。
+ * - 推荐命中（resource kind）携带真实 name + tags + resourcePayload（封面/格式来自真实持久化字段），评分禁用。
+ * 统一经 ContextSourceResource / homeTypeChips 读取，避免类型逃逸。
+ */
+function buildHomeResourceContextItem(
+  item: HomeSelectionItem,
+  reference: ResourceReference,
+): HomeResourceContextDetail | null {
+  const canonicalType = normalizeResourceType(reference.resourceType)
+  if (!canonicalType) return null
+  const meta = contextChipMeta(canonicalType)
+  const name = contextName(item)
+  if (!name) return null
+
+  // 真实资源对象（仅 favorite 入口携带）：作为收藏切换与评分/Tag 读取来源。
+  const favResource = contextResourceOf(item)
+
+  let cover = contextCover(item) || deriveContextCover(favResource, canonicalType)
+  let format = contextFormat(item) || deriveContextFormat(favResource)
+  let rating = readContextRating(favResource)
+  let tags = readContextTags(favResource)
+
+  // 推荐命中（resource kind）：真实 name + tags + resourcePayload（封面/格式来自真实持久化字段），评分禁用。
+  if (isRecommendationResourceItem(item)) {
+    cover = cover || deriveRecommendationCover(item)
+    format = format || deriveRecommendationFormat(item)
+    tags = readContextTags({ tags: item.tags })
+  }
+
+  const favouritable = isFavoritableResourceType(canonicalType)
+  const resource = favResource !== null && favouritable ? favResource : null
+
+  return {
+    reference,
+    name,
+    cover,
+    typeLabelKey: meta.labelKey,
+    iconKey: meta.iconKey,
+    format,
+    rating,
+    tags,
+    favoritable: favouritable,
+    resource,
+  }
+}
+
+/** 首页右栏当前选中的普通资源详情（未选中/folder/mediaGroup → null，保持低干扰引导态）。 */
+function buildHomeResourceContextDetail(
+  item: HomeSelectionItem | null,
+  reference: ResourceReference | null,
+): HomeResourceContextDetail | null {
+  if (item === null || reference === null) return null
+  return buildHomeResourceContextItem(item, reference)
+}
+
 export default {
   name: 'HomeView',
   components: {
@@ -359,7 +592,8 @@ export default {
     HomeSearchBar,
     HomeTypeChips,
     AppStateBlock,
-    AppIcon
+    AppIcon,
+    HomeResourceContextContent
   },
   setup() {
     // 首页推荐上下文 { kind: 'home' }，limit 6（设计报告 §2）
@@ -471,6 +705,19 @@ export default {
       if (this.packageStatus === 'error') return true
       if (this.packageStatus === 'partial') return true
       return this.packageStatus === 'ready' && this.packagePackages.length > 0
+    },
+    /**
+     * 第23阶段 23A-11：首页右栏当前选中普通资源详情。
+     * - kind=resource（含推荐 resource 命中）→ 归一化只读基础详情；
+     * - 未选中 / folder / mediaGroup → null（右栏维持低干扰引导态，等待下一阶段）。
+     * 来源：homeSelection.current（权威 identity + 代次）与 detailPanel.selectedItem（真实选中数据）。
+     */
+    homeContextDetail(): HomeResourceContextDetail | null {
+      const sel = this.homeSelection.current.value
+      if (sel === null || sel.reference.kind !== 'resource') return null
+      const item = this.detailPanel.selectedItem.value
+      if (item === null) return null
+      return buildHomeResourceContextDetail(item, sel.reference.reference)
     },
   },
   created() {
@@ -708,6 +955,29 @@ export default {
     },
     handleRecommendationClearFeedback() {
       handleFeedbackClear(() => this.recommendations.refresh())
+    },
+    /**
+     * 第23阶段 23A-11：右栏 Tag 点击——走项目既有 Tag 搜索路由构造契约。
+     * 只经 buildTagSearchLocation 构造规范搜索路由并交给 Vue Router，不在首页执行全局搜索、
+     * 不手写搜索 query；空白/非法 Tag 直接 return 不导航，不清理、不回退、不提示。
+     */
+    handleHomeContextTagClick(tag: string) {
+      const value = typeof tag === 'string' ? tag.trim() : ''
+      if (!value) return
+      const location = buildTagSearchLocation([value])
+      this.$router.push(location).catch((err: unknown) => {
+        if (err instanceof Error && err.name !== 'NavigationDuplicated') {
+          console.warn('[home-context] Tag 搜索路由导航失败:', err)
+        }
+      })
+    },
+    /**
+     * 第23阶段 23A-11：右栏“更多”入口外壳。
+     * 本轮仅为安全外壳：只接收事件、不设计具体菜单操作、不接线任何启动/终止/删除/截图危险 handler；
+     * 具体更多菜单操作留待后续阶段，本阶段不写库、不记录活动、不启动/播放。
+     */
+    handleHomeContextMore() {
+      // 预留：右栏更多菜单操作在后续阶段接线。
     },
   },
   async mounted() {

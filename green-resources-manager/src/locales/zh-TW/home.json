@@ -73,5 +73,10 @@
   "categoryEntriesLoadFailed": "分類載入失敗",
   "noCategoryEntries": "暫無分類",
   "categoryCountUnknown": "未知",
-  "categoryCountsFailed": "分類數量載入失敗"
+  "categoryCountsFailed": "分類數量載入失敗",
+  "contextRating": "評分",
+  "contextNoRating": "暫無評分",
+  "contextTags": "標籤",
+  "contextMore": "更多操作",
+  "contextTagClick": "依標籤篩選"
 }

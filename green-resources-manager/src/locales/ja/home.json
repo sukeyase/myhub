@@ -73,5 +73,10 @@
   "categoryEntriesLoadFailed": "カテゴリの読み込みに失敗しました",
   "noCategoryEntries": "カテゴリがありません",
   "categoryCountUnknown": "不明",
-  "categoryCountsFailed": "カテゴリ数の読み込みに失敗しました"
+  "categoryCountsFailed": "カテゴリ数の読み込みに失敗しました",
+  "contextRating": "評価",
+  "contextNoRating": "評価なし",
+  "contextTags": "タグ",
+  "contextMore": "その他の操作",
+  "contextTagClick": "タグで絞り込む"
 }

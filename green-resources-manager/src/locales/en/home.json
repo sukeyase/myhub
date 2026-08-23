@@ -73,5 +73,10 @@
   "categoryEntriesLoadFailed": "Failed to load categories",
   "noCategoryEntries": "No categories yet",
   "categoryCountUnknown": "N/A",
-  "categoryCountsFailed": "Failed to load category counts"
+  "categoryCountsFailed": "Failed to load category counts",
+  "contextRating": "Rating",
+  "contextNoRating": "No rating",
+  "contextTags": "Tags",
+  "contextMore": "More actions",
+  "contextTagClick": "Filter by tag"
 }
