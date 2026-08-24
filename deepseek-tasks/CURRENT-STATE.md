@@ -71,6 +71,12 @@
 - 下一唯一任务：**第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计**；只读设计，不实施 Round 23C。
 - 详细证据：`results/23-batch-import-metadata-tag-confirmation-summary-codex-acceptance.md`。
 
+ACCEPT-103 通过后私人 GitHub 备份：
+
+- 23B-03 实现、测试、实施报告、ACCEPT-103 验收报告及 Round 23B 状态闭环已提交为 `b70a649`，并显式推送到私人 `backup/main`；远端推进范围 `013962d..b70a649`，同时补齐此前因本机代理失败未上传的 ACCEPT-102 提交链。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌、大文件或 `src/fun-ui`；公开 `origin.pushurl=DISABLED` 与 `push.default=nothing` 保持不变。
+- 推送只对该次 Git 命令临时清空 HTTP/HTTPS 代理，未修改全局代理配置。
+
 第23阶段｜批量导入失败门禁与来源重选释放修复 Codex 独立验收（2026-08-25，ACCEPT-102）：
 
 - 状态：**通过。** T1 全失败/抛错零 T2；扫描重试先 await 释放旧 source，失败不创建新 source；普通 Close 仍只撤销当前 draft；`ExistingResourcePathLike` 关闭累计新增 `any[]` 门禁。
