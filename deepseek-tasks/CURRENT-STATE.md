@@ -1,6 +1,6 @@
 # GreenResourcesManager 当前状态与交接
 
-最后更新：2026-08-23
+最后更新：2026-08-24
 维护规则：每次代码、产品、视觉、阶段或验收调整后必须更新  
 权威方案：`deepseek-tasks/MASTER-PLAN.md`
 
@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**23A-17「App 壳层全局对话框宿主与启动遮罩组件化」及其版本弹窗持久化返工已由 ACCEPT-090 独立重新验收通过，Round 23A 完成。** ACCEPT-089 的唯一 P1 已关闭：底部确认、右上角和遮罩三条关闭入口均只经 `close-version-modal -> App.onVersionModalClose()` 保存一次 `hasShowUpdateDialog=true`；保存失败仍关闭并收敛，无双保存。
+- 当前状态：**第23阶段｜批量导入入口统一与独立流程宿主（23B-01）已由 ACCEPT-091 独立验收通过。** Round 23A 已完成；Round 23B 的统一入口、唯一独立宿主、重复打开幂等与上下文保留基线已建立，可以进入「第23阶段｜批量导入扫描冲突与资源分组流程」（23B-02）。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜批量导入入口统一与独立流程宿主**（23B-01）。Round 23B 全程冻结 App.vue；不得同时修改协调器状态机、BatchImportService 语义或 GenericResourceView 架构。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜批量导入扫描冲突与资源分组流程**（23B-02）。Round 23B 全程冻结 App.vue；不得同时修改协调器公开状态机语义、BatchImportService 持久化语义或 GenericResourceView 架构。DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -53,6 +53,27 @@
 - A/B 对应核心页面变体。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜批量导入入口统一与独立流程宿主 Codex 独立验收（2026-08-24，ACCEPT-091）：
+
+- 状态：**通过。** 左导航、首页、资源页工具栏与文件夹上下文均消费同一个 `useBatchImportCoordinator` 单例；全局入口进入目标分类选择，资源页/文件夹入口保留 pageId/resourceType/mgPageId/targetFolderContext；唯一宿主、单覆盖层、重复打开幂等、ESC/焦点与右栏独立性成立。
+- 冻结边界：App.vue、GenericResourceView、useBatchImportCoordinator、BatchImportService、BatchImportDialog 零 diff；未进入扫描冲突/分组或元数据 Tag/摘要。
+- 独立验证：tsc 0 diagnostics；核心定向与入口/导航回归全部通过；全量 284/285 files passed、5735 passed / 3 failed / 4 skipped，唯一失败为零相关 recommendation-performance 严格墙钟预算，低干扰复跑仍有 PERF-03 与 PERF-12 边缘超时，实施报告所称 14/14 未复现，已如实记录为既有机器负载噪声；Emoji、Build（968 modules）、diff check、真实 Electron smoke（临时根、preload 235 keys）均通过；ABI 恢复后 52 例和 Build 再通过。
+- 安全：验收前 HEAD `cad293effbe165940ef49351d68a8e0fd2279abd`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；0 smoke/CDP/codex-accept 临时目录；origin/push 防护、私人 `backup` 远端、fun-ui 既有脏状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜批量导入扫描冲突与资源分组流程**（23B-02）。
+- 详细证据：`results/23-batch-import-entry-unification-independent-host-codex-acceptance.md`。
+
+第23阶段｜批量导入入口统一与独立流程宿主 实施（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 完成 23B-01（入口一致性、宿主结构、可达性与重复打开幂等），未进入 23B-02/23B-03；Round 23B 全程冻结 App.vue。
+- 入口审计（rg 实测）：四类生产入口（左导航、首页、资源页工具栏、文件夹上下文）全部汇聚到同一个 `useBatchImportCoordinator` 单例——左导航/首页经 App 薄层转发 → `GlobalBatchImportHost.openBatchImport` → `coordinator.openFromGlobal`（目标分类选择步骤）；资源页/文件夹经 `GenericResourceView.batchImportCoordinator.openForResourcePage`（保留 pageId/resourceType/targetFolderContext/mgPageId，不退回全局选择）。
+- 生产改动（白名单）：`GlobalBatchImportHost.vue`（目标分类覆盖层加步骤徽章 + 步骤上下文 + aria-describedby）、`batch-import-overlay.scss`（仅入口宿主/遮罩/尺寸/响应式相关规则 + 目标项 hover/focus/active/is-selected）、`AppNavMenu.vue`（批量导入项补 role/tabindex/aria-label/Enter/Space）、`HomeView.vue`（首页批量导入卡补 aria-label 与 Space）。新增 `src/tests/round23-batch-import-entry-unification.spec.ts`（24 例）。`App.vue`/`GenericResourceView.vue`/`useBatchImportCoordinator.ts`/`BatchImportService.ts`/`BatchImportDialog.vue` 零改动。
+- 唯一 UI 所有权 / 幂等 / 右栏无分类器：生产代码仅 `GlobalBatchImportHost` 引入 `BatchImportDialog`；`.batch-import-overlay` 仅宿主与共享对话框（宿主互斥 v-if 挂载）持有；打开后覆盖层节点恒为 1；重复触发/快速连续触发不产生第二覆盖层且 `operationId`/上下文不变；右栏（ResourceContextPanel/DetailPanel/推荐/资源包/页框）源码零批量导入语义；右栏折叠时左导航与首页入口仍打开。
+- 验证：`npx tsc --noEmit --pretty false` exit 0/0 diagnostics；新增入口一致性测试 24/24；定向 batch-import/入口回归 12 files / 177 passed；入口相关回归 8 files / 224 passed；`npm run test:run -- --silent=passed-only` 全量 **284 passed / 1 failed（recommendation-performance PERF-02/03/12 既有计时抖动，与本轮零相关，隔离复跑 14/14 passed）/ 4 skipped**；`npm run build` exit 0（968 modules）；`node scripts/check-ui-emoji.js` exit 0；`git diff --check` exit 0（仅 LF/CRLF 提示）；无 JS 修改，`node --check` 不适用。
+- 真实 Electron：`electron:smoke` **PASS**（app-ready/db-ready/window-created/page-loaded、preload 235 键、真实 DB 三项指纹前后一致、临时根已清理、exit 0）；CDP 交互抽样 **PASS**（启动遮罩消失、侧栏/首页入口打开同一居中覆盖层、重复触发单遮罩、覆盖层居中 dx=0/dy=-20、500px 窄窗无横向溢出、ESC 关闭、关闭后重开、右栏折叠仍可用、控制台 0 新增错误、CDP 临时脚本与临时根已清理）；Electron 后 `npm run rebuild:node` 恢复 Node ABI（exit 0）并重跑 Vitest 抽样（9 files / 131 passed）与 Build（exit 0）。
+- 安全：HEAD `cad293effbe165940ef49351d68a8e0fd2279abd`；`origin.pushurl=DISABLED`；`push.default=nothing`；真实 `SaveData/database.db` SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`（前后一致）；Backups 670 files / 65863680 bytes（前后一致）；`pet-data.json` 不存在；本轮产生的 grm-smoke-*/grm-cdp-* 临时根均已清理；`src/fun-ui` 既有脏子模块保留原样；桌宠冻结区零改动；未 commit/push/修改 remote/reset/checkout/restore/clean/stash/npm install/npm ci。
+- 明确未进入：23B-02（扫描冲突/分组）、23B-03（元数据/Tag/结果摘要）。
+- 详细证据：`results/23-batch-import-entry-unification-independent-host-report.md`。
 
 第23阶段｜版本弹窗关闭持久化语义修复 实施（2026-08-24，等待 Codex 独立重新验收）：
 

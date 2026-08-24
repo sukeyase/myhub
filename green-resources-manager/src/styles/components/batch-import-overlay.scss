@@ -185,3 +185,85 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+// =============================================================================
+// 第 23 阶段 23B-01：独立流程宿主视觉细化（仅入口宿主 / 外层遮罩 / 尺寸 / 响应式）。
+// 只消费既有主题 token，不改变 A/B/D 主题业务；不重画 23B-02 冲突/分组或
+// 23B-03 元数据/Tag/摘要界面。
+// =============================================================================
+
+// 头部步骤徽章：让“独立工作流”而非“后台表单”的语义可见。
+.batch-import__step-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--accent-color-soft, rgba(0, 0, 0, 0.08));
+  color: var(--accent-color, #2563eb);
+  border: 1px solid var(--border-color);
+}
+
+.batch-import__step-badge-index {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  line-height: 1;
+}
+
+// 当前步骤上下文条：标题之外的步骤说明，清晰表达“正在做什么”。
+.batch-import__step-context {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  margin: 0 0 var(--spacing-lg, 16px) 0;
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary, #666);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import__step-context::before {
+  content: '';
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-color, #2563eb);
+}
+
+.batch-import__step-context-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 目标分类项：明确 hover / 键盘（focus-visible）/ 按压（active）状态。
+.target-page-item {
+  position: relative;
+
+  &:hover {
+    background: var(--bg-sidebar-hover, rgba(37, 99, 235, 0.08));
+    border-color: var(--color-primary, #2563eb);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 1px var(--bg-secondary);
+  }
+
+  &:active {
+    background: var(--bg-primary);
+    border-color: var(--accent-color, #2563eb);
+  }
+
+  // 键盘导航时的“当前项”视觉（聚焦即选中意图）。
+  &.is-selected {
+    background: rgba(37, 99, 235, 0.12);
+    border-color: var(--color-primary, #2563eb);
+  }
+}

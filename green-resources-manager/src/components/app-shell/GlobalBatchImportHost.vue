@@ -13,14 +13,20 @@
       role="dialog"
       aria-modal="true"
       :aria-label="t('nav.batchImport')"
+      :aria-describedby="'batch-import-step-context'"
       @mousedown.stop
     >
       <div class="batch-import__header">
+        <div class="batch-import__step-badge" aria-hidden="true">
+          <span class="batch-import__step-badge-index">1</span>
+        </div>
         <h3 class="batch-import__title">{{ t('nav.batchImport') }}</h3>
         <button class="batch-import__close-btn" @click="coordinator.close()" :aria-label="t('common.close')"><AppIcon name="close" decorative size="16" /></button>
       </div>
-      <div class="batch-import__body" style="padding:1.5rem">
-        <p style="margin:0 0 1rem 0;color:var(--text-secondary,#666)">{{ t('common.batchImport.selectTargetPage') }}</p>
+      <div class="batch-import__body">
+        <div class="batch-import__step-context" id="batch-import-step-context">
+          <span class="batch-import__step-context-label">{{ t('common.batchImport.selectTargetPage') }}</span>
+        </div>
         <div class="target-page-list">
           <div
             v-for="page in coordinator.state.availablePages"

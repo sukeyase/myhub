@@ -31,8 +31,17 @@
           </ul>
         </li>
         <!-- Round 23A-16：批量导入一级入口（识别在 AppSidebar 导航子树；点击上抛 batch-import） -->
+        <!-- 23B-01：键盘可达 + aria 语义（role=button / tabindex / Enter / Space），入口具明确文案与图标。 -->
         <li v-else-if="item.action === 'batch-import'" class="nav-item-wrapper">
-          <div class="nav-item" @click="$emit('batch-import')">
+          <div
+            class="nav-item"
+            role="button"
+            :tabindex="0"
+            :aria-label="item.label"
+            @click="$emit('batch-import')"
+            @keydown.enter.self="$emit('batch-import')"
+            @keydown.space.self.prevent="$emit('batch-import')"
+          >
             <span class="nav-icon nav-icon-import"><AdaptiveThemeIcon name="import" :theme-id="themeId" decorative size="20" /></span>
             <span class="nav-text">{{ item.label }}</span>
           </div>

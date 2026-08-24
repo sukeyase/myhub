@@ -44,8 +44,10 @@
         class="batch-import-card"
         role="button"
         tabindex="0"
+        :aria-label="$t('home.batchImport')"
         @click="openBatchImport"
         @keydown.enter="openBatchImport"
+        @keydown.space.prevent="openBatchImport"
       >
         <div class="batch-import-card-content">
           <span class="batch-import-card-icon">
