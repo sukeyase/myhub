@@ -63,6 +63,12 @@
 - 下一唯一任务：**第23阶段｜批量导入扫描冲突与资源分组流程**（23B-02）。
 - 详细证据：`results/23-batch-import-entry-unification-independent-host-codex-acceptance.md`。
 
+### 2026-08-24｜ACCEPT-091 通过后私人 GitHub 备份
+
+- 23B-01 入口统一、独立宿主视觉/可达性、新增行为测试、实施报告与 ACCEPT-091 验收报告已提交为 `6ed3f71f061f553b9dfe542bd1cc4bae7dd7fd4b`，并显式推送到私人 `backup/main`（`https://github.com/sukeyase/resourcemanage.git`）。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏嵌套工作区未进入提交。
+- 首次推送受本机失效的 `127.0.0.1` 代理阻断；成功重试仅对该次 Git 命令临时清空代理，未修改代理配置。`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
+
 第23阶段｜批量导入入口统一与独立流程宿主 实施（2026-08-24，等待 Codex 独立验收）：
 
 - 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 完成 23B-01（入口一致性、宿主结构、可达性与重复打开幂等），未进入 23B-02/23B-03；Round 23B 全程冻结 App.vue。
