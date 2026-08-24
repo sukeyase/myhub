@@ -514,3 +514,57 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+// =============================================================================
+// 第 23 阶段 23B-03：公共标签编辑器（元数据/Tag 步骤共享，非 scoped）
+//
+// 标签编辑从 BatchImportDialog scoped 迁出到 BatchImportMetadataStep 后，
+// 需由共享文件持有，保证子组件渲染的标签芯片/输入框命中既有设计令牌。
+// =============================================================================
+
+.batch-import__tags-input-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  min-height: 36px;
+  align-items: center;
+  &:focus-within { border-color: var(--accent-color); }
+}
+
+.batch-import__tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--accent-color);
+  color: white;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+}
+
+.batch-import__tag-remove {
+  background: transparent;
+  border: none;
+  color: white;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 0;
+  line-height: 1;
+  opacity: 0.8;
+  &:hover { opacity: 1; }
+}
+
+.batch-import__tag-input {
+  flex: 1;
+  min-width: 120px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  padding: 2px 0;
+  &::placeholder { color: var(--text-placeholder, var(--text-secondary)); }
+}

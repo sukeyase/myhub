@@ -233,6 +233,10 @@ GreenResourcesManager 是仅供用户个人使用的 Windows Electron 本地资�
 
 > **23B-02 已由 ACCEPT-102 独立验收通过并整体完成。** ACCEPT-100/101 的分组确认、会话终态、T1 全失败零 T2、来源重选释放与类型门禁均已关闭；受信 source、DraftSession/CAS、fresh resolution、跨类型 companion 原子提交、容量确定性及生产 UI 测试保持有效。下一唯一任务为“第23阶段｜批量导入元数据 Tag 确认与结果摘要”；只实施 23B-03，Round 23B 继续冻结 `App.vue` 与 `GenericResourceView.vue` 架构，不得同时进入分类中心。验收证据：`results/23-batch-import-t1-failure-source-reselection-release-fix-codex-acceptance.md`。
 
+> **23B-03 已由 ACCEPT-103 独立验收通过，Round 23B 整体完成。** 公共 Tag 真实保存、最终确认前零写入、T1/T2 门禁、真实结果摘要、四语言键树与安全隔离均已验证。下一唯一任务为“第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计”；只做 Round 23C 的只读代码审计和设计，不实施生产代码，不得同批进入资源页、搜索收藏、主题精修或第24阶段。验收证据：`results/23-batch-import-metadata-tag-confirmation-summary-codex-acceptance.md`。
+
+> **23B-03（批量导入元数据 Tag 确认与结果摘要）已实施，等待 Codex 独立验收；不自行宣称通过。** 已实现批量导入后半流程：扫描/冲突与分组 → 「元数据与公共 Tag」编辑步骤 → 独立「最终确认」步骤（零写库）→ 真实结果摘要（真实 BatchImportSummary + groupCommit）。协调器与 BatchImportService 持久化/回滚语义零改动；公共标签走现有 normalizeTags 管线；名称编辑因现有 T1 链不携带 renderer 显示名覆盖（coordinator 用权威扫描候选，extractResourceName 对含点名称有损）标记为缺口、只读展示。Round 23B 继续冻结 `App.vue` 与 `GenericResourceView.vue` 架构；验收通过前不得进入分类中心（23C）。证据：`results/23-batch-import-metadata-tag-confirmation-summary-report.md`。
+
 ### Round 23C：分类中心
 
 - 系统分类与自定义分类使用统一视觉卡片。

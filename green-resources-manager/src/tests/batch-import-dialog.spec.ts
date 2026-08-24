@@ -139,7 +139,9 @@ describe('BatchImportDialog component', () => {
     await wrapper.setProps({ visible: true })
     await wrapper.vm.$nextTick()
 
-    // 标签芯片不应存在
+    // 进入元数据步骤：公共标签编辑器不应残留任何芯片
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
+    await wrapper.vm.$nextTick()
     expect(wrapper.find('.batch-import__tag-chip').exists()).toBe(false)
   })
 
@@ -166,15 +168,18 @@ describe('BatchImportDialog component', () => {
     const candidates = [makeCandidate({ absolutePath: 'C:\\a.exe' }), makeCandidate({ absolutePath: 'C:\\b.exe' })]
     const wrapper = mountDialog({ visible: true, candidates })
 
-    // 添加标签
+    // 导航到元数据步骤并添加标签
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
+    await wrapper.vm.$nextTick()
     const tagInput = wrapper.find('.batch-import__tag-input')
     await tagInput.setValue('rpg')
     await tagInput.trigger('keydown.enter')
     await wrapper.vm.$nextTick()
 
-    // 点击确认
-    const confirmBtn = wrapper.find('.batch-import__button--confirm')
-    await confirmBtn.trigger('click')
+    // 导航到最终确认并确认
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
+    await wrapper.vm.$nextTick()
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
 
     const emitted = wrapper.emitted('confirm')
     expect(emitted).toBeTruthy()
@@ -182,7 +187,7 @@ describe('BatchImportDialog component', () => {
     expect(emitted![0][1]).toEqual(['rpg']) // 标签
   })
 
-  it('没有选中项时确认按钮 disabled 且点击不 emit', async () => {
+  it('没有选中项时主按钮 disabled 且点击不 emit', async () => {
     const candidates = [makeCandidate({ absolutePath: 'C:\\only.exe' })]
     const wrapper = mountDialog({ visible: true, candidates })
 
@@ -194,12 +199,12 @@ describe('BatchImportDialog component', () => {
     await selectAllCheckbox.trigger('change')
     await wrapper.vm.$nextTick()
 
-    // Now nothing selected → confirm button should be disabled
-    const confirmBtn = wrapper.find('.batch-import__button--confirm')
-    expect(confirmBtn.attributes('disabled')).toBeDefined()
+    // Now nothing selected → the step-forward (primary) button should be disabled
+    const primaryBtn = wrapper.find('.batch-import__button--confirm')
+    expect(primaryBtn.attributes('disabled')).toBeDefined()
 
     // Click disabled button should not emit confirm
-    await confirmBtn.trigger('click')
+    await primaryBtn.trigger('click')
     expect(wrapper.emitted('confirm')).toBeFalsy()
   })
 
@@ -260,7 +265,9 @@ describe('BatchImportDialog component', () => {
     const candidates = [makeCandidate()]
     const wrapper = mountDialog({ visible: true, candidates })
 
-    // 添加标签
+    // 进入元数据步骤并添加标签
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
+    await wrapper.vm.$nextTick()
     const tagInput = wrapper.find('.batch-import__tag-input')
     await tagInput.setValue('test-tag')
     await tagInput.trigger('keydown.enter')
@@ -271,11 +278,11 @@ describe('BatchImportDialog component', () => {
     await wrapper.setProps({ visible: false })
     await wrapper.vm.$nextTick()
 
-    // 重新打开
+    // 重新打开并进入元数据：标签应已清除
     await wrapper.setProps({ visible: true })
     await wrapper.vm.$nextTick()
-
-    // 标签应已清除
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
+    await wrapper.vm.$nextTick()
     expect(wrapper.find('.batch-import__tag-chip').exists()).toBe(false)
   })
 })

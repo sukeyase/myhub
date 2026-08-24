@@ -47,43 +47,16 @@
           <p>{{ t('common.batchImport.importing') }}</p>
         </div>
 
-        <!-- 导入结果摘要（既有语义，23B-03 才重做） -->
-        <div v-else-if="showSummary" class="batch-import__summary">
-          <div class="batch-import__summary-icon batch-import__summary-icon--ok"></div>
-          <h4>{{ t('common.batchImport.importComplete') }}</h4>
-          <div class="batch-import__summary-grid">
-            <div class="batch-import__summary-item success">
-              <span class="batch-import__summary-count">{{ listSummary?.succeeded }}</span>
-              <span class="batch-import__summary-label">{{ t('common.batchImport.labelSucceeded') }}</span>
-            </div>
-            <div class="batch-import__summary-item duplicate">
-              <span class="batch-import__summary-count">{{ listSummary?.duplicate }}</span>
-              <span class="batch-import__summary-label">{{ t('common.batchImport.labelDuplicate') }}</span>
-            </div>
-            <div class="batch-import__summary-item skipped">
-              <span class="batch-import__summary-count">{{ listSummary?.skipped }}</span>
-              <span class="batch-import__summary-label">{{ t('common.batchImport.labelSkipped') }}</span>
-            </div>
-            <div class="batch-import__summary-item failed">
-              <span class="batch-import__summary-count">{{ listSummary?.failed }}</span>
-              <span class="batch-import__summary-label">{{ t('common.batchImport.labelFailed') }}</span>
-            </div>
-          </div>
-          <p class="batch-import__summary-total">
-            {{ t('common.batchImport.importResult', { succeeded: listSummary?.succeeded ?? 0, duplicate: listSummary?.duplicate ?? 0, skipped: listSummary?.skipped ?? 0, failed: listSummary?.failed ?? 0 }) }}
-          </p>
-          <div v-if="failedItems.length > 0" class="batch-import__failed-list">
-            <p class="batch-import__failed-title">{{ t('common.batchImport.failedDetails') }}</p>
-            <ul>
-              <li v-for="(item, idx) in failedItems" :key="'fail-' + idx">
-                {{ item.absolutePath }} — {{ localizedReason(item.reason) }}
-              </li>
-            </ul>
-          </div>
-        </div>
+        <!-- 真实结果摘要（T1 BatchImportSummary + T2 groupCommit） -->
+        <BatchImportResultSummary
+          v-else-if="showSummary"
+          :summary="listSummary!"
+          :group-commit="listGroupCommit"
+          :localize-reason="localizedReason"
+        />
 
         <!-- 候选 / 冲突 / 分组（coordinator 或 props 回退） -->
-        <template v-else-if="showCandidates || showFallbackCandidates">
+        <template v-else-if="showCandidatesView">
           <!-- Info bar: root path, counts -->
           <div class="batch-import__info-bar">
             <div class="batch-import__root-path" :title="listRootPath">
@@ -114,27 +87,33 @@
             @update:search-text="searchText = $event"
             @update:group-by-folder="groupByFolder = $event"
           />
-
-          <!-- 公共标签输入（既有语义，23B-03 才重做） -->
-          <div class="batch-import__tags-section">
-            <label class="batch-import__tags-label">{{ t('common.batchImport.commonTags') }}</label>
-            <div class="batch-import__tags-input-wrap">
-              <span v-for="tag in commonTags" :key="tag" class="batch-import__tag-chip">
-                {{ tag }}
-                <button class="batch-import__tag-remove" @click="removeTag(tag)" :title="t('common.batchImport.removeTag')"><span class="batch-import__x-icon"></span></button>
-              </span>
-              <input
-                ref="tagInputRef"
-                v-model="tagInputValue"
-                type="text"
-                class="batch-import__tag-input"
-                :placeholder="t('common.batchImport.commonTagsPlaceholder')"
-                @keydown.enter.prevent="addTag"
-                @keydown.backspace="handleTagBackspace"
-              />
-            </div>
-          </div>
         </template>
+
+        <!-- 元数据与公共标签编辑（第4步）：只读展示选中候选 + 可保存的公共标签 -->
+        <BatchImportMetadataStep
+          v-else-if="showMetadataView && hasSelected"
+          :candidates="getSelectedCandidates()"
+          :tags="commonTags"
+          :target-name="targetName"
+          :root-path="listRootPath"
+          @update:tags="commonTags = $event"
+        />
+
+        <!-- 最终确认（第5步）：只读复核，进入此页前零写库 -->
+        <BatchImportConfirmStep
+          v-else-if="showConfirmView && hasSelected"
+          :target-name="targetName"
+          :source-type="sourceTypeLabel"
+          :selected-count="selectedCount"
+          :importable="confirmStats.importable"
+          :duplicate="confirmStats.duplicate"
+          :skipped="confirmStats.skipped"
+          :conflict="confirmStats.conflict"
+          :final-tags="finalTags"
+          :group-count="confirmedGroupCount"
+          :member-count="confirmedMemberCount"
+          :root-path="listRootPath"
+        />
 
         <!-- 回退空态（兼容直接挂载 props 的测试） -->
         <div v-else-if="showFallbackEmpty" class="batch-import__empty">
@@ -145,6 +124,14 @@
       <!-- Footer -->
       <div class="batch-import__footer">
         <fun-button
+          v-if="showBackButton"
+          class="batch-import__button batch-import__button--back"
+          @click="handleBack"
+          :disabled="blocking"
+        >
+          {{ backLabel }}
+        </fun-button>
+        <fun-button
           class="batch-import__button batch-import__button--cancel"
           @click="handleCancel"
           :disabled="blocking"
@@ -152,12 +139,12 @@
           {{ cancelLabel }}
         </fun-button>
         <fun-button
-          v-if="showConfirmButton"
+          v-if="showPrimaryButton"
           class="batch-import__button batch-import__button--confirm"
-          @click="handleConfirm"
-          :disabled="selectedCount === 0 || blocking"
+          @click="handlePrimaryAction"
+          :disabled="primaryDisabled"
         >
-          {{ confirmLabel }}
+          {{ primaryLabel }}
         </fun-button>
       </div>
     </div>
@@ -171,8 +158,16 @@ import FunButton from '../fun-ui/basic/Button/FunButton.vue'
 import BatchImportScanStep from './batch-import/BatchImportScanStep.vue'
 import BatchImportConflictList from './batch-import/BatchImportConflictList.vue'
 import BatchImportGroupingStep from './batch-import/BatchImportGroupingStep.vue'
+import BatchImportMetadataStep from './batch-import/BatchImportMetadataStep.vue'
+import BatchImportConfirmStep from './batch-import/BatchImportConfirmStep.vue'
+import BatchImportResultSummary from './batch-import/BatchImportResultSummary.vue'
+import {
+  normalizeTags, preflightImportConflicts, normalizePathForComparison,
+  type ImportConflictInfo,
+} from '../services/BatchImportService'
+import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
 import { useBatchImportCoordinator, type CoordinatorPhase } from '../composables/useBatchImportCoordinator'
-import type { ImportCandidate, BatchImportSummary, ImportWarning } from '../types/batch-import'
+import type { ImportCandidate, BatchImportSummary, ImportWarning, GroupCommitResult } from '../types/batch-import'
 
 // ============================================================================
 // Props / Emits
@@ -220,11 +215,15 @@ const isCoordDriven = computed(() => coordinator.state.phase !== 'idle')
 
 const activePhase = computed<CoordinatorPhase>(() => (coordinator.state.phase as CoordinatorPhase) || 'idle')
 
+/** 23B-03 子步骤：候选选择 → 元数据/Tag 编辑 → 最终确认（均为流程内只读视图，确认前零写库）。 */
+type LocalStep = 'candidates' | 'metadata' | 'confirm'
+
 // 协调器路径与 props 回退路径统一取数
 const listLoading = computed(() => (isCoordDriven.value ? coordinator.state.loading : props.loading))
 const listCandidates = computed(() => (isCoordDriven.value ? coordinator.state.candidates : props.candidates))
 const listRootPath = computed(() => (isCoordDriven.value ? coordinator.state.rootPath : props.rootPath))
 const listSummary = computed<BatchImportSummary | null>(() => (isCoordDriven.value ? coordinator.state.summary : props.summary))
+const listGroupCommit = computed<GroupCommitResult | null>(() => (isCoordDriven.value ? coordinator.state.groupCommit : null))
 const listMgPageId = computed(() => (isCoordDriven.value ? coordinator.state.mgPageId || coordinator.state.targetPageId : props.mgPageId))
 const listWarnings = computed<ImportWarning[]>(() => (isCoordDriven.value ? coordinator.state.warnings : (props.warnings || [])))
 
@@ -239,7 +238,14 @@ const showScanError = computed(
 )
 const showImporting = computed(() => activePhase.value === 'importing')
 const showSummary = computed(() => activePhase.value === 'summary' || showFallbackSummary.value)
-const showCandidates = computed(() => activePhase.value === 'selecting-candidates' && !showScanError.value)
+
+// 进入“候选/元数据/确认”流程的条件（coordinator 或 props 回退）
+const inCandidateFlow = computed(() => (activePhase.value === 'selecting-candidates' && !showScanError.value) || showFallbackCandidates.value)
+const showCandidatesView = computed(() => inCandidateFlow.value && localStep.value === 'candidates')
+const showMetadataView = computed(() => inCandidateFlow.value && localStep.value === 'metadata')
+const showConfirmView = computed(() => inCandidateFlow.value && localStep.value === 'confirm')
+const hasSelected = computed(() => selectedCount.value > 0)
+
 const showFallbackCandidates = computed(
   () => !isCoordDriven.value && !showFallbackLoading.value && !showFallbackSummary.value && props.candidates.length > 0,
 )
@@ -247,21 +253,31 @@ const showFallbackEmpty = computed(
   () => !isCoordDriven.value && !showFallbackLoading.value && !showFallbackSummary.value && props.candidates.length === 0,
 )
 
-// 步骤编号：目标分类(1，宿主) → 扫描(2) → 冲突与分组(3) → 导入(4) → 结果(5)
+// 步骤编号：选择分类(1，宿主) → 来源/扫描(2/3) → 冲突(3) → 元数据(4) → 确认(5)
+// 视觉基准五步：1选择分类 2选择来源 3扫描与冲突 4元数据与标签 5确认导入
 const stepNumber = computed(() => {
   if (activePhase.value === 'scanning') return 2
-  if (activePhase.value === 'selecting-candidates') return 3
-  if (activePhase.value === 'importing') return 4
+  if (activePhase.value === 'selecting-candidates') {
+    if (localStep.value === 'metadata') return 4
+    if (localStep.value === 'confirm') return 5
+    return 3
+  }
+  if (activePhase.value === 'importing') return 5
   if (activePhase.value === 'summary') return 5
   return 0
 })
 
-// 目标分类名称：优先 availablePages 的名称；资源页入口无 availablePages 时回退真实 pageId
+// 目标分类名称
 const targetName = computed(() => {
   const pid = coordinator.state.targetPageId
   if (!pid) return ''
   const page = coordinator.state.availablePages.find((p) => p.id === pid)
   return page?.name || pid
+})
+
+const sourceTypeLabel = computed(() => {
+  const ctx = registeredCtx.value
+  return ctx?.resourceType || coordinator.state.mgPageId || coordinator.state.targetPageId || ''
 })
 
 const scanErrorMessage = computed(() => coordinator.state.scanError || '')
@@ -270,15 +286,15 @@ const emptyRootPath = '' // 扫描中 coordinator 未暴露选中路径，不伪
 const blocking = computed(() => listLoading.value || retrying.value)
 
 // ============================================================================
-// Internal state（候选选择 / 搜索 / 分组 / 公共标签）
+// Internal state（候选选择 / 搜索 / 分组 / 公共标签 / 子步骤）
 // ============================================================================
 
 const internalVisible = ref(false)
+const localStep = ref<LocalStep>('candidates')
 const selectedSet = ref<Set<string>>(new Set())
 const searchText = ref('')
 const groupByFolder = ref(false)
 const commonTags = ref<string[]>([])
-const tagInputValue = ref('')
 const tagInputRef = ref<HTMLInputElement | null>(null)
 
 // 扫描重试守卫：防止快速重复点击并发启动第二次扫描
@@ -293,6 +309,68 @@ const selectedCount = computed(() => selectedSet.value.size)
 const failedItems = computed(() =>
   listSummary.value ? listSummary.value.items.filter((i) => i.status === 'failed') : [],
 )
+
+/** 注册的目标页上下文（提供 existingItems / resourceType，用于只读 preflight 与元数据展示）。 */
+const registeredCtx = computed(() =>
+  coordinator.getRegisteredContext(coordinator.state.mgPageId || coordinator.state.targetPageId),
+)
+
+/** 最终确认的公共标签展示：走真实 normalizeTags（trim/空项过滤/稳定去重）。 */
+const finalTags = computed(() => normalizeTags(commonTags.value))
+
+/** 用户确认的分组数量与成员数量（来自协调器 draftConfirm）。 */
+const confirmedGroupCount = computed(() => coordinator.state.draftConfirm.length)
+const confirmedMemberCount = computed(() => coordinator.state.draftConfirm.reduce((sum, g) => sum + (g.members?.length || 0), 0))
+
+/** 最终确认的只读 preflight 统计（可导入/重复/跳过/冲突），不写库。 */
+const confirmStats = computed(() => {
+  const selected = getSelectedCandidates()
+  const ctx = registeredCtx.value
+  const rt = ctx?.resourceType || ''
+  const desc = PRODUCTION_RESOURCE_CLASS_MAP[rt] || PRODUCTION_RESOURCE_CLASS_MAP[rt.charAt(0).toUpperCase() + rt.slice(1)]
+  const getExisting = ctx ? (() => ctx.existingItems.value) : undefined
+  let conflicts: ImportConflictInfo[] = []
+  try {
+    conflicts = preflightImportConflicts(selected, desc, getExisting)
+  } catch {
+    conflicts = []
+  }
+  const warningSet = new Set<string>()
+  for (const c of selected) {
+    if (c && c.warning) warningSet.add(normalizePathForComparison(c.absolutePath))
+  }
+  let importable = 0
+  let duplicate = 0
+  let skipped = 0
+  for (const c of conflicts) {
+    const np = normalizePathForComparison(c.absolutePath)
+    if (c.code === 'importable') {
+      if (!warningSet.has(np)) importable += 1
+    } else if (c.code === 'duplicateInDB' || c.code === 'duplicateInBatch') {
+      duplicate += 1
+    } else if (c.code === 'type_mismatch' || c.code === 'unresolved') {
+      skipped += 1
+    }
+  }
+  return { importable, duplicate, skipped, conflict: warningSet.size }
+})
+
+// 底部操作
+const showBackButton = computed(() => showMetadataView.value || showConfirmView.value)
+const showPrimaryButton = computed(() => showCandidatesView.value || showMetadataView.value || showConfirmView.value)
+const backLabel = computed(() => (showConfirmView.value || showMetadataView.value ? t('common.batchImport.backToEdit') : t('common.batchImport.back')))
+const primaryLabel = computed(() => {
+  if (showCandidatesView.value) return t('common.batchImport.nextEditMetadata')
+  if (showMetadataView.value) return t('common.batchImport.nextConfirmImport')
+  if (showConfirmView.value) return t('common.batchImport.confirmImport', { count: selectedCount.value })
+  return ''
+})
+const primaryDisabled = computed(() => {
+  if (blocking.value) return true
+  if (showCandidatesView.value || showConfirmView.value) return selectedCount.value === 0
+  return false
+})
+const cancelLabel = computed(() => (showSummary.value ? t('common.close') : t('common.cancel')))
 
 // ============================================================================
 // Methods
@@ -338,29 +416,23 @@ function toggleSelectAll() {
   }
 }
 
-function addTag() {
-  const value = tagInputValue.value.trim()
-  if (value === '') return
-  if (commonTags.value.includes(value)) {
-    tagInputValue.value = ''
-    return
-  }
-  commonTags.value = [...commonTags.value, value]
-  tagInputValue.value = ''
-}
-
-function removeTag(tag: string) {
-  commonTags.value = commonTags.value.filter((t2) => t2 !== tag)
-}
-
-function handleTagBackspace() {
-  if (tagInputValue.value === '' && commonTags.value.length > 0) {
-    commonTags.value = commonTags.value.slice(0, -1)
-  }
-}
-
 function getSelectedCandidates(): ImportCandidate[] {
   return listCandidates.value.filter((c) => selectedSet.value.has(c.absolutePath))
+}
+
+/** 子步骤前进：候选 → 元数据 → 确认；只有“确认导入”才真正走 coordinator.confirm。 */
+function handlePrimaryAction() {
+  if (blocking.value) return
+  if (showCandidatesView.value) { localStep.value = 'metadata'; return }
+  if (showMetadataView.value) { localStep.value = 'confirm'; return }
+  if (showConfirmView.value) { handleConfirm() }
+}
+
+/** 子步骤返回：确认 → 元数据 → 候选。返回不丢失用户编辑。 */
+function handleBack() {
+  if (blocking.value) return
+  if (showConfirmView.value) { localStep.value = 'metadata'; return }
+  if (showMetadataView.value) { localStep.value = 'candidates'; return }
 }
 
 // ============================================================================
@@ -376,15 +448,14 @@ function handleCancel() {
 
 function handleConfirm() {
   if (!internalVisible.value) return
+  if (blocking.value) return
+  if (localStep.value !== 'confirm') return
   const selected = getSelectedCandidates()
   if (selected.length === 0) return
   emit('confirm', selected, [...commonTags.value])
 }
 
-/** 扫描失败重试：先释放旧 source（等待 importSourceRelease），成功后再重新 openForResourcePage。
- *  复用真实扫描入口，不复制扫描实现、不生成假候选；旧 source 的子 draft 由主进程级联撤销。
- *  释放失败不静默创建新 source，显示稳定、脱敏的可重试错误。
- *  快速重复点击由 retrying 守卫阻断，不并发启动第二次扫描或第二次释放。 */
+/** 扫描失败重试：先释放旧 source（等待 importSourceRelease），成功后再重新 openForResourcePage。 */
 async function handleRetryScan() {
   if (retrying.value) return
   retrying.value = true
@@ -392,7 +463,6 @@ async function handleRetryScan() {
     const pid = coordinator.state.mgPageId || coordinator.state.targetPageId
     const ctx = coordinator.getRegisteredContext(pid)
     if (!ctx) return
-    // 先释放旧 source，避免旧源释放与新源创建之间的竞态
     const rel = await coordinator.releaseSource()
     if (!rel.ok) {
       coordinator.state.scanError = rel.message || '释放旧导入来源失败，请重试'
@@ -403,12 +473,6 @@ async function handleRetryScan() {
     retrying.value = false
   }
 }
-
-const cancelLabel = computed(() => (showSummary.value ? t('common.close') : t('common.cancel')))
-const showConfirmButton = computed(() => showCandidates.value || showFallbackCandidates.value)
-const confirmLabel = computed(() =>
-  blocking.value ? t('common.batchImport.importing') : t('common.batchImport.confirmImport', { count: selectedCount.value }),
-)
 
 function handleOverlayMouseDown(event: MouseEvent) {
   if (event.target === event.currentTarget) {
@@ -432,7 +496,7 @@ function resetDialogState() {
   searchText.value = ''
   groupByFolder.value = false
   commonTags.value = []
-  tagInputValue.value = ''
+  localStep.value = 'candidates'
 }
 
 watch(
@@ -460,6 +524,8 @@ onBeforeUnmount(() => {
 defineExpose({
   resetState: resetDialogState,
   _enableGroupByFolder: () => { groupByFolder.value = true },
+  goMetadata: () => { localStep.value = 'metadata' },
+  goConfirm: () => { localStep.value = 'confirm' },
 })
 </script>
 
@@ -728,6 +794,15 @@ defineExpose({
 .batch-import__button {
   min-width: 80px;
   &--cancel {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    &:hover:not(:disabled) {
+      background: var(--bg-secondary);
+      border-color: var(--accent-color);
+    }
+  }
+  &--back {
     background: var(--bg-tertiary);
     color: var(--text-primary);
     border: 1px solid var(--border-color);

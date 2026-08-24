@@ -15,10 +15,10 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜批量导入失败门禁与来源重选释放修复已由 ACCEPT-102 独立验收通过，23B-02 整体完成。** ACCEPT-100/101 的旧分组链、会话终态、容量提示、T1 全失败 T2 门禁、来源重选释放和新增 `any[]` 阻断全部关闭；现可进入批量导入后半流程。
+- 当前状态：**第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成。** 入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜批量导入元数据 Tag 确认与结果摘要**。只完成 23B-03 后半流程，不得进入分类中心；Round 23B 继续冻结 `App.vue` 与 `GenericResourceView.vue` 架构。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计**。只做 Round 23C 的只读设计与代码审计，不实施生产代码；不得同批进入资源页重构、搜索收藏、主题精修或第24阶段。DeepSeek 不处理 GitHub、commit 或 push。
 - 私人备份：ACCEPT-102 通过后已完成敏感文件审计并创建本地验收提交；推送 `backup=https://github.com/sukeyase/resourcemanage.git` 时因本机 `127.0.0.1` GitHub 代理连接失败而未上传。`origin.pushurl=DISABLED` 保持，待网络恢复后由 Codex 重试，DeepSeek 不处理远端。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
@@ -62,6 +62,15 @@
 
 ## 4. 最新可核实工程证据
 
+第23阶段｜批量导入元数据 Tag 确认与结果摘要 Codex 独立验收（2026-08-25，ACCEPT-103）：
+
+- 状态：**通过。** 最终确认前零写入、公共 Tag 真实保存、T1/T2 门禁、真实结果摘要、四语言键树与安全脱敏均成立；23B-03 与 Round 23B 整体完成。
+- 独立验证：tsc 0 diagnostics；批量导入 7 files / 118 passed；标准全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules；Emoji、diff check、隔离 Electron smoke（preload 243 键）均通过；Node ABI 已恢复。
+- 安全：真实数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；无 smoke/CDP/test 临时根；HEAD/push 防护与 fun-ui 既有脏状态保持。
+- 非阻断观察：扫描完成后候选不自动默认全选，用户需显式选择或点击全选；零选择时主按钮禁用，当前无默认全选产品硬契约，因此不阻断。
+- 下一唯一任务：**第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计**；只读设计，不实施 Round 23C。
+- 详细证据：`results/23-batch-import-metadata-tag-confirmation-summary-codex-acceptance.md`。
+
 第23阶段｜批量导入失败门禁与来源重选释放修复 Codex 独立验收（2026-08-25，ACCEPT-102）：
 
 - 状态：**通过。** T1 全失败/抛错零 T2；扫描重试先 await 释放旧 source，失败不创建新 source；普通 Close 仍只撤销当前 draft；`ExistingResourcePathLike` 关闭累计新增 `any[]` 门禁。
@@ -70,6 +79,16 @@
 - 安全：真实数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；本轮 smoke 临时根已清理；HEAD/push 防护保持。
 - 23B-02 整体完成。下一唯一任务：**第23阶段｜批量导入元数据 Tag 确认与结果摘要**；不得进入分类中心。
 - 详细证据：`results/23-batch-import-t1-failure-source-reselection-release-fix-codex-acceptance.md`。
+
+第23阶段｜批量导入元数据 Tag 确认与结果摘要 实施（2026-08-25，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 只实现 23B-03 批量导入后半流程（元数据与公共 Tag 编辑 → 最终确认 → 真实结果摘要），未进入分类中心、资源页重构、搜索收藏或第24阶段；Round 23B 继续冻结 App.vue 与 GenericResourceView.vue 架构。
+- 生产改动（白名单）：BatchImportDialog.vue 增加 localStep 子步骤（候选 → 元数据/Tag → 最终确认）与步骤编号/底部操作；新增 components/batch-import/BatchImportMetadataStep.vue（只读展示选中候选 + 公共标签编辑）、BatchImportConfirmStep.vue（只读最终确认：目标分类/来源类型/选中数/可导入/重复/跳过/冲突/最终公共标签/确认分组与成员）、BatchImportResultSummary.vue（真实 T1 summary + T2 groupCommit 摘要：成功/重复/跳过/失败、T2 组数/companion/引用已有/分组跳过/分组失败、T2 失败说明、失败原因本地化）；batch-import-overlay.scss 新增公共标签编辑共享样式；四语言 common.json 新增 batchImport 步骤键。
+- 关键点：协调器零改动（未改 useBatchImportCoordinator.ts、BatchImportService.ts 持久化/回滚语义）；确认前零写库（localStep 只读导航，coordinator.confirm 仅在最终确认点触发）；确认按钮双击由 coordinator cfLocked + blocking 守卫（只一次 T1，T2 至多一次）；T2 门禁保持 ACCEPT-102 `result.succeeded > 0`；renderer 不创建媒体组/StorageBinding/companion；结果摘要使用真实 BatchImportSummary 与 groupCommit；不实现自动重试写入；未提供“查看已导入资源”（避免复制路由）；正式 UI 无 Emoji。
+- 元数据可保存矩阵（审计）：仅「公共标签」经 normalizeTags 管线可保存；“名称”由 createResourceFromCandidate 从文件名派生，现有 T1 链（coordinator.confirm → executeBatchImport）不携带 renderer 显示名覆盖（coordinator 用权威扫描候选，且 extractResourceName 对含点名称有损），故名称编辑标记为缺口、只读展示，未伪造输入框；description/cover/rating/author/actors/genre 等为 createResourceFromCandidate 硬编码默认，无 renderer 持久化通道。
+- 验证：npx tsc --noEmit exit 0/0 diagnostics；新增 round23-batch-import-metadata-confirm-summary.spec.ts 15/15；ACCEPT-102 7 个定向文件 240/240；批量导入相关 6 files 83/83；全量 288 files / 5807 passed / 4 skipped / 2 failed（唯一失败为既有推荐性能 PERF-03/PERF-12 墙钟抖动 6191ms/6353ms>6000ms，与本轮零相关，隔离复跑 14/14 passed；历史 ACCEPT-091/092/100/101/102 同型）；npm run build exit 0（6.64s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；无新增/修改 JS，node --check 不适用；npm run rebuild:electron exit 0；electron:smoke PASS（app-ready/db-ready/window-created/page-loaded、preload 243 键、真实 DB 三项指纹前后一致、临时根已清理、正常退出）；npm run rebuild:node exit 0。
+- 安全：HEAD 08025fa5d74209dd0eda40c15ba3690a10965033；origin.pushurl=DISABLED；push.default=nothing；真实 SaveData/database.db SHA-256 A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z（前后一致）；Backups 670 / 65863680；pet-data.json 不存在；无 grm-smoke-*/grm-cdp-*/grm-test-* 残留（仅既有 grm-abi-probe-* / pet-visual / prebuild-extract / probe / realdev / round23-accept 保持原样）；src/fun-ui 既有脏子模块保留；未 commit/push/改 remote/reset/checkout/restore/clean/stash/npm install/npm ci；未进入分类中心/资源页重构/搜索收藏/第24阶段。
+- 详细证据：`results/23-batch-import-metadata-tag-confirmation-summary-report.md`。
 
 第23阶段｜批量导入失败门禁与来源重选释放修复 实施（2026-08-25，等待 Codex 独立验收）：
 
@@ -721,12 +740,12 @@
 
 ## 6. 下一唯一任务与准入门禁
 
-- 当前状态：**第23阶段｜批量导入失败门禁与来源重选释放修复已由 ACCEPT-102 独立验收通过；23B-02 整体完成。**
+- 当前状态：**第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过；Round 23B 整体完成。**
 - 数据库当前权威安全基线由用户于 2026-08-23 直接确认 Branch B（ACCEPT-080）：`A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`；`165FC9...` 与 `93244A...` 保留为历史基线。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；23B-01 已完成；23B-02 经 ACCEPT-092～102 的设计、实现与返工闭环后完成。
-- 下一唯一任务是 **第23阶段｜批量导入元数据 Tag 确认与结果摘要**；禁止同批进入 Round 23C，Round 23B 继续冻结 `App.vue` 与 `GenericResourceView.vue` 架构。
+- 下一唯一任务是 **第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计**；只读审计与设计，不实施生产代码；禁止同批进入资源页重构、搜索收藏、主题精修或第24阶段。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
