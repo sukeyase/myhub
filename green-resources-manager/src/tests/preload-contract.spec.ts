@@ -524,12 +524,15 @@ describe('preload contract', () => {
       ['mediaGroupStartScan', 'media-group-start-scan'],
       ['mediaGroupConfirmCandidates', 'media-group-confirm-candidates'],
       ['mediaGroupGetByResource', 'media-group-get-by-resource'],
+      ['mediaGroupStartDraftScanFromImportSource', 'media-group-start-draft-scan-from-import-source'],
+      ['mediaGroupCommitDraft', 'media-group-commit-draft'],
+      ['mediaGroupRevokeDraft', 'media-group-revoke-draft'],
     ]
     /** 无入参 API */
     const NO_INPUT_APIS = new Set(['mediaGroupSelectScanRoot'])
 
     for (const preloadPath of ['../../electron/preload', '../../public/preload']) {
-      it(`${preloadPath} exposes all 15 mediaGroup invoke APIs with correct channels`, () => {
+      it(`${preloadPath} exposes all 18 mediaGroup invoke APIs with correct channels`, () => {
         const { invoke, getApi } = mockElectron()
         loadPreload(preloadPath)
         const api = getApi()
@@ -602,7 +605,7 @@ describe('preload contract', () => {
       })
     }
 
-    it('两份 preload 的媒体组 API 名称集合完全一致（15 invoke + onMediaGroupsChanged = 16）', () => {
+    it('两份 preload 的媒体组 API 名称集合完全一致（18 invoke + onMediaGroupsChanged = 19）', () => {
       const collect = (p: string) => {
         const { getApi } = mockElectron()
         loadPreload(p)
@@ -613,7 +616,7 @@ describe('preload contract', () => {
       restore()
       const b = collect('../../public/preload')
       expect(a).toEqual(b)
-      expect(a.length).toBe(16)
+      expect(a.length).toBe(19)
       expect(a).toContain('onMediaGroupsChanged')
       expect(a).toContain('mediaGroupCreate')
       expect(a).toContain('mediaGroupConfirmCandidates')

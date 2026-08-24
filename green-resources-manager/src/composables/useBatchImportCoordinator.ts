@@ -11,10 +11,11 @@
 import { reactive } from 'vue'
 import {
   executeBatchImport, getScanStrategy, normalizePathForComparison,
-  type BatchImportDependencies,
+  type BatchImportDependencies, type ResourceClassDescriptor,
 } from '../services/BatchImportService'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
-import type { ImportCandidate, BatchImportSummary, BatchImportRequest } from '../types/batch-import'
+import type { ImportCandidate, BatchImportSummary, BatchImportRequest, GroupDraft, ConfirmDraftGroup, ConfirmDraftRole, GroupCommitResult, ConfirmDraftMember, ImportWarning } from '../types/batch-import'
+import type { GroupCandidateData } from '../types/MediaGroup'
 
 // ---- types ----
 export type CoordinatorPhase =
@@ -24,10 +25,12 @@ export type CoordinatorPhase =
 export interface CoordinatorState {
   visible: boolean; phase: CoordinatorPhase; operationId: number; targetPageId: string
   availablePages: Array<{ id: string; name: string; icon: string; resourceTypes: string[] }>
-  candidates: ImportCandidate[]; rootPath: string; loading: boolean
+  candidates: ImportCandidate[]; rootPath: string; loading: boolean; warnings: ImportWarning[]
   showSummary: boolean; summary: BatchImportSummary | null
   targetFolderContext: { targetFolderId?: string; syncFolderTags?: boolean; folderTags?: string[] } | null
   mgPageId: string; scanError: string; importError: string
+  sourceToken: string; groupDraft: GroupDraft | null; groupCommit: GroupCommitResult | null
+  groupingEnabled: boolean; draftConfirm: ConfirmDraftGroup[]; groupingError: string
 }
 
 export interface ResourcePageImportContext {
@@ -131,6 +134,8 @@ function es(): CoordinatorState {
     availablePages: [], candidates: [], rootPath: '',
     loading: false, showSummary: false, summary: null,
     targetFolderContext: null, mgPageId: '', scanError: '', importError: '',
+    sourceToken: '', groupDraft: null, groupCommit: null, warnings: [],
+    groupingEnabled: false, draftConfirm: [], groupingError: '',
   }
 }
 function resolveRCM(rt: string) {
@@ -138,20 +143,110 @@ function resolveRCM(rt: string) {
   const c = rt.charAt(0).toUpperCase() + rt.slice(1)
   return PRODUCTION_RESOURCE_CLASS_MAP[c] || undefined
 }
-function isEl() { return !!(typeof window !== 'undefined' && (window as any).electronAPI) }
+/** 受信批量导入专用 IPC 子集（来自全局 Window.electronAPI，不引入 any）。 */
+type ElectronImportIpc = Pick<
+  NonNullable<typeof window.electronAPI>,
+  | 'importSelectFolderSource' | 'importScanFolderSource' | 'importSelectFileSource' | 'importBuildFileCandidate'
+  | 'mediaGroupStartDraftScanFromImportSource' | 'mediaGroupCommitDraft' | 'mediaGroupRevokeDraft'
+  | 'importSourceRelease' | 'selectFolder' | 'scanImportCandidates' | 'createStorageBinding'
+>
+function getIpc(): ElectronImportIpc | null {
+  if (typeof window === 'undefined') return null
+  return window.electronAPI ?? null
+}
+function isEl() { return !!getIpc() }
 function bd(ctx: ResourcePageImportContext): BatchImportDependencies {
   return {
     resourceClassMap: PRODUCTION_RESOURCE_CLASS_MAP,
     getExistingItems: () => ctx.existingItems.value,
     createStorageBinding: async (p: string) => {
-      const a = (window as any).electronAPI
-      if (!a?.createStorageBinding) return { success: false, error: { code: 'NA', message: '' } }
-      return a.createStorageBinding(p)
+      const ipc = getIpc()
+      if (!ipc?.createStorageBinding) return { success: false, error: { code: 'NA', message: '' } }
+      return ipc.createStorageBinding(p)
     },
     isElectron: isEl(),
   }
 }
 
+
+/** 由 (pageId, resourceType) 推导 12 规范 ResourceClass 名（用于受信源选择）。 */
+function canonicalClassFor(pid: string, rt: string): string {
+  const allowed = gvrt(pid) || []
+  if (allowed.includes(rt)) return rt
+  for (const cls of allowed) {
+    const dd = resolveRCM(cls)
+    if (dd && dd.resourceTypeValue === rt) return cls
+  }
+  return allowed[0] || rt
+}
+
+/**
+ * 选择文件夹源并扫描。优先受信 sourceToken IPC（唯一授权依据）；
+ * 旧环境/测试而新 IPC 缺失时回退 selectFolder + scanImportCandidates，保持既有回归可用。
+ */
+async function chooseAndScanFolder(
+  a: ElectronImportIpc, pageId: string, resourceType: string, desc: ResourceClassDescriptor,
+): Promise<{ ok: boolean; sourceToken: string; rootPath: string; candidates: ImportCandidate[]; warnings: ImportWarning[]; scanError: string }> {
+  const useTrusted = !!(a && typeof a.importSelectFolderSource === 'function' && typeof a.importScanFolderSource === 'function')
+  const canonicalClass = canonicalClassFor(pageId, resourceType)
+  if (useTrusted) {
+    const sel = await a.importSelectFolderSource({ pageId, pageResourceType: canonicalClass })
+    if (sel && sel.success) {
+      const sr = await a.importScanFolderSource({ sourceToken: sel.sourceToken })
+      if (sr && sr.success) return { ok: true, sourceToken: sel.sourceToken, rootPath: sel.displayPath || '', candidates: sr.candidates || [], warnings: sr.warnings || [], scanError: '' }
+      if (sr && 'code' in sr && sr.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED') {
+        return { ok: false, sourceToken: sel.sourceToken, rootPath: sel.displayPath || '', candidates: [], warnings: [], scanError: '当前打开的导入流程过多，请关闭其他导入流程后重试' }
+      }
+      return { ok: false, sourceToken: sel.sourceToken, rootPath: sel.displayPath || '', candidates: [], warnings: [], scanError: '扫描失败，请检查文件夹后重试' }
+    }
+    if (sel && 'code' in sel && sel.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED') {
+      return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '当前打开的导入流程过多，请关闭其他导入流程后重试' }
+    }
+    return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '扫描失败，请检查文件夹后重试' }
+  }
+  const fr = await a.selectFolder()
+  if (!fr.success || !fr.path) return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '' }
+  const { strategy, extensions } = getScanStrategy(desc.resourceClass, resourceType)
+  const sr = await a.scanImportCandidates({ rootDir: fr.path, strategy, extensions, recursive: true })
+  if (sr && sr.success) return { ok: true, sourceToken: '', rootPath: fr.path, candidates: sr.candidates || [], warnings: sr.warnings || [], scanError: '' }
+  return { ok: false, sourceToken: '', rootPath: fr.path, candidates: [], warnings: [], scanError: '扫描失败，请检查文件夹后重试' }
+}
+
+/** 受信分组草稿扫描结果（结构化联合；不吞掉容量等错误）。 */
+export type GroupDraftScanResult =
+  | { ok: true; groupDraft: GroupDraft }
+  | { ok: false; code: string; message: string }
+
+/**
+ * 仅 Video 页面 + 文件夹源时尝试媒体组草稿扫描，返回结构化结果。
+ * - DRAFT_SESSION_CAPACITY_EXCEEDED / SOURCE_TOKEN_CAPACITY_EXCEEDED → 稳定容量提示；
+ * - 其余失败 → 分组扫描失败（不阻塞普通 T1）。
+ */
+async function startGroupDraftScan(
+  a: ElectronImportIpc, sourceToken: string, pageId: string, resourceType: string,
+): Promise<GroupDraftScanResult> {
+  if (!sourceToken) return { ok: false, code: 'NO_SOURCE_TOKEN', message: '' }
+  if (!a || typeof a.mediaGroupStartDraftScanFromImportSource !== 'function') return { ok: false, code: 'IPC_UNAVAILABLE', message: '' }
+  const canonical = canonicalClassFor(pageId, resourceType)
+  if (canonical !== 'Video') return { ok: false, code: 'GROUPING_NOT_SUPPORTED_FOR_PAGE', message: '' }
+  try {
+    const r = await a.mediaGroupStartDraftScanFromImportSource({ sourceToken })
+    if (r && r.ok && r.data && r.data.draftSessionToken) {
+      return { ok: true, groupDraft: { draftSessionToken: r.data.draftSessionToken, sourceOpId: r.data.sourceOpId ?? null, groups: r.data.groups || [] } }
+    }
+    if (r && 'code' in r && r.code === 'DRAFT_SESSION_CAPACITY_EXCEEDED') {
+      return { ok: false, code: 'DRAFT_SESSION_CAPACITY_EXCEEDED', message: '当前导入会话过多，请关闭其他导入流程后重试' }
+    }
+    if (r && 'code' in r && r.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED') {
+      return { ok: false, code: 'SOURCE_TOKEN_CAPACITY_EXCEEDED', message: '当前打开的导入流程过多，请关闭其他导入流程后重试' }
+    }
+    const failCode = r && 'code' in r && r.code ? r.code : 'GROUPING_SCAN_FAILED'
+    const failMsg = r && 'message' in r && r.message ? r.message : '分组扫描失败'
+    return { ok: false, code: failCode, message: failMsg }
+  } catch {
+    return { ok: false, code: 'GROUPING_SCAN_FAILED', message: '分组扫描失败' }
+  }
+}
 let singleton: ReturnType<typeof create> | null = null
 
 type WaiterEntry = {
@@ -240,8 +335,8 @@ function create() {
 
   async function openForRP(ctx: ResourcePageImportContext): Promise<boolean> {
     if (active) { ctx.notify.toast('warning', '操作忙', '当前有导入操作正在进行'); return false }
-    const a = (window as any).electronAPI
-    if (!isEl() || !a) { ctx.notify.toast('error', '操作失败', '当前环境不支持'); return false }
+    const ipc = getIpc()
+    if (!isEl() || !ipc) { ctx.notify.toast('error', '操作失败', '当前环境不支持'); return false }
     if (!vpr(ctx.pageId, ctx.resourceType)) {
       ctx.notify.toast('error', '导入失败', `不支持: ${ctx.pageId}/${ctx.resourceType}`); return false
     }
@@ -259,13 +354,22 @@ function create() {
     state.mgPageId = ctx.mgPageId || ctx.pageId; state.showSummary = false; state.summary = null
 
     try {
-      const fr = await a.selectFolder()
-      if (!fr.success || !fr.path) { dispOp(currentOp); return false }
-      const { strategy, extensions } = getScanStrategy(desc.resourceClass, ctx.resourceType)
-      const sr = await a.scanImportCandidates({ rootDir: fr.path, strategy, extensions, recursive: true })
+      const sc = await chooseAndScanFolder(ipc, ctx.pageId, ctx.resourceType, desc)
       if (state.operationId !== o) return false
-      if (!sr.success) { state.scanError = '扫描失败，请检查文件夹后重试'; state.loading = false; state.phase = 'selecting-candidates'; return false }
-      state.candidates = sr.candidates || []; state.rootPath = fr.path
+      if (!sc.ok) {
+        state.scanError = sc.scanError || '扫描失败，请检查文件夹后重试'
+        state.sourceToken = sc.sourceToken; state.groupDraft = null
+        state.loading = false; state.phase = 'selecting-candidates'
+        return false
+      }
+      state.candidates = sc.candidates; state.rootPath = sc.rootPath; state.sourceToken = sc.sourceToken; state.warnings = sc.warnings
+      const gd = await startGroupDraftScan(ipc, sc.sourceToken, ctx.pageId, ctx.resourceType)
+      if (state.operationId !== o) return false
+      if (gd.ok) {
+        state.groupDraft = gd.groupDraft; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = ''
+      } else {
+        state.groupDraft = null; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = 'message' in gd ? gd.message : ''
+      }
       state.loading = false; state.phase = 'selecting-candidates'
       return true
     } catch {
@@ -330,19 +434,28 @@ function create() {
     }
 
     // 扫描
-    const a = (window as any).electronAPI
-    if (!isEl() || !a) { failOperation(op, '当前环境不支持', '当前环境不支持'); return false }
+    const ipc = getIpc()
+    if (!isEl() || !ipc) { failOperation(op, '当前环境不支持', '当前环境不支持'); return false }
     const desc = resolveRCM(rt)!
     if (!desc) { failOperation(op, '不支持的资源类型', '不支持的资源类型'); return false }
     state.phase = 'scanning'; state.loading = true; state.scanError = ''
     try {
-      const fr = await a.selectFolder()
-      if (!fr.success || !fr.path) { dispOp(currentOp); return false }
-      const { strategy, extensions } = getScanStrategy(desc.resourceClass, rt)
-      const sr = await a.scanImportCandidates({ rootDir: fr.path, strategy, extensions, recursive: true })
+      const sc = await chooseAndScanFolder(ipc, pid, rt, desc)
       if (state.operationId !== o) return false
-      if (!sr.success) { state.scanError = '扫描失败，请检查文件夹后重试'; state.loading = false; state.phase = 'selecting-candidates'; return false }
-      state.candidates = sr.candidates || []; state.rootPath = fr.path
+      if (!sc.ok) {
+        state.scanError = sc.scanError || '扫描失败，请检查文件夹后重试'
+        state.sourceToken = sc.sourceToken; state.groupDraft = null
+        state.loading = false; state.phase = 'selecting-candidates'
+        return false
+      }
+      state.candidates = sc.candidates; state.rootPath = sc.rootPath; state.sourceToken = sc.sourceToken; state.warnings = sc.warnings
+      const gd = await startGroupDraftScan(ipc, sc.sourceToken, pid, rt)
+      if (state.operationId !== o) return false
+      if (gd.ok) {
+        state.groupDraft = gd.groupDraft; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = ''
+      } else {
+        state.groupDraft = null; state.groupingEnabled = false; state.draftConfirm = []; state.groupingError = 'message' in gd ? gd.message : ''
+      }
       state.loading = false; state.phase = 'selecting-candidates'
       return true
     } catch {
@@ -414,6 +527,29 @@ function create() {
       if (state.operationId !== o) return null
       state.summary = result; state.showSummary = true; state.loading = false; state.phase = 'summary'
 
+      // T2 门禁：仅当 T1 确实成功导入至少一个资源（succeeded > 0）时允许尝试 T2。
+      // T1 返回全失败摘要（succeeded=0/failed>0）或 T1 真实抛异常（外层 catch）时，mediaGroupCommitDraft 必须为 0 次；
+      // 分组选项关闭时无论 T1 结果如何，T2 始终 0 次。用户选择与角色覆盖来自 draftConfirm。
+      state.groupCommit = null
+      const draftSessionToken = state.groupDraft?.draftSessionToken || ''
+      const confirmedDraft = state.draftConfirm
+      const groupingOn = state.groupingEnabled && result.succeeded > 0 && !!draftSessionToken && confirmedDraft.length > 0
+      if (groupingOn) {
+        const ipc = getIpc()
+        if (ipc && typeof ipc.mediaGroupCommitDraft === 'function') {
+          try {
+            const gr = await ipc.mediaGroupCommitDraft({ draftSessionToken, confirmed: confirmedDraft })
+            state.groupCommit = gr
+            if (!gr.ok) {
+              state.importError = '资源分组失败：' + (('message' in gr && gr.message) || '无法完成分组')
+            }
+          } catch {
+            state.groupCommit = { ok: false, code: 'DATABASE_ERROR', message: '资源分组失败', failures: [] }
+            state.importError = '资源分组失败'
+          }
+        }
+      }
+
       // onImported 异常：数据已保存，保留摘要 + 稳定通知 + 错误状态
       if (result.succeeded > 0 && ctx.onImported) {
         try {
@@ -443,9 +579,51 @@ function create() {
     }
   }
 
+  /** 普通 Close/ESC/遮罩：只撤销当前 draft（sender 约束的 media-group-revoke-draft），
+   *  不影响同 sender 其他 draft、不级联同 source 其他 draft。 */
   function close() {
     if (importing) return
+    const ipc = getIpc()
+    const draftToken = state.groupDraft?.draftSessionToken || ''
+    if (ipc && typeof ipc.mediaGroupRevokeDraft === 'function' && draftToken) {
+      ipc.mediaGroupRevokeDraft({ draftSessionToken: draftToken }).catch(() => {})
+    }
     dispOp(currentOp)
+  }
+
+  /** Back/重新选择来源/扫描失败重试：先释放旧 source（等待 importSourceRelease），成功后再清理旧 operation。
+   *  有 source token 时等待释放结果；释放失败返回可重试错误，不静默创建新 source。
+   *  无 source token（旧环境/回退路径）时仅安全释放本地 operation，不发送空 token。 */
+  async function releaseSource(): Promise<{ ok: boolean; message?: string }> {
+    const ipc = getIpc()
+    const src = state.sourceToken
+    if (src && ipc && typeof ipc.importSourceRelease === 'function') {
+      try {
+        const rel = await ipc.importSourceRelease({ sourceToken: src })
+        if (rel && rel.ok) {
+          dispOp(currentOp)
+          return { ok: true }
+        }
+        // 释放失败：不清空本地状态/旧 source token，保留以便重试；返回脱敏、可重试错误
+        return { ok: false, message: '释放旧导入来源失败，请重试' }
+      } catch {
+        return { ok: false, message: '释放旧导入来源失败，请重试' }
+      }
+    }
+    // 无 source token 或 IPC 不可用：安全释放本地 operation，不发送空 token
+    dispOp(currentOp)
+    return { ok: true }
+  }
+
+  /** 用户切换“识别并分组”；关闭时清空已确认分组（零 T2）。 */
+  function setGroupingEnabled(enabled: boolean) {
+    state.groupingEnabled = !!enabled && !!state.groupDraft
+    if (!enabled) state.draftConfirm = []
+  }
+
+  /** 用户确认后的分组选择与角色覆盖；由 BatchImportDialog/GroupingStep 传回。 */
+  function setDraftConfirm(confirm: ConfirmDraftGroup[]) {
+    state.draftConfirm = Array.isArray(confirm) ? confirm : []
   }
 
   function __reset() {
@@ -460,7 +638,8 @@ function create() {
     openForResourcePage: openForRP,
     openFromGlobal: openFromG,
     onTargetPageSelected: onTPS,
-    confirm, close,
+    confirm, close, releaseSource,
+    setGroupingEnabled, setDraftConfirm,
     __resetForTest: __reset,
   }
 }

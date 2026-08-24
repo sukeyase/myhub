@@ -13,7 +13,7 @@ declare module 'pdfjs-dist/build/pdf.worker.min.mjs?url' {
 // 导入文件选择过滤器类�?
 import type { FileSelectFilter } from './class/game'
 import type { StorageBinding, CreateBindingResult, ResolveResult, RebindResult, BindToResourceResult } from './types/storageBinding'
-import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning } from './types/batch-import'
+import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning, ImportSourceSelectionResult, DraftScanResult, GroupCommitResult, ConfirmDraftGroup } from './types/batch-import'
 import type {
   CategoryRecord,
   CategoryEnvelope,
@@ -212,6 +212,12 @@ declare global {
       searchMatchingFiles: (rootDir: string, extensions: string[]) => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 异步导入候选扫描器（第6阶段�?
       scanImportCandidates: (options: ImportScanOptions) => Promise<ImportScanResult | ImportScanError>
+      // 受信批量导入源（23B-02）：只回传 opaque token，不回传路径
+      importSelectFolderSource: (input: { pageId: string; pageResourceType: string }) => Promise<ImportSourceSelectionResult>
+      importSelectFileSource: (input: { pageId: string; pageResourceType: string }) => Promise<ImportSourceSelectionResult>
+      importSourceRelease: (input: { sourceToken: string }) => Promise<{ ok: true } | { ok: false; code: string }>
+      importScanFolderSource: (input: { sourceToken: string }) => Promise<ImportScanResult | ImportScanError>
+      importBuildFileCandidate: (input: { sourceToken: string }) => Promise<{ success: true; candidate: ImportCandidate } | { success: false; code: string; message: string }>
       listImageFiles: (folderPath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
       listImageFilesInArchive: (archivePath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
 
@@ -543,6 +549,9 @@ declare global {
       mediaGroupStartScan: (input: { pageId: string; rootToken: string }) => Promise<{ ok: true; data: { scanSessionId: string; groups: GroupCandidateData[] } } | { ok: false; code: string; message: string }>
 
       mediaGroupConfirmCandidates: (input: { scanSessionId: string; confirmed: MediaGroupConfirmCandidate[]; commonTags?: string[]; sourceOpId: string }) => Promise<{ ok: true; data: { groupIds: string[] } } | { ok: false; code: string; message: string; failures?: Array<{ candidateId: string; code: string }> }>
+      mediaGroupStartDraftScanFromImportSource: (input: { sourceToken: string }) => Promise<DraftScanResult>
+      mediaGroupCommitDraft: (input: { draftSessionToken: string; confirmed: ConfirmDraftGroup[] }) => Promise<GroupCommitResult>
+      mediaGroupRevokeDraft: (input: { draftSessionToken: string }) => Promise<{ ok: true; state: string } | { ok: false; code: string; message: string }>
 
       mediaGroupGetByResource: (input: { resourceType: string; resourceId: string }) => Promise<{ ok: true; data: MediaGroupData | null } | { ok: false; code: string; message: string }>
 

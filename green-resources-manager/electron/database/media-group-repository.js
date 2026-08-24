@@ -21,6 +21,7 @@ const {
   LEAF_IDENTITIES,
   CONTAINER_IDENTITIES,
 } = require('./resource-identity')
+const { normalizePathForComparison } = require('../services/group-candidate-scanner')
 const { SYSTEM_CATEGORY_IDS, SYSTEM_CATEGORY_SEED, validateCategoryId, legacyPageIdToPageTableName } = require('./category-ids')
 
 // ============================================================================
@@ -1078,6 +1079,90 @@ const splitGroup = makePublicWrapper(splitGroupTx)
 const dissolveGroup = makePublicWrapper(dissolveGroupTx)
 
 // ============================================================================
+// ============================================================================
+// Fresh resolution — authoritative current-DB reference resolution (23B-02)
+// ============================================================================
+
+/**
+ * 只用当前数据库事实（不读扫描快照 alreadyGrouped/existingReference/alreadyImported）
+ * 解析每个候选成员的权威引用。
+ *
+ * @param {Array<{candidateId:string, fingerprint:{normalizedRealPath:string}}>} immutableMembers
+ * @param {import('better-sqlite3').Database} db
+ * @returns {Array<{candidateId:string, matches:Array<{resourceType:string,resourceId:string,tableName:string}>, currentlyGrouped:boolean}>}
+ */
+function resolveExistingResourcesFresh(immutableMembers, db) {
+  if (!Array.isArray(immutableMembers)) return []
+  const existingTables = new Set()
+  try {
+    const rows = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
+    for (const r of rows) existingTables.add(r.name)
+  } catch (_) { throw bizError('DATABASE_ERROR') }
+
+  const results = []
+  for (const m of immutableMembers) {
+    const normalizedPath = m && m.fingerprint ? m.fingerprint.normalizedRealPath : ''
+    const matches = []
+    for (const tableName of RESOURCE_TABLES) {
+      if (!existingTables.has(tableName)) continue
+      let rows
+      try { rows = db.prepare('SELECT id, jsonData FROM [' + tableName + '] WHERE json_valid(jsonData)=1').all() }
+      catch (_) { throw bizError('DATABASE_ERROR') }
+      for (const r of rows) {
+        let data
+        try { data = JSON.parse(r.jsonData) } catch (_) { continue }
+        const dbPath = typeof data.resourcePath === 'string' ? data.resourcePath : ''
+        if (normalizePathForComparison(dbPath) !== normalizedPath) continue
+        const identity = canonicalResourceIdentity(data.resourceType)
+        if (!identity || identityToTableName(identity) !== tableName) continue
+        matches.push({ resourceType: identity, resourceId: r.id, tableName })
+      }
+    }
+    let currentlyGrouped = false
+    if (existingTables.has('media_group_members')) {
+      for (const match of matches) {
+        try {
+          const gm = db.prepare('SELECT id FROM media_group_members WHERE resourceType=? AND resourceId=?').get(match.resourceType, match.resourceId)
+          if (gm) { currentlyGrouped = true; break }
+        } catch (_) { throw bizError('DATABASE_ERROR') }
+      }
+    }
+    results.push({ candidateId: m ? m.candidateId : '', matches, currentlyGrouped })
+  }
+  return results
+}
+
+/**
+ * 提交预准备的重点分组（含缺失 companion 创建、页索引、媒体组创建）。
+ * 整个函数由调用方包在 db.transaction() 内；失败则整笔回滚。
+ *
+ * @param {import('better-sqlite3').Database} db
+ * @param {Array<object>} preparedPayloads
+ * @param {Array<object>} preparedGroups
+ * @param {Array<object>} preparedVerif
+ * @param {string} pageId
+ */
+function commitPreparedDraftImportAndGroupsTx(db, preparedPayloads, preparedGroups, preparedVerif, pageId) {
+  if (Array.isArray(preparedVerif)) {
+    for (let i = 0; i < preparedPayloads.length; i++) {
+      const p = preparedPayloads[i]
+      if (!p || !p.existingReference) continue
+      const auth = resolveAuthoritativeMemberTx(db, p.existingReference.resourceType, p.existingReference.resourceId)
+      const dbPath = typeof auth.jsonData.resourcePath === 'string' ? auth.jsonData.resourcePath : ''
+      const v = preparedVerif[i]
+      if (v && v.fingerprint && normalizePathForComparison(dbPath) !== v.fingerprint.normalizedRealPath) {
+        throw bizError('FILE_CHANGED')
+      }
+      const gm = db.prepare('SELECT id FROM media_group_members WHERE resourceType=? AND resourceId=?').get(auth.resourceType, auth.resourceId)
+      if (gm) throw bizError('RESOURCE_ALREADY_GROUPED')
+      if (canonicalResourceIdentity(auth.jsonData.resourceType) !== auth.resourceType) {
+        throw bizError('RESOURCE_TYPE_MISMATCH')
+      }
+    }
+  }
+  return applyPreparedImportTx(db, preparedPayloads, preparedGroups, pageId)
+}
+
 // Exports
 // ============================================================================
 
@@ -1093,6 +1178,8 @@ module.exports = {
   repairGroupAfterResourceDeletionTx,
   resolveAuthoritativeMemberTx,
   applyPreparedImportTx,
+  resolveExistingResourcesFresh,
+  commitPreparedDraftImportAndGroupsTx,
   resolveGroupPagePolicyTx,
   getGroupByResourceTx,
   // Test injection

@@ -24,6 +24,9 @@
 const fs = require('fs')
 const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
+const { resolvePageImportPolicy } = require('../services/import-policy')
+const sourceToken = require('../services/import-source-token')
+const draftSession = require('../services/import-draft-session')
 
 /**
  * 处理默认路径，将其转换为绝对路径并验证。
@@ -384,6 +387,68 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
       }
     }
     return null
+  })
+  // =========================================================================
+  // 受信批量导入源选择（23B-02；唯一落点在此，不新增 import-source-handlers.js）
+  // =========================================================================
+  function isPlainObjectImport(v) { return v !== null && typeof v === 'object' && !Array.isArray(v) }
+  function importSourceFail(code, message) { return { success: false, code, message } }
+
+  // —— 选择文件夹：主进程对话 + 权威策略配对 + 铸造 folder source token ——
+  secureHandle(ipcMain, 'import-select-folder-source', async (event, input) => {
+    if (!isPlainObjectImport(input) || typeof input.pageId !== 'string' || !input.pageId || typeof input.pageResourceType !== 'string' || !input.pageResourceType) {
+      return importSourceFail('INVALID_INPUT', '参数不合法')
+    }
+    const pol = resolvePageImportPolicy(input.pageId, input.pageResourceType)
+    if (!pol.ok) return importSourceFail(pol.code, pol.message)
+    let dialog; let mainWindow
+    try { const e = require('electron'); dialog = e.dialog; mainWindow = getMainWindow ? getMainWindow() : e.BrowserWindow.getAllWindows().find(w => !w.isDestroyed()) } catch (_) { return importSourceFail('SOURCE_SELECTION_FAILED', '对话框不可用') }
+    const result = await dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openDirectory'] })
+    if (result.canceled || !result.filePaths.length) return importSourceFail('CANCELLED', '未选择文件夹')
+    let realPath
+    try { realPath = fs.realpathSync(result.filePaths[0]) } catch (_) { return importSourceFail('SOURCE_SELECTION_FAILED', '目录不存在') }
+    const snap = { policyId: pol.policy.policyId, policyVersion: pol.policyVersion, strategy: pol.policy.strategy, extensionsSnapshot: pol.policy.extensions }
+    const tok = sourceToken.createSourceToken({ webContentsId: event.sender.id }, 'folder', pol.canonicalPageId, pol.canonicalPageResourceType, snap, realPath, path.basename(realPath), '')
+    if (!tok.ok) return importSourceFail(tok.code, tok.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED' ? '当前打开的导入流程过多，请关闭其他导入流程后重试' : '来源铸造失败')
+    return { success: true, sourceToken: tok.sourceToken, displayPath: realPath, kind: 'folder' }
+  })
+
+  // —— 选择文件：主进程对话 + 策略配对 + 扩展名校验 + 铸造 file source token ——
+  secureHandle(ipcMain, 'import-select-file-source', async (event, input) => {
+    if (!isPlainObjectImport(input) || typeof input.pageId !== 'string' || !input.pageId || typeof input.pageResourceType !== 'string' || !input.pageResourceType) {
+      return importSourceFail('INVALID_INPUT', '参数不合法')
+    }
+    const pol = resolvePageImportPolicy(input.pageId, input.pageResourceType)
+    if (!pol.ok) return importSourceFail(pol.code, pol.message)
+    const accepted = pol.policy.extensions
+    const filters = [{ name: '所有文件', extensions: ['*'] }]
+    let dialog; let mainWindow
+    try { const e = require('electron'); dialog = e.dialog; mainWindow = getMainWindow ? getMainWindow() : e.BrowserWindow.getAllWindows().find(w => !w.isDestroyed()) } catch (_) { return importSourceFail('SOURCE_SELECTION_FAILED', '对话框不可用') }
+    const result = await dialog.showOpenDialog(mainWindow, { title: '选择导入文件', properties: ['openFile'], filters })
+    if (result.canceled || !result.filePaths.length) return importSourceFail('CANCELLED', '未选择文件')
+    const chosen = result.filePaths[0]
+    let realPath; let stat
+    try { realPath = fs.realpathSync(chosen); stat = fs.statSync(realPath) } catch (_) { return importSourceFail('SOURCE_SELECTION_FAILED', '文件不存在') }
+    if (!stat.isFile()) return importSourceFail('NOT_A_FILE', '所选路径不是文件')
+    const ext = path.extname(realPath).toLowerCase()
+    const isAccepted = accepted.includes('*') || accepted.some(e => e && e !== '<folder>' && e.toLowerCase() === ext.toLowerCase())
+    if (!isAccepted) return importSourceFail('EXTENSION_NOT_ACCEPTED', '该文件类型不被当前页面接受')
+    const candidate = { absolutePath: realPath, relativePath: path.basename(realPath), kind: 'file', name: path.basename(realPath), extension: ext, suggestedResourceType: null, warning: null }
+    const snap = { policyId: pol.policy.policyId, policyVersion: pol.policyVersion, strategy: pol.policy.strategy, extensionsSnapshot: pol.policy.extensions }
+    const tok = sourceToken.createSourceToken({ webContentsId: event.sender.id }, 'file', pol.canonicalPageId, pol.canonicalPageResourceType, snap, realPath, path.basename(realPath), ext)
+    if (!tok.ok) return importSourceFail(tok.code, tok.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED' ? '当前打开的导入流程过多，请关闭其他导入流程后重试' : '来源铸造失败')
+    return { success: true, sourceToken: tok.sourceToken, displayPath: realPath, name: path.basename(realPath, ext), extension: ext, candidate }
+  })
+
+  // —— 释放来源：撤销 source + 级联撤销该 source 的子 draft ——
+  secureHandle(ipcMain, 'import-source-release', async (event, input) => {
+    if (!isPlainObjectImport(input) || typeof input.sourceToken !== 'string' || !input.sourceToken) return { ok: false, code: 'INVALID_INPUT' }
+    const senderId = event.sender.id
+    const st = sourceToken.getSourceToken(input.sourceToken)
+    if (!st.ok || st.source.webContentsId !== senderId) return { ok: false, code: 'SOURCE_TOKEN_NOT_FOUND' }
+    sourceToken.revokeSource(input.sourceToken, 'released')
+    draftSession.revokeBySource(input.sourceToken)
+    return { ok: true }
   })
 }
 

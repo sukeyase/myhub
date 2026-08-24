@@ -7,45 +7,70 @@
     <div class="batch-import-content" @mousedown.stop>
       <!-- Header -->
       <div class="batch-import__header">
-        <div class="batch-import__icon">
-          <span class="batch-import__icon-arrow"></span>
+        <div class="batch-import__step-badge" aria-hidden="true">
+          <span class="batch-import__step-badge-index">{{ stepNumber }}</span>
         </div>
         <h3 class="batch-import__title">{{ t('common.batchImport.title') }}</h3>
-        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :disabled="loading"><span class="batch-import__x-icon"></span></button>
+        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :disabled="blocking">
+          <span class="batch-import__x-icon"></span>
+        </button>
       </div>
 
       <!-- Body -->
       <div class="batch-import__body">
-        <!-- Loading / Scanning state -->
-        <div v-if="loading" class="batch-import__loading">
+        <!-- 扫描步骤：目标分类 + 扫描类型 + 不确定进度（不伪造百分比） -->
+        <BatchImportScanStep
+          v-if="showScanning"
+          :target-name="targetName"
+          :root-path="emptyRootPath"
+          :found-count="foundCount"
+          :scan-error="''"
+          :retrying="false"
+          @close="handleCancel"
+        />
+
+        <!-- 扫描失败：可重试状态 -->
+        <BatchImportScanStep
+          v-else-if="showScanError"
+          :target-name="targetName"
+          :root-path="emptyRootPath"
+          :found-count="foundCount"
+          :scan-error="scanErrorMessage"
+          :retrying="retrying"
+          @retry="handleRetryScan"
+          @close="handleCancel"
+        />
+
+        <!-- 导入中 -->
+        <div v-else-if="showImporting" class="batch-import__loading">
           <div class="batch-import__spinner"></div>
           <p>{{ t('common.batchImport.importing') }}</p>
         </div>
 
-        <!-- Result Summary (shown after import complete) -->
-        <div v-else-if="showSummary && summary" class="batch-import__summary">
+        <!-- 导入结果摘要（既有语义，23B-03 才重做） -->
+        <div v-else-if="showSummary" class="batch-import__summary">
           <div class="batch-import__summary-icon batch-import__summary-icon--ok"></div>
           <h4>{{ t('common.batchImport.importComplete') }}</h4>
           <div class="batch-import__summary-grid">
             <div class="batch-import__summary-item success">
-              <span class="batch-import__summary-count">{{ summary.succeeded }}</span>
+              <span class="batch-import__summary-count">{{ listSummary?.succeeded }}</span>
               <span class="batch-import__summary-label">{{ t('common.batchImport.labelSucceeded') }}</span>
             </div>
             <div class="batch-import__summary-item duplicate">
-              <span class="batch-import__summary-count">{{ summary.duplicate }}</span>
+              <span class="batch-import__summary-count">{{ listSummary?.duplicate }}</span>
               <span class="batch-import__summary-label">{{ t('common.batchImport.labelDuplicate') }}</span>
             </div>
             <div class="batch-import__summary-item skipped">
-              <span class="batch-import__summary-count">{{ summary.skipped }}</span>
+              <span class="batch-import__summary-count">{{ listSummary?.skipped }}</span>
               <span class="batch-import__summary-label">{{ t('common.batchImport.labelSkipped') }}</span>
             </div>
             <div class="batch-import__summary-item failed">
-              <span class="batch-import__summary-count">{{ summary.failed }}</span>
+              <span class="batch-import__summary-count">{{ listSummary?.failed }}</span>
               <span class="batch-import__summary-label">{{ t('common.batchImport.labelFailed') }}</span>
             </div>
           </div>
           <p class="batch-import__summary-total">
-            {{ t('common.batchImport.importResult', { succeeded: summary.succeeded, duplicate: summary.duplicate, skipped: summary.skipped, failed: summary.failed }) }}
+            {{ t('common.batchImport.importResult', { succeeded: listSummary?.succeeded ?? 0, duplicate: listSummary?.duplicate ?? 0, skipped: listSummary?.skipped ?? 0, failed: listSummary?.failed ?? 0 }) }}
           </p>
           <div v-if="failedItems.length > 0" class="batch-import__failed-list">
             <p class="batch-import__failed-title">{{ t('common.batchImport.failedDetails') }}</p>
@@ -57,133 +82,40 @@
           </div>
         </div>
 
-        <!-- Empty state -->
-        <div v-else-if="candidates.length === 0" class="batch-import__empty">
-          {{ t('common.batchImport.noCandidates') }}
-        </div>
-
-        <!-- Candidate selection -->
-        <div v-else class="batch-import__candidates">
+        <!-- 候选 / 冲突 / 分组（coordinator 或 props 回退） -->
+        <template v-else-if="showCandidates || showFallbackCandidates">
           <!-- Info bar: root path, counts -->
           <div class="batch-import__info-bar">
-            <div class="batch-import__root-path" :title="rootPath">
-              <span class="batch-import__path-icon"></span> {{ rootPath }}
+            <div class="batch-import__root-path" :title="listRootPath">
+              <span class="batch-import__path-icon"></span> {{ listRootPath }}
             </div>
             <div class="batch-import__counts">
-              <span class="batch-import__count-found">{{ t('common.batchImport.foundCount', { count: candidates.length }) }}</span>
+              <span class="batch-import__count-found">{{ t('common.batchImport.foundCount', { count: listCandidates.length }) }}</span>
               <span class="batch-import__count-sep">|</span>
               <span class="batch-import__count-selected">{{ t('common.batchImport.selectedCount', { count: selectedCount }) }}</span>
             </div>
           </div>
 
-          <!-- Search bar -->
-          <div class="batch-import__search-bar">
-            <input
-              v-model="searchText"
-              type="text"
-              class="batch-import__search-input"
-              :placeholder="t('common.batchImport.searchPlaceholder')"
-            />
-          </div>
+          <!-- 分组建议（来自真实媒体组候选扫描；开关关闭时保持普通候选列表） -->
+          <BatchImportGroupingStep
+            :disabled="blocking"
+            @close="handleCancel"
+          />
 
-          <!-- Phase 16: Recognize & Group toggle -->
-          <div class="batch-import__group-toggle">
-            <label class="batch-import__group-label">
-              <input type="checkbox" v-model="recognizeAndGroup" @change="recognizeAndGroup ? startMgScan() : resetMgScan()" />
-              <span>{{ t('mediaGroups.recognizeAndGroup') }}</span>
-            </label>
-          </div>
+          <!-- 冲突解释 + 普通候选列表 -->
+          <BatchImportConflictList
+            :candidates="listCandidates"
+            :selected-set="selectedSet"
+            :search-text="searchText"
+            :group-by-folder="groupByFolder"
+            :warnings="listWarnings"
+            @toggle="toggleCandidate"
+            @toggle-all="toggleSelectAll"
+            @update:search-text="searchText = $event"
+            @update:group-by-folder="groupByFolder = $event"
+          />
 
-          <!-- Group toggle -->
-          <div class="batch-import__group-toggle">
-            <label class="batch-import__group-label">
-              <input type="checkbox" v-model="groupByFolder" :disabled="recognizeAndGroup" />
-              <span>{{ t('common.batchImport.groupByFolder') }}</span>
-            </label>
-          </div>
-
-          <!-- Phase 16: CandidateGroupPanel when recognizeAndGroup is active -->
-          <div v-if="recognizeAndGroup && mgCandidateGroups.length > 0" class="batch-import__mg-panel">
-            <div v-if="mgScanError" class="batch-import__mg-error">{{ mgScanError }}</div>
-            <CandidateGroupPanel
-              :groups="mgCandidateGroups"
-              :selectedMap="mgSelectedMap"
-              :overriddenRoles="mgOverriddenRoles"
-              @toggle-member="handleMgToggleMember"
-              @change-role="handleMgChangeRole"
-            />
-            <div class="batch-import__mg-footer">
-              <button class="batch-import__mg-btn" @click="resetMgScan" :disabled="mgScanLoading">{{ t('common.cancel') }}</button>
-              <button class="batch-import__mg-btn batch-import__mg-btn-confirm" @click="handleMgConfirm" :disabled="mgScanLoading">{{ t('mediaGroups.confirmCandidates') }}</button>
-            </div>
-          </div>
-
-          <!-- Select all -->
-          <div v-if="!recognizeAndGroup" class="batch-import__select-all-row">
-            <label class="batch-import__select-all">
-              <input
-                type="checkbox"
-                :checked="isAllSelected"
-                :indeterminate="isIndeterminate"
-                @change="toggleSelectAll"
-                class="batch-import__checkbox"
-              />
-              <span class="batch-import__select-all-text">{{ t('selectAll') }}</span>
-            </label>
-            <span v-if="isIndeterminate" class="batch-import__partial">({{ selectedCount }}/{{ candidates.length }})</span>
-          </div>
-
-          <!-- Candidate list -->
-          <div class="batch-import__file-list">
-            <!-- Grouped mode -->
-            <template v-if="groupByFolder">
-              <div v-for="group in groupedCandidates" :key="group.folder" class="batch-import__group">
-                <div class="batch-import__group-header">
-                  <span class="batch-import__group-name"><span class="batch-import__path-icon batch-import__path-icon--open"></span> {{ group.folder }}</span>
-                  <span class="batch-import__group-count">{{ group.items.length }}</span>
-                </div>
-                <label
-                  v-for="candidate in group.items"
-                  :key="candidate.absolutePath"
-                  class="batch-import__file-item"
-                  :class="{ 'batch-import__file-item--selected': isSelected(candidate) }"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="isSelected(candidate)"
-                    @change="() => toggleCandidate(candidate)"
-                    class="batch-import__checkbox"
-                  />
-                  <span class="batch-import__file-icon" :class="candidate.kind === 'folder' ? 'batch-import__file-icon--folder' : 'batch-import__file-icon--file'"></span>
-                  <span class="batch-import__filename">{{ candidate.name }}</span>
-                  <span v-if="candidate.warning" class="batch-import__warning" :title="candidate.warning.message">!</span>
-                </label>
-              </div>
-            </template>
-
-            <!-- Flat mode -->
-            <template v-else>
-              <label
-                v-for="candidate in filteredCandidates"
-                :key="candidate.absolutePath"
-                class="batch-import__file-item"
-                :class="{ 'batch-import__file-item--selected': isSelected(candidate) }"
-              >
-                <input
-                  type="checkbox"
-                  :checked="isSelected(candidate)"
-                  @change="() => toggleCandidate(candidate)"
-                  class="batch-import__checkbox"
-                />
-                <span class="batch-import__file-icon" :class="candidate.kind === 'folder' ? 'batch-import__file-icon--folder' : 'batch-import__file-icon--file'"></span>
-                <span class="batch-import__filename">{{ candidate.name }}</span>
-                <span class="batch-import__file-relpath">{{ candidate.relativePath !== candidate.name ? candidate.relativePath : '' }}</span>
-                <span v-if="candidate.warning" class="batch-import__warning" :title="candidate.warning.message">!</span>
-              </label>
-            </template>
-          </div>
-
-          <!-- Common tags input -->
+          <!-- 公共标签输入（既有语义，23B-03 才重做） -->
           <div class="batch-import__tags-section">
             <label class="batch-import__tags-label">{{ t('common.batchImport.commonTags') }}</label>
             <div class="batch-import__tags-input-wrap">
@@ -202,6 +134,11 @@
               />
             </div>
           </div>
+        </template>
+
+        <!-- 回退空态（兼容直接挂载 props 的测试） -->
+        <div v-else-if="showFallbackEmpty" class="batch-import__empty">
+          {{ t('common.batchImport.noCandidates') }}
         </div>
       </div>
 
@@ -210,17 +147,17 @@
         <fun-button
           class="batch-import__button batch-import__button--cancel"
           @click="handleCancel"
-          :disabled="loading"
+          :disabled="blocking"
         >
-          {{ showSummary ? t('common.close') : t('common.cancel') }}
+          {{ cancelLabel }}
         </fun-button>
         <fun-button
-          v-if="!showSummary"
+          v-if="showConfirmButton"
           class="batch-import__button batch-import__button--confirm"
           @click="handleConfirm"
-          :disabled="selectedCount === 0 || loading"
+          :disabled="selectedCount === 0 || blocking"
         >
-          {{ loading ? t('common.batchImport.importing') : t('common.batchImport.confirmImport', { count: selectedCount }) }}
+          {{ confirmLabel }}
         </fun-button>
       </div>
     </div>
@@ -231,15 +168,11 @@
 import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
-import CandidateGroupPanel from './CandidateGroupPanel.vue'
-import type { ImportCandidate, BatchImportSummary } from '../types/batch-import'
-import type { GroupCandidateData } from '../types/MediaGroup'
-
-// ============================================================================
-// i18n (Issue 2 fix: use useI18n in script setup)
-// ============================================================================
-
-const { t } = useI18n()
+import BatchImportScanStep from './batch-import/BatchImportScanStep.vue'
+import BatchImportConflictList from './batch-import/BatchImportConflictList.vue'
+import BatchImportGroupingStep from './batch-import/BatchImportGroupingStep.vue'
+import { useBatchImportCoordinator, type CoordinatorPhase } from '../composables/useBatchImportCoordinator'
+import type { ImportCandidate, BatchImportSummary, ImportWarning } from '../types/batch-import'
 
 // ============================================================================
 // Props / Emits
@@ -255,6 +188,8 @@ interface Props {
   targetFolderContext?: { targetFolderId?: string; syncFolderTags?: boolean; folderTags?: string[] } | null
   /** Phase 16: pageId for media group scan */
   mgPageId?: string
+  /** 23B-02: 顶层扫描告警（权限/读取/符号链接等） */
+  warnings?: ImportWarning[]
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -272,8 +207,70 @@ const emit = defineEmits<{
   confirm: [selectedCandidates: ImportCandidate[], commonTags: string[]]
 }>()
 
+const { t } = useI18n()
+
 // ============================================================================
-// Internal state
+// 单一状态机：直接读取 useBatchImportCoordinator 单例（与宿主同源），
+// 只读其 reactive state，不维护第二套 state machine，也不建立 window 全局旁路。
+// ============================================================================
+
+const coordinator = useBatchImportCoordinator()
+
+const isCoordDriven = computed(() => coordinator.state.phase !== 'idle')
+
+const activePhase = computed<CoordinatorPhase>(() => (coordinator.state.phase as CoordinatorPhase) || 'idle')
+
+// 协调器路径与 props 回退路径统一取数
+const listLoading = computed(() => (isCoordDriven.value ? coordinator.state.loading : props.loading))
+const listCandidates = computed(() => (isCoordDriven.value ? coordinator.state.candidates : props.candidates))
+const listRootPath = computed(() => (isCoordDriven.value ? coordinator.state.rootPath : props.rootPath))
+const listSummary = computed<BatchImportSummary | null>(() => (isCoordDriven.value ? coordinator.state.summary : props.summary))
+const listMgPageId = computed(() => (isCoordDriven.value ? coordinator.state.mgPageId || coordinator.state.targetPageId : props.mgPageId))
+const listWarnings = computed<ImportWarning[]>(() => (isCoordDriven.value ? coordinator.state.warnings : (props.warnings || [])))
+
+// props 回退（直接挂载测试）：协调器 idle 时按 props 推导
+const showFallbackLoading = computed(() => !isCoordDriven.value && props.loading)
+const showFallbackSummary = computed(() => !isCoordDriven.value && props.showSummary && !!props.summary)
+
+// 视图状态
+const showScanning = computed(() => activePhase.value === 'scanning')
+const showScanError = computed(
+  () => activePhase.value === 'selecting-candidates' && !!coordinator.state.scanError && coordinator.state.candidates.length === 0,
+)
+const showImporting = computed(() => activePhase.value === 'importing')
+const showSummary = computed(() => activePhase.value === 'summary' || showFallbackSummary.value)
+const showCandidates = computed(() => activePhase.value === 'selecting-candidates' && !showScanError.value)
+const showFallbackCandidates = computed(
+  () => !isCoordDriven.value && !showFallbackLoading.value && !showFallbackSummary.value && props.candidates.length > 0,
+)
+const showFallbackEmpty = computed(
+  () => !isCoordDriven.value && !showFallbackLoading.value && !showFallbackSummary.value && props.candidates.length === 0,
+)
+
+// 步骤编号：目标分类(1，宿主) → 扫描(2) → 冲突与分组(3) → 导入(4) → 结果(5)
+const stepNumber = computed(() => {
+  if (activePhase.value === 'scanning') return 2
+  if (activePhase.value === 'selecting-candidates') return 3
+  if (activePhase.value === 'importing') return 4
+  if (activePhase.value === 'summary') return 5
+  return 0
+})
+
+// 目标分类名称：优先 availablePages 的名称；资源页入口无 availablePages 时回退真实 pageId
+const targetName = computed(() => {
+  const pid = coordinator.state.targetPageId
+  if (!pid) return ''
+  const page = coordinator.state.availablePages.find((p) => p.id === pid)
+  return page?.name || pid
+})
+
+const scanErrorMessage = computed(() => coordinator.state.scanError || '')
+const foundCount = computed(() => listCandidates.value.length)
+const emptyRootPath = '' // 扫描中 coordinator 未暴露选中路径，不伪造
+const blocking = computed(() => listLoading.value || retrying.value)
+
+// ============================================================================
+// Internal state（候选选择 / 搜索 / 分组 / 公共标签）
 // ============================================================================
 
 const internalVisible = ref(false)
@@ -284,89 +281,8 @@ const commonTags = ref<string[]>([])
 const tagInputValue = ref('')
 const tagInputRef = ref<HTMLInputElement | null>(null)
 
-// Phase 16: 识别并分组
-const recognizeAndGroup = ref(false)
-const mgScanLoading = ref(false)
-const mgConfirming = ref(false)
-const mgScanError = ref('')
-const mgScanSessionId = ref<string | null>(null)
-const mgCandidateGroups = ref<GroupCandidateData[]>([])
-const mgSelectedMap = ref<Record<string, boolean>>({})
-const mgOverriddenRoles = ref<Record<string, string>>({})
-
-function getApi() { return (window as any).electronAPI }
-
-function mgKey(gid: string, cid: string) { return `${gid}::${cid}` }
-
-function handleMgToggleMember(gid: string, cid: string, checked: boolean) {
-  mgSelectedMap.value = { ...mgSelectedMap.value, [mgKey(gid, cid)]: checked }
-}
-function handleMgChangeRole(gid: string, cid: string, role: string) {
-  mgOverriddenRoles.value = { ...mgOverriddenRoles.value, [mgKey(gid, cid)]: role }
-}
-
-async function startMgScan() {
-  const api = getApi()
-  if (!api) return
-  mgScanLoading.value = true; mgScanError.value = ''
-  try {
-    const root = await api.mediaGroupSelectScanRoot()
-    if (!root || !root.success) { mgScanError.value = root?.error || '未选择目录'; mgScanLoading.value = false; return }
-    const scan = await api.mediaGroupStartScan({ pageId: props.mgPageId, rootToken: root.rootToken })
-    if (scan && scan.ok) {
-      mgScanSessionId.value = scan.data.scanSessionId
-      mgCandidateGroups.value = scan.data.groups || []
-      // Initialize default selections from scan
-      const sel: Record<string, boolean> = {}
-      for (const g of mgCandidateGroups.value) {
-        for (const m of g.members) {
-          const k = mgKey(g.groupCandidateId, m.candidateId)
-          // High confidence + not ambiguous + not alreadyGrouped → selected
-          sel[k] = !m.alreadyGrouped && !m.ambiguous && m.roleConfidence >= 0.50
-        }
-      }
-      mgSelectedMap.value = sel
-    } else {
-      mgScanError.value = scan?.message || scan?.code || '扫描失败'
-    }
-  } catch (e: any) { mgScanError.value = e?.message || '扫描失败' }
-  finally { mgScanLoading.value = false }
-}
-
-async function handleMgConfirm() {
-  const api = getApi()
-  if (!api || !mgScanSessionId.value || mgConfirming.value) return
-  mgConfirming.value = true
-  try {
-  const confirmed: any[] = []
-  for (const g of mgCandidateGroups.value) {
-    const members = g.members
-      .filter(m => mgSelectedMap.value[mgKey(g.groupCandidateId, m.candidateId)])
-      .map(m => ({
-        candidateId: m.candidateId,
-        selected: true,
-        overriddenRole: mgOverriddenRoles.value[mgKey(g.groupCandidateId, m.candidateId)] || undefined,
-      }))
-    if (members.length >= 2) confirmed.push({ groupCandidateId: g.groupCandidateId, members })
-  }
-  if (!confirmed.length) return
-  try {
-    const r = await api.mediaGroupConfirmCandidates({
-      scanSessionId: mgScanSessionId.value, confirmed, commonTags: commonTags.value.length ? commonTags.value : undefined,
-      sourceOpId: crypto.randomUUID(),
-    })
-    if (r && r.ok) {
-      mgScanSessionId.value = null; mgCandidateGroups.value = []; mgSelectedMap.value = {}; mgOverriddenRoles.value = {}
-      emit('close')
-    } else { mgScanError.value = r?.message || r?.code || '确认失败' }
-  } catch (e: any) { mgScanError.value = e?.message || '确认失败' }
-  } finally { mgConfirming.value = false }
-}
-
-function resetMgScan() {
-  mgScanSessionId.value = null; mgCandidateGroups.value = []
-  mgSelectedMap.value = {}; mgOverriddenRoles.value = {}; mgScanError.value = ''
-}
+// 扫描重试守卫：防止快速重复点击并发启动第二次扫描
+const retrying = ref(false)
 
 // ============================================================================
 // Computed
@@ -374,45 +290,9 @@ function resetMgScan() {
 
 const selectedCount = computed(() => selectedSet.value.size)
 
-const isAllSelected = computed(() => {
-  return props.candidates.length > 0 && selectedSet.value.size === props.candidates.length
-})
-
-const isIndeterminate = computed(() => {
-  return selectedSet.value.size > 0 && selectedSet.value.size < props.candidates.length
-})
-
-const filteredCandidates = computed(() => {
-  if (!searchText.value.trim()) return props.candidates
-  const query = searchText.value.trim().toLowerCase()
-  return props.candidates.filter(
-    (c) =>
-      c.name.toLowerCase().includes(query) ||
-      c.relativePath.toLowerCase().includes(query) ||
-      c.extension.toLowerCase().includes(query),
-  )
-})
-
 const failedItems = computed(() =>
-  props.summary ? props.summary.items.filter((i) => i.status === 'failed') : [],
+  listSummary.value ? listSummary.value.items.filter((i) => i.status === 'failed') : [],
 )
-
-const groupedCandidates = computed(() => {
-  const filtered = filteredCandidates.value
-  const groups = new Map<string, ImportCandidate[]>()
-  for (const candidate of filtered) {
-    const dir = getCandidateDir(candidate)
-    if (!groups.has(dir)) groups.set(dir, [])
-    groups.get(dir)!.push(candidate)
-  }
-  const sorted = Array.from(groups.entries()).sort((a, b) =>
-    a[0].localeCompare(b[0], undefined, { numeric: true }),
-  )
-  return sorted.map(([folder, items]) => ({
-    folder: folder || t('common.batchImport.allFiles'),
-    items: items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
-  }))
-})
 
 // ============================================================================
 // Methods
@@ -421,11 +301,9 @@ const groupedCandidates = computed(() => {
 /** 将 BatchImportService 的内部 reason 码翻译为本地化文案。不直接泄露原始异常文本。 */
 function localizedReason(reason: string): string {
   if (!reason) return t('common.batchImport.reasonUnknown')
-  // 稳定错误码直接映射
   if (reason === 'duplicateInDB') return t('common.batchImport.reasonDuplicateInDB')
   if (reason === 'duplicateInBatch') return t('common.batchImport.reasonDuplicateInBatch')
   if (reason === 'typeMismatch') return t('common.batchImport.reasonTypeMismatch')
-  // createResourceFailed:xxx / saveFailed:xxx → 显示稳定文案 + 脱敏原因
   if (reason.startsWith('createResourceFailed:')) {
     console.warn('[BatchImportDialog] createResourceFailed:', reason)
     return t('common.batchImport.reasonCreateFailed')
@@ -434,17 +312,8 @@ function localizedReason(reason: string): string {
     console.warn('[BatchImportDialog] saveFailed:', reason)
     return t('common.batchImport.reasonSaveFailed')
   }
-  // 兜底未知原因
   console.warn('[BatchImportDialog] unknown reason code:', reason)
   return t('common.batchImport.reasonUnknown')
-}
-
-function getCandidateDir(candidate: ImportCandidate): string {
-  const relDir = candidate.relativePath
-  if (!relDir || relDir === '.' || relDir === candidate.name) return ''
-  const lastSep = Math.max(relDir.lastIndexOf('/'), relDir.lastIndexOf('\\'))
-  if (lastSep > 0) return relDir.substring(0, lastSep)
-  return ''
 }
 
 function isSelected(candidate: ImportCandidate): boolean {
@@ -462,10 +331,10 @@ function toggleCandidate(candidate: ImportCandidate) {
 }
 
 function toggleSelectAll() {
-  if (isAllSelected.value) {
+  if (selectedSet.value.size === listCandidates.value.length && listCandidates.value.length > 0) {
     selectedSet.value = new Set()
   } else {
-    selectedSet.value = new Set(props.candidates.map((c) => c.absolutePath))
+    selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
   }
 }
 
@@ -491,7 +360,7 @@ function handleTagBackspace() {
 }
 
 function getSelectedCandidates(): ImportCandidate[] {
-  return props.candidates.filter((c) => selectedSet.value.has(c.absolutePath))
+  return listCandidates.value.filter((c) => selectedSet.value.has(c.absolutePath))
 }
 
 // ============================================================================
@@ -499,7 +368,7 @@ function getSelectedCandidates(): ImportCandidate[] {
 // ============================================================================
 
 function handleCancel() {
-  if (props.loading) return  // v5: loading/importing 期间禁止关闭
+  if (blocking.value) return // loading / importing / retrying 期间禁止关闭
   internalVisible.value = false
   emit('close')
   document.removeEventListener('keydown', handleKeydown)
@@ -509,10 +378,37 @@ function handleConfirm() {
   if (!internalVisible.value) return
   const selected = getSelectedCandidates()
   if (selected.length === 0) return
-  // v11: 只提交用户填写的 commonTags；文件夹标签合并由 coordinator.confirm()
-  // 基于操作级私有快照（op.targetContext）统一完成，不依赖可变的 state.targetFolderContext。
   emit('confirm', selected, [...commonTags.value])
 }
+
+/** 扫描失败重试：先释放旧 source（等待 importSourceRelease），成功后再重新 openForResourcePage。
+ *  复用真实扫描入口，不复制扫描实现、不生成假候选；旧 source 的子 draft 由主进程级联撤销。
+ *  释放失败不静默创建新 source，显示稳定、脱敏的可重试错误。
+ *  快速重复点击由 retrying 守卫阻断，不并发启动第二次扫描或第二次释放。 */
+async function handleRetryScan() {
+  if (retrying.value) return
+  retrying.value = true
+  try {
+    const pid = coordinator.state.mgPageId || coordinator.state.targetPageId
+    const ctx = coordinator.getRegisteredContext(pid)
+    if (!ctx) return
+    // 先释放旧 source，避免旧源释放与新源创建之间的竞态
+    const rel = await coordinator.releaseSource()
+    if (!rel.ok) {
+      coordinator.state.scanError = rel.message || '释放旧导入来源失败，请重试'
+      return
+    }
+    await coordinator.openForResourcePage(ctx)
+  } finally {
+    retrying.value = false
+  }
+}
+
+const cancelLabel = computed(() => (showSummary.value ? t('common.close') : t('common.cancel')))
+const showConfirmButton = computed(() => showCandidates.value || showFallbackCandidates.value)
+const confirmLabel = computed(() =>
+  blocking.value ? t('common.batchImport.importing') : t('common.batchImport.confirmImport', { count: selectedCount.value }),
+)
 
 function handleOverlayMouseDown(event: MouseEvent) {
   if (event.target === event.currentTarget) {
@@ -526,13 +422,13 @@ function handleKeydown(event: KeyboardEvent) {
   }
   if ((event.ctrlKey || event.metaKey) && event.key === 'a') {
     event.preventDefault()
-    selectedSet.value = new Set(props.candidates.map((c) => c.absolutePath))
+    selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
   }
 }
 
 // Issue 4 fix: full state reset on open
 function resetDialogState() {
-  selectedSet.value = new Set(props.candidates.map((c) => c.absolutePath))
+  selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
   searchText.value = ''
   groupByFolder.value = false
   commonTags.value = []
@@ -563,7 +459,6 @@ onBeforeUnmount(() => {
 
 defineExpose({
   resetState: resetDialogState,
-  // Expose for test: enable grouping
   _enableGroupByFolder: () => { groupByFolder.value = true },
 })
 </script>
@@ -579,7 +474,6 @@ defineExpose({
   height: 40px;
   border-radius: 50%;
   background: var(--bg-tertiary);
-
   span { display: block; }
 }
 
@@ -678,7 +572,6 @@ defineExpose({
   border-radius: var(--radius-md);
   padding: var(--spacing-md);
   text-align: center;
-
   &.success .batch-import__summary-count { color: #22c55e; }
   &.duplicate .batch-import__summary-count { color: #f59e0b; }
   &.skipped .batch-import__summary-count { color: var(--text-secondary); }
@@ -709,14 +602,12 @@ defineExpose({
   border-radius: var(--radius-md);
   max-height: 150px;
   overflow-y: auto;
-
   .batch-import__failed-title {
     font-weight: 600;
     color: #ef4444;
     margin: 0 0 var(--spacing-sm) 0;
     font-size: var(--font-size-sm);
   }
-
   ul {
     margin: 0;
     padding-left: var(--spacing-xl);
@@ -761,182 +652,9 @@ defineExpose({
   font-weight: 500;
 }
 
-.batch-import__count-found {
-  color: var(--text-primary);
-}
-
-.batch-import__count-sep {
-  color: var(--border-color);
-}
-
-.batch-import__count-selected {
-  color: var(--accent-color);
-}
-
-.batch-import__search-bar {
-  margin: 0;
-}
-
-.batch-import__search-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: var(--font-size-base);
-  outline: none;
-  transition: border-color var(--transition-fast);
-
-  &:focus {
-    border-color: var(--accent-color);
-  }
-
-  &::placeholder {
-    color: var(--text-placeholder, var(--text-secondary));
-  }
-}
-
-.batch-import__group-toggle {
-  font-size: var(--font-size-sm);
-}
-
-.batch-import__group-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  cursor: pointer;
-  color: var(--text-secondary);
-
-  input {
-    cursor: pointer;
-  }
-}
-
-.batch-import__select-all-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-}
-
-.batch-import__select-all {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background-color var(--transition-fast);
-
-  &:hover {
-    background: var(--bg-tertiary);
-  }
-}
-
-.batch-import__select-all-text {
-  color: var(--text-primary);
-  font-size: var(--font-size-base);
-  font-weight: 500;
-}
-
-.batch-import__partial {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-}
-
-.batch-import__file-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  max-height: 300px;
-  overflow-y: auto;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-xs);
-}
-
-.batch-import__group {
-  margin-bottom: var(--spacing-sm);
-}
-
-.batch-import__group-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--spacing-xs) var(--spacing-md);
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-sm);
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-
-.batch-import__group-name {
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.batch-import__group-count {
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.batch-import__file-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-xs) var(--spacing-md);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background-color var(--transition-fast);
-
-  &:hover {
-    background: var(--bg-tertiary);
-  }
-
-  &--selected {
-    background: rgba(37, 99, 235, 0.06);
-  }
-}
-
-.batch-import__checkbox {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.batch-import__file-icon {
-  flex-shrink: 0;
-  font-size: var(--font-size-base);
-}
-
-.batch-import__filename {
-  flex: 1;
-  color: var(--text-primary);
-  font-size: var(--font-size-base);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.batch-import__file-relpath {
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-  flex-shrink: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 200px;
-}
-
-.batch-import__warning {
-  flex-shrink: 0;
-  font-size: var(--font-size-sm);
-  cursor: help;
-}
+.batch-import__count-found { color: var(--text-primary); }
+.batch-import__count-sep { color: var(--border-color); }
+.batch-import__count-selected { color: var(--accent-color); }
 
 .batch-import__tags-section {
   margin-top: var(--spacing-sm);
@@ -960,10 +678,7 @@ defineExpose({
   background: var(--bg-primary);
   min-height: 36px;
   align-items: center;
-
-  &:focus-within {
-    border-color: var(--accent-color);
-  }
+  &:focus-within { border-color: var(--accent-color); }
 }
 
 .batch-import__tag-chip {
@@ -986,10 +701,7 @@ defineExpose({
   padding: 0;
   line-height: 1;
   opacity: 0.8;
-
-  &:hover {
-    opacity: 1;
-  }
+  &:hover { opacity: 1; }
 }
 
 .batch-import__tag-input {
@@ -1001,10 +713,7 @@ defineExpose({
   color: var(--text-primary);
   font-size: var(--font-size-sm);
   padding: 2px 0;
-
-  &::placeholder {
-    color: var(--text-placeholder, var(--text-secondary));
-  }
+  &::placeholder { color: var(--text-placeholder, var(--text-secondary)); }
 }
 
 .batch-import__footer {
@@ -1018,28 +727,23 @@ defineExpose({
 
 .batch-import__button {
   min-width: 80px;
-
   &--cancel {
     background: var(--bg-tertiary);
     color: var(--text-primary);
     border: 1px solid var(--border-color);
-
     &:hover:not(:disabled) {
       background: var(--bg-secondary);
       border-color: var(--accent-color);
     }
   }
-
   &--confirm {
     background: var(--accent-color);
     color: white;
-
     &:hover:not(:disabled) {
       background: var(--accent-hover);
       transform: translateY(-1px);
       box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
     }
-
     &:disabled {
       opacity: 0.5;
       cursor: not-allowed;

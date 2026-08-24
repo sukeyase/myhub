@@ -123,3 +123,73 @@ export interface BatchImportSummary {
   /** 逐项结果明细 */
   items: BatchImportItemResult[]
 }
+// ============================================================================
+// 23B-02 受信批量导入：源选择 / 草稿扫描 / 分组提交类型
+// ============================================================================
+
+/** 确认分组中的成员角色字面量（与主进程 VALID_ROLES 一致）。 */
+export type ConfirmDraftRole = 'main' | 'cover' | 'alternateVideo' | 'gallery' | 'subtitle' | 'audioTrack' | 'attachment'
+
+/** 提交分组的单个成员：只允许回传 candidateId + role（无路径/表名/类型/id/StorageBinding）。 */
+export interface ConfirmDraftMember {
+  candidateId: string
+  role: ConfirmDraftRole
+}
+
+/** 提交的单个候选组。 */
+export interface ConfirmDraftGroup {
+  groupCandidateId: string
+  displayName?: string
+  members: ConfirmDraftMember[]
+}
+
+/** 分组成败成员明细。 */
+export interface GroupCommitFailureMember {
+  candidateId: string
+  code: string
+}
+
+/** 源选择结果（成功信封）。 */
+export type ImportSourceSelectionResult =
+  | {
+      success: true
+      sourceToken: string
+      displayPath: string
+      kind: 'file' | 'folder'
+      name?: string
+      extension?: string
+      candidate?: ImportCandidate
+    }
+  | { success: false; code: string; message: string }
+
+/** 受信草稿扫描成功数据。 */
+export interface DraftScanSuccessData {
+  draftSessionToken: string
+  groups: import('./MediaGroup').GroupCandidateData[]
+  sourceOpId: string | null
+}
+
+export type DraftScanResult =
+  | { ok: true; data: DraftScanSuccessData }
+  | { ok: false; code: string; message: string }
+
+/** 分组提交成功数据。 */
+export interface GroupCommitData {
+  createdGroupIds: string[]
+  createdCompanionCount: number
+  referencedExistingCount: number
+  skippedMembers: Array<{ candidateId: string; reason: string }>
+  failedMembers: Array<{ candidateId: string; code: string }>
+}
+
+/** 分组提交结果。 */
+export type GroupCommitResult =
+  | { ok: true; data: GroupCommitData }
+  | { ok: false; code: string; message: string; failures?: GroupCommitFailureMember[] }
+
+/** 协调器分组草案状态。 */
+export interface GroupDraft {
+  draftSessionToken: string
+  sourceOpId: string | null
+  groups: import('./MediaGroup').GroupCandidateData[]
+}

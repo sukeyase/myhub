@@ -122,6 +122,9 @@ GreenResourcesManager 是仅供用户个人使用的 Windows Electron 本地资�
 ### 4.4 当前视觉基准
 
 - D 主题首页目标图 v1：`deepseek-tasks/assets/visual-baselines/d-home-target-v1.png`
+- D 主题分类中心目标图 v1：`deepseek-tasks/assets/visual-baselines/d-categories-target-v1.png`；文字规格：`d-categories-target-v1-text-spec.md`。
+- D 主题资源库与详情右栏目标图 v1：`deepseek-tasks/assets/visual-baselines/d-resource-library-target-v1.png`；文字规格：`d-resource-library-target-v1-text-spec.md`。
+- D 主题独立批量导入目标图 v1：`deepseek-tasks/assets/visual-baselines/d-batch-import-target-v1.png`；文字规格：`d-batch-import-target-v1-text-spec.md`。
 - 该图固定了三栏关系、主次卡片尺寸、背景可见度、角色非固定右侧、右栏内容和独立导入入口。
 - 它是结构和视觉方向基准，不要求逐像素复制；功能语义、信息层级和禁止事项是强制的。
 - 后续必须补齐 A 首页、B 首页以及搜索、分类、资源页、导入流程的目标图，版本号逐次增加，旧图不得覆盖。
@@ -225,6 +228,10 @@ GreenResourcesManager 是仅供用户个人使用的 Windows Electron 本地资�
 - 流程明确为：目标分类 → 文件/文件夹 → 扫描 → 冲突与分组 → 元数据/Tag → 确认与结果。
 - 支持返回、取消、重试、部分失败和重复导入说明。
 - 导入流程不得占用资源详情栏，也不能只剩一个无上下文的加号按钮。
+
+> **23B-02 合并设计契约已由 ACCEPT-099 通过，获准进入“第23阶段｜受信批量导入扫描、冲突分组与原子提交实现”**：session 校验不得用扫描快照 `alreadyGrouped`/`existingReference`/`alreadyImported` 决定当前数据库事实；提交资格、当前引用和当前分组统一由 `resolveExistingResourcesFresh` 与事务内复核决定。容量控制只可删除超过 `tombstoneUntil` 的终态记录，满载时以 `DRAFT_SESSION_CAPACITY_EXCEEDED`/`SOURCE_TOKEN_CAPACITY_EXCEEDED` 拒绝新建，不得提前淘汰保留期内 tombstone。三作用域撤销、expired tombstone、CAS 回执、事务前再授权、完整扩展策略与跨类型 companion 等前序已关闭契约继续有效。当前既有 23B-02 代码尚未通过验收；实施并经 Codex 独立验收前不得进入批量导入元数据、Tag 与结果摘要，既有冻结范围不变。验收证据：`results/23-batch-import-fresh-group-state-expiry-receipt-determinism-design-codex-acceptance.md`。
+
+> **23B-02 已由 ACCEPT-102 独立验收通过并整体完成。** ACCEPT-100/101 的分组确认、会话终态、T1 全失败零 T2、来源重选释放与类型门禁均已关闭；受信 source、DraftSession/CAS、fresh resolution、跨类型 companion 原子提交、容量确定性及生产 UI 测试保持有效。下一唯一任务为“第23阶段｜批量导入元数据 Tag 确认与结果摘要”；只实施 23B-03，Round 23B 继续冻结 `App.vue` 与 `GenericResourceView.vue` 架构，不得同时进入分类中心。验收证据：`results/23-batch-import-t1-failure-source-reselection-release-fix-codex-acceptance.md`。
 
 ### Round 23C：分类中心
 

@@ -267,3 +267,250 @@
     border-color: var(--color-primary, #2563eb);
   }
 }
+// =============================================================================
+// 第 23 阶段 23B-02：批量导入扫描冲突与分组流程（共享非 scoped 样式）
+//
+// 这些类由 BatchImportDialog / batch-import 子组件共同持有（冲突列表、分组步骤、
+// 扫描步骤），全部消费既有主题令牌，不使用 Emoji，窄窗不横向溢出。
+// 仅新增流程相关的候选列表 / 搜索 / 分组开关 / 图标状态样式。
+// =============================================================================
+
+.batch-import__search-bar {
+  margin: 0;
+}
+
+.batch-import__search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  outline: none;
+  transition: border-color var(--transition-fast, 0.15s ease);
+
+  &:focus {
+    border-color: var(--accent-color);
+  }
+
+  &::placeholder {
+    color: var(--text-placeholder, var(--text-secondary));
+  }
+}
+
+.batch-import__group-toggle {
+  font-size: var(--font-size-sm, 13px);
+}
+
+.batch-import__group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  cursor: pointer;
+  color: var(--text-secondary);
+
+  input {
+    cursor: pointer;
+  }
+}
+
+.batch-import__select-all-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+}
+
+.batch-import__select-all {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+  padding: var(--spacing-xs, 4px) var(--spacing-sm, 8px);
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: background-color var(--transition-fast, 0.15s ease);
+
+  &:hover {
+    background: var(--bg-tertiary);
+  }
+}
+
+.batch-import__select-all-text {
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  font-weight: 500;
+}
+
+.batch-import__partial {
+  font-size: var(--font-size-sm, 13px);
+  color: var(--text-secondary);
+}
+
+.batch-import__file-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs, 4px);
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--spacing-xs, 4px);
+  min-width: 0;
+  word-break: break-all;
+}
+
+.batch-import__group {
+  margin-bottom: var(--spacing-sm, 8px);
+}
+
+.batch-import__group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacing-xs, 4px) var(--spacing-md, 12px);
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-sm, 4px);
+  font-size: var(--font-size-sm, 13px);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.batch-import__group-name {
+  color: var(--text-primary);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-import__group-count {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  flex-shrink: 0;
+}
+
+.batch-import__file-item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+  padding: var(--spacing-xs, 4px) var(--spacing-md, 12px);
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: background-color var(--transition-fast, 0.15s ease);
+  min-width: 0;
+
+  &:hover {
+    background: var(--bg-tertiary);
+  }
+
+  &--selected {
+    background: rgba(37, 99, 235, 0.06);
+  }
+}
+
+.batch-import__checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.batch-import__file-icon {
+  flex-shrink: 0;
+  font-size: var(--font-size-base, 14px);
+}
+
+.batch-import__file-icon--folder {
+  display: inline-block; width: 14px; height: 12px;
+  border: 2px solid currentColor; border-radius: 2px; opacity: 0.6;
+}
+.batch-import__file-icon--file {
+  display: inline-block; width: 10px; height: 13px;
+  border: 2px solid currentColor; border-radius: 1px 3px 3px 1px; opacity: 0.6;
+}
+
+.batch-import__filename {
+  flex: 1;
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.batch-import__file-relpath {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+
+.batch-import__path-icon {
+  display: inline-block; width: 14px; height: 12px;
+  border: 2px solid currentColor; border-radius: 2px 2px 0 0;
+  vertical-align: middle; margin-right: 3px; opacity: 0.6;
+  &--open { border-radius: 2px; }
+}
+
+.batch-import__empty {
+  text-align: center;
+  color: var(--text-secondary);
+  padding: var(--spacing-3xl, 32px);
+}
+
+/* 23B-02 顶层扫描告警（权限/读取/符号链接等） */
+.batch-import__warnings {
+  margin: 0 0 var(--spacing-md, 12px);
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  border: 1px solid var(--color-warning-border, rgba(255, 180, 0, 0.35));
+  background: var(--color-warning-bg, rgba(255, 180, 0, 0.06));
+  border-radius: 6px;
+  font-size: var(--font-size-sm, 13px);
+}
+.batch-import__warning-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  color: var(--text-primary);
+}
+.batch-import__warning-icon {
+  display: inline-block;
+  width: 12px; height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  flex-shrink: 0;
+  position: relative;
+}
+.batch-import__warning-icon::after {
+  content: '';
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 1.5px; height: 5px;
+  transform: translate(-50%, -50%);
+  background: currentColor;
+}
+.batch-import__warning-text {
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-import__warning-path {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  flex-shrink: 0;
+  margin-left: auto;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

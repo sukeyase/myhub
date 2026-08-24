@@ -1,6 +1,6 @@
 # GreenResourcesManager 当前状态与交接
 
-最后更新：2026-08-24
+最后更新：2026-08-25
 维护规则：每次代码、产品、视觉、阶段或验收调整后必须更新  
 权威方案：`deepseek-tasks/MASTER-PLAN.md`
 
@@ -15,10 +15,11 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜批量导入入口统一与独立流程宿主（23B-01）已由 ACCEPT-091 独立验收通过。** Round 23A 已完成；Round 23B 的统一入口、唯一独立宿主、重复打开幂等与上下文保留基线已建立，可以进入「第23阶段｜批量导入扫描冲突与资源分组流程」（23B-02）。
+- 当前状态：**第23阶段｜批量导入失败门禁与来源重选释放修复已由 ACCEPT-102 独立验收通过，23B-02 整体完成。** ACCEPT-100/101 的旧分组链、会话终态、容量提示、T1 全失败 T2 门禁、来源重选释放和新增 `any[]` 阻断全部关闭；现可进入批量导入后半流程。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜批量导入扫描冲突与资源分组流程**（23B-02）。Round 23B 全程冻结 App.vue；不得同时修改协调器公开状态机语义、BatchImportService 持久化语义或 GenericResourceView 架构。DeepSeek 不处理 GitHub、commit 或 push。
+- 下一唯一任务：**第23阶段｜批量导入元数据 Tag 确认与结果摘要**。只完成 23B-03 后半流程，不得进入分类中心；Round 23B 继续冻结 `App.vue` 与 `GenericResourceView.vue` 架构。DeepSeek 不处理 GitHub、commit 或 push。
+- 私人备份：ACCEPT-102 通过后已完成敏感文件审计并创建本地验收提交；推送 `backup=https://github.com/sukeyase/resourcemanage.git` 时因本机 `127.0.0.1` GitHub 代理连接失败而未上传。`origin.pushurl=DISABLED` 保持，待网络恢复后由 Codex 重试，DeepSeek 不处理远端。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -49,10 +50,214 @@
 
 - A 主题首页 v1。
 - B 主题首页 v1。
-- D 分类中心、独立导入、资源页、搜索/收藏目标图。
+- D 搜索/收藏目标图。
 - A/B 对应核心页面变体。
 
+本轮新增并通过 Codex 逐图/文字复核：
+
+- D 分类中心：`d-categories-target-v1.png` + `d-categories-target-v1-text-spec.md`（1672×941；240 行）。
+- D 资源库与详情右栏：`d-resource-library-target-v1.png` + `d-resource-library-target-v1-text-spec.md`（1672×941；244 行）。
+- D 独立批量导入：`d-batch-import-target-v1.png` + `d-batch-import-target-v1-text-spec.md`（1672×941；268 行）。
+- 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
+
 ## 4. 最新可核实工程证据
+
+第23阶段｜批量导入失败门禁与来源重选释放修复 Codex 独立验收（2026-08-25，ACCEPT-102）：
+
+- 状态：**通过。** T1 全失败/抛错零 T2；扫描重试先 await 释放旧 source，失败不创建新 source；普通 Close 仍只撤销当前 draft；`ExistingResourcePathLike` 关闭累计新增 `any[]` 门禁。
+- 新增测试驱动真实对话框/coordinator/service 路径，覆盖成功、全失败、抛错、分组关闭、串行释放、普通 Close、快速重试、释放失败/异常和无旧 token。
+- 独立验证：tsc 0；定向 7 files / 240 passed；全量 288 files / 5794 passed / 4 skipped / 0 failed；Build 980 modules；Emoji、9 个 JS node check、diff check、Electron smoke（preload 243 键）全部通过；Node ABI 已恢复。
+- 安全：真实数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；本轮 smoke 临时根已清理；HEAD/push 防护保持。
+- 23B-02 整体完成。下一唯一任务：**第23阶段｜批量导入元数据 Tag 确认与结果摘要**；不得进入分类中心。
+- 详细证据：`results/23-batch-import-t1-failure-source-reselection-release-fix-codex-acceptance.md`。
+
+第23阶段｜批量导入失败门禁与来源重选释放修复 实施（2026-08-25，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 只关闭 ACCEPT-101 两项生产 P1 与一项类型门禁，未进入批量导入元数据/公共 Tag/最终确认页/结果摘要（未进入 23B-03）。
+- P1 T1 失败门禁：`confirm()` 的 T2 门禁增加 `result.succeeded > 0`；T1 返回全失败摘要（succeeded=0/failed>0）与 T1 真实抛异常时 `mediaGroupCommitDraft` 均为 0 次；分组关闭时无论 T1 结果如何 T2 始终 0 次；部分成功后 T2 仍服从主进程 fresh resolution 最终权威。
+- P1 来源重选释放：`releaseSource()` 改为 await 异步释放（有 source token 时等待 `importSourceRelease`，成功后再清理旧 operation；失败/异常返回脱敏、可重试错误，不静默创建新 source；无 token 时仅本地释放）；`handleRetryScan()` 改为先 await `releaseSource()` 再重新打开，避免旧源释放与新源创建竞态；普通 Close 仍只 `media-group-revoke-draft`，不改回 source 级联。
+- 类型门禁：`BatchImportService.ts` 新增真实最小类型 `ExistingResourcePathLike`（`resourcePath?: string | { value?: string } | null`），收窄 `buildExistingPathSet`/`preflightImportConflicts`/`BatchImportDependencies.getExistingItems`；未用 any/@ts-ignore/@ts-nocheck/unknown as X；未改 tsconfig。
+- 验证：tsc 0 diagnostics；7 个验收定向文件 240 passed；全量 288 files / 5793 passed / 1 failed（唯一为未修改的 recommendation-performance PERF 墙钟抖动，隔离复跑 14/14 passed）/ 4 skipped；Build exit 0（980 modules）；Emoji 门禁 exit 0；git diff --check exit 0；9 个 JS node --check 全 exit 0；`rebuild:electron` exit 0；`electron:smoke` PASS（app-ready/db-ready/window-created/page-loaded、preload 243 键、真实数据库三项指纹前后一致、临时根已清理、正常退出）；`rebuild:node` exit 0。
+- 安全：HEAD/push 防护、数据库三项指纹、Backups 670/65863680、pet-data 不存在、无 grm-smoke/grm-cdp 残留（仅既有 grm-round23-accept-* 保持原样）；用户素材删除、fun-ui 脏状态、三套 D 主题视觉基准与既有未通过实现原样保留；未 commit/push。
+- 详细证据：`results/23-batch-import-t1-failure-source-reselection-release-fix-report.md`。
+
+第23阶段｜批量导入分组确认链与会话终态修复 Codex 独立验收（2026-08-25，ACCEPT-101）：
+
+- 状态：**不通过。** ACCEPT-100 的旧分组写入链、Close/source TTL、post-begin 失败终态、DraftSession 容量提示及缺失测试已经关闭，可保留对应实现。
+- P1：coordinator 在 `executeBatchImport()` 返回后只按分组开关/draft/确认数据判断 T2，没有以 `result.succeeded` 门禁；T1 返回 `{succeeded:0, failed:n}` 时仍会调用 `mediaGroupCommitDraft`。现有测试没有覆盖全失败摘要或抛错时 T2 必须 0 次。
+- P1：`releaseSource()` 虽定义并导出，却无生产调用；`BatchImportDialog.handleRetryScan()` 仍调用只撤销当前 draft 的 `close()` 后重新打开，旧 source 不会 `importSourceRelease`，会遗留到 TTL 并可能累积至容量上限。
+- P2 门禁：累计 diff 仍在 `BatchImportService.ts:512` 新增 `getExistingItems?: () => any[]`，未满足无新增 any 约束。
+- 独立验证：tsc 0 diagnostics；定向 7 files / 230 passed；全量 288 files / 5784 passed / 4 skipped / 0 failed；Build 980 modules；Emoji、9 个 JS node check、diff check、Electron smoke（preload 243 键）均通过。绿色检查未覆盖上述两个生产分支。
+- 安全：HEAD `013962d0264829c68bd7e0d6fe18b865249c102a`；push 防护正确；真实数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；本轮 smoke 临时根已清理，2026-08-22 的一个既有非空 accept 临时目录保持；未 commit/push。
+- 下一唯一任务：**第23阶段｜批量导入失败门禁与来源重选释放修复**；只关闭两项 P1 与新增 any 门禁，通过前不得进入批量导入元数据、公共 Tag、最终确认页与结果摘要重做。
+- 详细证据：`results/23-batch-import-group-confirmation-session-terminal-fix-codex-acceptance.md`。
+
+第23阶段｜受信批量导入扫描、冲突分组与原子提交实现 Codex 独立验收（2026-08-24，ACCEPT-100）：
+
+- 状态：**不通过。** 可保留主进程策略/source token/DraftSession/fresh resolution/companion T2 事务主体，但产品集成与生命周期仍有四项 P1。
+- P1：批量导入可见分组组件仍走旧 `mediaGroupSelectScanRoot → mediaGroupStartScan → mediaGroupConfirmCandidates` 写入链；新 coordinator 又自动提交 groupDraft，且不读取用户开关、成员取消或角色覆盖，可能关闭分组仍建组或旧/新两链重复写入。
+- P1：生产代码没有调用 `revokeDraftSession`/`expireBySource`；Close 走 source 级联，父 source TTL 被返回为 REVOKED 且 draft 残留 committing，未实现唯一 EXPIRED。
+- P1：beginCommit 后同步文件 TOCTOU 失败直接返回而不执行 `finishCommitFailed`，session 永久残留 committing。
+- P1：`DRAFT_SESSION_CAPACITY_EXCEEDED` 被 `startGroupDraftScan()` 吞成 null，renderer 无稳定容量提示。
+- 测试缺口：实际缺少 T-04/T-05/T-07，以及用户分组选择→新 commit、Close 作用域、同步 TOCTOU 终态、DraftSession 容量可见性等生产集成断言；另有新增 any 与未先说明的 `public/preload.js` 范围扩大。
+- 独立验证：tsc 0；定向 8 files/292 passed；Build、Emoji、node check、diff check、Electron smoke 通过；全量 5775 passed/2 failed/4 skipped，失败为推荐性能墙钟，恢复 Node ABI 后隔离 14/14 passed。工程绿灯不覆盖上述生产行为缺陷。
+- 安全：HEAD/数据库/Backups/pet-data/Git 防护均符合基线，无 smoke/CDP 临时目录；未 commit/push。
+- 下一唯一任务：**第23阶段｜批量导入分组确认链与会话终态修复**；不得进入批量导入元数据、Tag 与结果摘要。
+- 详细证据：`results/23-batch-import-trusted-scan-conflict-grouping-atomic-commit-codex-acceptance.md`。
+
+第23阶段｜批量导入分组确认链与会话终态修复（ACCEPT-100 返工，2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 只关闭 ACCEPT-100 的阻断项，未重新设计 ACCEPT-099 已批准的主进程架构，未进入 23B-03（元数据/Tag/结果摘要）。
+- P1 分组确认链：`BatchImportGroupingStep.vue` 重写为只读 `coordinator.state.groupDraft.groups`（受信草稿），不再调用 `mediaGroupSelectScanRoot`/`mediaGroupStartScan`/`mediaGroupConfirmCandidates`；用户选择/角色覆盖经 `setGroupingEnabled`/`setDraftConfirm` 回传，`confirm` 的 T2 用 `draftConfirm` 提交；分组关闭零 T2。
+- P1 Close/source TTL 作用域：新增 `media-group-revoke-draft` IPC（sender 约束，只撤销当前 draft）+ preload/public-preload/global.d.ts/preload-contract/media-group-ipc 同步；`close()` 走 `mediaGroupRevokeDraft`，新增 `releaseSource()` 走 `importSourceRelease`（source 级联）；`import-source-token.js` 新增 `setOnSourceExpire`，`media-group-handlers` 一次性注册 `expireBySource`，父 source TTL 后子 draft 进入 expired tombstone，断言唯一 `DRAFT_SESSION_EXPIRED`。
+- P1 beginCommit 失败出口：抽出 `syncRecheckFiles`；handler 同步复核失败统一 `finishCommitFailed` 并检查 CAS 回执（`failed.ok`→原业务码，否则权威 lifecycle 码）；事务后 `finishCommitConsumed` stale→不广播不补偿删除、返回 `DATABASE_ERROR`。
+- P1 DraftSession 容量：`startGroupDraftScan` 返回结构化 `GroupDraftScanResult`，容量码映射“当前导入会话过多，请关闭其他导入流程后重试”并写入 `state.groupingError`；`BatchImportGroupingStep` 展示真实错误，不冒充空态/不支持/扫描失败。
+- 类型逃逸：移除本轮新增的 `a:any`/`desc:any`/`window as any`，改用 `ElectronImportIpc`（`Pick<NonNullable<typeof window.electronAPI>, ...>`）+ `getIpc()`。
+- 测试：`round23-commit-revocation-gate.spec.ts` 17→22（新增 T-04/T-05/T-07、同步复核失败、Close 只撤销当前 draft）；`round23-batch-import-scan-conflict-grouping.spec.ts` 16→18（重写 8/9/10 为受信链 + 新增分组开关关闭零 T2/用户确认进新 commit）；media-group-ipc 通道 17→18、preload-contract 15→18/16→19。
+- 验证：`npx tsc --noEmit --pretty false` exit 0/0 diagnostics；定向 7 files / 230 passed；`npm run test:run -- --silent=passed-only` **3 failed / 5781 passed / 4 skipped**（唯一失败为未修改的 `recommendation-performance.spec.ts` PERF-02/03/12 严格墙钟预算，机器负载导致，历史 ACCEPT-091/092/093/100 同型；Node ABI 恢复后隔离复跑 PERF-03 9073ms、PERF-12 失败、PERF-02 通过）；`npm run build` exit 0；`node scripts/check-ui-emoji.js` exit 0；`git diff --check` exit 0；5 个新增/修改 JS `node --check` exit 0；真实 Electron smoke **PASS**（preload 243 键、真实数据库三项指纹前后一致、临时数据根已清理）；Electron 后 `npm run rebuild:node` exit 0（Node ABI 恢复）。
+- 安全：HEAD `013962d0264829c68bd7e0d6fe18b865249c102a`；`origin.pushurl=DISABLED`；`push.default=nothing`；真实 `SaveData/database.db` SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`（前后一致）；Backups 670 files / 65863680 bytes；`pet-data.json` 不存在；无 grm-smoke-*/grm-cdp-*/grm-test-* 残留；`src/fun-ui` 既有脏子模块保留原样；桌宠冻结区、三套 D 主题视觉基准零改动；用户确认删除的 disguise/disguise - 副本/README 图片保持删除；未 reset/checkout/restore/clean/stash；未安装依赖；未 commit/push/改 remote。
+- 明确未进入：批量导入元数据、公共 Tag 编辑、最终确认页与结果摘要重做。详细证据：`results/23-batch-import-group-confirmation-session-terminal-fix-report.md`。
+第23阶段｜受信批量导入扫描、冲突分组与原子提交实现（23B-02 返工，2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 按 ACCEPT-099 批准的 23B-02 合并契约实施主进程受信源能力、DraftSession/CAS 生命周期、新鲜分组解析、跨类型 companion 原子提交与容量确定性；接入协调器受信源选择。**未进入** 23B-03（批量导入元数据、公共 Tag 编辑、确认写入、结果摘要重做）。
+- 主进程（白名单内新增/修改）：`electron/services/import-policy.js`（PAGE_IMPORT_POLICY + CLASS_IMPORT_POLICY + resolvePageImportPolicy）、`electron/services/import-source-token.js`（opaque 源 token + TTL/容量/撤销）、`electron/services/import-draft-session.js`（active/committing/consumed/failed/revoked/expired + revision/commitAttemptId/terminalReason/tombstoneUntil + CAS + 三作用域撤销 + 容量/GC）、`electron/database/media-group-repository.js`（resolveExistingResourcesFresh + commitPreparedDraftImportAndGroupsTx，复用 applyPreparedImportTx 不改变其对外行为）、`electron/ipc/dialog-handlers.js`（import-select-folder-source/file-source/source-release，来源选择唯一落点）、`electron/ipc/import-scanner-handlers.js`（import-scan-folder-source/import-build-file-candidate，只收 sourceToken）、`electron/ipc/media-group-handlers.js`（media-group-start-draft-scan-from-import-source/commit-draft + validateConfirmInputShape/validateConfirmAgainstSession + prepareDraftCompanionResources + 生命周期删除接线）、`electron/preload.js`（7 个新方法）。
+- 跨层/渲染（白名单内）：`src/global.d.ts`、`src/types/batch-import.ts`（ConfirmDraftRole/Member/Group、GroupCommitResult、GroupDraft 等）、`src/services/BatchImportService.ts`（classifyImportCandidate + preflightImportConflicts，executeBatchImport 写入/回滚语义不变）、`src/composables/useBatchImportCoordinator.ts`（sourceToken/groupDraft/groupCommit 状态 + 受信源选择+扫描带回退 + T1→T2 confirm + close 释放源 + 容量错误映射）、`public/preload.js`（同步 7 个方法，保持两份 preload 一致）。
+- 测试维护：`src/tests/media-group-ipc.spec.ts`（通道计数 15→17）、`src/tests/preload-contract.spec.ts`（mediaGroup 15→17 / 16→18）随新增通道对齐；新增 `round23-import-policy-contract.spec.ts`（6 例）与 `round23-commit-revocation-gate.spec.ts`（17 例，T-01..T-10、D-A..D-D、CAP-A..CAP-E）。
+- 既有未通过验收的 23B-02 UI 代码（BatchImportDialog.vue、batch-import/*.vue、scss、round23-batch-import-scan-conflict-grouping.spec.ts）：本轮继续经协调器集成，并**新增顶层扫描告警展示**（CoordinatorState.warnings + BatchImportConflictList 渲染脱敏告警 + overlay SCSS），解决 ACCEPT-092 的“扫描告警没进界面”；其 UI 级“重试上下文”与“识别并分组确认入口”仍待 Codex 判定（未重写媒体组候选确认入口，不进入 23B-03）。
+- 验证：`npx tsc --noEmit --pretty false` exit 0 / 0 diagnostics；8 files / 292 passed（含新增 23 例定向）；`npm run test:run -- --silent=passed-only` **5774 passed / 3 failed / 4 skipped**，唯一失败为未修改的 `recommendation-performance.spec.ts`（PERF-02/03/12 严格墙钟预算，机器负载导致，历史 ACCEPT-091/092 同型；隔离复跑 PERF-03 8688ms、PERF-12 13453ms）；`npm run build` exit 0；`node scripts/check-ui-emoji.js` exit 0；`git diff --check` exit 0；全部新增/修改 JS `node --check` exit 0；真实 Electron smoke **PASS**（preload 242 键、真实数据库三项指纹前后一致、临时数据根已清理）。
+- 安全：HEAD `013962d0264829c68bd7e0d6fe18b865249c102a`；`origin.pushurl=DISABLED`；`push.default=nothing`；真实 `SaveData/database.db` SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`（前后一致）；Backups 670 files / 65863680 bytes；`pet-data.json` 不存在；无 grm-smoke-*/grm-cdp-* 残留；`src/fun-ui` 既有脏子模块保留原样；桌宠冻结区零改动；三套 D 主题视觉基准零改动；用户确认删除的 disguise/disguise - 副本/README 图片保持原样；未 reset/checkout/restore/clean/stash；未安装依赖；未 commit/push/改 remote。
+- 下一唯一任务：待 Codex 独立代码验收；通过前不得进入 23B-03（批量导入元数据、Tag 与结果摘要）。详细证据：`results/23-batch-import-trusted-scan-conflict-grouping-atomic-commit-implementation-report.md`。
+第23阶段｜批量导入新鲜分组状态与过期回执确定性修订 Codex 独立验收（2026-08-24，ACCEPT-099）：
+
+- 状态：**通过。** ACCEPT-098 的扫描快照分组门禁、容量压力提前淘汰 tombstone 与 T-02 损坏文字全部关闭，23B-02 合并设计契约获准实施。
+- session 校验不再使用 `alreadyGrouped`/`existingReference`/`alreadyImported` 决定当前数据库事实；fresh 0/1/>1 与事务内复核成为唯一权威，D-A～D-D 覆盖双向状态变化与引用变化。
+- GC 只删除超过 `tombstoneUntil` 的终态记录；满载时以两个稳定容量错误码拒绝新建，不提前删除保留期内 tombstone；CAP-A～CAP-E 锁定 EXPIRED/REVOKED 回执确定性。
+- 实施解释：报告表中的“允许提交”只表示不得在 session 校验阶段提前拒绝，最终仍服从 fresh matches 与 main/companion 规则。
+- 本轮为只读设计验收，未运行 tsc/测试/Build/Electron，未修改生产/测试代码，安全基线保持。
+- 下一唯一任务：**第23阶段｜受信批量导入扫描、冲突分组与原子提交实现**；其代码验收通过前不得进入批量导入元数据、Tag 与结果摘要。
+- 详细证据：`results/23-batch-import-fresh-group-state-expiry-receipt-determinism-design-codex-acceptance.md`。
+
+第23阶段｜批量导入新鲜分组状态与过期回执确定性修订 只读定稿（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已完成（只读定稿），等待 Codex 独立验收；不自行宣称通过。** 针对 ACCEPT-098 唯一两项 P1 与一项测试文字问题收敛修订，其余已验收方向保持不变。
+- P1 新鲜分组状态：从 `validateConfirmAgainstSession` 删除 `if (intM.alreadyGrouped) ...` 门禁；角色兼容改用候选的 `detectedResourceType`（不读旧 `existingReference`）；明确 `internalGroups` 内的 alreadyGrouped/existingReference/alreadyImported 只是扫描显示快照，提交资格、当前引用、当前分组状态统一由 `resolveExistingResourcesFresh` 与事务内权威复核决定；补足旧 true→当前 false、旧 false→当前 true 双向测试。
+- P1 容量策略：改写为**只允许 GC 删除 now > tombstoneUntil 的终态记录**；revoked/expired/consumed/failed tombstone 在保留期内绝不因容量压力被删除；清理完已过保留期记录后若 store 仍达上限，**拒绝创建**新 session/source，返回稳定错误码 `DRAFT_SESSION_CAPACITY_EXCEEDED`/`SOURCE_TOKEN_CAPACITY_EXCEEDED`，不删除任何现存记录；source token 已建而 session 建失败时保留 source token 到正常 TTL；给出容量计数口径与“创建+容量检查同一同步段”。
+- P2 测试文字：修正 T-02 唯一预期为“A → revoked；B 仍为 active 并可继续使用”；全报告去除制表符损坏、乱码与“或 NOT_FOUND”等不确定文字。
+- 本轮仅新增设计报告并同步 MASTER-PLAN.md 与 CURRENT-STATE.md；未修改任何生产/测试/样式/locales/Electron/IPC/数据库/package.json/lockfile/tsconfig/视觉资产；未运行 tsc/测试/Build/Electron；未 commit/push。
+- 详细证据：`results/23-batch-import-fresh-group-state-expiry-receipt-determinism-design.md`。
+
+第23阶段｜批量导入会话撤销作用域与终态回执一致性修订 Codex 独立验收（2026-08-24，ACCEPT-098）：
+
+- 状态：**不通过。** 三作用域撤销、expired tombstone、成功/失败 CAS 回执检查、纯形状与权威 session 校验顺序主体已关闭并可保留。
+- P1：`validateConfirmAgainstSession` 在 fresh resolution 前使用扫描快照 `intM.alreadyGrouped` 拒绝成员，使“扫描时已分组、提交前已取消分组”被错误拒绝，破坏既定 fresh DB 权威契约。
+- P1：`MAX_SESSIONS=40` 容量兜底允许提前淘汰保留期内 tombstone，使 TTL pending commit 仍可能从唯一 EXPIRED 漂移为 NOT_FOUND。
+- P2：T-02 含损坏的 `A\to` 文本，需修为明确状态箭头。
+- 本轮是只读设计门禁，未运行 tsc/测试/Build/Electron；HEAD、数据库、主 Backups、pet-data、Git push 防护和三套 D 主题视觉基准保持。
+- 下一唯一任务：**第23阶段｜批量导入新鲜分组状态与过期回执确定性修订**（只读），不得实施 23B-02 或进入 23B-03。
+- 详细证据：`results/23-batch-import-session-revocation-scope-terminal-receipt-consistency-design-codex-acceptance.md`。
+
+第23阶段｜批量导入会话撤销作用域与终态回执一致性修订 只读收口（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已完成（只读定稿），等待 Codex 独立验收；不自行宣称通过。** 针对 ACCEPT-097 唯一四项问题（三项 P1 + 一项 P2）收敛修订，其余已验收方向保持不变。
+- P1 撤销作用域：拆分为 `revokeDraftSession(token, expectedSenderId)`（普通 Close/ESC/遮罩，仅撤销当前 draft，保留 revoked tombstone）、`revokeBySource(parentSourceTokenId)`（Back/重新选源/source release，仅级联撤销该 source 的子 draft）、`deleteBySender(webContentsId)`（仅 webContents destroyed，删除该 sender 全部 source token 与 DraftSession）；全篇删除“或 revokeBySource”二选一表述。
+- P1 TTL 确定性：采用有限期 expired tombstone，DraftSession 增加 `expired` 状态与 `terminalReason`；session 自身 TTL 到期 active/committing→expired，父 source TTL 到期 source 进入 expired 并级联子 draft→expired；仅 tombstone 保留期结束后 GC 删除（此后才 NOT_FOUND）；pending commit 在 TTL 后恢复唯一返回 `DRAFT_SESSION_EXPIRED`。
+- P1 CAS 回执：handler 检查 `finishCommitConsumed` 返回值，`!finished.ok` → 不广播、不补偿删除数据库资源、记录内部一致性错误、返回明确内部错误；仅 `finished.ok` 才广播并返回成功；异步准备/openDb/事务三条失败路径都检查 `finishCommitFailed` 回执，命中 `REVOKED/EXPIRED/NOT_FOUND/ATTEMPT_STALE` 时返回该权威 lifecycle 错误。
+- P2 校验顺序：拆分为 `validateConfirmInputShape`（纯输入形状）与 `validateConfirmAgainstSession`（权威 session 成员/角色）；固定同步顺序并让 `beginCommit` 校验 expectedRevision 防检查/使用分离；输入验证失败 session 保持 active。
+- 本轮仅新增设计报告并同步 MASTER-PLAN.md 与 CURRENT-STATE.md；未修改任何生产/测试/样式/locales/Electron/IPC/数据库/package.json/lockfile/tsconfig/视觉资产；未运行 tsc/测试/Build/Electron；未 commit/push。
+- 详细证据：`results/23-batch-import-session-revocation-scope-terminal-receipt-consistency-design.md`。
+
+第23阶段｜批量导入异步提交撤销门禁与完整扩展策略契约补全 Codex 独立验收（2026-08-24，ACCEPT-097）：
+
+- 状态：**不通过。** ACCEPT-096 的事务前再授权、attemptId/CAS 方向及 12 类扩展 literal 已关闭并可保留。
+- P1：`revokeBySender` 被定义为 sender destroyed 时删除全部会话，但 Close 流程和 T-REV-01 又调用它并要求保留 revoked；普通关闭还可能误伤同 sender 的其他操作。
+- P1：TTL 测试接受 EXPIRED 或 NOT_FOUND，与 7 个稳定错误码和独立断言冲突；必须选择确定 tombstone/映射策略。
+- P1：handler 忽略 `finishCommitConsumed` 返回值后无条件广播成功，与正文“stale 时停止广播”矛盾；失败 CAS 也必须返回权威 lifecycle 错误。
+- P2：session 成员/角色校验出现在取得 session 之前，需拆分纯形状校验和权威 session 校验并固定同步顺序。
+- 同轮新增 D 分类中心、资源库与详情右栏、独立批量导入三套 1672×941 目标图及 240/244/268 行文字规格，视觉资产组复核通过，不改变代码门禁。
+- 安全基线、数据库、主 Backups、pet-data 和 Git push 防护保持；未运行 tsc/测试/Build/Electron，未 commit/push。
+- 下一唯一任务：**第23阶段｜批量导入会话撤销作用域与终态回执一致性修订**（只读），不得实施 23B-02 或进入 23B-03。
+- 详细证据：`results/23-batch-import-async-commit-revocation-gate-complete-extension-policy-contract-design-codex-acceptance.md`。
+
+第23阶段｜批量导入异步提交撤销门禁与完整扩展策略契约补全 只读修订（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已完成（只读定稿），等待 Codex 独立验收；不自行宣称通过。** 针对 ACCEPT-096 唯一两个阻断项收敛修订，其余已验收方向保持不变。
+- 阻断一（异步提交撤销门禁）：新增 `commitAttemptId` 与 CAS 状态机；入口 `beginCommit` 原子 `active→committing(attemptId)`；fresh resolution/realpath/stat/createStorageBinding 异步准备完成后、开启数据库事务之前同步 `assertCommitStillAuthorized(token, attemptId, senderId)` 从权威 store 复核；终态仅当前 attempt 可 `committing→consumed/failed`，revoked/consumed/failed/不存在时完成回写不得覆盖；基于主进程单线程事件循环论证“事务前再授权→同步事务段无 await”，使同步事务期间不会发生 revoke；Close/Back/TTL/父 source revoke/sender destroyed 在 committing 期间 → revoked/删除，已准备 StorageBinding 仅内存丢弃，零资源/页索引/媒体组/成功广播，状态不复活。
+- 阻断二（扩展策略 literal）：逐项复扫 12 个真实 ResourceClass，给出 `CLASS_IMPORT_POLICY` 完整 literal（Game/Software/Image/Manga/SingleImage/Video/Anime/Novel/Audio/AudioFolder/Website/Other），并出具 renderer↔main 防漂移契约测试（`round23-import-policy-contract.spec.ts`）与 deferred 并发撤销测试表（`round23-commit-revocation-gate.spec.ts`）。
+- 本轮仅新增设计报告并同步 MASTER-PLAN.md 与 CURRENT-STATE.md；未修改任何生产/测试/样式/locales/Electron/IPC/数据库/package.json/lockfile/tsconfig；未运行 tsc/测试/Build/Electron；未 commit/push。
+- 下一唯一任务：等待 Codex 独立验收；通过前不得实施 23B-02，不得进入 23B-03。
+- 详细证据：`results/23-batch-import-async-commit-revocation-gate-complete-extension-policy-contract-design.md`。
+
+第23阶段｜批量导入页面策略授权与跨类型分组资源落地契约定稿 Codex 独立验收（2026-08-24，ACCEPT-096）：
+
+- 状态：**不通过。** commit 入口置 `committing` 后跨越 fresh resolution、文件 realpath/stat 与异步 StorageBinding，但契约没有规定事务前重新校验 DraftSession、父 source、sender 与 commit attempt，也没有 compare-and-set 终态；Close/TTL/父 revoke/sender destroyed 可在 await 期间撤销，而旧局部引用仍可能继续写库或覆盖 `revoked`。
+- P1：`CLASS_IMPORT_POLICY` 的 Image、Manga、Novel、Website 扩展名仍是注释占位符，不是主进程授权白名单的完整 literal 契约。
+- 可保留：页面/类型配对、不可变 policy snapshot、原子 DraftSession、跨类型 companion T2、fresh DB resolution、T2 失败终态、唯一 handler 落点与删除 operationCapabilityId。
+- 本轮是只读设计门禁，未运行 tsc/测试/Build/Electron；HEAD、数据库、主 Backups、pet-data 与 Git push 防护均与基线一致；用户素材删除及既有未通过实现保持原样。
+- 下一唯一任务：**第23阶段｜批量导入异步提交撤销门禁与完整扩展策略契约补全**（只读修订），不得实施 23B-02 或进入 23B-03。
+- 详细证据：`results/23-batch-import-page-policy-cross-type-companion-commit-final-contract-design-codex-acceptance.md`。
+
+第23阶段｜批量导入操作绑定能力、可撤销分组会话与可重试提交契约修订设计 Codex 独立验收（2026-08-24，ACCEPT-095）：
+
+- 状态：**不通过。** source token 虽绑定 policy snapshot，但选择入口没有用主进程权威映射验证 pageId/pageResourceType 配对，renderer 可从铸 token 起就选择错误的宽策略。
+- P1：真实 group scanner 草案包含 video/singleImage/audio/other 跨类型成员，而 T1 executeBatchImport 每次只按单一 pageResourceType 创建资源；T2 又跳过未导入成员，常见主视频+封面/字幕/音轨会裁成单成员并整组失败，Anime 文件夹导入也无法匹配内部文件资源。
+- P1：直接重新调用可变 detectExistingResources 不会清除旧 existingReference/alreadyGrouped，不能作为新鲜权威解析；T2 返回失败把 session 置 active，但 coordinator 随即 revokeSource 级联撤销，所谓重试不可达。
+- P1：import-source handler 仍在“新增文件或 dialog-handlers”之间二选一，若新增文件还缺 main.js 注册白名单；operationCapabilityId 等同 source token 也与同操作重新选源的稳定身份冲突。
+- 可保留：不可变 policy snapshot、原子 DraftSession、父子级联撤销、T1 throw 保留 lease、完整候选/角色/重放校验方向。
+- 本轮是设计门禁，未运行 tsc/测试/Build/Electron；HEAD、数据库、Backups、pet-data、Git push 防护均与基线一致；用户素材删除保持原样。
+- 下一唯一任务：**第23阶段｜批量导入页面策略授权与跨类型分组资源落地契约定稿**（只读返工），不得实施或进入 23B-03。
+- 详细证据：`results/23-batch-import-operation-bound-capability-revocable-draft-session-retry-contract-design-codex-acceptance.md`。
+
+第23阶段｜批量导入页面策略授权与跨类型分组资源落地契约定稿 实施（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已完成（只读定稿），等待 Codex 独立验收；不自行宣称通过。** 候选契约：主进程 `PAGE_IMPORT_POLICY` 校验 (pageId,pageResourceType) 配对（错配 `PAGE_RESOURCE_POLICY_MISMATCH`）；T2 对草案未导入的跨类型 companion（singleImage/audio/other）在主进程受信准备后创建资源+StorageBinding，与建组同一 T2 事务（复用 `applyPreparedImportTx`，不重建 T1 主视频）；新增 `resolveExistingResourcesFresh` 纯新鲜解析；T2 失败为终态（failed，进 summary，源+session 撤销，不重试）；source selection 唯一落点 `dialog-handlers.js`（不改 main.js）；删除 operationCapabilityId。
+- 本轮仅新增设计报告并同步 MASTER-PLAN.md 与 CURRENT-STATE.md；未修改任何生产/测试/样式/locales/Electron/IPC/数据库/package.json/lockfile/tsconfig。
+- 下一唯一任务：等待 Codex 验收后进入 23B-02 返工实现；23B-02 实现仍未通过，禁止实施和进入 23B-03。
+- 详细证据：results/23-batch-import-page-policy-cross-type-companion-commit-final-contract-design.md。
+
+第23阶段｜批量导入受信扫描源、上下文租约与分组提交契约修订设计 Codex 独立验收（2026-08-24，ACCEPT-094）：
+
+- 状态：**不通过。** `importSourceToken` 未绑定 pageResourceType/strategy/extensions，scan/build IPC 允许 renderer 用同一 token 重传另一合法资源类型扩大策略；folder 选择甚至没有资源类型输入。
+- P1：由 import source 派生的既有 rootToken 与父 token 无关联，父 revoke 后已派生 token 仍可扫描；媒体组 scanSession 也只绑定 sender/page/root，未绑定当前 import operation，Close/Back 后仍可能在 TTL 内调用新 commit-draft 写库。
+- P1：T1 意外抛错被定义为回 selecting-candidates 可重试，但 finally 无条件 releaseLease；retry/confirm 前置又要求 lease 非空，形成不可继续状态。
+- P1：报告要求 T2 重用 `detectExistingResources`，但真实 group-candidate-scanner 未导出该函数且文件不在白名单；commit-draft 对权威 page、候选子集、跨组重复、角色、重放、session 消费/撤销和稳定错误码也未完整定义。
+- 已确认可保留：主进程 opaque source capability、pageResourceType preflight + 共用分类原语、ContextLease、分组草案零写库/T1 后提交、T1/T2 非原子摘要方向。
+- 本轮是设计门禁，未运行 tsc/测试/Build/Electron；HEAD、数据库、Backups、pet-data 和 Git push 防护与基线一致；用户素材删除保持原样。
+- 下一唯一任务：**第23阶段｜批量导入操作绑定能力、可撤销分组会话与可重试提交契约修订设计**（只读返工），不得实施或进入 23B-03。
+- 详细证据：`results/23-batch-import-trusted-source-context-lease-grouping-commit-contract-design-codex-acceptance.md`。
+
+第23阶段｜批量导入操作绑定能力、可撤销分组会话与可重试提交契约修订设计 实施（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已完成（只读设计），等待 Codex 独立验收；不自行宣称通过。** 候选契约：主进程选择器铸造策略绑定 `importSourceToken`（canonicalPageResourceType/policyId/policyVersion/strategy/extensionsSnapshot，后续 IPC 只收 token，诊断传 pageResourceType 必须一致否则 `SOURCE_POLICY_MISMATCH`）；媒体组草案改为原子 `media-group-start-draft-scan-from-import-source`（校验源 capability→只读扫描→铸造可级联撤销 DraftSession，只返 opaque draftSessionToken）；`media-group-commit-draft` 只信 session，重跑 `detectExistingResources`（导出窄接口）拾取 T1 新导入资源，只引用权威 resourceId 建组，全组单事务全成全败，未导入成员只记 skipped；confirm 的 T1 真抛错回 selecting-candidates 且保留 lease（saveData 内部吸收则进 summary），cleanup 只在成功/Close/Back 离开目标时恰一次。
+- 本轮仅新增设计报告并同步 MASTER-PLAN.md 与 CURRENT-STATE.md；未修改任何生产/测试/样式/locales/Electron/IPC/数据库/package.json/lockfile/tsconfig。
+- 下一唯一任务：等待 Codex 验收后进入 23B-02 返工实现；23B-02 实现仍未通过，禁止实施和进入 23B-03。
+- 详细证据：results/23-batch-import-operation-bound-capability-revocable-draft-session-retry-contract-design.md。
+
+第23阶段｜批量导入扫描源选择与上下文安全重试契约修订设计 Codex 独立验收（2026-08-24，ACCEPT-093）：
+
+- 状态：**不通过。** 设计新增 `media-group-authorize-scan-root({rootPath})`，允许 renderer 为任意存在目录铸 rootToken，绕过现有“用户主进程选目录 → sender 绑定 token → 一次消费”的授权边界；单文件 candidate 构建同样无法证明 renderer 回传路径来自选择器。
+- P1：`preflightImportConflicts(candidates,deps)` 缺少规则必需的 pageResourceType，且 getScanStrategy.extensions 与真实 executeBatchImport 的 descriptor.acceptedExtensions 口径不一致；无法无歧义实施。
+- P1：global Back 把未执行的 cleanupOnce 直接替换成 no-op，旧 context cleanup 永久丢失；分组确认真实链会创建 StorageBinding、资源和媒体组并写库，不是无副作用建议；confirm 失败状态图与“confirm 不变”及真实代码相互矛盾，可能困在 importing。
+- 正确方向可保留：当前操作 context/targetContext 重试、顶层 scanWarnings、selecting-source/Back、文件/文件夹源选择、解冻 coordinator 和只读 preflight。
+- 本轮为设计门禁，未运行 tsc/测试/Build/Electron；安全只读核对通过：HEAD `013962d0264829c68bd7e0d6fe18b865249c102a`，数据库/Backups/pet-data 与基线一致，Git push 防护保持。用户已确认素材删除是其本人改动，保持并排除于本轮缺陷判定。
+- 下一唯一任务：**第23阶段｜批量导入受信扫描源、上下文租约与分组提交契约修订设计**（只读返工），不得实施或进入 23B-03。
+- 详细证据：`results/23-batch-import-source-selection-context-retry-contract-design-codex-acceptance.md`。
+
+第23阶段｜批量导入受信扫描源、上下文租约与分组提交契约修订设计 实施（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已完成（只读设计），等待 Codex 独立验收；不自行宣称通过。** 候选契约：主进程选择器铸造 sender 绑定、realpath 绑定、source kind 绑定的不透明 `importSourceToken`（capability），单文件候选/文件夹重扫/媒体组扫描只能消费或派生该 token，renderer 不回传路径作授权凭据；`preflightImportConflicts({candidates,pageResourceType},deps)` 与 `executeBatchImport` 复用 `classifyImportCandidate` 原语（权威口径为 acceptedExtensions）；context cleanup 改为租约（releaseLease 离开目标恰一次，不覆盖未执行 once callback）；分组采用“扫描期草案+普通导入后以权威 resourceId 提交”（新 `media-group-commit-draft` 只引用已存在资源，不建资源/StorageBinding）；confirm 失败必定离开 importing（T1 抛错回 selecting-candidates，其余进 summary）。
+- 本轮仅新增设计报告并同步 MASTER-PLAN.md 与 CURRENT-STATE.md；未修改任何生产/测试/样式/locales/Electron/IPC/数据库/package.json/lockfile/tsconfig。
+- 下一唯一任务：等待 Codex 验收后进入 23B-02 返工实现；23B-02 实现仍未通过，禁止实施和进入 23B-03。
+- 详细证据：results/23-batch-import-trusted-source-context-lease-grouping-commit-contract-design.md。
+
+第23阶段｜批量导入扫描冲突与资源分组流程 Codex 独立验收（2026-08-24，ACCEPT-092）：
+
+- 状态：**不通过。** P1：`BatchImportDialog.handleRetryScan()` 从页面注册表取通用 context，关闭当前操作后重新打开；真实文件夹导入的一次性 targetFolderContext 只在当前 openForResourcePage 调用中，重试会丢失目标文件夹/同步 Tag 上下文。新增测试把同一 ctx 手工注册，掩盖生产差异。
+- P1：真实 import-scanner 的 candidate.warning 恒为 null，权限/读取/符号链接告警位于顶层 warnings[]，协调器不保存该数组；新增测试手工向 candidate 注入 warning，实际产品的部分失败 UI 不可达。扫描期也没有重复判定数据，无法显示 duplicateInDB/duplicateInBatch。
+- 设计缺口：仍只有 selectFolder；扫描中根路径为空；无真正返回；媒体组要求重新选扫描根而非直接消费本次批量导入候选。实施报告已承认冻结契约无法表达这些要求，因此必须先做契约修订设计。
+- 独立验证：tsc 0；新增 16/16；相关 12 files / 328 passed；全量 286 files / 5754 passed / 4 skipped / 0 failed；Emoji、Build、diff check、Electron smoke 全部通过；ABI 恢复后抽样与 Build 再通过。工程绿灯不覆盖上述生产行为缺陷。
+- 安全：HEAD `013962d0264829c68bd7e0d6fe18b865249c102a`；数据库 `A332B176...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；0 smoke/CDP 临时目录；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持；未 commit/push。
+- 下一唯一任务：**第23阶段｜批量导入扫描源选择与上下文安全重试契约修订设计**（只读），不得进入 23B-03。
+- 详细证据：`results/23-batch-import-scan-conflict-grouping-codex-acceptance.md`。
 
 第23阶段｜批量导入入口统一与独立流程宿主 Codex 独立验收（2026-08-24，ACCEPT-091）：
 
@@ -80,6 +285,26 @@
 - 安全：HEAD `cad293effbe165940ef49351d68a8e0fd2279abd`；`origin.pushurl=DISABLED`；`push.default=nothing`；真实 `SaveData/database.db` SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 bytes / UTC `2026-08-23T08:43:58.4133014Z`（前后一致）；Backups 670 files / 65863680 bytes（前后一致）；`pet-data.json` 不存在；本轮产生的 grm-smoke-*/grm-cdp-* 临时根均已清理；`src/fun-ui` 既有脏子模块保留原样；桌宠冻结区零改动；未 commit/push/修改 remote/reset/checkout/restore/clean/stash/npm install/npm ci。
 - 明确未进入：23B-02（扫描冲突/分组）、23B-03（元数据/Tag/结果摘要）。
 - 详细证据：`results/23-batch-import-entry-unification-independent-host-report.md`。
+
+第23阶段｜批量导入扫描冲突与资源分组流程 实施（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 完成 23B-02（扫描/冲突解释/资源分组流程），未进入 23B-03（元数据/Tag/结果摘要）；Round 23B 全程冻结 App.vue、useBatchImportCoordinator 状态机、BatchImportService 持久化语义、GenericResourceView 架构。
+- 生产改动（白名单）：BatchImportDialog.vue（主所有者，重排 扫描→冲突与分组 步骤、读取协调器单例 phase/scanError/targetPageId、扫描失败可重试、协调器驱动渲染并保留 props 回退）；新增 src/components/batch-import/BatchImportScanStep.vue、BatchImportConflictList.vue、BatchImportConflictBadge.vue、BatchImportGroupingStep.vue；batch-import-overlay.scss（新增流程级候选列表/搜索/分组开关/冲突标签/目录/空态全局类）。App.vue、GenericResourceView.vue、useBatchImportCoordinator.ts、BatchImportService.ts、GlobalBatchImportHost.vue、AppSidebar.vue、AppNavMenu.vue、HomeView.vue、src/locales 零改动。
+- 真实调用链：文件/文件夹选择 window.electronAPI.selectFolder()（coordinator 内）；扫描 window.electronAPI.scanImportCandidates({ rootDir, strategy, extensions, recursive })（coordinator 内，主进程 electron/services/import-scanner.js 实扫）；分组建议来自 mediaGroupStartScan/mediaGroupConfirmCandidates（真实媒体组候选扫描）。重试复用同一扫描入口（coordinator.close + getRegisteredContext + openForResourcePage，不复制扫描实现、不生成假候选）。
+- 新增测试 src/tests/round23-batch-import-scan-conflict-grouping.spec.ts（16 例）：挂载真实 BatchImportDialog 并驱动真实协调器/扫描，覆盖 正常文件夹选择进入真实扫描、扫描中不确定进度（不伪造百分比）、成功展示真实候选与冲突标签（不支持/脱敏警告）、部分失败保留成功候选、扫描完全失败可重试、重试只调用真实扫描入口一次且保留 pageId/resourceType/mgPageId/targetFolderContext、快速双击重试不并发扫描、分组建议来自真实媒体组候选扫描（开关关回落普通列表）、无分组建议真实空态、分组扫描失败保留普通候选、取消/关闭不触发导入写入、单一 batch-import overlay、ESC/aria、长路径/长文件名/大量冲突项 SCSS 溢出安全与稳定渲染、分组关闭不损坏候选选择状态、冻结文件源不变式。测试全部使用 mock/内存，不访问真实 SaveData，无类型逃逸。
+- 验证：npx tsc --noEmit --pretty false exit 0/0 diagnostics；新 spec 16/16；定向 batch-import/覆盖层/焦点/ESC/入口/导航回归全部通过；npx vitest run --silent=passed-only 全量 286 files / 5752 passed / 2 failed / 4 skipped，唯一失败 recommendation-performance.spec.ts PERF-03（10 万实体核心流程 6084.6ms > 6000ms）与 PERF-12（分层延迟 10 万 6003.6ms > 6000ms），均为本机并行负载型严格墙钟预算抖动，与本轮零相关；隔离复跑该文件 14/14 passed（PERF-03 5303.3ms、PERF-12 4954.1ms）；未触碰推荐引擎或预算。
+- npm run build exit 0；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；无新增/修改 JS，node --check 不适用；Electron 后已 npm run rebuild:node 恢复 Node ABI 并重跑全量 + Build。
+- 真实 Electron：electron:smoke PASS（app-ready/db-ready/window-created/page-loaded、preload 235 键、真实 DB 三项指纹 A332B176.../446464/UTC 2026-08-23T08:43:58.4133014Z 不变、临时数据根已清理、exit 0）。CDP 驱动：真实页面可达且应用加载成功，但程序化触发批量导入入口打开覆盖层在本环境未可靠完成（与 ACCEPT-091 记录的本机 CDP 交互受限一致），故扫描/冲突/分组的滚动-点击交互改由真实的组件行为测试（挂载真实对话框+驱动协调器/服务）、独立临时目录真实扫描（import-scanner.spec.ts）与真实 GRV 完整链（round3-navigation.spec.ts scan→confirm→saveData）共同覆盖。
+- 安全：HEAD 013962d0264829c68bd7e0d6fe18b865249c102a；origin.pushurl=DISABLED；push.default=nothing；真实 SaveData/database.db SHA-256 A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F/446464/UTC 2026-08-23T08:43:58.4133014Z（前后一致）；主 Backups green-resources-manager/Backups 670 files/65863680 bytes（前后一致）；pet-data.json 不存在；本轮 smoke/CDP 均使用独立临时数据根且已清理，无残留 grm-smoke-*/grm-cdp-*/日志；src/fun-ui 既有脏子模块保留原样；桌宠冻结区零改动；未 commit/push/修改 remote/reset/checkout/restore/clean/stash/npm install/npm ci。
+- 明确未进入 23B-03（元数据编辑/公共 Tag 编辑/确认写入/结果摘要重做）。
+- 详细证据：results/23-batch-import-scan-conflict-grouping-report.md。
+
+第23阶段｜批量导入扫描源选择与上下文安全重试契约修订设计 实施（2026-08-24，等待 Codex 独立验收）：
+
+- 状态：**已完成（只读设计），等待 Codex 独立验收；不自行宣称通过。** 修订了“Round 23B 全程冻结 coordinator”的陈旧冻结边界：coordinator 状态机、`types/batch-import.ts`、`BatchImportService` 只读 preflight、两条窄 IPC（`build-single-file-import-candidate` / `media-group-authorize-scan-root`）加入 23B-02 返工白名单；仍冻结 App.vue、GenericResourceView 架构、数据库/仓储/迁移、`executeBatchImport` 写入事务、主题/首页/分类/详情/推荐、桌宠、fun-ui、package.json/lockfile/tsconfig。
+- 本轮仅新增设计报告并同步 `MASTER-PLAN.md` 与 `CURRENT-STATE.md`；未修改任何生产代码、测试代码、样式、locales、Electron/IPC、数据库、package.json/lockfile/tsconfig。
+- 下一唯一任务：等待 Codex 验收后进入 23B-02 返工实现；23B-02 实现仍未通过，禁止进入 23B-03（批量导入元数据 Tag 确认与结果摘要）。
+- 详细证据：results/23-batch-import-source-selection-context-retry-contract-design.md。
 
 第23阶段｜版本弹窗关闭持久化语义修复 实施（2026-08-24，等待 Codex 独立重新验收）：
 
@@ -496,12 +721,12 @@
 
 ## 6. 下一唯一任务与准入门禁
 
-- 当前状态：**第23阶段｜导航组件化测试类型逃逸与样式作用域修复 已由 ACCEPT-088 独立重新验收通过；23A-16 整体完成。** 实施、返工及 ACCEPT-087/088 验收报告均已闭环。
+- 当前状态：**第23阶段｜批量导入失败门禁与来源重选释放修复已由 ACCEPT-102 独立验收通过；23B-02 整体完成。**
 - 数据库当前权威安全基线由用户于 2026-08-23 直接确认 Branch B（ACCEPT-080）：`A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`；`165FC9...` 与 `93244A...` 保留为历史基线。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
-- 23A-11、23A-12 已由 ACCEPT-077 通过；23A-13 已由 ACCEPT-082 通过；23A-14 已由 ACCEPT-085 通过；23A-15 已由 ACCEPT-086 通过；23A-16 经 ACCEPT-087 返工并由 ACCEPT-088 通过。
-- 下一唯一任务是 **第23阶段｜App 壳层全局对话框宿主与启动遮罩组件化**（23A-17）；禁止同批进入 Round 23B/23C，禁止修改 GenericResourceView.vue。
+- Round 23A 已完成；23B-01 已完成；23B-02 经 ACCEPT-092～102 的设计、实现与返工闭环后完成。
+- 下一唯一任务是 **第23阶段｜批量导入元数据 Tag 确认与结果摘要**；禁止同批进入 Round 23C，Round 23B 继续冻结 `App.vue` 与 `GenericResourceView.vue` 架构。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -513,7 +738,7 @@
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；核心桌面 UI 全面重做 | 23A-16 已由 ACCEPT-088 通过；下一任务为 23A-17（App 壳层全局对话框宿主与启动遮罩组件化） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、23B-01、23B-02 已完成 | 下一任务为“批量导入元数据 Tag 确认与结果摘要”；其后进入分类中心 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |

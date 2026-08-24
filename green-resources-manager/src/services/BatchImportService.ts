@@ -40,6 +40,11 @@ export interface ResourceClassDescriptor {
   resourceTypeValue: string // resourceType 字段值，如 'game'、'software'
 }
 
+/** 最小既有资源路径读取类型：resourcePath 直接为字符串，或带 value 的引用形态（如 ResourceField/引用对象）。 */
+export interface ExistingResourcePathLike {
+  resourcePath?: string | { value?: string } | null
+}
+
 export interface BatchImportDependencies {
   /** 资源类型 → ResourceClass 配置映射 */
   resourceClassMap: Record<string, ResourceClassDescriptor>
@@ -47,7 +52,7 @@ export interface BatchImportDependencies {
    * 获取当前已加载的资源项列表（动态 getter，始终读取最新 Ref）。
    * 修正 Issue 1: 不再捕获一次性 items.value。
    */
-  getExistingItems: () => any[]
+  getExistingItems: () => ExistingResourcePathLike[]
   /** 创建 StorageBinding 的函数（注入 Electron API 调用） */
   createStorageBinding: (filePath: string) => Promise<{
     success: boolean
@@ -113,15 +118,17 @@ export function normalizeTags(rawTags: string[]): string[] {
  * 从已有资源列表中提取规范化路径集合。
  * 通过 getter 动态读取，始终获取当前最新的 items。
  */
-export function buildExistingPathSet(getExistingItems: () => any[]): Set<string> {
+export function buildExistingPathSet(getExistingItems: () => ExistingResourcePathLike[]): Set<string> {
   const set = new Set<string>()
   const existingItems = getExistingItems()
   for (const item of existingItems) {
     try {
-      const rp = item.resourcePath
-      const raw = rp?.value ?? rp
-      if (typeof raw === 'string' && raw.trim() !== '') {
-        set.add(normalizePathForComparison(raw))
+      const rp = item?.resourcePath
+      if (typeof rp === 'string') {
+        if (rp.trim() !== '') set.add(normalizePathForComparison(rp))
+      } else if (rp && typeof rp === 'object' && 'value' in rp) {
+        const v = rp.value
+        if (typeof v === 'string' && v.trim() !== '') set.add(normalizePathForComparison(v))
       }
     } catch {
       // 跳过无法读取路径的资源
@@ -446,4 +453,91 @@ export function getScanStrategy(
   }
 
   return { strategy: 'all-files', extensions }
+}
+
+// ============================================================================
+// 23B-02 — 候选分类与冲突预检测（只读；不改变 executeBatchImport 写入/回滚语义）
+// ============================================================================
+
+/** 单候选分类结果码。 */
+export type ImportCandidateClassificationCode =
+  | 'importable'
+  | 'type_mismatch'
+  | 'unresolved'
+
+export interface ImportCandidateClassification {
+  code: ImportCandidateClassificationCode
+  message: string
+}
+
+/**
+ * 基于真实 ResourceClass 的 acceptedExtensions 分类单个导入候选。
+ * - 扩展名不匹配 → type_mismatch；
+ * - 文件但无法唯一判定资源类型（且策略非通配） → unresolved；
+ * - 其余 → importable。
+ */
+export function classifyImportCandidate(
+  candidate: ImportCandidate,
+  descriptor: ResourceClassDescriptor | undefined,
+): ImportCandidateClassification {
+  const accepted: string[] = (descriptor?.resourceClass?.acceptedExtensions as string[]) || []
+  const extOk =
+    candidate.kind === 'folder'
+      ? accepted.includes('<folder>')
+      : accepted.includes('*') ||
+        accepted.some((e: string) => e.toLowerCase() === candidate.extension.toLowerCase())
+  if (!extOk) {
+    return { code: 'type_mismatch', message: '文件类型与当前页面类型不匹配' }
+  }
+  if (candidate.kind === 'file' && !candidate.suggestedResourceType && !accepted.includes('*')) {
+    return { code: 'unresolved', message: '无法唯一判定该文件的资源类型' }
+  }
+  return { code: 'importable', message: '可导入' }
+}
+
+/** 冲突信息码（含重复）。 */
+export type ImportConflictCode =
+  | 'importable'
+  | 'type_mismatch'
+  | 'unresolved'
+  | 'duplicateInDB'
+  | 'duplicateInBatch'
+
+export interface ImportConflictInfo {
+  absolutePath: string
+  code: ImportConflictCode
+  message: string
+}
+
+/**
+ * 只读预检测：对整批候选做分类 + 数据库重复 + 批次内重复判定。
+ * 不访问真实 SaveData（existingItems 由调用方注入；缺省则只做分类与批次内重复）。
+ */
+export function preflightImportConflicts(
+  candidates: ImportCandidate[],
+  descriptor: ResourceClassDescriptor | undefined,
+  getExistingItems?: () => ExistingResourcePathLike[],
+): ImportConflictInfo[] {
+  const existing = getExistingItems ? buildExistingPathSet(getExistingItems) : new Set<string>()
+  const seen = new Set<string>()
+  const out: ImportConflictInfo[] = []
+  for (const c of candidates || []) {
+    const cls = classifyImportCandidate(c, descriptor)
+    if (cls.code !== 'importable') {
+      out.push({ absolutePath: c.absolutePath, code: cls.code, message: cls.message })
+      continue
+    }
+    const np = normalizePathForComparison(c.absolutePath)
+    if (existing.has(np)) {
+      out.push({ absolutePath: c.absolutePath, code: 'duplicateInDB', message: '已存在于数据库中' })
+      continue
+    }
+    if (seen.has(np)) {
+      out.push({ absolutePath: c.absolutePath, code: 'duplicateInBatch', message: '批次内重复' })
+      continue
+    }
+    seen.add(np)
+    out.push({ absolutePath: c.absolutePath, code: 'importable', message: '可导入' })
+  }
+  return out
 }

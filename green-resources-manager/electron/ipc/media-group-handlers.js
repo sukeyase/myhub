@@ -12,6 +12,32 @@ const { validateSenderFrame } = require('../utils/validate-sender-frame')
 const { secureHandle } = require('../utils/ipc-gate')
 const { canonicalResourceIdentity, identityToTableName } = require('../database/resource-identity')
 const { RESOURCE_TABLES } = require('../database/resource-table-map')
+const sourceToken = require('../services/import-source-token')
+const draftSession = require('../services/import-draft-session')
+
+// 生产接线（一次性）：source 过期 → 级联迁移其子 draft 到 expired tombstone。
+// 避免 source-token 与 draft-session 循环依赖；注册一次即可。
+let _sourceExpireWired = false
+function wireSourceExpireToDraft() {
+  if (_sourceExpireWired) return
+  _sourceExpireWired = true
+  sourceToken.setOnSourceExpire((tokenId) => draftSession.expireBySource(tokenId))
+}
+
+// 同步文件级 TOCTOU 复核（beginCommit 之后、事务之前；失败需走 CAS 收尾）。
+function syncRecheckFiles(preparedVerif, sessionRootRealPath) {
+  for (const v of preparedVerif) {
+    let realSync
+    try { realSync = fs.realpathSync(v.absolutePath) } catch (_) { return { ok: false, code: 'FILE_CHANGED' } }
+    if (scanner.normalizePathForComparison(realSync) !== v.normalizedRealPath) return { ok: false, code: 'FILE_CHANGED' }
+    if (!scanner.isPathInsideRoot(sessionRootRealPath, realSync)) return { ok: false, code: 'PATH_OUTSIDE_ROOT' }
+    let statSync
+    try { statSync = fs.statSync(realSync) } catch (_) { return { ok: false, code: 'FILE_CHANGED' } }
+    if (!statSync.isFile()) return { ok: false, code: 'FILE_CHANGED' }
+    if (statSync.size !== v.fingerprint.size || statSync.mtimeMs !== v.fingerprint.mtimeMs) return { ok: false, code: 'FILE_CHANGED' }
+  }
+  return { ok: true }
+}
 
 // StorageBinding service — injectable for tests. Production default creates
 // the service with the same dependencies as storage-binding-handlers.
@@ -52,8 +78,15 @@ const PUBLIC_ERROR_CODES = new Set([
   'FILE_CHANGED','PATH_OUTSIDE_ROOT','ROOT_TOKEN_EXPIRED',
   'STORAGE_ENUMERATION_FAILED','GROUP_TOO_SMALL','MAIN_COUNT_INVALID',
   'DATABASE_BUSY','DATABASE_ERROR',
+  'INVALID_PAGE_ID','INVALID_PAGE_RESOURCE_TYPE','PAGE_RESOURCE_POLICY_MISMATCH',
+  'SOURCE_TOKEN_NOT_FOUND','SOURCE_TOKEN_EXPIRED','SOURCE_TOKEN_REVOKED',
+  'SOURCE_TOKEN_KIND_MISMATCH','SOURCE_TOKEN_CAPACITY_EXCEEDED',
+  'GROUPING_NOT_SUPPORTED_FOR_PAGE','AMBIGUOUS_RESOURCE_PATH','MAIN_NOT_IMPORTED',
+  'DRAFT_SESSION_NOT_FOUND','DRAFT_SESSION_REVOKED','DRAFT_SESSION_EXPIRED',
+  'DRAFT_SESSION_CONSUMED','DRAFT_SESSION_FAILED','DRAFT_SESSION_COMMITTING',
+  'DRAFT_SESSION_ATTEMPT_STALE','DRAFT_SESSION_CAPACITY_EXCEEDED',
 ])
-const MSG = { INVALID_INPUT:'缺少必填参数或参数不合法',UNAUTHORIZED:'未授权的调用来源',INVALID_RESOURCE_TYPE:'不支持的资源类型',INVALID_ROLE:'无效的成员角色',GROUP_NOT_FOUND:'媒体组不存在',MEMBER_NOT_FOUND:'组成员不存在',MAIN_ALREADY_EXISTS:'该组已有主资源',MAIN_REQUIRED:'该组缺少主资源',MAIN_CANNOT_BE_REMOVED:'不能直接移除主资源',ROLE_TYPE_INCOMPATIBLE:'该角色不适用于此资源类型',RESOURCE_ALREADY_GROUPED:'该资源已属于其他媒体组',RESOURCE_NOT_FOUND:'资源不存在',RESOURCE_TYPE_MISMATCH:'资源类型与目标数据不一致',VERSION_CONFLICT:'媒体组已被其他窗口修改，请刷新后重试',CANNOT_SPLIT_SINGLE_MEMBER:'只有1个成员的组无法拆分',SESSION_NOT_FOUND:'扫描会话不存在或已过期',CANDIDATE_VALIDATION_FAILED:'候选组验证失败',FILE_CHANGED:'文件已被修改或删除',PATH_OUTSIDE_ROOT:'路径不在扫描根目录内',ROOT_TOKEN_EXPIRED:'目录授权已过期',STORAGE_ENUMERATION_FAILED:'存储枚举失败',GROUP_TOO_SMALL:'候选组至少需要2个成员',MAIN_COUNT_INVALID:'每组恰好需要一个主资源',DATABASE_BUSY:'数据库忙，请稍后重试',DATABASE_ERROR:'操作失败，请稍后重试' }
+const MSG = { INVALID_INPUT:'缺少必填参数或参数不合法',UNAUTHORIZED:'未授权的调用来源',INVALID_RESOURCE_TYPE:'不支持的资源类型',INVALID_ROLE:'无效的成员角色',GROUP_NOT_FOUND:'媒体组不存在',MEMBER_NOT_FOUND:'组成员不存在',MAIN_ALREADY_EXISTS:'该组已有主资源',MAIN_REQUIRED:'该组缺少主资源',MAIN_CANNOT_BE_REMOVED:'不能直接移除主资源',ROLE_TYPE_INCOMPATIBLE:'该角色不适用于此资源类型',RESOURCE_ALREADY_GROUPED:'该资源已属于其他媒体组',RESOURCE_NOT_FOUND:'资源不存在',RESOURCE_TYPE_MISMATCH:'资源类型与目标数据不一致',VERSION_CONFLICT:'媒体组已被其他窗口修改，请刷新后重试',CANNOT_SPLIT_SINGLE_MEMBER:'只有1个成员的组无法拆分',SESSION_NOT_FOUND:'扫描会话不存在或已过期',CANDIDATE_VALIDATION_FAILED:'候选组验证失败',FILE_CHANGED:'文件已被修改或删除',PATH_OUTSIDE_ROOT:'路径不在扫描根目录内',ROOT_TOKEN_EXPIRED:'目录授权已过期',STORAGE_ENUMERATION_FAILED:'存储枚举失败',GROUP_TOO_SMALL:'候选组至少需要2个成员',MAIN_COUNT_INVALID:'每组恰好需要一个主资源',DATABASE_BUSY:'数据库忙，请稍后重试',DATABASE_ERROR:'操作失败，请稍后重试',INVALID_PAGE_ID:'不支持的页面',INVALID_PAGE_RESOURCE_TYPE:'不支持的资源类型',PAGE_RESOURCE_POLICY_MISMATCH:'页面与资源类型不匹配',SOURCE_TOKEN_NOT_FOUND:'导入来源不存在',SOURCE_TOKEN_EXPIRED:'导入来源已过期，请重新选择',SOURCE_TOKEN_REVOKED:'导入来源已取消',SOURCE_TOKEN_KIND_MISMATCH:'来源类型不匹配',SOURCE_TOKEN_CAPACITY_EXCEEDED:'当前打开的导入流程过多，请关闭其他导入流程后重试',GROUPING_NOT_SUPPORTED_FOR_PAGE:'该页面不支持资源分组',AMBIGUOUS_RESOURCE_PATH:'同一路径存在多个资源，无法确定引用',MAIN_NOT_IMPORTED:'主资源尚未导入',DRAFT_SESSION_NOT_FOUND:'会话不存在，请重新开始导入',DRAFT_SESSION_REVOKED:'导入已取消，请重新开始',DRAFT_SESSION_EXPIRED:'会话已过期，请重新扫描',DRAFT_SESSION_CONSUMED:'已导入完成，不能重复提交',DRAFT_SESSION_FAILED:'上次导入失败，请重新开始',DRAFT_SESSION_COMMITTING:'正在提交，请稍候',DRAFT_SESSION_ATTEMPT_STALE:'导入已更新，请重新确认',DRAFT_SESSION_CAPACITY_EXCEEDED:'当前导入会话过多，请关闭其他导入流程后重试' }
 
 function unauthorized() { return { ok: false, code: 'UNAUTHORIZED', message: MSG.UNAUTHORIZED } }
 function fail(code) { const c = PUBLIC_ERROR_CODES.has(code) ? code : 'DATABASE_ERROR'; return { ok: false, code: c, message: MSG[c] } }
@@ -102,8 +135,196 @@ function doBroadcast(ct, pageId, groupId, aids, sourceOpId) {
   ++broadcastSeq
   broadcast({ changeType: ct, pageId: pageId || '', groupId: groupId || undefined, affectedGroupIds: (aids && aids.length <= 200) ? aids : [], invalidateScope: (aids && aids.length > 200) ? 'page' : 'groups', sourceOpId, seq: broadcastSeq })
 }
+/** 记录内部一致性错误（脱敏；不泄露 token/路径/堆栈）。 */
+function logInternalConsistencyError(where, token, code) {
+  // 仅记录脱敏信息：位置 + 稳定错误码；不记录原始 token 或路径。
+  console.warn('[media-group] internal consistency', typeof where === 'string' ? where : 'unknown', typeof code === 'string' ? code : '')
+}
+
+// ============================================================================
+// 23B-02 — 受信批量导入分组确认：纯形状 / 权威 session 校验 / 受信准备
+// ============================================================================
+
+/**
+ * 纯 renderer 输入形状校验（不触碰 session，不校验归属/角色兼容）。
+ * 只校验：confirmed 非空、groupCandidateId/candidateId/role 字面量与长度、
+ * 组内不重复、跨组 candidateId 不重复、displayName 长度。
+ */
+function validateConfirmInputShape(confirmed) {
+  if (!Array.isArray(confirmed) || confirmed.length === 0 || confirmed.length > 100) {
+    return { ok: false, code: 'INVALID_INPUT' }
+  }
+  const gidSet = new Set()
+  for (const cg of confirmed) {
+    if (typeof cg.groupCandidateId !== 'string' || !cg.groupCandidateId || cg.groupCandidateId.length > 128) return { ok: false, code: 'INVALID_INPUT' }
+    if (gidSet.has(cg.groupCandidateId)) return { ok: false, code: 'INVALID_INPUT' }
+    gidSet.add(cg.groupCandidateId)
+    if (!Array.isArray(cg.members) || cg.members.length === 0 || cg.members.length > 200) return { ok: false, code: 'INVALID_INPUT' }
+    if (cg.displayName !== undefined && (typeof cg.displayName !== 'string' || cg.displayName.length > 256)) return { ok: false, code: 'INVALID_INPUT' }
+    const cidInGroup = new Set()
+    for (const m of cg.members) {
+      if (typeof m.candidateId !== 'string' || !m.candidateId || m.candidateId.length > 128) return { ok: false, code: 'INVALID_INPUT' }
+      if (cidInGroup.has(m.candidateId)) return { ok: false, code: 'INVALID_INPUT' }
+      cidInGroup.add(m.candidateId)
+      if (typeof m.role !== 'string' || !m.role || m.role.length > 64) return { ok: false, code: 'INVALID_INPUT' }
+    }
+  }
+  const cidAcross = new Map()
+  for (const cg of confirmed) {
+    for (const m of cg.members) {
+      if (cidAcross.has(m.candidateId)) {
+        return { ok: false, code: 'CANDIDATE_VALIDATION_FAILED', failures: [{ candidateId: m.candidateId, code: 'RESOURCE_ALREADY_GROUPED' }] }
+      }
+      cidAcross.set(m.candidateId, cg.groupCandidateId)
+    }
+  }
+  return { ok: true }
+}
+
+/**
+ * 基于权威 session 的成员/角色校验（必须有 session 参数）。
+ * 只用 intM.detectedResourceType 判定角色兼容；不使用扫描快照 alreadyGrouped/existingReference/alreadyImported。
+ */
+function validateConfirmAgainstSession(session, confirmed) {
+  const failures = []
+  const resolved = []
+  for (const cg of confirmed) {
+    const intGroup = session.internalGroups.find(g => g.groupCandidateId === cg.groupCandidateId)
+    if (!intGroup) { for (const m of cg.members) failures.push({ candidateId: m.candidateId, code: 'SESSION_NOT_FOUND' }); continue }
+    const seenInGroup = new Set()
+    let mainCount = 0
+    const memberRefs = []
+    for (const m of cg.members) {
+      const intM = intGroup.members.find(x => x.candidateId === m.candidateId)
+      if (!intM) { failures.push({ candidateId: m.candidateId, code: 'CANDIDATE_VALIDATION_FAILED' }); continue }
+      if (seenInGroup.has(m.candidateId)) { failures.push({ candidateId: m.candidateId, code: 'CANDIDATE_VALIDATION_FAILED' }); continue }
+      seenInGroup.add(m.candidateId)
+      if (!repo.VALID_ROLES.has(m.role)) { failures.push({ candidateId: m.candidateId, code: 'INVALID_ROLE' }); continue }
+      const compat = repo.ROLE_IDENTITY_COMPAT[m.role]
+      if (!compat || !compat.has(intM.detectedResourceType)) { failures.push({ candidateId: m.candidateId, code: 'ROLE_TYPE_INCOMPATIBLE' }); continue }
+      if (m.role === 'main') mainCount++
+      memberRefs.push(intM)
+    }
+    if (memberRefs.length < 2) { for (const m of cg.members) failures.push({ candidateId: m.candidateId, code: 'GROUP_TOO_SMALL' }); continue }
+    if (mainCount !== 1) { for (const m of cg.members) failures.push({ candidateId: m.candidateId, code: 'MAIN_COUNT_INVALID' }); continue }
+    resolved.push({ groupCandidateId: cg.groupCandidateId, members: memberRefs })
+  }
+  if (failures.length > 0) return { ok: false, code: 'CANDIDATE_VALIDATION_FAILED', failures }
+  return { ok: true, resolved }
+}
+
+
+/**
+ * 受信准备：fresh resolution + 文件 TOCTOU + 缺失 companion StorageBinding。
+ * 事务外（零写库）；任一成员失败即返回，绝不打开写事务。
+ * @returns
+ *   { ok:true, preparedPayloads, preparedGroups, preparedVerif, createdCompanionCount, referencedExistingCount }
+ *   | { ok:false, code, failures }
+ */
+async function prepareDraftCompanionResources(session, confirmed, storageBindingService) {
+  const failures = []
+  const preparedPayloads = []
+  const preparedGroups = []
+  const preparedVerif = []
+  let createdCompanionCount = 0
+  let referencedExistingCount = 0
+
+  const memberByCandidateId = new Map()
+  for (const cg of session.internalGroups) {
+    for (const m of cg.members) {
+      memberByCandidateId.set(m.candidateId, m)
+    }
+  }
+  const immutableMembers = []
+  for (const cg of confirmed) {
+    for (const m of cg.members) {
+      const intM = memberByCandidateId.get(m.candidateId)
+      if (intM) immutableMembers.push({ candidateId: intM.candidateId, fingerprint: intM.fingerprint });
+    }
+  }
+
+  // Fresh resolution（只读当前数据库，不读扫描快照）
+  const freshByCandidate = new Map()
+  let readDb;
+  try { readDb = openDb() } catch (_) { return { ok: false, code: 'DATABASE_ERROR', failures } }
+  try {
+    const fresh = repo.resolveExistingResourcesFresh(immutableMembers, readDb)
+    for (const f of fresh) freshByCandidate.set(f.candidateId, f);
+  } catch (_) { return { ok: false, code: 'DATABASE_ERROR', failures } } finally { if (readDb && readDb.open) readDb.close() }
+
+  for (const cg of confirmed) {
+    const intGroup = session.internalGroups.find(g => g.groupCandidateId === cg.groupCandidateId)
+    if (!intGroup) { for (const m of cg.members) failures.push({ candidateId: m.candidateId, code: 'SESSION_NOT_FOUND' }); continue }
+    const indices = [];
+    for (const sm of cg.members) {
+      const m = sm;
+      const intM = intGroup.members.find(x => x.candidateId === m.candidateId);
+      if (!intM) { failures.push({ candidateId: m.candidateId, code: 'CANDIDATE_VALIDATION_FAILED' }); continue }
+      const fresh = freshByCandidate.get(intM.candidateId) || { matches: [], currentlyGrouped: false };
+      const matches = fresh.matches;
+      const currentlyGrouped = fresh.currentlyGrouped;
+      if (currentlyGrouped) { failures.push({ candidateId: m.candidateId, code: 'RESOURCE_ALREADY_GROUPED' }); continue }
+      if (matches.length > 1) { failures.push({ candidateId: m.candidateId, code: 'AMBIGUOUS_RESOURCE_PATH' }); continue }
+
+      let realPath;
+      try { realPath = await fs.promises.realpath(intM.absolutePath) } catch (_) { failures.push({ candidateId: m.candidateId, code: 'FILE_CHANGED' }); continue }
+      if (!scanner.isPathInsideRoot(session.rootRealPath, realPath)) { failures.push({ candidateId: m.candidateId, code: 'PATH_OUTSIDE_ROOT' }); continue }
+      if (scanner.normalizePathForComparison(realPath) !== intM.fingerprint.normalizedRealPath) { failures.push({ candidateId: m.candidateId, code: 'FILE_CHANGED' }); continue }
+      let stat;
+      try { stat = await fs.promises.stat(realPath) } catch (_) { failures.push({ candidateId: m.candidateId, code: 'FILE_CHANGED' }); continue }
+      if (!stat.isFile()) { failures.push({ candidateId: m.candidateId, code: 'FILE_CHANGED' }); continue }
+      if (stat.size !== intM.fingerprint.size || stat.mtimeMs !== intM.fingerprint.mtimeMs) { failures.push({ candidateId: m.candidateId, code: 'FILE_CHANGED' }); continue }
+
+      const role = m.role;
+      if (matches.length === 0) {
+        if (role === 'main') { failures.push({ candidateId: m.candidateId, code: 'MAIN_NOT_IMPORTED' }); continue }
+        // Branch A：缺失 companion → 主进程派生 identity/tableName/resourceId/路径/StorageBinding
+        let binding = null;
+        try {
+          const br = await storageBindingService.createStorageBinding(realPath);
+          if (!br.success) { failures.push({ candidateId: m.candidateId, code: 'STORAGE_ENUMERATION_FAILED' }); continue }
+          binding = br.data.binding;
+        } catch (_) { failures.push({ candidateId: m.candidateId, code: 'STORAGE_ENUMERATION_FAILED' }); continue }
+        const idx = preparedPayloads.length;
+        preparedPayloads.push({
+          resourceType: intM.detectedResourceType,
+          resourceId: crypto.randomUUID(),
+          tableName: identityToTableName(intM.detectedResourceType),
+          name: path.basename(intM.absolutePath, intM.extension), resourcePath: realPath,
+          storageBinding: binding, role, tags: [], existingReference: undefined,
+        });
+        preparedVerif.push({ candidateId: m.candidateId, absolutePath: intM.absolutePath, normalizedRealPath: intM.fingerprint.normalizedRealPath, fingerprint: Object.assign({}, intM.fingerprint), existingReference: null });
+        indices.push(idx);
+        createdCompanionCount += 1;
+      } else {
+        // matches === 1：引用当前权威资源（不重复创建）
+        const match = matches[0];
+        const compat = repo.ROLE_IDENTITY_COMPAT[role];
+        if (!compat || !compat.has(match.resourceType)) { failures.push({ candidateId: m.candidateId, code: 'ROLE_TYPE_INCOMPATIBLE' }); continue }
+        const idx = preparedPayloads.length;
+        preparedPayloads.push({
+          resourceType: match.resourceType, resourceId: match.resourceId, tableName: match.tableName,
+          name: path.basename(intM.absolutePath, intM.extension), resourcePath: realPath,
+          storageBinding: null, role, tags: [],
+          existingReference: { resourceType: match.resourceType, resourceId: match.resourceId },
+        });
+        preparedVerif.push({ candidateId: m.candidateId, absolutePath: intM.absolutePath, normalizedRealPath: intM.fingerprint.normalizedRealPath, fingerprint: Object.assign({}, intM.fingerprint), existingReference: { resourceType: match.resourceType, resourceId: match.resourceId } });
+        indices.push(idx);
+        referencedExistingCount += 1;
+      }
+    }
+    if (indices.length >= 2) {
+      preparedGroups.push({ groupId: undefined, displayName: cg.displayName || intGroup.displayName, canonicalGroupKey: intGroup.canonicalGroupKey, memberPayloadIndices: indices });
+    }
+  }
+
+  if (failures.length > 0) return { ok: false, code: 'CANDIDATE_VALIDATION_FAILED', failures }
+  if (preparedGroups.length === 0) return { ok: false, code: 'GROUP_TOO_SMALL', failures }
+  return { ok: true, preparedPayloads, preparedGroups, preparedVerif, createdCompanionCount, referencedExistingCount };
+}
 
 function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
+  wireSourceExpireToDraft()
   // 1. media-group-create
   secureHandle(ipcMain, 'media-group-create', async (event, input) => {
     if (!validateSenderFrame(event)) return unauthorized()
@@ -387,18 +608,133 @@ function registerMediaGroupIpcHandlers(ipcMain, lifecycleCallbacks) {
     finally { if (db&&db.open) db.close() }
   })
 
+  // =========================================================================
+  // 23B-02 — 受信批量导入分组：从源铸 draft + 草稿提交（只信 opaque token）
+  // =========================================================================
+
+  // media-group-start-draft-scan-from-import-source
+  secureHandle(ipcMain, 'media-group-start-draft-scan-from-import-source', async (event, input) => {
+    if (!validateSenderFrame(event)) return unauthorized()
+    if (!isPlainObject(input) || !str(input.sourceToken)) return fail('INVALID_INPUT')
+    if (Object.keys(input).some(k => k !== 'sourceToken')) return fail('INVALID_INPUT')
+    const senderId = event.sender.id;
+    const alive = sourceToken.assertSourceAlive(input.sourceToken, senderId);
+    if (!alive.ok) return fail(alive.code === 'SOURCE_TOKEN_EXPIRED' ? 'DRAFT_SESSION_EXPIRED' : (alive.code === 'SOURCE_TOKEN_REVOKED' ? 'DRAFT_SESSION_REVOKED' : 'DRAFT_SESSION_NOT_FOUND'));
+    const src = alive.source;
+    // 分组仅适用于 folder + Video 主资源（单文件/disabling 页面/文件夹资源禁用）
+    if (src.kind !== 'folder' || src.canonicalPageResourceType !== 'Video') {
+      return fail('GROUPING_NOT_SUPPORTED_FOR_PAGE');
+    }
+    let scanDb; try { scanDb = openDb() } catch (err) { return mapPublicError(err) }
+    let scanResult;
+    try { scanResult = scanner.scanDirectory(src.realPath, scanDb) } catch (err) { return mapPublicError(err) } finally { if (scanDb && scanDb.open) scanDb.close() }
+    const created = draftSession.createDraftSession({ webContentsId: senderId }, src.tokenId, src.canonicalPageId, src.canonicalPageResourceType, src.policySnapshot, src.realPath, scanResult.groups);
+    if (!created.ok) return fail(created.code);
+    const rendererGroups = scanResult.groups.map(g => scanner.toRendererCandidate(g));
+    const sess = draftSession.getSession(created.draftSessionToken);
+    return { ok: true, data: { draftSessionToken: created.draftSessionToken, groups: rendererGroups, sourceOpId: sess ? sess.sourceOpId : null } };
+  })
+
+  // media-group-revoke-draft —— 普通 Close/ESC/遮罩：只撤销当前 draft（sender 约束），
+  // 不影响同 sender 其他 draft、不级联同 source 其他 draft。
+  secureHandle(ipcMain, 'media-group-revoke-draft', async (event, input) => {
+    if (!validateSenderFrame(event)) return unauthorized()
+    if (!isPlainObject(input) || !str(input.draftSessionToken)) return fail('INVALID_INPUT')
+    if (Object.keys(input).some(k => k !== 'draftSessionToken')) return fail('INVALID_INPUT')
+    const senderId = event.sender.id
+    const r = draftSession.revokeDraftSession(input.draftSessionToken, senderId)
+    if (!r.ok) return fail(r.code)
+    return { ok: true, state: r.state }
+  })
+
+  // media-group-commit-draft
+  secureHandle(ipcMain, 'media-group-commit-draft', async (event, input) => {
+    if (!validateSenderFrame(event)) return unauthorized()
+    if (!isPlainObject(input) || !str(input.draftSessionToken) || !Array.isArray(input.confirmed) || !input.confirmed.length) return fail('INVALID_INPUT')
+    const shape = validateConfirmInputShape(input.confirmed);
+    if (!shape.ok) return { ok: false, code: shape.code, failures: shape.failures || [] };
+    try { rejectForbidden(input, 'input') } catch (_) { return fail('INVALID_INPUT') }
+    const senderId = event.sender.id;
+    const insp = draftSession.inspectActiveSession(input.draftSessionToken, senderId);
+    if (!insp.ok) return fail(insp.code);
+    const session = insp.session;
+    const expectedRevision = insp.revision;
+    const vs = validateConfirmAgainstSession(session, input.confirmed);
+    if (!vs.ok) return { ok: false, code: vs.code, failures: vs.failures || [] };
+    const begin = draftSession.beginCommit(input.draftSessionToken, senderId, expectedRevision);
+    if (!begin.ok) return fail(begin.code);
+    const commitAttemptId = begin.commitAttemptId;
+
+    // 异步受信准备（fresh resolution + TOCTOU + StorageBinding；零写库）
+    const prep = await prepareDraftCompanionResources(session, input.confirmed, getStorageBindingService());
+    if (!prep.ok) {
+      const failed = draftSession.finishCommitFailed(input.draftSessionToken, commitAttemptId);
+      if (failed.ok) return { ok: false, code: prep.code, failures: prep.failures || [] };
+      return { ok: false, code: failed.code, failures: prep.failures || [] };
+    }
+
+    // 事务前再授权（同步，无 await）
+    const auth = draftSession.assertCommitStillAuthorized(input.draftSessionToken, commitAttemptId, senderId, sourceToken);
+    if (!auth.ok) return fail(auth.code);
+
+    // 同步文件级 TOCTOU 复核（无 await）；失败统一走 finishCommitFailed CAS 收尾
+    const recheck = syncRecheckFiles(prep.preparedVerif, session.rootRealPath);
+    if (!recheck.ok) {
+      const failed = draftSession.finishCommitFailed(input.draftSessionToken, commitAttemptId);
+      if (failed.ok) return { ok: false, code: recheck.code };
+      return { ok: false, code: failed.code };
+    }
+
+    // openDb + 同步事务段（无 await）
+    let db;
+    try { db = openDb() } catch (e) {
+      const failed = draftSession.finishCommitFailed(input.draftSessionToken, commitAttemptId);
+      return failed.ok ? mapPublicError(e) : { ok: false, code: failed.code };
+    }
+    try {
+      const apply = db.transaction(() => repo.commitPreparedDraftImportAndGroupsTx(db, prep.preparedPayloads, prep.preparedGroups, prep.preparedVerif, auth.session.canonicalPageId));
+      const createdGroupIds = apply.immediate();
+      if (db && db.open) db.close();
+      const finished = draftSession.finishCommitConsumed(input.draftSessionToken, commitAttemptId);
+      if (!finished.ok) {
+        logInternalConsistencyError('finishCommitConsumed', input.draftSessionToken, finished.code);
+        return { ok: false, code: 'DATABASE_ERROR' };
+      }
+      doBroadcast('candidates-confirmed', auth.session.canonicalPageId, undefined, createdGroupIds, auth.session.sourceOpId);
+      return { ok: true, data: { createdGroupIds, createdCompanionCount: prep.createdCompanionCount, referencedExistingCount: prep.referencedExistingCount, skippedMembers: [], failedMembers: [] } };
+    } catch (err) {
+      try { if (db && db.open) db.close() } catch (_) {}
+      const failed = draftSession.finishCommitFailed(input.draftSessionToken, commitAttemptId);
+      return failed.ok ? mapPublicError(err) : { ok: false, code: failed.code };
+    }
+  })
   // Destroyed cleanup
   if (lifecycleCallbacks) {
     if (lifecycleCallbacks.onWebContentsCreated) {
       lifecycleCallbacks.onWebContentsCreated((wc) => {
         const wcId = wc.id
-        wc.on('destroyed', () => { rootToken.deleteTokensByWebContentsId(wcId); scanner.deleteSessionsByWebContentsId(wcId) })
+        wc.on('destroyed', () => {
+          rootToken.deleteTokensByWebContentsId(wcId)
+          scanner.deleteSessionsByWebContentsId(wcId)
+          sourceToken.deleteBySender(wcId)
+          draftSession.deleteBySender(wcId)
+        })
       })
     }
     if (lifecycleCallbacks.onWebContentsDestroyed) {
-      lifecycleCallbacks.onWebContentsDestroyed((wcId) => { rootToken.deleteTokensByWebContentsId(wcId); scanner.deleteSessionsByWebContentsId(wcId) })
+      lifecycleCallbacks.onWebContentsDestroyed((wcId) => {
+        rootToken.deleteTokensByWebContentsId(wcId)
+        scanner.deleteSessionsByWebContentsId(wcId)
+        sourceToken.deleteBySender(wcId)
+        draftSession.deleteBySender(wcId)
+      })
     }
   }
 }
 
-module.exports = { registerMediaGroupIpcHandlers, setGetAllWindows, __setDbFactory, __resetDbFactory, __setStorageBindingService }
+module.exports = {
+  registerMediaGroupIpcHandlers, setGetAllWindows,
+  __setDbFactory, __resetDbFactory, __setStorageBindingService,
+  validateConfirmInputShape, validateConfirmAgainstSession, prepareDraftCompanionResources,
+  syncRecheckFiles, wireSourceExpireToDraft,
+}

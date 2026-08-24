@@ -49,6 +49,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   searchMatchingFiles: (rootDir, extensions) => ipcRenderer.invoke('search-matching-files', rootDir, extensions),
   // 异步导入候选扫描器（第6阶段�?
   scanImportCandidates: (options) => ipcRenderer.invoke('scan-import-candidates', options),
+  // 受信批量导入源（23B-02）：只回传 opaque token，不回传路径
+  importSelectFolderSource: (input) => ipcRenderer.invoke('import-select-folder-source', input),
+  importSelectFileSource: (input) => ipcRenderer.invoke('import-select-file-source', input),
+  importSourceRelease: (input) => ipcRenderer.invoke('import-source-release', input),
+  importScanFolderSource: (input) => ipcRenderer.invoke('import-scan-folder-source', input),
+  importBuildFileCandidate: (input) => ipcRenderer.invoke('import-build-file-candidate', input),
   
   // Disguise image support
   readDisguiseImages: () => ipcRenderer.invoke('read-disguise-images'),
@@ -373,6 +379,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 		mediaGroupSelectScanRoot: () => ipcRenderer.invoke('media-group-select-scan-root'),
 		mediaGroupStartScan: (input) => ipcRenderer.invoke('media-group-start-scan', input),
 		mediaGroupConfirmCandidates: (input) => ipcRenderer.invoke('media-group-confirm-candidates', input),
+		mediaGroupStartDraftScanFromImportSource: (input) => ipcRenderer.invoke('media-group-start-draft-scan-from-import-source', input),
+		mediaGroupCommitDraft: (input) => ipcRenderer.invoke('media-group-commit-draft', input),
+		mediaGroupRevokeDraft: (input) => ipcRenderer.invoke('media-group-revoke-draft', input),
 		mediaGroupGetByResource: (input) => ipcRenderer.invoke('media-group-get-by-resource', input),
 		onMediaGroupsChanged: (callback) => {
 			const fn = (_event, data) => callback(data)
