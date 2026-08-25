@@ -19,6 +19,7 @@ function systemCat(id: string, name: string, sortOrder: number, overrides: Parti
   return {
     id, kind: 'system', displayName: name, icon: '🎯', color: '', description: '',
     allowedResourceTypes: [], sortOrder, isHidden: false, version: 1,
+    parentId: null,
     createdAt: 't', updatedAt: 't', ...overrides,
   }
 }

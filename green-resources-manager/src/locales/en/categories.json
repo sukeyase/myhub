@@ -137,6 +137,9 @@
     "VERSION_CONFLICT": "Category was modified in another window, please refresh and retry",
     "RESOURCE_TYPE_NOT_ALLOWED": "This category does not allow this resource type",
     "CATEGORY_MEMBERS_TYPE_CONFLICT": "Some members conflict with the new type restriction; remove them first",
+    "CATEGORY_INVALID_PARENT": "Target parent category does not exist or cannot be a parent",
+    "CATEGORY_PARENT_CYCLE": "A category cannot be moved into itself or one of its subcategories",
+    "CATEGORY_PARENT_DEPTH_EXCEEDED": "Maximum category hierarchy depth (3 levels) exceeded",
     "DATABASE_BUSY": "Database is busy, please retry later",
     "DATABASE_ERROR": "Category operation failed, please retry later",
     "fallback": "Operation failed, please retry later"

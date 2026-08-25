@@ -20,7 +20,7 @@ function systemCat(id: string, name: string, sortOrder: number): CategoryRecord 
   return {
     id, kind: 'system', displayName: name, icon: 'icon:game', color: '', description: '',
     allowedResourceTypes: ['games'], sortOrder, isHidden: false, version: 1,
-    createdAt: 't', updatedAt: 't',
+    parentId: null, createdAt: 't', updatedAt: 't',
   }
 }
 
@@ -33,6 +33,7 @@ function makeApi() {
       id: CUSTOM_ID, kind: 'custom', displayName: String(input.displayName), icon: String(input.icon || ''),
       color: String(input.color || ''), description: String(input.description || ''),
       allowedResourceTypes: Array.isArray(input.allowedResourceTypes) ? input.allowedResourceTypes : [],
+      parentId: null,
       sortOrder: createdRows.length + 11, isHidden: false, version: 1, createdAt: 't', updatedAt: 't',
     }
     createdRows.push(cat)

@@ -279,8 +279,8 @@ describe('categoryUpdate 收窄冲突 (T-R4)', () => {
     expect(r.code).toBe('CUSTOM_ONLY_OPERATION')
   })
 
-  it('两个新错误码进入 PUBLIC_ERROR_CODES（合计 15 个），文案固定', () => {
-    expect(repo.PUBLIC_ERROR_CODES.size).toBe(15)
+  it('既有新错误码进入 PUBLIC_ERROR_CODES（Round 23C 批 1 起合计 18 个），文案固定', () => {
+    expect(repo.PUBLIC_ERROR_CODES.size).toBe(18)
     expect(repo.PUBLIC_ERROR_CODES.has('RESOURCE_TYPE_NOT_ALLOWED')).toBe(true)
     expect(repo.PUBLIC_ERROR_CODES.has('CATEGORY_MEMBERS_TYPE_CONFLICT')).toBe(true)
     expect(repo.PUBLIC_MESSAGES.RESOURCE_TYPE_NOT_ALLOWED).toBe('该分类不允许此资源类型')

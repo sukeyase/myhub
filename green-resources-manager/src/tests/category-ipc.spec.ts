@@ -20,6 +20,13 @@ const v1 = require('../../electron/database/migrations/migrations/001-initial-ba
 const v2 = require('../../electron/database/migrations/migrations/002-resource-activity')
 const v3 = require('../../electron/database/migrations/migrations/003-resource-folders')
 const v4 = require('../../electron/database/migrations/migrations/004-category-registry')
+const v5 = require('../../electron/database/migrations/migrations/005-folder-parent-index')
+const v6 = require('../../electron/database/migrations/migrations/006-media-groups')
+const v7 = require('../../electron/database/migrations/migrations/007-tag-search-index')
+const v8 = require('../../electron/database/migrations/migrations/008-category-parent-hierarchy')
+
+// Round 23C 批 1：夹具升级到完整 001→008 迁移链（生产库恒为 v8+）
+const THROUGH_V8 = [v1, v2, v3, v4, v5, v6, v7, v8]
 
 function createFakeIpcMain() {
   const handlers = new Map<string, (...args: any[]) => any>()
@@ -46,7 +53,7 @@ beforeEach(async () => {
   tmp = createTempDir()
   dbPath = path.join(tmp.path, 'test.db')
   const db = new Database(dbPath)
-  const result = await runMigrations(db, { migrations: [v1, v2, v3, v4], backupDir: tmp.mkdir('backups') })
+  const result = await runMigrations(db, { migrations: THROUGH_V8, backupDir: tmp.mkdir('backups') })
   expect(result.ok).toBe(true)
   db.close()
   repo.__setDbFactory(() => new Database(dbPath))
@@ -299,5 +306,87 @@ describe('Phase 14 新通道 (T-X1)', () => {
     })
     expect(fail.ok).toBe(false)
     expect(liveSend).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Round 23C 批 1：父子层级 IPC 契约（广播恰好一次 / promotedChildren / ancestors）
+// ---------------------------------------------------------------------------
+
+describe('Round 23C 批 1：层级 IPC 与广播一致性', () => {
+  it('successfulMoveBumpsVersionAndBroadcastsOnce（移动成功 version+1 且恰广播一次 update）', () => {
+    const parent = ipc.invoke('category-create', devFrame(), { displayName: 'IPC 层级父' }).data.category
+    const child = ipc.invoke('category-create', devFrame(), { displayName: 'IPC 层级子' }).data.category
+    windows[0].webContents.send.mockClear()
+    const mv = ipc.invoke('category-update', devFrame(), {
+      categoryId: child.id, expectedVersion: 1, updates: { parentId: parent.id },
+    })
+    expect(mv.ok).toBe(true)
+    expect(mv.data.category.parentId).toBe(parent.id)
+    expect(mv.data.category.version).toBe(2)
+    expect(windows[0].webContents.send).toHaveBeenCalledTimes(1)
+    expect(windows[0].webContents.send).toHaveBeenCalledWith(CATEGORIES_CHANGED_CHANNEL, {
+      changeType: 'update', categoryId: child.id,
+    })
+  })
+
+  it('failedMoveEmitsZeroBroadcast（缺失父级 CATEGORY_INVALID_PARENT 且零广播）', () => {
+    const child = ipc.invoke('category-create', devFrame(), { displayName: 'IPC 零广播子' }).data.category
+    windows[0].webContents.send.mockClear()
+    const bad = ipc.invoke('category-update', devFrame(), {
+      categoryId: child.id, expectedVersion: 1, updates: { parentId: 'custom-170000000000-deadbeef' },
+    })
+    expect(bad.ok).toBe(false)
+    expect(bad.code).toBe('CATEGORY_INVALID_PARENT')
+    expect(windows[0].webContents.send).not.toHaveBeenCalled()
+  })
+
+  it('failedValidationEmitsZeroBroadcast（形状非法 INVALID_INPUT 且零广播）', () => {
+    windows[0].webContents.send.mockClear()
+    for (const updates of [{ parentId: 123 }, { parentId: 'test-game' }, {}]) {
+      const r = ipc.invoke('category-update', devFrame(), {
+        categoryId: 'games', expectedVersion: 1, updates,
+      })
+      expect(r.ok).toBe(false)
+      expect(r.code).toBe('INVALID_INPUT')
+    }
+    expect(windows[0].webContents.send).not.toHaveBeenCalled()
+  })
+
+  it('systemSetParentViaIpcRejectedWithCustomOnlyOperation（零广播）', () => {
+    windows[0].webContents.send.mockClear()
+    const r = ipc.invoke('category-update', devFrame(), {
+      categoryId: 'games', expectedVersion: 1, updates: { parentId: null },
+    })
+    expect(r.ok).toBe(false)
+    expect(r.code).toBe('CUSTOM_ONLY_OPERATION')
+    expect(windows[0].webContents.send).not.toHaveBeenCalled()
+  })
+
+  it('getCategoryReturnsAncestorsOverIpc（ancestors 根到直接父，根为空数组）', () => {
+    const parent = ipc.invoke('category-create', devFrame(), { displayName: 'IPC 祖先父' }).data.category
+    const child = ipc.invoke('category-create', devFrame(), { displayName: 'IPC 祖先子', parentId: parent.id }).data.category
+    const got = ipc.invoke('category-get', devFrame(), { categoryId: child.id })
+    expect(got.ok).toBe(true)
+    expect(got.data.ancestors.map((a: { id: string }) => a.id)).toEqual([parent.id])
+    expect(got.data.ancestors[0].displayName).toBe('IPC 祖先父')
+    expect(ipc.invoke('category-get', devFrame(), { categoryId: parent.id }).data.ancestors).toEqual([])
+  })
+
+  it('deleteWithChildrenReturnsPromotedChildrenAndBroadcastsExactlyOnce（提升回执 + 恰一次 delete 广播）', () => {
+    const parent = ipc.invoke('category-create', devFrame(), { displayName: 'IPC 删除父' }).data.category
+    ipc.invoke('category-create', devFrame(), { displayName: 'IPC 提升子甲', parentId: parent.id })
+    ipc.invoke('category-create', devFrame(), { displayName: 'IPC 提升子乙', parentId: parent.id })
+    windows[0].webContents.send.mockClear()
+    const del = ipc.invoke('category-delete', devFrame(), { categoryId: parent.id, expectedVersion: 1 })
+    expect(del.ok).toBe(true)
+    expect(del.data.promotedChildren).toBe(2)
+    expect(del.data.removedMembers).toBe(0)
+    expect(del.data.removedPending).toBe(0)
+    // 清空后仅剩删除这一次广播
+    expect(windows[0].webContents.send).toHaveBeenCalledTimes(1)
+    expect(windows[0].webContents.send).toHaveBeenCalledWith(CATEGORIES_CHANGED_CHANNEL, {
+      changeType: 'delete', categoryId: parent.id,
+    })
   })
 })

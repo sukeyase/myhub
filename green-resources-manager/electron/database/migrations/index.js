@@ -18,6 +18,7 @@ const categoryRegistry = require('./migrations/004-category-registry')
 const folderParentIndex = require('./migrations/005-folder-parent-index')
 const mediaGroups = require('./migrations/006-media-groups')
 const tagSearchIndex = require('./migrations/007-tag-search-index')
+const categoryParentHierarchy = require('./migrations/008-category-parent-hierarchy')
 
 /**
  * 正式迁移列表（生产环境使用）
@@ -32,6 +33,7 @@ const MIGRATIONS = [
   folderParentIndex,
   mediaGroups,
   tagSearchIndex,
+  categoryParentHierarchy,
 ]
 
 /**

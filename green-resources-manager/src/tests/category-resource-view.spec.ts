@@ -45,7 +45,7 @@ let broadcastHandler: ((payload: any) => void) | null = null
 function makeApi() {
   const categoryRecord: CategoryRecord = {
     id: CUSTOM_ID, kind: 'custom', displayName: '我的合集', icon: '🗂️', color: '', description: '',
-    allowedResourceTypes: [], sortOrder: 11, isHidden: false, version: 1, createdAt: 't', updatedAt: 't',
+    allowedResourceTypes: [], parentId: null, sortOrder: 11, isHidden: false, version: 1, createdAt: 't', updatedAt: 't',
   }
   const api = {
     categoryGet: vi.fn<(input: { categoryId: string }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(

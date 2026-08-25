@@ -16,6 +16,7 @@ function customCategory(): CategoryRecord {
     color: '',
     description: '',
     allowedResourceTypes: [],
+    parentId: null,
     sortOrder: 11,
     isHidden: false,
     version: 2,

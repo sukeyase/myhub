@@ -1,6 +1,6 @@
 # GreenResourcesManager 当前状态与交接
 
-最后更新：2026-08-25
+最后更新：2026-08-26
 维护规则：每次代码、产品、视觉、阶段或验收调整后必须更新  
 权威方案：`deepseek-tasks/MASTER-PLAN.md`
 
@@ -21,7 +21,9 @@
 - **第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计已由 ACCEPT-104 独立验收不通过。** 阻断为：强制父子层级被排除在九个实施批次之外且被放到整体验收之后；层级迁移误用已占用的 `005`；批 2～批 6 有意让编辑、排序、隐藏等现有能力暂时不可达。禁止开始分类中心生产实施。
 - **第23阶段｜分类中心父子层级契约、迁移序列与无回退批次重排设计 v2 已由 ACCEPT-105 独立复验不通过。** ACCEPT-104 三项原问题已按方向关闭，但移动节点只校验自身新深度、未计整棵子树高度；删除父分类提升子分类时未定义子行 `version/updatedAt` 递增；并发文字又把乐观锁胜负顺序写反。禁止开始批 1。
 - **第23阶段｜分类子树移动深度与提升版本并发契约 v3 已由 ACCEPT-106 独立复验不通过。** ACCEPT-105 三项问题已按方向关闭，但固定 32 次“所有祖先/后代遍历”上限会把拥有 33 个以上合法后代的宽树误判为损坏；移动校验把 expectedVersion 放第9步，却又声明 VERSION_CONFLICT 为第二优先，且允许实施时再选择顺序，未形成唯一契约。禁止开始批 1。
-- **第23阶段｜分类宽树遍历安全与移动错误优先级定稿已由 ACCEPT-107 独立复验通过。** v4 已关闭合法宽树误拒与移动错误优先级不唯一两项阻断；Round 23C 实施前设计正式生效。下一唯一任务为「第23阶段｜分类父子层级数据契约与迁移008仓储落地」，只批准 v4 报告 §15 批 1。
+- **第23阶段｜分类宽树遍历安全与移动错误优先级定稿已由 ACCEPT-107 独立复验通过。** v4 已关闭合法宽树误拒与移动错误优先级不唯一两项阻断；Round 23C 实施前设计正式生效。
+- **第23阶段｜分类父子层级数据契约与迁移008仓储落地已由 ACCEPT-108 独立验收不通过。** 主体运行测试全绿，但 `CategoryRecord.parentId` 被错误弱化为可选字段；新增宽树测试两处未关闭数据库连接并留下 `grm-test-*` 临时库目录；新增 i18n 测试引入禁止的 `as any`。
+- **第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复已由 ACCEPT-109 独立验收通过。** `CategoryRecord.parentId` 必填契约、两处测试连接关闭、临时目录硬失败门禁及新增 i18n 类型收窄均已独立核实；最终标准全量 290 files / 5863 passed / 4 skipped / 0 failed，Round 23C 批 1 整体完成。
 - 私人备份：ACCEPT-107 设计闭环已提交为 `4f1fa74` 并成功显式推送到私人 `backup/main`；`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持，DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
@@ -64,6 +66,46 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复 Codex 独立验收（2026-08-26，ACCEPT-109）：
+
+- 状态：**通过。** ACCEPT-108 三项阻断全部关闭，Round 23C 批 1 整体完成，准许进入批 2。
+- 契约：`CategoryRecord.parentId` 为必填 `string | null`；10 个测试夹具补真实根值；Create/Update 输入可选语义不变。两处宽树查询连接以 try/finally 关闭，每测试临时目录删除和单文件 `grm-test-*` 集合不增长均成为硬门禁；新增 i18n 层级键索引无类型逃逸。
+- 独立验证：tsc 0 diagnostics；3 个 JS node check 通过；仓储 spec 连续两轮各 62 passed 且临时目录 0→0；14 文件组合定向的 `r5-navigation` 并行 5 秒超时经隔离 13/13 通过；第一次全量的 2 项未改性能用例墙钟抖动经隔离最终 14/14；最终标准全量 **290 files / 5863 passed / 4 skipped / 0 failed**；Build 989 modules / 5.89s；Emoji 与 diff check 通过。
+- 安全：验收前 HEAD `110debbeac686d1ea121b9b6f93fa795f71f268b`；数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 不变；主 Backups 670 / 65863680；pet-data 不存在；`grm-test-*` 为 0；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜分类中心工作区外壳与数据加载状态收口**。详细证据：`results/23-category-hierarchy-required-type-test-db-leak-rework-codex-acceptance.md`。
+
+第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复 实施（2026-08-25，已由 ACCEPT-109 验收通过）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 仅关闭 ACCEPT-108 三项阻断，不重写已通过主体，不进入批 2。
+- P1-1：CategoryRecord.parentId 改为必填 `string | null`（src/types/category.ts），未用可选/Partial/断言逃避；依据 tsc 真实诊断为 10 个直接构造 CategoryRecord 的测试夹具补 `parentId: null`（两个 makeCategory 工厂取 `partial.parentId ?? null`）：category-center-view、category-delete-confirm、category-edit-dialog、category-picker-dialog、category-resource-view、category-sidebar-overlay、fix1-category-create-chain、r5-navigation、round23-home-category-entries、round23-home-package-preview。未改 renderer 生产逻辑；tsc 未再指出其它缺失。
+- P1-2：两处宽树测试连接（parentWith100LeafChildrenComputesSubtreeHeightTwo 与 descendantTraversalNeverExceedsAuthoritativeCategoryCount）改为 `const db=openDb(); try {...} finally { db.close() }`；category-repository.spec 新增每测试 tmp 目录删除成功断言（存在则红灯，并行安全，取代 temp-dir helper 的仅 console.warn）与单文件定向运行前后 grm-test-* 集合不增长的全局断言（isStandaloneRun 精确判断单文件目标，避免并行全量误判）。系统 TEMP 39 个历史 grm-test-* 残留经严格校验（绝对路径、TEMP 根直属、名称 ^grm-test-、不删根/其他前缀）后清零，删除失败 0。
+- P2：category-i18n-contract.spec 层级错误键测试改为 as const + type HierarchyErrorCode + ReadonlyArray<{loc; errors: Record<HierarchyErrorCode, string>}> + satisfies 收窄；本次返工新增行零类型逃逸（any/@ts-ignore/@ts-nocheck/unknown as 全无），该文件剩余 as any 均为批次一之前历史遗留。
+- 验证：npx tsc --noEmit exit 0 / 0 diagnostics；定向返工批次（14 文件）**253 passed / 0 failed**（连续两次复跑均绿）；npm run test:run --silent=passed-only **290 files / 5863 passed / 4 skipped / 0 failed**；npm run build exit 0（11.87s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；3 个批 1 JS node --check exit 0。
+- 泄漏证明：category-repository.spec 单独运行三轮（前后 grm-test-* 均为 39→39 / 39→39 / 0→0，集合逐项相同，差值 0）；全量运行前后差值 0；清理前后 39→0。
+- 安全：HEAD 110debbeac686d1ea121b9b6f93fa795f71f268b；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.4133014Z 前后一致；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态原样；桌宠冻结区零改动；未 commit/push/reset/install；本轮无新增 grm-smoke-*/grm-probe*，调试探针全部清理。
+
+第23阶段｜分类父子层级数据契约与迁移008仓储落地 Codex 独立验收（2026-08-25，ACCEPT-108）：
+
+- 状态：**不通过。** 主体迁移/repository/宽树/错误优先级/删除提升行为和运行测试通过，但存在三项阻断。
+- P1-1：权威设计要求 `CategoryRecord.parentId: string | null`，实际类型却声明 `parentId?: string | null`，以兼容夹具为由弱化生产端必填契约。
+- P1-2：category-repository.spec 两处 `openDb().prepare(...).get()` 未关闭连接，Codex 两轮测试稳定各留下两个 `grm-test-*`/test.db；当前共 39 个当日残留，实施报告“全部清理”不成立。
+- P2：category-i18n-contract.spec 新增 `(categories as any).errors[code]`，违反本批禁止新增 any 的门禁。
+- 独立验证：tsc 0；JS node check 3/3 通过；定向 15 files / 408 passed；全量 290 files / 5863 passed / 4 skipped / 0 failed；Build 989 modules / 6.08s；Emoji 与 diff check 通过。
+- 安全：HEAD `110debbeac686d1ea121b9b6f93fa795f71f268b`；数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 不变；Backups 670 / 65863680；pet-data 不存在；Git 防护、fun-ui 既有脏状态与桌宠冻结区保持；未 commit/push。
+- 下一唯一任务：**第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复**。详细证据：`results/23-category-parent-hierarchy-contract-migration-codex-acceptance.md`。
+
+第23阶段｜分类父子层级数据契约与迁移008仓储落地 实施（2026-08-25，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 依据 v4 报告 §15 批 1 白名单实施；UI 行为零变化（现 UI 不发送 parentId，升级后全部为根；ancestors/promotedChildren 由现有 UI 忽略）。
+- 迁移 008：parentId TEXT REFERENCES categories(id)（NULL=根）+ 部分索引 idx_categories_parent WHERE parentId IS NOT NULL + PRAGMA table_info 幂等护栏 + 前后行数自检与「新加列必须全 NULL」断言；user_version 由 runner 推进，失败整体回滚保持 7 且加列一并撤销（M8-06 实测）。注册表严格递增 1..8。
+- repository：CategoryRecord 增加 parentId；getCategory 返回 { category, ancestors }（根→直接父，根为空数组）；create/update 支持可选 parentId（省略=不变/根、显式 null=移到根，严格区分）；§7-A 唯一校验顺序与公开错误优先级逐字落地（事务外五步零触库 → NOT_FOUND → VERSION_CONFLICT → CUSTOM_ONLY_OPERATION → INVALID_PARENT → CYCLE → newParentDepth → subtreeHeight → DEPTH_EXCEEDED → 其他字段校验 → 原子 UPDATE version+1）；三错误码合计 18；CATEGORY_MAX_DEPTH=3 导出。
+- 遍历安全：walkAncestorsTx（visitedIds + selfCycleId 判定 + totalCategoryCount 上界 + strict 断链 fail-closed）与 computeSubtreeHeightTx（BFS 队列项 nodeId+relativeDepth、每唯一节点恰处理一次、二次出现即 DATABASE_ERROR）双实现；无任何固定步数上限。33/100 直接叶子以真实行实测高度恒为 2（根下合法、深度 2 目标被拒反证）；等节点数对照对锁定公式取最大路径；三类损坏环全部快速 fail-closed 不悬挂。
+- 删除提升：同事务先提升（单条 UPDATE 每直接子恰递增一次 version+1、updatedAt 同事务 now、孙级零接触）→ 清理 members/pending/legacy tombstone → 最后删本尊；返回 promotedChildren；promotionFailureRollsBack 注入最终 DELETE 失败验证全量回滚；SQL 全量审计证明删除路径零资源表/resource_folders 写操作；IPC 层 deleteBroadcastsExactlyOnce / failedMoveEmitsZeroBroadcast / failedValidationEmitsZeroBroadcast 零广播契约成立。
+- 类型与文案：CategoryRecord.parentId（可选字段、消费按缺省即根）、Create/Update 可选 parentId、CategoryGetResult/CategoryDeleteResult、错误码 15→18；四语言 errors.* 各新增 CATEGORY_INVALID_PARENT/CATEGORY_PARENT_CYCLE/CATEGORY_PARENT_DEPTH_EXCEEDED，键树一致。
+- 白名单外必要对齐（如实披露，共 2 文件 3 处硬编码计数/夹具联动，详见实施报告 §1.2）：migration-004 spec 注册表计数 7→8；category-allowed-types spec 错误码计数 15→18；migration-005 spec 的 createV4Db 夹具补齐真实 v4 必有的分类表族。均无行为语义修改。
+- 验证：npx tsc --noEmit exit 0 / 0 diagnostics；定向批次 15 files / 408 passed（含新增 migration-008 spec 8 例、repository 62 例、IPC 20 例、i18n contract 9 例）；npm run test:run --silent=passed-only **290 files / 5863 passed / 4 skipped / 0 failed**；npm run build exit 0（8.79s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；3 个修改 JS node --check 全部 exit 0。
+- 安全：HEAD 110debbeac686d1ea121b9b6f93fa795f71f268b；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.4133014Z 开始前结束前完全一致；Backups 670 / 65863680（本轮测试曾产生 3 个 backup-v0-to-v8-* 工件，已逐一删除恢复基线）；pet-data.json 不存在；src/fun-ui 既有脏状态原样；桌宠冻结区零改动；未 commit/push/reset/install；调试探针全部位于系统 TEMP 并已清理。
 
 第23阶段｜分类宽树遍历安全与移动错误优先级定稿 实施（2026-08-25，等待 Codex 独立复验）：
 
@@ -813,7 +855,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 独立复验通过。下一唯一任务是「第23阶段｜分类父子层级数据契约与迁移008仓储落地」；只实施 v4 报告 §15 批 1，验收通过前不得开始批 2～10、资源页重构、搜索收藏、主题精修或第24阶段。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 的 ACCEPT-108 三项返工已由 ACCEPT-109 独立验收通过，批 1 整体完成。下一唯一任务为「第23阶段｜分类中心工作区外壳与数据加载状态收口」（v4 报告 §15 批 2）；不得提前进入批 3～10、资源页重构、搜索收藏、主题精修或第24阶段。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -825,7 +867,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C v4 设计已由 ACCEPT-107 通过 | 下一任务仅实施「分类父子层级数据契约与迁移008仓储落地」；其后逐批验收分类中心，再进入资源页（23D） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 批 1 已由 ACCEPT-109 整体完成 | 下一唯一任务为「分类中心工作区外壳与数据加载状态收口」，之后逐批实施批 3～10，再进入资源页（23D） |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1485,3 +1527,41 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - Round 23C v4 设计、v1～v3 否决验收链、ACCEPT-107 通过报告及 CURRENT-STATE 状态收口已提交为 `4f1fa74`，并显式推送到私人 `backup/main`。
 - 暂存集仅含上述 6 个文档文件；无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或应用生产代码；`src/fun-ui` 既有脏子模块未进入提交。
 - 推送仅对该命令临时禁用不可用代理，未修改 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
+
+
+### 2026-08-25｜第23阶段｜分类父子层级数据契约与迁移008仓储落地 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 只实施 v4 报告 §15 批 1；UI 行为零变化。
+- 交付物：新增 electron/database/migrations/migrations/008-category-parent-hierarchy.js（version 8 / category-parent-hierarchy：parentId 列、部分索引 idx_categories_parent WHERE parentId IS NOT NULL、PRAGMA table_info 幂等护栏、前后行数与新列全 NULL 自检；user_version 由 runner 写入）；migrations/index.js 注册（严格递增 1..8）。category-repository.js 落地层级逻辑：CategoryRecord.parentId、getCategory 返回 { category, ancestors }（根到直接父）、create/update 可选 parentId（省略=不变或根、显式 null=移到根，严格区分）、§7-A 唯一校验顺序与公开错误优先级逐字实现、三错误码 CATEGORY_INVALID_PARENT/CATEGORY_PARENT_CYCLE/CATEGORY_PARENT_DEPTH_EXCEEDED（合计 18）、CATEGORY_MAX_DEPTH=3 导出、walkAncestorsTx/computeSubtreeHeightTx 遍历安全双实现（visitedIds、队列项 nodeId+relativeDepth、每唯一节点恰处理一次、上界=事务内 categories 权威总数、损坏环 fail-closed 不悬挂、无固定步数上限）、删除采用「直接子分类提升」（单条 UPDATE 每直接子恰递增 version+1 且 updatedAt 同事务刷新、孙级零接触、返回 promotedChildren、先提升后删除兼容外键顺序）。
+- 类型与文案：src/types/category.ts 与 src/global.d.ts 同步（parentId、CategoryGetResult、CategoryDeleteResult、错误码 18）；四语言 categories.json errors 各新增三键且键树一致（无 Emoji 文案）。
+- 测试：新增 src/tests/migration-008-category-parent-hierarchy.spec.ts 8 例（全新库 001→008、旧库 007→008 全根升级元数据不变、部分索引、重复执行幂等含层级数据不误改、中途失败整体回滚 user_version 保持 7 备份保留、注册表严格递增回归、001→007 无 parentId 列）；category-repository.spec 扩展至 62 例（基础层级、整棵子树深度门禁 moveLeafToSecondLevelSucceeds 等、遍历安全宽树 parentWith33LeafChildrenComputesSubtreeHeightTwo 与 parentWith100LeafChildrenComputesSubtreeHeightTwo 真实建行及等节点数对照对、十项组合错误优先级 staleVersionAndInvalidParentReturnsVersionConflict 等、invalidInputTouchesDatabaseZeroTimes 工厂计数零触库、删除提升九项含 promotionFailureRollsBackAllStructureVersionsAndRelations 与 deletePathMakesZeroResourceOrFileDeleteCalls SQL 全量审计）；category-ipc.spec 扩展至 20 例（成功移动恰广播一次 update、失败零广播、deleteBroadcastsExactlyOnce、promotedChildren 回执、ancestors 透传）；category-i18n-contract.spec 错误码交叉校验 15→18 并新增三键四语言断言。
+- 白名单外必要对齐（如实披露）：migration-004 spec 注册表计数断言 7→8、category-allowed-types spec 错误码计数 15→18、migration-005 spec 的 createV4Db 夹具补齐真实 v4 必有分类表族——均为既有硬编码计数/夹具与本批白名单变更的事实性联动，无行为语义修改；详见实施报告 §1.2。
+- 验证：npx tsc --noEmit --pretty false exit 0 / 0 diagnostics；定向批次 15 files / 408 passed / 0 failed；npm run test:run -- --silent=passed-only 290 files / 5863 passed / 4 skipped / 0 failed；npm run build exit 0（8.79s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；3 个修改 JS node --check exit 0。
+- 安全：HEAD 110debbeac686d1ea121b9b6f93fa795f71f268b 未回退；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.4133014Z 开始前结束前完全一致（全部测试仅用 :memory:/临时目录）；Backups 670 / 65863680（测试产生的 3 个 backup-v0-to-v8-* 工件已删除恢复基线）；pet-data.json 不存在；src/fun-ui 既有脏状态原样保留；桌宠冻结区零改动；未 commit/push/reset/install/clean/stash；调试探针位于系统 TEMP 已全部清理。
+- 明确未进入：批 2～10、Round 23D 资源页、23E 搜索收藏、第 24 阶段主题精修、桌宠。完成后立即停止，等待 Codex 独立验收。
+
+### 2026-08-25｜分类父子层级数据契约与迁移008仓储落地 Codex 独立验收（ACCEPT-108）
+
+- 状态：**不通过。** 迁移008和仓储主体行为通过，但 `CategoryRecord.parentId` 被声明为可选字段；新增宽树测试第723/830行泄漏数据库连接并留下临时库目录；新增 i18n 断言使用禁止的 `as any`。
+- 独立验证：tsc 0；定向 15 files / 408 passed；全量 290 files / 5863 passed / 4 skipped / 0 failed；Build 989 modules / 6.08s；JS node check、Emoji、diff check 通过。全绿不能覆盖类型契约弱化和测试清理泄漏。
+- 安全：HEAD `110debbeac686d1ea121b9b6f93fa795f71f268b`；真实数据库与 Backups 基线不变；pet-data 不存在；未 commit/push。
+- 下一唯一任务：**第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复**；不得进入批 2。详细证据：`results/23-category-parent-hierarchy-contract-migration-codex-acceptance.md`。
+
+### 2026-08-25｜第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 仅关闭 ACCEPT-108 三项阻断；不重写已通过主体；不进入批 2。
+- P1-1：src/types/category.ts 的 CategoryRecord.parentId 由可选改为必填 `string | null`；依据 tsc 真实诊断为 10 个直接构造 CategoryRecord 的测试夹具补 `parentId: null` / `partial.parentId ?? null`（category-center-view、category-delete-confirm、category-edit-dialog、category-picker-dialog、category-resource-view、category-sidebar-overlay、fix1-category-create-chain、r5-navigation、round23-home-category-entries、round23-home-package-preview）；未改 renderer 生产逻辑、未改 tsconfig、未用 any/Partial/断言/重复接口逃避。
+- P1-2：category-repository.spec.ts 两处宽树测试的 openDb() 查询（parentWith100LeafChildrenComputesSubtreeHeightTwo / descendantTraversalNeverExceedsAuthoritativeCategoryCount）改为显式 try/finally 关闭（totalDb / totalBeforeDb）；新增每测试 tmp 目录删除成功断言（存在即红灯，取代 temp-dir helper 的 console.warn）与单文件定向运行前后 grm-test-* 集合不增长断言（isStandaloneRun 精确单文件判定，避免并行全量误判）；系统 TEMP 39 个历史 grm-test-* 残留经严格校验后清零（删除失败 0）。
+- P2：category-i18n-contract.spec.ts 层级错误键测试改用 as const + type HierarchyErrorCode + ReadonlyArray<{loc; errors: Record<HierarchyErrorCode,string>}> + satisfies 收窄；本次返工新增行零类型逃逸（any/@ts-ignore/@ts-nocheck/unknown as 全无）；剩余 as any 均为批次一之前历史遗留。
+- 验证：npx tsc --noEmit --pretty false exit 0 / 0 diagnostics；定向返工批次（14 文件）253 passed / 0 failed（连续两次复跑均绿）；npm run test:run -- --silent=passed-only **290 files / 5863 passed / 4 skipped / 0 failed**；npm run build exit 0（11.87s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；3 个批 1 JS node --check exit 0。
+- 泄漏证明：category-repository.spec 单独运行三轮（grm-test-* 前后 39→39 / 39→39 / 0→0，集合逐项相同，差值 0）；全量运行前后差值 0；清理前后 39→0。
+- 安全：HEAD 110debbeac686d1ea121b9b6f93fa795f71f268b 未回退；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.4133014Z 前后一致；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态原样；桌宠冻结区零改动；未 commit/push/reset/install；本轮无新增 grm-smoke-*/grm-probe*，调试探针全部清理。
+- 保留不回退：migration-004 spec 注册数量 7→8、category-allowed-types spec 错误码数量 15→18、migration-005 spec 真实 v4 夹具补分类表族——ACCEPT-108 判定为注册 008 后的必要事实联动。
+- 明确未进入：Round 23C 批 2 分类中心工作区外壳与数据加载状态收口及其后各批、23D 资源页、23E 搜索收藏、第 24 阶段主题精修、桌宠。完成后立即停止，等待 Codex 独立验收。
+
+### 2026-08-26｜分类层级必填类型契约与测试数据库连接泄漏修复 Codex 独立验收（ACCEPT-109）
+
+- 状态：**通过。** 必填 parentId 类型、10 个夹具、两处连接关闭、临时目录硬失败门禁和 i18n 明确索引类型均经实际代码与差异复核；批 1 整体完成。
+- 独立验证：tsc 0；3 个 JS node check 通过；仓储 spec 连续两轮各 62 passed、临时目录 0→0；组合定向的 r5 并行超时隔离 13/13 通过；性能墙钟抖动保留原始失败并隔离复跑，最终标准全量 290 files / 5863 passed / 4 skipped / 0 failed；Build 989 modules / 5.89s；Emoji 与 diff check 通过。
+- 安全：验收前 HEAD `110debbeac686d1ea121b9b6f93fa795f71f268b`；真实数据库三项指纹及主 Backups 670 / 65863680 不变；pet-data 不存在；`grm-test-*` 为 0；origin 防护、fun-ui 既有脏状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜分类中心工作区外壳与数据加载状态收口**。详细证据：`results/23-category-hierarchy-required-type-test-db-leak-rework-codex-acceptance.md`。

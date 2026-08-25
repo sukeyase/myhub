@@ -77,8 +77,8 @@ describe('migration 004 — category registry (T1)', () => {
     }
   })
 
-  it('正式 MIGRATIONS 注册表包含 007 且严格升序', () => {
-    expect(MIGRATIONS.length).toBe(7)
+  it('正式 MIGRATIONS 注册表包含 008 且严格升序（Round 23C 批 1 追加层级迁移）', () => {
+    expect(MIGRATIONS.length).toBe(8)
     expect(MIGRATIONS[3].version).toBe(4)
     expect(MIGRATIONS[3].name).toBe('category-registry')
     expect(MIGRATIONS[4].version).toBe(5)
@@ -87,6 +87,8 @@ describe('migration 004 — category registry (T1)', () => {
     expect(MIGRATIONS[5].name).toBe('media-groups')
     expect(MIGRATIONS[6].version).toBe(7)
     expect(MIGRATIONS[6].name).toBe('tag-search-index')
+    expect(MIGRATIONS[7].version).toBe(8)
+    expect(MIGRATIONS[7].name).toBe('category-parent-hierarchy')
     for (let i = 1; i < MIGRATIONS.length; i++) {
       expect(MIGRATIONS[i].version).toBeGreaterThan(MIGRATIONS[i - 1].version)
     }

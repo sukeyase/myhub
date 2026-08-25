@@ -48,6 +48,7 @@ function makeCategory(partial: Partial<CategoryRecord> & { id: string }): Catego
     color: partial.color ?? '#000000',
     description: partial.description ?? '',
     allowedResourceTypes: partial.allowedResourceTypes ?? ['video'],
+    parentId: partial.parentId ?? null,
     sortOrder: partial.sortOrder ?? 0,
     isHidden: partial.isHidden ?? false,
     version: partial.version ?? 1,

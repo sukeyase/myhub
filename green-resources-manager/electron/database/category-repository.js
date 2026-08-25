@@ -25,6 +25,28 @@
  *   仅接受合法 JSON 数组（≤11、每项可归一身份）；损坏/非法 → DATABASE_ERROR 零写入；
  *   安全判定禁止复用 rowToRecord 的显示层容错。新增公开错误码
  *   RESOURCE_TYPE_NOT_ALLOWED / CATEGORY_MEMBERS_TYPE_CONFLICT（合计 15 个）。
+ *
+ * Round 23C 批 1（v4 设计 §6/§7/§8，ACCEPT-107 通过后实施）：
+ * - 父子层级数据契约：categories.parentId（NULL=根）；仅 custom 可为父级；
+ *   system 分类 parentId 恒为 NULL 且不可挂载；最大层级 3（根=第 1 层）。
+ *   唯一公式 newParentDepth + subtreeHeight ≤ CATEGORY_MAX_DEPTH，
+ *   目标父深度与子树高度一律在 IMMEDIATE 事务内按权威数据库状态计算。
+ * - 遍历安全（§7-B）：祖先链沿单一 parentId 上行用 visitedIds，遇被移动节点自身
+ *   → CATEGORY_PARENT_CYCLE，遇既有其他损坏环 → fail-closed DATABASE_ERROR；
+ *   后代遍历队列项含 nodeId+relativeDepth、每唯一节点只处理一次、二次出现即损坏；
+ *   两类遍历唯一节点数安全上界 = 事务内 SELECT COUNT(*) FROM categories
+ *   （仅有限表终止保护，绝非产品数量上限——合法宽树不受任何固定步数限制）。
+ * - 移动校验顺序与公开错误优先级为 §7-A 唯一定稿：
+ *   INVALID_INPUT → CATEGORY_NOT_FOUND → VERSION_CONFLICT → CUSTOM_ONLY_OPERATION
+ *   → CATEGORY_INVALID_PARENT → CATEGORY_PARENT_CYCLE → CATEGORY_PARENT_DEPTH_EXCEEDED
+ *   → 其他字段业务错误 → DATABASE_BUSY / DATABASE_ERROR。
+ * - 删除采用「直接子分类提升」（§7-C）：同事务内先提升（parentId=被删者的父 id、
+ *   version+1、updatedAt=同一事务 now）再清理成员再删本尊；返回 promotedChildren。
+ * - 新增公开错误码 CATEGORY_INVALID_PARENT / CATEGORY_PARENT_CYCLE /
+ *   CATEGORY_PARENT_DEPTH_EXCEEDED（合计 18 个）。
+ * - 兼容护栏：未含迁移 008 的历史库（仅存在于旧测试夹具）按升级前语义运行——
+ *   无 parentId 列时不引用该列；显式请求层级操作会因 SQL 引用缺失列自然
+ *   fail-closed（DATABASE_ERROR）。生产库经 runner 恒为 v8+。
  */
 
 'use strict'
@@ -62,6 +84,9 @@ const PUBLIC_ERROR_CODES = new Set([
   'VERSION_CONFLICT',
   'RESOURCE_TYPE_NOT_ALLOWED',
   'CATEGORY_MEMBERS_TYPE_CONFLICT',
+  'CATEGORY_INVALID_PARENT',
+  'CATEGORY_PARENT_CYCLE',
+  'CATEGORY_PARENT_DEPTH_EXCEEDED',
   'DATABASE_BUSY',
   'DATABASE_ERROR',
 ])
@@ -80,6 +105,9 @@ const PUBLIC_MESSAGES = {
   VERSION_CONFLICT: '分类已被其他窗口修改，请刷新后重试',
   RESOURCE_TYPE_NOT_ALLOWED: '该分类不允许此资源类型',
   CATEGORY_MEMBERS_TYPE_CONFLICT: '分类中存在与新类型限制冲突的成员，请先移出后再修改',
+  CATEGORY_INVALID_PARENT: '目标父分类不存在或不能作为父级',
+  CATEGORY_PARENT_CYCLE: '不能将分类移动到自身或它的下级分类',
+  CATEGORY_PARENT_DEPTH_EXCEEDED: '超出最大分类层级（最多三级）',
   DATABASE_BUSY: '数据库忙，请稍后重试',
   DATABASE_ERROR: '分类操作失败，请稍后重试',
 }
@@ -87,6 +115,9 @@ const PUBLIC_MESSAGES = {
 /** listMembers 分页参数 */
 const MEMBERS_PAGE_DEFAULT_LIMIT = 200
 const MEMBERS_PAGE_MAX_LIMIT = 500
+
+/** 层级最大深度（根=第 1 层）——路径深度限制，不是节点数量限制（v4 §7-B） */
+const CATEGORY_MAX_DEPTH = 3
 
 /** 批量成员操作上限 */
 const MEMBERS_BATCH_MAX = 500
@@ -262,6 +293,122 @@ function classifyConstraintError(err) {
   return 'other'
 }
 
+// ---------------------------------------------------------------------------
+// 父子层级（Round 23C 批 1，v4 设计 §7-A/§7-B/§7-C）
+// ---------------------------------------------------------------------------
+
+/**
+ * categories 表是否已含 parentId 列（迁移 008 之后恒为 true）。
+ * 仅用于兼容未升级的历史库（现仅存于旧测试夹具）：无列时按「全部为根」的
+ * 升级前语义运行；显式请求层级操作的调用因 SQL 引用缺失列自然 fail-closed。
+ * @param {import('better-sqlite3').Database} db 调用方已打开的连接
+ */
+function hasParentColumnTx(db) {
+  return db.prepare("PRAGMA table_info('categories')").all().some((c) => c.name === 'parentId')
+}
+
+/**
+ * 权威祖先链遍历（v4 §7-B，向上、单一父指针）。必须在事务内调用。
+ * - visitedIds 防环：再次遇到 opts.selfCycleId（被移动节点自身）→ CATEGORY_PARENT_CYCLE；
+ *   再次遇到其他任何节点 → 数据库既有损坏环 → fail-closed DATABASE_ERROR；
+ * - 唯一节点访问数超过 totalCategoryCount（事务内权威计数）→ DATABASE_ERROR；
+ *   该计数仅为有限表终止保护，绝非产品数量上限，合法宽树不受影响；
+ * - strict=true（写路径门禁）下父行缺失（断链）→ DATABASE_ERROR；
+ *   strict=false（getCategory 读路径容错，§7 行 12）断链终止并返回可得前缀。
+ * @returns {{ ancestors: object[], depth: number }}
+ *   ancestors 为根 → 直接父顺序的完整 CategoryRecord 数组（不含 startId 自身）；
+ *   depth 为 startId 的深度（根=1）。
+ */
+function walkAncestorsTx(db, startId, opts) {
+  const stmt = db.prepare('SELECT * FROM categories WHERE id = ?')
+  const visitedIds = new Set()
+  const chain = []
+  let currentId = startId
+  while (currentId !== null) {
+    if (opts.selfCycleId !== undefined && currentId === opts.selfCycleId) {
+      throw bizError('CATEGORY_PARENT_CYCLE')
+    }
+    if (visitedIds.has(currentId)) throw bizError('DATABASE_ERROR')
+    visitedIds.add(currentId)
+    if (visitedIds.size > opts.limit) throw bizError('DATABASE_ERROR')
+    const row = stmt.get(currentId)
+    if (!row) {
+      if (opts.strict) throw bizError('DATABASE_ERROR')
+      break
+    }
+    chain.push(row)
+    currentId = row.parentId === undefined || row.parentId === null ? null : String(row.parentId)
+  }
+  const ancestors = chain.reverse().map(rowToRecord)
+  return { ancestors, depth: chain.length }
+}
+
+/**
+ * 权威后代遍历并计算 subtreeHeight（v4 §7-B）。必须在事务内调用。
+ * BFS；队列项包含 nodeId 与 relativeDepth（当前节点 relativeDepth=1）；
+ * 使用 visitedIds，每个唯一节点只处理一次——任一节点第二次出现说明数据库存在环
+ * 或不可能的重复路径 → fail-closed DATABASE_ERROR；唯一节点访问安全上界 =
+ * totalCategoryCount。subtreeHeight = 最大 relativeDepth：
+ * 叶节点=1；拥有 33 或 100 个直接叶子的父分类=2（不是 33/101）。
+ * 不使用任何固定步数或固定节点数上限，合法宽树一律放行。
+ * @returns {number} subtreeHeight
+ */
+function computeSubtreeHeightTx(db, rootId, totalCategoryCount) {
+  const childStmt = db.prepare('SELECT id FROM categories WHERE parentId = ?')
+  const queue = [{ nodeId: rootId, relativeDepth: 1 }]
+  const visitedIds = new Set([rootId])
+  let maxRelativeDepth = 1
+  while (queue.length > 0) {
+    const item = queue.shift()
+    if (item.relativeDepth > maxRelativeDepth) maxRelativeDepth = item.relativeDepth
+    for (const child of childStmt.all(item.nodeId)) {
+      if (visitedIds.has(child.id)) throw bizError('DATABASE_ERROR')
+      visitedIds.add(child.id)
+      if (visitedIds.size > totalCategoryCount) throw bizError('DATABASE_ERROR')
+      queue.push({ nodeId: child.id, relativeDepth: item.relativeDepth + 1 })
+    }
+  }
+  return maxRelativeDepth
+}
+
+/**
+ * 层级移动门禁（create/update 共用的唯一实现）：
+ * 目标父存在且 kind=custom → 祖先链环检测 → 计算 newParentDepth →
+ * 后代遍历计算 subtreeHeight → 整棵子树公式 newParentDepth + subtreeHeight ≤ 3。
+ * requestedParent=null 表示移到根（newParentDepth=0，仍执行子树高度校验）。
+ * @param {import('better-sqlite3').Database} db
+ * @param {string|null} requestedParent 规范化后的目标父 id（null=根）
+ * @param {string|null} selfCycleId 环检测中被视为「自身」的节点 id（创建新分类时传 null）
+ * @param {string} movedNodeId 被移动/新建节点 id（后代遍历起点）
+ * @param {number} totalCategoryCount 事务内 SELECT COUNT(*) FROM categories
+ * @param {{ newSubtreeHeight?: number }} [overrides] 新建节点无后代时以 1 覆盖遍历
+ */
+function enforceHierarchyGateTx(db, requestedParent, selfCycleId, movedNodeId, totalCategoryCount, overrides) {
+  let newParentDepth = 0
+  if (requestedParent !== null) {
+    // 步骤 6：目标必须存在且 kind=custom（system 分类不可作为父级）
+    const target = db.prepare('SELECT id, kind FROM categories WHERE id = ?').get(requestedParent)
+    if (!target || target.kind !== 'custom') throw bizError('CATEGORY_INVALID_PARENT')
+    // 步骤 7：权威祖先链环检测（自引用与后代环统一在此判定）
+    const walk = walkAncestorsTx(db, requestedParent, {
+      selfCycleId: selfCycleId === null ? undefined : selfCycleId,
+      limit: totalCategoryCount,
+      strict: true,
+    })
+    // 步骤 8：newParentDepth（目标父的深度，根=1）
+    newParentDepth = walk.depth
+  }
+  // 步骤 9：权威后代遍历计算 subtreeHeight（当前节点 relativeDepth=1）
+  const subtreeHeight = overrides && overrides.newSubtreeHeight !== undefined
+    ? overrides.newSubtreeHeight
+    : computeSubtreeHeightTx(db, movedNodeId, totalCategoryCount)
+  // 步骤 10：整棵子树深度公式（不只检查被移动节点自身）
+  if (newParentDepth + subtreeHeight > CATEGORY_MAX_DEPTH) {
+    throw bizError('CATEGORY_PARENT_DEPTH_EXCEEDED')
+  }
+  return { newParentDepth, subtreeHeight }
+}
+
 /** 行 → CategoryRecord */
 function rowToRecord(row) {
   let allowed = []
@@ -277,6 +424,7 @@ function rowToRecord(row) {
     color: row.color,
     description: row.description,
     allowedResourceTypes: allowed,
+    parentId: row.parentId === undefined || row.parentId === null ? null : String(row.parentId),
     sortOrder: row.sortOrder,
     isHidden: row.isHidden === 1,
     version: row.version,
@@ -323,7 +471,13 @@ function listCategories() {
   }
 }
 
-/** 按 id 读取单个分类 */
+/**
+ * 按 id 读取单个分类。
+ * Round 23C 批 1：data 扩展为 { category, ancestors }——ancestors 为
+ * 「根 → 直接父」顺序的完整 CategoryRecord 数组，根分类为空数组；
+ * 单次往返，不引入第二个模型。断链（损坏防御）按可得前缀返回（§7 行 12）；
+ * 环形损坏 fail-closed DATABASE_ERROR（§7-B）。
+ */
 function getCategory(categoryId) {
   if (!validateCategoryId(categoryId)) return fail('INVALID_INPUT')
   let db = null
@@ -331,7 +485,12 @@ function getCategory(categoryId) {
     db = acquireDb()
     const row = db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId)
     if (!row) return fail('CATEGORY_NOT_FOUND')
-    return { ok: true, data: { category: rowToRecord(row) } }
+    let ancestors = []
+    if (hasParentColumnTx(db) && row.parentId !== null && row.parentId !== undefined) {
+      const total = db.prepare('SELECT COUNT(*) AS c FROM categories').get().c
+      ancestors = walkAncestorsTx(db, String(row.parentId), { limit: total, strict: false }).ancestors
+    }
+    return { ok: true, data: { category: rowToRecord(row), ancestors } }
   } catch (err) {
     return mapError(err, 'getCategory')
   } finally {
@@ -346,6 +505,9 @@ function getCategory(categoryId) {
 /**
  * 创建自定义分类。id 由主进程生成（安全随机 hex），
  * 主键碰撞时有限重试，禁止静默覆盖。
+ * Round 23C 批 1：可选 parentId——省略或 null = 创建为根；
+ * 指向不存在分类或 system 分类 → CATEGORY_INVALID_PARENT；
+ * 超过最大深度 → CATEGORY_PARENT_DEPTH_EXCEEDED（新节点 subtreeHeight=1）。
  */
 function createCategory(input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
@@ -361,6 +523,14 @@ function createCategory(input) {
   if (!description.ok) return fail('INVALID_INPUT')
   const allowed = normalizeAllowedResourceTypes(input.allowedResourceTypes)
   if (!allowed.ok) return fail(allowed.code)
+  // 层级：parentId 形状校验（事务外；省略或 null = 创建为根）
+  const rawParentId = input.parentId
+  if (rawParentId !== undefined && rawParentId !== null) {
+    if (typeof rawParentId !== 'string' || !validateCategoryId(rawParentId)) {
+      return fail('INVALID_INPUT')
+    }
+  }
+  const requestedParentId = rawParentId === undefined || rawParentId === null ? null : rawParentId
 
   let db = null
   try {
@@ -370,22 +540,45 @@ function createCategory(input) {
       const now = new Date().toISOString()
       const maxOrderRow = db.prepare('SELECT COALESCE(MAX(sortOrder), 0) AS m FROM categories').get()
       const sortOrder = (maxOrderRow ? maxOrderRow.m : 0) + 1
-      const insert = db.prepare(`
+      const insertWithParent = requestedParentId !== null
+      const insert = db.prepare(insertWithParent ? `
+        INSERT INTO categories
+          (id, kind, displayName, nameKey, icon, color, description,
+           allowedResourceTypes, sortOrder, isHidden, version, createdAt, updatedAt, parentId)
+        VALUES (?, 'custom', ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?)
+      ` : `
         INSERT INTO categories
           (id, kind, displayName, nameKey, icon, color, description,
            allowedResourceTypes, sortOrder, isHidden, version, createdAt, updatedAt)
         VALUES (?, 'custom', ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)
       `)
+      // 层级门禁（§7-A 同一实现）：在任何写入之前完成校验。probeId 为尚未插入的
+      // 新节点占位 id——computeSubtreeHeightTx 对其自然返回 subtreeHeight=1；
+      // 新节点不可能出现在目标父的祖先链上，环检测数学上恒通过，
+      // 但仍复用同一校验函数保持单一实现（v4 §7 行 4）。
+      if (requestedParentId !== null) {
+        const total = db.prepare('SELECT COUNT(*) AS c FROM categories').get().c
+        enforceHierarchyGateTx(db, requestedParentId, null, generateCustomCategoryId(), total)
+      }
       let lastErr = null
+      let insertedId = null
       for (let attempt = 0; attempt <= CUSTOM_ID_GENERATE_RETRIES; attempt++) {
         const id = generateCustomCategoryId()
         try {
-          insert.run(
-            id, name.value, name.nameKey, icon.value, color.value,
-            description.value, JSON.stringify(allowed.value), sortOrder, now, now
-          )
-          created = rowToRecord(db.prepare('SELECT * FROM categories WHERE id = ?').get(id))
-          return
+          if (insertWithParent) {
+            insert.run(
+              id, name.value, name.nameKey, icon.value, color.value,
+              description.value, JSON.stringify(allowed.value), sortOrder, now, now,
+              requestedParentId
+            )
+          } else {
+            insert.run(
+              id, name.value, name.nameKey, icon.value, color.value,
+              description.value, JSON.stringify(allowed.value), sortOrder, now, now
+            )
+          }
+          insertedId = id
+          break
         } catch (err) {
           const kind = classifyConstraintError(err)
           if (kind === 'nameKey') throw bizError('CATEGORY_NAME_TAKEN')
@@ -393,7 +586,8 @@ function createCategory(input) {
           throw err
         }
       }
-      throw lastErr || new Error('custom id generation exhausted')
+      if (insertedId === null) throw lastErr || new Error('custom id generation exhausted')
+      created = rowToRecord(db.prepare('SELECT * FROM categories WHERE id = ?').get(insertedId))
     })
     run.immediate()
     return { ok: true, data: { category: created } }
@@ -404,14 +598,36 @@ function createCategory(input) {
   }
 }
 
-/** 更新分类显示元数据（乐观并发） */
+/**
+ * 更新分类显示元数据与父子归属（乐观并发）。
+ *
+ * Round 23C 批 1：updates 允许集新增 parentId——字段省略表示不改变现有 parentId；
+ * 显式 null 表示移动到根；两者严格区分。移动校验顺序与公开错误优先级为
+ * v4 设计 §7-A 唯一定稿，实施期不得调整：
+ *   事务外形状校验失败即 INVALID_INPUT 且零触库；
+ *   事务内 SELECT → CATEGORY_NOT_FOUND → VERSION_CONFLICT → CUSTOM_ONLY_OPERATION
+ *   → CATEGORY_INVALID_PARENT → CATEGORY_PARENT_CYCLE → 计算 newParentDepth
+ *   → 后代遍历 subtreeHeight → CATEGORY_PARENT_DEPTH_EXCEEDED
+ *   → 其他依赖数据库状态的字段业务校验 → 原子 UPDATE version+1 → 提交后恰一次广播。
+ */
 function updateCategory(input) {
+  // ---- 事务外纯输入校验（任一失败返回 INVALID_INPUT，不访问数据库）----
+  // 步骤 1：input 必须是普通对象
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     return fail('INVALID_INPUT')
   }
   const { categoryId, expectedVersion, updates } = input
+  // 步骤 2：categoryId 形状；parentId 形状（显式提供且非 undefined 时必须为合法分类 id 或 null）
   if (!validateCategoryId(categoryId)) return fail('INVALID_INPUT')
+  if (updates !== null && typeof updates === 'object' && !Array.isArray(updates)) {
+    const p = updates.parentId
+    if (p !== undefined && p !== null && (typeof p !== 'string' || !validateCategoryId(p))) {
+      return fail('INVALID_INPUT')
+    }
+  }
+  // 步骤 3：expectedVersion 正整数
   if (!Number.isInteger(expectedVersion) || expectedVersion < 1) return fail('INVALID_INPUT')
+  // 步骤 4：updates 白名单过滤与普通字段规范化
   if (updates === null || typeof updates !== 'object' || Array.isArray(updates)) {
     return fail('INVALID_INPUT')
   }
@@ -419,7 +635,7 @@ function updateCategory(input) {
   for (const forbidden of ['id', 'kind', 'sortOrder', 'version', 'nameKey', 'createdAt', 'updatedAt']) {
     if (forbidden in updates) return fail('INVALID_INPUT')
   }
-  const allowedKeys = ['displayName', 'icon', 'color', 'description', 'isHidden', 'allowedResourceTypes']
+  const allowedKeys = ['displayName', 'icon', 'color', 'description', 'isHidden', 'allowedResourceTypes', 'parentId']
   const presentKeys = Object.keys(updates).filter((k) => updates[k] !== undefined)
   if (presentKeys.length === 0) return fail('INVALID_INPUT')
   for (const k of presentKeys) {
@@ -461,14 +677,34 @@ function updateCategory(input) {
     db = acquireDb()
     let updated = null
     const run = db.transaction(() => {
+      // ---- 同一 IMMEDIATE 写事务、同一权威快照 ----
+      // 步骤 1：SELECT 当前分类行
       const row = db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId)
+      // 步骤 2：不存在 → CATEGORY_NOT_FOUND
       if (!row) throw bizError('CATEGORY_NOT_FOUND')
+      // 步骤 3：version 不符 → VERSION_CONFLICT（先于全部新增层级语义错误）
       if (row.version !== expectedVersion) throw bizError('VERSION_CONFLICT')
-      if (allowed !== null && row.kind === 'system') throw bizError('CUSTOM_ONLY_OPERATION')
 
-      // Phase 14（v3）：自定义分类收窄 allowedResourceTypes 时，同一 IMMEDIATE 事务内
-      // 检查现有成员身份是否全部落在"本次已校验的新集合"内（与旧存储值无关——
-      // 旧存储损坏不会被解释为不限）。冲突 → CATEGORY_MEMBERS_TYPE_CONFLICT，
+      // 步骤 4：kind 门禁——system 分类尝试设置 parentId 或改 allowedResourceTypes
+      //         → CUSTOM_ONLY_OPERATION（system 分类 parentId 恒为 NULL）
+      const parentRequested = 'parentId' in updates && updates.parentId !== undefined
+      if ((parentRequested || allowed !== null) && row.kind === 'system') {
+        throw bizError('CUSTOM_ONLY_OPERATION')
+      }
+
+      // 步骤 5-10：层级门禁（enforceHierarchyGateTx 单一实现，顺序同 §7-A）
+      let nextParentId = row.parentId === undefined || row.parentId === null ? null : String(row.parentId)
+      if (parentRequested) {
+        // 显式 null = 移动到根（newParentDepth=0）；非空字符串已在事务外过形状校验
+        const requestedParent = updates.parentId === null ? null : String(updates.parentId)
+        const total = db.prepare('SELECT COUNT(*) AS c FROM categories').get().c
+        enforceHierarchyGateTx(db, requestedParent, categoryId, categoryId, total)
+        nextParentId = requestedParent
+      }
+
+      // 步骤 11：其他依赖数据库状态的字段业务校验——自定义分类收窄
+      // allowedResourceTypes 时，同一事务内检查现有成员身份是否全部落在
+      // "本次已校验的新集合"内。冲突 → CATEGORY_MEMBERS_TYPE_CONFLICT，
       // 整体回滚；禁止静默删除成员关系。空数组=不限恒通过；放宽恒通过。
       if (allowed !== null && row.kind === 'custom' && allowed.value.length > 0) {
         const allowedSet = new Set(allowed.value)
@@ -480,6 +716,8 @@ function updateCategory(input) {
         }
       }
 
+      // 步骤 12：原子 UPDATE（parentId 及其他提交字段、version+1、updatedAt）。
+      // parentId 未被请求时保持既有 SQL 形态，不引用该列（兼容未升级历史库）。
       const next = {
         displayName: name ? name.value : row.displayName,
         nameKey: name ? name.nameKey : row.nameKey,
@@ -490,16 +728,30 @@ function updateCategory(input) {
         allowedResourceTypes: allowed ? JSON.stringify(allowed.value) : row.allowedResourceTypes,
       }
       try {
-        db.prepare(`
-          UPDATE categories SET
-            displayName = ?, nameKey = ?, icon = ?, color = ?, description = ?,
-            isHidden = ?, allowedResourceTypes = ?,
-            version = version + 1, updatedAt = ?
-          WHERE id = ?
-        `).run(
-          next.displayName, next.nameKey, next.icon, next.color, next.description,
-          next.isHidden, next.allowedResourceTypes, new Date().toISOString(), categoryId
-        )
+        if (parentRequested) {
+          db.prepare(`
+            UPDATE categories SET
+              displayName = ?, nameKey = ?, icon = ?, color = ?, description = ?,
+              isHidden = ?, allowedResourceTypes = ?, parentId = ?,
+              version = version + 1, updatedAt = ?
+            WHERE id = ?
+          `).run(
+            next.displayName, next.nameKey, next.icon, next.color, next.description,
+            next.isHidden, next.allowedResourceTypes, nextParentId,
+            new Date().toISOString(), categoryId
+          )
+        } else {
+          db.prepare(`
+            UPDATE categories SET
+              displayName = ?, nameKey = ?, icon = ?, color = ?, description = ?,
+              isHidden = ?, allowedResourceTypes = ?,
+              version = version + 1, updatedAt = ?
+            WHERE id = ?
+          `).run(
+            next.displayName, next.nameKey, next.icon, next.color, next.description,
+            next.isHidden, next.allowedResourceTypes, new Date().toISOString(), categoryId
+          )
+        }
       } catch (err) {
         if (classifyConstraintError(err) === 'nameKey') throw bizError('CATEGORY_NAME_TAKEN')
         throw err
@@ -507,6 +759,7 @@ function updateCategory(input) {
       updated = rowToRecord(db.prepare('SELECT * FROM categories WHERE id = ?').get(categoryId))
     })
     run.immediate()
+    // 步骤 13：成功提交后由 handler 广播恰好一次 update
     return { ok: true, data: { category: updated } }
   } catch (err) {
     return mapError(err, 'updateCategory')
@@ -515,7 +768,12 @@ function updateCategory(input) {
   }
 }
 
-/** 全量重排序（必须提供全集 orderedIds + 每行 expectedVersions） */
+/**
+ * 全量重排序（必须提供全集 orderedIds + 每行 expectedVersions）。
+ * 公开载荷不变（v4 §7 行 7）：渲染端在树形模式下提交树的 DFS 先序全集；
+ * reorder 永不修改 parentId——移动父级只能经 update，读写职责单一；
+ * 只写 sortOrder/version/updatedAt 三列。
+ */
 function reorderCategories(input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     return fail('INVALID_INPUT')
@@ -612,9 +870,17 @@ function resetSystemCategory(input) {
 }
 
 /**
- * 删除自定义分类。
- * 同一 IMMEDIATE 事务：删成员 → 删 pending → 逻辑单元置 tombstone → 删分类行。
- * 绝不触碰资源表、resource_folders、`_page` 表或磁盘文件。
+ * 删除自定义分类（Round 23C 批 1：含子分类时采用唯一确定性策略「直接子分类提升」，
+ * v4 设计 §7-C）。
+ * 同一 IMMEDIATE 事务按序执行：
+ *   SELECT 被删行 → NOT_FOUND / SYSTEM_CATEGORY_UNDELETABLE / VERSION_CONFLICT
+ *   （维持既有顺序）→ 提升直接子分类（parentId=被删者的父 id、version+1、
+ *   updatedAt=同一次事务生成的 now；每个直接子分类恰好递增一次，孙级及更深后代
+ *   不递增）→ 清理 category_members → category_pending_members → legacy units
+ *   置 tombstone → 最后删除被删分类行（先提升后删除，兼容外键顺序）。
+ * 除 parentId/version/updatedAt 三列外不改变子分类任何字段；
+ * 绝不触碰资源表、resource_folders、`_page` 表或磁盘文件；
+ * 返回 promotedChildren 数量；任一步失败整体回滚。
  */
 function deleteCategory(input) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
@@ -629,11 +895,29 @@ function deleteCategory(input) {
     db = acquireDb()
     let removedMembers = 0
     let removedPending = 0
+    let promotedChildren = 0
     const run = db.transaction(() => {
-      const row = db.prepare('SELECT id, kind, version FROM categories WHERE id = ?').get(categoryId)
+      const hasParentColumn = hasParentColumnTx(db)
+      const row = hasParentColumn
+        ? db.prepare('SELECT id, kind, version, parentId FROM categories WHERE id = ?').get(categoryId)
+        : db.prepare('SELECT id, kind, version FROM categories WHERE id = ?').get(categoryId)
       if (!row) throw bizError('CATEGORY_NOT_FOUND')
       if (row.kind === 'system') throw bizError('SYSTEM_CATEGORY_UNDELETABLE')
       if (row.version !== expectedVersion) throw bizError('VERSION_CONFLICT')
+
+      // 子分类提升（先提升后删除）：单条 UPDATE 使每个直接子分类恰好递增一次，
+      // 孙级及更深后代的 parentId 未被修改故不得额外递增。
+      if (hasParentColumn) {
+        const childRows = db.prepare(
+          'SELECT id FROM categories WHERE parentId = ?'
+        ).all(categoryId)
+        if (childRows.length > 0) {
+          const now = new Date().toISOString() // 本次事务内生成的一次性时间戳
+          promotedChildren = db.prepare(
+            'UPDATE categories SET parentId = ?, version = version + 1, updatedAt = ? WHERE parentId = ?'
+          ).run(row.parentId === undefined || row.parentId === null ? null : String(row.parentId), now, categoryId).changes
+        }
+      }
 
       removedMembers = db.prepare('DELETE FROM category_members WHERE categoryId = ?').run(categoryId).changes
       removedPending = db.prepare('DELETE FROM category_pending_members WHERE categoryId = ?').run(categoryId).changes
@@ -644,7 +928,7 @@ function deleteCategory(input) {
       db.prepare('DELETE FROM categories WHERE id = ?').run(categoryId)
     })
     run.immediate()
-    return { ok: true, data: { removedMembers, removedPending } }
+    return { ok: true, data: { removedMembers, removedPending, promotedChildren } }
   } catch (err) {
     return mapError(err, 'deleteCategory')
   } finally {
@@ -1264,6 +1548,7 @@ module.exports = {
   MEMBERS_PAGE_MAX_LIMIT,
   MEMBERS_BATCH_MAX,
   APPLY_CATEGORY_IDS_MAX,
+  CATEGORY_MAX_DEPTH,
   // 内部工具（legacy-import 复用；测试可见）
   fail,
   bizError,

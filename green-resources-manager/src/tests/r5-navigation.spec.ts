@@ -36,7 +36,8 @@ const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {
 function systemCat(id: string, name: string, sortOrder: number, overrides: Partial<CategoryRecord> = {}): CategoryRecord {
   return {
     id, kind: 'system', displayName: name, icon: '🎮', color: '', description: `${name}描述`,
-    allowedResourceTypes: [], sortOrder, isHidden: false, version: 1, createdAt: 't', updatedAt: 't', ...overrides,
+    allowedResourceTypes: [], sortOrder, isHidden: false, version: 1, parentId: null,
+    createdAt: 't', updatedAt: 't', ...overrides,
   }
 }
 

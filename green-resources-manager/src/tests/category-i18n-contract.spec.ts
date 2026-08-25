@@ -62,15 +62,34 @@ describe('四语言键集合一致 (T-I1)', () => {
     }
   })
 
-  it('errors.* 覆盖主进程 PUBLIC_ERROR_CODES 全部 15 码 + fallback（真实交叉校验）', () => {
+  it('errors.* 覆盖主进程 PUBLIC_ERROR_CODES 全部 18 码 + fallback（真实交叉校验）', () => {
     const codes = [...repo.PUBLIC_ERROR_CODES].sort()
-    expect(codes.length).toBe(15)
+    expect(codes.length).toBe(18)
     for (const categories of [zhCNCategories, zhTWCategories, enCategories, jaCategories] as any[]) {
       const errorKeys = Object.keys(categories.errors)
       for (const code of codes) {
         expect(errorKeys, `缺少错误码文案: ${code}`).toContain(code)
       }
       expect(errorKeys).toContain('fallback')
+    }
+  })
+
+  it('Round 23C 批 1：三个层级错误键四语言齐备且均为非空字符串（无 Emoji 文案）', () => {
+    // ACCEPT-108 P2：用 as const + keyof 收窄做明确类型索引，杜绝类型逃逸
+    const hierarchyCodes = ['CATEGORY_INVALID_PARENT', 'CATEGORY_PARENT_CYCLE', 'CATEGORY_PARENT_DEPTH_EXCEEDED'] as const
+    type HierarchyErrorCode = (typeof hierarchyCodes)[number]
+    const locales: ReadonlyArray<{ loc: string; errors: Record<HierarchyErrorCode, string> }> = [
+      { loc: 'zh-CN', errors: zhCNCategories.errors satisfies Record<HierarchyErrorCode, string> },
+      { loc: 'zh-TW', errors: zhTWCategories.errors satisfies Record<HierarchyErrorCode, string> },
+      { loc: 'en', errors: enCategories.errors satisfies Record<HierarchyErrorCode, string> },
+      { loc: 'ja', errors: jaCategories.errors satisfies Record<HierarchyErrorCode, string> },
+    ]
+    for (const code of hierarchyCodes) {
+      for (const { loc, errors } of locales) {
+        const value = errors[code]
+        expect(value, `${loc} 缺少 ${code}`).toBeTypeOf('string')
+        expect(value.length, `${loc} 的 ${code} 为空`).toBeGreaterThan(0)
+      }
     }
   })
 

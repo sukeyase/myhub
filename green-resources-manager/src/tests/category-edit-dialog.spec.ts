@@ -19,6 +19,7 @@ function customCategory(overrides: Partial<CategoryRecord> = {}): CategoryRecord
     sortOrder: 11,
     isHidden: false,
     version: 3,
+    parentId: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,

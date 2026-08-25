@@ -40,6 +40,27 @@ function createV4Db(): Database.Database {
     version TEXT
   )`)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_resource_folders_page ON resource_folders(pageId, resourceType)`)
+  // Round 23C 批 1：真实 v4 库已由 migration 004 创建分类表族（categories 等 5 张表）。
+  // 迁移 008 的 categories 自检依赖该表存在，夹具必须与真实 v4 状态一致。
+  db.exec(`CREATE TABLE IF NOT EXISTS categories (
+    id                   TEXT PRIMARY KEY,
+    kind                 TEXT NOT NULL CHECK (kind IN ('system','custom')),
+    displayName          TEXT NOT NULL,
+    nameKey              TEXT NOT NULL UNIQUE,
+    icon                 TEXT NOT NULL DEFAULT '',
+    color                TEXT NOT NULL DEFAULT '',
+    description          TEXT NOT NULL DEFAULT '',
+    allowedResourceTypes TEXT NOT NULL DEFAULT '[]',
+    sortOrder            INTEGER NOT NULL,
+    isHidden             INTEGER NOT NULL DEFAULT 0,
+    version              INTEGER NOT NULL DEFAULT 1,
+    createdAt            TEXT NOT NULL,
+    updatedAt            TEXT NOT NULL
+  )`)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_categories_order ON categories(sortOrder)`)
+  for (const t of ['category_members', 'category_legacy_units', 'category_legacy_sources', 'category_pending_members']) {
+    db.exec(`CREATE TABLE IF NOT EXISTS ${t} (id TEXT PRIMARY KEY)`)
+  }
   // Set user_version to 4
   db.pragma('user_version = 4')
   return db

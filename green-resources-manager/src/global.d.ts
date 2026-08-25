@@ -28,6 +28,8 @@ import type {
   CategoryMembersHydrateResult,
   CategoryMembersApplyInput,
   CategoryMembersApplyResult,
+  CategoryGetResult,
+  CategoryDeleteResult,
 } from './types/category'
 import type {
   MediaGroupData,
@@ -461,19 +463,25 @@ declare global {
         callback: (payload: { resourceType: string; resourceId: string; isFavorite: boolean }) => void
       ) => () => void
 
-      // 统一分类注册表（第13阶段）
+      // 统一分类注册表（第13阶段；Round 23C 批 1 起错误码合计 18 个，新增
+      // CATEGORY_INVALID_PARENT | CATEGORY_PARENT_CYCLE | CATEGORY_PARENT_DEPTH_EXCEEDED）
       // 错误码：INVALID_INPUT | UNAUTHORIZED | CATEGORY_NOT_FOUND | CATEGORY_NAME_TAKEN
       //        | SYSTEM_CATEGORY_UNDELETABLE | SYSTEM_ONLY_OPERATION | CUSTOM_ONLY_OPERATION
       //        | INVALID_RESOURCE_TYPE | RESOURCE_NOT_FOUND | RESOURCE_TYPE_MISMATCH
-      //        | VERSION_CONFLICT | DATABASE_BUSY | DATABASE_ERROR
+      //        | VERSION_CONFLICT | RESOURCE_TYPE_NOT_ALLOWED | CATEGORY_MEMBERS_TYPE_CONFLICT
+      //        | CATEGORY_INVALID_PARENT | CATEGORY_PARENT_CYCLE | CATEGORY_PARENT_DEPTH_EXCEEDED
+      //        | DATABASE_BUSY | DATABASE_ERROR
       // 所有含 categoryId 的通道先过 validateCategoryId —— 'test-game' 等遗留 id 一律 INVALID_INPUT
       categoryList: () => Promise<CategoryEnvelope<{ categories: CategoryRecord[] }>>
-      categoryGet: (input: { categoryId: string }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>
+      // ancestors 按「根 → 直接父」排列，根分类为空数组
+      categoryGet: (input: { categoryId: string }) => Promise<CategoryEnvelope<CategoryGetResult>>
       categoryCreate: (input: CategoryCreateInput) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>
       categoryUpdate: (input: CategoryUpdateInput) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>
+      // 载荷不变；reorder 永不修改 parentId（移动父级唯一通道为 categoryUpdate）
       categoryReorder: (input: CategoryReorderInput) => Promise<CategoryEnvelope<{ categories: CategoryRecord[] }>>
       categoryResetSystem: (input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>
-      categoryDelete: (input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<{ removedMembers: number; removedPending: number }>>
+      // 含子分类时采用「直接子分类提升」：每个直接子分类 parentId=被删者的父 id、version+1、updatedAt 刷新
+      categoryDelete: (input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<CategoryDeleteResult>>
       categoryMembersAdd: (input: { categoryId: string; members: CategoryMemberRef[] }) => Promise<CategoryEnvelope<{ addedCount: number; duplicateCount: number }>>
       categoryMembersRemove: (input: { categoryId: string; members: CategoryMemberRef[] }) => Promise<CategoryEnvelope<{ removedCount: number; missingCount: number }>>
       // 稳定 keyset 分页：total = types 过滤后的原始成员行数；nextCursor=null 表示遍历完成；

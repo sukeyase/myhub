@@ -27,7 +27,7 @@ function systemCat(id: string, name: string, sortOrder: number, overrides: Parti
   return {
     id, kind: 'system', displayName: name, icon: '🎮', color: '', description: `${name}描述`,
     allowedResourceTypes: [id === 'audio' ? 'audio' : 'games'], sortOrder, isHidden: false, version: 1,
-    createdAt: 't', updatedAt: 't', ...overrides,
+    parentId: null, createdAt: 't', updatedAt: 't', ...overrides,
   }
 }
 
@@ -35,7 +35,7 @@ function customCat(overrides: Partial<CategoryRecord> = {}): CategoryRecord {
   return {
     id: CUSTOM_ID, kind: 'custom', displayName: '我的合集', icon: '', color: '#5285e0',
     description: '', allowedResourceTypes: [], sortOrder: 11, isHidden: false, version: 2,
-    createdAt: 't', updatedAt: 't', ...overrides,
+    parentId: null, createdAt: 't', updatedAt: 't', ...overrides,
   }
 }
 

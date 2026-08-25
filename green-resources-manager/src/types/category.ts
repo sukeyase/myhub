@@ -4,6 +4,9 @@
  * 与主进程 electron/database/category-repository.js 的返回结构一一对应。
  * 禁止在组件中重复声明近似接口。
  * Phase 14 追加：counts / hydrate / apply 三通道类型与 2 个新错误码（合计 15 个）。
+ * Round 23C 批 1：父子层级数据契约——CategoryRecord.parentId、CreateInput/UpdateInput
+ * 可选 parentId、categoryGet 返回 ancestors、categoryDelete 返回 promotedChildren，
+ * 以及 3 个层级错误码（合计 18 个）。
  */
 
 /** 分类种类：系统分类（10 个稳定 pageId）或自定义分类（custom-*） */
@@ -24,6 +27,9 @@ export type CategoryErrorCode =
   | 'VERSION_CONFLICT'
   | 'RESOURCE_TYPE_NOT_ALLOWED'
   | 'CATEGORY_MEMBERS_TYPE_CONFLICT'
+  | 'CATEGORY_INVALID_PARENT'
+  | 'CATEGORY_PARENT_CYCLE'
+  | 'CATEGORY_PARENT_DEPTH_EXCEEDED'
   | 'DATABASE_BUSY'
   | 'DATABASE_ERROR'
 
@@ -38,6 +44,11 @@ export interface CategoryRecord {
   description: string
   /** 允许的资源类型（规范身份；空数组 = 不限类型） */
   allowedResourceTypes: string[]
+  /**
+   * 父分类 id；null = 根分类（仅 custom 分类可拥有父级，system 恒为 null）。
+   * 迁移 008 之后主进程 rowToRecord 恒输出本字段，类型必填（ACCEPT-108 P1-1）。
+   */
+  parentId: string | null
   sortOrder: number
   isHidden: boolean
   /** 乐观并发版本号（update/delete/reorder/reset 需回传 expectedVersion） */
@@ -93,6 +104,26 @@ export interface CategoryCreateInput {
   color?: string
   description?: string
   allowedResourceTypes?: string[]
+  /**
+   * 可选父分类 id。省略或 null = 创建为根；
+   * 必须指向已存在的 custom 分类（system 或不存在 → CATEGORY_INVALID_PARENT），
+   * 且不得使任何节点超过最大层级 3（根=第 1 层）。
+   */
+  parentId?: string | null
+}
+
+/** category-get 输出：ancestors 按「根 → 直接父」排列，根分类为空数组 */
+export interface CategoryGetResult {
+  category: CategoryRecord
+  ancestors: CategoryRecord[]
+}
+
+/** category-delete 输出（v4 §7-C 子分类提升策略） */
+export interface CategoryDeleteResult {
+  removedMembers: number
+  removedPending: number
+  /** 被提升的直接子分类数量（每个恰递增一次 version，孙级及更深后代不递增） */
+  promotedChildren: number
 }
 
 export interface CategoryUpdateInput {
@@ -106,6 +137,12 @@ export interface CategoryUpdateInput {
     isHidden?: boolean
     /** 仅自定义分类可改（系统分类 → CUSTOM_ONLY_OPERATION） */
     allowedResourceTypes?: string[]
+    /**
+     * 可选父分类 id（移动父级唯一通道）。字段省略 = 不改变现有 parentId；
+     * 显式 null = 移动到根。目标必须为存在的 custom 分类；移动门禁校验整棵子树：
+     * newParentDepth + subtreeHeight ≤ 3，违反 → CATEGORY_PARENT_DEPTH_EXCEEDED。
+     */
+    parentId?: string | null
   }
 }
 

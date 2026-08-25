@@ -137,6 +137,9 @@
     "VERSION_CONFLICT": "分類已被其他視窗修改，請重新整理後重試",
     "RESOURCE_TYPE_NOT_ALLOWED": "該分類不允許此資源類型",
     "CATEGORY_MEMBERS_TYPE_CONFLICT": "分類中存在與新類型限制衝突的成員，請先移出後再修改",
+    "CATEGORY_INVALID_PARENT": "目標父分類不存在或不能作為父級",
+    "CATEGORY_PARENT_CYCLE": "不能將分類移動到自身或它的下級分類",
+    "CATEGORY_PARENT_DEPTH_EXCEEDED": "超出最大分類層級（最多三級）",
     "DATABASE_BUSY": "資料庫忙碌，請稍後重試",
     "DATABASE_ERROR": "分類操作失敗，請稍後重試",
     "fallback": "操作失敗，請稍後重試"

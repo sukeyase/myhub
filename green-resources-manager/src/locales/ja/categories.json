@@ -137,6 +137,9 @@
     "VERSION_CONFLICT": "カテゴリが別のウィンドウで変更されました。更新して再試行してください",
     "RESOURCE_TYPE_NOT_ALLOWED": "このカテゴリではこのリソースタイプは許可されていません",
     "CATEGORY_MEMBERS_TYPE_CONFLICT": "新しいタイプ制限と競合するメンバーがあります。先に外してから変更してください",
+    "CATEGORY_INVALID_PARENT": "親カテゴリが存在しないか、親として指定できません",
+    "CATEGORY_PARENT_CYCLE": "自分自身またはその配下のカテゴリへは移動できません",
+    "CATEGORY_PARENT_DEPTH_EXCEEDED": "最大階層数（3階層）を超えています",
     "DATABASE_BUSY": "データベースがビジー状態です。後で再試行してください",
     "DATABASE_ERROR": "カテゴリ操作に失敗しました。後で再試行してください",
     "fallback": "操作に失敗しました。後で再試行してください"

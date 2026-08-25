@@ -18,6 +18,7 @@ function cat(id: string, name: string, overrides: Partial<CategoryRecord> = {}):
   return {
     id, kind: 'custom', displayName: name, icon: '', color: '', description: '',
     allowedResourceTypes: [], sortOrder: 11, isHidden: false, version: 1,
+    parentId: null,
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
   }
