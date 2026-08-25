@@ -22,7 +22,7 @@
 - **第23阶段｜分类中心父子层级契约、迁移序列与无回退批次重排设计 v2 已由 ACCEPT-105 独立复验不通过。** ACCEPT-104 三项原问题已按方向关闭，但移动节点只校验自身新深度、未计整棵子树高度；删除父分类提升子分类时未定义子行 `version/updatedAt` 递增；并发文字又把乐观锁胜负顺序写反。禁止开始批 1。
 - **第23阶段｜分类子树移动深度与提升版本并发契约 v3 已由 ACCEPT-106 独立复验不通过。** ACCEPT-105 三项问题已按方向关闭，但固定 32 次“所有祖先/后代遍历”上限会把拥有 33 个以上合法后代的宽树误判为损坏；移动校验把 expectedVersion 放第9步，却又声明 VERSION_CONFLICT 为第二优先，且允许实施时再选择顺序，未形成唯一契约。禁止开始批 1。
 - **第23阶段｜分类宽树遍历安全与移动错误优先级定稿已由 ACCEPT-107 独立复验通过。** v4 已关闭合法宽树误拒与移动错误优先级不唯一两项阻断；Round 23C 实施前设计正式生效。下一唯一任务为「第23阶段｜分类父子层级数据契约与迁移008仓储落地」，只批准 v4 报告 §15 批 1。
-- 私人备份：ACCEPT-103 闭环已提交为 `b70a649` 并成功显式推送到私人 `backup/main`，同时补齐此前 ACCEPT-102 未上传的提交链；`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持，DeepSeek 不处理 GitHub、commit 或 push。
+- 私人备份：ACCEPT-107 设计闭环已提交为 `4f1fa74` 并成功显式推送到私人 `backup/main`；`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持，DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -802,7 +802,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；最新已确认的 ACCEPT-103 闭环提交为 `b70a649`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；最新已确认的 ACCEPT-107 设计闭环提交为 `4f1fa74`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -1479,3 +1479,9 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 安全：HEAD `80f57d91c3784371a2d512c713abf90798f588a9`；数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持；本轮无新增临时或调试产物。
 - 下一唯一任务：**第23阶段｜分类父子层级数据契约与迁移008仓储落地**。只实施 v4 报告 §15 批 1；完成后停下等待 Codex 独立验收。
 - 详细证据：`results/23-category-center-collection-gallery-architecture-design-v4-codex-acceptance.md`。
+
+### 2026-08-25｜ACCEPT-107 通过后私人 GitHub 备份
+
+- Round 23C v4 设计、v1～v3 否决验收链、ACCEPT-107 通过报告及 CURRENT-STATE 状态收口已提交为 `4f1fa74`，并显式推送到私人 `backup/main`。
+- 暂存集仅含上述 6 个文档文件；无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或应用生产代码；`src/fun-ui` 既有脏子模块未进入提交。
+- 推送仅对该命令临时禁用不可用代理，未修改 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
