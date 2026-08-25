@@ -13,7 +13,18 @@
     "countTooltipSystem": "This number is the page index count and may include stale entries",
     "countTooltipCustom": "This number is the membership count and may include stale entries",
     "emptyCustom": "No custom categories yet",
-    "emptyCustomHint": "Create a custom category and add any resources to it (a resource can belong to multiple categories)"
+    "emptyCustomHint": "Create a custom category and add any resources to it (a resource can belong to multiple categories)",
+    "countUnknown": "—",
+    "countsUnknown": "Some category counts are unavailable and shown as placeholders",
+    "emptyAll": "No categories yet",
+    "emptyAllHint": "System categories and the custom categories you create will appear here. Create your first category below.",
+    "workspaceRightLabel": "Category Details",
+    "workspaceRightTitle": "Category Details",
+    "workspaceRightGuide": "Select a category on the left to see its details, subcategories, and featured resources here.",
+    "workspaceRightClose": "Close category details",
+    "toolbarLabel": "Category center tools",
+    "scopePlaceholder": "All categories",
+    "searchPlaceholder": "Search categories"
   },
   "card": {
     "edit": "Edit",
@@ -60,6 +71,7 @@
   "delete": {
     "title": "Delete Category",
     "body": "Delete category “{name}”? {count} membership relations will be removed.",
+    "bodyUnknown": "Delete category “{name}”? The membership count is currently unavailable. Deleting only removes membership relations and does not delete any resource records or files on disk.",
     "note": "Deleting a category only removes membership relations; no resource records and no files on disk will be deleted.",
     "acknowledge": "I understand: only relations are removed, no resources or files are deleted",
     "confirm": "Delete",

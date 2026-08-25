@@ -15,7 +15,9 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成。** 入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
+- 当前状态：**第23阶段｜首页分类广播失败保留与删除确认未知计数修复已由 ACCEPT-111 独立重新验收通过，Round 23C 批 2 整体完成。** `refreshPreservingSnapshot()` 的列表失败保留、成功原子替换、generation/dispose 门禁，以及删除确认 unknown/0/正数分流均已通过实际代码和行为测试复核；下一唯一任务为「第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地」。
+- **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
+- **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
 - **第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计已由 ACCEPT-104 独立验收不通过。** 阻断为：强制父子层级被排除在九个实施批次之外且被放到整体验收之后；层级迁移误用已占用的 `005`；批 2～批 6 有意让编辑、排序、隐藏等现有能力暂时不可达。禁止开始分类中心生产实施。
@@ -66,6 +68,46 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜首页分类广播失败保留与删除确认未知计数修复 Codex 独立重新验收（2026-08-26，ACCEPT-111）：
+
+- 状态：**通过。** ACCEPT-110 两项阻断全部关闭，Round 23C 批 2 整体完成。
+- 独立验证：tsc 0 diagnostics；定向 9 files / 145 passed；标准全量 291 files / 5901 passed / 4 skipped / 0 failed；Build 通过；正式 UI Emoji 门禁与 diff check 通过；无 JS 修改，node check 不适用。
+- 安全：验收时 HEAD `47657a281ab6e96c7e8993f60b8290533cb0e17b`；数据库三项指纹、Backups 670 / 65863680、pet-data 不存在、三类临时目录为 0、origin 防护、fun-ui 既有脏状态与桌宠冻结区均保持。
+- 非阻断记录：实施报告将工作区 spec 单文件数量写为 23，独立运行实际为 22；总数正确，不影响行为结论。
+- 下一唯一任务：**第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地**。详细证据：`results/23-home-category-refresh-preservation-delete-unknown-count-rework-codex-acceptance.md`。
+
+第23阶段｜首页分类广播失败保留与删除确认未知计数修复 实施（2026-08-26，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-110 两项阻断（P1-1 首页广播重载 categoryList 失败保留旧入口；P1-2 删除确认未知成员数不显示为 0）；不重写已通过主体，不进入收藏馆卡片行与更多菜单。
+- P1-1：useHomeCategoryEntries 新增保留式刷新 `refreshPreservingSnapshot()`（与首次加载 `load()` 语义区分）——已有成功快照后广播刷新请求期间不触碰 entries/status（旧入口始终可见）；categoryList 的 ok:false/reject/无效结构均保留旧快照并置 `refreshFailed=true`（非阻断）；下一次成功刷新原子替换并清除失败状态；generation 与卸载门禁与 load 一致。HomeView 广播 handler 改调 `refreshPreservingSnapshot()`（仅一处）。
+- P1-2：CategoryDeleteConfirmDialog.memberCount 改为 `number | null`；null 显示独立四语言文案 `categories.delete.bodyUnknown`（绝不插入 0）；真实 0 与正数照常显示。CategoryCenterView 直接传 `countOf(categoryId)`（删除 `?? 0`）。
+- 白名单外必要联动：无。useCategories.ts、CategoryCenterWorkspace.vue、CategoryEditDialog/PickerDialog、CategoryResourceView、App/GenericResourceView 均零改动；useHomeCategoryEntries 本轮仅解除批 2 冻结、新增保留式刷新（未加入层级 root-only 过滤）。
+- 测试：round23-home-category-entries.spec.ts +8（首次失败 error+[]；快照后 ok:false/reject/无效结构保留旧入口；请求中旧入口可见；失败后成功原子替换并清除失败状态；旧请求晚到不覆盖；卸载不写回）；category-delete-confirm.spec.ts +3（null 未知文案不显示 0 / 0 真实 0 / 9 真实正数）；category-center-view.spec.ts +1（未知计数打开删除确认传 null）+ makeApi 增加可选 counts 覆盖（既有调用零改动）；round23-category-center-workspace.spec.ts +1（首页广播 categoryList 失败仍保留旧入口）。全部为行为测试，无纯字符串扫描弱断言。
+- 验证：npx tsc --noEmit exit 0 / 0 diagnostics；本轮新增与受影响定向 7 文件 **121 passed / 0 failed**；原批 2 的 8 文件定向 **134 passed / 0 failed**；npm run test:run 标准全量 **291 files / 5901 passed / 4 skipped / 0 failed**；npm run build exit 0（992 modules / 8.47s）；node scripts/check-ui-emoji.js exit 0；git diff --check 干净；无修改/新增 `.js` 生产文件，node --check 不适用。
+- 安全：HEAD 47657a281ab6e96c7e8993f60b8290533cb0e17b；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.4133014Z 前后一致；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态原样；桌宠冻结区零改动；grm-test-*/grm-smoke-*/grm-cdp-* 无残留；未 commit/push/reset/install。
+- 下一唯一任务：等待 Codex 独立重新验收；通过前不得进入收藏馆卡片行与更多菜单。
+
+第23阶段｜分类中心工作区外壳与数据加载状态收口 Codex 独立验收（2026-08-26，ACCEPT-110）：
+
+- 状态：**不通过。** 三栏薄壳、右栏引导、工具行槽位、分类中心状态机、卡片未知计数和广播防抖主体通过，但存在两个生产契约阻断。
+- P1-1：首页广播 handler 直接调用 `useHomeCategoryEntries.load()`；该方法在请求开始与 categoryList 失败时清空 entries。新增“保留旧入口”测试只覆盖 counts 失败，没有覆盖 list 的 ok:false/reject/无效结构，无法证明重载失败保旧投影。
+- P1-2：CategoryCenterView 以 `countOf(...) ?? 0` 把 unknown 传给删除确认，危险确认正文把未知成员数伪装为真实 0；删除后的 removedMembers 回执不能纠正确认前的错误信息。
+- 独立验证：tsc 0；8 files / 124 passed；标准全量 291 files / 5888 passed / 4 skipped / 0 failed；Build 992 modules / 5.70s；Emoji 与 diff check 通过；无 JS 修改，node check 不适用。全绿不能覆盖两个缺失分支。
+- 安全：HEAD `47657a281ab6e96c7e8993f60b8290533cb0e17b`；数据库与主 Backups 基线不变；pet-data 不存在；三类临时目录为 0；origin 防护、fun-ui 既有脏状态与桌宠冻结区保持；未 commit/push。
+- 下一唯一任务：**第23阶段｜首页分类广播失败保留与删除确认未知计数修复**。详细证据：`results/23-category-center-workspace-loading-state-codex-acceptance.md`。
+
+第23阶段｜分类中心工作区外壳与数据加载状态收口 实施（2026-08-26，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 依据设计 v4 §15 批 2 白名单实施；未进入批 3～批 10 功能，现有分类网格与全部操作能力不减。
+- 生产改动：useCategories.ts（计数归一化 normalizeCategoryCount、countOf、countsUnknown、互斥状态机 status、hasLoaded、刷新失败保留旧列表）；CategoryCenterView.vue（三栏工作区薄壳 + 工具行槽位 + 状态机 + 未知计数占位 + countsUnknown 提示条）；新增 CategoryCenterWorkspace.vue（AdaptiveWorkspaceShell + ResourceContextPanel，右栏稳定引导态，工具行槽位）；HomeView.vue（仅新增 categories-changed 订阅接线：300ms 防抖 + alive 门禁 + 幂等注销）。四语言 categories.center 新增 11 键（countUnknown/countsUnknown/emptyAll/emptyAllHint/workspaceRightLabel/workspaceRightTitle/workspaceRightGuide/workspaceRightClose/toolbarLabel/scopePlaceholder/searchPlaceholder）。
+- 契约要点：未知计数显示占位符「—」绝不显示 0；真实 0 照常显示；任意计数未知显示 countsUnknown 提示条；loading/listError/emptyAll/loaded 互斥状态机，listError 仅在首次失败无历史成功时进入，刷新失败保留旧列表并以 reloadFailed 非阻断提示；HomeView 订阅幂等、防抖合并、卸载精确注销、晚到结果不写回。
+- 测试：新增 round23-category-center-workspace.spec.ts（21 例，覆盖状态机×计数未知×工作区契约×HomeView 订阅）；扩展 category-counts.spec.ts（+4 例计数纪律，全部行为测试）；round5b-component-behavior.spec.ts 空分类列表断言从 emptyCustom 文案更新为 emptyAll 文案（批 2 引入 emptyAll 主状态，仍是 folder 空插画语义，未删除/未弱化）。
+- 验证：npx tsc --noEmit exit 0 / 0 diagnostics；受影响的 8 个定向测试文件 **124 passed / 0 failed**；npm run test:run 标准全量 **291 files / 5888 passed / 4 skipped / 0 failed**；npm run build exit 0（992 modules / 6.51s）；node scripts/check-ui-emoji.js exit 0；git diff --check 干净；无修改/新增 .js 生产文件，node --check 不适用。
+- 计时抖动：全量首轮 PERF-12（10 万 < 6000ms）出现一次墙钟抖动 13146ms（非本轮代码相关）；按既有豁免口径隔离复跑 recommendation-performance.spec.ts **14 passed / 0 failed**（PERF-12 隔离下 9921ms 通过）；未修改性能预算/timeout/Vitest 配置。
+- 白名单外必要对齐（如实披露，共 1 个既有测试文件 1 处断言）：round5b-component-behavior.spec.ts 空分类列表断言 emptyCustom → emptyAll（批 2 契约引入；其余既有测试零改动）。
+- 安全：HEAD 47657a281ab6e96c7e8993f60b8290533cb0e17b；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 bytes / UTC 2026-08-23T08:43:58.4133014Z 前后一致；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态原样；桌宠冻结区零改动；grm-test-*/grm-smoke-*/grm-cdp-* 无残留；调试探针全部删除；未 commit/push/reset/install。
+- 下一唯一任务：等待 Codex 独立验收批 2；通过前不得进入批 3。
 
 第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复 Codex 独立验收（2026-08-26，ACCEPT-109）：
 
@@ -855,7 +897,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 的 ACCEPT-108 三项返工已由 ACCEPT-109 独立验收通过，批 1 整体完成。下一唯一任务为「第23阶段｜分类中心工作区外壳与数据加载状态收口」（v4 报告 §15 批 2）；不得提前进入批 3～10、资源页重构、搜索收藏、主题精修或第24阶段。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 整体完成；批 2 的 ACCEPT-110 阻断已由 ACCEPT-111 关闭并整体完成。下一唯一任务为「第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地」；通过前不得进入后续父级选择器、分类树、右栏详情、拖拽移动、资源页重构、搜索收藏、主题精修或第24阶段。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -867,7 +909,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 批 1 已由 ACCEPT-109 整体完成 | 下一唯一任务为「分类中心工作区外壳与数据加载状态收口」，之后逐批实施批 3～10，再进入资源页（23D） |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 批 1、批 2 完成 | 下一步实施收藏馆卡片行重构与权限更多菜单同批落地 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1572,3 +1614,17 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - GitHub API 认证验证 `sukeyase/resourcemanage` 的 `visibility=private`、`private=true`、默认分支 `main`。
 - 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或超过 100MB 文件；`src/fun-ui` 既有脏子模块未进入提交。
 - 推送仅对本次命令临时禁用不可用代理，未修改 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
+
+### 2026-08-26｜分类中心工作区外壳与数据加载状态收口 Codex 独立验收（ACCEPT-110）
+
+- 状态：**不通过。** 首页广播触发的 categoryList 刷新失败会清空既有分类入口；删除确认把 unknown 成员数转成 0。主体工作区、状态机、计数卡片和运行门禁通过，但不能掩盖两个用户可见契约缺口。
+- 独立验证：tsc 0；定向 8 files / 124 passed；全量 291 files / 5888 passed / 4 skipped / 0 failed；Build 992 modules / 5.70s；Emoji、diff check 通过；无 JS 修改。
+- 安全：HEAD `47657a281ab6e96c7e8993f60b8290533cb0e17b`；数据库/Backups/pet-data/临时目录/Git 防护/fun-ui/桌宠冻结基线均符合；因不通过未 commit、未 push。
+- 下一唯一任务：**第23阶段｜首页分类广播失败保留与删除确认未知计数修复**。详细证据：`results/23-category-center-workspace-loading-state-codex-acceptance.md`。
+
+### 2026-08-26｜首页分类广播失败保留与删除确认未知计数修复 Codex 独立重新验收（ACCEPT-111）
+
+- 状态：**通过。** 首页广播保留式刷新覆盖列表 ok:false、reject、无效结构、请求中旧快照、后续成功替换、陈旧 generation 与 dispose；删除确认对 unknown、真实 0、正数作明确分流。ACCEPT-110 两项阻断全部关闭，Round 23C 批 2 整体完成。
+- 独立验证：tsc 0；定向 9 files / 145 passed；全量 291 files / 5901 passed / 4 skipped / 0 failed；Build、正式 UI Emoji 门禁、diff check 通过；无 JS 修改。
+- 安全：验收时 HEAD `47657a281ab6e96c7e8993f60b8290533cb0e17b`；真实数据库与 Backups 基线不变；pet-data 不存在；三类临时目录为 0；origin 防护、fun-ui 既有脏状态和桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地**。详细证据：`results/23-home-category-refresh-preservation-delete-unknown-count-rework-codex-acceptance.md`。

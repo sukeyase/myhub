@@ -14,9 +14,17 @@
  *     → 整体错误态（稳定错误码 API_NOT_AVAILABLE），可重试，绝不冒充空分类。
  *  5. categoryResourceCounts 失败（ok:false / 抛错 / 无效结构）→ countsUnknown = true，
  *     全部计数为 null（占位），这是设计允许的稳定降级：分类仍可进入，数量不伪造为 0。
- *  6. 分类与计数在同一轮 load() 中取得；独立请求代次 + 卸载门禁；
+ *  6. 分类与计数在同一轮 load() / refreshPreservingSnapshot() 中取得；独立请求代次 + 卸载门禁；
  *     每个 await 后校验代次，旧代次/卸载后晚到零写入。
  *  7. retry 真实重新调用失败的数据源（对 error / countsUnknown 都重新走完整 load()）。
+ *
+ * Round 23C 返工（ACCEPT-110 P1-1）：新增“保留式刷新”入口。
+ *  - load()：首次加载 / 显式错误重试语义——请求开始清空 entries、置 loading/status='loading'；
+ *    首次 categoryList 失败 → status='error' + entries=[]（可重试，绝不伪装为空分类）。
+ *  - refreshPreservingSnapshot()：已有成功快照后的广播刷新语义——请求期间不触碰 entries/status
+ *    （旧入口始终可见）；categoryList 成功后才原子替换为新 entries；categoryList 的 ok:false / 抛错 /
+ *    无效结构均保留旧快照并置 refreshFailed=true（非阻断刷新失败，不清空、不切换 error/empty）；
+ *    下一次成功刷新清除 refreshFailed 并原子更新快照。generation 与卸载门禁与 load() 一致。
  *
  * 显示口径（复用现有分类显示名解析，不复制一套互相冲突的语言选择算法）：
  *  - 分类名称 = CategoryRecord.displayName（与 CategoryCenterView / CategoryPickerDialog /
@@ -62,7 +70,12 @@ export interface HomeCategoryEntriesApi {
   errorCode: Ref<string>
   /** true = 计数接口整体失败/无效（全部计数为占位，非 0）。 */
   countsUnknown: Ref<boolean>
+  /** true = 已有成功快照后，保留式刷新失败（非阻断；旧 entries 保留，未切换成 error/empty）。 */
+  refreshFailed: Ref<boolean>
+  /** 首次加载 / 显式错误重试语义；请求开始清空 entries。 */
   load: () => Promise<void>
+  /** 已有成功快照后的广播刷新语义；请求期间保留旧 entries，成功才原子替换。 */
+  refreshPreservingSnapshot: () => Promise<void>
   retry: () => Promise<void>
   dispose: () => void
 }
@@ -101,6 +114,42 @@ export function filterVisibleCategories(records: CategoryRecord[]): CategoryReco
   return records.filter((record) => record.isHidden !== true)
 }
 
+/**
+ * 由已校验通过的分类数组与计数封套构建展示投影（纯函数，不修改任何引用状态）。
+ * 前置：categories 必须为合法数组（调用方在进入前已做过 listEnvelope.ok 与 Array.isArray 校验）。
+ */
+function buildProjection(
+  categories: CategoryRecord[],
+  countsEnvelope: { ok: boolean; data?: { counts: Record<string, unknown> }; code?: string; message?: string } | null,
+): { entries: HomeCategoryEntry[]; countsUnknown: boolean } {
+  const countsMap = new Map<string, number>()
+  let countsUnknown = false
+  const countsRecord = countsEnvelope?.data?.counts
+  if (
+    countsEnvelope === null ||
+    countsEnvelope.ok !== true ||
+    countsRecord === undefined ||
+    countsRecord === null ||
+    typeof countsRecord !== 'object' ||
+    Array.isArray(countsRecord)
+  ) {
+    countsUnknown = true
+  } else {
+    for (const [key, value] of Object.entries(countsRecord)) {
+      const normalized = normalizeCategoryCount(value)
+      if (normalized !== null) countsMap.set(key, normalized)
+    }
+  }
+
+  const visible = filterVisibleCategories(categories)
+  const result: HomeCategoryEntry[] = []
+  for (const record of visible) {
+    const count = countsMap.has(record.id) ? (countsMap.get(record.id) ?? null) : null
+    result.push(buildCategoryEntry(record, count))
+  }
+  return { entries: result, countsUnknown }
+}
+
 // ---------------------------------------------------------------------------
 // 组合式工厂
 // ---------------------------------------------------------------------------
@@ -111,6 +160,7 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
   const status = ref<HomeCategoryStatus>('idle')
   const errorCode = ref('')
   const countsUnknown = ref(false)
+  const refreshFailed = ref(false)
 
   let generation = 0
   let disposed = false
@@ -126,7 +176,12 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
     return gen === generation && !disposed
   }
 
-  /** 唯一错误提交出口：遵循代次与卸载门禁。 */
+  /** 是否已有一份“成功快照”（ready 或 empty）。 */
+  function hasSnapshot(): boolean {
+    return status.value === 'ready' || status.value === 'empty'
+  }
+
+  /** 唯一错误提交出口：遵循代次与卸载门禁（首次加载失败语义：status=error + entries=[]）。 */
   function commitError(gen: number, code: string): void {
     if (!isCurrent(gen)) return
     loading.value = false
@@ -134,6 +189,7 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
     errorCode.value = code
     entries.value = []
     countsUnknown.value = false
+    refreshFailed.value = false
   }
 
   /** 稳定空态：仅 categoryList 成功且过滤隐藏项后确实为 0 项时进入。 */
@@ -144,13 +200,30 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
     errorCode.value = ''
     entries.value = []
     countsUnknown.value = false
+    refreshFailed.value = false
+  }
+
+  /** 成功提交：原子替换 entries + 派生 status；清除刷新失败状态。 */
+  function commitSuccess(gen: number, result: HomeCategoryEntry[], cu: boolean): void {
+    if (!isCurrent(gen)) return
+    loading.value = false
+    refreshFailed.value = false
+    if (result.length === 0) {
+      status.value = 'empty'
+      errorCode.value = ''
+      entries.value = []
+      countsUnknown.value = false
+    } else {
+      status.value = 'ready'
+      errorCode.value = ''
+      entries.value = result
+      countsUnknown.value = cu
+    }
   }
 
   /**
-   * 全量加载：同一轮并发取得 categoryList 与 categoryResourceCounts。
-   * - categoryList 失败或能力缺失 → 整体错误态（错误码；能力缺失用 API_NOT_AVAILABLE）。
-   * - categoryResourceCounts 失败/无效 → countsUnknown = true（占位，非 0）。
-   * - categoryList 成功但过滤隐藏项后确实为 0 项 → 空态。
+   * 全量加载（首次加载 / 显式错误重试语义）：请求开始清空 entries 并置 loading/status='loading'；
+   * 首次 categoryList 失败 → error（可重试），绝不冒充空分类。
    */
   async function load(): Promise<void> {
     const gen = ++generation
@@ -159,6 +232,7 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
     errorCode.value = ''
     entries.value = []
     countsUnknown.value = false
+    refreshFailed.value = false
 
     const api = window.electronAPI
     if (!api || typeof api.categoryList !== 'function') {
@@ -169,8 +243,6 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
 
     // 列表与计数在同一轮并发取回（零 N+1）。各自用 IIFE 独立吞错：
     // 计数接口抛错只降级为 countsUnknown（分类仍可进入），不得拖垮整个列表加载。
-    let listEnvelope: { ok: boolean; data?: { categories: CategoryRecord[] }; code?: string; message?: string } | null = null
-    let countsEnvelope: { ok: boolean; data?: { counts: Record<string, unknown> }; code?: string; message?: string } | null = null
     const [listResult, countsResult] = await Promise.all([
       (async (): Promise<{ ok: boolean; data?: { categories: CategoryRecord[] }; code?: string; message?: string } | null> => {
         try {
@@ -191,52 +263,79 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
       })(),
     ])
     if (!isCurrent(gen)) return
-    listEnvelope = listResult
-    countsEnvelope = countsResult
 
-    const categories = listEnvelope?.data?.categories
-    if (listEnvelope === null || listEnvelope.ok !== true || !Array.isArray(categories)) {
-      commitError(gen, listEnvelope !== null && listEnvelope.code ? listEnvelope.code : 'CATEGORY_LOAD_FAILED')
+    const categories = listResult?.data?.categories
+    if (listResult === null || listResult.ok !== true || !Array.isArray(categories)) {
+      commitError(gen, listResult !== null && listResult.code ? listResult.code : 'CATEGORY_LOAD_FAILED')
       return
     }
 
-    // 解析计数：counts 接口失败/无效 → countsUnknown = true（全部占位，绝不猜 0）
-    const countsMap = new Map<string, number>()
-    const countsRecord = countsEnvelope?.data?.counts
-    if (
-      countsEnvelope === null ||
-      countsEnvelope.ok !== true ||
-      countsRecord === undefined ||
-      countsRecord === null ||
-      typeof countsRecord !== 'object' ||
-      Array.isArray(countsRecord)
-    ) {
-      countsUnknown.value = true
-    } else {
-      countsUnknown.value = false
-      for (const [key, value] of Object.entries(countsRecord)) {
-        const normalized = normalizeCategoryCount(value)
-        if (normalized !== null) countsMap.set(key, normalized)
+    const { entries: result, countsUnknown: cu } = buildProjection(categories, countsResult)
+    if (!isCurrent(gen)) return
+    commitSuccess(gen, result, cu)
+  }
+
+  /**
+   * 保留式刷新（已有成功快照后的广播刷新语义）。
+   * - 请求期间不触碰 entries/status（旧入口始终可见，不置 loading/清空）。
+   * - categoryList 成功后才原子替换为新 entries（commitSuccess 清除 refreshFailed）。
+   * - categoryList 失败（ok:false / 抛错 / 无效结构 / 能力缺失）：
+   *   已有成功快照 → 保留旧 entries/status/counts，置 refreshFailed=true（非阻断）；
+   *   无成功快照（首次仍失败）→ 走首次加载失败语义（error + entries=[]）。
+   * - generation 与卸载门禁与 load() 一致；晚到请求零写入。
+   */
+  async function refreshPreservingSnapshot(): Promise<void> {
+    const gen = ++generation
+    const preserve = hasSnapshot()
+
+    const api = window.electronAPI
+    if (!api || typeof api.categoryList !== 'function') {
+      if (!isCurrent(gen)) return
+      if (preserve) {
+        loading.value = false
+        refreshFailed.value = true
+      } else {
+        commitError(gen, 'API_NOT_AVAILABLE')
       }
+      return
     }
 
-    // 只过滤 isHidden = true（保留系统/自定义与原有顺序），再映射为展示项
-    const visible = filterVisibleCategories(categories)
-    const result: HomeCategoryEntry[] = []
-    for (const record of visible) {
-      const count = countsMap.has(record.id) ? (countsMap.get(record.id) ?? null) : null
-      result.push(buildCategoryEntry(record, count))
-    }
+    const [listResult, countsResult] = await Promise.all([
+      (async (): Promise<{ ok: boolean; data?: { categories: CategoryRecord[] }; code?: string; message?: string } | null> => {
+        try {
+          return await api.categoryList()
+        } catch {
+          return null
+        }
+      })(),
+      (async (): Promise<{ ok: boolean; data?: { counts: Record<string, unknown> }; code?: string; message?: string }> => {
+        if (typeof api.categoryResourceCounts !== 'function') {
+          return { ok: false, code: 'UNSUPPORTED' }
+        }
+        try {
+          return await api.categoryResourceCounts()
+        } catch {
+          return { ok: false, code: 'COUNTS_LOAD_FAILED' }
+        }
+      })(),
+    ])
     if (!isCurrent(gen)) return
 
-    if (result.length === 0) {
-      commitEmpty(gen)
+    const categories = listResult?.data?.categories
+    if (listResult === null || listResult.ok !== true || !Array.isArray(categories)) {
+      if (preserve) {
+        loading.value = false
+        refreshFailed.value = true
+        // 保留旧快照：entries / status / countsUnknown / errorCode 均不变
+      } else {
+        commitError(gen, listResult !== null && listResult.code ? listResult.code : 'CATEGORY_LOAD_FAILED')
+      }
       return
     }
-    loading.value = false
-    status.value = 'ready'
-    errorCode.value = ''
-    entries.value = result
+
+    const { entries: result, countsUnknown: cu } = buildProjection(categories, countsResult)
+    if (!isCurrent(gen)) return
+    commitSuccess(gen, result, cu)
   }
 
   /**
@@ -257,7 +356,9 @@ export function useHomeCategoryEntries(): HomeCategoryEntriesApi {
     status,
     errorCode,
     countsUnknown,
+    refreshFailed,
     load,
+    refreshPreservingSnapshot,
     retry,
     dispose,
   }

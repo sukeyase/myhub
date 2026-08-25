@@ -21,7 +21,12 @@
 
       <div class="category-dialog-body">
         <p class="category-delete-body">
-          {{ t('categories.delete.body', { name: category?.displayName || '', count: memberCount }) }}
+          <template v-if="memberCount === null">
+            {{ t('categories.delete.bodyUnknown', { name: category?.displayName || '' }) }}
+          </template>
+          <template v-else>
+            {{ t('categories.delete.body', { name: category?.displayName || '', count: memberCount }) }}
+          </template>
         </p>
         <p class="category-delete-note"><strong>{{ t('categories.delete.note') }}</strong></p>
         <div v-if="serverError" class="category-dialog-notice category-dialog-notice-error">{{ serverError }}</div>
@@ -59,7 +64,8 @@ export default defineComponent({
   props: {
     visible: { type: Boolean, default: false },
     category: { type: Object as PropType<CategoryRecord | null>, default: null },
-    memberCount: { type: Number, default: 0 },
+    // Round 23C 返工（ACCEPT-110 P1-2）：memberCount 可表达 null（未知）。null 显示未知文案/占位，绝不显示为 0。
+    memberCount: { type: Number as PropType<number | null>, default: null },
   },
   emits: ['close', 'confirmed', 'conflict'],
   setup(props, { emit }) {

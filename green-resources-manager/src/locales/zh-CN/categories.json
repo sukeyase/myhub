@@ -13,7 +13,18 @@
     "countTooltipSystem": "该数字为页面索引计数，可能包含已失效的索引条目",
     "countTooltipCustom": "该数字为分类关系计数，可能包含已失效的条目",
     "emptyCustom": "还没有自定义分类",
-    "emptyCustomHint": "创建自定义分类后，可以把任意资源加入其中（一个资源可属于多个分类）"
+    "emptyCustomHint": "创建自定义分类后，可以把任意资源加入其中（一个资源可属于多个分类）",
+    "countUnknown": "—",
+    "countsUnknown": "部分分类的资源数量暂不可用，已显示为占位标记",
+    "emptyAll": "还没有任何分类",
+    "emptyAllHint": "这里将显示系统分类和你创建的自定义分类。点击下方按钮创建第一个分类。",
+    "workspaceRightLabel": "分类详情",
+    "workspaceRightTitle": "分类详情",
+    "workspaceRightGuide": "选择左侧的分类后，这里将显示它的分类详情、子分类与代表资源。",
+    "workspaceRightClose": "关闭分类详情",
+    "toolbarLabel": "分类中心工具",
+    "scopePlaceholder": "全部范围",
+    "searchPlaceholder": "搜索分类"
   },
   "card": {
     "searchIn": "在搜索中查看",
@@ -60,6 +71,7 @@
   "delete": {
     "title": "删除分类",
     "body": "确定删除分类「{name}」吗？将解除 {count} 条分类关系。",
+    "bodyUnknown": "确定删除分类「{name}」吗？分类关系数量暂不可用。删除只会解除分类关系，不会删除任何资源记录或磁盘上的文件。",
     "note": "删除分类只会解除分类关系；不会删除任何资源记录，更不会删除磁盘上的任何文件。",
     "acknowledge": "我已了解：只解除关系，不删除资源和文件",
     "confirm": "确认删除",

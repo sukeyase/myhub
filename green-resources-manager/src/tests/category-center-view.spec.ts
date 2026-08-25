@@ -50,13 +50,16 @@ function baseCategories(): CategoryRecord[] {
 let broadcastHandler: ((payload: any) => void) | null = null
 
 /** 修复轮：vi.fn 全部携带明确函数签名（mock.calls 元组类型正确，零 any 掩盖） */
-function makeApi(categories: CategoryRecord[] = baseCategories()) {
+function makeApi(
+  categories: CategoryRecord[] = baseCategories(),
+  counts: Record<string, number> = { games: 12, videos: 3, [CUSTOM_ID]: 5 },
+) {
   const api = {
     categoryList: vi.fn<() => Promise<CategoryEnvelope<{ categories: CategoryRecord[] }>>>(
       async () => ({ ok: true, data: { categories } })
     ),
     categoryResourceCounts: vi.fn<() => Promise<CategoryEnvelope<CategoryCountsResult>>>(
-      async () => ({ ok: true, data: { counts: { games: 12, videos: 3, [CUSTOM_ID]: 5 } } })
+      async () => ({ ok: true, data: { counts } })
     ),
     categoryUpdate: vi.fn<(input: CategoryUpdateInput) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
       async () => ({ ok: true, data: { category: customCat({ version: 3 }) } })
@@ -272,6 +275,22 @@ describe('CategoryCenterView 写操作 (T-V1)', () => {
     await flushPromises()
     expect(api.categoryDelete).toHaveBeenCalledTimes(1)
     expect(vi.mocked(notify.toast)).toHaveBeenCalledWith('success', expect.any(String), expect.stringContaining('5'))
+    w.unmount()
+  })
+
+  it('未知计数分类打开删除确认 → memberCount 传 null，显示未知文案而非虚假 0（ACCEPT-110 P1-2）', async () => {
+    // CUSTOM_ID 的计数未知（counts map 缺该 key）
+    const api = makeApi(baseCategories(), { games: 12, videos: 3 })
+    const { w } = await mountView(api)
+    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
+    await customCard.find('.category-action-danger').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    expect(dialog.exists()).toBe(true)
+    // 未知成员数：显示独立未知文案，不得声称“将解除 0 条关系”
+    expect(dialog.text()).toContain('暂不可用')
+    expect(dialog.text()).not.toContain('将解除 0 条')
+    expect(dialog.text()).not.toContain('0 条')
     w.unmount()
   })
 })

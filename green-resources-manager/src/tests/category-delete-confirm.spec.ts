@@ -76,6 +76,38 @@ describe('CategoryDeleteConfirmDialog (T-V3)', () => {
     w.unmount()
   })
 
+  it('memberCount=null：显示未知文案/占位，绝不显示虚假 0（ACCEPT-110 P1-2）', async () => {
+    fullApiSpy()
+    const w = mountDialog(null)
+    expect(w.text()).toContain('待删合集')
+    // 未知成员数：显示独立未知文案，不得声称“将解除 0 条关系”
+    expect(w.text()).toContain('暂不可用')
+    expect(w.text()).not.toContain('将解除 0 条')
+    expect(w.text()).not.toContain('0 条')
+    // 确认按钮仍要求知情勾选
+    expect(w.find('.category-btn-danger').attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+
+  it('memberCount=0：正确显示真实 0（与 unknown 区分）', async () => {
+    fullApiSpy()
+    const w = mountDialog(0)
+    expect(w.text()).toContain('待删合集')
+    expect(w.text()).toContain('0 条')
+    expect(w.text()).not.toContain('暂不可用')
+    w.unmount()
+  })
+
+  it('memberCount>0：正确显示真实数量（与 unknown/0 区分）', async () => {
+    fullApiSpy()
+    const w = mountDialog(9)
+    expect(w.text()).toContain('待删合集')
+    expect(w.text()).toContain('9')
+    expect(w.text()).not.toContain('暂不可用')
+    expect(w.text()).toContain('将解除 9 条分类关系')
+    w.unmount()
+  })
+
   it('勾选后确认 → 恰调一次 categoryDelete（携带 id+version）；emit confirmed 携带 removedMembers', async () => {
     const api = fullApiSpy()
     const w = mountDialog()

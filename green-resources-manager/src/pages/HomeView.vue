@@ -219,6 +219,7 @@
 </template>
 
 <script lang="ts">
+import { onMounted, onBeforeUnmount } from 'vue'
 import HomeRecentStrip from '../components/home/HomeRecentStrip.vue'
 import HomeContinueSection from '../components/home/HomeContinueSection.vue'
 import HomeFavoriteGrid from '../components/home/HomeFavoriteGrid.vue'
@@ -744,6 +745,37 @@ export default {
     const packagePreview = useHomePackagePreview()
     // 第23阶段 23A-09：首页主要分类入口（真实 categoryList + categoryResourceCounts；独立请求代次/卸载门禁）。
     const categoryEntries = useHomeCategoryEntries()
+    // Round 23C 批 2：首页主要分类入口订阅 categories-changed——其他窗口修改分类后防抖刷新。
+    // 幂等订阅：只在挂载时注册一次，卸载时精确注销，重复事件防抖合并为一次 load()；
+    // 代次/陈旧响应门禁由 useHomeCategoryEntries 内部持有，卸载后晚到结果不写回；
+    // 刷新失败保留上一份成功投影（composable 契约，不切换成空态）。
+    let categoryRefreshTimer: ReturnType<typeof setTimeout> | null = null
+    let categoryRefreshDisposer: (() => void) | null = null
+    let categoryRefreshAlive = true
+    const categoryRefreshHandler = () => {
+      if (!categoryRefreshAlive) return
+      if (categoryRefreshTimer) clearTimeout(categoryRefreshTimer)
+      categoryRefreshTimer = setTimeout(() => {
+        categoryRefreshTimer = null
+        if (!categoryRefreshAlive) return
+        categoryEntries.refreshPreservingSnapshot()
+      }, 300)
+    }
+    onMounted(() => {
+      const api = window.electronAPI
+      if (api && typeof api.onCategoriesChanged === 'function') {
+        categoryRefreshDisposer = api.onCategoriesChanged(categoryRefreshHandler)
+      }
+    })
+    onBeforeUnmount(() => {
+      categoryRefreshAlive = false
+      if (categoryRefreshTimer) clearTimeout(categoryRefreshTimer)
+      categoryRefreshTimer = null
+      if (categoryRefreshDisposer) {
+        try { categoryRefreshDisposer() } catch (_) { /* 忽略 */ }
+        categoryRefreshDisposer = null
+      }
+    })
     return {
       recommendations,
       workspacePanels,

@@ -7,6 +7,16 @@
  * - 写操作封装：VERSION_CONFLICT 统一协议（v3 §3.4）——toast 由调用方负责，
  *   本层负责冲突后自动整表重载
  * - 卸载清理：debounce timer + 广播 disposer + alive flag 丢弃晚到结果
+ *
+ * Round 23C 批 2（分类中心工作区外壳与数据加载状态收口）新增:
+ * - 计数纪律：counts 只保存归一化后的权威值（有限非负数字）；缺失/非法值不写回、
+ *   不猜成 0，经 countOf 暴露为 null（未知占位）；countsUnknown 在任意已加载分类
+ *   的计数未知时为 true，供页面显示 countsUnknown 提示条。
+ * - 互斥主状态机 status：loading / listError / emptyAll / loaded。
+ *   listError 仅在「首次加载失败且无历史成功数据」时进入；已有成功列表后任何重载
+ *   失败都保留旧列表并以 reloadFailed（非阻断提示）表达，绝不切换成虚假 emptyAll
+ *   或清空旧计数/旧列表。
+ * - hasLoaded：跟踪是否已有一次成功列表，供状态机判定首次失败 vs 刷新失败。
  */
 
 import { ref, computed } from 'vue'
@@ -14,8 +24,22 @@ import type { CategoryRecord, CategoriesChangedPayload, CategoryEnvelope } from 
 
 const RELOAD_DEBOUNCE_MS = 300
 
+/** 分类中心互斥主状态机状态。 */
+export type CategoryCenterStatus = 'loading' | 'listError' | 'emptyAll' | 'loaded'
+
 function api(): any {
   return (window as any).electronAPI
+}
+
+/**
+ * 归一化权威计数：仅接受有限非负数字，其余返回 null（未知占位）。
+ * 绝不把缺失/非法/负数/NaN/Infinity 猜成 0。
+ */
+export function normalizeCategoryCount(value: unknown): number | null {
+  if (typeof value !== 'number') return null
+  if (!Number.isFinite(value)) return null
+  if (value < 0) return null
+  return value
 }
 
 export function useCategories() {
@@ -24,6 +48,8 @@ export function useCategories() {
   const loading = ref(false)
   const loadError = ref('')
   const reloadFailed = ref(false)
+  /** 是否已获得过一次成功列表（用于区分首次失败=listError vs 刷新失败=保留旧列表）。 */
+  const hasLoaded = ref(false)
 
   let alive = true
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
@@ -35,6 +61,33 @@ export function useCategories() {
   const customCategories = computed(() =>
     categories.value.filter((c) => c.kind === 'custom')
   )
+
+  /**
+   * 取分类权威计数；null = 未知（counts 接口失败、缺该分类 key、值非法）。
+   * 0 是真实值，不视为未知。
+   */
+  function countOf(categoryId: string): number | null {
+    return normalizeCategoryCount(counts.value[categoryId])
+  }
+
+  /** 任意已加载分类的计数未知 → true（页面据此显示 countsUnknown 提示条）。 */
+  const countsUnknown = computed(() =>
+    categories.value.some((c) => countOf(c.id) === null)
+  )
+
+  /**
+   * 互斥主状态机：loading / listError / emptyAll / loaded。
+   * - loading：请求进行中（含首次与刷新）。
+   * - listError：首次加载失败且无历史成功数据（有真实重试）。
+   * - emptyAll：成功且系统分类与自定义分类均为空。
+   * - loaded：成功且列表非空（刷新失败仍保持 loaded，仅 reloadFailed 提示）。
+   */
+  const status = computed<CategoryCenterStatus>(() => {
+    if (loading.value) return 'loading'
+    if (!hasLoaded.value) return loadError.value ? 'listError' : 'loading'
+    if (categories.value.length === 0) return 'emptyAll'
+    return 'loaded'
+  })
 
   async function fetchAll(): Promise<boolean> {
     const a = api()
@@ -53,9 +106,17 @@ export function useCategories() {
       return false
     }
     categories.value = listResult.data.categories
+    hasLoaded.value = true
     if (countsResult && countsResult.ok === true && countsResult.data) {
-      counts.value = countsResult.data.counts
+      // 只写入归一化后的权威值；非法/缺失值不写回（保持 null=未知，不猜 0）。
+      const next: Record<string, number> = {}
+      for (const [key, value] of Object.entries(countsResult.data.counts)) {
+        const normalized = normalizeCategoryCount(value)
+        if (normalized !== null) next[key] = normalized
+      }
+      counts.value = next
     }
+    // counts 接口失败/不可用：保留上一条权威 counts（刷新失败不把旧计数覆盖为未知或 0）。
     return true
   }
 
@@ -65,10 +126,19 @@ export function useCategories() {
     try {
       const okFlag = await fetchAll()
       if (!alive) return
-      if (!okFlag && loadError.value === '') loadError.value = 'DATABASE_ERROR'
-      if (okFlag) reloadFailed.value = false
+      if (!okFlag) {
+        if (!hasLoaded.value) {
+          loadError.value = loadError.value || 'DATABASE_ERROR'
+        } else {
+          reloadFailed.value = true
+        }
+      } else {
+        reloadFailed.value = false
+      }
     } catch (_) {
-      if (alive) loadError.value = 'DATABASE_ERROR'
+      if (!alive) return
+      if (!hasLoaded.value) loadError.value = 'DATABASE_ERROR'
+      else reloadFailed.value = true
     } finally {
       if (alive) loading.value = false
     }
@@ -173,6 +243,7 @@ export function useCategories() {
   return {
     categories, counts, loading, loadError, reloadFailed,
     systemCategories, customCategories,
+    countOf, countsUnknown, status, hasLoaded,
     load, subscribe, dispose, scheduleReload, handleBroadcast,
     createCategory, updateCategory, deleteCategory, resetSystemCategory, moveCategory,
   }

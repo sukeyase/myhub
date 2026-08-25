@@ -13,7 +13,18 @@
     "countTooltipSystem": "該數字為頁面索引計數，可能包含已失效的索引條目",
     "countTooltipCustom": "該數字為分類關係計數，可能包含已失效的條目",
     "emptyCustom": "還沒有自訂分類",
-    "emptyCustomHint": "建立自訂分類後，可以把任意資源加入其中（一個資源可屬於多個分類）"
+    "emptyCustomHint": "建立自訂分類後，可以把任意資源加入其中（一個資源可屬於多個分類）",
+    "countUnknown": "—",
+    "countsUnknown": "部分分類的資源數量暫不可用，已顯示為佔位標記",
+    "emptyAll": "還沒有任何分類",
+    "emptyAllHint": "這裡將顯示系統分類與你建立的自訂分類。點擊下方按鈕建立第一個分類。",
+    "workspaceRightLabel": "分類詳情",
+    "workspaceRightTitle": "分類詳情",
+    "workspaceRightGuide": "選擇左側的分類後，這裡將顯示它的分類詳情、子分類與代表資源。",
+    "workspaceRightClose": "關閉分類詳情",
+    "toolbarLabel": "分類中心工具",
+    "scopePlaceholder": "全部範圍",
+    "searchPlaceholder": "搜尋分類"
   },
   "card": {
     "edit": "編輯",
@@ -60,6 +71,7 @@
   "delete": {
     "title": "刪除分類",
     "body": "確定刪除分類「{name}」嗎？將解除 {count} 條分類關係。",
+    "bodyUnknown": "確定刪除分類「{name}」嗎？分類關係數量暫不可用。刪除只會解除分類關係，不會刪除任何資源記錄或磁碟上的檔案。",
     "note": "刪除分類只會解除分類關係；不會刪除任何資源記錄，更不會刪除磁碟上的任何檔案。",
     "acknowledge": "我已了解：只解除關係，不刪除資源和檔案",
     "confirm": "確認刪除",

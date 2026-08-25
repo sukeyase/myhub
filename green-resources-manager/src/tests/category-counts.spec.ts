@@ -10,6 +10,8 @@ import { createRequire } from 'node:module'
 import * as path from 'node:path'
 import Database from 'better-sqlite3'
 import { createTempDir, type TempDir } from './helpers/temp-dir'
+import { useCategories, normalizeCategoryCount } from '../composables/useCategories'
+import type { CategoryRecord, CategoryEnvelope, CategoryCountsResult } from '../types/category'
 
 const require = createRequire(import.meta.url)
 const { runMigrations } = require('../../electron/database/migrations/migration-runner')
@@ -144,5 +146,86 @@ describe('getResourceCounts (T-R1)', () => {
     const result = repo.getResourceCounts()
     expect(result.ok).toBe(false)
     expect(result.code).toBe('DATABASE_BUSY')
+  })
+})
+
+/**
+ * Round 23C 批 2 扩展：useCategories 计数纪律（unknown 与真实 0 区分）。
+ * 行为测试（真实驱动 useCategories.composable + mock electronAPI），
+ * 不使用只扫描源码字符串的弱断言。
+ */
+describe('useCategories 计数纪律（unknown 与真实 0 区分）', () => {
+  function cat(id: string): CategoryRecord {
+    return {
+      id, kind: 'custom', displayName: '分类-' + id, icon: '', color: '', description: '',
+      allowedResourceTypes: [], parentId: null, sortOrder: 0, isHidden: false, version: 1,
+      createdAt: 't', updatedAt: 't',
+    }
+  }
+
+  function apiWith(counts: Record<string, number>) {
+    const api = {
+      categoryList: vi.fn<() => Promise<CategoryEnvelope<{ categories: CategoryRecord[] }>>>(async () => ({ ok: true, data: { categories: [cat('a'), cat('b')] } })),
+      categoryResourceCounts: vi.fn<() => Promise<CategoryEnvelope<CategoryCountsResult>>>(async () => ({ ok: true, data: { counts } })),
+      onCategoriesChanged: vi.fn(() => () => undefined),
+    }
+    vi.stubGlobal('electronAPI', api)
+    return api
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('unknown 与真实 0 在类型与计数上区分（countOf：0 是真实值，缺 key 是 null）', async () => {
+    apiWith({ a: 0, b: Number.NaN })
+    const store = useCategories()
+    await store.load()
+    expect(store.countOf('a')).toBe(0) // 真实 0
+    expect(store.countOf('b')).toBeNull() // 非法值（NaN）→ 未知，不猜 0
+    expect(store.countsUnknown.value).toBe(true)
+    store.dispose()
+  })
+
+  it('多分类部分未知 → countsUnknown=true', async () => {
+    apiWith({ a: 3 }) // b 缺 key
+    const store = useCategories()
+    await store.load()
+    expect(store.countOf('a')).toBe(3)
+    expect(store.countOf('b')).toBeNull()
+    expect(store.countsUnknown.value).toBe(true)
+    store.dispose()
+  })
+
+  it('全部权威计数返回后 → countsUnknown=false', async () => {
+    apiWith({ a: 3, b: 7 })
+    const store = useCategories()
+    await store.load()
+    expect(store.countOf('a')).toBe(3)
+    expect(store.countOf('b')).toBe(7)
+    expect(store.countsUnknown.value).toBe(false)
+    store.dispose()
+  })
+
+  it('刷新失败（计数源失败）不把旧权威计数覆盖为未知或 0', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = apiWith({ a: 5, b: 9 })
+      const store = useCategories()
+      await store.load()
+      expect(store.countOf('a')).toBe(5)
+      // 刷新：列表成功（新增 c），计数接口失败 → 旧权威计数保留
+      api.categoryList.mockResolvedValueOnce({ ok: true, data: { categories: [cat('a'), cat('b'), cat('c')] } })
+      api.categoryResourceCounts.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+      store.scheduleReload()
+      await vi.advanceTimersByTimeAsync(350)
+      expect(store.countOf('a')).toBe(5) // 不覆盖成 0 或 null
+      expect(store.countOf('b')).toBe(9)
+      expect(store.countOf('c')).toBeNull() // 新分类无权威计数
+      expect(store.countsUnknown.value).toBe(true)
+      store.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

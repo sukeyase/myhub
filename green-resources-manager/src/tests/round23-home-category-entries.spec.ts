@@ -391,6 +391,192 @@ describe('23A-09｜useHomeCategoryEntries 错误、重试、代次与卸载', ()
 })
 
 // ---------------------------------------------------------------------------
+// 二-b、useHomeCategoryEntries：保留式刷新 refreshPreservingSnapshot（ACCEPT-110 P1-1）
+// ---------------------------------------------------------------------------
+
+describe('23A-09｜useHomeCategoryEntries 保留式刷新 refreshPreservingSnapshot', () => {
+  it('首次 categoryList ok:false → error + entries=[]（首次失败不伪装成空分类）', async () => {
+    const api = {
+      categoryList: vi.fn(async () => failObj('DATABASE_ERROR')),
+      categoryResourceCounts: vi.fn(async () => okCounts({})),
+    }
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.status.value).toBe('error')
+    expect(state.entries.value).toEqual([])
+    expect(state.refreshFailed.value).toBe(false)
+    state.dispose()
+  })
+
+  it('已有成功快照后，广播刷新 categoryList ok:false → 旧 entries 保留 + 非阻断刷新失败', async () => {
+    const games = makeCategory({ id: 'games', kind: 'system', displayName: '游戏' })
+    const api = {
+      categoryList: vi.fn(),
+      categoryResourceCounts: vi.fn(async () => okCounts({ games: 3 })),
+    }
+    api.categoryList.mockResolvedValueOnce(okCategories([games]))
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.status.value).toBe('ready')
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    expect(state.entries.value[0].count).toBe(3)
+    expect(state.refreshFailed.value).toBe(false)
+    // 刷新失败：categoryList ok:false
+    api.categoryList.mockResolvedValueOnce(failObj('DATABASE_ERROR'))
+    await state.refreshPreservingSnapshot()
+    expect(state.status.value).toBe('ready') // 不切换成 error/empty
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games']) // 旧 entries 保留
+    expect(state.entries.value[0].count).toBe(3) // 已有权威计数不被清空/猜 0
+    expect(state.refreshFailed.value).toBe(true) // 非阻断刷新失败
+    expect(state.errorCode.value).toBe('')
+    state.dispose()
+  })
+
+  it('已有成功快照后，广播刷新 categoryList reject → 旧 entries 保留', async () => {
+    const games = makeCategory({ id: 'games', kind: 'system', displayName: '游戏' })
+    const api = {
+      categoryList: vi.fn(async () => okCategories([games])),
+      categoryResourceCounts: vi.fn(async () => okCounts({ games: 2 })),
+    }
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.status.value).toBe('ready')
+    api.categoryList.mockRejectedValueOnce(new Error('boom'))
+    await state.refreshPreservingSnapshot()
+    expect(state.status.value).toBe('ready')
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    expect(state.refreshFailed.value).toBe(true)
+    state.dispose()
+  })
+
+  it('已有成功快照后，广播刷新返回无效 categories → 旧 entries 保留', async () => {
+    const games = makeCategory({ id: 'games', kind: 'system', displayName: '游戏' })
+    const api = {
+      categoryList: vi.fn(),
+      categoryResourceCounts: vi.fn(async () => okCounts({ games: 2 })),
+    }
+    api.categoryList.mockResolvedValueOnce(okCategories([games]))
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.status.value).toBe('ready')
+    api.categoryList.mockResolvedValueOnce({ ok: true, data: { categories: 'not-array' } })
+    await state.refreshPreservingSnapshot()
+    expect(state.status.value).toBe('ready')
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    expect(state.refreshFailed.value).toBe(true)
+    state.dispose()
+  })
+
+  it('刷新请求进行期间旧 entries 仍可见（不因请求开始而清空）', async () => {
+    const games = makeCategory({ id: 'games', kind: 'system', displayName: '游戏' })
+    const d1 = deferred<{ ok: true; data: { categories: CategoryRecord[] } }>()
+    const api = {
+      categoryList: vi.fn(),
+      categoryResourceCounts: vi.fn(async () => okCounts({ games: 2 })),
+    }
+    api.categoryList.mockResolvedValueOnce(okCategories([games]))
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    // 开始保留式刷新：请求挂起，旧 entries 仍可见
+    api.categoryList.mockImplementationOnce(() => d1.promise)
+    const p = state.refreshPreservingSnapshot()
+    await flushPromises()
+    expect(state.status.value).toBe('ready')
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games']) // 请求中不清空
+    d1.resolve(okCategories([games]))
+    await p
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    state.dispose()
+  })
+
+  it('失败后下一次成功刷新原子替换快照并清除刷新失败状态', async () => {
+    const games = makeCategory({ id: 'games', kind: 'system', displayName: '游戏' })
+    const novels = makeCategory({ id: 'novels', kind: 'system', displayName: '小说' })
+    const api = {
+      categoryList: vi.fn(),
+      categoryResourceCounts: vi.fn(async () => okCounts({ games: 3 })),
+    }
+    api.categoryList.mockResolvedValueOnce(okCategories([games]))
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    // 第一次刷新失败
+    api.categoryList.mockResolvedValueOnce(failObj('DATABASE_ERROR'))
+    await state.refreshPreservingSnapshot()
+    expect(state.refreshFailed.value).toBe(true)
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    // 第二次成功 → 原子替换 + 清除失败状态
+    api.categoryList.mockResolvedValueOnce(okCategories([games, novels]))
+    api.categoryResourceCounts.mockResolvedValueOnce(okCounts({ games: 3, novels: 5 }))
+    await state.refreshPreservingSnapshot()
+    expect(state.refreshFailed.value).toBe(false)
+    expect(state.status.value).toBe('ready')
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games', 'novels'])
+    expect(state.entries.value[1].count).toBe(5)
+    state.dispose()
+  })
+
+  it('旧请求晚到不覆盖新成功结果（generation 门禁）', async () => {
+    const a = makeCategory({ id: 'games', kind: 'system', displayName: 'A' })
+    const b = makeCategory({ id: 'novels', kind: 'system', displayName: 'B' })
+    const d1 = deferred<{ ok: true; data: { categories: CategoryRecord[] } }>()
+    const api = {
+      categoryList: vi.fn(),
+      categoryResourceCounts: vi.fn(async () => okCounts({})),
+    }
+    api.categoryList.mockResolvedValueOnce(okCategories([a]))
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    // 旧刷新挂起
+    api.categoryList.mockImplementationOnce(() => d1.promise)
+    const staleRefresh = state.refreshPreservingSnapshot()
+    await flushPromises()
+    // 新成功加载（load 新代次）
+    api.categoryList.mockResolvedValueOnce(okCategories([b]))
+    await state.load()
+    expect(state.entries.value.map((e) => e.id)).toEqual(['novels'])
+    // 旧刷新晚到（结果 A）→ 不得覆盖新成功结果
+    d1.resolve(okCategories([a]))
+    await staleRefresh
+    expect(state.entries.value.map((e) => e.id)).toEqual(['novels'])
+    state.dispose()
+  })
+
+  it('卸载后晚到刷新结果不写回', async () => {
+    const games = makeCategory({ id: 'games', kind: 'system', displayName: '游戏' })
+    const d1 = deferred<{ ok: true; data: { categories: CategoryRecord[] } }>()
+    const api = {
+      categoryList: vi.fn(),
+      categoryResourceCounts: vi.fn(async () => okCounts({})),
+    }
+    api.categoryList.mockResolvedValueOnce(okCategories([games]))
+    vi.stubGlobal('electronAPI', api)
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games'])
+    api.categoryList.mockImplementationOnce(() => d1.promise)
+    const p = state.refreshPreservingSnapshot()
+    await flushPromises()
+    state.dispose()
+    d1.resolve(okCategories([games]))
+    await p
+    await flushPromises()
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games']) // 保留被 dispose 时的快照
+    expect(state.refreshFailed.value).toBe(false)
+    state.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
 // 三、HomeCategoryEntries：渲染与点击边界（要求 1/5/6/7/12）
 // ---------------------------------------------------------------------------
 

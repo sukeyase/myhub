@@ -317,7 +317,8 @@ describe('Round 5B 行为 — CategoryCenterView 空分类 folder 语义', () =>
     const w = await mountCategoryCenter()
     await flushPromises()
     expectSemanticImg(w, 'folder')
-    expect(w.text()).toContain(i18n.global.t('categories.center.emptyCustom'))
+    // Round 23C 批 2：空分类列表（系统 + 自定义均为空）进入 emptyAll 主状态（稳定 folder 空语义 + 新建入口）。
+    expect(w.text()).toContain(i18n.global.t('categories.center.emptyAll'))
     w.unmount()
   })
 })
