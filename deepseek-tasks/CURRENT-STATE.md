@@ -18,8 +18,11 @@
 - 当前状态：**第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成。** 入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
 - **第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断（PLAN-034）已由 ACCEPT-035 验收通过**：六类富集作业统一 `useResourceEnrichment` 门禁，资源大小计算/提交分离，卸载与旧批次晚到均不能再修改旧对象或触发陈旧整页保存。ACCEPT-034 唯一 C 类阻断已关闭，第22阶段正式完成。
-- 下一唯一任务：**第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计**。只做 Round 23C 的只读设计与代码审计，不实施生产代码；不得同批进入资源页重构、搜索收藏、主题精修或第24阶段。DeepSeek 不处理 GitHub、commit 或 push。
-- 私人备份：ACCEPT-102 通过后已完成敏感文件审计并创建本地验收提交；推送 `backup=https://github.com/sukeyase/resourcemanage.git` 时因本机 `127.0.0.1` GitHub 代理连接失败而未上传。`origin.pushurl=DISABLED` 保持，待网络恢复后由 Codex 重试，DeepSeek 不处理远端。
+- **第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计已由 ACCEPT-104 独立验收不通过。** 阻断为：强制父子层级被排除在九个实施批次之外且被放到整体验收之后；层级迁移误用已占用的 `005`；批 2～批 6 有意让编辑、排序、隐藏等现有能力暂时不可达。禁止开始分类中心生产实施。
+- **第23阶段｜分类中心父子层级契约、迁移序列与无回退批次重排设计 v2 已由 ACCEPT-105 独立复验不通过。** ACCEPT-104 三项原问题已按方向关闭，但移动节点只校验自身新深度、未计整棵子树高度；删除父分类提升子分类时未定义子行 `version/updatedAt` 递增；并发文字又把乐观锁胜负顺序写反。禁止开始批 1。
+- **第23阶段｜分类子树移动深度与提升版本并发契约 v3 已由 ACCEPT-106 独立复验不通过。** ACCEPT-105 三项问题已按方向关闭，但固定 32 次“所有祖先/后代遍历”上限会把拥有 33 个以上合法后代的宽树误判为损坏；移动校验把 expectedVersion 放第9步，却又声明 VERSION_CONFLICT 为第二优先，且允许实施时再选择顺序，未形成唯一契约。禁止开始批 1。
+- **第23阶段｜分类宽树遍历安全与移动错误优先级定稿已由 ACCEPT-107 独立复验通过。** v4 已关闭合法宽树误拒与移动错误优先级不唯一两项阻断；Round 23C 实施前设计正式生效。下一唯一任务为「第23阶段｜分类父子层级数据契约与迁移008仓储落地」，只批准 v4 报告 §15 批 1。
+- 私人备份：ACCEPT-103 闭环已提交为 `b70a649` 并成功显式推送到私人 `backup/main`，同时补齐此前 ACCEPT-102 未上传的提交链；`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持，DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -61,6 +64,65 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜分类宽树遍历安全与移动错误优先级定稿 实施（2026-08-25，等待 Codex 独立复验）：
+
+- 状态：**只读设计第三次返工已完成，等待 Codex 独立复验；不自行宣称通过。** 零生产改动；交付物为原地覆盖的 v4 设计报告（新增 §2.3 ACCEPT-106 关闭对照表、§7-A 全节重写为唯一校验顺序、§7-B 重写为路径深度与节点总数分离的遍历安全契约）与本文件最小同步。
+- 关闭 P1（宽树误拒）：明确区分路径深度与访问规模——CATEGORY_MAX_DEPTH=3 只是路径深度限制；祖先链沿单一 parentId 上行用 visitedIds，重复遇己=CATEGORY_PARENT_CYCLE、遇他环=fail-closed DATABASE_ERROR；后代遍历队列项含 nodeId+relativeDepth、每个唯一节点只处理一次、二次出现即损坏 fail-closed；两类遍历的唯一节点数上界=事务内 SELECT COUNT(*) FROM categories（仅终止安全上界，非产品数量上限）；subtreeHeight=最大 relativeDepth，当前节点=1、百个直接叶子的父分类=2；固定步数上限全文作废，合法宽树一律放行。批 1/批 5/批 8/批 10 补入十二项宽树测试（含以不少于 33 与 100 个直接叶子真实构造夹具的要求，参照 resource-folder-tree-repository.spec 批量建树夹具模式）。
+- 关闭 P2（优先级定稿）：§7-A 全节重写为唯一定稿——事务外五步形状校验失败即 INVALID_INPUT 零触库；事务内 SELECT → NOT_FOUND → VERSION_CONFLICT → CUSTOM_ONLY_OPERATION → parentId=null 视作 newParentDepth=0 进入子树校验 / 非空目标缺失或非 custom 即 INVALID_PARENT → 祖先环 CYCLE 或损坏 DATABASE_ERROR → 计算 newParentDepth → 后代遍历算 subtreeHeight → DEPTH_EXCEEDED → 其他字段业务校验 → 原子 UPDATE version+1 → 提交后恰一次 update 广播。公开优先级链唯一写定且实施期不得调整；实现被迫改变须停止实施重新设计验收。批 1 补入十项组合错误用例（staleVersionAndInvalidParentReturnsVersionConflict 等）及 invalidInputTouchesDatabaseZeroTimes、failedValidationEmitsZeroBroadcast、各失败零副作用断言。
+- 安全：HEAD 80f57d91c3784371a2d512c713abf90798f588a9；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 结束前复核一致（本轮未打开该库）；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态原样；未 commit/push/reset/install、未运行 Electron 或测试构建；桌宠冻结区零改动；MASTER-PLAN.md 未修改；报告正式文本码点级扫描零 Emoji。
+
+第23阶段｜分类中心层级设计 v3 Codex 独立复验（2026-08-25，ACCEPT-106）：
+
+- 状态：**不通过。** 子树高度公式、提升版本和真实并发顺序已关闭 ACCEPT-105，但遍历与错误优先级仍不能实施。
+- P1：报告把固定 `CATEGORY_HIERARCHY_WALK_CAP=32` 用于所有后代遍历；真实仓库没有分类数或每父32子项上限，33个合法叶子的宽树会被误判 `DATABASE_ERROR`。路径深度保护必须与总访问节点数分离。
+- P2：§7-A 的步骤把 expectedVersion 放第9位，文字优先级却把 VERSION_CONFLICT 放第二位，并允许实施时再改；必须只保留一个确定顺序和对应测试。
+- 验证：tsc 0；分类定向 23 files / 276 passed；全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules / 5.64s；Emoji、diff check、安全基线通过。
+- 安全：HEAD `80f57d91c3784371a2d512c713abf90798f588a9`；数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 不变；Backups 670 / 65863680；pet-data 不存在；未 commit/push/install。
+- 下一唯一任务：**第23阶段｜分类宽树遍历安全与移动错误优先级定稿**。详细证据：`results/23-category-center-collection-gallery-architecture-design-v3-codex-acceptance.md`。
+
+第23阶段｜分类子树移动深度与提升版本并发契约修订 实施（2026-08-25，等待 Codex 独立复验）：
+
+- 状态：**只读设计第二次返工已完成，等待 Codex 独立复验；不自行宣称通过。** 零生产改动；交付物为原地覆盖的 v3 设计报告（新增 §2.2 ACCEPT-105 关闭对照表、§7-A 校验顺序、§7-B 子树深度公式、§7-C 删除提升事务语义、§7-D 并发时序修正）与本文件最小同步。
+- 关闭 P1-1：唯一公式 newParentDepth + subtreeHeight ≤ CATEGORY_MAX_DEPTH=3（根深=1、移根级 newParentDepth=0、叶高=1、非叶=至最深后代节点数）；两端均从事务内权威状态计算；renderer eligibleParentsOf 同口径仅提示，repository 最终门禁；repository 十步校验顺序定稿并说明 expectedVersion 位次取舍与错误码优先级（NOT_FOUND → VERSION_CONFLICT → kind → INVALID_PARENT → CYCLE → DEPTH_EXCEEDED）；遍历 visited 集合+CATEGORY_HIERARCHY_WALK_CAP=32 硬上限，损坏环 fail-closed。批 1/批 8 测试矩阵补入十项深度场景（叶移二层成功、两层子树合法、三层挂非根拒、拒绝后 parentId/version/updatedAt/sortOrder 不变、零广播、移根级按 0 计算、损坏环 fail-closed、伪造请求仍拒、候选过滤正确等）。
+- 关闭 P1-2：删除提升唯一契约——同一 IMMEDIATE 事务内每个直接子分类 parentId=deleted.parentId、version+1、updatedAt=同事务 now 后才删父；每子行恰递增一次、孙级不递增；被删父沿用既有 expectedVersion 门禁；提升后权威 list/get 呈现新 version，他窗旧期望更新/移动得 VERSION_CONFLICT；除三列外零字段改动；任一步失败全量回滚；成功恰广播一次 delete；红线不变。批 1/批 9 补入十项提升测试（含 promotionFailureRollsBackAllStructureVersionsAndRelations、deleteBroadcastsExactlyOnce、postBroadcastProjectionsReadNewChildVersion、deletePathMakesZeroResourceOrFileDeleteCalls）。
+- 关闭 P2：全文复扫修正乐观并发表述为「首个携带当前 expectedVersion 成功提交者生效，陈旧写入 VERSION_CONFLICT，失败方还原并重载；非 last-writer-wins」；残留命中仅为关闭对照表原问题引用与明文禁止条目；批 8 时序用例定名 firstCommittedMoveSucceeds / staleSecondMoveGetsVersionConflict / staleWriterRestoresAndReloads，§16 断言纪律禁止错误措辞进入测试名或注释。
+- 安全：HEAD 80f57d91c3784371a2d512c713abf90798f588a9；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 结束前复核一致（本轮未打开该库）；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态原样；未 commit/push/reset/install、未运行 Electron 或测试构建；桌宠冻结区零改动；MASTER-PLAN.md 未修改；报告正式文本码点级扫描零 Emoji。
+
+第23阶段｜分类中心父子层级契约与无回退批次设计 v2 Codex 独立复验（2026-08-25，ACCEPT-105）：
+
+- 状态：**不通过。** ACCEPT-104 的父子层级前置、迁移 008、10 批语义标题与菜单同批无回退均已按方向关闭，但层级写事务契约仍不完整，禁止开始批 1。
+- P1-1：移动校验只有 `parentDepth + 1`，未计 `subtreeHeight`；合法三层子树挂到非根会让最深后代变为四层。必须使用 `newParentDepth + subtreeHeight <= 3` 的前后端同口径门禁并补原子拒绝测试。
+- P1-2：删除父分类提升直接子分类未规定这些子行 `version + 1` 和 `updatedAt` 更新，可能让结构变化后的陈旧 expectedVersion 继续通过；必须同事务递增且补陈旧写入冲突与全回滚测试。
+- P2：并发移动实际是首个成功提交者生效，后续陈旧写入 `VERSION_CONFLICT`；报告“后写者胜、先写者冲突”与真实 repository 相反。
+- 独立验证：tsc 0 diagnostics；分类定向 23 files / 276 passed；全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules / 5.53s；Emoji、diff check 与安全基线通过；无 JS 修改，node check 不适用。
+- 安全：HEAD `80f57d91c3784371a2d512c713abf90798f588a9`；数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；Git 防护、fun-ui 既有脏状态与桌宠冻结区保持；未 commit/push/install。
+- 下一唯一任务：**第23阶段｜分类子树移动深度与提升版本并发契约修订**。详细证据：`results/23-category-center-collection-gallery-architecture-design-v2-codex-acceptance.md`。
+
+第23阶段｜分类中心父子层级契约、迁移序列与无回退批次重排设计修订 实施（2026-08-25，等待 Codex 独立复验）：
+
+- 状态：**只读设计返工已完成，等待 Codex 独立复验；不自行宣称通过。** 零生产改动：未修改生产代码、测试、样式、语言文件、IPC、数据库、迁移、package.json/lockfile、tsconfig、视觉资产或桌宠代码。
+- 关闭 P1-1：父子层级完整纳入 Round 23C——parentId 数据契约（Record/CreateInput/UpdateInput/getCategory ancestors/delete promotedChildren）、repository create/update/get/list/delete 行为定稿、renderer 与 preload 类型契约（preload 零改动载荷透传）、CategoryEditDialog 父级选择（批 5）、父路径面包屑返回（批 6）、分类搜索父路径（批 4）、中央父分类行子分类胶囊展开状态（批 6）、右栏子分类区（批 7）、多窗口广播与重载（机制不变+批 9 一致性验证）、迁移兼容测试（批 1）；全部前置于批 10 整体验收。
+- 关闭 P1-2：重新扫描迁移目录实测 001～007 实存（最新 007-tag-search-index.js），新迁移定名 008-category-parent-hierarchy.js，并写明 runner/user_version 接入、旧分类升级后全部为根、parentId 外键与部分索引、幂等护栏、事务失败回滚、升级与旧库兼容测试；实施前若再出新迁移须按实际最新号顺延。
+- 关闭 P1-3：批次重排为 10 批语义标题，批 3 卡片行改造与权限更多菜单同批落地；任何批次结束时创建/进入/编辑/排序/隐藏/恢复/删除既有适用能力不减；v1 的「临时功能回退」登记已删除。层级行为矩阵逐项定稿（kind 规则、深度 3、环检测、名称全局唯一、DFS 全集 reorder 不扩展载荷、移动父级乐观回滚、隐藏不级联、含子删除采用确定的「子分类提升」策略、失效父级容错、3 个新公开错误码 CATEGORY_INVALID_PARENT/CATEGORY_PARENT_CYCLE/CATEGORY_PARENT_DEPTH_EXCEEDED 四语言文案）。
+- 事实更正：migration 004 为 1 张 categories 主表 + 4 张配套表共 5 张表；私人备份状态保持当前事实（ACCEPT-103 闭环 b70a649 已成功推送私人 backup/main 并补齐 ACCEPT-102 链）。
+- 安全：HEAD 80f57d91c3784371a2d512c713abf90798f588a9；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 前后一致；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态原样；未 commit/push/reset/install、未运行 Electron 或测试构建；桌宠冻结区零改动；MASTER-PLAN.md 未修改。
+
+第23阶段｜分类中心收藏馆架构实施前设计 Codex 独立验收（2026-08-25，ACCEPT-104）：
+
+- 状态：**不通过。** 设计识别了现状与多数复用边界，但不能作为 Round 23C 实施依据；禁止开始首批生产修改。
+- 三项 P1：D 文字规格强制的父子层级被推迟到全部九批和整体验收之后；新层级迁移误标为已经存在的 `005`（实际 `005-folder-parent-index.js`，当前序列已到 `007`）；批 2～批 6 明确允许编辑/排序/隐藏等现有功能不可达。
+- 事实修正：migration 004 是 1 张 categories 主表 + 4 张配套表，共 5 张，不是“主表 + 5 张配套表”；§1 的 ACCEPT-102 推送失败描述已按后续 ACCEPT-103 成功补推事实收口。
+- 独立验证：tsc 0 diagnostics；分类定向 23 files / 276 passed；标准全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules / 6.10s；Emoji 与 diff check 通过；无 JS 修改，node check 不适用。
+- 安全：HEAD `80f57d91c3784371a2d512c713abf90798f588a9`；数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；主 Backups 670 / 65863680；pet-data 不存在；Git 防护、fun-ui 既有脏状态与桌宠冻结区保持；未 commit/push/install。
+- 下一唯一任务：**第23阶段｜分类中心父子层级契约、迁移序列与无回退批次重排设计修订**。详细证据：`results/23-category-center-collection-gallery-architecture-design-codex-acceptance.md`。
+
+第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计 实施（2026-08-25，等待 Codex 独立验收）：
+
+- 状态：**只读设计与审计已完成，等待 Codex 独立验收；不自行宣称通过。** 未修改任何生产代码/测试/样式/语言文件/数据库/视觉资产/依赖清单。
+- 交付物：新增 results/23-category-center-collection-gallery-architecture-design.md（16 节：实际入口与调用链、组件与状态所有权、15 项功能能力矩阵、数据/IPC/repository/路由契约快照、D 分类文字规格逐项映射、目标信息架构与状态机、卡片字段与操作权限矩阵、新建/编辑/排序/隐藏/恢复/删除行为契约、并发/回滚/广播/安全边界、响应式键盘可访问性、9 个实施小批次及门槛、风险缺口与不做事项、修改文件清单、Git/数据库/冻结区安全声明）；同步本文件 §1/§4/§6/§7/§8。MASTER-PLAN.md 未改（Round 边界与阶段结构无变化，批次拆分记录于结果报告）。
+- 审计结论要点：分类数据层（Phase 13/14 统一注册表、15 个公开错误码、version 乐观并发、IMMEDIATE 事务、全集重排、聚合计数零 N+1、keyset 成员分页、写后广播 categories-changed）契约完整可直接复用，Round 23C 目标页面无需新增 IPC 通道/迁移/数据库字段；缺口集中在页面呈现（卡面按钮堆叠、无范围下拉/分类搜索/更多菜单/拖拽排序/右栏上下文，渲染层把未知计数 ?? 0 猜成真实 0）；categories 表无 parentId，「我的分类」父子层级列为独立决策项并附迁移 005 最小草案（报告 §14.1），不在本轮 9 批内；首页主要分类入口未订阅 categories-changed（批 1 接线修复）；两处 window.confirm 待替换为应用内确认。
+- 安全：全程只读核查——HEAD 80f57d91c3784371a2d512c713abf90798f588a9 与私人 backup/main 基线一致；remote.origin.pushurl=DISABLED、push.default=nothing；真实 database.db SHA-256 A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 复核一致；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有 16 个嵌套修改原样保留；未运行 Electron/CDP、未安装依赖、未执行任何 Git 写操作或测试构建；桌宠冻结区零接触。
 
 第23阶段｜批量导入元数据 Tag 确认与结果摘要 Codex 独立验收（2026-08-25，ACCEPT-103）：
 
@@ -740,7 +802,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 首次备份尚未执行，当前 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；最新已确认的 ACCEPT-103 闭环提交为 `b70a649`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -750,8 +812,8 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 数据库当前权威安全基线由用户于 2026-08-23 直接确认 Branch B（ACCEPT-080）：`A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`；`165FC9...` 与 `93244A...` 保留为历史基线。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
-- Round 23A 已完成；23B-01 已完成；23B-02 经 ACCEPT-092～102 的设计、实现与返工闭环后完成。
-- 下一唯一任务是 **第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计**；只读审计与设计，不实施生产代码；禁止同批进入资源页重构、搜索收藏、主题精修或第24阶段。
+- Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
+- Round 23C v4 设计已由 ACCEPT-107 独立复验通过。下一唯一任务是「第23阶段｜分类父子层级数据契约与迁移008仓储落地」；只实施 v4 报告 §15 批 1，验收通过前不得开始批 2～10、资源页重构、搜索收藏、主题精修或第24阶段。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -763,7 +825,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、23B-01、23B-02 已完成 | 下一任务为“批量导入元数据 Tag 确认与结果摘要”；其后进入分类中心 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C v4 设计已由 ACCEPT-107 通过 | 下一任务仅实施「分类父子层级数据契约与迁移008仓储落地」；其后逐批验收分类中心，再进入资源页（23D） |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1350,3 +1412,70 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 23A-16 App 壳层导航区域组件化、ACCEPT-087 返工闭环、29 例新测试、实施/返工/验收报告已提交为 `9b47f98a2f8c1fa3a4bd3a53553ad6ca828a697d`，并显式推送到私人 `backup/main`；首次推送后远端 main 与该提交一致。
 - 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或大文件；既有 `src/fun-ui` 脏子模块未进入提交。
 - 推送仅对本次命令临时禁用不可用的全局本地代理，未修改代理配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持不变。
+
+### 2026-08-25｜第23阶段｜分类中心现状审计与收藏馆卡片架构实施前设计 实施（等待 Codex 独立验收）
+
+- 状态：**只读设计与审计已完成，等待 Codex 独立验收；不自行宣称通过。** 本轮零生产改动；交付物仅新增 results/23-category-center-collection-gallery-architecture-design.md 与本文件最小同步（§1/§4/§6/§7/§8）；MASTER-PLAN.md 未改（Round 边界与阶段结构无变化）。
+- 审计覆盖：CategoryCenterView/useCategories/三对话框（Edit/DeleteConfirm/Picker）/categoryRoute/useNavigation/useCategoryRegistryOverlay/useHomeCategoryEntries/router/preload(347-364)/category-handlers/category-repository/migration 004/App.vue navGroups/HomeView 分类入口等全链代码证据核实；15 项功能能力矩阵逐条判定；D 分类中心文字规格 §2～§15 逐项映射。
+- 关键裁决：数据契约零扩展复用；计数未知≠0 采用 useHomeCategoryEntries 纪律收口；更多菜单动作权限矩阵（系统分类无删除、自定义分类无恢复默认）；拖拽排序乐观提交既有全集 reorder 契约 + 失败还原 + 冲突重载；层级 parentId 列为独立后续决策（迁移 005 最小草案见报告 §14.1），不在本轮 9 批内。
+- 安全：HEAD 80f57d91c3784371a2d512c713abf90798f588a9；remote.origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 前后一致；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有脏状态保持原样；未 commit/push/reset/install、未运行 Electron 或测试构建；桌宠冻结区未触碰。
+- 下一唯一任务：Codex 独立验收本设计报告；通过后实施「第23阶段｜分类中心工作区外壳与数据加载状态收口」（报告 §12 批 1）；不得提前进入资源页重构、搜索收藏、主题精修或第24阶段。
+
+### 2026-08-25｜分类中心收藏馆架构实施前设计 Codex 独立验收（ACCEPT-104）
+
+- 状态：**不通过。** 现有仓库基线健康，但交付设计不能进入实施。
+- 阻断：强制父子层级被排除到九批和整体验收之后；层级迁移错误复用已占用的 `005`；批 2～批 6 明确允许既有编辑、排序、隐藏等能力不可达。
+- 独立验证：tsc 0；分类定向 23 files / 276 passed；全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules；Emoji、diff check、安全基线均通过。
+- 因不通过未 commit、未 push。下一唯一任务：**第23阶段｜分类中心父子层级契约、迁移序列与无回退批次重排设计修订**；只改设计与状态文档，禁止生产实施。
+- 详细证据：`results/23-category-center-collection-gallery-architecture-design-codex-acceptance.md`。
+
+### 2026-08-25｜第23阶段｜分类中心父子层级契约、迁移序列与无回退批次重排设计修订 实施（等待 Codex 独立复验）
+
+- 状态：**只读设计返工已完成，等待 Codex 独立复验；不自行宣称通过。** 零生产改动；交付物为原地覆盖的 v2 设计报告（results/23-category-center-collection-gallery-architecture-design.md，含新增「ACCEPT-104 问题关闭对照表」）与本文件最小同步（§1/§4/§6/§7/§8）；MASTER-PLAN.md 未修改。
+- P1-1 关闭：父子层级全契约纳入 Round 23C 并前置于批 10 整体验收——仅 custom 可为父子、system 恒根不可挂载（CUSTOM_ONLY_OPERATION/CATEGORY_INVALID_PARENT）、深度上限 3（CATEGORY_PARENT_DEPTH_EXCEEDED）、同事务沿祖先链环检测（CATEGORY_PARENT_CYCLE）、nameKey 全局唯一不变、categoryReorder 载荷不变改提交 DFS 先序全集且永不改 parentId、移动父级唯一走 update 且乐观可回滚、隐藏不级联且侧栏首页投影收紧为根级可见 custom、删除含子分类采用确定性的「子分类提升」策略（单事务先提升后删除，绝不删资源或文件）、getCategory 返回 ancestors 支撑面包屑与返回及失效父级容错、搜索命中显示父路径。
+- P1-2 关闭：返工中重新扫描迁移目录实测 001-initial-baseline 至 007-tag-search-index 实存，新迁移定名 008-category-parent-hierarchy.js（ALTER TABLE categories ADD COLUMN parentId TEXT REFERENCES categories(id) + 部分索引 idx_categories_parent），写明 runner/user_version 接入、旧分类升级后全部为根、幂等护栏、事务失败回滚与备份、升级与旧库兼容测试；实施前若再出新迁移须按实际最新号顺延。
+- P1-3 关闭：批次重排为 10 批语义标题；批 3 收藏馆卡片行改造与权限更多菜单同批落地；任何批次结束时创建进入编辑排序隐藏恢复删除既有适用能力不减；v1 的临时功能回退登记已整体删除。
+- 事实更正：migration 004 为 1 主表 + 4 配套表共 5 张；私人备份状态保持当前事实（ACCEPT-103 闭环 b70a649 已成功推送并补齐 ACCEPT-102 链）。
+- 安全：HEAD 80f57d91c3784371a2d512c713abf90798f588a9；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 前后一致（本轮未打开该库）；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有修改原样；未 commit/push/reset/install、未运行 Electron 或测试构建；桌宠冻结区零改动；报告经码点级扫描确认正式文本零 Emoji。
+- 下一唯一任务：Codex 独立复验 v2 设计报告；通过后实施「第23阶段｜分类父子层级数据契约与迁移008仓储落地」（v2 报告 §15 批 1）；不得提前进入后续批次、资源页重构、搜索收藏、主题精修或第24阶段。
+
+### 2026-08-25｜分类中心父子层级契约与无回退批次设计 v2 Codex 独立复验（ACCEPT-105）
+
+- 状态：**不通过。** ACCEPT-104 三项原问题已按方向关闭，但层级写事务仍存在两项 P1 与一项 P2 文字错误。
+- 阻断：移动节点未按整棵子树高度校验最大深度；删除提升直接子分类未递增其 version/updatedAt 契约；并发胜负顺序与真实 optimistic version 实现相反。
+- 独立验证：tsc 0；分类定向 23 files / 276 passed；全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules；Emoji、diff check、数据库与 Git 安全基线通过。
+- 因不通过未 commit、未 push。下一唯一任务：**第23阶段｜分类子树移动深度与提升版本并发契约修订**；仅修订设计和状态文档，禁止生产实施。
+- 详细证据：`results/23-category-center-collection-gallery-architecture-design-v2-codex-acceptance.md`。
+
+### 2026-08-25｜第23阶段｜分类子树移动深度与提升版本并发契约修订 实施（等待 Codex 独立复验）
+
+- 状态：**只读设计第二次返工已完成，等待 Codex 独立复验；不自行宣称通过。** 零生产改动；交付物为原地覆盖的 v3 设计报告与本文件最小同步（§1/§4/§6/§7/§8）；MASTER-PLAN.md 未修改；十批次结构与语义标题保持不变。
+- 关闭 P1-1（子树移动深度）：唯一公式定稿为 newParentDepth + subtreeHeight ≤ CATEGORY_MAX_DEPTH=3（根深=1；移到根级 newParentDepth=0；叶 subtreeHeight=1；非叶=从当前节点到最深后代的节点数量）；目标父级深度与 subtreeHeight 均从事务内权威数据库状态计算；renderer eligibleParentsOf 同款数学口径仅提前过滤提示、repository 为最终安全门禁（伪造请求仍拒）。新增 §7-A 十步校验顺序并说明 expectedVersion 置于第 9 步的取舍与公开错误码优先级（NOT_FOUND → VERSION_CONFLICT → kind → INVALID_PARENT → CYCLE → DEPTH_EXCEEDED → 字段错误），全部检查同一 IMMEDIATE 事务同一权威快照；§7-B 规定遍历必须 visited 集合 + CATEGORY_HIERARCHY_WALK_CAP=32 硬步数上限，损坏环/异常深链 fail-closed 折叠 DATABASE_ERROR 不悬挂。批 1 与批 8 测试矩阵补入：叶移二层成功、两层子树合法、三层子树挂非根拒（CATEGORY_PARENT_DEPTH_EXCEEDED）、拒绝后 parentId/version/updatedAt/sortOrder 全不变、零广播、移根级按 0 计算、损坏环 fail-closed、伪造请求仍拒、候选过滤排除非法目标。
+- 关闭 P1-2（删除提升版本）：唯一契约为同一 IMMEDIATE 事务内每个直接子分类 parentId=deleted.parentId、version+1、updatedAt=同一次事务生成的 now，随后才删除父分类；每直接子恰递增一次、孙级不递增；被删父沿用既有 expectedVersion 门禁与既有错误顺序；提升后权威 list/get 呈现新 version，他窗旧期望更新或移动该子分类必得 VERSION_CONFLICT；除三列外不改任何字段；任一步失败全量回滚（提升成员 pending tombstone 父删除全部还原）；成功恰广播一次 delete；删除红线不变。批 1 与批 9 补入十项测试断言（deleteWithoutChildrenReturnsPromotedZero 至 deletePathMakesZeroResourceOrFileDeleteCalls，含 postBroadcastProjectionsReadNewChildVersion）。
+- 关闭 P2（并发时序）：全文复扫更正为「首个携带当前 expectedVersion 并成功提交的写入生效且 version+1；后续陈旧写入返回 VERSION_CONFLICT；失败方还原本地乐观状态并触发权威整表重载；不自动覆盖首个成功写入；不采用 last-writer-wins」。残留命中仅为 §2.2 对照表原问题引用与明文禁止条目；批 8 时序用例定名 firstCommittedMoveSucceeds / staleSecondMoveGetsVersionConflict / staleWriterRestoresAndReloads；§16 断言纪律禁止该类措辞进入测试名或注释。
+- 安全：HEAD 80f57d91c3784371a2d512c713abf90798f588a9；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 前后一致（本轮未打开该库）；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有修改原样；未 commit/push/reset/install、未运行 Electron 或测试构建；桌宠冻结区零改动；报告正式文本码点级扫描零 Emoji。
+- 下一唯一任务：Codex 独立复验 v3 设计报告；通过后实施「第23阶段｜分类父子层级数据契约与迁移008仓储落地」（v3 报告 §15 批 1）；不得提前进入后续批次、资源页重构、搜索收藏、主题精修或第24阶段。
+
+### 2026-08-25｜分类中心层级设计 v3 Codex 独立复验（ACCEPT-106）
+
+- 状态：**不通过。** ACCEPT-105 三项原问题关闭，但固定32次后代遍历上限会误拒合法宽树；移动校验步骤与公开错误优先级互相矛盾。
+- 独立验证：tsc 0；分类定向 23 files / 276 passed；全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules；Emoji、diff check、数据库与 Git 安全基线通过。
+- 因不通过未 commit、未 push。下一唯一任务：**第23阶段｜分类宽树遍历安全与移动错误优先级定稿**；仅修订设计和状态文档。
+- 详细证据：`results/23-category-center-collection-gallery-architecture-design-v3-codex-acceptance.md`。
+
+### 2026-08-25｜第23阶段｜分类宽树遍历安全与移动错误优先级定稿 实施（等待 Codex 独立复验）
+
+- 状态：**只读设计第三次返工已完成，等待 Codex 独立复验；不自行宣称通过。** 零生产改动；交付物为原地覆盖的 v4 设计报告与本文件最小同步（§1/§4/§6/§7/§8）；MASTER-PLAN.md 未修改；十批次语义标题与顺序保持不变。
+- 关闭 P1（宽树误拒）：区分「路径深度」与「访问唯一节点总数」——CATEGORY_MAX_DEPTH=3 仅为路径深度限制；祖先链沿单一 parentId 上行用 visitedIds，重复遇己=CATEGORY_PARENT_CYCLE、遇他环=fail-closed DATABASE_ERROR；后代遍历队列项含 nodeId+relativeDepth，唯一节点处理一次，二次出现即损坏 fail-closed；两类遍历唯一节点数上界=事务内 SELECT COUNT(*) FROM categories（仅为有限表终止安全上界，非产品数量上限）；subtreeHeight=最大 relativeDepth（当前=1、百个直接叶子父分类=2 而非 101）；固定步数上限全文作废，v3 的 WALK_CAP 常量已从报告全部移除。批 1/批 5/批 8/批 10 补入 parentWith33LeafChildrenComputesSubtreeHeightTwo、parentWith100LeafChildrenComputesSubtreeHeightTwo（夹具须真实构造不少于 33 与 100 个直接叶子）、wideTwoLevelSubtreeMovesWithoutDatabaseError、wideSubtreeDepthFormulaUsesMaxPathNotNodeCount、descendantTraversalVisitsEachUniqueCategoryOnce、descendantTraversalNeverExceedsAuthoritativeCategoryCount、corruptDescendantCycleFailsClosedWithoutHanging、corruptAncestorCycleFailsClosedWithoutHanging、duplicateDescendantVisitFailsClosed、rendererEligibleParentsKeepsLegalWideSubtreeTargets、forgedRendererRequestStillUsesRepositoryTraversal 及宽树拒绝零副作用断言。
+- 关闭 P2（优先级定稿）：§7-A 重写为唯一定稿并删除「实施期调整」条款——事务外五步形状校验失败即 INVALID_INPUT 零触库；事务内 SELECT → NOT_FOUND → VERSION_CONFLICT → CUSTOM_ONLY_OPERATION → parentId=null 按 newParentDepth=0 进入子树校验 / 非空目标缺失或非 custom 即 INVALID_PARENT → 祖先环 CYCLE 或损坏 DATABASE_ERROR → 计算 newParentDepth → 后代遍历算 subtreeHeight → DEPTH_EXCEEDED → 其他字段业务校验 → 原子 UPDATE version+1 → 提交后恰一次 update 广播。公开优先级链唯一：INVALID_INPUT → CATEGORY_NOT_FOUND → VERSION_CONFLICT → CUSTOM_ONLY_OPERATION → CATEGORY_INVALID_PARENT → CATEGORY_PARENT_CYCLE → CATEGORY_PARENT_DEPTH_EXCEEDED → 其他字段业务错误 → DATABASE_BUSY / DATABASE_ERROR。批 1 补入 staleVersionAndInvalidParentReturnsVersionConflict 等十项组合错误用例与 invalidInputTouchesDatabaseZeroTimes、failedValidationEmitsZeroBroadcast、各失败零副作用断言。
+- 安全：HEAD 80f57d91c3784371a2d512c713abf90798f588a9；origin.pushurl=DISABLED；push.default=nothing；真实 database.db A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 前后一致（本轮未打开该库）；Backups 670 / 65863680；pet-data.json 不存在；src/fun-ui 既有修改原样；未 commit/push/reset/install、未运行 Electron 或测试构建；桌宠冻结区零改动；报告正式文本码点级扫描零 Emoji（CURRENT-STATE 中 13 个历史符号字符位于既有记录，未触碰）。
+- 下一唯一任务：Codex 独立复验 v4 设计报告；通过后实施「第23阶段｜分类父子层级数据契约与迁移008仓储落地」（v4 报告 §15 批 1）；不得提前进入后续批次、资源页重构、搜索收藏、主题精修或第24阶段。
+
+### 2026-08-25｜分类宽树遍历安全与移动错误优先级定稿 Codex 独立复验（ACCEPT-107）
+
+- 状态：**通过。** ACCEPT-106 两项阻断已关闭：固定节点数遍历上限被彻底废除，路径深度与访问规模分离；移动校验及公开错误优先级成为唯一契约，`VERSION_CONFLICT` 固定先于新增层级语义错误，实施期不得调整。
+- 设计门禁：祖先链/后代树使用 visited 集合，唯一节点数仅以事务内 categories 权威总数作终止安全上界；subtreeHeight 取最大相对深度，真实 33/100 直接叶子夹具与组合错误优先级测试已列入批 1 强制矩阵。删除提升版本、整棵子树深度公式和首个成功提交者生效的并发语义保持。
+- 独立验证：tsc 0 diagnostics；分类定向 23 files / 276 passed；全量 289 files / 5809 passed / 4 skipped / 0 failed；Build 989 modules / 6.49s；Emoji 门禁和 diff check 通过；无 JS 修改，node check 不适用。
+- 安全：HEAD `80f57d91c3784371a2d512c713abf90798f588a9`；数据库 `A332...90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 前后一致；Backups 670 / 65863680；pet-data 不存在；origin/push 防护、fun-ui 既有脏状态与桌宠冻结区保持；本轮无新增临时或调试产物。
+- 下一唯一任务：**第23阶段｜分类父子层级数据契约与迁移008仓储落地**。只实施 v4 报告 §15 批 1；完成后停下等待 Codex 独立验收。
+- 详细证据：`results/23-category-center-collection-gallery-architecture-design-v4-codex-acceptance.md`。
