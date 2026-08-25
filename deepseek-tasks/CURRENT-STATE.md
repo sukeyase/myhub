@@ -77,6 +77,13 @@
 - 非阻断记录：实施报告将工作区 spec 单文件数量写为 23，独立运行实际为 22；总数正确，不影响行为结论。
 - 下一唯一任务：**第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地**。详细证据：`results/23-home-category-refresh-preservation-delete-unknown-count-rework-codex-acceptance.md`。
 
+### 2026-08-26｜ACCEPT-111 通过后私人 GitHub 备份
+
+- Round 23C 批 2 主体、ACCEPT-110 失败与返工链、ACCEPT-111 通过报告及 CURRENT-STATE 状态收口已提交为 `98f7dd2d24013ad002837a6d247166ca749853b3`，并显式推送到私人 `backup/main`。
+- GitHub API 认证验证 `sukeyase/resourcemanage` 的 `visibility=private`、`private=true`、默认分支 `main`。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或超过 100MB 文件；`src/fun-ui` 既有脏子模块未进入提交。
+- 首次推送受本机会话代理 `127.0.0.1` 阻断；重试仅对单次命令临时清空进程代理并成功，未修改 Git 或系统配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
+
 第23阶段｜首页分类广播失败保留与删除确认未知计数修复 实施（2026-08-26，等待 Codex 独立重新验收）：
 
 - 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-110 两项阻断（P1-1 首页广播重载 categoryList 失败保留旧入口；P1-2 删除确认未知成员数不显示为 0）；不重写已通过主体，不进入收藏馆卡片行与更多菜单。
