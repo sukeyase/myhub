@@ -24,7 +24,7 @@
 - **第23阶段｜分类宽树遍历安全与移动错误优先级定稿已由 ACCEPT-107 独立复验通过。** v4 已关闭合法宽树误拒与移动错误优先级不唯一两项阻断；Round 23C 实施前设计正式生效。
 - **第23阶段｜分类父子层级数据契约与迁移008仓储落地已由 ACCEPT-108 独立验收不通过。** 主体运行测试全绿，但 `CategoryRecord.parentId` 被错误弱化为可选字段；新增宽树测试两处未关闭数据库连接并留下 `grm-test-*` 临时库目录；新增 i18n 测试引入禁止的 `as any`。
 - **第23阶段｜分类层级必填类型契约与测试数据库连接泄漏修复已由 ACCEPT-109 独立验收通过。** `CategoryRecord.parentId` 必填契约、两处测试连接关闭、临时目录硬失败门禁及新增 i18n 类型收窄均已独立核实；最终标准全量 290 files / 5863 passed / 4 skipped / 0 failed，Round 23C 批 1 整体完成。
-- 私人备份：ACCEPT-107 设计闭环已提交为 `4f1fa74` 并成功显式推送到私人 `backup/main`；`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持，DeepSeek 不处理 GitHub、commit 或 push。
+- 私人备份：Round 23C 批 1 与 ACCEPT-109 闭环已提交为 `898a6ce8269b15a0cb0b6881f0a39b8d7f04f94e` 并成功显式推送到私人 `backup/main`；`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持，DeepSeek 不处理 GitHub、commit 或 push。
 - 全面前端 UI 重做：第 23 阶段开始；第 22 阶段先清除类型和超大组件阻碍。
 
 ## 2. 不得遗忘的用户决策
@@ -844,7 +844,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；最新已确认的 ACCEPT-107 设计闭环提交为 `4f1fa74`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；最新已确认的 Round 23C 批 1 / ACCEPT-109 闭环提交为 `898a6ce8269b15a0cb0b6881f0a39b8d7f04f94e`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -1565,3 +1565,10 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 独立验证：tsc 0；3 个 JS node check 通过；仓储 spec 连续两轮各 62 passed、临时目录 0→0；组合定向的 r5 并行超时隔离 13/13 通过；性能墙钟抖动保留原始失败并隔离复跑，最终标准全量 290 files / 5863 passed / 4 skipped / 0 failed；Build 989 modules / 5.89s；Emoji 与 diff check 通过。
 - 安全：验收前 HEAD `110debbeac686d1ea121b9b6f93fa795f71f268b`；真实数据库三项指纹及主 Backups 670 / 65863680 不变；pet-data 不存在；`grm-test-*` 为 0；origin 防护、fun-ui 既有脏状态与桌宠冻结区保持。
 - 下一唯一任务：**第23阶段｜分类中心工作区外壳与数据加载状态收口**。详细证据：`results/23-category-hierarchy-required-type-test-db-leak-rework-codex-acceptance.md`。
+
+### 2026-08-26｜ACCEPT-109 通过后私人 GitHub 备份
+
+- Round 23C 批 1 生产实现、ACCEPT-108 失败与返工链、ACCEPT-109 通过报告及 CURRENT-STATE 状态收口已提交为 `898a6ce8269b15a0cb0b6881f0a39b8d7f04f94e`，并显式推送到私人 `backup/main`；远端 main 已核对与该提交一致。
+- GitHub API 认证验证 `sukeyase/resourcemanage` 的 `visibility=private`、`private=true`、默认分支 `main`。
+- 暂存集无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或超过 100MB 文件；`src/fun-ui` 既有脏子模块未进入提交。
+- 推送仅对本次命令临时禁用不可用代理，未修改 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
