@@ -15,7 +15,7 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**Round 23C 右栏分类上下文摘要子分类区与代表资源懒加载批次已由 ACCEPT-122 独立重新验收通过。** ACCEPT-121 三项阻断（摘要直属数量不随 count/语言更新、系统分类与 custom 叶子分类点击后立即离开分类中心、CURRENT-STATE 被截断到约 240 行）全部关闭。下一唯一任务：**第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚**；不得夹带删除提升收口或 Electron 整体验收。
+- 当前状态：**第23阶段｜分类移动会话权威响应完整性与身份校验修复已由 ACCEPT-125 独立重新验收通过，Round 23C 批 8 整体完成。** 下一唯一任务为“第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口”；批 10 Electron 整体验收、23D/23E、第 24 阶段或桌宠均未进入。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
 - **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
@@ -68,6 +68,63 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜分类移动会话权威响应完整性与身份校验修复 实施（2026-08-27，ACCEPT-124 返工，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-124 阻断（成功封套权威响应完整性与身份校验）；未进入删除提升收口（批 9）、Electron 整体验收（批 10）、23D/23E、第 24 阶段或桌宠。
+- CategoryRecord 运行时守卫：useCategoryMoveSession.ts 新增 isRecord + isCategoryRecord 逐字段验证（id 非空白、kind 严格 system/custom、displayName/icon/color/description 为 string、allowedResourceTypes 为 string[]、parentId 为 string|null 且 system 恒 null、sortOrder 为有限整数、isHidden 为 boolean、version 为有限非负整数、createdAt/updatedAt 为 string）；不用类型断言冒充验证，逐字段通过后以类型谓词返回 CategoryRecord。
+- reorder 全集身份验证：isValidReorderResult 校验 data.categories 为数组、每项为完整 CategoryRecord、返回长度与发送时权威全集一致、ID 无重复、ID 集合与发送前权威 ID 集合严格相等（无缺失/额外）；验证基准绑定到实际发出该次 reorder 时的权威快照，最终数组顺序仍作为服务端权威排序使用；验证完成前不修改任何状态。
+- move 请求/响应身份绑定：isValidMoveResult 校验返回 category 为完整 CategoryRecord、category.id 严格等于请求 categoryId、parentId 严格等于提交 targetParentId、kind 与既有身份一致、version 大于提交前 expectedVersion。
+- 畸形响应统一行为：无效 ok:true 折叠为 DATABASE_ERROR（context 区分 reorder/move），清空依赖失败乐观状态的 pending，恢复到最后一次成功后的完整 lastCommitted，不修改 store.categories，onFailure 恰好一次、不触发 onConflict、不自动重试、不继续发送后续 pending。
+- 不修改 reorderPlan.ts / MyCategoryTreeRow.vue / CategoryCenterView.vue / MoveCategoryDialog.vue / useCategories.ts（会话层复用其原语即可完成正确语义）。
+- 反向有效性验证：临时恢复旧的仅校验“字符串 id”逻辑后，新增子集/额外/重复/残缺/错身份测试用例（2/3/4/5/6/7/9/10/11/12/14）均失败；恢复正式修复后 73/73 全绿；临时探针文件已清除。
+- 门禁：tsc 0 diagnostics；round23-category-move-reorder.spec.ts **73 passed / 0 failed**（58 既有 + 15 新增回归）；规定相关 16 文件 **519 passed / 0 failed**；全量（见报告，以干净单跑为准）；Build exit 0（1018 modules / 8.91s）；Emoji 与 diff check 通过；本批无 .js 修改，node --check 不适用；新增行无 any/as any/unknown as X/@ts-ignore/@ts-nocheck。
+- 安全：HEAD b68c498ea6fcc6c22c391e7659ece88037a072dc 前后一致；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项终态 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-authoritative-response-integrity-identity-rework-report.md（见下）。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 9、批 10、23D/23E、第 24 阶段或桌宠。
+第23阶段｜连续排序队列飞行项隔离与乐观基线修复 Codex 独立重新验收（2026-08-27，ACCEPT-124）：
+
+- 状态：**不通过。** ACCEPT-123 的连续操作阻断已关闭，但成功封套验证仍不完整。
+- P1：`isValidReorderResult` 仅检查 categories 数组与字符串 id，未核对全集 ID 集合、数量、唯一性或 CategoryRecord 必填字段；Codex 探针返回单项残缺 `{id}` 时被误判成功，onFailure 为 0 次且显示/权威列表被缩成一项。`isValidMoveResult` 同样未核对响应 id 等于请求 categoryId，也未验证完整记录结构。
+- 独立验证：tsc 0；新增文件 58 passed；定向 16 files / 504 passed；标准全量 298 files / 6152 passed / 4 skipped / 0 failed；Build 1018 modules / 7.11s；Emoji 与 diff check 通过；无 JS 修改。
+- 安全：HEAD `b68c498ea6fcc6c22c391e7659ece88037a072dc`；origin.pushurl=DISABLED、push.default=nothing；数据库 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；Backups 670 / 65863680；pet-data 与四类临时项为 0；fun-ui 和桌宠冻结区保持。
+- 因不通过未 commit、未 push。详细证据：results/23-category-continuous-reorder-inflight-queue-rework-codex-acceptance.md。
+- 下一唯一任务：**第23阶段｜分类移动会话权威响应完整性与身份校验修复**。
+
+第23阶段｜连续排序队列飞行项隔离与乐观基线修复 实施（2026-08-27，ACCEPT-123 返工，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-123 两项阻断（连续排序飞行项覆盖/误移除、zoneClass 返回类型不诚实）；未进入删除提升收口（批 9）、Electron 整体验收（批 10）、23D/23E、第 24 阶段或桌宠。
+- 状态模型重构（useCategoryMoveSession.ts）：把「当前飞行写」与「尚未提交队列」明确分离——inFlight（已发出、等待结果的唯一写，同一时间最多一个）/ pending（尚未发出的语义操作）/ lastCommitted（最后一次成功提交的权威快照）/ categories（lastCommitted + inFlight 乐观效果 + pending 乐观效果）。已发出的 in-flight 写永不被新操作覆盖、替换或错误 shift；成功只完成当前 in-flight 身份，绝不依靠可能变化的 queue[0]。pendingCount 唯一口径 = inFlight(1 或 0) + pending.length。
+- 乐观基线：队列保存语义操作（moveSibling(categoryId, direction) / moveToParent / drop(intent)），在真正轮到它发送时再从最新权威/已成功状态（lastCommitted）计算 orderedIds；expectedVersions 只在发送 IPC 时生成、绝不用乐观展示顺序；若权威成功结果与原乐观假设不同，尚未发送的操作按其用户语义重新基于权威结果计算，不盲发陈旧 orderedIds；不自动无限重试。合并只发生在尚未提交的 pending 尾部（本实现不合并连续排序，避免丢失反向/边界意图）。
+- 合并规则：绝不合并/替换 in-flight；B 下移再上移表现为两个顺序操作并回到原位；B 连续下移两次时第二次基于第一次乐观结果；乐观后到达边界时第二次为明确零写（不入队）；moveParent 与 reorder 依赖顺序保持；跨父级拖拽仍先 updateCategory(parentId) 再按成功后的权威树提交 reorder。
+- 成功/失败/冲突/dispose：成功用服务端权威结果推进 lastCommitted，下一条用新版本，不丢飞行期间加入的 pending；普通失败恢复到最后一次成功后的完整权威状态并清除依赖队列 + 一次稳定提示；VERSION_CONFLICT 重载权威全集、以首个成功方为准、不重复 toast、不无限重试；dispose 清空 pending、飞行结果晚到零写入零 toast 零后续 IPC，isProcessing/pendingCount 终态一致。
+- zoneClass 类型修复：MyCategoryTreeRow.vue 的 zoneClass(kind): string 改为 zoneClass(kind): Record<string, boolean>（诚实 class-object 返回类型）；不改变既有 active/illegal CSS 行为，由真实挂载 DOM class 断言覆盖。
+- 反向有效性验证：临时恢复覆盖 queue[0] 旧逻辑后运行新连续排序测试——用例 1（飞行中连续反向排序）、用例 2（连续同方向）、用例 6（第一条成功第二条失败）均失败（expected 2 calls, got 1）；恢复修复后 58/58 全绿；临时探针文件已清除。
+- 门禁：tsc 0 diagnostics；round23-category-move-reorder.spec.ts **58 passed / 0 failed**（48 既有 + 10 新增回归）；规定相关 16 文件 **504 passed / 0 failed**；全量（以干净单跑为准，见报告）；Build exit 0（1018 modules）；Emoji 与 diff check 通过；本批无 .js 修改，node --check 不适用；新增行无 any/as any/unknown as/@ts-ignore/@ts-nocheck。
+- 安全：HEAD b68c498ea6fcc6c22c391e7659ece88037a072dc 前后一致；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项终态 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-continuous-reorder-inflight-queue-rework-report.md（见下）。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 9、批 10、23D/23E、第 24 阶段或桌宠。
+第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚 Codex 独立验收（2026-08-27，ACCEPT-123）：
+
+- 状态：**不通过。** 连续同类排序存在确定性丢操作：处理协程持有飞行 reorder A 时，enqueue 用 reorder B 覆盖 `queue[0]`；A 成功后 `queue.shift()` 把 B 移除，最终只发送一次 IPC。Codex 最小真实 Vitest 探针稳定得到 `expected 2 calls, got 1`，探针已清除。
+- 测试缺口：现有队列测试只覆盖不同类型的 `moveParent → reorder`，没有覆盖首个 reorder pending 时第二个菜单/键盘 reorder。修复必须隔离 in-flight 与 pending，并让后续操作基于 lastCommitted + 当前乐观队列计算。
+- 类型项：`MyCategoryTreeRow.vue` 的 `zoneClass(): string` 实际返回 class object；常规 tsc 不检查 Vue SFC 内部，返工需改为诚实类型。
+- 独立验证：tsc 0；规定相关回归实际 16 files / 494 passed；标准全量 298 files / 6142 passed / 4 skipped / 0 failed；Build 1018 modules / 7.70s；Emoji 与 diff check 通过；无 JS 修改。
+- 安全：HEAD `b68c498ea6fcc6c22c391e7659ece88037a072dc`；origin.pushurl=DISABLED、push.default=nothing；数据库 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；Backups 670 / 65863680；pet-data 与四类临时项为 0；fun-ui 与桌宠冻结区保持。
+- 因不通过未 commit、未 push。详细证据：results/23-category-parent-move-drag-keyboard-rollback-codex-acceptance.md。
+- 下一唯一任务：**第23阶段｜连续排序队列飞行项隔离与乐观基线修复**。
+
+第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚 实施（2026-08-27，Round 23C 批 8，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 依据设计 v4 §15 批 8 白名单完成；未进入批 9（删除提升收口）、批 10（Electron 整体验收）、23D/23E、第 24 阶段或桌宠。
+- 移动父级：custom 更多菜单新增「移动到其他父级…」（system 无该入口）；`MoveCategoryDialog.vue` 复用 `ParentSelector`（`utils/categoryTree.eligibleParentsOf` 同款候选计算：排除自身/全部后代/system/超深目标/损坏目标，支持根级 `parentId=null`）；提交一律走既有 `updateCategory({ categoryId, expectedVersion, updates:{ parentId } })`，无新 IPC 通道。
+- 拖拽排序：`MyCategoryTreeRow.vue` 行首握把 pointer 拖拽（before/into/after 三放置区 + active/illegal 高亮 + prefers-reduced-motion 静态指示）；`reorderPlan.ts` 纯函数集（`dfsPreorderIds` / `computeSiblingMoveOrderedIds` / `resolveDropPlan`）生成全集 DFS 先序；`categoryReorder({ orderedIds, expectedVersions })` 含完整分类全集、绝不含 parentId；跨父级拖拽先 `categoryUpdate` 改 parentId 再以权威结果计算排序。
+- 键盘替代：行聚焦 `Alt+ArrowUp/Down` 与菜单上移/下移共用同一 `computeSiblingMoveOrderedIds` 排序函数；首位/末位零 IPC；操作后 `nextTick` 重新聚焦同分类行。行体保留「只选中并停留分类中心」的 ACCEPT-122 契约（进入资源仅经明确按钮）。
+- 队列与回滚：`useCategoryMoveSession.ts`（新）维护 lastCommitted 权威快照 + 乐观展示列表 + 串行写队列；连发合并；每次成功用服务端返回的权威 categories 覆盖并推进快照/版本；任一失败（层级码/DATABASE_ERROR/普通 reject/ok:false/无效返回结构）恢复到「最后一次成功提交后的完整权威状态」并清空依赖队列 + 稳定提示；`VERSION_CONFLICT` 重载权威全集并以成功方为准（非 last-writer-wins、不无限重试）；dispose 后晚到零写入零 toast；成功只走既有广播协议（本层不伪造/重复广播）；拖拽/移动对分类删除、资源删除、文件删除、resource_folders 写入均为 0。
+- 门禁：tsc 0 diagnostics；新增 `round23-category-move-reorder.spec.ts` 48 passed / 0 failed；规定定向 15 文件 479 passed / 0 failed；全量 `npx vitest run --silent=passed-only` **298 files / 6139 passed / 4 skipped / 3 failed**（3 项均为 recommendation-performance PERF-02/03/12 墙钟超标：3333>3000、7117>6000、3368>3000；该文件与本批改动零接触，属既有性能墙钟豁免口径，隔离复跑 1 failed / 13 passed）；Build exit 0（1018 modules / 11.03s）；Emoji 与 diff check 通过；本批无 .js 修改，node --check 不适用。
+- 安全：HEAD b68c498ea6fcc6c22c391e7659ece88037a072dc 前后一致；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-parent-move-drag-keyboard-rollback-report.md。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 9（删除提升收口）、批 10（Electron 整体验收）、23D/23E、第 24 阶段或桌宠。
 
 第23阶段｜分类右栏选中停留、摘要响应更新与交接文档恢复 Codex 独立重新验收（2026-08-27，ACCEPT-122）：
 
@@ -1103,7 +1160,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；最新 ACCEPT-120 分类树与面包屑闭环实现提交为 `879dd9347198465aca637679acbfe484bf0d2522`，已显式推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；本批验收开始前本地 HEAD 与私人 `backup/main` 均为 `b68c498ea6fcc6c22c391e7659ece88037a072dc`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -1114,7 +1171,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围搜索批由 ACCEPT-116 完成；父级选择与应用内确认批由 ACCEPT-118 完成；中央树与面包屑批次已由 ACCEPT-120 完成；右栏分类上下文批次已由 ACCEPT-122 完成。下一唯一任务为「第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚」；不得提前进入删除提升或 Electron 整体验收。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围搜索批由 ACCEPT-116 完成；父级选择与应用内确认批由 ACCEPT-118 完成；中央树与面包屑批次已由 ACCEPT-120 完成；右栏分类上下文批次已由 ACCEPT-122 完成；移动父级/拖拽批次的两轮返工已由 ACCEPT-125 关闭，批 8 整体完成。下一唯一任务为「第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口」；不得提前进入批 10 Electron 整体验收。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -1126,7 +1183,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 右栏分类上下文批次由 ACCEPT-122 完成 | 移动父级交互、拖拽排序、键盘替代与失败回滚 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B、Round 23C 批 1～8 完成 | 删除父分类时子分类提升数量确认与三投影一致性收口 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1139,6 +1196,28 @@ ACCEPT-103 通过后私人 GitHub 备份：
 ---
 
 ## 8. 决策与调整日志
+
+### 2026-08-27｜分类移动会话权威响应完整性与身份校验修复复验通过
+
+- ACCEPT-125 独立重新验收通过：reorder 成功封套已绑定发送时权威全集并校验完整记录、长度、唯一 ID 与精确集合；move 成功封套已绑定请求 ID、目标父级、原 kind 与递增 version。
+- 畸形 `ok:true` 响应会按 DATABASE_ERROR 回滚、清除依赖队列且只提示一次；dispose 晚到仍为零写入、零提示、零后续 IPC；ACCEPT-123 已关闭的队列与乐观基线问题未回退。
+- 独立验证：tsc 0；移动排序专项 73 passed；16 个关联文件 519 passed；标准全量 298 files / 6167 passed / 4 skipped / 0 failed；Build 1018 modules；Emoji 与 diff check 通过。
+- 真实数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 既有脏状态与桌宠冻结区均满足安全门禁。
+- Round 23C 批 8 整体完成；下一唯一任务为「第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口」。详细证据：`results/23-category-authoritative-response-integrity-identity-rework-codex-acceptance.md`。
+
+### 2026-08-27｜连续排序队列返工复验仍不通过
+
+- ACCEPT-124 确认 ACCEPT-123 的 in-flight/pending 隔离、乐观基线与 zoneClass 类型问题已关闭。
+- 新阻断为成功封套验证过弱：残缺 categories 子集或错身份 category 会被当作权威成功响应；Codex 真实探针证明三项列表可被单个 `{id}` 静默替换。
+- 常规门禁为 tsc 0、定向 16 files / 504 passed、全量 298 files / 6152 passed / 4 skipped / 0 failed、Build/Emoji/diff check 通过；全绿不覆盖畸形成功响应。
+- 因不通过未 commit、未 push；下一唯一任务为「第23阶段｜分类移动会话权威响应完整性与身份校验修复」。
+
+### 2026-08-27｜移动父级交互与拖拽排序键盘替代验收不通过
+
+- ACCEPT-123 判定不通过：连续 reorder 的飞行项与待提交项共用 queue 槽位，第二次用户排序会被旧请求成功后的 shift 静默移除。
+- Codex 独立最小 Vitest 探针实测应有两次提交但只有一次；现有 48 例本批测试未覆盖该时序。
+- 常规门禁为 tsc 0、定向 16 files / 494 passed、全量 298 files / 6142 passed / 4 skipped / 0 failed、Build/Emoji/diff check 通过；全绿不覆盖行为缺口。
+- 因不通过未 commit、未 push；下一唯一任务为「第23阶段｜连续排序队列飞行项隔离与乐观基线修复」。
 
 ### 2026-08-27｜分类右栏选中停留、摘要响应更新与交接文档恢复复验通过
 

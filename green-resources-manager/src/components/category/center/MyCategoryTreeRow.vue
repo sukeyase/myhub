@@ -2,16 +2,11 @@
   <!--
     Round 23C 批 6｜「我的分类」树节点行（根与子分类共用；页面按 DFS 展开态平铺渲染）。
 
-    契约（设计 v4 §8 / §14 / 任务书二、三）：
-    - 收起父行：图标 + 名称 + 真实直属资源数量 + 至多 4 枚真实直接子分类胶囊 +
-      真实溢出计数（绝不伪造第 5 枚假分类）+ 既有更多菜单 + 展开/收起箭头。
-    - 整行可获得键盘焦点；行自身获得焦点时 Enter/Space 切换展开；
-      内部控件（菜单/胶囊/进入/箭头）的点击与按键一律不触发行展开。
-    - 展开按钮携带准确 aria-expanded 与可访问名称。
-    - 展开面板：代表资源挂载点（批 7 懒加载前保持空置，不渲染假封面/假资源/假数量）
-      + 「查看全部」入口（进入既有 category-detail 路由）。
-    - 叶子行（无子分类）：点击/Enter 直接进入分类详情，行为与既有 CategoryRow 一致。
-    - 隐藏分类：隐藏徽标 + 降低透明度，仍可读可聚焦。
+    批 8 追加（设计 v4 §7 行 6/7/8、§14；任务书二.2/二.3）：
+    - 行首拖拽握把：仅 pointerdown 开始拖拽，绝不触发行体 select/toggle；
+    - 拖拽期间渲染三个放置区（before/into/after）并高亮当前预览，非法目标示非法；
+    - 行聚焦时 Alt+ArrowUp/Down 同级上移/下移（与菜单共用同一排序算法）；
+    - 菜单/胶囊/箭头/进入按钮 continue 保留既有 @click.stop 事件隔离，绝不触发拖拽或重复选择。
   -->
   <div class="category-tree-entry" :style="{ marginLeft: depth * 18 + 'px' }">
     <article
@@ -19,6 +14,7 @@
       :class="{
         'category-tree-row--expanded': expanded,
         'category-card-hidden': record.isHidden,
+        'category-tree-row--dragging': dragging,
       }"
       :aria-label="record.displayName"
       :data-category-id="record.id"
@@ -31,6 +27,9 @@
     >
       <span v-if="record.color" class="category-card-colorbar" :style="{ background: record.color }" aria-hidden="true"></span>
       <div class="category-row-main">
+        <span class="category-tree-grip" role="button" tabindex="-1" :aria-label="dragGripAria" data-testid="category-tree-grip" @pointerdown.stop.prevent="onGripPointerDown" @click.stop.prevent>
+          <span class="category-tree-grip__dots" aria-hidden="true"></span>
+        </span>
         <span class="category-card-icon category-row__icon" aria-hidden="true">
           <AppIcon :name="resolveIconKey(record.icon || '')" decorative :size="22" />
         </span>
@@ -106,6 +105,37 @@
           </button>
         </div>
       </div>
+
+      <!-- 批 8：拖拽放置区（仅在拖拽会话激活时呈现；before/into/after 三区）。 -->
+      <template v-if="dragging">
+        <div
+          class="category-drop-zone category-drop-zone--before"
+          :class="zoneClass('before')"
+          data-testid="category-drop-before"
+          data-drop-zone="before"
+          :data-target-category-id="record.id"
+          @pointerenter="onZoneEnter('before')"
+          @pointerup.stop.prevent="onZoneDrop('before')"
+        ></div>
+        <div
+          class="category-drop-zone category-drop-zone--into"
+          :class="zoneClass('into')"
+          data-testid="category-drop-into"
+          data-drop-zone="into"
+          :data-target-category-id="record.id"
+          @pointerenter="onZoneEnter('into')"
+          @pointerup.stop.prevent="onZoneDrop('into')"
+        ></div>
+        <div
+          class="category-drop-zone category-drop-zone--after"
+          :class="zoneClass('after')"
+          data-testid="category-drop-after"
+          data-drop-zone="after"
+          :data-target-category-id="record.id"
+          @pointerenter="onZoneEnter('after')"
+          @pointerup.stop.prevent="onZoneDrop('after')"
+        ></div>
+      </template>
     </article>
 
     <!-- 展开面板：代表资源挂载点（批 7 接入前的诚实空置结构）+ 查看全部。 -->
@@ -134,6 +164,7 @@ import CategoryMoreMenu from './CategoryMoreMenu.vue'
 import { resolveIconKey } from '../../../utils/iconRegistry'
 import type { CategoryRecord } from '../../../types/category'
 import type { CategoryMenuAction } from './categoryMenu'
+import type { DropPlacement, CategoryDropIntent } from './reorderPlan'
 
 const props = defineProps<{
   /** 本行分类记录。 */
@@ -164,7 +195,14 @@ const props = defineProps<{
   menuMoreText: string
   menuLabel: string
   menuTriggerAria: string
+  dragGripAria: string
   actions: CategoryMenuAction[]
+  /** 当前是否有全局拖拽会话激活（页面派生）。 */
+  dragging: boolean
+  /** 当前预览的放置区（页面派生；本行据此高亮/标非法）。 */
+  activeDropZone: { kind: DropPlacement; categoryId: string } | null
+  /** 当前预览的放置是否合法（resolveDropPlan 非空）。 */
+  dropValid: boolean
 }>()
 
 const emit = defineEmits<{
@@ -176,7 +214,47 @@ const emit = defineEmits<{
   enterChild: [child: CategoryRecord]
   /** 批 7｜行体被激活（点击/行聚焦 Enter/Space）→ 选为右栏当前上下文分类。 */
   select: []
+  /** 批 8｜行首握把开始拖拽。 */
+  dragstart: [record: CategoryRecord]
+  /** 批 8｜指针进入某放置区（更新预览）。 */
+  dragPreview: [intent: CategoryDropIntent]
+  /** 批 8｜在某放置区落下（提交移动/排序）。 */
+  drop: [intent: CategoryDropIntent]
+  /** 批 8｜拖拽取消/结束。 */
+  dragend: []
+  /** 批 8｜行聚焦时 Alt+方向键同级移动。 */
+  moveSibling: [record: CategoryRecord, direction: -1 | 1]
 }>()
+
+/** 由记录 + 放置区构造拖拽意图（before/after 参照本行；into 使本行成为父级）。 */
+function intentFor(kind: DropPlacement): CategoryDropIntent {
+  const refId = props.record.id
+  if (kind === 'into') {
+    return { categoryId: '', targetParentId: refId, refId, placement: 'into' }
+  }
+  return { categoryId: '', targetParentId: props.record.parentId, refId, placement: kind }
+}
+
+function zoneClass(kind: DropPlacement): Record<string, boolean> {
+  const active = props.activeDropZone && props.activeDropZone.kind === kind && props.activeDropZone.categoryId === props.record.id
+  return {
+    'category-drop-zone--active': active,
+    'category-drop-zone--illegal': active && !props.dropValid,
+  }
+}
+
+function onGripPointerDown(): void {
+  emit('dragstart', props.record)
+}
+
+function onZoneEnter(kind: DropPlacement): void {
+  emit('dragPreview', intentFor(kind))
+}
+
+function onZoneDrop(kind: DropPlacement): void {
+  emit('drop', intentFor(kind))
+  emit('dragend')
+}
 
 /** 行体点击：先选择为右栏上下文分类；有子分类 → 保持既有展开/收起切换；
  *  叶子行只选择、绝不自动导航离开分类中心（进入资源经内部「进入资源」按钮）。 */
@@ -186,21 +264,30 @@ function onRowClick(): void {
 }
 
 /**
- * 行键盘激活：仅当事件目标是行本身时响应 Enter/Space；
- * 内部控件（菜单/胶囊/按钮）的按键拥有各自语义，绝不触发行切换。
+ * 行键盘激活：仅当事件目标是行本身时响应。
+ * - Enter/Space：选择 + 切换展开（既有）。
+ * - Alt+ArrowUp/Down：同级上移/下移（与菜单共用同一排序算法；边界零 IPC）。
+ * 内部控件（菜单/胶囊/按钮）的按键拥有各自语义，绝不触发行切换/移动。
  */
 function onRowKeydown(event: KeyboardEvent): void {
   if (event.target !== event.currentTarget) return
+  if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    event.preventDefault()
+    emit('moveSibling', props.record, event.key === 'ArrowUp' ? -1 : 1)
+    return
+  }
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
   emit('select')
   if (props.hasChildren) emit('toggle')
 }
+
 </script>
 
 <style scoped>
 /* 树节点行：与 CategoryRow 视觉同构；展开行以主题主色弱描边表达选中层级。 */
 .category-tree-row {
+  position: relative;
   display: flex;
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-out);
@@ -228,6 +315,54 @@ function onRowKeydown(event: KeyboardEvent): void {
 .category-row__icon { flex-shrink: 0; }
 .category-row__body { flex: 1; min-width: 0; }
 .category-row__actions { flex: 0 0 auto; margin-top: 0; }
+
+/* 拖拽握把：仅在 hover/focus 行显示，不参与卡片点击语义。 */
+.category-tree-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  padding: 0 2px;
+  color: var(--text-tertiary);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+.category-tree-row:hover .category-tree-grip,
+.category-tree-row:focus-visible .category-tree-grip {
+  opacity: 1;
+}
+.category-tree-grip__dots {
+  width: 8px;
+  height: 14px;
+  background-image: radial-gradient(circle, currentColor 1.4px, transparent 1.5px);
+  background-size: 6px 6px;
+  background-position: center;
+  background-repeat: repeat;
+}
+
+/* 放置区：拖拽会话激活时覆盖行；before/after 为上/下细条，into 为中部。 */
+.category-drop-zone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border: 2px dashed transparent;
+  border-radius: 6px;
+  pointer-events: auto;
+  z-index: 3;
+}
+.category-drop-zone--before { top: 0; height: 16px; }
+.category-drop-zone--after { bottom: 0; height: 16px; }
+.category-drop-zone--into { top: 18px; bottom: 18px; }
+.category-drop-zone--active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+.category-drop-zone--illegal {
+  border-color: var(--status-error);
+  background: var(--status-error-soft);
+}
 
 .category-card {
   position: relative;
@@ -372,4 +507,16 @@ button.category-tree-chip:focus-visible {
 
 .category-tree-viewall:hover { background: var(--color-primary-soft); }
 .category-tree-viewall:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+
+/* prefers-reduced-motion: 保留清晰的静态放置指示；不做任何位移/闪烁/弹跳动画。 */
+@media (prefers-reduced-motion: reduce) {
+  .category-drop-zone {
+    transition: none;
+    animation: none;
+  }
+  .category-tree-row {
+    transition: none;
+  }
+}
+
 </style>

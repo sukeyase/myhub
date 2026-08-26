@@ -38,7 +38,8 @@
     "childOverflowAria": "他 {count} 件のサブカテゴリ",
     "expandAria": "{name} のサブカテゴリを展開",
     "collapseAria": "{name} のサブカテゴリを折りたたむ",
-    "viewAll": "すべてのリソースを表示"
+    "viewAll": "すべてのリソースを表示",
+    "dragGripAria": "「{name}」をドラッグして並べ替え"
   },
   "context": {
     "summaryAria": "現在のカテゴリ：{name}",
@@ -70,12 +71,19 @@
     "customBadge": "カスタム",
     "countLabel": "{count} 件",
     "searchIn": "検索で表示",
-    "enterResource": "リソースを開く"
+    "enterResource": "リソースを開く",
+    "moveToParent": "他の親へ移動…"
   },
   "menu": {
     "more": "もっと",
     "label": "その他の操作",
     "openAria": "その他の操作：{name}"
+  },
+  "moveParent": {
+    "title": "「{name}」を他の親へ移動",
+    "hint": "新しい親を選択してください。ルートを選ぶとトップレベル分類になります。",
+    "confirm": "移動",
+    "cancel": "キャンセル"
   },
   "edit": {
     "createTitle": "新規カテゴリ",

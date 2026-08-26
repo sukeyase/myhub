@@ -184,6 +184,8 @@
                 data-testid="category-row-list"
                 role="list"
                 :aria-label="t('categories.center.customSection')"
+                @pointerup="cancelDrag"
+                @pointercancel="cancelDrag"
               >
                 <MyCategoryTreeRow
                   v-for="row in treeRows"
@@ -209,10 +211,19 @@
                   :menu-label="t('categories.menu.label')"
                   :menu-trigger-aria="t('categories.menu.openAria', { name: row.record.displayName })"
                   :actions="menuActions(row.record)"
+                  :drag-grip-aria="t('categories.center.dragGripAria', { name: row.record.displayName })"
+                  :dragging="dragState !== null"
+                  :active-drop-zone="activeDropZone"
+                  :drop-valid="dropValid"
                   @toggle="toggleExpanded(row.record.id)"
                   @enter="openCategory(row.record)"
                   @enter-child="enterChild"
                   @select="handleRowSelect(row.record)"
+                  @dragstart="startDrag"
+                  @drag-preview="previewDrag"
+                  @drop="dropDrag"
+                  @dragend="cancelDrag"
+                  @move-sibling="handleMoveSibling"
                 />
               </div>
             </section>
@@ -261,12 +272,20 @@
       @confirmed="handleDeleted"
       @conflict="handleDialogConflict"
     />
+    <!-- 批 8｜移动到其他父级…（仅自定义分类；复用 ParentSelector/eligibleParentsOf） -->
+    <MoveCategoryDialog
+      :visible="moveDialog.visible"
+      :category="moveDialog.category"
+      :categories="categories"
+      @close="moveDialog.visible = false"
+      @move="handleMoveConfirm"
+    />
   </div>
 </template>
 
 
 <script lang="ts">
-import { defineComponent, ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { defineComponent, ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import i18n from '../locales'
 import { useRouter } from 'vue-router'
 import CategoryEditDialog from '../components/category/CategoryEditDialog.vue'
@@ -276,6 +295,7 @@ import CategoryCard from '../components/category/center/CategoryCard.vue'
 import CategoryRow from '../components/category/center/CategoryRow.vue'
 import MyCategoryTreeRow from '../components/category/center/MyCategoryTreeRow.vue'
 import CategoryContextContent from '../components/category/center/CategoryContextContent.vue'
+import MoveCategoryDialog from '../components/category/center/MoveCategoryDialog.vue'
 import {
   buildMyCategoryForest,
   childCapsuleProjection,
@@ -288,6 +308,7 @@ import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import { useCategories } from '../composables/useCategories'
+import { useCategoryMoveSession } from '../composables/useCategoryMoveSession'
 import { useCategoryContextMembers } from '../composables/useCategoryContextMembers'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 import { buildCategoryLocation } from '../utils/categoryRoute'
@@ -296,6 +317,7 @@ import notify from '../utils/NotificationService.ts'
 import confirmService from '../utils/ConfirmService'
 import { buildCategoryNodeIndex, categoryParentPath } from '../utils/categoryTree'
 import type { ContextRepresentativeResource } from '../composables/useCategoryContextMembers'
+import { resolveDropPlan, type DropPlacement, type CategoryDropIntent } from '../components/category/center/reorderPlan'
 import type { CategoryRecord, CategoriesChangedPayload } from '../types/category'
 import type { CategoryMenuAction } from '../components/category/center/categoryMenu'
 
@@ -325,6 +347,7 @@ export default defineComponent({
     CategoryRow,
     MyCategoryTreeRow,
     CategoryContextContent,
+    MoveCategoryDialog,
     AppIcon,
     AppPageHeader,
     AppStateBlock,
@@ -333,6 +356,16 @@ export default defineComponent({
     const router = useRouter()
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
     const store = useCategories()
+    // 批 8｜移动/排序会话：单会话操作队列 + 乐观更新 + 失败回滚（唯一排序算法来源）。
+    const session = useCategoryMoveSession({
+      store,
+      onFailure: (code) => failToast(code),
+      onConflict: () => conflictToast(),
+    })
+    /** 批 8｜乐观展示列表（页面树/卡片序列渲染来源）；无排队操作时 = 权威快照。 */
+    const categories = session.categories
+    const displaySystem = computed(() => categories.value.filter((c) => c.kind === 'system'))
+    const displayCustom = computed(() => categories.value.filter((c) => c.kind === 'custom'))
     // Round 23C 批 2：右栏开关由 useWorkspacePanels 唯一管理（对照 HomeView 先例）。
     // 左栏不渲染（无 #left 插槽，left-open 恒 false）；右栏默认打开以展示稳定引导态。
     const workspacePanels = useWorkspacePanels({ leftOpen: false, rightOpen: true })
@@ -398,10 +431,10 @@ export default defineComponent({
 
     /** 当前范围 + 搜索共同作用下的命中列表（先范围后搜索，搜索不越过范围）。 */
     const filteredSystem = computed(() =>
-      store.systemCategories.value.filter((c) => matchesScope(c) && matchesQuery(c))
+      displaySystem.value.filter((c) => matchesScope(c) && matchesQuery(c))
     )
     const filteredCustom = computed(() =>
-      store.customCategories.value.filter((c) => matchesScope(c) && matchesQuery(c))
+      displayCustom.value.filter((c) => matchesScope(c) && matchesQuery(c))
     )
 
     /** 是否存在激活的筛选条件（非默认范围或非空搜索）。 */
@@ -418,16 +451,16 @@ export default defineComponent({
     const showSystemSection = computed(() =>
       scopeIncludesSystem.value &&
       (filteredSystem.value.length > 0 ||
-        (!filtersActive.value && store.systemCategories.value.length === 0))
+        (!filtersActive.value && displaySystem.value.length === 0))
     )
     const showCustomSection = computed(() =>
       scopeIncludesCustom.value &&
       (filteredCustom.value.length > 0 ||
-        (!filtersActive.value && store.customCategories.value.length === 0))
+        (!filtersActive.value && displayCustom.value.length === 0))
     )
     /** 仅保留原有语义：默认视图且确实没有自定义分类时显示 emptyCustom 提示。 */
     const showCustomEmptyBlock = computed(() =>
-      !filtersActive.value && store.customCategories.value.length === 0
+      !filtersActive.value && displayCustom.value.length === 0
     )
 
     /**
@@ -435,7 +468,7 @@ export default defineComponent({
      * 仅在搜索激活时计算并展示；使用已加载列表 + parentId 纯前端推导，零 IPC。
      * 链路损坏（缺失父级/孤儿/环）按 categoryTree 契约降级为不显示，命中项保持可见。
      */
-    const nodeIndex = computed(() => buildCategoryNodeIndex(store.categories.value))
+    const nodeIndex = computed(() => buildCategoryNodeIndex(categories.value))
     const parentPathTexts = computed<Record<string, string>>(() => {
       if (normalizedQuery.value === '') return {}
       const map: Record<string, string> = {}
@@ -469,7 +502,7 @@ export default defineComponent({
     // 被隐藏节点的后代因父链在本视图不可解析而以降级根身份保持可见，绝不静默消失；
     // 隐藏项本身仍经「隐藏项目」范围平铺呈现）。
     const myForest = computed<MyCategoryNode[]>(() =>
-      buildMyCategoryForest(store.customCategories.value.filter((c) => !c.isHidden))
+      buildMyCategoryForest(displayCustom.value.filter((c) => !c.isHidden))
     )
 
     const treeRows = computed<FlatTreeRow[]>(() => {
@@ -513,11 +546,11 @@ export default defineComponent({
 
     const contextCategory = computed<CategoryRecord | null>(() => {
       if (contextCategoryId.value === null) return null
-      return store.categories.value.find((c) => c.id === contextCategoryId.value) ?? null
+      return categories.value.find((c) => c.id === contextCategoryId.value) ?? null
     })
     /** 当前分类的真实后代子分类行（含层级缩进深度；system/不存在 → 空）。 */
     const contextChildren = computed<ContextChildRow[]>(() =>
-      contextDescendantRows(contextCategoryId.value, store.categories.value)
+      contextDescendantRows(contextCategoryId.value, categories.value)
     )
     /** 子分类 id → 直属数量（null=未知）。 */
     const contextChildCounts = computed<Record<string, number | null>>(() => {
@@ -612,7 +645,7 @@ export default defineComponent({
       // 批 6｜上移/下移为同级兄弟语义：首项禁用上移、末项禁用下移。
       // 兄弟集合与顺序口径与 useCategories.moveCategory 的 DFS 全集提交一致
       // （parentId 相同者互为兄弟；根集合含 system 与 custom 根）。
-      const position = siblingPositionOf(store.categories.value, cat.id)
+      const position = siblingPositionOf(categories.value, cat.id)
       const actions: CategoryMenuAction[] = [
         {
           id: 'search',
@@ -655,6 +688,13 @@ export default defineComponent({
           onClick: () => void resetSystem(cat),
         })
       } else {
+        // 批 8｜移动到其他父级…（仅 custom；复用 ParentSelector / eligibleParentsOf）。
+        actions.push({
+          id: 'moveParent',
+          label: t('categories.card.moveToParent'),
+          iconKey: 'folder-open',
+          onClick: () => openMoveDialog(cat),
+        })
         actions.push({
           id: 'delete',
           label: t('categories.card.delete'),
@@ -722,11 +762,10 @@ export default defineComponent({
     }
 
     async function move(cat: CategoryRecord, direction: -1 | 1): Promise<void> {
-      const result = await store.moveCategory(cat.id, direction)
-      if (!result.ok) {
-        if (result.code === 'VERSION_CONFLICT') conflictToast()
-        else if (result.code !== 'INVALID_INPUT') failToast(result.code)
-      }
+      // 批 8｜与 Alt+方向键共用同一会话排序算法；失败提示由会话层统一处理。
+      session.moveSibling(cat.id, direction)
+      await nextTick()
+      focusCategory(cat.id)
     }
 
     async function toggleHidden(cat: CategoryRecord): Promise<void> {
@@ -770,6 +809,68 @@ export default defineComponent({
       }
     }
 
+
+    // ------------------------------------------------------------------
+    // 批 8｜「移动到其他父级…」对话框（仅 custom；复用 ParentSelector/eligibleParentsOf）
+    // ------------------------------------------------------------------
+    const moveDialog = reactive({
+      visible: false,
+      category: null as CategoryRecord | null,
+    })
+    function openMoveDialog(cat: CategoryRecord): void {
+      moveDialog.category = cat
+      moveDialog.visible = true
+    }
+    function handleMoveConfirm(payload: { categoryId: string; parentId: string | null }): void {
+      moveDialog.visible = false
+      session.moveToParent(payload.categoryId, payload.parentId)
+    }
+
+    // ------------------------------------------------------------------
+    // 批 8｜指针拖拽会话（状态机 + 放置合法性提示）
+    // - dragState：当前被拖拽分类；activeDropZone/dropValid：预览与合法性；
+    // - 提交走 session.drop（必要时 moveParent + reorder 排队）；零 IPC 仅当计划非法。
+    // ------------------------------------------------------------------
+    const dragState = ref<{ categoryId: string } | null>(null)
+    const activeDropZone = ref<{ kind: DropPlacement; categoryId: string } | null>(null)
+    const dropValid = ref(true)
+
+    function startDrag(record: CategoryRecord): void {
+      dragState.value = { categoryId: record.id }
+      activeDropZone.value = null
+      dropValid.value = true
+    }
+    function previewDrag(intent: CategoryDropIntent): void {
+      if (!dragState.value) return
+      const merged: CategoryDropIntent = { ...intent, categoryId: dragState.value.categoryId }
+      activeDropZone.value = { kind: intent.placement, categoryId: intent.refId ?? intent.targetParentId ?? '' }
+      dropValid.value = resolveDropPlan(categories.value, merged) !== null
+    }
+    function dropDrag(intent: CategoryDropIntent): void {
+      if (!dragState.value) return
+      const merged: CategoryDropIntent = { ...intent, categoryId: dragState.value.categoryId }
+      session.drop(merged)
+      cancelDrag()
+    }
+    function cancelDrag(): void {
+      dragState.value = null
+      activeDropZone.value = null
+      dropValid.value = true
+    }
+
+    // ------------------------------------------------------------------
+    // 批 8｜键盘（Alt+方向键）同级移动；操作后焦点保持在移动后的同分类行
+    // ------------------------------------------------------------------
+    function handleMoveSibling(record: CategoryRecord, direction: -1 | 1): void {
+      session.moveSibling(record.id, direction)
+      void nextTick(() => focusCategory(record.id))
+    }
+    function focusCategory(categoryId: string): void {
+      if (viewDisposed) return
+      const row = document.querySelector<HTMLElement>('[data-category-id="' + categoryId + '"]')
+      row?.focus()
+    }
+
     /** 页面级广播路由（唯一订阅入口）：列表/计数刷新归 store；右栏成员会话归 contextMembers。 */
     function onContextBroadcast(payload: CategoriesChangedPayload): void {
       store.handleBroadcast(payload)
@@ -794,13 +895,14 @@ export default defineComponent({
       }
       store.dispose()
       contextMembers.dispose()
+      session.dispose()
     })
 
     return {
       t,
       store,
-      // 批 5：父级选择候选来源（对话框只读消费；Ref 顶层返回 → 模板自动解包）
-      categories: store.categories,
+      // 批 8：父级选择候选来源（对话框只读消费；Ref 顶层返回 → 模板自动解包）
+      categories,
       workspacePanels,
       counts: store.counts,
       countOf: store.countOf,
@@ -812,7 +914,10 @@ export default defineComponent({
       reloadFailed: store.reloadFailed,
       countsUnknown: store.countsUnknown,
       load: store.load,
-      editDialog, deleteDialog,
+      editDialog, deleteDialog, moveDialog,
+      openMoveDialog, handleMoveConfirm,
+      dragState, activeDropZone, dropValid, startDrag, previewDrag, dropDrag, cancelDrag,
+      handleMoveSibling,
       scope, searchQuery, scopeOptions, setScope, clearAllFilters,
       filteredSystem, filteredCustom,
       filtersActive, showSearchNoResult,

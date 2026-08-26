@@ -38,7 +38,8 @@
     "childOverflowAria": "還有 {count} 個子分類",
     "expandAria": "展開「{name}」的子分類",
     "collapseAria": "收起「{name}」的子分類",
-    "viewAll": "查看全部資源"
+    "viewAll": "查看全部資源",
+    "dragGripAria": "拖曳「{name}」排序"
   },
   "context": {
     "summaryAria": "目前分類：{name}",
@@ -70,12 +71,19 @@
     "customBadge": "自訂",
     "countLabel": "{count} 項資源",
     "searchIn": "在搜尋中查看",
-    "enterResource": "進入資源"
+    "enterResource": "進入資源",
+    "moveToParent": "移動到其他父級…"
   },
   "menu": {
     "more": "更多",
     "label": "更多操作",
     "openAria": "更多操作：{name}"
+  },
+  "moveParent": {
+    "title": "移動「{name}」到其他父級",
+    "hint": "選擇一個新父級，或選擇「根分類（無父級）」使其變為頂級分類。",
+    "confirm": "移動",
+    "cancel": "取消"
   },
   "edit": {
     "createTitle": "新建分類",

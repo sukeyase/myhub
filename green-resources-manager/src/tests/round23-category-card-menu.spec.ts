@@ -332,12 +332,12 @@ describe('权限矩阵 system（批 3）', () => {
 // ---------------------------------------------------------------------------
 
 describe('权限矩阵 custom（批 3）', () => {
-  it('custom 菜单项恰为 搜索/编辑/上移/下移/隐藏/删除（无恢复默认、无移动父级）', async () => {
+  it('custom 菜单项恰为 搜索/编辑/上移/下移/隐藏/移动父级/删除（无恢复默认）', async () => {
     const { w } = await mountView()
     const { menu } = await openMenu(w, '我的合集')
-    expect(menuActionIds(menu)).toEqual(['search', 'edit', 'moveUp', 'moveDown', 'toggleHidden', 'delete'])
+    expect(menuActionIds(menu)).toEqual(['search', 'edit', 'moveUp', 'moveDown', 'toggleHidden', 'moveParent', 'delete'])
     expect(menu.find('[data-action-id="reset"]').exists()).toBe(false)
-    expect(menu.find('[data-action-id="moveParent"]').exists()).toBe(false)
+    expect(menu.find('[data-action-id="moveParent"]').exists()).toBe(true)
     w.unmount()
   })
 

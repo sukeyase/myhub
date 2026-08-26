@@ -38,7 +38,8 @@
     "childOverflowAria": "{count} more subcategories",
     "expandAria": "Expand subcategories of {name}",
     "collapseAria": "Collapse subcategories of {name}",
-    "viewAll": "View all resources"
+    "viewAll": "View all resources",
+    "dragGripAria": "Drag {name} to reorder"
   },
   "context": {
     "summaryAria": "Current category: {name}",
@@ -70,12 +71,19 @@
     "customBadge": "Custom",
     "countLabel": "{count} items",
     "searchIn": "Search in",
-    "enterResource": "Open resources"
+    "enterResource": "Open resources",
+    "moveToParent": "Move to another parent…"
   },
   "menu": {
     "more": "More",
     "label": "More actions",
     "openAria": "More actions: {name}"
+  },
+  "moveParent": {
+    "title": "Move {name} to another parent",
+    "hint": "Choose a new parent, or choose “Root (no parent)” to make it a top-level category.",
+    "confirm": "Move",
+    "cancel": "Cancel"
   },
   "edit": {
     "createTitle": "New Category",

@@ -196,7 +196,7 @@ describe('CategoryCenterView 渲染 (T-V1)', () => {
     const cusCard = await openCardMenu(w, '我的合集')
     expect(cusCard.find('[data-action-id="delete"]').exists()).toBe(true)
     expect(cusCard.find('[data-action-id="reset"]').exists()).toBe(false)
-    expect(cusCard.findAll('[role="menuitem"]').map((b) => b.attributes('data-action-id'))).toEqual(['search', 'edit', 'moveUp', 'moveDown', 'toggleHidden', 'delete'])
+    expect(cusCard.findAll('[role="menuitem"]').map((b) => b.attributes('data-action-id'))).toEqual(['search', 'edit', 'moveUp', 'moveDown', 'toggleHidden', 'moveParent', 'delete'])
     expect(systemCard.find('[data-action-id="delete"]').exists()).toBe(false)
     w.unmount()
   })

@@ -38,7 +38,8 @@
     "childOverflowAria": "还有 {count} 个子分类",
     "expandAria": "展开「{name}」的子分类",
     "collapseAria": "收起「{name}」的子分类",
-    "viewAll": "查看全部资源"
+    "viewAll": "查看全部资源",
+    "dragGripAria": "拖拽「{name}」排序"
   },
   "context": {
     "summaryAria": "当前分类：{name}",
@@ -70,12 +71,19 @@
     "systemBadge": "系统",
     "customBadge": "自定义",
     "countLabel": "{count} 项资源",
-    "enterResource": "进入资源"
+    "enterResource": "进入资源",
+    "moveToParent": "移动到其他父级…"
   },
   "menu": {
     "more": "更多",
     "label": "更多操作",
     "openAria": "更多操作：{name}"
+  },
+  "moveParent": {
+    "title": "移动「{name}」到其他父级",
+    "hint": "选择一个新父级，或选择“根分类（无父级）”使其变为顶级分类。",
+    "confirm": "移动",
+    "cancel": "取消"
   },
   "edit": {
     "createTitle": "新建分类",
