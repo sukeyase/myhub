@@ -1775,3 +1775,10 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 独立验证：tsc 0；定向 186 passed；首次全量的 electron-launcher Windows 子进程异常码抖动保留，隔离 27/27；第二次标准全量 293 files / 5967 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过。
 - 数据库、Backups、pet-data、临时目录、Git 防护、fun-ui 与桌宠冻结区均符合。
 - 下一唯一任务：**第23阶段｜新建编辑分类父级选择与应用内确认替换**。详细证据：`results/23-category-scope-runtime-i18n-rework-codex-acceptance.md`。
+
+### 2026-08-26｜ACCEPT-116 通过后私人 GitHub 备份
+
+- 分类范围、名称搜索、搜索父路径、空状态实现及 ACCEPT-115～116 返工验收闭环已提交为 `229d52e4da481d9eeba8d30c178e7d43f3b70494`，并显式推送到私人 `backup/main`；远端 main 已核对与该提交一致。
+- GitHub API 认证验证 `sukeyase/resourcemanage` 的 `visibility=private`、`private=true`、默认分支 `main`。
+- 暂存集仅含 17 个预期代码、测试和文档文件；秘密模式与大文件扫描通过，无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或 `src/fun-ui`。
+- 推送使用单次命令级空代理覆盖，未修改持久 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
