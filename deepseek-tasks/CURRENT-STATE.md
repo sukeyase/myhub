@@ -1712,3 +1712,9 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 用户对 ACCEPT-113 的二选一直接回复 `A`，授权 `97BE...87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z` 为新的权威数据库安全基线；`A332...90D2F` 转为历史基线。该授权仅建立新对照点，不证明两库内容等价或变化来源。
 - ACCEPT-113 菜单代码通过结论保持，数据库准入阻断关闭；Round 23C 卡片行与权限更多菜单批次整体完成。
 - 下一唯一任务：**第23阶段｜分类范围切换与名称搜索父路径过滤**。详细证据：`results/23-database-new-fingerprint-authorization-menu-gate-codex-acceptance.md`。
+
+### 2026-08-26｜ACCEPT-114 通过后私人 GitHub 备份
+
+- Round 23C 卡片行与权限更多菜单实现、ACCEPT-112～114 验收闭环、数据库新安全基线登记及 CURRENT-STATE 状态收口已提交为 `ce1c95ec3b9abee510f7f84df578dc2cc5043c79`，并显式推送到私人 `backup/main`。
+- GitHub API 已独立验证 `sukeyase/resourcemanage` 的 `visibility=private`、`private=true`；本次实现提交的暂存集仅含 21 个预期代码、测试与文档文件，无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或 `src/fun-ui`。
+- 推送仅对该命令进程临时清空不可用代理变量，未修改全局或仓库 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
