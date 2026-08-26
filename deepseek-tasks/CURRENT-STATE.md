@@ -15,7 +15,7 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜真实数据库新指纹授权裁定与菜单返工准入恢复已由 ACCEPT-114 独立验收通过。** 用户直接选择 A，授权 `97BE...87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z` 为新的权威数据库安全基线；这不代表证明其与历史 `A332...90D2F` 内容等价。ACCEPT-113 已验证通过的菜单代码现恢复整体准入，Round 23C 卡片行与权限更多菜单批次完成；下一唯一任务为「第23阶段｜分类范围切换与名称搜索父路径过滤」。
+- 当前状态：**第23阶段｜分类范围标签运行时四语言响应修复已由 ACCEPT-116 独立重新验收通过；分类范围切换、名称搜索、搜索父路径与空状态批次整体完成。** 已挂载页面 zh-CN→en→ja 标签即时更新，scope/搜索值/过滤结果保持且零新增 IPC；最终标准全量 293 files / 5967 passed / 4 skipped / 0 failed。下一唯一任务为「第23阶段｜新建编辑分类父级选择与应用内确认替换」。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
 - **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
@@ -68,6 +68,49 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜分类范围标签运行时四语言响应修复 Codex 独立重新验收（2026-08-26，ACCEPT-116）：
+
+- 状态：**通过。** ACCEPT-115 唯一阻断关闭；稳定 labelKey 在模板渲染期调用 t()，同一挂载实例 zh-CN→en→ja 标签逐次更新，筛选状态与结果保持，零新增读取或写入 IPC。
+- 独立验证：tsc 0；定向 12 files / 186 passed；首次全量仅未触碰的 electron-launcher Windows 超时子进程异常码抖动 1 failed，隔离复跑 27/27，通过后第二次标准全量 293 files / 5967 passed / 4 skipped / 0 failed；Build 1002 modules / 8.99s；Emoji、diff check 通过。
+- 安全：数据库严格匹配 97BE 新基线；Backups 670 / 65863680；pet-data 不存在；四类临时目录 0；Git 防护、fun-ui 既有状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜新建编辑分类父级选择与应用内确认替换**。详细证据：`results/23-category-scope-runtime-i18n-rework-codex-acceptance.md`。
+
+第23阶段｜分类范围标签运行时四语言响应修复 实施（2026-08-26，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-115 P1（范围标签不响应应用内语言即时切换）；范围语义、搜索规范化、父路径降级、两类空状态、清除恢复逻辑与 CategoryCard/CategoryRow/CategoryMoreMenu 既有行为零改动。
+- 根因：scopeOptions 为 setup 时求值的普通数组，t() 只执行一次返回静态字符串；i18n 为 legacy:false 组合式实例，GeneralSettings → setLanguage(lang) 仅原地更新 i18n.global.locale.value（reactive ref）且页面不重载——模板内 t() 随 locale 刷新，setup 固化数组不会。
+- 修复（任务书允许的最小方案二）：scopeOptions 直接暴露稳定常量 SCOPE_OPTIONS（value+labelKey），模板 chip 文本改为渲染期调用 t(option.labelKey)，与其余文案同链接入 vue-i18n 响应式 locale；无 watch 手工复制、无页面刷新、无 setLanguage 行为修改、无视图重构；触及 diff 仅 view 2 处 + 测试新增 + 文档。
+- 回归测试：round23-category-scope-search.spec.ts 新增「七、范围标签运行时语言响应」2 例真实挂载用例——1) zh-CN 挂载断言四标签为「全部/系统分类/用户自定义/隐藏项目」，setLanguage('en') 后为 ['All','System','Custom','Hidden']，再切 'ja' 后为 ['すべて','システム','カスタム','非表示']；2) 切换前先选 custom 范围并输入搜索词，两次切换后 aria-pressed 保持 true、搜索框 value 保持原输入、可见结果行序逐项不变，categoryList/categoryResourceCounts 调用次数严格不变（不重新加载），categoryUpdate/categoryReorder/categoryResetSystem/categoryDelete 零调用；两例均 try/finally 恢复测试前 getCurrentLanguage() 语言避免污染同文件其他用例。全部断言真实 DOM（textContent/aria-pressed/input.value），无 JSON 键或源码字符串检查。
+- 返工有效性双向验证：临时回退为旧 setup 求值实现运行新测试——2 例均失败并复现 ACCEPT-115 探针现象（切 en 后标签仍“全部”）；恢复修复后全绿，证明回归测试对根因真实有效。
+- 门禁：npx tsc --noEmit --pretty false 0 diagnostics；round23-category-scope-search.spec.ts 18 passed / 0 failed（16 既有 + 2 新增）；受影响分类定向 12 files / 186 passed / 0 failed（含菜单 48 例）；npm run test:run -- --silent=passed-only **293 files / 5967 passed / 4 skipped / 0 failed**（+2 = 本轮新增用例）；npm run build exit 0（5.89s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；本轮仅改 .vue/.ts/.md，node --check 不适用；触及文件逐行扫描零 any/@ts-ignore/@ts-nocheck/unknown as X。
+- 安全：HEAD a091a1412d95fa5976f78ba795676ea0eae00189 前后一致；origin.pushurl=DISABLED、push.default=nothing 保持；database.db 开始与结束实测均为 ACCEPT-114 权威基线 97BE8CB3…87EF7 / 450560 bytes / UTC 2026-08-25T20:28:11.5803442Z（未打开修改迁移覆盖复制）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；grm-test/smoke/cdp 均为 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/publish/GitHub 操作、未 reset/checkout/restore/clean/stash、未安装依赖。
+- 四语言 JSON 未修改（键已存在且正确）。
+- 详细证据：results/23-category-scope-runtime-i18n-rework-report.md。
+
+第23阶段｜分类范围切换与名称搜索父路径过滤 Codex 独立验收（2026-08-26，ACCEPT-115）：
+
+- 状态：**不通过。** 主体逻辑和常规测试均通过，但四个范围标签不是响应式翻译结果；已挂载页面执行 `setLanguage('en')` 后，`category-scope-all` 仍显示“全部”而非“All”。
+- 根因：CategoryCenterView 的 `scopeOptions` 是 setup 时构造的普通数组，`label: t(option.labelKey)` 只求值一次；设置页实际通过 `setLanguage` 原地切换 locale，不会重载页面。
+- 独立验证：tsc 0；定向 12 files / 184 passed；标准全量 293 files / 5965 passed / 4 skipped / 0 failed；Build 1002 modules / 6.23s；Emoji、diff check 通过；独立语言切换探针 1 failed 并已清除。
+- 安全：数据库严格匹配 97BE 新基线；Backups 670 / 65863680；pet-data 不存在；四类临时目录 0；HEAD `a091a1412d95fa5976f78ba795676ea0eae00189`；Git 防护、fun-ui 既有状态和桌宠冻结区保持。因不通过未 commit、未 push。
+- 下一唯一任务：**第23阶段｜分类范围标签运行时四语言响应修复**。详细证据：`results/23-category-scope-name-search-parent-path-codex-acceptance.md`。
+
+第23阶段｜分类范围切换与名称搜索父路径过滤 实施（2026-08-26，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 只做 Round 23C v4 §15 批 4；未进入批 5～10、23D、23E 或第 24 阶段。
+- 范围切换：工具行两个非交互占位槽位升级为真实控件——范围胶囊组「全部/系统分类/用户自定义/隐藏项目」（role=group + aria-label 复用 center.scopePlaceholder；chip 为原生 button + aria-pressed），取代页头旧“显示隐藏分类”复选框。语义：全部=未隐藏 system+custom；系统/自定义=仅未隐藏对应一方（另一方区块整节隐藏）；隐藏项目=仅隐藏项（双方都出现且身份徽标/已隐藏徽标语义保持）。搜索始终在当前范围内执行（先范围后搜索）。emptyCustom 提示仅在默认视图且确实无自定义分类时出现（原语义保留）。
+- 名称搜索：displayName 前端过滤，规范化 = 查询串与候选名各自 trim().toLowerCase() 后 includes；输入框保留用户原文；空查询 = 范围完整结果；输入非空时提供清除按钮。
+- 父路径：新增 src/utils/categoryTree.ts——buildCategoryNodeIndex（重复 id 首个生效）+ categoryParentPath（沿 parentId 上溯返回根到直接父的名称序列，不含命中自身）；根分类返回空；祖先缺失（孤儿）/自指/visited 判环/步数超节点总数四类异常一律返回空数组（宁可不显示也不给截断误导路径），命中分类保持可见；仅搜索激活时计算；纯前端零 IPC。
+- 空状态：searchNoResult 为独立 AppStateBlock（status==='loaded' 且两区块命中均为空），带“清除筛选”动作（scope 复位 all + 清空搜索，立即恢复完整列表与既有顺序）；emptyAll 仍由 store.status 单独表达，二者互斥可辨；loading/listError 优先短路不会误判。
+- 顺序保证：filteredSystem/filteredCustom 由 store 权威数组单向派生，过滤不写回不重排；页面唯一可变视图状态是 scope/searchQuery 两个 ref，由 clearAllFilters 显式复位——清除后自然恢复进入筛选前的顺序与状态。
+- 四语言：categories.center 各新增 9 键（scopeAll/scopeSystem/scopeCustom/scopeHidden/searchInputAria/clearSearchAria/searchNoResult/searchNoResultHint/clearFilters），键树四语言一致（149 键，category-i18n-contract 持续绿）；scopePlaceholder 转用作范围组 aria-label；无 Emoji。
+- 测试：新增 round23-category-scope-search.spec.ts 16 passed（范围语义 4、搜索 2、父路径含孤儿与环降级 4、清空恢复 2、空状态互斥 3、零 IPC 纪律 1；全部真实挂载验证呈现/交互/恢复，无源码字符串断言）。既有适配：round23-category-card-menu.spec 的 showHidden 用例改写为新交互表达、两个隐藏夹具用例前置切“隐藏项目”范围（原断言逐字保留，48 例全绿）；category-center-view.spec 同类适配（18 例）；round23-category-center-workspace.spec 工具行契约更新为真实控件契约（22 例）。受影响分类定向 12 files / 184 passed / 0 failed。
+- 门禁：npx tsc --noEmit 0 diagnostics；npm run test:run -- --silent=passed-only **293 files / 5965 passed / 4 skipped / 0 failed**；npm run build exit 0（6.32s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；本轮无 .js 新增或修改，node --check 不适用；diff 零新增 any/@ts-ignore/@ts-nocheck/unknown as X。
+- 开发过程记录：一次中间验证暴露 R2B Emoji 渲染测试失败——本轮模板注释中的右箭头字符作为 DOM 注释进入 w.html() 命中符号区间正则；注释改纯文字并对涉改 .vue template 区间做禁用区间扫描（bad=0）后全绿。
+- 安全：HEAD a091a1412d95fa5976f78ba795676ea0eae00189 前后一致；origin.pushurl=DISABLED、push.default=nothing 保持；database.db 前后均为 ACCEPT-114 新基线 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z（未打开读写复制）；Backups 670 / 65863680；pet-data.json 不存在；grm-test/smoke/cdp 均为 0；src/fun-ui 既有脏状态原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 白名单说明：任务书写 src/views/CategoryCenterView.vue，实际仓库经 rg 核实为 src/pages/CategoryCenterView.vue（views 目录不存在），按真实路径实施并在报告 §1 说明。
+- 详细证据：results/23-category-scope-name-search-parent-path-report.md。
 
 第23阶段｜真实数据库新指纹授权裁定与菜单返工准入恢复 Codex 独立验收（2026-08-26，ACCEPT-114）：
 
@@ -925,7 +968,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- 最近验收实现提交：`9b47f98a2f8c1fa3a4bd3a53553ad6ca828a697d`；实时 HEAD 以 `git rev-parse HEAD` 为准（验收记录提交会继续推进 HEAD）。
+- 当前已备份 HEAD：`a091a1412d95fa5976f78ba795676ea0eae00189`（ACCEPT-114 私人备份记录）；实时 HEAD 以 `git rev-parse HEAD` 为准。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
@@ -943,7 +986,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；最新已确认的 Round 23C 批 1 / ACCEPT-109 闭环提交为 `898a6ce8269b15a0cb0b6881f0a39b8d7f04f94e`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；最新已确认的 ACCEPT-114 备份记录提交为 `a091a1412d95fa5976f78ba795676ea0eae00189`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -954,7 +997,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 的代码与数据库准入已由 ACCEPT-113/114 闭环，卡片行与权限更多菜单批次整体完成。下一唯一任务为「第23阶段｜分类范围切换与名称搜索父路径过滤」；通过前不得进入父级选择器、中央分类树、右栏详情、移动父级与拖拽或后续阶段。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围、名称搜索、父路径与空状态批次已由 ACCEPT-116 完成。下一唯一任务为「第23阶段｜新建编辑分类父级选择与应用内确认替换」；不得提前进入中央分类树、右栏详情、移动菜单或拖拽。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -966,7 +1009,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 前三个实施小批完成 | 下一步实施分类范围切换与名称搜索父路径过滤 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 范围搜索批已由 ACCEPT-116 完成 | 下一步实施新建编辑分类父级选择与应用内确认替换 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1718,3 +1761,17 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - Round 23C 卡片行与权限更多菜单实现、ACCEPT-112～114 验收闭环、数据库新安全基线登记及 CURRENT-STATE 状态收口已提交为 `ce1c95ec3b9abee510f7f84df578dc2cc5043c79`，并显式推送到私人 `backup/main`。
 - GitHub API 已独立验证 `sukeyase/resourcemanage` 的 `visibility=private`、`private=true`；本次实现提交的暂存集仅含 21 个预期代码、测试与文档文件，无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或 `src/fun-ui`。
 - 推送仅对该命令进程临时清空不可用代理变量，未修改全局或仓库 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
+
+### 2026-08-26｜分类范围切换与名称搜索父路径过滤 Codex 独立验收（ACCEPT-115）
+
+- 状态：**不通过。** 范围、搜索、父路径、空状态和零 IPC 主体通过；唯一阻断为范围选项标签在 setup 时一次性翻译，应用内切换语言后不更新。
+- 独立探针真实挂载 CategoryCenterView：简中“全部”切英文后仍为“全部”，期望“All”；探针 1 failed，已从工作树清除。
+- 常规门禁：tsc 0；定向 184 passed；全量 293 files / 5965 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过；数据库、Backups、pet-data、临时目录和 Git 防护符合。
+- 因不通过未 commit、未 push。下一唯一任务：**第23阶段｜分类范围标签运行时四语言响应修复**。详细证据：`results/23-category-scope-name-search-parent-path-codex-acceptance.md`。
+
+### 2026-08-26｜分类范围标签运行时四语言响应修复 Codex 独立重新验收（ACCEPT-116）
+
+- 状态：**通过。** 同一挂载页面 zh-CN→en→ja 的四个范围标签逐次更新；custom 范围、搜索值、结果顺序保持，分类读取次数不增加且四类写 IPC 为 0，ACCEPT-115 唯一阻断关闭。
+- 独立验证：tsc 0；定向 186 passed；首次全量的 electron-launcher Windows 子进程异常码抖动保留，隔离 27/27；第二次标准全量 293 files / 5967 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过。
+- 数据库、Backups、pet-data、临时目录、Git 防护、fun-ui 与桌宠冻结区均符合。
+- 下一唯一任务：**第23阶段｜新建编辑分类父级选择与应用内确认替换**。详细证据：`results/23-category-scope-runtime-i18n-rework-codex-acceptance.md`。

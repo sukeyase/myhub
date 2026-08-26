@@ -300,9 +300,12 @@ describe('权限矩阵 system（批 3）', () => {
     w.unmount()
   })
 
-  it('已隐藏分类：菜单 toggleHidden 项显示“取消隐藏”', async () => {
+  it('已隐藏分类：菜单 toggleHidden 项显示“取消隐藏”（批 4 起经“隐藏项目”范围访问）', async () => {
     const api = makeApi([systemCat('games', '游戏', 1, { isHidden: true }), customCat()])
     const { w } = await mountView(api)
+    // 默认“全部”范围不显示隐藏项；切到“隐藏项目”后该卡可达（纯视图切换）
+    await w.find('[data-testid="category-scope-hidden"]').trigger('click')
+    await flushPromises()
     const { menu } = await openMenu(w, '游戏')
     expect(menu.find('[data-action-id="toggleHidden"]').text()).toContain('取消隐藏')
     w.unmount()
@@ -443,9 +446,12 @@ describe('进入主动作与计数/隐藏状态（批 3）', () => {
     w.unmount()
   })
 
-  it('隐藏分类：隐藏徽标 + .category-card-hidden 降透明，且仍可进入', async () => {
+  it('隐藏分类：隐藏徽标 + .category-card-hidden 降透明，且仍可进入（批 4 起经“隐藏项目”范围访问）', async () => {
     const api = makeApi([systemCat('games', '游戏', 1), customCat({ isHidden: true })])
     const { w, router } = await mountView(api)
+    // 默认“全部”范围不显示隐藏项；切到“隐藏项目”后该行可达（纯视图切换）
+    await w.find('[data-testid="category-scope-hidden"]').trigger('click')
+    await flushPromises()
     const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
     expect(customCard.classes()).toContain('category-card-hidden')
     expect(customCard.text()).toContain(i18n.global.t('categories.card.hiddenBadge'))
@@ -606,12 +612,18 @@ describe('系统注册表顺序/可见性与监听器卫生（批 3）', () => {
     w.unmount()
   })
 
-  it('关闭“显示隐藏分类”后系统/自定义隐藏项从视图过滤（纯视图开关，不写库）', async () => {
+  it('默认“全部”范围不含隐藏项；“隐藏项目”范围可见且保持身份语义（纯视图切换，不写库）', async () => {
     const api = makeApi([systemCat('games', '游戏', 1), customCat({ isHidden: true })])
     const { w } = await mountView(api)
-    expect(w.text()).toContain('已隐藏')
-    await w.find('.category-center-toggle input').setValue(false)
+    // 默认范围（全部）：未隐藏项可见，隐藏的自定义行不在列表
+    expect(w.text()).toContain('游戏')
     expect(w.text()).not.toContain('我的合集')
+    // 切到“隐藏项目”：隐藏行出现且带已隐藏徽标；系统区按身份规则不渲染隐藏外条目
+    await w.find('[data-testid="category-scope-hidden"]').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('我的合集')
+    expect(w.text()).toContain('已隐藏')
+    // 纯视图切换：零写 IPC
     expect(api.categoryUpdate).not.toHaveBeenCalled()
     w.unmount()
   })

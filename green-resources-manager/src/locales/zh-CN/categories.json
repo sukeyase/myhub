@@ -24,7 +24,16 @@
     "workspaceRightClose": "关闭分类详情",
     "toolbarLabel": "分类中心工具",
     "scopePlaceholder": "全部范围",
-    "searchPlaceholder": "搜索分类"
+    "searchPlaceholder": "搜索分类",
+    "scopeAll": "全部",
+    "scopeSystem": "系统分类",
+    "scopeCustom": "用户自定义",
+    "scopeHidden": "隐藏项目",
+    "searchInputAria": "按名称搜索分类",
+    "clearSearchAria": "清空搜索",
+    "searchNoResult": "没有匹配的分类",
+    "searchNoResultHint": "当前范围或搜索条件下没有分类。清除筛选可查看完整列表。",
+    "clearFilters": "清除筛选"
   },
   "card": {
     "searchIn": "在搜索中查看",

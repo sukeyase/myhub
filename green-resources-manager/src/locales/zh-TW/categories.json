@@ -24,7 +24,16 @@
     "workspaceRightClose": "關閉分類詳情",
     "toolbarLabel": "分類中心工具",
     "scopePlaceholder": "全部範圍",
-    "searchPlaceholder": "搜尋分類"
+    "searchPlaceholder": "搜尋分類",
+    "scopeAll": "全部",
+    "scopeSystem": "系統分類",
+    "scopeCustom": "使用者自訂",
+    "scopeHidden": "隱藏項目",
+    "searchInputAria": "按名稱搜尋分類",
+    "clearSearchAria": "清空搜尋",
+    "searchNoResult": "沒有符合的分類",
+    "searchNoResultHint": "目前範圍或搜尋條件下沒有分類。清除篩選可查看完整清單。",
+    "clearFilters": "清除篩選"
   },
   "card": {
     "edit": "編輯",

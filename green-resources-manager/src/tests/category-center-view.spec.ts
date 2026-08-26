@@ -162,12 +162,14 @@ describe('CategoryCenterView 渲染 (T-V1)', () => {
     w.unmount()
   })
 
-  it('隐藏分类带徽标；"显示隐藏分类"关闭后从视图过滤（纯视图开关，不写库）', async () => {
+  it('隐藏分类带徽标；默认“全部”范围从视图过滤，“隐藏项目”范围可见（纯视图切换，不写库）', async () => {
     const api = makeApi([systemCat('games', '游戏', 1), customCat({ isHidden: true })])
     const { w } = await mountView(api)
-    expect(w.text()).toContain('已隐藏')
-    await w.find('.category-center-toggle input').setValue(false)
     expect(w.text()).not.toContain('我的合集')
+    await w.find('[data-testid="category-scope-hidden"]').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('我的合集')
+    expect(w.text()).toContain('已隐藏')
     expect(api.categoryUpdate).not.toHaveBeenCalled()
     w.unmount()
   })

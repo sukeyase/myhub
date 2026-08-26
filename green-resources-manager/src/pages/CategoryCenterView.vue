@@ -21,33 +21,53 @@
             <button class="category-btn category-btn-primary" @click="openCreateDialog">
               <AppIcon name="plus" decorative size="16" /> {{ t('categories.center.create') }}
             </button>
-            <label class="category-center-toggle">
-              <input v-model="showHidden" type="checkbox">
-              <span>{{ t('categories.center.showHidden') }}</span>
-            </label>
           </template>
         </AppPageHeader>
       </template>
 
       <template #toolbar>
-        <!-- 工具行布局槽位：范围 / 搜索为批 4 槽位占位（本阶段非交互，不伪装为已完成）；
-             新建分类为本批可用主操作。 -->
+        <!-- Round 23C 批 4：范围切换（全部/系统分类/用户自定义/隐藏项目，取代旧“显示隐藏分类”
+             复选框）与分类名称搜索（纯前端过滤）。搜索始终在当前范围内执行；
+             过滤与路径计算零 IPC、不修改任何分类数据。 -->
         <div class="category-toolbar">
           <div
-            class="category-toolbar__slot category-toolbar__slot--scope"
-            data-testid="category-scope-slot"
-            aria-disabled="true"
+            class="category-scope"
+            role="group"
+            :aria-label="t('categories.center.scopePlaceholder')"
+            data-testid="category-scope"
           >
-            <span class="category-toolbar__slot-label">{{ t('categories.center.scopePlaceholder') }}</span>
-            <AppIcon name="chevron-down" decorative size="14" />
+            <button
+              v-for="option in scopeOptions"
+              :key="option.value"
+              type="button"
+              class="category-scope__chip"
+              :class="{ 'category-scope__chip--active': scope === option.value }"
+              :aria-pressed="scope === option.value ? 'true' : 'false'"
+              :data-testid="'category-scope-' + option.value"
+              @click="setScope(option.value)"
+            >{{ t(option.labelKey) }}</button>
           </div>
-          <div
-            class="category-toolbar__slot category-toolbar__slot--search"
-            data-testid="category-search-slot"
-            aria-disabled="true"
-          >
+
+          <div class="category-search">
             <AppIcon name="search" decorative size="16" />
-            <span class="category-toolbar__slot-label">{{ t('categories.center.searchPlaceholder') }}</span>
+            <input
+              v-model="searchQuery"
+              type="text"
+              class="category-search__input"
+              :placeholder="t('categories.center.searchPlaceholder')"
+              :aria-label="t('categories.center.searchInputAria')"
+              data-testid="category-search-input"
+            >
+            <button
+              v-if="searchQuery.length > 0"
+              type="button"
+              class="category-search__clear"
+              :aria-label="t('categories.center.clearSearchAria')"
+              data-testid="category-search-clear"
+              @click="searchQuery = ''"
+            >
+              <AppIcon name="close" decorative size="14" />
+            </button>
           </div>
           <div class="category-toolbar__spacer" aria-hidden="true"></div>
         </div>
@@ -83,61 +103,80 @@
             {{ t('categories.center.countsUnknown') }}
           </div>
 
-          <!-- 系统分类：统一横向媒体入口卡（注册表投影决定顺序与可见性）。 -->
-          <section :aria-label="t('categories.center.systemSection')">
-            <h3 class="category-section-title">{{ t('categories.center.systemSection') }}</h3>
-            <div class="category-system-gallery" data-testid="category-system-gallery">
-              <CategoryCard
-                v-for="cat in visibleSystem"
-                :key="cat.id"
-                :category="cat"
-                :count="store.countOf(cat.id)"
-                :count-label="countLabel(cat)"
-                :count-tooltip="t('categories.center.countTooltipSystem')"
-                :kind-badge="t('categories.card.systemBadge')"
-                :hidden-badge-label="t('categories.card.hiddenBadge')"
-                :enter-label="t('categories.card.enterResource')"
-                :actions="menuActions(cat)"
-                :menu-more-text="t('categories.menu.more')"
-                :menu-label="t('categories.menu.label')"
-                :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
-                @enter="openCategory(cat)"
-              />
-            </div>
-          </section>
+          <!-- 批 4：有数据但当前范围或搜索条件无命中时，显示 searchNoResult 独立空态
+              （区别于 emptyAll：emptyAll 只在分类数据本身为空时出现）。 -->
+          <AppStateBlock
+            v-if="showSearchNoResult"
+            state="empty"
+            :title="t('categories.center.searchNoResult')"
+            :description="t('categories.center.searchNoResultHint')"
+            icon="folder"
+            illustration-semantic="folder"
+            :action-label="t('categories.center.clearFilters')"
+            data-testid="category-search-no-result"
+            @action="clearAllFilters"
+          />
 
-          <!-- 自定义分类：与收藏馆目标一致的分类行。 -->
-          <section :aria-label="t('categories.center.customSection')">
-            <h3 class="category-section-title">{{ t('categories.center.customSection') }}</h3>
-            <AppStateBlock
-              v-if="visibleCustom.length === 0"
-              state="empty"
-              :title="t('categories.center.emptyCustom')"
-              :description="t('categories.center.emptyCustomHint')"
-              icon="folder"
-              illustration-semantic="folder"
-              :action-label="t('categories.center.create')"
-              @action="openCreateDialog"
-            />
-            <div v-else class="category-row-list" data-testid="category-row-list">
-              <CategoryRow
-                v-for="cat in visibleCustom"
-                :key="cat.id"
-                :category="cat"
-                :count="store.countOf(cat.id)"
-                :count-label="countLabel(cat)"
-                :count-tooltip="t('categories.center.countTooltipCustom')"
-                :kind-badge="t('categories.card.customBadge')"
-                :hidden-badge-label="t('categories.card.hiddenBadge')"
-                :enter-label="t('categories.card.enterResource')"
-                :actions="menuActions(cat)"
-                :menu-more-text="t('categories.menu.more')"
-                :menu-label="t('categories.menu.label')"
-                :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
-                @enter="openCategory(cat)"
+          <template v-else>
+            <!-- 系统分类：统一横向媒体入口卡（注册表投影决定顺序与可见性；
+                 范围不含系统或该范围内无命中时整节隐藏）。 -->
+            <section v-if="showSystemSection" :aria-label="t('categories.center.systemSection')">
+              <h3 class="category-section-title">{{ t('categories.center.systemSection') }}</h3>
+              <div class="category-system-gallery" data-testid="category-system-gallery">
+                <CategoryCard
+                  v-for="cat in filteredSystem"
+                  :key="cat.id"
+                  :category="cat"
+                  :count="store.countOf(cat.id)"
+                  :count-label="countLabel(cat)"
+                  :count-tooltip="t('categories.center.countTooltipSystem')"
+                  :kind-badge="t('categories.card.systemBadge')"
+                  :hidden-badge-label="t('categories.card.hiddenBadge')"
+                  :enter-label="t('categories.card.enterResource')"
+                  :actions="menuActions(cat)"
+                  :menu-more-text="t('categories.menu.more')"
+                  :menu-label="t('categories.menu.label')"
+                  :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
+                  :parent-path="parentPathFor(cat)"
+                  @enter="openCategory(cat)"
+                />
+              </div>
+            </section>
+
+            <!-- 自定义分类：与收藏馆目标一致的分类行。 -->
+            <section v-if="showCustomSection" :aria-label="t('categories.center.customSection')">
+              <h3 class="category-section-title">{{ t('categories.center.customSection') }}</h3>
+              <AppStateBlock
+                v-if="showCustomEmptyBlock"
+                state="empty"
+                :title="t('categories.center.emptyCustom')"
+                :description="t('categories.center.emptyCustomHint')"
+                icon="folder"
+                illustration-semantic="folder"
+                :action-label="t('categories.center.create')"
+                @action="openCreateDialog"
               />
-            </div>
-          </section>
+              <div v-else class="category-row-list" data-testid="category-row-list">
+                <CategoryRow
+                  v-for="cat in filteredCustom"
+                  :key="cat.id"
+                  :category="cat"
+                  :count="store.countOf(cat.id)"
+                  :count-label="countLabel(cat)"
+                  :count-tooltip="t('categories.center.countTooltipCustom')"
+                  :kind-badge="t('categories.card.customBadge')"
+                  :hidden-badge-label="t('categories.card.hiddenBadge')"
+                  :enter-label="t('categories.card.enterResource')"
+                  :actions="menuActions(cat)"
+                  :menu-more-text="t('categories.menu.more')"
+                  :menu-label="t('categories.menu.label')"
+                  :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
+                  :parent-path="parentPathFor(cat)"
+                  @enter="openCategory(cat)"
+                />
+              </div>
+            </section>
+          </template>
         </template>
       </template>
     </CategoryCenterWorkspace>
@@ -180,8 +219,25 @@ import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 import { buildCategoryLocation } from '../utils/categoryRoute'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
 import notify from '../utils/NotificationService.ts'
+import { buildCategoryNodeIndex, categoryParentPath } from '../utils/categoryTree'
 import type { CategoryRecord } from '../types/category'
 import type { CategoryMenuAction } from '../components/category/center/categoryMenu'
+
+/**
+ * 批 4｜分类范围（取代旧 showHidden 布尔开关）。
+ * - all：未隐藏的系统分类 + 未隐藏的用户自定义分类；
+ * - system：仅未隐藏的系统分类；
+ * - custom：仅未隐藏的用户自定义分类；
+ * - hidden：仅当前隐藏的项目（不因 system/custom 身份遗漏任何一方）。
+ */
+type CategoryScope = 'all' | 'system' | 'custom' | 'hidden'
+
+const SCOPE_OPTIONS: ReadonlyArray<{ value: CategoryScope; labelKey: string }> = [
+  { value: 'all', labelKey: 'categories.center.scopeAll' },
+  { value: 'system', labelKey: 'categories.center.scopeSystem' },
+  { value: 'custom', labelKey: 'categories.center.scopeCustom' },
+  { value: 'hidden', labelKey: 'categories.center.scopeHidden' },
+]
 
 export default defineComponent({
   name: 'CategoryCenterView',
@@ -203,7 +259,10 @@ export default defineComponent({
     // 左栏不渲染（无 #left 插槽，left-open 恒 false）；右栏默认打开以展示稳定引导态。
     const workspacePanels = useWorkspacePanels({ leftOpen: false, rightOpen: true })
 
-    const showHidden = ref(true)
+    // 批 4｜范围与搜索为纯前端视图状态；切换/输入零 IPC，不修改分类数据，
+    // 列表顺序始终派生自 store 权威数组——清除筛选后自然恢复既有排序，无重排副作用。
+    const scope = ref<CategoryScope>('all')
+    const searchQuery = ref('')
     const editDialog = reactive({
       visible: false,
       mode: 'create' as 'create' | 'edit',
@@ -214,12 +273,104 @@ export default defineComponent({
       category: null as CategoryRecord | null,
     })
 
-    const visibleSystem = computed(() =>
-      store.systemCategories.value.filter((c) => showHidden.value || !c.isHidden)
+    /** 搜索规范化：仅去首尾空白 + 小写折叠（大小写差异）；不做其他改写。 */
+    const normalizedQuery = computed(() => searchQuery.value.trim().toLowerCase())
+
+    function matchesQuery(cat: CategoryRecord): boolean {
+      const q = normalizedQuery.value
+      if (q === '') return true
+      return cat.displayName.trim().toLowerCase().includes(q)
+    }
+
+    function matchesScope(cat: CategoryRecord): boolean {
+      switch (scope.value) {
+        case 'system':
+          return cat.kind === 'system' && !cat.isHidden
+        case 'custom':
+          return cat.kind === 'custom' && !cat.isHidden
+        case 'hidden':
+          return cat.isHidden
+        case 'all':
+        default:
+          return !cat.isHidden
+      }
+    }
+
+    const scopeIncludesSystem = computed(() =>
+      scope.value === 'all' || scope.value === 'system' || scope.value === 'hidden'
     )
-    const visibleCustom = computed(() =>
-      store.customCategories.value.filter((c) => showHidden.value || !c.isHidden)
+    const scopeIncludesCustom = computed(() =>
+      scope.value === 'all' || scope.value === 'custom' || scope.value === 'hidden'
     )
+
+    /** 当前范围 + 搜索共同作用下的命中列表（先范围后搜索，搜索不越过范围）。 */
+    const filteredSystem = computed(() =>
+      store.systemCategories.value.filter((c) => matchesScope(c) && matchesQuery(c))
+    )
+    const filteredCustom = computed(() =>
+      store.customCategories.value.filter((c) => matchesScope(c) && matchesQuery(c))
+    )
+
+    /** 是否存在激活的筛选条件（非默认范围或非空搜索）。 */
+    const filtersActive = computed(() => scope.value !== 'all' || normalizedQuery.value !== '')
+
+    /** 有数据但当前条件无命中 → searchNoResult 空态（emptyAll 由 store.status 单独表达）。 */
+    const showSearchNoResult = computed(() =>
+      store.status.value === 'loaded' &&
+      filteredSystem.value.length === 0 &&
+      filteredCustom.value.length === 0
+    )
+
+    /** 区块可见性：范围排除的一方整节隐藏；默认视图保留既有“空自定义”提示语义。 */
+    const showSystemSection = computed(() =>
+      scopeIncludesSystem.value &&
+      (filteredSystem.value.length > 0 ||
+        (!filtersActive.value && store.systemCategories.value.length === 0))
+    )
+    const showCustomSection = computed(() =>
+      scopeIncludesCustom.value &&
+      (filteredCustom.value.length > 0 ||
+        (!filtersActive.value && store.customCategories.value.length === 0))
+    )
+    /** 仅保留原有语义：默认视图且确实没有自定义分类时显示 emptyCustom 提示。 */
+    const showCustomEmptyBlock = computed(() =>
+      !filtersActive.value && store.customCategories.value.length === 0
+    )
+
+    /**
+     * 批 4｜搜索命中的父路径（根 → 直接父，不含自身）：
+     * 仅在搜索激活时计算并展示；使用已加载列表 + parentId 纯前端推导，零 IPC。
+     * 链路损坏（缺失父级/孤儿/环）按 categoryTree 契约降级为不显示，命中项保持可见。
+     */
+    const nodeIndex = computed(() => buildCategoryNodeIndex(store.categories.value))
+    const parentPathTexts = computed<Record<string, string>>(() => {
+      if (normalizedQuery.value === '') return {}
+      const map: Record<string, string> = {}
+      for (const cat of [...filteredSystem.value, ...filteredCustom.value]) {
+        const parts = categoryParentPath(cat.id, nodeIndex.value)
+        if (parts.length > 0) map[cat.id] = parts.join(' / ')
+      }
+      return map
+    })
+    function parentPathFor(cat: CategoryRecord): string | null {
+      return parentPathTexts.value[cat.id] ?? null
+    }
+
+    // ACCEPT-115 P1 返工：scopeOptions 直接暴露稳定常量（value + labelKey），
+    // 不在 setup 时用 t() 求值一次；标签翻译改由模板渲染期调用 t(option.labelKey)，
+    // 与页面其余文案一样接入 vue-i18n 响应式 locale，应用内 setLanguage 即时生效，
+    // 且不引入任何 watch 缓存或状态重置。
+    const scopeOptions = SCOPE_OPTIONS
+
+    function setScope(value: CategoryScope): void {
+      scope.value = value
+    }
+
+    /** 清除全部筛选：回到「全部」+ 空搜索；列表顺序与页面状态不受影响。 */
+    function clearAllFilters(): void {
+      scope.value = 'all'
+      searchQuery.value = ''
+    }
 
     /** 计数标签：权威计数 → 「{count} 项资源」；未知 → 稳定占位「—」，绝不显示 0。 */
     function countLabel(cat: CategoryRecord): string {
@@ -392,8 +543,12 @@ export default defineComponent({
       reloadFailed: store.reloadFailed,
       countsUnknown: store.countsUnknown,
       load: store.load,
-      showHidden, editDialog, deleteDialog,
-      visibleSystem, visibleCustom,
+      editDialog, deleteDialog,
+      scope, searchQuery, scopeOptions, setScope, clearAllFilters,
+      filteredSystem, filteredCustom,
+      filtersActive, showSearchNoResult,
+      showSystemSection, showCustomSection, showCustomEmptyBlock,
+      parentPathFor,
       openCategory, openCategorySearch, openCreateDialog, openEditDialog, openDeleteDialog,
       handleSaved, handleDeleted, handleDialogConflict, move, toggleHidden, resetSystem,
     }
@@ -417,26 +572,88 @@ export default defineComponent({
   width: 100%;
   min-width: 0;
 }
-/* 范围/搜索槽位占位：批 4 接入真实能力；本阶段仅呈现布局，非交互（aria-disabled），
-   带弱化样式，明确不伪装为已完成功能。 */
-.category-toolbar__slot {
+/* 批 4｜范围切换 chips：与页面视觉同体系（令牌描边/胶囊），active 态主色弱强调。 */
+.category-scope {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  flex-wrap: wrap;
+}
+.category-scope__chip {
+  padding: 5px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: var(--line-height-tight);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+.category-scope__chip:hover:not(:disabled) {
+  background: var(--bg-input-hover);
+  color: var(--text-primary);
+}
+.category-scope__chip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.category-scope__chip--active {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+/* 批 4｜分类名称搜索输入：长胶囊造型，聚焦主色描边。 */
+.category-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 220px;
+  padding: 5px 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-tertiary);
-  font-size: 13px;
-  cursor: not-allowed;
-  user-select: none;
-  opacity: 0.7;
 }
-.category-toolbar__slot--scope { min-width: 110px; }
-.category-toolbar__slot--search { min-width: 200px; }
+.category-search:focus-within {
+  border-color: var(--color-primary);
+}
+.category-search__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+}
+.category-search__input::placeholder {
+  color: var(--text-tertiary);
+}
+.category-search__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+.category-search__clear:hover {
+  color: var(--text-primary);
+}
+.category-search__clear:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
 .category-toolbar__spacer { flex: 1 1 auto; }
-.category-center-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .category-center-notice {
   padding: 6px 12px;
   margin-bottom: 10px;

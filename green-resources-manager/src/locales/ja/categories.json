@@ -24,7 +24,16 @@
     "workspaceRightClose": "カテゴリ詳細を閉じる",
     "toolbarLabel": "カテゴリセンターツール",
     "scopePlaceholder": "すべての範囲",
-    "searchPlaceholder": "カテゴリを検索"
+    "searchPlaceholder": "カテゴリを検索",
+    "scopeAll": "すべて",
+    "scopeSystem": "システム",
+    "scopeCustom": "カスタム",
+    "scopeHidden": "非表示",
+    "searchInputAria": "名前でカテゴリを検索",
+    "clearSearchAria": "検索をクリア",
+    "searchNoResult": "一致するカテゴリがありません",
+    "searchNoResultHint": "現在の範囲または検索条件に一致するカテゴリがありません。フィルターをクリアすると全件を表示できます。",
+    "clearFilters": "フィルターをクリア"
   },
   "card": {
     "edit": "編集",

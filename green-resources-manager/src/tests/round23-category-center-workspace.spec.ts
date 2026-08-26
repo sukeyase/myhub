@@ -333,14 +333,22 @@ describe('23C 批 2｜CategoryCenterView 工作区外壳与加载状态', () => 
     w.unmount()
   })
 
-  it('三栏工作区与工具行槽位真实组件契约', async () => {
+  it('三栏工作区与工具行真实控件契约（批 4：范围 chips + 名称搜索可用）', async () => {
     const { w } = await mountView()
     expect(w.find('.adaptive-workspace-shell').exists()).toBe(true)
     expect(w.find('.resource-context-panel').exists()).toBe(true)
-    expect(w.find('[data-testid="category-scope-slot"]').exists()).toBe(true)
-    expect(w.find('[data-testid="category-search-slot"]').exists()).toBe(true)
-    expect(w.find('[data-testid="category-scope-slot"]').attributes('aria-disabled')).toBe('true')
-    expect(w.find('[data-testid="category-search-slot"]').attributes('aria-disabled')).toBe('true')
+    // 范围组：四个范围 chip 全部存在、可交互（不再是非交互占位）
+    expect(w.find('[data-testid="category-scope"]').exists()).toBe(true)
+    for (const scope of ['all', 'system', 'custom', 'hidden']) {
+      const chip = w.find('[data-testid="category-scope-' + scope + '"]')
+      expect(chip.exists()).toBe(true)
+      expect(chip.attributes('aria-disabled')).toBeUndefined()
+    }
+    expect(w.find('[data-testid="category-scope-all"]').attributes('aria-pressed')).toBe('true')
+    // 搜索输入：真实输入框，可聚焦可输入
+    const searchInput = w.find('[data-testid="category-search-input"]')
+    expect(searchInput.exists()).toBe(true)
+    expect(searchInput.attributes('aria-disabled')).toBeUndefined()
     expect(w.find('button.category-btn-primary').exists()).toBe(true)
     w.unmount()
   })

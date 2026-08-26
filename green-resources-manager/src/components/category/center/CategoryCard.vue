@@ -31,6 +31,12 @@
       </div>
       <p v-if="category.description" class="category-card-desc" :title="category.description">{{ category.description }}</p>
       <p
+        v-if="parentPath"
+        class="category-card-parent-path"
+        :title="parentPath"
+        data-testid="category-parent-path"
+      >{{ parentPath }}</p>
+      <p
         class="category-card-count"
         :class="{ 'category-card-count--unknown': count === null }"
         :data-count-unknown="count === null ? 'true' : 'false'"
@@ -77,6 +83,8 @@ defineProps<{
   hiddenBadgeLabel: string
   /** 进入主动作文案。 */
   enterLabel: string
+  /** 搜索命中时的父路径（根 → 直接父）；null/空 = 不显示（根分类或链路损坏降级）。 */
+  parentPath?: string | null
   /** “更多”菜单动作（权限矩阵由页面按 kind 构建）。 */
   actions: CategoryMenuAction[]
   /** 菜单触发按钮文案（如“更多”）。 */
@@ -175,6 +183,16 @@ const emit = defineEmits<{ enter: [] }>()
 
 .category-card-count--unknown {
   color: var(--text-secondary);
+}
+
+/* 批 4：搜索命中非根分类时的父路径（根 → 直接父）；弱化展示，不与名称争夺层级。 */
+.category-card-parent-path {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .category-card-actions {

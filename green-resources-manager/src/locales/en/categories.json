@@ -24,7 +24,16 @@
     "workspaceRightClose": "Close category details",
     "toolbarLabel": "Category center tools",
     "scopePlaceholder": "All categories",
-    "searchPlaceholder": "Search categories"
+    "searchPlaceholder": "Search categories",
+    "scopeAll": "All",
+    "scopeSystem": "System",
+    "scopeCustom": "Custom",
+    "scopeHidden": "Hidden",
+    "searchInputAria": "Search categories by name",
+    "clearSearchAria": "Clear search",
+    "searchNoResult": "No matching categories",
+    "searchNoResultHint": "No categories match the current scope or search. Clear filters to see the full list.",
+    "clearFilters": "Clear filters"
   },
   "card": {
     "edit": "Edit",
