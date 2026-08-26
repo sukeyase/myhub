@@ -40,6 +40,22 @@
     "collapseAria": "收起「{name}」的子分类",
     "viewAll": "查看全部资源"
   },
+  "context": {
+    "summaryAria": "当前分类：{name}",
+    "childrenTitle": "子分类",
+    "noChildren": "此分类没有子分类",
+    "enterChildAria": "进入子分类：{name}",
+    "representativeTitle": "代表资源",
+    "repLoading": "正在加载代表资源...",
+    "repEmpty": "此分类还没有成员",
+    "repEmptyHint": "在资源页右键资源并选择「加入分类」，即可在这里看到代表资源",
+    "repError": "代表资源加载失败",
+    "repRetry": "重试",
+    "repSelectAria": "选择资源：{name}",
+    "editCustom": "编辑",
+    "editSystem": "配置",
+    "editAria": "编辑分类：{name}"
+  },
   "card": {
     "searchIn": "在搜索中查看",
     "edit": "编辑",

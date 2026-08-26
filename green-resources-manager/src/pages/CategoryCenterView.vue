@@ -138,6 +138,7 @@
                   :menu-label="t('categories.menu.label')"
                   :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
                   :parent-path="parentPathFor(cat)"
+                  @select="handleRowSelect(cat)"
                   @enter="openCategory(cat)"
                 />
               </div>
@@ -211,11 +212,34 @@
                   @toggle="toggleExpanded(row.record.id)"
                   @enter="openCategory(row.record)"
                   @enter-child="enterChild"
+                  @select="handleRowSelect(row.record)"
                 />
               </div>
             </section>
           </template>
         </template>
+      </template>
+
+      <!-- 批 7｜右栏分类上下文：当前分类摘要 + 子分类紧凑列表 + 代表资源懒加载。
+           未选中分类时不提供此插槽内容，由 CategoryCenterWorkspace 保留稳定引导态；
+           分类被删除/消失时退回引导态。 -->
+      <template v-if="contextCategory" #right-content>
+        <CategoryContextContent
+          :category="contextCategory"
+          :count="store.countOf(contextCategory.id)"
+          :children="contextChildren"
+          :child-counts="contextChildCounts"
+          :rep-loading="contextMembersLoading"
+          :rep-error="contextMembersError"
+          :rep-items="contextMembersItems"
+          :selected-resource-key="selectedContextResourceKey"
+          :kind-badge="t('categories.card.' + (contextCategory.kind === 'system' ? 'systemBadge' : 'customBadge'))"
+          @edit="handleContextEdit"
+          @enter-child="handleContextEnterChild"
+          @view-all="handleContextViewAll"
+          @select-resource="handleContextSelectResource"
+          @retry="handleContextRetry"
+        />
       </template>
     </CategoryCenterWorkspace>
 
@@ -242,7 +266,7 @@
 
 
 <script lang="ts">
-import { defineComponent, ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { defineComponent, ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import i18n from '../locales'
 import { useRouter } from 'vue-router'
 import CategoryEditDialog from '../components/category/CategoryEditDialog.vue'
@@ -251,23 +275,28 @@ import CategoryCenterWorkspace from '../components/category/center/CategoryCente
 import CategoryCard from '../components/category/center/CategoryCard.vue'
 import CategoryRow from '../components/category/center/CategoryRow.vue'
 import MyCategoryTreeRow from '../components/category/center/MyCategoryTreeRow.vue'
+import CategoryContextContent from '../components/category/center/CategoryContextContent.vue'
 import {
   buildMyCategoryForest,
   childCapsuleProjection,
   siblingPositionOf,
+  contextDescendantRows,
   type MyCategoryNode,
+  type ContextChildRow,
 } from '../components/category/center/myCategoryTree'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import { useCategories } from '../composables/useCategories'
+import { useCategoryContextMembers } from '../composables/useCategoryContextMembers'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 import { buildCategoryLocation } from '../utils/categoryRoute'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
 import notify from '../utils/NotificationService.ts'
 import confirmService from '../utils/ConfirmService'
 import { buildCategoryNodeIndex, categoryParentPath } from '../utils/categoryTree'
-import type { CategoryRecord } from '../types/category'
+import type { ContextRepresentativeResource } from '../composables/useCategoryContextMembers'
+import type { CategoryRecord, CategoriesChangedPayload } from '../types/category'
 import type { CategoryMenuAction } from '../components/category/center/categoryMenu'
 
 /**
@@ -295,6 +324,7 @@ export default defineComponent({
     CategoryCard,
     CategoryRow,
     MyCategoryTreeRow,
+    CategoryContextContent,
     AppIcon,
     AppPageHeader,
     AppStateBlock,
@@ -469,6 +499,86 @@ export default defineComponent({
       openCategory(child)
     }
 
+    // ------------------------------------------------------------------
+    // 批 7｜右栏分类上下文（当前分类摘要 + 子分类 + 代表资源懒加载）
+    // - contextCategoryId：页面 UI 态，选中某分类即成为右栏当前上下文；
+    // - 代表资源经 useCategoryContextMembers 独立会话懒加载（小额 limit、代次门禁、
+    //   防抖合并、失败重试、卸载释放）；单击代表资源仅选中高亮，不播放/阅读/打开；
+    // - 当前分类被删除或从列表消失 → 退回引导态（clearContext）。
+    // ------------------------------------------------------------------
+    const contextCategoryId = ref<string | null>(null)
+    /** 当前代表资源中「仅选中高亮」的那一项（不触发任何播放/打开/启动）。 */
+    const selectedContextResourceKey = ref<string | null>(null)
+    const contextMembers = useCategoryContextMembers()
+
+    const contextCategory = computed<CategoryRecord | null>(() => {
+      if (contextCategoryId.value === null) return null
+      return store.categories.value.find((c) => c.id === contextCategoryId.value) ?? null
+    })
+    /** 当前分类的真实后代子分类行（含层级缩进深度；system/不存在 → 空）。 */
+    const contextChildren = computed<ContextChildRow[]>(() =>
+      contextDescendantRows(contextCategoryId.value, store.categories.value)
+    )
+    /** 子分类 id → 直属数量（null=未知）。 */
+    const contextChildCounts = computed<Record<string, number | null>>(() => {
+      const map: Record<string, number | null> = {}
+      for (const row of contextChildren.value) map[row.record.id] = store.countOf(row.record.id)
+      return map
+    })
+    const contextMembersLoading = computed(() => contextMembers.loading.value)
+    const contextMembersError = computed(() => contextMembers.error.value !== '')
+    const contextMembersItems = computed(() => contextMembers.items.value)
+
+    /** 选中某分类为右栏当前上下文（同一次选择/展开的重复触发由 composable 防抖合并）。 */
+    function handleRowSelect(record: CategoryRecord): void {
+      selectedContextResourceKey.value = null
+      contextCategoryId.value = record.id
+      contextMembers.setCategory(record.id)
+    }
+
+    /** 清空右栏当前上下文（回到稳定引导态）。 */
+    function clearContext(): void {
+      selectedContextResourceKey.value = null
+      contextCategoryId.value = null
+      contextMembers.setCategory(null)
+    }
+
+    function handleContextEdit(): void {
+      const cat = contextCategory.value
+      if (cat) openEditDialog(cat)
+    }
+    function handleContextEnterChild(child: CategoryRecord): void {
+      openCategory(child)
+    }
+    function handleContextViewAll(): void {
+      const cat = contextCategory.value
+      if (cat) openCategory(cat)
+    }
+    /** 单击代表资源：只选中 + 高亮，绝不出于工具栏/查看器/阅读器/播放器启动。 */
+    function handleContextSelectResource(item: ContextRepresentativeResource): void {
+      selectedContextResourceKey.value = item.key
+    }
+    function handleContextRetry(): void {
+      void contextMembers.retry()
+    }
+
+    // 当前分类被删除（广播命中）或从权威列表消失 → 退回引导态（不闪旧内容）。
+    watch(
+      () => contextMembers.deleted.value,
+      (del) => {
+        if (del) clearContext()
+      },
+    )
+    watch(
+      () => store.categories.value,
+      (cats) => {
+        if (contextCategoryId.value !== null && !cats.some((c) => c.id === contextCategoryId.value)) {
+          clearContext()
+        }
+      },
+    )
+
+
     // ACCEPT-115 P1 返工：scopeOptions 直接暴露稳定常量（value + labelKey），
     // 不在 setup 时用 t() 求值一次；标签翻译改由模板渲染期调用 t(option.labelKey)，
     // 与页面其余文案一样接入 vue-i18n 响应式 locale，应用内 setLanguage 即时生效，
@@ -638,6 +748,7 @@ export default defineComponent({
      */
     let resetConfirmInFlight = false
     let viewDisposed = false
+    let disposeContextBroadcast: (() => void) | null = null
     async function resetSystem(cat: CategoryRecord): Promise<void> {
       if (resetConfirmInFlight) return
       resetConfirmInFlight = true
@@ -659,13 +770,30 @@ export default defineComponent({
       }
     }
 
+    /** 页面级广播路由（唯一订阅入口）：列表/计数刷新归 store；右栏成员会话归 contextMembers。 */
+    function onContextBroadcast(payload: CategoriesChangedPayload): void {
+      store.handleBroadcast(payload)
+      contextMembers.handleBroadcast(payload)
+    }
+
     onMounted(() => {
-      store.subscribe()
+      // 批 7｜页面唯一订阅 onCategoriesChanged，路由到 store（列表/计数刷新）与
+      // 右栏成员会话（当前分类删除/成员变更）。避免 store 与 contextMembers 各自订阅
+      // 叠加；订阅幂等（只注册一次），卸载时成对释放。
+      const a = window.electronAPI
+      if (a && typeof a.onCategoriesChanged === 'function') {
+        disposeContextBroadcast = a.onCategoriesChanged(onContextBroadcast)
+      }
       store.load()
     })
     onBeforeUnmount(() => {
       viewDisposed = true // 卸载后晚到确认结果一律丢弃（不执行陈旧 reset）
+      if (disposeContextBroadcast) {
+        try { disposeContextBroadcast() } catch { /* 忽略 */ }
+        disposeContextBroadcast = null
+      }
       store.dispose()
+      contextMembers.dispose()
     })
 
     return {
@@ -691,6 +819,11 @@ export default defineComponent({
       showSystemSection, showCustomSection, showCustomEmptyBlock,
       parentPathFor,
       treeRows, toggleExpanded, enterChild,
+      contextCategoryId, contextCategory, contextChildren, contextChildCounts,
+      contextMembersLoading, contextMembersError, contextMembersItems,
+      selectedContextResourceKey,
+      handleRowSelect, handleContextEdit, handleContextEnterChild, handleContextViewAll,
+      handleContextSelectResource, handleContextRetry,
       openCategory, openCategorySearch, openCreateDialog, openEditDialog, openDeleteDialog,
       handleSaved, handleDeleted, handleDialogConflict, move, toggleHidden, resetSystem,
     }

@@ -40,6 +40,22 @@
     "collapseAria": "{name} のサブカテゴリを折りたたむ",
     "viewAll": "すべてのリソースを表示"
   },
+  "context": {
+    "summaryAria": "現在のカテゴリ：{name}",
+    "childrenTitle": "サブカテゴリ",
+    "noChildren": "このカテゴリにはサブカテゴリがありません",
+    "enterChildAria": "サブカテゴリへ：{name}",
+    "representativeTitle": "代表リソース",
+    "repLoading": "代表リソースを読み込み中...",
+    "repEmpty": "このカテゴリにはまだメンバーがいません",
+    "repEmptyHint": "リソースを右クリックして「カテゴリに追加」を選ぶとここに表示されます",
+    "repError": "代表リソースの読み込みに失敗しました",
+    "repRetry": "再試行",
+    "repSelectAria": "リソースを選択：{name}",
+    "editCustom": "編集",
+    "editSystem": "設定",
+    "editAria": "カテゴリを編集：{name}"
+  },
   "card": {
     "edit": "編集",
     "moveUp": "上へ",

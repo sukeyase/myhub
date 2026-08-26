@@ -359,9 +359,13 @@ describe('三、展开切换与可访问性（批 6）', () => {
     await pRow.trigger('keydown', { key: ' ' })
     await flushPromises()
     expect(w.findAll('[data-testid="category-tree-panel"]').length).toBe(0)
-    // 叶子行（备份合集）点击 → 进入 category-detail
+    // 叶子行（备份合集）行体点击 → 只选中右栏上下文，停留分类中心（不自动导航）
     const leafRow = rowByName(w, '备份合集')
     await leafRow.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('category-center')
+    // 叶子行「进入资源」按钮 → 进入 category-detail
+    await leafRow.find('[data-testid="category-enter-action"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('category-detail')
     expect(router.currentRoute.value.params.categoryId).toBe(R2_ID)

@@ -149,6 +149,90 @@ export function siblingPositionOf(
 }
 
 /**
+ * 右栏上下文「子分类紧凑列表」行：真实分类 + 相对当前分类的层级缩进深度。
+ * （depth：0 = 当前分类的直接子分类；越深缩进越多。）
+ */
+export interface ContextChildRow {
+  readonly record: CategoryRecord
+  /** 相对当前上下文分类的层级深度；直接子分类 = 0。 */
+  readonly depth: number
+}
+
+/**
+ * Round 23C 批 7｜从已加载列表派生当前分类的真实后代子分类行（只读，零 IPC）。
+ *
+ * - 只允许 custom 分类拥有子级；system 分类恒为根且无子级 → 返回空数组。
+ * - 按 DFS 先序平铺当前分类的全部后代，缩进深度表示相对层级；
+ * - 深度上限契约（CATEGORY_MAX_DEPTH=3）：绝对深度 = 当前分类深度 + 相对深度 + 1，超过 3 的节点
+ *   （即会制造第四层）一律不返回；绝不伪造不存在的父子关系。
+ * - 顺序：兄弟集合按 compareBySortOrderThenId（sortOrder 升序、id 升序决胜）。
+ * - 安全降级：孤儿 parentId / 自指 / 环 / 重复 id → visited 断开 + 唯一节点数上界，
+ *   有限时间返回，绝不挂起或伪造父级。
+ */
+export function contextDescendantRows(
+  categoryId: string | null,
+  categories: readonly CategoryRecord[],
+): ContextChildRow[] {
+  if (categoryId === null) return []
+  const index = new Map<string, CategoryRecord>()
+  for (const c of categories) {
+    if (c.kind === 'custom' && !index.has(c.id)) index.set(c.id, c)
+  }
+  const context = index.get(categoryId)
+  if (!context) return [] // 当前分类不存在或为 system：无自定义子级
+
+  const childIds = new Map<string, string[]>()
+  for (const c of index.values()) {
+    if (c.parentId === null || c.parentId === c.id) continue
+    if (!index.has(c.parentId)) continue // 孤儿父级在自定义集合中不存在：不挂载
+    const list = childIds.get(c.parentId)
+    if (list) list.push(c.id)
+    else childIds.set(c.parentId, [c.id])
+  }
+  for (const list of childIds.values()) {
+    list.sort((a, b) => compareBySortOrderThenId(index.get(a) as CategoryRecord, index.get(b) as CategoryRecord))
+  }
+
+  /** 当前分类的绝对深度（根=1），沿真实 parentId 上溯，环/断链安全返回。 */
+  function depthOf(id: string): number {
+    let depth = 1
+    let cur = id
+    const visited = new Set<string>()
+    let guard = index.size + 1
+    while (guard > 0) {
+      guard -= 1
+      if (visited.has(cur)) return depth
+      visited.add(cur)
+      const rec = index.get(cur)
+      const parentId = rec !== undefined ? rec.parentId : null
+      if (parentId === null || parentId === cur || !index.has(parentId)) return depth
+      depth += 1
+      cur = parentId
+    }
+    return depth
+  }
+
+  const contextDepth = depthOf(categoryId)
+  const rows: ContextChildRow[] = []
+  const visited = new Set<string>()
+  const guard = index.size + 1
+
+  function walk(parentId: string, relativeDepth: number): void {
+    if (visited.size > guard) return // 唯一节点数安全上界
+    const absDepth = contextDepth + relativeDepth + 1
+    for (const childId of childIds.get(parentId) ?? []) {
+      if (visited.has(childId)) continue // 环/重复：断开
+      if (absDepth > 3) continue // 绝对深度超 3 = 会制造第四层：不返回
+      visited.add(childId)
+      rows.push({ record: index.get(childId) as CategoryRecord, depth: relativeDepth })
+      walk(childId, relativeDepth + 1)
+    }
+  }
+  walk(categoryId, 0)
+  return rows
+}
+
+/**
  * 从全集生成唯一 DFS 先序 id 序列（reorder orderedIds 提交形态）。
  * - 根集合（parentId===null，含 system 与 custom）按比较器排序后逐棵先序遍历；
  * - 子集合按比较器排序；visited 断开损坏回边；未达节点按输入顺序兜底收尾；

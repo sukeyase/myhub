@@ -40,6 +40,22 @@
     "collapseAria": "Collapse subcategories of {name}",
     "viewAll": "View all resources"
   },
+  "context": {
+    "summaryAria": "Current category: {name}",
+    "childrenTitle": "Subcategories",
+    "noChildren": "This category has no subcategories",
+    "enterChildAria": "Enter subcategory: {name}",
+    "representativeTitle": "Representative resources",
+    "repLoading": "Loading representative resources...",
+    "repEmpty": "This category has no members yet",
+    "repEmptyHint": "Right-click a resource and choose \"Add to category\" to see it here",
+    "repError": "Failed to load representative resources",
+    "repRetry": "Retry",
+    "repSelectAria": "Select resource: {name}",
+    "editCustom": "Edit",
+    "editSystem": "Configure",
+    "editAria": "Edit category: {name}"
+  },
   "card": {
     "edit": "Edit",
     "moveUp": "Move up",

@@ -40,6 +40,22 @@
     "collapseAria": "收起「{name}」的子分類",
     "viewAll": "查看全部資源"
   },
+  "context": {
+    "summaryAria": "目前分類：{name}",
+    "childrenTitle": "子分類",
+    "noChildren": "此分類沒有子分類",
+    "enterChildAria": "進入子分類：{name}",
+    "representativeTitle": "代表資源",
+    "repLoading": "正在載入代表資源...",
+    "repEmpty": "此分類還沒有成員",
+    "repEmptyHint": "在資源頁右鍵資源並選擇「加入分類」，即可在這裡看到代表資源",
+    "repError": "代表資源載入失敗",
+    "repRetry": "重試",
+    "repSelectAria": "選擇資源：{name}",
+    "editCustom": "編輯",
+    "editSystem": "設定",
+    "editAria": "編輯分類：{name}"
+  },
   "card": {
     "edit": "編輯",
     "moveUp": "上移",

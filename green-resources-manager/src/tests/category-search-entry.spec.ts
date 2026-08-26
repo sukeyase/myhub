@@ -156,9 +156,14 @@ describe('CategoryCenterView 搜索入口（CE）', () => {
     expect(String(router.currentRoute.value.query.categoryIds)).toBe(CUSTOM_ID)
   })
 
-  it('CE-06: 原有分类导航不受影响（系统分类 → 页面路由）', async () => {
+  it('CE-06: 原有分类导航不受影响（系统分类经「进入资源」→ 页面路由；卡面点击只选中右栏停留）', async () => {
     const { w, router } = await mountCenter([systemCat('games', '游戏', 1)])
+    // 卡面点击：只选中右栏上下文，停留分类中心（不再立即导航）
     await w.find('.category-card').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('category-center')
+    // 卡内「进入资源」按钮 → 进入系统资源路由
+    await w.find('.category-card .category-action-enter').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('games')
   })

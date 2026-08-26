@@ -174,12 +174,15 @@ const emit = defineEmits<{
   enter: []
   /** 点击子分类胶囊 → 进入对应子分类详情。 */
   enterChild: [child: CategoryRecord]
+  /** 批 7｜行体被激活（点击/行聚焦 Enter/Space）→ 选为右栏当前上下文分类。 */
+  select: []
 }>()
 
-/** 行体点击：有子分类 → 切换展开；叶子 → 进入分类详情。 */
+/** 行体点击：先选择为右栏上下文分类；有子分类 → 保持既有展开/收起切换；
+ *  叶子行只选择、绝不自动导航离开分类中心（进入资源经内部「进入资源」按钮）。 */
 function onRowClick(): void {
+  emit('select')
   if (props.hasChildren) emit('toggle')
-  else emit('enter')
 }
 
 /**
@@ -190,8 +193,8 @@ function onRowKeydown(event: KeyboardEvent): void {
   if (event.target !== event.currentTarget) return
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
+  emit('select')
   if (props.hasChildren) emit('toggle')
-  else emit('enter')
 }
 </script>
 

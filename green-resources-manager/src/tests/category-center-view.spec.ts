@@ -201,15 +201,21 @@ describe('CategoryCenterView 渲染 (T-V1)', () => {
     w.unmount()
   })
 
-  it('卡片点击：系统 → 稳定 pageId 路由；自定义 → category-detail', async () => {
+  it('卡片点击：只选中右栏上下文并停留分类中心；进入分类经「进入资源」按钮', async () => {
     const { w, router } = await mountView()
     const cards = w.findAll('.category-card')
-    await cards.find((c) => c.text().includes('游戏'))!.trigger('click')
+    const systemCard = cards.find((c) => c.text().includes('游戏'))!
+    const customCard = cards.find((c) => c.text().includes('我的合集'))!
+    // 系统卡面点击：只 select，停留分类中心（不立即离开）
+    await systemCard.trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.name).toBe('games')
-
-    await router.push({ name: 'category-center' })
-    await cards.find((c) => c.text().includes('我的合集'))!.trigger('click')
+    expect(router.currentRoute.value.name).toBe('category-center')
+    // 自定义卡面点击：只 select，停留分类中心（不立即离开）
+    await customCard.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('category-center')
+    // 显式「进入资源」按钮：进入资源路由
+    await customCard.find('.category-action-enter').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('category-detail')
     expect(router.currentRoute.value.params.categoryId).toBe(CUSTOM_ID)
@@ -430,12 +436,16 @@ describe('CategoryCenterView 广播同步与清理 (T-V1)', () => {
     w.unmount()
   })
 
-  it('键盘可达：分类卡片 tabindex=0，Enter 进入分类', async () => {
+  it('键盘可达：分类卡片 tabindex=0，卡面 Enter 只选中右栏并停留；进入经按钮', async () => {
     const { w, router } = await mountView()
     const card = w.findAll('.category-card').find((c) => c.text().includes('游戏'))!
     expect(card.attributes('tabindex')).toBe('0')
     expect(card.attributes('role')).toBe('button')
     await card.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('category-center')
+    // 「进入资源」按钮进入系统资源路由
+    await card.find('.category-action-enter').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('games')
     w.unmount()

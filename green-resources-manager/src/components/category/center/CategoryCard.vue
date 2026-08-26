@@ -16,8 +16,8 @@
     data-kind="system"
     role="button"
     tabindex="0"
-    @click="emit('enter')"
-    @keydown.enter.self="emit('enter')"
+    @click="emit('select')"
+    @keydown.enter.self="emit('select')"
   >
     <span v-if="category.color" class="category-card-colorbar" :style="{ background: category.color }" aria-hidden="true"></span>
     <div class="category-card-main">
@@ -95,7 +95,7 @@ defineProps<{
   menuTriggerAria: string
 }>()
 
-const emit = defineEmits<{ enter: [] }>()
+const emit = defineEmits<{ enter: []; select: [] }>()
 </script>
 
 <style scoped>

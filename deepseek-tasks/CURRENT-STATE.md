@@ -1,6 +1,6 @@
 # GreenResourcesManager 当前状态与交接
 
-最后更新：2026-08-26
+最后更新：2026-08-27
 维护规则：每次代码、产品、视觉、阶段或验收调整后必须更新  
 权威方案：`deepseek-tasks/MASTER-PLAN.md`
 
@@ -15,7 +15,7 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**Round 23C 中央「我的分类」树化与详情页面包屑返回批次已由 ACCEPT-120 独立重新验收通过。** ACCEPT-119 的同路由参数复用、ARIA 空壳和调试探针残留三项阻断全部关闭；真实路由挂载验证分类 ID、元数据、面包屑、成员、分页/错误/删除状态与广播身份会完整切换，旧请求晚到零写入，list/listitem 语义诚实，四类临时项终态为 0。下一唯一任务：**第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载**；不得提前进入移动父级/拖拽、删除提升收口或 Electron 整体验收。
+- 当前状态：**Round 23C 右栏分类上下文摘要子分类区与代表资源懒加载批次已由 ACCEPT-122 独立重新验收通过。** ACCEPT-121 三项阻断（摘要直属数量不随 count/语言更新、系统分类与 custom 叶子分类点击后立即离开分类中心、CURRENT-STATE 被截断到约 240 行）全部关闭。下一唯一任务：**第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚**；不得夹带删除提升收口或 Electron 整体验收。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
 - **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
@@ -69,6 +69,47 @@
 
 ## 4. 最新可核实工程证据
 
+第23阶段｜分类右栏选中停留、摘要响应更新与交接文档恢复 Codex 独立重新验收（2026-08-27，ACCEPT-122）：
+
+- 状态：**通过。** ACCEPT-121 三项阻断全部关闭，Round 23C 右栏分类上下文批次整体完成。
+- 实际代码：摘要数量改为 computed 并随 count/语言/分类身份更新；系统卡与 custom 叶子行的卡面/行体只选择并留在分类中心，进入资源只经明确按钮；真实根 router-view 回归证明右栏稳定及导航卸载边界；CURRENT-STATE 完整第1～8节恢复并只保留小幅增量。
+- 独立验证：tsc 0；规定定向 15 files / 358 passed；标准全量 297 files / 6094 passed / 4 skipped / 0 failed；Build 1013 modules / 5.89s；Emoji 与 diff check 通过；本批无 JS 修改，node check 不适用。
+- 安全：验收期间 HEAD `5b5316238d85549b2f7398969a00c5be4ed4c9a1` 不变；origin.pushurl=DISABLED、push.default=nothing；真实数据库严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类系统临时项 0；fun-ui 既有脏状态和桌宠冻结区保持。
+- 非阻断记录：CategoryCard/MyCategoryTreeRow 顶部有旧交互措辞注释，但生产事件与真实 DOM 回归均为新契约，不影响本轮通过结论。
+- 详细证据：results/23-category-context-selection-reactivity-state-recovery-rework-codex-acceptance.md。
+- 下一唯一任务：**第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚**。
+
+第23阶段｜分类右栏选中停留、摘要响应更新与交接文档恢复 实施（2026-08-27，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-121 三项阻断；未进入移动父级/拖拽、删除提升、Electron 整体验收、23D/23E、第24阶段或桌宠。
+- 阻断一：`CategoryContextContent.vue` 的 `countLabel` 由 setup 时的普通字符串改为 `computed(() => countLabelOf(props.count))`——props.count 改变（分类 A→B）或应用内 `setLanguage`（t() 读取 locale ref）都会使 `computed` 重新求值；null→22、22→null、0 与未知占位、A→B 名称/数量/kind/编辑入口身份一致性均由新增真实挂载测试覆盖。
+- 阻断二：`CategoryCard.vue` 卡面点击/Enter 改为只 emit `select`（停留分类中心），进入资源仅经卡内「进入资源」按钮 emit `enter`；`MyCategoryTreeRow.vue` 行体点击/行 Enter/Space 只 emit `select`（叶子行不再自动导航，父行保持既有展开/收起），进入资源仅经行内「进入资源」按钮与「查看全部」；`CategoryCenterView.vue` 保持 `@select`→右栏上下文、`@enter`→路由。新增真实根 `router-view` 挂载回归。
+- 阻断三：恢复完整 CURRENT-STATE（以 HEAD 5b5316238d85549b2f7398969a00c5be4ed4c9a1 版本为基础，第1～8节含 ACCEPT-120 及此前全部交接历史保留）；增量加入本批实施、ACCEPT-121 不通过、本次返工实施；当前下一唯一动作仍为等待 Codex 重新验收。
+- 门禁：tsc 0 diagnostics；`round23-category-context-rail.spec.ts` 39 passed（26 既有 + 6 阻断一 + 7 阻断二）；规定定向 15 文件 318 passed / 0 failed；标准全量 **297 files / 6094 passed / 4 skipped / 0 failed**（0 failed；返工期间多次复跑下 recommendation-performance PERF-02/03/12 曾出现墙钟超标，该文件不在本返工改动清单，属既有性能墙钟历史，最终标准全量复跑 0 failed）；Build exit 0（1013 modules / 12.86s）；Emoji 与 diff check 通过。
+- 安全：HEAD 5b5316238d85549b2f7398969a00c5be4ed4c9a1 前后一致；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-context-selection-reactivity-state-recovery-rework-report.md。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 8（移动父级/拖拽）、批 9（删除提升收口）或批 10（Electron 整体验收）。
+
+第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载 Codex 独立验收（2026-08-27，ACCEPT-121）：
+
+- 状态：**不通过。** 代表资源读取会话、generation 门禁、子分类投影和主要定向测试主体成立，但存在两项真实 UI 行为阻断、一项交接文档破坏；标准全量也未达到 0 failed。不得进入移动父级/拖拽阶段，不得 commit 或 push。
+- 阻断 P1-1：`CategoryContextContent.vue:200` 的 `const countLabel = countLabelOf(props.count)` 在 setup 时求值为普通字符串，组件复用时 props.count 或语言改变不重新计算；Codex 真实挂载探针 count 11→22 仍显示 11 items。
+- 阻断 P1-2：系统分类卡与 custom 叶子树行的点击同时 emit select 与 enter，进入资源与选中右栏未分离；真实应用点击后立即离开分类中心，右栏只瞬时出现；现有测试直接 mount CategoryCenterView 未经根 router-view 验证页面被路由卸载，形成假阳性。
+- 阻断 P1-3：CURRENT-STATE 被截断到约 240 行，第5～8节整体消失；必须恢复 HEAD 完整版本并只增量加入新记录。
+- 独立验证：tsc 0；定向 14 files / 339 passed；新增 context-rail 26 passed 但缺上述两类回归；标准全量 297 files / 6077 passed / 4 skipped / 4 failed（recommendation-performance PERF-02/03/12 + 高负载下 round2c-emoji-gate 5s 超时，隔离复跑 Emoji 58/58 通过、推荐仍 3 failed）；Build 1013 modules / 13.08s；Emoji 与 diff check 通过；零 .js 修改。
+- 安全：HEAD 5b5316238d85549b2f7398969a00c5be4ed4c9a1；origin.pushurl=DISABLED、push.default=nothing；数据库 97BE8CB3…87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z；Backups 670 / 65863680；pet-data 不存在；四类临时项 0；fun-ui 与桌宠冻结区保持；未 commit/push。
+- 详细证据：results/23-category-context-summary-child-navigation-representative-lazy-load-codex-acceptance.md。
+- 下一唯一任务：第23阶段｜分类右栏选中停留、摘要响应更新与交接文档恢复。
+
+第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载 实施（2026-08-26/27，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只完成设计 v4 §15 批 7 白名单；未进入批 8～批 10、23D、23E、第24阶段或桌宠。
+- 生产改动：新增 `CategoryContextContent.vue`（右栏摘要卡 + 子分类紧凑列表 + 代表资源小卡）与 `useCategoryContextMembers.ts`（右栏读取会话：limit=5、generation 会话门禁、同 id 幂等合并、失败重试、逐项可用性解析、广播身份过滤、dispose）；`myCategoryTree.ts` 新增纯函数 `contextDescendantRows`；`CategoryCenterView.vue` 新增 contextCategoryId/contextMembers、`#right-content` 插槽、`@select` 接线、删除/消失退回引导态 watcher，并把广播订阅改为页面唯一单次订阅 → 路由 store + contextMembers；`MyCategoryTreeRow.vue` 与 `CategoryCard.vue` 新增 select 事件；四语言 categories.json 新增 `categories.context` 14 键。
+- 关键契约：代表资源只经 categoryMembersHydrate 读取（limit=5）；选择/展开后发起、同 id 幂等、A→B→C 只提交 C、卸载晚到零写入；失败稳定错误空态 + 重试；无成员真实空态不造假封面；缺盘保留名称 + 不可用徽标；单击代表资源仅选中高亮；查看全部进 category-detail；子分类点击进对应详情；system 无子分类真实空态；custom=完整编辑入口、system=受限配置入口。
+- 门禁：tsc 0；新增 round23-category-context-rail.spec.ts 26 passed；定向 14 文件 299 passed；标准全量 297 files / 6078 passed / 4 skipped / 3 failed（recommendation-performance PERF-02/03/12 墙钟）；Build 1013 modules / 10.72s；Emoji 与 diff check 通过；零 .js 修改。
+- 安全：HEAD 5b5316238d85549b2f7398969a00c5be4ed4c9a1；origin.pushurl=DISABLED、push.default=nothing；数据库 97BE8CB3…87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z；Backups 670 / 65863680；pet-data 不存在；四类临时项 0；fun-ui 与桌宠冻结区保持；未 commit/push/reset/install。
+- 详细证据：results/23-category-context-summary-child-navigation-representative-lazy-load-report.md。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 8。
 第23阶段｜分类详情同路由切换重载与树语义修复 Codex 独立重新验收（2026-08-26，ACCEPT-120）：
 
 - 状态：**通过。** ACCEPT-119 三项阻断全部关闭，Round 23C 批 6 整体完成。
@@ -1072,7 +1113,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围搜索批由 ACCEPT-116 完成；父级选择与应用内确认批由 ACCEPT-118 完成；中央树与面包屑批次已由 ACCEPT-120 完成。下一唯一任务为「第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载」；不得提前进入移动父级/拖拽、删除提升或 Electron 整体验收。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围搜索批由 ACCEPT-116 完成；父级选择与应用内确认批由 ACCEPT-118 完成；中央树与面包屑批次已由 ACCEPT-120 完成；右栏分类上下文批次已由 ACCEPT-122 完成。下一唯一任务为「第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚」；不得提前进入删除提升或 Electron 整体验收。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -1084,7 +1125,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 中央树与面包屑批次由 ACCEPT-120 完成 | 右栏分类上下文摘要子分类区与代表资源懒加载 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 右栏分类上下文批次由 ACCEPT-122 完成 | 移动父级交互、拖拽排序、键盘替代与失败回滚 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1097,6 +1138,13 @@ ACCEPT-103 通过后私人 GitHub 备份：
 ---
 
 ## 8. 决策与调整日志
+
+### 2026-08-27｜分类右栏选中停留、摘要响应更新与交接文档恢复复验通过
+
+- ACCEPT-122 独立重新验收通过，ACCEPT-121 的摘要响应性、选择后立即离页和 CURRENT-STATE 截断三项阻断全部关闭。
+- Codex 实测 tsc 0；定向 15 files / 358 passed；全量 297 files / 6094 passed / 4 skipped / 0 failed；Build、Emoji 与 diff check 通过。
+- 真实数据库、主 Backups、pet-data、四类临时项、Git 防护、fun-ui 既有脏状态和桌宠冻结区均满足安全门禁。
+- Round 23C 右栏分类上下文批次完成；下一唯一任务为「第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚」。
 
 ### 2026-08-26｜分类详情同路由切换重载与树语义修复复验通过
 
