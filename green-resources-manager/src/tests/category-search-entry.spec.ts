@@ -20,6 +20,7 @@ const CUSTOM_ID = 'custom-1234567890-deadbeef'
 
 import CategoryCenterView from '../pages/CategoryCenterView.vue'
 import CategoryResourceView from '../pages/CategoryResourceView.vue'
+import { requireTeleportedMenu } from './helpers'
 
 function makeRouter(): Router {
   return createRouter({
@@ -123,19 +124,32 @@ describe('CategoryCenterView 搜索入口（CE）', () => {
     return { w, router }
   }
 
-  it('CE-04: 系统分类「在搜索中查看」→ SearchView 携带 categoryIds=games', async () => {
+  /** 打开指定文本分类下的“更多”菜单并返回浮层（批 3 返工后 Teleport 到 document.body）。 */
+  async function openCardMenu(w: Awaited<ReturnType<typeof mountCenter>>['w'], text: string) {
+    const card = w.findAll('.category-card').find((c) => c.text().includes(text))!
+    await card.find('[data-testid="category-more-trigger"]').trigger('click')
+    await flushPromises()
+    // ACCEPT-112 P1 返工：浮层不再是卡片后代，返回 body 直挂的浮层 wrapper（断言语义不变）
+    return requireTeleportedMenu()
+  }
+
+  it('CE-04: 系统分类「在搜索中查看」（菜单）→ SearchView 携带 categoryIds=games', async () => {
     const { w, router } = await mountCenter([systemCat('games', '游戏', 1)])
-    const searchBtn = w.findAll('.category-action-btn').find((b) => b.text().includes('在搜索中查看'))!
+    const card = await openCardMenu(w, '游戏')
+    const searchBtn = card.find('[data-action-id="search"]')
     expect(searchBtn.exists()).toBe(true)
+    expect(searchBtn.text()).toContain('在搜索中查看')
     await searchBtn.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('search')
     expect(String(router.currentRoute.value.query.categoryIds)).toBe('games')
   })
 
-  it('CE-05: 自定义分类「在搜索中查看」→ SearchView 携带 categoryIds=custom-*', async () => {
+  it('CE-05: 自定义分类「在搜索中查看」（菜单）→ SearchView 携带 categoryIds=custom-*', async () => {
     const { w, router } = await mountCenter([customCat()])
-    const searchBtn = w.findAll('.category-action-btn').find((b) => b.text().includes('在搜索中查看'))!
+    const card = await openCardMenu(w, '我的合集')
+    const searchBtn = card.find('[data-action-id="search"]')
+    expect(searchBtn.text()).toContain('在搜索中查看')
     await searchBtn.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('search')

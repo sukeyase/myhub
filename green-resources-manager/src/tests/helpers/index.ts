@@ -20,3 +20,10 @@ export {
   createTestDatabaseWithSchema,
   type TempDatabase,
 } from './temp-db'
+
+export {
+  countActiveMenus,
+  findTeleportedMenu,
+  requireTeleportedMenu,
+  type TeleportedMenu,
+} from './category-more-menu-teleport'

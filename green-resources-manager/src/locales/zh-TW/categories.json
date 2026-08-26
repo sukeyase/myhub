@@ -42,6 +42,11 @@
     "searchIn": "在搜尋中查看",
     "enterResource": "進入資源"
   },
+  "menu": {
+    "more": "更多",
+    "label": "更多操作",
+    "openAria": "更多操作：{name}"
+  },
   "edit": {
     "createTitle": "新建分類",
     "editTitle": "編輯分類",

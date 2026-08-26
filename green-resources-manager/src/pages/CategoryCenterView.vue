@@ -83,54 +83,30 @@
             {{ t('categories.center.countsUnknown') }}
           </div>
 
-          <!-- 系统分类 -->
+          <!-- 系统分类：统一横向媒体入口卡（注册表投影决定顺序与可见性）。 -->
           <section :aria-label="t('categories.center.systemSection')">
             <h3 class="category-section-title">{{ t('categories.center.systemSection') }}</h3>
-            <div class="category-grid">
-              <article
+            <div class="category-system-gallery" data-testid="category-system-gallery">
+              <CategoryCard
                 v-for="cat in visibleSystem"
                 :key="cat.id"
-                class="category-card"
-                :class="{ 'category-card-hidden': cat.isHidden }"
-                tabindex="0"
-                role="button"
-                :aria-label="cat.displayName"
-                @click="openCategory(cat)"
-                @keydown.enter.self="openCategory(cat)"
-              >
-                <span v-if="cat.color" class="category-card-colorbar" :style="{ background: cat.color }" aria-hidden="true" />
-                <div class="category-card-main">
-                  <div class="category-card-head">
-                    <span class="category-card-icon" aria-hidden="true"><AppIcon :name="resolveIconKey(cat.icon || '')" decorative size="20" /></span>
-                    <span class="category-card-name">{{ cat.displayName }}</span>
-                    <span class="category-card-badge">{{ t('categories.card.systemBadge') }}</span>
-                    <span v-if="cat.isHidden" class="category-card-badge category-card-badge-hidden">{{ t('categories.card.hiddenBadge') }}</span>
-                  </div>
-                  <p v-if="cat.description" class="category-card-desc" :title="cat.description">{{ cat.description }}</p>
-                  <p
-                    class="category-card-count"
-                    :data-count-unknown="countOf(cat.id) === null ? 'true' : 'false'"
-                    :title="t('categories.center.countTooltipSystem')"
-                  >
-                    {{ countLabel(cat) }}
-                  </p>
-                  <div class="category-card-actions" @click.stop>
-                    <button class="category-action-btn category-action-enter" :aria-label="t('categories.card.enterResource') + ' ' + cat.displayName" @click="openCategory(cat)"><AppIcon name="chevron-right" decorative size="14" /> {{ t('categories.card.enterResource') }}</button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.searchIn') + ' ' + cat.displayName" @click="openCategorySearch(cat)"><AppIcon name="search" decorative size="14" /> {{ t('categories.card.searchIn') }}</button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.edit') + ' ' + cat.displayName" @click="openEditDialog(cat)"><AppIcon name="edit" decorative size="14" /> {{ t('categories.card.edit') }}</button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.moveUp') + ' ' + cat.displayName" @click="move(cat, -1)"><AppIcon name="chevron-up" decorative size="14" /></button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.moveDown') + ' ' + cat.displayName" @click="move(cat, 1)"><AppIcon name="chevron-down" decorative size="14" /></button>
-                    <button class="category-action-btn" @click="toggleHidden(cat)">
-                      {{ cat.isHidden ? t('categories.card.unhide') : t('categories.card.hide') }}
-                    </button>
-                    <button class="category-action-btn" @click="resetSystem(cat)">{{ t('categories.card.reset') }}</button>
-                  </div>
-                </div>
-              </article>
+                :category="cat"
+                :count="store.countOf(cat.id)"
+                :count-label="countLabel(cat)"
+                :count-tooltip="t('categories.center.countTooltipSystem')"
+                :kind-badge="t('categories.card.systemBadge')"
+                :hidden-badge-label="t('categories.card.hiddenBadge')"
+                :enter-label="t('categories.card.enterResource')"
+                :actions="menuActions(cat)"
+                :menu-more-text="t('categories.menu.more')"
+                :menu-label="t('categories.menu.label')"
+                :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
+                @enter="openCategory(cat)"
+              />
             </div>
           </section>
 
-          <!-- 自定义分类 -->
+          <!-- 自定义分类：与收藏馆目标一致的分类行。 -->
           <section :aria-label="t('categories.center.customSection')">
             <h3 class="category-section-title">{{ t('categories.center.customSection') }}</h3>
             <AppStateBlock
@@ -143,47 +119,23 @@
               :action-label="t('categories.center.create')"
               @action="openCreateDialog"
             />
-            <div v-else class="category-grid">
-              <article
+            <div v-else class="category-row-list" data-testid="category-row-list">
+              <CategoryRow
                 v-for="cat in visibleCustom"
                 :key="cat.id"
-                class="category-card"
-                :class="{ 'category-card-hidden': cat.isHidden }"
-                tabindex="0"
-                role="button"
-                :aria-label="cat.displayName"
-                @click="openCategory(cat)"
-                @keydown.enter.self="openCategory(cat)"
-              >
-                <span v-if="cat.color" class="category-card-colorbar" :style="{ background: cat.color }" aria-hidden="true" />
-                <div class="category-card-main">
-                  <div class="category-card-head">
-                    <span class="category-card-icon" aria-hidden="true"><AppIcon :name="resolveIconKey(cat.icon || '')" decorative size="20" /></span>
-                    <span class="category-card-name">{{ cat.displayName }}</span>
-                    <span class="category-card-badge">{{ t('categories.card.customBadge') }}</span>
-                    <span v-if="cat.isHidden" class="category-card-badge category-card-badge-hidden">{{ t('categories.card.hiddenBadge') }}</span>
-                  </div>
-                  <p v-if="cat.description" class="category-card-desc" :title="cat.description">{{ cat.description }}</p>
-                  <p
-                    class="category-card-count"
-                    :data-count-unknown="countOf(cat.id) === null ? 'true' : 'false'"
-                    :title="t('categories.center.countTooltipCustom')"
-                  >
-                    {{ countLabel(cat) }}
-                  </p>
-                  <div class="category-card-actions" @click.stop>
-                    <button class="category-action-btn category-action-enter" :aria-label="t('categories.card.enterResource') + ' ' + cat.displayName" @click="openCategory(cat)"><AppIcon name="chevron-right" decorative size="14" /> {{ t('categories.card.enterResource') }}</button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.searchIn') + ' ' + cat.displayName" @click="openCategorySearch(cat)"><AppIcon name="search" decorative size="14" /> {{ t('categories.card.searchIn') }}</button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.edit') + ' ' + cat.displayName" @click="openEditDialog(cat)"><AppIcon name="edit" decorative size="14" /> {{ t('categories.card.edit') }}</button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.moveUp') + ' ' + cat.displayName" @click="move(cat, -1)"><AppIcon name="chevron-up" decorative size="14" /></button>
-                    <button class="category-action-btn" :aria-label="t('categories.card.moveDown') + ' ' + cat.displayName" @click="move(cat, 1)"><AppIcon name="chevron-down" decorative size="14" /></button>
-                    <button class="category-action-btn" @click="toggleHidden(cat)">
-                      {{ cat.isHidden ? t('categories.card.unhide') : t('categories.card.hide') }}
-                    </button>
-                    <button class="category-action-btn category-action-danger" @click="openDeleteDialog(cat)"><AppIcon name="trash" decorative size="14" /> {{ t('categories.card.delete') }}</button>
-                  </div>
-                </div>
-              </article>
+                :category="cat"
+                :count="store.countOf(cat.id)"
+                :count-label="countLabel(cat)"
+                :count-tooltip="t('categories.center.countTooltipCustom')"
+                :kind-badge="t('categories.card.customBadge')"
+                :hidden-badge-label="t('categories.card.hiddenBadge')"
+                :enter-label="t('categories.card.enterResource')"
+                :actions="menuActions(cat)"
+                :menu-more-text="t('categories.menu.more')"
+                :menu-label="t('categories.menu.label')"
+                :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
+                @enter="openCategory(cat)"
+              />
             </div>
           </section>
         </template>
@@ -218,20 +170,31 @@ import { useRouter } from 'vue-router'
 import CategoryEditDialog from '../components/category/CategoryEditDialog.vue'
 import CategoryDeleteConfirmDialog from '../components/category/CategoryDeleteConfirmDialog.vue'
 import CategoryCenterWorkspace from '../components/category/center/CategoryCenterWorkspace.vue'
+import CategoryCard from '../components/category/center/CategoryCard.vue'
+import CategoryRow from '../components/category/center/CategoryRow.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
-import { resolveIconKey } from '../utils/iconRegistry'
 import { useCategories } from '../composables/useCategories'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 import { buildCategoryLocation } from '../utils/categoryRoute'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
 import notify from '../utils/NotificationService.ts'
 import type { CategoryRecord } from '../types/category'
+import type { CategoryMenuAction } from '../components/category/center/categoryMenu'
 
 export default defineComponent({
   name: 'CategoryCenterView',
-  components: { CategoryEditDialog, CategoryDeleteConfirmDialog, CategoryCenterWorkspace, AppIcon, AppPageHeader, AppStateBlock },
+  components: {
+    CategoryEditDialog,
+    CategoryDeleteConfirmDialog,
+    CategoryCenterWorkspace,
+    CategoryCard,
+    CategoryRow,
+    AppIcon,
+    AppPageHeader,
+    AppStateBlock,
+  },
   setup() {
     const router = useRouter()
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
@@ -263,6 +226,64 @@ export default defineComponent({
       const c = store.countOf(cat.id)
       if (c === null) return t('categories.center.countUnknown')
       return t('categories.card.countLabel', { count: c })
+    }
+
+    /**
+     * 构建“更多”菜单动作（权限矩阵 v4 §11.2；批 3 不含“移动到其他父级”）。
+     * - system：搜索/编辑/上移/下移/隐藏取消隐藏/恢复默认；无删除、无移动父级。
+     * - custom：搜索/编辑/上移/下移/隐藏取消隐藏/删除；无恢复默认、无移动父级。
+     * 全部动作仅调用既有 useCategories 写封装与既有路由构造器，禁止绕过封装。
+     */
+    function menuActions(cat: CategoryRecord): CategoryMenuAction[] {
+      const actions: CategoryMenuAction[] = [
+        {
+          id: 'search',
+          label: t('categories.card.searchIn'),
+          iconKey: 'search',
+          onClick: () => openCategorySearch(cat),
+        },
+        {
+          id: 'edit',
+          label: t('categories.card.edit'),
+          iconKey: 'edit',
+          onClick: () => openEditDialog(cat),
+        },
+        {
+          id: 'moveUp',
+          label: t('categories.card.moveUp'),
+          iconKey: 'chevron-up',
+          onClick: () => void move(cat, -1),
+        },
+        {
+          id: 'moveDown',
+          label: t('categories.card.moveDown'),
+          iconKey: 'chevron-down',
+          onClick: () => void move(cat, 1),
+        },
+        {
+          id: 'toggleHidden',
+          label: cat.isHidden ? t('categories.card.unhide') : t('categories.card.hide'),
+          iconKey: 'eye',
+          onClick: () => void toggleHidden(cat),
+        },
+      ]
+      if (cat.kind === 'system') {
+        actions.push({
+          id: 'reset',
+          label: t('categories.card.reset'),
+          iconKey: 'refresh',
+          onClick: () => void resetSystem(cat),
+        })
+      } else {
+        actions.push({
+          id: 'delete',
+          label: t('categories.card.delete'),
+          iconKey: 'trash',
+          danger: true,
+          onClick: () => openDeleteDialog(cat),
+        })
+      }
+      return actions
     }
 
     function openCategory(cat: CategoryRecord): void {
@@ -359,12 +380,12 @@ export default defineComponent({
 
     return {
       t,
-      resolveIconKey,
       store,
       workspacePanels,
       counts: store.counts,
       countOf: store.countOf,
       countLabel,
+      menuActions,
       status: store.status,
       loading: store.loading,
       loadError: store.loadError,
@@ -424,55 +445,18 @@ export default defineComponent({
   font-size: 12px;
 }
 .category-section-title { margin: 18px 0 10px; font-size: 15px; opacity: 0.85; }
-.category-grid {
+/* 系统分类横向媒体入口卡：auto-fill 小卡（约两行排列，非等大按钮墙）。 */
+.category-system-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
 }
-.category-card {
-  position: relative;
+/* 自定义分类纵向行：单列堆叠（收藏馆目标，非九宫格按钮墙）。 */
+.category-row-list {
   display: flex;
-  border: 1px solid rgba(128, 128, 128, 0.3);
-  border-radius: 10px;
-  overflow: hidden;
-  cursor: pointer;
-  background: var(--card-bg, rgba(255, 255, 255, 0.6));
+  flex-direction: column;
+  gap: 8px;
 }
-.category-card:focus-visible { outline: 2px solid var(--primary-color, #3b82f6); outline-offset: 2px; }
-.category-card-hidden { opacity: 0.6; }
-.category-card-colorbar { width: 4px; flex: none; }
-.category-card-main { flex: 1; padding: 10px 12px; min-width: 0; }
-.category-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.category-card-icon { font-size: 18px; }
-.category-card-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.category-card-badge {
-  font-size: 11px;
-  padding: 1px 8px;
-  border-radius: 8px;
-  background: rgba(128, 128, 128, 0.18);
-}
-.category-card-badge-hidden { background: rgba(107, 114, 128, 0.35); }
-.category-card-desc {
-  margin: 4px 0 0;
-  font-size: 12px;
-  opacity: 0.75;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.category-card-count { margin: 4px 0 0; font-size: 12px; opacity: 0.8; }
-.category-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-.category-action-btn {
-  padding: 2px 8px;
-  border: 1px solid rgba(128, 128, 128, 0.35);
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.category-action-btn:hover { background: rgba(128, 128, 128, 0.12); }
-.category-action-danger { color: var(--status-error); border-color: var(--status-error-soft); }
 .category-btn {
   padding: 5px 14px;
   border: 1px solid var(--border-color);

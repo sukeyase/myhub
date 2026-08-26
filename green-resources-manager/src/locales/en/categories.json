@@ -42,6 +42,11 @@
     "searchIn": "Search in",
     "enterResource": "Open resources"
   },
+  "menu": {
+    "more": "More",
+    "label": "More actions",
+    "openAria": "More actions: {name}"
+  },
   "edit": {
     "createTitle": "New Category",
     "editTitle": "Edit Category",

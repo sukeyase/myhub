@@ -20,6 +20,7 @@ vi.mock('../utils/NotificationService.ts', () => ({
 }))
 import notify from '../utils/NotificationService.ts'
 import CategoryCenterView from '../pages/CategoryCenterView.vue'
+import { requireTeleportedMenu } from './helpers'
 
 const CUSTOM_ID = 'custom-1234567890-deadbeef'
 
@@ -110,6 +111,17 @@ async function mountView(api = makeApi()) {
   return { w, router, api }
 }
 
+/** 打开指定文本分类下的“更多”菜单并返回浮层（批 3 返工后 Teleport 到 document.body）。 */
+type MountedView = Awaited<ReturnType<typeof mountView>>
+
+async function openCardMenu(w: MountedView['w'], text: string) {
+  const card = w.findAll('.category-card').find((c) => c.text().includes(text))!
+  await card.find('[data-testid="category-more-trigger"]').trigger('click')
+  await flushPromises()
+  // ACCEPT-112 P1 返工：浮层不再是卡片后代，返回 body 直挂的浮层 wrapper（断言语义不变）
+  return requireTeleportedMenu()
+}
+
 beforeAll(() => {
   setLanguage('zh-CN')
 })
@@ -160,16 +172,24 @@ describe('CategoryCenterView 渲染 (T-V1)', () => {
     w.unmount()
   })
 
-  it('系统分类卡片无删除按钮；自定义分类有', async () => {
+  it('系统分类菜单无删除项且有恢复默认；自定义菜单有删除项且无恢复默认', async () => {
     const { w } = await mountView()
     const cards = w.findAll('.category-card')
     const systemCard = cards.find((c) => c.text().includes('游戏'))!
     const customCard = cards.find((c) => c.text().includes('我的合集'))!
-    expect(systemCard.find('.category-action-danger').exists()).toBe(false)
-    expect(customCard.find('.category-action-danger').exists()).toBe(true)
-    // 系统卡片有"恢复默认"，自定义没有
-    expect(systemCard.text()).toContain('恢复默认')
-    expect(customCard.text()).not.toContain('恢复默认')
+    // 系统菜单：无删除项；包含恢复默认
+    const sysCard = await openCardMenu(w, '游戏')
+    expect(sysCard.find('[data-action-id="delete"]').exists()).toBe(false)
+    expect(sysCard.find('[data-action-id="reset"]').exists()).toBe(true)
+    expect(sysCard.findAll('[role="menuitem"]').map((b) => b.attributes('data-action-id'))).toEqual(['search', 'edit', 'moveUp', 'moveDown', 'toggleHidden', 'reset'])
+    await sysCard.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    // 自定义菜单：有删除项；无恢复默认
+    const cusCard = await openCardMenu(w, '我的合集')
+    expect(cusCard.find('[data-action-id="delete"]').exists()).toBe(true)
+    expect(cusCard.find('[data-action-id="reset"]').exists()).toBe(false)
+    expect(cusCard.findAll('[role="menuitem"]').map((b) => b.attributes('data-action-id'))).toEqual(['search', 'edit', 'moveUp', 'moveDown', 'toggleHidden', 'delete'])
+    expect(systemCard.find('[data-action-id="delete"]').exists()).toBe(false)
     w.unmount()
   })
 
@@ -207,10 +227,11 @@ describe('CategoryCenterView 渲染 (T-V1)', () => {
 })
 
 describe('CategoryCenterView 写操作 (T-V1)', () => {
-  it('隐藏按钮 → categoryUpdate({ isHidden: true }) 携带当前 version', async () => {
+  it('隐藏动作（菜单）→ categoryUpdate({ isHidden: true }) 携带当前 version', async () => {
     const { w, api } = await mountView()
-    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
-    const hideBtn = customCard.findAll('.category-action-btn').find((b) => b.text() === '隐藏')!
+    const customCard = await openCardMenu(w, '我的合集')
+    const hideBtn = customCard.find('[data-action-id="toggleHidden"]')
+    expect(hideBtn.text()).toBe('隐藏')
     await hideBtn.trigger('click')
     await flushPromises()
     expect(api.categoryUpdate).toHaveBeenCalledWith({
@@ -219,10 +240,11 @@ describe('CategoryCenterView 写操作 (T-V1)', () => {
     w.unmount()
   })
 
-  it('上移/下移 → categoryReorder 携带全集 orderedIds + expectedVersions', async () => {
+  it('上移（菜单）→ categoryReorder 携带全集 orderedIds + expectedVersions', async () => {
     const { w, api } = await mountView()
-    const videosCard = w.findAll('.category-card').find((c) => c.text().includes('电影'))!
-    const upBtn = videosCard.findAll('.category-action-btn').find((b) => b.find('svg.app-icon[data-icon-key="chevron-up"]').exists())!
+    const videosCard = await openCardMenu(w, '电影')
+    const upBtn = videosCard.find('[data-action-id="moveUp"]')
+    expect(upBtn.find('svg.app-icon[data-icon-key="chevron-up"]').exists()).toBe(true)
     await upBtn.trigger('click')
     await flushPromises()
     expect(api.categoryReorder).toHaveBeenCalledTimes(1)
@@ -232,40 +254,42 @@ describe('CategoryCenterView 写操作 (T-V1)', () => {
     w.unmount()
   })
 
-  it('恢复默认：confirm 通过 → categoryResetSystem；取消 → 零调用', async () => {
+  it('恢复默认（菜单）：confirm 通过 → categoryResetSystem；取消 → 零调用', async () => {
     const confirmSpy = stubConfirm(() => true)
     const { w, api } = await mountView()
-    const systemCard = w.findAll('.category-card').find((c) => c.text().includes('游戏'))!
-    const resetBtn = systemCard.findAll('.category-action-btn').find((b) => b.text() === '恢复默认')!
+    let systemCard = await openCardMenu(w, '游戏')
+    const resetBtn = systemCard.find('[data-action-id="reset"]')
+    expect(resetBtn.text()).toBe('恢复默认')
     await resetBtn.trigger('click')
     await flushPromises()
     expect(api.categoryResetSystem).toHaveBeenCalledWith({ categoryId: 'games', expectedVersion: 1 })
 
     confirmSpy.mockReturnValue(false)
-    await resetBtn.trigger('click')
+    api.categoryResetSystem.mockClear()
+    systemCard = await openCardMenu(w, '游戏')
+    await systemCard.find('[data-action-id="reset"]').trigger('click')
     await flushPromises()
-    expect(api.categoryResetSystem).toHaveBeenCalledTimes(1)
+    expect(api.categoryResetSystem).not.toHaveBeenCalled()
     w.unmount()
   })
 
-  it('VERSION_CONFLICT → toast 提示 + 整表重载（v3 §3.4 协议）', async () => {
+  it('VERSION_CONFLICT（菜单隐藏）→ toast 提示 + 整表重载（v3 §3.4 协议）', async () => {
     const api = makeApi()
     api.categoryUpdate.mockResolvedValue({ ok: false, code: 'VERSION_CONFLICT' })
     const { w } = await mountView(api)
     expect(api.categoryList).toHaveBeenCalledTimes(1)
-    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
-    const hideBtn = customCard.findAll('.category-action-btn').find((b) => b.text() === '隐藏')!
-    await hideBtn.trigger('click')
+    const customCard = await openCardMenu(w, '我的合集')
+    await customCard.find('[data-action-id="toggleHidden"]').trigger('click')
     await flushPromises()
     expect(vi.mocked(notify.toast)).toHaveBeenCalled()
     expect(api.categoryList.mock.calls.length).toBeGreaterThanOrEqual(2) // 冲突后重载
     w.unmount()
   })
 
-  it('删除确认流：确认后 toast 携带 removedMembers；系统分类删除被服务端拒绝时 toast 错误', async () => {
+  it('删除确认流（菜单删除项）：确认后 toast 携带 removedMembers', async () => {
     const { w, api } = await mountView()
-    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
-    await customCard.find('.category-action-danger').trigger('click')
+    const customCard = await openCardMenu(w, '我的合集')
+    await customCard.find('[data-action-id="delete"]').trigger('click')
     await flushPromises()
     // 删除确认对话框出现（知情勾选 + 确认）
     const dialog = w.find('.category-delete-dialog')
@@ -282,8 +306,8 @@ describe('CategoryCenterView 写操作 (T-V1)', () => {
     // CUSTOM_ID 的计数未知（counts map 缺该 key）
     const api = makeApi(baseCategories(), { games: 12, videos: 3 })
     const { w } = await mountView(api)
-    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
-    await customCard.find('.category-action-danger').trigger('click')
+    const customCard = await openCardMenu(w, '我的合集')
+    await customCard.find('[data-action-id="delete"]').trigger('click')
     await flushPromises()
     const dialog = w.find('.category-delete-dialog')
     expect(dialog.exists()).toBe(true)
@@ -350,10 +374,9 @@ describe('CategoryCenterView VERSION_CONFLICT 父子集成（修复轮，v3 §3.
     const listCallsBefore = api.categoryList.mock.calls.length
     const countsCallsBefore = api.categoryResourceCounts.mock.calls.length
 
-    // 打开自定义分类的编辑对话框
-    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
-    const editBtn = customCard.findAll('.category-action-btn').find((b) => b.text().includes('编辑'))!
-    await editBtn.trigger('click')
+    // 打开自定义分类的编辑对话框（菜单“编辑…”，批 3 后的进入路径）
+    const customCard = await openCardMenu(w, '我的合集')
+    await customCard.find('[data-action-id="edit"]').trigger('click')
     await flushPromises()
     const dialog = w.find('.category-dialog')
     expect(dialog.exists()).toBe(true)
@@ -384,8 +407,8 @@ describe('CategoryCenterView VERSION_CONFLICT 父子集成（修复轮，v3 §3.
     const listCallsBefore = api.categoryList.mock.calls.length
     const countsCallsBefore = api.categoryResourceCounts.mock.calls.length
 
-    const customCard = w.findAll('.category-card').find((c) => c.text().includes('我的合集'))!
-    await customCard.find('.category-action-danger').trigger('click')
+    const customCard = await openCardMenu(w, '我的合集')
+    await customCard.find('[data-action-id="delete"]').trigger('click')
     await flushPromises()
     const dialog = w.find('.category-delete-dialog')
     expect(dialog.exists()).toBe(true)

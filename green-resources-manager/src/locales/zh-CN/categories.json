@@ -42,6 +42,11 @@
     "countLabel": "{count} 项资源",
     "enterResource": "进入资源"
   },
+  "menu": {
+    "more": "更多",
+    "label": "更多操作",
+    "openAria": "更多操作：{name}"
+  },
   "edit": {
     "createTitle": "新建分类",
     "editTitle": "编辑分类",

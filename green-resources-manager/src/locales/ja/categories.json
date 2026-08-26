@@ -42,6 +42,11 @@
     "searchIn": "検索で表示",
     "enterResource": "リソースを開く"
   },
+  "menu": {
+    "more": "もっと",
+    "label": "その他の操作",
+    "openAria": "その他の操作：{name}"
+  },
   "edit": {
     "createTitle": "新規カテゴリ",
     "editTitle": "カテゴリを編集",

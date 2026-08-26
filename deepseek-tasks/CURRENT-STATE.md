@@ -15,7 +15,7 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜首页分类广播失败保留与删除确认未知计数修复已由 ACCEPT-111 独立重新验收通过，Round 23C 批 2 整体完成。** `refreshPreservingSnapshot()` 的列表失败保留、成功原子替换、generation/dispose 门禁，以及删除确认 unknown/0/正数分流均已通过实际代码和行为测试复核；下一唯一任务为「第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地」。
+- 当前状态：**第23阶段｜真实数据库新指纹授权裁定与菜单返工准入恢复已由 ACCEPT-114 独立验收通过。** 用户直接选择 A，授权 `97BE...87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z` 为新的权威数据库安全基线；这不代表证明其与历史 `A332...90D2F` 内容等价。ACCEPT-113 已验证通过的菜单代码现恢复整体准入，Round 23C 卡片行与权限更多菜单批次完成；下一唯一任务为「第23阶段｜分类范围切换与名称搜索父路径过滤」。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
 - **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
@@ -69,6 +69,52 @@
 
 ## 4. 最新可核实工程证据
 
+第23阶段｜真实数据库新指纹授权裁定与菜单返工准入恢复 Codex 独立验收（2026-08-26，ACCEPT-114）：
+
+- 状态：**通过。** 用户对 ACCEPT-113 的 A/B 选择直接回复 `A`，授权当前 `97BE8CB3EA3F6AF722C7D26A57E4C092B82E8DA1BDD8D97F53AF6E096BA87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z` 为新的权威安全基线；旧 `A332...90D2F` 转为历史基线。只建立后续对照点，不证明两库内容等价、不猜测变化来源、不修改数据库。
+- ACCEPT-113 代码门禁维持：tsc 0；定向 9 files / 153 passed；全量 292 files / 5949 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过。菜单返工整体恢复准入。
+- 安全：Backups 670 / 65863680；pet-data 不存在；三类临时目录为 0；HEAD `042bd49732b03c7fb0484c8e7f360ab721c7f477`；Git 防护、fun-ui 与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜分类范围切换与名称搜索父路径过滤**。详细证据：`results/23-database-new-fingerprint-authorization-menu-gate-codex-acceptance.md`。
+
+第23阶段｜分类更多菜单浮层裁切与触发器样式修复 Codex 独立重新验收（2026-08-26，ACCEPT-113）：
+
+- 总体状态：**不通过，等待用户裁定数据库基线。** 代码结论通过：菜单 Teleport/body 直挂、fixed 定位、上下左右夹取、resize/scroll 重定位、Teleport 内外点击、三类监听器清理、触发器自有五态样式以及权限/键盘/焦点保持均经实际代码与真实挂载测试核实。
+- 独立验证：tsc 0；定向 9 files / 153 passed；全量 292 files / 5949 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过；无 JS 修改。
+- 数据阻断：ACCEPT-112 结束时授权基线仍为 `A332...90D2F / 446464 / 2026-08-23T08:43:58.4133014Z`；本轮开始前已经变为未授权 `97BE...87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z`，本轮开始与结束一致。不得擅自登记、恢复或覆盖。
+- 其他安全项：HEAD `042bd49732b03c7fb0484c8e7f360ab721c7f477`；Backups 670 / 65863680；pet-data 不存在；三类临时目录为 0；Git 防护、fun-ui 与桌宠冻结区保持。因总体不通过未 commit、未 push。
+- 下一唯一任务：**第23阶段｜真实数据库新指纹授权裁定与菜单返工准入恢复**。详细证据：`results/23-category-menu-overlay-clipping-trigger-style-rework-codex-acceptance.md`。
+
+第23阶段｜分类更多菜单浮层裁切与触发器样式修复 实施（2026-08-26，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-112 的 P1（浮层被卡片 overflow:hidden 裁切）与 P2（触发器缺少完整基础样式）两个问题；不重写已通过主体，不进入批 4。
+- P1：`CategoryMoreMenu.vue` 菜单面板经 `<Teleport to="body">` 挂载为 document.body 直接子节点，以内联 `position:fixed` + 计算坐标定位——彻底脱离 `.category-card` 的 overflow 裁切链、相邻卡片层级与隐藏分类 opacity stacking context。定位唯一锚点为触发按钮 getBoundingClientRect：垂直优先向下展开、下方放不下且上方可行时向上展开、两侧都不足时选空间更大一侧并夹取进视口；水平默认与触发器右缘对齐后夹取进视口左右边界。打开期间订阅 window resize 与 capture 阶段 scroll 并一律重新锚定触发器；document pointerdown / window resize / window scroll(capture) 三类监听器仅在打开期间存在，关闭与卸载路径全部成对移除。外部 pointerdown 判定同时覆盖 rootEl 与 menuRef；Escape 关闭焦点返回触发按钮；激活动作先归还触发器焦点，编辑/删除对话框在其自身 nextTick 中接管焦点不受破坏；首次测量前 visibility:hidden 防闪现。
+- P2：触发器改用本组件自有的 `.category-more-trigger` 完整样式（normal/hover/focus-visible/active/disabled 五态），全部主题令牌（--spacing/--radius/--font-size-sm/--text-secondary/--border-color/--color-primary 等），不再借用父组件 scoped 的 .category-action-btn（该规则结构上无法命中子组件内部元素）；未使用 Emoji，未使用 ：deep() 穿透。
+- 权限矩阵与调用链零变化：system=搜索/编辑/上移/下移/隐藏取消隐藏/恢复默认（无删除、无移动父级）；custom=搜索/编辑/上移/下移/隐藏取消隐藏/删除（无恢复默认、无移动父级）；全部动作仍走既有 useCategories 封装与 buildCategoryLocation/buildSearchLocation；unknown 计数占位、隐藏徽标降透明、危险项置底分隔隔离、键盘漫游全部保持。
+- 测试：round23-category-card-menu.spec.ts 原 27 例全保留（仅浮层定位改为 body 直挂查询，断言语义不削弱），新增 21 例覆盖浮层 DOM 所有权、fixed 定位、向下/向上/左右边界算法（显式 mock getBoundingClientRect 与 viewport）、Teleport 后点击判定、真实 store/router 动作、外部关闭、Escape 焦点返回、resize/scroll 重锚定、三类监听器引用级成对移除、多卡依次打开单浮层、触发器样式所有权（运行时 scope/class 断言+样式块结构契约）、对话框焦点接管；单文件 48 passed。定向 9 文件组合 153 passed；标准全量 292 files / 5949 passed / 4 skipped / 0 failed（首轮 PERF-03 因验证命令并发负载超预算，无并发复跑通过）。
+- 白名单外必要联动（如实披露）：3 个既有测试文件（category-center-view / category-search-entry / round23-category-center-workspace）各改其 openCardMenu 辅助函数返回 body 直挂浮层 wrapper 并把 1 处 `[role="menu"]` Escape 定位改为直接在浮层根上按键（共 3 行定位适配），全部行为断言逐字保留；新增 src/tests/helpers/category-more-menu-teleport.ts 定位辅助并登记 helpers/index.ts 导出（任务白名单"为本轮真实定位测试必需的同目录测试辅助代码"）。CategoryCard.vue / CategoryRow.vue 本轮零改动（裁切链修复完全收敛在 CategoryMoreMenu.vue 内）；CategoryCenterView.vue 未改动。
+- 安全：HEAD 042bd49732b03c7fb0484c8e7f360ab721c7f477 不变；origin.pushurl=DISABLED、push.default=nothing 保持；Backups 670 / 65863680；pet-data.json 不存在；grm-test/smoke/cdp 均为 0；src/fun-ui 既有脏状态原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 数据库基线偏差（如实披露，本轮开始前即存在）：真实 database.db 实测 SHA-256 97BE8CB3EA3F6AF722C7D26A57E4C092B82E8DA1BDD8D97F53AF6E096BA87EF7 / 450560 bytes / UTC 2026-08-25T20:28:11.5803442Z，与本轮任务书声明的 A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 不一致；该指纹在本轮开始前的只读核查中即为上述值（mtime 早于 ACCEPT-112 报告日期），本轮全程未打开读写或复制该库，开始与结束两次实测完全一致。偏差成因疑似批 1 迁移 008 之后某次真实应用启动（大小恰增一个 4KB 页），需 Codex 在验收时独立裁定；本轮不执行任何恢复/重置操作。
+- 详细证据：results/23-category-menu-overlay-clipping-trigger-style-rework-report.md。
+
+第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地 Codex 独立验收（2026-08-26，ACCEPT-112）：
+
+- 状态：**不通过。** `CategoryMoreMenu` 的绝对定位菜单被 `CategoryCard` 与 `CategoryRow` 的 `.category-card { overflow: hidden }` 祖先裁切；jsdom 测试只能证明 DOM 存在，不能证明真实菜单可见可点。父组件 scoped `.category-action-btn` 也不会作用到菜单子组件内部触发按钮，触发器缺少完整基础样式。
+- 已通过部分：权限矩阵、既有封装/路由调用链、键盘和焦点、危险项隔离、监听器卫生、unknown/0 计数语义均通过代码与行为测试复核。
+- 独立验证：tsc 0；定向 9 files / 132 passed；全量 292 files / 5928 passed / 4 skipped / 0 failed；Build、Emoji 门禁、diff check 通过；无 JS 修改。
+- 安全：HEAD `042bd49732b03c7fb0484c8e7f360ab721c7f477`；数据库、Backups、pet-data、临时目录、Git 防护、fun-ui 与桌宠冻结基线均符合；因不通过未 commit、未 push。
+- 下一唯一任务：**第23阶段｜分类更多菜单浮层裁切与触发器样式修复**。详细证据：`results/23-category-card-row-permission-menu-codex-acceptance.md`。
+
+第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地 实施（2026-08-26，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 依据设计 v4 §15 批 3 白名单实施；未进入批 4～批 10，分类中心创建/进入/编辑/排序/隐藏/恢复默认/删除能力不减。
+- 生产改动：新增 `src/components/category/center/categoryMenu.ts`（`CategoryMenuAction` 模型）、`CategoryMoreMenu.vue`（权限菜单：键盘打开/方向键漫游/Home/End/Enter/Space 激活/Escape 关闭焦点返回/Tab 关闭/外部 pointerdown 关闭/危险项置底分隔隔离/关闭与卸载后无残留全局监听器/容器 @click.stop 防误触卡进入）、`CategoryCard.vue`（系统横向媒体入口卡）、`CategoryRow.vue`（自定义收藏馆分类行）；`CategoryCenterView.vue` 卡片按钮墙替换为统一卡片/行 + 更多菜单，新增 `menuActions(cat)` 按 kind 构建权限动作；四语言 `categories.json` 新增 `categories.menu` 三键（more/label/openAria）。
+- 权限矩阵：system=进入/搜索/编辑/上移/下移/隐藏取消隐藏/恢复默认（无删除、无移动父级）；custom=进入/搜索/编辑/上移/下移/隐藏取消隐藏/删除（无恢复默认、无移动父级）。
+- 调用链：全部动作仅走既有 `useCategories` 写封装（updateCategory/moveCategory/resetSystemCategory/deleteCategory）与既有路由构造器（buildCategoryLocation/buildSearchLocation）；`useCategories.ts`、三个对话框、CategoryResourceView、HomeView、App/GenericResourceView、electron、preload、IPC、数据库/迁移均零改动。
+- 验证：tsc 0 diagnostics；新增 `round23-category-card-menu.spec.ts` 27 passed；受影响+必须保持 9 文件 132 passed；标准全量 292 files / 5928 passed / 4 skipped / 0 failed；Build exit 0（1001 modules / 6.04s）；正式 UI Emoji 门禁与 git diff --check 通过；无 JS 修改，node --check 不适用。
+- 安全：HEAD 042bd49732b03c7fb0484c8e7f360ab721c7f477；数据库 A332B176…90D2F / 446464 / UTC 2026-08-23T08:43:58.4133014Z 前后一致；Backups 670 / 65863680；pet-data.json 不存在；三类临时目录为 0；origin 防护、fun-ui 既有脏状态与桌宠冻结区保持；未 commit/push/reset/install。
+- 白名单外必要联动（如实披露）：4 语言 `categories.json` 新增 menu 三键（任务白名单）；3 个既有测试文件（category-center-view / round23-category-center-workspace / category-search-entry）因按钮墙→菜单定位改变更新断言路径，行为语义未删减（任务白名单“本轮新增或直接受影响的测试文件”）。
+- 详细证据：`results/23-category-card-row-permission-menu-report.md`。
+- 下一唯一任务：等待 Codex 独立验收；通过前不得进入批 4（分类范围切换与名称搜索父路径过滤）。
 第23阶段｜首页分类广播失败保留与删除确认未知计数修复 Codex 独立重新验收（2026-08-26，ACCEPT-111）：
 
 - 状态：**通过。** ACCEPT-110 两项阻断全部关闭，Round 23C 批 2 整体完成。
@@ -830,7 +876,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 
 ## 5. 当前风险与安全基线
 
-### 5.1 数据库基线（用户直接确认 Branch B，ACCEPT-080 通过）
+### 5.1 数据库基线（用户直接选择 A，ACCEPT-114 通过）
 
 - 最早期事故前历史基线（保留，不作为当前权威基线）：
   - SHA-256 `93244A70148DE96FCCEAAB028DAB38B28AF46F8F340D818D4F40E7CF9B5CA63D`
@@ -840,12 +886,16 @@ ACCEPT-103 通过后私人 GitHub 备份：
   - SHA-256 `165FC924DE832F25C094DE051DE5D70AC7B5A2B746B9D9A28243C540E9AE413A`
   - 446464 bytes
   - UTC mtime `2026-08-22T06:49:23.0632836Z`
-- 当前权威数据库安全基线（用户于2026-08-23在Codex对话直接确认Branch B，ACCEPT-080）：
+- 上一授权历史基线（用户于2026-08-23确认，ACCEPT-080；保留，不再作为当前权威基线）：
   - SHA-256 `A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F`
   - 446464 bytes
   - UTC mtime `2026-08-23T08:43:58.4133014Z`
-- 用户直接授权原文：`我确认B`。`A332...` 自该确认起成为重新建立的后续安全对照点；该决定不代表证明 A332 与 165FC 逻辑内容完全相同。
-- 后续验收以 `A332...` 三项指纹为当前权威基线；`165FC9...` 与 `93244A...` 均作为历史证据保留。
+- 当前权威数据库安全基线（用户于2026-08-26对 ACCEPT-113 选择直接回复 `A`，ACCEPT-114）：
+  - SHA-256 `97BE8CB3EA3F6AF722C7D26A57E4C092B82E8DA1BDD8D97F53AF6E096BA87EF7`
+  - 450560 bytes
+  - UTC mtime `2026-08-25T20:28:11.5803442Z`
+- 用户直接授权原文：`A`。`97BE...` 自该确认起成为重新建立的后续安全对照点；该决定不代表证明 97BE 与 A332 内容等价，也不证明或追认变化来源。
+- 后续验收以 `97BE...` 三项指纹为当前权威基线；`A332...`、`165FC9...` 与 `93244A...` 均作为历史证据保留。
 - 不得覆盖、恢复、迁移、VACUUM 或以任何方式修改真实数据库。
 
 ### 5.2 测试隔离
@@ -887,7 +937,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 
 ### 5.6 当前工程风险
 
-- database.db 新基线已由用户授权 Branch A，并由 ACCEPT-067 独立复验通过。
+- database.db 当前新基线已由用户直接选择 A 授权，并由 ACCEPT-114 完成准入登记。
 - CURRENT-STATE 旧第5～8节逐字原文不可恢复，但用户已接受新文档基线。
 - 第23阶段仍在进行。
 - 首页资源选择状态与右栏开关接线尚未开始。
@@ -900,11 +950,11 @@ ACCEPT-103 通过后私人 GitHub 备份：
 ## 6. 下一唯一任务与准入门禁
 
 - 当前状态：**第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过；Round 23B 整体完成。**
-- 数据库当前权威安全基线由用户于 2026-08-23 直接确认 Branch B（ACCEPT-080）：`A332B1769F392C0C1E7D83454EFC627053E3592FC4DA7BCB05131DF94AE90D2F` / 446464 / `2026-08-23T08:43:58.4133014Z`；`165FC9...` 与 `93244A...` 保留为历史基线。
+- 数据库当前权威安全基线由用户于 2026-08-26 直接选择 A（ACCEPT-114）：`97BE8CB3EA3F6AF722C7D26A57E4C092B82E8DA1BDD8D97F53AF6E096BA87EF7` / 450560 / `2026-08-25T20:28:11.5803442Z`；`A332...`、`165FC9...` 与 `93244A...` 保留为历史基线。
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 整体完成；批 2 的 ACCEPT-110 阻断已由 ACCEPT-111 关闭并整体完成。下一唯一任务为「第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地」；通过前不得进入后续父级选择器、分类树、右栏详情、拖拽移动、资源页重构、搜索收藏、主题精修或第24阶段。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 的代码与数据库准入已由 ACCEPT-113/114 闭环，卡片行与权限更多菜单批次整体完成。下一唯一任务为「第23阶段｜分类范围切换与名称搜索父路径过滤」；通过前不得进入父级选择器、中央分类树、右栏详情、移动父级与拖拽或后续阶段。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -916,7 +966,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 批 1、批 2 完成 | 下一步实施收藏馆卡片行重构与权限更多菜单同批落地 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 前三个实施小批完成 | 下一步实施分类范围切换与名称搜索父路径过滤 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1635,3 +1685,30 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 独立验证：tsc 0；定向 9 files / 145 passed；全量 291 files / 5901 passed / 4 skipped / 0 failed；Build、正式 UI Emoji 门禁、diff check 通过；无 JS 修改。
 - 安全：验收时 HEAD `47657a281ab6e96c7e8993f60b8290533cb0e17b`；真实数据库与 Backups 基线不变；pet-data 不存在；三类临时目录为 0；origin 防护、fun-ui 既有脏状态和桌宠冻结区保持。
 - 下一唯一任务：**第23阶段｜收藏馆卡片行重构与权限更多菜单同批落地**。详细证据：`results/23-home-category-refresh-preservation-delete-unknown-count-rework-codex-acceptance.md`。
+
+### 2026-08-26｜收藏馆卡片行重构与权限更多菜单同批落地 实施（等待 Codex 独立验收）
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 依据设计 v4 §15 批 3；四语言 `categories.json` 新增 `categories.menu` 三键；新增 `categoryMenu.ts`/`CategoryMoreMenu.vue`/`CategoryCard.vue`/`CategoryRow.vue`；`CategoryCenterView.vue` 按钮墙替换为统一卡片/行 + 权限更多菜单（system 无删除/无移动父级；custom 无恢复默认/无移动父级）。
+- 验证：tsc 0；新增 `round23-category-card-menu.spec.ts` 27 passed；受影响+必须保持 9 文件 132 passed；标准全量 292 files / 5928 passed / 4 skipped / 0 failed；Build exit 0（1001 modules / 6.04s）；Emoji 门禁与 diff check 通过；无 JS 修改 node check 不适用。
+- 安全：HEAD 042bd49732b03c7fb0484c8e7f360ab721c7f477；数据库 `A332B176…90D2F` / 446464 / UTC `2026-08-23T08:43:58.4133014Z` 不变；Backups 670 / 65863680；pet-data 不存在；三类临时目录 0；origin 防护、fun-ui 既有脏状态与桌宠冻结区保持；未 commit/push/reset/install。
+- 下一唯一任务：等待 Codex 独立验收；通过前不得进入批 4。
+
+### 2026-08-26｜收藏馆卡片行重构与权限更多菜单同批落地 Codex 独立验收（ACCEPT-112）
+
+- 状态：**不通过。** 菜单浮层为卡片内 absolute 元素，却同时受到系统卡与自定义行 `overflow: hidden` 祖先裁切；提高 z-index 无法修复。菜单触发器还依赖父组件 scoped 基础按钮样式，实际不会继承完整样式。
+- 独立验证：tsc 0；定向 9 files / 132 passed；全量 292 files / 5928 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过；全绿测试未覆盖真实 CSS 裁切链。
+- 安全：HEAD `042bd49732b03c7fb0484c8e7f360ab721c7f477`；数据库、Backups、pet-data、三类临时目录及 Git 防护均符合；fun-ui 既有脏状态保持；未 commit/push。
+- 下一唯一任务：**第23阶段｜分类更多菜单浮层裁切与触发器样式修复**。详细证据：`results/23-category-card-row-permission-menu-codex-acceptance.md`。
+
+### 2026-08-26｜分类更多菜单浮层裁切与触发器样式修复 Codex 独立重新验收（ACCEPT-113）
+
+- 总体状态：**不通过，等待用户裁定数据库基线；代码通过。** ACCEPT-112 的浮层裁切和触发器样式两个代码阻断均已关闭。
+- 独立验证：tsc 0；定向 9 files / 153 passed；全量 292 files / 5949 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过。
+- 数据阻断：授权 `A332...90D2F / 446464` 已在两轮验收之间变为未授权 `97BE...87EF7 / 450560`；本轮未造成继续变化，不擅自恢复或登记。
+- 因总体不通过未 commit、未 push。下一唯一任务：**第23阶段｜真实数据库新指纹授权裁定与菜单返工准入恢复**。详细证据：`results/23-category-menu-overlay-clipping-trigger-style-rework-codex-acceptance.md`。
+
+### 2026-08-26｜真实数据库新指纹授权裁定与菜单返工准入恢复（ACCEPT-114）
+
+- 用户对 ACCEPT-113 的二选一直接回复 `A`，授权 `97BE...87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z` 为新的权威数据库安全基线；`A332...90D2F` 转为历史基线。该授权仅建立新对照点，不证明两库内容等价或变化来源。
+- ACCEPT-113 菜单代码通过结论保持，数据库准入阻断关闭；Round 23C 卡片行与权限更多菜单批次整体完成。
+- 下一唯一任务：**第23阶段｜分类范围切换与名称搜索父路径过滤**。详细证据：`results/23-database-new-fingerprint-authorization-menu-gate-codex-acceptance.md`。

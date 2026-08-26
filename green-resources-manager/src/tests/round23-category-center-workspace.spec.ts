@@ -36,6 +36,7 @@ import type {
 import { useCategories, normalizeCategoryCount } from '../composables/useCategories'
 import CategoryCenterView from '../pages/CategoryCenterView.vue'
 import HomeView from '../pages/HomeView.vue'
+import { requireTeleportedMenu } from './helpers'
 
 vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
@@ -116,6 +117,15 @@ async function mountView(api = makeApi()) {
   })
   await flushPromises()
   return { w, router, api }
+}
+
+/** 打开指定文本分类下的“更多”菜单并返回浮层（批 3 返工后 Teleport 到 document.body）。 */
+async function openCardMenu(w: Awaited<ReturnType<typeof mountView>>['w'], text: string) {
+  const card = w.findAll('.category-card').find((c) => c.text().includes(text))!
+  await card.find('[data-testid="category-more-trigger"]').trigger('click')
+  await flushPromises()
+  // ACCEPT-112 P1 返工：浮层不再是卡片后代，返回 body 直挂的浮层 wrapper（断言语义不变）
+  return requireTeleportedMenu()
 }
 
 beforeAll(() => {
@@ -306,15 +316,18 @@ describe('23C 批 2｜CategoryCenterView 工作区外壳与加载状态', () => 
     w.unmount()
   })
 
-  it('现有卡片和操作按钮仍可达（工作区封装不吞能力）', async () => {
+  it('现有卡片和操作按钮仍可达（工作区封装不吞能力；批 3 卡面 + 更多菜单同批）', async () => {
     const { w } = await mountView()
     expect(w.findAll('.category-card').length).toBeGreaterThanOrEqual(3)
+    // 每张卡都保留“进入资源”主要动作（显式按钮）
     expect(w.findAll('.category-action-enter').length).toBeGreaterThanOrEqual(3)
-    const cards = w.findAll('.category-card')
-    const systemCard = cards.find((c) => c.text().includes('游戏'))!
-    const customCard = cards.find((c) => c.text().includes('我的合集'))!
-    expect(systemCard.find('.category-action-danger').exists()).toBe(false)
-    expect(customCard.find('.category-action-danger').exists()).toBe(true)
+    // 系统卡菜单无删除项；自定义卡菜单有删除危险项
+    const systemCard = await openCardMenu(w, '游戏')
+    expect(systemCard.find('[data-action-id="delete"]').exists()).toBe(false)
+    await systemCard.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    const customCard = await openCardMenu(w, '我的合集')
+    expect(customCard.find('[data-action-id="delete"]').exists()).toBe(true)
     const createBtn = w.findAll('button.category-btn-primary')
     expect(createBtn.length).toBeGreaterThanOrEqual(1)
     w.unmount()
