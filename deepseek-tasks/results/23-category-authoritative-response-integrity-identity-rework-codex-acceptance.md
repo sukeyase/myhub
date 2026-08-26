@@ -34,3 +34,9 @@
 ACCEPT-124 的确定性反例现已由生产守卫和 15 个新增行为测试共同覆盖，常规门禁与真实安全基线全部通过，故 ACCEPT-125 通过并关闭 Round 23C 批 8。
 
 下一唯一任务：**第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口**。该任务只实施设计 v4 §15 批 9：确认框明示子分类提升数量、真实 `promotedChildren` 回执、隐藏/恢复默认/安全删除收口，以及 center/sidebar/home/category-detail 投影一致性；不得修改 repository/IPC 本体，不得调用资源或文件删除 API，不得进入批 10 Electron 整体验收。
+
+## 5. 通过后私人备份
+
+- 本批生产实现、两轮失败验收与返工报告、ACCEPT-125 通过报告及 CURRENT-STATE 收口已提交为 `1712d02c2788d0cf1a4ee25374f3aad370b781bc`，并成功显式推送到既有私人 `backup/main`；远端 `refs/heads/main` 已核对为同一哈希。
+- 暂存集仅含 20 个预期代码、测试与文档文件；无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌、大于 100MB 文件或 `src/fun-ui`。
+- 推送仅使用单次命令级空代理覆盖，未修改持久 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。

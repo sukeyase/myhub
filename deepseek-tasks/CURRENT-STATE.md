@@ -1142,7 +1142,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- 当前已备份 HEAD：`a091a1412d95fa5976f78ba795676ea0eae00189`（ACCEPT-114 私人备份记录）；实时 HEAD 以 `git rev-parse HEAD` 为准。
+- Round 23C 批 8 实现与 ACCEPT-125 闭环提交：`1712d02c2788d0cf1a4ee25374f3aad370b781bc`，已显式推送到私人 `backup/main`；实时 HEAD 以 `git rev-parse HEAD` 为准。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
@@ -1160,7 +1160,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；本批验收开始前本地 HEAD 与私人 `backup/main` 均为 `b68c498ea6fcc6c22c391e7659ece88037a072dc`。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；Round 23C 批 8 实现与 ACCEPT-125 闭环提交 `1712d02c2788d0cf1a4ee25374f3aad370b781bc` 已显式推送到私人 `backup/main` 并核对远端一致。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -1204,6 +1204,12 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 独立验证：tsc 0；移动排序专项 73 passed；16 个关联文件 519 passed；标准全量 298 files / 6167 passed / 4 skipped / 0 failed；Build 1018 modules；Emoji 与 diff check 通过。
 - 真实数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 既有脏状态与桌宠冻结区均满足安全门禁。
 - Round 23C 批 8 整体完成；下一唯一任务为「第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口」。详细证据：`results/23-category-authoritative-response-integrity-identity-rework-codex-acceptance.md`。
+
+### 2026-08-27｜ACCEPT-125 通过后私人 GitHub 备份
+
+- Round 23C 批 8 生产实现、ACCEPT-123～125 验收返工闭环及 CURRENT-STATE 状态收口已提交为 `1712d02c2788d0cf1a4ee25374f3aad370b781bc`，并显式推送到私人 `backup/main`；远端 main 已核对一致。
+- 暂存集仅含 20 个预期代码、测试与文档文件；秘密模式与大文件扫描通过，无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或 `src/fun-ui`。
+- 推送仅用命令级空代理覆盖，未修改持久 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
 
 ### 2026-08-27｜连续排序队列返工复验仍不通过
 
