@@ -55,3 +55,10 @@
 - ACCEPT-119 的 P1 同路由复用错误、P1 ARIA 空壳和 P2 临时探针残留均已关闭，没有发现新的阻断缺陷。
 - Round 23C 批 6 整体通过；下一批严格限制为设计 v4 §15 批 7：**第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载**。
 - 下一批不得提前进入移动父级/拖拽、删除提升收口、Electron 整体验收、Round 23D/23E、第24阶段或桌宠。
+
+## 6. 通过后私人备份
+
+- 已严格排除 `src/fun-ui`、SaveData、Backups、pet-data、node_modules、dist 与临时数据；暂存区无大于 1 MiB 文件，常见凭据模式扫描无命中。
+- 实现与验收闭环提交：`879dd9347198465aca637679acbfe484bf0d2522`（`feat: complete category hierarchy navigation`）。
+- 已使用显式目标成功推送至既有私人备份远端 `backup/main`：`https://github.com/sukeyase/resourcemanage.git`；输出为 `8f0d03e..879dd93 HEAD -> main`。
+- `origin.pushurl=DISABLED` 与 `push.default=nothing` 未解除；DeepSeek 未参与 Git 操作。

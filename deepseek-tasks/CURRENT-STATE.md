@@ -1061,7 +1061,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；最新 ACCEPT-118 闭环实现提交为 `771f356d605a0055eba490929a7052fd68907173`，已显式推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；最新 ACCEPT-120 分类树与面包屑闭环实现提交为 `879dd9347198465aca637679acbfe484bf0d2522`，已显式推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -1104,6 +1104,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - Codex 实测 tsc 0；定向 13 files / 335 passed；全量 296 files / 6055 passed / 4 skipped / 0 failed；Build、Emoji 与 diff check 通过。
 - 真实数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 既有脏状态和桌宠冻结区均满足安全门禁。
 - Round 23C 批 6 整体完成；下一唯一任务为「第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载」。
+- 通过后实现与验收闭环提交 `879dd9347198465aca637679acbfe484bf0d2522` 已成功显式推送至既有私人 `backup/main`；`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持。
 
 ### 历史索引说明
 
