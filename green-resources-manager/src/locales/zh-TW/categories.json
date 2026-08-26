@@ -33,7 +33,12 @@
     "clearSearchAria": "清空搜尋",
     "searchNoResult": "沒有符合的分類",
     "searchNoResultHint": "目前範圍或搜尋條件下沒有分類。清除篩選可查看完整清單。",
-    "clearFilters": "清除篩選"
+    "clearFilters": "清除篩選",
+    "childChipsLabel": "直屬子分類",
+    "childOverflowAria": "還有 {count} 個子分類",
+    "expandAria": "展開「{name}」的子分類",
+    "collapseAria": "收起「{name}」的子分類",
+    "viewAll": "查看全部資源"
   },
   "card": {
     "edit": "編輯",
@@ -135,7 +140,10 @@
     "loadError": "分類資源載入失敗，請重試",
     "retry": "重試",
     "deletedNotice": "該分類已在其他視窗被刪除",
-    "invalidId": "分類不存在或連結無效"
+    "invalidId": "分類不存在或連結無效",
+    "breadcrumbLabel": "分類導覽",
+    "breadcrumbCenter": "分類中心",
+    "backToParent": "返回「{name}」"
   },
   "contextMenu": {
     "manage": "管理分類",

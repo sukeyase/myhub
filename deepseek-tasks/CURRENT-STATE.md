@@ -15,7 +15,7 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜分类父级选择器可访问名称修复已由 ACCEPT-118 独立重新验收通过；ACCEPT-117 唯一阻断关闭，Round 23C 父级选择与应用内确认批次整体完成。** 真实 `<select>` 在新建、自定义编辑、system 禁用和运行时四语言切换下均具有准确可访问名称。下一唯一任务：**第23阶段｜中央我的分类树化与详情页面包屑返回**。
+- 当前状态：**Round 23C 中央「我的分类」树化与详情页面包屑返回批次已由 ACCEPT-120 独立重新验收通过。** ACCEPT-119 的同路由参数复用、ARIA 空壳和调试探针残留三项阻断全部关闭；真实路由挂载验证分类 ID、元数据、面包屑、成员、分页/错误/删除状态与广播身份会完整切换，旧请求晚到零写入，list/listitem 语义诚实，四类临时项终态为 0。下一唯一任务：**第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载**；不得提前进入移动父级/拖拽、删除提升收口或 Electron 整体验收。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
 - **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
@@ -68,6 +68,45 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜分类详情同路由切换重载与树语义修复 Codex 独立重新验收（2026-08-26，ACCEPT-120）：
+
+- 状态：**通过。** ACCEPT-119 三项阻断全部关闭，Round 23C 批 6 整体完成。
+- 实际代码：`useCategoryMembers` 的可变 sessionCategoryId、generation、switchCategory、幂等订阅与 dispose 门禁，配合 `CategoryResourceView` 的 props.categoryId watch、metaGeneration 和完整会话重置，使同一 router-view 复用实例切换分类时重新请求并阻断旧结果；树容器与真实行改为诚实 list/listitem 语义。
+- 独立验证：tsc 0；规定定向 13 files / 335 passed；标准全量 296 files / 6055 passed / 4 skipped / 0 failed；Build 1009 modules / 5.64s；Emoji 与 diff check 通过；本轮无 JS 修改。
+- 安全：验收执行期间 HEAD `8f0d03ea7ae78996e83b83b41311fc16b2722b6c` 不变；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项 0；fun-ui 既有脏状态与桌宠冻结区保持。
+- 详细证据：`results/23-category-detail-route-reload-tree-semantics-rework-codex-acceptance.md`。
+- 下一唯一任务：**第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载**。
+
+第23阶段｜分类详情同路由切换重载与树语义修复 实施（2026-08-26，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-119 三项阻断；未重写已通过的树构建/DFS 排序/胶囊/root-only 投影主体，未进入批 7～批 10。
+- 排除一（同路由切换）：useCategoryMembers 新增可变会话分类ID + generation 代次 + switchCategory（重置全部累积/分页/错误/删除状态、取消待执行防抖）、fetchPage 发起时绑定当前会话ID并要求类型化输入（消除一处 any 扩散）、load/loadMore 代次门禁、handleBroadcast 按当前会话ID过滤、subscribe 幂等、dispose 递增代次。CategoryResourceView 新增 metaGeneration + resetMetaSession + watch(props.categoryId) 整链切换（meta++ → 清扫 → members.switchCategory → load → loadCategoryMeta），loadCategoryMeta 代次+ID 双校验晚到门禁并将 (window as any).electronAPI 改为全局类型化 window.electronAPI；未使用 reload/location 或 router-view key，未改 App.vue。
+- 排除二（ARIA）：CategoryCenterView 树容器 role="tree"→role="list"，MyCategoryTreeRow 行加 role="listitem"；保留行焦点/Enter-Space/aria-expanded/菜单与胶囊隔离/叶子进入；未虚构 treeitem 或 aria-level。
+- 排除一（P2 探针清理）：删除 C:\Users\34036\AppData\Local\Temp\grm-probe2.log；复核 grm-test-*/grm-smoke-*/grm-cdp-*/grm-probe* 终态均为 0，项目内无 zzz-probe2.spec.ts；并更正批 6 报告「probe=0」为在探针产物产生前检查的失实表述（终态实测为准）。
+- 测试：category-resource-view.spec 新增「真实 router-view 同路由切换」7 例（真实 createRouter+<router-view>，点击直接父面包屑后 URL/报文/标题/面包屑/成员/返回目标全部切到父分类；A pending→B 先成→A 晚到零写入；A→B→C 只提交 C；卸载晚到零写入且订阅释放；多次切换订阅仅 1；状态重置（cursor/分页/右键目标）；错误不泄漏；广播身份（旧 delete/members 不影响、members apply 重载当前、当前 delete 退出））；round23-category-hierarchy-tree.spec 新增 ARIA 2 例（list/listitem 角色 + 展开/aria-expanded/胶囊导航保持）。
+- 门禁：npx tsc --noEmit --pretty false 0 diagnostics；npm run test:run --silent=passed-only **296 files / 6055 passed / 4 skipped / 0 failed**（复跑二次同结果，PERF 未复现超时）；npm run build exit 0（6.13s）；node scripts/check-ui-emoji.js exit 0；git diff --check 干净；零 .js 新增或修改，node --check 不适用；新增行与未跟踪新文件扫描 as any/unknown as/@ts-ignore/@ts-nocheck = 0 处（loadCategoryMeta 曾因复用既有 (window as any) 被标记，已重写为 window.electronAPI 并复扫清晰）。
+- 安全：HEAD 8f0d03ea7ae78996e83b83b41311fc16b2722b6c 前后一致；origin.pushurl=DISABLED、push.default=nothing 保持；真实 database.db SHA-256 97BE8CB3EA3F6AF722C7D26A57E4C092B82E8DA1BDD8D97F53AF6E096BA87EF7 / 450560 bytes / UTC 2026-08-25T20:28:11.5803442Z；Backups 670 files / 65863680 bytes；pet-data.json 不存在；四类临时项终态 0（全量套件运行期瞬时 grm-test-* 为 2，结束回落 0）；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-detail-route-reload-tree-semantics-rework-report.md。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 7。
+
+第23阶段｜中央我的分类树化与详情页面包屑返回 Codex 独立验收（2026-08-26，ACCEPT-119）：
+
+- 状态：**不通过。** 真实 router-view 探针证明点击父级面包屑后 URL 参数虽更新，CategoryResourceView 仍使用旧 categoryId，categoryGet 未重发且旧标题/成员/广播身份保持；现有测试只断言路由参数，未覆盖实例复用。另 `role=tree` 下无 treeitem/层级/树键盘语义，并残留 `%TEMP%\grm-probe2.log`。
+- 独立验证：tsc 0；定向 13 files / 326 passed；标准全量 296 files / 6046 passed / 4 skipped / 0 failed；Build 1009 modules / 5.87s；Emoji、diff check 通过；临时失败探针已清除。
+- 安全：HEAD `8f0d03ea7ae78996e83b83b41311fc16b2722b6c`；数据库严格匹配 97BE 新基线；主 Backups 670 / 65863680；pet-data 不存在；test/smoke/cdp 临时项为 0，但 probe 为 1；Git 防护、fun-ui 与桌宠冻结区保持。
+- 因不通过未 commit、未 push。下一唯一任务：**第23阶段｜分类详情同路由切换重载与树语义修复**。详细证据：`results/23-category-hierarchy-tree-breadcrumb-codex-acceptance.md`。
+
+第23阶段｜中央我的分类树化与详情页面包屑返回 实施（2026-08-26，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 依据设计 v4 §15 批 6 白名单实施；未进入批 7～批 10，既有创建/进入/编辑/排序/隐藏/恢复默认/删除能力不减。
+- 生产改动：新增 src/components/category/center/myCategoryTree.ts（树纯函数：buildMyCategoryForest 仅 custom 入树、sortOrder+id 排序、孤儿/自指/环降级根、visited+唯一节点数上界、防御性深度上限；childCapsuleProjection 至多 4 枚真实胶囊+真实溢出计数；siblingPositionOf 同级定位；buildDfsPreorderIds 全集先序）与 MyCategoryTreeRow.vue（收起行图标/名称/真实直属数/至多 4 枚真实子分类胶囊/+N 溢出徽标/既有更多菜单/展开箭头 aria-expanded+可访问名；整行 tabindex=0 且 Enter/Space 仅行自身焦点时切换；内部控件 stop 隔离；展开面板=空置代表资源挂载点+查看全部进 category-detail；展开态主色弱描边）。CategoryCenterView 自定义分区双形态：默认视图父子树（role=tree、DFS 平铺行序），筛选激活走既有 CategoryRow 平铺命中投影并显示父路径（批 4 契约保留）；expandedIds 页面内存 Set 零写 IPC；menuActions 以同级位置禁用首项上移/末项下移；树输入过滤 isHidden（被隐藏节点的后代以降级根保持可见，不级联也不静默消失）。CategoryMoreMenu 禁用动作改 aria-disabled 可聚焦表达（守卫拦截激活，不破坏键盘漫游）。useCategories.moveCategory 升级同级兄弟语义（compareSibling/buildDfsPreorderIds 必要辅助；根集合含 system 与 custom 根；绝不修改 parentId；边界 INVALID_INPUT 零 IPC；VERSION_CONFLICT 权威整表重载语义不变）。CategoryResourceView 新增 ancestors 面包屑（中心段回中心/祖先段进对应 category-detail/当前段 span aria-current 不可点）、goBack 有可确认直接父→父详情否则回中心、confirmedAncestors 渲染端链校验+断链空前缀按根级回退+一次性脱敏 warn 标签 'grm-category-breadcrumb-chain-invalid'。useCategoryRegistryOverlay.visibleCustomCategories 与 useHomeCategoryEntries.filterVisibleCategories 收紧 root-only（kind==='custom' 且 !isHidden 且 (parentId ?? null)===null——缺失字段兼容输入按根处理，仅非空 parentId 子分类被排除；system 投影零改动）。四语言 categories.json 各新增 8 键（center 5 + detail 3，键树 167 键一致）。
+- 测试：新增 round23-category-hierarchy-tree.spec.ts **28 passed / 0 failed**（逐条覆盖任务要求 1～22：三层构建、33/100 叶宽树安全、胶囊上限与真实溢出、点击与 Enter/Space 切换、aria-expanded 准确、菜单/胶囊不误触发、展开内存态零写 IPC、根级与二三级同级移动 DFS 全集断言、载荷无 parentId、首末项禁用零 IPC、失败恢复与 VERSION_CONFLICT 权威重载、面包屑顺序/导航/返回/断链容错脱敏警告、overlay 与首页 root-only、子分类三条到达通路、批 4 范围搜索父路径保留、零 hydrate 零假封面）；定向 12 文件组合 **298 passed / 0 failed**（center-view/resource-view/sidebar-overlay/home-entries/card-menu/scope-search/route-utils/router/edit-dialog/tree-parents/repository/ipc）。
+- 白名单外必要适配（如实披露）：round23-category-scope-search.spec 3 例默认视图断言由平铺全集更新为树形根级行呈现（清除恢复两例同步为树形形态；批 4 其余用例逐字保留全绿）；category-sidebar-overlay.spec 与 round23-home-category-entries.spec 各新增 1 例 root-only 用例（设计 §15 批 6 明示扩展点）。
+- 门禁：npx tsc --noEmit --pretty false 0 diagnostics；npm run test:run --silent=passed-only **296 files / 6044 passed / 4 skipped / 2 failed**——两条失败均为 recommendation-performance.spec 的 PERF-03（9245ms vs 6000ms）与 PERF-12（5721ms 分层预算），与本批改动零接触（变更清单无任何 recommendation/electron/App/GenericResourceView 文件），冷却+隔离复跑仍稳定超预算，判定为本机当日墙钟状态慢于该文件预算假设（该文件历史已多次记录同类抖动豁免口径），最终裁定留待 Codex；nav-icon-integration.spec 曾因本批 root-only 过滤暴露其遗留夹具缺 parentId 而超时，按「缺失字段按根处理」口径修复后隔离复跑 10 passed（非放宽子分类排除）；npm run build exit 0（14.96s）；node scripts/check-ui-emoji.js exit 0；git diff --check 干净；本轮零 .js 新增或修改，node --check 不适用；新增行与未跟踪新文件扫描 as any/: any/@ts-ignore/@ts-nocheck/unknown as = 0 处。
+- 安全：HEAD 8f0d03ea7ae78996e83b83b41311fc16b2722b6c 前后一致；origin.pushurl=DISABLED、push.default=nothing 保持；真实 database.db 开始与结束均为 97BE8CB3…87EF7 / 450560 bytes / UTC 2026-08-25T20:28:11.5803442Z（严格匹配权威基线）；Backups 670 files / 65863680 bytes；pet-data.json 不存在；grm-test/smoke/cdp/probe 均为 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-hierarchy-tree-breadcrumb-report.md。
+- 下一唯一动作：等待 Codex 独立验收；通过前不得进入批 7（右栏分类上下文摘要、子分类区与代表资源懒加载）、批 8（移动父级/拖拽）、批 9（删除提升收口）或批 10（Electron 整体验收）。
 
 第23阶段｜分类父级选择器可访问名称修复 Codex 独立重新验收（2026-08-26，ACCEPT-118）：
 
@@ -1033,7 +1072,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围、名称搜索、父路径与空状态批次已由 ACCEPT-116 完成；新建编辑分类父级选择与应用内确认替换批次已由 ACCEPT-118 完成。下一唯一任务为「第23阶段｜中央我的分类树化与详情页面包屑返回」；不得同时进入右栏代表资源、移动拖拽、删除提升或整体验收。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围搜索批由 ACCEPT-116 完成；父级选择与应用内确认批由 ACCEPT-118 完成；中央树与面包屑批次已由 ACCEPT-120 完成。下一唯一任务为「第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载」；不得提前进入移动父级/拖拽、删除提升或 Electron 整体验收。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -1045,7 +1084,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 父级选择与应用内确认批次已由 ACCEPT-118 完成 | 中央我的分类树化与详情页面包屑返回 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 中央树与面包屑批次由 ACCEPT-120 完成 | 右栏分类上下文摘要子分类区与代表资源懒加载 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1058,6 +1097,13 @@ ACCEPT-103 通过后私人 GitHub 备份：
 ---
 
 ## 8. 决策与调整日志
+
+### 2026-08-26｜分类详情同路由切换重载与树语义修复复验通过
+
+- ACCEPT-120 独立重新验收通过，ACCEPT-119 的同路由复用、ARIA 空壳与调试探针残留三项阻断全部关闭。
+- Codex 实测 tsc 0；定向 13 files / 335 passed；全量 296 files / 6055 passed / 4 skipped / 0 failed；Build、Emoji 与 diff check 通过。
+- 真实数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 既有脏状态和桌宠冻结区均满足安全门禁。
+- Round 23C 批 6 整体完成；下一唯一任务为「第23阶段｜右栏分类上下文摘要子分类区与代表资源懒加载」。
 
 ### 历史索引说明
 
@@ -1837,3 +1883,10 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - `backup` URL 保持 `https://github.com/sukeyase/resourcemanage.git`；其私人属性沿用此前 GitHub API 认证核验结果，本轮主机未安装 `gh`，未重新调用 API。推送通过现有凭据成功，未改变 remote。
 - 暂存集仅含本批 20 个预期代码、测试和文档文件；秘密模式与大文件扫描通过，无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或 `src/fun-ui`。
 - 推送仅用命令级 `-c http.proxy= -c https.proxy=` 绕过本机失效代理，未修改持久 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
+
+### 2026-08-26｜中央我的分类树化与详情页面包屑返回 Codex 独立验收（ACCEPT-119）
+
+- 状态：**不通过。** 同路由参数切换只更新 URL，不重载 CategoryResourceView 的元数据/成员/广播身份；`role=tree` 没有 treeitem 或完整键盘语义；`%TEMP%\grm-probe2.log` 调试产物残留且实施报告误报 probe=0。
+- 独立验证：tsc 0；定向 13 files / 326 passed；标准全量 296 files / 6046 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过；真实 router-view 临时探针 1 failed 并已清除。
+- 数据库、Backups、pet-data、Git 防护、fun-ui 与桌宠冻结区符合；probe 临时项为 1。因不通过未 commit、未 push。
+- 下一唯一任务：**第23阶段｜分类详情同路由切换重载与树语义修复**。详细证据：`results/23-category-hierarchy-tree-breadcrumb-codex-acceptance.md`。

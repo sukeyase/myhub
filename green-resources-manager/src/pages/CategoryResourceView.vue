@@ -7,7 +7,9 @@
       :icon="resolveIconKey(category?.icon || 'folder')"
     >
       <template #actions>
-        <button class="category-btn" @click="goBack"><AppIcon name="chevron-left" decorative size="14" /> {{ t('categories.detail.back') }}</button>
+        <button class="category-btn" @click="goBack">
+          <AppIcon name="chevron-left" decorative size="14" /> {{ backLabel }}
+        </button>
         <button class="category-btn" @click="openInSearch"><AppIcon name="search" decorative size="14" /> {{ t('categories.card.searchIn') }}</button>
         <label class="category-resource-sort">
           <span>{{ t('common.sort') }}</span>
@@ -20,6 +22,42 @@
         </label>
       </template>
     </AppPageHeader>
+
+    <!-- 批 6｜面包屑：分类中心 / 祖先分类…… / 当前分类。
+         每个祖先段进入对应 category-detail；「分类中心」段返回分类中心；
+         当前段为纯文本（aria-current=location），不产生重复导航。
+         失效父级/损坏链：只渲染可确认的祖先前缀，不伪造缺失父名，
+         当前分类按根级回退（返回分类中心），页面不崩溃不循环。 -->
+    <nav
+      v-if="breadcrumbSegments.length > 0"
+      class="category-breadcrumb"
+      :aria-label="t('categories.detail.breadcrumbLabel')"
+      data-testid="category-breadcrumb"
+    >
+      <button
+        type="button"
+        class="category-breadcrumb__link"
+        data-testid="breadcrumb-center"
+        @click="goCenter"
+      >{{ t('categories.detail.breadcrumbCenter') }}</button>
+      <template v-for="segment in breadcrumbSegments" :key="segment.id">
+        <span class="category-breadcrumb__sep" aria-hidden="true">/</span>
+        <button
+          v-if="!segment.isCurrent"
+          type="button"
+          class="category-breadcrumb__link"
+          data-testid="breadcrumb-ancestor"
+          :data-category-id="segment.id"
+          @click="goCategory(segment.id)"
+        >{{ segment.name }}</button>
+        <span
+          v-else
+          class="category-breadcrumb__current"
+          aria-current="location"
+          data-testid="breadcrumb-current"
+        >{{ segment.name }}</span>
+      </template>
+    </nav>
 
     <!-- 非阻断提示 -->
     <div v-if="sortBy !== 'default' && hasMore" class="category-resource-notice">
@@ -142,8 +180,35 @@ export default defineComponent({
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
 
     const category = ref<CategoryRecord | null>(null)
+    // 批 6｜categoryGet 已返回的 ancestors（根 → 直接父）；不另造读取 IPC。
+    const ancestors = ref<CategoryRecord[]>([])
     const sortBy = ref<'default' | 'nameAsc' | 'nameDesc' | 'addedDesc'>('default')
     const currentPage = ref(1)
+
+    /** 失效父级/损坏链脱敏警告标签：只输出固定标签，不含路径、SQL、id 或异常原文。 */
+    const BREADCRUMB_CHAIN_WARN_TAG = 'grm-category-breadcrumb-chain-invalid'
+    let chainWarned = false
+
+    // ---- 同路由参数切换会话（ACCEPT-119 P1）----
+    // categoryGet/ancestors 等元数据随 props.categoryId 切换整体重建：
+    // metaGeneration 递增使旧分类的晚到 categoryGet 结果零写入。
+    let metaGeneration = 0
+
+    function resetMetaSession(): void {
+      category.value = null
+      ancestors.value = []
+      chainWarned = false
+      currentPage.value = 1
+      cardMenu.visible = false
+      cardMenu.target = null
+    }
+
+    /** 面包屑段（祖先段可点击；当前段为纯文本）。 */
+    interface BreadcrumbSegment {
+      readonly id: string
+      readonly name: string
+      readonly isCurrent: boolean
+    }
 
     const members = useCategoryMembers(props.categoryId)
 
@@ -241,19 +306,119 @@ export default defineComponent({
     }
 
     async function loadCategoryMeta(): Promise<void> {
+      const gen = ++metaGeneration
+      const requestedCategoryId = props.categoryId // 请求报文在发起时刻绑定当前分类
+      const api = window.electronAPI
+      if (!api || typeof api.categoryGet !== 'function') return
       try {
-        const result = await (window as any).electronAPI.categoryGet({ categoryId: props.categoryId })
-        if (result && result.ok && result.data) category.value = result.data.category
+        const result = await api.categoryGet({ categoryId: requestedCategoryId })
+        // 元数据晚到门禁：已切换分类或已卸载 → 零写入，绝不覆盖新会话。
+        if (gen !== metaGeneration || props.categoryId !== requestedCategoryId) return
+        if (result && result.ok && result.data) {
+          category.value = result.data.category
+          // 批 6：ancestors 来自既有 categoryGet 返回（根 → 直接父）；结构异常时按空处理。
+          ancestors.value = Array.isArray(result.data.ancestors) ? result.data.ancestors : []
+        }
       } catch (_) { /* 名称显示回退默认标题 */ }
     }
 
+    /**
+     * 批 6｜可确认祖先前缀校验。
+     * 渲染端防御（repository 理论上保证不断链，数据库损坏时兜底）：
+     * - 前缀必须自根完整可信：anc[0].parentId === null；相邻 anc[i+1].parentId === anc[i].id；
+     * - 末位必须确为当前分类的直接父（anc[k].id === category.parentId）；
+     * - 祖先不得包含当前分类自身、不得重复（环）、不得为 system 分类；
+     * - 任一条件不满足 → 只保留满足全部条件的更长前缀；没有则视为断链：
+     *   当前分类按根级回退（面包屑只显示 分类中心 / 当前，返回分类中心），
+     *   记录一次脱敏 warning 标签（固定标签，无数据值），绝不伪造缺失父名。
+     */
+    const confirmedAncestors = computed<CategoryRecord[]>(() => {
+      const current = category.value
+      if (!current || current.parentId === null || current.parentId === current.id) return []
+      const seen = new Set<string>([current.id])
+      const confirmed: CategoryRecord[] = []
+      for (const ancestor of ancestors.value) {
+        if (!ancestor || typeof ancestor.id !== 'string') break
+        if (ancestor.id === current.id || seen.has(ancestor.id)) break
+        if (ancestor.kind !== 'custom') break
+        const previous = confirmed[confirmed.length - 1]
+        if (previous) {
+          if (ancestor.parentId !== previous.id) break
+        } else if (ancestor.parentId !== null) {
+          break // 首个祖先无法确认是根 → 整条链不可信
+        }
+        seen.add(ancestor.id)
+        confirmed.push(ancestor)
+        if (ancestor.id === current.parentId) return confirmed // 已覆盖直接父：前缀完整
+      }
+      // 走完仍未确认直接父：链不完整或断裂。
+      if (!chainWarned) {
+        chainWarned = true
+        console.warn(BREADCRUMB_CHAIN_WARN_TAG)
+      }
+      return []
+    })
+
+    /** 面包屑段序列：分类中心段由模板固定渲染；此处给出 祖先……/当前。 */
+    const breadcrumbSegments = computed<BreadcrumbSegment[]>(() => {
+      const current = category.value
+      if (!current) return []
+      const segments: BreadcrumbSegment[] = confirmedAncestors.value.map((a) => ({
+        id: a.id,
+        name: a.displayName,
+        isCurrent: false,
+      }))
+      segments.push({ id: current.id, name: current.displayName, isCurrent: true })
+      return segments
+    })
+
+    /** 返回目标：有可确认直接父分类 → 父分类详情；否则分类中心。 */
+    const backTargetCategoryId = computed<string | null>(() => {
+      const confirmed = confirmedAncestors.value
+      return confirmed.length > 0 ? confirmed[confirmed.length - 1].id : null
+    })
+
+    const backLabel = computed<string>(() => {
+      const parentId = backTargetCategoryId.value
+      const parent = parentId ? confirmedAncestors.value[confirmedAncestors.value.length - 1] : null
+      return parent
+        ? t('categories.detail.backToParent', { name: parent.displayName })
+        : t('categories.detail.back')
+    })
+
+    function goCenter(): void {
+      router.push({ name: 'category-center' }).catch(() => { /* 忽略冗余导航 */ })
+    }
+
+    function goCategory(targetCategoryId: string): void {
+      router.push({ name: 'category-detail', params: { categoryId: targetCategoryId } }).catch(() => { /* 忽略冗余导航 */ })
+    }
+
     function goBack(): void {
-      router.push({ name: 'category-center' }).catch(() => { /* 忽略 */ })
+      const parentId = backTargetCategoryId.value
+      if (parentId) goCategory(parentId)
+      else goCenter()
     }
 
     function reload(): void {
       members.load()
     }
+
+    // ---- 同路由参数切换（ACCEPT-119 P1）----
+    // 面包屑祖先 / 返回父分类 只改变 category-detail 的 categoryId 参数，
+    // Vue Router 复用本实例：此处显式切换整个分类详情会话。
+    watch(
+      () => props.categoryId,
+      (nextId: string, prevId: string) => {
+        if (nextId === prevId) return
+        metaGeneration += 1        // 使旧分类晚到 categoryGet 结果零写入
+        resetMetaSession()          // 清空旧元数据/分页/右键目标，避免陈旧内容冒充新分类
+        members.switchCategory(nextId)
+        if (!isCustomCategoryIdShape(nextId)) return // 防御：非法目标不发起成员/元数据请求
+        members.load()
+        void loadCategoryMeta()
+      },
+    )
 
     // 分类被删除（广播）→ 退回分类中心
     watch(members.deleted, (d) => {
@@ -281,6 +446,7 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      metaGeneration += 1 // 卸载后晚到 categoryGet 结果零写入
       window.removeEventListener('click', hideCardMenu)
       members.dispose()
     })
@@ -300,7 +466,8 @@ export default defineComponent({
       skippedTotal, sortedItems, totalPages, pagedItems,
       cardTypeFor, openResource, handleTagClick, openInSearch,
       cardMenu, showCardMenu, removeFromCategory,
-      goBack, reload,
+      goBack, goCenter, goCategory, reload,
+      breadcrumbSegments, backLabel,
       resolveIconKey,
     }
   },
@@ -315,6 +482,28 @@ export default defineComponent({
   box-sizing: border-box;
 }
 .category-resource-sort { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+/* 批 6｜面包屑：弱化路径导航（分类中心 / 祖先…… / 当前），祖先与中心段可点击。 */
+.category-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.category-breadcrumb__link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.category-breadcrumb__link:hover { text-decoration: underline; }
+.category-breadcrumb__link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.category-breadcrumb__sep { color: var(--text-tertiary); }
+.category-breadcrumb__current { color: var(--text-secondary); font-weight: 600; }
 .category-resource-select {
   padding: 4px 8px;
   border: 1px solid var(--border-color);

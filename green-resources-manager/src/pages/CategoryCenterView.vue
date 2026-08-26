@@ -156,7 +156,8 @@
                 :action-label="t('categories.center.create')"
                 @action="openCreateDialog"
               />
-              <div v-else class="category-row-list" data-testid="category-row-list">
+              <!-- 批 4 契约保留：筛选激活（范围切换或搜索）时按既有平铺行呈现命中项并附父路径。 -->
+              <div v-else-if="filtersActive" class="category-row-list" data-testid="category-row-list">
                 <CategoryRow
                   v-for="cat in filteredCustom"
                   :key="cat.id"
@@ -173,6 +174,43 @@
                   :menu-trigger-aria="t('categories.menu.openAria', { name: cat.displayName })"
                   :parent-path="parentPathFor(cat)"
                   @enter="openCategory(cat)"
+                />
+              </div>
+              <!-- 批 6：默认视图（无筛选）渲染真实父子树；展开集合为页面内存态。 -->
+              <div
+                v-else
+                class="category-row-list category-tree-list"
+                data-testid="category-row-list"
+                role="list"
+                :aria-label="t('categories.center.customSection')"
+              >
+                <MyCategoryTreeRow
+                  v-for="row in treeRows"
+                  :key="row.record.id"
+                  :record="row.record"
+                  :depth="row.depth"
+                  :has-children="row.hasChildren"
+                  :expanded="row.expanded"
+                  :count="store.countOf(row.record.id)"
+                  :capsules="row.capsules"
+                  :hidden-count="row.hiddenCount"
+                  :count-label="countLabel(row.record)"
+                  :count-tooltip="t('categories.center.countTooltipCustom')"
+                  :kind-badge="t('categories.card.customBadge')"
+                  :hidden-badge-label="t('categories.card.hiddenBadge')"
+                  :enter-label="t('categories.card.enterResource')"
+                  :child-chips-label="t('categories.center.childChipsLabel')"
+                  :overflow-title="t('categories.center.childOverflowAria', { count: row.hiddenCount })"
+                  :expand-aria="t('categories.center.expandAria', { name: row.record.displayName })"
+                  :collapse-aria="t('categories.center.collapseAria', { name: row.record.displayName })"
+                  :view-all-label="t('categories.center.viewAll')"
+                  :menu-more-text="t('categories.menu.more')"
+                  :menu-label="t('categories.menu.label')"
+                  :menu-trigger-aria="t('categories.menu.openAria', { name: row.record.displayName })"
+                  :actions="menuActions(row.record)"
+                  @toggle="toggleExpanded(row.record.id)"
+                  @enter="openCategory(row.record)"
+                  @enter-child="enterChild"
                 />
               </div>
             </section>
@@ -212,6 +250,13 @@ import CategoryDeleteConfirmDialog from '../components/category/CategoryDeleteCo
 import CategoryCenterWorkspace from '../components/category/center/CategoryCenterWorkspace.vue'
 import CategoryCard from '../components/category/center/CategoryCard.vue'
 import CategoryRow from '../components/category/center/CategoryRow.vue'
+import MyCategoryTreeRow from '../components/category/center/MyCategoryTreeRow.vue'
+import {
+  buildMyCategoryForest,
+  childCapsuleProjection,
+  siblingPositionOf,
+  type MyCategoryNode,
+} from '../components/category/center/myCategoryTree'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
@@ -249,6 +294,7 @@ export default defineComponent({
     CategoryCenterWorkspace,
     CategoryCard,
     CategoryRow,
+    MyCategoryTreeRow,
     AppIcon,
     AppPageHeader,
     AppStateBlock,
@@ -265,6 +311,21 @@ export default defineComponent({
     // 列表顺序始终派生自 store 权威数组——清除筛选后自然恢复既有排序，无重排副作用。
     const scope = ref<CategoryScope>('all')
     const searchQuery = ref('')
+    /**
+     * 批 6｜「我的分类」展开集合：仅保存在当前页面内存中；
+     * 不写数据库、不新增设置、零 IPC。筛选激活/清除不修改本集合——
+     * 清除搜索后恢复树形排序并保留用户此前的合理展开状态。
+     */
+    const expandedIds = ref<Set<string>>(new Set())
+    /** 收起行真实子分类胶囊上限（超出部分以真实计数徽标呈现，不伪造子分类）。 */
+    const MAX_CHILD_CAPSULES = 4
+
+    function toggleExpanded(categoryId: string): void {
+      const next = new Set(expandedIds.value)
+      if (next.has(categoryId)) next.delete(categoryId)
+      else next.add(categoryId)
+      expandedIds.value = next
+    }
     const editDialog = reactive({
       visible: false,
       mode: 'create' as 'create' | 'edit',
@@ -358,6 +419,56 @@ export default defineComponent({
       return parentPathTexts.value[cat.id] ?? null
     }
 
+    // ------------------------------------------------------------------
+    // 批 6｜中央「我的分类」树（默认视图）
+    // - 仅 custom 分类进入本树；system 分类继续留在系统分类区域；
+    // - 树由 parentId + sortOrder + id 纯函数派生（myCategoryTree.ts），
+    //   孤儿/自指/环安全降级为可见的降级根，绝不挂起或伪造父级；
+    // - 按 DFS 先序展开态平铺为行序列，DOM 顺序即树的先序。
+    // ------------------------------------------------------------------
+    interface FlatTreeRow {
+      record: CategoryRecord
+      depth: number
+      hasChildren: boolean
+      expanded: boolean
+      capsules: CategoryRecord[]
+      hiddenCount: number
+    }
+
+    // 默认视图沿用既有隐藏语义：隐藏项不出现在树中（isHidden 只作用于自身、不级联——
+    // 被隐藏节点的后代因父链在本视图不可解析而以降级根身份保持可见，绝不静默消失；
+    // 隐藏项本身仍经「隐藏项目」范围平铺呈现）。
+    const myForest = computed<MyCategoryNode[]>(() =>
+      buildMyCategoryForest(store.customCategories.value.filter((c) => !c.isHidden))
+    )
+
+    const treeRows = computed<FlatTreeRow[]>(() => {
+      if (filtersActive.value) return [] // 筛选激活时走既有平铺投影，树不渲染
+      const out: FlatTreeRow[] = []
+      const walk = (node: MyCategoryNode): void => {
+        const expanded = expandedIds.value.has(node.record.id)
+        const projection = childCapsuleProjection(node, MAX_CHILD_CAPSULES)
+        out.push({
+          record: node.record,
+          depth: node.depth - 1,
+          hasChildren: node.children.length > 0,
+          expanded,
+          capsules: projection.capsules.map((c) => c.record),
+          hiddenCount: projection.hiddenCount,
+        })
+        if (expanded) {
+          for (const child of node.children) walk(child)
+        }
+      }
+      for (const root of myForest.value) walk(root)
+      return out
+    })
+
+    /** 子分类胶囊/展开子行进入对应分类详情（三层结构逐层可达）。 */
+    function enterChild(child: CategoryRecord): void {
+      openCategory(child)
+    }
+
     // ACCEPT-115 P1 返工：scopeOptions 直接暴露稳定常量（value + labelKey），
     // 不在 setup 时用 t() 求值一次；标签翻译改由模板渲染期调用 t(option.labelKey)，
     // 与页面其余文案一样接入 vue-i18n 响应式 locale，应用内 setLanguage 即时生效，
@@ -388,6 +499,10 @@ export default defineComponent({
      * 全部动作仅调用既有 useCategories 写封装与既有路由构造器，禁止绕过封装。
      */
     function menuActions(cat: CategoryRecord): CategoryMenuAction[] {
+      // 批 6｜上移/下移为同级兄弟语义：首项禁用上移、末项禁用下移。
+      // 兄弟集合与顺序口径与 useCategories.moveCategory 的 DFS 全集提交一致
+      // （parentId 相同者互为兄弟；根集合含 system 与 custom 根）。
+      const position = siblingPositionOf(store.categories.value, cat.id)
       const actions: CategoryMenuAction[] = [
         {
           id: 'search',
@@ -405,12 +520,14 @@ export default defineComponent({
           id: 'moveUp',
           label: t('categories.card.moveUp'),
           iconKey: 'chevron-up',
+          disabled: position.index <= 0,
           onClick: () => void move(cat, -1),
         },
         {
           id: 'moveDown',
           label: t('categories.card.moveDown'),
           iconKey: 'chevron-down',
+          disabled: position.index < 0 || position.index >= position.size - 1,
           onClick: () => void move(cat, 1),
         },
         {
@@ -573,6 +690,7 @@ export default defineComponent({
       filtersActive, showSearchNoResult,
       showSystemSection, showCustomSection, showCustomEmptyBlock,
       parentPathFor,
+      treeRows, toggleExpanded, enterChild,
       openCategory, openCategorySearch, openCreateDialog, openEditDialog, openDeleteDialog,
       handleSaved, handleDeleted, handleDialogConflict, move, toggleHidden, resetSystem,
     }

@@ -66,10 +66,13 @@
             type="button"
             role="menuitem"
             class="category-more-item"
-            :class="{ 'category-more-item--danger': item.danger === true }"
+            :class="{
+              'category-more-item--danger': item.danger === true,
+              'category-more-item--disabled': item.disabled === true,
+            }"
             :tabindex="idx === rovingIndex ? 0 : -1"
             :data-action-id="item.id"
-            :disabled="item.disabled === true"
+            :aria-disabled="item.disabled === true ? 'true' : undefined"
             @click="activate(item)"
             @keydown.enter.stop.prevent="activateOnKey(item, $event)"
             @keydown.space.stop.prevent="activateOnKey(item, $event)"
@@ -379,6 +382,21 @@ onBeforeUnmount(() => {
 .category-more-item:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/*
+ * 批 6｜边界禁用动作（首项上移/末项下移）用 aria-disabled + 弱化样式表达：
+ * 原生 disabled 会让按钮不可聚焦，破坏菜单方向键漫游（focus 落点停滞）；
+ * aria-disabled 保持可聚焦，激活路径由 activate() 的 disabled 守卫拦截（零 IPC）。
+ */
+.category-more-item--disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.category-more-item--disabled:hover {
+  background: transparent;
+  color: var(--text-primary);
 }
 
 /* 危险项：与普通项在视觉与语义上隔离（尾部组 + 分隔线 + 错误色）。 */

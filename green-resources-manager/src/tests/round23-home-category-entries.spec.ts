@@ -148,6 +148,22 @@ describe('23A-09｜useHomeCategoryEntries 分类与计数加载', () => {
     state.dispose()
   })
 
+  it('Round 23C 批 6 root-only 投影：自定义分类仅根级进入首页入口；system 投影与顺序不变', async () => {
+    const games = makeCategory({ id: 'games', kind: 'system', displayName: '游戏', sortOrder: 1 })
+    const parent = makeCategory({ id: customId(3), kind: 'custom', displayName: '父合集', sortOrder: 2 })
+    const child = makeCategory({ id: customId(4), kind: 'custom', displayName: '子合集', sortOrder: 3, parentId: parent.id })
+    vi.stubGlobal('electronAPI', {
+      categoryList: vi.fn(async () => okCategories([games, parent, child])),
+      categoryResourceCounts: vi.fn(async () => okCounts({})),
+    })
+    const state = useHomeCategoryEntries()
+    await state.load()
+    expect(state.status.value).toBe('ready')
+    // 子分类不再重复出现在首页入口（经父级树、分类详情与深链到达）；system 行为不变
+    expect(state.entries.value.map((e) => e.id)).toEqual(['games', parent.id])
+    state.dispose()
+  })
+
   it('零资源分类（count=0）：仍渲染可点击入口（count=0 而非 null）', async () => {
     const custom = makeCategory({ id: customId(2), kind: 'custom', displayName: '空分类' })
     vi.stubGlobal('electronAPI', {

@@ -71,13 +71,23 @@ export function decorateResourcePages<T extends SidebarPageLike>(
   return decorated.map((d) => d.page)
 }
 
-/** 可见自定义分类 → 侧边栏导航项（按 sortOrder） */
+/**
+ * 可见自定义分类 → 侧边栏导航项（按 sortOrder）。
+ *
+ * Round 23C 批 6｜root-only 投影收紧（v4 §7 行 9 / §13）：
+ * 仅显示 kind==='custom' 且 parentId===null 的合法可见根分类；
+ * 子分类不再重复出现在侧栏（仍可经父级行、分类详情与深链到达）。
+ * 隐藏语义不级联：isHidden 只作用于自身。system 分类投影行为不变
+ * （decorateResourcePages 不受影响）。
+ */
 export function visibleCustomCategories(
   categories: CategoryRecord[] | null,
 ): CustomCategoryNavItem[] {
   if (!categories) return []
+  // 根判定用 (parentId ?? null) === null：迁移后权威数据恒输出 parentId；
+  // 缺失字段的旧夹具/兼容输入按根处理（undefined 不是合法子级指针，绝不静默消失）。
   return categories
-    .filter((c) => c.kind === 'custom' && !c.isHidden)
+    .filter((c) => c.kind === 'custom' && !c.isHidden && (c.parentId ?? null) === null)
     .sort((a, b) => (a.sortOrder !== b.sortOrder ? a.sortOrder - b.sortOrder : (a.id < b.id ? -1 : 1)))
     .map((c) => ({
       categoryId: c.id,

@@ -33,7 +33,12 @@
     "clearSearchAria": "Clear search",
     "searchNoResult": "No matching categories",
     "searchNoResultHint": "No categories match the current scope or search. Clear filters to see the full list.",
-    "clearFilters": "Clear filters"
+    "clearFilters": "Clear filters",
+    "childChipsLabel": "Direct subcategories",
+    "childOverflowAria": "{count} more subcategories",
+    "expandAria": "Expand subcategories of {name}",
+    "collapseAria": "Collapse subcategories of {name}",
+    "viewAll": "View all resources"
   },
   "card": {
     "edit": "Edit",
@@ -135,7 +140,10 @@
     "loadError": "Failed to load category resources, please retry",
     "retry": "Retry",
     "deletedNotice": "This category was deleted in another window",
-    "invalidId": "Category does not exist or the link is invalid"
+    "invalidId": "Category does not exist or the link is invalid",
+    "breadcrumbLabel": "Category navigation",
+    "breadcrumbCenter": "Category Center",
+    "backToParent": "Back to {name}"
   },
   "contextMenu": {
     "manage": "Manage categories",

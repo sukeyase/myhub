@@ -106,6 +106,20 @@ describe('visibleCustomCategories（D1：自定义分类进侧边栏） (T-V6)',
     expect(items[0].icon).toBe('folder') // Round 2C 修复轮：回退 canonical key（禁止 Emoji）
     expect(visibleCustomCategories(null)).toEqual([])
   })
+
+  it('Round 23C 批 6 root-only 投影：仅根级可见 custom 进入侧栏；子分类经父级树/详情/深链到达', () => {
+    const parentId = 'custom-1234567890-aaaaaaaa'
+    const categories = [
+      systemCat('games', '游戏', 1),
+      customCat(parentId, '根合集甲', 11),
+      customCat('custom-1234567890-bbbbbbbb', '子合集乙', 12, { parentId }),
+      customCat('custom-1234567890-cccccccc', '隐藏根丙', 13, { isHidden: true }),
+    ]
+    const items = visibleCustomCategories(categories)
+    // 子分类与隐藏项都不再进入侧栏（信息架构收紧，非能力削减）；system 不受影响
+    expect(items.map((i) => i.name)).toEqual(['根合集甲'])
+    expect(items[0].categoryId).toBe(parentId)
+  })
 })
 
 describe('loadRegistryCategories / subscribeCategoriesChanged (T-V6)', () => {

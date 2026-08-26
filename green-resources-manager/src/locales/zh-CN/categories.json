@@ -33,7 +33,12 @@
     "clearSearchAria": "清空搜索",
     "searchNoResult": "没有匹配的分类",
     "searchNoResultHint": "当前范围或搜索条件下没有分类。清除筛选可查看完整列表。",
-    "clearFilters": "清除筛选"
+    "clearFilters": "清除筛选",
+    "childChipsLabel": "直属子分类",
+    "childOverflowAria": "还有 {count} 个子分类",
+    "expandAria": "展开「{name}」的子分类",
+    "collapseAria": "收起「{name}」的子分类",
+    "viewAll": "查看全部资源"
   },
   "card": {
     "searchIn": "在搜索中查看",
@@ -135,7 +140,10 @@
     "loadError": "分类资源加载失败，请重试",
     "retry": "重试",
     "deletedNotice": "该分类已在其他窗口被删除",
-    "invalidId": "分类不存在或链接无效"
+    "invalidId": "分类不存在或链接无效",
+    "breadcrumbLabel": "分类导航",
+    "breadcrumbCenter": "分类中心",
+    "backToParent": "返回「{name}」"
   },
   "contextMenu": {
     "manage": "管理分类",

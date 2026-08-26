@@ -189,7 +189,9 @@ describe('范围语义（批 4）', () => {
   it('默认“全部”范围：未隐藏 system + custom 可见，隐藏项不可见', async () => {
     const { w } = await mountView()
     expect(systemNames(w)).toEqual(['游戏', '电影'])
-    expect(rowNames(w)).toEqual(['我的合集', '子合集', '孙合集', 'Anime Collection', '孤儿合集', '环甲', '环乙'])
+    // 批 6 起默认视图为父子树：仅根级行按 DFS 排序呈现；
+    // 子分类（子合集/孙合集）经父行展开到达，环乙随降级根环甲的展开呈现。
+    expect(rowNames(w)).toEqual(['我的合集', 'Anime Collection', '孤儿合集', '环甲'])
     // 隐藏项不出现在任何区块
     expect(w.text()).not.toContain('声音')
     expect(w.text()).not.toContain('私密合集')
@@ -341,9 +343,10 @@ describe('清空筛选与恢复（批 4）', () => {
     // 范围回到“全部”、搜索清空
     expect(w.find('[data-testid="category-scope-all"]').attributes('aria-pressed')).toBe('true')
     expect((w.find('[data-testid="category-search-input"]').element as HTMLInputElement).value).toBe('')
-    // 列表恢复且顺序与初始权威数组一致（注册表/返回顺序，无意外重排）
+    // 列表恢复且顺序与初始权威数组一致（注册表/返回顺序，无意外重排）；
+    // 批 6 起默认视图为父子树，恢复形态为根级行 DFS 排序
     expect(systemNames(w)).toEqual(['游戏', '电影'])
-    expect(rowNames(w)).toEqual(['我的合集', '子合集', '孙合集', 'Anime Collection', '孤儿合集', '环甲', '环乙'])
+    expect(rowNames(w)).toEqual(['我的合集', 'Anime Collection', '孤儿合集', '环甲'])
     w.unmount()
   })
 })
@@ -380,7 +383,8 @@ describe('emptyAll 与 searchNoResult（批 4）', () => {
     await flushPromises()
     expect(w.find('[data-testid="category-search-no-result"]').exists()).toBe(false)
     expect(systemNames(w)).toEqual(['游戏', '电影'])
-    expect(rowNames(w)).toEqual(['我的合集', '子合集', '孙合集', 'Anime Collection', '孤儿合集', '环甲', '环乙'])
+    // 批 6 起默认视图为父子树：恢复形态为根级行 DFS 排序
+    expect(rowNames(w)).toEqual(['我的合集', 'Anime Collection', '孤儿合集', '环甲'])
     w.unmount()
   })
 })

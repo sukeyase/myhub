@@ -218,24 +218,111 @@ export function useCategories() {
     return runWrite(() => api().categoryResetSystem(input))
   }
 
+  // ------------------------------------------------------------------
+  // 批 6｜上移/下移：同级兄弟排序语义（v4 §7 行 6/行 7）
+  // - 只在当前节点的同级兄弟集合中移动一位；绝不通过排序修改 parentId；
+  // - 每次从完整树生成唯一 DFS 先序 orderedIds 全集，继续使用既有
+  //   categoryReorder 全集快照 + expectedVersions 契约；
+  // - 根级节点只与根级节点排序（根集合含 system 与 custom 根）；
+  //   子分类只与相同 parentId 的兄弟排序；
+  // - 兄弟顺序口径：sortOrder 升序、相同以 id 升序稳定决胜；
+  // - 首项不允许继续上移、末项不允许继续下移（INVALID_INPUT，零 IPC）；
+  // - 失败语义不变：VERSION_CONFLICT 由 runWrite 自动权威整表重载，
+  //   其余失败保持既有回滚与提示链路（本层不乐观改写本地列表）。
+  // ------------------------------------------------------------------
+
+  /** 兄弟排序比较器（§7 行 6 唯一口径）。 */
+  function compareSibling(a: CategoryRecord, b: CategoryRecord): number {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder
+    if (a.id < b.id) return -1
+    if (a.id > b.id) return 1
+    return 0
+  }
+
   /**
-   * 上移/下移：交换相邻两项后提交全集 orderedIds + expectedVersions。
+   * 从全集生成唯一 DFS 先序 id 序列：
+   * - 根集合（parentId===null）按兄弟口径排序后逐棵先序遍历；
+   * - 子集合（同一 parentId）同口径；visited 断开损坏回边，
+   *   未达节点按输入顺序兜底收尾——结果恒为全部去重 id 的无重复排列，有限时间返回。
+   * - affectedParentId/affectedOrder：受本次交换影响的兄弟组使用交换后的顺序，
+   *   其余兄弟组仍按比较器口径。
+   */
+  function buildDfsPreorderIds(
+    indexById: ReadonlyMap<string, CategoryRecord>,
+    affectedParentId: string | null,
+    affectedOrder: readonly string[],
+  ): string[] {
+    const childIds = new Map<string, string[]>()
+    const rootIds: string[] = []
+    for (const c of indexById.values()) {
+      if (c.parentId !== null && c.parentId !== c.id && indexById.has(c.parentId)) {
+        const list = childIds.get(c.parentId)
+        if (list) list.push(c.id)
+        else childIds.set(c.parentId, [c.id])
+      } else {
+        rootIds.push(c.id)
+      }
+    }
+    const orderedChildren = (parentIdKey: string | null, list: readonly string[]): string[] => {
+      if (parentIdKey === affectedParentId) return [...affectedOrder]
+      return [...list].sort((a, b) => {
+        const ra = indexById.get(a)
+        const rb = indexById.get(b)
+        if (!ra || !rb) return 0
+        return compareSibling(ra, rb)
+      })
+    }
+    // 先一次性确定每个兄弟组的最终顺序（含受交换影响的组），再做先序遍历。
+    const orderedRoots = orderedChildren(null, rootIds)
+    const orderedChildMap = new Map<string, string[]>()
+    for (const [parentIdKey, list] of childIds) {
+      orderedChildMap.set(parentIdKey, orderedChildren(parentIdKey, list))
+    }
+    const ordered: string[] = []
+    const visited = new Set<string>()
+    const guard = indexById.size
+    const visit = (id: string): void => {
+      if (visited.has(id)) return
+      if (ordered.length >= guard) return
+      visited.add(id)
+      ordered.push(id)
+      for (const childId of orderedChildMap.get(id) ?? []) visit(childId)
+    }
+    for (const id of orderedRoots) visit(id)
+    for (const id of indexById.keys()) visit(id) // 兜底：环/损坏残留按输入序收尾
+    return ordered
+  }
+
+  /**
+   * 上移/下移（同级兄弟语义）。
    * @param categoryId 目标分类
    * @param direction -1 上移 / +1 下移
    */
   function moveCategory(categoryId: string, direction: -1 | 1): Promise<CategoryEnvelope<{ categories: CategoryRecord[] }>> {
-    const ordered = [...categories.value].sort((a, b) => a.sortOrder - b.sortOrder)
-    const index = ordered.findIndex((c) => c.id === categoryId)
-    const target = index + direction
-    if (index < 0 || target < 0 || target >= ordered.length) {
-      return Promise.resolve({ ok: false, code: 'INVALID_INPUT' } as any)
+    const all = categories.value
+    const indexById = new Map<string, CategoryRecord>()
+    for (const c of all) {
+      if (!indexById.has(c.id)) indexById.set(c.id, c)
     }
-    const swapped = [...ordered]
-    ;[swapped[index], swapped[target]] = [swapped[target], swapped[index]]
+    const target = indexById.get(categoryId)
+    if (!target) {
+      return Promise.resolve({ ok: false, code: 'INVALID_INPUT' })
+    }
+    const siblings = all.filter((c) => c.parentId === target.parentId).sort(compareSibling)
+    const position = siblings.findIndex((c) => c.id === categoryId)
+    const neighbor = position + direction
+    if (position < 0 || neighbor < 0 || neighbor >= siblings.length) {
+      // 首项上移 / 末项下移 / 目标缺失：边界拒绝，零写 IPC。
+      return Promise.resolve({ ok: false, code: 'INVALID_INPUT' })
+    }
+    // 仅交换兄弟集合内相邻两位的相对顺序；parentId 不参与、不被修改。
+    const swappedSiblings = [...siblings]
+    ;[swappedSiblings[position], swappedSiblings[neighbor]] = [swappedSiblings[neighbor], swappedSiblings[position]]
+    const orderedIds = buildDfsPreorderIds(indexById, target.parentId, swappedSiblings.map((c) => c.id))
     const expectedVersions: Record<string, number> = {}
-    for (const c of swapped) expectedVersions[c.id] = c.version
+    for (const c of indexById.values()) expectedVersions[c.id] = c.version
     return runWrite(() => api().categoryReorder({
-      orderedIds: swapped.map((c) => c.id),
+      orderedIds,
       expectedVersions,
     }))
   }

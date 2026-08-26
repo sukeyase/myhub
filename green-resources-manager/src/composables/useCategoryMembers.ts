@@ -3,9 +3,18 @@
  *
  * - categoryMembersHydrate 逐页累积；孤儿由服务端过滤并计数；
  *   前端水合拒绝行（未知/身份不符）计入 skippedInvalidRows，绝不降级成 Other
- * - categories-changed 订阅：members（无 categoryId 或命中自身）→ 300ms 防抖整体重载；
- *   delete 命中自身 → deleted 标记（视图退回分类中心）
+ * - categories-changed 订阅：members（无 categoryId 或命中当前会话分类）→ 300ms 防抖整体重载；
+ *   delete 命中当前会话分类 → deleted 标记（视图退回）
  * - 卸载清理 + alive flag 丢弃晚到结果
+ *
+ * Round 23C 批 6 返工（ACCEPT-119 P1）｜同路由参数切换的可切换会话：
+ * - 同一 category-detail 路由只改变 categoryId 参数时 Vue Router 复用页面实例，
+ *   视图经 switchCategory(nextId) 显式开启新会话：
+ *   代次 generation 递增使旧会话所有晚到结果失效；累积/分页/错误/deleted 状态同步清空；
+ *   待执行的防抖重载定时器取消（旧分类的重载不会在新会话触发）。
+ * - 每个请求在发起时捕获 (generation, 当前分类ID)；await 返回后任一变化即零写入。
+ * - 广播身份始终与当前会话分类比较：旧分类的 members/delete 广播不影响新会话。
+ * - subscribe() 幂等：同实例重复调用不叠加订阅。
  */
 
 import { ref, computed } from 'vue'
@@ -49,6 +58,42 @@ export function useCategoryMembers(categoryId: string) {
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
   let disposeBroadcast: (() => void) | null = null
   const classMap = createResourceClassByTypeMap()
+
+  // ---- 可切换会话（ACCEPT-119 P1）----
+  /** 当前会话分类ID：switchCategory 前等于构造入参；广播身份与请求报文都以它为准。 */
+  let sessionCategoryId = categoryId
+  /** 会话代次：每次切换递增；请求发起时捕获，返回时任一变化即丢弃（零写入）。 */
+  let generation = 0
+
+  /** 清空全部累积/分页/错误/删除状态（新会话从第一页重新开始）。 */
+  function resetSessionState(): void {
+    rawItems.value = []
+    total.value = 0
+    nextCursor.value = null
+    skippedOrphans.value = 0
+    skippedInvalidRows.value = 0
+    loading.value = false
+    loadingMore.value = false
+    loadError.value = ''
+    reloadFailed.value = false
+    deleted.value = false
+  }
+
+  /**
+   * 切换当前分类会话（同路由参数复用实例时由视图调用）：
+   * 代次递增使旧会话所有晚到结果失效；清空待执行防抖重载；同步重置全部状态。
+   * 相同 ID 幂等（不重复重置、不递增代次）。
+   */
+  function switchCategory(nextCategoryId: string): void {
+    if (nextCategoryId === sessionCategoryId) return
+    sessionCategoryId = nextCategoryId
+    generation += 1
+    if (reloadTimer) {
+      clearTimeout(reloadTimer)
+      reloadTimer = null
+    }
+    resetSessionState()
+  }
 
   const loadedCount = computed(() => rawItems.value.length)
   const hasMore = computed(() => nextCursor.value !== null)
@@ -96,7 +141,9 @@ export function useCategoryMembers(categoryId: string) {
     if (!a || typeof a.categoryMembersHydrate !== 'function') {
       return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
-    const input: any = { categoryId, limit: PAGE_LIMIT }
+    // 请求报文在发起时刻绑定当前会话分类ID；晚到结果由调用方以代次校验丢弃。
+    const requestedCategoryId = sessionCategoryId
+    const input: { categoryId: string; limit: number; cursor?: string } = { categoryId: requestedCategoryId, limit: PAGE_LIMIT }
     if (cursor) input.cursor = cursor
     const result = await a.categoryMembersHydrate(input)
     if (!result || result.ok !== true || !result.data) {
@@ -119,13 +166,14 @@ export function useCategoryMembers(categoryId: string) {
     }
   }
 
-  /** 首页加载（重置累积状态） */
+  /** 首页加载（重置累积状态）；代次门禁保证旧会话晚到结果零写入。 */
   async function load(): Promise<void> {
+    const gen = generation
     loading.value = true
     loadError.value = ''
     try {
       const page = await fetchPage(null)
-      if (!alive) return
+      if (!alive || gen !== generation) return // 已切换会话/已卸载：晚到结果零写入
       if (!page.ok) {
         loadError.value = page.code || 'DATABASE_ERROR'
         return
@@ -137,19 +185,20 @@ export function useCategoryMembers(categoryId: string) {
       skippedInvalidRows.value = page.invalidRows || 0
       reloadFailed.value = false
     } catch (_) {
-      if (alive) loadError.value = 'DATABASE_ERROR'
+      if (alive && gen === generation) loadError.value = 'DATABASE_ERROR'
     } finally {
-      if (alive) loading.value = false
+      if (alive && gen === generation) loading.value = false
     }
   }
 
-  /** 加载更多（追加；去重键 identity::resourceId 防并发边界重复） */
+  /** 加载更多（追加；去重键 identity::resourceId 防并发边界重复）；同样受会话代次门禁。 */
   async function loadMore(): Promise<void> {
     if (!nextCursor.value || loadingMore.value) return
+    const gen = generation
     loadingMore.value = true
     try {
       const page = await fetchPage(nextCursor.value)
-      if (!alive) return
+      if (!alive || gen !== generation) return // 已切换会话/已卸载：晚到结果零写入
       if (!page.ok) {
         reloadFailed.value = true
         return
@@ -162,9 +211,9 @@ export function useCategoryMembers(categoryId: string) {
       skippedOrphans.value += page.skippedOrphans || 0
       skippedInvalidRows.value += page.invalidRows || 0
     } catch (_) {
-      if (alive) reloadFailed.value = true
+      if (alive && gen === generation) reloadFailed.value = true
     } finally {
-      if (alive) loadingMore.value = false
+      if (alive && gen === generation) loadingMore.value = false
     }
   }
 
@@ -178,17 +227,20 @@ export function useCategoryMembers(categoryId: string) {
 
   function handleBroadcast(payload: CategoriesChangedPayload): void {
     if (!alive || !payload) return
-    if (payload.changeType === 'delete' && payload.categoryId === categoryId) {
+    // 广播身份始终与当前会话分类比较；旧分类的广播不影响已切换的新分类。
+    if (payload.changeType === 'delete' && payload.categoryId === sessionCategoryId) {
       deleted.value = true
       return
     }
     if (payload.changeType === 'members') {
-      // apply 广播无 categoryId（跨多分类）→ 防抖重载；单分类广播需命中自身
-      if (!payload.categoryId || payload.categoryId === categoryId) scheduleReload()
+      // apply 广播无 categoryId（跨多分类）→ 防抖重载；单分类广播需命中当前会话分类
+      if (!payload.categoryId || payload.categoryId === sessionCategoryId) scheduleReload()
     }
   }
 
   function subscribe(): void {
+    // 幂等：同一实例重复 subscribe 不叠加全局订阅（同路由多次参数切换只订阅一次）。
+    if (disposeBroadcast) return
     const a = api()
     if (a && typeof a.onCategoriesChanged === 'function') {
       disposeBroadcast = a.onCategoriesChanged(handleBroadcast)
@@ -197,6 +249,7 @@ export function useCategoryMembers(categoryId: string) {
 
   function dispose(): void {
     alive = false
+    generation += 1 // 使卸载后所有晚到结果零写入
     if (reloadTimer) {
       clearTimeout(reloadTimer)
       reloadTimer = null
@@ -212,6 +265,8 @@ export function useCategoryMembers(categoryId: string) {
     loading, loadingMore, loadError, reloadFailed, deleted,
     loadedCount, hasMore,
     load, loadMore, subscribe, dispose,
+    // 同路由参数切换会话（ACCEPT-119 P1）
+    switchCategory,
     // 测试可见
     hydrateMemberRow, handleBroadcast, scheduleReload,
   }

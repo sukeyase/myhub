@@ -256,3 +256,332 @@ describe('CategoryResourceView 成员操作与广播 (T-V5)', () => {
     w.unmount()
   })
 })
+
+// ---------------------------------------------------------------------------
+// Round 23C 批 6 返工（ACCEPT-119 P1）｜同路由参数切换的真实集成测试
+//
+// 用真实 createRouter + 真实 <router-view> 挂载真实 CategoryResourceView，
+// 验证同 category-detail 路由只改变 categoryId 参数时页面整体切换会话：
+// 元数据、面包屑、成员列表、分页/错误/删除状态、广播身份全部切到新分类；
+// 旧分类晚到结果零写入；连续 A→B→C 只提交当前分类；订阅不叠加、卸载完整释放。
+// 只访问 mock electronAPI / 内存 i18n / memory router，不访问真实 SaveData。
+// ---------------------------------------------------------------------------
+
+const GRAND_ID = 'custom-7010101010-aaaaaaaa'
+const PARENT_ID = 'custom-7020202020-bbbbbbbb'
+const LEAF2_ID = 'custom-7030303030-cccccccc'
+
+function catRecord(id: string, name: string, parentId: string | null): CategoryRecord {
+  return {
+    id, kind: 'custom', displayName: name, icon: '', color: '#5285e0',
+    description: '', allowedResourceTypes: [], sortOrder: 1, isHidden: false, version: 1,
+    parentId, createdAt: 't', updatedAt: 't',
+  }
+}
+
+function okGet(id: string): CategoryEnvelope<{ category: CategoryRecord; ancestors: CategoryRecord[] }> {
+  const grand = catRecord(GRAND_ID, '根合集', null)
+  const parent = catRecord(PARENT_ID, '父合集', GRAND_ID)
+  const leaf = catRecord(LEAF2_ID, '叶合集', PARENT_ID)
+  const map: Record<string, { category: CategoryRecord; ancestors: CategoryRecord[] }> = {
+    [GRAND_ID]: { category: grand, ancestors: [] },
+    [PARENT_ID]: { category: parent, ancestors: [grand] },
+    [LEAF2_ID]: { category: leaf, ancestors: [grand, parent] },
+  }
+  const entry = map[id]
+  if (!entry) return { ok: false, code: 'CATEGORY_NOT_FOUND' }
+  return { ok: true, data: entry }
+}
+
+function okHyd(id: string, cursor: string | null = null): CategoryEnvelope<CategoryMembersHydrateResult> {
+  const itemsByCat: Record<string, ReturnType<typeof gameRow>[]> = {
+    [GRAND_ID]: [gameRow('g-grand-1')],
+    [PARENT_ID]: [gameRow('g-parent-1')],
+    [LEAF2_ID]: [gameRow('g-leaf-1'), gameRow('g-leaf-2')],
+  }
+  const items = itemsByCat[id] ?? []
+  return { ok: true, data: { items, total: items.length, nextCursor: cursor, skippedOrphans: 0, limit: 200 } }
+}
+
+function makeSwitchApi() {
+  const api = {
+    categoryList: vi.fn(async () => ({ ok: true, data: { categories: [] } })),
+    categoryResourceCounts: vi.fn(async () => ({ ok: true, data: { counts: {} } })),
+    categoryGet: vi.fn<(input: { categoryId: string }) => Promise<CategoryEnvelope<{ category: CategoryRecord; ancestors: CategoryRecord[] }>>>(
+      async (input) => okGet(input.categoryId),
+    ),
+    categoryMembersHydrate: vi.fn<(input: CategoryMembersListInput) => Promise<CategoryEnvelope<CategoryMembersHydrateResult>>>(
+      async (input) => okHyd(input.categoryId),
+    ),
+    categoryMembersApply: vi.fn(async () => ({ ok: true, data: { addedCount: 0, duplicateCount: 0, removedCount: 0, missingCount: 0, byCategory: {} } })),
+    onCategoriesChanged: vi.fn<(cb: (payload: CategoriesChangedPayload) => void) => () => void>((cb) => {
+      broadcastHandler = cb
+      return () => { broadcastHandler = null }
+    }),
+  }
+  Object.assign(window, { electronAPI: api })
+  return api
+}
+
+function makeSwitchRouter(): Router {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', name: 'home', component: { template: '<div />' } },
+      { path: '/category-center', name: 'category-center', component: { template: '<div />' } },
+      { path: '/category/:categoryId', name: 'category-detail', component: CategoryResourceView, props: true },
+    ],
+  })
+}
+
+/** 以真实 <router-view> 挂载 CategoryResourceView（页面实例由路由复用，非手工改 props）。 */
+async function mountViaRouter(api = makeSwitchApi()) {
+  const router = makeSwitchRouter()
+  await router.push({ name: 'category-detail', params: { categoryId: LEAF2_ID } })
+  await router.isReady()
+  const w = mount({ template: '<router-view />' }, {
+    global: { plugins: [router], stubs: { MediaCard: MEDIACARD_STUB } },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { w, router, api }
+}
+
+function defer<T>() {
+  let resolveFn!: (value: T) => void
+  let rejectFn!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolveFn = res
+    rejectFn = rej
+  })
+  return { promise, resolve: resolveFn, reject: rejectFn }
+}
+
+function lastCallCategoryId(calls: ReadonlyArray<ReadonlyArray<{ categoryId?: string }>>): string | undefined {
+  const call = calls[calls.length - 1]
+  const input = call ? call[0] : undefined
+  return input ? input.categoryId : undefined
+}
+
+describe('ACCEPT-119 P1 返工｜真实 router-view 同路由参数切换（批 6）', () => {
+  it('点击直接父分类面包屑：URL 变父ID，categoryGet/hydrate 以父ID，标题/面包屑/成员同步，返回目标变祖父', async () => {
+    const api = makeSwitchApi()
+    const { w, router } = await mountViaRouter(api)
+    // 初始叶分类
+    expect(router.currentRoute.value.params.categoryId).toBe(LEAF2_ID)
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('叶合集')
+    expect(w.text()).toContain('游戏-g-leaf-1')
+
+    // 点击直接父分类面包屑 → 同名路由仅换参数
+    await w.find('[data-testid="breadcrumb-ancestor"][data-category-id="' + PARENT_ID + '"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.params.categoryId).toBe(PARENT_ID)
+    expect(lastCallCategoryId(api.categoryGet.mock.calls)).toBe(PARENT_ID)
+    expect(lastCallCategoryId(api.categoryMembersHydrate.mock.calls)).toBe(PARENT_ID)
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('父合集')
+    expect(w.text()).toContain('游戏-g-parent-1')
+    expect(w.text()).not.toContain('游戏-g-leaf-1')
+
+    // 返回目标变为父分类的父级（直接父=GRAND）
+    const backBtn = w.findAll('.category-btn').find((b) => b.text().includes('根合集'))
+    expect(backBtn.exists()).toBe(true)
+    await backBtn.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.params.categoryId).toBe(GRAND_ID)
+    expect(lastCallCategoryId(api.categoryGet.mock.calls)).toBe(GRAND_ID)
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('根合集')
+    expect(w.text()).toContain('游戏-g-grand-1')
+    w.unmount()
+  })
+
+  it('A 的晚到 categoryGet/hydrate 不覆盖已切换的 B；A→B→C 只提交当前 C', async () => {
+    const api = makeSwitchApi()
+    const aGet = defer<CategoryEnvelope<{ category: CategoryRecord; ancestors: CategoryRecord[] }>>()
+    const aHyd = defer<CategoryEnvelope<CategoryMembersHydrateResult>>()
+    api.categoryGet.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return aGet.promise
+      if (input.categoryId === PARENT_ID) return Promise.resolve(okGet(PARENT_ID))
+      return Promise.resolve(okGet(GRAND_ID))
+    })
+    api.categoryMembersHydrate.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return aHyd.promise
+      if (input.categoryId === PARENT_ID) return Promise.resolve(okHyd(PARENT_ID))
+      return Promise.resolve(okHyd(GRAND_ID))
+    })
+    const router = makeSwitchRouter()
+    await router.push({ name: 'category-detail', params: { categoryId: LEAF2_ID } })
+    await router.isReady()
+    const w = mount({ template: '<router-view />' }, { global: { plugins: [router], stubs: { MediaCard: MEDIACARD_STUB } }, attachTo: document.body })
+    await flushPromises()
+    // A 仍 pending：无内容提交（loading 态，不冒充 A 成员）
+    expect(w.findAll('.media-card-stub').length).toBe(0)
+
+    // A→B：B 立即完成
+    await router.push({ name: 'category-detail', params: { categoryId: PARENT_ID } })
+    await flushPromises()
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('父合集')
+    expect(w.text()).toContain('游戏-g-parent-1')
+
+    // A 晚到结果：零写入，页面保持 B
+    aGet.resolve(okGet(LEAF2_ID))
+    aHyd.resolve(okHyd(LEAF2_ID))
+    await flushPromises()
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('父合集')
+    expect(w.text()).toContain('游戏-g-parent-1')
+    expect(w.text()).not.toContain('游戏-g-leaf-1')
+    expect(lastCallCategoryId(api.categoryGet.mock.calls)).toBe(PARENT_ID)
+    expect(lastCallCategoryId(api.categoryMembersHydrate.mock.calls)).toBe(PARENT_ID)
+
+    // A→B→C：C 同步完成，B 也被覆盖晚到 → 只提交 C
+    const bGet = defer<CategoryEnvelope<{ category: CategoryRecord; ancestors: CategoryRecord[] }>>()
+    const bHyd = defer<CategoryEnvelope<CategoryMembersHydrateResult>>()
+    api.categoryGet.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return Promise.reject(new Error('stale'))
+      if (input.categoryId === PARENT_ID) return bGet.promise
+      return Promise.resolve(okGet(GRAND_ID))
+    })
+    api.categoryMembersHydrate.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return Promise.reject(new Error('stale'))
+      if (input.categoryId === PARENT_ID) return bHyd.promise
+      return Promise.resolve(okHyd(GRAND_ID))
+    })
+    await router.push({ name: 'category-detail', params: { categoryId: GRAND_ID } })
+    await flushPromises()
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('根合集')
+    // B 晚到：零写入
+    bGet.resolve(okGet(PARENT_ID))
+    bHyd.resolve(okHyd(PARENT_ID))
+    await flushPromises()
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('根合集')
+    expect(w.text()).toContain('游戏-g-grand-1')
+    expect(w.text()).not.toContain('游戏-g-parent-1')
+    expect(lastCallCategoryId(api.categoryGet.mock.calls)).toBe(GRAND_ID)
+    expect(lastCallCategoryId(api.categoryMembersHydrate.mock.calls)).toBe(GRAND_ID)
+    w.unmount()
+  })
+
+  it('卸载后 A 的晚到结果零写入，且广播订阅释放', async () => {
+    const api = makeSwitchApi()
+    const aGet = defer<CategoryEnvelope<{ category: CategoryRecord; ancestors: CategoryRecord[] }>>()
+    const aHyd = defer<CategoryEnvelope<CategoryMembersHydrateResult>>()
+    api.categoryGet.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return aGet.promise
+      return Promise.resolve(okGet(PARENT_ID))
+    })
+    api.categoryMembersHydrate.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return aHyd.promise
+      return Promise.resolve(okHyd(PARENT_ID))
+    })
+    const router = makeSwitchRouter()
+    await router.push({ name: 'category-detail', params: { categoryId: LEAF2_ID } })
+    await router.isReady()
+    const w = mount({ template: '<router-view />' }, { global: { plugins: [router], stubs: { MediaCard: MEDIACARD_STUB } }, attachTo: document.body })
+    await flushPromises()
+    // 订阅恰一次
+    expect(api.onCategoriesChanged).toHaveBeenCalledTimes(1)
+    w.unmount()
+    // 晚到 resolves 不应抛错/写入（静默丢弃）
+    aGet.resolve(okGet(LEAF2_ID))
+    aHyd.resolve(okHyd(LEAF2_ID))
+    await flushPromises()
+    // 卸载后订阅已释放（broadcastHandler 置空）
+    expect(broadcastHandler).toBeNull()
+  })
+
+  it('同路由多次切换：广播订阅仍为 1（不叠加）；卸载后完整释放', async () => {
+    const api = makeSwitchApi()
+    const { w, router } = await mountViaRouter(api)
+    expect(api.onCategoriesChanged).toHaveBeenCalledTimes(1)
+    await router.push({ name: 'category-detail', params: { categoryId: PARENT_ID } })
+    await flushPromises()
+    await router.push({ name: 'category-detail', params: { categoryId: GRAND_ID } })
+    await flushPromises()
+    expect(api.onCategoriesChanged).toHaveBeenCalledTimes(1) // 同实例始终只订阅一次
+    expect(w.find('[data-testid="breadcrumb-current"]').text()).toBe('根合集')
+    w.unmount()
+    expect(broadcastHandler).toBeNull()
+  })
+
+  it('状态重置：cursor/分页与右键菜单不跨分类泄漏，从第一页重新加载', async () => {
+    const api = makeSwitchApi()
+    // LEAF 首响应带 cursor（制造 hasMore），用于分页状态
+    api.categoryMembersHydrate.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return Promise.resolve(okHyd(LEAF2_ID, 'cursor-leaf'))
+      return Promise.resolve(okHyd(input.categoryId))
+    })
+    const { w, router } = await mountViaRouter(api)
+    expect(w.text()).toContain('加载更多')
+    // 打开右键菜单（旧分类目标）；MEDIACARD_STUB 声明 contextmenu emit →
+    // 以真实 MouseEvent（含 preventDefault）从组件实例发出，避免 .prevent 缺方法报错
+    const menuEvent = new MouseEvent('contextmenu', { clientX: 1, clientY: 1 })
+    w.findComponent(MEDIACARD_STUB).vm.$emit('contextmenu', menuEvent)
+    await flushPromises()
+    expect(w.find('.category-resource-context-menu').exists()).toBe(true)
+
+    await router.push({ name: 'category-detail', params: { categoryId: PARENT_ID } })
+    await flushPromises()
+    // 成员从第一页重新请求（无 cursor），不再显示旧分页/更多
+    const parentsCalls = api.categoryMembersHydrate.mock.calls.filter((c) => (c[0] as { categoryId: string }).categoryId === PARENT_ID)
+    expect(parentsCalls.length).toBeGreaterThan(0)
+    expect((parentsCalls[parentsCalls.length - 1][0] as { cursor?: string }).cursor).toBeUndefined()
+    expect(w.text()).not.toContain('加载更多')
+    // 右键目标已清空（菜单不再被 A 状态带出）
+    expect(w.find('.category-resource-context-menu').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('错误状态不跨分类泄漏；切换后从加载态重新进入', async () => {
+    const api = makeSwitchApi()
+    api.categoryMembersHydrate.mockImplementation((input) => {
+      if (input.categoryId === LEAF2_ID) return Promise.resolve({ ok: false, code: 'DATABASE_ERROR' })
+      return Promise.resolve(okHyd(input.categoryId))
+    })
+    const { w, router } = await mountViaRouter(api)
+    expect(w.text()).toContain('分类资源加载失败')
+
+    await router.push({ name: 'category-detail', params: { categoryId: PARENT_ID } })
+    await flushPromises()
+    expect(w.text()).not.toContain('分类资源加载失败') // A 的错误不泄漏到 B
+    expect(w.text()).toContain('游戏-g-parent-1')
+    w.unmount()
+  })
+
+  it('广播身份按当前分类：旧分类 delete/members 不影响；当前分类 members 重载、delete 退出', async () => {
+    const api = makeSwitchApi()
+    const { w, router } = await mountViaRouter(api)
+    // 先切到父分类
+    await router.push({ name: 'category-detail', params: { categoryId: PARENT_ID } })
+    await flushPromises()
+    const hydrateCallsBefore = api.categoryMembersHydrate.mock.calls.length
+
+    vi.useFakeTimers()
+    try {
+      // 旧分类（叶）delete：不退出
+      broadcastHandler!({ changeType: 'delete', categoryId: LEAF2_ID })
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('category-detail')
+      expect(router.currentRoute.value.params.categoryId).toBe(PARENT_ID)
+
+      // 旧分类（叶）members 单播：不重载
+      broadcastHandler!({ changeType: 'members', categoryId: LEAF2_ID })
+      await vi.advanceTimersByTimeAsync(350)
+      expect(api.categoryMembersHydrate.mock.calls.length).toBe(hydrateCallsBefore)
+
+      // 无 categoryId 的 members apply 广播：触发当前分类重载
+      broadcastHandler!({ changeType: 'members' })
+      await vi.advanceTimersByTimeAsync(350)
+      expect(api.categoryMembersHydrate.mock.calls.length).toBe(hydrateCallsBefore + 1)
+      expect(lastCallCategoryId(api.categoryMembersHydrate.mock.calls)).toBe(PARENT_ID)
+
+      // 当前分类 delete：正确退出并按返回语义回到其直接父（父分类详情）
+      broadcastHandler!({ changeType: 'delete', categoryId: PARENT_ID })
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('category-detail')
+      expect(router.currentRoute.value.params.categoryId).toBe(GRAND_ID)
+      expect(vi.mocked(notify.toast)).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+    w.unmount()
+  })
+})

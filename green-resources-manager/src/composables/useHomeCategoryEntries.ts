@@ -6,7 +6,9 @@
  *  - 分类资源数量来自 electronAPI.categoryResourceCounts()（一次调用拿全部计数，零 N+1）。
  *
  * 边界（§5.1.9 / 任务书）：
- *  1. 只过滤 isHidden === true 的隐藏分类；保留系统分类与自定义分类，不修改返回顺序。
+ *  1. 过滤 isHidden === true 的隐藏分类；Round 23C 批 6 起，自定义分类仅保留
+ *     parentId === null 的根级分类（root-only 投影，子分类经父级树/详情/深链到达）；
+ *     system 分类投影行为不变；不修改返回顺序。
  *  2. 零资源分类（count === 0）仍渲染可点击入口，绝不 disabled。
  *  3. 计数结果缺失（counts 接口失败 / 单个分类在 counts 中缺失 / 计数非有限非负）时
  *     使用稳定占位（count = null），绝不猜成 0。
@@ -109,9 +111,20 @@ export function buildCategoryEntry(record: CategoryRecord, count: number | null)
   }
 }
 
-/** isHidden === true 的过滤：只过滤隐藏，保留系统与自定义及原有顺序。 */
+/**
+ * 首页入口可见性过滤。
+ * - isHidden === true 过滤（隐藏语义不级联，只作用于自身）；
+ * - Round 23C 批 6｜root-only 投影收紧（v4 §7 行 9）：自定义分类仅保留
+ *   parentId === null 的合法可见根分类，子分类不再重复出现在首页入口
+ *   （仍可经父级树、分类详情与深链导航到达）；system 分类投影行为不变。
+ */
 export function filterVisibleCategories(records: CategoryRecord[]): CategoryRecord[] {
-  return records.filter((record) => record.isHidden !== true)
+  // 根判定用 (parentId ?? null) === null：缺失字段按根处理（同 overlay 口径），
+  // 仅非空 parentId（真实子分类）被排除。
+  return records.filter((record) =>
+    record.isHidden !== true &&
+    !(record.kind === 'custom' && (record.parentId ?? null) !== null)
+  )
 }
 
 /**

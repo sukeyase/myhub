@@ -33,7 +33,12 @@
     "clearSearchAria": "検索をクリア",
     "searchNoResult": "一致するカテゴリがありません",
     "searchNoResultHint": "現在の範囲または検索条件に一致するカテゴリがありません。フィルターをクリアすると全件を表示できます。",
-    "clearFilters": "フィルターをクリア"
+    "clearFilters": "フィルターをクリア",
+    "childChipsLabel": "直下のサブカテゴリ",
+    "childOverflowAria": "他 {count} 件のサブカテゴリ",
+    "expandAria": "{name} のサブカテゴリを展開",
+    "collapseAria": "{name} のサブカテゴリを折りたたむ",
+    "viewAll": "すべてのリソースを表示"
   },
   "card": {
     "edit": "編集",
@@ -135,7 +140,10 @@
     "loadError": "カテゴリリソースの読み込みに失敗しました。再試行してください",
     "retry": "再試行",
     "deletedNotice": "このカテゴリは別のウィンドウで削除されました",
-    "invalidId": "カテゴリが存在しないか、リンクが無効です"
+    "invalidId": "カテゴリが存在しないか、リンクが無効です",
+    "breadcrumbLabel": "カテゴリナビゲーション",
+    "breadcrumbCenter": "カテゴリセンター",
+    "backToParent": "{name} に戻る"
   },
   "contextMenu": {
     "manage": "カテゴリを管理",
