@@ -1022,7 +1022,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；最新已确认的 ACCEPT-114 备份记录提交为 `a091a1412d95fa5976f78ba795676ea0eae00189`，已推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；最新 ACCEPT-118 闭环实现提交为 `771f356d605a0055eba490929a7052fd68907173`，已显式推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -1830,3 +1830,10 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 状态：**通过。** 真实 `<select>` 已绑定响应式本地化 `ariaLabel`；新建、自定义编辑、system 禁用及四语言运行时切换最终 DOM 断言全部通过，ACCEPT-117 唯一阻断关闭，Round 23C 批 5 整体完成。
 - 独立验证：tsc 0；定向 6 files / 140 passed；标准全量 295 files / 6016 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过；数据库、Backups、pet-data、临时目录和 Git 防护符合。
 - 下一唯一任务：**第23阶段｜中央我的分类树化与详情页面包屑返回**。详细证据：`results/23-category-parent-selector-accessible-name-rework-codex-acceptance.md`。
+
+### 2026-08-26｜ACCEPT-118 通过后私人 GitHub 备份
+
+- 新建编辑分类父级选择、应用内确认替换、ACCEPT-117～118 返工验收闭环已提交为 `771f356d605a0055eba490929a7052fd68907173`，并显式推送到私人 `backup/main`；远端 main 已核对与该提交一致。
+- `backup` URL 保持 `https://github.com/sukeyase/resourcemanage.git`；其私人属性沿用此前 GitHub API 认证核验结果，本轮主机未安装 `gh`，未重新调用 API。推送通过现有凭据成功，未改变 remote。
+- 暂存集仅含本批 20 个预期代码、测试和文档文件；秘密模式与大文件扫描通过，无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或 `src/fun-ui`。
+- 推送仅用命令级 `-c http.proxy= -c https.proxy=` 绕过本机失效代理，未修改持久 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。

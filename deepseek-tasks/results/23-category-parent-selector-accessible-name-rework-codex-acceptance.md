@@ -42,3 +42,10 @@ ACCEPT-117 的唯一 P1 阻断已关闭。`ParentSelector.vue` 将调用方传�
 ## 5. 准入裁定
 
 ACCEPT-117 已由 ACCEPT-118 关闭。下一步只允许实施 Round 23C v4 批 6「第23阶段｜中央我的分类树化与详情页面包屑返回」；不得同时进入右栏代表资源懒加载、移动父级与拖拽、删除提升收口或整体 Electron 验收。
+
+## 6. 私人备份结果
+
+- 本批实现及 ACCEPT-117～118 验收闭环提交：`771f356d605a0055eba490929a7052fd68907173`。
+- 已显式推送到 `backup/main`，远端引用核对一致。
+- `backup` URL 为 `https://github.com/sukeyase/resourcemanage.git`；私人属性沿用此前已完成的 GitHub API 认证核验。本轮环境未安装 `gh`，因此没有伪称重新完成 API 可见性查询。
+- `origin.pushurl=DISABLED` 与 `push.default=nothing` 保持。
