@@ -80,7 +80,16 @@
     "cancel": "Cancel",
     "discardConfirm": "You have unsaved changes. Close anyway?",
     "conflictNotice": "This category was modified in another window; the version has been refreshed and your input kept — retry saving",
-    "typeConflictNotice": "Some members conflict with the new type restriction; remove incompatible members first"
+    "typeConflictNotice": "Some members conflict with the new type restriction; remove incompatible members first",
+    "discardTitle": "Discard unsaved changes?",
+    "parentLabel": "Parent category",
+    "parentRootOption": "No parent (top level)",
+    "parentOptionLevel": "Level {level}",
+    "parentDepthHintRoot": "Will be saved as a top-level category; {remaining} more level(s) can nest beneath it",
+    "parentDepthHint": "Will be saved at level {level}; {remaining} more level(s) can nest beneath it",
+    "parentDepthMax": "Maximum depth reached (up to 3 levels); nothing can nest beneath it",
+    "parentSystemLocked": "System categories always stay at the top level and cannot have a parent",
+    "parentDataInvalid": "Category hierarchy data looks damaged; parent selection is unavailable"
   },
   "delete": {
     "title": "Delete Category",
@@ -106,7 +115,8 @@
     "cancel": "Cancel",
     "resultAdded": "Added {added} ({dup} already in category)",
     "resultRemoved": "Removed {removed} ({missing} were not in category)",
-    "resultNoChange": "No membership changes needed"
+    "resultNoChange": "No membership changes needed",
+    "createRootHint": "Quick-created categories are saved at the top level; for full parent selection, go to the Category Center."
   },
   "detail": {
     "title": "Category Resources",

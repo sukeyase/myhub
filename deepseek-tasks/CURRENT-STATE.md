@@ -15,7 +15,7 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜分类范围标签运行时四语言响应修复已由 ACCEPT-116 独立重新验收通过；分类范围切换、名称搜索、搜索父路径与空状态批次整体完成。** 已挂载页面 zh-CN→en→ja 标签即时更新，scope/搜索值/过滤结果保持且零新增 IPC；最终标准全量 293 files / 5967 passed / 4 skipped / 0 failed。下一唯一任务为「第23阶段｜新建编辑分类父级选择与应用内确认替换」。
+- 当前状态：**第23阶段｜分类父级选择器可访问名称修复已由 ACCEPT-118 独立重新验收通过；ACCEPT-117 唯一阻断关闭，Round 23C 父级选择与应用内确认批次整体完成。** 真实 `<select>` 在新建、自定义编辑、system 禁用和运行时四语言切换下均具有准确可访问名称。下一唯一任务：**第23阶段｜中央我的分类树化与详情页面包屑返回**。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
 - **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
@@ -68,6 +68,42 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜分类父级选择器可访问名称修复 Codex 独立重新验收（2026-08-26，ACCEPT-118）：
+
+- 状态：**通过。** `ariaLabel` 已到达真实 `<select>`；新建、自定义编辑、system 禁用及同一挂载实例 zh-CN→en→ja→zh-TW 的最终 DOM 可访问名称均准确，ACCEPT-117 唯一阻断关闭，批 5 整体完成。
+- 独立验证：tsc 0；定向 6 files / 140 passed；标准全量 295 files / 6016 passed / 4 skipped / 0 failed；Build 1005 modules / 5.71s；Emoji、diff check 通过；无 JS 修改。
+- 安全：验收前 HEAD `baa12759ab405a586ee8ba1767beda9b1826ca90`；数据库严格匹配 `97BE...87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z`；主 Backups 670 / 65863680；pet-data 不存在；四类临时目录 0；Git 防护、fun-ui 既有状态与桌宠冻结区保持。
+- 下一唯一任务：**第23阶段｜中央我的分类树化与详情页面包屑返回**。详细证据：`results/23-category-parent-selector-accessible-name-rework-codex-acceptance.md`。
+
+第23阶段｜分类父级选择器可访问名称修复 实施（2026-08-26，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 仅关闭 ACCEPT-117 唯一阻断 P1；批 5 其余主体（候选过滤、深度公式、宽树、fail-closed、三码内联、两处 ConfirmService 替换、Picker 根级锁定）零改动。
+- 生产改动（唯一）：ParentSelector.vue 内部真实 `<select>` 增加 `:aria-label="ariaLabel || undefined"` 绑定——调用方传入的 t('categories.edit.parentLabel') 译文直达最终控件；空值时不渲染属性避免空名称；不用 id/for，多实例无重复 id 风险；disabled 不影响属性存在性。名称为运行时 vue-i18n 渲染期求值，随 setLanguage 即时更新。
+- 真实 DOM 回归测试（category-edit-dialog.spec.ts 新增「批5-R」describe，4 例；文件总数 36）：全部断言最终 `<select>.getAttribute('aria-label')` 与四语言 categories.json 的 edit.parentLabel 逐字相等——1) 新建状态准确非空；2) 自定义编辑状态存在且回显不受影响；3) system 分类 disabled 状态名称仍存在且准确；4) 同一挂载实例 zh-CN→en→ja→zh-TW 运行时切换逐一命中对应语言值并恢复原语言。测试数据驱动比对 locale JSON 值，不硬编码语言文案、不检查 props/源码字符串。返工有效性双向验证：临时移除绑定后 4 例全失败，恢复后全绿。
+- 门禁：npx tsc --noEmit --pretty false 0 diagnostics；定向 6 files / 140 passed / 0 failed（edit-dialog 36、tree-parents 15、picker 17、center-view 21、app-confirm-modal 3、card-menu 48）；npm run test:run --silent=passed-only **295 files / 6016 passed / 4 skipped / 0 failed**（+4 例，含墙钟敏感的 recommendation-performance 全过）；npm run build exit 0（6.16s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0；本轮仅改 .vue/.ts 测试与文档，node --check 不适用；新增行 0 处 any/@ts-ignore/@ts-nocheck/unknown as X。
+- 安全：HEAD baa12759ab405a586ee8ba1767beda9b1826ca90 未变化；origin.pushurl=DISABLED、push.default=nothing 保持；真实 database.db 开始与结束均为 97BE8CB3…87EF7 / 450560 bytes / UTC 2026-08-25T20:28:11.5803442Z（测试未触碰真实 SaveData）；Backups 670 / 65863680；pet-data.json 不存在；grm-test/smoke/cdp/probe 均为 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-parent-selector-accessible-name-rework-report.md。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入中央分类树、右栏详情、移动父级菜单或拖拽。
+
+第23阶段｜新建编辑分类父级选择与应用内确认替换 Codex 独立验收（2026-08-26，ACCEPT-117）：
+
+- 状态：**不通过。** 父级候选/深度/宽树/损坏数据、三码内联、Picker 根级锁定及两处 ConfirmService 主体通过；唯一阻断是 `ParentSelector.vue` 接收 `ariaLabel` prop 却未绑定内部 `<select>`，字段标题又没有语义关联，真实挂载控件的 `aria-label` 为 `undefined`。
+- 独立验证：tsc 0；定向 21 files / 364 passed；标准全量 295 files / 6012 passed / 4 skipped / 0 failed；Build 1005 modules / 5.50s；Emoji 与 diff check 通过；无 JS 修改。
+- 安全：HEAD `baa12759ab405a586ee8ba1767beda9b1826ca90`；数据库严格匹配 `97BE...87EF7 / 450560 / 2026-08-25T20:28:11.5803442Z`；Backups 670 / 65863680；pet-data 不存在；四类临时目录 0；Git 防护、fun-ui 既有状态与桌宠冻结区保持。
+- 因不通过未 commit、未 push。下一唯一任务：**第23阶段｜分类父级选择器可访问名称修复**。详细证据：`results/23-category-parent-selector-app-confirm-codex-acceptance.md`。
+
+第23阶段｜新建编辑分类父级选择与应用内确认替换 实施（2026-08-26，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 依据 v4 设计 §15 批 5 白名单实施；未进入批 6～批 10（中央树、右栏详情、移动父级菜单、拖拽、删除提升提示均未触碰），既有七类能力不减。
+- 生产改动：src/utils/categoryTree.ts 追加批 5 纯函数集——CATEGORY_MAX_DEPTH=3 导出、measureSubtreeHeight（BFS 队列项 nodeId+relativeDepth、visited 判环、唯一节点数=去重总数安全上界、高度取最大路径）、eligibleParentsOf（排除自身/全部后代/system/孤儿链/自指/祖先环/超深目标，输出 parentPath+levelAfterMove+remainingDepth，顺序沿用权威列表）；新增 src/components/category/center/ParentSelector.vue（根级+合法候选下拉、同名父路径消歧、剩余深度提示、损坏 fail-closed 警示禁用）；CategoryEditDialog 新增 categories/lockParentToRoot props 与 form.parentId（回显/脏检测/提交显式 null）、层级三码 CATEGORY_INVALID_PARENT/CATEGORY_PARENT_CYCLE/CATEGORY_PARENT_DEPTH_EXCEEDED 内联 parentError（保持打开、输入保留、submitting 复位、无乐观插入），放弃脏编辑改走 ConfirmService；CategoryCenterView.resetSystem 改走 ConfirmService（取消零写 IPC、进行中防叠加、卸载晚到结果丢弃）；CategoryPickerDialog 快捷创建 lockParentToRoot 锁定根级并显式提交 parentId:null，新增「完整父级选择请前往分类中心」提示。四语言 categories.json 各增 10 键（159 键键树一致）。ConfirmService/GlobalDialogHost/FunConfirmDialog 本体零修改；repository/IPC/preload/electron 零修改。
+- 深度公式证据：三层子树挂任何非根目标均拒（1+3>3）仅剩根级（0+3 合法）；两层子树按 subtreeHeight 区分 depth1（放行）/depth2（拒绝）目标；33 个直接叶子宽父真实构造后 ownSubtreeHeight=2、独立根仍为合法候选、33 叶全因“是后代”排除；100 叶纯函数同证；自指/他环/孤儿链逐个排除；当前节点在环内时整体 fail-closed 不挂起；输入数组零修改、结果顺序确定。renderer 仅提示过滤，repository 门禁不变（批 1 forgedRendererRequestStillUsesRepositoryTraversal 持续绿）。
+- 应用内确认证据：round23-category-app-confirm-modal.spec 以未 mock 的 ConfirmService + 真实 FunConfirmDialog 驱动两条链路——Escape 取消（模态关闭、对话框保持/reset 零调用）、初始焦点落在「确定」按钮（defaultCancel=false → 原生 Enter 即确认契约；happy-dom 不合成按钮 Enter 点击故以点击焦点元素等价驱动，测试注释如实说明）、确认后才执行原动作。rg 全 src 仅 ConfirmService.ts:43 保留服务自带回退 window.confirm，两个目标调用点零残留。
+- 测试：category-edit-dialog.spec 扩至 32 例（候选资格/深度公式/宽树 33 叶/损坏降级/同名消歧/三码内联/ConfirmService 语义含防叠加与卸载晚到）；category-center-view.spec 21 例（恢复默认改 ConfirmService、原生 confirm 零调用、防叠加、卸载晚到）；round23-category-card-menu.spec 48 例全保留（reset 用例改 mock 表达）；category-picker-dialog.spec 17 例（快捷创建 parentId:null 显式提交、无父级选择器、四语言文案渲染、既有 apply/conflict 行为）；新增 category-tree-parents.spec 15 例纯函数；新增 round23-category-app-confirm-modal.spec 3 例真实确认链。fix1-category-create-chain、round23-category-scope-search 18 例、category-i18n-contract、category-repository 层级宽树、category-ipc 及周边 20 余个分类 spec 全绿。
+- 门禁：npx tsc --noEmit --pretty false 0 diagnostics；npm run test:run --silent=passed-only **295 files / 6011 passed / 4 skipped / 1 failed**（净增 49 例；唯一失败为 recommendation-performance PERF-12 墙钟抖动 3247ms vs 3000ms，桌面活跃负载期运行，隔离复跑 **14/14 通过**，属既有豁免口径）；npm run build exit 0（6.37s）；node scripts/check-ui-emoji.js exit 0；git diff --check exit 0（曾报 picker spec EOF 空行，修正后复查干净且该文件复跑 17/17 绿）；本轮零 .js 新增或修改，node --check 不适用；git diff 新增 924 行扫描 0 处 any/@ts-ignore/@ts-nocheck/unknown as X。
+- 安全：HEAD baa12759ab405a586ee8ba1767beda9b1826ca90 前后一致；origin.pushurl=DISABLED、push.default=nothing 保持；真实 database.db 开始与结束均为 97BE8CB3…87EF7 / 450560 bytes / UTC 2026-08-25T20:28:11.5803442Z（严格匹配权威基线，测试只用 mock electronAPI 或内存库）；Backups 670 / 65863680；pet-data.json 不存在；grm-test/smoke/cdp/probe 均为 0；src/fun-ui 用户既有脏子模块原样；桌宠冻结区零改动；未 commit/push/publish/GitHub 操作、未 reset/checkout/restore/clean/stash、未安装依赖。
+- 详细证据：results/23-category-parent-selector-app-confirm-report.md。
+- 下一唯一动作：等待 Codex 独立验收批 5；通过前不得进入批 6（中央我的分类树化与详情页面包屑）。
 
 第23阶段｜分类范围标签运行时四语言响应修复 Codex 独立重新验收（2026-08-26，ACCEPT-116）：
 
@@ -997,7 +1033,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围、名称搜索、父路径与空状态批次已由 ACCEPT-116 完成。下一唯一任务为「第23阶段｜新建编辑分类父级选择与应用内确认替换」；不得提前进入中央分类树、右栏详情、移动菜单或拖拽。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围、名称搜索、父路径与空状态批次已由 ACCEPT-116 完成；新建编辑分类父级选择与应用内确认替换批次已由 ACCEPT-118 完成。下一唯一任务为「第23阶段｜中央我的分类树化与详情页面包屑返回」；不得同时进入右栏代表资源、移动拖拽、删除提升或整体验收。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -1009,7 +1045,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 范围搜索批已由 ACCEPT-116 完成 | 下一步实施新建编辑分类父级选择与应用内确认替换 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B 完成；Round 23C 父级选择与应用内确认批次已由 ACCEPT-118 完成 | 中央我的分类树化与详情页面包屑返回 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1782,3 +1818,15 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - GitHub API 认证验证 `sukeyase/resourcemanage` 的 `visibility=private`、`private=true`、默认分支 `main`。
 - 暂存集仅含 17 个预期代码、测试和文档文件；秘密模式与大文件扫描通过，无 SaveData、Backups、database.db、pet-data.json、环境文件、私钥、令牌或 `src/fun-ui`。
 - 推送使用单次命令级空代理覆盖，未修改持久 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。
+
+### 2026-08-26｜新建编辑分类父级选择与应用内确认替换 Codex 独立验收（ACCEPT-117）
+
+- 状态：**不通过。** 主体生产行为和常规门禁通过，唯一阻断为 `ParentSelector` 的 `ariaLabel` 未绑定到真实 `<select>`，且外层普通标题没有建立替代语义关系；独立真实挂载探针得到 `aria-label=undefined`。
+- 独立验证：tsc 0；定向 21 files / 364 passed；标准全量 295 files / 6012 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过；数据库、Backups、pet-data、临时目录和 Git 防护符合。
+- 因不通过未 commit、未 push。下一唯一任务：**第23阶段｜分类父级选择器可访问名称修复**。详细证据：`results/23-category-parent-selector-app-confirm-codex-acceptance.md`。
+
+### 2026-08-26｜分类父级选择器可访问名称修复 Codex 独立重新验收（ACCEPT-118）
+
+- 状态：**通过。** 真实 `<select>` 已绑定响应式本地化 `ariaLabel`；新建、自定义编辑、system 禁用及四语言运行时切换最终 DOM 断言全部通过，ACCEPT-117 唯一阻断关闭，Round 23C 批 5 整体完成。
+- 独立验证：tsc 0；定向 6 files / 140 passed；标准全量 295 files / 6016 passed / 4 skipped / 0 failed；Build、Emoji、diff check 通过；数据库、Backups、pet-data、临时目录和 Git 防护符合。
+- 下一唯一任务：**第23阶段｜中央我的分类树化与详情页面包屑返回**。详细证据：`results/23-category-parent-selector-accessible-name-rework-codex-acceptance.md`。

@@ -80,7 +80,16 @@
     "cancel": "取消",
     "discardConfirm": "有未保存的修改，确定关闭吗？",
     "conflictNotice": "该分类已被其他窗口修改，已刷新版本，你的输入已保留，可直接重试保存",
-    "typeConflictNotice": "分类中存在与新类型限制冲突的成员，请先移出不兼容成员后再修改"
+    "typeConflictNotice": "分类中存在与新类型限制冲突的成员，请先移出不兼容成员后再修改",
+    "discardTitle": "放弃未保存的修改？",
+    "parentLabel": "父级分类",
+    "parentRootOption": "根分类（无父级）",
+    "parentOptionLevel": "第 {level} 层",
+    "parentDepthHintRoot": "保存后为顶级分类，其下还可嵌套 {remaining} 级",
+    "parentDepthHint": "保存后位于第 {level} 层，其下还可嵌套 {remaining} 级",
+    "parentDepthMax": "已达最大层级（最多 3 级），不能再向下嵌套",
+    "parentSystemLocked": "系统分类固定为顶级分类，不能设置父级",
+    "parentDataInvalid": "分类层级数据异常，父级选择暂不可用"
   },
   "delete": {
     "title": "删除分类",
@@ -106,7 +115,8 @@
     "cancel": "取消",
     "resultAdded": "加入 {added} 项（{dup} 项已在分类中）",
     "resultRemoved": "移出 {removed} 项（{missing} 项本就不在分类中）",
-    "resultNoChange": "没有需要变更的分类关系"
+    "resultNoChange": "没有需要变更的分类关系",
+    "createRootHint": "快捷创建的分类将保存在根级；完整父级选择请前往分类中心。"
   },
   "detail": {
     "title": "分类资源",

@@ -186,6 +186,7 @@
       :visible="editDialog.visible"
       :mode="editDialog.mode"
       :category="editDialog.category"
+      :categories="categories"
       @close="editDialog.visible = false"
       @saved="handleSaved"
       @conflict="handleDialogConflict"
@@ -219,6 +220,7 @@ import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 import { buildCategoryLocation } from '../utils/categoryRoute'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
 import notify from '../utils/NotificationService.ts'
+import confirmService from '../utils/ConfirmService'
 import { buildCategoryNodeIndex, categoryParentPath } from '../utils/categoryTree'
 import type { CategoryRecord } from '../types/category'
 import type { CategoryMenuAction } from '../components/category/center/categoryMenu'
@@ -512,12 +514,31 @@ export default defineComponent({
       }
     }
 
+    /**
+     * 批 5：恢复默认确认改走 ConfirmService 应用内模态（GlobalDialogHost 注入的真实应用内确认）。
+     * - 确认后才调用既有 resetSystemCategory 封装；取消 → 零写 IPC；
+     * - 进行中不叠加第二个确认框；卸载后晚到的确认结果不执行陈旧动作。
+     */
+    let resetConfirmInFlight = false
+    let viewDisposed = false
     async function resetSystem(cat: CategoryRecord): Promise<void> {
-      if (!window.confirm(t('categories.card.resetConfirm', { name: cat.displayName }))) return
-      const result = await store.resetSystemCategory({ categoryId: cat.id, expectedVersion: cat.version })
-      if (!result.ok) {
-        if (result.code === 'VERSION_CONFLICT') conflictToast()
-        else failToast(result.code)
+      if (resetConfirmInFlight) return
+      resetConfirmInFlight = true
+      try {
+        const confirmed = await confirmService.confirm(
+          t('categories.card.resetConfirm', { name: cat.displayName }),
+          t('categories.card.reset'),
+          false,
+        )
+        if (viewDisposed) return
+        if (!confirmed) return
+        const result = await store.resetSystemCategory({ categoryId: cat.id, expectedVersion: cat.version })
+        if (!result.ok) {
+          if (result.code === 'VERSION_CONFLICT') conflictToast()
+          else failToast(result.code)
+        }
+      } finally {
+        resetConfirmInFlight = false
       }
     }
 
@@ -526,12 +547,15 @@ export default defineComponent({
       store.load()
     })
     onBeforeUnmount(() => {
+      viewDisposed = true // 卸载后晚到确认结果一律丢弃（不执行陈旧 reset）
       store.dispose()
     })
 
     return {
       t,
       store,
+      // 批 5：父级选择候选来源（对话框只读消费；Ref 顶层返回 → 模板自动解包）
+      categories: store.categories,
       workspacePanels,
       counts: store.counts,
       countOf: store.countOf,

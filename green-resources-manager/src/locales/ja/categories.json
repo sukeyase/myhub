@@ -80,7 +80,16 @@
     "cancel": "キャンセル",
     "discardConfirm": "未保存の変更があります。閉じますか？",
     "conflictNotice": "このカテゴリは別のウィンドウで変更されました。バージョンを更新し入力は保持しています。再度保存してください",
-    "typeConflictNotice": "新しいタイプ制限と競合するメンバーがあります。先に互換性のないメンバーを外してください"
+    "typeConflictNotice": "新しいタイプ制限と競合するメンバーがあります。先に互換性のないメンバーを外してください",
+    "discardTitle": "未保存の変更を破棄しますか？",
+    "parentLabel": "親カテゴリ",
+    "parentRootOption": "ルート（親なし）",
+    "parentOptionLevel": "レベル{level}",
+    "parentDepthHintRoot": "保存すると最上位カテゴリになり、さらに {remaining} 段までネストできます",
+    "parentDepthHint": "保存するとレベル {level} になり、さらに {remaining} 段までネストできます",
+    "parentDepthMax": "最大階層（最大 3 段）に達しているため、それ以上ネストできません",
+    "parentSystemLocked": "システムカテゴリは常に最上位に固定され、親を設定できません",
+    "parentDataInvalid": "カテゴリ階層データが異常のため、親の選択は利用できません"
   },
   "delete": {
     "title": "カテゴリを削除",
@@ -106,7 +115,8 @@
     "cancel": "キャンセル",
     "resultAdded": "{added} 件を追加（{dup} 件は既に所属）",
     "resultRemoved": "{removed} 件を削除（{missing} 件は元々未所属）",
-    "resultNoChange": "変更が必要なカテゴリ関係はありません"
+    "resultNoChange": "変更が必要なカテゴリ関係はありません",
+    "createRootHint": "クイック作成したカテゴリはルートに保存されます。親カテゴリの詳細な選択はカテゴリセンターで行えます。"
   },
   "detail": {
     "title": "カテゴリのリソース",

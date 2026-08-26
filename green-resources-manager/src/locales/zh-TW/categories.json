@@ -80,7 +80,16 @@
     "cancel": "取消",
     "discardConfirm": "有未儲存的修改，確定關閉嗎？",
     "conflictNotice": "該分類已被其他視窗修改，已重新整理版本，你的輸入已保留，可直接重試儲存",
-    "typeConflictNotice": "分類中存在與新類型限制衝突的成員，請先移出不相容成員後再修改"
+    "typeConflictNotice": "分類中存在與新類型限制衝突的成員，請先移出不相容成員後再修改",
+    "discardTitle": "放棄未儲存的修改？",
+    "parentLabel": "父級分類",
+    "parentRootOption": "根分類（無父級）",
+    "parentOptionLevel": "第 {level} 層",
+    "parentDepthHintRoot": "儲存後為頂級分類，其下還可嵌套 {remaining} 級",
+    "parentDepthHint": "儲存後位於第 {level} 層，其下還可嵌套 {remaining} 級",
+    "parentDepthMax": "已達最大層級（最多 3 級），不能再向下嵌套",
+    "parentSystemLocked": "系統分類固定為頂級分類，不能設定父級",
+    "parentDataInvalid": "分類層級資料異常，父級選擇暫不可用"
   },
   "delete": {
     "title": "刪除分類",
@@ -106,7 +115,8 @@
     "cancel": "取消",
     "resultAdded": "加入 {added} 項（{dup} 項已在分類中）",
     "resultRemoved": "移出 {removed} 項（{missing} 項本就不在分類中）",
-    "resultNoChange": "沒有需要變更的分類關係"
+    "resultNoChange": "沒有需要變更的分類關係",
+    "createRootHint": "快捷建立的分類將保存在根級；完整父級選擇請前往分類中心。"
   },
   "detail": {
     "title": "分類資源",

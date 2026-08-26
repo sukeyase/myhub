@@ -53,6 +53,13 @@ function makeApi() {
     ),
     categoryMembersAdd: vi.fn<(input: unknown) => Promise<unknown>>(async () => undefined),
     categoryMembersRemove: vi.fn<(input: unknown) => Promise<unknown>>(async () => undefined),
+    // 批 5：内嵌快捷创建走 CategoryEditDialog 提交链（锁定根级）
+    categoryCreate: vi.fn<(input: Record<string, unknown>) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
+      async (input) => ({ ok: true, data: { category: cat('custom-9999', String(input.displayName ?? '')) } })
+    ),
+    categoryGet: vi.fn<(input: { categoryId: string }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
+      async () => ({ ok: true, data: { category: cat(C1, '合集甲') } })
+    ),
   }
   ;(window as any).electronAPI = api
   return api
@@ -280,6 +287,106 @@ describe('CategoryPickerDialog 初始 visible=true 与重开（修复轮） (T-V
     ;(w.vm as any).handleEmbeddedConflict()
     await flushPromises()
     expect(api.categoryList).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+})
+
+
+// ---------------------------------------------------------------------------
+// 批5｜快捷创建保持根级（显式 parentId:null；完整父级选择前往分类中心）
+// ---------------------------------------------------------------------------
+
+import { setLanguage as setPickerLanguage, getCurrentLanguage } from '../locales'
+import zhCN from '../locales/zh-CN/categories.json'
+import zhTW from '../locales/zh-TW/categories.json'
+import en from '../locales/en/categories.json'
+import ja from '../locales/ja/categories.json'
+
+describe('CategoryPickerDialog 批5｜快捷创建根级契约', () => {
+  it('内嵌新建对话框不出现完整父级选择器（lockParentToRoot 隐藏字段）', async () => {
+    makeApi()
+    const w = await mountPicker({ mode: 'batchAdd', members: [{ resourceType: 'game', resourceId: 'g-1' }] })
+    await w.find('.category-picker-create').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-dialog')
+    expect(dialog.exists()).toBe(true)
+    expect(w.find('[data-testid="parent-selector"]').exists()).toBe(false)
+    expect(w.find('[data-testid="category-edit-parent-field"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('快捷创建显式提交 parentId:null（非 undefined），保存成功后自动勾选并关闭', async () => {
+    const api = makeApi()
+    const w = await mountPicker({ mode: 'batchAdd', members: [{ resourceType: 'game', resourceId: 'g-1' }] })
+    await w.find('.category-picker-create').trigger('click')
+    await flushPromises()
+    // 内嵌 CategoryEditDialog（区别于外层 .category-picker-dialog 根）
+    const dialog = w.findAll('.category-dialog')
+      .find((d) => !d.classes().includes('category-picker-dialog'))!
+    expect(dialog.exists()).toBe(true)
+    await dialog.find('input[type="text"]').setValue('快捷新分类')
+    await dialog.find('.category-btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(api.categoryCreate).toHaveBeenCalledTimes(1)
+    const payload = api.categoryCreate.mock.calls[0][0]
+    expect('parentId' in payload).toBe(true)
+    expect(payload.parentId).toBeNull() // 显式 null，绝不误传 undefined
+    // 既有快速创建行为保持：新分类加入列表并自动勾选
+    const created = w.findAll('input[type="checkbox"]')
+      .find((b) => (b.element as HTMLInputElement).value === 'custom-9999')!
+    expect(created).toBeTruthy()
+    expect((created.element as HTMLInputElement).checked).toBe(true)
+    w.unmount()
+  })
+
+  it('四语言均有「完整父级选择请前往分类中心」文案且真实渲染', async () => {
+    const original = getCurrentLanguage()
+    const localeFiles = [
+      ['zh-CN', zhCN], ['zh-TW', zhTW], ['en', en], ['ja', ja],
+    ] as const
+    try {
+      for (const [loc, file] of localeFiles) {
+        const hint = (file.picker as Record<string, string>).createRootHint
+        expect(hint, loc + ' 缺少 createRootHint').toBeTypeOf('string')
+        expect(hint.length, loc + ' 的 createRootHint 为空').toBeGreaterThan(0)
+        setPickerLanguage(loc)
+        const w = await mountPicker({ mode: 'batchAdd', members: [{ resourceType: 'game', resourceId: 'g-1' }] })
+        const rendered = w.find('[data-testid="picker-create-root-hint"]')
+        expect(rendered.exists()).toBe(true)
+        expect(rendered.text()).toBe(hint) // 渲染文本与语言文件一致（随语言切换）
+        w.unmount()
+      }
+    } finally {
+      setPickerLanguage(original)
+    }
+  })
+
+  it('既有选择行为保持：apply 原子报文与失败保留勾选可重试不回退', async () => {
+    const api = makeApi()
+    api.categoryMembersApply
+      .mockResolvedValueOnce({ ok: false, code: 'RESOURCE_TYPE_NOT_ALLOWED' })
+      .mockResolvedValueOnce({ ok: true, data: {
+        addedCount: 1, duplicateCount: 0, removedCount: 0, missingCount: 0, byCategory: {},
+      } })
+    const w = await mountPicker({ mode: 'batchAdd', members: [{ resourceType: 'game', resourceId: 'g-1' }] })
+    // 选择 → apply 失败：勾选保留（既有协议），随后重试成功
+    const boxes = w.findAll('input[type="checkbox"]')
+    await boxes.find((b) => (b.element as HTMLInputElement).value === C2)!.setValue(true)
+    await w.find('.category-btn-primary').trigger('click')
+    await flushPromises()
+    expect(api.categoryMembersApply).toHaveBeenCalledTimes(1)
+    expect(api.categoryMembersApply).toHaveBeenCalledWith({
+      members: [{ resourceType: 'game', resourceId: 'g-1' }],
+      addCategoryIds: [C2],
+      removeCategoryIds: [],
+    })
+    expect(w.emitted('applied')).toBeUndefined() // 未成功不关闭
+    expect((boxes.find((b) => (b.element as HTMLInputElement).value === C2)!.element as HTMLInputElement).checked).toBe(true)
+    await w.find('.category-btn-primary').trigger('click') // 重试
+    await flushPromises()
+    expect(api.categoryMembersApply).toHaveBeenCalledTimes(2)
+    expect(w.emitted('applied')).toHaveLength(1)
     w.unmount()
   })
 })

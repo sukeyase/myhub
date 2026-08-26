@@ -95,6 +95,20 @@
           <span v-if="descriptionError" class="category-field-error" role="alert">{{ descriptionError }}</span>
         </label>
 
+        <!-- 批 5｜父级选择：仅提示用途；system 禁用；快捷创建（lockParentToRoot）隐藏 -->
+        <div v-if="!lockParentToRoot" class="category-field" data-testid="category-edit-parent-field">
+          <span class="category-field-label">{{ t('categories.edit.parentLabel') }}</span>
+          <p v-if="isSystem" class="category-field-hint">{{ t('categories.edit.parentSystemLocked') }}</p>
+          <ParentSelector
+            v-model="form.parentId"
+            :categories="categories"
+            :category-id="isCreate ? null : category?.id ?? null"
+            :disabled="isSystem || submitting"
+            :aria-label="t('categories.edit.parentLabel')"
+          />
+          <span v-if="parentError" class="category-field-error" role="alert" data-testid="parent-error">{{ parentError }}</span>
+        </div>
+
         <fieldset class="category-field category-types-field">
           <legend class="category-field-label">{{ t('categories.edit.typesLabel') }}</legend>
           <p v-if="isSystem" class="category-field-hint">{{ t('categories.edit.typesSystemReadonly') }}</p>
@@ -130,10 +144,12 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, reactive, computed, watch, nextTick, type PropType } from 'vue'
+import { defineComponent, ref, reactive, computed, watch, nextTick, onBeforeUnmount, type PropType } from 'vue'
 import i18n from '../../locales'
 import AppIcon from '../common/AppIcon.vue'
+import ParentSelector from './center/ParentSelector.vue'
 import { resolveIconKey } from '../../utils/iconRegistry'
+import confirmService from '../../utils/ConfirmService'
 import type { CategoryRecord } from '../../types/category'
 
 const ALL_IDENTITIES = [
@@ -149,16 +165,30 @@ const DESCRIPTION_MAX = 500
 const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F]/
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/
 
+/** 层级三码：服务端拒绝时在父级字段内联呈现（批 5），不落入通用 serverError。 */
+const HIERARCHY_ERROR_CODES: ReadonlySet<string> = new Set([
+  'CATEGORY_INVALID_PARENT',
+  'CATEGORY_PARENT_CYCLE',
+  'CATEGORY_PARENT_DEPTH_EXCEEDED',
+])
+
 let dialogSeq = 0
 
 export default defineComponent({
   name: 'CategoryEditDialog',
-  components: { AppIcon },
+  components: { AppIcon, ParentSelector },
   props: {
     visible: { type: Boolean, default: false },
     /** 'create' | 'edit' */
     mode: { type: String, default: 'create' },
     category: { type: Object as PropType<CategoryRecord | null>, default: null },
+    /** 父级候选来源（renderer 已加载权威列表投影；本组件零 IPC）。 */
+    categories: { type: Array as PropType<CategoryRecord[]>, default: () => [] },
+    /**
+     * 快捷创建锁定根级（CategoryPickerDialog 内嵌新建专用）：
+     * 隐藏父级控件，提交恒为显式 parentId: null；完整父级选择走分类中心。
+     */
+    lockParentToRoot: { type: Boolean, default: false },
   },
   emits: ['close', 'saved', 'conflict'],
   setup(props, { emit }) {
@@ -173,6 +203,8 @@ export default defineComponent({
       color: '',
       description: '',
       allowedResourceTypes: [] as string[],
+      /** 选中的父分类 id；null = 根级（提交恒为显式 null，绝不误传 undefined）。 */
+      parentId: null as string | null,
     })
     const expectedVersion = ref(1)
     const submitting = ref(false)
@@ -180,6 +212,8 @@ export default defineComponent({
     const nameTakenError = ref(false)
     const conflictNotice = ref(false)
     const typeConflictNotice = ref(false)
+    /** 层级三码内联错误（CATEGORY_INVALID_PARENT / PARENT_CYCLE / PARENT_DEPTH_EXCEEDED）。 */
+    const parentError = ref('')
     let previousFocus: HTMLElement | null = null
 
     const isCreate = computed(() => props.mode === 'create')
@@ -219,12 +253,14 @@ export default defineComponent({
     const isDirty = computed(() => {
       if (isCreate.value) {
         return form.displayName !== '' || form.icon !== '' || form.color !== '' ||
-          form.description !== '' || form.allowedResourceTypes.length > 0
+          form.description !== '' || form.allowedResourceTypes.length > 0 ||
+          form.parentId !== null
       }
       const c = props.category
       if (!c) return false
       return form.displayName !== c.displayName || form.icon !== c.icon ||
         form.color !== c.color || form.description !== c.description ||
+        form.parentId !== (c.parentId ?? null) ||
         JSON.stringify([...form.allowedResourceTypes].sort()) !== JSON.stringify([...c.allowedResourceTypes].sort())
     })
 
@@ -233,12 +269,15 @@ export default defineComponent({
       nameTakenError.value = false
       conflictNotice.value = false
       typeConflictNotice.value = false
+      parentError.value = ''
       if (props.category) {
         form.displayName = props.category.displayName
         form.icon = props.category.icon
         form.color = props.category.color
         form.description = props.category.description
         form.allowedResourceTypes = [...props.category.allowedResourceTypes]
+        // 回显既有合法父级；system 恒为 null（控件禁用，提交不携带 parentId）。
+        form.parentId = props.category.parentId ?? null
         expectedVersion.value = props.category.version
       } else {
         form.displayName = ''
@@ -246,6 +285,7 @@ export default defineComponent({
         form.color = ''
         form.description = ''
         form.allowedResourceTypes = []
+        form.parentId = null // 新建默认根级（快捷创建也锁定此值）
         expectedVersion.value = 1
       }
     }
@@ -262,9 +302,35 @@ export default defineComponent({
       }
     }, { immediate: true })
 
-    function requestClose(): void {
-      if (isDirty.value && !window.confirm(t('categories.edit.discardConfirm'))) return
-      emit('close')
+    /**
+     * 批 5：放弃脏编辑确认改走 ConfirmService 应用内模态（GlobalDialogHost 注入）。
+     * - 无改动直接关闭；有改动先确认；
+     * - 取消 → 保持打开、零写 IPC；
+     * - 进行中不叠加第二个确认框；卸载后晚到的确认结果不执行陈旧动作。
+     */
+    let closeConfirmInFlight = false
+    let disposed = false
+    onBeforeUnmount(() => { disposed = true })
+
+    async function requestClose(): Promise<void> {
+      if (!isDirty.value) {
+        emit('close')
+        return
+      }
+      if (closeConfirmInFlight) return
+      closeConfirmInFlight = true
+      try {
+        const confirmed = await confirmService.confirm(
+          t('categories.edit.discardConfirm'),
+          t('categories.edit.discardTitle'),
+          false,
+        )
+        if (disposed) return
+        if (!confirmed) return
+        emit('close')
+      } finally {
+        closeConfirmInFlight = false
+      }
     }
 
     /** 焦点循环限制在对话框内 */
@@ -299,6 +365,7 @@ export default defineComponent({
       serverError.value = ''
       nameTakenError.value = false
       typeConflictNotice.value = false
+      parentError.value = ''
       const apiObj = (window as any).electronAPI
       try {
         let result: any
@@ -306,12 +373,14 @@ export default defineComponent({
           // Fix1：allowedResourceTypes 必须是 IPC 可结构化克隆的普通数组。
           // 直接传 Vue reactive 代理数组会让 ipcRenderer.invoke 抛
           // “An object could not be cloned” → 被 catch 折叠成 DATABASE_ERROR。
+          // 批 5：parentId 显式携带（null=根级），绝不误传 undefined。
           result = await apiObj.categoryCreate({
             displayName: form.displayName,
             icon: form.icon,
             color: form.color.trim(),
             description: form.description,
             allowedResourceTypes: Array.isArray(form.allowedResourceTypes) ? [...form.allowedResourceTypes] : [],
+            parentId: form.parentId ?? null,
           })
         } else {
           const updates: any = {
@@ -322,6 +391,8 @@ export default defineComponent({
           }
           if (!isSystem.value) {
             updates.allowedResourceTypes = Array.isArray(form.allowedResourceTypes) ? [...form.allowedResourceTypes] : []
+            // 批 5：自定义分类显式提交父级（null=移到根；system 协议不变、不携带该字段）。
+            updates.parentId = form.parentId ?? null
           }
           result = await apiObj.categoryUpdate({
             categoryId: props.category!.id,
@@ -348,6 +419,9 @@ export default defineComponent({
           emit('conflict')
         } else if (code === 'CATEGORY_MEMBERS_TYPE_CONFLICT') {
           typeConflictNotice.value = true
+        } else if (typeof code === 'string' && HIERARCHY_ERROR_CODES.has(code)) {
+          // 批 5：层级三码内联呈现——对话框保持打开、输入与父级选择保留、submitting 复位。
+          parentError.value = errorText(code)
         } else {
           serverError.value = errorText(code)
         }
@@ -364,6 +438,7 @@ export default defineComponent({
       t,
       titleId, dialogEl, nameInput,
       form, submitting, serverError, nameTakenError, conflictNotice, typeConflictNotice,
+      parentError,
       isCreate, isSystem,
       nameError, iconError, colorError, descriptionError, canSubmit,
       requestClose, trapFocus, submit,

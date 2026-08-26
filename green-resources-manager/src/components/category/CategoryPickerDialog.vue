@@ -30,6 +30,10 @@
         <button class="category-btn category-picker-create" @click="showCreateDialog = true">
           ＋ {{ t('categories.picker.create') }}
         </button>
+        <!-- 批 5：快捷创建保持根级；完整父级选择引导前往分类中心 -->
+        <p class="category-picker-create-hint" data-testid="picker-create-root-hint">
+          {{ t('categories.picker.createRootHint') }}
+        </p>
 
         <div v-if="loading" class="category-picker-state">{{ t('categories.center.loading') }}</div>
         <div v-else-if="customCategories.length === 0" class="category-picker-state">
@@ -67,11 +71,13 @@
       </div>
     </div>
 
-    <!-- 内嵌新建分类（创建成功后自动勾选） -->
+    <!-- 内嵌新建分类（快捷创建：锁定根级、显式 parentId:null；创建成功后自动勾选） -->
     <CategoryEditDialog
       :visible="showCreateDialog"
       mode="create"
       :category="null"
+      :categories="categories"
+      lock-parent-to-root
       @close="showCreateDialog = false"
       @saved="handleCreated"
       @conflict="handleEmbeddedConflict"
@@ -367,6 +373,7 @@ export default defineComponent({
 }
 .category-dialog-notice-error { background: rgba(239, 68, 68, 0.12); }
 .category-picker-create { align-self: flex-start; }
+.category-picker-create-hint { margin: 0; font-size: 12px; opacity: 0.7; }
 .category-picker-state { padding: 18px 0; text-align: center; opacity: 0.75; font-size: 13px; }
 .category-picker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .category-picker-option {

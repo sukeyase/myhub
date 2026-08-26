@@ -2,7 +2,7 @@
  * Phase 14 — T-V1: CategoryCenterView（真实组件 + 真实 useCategories composable；
  * 仅 mock window.electronAPI 与 NotificationService 边界）
  */
-import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { setLanguage } from '../locales'
@@ -18,7 +18,15 @@ import type {
 vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
 }))
+// 批 5：恢复默认确认改走 ConfirmService 应用内模态（GlobalDialogHost 注入）。
+// Escape/Enter/焦点的真实模态链路由 round23-category-app-confirm-modal.spec.ts 验证。
+vi.mock('../utils/ConfirmService', () => ({
+  default: { confirm: vi.fn(async () => true) },
+}))
+import confirmService from '../utils/ConfirmService'
 import notify from '../utils/NotificationService.ts'
+
+const confirmMock = vi.mocked(confirmService.confirm)
 import CategoryCenterView from '../pages/CategoryCenterView.vue'
 import { requireTeleportedMenu } from './helpers'
 
@@ -126,27 +134,25 @@ beforeAll(() => {
   setLanguage('zh-CN')
 })
 
-/** happy-dom 下 window.confirm 可能不存在：安全 stub + afterEach 恢复（不删除产品二次确认行为） */
-let restoreConfirm: (() => void) | null = null
-function stubConfirm(impl: (message?: string) => boolean) {
-  const prev = Object.getOwnPropertyDescriptor(window, 'confirm')
-  const fn = vi.fn(impl)
-  Object.defineProperty(window, 'confirm', { value: fn, configurable: true, writable: true })
-  restoreConfirm = () => {
-    if (prev) Object.defineProperty(window, 'confirm', prev)
-    else delete (window as any).confirm
-  }
-  return fn
-}
+beforeEach(() => {
+  // 默认应答 = 确认（既有用例语义不变）；取消语义用例内用 useConfirmResult(false) 覆盖
+  useConfirmResult(true)
+})
 
 afterEach(() => {
   delete (window as any).electronAPI
   broadcastHandler = null
-  if (restoreConfirm) { restoreConfirm(); restoreConfirm = null }
+  confirmMock.mockReset()
   vi.mocked(notify.toast).mockClear()
   vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
+
+/** 设定本轮 ConfirmService.confirm 的应答值。 */
+function useConfirmResult(value: boolean): void {
+  confirmMock.mockReset()
+  confirmMock.mockImplementation(async () => value)
+}
 
 describe('CategoryCenterView 渲染 (T-V1)', () => {
   it('系统/自定义分区、计数、颜色条、描述渲染正确', async () => {
@@ -256,23 +262,90 @@ describe('CategoryCenterView 写操作 (T-V1)', () => {
     w.unmount()
   })
 
-  it('恢复默认（菜单）：confirm 通过 → categoryResetSystem；取消 → 零调用', async () => {
-    const confirmSpy = stubConfirm(() => true)
+  it('恢复默认（菜单）改走 ConfirmService：确认 → 恰一次 categoryResetSystem；取消 → 零调用', async () => {
     const { w, api } = await mountView()
     let systemCard = await openCardMenu(w, '游戏')
     const resetBtn = systemCard.find('[data-action-id="reset"]')
     expect(resetBtn.text()).toBe('恢复默认')
     await resetBtn.trigger('click')
     await flushPromises()
+    // 确认后恰调用一次既有 resetSystem 封装（载荷协议不变）
+    expect(confirmMock).toHaveBeenCalledTimes(1)
+    expect(confirmMock.mock.calls[0][0]).toContain('恢复为默认值')
+    expect(api.categoryResetSystem).toHaveBeenCalledTimes(1)
     expect(api.categoryResetSystem).toHaveBeenCalledWith({ categoryId: 'games', expectedVersion: 1 })
 
-    confirmSpy.mockReturnValue(false)
+    useConfirmResult(false)
     api.categoryResetSystem.mockClear()
     systemCard = await openCardMenu(w, '游戏')
     await systemCard.find('[data-action-id="reset"]').trigger('click')
     await flushPromises()
+    // 取消：零写 IPC
+    expect(confirmMock).toHaveBeenCalledTimes(1)
     expect(api.categoryResetSystem).not.toHaveBeenCalled()
     w.unmount()
+  })
+
+  it('批5：整个恢复默认流程不直接调用 window.confirm', async () => {
+    const windowConfirmSpy = vi.fn(() => true)
+    const prev = Object.getOwnPropertyDescriptor(window, 'confirm')
+    Object.defineProperty(window, 'confirm', { value: windowConfirmSpy, configurable: true, writable: true })
+    try {
+      const { w, api } = await mountView()
+      const systemCard = await openCardMenu(w, '游戏')
+      await systemCard.find('[data-action-id="reset"]').trigger('click')
+      await flushPromises()
+      expect(api.categoryResetSystem).toHaveBeenCalledTimes(1) // 流程完成
+      expect(windowConfirmSpy).not.toHaveBeenCalled() // 原生 confirm 零调用
+      w.unmount()
+    } finally {
+      if (prev) Object.defineProperty(window, 'confirm', prev)
+      else (window as { confirm?: unknown }).confirm = undefined
+    }
+  })
+
+  it('批5：确认进行中重复触发不叠加多个确认请求；结束后可再次发起', async () => {
+    let resolveConfirm!: (v: boolean) => void
+    confirmMock.mockReset()
+    confirmMock.mockImplementation(() => new Promise<boolean>((res) => { resolveConfirm = res }))
+    const { w, api } = await mountView()
+    let systemCard = await openCardMenu(w, '游戏')
+    await systemCard.find('[data-action-id="reset"]').trigger('click')
+    await flushPromises()
+    expect(confirmMock).toHaveBeenCalledTimes(1)
+
+    // 确认挂起期间再次触发（重开菜单点恢复默认）
+    systemCard = await openCardMenu(w, '游戏')
+    await systemCard.find('[data-action-id="reset"]').trigger('click')
+    await flushPromises()
+    expect(confirmMock).toHaveBeenCalledTimes(1) // 不叠加第二个确认请求
+
+    resolveConfirm(false) // 取消
+    await flushPromises()
+    expect(api.categoryResetSystem).not.toHaveBeenCalled()
+
+    // 结束后可再次发起确认
+    systemCard = await openCardMenu(w, '游戏')
+    await systemCard.find('[data-action-id="reset"]').trigger('click')
+    await flushPromises()
+    expect(confirmMock).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('批5：组件卸载后晚到的确认结果不调用 reset', async () => {
+    let resolveConfirm!: (v: boolean) => void
+    confirmMock.mockReset()
+    confirmMock.mockImplementation(() => new Promise<boolean>((res) => { resolveConfirm = res }))
+    const { w, api } = await mountView()
+    const systemCard = await openCardMenu(w, '游戏')
+    await systemCard.find('[data-action-id="reset"]').trigger('click')
+    await flushPromises()
+    expect(api.categoryResetSystem).not.toHaveBeenCalled() // 仍在等待确认
+
+    w.unmount() // 先卸载组件
+    resolveConfirm(true) // 之后确认结果才到达
+    await flushPromises()
+    expect(api.categoryResetSystem).not.toHaveBeenCalled() // 陈旧结果被丢弃，零写 IPC
   })
 
   it('VERSION_CONFLICT（菜单隐藏）→ toast 提示 + 整表重载（v3 §3.4 协议）', async () => {

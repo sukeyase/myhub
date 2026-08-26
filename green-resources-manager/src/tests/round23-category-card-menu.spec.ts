@@ -59,6 +59,13 @@ import { findTeleportedMenu, requireTeleportedMenu, countActiveMenus, type Telep
 vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
 }))
+// 批 5：恢复默认确认改走 ConfirmService 应用内模态（原 window.confirm stub 移除）。
+vi.mock('../utils/ConfirmService', () => ({
+  default: { confirm: vi.fn(async () => true) },
+}))
+import confirmService from '../utils/ConfirmService'
+
+const confirmMock = vi.mocked(confirmService.confirm)
 
 const CUSTOM_ID = 'custom-1234567890-deadbeef'
 
@@ -207,18 +214,6 @@ function firePointerDown(el: Element): void {
   el.dispatchEvent(new Event('pointerdown', { bubbles: true }))
 }
 
-let restoreConfirm: (() => void) | null = null
-function stubConfirm(impl: (message?: string) => boolean) {
-  const prev = Object.getOwnPropertyDescriptor(window, 'confirm')
-  const fn = vi.fn(impl)
-  Object.defineProperty(window, 'confirm', { value: fn, configurable: true, writable: true })
-  restoreConfirm = () => {
-    if (prev) Object.defineProperty(window, 'confirm', prev)
-    else Reflect.deleteProperty(window, 'confirm')
-  }
-  return fn
-}
-
 beforeAll(() => {
   setLanguage('zh-CN')
 })
@@ -226,7 +221,8 @@ beforeAll(() => {
 afterEach(() => {
   Reflect.deleteProperty(window, 'electronAPI')
   broadcastHandler = null
-  if (restoreConfirm) { restoreConfirm(); restoreConfirm = null }
+  confirmMock.mockReset()
+  confirmMock.mockImplementation(async () => true)
   vi.restoreAllMocks()
   vi.useRealTimers()
   setViewport(DEFAULT_VIEWPORT_W, DEFAULT_VIEWPORT_H)
@@ -311,20 +307,22 @@ describe('权限矩阵 system（批 3）', () => {
     w.unmount()
   })
 
-  it('system 恢复默认：confirm 通过 → categoryResetSystem；取消 → 零调用', async () => {
-    const confirmSpy = stubConfirm(() => true)
+  it('system 恢复默认：ConfirmService 确认通过 → categoryResetSystem；取消 → 零调用（批5 应用内确认）', async () => {
     const { w, api } = await mountView()
     let { menu } = await openMenu(w, '游戏')
     await menu.find('[data-action-id="reset"]').trigger('click')
     await flushPromises()
+    expect(confirmMock).toHaveBeenCalledTimes(1)
+    expect(confirmMock.mock.calls[0][0]).toContain('恢复为默认值')
     expect(api.categoryResetSystem).toHaveBeenCalledWith({ categoryId: 'games', expectedVersion: 1 })
 
-    confirmSpy.mockReturnValue(false)
+    confirmMock.mockReset()
+    confirmMock.mockImplementation(async () => false)
     api.categoryResetSystem.mockClear()
     ;({ menu } = await openMenu(w, '游戏'))
     await menu.find('[data-action-id="reset"]').trigger('click')
     await flushPromises()
-    expect(api.categoryResetSystem).not.toHaveBeenCalled()
+    expect(api.categoryResetSystem).not.toHaveBeenCalled() // 取消 → 零写 IPC
     w.unmount()
   })
 })
