@@ -37,3 +37,9 @@
 ACCEPT-121 的响应性、选中后立即离页和 CURRENT-STATE 截断三项阻断均已用实际代码和真实挂载测试关闭；全量测试、构建与安全门禁同时达标。因此 ACCEPT-122 判定通过，Round 23C 右栏分类上下文批次完成。
 
 下一唯一任务：**第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚**。该任务不得同时夹带删除提升、Electron 整体验收、23D/23E、第24阶段或桌宠工作。
+
+## 5. 通过后私人备份
+
+- 本批实现、实施报告、ACCEPT-121～122 验收闭环及 CURRENT-STATE 收口已提交为 `52f23a606de69840308630e2530bb02f656fe0e5`，并显式推送到既有私人 `backup/main`；远端 `refs/heads/main` 已核对与该提交一致。
+- 暂存集为 19 个预期代码、测试和文档文件；禁止路径、敏感模式和超过 10MB 文件扫描均为 0，未包含 SaveData、Backups、database.db、pet-data.json、环境文件、凭据、令牌或 `src/fun-ui`。
+- 推送仅使用命令级 `-c http.proxy= -c https.proxy=`，未修改持久 Git 配置；`origin.pushurl=DISABLED`、`push.default=nothing` 保持。

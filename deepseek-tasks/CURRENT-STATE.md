@@ -77,6 +77,7 @@
 - 安全：验收期间 HEAD `5b5316238d85549b2f7398969a00c5be4ed4c9a1` 不变；origin.pushurl=DISABLED、push.default=nothing；真实数据库严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类系统临时项 0；fun-ui 既有脏状态和桌宠冻结区保持。
 - 非阻断记录：CategoryCard/MyCategoryTreeRow 顶部有旧交互措辞注释，但生产事件与真实 DOM 回归均为新契约，不影响本轮通过结论。
 - 详细证据：results/23-category-context-selection-reactivity-state-recovery-rework-codex-acceptance.md。
+- 通过后备份：实现、实施报告、ACCEPT-121～122 验收闭环及状态收口提交 `52f23a606de69840308630e2530bb02f656fe0e5` 已显式推送到私人 `backup/main`，远端 main 已核对一致；19 个暂存文件的禁止路径、秘密模式和大文件扫描均为 0，`src/fun-ui` 未进入提交。
 - 下一唯一任务：**第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚**。
 
 第23阶段｜分类右栏选中停留、摘要响应更新与交接文档恢复 实施（2026-08-27，等待 Codex 独立重新验收）：
@@ -1145,6 +1146,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - Codex 实测 tsc 0；定向 15 files / 358 passed；全量 297 files / 6094 passed / 4 skipped / 0 failed；Build、Emoji 与 diff check 通过。
 - 真实数据库、主 Backups、pet-data、四类临时项、Git 防护、fun-ui 既有脏状态和桌宠冻结区均满足安全门禁。
 - Round 23C 右栏分类上下文批次完成；下一唯一任务为「第23阶段｜移动父级交互与拖拽排序键盘替代及失败回滚」。
+- 通过后实现与验收闭环提交 `52f23a606de69840308630e2530bb02f656fe0e5` 已成功显式推送至既有私人 `backup/main`；远端 main 已核对一致，`origin.pushurl=DISABLED` 与 `push.default=nothing` 保持。
 
 ### 2026-08-26｜分类详情同路由切换重载与树语义修复复验通过
 
