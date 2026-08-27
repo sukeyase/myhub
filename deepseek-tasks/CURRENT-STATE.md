@@ -1189,7 +1189,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 
 - 当前是长期脏工作树。
 - 禁止 reset、checkout、restore、clean、stash 或覆盖用户修改。
-- Round 23C 批 8 实现与 ACCEPT-125 闭环提交：`1712d02c2788d0cf1a4ee25374f3aad370b781bc`，已显式推送到私人 `backup/main`；实时 HEAD 以 `git rev-parse HEAD` 为准。
+- Round 23C 批 9 删除提升与广播投影一致性实现、返工及 ACCEPT-126～128 验收闭环提交：`e3a14d6e880daa35b58a82421eccf72f4332a41e`，已显式推送到私人 `backup/main`；`src/fun-ui` 用户脏子模块未进入提交；实时 HEAD 以 `git rev-parse HEAD` 为准。
 - DeepSeek 当前实施轮禁止 commit 和 push。
 - 下一小阶段验收通过后，由 Codex 先安全建立或确认私人仓库，再创建备份提交并推送；若验收不通过或安全审计不通过则不得提交或上传。
 
@@ -1207,7 +1207,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首页资源选择状态与右栏开关接线尚未开始。
 - 任何时刻不得一次性同时重构 `App.vue` 与 `GenericResourceView.vue`。
 - 推荐性能测试存在已知机器计时抖动，必须保留原始结果并隔离复跑，不能直接掩盖失败。
-- 私人 GitHub 备份已建立并持续使用；Round 23C 批 8 实现与 ACCEPT-125 闭环提交 `1712d02c2788d0cf1a4ee25374f3aad370b781bc` 已显式推送到私人 `backup/main` 并核对远端一致。公开 origin 的 push 防护不得解除。
+- 私人 GitHub 备份已建立并持续使用；Round 23C 批 9 实现、返工与 ACCEPT-126～128 闭环提交 `e3a14d6e880daa35b58a82421eccf72f4332a41e` 已显式推送到私人 `backup/main`。公开 origin 的 push 防护不得解除。
 
 ---
 
@@ -1249,6 +1249,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - ACCEPT-128 判定通过：新增投影测试的设置存储夹具已统一收窄为 `Record<string, unknown>`，全文件禁止类型逃逸扫描 0 命中；生产代码与真实广播测试结构未回退。
 - 独立验证：tsc 0；核心 99 passed；关联 290 passed；标准全量 6215 passed / 4 skipped / 1 PERF-12 墙钟失败，性能隔离 11 passed / 3 strict wall-clock failed。用户确认游戏负载，本批零运行时代码变化，按既有墙钟豁免处理；Build、Emoji、diff-check 通过。
 - 数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 与桌宠冻结区均符合。
+- 通过后代码、测试、实施/验收报告及状态收口已提交为 `e3a14d6e880daa35b58a82421eccf72f4332a41e`，并显式推送到私人 `backup/main`；`src/fun-ui` 未进入提交。
 - Round 23C 批 9 完成；下一唯一任务为「第23阶段｜分类中心 Electron 真实验收响应式与层级整体收口」。详细证据：`results/23-category-broadcast-projection-test-settings-type-narrowing-codex-acceptance.md`。
 
 ### 2026-08-27｜分类删除回执与真实广播投影返工仍未通过
