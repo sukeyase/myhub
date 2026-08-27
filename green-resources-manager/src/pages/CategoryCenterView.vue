@@ -268,6 +268,7 @@
       :visible="deleteDialog.visible"
       :category="deleteDialog.category"
       :member-count="deleteDialog.category ? countOf(deleteDialog.category.id) : null"
+      :children-count="deleteDialog.category ? directChildrenCountOf(deleteDialog.category.id) : null"
       @close="deleteDialog.visible = false"
       @confirmed="handleDeleted"
       @conflict="handleDialogConflict"
@@ -318,7 +319,7 @@ import confirmService from '../utils/ConfirmService'
 import { buildCategoryNodeIndex, categoryParentPath } from '../utils/categoryTree'
 import type { ContextRepresentativeResource } from '../composables/useCategoryContextMembers'
 import { resolveDropPlan, type DropPlacement, type CategoryDropIntent } from '../components/category/center/reorderPlan'
-import type { CategoryRecord, CategoriesChangedPayload } from '../types/category'
+import type { CategoryRecord, CategoriesChangedPayload, CategoryDeleteResult } from '../types/category'
 import type { CategoryMenuAction } from '../components/category/center/categoryMenu'
 
 /**
@@ -636,6 +637,18 @@ export default defineComponent({
     }
 
     /**
+     * Round 23C 批 9｜删除确认所需的「直接子分类数量」。
+     * - 只统计 parentId === categoryId 的直接子分类，绝不统计全部后代（孙级及更深不计入）；
+     * - 来源为当前权威分类树（store.categories，权威 categoryList 结果）；
+     * - 分类全集尚未成功加载（status !== 'loaded'）时返回 null（未知），绝不把未知伪装成 0；
+     * - 真实 0 与正数照常返回，与资源成员数量（countOf，成员关系数）严格区分、互不混淆。
+     */
+    function directChildrenCountOf(categoryId: string): number | null {
+      if (store.status.value !== 'loaded') return null
+      return store.categories.value.filter((c) => c.parentId === categoryId).length
+    }
+
+    /**
      * 构建“更多”菜单动作（权限矩阵 v4 §11.2；批 3 不含“移动到其他父级”）。
      * - system：搜索/编辑/上移/下移/隐藏取消隐藏/恢复默认；无删除、无移动父级。
      * - custom：搜索/编辑/上移/下移/隐藏取消隐藏/删除；无恢复默认、无移动父级。
@@ -736,9 +749,19 @@ export default defineComponent({
       store.scheduleReload()
     }
 
-    function handleDeleted(data: { removedMembers: number }): void {
+    function handleDeleted(data: CategoryDeleteResult): void {
       deleteDialog.visible = false
-      notify.toast('success', t('categories.delete.title'), t('categories.delete.success', { count: data?.removedMembers ?? 0 }))
+      // ACCEPT-126 阻断一｜handleDeleted 只消费已经过对话框完整运行时守卫的真实回执：
+      // removedMembers 与 promotedChildren 均为服务端 categoryDelete 返回的有限非负整数，
+      // 禁止使用 ?? 0 / || 0 或其他默认值冒充服务端回执（promotedChildren 缺失时对话框本就不会成功）。
+      notify.toast(
+        'success',
+        t('categories.delete.title'),
+        t('categories.delete.success', {
+          count: data.removedMembers,
+          promoted: data.promotedChildren,
+        }),
+      )
     }
 
     /**
@@ -907,6 +930,7 @@ export default defineComponent({
       counts: store.counts,
       countOf: store.countOf,
       countLabel,
+      directChildrenCountOf,
       menuActions,
       status: store.status,
       loading: store.loading,

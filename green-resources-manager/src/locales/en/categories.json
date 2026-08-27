@@ -124,11 +124,14 @@
     "title": "Delete Category",
     "body": "Delete category “{name}”? {count} membership relations will be removed.",
     "bodyUnknown": "Delete category “{name}”? The membership count is currently unavailable. Deleting only removes membership relations and does not delete any resource records or files on disk.",
-    "note": "Deleting a category only removes membership relations; no resource records and no files on disk will be deleted.",
+    "childrenUnknown": "The number of direct subcategories is currently unavailable.",
+    "childrenZero": "This category has no direct subcategories to promote.",
+    "childrenPromote": "{count} direct subcategories will be promoted one level.",
+    "note": "Deleting a category only removes relations: no resource records and no files on disk are deleted. Its direct subcategories are promoted to the deleted category's original parent.",
     "acknowledge": "I understand: only relations are removed, no resources or files are deleted",
     "confirm": "Delete",
     "cancel": "Cancel",
-    "success": "Category deleted; {count} relations removed"
+    "success": "Category deleted; {count} relations removed, {promoted} subcategories promoted"
   },
   "picker": {
     "titleSingle": "Manage Categories",

@@ -15,7 +15,7 @@
 ## 1. 当前定位
 
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
-- 当前状态：**第23阶段｜分类移动会话权威响应完整性与身份校验修复已由 ACCEPT-125 独立重新验收通过，Round 23C 批 8 整体完成。** 下一唯一任务为“第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口”；批 10 Electron 整体验收、23D/23E、第 24 阶段或桌宠均未进入。
+- 当前状态：**第23阶段｜分类广播投影测试设置存储类型收窄已由 ACCEPT-128 独立重新验收通过，Round 23C 批 9 完成。** ACCEPT-127 唯一剩余的两处显式 `any` 已诚实收窄为 `Record<string, unknown>`，生产行为与真实广播投影覆盖未回退。下一唯一任务为“第23阶段｜分类中心 Electron 真实验收响应式与层级整体收口”；23D/23E、第 24 阶段或桌宠均未进入。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
 - **历史里程碑（承前）**：第23阶段｜批量导入元数据 Tag 确认与结果摘要已由 ACCEPT-103 独立验收通过，Round 23B 整体完成；入口统一、受信扫描、冲突与分组、原子提交、元数据与公共 Tag、独立最终确认及真实结果摘要均已闭环。
 - **第22阶段｜剩余状态域审计与第23阶段准入判定（PLAN-033）曾由 ACCEPT-034 验收不通过**：当时发现“卸载后富集任务继续修改旧 items 并调用整页 saveData”的 C 类阻断；该历史阻断现已由 PLAN-034 修复并经 ACCEPT-035 关闭。
@@ -68,6 +68,53 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜分类广播投影测试设置存储类型收窄（ACCEPT-128，2026-08-27，已通过）：
+
+- 状态：**已由 Codex 独立重新验收通过。** ACCEPT-127 唯一类型阻断关闭，Round 23C 批 9 完成；生产代码零新增变化，删除回执 fail-closed、父分类删除后详情元数据刷新和 App/Home/detail 真实广播投影覆盖均未回退。
+- 独立代码核对：`makeMemorySettingsStore()` 的 data、load 返回值、save 参数统一为 `Record<string, unknown>`；整份新增测试文件对 any / as any / unknown as / @ts-ignore / @ts-nocheck 扫描 0 命中。
+- 独立门禁：tsc 0；核心 4 files / 99 passed；分类关联 7 files / 290 passed；标准全量 299 files / 6215 passed / 4 skipped / 1 PERF-12 墙钟失败；性能隔离 11 passed / 3 strict wall-clock failed。用户确认运行游戏造成主机负载，本返工仅编译期类型声明、零运行时代码变化，按既有性能墙钟豁免处理且完整保留原始失败；Build 1018 modules / 12.09s；Emoji 与 diff-check 通过；无 JS 变化。
+- 安全：验收写档前 HEAD 与本地 backup/main 跟踪引用均为 3fe83dcf；database.db、主 Backups、pet-data、四类临时项、origin 推送防护、fun-ui 与桌宠冻结区均符合。
+- 详细证据：results/23-category-broadcast-projection-test-settings-type-narrowing-codex-acceptance.md。
+- 下一唯一任务：**第23阶段｜分类中心 Electron 真实验收响应式与层级整体收口**。
+
+第23阶段｜分类广播投影测试设置存储类型收窄（ACCEPT-127 唯一剩余阻断，2026-08-27，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-127 唯一剩余阻断（新增测试文件两处显式 any）。未进入批 10、23D/23E、第 24 阶段或桌宠；ACCEPT-126 的行为阻断与真实广播投影测试已保留未回退。
+- 实际修改（仅测试文件）：round23-category-projection-consistency.spec.ts 的 makeMemorySettingsStore() 设置存储夹具——data 与 save 参数由 `Record<string, any>` 收窄为 `Record<string, unknown>`，load 显式返回 `Record<string, unknown>`；函数上方注释改为不写禁止项字面量。未改任何生产代码（App / HomeView / CategoryResourceView / useCategoryMembers / 对话框 / 分类中心零改动），未改旧验收报告，未改 tsconfig / locales。
+- 类型选择原因：设置存储只要求「任意字符串键的普通对象」，用 `Record<string, unknown>` 是诚实的最小收窄，值类型不再被静默放宽为完整宽松类型，同时 JSON 深拷贝与 Object.assign 运行行为不变；更窄类型（number/string）不符合异构设置的真实结构；未引入 as any / unknown as X / @ts-ignore / @ts-nocheck。
+- 全文件扫描：整个新增测试文件逐行扫描 any / as any / unknown as / @ts-ignore / @ts-nocheck 五类字面量合计 **0 处**（含 App / HomeView / CategoryResourceView 真实挂载夹具与 settings store 等全部源码行）。
+- 门禁：tsc 0 diagnostics；定向 4 文件 **99 passed / 0 failed**（delete-confirm 46 / center-view 30 / resource-view 18 / projection 5）；分类关联回归 7 文件 **290 passed / 0 failed**；标准全量 npm run test:run --silent=passed-only（单独运行）**299 files / 6213 passed / 4 skipped / 3 failed**——3 条均为 recommendation-performance PERF-02（3437ms>3000）与 PERF-03（7438ms>6000）与 PERF-12（3694ms>3000）墙钟断言；本批仅类型收窄零运行时改动，用户确认正在运行游戏占据 CPU，隔离复跑 recommendation-performance.spec.ts 仍 **3 failed / 11 passed**，与 ACCEPT-127 结论「性能超时由用户运行游戏造成，非本轮阻断」一致；Build exit 0（12.67s，仅既有 Vite/Sass 警告）；Emoji 与 git diff --check exit 0；本轮无 .js 修改，node --check 不适用。
+- 保留项未回退：App / HomeView / CategoryResourceView 真实挂载广播投影测试、真实捕获并触发各消费者注册的 categories-changed 回调、分类删除回执逐字段 fail-closed 测试、当前分类自删除安全退出、父级/其他结构变化只刷新元数据不重复加载成员、generation / categoryId / 卸载 / 防抖门禁全部保留并通过。
+- 安全：HEAD 3fe83dcf21e893ef353c8af8ec45021d79cacf7a 前后一致；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项 0；src/fun-ui 既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-broadcast-projection-test-settings-type-narrowing-report.md（见下）。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 10、23D/23E、第 24 阶段或桌宠。
+第23阶段｜分类删除成功回执完整性与真实广播投影测试修复（ACCEPT-126 定向返工，2026-08-27，等待 Codex 独立重新验收）：
+
+- 状态：**已实施，等待 Codex 独立重新验收；不自行宣称通过。** 只关闭 ACCEPT-126 两项阻断（成功回执 fail-closed、提升子分类详情响应父分类 delete 广播）。未进入批 10、23D/23E、第 24 阶段或桌宠；ACCEPT-125 已通过的移动父级、拖拽、排序队列与权威响应守卫零改动。
+- 阻断一（回执 fail-closed）：CategoryDeleteConfirmDialog 新增 isRecord / isFiniteNonNegativeInt / isCategoryDeleteResult 运行时守卫——result.data 必须为非数组对象且 removedMembers / removedPending / promotedChildren 三字段全部存在并均为有限非负整数；data 缺失/null/数组、任一字段缺失、字符串/布尔/对象/数组、负数、小数、NaN、Infinity 一律不合法。畸形 ok:true 按 DATABASE_ERROR：保留对话框、显示稳定错误、不 emit confirmed/close/conflict、不显示成功 toast、不触发后续刷新或重复删除。categoryDelete 改用 window.electronAPI?.categoryDelete（去 (window as any)）。CategoryCenterView.handleDeleted 改用 data.removedMembers / data.promotedChildren（删除 ?? 0 / || 0 默认回退，绝不伪造 promotedChildren=0）。
+- 阻断二（详情结构广播刷新）：useCategoryMembers 保持单一 categories-changed 订阅，新增 metaRefreshToken（ref）+ scheduleMetaRefresh()（300ms 防抖递增）。handleBroadcast 路由：当前分类自身 delete → deleted=true 返回（安全退出，不刷新成不存在详情）；members 广播 → 只成员列表 scheduleReload 返回（绝不触发 categoryGet）；其他结构变化（create/update/reorder/reset 或非当前分类 delete——含父分类删除提升当前子分类）→ scheduleMetaRefresh()。CategoryResourceView 新增 watch(members.metaRefreshToken) → loadCategoryMeta()（带 isCustomCategoryIdShape 与 deleted 门禁）；元数据刷新沿用 loadCategoryMeta 既有 metaGeneration 代次 / props.categoryId / dispose 门禁，不重复加载成员、不创建新路由实例。父分类 delete → 真实 categoryGet({ categoryId: 当前子分类 }) → 更新 category/ancestors/面包屑/返回目标/新 version。
+- 投影测试重写为真实广播消费者（round23-category-projection-consistency.spec.ts）：删除旧「文档性锚点」与直接 loadRegistryCategories/home.load/mock categoryGet 自证写法。center=真实 useCategories.handleBroadcast（父消失、子以根级 parentId=null + version=6）；sidebar=真实挂载 App + 捕获实际注册的 onCategoriesChanged 回调 + 触发 delete 广播 + 推进 300ms 防抖 + 断言 w.vm.customCategoryNavItems 更新（父消失、子提升为根级）；home=真实挂载 HomeView + 实际回调 + delete 广播 → 父入口消失、子分类成根级入口，重复广播合并为一次保留式刷新；detail=真实挂载 CategoryResourceView + 父分类 delete 广播 → categoryGet 再次以当前子分类调用 + 旧父面包屑从 DOM 消失；当前分类自身 delete → 只退出一次、categoryGet 调用数不增加。
+- 回执测试：category-delete-confirm.spec 新增 22 例表驱动畸形响应 + 合法 {0,0,0} 成功 + 合法正整数成功；category-center-view.spec 新增批9-9（畸形成功回执无 success toast、对话框保持、显示 DATABASE_ERROR、categoryDelete 仅一次）；批9-4 保留「toast 使用服务端 promotedChildren 而非估算值」。
+- 门禁：tsc 0 diagnostics；定向 4 文件 **99 passed / 0 failed**（delete-confirm 46 / center-view 30 / resource-view 18 / projection 5）；分类关联回归 7 文件 **290 passed / 0 failed**；标准全量 npm run test:run --silent=passed-only **299 files / 6214 passed / 4 skipped / 2 failed**——两条均为 recommendation-performance PERF-03（6513ms>6000）与 PERF-12（3008ms>3000）墙钟抖动，按既有豁免口径隔离复跑 **14/14 通过**；Build exit 0（9.67s，仅既有 Vite/Sass 警告）；Emoji 与 git diff --check exit 0；本轮无 .js 修改，node --check 不适用；新增行 0 处实际类型逃逸（仅文档/注释提及禁止项文字，ACCEPT-125 明确不计代码使用；测试仅以 as never 非逃逸强转注入畸形载荷）。
+- 安全：HEAD 3fe83dcf21e893ef353c8af8ec45021d79cacf7a 前后一致；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项 0；src/fun-ui 既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-delete-result-integrity-real-broadcast-projection-rework-report.md（见下）。
+- 下一唯一动作：等待 Codex 独立重新验收；通过前不得进入批 10、23D/23E、第 24 阶段或桌宠。
+第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口 实施（2026-08-27，Round 23C 批 9，等待 Codex 独立验收）：
+
+- 状态：**已实施，等待 Codex 独立验收；不自行宣称通过。** 依据设计 v4 §15 批 9 白名单完成；未进入批 10（Electron 整体验收）、23D/23E、第 24 阶段或桌宠。ACCEPT-125 已通过的移动父级、拖拽、排序队列与权威响应守卫零改动。
+- childrenCount 真实来源：CategoryCenterView.vue 新增 directChildrenCountOf(categoryId): number | null——只统计 store.categories.value（权威 categoryList）中 parentId === categoryId 的直接子分类，绝不统计后代（孙级不计入）；status !== 'loaded' 返回 null（未知），绝不把未知伪装成 0；真实 0 与正数严格区分，与 countOf（成员关系数）独立展示不混淆。
+- 提升数量明示：CategoryDeleteConfirmDialog 新增 childrenCount prop（null → categories.delete.childrenUnknown；0 → childrenZero；>=1 → childrenPromote「{count} 个直接子分类将上移一级」）；note 明确删除只解除关系、不删除资源记录/磁盘文件、其直接子分类会提升到被删分类原父级。
+- promotedChildren 消费：confirmDelete 成功后 emit('confirmed', result.data) 传完整回执；handleDeleted(data: CategoryDeleteResult) 的 success toast 使用服务端真实 promotedChildren（t('categories.delete.success', { count, promoted })），绝不使用请求前估算的 childrenCount 冒充（批 9-4 用例：估算 1 vs 回执 7，断言 toast 显示 7）。
+- 删除后右栏：delete 广播 → store.handleBroadcast → scheduleReload 权威整表重载；选中被删分类的 contextCategory（categories.find(id) 派生）随消失自动清空退回引导态；useCategoryContextMembers.handleBroadcast({delete, categoryId}) 命中当前分类 → deleted=true（页面清上下文）；categoryGet(被删 id) 返回 CATEGORY_NOT_FOUND。
+- 投影一致性：新增 round23-category-projection-consistency.spec.ts（7 例）——delete 广播后 center(useCategories)/sidebar(visibleCustomCategories+loadRegistryCategories)/home(useHomeCategoryEntries) 读取相同新结构（父消失、子以根级 parentId=null 出现）；category-detail 真实挂载 CategoryResourceView 读被提升子分类新 parentId/version=6/ancestors=[]；postBroadcastProjectionsReadNewChildVersion 广播后中心与权威 categoryList 均读到新 version；重复广播经既有 300ms 防抖只触发一次重载；center reloadFailed 保旧列表、home refreshPreservingSnapshot 失败保旧快照。
+- system/custom 权限矩阵：system=搜索/编辑/上移/下移/隐藏/恢复默认（无删除、无移动父级）；custom=搜索/编辑/上移/下移/隐藏/移动父级/删除（无恢复默认）；system 无删除入口 + 对话框 fail-closed（kind==='system' 直接置 SYSTEM_CATEGORY_UNDELETABLE 且 categoryDelete 零调用）。
+- 删除红线：对话框全 API spy（deleteResourceFromTable/sqliteDeleteResource/deleteFile/trashItem/folderDelete/categoryMembersRemove/categoryMembersApply/sqliteSavePageResources）与分类中心批 9-8 用例均断言删除流程只触碰 categoryDelete；未改后端；批 1 的 deletePathMakesZeroResourceOrFileDeleteCalls/deleteBroadcastsExactlyOnce 由 repository/IPC 持续通过。
+- 四语言：zh-CN/zh-TW/en/ja categories.json delete 节各新增 childrenUnknown/childrenZero/childrenPromote，更新 note（含提升原父级语义）与 success（含 promoted 占位）；键树四语言一致。
+- 门禁：tsc 0 diagnostics；定向 3 文件 **58 passed / 0 failed**（dialog 22 / center-view 29 / projection 7）；规定 8 文件分类回归 **308 passed / 0 failed**；标准全量 npm run test:run --silent=passed-only **299 files / 6193 passed / 4 skipped / 0 failed**；Build exit 0（6.10s，仅既有 Vite/Sass 警告）；Emoji 与 git diff --check exit 0；本轮无 .js 修改，node --check 不适用；新增行零 any/as any/unknown as/@ts-ignore/@ts-nocheck。
+- 安全：HEAD 3fe83dcf21e893ef353c8af8ec45021d79cacf7a 前后一致；origin.pushurl=DISABLED、push.default=nothing；真实 database.db 严格匹配 97BE8CB3…87EF7 / 450560 / UTC 2026-08-25T20:28:11.5803442Z；主 Backups 670 / 65863680；pet-data 不存在；四类临时项 0；src/fun-ui 既有脏子模块原样；桌宠冻结区零改动；未 commit/push/reset/install。
+- 详细证据：results/23-category-delete-promotion-projection-consistency-report.md（见下）。
+- 下一唯一动作：等待 Codex 独立验收；通过前不得进入批 10、23D/23E、第 24 阶段或桌宠。
 
 第23阶段｜分类移动会话权威响应完整性与身份校验修复 实施（2026-08-27，ACCEPT-124 返工，等待 Codex 独立重新验收）：
 
@@ -1171,7 +1218,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围搜索批由 ACCEPT-116 完成；父级选择与应用内确认批由 ACCEPT-118 完成；中央树与面包屑批次已由 ACCEPT-120 完成；右栏分类上下文批次已由 ACCEPT-122 完成；移动父级/拖拽批次的两轮返工已由 ACCEPT-125 关闭，批 8 整体完成。下一唯一任务为「第23阶段｜删除父分类时子分类提升数量确认与三投影一致性收口」；不得提前进入批 10 Electron 整体验收。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1 已由 ACCEPT-109 完成；批 2 已由 ACCEPT-111 完成；批 3 已由 ACCEPT-113/114 闭环；分类范围搜索批由 ACCEPT-116 完成；父级选择与应用内确认批由 ACCEPT-118 完成；中央树与面包屑批次已由 ACCEPT-120 完成；右栏分类上下文批次已由 ACCEPT-122 完成；移动父级/拖拽批次由 ACCEPT-125 完成；删除提升与三投影一致性批经 ACCEPT-128 完成。下一唯一任务为「第23阶段｜分类中心 Electron 真实验收响应式与层级整体收口」。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -1183,7 +1230,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B、Round 23C 批 1～8 完成 | 删除父分类时子分类提升数量确认与三投影一致性收口 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B、Round 23C 批 1～9 完成 | 分类中心 Electron 真实验收响应式与层级整体收口 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1196,6 +1243,29 @@ ACCEPT-103 通过后私人 GitHub 备份：
 ---
 
 ## 8. 决策与调整日志
+
+### 2026-08-27｜分类广播投影测试设置存储类型收窄复验通过
+
+- ACCEPT-128 判定通过：新增投影测试的设置存储夹具已统一收窄为 `Record<string, unknown>`，全文件禁止类型逃逸扫描 0 命中；生产代码与真实广播测试结构未回退。
+- 独立验证：tsc 0；核心 99 passed；关联 290 passed；标准全量 6215 passed / 4 skipped / 1 PERF-12 墙钟失败，性能隔离 11 passed / 3 strict wall-clock failed。用户确认游戏负载，本批零运行时代码变化，按既有墙钟豁免处理；Build、Emoji、diff-check 通过。
+- 数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 与桌宠冻结区均符合。
+- Round 23C 批 9 完成；下一唯一任务为「第23阶段｜分类中心 Electron 真实验收响应式与层级整体收口」。详细证据：`results/23-category-broadcast-projection-test-settings-type-narrowing-codex-acceptance.md`。
+
+### 2026-08-27｜分类删除回执与真实广播投影返工仍未通过
+
+- ACCEPT-127 确认 ACCEPT-126 的两个行为阻断已关闭：畸形删除成功回执 fail-closed，父分类 delete 后已打开子分类详情会经单一订阅防抖重载元数据；App/Home/detail 真实广播挂载测试成立。
+- 唯一阻断为新增 `round23-category-projection-consistency.spec.ts` 第303、306行显式使用 `Record<string, any>`，违反新增代码类型门禁；实施报告“零 any”声明不实。
+- 独立验证：tsc 0；核心 99 passed；关联 290 passed；标准全量 299 files / 6215 passed / 4 skipped / 1 performance wall-clock failed，隔离 performance 14/14；Build 1018 modules；Emoji 与 diff check 通过。
+- 数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 与桌宠冻结区均符合；因不通过未 commit、未 push。
+- 下一唯一任务为「第23阶段｜分类广播投影测试设置存储类型收窄」。详细证据：`results/23-category-delete-result-integrity-real-broadcast-projection-rework-codex-acceptance.md`。
+
+### 2026-08-27｜删除父分类提升数量与投影一致性验收不通过
+
+- ACCEPT-126 判定不通过：对话框仅凭 `ok:true` 发出 confirmed，父页面以 `promotedChildren ?? 0` 把缺失真实回执伪造成 0；Codex 真实挂载探针 1 failed 并已清除。
+- 已打开的子分类详情忽略父分类 delete 广播，元数据不会重新 categoryGet；新增投影测试又只让 center 走广播，sidebar/home 采用主动新加载，detail 直接断言 mock API 自己的返回值，因而绕过该生产缺口。
+- 常规门禁：tsc 0；专项 58 passed；关联 308 passed；全量 299 files / 6193 passed / 4 skipped / 0 failed；Build 1018 modules；Emoji 与 diff check 通过。全绿不覆盖上述确定性契约缺口。
+- 数据库、Backups、pet-data、四类临时项、Git 防护、fun-ui 与桌宠冻结区均符合；因不通过未 commit、未 push。
+- 下一唯一任务为「第23阶段｜分类删除成功回执完整性与真实广播投影测试修复」。详细证据：`results/23-category-delete-promotion-projection-consistency-codex-acceptance.md`。
 
 ### 2026-08-27｜分类移动会话权威响应完整性与身份校验修复复验通过
 

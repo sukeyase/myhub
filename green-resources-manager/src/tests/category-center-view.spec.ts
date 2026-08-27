@@ -13,6 +13,7 @@ import type {
   CategoryUpdateInput,
   CategoryReorderInput,
   CategoriesChangedPayload,
+  CategoryDeleteResult,
 } from '../types/category'
 
 vi.mock('../utils/NotificationService.ts', () => ({
@@ -79,8 +80,8 @@ function makeApi(
     categoryResetSystem: vi.fn<(input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
       async () => ({ ok: true, data: { category: systemCat('games', '游戏', 1) } })
     ),
-    categoryDelete: vi.fn<(input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<{ removedMembers: number; removedPending: number }>>>(
-      async () => ({ ok: true, data: { removedMembers: 5, removedPending: 0 } })
+    categoryDelete: vi.fn<(input: { categoryId: string; expectedVersion: number }) => Promise<CategoryEnvelope<CategoryDeleteResult>>>(
+      async () => ({ ok: true, data: { removedMembers: 5, removedPending: 0, promotedChildren: 0 } })
     ),
     categoryGet: vi.fn<(input: { categoryId: string }) => Promise<CategoryEnvelope<{ category: CategoryRecord }>>>(
       async () => ({ ok: true, data: { category: customCat({ version: 3 }) } })
@@ -519,4 +520,243 @@ describe('CategoryCenterView VERSION_CONFLICT 父子集成（修复轮，v3 §3.
     expect(emo.test(w.html()), 'CategoryCenterView 渲染出功能 Emoji').toBe(false)
     w.unmount()
   })
+})
+
+describe('CategoryCenterView 批 9｜删除父分类子分类提升数量与投影同步 (T-V1)', () => {
+  const P_ID = 'custom-parent-1'
+  const C_ID = 'custom-child-1'
+  const S_ID = 'custom-sibling-1'
+  const G_ID = 'custom-grandchild-1'
+
+  function pCat(): CategoryRecord {
+    return customCat({ id: P_ID, displayName: '父分类', version: 2 })
+  }
+  function cCat(): CategoryRecord {
+    return customCat({ id: C_ID, displayName: '子分类', parentId: P_ID, version: 5 })
+  }
+  function gCat(): CategoryRecord {
+    return customCat({ id: G_ID, displayName: '孙分类', parentId: C_ID, version: 7 })
+  }
+  function sCat(): CategoryRecord {
+    return customCat({ id: S_ID, displayName: '兄弟分类', version: 3 })
+  }
+  function promotedC(): CategoryRecord {
+    return customCat({ id: C_ID, displayName: '子分类', parentId: null, version: 6 })
+  }
+
+  /** 可变更分类全集的 API：支持广播重载读取“删除后”结构。 */
+  function makeDeleteApi(initial: CategoryRecord[], promotedChildren: number) {
+    let cats = initial.slice()
+    const countMap = (): Record<string, number> => {
+      const m: Record<string, number> = {}
+      for (const c of cats) m[c.id] = c.kind === 'system' ? 10 : 2
+      return m
+    }
+    const api = makeApi(initial, countMap())
+    api.categoryList.mockImplementation(async () => ({ ok: true, data: { categories: cats } }))
+    api.categoryResourceCounts.mockImplementation(async () => ({ ok: true, data: { counts: countMap() } }))
+    api.categoryDelete.mockImplementation(async () => ({ ok: true, data: { removedMembers: 5, removedPending: 0, promotedChildren } }))
+    return { api, setCategories: (next: CategoryRecord[]): void => { cats = next.slice() } }
+  }
+
+  it('批9-1：删除入口只对 custom 分类存在；system 无删除入口且删除 IPC 为 0', async () => {
+    const api = makeApi()
+    const { w } = await mountView(api)
+    const sysCard = await openCardMenu(w, '游戏')
+    expect(sysCard.find('[data-action-id="delete"]').exists()).toBe(false)
+    expect(api.categoryDelete).not.toHaveBeenCalled()
+    await sysCard.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    const cusCard = await openCardMenu(w, '我的合集')
+    expect(cusCard.find('[data-action-id="delete"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('批9-2：打开删除确认框时传入正确的直接子分类数量（只统计直接子分类）', async () => {
+    const { api } = makeDeleteApi([pCat(), cCat(), sCat(), systemCat('games', '游戏', 1)], 1)
+    const { w } = await mountView(api)
+    const card = await openCardMenu(w, '父分类')
+    await card.find('[data-action-id="delete"]').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('1 个直接子分类将上移一级')
+    expect(dialog.text()).not.toContain('2 个直接子分类')
+    w.unmount()
+  })
+
+  it('批9-3：孙分类不计入 childrenCount（只统计 parentId 等于被删分类的直接子分类）', async () => {
+    const { api } = makeDeleteApi([pCat(), cCat(), gCat(), sCat(), systemCat('games', '游戏', 1)], 1)
+    const { w } = await mountView(api)
+    const card = await openCardMenu(w, '父分类')
+    await card.find('[data-action-id="delete"]').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    expect(dialog.text()).toContain('1 个直接子分类将上移一级')
+    expect(dialog.text()).not.toContain('2 个直接子分类')
+    expect(dialog.text()).not.toContain('3 个直接子分类')
+    w.unmount()
+  })
+
+  it('批9-4：成功 toast 使用服务端返回的 promotedChildren，而非打开时的估算数量', async () => {
+    // 打开时估算 childrenCount=1（1 个直接子分类），但服务端回执 promotedChildren=7
+    const { api } = makeDeleteApi([pCat(), cCat(), sCat(), systemCat('games', '游戏', 1)], 7)
+    const { w } = await mountView(api)
+    const card = await openCardMenu(w, '父分类')
+    await card.find('[data-action-id="delete"]').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    await dialog.find('input[type="checkbox"]').setValue(true)
+    await dialog.find('.category-btn-danger').trigger('click')
+    await flushPromises()
+    expect(api.categoryDelete).toHaveBeenCalledTimes(1)
+    const successCalls = vi.mocked(notify.toast).mock.calls.filter((c) => c[0] === 'success')
+    expect(successCalls.length).toBeGreaterThan(0)
+    const msg = successCalls[successCalls.length - 1][2] as string
+    expect(msg).toContain('上移 7 个子分类')
+    expect(msg).not.toContain('上移 1 个子分类')
+    w.unmount()
+  })
+
+  it('批9-5：删除成功后，被删分类从中心消失，右栏若选中它则退回引导态', async () => {
+    vi.useFakeTimers()
+    try {
+      const { api, setCategories } = makeDeleteApi([pCat(), cCat(), sCat(), systemCat('games', '游戏', 1)], 1)
+      const { w } = await mountView(api)
+      const parentRow = w.find('[data-category-id="custom-parent-1"]')
+      expect(parentRow.exists()).toBe(true)
+      await parentRow.trigger('click')
+      await flushPromises()
+      expect(w.find('[data-testid="category-context"]').exists()).toBe(true)
+
+      const card = await openCardMenu(w, '父分类')
+      await card.find('[data-action-id="delete"]').trigger('click')
+      await flushPromises()
+      const dialog = w.find('.category-delete-dialog')
+      await dialog.find('input[type="checkbox"]').setValue(true)
+      await dialog.find('.category-btn-danger').trigger('click')
+      await flushPromises()
+
+      setCategories([promotedC(), sCat(), systemCat('games', '游戏', 1)])
+      broadcastHandler!({ changeType: 'delete', categoryId: 'custom-parent-1' })
+      await vi.advanceTimersByTimeAsync(400)
+      await flushPromises()
+
+      expect(w.find('[data-category-id="custom-parent-1"]').exists()).toBe(false)
+      expect(w.find('[data-testid="category-context"]').exists()).toBe(false)
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('批9-6：被提升子分类继续可见，并以广播后的新 parentId/version 渲染', async () => {
+    vi.useFakeTimers()
+    try {
+      const { api, setCategories } = makeDeleteApi([pCat(), cCat(), sCat(), systemCat('games', '游戏', 1)], 1)
+      const { w } = await mountView(api)
+      const card = await openCardMenu(w, '父分类')
+      await card.find('[data-action-id="delete"]').trigger('click')
+      await flushPromises()
+      const dialog = w.find('.category-delete-dialog')
+      await dialog.find('input[type="checkbox"]').setValue(true)
+      await dialog.find('.category-btn-danger').trigger('click')
+      await flushPromises()
+
+      setCategories([sCat(), promotedC(), systemCat('games', '游戏', 1)])
+      broadcastHandler!({ changeType: 'delete', categoryId: 'custom-parent-1' })
+      await vi.advanceTimersByTimeAsync(400)
+      await flushPromises()
+
+      const childRow = w.find('[data-category-id="custom-child-1"]')
+      expect(childRow.exists()).toBe(true)
+      // 被提升子分类以根级渲染（其外层 category-tree-entry 深度缩进为 0px）
+      const entry = childRow.element.parentElement
+      expect(entry).not.toBeNull()
+      expect((entry as HTMLElement).style?.marginLeft).toBe('0px')
+
+      // 用真实状态链证明其 version = 提升后的 6：对子分类做同级上移，reorder 的 expectedVersions 使用新 version
+      const childMenu = await openCardMenu(w, '子分类')
+      await childMenu.find('[data-action-id="moveUp"]').trigger('click')
+      await flushPromises()
+      expect(api.categoryReorder).toHaveBeenCalled()
+      const reorderInput = api.categoryReorder.mock.calls[api.categoryReorder.mock.calls.length - 1][0]
+      expect(reorderInput.expectedVersions['custom-child-1']).toBe(6)
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('批9-7：删除 VERSION_CONFLICT 只出现一次冲突提示并触发权威重载，不重复提交', async () => {
+    const api = makeApi()
+    api.categoryDelete.mockResolvedValueOnce({ ok: false, code: 'VERSION_CONFLICT' })
+    const listCallsBefore = api.categoryList.mock.calls.length
+    const { w } = await mountView(api)
+    const card = await openCardMenu(w, '我的合集')
+    await card.find('[data-action-id="delete"]').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    await dialog.find('input[type="checkbox"]').setValue(true)
+    await dialog.find('.category-btn-danger').trigger('click')
+    await flushPromises()
+    expect(w.find('.category-delete-dialog').exists()).toBe(false)
+    expect(api.categoryList.mock.calls.length).toBeGreaterThan(listCallsBefore)
+    const warnCalls = vi.mocked(notify.toast).mock.calls.filter((c) => c[0] === 'warning')
+    expect(warnCalls.length).toBe(1)
+    expect(api.categoryDelete).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it('批9-8：删除流程中资源删除与文件删除相关调用全部为 0', async () => {
+    const { api } = makeDeleteApi([pCat(), cCat(), sCat(), systemCat('games', '游戏', 1)], 1)
+    const fileSpies = {
+      deleteResourceFromTable: vi.fn(),
+      sqliteDeleteResource: vi.fn(),
+      deleteFile: vi.fn(),
+      trashItem: vi.fn(),
+      folderDelete: vi.fn(),
+      categoryMembersRemove: vi.fn(),
+      categoryMembersApply: vi.fn(),
+      sqliteSavePageResources: vi.fn(),
+    }
+    Object.assign(api, fileSpies)
+    const { w } = await mountView(api)
+    const card = await openCardMenu(w, '父分类')
+    await card.find('[data-action-id="delete"]').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    await dialog.find('input[type="checkbox"]').setValue(true)
+    await dialog.find('.category-btn-danger').trigger('click')
+    await flushPromises()
+    for (const [k, fn] of Object.entries(fileSpies)) {
+      expect(fn, `不应调用: ${k}`).not.toHaveBeenCalled()
+    }
+    w.unmount()
+  })
+
+  it('批9-9：畸形成功回执（缺失 promotedChildren）→ 不显示成功 toast、对话框保持打开、不重复删除（ACCEPT-126 阻断一）', async () => {
+    const { api } = makeDeleteApi([pCat(), cCat(), sCat(), systemCat('games', '游戏', 1)], 1)
+    // 覆盖为「合法信封 + 畸形 data」的成功响应（promotedChildren 缺失）；故意违反回执契约，
+    // 用 as never 让 mock 接受该畸形载荷（此断言本身无类型逃逸语法使用）。
+    api.categoryDelete.mockResolvedValueOnce({ ok: true, data: { removedMembers: 5, removedPending: 0 } } as never)
+    const { w } = await mountView(api)
+    const card = await openCardMenu(w, '父分类')
+    await card.find('[data-action-id="delete"]').trigger('click')
+    await flushPromises()
+    const dialog = w.find('.category-delete-dialog')
+    await dialog.find('input[type="checkbox"]').setValue(true)
+    await dialog.find('.category-btn-danger').trigger('click')
+    await flushPromises()
+    // 无 success toast（不回退伪造“上移 0 个”）
+    const successCalls = vi.mocked(notify.toast).mock.calls.filter((c) => c[0] === 'success')
+    expect(successCalls.length).toBe(0)
+    // 对话框保持打开、显示稳定 DATABASE_ERROR
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('分类操作失败，请稍后重试')
+    // categoryDelete 只调用一次
+    expect(api.categoryDelete).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
 })

@@ -53,9 +53,16 @@ export function useCategoryMembers(categoryId: string) {
   const reloadFailed = ref(false)
   /** 分类被删除（广播 delete 命中），视图应退回分类中心 */
   const deleted = ref(false)
+  /**
+   * ACCEPT-126 阻断二｜结构变化刷新信号：create/update/reorder/reset 或非当前分类的 delete
+   * 触发当前详情元数据（categoryGet）防抖刷新。仅作为「元数据过期」标志由视图 watch 消费，
+   * 绝不用于成员列表刷新（members 仍由 scheduleReload 处理），不新增第二套全局订阅。
+   */
+  const metaRefreshToken = ref(0)
 
   let alive = true
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
+  let metaRefreshTimer: ReturnType<typeof setTimeout> | null = null
   let disposeBroadcast: (() => void) | null = null
   const classMap = createResourceClassByTypeMap()
 
@@ -91,6 +98,10 @@ export function useCategoryMembers(categoryId: string) {
     if (reloadTimer) {
       clearTimeout(reloadTimer)
       reloadTimer = null
+    }
+    if (metaRefreshTimer) {
+      clearTimeout(metaRefreshTimer)
+      metaRefreshTimer = null
     }
     resetSessionState()
   }
@@ -225,17 +236,35 @@ export function useCategoryMembers(categoryId: string) {
     }, RELOAD_DEBOUNCE_MS)
   }
 
+  /**
+   * ACCEPT-126 阻断二｜结构变化 → 防抖递增 metaRefreshToken，通知视图刷新元数据（不加载成员）。
+   * 与成员列表刷新（scheduleReload）分离，二者互不触发，避免父分类删除提升时重复 categoryGet。
+   */
+  function scheduleMetaRefresh(): void {
+    if (metaRefreshTimer) clearTimeout(metaRefreshTimer)
+    metaRefreshTimer = setTimeout(() => {
+      metaRefreshTimer = null
+      if (alive) metaRefreshToken.value += 1
+    }, RELOAD_DEBOUNCE_MS)
+  }
+
   function handleBroadcast(payload: CategoriesChangedPayload): void {
     if (!alive || !payload) return
     // 广播身份始终与当前会话分类比较；旧分类的广播不影响已切换的新分类。
     if (payload.changeType === 'delete' && payload.categoryId === sessionCategoryId) {
+      // 当前分类自身被删除：沿用既有 deleted=true 安全退出路径，不刷新成不存在的详情。
       deleted.value = true
       return
     }
     if (payload.changeType === 'members') {
       // apply 广播无 categoryId（跨多分类）→ 防抖重载；单分类广播需命中当前会话分类
       if (!payload.categoryId || payload.categoryId === sessionCategoryId) scheduleReload()
+      // members 广播只负责成员列表刷新，绝不触发元数据 categoryGet（阻断二要求）。
+      return
     }
+    // ACCEPT-126 阻断二｜当前分类之外的结构变化（create/update/reorder/reset，
+    // 或非当前分类的 delete——含父分类删除导致当前子分类提升）→ 防抖权威元数据刷新。
+    scheduleMetaRefresh()
   }
 
   function subscribe(): void {
@@ -254,6 +283,10 @@ export function useCategoryMembers(categoryId: string) {
       clearTimeout(reloadTimer)
       reloadTimer = null
     }
+    if (metaRefreshTimer) {
+      clearTimeout(metaRefreshTimer)
+      metaRefreshTimer = null
+    }
     if (disposeBroadcast) {
       try { disposeBroadcast() } catch (_) { /* 忽略 */ }
       disposeBroadcast = null
@@ -263,6 +296,7 @@ export function useCategoryMembers(categoryId: string) {
   return {
     rawItems, total, nextCursor, skippedOrphans, skippedInvalidRows,
     loading, loadingMore, loadError, reloadFailed, deleted,
+    metaRefreshToken,
     loadedCount, hasMore,
     load, loadMore, subscribe, dispose,
     // 同路由参数切换会话（ACCEPT-119 P1）

@@ -28,6 +28,11 @@
             {{ t('categories.delete.body', { name: category?.displayName || '', count: memberCount }) }}
           </template>
         </p>
+        <p class="category-delete-children">
+          <template v-if="childrenCount === null">{{ t('categories.delete.childrenUnknown') }}</template>
+          <template v-else-if="childrenCount === 0">{{ t('categories.delete.childrenZero') }}</template>
+          <template v-else>{{ t('categories.delete.childrenPromote', { count: childrenCount }) }}</template>
+        </p>
         <p class="category-delete-note"><strong>{{ t('categories.delete.note') }}</strong></p>
         <div v-if="serverError" class="category-dialog-notice category-dialog-notice-error">{{ serverError }}</div>
 
@@ -54,9 +59,34 @@ import { defineComponent, ref, watch, nextTick, type PropType } from 'vue'
 import i18n from '../../locales'
 import AppIcon from '../common/AppIcon.vue'
 import { resolveIconKey } from '../../utils/iconRegistry'
-import type { CategoryRecord } from '../../types/category'
+import type { CategoryRecord, CategoryDeleteResult } from '../../types/category'
 
 let dialogSeq = 0
+
+/** 运行时值 → 可索引对象守卫（不依赖 unknown as X；用类型谓词收窄，与 useCategoryMoveSession 同款）。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** 有限、非负整数（类别删除回执三字段的共同契约）。 */
+function isFiniteNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0
+}
+
+/**
+ * ACCEPT-126 阻断一｜成功回执运行时守卫。
+ * result.data 必须是非数组对象，且 removedMembers / removedPending / promotedChildren
+ * 全部存在并均为有限、非负整数；任一畸形（缺失 / null / 数组 / 字符串 / 布尔 / 对象 /
+ * 负数 / 小数 / NaN / Infinity）一律判为不合法，绝不把缺失的 promotedChildren 伪装成 0。
+ */
+function isCategoryDeleteResult(value: unknown): value is CategoryDeleteResult {
+  if (!isRecord(value)) return false
+  return (
+    isFiniteNonNegativeInt(value['removedMembers']) &&
+    isFiniteNonNegativeInt(value['removedPending']) &&
+    isFiniteNonNegativeInt(value['promotedChildren'])
+  )
+}
 
 export default defineComponent({
   name: 'CategoryDeleteConfirmDialog',
@@ -66,6 +96,9 @@ export default defineComponent({
     category: { type: Object as PropType<CategoryRecord | null>, default: null },
     // Round 23C 返工（ACCEPT-110 P1-2）：memberCount 可表达 null（未知）。null 显示未知文案/占位，绝不显示为 0。
     memberCount: { type: Number as PropType<number | null>, default: null },
+    // Round 23C 批 9｜直接子分类数量（null=未知）。只统计 parentId 等于被删分类 id 的直接子分类，
+    // 绝不统计全部后代；与 memberCount（资源成员数量）独立展示，不互相覆盖，也不混淆。
+    childrenCount: { type: Number as PropType<number | null>, default: null },
   },
   emits: ['close', 'confirmed', 'conflict'],
   setup(props, { emit }) {
@@ -127,16 +160,30 @@ export default defineComponent({
      */
     async function confirmDelete(): Promise<void> {
       if (!acknowledged.value || submitting.value || !props.category) return
+      // Round 23C 批 9｜fail-closed：系统分类永不可删除。页面已无入口（权限矩阵），
+      // 此处为双保险——系统分类即使被伪造 props 传入也绝不调用删除 API。
+      if (props.category.kind === 'system') {
+        serverError.value = errorText('SYSTEM_CATEGORY_UNDELETABLE')
+        return
+      }
       submitting.value = true
       serverError.value = ''
       try {
-        const result = await (window as any).electronAPI.categoryDelete({
+        // 使用既有 window.electronAPI 类型（不引入 any）；能力缺失时视为 DATABASE_ERROR。
+        const result = await window.electronAPI?.categoryDelete({
           categoryId: props.category.id,
           expectedVersion: props.category.version,
         })
         if (result && result.ok) {
-          emit('confirmed', result.data)
-          emit('close')
+          // ACCEPT-126 阻断一｜成功入口 fail-closed：必须通过完整 CategoryDeleteResult 运行时守卫。
+          // 畸形 ok:true 一律按 DATABASE_ERROR 处理：保留对话框、显示稳定错误、
+          // 不 emit confirmed / close / conflict，不显示成功 toast，不触发后续刷新或重复删除。
+          if (isCategoryDeleteResult(result.data)) {
+            emit('confirmed', result.data)
+            emit('close')
+            return
+          }
+          serverError.value = errorText('DATABASE_ERROR')
           return
         }
         if (result && result.code === 'VERSION_CONFLICT') {
@@ -186,6 +233,7 @@ export default defineComponent({
 .category-dialog-close { border: none; background: transparent; color: inherit; cursor: pointer; padding: 4px 8px; }
 .category-dialog-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
 .category-delete-body { margin: 0; font-size: 14px; }
+.category-delete-children { margin: 0; font-size: 13px; color: var(--text-secondary, #4b5563); }
 .category-delete-note { margin: 0; font-size: 13px; }
 .category-delete-ack { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
 .category-dialog-notice-error {

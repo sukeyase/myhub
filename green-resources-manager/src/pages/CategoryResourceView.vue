@@ -428,6 +428,19 @@ export default defineComponent({
       }
     })
 
+    // ACCEPT-126 阻断二｜结构变化（create/update/reorder/reset，或祖先/他分类 delete，含父分类删除
+    // 提升当前子分类）→ 防抖权威元数据刷新。依赖 useCategoryMembers 的单一 categories-changed
+    // 订阅与 metaRefreshToken 防抖；loadCategoryMeta 自带 metaGeneration 代次门禁与
+    // props.categoryId 门禁，晚到旧响应零写入；绝不重复加载成员列表，不创建新的路由实例。
+    watch(
+      () => members.metaRefreshToken.value,
+      () => {
+        if (!isCustomCategoryIdShape(props.categoryId)) return
+        if (members.deleted.value) return // 自身已被删除：退出路径已接管，不刷新成不存在详情
+        void loadCategoryMeta()
+      },
+    )
+
     onMounted(() => {
       // 参数守卫（v3 §1.1/§1.5）：系统 ID → 既有页面路由；非法 → 分类中心
       if (isSystemCategoryId(props.categoryId)) {
