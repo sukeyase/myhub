@@ -8,7 +8,7 @@
 const path = require('path')
 const { resolvePreloadPath } = require('../utils/resolve-preload-path')
 const { secureHandle } = require('../utils/ipc-gate')
-const { isPageAllowedForRole } = require('../utils/validate-sender-frame')
+const { isPageAllowedForRole, sameWindowsPath } = require('../utils/validate-sender-frame')
 
 // ---- config (injected via configure) ----
 let config = null
