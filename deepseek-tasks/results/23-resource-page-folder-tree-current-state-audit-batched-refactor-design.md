@@ -546,5 +546,3 @@ PLAN-033 证实 GRV 的 A 类门禁（collection/detailPanel/previewLoader/comic
 5. 本设计**未立即开始任何实施**。
 
 （报告结束。等待 Codex 独立验收。）
-
-

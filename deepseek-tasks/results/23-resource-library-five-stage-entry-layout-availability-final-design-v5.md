@@ -433,4 +433,3 @@ collectionHasContent = paginatedItems.length > 0 || hasVisibleFolders   // 与 m
 5. 本修订**未立即开始任何生产实施**；GRV 保留为生产协调器，十类路由与文件夹窗口不切换路由宿主、不退役 GRV。
 
 （v5 修订报告结束。等待 Codex 独立复验。）
-
