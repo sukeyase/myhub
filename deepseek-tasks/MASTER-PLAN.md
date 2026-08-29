@@ -254,6 +254,8 @@ GreenResourcesManager 是仅供用户个人使用的 Windows Electron 本地资�
 - 卡片体现封面、类型、可用状态、收藏和主要动作，不堆叠同级按钮。
 - 选择资源后右栏展示详情、Tag、文件夹、资源组成员和相似推荐。
 
+> **实施方式说明（2026-08-29 登记；五阶段设计已由 ACCEPT-138 通过并准入实施）**：Round 23D 的资源库重构保留 `GenericResourceView` 作为十类类型路由与文件夹窗口的生产协调器；GRV 逐阶段消费既有公共表现组件（ResourceCollectionGrid / ResourceContextPanel / ResourcePackageCardShell 及新增窄表现组件），公共组件只经 props/events/slots 接收状态与动作，不复制第二套状态；跨路由按“当前组件重建语义”重置搜索/排序/页码/类型专用筛选（无全局 store/URL query 筛选）。十类路由与 FolderWindowPage 不切换路由宿主、不退役 GRV。Round 23D 固定为 5 个语义完整阶段：①资源集合/列表/文件夹导航统一接入；②全部资源聚合与类型范围路由；③资源详情/推荐/资源组/安全动作接入；④App 资源库导航与 D 主题基础结构收口；⑤资源页整体 Electron 真实验收。每阶段内部必须按固定顺序逐项通过定向门禁。类型胶囊入口、左栏、FunGrid、supplemental ready-content、仅文件夹空态、响应式断点、共享 availability controller 的双存活门禁和唯一 update(input) 均已定稿。下一唯一任务为阶段一内部第一个步骤“资源与文件夹同网格集合壳接入”；不得并行进入列表、文件夹树或后续阶段。
+
 ### Round 23E：搜索与收藏
 
 - 搜索支持逐个追加/删除 Tag，并保留上一次条件继续缩小范围。

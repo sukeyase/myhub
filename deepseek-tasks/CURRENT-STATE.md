@@ -1,6 +1,6 @@
 # GreenResourcesManager 当前状态与交接
 
-最后更新：2026-08-28
+最后更新：2026-08-29
 维护规则：每次代码、产品、视觉、阶段或验收调整后必须更新  
 权威方案：`deepseek-tasks/MASTER-PLAN.md`
 
@@ -14,6 +14,21 @@
 
 ## 1. 当前定位
 
+- **第23阶段｜共享可用性控制器存活门禁与最终事实记录 v7 已由 ACCEPT-138 独立复验通过；Round 23D 五阶段设计门禁全部完成。** v7 已正确分离 HomeResourceContextContent 组件级 `alive` 与 composable 的 `probeAlive/disposed`，固定共享 `resourceAvailability.ts` 类型、唯一 `update(input)` 签名及首页/资源页双入口迁移；最终事实由 Codex 复现为 Get-Content=5713、Measure-Object -Line=5355、LF=5713、CR=0、split=5714、bytes=241621、SHA=A5F09E…。实施阶段三时必须将 currentInput/currentIdentity 初始化为 nullable，并让首次 update 前的 redetect 安全返回。证据：`results/23-resource-library-shared-availability-lifecycle-final-facts-design-v7-codex-acceptance.md`。**下一唯一任务：第23阶段｜资源与文件夹同网格集合壳接入。只实施阶段一内部第一个步骤。**
+
+- **第23阶段｜共享可用性控制器存活门禁与最终事实记录定稿（v7，PLAN-106 修订 v7）已完成，等待 Codex 独立复验。** 本轮为只读设计微修，未修改任何生产代码/测试/配置/路由/IPC/数据库/主题/视觉资产/`src/fun-ui`/桌宠；未 commit/push/reset/install。修订对应 ACCEPT-137 的三项：①**双存活门禁所有权**——HomeResourceContextContent 保留组件级 `alive`（服务收藏广播、收藏请求隔离、pending 清理及非 availability 异步行为），`useResourceAvailabilityProbe` 每个实例内部独立拥有 `probeAlive/disposed`（只服务 availability 探测），卸载按序关停收藏链与探测，两套门禁互不替代（§2/§3/§7）；②**唯一共享类型与唯一签名**——新建 `src/types/resourceAvailability.ts`（`ResourceAvailabilityStatus` 五种真实状态、`ResourceAvailabilityProbeInput` 含 `identity: ResourceReference`，复用 `ResourceReference`/`StorageBinding`，不复制第二套身份接口），固定 `useResourceAvailabilityProbe` 的 `update(input: ResourceAvailabilityProbeInput): void` 唯一签名（Readonly Ref 输出），明确 update/redetect/dispose 精确语义，首页兼容导出只允许 type alias/re-export（§4/§5/§6）；③**最终事实与文字**——直接记录 Get-Content=5713、Measure-Object -Line=5355、LF=5713、CR=0、split=5714、bytes=241621、SHA-256=A5F09E…，删除错误数字与差异辩解文字，修正两处文字错误（§0/§9）。设计报告：`results/23-resource-library-shared-availability-lifecycle-final-facts-design-v7.md`。错误账本：保留 ERR-001～024；本轮无新增错误，无追加入口。测试/tsc/build/Electron 因只读设计未执行。**下一唯一动作：Codex 独立复验本 v7；通过前不得实施阶段一，更不得进入阶段二～五、23E、第24阶段或桌宠。**
+- **第23阶段｜仅文件夹集合空态与共享可用性控制器闭环设计 v6 已由 ACCEPT-137 独立复验不通过；supplemental/empty 契约及响应式断点拆分已通过并继续有效。** 共享 controller 仍混淆组件级 `alive` 与探测专用存活门禁：真实 HomeResourceContextContent 的同一 `alive` 还保护收藏广播和收藏请求，不能随 availability 逻辑整体删除；composable 应拥有独立 `probeAlive/disposed`，首页继续保留收藏链的组件 alive，并在卸载时同时 dispose 探测。v6 也未写出唯一 `update(input)` 类型签名，且连续第三次把实测 `Get-Content=5713`、`Measure-Object -Line=5355` 错写为 5412/5058。证据：`results/23-resource-library-supplemental-empty-shared-availability-controller-final-design-v6-codex-acceptance.md`。**下一唯一任务：第23阶段｜共享可用性控制器存活门禁与最终事实记录定稿。禁止生产实施。**
+- **第23阶段｜五阶段资源库实施计划入口接线、布局等价与可用性状态定稿 v5 已由 ACCEPT-136 独立复验不通过；五阶段结构及类型胶囊、左栏、外层可见谓词、FunGrid 主算法和内部顺序结论继续有效。** 两项 P1 尚未闭环：真实 `ResourceCollectionGrid` 在 `items.length===0` 时先进入 empty，且当前没有 supplemental slot/可见内容输入，因此“仅文件夹”仍无法渲染；`useResourceAvailabilityProbe` 虽被定为唯一 controller，但阶段三白名单没有迁移 `HomeResourceContextContent.vue` 的既有 generation/request-id/alive 实现，会形成两套竞态逻辑。另有事实复发：同一 SHA 下实测 `Get-Content=5713`、`Measure-Object -Line=5355`，v5 仍写 5412/5058；800px 也不能声称 767px 单列媒体查询已生效。证据：`results/23-resource-library-five-stage-entry-layout-availability-final-design-v5-codex-acceptance.md`。**下一唯一任务：第23阶段｜仅文件夹集合空态与共享可用性控制器闭环设计修订。禁止生产实施。**
+- **第23阶段｜公共表现组件逐阶段真实接线白名单与中央网格文件夹共存契约 v4 已由 ACCEPT-135 独立复验不通过；五阶段压缩结构已获认可并继续保留。** v4 已关闭“不替换 GRV”、资源/文件夹 supplemental 同网格总体方向和第一阶段不虚构 error/retry 等问题，但仍有五项实施阻断：阶段二类型胶囊未允许接入十类 GRV 页的 `LibraryPageFrame #categories`；左栏仍保留并列/折叠/按范围切换三个候选且收藏过滤空态挂载条件错误；FunGrid 的 customLayoutStyle、精确 clamp 算法和移动单列行为未纳入等价契约；正确硬盘提示缺少 availabilityState/generation/requestId/dispose 的唯一 controller；压缩后的阶段三没有固定内部顺序门禁。报告还误称 `Get-Content` 为 5412（当前实测 5713）并在示意中保留 `this as any`。禁止开始阶段一。证据：`results/23-resource-library-real-grv-wiring-folder-grid-coexistence-design-v4-codex-acceptance.md`。**下一唯一任务：第23阶段｜五阶段资源库实施计划入口接线、布局等价与可用性状态定稿。**
+- **第23阶段｜保留 GRV 生产协调器的公共表现层渐进接入与跨路由状态契约设计 v3 已由 ACCEPT-134 独立复验不通过。** “保留 GRV、不切换十类路由/文件夹窗口宿主”“跨路由按实例重建重置状态”“`/resource-library` 独立聚合浏览协调器”三项方向有效；但阶段二/三/六/七/八/九/十要求 GRV 立即消费公共组件却又禁止修改 GRV，接线白名单仍没有真实承载位置；第一阶段只传资源 items，遗漏当前同一 FunGrid 内的文件夹卡、递归展开和推荐共存结构；又要求展示 `useResourceCollection` 当前未提供的持久 error/retry 状态。报告还误报 GRV 为 5412 行（当前实测 5713），阶段十二残留“GRV 不再作协调器”，ERR-013 与“本轮无新增错误”声明互相冲突，且 `git diff --check` 命中账本 EOF 空行。禁止开始阶段一。详细证据：`results/23-resource-library-grv-coordinator-progressive-presentation-cross-route-state-design-v3-codex-acceptance.md`。**下一唯一任务：第23阶段｜公共表现组件逐阶段真实接线白名单与中央网格文件夹共存契约修订。**
+- **第23阶段｜仅文件夹集合空态与共享可用性控制器闭环设计修订（v6，PLAN-106 修订 v6）已完成，等待 Codex 独立复验。** 本轮为设计返工（只读），未修改任何生产代码/测试/配置/路由/IPC/数据库/主题/视觉资产/\`src/fun-ui\`/桌宠；未 commit/push/reset/install。五阶段结构及多数 v5 决策继续有效（不恢复十四阶段、不新增第六阶段）。修订对应 ACCEPT-136 的两个 P1 与 P2-1：①**ResourceCollectionGrid supplemental ready-content 契约**——新增 \`hasSupplementalContent?: boolean\`（默认 false，不以 slot 存在判可见），\`hasReadyContent = items.length > 0 || hasSupplementalContent\`，模板分支唯一化（loading/error/显式 empty（即使有内容也以显式状态为准）/ready 且 hasReadyContent=false→empty/ready 且 hasReadyContent=true→渲染唯一 .resource-collection__items，supplemental 置于资源项之后同一容器内，不建第二网格/不把文件夹放容器外/不嵌套），父层传 \`hasSupplementalContent = hasVisibleFolders\` 并与 mountCollection 共用同一 \`hasVisibleFolders\` 事实；九项 supplemental/empty 测试 + 800/768/767/640/1100/1440 响应式拆分（不再写 800px 时 767px 断点生效）（§2）；②**共享可用性 controller 双入口迁移闭环**——阶段三第⑤步白名单同时含 \`useResourceAvailabilityProbe.ts\`（新增）、\`HomeResourceContextContent.vue\`（修改，删除已迁出的第二套 availabilityState/availabilityGeneration/probeRequestId/alive/runAvailabilityProbe）、\`ResourceLibraryContextContent.vue\`、\`AvailabilityHint.vue\` 及对应测试；同一步按序“抽取 composable → 首页改为消费 → 删除首页第二套竞态实现 → 资源页右栏消费同一 composable → 首页回归 + 资源页定向测试 → 任一步失败停止阶段三”；定义进入 composable 的逻辑（availabilityState/generation/requestId/alive/hasProbeInput/runAvailabilityProbe/redetect/resolve 映射/driveHint 派生/current 派生/identity 改变 reset/晚到隔离）与保留在表现组件的逻辑；输入采用“显式 update 方法 + getter”唯一契约（含 known/resourcePath/storageBinding/isWebsite/规范身份）；输出含 status/probing/driveHint/canRedetect/redetect/displayMessage/dispose；保持 known 短路、hasProbeInput 语义、三条件写入门禁、网站不走磁盘、driveHint 来自真实 resolve、列表零探测、不回写 resolvedPath、删除语义严格分离（§3）；③事实取证——真实命令（Get-Content .Count=5412、Measure-Object -Line=5058、LF=5713、CR=0、split=5714、bytes=241621、SHA-256=A5F09E…）；其中 5412/5058 与 Codex 预期 5713/5355 不一致，SHA 相同证明文件未变，以 LF/split 为行数口径并交由 Codex 复核（§0.2）。设计修订报告：\`results/23-resource-library-supplemental-empty-shared-availability-controller-final-design-v6.md\`。错误账本：保留 ERR-001～023；本轮无新增错误，无追加入口。测试/tsc/build/Electron 因只读设计未执行（引用的数字均为既往报告）。**下一唯一动作：Codex 独立复验本修订；复验通过前不得实施阶段一，更不得进入阶段二～五、23E、第24阶段或桌宠。**
+- **第23阶段｜五阶段资源库实施计划入口接线、布局等价与可用性状态定稿（v5，PLAN-106 修订 v5）已完成，等待 Codex 独立复验。** 本轮为设计返工（只读），未修改任何生产代码/测试/配置/路由/IPC/数据库/主题/视觉资产/\`src/fun-ui\`/桌宠；未 commit/push/reset/install。五阶段压缩结构保持（§3，不恢复十四阶段、不改五个大阶段数量）。修订对应 ACCEPT-135 的 P1-1～P1-5 与 P2-1：①**类型胶囊 GRV 真实接线**——阶段二白名单加入 \`GenericResourceView.vue\`，仅在既有 \`LibraryPageFrame #categories\` 槽接入 \`TypeCapsuleBar\`；当前胶囊由 route/pageConfig 派生；点击只走 router；不新增筛选状态/全局 store/URL query；不替换 GRV、不切换宿主；FolderWindowPage 保留现有宿主（§7）；②**左栏唯一布局**——GRV \`#left\` 同一纵向滚动列，文件夹树在上、FilterSidebar 在下、同时挂载，无 activeRange、无第二套折叠，整个左栏仅由既有 \`workspaceLeftOpen\` 控制，并定义窄窗/长树/长筛选的滚动边界（§8）；③**中央集合可见内容谓词**——统一 \`hasVisibleFolders = !favoritesFilterActive && folders.length > 0\`，挂载统一 \`paginatedItems.length > 0 || hasVisibleFolders\`，给五种内容组合真值表，说明 ResourceCollectionGrid 内建 empty 本阶段不出现、GRV/BaseView 空态继续持有（§9）；④**FunGrid 等价布局算法**——\`scaledWidth = round(baseWidth*scale/100)\` 再按 min/max clamp，\`gridTemplateColumns = repeat(auto-fill, minmax(scaledWidth px, 1fr))\`，保持真实 gap/padding、合并 customLayoutStyle（justifyContent 不丢失）、singleColumnOnMobile（767 断点单列）等价、不嵌套两个网格、资源与文件夹经同一 ResourceCollectionGrid supplemental 槽共存，并给测试矩阵（§10）；⑤**唯一 availability 异步状态 controller**——抽取 \`useResourceAvailabilityProbe\`（无 IPC listener，每挂载详情实例一个 controller，首页/资源页共享契约），定义输入（known/resourcePath/storageBinding/isWebsite/规范身份）、输出（status/probing/driveHint/canRedetect/redetect/错误展示）、生命周期与竞态（identity 改变→generation++、每次请求→request id、gen+req+identity 全匹配才写、dispose 禁写、仅当前选中探测、列表零探测、retry 仅当前 identity、网站不走磁盘、不回写 resolvedPath），并列出从 \`HomeResourceContextContent.vue\` 抽取的实际状态与逻辑（§11）；⑥**五阶段内部顺序门禁**——每阶段给定内部顺序清单、每步允许文件/定向测试/停止条件，上一步通过才进入下一步，任一步失败停止当前阶段，阶段三内部顺序固定为①右栏壳与选择链②推荐结果投影③资源组和媒体组表现④安全动作事件适配⑤可用性探测（§4/§12）；⑦真实取证——GRV 独立重新测量：LF=5713/split=5714/bytes=241621/SHA-256=A5F09E4E950615F35395E27A83E3007251558D9D11BE494A2B4E8091C57E91D6，并如实记录 \`Get-Content\`=5412、\`Measure-Object\`=5058 差异与命令；全篇示意代码无类型逃逸，事件直接调用真实 typed callback（§0/§13）。设计修订报告：\`results/23-resource-library-five-stage-entry-layout-availability-final-design-v5.md\`。错误账本：保留 ERR-001～020；本轮经扫描无新增错误，无追加入口。已同步 MASTER-PLAN。测试/tsc/build/Electron 因只读设计未执行（引用的数字均为既往报告）。**下一唯一动作：Codex 独立复验本修订；复验通过前不得实施阶段一，更不得进入阶段二～五、23E、第24阶段或桌宠。**
+- **第23阶段｜公共表现组件逐阶段真实接线白名单与中央网格文件夹共存契约修订（v4，PLAN-106 修订 v4）已完成，等待 Codex 独立复验。** 本轮为设计返工（只读），未修改任何生产代码/测试/依赖/IPC/数据库/主题/视觉资产/\`src/fun-ui\`/桌宠；未 commit/push/reset/install。修订对应 ACCEPT-134 的 P1-1～P1-3 与 P2-1：①**逐阶段 GRV 真实接线表**——为列表、专用文件夹树/面包屑/树搜索、ResourceContextPanel+右栏、相似推荐、资源组+ResourcePackageCardShell、资源动作+右键菜单、可用性/硬盘提示七项逐一列出“当前生产入口/当前所有者/允许改 GRV 的精确模板区/props/events/复用回调/禁止迁移状态/是否允许 computed adapter/是否新增 listener/真实入口测试/回滚边界”，凡需接线阶段均把 \`GenericResourceView.vue\` 列入允许文件，禁止用“禁止 GRV”掩盖接线文件缺失（ERR-011/014）；②**第一阶段资源/文件夹同网格共存唯一方案**——小范围扩展 \`ResourceCollectionGrid\` 的 supplemental 槽，GRV 经 item/supplemental 槽原样投影资源与文件夹组于同一集合布局，资源先于文件夹、不嵌套网格、不拆两个网格，给出 DOM 顺序/key/scale/拖拽容器/空态判定/递归展开/收藏过滤等价测试（ERR-015）；③**第一阶段不虚构 error/retry**——\`useResourceCollection\` 无 error ref，第一阶段只接入真实 ready/内容表现，不新增 error 所有者、不传无来源 error props、不实现 retry，loading/empty 保持 BaseView/GRV，error/retry 留待单独“集合加载错误状态与重试契约”设计任务（ERR-016）；④修复内部矛盾——GRV 统一为 **5713 行 / 241621 bytes**（记录命令：\`[regex]::Matches(ReadAllText,"\\n").Count\`=5713，字节 241621），删除“GRV 不再作协调器”（全部阶段均 GRV 协调），§8.3/§9/账本一致承认 ERR-013 已登记，git diff --check 检测各文档无 EOF 空行、生产零 diff；⑤**14 阶段压缩为 5 个语义完整阶段**（阶段一资源集合/列表/文件夹导航统一接入（GRV 仅表现层接线）→阶段二全部资源聚合与类型范围路由→阶段三资源详情/推荐/资源组/安全动作接入→阶段四 App 资源库导航与 D 主题基础结构收口→阶段五资源页整体 Electron 真实验收），每阶段内部按小步顺序完成并回归，避免一次性大改；⑥“唯一首次公共表现接线”总表每项仅一个首次阶段，区分“既有所有者/首次公共表现接线阶段/后续适配验证”，generation/dispose 与对话框等既有能力不写“全部阶段首次实现”。设计修订报告：\`results/23-resource-library-real-grv-wiring-folder-grid-coexistence-design-v4.md\`。错误账本：保留 ERR-001～016；本轮经扫描无新增错误（仅哈希误报），无追加入口。已同步 MASTER-PLAN。测试/tsc/build/Electron 因只读设计未执行（引用的数字均为既往报告）。**下一唯一动作：Codex 独立复验本修订；复验通过前不得实施阶段一，更不得进入阶段二～五、23E、第24阶段或桌宠。**
+- **第23阶段｜保留 GRV 生产协调器的公共表现层渐进接入与跨路由状态契约设计修订（v3，PLAN-106 修订 v3）已完成，等待 Codex 独立复验。** 本轮为设计返工（只读），未修改任何生产代码/测试/依赖/IPC/数据库/主题/视觉资产/\`src/fun-ui\`/桌宠；未 commit/push/reset/install。修订对应 ACCEPT-133 的 P1-1/P1-2/P2-1：①唯一架构决策：**保留 GenericResourceView 作为生产协调器**——十类类型路由与 FolderWindowPage 继续用 GRV，GRV 逐阶段消费 ResourceCollectionGrid/ResourceContextPanel/ResourcePackageCardShell 及新增窄表现组件，公共组件只经 props/events/slots 接收状态与动作、不复制第二套状态；**取消“阶段十一替换 GRV/路由组件切到 ResourceLibraryRoute”**，原阶段十一改为“阶段十一｜十类资源页与文件夹窗口公共表现层接入完整性收口（验证，不切换宿主，不退役 GRV）”；/resource-library 用独立聚合协调器，只与 GRV 共享表现契约；若未来需拆除 GRV 需另立逐状态域抽取设计并重新设计验收。②跨路由搜索/排序：行为保持型唯一决策——跨路由按“当前组件重建语义”重置搜索/排序/页码/类型专用筛选，删除 v2“不清空”承诺，不新增全局 store/URL query 筛选/第二套筛选所有者，每个 pageId 的筛选状态由当前页面实例拥有；给出 \`:key=pageConfig.id\` 重建语义与对应测试。③收窄第一阶段（阶段一：仅把中央网格表现委托给 ResourceCollectionGrid），精确白名单含新增 ResourceLibraryCollection.vue、仅改 GRV 单点委托、禁止 App/router/Electron/主题/桌宠/fun-ui、禁止嵌套 LibraryPageFrame、不并行实现列表/文件夹树/右栏/资源组；④§5 能力矩阵增“本轮是否迁移所有权”字段，非迁移者明确“所有权保留在 GRV/既有 composable，仅表现接线”，删除“阶段十一抽协调器”表述；⑤§7 唯一归属表拆开 shell 复用为三项具体能力，每项仅一个首次阶段，删除旧批次代号与模板占位符（交付前实际扫描：仅剩第 41 行 SHA-256 哈希误报，独立批次 token 0、美元符占位符 0）。设计修订报告：\`results/23-resource-library-grv-coordinator-progressive-presentation-cross-route-state-design-v3.md\`。错误账本：保留 ERR-001～012；**本轮新增 ERR-013**（草稿交付前扫描发现 3 处旧代号示例，已清除）。已同步 MASTER-PLAN Round 23D 的实施方式说明。测试/tsc/build/Electron 因只读设计未执行（引用的数字均为既往报告）。**下一唯一动作：Codex 独立复验本修订；复验通过前不得实施第一阶段（阶段一），更不得进入阶段二～十四、23E、第24阶段或桌宠。**
+- **第23阶段｜资源库既有壳层复用、生产能力迁移矩阵与统一范围契约设计修订 v2 已由 ACCEPT-133 独立复验不通过。** v2 的既有 library-shell 审计、`/resource-library` 七项数据契约、可用性权威链、删除边界和语义标题方向可保留；但阶段十一仍计划替换 5713 行 `GenericResourceView` 生产协调器，其白名单却只允许修改路由包装、两个宿主页面和深链 composable，既不允许修改 GRV，也没有新增承载集合/文件夹/查看器/运行态/资源组/对话框的协调器，2-25 又明确写着对话框状态要到阶段十一才抽取，因而 ERR-008 实质复发。类型胶囊跨路由保持搜索/排序也没有状态载体契约；“唯一首次阶段”表把同一 shell 能力分给阶段一/六/八，且残留 `A7` 与 `${T}`。禁止开始阶段一。详细证据：`results/23-resource-library-existing-shell-parity-matrix-unified-scope-design-v2-codex-acceptance.md`。**下一唯一任务：第23阶段｜保留 GRV 生产协调器的公共表现层渐进接入与跨路由状态契约设计修订。**
+- **第23阶段｜资源库既有壳层复用、生产能力迁移矩阵与统一范围契约设计修订（v2，PLAN-106 修订）已完成，等待 Codex 独立复验。** 本轮为设计返工（只读），未修改任何生产代码/测试/配置/路由/IPC/数据库/主题/视觉资产/\`src/fun-ui\`/桌宠冻结区；未 commit/push/reset/install。修订对应 ACCEPT-132 的 P1-1～P1-4 与 P2-1：①新增完整生产能力迁移矩阵（2-1～2-25，每行含 11 项），任何能力无闭环则禁止十类路由切换；②完整审计既有 library-shell（LibraryPageFrame/ResourceCollectionGrid/ResourceContextPanel/ResourcePackageCardShell/index.ts/样式/测试）并逐项唯一裁定（直接复用/扩展/适配/退役），禁止平行 Workspace/Grid/List/Package 壳；③唯一 K1 决策（保留十条类型路由 + 新增 /resource-library 全部入口 + 类型胶囊路由范围）与七项 /resource-library 数据契约（数据来源复用十个受信 pageConfig 的 sqliteGetPageData、规范 resourceType+resourceId 身份与去重优先级、单行/单页水合失败隔离、跨类型可比较公共排序字段、文件夹仍属各自 pageId 且“全部”左树为只读类型根分组、聚合 generation/dispose/子 token/广播按 pageId 或规范身份过滤、仅分页切片不承诺虚拟化），并加能力首次实现阶段总表（17 项各唯一）；④可用性复用权威链（ResourceAvailabilityService/StorageBinding/HomeAvailabilityBadge/HomeResourceContextContent 的 generation/request id/driveHint，列表不无界并发、driveHint 来自真实 resolve、晚到/卸载不写入），删除只保持管理器记录语义、不新增“删除真实文件”入口、不用 disabled 假按钮、真实删除归第26阶段只登记接口预留；⑤批次命名改为“阶段 N｜完整中文行为标题”，正文/CURRENT-STATE 不再以 A1～A9 为主标识，旧 A1～A9 仅保留为历史记录、不再作为实施依据。设计修订报告：`results/23-resource-library-existing-shell-parity-matrix-unified-scope-design-v2.md`。错误账本：本轮无新增错误；ERR-008～010 由本修订给出关闭方案（历史条目保留）。测试/tsc/build/Electron 因只读设计未执行（引用的数字均为既往报告）。**下一唯一动作：Codex 独立复验本修订设计；复验通过前不得实施第一阶段（阶段一），更不得进入阶段二～十四、23E、第24阶段或桌宠。**
+- **第23阶段｜资源页与文件夹树现状审计及分批重构设计已由 ACCEPT-132 独立验收不通过。** 核心事实审计基本正确，但存在四项 P1：生产路由切换前没有覆盖 GRV 全部真实能力的迁移矩阵；漏审既有 `LibraryPageFrame/ResourceCollectionGrid/ResourcePackageCardShell` 并重复造壳；统一资源库数据契约未定且类型胶囊/全部范围在多个批次重复归属；在第26阶段前设计无真实后端的“删除真实文件”入口并把正确硬盘提示误当纯视觉。另有批次 A1～A9 命名不符合用户要求、虚拟化事实不准确、`FolderTreeChildren` 不能直接充当纯树列。禁止开始生产实施。下一唯一任务为“第23阶段｜资源库既有壳层复用、生产能力迁移矩阵与统一范围契约设计修订”。详细证据见 `results/23-resource-page-folder-tree-current-state-audit-batched-refactor-design-codex-acceptance.md`。
+- **第23阶段｜资源页与文件夹树现状审计及分批重构设计（PLAN-106）已完成，等待 Codex 独立验收。** 本轮为只读审计 + 设计，未实施任何生产代码/测试/数据库/主题/视觉资产修改，未修改 App.vue、GenericResourceView.vue、MASTER-PLAN、`src/fun-ui`（既有脏子模块未触碰）、桌宠冻结区；未 commit/push/reset/install。真实数据库、Backups、pet-data、origin 推送防护（pushurl=DISABLED、push.default=nothing）均保持基线。设计把资源页重构拆为 **9 个语义批次（A1～A9）**：A1 先建可复用壳层与状态边界（纯新增、独立验收）、A2 专用文件夹树列+面包屑+树搜索接线、A3 统一网格/列表+类型胶囊、A4 右栏所在文件夹/资源包成员、A5 相似推荐+折叠投影、A6 资源组（混合包）模式、A7 十条类型路由与文件夹窗口迁壳层+“资源库”入口、A8 视觉与 D 主题基础映射+硬盘提示+删除两态分离、A9 整体 Electron 真实验收收口。关键区分：`/resource-view`（pages/ResourceView.vue，614 行）为遗留“硬盘总览/资源分布”仪表盘（商务仪表盘形态，非资源库目标）；十条类型页全部经 `components/ResourceView.vue` → `GenericResourceView.vue`（5412 行）；文件夹链 repository→IPC(preload)→composable→页面→广播完整。错误账本 ERR-002/ERR-007 适用且本轮明确规避；“本轮无新增错误”。测试/tsc/build/Electron 因设计门禁未改动代码而**未在本轮执行**（引用的数字均为既往报告，非本轮）。设计报告：`results/23-resource-page-folder-tree-current-state-audit-batched-refactor-design.md`。**下一唯一动作：Codex 独立验收本设计；通过前不得实施第一批（A1），更不得进入 A2～A9、23E、第24阶段或桌宠。**
 - 当前大阶段：第 23 阶段，核心桌面 UI 全面重做；PLAN-041-v2（含 ACCEPT-045 与 ACCEPT-046 两轮修订）已由 ACCEPT-047 独立验收通过，成为后续实施的权威执行设计；H1 测试类型逃逸已由 ACCEPT-044 关闭。
 - 当前状态：**第23阶段 Round 23C 已由 ACCEPT-131 独立验收通过并完成。** ACCEPT-130 的输出目录初始化、self-test 覆盖正式证据、缺少逐阶段必需检查清单、程序化 focus 冒充 Tab 命中四项阻断全部关闭；两次从不存在的全新目录运行真实 Electron 均 8 phases / 79 checks / 79 passed，迁移 29/29，分类定向 33 files / 683 passed，TypeScript、Build、Emoji 与 Electron smoke 通过。标准全量仍因用户运行游戏造成 3 项既有严格墙钟预算和 1 项 5 秒子进程超时失败，已按既有负载例外如实登记并隔离复验，未放宽阈值。下一唯一任务为“第23阶段｜资源页与文件夹树现状审计及分批重构设计”，只读审计，不直接实施资源页重构。
 - **回退闭环**：ACCEPT-110 的首页广播刷新失败清空旧入口、删除确认 unknown 伪装为 0 两项阻断，已由 ACCEPT-111 全部关闭。
@@ -69,6 +84,68 @@
 - 三份文字规格均可作为 DeepSeek 无法识图时的完整替代基准；不改变当前 23B-02 代码准入状态。
 
 ## 4. 最新可核实工程证据
+
+第23阶段｜共享可用性控制器存活门禁与最终事实记录 v7（ACCEPT-138，2026-08-29，通过）：
+
+- 通过项（保持）：五阶段结构、TypeCapsuleBar 的 GRV categories 入口、左栏唯一布局、FunGrid 等价算法、hasVisibleFolders 外层谓词、hasSupplementalContent/hasReadyContent、唯一 items 容器、九项 supplemental/empty 矩阵、六宽度响应式、阶段三第⑤步双入口迁移。
+- 修正：双存活门禁所有权（组件级 alive 保留 + probeAlive/disposed 独立）；唯一 ResourceAvailabilityProbeInput（含 identity）+ 唯一 update(input) 签名；最终事实 Get-Content=5713、Measure-Object -Line=5355、LF=5713、CR=0、split=5714、bytes=241621、SHA-256=A5F09E…。
+- 安全基线符合；只读设计验收未运行代码测试/构建；未 commit/push。
+- 下一唯一任务：**第23阶段｜资源与文件夹同网格集合壳接入**。只实施阶段一内部第一个步骤。
+
+第23阶段｜仅文件夹集合空态与共享可用性控制器闭环设计 v6（ACCEPT-137，2026-08-29，不通过）：
+
+- 通过项：五阶段结构、hasSupplementalContent/hasReadyContent、唯一 items 容器、仅文件夹空态和六宽度响应式设计通过。
+- P1：HomeResourceContextContent 的组件级 alive 同时保护收藏链，不能整体迁入 probe composable 后删除；须分离 probeAlive/disposed 与组件 alive。
+- P1：共享 controller 缺少唯一 `update(input)` 函数签名和输入类型归属，仍保留“或等价类型”候选。
+- P2：同一 SHA 下再次实测 Get-Content=5713、Measure-Object -Line=5355，v6 连续第三次写成 5412/5058，并残留文字错误。
+- 安全基线符合；只读设计验收未运行代码测试/构建；未 commit/push。
+- 下一唯一任务：**第23阶段｜共享可用性控制器存活门禁与最终事实记录定稿**。禁止生产实施。
+
+第23阶段｜五阶段资源库入口接线、布局等价与可用性状态定稿 v5（ACCEPT-136，2026-08-29，不通过）：
+
+- 通过项：五阶段结构、类型胶囊 GRV categories 入口、左栏唯一布局、外层可见内容谓词、FunGrid 主算法与五阶段内部顺序继续有效。
+- P1：ResourceCollectionGrid 真实 empty 分支只看 `items.length===0`，没有 supplemental 可见输入；仅文件夹场景会被 empty 截断，v5 真值表不可实现。
+- P1：新 composable 没有同时迁移 HomeResourceContextContent 的既有 controller；首页与资源页将保留两套 generation/request-id/alive 逻辑。
+- P2：同一 SHA 实测 Get-Content=5713、Measure-Object -Line=5355，报告仍写 5412/5058；800px 测试错误声称 767px 单列断点生效。
+- 安全基线符合；只读设计验收未运行代码测试/构建；未 commit/push。
+- 下一唯一任务：**第23阶段｜仅文件夹集合空态与共享可用性控制器闭环设计修订**。禁止生产实施。
+
+第23阶段｜公共表现组件真实接线与中央网格文件夹共存设计 v4（ACCEPT-135，2026-08-29，不通过）：
+
+- 五阶段压缩结构通过方向验收，继续作为唯一阶段结构，不恢复 14 阶段。
+- P1：阶段二 TypeCapsuleBar 未接十类 GRV 页；第一阶段左栏布局未唯一化，收藏过滤空态谓词使用 raw folders 而非 hasVisibleFolders。
+- P1：FunGrid 等价契约漏 customLayoutStyle、精确 clamp 和移动单列；availability 异步状态没有唯一 controller。
+- P1：压缩后的阶段三缺少固定内部实施顺序和逐步停止门禁。
+- P2：GRV `Get-Content` 取证仍误报，示意残留 `this as any` 及文字错误；新增 ERR-017～ERR-020。
+- 下一唯一任务：**第23阶段｜五阶段资源库实施计划入口接线、布局等价与可用性状态定稿**。禁止生产实施。
+
+第23阶段｜保留 GRV 生产协调器的公共表现层渐进接入与跨路由状态契约设计 v3（ACCEPT-134，2026-08-29，不通过）：
+
+- 通过方向：GRV 保留为十类路由和文件夹窗口生产协调器；跨路由按实例重建重置；聚合页不冒充完整 GRV。
+- P1：阶段二/三/六/七/八/九/十均需要 GRV 注入已有状态和回调，却把 GRV 排除或写成禁止结构修改，无法形成真实接线。
+- P1：第一阶段遗漏当前 FunGrid 内资源与文件夹卡/递归展开/推荐共存结构；整体替换、嵌套网格或拆网格都会造成功能或布局回退。
+- P1：`useResourceCollection` 没有 error ref，第一阶段却要求在不新增状态所有者的前提下展示 error/retry。
+- P2：GRV 行数、阶段十二协调器描述、ERR-013 交付声明及 diff-check 均存在事实或内部一致性错误；新增 ERR-014～ERR-016。
+- 下一唯一任务：**第23阶段｜公共表现组件逐阶段真实接线白名单与中央网格文件夹共存契约修订**。禁止生产实施。
+
+第23阶段｜资源库既有壳层复用、生产能力迁移矩阵与统一范围契约设计修订 v2（ACCEPT-133，2026-08-29，不通过）：
+
+- 通过项：完整识别既有 library-shell；`/resource-library` 受信逐页聚合、规范身份、失败隔离、分页/文件夹/生命周期契约可用；可用性与删除边界已回到真实能力范围；最终阶段只验收，阶段标题使用完整语义。
+- P1：阶段十一声称替换 GRV，却没有允许抽取或新增承载其集合、文件夹、查看器、运行态、资源组与对话框的协调器；矩阵结论无法由批次白名单实际执行，ERR-008 复发。
+- P1：类型胶囊跨路由保持搜索/排序没有唯一状态载体、恢复顺序和类型专用筛选清理契约。
+- P2：唯一首次阶段表仍让同一 shell 能力跨阶段一/六/八，且残留 `A7`、`${T}` 文本。
+- 安全基线、数据库、Backups、pet-data、生产 diff 与 Git 防护符合；只读设计验收未运行代码测试/构建。
+- 下一唯一任务：**第23阶段｜保留 GRV 生产协调器的公共表现层渐进接入与跨路由状态契约设计修订**。禁止生产实施。
+
+第23阶段｜资源页与文件夹树现状审计及分批重构设计（ACCEPT-132，2026-08-28，不通过）：
+
+- 范围与安全合规：仅设计报告和状态文档变化；生产、测试、数据库、fun-ui、桌宠均未触碰；HEAD/backup 为 `08bd799`，数据库与 Backups 基线不变。
+- P1：新壳层前六批没有承接 GRV 的完整生产能力，第七批却只改路由包装便切换十类页面，必然丢失 CRUD、批量、查看器、拖拽、路径修复、scoped 保存等行为。
+- P1：漏审已有 `LibraryPageFrame`、`ResourceCollectionGrid`、`ResourcePackageCardShell`，错误地重复设计公共壳层；统一资源库跨 pageId 的读取/分页/排序/文件夹范围与身份契约也未定稿。
+- P1：类型胶囊/全部资源在多个批次重复归属；最终验收批暗含生产功能；第26阶段前又设计无真实后端的“删除真实文件”入口，正确硬盘提示没有绑定现有权威可用性链。
+- P2：仍以 A1～A9 引用小阶段，不符合用户要求；“既有虚拟化”事实不成立；内联网格组件 `FolderTreeChildren` 不能直接作为纯树列。
+- 新增错误账本 ERR-008～ERR-010。详细证据：`results/23-resource-page-folder-tree-current-state-audit-batched-refactor-design-codex-acceptance.md`。
+- 下一唯一任务：**第23阶段｜资源库既有壳层复用、生产能力迁移矩阵与统一范围契约设计修订**。禁止生产实施。
 
 第23阶段｜分类中心 Electron 验收输出目录、证据隔离与必需检查清单修复（ACCEPT-131，2026-08-28，通过）：
 
@@ -1275,7 +1352,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 - 首次私人 GitHub 备份已由 Codex 完成最终验证（2026-08-23）：`sukeyase/resourcemanage` visibility=private（GitHub API 认证验证），测试分支 tmp-test 已删除，默认分支与唯一分支均为 main；origin（klsdf/GreenResourcesManager，PUBLIC）推送防护未解除。历史重写（用户指示）后远端 main = `9abb042`，映射见 §8 重写条目。
 - DeepSeek 不处理 GitHub；UI 实施通过 Codex 独立验收后，由 Codex 完成验收与后续备份确认。
 - Round 23A 已完成；Round 23B（23B-01/02/03）已由 ACCEPT-103 整体完成。
-- Round 23C v4 设计已由 ACCEPT-107 通过；批 1～9 与最终 Electron 收口已由 ACCEPT-131 完成。下一唯一任务为「第23阶段｜资源页与文件夹树现状审计及分批重构设计」。
+- Round 23C v4 设计已由 ACCEPT-107 通过；批 1～9 与最终 Electron 收口已由 ACCEPT-131 完成。资源库五阶段结构已确认，但 v4 细节由 ACCEPT-135 判定不通过。下一唯一任务为「第23阶段｜五阶段资源库实施计划入口接线、布局等价与可用性状态定稿」。
 - 若后续用户改选恢复原库，任务应命名为「第23阶段｜原数据库副本真实性核验」。
 - 不得使用 C1、C2 等含糊任务标题。
 
@@ -1287,7 +1364,7 @@ ACCEPT-103 通过后私人 GitHub 备份：
 |---|---|---|---|
 | 21 | 桌面安全、真实运行和核心链路收口 | 已完成并通过独立验收 | 无 |
 | 22 | 类型清零与前端可重构基础 | 已完成；类型清零与前端工程基础已收口 | 无 |
-| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B、Round 23C 已完成 | 资源页与文件夹树现状审计及分批重构设计 |
+| 23 | 核心桌面 UI 全面重做 | 进行中；23A、Round 23B、Round 23C 已完成；Round 23D 五阶段设计由 ACCEPT-138 通过 | 资源与文件夹同网格集合壳接入 |
 | 24 | A/B/D 完整主题与视觉验收 | 未开始；A/B/D 主题精修 | A/B/D 主题精修 |
 | 25 | 通用资源包、内置查看器与游戏启动 | 未开始 | 通用资源包、内置查看器与游戏启动 |
 | 26 | 本地安全删除与 Desktop 1.0 | 未开始 | 双删除语义、删除事务与 Desktop 1.0 |
@@ -1300,6 +1377,50 @@ ACCEPT-103 通过后私人 GitHub 备份：
 ---
 
 ## 8. 决策与调整日志
+
+### 2026-08-29｜资源库设计压缩为五阶段，但 v4 细节未通过
+
+- 用户要求将资源库实施阶段压缩到五个；ACCEPT-135 确认五阶段结构可以保留，不恢复十四阶段。
+- v4 尚有类型胶囊 GRV 入口、左栏唯一布局、收藏过滤空态、FunGrid 等价参数、availability controller 和阶段内部顺序门禁缺口。
+- 错误账本追加 ERR-017～ERR-020。下一唯一任务：**第23阶段｜五阶段资源库实施计划入口接线、布局等价与可用性状态定稿**。只读修订，禁止生产实施。
+
+### 2026-08-29｜五阶段资源库 v5 设计复验未通过
+
+- ACCEPT-136 保留五阶段结构及 v5 已定稿的类型胶囊、左栏、外层谓词、FunGrid 主算法和内部顺序。
+- 仅文件夹内容仍会被 ResourceCollectionGrid 的真实 `items.length===0` empty 分支截断；可用性 composable 也没有迁移首页现有 controller，尚未形成唯一实现。
+- v5 再次误报 Get-Content/Measure-Object 输出，并把 800px 与 767px 单列断点混为同一断言；错误账本追加 ERR-021～ERR-023。
+- 下一唯一任务：**第23阶段｜仅文件夹集合空态与共享可用性控制器闭环设计修订**。只读修订，禁止生产实施。
+
+### 2026-08-29｜仅文件夹空态与共享可用性 controller v6 复验未通过
+
+- ACCEPT-137 确认 supplemental/empty 和响应式断点设计通过。
+- 共享 controller 尚未区分 HomeResourceContextContent 的组件 alive 与探测专用 probeAlive，且没有唯一 update(input) 类型签名。
+- 最终事实输出连续第三次误报；错误账本追加 ERR-024，并登记 ERR-020 再次复发。
+- 下一唯一任务：**第23阶段｜共享可用性控制器存活门禁与最终事实记录定稿**。只读微修，禁止生产实施。
+
+### 2026-08-29｜Round 23D 五阶段资源库设计门禁完成
+
+- ACCEPT-138 通过 v7，关闭 ACCEPT-135～137 的全部设计阻断；五阶段结构正式进入实施。
+- ERR-020～024 的最终预防契约有效；实施阶段三时额外保留 nullable currentInput/currentIdentity 与 redetect 首次调用保护。
+- 下一唯一任务：**第23阶段｜资源与文件夹同网格集合壳接入**。只实施阶段一内部第一个步骤，不并行进入列表或文件夹树。
+
+### 2026-08-29｜保留 GRV 协调器的渐进接入设计 v3 未通过
+
+- ACCEPT-134 保留“不替换 GRV”和跨路由重置方向，但阶段二至十的真实接线白名单仍排除 GRV；第一阶段也没有覆盖资源与文件夹共存网格，且 error 状态没有生产来源。
+- 报告另有 GRV 行数、阶段十二架构文字、ERR-013 交付声明和 diff-check 不一致；错误账本追加 ERR-014～ERR-016。
+- 下一唯一任务：**第23阶段｜公共表现组件逐阶段真实接线白名单与中央网格文件夹共存契约修订**。只读修订，禁止生产实施。
+
+### 2026-08-29｜资源库迁移矩阵与统一范围契约设计 v2 未通过
+
+- ACCEPT-133 判定不通过：v2 已修正壳层漏审、统一范围数据契约、可用性与删除边界，但阶段十一仍无可执行的 GRV 生产协调能力承接位置；类型胶囊跨路由状态契约也未定稿。
+- “唯一首次阶段”表内部仍不唯一，并残留旧代号和模板占位符；错误账本追加 ERR-011、ERR-012。
+- 下一唯一任务：**第23阶段｜保留 GRV 生产协调器的公共表现层渐进接入与跨路由状态契约设计修订**。只读修订，禁止生产实施。
+
+### 2026-08-28｜资源页与文件夹树首版设计未通过
+
+- ACCEPT-132 判定不通过：新壳层切换缺完整生产能力迁移闭环，遗漏既有 library-shell 并重复造壳，统一资源库数据契约未定且批次归属冲突，可用性/真实删除设计越过当前阶段能力边界。
+- 批次字母编号、虚拟化事实与纯树列组件复用判断也需修正；已向错误经验账本追加 ERR-008～ERR-010。
+- 下一唯一任务：**第23阶段｜资源库既有壳层复用、生产能力迁移矩阵与统一范围契约设计修订**。只读修订，禁止生产实施。
 
 ### 2026-08-28｜Round 23C 整体完成并启用 DeepSeek 错误经验账本
 
