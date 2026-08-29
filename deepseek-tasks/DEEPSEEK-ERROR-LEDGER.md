@@ -267,3 +267,60 @@
 - 预防规则：所有备份基线必须同时写完整目录与 count/bytes，主 Backups 和 SaveData/Backups 永远分列；实施报告落盘前必须在最终稳定工作树重跑最终门禁，只抄录命令末尾 summary，不用手算或沿用中间运行数字。
 - 回归证据：ACCEPT-139 独立复现主 Backups 670/65863680、SaveData/Backups 3/647168，以及全量 300 files / 6253 passed / 4 skipped / 0 failed（6257 total）。下一实施报告必须按完整路径分列并记录最终实测 summary。
 - 是否复发：ERR-020 的事实取证同类问题再次复发；待下一批验证预防规则。
+
+
+### ERR-026｜用 Get-Content/Add-Content 默认编码追加含非 ASCII 的测试文件导致 UTF-8 损坏
+
+- 日期：2026-08-29
+- 任务：第23阶段｜资源列表模式与网格视图共享状态接入
+- 现象：向 round23-resource-folder-single-grid.spec.ts 追加含中文与箭头（例如到某列表/网格字样）的 Part F 测试块时，使用 Get-Content -Raw | Add-Content -NoNewline 追加，导致追加内容中的多字节 UTF-8 字符被按错误编码写入，整文件出现无效 UTF-8 字节（.NET 严格解码报错 Unable to translate bytes [E2][86]），read/grep 工具无法读取。
+- 根因：PowerShell 的 Get-Content/Add-Content 默认编码判断在含 UTF-8 无 BOM 非 ASCII 内容的文件上不可靠，追加路径把多字节字符按宽松替换处理，未使用显式 UTF-8 字节级 API。
+- 预防规则：凡向已存在且含非 ASCII 字符的文本文件追加/替换内容，优先使用 tools.write/tools.edit（字节级 UTF-8 安全）；若必须用 PowerShell，统一使用 [IO.File]::ReadAllText(path, UTF8) 与 [IO.File]::WriteAllText/AppendAllText(path, content, UTF8) 的显式 UTF-8 字节级 API，禁止用 Get-Content -Raw | Add-Content 默认编码链路；写入后立即用严格 UTF-8 解码校验（new UTF8Encoding(false, true).GetString(bytes)）验证全文件有效。
+- 回归证据：损坏后按字节偏移定位附加边界（有效前缀 0..33089），截断至有效前缀，再用 [IO.File]::AppendAllText(..., UTF8) 重新追加 Part F 块；最终文件 45889 bytes 严格 UTF-8 有效，npx vitest run round23-resource-folder-single-grid.spec.ts 53/53 通过，tsc --noEmit exit 0，git diff --check EXIT=0。同类 Add-Content 追加路径不再使用。
+- 是否复发：首次登记，已修复（本次使用文件编辑工具与显式 UTF-8 字节级 API）。
+
+### ERR-027｜组合既有页面 toolbarConfig.items 时无条件追加右侧控制导致重复渲染
+
+- 日期：2026-08-29
+- 任务：第23阶段｜资源列表模式与网格视图共享状态接入（核对修正）
+- 现象：GRV 重写的 `toolbarConfig` 产出 `items = [...pageToolbar.items, ...modeButtons, ...rightControls]`，其中 `rightControls` 无条件包含 `multi-select/layout/sort`；而真实十个资源页 `toolbarConfig.items` 本身（GamePage.json 等）就已含 `[button, button, search, multi-select, layout, sort]`，导致工具栏右侧控制（多选/布局/排序）在页面中重复渲染两次。既有 GRV 测试因 BaseView 被桩化，未捕获该 UI 回归。
+- 根因：把“保证右栏控制存在”误当作页面基础 items 不含这些类型；未反向核对页面 `toolbarConfig.items` 的真实类型构成，直接追加造成重复。TOOLBAR 右侧控制由 `rightItems` 对 items 按 type 过滤后整组渲染，任意类型出现两次即渲染两次。
+- 预防规则：组合公共配置与页面配置时，先读取页面基础 items 的类型集合（`baseItemTypes`），任何可能已存在于基础 items 的项必须先判重再追加；用于验证应真实读取 `toolbarConfig.items` 并断言 `multi-select/layout/sort` 各出现一次（行为测试），而不是只查源码字符串。
+- 回归证据：`[IO.File]::ReadAllBytes` + 严格 UTF-8 校验 GRV/测试文件有效；`npx vitest run src/tests/round23-resource-folder-single-grid.spec.ts` → `54/54 通过`（含新增“toolbarConfig 复用页面 items 且右侧控制各出现一次”行为测试）；`npx tsc --noEmit --pretty false` exit 0；`npm run test:run` → `300 files / 6270 passed / 4 skipped / 0 failed（6274 total）`，exit 0；`npm run build` exit 0；`git diff --check` EXIT=0。
+- 是否复发：首次登记，已修复（本轮修正为判重后追加）。
+
+### ERR-028｜为补 listitem 语义把可见条件留在子组件上，产生空布局单元
+
+- 日期：2026-08-29
+- 任务：第23阶段｜资源列表模式与网格视图共享状态接入验收
+- 现象：文件夹递归树与推荐各新增一个永远渲染的 `.resource-collection__item[role=listitem]` wrapper，真实 `v-if` 仍放在内部 FolderTreeChildren/RecommendationSection 上；未展开或无推荐时 wrapper 为空，却仍占一个 grid cell/list row。
+- 根因：只验证 role=list 的直接子级语义，没有同时验证条件渲染和布局项数量；把“wrapper 需要 listitem”错误转化为“wrapper 必须永久存在”。
+- 预防规则：条件内容新增语义 wrapper 时，可见条件必须控制最外层布局/语义节点；测试除 role 外还必须断言直接子级精确数量、无空 listitem、展开/收起和推荐出现/消失前后的数量变化。
+- 回归证据：ACCEPT-140；返工必须证明一个未展开且无推荐的文件夹只产生文件夹卡对应的一个 supplemental listitem。
+- 是否复发：ERR-021 的跨层可见性问题同类复发，待返工。
+- 返工关闭（2026-08-29）：`GenericResourceView.vue` 把递归树/顶层推荐的可见 `v-if` 移到最外层 `.resource-collection__item[role=listitem]` wrapper；未展开且无推荐只产生文件夹卡一个 listitem，grid/list 均验证精确数量、无空 listitem、展开/收起与推荐出现/消失计数一致。回归证据：round23 spec 58/58 通过；tsc exit 0；全量 300 files/6274 passed/4 skipped/0 failed（6278）。
+- Codex 关闭确认：ACCEPT-141 独立复验通过，ERR-028 关闭。
+
+### ERR-029｜把子组件 emitted 误当成父级真实回调已收到事件
+
+- 日期：2026-08-29
+- 任务：第23阶段｜资源列表模式与网格视图共享状态接入验收
+- 现象：action/tag-click 测试标题和报告声称验证 GRV 原回调收到正确参数，实际断言只有 MediaCard 测试桩自身 `emitted('action')` / `emitted('tag-click')`。
+- 根因：测试停在事件源，没有沿 Vue 父绑定验证消费者；注释把预期链路当成了已观测事实。
+- 预防规则：声称验证父回调时必须在父 owner seam 安装 spy 或可观察 adapter，DOM 触发后断言父回调调用次数、顺序和参数；子组件 emitted 只能证明事件源，不能作为消费者证据。
+- 回归证据：ACCEPT-140；返工测试须直接证明 GRV handleResourceAction/handleTagClick 收到目标资源与 Tag。
+- 是否复发：集成链证据不足问题再次出现，待返工。
+- 返工关闭（2026-08-29）：action/tag-click 测试改用真实下游 adapter（`executeActionHandler` / `router.push`）断言调用次数与完整参数（目标资源 id=g1、handlerName=undefined；`buildTagSearchLocation(['tagX'])`）；子组件 emitted 仅保留为事件源补充。回归证据：round23 spec 58/58 通过；tsc exit 0；全量 300 files/6274 passed/4 skipped/0 failed（6278）。
+- Codex 关闭确认：ACCEPT-141 独立复验通过，ERR-029 关闭。
+
+### ERR-030｜只看 Build 退出码，遗漏本轮新增的重复对象键编译警告
+
+- 日期：2026-08-29
+- 任务：第23阶段｜资源列表模式与网格视图共享状态接入验收
+- 现象：setup return object 在 `...resourcePage` 前后两次显式返回 toolbarConfig；esbuild 报 `Duplicate key "toolbarConfig" in object literal`，但实施报告只记录 Build exit 0 并称通过。
+- 根因：为了让本地 toolbarConfig 覆盖 spread 字段，在 spread 后正确保留一次，却忘记删除 spread 前旧返回项；验收日志只检查进程退出码，没有扫描新增 warning。
+- 预防规则：覆盖 spread 字段时同一显式 key 只保留 spread 后一次；Build 除 exit code 外必须检查本轮新增 warning/error 文本，新增 duplicate key、unresolved、Vue compile warning 均视为未 clean。
+- 回归证据：ACCEPT-140；返工须删除前置重复键并证明 Build 输出不再含 duplicate toolbarConfig key。
+- 是否复发：首次登记，待返工。
+- 返工关闭（2026-08-29）：删除 `...resourcePage` 前重复的 `toolbarConfig` 返回项（仅保留 spread 后覆盖项）；Build 完整输出扫描无 `Duplicate key "toolbarConfig"` 也无本轮新增 warning。回归证据：npm run build exit 0（built in 6.50s，完整输出无 warning/error 行）；tsc exit 0。
+- Codex 关闭确认：ACCEPT-141 独立 Build 复验通过，ERR-030 关闭。

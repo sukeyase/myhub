@@ -1,8 +1,10 @@
 <template>
   <ResourceCollectionGrid
+    v-if="viewMode === 'grid'"
     :items="items"
     :item-key="itemKey"
     state="ready"
+    view-mode="grid"
     :grid-template-columns="gridTemplateColumns"
     :gap="GAP"
     :padding="PADDING"
@@ -17,11 +19,27 @@
       <slot name="supplemental" />
     </template>
   </ResourceCollectionGrid>
+
+  <ResourceListView
+    v-else
+    :items="items"
+    :item-key="itemKey"
+    :gap="GAP"
+    :padding="PADDING"
+  >
+    <template #item="{ item, index }">
+      <slot name="item" :item="item" :index="index" :view-mode="'list'" />
+    </template>
+    <template #supplemental>
+      <slot name="supplemental" />
+    </template>
+  </ResourceListView>
 </template>
 
 <script setup lang="ts" generic="T">
 import { computed } from 'vue'
 import ResourceCollectionGrid from '../library-shell/ResourceCollectionGrid.vue'
+import ResourceListView from './ResourceListView.vue'
 
 const GAP = '20px'
 const PADDING = '10px 20px'
@@ -29,6 +47,7 @@ const PADDING = '10px 20px'
 const props = withDefaults(defineProps<{
   items?: T[]
   itemKey?: keyof T | ((item: T, index: number) => string | number)
+  viewMode?: 'grid' | 'list'
   hasVisibleFolders?: boolean
   scale?: number
   baseWidth?: number
@@ -38,6 +57,7 @@ const props = withDefaults(defineProps<{
   singleColumnOnMobile?: boolean
 }>(), {
   items: () => [],
+  viewMode: 'grid',
   hasVisibleFolders: false,
   scale: 100,
   baseWidth: 400,

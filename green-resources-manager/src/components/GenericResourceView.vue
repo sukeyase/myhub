@@ -73,7 +73,8 @@
       <!-- Round 23D 阶段一（第一个内部步骤）：资源与文件夹经同一集合壳同网格共存。
            资源先于文件夹；supplemental 槽投影现有文件夹组（卡片 + 递归子 + 推荐）。 -->
       <ResourceLibraryCollection
-        v-if="viewMode === 'grid' && mountCollection"
+        v-if="(viewMode === 'grid' || viewMode === 'list') && mountCollection"
+        :view-mode="collectionViewMode"
         :items="paginatedItems"
         :item-key="resourceItemKey"
         :has-visible-folders="hasVisibleFolders"
@@ -108,72 +109,76 @@
                Phase 12: "仅看收藏"激活时整体隐藏分类文件夹卡（容器不可收藏） -->
           <template v-if="!favoritesFilterActive">
           <template v-for="folder in folders" :key="'folder-group-' + folder.id">
-            <ExpandableResourceFolderCard
-              :folder="folder"
-              :child-count="folderChildCounts[folder.id] || 0"
-              :scale="scale"
-              :is-expanded="expandedFolderId === folder.id"
-              @click="handleFolderClick(folder)"
-              @contextmenu="handleFolderCardContextMenu"
-            />
-            <!-- Phase 15: nested tree children -->
-            <FolderTreeChildren
-              v-if="folderTree.isExpanded(folder.id)"
-              :page-id="currentPageId"
-              :parent-folder-id="folder.id"
-              :expanded-ids="folderTree.expandedIds.value"
-              :node-states="folderTree.nodeStates"
-              :children-cache="folderTree.childrenCache.value"
-              @toggle="(fid: string) => handleFolderRecToggle(fid)"
-              @resource-click="(resource) => handleResourceAction(resource)"
-            >
-              <template #resource-card="{ resource }">
-                <MediaCard
-                  :item="resource"
-                  :scale="scale"
-                  :is-electron-environment="isElectronEnvironment"
-                  :is-multi-select-mode="isMultiSelectMode"
-                  :file-exists="getFileExists"
-                  :is-running="isResourceRunning"
-                  :is-selected="isItemSelected"
-                  @click="() => showDetail(resource)"
-                  @contextmenu="(event) => handleContextMenu(event, resource)"
-                  @toggle-select="() => toggleSelectItem(resource)"
-                />
-              </template>
-              <!-- Phase 19 Round 2 v3: 嵌套文件夹推荐扩展点（递归 slot） -->
-              <template #recommendation="{ folderId: nestedFid }">
-                <RecommendationSection
-                  v-if="!isFolderWindow && activeRecommendationFolderId === nestedFid && folderRecommendations && folderRecommendations.state"
-                  :hits="folderRecommendations.state.hits"
-                  :loading="folderRecommendations.state.loading"
-                  :disabled="folderRecommendations.state.disabled"
-                  :error="folderRecommendations.state.error"
-                  :error-code="folderRecommendations.state.errorCode"
-                  :limit="4"
-                  :feedback-enabled="true"
-                  @refresh="folderRecommendations.refresh()"
-                  @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
-                  @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
-                  @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
-                />
-              </template>
-            </FolderTreeChildren>
-            <!-- Phase 19 Round 2 v3：顶层文件夹展开推荐 -->
-            <RecommendationSection
-              v-if="!isFolderWindow && activeRecommendationFolderId === folder.id && folderRecommendations && folderRecommendations.state"
-              :hits="folderRecommendations.state.hits"
-              :loading="folderRecommendations.state.loading"
-              :disabled="folderRecommendations.state.disabled"
-              :error="folderRecommendations.state.error"
-              :error-code="folderRecommendations.state.errorCode"
-              :limit="4"
-              :feedback-enabled="true"
-              @refresh="folderRecommendations.refresh()"
-              @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
-              @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
-              @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
-            />
+            <div class="resource-collection__item" role="listitem">
+              <ExpandableResourceFolderCard
+                :folder="folder"
+                :child-count="folderChildCounts[folder.id] || 0"
+                :scale="scale"
+                :is-expanded="expandedFolderId === folder.id"
+                @click="handleFolderClick(folder)"
+                @contextmenu="handleFolderCardContextMenu"
+              />
+            </div>
+            <!-- Phase 15: nested tree children（递归子级也作为列表项承载，保证 role=list 的直接子级均为 listitem） -->
+            <div v-if="folderTree.isExpanded(folder.id)" class="resource-collection__item" role="listitem">
+              <FolderTreeChildren
+                :page-id="currentPageId"
+                :parent-folder-id="folder.id"
+                :expanded-ids="folderTree.expandedIds.value"
+                :node-states="folderTree.nodeStates"
+                :children-cache="folderTree.childrenCache.value"
+                @toggle="(fid: string) => handleFolderRecToggle(fid)"
+                @resource-click="(resource) => handleResourceAction(resource)"
+              >
+                <template #resource-card="{ resource }">
+                  <MediaCard
+                    :item="resource"
+                    :scale="scale"
+                    :is-electron-environment="isElectronEnvironment"
+                    :is-multi-select-mode="isMultiSelectMode"
+                    :file-exists="getFileExists"
+                    :is-running="isResourceRunning"
+                    :is-selected="isItemSelected"
+                    @click="() => showDetail(resource)"
+                    @contextmenu="(event) => handleContextMenu(event, resource)"
+                    @toggle-select="() => toggleSelectItem(resource)"
+                  />
+                </template>
+                <!-- Phase 19 Round 2 v3: 嵌套文件夹推荐扩展点（递归 slot） -->
+                <template #recommendation="{ folderId: nestedFid }">
+                  <RecommendationSection
+                    v-if="!isFolderWindow && activeRecommendationFolderId === nestedFid && folderRecommendations && folderRecommendations.state"
+                    :hits="folderRecommendations.state.hits"
+                    :loading="folderRecommendations.state.loading"
+                    :disabled="folderRecommendations.state.disabled"
+                    :error="folderRecommendations.state.error"
+                    :error-code="folderRecommendations.state.errorCode"
+                    :limit="4"
+                    :feedback-enabled="true"
+                    @refresh="folderRecommendations.refresh()"
+                    @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
+                    @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
+                    @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
+                  />
+                </template>
+              </FolderTreeChildren>
+            </div>
+            <!-- Phase 19 Round 2 v3：顶层文件夹展开推荐（作为列表项承载） -->
+            <div v-if="!isFolderWindow && activeRecommendationFolderId === folder.id && folderRecommendations && folderRecommendations.state" class="resource-collection__item" role="listitem">
+              <RecommendationSection
+                :hits="folderRecommendations.state.hits"
+                :loading="folderRecommendations.state.loading"
+                :disabled="folderRecommendations.state.disabled"
+                :error="folderRecommendations.state.error"
+                :error-code="folderRecommendations.state.errorCode"
+                :limit="4"
+                :feedback-enabled="true"
+                @refresh="folderRecommendations.refresh()"
+                @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
+                @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
+                @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
+              />
+            </div>
           </template>
           </template>
         </template>
@@ -213,7 +218,7 @@
         />
       </FunGrid>
       <div v-else-if="viewMode === 'groups'" class="empty-grid">{{ $t('mediaGroups.noCandidates') }}</div>
-      <div v-else-if="viewMode === 'grid'" class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
+      <div v-else-if="viewMode === 'grid' || viewMode === 'list'" class="empty-grid" :class="{ 'is-dragging': isDragOver }"></div>
       <!-- Phase 16: toolbar view mode toggle button (rendered via toolbarConfig.buttons) -->
     </div>
           </BaseView>
@@ -904,7 +909,10 @@ export default defineComponent({
     // ==========================================================================
     const folderComposable = useResourceFolders()
     // Phase 16: Media groups mode
-    const viewMode = ref<'grid' | 'groups'>('grid')
+    // Phase 16: Media groups mode。
+    // Round 23D 阶段一内部第二个步骤：viewMode 扩展为 grid | list | groups 三种真实状态。
+    // grid 与 list 消费同一份 paginatedItems/选择身份/分页/搜索/排序/过滤结果；groups 走原 FunGrid 与媒体组状态。
+    const viewMode = ref<'grid' | 'list' | 'groups'>('grid')
     const mg = useMediaGroups()
     const showGroupCreateDialog = ref(false)
     const showGroupDetailPanel = ref(false)
@@ -941,13 +949,53 @@ export default defineComponent({
     const groupMutating = ref(false)
     let groupsSubscribed = false
 
-    // Toolbar button for mode toggle
-    const toolbarConfig = computed(() => ({
-      buttons: [
-        { id: 'toggle-groups-mode', icon: viewMode.value === 'groups' ? 'clipboard' : 'category-center', label: viewMode.value === 'groups' ? 'modeGrid' : 'modeGroups', action: 'toggleViewMode' },
-        ...(viewMode.value === 'groups' ? [{ id: 'create-group', icon: 'plus', label: 'create', action: 'showGroupCreateDialog' }] : []),
-      ],
-    }))
+    // Round 23D 阶段一内部第二个步骤：复用现有 toolbar 配置增加明确的网格/列表切换入口。
+    // BaseView 经 Toolbar 消费 toolbarConfig.items（而非 buttons）；此处产出可渲染的 items 数组，
+    // 既保留页面既有按钮/右栏控制，又提供网格/列表与媒体组切换入口。
+    interface ToolbarModeButton {
+      id?: string
+      type: string
+      label?: string
+      action?: string
+      icon?: string
+      buttonType?: 'primary' | 'secondary'
+      placeholder?: string
+    }
+    const toolbarConfig = computed(() => {
+      const pageToolbar = props.pageConfig?.toolbarConfig
+      const baseItems = pageToolbar?.items ?? []
+      const modeButtons: ToolbarModeButton[] = [
+        {
+          id: 'toggle-grid-list',
+          type: 'button',
+          icon: viewMode.value === 'list' ? 'category-center' : 'clipboard',
+          label: viewMode.value === 'list' ? '网格' : '列表',
+          action: 'toggleGridList',
+        },
+        {
+          id: 'toggle-groups-mode',
+          type: 'button',
+          icon: viewMode.value === 'groups' ? 'clipboard' : 'category-center',
+          label: viewMode.value === 'groups' ? '网格' : '媒体组',
+          action: 'toggleViewMode',
+        },
+      ]
+      if (viewMode.value === 'groups') {
+        modeButtons.push({ id: 'create-group', type: 'button', icon: 'plus', label: '创建媒体组', action: 'showGroupCreateDialog' })
+      }
+      // 右侧控制（多选/布局/排序）：页面基础 items 已含时不再重复添加，避免重复渲染。
+      const rightControls: ToolbarModeButton[] = []
+      const baseItemTypes = (pageToolbar?.items ?? []).map((item: { type?: string }) => item.type)
+      if (!baseItemTypes.includes('multi-select')) rightControls.push({ type: 'multi-select' })
+      if (!baseItemTypes.includes('layout')) rightControls.push({ type: 'layout' })
+      // 页面的真实排序选项在 pageConfig.sortOptions（顶层），并非一定在 toolbarConfig.sortOptions。
+      if (props.pageConfig?.sortOptions && props.pageConfig.sortOptions.length > 0 && !baseItemTypes.includes('sort')) rightControls.push({ type: 'sort' })
+      return {
+        ...(pageToolbar ?? {}),
+        sortOptions: props.pageConfig?.sortOptions ? props.pageConfig.sortOptions.map(o => ({ id: o.id, label: o.label })) : pageToolbar?.sortOptions,
+        items: [...baseItems, ...modeButtons, ...rightControls],
+      }
+    })
 
     // Map ungrouped refs to actual items for MediaCard rendering
     const mgUngroupedItems = computed(() => {
@@ -961,8 +1009,12 @@ export default defineComponent({
       })).filter(Boolean)
     })
 
+    // Round 23D 阶段一内部第二个步骤：grid/list 切换与 groups 切换互不覆盖，且都不重新加载资源集合。
+    // grid <-> list 只改变当前集合表现组件；groups 仍走原 FunGrid 与媒体组状态,仅在进入 groups 时拉取媒体组。
     function toggleViewMode() {
-      if (viewMode.value === 'grid') {
+      if (viewMode.value === 'groups') {
+        viewMode.value = 'grid'
+      } else {
         viewMode.value = 'groups'
         mg.fetchGroups(currentPageId.value)
         mg.fetchUngrouped(currentPageId.value)
@@ -975,9 +1027,12 @@ export default defineComponent({
             }
           })
         }
-      } else {
-        viewMode.value = 'grid'
       }
+    }
+
+    // 网格 <-> 列表切换：只更新 viewMode，不调用 sqliteGetPageData/folderList，不创建第二套加载流程。
+    function toggleGridList() {
+      viewMode.value = viewMode.value === 'list' ? 'grid' : 'list'
     }
 
     const showGroupContextMenu = ref(false)
@@ -4383,11 +4438,16 @@ export default defineComponent({
     const mountCollection = computed(() => (resourcePage.paginatedItems.value?.length ?? 0) > 0 || hasVisibleFolders.value)
     // 资源卡唯一身份 key 解析器（保留现有规范 id 语义）。
     const resourceItemKey = (item: BaseResources): string => String(item.id?.value ?? item.id)
+    // Round 23D 阶段一内部第二个步骤：资源集合只接受 grid/list 两个真实表现模式；
+    // collectionViewMode 把三态 viewMode 约束为 ResourceLibraryCollection 需要的二态（groups 走 FunGrid，不进入集合壳）。
+    const collectionViewMode = computed<'grid' | 'list'>(() => (viewMode.value === 'list' ? 'list' : 'grid'))
 
     // 处理灵活工具栏按钮点击
     const handleButtonClick = async (item: any) => {
       // 支持直接调用 showAddDialogHandler 和其他预设方法
-      if (item.action === 'toggleViewMode') {
+      if (item.action === 'toggleGridList') {
+        toggleGridList()
+      } else if (item.action === 'toggleViewMode') {
         toggleViewMode()
       } else if (item.action === 'showGroupCreateDialog') {
         showGroupCreateDialog.value = true
@@ -4834,7 +4894,7 @@ export default defineComponent({
       // 第21阶段 Round 3：批量导入由 App.vue coordinator 统一管理
       batchImportCoordinator,
       // Phase 16: Media groups
-      viewMode, toggleViewMode, toolbarConfig, mg, selectedGroup,
+      viewMode, toggleViewMode, mg, selectedGroup,
       showGroupCreateDialog, showGroupDetailPanel,
       handleGroupDissolve, handleGroupCreated,
       handleGroupChangeMain, handleGroupChangeMainConfirm,
@@ -4909,6 +4969,9 @@ export default defineComponent({
       hasVisibleFolders,
       mountCollection,
       resourceItemKey,
+      // Round 23D 阶段一内部第二个步骤：列表模式与网格/列表切换
+      collectionViewMode,
+      toggleGridList,
       // 灵活工具栏按钮处理
       handleButtonClick,
       // 对话框配置
@@ -4990,6 +5053,9 @@ export default defineComponent({
       // 详情面板操作处理（与右键菜单共用 handleDetailActionImpl）
       handleDetailAction: handleDetailActionImpl,
       ...resourcePage, // 展开所有方法和属性，使模板可以直接访问
+      // Round 23D 阶段一内部第二个步骤：覆盖 resourcePage.toolbarConfig（其 items 为页面配置，
+      // 不含模式切换入口），改用本组件产出的 toolbarConfig（含网格/列表/媒体组切换入口）。
+      toolbarConfig,
       // Phase 11: unified detail entry with activity recording
       showDetail: showDetailAndRecordActivity,
       // Phase 19 Round 2: 详情推荐 + 文件夹推荐

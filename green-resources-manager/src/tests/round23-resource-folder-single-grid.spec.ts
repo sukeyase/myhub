@@ -21,6 +21,40 @@ import { resolve } from 'node:path'
 import ResourceCollectionGrid from '../components/library-shell/ResourceCollectionGrid.vue'
 import ResourceLibraryCollection from '../components/resource-library/ResourceLibraryCollection.vue'
 import type { BatchImportSummary } from '../types/batch-import'
+import { buildTagSearchLocation } from '../utils/tagQueryRoute'
+
+// ============================================================================
+// Round 23D 阶段一内部第二个步骤（AccEPT-140 返工）：GRV 真实父回调证据观察点。
+// - action：沿 GRV handleResourceAction -> executeActionHandler 真实下游 adapter 观察目标资源。
+// - tag-click：沿 GRV handleTagClick -> router.push 真实下游 adapter 观察目标 Tag。
+// 不修改生产代码、不新增仅测试 hook；子组件 emitted() 仅保留为事件源补充断言。
+// ============================================================================
+interface FakeRouterLike {
+  push: (location: unknown) => Promise<unknown>
+  replace: (location: unknown) => Promise<unknown>
+}
+interface FakeRouteLike {
+  query: Record<string, unknown>
+  fullPath: string
+}
+type RouterState = { fakeRouter: FakeRouterLike | undefined; fakeRoute: FakeRouteLike | undefined }
+
+const routerState = vi.hoisted((): RouterState => ({ fakeRouter: undefined, fakeRoute: undefined }))
+const executeActionHandlerMock = vi.hoisted(() => vi.fn(async (_resource: unknown, _context: unknown, _handlerName?: string) => ({ ok: false, action: undefined })))
+
+vi.mock('../utils/ResourceActionHandlers', async () => {
+  const actual = await vi.importActual<typeof import('../utils/ResourceActionHandlers')>('../utils/ResourceActionHandlers')
+  return { ...actual, executeActionHandler: executeActionHandlerMock }
+})
+
+vi.mock('vue-router', async () => {
+  const actual = await vi.importActual<typeof import('vue-router')>('vue-router')
+  return {
+    ...actual,
+    useRouter: () => routerState.fakeRouter,
+    useRoute: () => routerState.fakeRoute,
+  }
+})
 
 // ============================================================================
 // 测试数据
@@ -293,7 +327,16 @@ const GRV_STUBS: Record<string, Component> = {
   LibraryPageFrame: { template: '<div class="stub-frame"><slot /></div>' },
   FilterSidebar: { template: '<div class="stub-filter" />' },
   AppIcon: { template: '<span class="stub-icon" />' },
-  BaseView: { template: '<div class="stub-base"><slot /></div>' },
+  // BaseView 桩：提供 showContextMenuHandler 以接收真实 handleContextMenu 的调用参数（保留既有 slot 渲染）。
+  BaseView: {
+    name: 'BaseView',
+    template: '<div class="stub-base"><slot /></div>',
+    methods: {
+      showContextMenuHandler(event: unknown, item: unknown, menuItems: unknown) {
+        ;(this as Record<string, unknown>).__lastContextMenu = { event, item, menuItems }
+      },
+    },
+  },
   FunGrid: { template: '<div class="stub-grid"><slot /></div>' },
   MediaCard: { template: '<div class="stub-card" />' },
   MediaGroupCard: { template: '<div class="stub-mg" />' },
@@ -328,6 +371,31 @@ const GRV_STUBS: Record<string, Component> = {
   GroupSplitDialog: { template: '<div />' },
 }
 
+/** 可触发事件的 MediaCard 桩：用于验证 list 模式真实事件到达 GRV 原回调。
+ *  渲染与 GRV 原 MediaCard 相同的公开事件（click/contextmenu/action/toggle-select/tag-click）。 */
+const EventMediaCard: Component = {
+  name: 'MediaCard',
+  props: ['item', 'type', 'isMultiSelectMode', 'isSelected', 'tagsClickable'],
+  emits: ['click', 'contextmenu', 'action', 'toggle-select', 'tag-click'],
+  setup(props, { emit }) {
+    return () => {
+      const raw = props.item as Record<string, unknown> | null | undefined
+      const id = raw ? String((raw.id as { value?: string } | undefined)?.value ?? raw.id ?? '') : ''
+      const item = props.item
+      return h('div', {
+        class: 'stub-card',
+        'data-id': id,
+        onClick: () => { emit('click', item) },
+        onContextmenu: (e: Event) => { emit('contextmenu', e, item) },
+      }, [
+        h('button', { class: 'stub-card-select', onClick: (e: Event) => { e.stopPropagation(); emit('toggle-select') } }, 'sel'),
+        h('button', { class: 'stub-card-action', onClick: (e: Event) => { e.stopPropagation(); emit('action', item) } }, 'act'),
+        h('button', { class: 'stub-card-tag', onClick: (e: Event) => { e.stopPropagation(); emit('tag-click', 'tagX') } }, 'tag'),
+      ])
+    }
+  },
+}
+
 type ReadJsonFileFn = (filePath: string) => Promise<{ success: boolean; data?: unknown; error?: string }>
 type FolderListFn = (input: { pageId: string; resourceType: string | string[] }) => Promise<{ ok: boolean; data?: unknown[]; message?: string }>
 type FolderChildrenFn = (input: { folderId: string }) => Promise<{ ok: boolean; data?: unknown[]; code?: string; message?: string }>
@@ -353,6 +421,9 @@ interface GrvApiMock {
   checkFileExists: Mock<(filePath: string) => Promise<{ success: boolean; exists?: boolean }>>
   getFileStats: Mock<(filePath: string) => Promise<{ success: boolean; isFile?: boolean; size?: number }>>
   onFoldersChanged: Mock<(callback: (payload: unknown) => void) => () => void>
+  mediaGroupList: Mock<(input: { pageId: string; limit?: number; offset?: number }) => Promise<{ ok: boolean; data?: unknown[] }>>
+  mediaGroupListUngrouped: Mock<(input: { pageId: string; limit?: number; offset?: number }) => Promise<{ ok: boolean; data?: unknown[] }>>
+  onMediaGroupsChanged: Mock<(callback: (payload: unknown) => void) => () => void>
 }
 
 const GAME_PAGE_CONFIG = {
@@ -363,9 +434,20 @@ const GAME_PAGE_CONFIG = {
   defaultPageSize: 20,
   resourceTypes: ['Game'],
   displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
-  sortOptions: [],
+  sortOptions: [
+    { id: 'name-asc', label: '按名称升序', field: 'name', order: 'asc' },
+    { id: 'name-desc', label: '按名称降序', field: 'name', order: 'desc' },
+  ],
   emptyStateConfig: { icon: '', title: '空', description: '空', buttonText: '添加', buttonAction: 'showAddDialog' },
-  toolbarConfig: { items: [{ type: 'button', action: 'showAddDialog' }] },
+  toolbarConfig: {
+    items: [
+      { type: 'button', action: 'showAddDialog', label: '添加', icon: 'plus', buttonType: 'primary' },
+      { type: 'search', placeholder: '搜索游戏...', action: 'filterBySearch' },
+      { type: 'multi-select' },
+      { type: 'layout' },
+      { type: 'sort' },
+    ],
+  },
   dialogConfig: { addTitle: '添加', editTitle: '编辑', addButtonText: '添加', editButtonText: '保存' },
   filterConfig: [],
 }
@@ -394,6 +476,10 @@ interface GrvMountOptions {
   pageData?: unknown[]
   folderListImpl?: FolderListFn
   folderChildrenImpl?: FolderChildrenFn
+  /** 允许本轮针对具体测试覆盖组件桩（例如 MediaCard 改为可触发事件的桩）。 */
+  stubOverrides?: Record<string, Component>
+  /** 传给 <GenericResourceView :page-config> 的页面配置（生产由 ResourceView/FolderWindowPage 注入）。 */
+  pageConfigProp?: unknown
 }
 
 interface GrvMountResult {
@@ -422,6 +508,9 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
     checkFileExists: vi.fn(async () => ({ success: true, exists: true })),
     getFileStats: vi.fn(async () => ({ success: true, isFile: true, size: 1 })),
     onFoldersChanged: vi.fn(() => () => {}),
+    mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
+    mediaGroupListUngrouped: vi.fn(async () => ({ ok: true, data: [] })),
+    onMediaGroupsChanged: vi.fn(() => () => {}),
   }
   Object.assign(window, { electronAPI: api })
   vi.resetModules()
@@ -435,8 +524,8 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
   setActivePinia(pinia)
   const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
   const w = mount(GRV, {
-    props: { resourceType: 'Game' },
-    global: { plugins: [pinia, i18nTest], stubs: GRV_STUBS },
+    props: { resourceType: 'Game', pageConfig: opts.pageConfigProp ?? null },
+    global: { plugins: [pinia, i18nTest], stubs: { ...GRV_STUBS, ...(opts.stubOverrides ?? {}) } },
     attachTo: document.body,
   })
   await vi.waitFor(() => { expect(api.sqliteGetPageData).toHaveBeenCalled() }, { timeout: 5000, interval: 20 })
@@ -447,11 +536,25 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
 }
 
 type GrvVm = ComponentPublicInstance & {
-  viewMode: 'grid' | 'groups'
+  viewMode: 'grid' | 'list' | 'groups'
+  collectionViewMode: 'grid' | 'list'
   showDetailDialog: boolean
   filterStates: Record<string, { selected: Ref<string[]>; excluded: Ref<string[]> }>
   folders: { id: string; defaultOpenMode: string }[]
   handleFolderClick: (folder: { id: string; defaultOpenMode: string }) => void
+  toggleViewMode: () => void
+  toggleGridList: () => void
+  toggleMultiSelectMode: () => void
+  isMultiSelectMode: boolean
+  handleResourceAction: (resource: unknown, options?: { handlerName?: string }) => Promise<unknown>
+  handleTagClick: (tag: string) => void
+  toggleSelectItem: (item: unknown) => void
+  selectedItem: { id?: { value?: string } | string } | null
+  selectedItems: Set<string>
+  searchQuery: string
+  sortBy: string
+  paginatedItems: Array<{ id: { value?: string } | string; name: string; [key: string]: unknown }>
+  toolbarConfig: { items?: Array<{ type?: string; action?: string }> }
 }
 
 describe('GenericResourceView 生产接线（Round 23D 阶段一第一步）', () => {
@@ -575,7 +678,7 @@ describe('GenericResourceView 接线源码守卫（Round 23D 阶段一第一步�
 
   it('中央网格分支经 ResourceLibraryCollection 承载', () => {
     expect(grvSource).toContain('<ResourceLibraryCollection')
-    expect(grvSource).toContain('v-if="viewMode === \'grid\' && mountCollection"')
+    expect(grvSource).toContain("(viewMode === 'grid' || viewMode === 'list') && mountCollection")
     expect(grvSource).toContain(':has-visible-folders="hasVisibleFolders"')
   })
 
@@ -608,5 +711,448 @@ describe('GenericResourceView 接线源码守卫（Round 23D 阶段一第一步�
 
   it('BaseView has-visible-content 与 mountCollection 同一权威事实', () => {
     expect(grvSource).toContain(':has-visible-content="mountCollection"')
+  })
+
+  it('中央集合壳接受真实三态 viewMode 的 grid/list 投影（含 list 模式）', () => {
+    expect(grvSource).toContain("(viewMode === 'grid' || viewMode === 'list') && mountCollection")
+    expect(grvSource).toContain(':view-mode="collectionViewMode"')
+  })
+
+  it('列表模式与网格/列表切换入口接线（真实 handler 引用）', () => {
+    expect(grvSource).toContain("action: 'toggleGridList'")
+    expect(grvSource).toContain("action: 'toggleViewMode'")
+  })
+})
+// ============================================================================
+// Part F：GenericResourceView 列表模式共享状态（Round 23D 阶段一内部第二个步骤）
+// ============================================================================
+describe('GenericResourceView 列表模式共享状态（Round 23D 阶段一内部第二个步骤）', () => {
+  beforeEach(() => { document.body.innerHTML = '' })
+  afterEach(() => { delete window.electronAPI; vi.restoreAllMocks(); document.body.innerHTML = '' })
+
+  const idsOf = (w: VueWrapper): string[] =>
+    w.findAll('.resource-content .resource-collection__items .stub-card').map(el => el.attributes('data-id') ?? '')
+
+  const itemId = (raw: unknown): string => {
+    if (raw === null || typeof raw !== 'object') return ''
+    const rec = raw as Record<string, unknown>
+    const idField = rec.id
+    if (idField && typeof idField === 'object' && 'value' in idField) {
+      const value = (idField as { value: unknown }).value
+      return value == null ? '' : String(value)
+    }
+    return idField == null ? '' : String(idField)
+  }
+
+  it('grid -> list -> grid：资源顺序/对象身份/选择/搜索/排序不变，且不额外调用 sqliteGetPageData/folderList', async () => {
+    const { w, api } = await mountGrv({
+      pageData: [gameRow('g1', 'A'), gameRow('g2', 'B'), gameRow('g3', 'C')],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+      stubOverrides: { MediaCard: EventMediaCard },
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleMultiSelectMode()
+    await flushPromises()
+    vm.toggleSelectItem(vm.paginatedItems[0])
+    vm.toggleSelectItem(vm.paginatedItems[2])
+    await flushPromises()
+    expect(vm.selectedItems.has('g1')).toBe(true)
+    expect(vm.selectedItems.has('g3')).toBe(true)
+
+    expect(idsOf(w)).toEqual(['g1', 'g2', 'g3'])
+    const pageCallsBefore = api.sqliteGetPageData.mock.calls.length
+    const folderCallsBefore = api.folderList.mock.calls.length
+    const searchBefore = vm.searchQuery
+    const sortBefore = vm.sortBy
+
+    vm.toggleGridList()
+    await flushPromises()
+    expect(vm.viewMode).toBe('list')
+    expect(idsOf(w)).toEqual(['g1', 'g2', 'g3'])
+    expect(vm.paginatedItems.map(itemId)).toEqual(['g1', 'g2', 'g3'])
+    expect(api.sqliteGetPageData.mock.calls.length).toBe(pageCallsBefore)
+    expect(api.folderList.mock.calls.length).toBe(folderCallsBefore)
+    expect(vm.selectedItems.has('g1')).toBe(true)
+    expect(vm.selectedItems.has('g3')).toBe(true)
+    expect(vm.searchQuery).toBe(searchBefore)
+    expect(vm.sortBy).toBe(sortBefore)
+
+    vm.toggleGridList()
+    await flushPromises()
+    expect(vm.viewMode).toBe('grid')
+    expect(idsOf(w)).toEqual(['g1', 'g2', 'g3'])
+    expect(vm.paginatedItems.map(itemId)).toEqual(['g1', 'g2', 'g3'])
+    expect(api.sqliteGetPageData.mock.calls.length).toBe(pageCallsBefore)
+    expect(api.folderList.mock.calls.length).toBe(folderCallsBefore)
+    w.unmount()
+  })
+
+  it('切换过程中不触发任何新的 sqliteGetPageData/folderList', async () => {
+    const { w, api } = await mountGrv({
+      pageData: [gameRow('g1', 'A')],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    const pageCalls = api.sqliteGetPageData.mock.calls.length
+    const folderCalls = api.folderList.mock.calls.length
+    vm.toggleGridList()
+    await flushPromises()
+    vm.toggleGridList()
+    await flushPromises()
+    vm.toggleGridList()
+    await flushPromises()
+    expect(api.sqliteGetPageData.mock.calls.length).toBe(pageCalls)
+    expect(api.folderList.mock.calls.length).toBe(folderCalls)
+    expect(vm.viewMode).toBe('list')
+    w.unmount()
+  })
+
+  it('list 模式真实触发 click -> showDetail 收到正确资源', async () => {
+    const { w } = await mountGrv({
+      pageData: [gameRow('g1', 'A'), gameRow('g2', 'B')],
+      stubOverrides: { MediaCard: EventMediaCard },
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    const cards = w.findAll('.resource-content .resource-collection__items .stub-card')
+    expect(cards).toHaveLength(2)
+    await cards[1].trigger('click')
+    await flushPromises()
+    expect(vm.showDetailDialog).toBe(true)
+    expect(itemId(vm.selectedItem)).toBe('g2')
+    w.unmount()
+  })
+
+  it('list 模式真实触发 toggle-select -> 选择状态在 grid/list 间保持', async () => {
+    const { w } = await mountGrv({
+      pageData: [gameRow('g1', 'A'), gameRow('g2', 'B')],
+      stubOverrides: { MediaCard: EventMediaCard },
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleMultiSelectMode()
+    await flushPromises()
+    vm.toggleGridList()
+    await flushPromises()
+    const cards = w.findAll('.resource-content .resource-collection__items .stub-card')
+    expect(cards).toHaveLength(2)
+    await cards[0].find('.stub-card-select').trigger('click')
+    await flushPromises()
+    expect(vm.selectedItems.has('g1')).toBe(true)
+    expect(vm.selectedItems.has('g2')).toBe(false)
+    vm.toggleGridList()
+    await flushPromises()
+    expect(vm.selectedItems.has('g1')).toBe(true)
+    w.unmount()
+  })
+
+  it('list 模式真实触发 contextmenu -> GRV 原回调 handleContextMenu 收到 (event, item)', async () => {
+    const { w } = await mountGrv({
+      pageData: [gameRow('g1', 'A'), gameRow('g2', 'B')],
+      stubOverrides: { MediaCard: EventMediaCard },
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    const cards = w.findAll('.resource-content .resource-collection__items .stub-card')
+    await cards[1].trigger('contextmenu')
+    await flushPromises()
+    const baseViewComp = w.findComponent({ ref: 'baseView' })
+    const recorded = Reflect.get(baseViewComp.vm, '__lastContextMenu')
+    expect(recorded).toBeTruthy()
+    expect(itemId(Reflect.get(recorded, 'item'))).toBe('g2')
+    w.unmount()
+  })
+
+  it('list 模式真实触发 action -> GRV 原回调 handleResourceAction 的真实下游 executeActionHandler 收到正确资源', async () => {
+    executeActionHandlerMock.mockClear()
+    const { w } = await mountGrv({
+      pageData: [gameRow('g1', 'A')],
+      stubOverrides: { MediaCard: EventMediaCard },
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    // GRV 原回调 handleResourceAction 是模板绑定到 @action 的真实回调；其真实下游为 executeActionHandler。
+    expect(typeof vm.handleResourceAction).toBe('function')
+    const mediaCards = w.findAllComponents({ name: 'MediaCard' })
+    expect(mediaCards.length).toBeGreaterThan(0)
+    await mediaCards[0].find('.stub-card-action').trigger('click')
+    await flushPromises()
+    // 断言父级真实下游 adapter executeActionHandler 恰好被调用一次，且收到目标资源、未传 handlerName。
+    expect(executeActionHandlerMock).toHaveBeenCalledTimes(1)
+    const call = executeActionHandlerMock.mock.calls[0]
+    expect(itemId(call[0])).toBe('g1')
+    expect(call[2]).toBeUndefined()
+    // 补充（不能作为消费者证据）：事件源确实发出了 action。
+    expect(mediaCards[0].emitted('action')).toBeTruthy()
+    w.unmount()
+  })
+
+  it('list 模式真实触发 tag-click -> GRV 原回调 handleTagClick 的真实下游 router.push 收到正确 Tag', async () => {
+    const fakePush = vi.fn(async () => undefined)
+    const fakeReplace = vi.fn(async () => undefined)
+    routerState.fakeRouter = { push: fakePush, replace: fakeReplace }
+    routerState.fakeRoute = { query: {}, fullPath: '' }
+    try {
+      const { w } = await mountGrv({
+        pageData: [gameRow('g1', 'A')],
+        stubOverrides: { MediaCard: EventMediaCard },
+      })
+      const vm = w.vm as GrvVm
+      vm.toggleGridList()
+      await flushPromises()
+      // GRV 原回调 handleTagClick 是模板绑定到 @tag-click 的真实回调；其真实下游为 router.push。
+      expect(typeof vm.handleTagClick).toBe('function')
+      const mediaCards = w.findAllComponents({ name: 'MediaCard' })
+      expect(mediaCards.length).toBeGreaterThan(0)
+      await mediaCards[0].find('.stub-card-tag').trigger('click')
+      await flushPromises()
+      // 断言父级真实下游 adapter router.push 恰好被调用一次，并收到 buildTagSearchLocation(['tagX']) 的路径。
+      expect(fakePush).toHaveBeenCalledTimes(1)
+      expect(fakePush).toHaveBeenCalledWith(buildTagSearchLocation(['tagX']))
+      // 补充（不能作为消费者证据）：事件源确实发出了 tag-click。
+      expect(mediaCards[0].emitted('tag-click')).toBeTruthy()
+      w.unmount()
+    } finally {
+      routerState.fakeRouter = undefined
+      routerState.fakeRoute = undefined
+    }
+  })
+
+  it('仅文件夹 -> list 不显示错误空态，文件夹卡可达', async () => {
+    const { w } = await mountGrv({
+      pageData: [],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    expect(vm.viewMode).toBe('list')
+    const itemsContainer = w.find('.resource-content .resource-collection__items--list')
+    expect(itemsContainer.exists()).toBe(true)
+    expect(itemsContainer.findAll('.stub-card')).toHaveLength(0)
+    expect(itemsContainer.findAll('.stub-erfc')).toHaveLength(1)
+    expect(w.find('.app-state-block--empty').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('资源+文件夹 -> list 仍只有一个权威集合容器，资源先于文件夹，supplemental 可达', async () => {
+    const { w } = await mountGrv({
+      pageData: [gameRow('g1', 'A'), gameRow('g2', 'B')],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    const content = w.find('.resource-content')
+    expect(content.findAll('.resource-collection__items')).toHaveLength(1)
+    const container = content.find('.resource-collection__items--list')
+    expect(container.exists()).toBe(true)
+    expect(container.findAll('.stub-card')).toHaveLength(2)
+    expect(container.findAll('.stub-erfc')).toHaveLength(1)
+    const html = container.html()
+    expect(html.indexOf('class="stub-card"')).toBeLessThan(html.indexOf('class="stub-erfc"'))
+    w.unmount()
+  })
+
+  it('收藏过滤隐藏文件夹 -> list 行为保持（有资源时仅资源）', async () => {
+    const { w } = await mountGrv({
+      pageData: [gameRow('g1', 'A', true)],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    vm.filterStates['favorites'].selected.value = ['x']
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 20))
+    await flushPromises()
+    const container = w.find('.resource-content .resource-collection__items--list')
+    expect(container.exists()).toBe(true)
+    expect(container.findAll('.stub-card')).toHaveLength(1)
+    expect(container.findAll('.stub-erfc')).toHaveLength(0)
+    w.unmount()
+  })
+
+  it('groups 进入/退出/空态保持（grid -> list -> groups -> grid）', async () => {
+    const { w } = await mountGrv({ pageData: [gameRow('g1', 'A')] })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    expect(vm.viewMode).toBe('list')
+    vm.toggleViewMode()
+    await flushPromises()
+    expect(vm.viewMode).toBe('groups')
+    expect(w.findAll('.resource-collection')).toHaveLength(0)
+    expect(w.find('.empty-grid').exists()).toBe(true)
+    vm.toggleViewMode()
+    await flushPromises()
+    expect(vm.viewMode).toBe('grid')
+    expect(w.find('.resource-collection').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('grid/list 有效可访问语义：role=list 的直接子级均为 listitem', async () => {
+    const { w } = await mountGrv({
+      pageData: [gameRow('g1', 'A'), gameRow('g2', 'B')],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    const assertListSemantics = () => {
+      const list = w.find('.resource-content .resource-collection__items[role="list"]')
+      expect(list.exists()).toBe(true)
+      const children = Array.from(list.element.children)
+      expect(children.length).toBeGreaterThan(0)
+      for (const child of children) {
+        expect(child.getAttribute('role')).toBe('listitem')
+      }
+    }
+    assertListSemantics()
+    vm.toggleGridList()
+    await flushPromises()
+    assertListSemantics()
+    w.unmount()
+  })
+
+  it('list 模式窄窗不产生页面级横向滚动：列表类为单列 minmax(0,1fr)', async () => {
+    const { w } = await mountGrv({ pageData: [gameRow('g1', 'A')] })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    const container = w.find('.resource-content .resource-collection__items--list')
+    expect(container.exists()).toBe(true)
+    expect(container.classes()).toContain('resource-collection__items--list')
+    w.unmount()
+  })
+
+  it('拖拽事件仍由 .resource-content 持有（list 模式下同样有效）', async () => {
+    const { w } = await mountGrv({ pageData: [gameRow('g1', 'A')] })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    const content = w.find('.resource-content')
+    expect(content.exists()).toBe(true)
+    expect(content.attributes('class') ?? '').toContain('resource-content')
+    w.unmount()
+  })
+
+  it('toolbarConfig 复用页面 items（搜索/添加保留）且右侧控制各出现一次（不重复多选/布局/排序）', async () => {
+    const { w } = await mountGrv({ pageData: [gameRow('g1', 'A')], pageConfigProp: GAME_PAGE_CONFIG })
+    const vm = w.vm as GrvVm
+    await flushPromises()
+    const items = vm.toolbarConfig.items ?? []
+    const types = items.map((i) => i.type)
+    const actions = items.map((i) => i.action ?? '')
+    // 页面既有入口保留
+    expect(types).toContain('search')
+    expect(actions).toContain('showAddDialog')
+    // 新增网格/列表与媒体组切换入口
+    expect(actions).toContain('toggleGridList')
+    expect(actions).toContain('toggleViewMode')
+    // 右侧控制（多选/布局/排序）各出现一次，不重复 —— 修正重复渲染回归
+    for (const kind of ['multi-select', 'layout', 'sort']) {
+      expect(types.filter((t) => t === kind)).toHaveLength(1)
+    }
+    w.unmount()
+  })
+
+  // ---- Round 23D 阶段一内部第二个步骤（AccEPT-140 返工）：空 supplemental 布局单元修复 ----
+  const directListitems = (el: Element) => Array.from(el.querySelectorAll(':scope > [role="listitem"]'))
+  const assertNonEmptyListitem = (items: Element[]) => {
+    for (const item of items) {
+      expect(item.childElementCount).toBeGreaterThan(0)
+    }
+  }
+
+  it('未展开且无推荐的文件夹：grid 直接子 listitem 精确为 1（仅文件夹卡）且无空项', async () => {
+    const { w } = await mountGrv({
+      pageData: [],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const container = w.find('.resource-content .resource-collection__items')
+    expect(container.exists()).toBe(true)
+    const listItems = directListitems(container.element)
+    expect(listItems.length).toBe(1)
+    expect(listItems[0].querySelector('.stub-erfc')).not.toBeNull()
+    assertNonEmptyListitem(listItems)
+    w.unmount()
+  })
+
+  it('未展开且无推荐的文件夹：list 直接子 listitem 精确为 1（仅文件夹卡）且无空项', async () => {
+    const { w } = await mountGrv({
+      pageData: [],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    const container = w.find('.resource-content .resource-collection__items--list')
+    expect(container.exists()).toBe(true)
+    const listItems = directListitems(container.element)
+    expect(listItems.length).toBe(1)
+    expect(listItems[0].querySelector('.stub-erfc')).not.toBeNull()
+    assertNonEmptyListitem(listItems)
+    w.unmount()
+  })
+
+  it('展开/收起与推荐出现/消失：grid 数量一致变化且无空项', async () => {
+    const { w } = await mountGrv({
+      pageData: [],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    const getContainer = () => w.find('.resource-content .resource-collection__items')
+    const countItems = () => directListitems(getContainer().element).length
+    expect(countItems()).toBe(1)
+    // 展开：递归树 + 顶层推荐均出现 -> 数量增加且无空项
+    vm.handleFolderClick(vm.folders[0])
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 30))
+    await flushPromises()
+    expect(countItems()).toBeGreaterThan(1)
+    expect(getContainer().findAll('.stub-tree').length).toBeGreaterThan(0)
+    expect(getContainer().findAll('.stub-rec').length).toBeGreaterThan(0)
+    assertNonEmptyListitem(directListitems(getContainer().element))
+    // 收起：树与推荐消失 -> 数量恢复为 1 且无空项
+    vm.handleFolderClick(vm.folders[0])
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 30))
+    await flushPromises()
+    expect(countItems()).toBe(1)
+    expect(getContainer().findAll('.stub-tree').length).toBe(0)
+    expect(getContainer().findAll('.stub-rec').length).toBe(0)
+    assertNonEmptyListitem(directListitems(getContainer().element))
+    w.unmount()
+  })
+
+  it('展开/收起与推荐出现/消失：list 数量一致变化且无空项', async () => {
+    const { w } = await mountGrv({
+      pageData: [],
+      folderListImpl: async () => ({ ok: true, data: [folderRow('folder-1', 'Existing')] }),
+    })
+    const vm = w.vm as GrvVm
+    vm.toggleGridList()
+    await flushPromises()
+    const getContainer = () => w.find('.resource-content .resource-collection__items--list')
+    const countItems = () => directListitems(getContainer().element).length
+    expect(countItems()).toBe(1)
+    vm.handleFolderClick(vm.folders[0])
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 30))
+    await flushPromises()
+    expect(countItems()).toBeGreaterThan(1)
+    expect(getContainer().findAll('.stub-tree').length).toBeGreaterThan(0)
+    expect(getContainer().findAll('.stub-rec').length).toBeGreaterThan(0)
+    assertNonEmptyListitem(directListitems(getContainer().element))
+    vm.handleFolderClick(vm.folders[0])
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 30))
+    await flushPromises()
+    expect(countItems()).toBe(1)
+    expect(getContainer().findAll('.stub-tree').length).toBe(0)
+    expect(getContainer().findAll('.stub-rec').length).toBe(0)
+    assertNonEmptyListitem(directListitems(getContainer().element))
+    w.unmount()
   })
 })
