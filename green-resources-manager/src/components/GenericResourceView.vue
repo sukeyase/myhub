@@ -46,7 +46,7 @@
       :scale="scale" 
       :show-layout-control="true"
       :is-multi-select-mode="isMultiSelectMode"
-      :has-visible-content="paginatedItems.length > 0 || folders.length > 0"
+      :has-visible-content="mountCollection"
       :folders="folders"
       @update:scale="updateScale"
       @empty-state-action="handleEmptyStateAction" 
@@ -70,111 +70,114 @@
       @dragenter="handleDragEnter"
       @dragleave="handleDragLeave"
     >
-      <!-- 使用 FunGrid 组件进行布局 -->
-      <FunGrid
-        v-if="viewMode === 'grid' && (paginatedItems.length > 0 || folders.length > 0)"
-        mode="auto-fill"
+      <!-- Round 23D 阶段一（第一个内部步骤）：资源与文件夹经同一集合壳同网格共存。
+           资源先于文件夹；supplemental 槽投影现有文件夹组（卡片 + 递归子 + 推荐）。 -->
+      <ResourceLibraryCollection
+        v-if="viewMode === 'grid' && mountCollection"
+        :items="paginatedItems"
+        :item-key="resourceItemKey"
+        :has-visible-folders="hasVisibleFolders"
         :scale="scale"
-        :baseWidth="displayLayoutBaseWidth"
-        :minScaledWidth="displayLayoutMinWidth"
-        :maxScaledWidth="displayLayoutMaxWidth"
-        gap="20px"
-        padding="10px 20px"
-        :singleColumnOnMobile="true"
-        :customStyle="customLayoutStyle"
+        :base-width="displayLayoutBaseWidth"
+        :min-scaled-width="displayLayoutMinWidth"
+        :max-scaled-width="displayLayoutMaxWidth"
+        :custom-layout-style="customLayoutStyle"
         :class="{ 'is-dragging': isDragOver }"
       >
-        <MediaCard
-          v-for="item in paginatedItems"
-          :key="item.id?.value || item.id"
-          :item="item"
-          :type="(resourceType || 'game').toLowerCase()"
-          :is-electron-environment="isElectronEnvironment"
-          :file-exists="getFileExists(item)"
-          :scale="scale"
-          :is-running="isResourceRunning(item)"
-          :is-multi-select-mode="isMultiSelectMode"
-          :is-selected="isItemSelected(item)"
-          :tags-clickable="true"
-          @click="() => (this as any).showDetail(item)"
-          @contextmenu.prevent="handleContextMenu($event, item)"
-          @action="handleResourceAction"
-          @toggle-select="() => toggleSelectItem(item)"
-          @tag-click="handleTagClick"
-        />
-        <!-- 文件夹卡片 + 原位展开区（第8阶段 + 第10阶段）
-             Phase 12: "仅看收藏"激活时整体隐藏分类文件夹卡（容器不可收藏） -->
-        <template v-if="!favoritesFilterActive">
-        <template v-for="folder in folders" :key="'folder-group-' + folder.id">
-          <ExpandableResourceFolderCard
-            :folder="folder"
-            :child-count="folderChildCounts[folder.id] || 0"
+        <template #item="{ item }">
+          <MediaCard
+            :key="item.id?.value || item.id"
+            :item="item"
+            :type="(resourceType || 'game').toLowerCase()"
+            :is-electron-environment="isElectronEnvironment"
+            :file-exists="getFileExists(item)"
             :scale="scale"
-            :is-expanded="expandedFolderId === folder.id"
-            @click="handleFolderClick(folder)"
-            @contextmenu="handleFolderCardContextMenu"
-          />
-          <!-- Phase 15: nested tree children -->
-          <FolderTreeChildren
-            v-if="folderTree.isExpanded(folder.id)"
-            :page-id="currentPageId"
-            :parent-folder-id="folder.id"
-            :expanded-ids="folderTree.expandedIds.value"
-            :node-states="folderTree.nodeStates"
-            :children-cache="folderTree.childrenCache.value"
-            @toggle="(fid: string) => handleFolderRecToggle(fid)"
-            @resource-click="(r: any) => handleResourceAction(r)"
-          >
-            <template #resource-card="{ resource }">
-              <MediaCard
-                :item="resource"
-                :scale="scale"
-                :is-electron-environment="isElectronEnvironment"
-                :is-multi-select-mode="isMultiSelectMode"
-                :file-exists="getFileExists"
-                :is-running="isResourceRunning"
-                :is-selected="isItemSelected"
-                @click="(item: any) => showDetail(item)"
-                @contextmenu="(event: MouseEvent, item: any) => handleContextMenu(event, item)"
-                @toggle-select="(item: any) => toggleSelectItem(item)"
-              />
-            </template>
-            <!-- Phase 19 Round 2 v3: 嵌套文件夹推荐扩展点（递归 slot） -->
-            <template #recommendation="{ folderId: nestedFid }">
-              <RecommendationSection
-                v-if="!isFolderWindow && activeRecommendationFolderId === nestedFid && folderRecommendations && folderRecommendations.state"
-                :hits="folderRecommendations.state.hits"
-                :loading="folderRecommendations.state.loading"
-                :disabled="folderRecommendations.state.disabled"
-                :error="folderRecommendations.state.error"
-                :error-code="folderRecommendations.state.errorCode"
-                :limit="4"
-                :feedback-enabled="true"
-                @refresh="folderRecommendations.refresh()"
-                @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
-                @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
-                @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
-              />
-            </template>
-          </FolderTreeChildren>
-          <!-- Phase 19 Round 2 v3：顶层文件夹展开推荐 -->
-          <RecommendationSection
-            v-if="!isFolderWindow && activeRecommendationFolderId === folder.id && folderRecommendations && folderRecommendations.state"
-            :hits="folderRecommendations.state.hits"
-            :loading="folderRecommendations.state.loading"
-            :disabled="folderRecommendations.state.disabled"
-            :error="folderRecommendations.state.error"
-            :error-code="folderRecommendations.state.errorCode"
-            :limit="4"
-            :feedback-enabled="true"
-            @refresh="folderRecommendations.refresh()"
-            @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
-            @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
-            @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
+            :is-running="isResourceRunning(item)"
+            :is-multi-select-mode="isMultiSelectMode"
+            :is-selected="isItemSelected(item)"
+            :tags-clickable="true"
+            @click="showDetail(item)"
+            @contextmenu.prevent="handleContextMenu($event, item)"
+            @action="handleResourceAction"
+            @toggle-select="toggleSelectItem(item)"
+            @tag-click="handleTagClick"
           />
         </template>
+        <template #supplemental>
+          <!-- 文件夹卡片 + 原位展开区（第8阶段 + 第10阶段）
+               Phase 12: "仅看收藏"激活时整体隐藏分类文件夹卡（容器不可收藏） -->
+          <template v-if="!favoritesFilterActive">
+          <template v-for="folder in folders" :key="'folder-group-' + folder.id">
+            <ExpandableResourceFolderCard
+              :folder="folder"
+              :child-count="folderChildCounts[folder.id] || 0"
+              :scale="scale"
+              :is-expanded="expandedFolderId === folder.id"
+              @click="handleFolderClick(folder)"
+              @contextmenu="handleFolderCardContextMenu"
+            />
+            <!-- Phase 15: nested tree children -->
+            <FolderTreeChildren
+              v-if="folderTree.isExpanded(folder.id)"
+              :page-id="currentPageId"
+              :parent-folder-id="folder.id"
+              :expanded-ids="folderTree.expandedIds.value"
+              :node-states="folderTree.nodeStates"
+              :children-cache="folderTree.childrenCache.value"
+              @toggle="(fid: string) => handleFolderRecToggle(fid)"
+              @resource-click="(resource) => handleResourceAction(resource)"
+            >
+              <template #resource-card="{ resource }">
+                <MediaCard
+                  :item="resource"
+                  :scale="scale"
+                  :is-electron-environment="isElectronEnvironment"
+                  :is-multi-select-mode="isMultiSelectMode"
+                  :file-exists="getFileExists"
+                  :is-running="isResourceRunning"
+                  :is-selected="isItemSelected"
+                  @click="() => showDetail(resource)"
+                  @contextmenu="(event) => handleContextMenu(event, resource)"
+                  @toggle-select="() => toggleSelectItem(resource)"
+                />
+              </template>
+              <!-- Phase 19 Round 2 v3: 嵌套文件夹推荐扩展点（递归 slot） -->
+              <template #recommendation="{ folderId: nestedFid }">
+                <RecommendationSection
+                  v-if="!isFolderWindow && activeRecommendationFolderId === nestedFid && folderRecommendations && folderRecommendations.state"
+                  :hits="folderRecommendations.state.hits"
+                  :loading="folderRecommendations.state.loading"
+                  :disabled="folderRecommendations.state.disabled"
+                  :error="folderRecommendations.state.error"
+                  :error-code="folderRecommendations.state.errorCode"
+                  :limit="4"
+                  :feedback-enabled="true"
+                  @refresh="folderRecommendations.refresh()"
+                  @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
+                  @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
+                  @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
+                />
+              </template>
+            </FolderTreeChildren>
+            <!-- Phase 19 Round 2 v3：顶层文件夹展开推荐 -->
+            <RecommendationSection
+              v-if="!isFolderWindow && activeRecommendationFolderId === folder.id && folderRecommendations && folderRecommendations.state"
+              :hits="folderRecommendations.state.hits"
+              :loading="folderRecommendations.state.loading"
+              :disabled="folderRecommendations.state.disabled"
+              :error="folderRecommendations.state.error"
+              :error-code="folderRecommendations.state.errorCode"
+              :limit="4"
+              :feedback-enabled="true"
+              @refresh="folderRecommendations.refresh()"
+              @dismiss="setFeedbackSource('folder'); handleRecDismiss($event)"
+              @reduce-tag="setFeedbackSource('folder'); handleRecReduceTag($event)"
+              @clear-feedback="setFeedbackSource('folder'); handleRecClearFeedback()"
+            />
+          </template>
+          </template>
         </template>
-      </FunGrid>
+      </ResourceLibraryCollection>
       <!-- Phase 16: Groups mode -->
       <FunGrid
         v-if="viewMode === 'groups' && (mg.groups.value.length > 0 || mg.ungrouped.value.length > 0)"
@@ -630,6 +633,7 @@ import AppIcon from './common/AppIcon.vue'
 import AppPageHeader from './common/AppPageHeader.vue'
 import AdaptiveWorkspaceShell from './ui-shell/AdaptiveWorkspaceShell.vue'
 import LibraryPageFrame from './library-shell/LibraryPageFrame.vue'
+import ResourceLibraryCollection from './resource-library/ResourceLibraryCollection.vue'
 import FilterSidebar from './FilterSidebar.vue'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
 import { resolveIconKey } from '../utils/iconRegistry'
@@ -769,6 +773,7 @@ export default defineComponent({
     AppPageHeader,
     AdaptiveWorkspaceShell,
     LibraryPageFrame,
+    ResourceLibraryCollection,
     FilterSidebar,
     AlbumPagesGrid,
     ComicViewer,
@@ -4371,6 +4376,14 @@ export default defineComponent({
       return Object.keys(custom).length > 0 ? custom : undefined
     })
 
+    // Round 23D 阶段一（第一个内部步骤）：资源与文件夹同网格集合壳。
+    // hasVisibleFolders 是“可见文件夹”唯一权威谓词（收藏过滤隐藏文件夹不计入）；
+    // mountCollection 与 BaseView 的 has-visible-content 共用同一事实。
+    const hasVisibleFolders = computed(() => !favoritesFilterActive.value && (folderComposable.folders.value?.length ?? 0) > 0)
+    const mountCollection = computed(() => (resourcePage.paginatedItems.value?.length ?? 0) > 0 || hasVisibleFolders.value)
+    // 资源卡唯一身份 key 解析器（保留现有规范 id 语义）。
+    const resourceItemKey = (item: BaseResources): string => String(item.id?.value ?? item.id)
+
     // 处理灵活工具栏按钮点击
     const handleButtonClick = async (item: any) => {
       // 支持直接调用 showAddDialogHandler 和其他预设方法
@@ -4892,6 +4905,10 @@ export default defineComponent({
       displayLayoutMinWidth,
       displayLayoutMaxWidth,
       customLayoutStyle,
+      // Round 23D 阶段一（第一个内部步骤）：资源与文件夹同网格集合壳
+      hasVisibleFolders,
+      mountCollection,
+      resourceItemKey,
       // 灵活工具栏按钮处理
       handleButtonClick,
       // 对话框配置
@@ -5411,8 +5428,10 @@ export default defineComponent({
   }
 }
 
-// FunGrid 拖拽状态样式
-:deep(.fun-grid.is-dragging) {
+// FunGrid / 资源集合网格拖拽状态样式（Round 23D 阶段一：中央网格经 ResourceLibraryCollection 承载，
+// 拖拽时仍以 is-dragging 类保持原 FunGrid 视觉）
+:deep(.fun-grid.is-dragging),
+:deep(.resource-collection.is-dragging) {
   opacity: 0.5;
   pointer-events: none;
 }

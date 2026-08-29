@@ -88,6 +88,12 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.resource-collection__items--responsive {
+  @media (max-width: 767px) {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 .resource-collection__item {
   min-width: 0;
 }

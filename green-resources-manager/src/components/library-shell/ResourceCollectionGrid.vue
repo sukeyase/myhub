@@ -14,14 +14,15 @@
         @action="retry"
       />
     </slot>
-    <slot v-else-if="state === 'empty' || items.length === 0" name="empty">
+    <slot v-else-if="state === 'empty' || !hasReadyContent" name="empty">
       <AppStateBlock state="empty" :title="emptyTitle" :description="emptyDescription" />
     </slot>
 
     <div
       v-else
       class="resource-collection__items"
-      :class="`resource-collection__items--${viewMode}`"
+      :class="itemsClasses"
+      :style="itemsStyle"
       role="list"
       :data-view-mode="viewMode"
     >
@@ -33,15 +34,18 @@
       >
         <slot name="item" :item="item" :index="index" :view-mode="viewMode" />
       </div>
+      <slot name="supplemental" />
     </div>
   </section>
 </template>
 
-<script setup lang="ts" generic="T extends Record<string, unknown>">
+<script setup lang="ts" generic="T">
+import { computed } from 'vue'
 import AppStateBlock from '../common/AppStateBlock.vue'
 
 type CollectionState = 'ready' | 'loading' | 'empty' | 'error'
 type ViewMode = 'grid' | 'list'
+type MaybeNumber = number | string
 
 const props = withDefaults(defineProps<{
   items?: T[]
@@ -56,6 +60,12 @@ const props = withDefaults(defineProps<{
   errorTitle?: string
   errorDescription?: string
   retryLabel?: string
+  gridTemplateColumns?: string
+  gap?: MaybeNumber
+  padding?: MaybeNumber
+  customStyle?: Record<string, string>
+  singleColumnOnMobile?: boolean
+  hasSupplementalContent?: boolean
 }>(), {
   items: () => [],
   viewMode: 'grid',
@@ -68,6 +78,12 @@ const props = withDefaults(defineProps<{
   errorTitle: 'Unable to load resources',
   errorDescription: '',
   retryLabel: 'Retry',
+  gridTemplateColumns: undefined,
+  gap: undefined,
+  padding: undefined,
+  customStyle: undefined,
+  singleColumnOnMobile: false,
+  hasSupplementalContent: false,
 })
 
 const emit = defineEmits<{ retry: [] }>()
@@ -84,6 +100,24 @@ function resolveKey(item: T, index: number): string | number {
   }
   return index
 }
+
+/** 唯一 ready-content 判定：资源项或 supplemental 有其一即视为有可见内容。 */
+const hasReadyContent = computed(() => props.items.length > 0 || props.hasSupplementalContent)
+
+const itemsClasses = computed(() => {
+  const classes: string[] = [`resource-collection__items--${props.viewMode}`]
+  if (props.singleColumnOnMobile) classes.push('resource-collection__items--responsive')
+  return classes
+})
+
+const itemsStyle = computed<Record<string, string>>(() => {
+  const styles: Record<string, string> = {}
+  if (props.gridTemplateColumns) styles.gridTemplateColumns = props.gridTemplateColumns
+  if (props.gap !== undefined) styles.gap = typeof props.gap === 'number' ? `${props.gap}px` : props.gap
+  if (props.padding !== undefined) styles.padding = typeof props.padding === 'number' ? `${props.padding}px` : props.padding
+  if (props.customStyle) Object.assign(styles, props.customStyle)
+  return styles
+})
 </script>
 
 <style src="../../styles/components/library-shell.scss" lang="scss"></style>

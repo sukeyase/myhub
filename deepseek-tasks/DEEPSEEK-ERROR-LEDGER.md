@@ -257,3 +257,13 @@
 - 是否复发：ERR-019/ERR-022 相关所有权问题，待返工。
 - v7 关闭记录（2026-08-29）：v7 设计固定双存活门禁所有者——HomeResourceContextContent 保留组件级 `alive`（服务收藏链），`useResourceAvailabilityProbe` 独立 `probeAlive/disposed`（只服务 availability），卸载同时关停两者；等待 Codex 独立复验。预防规则：抽取子域生命周期门禁前必须扫描全部读写调用方，区分组件级与子域请求门禁。
 - Codex 关闭证据：ACCEPT-138 确认双所有者和卸载顺序，ERR-024 本轮关闭。
+
+### ERR-025｜把不同 Backups 目录混为同一基线且未从最终工作树记录测试总数
+
+- 日期：2026-08-29
+- 任务：第23阶段资源与文件夹同网格集合壳实施
+- 现象：实施报告把 `SaveData/Backups` 的 3 files / 647168 bytes 简写成 `Backups`，遗漏真正的主 `green-resources-manager/Backups` 670 files / 65863680 bytes；报告又写全量共 6256 tests，而 Codex 在最终工作树实测为 6257 tests。
+- 根因：取证时没有把两个同名末级目录记录为完整绝对/项目相对路径；测试数字来自最终文件落盘前的一次运行，没有在交付前对稳定工作树重新执行并抄录最终 summary。
+- 预防规则：所有备份基线必须同时写完整目录与 count/bytes，主 Backups 和 SaveData/Backups 永远分列；实施报告落盘前必须在最终稳定工作树重跑最终门禁，只抄录命令末尾 summary，不用手算或沿用中间运行数字。
+- 回归证据：ACCEPT-139 独立复现主 Backups 670/65863680、SaveData/Backups 3/647168，以及全量 300 files / 6253 passed / 4 skipped / 0 failed（6257 total）。下一实施报告必须按完整路径分列并记录最终实测 summary。
+- 是否复发：ERR-020 的事实取证同类问题再次复发；待下一批验证预防规则。
