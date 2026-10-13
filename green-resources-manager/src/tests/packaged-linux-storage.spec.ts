@@ -186,7 +186,7 @@ describe('packaged Linux writable storage', () => {
     expect(fs.existsSync(path.join(cwd, 'SaveData'))).toBe(false)
   })
 
-  it('delete resolution preserves existing POSIX root/database/settings and system-tree denials', async () => {
+  it('delete resolution allows owned Linux cache children and preserves protected paths', async () => {
     const selected = roots.getSaveDataDir()
     fs.mkdirSync(path.join(selected, 'covers'), { recursive: true })
     fs.mkdirSync(path.join(selected, 'Settings'))
@@ -197,13 +197,8 @@ describe('packaged Linux writable storage', () => {
     expect((await files.deleteDirectory('SaveData')).code).toBe('PATH_FORBIDDEN')
     expect((await files.deleteFile('SaveData/database.db')).code).toBe('PATH_FORBIDDEN')
     expect((await files.deleteFile('SaveData/Settings/settings.json')).code).toBe('PATH_FORBIDDEN')
-    // Harnesses may move TMPDIR outside POSIX system trees. Preserve the
-    // existing denial under /home, /tmp and /var, while exercising the actual
-    // allowed-child path when the fixture is on a separate workspace root.
-    const systemTree = ['/home/', '/tmp/', '/var/'].some(prefix => selected.startsWith(prefix))
-    const deletion = await files.deleteFile('SaveData/covers/obsolete.png')
-    if (systemTree) expect(deletion.code).toBe('PATH_FORBIDDEN')
-    else expect(deletion.success).toBe(true)
+    expect((await files.deleteFile('SaveData/covers/obsolete.png')).success).toBe(true)
+    expect(fs.existsSync(path.join(selected, 'covers/obsolete.png'))).toBe(false)
     const homeLibrary = '/home/synthetic-user/profile/SaveData'
     const homeGuard = guard.buildGuardConfig({ dataDirectory: homeLibrary, appRoot: cwd })
     expect(guard.assertSafeDeletePath(homeLibrary + '/covers/obsolete.png', homeGuard, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
@@ -262,8 +257,8 @@ describe('selected storage IPC boundaries', () => {
     expect(roots.getSelectedSaveDataDir()).toBe(path.join(current, 'SaveData'))
     roots.configureDataRoot({ platform: 'win32', isPackaged: true, userData })
     dialog.showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] })
-    expect(await callbacks['set-save-data-directory']({})).toBe(null)
-    expect(dialog.showOpenDialog).toHaveBeenCalledTimes(1)
+    expect(await callbacks['set-save-data-directory']({})).toMatchObject({ success: false, code: 'STORAGE_RELOCATION_UNSUPPORTED' })
+    expect(dialog.showOpenDialog).not.toHaveBeenCalled()
   })
 
   it('cover URL, existence, size, image list and backup boundary share selected custom root', async () => {

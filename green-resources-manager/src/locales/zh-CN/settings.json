@@ -1,4 +1,5 @@
 {
+  "storageRelocationUnsupported": "为保护数据库和附件，暂不支持更改存档目录。已配置的自定义存档目录仍可正常使用。",
   "title": "设置",
   "categories": {
     "general": "通用",
@@ -78,11 +79,11 @@
   },
   "saveData": {
     "title": "存档文件夹位置",
-    "description": "选择存档文件夹的保存位置",
+    "description": "为保护数据库和附件，暂不支持更改存档目录。已配置的自定义存档目录仍可正常使用。",
     "default": "默认目录 (根目录/SaveData)",
     "custom": "自定义目录",
     "customPathTitle": "自定义存档目录",
-    "customPathDesc": "选择自定义的存档保存目录",
+    "customPathDesc": "已配置的自定义存档目录",
     "customPathPlaceholder": "选择存档保存目录",
     "browse": "浏览...",
     "openFolderTitle": "打开存档文件夹",

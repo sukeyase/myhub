@@ -1,4 +1,5 @@
 {
+  "storageRelocationUnsupported": "データベースと添付ファイルを保護するため、保存先フォルダーの変更は現在利用できません。設定済みのカスタム保存先は引き続き使用できます。",
   "title": "設定",
   "categories": {
     "general": "一般",
@@ -78,11 +79,11 @@
   },
   "saveData": {
     "title": "セーブデータフォルダの場所",
-    "description": "セーブデータフォルダの保存場所を選択",
+    "description": "データベースと添付ファイルを保護するため、保存先フォルダーの変更は現在利用できません。設定済みのカスタム保存先は引き続き使用できます。",
     "default": "デフォルトディレクトリ (ルート/SaveData)",
     "custom": "カスタムディレクトリ",
     "customPathTitle": "カスタムセーブデータディレクトリ",
-    "customPathDesc": "データ保存用のカスタムディレクトリを選択",
+    "customPathDesc": "設定済みのカスタム保存先フォルダー",
     "customPathPlaceholder": "セーブデータディレクトリを選択",
     "browse": "参照...",
     "openFolderTitle": "セーブデータフォルダを開く",

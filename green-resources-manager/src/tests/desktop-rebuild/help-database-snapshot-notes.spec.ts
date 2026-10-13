@@ -22,7 +22,7 @@ const LOCALE_CASES: readonly LocaleCase[] = [
     ],
     actionLabels: ['打开用户资料', '打开设置'],
     creationSignals: [
-      '设置 → 常规',
+      '设置的「常规」',
       '备份与校验',
       '数据库快照',
       '成功后',
@@ -51,7 +51,7 @@ const LOCALE_CASES: readonly LocaleCase[] = [
     ],
     actionLabels: ['開啟使用者資料', '開啟設定'],
     creationSignals: [
-      '設定 → 一般',
+      '設定的「一般」',
       '備份與驗證',
       '資料庫快照',
       '成功後',
@@ -80,7 +80,7 @@ const LOCALE_CASES: readonly LocaleCase[] = [
     ],
     actionLabels: ['Open User Profile', 'Open Settings'],
     creationSignals: [
-      'Settings → General',
+      'Settings / General',
       'Back up and verify',
       'database snapshot',
       'After success',
@@ -115,7 +115,7 @@ const LOCALE_CASES: readonly LocaleCase[] = [
     ],
     actionLabels: ['ユーザープロフィールを開く', '設定を開く'],
     creationSignals: [
-      '設定 → 一般',
+      '設定の「一般」',
       'バックアップと検証',
       'データベーススナップショット',
       '作成後',

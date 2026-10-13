@@ -1,4 +1,5 @@
 {
+  "storageRelocationUnsupported": "Changing the library folder is currently unavailable to protect your database and attachments. Previously configured custom libraries continue to work.",
   "title": "Settings",
   "categories": {
     "general": "General",
@@ -78,11 +79,11 @@
   },
   "saveData": {
     "title": "Save Data Folder Location",
-    "description": "Select the save location for the save data folder",
+    "description": "Changing the library folder is currently unavailable to protect your database and attachments. Previously configured custom libraries continue to work.",
     "default": "Default Directory (Root/SaveData)",
     "custom": "Custom Directory",
     "customPathTitle": "Custom Save Data Directory",
-    "customPathDesc": "Select a custom directory for saving data",
+    "customPathDesc": "Previously configured custom library folder",
     "customPathPlaceholder": "Select save data directory",
     "browse": "Browse...",
     "openFolderTitle": "Open Save Data Folder",

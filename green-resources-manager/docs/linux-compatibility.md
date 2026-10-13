@@ -31,26 +31,35 @@ Run installed Vitest directly to avoid the dependency-rebuild lifecycle hook:
 
 ## Remaining limitations and release blockers
 
-- This source snapshot is missing `disguise/`, still referenced by extraFiles.
-  Restore the legitimate asset payload before verifying complete packages; do not
-  remove the entry merely to produce an incomplete installer. Other asset inventory
-  checks are separate from Linux compatibility.
+- `disguise/` is optional user customization, not a missing required asset payload.
+  No directory/images/text means the existing generic theme cover and default text.
+  Packaged Linux uses `userData/disguise` when present, otherwise reads an optional
+  bundled `disguise` beside `resources` without writing there. If neither exists,
+  only `userData/disguise` is created. Create that directory to override bundled
+  customization. Windows/unpackaged retain `cwd/disguise`; temporary/smoke runs
+  stay within their isolated data root. Main returns escaped native file URLs;
+  the renderer no longer reconstructs paths from a different root.
+  The optional `extraFiles` entry remains: installed electron-builder's
+  `app-builder-lib/out/fileMatcher.js` `copyFiles` warns and skips a missing source.
+  This behavior is verified with synthetic missing/present directories, not a
+  full installer build. Other asset inventory checks remain separate.
 - `src/third-party` contains a Windows-x86_64 Ruffle payload. Flash/external-player
   parity needs a properly licensed Linux payload and platform selection.
 - Windows volume discovery/binding (PowerShell, mountvol), Windows game/shortcut
-  handling, registry integration, WinRAR/7-Zip command workflows, and Windows-only
-  restore services are not ported. Existing explicit unsupported-platform failures
-  and restore safety guards are retained.
+  handling, registry integration and WinRAR/7-Zip command workflows are not ported.
+  Snapshot backup and validation are available, but the bootstrap restore workflow
+  is not enabled on any platform. Existing restore guards remain intact.
 - Packaged Linux now defaults to Electron userData/SaveData and a writable
   userData/configs overlay seeded with missing packaged defaults. Windows and
   unpackaged roots are unchanged. No existing user data is automatically moved or
-  copied; invalid/unavailable configured custom storage fails closed. Packaged
-  Linux storage-directory relocation is explicitly unsupported before any dialog
-  or copy because the legacy helper is not safe for live SQLite relocation.
+  copied; invalid/unavailable configured custom storage fails closed. Storage
+  directory relocation is explicitly unsupported on all platforms before any
+  dialog or copy; the unsafe legacy live-database copy helper has been removed.
   Existing configured absolute custom roots remain usable.
-- The inherited POSIX delete guard still denies system-tree descendants such as
-  /home, /tmp and /var, including otherwise legitimate cache/cover cleanup. This
-  storage patch does not broaden deletion or restore permissions. See
+- Linux cleanup permits only narrow application-owned descendants of the selected
+  SaveData or dedicated app temp directory, with ownership and no-link checks.
+  Protected files, roots and external paths remain denied; resource-type Covers
+  roots allow file cleanup only. This does not enable database restore. See
   [Packaged Linux writable storage](linux-storage.md) for the layout, focused
   synthetic coverage and remaining verification limits. For authorized isolated
   testing use a fresh absolute GRM_TEMP_DATA_ROOT and GRM_SMOKE_TEST=1; never point

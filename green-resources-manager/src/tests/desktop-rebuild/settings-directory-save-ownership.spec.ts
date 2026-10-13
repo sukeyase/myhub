@@ -380,21 +380,21 @@ describe('SettingsView 存档目录选择保存归属', () => {
     })
   })
 
-  it('普通位置选择从 custom 切到 default 后只由父自动保存提交一次', async () => {
+  it('unsupported storage-mode changes preserve the existing custom library without saving', async () => {
     const contract = await mountSettingsAndDrainStartup()
     const locationSelect = requireSaveDataLocationSelect(ownedHost!)
+    expect(locationSelect.closest('fieldset')?.disabled).toBe(true)
+    expect(locationSelect.value).toBe('custom')
+    expect(requireSaveDataPathInput(ownedHost!).value).toBe(ORIGINAL_DIRECTORY)
+
+    // Synthetic events can bypass native disabled controls. The owner must
+    // independently refuse them instead of committing a library-mode change.
     locationSelect.value = 'default'
     locationSelect.dispatchEvent(new Event('change', { bubbles: true }))
     await finishCurrentInteraction()
 
-    expect(locationSelect.value).toBe('default')
-    expect(submissionsSince(contract.userSubmissionStart)).toHaveLength(1)
-    expect(submissionsSince(contract.userSubmissionStart)[0]).toMatchObject({
-      saveDataLocation: 'default',
-      saveDataPath: ORIGINAL_DIRECTORY,
-      recommendations: INITIAL_SETTINGS.recommendations,
-      workspaceLayoutSettingsV1: INITIAL_WORKSPACE_LAYOUT,
-    })
+    expect(submissionsSince(contract.userSubmissionStart)).toEqual([])
+    expect(requireSaveDataPathInput(ownedHost!).value).toBe(ORIGINAL_DIRECTORY)
     expect(setDataDirectoryArguments.slice(contract.dataDirectoryStart)).toEqual([])
     expect(setSaveDataDirectoryCalls - contract.pickerCallStart).toBe(0)
   })

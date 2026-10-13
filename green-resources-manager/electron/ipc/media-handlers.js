@@ -133,65 +133,7 @@ function registerIpcHandlers(ipcMain, shell, pathUtils) {
   // 专门用于读取伪装图片的 API
   secureHandle(ipcMain, 'read-disguise-images', async () => {
     try {
-
-
-      // 使用根目录下的 disguise 文件夹
-      const disguiseDir = path.join(process.cwd(), 'disguise')
-
-      // 检查目录是否存在，如果不存在则创建
-      if (!fs.existsSync(disguiseDir)) {
-        console.log('disguise 目录不存在，正在创建...')
-        try {
-          fs.mkdirSync(disguiseDir, { recursive: true })
-          console.log('✅ disguise 目录创建成功')
-        } catch (error) {
-          console.error('❌ 创建 disguise 目录失败:', error)
-          return { success: false, error: '创建 disguise 目录失败: ' + error.message, images: [] }
-        }
-      }
-
-      // 读取目录内容
-      const files = fs.readdirSync(disguiseDir)
-
-      // 过滤出图片文件
-      const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg']
-      const imageFiles = files.filter(file => {
-        const ext = path.extname(file).toLowerCase()
-        const isImage = imageExtensions.includes(ext)
-        console.log(`文件 ${file} 扩展名: ${ext}, 是否为图片: ${isImage}`)
-        return isImage
-      })
-
-
-      // 尝试读取 disguise.txt 文件
-      let disguiseTexts = []
-      const disguiseTextPath = path.join(disguiseDir, 'disguise.txt')
-      try {
-        if (fs.existsSync(disguiseTextPath)) {
-          // console.log('发现 disguise.txt 文件，正在读取...')
-          const textContent = fs.readFileSync(disguiseTextPath, 'utf8')
-          // 按行分割，过滤空行和空白字符
-          disguiseTexts = textContent
-            .split(/\r?\n/)
-            .map(line => line.trim())
-            .filter(line => line.length > 0)
-          // console.log(`✅ 从 disguise.txt 读取了 ${disguiseTexts.length} 条伪装文字`)
-        } else {
-          console.log('disguise.txt 文件不存在，将使用默认伪装文字')
-        }
-      } catch (textError) {
-        console.warn('读取 disguise.txt 失败:', textError.message)
-        console.log('将使用默认伪装文字')
-      }
-
-      return {
-        success: true,
-        images: imageFiles,
-        texts: disguiseTexts,
-        directory: disguiseDir,
-        hasImages: imageFiles.length > 0,
-        hasTexts: disguiseTexts.length > 0
-      }
+      return require('../utils/disguise-files').readDisguiseFiles()
     } catch (error) {
       console.error('❌ 读取伪装图片失败:', error)
       return { success: false, error: error.message, images: [], texts: [] }

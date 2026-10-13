@@ -26,11 +26,11 @@ No legacy user data is moved or copied. A fresh Linux installation does not
 silently consume `SaveData` from its launch working directory. Existing users
 should retain their current library until a supported import/relocation workflow
 is available. Already-configured valid absolute custom roots remain usable; this
-patch is not an import, migration, or restore workflow. The packaged-Linux change
-storage-directory action returns an explicit unsupported error before opening a
-selection dialog or creating/copying files. The legacy implementation copies live
-database bytes and is not admitted for this new platform. Windows and unpackaged
-behavior is unchanged.
+patch is not an import, migration, or restore workflow. Changing the storage
+location is explicitly unsupported on all platforms: the settings UI explains
+this and the IPC rejects before opening a selection dialog or copying files.
+Already-configured custom libraries continue to load. See
+[Storage relocation safety](storage-relocation-safety.md).
 
 ## Verification limits
 
@@ -40,9 +40,13 @@ missing-only configuration seeding, file operations, renderer startup, and
 snapshot precedence. They do not establish a live packaged Electron launch or
 native Windows behavior.
 
-The inherited POSIX destructive-path guard blocks system-tree descendants,
-including `/home`, `/tmp`, and `/var`. Consequently legitimate cache/cover
-cleanup under those trees can still be denied. This patch intentionally preserves
-those denials and does not expand deletion permissions. Database restore also
-retains its existing non-Windows denial. These are separate compatibility limits,
-not reasons to weaken guards during storage initialization.
+Linux cleanup now admits only explicitly enumerated application-owned descendants
+inside the selected SaveData or dedicated application temp root. Root directories,
+protected database/settings files, foreign-owned entries and symlink escapes remain
+denied. Actual resource-type Covers directories allow direct-child file cleanup,
+not recursive directory deletion. Smoke/root changes invalidate stale delete
+configuration. These checks use synthetic fixtures; desktop acceptance is pending.
+
+The supported snapshot feature is backup creation and validation, not restoration.
+The bootstrap restore workflow is not enabled on any platform; lower-level
+non-Windows restore guards remain intact.

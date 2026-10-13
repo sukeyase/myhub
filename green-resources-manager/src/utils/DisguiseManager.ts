@@ -17,45 +17,8 @@ class DisguiseManager {
   private isInitialized = false
   private disguiseTexts: string[] = []
   private globalTagCache = new Map<string, string>() // 全局标签伪装缓存，确保同一标签在不同地方显示相同的伪装文字
-  private appRootPath: string | null = null // 缓存应用根目录路径
-
   constructor() {
-    // 初始化时使用默认伪装文字，后续在 initialize() 中可能会从文件读取
     this.disguiseTexts = this.getDefaultDisguiseTexts()
-  }
-
-  /**
-   * 获取应用根目录路径
-   * @returns {Promise<string>} 应用根目录路径
-   */
-  async getAppRootPath(): Promise<string> {
-    if (this.appRootPath) {
-      return this.appRootPath
-    }
-
-    try {
-      if (window.electronAPI && window.electronAPI.getAppRootPath) {
-        const result = await window.electronAPI.getAppRootPath()
-        if (result.success) {
-          this.appRootPath = result.path
-          console.log('获取到应用根目录路径:', this.appRootPath)
-          return this.appRootPath
-        } else {
-          console.error('获取应用根目录路径失败:', result.error)
-          throw new Error(result.error)
-        }
-      } else {
-        // 浏览器环境，使用当前域名
-        this.appRootPath = window.location.origin
-        console.log('浏览器环境，使用当前域名作为根路径:', this.appRootPath)
-        return this.appRootPath
-      }
-    } catch (error) {
-      console.error('获取应用根目录路径失败:', error)
-      // 降级处理
-      this.appRootPath = window.location.origin
-      return this.appRootPath
-    }
   }
 
   /**
@@ -79,7 +42,7 @@ class DisguiseManager {
 
   /**
    * 初始化伪装图片列表和伪装文字列表
-   * 从根目录的disguise文件夹中加载所有图片文件和disguise.txt文件
+   * 从主进程选择的可选 disguise 文件夹加载图片 URL 和文字
    * @param {boolean} forceReload - 是否强制重新加载（即使已初始化）
    */
   async initialize(forceReload = false) {
@@ -97,21 +60,21 @@ class DisguiseManager {
     console.log('开始初始化DisguiseManager...')
     
     try {
-      // 在Electron环境中读取根目录的disguise文件夹
+      // 在 Electron 环境中读取主进程选择的 disguise 文件夹
       if (window.electronAPI && window.electronAPI.readDisguiseImages) {
-        console.log('使用Electron API读取根目录disguise文件夹...')
+        console.log('使用 Electron API 读取可选 disguise 文件夹...')
         
         const result = await window.electronAPI.readDisguiseImages()
         console.log('读取disguise文件夹结果:', result)
         
         if (result.success) {
           // 加载伪装图片
-          if (result.images) {
-            this.disguiseImages = result.images
-            console.log(`✅ 从根目录disguise文件夹加载了 ${this.disguiseImages.length} 张伪装图片:`, this.disguiseImages)
+          if (Array.isArray(result.imageUrls)) {
+            this.disguiseImages = result.imageUrls
+            console.log(`✅ 从可选 disguise 文件夹加载了 ${this.disguiseImages.length} 张伪装图片:`, this.disguiseImages)
           } else {
             this.disguiseImages = []
-            console.log('📁 disguise文件夹已自动创建，但其中没有图片文件')
+            console.log('📁 没有可用的自定义伪装图片')
           }
           
           // 加载伪装文字
@@ -187,19 +150,8 @@ class DisguiseManager {
      const randomIndex = Math.floor(Math.random() * this.disguiseImages.length)
      const selectedImage = this.disguiseImages[randomIndex]
      
-     // 构建完整的图片路径
-     let disguiseImagePath: string
-     if (window.electronAPI) {
-       // Electron环境：使用file://协议指向应用根目录的disguise文件夹
-       const appRootPath = await this.getAppRootPath()
-       disguiseImagePath = `file://${appRootPath}/disguise/${selectedImage}`
-     } else {
-       // 浏览器环境：使用相对路径
-       disguiseImagePath = `./disguise/${selectedImage}`
-     }
-     
-     console.log(`✅ 为图片 ${originalPath} 随机选择伪装图片: ${disguiseImagePath} (索引: ${randomIndex}, 总数量: ${this.disguiseImages.length})`)
-     return disguiseImagePath
+     // Main returns the URL for the exact file it enumerated (including escaping).
+     return selectedImage
   }
 
   /**

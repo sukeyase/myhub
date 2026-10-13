@@ -381,6 +381,27 @@ function getDeleteGuardConfig() {
       tempDir: require('os').tmpdir(),
     })
   }
+  // Linux admission must never reuse a cached real-data root after an isolated
+  // run starts, or after selected storage becomes unavailable. Absolute renderer
+  // paths do not pass through relative SaveData resolution, so check here too.
+  if (process.platform === 'linux') {
+    const roots = require('./data-root')
+    if (roots.usesRedirectedStorage()
+        && deleteGuardConfig.dataDirectory !== roots.getSelectedSaveDataDir()) {
+      throw new Error('Delete storage root is unavailable or changed')
+    }
+    const isolatedRoot = roots.getTempDataRoot()
+    if (isolatedRoot) {
+      // An isolated run must not clean the shared production temp namespace.
+      const withinIsolation = (root) => destructivePathGuard.isInside(root, isolatedRoot)
+      return {
+        ...deleteGuardConfig,
+        trustedRoots: deleteGuardConfig.trustedRoots.filter(withinIsolation),
+        linuxOwnedRoots: (deleteGuardConfig.linuxOwnedRoots || []).filter(withinIsolation),
+        linuxOwnedFileRoots: (deleteGuardConfig.linuxOwnedFileRoots || []).filter(withinIsolation),
+      }
+    }
+  }
   return deleteGuardConfig
 }
 

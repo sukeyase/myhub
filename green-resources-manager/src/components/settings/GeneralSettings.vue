@@ -120,15 +120,17 @@
         @update:model-value="onSafetyKeyUrlChange"
       />
       
-      <SettingSelect
-        :disabled="isGeneralExitActionsBlocked"
-        :inert="isGeneralExitActionsBlocked"
-        :title="$t('settings.saveData.title')"
-        :description="$t('settings.saveData.description')"
-        :model-value="settings.saveDataLocation"
-        :options="saveDataLocationOptions"
-        @update:model-value="onSaveDataLocationChange"
-      />
+      <fieldset disabled class="storage-location-control">
+        <SettingSelect
+          :disabled="isGeneralExitActionsBlocked"
+          :inert="isGeneralExitActionsBlocked"
+          :title="$t('settings.saveData.title')"
+          :description="$t('settings.saveData.description')"
+          :model-value="settings.saveDataLocation"
+          :options="saveDataLocationOptions"
+          @update:model-value="onSaveDataLocationChange"
+        />
+      </fieldset>
       
       <SettingFilePicker
         v-if="settings.saveDataLocation === 'custom'"
@@ -1163,13 +1165,10 @@ export default {
       }
     },
     
-    onSaveDataLocationChange(newLocation: string) {
-      if (!this.canAdmitGeneralSettingsIntent()) return
-      this.updateSetting('saveDataLocation', newLocation)
-      if (newLocation === 'default') {
-        console.log('已切换到默认存档目录')
-        notify.success(this.t('settings.general.saveDataLocationUpdated'), this.t('settings.general.saveDataLocationDefault'))
-      }
+    onSaveDataLocationChange(_newLocation: string) {
+      // Relocation is unavailable. Keep the configured mode and library path,
+      // including when a stale renderer/programmatic event reaches this owner.
+      return
     },
     
     onAutoBackupEnabledChange(newValue: boolean) {
@@ -1376,6 +1375,13 @@ export default {
 </script>
 
 <style scoped>
+.storage-location-control {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
 .grm-desktop-general-settings {
   box-sizing: border-box;
   width: 100%;

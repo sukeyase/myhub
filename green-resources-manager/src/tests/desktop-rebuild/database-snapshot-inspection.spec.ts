@@ -206,6 +206,29 @@ function captureDirectory(directory: string): Array<Record<string, unknown>> {
   })
 }
 
+function expectDirectoryUnchanged(
+  before: ReturnType<typeof captureDirectory>,
+  after: ReturnType<typeof captureDirectory>,
+): void {
+  // Native Buffer equality checks every byte without recursively comparing each
+  // numeric property in Vitest, which can exhaust the multi-fixture test budget.
+  expect(after).toHaveLength(before.length)
+  for (let index = 0; index < before.length; index += 1) {
+    const beforeEntry = before[index]
+    const afterEntry = after[index]
+    const { bytes: beforeBytes, ...beforeMetadata } = beforeEntry
+    const { bytes: afterBytes, ...afterMetadata } = afterEntry
+    expect(afterMetadata).toEqual(beforeMetadata)
+    if (beforeEntry.kind === 'file' || afterEntry.kind === 'file') {
+      expect(Buffer.isBuffer(beforeBytes)).toBe(true)
+      expect(Buffer.isBuffer(afterBytes)).toBe(true)
+      if (Buffer.isBuffer(beforeBytes) && Buffer.isBuffer(afterBytes)) {
+        expect(afterBytes.equals(beforeBytes)).toBe(true)
+      }
+    }
+  }
+}
+
 async function expectFailureWithoutChanges(
   fixture: SnapshotFixture,
   expectedCode?: string,
@@ -216,7 +239,7 @@ async function expectFailureWithoutChanges(
   })
   expect(result.ok).toBe(false)
   if (expectedCode) expect(result).toEqual({ ok: false, code: expectedCode })
-  expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
+  expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
   expect(JSON.stringify(result)).not.toContain(fixture.backupDirectory)
   return result as { ok: false; code: string }
 }
@@ -300,8 +323,8 @@ describe('inspectDatabaseSnapshotBackup', () => {
       restoreReady: false,
     })
     expect(closeCount).toBe(1)
-    expect(fs.readFileSync(fixture.databasePath)).toEqual(databaseBytes)
-    expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
+    expect(fs.readFileSync(fixture.databasePath).equals(databaseBytes)).toBe(true)
+    expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
 
     const reopened = new Database(fixture.databasePath, {
       readonly: true,
@@ -313,7 +336,7 @@ describe('inspectDatabaseSnapshotBackup', () => {
     } finally {
       if (reopened.open) reopened.close()
     }
-    expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
+    expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
   })
 
   it.each([
@@ -441,7 +464,7 @@ describe('inspectDatabaseSnapshotBackup', () => {
       }
       expect(closeCount).toBe(0)
     }
-    expect(fs.readFileSync(sentinelPath)).toEqual(sentinelBytes)
+    expect(fs.readFileSync(sentinelPath).equals(sentinelBytes)).toBe(true)
   })
 
   it.each([
@@ -524,21 +547,7 @@ describe('inspectDatabaseSnapshotBackup', () => {
       expect(afterDatabaseBytes.equals(databaseBytes)).toBe(true)
       reportDiagnosticPhase('database-bytes-checked')
       const after = captureDirectory(fixture.backupDirectory)
-      expect(after).toHaveLength(before.length)
-      for (let index = 0; index < before.length; index += 1) {
-        const beforeEntry = before[index]
-        const afterEntry = after[index]
-        const { bytes: beforeBytes, ...beforeMetadata } = beforeEntry
-        const { bytes: afterBytes, ...afterMetadata } = afterEntry
-        expect(afterMetadata).toEqual(beforeMetadata)
-        if (beforeEntry.kind === 'file' || afterEntry.kind === 'file') {
-          expect(Buffer.isBuffer(beforeBytes)).toBe(true)
-          expect(Buffer.isBuffer(afterBytes)).toBe(true)
-          if (Buffer.isBuffer(beforeBytes) && Buffer.isBuffer(afterBytes)) {
-            expect(afterBytes.equals(beforeBytes)).toBe(true)
-          }
-        }
-      }
+      expectDirectoryUnchanged(before, after)
       reportDiagnosticPhase('directory-checked')
     },
   )
@@ -564,8 +573,8 @@ describe('inspectDatabaseSnapshotBackup', () => {
     }
     expect(result!).toEqual({ ok: false, code: 'DATABASE_HEADER_INVALID' })
     expect(closeCount).toBe(0)
-    expect(fs.readFileSync(fixture.databasePath)).toEqual(databaseBytes)
-    expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
+    expect(fs.readFileSync(fixture.databasePath).equals(databaseBytes)).toBe(true)
+    expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
   })
 
   it.each(databaseShapeCases)(
@@ -610,7 +619,7 @@ describe('inspectDatabaseSnapshotBackup', () => {
     })
     expect(result.ok).toBe(false)
     if (result.ok === false) expect(result.code).toBe('DATABASE_INTEGRITY_FAILED')
-    expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
+    expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
     expect(JSON.stringify(result)).not.toContain(fixture.backupDirectory)
   })
 
@@ -627,8 +636,8 @@ describe('inspectDatabaseSnapshotBackup', () => {
       backupDirectory: fixture.backupDirectory,
     })
     expect(result).toEqual({ ok: false, code: 'SNAPSHOT_DIRECTORY_INVALID' })
-    expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
-    expect(fs.readFileSync(sentinelPath)).toEqual(sentinelBytes)
+    expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
+    expect(fs.readFileSync(sentinelPath).equals(sentinelBytes)).toBe(true)
   })
 
   it('rejects a symlinked manifest file', async () => {
@@ -645,7 +654,7 @@ describe('inspectDatabaseSnapshotBackup', () => {
       backupDirectory: fixture.backupDirectory,
     })
     expect(result).toEqual({ ok: false, code: 'SNAPSHOT_DIRECTORY_INVALID' })
-    expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
+    expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
   })
 
   it('rejects a symlink or junction used as the selected backup directory', async () => {
@@ -658,7 +667,7 @@ describe('inspectDatabaseSnapshotBackup', () => {
     const before = captureDirectory(fixture.backupDirectory)
     const result = await inspectDatabaseSnapshotBackup({ backupDirectory: linkPath })
     expect(result).toEqual({ ok: false, code: 'BACKUP_DIRECTORY_INVALID' })
-    expect(captureDirectory(fixture.backupDirectory)).toEqual(before)
+    expectDirectoryUnchanged(before, captureDirectory(fixture.backupDirectory))
   })
 })
 

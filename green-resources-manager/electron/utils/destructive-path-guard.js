@@ -101,6 +101,8 @@ function buildGuardConfig(opts = {}) {
   const dataDir = opts.dataDirectory ? path.resolve(opts.dataDirectory) : null
   const appRoot = opts.appRoot ? path.resolve(opts.appRoot) : null
   const trustedRoots = []
+  const linuxOwnedRoots = []
+  const linuxOwnedFileRoots = []
   const forbiddenEqualRoots = []
   const forbiddenInsideRoots = []
   const forbiddenFiles = []
@@ -115,6 +117,17 @@ function buildGuardConfig(opts = {}) {
     // Settings 不列入：其内为受保护设置文件，整目录删除会连带删掉 settings.json 等。
     for (const sub of ['CustomPages', 'covers', 'thumbnails', 'Backups', 'backups', 'Screenshots', 'screenshots', 'Themes']) {
       trustedRoots.push(path.join(dataDir, sub))
+      linuxOwnedRoots.push(path.join(dataDir, sub))
+    }
+    // Actual SaveManager cover destinations. Linux-only, file cleanup only;
+    // never grant recursive deletion of a resource-type directory.
+    if (process.platform === 'linux') {
+      for (const type of ['Video', 'AnimeSeries', 'Image', 'Audio', 'Game']) {
+        const root = path.join(dataDir, type, 'Covers')
+        trustedRoots.push(root)
+        linuxOwnedRoots.push(root)
+        linuxOwnedFileRoots.push(root)
+      }
     }
     // SaveData 根本身禁止删除（等于即拒绝）
     forbiddenEqualRoots.push(dataDir)
@@ -135,8 +148,10 @@ function buildGuardConfig(opts = {}) {
     if (lower(tempBase) === lower(osTemp)) {
       // 整个系统临时目录不得作为可信根；只允许应用专属子目录 %TEMP%\GreenResourcesManager
       trustedRoots.push(path.join(tempBase, 'GreenResourcesManager'))
+      linuxOwnedRoots.push(path.join(tempBase, 'GreenResourcesManager'))
     } else {
       trustedRoots.push(tempBase)
+      if (path.basename(tempBase) === 'GreenResourcesManager') linuxOwnedRoots.push(tempBase)
     }
   }
   if (opts.extraTrustedRoots && Array.isArray(opts.extraTrustedRoots)) {
@@ -159,7 +174,7 @@ function buildGuardConfig(opts = {}) {
       forbiddenInsideRoots.push(path.join('/', p))
     }
   }
-  return { trustedRoots, forbiddenEqualRoots, forbiddenInsideRoots, forbiddenFiles, protectedBasenames }
+  return { dataDirectory: dataDir, trustedRoots, linuxOwnedRoots, linuxOwnedFileRoots, forbiddenEqualRoots, forbiddenInsideRoots, forbiddenFiles, protectedBasenames }
 }
 
 function os_homedir() {
@@ -168,6 +183,68 @@ function os_homedir() {
   } catch (_) {
     return process.platform === 'win32' ? 'C:\\Users' : '/home'
   }
+}
+
+/**
+ * Linux stores app data below /home and temporary data below /tmp or /var.
+ * Only the fixed business roots built above may override those broad denials.
+ * Extra trusted roots do not grant this exception. Require an existing, owned,
+ * canonical directory and reject symlinks anywhere along the target's ancestry,
+ * including dangling links (realpath alone cannot distinguish them from absence).
+ * Recheck on every operation: startup-time paths are not ownership evidence.
+ */
+function isOwnedTree(target, uid) {
+  try {
+    const pending = [target]
+    while (pending.length) {
+      const current = pending.pop()
+      const stat = fs.lstatSync(current)
+      if (stat.isSymbolicLink() || stat.uid !== uid) return false
+      if (stat.isDirectory()) {
+        for (const entry of fs.readdirSync(current)) pending.push(path.join(current, entry))
+      }
+    }
+    return true
+  } catch (_) {
+    return false
+  }
+}
+
+function isLinuxOwnedDescendant(target, cfg) {
+  if (process.platform !== 'linux' || typeof process.getuid !== 'function') return false
+  const uid = process.getuid()
+  return (cfg.linuxOwnedRoots || []).some((root) => {
+    if (!isInside(target, root) || normalizeCase(target) === normalizeCase(root)) return false
+    if ([...(cfg.forbiddenEqualRoots || []), ...(cfg.forbiddenInsideRoots || []), os_homedir()].includes(root)) return false
+    try {
+      const rootStat = fs.lstatSync(root)
+      if (!rootStat.isDirectory() || rootStat.uid !== uid || realPathOf(root) !== root) return false
+      let current = target
+      while (current !== root) {
+        try {
+          const stat = fs.lstatSync(current)
+          if (stat.isSymbolicLink() || stat.uid !== uid) return false
+          // Recursive deletion must not erase foreign-owned descendants or
+          // silently remove links to external resources inside an owned page.
+          if (current === target && stat.isDirectory() && !isOwnedTree(target, uid)) return false
+        } catch (error) {
+          if (error.code !== 'ENOENT') return false
+        }
+        current = path.dirname(current)
+      }
+      return true
+    } catch (_) {
+      return false
+    }
+  })
+}
+
+function isForbiddenSystemPath(target, cfg) {
+  return (cfg.forbiddenInsideRoots || []).some((root) => {
+    if (!isInside(target, root)) return false
+    // Other system trees stay forbidden, even if configured as app storage.
+    return !(['/home', '/tmp', '/var'].includes(root) && isLinuxOwnedDescendant(target, cfg))
+  })
 }
 
 /**
@@ -199,9 +276,7 @@ function assertSafeDeletePath(targetPath, cfg, opts = {}) {
     if (normalizeCase(resolved) === normalizeCase(r)) return { ok: false, code: FORBIDDEN_CODE }
   }
   // 2) 目标位于系统目录内（Windows/Program Files/System32 等，永不可能是受信根）→ 拒绝
-  for (const r of cfg.forbiddenInsideRoots || []) {
-    if (isInside(resolved, r)) return { ok: false, code: FORBIDDEN_CODE }
-  }
+  if (isForbiddenSystemPath(resolved, cfg)) return { ok: false, code: FORBIDDEN_CODE }
   // 3) 受保护文件（数据库/设置/用户数据）
   for (const f of cfg.forbiddenFiles) {
     if (normalizeCase(resolved) === normalizeCase(f)) return { ok: false, code: FORBIDDEN_CODE }
@@ -209,6 +284,10 @@ function assertSafeDeletePath(targetPath, cfg, opts = {}) {
   // 4) 必须在受信根内
   const insideTrusted = cfg.trustedRoots.some((root) => isInside(resolved, root))
   if (!insideTrusted) return { ok: false, code: FORBIDDEN_CODE }
+  if (process.platform === 'linux' && (cfg.linuxOwnedFileRoots || []).some((root) =>
+    isInside(resolved, root) && (kind === 'directory' || path.dirname(resolved) !== root || !isLinuxOwnedDescendant(resolved, cfg)))) {
+    return { ok: false, code: FORBIDDEN_CODE }
+  }
   // 5) 不得删除受信根本身（SaveData 根 / 临时根 / 各窄根）
   for (const r of cfg.trustedRoots) {
     if (normalizeCase(resolved) === normalizeCase(r)) return { ok: false, code: FORBIDDEN_CODE }
@@ -222,9 +301,7 @@ function assertSafeDeletePath(targetPath, cfg, opts = {}) {
     for (const r of cfg.forbiddenEqualRoots || []) {
       if (normalizeCase(real) === normalizeCase(r)) return { ok: false, code: FORBIDDEN_CODE }
     }
-    for (const r of cfg.forbiddenInsideRoots || []) {
-      if (isInside(real, r)) return { ok: false, code: FORBIDDEN_CODE }
-    }
+    if (isForbiddenSystemPath(real, cfg)) return { ok: false, code: FORBIDDEN_CODE }
     for (const f of cfg.forbiddenFiles || []) {
       if (normalizeCase(real) === normalizeCase(f)) return { ok: false, code: FORBIDDEN_CODE }
     }

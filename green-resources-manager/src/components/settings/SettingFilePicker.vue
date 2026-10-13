@@ -3,6 +3,9 @@
     <label class="setting-label" :for="inputId">
       <span class="setting-title">{{ title }}</span>
       <span class="setting-desc" v-if="description">{{ description }}</span>
+      <span v-if="pickerType === 'saveData'" :id="`${inputId}-relocation-notice`" class="setting-desc storage-relocation-notice">
+        {{ storageRelocationNotice }}
+      </span>
     </label>
     <div class="setting-control">
       <div class="file-input-group">
@@ -12,6 +15,7 @@
           :value="modelValue"
           :placeholder="placeholder"
           class="setting-input"
+          :aria-describedby="pickerType === 'saveData' ? `${inputId}-relocation-notice` : undefined"
           readonly
         >
         <button
@@ -58,6 +62,7 @@ type SettingFilePickerExitState = {
 
 type SettingFilePickerInstance = {
   pickerType: string
+  storageRelocationNotice: string
   $emit: (event: string, ...args: unknown[]) => void
 }
 
@@ -161,6 +166,13 @@ export default {
     }
   },
   emits: ['update:modelValue', 'browse'],
+  computed: {
+    storageRelocationNotice(): string {
+      return this.$t
+        ? this.$t('settings.storageRelocationUnsupported')
+        : '为保护数据库和附件，暂不支持更改存档目录。已配置的自定义存档目录仍可正常使用。'
+    }
+  },
   setup() {
     const state: SettingFilePickerExitState = {
       alive: true,
@@ -322,7 +334,13 @@ export default {
             && 'success' in result && result.success === false) {
             // 如果 API 调用失败，显示错误信息
             console.error('设置存档目录失败:', result.error)
-            alert(`设置存档目录失败: ${result.error || '未知错误'}`)
+            if (result.code === 'STORAGE_RELOCATION_UNSUPPORTED') {
+              alert(this.storageRelocationNotice)
+              // An intentional no-op refusal must not obstruct settings exit.
+              saveDataWorkCompletedSuccessfully = true
+            } else {
+              alert(`设置存档目录失败: ${result.error || '未知错误'}`)
+            }
           }
         } else if (this.pickerType === 'directory' && window.electronAPI?.selectFolder) {
           // 修复：使用 selectFolder 而不是 selectDirectory
