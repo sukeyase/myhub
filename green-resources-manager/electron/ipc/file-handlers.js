@@ -264,104 +264,14 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
     }
   })
 
-  // 备份整个存档目录
+  // Whole-directory backup preserves assets and uses SQLite online snapshots for databases.
   secureHandle(ipcMain, 'backup-save-data-directory', async (event, saveDataDir, maxBackups = MAX_BACKUP_FILES) => {
-    try {
-      console.log('=== 开始备份整个存档目录 ===')
-      console.log('存档目录:', saveDataDir)
-
-      if (!fs.existsSync(saveDataDir)) {
-        return { success: false, error: '存档目录不存在' }
-      }
-
-      const parentDir = path.dirname(saveDataDir)
-      const saveDataName = path.basename(saveDataDir)
-      const escapedSaveDataName = saveDataName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      const backupPattern = new RegExp(`^${escapedSaveDataName}_(\\d+)$`)
-
-      // 查找下一个可用的备份编号
-      let backupNumber = 1
-      if (fs.existsSync(parentDir)) {
-        const items = fs.readdirSync(parentDir)
-        let maxNumber = 0
-        for (const item of items) {
-          const match = item.match(backupPattern)
-          if (match) {
-            const num = parseInt(match[1])
-            if (num > maxNumber) {
-              maxNumber = num
-            }
-          }
-        }
-        backupNumber = maxNumber + 1
-      }
-      const backupPath = path.join(parentDir, `${saveDataName}_${backupNumber}`)
-      console.log('备份路径:', backupPath)
-
-      let copiedFiles = 0
-      let copiedFolders = 0
-
-      const copyRecursive = (src, dest) => {
-        const stats = fs.statSync(src)
-        if (stats.isDirectory()) {
-          if (!fs.existsSync(dest)) {
-            fs.mkdirSync(dest, { recursive: true })
-            copiedFolders++
-          }
-          fs.readdirSync(src).forEach(item => {
-            copyRecursive(path.join(src, item), path.join(dest, item))
-          })
-        } else {
-          fs.copyFileSync(src, dest)
-          copiedFiles++
-        }
-      }
-
-      copyRecursive(saveDataDir, backupPath)
-      console.log('✅ 备份完成:', backupPath)
-      console.log('  - 复制文件数:', copiedFiles)
-      console.log('  - 复制文件夹数:', copiedFolders)
-
-      // 清理旧备份
-      const items = fs.readdirSync(parentDir)
-      const backups = items
-        .filter(item => item.match(backupPattern))
-        .map(item => ({
-          name: item,
-          path: path.join(parentDir, item),
-          number: parseInt(item.match(backupPattern)[1]),
-          mtime: fs.statSync(path.join(parentDir, item)).mtime.getTime()
-        }))
-        .sort((a, b) => b.number - a.number)
-
-      if (backups.length > maxBackups) {
-        const toDelete = backups.slice(maxBackups)
-        for (const backup of toDelete) {
-          try {
-            fs.rmSync(backup.path, { recursive: true, force: true })
-            console.log('🗑️ 已删除旧备份:', backup.name)
-          } catch (deleteError) {
-            console.warn('删除旧备份失败:', backup.name, deleteError.message)
-          }
-        }
-        console.log(`✅ 已清理 ${toDelete.length} 个旧备份，保留最近的 ${maxBackups} 个备份`)
-      }
-
-      return {
-        success: true,
-        backupPath: backupPath,
-        backupNumber: backupNumber,
-        copiedFiles: copiedFiles,
-        copiedFolders: copiedFolders
-      }
-    } catch (error) {
-      console.error('备份存档目录失败:', error)
-      return { success: false, error: error.message }
-    }
+    return await require('../services/save-data-backup').backupSaveDataDirectory(saveDataDir, maxBackups)
   })
 }
 
 module.exports = {
   registerIpcHandlers
 }
+
 

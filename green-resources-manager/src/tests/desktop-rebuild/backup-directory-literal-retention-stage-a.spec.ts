@@ -54,6 +54,7 @@ const TEST_DIRECTORY = dirname(fileURLToPath(import.meta.url))
 const ELECTRON_DIRECTORY = resolve(TEST_DIRECTORY, '../../../electron')
 const FILE_HANDLERS_SOURCE = resolve(ELECTRON_DIRECTORY, 'ipc/file-handlers.js')
 const CONSTANTS_SOURCE = resolve(ELECTRON_DIRECTORY, 'utils/constants.js')
+const BACKUP_SERVICE_SOURCE = resolve(ELECTRON_DIRECTORY, 'services/save-data-backup.js')
 const PATH_UTILS_SOURCE = resolve(ELECTRON_DIRECTORY, 'utils/path-utils.js')
 
 const silentConsole = Object.freeze({
@@ -242,6 +243,10 @@ function createFixture(options: {
     const backupPath = win32.join(parentPath, backup.name)
     memoryFs.seedDirectory(backupPath)
     memoryFs.seedFile(win32.join(backupPath, 'state.json'), backup.content)
+    memoryFs.seedFile(win32.join(backupPath, '.grm-backup.json'), JSON.stringify({
+      format: 'grm-save-data-backup', version: 1, source: saveDataPath,
+      number: Number(backup.name.slice(options.saveDataName.length + 1)),
+    }))
   }
 
   for (const sibling of options.siblings ?? []) {
@@ -278,6 +283,27 @@ function evaluateActualCommonJs(
 
   const localRequire = (request: string): unknown => {
     if (request === 'fs') return memoryFs
+    if (request === 'node:fs') return { promises: {
+      readdir: async (p: string) => memoryFs.readdirSync(p),
+      realpath: async (p: string) => win32.normalize(p),
+      lstat: async (p: string) => ({ ...memoryFs.statSync(p), isSymbolicLink: () => false }),
+      mkdir: async (p: string) => {
+        if (memoryFs.existsSync(p)) throw Object.assign(new Error('exists'), { code: 'EEXIST' })
+        memoryFs.mkdirSync(p)
+      },
+      copyFile: async (a: string, b: string) => memoryFs.copyFileSync(a, b),
+      rm: async (p: string, opts: object) => memoryFs.rmSync(p, opts),
+      readFile: async (p: string) => {
+        const content = memoryFs.readFile(p)
+        if (content === undefined) throw new Error('missing')
+        return content
+      },
+      writeFile: async (p: string, content: string) => memoryFs.seedFile(p, content),
+    } }
+    if (request === 'node:path') return win32
+    if (filePath === FILE_HANDLERS_SOURCE && request === '../services/save-data-backup') {
+      return evaluateActualCommonJs(BACKUP_SERVICE_SOURCE, memoryFs, handlers)
+    }
     if (request === 'path') return win32
     if (request === 'electron') return electronStub
     if (request === 'adm-zip') return UnusedAdmZip
@@ -481,7 +507,7 @@ describe('backup-save-data-directory literal retention Stage A', () => {
         destination: win32.join(backup3Path, 'state.json'),
       },
     ])
-    expect(operationsOfKind(memoryFs, 'rm')).toEqual([])
+    expect(operationsOfKind(memoryFs, 'rm').map(({ path }) => path)).toEqual([backup3Path])
     expect(memoryFs.readFile(win32.join(parentPath, 'SaveData_1/state.json'))).toBe('older-backup-1')
     expect(memoryFs.readFile(win32.join(parentPath, 'SaveData_2/state.json'))).toBe('older-backup-2')
     expect(memoryFs.readFile(win32.join(parentPath, 'Unrelated/state.json'))).toBe('unrelated-sibling')
@@ -571,3 +597,4 @@ describe('backup-save-data-directory literal retention Stage A', () => {
     expect(memoryFs.readFile(win32.join(parentPath, 'DataA_9/state.json'))).toBe('regex-neighbor-9')
   })
 })
+
