@@ -1,0 +1,356 @@
+import { expect, it } from 'vitest'
+import * as fs from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+
+const localRequire = createRequire(import.meta.url)
+const preloadContract = localRequire('../../scripts/preload-semantic-contract.cjs') as {
+  analyzePreloadSemantics: (
+    source: string,
+    manifest: Record<string, unknown>,
+  ) => {
+    ok: boolean
+    errors: string[]
+    expectedKeys: string[]
+    noEagerInvoke: boolean
+  }
+  assessRuntimeKeys: (
+    expectedKeys: string[],
+    runtimeKeys: unknown,
+    allowedDiagnosticKeys?: unknown,
+  ) => {
+    ok: boolean
+    missingKeys: string[]
+    extraKeys: string[]
+    duplicateKeys: string[]
+    unexpectedExtraKeys: string[]
+  }
+}
+
+type SourceFileWithParseDiagnostics = ts.SourceFile & {
+  readonly parseDiagnostics?: readonly ts.Diagnostic[]
+}
+
+function parseRunnerSource(source: string): ts.SourceFile {
+  const file = ts.createSourceFile(
+    RUNNER_PATH,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  )
+  const parseDiagnostics = (file as SourceFileWithParseDiagnostics).parseDiagnostics
+  if (!Array.isArray(parseDiagnostics)) {
+    throw new Error('acceptance runner parser diagnostics are unavailable')
+  }
+  if (parseDiagnostics.length > 0) throw new Error('acceptance runner has JavaScript parse diagnostics')
+  return file
+}
+
+function extractNamedFunction(file: ts.SourceFile, name: string): string {
+  const matches = file.statements.filter(statement =>
+    ts.isFunctionDeclaration(statement) && statement.name?.text === name
+  )
+  const match = matches[0]
+  if (matches.length !== 1 || !match) throw new Error('expected one named function: ' + name)
+  return match.getText(file)
+}
+
+function extractNamedStringConstant(file: ts.SourceFile, name: string): string {
+  const matches: ts.VariableDeclaration[] = []
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement) ||
+        (statement.declarationList.flags & ts.NodeFlags.Const) === 0) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === name) matches.push(declaration)
+    }
+  }
+  const match = matches[0]
+  if (matches.length !== 1 || !match || !match.initializer || !ts.isStringLiteral(match.initializer)) {
+    throw new Error('expected one named string constant: ' + name)
+  }
+  return match.initializer.text
+}
+
+const ROOT = path.resolve(process.cwd())
+const PRELOAD_PATH = path.join(ROOT, 'electron', 'preload.js')
+const MANIFEST_PATH = path.join(ROOT, 'scripts', 'preload-semantic-contract.json')
+const RUNNER_PATH = path.join(ROOT, 'scripts', 'round23-resource-accept.cjs')
+const HELPER_REQUIRE = './preload-semantic-contract.cjs'
+const runnerSource = fs.readFileSync(RUNNER_PATH, 'utf8')
+const runnerAst = parseRunnerSource(runnerSource)
+const DIAGNOSTIC_KEY = extractNamedStringConstant(
+  runnerAst,
+  'ROUND23_NATIVE_WINDOW_WITNESS_API_KEY',
+)
+const actualPreloadSource = fs.readFileSync(PRELOAD_PATH, 'utf8')
+const actualManifestText = fs.readFileSync(MANIFEST_PATH, 'utf8')
+
+type Baseline = {
+  sourcePath: string
+  manifestPath: string
+  contractVersion: number | null
+  semanticValid: boolean
+  semanticErrors: string[]
+  noEagerInvoke: boolean
+  keys: readonly string[]
+}
+
+type Assessment = {
+  contractVersion: number | null
+  semanticValid: boolean
+  semanticErrors: string[]
+  noEagerInvoke: boolean
+  baselineValid: boolean
+  semanticErrorsValid: boolean
+  fixedPathsValid: boolean
+  runtimeKeysValid: boolean
+  diagnosticAllowlistValid: boolean
+  allowedDiagnosticKeys: unknown[]
+  missingKeys: string[]
+  extraKeys: string[]
+  unexpectedExtraKeys: string[]
+  duplicateKeys: string[]
+  diagnosticKeyCount: number | null
+  diagnosticKeysPresent: boolean
+  keySetMatches: boolean
+  noIpcWidening: boolean
+}
+
+type CanonicalApi = {
+  buildPreloadBaseline: () => Baseline
+  assessPreloadSecurity: (
+    baseline: unknown,
+    runtimeKeys: unknown,
+    expectedDiagnosticKeys?: unknown,
+  ) => Assessment
+}
+
+const canonicalFunctionDeclarations = [
+  extractNamedFunction(runnerAst, 'buildPreloadBaseline'),
+  extractNamedFunction(runnerAst, 'assessPreloadSecurity'),
+  '({ buildPreloadBaseline, assessPreloadSecurity })',
+].join('\n')
+
+function replaceOnce(source: string, before: string, after: string): string {
+  const start = source.indexOf(before)
+  if (start < 0 || source.indexOf(before, start + before.length) >= 0) {
+    throw new Error('expected one fixed in-memory preload fragment')
+  }
+  return source.slice(0, start) + after + source.slice(start + before.length)
+}
+
+function createCanonicalApi(options: {
+  preloadSource?: string
+  manifestText?: string
+  missingPaths?: string[]
+} = {}): {
+  api: CanonicalApi
+  readPaths: string[]
+  requirePaths: string[]
+  cryptoAccesses: string[]
+} {
+  const preloadText = options.preloadSource ?? actualPreloadSource
+  const manifestText = options.manifestText ?? actualManifestText
+  const missingPaths = new Set((options.missingPaths ?? []).map(filePath => path.resolve(filePath)))
+  const readPaths: string[] = []
+  const requirePaths: string[] = []
+  const cryptoAccesses: string[] = []
+  const fixedTextFs = {
+    readFileSync(filePath: string, encoding?: string): string {
+      const absolutePath = path.resolve(filePath)
+      readPaths.push(absolutePath)
+      if (encoding !== 'utf8') throw new Error('only fixed UTF-8 text reads are allowed')
+      if (missingPaths.has(absolutePath)) throw new Error('fixed source is unavailable')
+      if (absolutePath === PRELOAD_PATH) return preloadText
+      if (absolutePath === MANIFEST_PATH) return manifestText
+      throw new Error('blocked source read: ' + absolutePath)
+    },
+  }
+  const fixedRequire = (moduleName: string): unknown => {
+    requirePaths.push(moduleName)
+    if (moduleName !== HELPER_REQUIRE) throw new Error('blocked require: ' + moduleName)
+    return preloadContract
+  }
+  const cryptoGuard = new Proxy({}, {
+    get(_target, property) {
+      cryptoAccesses.push(String(property))
+      throw new Error('crypto and hashing are blocked in this contract fixture')
+    },
+  })
+  const api = runInNewContext(canonicalFunctionDeclarations, {
+    ROOT,
+    path,
+    fs: fixedTextFs,
+    require: fixedRequire,
+    crypto: cryptoGuard,
+    ROUND23_NATIVE_WINDOW_WITNESS_API_KEY: DIAGNOSTIC_KEY,
+  }) as CanonicalApi
+  return { api, readPaths, requirePaths, cryptoAccesses }
+}
+
+function expectOnlyCanonicalReads(harness: ReturnType<typeof createCanonicalApi>): void {
+  expect(harness.readPaths).toEqual([PRELOAD_PATH, MANIFEST_PATH])
+  expect(harness.readPaths.some(filePath =>
+    filePath.includes('App.vue') || filePath.includes('SaveData')
+  )).toBe(false)
+  expect(harness.requirePaths.every(moduleName => moduleName === HELPER_REQUIRE)).toBe(true)
+  expect(harness.cryptoAccesses).toEqual([])
+}
+
+it('builds the frozen semantic default baseline and requires the exact opted-in witness', () => {
+  const harness = createCanonicalApi()
+  const baseline = harness.api.buildPreloadBaseline()
+
+  expect(baseline.contractVersion).toBe(1)
+  expect(baseline.semanticValid).toBe(true)
+  expect(baseline.semanticErrors).toEqual([])
+  expect(baseline.noEagerInvoke).toBe(true)
+  expect(Object.isFrozen(baseline.keys)).toBe(true)
+  const manifest = JSON.parse(actualManifestText) as Record<string, unknown> & {
+    diagnostic?: { key?: unknown }
+  }
+  expect(DIAGNOSTIC_KEY).toBe(manifest.diagnostic?.key)
+  const sourceSemantics = preloadContract.analyzePreloadSemantics(actualPreloadSource, manifest)
+  expect(baseline.keys).toEqual(sourceSemantics.expectedKeys)
+
+  const defaultResult = harness.api.assessPreloadSecurity(baseline, [...baseline.keys])
+  expect(defaultResult.keySetMatches).toBe(true)
+  expect(defaultResult.noIpcWidening).toBe(true)
+  expect(defaultResult.diagnosticKeysPresent).toBe(true)
+
+  const optedInResult = harness.api.assessPreloadSecurity(
+    baseline,
+    [...baseline.keys, DIAGNOSTIC_KEY],
+    [DIAGNOSTIC_KEY],
+  )
+  expect(optedInResult.keySetMatches).toBe(true)
+  expect(optedInResult.noIpcWidening).toBe(true)
+  expect(optedInResult.diagnosticKeyCount).toBe(1)
+
+  const duplicateWitness = harness.api.assessPreloadSecurity(
+    baseline,
+    [...baseline.keys, DIAGNOSTIC_KEY, DIAGNOSTIC_KEY],
+    [DIAGNOSTIC_KEY],
+  )
+  expect(duplicateWitness.keySetMatches).toBe(false)
+  expect(duplicateWitness.duplicateKeys).toContain(DIAGNOSTIC_KEY)
+
+  const missingWitness = harness.api.assessPreloadSecurity(
+    baseline,
+    [...baseline.keys],
+    [DIAGNOSTIC_KEY],
+  )
+  expect(missingWitness.keySetMatches).toBe(false)
+  expect(missingWitness.missingKeys).toContain(DIAGNOSTIC_KEY)
+  expectOnlyCanonicalReads(harness)
+})
+
+it('rejects missing, extra, duplicate, and non-string runtime capabilities', () => {
+  const harness = createCanonicalApi()
+  const baseline = harness.api.buildPreloadBaseline()
+  expect(baseline.semanticValid).toBe(true)
+
+  const missingDefault = harness.api.assessPreloadSecurity(baseline, baseline.keys.slice(1))
+  expect(missingDefault.keySetMatches).toBe(false)
+  expect(missingDefault.missingKeys).toContain(baseline.keys[0])
+
+  const defaultWitness = harness.api.assessPreloadSecurity(
+    baseline,
+    [...baseline.keys, DIAGNOSTIC_KEY],
+  )
+  expect(defaultWitness.keySetMatches).toBe(false)
+  expect(defaultWitness.unexpectedExtraKeys).toContain(DIAGNOSTIC_KEY)
+
+  const unknownExtra = harness.api.assessPreloadSecurity(
+    baseline,
+    [...baseline.keys, 'unknownRuntimeCapability'],
+  )
+  expect(unknownExtra.keySetMatches).toBe(false)
+  expect(unknownExtra.unexpectedExtraKeys).toContain('unknownRuntimeCapability')
+
+  const duplicateRuntime = harness.api.assessPreloadSecurity(
+    baseline,
+    [...baseline.keys, baseline.keys[0]],
+  )
+  expect(duplicateRuntime.keySetMatches).toBe(false)
+  expect(duplicateRuntime.duplicateKeys).toContain(baseline.keys[0])
+
+  const nonStringRuntime = harness.api.assessPreloadSecurity(
+    baseline,
+    [...baseline.keys, 7] as unknown as string[],
+  )
+  expect(nonStringRuntime.keySetMatches).toBe(false)
+  expect(nonStringRuntime.runtimeKeysValid).toBe(false)
+  expectOnlyCanonicalReads(harness)
+})
+
+it('rejects unknown, multiple, duplicate, and non-string diagnostic allowlists', () => {
+  const harness = createCanonicalApi()
+  const baseline = harness.api.buildPreloadBaseline()
+  const runtimeWithWitness = [...baseline.keys, DIAGNOSTIC_KEY]
+  const invalidAllowlists: unknown[] = [
+    ['unknownDiagnosticCapability'],
+    [DIAGNOSTIC_KEY, 'unknownDiagnosticCapability'],
+    [DIAGNOSTIC_KEY, DIAGNOSTIC_KEY],
+    [7],
+    null,
+  ]
+
+  for (const allowlist of invalidAllowlists) {
+    const assessment = harness.api.assessPreloadSecurity(baseline, runtimeWithWitness, allowlist)
+    expect(assessment.keySetMatches).toBe(false)
+    expect(assessment.diagnosticAllowlistValid).toBe(false)
+  }
+  expectOnlyCanonicalReads(harness)
+})
+
+it('fails closed when source semantics, manifest parsing, or fixed manifest reads fail', () => {
+  const wrongChannelSource = replaceOnce(
+    actualPreloadSource,
+    "getAppVersion: () => ipcRenderer.invoke('get-app-version')",
+    "getAppVersion: () => ipcRenderer.invoke('get-system-info')",
+  )
+  const wrongChannelHarness = createCanonicalApi({ preloadSource: wrongChannelSource })
+  const wrongChannelBaseline = wrongChannelHarness.api.buildPreloadBaseline()
+  expect(wrongChannelBaseline.semanticValid).toBe(false)
+  expect(wrongChannelBaseline.keys).toEqual([])
+  expect(wrongChannelBaseline.semanticErrors.some(error =>
+    error.includes('API_SEMANTIC_MISMATCH')
+  )).toBe(true)
+  const rejectedWrongChannel = wrongChannelHarness.api.assessPreloadSecurity(
+    wrongChannelBaseline,
+    ['getAppVersion'],
+  )
+  expect(rejectedWrongChannel.keySetMatches).toBe(false)
+  expect(rejectedWrongChannel.baselineValid).toBe(false)
+  expectOnlyCanonicalReads(wrongChannelHarness)
+
+  const extraSource = replaceOnce(
+    actualPreloadSource,
+    '\n}\n\nif (typeof process',
+    "\n  unexpectedExtraCapability: () => ipcRenderer.invoke('unexpected-extra-capability'),\n}\n\nif (typeof process",
+  )
+  const extraSourceHarness = createCanonicalApi({ preloadSource: extraSource })
+  const extraSourceBaseline = extraSourceHarness.api.buildPreloadBaseline()
+  expect(extraSourceBaseline.semanticValid).toBe(false)
+  expect(extraSourceBaseline.keys).toEqual([])
+  expect(extraSourceBaseline.semanticErrors.some(error => error.includes('API_EXTRA'))).toBe(true)
+  expectOnlyCanonicalReads(extraSourceHarness)
+
+  const malformedManifestHarness = createCanonicalApi({ manifestText: '{ malformed json' })
+  const malformedManifestBaseline = malformedManifestHarness.api.buildPreloadBaseline()
+  expect(malformedManifestBaseline.semanticValid).toBe(false)
+  expect(malformedManifestBaseline.keys).toEqual([])
+  expect(malformedManifestBaseline.noEagerInvoke).toBe(false)
+  expectOnlyCanonicalReads(malformedManifestHarness)
+
+  const missingManifestHarness = createCanonicalApi({ missingPaths: [MANIFEST_PATH] })
+  const missingManifestBaseline = missingManifestHarness.api.buildPreloadBaseline()
+  expect(missingManifestBaseline.semanticValid).toBe(false)
+  expect(missingManifestBaseline.keys).toEqual([])
+  expect(missingManifestBaseline.noEagerInvoke).toBe(false)
+  expectOnlyCanonicalReads(missingManifestHarness)
+})

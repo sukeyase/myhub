@@ -1,0 +1,42 @@
+{
+  "title": "Green Resource Manager",
+  "loading": "載入中...",
+  "initializing": "正在初始化應用...",
+  "zoomTo": "縮放至",
+  "appTitle": "綠色資源管理器",
+  "appSubtitle": "綠色、全能的資源管理器",
+  "tabCreateFailed": "建立分頁失敗",
+  "tabCloseFailed": "關閉分頁失敗",
+  "tabOperationRetry": "請稍後再試。",
+  "workspaceStart": {
+    "title": "開始瀏覽你的收藏",
+    "subtitle": "先選擇大類，再依標籤瀏覽；也可以直接搜尋。",
+    "shortcutsGroup": "快速入口",
+    "openFavorites": "收藏中心",
+    "openLibrary": "資源庫",
+    "searchInput": "搜尋資源",
+    "searchPlaceholder": "輸入關鍵字搜尋資源",
+    "searchButton": "搜尋",
+    "categoriesGroup": "資源分類",
+    "categoriesHeading": "資源分類",
+    "tagsGroup": "目前分類的標籤",
+    "tagsHeading": "本類標籤",
+    "chooseCategory": "先選擇一個分類，查看該分類的標籤。",
+    "tagsNotReady": "標籤尚未就緒，仍可瀏覽此分類的全部資源。",
+    "tagsLoading": "正在載入此分類的標籤…",
+    "tagsError": "標籤載入失敗，請重試。",
+    "tagsEmpty": "此分類目前沒有標籤。",
+    "selectedTagUnavailable": "所選標籤已無法使用，請重新選擇。",
+    "tagsScopeNote": "標籤僅來自目前分類。",
+    "retryTags": "重試",
+    "allTags": "全部標籤",
+    "enterCategory": "進入{category}",
+    "chooseCategoryAction": "請先選擇分類",
+    "addResources": "新增資源"
+  },
+  "workspaceNavigation": {
+    "backToStart": "返回起始頁",
+    "opening": "正在開啟…",
+    "failed": "無法開啟，請重試。"
+  }
+}

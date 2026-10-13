@@ -1,0 +1,806 @@
+const { app, BrowserWindow, dialog, ipcMain, shell, screen, nativeImage, protocol } = require('electron')
+const { autoUpdater } = require('electron-updater')
+const path = require('path')
+const { spawn } = require('child_process')
+const fs = require('fs')
+
+// 引入系统托盘模块
+const systemTray = require('./tray/system-tray')
+// 引入窗口模块
+const mainWindowModule = require('./window/main-window')
+const videoWindowModule = require('./window/video-window')
+const petWindowModule = require('./window/pet-window')
+const folderWindowModule = require('./window/folder-window')
+// 引入菜单模块
+const appMenu = require('./menu/app-menu')
+// 引入服务模块
+const gameProcess = require('./services/game-process')
+const screenshot = require('./services/screenshot')
+const shortcuts = require('./services/shortcuts')
+const autoUpdaterService = require('./services/auto-updater')
+const apiServer = require('./api-server')
+// 引入 IPC 处理器模块
+const dialogHandlers = require('./ipc/dialog-handlers')
+const fileHandlers = require('./ipc/file-handlers')
+const pathHandlers = require('./ipc/path-handlers')
+const systemHandlers = require('./ipc/system-handlers')
+const settingsHandlers = require('./ipc/settings-handlers')
+const { registerDatabaseSnapshotHandlers } = require('./ipc/database-snapshot-handlers')
+const { createDatabaseSnapshotSourceFactory } = require('./services/database-snapshot-source')
+const mediaHandlers = require('./ipc/media-handlers')
+const tabHandlers = require('./ipc/tab-handlers')
+const round23NativeWindowWitnessHandlers = require('./ipc/round23-native-window-witness')
+const storageHandlers = require('./ipc/storage-handlers')
+const storageBindingHandlers = require('./ipc/storage-binding-handlers')
+const importScannerHandlers = require('./ipc/import-scanner-handlers')
+const resourceFolderHandlers = require('./ipc/resource-folder-handlers')
+const favoritesHandlers = require('./ipc/favorites-handlers')
+const categoryHandlers = require('./ipc/category-handlers')
+const mediaGroupHandlers = require('./ipc/media-group-handlers')
+const searchHandlers = require('./ipc/search-handlers')
+const recommendationHandlers = require('./ipc/recommendation-handlers')
+const categoryLegacyImport = require('./database/category-legacy-import')
+const { configureSenderValidation } = require('./utils/validate-sender-frame')
+const { secureHandle } = require('./utils/ipc-gate')
+const { createCategoriesChangedBroadcaster } = require('./ipc/category-change-events')
+const themePackageHandlers = require('./ipc/theme-package-handlers')
+// 引入工具模块
+const fileUtils = require('./utils/file-utils')
+const pathUtils = require('./utils/path-utils')
+const windowsUtils = require('./utils/windows-utils')
+const constants = require('./utils/constants')
+const sqlite = require('./database/sqlite')
+const broadcastCategoriesChanged = createCategoriesChangedBroadcaster()
+function notifyResourceTagsCommitted() {
+  try { broadcastCategoriesChanged('tags') } catch (_) { /* keep committed writes successful */ }
+}
+const resourceActivity = require('./database/resource-activity')
+const scraperDb = require('./database/scraper-db')
+// Round 21A：Electron smoke test 钩子（仅 GRM_SMOKE_TEST=1 时输出结构化标记）
+const smokeHooks = require('./smoke/smoke-hooks')
+smokeHooks.installUncaughtHandler()
+
+// 判断是否为开发环境
+// Round 21A：GRM_FORCE_PRODUCTION=1 允许在未打包源码上强制生产模式（加载 dist 构建产物），
+// 供一键启动器 --prod 与 Electron smoke test 使用；默认行为不变。
+const isDev = process.env.GRM_FORCE_PRODUCTION === '1'
+  ? false
+  : (process.env.NODE_ENV === 'development' || !app.isPackaged)
+
+const disableGpu = process.env.ELECTRON_DISABLE_GPU === '1' || process.env.GRM_DISABLE_GPU === '1'
+if (disableGpu) {
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('disable-gpu')
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+  console.log('GPU acceleration disabled by environment flag')
+} else {
+  const angle = (process.env.GRM_ANGLE || 'd3d11').toLowerCase()
+  app.commandLine.appendSwitch('use-angle', angle)
+  let profile = (process.env.GRM_GPU_PROFILE || '').toLowerCase()
+  if (!profile) {
+    try {
+      if (process.platform === 'win32') {
+        const result = require('child_process').spawnSync('powershell', [
+          '-Command',
+          'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name | ConvertTo-Json -Depth 5'
+        ], { encoding: 'utf-8', timeout: 1500 })
+        const names = JSON.parse(result.stdout || '[]')
+        const nameStr = Array.isArray(names) ? names.join(' ').toLowerCase() : String(names || '').toLowerCase()
+        if (nameStr.includes('amd') || nameStr.includes('radeon')) profile = 'amd'
+        else if (nameStr.includes('nvidia') || nameStr.includes('geforce') || nameStr.includes('quadro')) profile = 'nvidia'
+        else if (nameStr.includes('intel')) profile = 'intel'
+      }
+    } catch (e) {}
+  }
+  if (profile === 'amd') {
+    app.commandLine.appendSwitch('disable-features', 'CanvasOopRasterization')
+  } else {
+    app.commandLine.appendSwitch('disable-features', 'CanvasOopRasterization,Vulkan')
+    app.commandLine.appendSwitch('disable-direct-composition')
+  }
+  console.log('GPU acceleration profile applied:', { angle, profile: profile || 'auto' })
+}
+
+// 是否启用最小化到托盘功能
+let minimizeToTrayEnabled = true
+
+let databaseSnapshotControl = null
+let pendingQuitStop = null
+let quitPermit = false
+
+app.on('before-quit', (event) => {
+  if (quitPermit) {
+    quitPermit = false
+    return
+  }
+
+  event.preventDefault()
+  if (pendingQuitStop) return
+
+  const snapshotControl = databaseSnapshotControl
+  const stopResults = [
+    Promise.resolve().then(() => apiServer.stopHttpServer()),
+    snapshotControl
+      ? Promise.resolve().then(() => snapshotControl.stopAndWait())
+      : Promise.resolve({ ok: true }),
+  ]
+
+  pendingQuitStop = Promise.allSettled(stopResults).then((results) => {
+    pendingQuitStop = null
+    const failed = results.find((result) =>
+      result.status !== 'fulfilled' || !result.value || result.value.ok !== true
+    )
+    if (failed) {
+      console.error('[Main] Application quit was cancelled because a service did not stop successfully.', failed)
+      return
+    }
+
+    quitPermit = true
+    try {
+      app.quit()
+    } catch (error) {
+      quitPermit = false
+      console.error('[Main] Application quit could not be resumed after service shutdown.', error)
+    }
+  }).catch((error) => {
+    pendingQuitStop = null
+    quitPermit = false
+    console.error('[Main] Application quit was cancelled because service shutdown could not be confirmed.', error)
+  })
+})
+
+function createWindow() {
+  // 使用主窗口模块创建窗口
+  return mainWindowModule.createMainWindow(
+    isDev,
+    () => minimizeToTrayEnabled,
+    () => systemTray.getTray(),
+    (options) => systemTray.displayBalloon(options)
+  )
+}
+
+// 单实例锁：确保应用只能运行一个实例
+const gotTheLock = app.requestSingleInstanceLock()
+
+if (!gotTheLock) {
+  // 如果获取锁失败，说明已有实例在运行，直接退出
+  console.log('应用已在运行，退出当前实例')
+  app.quit()
+} else {
+  process.on('SIGINT', () => {
+    console.log('收到 SIGINT，准备退出应用')
+    app.quit()
+  })
+  process.on('SIGTERM', () => {
+    console.log('收到 SIGTERM，准备退出应用')
+    app.quit()
+  })
+  // 监听第二个实例启动的事件
+  app.on('second-instance', (event, commandLine, workingDirectory) => {
+    // 当用户尝试启动第二个实例时，将焦点移到已运行的应用窗口
+    console.log('检测到第二个实例启动，将焦点移到已运行的窗口')
+    
+    const mainWindow = mainWindowModule.getMainWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      // 使用主窗口模块的方法显示并聚焦窗口
+      mainWindowModule.showAndFocusMainWindow()
+      console.log('已运行的窗口已显示并聚焦')
+    } else {
+      // 如果窗口不存在（可能被销毁了），重新创建
+      console.log('主窗口不存在，重新创建窗口')
+      createWindow()
+    }
+  })
+  
+  // 当 Electron 完成初始化并准备创建浏览器窗口时调用此方法
+  app.whenReady().then(async () => {
+    smokeHooks.emit('app-ready', { electron: process.versions.electron, node: process.versions.node })
+
+    // ========== 第 0 步：数据库初始化与迁移（必须在一切业务读写之前） ==========
+    const migrationResult = await sqlite.initializeDatabase()
+    if (!migrationResult.ok) {
+      console.error('[Main] ============================================')
+      console.error('[Main] 数据库迁移失败，应用无法安全启动')
+      console.error(`[Main] 错误: ${migrationResult.message}`)
+      if (migrationResult.backupPath) {
+        console.error(`[Main] 备份已保存至: ${migrationResult.backupPath}`)
+      }
+      console.error('[Main] 请检查数据库状态或从备份恢复后重试')
+      console.error('[Main] ============================================')
+      // 显示错误对话框并退出
+      dialog.showErrorBox(
+        '数据库迁移失败',
+        `无法安全启动应用。\n\n原因: ${migrationResult.message}\n\n` +
+        (migrationResult.backupPath
+          ? `数据备份已保存至:\n${migrationResult.backupPath}\n\n`
+          : '') +
+        '请检查数据库完整性或从备份恢复后重试。\n' +
+        '如问题持续，请联系支持。'
+      )
+      app.quit()
+      return
+    }
+
+    if (migrationResult.appliedMigrations.length > 0) {
+      console.log(`[Main] 数据库已迁移: v${migrationResult.fromVersion} → v${migrationResult.toVersion}`)
+      if (migrationResult.backupPath) {
+        console.log(`[Main] 迁移前备份: ${migrationResult.backupPath}`)
+      }
+    }
+    smokeHooks.emit('db-ready', { fromVersion: migrationResult.fromVersion, toVersion: migrationResult.toVersion })
+
+    // ========== 第 0.5 步：遗留分类数据幂等导入 + pending 补齐（第13阶段） ==========
+    // 全部只读扫描旧来源；重启不重复导入、删除不复活、失败下次启动自动重试。
+    // 日志脱敏：只输出计数与受控错误码，绝不输出路径、SQL、异常原文或用户输入。
+    try {
+      const importResult = categoryLegacyImport.importLegacySources()
+      if (importResult.ok) {
+        const r = importResult.report
+        console.log(
+          `[Main] 分类遗留导入: units imported=${r.units.imported} partial=${r.units.partial}` +
+          ` skipped=${r.units.skipped} failed=${r.units.failed} tombstoned=${r.units.tombstoned};` +
+          ` members added=${r.members.added} pending=${r.members.pending}`
+        )
+      } else {
+        console.error('[Main] category-legacy-import failed:', importResult.code)
+      }
+      const reconcileResult = categoryLegacyImport.reconcilePendingMembers()
+      if (reconcileResult.ok) {
+        const rr = reconcileResult.report
+        if (rr.completed > 0 || rr.purged > 0) {
+          console.log(`[Main] 分类 pending 补齐: completed=${rr.completed} stillPending=${rr.stillPending} purged=${rr.purged}`)
+        }
+      }
+    } catch (e) {
+      // 导入属尽力而为：失败不阻断应用启动，下次启动自动重试（固定文案，不输出异常原文）
+      console.error('[Main] category-legacy-import unexpected failure (will retry on next launch)')
+    }
+
+    // 注册 archive 协议，用于 CBZ 漫画包内图片（archive:///path/to/file.cbz#entryName）
+    const AdmZip = require('adm-zip')
+    protocol.interceptBufferProtocol('archive', (request, callback) => {
+      try {
+        const u = new URL(request.url)
+        let archivePath = decodeURIComponent(u.pathname || '')
+        if (process.platform === 'win32' && archivePath.startsWith('/') && archivePath.length > 2 && archivePath[2] === ':') {
+          archivePath = path.normalize(archivePath.slice(1))
+        } else if (archivePath.startsWith('/')) {
+          archivePath = path.normalize(archivePath.slice(1))
+        }
+        const entryName = u.hash ? decodeURIComponent(u.hash.slice(1)) : ''
+        if (!archivePath || !entryName) {
+          callback(Buffer.alloc(0))
+          return
+        }
+        const zip = new AdmZip(archivePath)
+        const entry = zip.getEntry(entryName)
+        if (!entry) {
+          callback(Buffer.alloc(0))
+          return
+        }
+        const buffer = entry.getData()
+        callback(buffer)
+      } catch (e) {
+        console.error('archive protocol error:', e)
+        callback(Buffer.alloc(0))
+      }
+    })
+
+    // Phase 16: register web-contents-created BEFORE createWindow to catch main window
+    const destroyedCleanupFns = []
+    app.on('web-contents-created', (_event, wc) => {
+      const wcId = wc.id
+      wc.on('destroyed', () => { for (const fn of destroyedCleanupFns) { try { fn(wcId) } catch (_) {} } })
+    })
+
+    createWindow()
+    appMenu.createMenu(() => mainWindowModule.getMainWindow())
+    
+    // 获取主窗口实例
+    const mainWindow = mainWindowModule.getMainWindow()
+
+    // 主窗口关闭时清理所有文件夹窗口（第11阶段）
+    mainWindow.on('closed', () => {
+      folderWindowModule.cleanupAll()
+    })
+
+    // 创建系统托盘
+    systemTray.createTray(mainWindow, () => minimizeToTrayEnabled, (enabled) => { minimizeToTrayEnabled = enabled })
+    
+    // 注册系统托盘相关的 IPC 处理器
+    systemTray.registerIpcHandlers(
+      ipcMain,
+      () => mainWindowModule.getMainWindow(),
+      () => minimizeToTrayEnabled,
+      (enabled) => { minimizeToTrayEnabled = enabled }
+    )
+    
+    // 注册主窗口相关的 IPC 处理器
+    mainWindowModule.registerIpcHandlers(ipcMain)
+    
+    // 注册视频窗口相关的 IPC 处理器
+    videoWindowModule.registerIpcHandlers(ipcMain, isDev)
+    
+    // 注册桌宠窗口相关的 IPC 处理器
+    // Round 5B-Fix 7：注入 SQLite 数据库工厂（get-pet-resource-counts 用；测试 fail-closed）
+    let petDbFactory = null
+    if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+      petDbFactory = () => {
+        const Database = require('better-sqlite3')
+        const dbPath = sqlite.getDatabasePath()
+        return new Database(dbPath)
+      }
+    }
+    petWindowModule.registerIpcHandlers(ipcMain, isDev, { dbFactory: petDbFactory })
+    
+    // 注册游戏进程相关的 IPC 处理器
+    gameProcess.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow())
+    
+    // 注册截图相关的 IPC 处理器
+    screenshot.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow(), app)
+    
+    // 注册对话框相关的 IPC 处理器
+    dialogHandlers.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow(), dialog)
+    
+    // 注册文件操作相关的 IPC 处理器
+    fileHandlers.registerIpcHandlers(ipcMain, fileUtils, pathUtils)
+    
+    // 注册路径/URL 相关的 IPC 处理器
+    pathHandlers.registerIpcHandlers(ipcMain, pathUtils)
+    
+    // 注册系统信息相关的 IPC 处理器
+    systemHandlers.registerIpcHandlers(ipcMain, app, windowsUtils, shell, () => mainWindowModule.getMainWindow())
+    
+    // 注册设置相关的 IPC 处理器
+    settingsHandlers.registerIpcHandlers(ipcMain, app, dialog, () => mainWindowModule.getMainWindow())
+
+    databaseSnapshotControl = registerDatabaseSnapshotHandlers(ipcMain, {
+      dbFactory: createDatabaseSnapshotSourceFactory({
+        Database: require('better-sqlite3'),
+        resolveDatabasePath: () => sqlite.getExistingDatabasePathForSnapshot(),
+      }),
+      getMainWindow: () => mainWindowModule.getMainWindow(),
+      dialog,
+      shell,
+    })
+    
+    // 注册媒体相关的 IPC 处理器
+    mediaHandlers.registerIpcHandlers(ipcMain, shell, pathUtils)
+    
+    // 注册标签页相关的 IPC 处理器
+    tabHandlers.registerTabHandlers(ipcMain, mainWindow, isDev)
+
+    // Round 23 owned-only native-window identity witness; the handler stays absent by default.
+    round23NativeWindowWitnessHandlers.registerRound23NativeWindowWitnessWhenEnabled(ipcMain, BrowserWindow, process.env)
+
+    // 注册存储卷信息相关的 IPC 处理器
+    storageHandlers.registerIpcHandlers(ipcMain)
+
+    // 注册 StorageBinding 相关 IPC 处理器（第5阶段）
+    storageBindingHandlers.registerIpcHandlers(ipcMain)
+
+    // 注册导入扫描器 IPC 处理器（第6阶段）
+    importScannerHandlers.registerIpcHandlers(ipcMain)
+
+    // 配置文件夹窗口管理器（第11阶段）
+    folderWindowModule.configure({
+      isDev,
+      appPath: app.getAppPath(),
+      indexPath: path.join(app.getAppPath(), 'dist', 'index.html'),
+      BrowserWindow,
+      repo: require('./database/resource-folder-repository'),
+    })
+
+    // 注册资源文件夹 IPC 处理器（第8阶段）+ 文件夹窗口生命周期回调（第11阶段）
+    // Phase 15: focus main window from folder window
+    secureHandle(ipcMain, 'focus-main-window', async (event) => {
+      const { validateSenderFrame } = require('./utils/validate-sender-frame')
+      if (!validateSenderFrame(event)) return { ok: false, code: 'UNAUTHORIZED' }
+      try {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          return { ok: false, code: 'MAIN_WINDOW_UNAVAILABLE', message: '主窗口不可用' }
+        }
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.focus()
+        return { ok: true }
+      } catch (e) { return { ok: false, code: 'FOCUS_FAILED', message: '无法聚焦主窗口' } }
+    })
+
+    resourceFolderHandlers.registerFolderIpcHandlers(ipcMain, {
+      onFolderUpdated(folderId, updatedFolder) {
+        if (updatedFolder?.name) {
+          folderWindowModule.updateFolderWindowTitle(folderId, updatedFolder.name)
+        }
+      },
+      onFolderDeleted(folderId) {
+        folderWindowModule.closeFolderWindow(folderId)
+      },
+    })
+
+    // 注册文件夹窗口 IPC 处理器（第11阶段）
+    folderWindowModule.registerIpcHandlers(ipcMain)
+
+    // 注册收藏 IPC 处理器（第12阶段）
+    // Round 5B-Fix 2：pagesRoot 指向应用根，允许应用自有辅助页面（video-player/pet/blank-tab）
+    configureSenderValidation({
+      isDev,
+      indexPath: path.join(app.getAppPath(), 'dist', 'index.html'),
+      pagesRoot: app.getAppPath(),
+    })
+
+    // Round 5B-Fix 2：配置破坏性路径守卫（应用真实 SaveData / 应用根 / 临时目录）
+    // Round 5B-Fix 3：dataDirectory 取 sqlite 单一事实来源（默认 + 自定义存档 + 临时数据根
+    // 覆盖），并记录临时数据根日志；临时目录只信任 %TEMP%\GreenResourcesManager 子目录。
+    const destructivePathGuard = require('./utils/destructive-path-guard')
+    const dataRoot = require('./utils/data-root')
+    dataRoot.logIfRedirected()
+    fileUtils.setDeleteGuardConfig(destructivePathGuard.buildGuardConfig({
+      dataDirectory: sqlite.getSaveDataDirectory(),
+      appRoot: app.getAppPath(),
+      tempDir: require('os').tmpdir(),
+    }))
+    favoritesHandlers.registerFavoritesIpcHandlers(ipcMain)
+
+    // 注册主题包只读 IPC 处理器（第21阶段 Round 1；严格 sender 校验见 theme-package-handlers.js）
+    themePackageHandlers.registerIpcHandlers(ipcMain, {
+      getThemesRoot: () => path.join(dataRoot.getSaveDataDir(), 'Themes'),
+    })
+
+    // 注册统一分类注册表 IPC 处理器（第13阶段）
+    categoryHandlers.registerCategoryIpcHandlers(ipcMain)
+
+    // 注册媒体组 IPC 处理器（第16阶段）
+    mediaGroupHandlers.registerMediaGroupIpcHandlers(ipcMain, {
+      onWebContentsDestroyed: (fn) => { destroyedCleanupFns.push(fn) },
+    })
+
+    // 注册全局搜索 IPC 处理器（第17阶段 Round 3 接线）
+    searchHandlers.registerSearchIpcHandlers(ipcMain)
+
+    // 注册推荐 IPC 处理器（第18阶段 Round 2 接线）
+    recommendationHandlers.registerRecommendationIpcHandlers(ipcMain)
+
+    // 注册文本阅读 IPC 处理器（第20阶段 Round 3）
+    // 生产数据库工厂注入（测试不可用；VITEST/NODE_ENV=test 缺省则 repo fail-closed）
+    let dbFactory = null
+    if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+      dbFactory = () => {
+        const Database = require('better-sqlite3')
+        const dbPath = sqlite.getDatabasePath()
+        return new Database(dbPath)
+      }
+    }
+    const textHandlers = require('./ipc/text-handlers')
+    textHandlers.registerTextIpcHandlers(ipcMain, { dbFactory })
+    // SQLite demo 数据查询（供「数据库」页面展示）
+    secureHandle(ipcMain, 'sqlite-get-all-tables-data', () => sqlite.getAllTablesData())
+
+    // 从数据库读取页面数据
+    secureHandle(ipcMain, 'sqlite-get-page-data', (event, pageId) => sqlite.getPageData(pageId))
+    
+    // 保存资源到数据库
+    secureHandle(ipcMain, 'sqlite-save-resource', (event, resourceType, resource) => sqlite.saveResourceToTable(resourceType, resource, notifyResourceTagsCommitted))
+    
+    // 添加资源到页面索引
+    secureHandle(ipcMain, 'sqlite-add-resource-to-page', (event, pageId, resourceType, resourceId) => sqlite.addResourceToPage(pageId, resourceType, resourceId))
+    
+    // 保存页面资源（批量）
+    secureHandle(ipcMain, 'sqlite-save-page-resources', (event, pageId, resources) => sqlite.savePageResources(pageId, resources, notifyResourceTagsCommitted))
+    
+    // 从数据库删除资源
+    secureHandle(ipcMain, 'sqlite-delete-resource', (event, tableName, resourceId) => sqlite.deleteResourceFromTable(tableName, resourceId, notifyResourceTagsCommitted))
+    
+    // 将旧格式 SQL（多列）迁移为 id+jsonData 格式
+    secureHandle(ipcMain, 'sqlite-migrate-to-json-format', () => sqlite.migrateOldSqlToJsonFormat())
+    
+    // 从 JSON 迁移成就数据到 SQLite
+    secureHandle(ipcMain, 'sqlite-migrate-achievements', (event, customSaveDataPath) => sqlite.migrateAchievementsFromJson(customSaveDataPath))
+    
+    // 从 JSON 迁移设置数据到 SQLite
+    secureHandle(ipcMain, 'sqlite-migrate-settings', (event, customSaveDataPath) => sqlite.migrateSettingsFromJson(customSaveDataPath))
+    
+    // 从 SQLite 读取设置数据
+    secureHandle(ipcMain, 'sqlite-get-settings', () => sqlite.getSettingsFromSqlite())
+    
+    // 保存设置数据到 SQLite
+    secureHandle(ipcMain, 'sqlite-save-settings', (event, settings) => sqlite.saveSettingsToSqlite(settings))
+    
+    // 从 JSON 迁移用户数据到 SQLite
+    secureHandle(ipcMain, 'sqlite-migrate-user', (event, customSaveDataPath) => sqlite.migrateUserFromJson(customSaveDataPath))
+    
+    // 从 SQLite 读取用户数据
+    secureHandle(ipcMain, 'sqlite-get-user', () => sqlite.getUserFromSqlite())
+    
+    // 保存用户数据到 SQLite
+    secureHandle(ipcMain, 'sqlite-save-user', (event, user) => sqlite.saveUserToSqlite(user))
+    
+    // ---- 资源活动记录 IPC ----
+    secureHandle(ipcMain, 'activity-add', (_event, input) => {
+      try {
+        if (!input || typeof input !== 'object') {
+          return { ok: false, code: 'INVALID_INPUT', message: '参数必须是对象' }
+        }
+        return resourceActivity.addActivity(input)
+      } catch (err) {
+        return { ok: false, code: 'IPC_ERROR', message: err.message }
+      }
+    })
+
+    secureHandle(ipcMain, 'activity-query', (_event, filter) => {
+      try {
+        return resourceActivity.queryActivities(filter || {})
+      } catch (err) {
+        return { ok: false, code: 'IPC_ERROR', message: err.message }
+      }
+    })
+
+    secureHandle(ipcMain, 'activity-delete', (_event, id) => {
+      try {
+        return resourceActivity.deleteActivity(id)
+      } catch (err) {
+        return { ok: false, code: 'IPC_ERROR', message: err.message }
+      }
+    })
+
+    secureHandle(ipcMain, 'activity-clear', () => {
+      try {
+        return resourceActivity.clearActivities()
+      } catch (err) {
+        return { ok: false, code: 'IPC_ERROR', message: err.message }
+      }
+    })
+
+    secureHandle(ipcMain, 'activity-cleanup', () => {
+      try {
+        return resourceActivity.cleanupActivities()
+      } catch (err) {
+        return { ok: false, code: 'IPC_ERROR', message: err.message }
+      }
+    })
+
+    // 数据库初始化后执行一次活动清理
+    resourceActivity.initialCleanup()
+
+    // 刮削库数据库操作
+    secureHandle(ipcMain, 'scraper-db-import', (event, scrapableFieldsByTable, sourceDbPath) => scraperDb.scraperDbImportFromArchive(scrapableFieldsByTable, sourceDbPath))
+    secureHandle(ipcMain, 'scraper-db-get-all', () => scraperDb.scraperDbGetAll())
+    secureHandle(ipcMain, 'scraper-db-clear', () => scraperDb.scraperDbClear())
+    secureHandle(ipcMain, 'scraper-db-search', (event, sourceTable, name, resourcePath) => scraperDb.scraperDbSearch(sourceTable, name, resourcePath))
+    secureHandle(ipcMain, 'scraper-db-apply', (event, sourceTable, mainResourceId, jsonData) => scraperDb.scraperDbApplyToResource(sourceTable, mainResourceId, jsonData))
+    secureHandle(ipcMain, 'scraper-db-read-external', (event, dbPath) => scraperDb.scraperDbReadExternal(dbPath))
+    secureHandle(ipcMain, 'scraper-db-merge', (event, overwrites, adds) => scraperDb.scraperDbMerge(overwrites, adds))
+    
+    // 注册快捷键相关的 IPC 处理器
+    shortcuts.registerIpcHandlers(
+      ipcMain,
+      () => mainWindowModule.getMainWindow(),
+      () => gameProcess,
+      () => mainWindowModule.showAndFocusMainWindow()
+    )
+
+    // 从 SQLite 读取设置，根据 showWindowShortcutEnabled 决定是否注册 F2 快捷键
+    const initializeShowWindowShortcut = async () => {
+      try {
+        const result = await sqlite.getSettingsFromSqlite()
+        let shouldEnable = false
+        let shortcutKey = 'F2'
+        
+        if (result && result.ok && result.settings) {
+          shouldEnable = result.settings.showWindowShortcutEnabled === true
+          shortcutKey = result.settings.showWindowShortcut || 'F2'
+          console.log('[main] 从设置读取的 showWindowShortcutEnabled:', shouldEnable)
+        } else {
+          console.log('[main] 未找到设置，默认不启用 F2 快捷键')
+        }
+        
+        if (shouldEnable) {
+          console.log('[main] 启用 F2 快捷键')
+          shortcuts.updateShowWindowShortcut(
+            shortcutKey,
+            () => mainWindowModule.getMainWindow(),
+            () => mainWindowModule.showAndFocusMainWindow()
+          )
+        } else {
+          console.log('[main] 不启用 F2 快捷键')
+          // 确保不注册任何快捷键
+          shortcuts.updateShowWindowShortcut(
+            '',
+            () => mainWindowModule.getMainWindow(),
+            () => mainWindowModule.showAndFocusMainWindow()
+          )
+        }
+      } catch (error) {
+        console.error('[main] 初始化 F2 快捷键失败:', error)
+        // 出错时默认不启用
+        shortcuts.updateShowWindowShortcut(
+          '',
+          () => mainWindowModule.getMainWindow(),
+          () => mainWindowModule.showAndFocusMainWindow()
+        )
+      }
+    }
+    
+    // 执行初始化
+    initializeShowWindowShortcut()
+    
+    // 初始化自动更新（私人构建：不连接公开 GitHub）
+    console.log(`[Main] GreenResourcesManager ${app.getVersion()}-private — 私人构建版本`)
+    console.log('[Main] 自动更新已禁用，版本管理由用户手动控制')
+    autoUpdaterService.initAutoUpdater(
+      autoUpdater,
+      () => mainWindowModule.getMainWindow(),
+      (options) => systemTray.displayBalloon(options),
+      dialog,
+      isDev
+    )
+    
+    // 注册自动更新相关的 IPC 处理器
+    autoUpdaterService.registerIpcHandlers(ipcMain, autoUpdater, isDev, () => mainWindowModule.getMainWindow())
+    
+    // 启动 HTTP API 服务器
+    apiServer.startHttpServer()
+
+    // 在 macOS 上，当单击 dock 图标并且没有其他窗口打开时，
+    // 通常在应用程序中重新创建窗口
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      } else {
+        // 如果窗口存在，显示并聚焦
+        mainWindowModule.showAndFocusMainWindow()
+      }
+    })
+  })
+}
+
+// 当所有窗口都被关闭时退出应用
+app.on('window-all-closed', () => {
+  // 在 macOS 上，除非用户用 Cmd + Q 确定地退出，
+  // 否则绝大部分应用及其菜单栏会保持激活
+  if (process.platform !== 'darwin') {
+    app.quit()
+  }
+})
+
+// 在这个文件中，你可以包含应用程序其余的主进程代码
+// 也可以拆分成几个文件，然后用 require 导入
+
+// 监听子进程崩溃（包括 GPU），记录并给出建议
+app.on('child-process-gone', (event, details) => {
+  if (details && details.type === 'GPU') {
+    console.error('GPU process crashed:', details)
+    const msg = '检测到 GPU 进程崩溃，已启用稳定化标志。如仍复现，可使用 GRM_DISABLE_GPU=1 重新启动以禁用 GPU。'
+    const mainWindow = mainWindowModule.getMainWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('gpu-crashed', { message: msg, details })
+    }
+  }
+})
+
+// 安全相关：防止新窗口创建
+app.on('web-contents-created', (event, contents) => {
+  contents.on('new-window', (event, navigationUrl) => {
+    event.preventDefault()
+    // 可以在这里处理新窗口的创建逻辑
+  })
+})
+
+// 对话框相关的 IPC 处理器已迁移到 js/ipc/dialog-handlers.js
+// 在 app.whenReady() 中通过 dialogHandlers.registerIpcHandlers() 注册
+// IPC 处理器已迁移：
+// - select-executable-file
+// - select-image-file
+// - select-screenshot-image
+// - select-folder
+// - select-video-file
+// - select-audio-file
+// - select-novel-file
+
+// IPC处理程序
+
+// 视频窗口相关的 IPC 处理器已迁移到 js/window/video-window.js
+// 在 app.whenReady() 中通过 videoWindowModule.registerIpcHandlers() 注册
+
+
+// 游戏进程管理相关功能已迁移到 js/services/game-process.js
+// 在 app.whenReady() 中通过 gameProcess.registerIpcHandlers() 注册
+
+// 保留空的注释块以便查找相关代码位置
+// IPC 处理器已迁移到 game-process.js:
+// - launch-game
+// - terminate-game
+// - get-all-window-titles-by-pid
+
+// 系统信息相关的 IPC 处理器已迁移到 js/ipc/system-handlers.js
+// 在 app.whenReady() 中通过 systemHandlers.registerIpcHandlers() 注册
+// IPC 处理器已迁移：
+// - get-app-version
+// - get-system-info
+// - get-disk-info
+// - get-disk-type-by-path
+// - show-notification
+// - open-external
+
+// 获取所有物理磁盘信息（已迁移到 system-handlers.js）
+
+// 截图功能已迁移到 js/services/screenshot.js
+// 在 app.whenReady() 中通过 screenshot.registerIpcHandlers() 注册
+
+// IPC 处理器已迁移到 screenshot.js:
+// - take-screenshot
+// - get-screenshots-directory
+// - set-screenshots-directory
+// - get-available-windows
+// - get-active-window
+
+// 获取存档文件夹目录
+// 设置相关的 IPC 处理器已迁移到 js/ipc/settings-handlers.js
+// 在 app.whenReady() 中通过 settingsHandlers.registerIpcHandlers() 注册
+// IPC 处理器已迁移：
+// - get-save-data-directory
+// - set-save-data-directory
+// - set-auto-start
+// - get-auto-start
+
+// 设置存档文件夹目录（已迁移到 settings-handlers.js）
+
+
+
+// 快捷键管理相关功能已迁移到 js/services/shortcuts.js
+// 在 app.whenReady() 中通过 shortcuts.registerIpcHandlers() 注册
+
+// IPC 处理器已迁移到 shortcuts.js:
+// - update-global-shortcut
+// - check-global-shortcut-available
+// - set-safety-key
+
+// minimizeWindowByPID 函数已迁移到 js/utils/windows-utils.js
+// 使用 windowsUtils.minimizeWindowByPID()
+
+// minimizeAllGameWindows 函数已迁移到 js/services/game-process.js
+// 使用 gameProcess.minimizeAllGameWindows()
+
+
+
+// 文件操作相关的 IPC 处理器已迁移到 js/ipc/file-handlers.js
+// 在 app.whenReady() 中通过 fileHandlers.registerIpcHandlers() 注册
+// IPC 处理器已迁移：
+// - write-json-file
+// - read-json-file
+// - delete-file
+// - ensure-directory
+// - write-file
+// - save-thumbnail
+// - list-files
+// - get-file-stats
+// - read-text-file
+// - open-file-folder
+// - check-file-exists
+// - get-folder-size
+// - list-image-files
+// - backup-save-data-directory
+
+
+
+
+
+
+
+// 系统托盘相关的IPC处理程序已迁移到 js/tray/system-tray.js
+// 在 app.whenReady() 中通过 systemTray.registerIpcHandlers() 注册
+
+// 应用退出时注销快捷键和销毁托盘
+app.on('will-quit', () => {
+  // 清理文件夹窗口（第11阶段）
+  folderWindowModule.cleanupAll()
+  shortcuts.unregisterAllShortcuts()
+  // 销毁系统托盘
+  systemTray.destroyTray()
+})
+
+// 自动更新相关功能已迁移到 js/services/auto-updater.js
+// 在 app.whenReady() 中通过 autoUpdaterService.initAutoUpdater() 和 autoUpdaterService.registerIpcHandlers() 初始化
+
+// IPC 处理器已迁移到 auto-updater.js:
+// - check-for-updates
+// - quit-and-install

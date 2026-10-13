@@ -1,0 +1,86 @@
+// 全局样式重置
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  // 全局字体入口接入设计令牌（tokens.css --font-family-base，按 :lang() 四语言栈）。
+  // 保留系统字体策略：栈内全部为系统字体，不引入/下载任何字体文件。
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  min-height: 100vh;
+  transition: background-color var(--transition-slow) ease, color var(--transition-slow) ease;
+}
+
+#app {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  background: var(--bg-primary);
+  transition: background-color var(--transition-slow) ease;
+}
+
+// 全局滚动条美化
+// 1. 默认滚动条（用于子容器）更细、悬停显示
+::-webkit-scrollbar {
+  width: var(--scrollbar-width-sub);
+  height: var(--scrollbar-width-sub);
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent; // 默认透明
+  border-radius: 10px;
+  transition: background-color var(--transition-base) ease;
+}
+
+// 悬停在可滚动区域时显示滑块
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+*:hover::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+// 2. 主页面滚动条 更宽、始终可见、不贴边
+body::-webkit-scrollbar,
+:where(.plugin-view-body) .main-content::-webkit-scrollbar,
+:where(.plugin-view-body) .content-body::-webkit-scrollbar {
+  width: var(--scrollbar-width-main);
+}
+
+body::-webkit-scrollbar-thumb,
+:where(.plugin-view-body) .main-content::-webkit-scrollbar-thumb,
+:where(.plugin-view-body) .content-body::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  background-clip: content-box; // 让滑块不贴边
+  border: 2px solid transparent;
+  border-radius: 10px;
+}
+
+body::-webkit-scrollbar-thumb:hover,
+:where(.plugin-view-body) .main-content::-webkit-scrollbar-thumb:hover,
+:where(.plugin-view-body) .content-body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: content-box;
+}
+
+// Firefox 滚动条支持
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+

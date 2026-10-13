@@ -1,0 +1,312 @@
+<template>
+  <!--
+    Round 23C 批 3｜系统分类横向媒体入口卡。
+
+    契约（设计 v4 §7 / §11.1 / 批 3）：
+    - 卡片本身仅选择分类并显示右侧上下文；显式“进入资源”按钮单独导航。
+    - 字段：受信图标、名称、非空简介、真实资源数量（null=未知时稳定占位，绝不显示随机数或伪 0）、
+      kind 徽标 + 隐藏徽标、受信色条、进入主动作、低频“更多”菜单。
+    - 隐藏分类：隐藏徽标 + 适度降低透明度，仍保持可读、可聚焦、可操作。
+    - 动作区与“更多”菜单 @click.stop，避免动作点击冒泡到卡片选择。
+  -->
+  <article
+    class="category-card category-card--system"
+    :class="{
+      'category-card-hidden': category.isHidden,
+      'category-card--selected': selected,
+    }"
+    :aria-label="category.displayName"
+    :aria-pressed="selected ? 'true' : 'false'"
+    data-kind="system"
+    role="button"
+    tabindex="0"
+    @click="emit('select')"
+    @keydown.enter.self="emit('select')"
+  >
+    <span v-if="category.color" class="category-card-colorbar" :style="{ background: category.color }" aria-hidden="true"></span>
+    <div class="category-card-main">
+      <div class="category-card-head">
+        <span class="category-card-icon" aria-hidden="true">
+          <AdaptiveThemeIcon :name="resolveIconKey(category.icon || '')" :theme-id="themePack" :size="32" decorative />
+        </span>
+        <span class="category-card-name" :title="category.displayName">{{ category.displayName }}</span>
+        <span class="category-card-badge category-card-badge--kind">{{ kindBadge }}</span>
+        <span v-if="category.isHidden" class="category-card-badge category-card-badge--hidden">{{ hiddenBadgeLabel }}</span>
+      </div>
+      <p v-if="category.description" class="category-card-desc" :title="category.description">{{ category.description }}</p>
+      <p
+        v-if="parentPath"
+        class="category-card-parent-path"
+        :title="parentPath"
+        data-testid="category-parent-path"
+      >{{ parentPath }}</p>
+      <p
+        class="category-card-count"
+        :class="{ 'category-card-count--unknown': count === null }"
+        :data-count-unknown="count === null ? 'true' : 'false'"
+        :title="countTooltip"
+      >{{ countLabel }}</p>
+      <div class="category-card-actions" @click.stop>
+        <button
+          class="category-action-btn category-action-enter"
+          :aria-label="enterLabel + ' ' + category.displayName"
+          data-testid="category-enter-action"
+          @click="emit('enter')"
+        >
+          <AppIcon name="chevron-right" decorative :size="14" /> {{ enterLabel }}
+        </button>
+        <CategoryMoreMenu
+          :actions="actions"
+          :more-text="menuMoreText"
+          :menu-label="menuLabel"
+          :trigger-aria-label="menuTriggerAria"
+        />
+      </div>
+    </div>
+  </article>
+</template>
+
+<script setup lang="ts">
+import AppIcon from '../../common/AppIcon.vue'
+import AdaptiveThemeIcon from '../../theme-icons/AdaptiveThemeIcon.vue'
+import CategoryMoreMenu from './CategoryMoreMenu.vue'
+import { useThemePack } from '../../../composables/themeAssets/useThemeAssets'
+import { resolveIconKey } from '../../../utils/iconRegistry'
+import type { CategoryRecord } from '../../../types/category'
+import type { CategoryMenuAction } from './categoryMenu'
+
+withDefaults(defineProps<{
+  /** 持续选中态由页面的右栏上下文owner派生。 */
+  selected?: boolean
+  category: CategoryRecord
+  /** 真实资源数量；null = 未知（稳定占位，绝不猜 0）。 */
+  count: number | null
+  /** 已本地化的数量标签（未知时用占位文案；0 与正数照常）。 */
+  countLabel: string
+  /** 数量 tooltip（区分系统/自定义口径）。 */
+  countTooltip: string
+  /** kind 徽标（系统/自定义）。 */
+  kindBadge: string
+  /** 隐藏徽标文案。 */
+  hiddenBadgeLabel: string
+  /** 进入主动作文案。 */
+  enterLabel: string
+  /** 搜索命中时的父路径（根 → 直接父）；null/空 = 不显示（根分类或链路损坏降级）。 */
+  parentPath?: string | null
+  /** “更多”菜单动作（权限矩阵由页面按 kind 构建）。 */
+  actions: CategoryMenuAction[]
+  /** 菜单触发按钮文案（如“更多”）。 */
+  menuMoreText: string
+  /** 菜单角色 aria-label。 */
+  menuLabel: string
+  /** 触发按钮可访问名（含分类名）。 */
+  menuTriggerAria: string
+}>(), {
+  selected: false,
+})
+
+const emit = defineEmits<{ enter: []; select: [] }>()
+const themePack = useThemePack()
+</script>
+
+<style scoped>
+/* 系统分类横向媒体入口卡；保留安全操作高度，内容超出基准时自然增高。 */
+.category-card--system {
+  display: flex;
+  inline-size: 100%;
+  max-inline-size: none;
+  box-sizing: border-box;
+  justify-self: stretch;
+  min-block-size: 10.5rem;
+  align-self: stretch;
+}
+
+/* 通用卡片（与 CategoryRow 视觉同构，仅布局不同） */
+.category-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--bg-card);
+}
+
+.category-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.category-card:hover {
+  border-color: var(--border-color-strong);
+}
+
+.category-card:active {
+  background: var(--bg-input-hover);
+}
+
+.category-card-hidden {
+  border-style: dashed;
+  border-color: var(--border-color-strong);
+}
+
+/* 右栏上下文的持续投影优先于 hover/active；focus-visible 轮廓仍保留。 */
+.category-card.category-card--selected,
+.category-card.category-card--selected:hover,
+.category-card.category-card--selected:active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.category-card-colorbar {
+  width: 4px;
+  flex: none;
+}
+
+.category-card-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  padding: var(--spacing-md);
+  min-width: 0;
+}
+
+.category-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.category-card-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.category-card-name {
+  min-width: 0;
+  flex: 1 1 7rem;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.category-card-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: var(--bg-input-hover);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+}
+
+.category-card-badge--hidden {
+  border-style: dashed;
+}
+
+.category-card-desc {
+  min-width: 0;
+  margin: var(--spacing-xs) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.category-card-count {
+  min-width: 0;
+  margin: var(--spacing-sm) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.category-card-count--unknown {
+  color: var(--text-tertiary);
+}
+
+/* 批 4：搜索命中非根分类时的父路径（根 → 直接父）；弱化展示，不与名称争夺层级。 */
+.category-card-parent-path {
+  min-width: 0;
+  margin: var(--spacing-xs) 0 0;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
+}
+
+.category-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.category-card-main .category-card-actions {
+  margin-top: auto;
+  padding-top: var(--spacing-sm);
+}
+
+.category-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  min-height: 2.75rem;
+  padding: var(--spacing-xs) var(--spacing-xs);
+  border: 1px solid var(--border-color-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.category-action-btn:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--bg-input-hover);
+}
+
+.category-action-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.category-action-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.category-action-enter {
+  background: var(--bg-input-hover);
+  border-color: var(--border-color-strong);
+  color: var(--text-primary);
+}
+
+.category-action-enter:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--bg-input-hover);
+  color: var(--color-primary);
+}
+</style>

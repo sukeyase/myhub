@@ -1,0 +1,42 @@
+{
+  "title": "Green Resource Manager",
+  "loading": "加载中...",
+  "initializing": "正在初始化应用...",
+  "zoomTo": "缩放至",
+  "appTitle": "藏经阁",
+  "appSubtitle": "绿色、全能的资源管理器",
+  "tabCreateFailed": "创建标签页失败",
+  "tabCloseFailed": "关闭标签页失败",
+  "tabOperationRetry": "请稍后重试。",
+  "workspaceStart": {
+    "title": "开始浏览你的收藏",
+    "subtitle": "先选择大类，再按标签浏览；也可以直接搜索。",
+    "shortcutsGroup": "快捷入口",
+    "openFavorites": "收藏中心",
+    "openLibrary": "资源库",
+    "searchInput": "搜索资源",
+    "searchPlaceholder": "输入关键词搜索资源",
+    "searchButton": "搜索",
+    "categoriesGroup": "资源分类",
+    "categoriesHeading": "资源分类",
+    "tagsGroup": "当前分类的标签",
+    "tagsHeading": "本类标签",
+    "chooseCategory": "先选择一个分类，查看它的标签。",
+    "tagsNotReady": "标签尚未就绪，仍可浏览本类全部资源。",
+    "tagsLoading": "正在加载本类标签…",
+    "tagsError": "标签加载失败，请重试。",
+    "tagsEmpty": "此分类暂无标签。",
+    "selectedTagUnavailable": "所选标签已不可用，请重新选择。",
+    "tagsScopeNote": "标签仅来自当前分类。",
+    "retryTags": "重试",
+    "allTags": "全部标签",
+    "enterCategory": "进入{category}",
+    "chooseCategoryAction": "先选择分类",
+    "addResources": "添加资源"
+  },
+  "workspaceNavigation": {
+    "backToStart": "返回起始页",
+    "opening": "正在打开…",
+    "failed": "无法打开，请重试。"
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "title": "Usage notes",
+  "heading": "Three safety rules",
+  "description": "Before using the resource manager, confirm these three boundaries.",
+  "principles": {
+    "recordSeparation": {
+      "title": "Keep records separate from local files",
+      "body": "A management record and a local file are separate operations. Confirm what you are deleting before you continue."
+    },
+    "storageBinding": {
+      "title": "Confirm the external drive",
+      "body": "When resources are on an external drive, connect and confirm the correct drive before continuing."
+    },
+    "batchImport": {
+      "title": "Use the batch import entry",
+      "body": "When adding several resources from a folder, use the sidebar's Batch import entry."
+    }
+  },
+  "guidesHeading": "Task guides",
+  "guides": {
+    "addResource": {
+      "title": "Add resources",
+      "steps": [
+        "Choose Batch Import in the resource section of the sidebar.",
+        "Choose a category, scan, and review the preview before confirming."
+      ],
+      "actions": [
+        { "label": "Open Home", "target": "home" }
+      ]
+    },
+    "browseResources": {
+      "title": "Browse and view resources",
+      "steps": [
+        "Switch views, open a folder, and select a resource.",
+        "Use the right-hand details for actions. If a drive is missing, check its storage."
+      ],
+      "actions": [
+        { "label": "Open Resource Library", "target": "resource-library" }
+      ]
+    },
+    "categoriesAndTags": {
+      "title": "Categories and tags",
+      "steps": [
+        "Manage resource categories in Categories.",
+        "In the resource library, choose a category before filtering by tags in that scope."
+      ],
+      "actions": [
+        { "label": "Open Categories", "target": "category-center" }
+      ]
+    },
+    "searchAndFavorites": {
+      "title": "Search and favorites",
+      "steps": [
+        "Choose a resource category, then narrow results with tags in that scope.",
+        "Favorites is a separate cross-type collection."
+      ],
+      "actions": [
+        { "label": "Open Search", "target": "search" },
+        { "label": "Open Favorites", "target": "favorites" }
+      ]
+    },
+    "sidebarAndDisplay": {
+      "title": "Sidebar and display",
+      "steps": [
+        "Expand or collapse sidebar sections and drag an edge to adjust its width.",
+        "The app remembers the sidebar width; use Settings for existing display options."
+      ],
+      "actions": [
+        { "label": "Open Settings", "target": "settings" }
+      ]
+    },
+    "profileAndSettings": {
+      "title": "Profile and settings",
+      "steps": [
+        "Change your nickname on User Profile. If saving fails, follow the message and retry.",
+        "Settings lists the preferences currently available.",
+        "In Settings → General, “Back up and verify” creates a database snapshot. After success, you can open that backup’s folder. It contains only the management database’s resource records, categories, and tags.",
+        "It excludes original media, covers, screenshots, and sidecar files; keep resource files separately.",
+        "Selecting a backup only verifies it and does not overwrite the current database. Restore is not currently available. If canceled or an operation fails, follow the on-screen feedback; do not manually replace the running database."
+      ],
+      "actions": [
+        { "label": "Open User Profile", "target": "users" },
+        { "label": "Open Settings", "target": "settings" }
+      ]
+    }
+  },
+  "sourceVersion": "Source code version",
+  "licenses": {
+    "project": "Project license",
+    "thirdParty": "Third-party components retain their respective licenses."
+  }
+}

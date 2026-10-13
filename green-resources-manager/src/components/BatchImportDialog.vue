@@ -1,0 +1,828 @@
+<template>
+  <div
+    v-if="internalVisible"
+    class="batch-import-overlay"
+    @mousedown="handleOverlayMouseDown"
+  >
+    <div class="batch-import-content" @mousedown.stop>
+      <!-- Header -->
+      <div class="batch-import__header">
+        <div class="batch-import__step-badge" aria-hidden="true">
+          <span class="batch-import__step-badge-index">{{ stepNumber }}</span>
+        </div>
+        <h3 class="batch-import__title">{{ t('common.batchImport.title') }}</h3>
+        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :disabled="blocking">
+          <span class="batch-import__x-icon"></span>
+        </button>
+      </div>
+
+      <!-- Body -->
+      <div class="batch-import__body">
+        <!-- 扫描步骤：目标分类 + 扫描类型 + 不确定进度（不伪造百分比） -->
+        <BatchImportScanStep
+          v-if="showScanning"
+          :target-name="targetName"
+          :root-path="emptyRootPath"
+          :found-count="foundCount"
+          :scan-error="''"
+          :retrying="false"
+          @close="handleCancel"
+        />
+
+        <!-- 扫描失败：可重试状态 -->
+        <BatchImportScanStep
+          v-else-if="showScanError"
+          :target-name="targetName"
+          :root-path="emptyRootPath"
+          :found-count="foundCount"
+          :scan-error="scanErrorMessage"
+          :retrying="retrying"
+          @retry="handleRetryScan"
+          @close="handleCancel"
+        />
+
+        <!-- 导入中 -->
+        <div v-else-if="showImporting" class="batch-import__loading">
+          <div class="batch-import__spinner"></div>
+          <p>{{ t('common.batchImport.importing') }}</p>
+        </div>
+
+        <!-- 真实结果摘要（T1 BatchImportSummary + T2 groupCommit） -->
+        <BatchImportResultSummary
+          v-else-if="showSummary"
+          :summary="listSummary!"
+          :group-commit="listGroupCommit"
+          :localize-reason="localizedReason"
+        />
+
+        <!-- 候选 / 冲突 / 分组（coordinator 或 props 回退） -->
+        <template v-else-if="showCandidatesView">
+          <!-- Info bar: root path, counts -->
+          <div class="batch-import__info-bar">
+            <div class="batch-import__root-path" :title="listRootPath">
+              <span class="batch-import__path-icon"></span> {{ listRootPath }}
+            </div>
+            <div class="batch-import__counts">
+              <span class="batch-import__count-found">{{ t('common.batchImport.foundCount', { count: listCandidates.length }) }}</span>
+              <span class="batch-import__count-sep">|</span>
+              <span class="batch-import__count-selected">{{ t('common.batchImport.selectedCount', { count: selectedCount }) }}</span>
+            </div>
+          </div>
+
+          <!-- 分组建议（来自真实媒体组候选扫描；开关关闭时保持普通候选列表） -->
+          <BatchImportGroupingStep
+            :disabled="blocking"
+            @close="handleCancel"
+          />
+
+          <!-- 冲突解释 + 普通候选列表 -->
+          <BatchImportConflictList
+            :candidates="listCandidates"
+            :selected-set="selectedSet"
+            :search-text="searchText"
+            :group-by-folder="groupByFolder"
+            :warnings="listWarnings"
+            @toggle="toggleCandidate"
+            @toggle-all="toggleSelectAll"
+            @update:search-text="searchText = $event"
+            @update:group-by-folder="groupByFolder = $event"
+          />
+        </template>
+
+        <!-- 元数据与公共标签编辑（第4步）：只读展示选中候选 + 可保存的公共标签 -->
+        <BatchImportMetadataStep
+          v-else-if="showMetadataView && hasSelected"
+          :candidates="getSelectedCandidates()"
+          :tags="commonTags"
+          :target-name="targetName"
+          :root-path="listRootPath"
+          @update:tags="commonTags = $event"
+        />
+
+        <!-- 最终确认（第5步）：只读复核，进入此页前零写库 -->
+        <BatchImportConfirmStep
+          v-else-if="showConfirmView && hasSelected"
+          :target-name="targetName"
+          :source-type="sourceTypeLabel"
+          :selected-count="selectedCount"
+          :importable="confirmStats.importable"
+          :duplicate="confirmStats.duplicate"
+          :skipped="confirmStats.skipped"
+          :conflict="confirmStats.conflict"
+          :final-tags="finalTags"
+          :group-count="confirmedGroupCount"
+          :member-count="confirmedMemberCount"
+          :root-path="listRootPath"
+        />
+
+        <!-- 回退空态（兼容直接挂载 props 的测试） -->
+        <div v-else-if="showFallbackEmpty" class="batch-import__empty">
+          {{ t('common.batchImport.noCandidates') }}
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="batch-import__footer">
+        <fun-button
+          v-if="showBackButton"
+          class="batch-import__button batch-import__button--back"
+          @click="handleBack"
+          :disabled="blocking"
+        >
+          {{ backLabel }}
+        </fun-button>
+        <fun-button
+          class="batch-import__button batch-import__button--cancel"
+          @click="handleCancel"
+          :disabled="blocking"
+        >
+          {{ cancelLabel }}
+        </fun-button>
+        <fun-button
+          v-if="showPrimaryButton"
+          class="batch-import__button batch-import__button--confirm"
+          @click="handlePrimaryAction"
+          :disabled="primaryDisabled"
+        >
+          {{ primaryLabel }}
+        </fun-button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
+import FunButton from '../fun-ui/basic/Button/FunButton.vue'
+import BatchImportScanStep from './batch-import/BatchImportScanStep.vue'
+import BatchImportConflictList from './batch-import/BatchImportConflictList.vue'
+import BatchImportGroupingStep from './batch-import/BatchImportGroupingStep.vue'
+import BatchImportMetadataStep from './batch-import/BatchImportMetadataStep.vue'
+import BatchImportConfirmStep from './batch-import/BatchImportConfirmStep.vue'
+import BatchImportResultSummary from './batch-import/BatchImportResultSummary.vue'
+import {
+  normalizeTags, preflightImportConflicts, normalizePathForComparison,
+  type ImportConflictInfo,
+} from '../services/BatchImportService'
+import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
+import { useBatchImportCoordinator, type CoordinatorPhase } from '../composables/useBatchImportCoordinator'
+import type { ImportCandidate, BatchImportSummary, ImportWarning, GroupCommitResult } from '../types/batch-import'
+
+// ============================================================================
+// Props / Emits
+// ============================================================================
+
+interface Props {
+  visible?: boolean
+  candidates?: ImportCandidate[]
+  rootPath?: string
+  loading?: boolean
+  showSummary?: boolean
+  summary?: BatchImportSummary | null
+  targetFolderContext?: { targetFolderId?: string; syncFolderTags?: boolean; folderTags?: string[] } | null
+  /** Phase 16: pageId for media group scan */
+  mgPageId?: string
+  /** 23B-02: 顶层扫描告警（权限/读取/符号链接等） */
+  warnings?: ImportWarning[]
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  visible: false,
+  candidates: () => [],
+  rootPath: '',
+  loading: false,
+  showSummary: false,
+  summary: null,
+  mgPageId: 'videos',
+})
+
+const emit = defineEmits<{
+  close: []
+  confirm: [selectedCandidates: ImportCandidate[], commonTags: string[]]
+}>()
+
+const { t } = useI18n()
+
+// ============================================================================
+// 单一状态机：直接读取 useBatchImportCoordinator 单例（与宿主同源），
+// 只读其 reactive state，不维护第二套 state machine，也不建立 window 全局旁路。
+// ============================================================================
+
+const coordinator = useBatchImportCoordinator()
+
+const isCoordDriven = computed(() => coordinator.state.phase !== 'idle')
+
+const activePhase = computed<CoordinatorPhase>(() => (coordinator.state.phase as CoordinatorPhase) || 'idle')
+
+/** 23B-03 子步骤：候选选择 → 元数据/Tag 编辑 → 最终确认（均为流程内只读视图，确认前零写库）。 */
+type LocalStep = 'candidates' | 'metadata' | 'confirm'
+
+// 协调器路径与 props 回退路径统一取数
+const listLoading = computed(() => (isCoordDriven.value ? coordinator.state.loading : props.loading))
+const listCandidates = computed(() => (isCoordDriven.value ? coordinator.state.candidates : props.candidates))
+const listRootPath = computed(() => (isCoordDriven.value ? coordinator.state.rootPath : props.rootPath))
+const listSummary = computed<BatchImportSummary | null>(() => (isCoordDriven.value ? coordinator.state.summary : props.summary))
+const listGroupCommit = computed<GroupCommitResult | null>(() => (isCoordDriven.value ? coordinator.state.groupCommit : null))
+const listMgPageId = computed(() => (isCoordDriven.value ? coordinator.state.mgPageId || coordinator.state.targetPageId : props.mgPageId))
+const listWarnings = computed<ImportWarning[]>(() => (isCoordDriven.value ? coordinator.state.warnings : (props.warnings || [])))
+
+// props 回退（直接挂载测试）：协调器 idle 时按 props 推导
+const showFallbackLoading = computed(() => !isCoordDriven.value && props.loading)
+const showFallbackSummary = computed(() => !isCoordDriven.value && props.showSummary && !!props.summary)
+
+// 视图状态
+const showScanning = computed(() => activePhase.value === 'scanning')
+const showScanError = computed(
+  () => activePhase.value === 'selecting-candidates' && !!coordinator.state.scanError && coordinator.state.candidates.length === 0,
+)
+const showImporting = computed(() => activePhase.value === 'importing')
+const showSummary = computed(() => activePhase.value === 'summary' || showFallbackSummary.value)
+
+// 进入“候选/元数据/确认”流程的条件（coordinator 或 props 回退）
+const inCandidateFlow = computed(() => (activePhase.value === 'selecting-candidates' && !showScanError.value) || showFallbackCandidates.value)
+const showCandidatesView = computed(() => inCandidateFlow.value && localStep.value === 'candidates')
+const showMetadataView = computed(() => inCandidateFlow.value && localStep.value === 'metadata')
+const showConfirmView = computed(() => inCandidateFlow.value && localStep.value === 'confirm')
+const hasSelected = computed(() => selectedCount.value > 0)
+
+const showFallbackCandidates = computed(
+  () => !isCoordDriven.value && !showFallbackLoading.value && !showFallbackSummary.value && props.candidates.length > 0,
+)
+const showFallbackEmpty = computed(
+  () => !isCoordDriven.value && !showFallbackLoading.value && !showFallbackSummary.value && props.candidates.length === 0,
+)
+
+// 步骤编号：选择分类(1，宿主) → 来源/扫描(2/3) → 冲突(3) → 元数据(4) → 确认(5)
+// 视觉基准五步：1选择分类 2选择来源 3扫描与冲突 4元数据与标签 5确认导入
+const stepNumber = computed(() => {
+  if (activePhase.value === 'scanning') return 2
+  if (activePhase.value === 'selecting-candidates') {
+    if (localStep.value === 'metadata') return 4
+    if (localStep.value === 'confirm') return 5
+    return 3
+  }
+  if (activePhase.value === 'importing') return 5
+  if (activePhase.value === 'summary') return 5
+  return 0
+})
+
+// 目标分类名称
+const targetName = computed(() => {
+  const pid = coordinator.state.targetPageId
+  if (!pid) return ''
+  const page = coordinator.state.availablePages.find((p) => p.id === pid)
+  return page?.name || pid
+})
+
+const sourceTypeLabel = computed(() => {
+  const ctx = registeredCtx.value
+  return ctx?.resourceType || coordinator.state.mgPageId || coordinator.state.targetPageId || ''
+})
+
+const scanErrorMessage = computed(() => coordinator.state.scanError || '')
+const foundCount = computed(() => listCandidates.value.length)
+const emptyRootPath = '' // 扫描中 coordinator 未暴露选中路径，不伪造
+const blocking = computed(() => listLoading.value || retrying.value)
+
+// ============================================================================
+// Internal state（候选选择 / 搜索 / 分组 / 公共标签 / 子步骤）
+// ============================================================================
+
+const internalVisible = ref(false)
+const localStep = ref<LocalStep>('candidates')
+const selectedSet = ref<Set<string>>(new Set())
+const searchText = ref('')
+const groupByFolder = ref(false)
+const commonTags = ref<string[]>([])
+const tagInputRef = ref<HTMLInputElement | null>(null)
+
+// 扫描重试守卫：防止快速重复点击并发启动第二次扫描
+const retrying = ref(false)
+
+// ============================================================================
+// Computed
+// ============================================================================
+
+const selectedCount = computed(() => selectedSet.value.size)
+
+const failedItems = computed(() =>
+  listSummary.value ? listSummary.value.items.filter((i) => i.status === 'failed') : [],
+)
+
+/** 注册的目标页上下文（提供 existingItems / resourceType，用于只读 preflight 与元数据展示）。 */
+const registeredCtx = computed(() =>
+  coordinator.getRegisteredContext(coordinator.state.mgPageId || coordinator.state.targetPageId),
+)
+
+/** 最终确认的公共标签展示：走真实 normalizeTags（trim/空项过滤/稳定去重）。 */
+const finalTags = computed(() => normalizeTags(commonTags.value))
+
+/** 用户确认的分组数量与成员数量（来自协调器 draftConfirm）。 */
+const confirmedGroupCount = computed(() => coordinator.state.draftConfirm.length)
+const confirmedMemberCount = computed(() => coordinator.state.draftConfirm.reduce((sum, g) => sum + (g.members?.length || 0), 0))
+
+/** 最终确认的只读 preflight 统计（可导入/重复/跳过/冲突），不写库。 */
+const confirmStats = computed(() => {
+  const selected = getSelectedCandidates()
+  const ctx = registeredCtx.value
+  const rt = ctx?.resourceType || ''
+  const desc = PRODUCTION_RESOURCE_CLASS_MAP[rt] || PRODUCTION_RESOURCE_CLASS_MAP[rt.charAt(0).toUpperCase() + rt.slice(1)]
+  const getExisting = ctx ? (() => ctx.existingItems.value) : undefined
+  let conflicts: ImportConflictInfo[] = []
+  try {
+    conflicts = preflightImportConflicts(selected, desc, getExisting)
+  } catch {
+    conflicts = []
+  }
+  const warningSet = new Set<string>()
+  for (const c of selected) {
+    if (c && c.warning) warningSet.add(normalizePathForComparison(c.absolutePath))
+  }
+  let importable = 0
+  let duplicate = 0
+  let skipped = 0
+  for (const c of conflicts) {
+    const np = normalizePathForComparison(c.absolutePath)
+    if (c.code === 'importable') {
+      if (!warningSet.has(np)) importable += 1
+    } else if (c.code === 'duplicateInDB' || c.code === 'duplicateInBatch') {
+      duplicate += 1
+    } else if (c.code === 'type_mismatch' || c.code === 'unresolved') {
+      skipped += 1
+    }
+  }
+  return { importable, duplicate, skipped, conflict: warningSet.size }
+})
+
+// 底部操作
+const showBackButton = computed(() => showMetadataView.value || showConfirmView.value)
+const showPrimaryButton = computed(() => showCandidatesView.value || showMetadataView.value || showConfirmView.value)
+const backLabel = computed(() => (showConfirmView.value || showMetadataView.value ? t('common.batchImport.backToEdit') : t('common.batchImport.back')))
+const primaryLabel = computed(() => {
+  if (showCandidatesView.value) return t('common.batchImport.nextEditMetadata')
+  if (showMetadataView.value) return t('common.batchImport.nextConfirmImport')
+  if (showConfirmView.value) return t('common.batchImport.confirmImport', { count: selectedCount.value })
+  return ''
+})
+const primaryDisabled = computed(() => {
+  if (blocking.value) return true
+  if (showCandidatesView.value || showConfirmView.value) return selectedCount.value === 0
+  return false
+})
+const cancelLabel = computed(() => (showSummary.value ? t('common.close') : t('common.cancel')))
+
+// ============================================================================
+// Methods
+// ============================================================================
+
+/** 将 BatchImportService 的内部 reason 码翻译为本地化文案。不直接泄露原始异常文本。 */
+function localizedReason(reason: string): string {
+  if (!reason) return t('common.batchImport.reasonUnknown')
+  if (reason === 'duplicateInDB') return t('common.batchImport.reasonDuplicateInDB')
+  if (reason === 'duplicateInBatch') return t('common.batchImport.reasonDuplicateInBatch')
+  if (reason === 'typeMismatch') return t('common.batchImport.reasonTypeMismatch')
+  if (reason.startsWith('createResourceFailed:')) {
+    console.warn('[BatchImportDialog] createResourceFailed:', reason)
+    return t('common.batchImport.reasonCreateFailed')
+  }
+  if (reason.startsWith('saveFailed:')) {
+    console.warn('[BatchImportDialog] saveFailed:', reason)
+    return t('common.batchImport.reasonSaveFailed')
+  }
+  console.warn('[BatchImportDialog] unknown reason code:', reason)
+  return t('common.batchImport.reasonUnknown')
+}
+
+function isSelected(candidate: ImportCandidate): boolean {
+  return selectedSet.value.has(candidate.absolutePath)
+}
+
+function toggleCandidate(candidate: ImportCandidate) {
+  const key = candidate.absolutePath
+  if (selectedSet.value.has(key)) {
+    selectedSet.value.delete(key)
+  } else {
+    selectedSet.value.add(key)
+  }
+  selectedSet.value = new Set(selectedSet.value)
+}
+
+function toggleSelectAll() {
+  if (selectedSet.value.size === listCandidates.value.length && listCandidates.value.length > 0) {
+    selectedSet.value = new Set()
+  } else {
+    selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
+  }
+}
+
+function getSelectedCandidates(): ImportCandidate[] {
+  return listCandidates.value.filter((c) => selectedSet.value.has(c.absolutePath))
+}
+
+/** 子步骤前进：候选 → 元数据 → 确认；只有“确认导入”才真正走 coordinator.confirm。 */
+function handlePrimaryAction() {
+  if (blocking.value) return
+  if (showCandidatesView.value) { localStep.value = 'metadata'; return }
+  if (showMetadataView.value) { localStep.value = 'confirm'; return }
+  if (showConfirmView.value) { handleConfirm() }
+}
+
+/** 子步骤返回：确认 → 元数据 → 候选。返回不丢失用户编辑。 */
+function handleBack() {
+  if (blocking.value) return
+  if (showConfirmView.value) { localStep.value = 'metadata'; return }
+  if (showMetadataView.value) { localStep.value = 'candidates'; return }
+}
+
+// ============================================================================
+// Dialog lifecycle
+// ============================================================================
+
+function handleCancel() {
+  if (blocking.value) return // loading / importing / retrying 期间禁止关闭
+  internalVisible.value = false
+  emit('close')
+  document.removeEventListener('keydown', handleKeydown)
+}
+
+function handleConfirm() {
+  if (!internalVisible.value) return
+  if (blocking.value) return
+  if (localStep.value !== 'confirm') return
+  const selected = getSelectedCandidates()
+  if (selected.length === 0) return
+  emit('confirm', selected, [...commonTags.value])
+}
+
+/** 扫描失败重试：先释放旧 source（等待 importSourceRelease），成功后再重新 openForResourcePage。 */
+async function handleRetryScan() {
+  if (retrying.value) return
+  retrying.value = true
+  try {
+    const pid = coordinator.state.mgPageId || coordinator.state.targetPageId
+    const ctx = coordinator.getRegisteredContext(pid)
+    if (!ctx) return
+    const rel = await coordinator.releaseSource()
+    if (!rel.ok) {
+      coordinator.state.scanError = rel.message || '释放旧导入来源失败，请重试'
+      return
+    }
+    await coordinator.openForResourcePage(ctx)
+  } finally {
+    retrying.value = false
+  }
+}
+
+function handleOverlayMouseDown(event: MouseEvent) {
+  if (event.target === event.currentTarget) {
+    handleCancel()
+  }
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    handleCancel()
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key === 'a') {
+    event.preventDefault()
+    selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
+  }
+}
+
+// Issue 4 fix: full state reset on open
+function resetDialogState() {
+  selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
+  searchText.value = ''
+  groupByFolder.value = false
+  commonTags.value = []
+  localStep.value = 'candidates'
+}
+
+watch(
+  () => props.visible,
+  (newVal: boolean) => {
+    if (newVal) {
+      internalVisible.value = true
+      resetDialogState()
+      document.addEventListener('keydown', handleKeydown)
+      nextTick(() => {
+        tagInputRef.value?.focus()
+      })
+    } else {
+      internalVisible.value = false
+      document.removeEventListener('keydown', handleKeydown)
+    }
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', handleKeydown)
+})
+
+defineExpose({
+  resetState: resetDialogState,
+  _enableGroupByFolder: () => { groupByFolder.value = true },
+  goMetadata: () => { localStep.value = 'metadata' },
+  goConfirm: () => { localStep.value = 'confirm' },
+})
+</script>
+
+<style scoped lang="scss">
+.batch-import__icon {
+  font-size: var(--font-size-2xl);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bg-tertiary);
+  span { display: block; }
+}
+
+// v6: CSS 替代 Emoji
+.batch-import__icon-arrow {
+  width: 0; height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 10px solid var(--color-primary, #2563EB);
+  position: relative;
+  &::before {
+    content: ''; position: absolute; top: -16px; left: -12px;
+    width: 24px; height: 12px;
+    border: 2px solid var(--color-primary, #2563EB);
+    border-top: none; border-radius: 0 0 4px 4px;
+  }
+}
+
+.batch-import__summary-icon--ok {
+  width: 32px; height: 32px; border-radius: 50%;
+  background: var(--status-success, #22c55e);
+  position: relative;
+  &::after {
+    content: ''; position: absolute; top: 7px; left: 11px;
+    width: 8px; height: 14px;
+    border: solid #fff; border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+}
+
+.batch-import__path-icon {
+  display: inline-block; width: 14px; height: 12px;
+  border: 2px solid currentColor; border-radius: 2px 2px 0 0;
+  vertical-align: middle; margin-right: 3px; opacity: 0.6;
+  &--open { border-radius: 2px; }
+}
+
+.batch-import__file-icon--folder {
+  display: inline-block; width: 14px; height: 12px;
+  border: 2px solid currentColor; border-radius: 2px; opacity: 0.6;
+}
+.batch-import__file-icon--file {
+  display: inline-block; width: 10px; height: 13px;
+  border: 2px solid currentColor; border-radius: 1px 3px 3px 1px; opacity: 0.6;
+}
+
+.batch-import__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-3xl);
+  gap: var(--spacing-md);
+  color: var(--text-secondary);
+}
+
+.batch-import__spinner {
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--border-color);
+  border-top-color: var(--accent-color);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.batch-import__summary {
+  text-align: center;
+  padding: var(--spacing-xl) 0;
+}
+
+.batch-import__summary-icon {
+  font-size: 3rem;
+  margin-bottom: var(--spacing-md);
+}
+
+.batch-import__summary h4 {
+  margin: 0 0 var(--spacing-lg) 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.batch-import__summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+}
+
+.batch-import__summary-item {
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-md);
+  text-align: center;
+  &.success .batch-import__summary-count { color: #22c55e; }
+  &.duplicate .batch-import__summary-count { color: #f59e0b; }
+  &.skipped .batch-import__summary-count { color: var(--text-secondary); }
+  &.failed .batch-import__summary-count { color: #ef4444; }
+}
+
+.batch-import__summary-count {
+  display: block;
+  font-size: var(--font-size-2xl);
+  font-weight: 700;
+}
+
+.batch-import__summary-label {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.batch-import__summary-total {
+  color: var(--text-secondary);
+  margin: var(--spacing-md) 0 0;
+}
+
+.batch-import__failed-list {
+  text-align: left;
+  margin-top: var(--spacing-md);
+  padding: var(--spacing-md);
+  background: rgba(239, 68, 68, 0.08);
+  border-radius: var(--radius-md);
+  max-height: 150px;
+  overflow-y: auto;
+  .batch-import__failed-title {
+    font-weight: 600;
+    color: #ef4444;
+    margin: 0 0 var(--spacing-sm) 0;
+    font-size: var(--font-size-sm);
+  }
+  ul {
+    margin: 0;
+    padding-left: var(--spacing-xl);
+    font-size: var(--font-size-xs);
+    color: var(--text-secondary);
+  }
+}
+
+.batch-import__empty {
+  text-align: center;
+  color: var(--text-secondary);
+  padding: var(--spacing-3xl);
+}
+
+.batch-import__candidates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.batch-import__info-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-md);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import__root-path {
+  color: var(--text-secondary);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-import__counts {
+  display: flex;
+  gap: var(--spacing-sm);
+  align-items: center;
+  flex-shrink: 0;
+  font-weight: 500;
+}
+
+.batch-import__count-found { color: var(--text-primary); }
+.batch-import__count-sep { color: var(--border-color); }
+.batch-import__count-selected { color: var(--accent-color); }
+
+.batch-import__tags-section {
+  margin-top: var(--spacing-sm);
+}
+
+.batch-import__tags-label {
+  display: block;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: var(--spacing-xs);
+}
+
+.batch-import__tags-input-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  min-height: 36px;
+  align-items: center;
+  &:focus-within { border-color: var(--accent-color); }
+}
+
+.batch-import__tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--accent-color);
+  color: white;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+}
+
+.batch-import__tag-remove {
+  background: transparent;
+  border: none;
+  color: white;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 0;
+  line-height: 1;
+  opacity: 0.8;
+  &:hover { opacity: 1; }
+}
+
+.batch-import__tag-input {
+  flex: 1;
+  min-width: 120px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  padding: 2px 0;
+  &::placeholder { color: var(--text-placeholder, var(--text-secondary)); }
+}
+
+.batch-import__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-md);
+  padding: var(--spacing-lg) var(--spacing-2xl);
+  border-top: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.batch-import__button {
+  min-width: 80px;
+  &--cancel {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    &:hover:not(:disabled) {
+      background: var(--bg-secondary);
+      border-color: var(--accent-color);
+    }
+  }
+  &--back {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+    &:hover:not(:disabled) {
+      background: var(--bg-secondary);
+      border-color: var(--accent-color);
+    }
+  }
+  &--confirm {
+    background: var(--accent-color);
+    color: white;
+    &:hover:not(:disabled) {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+    }
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+}
+</style>

@@ -1,0 +1,104 @@
+<template>
+  <header class="app-page-header">
+    <div class="app-page-header__leading">
+      <AppIcon
+        v-if="icon"
+        :name="icon"
+        decorative
+        size="24"
+        class="app-page-header__icon"
+      />
+      <div class="app-page-header__text">
+        <h1 class="app-page-header__title">{{ title }}</h1>
+        <p v-if="description" class="app-page-header__desc">{{ description }}</p>
+      </div>
+    </div>
+    <div v-if="$slots.actions" class="app-page-header__actions">
+      <slot name="actions"></slot>
+    </div>
+  </header>
+</template>
+
+<script lang="ts">
+/**
+ * AppPageHeader — 主题无关的页面标题区
+ *
+ * - title / description / 左侧可选图标 + 右侧 actions 插槽；不绑定任何页面业务。
+ * - 窄窗口自动换行：flex-wrap + overflow-wrap，长文案在高 DPI / 字体缩放下不截断。
+ * - title / description 用文本插值渲染，不把任意字符串当作 HTML/SVG 输出。
+ * - 样式只引用设计令牌（tokens.css）。
+ */
+import { defineComponent } from 'vue'
+import AppIcon from './AppIcon.vue'
+
+export default defineComponent({
+  name: 'AppPageHeader',
+  components: { AppIcon },
+  props: {
+    /** 页面标题（文本插值渲染，安全） */
+    title: { type: String, required: true },
+    /** 可选描述 */
+    description: { type: String, default: '' },
+    /** 左侧可选图标（受信 AppIcon 键） */
+    icon: { type: String, default: '' },
+  },
+})
+</script>
+
+<style scoped>
+.app-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-md);
+  min-width: 0;
+}
+
+.app-page-header__leading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.app-page-header__icon {
+  color: var(--color-primary);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.app-page-header__text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.app-page-header__title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.app-page-header__desc {
+  margin: var(--spacing-xs) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.app-page-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+</style>

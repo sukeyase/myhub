@@ -1,0 +1,239 @@
+/* ============================================================================
+   内置遗留命名主题轻材质
+   ----------------------------------------------------------------------------
+   dark / ukiyoe / chinese / forest / ocean / cream：补充低对比材质与主题阴影。
+   旧名别名自动跟随，业务结构和各主题颜色保持现状。
+   ============================================================================ */
+
+[data-theme="dark"] {
+  --theme-canvas-material: repeating-linear-gradient(135deg, rgba(184, 207, 232, 0.018) 0 1px, transparent 1px 12px);
+  --theme-sidebar-material: linear-gradient(160deg, rgba(183, 210, 238, 0.075), transparent 60%);
+  --theme-surface-edge: rgba(184, 207, 232, 0.2);
+  --theme-surface-blur: 0.08rem;
+  --theme-surface-saturation: 100%;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-sm: 0 2px 5px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 5px 14px rgba(0, 0, 0, 0.29);
+  --shadow-lg: 0 12px 30px rgba(0, 0, 0, 0.36);
+  --shadow-light: rgba(0, 0, 0, 0.2);
+  --shadow-medium: rgba(0, 0, 0, 0.26);
+  --shadow-dark: rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="ukiyoe"] {
+  --bg-page: #f5f1e8;
+  --bg-card: #fff8f0;
+  --bg-popover: #f0e6d2;
+  --text-primary: #2c1810;
+  --text-secondary: #5d4037;
+  --text-tertiary: #8d6e63;
+  --border-color: #d7ccc8;
+  --color-accent: #d32f2f;
+  --color-accent-hover: #b71c1c;
+  --color-accent-soft: rgba(211, 47, 47, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+  --theme-canvas-material: repeating-linear-gradient(0deg, rgba(103, 71, 49, 0.02) 0 1px, transparent 1px 7px), linear-gradient(145deg, rgba(255, 250, 240, 0.26), transparent 52%);
+  --theme-sidebar-material: linear-gradient(90deg, transparent calc(100% - 1px), rgba(62, 46, 36, 0.18) calc(100% - 1px));
+  --theme-surface-edge: rgba(111, 81, 61, 0.22);
+  --theme-surface-blur: 0.08rem;
+  --theme-surface-saturation: 100%;
+  --shadow-xs: 0 1px 2px rgba(95, 65, 47, 0.04);
+  --shadow-sm: 0 2px 6px rgba(95, 65, 47, 0.055);
+  --shadow-md: 0 5px 14px rgba(95, 65, 47, 0.07);
+  --shadow-lg: 0 12px 30px rgba(95, 65, 47, 0.09);
+  --shadow-light: rgba(95, 65, 47, 0.045);
+  --shadow-medium: rgba(95, 65, 47, 0.065);
+  --shadow-dark: rgba(95, 65, 47, 0.085);
+}
+
+[data-theme="chinese"] {
+  --bg-page: #f6f3ef;
+  --bg-card: #e7e2dc;
+  --bg-popover: #cbb7a2;
+  --text-primary: #4a3c39;
+  --text-secondary: #6c7a7c;
+  --text-tertiary: #b8745f;
+  --border-color: #cbb7a2;
+  --color-accent: #c6493a;
+  --color-accent-hover: #8c3b2a;
+  --color-accent-soft: rgba(198, 73, 58, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+  --theme-canvas-material: repeating-linear-gradient(0deg, rgba(86, 68, 56, 0.018) 0 1px, transparent 1px 8px), linear-gradient(155deg, rgba(255, 255, 255, 0.18), transparent 50%);
+  --theme-sidebar-material: linear-gradient(90deg, transparent calc(100% - 2px), rgba(198, 73, 58, 0.22) calc(100% - 2px));
+  --theme-surface-edge: rgba(117, 87, 68, 0.2);
+  --theme-surface-blur: 0.08rem;
+  --theme-surface-saturation: 100%;
+  --shadow-xs: 0 1px 2px rgba(91, 65, 52, 0.04);
+  --shadow-sm: 0 2px 6px rgba(91, 65, 52, 0.055);
+  --shadow-md: 0 5px 14px rgba(91, 65, 52, 0.07);
+  --shadow-lg: 0 12px 30px rgba(91, 65, 52, 0.09);
+  --shadow-light: rgba(91, 65, 52, 0.045);
+  --shadow-medium: rgba(91, 65, 52, 0.065);
+  --shadow-dark: rgba(91, 65, 52, 0.085);
+}
+
+[data-theme="forest"] {
+  --bg-page: #f1f8e9;
+  --bg-card: #e8f5e8;
+  --bg-popover: #dcedc8;
+  --text-primary: #1b5e20;
+  --text-secondary: #2e7d32;
+  --text-tertiary: #4caf50;
+  --border-color: #c8e6c9;
+  --color-accent: #4caf50;
+  --color-accent-hover: #388e3c;
+  --color-accent-soft: rgba(76, 175, 80, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+  --theme-canvas-material: repeating-linear-gradient(132deg, transparent 0 12px, rgba(49, 105, 57, 0.024) 12px 13px), linear-gradient(145deg, rgba(245, 251, 238, 0.18), transparent 55%);
+  --theme-sidebar-material: repeating-linear-gradient(132deg, transparent 0 15px, rgba(48, 105, 57, 0.035) 15px 16px);
+  --theme-surface-edge: rgba(73, 120, 67, 0.2);
+  --theme-surface-blur: 0.12rem;
+  --theme-surface-saturation: 102%;
+  --shadow-xs: 0 1px 2px rgba(48, 89, 49, 0.04);
+  --shadow-sm: 0 2px 6px rgba(48, 89, 49, 0.055);
+  --shadow-md: 0 5px 14px rgba(48, 89, 49, 0.07);
+  --shadow-lg: 0 12px 30px rgba(48, 89, 49, 0.09);
+  --shadow-light: rgba(48, 89, 49, 0.045);
+  --shadow-medium: rgba(48, 89, 49, 0.065);
+  --shadow-dark: rgba(48, 89, 49, 0.085);
+}
+
+[data-theme="ocean"] {
+  --bg-page: #e3f2fd;
+  --bg-card: #e1f5fe;
+  --bg-popover: #b3e5fc;
+  --text-primary: #0d47a1;
+  --text-secondary: #1565c0;
+  --text-tertiary: #1976d2;
+  --border-color: #90caf9;
+  --color-accent: #2196f3;
+  --color-accent-hover: #1976d2;
+  --color-accent-soft: rgba(33, 150, 243, 0.15);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+  --theme-canvas-material: repeating-linear-gradient(172deg, rgba(48, 126, 174, 0.032) 0 1px, transparent 1px 12px), linear-gradient(0deg, rgba(183, 222, 240, 0.09), transparent 48%);
+  --theme-sidebar-material: repeating-linear-gradient(172deg, rgba(208, 236, 248, 0.05) 0 1px, transparent 1px 12px);
+  --theme-surface-edge: rgba(81, 151, 194, 0.22);
+  --theme-surface-blur: 0.16rem;
+  --theme-surface-saturation: 104%;
+  --shadow-xs: 0 1px 2px rgba(42, 105, 151, 0.04);
+  --shadow-sm: 0 2px 6px rgba(42, 105, 151, 0.055);
+  --shadow-md: 0 5px 14px rgba(42, 105, 151, 0.07);
+  --shadow-lg: 0 12px 30px rgba(42, 105, 151, 0.09);
+  --shadow-light: rgba(42, 105, 151, 0.045);
+  --shadow-medium: rgba(42, 105, 151, 0.065);
+  --shadow-dark: rgba(42, 105, 151, 0.085);
+}
+
+/* 奶油冰淇淋主题 */
+[data-theme="cream"] {
+  --bg-page: #f7f6f5;
+  --bg-card: #ffffff;
+  --bg-popover: #f0dfea;
+  --text-primary: #5d5063;
+  --text-secondary: #8b7d94;
+  --text-tertiary: #a495ae;
+  --border-color: #ddd1e9;
+  --color-accent: #eabcdd;
+  --color-accent-hover: #d8a9cc;
+  --color-accent-soft: rgba(234, 188, 221, 0.2);
+
+  /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+  --theme-canvas-material: repeating-linear-gradient(0deg, rgba(112, 93, 103, 0.014) 0 1px, transparent 1px 5px), repeating-linear-gradient(90deg, rgba(112, 93, 103, 0.01) 0 1px, transparent 1px 7px);
+  --theme-sidebar-material: repeating-linear-gradient(0deg, rgba(251, 248, 247, 0.05) 0 1px, transparent 1px 5px), repeating-linear-gradient(90deg, rgba(122, 103, 118, 0.025) 0 1px, transparent 1px 7px);
+  --theme-surface-edge: rgba(165, 147, 169, 0.24);
+  --theme-surface-blur: 0.12rem;
+  --theme-surface-saturation: 100%;
+  --shadow-xs: 0 1px 2px rgba(104, 89, 107, 0.04);
+  --shadow-sm: 0 2px 6px rgba(104, 89, 107, 0.055);
+  --shadow-md: 0 5px 14px rgba(104, 89, 107, 0.07);
+  --shadow-lg: 0 12px 30px rgba(104, 89, 107, 0.09);
+  --shadow-light: rgba(104, 89, 107, 0.045);
+  --shadow-medium: rgba(104, 89, 107, 0.065);
+  --shadow-dark: rgba(104, 89, 107, 0.085);
+}
+
+[data-theme="dark"] .sidebar,
+[data-theme="ukiyoe"] .sidebar,
+[data-theme="chinese"] .sidebar,
+[data-theme="forest"] .sidebar,
+[data-theme="ocean"] .sidebar,
+[data-theme="cream"] .sidebar {
+  border-right: 1px solid var(--theme-surface-edge);
+  background-image: var(--theme-sidebar-material), linear-gradient(135deg, var(--sidebar-bg-start), var(--sidebar-bg-end));
+  backdrop-filter: blur(var(--theme-surface-blur)) saturate(var(--theme-surface-saturation));
+  -webkit-backdrop-filter: blur(var(--theme-surface-blur)) saturate(var(--theme-surface-saturation));
+}
+
+[data-theme="dark"] .page-content,
+[data-theme="dark"] .content-body,
+[data-theme="ukiyoe"] .page-content,
+[data-theme="ukiyoe"] .content-body,
+[data-theme="chinese"] .page-content,
+[data-theme="chinese"] .content-body,
+[data-theme="forest"] .page-content,
+[data-theme="forest"] .content-body,
+[data-theme="ocean"] .page-content,
+[data-theme="ocean"] .content-body,
+[data-theme="cream"] .page-content,
+[data-theme="cream"] .content-body {
+  background-image: var(--theme-canvas-material);
+}

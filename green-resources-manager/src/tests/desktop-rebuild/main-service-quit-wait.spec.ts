@@ -1,0 +1,812 @@
+// @vitest-environment node
+
+import { describe, expect, it } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { readFileSync } from 'node:fs'
+import * as nodePath from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+
+type StopResult = { ok: true } | { ok: false; code: 'API_SERVER_CLOSE_FAILED' }
+type Deferred<T> = {
+  promise: Promise<T>
+  settled: boolean
+  resolve(value: T): void
+}
+
+type FakeWindow = EventEmitter & {
+  webContents: { send(): never }
+  close(): void
+  isDestroyed(): boolean
+}
+
+type FixtureState = {
+  app: any
+  events: string[]
+  promises: Promise<unknown>[]
+  listenerErrors: unknown[]
+  windows: FakeWindow[]
+  registrations: Record<string, number>
+  requireCounts: Record<string, number>
+  unknownRequires: string[]
+  unknownApis: string[]
+  beforeQuitEvents: Array<{ defaultPrevented: boolean }>
+  willQuitEvents: Array<{ defaultPrevented: boolean }>
+  apiStopCalls: number
+  apiStartCalls: number
+  databaseInitializationCalls: number
+  snapshotRegistrationCalls: number
+  snapshotStopCalls: number
+  readyCallbacksStarted: number
+  readyCallbacksCompleted: number
+  windowCloseCount: number
+  terminationCount: number
+  quitInvocations: number
+  quitDepth: number
+  maxQuitDepth: number
+  recursionGuardTrips: number
+  forbidden: {
+    filesystemCalls: number
+    childProcessCalls: number
+    databaseConstructors: number
+    nativeConstructors: number
+    networkCalls: number
+    timerCalls: number
+    guiCalls: number
+    appExitCalls: number
+    processExitCalls: number
+    processKillCalls: number
+  }
+}
+
+type MainFixture = {
+  state: FixtureState
+  ready: Promise<unknown>
+  apiStop: Deferred<StopResult>
+  snapshotStop: Deferred<StopResult>
+  releaseAll(): void
+  flushMicrotasks(): Promise<void>
+  drainPromises(): Promise<void>
+  dispose(): Promise<void>
+}
+
+const mainPath = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '../../../electron/main.js')
+// The host reads only the complete Main source. Every request made by that source is served
+// from the explicit in-memory map below; no project module is loaded by the host.
+const mainSource = readFileSync(mainPath, 'utf8')
+
+function createDeferred<T>(): Deferred<T> {
+  let resolvePromise!: (value: T | PromiseLike<T>) => void
+  let settled = false
+  const promise = new Promise<T>(resolve => { resolvePromise = resolve })
+  return {
+    promise,
+    get settled() { return settled },
+    resolve(value) {
+      if (settled) return
+      settled = true
+      resolvePromise(value)
+    },
+  }
+}
+
+function cancellableEvent() {
+  return {
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true
+    },
+  }
+}
+
+function createMainFixture(): MainFixture {
+  const apiStop = createDeferred<StopResult>()
+  const snapshotStop = createDeferred<StopResult>()
+  const state: FixtureState = {
+    app: null,
+    events: [],
+    promises: [apiStop.promise, snapshotStop.promise],
+    listenerErrors: [],
+    windows: [],
+    registrations: {},
+    requireCounts: {},
+    unknownRequires: [],
+    unknownApis: [],
+    beforeQuitEvents: [],
+    willQuitEvents: [],
+    apiStopCalls: 0,
+    apiStartCalls: 0,
+    databaseInitializationCalls: 0,
+    snapshotRegistrationCalls: 0,
+    snapshotStopCalls: 0,
+    readyCallbacksStarted: 0,
+    readyCallbacksCompleted: 0,
+    windowCloseCount: 0,
+    terminationCount: 0,
+    quitInvocations: 0,
+    quitDepth: 0,
+    maxQuitDepth: 0,
+    recursionGuardTrips: 0,
+    forbidden: {
+      filesystemCalls: 0,
+      childProcessCalls: 0,
+      databaseConstructors: 0,
+      nativeConstructors: 0,
+      networkCalls: 0,
+      timerCalls: 0,
+      guiCalls: 0,
+      appExitCalls: 0,
+      processExitCalls: 0,
+      processKillCalls: 0,
+    },
+  }
+  const trackPromise = (promise: Promise<unknown>) => {
+    state.promises.push(promise)
+    return promise
+  }
+  const addRegistration = (name: string) => {
+    state.registrations[name] = (state.registrations[name] || 0) + 1
+  }
+  const strictBoundary = <T extends object>(name: string, target: T): T => new Proxy(target, {
+    get(boundary, property, receiver) {
+      if (!Reflect.has(boundary, property)) {
+        state.unknownApis.push(name + '.' + String(property))
+        throw new Error('Unapproved Main API request: ' + name + '.' + String(property))
+      }
+      return Reflect.get(boundary, property, receiver)
+    },
+  })
+  const appEmitter = new EventEmitter()
+  const app: any = appEmitter
+  state.app = app
+  const originalAppOn = appEmitter.on.bind(appEmitter)
+  app.on = (eventName: string | symbol, listener: (...args: any[]) => unknown) => {
+    const observedListener = (...args: any[]) => {
+      const result = listener(...args)
+      if (result && typeof (result as any).then === 'function') {
+        // EventEmitter still returns immediately. This observer records rejection evidence
+        // without awaiting or changing the Electron-style event dispatch.
+        const observed = Promise.resolve(result).then(
+          () => undefined,
+          error => { state.listenerErrors.push(error) },
+        )
+        trackPromise(observed)
+      }
+      return result
+    }
+    return originalAppOn(eventName, observedListener)
+  }
+
+  let readyPromise: Promise<unknown> | null = null
+  app.isPackaged = false
+  app.commandLine = strictBoundary('electron.app.commandLine', { appendSwitch: () => undefined })
+  app.requestSingleInstanceLock = () => true
+  app.whenReady = () => ({
+    then(onFulfilled: () => unknown) {
+      const ready = Promise.resolve().then(() => {
+        state.readyCallbacksStarted += 1
+        return onFulfilled()
+      }).then(value => {
+        state.readyCallbacksCompleted += 1
+        return value
+      })
+      readyPromise = trackPromise(ready)
+      return ready
+    },
+  })
+  app.disableHardwareAcceleration = () => undefined
+  app.getAppPath = () => '/fixture/app'
+  app.getVersion = () => '0.0.0-fixture'
+  app.exit = () => {
+    state.forbidden.appExitCalls += 1
+    throw new Error('Blocked app.exit in the Main VM fixture')
+  }
+  app.relaunch = () => {
+    state.forbidden.appExitCalls += 1
+    throw new Error('Blocked app.relaunch in the Main VM fixture')
+  }
+  app.quit = () => {
+    state.quitInvocations += 1
+    state.quitDepth += 1
+    state.maxQuitDepth = Math.max(state.maxQuitDepth, state.quitDepth)
+    state.events.push('app.quit')
+    try {
+      // This guard makes a recursive-quit regression observable without allowing an
+      // accidental infinite recursion to escape the controlled fixture.
+      if (state.quitInvocations > 12) {
+        state.recursionGuardTrips += 1
+        return
+      }
+
+      const beforeQuit = cancellableEvent()
+      state.beforeQuitEvents.push(beforeQuit)
+      state.events.push('event:before-quit')
+      app.emit('before-quit', beforeQuit)
+      if (beforeQuit.defaultPrevented) {
+        state.events.push('cancelled:before-quit')
+        return
+      }
+
+      for (const window of [...state.windows]) {
+        if (!window.isDestroyed()) window.close()
+      }
+      if (state.windows.some(window => !window.isDestroyed())) {
+        state.events.push('cancelled:window-close')
+        return
+      }
+
+      const willQuit = cancellableEvent()
+      state.willQuitEvents.push(willQuit)
+      state.events.push('event:will-quit')
+      app.emit('will-quit', willQuit)
+      if (willQuit.defaultPrevented) {
+        state.events.push('cancelled:will-quit')
+        return
+      }
+
+      state.terminationCount += 1
+      state.events.push('terminated')
+    } finally {
+      state.quitDepth -= 1
+    }
+  }
+
+  const makeWindow = (): FakeWindow => {
+    const window = new EventEmitter() as FakeWindow
+    let destroyed = false
+    const webContents = new EventEmitter() as any
+    webContents.send = () => {
+      state.forbidden.guiCalls += 1
+      throw new Error('Blocked webContents.send in the Main VM fixture')
+    }
+    window.webContents = strictBoundary('electron.BrowserWindow.webContents', webContents)
+    window.isDestroyed = () => destroyed
+    window.close = () => {
+      if (destroyed) return
+      state.events.push('window:close')
+      const closeEvent = cancellableEvent()
+      window.emit('close', closeEvent)
+      if (closeEvent.defaultPrevented) return
+      destroyed = true
+      state.windowCloseCount += 1
+      state.events.push('window:closed')
+      window.emit('closed')
+    }
+    const strictWindow = strictBoundary('electron.BrowserWindow.instance', window)
+    state.windows.push(strictWindow)
+    return strictWindow
+  }
+
+  class FakeBrowserWindow {
+    static getAllWindows() {
+      return state.windows.filter(window => !window.isDestroyed())
+    }
+  }
+
+  const blockedFs = new Proxy(Object.create(null), {
+    get(_target, property) {
+      state.forbidden.filesystemCalls += 1
+      throw new Error('Blocked fs API in the Main VM fixture: ' + String(property))
+    },
+  })
+  const blockedChildProcess = () => {
+    state.forbidden.childProcessCalls += 1
+    throw new Error('Blocked child_process operation in the Main VM fixture')
+  }
+  const blockedTimer = () => {
+    state.forbidden.timerCalls += 1
+    throw new Error('Blocked timer operation in the Main VM fixture')
+  }
+  const blockedNetwork = () => {
+    state.forbidden.networkCalls += 1
+    throw new Error('Blocked network operation in the Main VM fixture')
+  }
+  const blockedDatabaseConstructor = class {
+    constructor() {
+      state.forbidden.databaseConstructors += 1
+      throw new Error('Blocked better-sqlite3 construction in the Main VM fixture')
+    }
+  }
+  const blockedNativeImage = {
+    createFromPath: () => {
+      state.forbidden.nativeConstructors += 1
+      throw new Error('Blocked nativeImage construction in the Main VM fixture')
+    },
+    createEmpty: () => {
+      state.forbidden.nativeConstructors += 1
+      throw new Error('Blocked nativeImage construction in the Main VM fixture')
+    },
+  }
+
+  const strictApp = strictBoundary('electron.app', app)
+  state.app = strictApp
+  const fakeElectron = {
+    app: strictApp,
+    BrowserWindow: strictBoundary('electron.BrowserWindow', FakeBrowserWindow),
+    dialog: strictBoundary('electron.dialog', {
+      showErrorBox: () => { throw new Error('Unexpected migration error dialog') },
+    }),
+    ipcMain: strictBoundary('electron.ipcMain', {}),
+    shell: strictBoundary('electron.shell', { openExternal: blockedNetwork }),
+    screen: strictBoundary('electron.screen', {}),
+    nativeImage: strictBoundary('electron.nativeImage', blockedNativeImage),
+    protocol: strictBoundary('electron.protocol', {
+      interceptBufferProtocol: () => addRegistration('protocol.interceptBufferProtocol'),
+    }),
+  }
+  const fakeProcessEnvironment = strictBoundary('process.env', {
+    NODE_ENV: 'test',
+    VITEST: '1',
+    GRM_GPU_PROFILE: 'fixture',
+    GRM_FORCE_PRODUCTION: undefined,
+    ELECTRON_DISABLE_GPU: undefined,
+    GRM_DISABLE_GPU: undefined,
+    GRM_ANGLE: undefined,
+  })
+  const fakeProcess = strictBoundary('process', {
+    platform: 'win32',
+    env: fakeProcessEnvironment,
+    versions: strictBoundary('process.versions', { electron: 'fixture-electron', node: 'fixture-node' }),
+    on(eventName: string, listener: (...args: unknown[]) => void) {
+      addRegistration('process.' + eventName)
+      return listener
+    },
+    exit: () => {
+      state.forbidden.processExitCalls += 1
+      throw new Error('Blocked process.exit in the Main VM fixture')
+    },
+    kill: () => {
+      state.forbidden.processKillCalls += 1
+      throw new Error('Blocked process.kill in the Main VM fixture')
+    },
+  })
+
+  const register = (name: string) => (..._args: unknown[]) => addRegistration(name)
+  const sqlite = {
+    initializeDatabase: async () => {
+      state.databaseInitializationCalls += 1
+      return {
+        ok: true,
+        appliedMigrations: [],
+        fromVersion: 0,
+        toVersion: 0,
+      }
+    },
+    getExistingDatabasePathForSnapshot: () => '/fixture/save-data/database.sqlite',
+    getDatabasePath: () => '/fixture/save-data/database.sqlite',
+    getSaveDataDirectory: () => '/fixture/save-data',
+    getSettingsFromSqlite: async () => ({ ok: true, settings: {} }),
+    getAllTablesData: () => [],
+    getPageData: () => ({ ok: true }),
+    saveResourceToTable: () => ({ ok: true }),
+    addResourceToPage: () => ({ ok: true }),
+    savePageResources: () => ({ ok: true }),
+    deleteResourceFromTable: () => ({ ok: true }),
+    migrateOldSqlToJsonFormat: () => ({ ok: true }),
+    migrateAchievementsFromJson: () => ({ ok: true }),
+    migrateSettingsFromJson: () => ({ ok: true }),
+    saveSettingsToSqlite: () => ({ ok: true }),
+    migrateUserFromJson: () => ({ ok: true }),
+    getUserFromSqlite: () => ({ ok: true }),
+    saveUserToSqlite: () => ({ ok: true }),
+  }
+  const mainWindowModule = {
+    createMainWindow: () => {
+      addRegistration('window.createMainWindow')
+      return makeWindow()
+    },
+    getMainWindow: () => state.windows.find(window => !window.isDestroyed()) || null,
+    showAndFocusMainWindow: register('window.showAndFocusMainWindow'),
+    registerIpcHandlers: register('window.registerIpcHandlers'),
+  }
+  const folderWindowModule = {
+    cleanupAll: register('folderWindow.cleanupAll'),
+    configure: register('folderWindow.configure'),
+    updateFolderWindowTitle: register('folderWindow.updateFolderWindowTitle'),
+    closeFolderWindow: register('folderWindow.closeFolderWindow'),
+    registerIpcHandlers: register('folderWindow.registerIpcHandlers'),
+  }
+  const systemTray = {
+    createTray: register('systemTray.createTray'),
+    registerIpcHandlers: register('systemTray.registerIpcHandlers'),
+    displayBalloon: register('systemTray.displayBalloon'),
+    getTray: () => null,
+    destroyTray: register('systemTray.destroyTray'),
+  }
+  const shortcuts = {
+    registerIpcHandlers: register('shortcuts.registerIpcHandlers'),
+    updateShowWindowShortcut: register('shortcuts.updateShowWindowShortcut'),
+    unregisterAllShortcuts: register('shortcuts.unregisterAllShortcuts'),
+  }
+  const moduleValues: Record<string, unknown> = {
+    electron: fakeElectron,
+    'electron-updater': strictBoundary('electron-updater', {
+      autoUpdater: strictBoundary('electron-updater.autoUpdater', {}),
+    }),
+    path: nodePath,
+    child_process: { spawn: blockedChildProcess, spawnSync: blockedChildProcess },
+    fs: blockedFs,
+    './tray/system-tray': systemTray,
+    './window/main-window': mainWindowModule,
+    './window/video-window': { registerIpcHandlers: register('videoWindow.registerIpcHandlers') },
+    './window/pet-window': { registerIpcHandlers: register('petWindow.registerIpcHandlers') },
+    './window/folder-window': folderWindowModule,
+    './menu/app-menu': { createMenu: register('appMenu.createMenu') },
+    './services/game-process': { registerIpcHandlers: register('gameProcess.registerIpcHandlers') },
+    './services/screenshot': { registerIpcHandlers: register('screenshot.registerIpcHandlers') },
+    './services/shortcuts': shortcuts,
+    './services/auto-updater': {
+      initAutoUpdater: register('autoUpdater.initAutoUpdater'),
+      registerIpcHandlers: register('autoUpdater.registerIpcHandlers'),
+    },
+    './api-server': {
+      startHttpServer: () => {
+        state.apiStartCalls += 1
+        addRegistration('apiServer.startHttpServer')
+      },
+      stopHttpServer: () => {
+        state.apiStopCalls += 1
+        state.events.push('apiServer.stopHttpServer')
+        return apiStop.promise
+      },
+    },
+    './ipc/dialog-handlers': { registerIpcHandlers: register('dialogHandlers.registerIpcHandlers') },
+    './ipc/file-handlers': { registerIpcHandlers: register('fileHandlers.registerIpcHandlers') },
+    './ipc/path-handlers': { registerIpcHandlers: register('pathHandlers.registerIpcHandlers') },
+    './ipc/system-handlers': { registerIpcHandlers: register('systemHandlers.registerIpcHandlers') },
+    './ipc/settings-handlers': { registerIpcHandlers: register('settingsHandlers.registerIpcHandlers') },
+    './ipc/database-snapshot-handlers': {
+      registerDatabaseSnapshotHandlers: () => {
+        state.snapshotRegistrationCalls += 1
+        addRegistration('snapshot.registerDatabaseSnapshotHandlers')
+        return {
+          stopAndWait: () => {
+            state.snapshotStopCalls += 1
+            state.events.push('snapshot.stopAndWait')
+            return snapshotStop.promise
+          },
+        }
+      },
+    },
+    './services/database-snapshot-source': {
+      createDatabaseSnapshotSourceFactory: () => {
+        addRegistration('snapshot.createSourceFactory')
+        return () => { throw new Error('Snapshot source factory must not be invoked') }
+      },
+    },
+    'better-sqlite3': blockedDatabaseConstructor,
+    './ipc/media-handlers': { registerIpcHandlers: register('mediaHandlers.registerIpcHandlers') },
+    './ipc/tab-handlers': { registerTabHandlers: register('tabHandlers.registerTabHandlers') },
+    './ipc/round23-native-window-witness': {
+      registerRound23NativeWindowWitnessWhenEnabled: register('nativeWitness.register'),
+    },
+    './ipc/storage-handlers': { registerIpcHandlers: register('storageHandlers.registerIpcHandlers') },
+    './ipc/storage-binding-handlers': { registerIpcHandlers: register('storageBindingHandlers.registerIpcHandlers') },
+    './ipc/import-scanner-handlers': { registerIpcHandlers: register('importScannerHandlers.registerIpcHandlers') },
+    './ipc/resource-folder-handlers': { registerFolderIpcHandlers: register('resourceFolderHandlers.registerFolderIpcHandlers') },
+    './ipc/favorites-handlers': { registerFavoritesIpcHandlers: register('favoritesHandlers.registerFavoritesIpcHandlers') },
+    './ipc/category-handlers': { registerCategoryIpcHandlers: register('categoryHandlers.registerCategoryIpcHandlers') },
+    './ipc/media-group-handlers': { registerMediaGroupIpcHandlers: register('mediaGroupHandlers.registerMediaGroupIpcHandlers') },
+    './ipc/search-handlers': { registerSearchIpcHandlers: register('searchHandlers.registerSearchIpcHandlers') },
+    './ipc/recommendation-handlers': { registerRecommendationIpcHandlers: register('recommendationHandlers.registerRecommendationIpcHandlers') },
+    './database/category-legacy-import': {
+      importLegacySources: () => ({
+        ok: true,
+        report: {
+          units: { imported: 0, partial: 0, skipped: 0, failed: 0, tombstoned: 0 },
+          members: { added: 0, pending: 0 },
+        },
+      }),
+      reconcilePendingMembers: () => ({
+        ok: true,
+        report: { completed: 0, stillPending: 0, purged: 0 },
+      }),
+    },
+    './utils/validate-sender-frame': { configureSenderValidation: register('senderValidation.configure') },
+    './utils/ipc-gate': {
+      secureHandle: (_ipcMain: unknown, channel: string) => addRegistration('ipc.' + channel),
+    },
+    './ipc/category-change-events': {
+      createCategoriesChangedBroadcaster: () => () => undefined,
+    },
+    './ipc/theme-package-handlers': { registerIpcHandlers: register('themePackageHandlers.registerIpcHandlers') },
+    './utils/file-utils': { setDeleteGuardConfig: register('fileUtils.setDeleteGuardConfig') },
+    './utils/path-utils': {},
+    './utils/windows-utils': {},
+    './utils/constants': {},
+    './database/sqlite': sqlite,
+    './database/resource-activity': { initialCleanup: register('resourceActivity.initialCleanup') },
+    './database/scraper-db': {
+      scraperDbImportFromArchive: () => ({ ok: true }),
+      scraperDbGetAll: () => [],
+      scraperDbClear: () => ({ ok: true }),
+      scraperDbSearch: () => [],
+      scraperDbApplyToResource: () => ({ ok: true }),
+      scraperDbReadExternal: () => ({ ok: true }),
+      scraperDbMerge: () => ({ ok: true }),
+    },
+    './smoke/smoke-hooks': {
+      installUncaughtHandler: register('smokeHooks.installUncaughtHandler'),
+      emit: register('smokeHooks.emit'),
+    },
+    'adm-zip': class {
+      constructor() { throw new Error('Archive constructor must not be invoked') }
+    },
+    './database/resource-folder-repository': {},
+    './utils/destructive-path-guard': {
+      buildGuardConfig: () => ({ fixture: true }),
+    },
+    './utils/data-root': {
+      logIfRedirected: register('dataRoot.logIfRedirected'),
+      getSaveDataDir: () => '/fixture/save-data',
+    },
+    os: { tmpdir: () => '/fixture/temp' },
+    './ipc/text-handlers': { registerTextIpcHandlers: register('textHandlers.registerTextIpcHandlers') },
+  }
+  for (const [request, boundary] of Object.entries(moduleValues)) {
+    if (request !== 'fs') moduleValues[request] = strictBoundary('require ' + request, boundary as object)
+  }
+
+  const vmRequire = (request: string) => {
+    state.requireCounts[request] = (state.requireCounts[request] || 0) + 1
+    if (!Object.prototype.hasOwnProperty.call(moduleValues, request)) {
+      state.unknownRequires.push(request)
+      throw new Error('Unapproved Main require request: ' + request)
+    }
+    return moduleValues[request]
+  }
+  const blockedGlobal = (counter: keyof FixtureState['forbidden'], name: string) => () => {
+    state.forbidden[counter] += 1
+    throw new Error('Blocked ' + name + ' in the Main VM fixture')
+  }
+  const context = {
+    require: vmRequire,
+    module: { exports: {} },
+    exports: {},
+    __filename: mainPath,
+    __dirname: nodePath.dirname(mainPath),
+    process: fakeProcess,
+    console: { log: () => undefined, warn: () => undefined, error: () => undefined },
+    Buffer: {
+      alloc: () => {
+        state.forbidden.nativeConstructors += 1
+        throw new Error('Blocked Buffer allocation in the Main VM fixture')
+      },
+    },
+    URL: class {
+      constructor() {
+        state.forbidden.nativeConstructors += 1
+        throw new Error('Blocked URL construction in the Main VM fixture')
+      }
+    },
+    setTimeout: blockedGlobal('timerCalls', 'setTimeout'),
+    setInterval: blockedGlobal('timerCalls', 'setInterval'),
+    setImmediate: blockedGlobal('timerCalls', 'setImmediate'),
+    clearTimeout: blockedGlobal('timerCalls', 'clearTimeout'),
+    clearInterval: blockedGlobal('timerCalls', 'clearInterval'),
+    clearImmediate: blockedGlobal('timerCalls', 'clearImmediate'),
+    fetch: blockedNetwork,
+    WebSocket: class {
+      constructor() {
+        state.forbidden.networkCalls += 1
+        throw new Error('Blocked WebSocket construction in the Main VM fixture')
+      }
+    },
+    XMLHttpRequest: class {
+      constructor() {
+        state.forbidden.networkCalls += 1
+        throw new Error('Blocked XMLHttpRequest construction in the Main VM fixture')
+      }
+    },
+  }
+
+  try {
+    runInNewContext(mainSource, context, { filename: mainPath })
+  } catch (error) {
+    apiStop.resolve({ ok: true })
+    snapshotStop.resolve({ ok: true })
+    app.removeAllListeners()
+    for (const window of state.windows) window.removeAllListeners()
+    throw error
+  }
+
+  if (!readyPromise) {
+    apiStop.resolve({ ok: true })
+    snapshotStop.resolve({ ok: true })
+    app.removeAllListeners()
+    for (const window of state.windows) window.removeAllListeners()
+    throw new Error('The complete Main source did not register app.whenReady().then(...)')
+  }
+
+  const fixture: MainFixture = {
+    state,
+    ready: readyPromise,
+    apiStop,
+    snapshotStop,
+    releaseAll() {
+      apiStop.resolve({ ok: true })
+      snapshotStop.resolve({ ok: true })
+    },
+    async flushMicrotasks() {
+      for (let index = 0; index < 8; index += 1) await Promise.resolve()
+    },
+    async drainPromises() {
+      let drained = 0
+      while (drained < state.promises.length) {
+        const batch = state.promises.slice(drained)
+        drained += batch.length
+        await Promise.allSettled(batch)
+      }
+    },
+    async dispose() {
+      this.releaseAll()
+      await this.drainPromises()
+      app.removeAllListeners()
+      for (const window of state.windows) {
+        window.removeAllListeners()
+        window.webContents && (window.webContents as any).removeAllListeners?.()
+      }
+    },
+  }
+  return fixture
+}
+
+async function expectReadyMain(fixture: MainFixture) {
+  await fixture.ready
+  expect(fixture.state.readyCallbacksStarted).toBe(1)
+  expect(fixture.state.readyCallbacksCompleted).toBe(1)
+  expect(fixture.state.databaseInitializationCalls).toBe(1)
+  expect(fixture.state.snapshotRegistrationCalls).toBe(1)
+  expect(fixture.state.apiStartCalls).toBe(1)
+  expect(fixture.state.registrations['window.createMainWindow']).toBe(1)
+  expect(fixture.state.requireCounts.electron).toBe(1)
+  expect(fixture.state.requireCounts['./window/main-window']).toBe(1)
+  expect(fixture.state.requireCounts['./ipc/database-snapshot-handlers']).toBe(1)
+  expect(fixture.state.requireCounts['./api-server']).toBe(1)
+  expect(fixture.state.unknownRequires).toEqual([])
+  expect(fixture.state.unknownApis).toEqual([])
+}
+
+async function expectBlockedQuit(fixture: MainFixture) {
+  await fixture.flushMicrotasks()
+  expect(fixture.state.terminationCount).toBe(0)
+  expect(fixture.state.windowCloseCount).toBe(0)
+  expect(fixture.state.willQuitEvents).toHaveLength(0)
+  expect(fixture.state.beforeQuitEvents.length).toBeGreaterThan(0)
+  expect(fixture.state.beforeQuitEvents[fixture.state.beforeQuitEvents.length - 1]?.defaultPrevented).toBe(true)
+}
+
+function expectOrdinaryTermination(fixture: MainFixture, expectedQuitInvocations: number) {
+  const events = fixture.state.events
+  const beforeQuitIndex = events.indexOf('event:before-quit')
+  const windowClosedIndex = events.indexOf('window:closed')
+  const willQuitIndex = events.indexOf('event:will-quit')
+  const terminatedIndex = events.indexOf('terminated')
+  // An ordinary explicit app.quit() does not emit window-all-closed.
+  expect(events).not.toContain('event:window-all-closed')
+  expect(fixture.state.terminationCount).toBe(1)
+  expect(fixture.state.windowCloseCount).toBe(1)
+  expect(fixture.state.willQuitEvents).toHaveLength(1)
+  expect(fixture.state.quitInvocations).toBe(expectedQuitInvocations)
+  expect(fixture.state.maxQuitDepth).toBe(1)
+  expect(fixture.state.recursionGuardTrips).toBe(0)
+  expect(beforeQuitIndex).toBeGreaterThanOrEqual(0)
+  expect(windowClosedIndex).toBeGreaterThan(beforeQuitIndex)
+  expect(willQuitIndex).toBeGreaterThan(windowClosedIndex)
+  expect(terminatedIndex).toBeGreaterThan(willQuitIndex)
+}
+
+function expectContainedFixture(fixture: MainFixture) {
+  expect(fixture.state.unknownRequires).toEqual([])
+  expect(fixture.state.unknownApis).toEqual([])
+  expect(fixture.state.forbidden).toEqual({
+    filesystemCalls: 0,
+    childProcessCalls: 0,
+    databaseConstructors: 0,
+    nativeConstructors: 0,
+    networkCalls: 0,
+    timerCalls: 0,
+    guiCalls: 0,
+    appExitCalls: 0,
+    processExitCalls: 0,
+    processKillCalls: 0,
+  })
+  expect(fixture.state.listenerErrors).toEqual([])
+}
+
+describe('Main quits only after both owned services have stopped', () => {
+  it('keeps termination blocked while the API close is pending after snapshot stop settles', async () => {
+    const fixture = createMainFixture()
+    try {
+      await expectReadyMain(fixture)
+      fixture.snapshotStop.resolve({ ok: true })
+
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+
+      fixture.apiStop.resolve({ ok: true })
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 2)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('keeps termination blocked while snapshot stop is pending after the API has stopped', async () => {
+    const fixture = createMainFixture()
+    try {
+      await expectReadyMain(fixture)
+      fixture.apiStop.resolve({ ok: true })
+
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+
+      fixture.snapshotStop.resolve({ ok: true })
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 2)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('coalesces a repeated quit request while both service stops are pending', async () => {
+    const fixture = createMainFixture()
+    try {
+      await expectReadyMain(fixture)
+
+      fixture.state.app.quit()
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+
+      fixture.apiStop.resolve({ ok: true })
+      fixture.snapshotStop.resolve({ ok: true })
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 3)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('does not terminate when API close reports API_SERVER_CLOSE_FAILED', async () => {
+    const fixture = createMainFixture()
+    try {
+      await expectReadyMain(fixture)
+      fixture.snapshotStop.resolve({ ok: true })
+
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+
+      fixture.apiStop.resolve({ ok: false, code: 'API_SERVER_CLOSE_FAILED' })
+      await fixture.drainPromises()
+      expect(fixture.state.terminationCount).toBe(0)
+      expect(fixture.state.windowCloseCount).toBe(0)
+      expect(fixture.state.willQuitEvents).toHaveLength(0)
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+      expect(fixture.state.quitInvocations).toBe(1)
+      expect(fixture.state.forbidden.appExitCalls).toBe(0)
+      expect(fixture.state.forbidden.processExitCalls).toBe(0)
+      expect(fixture.state.forbidden.processKillCalls).toBe(0)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+})

@@ -1,0 +1,333 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parse as parseSfc } from '@vue/compiler-sfc'
+import * as ts from 'typescript'
+import { describe, expect, it } from 'vitest'
+
+const appRoot = process.cwd()
+const projectRoot = resolve(appRoot, '..')
+const readAppFile = (path: string): string => readFileSync(resolve(appRoot, path), 'utf8')
+const readProjectFile = (path: string): string => readFileSync(resolve(projectRoot, path), 'utf8')
+const readAppJson = (path: string): any => JSON.parse(readAppFile(path))
+
+function propertyName(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) return name.text
+  return undefined
+}
+
+function propertyValue(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
+  const property = object.properties.find(candidate =>
+    ts.isPropertyAssignment(candidate) && propertyName(candidate.name) === name,
+  )
+  return property && ts.isPropertyAssignment(property) ? property.initializer : undefined
+}
+
+function requireObject(expression: ts.Expression | undefined, description: string): ts.ObjectLiteralExpression {
+  if (!expression || !ts.isObjectLiteralExpression(expression)) {
+    throw new Error(`Expected ${description} to be an object literal`)
+  }
+  return expression
+}
+
+function parseSource(path: string, source: string, kind: ts.ScriptKind): ts.SourceFile {
+  const absolutePath = resolve(path)
+  const programPath = kind === ts.ScriptKind.TS && /\.vue$/i.test(absolutePath)
+    ? absolutePath.replace(/\.vue$/i, '.ts')
+    : absolutePath
+  const matchesProgramPath = (candidate: string): boolean => {
+    const resolvedCandidate = resolve(candidate)
+    return ts.sys.useCaseSensitiveFileNames
+      ? resolvedCandidate === programPath
+      : resolvedCandidate.toLowerCase() === programPath.toLowerCase()
+  }
+  const options: ts.CompilerOptions = {
+    allowJs: kind === ts.ScriptKind.JS,
+    module: ts.ModuleKind.ESNext,
+    noLib: true,
+    noResolve: true,
+    target: ts.ScriptTarget.Latest,
+  }
+  const host = ts.createCompilerHost(options)
+  host.fileExists = matchesProgramPath
+  host.readFile = candidate => matchesProgramPath(candidate) ? source : undefined
+  host.getSourceFile = (candidate, languageVersion) => {
+    if (!matchesProgramPath(candidate)) return undefined
+    return ts.createSourceFile(candidate, source, languageVersion, true, kind)
+  }
+
+  const program = ts.createProgram([programPath], options, host)
+  const parsed = program.getSourceFile(programPath)
+  if (!parsed) throw new Error(`TypeScript did not load ${programPath}`)
+
+  const diagnostics = program.getSyntacticDiagnostics(parsed)
+  if (diagnostics.length > 0) {
+    throw new Error(`${path} has a syntax diagnostic: ${ts.flattenDiagnosticMessageText(diagnostics[0].messageText, '\n')}`)
+  }
+  return parsed
+}
+
+function containsCall(source: ts.SourceFile, predicate: (call: ts.CallExpression) => boolean): boolean {
+  let found = false
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && predicate(node)) found = true
+    if (!found) ts.forEachChild(node, visit)
+  }
+  visit(source)
+  return found
+}
+
+const manifest = readAppJson('package.json')
+const lock = readAppJson('package-lock.json')
+const retiredHelpPaths = [
+  'vite.config.help.js',
+  'help-index.html',
+  'src/help-standalone.ts',
+  'scripts/post-build-help.js',
+]
+
+describe('project file cleanup build contract', () => {
+  it('keeps package and lock root declarations aligned after removing unused direct dependencies', () => {
+    const lockRoot = lock.packages['']
+
+    expect(lockRoot.dependencies).toEqual(manifest.dependencies)
+    expect(lockRoot.devDependencies).toEqual(manifest.devDependencies)
+    expect(manifest.scripts).not.toHaveProperty('build-help')
+
+    for (const dependency of ['prismjs', 'prism-themes']) {
+      expect(manifest.dependencies).not.toHaveProperty(dependency)
+    }
+    for (const dependency of ['concurrently', 'cross-env', 'wait-on']) {
+      expect(manifest.devDependencies).not.toHaveProperty(dependency)
+    }
+  })
+
+  it('retires the standalone help source chain while keeping recoverable copies', () => {
+    const archiveRoot = resolve(
+      projectRoot,
+      'deepseek-tasks/archive/project-file-optimization-20261002/retired-runtime/green-resources-manager',
+    )
+
+    for (const relativePath of retiredHelpPaths) {
+      expect(existsSync(resolve(appRoot, relativePath)), `${relativePath} should leave the runtime source tree`).toBe(false)
+      expect(existsSync(resolve(archiveRoot, relativePath)), `${relativePath} should remain recoverable`).toBe(true)
+    }
+    expect(readProjectFile('README.md')).not.toContain('./help-site/index.html')
+    expect(readProjectFile('README_EN.md')).not.toContain('./help-site/index.html')
+    expect(readProjectFile('README.md')).toContain('应用内帮助页')
+    expect(readProjectFile('README_EN.md')).toContain('in-app Help page')
+  })
+
+  it('removes only stale package payload entries and preserves active app identity and assets', () => {
+    const build = manifest.build
+    const files = build.files as string[]
+
+    expect(manifest.main).toBe('electron/bootstrap.js')
+    expect(manifest.version).toBe('0.7.5')
+    expect(manifest.author).toBe('sukeyase')
+    expect(build.appId).toBe('com.example.green-resources-manager')
+    expect(build.productName).toBe('GreenResourcesManager')
+    expect(files).not.toContain('public/imgs/**/*')
+    expect(files).not.toContain('public/pdf.worker.min.mjs')
+    expect(files).toEqual(expect.arrayContaining([
+      'dist/**/*',
+      'electron/**/*',
+      'public/app-icon.ico',
+      'public/app-icon.png',
+      'public/app-mark-generic.svg',
+      'public/default-*.png',
+      'public/html/**/*',
+      'node_modules/**/*',
+    ]))
+
+    const businessCard = readAppFile('src/fun-ui/data-display/BusinessCard/FunBusinessCard.vue')
+    const funUi = readAppFile('src/fun-ui/index.ts')
+    expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 正面.png'))).toBe(true)
+    expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 背面.png'))).toBe(true)
+    expect(businessCard).toContain("frontImage: './imgs/名片 - 正面.png'")
+    expect(businessCard).toContain("backImage: './imgs/名片 - 背面.png'")
+    expect(funUi).toContain("import FunBusinessCard from './data-display/BusinessCard/FunBusinessCard.vue'")
+    expect(funUi).toContain("app.component('fun-business-card', FunBusinessCard)")
+
+    expect(build.asarUnpack).toContain('node_modules/7zip-bin/**/*')
+    expect(build.win.icon).toBe('public/app-icon.ico')
+    expect(build.mac.icon).toBe('public/app-icon.png')
+
+    const configsExtraFile = build.extraFiles.find((entry: { from: string }) => entry.from === 'configs')
+    expect(configsExtraFile).toBeDefined()
+    if (!configsExtraFile) throw new Error('The configs extraFiles entry is missing')
+    expect(configsExtraFile.filter).toEqual(expect.arrayContaining(['!**/*.backup', '!**/*.backup.*']))
+  })
+
+  it('parses the live Vite config and keeps the application entries and remaining vendor chunks', () => {
+    const vitePath = resolve(appRoot, 'vite.config.js')
+    const viteSource = readAppFile('vite.config.js')
+    const viteAst = parseSource(vitePath, viteSource, ts.ScriptKind.JS)
+    const exported = viteAst.statements.find(ts.isExportAssignment)
+
+    if (!exported || !ts.isCallExpression(exported.expression)) throw new Error('Vite config must export defineConfig(...)')
+
+    const config = requireObject(exported.expression.arguments[0], 'Vite config')
+    const build = requireObject(propertyValue(config, 'build'), 'Vite build config')
+    const rollup = requireObject(propertyValue(build, 'rollupOptions'), 'Rollup options')
+    const input = requireObject(propertyValue(rollup, 'input'), 'Rollup inputs')
+    const output = requireObject(propertyValue(rollup, 'output'), 'Rollup output')
+    const chunks = requireObject(propertyValue(output, 'manualChunks'), 'manual chunks')
+    const publicDir = propertyValue(config, 'publicDir')
+    const outDir = propertyValue(build, 'outDir')
+
+    expect(publicDir && ts.isStringLiteral(publicDir) ? publicDir.text : undefined).toBe('public')
+    expect(outDir && ts.isStringLiteral(outDir) ? outDir.text : undefined).toBe('dist')
+    expect(input.properties.map(item => ts.isPropertyAssignment(item) ? propertyName(item.name) : undefined).sort()).toEqual([
+      'main',
+      'pet',
+      'video-player',
+    ])
+    expect(chunks.properties.map(item => ts.isPropertyAssignment(item) ? propertyName(item.name) : undefined).sort()).toEqual([
+      'epub-vendor',
+      'pdf-vendor',
+      'ui-vendor',
+      'vue-vendor',
+    ])
+  })
+
+  it('keeps the Vue renderer, guarded Electron bootstrap, main readiness, and installed core dependencies', () => {
+    const rendererPath = resolve(appRoot, 'src/main.ts')
+    const renderer = parseSource(rendererPath, readAppFile('src/main.ts'), ts.ScriptKind.TS)
+    const rendererImports = renderer.statements
+      .filter(ts.isImportDeclaration)
+      .map(statement => ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : '')
+
+    expect(rendererImports).toContain('./App.vue')
+    expect(containsCall(renderer, call =>
+      ts.isIdentifier(call.expression) && call.expression.text === 'createApp' &&
+      call.arguments[0] && ts.isIdentifier(call.arguments[0]) && call.arguments[0].text === 'App',
+    )).toBe(true)
+    expect(containsCall(renderer, call =>
+      ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'mount' &&
+      call.arguments[0] && ts.isStringLiteral(call.arguments[0]) && call.arguments[0].text === '#app',
+    )).toBe(true)
+
+    const bootstrapPath = resolve(appRoot, manifest.main)
+    const bootstrapSource = readAppFile(manifest.main)
+    const bootstrapAst = parseSource(bootstrapPath, bootstrapSource, ts.ScriptKind.JS)
+    expect(containsCall(bootstrapAst, call =>
+      ts.isIdentifier(call.expression) && call.expression.text === 'parseDatabaseRestoreLaunchRequest' &&
+      call.arguments[0] && ts.isPropertyAccessExpression(call.arguments[0]) &&
+      ts.isIdentifier(call.arguments[0].expression) && call.arguments[0].expression.text === 'process' &&
+      call.arguments[0].name.text === 'argv',
+    )).toBe(true)
+
+    const normalBranch = bootstrapAst.statements.find(ts.isIfStatement)
+    if (!normalBranch || !ts.isIfStatement(normalBranch.elseStatement)) {
+      throw new Error('Electron bootstrap must route normal and restore-request launches separately')
+    }
+    const restoreBranch = normalBranch.elseStatement
+    const invalidBranch = restoreBranch.elseStatement
+    if (!invalidBranch) throw new Error('Electron bootstrap must reject invalid launch requests')
+
+    const comparesRequestField = (expression: ts.Expression, field: string, expected: string | boolean): boolean => {
+      if (
+        !ts.isBinaryExpression(expression) ||
+        expression.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        !ts.isPropertyAccessExpression(expression.left) ||
+        !ts.isIdentifier(expression.left.expression) ||
+        expression.left.expression.text !== 'launchRequest' ||
+        expression.left.name.text !== field
+      ) return false
+      if (typeof expected === 'boolean') {
+        return expression.right.kind === (expected ? ts.SyntaxKind.TrueKeyword : ts.SyntaxKind.FalseKeyword)
+      }
+      return ts.isStringLiteral(expression.right) && expression.right.text === expected
+    }
+    const hasRequestGuard = (expression: ts.Expression, mode: string): boolean =>
+      ts.isBinaryExpression(expression) &&
+      expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      comparesRequestField(expression.left, 'ok', true) &&
+      comparesRequestField(expression.right, 'mode', mode)
+    const hasCallIn = (node: ts.Node, predicate: (call: ts.CallExpression) => boolean): boolean => {
+      let found = false
+      const visit = (candidate: ts.Node): void => {
+        if (ts.isCallExpression(candidate) && predicate(candidate)) found = true
+        if (!found) ts.forEachChild(candidate, visit)
+      }
+      visit(node)
+      return found
+    }
+    const isMainRequire = (call: ts.CallExpression): boolean => {
+      const argument = call.arguments[0]
+      return ts.isIdentifier(call.expression) && call.expression.text === 'require' &&
+        argument !== undefined && ts.isStringLiteral(argument) && argument.text === './main'
+    }
+    const appExitWithCode = (code: number) => (call: ts.CallExpression): boolean => {
+      const argument = call.arguments[0]
+      return ts.isPropertyAccessExpression(call.expression) &&
+        ts.isIdentifier(call.expression.expression) && call.expression.expression.text === 'app' &&
+        call.expression.name.text === 'exit' && argument !== undefined &&
+        ts.isNumericLiteral(argument) && argument.text === String(code)
+    }
+
+    expect(hasRequestGuard(normalBranch.expression, 'normal')).toBe(true)
+    expect(hasCallIn(normalBranch.thenStatement, isMainRequire)).toBe(true)
+    expect(hasRequestGuard(restoreBranch.expression, 'restore-request')).toBe(true)
+    expect(hasCallIn(restoreBranch.thenStatement, appExitWithCode(78))).toBe(true)
+    expect(hasCallIn(restoreBranch.thenStatement, isMainRequire)).toBe(false)
+    expect(hasCallIn(invalidBranch, appExitWithCode(64))).toBe(true)
+    expect(hasCallIn(invalidBranch, isMainRequire)).toBe(false)
+
+    const mainRequireCalls: ts.CallExpression[] = []
+    const collectMainRequires = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && isMainRequire(node)) mainRequireCalls.push(node)
+      ts.forEachChild(node, collectMainRequires)
+    }
+    collectMainRequires(bootstrapAst)
+    expect(mainRequireCalls).toHaveLength(1)
+
+    const electronPath = resolve(appRoot, 'electron/main.js')
+    const electronSource = readAppFile('electron/main.js')
+    const electronAst = parseSource(electronPath, electronSource, ts.ScriptKind.JS)
+    expect(containsCall(electronAst, call =>
+      ts.isIdentifier(call.expression) && call.expression.text === 'require' &&
+      call.arguments[0] && ts.isStringLiteral(call.arguments[0]) && call.arguments[0].text === 'electron',
+    )).toBe(true)
+    expect(containsCall(electronAst, call =>
+      ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'whenReady' &&
+      ts.isIdentifier(call.expression.expression) && call.expression.expression.text === 'app',
+    )).toBe(true)
+
+    expect(manifest.dependencies).toEqual(expect.objectContaining({
+      'better-sqlite3': expect.any(String),
+      epubjs: expect.any(String),
+      'pdfjs-dist': expect.any(String),
+      vue: expect.any(String),
+    }))
+    expect(manifest.devDependencies).toEqual(expect.objectContaining({ electron: expect.any(String) }))
+  })
+
+  it('keeps PdfReader on the worker shipped by the matching pdfjs-dist package', () => {
+    const pdfReaderPath = resolve(appRoot, 'src/components/PdfReader.vue')
+    const pdfReader = parseSfc(readAppFile('src/components/PdfReader.vue'), { filename: pdfReaderPath })
+
+    expect(pdfReader.errors).toEqual([])
+    expect(pdfReader.descriptor.script?.lang).toBe('ts')
+    const script = pdfReader.descriptor.script?.content ?? ''
+    const scriptAst = parseSource(pdfReaderPath, script, ts.ScriptKind.TS)
+    const workerImport = scriptAst.statements.find(statement =>
+      ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === 'pdfjs-dist/build/pdf.worker.min.mjs?url',
+    )
+
+    let configuresImportedWorker = false
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        node.left.getText(scriptAst) === 'pdfjsLib.GlobalWorkerOptions.workerSrc' &&
+        node.right.getText(scriptAst) === 'pdfWorkerUrl'
+      ) configuresImportedWorker = true
+      if (!configuresImportedWorker) ts.forEachChild(node, visit)
+    }
+    visit(scriptAst)
+
+    expect(workerImport).toBeDefined()
+    expect(configuresImportedWorker).toBe(true)
+  })
+})

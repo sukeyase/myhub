@@ -1,0 +1,323 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { Game } from '../configs/resources/game'
+import { __resetThemeAssetsForTest } from '../composables/themeAssets/useThemeAssets'
+import ResourcesEditDialog from '../components/ResourcesEditDialog.vue'
+
+const appearanceBoundary = vi.hoisted(() => {
+  const listeners = new Set<(detail: Record<string, unknown>) => void>()
+  const unsubscribeCalls: Array<ReturnType<typeof vi.fn>> = []
+  const getAppearance = vi.fn((): { themeId?: unknown } => ({ themeId: 'a' }))
+  const onAppearanceChanged = vi.fn((callback: (detail: Record<string, unknown>) => void) => {
+    listeners.add(callback)
+    const unsubscribe = vi.fn(() => listeners.delete(callback))
+    unsubscribeCalls.push(unsubscribe)
+    return unsubscribe
+  })
+
+  return {
+    handlers: listeners,
+    unsubscribeCalls,
+    manager: { getAppearance, onAppearanceChanged },
+  }
+})
+
+const persistence = vi.hoisted(() => ({
+  loadSettings: vi.fn(async () => ({ screenshotsPath: '' })),
+  saveSettings: vi.fn(async () => true),
+  saveThumbnail: vi.fn(async () => '/mock/saved-thumbnail.jpg'),
+  deleteThumbnail: vi.fn(async () => true),
+}))
+
+vi.mock('../composables/useAppearance', () => ({
+  __esModule: true,
+  default: appearanceBoundary.manager,
+  useAppearance: () => appearanceBoundary.manager,
+}))
+
+vi.mock('../utils/SaveManager.ts', () => ({
+  default: {
+    ...persistence,
+    dataDirectory: '/mock/data',
+    thumbnailDirectories: { videos: '/mock/videos' },
+  },
+}))
+
+vi.mock('../utils/NotificationService.ts', () => ({
+  default: { native: vi.fn(), toast: vi.fn() },
+}))
+
+vi.mock('../utils/AlertService.ts', () => ({
+  default: { warning: vi.fn(), error: vi.fn() },
+}))
+
+vi.mock('../utils/GameEngineDetector.ts', () => ({
+  detectGameEngine: vi.fn(async () => null),
+}))
+
+interface DialogHarness {
+  wrapper: VueWrapper
+  applicationContent: HTMLElement
+  onCloseCollector: ReturnType<typeof vi.fn>
+  onConfirmCollector: ReturnType<typeof vi.fn>
+}
+
+const mountedWrappers = new Set<VueWrapper>()
+const applicationHosts: HTMLElement[] = []
+const ownedOverlayNodes = new Set<HTMLElement>()
+
+function resetAppearanceBoundary(): void {
+  appearanceBoundary.handlers.clear()
+  appearanceBoundary.unsubscribeCalls.length = 0
+  appearanceBoundary.manager.getAppearance.mockReset()
+  appearanceBoundary.manager.getAppearance.mockReturnValue({ themeId: 'a' })
+  appearanceBoundary.manager.onAppearanceChanged.mockReset()
+  appearanceBoundary.manager.onAppearanceChanged.mockImplementation((callback) => {
+    appearanceBoundary.handlers.add(callback)
+    const unsubscribe = vi.fn(() => appearanceBoundary.handlers.delete(callback))
+    appearanceBoundary.unsubscribeCalls.push(unsubscribe)
+    return unsubscribe
+  })
+}
+
+function rememberVisibleOverlay(): HTMLElement | null {
+  const overlay = document.body.querySelector<HTMLElement>('.modal-overlay')
+  if (overlay) ownedOverlayNodes.add(overlay)
+  return overlay
+}
+
+function requiredDialogNode(selector: string): HTMLElement {
+  const node = document.body.querySelector<HTMLElement>(selector)
+  if (!node) throw new Error(`Expected the real ResourcesEditDialog node ${selector}`)
+  return node
+}
+
+function mountDialog(visible = true): DialogHarness {
+  const applicationContent = document.createElement('div')
+  applicationContent.className = 'application-content resource-edit-dialog-test-host'
+  document.body.append(applicationContent)
+  applicationHosts.push(applicationContent)
+
+  const onCloseCollector = vi.fn()
+  const onConfirmCollector = vi.fn()
+  const wrapper = mount(ResourcesEditDialog, {
+    attachTo: applicationContent,
+    props: {
+      visible,
+      mode: 'add',
+      resourceClass: Game,
+      isElectronEnvironment: false,
+      onClose: onCloseCollector,
+      onConfirm: onConfirmCollector,
+    },
+    global: {
+      mocks: { $t: (key: string) => key },
+      stubs: {
+        AppIcon: true,
+        ResourceMetadataForm: { template: '<div data-testid="resource-metadata-form-stub" />' },
+        TagSelectionPanel: { template: '<aside data-testid="tag-selection-panel-stub" />' },
+      },
+    },
+  })
+  mountedWrappers.add(wrapper)
+  rememberVisibleOverlay()
+  return { wrapper, applicationContent, onCloseCollector, onConfirmCollector }
+}
+
+function unmountDialog(wrapper: VueWrapper): void {
+  wrapper.unmount()
+  mountedWrappers.delete(wrapper)
+}
+
+function expectNoPersistentConfirmationOrWrites(harness: DialogHarness): void {
+  expect(harness.onConfirmCollector).not.toHaveBeenCalled()
+  expect(persistence.saveSettings).not.toHaveBeenCalled()
+  expect(persistence.saveThumbnail).not.toHaveBeenCalled()
+  expect(persistence.deleteThumbnail).not.toHaveBeenCalled()
+}
+
+function expectNoConfirmationOrPersistence(harness: DialogHarness): void {
+  expect(harness.wrapper.emitted('confirm')).toBeUndefined()
+  expectNoPersistentConfirmationOrWrites(harness)
+}
+
+function expectNoClose(harness: DialogHarness): void {
+  expect(harness.onCloseCollector).not.toHaveBeenCalled()
+  expect(harness.wrapper.emitted('close')).toBeUndefined()
+}
+
+function expectCloseCount(harness: DialogHarness, count: number): void {
+  expect(harness.onCloseCollector).toHaveBeenCalledTimes(count)
+  expect(harness.wrapper.emitted('close')).toHaveLength(count)
+}
+
+async function dispatchMouse(selector: string, type: 'click' | 'mousedown'): Promise<void> {
+  requiredDialogNode(selector).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }))
+  await nextTick()
+}
+
+async function dispatchEscape(target: EventTarget): Promise<void> {
+  target.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Escape',
+    bubbles: true,
+    cancelable: true,
+  }))
+  await nextTick()
+}
+
+beforeEach(() => {
+  resetAppearanceBoundary()
+  persistence.loadSettings.mockClear()
+  persistence.saveSettings.mockClear()
+  persistence.saveThumbnail.mockClear()
+  persistence.deleteThumbnail.mockClear()
+  __resetThemeAssetsForTest()
+})
+
+afterEach(() => {
+  for (const wrapper of mountedWrappers) wrapper.unmount()
+  mountedWrappers.clear()
+  for (const overlay of ownedOverlayNodes) overlay.remove()
+  ownedOverlayNodes.clear()
+  for (const host of applicationHosts.splice(0)) host.remove()
+
+  const remainingAppearanceListeners = appearanceBoundary.handlers.size
+  appearanceBoundary.handlers.clear()
+  __resetThemeAssetsForTest()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+
+  expect(remainingAppearanceListeners).toBe(0)
+})
+
+describe('ResourcesEditDialog 上层浮层与受控取消契约', () => {
+  it('真实 overlay 脱离 application-content，并保留 modal 与 Tag 面板兄弟关系', () => {
+    const harness = mountDialog()
+    const overlay = rememberVisibleOverlay()
+
+    expect(overlay).not.toBeNull()
+    expect(document.body.contains(overlay)).toBe(true)
+    expect(harness.applicationContent.contains(overlay)).toBe(false)
+
+    const modalWrapper = requiredDialogNode('.modal-wrapper')
+    const modalContent = modalWrapper.querySelector('.modal-content')
+    const tagPanel = modalWrapper.querySelector('[data-testid="tag-selection-panel-stub"]')
+    expect(modalContent).not.toBeNull()
+    expect(tagPanel).not.toBeNull()
+    expect(modalContent?.parentElement).toBe(modalWrapper)
+    expect(tagPanel?.parentElement).toBe(modalWrapper)
+    expect(modalContent?.nextElementSibling).toBe(tagPanel)
+    expectNoConfirmationOrPersistence(harness)
+  })
+
+  it('modal 内部冒泡到 document 的 Escape 只触发一次 close，不确认资源', async () => {
+    const harness = mountDialog()
+    const modalContent = requiredDialogNode('.modal-content')
+
+    await dispatchEscape(modalContent)
+    await flushPromises()
+
+    expectCloseCount(harness, 1)
+    expectNoConfirmationOrPersistence(harness)
+  })
+
+  it.each([
+    { label: '标题栏关闭按钮', selector: '.btn-close' },
+    { label: '取消按钮', selector: '.btn-cancel' },
+  ])('$label 通过真实按钮只触发 close', async ({ selector }) => {
+    const harness = mountDialog()
+
+    await dispatchMouse(selector, 'click')
+    await flushPromises()
+
+    expectCloseCount(harness, 1)
+    expectNoConfirmationOrPersistence(harness)
+  })
+
+  it('只有 overlay 外侧 mousedown 取消；内部 mousedown 保持打开', async () => {
+    const harness = mountDialog()
+
+    await dispatchMouse('.modal-content', 'mousedown')
+    expectNoClose(harness)
+    expect(rememberVisibleOverlay()).not.toBeNull()
+
+    await dispatchMouse('.modal-overlay', 'mousedown')
+    await flushPromises()
+
+    expectCloseCount(harness, 1)
+    expectNoConfirmationOrPersistence(harness)
+  })
+
+  it('visible 周期控制 Escape 监听；false→true→false→true 不累积，卸载后清理 DOM 与监听', async () => {
+    // vi.spyOn 默认 call-through；不安装 mockImplementation，document 仍分发真实事件。
+    const addEventListener = vi.spyOn(document, 'addEventListener')
+    const removeEventListener = vi.spyOn(document, 'removeEventListener')
+    const keydownAdds = () => addEventListener.mock.calls.filter(([type]) => type === 'keydown')
+    const keydownRemoves = () => removeEventListener.mock.calls.filter(([type]) => type === 'keydown')
+
+    const initiallyVisible = mountDialog(true)
+    const initialOverlay = rememberVisibleOverlay()
+    const initialRegistration = keydownAdds()[0]
+    expect(keydownAdds()).toHaveLength(1)
+    expect(initialRegistration).toBeDefined()
+    await dispatchEscape(document)
+    expectCloseCount(initiallyVisible, 1)
+
+    unmountDialog(initiallyVisible.wrapper)
+    expect(document.body.contains(initialOverlay)).toBe(false)
+    expect(keydownRemoves()).toHaveLength(1)
+    expect(keydownRemoves()[0]).toEqual(initialRegistration)
+    await dispatchEscape(document)
+    expect(initiallyVisible.onCloseCollector).toHaveBeenCalledTimes(1)
+    expectNoPersistentConfirmationOrWrites(initiallyVisible)
+
+    addEventListener.mockClear()
+    removeEventListener.mockClear()
+    const harness = mountDialog(false)
+
+    expect(keydownAdds()).toHaveLength(0)
+    await dispatchEscape(document)
+    expectNoClose(harness)
+    expectNoConfirmationOrPersistence(harness)
+
+    await harness.wrapper.setProps({ visible: true })
+    await flushPromises()
+    const firstOverlay = rememberVisibleOverlay()
+    expect(firstOverlay).not.toBeNull()
+    const firstRegistration = keydownAdds()[0]
+    expect(keydownAdds()).toHaveLength(1)
+    expect(firstRegistration).toBeDefined()
+    await dispatchEscape(document)
+    expectCloseCount(harness, 1)
+
+    await harness.wrapper.setProps({ visible: false })
+    await flushPromises()
+    expect(document.body.querySelector('.modal-overlay')).toBeNull()
+    expect(keydownRemoves()).toHaveLength(1)
+    expect(keydownRemoves()[0]).toEqual(firstRegistration)
+    await dispatchEscape(document)
+    expectCloseCount(harness, 1)
+
+    await harness.wrapper.setProps({ visible: true })
+    await flushPromises()
+    const secondOverlay = rememberVisibleOverlay()
+    expect(secondOverlay).not.toBeNull()
+    const secondRegistration = keydownAdds()[1]
+    expect(keydownAdds()).toHaveLength(2)
+    expect(secondRegistration).toEqual(firstRegistration)
+    await dispatchEscape(document)
+    expectCloseCount(harness, 2)
+    expectNoConfirmationOrPersistence(harness)
+
+    unmountDialog(harness.wrapper)
+    expect(document.body.contains(secondOverlay)).toBe(false)
+    expect(keydownRemoves()).toHaveLength(2)
+    expect(keydownRemoves()[1]).toEqual(secondRegistration)
+    await dispatchEscape(document)
+    await flushPromises()
+
+    expect(harness.onCloseCollector).toHaveBeenCalledTimes(2)
+    expectNoPersistentConfirmationOrWrites(harness)
+  })
+})

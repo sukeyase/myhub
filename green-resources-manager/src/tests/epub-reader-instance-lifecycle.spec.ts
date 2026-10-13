@@ -1,0 +1,254 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import ePub from 'epubjs'
+import EbookReader from '../components/epub-reader-v2/EbookReader.vue'
+
+vi.mock('epubjs', () => ({ default: vi.fn() }))
+
+function deferred<T>() {
+  let settleResolve!: (value: T | PromiseLike<T>) => void
+  let settleReject!: (reason?: unknown) => void
+  let settled = false
+  const promise = new Promise<T>((resolve, reject) => {
+    settleResolve = resolve
+    settleReject = reject
+  })
+  const resolve = (value: T) => {
+    if (settled) return
+    settled = true
+    settleResolve(value)
+  }
+  const reject = (reason?: unknown) => {
+    if (settled) return
+    settled = true
+    settleReject(reason)
+  }
+  deferredCleanup.push(() => {
+    if (!settled) resolve(undefined as T)
+  })
+  return { promise, resolve, reject }
+}
+
+const deferredCleanup: Array<() => void> = []
+const mountedRoots = new Set<{ unmount: () => void }>()
+const attachedHosts = new Set<HTMLElement>()
+
+function createAttachedHost(): HTMLElement {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  attachedHosts.add(host)
+  return host
+}
+
+function trackMount<T extends { unmount: () => void }>(wrapper: T): T {
+  mountedRoots.add(wrapper)
+  return wrapper
+}
+
+function unmountTracked<T extends { unmount: () => void }>(wrapper: T): void {
+  wrapper.unmount()
+  mountedRoots.delete(wrapper)
+}
+
+function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
+  let currentCfi = 'initial'
+  const navigation = { toc: [{ label: 'Chapter 1', href: 'chapter-1.xhtml' }] }
+  const locations = {
+    generate: vi.fn(async () => []),
+    percentageFromCfi: vi.fn((cfi: string) => {
+      if (cfi === 'next') return 0.65
+      if (cfi === 'previous') return 0.25
+      return 0.1
+    }),
+    cfiFromPercentage: vi.fn(() => 'generated-cfi'),
+  }
+  const themes = {
+    register: vi.fn(),
+    select: vi.fn(),
+    fontSize: vi.fn(),
+    override: vi.fn(),
+  }
+  const rendition = {
+    display: vi.fn(async () => undefined),
+    next: vi.fn(async () => { currentCfi = 'next' }),
+    prev: vi.fn(async () => { currentCfi = 'previous' }),
+    currentLocation: vi.fn(() => ({ start: { cfi: currentCfi } })),
+    themes,
+    destroy: vi.fn(),
+  }
+  const resolvedTargets: Array<Element | null> = []
+  const book: {
+    ready: Promise<unknown>
+    navigation: typeof navigation
+    locations: typeof locations
+    rendition: typeof rendition | undefined
+    renderTo: ReturnType<typeof vi.fn<(target: string | Element) => typeof rendition>>
+    destroy: ReturnType<typeof vi.fn<() => void>>
+  } = {
+    ready,
+    navigation,
+    locations,
+    rendition: undefined,
+    renderTo: vi.fn((target: string | Element) => {
+      // Match epubjs's public target forms: resolve string IDs through the real DOM,
+      // and preserve an Element target as the exact object supplied by the component.
+      const resolved = typeof target === 'string' ? document.getElementById(target) : target
+      resolvedTargets.push(resolved)
+      book.rendition = rendition
+      return rendition
+    }),
+    destroy: vi.fn(() => {
+      const ownedRendition = book.rendition
+      if (!ownedRendition) return
+      ownedRendition.destroy()
+      book.rendition = undefined
+    }),
+  }
+  return { book, rendition, resolvedTargets }
+}
+
+type EpubInstance = ReturnType<typeof makeEpubInstance>
+
+function installEpubFactory(factory: () => EpubInstance = () => makeEpubInstance()): EpubInstance[] {
+  const instances: EpubInstance[] = []
+  vi.mocked(ePub).mockImplementation(function () {
+    const instance = factory()
+    instances.push(instance)
+    return instance.book as never
+  })
+  return instances
+}
+
+function mountReader(filePath = 'C:/fixtures/book.epub') {
+  return trackMount(mount(EbookReader, {
+    props: { filePath },
+    global: { stubs: { MenuBar: true, AppIcon: true } },
+    attachTo: createAttachedHost(),
+  }))
+}
+
+afterEach(async () => {
+  for (const root of [...mountedRoots].reverse()) root.unmount()
+  mountedRoots.clear()
+  for (const release of deferredCleanup.splice(0)) release()
+  await flushPromises()
+  await nextTick()
+  await flushPromises()
+  for (const host of attachedHosts) host.remove()
+  attachedHosts.clear()
+  vi.mocked(ePub).mockReset()
+  vi.restoreAllMocks()
+})
+
+describe('EbookReader instance lifecycle', () => {
+  it('does not initialize epubjs when unmounted before the mounted nextTick continuation', async () => {
+    const instances = installEpubFactory()
+    const wrapper = mountReader()
+
+    unmountTracked(wrapper)
+    await nextTick()
+    await flushPromises()
+    await nextTick()
+
+    expect(vi.mocked(ePub)).not.toHaveBeenCalled()
+    expect(instances).toHaveLength(0)
+    expect(instances.flatMap((instance) => instance.book.renderTo.mock.calls)).toHaveLength(0)
+  })
+
+  it('destroys its book and rendition once and does not generate locations after late ready', async () => {
+    const ready = deferred<unknown>()
+    const instance = makeEpubInstance(ready.promise)
+    const instances = installEpubFactory(() => instance)
+    const wrapper = mountReader()
+
+    await flushPromises()
+    expect(instances).toHaveLength(1)
+    expect(instance.book.renderTo).toHaveBeenCalledTimes(1)
+
+    unmountTracked(wrapper)
+    expect(instance.rendition.destroy).toHaveBeenCalledTimes(1)
+    expect(instance.book.destroy).toHaveBeenCalledTimes(1)
+
+    ready.resolve(undefined)
+    await flushPromises()
+
+    expect(instance.book.locations.generate).not.toHaveBeenCalled()
+    expect(wrapper.emitted('navigation-updated') ?? []).toHaveLength(0)
+    expect(wrapper.emitted('rendition-ready') ?? []).toHaveLength(0)
+    expect(instance.rendition.destroy).toHaveBeenCalledTimes(1)
+    expect(instance.book.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolves each render target to its own container and keeps the other instance alive', async () => {
+    const instances = installEpubFactory()
+    const firstVisible = ref(true)
+    const Host = defineComponent({
+      setup() {
+        return () => h('div', [
+          firstVisible.value ? h(EbookReader, { key: 'first', filePath: 'first.epub' }) : null,
+          h(EbookReader, { key: 'second', filePath: 'second.epub' }),
+        ])
+      },
+    })
+    const wrapper = trackMount(mount(Host, {
+      global: { stubs: { MenuBar: true, AppIcon: true } },
+      attachTo: createAttachedHost(),
+    }))
+
+    await flushPromises()
+
+    const readers = wrapper.findAllComponents(EbookReader)
+    expect(readers).toHaveLength(2)
+    expect(instances).toHaveLength(2)
+    const ownContainers = readers.map((reader) => reader.get('#read').element)
+    expect(ownContainers[0]).not.toBe(ownContainers[1])
+    expect(instances[0].resolvedTargets[0]).toBe(ownContainers[0])
+    expect(instances[1].resolvedTargets[0]).toBe(ownContainers[1])
+    expect(instances.every((instance) => instance.book.renderTo.mock.calls.length === 1)).toBe(true)
+
+    firstVisible.value = false
+    await nextTick()
+
+    expect(instances[0].rendition.destroy).toHaveBeenCalledTimes(1)
+    expect(instances[0].book.destroy).toHaveBeenCalledTimes(1)
+    expect(instances[1].rendition.destroy).not.toHaveBeenCalled()
+    expect(instances[1].book.destroy).not.toHaveBeenCalled()
+  })
+
+  it('keeps the ready, navigation, footer progress, next, and previous public contracts', async () => {
+    const instance = makeEpubInstance()
+    installEpubFactory(() => instance)
+    const wrapper = mountReader()
+
+    await flushPromises()
+
+    expect(instance.book.locations.generate).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('navigation-updated')).toEqual([
+      [instance.book.navigation],
+      [instance.book.navigation],
+    ])
+    expect(wrapper.emitted('rendition-ready')).toEqual([[instance.rendition]])
+    expect(wrapper.find('.reader-footer').exists()).toBe(true)
+    expect((wrapper.get('.progress').element as HTMLInputElement).disabled).toBe(false)
+    expect((wrapper.get('.btn-prev').element as HTMLButtonElement).disabled).toBe(true)
+    expect((wrapper.get('.btn-next').element as HTMLButtonElement).disabled).toBe(false)
+
+    await wrapper.get('.btn-next').trigger('click')
+    await flushPromises()
+
+    expect(instance.rendition.next).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.page-info').text()).toBe('65%')
+    expect((wrapper.get('.progress').element as HTMLInputElement).value).toBe('65')
+    expect((wrapper.get('.btn-prev').element as HTMLButtonElement).disabled).toBe(false)
+
+    await wrapper.get('.btn-prev').trigger('click')
+    await flushPromises()
+
+    expect(instance.rendition.prev).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.page-info').text()).toBe('25%')
+    expect((wrapper.get('.progress').element as HTMLInputElement).value).toBe('25')
+    expect(wrapper.emitted('navigation-updated')).toHaveLength(2)
+    expect(wrapper.emitted('rendition-ready')).toHaveLength(1)
+  })
+})

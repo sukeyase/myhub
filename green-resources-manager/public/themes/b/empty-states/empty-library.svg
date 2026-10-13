@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="多类型资源格：图片、视频、音频与游戏资源并列">
+<rect x="16" y="16" width="208" height="208" rx="38" fill="#fbf6e9"/><path d="M185 47l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#c4ae8c" opacity=".62"/>
+<rect x="57" y="57" width="59" height="59" rx="15" fill="#f3ead7"/><rect x="124" y="57" width="59" height="59" rx="15" fill="#ece5f0"/><rect x="57" y="124" width="59" height="59" rx="15" fill="#f1e2d9"/><rect x="124" y="124" width="59" height="59" rx="15" fill="#e4ebdf"/>
+<rect x="70" y="70" width="33" height="31" rx="5" fill="none" stroke="#89947b" stroke-width="3"/><circle cx="95" cy="78" r="3.5" fill="#c39e65"/><path d="M73 97l9-10 7 7 7-9 6 12z" fill="#8fa181"/>
+<rect x="137" y="70" width="33" height="31" rx="6" fill="none" stroke="#8f829f" stroke-width="3"/><path d="M149 76l13 9.5-13 9.5z" fill="#8f829f"/><path d="M72 153v-6m8 11v-16m8 20v-24m8 18v-12m8 9v-6" fill="none" stroke="#b47e6d" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M137 151c0-5 3-8 8-8h16c5 0 8 3 8 8 0 5-3 7-6 5l-5-4h-10l-5 4c-3 2-6 0-6-5z" fill="none" stroke="#718267" stroke-width="3" stroke-linejoin="round"/><path d="M145 151h7m-3.5-3.5v7" fill="none" stroke="#718267" stroke-width="2.5" stroke-linecap="round"/><circle cx="162" cy="149" r="1.8" fill="#718267"/><circle cx="166" cy="153" r="1.8" fill="#718267"/>
+</svg>

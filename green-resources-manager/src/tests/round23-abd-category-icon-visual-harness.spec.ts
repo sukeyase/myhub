@@ -1,0 +1,1398 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { runInNewContext } from 'node:vm'
+import * as ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+import { resolveRuntimeThemeIcon } from '../utils/themeRuntime'
+
+const require = createRequire(import.meta.url)
+const runner = require('../../scripts/round23-abd-category-icon-visual.cjs') as any
+
+function fakeStat(options: { directory?: boolean; file?: boolean; link?: boolean; attributes?: number } = {}) {
+  return {
+    isDirectory: () => options.directory === true,
+    isFile: () => options.file === true,
+    isSymbolicLink: () => options.link === true,
+    attributes: options.attributes ?? 0,
+  }
+}
+
+// This virtual dependency contract never reads or qualifies the installed Node/Electron runtime.
+function controlledRuntimeAnchors() {
+  const root = resolve(tmpdir(), 'grm-abd-runtime-contract-only')
+  const anchors = runner.SOURCE_RUNTIME_ANCHORS.map((anchor: { file: string }) => ({
+    file: anchor.file, bytes: 3,
+    sha256: 'BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD',
+  })) as Array<{ file: string; bytes: number; sha256: string }>
+  const nodes = new Map<string, ReturnType<typeof fakeStat>>()
+  const contents = new Map<string, Buffer>()
+  const reads: string[] = []
+  function addDirectories(value: string) {
+    for (let current = value; ; current = dirname(current)) {
+      nodes.set(runner.pathKey(current), fakeStat({ directory: true }))
+      if (dirname(current) === current) break
+    }
+  }
+  addDirectories(root)
+  for (const anchor of anchors) {
+    const filePath = join(root, anchor.file)
+    addDirectories(dirname(filePath))
+    nodes.set(runner.pathKey(filePath), fakeStat({ file: true }))
+    contents.set(runner.pathKey(filePath), Buffer.from('abc'))
+  }
+  const fsApi = {
+    realpathSync(value: string) {
+      if (runner.pathKey(value) !== runner.pathKey(root)) throw new Error('unexpected virtual realpath')
+      return root
+    },
+    lstatSync(value: string) {
+      const node = nodes.get(runner.pathKey(value))
+      if (node) return node
+      const error = new Error('missing virtual path') as NodeJS.ErrnoException
+      error.code = 'ENOENT'
+      throw error
+    },
+    readFileSync(value: string) {
+      const content = contents.get(runner.pathKey(value))
+      if (!content) throw new Error('unexpected virtual read')
+      reads.push(value)
+      return Buffer.from(content)
+    },
+  }
+  return { root, anchors, nodes, contents, reads, fsApi }
+}
+
+function fakeSessionFs(sessionRoot: string, options: { workspace?: ReturnType<typeof fakeStat>; target?: ReturnType<typeof fakeStat> | null } = {}) {
+  const workspaceKey = runner.pathKey(runner.WORKSPACES_ROOT)
+  const targetKey = runner.pathKey(sessionRoot)
+  return {
+    lstatSync: (value: string) => {
+      const key = runner.pathKey(value)
+      if (key === targetKey) {
+        if (options.target === null || options.target === undefined) {
+          const error = new Error('missing') as NodeJS.ErrnoException
+          error.code = 'ENOENT'
+          throw error
+        }
+        return options.target
+      }
+      if (key === workspaceKey && options.workspace) return options.workspace
+      return fakeStat({ directory: true })
+    },
+  }
+}
+
+function rect(x: number, y: number, width: number, height: number) {
+  return { x, y, width, height, top: y, right: x + width, bottom: y + height, left: x }
+}
+
+function resolveAtProductionOrigin(theme: 'a' | 'b' | 'd', key: string, size: number) {
+  const existingBase = document.head.querySelector('base[href]')
+  const originalHref = existingBase?.getAttribute('href')
+  const base = existingBase ?? document.createElement('base')
+  if (!existingBase) document.head.prepend(base)
+  base.setAttribute('href', runner.APP_URL)
+  try {
+    return resolveRuntimeThemeIcon(theme, key, size)
+  } finally {
+    if (existingBase) {
+      if (originalHref === null) existingBase.removeAttribute('href')
+      else existingBase.setAttribute('href', originalHref as string)
+    } else {
+      base.remove()
+    }
+  }
+}
+
+function measurementFor(theme: 'a' | 'b' | 'd', key: string, size: number, route = '#/') {
+  const resolved = resolveAtProductionOrigin(theme, key, size)
+  const resolvedSize = resolved.logicalSize
+  const variant = resolved.variant
+  const box = rect(20, 80, resolvedSize, resolvedSize)
+  return {
+    routeHash: route,
+    requestedLogicalSize: size,
+    resolvedLogicalSize: resolvedSize,
+    theme: { themeId: theme, dataTheme: theme, dataThemePack: theme },
+    resolver: resolved,
+    consumer: { name: 'real-category-navigation', selector: runner.HOME_CATEGORY_SELECTOR, ariaLabel: '资源类别', rect: rect(10, 70, 160, 42), boxShadow: 'none' },
+    image: {
+      srcAttribute: resolved.url,
+      currentSrc: resolved.url,
+      complete: true,
+      naturalWidth: 24,
+      naturalHeight: 24,
+      rect: box,
+      computed: { width: `${resolvedSize}px`, height: `${resolvedSize}px`, objectFit: 'contain', opacity: '1', filter: 'none', boxShadow: 'none' },
+      viewBox: '0 0 24 24',
+      loaded: true,
+    },
+    host: {
+      dataThemePack: theme,
+      dataLogicalSize: String(resolvedSize),
+      dataIconVariant: variant,
+      rect: box,
+      computed: { width: `${resolvedSize}px`, height: `${resolvedSize}px`, objectFit: 'fill', opacity: '1', filter: 'none', boxShadow: 'none' },
+    },
+    container: { rect: rect(16, 76, Math.max(28, resolvedSize + 8), Math.max(28, resolvedSize + 8)), computed: { width: `${Math.max(28, resolvedSize + 8)}px`, height: `${Math.max(28, resolvedSize + 8)}px`, objectFit: 'fill', opacity: '1', filter: 'none', boxShadow: 'none' } },
+    accessibility: { alt: '', ariaHidden: 'true', role: null, ariaLabel: '资源类别', decorative: true },
+    viewport: { innerWidth: 1280, innerHeight: 900, devicePixelRatio: 1 },
+    inViewport: true,
+  }
+}
+
+function browserPageEnvironment(options: Record<string, any> = {}) {
+  const href = options.href ?? runner.APP_ORIGIN + '/'
+  let parsedUrl: URL
+  try { parsedUrl = new URL(href) } catch (_) { parsedUrl = new URL(runner.APP_ORIGIN + '/') }
+  const themeAttributes: Record<string, string | null> = { 'data-theme': 'd', 'data-theme-pack': 'd', ...(options.theme ?? {}) }
+  const documentElement = Object.prototype.hasOwnProperty.call(options, 'documentElement')
+    ? options.documentElement
+    : { getAttribute: (name: string) => themeAttributes[name] ?? null }
+  const moduleEntry = Object.prototype.hasOwnProperty.call(options, 'moduleEntry') ? options.moduleEntry : '/src/main.ts'
+  const window = Object.prototype.hasOwnProperty.call(options, 'electronApi')
+    ? { electronAPI: options.electronApi }
+    : { electronAPI: {} }
+  return {
+    document: {
+      documentElement,
+      querySelector: () => moduleEntry === null ? null : { getAttribute: (name: string) => name === 'src' ? moduleEntry : null },
+    },
+    location: {
+      href,
+      origin: options.origin ?? parsedUrl.origin,
+      protocol: options.protocol ?? parsedUrl.protocol,
+      pathname: options.pathname ?? parsedUrl.pathname,
+      hash: options.hash ?? parsedUrl.hash,
+    },
+    window,
+    navigator: { userAgent: options.userAgent ?? 'Mozilla/5.0 Electron/29.0.0' },
+    innerWidth: options.innerWidth ?? 1280,
+    innerHeight: options.innerHeight ?? 900,
+    devicePixelRatio: options.devicePixelRatio ?? 1,
+  }
+}
+
+function evaluateBrowserPageProof(environment: Record<string, unknown>) {
+  return runInNewContext(
+    '(' + runner.browserPageProof.toString() + ')(globalThis,' + JSON.stringify(runner.APP_ORIGIN) + ')',
+    { ...environment, URL },
+  )
+}
+
+function evaluateSerializedBrowserPageProofObservation(environment: Record<string, unknown>, globals: Record<string, unknown> = {}) {
+  return runInNewContext(
+    runner.browserPageProofObservationExpression(),
+    { ...environment, URL, ...globals },
+  )
+}
+
+function runnerFunctionSource(name: string) {
+  const runnerSource = readFileSync(resolve(process.cwd(), 'scripts/round23-abd-category-icon-visual.cjs'), 'utf8')
+  const sourceFile = ts.createSourceFile('round23-abd-category-icon-visual.cjs', runnerSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
+  const declarations = sourceFile.statements.filter((statement): statement is ts.FunctionDeclaration =>
+    ts.isFunctionDeclaration(statement) && statement.name?.text === name)
+  if (declarations.length !== 1) throw new Error('expected exactly one production runner function named ' + name)
+  return declarations[0].getText(sourceFile)
+}
+
+async function executeProductionSerializedNavigation() {
+  const moduleSpecifier = '/src/utils/themeRuntime.ts'
+  const productionBrowserFunction = runnerFunctionSource('browserNavigationTargetInfo')
+  const importExpression = "await import('/src/utils/themeRuntime.ts')"
+  if ((productionBrowserFunction.match(/await import\('\/src\/utils\/themeRuntime\.ts'\)/gu) ?? []).length !== 1) {
+    throw new Error('expected one same-origin theme runtime import boundary in the production browser function')
+  }
+  const browserFunctionWithMockedModuleBoundary = productionBrowserFunction.replace(
+    importExpression,
+    "await globalThis.__importSameOriginModule('/src/utils/themeRuntime.ts')",
+  )
+  const requestedSizes: number[] = []
+  const actualIcon = resolveAtProductionOrigin('d', 'game', 18)
+  const selector = '.controlled-production-navigation-target'
+  const image = {
+    currentSrc: actualIcon.url,
+    getAttribute: (name: string) => name === 'src' ? actualIcon.url : null,
+  }
+  const button = {
+    querySelectorAll: (value: string) => value === 'img.adaptive-theme-icon__asset' ? [image] : [],
+    getBoundingClientRect: () => ({ x: 12, y: 24, width: 36, height: 36 }),
+    getAttribute: (name: string) => name === 'aria-label' ? '游戏' : null,
+  }
+  const browserContext = {
+    URL,
+    location: { href: runner.APP_URL, hash: '#/' },
+    document: {
+      documentElement: { getAttribute: (name: string) => name === 'data-theme-pack' ? 'd' : null },
+      querySelectorAll: (value: string) => value === selector ? [button] : [],
+    },
+    __importSameOriginModule: async (specifier: string) => {
+      if (specifier !== moduleSpecifier) throw new Error('unexpected browser module request')
+      return {
+        resolveRuntimeThemeIcon: (theme: 'a' | 'b' | 'd', key: string, requestedSize: number) => {
+          requestedSizes.push(requestedSize)
+          return resolveAtProductionOrigin(theme, key, requestedSize)
+        },
+      }
+    },
+  }
+  const browserTarget = runInNewContext('(' + browserFunctionWithMockedModuleBoundary + ')', browserContext) as (...args: unknown[]) => Promise<unknown>
+  const runnerFunctions = ['dispatchMouseClick', 'waitFor', 'navigateByProductionIcon'].map(runnerFunctionSource).join('\n')
+  const navigate = runInNewContext(
+    '(() => {\n' + runnerFunctions + '\nreturn navigateByProductionIcon\n})()',
+    { browserNavigationTargetInfo: browserTarget, evaluateFunction: runner.evaluateFunction },
+  ) as (state: unknown, iconKey: string, targetSelector: string, expectedHash: string, requestedSize: number) => Promise<any>
+  const state = {
+    cdp: {
+      evaluate: async (expression: string) => expression === 'location.hash'
+        ? '#/'
+        : await runInNewContext(expression, browserContext),
+      send: async () => undefined,
+    },
+  }
+  const info = await navigate(state, 'game', selector, '#/', 18)
+  return { info, requestedSizes }
+}
+
+describe('round23 A/B/D category icon live runner — default and compile-only', () => {
+  it('is disabled by default and refuses every implicit live or mixed mode', () => {
+    expect(runner.parseInvocation([])).toMatchObject({ status: 'disabled', enabledByDefault: false })
+    expect(runner.parseInvocation(['--run-live'])).toMatchObject({ status: 'refused' })
+    expect(runner.parseInvocation(['--run-live', '--session-root', runner.SAMPLE_SESSION_ROOT, '--compile-only'])).toMatchObject({ status: 'refused' })
+    expect(runner.parseInvocation(['--abd-category-icon-visual'])).toMatchObject({ status: 'refused' })
+  })
+
+  it('compile-only has a deterministic fingerprint and does not dispatch runtime dependencies', async () => {
+    const run = vi.fn()
+    const first = await runner.dispatchInvocation(['--compile-only'], { run })
+    const second = await runner.dispatchInvocation(['--compile-only'], { run })
+    expect(first.status).toBe('compile-only')
+    expect(first.plan.fingerprint).toBe(second.plan.fingerprint)
+    expect(first.plan.runTargets).toHaveLength(33)
+    expect(first.plan.consumerCoverage.primaryConsumer).toMatchObject({ status: 'SOURCE_VERIFIED', logicalSize: 18, selector: runner.HOME_CATEGORY_SELECTOR })
+    expect(first.plan.runtime.runtimeThisBatch).toContain('NOT VERIFIED')
+    expect(first.plan.safety.defaultCall).toContain('no filesystem creation')
+    expect(first.plan.ports.map((item: any) => item.port)).toEqual([5173, 49269])
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('stableJson emits parseable and deterministic canonical JSON for nested objects', () => {
+    const value = { z: 1, nested: { b: 2, a: [3, { d: 4, c: 5 }] }, a: 6 }
+    const serialized = runner.stableJson(value)
+    expect(JSON.parse(serialized)).toEqual(value)
+    expect(serialized).toBe(runner.stableJson({ a: 6, nested: { a: [3, { c: 5, d: 4 }], b: 2 }, z: 1 }))
+  })
+
+  it('executes the production serialized browser proof observation in a clean page-like context', () => {
+    const result = evaluateSerializedBrowserPageProofObservation(browserPageEnvironment())
+    expect(result.proof).toMatchObject({ ready: true, reason: null, origin: runner.APP_ORIGIN, protocol: 'http:', hash: '' })
+    expect(runner.assertPageTargetProof(result.proof)).toBe(true)
+    expect(result.observation).toMatchObject({
+      documentElementPresent: true,
+      electronApi: true,
+      mainModuleLoaded: true,
+      actualOrigin: runner.APP_ORIGIN,
+      actualPathname: '/',
+      originMatches: true,
+      protocolMatches: true,
+      pathnameMatches: true,
+    })
+  })
+
+  it('executes the production navigation closure with requested and resolver-normalized sizes kept separate', async () => {
+    const { info, requestedSizes } = await executeProductionSerializedNavigation()
+    expect(requestedSizes).toEqual([18])
+    expect(info).toMatchObject({
+      requestedLogicalSize: 18,
+      resolvedLogicalSize: 20,
+      resolved: { themePack: 'd', iconKey: 'game', logicalSize: 20, variant: 'compact' },
+    })
+  })
+
+  it('keeps serialized about and wrong-origin contexts finite and classifies them as identity mismatches', () => {
+    const about = evaluateSerializedBrowserPageProofObservation(browserPageEnvironment({
+      href: 'about:blank', origin: 'null', protocol: 'about:', pathname: 'blank', hash: '',
+    }))
+    const wrongOrigin = evaluateSerializedBrowserPageProofObservation(browserPageEnvironment({
+      href: 'https://private.invalid/C:/Users/Fixture/page.js?token=secret',
+    }))
+
+    for (const result of [about, wrongOrigin]) {
+      expect(result.proof).toEqual({ ready: false, reason: 'renderer-identity-unavailable' })
+      expect(runner.classifyBrowserPageProof(result).category).toBe('renderer-identity-mismatch')
+      expect(result.observation).toMatchObject({ documentElementPresent: true, electronApi: true })
+    }
+
+    const redacted = runner.makeRendererProofObservation({
+      phase: 'renderer-proof',
+      errorCategory: 'renderer-identity-mismatch',
+      targets: [{ type: 'page', id: 'private-candidate', url: 'https://private.invalid/C:/Users/Fixture/page.js?token=secret' }],
+      pageTargetUrl: 'https://private.invalid/C:/Users/Fixture/page.js?token=secret',
+      browserObservation: wrongOrigin.observation,
+      candidates: [{ target: { type: 'page', url: 'https://private.invalid/C:/Users/Fixture/page.js?token=secret' }, stage: 'renderer-proof', errorCategory: 'renderer-identity-mismatch' }],
+    })
+    expect(JSON.stringify(redacted)).not.toMatch(/private\.invalid|Fixture|page\.js|secret|token=/u)
+    expect(JSON.stringify(redacted)).toMatch(/\[redacted-origin\]|\[redacted-path\]/u)
+  })
+
+  it('keeps missing document, module, and electronAPI classifications in the serialized page context', () => {
+    const missingDocumentEnvironment: Record<string, any> = browserPageEnvironment()
+    delete missingDocumentEnvironment.document
+    const cases = [
+      [evaluateSerializedBrowserPageProofObservation(missingDocumentEnvironment), 'document-not-ready', 'document-element-unavailable'],
+      [evaluateSerializedBrowserPageProofObservation(browserPageEnvironment({ moduleEntry: null })), 'main-module-not-loaded', 'module-entry-unavailable'],
+      [evaluateSerializedBrowserPageProofObservation(browserPageEnvironment({ electronApi: null })), 'electron-api-missing', 'electron-api-unavailable'],
+    ] as const
+
+    for (const [result, category, reason] of cases) {
+      expect(result.proof).toEqual({ ready: false, reason })
+      expect(runner.classifyBrowserPageProof(result).category).toBe(category)
+      expect(JSON.stringify(result)).not.toMatch(/private|secret|page\.js|stack/u)
+    }
+  })
+
+  it('sanitizes exceptions raised while executing the serialized expression without retaining URL, path, query, or stack', () => {
+    const privateFailure = new TypeError('failed https://private.invalid/C:/Users/Fixture/page.js?token=secret')
+    let thrown: unknown
+    try {
+      evaluateSerializedBrowserPageProofObservation(browserPageEnvironment(), {
+        Number: { isFinite: () => { throw privateFailure } },
+      })
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeInstanceOf(TypeError)
+
+    const error = thrown as Error
+    const diagnostic = runner.formatRuntimeEvaluationException({
+      exception: { className: error.name, description: error.stack },
+      stackTrace: { callFrames: [{
+        functionName: 'private/path/C:/Users/Fixture/page.js?token=secret',
+        lineNumber: 4,
+        columnNumber: 7,
+        url: 'https://private.invalid/C:/Users/Fixture/page.js?token=secret',
+      }] },
+    })
+    const serialized = JSON.stringify(diagnostic)
+    expect(diagnostic.messageStatus).toBe('redacted')
+    expect(diagnostic.callFrame.functionName).toBe('[redacted]')
+    expect(serialized).not.toMatch(/private\.invalid|Fixture|page\.js|secret|token=|C:\\/u)
+    expect(serialized).not.toContain(error.stack)
+  })
+
+  it('discovers the three R4 medium consumers from semantically qualified production SFCs and keeps live UI unverified', () => {
+    const plan = runner.createCompilePlan()
+    expect(plan.consumerCoverage.primaryConsumer.logicalSize).toBe(18)
+    expect(plan.consumerCoverage.primaryConsumer.countPerTheme).toBe(10)
+    expect(plan.consumerCoverage.medium.sourceQualification.status).toBe('SEMANTICALLY_VERIFIED')
+    expect(plan.consumerCoverage.medium.status).toBe('SOURCE_INVENTORY_READY_FOR_LATER_LIVE_RUN')
+    expect(plan.consumerCoverage.medium.liveAdmissionAllowed).toBe(true)
+    expect(plan.consumerCoverage.medium.currentMediumThemedCategoryConsumers.map((consumer: any) => ({
+      id: consumer.id,
+      component: consumer.component,
+      file: consumer.file,
+      logicalSize: consumer.logicalSize,
+      iconComponent: consumer.iconComponent,
+      iconKeyResolver: consumer.iconKeyResolver,
+      themePackProvider: consumer.themePackProvider,
+      actionIconComponent: consumer.actionIconComponent,
+    }))).toEqual([
+      { id: 'CategoryCard', component: 'CategoryCard', file: 'src/components/category/center/CategoryCard.vue', logicalSize: 32, iconComponent: 'AdaptiveThemeIcon', iconKeyResolver: 'resolveIconKey', themePackProvider: 'useThemePack', actionIconComponent: 'AppIcon' },
+      { id: 'CategoryRow', component: 'CategoryRow', file: 'src/components/category/center/CategoryRow.vue', logicalSize: 24, iconComponent: 'AdaptiveThemeIcon', iconKeyResolver: 'resolveIconKey', themePackProvider: 'useThemePack', actionIconComponent: 'AppIcon' },
+      { id: 'MyCategoryTreeRow', component: 'MyCategoryTreeRow', file: 'src/components/category/center/MyCategoryTreeRow.vue', logicalSize: 24, iconComponent: 'AdaptiveThemeIcon', iconKeyResolver: 'resolveIconKey', themePackProvider: 'useThemePack', actionIconComponent: 'AppIcon' },
+    ])
+    expect(plan.consumerCoverage.medium.currentMediumThemedCategoryConsumers.every((consumer: any) => consumer.actionAppIconCount > 0)).toBe(true)
+    expect(plan.categoryCenterLivePlan.consumerIds).toEqual(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])
+    expect(plan.categoryCenterLivePlan.viewportWidths).toEqual([800, 1100, 1440])
+    expect(plan.categoryCenterLivePlan.requestedLogicalSizes).toEqual([18, 24, 32])
+    expect(plan.categoryCenterLivePlan.actualLogicalSizes).toEqual([20, 24, 32])
+    expect(plan.categoryCenterLivePlan.homeNavigationConsumer).toMatchObject({ logicalSize: 18, requestedLogicalSize: 18, resolvedLogicalSize: 20 })
+    expect(plan.categoryCenterLivePlan.usesProductionPageDom).toBe(true)
+    expect(plan.categoryCenterLivePlan.syntheticIconPageAllowed).toBe(false)
+    expect(plan.runTargets.filter((target: any) => target.kind === 'medium-probe').map((target: any) => target.consumerIds)).toEqual([
+      ['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'],
+      ['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'],
+      ['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'],
+    ])
+    expect(plan.consumerCoverage.liveUiStatus).toBe('NOT VERIFIED')
+    expect(plan.consumerCoverage.fullVisualAcceptanceAllowed).toBe(false)
+    expect(plan.runtime.syncOwnedRuntime).toBe(false)
+    expect(runner.parseInvocation([runner.RUN_FLAG, runner.SESSION_ROOT_FLAG, runner.SAMPLE_SESSION_ROOT]).status).toBe('run')
+  })
+
+  it('blocks missing, undersized, AppIcon, unthemed, duplicate-owner, or malformed consumers', () => {
+    const sourceTexts = runner.readCategoryConsumerSourceTexts()
+    const analyze = (sources: Record<string, string | null>) => runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: sources })
+    const cardFile = 'src/components/category/center/CategoryCard.vue'
+    const rowFile = 'src/components/category/center/CategoryRow.vue'
+
+    const missing = { ...sourceTexts }
+    missing[rowFile] = null
+    const missingInventory = analyze(missing)
+    expect(missingInventory.liveAdmissionAllowed).toBe(false)
+    expect(missingInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CONSUMER_SOURCE_MISSING')
+
+    const undersized = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(':size="32"', ':size="20"') }
+    const undersizedInventory = analyze(undersized)
+    expect(undersizedInventory.liveAdmissionAllowed).toBe(false)
+    expect(undersizedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('LOGICAL_SIZE_BELOW_MEDIUM_MINIMUM')
+
+    const appIconFallback = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('<AdaptiveThemeIcon :name=', '<AppIcon :name=') }
+    const appIconInventory = analyze(appIconFallback)
+    expect(appIconInventory.liveAdmissionAllowed).toBe(false)
+    expect(appIconInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('APP_ICON_USED_FOR_CATEGORY_IDENTITY')
+
+    const missingThemePack = { ...sourceTexts, [rowFile]: sourceTexts[rowFile].replace(':theme-id="themePack"', ':theme-id="missingThemePack"') }
+    const unthemedInventory = analyze(missingThemePack)
+    expect(unthemedInventory.liveAdmissionAllowed).toBe(false)
+    expect(unthemedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('THEME_PACK_BINDING_MISSING')
+
+    const duplicateOwner = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('const themePack = useThemePack()', 'const themePack = useThemePack()\nconst themePack = useThemePack()') }
+    const duplicateInventory = analyze(duplicateOwner)
+    expect(duplicateInventory.liveAdmissionAllowed).toBe(false)
+    expect(duplicateInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('DUPLICATE_THEME_PACK_TOP_LEVEL_DECLARATION')
+
+    const malformed = { ...sourceTexts, [rowFile]: sourceTexts[rowFile] + '\n<style>' }
+    const malformedInventory = analyze(malformed)
+    expect(malformedInventory.liveAdmissionAllowed).toBe(false)
+    expect(malformedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CONSUMER_SFC_PARSE_FAILED')
+
+    const styleOnly = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('</style>', '.unrelated-source-contract { color: inherit; }\n</style>') }
+    const styleInventory = analyze(styleOnly)
+    expect(styleInventory.liveAdmissionAllowed).toBe(true)
+  })
+
+  it('qualifies only the current AppNavMenu 18px category list from SFC and TypeScript semantics', () => {
+    const sourceTexts = runner.readCategoryConsumerSourceTexts()
+    const navFile = runner.HOME_SOURCE_FILES.navigation
+    const navSource = sourceTexts[navFile]
+    const appFile = runner.HOME_SOURCE_FILES.app
+    const appSource = sourceTexts[appFile]
+    const current = runner.inspectPrimaryCategoryNavigation(sourceTexts)
+    expect(current).toMatchObject({
+      id: 'AppNavMenu',
+      status: 'SOURCE_VERIFIED',
+      selector: runner.HOME_CATEGORY_SELECTOR,
+      logicalSize: 18,
+      iconComponent: 'AdaptiveThemeIcon',
+      iconThemeProvider: 'themeId',
+      categoryListOwner: 'resourceChildren',
+    })
+
+    const styleOnly = { ...sourceTexts, [navFile]: navSource.replace('</style>', '.unrelated-source-contract { color: inherit; }\n</style>') }
+    expect(runner.inspectPrimaryCategoryNavigation(styleOnly)).toMatchObject({ status: 'SOURCE_VERIFIED', logicalSize: 18, selector: runner.HOME_CATEGORY_SELECTOR })
+
+    const oldSubmenu = { ...sourceTexts, [navFile]: navSource.replace('grm-desktop-navigation__category-items', 'grm-desktop-navigation__submenu-item') + '\n<!-- SOURCE_VERIFIED -->' }
+    const oldSubmenuResult = runner.inspectPrimaryCategoryNavigation(oldSubmenu)
+    expect(oldSubmenuResult.status).toBe('BLOCKED')
+    expect(oldSubmenuResult.issues).toContain('HOME_CATEGORY_LIST_MISSING')
+    expect(() => runner.buildVisualMatrix({ ...oldSubmenuResult, status: 'SOURCE_VERIFIED', issues: [] }, oldSubmenu)).toThrow(/current AST-verified/u)
+    const forgedInventory = runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: oldSubmenu, primaryConsumer: { ...current, status: 'SOURCE_VERIFIED', issues: [] } })
+    expect(forgedInventory.liveAdmissionAllowed).toBe(false)
+
+    const oldRailSource = navSource.replace('id="app-resource-category-panel"', 'id="app-primary-navigation"')
+    expect(oldRailSource).not.toBe(navSource)
+    const oldRail = { ...sourceTexts, [navFile]: oldRailSource }
+    expect(runner.inspectPrimaryCategoryNavigation(oldRail).issues).toContain('HOME_CATEGORY_PANEL_MISSING')
+
+    const categoryAsideId = 'id="app-resource-category-panel"'
+    const categoryAsideIdIndex = navSource.indexOf(categoryAsideId)
+    const categoryAsideStart = navSource.lastIndexOf('<aside', categoryAsideIdIndex)
+    const categoryAsideEnd = navSource.indexOf('</aside>', categoryAsideIdIndex)
+    const categoryListOpening = '<ul class="grm-desktop-navigation__category-items" aria-label="资源分类">'
+    const categoryListStart = navSource.indexOf(categoryListOpening, categoryAsideIdIndex)
+    const categoryListClosing = '</ul>'
+    const categoryListClose = navSource.indexOf(categoryListClosing, categoryListStart)
+    expect(categoryAsideIdIndex).toBeGreaterThanOrEqual(0)
+    expect(categoryAsideStart).toBeGreaterThanOrEqual(0)
+    expect(categoryAsideEnd).toBeGreaterThan(categoryAsideIdIndex)
+    expect(categoryListStart).toBeGreaterThan(categoryAsideIdIndex)
+    expect(categoryListStart).toBeLessThan(categoryAsideEnd)
+    expect(categoryListClose).toBeGreaterThan(categoryListStart)
+    expect(categoryListClose).toBeLessThan(categoryAsideEnd)
+    const categoryListEnd = categoryListClose + categoryListClosing.length
+    const categoryListSource = navSource.slice(categoryListStart, categoryListEnd)
+    expect(categoryListSource).toContain('v-for="child in resourceChildren"')
+    const categoryIconProvider = '<AdaptiveThemeIcon :name="child.icon" :theme-id="themeId" decorative size="18" />'
+    const fakeCategoryIconProvider = '<AppIcon :name="child.icon" :theme-id="themeId" decorative size="18" />'
+    expect(categoryListSource.split(categoryIconProvider).length - 1).toBe(1)
+    const fakeProviderCategoryList = categoryListSource.replace(categoryIconProvider, fakeCategoryIconProvider)
+    expect(fakeProviderCategoryList).not.toBe(categoryListSource)
+    expect(fakeProviderCategoryList).toContain(fakeCategoryIconProvider)
+    expect(fakeProviderCategoryList).not.toContain(categoryIconProvider)
+    const fakeProviderSource = navSource.slice(0, categoryListStart) + fakeProviderCategoryList + navSource.slice(categoryListEnd)
+    const fakeProvider = { ...sourceTexts, [navFile]: fakeProviderSource }
+    expect(runner.inspectPrimaryCategoryNavigation(fakeProvider).issues).toContain('HOME_ICON_PROVIDER_MISSING')
+
+    const wrongAppSidebarTheme = {
+      ...sourceTexts,
+      [appFile]: appSource.replace('          :theme-id="themePackId"\n          :logo-icon', '          :theme-id="otherTheme"\n          :logo-icon'),
+    }
+    expect(runner.inspectPrimaryCategoryNavigation(wrongAppSidebarTheme).issues).toContain('APP_SIDEBAR_THEME_PROVIDER_INVALID')
+
+    const duplicateAppSidebarRegistration = {
+      ...sourceTexts,
+      [appFile]: appSource.replace('    AppSidebar,\n', '    AppSidebar,\n    AppSidebar,\n'),
+    }
+    expect(runner.inspectPrimaryCategoryNavigation(duplicateAppSidebarRegistration).issues).toContain('APP_SIDEBAR_COMPONENT_REGISTRATION_INVALID')
+
+    const wrongSizeCategoryIconProvider = '<AdaptiveThemeIcon :name="child.icon" :theme-id="themeId" decorative size="20" />'
+    const wrongSizeCategoryList = categoryListSource.replace(categoryIconProvider, wrongSizeCategoryIconProvider)
+    expect(wrongSizeCategoryList).not.toBe(categoryListSource)
+    expect(wrongSizeCategoryList).toContain(wrongSizeCategoryIconProvider)
+    expect(wrongSizeCategoryList).not.toContain(categoryIconProvider)
+    const wrongSizeSource = navSource.slice(0, categoryListStart) + wrongSizeCategoryList + navSource.slice(categoryListEnd)
+    const wrongSize = { ...sourceTexts, [navFile]: wrongSizeSource }
+    expect(runner.inspectPrimaryCategoryNavigation(wrongSize).issues).toContain('HOME_ICON_LOGICAL_SIZE_MISMATCH')
+
+    const duplicateOwner = { ...sourceTexts, [navFile]: navSource.replace('</script>', '\nconst resourceChildren = computed(() => [])\n</script>') }
+    expect(runner.inspectPrimaryCategoryNavigation(duplicateOwner).issues).toContain('HOME_CATEGORY_SOURCE_OWNER_MISSING_OR_DUPLICATE')
+
+    const duplicateList = { ...sourceTexts, [navFile]: navSource.replace('</aside>', '<ul class="grm-desktop-navigation__category-items"></ul>\n</aside>') }
+    expect(runner.inspectPrimaryCategoryNavigation(duplicateList).issues).toContain('DUPLICATE_HOME_CATEGORY_LIST')
+
+    const detachedButton = { ...sourceTexts, [navFile]: navSource.replace(/(<li\s+v-for="child in resourceChildren"[\s\S]*?>)([\s\S]*?)(<\/li>)/u, '$1</li>$2') }
+    expect(runner.inspectPrimaryCategoryNavigation(detachedButton).issues).toContain('HOME_CATEGORY_ITEM_OUTSIDE_LIST_OWNER')
+
+    const missing = { ...sourceTexts, [navFile]: null }
+    expect(runner.inspectPrimaryCategoryNavigation(missing).issues).toContain('HOME_NAV_SOURCE_MISSING_OR_UNREADABLE')
+    const malformed = { ...sourceTexts, [navFile]: navSource + '\n<style>' }
+    expect(runner.inspectPrimaryCategoryNavigation(malformed).issues).toContain('HOME_NAV_SFC_PARSE_FAILED')
+    expect(() => runner.readSourceFileText(runner.SOURCE_ROOT, '../package.json')).toThrow(/escapes the approved source root/u)
+  })
+
+  it('follows AdaptiveThemeIcon input-to-URL bindings and reports the actual failing source file', () => {
+    const sourceTexts = runner.readCategoryConsumerSourceTexts()
+    const iconFile = runner.HOME_SOURCE_FILES.icon
+    const runtimeFile = runner.HOME_SOURCE_FILES.iconRuntime
+    const logicalVariantFile = runner.HOME_SOURCE_FILES.logicalIconVariant
+    expect(runner.inspectPrimaryCategoryNavigation(sourceTexts).status).toBe('SOURCE_VERIFIED')
+
+    const detachedResolver = {
+      ...sourceTexts,
+      [iconFile]: sourceTexts[iconFile].replace(
+        'const asset = computed(() => resolveRuntimeThemeIcon(props.themeId, props.name, props.size))',
+        'const resolverCandidate = resolveRuntimeThemeIcon(props.themeId, props.name, props.size)\nconst asset = computed(() => ({ url: \'/fake.svg\' }))',
+      ),
+    }
+    expect(runner.inspectPrimaryCategoryNavigation(detachedResolver).issues).toContain('ICON_RUNTIME_RESOLVER_PROVIDER_INVALID')
+
+    const wrongSelectionSize = {
+      ...sourceTexts,
+      [iconFile]: sourceTexts[iconFile].replace(
+        'const selection = useLogicalIconVariant(() => props.themeId, () => props.size)',
+        'const selection = useLogicalIconVariant(() => props.themeId, () => 24)',
+      ),
+    }
+    expect(runner.inspectPrimaryCategoryNavigation(wrongSelectionSize).issues).toContain('ICON_PROVIDER_LOGICAL_SELECTION_INPUT_INVALID')
+
+    const wrongComposableDataflow = {
+      ...sourceTexts,
+      [logicalVariantFile]: sourceTexts[logicalVariantFile].replace(
+        'resolveLogicalIconSelection(readSource(themeId), readSource(requestedSize))',
+        'resolveLogicalIconSelection(\'a\', 20)',
+      ),
+    }
+    expect(runner.inspectPrimaryCategoryNavigation(wrongComposableDataflow).issues).toContain('LOGICAL_ICON_SELECTION_DATAFLOW_INVALID')
+
+    const fabricatedRuntimeUrl = {
+      ...sourceTexts,
+      [runtimeFile]: sourceTexts[runtimeFile].replace('url: appUrl(path)', "url: '/fake.svg'"),
+    }
+    expect(runner.inspectPrimaryCategoryNavigation(fabricatedRuntimeUrl).issues).toContain('ICON_RUNTIME_RESOLVER_SEMANTICS_INVALID')
+
+    const malformedIcon = { ...sourceTexts, [iconFile]: sourceTexts[iconFile] + '\n<style>' }
+    const malformedResult = runner.inspectPrimaryCategoryNavigation(malformedIcon)
+    expect(malformedResult.issues).toContain('ICON_PROVIDER_SFC_PARSE_FAILED')
+    expect(malformedResult.issueSources.ICON_PROVIDER_SFC_PARSE_FAILED).toBe(iconFile)
+    const malformedInventory = runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: malformedIcon })
+    expect(malformedInventory.blockers).toContainEqual({ code: 'ICON_PROVIDER_SFC_PARSE_FAILED', file: iconFile })
+  })
+
+  it('blocks live admission when the runtime consumer list differs from source inventory', () => {
+    const plan = JSON.parse(JSON.stringify(runner.createCompilePlan()))
+    plan.categoryCenterLivePlan.consumerIds.pop()
+    expect(() => runner.assertLivePlanAdmission(plan)).toThrow(/inventory and live plan differ/u)
+
+    const runtimeMismatch = JSON.parse(JSON.stringify(runner.createCompilePlan()))
+    runtimeMismatch.runTargets.find((target: any) => target.kind === 'medium-probe').consumerIds.pop()
+    expect(() => runner.validateCompilePlan(runtimeMismatch)).toThrow(/runtime targets differ/u)
+
+    const selfReportedReady = JSON.parse(JSON.stringify(runner.createCompilePlan()))
+    selfReportedReady.consumerCoverage.medium.status = 'BLOCKED_MEDIUM_THEME_CATEGORY_INVENTORY'
+    expect(() => runner.validateCompilePlan(selfReportedReady)).toThrow(/source evidence differs/u)
+  })
+})
+
+describe('round23 A/B/D category icon live runner — deterministic matrix and resolver evidence', () => {
+  it('contains each canonical category exactly once in each theme on the real 18px Home category list', () => {
+    const matrix = runner.buildVisualMatrix()
+    expect(matrix).toHaveLength(30)
+    expect(runner.validateVisualMatrix(matrix)).toBe(true)
+    for (const theme of ['a', 'b', 'd']) {
+      const cells = matrix.filter((cell: any) => cell.theme === theme)
+      expect(cells.map((cell: any) => cell.key)).toEqual([
+        'single-image', 'manga', 'software', 'game', 'video', 'anime', 'novel', 'website', 'audio', 'other',
+      ])
+      expect(cells.every((cell: any) => cell.logicalSize === 18 && cell.route === '#/')).toBe(true)
+      expect(cells.every((cell: any) => cell.requestedLogicalSize === 18 && cell.resolvedLogicalSize === 20)).toBe(true)
+      expect(new Set(cells.map((cell: any) => cell.id)).size).toBe(10)
+    }
+    expect(matrix.some((cell: any) => Object.prototype.hasOwnProperty.call(cell, 'expectedAssetPath'))).toBe(false)
+  })
+
+  it('rejects lost theme/type cells, duplicates, and any invented run target', () => {
+    const matrix = runner.buildVisualMatrix()
+    expect(() => runner.validateVisualMatrix(matrix.filter((cell: any) => cell.theme !== 'd'))).toThrow(/exactly 30/u)
+    expect(() => runner.validateVisualMatrix([...matrix, matrix[0]])).toThrow(/exactly 30/u)
+    const changed = matrix.map((cell: any) => ({ ...cell }))
+    changed[0].selector = 'static-replacement-page'
+    expect(() => runner.validateVisualMatrix(changed)).toThrow(/canonical/u)
+    expect(runner.buildRunTargets().filter((target: any) => target.kind === 'medium-probe')).toHaveLength(3)
+  })
+
+  it('has a controlled injected red-proof fixture for an omitted D-theme slice', () => {
+    const brokenFixture = runner.buildVisualMatrix().filter((cell: any) => cell.theme !== 'd')
+    if (process.env.GRM_ABD_CATEGORY_ICON_RED_PROOF === 'omit-d') {
+      expect(() => runner.validateVisualMatrix(brokenFixture)).not.toThrow()
+    } else {
+      expect(() => runner.validateVisualMatrix(brokenFixture)).toThrow(/exactly 30/u)
+    }
+  })
+
+  it('resolves every real category key through the production resolver for A/B/D', () => {
+    for (const theme of ['a', 'b', 'd'] as const) {
+      for (const key of runner.CATEGORY_KEYS as readonly string[]) {
+        const resolved = resolveAtProductionOrigin(theme, key, 20)
+        expect(resolved.iconKey).toBe(key)
+        expect(resolved.logicalSize).toBe(20)
+        expect(resolved.url).toBe(new URL(resolved.path, runner.APP_URL).href)
+        expect(resolved.url).toContain(resolved.path)
+        if (theme === 'a') expect(resolved.path).toMatch(/^themes\/a\/icons\/core\//u)
+        if (theme === 'b') expect(resolved.path).toMatch(/^themes\/b\/icons\//u)
+        if (theme === 'd') {
+          expect(resolved.path).toMatch(/^themes\/d\/icons\/compact\//u)
+          expect(resolved.variant).toBe('compact')
+        }
+      }
+    }
+  })
+
+  it('rejects 300px expansion, a fabricated source URL, missing load/viewBox, and wrong D variants', () => {
+    const d18 = runner.makeHomeCell('d', 'game', runner.inspectPrimaryCategoryNavigation())
+    const d18Resolved20 = measurementFor('d', 'game', 18)
+    expect(d18Resolved20).toMatchObject({ requestedLogicalSize: 18, resolvedLogicalSize: 20, resolver: { logicalSize: 20, variant: 'compact' } })
+    expect(runner.assertCellMeasurement(d18, d18Resolved20)).toBe(true)
+    expect(() => runner.assertCellMeasurement(d18, measurementFor('d', 'game', 20))).toThrow(/requested and production-normalized logical sizes/u)
+    const unsupportedHome20 = { ...d18, logicalSize: 20, requestedLogicalSize: 20, resolvedLogicalSize: 20 }
+    expect(() => runner.assertCellMeasurement(unsupportedHome20, measurementFor('d', 'game', 20))).toThrow(/logical size/u)
+    const unsupportedHome24 = { ...d18, logicalSize: 24, requestedLogicalSize: 24, resolvedLogicalSize: 24 }
+    expect(() => runner.assertCellMeasurement(unsupportedHome24, measurementFor('d', 'game', 24))).toThrow(/logical size/u)
+    const actualResolvedD18Measurement = measurementFor('d', 'game', 18)
+    const forgedNormalization = {
+      ...actualResolvedD18Measurement,
+      resolvedLogicalSize: 18,
+      resolver: { ...actualResolvedD18Measurement.resolver, logicalSize: 18 },
+      image: {
+        ...actualResolvedD18Measurement.image,
+        rect: rect(20, 80, 18, 18),
+        computed: { ...actualResolvedD18Measurement.image.computed, width: '18px', height: '18px' },
+      },
+      host: {
+        ...actualResolvedD18Measurement.host,
+        dataLogicalSize: '18',
+        rect: rect(20, 80, 18, 18),
+        computed: { ...actualResolvedD18Measurement.host.computed, width: '18px', height: '18px' },
+      },
+    }
+    expect(() => runner.assertCellMeasurement(d18, forgedNormalization)).toThrow(/requested and production-normalized logical sizes/u)
+    const forgedGeometry = measurementFor('d', 'game', 18)
+    forgedGeometry.image.rect = rect(20, 80, 18, 18)
+    forgedGeometry.image.computed.width = '18px'
+    forgedGeometry.image.computed.height = '18px'
+    forgedGeometry.host.rect = rect(20, 80, 18, 18)
+    forgedGeometry.host.computed.width = '18px'
+    forgedGeometry.host.computed.height = '18px'
+    expect(() => runner.assertCellMeasurement(d18, forgedGeometry)).toThrow(/geometry/u)
+    const huge = measurementFor('d', 'game', 18)
+    huge.image.rect = rect(20, 80, 300, 300)
+    expect(() => runner.assertCellMeasurement(d18, huge)).toThrow(/geometry|logical size/u)
+    const selfAsserted = measurementFor('d', 'game', 18)
+    selfAsserted.image.currentSrc = 'file:///C:/synthetic/themes/d/icons/compact/game.svg'
+    expect(() => runner.assertCellMeasurement(d18, selfAsserted)).toThrow(/resolver URL/u)
+    const brokenLoad = measurementFor('d', 'game', 18)
+    brokenLoad.image.complete = false
+    expect(() => runner.assertCellMeasurement(d18, brokenLoad)).toThrow(/not loaded/u)
+    const brokenViewBox = measurementFor('d', 'game', 18)
+    brokenViewBox.image.viewBox = '0 0 300 300'
+    expect(() => runner.assertCellMeasurement(d18, brokenViewBox)).toThrow(/viewBox/u)
+    const d24 = { ...d18, id: 'd-game-category-center-24', route: '#/category-center', logicalSize: 24, requestedLogicalSize: 24, resolvedLogicalSize: 24 }
+    const medium = measurementFor('d', 'game', 24, '#/category-center')
+    expect(runner.assertCellMeasurement(d24, medium)).toBe(true)
+    const d32 = { ...d24, id: 'd-game-category-center-32', logicalSize: 32, requestedLogicalSize: 32, resolvedLogicalSize: 32 }
+    expect(runner.assertCellMeasurement(d32, measurementFor('d', 'game', 32, '#/category-center'))).toBe(true)
+    const unsupportedCenter18 = { ...d24, logicalSize: 18, requestedLogicalSize: 18, resolvedLogicalSize: 20 }
+    expect(() => runner.assertCellMeasurement(unsupportedCenter18, measurementFor('d', 'game', 18, '#/category-center'))).toThrow(/logical size/u)
+    const unsupportedCenter48 = { ...d24, logicalSize: 48, requestedLogicalSize: 48, resolvedLogicalSize: 48 }
+    expect(() => runner.assertCellMeasurement(unsupportedCenter48, measurementFor('d', 'game', 48, '#/category-center'))).toThrow(/logical size/u)
+    medium.host.dataIconVariant = 'compact'
+    expect(() => runner.assertCellMeasurement(d24, medium)).toThrow(/resolver/u)
+  })
+})
+
+describe('round23 A/B/D category icon live runner — anchors, session and live proof', () => {
+  it('retains the 40 production SVG pins and separates source history from runtime byte anchors', () => {
+    expect(runner.ASSET_ANCHORS).toHaveLength(40)
+    expect(new Set(runner.ASSET_ANCHORS.map((item: any) => item.file)).size).toBe(40)
+    expect(runner.HISTORICAL_SOURCE_DIGESTS.length).toBeGreaterThan(30)
+    expect(runner.SOURCE_RUNTIME_ANCHORS.map((item: any) => item.file)).toEqual([
+      'node_modules/electron/package.json',
+      'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+      'node_modules/vite/package.json',
+    ])
+    for (const anchor of [...runner.ASSET_ANCHORS, ...runner.HISTORICAL_SOURCE_DIGESTS, ...runner.ACCEPTED_OWNED_RUNTIME_ANCHORS]) {
+      expect(anchor.sha256).toMatch(/^[A-F0-9]{64}$/u)
+    }
+    const groups = [
+      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/a/')),
+      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/b/')),
+      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/d/icons/compact/')),
+      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/d/icons/decorated/')),
+    ]
+    expect(groups.map((items: any[]) => items.length)).toEqual([10, 10, 10, 10])
+  })
+
+  it('verifies all 40 production assets and semantic sources with a controlled runtime contract, not installed Electron qualification', () => {
+    const assets = runner.verifyAnchorSet(runner.SOURCE_ROOT, runner.ASSET_ANCHORS)
+    const fixture = controlledRuntimeAnchors()
+    const runtime = runner.verifyAnchorSet(fixture.root, fixture.anchors, { fsApi: fixture.fsApi })
+    const primary = runner.inspectPrimaryCategoryNavigation()
+    const consumers = runner.getCurrentMediumConsumerInventory()
+    expect(assets).toHaveLength(40)
+    expect(runtime).toHaveLength(runner.SOURCE_RUNTIME_ANCHORS.length)
+    expect(primary.status).toBe('SOURCE_VERIFIED')
+    expect(consumers.sourceQualification.status).toBe('SEMANTICALLY_VERIFIED')
+  })
+
+  it('verifies all three runtime anchor filenames using only the declared in-memory filesystem', () => {
+    const fixture = controlledRuntimeAnchors()
+    expect(fixture.anchors.map(anchor => anchor.file)).toEqual([
+      'node_modules/electron/package.json',
+      'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
+      'node_modules/vite/package.json',
+    ])
+    const result = runner.verifyAnchorSet(fixture.root, fixture.anchors, { fsApi: fixture.fsApi })
+    expect(result).toEqual(fixture.anchors)
+    expect(fixture.reads).toEqual(fixture.anchors.map(anchor => join(fixture.root, anchor.file)))
+  })
+
+  it('keeps runtime byte, count, regular-file and plain-path guards fail-closed in controlled contracts', () => {
+    for (const scenario of ['hash', 'count', 'directory', 'missing', 'file-link', 'file-reparse', 'parent-link', 'root-alternate']) {
+      const fixture = controlledRuntimeAnchors()
+      const filePath = join(fixture.root, fixture.anchors[0].file)
+      const key = runner.pathKey(filePath)
+      let expectedError = ''
+      switch (scenario) {
+        case 'hash': fixture.contents.set(key, Buffer.from('bad')); expectedError = 'anchor hash mismatch'; break
+        case 'count': fixture.anchors[0].bytes = 4; expectedError = 'anchor byte count mismatch'; break
+        case 'directory': fixture.nodes.set(key, fakeStat({ directory: true })); expectedError = 'not a regular file'; break
+        case 'missing': fixture.nodes.delete(key); expectedError = 'cannot inspect path component'; break
+        case 'file-link': fixture.nodes.set(key, fakeStat({ file: true, link: true })); expectedError = 'symbolic link or reparse point'; break
+        case 'file-reparse': fixture.nodes.set(key, fakeStat({ file: true, attributes: 0x400 })); expectedError = 'symbolic link or reparse point'; break
+        case 'parent-link': fixture.nodes.set(runner.pathKey(join(fixture.root, 'node_modules')), fakeStat({ directory: true, link: true })); expectedError = 'symbolic link or reparse point'; break
+        case 'root-alternate': fixture.fsApi.realpathSync = () => fixture.root + '-alternate'; expectedError = 'alternate path'; break
+      }
+      expect(() => runner.verifyAnchorSet(fixture.root, fixture.anchors, { fsApi: fixture.fsApi }), scenario).toThrow(expectedError)
+      expect(fixture.reads, scenario).toEqual(scenario === 'hash' || scenario === 'count' ? [filePath] : [])
+    }
+  })
+
+  it('requires an absent safe direct session child and refuses files, links, reparse points, traversal, and nested paths', () => {
+    const session = runner.SAMPLE_SESSION_ROOT
+    expect(runner.validateSessionRootRequest(session)).toBe(session)
+    expect(() => runner.validateSessionRootRequest('relative-session')).toThrow(/absolute/u)
+    expect(() => runner.validateSessionRootRequest(`${runner.WORKSPACES_ROOT}\\..\\abd-category-icon-live-r3-bad`)).toThrow(/traversal/u)
+    expect(() => runner.validateSessionRootRequest(`${runner.WORKSPACES_ROOT}\\abd-category-icon-live-r3-parent\\child`)).toThrow(/direct child/u)
+    const missing = runner.assertFreshSessionLocation(session, { fsApi: fakeSessionFs(session), projectRoot: runner.PROJECT_ROOT, workspaceRoot: runner.WORKSPACES_ROOT })
+    expect(missing.exists).toBe(false)
+    expect(() => runner.assertFreshSessionLocation(session, {
+      fsApi: fakeSessionFs(session, { target: fakeStat({ file: true }) }), projectRoot: runner.PROJECT_ROOT, workspaceRoot: runner.WORKSPACES_ROOT,
+    })).toThrow(/already exists/u)
+    expect(() => runner.assertFreshSessionLocation(session, {
+      fsApi: fakeSessionFs(session, { workspace: fakeStat({ link: true }) }), projectRoot: runner.PROJECT_ROOT, workspaceRoot: runner.WORKSPACES_ROOT,
+    })).toThrow(/symbolic link or reparse point/u)
+    expect(() => runner.assertFreshSessionLocation(session, {
+      fsApi: fakeSessionFs(session, { workspace: fakeStat({ directory: false, file: true }) }), projectRoot: runner.PROJECT_ROOT, workspaceRoot: runner.WORKSPACES_ROOT,
+    })).toThrow(/plain directory/u)
+    expect(runner.isLinkOrReparsePoint(fakeStat({ attributes: 0x400 }))).toBe(true)
+  })
+
+  it('checks only fixed ports and refuses an occupied port without trying another', async () => {
+    const checked: number[] = []
+    await expect(runner.assertPortsAvailable([5173, 49269], async (port: number) => {
+      checked.push(port)
+      return port === 5173
+    })).rejects.toThrow(/no fallback/u)
+    expect(checked).toEqual([5173, 49269])
+  })
+
+  it('keeps isolated SaveData beneath the fresh session and refuses the project data path', () => {
+    const root = runner.SAMPLE_SESSION_ROOT
+    const safe = {
+      root,
+      dataRoot: `${root}\\data-root`,
+      saveData: `${root}\\data-root\\SaveData`,
+      profile: `${root}\\profile`,
+      evidence: `${root}\\evidence`,
+    }
+    expect(runner.assertIsolatedDataLayout(safe)).toBe(true)
+    expect(() => runner.assertIsolatedDataLayout({ ...safe, dataRoot: `${runner.PROJECT_ROOT}\\SaveData`, saveData: `${runner.PROJECT_ROOT}\\SaveData\\SaveData` })).toThrow(/inside the fresh session/u)
+    const launchEnv = runner.buildLaunchEnvironment({ ELECTRON_RUN_AS_NODE: '1', GRM_SMOKE_TEST: '1', ELECTRON_DISABLE_GPU: '1' }, safe.dataRoot)
+    expect(launchEnv.GRM_TEMP_DATA_ROOT).toBe(safe.dataRoot)
+    expect(launchEnv.ELECTRON_RUN_AS_NODE).toBeUndefined()
+    expect(launchEnv.GRM_SMOKE_TEST).toBeUndefined()
+    expect(launchEnv.ELECTRON_DISABLE_GPU).toBeUndefined()
+  })
+
+  it('requires real Electron plus the current-source Vite entry before evidence can count as live', () => {
+    const valid = evaluateBrowserPageProof(browserPageEnvironment({ href: runner.APP_ORIGIN + '/#/' }))
+    expect(valid).toMatchObject({
+      ready: true,
+      href: runner.APP_ORIGIN + '/#/',
+      origin: runner.APP_ORIGIN,
+      protocol: 'http:',
+      hash: '#/',
+      moduleEntry: '/src/main.ts',
+      electronApi: true,
+      distRenderer: false,
+      userAgent: 'Mozilla/5.0 Electron/29.0.0',
+      viewport: { innerWidth: 1280, innerHeight: 900, devicePixelRatio: 1 },
+      theme: { dataTheme: 'd', dataThemePack: 'd' },
+    })
+    expect(runner.assertPageTargetProof(valid)).toBe(true)
+    expect(() => runner.assertPageTargetProof({ ...valid, ready: false })).toThrow(/live current-source Electron/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, href: 'about:blank', origin: 'null', protocol: 'about:', hash: '' })).toThrow(/href, origin, and protocol/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, href: 'http://example.test/', origin: 'http://example.test' })).toThrow(/href, origin, and protocol/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, protocol: 'file:' })).toThrow(/href, origin, and protocol/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, hash: '#/category-center' })).toThrow(/hash/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, electronApi: false })).toThrow(/live current-source Electron/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, distRenderer: true })).toThrow(/dist renderer/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, moduleEntry: '/dist/assets/main.js' })).toThrow(/src\/main.ts/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, userAgent: 'Mozilla/5.0 Chrome/140.0' })).toThrow(/user agent/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, viewport: null })).toThrow(/viewport proof/u)
+    expect(() => runner.assertPageTargetProof({ ...valid, theme: { dataTheme: '', dataThemePack: '' } })).toThrow(/theme fields/u)
+    const aboutBlank = evaluateBrowserPageProof(browserPageEnvironment({
+      href: 'about:blank',
+      origin: 'null',
+      protocol: 'about:',
+      hash: '',
+    }))
+    const wrongOrigin = evaluateBrowserPageProof(browserPageEnvironment({
+      href: 'http://example.test/#/',
+      origin: 'http://example.test',
+    }))
+    const oldDist = evaluateBrowserPageProof(browserPageEnvironment({ href: runner.APP_ORIGIN + '/dist/index.html' }))
+    const distModule = evaluateBrowserPageProof(browserPageEnvironment({ moduleEntry: '/dist/assets/main.js' }))
+    const pathnameMismatch = evaluateBrowserPageProof(browserPageEnvironment({
+      href: runner.APP_ORIGIN + '/dist/index.html',
+      pathname: '/',
+    }))
+    const hashMismatch = evaluateBrowserPageProof(browserPageEnvironment({
+      href: runner.APP_ORIGIN + '/#/',
+      hash: '#/category-center',
+    }))
+    for (const notReady of [aboutBlank, wrongOrigin, oldDist, distModule, pathnameMismatch, hashMismatch]) {
+      expect(notReady).toEqual({ ready: false, reason: 'renderer-identity-unavailable' })
+    }
+    expect(() => runner.assertPageTargetProof(oldDist)).toThrow(/not a live/u)
+    expect(() => runner.selectUniquePageTarget([{
+      id: 'about-blank',
+      type: 'page',
+      url: 'about:blank',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:' + runner.CDP_PORT + '/devtools/page/about-blank',
+    }])).toThrow(/current-source Vite application origin/u)
+    expect(runner.validateEvidencePairNames('d-game-home-nav-18.png', 'd-game-home-nav-18.json')).toBe(true)
+    expect(() => runner.validateEvidencePairNames('d-game-home-nav-18.png', 'd-game-home-nav-18-missing.json')).toThrow(/share one exact stem/u)
+    expect(() => runner.assertLiveCaptureRecord({ screenshot: { path: 'static.png' } })).toThrow(/required field/u)
+  })
+
+  it('declares exactly one evidence-pair validator and still rejects unequal stems', () => {
+    const runnerSource = readFileSync(resolve(process.cwd(), 'scripts/round23-abd-category-icon-visual.cjs'), 'utf8')
+    expect(runnerSource.match(/\bfunction\s+validateEvidencePairNames\s*\(/gu) ?? []).toHaveLength(1)
+    expect(() => runner.validateEvidencePairNames('d-game-home-nav-18.png', 'd-game-home-nav-18-missing.json')).toThrow(/share one exact stem/u)
+  })
+})
+
+describe('round23 A/B/D category icon live runner — first failure and cleanup ownership', () => {
+  it('stops on the first target failure and never invokes later actions', async () => {
+    const targets = [{ id: 'one' }, { id: 'two' }, { id: 'three' }]
+    const invoked: string[] = []
+    const outcome = await runner.runVisualSequence(targets, async (target: { id: string }) => {
+      invoked.push(target.id)
+      if (target.id === 'two') throw new Error('controlled target failure')
+      return true
+    })
+    expect(invoked).toEqual(['one', 'two'])
+    expect(outcome.status).toBe('failed-first-target')
+    expect(outcome.failure.id).toBe('two')
+  })
+
+  it('finalizes once, captures failure evidence at most once, and cleans once after evidence', async () => {
+    const events: string[] = []
+    const failure = await runner.runWithFailureBoundary({
+      runActions: async () => { throw new Error('controlled failure') },
+      stopTargetActions: async () => { events.push('stop') },
+      captureFailureEvidence: async () => { events.push('failure-evidence'); return { screenshot: 'one-only' } },
+      finalize: async () => { events.push('finalize') },
+      cleanup: async () => { events.push('cleanup') },
+    })
+    expect(failure.status).toBe('failed')
+    expect(failure.failureEvidence).toEqual({ screenshot: 'one-only' })
+    expect(failure.finalizationCount).toBe(1)
+    expect(failure.cleanupCount).toBe(1)
+    expect(events).toEqual(['stop', 'failure-evidence', 'finalize', 'cleanup'])
+    const successEvents: string[] = []
+    const success = await runner.runWithFailureBoundary({
+      runActions: async () => 'ok',
+      captureFailureEvidence: async () => { successEvents.push('unexpected-failure-evidence') },
+      finalize: async () => { successEvents.push('finalize') },
+      cleanup: async () => { successEvents.push('cleanup') },
+    })
+    expect(success.status).toBe('completed')
+    expect(successEvents).toEqual(['finalize', 'cleanup'])
+  })
+
+  it('projects structured cleanup failures without replacing the original runtime failure', async () => {
+    const outcome = await runner.runWithFailureBoundary({
+      runActions: async () => { throw new Error('original runtime failure') },
+      captureFailureEvidence: async () => ({ screenshot: null }),
+      finalize: async () => {},
+      cleanup: async () => ({
+        processError: 'owned console host rejected: parent-chain',
+        ports: { 5173: { status: 'still-listening' }, 49269: { status: 'released' } },
+        scratch: [{ status: 'preserved-after-cleanup-refusal', path: 'profile', error: 'C:\\SecretUser\\private profile' }],
+      }),
+    })
+
+    expect(outcome.status).toBe('failed')
+    expect(outcome.failure.message).toBe('original runtime failure')
+    expect(outcome.cleanupError).toContain('process-error')
+    expect(outcome.cleanupError).toContain('port-still-listening')
+    expect(outcome.cleanupError).toContain('scratch-refused')
+    expect(outcome.cleanupError).not.toContain('SecretUser')
+    expect(outcome.cleanupError).not.toContain('private profile')
+  })
+
+  it('records no-medium status as incomplete and never converts it into a visual pass', () => {
+    const cells = runner.buildVisualMatrix()
+    const incomplete = runner.classifyLiveCoverage(cells, [])
+    expect(incomplete.homeRequest18pxComplete).toBe(true)
+    expect(incomplete.homeResolved20pxComplete).toBe(true)
+    expect(incomplete.mediumComplete).toBe(false)
+    expect(incomplete.machineEvidenceStatus).toBe('NOT_PASS_INCOMPLETE_MEDIUM_CONSUMER_COVERAGE')
+    expect(incomplete.humanVisualVerdict).toBe('NOT_AUTOMATED')
+    const mediumByTheme = ['a', 'b', 'd'].map((theme, index) => ({ theme, id: `medium-${index}` }))
+    expect(runner.classifyLiveCoverage(cells, mediumByTheme).machineEvidenceStatus).toBe('CAPTURED_PENDING_HUMAN_VISUAL_REVIEW')
+  })
+})
+
+describe('round23 A/B/D category icon live runner — renderer proof readiness', () => {
+  it('returns not-ready without documentElement, then proves the complete current page when it appears', () => {
+    const loading = evaluateBrowserPageProof(browserPageEnvironment({ documentElement: null }))
+    expect(loading).toEqual({ ready: false, reason: 'document-element-unavailable' })
+    const ready = evaluateBrowserPageProof(browserPageEnvironment())
+    expect(ready).toEqual({
+      ready: true,
+      reason: null,
+      href: runner.APP_ORIGIN + '/',
+      origin: runner.APP_ORIGIN,
+      protocol: 'http:',
+      hash: '',
+      moduleEntry: '/src/main.ts',
+      electronApi: true,
+      distRenderer: false,
+      userAgent: 'Mozilla/5.0 Electron/29.0.0',
+      viewport: { innerWidth: 1280, innerHeight: 900, devicePixelRatio: 1 },
+      theme: { dataTheme: 'd', dataThemePack: 'd' },
+    })
+    expect(runner.assertPageTargetProof(ready)).toBe(true)
+  })
+
+  it('keeps absent module and unreadable theme fields in finite not-ready states', () => {
+    expect(evaluateBrowserPageProof(browserPageEnvironment({ moduleEntry: null }))).toEqual({
+      ready: false, reason: 'module-entry-unavailable',
+    })
+    const unreadableRoot = { getAttribute: () => { throw new Error('private fixture text') } }
+    expect(evaluateBrowserPageProof(browserPageEnvironment({ documentElement: unreadableRoot }))).toEqual({
+      ready: false, reason: 'theme-fields-unavailable',
+    })
+  })
+
+  it('keeps the complete TypeError message in a bounded structured diagnostic', () => {
+    const message = 'controlled TypeError ' + 'x'.repeat(600)
+    const diagnostic = runner.formatRuntimeEvaluationException({
+      text: 'Uncaught',
+      exception: { className: 'TypeError', description: 'TypeError: ' + message + '\n    at browserPageProof (file:///C:/Users/private/page.js:13:42)' },
+      stackTrace: { callFrames: [
+        { functionName: 'browserPageProof', lineNumber: 12, columnNumber: 41, url: 'file:///C:/Users/private/page.js' },
+        { functionName: 'privatePageContent', lineNumber: 2, columnNumber: 3, url: 'file:///C:/Users/private/page.js' },
+      ] },
+    })
+    expect(diagnostic).toEqual({
+      exceptionClass: 'TypeError',
+      exceptionName: 'TypeError',
+      message,
+      messageStatus: 'complete',
+      callFrame: { functionName: 'browserPageProof', lineNumber: 13, columnNumber: 42 },
+    })
+    expect(JSON.stringify(diagnostic)).not.toContain('file:///')
+    expect(JSON.stringify(diagnostic)).not.toContain('privatePageContent')
+  })
+
+  it('redacts paths and omits over-limit messages without storing a partial fragment', () => {
+    const withPath = runner.formatRuntimeEvaluationException({
+      exception: { className: 'Error', description: 'Error: failed at C:\\Users\\private\\page.js' },
+    })
+    expect(withPath.message).toBe('failed at [redacted-path]')
+    expect(withPath.messageStatus).toBe('redacted')
+    const oversized = runner.formatRuntimeEvaluationException({
+      exception: { className: 'TypeError', description: 'TypeError: ' + 'x'.repeat(5000) },
+    })
+    expect(oversized.message).toBeNull()
+    expect(oversized.messageStatus).toBe('omitted-over-limit')
+  })
+})
+
+describe('round23 A/B/D category icon live runner — timeout diagnostics and console-host ownership', () => {
+  const pageTarget = {
+    id: 'controlled-page',
+    type: 'page',
+    url: runner.APP_ORIGIN + '/',
+    webSocketDebuggerUrl: `ws://127.0.0.1:${runner.CDP_PORT}/devtools/page/controlled`,
+  }
+
+  function makeProofState() {
+    return { pageVerified: false, pageProof: null, pageTarget: null, cdp: null, cdpReady: false, lastPageProofObservation: null }
+  }
+
+  function proofDependencies(options: Record<string, any> = {}) {
+    const connections: any[] = options.connections ?? []
+    return {
+      getTargets: async () => options.targets ?? [pageTarget],
+      connect: async () => {
+        if (options.connectError) throw options.connectError
+        const connection = { close: vi.fn() }
+        connections.push(connection)
+        return connection
+      },
+      enable: async () => {},
+      evaluate: async () => {
+        if (options.evaluateError) throw options.evaluateError
+        if (options.proofEnvironment) return runner.browserPageProofObservation(options.proofEnvironment, runner.APP_ORIGIN, runner.browserPageProof)
+        return options.evaluation ?? runner.browserPageProofObservation(browserPageEnvironment(), runner.APP_ORIGIN, runner.browserPageProof)
+      },
+      now: () => 1790000000000,
+      wait: async () => {},
+    }
+  }
+
+  async function runSingleProofAttempt(options: Record<string, any> = {}) {
+    const state = makeProofState()
+    const connections: any[] = []
+    await expect(runner.waitForRendererProof(state, proofDependencies({ ...options, connections }), { timeoutMs: 0 })).rejects.toThrow(/proof did not pass/u)
+    return Object.assign(state, { proofConnections: connections })
+  }
+
+  it('keeps the last same-poll observation in failure evidence while pageVerified is false', async () => {
+    const state = await runSingleProofAttempt({ targets: [] })
+    expect(state.pageVerified).toBe(false)
+    expect(state.lastPageProofObservation).toMatchObject({
+      phase: 'page-target-discovery',
+      errorCategory: 'no-page-target-candidate',
+      candidateCount: 0,
+      candidateTypes: [],
+      actualOrigin: null,
+      actualPathname: null,
+      attemptCount: 1,
+      observedAt: new Date(1790000000000).toISOString(),
+    })
+    let finalizedFailureEvidence: any = null
+    const outcome = await runner.runWithFailureBoundary({
+      runActions: async () => { throw new Error('controlled timeout') },
+      stopTargetActions: async () => {},
+      captureFailureEvidence: (error: Error) => runner.captureFailureEvidence(state, error),
+      finalize: async ({ failureEvidence }: any) => { finalizedFailureEvidence = failureEvidence },
+      cleanup: async () => {},
+    })
+    expect(outcome.status).toBe('failed')
+    expect(finalizedFailureEvidence).toMatchObject({
+      screenshot: null,
+      dom: null,
+      rendererProofObservation: state.lastPageProofObservation,
+    })
+    expect(JSON.stringify(finalizedFailureEvidence)).not.toContain('controlled timeout')
+  })
+
+  it('returns only after the existing strict proof and retains the 33-target contract', async () => {
+    const state = makeProofState()
+    const proof = await runner.waitForRendererProof(state, proofDependencies(), { timeoutMs: 0 })
+    expect(proof.ready).toBe(true)
+    expect(state.pageVerified).toBe(true)
+    expect(state.lastPageProofObservation).toMatchObject({
+      errorCategory: null,
+      candidateCount: 1,
+      pageCandidateCount: 1,
+      actualOrigin: runner.APP_ORIGIN,
+      actualPathname: '/',
+      electronApi: true,
+      mainModuleLoaded: true,
+    })
+    expect(runner.buildRunTargets()).toHaveLength(33)
+  })
+
+  it('selects the sole strict page proof and closes each unselected CDP connection', async () => {
+    const targets = [
+      { ...pageTarget, id: 'unselected-candidate', url: runner.APP_ORIGIN + '/C:/Users/FixtureUser?token=private#hidden' },
+      { ...pageTarget, id: 'verified-candidate' },
+    ]
+    const connections = new Map<string, any>()
+    const enable = vi.fn(async () => {})
+    const evaluate = vi.fn(async (_cdp: any, target: any) => runner.browserPageProofObservation(
+      browserPageEnvironment(target.id === 'verified-candidate' ? {} : { electronApi: null }),
+      runner.APP_ORIGIN,
+      runner.browserPageProof,
+    ))
+    const state = makeProofState()
+    const proof = await runner.waitForRendererProof(state, {
+      getTargets: async () => targets,
+      connect: async (target: any) => {
+        const connection = { close: vi.fn() }
+        connections.set(target.id, connection)
+        return connection
+      },
+      enable,
+      evaluate,
+      now: () => 1790000000000,
+      wait: async () => {},
+    }, { timeoutMs: 0 })
+
+    expect(proof.ready).toBe(true)
+    expect(enable).toHaveBeenCalledTimes(2)
+    expect(evaluate).toHaveBeenCalledTimes(2)
+    expect(state.pageVerified).toBe(true)
+    expect(state.pageTarget.id).toBe('verified-candidate')
+    expect(state.cdp).toBe(connections.get('verified-candidate'))
+    expect(connections.get('unselected-candidate').close).toHaveBeenCalledTimes(1)
+    expect(connections.get('verified-candidate').close).not.toHaveBeenCalled()
+    expect(state.lastPageProofObservation.candidates).toMatchObject([
+      { type: 'page', protocol: 'http:', origin: runner.APP_ORIGIN, pathname: '[redacted-path]', stage: 'strict-proof', proofPassed: false, errorCategory: 'electron-api-missing' },
+      { type: 'page', protocol: 'http:', origin: runner.APP_ORIGIN, pathname: '/', stage: 'verified', proofPassed: true, errorCategory: null },
+    ])
+    const observation = JSON.stringify(state.lastPageProofObservation)
+    expect(observation).not.toMatch(/unselected-candidate|verified-candidate|FixtureUser|C:|token=private|#hidden/u)
+  })
+
+  it('fails closed and closes every connection when multiple candidates pass strict proof', async () => {
+    const targets = [
+      { ...pageTarget, id: 'candidate-one' },
+      { ...pageTarget, id: 'candidate-two' },
+    ]
+    const connections = new Map<string, any>()
+    const state = makeProofState()
+    await expect(runner.waitForRendererProof(state, {
+      getTargets: async () => targets,
+      connect: async (target: any) => {
+        const connection = { close: vi.fn() }
+        connections.set(target.id, connection)
+        return connection
+      },
+      enable: async () => {},
+      evaluate: async () => runner.browserPageProofObservation(browserPageEnvironment(), runner.APP_ORIGIN, runner.browserPageProof),
+      now: () => 1790000000000,
+      wait: async () => {},
+    }, { timeoutMs: 0 })).rejects.toThrow(/proof did not pass/u)
+
+    expect(state.pageVerified).toBe(false)
+    expect(state.cdp).toBeNull()
+    expect(state.lastPageProofObservation.errorCategory).toBe('strict-proof-mismatch')
+    expect(state.lastPageProofObservation.candidates.map((candidate: any) => candidate.proofPassed)).toEqual([true, true])
+    expect(connections.get('candidate-one').close).toHaveBeenCalledTimes(1)
+    expect(connections.get('candidate-two').close).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails closed when one candidate passes but another admitted candidate evaluation errors', async () => {
+    const targets = [
+      { ...pageTarget, id: 'verified-candidate' },
+      { ...pageTarget, id: 'unknown-candidate' },
+    ]
+    const connections = new Map<string, any>()
+    const state = makeProofState()
+    await expect(runner.waitForRendererProof(state, {
+      getTargets: async () => targets,
+      connect: async (target: any) => {
+        const connection = { close: vi.fn() }
+        connections.set(target.id, connection)
+        return connection
+      },
+      enable: async () => {},
+      evaluate: async (_cdp: any, target: any) => {
+        if (target.id === 'unknown-candidate') {
+          throw Object.assign(new Error('controlled evaluation failure'), { name: 'RuntimeEvaluationError' })
+        }
+        return runner.browserPageProofObservation(browserPageEnvironment(), runner.APP_ORIGIN, runner.browserPageProof)
+      },
+      now: () => 1790000000000,
+      wait: async () => {},
+    }, { timeoutMs: 0 })).rejects.toThrow(/proof did not pass/u)
+
+    expect(state.pageVerified).toBe(false)
+    expect(state.cdp).toBeNull()
+    expect(state.cdpReady).toBe(false)
+    expect(state.lastPageProofObservation.strictProofPassCount).toBe(1)
+    expect(state.lastPageProofObservation.candidates).toMatchObject([
+      { stage: 'verified', proofPassed: true, errorCategory: null },
+      { stage: 'renderer-proof', proofPassed: false, errorCategory: 'cdp-evaluation-error' },
+    ])
+    expect([...connections.values()].every((connection) => connection.close.mock.calls.length === 1)).toBe(true)
+  })
+
+  it.each([
+    ['CDP connection exception', { connectError: Object.assign(new Error('failed https://private.test/devtools?page=secret C:\\Users\\Alice\\page.js'), { name: 'WebSocketError' }) }, 'cdp-connection-error'],
+    ['CDP evaluation exception', { evaluateError: Object.assign(new Error('failed https://private.test/render?token=secret'), { name: 'RuntimeEvaluationError' }) }, 'cdp-evaluation-error'],
+    ['document not ready', { proofEnvironment: browserPageEnvironment({ documentElement: null }) }, 'document-not-ready'],
+    ['renderer href/origin/protocol mismatch', { proofEnvironment: browserPageEnvironment({ href: 'about:blank', origin: 'null', protocol: 'about:', pathname: 'blank' }) }, 'renderer-identity-mismatch'],
+    ['renderer origin mismatch', { targets: [{ ...pageTarget, url: 'http://outside.invalid/' }], proofEnvironment: browserPageEnvironment({ href: 'http://outside.invalid/' }) }, 'renderer-identity-mismatch'],
+    ['electronAPI missing', { proofEnvironment: browserPageEnvironment({ electronApi: null }) }, 'electron-api-missing'],
+    ['source module missing', { proofEnvironment: browserPageEnvironment({ moduleEntry: null }) }, 'main-module-not-loaded'],
+    ['other strict proof field mismatch', { proofEnvironment: browserPageEnvironment({ theme: { 'data-theme': '', 'data-theme-pack': '' } }) }, 'strict-proof-mismatch'],
+  ])('classifies %s without persisting private URLs, query data, paths, or stacks', async (_label, options, category) => {
+    const state = await runSingleProofAttempt(options)
+    expect(state.lastPageProofObservation.errorCategory).toBe(category)
+    expect(state.proofConnections.every((connection: any) => connection.close.mock.calls.length === 1)).toBe(true)
+    const serialized = JSON.stringify(state.lastPageProofObservation)
+    expect(serialized).not.toMatch(/private\.test|secret|Alice|page\.js|devtools\?/u)
+    expect(serialized).toMatch(/candidateCount|candidateTypes/u)
+  })
+
+  it('accepts only a console host under a registered root with an intact chain and matching creation window', () => {
+    const created = '20260921230000.000000+480'
+    const vite = {
+      ProcessId: 101, ParentProcessId: 1, ExecutablePath: 'C:\\Program Files\\nodejs\\node.exe',
+      CommandLine: 'node vite --strictPort 5173', CreationDate: created,
+    }
+    const electron = {
+      ProcessId: 301, ParentProcessId: 1, ExecutablePath: runner.OWNED_ELECTRON_EXE,
+      CommandLine: 'electron owned profile --remote-debugging-port=49269', CreationDate: created,
+    }
+    const conhost = {
+      ProcessId: 102, ParentProcessId: 101, ExecutablePath: 'C:\\Windows\\System32\\conhost.exe',
+      CommandLine: '0xffffffff -ForceV1', CreationDate: '20260921230001.000000+480',
+    }
+    const rows = [vite, electron, conhost]
+    const state = {
+      children: { vite: { pid: 101 }, electron: { pid: 301 } },
+      launchContract: { vite: { executable: vite.ExecutablePath } },
+      processRoots: { vite: runner.processIdentity(vite), electron: runner.processIdentity(electron) },
+    }
+    expect(runner.recordOwnedProcessTree(state, rows).map((item: any) => item.pid)).toEqual([101, 301, 102])
+    expect(runner.assertOwnedConsoleHostDescendant(conhost, rows, Object.values(state.processRoots), { systemRoot: 'C:\\Windows' })).toMatchObject({ rootPid: 101 })
+  })
+
+  it('reports a finite redacted category for each rejected console-host proof', () => {
+    const created = '20260921230000.000000+480'
+    const scenarios = [
+      ['path', 'path'] as const,
+      ['root', 'root'] as const,
+      ['parent-chain', 'parent-chain'] as const,
+      ['identity', 'identity'] as const,
+      ['time-window', 'time-window'] as const,
+    ]
+
+    for (const [kind, expected] of scenarios) {
+      const vite = {
+        ProcessId: 501, ParentProcessId: kind === 'parent-chain' ? 777 : 1,
+        ExecutablePath: 'C:\\Program Files\\nodejs\\node.exe',
+        CommandLine: 'node vite --strictPort 5173', CreationDate: created,
+      }
+      const electron = {
+        ProcessId: 601, ParentProcessId: 1, ExecutablePath: runner.OWNED_ELECTRON_EXE,
+        CommandLine: 'electron owned profile --remote-debugging-port=49269', CreationDate: created,
+      }
+      const host = {
+        ProcessId: 502, ParentProcessId: 501,
+        ExecutablePath: kind === 'path' ? 'C:\\SecretUser\\private\\conhost.exe' : 'C:\\Windows\\System32\\conhost.exe',
+        CommandLine: 'secret console-host command line',
+        CreationDate: kind === 'time-window' ? '20260921230016.000000+480' : '20260921230001.000000+480',
+      }
+      const system = {
+        ProcessId: 1, ParentProcessId: 0, ExecutablePath: 'C:\\Windows\\System32\\ntoskrnl.exe',
+        CommandLine: '', CreationDate: '20260921225959.000000+480',
+      }
+      const viteIdentity = runner.processIdentity(vite)
+      const electronIdentity = runner.processIdentity(electron)
+      const registeredRoots: Record<string, any> = {
+        vite: kind === 'parent-chain' ? { ...viteIdentity, pid: 999 }
+          : kind === 'identity' ? { ...viteIdentity, creationDate: '20260921225959.000000+480' }
+            : viteIdentity,
+        electron: electronIdentity,
+      }
+      const roots = kind === 'root' ? {} : registeredRoots
+      const state = {
+        children: { vite: { pid: 501 }, electron: { pid: 601 } },
+        launchContract: { vite: { executable: vite.ExecutablePath } },
+        processRoots: registeredRoots,
+      }
+      let message = ''
+      try {
+        runner.recordOwnedProcessTree(state, [vite, electron, host, system], roots)
+      } catch (error) {
+        message = (error as Error).message
+      }
+
+      expect(message).toBe('owned console host rejected: ' + expected)
+      expect(message).not.toMatch(/SecretUser|secret console-host command line|C:\\\\Users/u)
+    }
+  })
+
+  it('rejects a System32 console host owned by an unrelated process root', () => {
+    const created = '20260921230000.000000+480'
+    const root = {
+      ProcessId: 701, ParentProcessId: 1, ExecutablePath: 'C:\\Program Files\\nodejs\\node.exe',
+      CommandLine: 'node vite --strictPort 5173', CreationDate: created,
+    }
+    const externalRoot = {
+      ProcessId: 801, ParentProcessId: 1, ExecutablePath: 'C:\\Windows\\explorer.exe',
+      CommandLine: 'explorer.exe', CreationDate: created,
+    }
+    const systemRoot = {
+      ProcessId: 1, ParentProcessId: 0, ExecutablePath: 'C:\\Windows\\System32\\ntoskrnl.exe',
+      CommandLine: '', CreationDate: '20260921225958.000000+480',
+    }
+    const conhost = {
+      ProcessId: 802, ParentProcessId: 801, ExecutablePath: 'C:\\Windows\\System32\\conhost.exe',
+      CommandLine: '0xffffffff -ForceV1', CreationDate: '20260921230001.000000+480',
+    }
+    expect(() => runner.assertOwnedConsoleHostDescendant(conhost, [root, externalRoot, systemRoot, conhost], [runner.processIdentity(root)], { systemRoot: 'C:\\Windows' }))
+      .toThrow(/registered runner-root ancestor/u)
+  })
+
+  it.each([
+    ['external console host', (row: any) => ({ ...row, ExecutablePath: 'C:\\Tools\\conhost.exe' }), (rows: any[]) => rows, 'C:\\Windows'],
+    ['broken parent chain', (row: any) => ({ ...row, ParentProcessId: 999 }), (rows: any[]) => rows, 'C:\\Windows'],
+    ['creation window mismatch', (row: any) => ({ ...row, CreationDate: '2026-09-21T15:02:00.000Z' }), (rows: any[]) => rows, 'C:\\Windows'],
+  ])('rejects %s console hosts', (_label, alterHost, alterRows, systemRoot) => {
+    const created = '20260921230000.000000+480'
+    const root = {
+      ProcessId: 501, ParentProcessId: 1, ExecutablePath: 'C:\\Program Files\\nodejs\\node.exe',
+      CommandLine: 'node vite --strictPort 5173', CreationDate: created,
+    }
+    const host = alterHost({
+      ProcessId: 502, ParentProcessId: 501, ExecutablePath: 'C:\\Windows\\System32\\conhost.exe',
+      CommandLine: '0xffffffff -ForceV1', CreationDate: '20260921230001.000000+480',
+    })
+    const rows = alterRows([root, host])
+    expect(() => runner.assertOwnedConsoleHostDescendant(host, rows, [runner.processIdentity(root)], { systemRoot })).toThrow(/console host|parent chain|ancestor|creation window/u)
+  })
+})

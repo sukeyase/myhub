@@ -1,0 +1,121 @@
+{
+  "home": {
+    "name": "ホーム",
+    "description": "ようこそページ、すべてのモジュールへのクイックアクセス"
+  },
+  "search": {
+    "name": "検索",
+    "description": "すべてのリソースでコンテンツを検索"
+  },
+  "debug": {
+    "name": "Debug",
+    "description": "デバッグとテスト用"
+  },
+  "database": {
+    "name": "ローカルセーブ",
+    "description": "セーブデータを表示"
+  },
+  "users": {
+    "name": "ユーザー",
+    "description": "個人データとソフトウェアの各種データを記録",
+    "navLabel": "ユーザーページ",
+    "profile": "プロフィール",
+    "achievements": "実績",
+    "statistics": "統計"
+  },
+  "messages": {
+    "name": "メッセージ",
+    "description": "システム通知と操作履歴を表示"
+  },
+  "help": {
+    "name": "ヘルプ",
+    "description": "アプリの機能と使用方法を学ぶ"
+  },
+  "changelog": {
+    "name": "更新履歴",
+    "description": "バージョン更新と機能変更"
+  },
+  "settings": {
+    "name": "設定",
+    "description": "アプリの設定と環境設定を管理"
+  },
+  "collections": {
+    "name": "コレクション",
+    "description": "コレクションを管理"
+  },
+  "resource-view": {
+    "name": "リソースビュー",
+    "description": "リソースビューページ"
+  },
+  "resource-library": {
+    "name": "リソースライブラリ",
+    "description": "すべてのリソースを閲覧"
+  },
+  "favorites": {
+    "name": "お気に入り",
+    "description": "すべてのお気に入りリソースを横断的に表示"
+  },
+  "category-center": {
+    "name": "カテゴリセンター",
+    "description": "システムカテゴリとカスタムカテゴリを管理"
+  },
+  "recent": {
+    "name": "最近閲覧",
+    "description": "最近閲覧したコンテンツを表示"
+  },
+  "resourceLibraryAggregate": {
+    "subtitle": "すべてのリソースを読み取り専用で一覧できます。",
+    "categoryPagesTitle": "既存のカテゴリページ",
+    "categoryPagesDescription": "カテゴリページへ移動します。下の絞り込みはこの一覧だけに適用されます。",
+    "filtersTitle": "この一覧を絞り込む",
+    "typeTitle": "リソースの種類",
+    "allTypes": "すべての種類",
+    "tagsTitle": "現在の範囲の Tag",
+    "emptyTypeFacets": "選択できるリソースの種類はありません。",
+    "emptyTagFacets": "現在の範囲に Tag はありません。",
+    "clearTags": "Tag を解除",
+    "clearFilters": "絞り込みを解除",
+    "collectionLabel": "集約リソース",
+    "collectionControls": "一覧の操作",
+    "matchedCount": "{count} 件",
+    "loadedCount": "読み込み済み {count} 件",
+    "partialFailures": "{count} 件のカテゴリページを読み込めませんでした。",
+    "retry": "再試行",
+    "panelPersistenceError": "パネルの配置を保存できませんでした。もう一度お試しください。",
+    "loadingTitle": "リソースを読み込み中",
+    "loadingDescription": "利用可能なカテゴリページを読み込んでいます。",
+    "emptyTitle": "リソースはありません",
+    "emptyDescription": "利用可能なページからリソースは返されませんでした。",
+    "noMatchesTitle": "条件に一致するリソースはありません",
+    "noMatchesDescription": "絞り込み条件を変更または解除してください。",
+    "errorTitle": "リソースを読み込めませんでした",
+    "errorDescription": "利用可能なカテゴリページを読み込めませんでした。",
+    "filterByType": "種類で絞り込む",
+    "filterByTag": "Tag で絞り込む: {tag}",
+    "sortLabel": "並び替え",
+    "sortNameAscending": "名前順（昇順）",
+    "sortNameDescending": "名前順（降順）",
+    "sortTypeAscending": "種類順（昇順）",
+    "sortTypeDescending": "種類順（降順）",
+    "pageSizeLabel": "1 ページの件数",
+    "paginationLabel": "リソースページ",
+    "previousPage": "前のページ",
+    "nextPage": "次のページ",
+    "pageStatus": "{pages} ページ中 {page} ページ",
+    "leftPanelLabel": "絞り込み",
+    "rightPanelLabel": "リソースの詳細",
+    "detail": {
+      "title": "リソースの詳細",
+      "type": "種類",
+      "page": "カテゴリページ",
+      "tags": "Tag",
+      "description": "説明",
+      "emptyTitle": "リソースを選択してください",
+      "emptyDescription": "カードを選ぶと、ここに読み取り専用の詳細が表示されます。",
+      "noTags": "Tag はありません",
+      "noDescription": "説明はありません",
+      "untitled": "無題のリソース",
+      "tagAction": "この Tag で絞り込む"
+    }
+  }
+}

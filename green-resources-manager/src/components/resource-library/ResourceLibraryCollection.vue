@@ -1,0 +1,101 @@
+<template>
+  <ResourceCollectionGrid
+    v-if="viewMode === 'grid'"
+    class="resource-library-collection"
+    :items="items"
+    :item-key="itemKey"
+    state="ready"
+    view-mode="grid"
+    :grid-template-columns="gridTemplateColumns"
+    :gap="GAP"
+    :padding="PADDING"
+    :custom-style="customLayoutStyle"
+    :style="resourceLibraryGridStyle"
+    :single-column-on-mobile="singleColumnOnMobile"
+    :has-supplemental-content="hasVisibleFolders"
+  >
+    <template #item="{ item, index }">
+      <slot name="item" :item="item" :index="index" :view-mode="'grid'" />
+    </template>
+    <template #supplemental>
+      <slot name="supplemental" />
+    </template>
+  </ResourceCollectionGrid>
+
+  <ResourceListView
+    v-else
+    class="resource-library-collection"
+    :items="items"
+    :item-key="itemKey"
+    :gap="GAP"
+    :padding="PADDING"
+    :style="resourceLibraryListStyle"
+  >
+    <template #item="{ item, index }">
+      <slot name="item" :item="item" :index="index" :view-mode="'list'" />
+    </template>
+    <template #supplemental>
+      <slot name="supplemental" />
+    </template>
+  </ResourceListView>
+</template>
+
+<script setup lang="ts" generic="T">
+import { computed } from 'vue'
+import ResourceCollectionGrid from '../library-shell/ResourceCollectionGrid.vue'
+import ResourceListView from './ResourceListView.vue'
+
+const GAP = '20px'
+const PADDING = '10px 20px'
+
+const props = withDefaults(defineProps<{
+  items?: T[]
+  itemKey?: keyof T | ((item: T, index: number) => string | number)
+  viewMode?: 'grid' | 'list'
+  hasVisibleFolders?: boolean
+  scale?: number
+  baseWidth?: number
+  minScaledWidth?: number
+  maxScaledWidth?: number
+  customLayoutStyle?: Record<string, string>
+  singleColumnOnMobile?: boolean
+}>(), {
+  items: () => [],
+  viewMode: 'grid',
+  hasVisibleFolders: false,
+  scale: 100,
+  baseWidth: 400,
+  minScaledWidth: 100,
+  maxScaledWidth: undefined,
+  customLayoutStyle: undefined,
+  singleColumnOnMobile: true,
+})
+
+/** 保留现有 scale/min/max 计算，并为资源库表现增加 bounded track 上限。 */
+const scaledWidth = computed(() => {
+  let width = Math.round(props.baseWidth * (props.scale / 100))
+  width = Math.max(width, props.minScaledWidth)
+  if (props.maxScaledWidth !== undefined) width = Math.min(width, props.maxScaledWidth)
+  return width
+})
+
+/**
+ * Resource-library presentation cap only. The existing scale/min/max calculation
+ * remains authoritative; this cap prevents a single grid item from stretching
+ * across the entire content rail when the page configuration is wider.
+ */
+const trackWidth = computed(() => Math.min(scaledWidth.value, 300))
+
+const gridTemplateColumns = computed(() => (
+  `repeat(auto-fill, minmax(min(100%, ${trackWidth.value}px), min(100%, ${trackWidth.value}px)))`
+))
+
+const resourceLibraryGridStyle = computed<Record<string, string>>(() => ({
+  '--resource-library-grid-template-columns': gridTemplateColumns.value,
+  '--resource-library-track-width': `${trackWidth.value}px`,
+}))
+
+const resourceLibraryListStyle = computed<Record<string, string>>(() => ({
+  '--resource-library-grid-template-columns': 'minmax(0, 1fr)',
+}))
+</script>

@@ -1,0 +1,468 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { expect, it } from 'vitest'
+
+type LaunchRequestResult =
+  | { ok: true; mode: 'normal' }
+  | { ok: true; mode: 'restore-request'; requestId: string }
+  | { ok: false; code: 'INVALID_RESTORE_ARGUMENTS' }
+
+type PackageMetadata = {
+  main?: unknown
+  build?: { files?: unknown }
+}
+
+type RunOptions = {
+  exitError?: Error
+  mainError?: Error
+}
+
+type BootstrapRun = {
+  entryArgv: unknown
+  requireCalls: string[]
+  trace: string[]
+  parserArguments: unknown[]
+  processReads: string[]
+  exitCodes: unknown[]
+  blockedOperations: string[]
+  consoleOutput: unknown[][]
+  mainLoads: number
+  mainArgv: unknown
+  thrown: unknown
+}
+
+const parserSpecifier = './services/database-restore-launch-request'
+const electronSpecifier = 'electron'
+const mainSpecifier = './main'
+const validRequestId = '123e4567-e89b-42d3-a456-426614174000'
+const secondValidRequestId = 'fedcba98-7654-4321-b987-6543210bcdde'
+const validRequestArgument = '--grm-restore-request=' + validRequestId
+const invalidReservedArgument = '--grm-restore-other=unexpected'
+const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
+const requireFromTest = createRequire(import.meta.url)
+const realParser = requireFromTest('../../../electron/services/database-restore-launch-request') as {
+  parseDatabaseRestoreLaunchRequest: (argv: unknown) => LaunchRequestResult
+}
+
+function readPackageMetadata(): PackageMetadata {
+  return JSON.parse(readFileSync(resolve(appRoot, 'package.json'), 'utf8')) as PackageMetadata
+}
+
+function readPublicBootstrap(metadata: PackageMetadata): string {
+  if (metadata.main !== 'electron/bootstrap.js') {
+    throw new Error('package.main must resolve to electron/bootstrap.js')
+  }
+  return readFileSync(resolve(appRoot, metadata.main), 'utf8')
+}
+
+function deniedNamespace(name: string, blockedOperations: string[]) {
+  return new Proxy(Object.create(null) as Record<PropertyKey, unknown>, {
+    get(_target, property) {
+      blockedOperations.push(name + '.' + String(property))
+      throw new Error('Denied bootstrap operation: ' + name + '.' + String(property))
+    },
+    set(_target, property) {
+      blockedOperations.push(name + '.write.' + String(property))
+      throw new Error('Denied bootstrap write: ' + name + '.' + String(property))
+    },
+    defineProperty(_target, property) {
+      blockedOperations.push(name + '.define.' + String(property))
+      throw new Error('Denied bootstrap definition: ' + name + '.' + String(property))
+    },
+    deleteProperty(_target, property) {
+      blockedOperations.push(name + '.delete.' + String(property))
+      throw new Error('Denied bootstrap deletion: ' + name + '.' + String(property))
+    },
+  })
+}
+
+function deniedFunction(name: string, blockedOperations: string[]) {
+  return (..._arguments: unknown[]) => {
+    blockedOperations.push(name)
+    throw new Error('Denied bootstrap operation: ' + name)
+  }
+}
+
+function executeBootstrap(source: string, argv: unknown, options: RunOptions = {}): BootstrapRun {
+  const requireCalls: string[] = []
+  const trace: string[] = []
+  const parserArguments: unknown[] = []
+  const processReads: string[] = []
+  const exitCodes: unknown[] = []
+  const blockedOperations: string[] = []
+  const consoleOutput: unknown[][] = []
+  let mainLoads = 0
+  let mainArgv: unknown
+
+  const fakeProcess = new Proxy(Object.create(null) as Record<PropertyKey, unknown>, {
+    get(_target, property) {
+      if (property === 'argv') {
+        processReads.push('argv')
+        return argv
+      }
+      blockedOperations.push('process.' + String(property))
+      throw new Error('Denied process property: ' + String(property))
+    },
+    set(_target, property) {
+      blockedOperations.push('process.write.' + String(property))
+      throw new Error('Denied process write: ' + String(property))
+    },
+    defineProperty(_target, property) {
+      blockedOperations.push('process.define.' + String(property))
+      throw new Error('Denied process definition: ' + String(property))
+    },
+    deleteProperty(_target, property) {
+      blockedOperations.push('process.delete.' + String(property))
+      throw new Error('Denied process deletion: ' + String(property))
+    },
+  })
+
+  const appExit = (code: unknown) => {
+    exitCodes.push(code)
+    trace.push('app.exit:' + String(code))
+    if (options.exitError) throw options.exitError
+  }
+  const app = new Proxy(Object.create(null) as Record<PropertyKey, unknown>, {
+    get(_target, property) {
+      if (property === 'exit') return appExit
+      blockedOperations.push('app.' + String(property))
+      throw new Error('Denied Electron app property: ' + String(property))
+    },
+    set(_target, property) {
+      blockedOperations.push('app.write.' + String(property))
+      throw new Error('Denied Electron app write: ' + String(property))
+    },
+  })
+  const electronModule = new Proxy(Object.create(null) as Record<PropertyKey, unknown>, {
+    get(_target, property) {
+      if (property === 'app') return app
+      blockedOperations.push('electron.' + String(property))
+      throw new Error('Denied Electron import property: ' + String(property))
+    },
+  })
+
+  const guardedRequire = (specifier: string) => {
+    requireCalls.push(specifier)
+    trace.push('require:' + specifier)
+
+    if (specifier === parserSpecifier) {
+      return {
+        parseDatabaseRestoreLaunchRequest(candidate: unknown) {
+          parserArguments.push(candidate)
+          trace.push('parseDatabaseRestoreLaunchRequest')
+          return realParser.parseDatabaseRestoreLaunchRequest(candidate)
+        },
+      }
+    }
+    if (specifier === electronSpecifier) return electronModule
+    if (specifier === mainSpecifier) {
+      mainLoads += 1
+      mainArgv = argv
+      if (options.mainError) throw options.mainError
+      return Object.freeze({})
+    }
+
+    blockedOperations.push('require.' + specifier)
+    throw new Error('Denied bootstrap module: ' + specifier)
+  }
+
+  const guardedConsole = new Proxy(Object.create(null) as Record<PropertyKey, unknown>, {
+    get(_target, property) {
+      return (...arguments_: unknown[]) => {
+        consoleOutput.push(arguments_)
+        blockedOperations.push('console.' + String(property))
+        throw new Error('Denied bootstrap console call: ' + String(property))
+      }
+    },
+    set(_target, property) {
+      blockedOperations.push('console.write.' + String(property))
+      throw new Error('Denied bootstrap console write: ' + String(property))
+    },
+  })
+
+  const sandbox = {
+    process: fakeProcess,
+    require: guardedRequire,
+    console: guardedConsole,
+    Date: deniedFunction('Date', blockedOperations),
+    Math: deniedNamespace('Math', blockedOperations),
+    performance: deniedNamespace('performance', blockedOperations),
+    crypto: deniedNamespace('crypto', blockedOperations),
+    setTimeout: deniedFunction('setTimeout', blockedOperations),
+    setInterval: deniedFunction('setInterval', blockedOperations),
+    setImmediate: deniedFunction('setImmediate', blockedOperations),
+    queueMicrotask: deniedFunction('queueMicrotask', blockedOperations),
+    addEventListener: deniedFunction('addEventListener', blockedOperations),
+    window: deniedNamespace('window', blockedOperations),
+    document: deniedNamespace('document', blockedOperations),
+    fetch: deniedFunction('fetch', blockedOperations),
+    XMLHttpRequest: deniedFunction('XMLHttpRequest', blockedOperations),
+    BrowserWindow: deniedFunction('BrowserWindow', blockedOperations),
+    ipcMain: deniedNamespace('ipcMain', blockedOperations),
+    database: deniedNamespace('database', blockedOperations),
+    db: deniedNamespace('db', blockedOperations),
+    sqlite: deniedNamespace('sqlite', blockedOperations),
+    gpu: deniedNamespace('gpu', blockedOperations),
+    GPU: deniedNamespace('GPU', blockedOperations),
+    globalThis: deniedNamespace('globalThis', blockedOperations),
+  }
+
+  let thrown: unknown
+  try {
+    runInNewContext(source, sandbox)
+  } catch (error) {
+    thrown = error
+  }
+
+  return {
+    entryArgv: argv,
+    requireCalls,
+    trace,
+    parserArguments,
+    processReads,
+    exitCodes,
+    blockedOperations,
+    consoleOutput,
+    mainLoads,
+    mainArgv,
+    thrown,
+  }
+}
+
+function runPublicEntry(argv: unknown, options: RunOptions = {}): BootstrapRun {
+  const metadata = readPackageMetadata()
+  return executeBootstrap(readPublicBootstrap(metadata), argv, options)
+}
+
+function expectNormalEntry(run: BootstrapRun, argv: unknown): void {
+  expect(run.thrown).toBeUndefined()
+  expect(run.requireCalls).toEqual([parserSpecifier, mainSpecifier])
+  expect(run.trace).toEqual([
+    'require:' + parserSpecifier,
+    'parseDatabaseRestoreLaunchRequest',
+    'require:' + mainSpecifier,
+  ])
+  expect(run.parserArguments).toHaveLength(1)
+  expect(run.parserArguments[0]).toBe(argv)
+  expect(run.processReads).toEqual(['argv'])
+  expect(run.mainLoads).toBe(1)
+  expect(run.mainArgv).toBe(argv)
+  expect(run.exitCodes).toEqual([])
+  expect(run.blockedOperations).toEqual([])
+  expect(run.consoleOutput).toEqual([])
+}
+
+function expectRejectedEntry(run: BootstrapRun, argv: unknown, code: number): void {
+  expect(run.thrown).toBeUndefined()
+  expect(run.requireCalls).toEqual([parserSpecifier, electronSpecifier])
+  expect(run.trace).toEqual([
+    'require:' + parserSpecifier,
+    'parseDatabaseRestoreLaunchRequest',
+    'require:' + electronSpecifier,
+    'app.exit:' + String(code),
+  ])
+  expect(run.parserArguments).toHaveLength(1)
+  expect(run.parserArguments[0]).toBe(argv)
+  expect(run.processReads).toEqual(['argv'])
+  expect(run.exitCodes).toEqual([code])
+  expect(run.mainLoads).toBe(0)
+  expect(run.blockedOperations).toEqual([])
+  expect(run.consoleOutput).toEqual([])
+}
+
+it('resolves and executes the actual package entry while retaining the existing Electron file glob', () => {
+  const metadata = readPackageMetadata()
+  expect(metadata.main).toBe('electron/bootstrap.js')
+  expect(metadata.build?.files).toEqual(expect.arrayContaining(['electron/**/*']))
+
+  const argv = ['ordinary-public-entry-control']
+  const original = [...argv]
+  const run = executeBootstrap(readPublicBootstrap(metadata), argv)
+  expectNormalEntry(run, argv)
+  expect(argv).toEqual(original)
+})
+
+it('loads only the real parser and the legacy Main once for an empty argv', () => {
+  const argv: string[] = []
+  const run = runPublicEntry(argv)
+  expectNormalEntry(run, argv)
+})
+
+it('keeps ordinary executable, root, GPU, and business arguments unchanged', () => {
+  const argv = [
+    'C:\\Program Files\\GreenResourcesManager\\GreenResourcesManager.exe',
+    'C:\\Fixture\\AppData\\GreenResourcesManager',
+    '--disable-gpu',
+    '--enable-gpu-compositing',
+    '--open-resource',
+    'D:\\收藏\\资料',
+  ]
+  const original = [...argv]
+  const run = runPublicEntry(argv)
+
+  expectNormalEntry(run, argv)
+  expect(argv).toEqual(original)
+})
+
+it('preserves separators and unknown arguments through the ordinary Main load', () => {
+  const argv = [
+    'GreenResourcesManager.exe',
+    '--',
+    '--open-resource',
+    '资料目录',
+    '--unknown-switch=value',
+  ]
+  const original = [...argv]
+  const run = runPublicEntry(argv)
+
+  expectNormalEntry(run, argv)
+  expect(argv).toEqual(original)
+})
+
+it('rejects one valid restore request with exit code 78 before loading Main', () => {
+  const argv = [validRequestArgument]
+  const run = runPublicEntry(argv)
+
+  expectRejectedEntry(run, argv, 78)
+})
+
+it('rejects a valid request on either side of the separator with isolated execution state', () => {
+  const argvCases = [
+    [validRequestArgument, '--', 'ordinary-after'],
+    ['ordinary-before', '--', validRequestArgument],
+    ['--', validRequestArgument],
+  ]
+  const runs = argvCases.map((argv) => ({ argv, run: runPublicEntry(argv) }))
+
+  for (const { argv, run } of runs) {
+    expectRejectedEntry(run, argv, 78)
+  }
+  expect(runs.map(({ run }) => run.exitCodes)).toEqual([[78], [78], [78]])
+  expect(runs[0].run.trace).not.toBe(runs[1].run.trace)
+  expect(runs[0].run.exitCodes).not.toBe(runs[1].run.exitCodes)
+  runs[0].run.exitCodes.push(64)
+  expect(runs[1].run.exitCodes).toEqual([78])
+})
+
+it('rejects missing, empty, case-variant, and malformed reserved arguments with code 64 and no output', () => {
+  const malformedArguments = [
+    '--grm-restore-request',
+    '--grm-restore-request=',
+    '--GRM-RESTORE-REQUEST=' + validRequestId,
+    '--grm-restore=enabled',
+    '--grm-restore-request-extra=' + validRequestId,
+  ]
+
+  for (const argument of malformedArguments) {
+    const argv = [argument]
+    const run = runPublicEntry(argv)
+    expectRejectedEntry(run, argv, 64)
+    expect(run.consoleOutput).toEqual([])
+  }
+})
+
+it('rejects duplicate reserved identifiers whether they match or differ', () => {
+  const duplicateCases = [
+    [validRequestArgument, validRequestArgument],
+    [validRequestArgument, '--grm-restore-request=' + secondValidRequestId],
+  ]
+
+  for (const argv of duplicateCases) {
+    const run = runPublicEntry(argv)
+    expectRejectedEntry(run, argv, 64)
+  }
+})
+
+it('uses the real parser to reject malformed argv, NUL, oversized values, and accessors without reading getters', () => {
+  let getterCalls = 0
+  const getterArgv = [validRequestArgument, 'ordinary']
+  Object.defineProperty(getterArgv, '1', {
+    configurable: true,
+    enumerable: true,
+    get() {
+      getterCalls += 1
+      throw new Error('private argv getter detail')
+    },
+  })
+  class DerivedArgv extends Array<string> {}
+  const malformedArgv: unknown[] = [
+    null,
+    {},
+    new DerivedArgv(validRequestArgument),
+    getterArgv,
+    ['ordinary\u0000value'],
+    ['x'.repeat(4097)],
+  ]
+
+  for (const argv of malformedArgv) {
+    const run = runPublicEntry(argv)
+    expectRejectedEntry(run, argv, 64)
+  }
+  expect(getterCalls).toBe(0)
+})
+
+it('propagates the original legacy Main error without retrying or switching to Electron exit', () => {
+  const argv = ['ordinary']
+  const mainError = new Error('legacy Main sentinel')
+  const run = runPublicEntry(argv, { mainError })
+
+  expect(run.thrown).toBe(mainError)
+  expect(run.requireCalls).toEqual([parserSpecifier, mainSpecifier])
+  expect(run.trace).toEqual([
+    'require:' + parserSpecifier,
+    'parseDatabaseRestoreLaunchRequest',
+    'require:' + mainSpecifier,
+  ])
+  expect(run.parserArguments).toHaveLength(1)
+  expect(run.parserArguments[0]).toBe(argv)
+  expect(run.processReads).toEqual(['argv'])
+  expect(run.mainLoads).toBe(1)
+  expect(run.mainArgv).toBe(argv)
+  expect(run.exitCodes).toEqual([])
+  expect(run.blockedOperations).toEqual([])
+  expect(run.consoleOutput).toEqual([])
+})
+
+it('does not continue after app.exit returns for either rejected route', () => {
+  const cases = [
+    { argv: [invalidReservedArgument], code: 64 },
+    { argv: [validRequestArgument], code: 78 },
+  ]
+
+  for (const { argv, code } of cases) {
+    const run = runPublicEntry(argv)
+    expectRejectedEntry(run, argv, code)
+  }
+})
+
+it('propagates an app.exit error without loading Main or falling back to process.exit', () => {
+  const cases = [
+    { argv: [invalidReservedArgument], code: 64 },
+    { argv: [validRequestArgument], code: 78 },
+  ]
+
+  for (const { argv, code } of cases) {
+    const exitError = new Error('app.exit sentinel')
+    const run = runPublicEntry(argv, { exitError })
+
+    expect(run.thrown).toBe(exitError)
+    expect(run.requireCalls).toEqual([parserSpecifier, electronSpecifier])
+    expect(run.trace).toEqual([
+      'require:' + parserSpecifier,
+      'parseDatabaseRestoreLaunchRequest',
+      'require:' + electronSpecifier,
+      'app.exit:' + String(code),
+    ])
+    expect(run.parserArguments).toHaveLength(1)
+    expect(run.parserArguments[0]).toBe(argv)
+    expect(run.processReads).toEqual(['argv'])
+    expect(run.exitCodes).toEqual([code])
+    expect(run.mainLoads).toBe(0)
+    expect(run.blockedOperations).toEqual([])
+    expect(run.consoleOutput).toEqual([])
+  }
+})

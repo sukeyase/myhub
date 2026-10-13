@@ -1,0 +1,379 @@
+.adaptive-workspace-shell {
+  --workspace-left-width: clamp(13rem, 19vw, 20rem);
+  --workspace-right-width: clamp(15rem, 23vw, 24rem);
+  --workspace-gap: clamp(0.5rem, 1.25vw, 1.25rem);
+  --workspace-panel-padding: clamp(0.75rem, 1.5vw, 1.5rem);
+  --workspace-glass-strong: color-mix(in srgb, var(--bg-sidebar) 78%, transparent);
+  --workspace-glass-soft: color-mix(in srgb, var(--bg-page) 88%, transparent);
+  --workspace-glass-border: color-mix(in srgb, var(--border-color) 72%, transparent);
+
+  position: relative;
+  display: grid;
+  grid-template:
+    "header header header" auto
+    "left main right" minmax(0, 1fr) /
+    auto minmax(0, 1fr) auto;
+  gap: var(--workspace-gap);
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  color: var(--text-primary);
+  background: var(--workspace-glass-soft);
+  border: 1px solid var(--workspace-glass-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+}
+
+.adaptive-workspace-shell__header {
+  position: relative;
+  grid-area: header;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  padding: var(--spacing-xs) var(--workspace-panel-padding);
+  border-block-end: 1px solid var(--workspace-glass-border);
+  background: transparent;
+}
+
+.adaptive-workspace-shell__header :deep(.app-page-header) {
+  margin-block-end: 0;
+}
+
+.adaptive-workspace-shell__header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--workspace-glass-soft);
+  backdrop-filter: blur(0.75rem);
+  pointer-events: none;
+}
+
+.adaptive-workspace-shell__header-content {
+  position: relative;
+  grid-column: 2;
+  z-index: 1;
+  min-width: 0;
+}
+
+.adaptive-workspace-shell__main {
+  min-width: 0;
+}
+
+.adaptive-workspace-shell__toggle {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: max(2.75rem, 44px);
+  min-width: max(2.75rem, 44px);
+  height: max(2.75rem, 44px);
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-xs);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+  z-index: 1;
+}
+
+.adaptive-workspace-shell__toggle--left {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.adaptive-workspace-shell__toggle--right {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.adaptive-workspace-shell--compact.adaptive-workspace-shell--left-open
+  .adaptive-workspace-shell__toggle--left,
+.adaptive-workspace-shell--compact.adaptive-workspace-shell--right-open
+  .adaptive-workspace-shell__toggle--right,
+.adaptive-workspace-shell--tablet.adaptive-workspace-shell--right-open
+  .adaptive-workspace-shell__toggle--right {
+  z-index: calc(var(--z-modal, 1050) + 1);
+}
+
+/* opt-in 浮层（overlayCloseRail）打开时，header 旧 toggle 必须让位：
+ * 它会在浮层坐标下浮到面板与树首节点之上，形成重复的关闭入口。
+ * 用 display:none 移除布局与绘制（模板已同时加 [hidden]/[inert] 移除可聚焦性与可访问树），
+ * 而不是只降低 z-index——降层只解决视觉，键盘仍可访问。
+ * 注意：当前资源/分类消费者在 header 用 minmax(var(--workspace-control-size), auto)
+ * 保留两侧控制轨道，header-content 固定第 2 列；本规则只让该按钮自身让位，
+ * 不是“删除列占位”，也不需要为未启用消费者新建布局框架。
+ * 面板关闭或回到 desktop 后该 class 组合不再成立，随即恢复。
+ * 只作用于 opt-in 消费者；未 opt-in 的共享消费者默认结构不变。 */
+.adaptive-workspace-shell--overlay-close-rail.adaptive-workspace-shell--compact.adaptive-workspace-shell--left-open
+  .adaptive-workspace-shell__toggle--left,
+.adaptive-workspace-shell--overlay-close-rail.adaptive-workspace-shell--compact.adaptive-workspace-shell--right-open
+  .adaptive-workspace-shell__toggle--right,
+.adaptive-workspace-shell--overlay-close-rail.adaptive-workspace-shell--tablet.adaptive-workspace-shell--right-open
+  .adaptive-workspace-shell__toggle--right {
+  display: none;
+}
+
+.adaptive-workspace-shell__toggle:hover {
+  color: var(--color-accent);
+  border-color: var(--border-color-strong);
+  background: var(--bg-input-hover);
+}
+
+.adaptive-workspace-shell__toggle:active {
+  transform: scale(0.96);
+}
+
+.adaptive-workspace-shell__toggle:focus-visible,
+.adaptive-workspace-shell__backdrop:focus-visible {
+  outline: 0.1875rem solid var(--color-primary);
+  outline-offset: 0.125rem;
+}
+
+.adaptive-workspace-shell__panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: var(--workspace-panel-padding);
+  border: 1px solid var(--workspace-glass-border);
+  border-radius: var(--radius-xl);
+  background: var(--workspace-glass-strong);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(1.25rem) saturate(120%);
+}
+
+.adaptive-workspace-shell__panel--left {
+  grid-area: left;
+  width: var(--workspace-left-width);
+}
+
+.adaptive-workspace-shell__panel--right {
+  grid-area: right;
+  width: var(--workspace-right-width);
+}
+
+.adaptive-workspace-shell__main {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  padding: var(--spacing-xs);
+  background: var(--workspace-glass-soft);
+}
+
+.adaptive-workspace-shell__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal-backdrop, 1040);
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: var(--bg-overlay);
+  backdrop-filter: blur(0.25rem);
+}
+
+.adaptive-workspace-shell__panel--overlay {
+  position: fixed;
+  top: clamp(0.5rem, 2vw, 1.5rem);
+  bottom: clamp(0.5rem, 2vw, 1.5rem);
+  z-index: var(--z-modal, 1050);
+  max-width: calc(100vw - clamp(1rem, 4vw, 3rem));
+  animation: workspace-panel-in var(--duration-base) var(--ease-out);
+}
+
+.adaptive-workspace-shell__panel--left.adaptive-workspace-shell__panel--overlay {
+  left: clamp(0.5rem, 2vw, 1.5rem);
+}
+
+.adaptive-workspace-shell__panel--right.adaptive-workspace-shell__panel--overlay {
+  right: clamp(0.5rem, 2vw, 1.5rem);
+}
+
+@keyframes workspace-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@media (max-width: 1100px) {
+  .adaptive-workspace-shell {
+    --workspace-left-width: clamp(12rem, 24vw, 15rem);
+    --workspace-right-width: min(24rem, calc(100vw - 1rem));
+    grid-template:
+      "header header" auto
+      "left main" minmax(0, 1fr) /
+      auto minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 800px) {
+  .adaptive-workspace-shell {
+    --workspace-panel-padding: clamp(0.625rem, 2.5vw, 1rem);
+    grid-template:
+      "header" auto
+      "main" minmax(0, 1fr) /
+      minmax(0, 1fr);
+    border-radius: var(--radius-lg);
+  }
+
+  .adaptive-workspace-shell__header {
+    padding-inline: var(--workspace-panel-padding);
+  }
+
+  .adaptive-workspace-shell__panel--left,
+  .adaptive-workspace-shell__panel--right {
+    width: min(82vw, 22rem);
+  }
+}
+
+@media (min-width: 1101px) and (max-width: 1439px) {
+  .adaptive-workspace-shell {
+    --workspace-left-width: clamp(12rem, 18vw, 15.5rem);
+    --workspace-right-width: clamp(16rem, 22vw, 20rem);
+    --workspace-gap: clamp(0.5rem, 1vw, 1rem);
+  }
+}
+
+@media (min-width: 1440px) {
+  .adaptive-workspace-shell {
+    --workspace-left-width: clamp(15rem, 18vw, 19rem);
+    --workspace-right-width: clamp(19rem, 22vw, 24rem);
+  }
+}
+
+@supports not ((backdrop-filter: blur(0.25rem)) or (-webkit-backdrop-filter: blur(0.25rem))) {
+  .adaptive-workspace-shell__backdrop {
+    background: var(--bg-overlay, rgba(15, 23, 42, 0.72));
+  }
+
+  .adaptive-workspace-shell__panel--overlay {
+    background: var(--bg-card);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adaptive-workspace-shell__toggle {
+    transition: none;
+  }
+
+  .adaptive-workspace-shell__panel--overlay {
+    animation: none;
+  }
+}
+
+/* Round 23D：只为资源页与分类中心覆盖浅色收藏馆材质。
+ * 共享 shell 的默认值仍服务其它页面；不要把 header 提升到 overlay 之上。 */
+.adaptive-workspace-shell.generic-resource-workspace,
+.adaptive-workspace-shell.category-center-workspace__shell {
+  --workspace-control-size: max(2.75rem, 44px);
+  --workspace-glass-strong: color-mix(in srgb, var(--bg-card) 88%, var(--bg-page));
+  --workspace-glass-soft: color-mix(in srgb, var(--bg-page) 92%, var(--bg-card));
+  --workspace-glass-border: color-mix(in srgb, var(--border-color) 78%, var(--bg-card));
+
+  background: var(--workspace-glass-soft);
+}
+
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__header,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header {
+  grid-template-columns: minmax(var(--workspace-control-size), auto) minmax(0, 1fr) minmax(var(--workspace-control-size), auto);
+  background: transparent;
+  border-block-end-color: var(--workspace-glass-border);
+}
+
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__toggle,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__toggle {
+  width: var(--workspace-control-size);
+  min-width: var(--workspace-control-size);
+  height: var(--workspace-control-size);
+}
+
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__panel {
+  border-color: var(--workspace-glass-border);
+  background: var(--workspace-glass-strong);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(1rem) saturate(112%);
+}
+
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__main,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__main {
+  background: var(--workspace-glass-soft);
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__panel--overlay {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg, var(--shadow-md));
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-close-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: max(2.75rem, 44px);
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xs) 0 var(--spacing-sm);
+  border-block-end: 1px solid var(--workspace-glass-border, var(--border-color));
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-close-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-close {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 max(2.75rem, 44px);
+  width: max(2.75rem, 44px);
+  height: max(2.75rem, 44px);
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-close:hover {
+  border-color: var(--border-color-strong);
+  background: var(--bg-input-hover);
+  color: var(--text-primary);
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-close:focus-visible {
+  outline: 0.1875rem solid var(--color-primary);
+  outline-offset: 0.125rem;
+}
+
+.adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__overlay-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}

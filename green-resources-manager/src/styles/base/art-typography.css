@@ -1,0 +1,42 @@
+:root[data-theme="a"]:lang(zh-CN),
+:root[data-theme="b"]:lang(zh-CN),
+:root[data-theme="d"]:lang(zh-CN) {
+  --font-family-base: "DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+}
+
+:root[data-theme="a"]:lang(zh-CN) .user-view h1,
+:root[data-theme="a"]:lang(zh-CN) .user-view h2,
+:root[data-theme="a"]:lang(zh-CN) .user-view h3,
+:root[data-theme="a"]:lang(zh-CN) .user-view h4,
+:root[data-theme="b"]:lang(zh-CN) .user-view h1,
+:root[data-theme="b"]:lang(zh-CN) .user-view h2,
+:root[data-theme="b"]:lang(zh-CN) .user-view h3,
+:root[data-theme="b"]:lang(zh-CN) .user-view h4,
+:root[data-theme="d"]:lang(zh-CN) .user-view h1,
+:root[data-theme="d"]:lang(zh-CN) .user-view h2,
+:root[data-theme="d"]:lang(zh-CN) .user-view h3,
+:root[data-theme="d"]:lang(zh-CN) .user-view h4 {
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+
+:root[data-theme="a"]:lang(zh-CN) .category-card-badge,
+:root[data-theme="a"]:lang(zh-CN) .category-context-summary__kind,
+:root[data-theme="b"]:lang(zh-CN) .category-card-badge,
+:root[data-theme="b"]:lang(zh-CN) .category-context-summary__kind,
+:root[data-theme="d"]:lang(zh-CN) .category-card-badge,
+:root[data-theme="d"]:lang(zh-CN) .category-context-summary__kind {
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.5;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-pill);
+}
+
+:root[data-theme="a"]:lang(zh-CN) .category-tree-chip,
+:root[data-theme="b"]:lang(zh-CN) .category-tree-chip,
+:root[data-theme="d"]:lang(zh-CN) .category-tree-chip {
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  line-height: 1.5;
+}
