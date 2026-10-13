@@ -168,14 +168,15 @@ export function useMediaGroups() {
       return Promise.resolve(mediaGroupWriteExitFailure('INVALID_EXIT_ATTEMPT'))
     }
 
+    if (retiredMediaGroupWriteAttemptIds.has(attemptId)) {
+      return Promise.resolve(mediaGroupWriteExitFailure('STALE_EXIT_ATTEMPT'))
+    }
+
     if (activeMediaGroupWriteExitLease) {
       if (activeMediaGroupWriteExitLease.attemptId === attemptId) {
         return activeMediaGroupWriteExitLease.preparePromise
       }
       return Promise.resolve(mediaGroupWriteExitFailure('EXIT_ATTEMPT_BUSY'))
-    }
-    if (retiredMediaGroupWriteAttemptIds.has(attemptId)) {
-      return Promise.resolve(mediaGroupWriteExitFailure('STALE_EXIT_ATTEMPT'))
     }
 
     const lease: MediaGroupWriteExitLease = {
@@ -225,7 +226,7 @@ export function useMediaGroups() {
       }
       lease.phase = 'failed'
       lease.cancelPrepare = null
-      retiredMediaGroupWriteExitAttemptIds.add(attemptId)
+      retiredMediaGroupWriteAttemptIds.add(attemptId)
       activeMediaGroupWriteExitLease = null
       resolvePrepare(mediaGroupWriteExitFailure('GROUP_WRITE_FAILED'))
     })
@@ -239,6 +240,10 @@ export function useMediaGroups() {
     }
     if (!isValidMediaGroupWriteExitAttempt(attemptId)) {
       return mediaGroupWriteExitFailure('INVALID_EXIT_ATTEMPT')
+    }
+
+    if (retiredMediaGroupWriteAttemptIds.has(attemptId)) {
+      return mediaGroupWriteExitFailure('STALE_EXIT_ATTEMPT')
     }
 
     const lease = activeMediaGroupWriteExitLease
@@ -269,6 +274,10 @@ export function useMediaGroups() {
     }
     if (!isValidMediaGroupWriteExitAttempt(attemptId)) {
       return Promise.resolve(mediaGroupWriteExitFailure('INVALID_EXIT_ATTEMPT'))
+    }
+
+    if (retiredMediaGroupWriteAttemptIds.has(attemptId)) {
+      return Promise.resolve(mediaGroupWriteExitFailure('STALE_EXIT_ATTEMPT'))
     }
 
     const lease = activeMediaGroupWriteExitLease
@@ -623,3 +632,4 @@ export function useMediaGroups() {
     mediaGroupWriteExitOwner,
   }
 }
+

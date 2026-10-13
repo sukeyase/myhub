@@ -412,6 +412,61 @@ async function expectClosedWrite(
 }
 
 describe('useMediaGroups nested write-exit owner', () => {
+  it.each(['abort', 'failed write', 'rejected write'] as const)(
+    'keeps %s attempt IDs retired without blocking fresh attempts',
+    async retirement => {
+      const reply = deferred<CreateResult>()
+      const mediaGroupCreate = vi.fn(() => reply.promise)
+      await withMountedHost({ mediaGroupCreate }, async host => {
+        const owner = ownerOf(host.mg)
+        const stale = { ok: false, code: 'STALE_EXIT_ATTEMPT' }
+        const notPrepared = { ok: false, code: 'EXIT_NOT_PREPARED' }
+        expect(owner.abortExit('fresh')).toEqual(notPrepared)
+        await expect(owner.commitExit('fresh')).resolves.toEqual(notPrepared)
+
+        if (retirement === 'abort') {
+          await expect(owner.prepareExit('retired')).resolves.toEqual({ ok: true })
+          expect(owner.abortExit('retired')).toEqual({ ok: true })
+        } else {
+          const write = host.mg.createGroup('videos', [], 'Retirement test')
+          const writeOutcome = write.catch(error => error)
+          const prepare = owner.prepareExit('retired')
+          if (retirement === 'failed write') {
+            reply.resolve({ ok: false, code: 'DATABASE_ERROR', message: 'Native write failed' })
+          } else {
+            reply.reject(new Error('Native write rejected'))
+          }
+          await writeOutcome
+          await expect(prepare).resolves.toEqual({ ok: false, code: 'GROUP_WRITE_FAILED' })
+        }
+
+        async function expectRetired() {
+          await expect(owner.prepareExit('retired')).resolves.toEqual(stale)
+          expect(owner.abortExit('retired')).toEqual(stale)
+          await expect(owner.commitExit('retired')).resolves.toEqual(stale)
+        }
+
+        await expectRetired()
+        const freshPrepare = owner.prepareExit('fresh')
+        expect(owner.prepareExit('fresh')).toBe(freshPrepare)
+        await expect(freshPrepare).resolves.toEqual({ ok: true })
+        await expectRetired()
+        await expect(owner.prepareExit('another-fresh')).resolves.toEqual({
+          ok: false, code: 'EXIT_ATTEMPT_BUSY',
+        })
+        expect(owner.abortExit('another-fresh')).toEqual(notPrepared)
+        await expect(owner.commitExit('another-fresh')).resolves.toEqual(notPrepared)
+
+        const freshCommit = owner.commitExit('fresh')
+        expect(owner.commitExit('fresh')).toBe(freshCommit)
+        await expect(freshCommit).resolves.toEqual({ ok: true })
+        await expectRetired()
+        expect(owner.abortExit('fresh')).toEqual({ ok: false, code: 'EXIT_COMMIT_IN_PROGRESS' })
+        expect(mediaGroupCreate).toHaveBeenCalledTimes(retirement === 'abort' ? 0 : 1)
+      })
+    },
+  )
+
   it('keeps the barrier idle without I/O, validates leases, excludes readers, and blocks all nine writers', async () => {
     const ownedPromises: Promise<unknown>[] = []
     const readReply = deferred<ListResult>()
@@ -1264,4 +1319,5 @@ describe('useMediaGroups nested write-exit owner', () => {
     }
   })
 })
+
 
