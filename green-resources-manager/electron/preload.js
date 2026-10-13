@@ -10,6 +10,13 @@ const electronApi = {
   minimizeWindow: () => ipcRenderer.invoke('minimize-window'),
   maximizeWindow: () => ipcRenderer.invoke('maximize-window'),
   closeWindow: () => ipcRenderer.invoke('close-window'),
+  onAppExitRequest: (callback) => {
+    const listener = (_event, data) => callback(data)
+    ipcRenderer.on('app-exit-request', listener)
+    return () => ipcRenderer.removeListener('app-exit-request', listener)
+  },
+  respondAppExit: (response) => ipcRenderer.invoke('app-exit-response', response),
+  requestAppExit: () => ipcRenderer.invoke('app-exit-retry'),
   
   // Window content controls
   reloadWindow: () => ipcRenderer.invoke('reload-window'),

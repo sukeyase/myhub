@@ -37,7 +37,8 @@ function registerWithMocks(mockResolver: {
   registerIpcHandlers(ipcMain as any, {
     listVolumes: mockResolver.listStorageVolumes,
     getPathInfo: mockResolver.getStorageInfoForPath,
-    isWin: opts.isWin,
+    // Resolver is mocked; exercise the Windows branch explicitly on any host.
+    isWin: opts.isWin ?? (() => true),
   })
 
   return { ipcMain, handlers }

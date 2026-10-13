@@ -29,12 +29,14 @@ type InMemoryBridge = {
 }
 
 type StatisticsContext = {
+  isStatisticsViewActive: boolean
   userProfile: TestProfile
   autoRecordLogin: () => Promise<void>
   formatDate: (date: Date) => string
 }
 
 type StatisticsMethods = {
+  loadUserProfile: (this: StatisticsContext) => Promise<boolean>
   saveUserProfile: (this: StatisticsContext) => Promise<void>
   autoRecordLogin: (this: StatisticsContext) => Promise<void>
   formatDate: (this: StatisticsContext, date: Date) => string
@@ -105,6 +107,7 @@ function installInMemoryBridge(
 
 function createStatisticsContext(profile: TestProfile): StatisticsContext {
   const context: StatisticsContext = {
+    isStatisticsViewActive: true,
     userProfile: reactive(profile),
     autoRecordLogin: async () => undefined,
     formatDate: () => '',
@@ -224,13 +227,17 @@ describe('user profile IPC persistence', () => {
     async (failureMode) => {
       vi.useFakeTimers()
       vi.setSystemTime(new Date(2026, 9, 1, 12, 0, 0))
-      const bridge = installInMemoryBridge(null, async () => {
+      const initialProfile = { ...makeProfile(), checkInDays: [] }
+      const bridge = installInMemoryBridge(initialProfile, async () => {
         if (failureMode === 'rejected-bridge') throw new Error('synthetic bridge rejection')
         return { ok: false, message: 'synthetic save failure' }
       })
-      const context = createStatisticsContext({ ...makeProfile(), checkInDays: [] })
-
+      const context = createStatisticsContext(initialProfile)
+      // Exercise the production trusted-read admission before attempting a save.
+      expect(await statisticsMethods.loadUserProfile.call(context)).toBe(true)
       await statisticsMethods.saveUserProfile.call(context)
+      expect(bridge.sqliteSaveUser).toHaveBeenCalledTimes(1)
+      expect(bridge.getPersistedProfile()).toEqual(initialProfile)
 
       expect(context.userProfile.checkInDays).toEqual(['2026-10-01'])
       expect(consoleLogSpy).not.toHaveBeenCalledWith('用户资料保存成功')

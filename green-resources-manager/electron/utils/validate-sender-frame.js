@@ -110,7 +110,8 @@ function strictFileUrlToWindowsPath(fileUrl, toLowerCase) {
   // 7. 规范化为 Windows 绝对路径（去前导 /，统一分隔符）
   const drivePath = decoded.slice(1)
   let normalized
-  try { normalized = path.normalize(drivePath) } catch { return null }
+  // This parser has Windows semantics even when its tests run on a POSIX host.
+  try { normalized = path.win32.normalize(drivePath) } catch { return null }
   return toLowerCase ? normalized.toLowerCase() : normalized
 }
 
@@ -142,7 +143,7 @@ function sameWindowsPath(fileUrl, indexPath) {
   const nav = normalizeFileUrlToWindowsPath(fileUrl)
   if (nav === null) return false
   let target
-  try { target = path.normalize(indexPath).toLowerCase() } catch { return false }
+  try { target = path.win32.normalize(indexPath).toLowerCase() } catch { return false }
   return nav === target
 }
 

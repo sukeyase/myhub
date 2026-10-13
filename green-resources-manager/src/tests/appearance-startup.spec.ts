@@ -414,7 +414,10 @@ describe('主窗口真实启动链', () => {
       addListener: vi.fn(),
       removeListener: vi.fn(),
     }
-    vi.spyOn(window, 'matchMedia').mockReturnValue(mql as any)
+    const originalMatchMedia = window.matchMedia.bind(window)
+    vi.spyOn(window, 'matchMedia').mockImplementation(query => (
+      query === '(prefers-color-scheme: dark)' ? mql as any : originalMatchMedia(query)
+    ))
     // auto 主题 → 注册系统监听
     store.save({ theme: 'auto', backgroundImagePath: '', appearance: { themeId: 'auto' } })
     const router = await makeRouter('home')
@@ -425,7 +428,7 @@ describe('主窗口真实启动链', () => {
 
     w.unmount()
     await flushPromises()
-    expect(removeSpy).toHaveBeenCalled()
+    expect(removeSpy).toHaveBeenCalledWith('change', addSpy.mock.calls[0][1])
   })
 })
 

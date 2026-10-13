@@ -79,6 +79,7 @@ function installElectronModules() {
         getURL: () => 'http://localhost:5173/',
         setWindowOpenHandler: vi.fn(),
         openDevTools: vi.fn(),
+        send: vi.fn(),
       })
       this.loadURL = vi.fn().mockResolvedValue(undefined)
       this.loadFile = vi.fn().mockResolvedValue(undefined)
@@ -185,7 +186,7 @@ function installElectronModules() {
     }
     for (const path of modulePaths) delete require.cache[path]
 
-    const mainWindow = require('../../electron/window/main-window') as { createMainWindow: Function }
+    const mainWindow = require('../../electron/window/main-window') as { createMainWindow: Function; setApplicationExitCoordinator: Function }
     const appMenu = require('../../electron/menu/app-menu') as { createMenu: Function }
     const systemTray = require('../../electron/tray/system-tray') as {
       createTray: Function
@@ -321,7 +322,7 @@ describe('主窗口关闭与应用退出合同', () => {
   it.each([
     { label: '托盘不存在', minimizeToTrayEnabled: true, trayExists: false },
     { label: '托盘偏好关闭', minimizeToTrayEnabled: false, trayExists: true },
-  ])('$label 时普通窗口关闭不拦截', ({ minimizeToTrayEnabled, trayExists }) => {
+  ])('$label 时未安装应用协调器的窗口保持原生关闭', ({ minimizeToTrayEnabled, trayExists }) => {
     const modules = installed!
     const displayBalloon = vi.fn()
     const window = modules.mainWindow.createMainWindow(
@@ -340,7 +341,7 @@ describe('主窗口关闭与应用退出合同', () => {
     expect(modules.state.events).toEqual(['close', 'closed'])
   })
 
-  it('现有托盘菜单退出先关闭托盘偏好，再经过正常窗口与应用退出事件', () => {
+  it('托盘菜单退出保留托盘偏好并经过正常窗口与应用退出事件', () => {
     const modules = installed!
     let minimizeToTrayEnabled = true
     let tray: any = null
@@ -362,10 +363,9 @@ describe('主窗口关闭与应用退出合同', () => {
 
     quitItem.click()
 
-    expect(modules.state.actions).toEqual(['tray-preference:false', 'app.quit'])
-    expect(setMinimizeToTrayEnabled).toHaveBeenCalledTimes(1)
-    expect(setMinimizeToTrayEnabled).toHaveBeenCalledWith(false)
-    expect(minimizeToTrayEnabled).toBe(false)
+    expect(modules.state.actions).toEqual(['app.quit'])
+    expect(setMinimizeToTrayEnabled).not.toHaveBeenCalled()
+    expect(minimizeToTrayEnabled).toBe(true)
     expect(modules.state.events).toEqual(['before-quit', 'close', 'closed', 'will-quit'])
     expect(window.isDestroyed()).toBe(true)
     expect(window.hide).not.toHaveBeenCalled()
@@ -522,4 +522,41 @@ describe('主窗口关闭与应用退出合同', () => {
 
     expect(app.listeners('before-quit')).not.toContain(quitBarrier)
   })
+  it('真实主窗口关闭等待准备、取消可重试，最终只销毁一次', async () => {
+    const modules = installed!
+    const { createApplicationExitCoordinator } = require('../../electron/services/application-exit')
+    let window: any = null
+    const stopServices = vi.fn(async () => ({ ok: true }))
+    const coordinator = createApplicationExitCoordinator({
+      getWindow: () => window,
+      stopServices,
+      quit: () => modules.state.app.quit(),
+      notifyFailure: vi.fn(),
+    })
+    modules.state.app.on('before-quit', coordinator.beforeQuit)
+    modules.mainWindow.setApplicationExitCoordinator(coordinator)
+    window = modules.mainWindow.createMainWindow(true, () => false, () => null, vi.fn())
+    const request = () => {
+      const calls = window.webContents.send.mock.calls.filter((call: any[]) => call[1].phase === 'prepare')
+      return calls[calls.length - 1][1]
+    }
+    const respond = (ok: boolean, code?: string) => coordinator.respond({ sender: window.webContents }, { ...request(), ok, code })
+
+    window.close()
+    expect(window.isDestroyed()).toBe(false)
+    expect(stopServices).not.toHaveBeenCalled()
+    window.close()
+    expect(window.webContents.send).toHaveBeenCalledOnce()
+    respond(false, 'EXIT_CANCELLED')
+    expect(window.isDestroyed()).toBe(false)
+    window.close()
+    respond(true)
+    await Promise.resolve()
+    expect(window.isDestroyed()).toBe(true)
+    expect(stopServices).not.toHaveBeenCalled()
+    expect(modules.state.events.filter(event => event === 'closed')).toHaveLength(1)
+    expect(modules.state.events.filter(event => event === 'will-quit')).toHaveLength(0)
+    modules.state.app.removeListener('before-quit', coordinator.beforeQuit)
+  })
+
 })

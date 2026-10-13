@@ -1,0 +1,64 @@
+<template>
+  <div v-if="phase !== 'idle'" class="application-exit-backdrop" @keydown.esc.prevent="cancel" @keydown.tab="trapFocus">
+    <section class="application-exit-dialog" role="alertdialog" aria-modal="true" aria-labelledby="application-exit-title" tabindex="-1" ref="dialog">
+      <h2 id="application-exit-title">{{ phase === 'failed' ? '暂时无法退出' : '正在安全退出' }}</h2>
+      <p role="status">{{ phase === 'failed' ? error : phase === 'saving' ? '正在保存更改，请稍候…' : '保存完成，正在关闭服务…' }}</p>
+      <div class="application-exit-actions">
+        <button v-if="phase === 'failed'" type="button" @click="retry">重试退出</button>
+        <button v-if="phase !== 'finishing'" type="button" @click="cancel">{{ phase === 'failed' ? '返回应用' : '取消退出' }}</button>
+      </div>
+    </section>
+  </div>
+</template>
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useApplicationExit, type ApplicationExitOwner } from '../../composables/useApplicationExit'
+const props = defineProps<{ getOwners: () => ApplicationExitOwner[]; flush: () => Promise<boolean> }>()
+const emit = defineEmits<{ blocked: [value: boolean] }>()
+const dialog = ref<HTMLElement | null>(null)
+let restoreFocus: HTMLElement | null = null
+let unsubscribe: (() => void) | undefined
+const { phase, error, request, cancel, dispose } = useApplicationExit({
+  getOwners: () => props.getOwners(),
+  flush: () => props.flush(),
+  respond: response => {
+    if (!window.electronAPI?.respondAppExit) return Promise.reject(new Error('EXIT_BRIDGE_UNAVAILABLE'))
+    return window.electronAPI.respondAppExit(response)
+  },
+})
+watch(phase, async value => {
+  emit('blocked', value !== 'idle')
+  if (value === 'idle') { const target = restoreFocus; restoreFocus = null; await nextTick(); target?.focus(); return }
+  if (!restoreFocus) restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  await nextTick()
+  dialog.value?.focus()
+}, { flush: 'sync' })
+function trapFocus(event: KeyboardEvent) {
+  const buttons = dialog.value?.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
+  if (!buttons?.length) { event.preventDefault(); dialog.value?.focus(); return }
+  const first = buttons[0]
+  const last = buttons[buttons.length - 1]
+  const focused = document.activeElement
+  if (event.shiftKey && (focused === first || focused === dialog.value)) { event.preventDefault(); last.focus() }
+  else if (!event.shiftKey && (focused === last || focused === dialog.value)) { event.preventDefault(); first.focus() }
+}
+async function retry() {
+  cancel()
+  try {
+    if (typeof window.electronAPI?.requestAppExit !== 'function') throw new Error('EXIT_BRIDGE_UNAVAILABLE')
+    const result = await window.electronAPI.requestAppExit()
+    if (result?.ok !== true) throw new Error('EXIT_RETRY_REJECTED')
+  }
+  catch { phase.value = 'failed'; error.value = '无法重新发起退出，请使用应用菜单重试' }
+}
+onMounted(() => { unsubscribe = window.electronAPI?.onAppExitRequest?.(message => { void request(message) }) })
+onBeforeUnmount(() => { unsubscribe?.(); dispose(); emit('blocked', false) })
+</script>
+<style scoped>
+.application-exit-backdrop { position: fixed; inset: 0; z-index: 2147483647; background: #0008; display: grid; place-items: center; padding: 24px; }
+.application-exit-dialog { width: min(440px, 100%); padding: 28px; border-radius: 16px; background: var(--bg-primary, #20252d); color: var(--text-primary, #f5f5f5); box-shadow: 0 24px 80px #0005; }
+.application-exit-dialog h2 { margin: 0 0 12px; font-size: 20px; }
+.application-exit-dialog p { line-height: 1.6; }
+.application-exit-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px; }
+.application-exit-actions button { padding: 9px 16px; border-radius: 8px; cursor: pointer; }
+</style>

@@ -173,6 +173,9 @@ declare global {
       minimizeWindow: () => Promise<any>
       maximizeWindow: () => Promise<any>
       closeWindow: () => Promise<any>
+      onAppExitRequest: (callback: (request: { attemptId: string; phase: 'prepare' | 'abort'; code?: string }) => void) => () => void
+      respondAppExit: (response: { attemptId: string; phase: 'prepare'; ok: boolean; code?: string }) => Promise<{ ok: boolean; code?: string }>
+      requestAppExit: () => Promise<{ ok: boolean; code?: string }>
 
       // 窗口内容控制
       reloadWindow: () => Promise<void>
@@ -670,4 +673,5 @@ export interface FolderWindowScope {
 
 // 导出空对象，使这个文件成为模块
 export {}
+
 

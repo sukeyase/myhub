@@ -15,7 +15,7 @@ type Deferred<T> = {
 }
 
 type FakeWindow = EventEmitter & {
-  webContents: { send(): never }
+  webContents: { send(channel: string, payload: any): void }
   close(): void
   isDestroyed(): boolean
 }
@@ -30,6 +30,7 @@ type FixtureState = {
   requireCounts: Record<string, number>
   unknownRequires: string[]
   unknownApis: string[]
+  exitWarnings: any[]
   beforeQuitEvents: Array<{ defaultPrevented: boolean }>
   willQuitEvents: Array<{ defaultPrevented: boolean }>
   apiStopCalls: number
@@ -64,6 +65,8 @@ type MainFixture = {
   ready: Promise<unknown>
   apiStop: Deferred<StopResult>
   snapshotStop: Deferred<StopResult>
+  requestExit(sender?: unknown): unknown
+  recoverApiClose(): void
   releaseAll(): void
   flushMicrotasks(): Promise<void>
   drainPromises(): Promise<void>
@@ -71,9 +74,10 @@ type MainFixture = {
 }
 
 const mainPath = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '../../../electron/main.js')
-// The host reads only the complete Main source. Every request made by that source is served
-// from the explicit in-memory map below; no project module is loaded by the host.
+// The host reads Main and the pure exit coordinator as source; both execute with
+// explicit in-memory boundaries, including inert coordinator timers.
 const mainSource = readFileSync(mainPath, 'utf8')
+const exitSource = readFileSync(nodePath.join(nodePath.dirname(mainPath), 'services/application-exit.js'), 'utf8')
 
 function createDeferred<T>(): Deferred<T> {
   let resolvePromise!: (value: T | PromiseLike<T>) => void
@@ -100,6 +104,7 @@ function cancellableEvent() {
 }
 
 function createMainFixture(): MainFixture {
+  let apiCloseRecovered = false
   const apiStop = createDeferred<StopResult>()
   const snapshotStop = createDeferred<StopResult>()
   const state: FixtureState = {
@@ -112,6 +117,7 @@ function createMainFixture(): MainFixture {
     requireCounts: {},
     unknownRequires: [],
     unknownApis: [],
+    exitWarnings: [],
     beforeQuitEvents: [],
     willQuitEvents: [],
     apiStopCalls: 0,
@@ -251,13 +257,20 @@ function createMainFixture(): MainFixture {
     }
   }
 
+  const ipcHandlers = new Map<string, Function>()
   const makeWindow = (): FakeWindow => {
     const window = new EventEmitter() as FakeWindow
     let destroyed = false
     const webContents = new EventEmitter() as any
-    webContents.send = () => {
-      state.forbidden.guiCalls += 1
-      throw new Error('Blocked webContents.send in the Main VM fixture')
+    webContents.isDestroyed = () => destroyed
+    webContents.send = (channel: string, payload: any) => {
+      if (channel !== 'app-exit-request') throw new Error('Unexpected renderer channel')
+      state.events.push('renderer:' + payload.phase)
+      if (payload.phase === 'prepare') {
+        trackPromise(Promise.resolve().then(() => {
+          ipcHandlers.get('app-exit-response')!({ sender: window.webContents }, { ...payload, ok: true })
+        }))
+      }
     }
     window.webContents = strictBoundary('electron.BrowserWindow.webContents', webContents)
     window.isDestroyed = () => destroyed
@@ -325,6 +338,10 @@ function createMainFixture(): MainFixture {
     BrowserWindow: strictBoundary('electron.BrowserWindow', FakeBrowserWindow),
     dialog: strictBoundary('electron.dialog', {
       showErrorBox: () => { throw new Error('Unexpected migration error dialog') },
+      showMessageBox: (_window: unknown, options: any) => {
+        state.exitWarnings.push(options)
+        return Promise.resolve({ response: 1 })
+      },
     }),
     ipcMain: strictBoundary('electron.ipcMain', {}),
     shell: strictBoundary('electron.shell', { openExternal: blockedNetwork }),
@@ -391,6 +408,7 @@ function createMainFixture(): MainFixture {
     saveUserToSqlite: () => ({ ok: true }),
   }
   const mainWindowModule = {
+    setApplicationExitCoordinator: register('window.setApplicationExitCoordinator'),
     createMainWindow: () => {
       addRegistration('window.createMainWindow')
       return makeWindow()
@@ -418,7 +436,14 @@ function createMainFixture(): MainFixture {
     updateShowWindowShortcut: register('shortcuts.updateShowWindowShortcut'),
     unregisterAllShortcuts: register('shortcuts.unregisterAllShortcuts'),
   }
+  const exitModule = { exports: {} }
+  runInNewContext(exitSource, {
+    module: exitModule,
+    setTimeout: () => 1,
+    clearTimeout: () => undefined,
+  }, { filename: 'application-exit.js' })
   const moduleValues: Record<string, unknown> = {
+    './services/application-exit': exitModule.exports,
     electron: fakeElectron,
     'electron-updater': strictBoundary('electron-updater', {
       autoUpdater: strictBoundary('electron-updater.autoUpdater', {}),
@@ -447,7 +472,7 @@ function createMainFixture(): MainFixture {
       stopHttpServer: () => {
         state.apiStopCalls += 1
         state.events.push('apiServer.stopHttpServer')
-        return apiStop.promise
+        return apiCloseRecovered ? Promise.resolve({ ok: true }) : apiStop.promise
       },
     },
     './ipc/dialog-handlers': { registerIpcHandlers: register('dialogHandlers.registerIpcHandlers') },
@@ -504,7 +529,11 @@ function createMainFixture(): MainFixture {
     },
     './utils/validate-sender-frame': { configureSenderValidation: register('senderValidation.configure') },
     './utils/ipc-gate': {
-      secureHandle: (_ipcMain: unknown, channel: string) => addRegistration('ipc.' + channel),
+      secureHandle: (_ipcMain: unknown, channel: string, handler: Function, options?: { allowedRoles?: string[] }) => {
+        if (['app-exit-response', 'app-exit-retry'].includes(channel)) expect(options?.allowedRoles).toEqual(['main'])
+        addRegistration('ipc.' + channel)
+        ipcHandlers.set(channel, handler)
+      },
     },
     './ipc/category-change-events': {
       createCategoriesChangedBroadcaster: () => () => undefined,
@@ -623,6 +652,8 @@ function createMainFixture(): MainFixture {
     ready: readyPromise,
     apiStop,
     snapshotStop,
+    requestExit(sender = state.windows[0]?.webContents) { return ipcHandlers.get('app-exit-retry')!({ sender }) },
+    recoverApiClose() { apiCloseRecovered = true },
     releaseAll() {
       apiStop.resolve({ ok: true })
       snapshotStop.resolve({ ok: true })
@@ -637,6 +668,8 @@ function createMainFixture(): MainFixture {
         drained += batch.length
         await Promise.allSettled(batch)
       }
+      // The coordinator deliberately acknowledges IPC before its service continuation.
+      await this.flushMicrotasks()
     },
     async dispose() {
       this.releaseAll()
@@ -782,7 +815,7 @@ describe('Main quits only after both owned services have stopped', () => {
     }
   })
 
-  it('does not terminate when API close reports API_SERVER_CLOSE_FAILED', async () => {
+  it('warns about partial service shutdown and can retry a failed API close', async () => {
     const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
@@ -801,9 +834,23 @@ describe('Main quits only after both owned services have stopped', () => {
       expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
       expect(fixture.state.quitInvocations).toBe(1)
+      expect(fixture.state.exitWarnings).toHaveLength(1)
+      expect(fixture.state.exitWarnings[0].detail).toContain('不代表这些功能已恢复')
+      expect(fixture.state.exitWarnings[0].buttons).toEqual(['重试退出', '保持打开'])
       expect(fixture.state.forbidden.appExitCalls).toBe(0)
       expect(fixture.state.forbidden.processExitCalls).toBe(0)
       expect(fixture.state.forbidden.processKillCalls).toBe(0)
+      expectContainedFixture(fixture)
+
+      // Retry reuses the settled snapshot stop and retries the failed API close.
+      fixture.recoverApiClose()
+      expect(fixture.requestExit({})).toEqual({ ok: false, code: 'UNAUTHORIZED' })
+      expect(fixture.requestExit()).toEqual({ ok: true })
+      await fixture.flushMicrotasks()
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 3)
+      expect(fixture.state.apiStopCalls).toBe(2)
+      expect(fixture.state.snapshotStopCalls).toBe(2)
       expectContainedFixture(fixture)
     } finally {
       await fixture.dispose()

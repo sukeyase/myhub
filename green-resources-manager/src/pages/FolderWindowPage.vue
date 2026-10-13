@@ -47,6 +47,7 @@
 import { ref, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { getPageExitOwners as collectPageExitOwners } from '../composables/useApplicationExit'
 import GenericResourceView from '../components/GenericResourceView.vue'
 import FolderBreadcrumb from '../components/FolderBreadcrumb.vue'
 import AppIcon from '../components/common/AppIcon.vue'
@@ -448,7 +449,8 @@ function getWorkspacePanelsExitOwner(): WorkspacePanelsExitOwner | null {
   return owner
 }
 
-defineExpose({ captureWorkspaceTabState, getTextReaderExitOwner, getWorkspacePanelsExitOwner })
+function getPageExitOwners() { return collectPageExitOwners(getCurrentGenericResourceView()) }
+defineExpose({ captureWorkspaceTabState, getTextReaderExitOwner, getWorkspacePanelsExitOwner, getPageExitOwners })
 
 onBeforeUnmount(() => {
   void captureWorkspaceTabState()

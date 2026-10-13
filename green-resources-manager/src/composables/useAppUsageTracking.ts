@@ -27,6 +27,7 @@ type AppUsageTrackingPhase = 'idle' | 'starting' | 'active' | 'ended'
 export interface AppUsageTrackingSaveManager {
   startUsageTracking(): Promise<boolean>
   endUsageTracking(): Promise<boolean>
+  checkpointUsageTracking?(): Promise<boolean>
 }
 
 /** 日志所需最小接口（保持当前成功/失败语义；错误不转为用户通知）。 */
@@ -48,6 +49,7 @@ export interface AppUsageTrackingExitResult {
 export interface AppUsageTrackingApi {
   start(): Promise<void>
   stop(): Promise<void>
+  checkpoint(): Promise<boolean>
   dispose(): void
   prepareExit(id: string): Promise<AppUsageTrackingExitResult>
   abortExit(id: string): AppUsageTrackingExitResult
@@ -87,6 +89,7 @@ export function useAppUsageTracking(deps: AppUsageTrackingDeps): AppUsageTrackin
   /** All stop callers share the single end operation until it settles. */
   let endInFlight: Promise<void> | null = null
   let endOutcomeInFlight: Promise<AppUsageTrackingEndOutcome> | null = null
+  let endSaveFailed = false
   /** dispose/stop 后永久失效：后续 start 安全无副作用（无重注册需求）。 */
   let disposed = false
   /** start 仍 pending 时收到结束请求：成功后必须串联一次 end。 */
@@ -207,6 +210,13 @@ export function useAppUsageTracking(deps: AppUsageTrackingDeps): AppUsageTrackin
       return activeExitLease.preparePromise
     }
     if (disposed || phase === 'ended') return Promise.resolve({ ok: false, code: 'EXIT_USAGE_ENDED' })
+    // Only a fresh explicit exit attempt retries a failed write. Legacy stop/dispose
+    // still share the settled end operation and never silently retry it.
+    if (endSaveFailed) {
+      endOutcomeInFlight = null
+      endInFlight = null
+      endSaveFailed = false
+    }
 
     const lease: AppUsageTrackingExitLease = {
       id,
@@ -255,19 +265,22 @@ export function useAppUsageTracking(deps: AppUsageTrackingDeps): AppUsageTrackin
     lease.commitPromise = commitPromise
     lease.phase = 'committing'
 
-    const legacyEndPromise = endTransition()
-    const endOutcome = endOutcomeInFlight
-    if (endOutcome) {
-      void endOutcome.then(
-        (outcome) => finishExitCommit(lease, resolveCommit, outcome),
-        () => finishExitCommit(lease, resolveCommit, { ok: false }),
-      )
-    } else {
-      void legacyEndPromise.then(
-        () => finishExitCommit(lease, resolveCommit, { ok: true }),
-        () => finishExitCommit(lease, resolveCommit, { ok: false }),
-      )
+    if (phase === 'idle') {
+      phase = 'ended'
+      disposed = true
+      finishExitCommit(lease, resolveCommit, { ok: true })
+      return commitPromise
     }
+    // Do not dispose the lifecycle until persistence succeeds. A failed close is retryable.
+    void runEndOnce().then(outcome => {
+      if (outcome.ok) {
+        phase = 'ended'
+        disposed = true
+      } else {
+        endSaveFailed = true
+      }
+      finishExitCommit(lease, resolveCommit, outcome)
+    })
     return commitPromise
   }
 
@@ -309,5 +322,11 @@ export function useAppUsageTracking(deps: AppUsageTrackingDeps): AppUsageTrackin
     void endTransition()
   }
 
-  return { start, stop, dispose, prepareExit, abortExit, commitExit }
+  async function checkpoint(): Promise<boolean> {
+    if (startInFlight) await startInFlight
+    if (disposed || phase !== 'active') return phase === 'idle'
+    try { return await saveManager.checkpointUsageTracking?.() === true } catch { return false }
+  }
+
+  return { start, stop, dispose, checkpoint, prepareExit, abortExit, commitExit }
 }

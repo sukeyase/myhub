@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 
 const {
@@ -316,10 +315,11 @@ describe('Round 23 opt-in IPC denial observation', () => {
 
     const role = makeObserver()
     const video = { id: 23003, isDestroyed: () => false }
-    const videoPath = join(role.root, 'video-player.html')
+    // Authorization accepts Windows-local file URLs; this fixture does not open a file.
+    const videoPath = 'C:\\grm-fixture\\video-player.html'
     registerTrustedWebContents(video, 'video', { path: videoPath })
     const roleHandler = capture(() => ({ ok: true }), role.observer)
-    const roleResult = roleHandler({ sender: video, senderFrame: { parent: null, url: pathToFileURL(videoPath).toString() } })
+    const roleResult = roleHandler({ sender: video, senderFrame: { parent: null, url: 'file:///C:/grm-fixture/video-player.html' } })
     expect(roleResult.code).toBe('UNAUTHORIZED')
     expect(JSON.parse(readFileSync(join(role.root, OBSERVATION_NAME), 'utf8'))).toMatchObject({
       rejection: 'channel-role',

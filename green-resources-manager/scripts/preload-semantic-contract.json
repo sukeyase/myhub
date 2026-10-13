@@ -11,6 +11,8 @@
       ["minimizeWindow", "minimize-window", 0],
       ["maximizeWindow", "maximize-window", 0],
       ["closeWindow", "close-window", 0],
+      ["respondAppExit", "app-exit-response", 1],
+      ["requestAppExit", "app-exit-retry", 0],
       ["reloadWindow", "reload-window", 0],
       ["forceReloadWindow", "force-reload-window", 0],
       ["toggleDevTools", "toggle-dev-tools", 0],
@@ -239,6 +241,7 @@
       ["databaseSnapshotOpenLast", "database-snapshot-open-last", 0]
     ],
     "events": [
+      ["onAppExitRequest", "app-exit-request", 1, "payload", "remove-listener"],
       ["onAppZoomChanged", "app-zoom-changed", 1, "payload", "remove-listener"],
       ["onMenuAction", "menu-action", 1, "direct", "on-result"],
       ["onAppUpdate", "app-update", 1, "direct", "on-result"],

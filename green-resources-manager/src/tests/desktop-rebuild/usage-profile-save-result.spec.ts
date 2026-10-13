@@ -63,7 +63,7 @@ function expectedStartProfile(): UserProfile {
     joinDate: '2026-01-02T03:04:05.000Z',
     loginHistory: [FIXED_NOW, PREVIOUS_SESSION_START],
     checkInDays: ['2026-10-01', '2026-10-09'],
-    totalUsageTime: 180,
+    totalUsageTime: 120,
   }
 }
 

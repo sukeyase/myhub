@@ -132,6 +132,25 @@ class SaveManager {
   // settings 保存串行化队列（Phase 19 Round 1，设计报告 v11 §13.1）
   // tail 恒为已吞掉链错误的 Promise，后续任务在 A 的 IPC 完成前不会开始。
   settingsSaveTail: Promise<void> = Promise.resolve()
+  private pendingSettingsWrites = new Set<Promise<{ ok: boolean }>>()
+  private usageCheckpointAt: number | null = null
+  private usageCheckpointSession: string | null = null
+  private usageCheckpointInFlight: Promise<boolean> | null = null
+
+  private trackSettingsWrite<T extends { ok: boolean }>(task: Promise<T>): Promise<T> {
+    this.pendingSettingsWrites.add(task)
+    void task.then(() => this.pendingSettingsWrites.delete(task), () => this.pendingSettingsWrites.delete(task))
+    return task
+  }
+
+  async flushPendingSettings(): Promise<boolean> {
+    let ok = true
+    while (this.pendingSettingsWrites.size > 0) {
+      const results = await Promise.allSettled([...this.pendingSettingsWrites])
+      if (results.some(result => result.status !== 'fulfilled' || result.value.ok !== true)) ok = false
+    }
+    return ok
+  }
 
   constructor() {
     this.dataDirectory = 'SaveData'
@@ -1598,7 +1617,7 @@ class SaveManager {
       () => undefined,
     )
 
-    return task
+    return this.trackSettingsWrite(task)
   }
 
   /**
@@ -1673,7 +1692,7 @@ class SaveManager {
       () => undefined,
       () => undefined,
     )
-    return task
+    return this.trackSettingsWrite(task)
   }
 
   async saveWorkspaceLayout(surfaceKey: string, patch: WorkspaceLayoutPatch): Promise<boolean> {
@@ -1686,6 +1705,7 @@ class SaveManager {
    */
   __resetSettingsSaveStateForTest() {
     this.settingsSaveTail = Promise.resolve()
+    this.pendingSettingsWrites.clear()
     this.settingsCache = null
     this.settingsCacheDirty = false
   }
@@ -2482,7 +2502,7 @@ class SaveManager {
    */
   async startUsageTracking() {
     try {
-      const userProfile = await this.loadUserProfile()
+      const userProfile = await this.loadUserProfile({ requireTrustedRead: true })
       
       // 确保 loginHistory 数组存在
       if (!userProfile.loginHistory) {
@@ -2491,24 +2511,9 @@ class SaveManager {
       
       const now = new Date().toISOString()
       
-      // 保存旧的登录时间（用于计算上次会话时长）
-      const previousLoginTime = userProfile.loginHistory.length > 0 ? userProfile.loginHistory[0] : null
-      
-      // 处理会话时长跟踪
-      // 如果 previousLoginTime 存在，说明是应用异常关闭后重启，需要累加上次会话时长
-      if (previousLoginTime) {
-        const previousSessionStart = new Date(previousLoginTime)
-        const nowDate = new Date()
-        const previousSessionDuration = Math.floor((nowDate.getTime() - previousSessionStart.getTime()) / 1000)
-        
-        // 如果上次会话时长超过 24 小时，可能是异常情况，只累加最多 24 小时
-        const maxSessionDuration = 24 * 3600 // 24 小时
-        const sessionDuration = Math.min(previousSessionDuration, maxSessionDuration)
-        
-        // 累加上次会话时长到总使用时长
-        userProfile.totalUsageTime += sessionDuration
-      }
-      
+      // Previously saved totals are authoritative. Login history is not a running
+      // clock: recovering time from it counts offline hours and double-counts checkpoints.
+
       // 更新登录历史队列：将旧的 loginHistory[0] 移到 [1]（作为上一次登录时间）
       // 将当前时间设为 loginHistory[0]（作为本次登录时间）
       if (userProfile.loginHistory.length > 0) {
@@ -2527,6 +2532,8 @@ class SaveManager {
       if (!(await this.saveUserProfile(userProfile))) {
         return false
       }
+      this.usageCheckpointAt = new Date(now).getTime()
+      this.usageCheckpointSession = now
       console.log('开始使用时长跟踪')
       
       return true
@@ -2540,30 +2547,38 @@ class SaveManager {
    * 结束使用时长跟踪并更新总时长
    * @returns {Promise<boolean>} 结束跟踪是否成功
    */
-  async endUsageTracking() {
-    try {
-      const userProfile = await this.loadUserProfile()
-      
-      // 使用 loginHistory[0] 作为当前会话开始时间
-      if (userProfile.loginHistory && userProfile.loginHistory.length > 0 && userProfile.loginHistory[0]) {
-        const sessionStart = new Date(userProfile.loginHistory[0])
-        const sessionEnd = new Date()
-        const sessionDuration = Math.floor((sessionEnd.getTime() - sessionStart.getTime()) / 1000) // 转换为秒
-        
-        // 更新总使用时长
-        userProfile.totalUsageTime += sessionDuration
-        
-        if (!(await this.saveUserProfile(userProfile))) {
-          return false
-        }
-        console.log(`会话结束，本次使用时长: ${sessionDuration}秒，总使用时长: ${userProfile.totalUsageTime}秒`)
+  endUsageTracking(): Promise<boolean> {
+    return this.checkpointUsageTracking()
+  }
+
+  /** Persist elapsed time without ending the session; cancelled exits can keep running. */
+  checkpointUsageTracking(): Promise<boolean> {
+    if (this.usageCheckpointInFlight) return this.usageCheckpointInFlight
+    const operation = (async () => {
+      try {
+        const userProfile = await this.loadUserProfile({ requireTrustedRead: true })
+        const loginTime = userProfile.loginHistory?.[0]
+        if (!loginTime) return true
+        const start = this.usageCheckpointSession === loginTime && this.usageCheckpointAt !== null
+          ? this.usageCheckpointAt : new Date(loginTime).getTime()
+        const now = Date.now()
+        if (!Number.isFinite(start)) return false
+        const seconds = Math.max(0, Math.floor((now - start) / 1000))
+        if (seconds === 0) return true
+        const snapshot = { ...userProfile, totalUsageTime: (Number(userProfile.totalUsageTime) || 0) + seconds }
+        if (!(await this.saveUserProfile(snapshot))) return false
+        // Only advance after the write is confirmed; retry cannot double-count it.
+        this.usageCheckpointAt = start + seconds * 1000
+        this.usageCheckpointSession = loginTime
+        return true
+      } catch (error) {
+        console.error('使用时长保存失败:', error)
+        return false
       }
-      
-      return true
-    } catch (error) {
-      console.error('结束使用时长跟踪失败:', error)
-      return false
-    }
+    })()
+    this.usageCheckpointInFlight = operation
+    void operation.finally(() => { if (this.usageCheckpointInFlight === operation) this.usageCheckpointInFlight = null })
+    return operation
   }
 
   /**

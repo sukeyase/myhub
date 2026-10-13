@@ -105,49 +105,55 @@ if (disableGpu) {
 let minimizeToTrayEnabled = true
 
 let databaseSnapshotControl = null
-let pendingQuitStop = null
-let quitPermit = false
-
-app.on('before-quit', (event) => {
-  if (quitPermit) {
-    quitPermit = false
-    return
-  }
-
-  event.preventDefault()
-  if (pendingQuitStop) return
-
-  const snapshotControl = databaseSnapshotControl
-  const stopResults = [
-    Promise.resolve().then(() => apiServer.stopHttpServer()),
-    snapshotControl
-      ? Promise.resolve().then(() => snapshotControl.stopAndWait())
-      : Promise.resolve({ ok: true }),
-  ]
-
-  pendingQuitStop = Promise.allSettled(stopResults).then((results) => {
-    pendingQuitStop = null
-    const failed = results.find((result) =>
-      result.status !== 'fulfilled' || !result.value || result.value.ok !== true
-    )
-    if (failed) {
-      console.error('[Main] Application quit was cancelled because a service did not stop successfully.', failed)
-      return
+const { createApplicationExitCoordinator } = require('./services/application-exit')
+const applicationExit = createApplicationExitCoordinator({
+  getWindow: () => mainWindowModule.getMainWindow(),
+  stopServices: async () => {
+    const results = await Promise.allSettled([
+      Promise.resolve().then(() => apiServer.stopHttpServer()),
+      databaseSnapshotControl
+        ? Promise.resolve().then(() => databaseSnapshotControl.stopAndWait())
+        : Promise.resolve({ ok: true }),
+    ])
+    return { ok: results.every(result => result.status === 'fulfilled' && result.value?.ok === true) }
+  },
+  quit: () => app.quit(),
+  notifyFailure: (code) => {
+    console.error('[Main] Application exit kept open:', code)
+    const servicesMayBeStopped = ['EXIT_SERVICE_FAILED', 'EXIT_SERVICE_TIMEOUT', 'EXIT_RESUME_FAILED'].includes(code)
+    const options = {
+      type: 'warning',
+      title: '暂时无法退出',
+      message: '退出尚未完成，应用已保持打开。',
+      detail: servicesMayBeStopped
+        ? '退出前的保存已完成，但后台服务未能确认全部停止。HTTP API 和数据库快照功能可能已停止或仍在停止；保留窗口不代表这些功能已恢复。可重试退出，或暂时保持打开检查状态。'
+        : '未丢弃待保存的数据。请检查保存状态后重试退出。',
+      buttons: servicesMayBeStopped ? ['重试退出', '保持打开'] : ['确定'],
+      defaultId: servicesMayBeStopped ? 1 : 0,
+      cancelId: servicesMayBeStopped ? 1 : 0,
     }
-
-    quitPermit = true
-    try {
-      app.quit()
-    } catch (error) {
-      quitPermit = false
-      console.error('[Main] Application quit could not be resumed after service shutdown.', error)
-    }
-  }).catch((error) => {
-    pendingQuitStop = null
-    quitPermit = false
-    console.error('[Main] Application quit was cancelled because service shutdown could not be confirmed.', error)
-  })
+    const window = mainWindowModule.getMainWindow()
+    const warning = window && !window.isDestroyed()
+      ? dialog.showMessageBox(window, options)
+      : dialog.showMessageBox(options)
+    Promise.resolve(warning).then(result => {
+      if (servicesMayBeStopped && result.response === 0) applicationExit.retry()
+    }).catch(() => {})
+  },
 })
+mainWindowModule.setApplicationExitCoordinator(applicationExit)
+app.on('before-quit', applicationExit.beforeQuit)
+secureHandle(ipcMain, 'app-exit-response', (event, response) => applicationExit.respond(event, response), {
+  allowedRoles: ['main'],
+})
+secureHandle(ipcMain, 'app-exit-retry', (event) => {
+  const window = mainWindowModule.getMainWindow()
+  if (!window || window.isDestroyed() || event.sender !== window.webContents) {
+    return { ok: false, code: 'UNAUTHORIZED' }
+  }
+  applicationExit.retry()
+  return { ok: true }
+}, { allowedRoles: ['main'] })
 
 function createWindow() {
   // 使用主窗口模块创建窗口

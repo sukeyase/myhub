@@ -117,10 +117,8 @@ function createTray(mainWindow, getMinimizeToTrayEnabled, setMinimizeToTrayEnabl
       {
         label: '退出',
         click: () => {
-          // 禁用最小化到托盘功能，然后退出
-          if (setMinimizeToTrayEnabled) {
-            setMinimizeToTrayEnabled(false)
-          }
+          // Explicit Quit bypasses tray hiding only after the exit barrier succeeds.
+          // Do not change the user's tray preference if they cancel preparation.
           app.quit()
         }
       }

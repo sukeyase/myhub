@@ -38,6 +38,11 @@ const smokeHooks = require('../smoke/smoke-hooks')
 
 // 主窗口实例
 let mainWindow = null
+let applicationExit = null
+
+function setApplicationExitCoordinator(coordinator) {
+  applicationExit = coordinator
+}
 
 /**
  * 创建主窗口
@@ -254,6 +259,7 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
   
   // 处理窗口关闭事件（支持最小化到托盘）
   mainWindow.on('close', (event) => {
+    if (applicationExit?.isWindowClosePermitted(mainWindow)) return
     const minimizeToTrayEnabled = getMinimizeToTrayEnabled ? getMinimizeToTrayEnabled() : false
     const tray = getSystemTray ? getSystemTray() : null
     // Round 21A：冒烟测试模式不拦截窗口关闭，否则 app.quit() 被最小化到托盘逻辑中止，
@@ -270,7 +276,10 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
           content: '应用已最小化到系统托盘'
         })
       }
+      return
     }
+    // Preserve the scope of a main-window close; other windows remain independent.
+    if (!appQuitRequested && applicationExit) applicationExit.beforeWindowClose(event)
   })
   
   // 处理窗口最小化事件 - 正常最小化到任务栏，不干预
@@ -433,6 +442,7 @@ function registerIpcHandlers(ipcMain) {
 }
 
 module.exports = {
+  setApplicationExitCoordinator,
   createMainWindow,
   getMainWindow,
   showAndFocusMainWindow,

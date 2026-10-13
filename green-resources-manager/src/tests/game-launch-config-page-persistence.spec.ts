@@ -9,6 +9,7 @@ import { Game } from '../configs/resources/game.ts'
 import type { GameLaunchConfig } from '../types/gameLaunchConfig.ts'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
+import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
 
 type MemoryRecord = Record<string, unknown>
 type SaveResponse = { ok: boolean }
@@ -134,6 +135,8 @@ const productionVariableNames = new Set([
   'captureBatchSaveScope',
   'isBatchSaveScopeCurrent',
   'enqueueResourceViewWrite',
+  'pageWrites',
+  'persistPageScope',
   'scopedSaver',
   'saveData',
   'pendingGameLaunchConfigSaves',
@@ -162,7 +165,7 @@ function productionSnippet(name: string): string {
   return snippet
 }
 
-if (productionSnippets.size !== 9) throw new Error('GenericResourceView persistence seam is incomplete')
+if (productionSnippets.size !== 11) throw new Error('GenericResourceView persistence seam is incomplete')
 
 function isRuntimeControls(value: unknown): value is RuntimeControls {
   if (!isRecord(value)) return false
@@ -223,6 +226,8 @@ function createFixture(folderWindow = false) {
     'const isBatchSaveScopeCurrent=' + productionSnippet('isBatchSaveScopeCurrent'),
     'const enqueueResourceViewWrite=' + productionSnippet('enqueueResourceViewWrite'),
     'const scopedSaver=' + productionSnippet('scopedSaver'),
+    'const persistPageScope=' + productionSnippet('persistPageScope'),
+    'const pageWrites=' + productionSnippet('pageWrites'),
     'const saveData=' + productionSnippet('saveData'),
     'const pendingGameLaunchConfigSaves=' + productionSnippet('pendingGameLaunchConfigSaves'),
     'const saveGameLaunchConfig=' + productionSnippet('saveGameLaunchConfig'),
@@ -235,6 +240,7 @@ function createFixture(folderWindow = false) {
   }).outputText
   const runtimeValue: unknown = runInNewContext(compiled, {
     createScopedResourceSaver,
+    createPendingWriteExitOwner,
     BaseResources,
     Game,
     validateGameLaunchConfig,

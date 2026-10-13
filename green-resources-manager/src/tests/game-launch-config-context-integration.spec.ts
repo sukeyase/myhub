@@ -15,6 +15,7 @@ import { getCurrentLanguage, setLanguage } from '../locales'
 import i18n from '../locales'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
+import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
 
 type MemoryRecord = Record<string, unknown>
 type SaveResponse = { ok: boolean }
@@ -158,6 +159,8 @@ const productionVariableNames = new Set([
   'captureBatchSaveScope',
   'isBatchSaveScopeCurrent',
   'enqueueResourceViewWrite',
+  'pageWrites',
+  'persistPageScope',
   'scopedSaver',
   'pendingGameLaunchConfigSaves',
   'saveGameLaunchConfig',
@@ -189,7 +192,7 @@ function productionSnippet(name: string): string {
   return snippet
 }
 
-if (productionSnippets.size !== 14) throw new Error('GenericResourceView context seam is incomplete')
+if (productionSnippets.size !== 16) throw new Error('GenericResourceView context seam is incomplete')
 
 function isRuntimeControls(value: unknown): value is RuntimeControls {
   if (!isRecord(value)) return false
@@ -275,6 +278,8 @@ function createFixture(initialGame = createGame('context-launch-game')) {
     'const isBatchSaveScopeCurrent=' + productionSnippet('isBatchSaveScopeCurrent'),
     'const enqueueResourceViewWrite=' + productionSnippet('enqueueResourceViewWrite'),
     'const scopedSaver=' + productionSnippet('scopedSaver'),
+    'const persistPageScope=' + productionSnippet('persistPageScope'),
+    'const pageWrites=' + productionSnippet('pageWrites'),
     'const pendingGameLaunchConfigSaves=' + productionSnippet('pendingGameLaunchConfigSaves'),
     'const saveGameLaunchConfig=' + productionSnippet('saveGameLaunchConfig'),
     'const UNCONFIRMED_GAME_LAUNCH_TOOLS=' + productionSnippet('UNCONFIRMED_GAME_LAUNCH_TOOLS'),
@@ -292,6 +297,7 @@ function createFixture(initialGame = createGame('context-launch-game')) {
   }).outputText
   const runtimeValue: unknown = runInNewContext(compiled, {
     createScopedResourceSaver,
+    createPendingWriteExitOwner,
     BaseResources,
     Game,
     validateGameLaunchConfig,

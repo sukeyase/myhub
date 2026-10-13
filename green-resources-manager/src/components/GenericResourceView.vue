@@ -727,6 +727,7 @@ import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog.vue'
 import CategoryPickerDialog from './category/CategoryPickerDialog.vue'
 import BookmarkImportDialog from './BookmarkImportDialog.vue'
 import { createResourcePage } from '../composables/createResourcePage'
+import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
 import type { ResourceSortSaveExitOwner } from '../composables/useResourcePage'
 // // import { FunDropZone } from '../fun-ui'  // 临时移除，避免性能问题  // 临时移除，避免性能问题
 import { useDragAndDrop } from '../composables/useDragAndDrop'
@@ -1988,11 +1989,13 @@ export default defineComponent({
       },
     })
 
+    const pageWrites = createPendingWriteExitOwner(() => persistPageScope(captureBatchSaveScope()))
     let resourceViewSaveTail: Promise<void> | null = null
     const enqueueResourceViewWrite = <T>(
       scope: ReturnType<typeof captureBatchSaveScope>,
       task: (scope: ReturnType<typeof captureBatchSaveScope>) => Promise<T>,
     ): Promise<T> => {
+      if (pageWrites.isPreparing()) return Promise.reject(new Error('EXIT_IN_PROGRESS'))
       const execute = async (): Promise<T> => {
         if (!isBatchSaveScopeCurrent(scope)) throw new Error('RESOURCE_SCOPE_CHANGED')
         return task(scope)
@@ -2003,12 +2006,11 @@ export default defineComponent({
       void settled.then(() => {
         if (resourceViewSaveTail === settled) resourceViewSaveTail = null
       })
-      return operation
+      return pageWrites.track(operation)
     }
 
-    const saveData = () => {
-      const scope = captureBatchSaveScope()
-      return enqueueResourceViewWrite(scope, async () => {
+    const persistPageScope = async (scope: ReturnType<typeof captureBatchSaveScope>) => {
+        if (!isBatchSaveScopeCurrent(scope)) throw new Error('RESOURCE_SCOPE_CHANGED')
         if (isFolderWindow.value) {
           await scopedSaver.saveDirtyResources(scope.items)
           return
@@ -2026,7 +2028,10 @@ export default defineComponent({
           throw new Error((result && result.message) ? result.message : '保存页面数据到数据库失败')
         }
         return true
-      })
+    }
+    const saveData = () => {
+      const scope = captureBatchSaveScope()
+      return enqueueResourceViewWrite(scope, persistPageScope)
     }
 
     const pendingGameLaunchConfigSaves = new Set<Game>()
@@ -5910,6 +5915,7 @@ export default defineComponent({
       getTextReaderExitOwner,
       getSortSaveExitOwner,
       getMediaGroupWriteExitOwner,
+      getPageExitOwners: () => [pageWrites.owner, getSortSaveExitOwner(), getMediaGroupWriteExitOwner(), getWorkspacePanelsExitOwner(), getTextReaderExitOwner()].filter(owner => owner !== null),
       getNovelNameByPath,
       handlePdfPageChanged,
       getFileExists, // 获取文件存在性状态

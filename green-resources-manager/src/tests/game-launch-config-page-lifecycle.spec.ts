@@ -25,6 +25,7 @@ import { getCurrentLanguage, setLanguage } from '../locales'
 import i18n from '../locales'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
+import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
 
 type MemoryRecord = Record<string, unknown>
 type SaveResponse = { ok: boolean }
@@ -173,6 +174,8 @@ const requiredProductionNames = [
   'isBatchSaveScopeCurrent',
   'scopedSaver',
   'enqueueResourceViewWrite',
+  'pageWrites',
+  'persistPageScope',
   'saveData',
   'pendingGameLaunchConfigSaves',
   'saveGameLaunchConfig',
@@ -404,6 +407,8 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
     'const captureBatchSaveScope=' + productionSnippet('captureBatchSaveScope'),
     'const isBatchSaveScopeCurrent=' + productionSnippet('isBatchSaveScopeCurrent'),
     'const scopedSaver=' + productionSnippet('scopedSaver'),
+    'const persistPageScope=' + productionSnippet('persistPageScope'),
+    'const pageWrites=' + productionSnippet('pageWrites'),
     'const enqueueResourceViewWrite=' + productionSnippet('enqueueResourceViewWrite'),
     'const saveData=' + productionSnippet('saveData'),
     'const pendingGameLaunchConfigSaves=' + productionSnippet('pendingGameLaunchConfigSaves'),
@@ -427,6 +432,7 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
   }).outputText
   const runtimeValue: unknown = runInNewContext(compiled, {
     createScopedResourceSaver,
+    createPendingWriteExitOwner,
     BaseResources,
     Game,
     validateGameLaunchConfig,

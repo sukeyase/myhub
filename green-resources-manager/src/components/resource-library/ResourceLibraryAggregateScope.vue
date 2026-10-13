@@ -339,12 +339,15 @@ const {
   commitWidth,
   cancelResize,
   retryPersistence,
+  prepareExit,
+  abortExit,
 } = useWorkspacePanels({
   leftOpen: true,
   rightOpen: false,
   surfaceKey: 'resource-library:aggregate',
   rememberExplicitChoice: true,
 })
+defineExpose({ getPageExitOwners: () => [{ prepareExit, abortExit }] })
 const selectedKey = ref<string | null>(null)
 const activeOverlaySide = ref<'left' | 'right' | null>(null)
 const bothPanelsOverlay = computed(() =>

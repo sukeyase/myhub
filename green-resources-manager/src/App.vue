@@ -6,7 +6,9 @@
 
     <AppBootOverlay :visible="isLoading" :app-title="appTitle" />
 
+    <ApplicationExitGuard :get-owners="getApplicationExitOwners" :flush="flushApplicationExit" @blocked="applicationExitBlocked = $event" />
     <DesktopFrame
+      :inert="applicationExitBlocked ? true : undefined"
       class="grm-desktop-frame-host"
       :navigation-mode="navigationMode"
       context-mode="hidden"
@@ -205,6 +207,8 @@
 
 <script lang="ts">
 import { computed, markRaw } from 'vue'
+import ApplicationExitGuard from './components/app/ApplicationExitGuard.vue'
+import { getPageExitOwners } from './composables/useApplicationExit'
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
 import TabBar from './components/TabBar.vue'
 import AppIcon from './components/common/AppIcon.vue'
@@ -278,6 +282,7 @@ function isWorkspaceStartPageSurfaceStatus(value: unknown): value is WorkspaceSt
 export default {
   name: 'App',
   components: {
+    ApplicationExitGuard,
     GlobalAudioPlayer,
     TabBar,
     AppIcon,
@@ -312,6 +317,8 @@ export default {
       safetyKeyUrl: '',
       // 应用缩放提示（菜单放大/缩小/实际大小时顶部中央短暂显示）
       appZoomHintVisible: false,
+      applicationExitBlocked: false,
+      _exitNavigationGuard: null as (() => void) | null,
       appZoomHintPercent: 100,
       appZoomHintTimer: null,
       removeAppZoomChanged: null,
@@ -881,6 +888,19 @@ export default {
     },
   },
   methods: {
+    getApplicationExitOwners() {
+      if (this.isLoading) throw new Error('APP_STILL_LOADING')
+      if (!['idle', 'summary'].includes(this.batchImportCoordinator.state.phase)) throw new Error('IMPORT_IN_PROGRESS')
+      const pageOwners = getPageExitOwners(this.$refs.routerView)
+      const settingsWrites = {
+        prepareExit: async () => ({ ok: await saveManager.flushPendingSettings() }),
+        abortExit: () => ({ ok: true }),
+      }
+      return this.isFolderWindow ? [...pageOwners, settingsWrites] : [this.navigation, this.backgroundTasks, ...pageOwners, settingsWrites]
+    },
+    async flushApplicationExit(): Promise<boolean> {
+      return this.isFolderWindow || await this.usageTracking.checkpoint()
+    },
     setNotificationTarget(element: Element | null) {
       this.notificationTarget = element instanceof HTMLElement ? element : null
     },
@@ -1749,6 +1769,7 @@ export default {
     })
   },
   async mounted() {
+    this._exitNavigationGuard = this.$router.beforeEach(() => !this.applicationExitBlocked)
     // Keep themed navigation assets in sync with the appearance singleton.
     // Register before init(), because init() broadcasts the resolved theme immediately.
     this._appearanceChangedHandler = (event: CustomEvent) => {
@@ -2050,6 +2071,7 @@ export default {
     // this.showVersionModal = true
   },
   beforeUnmount() {
+    this._exitNavigationGuard?.()
     // GlobalBatchImportHost owns coordinator.close() on unmount; App only drops its source marker.
     this.workspaceStartImportOwner = null
     this._tabStateMounted = false

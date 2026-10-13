@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and unchanged 252-key baseline', () => {
+it('accepts the full preload against the fixed optional launch contract and 252-key baseline plus explicit snapshot and exit APIs', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -74,10 +74,24 @@ it('accepts the full preload against the fixed optional launch contract and unch
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(252)
-  expect(new Set(analysis.keys).size).toBe(252)
+  expect(analysis.keys).toHaveLength(258)
+  expect(new Set(analysis.keys).size).toBe(258)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(252)
+  expect(analysis.expectedKeys).toHaveLength(258)
+  const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit']
+  expect(analysis.keys.filter((key: string) => exitApis.includes(key)).sort()).toEqual([...exitApis].sort())
+  const snapshotApis = ['databaseSnapshotCreate', 'databaseSnapshotInspect', 'databaseSnapshotOpenLast']
+  expect(analysis.keys.filter((key: string) => snapshotApis.includes(key)).sort()).toEqual([...snapshotApis].sort())
+  expect(analysis.keys.filter((key: string) => ![...exitApis, ...snapshotApis].includes(key))).toHaveLength(252)
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
+    ['databaseSnapshotCreate', 'database-snapshot-create', 0],
+    ['databaseSnapshotInspect', 'database-snapshot-inspect', 0],
+    ['databaseSnapshotOpenLast', 'database-snapshot-open-last', 0],
+  ])
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && exitApis.includes(row[0]))).toEqual([
+    ['respondAppExit', 'app-exit-response', 1],
+    ['requestAppExit', 'app-exit-retry', 0],
+  ])
   expect(launchRows).toEqual([expectedLaunchGameRow])
   expect(memberReadRows).toEqual([['mediaGroupReadMembers', 'media-group-read-members', 1]])
 })
