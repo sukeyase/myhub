@@ -15,6 +15,7 @@
     "preelectron-dev": "node scripts/ensure-electron-native.cjs",
     "electron:prod": "node scripts/electron-dev.cjs --prod",
     "electron:smoke": "node scripts/electron-smoke.cjs",
+    "electron-build:linux": "npm run build && electron-builder --linux",
     "electron-build": "npm run build && electron-builder --win",
     "rebuild:node": "npm rebuild better-sqlite3",
     "rebuild:electron": "npx electron-rebuild",

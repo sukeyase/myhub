@@ -211,3 +211,9 @@ describe('Round 5B-Fix 4 — 视频窗口生命周期 cleanup', () => {
     } finally { try { rmSync(tmp, { recursive: true, force: true }) } catch { /* 忽略 */ } }
   })
 })
+
+// Explicit Windows runtime for the existing drive-letter authorization fixtures.
+// Linux native page behavior is covered separately in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

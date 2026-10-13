@@ -58,7 +58,7 @@ describe('Round 5B-Fix 3 — 窗口导航安全（源码契约）', () => {
     const src = read('electron/window/video-window.js')
     // Round 5B-Fix 4：统一 file URL → Windows 绝对路径归一化 + 精确路径比较
     expect(src).toContain('isAllowedVideoNavigation(navigationUrl, videoPlayerHtmlPath)')
-    expect(src).toContain("normalizeFileUrlToWindowsPath")
+    expect(src).toContain("sameLocalPath")
     expect(src).not.toContain("navPath.endsWith('/video-player.html')")
     // 旧的直接 URL 字符串小写比较（格式不统一导致永远不相等）已移除
     expect(src).not.toContain("String(navigationUrl).replace(/[?#].*$/, '')")

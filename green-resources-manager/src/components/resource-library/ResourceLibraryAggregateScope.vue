@@ -150,6 +150,29 @@
       <template #main>
         <section class="resource-library-scope__main" :aria-label="t('views.resourceLibraryAggregate.collectionLabel')">
           <div class="resource-library-scope__toolbar">
+            <div class="resource-library-scope__search">
+              <label class="resource-library-scope__control resource-library-scope__search-label">
+                <span>{{ t('views.resourceLibraryAggregate.searchLabel') }}</span>
+                <input
+                  ref="searchInput"
+                  type="search"
+                  :value="controller.searchQuery.value"
+                  :placeholder="t('views.resourceLibraryAggregate.searchPlaceholder')"
+                  data-testid="resource-library-search"
+                  @input="handleSearchInput"
+                  @keydown.esc="handleSearchEscape"
+                />
+              </label>
+              <button
+                v-if="controller.searchQuery.value.length > 0"
+                type="button"
+                class="resource-library-scope__text-button"
+                data-testid="resource-library-clear-search"
+                @click="clearSearch"
+              >
+                {{ t('views.resourceLibraryAggregate.clearSearch') }}
+              </button>
+            </div>
             <div class="resource-library-scope__controls" role="group" :aria-label="t('views.resourceLibraryAggregate.collectionControls')">
               <label class="resource-library-scope__control">
                 <span>{{ t('views.resourceLibraryAggregate.sortLabel') }}</span>
@@ -218,6 +241,15 @@
               <div class="resource-library-scope__empty">
                 <h2>{{ emptyStateTitle }}</h2>
                 <p>{{ emptyStateDescription }}</p>
+                <button
+                  v-if="hasActiveFilters"
+                  type="button"
+                  class="resource-library-scope__clear-button"
+                  data-testid="resource-library-empty-clear-filters"
+                  @click="controller.clearFilters()"
+                >
+                  {{ t('views.resourceLibraryAggregate.clearFilters') }}
+                </button>
               </div>
             </template>
             <template #error="{ retry }">
@@ -526,9 +558,27 @@ const typeFacetOptions = computed(() => controller.typeFacets.value.flatMap((fac
   const label = resourceTypeDisplayName(facet.resourceType)
   return label.length === 0 ? [] : [{ ...facet, label }]
 }))
+const searchInput = ref<HTMLInputElement | null>(null)
+
+function handleSearchInput(event: Event): void {
+  if (event.target instanceof HTMLInputElement) controller.setSearchQuery(event.target.value)
+}
+
+function clearSearch(): void {
+  controller.setSearchQuery('')
+  searchInput.value?.focus()
+}
+
+function handleSearchEscape(event: KeyboardEvent): void {
+  if (event.isComposing || event.keyCode === 229 || controller.searchQuery.value.length === 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  clearSearch()
+}
+
 const status = computed(() => controller.status.value)
 const hasActiveFilters = computed(() =>
-  controller.selectedType.value !== null || controller.selectedTags.value.length > 0,
+  controller.selectedType.value !== null || controller.selectedTags.value.length > 0 || controller.searchQuery.value.trim().length > 0,
 )
 const gridState = computed(() => {
   if (status.value === 'idle' || status.value === 'loading') return 'loading'
@@ -736,7 +786,8 @@ function goNext(): void {
 .resource-library-scope__clear-button:focus-visible,
 .resource-library-scope__retry-button:focus-visible,
 .resource-library-scope__pager:focus-visible,
-.resource-library-scope__control select:focus-visible {
+.resource-library-scope__control select:focus-visible,
+.resource-library-scope__search input:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -875,7 +926,8 @@ function goNext(): void {
   line-height: var(--line-height-base, 1.5);
 }
 
-.resource-library-scope__control select {
+.resource-library-scope__control select,
+.resource-library-scope__search input {
   min-width: 7rem;
   min-height: max(2.5rem, 40px);
   padding: var(--spacing-xs) var(--spacing-sm);
@@ -884,6 +936,30 @@ function goNext(): void {
   color: var(--text-primary);
   background: var(--bg-card);
   font: inherit;
+}
+
+.resource-library-scope__search {
+  display: flex;
+  flex: 1 1 18rem;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.resource-library-scope__search-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.resource-library-scope__search input {
+  flex: 1 1 10rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.resource-library-scope__search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 
 .resource-library-scope__page-size-control select {
@@ -1018,6 +1094,11 @@ function goNext(): void {
   .resource-library-scope__toolbar {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .resource-library-scope__search {
+    flex-basis: auto;
+    width: 100%;
   }
 
   .resource-library-scope__controls {

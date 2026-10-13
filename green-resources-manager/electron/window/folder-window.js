@@ -8,7 +8,7 @@
 const path = require('path')
 const { resolvePreloadPath } = require('../utils/resolve-preload-path')
 const { secureHandle } = require('../utils/ipc-gate')
-const { isPageAllowedForRole, sameWindowsPath } = require('../utils/validate-sender-frame')
+const { isPageAllowedForRole, sameLocalPath } = require('../utils/validate-sender-frame')
 
 // ---- config (injected via configure) ----
 let config = null
@@ -411,7 +411,7 @@ function validateSender(event) {
 
   // Production: only allow the app's own index.html
   if (parsed.protocol !== 'file:') return false
-  return sameWindowsPath(senderUrl, config.indexPath)
+  return sameLocalPath(senderUrl, config.indexPath)
 }
 
 function registerIpcHandlers(ipcMain) {

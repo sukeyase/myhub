@@ -521,3 +521,9 @@ describe('Round 23 opt-in IPC denial observation', () => {
     expect(foreign.result).toMatchObject({ status: 'NOT VERIFIED', reason: 'observation-contract-not-verified' })
   })
 })
+
+// Explicit Windows runtime for these existing drive-letter IPC page fixtures.
+// Native Linux allow/deny behavior is covered in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

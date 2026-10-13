@@ -64,6 +64,9 @@
     "description": "最近閲覧したコンテンツを表示"
   },
   "resourceLibraryAggregate": {
+    "searchLabel": "検索",
+    "searchPlaceholder": "リソース名を検索",
+    "clearSearch": "検索をクリア",
     "subtitle": "すべてのリソースを読み取り専用で一覧できます。",
     "categoryPagesTitle": "既存のカテゴリページ",
     "categoryPagesDescription": "カテゴリページへ移動します。下の絞り込みはこの一覧だけに適用されます。",

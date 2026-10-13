@@ -28,6 +28,11 @@ describe('Round 5B-Fix 2 — IPC sender 门', () => {
   const { configureSenderValidation } = require('../../electron/utils/validate-sender-frame')
   const { isAuthorizedSender, secureHandle, denied } = require('../../electron/utils/ipc-gate')
 
+  // Only this IPC block uses Windows page paths; filesystem blocks stay native.
+  const pagePlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatform, value: 'win32' }))
+  afterEach(() => Object.defineProperty(process, 'platform', pagePlatform))
+
   const wc = { id: 70001 }
 
   beforeEach(() => {

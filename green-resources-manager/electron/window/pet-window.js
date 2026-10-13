@@ -31,7 +31,7 @@
 
 const { BrowserWindow, app, screen } = require('electron')
 const { secureHandle } = require('../utils/ipc-gate')
-const { normalizeFileUrlToWindowsPath } = require('../utils/validate-sender-frame')
+const { sameLocalPath } = require('../utils/validate-sender-frame')
 const path = require('path')
 const fs = require('fs')
 const { getPetResourceCounts } = require('../database/pet-resource-counts')
@@ -315,9 +315,7 @@ function isAllowedPetNavigation(navigationUrl, isDev, petHtmlPath) {
   }
   if (parsed.protocol !== 'file:') return false
   if (typeof petHtmlPath !== 'string' || petHtmlPath.length === 0) return false
-  const nav = normalizeFileUrlToWindowsPath(navigationUrl)
-  if (nav === null) return false
-  return nav === path.normalize(petHtmlPath).toLowerCase()
+  return sameLocalPath(navigationUrl, petHtmlPath)
 }
 
 // 桌宠窗口实例

@@ -147,6 +147,31 @@ function sameWindowsPath(fileUrl, indexPath) {
   return nav === target
 }
 
+/**
+ * Native local-page comparison. Windows keeps its existing strict parser;
+ * POSIX paths are case-sensitive and never admit remote hosts or drive paths.
+ * Inspect the raw spelling BEFORE URL parsing, which collapses dot segments.
+ */
+function sameLocalPath(fileUrl, targetPath) {
+  if (process.platform === 'win32') return sameWindowsPath(fileUrl, targetPath)
+  if (typeof targetPath !== 'string' || !path.posix.isAbsolute(targetPath) ||
+      targetPath.startsWith('//') || targetPath.includes('\0')) return false
+  if (typeof fileUrl !== 'string') return false
+  const raw = fileUrl.split(/[?#]/, 1)[0]
+  if (!/^file:\/\/\/[^/]/i.test(raw) || /[\\\x00-\x20\x7f]/.test(raw)) return false
+  if (/%(?:2e|2f|5c|00)/i.test(raw)) return false
+  if (raw.slice(8).split('/').some(segment => segment === '.' || segment === '..')) return false
+  let parsed, decoded
+  try {
+    parsed = new URL(fileUrl)
+    decoded = decodeURIComponent(parsed.pathname)
+  } catch (_) { return false }
+  if (parsed.protocol !== 'file:' || parsed.hostname !== '' ||
+      /^\/[A-Za-z]:/.test(decoded) || decoded.includes('\0') ||
+      /%[0-9a-f]{2}/i.test(decoded)) return false
+  return decoded === path.posix.normalize(targetPath)
+}
+
 /** 是否为文件夹窗口路由（hash 以 #/folder/ 开头） */
 function isFolderHashRoute(parsed) {
   return typeof parsed.hash === 'string' && parsed.hash.startsWith('#/folder/')
@@ -182,7 +207,7 @@ function isPageAllowedForEntry(senderUrl, entry) {
   if (role === 'video' || (page && page.type === 'video')) {
     const p = page && page.path
     if (typeof p !== 'string' || p.length === 0) return false
-    return sameWindowsPath(senderUrl, p)
+    return sameLocalPath(senderUrl, p)
   }
 
   let parsed
@@ -199,12 +224,12 @@ function isPageAllowedForEntry(senderUrl, entry) {
   if (parsed.protocol !== 'file:') return false
   switch (role) {
     case 'main':
-      return sameWindowsPath(senderUrl, config.indexPath)
+      return sameLocalPath(senderUrl, config.indexPath)
     case 'folder':
-      return isFolderHashRoute(parsed) && sameWindowsPath(senderUrl, config.indexPath)
+      return isFolderHashRoute(parsed) && sameLocalPath(senderUrl, config.indexPath)
     case 'pet': {
       const p = page && page.path
-      return typeof p === 'string' && p.length > 0 && sameWindowsPath(senderUrl, p)
+      return typeof p === 'string' && p.length > 0 && sameLocalPath(senderUrl, p)
     }
     default:
       return false
@@ -279,6 +304,7 @@ module.exports = {
   isAppShellPathname,
   isFolderHashRoute,
   sameWindowsPath,
+  sameLocalPath,
   fileUrlToPath,
   normalizeFileUrlToWindowsPath,
 }

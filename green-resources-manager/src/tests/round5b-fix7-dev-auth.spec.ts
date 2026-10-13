@@ -122,3 +122,9 @@ describe('Round 5B-Fix 7 — 同 id 伪 sender / iframe / 销毁后 sender', () 
     expect(auth(petWc, `${V}/pet.html`)).toBe(false)
   })
 })
+
+// Explicit Windows runtime for the existing drive-letter authorization fixtures.
+// Linux native page behavior is covered separately in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

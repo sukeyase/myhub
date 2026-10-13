@@ -64,6 +64,9 @@
     "description": "View recently browsed content"
   },
   "resourceLibraryAggregate": {
+    "searchLabel": "Search",
+    "searchPlaceholder": "Search resource names",
+    "clearSearch": "Clear search",
     "subtitle": "Browse the available resources in one read-only view.",
     "categoryPagesTitle": "Existing category pages",
     "categoryPagesDescription": "Open a category page. Filters below stay in this list.",

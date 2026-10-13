@@ -19,7 +19,7 @@
 
 const { BrowserWindow, app } = require('electron')
 const { secureHandle } = require('../utils/ipc-gate')
-const { normalizeFileUrlToWindowsPath } = require('../utils/validate-sender-frame')
+const { sameLocalPath } = require('../utils/validate-sender-frame')
 const { pathToFileURL } = require('url')
 const path = require('path')
 const fs = require('fs')
@@ -54,19 +54,14 @@ function sanitizeVideoError(msg) {
 
 /**
  * 判断导航目标是否等于精确的视频播放器页面绝对路径（Round 5B-Fix 4）。
- * 使用统一的 file URL → Windows 绝对路径归一化（去 query/hash、percent-decode、
- * path.normalize、Windows 大小写不敏感）。只允许规范化绝对路径完全相等；
+ * 使用统一的严格本地 file URL 比较（Windows 大小写不敏感，POSIX 大小写敏感）。只允许规范化绝对路径完全相等；
  * 禁止 basename / endsWith / 目录级模糊判断。
  * @param {string} navigationUrl - will-navigate 的 navigationUrl
  * @param {string} videoPagePath - 本次真实 video-player.html 绝对路径
  * @returns {boolean}
  */
 function isAllowedVideoNavigation(navigationUrl, videoPagePath) {
-  if (typeof videoPagePath !== 'string' || videoPagePath.length === 0) return false
-  const nav = normalizeFileUrlToWindowsPath(navigationUrl)
-  if (nav === null) return false
-  const target = path.normalize(videoPagePath).toLowerCase()
-  return nav === target
+  return sameLocalPath(navigationUrl, videoPagePath)
 }
 
 /**

@@ -468,3 +468,8 @@ describe('round23 commit-revocation-gate — 容量与 TTL 确定性 (CAP-A..CAP
     expect(rep.code).toBe('DRAFT_SESSION_REVOKED')
   })
 })
+// Explicit Windows runtime for these existing drive-letter IPC page fixtures.
+// Native Linux allow/deny behavior is covered in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

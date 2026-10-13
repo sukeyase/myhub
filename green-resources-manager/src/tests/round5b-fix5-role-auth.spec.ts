@@ -172,3 +172,9 @@ describe('Round 5B-Fix 5 — 视频 / 宠物生产注册处角色契约', () => 
     expect(sh).toContain("allowedRoles: ['main', 'folder', 'video']")
   })
 })
+
+// Explicit Windows runtime for the existing drive-letter authorization fixtures.
+// Linux native page behavior is covered separately in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

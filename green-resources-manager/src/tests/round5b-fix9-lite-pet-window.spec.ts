@@ -207,3 +207,9 @@ describe('Round 5B-Fix 9 Lite — 外部 URL / 伪造 file / iframe / 伪 sender
     expect(isAuthorizedSender({ sender: wc, senderFrame: { parent: null, url: 'http://localhost:5173/pet.html' } })).toBe(false)
   })
 })
+
+// Explicit Windows runtime for the existing drive-letter authorization fixtures.
+// Linux native page behavior is covered separately in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

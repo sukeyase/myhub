@@ -6,7 +6,7 @@
  * isAllowedPetNavigation（全部经严格解析器），覆盖任务要求的每种拒绝形式。
  * 只使用纯函数与字符串，不访问真实 SaveData / database.db。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
@@ -103,3 +103,9 @@ describe('Round 5B-Fix 5 — 视频 / 宠物导航授权复用严格解析器', 
     expect(isAllowedPetNavigation('file:///C:/app/dist/%2e%2e/dist/pet.html', false, PET_PAGE)).toBe(false)
   })
 })
+
+// Explicit Windows runtime for the existing drive-letter authorization fixtures.
+// Linux native page behavior is covered separately in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

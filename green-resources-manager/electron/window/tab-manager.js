@@ -1,7 +1,18 @@
 const { BrowserView, shell } = require('electron')
 const path = require('path')
-const { sameWindowsPath } = require('../utils/validate-sender-frame')
+const { pathToFileURL } = require('url')
+const { sameLocalPath } = require('../utils/validate-sender-frame')
 const { createWorkspaceTabState } = require('./workspace-tab-state')
+
+// Main-process-owned candidates shared by creation and navigation admission.
+function getBlankPagePaths() {
+  const appPath = require('electron').app.getAppPath()
+  return [
+    path.join(appPath, 'public', 'html', 'blank-tab.html'),
+    path.join(appPath, 'html', 'blank-tab.html'),
+    path.join(__dirname, '../../html/blank-tab.html'),
+  ]
+}
 
 function isAllowedTabUrl(url, isDev) {
   if (typeof url !== 'string' || !url.trim()) return false
@@ -16,8 +27,8 @@ function isAllowedTabUrl(url, isDev) {
   if (parsed.protocol !== 'file:') return false
   let indexPath = null
   try { indexPath = path.join(require('electron').app.getAppPath(), 'dist', 'index.html') } catch (_) {}
-  if (indexPath && sameWindowsPath(url, indexPath)) return true
-  return path.basename(decodeURIComponent(parsed.pathname)).toLowerCase() === 'blank-tab.html'
+  if (indexPath && sameLocalPath(url, indexPath)) return true
+  try { return getBlankPagePaths().some(candidate => sameLocalPath(url, candidate)) } catch (_) { return false }
 }
 
 class TabManager {
@@ -47,11 +58,10 @@ class TabManager {
   emitState() { this.send('tab-state-changed', this.core.snapshot()) }
 
   createBlankTarget() {
-    const appPath = require('electron').app.getAppPath()
-    const paths = [path.join(appPath, 'public', 'html', 'blank-tab.html'), path.join(appPath, 'html', 'blank-tab.html'), path.join(__dirname, '../../html/blank-tab.html')]
+    const paths = getBlankPagePaths()
     const fs = require('fs')
     const blank = paths.find(candidate => fs.existsSync(candidate)) || paths[0]
-    return `file://${blank.replace(/\\/g, '/')}`
+    return pathToFileURL(blank).href
   }
 
   async createTab(url, title = '新标签页') {

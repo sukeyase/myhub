@@ -466,6 +466,7 @@ export function useResourceLibraryAggregate(
   const error = ref<string | null>(null)
   const selectedType = ref<string | null>(null)
   const selectedTags = ref<string[]>([])
+  const searchQuery = ref('')
 
   const sort = ref<ResourceLibrarySort>({ ...initialSort })
   const page = ref(1)
@@ -484,9 +485,11 @@ export function useResourceLibraryAggregate(
 
   /** 已选 Tag 以 AND 匹配；facet 仍来自未按 Tag 过滤的完整大类范围。 */
   const items = computed<ResourceLibraryAggregateItem[]>(() => {
-    if (selectedTags.value.length === 0) return typeScopedItems.value
+    const query = searchQuery.value.trim().toLowerCase()
     const requiredTags = new Set(selectedTags.value)
     return typeScopedItems.value.filter((item) => {
+      if (query && !aggregateItemName(item).toLowerCase().includes(query)) return false
+      if (requiredTags.size === 0) return true
       const itemTags = new Set(resourceTagEntries(item).map((entry) => entry.tagCanonical))
       for (const tag of requiredTags) {
         if (!itemTags.has(tag)) return false
@@ -727,10 +730,17 @@ export function useResourceLibraryAggregate(
     page.value = 1
   }
 
+  function setSearchQuery(value: string): void {
+    if (disposed || searchQuery.value === value) return
+    searchQuery.value = value
+    page.value = 1
+  }
+
   function clearFilters(): void {
     if (disposed) return
     selectedType.value = null
     selectedTags.value = []
+    searchQuery.value = ''
     page.value = 1
   }
 
@@ -768,6 +778,7 @@ export function useResourceLibraryAggregate(
     status,
     selectedType,
     selectedTags,
+    searchQuery,
     allItems,
     loadedCount,
     typeFacets,
@@ -786,6 +797,7 @@ export function useResourceLibraryAggregate(
     setTypeFilter,
     setTagFilters,
     clearFilters,
+    setSearchQuery,
     setPage,
     setPageSize,
     setSort,
@@ -798,6 +810,7 @@ export interface ResourceLibraryAggregateController {
   readonly status: Ref<ResourceLibraryAggregateStatus>
   readonly selectedType: Ref<string | null>
   readonly selectedTags: Ref<string[]>
+  readonly searchQuery: Ref<string>
   readonly allItems: Ref<ResourceLibraryAggregateItem[]>
   readonly loadedCount: Ref<number>
   readonly typeFacets: Ref<ResourceLibraryTypeFacet[]>
@@ -815,6 +828,7 @@ export interface ResourceLibraryAggregateController {
   load(): Promise<void>
   setTypeFilter(value: unknown): void
   setTagFilters(values: readonly unknown[]): void
+  setSearchQuery(value: string): void
   clearFilters(): void
   setPage(next: number): void
   setPageSize(size: number): void

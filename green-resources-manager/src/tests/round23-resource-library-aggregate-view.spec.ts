@@ -255,6 +255,55 @@ afterEach(async () => {
 })
 
 describe('ResourceLibraryAggregateScope 真实聚合页面', () => {
+  it('searches beyond the current page and clears with button or Escape while retaining type filters', async () => {
+    const api = makeApi(async (pageId) => pageId === 'games'
+      ? ok(Array.from({ length: 30 }, (_, index) => row(`g${index}`, `Game ${String(index).padStart(2, '0')}`, 'game')))
+      : ok([row('m1', 'Manga', 'manga')]))
+    const { wrapper } = await mountScope(api, ['games', 'images'])
+    await wrapper.get('[data-testid="resource-library-type-games"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-next-page"]').trigger('click')
+    const search = wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]')
+    await search.setValue(' game 01 ')
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(1)
+    expect(wrapper.findComponent(MediaCard).attributes('data-resource-id')).toBe('g1')
+    expect(wrapper.get('[data-testid="resource-library-previous-page"]').attributes('disabled')).toBeDefined()
+    await search.trigger('keydown', { key: 'Escape', isComposing: true })
+    expect(search.element.value).toBe(' game 01 ')
+    await search.trigger('keydown', { key: 'Escape', keyCode: 229 })
+    expect(search.element.value).toBe(' game 01 ')
+    const onBubbledKeydown = vi.fn()
+    wrapper.element.addEventListener('keydown', onBubbledKeydown)
+    await search.trigger('keydown', { key: 'Escape' })
+    expect(onBubbledKeydown).not.toHaveBeenCalled()
+    await search.trigger('keydown', { key: 'Escape' })
+    expect(onBubbledKeydown).toHaveBeenCalledTimes(1)
+    wrapper.element.removeEventListener('keydown', onBubbledKeydown)
+    expect(search.element.value).toBe('')
+    expect(document.activeElement).toBe(search.element)
+    expect(wrapper.get('[data-testid="resource-library-type-games"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(24)
+    await search.setValue('Game 29')
+    await wrapper.get('[data-testid="resource-library-clear-search"]').trigger('click')
+    expect(search.element.value).toBe('')
+    expect(document.activeElement).toBe(search.element)
+    expect(wrapper.find('[data-testid="resource-library-clear-search"]').exists()).toBe(false)
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers a no-results reset directly in the collection', async () => {
+    const api = makeApi(async () => ok([row('g1', 'Game', 'game')]))
+    const { wrapper } = await mountScope(api, ['games'])
+    await wrapper.get('[data-testid="resource-library-type-games"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-search"]').setValue('missing')
+    expect(wrapper.get('.resource-library-scope__empty').text()).toContain(i18n.global.t('views.resourceLibraryAggregate.noMatchesTitle'))
+    await wrapper.get('[data-testid="resource-library-empty-clear-filters"]').trigger('click')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('')
+    expect(wrapper.get('[data-testid="resource-library-type-all"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(1)
+    expect(wrapper.find('[data-testid="resource-library-empty-clear-filters"]').exists()).toBe(false)
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(1)
+  })
+
   it('以本地大类和 Tag AND 筛选排序分页，并从 header 导航到分类中心', async () => {
     const games = Array.from({ length: 30 }, (_, index) => {
       const tags = index === 0

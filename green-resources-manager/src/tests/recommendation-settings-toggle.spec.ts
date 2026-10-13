@@ -340,3 +340,9 @@ describe('推荐 settings 开关', () => {
     for (const c of conns) expect(c.open).toBe(false)
   })
 })
+
+// Explicit Windows runtime for these existing drive-letter IPC page fixtures.
+// Native Linux allow/deny behavior is covered in linux-local-pages.spec.ts.
+const pagePlatformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => Object.defineProperty(process, 'platform', { ...pagePlatformDescriptor, value: 'win32' }))
+afterEach(() => Object.defineProperty(process, 'platform', pagePlatformDescriptor))

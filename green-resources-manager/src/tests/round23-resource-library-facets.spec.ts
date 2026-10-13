@@ -80,6 +80,53 @@ function setup(
 }
 
 describe('useResourceLibraryAggregate 本地大类与 Tag facet', () => {
+  it('searches names across the complete library before pagination and combines with type/tag filters', async () => {
+    const { api, controller } = setup([
+      trustedPage('games', 'games', ['Game']),
+      trustedPage('images', 'manga', ['Manga']),
+    ], 1)
+    api.sqliteGetPageData.mockImplementation(async (pageId) => pageId === 'games'
+      ? ok([row('g1', 'Alpha', 'game', ['Keep']), row('g2', 'Zelda', 'game', ['Keep']), row('g3', 'ZELDA sequel', 'game', ['Other'])])
+      : ok([row('m1', 'Zelda manga', 'manga', ['Keep'])]))
+    await controller.load()
+    controller.setPage(4)
+    controller.setSearchQuery('  zElDa  ')
+    expect(controller.page.value).toBe(1)
+    expect(controller.totalCount.value).toBe(3)
+    expect(controller.paginatedItems.value).toHaveLength(1)
+    expect(controller.loadedCount.value).toBe(4)
+    expect(controller.typeFacets.value.map((facet) => facet.count)).toEqual([3, 1])
+    controller.setTypeFilter('games')
+    controller.setTagFilters(['Keep'])
+    expect(controller.items.value.map((item) => item.resourceId)).toEqual(['g2'])
+    controller.setSearchQuery('no match')
+    expect(controller.totalCount.value).toBe(0)
+    expect(controller.tagFacets.value).toHaveLength(2)
+    controller.setSearchQuery('')
+    expect(controller.items.value.map((item) => item.resourceId)).toEqual(['g1', 'g2'])
+    controller.setSearchQuery('Zelda')
+    controller.clearFilters()
+    expect(controller.searchQuery.value).toBe('')
+    expect(controller.totalCount.value).toBe(4)
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(2)
+  })
+
+  it('preserves a query during loading and ignores search changes after disposal', async () => {
+    const { api, controller } = setup([trustedPage('games', 'games', ['Game'])])
+    const pending = deferred<ResourceLibraryPageDataResult>()
+    api.sqliteGetPageData.mockReturnValue(pending.promise)
+    const load = controller.load()
+    controller.setSearchQuery('星')
+    pending.resolve(ok([row('g1', '星の物語', 'game'), row('g2', 'Other', 'game')]))
+    await load
+    expect(controller.items.value.map((item) => item.resourceId)).toEqual(['g1'])
+    controller.setSearchQuery('   ')
+    expect(controller.totalCount.value).toBe(2)
+    controller.dispose()
+    controller.setSearchQuery('ignored')
+    expect(controller.searchQuery.value).toBe('   ')
+  })
+
   it('默认无筛选保留完整排序/分页结果，并按不同 canonical 类型分别计数同 ID 资源', async () => {
     const { api, controller } = setup([
       trustedPage('games', 'games', ['Game']),

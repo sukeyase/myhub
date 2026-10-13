@@ -291,6 +291,8 @@ function createPrivateGuardGraph(): {
 } {
   const context = createContext({
     process: Object.freeze({
+      // This isolated graph's production policy sentinel is a Windows drive path.
+      platform: 'win32',
       env: Object.freeze({
         GRM_SMOKE_TEST: '0',
         GRM_ROUND23_IPC_DENIAL_DIAGNOSTIC: '0',

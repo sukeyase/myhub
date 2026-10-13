@@ -64,6 +64,9 @@
     "description": "檢視最近瀏覽的內容"
   },
   "resourceLibraryAggregate": {
+    "searchLabel": "搜尋",
+    "searchPlaceholder": "搜尋資源名稱",
+    "clearSearch": "清除搜尋",
     "subtitle": "在同一個唯讀頁面瀏覽可用資源。",
     "categoryPagesTitle": "既有分類頁面入口",
     "categoryPagesDescription": "前往既有分類頁面；下方篩選只會改變目前清單。",
