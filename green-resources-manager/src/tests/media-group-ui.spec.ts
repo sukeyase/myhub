@@ -217,13 +217,15 @@ describe('GroupCreateDialog — Vue mount', () => {
   it('UI-40: confirm button disabled without main selected, ungrouped items listed', async () => {
     const GroupCreateDialog = (await import('../components/GroupCreateDialog.vue')).default
     const ungrouped = [{ resourceType:'video', resourceId:'v1' }, { resourceType:'singleImage', resourceId:'s1' }]
-    const wrapper = mount(GroupCreateDialog, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId:'videos', ungrouped } })
+    const createGroup = vi.fn().mockResolvedValue({ ok: true })
+    const wrapper = mount(GroupCreateDialog, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId:'videos', ungrouped, createGroup } })
     // Select elements should exist
     const selects = wrapper.findAll('select')
     expect(selects.length).toBeGreaterThanOrEqual(1)
     // Confirm button should be disabled without main selected
     const confirmBtn = wrapper.find('.grm-btn-primary')
     expect((confirmBtn.element as HTMLButtonElement).disabled).toBe(true)
+    expect(createGroup).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

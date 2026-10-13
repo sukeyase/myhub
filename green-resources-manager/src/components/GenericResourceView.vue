@@ -571,6 +571,7 @@
   <!-- Phase 16: 创建媒体组对话框 -->
   <GroupCreateDialog
     :visible="showGroupCreateDialog"
+    :create-group="mg.createGroup"
     :pageId="currentPageId"
     :ungrouped="mg.ungrouped.value"
     :has-more="mg.ungroupedHasMore.value"
@@ -823,7 +824,7 @@ import GroupCreateDialog from './GroupCreateDialog.vue'
 import GroupMergeConfirmDialog from './GroupMergeConfirmDialog.vue'
 import GroupSplitDialog from './GroupSplitDialog.vue'
 import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
-import { useMediaGroups } from '../composables/useMediaGroups'
+import { useMediaGroups, type MediaGroupWriteExitOwner } from '../composables/useMediaGroups'
 import type { MediaGroupData } from '../types/MediaGroup'
 import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles } from '../utils/mediaResourceIdentity'
 
@@ -4629,6 +4630,9 @@ export default defineComponent({
     const getSortSaveExitOwner = (): ResourceSortSaveExitOwner | null => {
       return workspaceTabDisposed ? null : resourcePage.sortSaveExitOwner
     }
+    const getMediaGroupWriteExitOwner = (): MediaGroupWriteExitOwner | null => {
+      return workspaceTabDisposed ? null : mg.mediaGroupWriteExitOwner
+    }
 
     function primitiveWorkspaceResourceId(resource: unknown): string | null {
       if (!resource || typeof resource !== 'object' || !('id' in resource)) return null
@@ -5905,6 +5909,7 @@ export default defineComponent({
       textReaderRef,
       getTextReaderExitOwner,
       getSortSaveExitOwner,
+      getMediaGroupWriteExitOwner,
       getNovelNameByPath,
       handlePdfPageChanged,
       getFileExists, // 获取文件存在性状态

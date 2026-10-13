@@ -157,7 +157,11 @@ function resetApi() {
   while (apiRestorers.length > 0) apiRestorers.pop()?.()
 }
 beforeEach(() => { resetApi() })
-afterEach(() => { resetApi() })
+const mediaGroupHosts = new Set<() => void>()
+afterEach(() => {
+  for (const unmount of [...mediaGroupHosts]) unmount()
+  resetApi()
+})
 
 // ============================================================================
 // Minimal Vue component fixture — provides proper reactive context
@@ -172,7 +176,13 @@ function hostUseMediaGroups() {
   })
   const wrapper = mount(Host)
   const mg = holder.mg!
-  return { wrapper, mg, unmount: () => { mg.unsubscribe(); wrapper.unmount() } }
+  const unmount = () => {
+    mg.unsubscribe()
+    wrapper.unmount()
+    mediaGroupHosts.delete(unmount)
+  }
+  mediaGroupHosts.add(unmount)
+  return { wrapper, mg, unmount }
 }
 
 // ============================================================================
@@ -296,7 +306,7 @@ describe('F. GroupCreateDialog loadError display', () => {
   it('INT-F01: loadError prop renders error text in dialog body', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [], hasMore: false, loading: false, loadError: 'Failed to load candidates' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [], hasMore: false, loading: false, loadError: 'Failed to load candidates' } })
     expect(w.text()).toContain('Failed to load candidates')
     w.unmount()
   })
@@ -304,7 +314,7 @@ describe('F. GroupCreateDialog loadError display', () => {
   it('INT-F02: empty loadError renders no error element', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: false, loading: false, loadError: '' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: false, loading: false, loadError: '' } })
     expect(w.find('.grm-load-error').exists()).toBe(false)
     w.unmount()
   })
@@ -312,7 +322,7 @@ describe('F. GroupCreateDialog loadError display', () => {
   it('INT-F03: loadError + submit error both visible with distinct content', async () => {
     mockApi({ mediaGroupCreate: vi.fn().mockResolvedValue({ ok: false, code: 'VERSION_CONFLICT', message: 'Version conflict' }) })
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: false, loading: false, loadError: 'Load err' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: false, loading: false, loadError: 'Load err' } })
     // Select main and submit to trigger submit error
     const vm = w.vm as any
     vm.mainRef = 'video::v1'
@@ -340,7 +350,7 @@ describe('G. GroupCreateDialog full create wiring', () => {
   it('INT-G01: hasMore+loading wired; load-more button present and clickable', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: true, loading: false, loadError: '' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: true, loading: false, loadError: '' } })
     expect(w.find('.grm-pagination').exists()).toBe(true)
     const btn = w.find('.grm-pagination button')
     btn.element.dispatchEvent(new Event('click', { bubbles: true }))
@@ -352,7 +362,7 @@ describe('G. GroupCreateDialog full create wiring', () => {
   it('INT-G02: loading=true disables load-more button', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: true, loading: true, loadError: '' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'video', resourceId: 'v1' }], hasMore: true, loading: true, loadError: '' } })
     expect((w.find('.grm-pagination button').element as HTMLButtonElement).disabled).toBe(true)
     w.unmount()
   })
@@ -360,7 +370,7 @@ describe('G. GroupCreateDialog full create wiring', () => {
   it('INT-G03: second page results appear in selects after ungrouped props update', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'singleImage', resourceId: 's1' }], hasMore: true, loading: false, loadError: '' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [{ resourceType: 'singleImage', resourceId: 's1' }], hasMore: true, loading: false, loadError: '' } })
     expect(w.findAll('select')[0].findAll('option').length).toBe(1)
     await w.setProps({ ungrouped: [{ resourceType: 'singleImage', resourceId: 's1' }, { resourceType: 'video', resourceId: 'v-new' }] })
     expect(w.findAll('select')[0].findAll('option').length).toBe(2)
@@ -376,7 +386,7 @@ describe('G. GroupCreateDialog full create wiring', () => {
       { resourceType: 'singleImage', resourceId: 'img-cover' },
       { resourceType: 'singleImage', resourceId: 'img-gallery' },
     ]
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: ug, hasMore: false, loading: false, loadError: '' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: ug, hasMore: false, loading: false, loadError: '' } })
     const vm = w.vm as any
     vm.mainRef = 'video::v-main'
     vm.coverRef = 'singleImage::img-cover'
@@ -654,7 +664,7 @@ describe('I. loadMore error + recovery', () => {
   it('INT-I01: loadMore ok:false visible in GroupCreateDialog through loadError prop', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [], hasMore: true, loading: false, loadError: 'Failed to load more candidates' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [], hasMore: true, loading: false, loadError: 'Failed to load more candidates' } })
     expect(w.text()).toContain('Failed to load more candidates')
     w.unmount()
   })
@@ -662,7 +672,7 @@ describe('I. loadMore error + recovery', () => {
   it('INT-I02: loadMore throw visible through loadError prop', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [], hasMore: false, loading: false, loadError: 'Network error loading candidates' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [], hasMore: false, loading: false, loadError: 'Network error loading candidates' } })
     expect(w.text()).toContain('Network error loading candidates')
     w.unmount()
   })
@@ -685,7 +695,7 @@ describe('I. loadMore error + recovery', () => {
   it('INT-I04: hasMore=false + loadError="" → no load-more button', async () => {
     mockApi()
     const GCD = (await import('../components/GroupCreateDialog.vue')).default
-    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId: 'videos', ungrouped: [], hasMore: false, loading: false, loadError: '' } })
+    const w = mount(GCD, { global: { mocks: { $t: (k: string) => k } }, props: { createGroup: hostUseMediaGroups().mg.createGroup, visible: true, pageId: 'videos', ungrouped: [], hasMore: false, loading: false, loadError: '' } })
     expect(w.find('.grm-pagination').exists()).toBe(false)
     w.unmount()
   })

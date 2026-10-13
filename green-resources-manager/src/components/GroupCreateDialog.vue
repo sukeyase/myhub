@@ -23,6 +23,7 @@
 import { defineComponent, ref, computed, watch, type PropType } from 'vue'
 import AppIcon from './common/AppIcon.vue'
 import i18n from '../locales'
+import type { useMediaGroups } from '../composables/useMediaGroups'
 export default defineComponent({
   name: 'GroupCreateDialog',
   components: { AppIcon },
@@ -30,6 +31,7 @@ export default defineComponent({
     visible: { type: Boolean, default: false },
     ungrouped: { type: Array as PropType<Array<{ resourceType: string; resourceId: string }>>, default: () => [] },
     pageId: { type: String, default: '' },
+    createGroup: { type: Function as PropType<ReturnType<typeof useMediaGroups>['createGroup']>, required: true },
     hasMore: { type: Boolean, default: false },
     loading: { type: Boolean, default: false },
     loadError: { type: String, default: '' },
@@ -76,10 +78,8 @@ export default defineComponent({
         seen.add(k)
       }
       if (!members.length) { error.value = '请至少选择一个主资源'; submitting.value = false; return }
-      const api = (window as any).electronAPI
-      if (!api) { error.value = t('common.mediaGroups.genericError'); submitting.value = false; return }
       try {
-        const r = await api.mediaGroupCreate({ pageId: props.pageId, members, sourceOpId: crypto.randomUUID() })
+        const r = await props.createGroup(props.pageId, members)
         if (r && r.ok) { emit('created', r.data); emit('close') }
         else { error.value = (r && r.message) || r?.code || t('common.mediaGroups.genericError') }
       } catch (_) { error.value = t('common.mediaGroups.genericError') }

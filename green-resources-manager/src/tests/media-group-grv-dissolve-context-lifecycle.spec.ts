@@ -131,7 +131,7 @@ const GRV_STUBS = {
   FolderBreadcrumb: displayStub('FolderBreadcrumb'),
   ResourceFolderCard: displayStub('ResourceFolderCard'),
   CategoryPickerDialog: displayStub('CategoryPickerDialog'),
-  GroupCreateDialog: displayStub('GroupCreateDialog', ['visible', 'ungrouped', 'hasMore', 'loading', 'loadError']),
+  GroupCreateDialog: displayStub('GroupCreateDialog', ['visible', 'ungrouped', 'createGroup', 'hasMore', 'loading', 'loadError']),
   GroupMergeConfirmDialog: displayStub('GroupMergeConfirmDialog', ['visible', 'sourceGroups', 'targetGroup', 'submitting', 'hasMore']),
   GroupSplitDialog: displayStub('GroupSplitDialog', ['visible', 'group', 'submitting']),
   GroupPickerDialog: displayStub('GroupPickerDialog'),

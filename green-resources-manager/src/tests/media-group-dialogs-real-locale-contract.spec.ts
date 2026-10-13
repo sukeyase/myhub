@@ -204,10 +204,12 @@ afterEach(async () => {
 describe('media-group dialogs and candidate panel actual locale contracts', () => {
   it('zh-CN GroupCreateDialog renders dictionary text and exposes only its public load-more and close events', async () => {
     setLanguage('zh-CN')
+    const createGroupCommand = vi.fn().mockResolvedValue({ ok: true })
     const wrapper = track(mount(GroupCreateDialog, {
       props: {
         visible: true,
         pageId: 'games',
+        createGroup: createGroupCommand,
         ungrouped: [
           { resourceType: 'games', resourceId: 'game-main-1' },
           { resourceType: 'singleImage', resourceId: 'cover-1' },
@@ -234,6 +236,7 @@ describe('media-group dialogs and candidate panel actual locale contracts', () =
 
       await dialog.find('.grm-pagination button').trigger('click')
       expect(wrapper.emitted('load-more')).toEqual([[]])
+      expect(createGroupCommand).not.toHaveBeenCalled()
       expect(wrapper.emitted('created')).toBeUndefined()
 
       const closeButton = dialog.find('button[aria-label]')

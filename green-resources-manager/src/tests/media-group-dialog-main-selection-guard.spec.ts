@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { defineComponent } from 'vue'
+import { useMediaGroups } from '../composables/useMediaGroups'
 import GroupCreateDialog from '../components/GroupCreateDialog.vue'
 import GroupSplitDialog from '../components/GroupSplitDialog.vue'
 import type {
@@ -54,17 +56,27 @@ function installElectronApi(api: object): () => void {
 
 function mountCreateDialog(pageId: string, ungrouped: Candidate[], api: object) {
   const restoreApi = installElectronApi(api)
+  let ownerWrapper: VueWrapper | undefined
+  let owner!: ReturnType<typeof useMediaGroups>
   let wrapper: VueWrapper | undefined
   try {
+    ownerWrapper = mount(defineComponent({
+      setup() {
+        owner = useMediaGroups()
+        return () => null
+      },
+    }))
     wrapper = mount(GroupCreateDialog, {
-      props: { visible: true, pageId, ungrouped, hasMore: false, loading: false, loadError: '' },
+      props: { visible: true, pageId, ungrouped, createGroup: owner.createGroup, hasMore: false, loading: false, loadError: '' },
       global: { mocks: { $t: (key: string) => key } },
     })
   } catch (error) {
+    ownerWrapper?.unmount()
     restoreApi()
     throw error
   }
   if (!wrapper) {
+    ownerWrapper?.unmount()
     restoreApi()
     throw new Error('GroupCreateDialog did not mount')
   }
@@ -73,6 +85,7 @@ function mountCreateDialog(pageId: string, ungrouped: Candidate[], api: object) 
     try {
       wrapper?.unmount()
     } finally {
+      ownerWrapper?.unmount()
       restoreApi()
     }
   })

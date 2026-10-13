@@ -1,5 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
+import { useMediaGroups } from '../composables/useMediaGroups'
 import GroupCreateDialog from '../components/GroupCreateDialog.vue'
 import GroupSplitDialog from '../components/GroupSplitDialog.vue'
 import type {
@@ -38,9 +40,17 @@ function mountCreateDialog(
   api: object,
 ) {
   const restoreApi = installElectronApi(api)
+  let ownerWrapper: ReturnType<typeof mount> | undefined
+  let owner!: ReturnType<typeof useMediaGroups>
   try {
+    ownerWrapper = mount(defineComponent({
+      setup() {
+        owner = useMediaGroups()
+        return () => null
+      },
+    }))
     const wrapper = mount(GroupCreateDialog, {
-      props: { visible: true, pageId, ungrouped, hasMore: false, loading: false, loadError: '' },
+      props: { visible: true, pageId, ungrouped, createGroup: owner.createGroup, hasMore: false, loading: false, loadError: '' },
       global: { mocks: { $t: (key: string) => key } },
     })
     let cleaned = false
@@ -52,11 +62,13 @@ function mountCreateDialog(
         try {
           wrapper.unmount()
         } finally {
+          ownerWrapper?.unmount()
           restoreApi()
         }
       },
     }
   } catch (error) {
+    ownerWrapper?.unmount()
     restoreApi()
     throw error
   }

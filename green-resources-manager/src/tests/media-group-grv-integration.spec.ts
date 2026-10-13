@@ -193,6 +193,7 @@ describe('GRV media-group DOM event integration', () => {
 
     const gcd = w.findComponent({ name: 'GroupCreateDialog' })
     expect(gcd.exists()).toBe(true)
+    expect(gcd.props('createGroup')).toBe(vm.mg.createGroup)
     expect(gcd.props('ungrouped')).toBeDefined()
     expect(gcd.props('hasMore')).toBe(false) // 1 < 100
     expect(gcd.props('loading')).toBe(false)
