@@ -99,6 +99,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   // 打开文件所在文件夹
   secureHandle(ipcMain, 'open-file-folder', async (event, filePath) => {
     try {
+      filePath = require('../utils/data-root').resolveAppDataPath(filePath)
       if (!filePath) {
         return { success: false, error: '文件路径不能为空' }
       }
@@ -125,6 +126,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   // 检查文件是否存在
   secureHandle(ipcMain, 'check-file-exists', async (event, filePath) => {
     try {
+      filePath = require('../utils/data-root').resolveAppDataPath(filePath)
       if (!filePath || filePath.trim() === '') {
         return { success: false, error: '无效的文件路径' }
       }
@@ -145,6 +147,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   // 获取文件夹大小
   secureHandle(ipcMain, 'get-folder-size', async (event, filePath) => {
     try {
+      filePath = require('../utils/data-root').resolveAppDataPath(filePath)
       if (!filePath || filePath.trim() === '') {
         return { success: false, error: '无效的文件路径' }
       }
@@ -185,6 +188,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   // 列出指定文件夹下的图片文件
   secureHandle(ipcMain, 'list-image-files', async (event, folderPath) => {
     try {
+      folderPath = require('../utils/data-root').resolveAppDataPath(folderPath)
       if (!folderPath) {
         return { success: false, error: '未提供文件夹路径' }
       }
@@ -208,6 +212,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
   // 列出 CBZ/ZIP 漫画包内的图片条目（返回条目名称，用于 archive:// URL）
   secureHandle(ipcMain, 'list-image-files-in-archive', async (event, archivePath) => {
     try {
+      archivePath = require('../utils/data-root').resolveAppDataPath(archivePath)
       if (!archivePath || typeof archivePath !== 'string') {
         return { success: false, error: '未提供压缩包路径' }
       }
@@ -256,7 +261,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
       }
       
       // 如果是相对路径，拼接到 SaveData 目录
-      const fullPath = path.join(saveDataDir, coverPath)
+      const fullPath = path.join(require('../utils/data-root').resolveAppDataPath(saveDataDir), coverPath)
       return { success: true, fullPath: fullPath }
     } catch (error) {
       console.error('获取封面完整路径失败:', error)
@@ -266,7 +271,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
 
   // Whole-directory backup preserves assets and uses SQLite online snapshots for databases.
   secureHandle(ipcMain, 'backup-save-data-directory', async (event, saveDataDir, maxBackups = MAX_BACKUP_FILES) => {
-    return await require('../services/save-data-backup').backupSaveDataDirectory(saveDataDir, maxBackups)
+    return await require('../services/save-data-backup').backupSaveDataDirectory(require('../utils/data-root').resolveAppDataPath(saveDataDir), maxBackups)
   })
 }
 

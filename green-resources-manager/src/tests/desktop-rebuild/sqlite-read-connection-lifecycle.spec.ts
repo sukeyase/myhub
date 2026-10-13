@@ -16,6 +16,7 @@ const GAMES_SELECT_BY_ID_SQL = 'SELECT id, jsonData, timestamp, version FROM "ga
 const EXPECTED_VM_REQUIRES = [
   'path',
   'fs',
+  '../utils/data-root',
   './resource-table-map',
   './category-ids',
   './resource-identity',
@@ -221,6 +222,9 @@ function createScenario(mode: ScenarioMode) {
         return requirePathModule()
       case 'fs':
         return guardedFs
+      case '../utils/data-root':
+        // Injected DB reads must never consult runtime data roots.
+        return new Proxy({}, { get: (_target, key) => rejectUnexpected('data-root.' + String(key)) })
       case './resource-table-map':
         return hostRequire('./resource-table-map')
       case './category-ids':

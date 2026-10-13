@@ -142,8 +142,10 @@ function getDatabasePath() {
   try {
     const sqlite = require('./sqlite')
     return sqlite.getDatabasePath()
-  } catch (_) {
-    const saveDataDir = path.join(process.cwd(), 'SaveData')
+  } catch (error) {
+    const dataRoot = require('../utils/data-root')
+    if (dataRoot.usesRedirectedStorage()) throw error
+    const saveDataDir = dataRoot.getSaveDataDir()
     if (!fs.existsSync(saveDataDir)) {
       fs.mkdirSync(saveDataDir, { recursive: true })
     }

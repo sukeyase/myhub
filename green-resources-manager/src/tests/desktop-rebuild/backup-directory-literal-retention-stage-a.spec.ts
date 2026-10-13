@@ -304,6 +304,13 @@ function evaluateActualCommonJs(
     if (filePath === FILE_HANDLERS_SOURCE && request === '../services/save-data-backup') {
       return evaluateActualCommonJs(BACKUP_SERVICE_SOURCE, memoryFs, handlers)
     }
+    if (filePath === FILE_HANDLERS_SOURCE && request === '../utils/data-root') {
+      return { resolveAppDataPath: (value: string) => {
+        // This Windows fixture uses only absolute selected backup sources.
+        expect(win32.isAbsolute(value)).toBe(true)
+        return value
+      } }
+    }
     if (request === 'path') return win32
     if (request === 'electron') return electronStub
     if (request === 'adm-zip') return UnusedAdmZip

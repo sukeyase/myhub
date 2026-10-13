@@ -883,13 +883,14 @@ $results | ConvertTo-Json -Depth 10
   function getSaveDataDirectory() {
     // Round 21A：临时数据根覆盖（开发/冒烟隔离）
     const dataRoot = require('../utils/data-root')
+    if (dataRoot.usesRedirectedStorage()) return require('../database/sqlite').getSaveDataDirectory()
     const tempRoot = dataRoot.getTempDataRoot()
     if (tempRoot) {
       return path.join(tempRoot, 'SaveData')
     }
     try {
       // 先尝试从设置文件读取自定义路径
-      const defaultSaveDataPath = path.join(process.cwd(), 'SaveData')
+      const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
       const settingsPath = path.join(defaultSaveDataPath, 'Settings', 'settings.json')
       
       if (fs.existsSync(settingsPath)) {
@@ -914,7 +915,7 @@ $results | ConvertTo-Json -Depth 10
     } catch (error) {
       console.error('获取 SaveData 路径失败:', error)
       // 降级到默认路径
-      return path.join(process.cwd(), 'SaveData')
+      return require('../utils/data-root').getSaveDataDir()
     }
   }
 

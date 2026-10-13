@@ -286,8 +286,20 @@ class SaveManager {
       // 获取应用版本号
       this.version = await this.getAppVersion()
       
-      // 首先从根目录读取设置，确定真正的存档位置
-      try {
+      // Main owns packaged Linux and isolated-test roots. Do not reread a
+      // bootstrap custom-path setting that could override an isolation root.
+      const redirectedDirectory = window.electronAPI?.getSaveDataDirectory
+        ? await window.electronAPI.getSaveDataDirectory('initialization')
+        : null
+      if (redirectedDirectory != null) {
+        if (typeof redirectedDirectory !== 'string' || !/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(redirectedDirectory)) {
+          throw new Error('Storage initialization did not return an absolute directory')
+        }
+        this.setDataDirectory(redirectedDirectory)
+      }
+
+      // Keep the existing Windows/unpackaged bootstrap behavior.
+      if (!redirectedDirectory) try {
         const rootSettingsPath = `${this.dataDirectory}/Settings/settings.json`
         const rootSettings = await this.readJsonFile(rootSettingsPath)
         

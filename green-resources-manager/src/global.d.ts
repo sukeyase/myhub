@@ -287,7 +287,10 @@ declare global {
       setScreenshotsDirectory: () => Promise<string | null>
 
       // 存档目录管理
-      getSaveDataDirectory: () => Promise<string>
+      getSaveDataDirectory: {
+        (): Promise<string>
+        (mode: 'initialization'): Promise<string | null>
+      }
       setSaveDataDirectory: () => Promise<{ success: boolean; directory?: string; message?: string; copiedFiles?: number; error?: string } | null>
 
       // 窗口管理

@@ -103,7 +103,7 @@
       ["takeScreenshot", "take-screenshot", 4],
       ["getScreenshotsDirectory", "get-screenshots-directory", 0],
       ["setScreenshotsDirectory", "set-screenshots-directory", 0],
-      ["getSaveDataDirectory", "get-save-data-directory", 0],
+      ["getSaveDataDirectory", "get-save-data-directory", 1],
       ["setSaveDataDirectory", "set-save-data-directory", 0],
       ["openFolder", "open-folder", 1],
       ["getAvailableWindows", "get-available-windows", 0],

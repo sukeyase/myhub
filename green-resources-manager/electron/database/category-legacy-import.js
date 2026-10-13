@@ -453,7 +453,9 @@ function importLegacySources(options = {}) {
     : require('./sqlite').getSaveDataDirectory()
   const appConfigDir = typeof options.appConfigDir === 'string'
     ? options.appConfigDir
-    : path.join(process.cwd(), 'configs')
+    : (require('../utils/data-root').isPackagedLinux()
+      ? require('../utils/linux-config-overlay').getConfigOverlayRoot()
+      : path.join(process.cwd(), 'configs'))
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now()
   const now = new Date(nowMs).toISOString()
 

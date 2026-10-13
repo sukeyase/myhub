@@ -566,6 +566,11 @@ function createMainFixture(): MainFixture {
       buildGuardConfig: () => ({ fixture: true }),
     },
     './utils/data-root': {
+      configureDataRoot: (context: unknown) => {
+        expect(context).toEqual({ platform: 'win32', isPackaged: false, userData: null })
+        addRegistration('dataRoot.configureDataRoot')
+      },
+      isPackagedLinux: () => false,
       logIfRedirected: register('dataRoot.logIfRedirected'),
       getSaveDataDir: () => '/fixture/save-data',
     },
@@ -689,6 +694,7 @@ async function expectReadyMain(fixture: MainFixture) {
   expect(fixture.state.readyCallbacksStarted).toBe(1)
   expect(fixture.state.readyCallbacksCompleted).toBe(1)
   expect(fixture.state.databaseInitializationCalls).toBe(1)
+  expect(fixture.state.registrations['dataRoot.configureDataRoot']).toBe(1)
   expect(fixture.state.snapshotRegistrationCalls).toBe(1)
   expect(fixture.state.apiStartCalls).toBe(1)
   expect(fixture.state.registrations['window.createMainWindow']).toBe(1)

@@ -71,8 +71,10 @@ const VALID_ACTIONS = new Set(['view', 'open', 'play', 'read'])
  * @returns {string}
  */
 function getSaveDataDirectory() {
+  const dataRoot = require('../utils/data-root')
+  if (dataRoot.usesRedirectedStorage()) return dataRoot.getSelectedSaveDataDir()
   try {
-    const defaultSaveDataPath = path.join(process.cwd(), 'SaveData')
+    const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
     const settingsPath = path.join(defaultSaveDataPath, 'Settings', 'settings.json')
 
     if (fs.existsSync(settingsPath)) {
@@ -97,7 +99,7 @@ function getSaveDataDirectory() {
     }
     return defaultSaveDataPath
   } catch (_) {
-    return path.join(process.cwd(), 'SaveData')
+    return require('../utils/data-root').getSaveDataDir()
   }
 }
 

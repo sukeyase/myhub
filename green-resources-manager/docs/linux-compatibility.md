@@ -41,11 +41,20 @@ Run installed Vitest directly to avoid the dependency-rebuild lifecycle hook:
   handling, registry integration, WinRAR/7-Zip command workflows, and Windows-only
   restore services are not ported. Existing explicit unsupported-platform failures
   and restore safety guards are retained.
-- Data still defaults to cwd/SaveData, and static configs may be in the application
-  installation. AppImage mounts are read-only; launch directory permissions and a
-  Linux user-data/config strategy require separate design and migration testing.
-  For authorized isolated testing use a fresh absolute GRM_TEMP_DATA_ROOT and
-  GRM_SMOKE_TEST=1; never point tests at personal SaveData or Backups.
+- Packaged Linux now defaults to Electron userData/SaveData and a writable
+  userData/configs overlay seeded with missing packaged defaults. Windows and
+  unpackaged roots are unchanged. No existing user data is automatically moved or
+  copied; invalid/unavailable configured custom storage fails closed. Packaged
+  Linux storage-directory relocation is explicitly unsupported before any dialog
+  or copy because the legacy helper is not safe for live SQLite relocation.
+  Existing configured absolute custom roots remain usable.
+- The inherited POSIX delete guard still denies system-tree descendants such as
+  /home, /tmp and /var, including otherwise legitimate cache/cover cleanup. This
+  storage patch does not broaden deletion or restore permissions. See
+  [Packaged Linux writable storage](linux-storage.md) for the layout, focused
+  synthetic coverage and remaining verification limits. For authorized isolated
+  testing use a fresh absolute GRM_TEMP_DATA_ROOT and GRM_SMOKE_TEST=1; never point
+  tests at personal SaveData or Backups.
 - Electron 29 and better-sqlite3 must be validated together under the Linux Electron
   ABI. A Node-only test pass is not proof of Electron ABI compatibility. Packaging
   may download/rebuild dependencies; do not run it without that authorization.

@@ -5,6 +5,7 @@
 
 const path = require('path')
 const fs = require('fs')
+const dataRoot = require('../utils/data-root')
 const { resolveTableName, isAllowedTableName, RESOURCE_TABLES: RESOURCE_TABLE_SET } = require("./resource-table-map")
 // Phase 13: 动态页面表入口加固 —— pageId 必须先过遗留白名单校验再派生表名
 // （legacyPageIdToPageTableName 内部即 LEGACY_PAGE_ID_RE + 长度校验；非法返回 null）
@@ -153,7 +154,6 @@ const RESOURCE_TABLES = [
  */
 function getSaveDataDirectory() {
   // Round 21A：临时数据根覆盖（开发/冒烟隔离），优先级最高，绝不读取真实设置文件。
-  const dataRoot = require('../utils/data-root')
   const tempRoot = dataRoot.getTempDataRoot()
   if (tempRoot) {
     console.log('[SQLite] 使用临时数据根（真实 SaveData 不受影响）:', tempRoot)
@@ -163,9 +163,10 @@ function getSaveDataDirectory() {
     // fail-closed：冒烟测试必须显式提供临时数据根，禁止回退真实 SaveData
     throw new Error('GRM_TEMP_DATA_ROOT must be set in smoke test mode; refusing real SaveData')
   }
+  if (dataRoot.isPackagedLinux()) return dataRoot.getSelectedSaveDataDir()
   try {
     // 先尝试从设置文件读取自定义路径
-    const defaultSaveDataPath = path.join(process.cwd(), 'SaveData')
+    const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
     const settingsPath = path.join(defaultSaveDataPath, 'Settings', 'settings.json')
 
     if (fs.existsSync(settingsPath)) {
@@ -200,7 +201,7 @@ function getSaveDataDirectory() {
   } catch (error) {
     console.error('[SQLite] 获取 SaveData 路径失败:', error)
     // 降级到默认路径
-    return path.join(process.cwd(), 'SaveData')
+    return require('../utils/data-root').getSaveDataDir()
   }
 }
 
@@ -224,8 +225,10 @@ function getDatabasePath() {
     }
   } catch (error) {
     console.error('[SQLite] 无法创建 SaveData 目录:', saveDataDir, error)
+    // Never silently open another database after redirected storage fails.
+    if (require('../utils/data-root').usesRedirectedStorage()) throw error
     // 回退到默认路径
-    const defaultSaveDataPath = path.join(process.cwd(), 'SaveData')
+    const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
     console.warn('[SQLite] 回退到默认 SaveData 路径:', defaultSaveDataPath)
     saveDataDir = defaultSaveDataPath
     // 确保默认路径存在
@@ -1823,12 +1826,21 @@ async function initializeDatabase(options = {}) {
 
 function getExistingDatabasePathForSnapshot() {
   const { resolveExistingDatabaseSnapshotPath } = require('../services/database-snapshot-source')
+  let snapshotRoot = process.cwd()
+  if (dataRoot.isPackagedLinux() && !__testDbPath
+      && process.env.VITEST !== 'true' && process.env.NODE_ENV !== 'test'
+      && !process.env.GRM_TEMP_DATA_ROOT && process.env.GRM_SMOKE_TEST !== '1') {
+    try { snapshotRoot = dataRoot.resolveDataRoot() } catch (_) {
+      // Let the strict resolver produce its existing redacted failure envelope.
+      snapshotRoot = ''
+    }
+  }
   return resolveExistingDatabaseSnapshotPath({
     testDatabasePath: __testDbPath,
     testMode: process.env.VITEST === 'true' || process.env.NODE_ENV === 'test',
     tempDataRoot: process.env.GRM_TEMP_DATA_ROOT,
     smokeMode: process.env.GRM_SMOKE_TEST === '1',
-    cwd: process.cwd(),
+    cwd: snapshotRoot,
   })
 }
 

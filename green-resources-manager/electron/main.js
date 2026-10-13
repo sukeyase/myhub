@@ -202,6 +202,26 @@ if (!gotTheLock) {
   app.whenReady().then(async () => {
     smokeHooks.emit('app-ready', { electron: process.versions.electron, node: process.versions.node })
 
+    // Establish writable storage before migrations, imports or any renderer.
+    try {
+      const startupDataRoot = require('./utils/data-root')
+      startupDataRoot.configureDataRoot({
+        platform: process.platform,
+        isPackaged: app.isPackaged,
+        userData: app.isPackaged && process.platform === 'linux' ? app.getPath('userData') : null,
+      })
+      if (startupDataRoot.isPackagedLinux()) {
+        require('./utils/linux-config-overlay').initializeConfigOverlay(
+          path.resolve(process.resourcesPath, '..', 'configs')
+        )
+      }
+    } catch (error) {
+      console.error('[Main] Writable storage initialization failed:', error)
+      dialog.showErrorBox('存储初始化失败', '无法初始化应用存储，请检查用户数据目录和配置文件的访问权限。')
+      app.quit()
+      return
+    }
+
     // ========== 第 0 步：数据库初始化与迁移（必须在一切业务读写之前） ==========
     const migrationResult = await sqlite.initializeDatabase()
     if (!migrationResult.ok) {

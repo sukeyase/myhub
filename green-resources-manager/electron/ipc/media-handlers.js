@@ -31,6 +31,7 @@ function registerIpcHandlers(ipcMain, shell, pathUtils) {
   // 打开文件夹
   secureHandle(ipcMain, 'open-folder', async (event, folderPath) => {
     try {
+      folderPath = require('../utils/data-root').resolveAppDataPath(folderPath)
       // 处理空路径或无效路径
       if (!folderPath || folderPath.trim() === '' || folderPath === '.') {
         return { success: false, error: '无效的文件夹路径' }

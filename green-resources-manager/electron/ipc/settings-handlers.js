@@ -208,12 +208,28 @@ async function copySaveDataToNewDirectory(newDirectory) {
  */
 function registerIpcHandlers(ipcMain, app, dialog, getMainWindow) {
   // 获取存档目录路径（Round 21A：临时数据根覆盖时返回隔离目录）
-  secureHandle(ipcMain, 'get-save-data-directory', () => {
-    return require('../utils/data-root').getSaveDataDir()
+  secureHandle(ipcMain, 'get-save-data-directory', (event, mode) => {
+    const dataRoot = require('../utils/data-root')
+    // Existing no-argument caller still means reset-to-default. Initialization
+    // needs the selected directory only when storage is redirected.
+    if (mode === 'initialization') {
+      return dataRoot.usesRedirectedStorage() ? require('../database/sqlite').getSaveDataDirectory() : null
+    }
+    return dataRoot.getSaveDataDir()
   })
 
   // 设置存档文件夹目录
   secureHandle(ipcMain, 'set-save-data-directory', async () => {
+    // The legacy relocation helper byte-copies live SQLite files. Do not admit
+    // it on packaged Linux until relocation has its own safe snapshot workflow.
+    // Reject before the dialog, destination creation, copy or bootstrap changes.
+    if (require('../utils/data-root').isPackagedLinux()) {
+      return {
+        success: false,
+        code: 'STORAGE_RELOCATION_UNSUPPORTED',
+        error: 'Linux 打包版暂不支持更改存档目录；请继续使用当前存档目录。',
+      }
+    }
     try {
       const mainWindow = getMainWindow()
       const result = await dialog.showOpenDialog(mainWindow, {

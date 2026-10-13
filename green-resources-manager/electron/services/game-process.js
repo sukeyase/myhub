@@ -334,7 +334,9 @@ async function loadSettings() {
     const projectRoot = path.join(publicDir, '..')
     
     // 可能的设置文件路径
-    const possibleSettingsPaths = [
+    const possibleSettingsPaths = require('../utils/data-root').usesRedirectedStorage()
+      ? [path.join(require('../database/sqlite').getSaveDataDirectory(), 'Settings', 'settings.json')]
+      : [
       path.join(projectRoot, 'SaveData', 'Settings', 'settings.json'),
       path.join(publicDir, '..', 'SaveData', 'Settings', 'settings.json'),
       path.join(process.cwd(), 'SaveData', 'Settings', 'settings.json')

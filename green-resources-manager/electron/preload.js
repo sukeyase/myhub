@@ -185,7 +185,7 @@ const electronApi = {
   setScreenshotsDirectory: () => ipcRenderer.invoke('set-screenshots-directory'),
   
   // Save data directory management
-  getSaveDataDirectory: () => ipcRenderer.invoke('get-save-data-directory'),
+  getSaveDataDirectory: (mode) => ipcRenderer.invoke('get-save-data-directory', mode),
   setSaveDataDirectory: () => ipcRenderer.invoke('set-save-data-directory'),
   
   openFolder: (filePath) => ipcRenderer.invoke('open-folder', filePath),

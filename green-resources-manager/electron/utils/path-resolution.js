@@ -28,6 +28,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const dataRoot = require('./data-root')
 
 /** 测试注入的环境覆盖（不依赖真实 Electron app 对象） */
 let injectedEnv = null
@@ -142,6 +143,15 @@ function resolveStaticConfigRoot(env, options = {}) {
  * @returns {{ path: string } | { path: null, error: string }}
  */
 function resolveStaticConfigPath(filePath, env, options = {}) {
+  if (dataRoot.isPackagedLinux()) {
+    try {
+      const normalized = path.posix.normalize(filePath.replace(/\\/g, '/'))
+      const relative = normalized === 'configs' ? '' : normalized.slice('configs/'.length)
+      return { path: require('./linux-config-overlay').resolveOverlayPath(relative) }
+    } catch (error) {
+      return { path: null, error: error.message }
+    }
+  }
   const root = resolveStaticConfigRoot(env, options)
   if (!root) {
     return { path: null, error: '静态配置根不可用（开发/打包 configs 目录均未找到），拒绝解析' }
@@ -181,7 +191,14 @@ function resolveJsonFilePath(filePath, options = {}) {
     return resolveStaticConfigPath(filePath, env, options)
   }
 
-  // C. 用户数据与普通相对路径（SaveData/... 等）→ 基于 process.cwd()
+  try {
+    const redirected = dataRoot.resolveAppDataPath(filePath)
+    if (redirected !== filePath) return { path: redirected }
+  } catch (error) {
+    return { path: null, error: error.message }
+  }
+
+  // C. Other relative paths keep their existing cwd semantics.
   return { path: path.resolve(env.cwd, filePath) }
 }
 

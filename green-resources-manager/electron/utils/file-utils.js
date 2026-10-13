@@ -34,6 +34,7 @@ const fs = require('fs')
 const path = require('path')
 const { MAX_BACKUP_FILES } = require('./constants')
 const { resolveJsonFilePath } = require('./path-resolution')
+const { resolveAppDataPath } = require('./data-root')
 const destructivePathGuard = require('./destructive-path-guard')
 
 /**
@@ -277,6 +278,7 @@ async function readJsonFile(filePath) {
  */
 async function writeFile(filePath, buffer) {
   try {
+    filePath = resolveAppDataPath(filePath)
     // 确保目录存在
     const dir = path.dirname(filePath)
     if (!fs.existsSync(dir)) {
@@ -310,6 +312,7 @@ async function writeFile(filePath, buffer) {
  */
 async function saveThumbnail(filePath, dataUrl) {
   try {
+    filePath = resolveAppDataPath(filePath)
     // 确保目录存在
     const dir = path.dirname(filePath)
     if (!fs.existsSync(dir)) {
@@ -367,8 +370,9 @@ function getDeleteGuardConfig() {
     // 临时目录由 buildGuardConfig 自动收窄到 %TEMP%\GreenResourcesManager。
     let dataDirectory
     try {
-      dataDirectory = require('./database/sqlite').getSaveDataDirectory()
-    } catch (_) {
+      dataDirectory = require('../database/sqlite').getSaveDataDirectory()
+    } catch (error) {
+      if (require('./data-root').usesRedirectedStorage()) throw error
       dataDirectory = path.join(appRoot, 'SaveData')
     }
     deleteGuardConfig = destructivePathGuard.buildGuardConfig({
@@ -391,6 +395,7 @@ const FORBIDDEN_DELETE_MESSAGE = '拒绝删除受保护路径'
  */
 async function deleteFile(filePath) {
   try {
+    filePath = resolveAppDataPath(filePath)
     const guarded = destructivePathGuard.assertSafeDeletePath(filePath, getDeleteGuardConfig(), { kind: 'file' })
     if (!guarded.ok) {
       return { success: false, code: guarded.code, error: FORBIDDEN_DELETE_MESSAGE }
@@ -413,6 +418,7 @@ async function deleteFile(filePath) {
  */
 async function deleteDirectory(dirPath) {
   try {
+    dirPath = resolveAppDataPath(dirPath)
     // 验证输入
     if (!dirPath || typeof dirPath !== 'string') {
       return { success: false, error: '无效的目录路径' }
@@ -458,6 +464,7 @@ async function deleteDirectory(dirPath) {
  */
 async function ensureDirectory(dirPath) {
   try {
+    dirPath = resolveAppDataPath(dirPath)
     if (!fs.existsSync(dirPath)) {
       fs.mkdirSync(dirPath, { recursive: true })
     }
@@ -475,6 +482,7 @@ async function ensureDirectory(dirPath) {
  */
 async function listFiles(dirPath) {
   try {
+    dirPath = resolveAppDataPath(dirPath)
     // 检查目录是否存在
     if (!fs.existsSync(dirPath)) {
       console.warn('目录不存在:', dirPath)
@@ -497,6 +505,7 @@ async function listFiles(dirPath) {
  */
 async function getFileStats(filePath) {
   try {
+    filePath = resolveAppDataPath(filePath)
     if (!filePath) {
       return { success: false, error: '文件路径不能为空' }
     }
@@ -533,6 +542,7 @@ async function getFileStats(filePath) {
  */
 async function readTextFile(filePath) {
   try {
+    filePath = resolveAppDataPath(filePath)
     if (!filePath) {
       return { success: false, error: '文件路径不能为空' }
     }
@@ -586,6 +596,7 @@ async function readTextFile(filePath) {
  */
 async function searchMatchingFiles(rootDir, extensions) {
   try {
+    rootDir = resolveAppDataPath(rootDir)
     if (!fs.existsSync(rootDir)) {
       return { success: false, error: '目录不存在' }
     }
@@ -678,6 +689,7 @@ async function searchMatchingFiles(rootDir, extensions) {
  */
 async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, resourceId) {
   try {
+    saveDataDir = resolveAppDataPath(saveDataDir)
     if (!sourceImagePath || !saveDataDir || !resourceType || !resourceId) {
       return { success: false, error: '缺少必要参数' }
     }
@@ -731,6 +743,7 @@ async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, res
  */
 async function saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resourceId) {
   try {
+    saveDataDir = resolveAppDataPath(saveDataDir)
     if (!dataUrl || !saveDataDir || !resourceType || !resourceId) {
       return { success: false, error: '缺少必要参数' }
     }
