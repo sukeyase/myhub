@@ -421,22 +421,27 @@ describe('连续上一页历史 A→B→C→B→A（问题 3）', () => {
       { anchorId: 102, offset: 200, text: pageC },
     ])
     const { reading } = setup(service)
+    // Navigation does not await persistence; flush each checkpoint when asserting the saved sequence.
     await reading.open()
     expect(reading.pageText.value).toBe(pageA)
     expect(reading.pageIndex.value).toBe(1)
+    expect(await reading.flushProgress()).toEqual({ ok: true })
 
     await reading.nextPage()
     expect(reading.pageText.value).toBe(pageB)
     expect(reading.pageIndex.value).toBe(2)
+    expect(await reading.flushProgress()).toEqual({ ok: true })
 
     await reading.nextPage()
     expect(reading.pageText.value).toBe(pageC)
     expect(reading.pageIndex.value).toBe(3)
+    expect(await reading.flushProgress()).toEqual({ ok: true })
 
     // 连续回退 B → A
     await reading.previousPage()
     expect(reading.pageText.value).toBe(pageB)
     expect(reading.pageIndex.value).toBe(2)
+    expect(await reading.flushProgress()).toEqual({ ok: true })
 
     await reading.previousPage()
     expect(reading.pageText.value).toBe(pageA)

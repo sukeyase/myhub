@@ -435,6 +435,8 @@ describe('§10.6-3 symlink / junction 逃逸拒绝', () => {
 
   it.skipIf(!symlinkAvailable)('manifest 引用 symlink 文件 → theme.unsafe', () => {
     const outside = tmp.writeFile('outside.png', PNG_1X1)
+    // Replace the regular image created by beforeEach with the escaping symlink.
+    fs.unlinkSync(path.join(themeDir, 'bg.png'))
     fs.symlinkSync(outside, path.join(themeDir, 'bg.png'))
     // 重写 manifest 引用 bg.png（原本是合法文件，现在被替换为 symlink）
     writeTheme(validManifest())

@@ -75,20 +75,27 @@ describe('ResourceFolder Repository', () => {
     })
 
     it('RP-02: updateFolder modifies allowed fields', async () => {
-      const created = await repo.createFolder({
-        pageId: 'games', resourceType: 'game', name: 'Original',
-      })
-      const updated = await repo.updateFolder(created.data.id, {
-        name: 'Updated Name',
-        tags: ['new-tag'],
-        description: 'New desc',
-      })
-      expect(updated.ok).toBe(true)
-      expect(updated.data.name).toBe('Updated Name')
-      expect(updated.data.tags).toEqual(['new-tag'])
-      expect(updated.data.description).toBe('New desc')
-      // updatedAt should have changed
-      expect(updated.data.updatedAt).not.toBe(created.data.updatedAt)
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+        const created = await repo.createFolder({
+          pageId: 'games', resourceType: 'game', name: 'Original',
+        })
+        vi.setSystemTime(new Date('2026-01-01T00:00:00.001Z'))
+        const updated = await repo.updateFolder(created.data.id, {
+          name: 'Updated Name',
+          tags: ['new-tag'],
+          description: 'New desc',
+        })
+        expect(updated.ok).toBe(true)
+        expect(updated.data.name).toBe('Updated Name')
+        expect(updated.data.tags).toEqual(['new-tag'])
+        expect(updated.data.description).toBe('New desc')
+        // Explicit clock advancement avoids a same-millisecond create/update flake.
+        expect(updated.data.updatedAt).not.toBe(created.data.updatedAt)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('RP-03: getFoldersByPage filters correctly', async () => {

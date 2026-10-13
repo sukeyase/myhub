@@ -36,7 +36,7 @@ describe('production exit guard with native boundary mocked', () => {
     expect(native.respond).not.toHaveBeenCalled()
     pending.resolve(true); await flushPromises()
     expect(native.respond).toHaveBeenCalledWith({ attemptId: 'close-1', phase: 'prepare', ok: true })
-    expect(wrapper.text()).toContain('正在关闭服务')
+    expect(wrapper.text()).toContain('保存完成，正在退出…')
     expect(wrapper.findAll('button')).toHaveLength(0)
     wrapper.unmount(); host.unmount()
     expect(native.unsubscribe).toHaveBeenCalledOnce()
@@ -56,7 +56,7 @@ describe('production exit guard with native boundary mocked', () => {
       { attemptId: 'new', phase: 'prepare', ok: true },
     ])
     native.send('old', 'abort'); await flushPromises()
-    expect(wrapper.text()).toContain('正在关闭服务')
+    expect(wrapper.text()).toContain('保存完成，正在退出…')
     wrapper.unmount()
   })
   it('false or rejected persistence keeps open with explicit retry and return actions', async () => {

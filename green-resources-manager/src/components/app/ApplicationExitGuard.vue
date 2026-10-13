@@ -2,7 +2,7 @@
   <div v-if="phase !== 'idle'" class="application-exit-backdrop" @keydown.esc.prevent="cancel" @keydown.tab="trapFocus">
     <section class="application-exit-dialog" role="alertdialog" aria-modal="true" aria-labelledby="application-exit-title" tabindex="-1" ref="dialog">
       <h2 id="application-exit-title">{{ phase === 'failed' ? '暂时无法退出' : '正在安全退出' }}</h2>
-      <p role="status">{{ phase === 'failed' ? error : phase === 'saving' ? '正在保存更改，请稍候…' : '保存完成，正在关闭服务…' }}</p>
+      <p role="status">{{ phase === 'failed' ? error : phase === 'saving' ? '正在保存更改，请稍候…' : '保存完成，正在退出…' }}</p>
       <div class="application-exit-actions">
         <button v-if="phase === 'failed'" type="button" @click="retry">重试退出</button>
         <button v-if="phase !== 'finishing'" type="button" @click="cancel">{{ phase === 'failed' ? '返回应用' : '取消退出' }}</button>
@@ -56,7 +56,7 @@ onBeforeUnmount(() => { unsubscribe?.(); dispose(); emit('blocked', false) })
 </script>
 <style scoped>
 .application-exit-backdrop { position: fixed; inset: 0; z-index: 2147483647; background: #0008; display: grid; place-items: center; padding: 24px; }
-.application-exit-dialog { width: min(440px, 100%); padding: 28px; border-radius: 16px; background: var(--bg-primary, #20252d); color: var(--text-primary, #f5f5f5); box-shadow: 0 24px 80px #0005; }
+.application-exit-dialog { width: min(440px, 100%); padding: 28px; border-radius: 16px; background: var(--bg-card, #20252d); color: var(--text-primary, #f5f5f5); box-shadow: 0 24px 80px #0005; }
 .application-exit-dialog h2 { margin: 0 0 12px; font-size: 20px; }
 .application-exit-dialog p { line-height: 1.6; }
 .application-exit-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px; }
