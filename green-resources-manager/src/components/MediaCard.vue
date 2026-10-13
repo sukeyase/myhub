@@ -13,9 +13,10 @@
       },
     ]"
     :data-type="type"
-    :role="aggregateReadOnly ? 'group' : undefined"
-    :tabindex="aggregateReadOnly ? 0 : undefined"
-    :aria-label="aggregateReadOnly ? (aggregateCardAccessibleLabel || undefined) : undefined"
+    :role="aggregateReadOnly || resourceLibraryPresentation ? 'group' : undefined"
+    :tabindex="aggregateReadOnly || resourceLibraryPresentation ? 0 : undefined"
+    :aria-label="aggregateReadOnly ? (aggregateCardAccessibleLabel || undefined) : (resourceLibraryPresentation ? (cardTitle || displayName) : undefined)"
+    :aria-current="resourceLibraryPresentation && isDetailSelected ? 'true' : undefined"
     :style="{ '--card-scale': scale / 100 }"
     :bordered="false"
     :shadow="false"
@@ -49,6 +50,8 @@
         <input 
           type="checkbox" 
           :checked="isSelected"
+          :aria-label="resourceLibraryPresentation ? (cardTitle || displayName) : undefined"
+          @change="resourceLibraryPresentation && $emit('toggle-select')"
           @click.stop
         >
       </div>
@@ -108,7 +111,7 @@
         <span
           v-if="aggregateReadOnly || scale >= 30"
           :class="{ 'media-title-text': aggregateReadOnly }"
-          :title="aggregateReadOnly ? aggregateCardTitle : undefined"
+          :title="aggregateReadOnly ? aggregateCardTitle : (resourceLibraryPresentation ? (cardTitle || displayName) : undefined)"
           :style="aggregateReadOnly ? undefined : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }"
         >{{ aggregateReadOnly ? aggregateCardTitle : (cardTitle || displayName) }}</span>
       </h3>
@@ -1101,7 +1104,7 @@ export default {
       }
     },
     handleCardKeydown(event) {
-      if (!this.aggregateReadOnly || event?.target !== event?.currentTarget) return
+      if ((!this.aggregateReadOnly && !this.resourceLibraryPresentation) || event?.target !== event?.currentTarget) return
       const isActivationKey = event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar' || event.code === 'Space'
       if (!isActivationKey) return
       event.preventDefault()
@@ -1869,6 +1872,19 @@ export default {
     background-color var(--transition-fast, 150ms) ease-out;
 }
 
+/* Quiet library pilot: semantic tokens and a stable outline preserve theme identity. */
+.media-card[data-type].media-card--resource-library {
+  --media-card-cover-surface: var(--resource-card-preview-surface);
+  border-radius: var(--resource-card-radius, var(--media-card-radius));
+  transition:
+    border-color var(--resource-card-motion, 140ms) ease-out,
+    background-color var(--resource-card-motion, 140ms) ease-out;
+}
+
+.media-card[data-type].media-card--resource-library:hover {
+  transform: none;
+}
+
 /* A keeps a crisp, cool library card; B uses a paper mat and a taller cover window;
    D gets a fine sky-colored frame around the artwork. All colors come from theme tokens. */
 [data-theme="a"] .media-card[data-type].media-card--resource-library,
@@ -1938,6 +1954,32 @@ export default {
   border-inline-start: 4px solid var(--color-primary, var(--media-card-accent));
 }
 
+/* Rating remains a slim inset rail, without changing the pilot's box geometry. */
+.media-card[data-type].media-card--resource-library[class*="rating-border-"] {
+  border-inline-start-width: 1px;
+  box-shadow: inset 3px 0 0 var(--resource-card-rating-color, transparent);
+}
+
+.media-card--resource-library.rating-border-5 { --resource-card-rating-color: var(--warning-color, #b7791f); }
+.media-card--resource-library.rating-border-4 { --resource-card-rating-color: var(--color-accent, #9670a8); }
+.media-card--resource-library.rating-border-3 { --resource-card-rating-color: var(--danger-color, #b42318); }
+.media-card--resource-library.rating-border-2 { --resource-card-rating-color: var(--success-color, #2f855a); }
+.media-card--resource-library.rating-border-1 { --resource-card-rating-color: var(--color-primary, var(--media-card-accent)); }
+
+/* Selection never changes the cover or caption dimensions. Multi-select also has a checkbox. */
+.media-card[data-type].media-card--resource-library.selected,
+.media-card[data-type].media-card--resource-library-detail-selected,
+.media-card[data-type].media-card--resource-library-multi-selected {
+  border-width: 1px;
+  outline: 2px solid var(--media-card-accent);
+  outline-offset: 1px;
+}
+
+.media-card[data-type].media-card--resource-library-multi-selected {
+  outline-style: dashed;
+  outline-color: var(--media-card-accent);
+}
+
 .media-card[data-type]:focus-visible {
   z-index: 2;
   outline: 3px solid var(--media-card-accent);
@@ -1981,7 +2023,10 @@ export default {
   aspect-ratio: var(--media-card-cover-ratio, 16 / 9);
 }
 
-.media-card--resource-library .media-image img,
+.media-card--resource-library .media-image img {
+  object-fit: var(--resource-card-cover-fit, contain);
+}
+
 .media-card--aggregate-readonly .media-image img {
   object-fit: cover;
 }
@@ -2081,6 +2126,11 @@ export default {
 }
 
 .media-card--resource-library .media-title > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--resource-card-title-lines, 2);
+  line-clamp: var(--resource-card-title-lines, 2);
+  min-height: 3em;
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: normal !important;
@@ -2097,6 +2147,28 @@ export default {
   color: var(--text-tertiary);
   font-size: max(var(--font-size-xs, 0.6875rem), calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
   line-height: 1.5;
+}
+
+/* Essential metadata uses readable secondary text rather than decorative tertiary text. */
+.media-card--resource-library .resource-library-meta {
+  color: var(--resource-card-meta-color, var(--text-secondary));
+  font-size: max(0.75rem, calc(var(--font-size-sm, 0.75rem) * var(--card-scale, 1)));
+}
+
+/* Keep supporting copy readable in the existing dark palette as well as A/B/D. */
+.media-card--resource-library .resource-library-cover-fallback,
+.media-card--resource-library .resource-library-type,
+.media-card--resource-library .media-subtitle,
+.media-card--resource-library .media-tertiary,
+.media-card--resource-library .media-description,
+.media-card--resource-library .stat-item,
+.media-card--resource-library .media-tag-more {
+  color: var(--resource-card-meta-color, var(--text-secondary));
+}
+
+.media-card--resource-library .resource-library-availability {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium, 500);
 }
 
 .resource-library-type,
@@ -2377,6 +2449,11 @@ export default {
   cursor: pointer;
 }
 
+.media-card--resource-library .multi-select-checkbox input {
+  width: 24px;
+  height: 24px;
+}
+
 .favorite-indicator {
   color: var(--warning-color, #a66b18);
 }
@@ -2471,6 +2548,10 @@ export default {
   transition: background-color var(--transition-fast, 150ms) ease-out;
 }
 
+.media-card--resource-library .action-button {
+  color: var(--text-on-accent, var(--text-inverse, #ffffff));
+}
+
 .action-icon {
   display: inline-flex;
   align-items: center;
@@ -2485,6 +2566,26 @@ export default {
 .action-button:focus-visible {
   outline: 2px solid var(--media-card-accent);
   outline-offset: 3px;
+}
+
+/* Touch/no-hover users retain the same visible action as pointer and keyboard users. */
+@media (hover: none) {
+  .media-card--resource-library .media-overlay {
+    opacity: 1;
+    pointer-events: auto;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: var(--spacing-sm, 8px);
+    box-sizing: border-box;
+  }
+}
+
+@media (forced-colors: active) {
+  .media-card[data-type].media-card--resource-library:focus-visible,
+  .media-card[data-type].media-card--resource-library-detail-selected,
+  .media-card[data-type].media-card--resource-library-multi-selected {
+    outline-color: Highlight;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2502,3 +2603,5 @@ export default {
   }
 }
 </style>
+
+<style scoped src="../styles/components/media-card-tokens.css"></style>

@@ -28,10 +28,25 @@
               type="text"
               :value="searchQuery"
               @input="handleSearchInput($event, item)"
+              @keydown.esc="handleSearchEscape($event, item)"
+              @keyup.esc="clearSearchEscapeInputs.delete($event.currentTarget)"
+              @blur="clearSearchEscapeInputs.delete($event.currentTarget)"
+              @compositionstart="handleSearchCompositionStart"
+              @compositionend="handleSearchCompositionEnd"
               :placeholder="item.placeholder"
               :aria-label="item.placeholder || searchPlaceholder || 'Search'"
               class="grm-desktop-toolbar__search-input"
             >
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="grm-desktop-toolbar__search-clear"
+              :aria-label="clearSearchLabel"
+              :title="clearSearchLabel"
+              @click="handleClearSearch($event, item)"
+            >
+              <AppIcon name="close" decorative size="16" />
+            </button>
           </div>
         </template>
       </div>
@@ -77,6 +92,7 @@ import LayoutControl from './LayoutControl.vue'
 import AppIcon from './common/AppIcon.vue'
 import { resolveIconKey } from '../utils/iconRegistry'
 import saveManager from '../utils/SaveManager.ts'
+import i18n from '../locales'
 
 export default {
   name: 'Toolbar',
@@ -157,6 +173,9 @@ export default {
     'toggle-multi-select'
   ],
   computed: {
+    clearSearchLabel() {
+      return i18n.global.t('search.clearSearch')
+    },
     leftItems() {
       if (this.items && this.items.length > 0) {
         return this.items.filter(item => {
@@ -221,7 +240,9 @@ export default {
   },
   data() {
     return {
-      isInitializing: true
+      isInitializing: true,
+      composingSearchInputs: new WeakSet(),
+      clearSearchEscapeInputs: new WeakSet()
     }
   },
   watch: {
@@ -258,6 +279,42 @@ export default {
     handleSearchInput(event, item) {
       this.$emit('update:searchQuery', event.target.value)
       this.$emit('search', { value: event.target.value, item })
+    },
+    handleSearchCompositionStart(event) {
+      this.composingSearchInputs.add(event.currentTarget)
+    },
+    handleSearchCompositionEnd(event) {
+      this.composingSearchInputs.delete(event.currentTarget)
+    },
+    clearSearchInput(input, item) {
+      // The input may already be empty while BaseView waits for nextTick to relay the prop.
+      // Read the live draft so repeated clear actions do not emit duplicate resets.
+      if (!input || !input.value) return false
+      input.value = ''
+      this.$emit('update:searchQuery', '')
+      this.$emit('search', { value: '', item })
+      input.focus()
+      return true
+    },
+    handleSearchEscape(event, item) {
+      const input = event.currentTarget
+      // IME Escape belongs to composition; an empty search leaves Escape to its parent.
+      if (event.isComposing || event.keyCode === 229 || this.composingSearchInputs.has(input)) return
+      if (event.repeat && this.clearSearchEscapeInputs.has(input)) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      if (!input?.value) return
+      event.preventDefault()
+      event.stopPropagation()
+      this.clearSearchEscapeInputs.add(input)
+      this.clearSearchInput(input, item)
+    },
+    handleClearSearch(event, item) {
+      const input = event.currentTarget.closest('.grm-desktop-toolbar__search')?.querySelector('input')
+      if (this.composingSearchInputs.has(input)) return
+      this.clearSearchInput(input, item)
     },
     handleSortChange(event) {
       const newSortBy = event.target.value
@@ -396,6 +453,26 @@ export default {
   place-items: center;
   color: var(--text-tertiary);
   pointer-events: none;
+}
+
+.grm-desktop-toolbar__search-clear {
+  position: absolute;
+  inset-inline-end: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.grm-desktop-toolbar__search-clear:hover {
+  color: var(--text-primary);
+  background: var(--bg-input-hover);
 }
 
 .grm-desktop-toolbar__sort {
