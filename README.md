@@ -1,41 +1,19 @@
 # Green Resources Manager（绿色资源管理器）
 
-## 当前开发状态（2026-10-13）
+## 当前开发状态（2026-10-14）
 
-当前开发源码快照：[codex/state-snapshot-20261013](https://github.com/sukeyase/resourcemanage/tree/codex/state-snapshot-20261013)。主分支本轮仅更新此状态说明，保留此前代码基线；下面的近期结果与阻断对应开发快照，不代表主分支已集成这些改动。快照直接包含当前 `fun-ui` 源码以保留本地 UI 改动，本地日常工作区的子模块结构保持不变。
+当前开发分支：[amadeus/resource-manager-refresh](https://github.com/sukeyase/resourcemanage/tree/amadeus/resource-manager-refresh)。
+这是开发版本，尚未完成原生桌面和安装包验收，也没有合并到主分支。
 
-本项目正在重构和桌面可用版收口。这里记录的是**开发中源码快照，不是稳定发行版**；目前仍有已确认的编译和退出编号处理缺陷，不能把分项测试通过理解为整个应用已经验收。
+资源组保存/退出握手、卡片与资源搜索、备份正确性，以及 Linux 路径和可写数据目录等改进已进入本分支。
+最新 TypeScript 检查和生产构建通过；完整测试为 **9,813 通过、155 失败、1 跳过**，不能视为全量验收通过。
 
-### 已有实现
+请先阅读 [当前发布验收状态](green-resources-manager/docs/release-status.md)，其中列明已实现功能、
+剩余失败、真实桌面验收清单和功能边界。快照备份目前仅支持创建与校验，不提供可执行恢复；
+不安全的在线存储搬迁已停用，已有自定义库加载不变。Linux 仍需独立实机验收。
 
-| 模块 | 当前基础 | 尚待闭合 |
-| --- | --- | --- |
-| 公共工作区 | 新导航、侧栏、资源卡片、树与 Tag 筛选、右侧详情/推荐、底部分页已有实现和分项回归 | 同版宽窄窗口、缩放、键盘及文件夹窗口完整实机矩阵 |
-| 核心资源管理 | 分类、搜索/收藏、批量导入、记录移除、消息与资料设置已有实现 | 同版“导入→分类/Tag→浏览→推荐→搜索/收藏→打开→重启”的完整成功/失败链 |
-| 游戏与查看器 | 游戏启动配置、启动确认/防重复、时长归属，以及 TXT/PDF/EPUB、图片漫画、视频音频入口已有受控证据 | 真实 Windows 启动、外部工具适配、格式打开/进度重开与释放 |
-| 资源组 | 手动组、跨类型成员、公开元数据和管理入口已有实现 | 真实创建对话框与局部写入退出等待的接线、完整 GUI 管理链 |
-| A/B/D 主题 | A 白冰、B 奶油/鼠尾草/淡紫、D 暖蓝；主题资产、按钮语义和字体角色已有实现 | 同版主题宽窄/缩放/对比度与实际显示验收 |
-| 安全与恢复 | 保留本地数据、存储绑定、记录移除与物理删除区分；备份/恢复基础和局部退出接口已有实现 | 完整页面保存聚合、renderer/Main 退出握手、恢复回退及 Windows 本地包交付 |
-
-### 最近验证与已知阻断
-
-- 当前 TypeScript 检查失败：`src/composables/useMediaGroups.ts:228` 引用了未声明的 `retiredMediaGroupWriteExitAttemptIds`，实际集合名为 `retiredMediaGroupWriteAttemptIds`。
-- 资源组写入退出等待的首次六项受控测试：**5 通过、1 失败**。已取消的旧退出编号，在新退出尝试存在时被错误返回为 `EXIT_ATTEMPT_BUSY`，应为 `STALE_EXIT_ATTEMPT`。
-- 补充后的第一项反例也已运行：**1 失败、5 明确跳过**，证明对已退休编号再次 abort 错误返回 `EXIT_NOT_PREPARED`。这不是六项全量结果。
-- 修复范围已划定为一个错误集合标识及 prepare/abort/commit 的退休编号判定；修复后需重新执行类型检查与本轮相关的 **19 项**测试，目前尚未完成这轮修后验收。
-- `GroupCreateDialog` 当前直接调用原生创建 API；局部 composable 测试不能代表该实际 UI 创建入口已经纳入退出等待。
-
-以上检查在隔离 Node 测试环境中完成，不代表真实 Electron、SQLite 用户库、全部前端页面或安装包通过。没有将旧全量/性能/恢复失败因其它局部通过而清除。
-
-### 下一步
-
-1. 修复资源组退出编号与编译缺陷，完成相关回归。
-2. 收口资源页所有已接纳保存操作及 App 与主进程的退出握手。
-3. 完成同一产品版本的核心业务链、主题/窗口实机矩阵、恢复回退与 Windows 本地包。
-
-本次 GitHub 备份请求与“阶段成功后提交”分开：开发快照可保留未完成状态，不构成阶段验收或正式发布。上传只应包含源码、项目资产、测试和必要说明；不包含个人 SaveData/Backups、依赖、构建产物、隔离运行目录或私人运行日志。
-
-开发/AI协作先读[当前状态与权限](deepseek-tasks/CURRENT-STATE.md)、[产品计划](deepseek-tasks/MASTER-PLAN.md)、[开发与验收工作流](deepseek-tasks/DEVELOPMENT-WORKFLOW.md)和[当前任务入口](deepseek-tasks/PROMPT-INDEX.md)。[项目目录职责](deepseek-tasks/PROJECT-LAYOUT.md)、[工作树与运行根登记](deepseek-tasks/WORKSPACE-REGISTRY.md)和[当前进度](deepseek-tasks/DEVELOPMENT-PROGRESS.md)说明源码、隔离运行根与进度；唯一应用根入口见[应用目录说明](green-resources-manager/README.md)。下方为一般人工安装说明，不授予自动安装、重建、推送或真实数据验收权限。
+本快照缺少部分历史 `deepseek-tasks` 文档；旧链接与历史测试记录不能替代当前版本验证。
+提交不包含个人 SaveData/Backups、依赖和构建产物。
 
 **一款 Windows 本地多媒体资源管理器。统一管理游戏、漫画、图片、视频、音频、小说、网站等本地资源，并附带游戏化元素。**
 

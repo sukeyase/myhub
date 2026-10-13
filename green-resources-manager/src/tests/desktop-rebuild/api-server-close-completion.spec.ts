@@ -328,7 +328,7 @@ function expectCloseDiagnosticNotExposed(
 }
 
 describe('API server public close completion contract', () => {
-  it('starts the normal loopback server with JSON, CORS, root, and route registration', () => {
+  it('starts the explicit loopback server with request boundary before JSON, root, and routes', () => {
     const harness = createApiHarness()
     try {
       harness.api.startHttpServer()
@@ -337,25 +337,24 @@ describe('API server public close completion contract', () => {
       const application = harness.applications[0]
       if (!application) throw new Error('Expected the started Express application')
       expect(application.middleware).toHaveLength(2)
-      expect(application.middleware[0]).toBe(harness.jsonMiddleware)
+      expect(application.middleware[1]).toBe(harness.jsonMiddleware)
 
       const corsHeaders: Array<[string, unknown]> = []
       let nextCalls = 0
       callVmFunction(
-        application.middleware[1],
-        'CORS middleware',
-        {},
+        application.middleware[0],
+        'Request boundary middleware',
+        {
+          headers: { host: '127.0.0.1:8765', origin: 'http://127.0.0.1:8765' },
+          rawHeaders: ['Host', '127.0.0.1:8765', 'Origin', 'http://127.0.0.1:8765'],
+        },
         {
           setHeader: (name: string, value: unknown) => corsHeaders.push([name, value]),
           send: (_value: unknown) => undefined,
         },
         () => { nextCalls += 1 },
       )
-      expect(corsHeaders).toEqual([
-        ['Access-Control-Allow-Origin', '*'],
-        ['Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS'],
-        ['Access-Control-Allow-Headers', 'Content-Type'],
-      ])
+      expect(corsHeaders).toEqual([])
       expect(nextCalls).toBe(1)
 
       expect(application.routes.map(({ method, path }) => ({ method, path }))).toEqual([

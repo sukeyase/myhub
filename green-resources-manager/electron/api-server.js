@@ -34,16 +34,30 @@ function startHttpServer() {
   const port = 8765
   const apiApp = express()
   
-  // 设置 JSON 解析中间件
-  apiApp.use(express.json())
-  
-  // 设置 CORS 头（允许本地访问）
+  // 先检查请求边界，再解析请求体或进入数据库路由。
+  // 本机原生客户端可不带 Origin；浏览器只允许与 Host 完全同源。
+  // 不提供跨域 CORS，也不把任意解析到 loopback 的域名视为可信。
   apiApp.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+    // Node 可能只保留第一个 Host；必须检查原始头，拒绝歧义请求。
+    const rawHeaders = Array.isArray(req.rawHeaders) ? req.rawHeaders : []
+    let hostCount = 0
+    let originCount = 0
+    for (let index = 0; index < rawHeaders.length; index += 2) {
+      const name = typeof rawHeaders[index] === 'string' ? rawHeaders[index].toLowerCase() : ''
+      if (name === 'host') hostCount += 1
+      if (name === 'origin') originCount += 1
+    }
+    const host = typeof req.headers.host === 'string' ? req.headers.host.toLowerCase() : ''
+    const origin = req.headers.origin
+    if (hostCount !== 1 || originCount > 1 ||
+        (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) ||
+        (origin !== undefined && origin !== `http://${host}`)) {
+      return res.status(403).json({ error: 'HTTP API request origin is not allowed' })
+    }
     next()
   })
+
+  apiApp.use(express.json())
   
   // 处理 GET 请求 - 根路径
   apiApp.get('/', (req, res) => {

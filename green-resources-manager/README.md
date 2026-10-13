@@ -1,14 +1,10 @@
 # GreenResourcesManager 应用目录
 
-本目录（R）是唯一 Vue 3 / Electron 产品源码根；仓库项目根（P）保存协作文档与隔离运行副本，R不是第二个Git仓库。当前实现、权限和进度以项目根文档为准：
+本目录是 Vue 3 / Electron 产品源码根。当前进度、已验证结果与发布阻断请阅读
+[发布验收状态](docs/release-status.md)。当前分支仍是开发版，不是已验收发行包。
 
-- [当前状态与权限](../deepseek-tasks/CURRENT-STATE.md)
-- [产品计划](../deepseek-tasks/MASTER-PLAN.md)
-- [开发与验收工作流](../deepseek-tasks/DEVELOPMENT-WORKFLOW.md)
-- [当前任务入口](../deepseek-tasks/PROMPT-INDEX.md)
-- [项目目录职责](../deepseek-tasks/PROJECT-LAYOUT.md)
-- [工作树与运行根登记](../deepseek-tasks/WORKSPACE-REGISTRY.md)
-- [当前进度](../deepseek-tasks/DEVELOPMENT-PROGRESS.md)
+本快照未包含部分历史 `deepseek-tasks` 文档；不要把不可访问的旧链接当作当前验收依据。
+Linux 兼容范围见 [Linux 说明](docs/linux-compatibility.md)，测试前提见 [测试分层](docs/testing-layers.md)。
 
 应用内帮助页面的实现位于 [HelpView.vue](./src/pages/HelpView.vue)。
 

@@ -103,7 +103,7 @@ function cancellableEvent() {
   }
 }
 
-function createMainFixture(): MainFixture {
+function createMainFixture(httpApiEnvironment?: string): MainFixture {
   let apiCloseRecovered = false
   const apiStop = createDeferred<StopResult>()
   const snapshotStop = createDeferred<StopResult>()
@@ -355,6 +355,7 @@ function createMainFixture(): MainFixture {
     NODE_ENV: 'test',
     VITEST: '1',
     GRM_GPU_PROFILE: 'fixture',
+    GRM_ENABLE_HTTP_API: httpApiEnvironment,
     GRM_FORCE_PRODUCTION: undefined,
     ELECTRON_DISABLE_GPU: undefined,
     GRM_DISABLE_GPU: undefined,
@@ -472,6 +473,9 @@ function createMainFixture(): MainFixture {
       stopHttpServer: () => {
         state.apiStopCalls += 1
         state.events.push('apiServer.stopHttpServer')
+        // An unstarted real API stops immediately as idle; settle the fixture's
+        // tracked deferred too, so drainPromises does not wait for a fake close.
+        if (state.apiStartCalls === 0) apiStop.resolve({ ok: true })
         return apiCloseRecovered ? Promise.resolve({ ok: true }) : apiStop.promise
       },
     },
@@ -689,14 +693,14 @@ function createMainFixture(): MainFixture {
   return fixture
 }
 
-async function expectReadyMain(fixture: MainFixture) {
+async function expectReadyMain(fixture: MainFixture, expectedApiStarts = 1) {
   await fixture.ready
   expect(fixture.state.readyCallbacksStarted).toBe(1)
   expect(fixture.state.readyCallbacksCompleted).toBe(1)
   expect(fixture.state.databaseInitializationCalls).toBe(1)
   expect(fixture.state.registrations['dataRoot.configureDataRoot']).toBe(1)
   expect(fixture.state.snapshotRegistrationCalls).toBe(1)
-  expect(fixture.state.apiStartCalls).toBe(1)
+  expect(fixture.state.apiStartCalls).toBe(expectedApiStarts)
   expect(fixture.state.registrations['window.createMainWindow']).toBe(1)
   expect(fixture.state.requireCounts.electron).toBe(1)
   expect(fixture.state.requireCounts['./window/main-window']).toBe(1)
@@ -755,7 +759,7 @@ function expectContainedFixture(fixture: MainFixture) {
 
 describe('Main quits only after both owned services have stopped', () => {
   it('keeps termination blocked while the API close is pending after snapshot stop settles', async () => {
-    const fixture = createMainFixture()
+    const fixture = createMainFixture('1')
     try {
       await expectReadyMain(fixture)
       fixture.snapshotStop.resolve({ ok: true })
@@ -777,7 +781,7 @@ describe('Main quits only after both owned services have stopped', () => {
   })
 
   it('keeps termination blocked while snapshot stop is pending after the API has stopped', async () => {
-    const fixture = createMainFixture()
+    const fixture = createMainFixture('1')
     try {
       await expectReadyMain(fixture)
       fixture.apiStop.resolve({ ok: true })
@@ -799,7 +803,7 @@ describe('Main quits only after both owned services have stopped', () => {
   })
 
   it('coalesces a repeated quit request while both service stops are pending', async () => {
-    const fixture = createMainFixture()
+    const fixture = createMainFixture('1')
     try {
       await expectReadyMain(fixture)
 
@@ -822,7 +826,7 @@ describe('Main quits only after both owned services have stopped', () => {
   })
 
   it('warns about partial service shutdown and can retry a failed API close', async () => {
-    const fixture = createMainFixture()
+    const fixture = createMainFixture('1')
     try {
       await expectReadyMain(fixture)
       fixture.snapshotStop.resolve({ ok: true })
@@ -862,4 +866,30 @@ describe('Main quits only after both owned services have stopped', () => {
       await fixture.dispose()
     }
   })
+})
+
+
+describe('Private-build HTTP API startup opt-in', () => {
+  it.each([undefined, '', '0', 'false', 'true', '01', ' 1', '1 '])(
+    'keeps the API off for environment %s and still waits for snapshot shutdown',
+    async value => {
+      const fixture = createMainFixture(value)
+      try {
+        await expectReadyMain(fixture, 0)
+        expect(fixture.state.registrations['ipc.sqlite-save-resource']).toBe(1)
+        expect(fixture.state.registrations['ipc.sqlite-delete-resource']).toBe(1)
+        fixture.state.app.quit()
+        await expectBlockedQuit(fixture)
+        expect(fixture.state.apiStopCalls).toBe(1)
+        expect(fixture.state.snapshotStopCalls).toBe(1)
+        fixture.snapshotStop.resolve({ ok: true })
+        await fixture.drainPromises()
+        expectOrdinaryTermination(fixture, 2)
+        expect(fixture.state.apiStartCalls).toBe(0)
+        expectContainedFixture(fixture)
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
 })

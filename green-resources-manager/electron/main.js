@@ -663,8 +663,11 @@ if (!gotTheLock) {
     // 注册自动更新相关的 IPC 处理器
     autoUpdaterService.registerIpcHandlers(ipcMain, autoUpdater, isDev, () => mainWindowModule.getMainWindow())
     
-    // 启动 HTTP API 服务器
-    apiServer.startHttpServer()
+    // 私人构建默认不开放 HTTP API；仅显式启用本机集成时启动。
+    // 常规 UI 使用受信任的 IPC，不依赖此服务。见 docs/local-http-api.md。
+    if (process.env.GRM_ENABLE_HTTP_API === '1') {
+      apiServer.startHttpServer()
+    }
 
     // 在 macOS 上，当单击 dock 图标并且没有其他窗口打开时，
     // 通常在应用程序中重新创建窗口
