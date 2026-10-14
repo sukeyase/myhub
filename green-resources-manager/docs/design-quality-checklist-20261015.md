@@ -1,13 +1,20 @@
 # 藏宝箱：设计与功能优化清单
 
-检查日期：2026-10-15（UTC+08:00）；本清单截至03:18（2026-10-14 19:18 UTC）
+检查日期：2026-10-15（UTC+08:00）；本清单截至03:47（2026-10-14 19:47 UTC）
 
 本轮结合 Apple 设计参考、frontend-design、interface-design、review-animations、animation-performance，检查当前源码、资产清单及 Linux 实机画面。五项技能只在本项目本地安装；远端技能上传于95/187取消，未创建技能tree/ref，不宣称远端安装完成。
 
-## 最新状态快照（2026-10-14 19:18 UTC）
+## 最新状态快照（2026-10-14 19:47 UTC）
 
-- 最新冻结全量19:17结束：709文件（692通过/17失败），10,457测试（10,333通过/123失败/1跳过），802.13秒、退出1；2,098份源码清单前后完全一致，**仍非全绿，不是正式发行验收通过**。对比前一design-final快照150失败，27项失败身份已解决、0项新增、123项保持不变；本次结果来自实际完整运行，不是局部测试数相减推算
-- 剩余123项按失败文件归组：恢复preparation/request-file/target-inspection共73项，restore-journal-store 24项，batch-import-cdp-runtime-driver 13项，message-center-r4-visual-harness 3项，video-url 3项，folder-cover-cache 2项，r5-path-resolution 2项，temp-dir 2项，packaging-config-filter 1项；另有6个历史缺失依赖/模块收集失败文件、零测试，不另计入123项。平台/路径/历史夹具限制仍需逐项处理，不能统称全部已验证
+- 上一批19:17全量历史快照（不是本轮五面板修正后的全量）：709文件（692通过/17失败），10,457测试（10,333通过/123失败/1跳过），802.13秒、退出1；2,098份源码清单前后完全一致，**仍非全绿，不是正式发行验收通过**。对比前一design-final快照150失败，27项失败身份已解决、0项新增、123项保持不变；本次结果来自实际完整运行，不是局部测试数相减推算
+- 本轮 `full-suite-settings-owners-20261015` 于19:44:27结束：713文件（691通过/22失败），10,530测试（10,395通过/134失败/1跳过），868.96秒、退出1；2,105份源码清单在本次运行前后一致（source_diff_exit=0）；此一致性不涵盖之后的合同修正或下一批UI工作副本。对比上轮123项失败：123项不变、11项新增、0项解决；所有新增owner套件在本次全量通过，仍非全绿
+- 全量新增9项为canonical preload语义合同消费者拒绝四个新回调专属disposer。现仅修改独立`scripts/preload-semantic-contract.json`四行清理预期及`src/tests/round23-canonical-preload-semantic-contract.spec.ts`，新增40个受控反例；四个受影响套件73项与既有运行时preload 75项，共5文件148项通过，9项新语义失败均在定向重放解决。解析器、harness及生产实现未改；继续拒绝错误channel/callback/disposer、removeAllListeners和提前IPC。证据见`../../../evidence/service-settings-exit/canonical-preload-repair.md`
+- 该合同修正后尚未跑新全量，最后实际全量仍为10,395通过/134失败/1跳过，**不能推算为125失败或宣称全绿**。完整聚合验证留待下一UI批次就绪；另2项性能为50k 3075.1ms与100k 6015.4ms，超过原3000/6000ms预算；共享主机窗口存在波动，不宣称已确定环境因果、整体退化或稳定达标
+- 五个剩余面板Archive、Images、Novels、Pet、Updates现均已实现显式退出owner；SettingsView采用12-owner显式映射，preload更新订阅返回回调专属disposer。没有给未知owner返回成功，也没有增加重复最终设置写入器
+- Archive专项6文件52项（含2文件30项新聚焦测试）、Images/Novels 2文件29项、Pet/Updates 1文件18项通过；各批覆盖重叠，不相加。部分worker末次类型检查被资源压力终止137，不算通过；随后主任务串行最终TypeScript与构建均退出0，入口`main-CW5GFL4g.js`，2,755份运行时文件哈希一致
+- Linux A主题1178×814英文壳隔离副本已验证五面板普通Ctrl+Q退出。Archive仅用合成密码草稿，未blur退出/重启保留、删最后一行为空列表退出/重启保留、切换分类后草稿保留均通过；每次退出以新窗口清单确认，没有强退。8张JPEG属于此轮证据，不读取用户真实密码
+- 原生范围不包含待完成IPC、文件对话框中断、失败注入、abort/retry或监听器隔离；这些是聚焦自动测试范围。Pet未启用美术，Updates未检查/下载/安装更新或打开发布页。五面板英文壳下仍有中文硬编码，Archive配色/嵌套留白/输入标签缺口仍待单独视觉与本地化批次，不把生命周期修正写成视觉认可
+- 本次保持不变的123项历史失败按文件归组：恢复preparation/request-file/target-inspection共73项，restore-journal-store 24项，batch-import-cdp-runtime-driver 13项，message-center-r4-visual-harness 3项，video-url 3项，folder-cover-cache 2项，r5-path-resolution 2项，temp-dir 2项，packaging-config-filter 1项；另有6个历史缺失依赖/模块收集失败文件、零测试，不另计入123项。平台/路径/历史夹具限制仍需逐项处理，不能统称全部已验证
 - 上次冻结全量作为历史保留：704文件（682通过/22失败），10,389测试（10,238通过/150失败/1跳过），退出1，826.34秒；2,091份源码清单前后完全一致。以下局部修正与本次完整运行分别记录范围
 - 上次快照的新失败中20项属于共享可信VNode图标消费者/源码合同迁移，另1项50k性能为3069.3ms超3000ms，1项文件夹菜单为原5000ms超时。图标合同后续3文件124项及TypeScript通过，保留图形、键值、尺寸、安全与失败注入要求；这只是对应范围的修正，不是全量或原生视觉验收
 - 文件夹菜单将不变依赖的动态导入移至模块收集阶段，真实挂载/菜单/载荷断言及原5000ms限制保留；2文件13项通过，交互144.4ms，收集5.95秒。未改生产逻辑，也未放宽超时
@@ -15,19 +22,21 @@
 - 分类可信图标ID校验修正：5文件145项及TypeScript通过；只对精确注册ID豁免旧16码点文本上限，保留自定义文本限制。修复构建 `main-WfLw0pws.js` 的2,744运行时文件已核对；原生打开既有单图分类无错误提示、实际保存成功，截图16–17
 - 个性化标签/控件重叠与旧占位示例已局部修正，5文件27项及TypeScript通过；同一修复构建的英文1178宽窗与800窄窗原生无重叠，截图18–19。General原布局不变；并非四语言/全部缩放矩阵通过
 - 旧构建Personalization退出出现 `EXIT_PREPARE_FAILED`（截图20），18:52切回General正常退出仅为当时临时路径。现已完成真实owner、image picker已接纳工作屏障与最终草稿发布；Personalization局部34项及Audio/Video/Websites基本面板18项通过，范围重叠不相加；最终TypeScript通过
-- 最新组合生产构建16.21秒、退出0，入口 `main-BcmrrMdR.js`；2,748份运行时/源码文件哈希一致。19:06–19:12 Linux隔离QA副本真实Ctrl+Q验证Personalization、Audio、Video、Websites四面板正常退出；未强退、未绕过保存守卫
-- Personalization标题保持焦点、未blur即退出，重启后标题仍在，随后经UI恢复默认；Video切换到系统默认播放模式、观察结果并恢复原应用内模式后退出。四面板原生证据不覆盖文件对话框中断或注入保存失败；Audio英文界面仍有中文占位说明，翻译清理未完成。Images、Novels、Archive、Pet、Updates五面板退出owner仍未实现
+- 上一批四面板组合生产构建16.21秒、退出0，入口 `main-BcmrrMdR.js`；2,748份运行时/源码文件哈希一致。19:06–19:12 Linux隔离QA副本真实Ctrl+Q验证Personalization、Audio、Video、Websites四面板正常退出；未强退、未绕过保存守卫
+- Personalization标题保持焦点、未blur即退出，重启后标题仍在，随后经UI恢复默认；Video切换到系统默认播放模式、观察结果并恢复原应用内模式后退出。四面板原生证据不覆盖文件对话框中断或注入保存失败；Audio英文界面仍有中文占位说明，翻译清理未完成。当时未实现的五面板现由上列新批次补齐；此处四面板历史原生证据不替代新批次验收
 - availability worker queue正确性68项通过。配对性能为两个窗口共6个完整样本（3对），不是连续单窗口6轮；原第五次中断样本排除。50k三对均改善（18.61%/3.73%/8.49%），候选2680.9/2824.1/2633.7ms均低于3000ms；100k混合（-1.45%/2.64%/7.03%），候选6097.5/6651.2/5130.0ms仍有两次超过6000ms，不能宣称整体提速或性能全绿。固定源码哈希核对一致、候选已恢复，旧三轮超预算仅保留为先前窗口证据
-- 本次完整运行的50k与100k性能用例均通过，但前述两个窗口配对样本的100k仍混合且两次候选超预算；一次完整运行通过不构成稳定预算保证，也不改写配对证据。原阈值保持3000/6000ms
-- 最后已核对远端头仍为 `00fa55fe454954a87971cb5c4c8618d3b6282935`，树 `c8c50e179f98dd4cc712f92958b322c223792a0f`；114个源码/测试GitHub blob已暂存并核对，尚未创建新tree/ref；这3份状态文档尚未暂存。技能上传取消后仍暂停，旧95/187取消记录保留，不宣称远端安装或发布完成
+- 上一批19:17完整运行50k与100k均通过，本批19:44两项均超预算；前述两个窗口配对样本100k也仍混合。单次通过不构成稳定保证，原阈值保持3000/6000ms
+- 上一批117条路径已于19:20发布并核对：提交`0cb98e068ade0c39561ab1aabe3717d38696b681`，树`6f7d661a5e24a7abf9a82cef477a0707ed71202f`，check-runs为0（不等于CI通过）。本轮计划发布范围为14条冻结owner源码/测试路径，加2条canonical合同修正，再加这3份状态文档，共19条路径；尚未宣称新的提交/tree/ref已生效。14条owner快照已暂存，合同及文档按最终哈希交接。随后正在编辑的Archive/Pet/Updates/Images/Novels视觉、本地化工作副本不纳入本次owner发布，亦不继承其构建或原生验收结论。技能上传取消后仍暂停，旧95/187取消记录保留，不宣称远端技能安装完成
 - 18:58已向用户发送5张上一轮原生画面；此发送不代表19:06–19:12退出重放图片已交付，也不代表最终设计认可
 - 18:53环境复查仍无可用Windows原生执行环境，Windows未验；恢复执行仍禁用。旧版提取AppRun启动通过不替代FUSE挂载、本批新包或正式发行验收
 
 证据：全量及后续合同/原生/性能报告在工作区 `../../../evidence/full-suite-design-final-20261015-summary.md`、`icon-consumer-reconciliation/README.md`、`runtime-residual-check/REPORT.md`、`settings-native-20261014/root-native-report.md`（含截图16–20）、`native-exit-followon/diagnosis-and-fix.md`、`settings-exit-owner-audit.md`、`personalization-layout-fix/report.md`（后续路径相对同一工作区evidence根）。分类校验证据另在仓库根 `../../evidence/category-icon-validation-fix/report.md`。证据仅为工作区审阅路径，不保证随发行包提供。18:52正常退出及18:53环境状态来自主任务当次观察。新增证据：`../../../evidence/native-exit-followon/native-report.md`、同目录`combined-build.log`及`runtime-parity.json`、`../../../evidence/settings-basic-exit-fix/`、`../../../evidence/availability-worker-queue/recovery-summary.json`；发布暂存状态来自主任务交接；新全量终态见`../../../evidence/full-suite-native-fixes-20261015-comparison.json`、同前缀`.json`及`.log`、`-source-before.sha256`与`-source-after.sha256`，主任务19:17已核对前后2,098份清单一致。
 
+本轮证据：`../../../evidence/archive-draft-repair/README.md`、`media-settings-exit/README.md`、`service-settings-exit/README.md`、`settings-final-native-20261014/native-report.md`及8张JPEG、`settings-next-visual-audit.md`（后续路径相对同一evidence根）。发布目标已核实为预期的`sukeyase/resourcemanage/releases/latest`，不是原作者上游；保留该目标、私有更新禁用策略及署名。本轮终态见`../../../evidence/full-suite-settings-owners-20261015-comparison.json`及同前缀`.json`/`.log`、源码前后清单；后续preload合同修正已有5文件148项定向通过，修正后完整验证尚未执行。
+
 各批测试范围可能重叠，绝不累计；本次仅更新文档，未另跑测试或构建。以下历史阶段原样保留，阶段内“当前/待验/最新”只适用于当时版本，以本节最新证据为准。
 
-## 当前设置接口归属与未闭合项（19:13 UTC）
+## 当前设置接口归属与未闭合项（19:41 UTC）
 
 退出协议统一沿用 `prepareExit(attemptId)` / `abortExit(attemptId)` / `commitExit(attemptId)`。SettingsView拥有活动owner捕获、导航锁、已接纳工作排空、最终设置快照保存与提交；面板拥有本地草稿及原生异步操作。禁止另造设置写入器或给未知owner返回成功。
 
@@ -36,12 +45,12 @@
 | PersonalizationSettings / SettingFilePicker | blur前发布标题/副标题草稿；image选择纳入既有picker屏障，等待已接纳结果；失败保留草稿并允许abort/retry | 真实owner已接线，局部34项与TypeScript通过；最新组合构建及原生未blur草稿退出/重启持久化通过；原生文件对话框中断及失败注入待验 |
 | AudioSettings / WebsiteSettings | 各自显式惰性owner，带attempt、存活、abort语义；由父级保存最终设置 | 显式owner已实现，基本三面板局部18项通过（与Personalization批重叠）；Audio及Websites真实Ctrl+Q正常退出通过；Audio英文界面中文占位仍待清理 |
 | VideoSettings | 冻结select及方法入口；即时更新仍交给父级保存 | 显式owner与冻结入口已实现，纳入上述18项；原生切换并恢复播放模式、Ctrl+Q正常退出通过；未启动外部播放器，仍由父级持久化 |
-| ImageSettings / NovelSettings | 冻结控件与验证按钮；排空已接纳的完整save→reload→反馈流程，处理失败及失效回调 | 当前均缺owner，仅计划；父级save完成不足以证明子级reload结束 |
-| ArchiveSettings | 独立密码草稿/文件owner，捕获未blur输入、空列表写入、排空load/save/open；保留失败草稿并协调卸载保存 | 当前缺owner；未blur、删除最后一行及旧异步结果覆盖是实际风险，专项实现/测试待补 |
-| PetSettings | 跟踪可见性查询/切换IPC及状态回滚，冻结新操作并屏蔽失效回复 | 当前缺owner，仅计划；原生窗口状态不伪装成父级设置 |
-| UpdateSettings | 跟踪check/open工作，按订阅精确清理事件与计时器；保留私有构建禁止上游更新策略 | 当前缺owner，仅计划；不得全局清空共享事件监听器或无限等待已拒绝检查 |
+| ImageSettings / NovelSettings | 冻结控件与验证按钮；排空已接纳的完整save→reload→反馈流程，处理失败及失效回调 | 真实owner与完整save→reload→反馈排空已实现，2文件29项通过；两面板普通原生退出通过，待完成链及失败注入为自动测试证据 |
+| ArchiveSettings | 独立密码草稿/文件owner，捕获未blur输入、空列表写入、排空load/save/open；保留失败草稿并协调卸载保存 | 修订安全草稿、初次加载守卫与跨实例串行写入已实现；6文件52项通过；原生未blur/空列表/导航持久化通过；导航后台写失败仍无法在已卸载面板交互恢复 |
+| PetSettings | 跟踪可见性查询/切换IPC及状态回滚，冻结新操作并屏蔽失效回复 | 真实owner与顺序查询/切换已实现，纳入服务面板18项；普通原生退出通过，未启用宠物美术；原生窗口状态不伪装成父级设置 |
+| UpdateSettings | 跟踪check/open工作，按订阅精确清理事件与计时器；保留私有构建禁止上游更新策略 | 真实owner、计时器与回调专属清理已实现，纳入服务面板18项；普通原生退出通过，未发起更新；私有构建自动下载/安装及公开feed仍禁用 |
 
-剩余5个面板（Image、Novel、Archive、Pet、Update）仍有应用退出可用性缺口，不是Windows限制。每组需补显式ref/resolver、无效/过期attempt防御、重复prepare/commit、abort/retry、父级保存失败与原生Ctrl+Q；现有拒绝未知/缺失owner的安全覆盖必须保留。上述五面板仍仅完成只读审计，没有实现或原生验收；已接线四面板的有界证据不外推到它们。
+这五面板现已实现并有普通Linux退出证据，SettingsView显式解析12类owner；拒绝未知/缺失owner的安全覆盖保持。待完成链、过期attempt、重复prepare/commit、abort/retry与父级保存失败由自动测试覆盖，不宣称全部原生故障矩阵完成。Archive普通导航保留非阻塞best-effort写入，失败后的交互重试保证属于终端退出边界；五面板四语言正文、A/B/D视觉与窄窗矩阵仍待单独验收。
 
 ## 历史检查与设计判断（18:17 UTC）
 

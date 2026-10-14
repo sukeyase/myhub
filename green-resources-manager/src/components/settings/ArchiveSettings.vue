@@ -1,6 +1,6 @@
 <template>
   <div class="settings-section">
-    <div class="settings-grid">
+    <fieldset class="settings-grid" :disabled="exitLocked">
       <div class="setting-item">
         <label class="setting-label">
           <span class="setting-title">压缩包密码本</span>
@@ -10,15 +10,26 @@
       
       <div class="password-editor-container">
         <div class="password-editor-header">
-          <span class="password-count">共 {{ passwords.length }} 个密码</span>
+          <span class="password-count">{{ hasLoaded ? `共 ${passwords.length} 个密码` : '密码本尚未载入' }}</span>
           <div class="password-actions">
-            <button class="btn-add" @click="addPassword">添加密码</button>
-            <button class="btn-save" @click="savePasswords" :disabled="isSaving">
+            <button class="btn-add" @click="addPassword" :disabled="!hasLoaded">添加密码</button>
+            <button class="btn-save" @click="savePasswords" :disabled="isSaving || !hasLoaded">
               {{ isSaving ? '保存中...' : '保存' }}
             </button>
           </div>
         </div>
         
+        <div v-if="!hasLoaded" class="password-load-status" role="status">
+          <p v-if="isLoading">正在读取密码本...</p>
+          <template v-else>
+            <p>密码本尚未读取成功。请重试后再编辑。</p>
+            <button class="btn-retry" @click="loadPasswords">重新读取</button>
+          </template>
+        </div>
+        <div v-else-if="loadError" class="password-load-status" role="status">
+          重新读取失败，当前编辑内容已保留。
+          <button class="btn-retry" @click="loadPasswords" :disabled="isLoading">重新读取</button>
+        </div>
         <div class="password-list">
           <div 
             v-for="(password, index) in passwords" 
@@ -26,16 +37,16 @@
             class="password-item"
           >
             <input
-              v-model="passwords[index]"
+              :value="password"
               type="text"
               class="password-input"
               placeholder="输入密码"
-              @blur="onPasswordChange"
+              @input="editPassword(index, $event.target.value)"
             />
             <button class="btn-remove" @click="removePassword(index)" title="删除">×</button>
           </div>
           
-          <div v-if="passwords.length === 0" class="empty-passwords">
+          <div v-if="hasLoaded && passwords.length === 0" class="empty-passwords">
             <p>暂无密码，点击"添加密码"添加常用密码</p>
           </div>
         </div>
@@ -47,179 +58,20 @@
           </div>
         </div>
       </div>
-    </div>
+    </fieldset>
   </div>
 </template>
 
 <script lang="ts">
 import notify from '../../utils/NotificationService.ts'
+import { useArchiveSettingsDraft } from '../../composables/useArchiveSettingsDraft'
 
 export default {
   name: 'ArchiveSettings',
-  props: {
-    settings: {
-      type: Object,
-      required: true
-    }
-  },
+  props: { settings: { type: Object, required: true } },
   emits: ['update:settings'],
-  data() {
-    return {
-      passwords: [] as string[],
-      isSaving: false,
-      hasChanges: false,
-      passwordFilePath: '' as string
-    }
-  },
-  async mounted() {
-    await this.loadPasswords()
-  },
-  methods: {
-    async loadPasswords() {
-      try {
-        if (window.electronAPI && window.electronAPI.readArchivePasswords) {
-          const result = await window.electronAPI.readArchivePasswords()
-          if (result.success && result.passwords) {
-            this.passwords = [...result.passwords]
-            if (result.filePath) {
-              this.passwordFilePath = result.filePath
-            }
-            if (result.fileCreated) {
-              notify.toast('info', '密码文件已创建', '已创建 SaveData/passwords.txt 文件，包含默认密码。')
-            }
-          } else {
-            console.error('读取密码失败:', result.error)
-            notify.toast('error', '读取密码失败', result.error || '未知错误')
-          }
-        }
-      } catch (error) {
-        console.error('加载密码失败:', error)
-        notify.toast('error', '加载密码失败', error.message || '未知错误')
-      }
-    },
-    
-    async savePasswords() {
-      if (this.isSaving) return
-      
-      try {
-        this.isSaving = true
-        
-        // 过滤空密码
-        const validPasswords = this.passwords.filter(p => p.trim().length > 0)
-        
-        if (window.electronAPI && window.electronAPI.writeArchivePasswords) {
-          const result = await window.electronAPI.writeArchivePasswords(validPasswords)
-          if (result.success) {
-            this.passwords = validPasswords
-            this.hasChanges = false
-            notify.toast('success', '保存成功', `已保存 ${validPasswords.length} 个密码`)
-          } else {
-            notify.toast('error', '保存失败', result.error || '未知错误')
-          }
-        }
-      } catch (error) {
-        console.error('保存密码失败:', error)
-        notify.toast('error', '保存密码失败', error.message || '未知错误')
-      } finally {
-        this.isSaving = false
-      }
-    },
-    
-    addPassword() {
-      this.passwords.push('')
-      this.hasChanges = true
-    },
-    
-    removePassword(index: number) {
-      this.passwords.splice(index, 1)
-      this.hasChanges = true
-    },
-    
-    onPasswordChange() {
-      this.hasChanges = true
-    },
-    
-    async openPasswordFolder() {
-      try {
-        if (window.electronAPI && window.electronAPI.openFolder) {
-          // 获取 SaveData 目录路径
-          let saveDataPath = ''
-          
-          if (this.passwordFilePath) {
-            // 从密码文件路径获取目录（使用字符串操作，兼容浏览器环境）
-            const lastSlash = Math.max(this.passwordFilePath.lastIndexOf('\\'), this.passwordFilePath.lastIndexOf('/'))
-            saveDataPath = lastSlash > 0 ? this.passwordFilePath.substring(0, lastSlash) : this.passwordFilePath
-          } else {
-            // 尝试读取密码文件获取路径
-            if (window.electronAPI.readArchivePasswords) {
-              const result = await window.electronAPI.readArchivePasswords()
-              if (result.success && result.filePath) {
-                const lastSlash = Math.max(result.filePath.lastIndexOf('\\'), result.filePath.lastIndexOf('/'))
-                saveDataPath = lastSlash > 0 ? result.filePath.substring(0, lastSlash) : result.filePath
-              }
-            }
-            
-            // 如果还是获取不到，使用默认路径
-            if (!saveDataPath) {
-              saveDataPath = 'SaveData'
-            }
-          }
-          
-          const result = await window.electronAPI.openFolder(saveDataPath)
-          if (result.success) {
-            notify.toast('success', '文件夹已打开', `已打开密码文件夹: ${saveDataPath}`)
-          } else {
-            notify.toast('error', '打开文件夹失败', result.error || '未知错误')
-          }
-        } else {
-          notify.toast('error', '功能不可用', '当前环境不支持打开文件夹')
-        }
-      } catch (error) {
-        console.error('打开密码文件夹失败:', error)
-        notify.toast('error', '打开文件夹失败', error.message || '未知错误')
-      }
-    },
-    
-    async openPasswordFile() {
-      try {
-        if (window.electronAPI && window.electronAPI.openExternal) {
-          let filePath = this.passwordFilePath
-          
-          // 如果还没有文件路径，先读取获取
-          if (!filePath) {
-            if (window.electronAPI.readArchivePasswords) {
-              const result = await window.electronAPI.readArchivePasswords()
-              if (result.success && result.filePath) {
-                filePath = result.filePath
-              }
-            }
-          }
-          
-          if (filePath) {
-            const result = await window.electronAPI.openExternal(filePath)
-            if (result.success) {
-              notify.toast('success', '文件已打开', `已打开密码文件: ${filePath}`)
-            } else {
-              notify.toast('error', '打开文件失败', result.error || '未知错误')
-            }
-          } else {
-            notify.toast('error', '文件路径未知', '无法获取密码文件路径')
-          }
-        } else {
-          notify.toast('error', '功能不可用', '当前环境不支持打开文件')
-        }
-      } catch (error) {
-        console.error('打开密码文件失败:', error)
-        notify.toast('error', '打开文件失败', error.message || '未知错误')
-      }
-    }
-  },
-  
-  beforeUnmount() {
-    // 组件卸载前保存更改
-    if (this.hasChanges && this.passwords.length > 0) {
-      this.savePasswords()
-    }
+  setup() {
+    return useArchiveSettingsDraft(window.electronAPI || {}, (kind, title, message) => notify.toast(kind, title, message))
   }
 }
 </script>
@@ -232,6 +84,10 @@ export default {
 }
 
 .settings-grid {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -290,7 +146,8 @@ export default {
 }
 
 .btn-add,
-.btn-save {
+.btn-save,
+.btn-retry {
   padding: 8px 16px;
   border: none;
   border-radius: 6px;
@@ -309,7 +166,8 @@ export default {
   background: var(--accent-hover);
 }
 
-.btn-save {
+.btn-save,
+.btn-retry {
   background: #10b981;
   color: white;
 }
@@ -318,7 +176,9 @@ export default {
   background: #059669;
 }
 
-.btn-save:disabled {
+.btn-save:disabled,
+.btn-add:disabled,
+.btn-retry:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }

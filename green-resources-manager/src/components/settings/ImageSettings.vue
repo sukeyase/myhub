@@ -1,5 +1,5 @@
 <template>
-  <div class="image-settings">
+  <fieldset class="image-settings" :disabled="exitLocked">
     <section class="image-settings__group" aria-labelledby="image-settings-preview-title">
       <header class="image-settings__heading">
         <span class="image-settings__mark" aria-hidden="true"></span>
@@ -108,11 +108,12 @@
         测试设置
       </button>
     </div>
-  </div>
+  </fieldset>
 </template>
 
 <script lang="ts">
 import type { PropType } from 'vue'
+import { useMediaSettingsExit } from '../../composables/useMediaSettingsExit'
 import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService.ts'
@@ -138,6 +139,7 @@ export default {
     }
   },
   emits: ['update:settings'],
+  setup() { return useMediaSettingsExit() },
   data() {
     return {
       renderQualityOptions: [
@@ -149,51 +151,57 @@ export default {
   },
   methods: {
     updateSetting(key: string, value: any) {
+      if (!this.acceptsSettingsInput()) return
       this.$emit('update:settings', { key, value })
     },
     
-    async testImageSettings() {
-      try {
-        console.log('=== 测试图片设置 ===')
-        console.log('当前图片设置:', {
-          jpegQuality: this.settings.image.jpegQuality,
-          thumbnailSize: this.settings.image.thumbnailSize,
-          cacheSize: this.settings.image.cacheSize,
-          enableThumbnails: this.settings.image.enableThumbnails,
-          preloadCount: this.settings.image.preloadCount,
-          hardwareAcceleration: this.settings.image.hardwareAcceleration,
-          renderQuality: this.settings.image.renderQuality,
-          detailPageSize: parseInt(this.settings.image.detailPageSize)
-        })
-        
-        // 保存设置
-        const success = await (this.saveSettings
-          ? this.saveSettings()
-          : saveManager.saveSettings(this.settings))
-        if (success) {
-          console.log('图片设置保存成功')
-          
-          // 重新加载设置验证
-          const reloadedSettings = await saveManager.loadSettings()
-          console.log('重新加载的图片设置:', {
-            jpegQuality: reloadedSettings.image?.jpegQuality,
-            thumbnailSize: reloadedSettings.image?.thumbnailSize,
-            cacheSize: reloadedSettings.image?.cacheSize,
-            enableThumbnails: reloadedSettings.image?.enableThumbnails,
-            preloadCount: reloadedSettings.image?.preloadCount,
-            hardwareAcceleration: reloadedSettings.image?.hardwareAcceleration,
-            renderQuality: reloadedSettings.image?.renderQuality,
-            detailPageSize: reloadedSettings.image?.detailPageSize
+    testImageSettings() {
+      return this.runSettingsTest(async () => {
+        try {
+          console.log('=== 测试图片设置 ===')
+          console.log('当前图片设置:', {
+            jpegQuality: this.settings.image.jpegQuality,
+            thumbnailSize: this.settings.image.thumbnailSize,
+            cacheSize: this.settings.image.cacheSize,
+            enableThumbnails: this.settings.image.enableThumbnails,
+            preloadCount: this.settings.image.preloadCount,
+            hardwareAcceleration: this.settings.image.hardwareAcceleration,
+            renderQuality: this.settings.image.renderQuality,
+            detailPageSize: parseInt(this.settings.image.detailPageSize)
           })
+        
+          // 保存设置
+          const success = await (this.saveSettings
+            ? this.saveSettings()
+            : saveManager.saveSettings(this.settings))
+          if (success) {
+            console.log('图片设置保存成功')
           
-          notify.success('图片设置测试完成', '图片设置已保存并验证，请查看控制台输出')
-        } else {
-          await alertService.error('图片设置保存失败！', '错误')
+            // 重新加载设置验证
+            const reloadedSettings = await saveManager.loadSettings()
+            console.log('重新加载的图片设置:', {
+              jpegQuality: reloadedSettings.image?.jpegQuality,
+              thumbnailSize: reloadedSettings.image?.thumbnailSize,
+              cacheSize: reloadedSettings.image?.cacheSize,
+              enableThumbnails: reloadedSettings.image?.enableThumbnails,
+              preloadCount: reloadedSettings.image?.preloadCount,
+              hardwareAcceleration: reloadedSettings.image?.hardwareAcceleration,
+              renderQuality: reloadedSettings.image?.renderQuality,
+              detailPageSize: reloadedSettings.image?.detailPageSize
+            })
+          
+            if (this.isSettingsOwnerAlive()) notify.success('图片设置测试完成', '图片设置已保存并验证，请查看控制台输出')
+          } else {
+            if (this.isSettingsOwnerAlive()) await alertService.error('图片设置保存失败！', '错误')
+            return false
+          }
+          return true
+        } catch (error: any) {
+          console.error('测试图片设置失败:', error)
+          if (this.isSettingsOwnerAlive()) await alertService.error('测试图片设置失败: ' + error.message, '错误')
+          return false
         }
-      } catch (error: any) {
-        console.error('测试图片设置失败:', error)
-        await alertService.error('测试图片设置失败: ' + error.message, '错误')
-      }
+      })
     }
   }
 }
@@ -201,6 +209,9 @@ export default {
 
 <style scoped>
 .image-settings {
+  margin: 0;
+  padding: 0;
+  border: 0;
   display: grid;
   gap: 1rem;
   width: 100%;

@@ -5,6 +5,7 @@
         title="显示桌宠"
         description="在桌面上显示一个可拖动的桌宠"
         :model-value="petWindowVisible"
+        :disabled="exitLocked"
         @update:model-value="onPetWindowToggle"
       />
     </div>
@@ -12,11 +13,13 @@
 </template>
 
 <script lang="ts">
+import { useServiceSettingsExit } from '../../composables/useServiceSettingsExit'
 import notify from '../../utils/NotificationService'
 import SettingToggle from './SettingToggle.vue'
 
 export default {
   name: 'PetSettings',
+  setup() { return useServiceSettingsExit() },
   components: {
     SettingToggle
   },
@@ -29,7 +32,8 @@ export default {
   emits: ['update:settings'],
   data() {
     return {
-      petWindowVisible: false
+      petWindowVisible: false,
+      nativeQueue: Promise.resolve()
     }
   },
   async mounted() {
@@ -37,10 +41,24 @@ export default {
     await this.checkPetWindowVisibility()
   },
   methods: {
-    async checkPetWindowVisibility() {
+    checkPetWindowVisibility() {
+      return this.queuePetOperation(() => this.readPetWindowVisibility())
+    },
+    queuePetOperation(command: () => Promise<void>) {
+      if (!this.acceptsServiceInput()) return Promise.resolve()
+      const previous = this.nativeQueue
+      const operation = this.runServiceOperation(async () => {
+        await previous
+        if (this.isServiceOwnerAlive()) await command()
+      })
+      this.nativeQueue = operation.catch(() => {})
+      return operation
+    },
+    async readPetWindowVisibility() {
       try {
         if (window.electronAPI && window.electronAPI.isPetWindowVisible) {
           const result = await window.electronAPI.isPetWindowVisible()
+          if (!this.isServiceOwnerAlive()) return
           this.petWindowVisible = result.visible || false
         }
       } catch (error) {
@@ -48,11 +66,15 @@ export default {
       }
     },
     
-    async onPetWindowToggle(newValue: boolean) {
+    onPetWindowToggle(newValue: boolean) {
+      return this.queuePetOperation(() => this.performPetWindowToggle(newValue))
+    },
+    async performPetWindowToggle(newValue: boolean) {
       this.petWindowVisible = newValue
       try {
         if (window.electronAPI && window.electronAPI.togglePetWindow) {
           const result = await window.electronAPI.togglePetWindow()
+          if (!this.isServiceOwnerAlive()) return
           if (result.success) {
             this.petWindowVisible = result.visible || false
             notify.success(
@@ -69,6 +91,7 @@ export default {
           this.petWindowVisible = !newValue
         }
       } catch (error: any) {
+        if (!this.isServiceOwnerAlive()) return
         console.error('切换桌宠显示状态失败:', error)
         notify.error('操作失败', `切换桌宠显示状态失败: ${error.message}`)
         this.petWindowVisible = !newValue

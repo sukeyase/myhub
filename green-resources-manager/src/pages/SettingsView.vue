@@ -86,6 +86,7 @@
               />
 
               <ImageSettings
+                ref="imageSettingsRef"
                 v-if="currentCategory === 'images'"
                 :settings="settings"
                 :save-settings="autoSave"
@@ -107,6 +108,7 @@
               />
 
               <NovelSettings
+                ref="novelSettingsRef"
                 v-if="currentCategory === 'novels'"
                 :settings="settings"
                 :save-settings="autoSave"
@@ -121,6 +123,7 @@
               />
 
               <UpdateSettings
+                ref="updateSettingsRef"
                 v-if="currentCategory === 'updates'"
                 :settings="settings"
                 :current-version="currentVersion"
@@ -128,12 +131,14 @@
               />
 
               <ArchiveSettings
+                ref="archiveSettingsRef"
                 v-if="currentCategory === 'archive'"
                 :settings="settings"
                 @update:settings="handleSettingUpdate"
               />
 
               <PetSettings
+                ref="petSettingsRef"
                 v-if="currentCategory === 'pet'"
                 :settings="settings"
                 @update:settings="handleSettingUpdate"
@@ -450,21 +455,21 @@ export default {
     },
 
     resolveSettingsExitOwner(): SettingsExitOwner | null {
-      const refName = this.currentCategory === 'general'
-        ? 'generalSettingsRef'
-        : this.currentCategory === 'personalization'
-          ? 'personalizationSettingsRef'
-        : this.currentCategory === 'pageManagement'
-          ? 'pageManagementSettingsRef'
-          : this.currentCategory === 'games'
-            ? 'gameSettingsRef'
-            : this.currentCategory === 'audios'
-              ? 'audioSettingsRef'
-              : this.currentCategory === 'websites'
-                ? 'websiteSettingsRef'
-                : this.currentCategory === 'videos'
-                  ? 'videoSettingsRef'
-                  : null
+      const ownerRefs: Record<string, string> = {
+        general: 'generalSettingsRef',
+        personalization: 'personalizationSettingsRef',
+        pageManagement: 'pageManagementSettingsRef',
+        games: 'gameSettingsRef',
+        images: 'imageSettingsRef',
+        videos: 'videoSettingsRef',
+        audios: 'audioSettingsRef',
+        novels: 'novelSettingsRef',
+        websites: 'websiteSettingsRef',
+        archive: 'archiveSettingsRef',
+        pet: 'petSettingsRef',
+        updates: 'updateSettingsRef'
+      }
+      const refName = ownerRefs[this.currentCategory]
       if (!refName) return null
 
       const refs = this.$refs as unknown as Record<string, unknown>

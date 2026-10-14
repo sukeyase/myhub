@@ -1,6 +1,6 @@
 <template>
   <div class="settings-section">
-    <div class="settings-grid">
+    <fieldset class="settings-grid" :disabled="exitLocked">
       <div class="setting-item">
         <label class="setting-label">
           <span class="setting-title">当前版本</span>
@@ -15,6 +15,7 @@
         title="自动检查更新"
         description="应用启动时自动检查是否有新版本"
         :model-value="autoCheckUpdatesValue"
+        :disabled="exitLocked"
         @update:model-value="updateSetting('autoCheckUpdates', $event)"
       />
 
@@ -27,7 +28,7 @@
           <button 
             class="btn btn-primary" 
             @click="checkForUpdates"
-            :disabled="isCheckingUpdates"
+            :disabled="isCheckingUpdates || exitLocked"
           >
             <span v-if="isCheckingUpdates">检查中...</span>
             <span v-else>检查更新</span>
@@ -86,17 +87,30 @@
           </div>
         </div>
       </div>
-    </div>
+    </fieldset>
   </div>
 </template>
 
 <script lang="ts">
+import { useServiceSettingsExit } from '../../composables/useServiceSettingsExit'
 import AppIcon from '../common/AppIcon.vue'
 import SettingToggle from './SettingToggle.vue'
 import { GITHUB_REPO } from '../../utils/constants'
 
 export default {
   name: 'UpdateSettings',
+  setup() {
+    // Per-instance disposers only: App.vue and other panels retain their listeners.
+    const disposers: (() => void)[] = []
+    let clearTimer = () => {}
+    const owner = useServiceSettingsExit(() => {
+      clearTimer()
+      disposers.splice(0).forEach(dispose => dispose())
+    })
+    return { ...owner, registerUpdateDisposer: (dispose: unknown) => {
+      if (typeof dispose === 'function') disposers.push(dispose as () => void)
+    }, registerTimerCleanup: (cleanup: () => void) => { clearTimer = cleanup } }
+  },
   components: {
     SettingToggle,
     AppIcon
@@ -121,29 +135,28 @@ export default {
   data() {
     return {
       isCheckingUpdates: false,
+      listenersRegistered: false,
       updateStatus: null as any,
       checkTimeout: null as any // 用于存储超时定时器的引用
     }
   },
   mounted() {
+    this.registerTimerCleanup(() => this.clearCheckTimeout())
     this.setupUpdateListeners()
-  },
-  beforeUnmount() {
-    // 清理超时定时器
-    if (this.checkTimeout) {
-      clearTimeout(this.checkTimeout)
-      this.checkTimeout = null
-    }
-    
-    // 注意：不清理事件监听器，因为 App.vue 中的全局监听器需要保持活动
-    // 组件卸载不会导致内存泄漏，因为事件监听器是在 window.electronAPI 上的
   },
   methods: {
     updateSetting(key: string, value: any) {
+      if (!this.acceptsServiceInput()) return
       this.$emit('update:settings', { key, value })
     },
     
-    async checkForUpdates() {
+    checkForUpdates() {
+      if (!this.acceptsServiceInput() || this.isCheckingUpdates) return Promise.resolve()
+      // Reserve immediately so same-tick clicks cannot submit another check.
+      this.isCheckingUpdates = true
+      return this.runServiceOperation(() => this.performUpdateCheck())
+    },
+    async performUpdateCheck() {
       try {
         // 清理之前的超时定时器
         if (this.checkTimeout) {
@@ -158,15 +171,23 @@ export default {
         
         if (window.electronAPI && window.electronAPI.checkForUpdates) {
           const result = await window.electronAPI.checkForUpdates()
+          if (!this.isServiceOwnerAlive()) return
           console.log('[UpdateSettings] IPC调用结果:', result)
           
           if (result.success) {
+            // A terminal event may arrive before the invoke reply. Never restart its timer.
+            if (!this.isCheckingUpdates) return
+            if (this.exitLocked) {
+              this.isCheckingUpdates = false
+              this.updateStatus = null
+              return
+            }
             console.log('[UpdateSettings] 更新检查已启动，等待事件响应...')
             
             // 设置超时机制：30秒内如果没有收到任何事件，则显示错误
             this.checkTimeout = setTimeout(() => {
               console.warn('[UpdateSettings] 更新检查超时（30秒），可能网络问题或更新服务器无法访问')
-              if (this.isCheckingUpdates) {
+              if (this.isServiceOwnerAlive() && this.isCheckingUpdates) {
                 this.updateStatus = { 
                   error: '更新检查超时，可能是网络问题或更新服务器无法访问。请稍后重试或手动下载。' 
                 }
@@ -185,6 +206,7 @@ export default {
           this.isCheckingUpdates = false
         }
       } catch (error: any) {
+        if (!this.isServiceOwnerAlive()) return
         console.error('[UpdateSettings] 检查更新异常:', error)
         this.updateStatus = { error: error.message || '检查更新时发生未知错误' }
         this.isCheckingUpdates = false
@@ -196,20 +218,21 @@ export default {
     },
     
     openGitHubPage() {
-      try {
-        if (window.electronAPI && window.electronAPI.openExternal) {
-          window.electronAPI.openExternal(GITHUB_REPO.latestReleaseUrl)
-        } else {
-          // 降级处理：在浏览器中打开
-          window.open(GITHUB_REPO.latestReleaseUrl, '_blank')
+      return this.runServiceOperation(async () => {
+        if (!this.isServiceOwnerAlive()) return
+        try {
+          if (window.electronAPI?.openExternal) {
+            await window.electronAPI.openExternal(GITHUB_REPO.latestReleaseUrl)
+          } else {
+            window.open(GITHUB_REPO.latestReleaseUrl, '_blank')
+          }
+        } catch (error) {
+          console.error('打开GitHub页面失败:', error)
+          if (this.isServiceOwnerAlive()) window.open(GITHUB_REPO.latestReleaseUrl, '_blank')
         }
-      } catch (error) {
-        console.error('打开GitHub页面失败:', error)
-        // 最后的降级处理
-        window.open(GITHUB_REPO.latestReleaseUrl, '_blank')
-      }
+      })
     },
-    
+
     // 清除超时并更新状态的辅助方法
     clearCheckTimeout() {
       if (this.checkTimeout) {
@@ -220,6 +243,15 @@ export default {
     
     // 监听自动更新事件（仅用于更新组件状态，不显示 toast，因为 App.vue 已经全局处理了）
     setupUpdateListeners() {
+      if (!this.acceptsServiceInput() || this.listenersRegistered) return
+      this.listenersRegistered = true
+      const subscribe = (name: string, callback: (...args: any[]) => void) => {
+        const api = window.electronAPI
+        if (typeof api?.[name] !== 'function') return
+        this.registerUpdateDisposer(api[name]((...args: any[]) => {
+          if (this.isServiceOwnerAlive()) callback(...args)
+        }))
+      }
       if (window.electronAPI) {
         console.log('[UpdateSettings] 正在注册更新事件监听器...')
         
@@ -227,20 +259,21 @@ export default {
         // 这里只监听事件来更新组件内部状态
         
         // 监听更新检查事件
-        window.electronAPI.onUpdateChecking(() => {
+        subscribe('onUpdateChecking', () => {
+          if (this.exitLocked) return
           console.log('[UpdateSettings] 收到 update-checking 事件')
           this.updateStatus = { checking: true }
           this.isCheckingUpdates = true
         })
 
         // 监听发现新版本事件
-        window.electronAPI.onUpdateAvailable((event: any, info: any) => {
+        subscribe('onUpdateAvailable', (event: any, info: any) => {
           console.log('[UpdateSettings] 收到 update-available 事件:', info)
           this.clearCheckTimeout() // 清除超时定时器
           this.updateStatus = { 
             available: true, 
-            version: info.version,
-            releaseNotes: info.releaseNotes 
+            version: info?.version,
+            releaseNotes: info?.releaseNotes 
           }
           this.isCheckingUpdates = false
           
@@ -248,15 +281,15 @@ export default {
         })
 
         // 监听没有新版本事件
-        window.electronAPI.onUpdateNotAvailable((event: any, info: any) => {
+        subscribe('onUpdateNotAvailable', (event: any, info: any) => {
           console.log('[UpdateSettings] 收到 update-not-available 事件:', info)
           this.clearCheckTimeout() // 清除超时定时器
-          this.updateStatus = { notAvailable: true, version: info.version || this.currentVersion }
+          this.updateStatus = { notAvailable: true, version: info?.version || this.currentVersion }
           this.isCheckingUpdates = false
         })
 
         // 监听更新错误事件
-        window.electronAPI.onUpdateError((event: any, error: any) => {
+        subscribe('onUpdateError', (event: any, error: any) => {
           console.error('[UpdateSettings] 收到 update-error 事件:', error)
           this.clearCheckTimeout() // 清除超时定时器
           
@@ -265,7 +298,7 @@ export default {
           let is404Error = false
           let errorVersion = null
           
-          if (typeof error === 'object') {
+          if (error && typeof error === 'object') {
             errorMessage = error.message || '未知错误'
             is404Error = error.is404Error || false
             errorVersion = error.version || null
@@ -309,6 +342,10 @@ export default {
 }
 
 .settings-grid {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;

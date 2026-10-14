@@ -354,3 +354,58 @@ it('fails closed when source semantics, manifest parsing, or fixed manifest read
   expect(missingManifestBaseline.noEagerInvoke).toBe(false)
   expectOnlyCanonicalReads(missingManifestHarness)
 })
+
+
+const disposableUpdateContracts = [
+  ['onUpdateChecking', 'update-checking'],
+  ['onUpdateAvailable', 'update-available'],
+  ['onUpdateNotAvailable', 'update-not-available'],
+  ['onUpdateError', 'update-error'],
+] as const
+
+it('declares update subscriptions independently as exact direct callback-specific disposers', () => {
+  const manifest = JSON.parse(actualManifestText)
+  for (const [key, channel] of disposableUpdateContracts) {
+    expect(manifest.defaultApis.events.filter((row: unknown[]) => row[0] === key))
+      .toEqual([[key, channel, 1, 'direct', 'remove-listener']])
+  }
+  const harness = createCanonicalApi()
+  const baseline = harness.api.buildPreloadBaseline()
+  expect(baseline.semanticValid, baseline.semanticErrors.join('\n')).toBe(true)
+  expect(baseline.noEagerInvoke).toBe(true)
+  expectOnlyCanonicalReads(harness)
+})
+
+for (const [key, channel] of disposableUpdateContracts) {
+  const original = `${key}: (callback) => {
+    ipcRenderer.on('${channel}', callback)
+    return () => ipcRenderer.removeListener('${channel}', callback)
+  }`
+  const mutations = [
+    ['wrong registration channel', original.replace(`ipcRenderer.on('${channel}'`, "ipcRenderer.on('unapproved-update-channel'")],
+    ['wrong disposal channel', original.replace(`removeListener('${channel}'`, "removeListener('unapproved-update-channel'")],
+    ['missing disposer', `${key}: (callback) => { ipcRenderer.on('${channel}', callback) }`],
+    ['old non-disposable return', `${key}: (callback) => ipcRenderer.on('${channel}', callback)`],
+    ['different listener removal', original.replace(`removeListener('${channel}', callback)`, `removeListener('${channel}', unrelatedListener)`) ],
+    ['all listeners removal', original.replace(`removeListener('${channel}', callback)`, `removeAllListeners('${channel}')`) ],
+    ['registration of another callback', original.replace(`on('${channel}', callback)`, `on('${channel}', unrelatedListener)`) ],
+    ['changed callback arity', original.replace('(callback) =>', '(callback, other) =>')],
+    ['eager removal', original.replace('return () => ipcRenderer.removeListener', 'return ipcRenderer.removeListener')],
+    ['unexpected IPC invocation', original.replace(`ipcRenderer.on('${channel}', callback)`, `ipcRenderer.invoke('unexpected-update-command'); ipcRenderer.on('${channel}', callback)`) ],
+  ] as const
+  it.each(mutations)(`${key} rejects %s without widening the canonical baseline`, (_label, mutated) => {
+    const source = replaceOnce(actualPreloadSource, original, mutated)
+    const result = preloadContract.analyzePreloadSemantics(source, JSON.parse(actualManifestText))
+    expect(result.ok).toBe(false)
+    expect(result.errors.some(error => error.includes(key))).toBe(true)
+    const harness = createCanonicalApi({ preloadSource: source })
+    const baseline = harness.api.buildPreloadBaseline()
+    expect(baseline.semanticValid).toBe(false)
+    expect(baseline.keys).toEqual([])
+    const assessment = harness.api.assessPreloadSecurity(baseline, result.expectedKeys)
+    expect(assessment.baselineValid).toBe(false)
+    expect(assessment.keySetMatches).toBe(false)
+    expect(assessment.noIpcWidening).toBe(false)
+    expectOnlyCanonicalReads(harness)
+  })
+}

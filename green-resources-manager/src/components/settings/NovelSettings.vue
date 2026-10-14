@@ -1,5 +1,5 @@
 <template>
-  <div class="novel-settings">
+  <fieldset class="novel-settings" :disabled="exitLocked">
     <section class="novel-settings__group" aria-labelledby="novel-settings-reading-title">
       <header class="novel-settings__heading">
         <span class="novel-settings__mark" aria-hidden="true"></span>
@@ -100,11 +100,12 @@
         测试设置
       </button>
     </div>
-  </div>
+  </fieldset>
 </template>
 
 <script lang="ts">
 import type { PropType } from 'vue'
+import { useMediaSettingsExit } from '../../composables/useMediaSettingsExit'
 import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import SettingToggle from './SettingToggle.vue'
@@ -131,6 +132,7 @@ export default {
     }
   },
   emits: ['update:settings'],
+  setup() { return useMediaSettingsExit() },
   data() {
     return {
       novelOpenModeOptions: [
@@ -149,42 +151,48 @@ export default {
   },
   methods: {
     updateSetting(key: string, value: any) {
+      if (!this.acceptsSettingsInput()) return
       this.$emit('update:settings', { key, value })
     },
     
-    async testNovelSettings() {
-      try {
-        console.log('=== 测试小说设置 ===')
-        console.log('当前设置:', {
-          novelDefaultOpenMode: this.settings.novelDefaultOpenMode,
-          novelFontSize: this.settings.novelFontSize,
-          novelLineHeight: this.settings.novelLineHeight,
-          novelFontFamily: this.settings.novelFontFamily,
-          novelBackgroundColor: this.settings.novelBackgroundColor,
-          novelTextColor: this.settings.novelTextColor,
-          novelWordsPerPage: this.settings.novelWordsPerPage,
-          novelShowProgress: this.settings.novelShowProgress
-        })
+    testNovelSettings() {
+      return this.runSettingsTest(async () => {
+        try {
+          console.log('=== 测试小说设置 ===')
+          console.log('当前设置:', {
+            novelDefaultOpenMode: this.settings.novelDefaultOpenMode,
+            novelFontSize: this.settings.novelFontSize,
+            novelLineHeight: this.settings.novelLineHeight,
+            novelFontFamily: this.settings.novelFontFamily,
+            novelBackgroundColor: this.settings.novelBackgroundColor,
+            novelTextColor: this.settings.novelTextColor,
+            novelWordsPerPage: this.settings.novelWordsPerPage,
+            novelShowProgress: this.settings.novelShowProgress
+          })
         
-        // 保存设置
-        const success = await (this.saveSettings
-          ? this.saveSettings()
-          : saveManager.saveSettings(this.settings))
-        if (success) {
-          console.log('设置保存成功')
+          // 保存设置
+          const success = await (this.saveSettings
+            ? this.saveSettings()
+            : saveManager.saveSettings(this.settings))
+          if (success) {
+            console.log('设置保存成功')
           
-          // 重新加载设置验证
-          const reloadedSettings = await saveManager.loadSettings()
-          console.log('重新加载的设置:', reloadedSettings)
+            // 重新加载设置验证
+            const reloadedSettings = await saveManager.loadSettings()
+            console.log('重新加载的设置:', reloadedSettings)
           
-          notify.success('测试完成', '设置已保存并验证，请查看控制台输出')
-        } else {
-          notify.error('设置保存失败', '设置保存失败！')
+            if (this.isSettingsOwnerAlive()) notify.success('测试完成', '设置已保存并验证，请查看控制台输出')
+          } else {
+            if (this.isSettingsOwnerAlive()) notify.error('设置保存失败', '设置保存失败！')
+            return false
+          }
+          return true
+        } catch (error: any) {
+          console.error('测试设置失败:', error)
+          if (this.isSettingsOwnerAlive()) alert('测试设置失败: ' + error.message)
+          return false
         }
-      } catch (error: any) {
-        console.error('测试设置失败:', error)
-        alert('测试设置失败: ' + error.message)
-      }
+      })
     }
   }
 }
@@ -192,6 +200,9 @@ export default {
 
 <style scoped>
 .novel-settings {
+  margin: 0;
+  padding: 0;
+  border: 0;
   display: grid;
   gap: 1rem;
   width: 100%;
