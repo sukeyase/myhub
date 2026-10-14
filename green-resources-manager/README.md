@@ -1,4 +1,4 @@
-# GreenResourcesManager 应用目录
+# 藏宝箱应用目录
 
 本目录是 Vue 3 / Electron 产品源码根。当前进度、已验证结果与发布阻断请阅读
 [发布验收状态](docs/release-status.md)。当前分支仍是开发版，不是已验收发行包。
@@ -7,6 +7,12 @@
 Linux 兼容范围见 [Linux 说明](docs/linux-compatibility.md)，测试前提见 [测试分层](docs/testing-layers.md)。
 
 应用内帮助页面的实现位于 [HelpView.vue](./src/pages/HelpView.vue)。
+
+## 开发前先查
+
+- [模块状态表](docs/development-status.md)：实现、测试、实机验收分别记录；未验收不等于未开发
+- [接口表](docs/interface-registry.md)：复用已有渲染端、IPC、服务与数据合同，避免并行重复实现
+- [记录维护约定](docs/development-records.md)：每批变更同步状态与接口证据
 
 ## 目录职责
 
