@@ -1,5 +1,5 @@
 <script>
-import { defineComponent, ref, provide, toRef, h, cloneVNode, Fragment, getCurrentInstance, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { defineComponent, ref, provide, toRef, h, cloneVNode, Fragment, getCurrentInstance, nextTick, onMounted, onUpdated, onBeforeUnmount } from 'vue'
 import AppIcon from '../../../components/common/AppIcon.vue'
 
 export default defineComponent({
@@ -10,6 +10,9 @@ export default defineComponent({
   setup(props, { slots, attrs, emit }) {
     const root = ref(null)
     const input = ref(null)
+    const popup = ref(null)
+    const placement = ref('down')
+    const popupMaxHeight = ref(240)
     const isOpen = ref(false)
     const activeIndex = ref(-1)
     const popupId = `fun-select-${getCurrentInstance().uid}-listbox`
@@ -17,9 +20,52 @@ export default defineComponent({
     let search = ''
     let searchTimer
     const close = () => { isOpen.value = false; search = ''; clearTimeout(searchTimer) }
+    const updatePlacement = () => {
+      if (!isOpen.value || !root.value || !popup.value) return
+      const anchor = root.value.getBoundingClientRect()
+      // Hidden/unlaid-out controls have no usable geometry yet.
+      if (!anchor.height) return
+      let top = 8
+      let bottom = window.innerHeight - 8
+      for (let ancestor = root.value.parentElement; ancestor; ancestor = ancestor.parentElement) {
+        const css = getComputedStyle(ancestor)
+        if (/(auto|scroll|hidden|clip)/.test(css.overflowY || css.overflow)) {
+          const bounds = ancestor.getBoundingClientRect()
+          const innerTop = bounds.top + ancestor.clientTop
+          top = Math.max(top, innerTop)
+          bottom = Math.min(bottom, innerTop + ancestor.clientHeight)
+        }
+      }
+      const above = Math.max(0, anchor.top - top - 6)
+      const below = Math.max(0, bottom - anchor.bottom - 6)
+      // The list's scrollHeight includes padding but excludes its two border pixels.
+      const desired = Math.min(240, popup.value.scrollHeight + 2)
+      const upwards = below < desired && above > below
+      const available = upwards ? above : below
+      // Do not expose an unusable sliver smaller than one option plus menu chrome.
+      if (anchor.bottom <= top || anchor.top >= bottom || available < Math.min(50, desired)) {
+        close()
+        return
+      }
+      placement.value = upwards ? 'up' : 'down'
+      popupMaxHeight.value = Math.min(240, available)
+    }
     const scrollActive = () => nextTick(() => {
-      root.value?.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' })
+      const menu = popup.value
+      const active = menu?.querySelector('.is-active')
+      if (!menu || !active) return
+      // scrollIntoView also scrolls modal/page ancestors and can displace the trigger.
+      const top = active.offsetTop
+      const bottom = top + active.offsetHeight
+      if (top < menu.scrollTop) menu.scrollTop = top
+      else if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight
     })
+    const reposition = (event) => {
+      if (!isOpen.value || event?.target === popup.value) return
+      updatePlacement()
+      scrollActive()
+    }
+    onUpdated(updatePlacement)
     const open = (last = false) => {
       isOpen.value = true
       const selected = options.findIndex(option => option.props.value === props.modelValue)
@@ -67,8 +113,18 @@ export default defineComponent({
       }
     }
     const outside = (event) => { if (!root.value?.contains(event.target)) close() }
-    onMounted(() => document.addEventListener('click', outside))
-    onBeforeUnmount(() => { document.removeEventListener('click', outside); clearTimeout(searchTimer) })
+    onMounted(() => {
+      document.addEventListener('click', outside)
+      window.addEventListener('resize', reposition)
+      // Capture non-bubbling scroll events from any clipping ancestor.
+      window.addEventListener('scroll', reposition, true)
+    })
+    onBeforeUnmount(() => {
+      document.removeEventListener('click', outside)
+      window.removeEventListener('resize', reposition)
+      window.removeEventListener('scroll', reposition, true)
+      clearTimeout(searchTimer)
+    })
     const flatten = (nodes) => nodes.flatMap(node => node.type === Fragment ? flatten(node.children || []) : node.props && 'value' in node.props ? [node] : [])
     return () => {
       // Resolve during render: slot-only label/option changes must update even when modelValue is unchanged.
@@ -88,7 +144,10 @@ export default defineComponent({
             'aria-activedescendant': isOpen.value ? active : undefined, onKeydown }),
           h('span', { class: 'select-chevron', 'aria-hidden': 'true' }, [h(AppIcon, { name: 'chevron-down', decorative: true, size: 16 })]),
         ]),
-        isOpen.value ? h('ul', { id: popupId, class: 'select-dropdown', role: 'listbox', 'aria-label': attrs['aria-label'] || props.placeholder || '选项' },
+        isOpen.value ? h('ul', { ref: popup, id: popupId, class: 'select-dropdown',
+          'data-placement': placement.value, style: { maxHeight: `${popupMaxHeight.value}px`,
+            top: placement.value === 'up' ? 'auto' : 'calc(100% + 6px)',
+            bottom: placement.value === 'up' ? 'calc(100% + 6px)' : 'auto' }, role: 'listbox', 'aria-label': attrs['aria-label'] || props.placeholder || '选项' },
           options.map((option, index) => cloneVNode(option, { optionId: `${popupId}-${index}`, active: index === activeIndex.value,
             onMouseenter: () => { activeIndex.value = index } }))) : null,
       ])

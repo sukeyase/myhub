@@ -43,6 +43,7 @@
         </div>
         <!-- Tag 选择面板：支持多个 FormField_Tags，每个区块对应一个字段 -->
         <TagSelectionPanel
+          class="resource-tag-panel"
           :visible="visible"
           :tag-fields="tagFieldsForPanel"
           :available-tags="availableTags"
@@ -1489,15 +1490,23 @@ export default {
   align-items: flex-start;
   gap: 20px;
   position: relative;
+  width: min(820px, calc(100vw - 32px));
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(220px, 3fr);
 }
 
 .modal-content {
   background: var(--bg-secondary);
   border-radius: 12px;
-  width: 500px;
-  max-width: 90vw;
-  max-height: 90vh;
-  overflow-y: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: 0 20px 40px var(--shadow-medium);
   transition: background-color 0.3s ease;
   flex-shrink: 0;
@@ -1519,6 +1528,20 @@ export default {
 
 .modal-body {
   padding: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.modal-header, .modal-footer { flex-shrink: 0; }
+.modal-wrapper > .resource-tag-panel {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  overscroll-behavior: contain;
 }
 
 .form-field-wrapper {
@@ -1718,24 +1741,24 @@ export default {
 }
 
 .btn-confirm {
-  background: var(--accent-color);
+  background: var(--color-primary);
   color: white;
-  border: none;
+  border: 1px solid transparent;
   padding: 10px 20px;
-  border-radius: 6px;
+  border-radius: var(--radius-md, 6px);
   cursor: pointer;
   font-weight: 600;
-  transition: background 0.3s ease;
+  transition: background 0.2s ease;
 }
-
-.btn-confirm:hover:not(:disabled) {
-  background: var(--accent-hover);
+.btn-confirm:hover:not(:disabled) { background: var(--color-primary-hover); }
+.btn-confirm:active:not(:disabled) { background: var(--color-primary-active); }
+.btn-confirm:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-confirm, .btn-cancel, .btn-close { min-height: 44px; min-width: 44px; }
+.btn-confirm:focus-visible, .btn-cancel:focus-visible, .btn-close:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
-
-.btn-confirm:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+.modal-footer { background: var(--bg-card); flex-wrap: wrap; }
 
 .engine-auto-detect {
   margin-bottom: 1rem;
@@ -1812,22 +1835,25 @@ export default {
   font-size: 0.9rem;
 }
 
-/* 响应式设计 */
-@media (max-width: 768px) {
+/* A zoomed 800px native window can have a much narrower CSS viewport. */
+@media (max-width: 720px), (max-height: 480px) {
   .modal-wrapper {
-    flex-direction: column;
-    width: 95vw;
-    max-width: 95vw;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    width: min(820px, calc(100vw - 24px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px;
+    box-sizing: border-box;
   }
-
-  .modal-content {
-    width: 100%;
-    margin: 20px;
-  }
-
-  .tag-panel {
-    width: 100%;
-    margin: 0 20px 20px 20px;
-  }
+  .modal-content, .modal-wrapper > .resource-tag-panel { max-height: none; margin: 0; }
+  .modal-body { overflow: visible; }
+}
+@media (max-width: 720px) {
+  .modal-wrapper { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .modal-header, .modal-body, .modal-footer { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-content, .btn-confirm, .btn-cancel, .btn-close { transition: none; animation: none; }
 }
 </style>

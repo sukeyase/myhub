@@ -1,10 +1,39 @@
 # 藏宝箱：设计与功能优化清单
 
-检查日期：2026-10-15（UTC+08:00）；本清单截至05:24（2026-10-14 21:24 UTC）
+检查日期：2026-10-15（UTC+08:00）；本清单截至06:18（2026-10-14 22:18 UTC）
 
 本轮结合 Apple 设计参考、frontend-design、interface-design、review-animations、animation-performance，检查当前源码、资产清单及 Linux 实机画面。五项技能只在本项目本地安装；远端技能上传于95/187取消，未创建技能tree/ref，不宣称远端安装完成。
 
-## 最新状态快照（2026-10-14 21:24 UTC）
+## 最新状态快照（2026-10-14 22:18 UTC）
+
+- 最近已发布开发基线为`705d93b7943f09dc6e692676faf1876218ea74e2`，树`d05c8884687cf074a6ecf1b7fa937c6a7765c9f6`。本轮modal/select冻结清单`../../../evidence/modal-select-final/snapshot-manifest.json`包含8条源码/测试路径；加本次3份状态文档共11条待发布路径。尚未宣称本轮提交、主分支合并或正式发行
+- 本轮沿现有资源编辑弹窗修正视口边界、底部动作和标签区，沿共享`FunSelectSlot`修正裁切祖先内上下放置、可用高度及菜单内部键盘滚动。modal定向普通129项/shuffle129项、select定向普通48项/shuffle48项通过；各批范围不相加为全量。全局TypeScript退出0，新鲜Vite构建退出0，入口`main-mQMw4_Vp.js`；2,763份新鲜同步运行时文件匹配
+- **最新实际portable聚合仍非全绿**：716文件（715通过/1失败），10,712测试（10,685通过/1失败/26跳过），退出1，823.87秒；运行前后源码清单完全一致。唯一失败是`recommendation-performance.spec.ts`的PERF-03，100k真实核心查询8012.672341ms超过原6000ms预算，不是modal/select UI用例失败。证据`../../../evidence/modal-select-aggregate-retry/verification-summary.json`及同目录`portable.json`、`portable.log`、`portable.exit`、`before.manifest`、`after.manifest`
+- 先前隔离性能17项通过，50k为2834.9ms、100k为5842.4ms；聚合后单次PERF-03诊断退出0，1通过/16项因筛选有意跳过，查询5637.8ms。这些局部通过均不覆盖上述聚合失败，不证明性能稳定或因果提速。诊断availability3044.9ms，SQL934.6ms/18次（games434.6ms、tags499.7ms），decode408.9ms、tagBatch951.3ms、preAvailability138.3ms、postAvailability30.0ms、scoreAndGroup419.2ms、finalRank182.4ms；分阶段计时可能嵌套，不相加。报告`../../../evidence/modal-select-aggregate-retry/performance-diagnostic.log`只用于下一步有界定位，原预算不放宽
+- 本轮Linux原生报告`../../../evidence/modal-select-final/native/native-report.md`及9张图片：A主题800×600靠底触发器向上打开，完整可滚动菜单在滚动区内；End只滚菜单而不移动外层表单，Home+Enter选择Unity，触发器移到顶部后向下打开并保留值；第一次Escape只关菜单且保留值，第二次取消未保存弹窗，游戏列表仍空。D主题800×600上下限、双列与页脚有界；B/D主题1170×810浏览/自定义封面次要动作可读、不可用动作禁用。未添加资源或运行exe
+- 较早六路径modal修正的`../../../evidence/modal-action-next/native/native-report.md`另有A主题800×814边缘及放大后单列、标签/页脚可达证据；未测具体缩放比例，不能称200%认证。该早期画面不代替最终select原生证据；当前有界通过也不是全部资源类型、语言、状态、读屏或平台矩阵完成
+- 原生退出保留异常：旧`main-B7hnbk1r.js`交互PID3526在清理期间/之后报告SIGSEGV，原因仍未定位。当前交互PID3622的同终端退出码为0；独立新配置baseline PID3723及modal PID3823均退出0，持久退出状态/日志见`../../../evidence/native-shutdown-diagnostics-20261015/report.md`。后续未复现不等于修复旧崩溃，也不证明select变更与崩溃存在因果。DBus及Ctrl+F12注册警告保留，不据此推断快捷键被谁占用
+- 早期`modal-action-next`聚合为发现原生问题后有意停止、退出130；`modal-select-final`聚合丢失会话，没有可用最终聚合计数。两次不完整记录保留，不写通过；只有上述独立`modal-select-aggregate-retry`是本轮完成的聚合终态。21:23的713文件全通过仅属上一基线，不继承到本轮
+- portable仍有明确选择边界：6个历史缺失材料组及5个整文件Windows组NOT RUN，混合套件26项跳过保留；不是无排除完整套件。22:07 UTC最近环境复查Windows仍离线，Windows真实原生NOT RUN；AppImage实际FUSE挂载、原创提示音真实听觉/端到端音频验收仍NOT VERIFIED
+- 已有tar.gz与提取AppRun证据仅覆盖上一705d93b基线包；本轮8路径补丁没有新包，不能继承旧包smoke/ASAR验收。恢复执行、私有自动更新/公开feed继续禁用，技能上传仍暂停；已批准A/B/D素材、具名引擎标记、静音语义与既有数据/退出owner保持。五项后续设计审计均为待实现，不混入本批完成项
+
+本次文档维护只修改这3份既有状态文档，未运行测试/构建、操作GUI、上传或提交。以上计数与原生结果来自冻结证据及主任务回报。以下历史收据原样保留（标题注明历史）；其中“当前/最新/待验”只描述当时版本，当前状态以上述快照为准。
+
+## 下一批设计路线图（五项均待实现）
+
+只读审计`../../../evidence/remaining-design-audit-20261015.md`确认以下源码缺口；本轮没有实施或原生验收这些修正。它们不重新打开已完成的分类中心/共享分类图形迁移，也不重复本轮modal/select owner工作。
+
+1. `RecommendationSection.vue`图库容器及loading/empty/error/确认态仍有硬编码配色：仅迁移既有语义令牌，保留几何、网格和事件；补A/B/D及暗色状态原生样本
+2. 推荐“清除反馈”确认缺少完整键盘模态语义：沿既有focus/isolation工具补角色、名称、初始焦点、Tab/Shift+Tab、Escape和恢复/卸载清理，验证实际背景隔离；取消绝不清除、确认仅发一次，不全局重构所有对话框
+3. `RecommendationCard.vue`封面回退仍使用独立图形：映射已有可信类别图标及未知回退，保留资源payload、自定义标签和批准资产；补缺封面/失败封面与真实尺度样本
+4. 推荐本地封面URL直接拼接未编码路径：以窄范围纯工具处理明确的POSIX/盘符/UNC形状及#/%/空格/非ASCII，避免双重编码，POSIX问号另测；保留已有URL/回退，不修改用户文件。现有缓存/IPC helper不是已认证通用替代，Windows字符串测试不算Windows原生加载通过
+5. 活动`DetailPanel.vue`收藏/关闭/错误/评价等内建控件仍硬编码简中：沿既有四语言locale归属补可见及可访问名称，保留用户内容与自定义动作标签；补窄栏/长文案原生检查，不重做已修布局
+
+执行顺序为本轮冻结后分别做令牌、确认键盘、回退图形、URL编码、详情本地化；每项分别记录实现、定向测试、Linux原生、Windows及包/发布状态。紧凑图库密度、长chip裁切及广泛图标光学校准仍需具体画面证据，不作为已确认缺陷或已实现工作。
+
+接口责任见[modal/select归属](development-status.md#当前modalselect接口归属与后续边界2218-utc)。
+
+## 历史共享控件与提示音快照（2026-10-14 21:24 UTC）
 
 - 最近已发布开发提交`2c561b72e5faad1cd45c0cfe0c017c16a9eb1162`，树`3ccc4ddef9551a32fe132e28bf0fe6bf04b44d00`。本轮清单`../../../evidence/interface-cues-select-next/owned-paths.json`为29条已有归属路径，加3份状态文档共32条（含4项删除）；尚未发布或正式发行
 - 共享select改为44px主题化控件，保留键盘、ARIA、Escape及真实值语义，聚焦普通117项与shuffle117项通过。原创源码生成界面提示音并退役3个旧MP3，聚焦42项通过；中性引擎fallback后旧default.png源/包payload退役，聚焦11项通过。各批不是全量成绩，不相加

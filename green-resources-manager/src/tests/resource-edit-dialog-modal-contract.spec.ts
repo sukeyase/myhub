@@ -93,7 +93,7 @@ function requiredDialogNode(selector: string): HTMLElement {
   return node
 }
 
-function mountDialog(visible = true, realForm = false): DialogHarness {
+function mountDialog(visible = true, realForm = false, realTags = false): DialogHarness {
   const applicationContent = document.createElement('div')
   applicationContent.className = 'application-content resource-edit-dialog-test-host'
   document.body.append(applicationContent)
@@ -116,7 +116,7 @@ function mountDialog(visible = true, realForm = false): DialogHarness {
       stubs: {
         AppIcon: true,
         ResourceMetadataForm: realForm ? false : { template: '<div data-testid="resource-metadata-form-stub" />' },
-        TagSelectionPanel: { template: '<aside data-testid="tag-selection-panel-stub" />' },
+        TagSelectionPanel: realTags ? false : { template: '<aside data-testid="tag-selection-panel-stub" />' },
       },
     },
   })
@@ -192,6 +192,29 @@ afterEach(() => {
 })
 
 describe('ResourcesEditDialog 上层浮层与受控取消契约', () => {
+  it('real form/tag siblings retain empty fields, selected custom tags, and cancel without writes', async () => {
+    const harness = mountDialog(true, true, true)
+    await harness.wrapper.setProps({ availableTags: ['Global tag'], availableTagsByField: { developers: [], tags: ['Legacy custom label'] } })
+    await flushPromises()
+    const tagPanel = requiredDialogNode('.resource-tag-panel')
+    expect(tagPanel.parentElement).toBe(requiredDialogNode('.modal-wrapper'))
+    expect(requiredDialogNode('.modal-content').nextElementSibling).toBe(tagPanel)
+    const sections = tagPanel.querySelectorAll('.tag-list-section')
+    expect(sections[0].querySelectorAll('button')).toHaveLength(0)
+    expect(sections[0].textContent).toContain('暂无可用标签')
+    const customTag = Array.from(tagPanel.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent?.includes('Legacy custom label'))!
+    expect(customTag).toBeDefined()
+    customTag.click(); await nextTick(); await flushPromises()
+    expect((harness.wrapper.vm as any).formData.tags).toEqual(['Legacy custom label'])
+    expect((harness.wrapper.vm as any).formData.developers).toEqual([])
+    expect(customTag.getAttribute('aria-pressed')).toBe('true')
+    await dispatchMouse('.resource-tag-panel', 'mousedown')
+    expectNoClose(harness)
+    await dispatchMouse('.btn-cancel', 'click')
+    expectCloseCount(harness, 1)
+    expectNoConfirmationOrPersistence(harness)
+  })
+
   it('real engine dropdown consumes first Escape; second closes dialog without persistence', async () => {
     const harness = mountDialog(true, true)
     await flushPromises()

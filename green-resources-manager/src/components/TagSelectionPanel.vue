@@ -15,6 +15,7 @@
           v-model="searchQuery"
           :placeholder="searchPlaceholder || '搜索标签...'"
           class="tag-search-input"
+          :aria-label="searchPlaceholder || '搜索标签'"
         />
       </div>
 
@@ -34,7 +35,9 @@
               v-for="tagItem in getFilteredAvailableTagsForField(field)"
               :key="field.key + '-' + getTagName(tagItem)"
               class="tag-item-btn"
+              type="button"
               :class="{ 'tag-item-selected': isTagSelectedInField(tagItem, field.currentTags) }"
+              :aria-pressed="isTagSelectedInField(tagItem, field.currentTags)"
               @click="handleTagClickForField(tagItem, field.key)"
             >
               <span class="tag-name">{{ getTagName(tagItem) }}</span>
@@ -43,7 +46,7 @@
             </button>
           </div>
           <div v-else class="tag-empty-state tag-empty-inline">
-            <p>{{ emptyMessage || '暂无可用标签' }}</p>
+            <p>{{ searchQuery.trim() ? '没有匹配的标签' : (emptyMessage || '暂无可用标签') }}</p>
           </div>
         </div>
       </template>
@@ -60,7 +63,9 @@
               v-for="tagItem in filteredAvailableTags"
               :key="getTagName(tagItem)"
               class="tag-item-btn"
+              type="button"
               :class="{ 'tag-item-selected': isTagSelected(tagItem) }"
+              :aria-pressed="isTagSelected(tagItem)"
               @click="handleTagClick(tagItem)"
             >
               <span class="tag-name">{{ getTagName(tagItem) }}</span>
@@ -71,13 +76,8 @@
         </div>
 
         <div v-else class="tag-empty-state">
-          <p>{{ emptyMessage || '暂无可用标签' }}</p>
-          <p v-if="availableTags && availableTags.length === 0" class="debug-info" style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 8px;">
-            调试：availableTags 为空数组
-          </p>
-          <p v-else-if="!availableTags" class="debug-info" style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 8px;">
-            调试：availableTags 未定义
-          </p>
+          <p>{{ searchQuery.trim() ? '没有匹配的标签' : (emptyMessage || '暂无可用标签') }}</p>
+
         </div>
       </template>
     </div>
@@ -124,7 +124,7 @@ export default {
     },
     emptyMessage: {
       type: String,
-      default: '暂无可用标签'
+      default: '暂无可用标签，可在表单中输入新标签'
     }
   },
   emits: ['select-tag'],
@@ -257,6 +257,9 @@ export default {
 
 .tag-search-input {
   width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
   padding: 8px 12px;
   border: 1px solid var(--border-color);
   border-radius: 6px;
@@ -267,9 +270,9 @@ export default {
 }
 
 .tag-search-input:focus {
-  outline: none;
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 2px rgba(var(--accent-color-rgb, 59, 130, 246), 0.1);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-color: var(--color-primary);
 }
 
 .tag-list-section {
@@ -306,6 +309,9 @@ export default {
 }
 
 .tag-item-btn {
+  min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -321,22 +327,23 @@ export default {
 
 .tag-name {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tag-item-btn:hover {
   background: var(--bg-secondary);
-  border-color: var(--accent-color);
-  transform: translateY(-1px);
+  border-color: var(--color-primary);
 }
 
 .tag-item-selected {
-  background: var(--accent-color);
-  color: white;
-  border-color: var(--accent-color);
+  background: var(--color-primary-soft);
+  color: var(--text-primary);
+  border-color: var(--color-primary);
 }
 
 .tag-item-selected:hover {
-  background: var(--accent-hover);
+  background: var(--color-primary-soft);
 }
 
 .tag-count {
@@ -349,8 +356,8 @@ export default {
 }
 
 .tag-item-selected .tag-count {
-  background: rgba(255, 255, 255, 0.2);
-  color: white;
+  background: var(--bg-card);
+  color: var(--text-primary);
 }
 
 .tag-check {
@@ -385,6 +392,10 @@ export default {
     max-width: 100%;
     margin: 0;
   }
+}
+.tag-item-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .tag-selection-panel, .tag-search-input, .tag-item-btn, .tag-panel-header h4 { animation: none; transition: none; }
 }
 </style>
 
