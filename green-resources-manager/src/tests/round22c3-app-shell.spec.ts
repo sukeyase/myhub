@@ -87,7 +87,7 @@ interface OwnedPageOrderEntry {
 }
 
 const OWNED_PAGE_SEEDS: readonly OwnedLoaderPageSeed[] = [
-  { fileName: 'singleImagePage.json', order: 1, id: 'single-image', name: '单图喵', icon: 'icon:single-image', description: '可以管理单一图片文件喵~~~', settingsKey: 'singleImage', defaultPageSize: 20, resourceTypes: ['SingleImage'], minWidth: 150, maxWidth: 500 },
+  { fileName: 'singleImagePage.json', order: 1, id: 'single-image', name: '单图', icon: 'icon:single-image', description: '可以管理单一图片文件', settingsKey: 'singleImage', defaultPageSize: 20, resourceTypes: ['SingleImage'], minWidth: 150, maxWidth: 500 },
   { fileName: 'websitePage.json', order: 2, id: 'websites', name: '网站', icon: 'icon:website', description: '可以管理网站，需要手动传入网址，也可以拖拽收藏夹进来', settingsKey: 'website', defaultPageSize: 20, resourceTypes: ['Website'], minWidth: 150, maxWidth: 400 },
   { fileName: 'imagePage.json', order: 3, id: 'images', name: '漫画', icon: 'icon:manga', description: '可以管理图片文件夹，暂不支持单一图片的管理', settingsKey: 'image', defaultPageSize: 8, resourceTypes: ['Image', 'Manga'], minWidth: 150, maxWidth: 400 },
   { fileName: 'softwarePage.json', order: 4, id: 'software', name: '软件', icon: 'icon:software', description: '可以管理软件、应用等exe文件', settingsKey: 'software', defaultPageSize: 2, resourceTypes: ['Software'], minWidth: 80, maxWidth: 400 },

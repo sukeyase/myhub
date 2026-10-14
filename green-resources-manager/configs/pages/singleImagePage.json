@@ -1,8 +1,8 @@
 {
   "id": "single-image",
-  "name": "单图喵",
+  "name": "单图",
   "icon": "icon:single-image",
-  "description": "可以管理单一图片文件喵~~~",
+  "description": "可以管理单一图片文件",
   "settingsKey": "singleImage",
   "defaultPageSize": 20,
   "resourceTypes": [
