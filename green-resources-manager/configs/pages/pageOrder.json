@@ -12,7 +12,7 @@
     "isHidden": false
   },
   {
-    "fileName": "imagePage.json",
+    "fileName": "ImagePage.json",
     "order": 3,
     "isDefault": true,
     "isHidden": false
@@ -24,7 +24,7 @@
     "isHidden": false
   },
   {
-    "fileName": "gamePage.json",
+    "fileName": "GamePage.json",
     "order": 5,
     "isDefault": true,
     "isHidden": false

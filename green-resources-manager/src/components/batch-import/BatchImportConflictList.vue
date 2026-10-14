@@ -37,7 +37,7 @@
         @change="emit('toggle-all')"
         class="batch-import__checkbox"
       />
-      <span class="batch-import__select-all-text">{{ t('selectAll') }}</span>
+      <span class="batch-import__select-all-text">{{ t('common.selectAll') }}</span>
     </label>
     <span v-if="isIndeterminate" class="batch-import__partial">({{ selectedCount }}/{{ candidates.length }})</span>
   </div>

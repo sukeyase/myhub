@@ -15,7 +15,7 @@
       <p class="batch-import-scan__error-message">{{ scanError }}</p>
       <div class="batch-import-scan__error-actions">
         <fun-button class="batch-import-scan__retry-btn" :disabled="retrying" @click="emit('retry')">
-          {{ t('common.retry') }}
+          {{ t('common.workspace.retry') }}
         </fun-button>
         <fun-button class="batch-import-scan__close-btn" :disabled="retrying" @click="emit('close')">
           {{ t('common.cancel') }}
@@ -24,9 +24,9 @@
     </div>
 
     <!-- 扫描中：不确定进度，不伪造百分比 -->
-    <div v-else class="batch-import-scan__progress" role="status" :aria-label="t('mediaGroups.scanning')">
+    <div v-else class="batch-import-scan__progress" role="status" :aria-label="t('common.mediaGroups.scanning')">
       <div class="batch-import-scan__spinner" aria-hidden="true"></div>
-      <p class="batch-import-scan__progress-text">{{ t('mediaGroups.scanning') }}</p>
+      <p class="batch-import-scan__progress-text">{{ t('common.mediaGroups.scanning') }}</p>
       <p class="batch-import-scan__progress-count">
         {{ t('common.batchImport.foundCount', { count: foundCount }) }}
       </p>

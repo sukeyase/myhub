@@ -32,7 +32,7 @@
 
     <!-- T2 分组结果 -->
     <div v-if="groupCommit" class="batch-import-result__group" role="region" :aria-label="t('common.batchImport.t2GroupCreated', { count: t2Groups })">
-      <p class="batch-import-result__group-title">{{ t('mediaGroups.recognizeAndGroup') }}</p>
+      <p class="batch-import-result__group-title">{{ t('common.mediaGroups.recognizeAndGroup') }}</p>
       <div v-if="groupCommit.ok" class="batch-import-result__group-counts">
         <div class="batch-import-result__group-item">
           <span class="batch-import-result__group-num">{{ t2Groups }}</span>

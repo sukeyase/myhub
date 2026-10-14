@@ -55,7 +55,7 @@
     </div>
 
     <div class="batch-import-confirm__section">
-      <p class="batch-import-confirm__section-title">{{ t('mediaGroups.recognizeAndGroup') }}</p>
+      <p class="batch-import-confirm__section-title">{{ t('common.mediaGroups.recognizeAndGroup') }}</p>
       <p class="batch-import-confirm__value">
         {{ t('common.batchImport.groupConfirmSummary', { groups: groupCount, members: memberCount }) }}
       </p>

@@ -3,7 +3,7 @@
     <!-- 识别并分组开关 -->
     <label class="batch-import__group-label batch-import-grouping__toggle">
       <input type="checkbox" :checked="enabled" @change="onToggle()" :disabled="disabled || !hasDraft" />
-      <span>{{ t('mediaGroups.recognizeAndGroup') }}</span>
+      <span>{{ t('common.mediaGroups.recognizeAndGroup') }}</span>
     </label>
 
     <!-- 分组扫描错误（真实，来自协调器 groupDraft 扫描；含容量满提示，不冒充空态/不支持/扫描失败） -->
@@ -14,7 +14,7 @@
     <template v-else-if="enabled">
       <!-- 真实空态：无候选媒体组 -->
       <div v-if="groups.length === 0" class="batch-import-grouping__empty">
-        {{ t('mediaGroups.noCandidates') }}
+        {{ t('common.mediaGroups.noCandidates') }}
       </div>
 
       <!-- 候选组（来自 coordinator.groupDraft.groups） -->
