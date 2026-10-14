@@ -971,6 +971,34 @@ afterEach(async () => {
 // ============================================================================
 // 1. 主窗口挂载：6 个 window 事件 + onSafetyKeyTriggered 各注册一次（稳定引用）
 // ============================================================================
+describe('应用缩放提示遵循 Electron 的 1.2 ^ level 比例', () => {
+  ownedFixtureIt('显示实际百分比，连续缩放和恢复实际大小后更新提示', async () => {
+    const { w, api } = await mountApp()
+    expect(w.find('.app-zoom-hint').exists()).toBe(false)
+    expect(api.onAppZoomChanged).toHaveBeenCalledTimes(1)
+    const onZoomChanged = vi.mocked(api.onAppZoomChanged).mock.calls[0]?.[0]
+    if (!onZoomChanged) throw new Error('App zoom listener was not registered')
+
+    // Electron documents scale = 1.2 ^ level, not 2 ^ level.
+    // Include menu-sized fractional steps, twelve increments, zoom out, and reset.
+    const cases = [
+      { zoomLevel: 0, percent: 100 },
+      { zoomLevel: 0.1, percent: 102 },
+      { zoomLevel: 1, percent: 120 },
+      { zoomLevel: 1.2, percent: 124 },
+      { zoomLevel: 1.2000000000000002, percent: 124 },
+      { zoomLevel: -0.1, percent: 98 },
+      { zoomLevel: -1, percent: 83 },
+      { zoomLevel: 0, percent: 100 },
+    ]
+    for (const { zoomLevel, percent } of cases) {
+      onZoomChanged({ zoomLevel })
+      await w.vm.$nextTick()
+      expect(w.get('.app-zoom-hint').text()).toBe(`缩放至 ${percent}%`)
+    }
+  })
+})
+
 describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 + 静态）', () => {
   ownedFixtureIt('mount 后 6 个 window 事件各 addEventListener 恰一次，且监听器 === vm 稳定字段引用', async () => {
     const addSpy = ownSpyOn(vi.spyOn(window, 'addEventListener'), 'window.addEventListener')

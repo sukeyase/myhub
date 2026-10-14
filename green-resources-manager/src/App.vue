@@ -1851,7 +1851,7 @@ export default {
     if (window.electronAPI && typeof window.electronAPI.onAppZoomChanged === 'function') {
       this.removeAppZoomChanged = window.electronAPI.onAppZoomChanged((data) => {
         const zoomLevel = data && typeof data.zoomLevel === 'number' ? data.zoomLevel : 0
-        const percent = Math.round(Math.pow(2, zoomLevel) * 100)
+        const percent = Math.round(Math.pow(1.2, zoomLevel) * 100)
         this.appZoomHintPercent = percent
         this.appZoomHintVisible = true
         if (this.appZoomHintTimer) clearTimeout(this.appZoomHintTimer)
