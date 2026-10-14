@@ -1,3 +1,4 @@
+import { createArchiveEntryUrl } from '../utils/archiveUrl'
 /**
  * PLAN-030 — 漫画查看器会话状态唯一所有者（useComicViewerSession）。
  *
@@ -305,8 +306,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
         const resp = await electronApi.listImageFilesInArchive(filePath)
         if (!isCurrentRequest(gen)) return { ok: false, pageCount: 0, code: 'STALE' }
         if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-          const base = 'archive:///' + filePath.replace(/\\/g, '/')
-          pages.value = resp.files.map((entry: string) => base + '#' + encodeURIComponent(entry))
+          pages.value = resp.files.map((entry: string) => createArchiveEntryUrl(filePath, entry))
           return { ok: true, pageCount: pages.value.length, lease }
         }
         if (resp.success) {

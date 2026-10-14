@@ -120,6 +120,7 @@ function mountComicViewer(props: Record<string, any> = {}) {
     props: { visible: true, pages: [], initialPageIndex: 0, ...props },
     global: {
       stubs: {
+        teleport: true, // These tests inspect image fallback behavior inside the mounted wrapper.
         'fun-modal': true,
         'fun-loading': true,
         'fun-button': { template: '<button type="button"><slot /></button>' },

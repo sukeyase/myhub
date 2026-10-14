@@ -1,11 +1,12 @@
 <template>
+  <Teleport to="body">
   <!-- 漫画阅读器 -->
   <div v-if="visible" class="comic-viewer-overlay" @click="closeViewer">
     <div class="comic-viewer-content" @click.stop>
       <!-- 阅读器头部 -->
       <div class="comic-viewer-header">
         <div class="comic-info">
-          <h3 class="comic-title">{{ album?.name || '漫画阅读器' }}</h3>
+          <h3 class="comic-title" :title="albumTitle">{{ albumTitle }}</h3>
           <span class="page-info">{{ currentPageIndex + 1 }} / {{ pages.length }}</span>
         </div>
         <div class="comic-controls">
@@ -104,7 +105,7 @@
       <!-- 图片文件名显示 -->
       <div class="image-filename" v-if="currentPageImage && pages[currentPageIndex]">
         {{ getImageFileName(pages[currentPageIndex]) }}
-        <span class="file-size">({{ currentFileSize > 0 ? formatFileSize(currentFileSize) : '获取中...' }})</span>
+        <span v-if="currentFileSize > 0" class="file-size">({{ formatFileSize(currentFileSize) }})</span>
       </div>
       
       <!-- 阅读器底部导航 -->
@@ -146,10 +147,12 @@
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script>
 import AppIcon from './common/AppIcon.vue'
+import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
@@ -178,6 +181,11 @@ export default {
     }
   },
   emits: ['close', 'page-change', 'view-count-update'],
+  computed: {
+    albumTitle() {
+      return BaseResources.extractPrimitiveValue(this.album?.name) || '漫画阅读器'
+    }
+  },
   data() {
     return {
       currentPageIndex: 0,
@@ -910,9 +918,14 @@ export default {
   display: flex;
   align-items: center;
   gap: 20px;
+  min-width: 0;
+  flex: 1;
 }
 
 .comic-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-primary);
   font-size: 1.2rem;
   font-weight: 600;
@@ -921,6 +934,8 @@ export default {
 }
 
 .page-info {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--text-secondary);
   font-size: 0.9rem;
   background: var(--bg-secondary);

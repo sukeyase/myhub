@@ -9,7 +9,8 @@ The AppImage builds, but this cloud host lacks libfuse.so.2. Its extracted AppRu
 entry also terminated with a segmentation fault; directly launching the same
 extracted Electron binary succeeded. The packaging wrapper/environment therefore
 remains a separate compatibility issue, not a successful AppImage launch claim.
-A tar.gz distribution is also generated without the FUSE mounting requirement.
+A tar.gz distribution was extracted, started with an isolated SQLite library and
+quit normally with exit code 0; it does not require FUSE mounting.
 
 The cloud virtual display requires the existing GRM_DISABLE_GPU=1 test setting.
 User hardware acceleration defaults and Electron security switches are unchanged.
@@ -30,6 +31,14 @@ electron-builder 24's default --no-sandbox argument.
   spaces, # and ?.
 - `npm run electron-build:linux` selects AppImage and tar.gz targets.
   `electron-build` remains the Windows packaging entry. Dependencies are unchanged.
+
+- Unbound local absolute POSIX resource paths now pass the common opening guard.
+  Existing Windows bindings never fall back to a POSIX original path; creation and
+  rebinding remain Windows-only. Missing local resources keep the ordinary missing
+  resource result.
+- CBZ entry URLs encode archive and entry names separately and preserve POSIX roots,
+  Windows drives and UNC path spelling. The custom archive scheme is registered
+  rather than trying to intercept an unregistered protocol.
 
 ## Validation
 

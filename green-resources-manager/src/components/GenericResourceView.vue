@@ -692,6 +692,7 @@
 </template>
 
 <script lang="ts">
+import { createArchiveEntryUrl } from '../utils/archiveUrl'
 import { defineComponent, ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, toRefs, getCurrentInstance, nextTick, toRaw } from 'vue'
 import BaseView from './BaseView.vue'
 import MediaCard from './MediaCard.vue'
@@ -1877,7 +1878,7 @@ export default defineComponent({
                       return fileName.includes('cover') || fileName.includes('front') || fileName.includes('thumb')
                     })
                     const targetImage = coverImage || resp.files[0]
-                    const coverPath = `archive://${encodeURIComponent(filePath)}!/${targetImage}`
+                    const coverPath = createArchiveEntryUrl(filePath, targetImage)
                     resourceData.coverPath = coverPath
                   }
                 } else if (window.electronAPI.listImageFiles) {

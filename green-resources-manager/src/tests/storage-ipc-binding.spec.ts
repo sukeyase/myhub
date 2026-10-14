@@ -182,6 +182,21 @@ describe('storage-binding IPC handlers', () => {
     expect(invokeMap.has('resolve-resource-path')).toBe(true)
   })
 
+  it('non-Windows resolution accepts local paths but does not create or bypass Windows bindings', async () => {
+    const handlerMod = require('../../electron/ipc/storage-binding-handlers')
+    handlerMod.registerIpcHandlers({ handle: (channel: string, handler: IpcHandler) => invokeMap.set(channel, handler) }, {
+      isWin: () => false,
+    })
+    // This suite supplies a filesystem stat fixture for resource paths.
+    expect(await call('resolve-resource-path', null, '/library/book.cbz', false)).toMatchObject({
+      success: true, status: 'AVAILABLE', resolvedPath: '/library/book.cbz',
+    })
+    expect(await call('resolve-resource-path', { stableId: 'windows-volume' }, '/library/book.cbz', false)).toMatchObject({
+      success: false, error: { code: 'UNSUPPORTED' },
+    })
+    expect(await call('create-storage-binding', '/library/book.cbz')).toMatchObject({ success: false, error: { code: 'UNSUPPORTED' } })
+  })
+
   it('registers rebind-storage handler', () => {
     expect(invokeMap.has('rebind-storage')).toBe(true)
   })

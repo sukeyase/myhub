@@ -1,3 +1,4 @@
+import { createArchiveEntryUrl } from '../utils/archiveUrl'
 /**
  * Round 22C9 — 详情预览请求边界（useResourceViewers）。
  *
@@ -235,8 +236,7 @@ export function useResourceViewers(deps: ResourceViewerDeps): ResourceViewerCont
               const resp = await electronApi.listImageFilesInArchive(resourcePath)
               if (!isCurrentRequest(gen)) return
               if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-                const base = 'archive:///' + resourcePath.replace(/\\/g, '/')
-                files = resp.files.map((entry: string) => base + '#' + encodeURIComponent(entry))
+                files = resp.files.map((entry: string) => createArchiveEntryUrl(resourcePath, entry))
               }
             } else if (electronApi.listImageFiles) {
               const resp = await electronApi.listImageFiles(resourcePath)

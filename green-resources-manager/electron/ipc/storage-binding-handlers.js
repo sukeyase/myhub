@@ -10,6 +10,7 @@
  */
 
 const { createStorageBindingService } = require('../services/storage-binding-service')
+const { resolveLocalResourcePath } = require('../services/local-resource-path')
 const { secureHandle } = require('../utils/ipc-gate')
 const {
   listStorageVolumes: defaultListVolumes,
@@ -99,7 +100,7 @@ function registerIpcHandlers(ipcMain, deps = {}) {
   // ---- resolve-resource-path ----
   secureHandle(ipcMain, 'resolve-resource-path', async (_event, storageBinding, originalPath, isWebsite) => {
     try {
-      if (!isWin()) return { success: false, error: { code: 'UNSUPPORTED', message: '仅支持 Windows' } }
+      if (!isWin()) return resolveLocalResourcePath(storageBinding, originalPath)
       return await bindingService.resolveResourcePath(storageBinding, originalPath, !!isWebsite)
     } catch {
       return safeError('STORAGE_ENUMERATION_FAILED')
