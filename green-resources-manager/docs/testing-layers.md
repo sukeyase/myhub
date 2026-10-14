@@ -57,9 +57,10 @@ establish package correctness, and Windows operational success remains untested.
 ## Reporting and next small steps
 
 Always report results by layer and include blocked/not-run layers. Do not sum a
-passing focused subset into a full-suite success. For the current materialized
-checkout: historical tools are missing, 27 snapshot binaries are missing, and
-native Windows proof is unavailable on Linux.
+passing focused subset into a full-suite success. The previously missing 27 binary assets have been restored and built. Historical
+tools remain missing; native Windows proof is still unavailable on this Linux host.
+Real Linux development and unpacked GUI launches now have separate evidence;
+AppImage wrapper acceptance remains blocked as described in linux-compatibility.md.
 
 Next: restore original binary assets and repository layout; split only mixed
 host/artifact assertion groups while keeping their assertions unchanged; run the

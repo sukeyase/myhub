@@ -1,8 +1,20 @@
 # Linux compatibility: first adaptation
 
-Status: source-level foundation, not a verified Linux release. No GUI launch,
-AppImage installation, native SQLite/Electron ABI validation, or desktop integration
-is claimed by this change.
+Status (2026-10-14): real Linux Electron and an unpacked Linux distribution have
+started successfully in an isolated cloud desktop. SQLite, shipped categories,
+image import, duplicate detection and resource cards have been exercised. This is
+not a fully accepted Linux release; Windows native acceptance is still pending.
+
+The AppImage builds, but this cloud host lacks libfuse.so.2. Its extracted AppRun
+entry also terminated with a segmentation fault; directly launching the same
+extracted Electron binary succeeded. The packaging wrapper/environment therefore
+remains a separate compatibility issue, not a successful AppImage launch claim.
+A tar.gz distribution is also generated without the FUSE mounting requirement.
+
+The cloud virtual display requires the existing GRM_DISABLE_GPU=1 test setting.
+User hardware acceleration defaults and Electron security switches are unchanged.
+The AppImage desktop entry explicitly sets only the WM class instead of inheriting
+electron-builder 24's default --no-sandbox argument.
 
 ## Implemented
 
@@ -16,7 +28,7 @@ is claimed by this change.
   object identity, top-level frames, role restrictions and bound pages are unchanged.
 - Blank-tab URLs use Node's pathToFileURL, including paths containing Unicode,
   spaces, # and ?.
-- `npm run electron-build:linux` explicitly selects the existing AppImage target.
+- `npm run electron-build:linux` selects AppImage and tar.gz targets.
   `electron-build` remains the Windows packaging entry. Dependencies are unchanged.
 
 ## Validation
@@ -64,9 +76,13 @@ Run installed Vitest directly to avoid the dependency-rebuild lifecycle hook:
   synthetic coverage and remaining verification limits. For authorized isolated
   testing use a fresh absolute GRM_TEMP_DATA_ROOT and GRM_SMOKE_TEST=1; never point
   tests at personal SaveData or Backups.
-- Electron 29 and better-sqlite3 must be validated together under the Linux Electron
-  ABI. A Node-only test pass is not proof of Electron ABI compatibility. Packaging
-  may download/rebuild dependencies; do not run it without that authorization.
+- Electron 29.4.6 with the official better-sqlite3 12.6.2 Electron ABI 121 Linux x64
+  prebuild loaded successfully in the real development and unpacked app. The native
+  dependency lived in a separate packaging workspace; Node test dependencies were
+  not replaced. Rebuilding with npmRebuild=false was only used after preparing and
+  verifying that Electron-specific binary; it is not a general installation shortcut.
+- The shared/pet-layout.json runtime file is now included for Windows and Linux.
+  Missing it previously crashed the packaged main process before the UI appeared.
 - A real desktop session with the required shared libraries must verify file opening,
   tray/icons, pet transparency/positioning, video codecs, X11/Wayland behavior and
   AppImage runtime requirements. No sandbox or webSecurity flags are relaxed.

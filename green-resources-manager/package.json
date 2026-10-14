@@ -69,6 +69,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "shared/**/*",
       "public/app-icon.ico",
       "public/app-icon.png",
       "public/app-mark-generic.svg",
@@ -135,8 +136,17 @@
       "artifactName": "${productName}_Portable_${version}.${ext}"
     },
     "linux": {
-      "target": "AppImage",
-      "icon": "public/app-icon.png"
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "icon": "public/app-icon.png",
+      "category": "Utility"
+    },
+    "appImage": {
+      "executableArgs": [
+        "--class=green-resources-manager"
+      ]
     }
   }
 }

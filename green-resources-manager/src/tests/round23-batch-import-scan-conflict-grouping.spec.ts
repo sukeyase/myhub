@@ -19,55 +19,9 @@ import {
 } from '../composables/useBatchImportCoordinator'
 import type { ImportCandidate } from '../types/batch-import'
 
-const i18nMessages = {
-  'zh-CN': {
-    selectAll: '全选',
-    common: {
-      close: '关闭',
-      cancel: '取消',
-      retry: '重试',
-      warning: '警告',
-      batchImport: {
-        title: '批量导入本地资源',
-        rootFolder: '根目录',
-        foundCount: '已发现 {count} 个候选',
-        selectedCount: '已选择 {count} 个',
-        commonTags: '公共标签',
-        commonTagsPlaceholder: '输入标签后按回车添加',
-        searchPlaceholder: '搜索候选项...',
-        noCandidates: '没有找到匹配的候选项',
-        importing: '正在导入...',
-        importComplete: '导入完成',
-        importResult: '成功 {succeeded} 个，重复 {duplicate} 个，跳过 {skipped} 个，失败 {failed} 个',
-        confirmImport: '导入选中的 {count} 个资源',
-        groupByFolder: '按文件夹分组',
-        allFiles: '全部文件',
-        noneSelected: '请至少选择一个候选项',
-        labelSucceeded: '成功',
-        labelDuplicate: '重复',
-        labelSkipped: '跳过',
-        labelFailed: '失败',
-        failedDetails: '失败详情：',
-        removeTag: '移除标签',
-        reasonDuplicateInDB: '数据库中已存在',
-        reasonDuplicateInBatch: '批次内重复',
-        reasonTypeMismatch: '类型不匹配',
-        reasonCreateFailed: '资源创建失败',
-        reasonSaveFailed: '保存失败',
-        reasonUnknown: '未知原因',
-        typeMismatch: '类型不匹配',
-      },
-    },
-    mediaGroups: {
-      scanning: '正在扫描...',
-      recognizeAndGroup: '识别并分组',
-      confirmCandidates: '确认候选组',
-      noCandidates: '未发现候选媒体组',
-      scanRoot: '选择扫描根目录',
-      memberCount: '{count} 个成员',
-    },
-  },
-} as const
+// Use the shipped namespace instead of a test-only translation layout.
+import commonMessages from '../locales/zh-CN/common.json'
+const i18nMessages = { 'zh-CN': { common: commonMessages } }
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: i18nMessages })
 // CandidateGroupPanel 自身渲染已由 media-group-ui.spec.ts 单独覆盖；此处仅验证分组编排。
