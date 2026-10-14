@@ -349,7 +349,7 @@ function expectThemeFallback(ownedMount: OwnedSidebarMount): void {
   const icon = button.querySelector('svg.sidebar-theme-icon')
   expect(icon).not.toBeNull()
   expect(icon?.getAttribute('data-icon-key')).toBe('user')
-  expect(icon?.getAttribute('data-theme-pack')).toBe(ownedMount.wrapper!.props('themeId'))
+  expect(icon?.getAttribute('data-theme-pack')).toBe((ownedMount.wrapper!.props() as SidebarProps).themeId)
   expect(icon?.getAttribute('width')).toBe('20')
   expect(icon?.getAttribute('height')).toBe('20')
   expect(icon?.getAttribute('aria-hidden')).toBe('true')

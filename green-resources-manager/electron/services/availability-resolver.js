@@ -32,6 +32,22 @@ function isFixedDrive(volInfo) {
   return false
 }
 
+// Stable IDs belong to one enumeration snapshot, not mutable mid-batch state.
+// Rebuilt for each batch; arrays retain duplicate IDs and enumeration order.
+// Malformed enumeration entries keep the original per-entity fail-safe path.
+function indexVolumesByStableId(volumes) {
+  const index = new Map()
+  try {
+    for (const volume of volumes) {
+      const stableId = volume.stableId
+      const matches = index.get(stableId)
+      if (matches) matches.push(volume)
+      else index.set(stableId, [volume])
+    }
+    return index
+  } catch (_) { return null }
+}
+
 /**
  * 共享纯判定链（不含任何文件系统检查）。同步 resolveOne 与异步 resolveOneAsync 共用，
  * candidatePath 在此一次性构造，异步分支绝不二次构造路径。
@@ -59,7 +75,7 @@ function isFixedDrive(volInfo) {
  *      validateRelativePath 失败 → unknown；normalized 根不在 readyVol.driveLetters → unknown；
  *      全部通过 → needs_fs_check，candidatePath = normalized
  */
-function classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi = path.win32) {
+function classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi = path.win32, volumesByStableId = null) {
   try {
     const rp = entity.resourcePath || entity._physicalFolderPath || null
     const binding = entity.storageBinding || entity._storageBinding || null
@@ -92,7 +108,9 @@ function classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi = p
     if (binding.version !== 1) return { status: 'unknown' }
     if (!binding.relativePath && binding.relativePath !== '') return { status: 'unknown' }
 
-    const matchedVolumes = volumes.filter(v => v.stableId === binding.stableId)
+    const matchedVolumes = volumesByStableId
+      ? (volumesByStableId.get(binding.stableId) || [])
+      : volumes.filter(v => v.stableId === binding.stableId)
     if (matchedVolumes.length === 0) return { status: 'drive-offline' }
     if (binding.identityReliable === false) return { status: 'unknown' }
     if (binding.identitySource === 'volume-serial' && matchedVolumes.length > 1) return { status: 'unknown' }
@@ -120,9 +138,9 @@ function createAvailabilityResolver({ listVolumes, pathApi = path.win32, fsApi =
    * @param {boolean} volumeEnumerationSucceeded — did listVolumes succeed?
    * @returns {'available'|'missing'|'drive-offline'|'unknown'}
    */
-  function resolveOne(entity, volumes, volumeEnumerationSucceeded) {
+  function resolveOne(entity, volumes, volumeEnumerationSucceeded, volumesByStableId = null) {
     try {
-      const result = classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi)
+      const result = classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi, volumesByStableId)
       if (result.status !== 'needs_fs_check') return result.status
       try { return fsApi.existsSync(result.candidatePath) ? 'available' : 'missing' }
       catch (_) { return 'unknown' }
@@ -141,9 +159,10 @@ function createAvailabilityResolver({ listVolumes, pathApi = path.win32, fsApi =
       else volumeEnumerationSucceeded = false
     } catch (_) { volumeEnumerationSucceeded = false }
 
+    const volumesByStableId = indexVolumesByStableId(volumes)
     const map = new Map()
     for (let i = 0; i < entities.length; i++) {
-      map.set(i, resolveOne(entities[i], volumes, volumeEnumerationSucceeded))
+      map.set(i, resolveOne(entities[i], volumes, volumeEnumerationSucceeded, volumesByStableId))
     }
     return map
   }
@@ -181,9 +200,9 @@ function createAsyncAvailabilityResolver({
    * @param {boolean} volumeOk
    * @returns {Promise<'available'|'missing'|'drive-offline'|'unknown'>}
    */
-  async function resolveOneAsync(entity, volumes, volumeOk) {
+  async function resolveOneAsync(entity, volumes, volumeOk, volumesByStableId = null) {
     try {
-      const result = classifyEntity(entity, volumes, volumeOk, pathApi)
+      const result = classifyEntity(entity, volumes, volumeOk, pathApi, volumesByStableId)
       if (result.status !== 'needs_fs_check') return result.status
 
       // candidatePath 已由 classifyEntity 一次性产生——不在此重新构造
@@ -210,12 +229,13 @@ function createAsyncAvailabilityResolver({
       else volumeOk = false
     } catch (_) { volumeOk = false }
 
+    const volumesByStableId = indexVolumesByStableId(volumes)
     const statusMap = new Map()
     for (let i = 0; i < entities.length; i += batchSize) {
       const chunk = entities.slice(i, i + batchSize)
       const results = await Promise.all(
         chunk.map((entity, ci) =>
-          resolveOneAsync(entity, volumes, volumeOk).then(s => ({ idx: i + ci, status: s }))
+          resolveOneAsync(entity, volumes, volumeOk, volumesByStableId).then(s => ({ idx: i + ci, status: s }))
         )
       )
       for (const { idx, status } of results) statusMap.set(idx, status)
