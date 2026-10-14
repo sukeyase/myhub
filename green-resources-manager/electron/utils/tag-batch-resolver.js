@@ -43,36 +43,36 @@ function resolveTagEntriesBatch(db, entities) {
   for (const { key } of requested) result.set(key, [])
 
   if (tableExists(db, 'resource_tags')) {
-    // 一次全量 SELECT（权威路径）
+    // 一次全量 SELECT（权威路径）；raw 元组避免为每行物化五字段对象。
     const rows = db.prepare(
       'SELECT entityKind, resourceType, resourceId, tagCanonical, tagDisplay FROM resource_tags'
-    ).all()
+    ).raw().all()
 
     let hasPreviousRowIdentity = false
     let previousEntityKind
     let previousResourceType
     let previousResourceId
     let previousEntries
-    for (const row of rows) {
+    for (const [entityKind, resourceType, resourceId, tagCanonical, tagDisplay] of rows) {
       let entries
       if (
         hasPreviousRowIdentity &&
-        row.entityKind === previousEntityKind &&
-        row.resourceType === previousResourceType &&
-        row.resourceId === previousResourceId
+        entityKind === previousEntityKind &&
+        resourceType === previousResourceType &&
+        resourceId === previousResourceId
       ) {
         entries = previousEntries
       } else {
-        entries = result.get(entityKeyOf(row.entityKind, row.resourceType, row.resourceId))
-        previousEntityKind = row.entityKind
-        previousResourceType = row.resourceType
-        previousResourceId = row.resourceId
+        entries = result.get(entityKeyOf(entityKind, resourceType, resourceId))
+        previousEntityKind = entityKind
+        previousResourceType = resourceType
+        previousResourceId = resourceId
         previousEntries = entries
         hasPreviousRowIdentity = true
       }
       // 只保留请求实体的行；孤儿索引行丢弃
       if (!entries) continue
-      entries.push({ tagCanonical: row.tagCanonical, tagDisplay: row.tagDisplay })
+      entries.push({ tagCanonical, tagDisplay })
     }
 
     // Map 迭代保持首次请求顺序；sortByCanonical 产生新的数组，避免把分组暂存数组暴露出去。

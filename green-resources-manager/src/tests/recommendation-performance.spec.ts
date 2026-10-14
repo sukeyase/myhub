@@ -162,6 +162,8 @@ function instrument(db: Database.Database, opts: { measureSyncSql?: boolean } = 
     const stmt = origPrepare(sql)
     return new Proxy(stmt as any, {
       get(target: any, prop: string | symbol, recv: any) {
+        // Keep fluent raw() on the proxy so .all() still counts/times the SQL.
+        if (prop === 'raw') return (...args: any[]) => { target.raw(...args); return recv }
         if (prop === 'all') {
           if (!measureSyncSql) return (...args: any[]) => { stats.all++; return target.all(...args) }
           return (...args: any[]) => { stats.all++; return measureSyncCall(sqlBucket ?? 'other', () => target.all(...args)) }
@@ -178,6 +180,31 @@ function instrument(db: Database.Database, opts: { measureSyncSql?: boolean } = 
 }
 
 describe('推荐 SQL 诊断 instrument', () => {
+  it.each([false, true])('raw statement chaining preserves SQL accounting (diagnostics=%s)', (measureSyncSql) => {
+    const db = new Database(':memory:')
+    try {
+      db.exec('CREATE TABLE resource_tags (id INTEGER PRIMARY KEY); INSERT INTO resource_tags VALUES (7)')
+      const stats = instrument(db, { measureSyncSql })
+      const statement = db.prepare('SELECT id FROM resource_tags')
+      expect(statement.raw()).toBe(statement)
+      expect(statement.all()).toEqual([[7]])
+      expect(statement.raw(false)).toBe(statement)
+      expect(statement.get()).toEqual({ id: 7 })
+      expect(statement.raw().all()).toEqual([[7]])
+      expect(stats.all).toBe(2)
+      expect(stats.get).toBe(1)
+      expect(stats.tagFullScans).toBe(1)
+      if (measureSyncSql) {
+        expect(stats.sqlCalls).toBe(3)
+        expect(stats.sqlBuckets?.tags.calls).toBe(3)
+        expect(stats.sqlBuckets?.tags.elapsedMs).toBe(stats.sqlElapsedMs)
+      } else {
+        expect(stats.sqlCalls).toBeUndefined()
+        expect(stats.sqlBuckets).toBeUndefined()
+      }
+    } finally { db.close() }
+  })
+
   it('enabled: fixed buckets conserve calls and elapsed time and preserve statement outcomes', () => {
     const db = new Database(':memory:')
     const resourceTables = ['games', 'manga', 'audio', 'novel', 'video', 'software', 'website', 'singleImage', 'other', 'videoFolder'] as const

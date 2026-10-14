@@ -61,6 +61,7 @@ function makeTraceAdapter(memoryDb: any) {
         trace.executed.push({ sql, params, method })
       }
       return {
+        raw(...args: unknown[]) { statement.raw(...args); return this },
         all: (...params: unknown[]) => { record('all', params); return statement.all(...params) },
         get: (...params: unknown[]) => { record('get', params); return statement.get(...params) },
         run: (...params: unknown[]) => { record('run', params); return statement.run(...params) },

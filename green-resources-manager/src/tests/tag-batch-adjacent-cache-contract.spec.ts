@@ -95,7 +95,10 @@ describe('resolveTagEntriesBatch adjacent row cache contract', () => {
       prepareSpy.mockImplementation((sql: string) => {
         const statement = originalPrepare(sql)
         if (String(sql).trim() !== TAG_SELECT) return statement
-        return { all: () => rows }
+        return {
+          raw() { return this },
+          all: () => rows.map(row => [row.entityKind, row.resourceType, row.resourceId, row.tagCanonical, row.tagDisplay]),
+        }
       })
 
       const resource = entityKeyOf('resource', 'games', 'same-id')
@@ -269,5 +272,42 @@ describe('resolveTagEntriesBatch adjacent row cache contract', () => {
     } finally {
       db.close()
     }
+  })
+})
+
+
+describe('native raw tag rows', () => {
+  it('preserves first duplicate display, Unicode ordering, request order and isolation with real SQLite tuples', () => {
+    const db = new Database(':memory:')
+    try {
+      // Deliberately allow duplicate canonical rows to exercise the legacy-data contract.
+      db.exec('CREATE TABLE resource_tags (entityKind TEXT, resourceType TEXT, resourceId TEXT, tagCanonical TEXT, tagDisplay TEXT)')
+      const insert = db.prepare('INSERT INTO resource_tags VALUES (?,?,?,?,?)')
+      for (const row of [
+        ['resource', 'games', 'g', 'é', 'Accent'],
+        ['folder', 'games', 'g', '中', 'Folder'],
+        ['resource', 'games', 'g', 'a', 'First'],
+        ['resource', 'games', 'orphan', 'a', 'Orphan'],
+        ['resource', 'games', 'g', 'a', 'Second'],
+        ['resource', 'games', 'g', 'A', 'Upper'],
+      ]) insert.run(...row)
+      const requests = [
+        { entityKind: 'folder', resourceType: 'games', resourceId: 'g' },
+        { entityKind: 'resource', resourceType: 'games', resourceId: 'g' },
+        { entityKind: 'resource', resourceType: 'games', resourceId: 'empty', rawTags: ['ignored'] },
+      ]
+      const result = resolveTagEntriesBatch(db, requests)
+      expect([...result.keys()]).toEqual(['folder::games::g', 'resource::games::g', 'resource::games::empty'])
+      expect(result.get('folder::games::g')).toEqual([{ tagCanonical: '中', tagDisplay: 'Folder' }])
+      const expected = [
+        { tagCanonical: 'A', tagDisplay: 'Upper' },
+        { tagCanonical: 'a', tagDisplay: 'First' },
+        { tagCanonical: 'é', tagDisplay: 'Accent' },
+      ]
+      expect(result.get('resource::games::g')).toEqual(expected)
+      expect(result.get('resource::games::empty')).toEqual([])
+      result.get('resource::games::g')[0].tagDisplay = 'mutated'
+      expect(resolveTagEntriesBatch(db, requests).get('resource::games::g')).toEqual(expected)
+    } finally { db.close() }
   })
 })
