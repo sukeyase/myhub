@@ -13,8 +13,8 @@
  * 门禁：真实组件挂载 + 真实 DOM 事件 + 生产回调（feedbackService / recommendQuery）验证；
  *      不得用子组件 emitted() 冒充父组件实际收到事件。
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import { DOMWrapper, mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
@@ -59,6 +59,18 @@ afterEach(async () => {
 function ownWrapper(wrapper: VueWrapper): VueWrapper {
   mountedWrappers.add(wrapper)
   return wrapper
+}
+
+function clearFeedbackDialog(wrapper: VueWrapper): DOMWrapper<HTMLElement> {
+  const dialogs = document.body.querySelectorAll<HTMLElement>('.rec-confirm-overlay')
+  expect(dialogs).toHaveLength(1)
+  const overlay = dialogs[0]
+  if (!overlay) throw new Error('Expected the body-Teleported clear-feedback dialog')
+  expect(overlay.parentElement).toBe(document.body)
+  expect(wrapper.element.contains(overlay)).toBe(false)
+  expect(overlay.dataset.layout).toBe('context')
+  expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-modal')).toBe('true')
+  return new DOMWrapper(overlay)
 }
 
 async function expectRecommendation(wrapper: VueWrapper, title: string): Promise<void> {
@@ -256,7 +268,12 @@ describe('Part A｜ResourceLibraryContextContent 推荐投影（真实 Recommend
     installApi({})
     const w = mountContent(baseContentProps())
     await w.find('.rec-clear').trigger('click')
-    await w.find('.rec-confirm-ok').trigger('click')
+    await clearFeedbackDialog(w).get('.rec-confirm-cancel').trigger('click')
+    expect(w.emitted('clear-feedback')).toBeUndefined()
+    expect(document.body.querySelector('.rec-confirm-overlay')).toBeNull()
+    await w.find('.rec-clear').trigger('click')
+    await clearFeedbackDialog(w).get('.rec-confirm-ok').trigger('click')
+    expect(document.body.querySelector('.rec-confirm-overlay')).toBeNull()
     const ev = w.emitted('clear-feedback')
     expect(ev).toHaveLength(1)
     expect(ev?.[0]).toEqual([])
@@ -427,6 +444,19 @@ function recommendContextKinds(api: Record<string, unknown>): string[] {
 }
 
 describe('Part B｜GenericResourceView 详情推荐反馈链 + 隔离', () => {
+  beforeAll(async () => {
+    // Prepare the cold SFC dependency graph outside the first interaction's 5s
+    // deadline. Each mount still resets modules and builds its own actual fixture.
+    vi.stubGlobal('electronAPI', buildGrvApi({}, []))
+    try {
+      const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+      await PageConfigLoader.getInstance().ready()
+      await import('../components/GenericResourceView.vue')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('B01 选择资源后详情推荐命中渲染（真实 RecommendationSection）', async () => {
     const rq = vi.fn(async () => recResult([recHit('resource::games::g2', 'G2推荐')]))
     const { w } = await mountGrv({ pageData: [gameRow('g1', 'G1'), gameRow('g2', 'G2')], apiOverrides: { recommendQuery: rq } })
@@ -483,7 +513,13 @@ describe('Part B｜GenericResourceView 详情推荐反馈链 + 隔离', () => {
     await expectRecommendation(w, 'G2')
     const before = recommendContextKinds({ recommendQuery: rq }).filter(k => k === 'resource').length
     await w.find('.rec-clear').trigger('click')
-    await w.find('.rec-confirm-ok').trigger('click')
+    await clearFeedbackDialog(w).get('.rec-confirm-cancel').trigger('click')
+    await flushPromises()
+    expect(dismissedKeys(readFeedbackStore())).toEqual(['preseed'])
+    expect(recommendContextKinds({ recommendQuery: rq }).filter(k => k === 'resource')).toHaveLength(before)
+    await w.find('.rec-clear').trigger('click')
+    await clearFeedbackDialog(w).get('.rec-confirm-ok').trigger('click')
+    expect(document.body.querySelector('.rec-confirm-overlay')).toBeNull()
     await flushPromises()
     const store = readFeedbackStore()
     expect(dismissedKeys(store)).toEqual([])

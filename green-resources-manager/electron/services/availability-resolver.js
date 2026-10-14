@@ -15,6 +15,7 @@
 
 const path = require('path')
 const fs = require('fs')
+const { isUnboundPosixResourcePath } = require('./local-resource-path')
 const { validateRelativePath } = require('../utils/storage-path-validation')
 
 /** @param {string} s */
@@ -56,13 +57,15 @@ function indexVolumesByStableId(volumes) {
  * @param {object[]} volumes
  * @param {boolean} volumeEnumerationSucceeded
  * @param {object} [pathApi=path.win32]
+ * @param {Map|null} [volumesByStableId]
+ * @param {boolean} [localPathFallback=false] Internal batch capability: Linux + explicit UNSUPPORTED.
  * @returns {{ status: 'available'|'missing'|'drive-offline'|'unknown' }}
  *        | { status: 'needs_fs_check', candidatePath: string }
  *
  * 完整判定链（13 步语义）：
  *   1. HTTP/HTTPS → available（不执行 fs）
  *   2. 空/非字符串路径 → unknown
- *   2b. 卷枚举失败 → 本地资源全部 unknown
+ *   2b. 卷枚举失败 → unknown；仅 Linux 明确 UNSUPPORTED 时检查无绑定 POSIX 路径
  *   3. 无 StorageBinding 或 stableId 为假：
  *      a. 从原始 resourcePath 解析盘符根
  *      b. 在本批卷中匹配该盘符根
@@ -75,7 +78,7 @@ function indexVolumesByStableId(volumes) {
  *      validateRelativePath 失败 → unknown；normalized 根不在 readyVol.driveLetters → unknown；
  *      全部通过 → needs_fs_check，candidatePath = normalized
  */
-function classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi = path.win32, volumesByStableId = null) {
+function classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi = path.win32, volumesByStableId = null, localPathFallback = false) {
   try {
     const rp = entity.resourcePath || entity._physicalFolderPath || null
     const binding = entity.storageBinding || entity._storageBinding || null
@@ -86,8 +89,16 @@ function classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi = p
     // 2. 空/非字符串 → unknown
     if (!rp || typeof rp !== 'string') return { status: 'unknown' }
 
-    // 2b. Volume enumeration failed → all local resources unknown
-    if (!volumeEnumerationSucceeded) return { status: 'unknown' }
+    // 2b. Enumeration failure stays unknown except explicit Linux unsupported fallback.
+    if (!volumeEnumerationSucceeded) {
+      // Only an explicit unsupported Linux enumeration permits legacy local paths.
+      // Any present binding must retain its identity guard, even malformed/falsy ones.
+      if (localPathFallback && entity.storageBinding == null && entity._storageBinding == null &&
+          isUnboundPosixResourcePath(null, rp)) {
+        return { status: 'needs_fs_check', candidatePath: rp, localPathCheck: true }
+      }
+      return { status: 'unknown' }
+    }
 
     // 3. 无 binding → 尝试按盘符根匹配本批次枚举卷
     if (!binding || !binding.stableId) {
@@ -131,38 +142,59 @@ function classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi = p
   } catch (_) { return { status: 'unknown' } }
 }
 
-function createAvailabilityResolver({ listVolumes, pathApi = path.win32, fsApi = fs }) {
+function permitsLinuxLocalPaths(platform, result) {
+  return platform === 'linux' && result && result.success === false &&
+    result.error && result.error.code === 'UNSUPPORTED'
+}
+
+function localPathErrorStatus(err) {
+  return err && (err.code === 'ENOENT' || err.code === 'ENOTDIR') ? 'missing' : 'unknown'
+}
+
+function createAvailabilityResolver({ listVolumes, pathApi = path.win32, fsApi = fs, platform = process.platform }) {
   /**
    * @param {object} entity
    * @param {object[]} volumes
    * @param {boolean} volumeEnumerationSucceeded — did listVolumes succeed?
    * @returns {'available'|'missing'|'drive-offline'|'unknown'}
    */
-  function resolveOne(entity, volumes, volumeEnumerationSucceeded, volumesByStableId = null) {
+  function resolveOne(entity, volumes, volumeEnumerationSucceeded, volumesByStableId = null, localPathFallback = false) {
     try {
-      const result = classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi, volumesByStableId)
+      const result = classifyEntity(entity, volumes, volumeEnumerationSucceeded, pathApi, volumesByStableId, localPathFallback)
       if (result.status !== 'needs_fs_check') return result.status
+      if (result.localPathCheck) {
+        try {
+          const stat = fsApi.statSync(result.candidatePath)
+          if (!stat.isFile() && !stat.isDirectory()) return 'unknown'
+          fsApi.accessSync(result.candidatePath, fs.constants.R_OK)
+          return 'available'
+        } catch (err) { return localPathErrorStatus(err) }
+      }
       try { return fsApi.existsSync(result.candidatePath) ? 'available' : 'missing' }
       catch (_) { return 'unknown' }
     } catch (_) { return 'unknown' }
   }
 
-  /** 批量解析。整批共享一次 listVolumes()。枚举失败时本地全部 unknown，HTTP 仍 available。 */
+  /** One enumeration per batch; only explicit Linux UNSUPPORTED enables local fallback. */
   async function resolveAvailabilityBatch(entities) {
     if (!Array.isArray(entities) || entities.length === 0) return new Map()
 
+    let localPathFallback = false
     let volumes = []
     let volumeEnumerationSucceeded = true
     try {
       const result = await listVolumes()
       if (result && result.success && Array.isArray(result.data)) volumes = result.data
-      else volumeEnumerationSucceeded = false
+      else {
+        volumeEnumerationSucceeded = false
+        localPathFallback = permitsLinuxLocalPaths(platform, result)
+      }
     } catch (_) { volumeEnumerationSucceeded = false }
 
     const volumesByStableId = indexVolumesByStableId(volumes)
     const map = new Map()
     for (let i = 0; i < entities.length; i++) {
-      map.set(i, resolveOne(entities[i], volumes, volumeEnumerationSucceeded, volumesByStableId))
+      map.set(i, resolveOne(entities[i], volumes, volumeEnumerationSucceeded, volumesByStableId, localPathFallback))
     }
     return map
   }
@@ -188,6 +220,7 @@ function createAsyncAvailabilityResolver({
   pathApi = path.win32,
   fsPromisesApi = fs.promises,
   concurrency = DEFAULT_ASYNC_CONCURRENCY,
+  platform = process.platform,
 } = {}) {
   let batchSize = DEFAULT_ASYNC_CONCURRENCY
   if (typeof concurrency === 'number' && Number.isFinite(concurrency) && Number.isInteger(concurrency) && concurrency > 0) {
@@ -200,10 +233,19 @@ function createAsyncAvailabilityResolver({
    * @param {boolean} volumeOk
    * @returns {Promise<'available'|'missing'|'drive-offline'|'unknown'>}
    */
-  async function resolveOneAsync(entity, volumes, volumeOk, volumesByStableId = null) {
+  async function resolveOneAsync(entity, volumes, volumeOk, volumesByStableId = null, localPathFallback = false) {
     try {
-      const result = classifyEntity(entity, volumes, volumeOk, pathApi, volumesByStableId)
+      const result = classifyEntity(entity, volumes, volumeOk, pathApi, volumesByStableId, localPathFallback)
       if (result.status !== 'needs_fs_check') return result.status
+
+      if (result.localPathCheck) {
+        try {
+          const stat = await fsPromisesApi.stat(result.candidatePath)
+          if (!stat.isFile() && !stat.isDirectory()) return 'unknown'
+          await fsPromisesApi.access(result.candidatePath, fs.constants.R_OK)
+          return 'available'
+        } catch (err) { return localPathErrorStatus(err) }
+      }
 
       // candidatePath 已由 classifyEntity 一次性产生——不在此重新构造
       await fsPromisesApi.access(result.candidatePath, fs.constants ? fs.constants.F_OK : 0)
@@ -221,12 +263,16 @@ function createAsyncAvailabilityResolver({
   async function resolveAvailabilityBatchAsync(entities) {
     if (!Array.isArray(entities) || entities.length === 0) return new Map()
 
+    let localPathFallback = false
     let volumes = []
     let volumeOk = true
     try {
       const result = await listVolumes()
       if (result && result.success && Array.isArray(result.data)) volumes = result.data
-      else volumeOk = false
+      else {
+        volumeOk = false
+        localPathFallback = permitsLinuxLocalPaths(platform, result)
+      }
     } catch (_) { volumeOk = false }
 
     const volumesByStableId = indexVolumesByStableId(volumes)
@@ -238,7 +284,7 @@ function createAsyncAvailabilityResolver({
     async function worker() {
       while (nextIndex < entities.length) {
         const index = nextIndex++
-        statuses[index] = await resolveOneAsync(entities[index], volumes, volumeOk, volumesByStableId)
+        statuses[index] = await resolveOneAsync(entities[index], volumes, volumeOk, volumesByStableId, localPathFallback)
       }
     }
     await Promise.all(Array.from({ length: Math.min(batchSize, entities.length) }, () => worker()))

@@ -8,6 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick, reactive } from 'vue'
 import i18n, { setLanguage, getCurrentLanguage } from '../../locales'
 import RecommendationCard from '../../components/recommendation/RecommendationCard.vue'
 import type { RecommendationHit } from '../../types/recommendation'
@@ -191,6 +192,81 @@ describe('卡片 key 与 coverFailed 隔离（修复：entityKey 作 key，watch
   it('CARD-SENSITIVE-01：entityKey 不出现在 DOM 文本或属性中（Vue key 非 DOM 属性）', () => {
     const w = mountCard(resourceHit({ entityKey: 'resource::games::secret-key' }))
     expect(w.html()).not.toContain('secret-key')
+    w.unmount()
+  })
+})
+
+describe('shared fallback identity and decorative semantics', () => {
+  it.each([
+    ['games', 'game'], ['game', 'game'], ['software', 'software'], ['soft', 'software'],
+    ['manga', 'manga'], ['image', 'manga'], ['images', 'manga'], ['comic', 'manga'],
+    ['singleImage', 'single-image'], ['single-image', 'single-image'], ['photo', 'single-image'],
+    ['video', 'video'], ['movie', 'video'], ['videos', 'video'],
+    ['videoFolder', 'anime'], ['animation', 'anime'], ['anime-series', 'anime'],
+    ['novel', 'novel'], ['novels', 'novel'], ['website', 'website'], ['websites', 'website'],
+    ['audio', 'audio'], ['audioFolder', 'audio'], ['audios', 'audio'], ['other', 'other'],
+    ['unknown-custom-label', 'placeholder'], ['constructor', 'placeholder'],
+  ])('uses shared identity for resource and folder %s', (type, icon) => {
+    for (const hit of [resourceHit({ resourceType: type, resourcePayload: {} }), folderHit({ pageId: type })]) {
+      const w = mountCard(hit)
+      const svg = w.get('.rc-cover-icon svg')
+      expect(svg.attributes('data-icon-key')).toBe(icon)
+      expect(svg.attributes('aria-hidden')).toBe('true')
+      expect(svg.attributes('role')).toBeUndefined()
+      expect(svg.attributes('width')).toBe('32')
+      expect(svg.attributes('height')).toBe('32')
+      w.unmount()
+    }
+  })
+
+  it('uses a shared resource collection glyph for media groups', () => {
+    const w = mountCard(groupHit())
+    expect(w.get('.rc-group-placeholder svg').attributes('data-icon-key')).toBe('resource-view')
+    w.unmount()
+  })
+
+  it('preserves successful covers, switches failed covers to their identity, and preserves events', async () => {
+    const hit = resourceHit({ resourceType: 'manga', resourcePayload: { coverPath: '/covers/中文 #?%.png' } })
+    const w = mountCard(hit, { feedbackEnabled: true })
+    expect(w.get('img').attributes('src')).toBe('file:///covers/%E4%B8%AD%E6%96%87%20%23%3F%25.png')
+    await w.get('img').trigger('load')
+    expect(w.find('.rc-cover-icon').exists()).toBe(false)
+    await w.get('img').trigger('error')
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.get('.rc-cover-icon svg').attributes('data-icon-key')).toBe('manga')
+    await w.get('.rc-title-select').trigger('click')
+    expect(w.emitted('select')).toEqual([[hit]])
+    await w.findAll('.rc-feedback-btn')[0].trigger('click')
+    await w.findAll('.rc-feedback-btn')[1].trigger('click')
+    expect(w.emitted('dismiss')).toEqual([[hit.entityKey]])
+    expect(w.emitted('reduceTag')).toEqual([['RPG']])
+    w.unmount()
+  })
+
+  it.each(['cover', 'thumbnail'])('supports the existing %s source priority', key => {
+    const w = mountCard(resourceHit({ resourcePayload: { [key]: 'file:///covers/a%23b.png?v=1#preview' } }))
+    expect(w.get('img').attributes('src')).toBe('file:///covers/a%23b.png?v=1#preview')
+    w.unmount()
+  })
+})
+
+
+describe('cover source replacement within a retained hit', () => {
+  it('resets a failed source after nested cover mutation, including removal and thumbnail fallback', async () => {
+    const hit = reactive(resourceHit({ resourcePayload: { coverPath: '/bad.png', thumbnail: '/thumb #.png' } }))
+    const w = mountCard(hit)
+    await w.get('img').trigger('error')
+    expect(w.find('img').exists()).toBe(false)
+    hit.resourcePayload!.coverPath = '/new #.png'
+    await nextTick()
+    expect(w.get('img').attributes('src')).toBe('file:///new%20%23.png')
+    hit.resourcePayload!.coverPath = ''
+    await nextTick()
+    expect(w.get('img').attributes('src')).toBe('file:///thumb%20%23.png')
+    hit.resourcePayload!.thumbnail = ''
+    await nextTick()
+    expect(w.find('img').exists()).toBe(false)
+    expect(w.get('.rc-cover-icon svg').attributes('data-icon-key')).toBe('game')
     w.unmount()
   })
 })

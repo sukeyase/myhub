@@ -111,7 +111,8 @@ function mountSection(props: SectionRootProps = {}): ActiveFixture {
 }
 
 function requiredElement<T extends Element>(fixture: ActiveFixture, selector: string): T {
-  const element = fixture.host.querySelector<T>(selector)
+  const element = selector.startsWith('.rec-confirm-')
+    ? document.body.querySelector<T>(selector) : fixture.host.querySelector<T>(selector)
   if (element === null) throw new Error('Missing expected element: ' + selector)
   return element
 }
@@ -215,18 +216,18 @@ describe('right recommendation compact presentation', () => {
 
     requiredElement<HTMLButtonElement>(fixture, '.rec-clear').click()
     await nextTick()
-    expect(fixture.host.querySelector('.rec-confirm-overlay')).not.toBeNull()
+    expect(document.body.querySelector('.rec-confirm-overlay')).not.toBeNull()
     expect(onClearFeedback).not.toHaveBeenCalled()
     requiredElement<HTMLButtonElement>(fixture, '.rec-confirm-cancel').click()
     await nextTick()
-    expect(fixture.host.querySelector('.rec-confirm-overlay')).toBeNull()
+    expect(document.body.querySelector('.rec-confirm-overlay')).toBeNull()
     expect(onClearFeedback).not.toHaveBeenCalled()
 
     requiredElement<HTMLButtonElement>(fixture, '.rec-clear').click()
     await nextTick()
     requiredElement<HTMLButtonElement>(fixture, '.rec-confirm-ok').click()
     await nextTick()
-    expect(fixture.host.querySelector('.rec-confirm-overlay')).toBeNull()
+    expect(document.body.querySelector('.rec-confirm-overlay')).toBeNull()
     expect(onClearFeedback).toHaveBeenCalledTimes(1)
   })
 })

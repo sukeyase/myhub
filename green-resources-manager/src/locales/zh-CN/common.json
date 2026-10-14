@@ -163,6 +163,8 @@
     "removeTag": "移除标签：{tag}"
   },
   "detail": {
+    "localFileMissing": "本地文件不存在",
+    "myReview": "我的评价",
     "rightEmptyHint": "从左侧列表选择资源查看详情"
   },
   "resourceCard": {

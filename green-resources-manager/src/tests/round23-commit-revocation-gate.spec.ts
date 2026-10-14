@@ -101,8 +101,12 @@ beforeEach(() => {
 })
 
 let windowsArr: any[] = []
+const pendingBindingCleanup: Array<() => Promise<unknown>> = []
 
 afterEach(async () => {
+  // Drain paused handlers before removing their temporary DB or restoring clocks.
+  await Promise.allSettled(pendingBindingCleanup.splice(0).map(cleanup => cleanup()))
+  vi.restoreAllMocks()
   repo.__resetDbFactory(); handlers.__resetDbFactory(); sourceToken.__reset(); draftSession.__reset()
   // Windows 文件锁时序：rmSync 可能因 DB 句柄晚释放而 EPERM；重试数次并回退到助手清理
   for (let i = 0; i < 4; i++) {
@@ -135,6 +139,37 @@ function confirmedDefault() {
 
 function handler() { const ipc = mockIpcMain(); handlers.registerMediaGroupIpcHandlers(ipc, {}); return ipc.getHandlers() }
 function countRows(table: string): number { const db = openDb(); try { const r = db.prepare('SELECT COUNT(*) AS c FROM ' + table).get(); return r.c } finally { db.close() } }
+
+// Preparation awaits filesystem I/O before requesting a binding. Synchronize on
+// that actual boundary instead of assuming it is reached within 20 ms.
+function pauseStorageBinding() {
+  let entered!: () => void
+  let release!: (result: unknown) => void
+  const enteredPromise = new Promise<void>(resolve => { entered = resolve })
+  const resultPromise = new Promise<unknown>(resolve => { release = resolve })
+  const createStorageBinding = vi.fn(() => {
+    entered()
+    return resultPromise
+  })
+  handlers.__setStorageBindingService({ createStorageBinding })
+  return {
+    release,
+    async waitUntilEntered(commit: Promise<unknown>) {
+      pendingBindingCleanup.push(() => {
+        release({ success: false, error: { code: 'STORAGE_ENUMERATION_FAILED', message: 'Test cleanup' } })
+        return commit
+      })
+      // Fail with the actual early result if prep exits before the boundary;
+      // do not turn a genuine handler regression into a hanging gate.
+      await Promise.race([
+        enteredPromise,
+        commit.then(result => { throw new Error(`Commit finished before StorageBinding: ${JSON.stringify(result)}`) }),
+      ])
+      expect(createStorageBinding).toHaveBeenCalledTimes(1)
+    },
+  }
+}
+
 // ============================================================================
 describe('round23 commit-revocation-gate — 成功提交与撤销门禁 (T-01..T-10)', () => {
   it('成功: 主视频(已存在) + 封面(新建) → 一次事务、一次广播、组创建', async () => {
@@ -154,13 +189,12 @@ describe('round23 commit-revocation-gate — 成功提交与撤销门禁 (T-01..
 
   it('T-01: StorageBinding await 中 Close → 唯一 DRAFT_SESSION_REVOKED，零写库/零广播', async () => {
     const { draftToken } = prepSuccessCase()
-    let pendingResolve: any = null
-    handlers.__setStorageBindingService({ createStorageBinding: vi.fn(async () => new Promise((res) => { pendingResolve = res })) })
+    const binding = pauseStorageBinding()
     const ipc = handler()
     const p = ipc['media-group-commit-draft'](mockEvent(), { draftSessionToken: draftToken, confirmed: confirmedDefault() })
-    await new Promise((r) => setTimeout(r, 20))
+    await binding.waitUntilEntered(p)
     draftSession.revokeDraftSession(draftToken, 1)
-    pendingResolve({ success: true, data: { binding: fakeBinding() } })
+    binding.release({ success: true, data: { binding: fakeBinding() } })
     const res = await p
     expect(res.ok).toBe(false)
     expect(res.code).toBe('DRAFT_SESSION_REVOKED')
@@ -185,14 +219,13 @@ describe('round23 commit-revocation-gate — 成功提交与撤销门禁 (T-01..
 
   it('T-03: fresh resolution/prep await 中父 source revoke → DRAFT_SESSION_REVOKED，零写库/广播', async () => {
     const { token, draftToken } = prepSuccessCase()
-    let pendingResolve: any = null
-    handlers.__setStorageBindingService({ createStorageBinding: vi.fn(async () => new Promise((res) => { pendingResolve = res })) })
+    const binding = pauseStorageBinding()
     const ipc = handler()
     const p = ipc['media-group-commit-draft'](mockEvent(), { draftSessionToken: draftToken, confirmed: confirmedDefault() })
-    await new Promise((r) => setTimeout(r, 20))
+    await binding.waitUntilEntered(p)
     sourceToken.revokeSource(token, 'revoked')
     draftSession.revokeBySource(token)
-    pendingResolve({ success: true, data: { binding: fakeBinding() } })
+    binding.release({ success: true, data: { binding: fakeBinding() } })
     const res = await p
     expect(res.ok).toBe(false)
     expect(res.code).toBe('DRAFT_SESSION_REVOKED')
@@ -202,14 +235,13 @@ describe('round23 commit-revocation-gate — 成功提交与撤销门禁 (T-01..
 
   it('T-04: StorageBinding await 中 session TTL 到期 → 唯一 DRAFT_SESSION_EXPIRED，零写库/广播', async () => {
     const { draftToken } = prepSuccessCase()
-    let pendingResolve: any = null
-    handlers.__setStorageBindingService({ createStorageBinding: vi.fn(async () => new Promise((res) => { pendingResolve = res })) })
+    const binding = pauseStorageBinding()
     const ipc = handler()
     const p = ipc['media-group-commit-draft'](mockEvent(), { draftSessionToken: draftToken, confirmed: confirmedDefault() })
-    await new Promise((r) => setTimeout(r, 20))
+    await binding.waitUntilEntered(p)
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + draftSession.DRAFT_SESSION_TTL_MS + 1000)
     draftSession.evictExpired()
-    pendingResolve({ success: true, data: { binding: fakeBinding() } })
+    binding.release({ success: true, data: { binding: fakeBinding() } })
     nowSpy.mockRestore()
     const res = await p
     expect(res.ok).toBe(false)
@@ -222,14 +254,13 @@ describe('round23 commit-revocation-gate — 成功提交与撤销门禁 (T-01..
 
   it('T-05: 父 source TTL 到期 → source=expired，子 draft=expired，pending handler 唯一 DRAFT_SESSION_EXPIRED', async () => {
     const { token, draftToken } = prepSuccessCase()
-    let pendingResolve: any = null
-    handlers.__setStorageBindingService({ createStorageBinding: vi.fn(async () => new Promise((res) => { pendingResolve = res })) })
+    const binding = pauseStorageBinding()
     const ipc = handler()
     const p = ipc['media-group-commit-draft'](mockEvent(), { draftSessionToken: draftToken, confirmed: confirmedDefault() })
-    await new Promise((r) => setTimeout(r, 20))
+    await binding.waitUntilEntered(p)
     const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + sourceToken.SOURCE_TOKEN_TTL_MS + 1000)
     sourceToken.expireSource(token)
-    pendingResolve({ success: true, data: { binding: fakeBinding() } })
+    binding.release({ success: true, data: { binding: fakeBinding() } })
     nowSpy.mockRestore()
     const res = await p
     expect(res.ok).toBe(false)
@@ -258,13 +289,12 @@ describe('round23 commit-revocation-gate — 成功提交与撤销门禁 (T-01..
 
   it('同步复核失败（主文件在 prep 后被删除）→ 原业务错误、session=failed、二次提交 DRAFT_SESSION_FAILED', async () => {
     const { draftToken, mainP } = prepSuccessCase()
-    let pendingResolve: any = null
-    handlers.__setStorageBindingService({ createStorageBinding: vi.fn(async () => new Promise((res) => { pendingResolve = res })) })
+    const binding = pauseStorageBinding()
     const ipc = handler()
     const p = ipc['media-group-commit-draft'](mockEvent(), { draftSessionToken: draftToken, confirmed: confirmedDefault() })
-    await new Promise((r) => setTimeout(r, 20))
+    await binding.waitUntilEntered(p)
     fs.rmSync(mainP)
-    pendingResolve({ success: true, data: { binding: fakeBinding() } })
+    binding.release({ success: true, data: { binding: fakeBinding() } })
     const res = await p
     expect(res.ok).toBe(false)
     expect(res.code).toBe('FILE_CHANGED')
@@ -301,13 +331,12 @@ describe('round23 commit-revocation-gate — 成功提交与撤销门禁 (T-01..
 
   it('T-08: prep 失败 + await 中已撤销 → 权威 DRAFT_SESSION_REVOKED 优先', async () => {
     const { draftToken } = prepSuccessCase()
-    let pendingResolve: any = null
-    handlers.__setStorageBindingService({ createStorageBinding: vi.fn(async () => new Promise((res) => { pendingResolve = res })) })
+    const binding = pauseStorageBinding()
     const ipc = handler()
     const p = ipc['media-group-commit-draft'](mockEvent(), { draftSessionToken: draftToken, confirmed: confirmedDefault() })
-    await new Promise((r) => setTimeout(r, 20))
+    await binding.waitUntilEntered(p)
     draftSession.revokeDraftSession(draftToken, 1)
-    pendingResolve({ success: false, error: { code: 'STORAGE_ENUMERATION_FAILED', message: 'x' } })
+    binding.release({ success: false, error: { code: 'STORAGE_ENUMERATION_FAILED', message: 'x' } })
     const res = await p
     expect(res.ok).toBe(false)
     expect(res.code).toBe('DRAFT_SESSION_REVOKED')

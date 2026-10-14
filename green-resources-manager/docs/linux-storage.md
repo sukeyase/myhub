@@ -50,3 +50,26 @@ configuration. These checks use synthetic fixtures; desktop acceptance is pendin
 The supported snapshot feature is backup creation and validation, not restoration.
 The bootstrap restore workflow is not enabled on any platform; lower-level
 non-Windows restore guards remain intact.
+
+## Local resource availability on Linux
+
+Recommendations and search can check existing unbound absolute POSIX file and
+folder paths when Linux volume enumeration explicitly returns `UNSUPPORTED`.
+They share path eligibility with the existing local-resource opening resolver,
+keep the original path unchanged, and require a regular file/directory plus a
+successful read-access check. Missing paths (`ENOENT`/`ENOTDIR`) are `missing`;
+permission, I/O and other errors are `unknown`. Both remain excluded from
+recommendations. HTTP(S) retains its existing availability behavior.
+
+This is local-path compatibility, not Linux stable-volume identification. Every
+present binding, including malformed bindings, remains ineligible for this
+fallback. Foreign Windows/UNC paths, relative paths, file URLs and NUL-containing
+paths are rejected. Genuine enumeration failures, thrown errors and unsupported
+platforms other than Linux do not enable the fallback. Windows resolution and
+import authorization tokens are unchanged.
+
+An unbound missing mount cannot be identified as `drive-offline`; a replacement
+at the same unbound path cannot be distinguished by volume identity. Checks are
+point-in-time observations and grant no import/open authorization. Existing
+opening IPC error semantics are unchanged. Synthetic filesystem and SQLite tests
+cover this bounded behavior; they do not establish native Windows acceptance.

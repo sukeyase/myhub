@@ -4,9 +4,33 @@
 
 **本批为开发分支源码更新，不是正式安装包发布；推送状态以远端分支为准。未合并主分支，旧包验收不代表本批新包验收。**
 
-上一阶段源码已于09:05 UTC推送并核对远端为 `31931fbd42253538df2f556cbda4bce8e551c7cb`。后续详情阶段基线为 `9b6bc4f`；后续缩放阶段已发布为 `f40413f49a1b9f320b02fcbe602518e4f326a2d1`；验收合同24路径批次已发布并核对为 `601c17212d4a3d96b6437dcb6603fda4e2e6d173`，该头check-runs为0（不等于CI通过）；当前卷查找性能阶段已发布62ca9bc3083fca4de9c775169fda3e0737e6910b并远端核对、check-runs为0；tuple物化为后续迭代，不将旧提交视为本轮最终版本。
+历史发布沿革（不代表当前基线）：上一阶段源码已于09:05 UTC推送并核对远端为 `31931fbd42253538df2f556cbda4bce8e551c7cb`。后续详情阶段基线为 `9b6bc4f`；后续缩放阶段已发布为 `f40413f49a1b9f320b02fcbe602518e4f326a2d1`；验收合同24路径批次已发布并核对为 `601c17212d4a3d96b6437dcb6603fda4e2e6d173`，该头check-runs为0（不等于CI通过）；当时卷查找性能阶段已发布62ca9bc3083fca4de9c775169fda3e0737e6910b并远端核对、check-runs为0；tuple物化为后续迭代，不将旧提交视为本轮最终版本。
 
-## 最新状态快照（2026-10-14 22:18 UTC）
+## 最新状态快照（2026-10-14 23:19 UTC：推荐图库与Linux本地可用性）
+
+- 最近已发布开发基线为`65c4c9b5f9f25b30302c862e7810a97142c3136e`，树前缀`a0726ec5`。本轮冻结候选为28条归属源码/测试/说明路径（原实现25条，加Teleport集成测试2条、TTL同步测试1条），加本次3份既有状态文档共31条待发布路径。**尚未宣称本候选提交生效、主分支合并或正式发行**；不可变blob上传不等于分支已更新
+- **第二次普通、无诊断插桩portable聚合已结束，仍非全绿**：723文件（722通过/1失败），10,893测试（10,865通过/2失败/26跳过），801.61秒，退出1；运行前后源码清单完全一致。唯一失败文件为`recommendation-performance.spec.ts`：PERF-02实际3127.403383ms超过原3000ms，PERF-03实际6135.779589999999ms超过原6000ms。前三条Teleport假设与TTL同步失败均已在本次聚合通过。证据`../../../evidence/recommendation-linux-aggregate-final/verification-summary.json`及同目录运行日志/前后清单；预算未放宽，不宣称全绿或性能已修复
+- 本轮第一次聚合已失败且完整保留：723文件（719通过/4失败），10,861通过/5失败/26跳过，905.27秒，sourceStable=true；证据`../../../evidence/recommendation-linux-aggregate/verification-summary.json`。其中三条为Teleport之后未同步的测试假设（旧context后代CSS selector及A10/B04 wrapper内查询）；另有TTL用例pendingResolve未初始化、PERF-03查询6105.453569ms超过原6000ms预算。该失败不由后续定向绿灯改写
+- Teleport两文件测试已修复并加强真实body弹层/实际context排版、取消不改store/刷新及确认恰一次owner链；扩展普通/shuffle各7文件79项通过（seed20261015）。第一次扩展的冷态GRV导入触发5秒超时属于测试准备证据：依赖图准备移至beforeAll，每次mount仍resetModules并建立独立真实fixture，feedbackService未mock，原5秒交互预算不变。收据`../../../evidence/recommendation-gallery-next/integration-repair-receipt.md`，保留initial失败日志
+- TTL测试独立改为等待pending handler显式就绪再推进过期门禁，普通/shuffle各22项通过（主任务核实）；生产TTL规则未据此改变。测试类型兼容修复采用split/join而非提高target lib，并修正未知类型数组读取；最终全局TypeScript退出0。第二次聚合已验证Teleport与TTL修复通过，剩余失败仅为上述两项性能预算
+- GC诊断源码保持稳定，但未观察/控制组三项性能预算仍失败，约1037ms、5201ms、7266.9ms；有观察插桩样本通过。观察差异不是GC因果证明，不构成性能修复或稳定提速结论；最终普通无插桩重跑仍有上述两项性能预算失败，原预算/数据规模未放宽
+- 上一已完成聚合失败仍保留：`modal-select-aggregate-retry`为716文件（715通过/1失败）、10,712测试（10,685通过/1失败/26跳过），退出1；PERF-03的100k真实核心查询8012.672341ms超过原6000ms预算。该历史失败与本轮第一次失败分别保留；第二次聚合仍有性能失败，不能宣称性能门禁闭合，预算未放宽
+- `RecommendationSection.vue`图库基底、标题、动作、骨架/空态/错误及确认态改用既有语义令牌，保留网格、间距、尺寸、断点、内容与事件。确认沿`modalFocus.ts`复用焦点/隔离工具，补dialog语义、取消优先焦点、双向Tab、Escape取消、触发器焦点恢复、精确背景恢复与关闭/禁用/卸载/延迟setup清理；取消不清反馈、同tick重复确认仅发一次事件
+- 原生先发现嵌套fixed确认受滚动/变换祖先裁切（截图02），再改为body Teleport。生产主题/外观令牌由document.documentElement持有；确认自身data-layout保留context换行/间距，body兄弟区域隔离。确认两动作最小44px并保留focus-visible；确认及清除触发器hover使用可读文本令牌与危险边框，不新建调色板，不把浅红/白字令牌组合直接视为对比度认证
+- `RecommendationCard.vue`回退改用共享装饰性AppIcon身份；media group使用resource-view，不替换批准资产或资源payload。`recommendationCoverUrl.ts`编码原始本地文件名，保持已有http/https/data/file URL原字节及既有relative→file:///relative语义；非法UNC authority、未知协议、畸形Unicode失败关闭，cover源变化重置失败态。Windows盘符/UNC字符串用例不等于Windows真实加载通过
+- `DetailPanel.vue`只本地化收藏title/可访问名称、关闭名称、缺文件提示及评价标题；沿zh-CN/zh-TW/en/ja四词典复用已有键并增加common.detail两键。资源名、标签、评论、自定义动作文案、布局和持久化归属保持，不把只读drawer观察当成全部可编辑详情验收
+- Linux路径owner为`local-resource-path.js`和`availability-resolver.js`：仅Linux枚举明确返回UNSUPPORTED且完全无binding时，允许符合已有本地打开资格的绝对POSIX文件/目录做类型及读权限检查；缺失为missing，权限/I/O等为unknown，均不进入推荐。任何present binding（含false/0/空串等畸形值）、Windows/UNC、相对路径、file URL、NUL路径均不启用fallback；真实枚举错误、抛错和其他平台UNSUPPORTED不启用。无稳定卷身份、无新import/open授权；缺挂载不能区分drive-offline，同路径替换不能按卷身份识别
+- reviewer发现并闭合六处handoff边界：`recommendation-service.js`和`global-search-service.js`各三处`|| null`改为`?? null`，让畸形falsy binding传至严格拒绝逻辑。真实SQLite/文件系统回归覆盖资源、文件夹、媒体组及同步search过滤；不新增查询/写库owner。Linux语义限制另见[Linux存储](linux-storage.md#local-resource-availability-on-linux)
+- 定向普通/shuffle：图库4文件32项（seed20261015）；详情4文件38项（seed20261015）；卡片/URL2文件68项（seed271828）；Linux最终handoff14文件409项（seed142243），两个消费者另通过node --check。各批有重叠，不相加为唯一全量数。收据分别在`../../../evidence/recommendation-gallery-next/`及`../../../evidence/linux-local-availability-next/`
+- raw tuple优化试验已撤回：ABBAAB基线中位5263.3ms、候选5273.6ms（+0.20%），无有意义总耗时收益；只保留`recommendation-resource-row-materialization.spec.ts`行为回归，不要求内部row形状。生产优化恢复后才继续Linux修复。8次定向PERF-03通过不闭合旧聚合失败、不证明提速；完整报告`../../../evidence/recommendation-resource-tuples-experiment/REPORT.md`
+- Linux真实原生最终UI入口`main-CJHgvQrH.js`：D/dark1178×814图库与居中完整确认（09–12）；B同尺寸（13–14）；A1178图库（15）及800×600图库/居中确认（16–17）。09已显示真正本地image/audio推荐和特殊字符文件名封面。Shift+Tab取消→确认、Tab确认→取消、Escape取消及恢复清除触发器已验（04–07）。窄窗侧栏退化，卡片动作可经滚动到达，未见横向文案重叠。证据`../../../evidence/recommendation-gallery-native-20261015/native-report.md`及对应图片，全部为独立合成QA资源，不改原用户数据
+- D/dark的run-XO13npSC在六处nullish修复前且退出0；新鲜2771文件同步包含最终handoff后再验B/A，run-69GDurYj于22:48确认退出0。`../../../evidence/recommendation-linux-handoff-final/runtime-parity.json`记录2771匹配、fresh目录与退役payload缺席；这不是新包验收。原生只测取消，确认提交为自动测试覆盖；四语言有自动测试，但本轮只原生检查英文只读drawer。loading/shimmer、读屏、全语言长文案与正式像素对比度未认证
+- 原生旧`main-B7hnbk1r.js` PID3526清理期间/之后SIGSEGV仍未定位；后续exit0不证明已修复或与select变更有因果。诊断见`../../../evidence/native-shutdown-diagnostics-20261015/report.md`。DBus与Ctrl+F12注册警告保持独立观察，不猜测快捷键占用来源
+- **Windows真实原生NOT RUN**；portable历史材料/Windows整文件选择边界与混合跳过仍须按最终报告说明，不把portable称无排除全套。旧tar.gz/AppRun与ASAR验收仅覆盖705d93b基线，不能继承到本31路径候选；当前31路径候选未新打包。AppImage FUSE、原创提示音真实听觉/端到端认证仍未建立。恢复执行、私有自动更新/公开feed继续禁用，技能上传暂停；A/B/D资产、具名引擎标记与用户静音语义保持
+
+本次状态维护只编辑3份既有状态文档，不运行新测试/构建、不操作GUI或提交。原25条及后补3条归属路径、证据草案见`../../../evidence/recommendation-linux-handoff-final/phase-report-draft.md`；当前聚合终态以上述723文件/2项性能失败为准，31路径候选发布仍待远端提交核对。下方22:18及更早内容均为历史收据，其中“最新/当前/待实现”仅指当时版本；旧五项审计的有界实现已由本节更新，未测矩阵仍保留。
+
+## 历史modal/select状态快照（2026-10-14 22:18 UTC）
 
 - 最近已发布开发基线为`705d93b7943f09dc6e692676faf1876218ea74e2`，树`d05c8884687cf074a6ecf1b7fa937c6a7765c9f6`。本轮modal/select冻结清单`../../../evidence/modal-select-final/snapshot-manifest.json`包含8条源码/测试路径；加本次3份状态文档共11条待发布路径。尚未宣称本轮提交、主分支合并或正式发行
 - 本轮沿现有资源编辑弹窗修正视口边界、底部动作和标签区，沿共享`FunSelectSlot`修正裁切祖先内上下放置、可用高度及菜单内部键盘滚动。modal定向普通129项/shuffle129项、select定向普通48项/shuffle48项通过；各批范围不相加为全量。全局TypeScript退出0，新鲜Vite构建退出0，入口`main-mQMw4_Vp.js`；2,763份新鲜同步运行时文件匹配
@@ -21,7 +45,7 @@
 
 本次文档维护只修改这3份既有状态文档，未运行测试/构建、操作GUI、上传或提交。以上计数与原生结果来自冻结证据及主任务回报。以下历史收据原样保留（标题注明历史）；其中“当前/最新/待验”只描述当时版本，当前状态以上述快照为准。
 
-接口责任及五项待实现路线图见[模块状态](development-status.md#当前modalselect接口归属与后续边界2218-utc)；不与本批8路径补丁混算。
+接口责任及五项待实现路线图见[模块状态](development-status.md#历史modalselect接口归属与后续边界2218-utc)；不与本批8路径补丁混算。
 
 ## 历史共享控件与提示音快照（2026-10-14 21:24 UTC）
 

@@ -41,7 +41,7 @@ function hit(overrides: Partial<RecommendationHit> = {}): RecommendationHit {
 
 function mountSection(props: Record<string, unknown> = {}) {
   return mount(RecommendationSection, {
-    global: { plugins: [i18n as any] },
+    global: { plugins: [i18n as any], stubs: { teleport: true } },
     props,
   })
 }

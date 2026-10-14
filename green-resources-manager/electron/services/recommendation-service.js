@@ -667,18 +667,18 @@ function createRecommendationService({ acquireDb: acquireDbOpt, availabilityReso
       availBatch.push({ key, resourcePath, storageBinding })
     }
     for (const r of atomicResources) {
-      pushAvail(eKeyResource(r.identity, r.id), r.p.resourcePath || null, r.p.storageBinding || null)
+      pushAvail(eKeyResource(r.identity, r.id), r.p.resourcePath || null, r.p.storageBinding ?? null)
     }
     const physicalFolders = []
     for (const f of atomicFolders) {
       const pp = typeof f.p.physicalFolderPath === 'string' && f.p.physicalFolderPath.length > 0 ? f.p.physicalFolderPath : null
-      if (pp) { physicalFolders.push(f); pushAvail(eKeyFolder(f.id), pp, f.p.storageBinding || null) }
+      if (pp) { physicalFolders.push(f); pushAvail(eKeyFolder(f.id), pp, f.p.storageBinding ?? null) }
     }
     let contextGroup = null
     if (context.kind === 'mediaGroup') {
       contextGroup = groupById.get(context.groupId)
       for (const vm of contextGroup.allValidMembers) {
-        pushAvail(eKeyResource(vm.ident, vm.mem.resourceId), vm.res.p.resourcePath || null, vm.res.p.storageBinding || null)
+        pushAvail(eKeyResource(vm.ident, vm.mem.resourceId), vm.res.p.resourcePath || null, vm.res.p.storageBinding ?? null)
       }
     }
     const statusByKey = new Map()

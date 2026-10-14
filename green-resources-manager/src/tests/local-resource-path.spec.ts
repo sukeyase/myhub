@@ -26,3 +26,14 @@ describe('unbound POSIX resource paths', () => {
     expect(resolveLocalResourcePath({ version: 1, stableId: 'windows-volume' }, '/tmp')).toMatchObject({ success: false, error: { code: 'UNSUPPORTED' } })
   })
 })
+
+describe('shared POSIX eligibility', () => {
+  const { isUnboundPosixResourcePath } = require('../../electron/services/local-resource-path')
+  it.each([{}, false, 0, '', { stableId: '' }])('rejects all non-null binding values %j', binding => {
+    expect(isUnboundPosixResourcePath(binding, '/tmp/file')).toBe(false)
+    expect(resolveLocalResourcePath(binding, '/tmp/file')).toMatchObject({ success: false, error: { code: 'UNSUPPORTED' } })
+  })
+  it('accepts absent bindings without transforming the path', () => {
+    for (const binding of [null, undefined]) expect(isUnboundPosixResourcePath(binding, '/tmp/漫画 #1 100%.cbz')).toBe(true)
+  })
+})

@@ -3,6 +3,10 @@ import * as path from 'node:path'
 import * as postcss from 'postcss'
 import { compileStyle, parse as parseVueSfc } from '@vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import RecommendationSection from '../components/recommendation/RecommendationSection.vue'
+import i18n from '../locales'
 
 const sourceRoot = path.resolve(process.cwd(), 'src')
 const tokenCssPath = path.resolve(sourceRoot, 'styles', 'base', 'tokens.css')
@@ -256,7 +260,7 @@ describe('recommendation typography roles (compiled production SFC CSS)', () => 
     ), { fontSize: '0.875rem', lineHeight: '1.5' })
     expectTypography(sectionStyle, scopedNestedSelector(
       sectionStyle,
-      ".recommendation-section[data-layout='context']",
+      ".rec-confirm-overlay[data-layout='context']",
       '.rec-confirm-actions',
       'button',
     ), { fontSize: '0.875rem', lineHeight: '1.5' })
@@ -272,6 +276,44 @@ describe('recommendation typography roles (compiled production SFC CSS)', () => 
       ".recommendation-section[data-layout='context']",
       '.rec-state',
     ))
+  })
+
+  it('applies the context typography to the real body-Teleported confirmation', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'transform: translateY(-680px); overflow: hidden'
+    const style = document.createElement('style')
+    // Apply the compiled production declarations without the synthetic test scope.
+    style.textContent = tokenCss.toString() + sectionStyle.root.toString().split(sectionStyle.scopeAttribute).join('')
+    document.head.append(style)
+    document.body.append(host)
+    const wrapper = mount(RecommendationSection, {
+      attachTo: host,
+      props: { layout: 'context', feedbackEnabled: true },
+      global: { plugins: [i18n] },
+    })
+    try {
+      await wrapper.get('.rec-clear').trigger('click')
+      await nextTick()
+      const overlay = document.body.querySelector<HTMLElement>(".rec-confirm-overlay[data-layout='context']")!
+      expect(overlay).not.toBeNull()
+      expect(overlay.parentElement).toBe(document.body)
+      expect(host.contains(overlay)).toBe(false)
+      expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-modal')).toBe('true')
+      const actions = overlay.querySelectorAll('.rec-confirm-actions button')
+      expect(actions).toHaveLength(2)
+      for (const action of actions) {
+        const computed = getComputedStyle(action)
+        expect(computed.fontSize).toBe('14px')
+        expect(computed.lineHeight).toBe('1.5')
+        expect(computed.minHeight).toBe('44px')
+        expect(computed.whiteSpace).toBe('normal')
+      }
+    } finally {
+      wrapper.unmount()
+      host.remove()
+      style.remove()
+    }
+    expect(document.body.querySelector('.rec-confirm-overlay')).toBeNull()
   })
 
   it('uses 14/1.5 for card titles and feedback, and 12/1.5 for static card metadata', () => {

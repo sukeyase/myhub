@@ -163,6 +163,8 @@
     "removeTag": "Remove tag: {tag}"
   },
   "detail": {
+    "localFileMissing": "Local file not found",
+    "myReview": "My review",
     "rightEmptyHint": "Select a resource from the list to view details"
   },
   "resourceCard": {

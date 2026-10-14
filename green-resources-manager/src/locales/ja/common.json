@@ -163,6 +163,8 @@
     "removeTag": "{tag}タグを削除"
   },
   "detail": {
+    "localFileMissing": "ローカルファイルが見つかりません",
+    "myReview": "自分の評価",
     "rightEmptyHint": "左のリストからリソースを選択して詳細を表示"
   },
   "resourceCard": {

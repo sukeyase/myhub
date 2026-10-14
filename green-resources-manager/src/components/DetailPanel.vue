@@ -7,12 +7,12 @@
           class="detail-favorite"
           :class="{ 'favorited': itemFavorited }"
           @click="handleFavoriteClick"
-          :title="itemFavorited ? '取消收藏' : '收藏'"
-          :aria-label="itemFavorited ? '取消收藏' : '收藏'"
+          :title="favoriteLabel"
+          :aria-label="favoriteLabel"
         >
           <AppIcon :name="itemFavorited ? 'star-filled' : 'star-outline'" decorative size="20" />
         </button>
-        <button v-if="!embedded" class="detail-close" @click="close" aria-label="关闭"><AppIcon name="close" decorative size="18" /></button>
+        <button v-if="!embedded" class="detail-close" @click="close" :aria-label="translate('common.close')"><AppIcon name="close" decorative size="18" /></button>
       </div>
       <div class="detail-body" v-if="item">
         <div class="detail-left">
@@ -24,7 +24,7 @@
               @error="handleImageError"
             >
             <!-- 文件不存在错误图标 -->
-            <div v-if="showFileError" class="file-error-icon" title="本地文件不存在">
+            <div v-if="showFileError" class="file-error-icon" :title="translate('common.detail.localFileMissing')">
               <AppIcon name="warning" decorative size="16" />
             </div>
           </div>
@@ -106,7 +106,7 @@
           
           <!-- Secondary personal review follows the resource identity and facts. -->
           <div class="detail-rating">
-            <h4 class="rating-title">我的评价</h4>
+            <h4 class="rating-title">{{ translate('common.detail.myReview') }}</h4>
             <fun-rate
               :model-value="getFieldValue(item.rating) || 0"
               :comment="getFieldValue(item.comment) || getFieldValue(item.notes) || ''"
@@ -212,6 +212,9 @@ export default {
     }
   },
   computed: {
+    favoriteLabel() {
+      return i18n.global.t(this.itemFavorited ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff')
+    },
     primaryDetailActions() {
       return this.embedded ? this.computedActions.filter(action => action.key !== 'remove') : this.computedActions
     },
@@ -412,6 +415,7 @@ export default {
     }
   },
   methods: {
+    translate(key) { return i18n.global.t(key) },
     resolveIconKey,
     /** Phase 14: tag aria-label（经 i18n 单例，不依赖应用级 $t 注入） */
     tagAriaLabel(tag) {

@@ -428,7 +428,7 @@ function collectEntities(db,q,scopedCandidates=null){
       reference:{resourceId,resourceType:identity,pageId},
       resourcePayload:{...p},
       parentFolderId:p.parentFolderId||null,ancestors,customCategoryIds:[...new Set(catIds)],
-      _availRp:p.resourcePath||null,_availBinding:p.storageBinding||null,
+      _availRp:p.resourcePath||null,_availBinding:p.storageBinding??null,
       sourceTable:table,_tagEntries:entries,
     })
   }
@@ -446,7 +446,7 @@ function collectEntities(db,q,scopedCandidates=null){
     if(q.createdAtTo&&p.createdAt&&new Date(p.createdAt).getTime()>new Date(q.createdAtTo).getTime())continue
     let ancestors=null
     if(p.parentFolderId) ancestors=buildAncestors(db,p.parentFolderId,f.pageId)
-    folders.push({kind:'folder',id:f.id,folderId:f.id,pageId:f.pageId,resourceType:identity,name:p.name||'',description:p.description||'',tags:displayTags(entries),cover:p.cachedCoverPath||undefined,parentFolderId:p.parentFolderId||null,ancestors,createdAt:p.createdAt||null,updatedAt:p.updatedAt||null,_availRp:p.physicalFolderPath||null,_availBinding:p.storageBinding||null,_tagEntries:entries})
+    folders.push({kind:'folder',id:f.id,folderId:f.id,pageId:f.pageId,resourceType:identity,name:p.name||'',description:p.description||'',tags:displayTags(entries),cover:p.cachedCoverPath||undefined,parentFolderId:p.parentFolderId||null,ancestors,createdAt:p.createdAt||null,updatedAt:p.updatedAt||null,_availRp:p.physicalFolderPath||null,_availBinding:p.storageBinding??null,_tagEntries:entries})
   }
   return {resources:deduped,folders}
 }
@@ -727,7 +727,7 @@ function createGlobalSearchService(options={}){
           if(!seen.has(key)){seen.set(key,uniqueEnts.length);uniqueEnts.push(e)}
         }
         try{
-          const avMap=await availResolver.resolveAvailabilityBatch(uniqueEnts.map(e=>({resourcePath:e._availRp||null,storageBinding:e._availBinding||null})))
+          const avMap=await availResolver.resolveAvailabilityBatch(uniqueEnts.map(e=>({resourcePath:e._availRp||null,storageBinding:e._availBinding??null})))
           // Map status back
           const statusByKey=new Map()
           for(const [idx,status] of avMap){statusByKey.set(uniqueEnts[idx].kind==='resource'?eKey('resource',uniqueEnts[idx].resourceType,uniqueEnts[idx].resourceId):eKey(uniqueEnts[idx].kind,uniqueEnts[idx].id,uniqueEnts[idx].id),status)}

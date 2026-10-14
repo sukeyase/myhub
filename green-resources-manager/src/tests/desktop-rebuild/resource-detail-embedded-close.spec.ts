@@ -3,7 +3,7 @@
  * The GRV shell is outside this seam; these tests do not claim GRV/Electron
  * integration evidence.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import {
   createApp,
@@ -16,6 +16,7 @@ import {
 import { createI18n } from 'vue-i18n'
 
 import DetailPanel from '../../components/DetailPanel.vue'
+import i18n from '../../locales'
 import ResourceLibraryContextContent from '../../components/resource-library/ResourceLibraryContextContent.vue'
 import { AudioFolder } from '../../configs/resources/audioFolder.ts'
 import { Game } from '../../configs/resources/game.ts'
@@ -33,6 +34,8 @@ interface MountedTarget {
 }
 
 const mountedTargets = new Set<MountedTarget>()
+const originalLocale = i18n.global.locale.value
+beforeEach(() => { i18n.global.locale.value = 'zh-CN' })
 
 function mountOwned(
   component: Component,
@@ -108,6 +111,7 @@ afterEach(async () => {
 
   await flushPromises()
   vi.restoreAllMocks()
+  i18n.global.locale.value = originalLocale
 
   if (cleanupFailed) throw cleanupError
 })

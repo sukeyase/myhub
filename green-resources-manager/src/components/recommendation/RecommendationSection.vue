@@ -4,18 +4,20 @@
     <div class="rec-header">
       <h2 class="rec-title">{{ $t('recommendation.generalRecommendation') }}</h2>
       <div class="rec-header-actions">
-        <button v-if="feedbackEnabled" type="button" class="rec-clear" @click="showClearConfirm = true">
+        <button v-if="feedbackEnabled" type="button" class="rec-clear" @click="openClearConfirm">
           {{ $t('recommendation.clearFeedback') }}
         </button>
-        <div v-if="showClearConfirm" class="rec-confirm-overlay" @click.self="showClearConfirm = false">
-          <div class="rec-confirm-box">
-            <p>{{ $t('recommendation.clearFeedbackConfirm') }}</p>
-            <div class="rec-confirm-actions">
-              <button type="button" class="rec-confirm-cancel" @click="showClearConfirm = false">{{ $t('common.cancel') }}</button>
-              <button type="button" class="rec-confirm-ok" @click="showClearConfirm = false; $emit('clearFeedback')">{{ $t('common.confirm') }}</button>
+        <Teleport to="body">
+          <div v-if="showClearConfirm" class="rec-confirm-overlay" :data-layout="layout" @click.self="closeClearConfirm">
+            <div ref="confirmBox" class="rec-confirm-box" role="dialog" aria-modal="true" :aria-label="$t('recommendation.clearFeedbackConfirm')" tabindex="-1">
+              <p>{{ $t('recommendation.clearFeedbackConfirm') }}</p>
+              <div class="rec-confirm-actions">
+                <button type="button" class="rec-confirm-cancel" @click="closeClearConfirm">{{ $t('common.cancel') }}</button>
+                <button type="button" class="rec-confirm-ok" @click="confirmClearFeedback">{{ $t('common.confirm') }}</button>
+              </div>
             </div>
           </div>
-        </div>
+        </Teleport>
         <button type="button" class="rec-refresh" @click="$emit('refresh')">
           {{ $t('recommendation.refresh') }}
         </button>
@@ -57,12 +59,14 @@
 </template>
 
 <script lang="ts">
+import { defineComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { activateFocusTrap, isolateBackground } from '../../utils/modalFocus'
 import type { RecommendationErrorCode, RecommendationHit } from '../../types/recommendation'
 import RecommendationCard from './RecommendationCard.vue'
 
 type RecommendationLayout = 'gallery' | 'context'
 
-export default {
+export default defineComponent({
   name: 'RecommendationSection',
   components: { RecommendationCard },
   props: {
@@ -105,24 +109,83 @@ export default {
     },
   },
   emits: ['refresh', 'select', 'dismiss', 'reduceTag', 'clearFeedback'],
-  data() {
-    return { showClearConfirm: false }
+  setup(props, { emit }) {
+    const showClearConfirm = ref(false)
+    const confirmBox = ref<HTMLElement | null>(null)
+    let previousFocus: HTMLElement | null = null
+    let presentation = 0
+    let releaseTrap: (() => void) | undefined
+    let restoreBackground: Array<() => void> = []
+
+    function closeClearConfirm() {
+      presentation += 1
+      showClearConfirm.value = false
+      releaseTrap?.()
+      releaseTrap = undefined
+      restoreBackground.reverse().forEach(restore => restore())
+      restoreBackground = []
+      const target = previousFocus
+      previousFocus = null
+      if (target?.isConnected) target.focus()
+    }
+
+    function openClearConfirm(event: MouseEvent) {
+      if (props.disabled || !props.feedbackEnabled || showClearConfirm.value) return
+      previousFocus = event.currentTarget instanceof HTMLElement
+        ? event.currentTarget : document.activeElement as HTMLElement | null
+      showClearConfirm.value = true
+      const session = ++presentation
+      nextTick(() => {
+        const box = confirmBox.value
+        if (session !== presentation || !showClearConfirm.value || !box) return
+        releaseTrap = activateFocusTrap({ container: box })
+        // Appearance tokens live on documentElement. Body placement preserves
+        // them while escaping transformed/scroll-clipped homepage ancestors.
+        restoreBackground.push(isolateBackground({
+          modalElement: box.parentElement!, root: document.body,
+        }))
+      })
+    }
+
+    function confirmClearFeedback() {
+      if (!showClearConfirm.value || props.disabled || !props.feedbackEnabled) return
+      closeClearConfirm()
+      emit('clearFeedback')
+    }
+
+    function onKeydown(event: KeyboardEvent) {
+      if (!showClearConfirm.value || event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      closeClearConfirm()
+    }
+
+    watch(showClearConfirm, visible => {
+      if (visible) document.addEventListener('keydown', onKeydown, true)
+      else document.removeEventListener('keydown', onKeydown, true)
+    }, { flush: 'sync' })
+    watch(() => props.disabled || !props.feedbackEnabled, unavailable => {
+      if (unavailable) closeClearConfirm()
+    }, { flush: 'sync' })
+    onBeforeUnmount(closeClearConfirm)
+
+    return { showClearConfirm, confirmBox, openClearConfirm, closeClearConfirm, confirmClearFeedback }
   },
   computed: {
     skeletonCount(): number {
       return Math.min(Math.max(this.limit, 1), 50)
     },
   },
-}
+})
 </script>
 
 <style scoped>
 .recommendation-section {
   margin-bottom: 3rem;
-  background: white;
+  background: var(--bg-card);
   border-radius: 8px;
   padding: 1.5rem;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2px 4px var(--shadow-light);
 }
 
 .rec-header {
@@ -137,18 +200,18 @@ export default {
   font-weight: 600;
   line-height: 1.35;
   margin: 0;
-  color: #333;
+  color: var(--text-primary);
 }
 
 .rec-header-actions { display: flex; align-items: center; gap: 8px; }
 .rec-clear {
-  background: #fff; color: #94a3b8; border: 1px solid #e2e8f0;
+  background: var(--bg-card); color: var(--text-secondary); border: 1px solid var(--border-color);
   padding: 0.4rem 0.8rem; border-radius: 6px; font-size: var(--font-size-base); line-height: var(--line-height-base); cursor: pointer;
 }
-.rec-clear:hover { color: #ef4444; border-color: #ef4444; }
+.rec-clear:hover { color: var(--text-primary); border-color: var(--status-error); }
 .rec-refresh {
-  background: #2563eb;
-  color: white;
+  background: var(--color-primary);
+  color: var(--text-inverse);
   border: none;
   padding: 0.5rem 1rem;
   border-radius: 6px;
@@ -159,7 +222,7 @@ export default {
 }
 
 .rec-refresh:hover {
-  background: #1d4ed8;
+  background: var(--color-primary-hover);
 }
 
 .rec-grid {
@@ -171,7 +234,7 @@ export default {
 .rec-skeleton {
   aspect-ratio: 4 / 5;
   border-radius: 10px;
-  background: linear-gradient(100deg, #f1f5f9 40%, #e2e8f0 50%, #f1f5f9 60%);
+  background: linear-gradient(100deg, var(--bg-page) 40%, var(--border-color) 50%, var(--bg-page) 60%);
   background-size: 200% 100%;
   animation: rec-shimmer 1.2s ease-in-out infinite;
 }
@@ -186,7 +249,7 @@ export default {
   padding: 2.5rem 1rem;
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .rec-state-text {
@@ -194,9 +257,9 @@ export default {
 }
 
 .rec-retry {
-  background: #fff;
-  color: #2563eb;
-  border: 1px solid #2563eb;
+  background: var(--bg-card);
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary);
   padding: 0.4rem 1rem;
   border-radius: 6px;
   font-size: var(--font-size-base);
@@ -205,16 +268,16 @@ export default {
 }
 
 .rec-retry:hover {
-  background: rgba(37, 99, 235, 0.06);
+  background: var(--color-primary-soft);
 }
 
-.rec-confirm-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.rec-confirm-box { background: #fff; border-radius: 10px; padding: 24px; max-width: 360px; box-shadow: 0 4px 24px rgba(0,0,0,0.15); }
-.rec-confirm-box p { margin: 0 0 16px; font-size: var(--font-size-base); line-height: var(--line-height-base); color: #0f172a; }
+.rec-confirm-overlay { position: fixed; inset: 0; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.rec-confirm-box { background: var(--bg-card); border-radius: 10px; padding: 24px; max-width: 360px; box-shadow: 0 4px 24px var(--shadow-medium); }
+.rec-confirm-box p { margin: 0 0 16px; font-size: var(--font-size-base); line-height: var(--line-height-base); color: var(--text-primary); }
 .rec-confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
-.rec-confirm-actions button { font-size: var(--font-size-base); line-height: var(--line-height-base); }
-.rec-confirm-cancel { background: #f1f5f9; border: 1px solid #e2e8f0; color: #475569; padding: 6px 16px; border-radius: 6px; cursor: pointer; }
-.rec-confirm-ok { background: #ef4444; border: none; color: #fff; padding: 6px 16px; border-radius: 6px; cursor: pointer; }
+.rec-confirm-actions button { min-height: 44px; font-size: var(--font-size-base); line-height: var(--line-height-base); }
+.rec-confirm-cancel { background: var(--bg-page); border: 1px solid var(--border-color); color: var(--text-secondary); padding: 6px 16px; border-radius: 6px; cursor: pointer; }
+.rec-confirm-ok { background: var(--bg-card); border: 1px solid var(--status-error); color: var(--text-primary); padding: 6px 16px; border-radius: 6px; cursor: pointer; }
 
 @media (max-width: 1200px) {
   .rec-grid {
@@ -337,13 +400,13 @@ export default {
   overflow-wrap: anywhere;
 }
 
-.recommendation-section[data-layout='context'] .rec-confirm-actions {
+.rec-confirm-overlay[data-layout='context'] .rec-confirm-actions {
   flex-wrap: wrap;
 }
 
-.recommendation-section[data-layout='context'] .rec-confirm-actions button {
+.rec-confirm-overlay[data-layout='context'] .rec-confirm-actions button {
   min-width: 0;
-  min-height: 2rem;
+  min-height: 44px;
   padding: var(--spacing-xs) var(--spacing-sm);
   border-radius: var(--radius-md);
   font: inherit;
@@ -353,7 +416,8 @@ export default {
   overflow-wrap: anywhere;
 }
 
-.recommendation-section[data-layout='context'] button:focus-visible {
+.recommendation-section button:focus-visible,
+.rec-confirm-overlay button:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
