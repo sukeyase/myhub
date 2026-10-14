@@ -1,7 +1,7 @@
 <template>
   <section
     class="resource-filter-summary"
-    :class="{ 'resource-filter-summary--tag-options': showTagOptions }"
+    :class="{ 'resource-filter-summary--tag-options': showTagOptions, 'resource-filter-summary--idle': conditions.length === 0 }"
     :data-scope-key="scopeKey"
     aria-labelledby="resource-filter-summary-title"
   >

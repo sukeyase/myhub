@@ -64,26 +64,29 @@
         <LibraryPageFrame>
           <!-- Round 23D 阶段二（第二个内部步骤）：类型范围胶囊。仅十类类型页显示；
               文件夹独立窗口（isFolderWindow）绝不显示类型胶囊（showTypeCapsule 门禁）。 -->
-          <template v-if="showTypeCapsule" #categories>
-            <TypeCapsuleBar
-              :current-scope="typeCapsuleCurrentScope"
-              :scopes="typeCapsuleScopes"
-              :compact="true"
-              aria-label="资源类型范围"
-              @navigate="handleTypeCapsuleNavigate"
-            />
+          <template #categories>
+            <div class="grv-scope-controls">
+              <TypeCapsuleBar
+                v-if="showTypeCapsule"
+                :current-scope="typeCapsuleCurrentScope"
+                :scopes="typeCapsuleScopes"
+                :compact="true"
+                aria-label="资源类型范围"
+                @navigate="handleTypeCapsuleNavigate"
+              />
+              <ResourceFilterSummary
+                :filters="pageFilterData.filters"
+                :scope-key="filterPresentationScopeKey"
+                :presentation="filterPresentation"
+                :show-tag-options="true"
+                :collapsible-tag-options="true"
+                :is-loading="pageFilterLoading"
+                @filter-select="dispatchFilterSelect"
+                @filter-exclude="dispatchFilterExclude"
+                @filter-clear="dispatchFilterClear"
+              />
+            </div>
           </template>
-          <ResourceFilterSummary
-            :filters="pageFilterData.filters"
-            :scope-key="filterPresentationScopeKey"
-            :presentation="filterPresentation"
-            :show-tag-options="true"
-            :collapsible-tag-options="true"
-            :is-loading="pageFilterLoading"
-            @filter-select="dispatchFilterSelect"
-            @filter-exclude="dispatchFilterExclude"
-            @filter-clear="dispatchFilterClear"
-          />
           <BaseView
       ref="baseView"
       :items="items"
@@ -6433,6 +6436,107 @@ export default defineComponent({
   flex-direction: column;
 }
 
+// Keep the scope and disclosure together; no second query or panel state.
+.grv-scope-controls {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  width: 100%;
+  min-width: 0;
+}
+
+.grv-scope-controls :deep(.type-capsule-bar) {
+  flex: 0 1 auto;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary) {
+  flex: 1 1 14rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+// Active heading, clear action and chips share available width, while the
+// disclosure and its candidates keep their own full-width region below.
+.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle)) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle) .resource-filter-summary__heading) {
+  display: contents;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary__conditions) {
+  flex: 1 1 auto;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary:not(.resource-filter-summary--idle) .resource-filter-summary__tag-options) {
+  flex: 1 0 100%;
+}
+
+// Retain the accessible section name without an empty visual heading row.
+.grv-scope-controls :deep(.resource-filter-summary--idle .resource-filter-summary__heading) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.grv-scope-controls :deep(.resource-filter-summary--idle .resource-filter-summary__conditions) {
+  display: none;
+}
+
+.generic-resource-workspace :deep(.library-page-frame__categories) {
+  margin-block-end: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-md);
+  overflow: visible;
+}
+
+// The toolbar already groups actions by purpose. Let those groups share a row
+// whenever their real content fits instead of forcing three rows below 800px.
+.generic-resource-workspace :deep(.grm-desktop-toolbar__grid) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-sm);
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__group--primary),
+.generic-resource-workspace :deep(.grm-desktop-toolbar__group--secondary) {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  max-width: 100%;
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__group--search) {
+  flex: 1 1 12rem;
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__search) {
+  max-width: none;
+}
+
+.generic-resource-workspace :deep(.grm-desktop-toolbar__layout) {
+  margin-inline-end: 0;
+}
+
+.generic-resource-workspace :deep(.app-page-header__text) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-sm);
+}
+
+.generic-resource-workspace :deep(.app-page-header__desc) {
+  margin: 0;
+}
+
 // Round 5B-Fix 2：右侧面板空态（未选择资源时打开右侧面板的占位）
 .grv-right-panel-empty {
   padding: var(--spacing-xl);
@@ -6526,7 +6630,7 @@ export default defineComponent({
   height: auto;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: clamp(var(--spacing-md), 2vw, var(--spacing-xl));
+  padding: var(--spacing-sm) clamp(var(--spacing-md), 2vw, var(--spacing-xl));
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg-page) 88%, var(--bg-card));
