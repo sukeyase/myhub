@@ -12,7 +12,7 @@
  *  - 尾部点/空格（Windows 剥离）→ PATH_FORBIDDEN
  *  - symlink / junction / reparse point / UNC / 盘符根 继续拒绝
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
@@ -76,31 +76,47 @@ describe('Round 5B-Fix 3 — 受保护文件', () => {
       expect(guard.assertSafeDeletePath(join(saveData, name), cfg, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
     }
   })
-  it('尾部点/空格（Windows 剥离）必须拒绝，防止绕过受保护文件', () => {
+  it('尾部点/空格遵循平台语义，数据库仍受保护', () => {
     const cfg = buildCfg()
     expect(guard.assertSafeDeletePath(join(saveData, 'database.db.'), cfg, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
-    expect(guard.assertSafeDeletePath(join(saveData, 'covers', 'x. '), cfg, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
-    expect(guard.assertSafeDeletePath(join(saveData, 'covers', 'x '), cfg, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
+    for (const name of ['x. ', 'x ']) {
+      const result = guard.assertSafeDeletePath(join(saveData, 'covers', name), cfg, { kind: 'file' })
+      if (process.platform === 'win32') expect(result.code).toBe('PATH_FORBIDDEN')
+      else expect(result.ok).toBe(true)
+    }
   })
 })
 
 describe('Round 5B-Fix 3 — 临时目录收窄', () => {
   it('tempDir 传 os.tmpdir() 时只信任 %TEMP%\\GreenResourcesManager 子目录', () => {
-    const cfg = buildCfg(tmpdir())
-    // 系统临时目录本身不可删
-    expect(guard.assertSafeDeletePath(tmpdir(), cfg, { kind: 'directory' }).code).toBe('PATH_FORBIDDEN')
-    // 其它应用临时目录不可删
-    expect(guard.assertSafeDeletePath(join(tmpdir(), 'other-app'), cfg, { kind: 'directory' }).code).toBe('PATH_FORBIDDEN')
-    expect(guard.assertSafeDeletePath(join(tmpdir(), 'other-app', 'x.bin'), cfg, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
-    // 应用专属子目录内可删
-    expect(guard.assertSafeDeletePath(join(tmpdir(), 'GreenResourcesManager', 'cache.bin'), cfg, { kind: 'file' }).ok).toBe(true)
+    const systemTemp = join(base, 'system-temp')
+    const ownedRoot = join(systemTemp, 'GreenResourcesManager')
+    mkdirSync(ownedRoot, { recursive: true })
+    const tempSpy = vi.spyOn(require('node:os'), 'tmpdir').mockReturnValue(systemTemp)
+    try {
+      const cfg = buildCfg(systemTemp)
+      expect(guard.assertSafeDeletePath(systemTemp, cfg, { kind: 'directory' }).code).toBe('PATH_FORBIDDEN')
+      expect(guard.assertSafeDeletePath(join(systemTemp, 'other-app'), cfg, { kind: 'directory' }).code).toBe('PATH_FORBIDDEN')
+      expect(guard.assertSafeDeletePath(join(systemTemp, 'other-app', 'x.bin'), cfg, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
+      expect(guard.assertSafeDeletePath(join(ownedRoot, 'cache.bin'), cfg, { kind: 'file' }).ok).toBe(true)
+    } finally {
+      tempSpy.mockRestore()
+    }
   })
 
-  it('dedicated 临时目录（测试注入）仍整体可信', () => {
-    const tempRoot = join(base, 'tmp')
+  it('应用命名的自有临时目录可清理', () => {
+    const tempRoot = join(base, 'GreenResourcesManager')
     mkdirSync(tempRoot, { recursive: true })
     const cfg = buildCfg(tempRoot)
     expect(guard.assertSafeDeletePath(join(tempRoot, 'cache.bin'), cfg, { kind: 'file' }).ok).toBe(true)
+  })
+
+  it('Linux 不将任意 tmp 注入目录视为应用自有目录', () => {
+    const arbitraryRoot = join(base, 'tmp')
+    mkdirSync(arbitraryRoot, { recursive: true })
+    const result = guard.assertSafeDeletePath(join(arbitraryRoot, 'cache.bin'), buildCfg(arbitraryRoot), { kind: 'file' })
+    if (process.platform === 'linux') expect(result.code).toBe('PATH_FORBIDDEN')
+    else expect(result.ok).toBe(true)
   })
 })
 

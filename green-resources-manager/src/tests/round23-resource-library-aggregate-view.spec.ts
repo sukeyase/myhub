@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { defineComponent } from 'vue'
 import i18n from '../locales'
 import ResourceLibraryAggregateScope from '../components/resource-library/ResourceLibraryAggregateScope.vue'
@@ -181,13 +181,14 @@ async function mountScope(
   api: ApiMock,
   pageIds: readonly string[],
   width = 1440,
+  routed = false,
 ): Promise<MountResult> {
   installControlledMatchMedia(width)
   vi.spyOn(pageConfigLoader, 'getAllPageConfigs').mockReturnValue(typeCapsuleMetadata)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/resource-library', name: 'resource-library', component: EmptyRoute },
+      { path: '/resource-library', name: 'resource-library', component: ResourceLibraryAggregateScope, props: { api, pageConfigSource: makePageConfigSource(pageIds) } },
       { path: '/category-center', name: 'category-center', component: EmptyRoute },
       { path: '/games', name: 'games', component: EmptyRoute },
       { path: '/images', name: 'images', component: EmptyRoute },
@@ -197,8 +198,8 @@ async function mountScope(
   await router.push({ name: 'resource-library' })
   const pinia = createPinia()
   setActivePinia(pinia)
-  const wrapper = mount(ResourceLibraryAggregateScope, {
-    props: { api, pageConfigSource: makePageConfigSource(pageIds) },
+  const wrapper = mount(routed ? RouterView : ResourceLibraryAggregateScope, {
+    ...(routed ? {} : { props: { api, pageConfigSource: makePageConfigSource(pageIds) } }),
     global: {
       plugins: [pinia, i18n, router],
       components: {
@@ -255,6 +256,157 @@ afterEach(async () => {
 })
 
 describe('ResourceLibraryAggregateScope 真实聚合页面', () => {
+  it('returns from category navigation to the same search, filters, sort, page and fresh selection', async () => {
+    const api = makeApi(async (pageId) => pageId === 'games'
+      ? ok(Array.from({ length: 30 }, (_, index) => row(`g${index}`, `Game ${String(index).padStart(2, '0')}`, 'game', ['Common'])))
+      : ok([row('g17', 'Manga', 'manga', ['Other'])]))
+    const { wrapper, router } = await mountScope(api, ['games', 'images'], 1440, true)
+    await wrapper.get('[data-testid="resource-library-search"]').setValue('game')
+    await wrapper.get('[data-testid="resource-library-type-games"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-tag-filter"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-sort"]').setValue('name:desc')
+    await wrapper.get('[data-testid="resource-library-page-size"]').setValue('12')
+    await wrapper.get('[data-testid="resource-library-next-page"]').trigger('click')
+    const selectedCard = wrapper.getComponent(MediaCard)
+    await selectedCard.trigger('click')
+    const originalResource = detailItem(wrapper)?.resource
+    expect(detailItem(wrapper)?.resourceId).toBe('g17')
+    await wrapper.get('.resource-library-aggregate-scope__category-center').trigger('click')
+    await drainAsyncWork()
+    expect(router.currentRoute.value.name).toBe('category-center')
+    expect(wrapper.findComponent(ResourceLibraryAggregateScope).exists()).toBe(false)
+    router.back()
+    await drainAsyncWork()
+    expect(router.currentRoute.value.name).toBe('resource-library')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('game')
+    expect(wrapper.get('[data-testid="resource-library-type-games"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="resource-library-tag-filter"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="resource-library-sort"]').element.value).toBe('name:desc')
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="resource-library-page-size"]').element.value).toBe('12')
+    expect(wrapper.text()).toContain('第 2 / 3 页')
+    expect(detailItem(wrapper)?.resourceId).toBe('g17')
+    expect(detailItem(wrapper)?.resourceType).toBe('games')
+    expect(detailItem(wrapper)?.resource).not.toBe(originalResource)
+    expect(wrapper.getComponent(MediaCard).props('isDetailSelected')).toBe(true)
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(4)
+  })
+
+  it.each([false, true])('reconciles removed records and tags after returning (whole type removed: %s)', async (removeWholeType) => {
+    let games = Array.from({ length: 30 }, (_, index) => row(`g${index}`, `Game ${String(index).padStart(2, '0')}`, 'game', ['Retired']))
+    const api = makeApi(async (pageId) => pageId === 'games'
+      ? ok(games)
+      : ok([row('g12', 'Game guide', 'manga', ['Fresh'])]))
+    const { wrapper, router } = await mountScope(api, ['games', 'images'], 1440, true)
+    await wrapper.get('[data-testid="resource-library-search"]').setValue('game')
+    await wrapper.get('[data-testid="resource-library-type-games"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-tag-filter"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-page-size"]').setValue('12')
+    await wrapper.get('[data-testid="resource-library-next-page"]').trigger('click')
+    await wrapper.getComponent(MediaCard).trigger('click')
+    expect(detailItem(wrapper)?.resourceId).toBe('g12')
+    await router.push({ name: 'category-center' })
+    await drainAsyncWork()
+    games = removeWholeType ? [] : [row('remaining', 'Game remaining', 'game', ['Fresh'])]
+    router.back()
+    await drainAsyncWork()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('game')
+    expect(wrapper.get(`[data-testid="resource-library-type-${removeWholeType ? 'all' : 'games'}"]`).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-testid="resource-library-clear-tags"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="resource-library-tag-filter"]').text()).toContain('Fresh')
+    expect(wrapper.get('[data-testid="resource-library-tag-filter"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.text()).toContain('第 1 / 1 页')
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(1)
+    expect(wrapper.getComponent(MediaCard).props('isDetailSelected')).toBe(false)
+    expect(detailItem(wrapper)).toBeNull()
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(4)
+  })
+
+  it('remembers an explicit clear without leaking browse state to another router', async () => {
+    const api = makeApi(async () => ok([row('g1', 'Game', 'game', ['Common'])]))
+    const { wrapper, router } = await mountScope(api, ['games'], 1440, true)
+    await wrapper.get('[data-testid="resource-library-search"]').setValue('game')
+    await wrapper.get('[data-testid="resource-library-type-games"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-tag-filter"]').trigger('click')
+    await wrapper.get('[data-testid="resource-library-sort"]').setValue('name:desc')
+    await wrapper.get('[data-testid="resource-library-page-size"]').setValue('12')
+    await router.push({ name: 'category-center' })
+    await drainAsyncWork()
+    const independent = await mountScope(api, ['games'], 1440, true)
+    expect(independent.wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('')
+    expect(independent.wrapper.get('[data-testid="resource-library-type-all"]').attributes('aria-pressed')).toBe('true')
+    expect(independent.wrapper.get<HTMLSelectElement>('[data-testid="resource-library-sort"]').element.value).toBe('name:asc')
+    expect(independent.wrapper.get<HTMLSelectElement>('[data-testid="resource-library-page-size"]').element.value).toBe('24')
+    router.back()
+    await drainAsyncWork()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('game')
+    await wrapper.get('[data-testid="resource-library-clear-filters"]').trigger('click')
+    await router.push({ name: 'category-center' })
+    await drainAsyncWork()
+    router.back()
+    await drainAsyncWork()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('')
+    expect(wrapper.get('[data-testid="resource-library-type-all"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="resource-library-tag-filter"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="resource-library-sort"]').element.value).toBe('name:desc')
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="resource-library-page-size"]').element.value).toBe('12')
+  })
+
+  it('keeps a newer search during an interrupted return and ignores the old late data', async () => {
+    let finishOldRead!: (result: ResourceLibraryPageDataResult) => void
+    const oldRead = new Promise<ResourceLibraryPageDataResult>((resolve) => { finishOldRead = resolve })
+    let reads = 0
+    const api = makeApi(async () => {
+      reads += 1
+      return reads === 2 ? oldRead : ok([row('g1', 'Game', 'game'), row('g2', 'Other', 'game')])
+    })
+    const { wrapper, router } = await mountScope(api, ['games'], 1440, true)
+    try {
+      await wrapper.get('[data-testid="resource-library-search"]').setValue('game')
+      await wrapper.getComponent(MediaCard).trigger('click')
+      await router.push({ name: 'category-center' })
+      await drainAsyncWork()
+      router.back()
+      await drainAsyncWork()
+      expect(api.sqliteGetPageData).toHaveBeenCalledTimes(2)
+      expect(wrapper.findAllComponents(MediaCard)).toHaveLength(0)
+      expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('game')
+      await wrapper.get('[data-testid="resource-library-search"]').setValue('other')
+      await router.push({ name: 'category-center' })
+      await drainAsyncWork()
+      router.back()
+      await drainAsyncWork()
+      expect(api.sqliteGetPageData).toHaveBeenCalledTimes(3)
+      expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('other')
+      expect(wrapper.getComponent(MediaCard).attributes('data-resource-id')).toBe('g2')
+      expect(detailItem(wrapper)).toBeNull()
+      finishOldRead(ok([row('stale', 'Game stale', 'game')]))
+      await drainAsyncWork()
+      expect(wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]').element.value).toBe('other')
+      expect(wrapper.getComponent(MediaCard).attributes('data-resource-id')).toBe('g2')
+      expect(wrapper.text()).not.toContain('Game stale')
+      expect(api.sqliteGetPageData).toHaveBeenCalledTimes(3)
+    } finally {
+      finishOldRead(ok([]))
+      await drainAsyncWork()
+    }
+  })
+
+  it('restores the selected card without reopening an explicitly closed details panel', async () => {
+    const api = makeApi(async () => ok([row('g1', 'Game', 'game')]))
+    const { wrapper, router } = await mountScope(api, ['games'], 1440, true)
+    await wrapper.getComponent(MediaCard).trigger('click')
+    await wrapper.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+    await drainAsyncWork()
+    await router.push({ name: 'category-center' })
+    await drainAsyncWork()
+    router.back()
+    await drainAsyncWork()
+    expect(wrapper.getComponent(MediaCard).props('isDetailSelected')).toBe(true)
+    expect(wrapper.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    await wrapper.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+    expect(detailItem(wrapper)?.resourceId).toBe('g1')
+  })
+
   it('searches beyond the current page and clears with button or Escape while retaining type filters', async () => {
     const api = makeApi(async (pageId) => pageId === 'games'
       ? ok(Array.from({ length: 30 }, (_, index) => row(`g${index}`, `Game ${String(index).padStart(2, '0')}`, 'game')))

@@ -307,6 +307,14 @@
   </div>
 </template>
 
+<script lang="ts">
+import type { Router } from 'vue-router'
+import type { ResourceLibraryBrowseState } from '../../composables/useResourceLibraryAggregate'
+
+// A router owns one library session; no resource data or disk persistence is retained.
+const browseSessions = new WeakMap<Router, ResourceLibraryBrowseState & { selectedKey: string | null }>()
+</script>
+
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -347,6 +355,8 @@ interface AggregateDetailLabels {
 const props = defineProps<{ api?: ResourceLibraryPageDataApi; pageConfigSource?: ResourceLibraryPageConfigSource }>()
 const { t, te } = useI18n()
 const router = useRouter()
+const browseSession = browseSessions.get(router)
+let pendingSelectedKey = browseSession?.selectedKey ?? null
 
 const {
   leftOpen: leftPanelOpen,
@@ -408,6 +418,7 @@ const controller = useResourceLibraryAggregate({
   api: resolvedApi,
   isElectronEnvironment: resolvedApi !== undefined,
   pageConfigSource: props.pageConfigSource,
+  initialBrowseState: browseSession,
 })
 
 onMounted(() => {
@@ -415,8 +426,25 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (router) browseSessions.set(router, {
+    selectedType: controller.selectedType.value,
+    selectedTags: [...controller.selectedTags.value],
+    searchQuery: controller.searchQuery.value,
+    sort: { ...controller.sort.value },
+    page: controller.page.value,
+    pageSize: controller.pageSize.value,
+    selectedKey: pendingSelectedKey ?? selectedKey.value,
+  })
   controller.dispose()
 })
+
+// Wait for fresh data and pagination reconciliation before resolving the saved identity.
+watch(controller.status, (nextStatus) => {
+  if (nextStatus !== 'ready' || pendingSelectedKey === null) return
+  const item = controller.paginatedItems.value.find((candidate) => itemKey(candidate) === pendingSelectedKey)
+  pendingSelectedKey = null
+  if (item !== undefined) selectItem(item)
+}, { flush: 'post' })
 
 function itemKey(item: ResourceLibraryAggregateItem): string {
   return `${item.resourceType}::${item.resourceId}`

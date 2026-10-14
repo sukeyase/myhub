@@ -94,6 +94,16 @@ export interface ResourceLibrarySort {
   order: ResourceLibrarySortOrder
 }
 
+/** Session-only navigation state. Resource records are always loaded again. */
+export interface ResourceLibraryBrowseState {
+  selectedType: string | null
+  selectedTags: string[]
+  searchQuery: string
+  sort: ResourceLibrarySort
+  page: number
+  pageSize: number
+}
+
 /** 大类 facet：canonical resourceType 与本轮已载入资源数。 */
 export interface ResourceLibraryTypeFacet {
   resourceType: string
@@ -142,6 +152,8 @@ export interface ResourceLibraryAggregateDeps {
   sort?: ResourceLibrarySort
   /** 初始每页条数（默认 24）。 */
   pageSize?: number
+  /** Browse state captured by this router before navigating away. */
+  initialBrowseState?: ResourceLibraryBrowseState
 }
 
 /** 运行时类型守卫：把未知值收窄为 record（非数组、非 null 的对象）。 */
@@ -439,8 +451,10 @@ export function useResourceLibraryAggregate(
 ): ResourceLibraryAggregateController {
   const api = deps.api
   const isElectronEnvironment = deps.isElectronEnvironment ?? false
-  const initialSort: ResourceLibrarySort = deps.sort ?? { key: 'name', order: 'asc' }
-  const initialPageSize = deps.pageSize ?? 24
+  const initialState = deps.initialBrowseState
+  const initialSort: ResourceLibrarySort = initialState?.sort ?? deps.sort ?? { key: 'name', order: 'asc' }
+  const initialPageSize = initialState?.pageSize ?? deps.pageSize ?? 24
+  let initialLoad = true
 
   const pageConfigSource = deps.pageConfigSource ?? defaultPageConfigSource()
   const trustedPageIds = deps.trustedPageIds ?? TRUSTED_AGGREGATE_PAGE_IDS
@@ -464,12 +478,12 @@ export function useResourceLibraryAggregate(
   const skippedInvalidCount = ref(0)
   const dedupReplacedCount = ref(0)
   const error = ref<string | null>(null)
-  const selectedType = ref<string | null>(null)
-  const selectedTags = ref<string[]>([])
-  const searchQuery = ref('')
+  const selectedType = ref<string | null>(initialState?.selectedType ?? null)
+  const selectedTags = ref<string[]>(canonicalizeSelectedTags(initialState?.selectedTags ?? []))
+  const searchQuery = ref(initialState?.searchQuery ?? '')
 
   const sort = ref<ResourceLibrarySort>({ ...initialSort })
-  const page = ref(1)
+  const page = ref(initialState?.page ?? 1)
   const pageSize = ref(initialPageSize)
 
   /** 完整成功水合集合按既有排序规则排列，供 facet 与 loadedCount 使用。 */
@@ -578,7 +592,8 @@ export function useResourceLibraryAggregate(
     skippedInvalidCount.value = 0
     dedupReplacedCount.value = 0
     error.value = null
-    page.value = 1
+    if (!initialLoad) page.value = 1
+    initialLoad = false
 
     // 快照受信页顺序与集合：加载完成次序不影响最终顺序。
     const pagesSnapshot = [...currentTrustedPages()]
@@ -675,6 +690,7 @@ export function useResourceLibraryAggregate(
     dedupReplacedCount.value = replaced
     status.value = 'ready'
     if (acceptedSuccessCount > 0) reconcileFiltersAfterReady()
+    page.value = clampPage(page.value, totalCount.value, pageSize.value)
   }
 
   function buildOverallError(failures: readonly ResourceLibraryPageFailure[]): string {

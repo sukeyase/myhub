@@ -145,7 +145,7 @@ describe('Round 5B-Fix 2 — 破坏性路径守卫', () => {
     base = mkdtempSync(join(tmpdir(), 'r5bfix2-guard-'))
     saveData = join(base, 'SaveData')
     appRoot = join(base, 'app')
-    tempRoot = join(base, 'tmp')
+    tempRoot = join(base, 'GreenResourcesManager')
     mkdirSync(join(saveData, 'CustomPages'), { recursive: true })
     mkdirSync(join(saveData, 'covers'), { recursive: true })
     mkdirSync(appRoot, { recursive: true })
@@ -219,7 +219,7 @@ describe('Round 5B-Fix 2 — deleteFile / deleteDirectory 守卫接线', () => {
   beforeEach(() => {
     base = mkdtempSync(join(tmpdir(), 'r5bfix2-file-'))
     saveData = join(base, 'SaveData')
-    tempRoot = join(base, 'tmp')
+    tempRoot = join(base, 'GreenResourcesManager')
     mkdirSync(join(saveData, 'CustomPages'), { recursive: true })
     mkdirSync(tempRoot, { recursive: true })
     fileUtils.setDeleteGuardConfig(guard.buildGuardConfig({
