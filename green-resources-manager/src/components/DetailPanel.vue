@@ -1,6 +1,6 @@
 <template>
   <div v-if="visible" class="detail-overlay" @mousedown="handleOverlayMouseDown">
-    <div class="detail-content" @mousedown.stop>
+    <div class="detail-content" :class="{ 'detail-content--embedded': embedded }" @mousedown.stop>
       <div class="detail-header">
         <button
           v-if="favoriteAllowed"
@@ -16,10 +16,10 @@
       </div>
       <div class="detail-body" v-if="item">
         <div class="detail-left">
-          <div class="detail-image">
+          <div class="detail-image" :class="{ 'detail-image--placeholder': !detailCoverSource }">
             <img
               :key="detailImageKey()"
-              :src="resolveImage((item.coverPath?.value ?? item.coverPath) || (item.image?.value ?? item.image) || (item.cover?.value ?? item.cover) || (item.thumbnail?.value ?? item.thumbnail) || (item.favicon?.value ?? item.favicon))"
+              :src="resolveImage(detailCoverSource)"
               :alt="item.name?.value ?? item.name"
               @error="handleImageError"
             >
@@ -29,17 +29,7 @@
             </div>
           </div>
           
-          <!-- 玩家评价区域 -->
-          <div class="detail-rating">
-            <h4 class="rating-title">玩家评价</h4>
-            <fun-rate
-              :model-value="getFieldValue(item.rating) || 0"
-              :comment="getFieldValue(item.comment) || getFieldValue(item.notes) || ''"
-              show-comment
-              @update:model-value="handleRatingChange"
-              @update:comment="handleCommentChange"
-            />
-          </div>
+
         </div>
         <div class="detail-info">
           <!-- 主标题（根据配置动态生成） -->
@@ -48,7 +38,22 @@
             <span class="resource-type-badge">{{ resourceTypeLabel }}</span>
           </h2>
           
+          <!-- 操作按钮（根据配置动态生成） -->
+          <div class="detail-actions">
+            <button 
+              v-for="action in primaryDetailActions" 
+              :key="action.key"
+              :class="action.class"
+              :title="action.label"
+              @click="handleAction(action.key)"
+            >
+              <span class="btn-icon"><AppIcon :name="resolveIconKey(action.icon)" decorative size="16" /></span>
+              {{ action.label }}
+            </button>
+          </div>
+
           <!-- 客观信息区（根据配置动态生成） -->
+          <div v-if="computedObjectiveInfo.some(info => info.value)" class="detail-metadata">
           <template v-for="(info, index) in computedObjectiveInfo" :key="index">
             <p 
               v-if="info.value" 
@@ -58,6 +63,7 @@
               <span v-if="info.label" class="info-label">{{ info.label }}：</span>{{ info.value }}
             </p>
           </template>
+          </div>
           
           <!-- 描述信息 -->
           <div class="detail-description" v-if="item.description?.value ?? item.description">
@@ -98,15 +104,22 @@
             </div>
           </div>
           
-          <!-- 操作按钮（根据配置动态生成） -->
-          <div class="detail-actions">
-            <button 
-              v-for="action in computedActions" 
-              :key="action.key"
-              :class="action.class"
-              @click="handleAction(action.key)"
-            >
-              <span class="btn-icon"><AppIcon :name="resolveIconKey(action.icon)" decorative size="16" /></span>
+          <!-- Secondary personal review follows the resource identity and facts. -->
+          <div class="detail-rating">
+            <h4 class="rating-title">我的评价</h4>
+            <fun-rate
+              :model-value="getFieldValue(item.rating) || 0"
+              :comment="getFieldValue(item.comment) || getFieldValue(item.notes) || ''"
+              :comment-rows="embedded ? 2 : 4"
+              show-comment
+              @update:model-value="handleRatingChange"
+              @update:comment="handleCommentChange"
+            />
+          </div>
+          <div v-if="secondaryRemovalActions.length" class="detail-actions detail-actions--removal">
+            <button v-for="action in secondaryRemovalActions" :key="action.key"
+              :class="action.class" :title="action.label" @click="handleAction(action.key)">
+              <AppIcon :name="resolveIconKey(action.icon)" decorative size="14" />
               {{ action.label }}
             </button>
           </div>
@@ -199,6 +212,24 @@ export default {
     }
   },
   computed: {
+    primaryDetailActions() {
+      return this.embedded ? this.computedActions.filter(action => action.key !== 'remove') : this.computedActions
+    },
+    secondaryRemovalActions() {
+      return this.embedded ? this.computedActions.filter(action => action.key === 'remove') : []
+    },
+    // SingleImage stores its original image in resourcePath, not coverPath.
+    // Keep explicit artwork priority and never treat executable/folder paths as images.
+    detailCoverSource() {
+      const item = this.item
+      if (!item) return ''
+      const cover = ['coverPath', 'image', 'cover', 'thumbnail', 'favicon']
+        .map(key => this.getFieldValue(item[key])).find(Boolean)
+      if (cover) return cover
+      const resourceType = this.getFieldValue(item.resourceType)
+      return ['single-image', 'singleImage', 'image'].includes(resourceType) || this.type === 'image'
+        ? this.getFieldValue(item.resourcePath) || '' : ''
+    },
     // Phase 16: 媒体组标签
     groupLabel() { return this.groupData ? '所属媒体组' : '' },
     // Phase 12: 严格收藏判定（true/1 → true），与全局口径一致
@@ -243,8 +274,10 @@ export default {
     },
     // 资源类型标签
     resourceTypeLabel() {
-      // 优先从 item.resourceType 获取，直接返回原始类型
-      return this.item?.resourceType?.value ?? this.item?.resourceType ?? this.type
+      const raw = this.item?.resourceType?.value ?? this.item?.resourceType ?? this.type
+      const aliases = { game: 'games', 'single-image': 'singleImage', image: 'singleImage', animation: 'videoFolder' }
+      const key = `categories.types.${aliases[raw] || raw}`
+      return i18n.global.te(key) ? i18n.global.t(key) : raw
     },
     // 根据配置生成客观信息区
     computedObjectiveInfo() {
@@ -621,11 +654,7 @@ export default {
     detailImageKey() {
       const id = this.item?.id?.value ?? this.item?.id ?? ''
       const rt = this.item?.resourceType?.value ?? this.item?.resourceType ?? this.type
-      const cover = (this.item?.coverPath?.value ?? this.item?.coverPath) ||
-        (this.item?.image?.value ?? this.item?.image) ||
-        (this.item?.cover?.value ?? this.item?.cover) ||
-        (this.item?.thumbnail?.value ?? this.item?.thumbnail) ||
-        (this.item?.favicon?.value ?? this.item?.favicon) || ''
+      const cover = this.detailCoverSource
       return `${id}::${rt}::${String(cover)}::${getThemePack()}`
     },
     formatDate(date) {

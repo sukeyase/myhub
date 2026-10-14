@@ -613,10 +613,12 @@ function handleTagClick(tag: string): void {
 
 <style scoped lang="scss">
 .resource-library-context {
+  container-type: inline-size;
+  container-name: resource-detail;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: var(--spacing-md);
+  gap: var(--spacing-sm);
   overflow-x: hidden;
 }
 
@@ -637,17 +639,27 @@ function handleTagClick(tag: string): void {
   max-height: none;
   margin: 0;
   overflow: visible;
-  border: 1px solid var(--resource-library-glass-border, var(--border-color));
-  border-radius: var(--radius-xl);
-  background: var(--resource-library-glass-card, var(--bg-card));
-  box-shadow: var(--shadow-sm);
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .resource-library-context :deep(.detail-header) {
-  min-height: 2.75rem;
-  padding: var(--spacing-sm) var(--spacing-md);
-  border-bottom-color: var(--resource-library-glass-border, var(--border-color));
-  background: color-mix(in srgb, var(--bg-card) 72%, transparent);
+  position: absolute;
+  inset: 8px 8px auto auto;
+  z-index: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.resource-library-context :deep(.detail-favorite) {
+  background: color-mix(in srgb, var(--bg-card) 90%, transparent);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-xs);
+  backdrop-filter: blur(8px);
 }
 
 /* Keep the five stars intact; narrow context panels move the whole label below
@@ -679,7 +691,7 @@ function handleTagClick(tag: string): void {
   flex-direction: column;
   min-width: 0;
   gap: var(--spacing-md);
-  padding: var(--spacing-sm);
+  padding: 0;
 }
 
 .resource-library-context :deep(.extra-section) {
@@ -692,12 +704,19 @@ function handleTagClick(tag: string): void {
 }
 
 .resource-library-context :deep(.detail-image) {
-  height: clamp(12rem, 35vh, 22rem);
-  min-height: 12rem;
-  max-height: 22rem;
+  height: clamp(8rem, 22vh, 11rem);
+  min-height: 8rem;
+  max-height: 11rem;
   border-radius: var(--radius-lg);
   background: var(--bg-page);
   box-shadow: var(--shadow-xs);
+}
+
+
+
+.resource-library-context :deep(.detail-image--placeholder) {
+  height: 6rem;
+  min-height: 6rem;
 }
 
 .resource-library-context :deep(.detail-image img) {
@@ -711,7 +730,8 @@ function handleTagClick(tag: string): void {
 
 .resource-library-context :deep(.detail-title) {
   align-items: flex-start;
-  gap: var(--spacing-sm);
+  flex-direction: column;
+  gap: 6px;
   font-size: var(--font-size-xl);
   line-height: var(--line-height-tight);
 }
@@ -720,22 +740,60 @@ function handleTagClick(tag: string): void {
   flex: 0 0 auto;
   padding: var(--spacing-xs) var(--spacing-sm);
   border-radius: var(--radius-md);
-  background: var(--accent-color, var(--color-accent));
-  color: var(--text-inverse, #fff);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
+.resource-library-context :deep(.detail-info) {
+  gap: 14px;
+}
+.resource-library-context :deep(.detail-metadata) {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+  border-block: 1px solid var(--border-color);
+}
+.resource-library-context :deep(.detail-metadata p) {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+.resource-library-context :deep(.detail-metadata .detail-folder) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.resource-library-context :deep(.info-label) {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
 .resource-library-context :deep(.detail-description),
 .resource-library-context :deep(.detail-tags),
 .resource-library-context :deep(.detail-rating),
 .resource-library-context :deep(.detail-stats) {
-  margin-bottom: 0;
-  padding: var(--spacing-md);
-  border: 1px solid var(--resource-library-glass-border, var(--border-color));
-  border-left-width: 1px;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-card) 76%, var(--bg-page));
-  box-shadow: var(--shadow-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
+.resource-library-context :deep(.detail-rating) {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+.resource-library-context :deep(.detail-stats) {
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+}
+.resource-library-context :deep(.stat-label) { font-size: var(--font-size-xs); }
+.resource-library-context :deep(.stat-value) { font-size: var(--font-size-sm); }
+.resource-library-context :deep(.description-content) { font-size: var(--font-size-sm); }
 
 .resource-library-context :deep(.description-title),
 .resource-library-context :deep(.tags-title),
@@ -748,12 +806,22 @@ function handleTagClick(tag: string): void {
 }
 
 .resource-library-context :deep(.detail-tag-clickable) {
-  min-height: 2.75rem;
+  min-height: 2rem;
   align-items: center;
 }
 
 .resource-library-context :deep(.detail-actions) {
-  gap: var(--spacing-sm);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.resource-library-context :deep(.detail-actions > button:first-child) {
+  grid-column: 1 / -1;
+}
+.resource-library-context :deep(.detail-actions button) {
+  font-size: var(--font-size-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .resource-library-context :deep(.detail-actions button) {
@@ -819,13 +887,41 @@ function handleTagClick(tag: string): void {
   background: color-mix(in srgb, var(--status-error) 18%, var(--bg-card));
 }
 
+/* Compact secondary labels retain their complete accessible text. */
+.resource-library-context :deep(.detail-actions button) {
+  font-size: 13px;
+  line-height: 1.3;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 6px;
+  gap: 4px;
+}
+.resource-library-context :deep(.detail-actions--removal) {
+  padding-top: 4px;
+  border-top: 1px solid var(--border-color);
+}
+.resource-library-context :deep(.detail-actions--removal .btn-remove) {
+  justify-content: flex-start;
+  min-height: 36px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+.resource-library-context :deep(.detail-actions--removal .btn-remove:hover:not(:disabled)) {
+  border-color: transparent;
+  background: var(--status-error-soft);
+  color: var(--status-error);
+}
+
 .resource-library-context__section {
   min-width: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-xs);
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  border-radius: 0;
+  padding: var(--spacing-md) 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .resource-library-context__section-title {
@@ -1050,5 +1146,14 @@ function handleTagClick(tag: string): void {
 
 .resource-library-context__launch-config-status--error {
   color: var(--color-danger, #a23b3b);
+}
+@container resource-detail (max-width: 280px) {
+  .resource-library-context :deep(.detail-actions) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .resource-library-context :deep(.detail-image) {
+    height: 8rem;
+    max-height: 8rem;
+  }
 }
 </style>

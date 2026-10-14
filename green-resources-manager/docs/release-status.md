@@ -4,6 +4,8 @@
 
 **本批为开发分支源码更新，不是正式安装包发布；推送状态以远端分支为准。未合并主分支，旧包验收不代表本批新包验收。**
 
+上一阶段源码已于09:05 UTC推送并核对远端为 `31931fbd42253538df2f556cbda4bce8e551c7cb`。下述详情细化是后续迭代，不将该提交视为本轮最终版本。
+
 ## 当前阶段：已验与待验
 
 | 范围 | 当前已确认 | 下一步/边界 |
@@ -13,6 +15,7 @@
 | 主题背景 | 显式none/theme/user控件复用appearance整对象与保存队列；D主题背景选择后重启保留；首页根/main原双重88%底色遮挡已局部修正，原生背景可见 | 默认/显式none不变，取消选图不写设置；A/B首页背景与新小图标基础原生检查已过（A 08:40 UTC，B 08:45 UTC）；完整明暗/对比度/缩放矩阵未验；资源库不透明画布另行评估，不降低所有卡片不透明度 |
 | SVG导入与首页业务 | 原创几何SVG夹具导入成功3、失败0，重启仍3条；修正既有读文件助手的image/svg+xml后原记录封面可见；选择详情→收藏→首页真实最近/收藏已出现 | 复用原导入、收藏、活动入口，没有新增旁路接口；不是全部资源格式全链通过 |
 | 工作区布局 | Linux950px右详情384px浮层在工作区内，单一页头；关闭/Escape后主区不被阻挡；左筛选显式打开在工作区内、不藏于全局导航下；260px停靠详情原生已见五颗完整大小星星在首行、“未评价”整词次行，无纵向逐字堆叠 | 类型页顶部约270px控制区仍有密度缺口，留下一阶段 |
+| 详情细化与动作接线 | `DetailPanel.vue`、`ResourceLibraryContextContent.vue`使用SingleImage.resourcePath显示真实封面；标题/类型/动作在前，元数据/标签早于评价，低强调删除位于评价之后，路径限两行、窄栏封面128px；修复GenericResourceView漏转发open/play/read/read-v2/visit，复用既有handleResourceAction；D主题260px标题/封面/动作、384px浮层已见，09:15 UTC实际点击“打开图片”成功打开SVG查看器 | 09:17 UTC最终260px原生已验：次要按钮单列且中文标签完整、封面128px、标题/主操作早于事实信息、实际打开后浏览计数1；CSS层叠回归14/14及最终构建通过；B主题260/384px仅为细化前初版观察，不代表最终全主题矩阵；其他动作/类型未全部原生验收 |
 | 资源缩放 | 修复首次150单位错误及Toolbar漏传pageType；80项定向和TypeScript通过；08:38 UTC原生已验：SingleImage无已存设置时默认100；键盘调整真实滑条为85、Tab、正常退出并以同一隔离库重启后仍85，3条SVG仍在 | 其他类型/缩放矩阵未验 |
 | Windows/包 | Windows在主任务08:12检查仍离线，无新增原生证据或授权连接动作 | 不能用Linux路径mock代替；本批新安装包未验，AppImage仍未通过 |
 
@@ -27,6 +30,7 @@
 | 外观控件/画布/通知 | 控件99、首页画布47、通知/空态46、SVG MIME3项通过；theme-controls-tests、theme-home-canvas-tests、home-native-fixes-tests、svg-mime-after日志 | 局部源码通过与上述D原生观察分别记账 |
 | 小图标/品牌 | 早期96项，最终聚焦100项及TypeScript通过（主任务执行回报） | 最终范围取代旧96项作为当前摘要，不与早期数量相加 |
 | 布局/评分/守卫 | native-layout-final-all.log：124通过；native-layout-rating-tests.log：42通过；native-layout-toggle-guard-tests.log：44通过 | 早期70/53项为迭代批次；评分42与守卫44可能重叠，不合并成全量 |
+| 详情细化 | 当前6文件83项定向、TypeScript及构建通过；初版曾160项定向通过 | 两次为不同迭代范围，不相加；最终CSS层叠回归14/14、构建及09:17 UTC窄栏原生通过；完整A/B主题与动作矩阵未验 |
 | 缩放 | resource-scale-after.log：4文件80通过；resource-scale-tsc.log通过 | 邻接初跑resource-scale-adjacent.log为45通过/1旧previousOwner源码断言失败；后续守卫44项重跑通过，不隐藏初跑失败 |
 | 集成与邻接 | 18文件220通过/1历史归档缺失；33文件757通过/3失败 | HomeTypeChips旧注释定位修复后35通过；另2项Linux上的Windows路径夹具仍失败；非全量全绿 |
 | 类型/构建 | TypeScript通过（含修正早期测试Array.at目标库不兼容后重跑）；frozen-phase-build.log最终冻结构建10.47秒通过 | 构建通过不证明原生启动、包或全部业务通过 |

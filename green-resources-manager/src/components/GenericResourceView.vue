@@ -3968,6 +3968,11 @@ export default defineComponent({
      */
     const handleDetailActionImpl = (actionKey: string, item: any) => {
       switch (actionKey) {
+        case 'open':
+        case 'play':
+        case 'read':
+        case 'read-v2':
+        case 'visit':
         case 'launch':
           return handleResourceAction(item)
         case 'launchWithLocale':
