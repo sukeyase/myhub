@@ -71,6 +71,44 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// Keep cold SFC graph loading in fixture setup, outside each behavior's 5s budget.
+// Reset first, then import the dependencies and component together so spies target
+// the exact singleton instances used by the mounted SettingsView.
+async function prepareSettings() {
+  vi.resetModules()
+  const i18n = (await import('../locales')).default
+  const { setLanguage } = await import('../locales')
+  const saveManager = (await import('../utils/SaveManager')).default
+  const appearanceManager = (await import('../composables/useAppearance')).default
+  setLanguage('zh-CN')
+  const store = new MemorySettingsStore()
+  store.save({ theme: 'auto', backgroundImagePath: '', recommendations: { enabled: true } })
+  vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
+  vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (s: any) => store.save(s))
+  vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
+  vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
+  ;(saveManager as any).__resetSettingsSaveStateForTest?.()
+  ;(appearanceManager as any).__resetForTest?.()
+  installSettingsApi()
+
+  const { default: SettingsView } = await import('../pages/SettingsView.vue')
+  return { SettingsView, i18n }
+}
+
+type SettingsFixture = Awaited<ReturnType<typeof prepareSettings>>
+
+async function mountSettings({ SettingsView, i18n }: SettingsFixture) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
+  })
+  await router.push({ name: 'home' })
+  await router.isReady()
+  const w = mount(SettingsView, { global: { plugins: [router, i18n as any] } })
+  await flushPromises()
+  return w
+}
+
 // ---------------------------------------------------------------------------
 // 1. 视频默认内置播放（internal）+ 显式系统默认程序打开
 // ---------------------------------------------------------------------------
@@ -80,34 +118,18 @@ describe('Round 4C 视频默认播放方式', () => {
     expect(saveManager.defaultData.settings.videoPlayMode).toBe('internal')
   })
 
-  it('设置页默认 settings.videoPlayMode === internal', async () => {
-    vi.resetModules()
-    const i18n = (await import('../locales')).default
-    const { setLanguage } = await import('../locales')
-    const saveManager = (await import('../utils/SaveManager')).default
-    const appearanceManager = (await import('../composables/useAppearance')).default
-    setLanguage('zh-CN')
-    const store = new MemorySettingsStore()
-    store.save({ theme: 'auto', backgroundImagePath: '', recommendations: { enabled: true } })
-    vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
-    vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (s: any) => store.save(s))
-    vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
-    vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
-    ;(saveManager as any).__resetSettingsSaveStateForTest?.()
-    ;(appearanceManager as any).__resetForTest?.()
-    installSettingsApi()
+  describe('设置页默认播放方式', () => {
+    let fixture: SettingsFixture
 
-    const { default: SettingsView } = await import('../pages/SettingsView.vue')
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
+    beforeEach(async () => {
+      fixture = await prepareSettings()
     })
-    await router.push({ name: 'home' })
-    await router.isReady()
-    const w = mount(SettingsView, { global: { plugins: [router, i18n as any] } })
-    await flushPromises()
-    expect((w.vm as any).settings.videoPlayMode).toBe('internal')
-    w.unmount()
+
+    it('设置页默认 settings.videoPlayMode === internal', async () => {
+      const w = await mountSettings(fixture)
+      expect((w.vm as any).settings.videoPlayMode).toBe('internal')
+      w.unmount()
+    })
   })
 
   it('VideoSettings 选项：internal 置顶（默认），external 明确标注“使用系统默认程序打开”', async () => {
@@ -138,36 +160,14 @@ describe('Round 4C 视频默认播放方式', () => {
 // 2. 设置页共享外壳（AppPageHeader + AdaptiveWorkspaceShell 左辅助区）
 // ---------------------------------------------------------------------------
 describe('Round 4C 设置页共享外壳', () => {
-  async function mountSettings() {
-    vi.resetModules()
-    const i18n = (await import('../locales')).default
-    const { setLanguage } = await import('../locales')
-    const saveManager = (await import('../utils/SaveManager')).default
-    const appearanceManager = (await import('../composables/useAppearance')).default
-    setLanguage('zh-CN')
-    const store = new MemorySettingsStore()
-    store.save({ theme: 'auto', backgroundImagePath: '', recommendations: { enabled: true } })
-    vi.spyOn(saveManager, 'loadSettings').mockImplementation(async () => store.load())
-    vi.spyOn(saveManager, 'saveSettings').mockImplementation(async (s: any) => store.save(s))
-    vi.spyOn(saveManager, 'setDataDirectory').mockReturnValue(true)
-    vi.spyOn(saveManager, 'initialize').mockResolvedValue(true)
-    ;(saveManager as any).__resetSettingsSaveStateForTest?.()
-    ;(appearanceManager as any).__resetForTest?.()
-    installSettingsApi()
-    const { default: SettingsView } = await import('../pages/SettingsView.vue')
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
-    })
-    await router.push({ name: 'home' })
-    await router.isReady()
-    const w = mount(SettingsView, { global: { plugins: [router, i18n as any] } })
-    await flushPromises()
-    return w
-  }
+  let fixture: SettingsFixture
+
+  beforeEach(async () => {
+    fixture = await prepareSettings()
+  })
 
   it('渲染 AppPageHeader（设置标题 + 描述）', async () => {
-    const w = await mountSettings()
+    const w = await mountSettings(fixture)
     const titles = w.findAll('.app-page-header__title')
     expect(titles.length).toBe(1)
     expect(titles[0].text()).toBe('设置')
@@ -176,7 +176,7 @@ describe('Round 4C 设置页共享外壳', () => {
   })
 
   it('使用 AdaptiveWorkspaceShell：左侧公开分类导航可切换实际内容', async () => {
-    const w = await mountSettings()
+    const w = await mountSettings(fixture)
     expect(w.find('.adaptive-workspace-shell').exists()).toBe(true)
     const leftPanel = w.find('.adaptive-workspace-shell__panel--left')
     expect(leftPanel.exists()).toBe(true)
@@ -220,7 +220,7 @@ describe('Round 4C 设置页共享外壳', () => {
   })
 
   it('设置页正式 UI 无 Emoji', async () => {
-    const w = await mountSettings()
+    const w = await mountSettings(fixture)
     expect(EMOJI_RE.test(w.html())).toBe(false)
     w.unmount()
   })
@@ -267,9 +267,12 @@ describe('Round 4C 动态资源页共享外壳', () => {
     GroupSplitDialog: { template: '<div />' },
   }
 
-  async function mountGenericResourceView(pageConfig: any, resourceType: string) {
+  let i18n: typeof import('../locales')['default']
+  let GenericResourceView: typeof import('../components/GenericResourceView.vue')['default']
+
+  beforeEach(async () => {
     vi.resetModules()
-    const i18n = (await import('../locales')).default
+    i18n = (await import('../locales')).default
     const { setLanguage } = await import('../locales')
     setLanguage('zh-CN')
     const { readFileSync, existsSync, readdirSync } = await import('node:fs')
@@ -309,7 +312,10 @@ describe('Round 4C 动态资源页共享外壳', () => {
     }
     ;(window as any).electronAPI = gapi
     setActivePinia(createPinia())
-    const { default: GenericResourceView } = await import('../components/GenericResourceView.vue')
+    GenericResourceView = (await import('../components/GenericResourceView.vue')).default
+  })
+
+  async function mountGenericResourceView(pageConfig: any, resourceType: string) {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
@@ -500,6 +506,10 @@ describe('Round 4C App.vue 页头所有权（设置页 + 动态资源页）', ()
     }
     ;(window as any).electronAPI = api
 
+    // App routes load real resource/settings views lazily. Prepare their cold
+    // module graphs here too, so route assertions do not depend on suite order.
+    await import('../pages/SettingsView.vue')
+    await import('../components/GenericResourceView.vue')
     const { default: App } = await import('../App.vue')
     const i18n = (await import('../locales')).default
     const { setLanguage } = await import('../locales')
@@ -543,15 +553,17 @@ describe('Round 4C App.vue 页头所有权（设置页 + 动态资源页）', ()
       'fun-alert': { template: '<div class="stub" />' },
       'fun-confirm-dialog': { template: '<div class="stub" />' },
     }
-    wrapper = mount(App, { global: { plugins: [router, i18n], stubs: STUBS } })
+    // Real resource routes need their own Pinia, not one left by another test.
+    wrapper = mount(App, { global: { plugins: [router, i18n, createPinia()], stubs: STUBS } })
     await flushPromises()
     await vi.waitFor(() => {
       expect(wrapper.vm.pages.length).toBeGreaterThanOrEqual(10)
     }, { timeout: 5000, interval: 20 })
   }
 
+  beforeEach(setupAppShell)
+
   it('设置页与动态资源页不再显示全局页面标题区域；未迁移页（messages）仍显示', async () => {
-    await setupAppShell()
     const flush = async () => {
       await flushPromises()
       await flushPromises()

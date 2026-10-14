@@ -7,6 +7,7 @@ type Api = {
   openFolder?: (path: string) => Promise<any>
   openExternal?: (path: string) => Promise<any>
 }
+type Translator = (key: string, values?: Record<string, number>) => string
 type Feedback = (kind: 'success' | 'error' | 'info', title: string, message: string) => void
 const fail = (code: string): Result => ({ ok: false, code })
 const validId = (id: unknown): id is string => typeof id === 'string'
@@ -22,7 +23,7 @@ function enqueue<T>(api: Api, operation: () => Promise<T>): Promise<T> {
   return work
 }
 
-export function useArchiveSettingsDraft(api: Api, feedback: Feedback) {
+export function useArchiveSettingsDraft(api: Api, feedback: Feedback, t: Translator) {
   const passwords = ref<string[]>([])
   const passwordFilePath = ref('')
   const revision = ref(0)
@@ -80,7 +81,7 @@ export function useArchiveSettingsDraft(api: Api, feedback: Feedback) {
       try {
         if (!api.readArchivePasswords) {
           if (alive && !ended) loadError.value = true
-          report('error', '读取密码失败', '当前环境不支持读取密码文件。')
+          report('error', t('settings.archive.readFailedTitle'), t('settings.archive.readUnavailable'))
           return fail('ARCHIVE_READ_UNAVAILABLE')
         }
         const result = await api.readArchivePasswords()
@@ -94,7 +95,7 @@ export function useArchiveSettingsDraft(api: Api, feedback: Feedback) {
         return { ok: true }
       } catch {
         if (alive && !ended) loadError.value = true
-        report('error', '读取密码失败', '无法读取密码文件，请重试。')
+        report('error', t('settings.archive.readFailedTitle'), t('settings.archive.readFailed'))
         return fail('ARCHIVE_READ_FAILED')
       } finally {
         if (alive && !ended) isLoading.value = false
@@ -118,16 +119,16 @@ export function useArchiveSettingsDraft(api: Api, feedback: Feedback) {
           savedRevision.value = acknowledged
           if (revision.value === snapshotRevision) passwords.value = [...snapshot]
           if (typeof result.filePath === 'string') passwordFilePath.value = result.filePath
-          report('success', '保存成功', `已保存 ${snapshot.length} 个密码`)
+          report('success', t('common.success'), t('settings.archive.saved', { count: snapshot.length }))
         }
         return { ok: true }
       } catch {
-        report('error', '保存失败', '无法保存密码文件，请重试。')
+        report('error', t('settings.archive.saveFailedTitle'), t('settings.archive.saveFailed'))
         return fail('ARCHIVE_WRITE_FAILED')
       }
     }).then(result => {
       if (alive && !ended) saveCount.value--
-      if (result.ok === false && result.code === 'ARCHIVE_WRITE_UNAVAILABLE') report('error', '保存失败', '当前环境不支持保存密码文件。')
+      if (result.ok === false && result.code === 'ARCHIVE_WRITE_UNAVAILABLE') report('error', t('settings.archive.saveFailedTitle'), t('settings.archive.saveUnavailable'))
       return result
     })
     return track(work)
@@ -146,7 +147,7 @@ export function useArchiveSettingsDraft(api: Api, feedback: Feedback) {
       try {
         const opener = kind === 'folder' ? api.openFolder : api.openExternal
         if (!opener) {
-          report('error', '打开失败', '当前环境不支持打开密码文件或文件夹。')
+          report('error', t('settings.archive.openFailedTitle'), t('settings.archive.openUnavailable'))
           return fail('ARCHIVE_OPEN_UNAVAILABLE')
         }
         let path = passwordFilePath.value
@@ -161,10 +162,10 @@ export function useArchiveSettingsDraft(api: Api, feedback: Feedback) {
         if (!path) throw new Error()
         const result = await opener.call(api, path)
         if (result?.success !== true) throw new Error()
-        report('success', '已打开', kind === 'folder' ? '密码文件夹已打开。' : '密码文件已打开。')
+        report('success', t('settings.archive.openedTitle'), kind === 'folder' ? t('settings.archive.folderOpened') : t('settings.archive.fileOpened'))
         return { ok: true }
       } catch {
-        report('error', '打开失败', '无法打开密码文件或文件夹，请重试。')
+        report('error', t('settings.archive.openFailedTitle'), t('settings.archive.openFailed'))
         return fail('ARCHIVE_OPEN_FAILED')
       }
     }))

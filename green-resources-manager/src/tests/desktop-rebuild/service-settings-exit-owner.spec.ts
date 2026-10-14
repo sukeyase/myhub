@@ -37,7 +37,7 @@ function fixture(component: any, overrides: any = {}) {
     }
   }
   Object.defineProperty(window, 'electronAPI', { configurable: true, value: api })
-  const wrapper = mount(component, { props: { settings: {} }, global: { stubs: { SettingToggle: true, AppIcon: true } } })
+  const wrapper = mount(component, { props: { settings: {} }, global: { plugins: [i18n], stubs: { SettingToggle: true, AppIcon: true } } })
   wrappers.push(wrapper)
   return { wrapper, vm: wrapper.vm as any, api, events }
 }
@@ -215,7 +215,8 @@ describe('Pet and Updates native service exit owners', () => {
     await f.vm.checkForUpdates()
     await vi.advanceTimersByTimeAsync(30000)
     expect(f.vm.isCheckingUpdates).toBe(false)
-    expect(f.vm.updateStatus.error).toContain('超时')
+    expect(f.vm.updateStatus.errorKey).toBe('timeout')
+    expect(f.wrapper.text()).toContain(i18n.global.t('settings.updates.timeout'))
     await f.vm.checkForUpdates()
     f.wrapper.unmount()
     expect(vi.getTimerCount()).toBe(0)

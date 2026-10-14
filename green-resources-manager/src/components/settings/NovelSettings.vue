@@ -4,23 +4,23 @@
       <header class="novel-settings__heading">
         <span class="novel-settings__mark" aria-hidden="true"></span>
         <div class="novel-settings__heading-copy">
-          <h3 id="novel-settings-reading-title">阅读方式</h3>
-          <p>选择打开方式，并调整阅读文字的节奏。</p>
+          <h3 id="novel-settings-reading-title">{{ $t('settings.novels.readingTitle') }}</h3>
+          <p>{{ $t('settings.novels.readingDescription') }}</p>
         </div>
       </header>
 
       <div class="novel-settings__controls">
         <SettingSelect
-          title="默认打开方式"
-          description="选择小说的默认打开方式"
+          :title="$t('settings.novels.openMode')"
+          :description="$t('settings.novels.openModeDescription')"
           :model-value="settings.novelDefaultOpenMode"
           :options="novelOpenModeOptions"
           @update:model-value="updateSetting('novelDefaultOpenMode', $event)"
         />
 
         <SettingSlider
-          title="字体大小"
-          description="设置阅读器的默认字体大小"
+          :title="$t('settings.novels.fontSize')"
+          :description="$t('settings.novels.fontSizeDescription')"
           :model-value="settings.novelFontSize"
           :min="12"
           :max="24"
@@ -29,8 +29,8 @@
         />
 
         <SettingSlider
-          title="行高"
-          description="设置阅读器的行高"
+          :title="$t('settings.novels.lineHeight')"
+          :description="$t('settings.novels.lineHeightDescription')"
           :model-value="settings.novelLineHeight"
           :min="1.2"
           :max="2.5"
@@ -44,47 +44,47 @@
       <header class="novel-settings__heading">
         <span class="novel-settings__mark" aria-hidden="true"></span>
         <div class="novel-settings__heading-copy">
-          <h3 id="novel-settings-page-title">文字与页面</h3>
-          <p>为阅读页挑选字体、颜色和每页内容。</p>
+          <h3 id="novel-settings-page-title">{{ $t('settings.novels.pageTitle') }}</h3>
+          <p>{{ $t('settings.novels.pageDescription') }}</p>
         </div>
       </header>
 
       <div class="novel-settings__controls">
         <SettingSelect
-          title="字体"
-          description="选择阅读器的默认字体"
+          :title="$t('settings.novels.fontFamily')"
+          :description="$t('settings.novels.fontFamilyDescription')"
           :model-value="settings.novelFontFamily"
           :options="fontFamilyOptions"
           @update:model-value="updateSetting('novelFontFamily', $event)"
         />
 
         <SettingColorPicker
-          title="背景色"
-          description="设置阅读器的背景颜色"
+          :title="$t('settings.novels.backgroundColor')"
+          :description="$t('settings.novels.backgroundColorDescription')"
           :model-value="settings.novelBackgroundColor"
           @update:model-value="updateSetting('novelBackgroundColor', $event)"
         />
 
         <SettingColorPicker
-          title="文字颜色"
-          description="设置阅读器的文字颜色"
+          :title="$t('settings.novels.textColor')"
+          :description="$t('settings.novels.textColorDescription')"
           :model-value="settings.novelTextColor"
           @update:model-value="updateSetting('novelTextColor', $event)"
         />
 
         <SettingSlider
-          title="每页字数"
-          description="设置每页显示的字数"
+          :title="$t('settings.novels.wordsPerPage')"
+          :description="$t('settings.novels.wordsPerPageDescription')"
           :model-value="settings.novelWordsPerPage"
           :min="500"
           :max="2000"
-          unit="字"
+          :unit="$t('settings.novels.characterUnit')"
           @update:model-value="updateSetting('novelWordsPerPage', $event)"
         />
 
         <SettingToggle
-          title="显示阅读进度"
-          description="在阅读器中显示阅读进度"
+          :title="$t('settings.novels.showProgress')"
+          :description="$t('settings.novels.showProgressDescription')"
           :model-value="settings.novelShowProgress"
           @update:model-value="updateSetting('novelShowProgress', $event)"
         />
@@ -93,11 +93,11 @@
 
     <div class="novel-settings__test">
       <div class="novel-settings__test-copy">
-        <strong>测试设置</strong>
-        <span>测试当前设置是否正确保存</span>
+        <strong>{{ $t('settings.novels.testTitle') }}</strong>
+        <span>{{ $t('settings.novels.testDescription') }}</span>
       </div>
       <button class="novel-settings__test-button" @click="testNovelSettings">
-        测试设置
+        {{ $t('settings.novels.testTitle') }}
       </button>
     </div>
   </fieldset>
@@ -133,19 +133,21 @@ export default {
   },
   emits: ['update:settings'],
   setup() { return useMediaSettingsExit() },
-  data() {
-    return {
-      novelOpenModeOptions: [
-        { value: 'internal', label: '应用内阅读器' },
-        { value: 'external', label: '外部应用' }
-      ],
-      fontFamilyOptions: [
-        { value: 'Microsoft YaHei, sans-serif', label: '微软雅黑' },
-        { value: 'SimSun, serif', label: '宋体' },
-        { value: 'SimHei, sans-serif', label: '黑体' },
-        { value: 'KaiTi, serif', label: '楷体' },
-        { value: 'Arial, sans-serif', label: 'Arial' },
-        { value: 'Times New Roman, serif', label: 'Times New Roman' }
+  computed: {
+    novelOpenModeOptions() {
+      return [
+        { value: 'internal', label: this.$t('settings.novels.modeInternal') },
+        { value: 'external', label: this.$t('settings.novels.modeExternal') }
+      ]
+    },
+    fontFamilyOptions() {
+      return [
+        { value: 'Microsoft YaHei, sans-serif', label: this.$t('settings.novels.fontYaHei') },
+        { value: 'SimSun, serif', label: this.$t('settings.novels.fontSimSun') },
+        { value: 'SimHei, sans-serif', label: this.$t('settings.novels.fontSimHei') },
+        { value: 'KaiTi, serif', label: this.$t('settings.novels.fontKaiTi') },
+        { value: 'Arial, sans-serif', label: this.$t('settings.novels.fontArial') },
+        { value: 'Times New Roman, serif', label: this.$t('settings.novels.fontTimes') }
       ]
     }
   },
@@ -181,15 +183,15 @@ export default {
             const reloadedSettings = await saveManager.loadSettings()
             console.log('重新加载的设置:', reloadedSettings)
           
-            if (this.isSettingsOwnerAlive()) notify.success('测试完成', '设置已保存并验证，请查看控制台输出')
+            if (this.isSettingsOwnerAlive()) notify.success(this.$t('settings.novels.successTitle'), this.$t('settings.novels.successDescription'))
           } else {
-            if (this.isSettingsOwnerAlive()) notify.error('设置保存失败', '设置保存失败！')
+            if (this.isSettingsOwnerAlive()) notify.error(this.$t('settings.novels.saveFailedTitle'), this.$t('settings.novels.saveFailed'))
             return false
           }
           return true
         } catch (error: any) {
           console.error('测试设置失败:', error)
-          if (this.isSettingsOwnerAlive()) alert('测试设置失败: ' + error.message)
+          if (this.isSettingsOwnerAlive()) alert(this.$t('settings.novels.testFailed', { error: error.message }))
           return false
         }
       })

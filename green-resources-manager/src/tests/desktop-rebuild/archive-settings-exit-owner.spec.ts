@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ArchiveSettings from '../../components/settings/ArchiveSettings.vue'
 import notify from '../../utils/NotificationService'
+import { createI18n } from 'vue-i18n'
+import zhCN from '../../locales/zh-CN'
 import SettingsView from '../../pages/SettingsView.vue'
 
 function deferred<T = any>() {
@@ -23,7 +25,7 @@ function api() {
 function mountArchive(native = api()) {
   Object.defineProperty(window, 'electronAPI', { value: native, configurable: true, writable: true })
   vi.spyOn(notify, 'toast').mockImplementation(() => {})
-  const wrapper = mount(ArchiveSettings, { props: { settings: {} } })
+  const wrapper = mount(ArchiveSettings, { props: { settings: {} }, global: { plugins: [createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } })] } })
   wrappers.push(wrapper)
   return { wrapper, vm: wrapper.vm as any, native }
 }

@@ -26,7 +26,7 @@ type Owner = {
   testNovelSettings?(): Promise<boolean>
 }
 const wrappers: VueWrapper[] = []
-const global = { components: { 'fun-slider': FunSlider, 'fun-switch': FunSwitch } }
+const global = { plugins: [i18n], components: { 'fun-slider': FunSlider, 'fun-switch': FunSwitch } }
 function settingsFixture() {
   return {
     image: { jpegQuality: 80, thumbnailSize: 200, cacheSize: 50, enableThumbnails: true,

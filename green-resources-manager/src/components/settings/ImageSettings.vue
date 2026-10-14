@@ -4,15 +4,15 @@
       <header class="image-settings__heading">
         <span class="image-settings__mark" aria-hidden="true"></span>
         <div class="image-settings__heading-copy">
-          <h3 id="image-settings-preview-title">缓存与预览</h3>
-          <p>调整缩略图、预加载和图片缓存的使用方式。</p>
+          <h3 id="image-settings-preview-title">{{ $t('settings.images.previewTitle') }}</h3>
+          <p>{{ $t('settings.images.previewDescription') }}</p>
         </div>
       </header>
 
       <div class="image-settings__controls">
         <SettingSlider
-          title="JPEG压缩质量"
-          description="设置缩略图生成的JPEG压缩质量 (10-100)"
+          :title="$t('settings.images.jpegQuality')"
+          :description="$t('settings.images.jpegQualityDescription')"
           :model-value="settings.image.jpegQuality"
           :min="10"
           :max="100"
@@ -21,8 +21,8 @@
         />
 
         <SettingSlider
-          title="缩略图尺寸"
-          description="设置缩略图的最大宽度和高度 (像素)"
+          :title="$t('settings.images.thumbnailSize')"
+          :description="$t('settings.images.thumbnailSizeDescription')"
           :model-value="settings.image.thumbnailSize"
           :min="100"
           :max="500"
@@ -32,8 +32,8 @@
         />
 
         <SettingSlider
-          title="图片缓存大小"
-          description="设置图片缓存的最大内存占用 (MB)"
+          :title="$t('settings.images.cacheSize')"
+          :description="$t('settings.images.cacheSizeDescription')"
           :model-value="settings.image.cacheSize"
           :min="10"
           :max="200"
@@ -43,25 +43,25 @@
         />
 
         <SettingToggle
-          title="启用缩略图模式"
-          description="在预览网格中使用缩略图以节省内存"
+          :title="$t('settings.images.enableThumbnails')"
+          :description="$t('settings.images.enableThumbnailsDescription')"
           :model-value="settings.image.enableThumbnails"
           @update:model-value="updateSetting('image.enableThumbnails', $event)"
         />
 
         <SettingSlider
-          title="图片预加载数量"
-          description="在阅读器中预加载的图片数量"
+          :title="$t('settings.images.preloadCount')"
+          :description="$t('settings.images.preloadCountDescription')"
           :model-value="settings.image.preloadCount"
           :min="1"
           :max="10"
-          unit="张"
+          :unit="$t('settings.images.imageUnit')"
           @update:model-value="updateSetting('image.preloadCount', $event)"
         />
 
         <SettingToggle
-          title="启用硬件加速"
-          description="使用GPU硬件加速渲染图片"
+          :title="$t('settings.images.hardwareAcceleration')"
+          :description="$t('settings.images.hardwareAccelerationDescription')"
           :model-value="settings.image.hardwareAcceleration"
           @update:model-value="updateSetting('image.hardwareAcceleration', $event)"
         />
@@ -72,28 +72,28 @@
       <header class="image-settings__heading">
         <span class="image-settings__mark" aria-hidden="true"></span>
         <div class="image-settings__heading-copy">
-          <h3 id="image-settings-render-title">画面呈现</h3>
-          <p>为图片详情页选择清晰度和每页显示数量。</p>
+          <h3 id="image-settings-render-title">{{ $t('settings.images.renderTitle') }}</h3>
+          <p>{{ $t('settings.images.renderDescription') }}</p>
         </div>
       </header>
 
       <div class="image-settings__controls">
         <SettingSelect
-          title="图片渲染质量"
-          description="设置图片的渲染质量级别"
+          :title="$t('settings.images.renderQuality')"
+          :description="$t('settings.images.renderQualityDescription')"
           :model-value="settings.image.renderQuality"
           :options="renderQualityOptions"
           @update:model-value="updateSetting('image.renderQuality', $event)"
         />
 
         <SettingSlider
-          title="详情页显示图片数量"
-          description="设置详情页中每页显示的图片数量"
+          :title="$t('settings.images.detailPageSize')"
+          :description="$t('settings.images.detailPageSizeDescription')"
           :model-value="settings.image.detailPageSize"
           :min="10"
           :max="100"
           :step="5"
-          unit="张"
+          :unit="$t('settings.images.imageUnit')"
           @update:model-value="updateSetting('image.detailPageSize', $event)"
         />
       </div>
@@ -101,11 +101,11 @@
 
     <div class="image-settings__test">
       <div class="image-settings__test-copy">
-        <strong>测试图片设置</strong>
-        <span>测试当前图片设置是否正确保存</span>
+        <strong>{{ $t('settings.images.testTitle') }}</strong>
+        <span>{{ $t('settings.images.testDescription') }}</span>
       </div>
       <button class="image-settings__test-button" @click="testImageSettings">
-        测试设置
+        {{ $t('settings.images.testTitle') }}
       </button>
     </div>
   </fieldset>
@@ -140,12 +140,12 @@ export default {
   },
   emits: ['update:settings'],
   setup() { return useMediaSettingsExit() },
-  data() {
-    return {
-      renderQualityOptions: [
-        { value: 'high', label: '高质量' },
-        { value: 'medium', label: '中等质量' },
-        { value: 'low', label: '低质量' }
+  computed: {
+    renderQualityOptions() {
+      return [
+        { value: 'high', label: this.$t('settings.images.qualityHigh') },
+        { value: 'medium', label: this.$t('settings.images.qualityMedium') },
+        { value: 'low', label: this.$t('settings.images.qualityLow') }
       ]
     }
   },
@@ -190,15 +190,15 @@ export default {
               detailPageSize: reloadedSettings.image?.detailPageSize
             })
           
-            if (this.isSettingsOwnerAlive()) notify.success('图片设置测试完成', '图片设置已保存并验证，请查看控制台输出')
+            if (this.isSettingsOwnerAlive()) notify.success(this.$t('settings.images.successTitle'), this.$t('settings.images.successDescription'))
           } else {
-            if (this.isSettingsOwnerAlive()) await alertService.error('图片设置保存失败！', '错误')
+            if (this.isSettingsOwnerAlive()) await alertService.error(this.$t('settings.images.saveFailed'), this.$t('settings.images.errorTitle'))
             return false
           }
           return true
         } catch (error: any) {
           console.error('测试图片设置失败:', error)
-          if (this.isSettingsOwnerAlive()) await alertService.error('测试图片设置失败: ' + error.message, '错误')
+          if (this.isSettingsOwnerAlive()) await alertService.error(this.$t('settings.images.testFailed', { error: error.message }), this.$t('settings.images.errorTitle'))
           return false
         }
       })
