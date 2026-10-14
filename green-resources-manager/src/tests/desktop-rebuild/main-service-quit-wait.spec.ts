@@ -348,7 +348,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     screen: strictBoundary('electron.screen', {}),
     nativeImage: strictBoundary('electron.nativeImage', blockedNativeImage),
     protocol: strictBoundary('electron.protocol', {
-      interceptBufferProtocol: () => addRegistration('protocol.interceptBufferProtocol'),
+      registerBufferProtocol: () => addRegistration('protocol.registerBufferProtocol'),
     }),
   }
   const fakeProcessEnvironment = strictBoundary('process.env', {
@@ -564,6 +564,9 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     },
     'adm-zip': class {
       constructor() { throw new Error('Archive constructor must not be invoked') }
+    },
+    './utils/archive-protocol': {
+      readArchiveEntryBuffer: () => { throw new Error('Archive bytes must not be read by the quit fixture') },
     },
     './database/resource-folder-repository': {},
     './utils/destructive-path-guard': {
