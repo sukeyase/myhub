@@ -133,13 +133,14 @@ function handleSelect(entry: HomeRecentEntry): void {
 .home-recent-strip__item {
   flex: 0 0 auto;
   min-width: 0;
+  border-inline-end: 1px solid var(--workspace-glass-border, var(--border-color));
 }
 
 .home-recent-strip__select {
   display: flex;
   align-items: flex-start;
   gap: var(--spacing-sm);
-  width: 168px;
+  width: 182px;
   min-height: 76px;
   padding: var(--spacing-sm);
   border: 1px solid transparent;

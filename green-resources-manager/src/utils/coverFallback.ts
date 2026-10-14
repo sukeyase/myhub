@@ -4,13 +4,13 @@
  * 回退链（每元素有界，禁循环）：
  *   0) 初始 src = 用户封面（既有链路）
  *   1) 用户封面 onerror → 当前主题对应封面（每元素至多一次）
- *   2) 主题封面 onerror → /default-image.png（legacy 兼容回退，固定常量）
+ *   2) 主题封面 onerror → ./cover-placeholder.svg（原创中性占位，固定常量）
  *   3) legacy onerror → 停止（隐藏图片、移除 src、禁用 onerror）  [终态]
  *
  * - 主题候选必须经 isKnownThemeCoverPath 命中冻结索引中的真实 cover 资产：
  *   图标 / 空状态 / 装饰 / 背景 / App mark 即使存在于索引也一律拒绝；
  *   格式安全但文件不存在的 themes/... 路径一律拒绝，直接进入 legacy 回退。
- * - legacy 回退固定为 LEGACY_GENERIC_COVER（/default-image.png）。为兼容保留的
+ * - legacy 回退固定为 NEUTRAL_GENERIC_COVER（./cover-placeholder.svg）。为兼容保留的
  *   legacyCoverPath 参数已被忽略：任何自定义值（custom/foo.png、远程 URL、
  *   data/file URL、绝对路径等）都不会成为回退候选。
  * - 每元素状态记录在 data-cover-fallback-step；步数上限 = MAX_COVER_FALLBACK_STEPS。
@@ -20,8 +20,8 @@
  */
 import { isKnownThemeCoverPath } from './themeAssetIndex'
 
-/** 最终兼容回退图（固定常量，不接受任何用户输入覆盖） */
-export const LEGACY_GENERIC_COVER = '/default-image.png'
+/** 原创中性占位图（固定常量，不接受任何用户输入覆盖） */
+export const NEUTRAL_GENERIC_COVER = './cover-placeholder.svg'
 
 /** 每元素回退步数记录属性 */
 export const COVER_FALLBACK_STEP_ATTR = 'data-cover-fallback-step'
@@ -58,7 +58,7 @@ function parseStep(raw: string | undefined): number {
  *
  * @param img 发生错误的 <img> 元素
  * @param opts.themeCoverPath 当前主题封面相对路径（resolveCover / resolveThemeCover 产出）
- * @param opts.legacyCoverPath 已废弃：被忽略，legacy 回退恒为 LEGACY_GENERIC_COVER
+ * @param opts.legacyCoverPath 已废弃：被忽略，legacy 回退恒为 NEUTRAL_GENERIC_COVER
  */
 export function applyCoverFallback(
   img: HTMLImageElement | null | undefined,
@@ -73,7 +73,7 @@ export function applyCoverFallback(
   // 有序候选池：主题封面（受信）→ legacy（固定常量）。legacyCoverPath 参数忽略。
   const candidates: string[] = []
   if (themeCover) candidates.push(themeCover)
-  candidates.push(LEGACY_GENERIC_COVER)
+  candidates.push(NEUTRAL_GENERIC_COVER)
 
   const current = currentSrcPath(img)
   let step = parseStep(img.dataset.coverFallbackStep)

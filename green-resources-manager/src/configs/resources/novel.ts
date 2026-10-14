@@ -258,7 +258,7 @@ export class Novel extends BaseResources {
 
 	// 静态方法：获取默认图标路径
 	static getDefaultIcon() {
-		return './default-novel.png'
+		return './cover-placeholder.svg'
 	}
 
 	// 静态配置：卡片显示配置

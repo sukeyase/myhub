@@ -1,10 +1,10 @@
 {
-  "title": "Green Resource Manager",
+  "title": "藏宝箱",
   "loading": "読み込み中...",
   "initializing": "アプリケーションを初期化中...",
   "zoomTo": "ズーム",
-  "appTitle": "グリーンリソースマネージャー",
-  "appSubtitle": "グリーンでオールインワンのリソースマネージャー",
+  "appTitle": "藏宝箱",
+  "appSubtitle": "大切なコレクションを、ひとつの場所に",
   "tabCreateFailed": "タブを作成できませんでした",
   "tabCloseFailed": "タブを閉じられませんでした",
   "tabOperationRetry": "しばらくしてからもう一度お試しください。",

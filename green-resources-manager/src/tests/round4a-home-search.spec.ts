@@ -123,9 +123,10 @@ describe('HomeView Round 4A', () => {
     window.addEventListener('home-open-batch-import', listener)
     await card.trigger('click')
     expect(listener).toHaveBeenCalledTimes(1)
-    // 键盘激活（role=button + Enter）
-    await card.trigger('keydown.enter')
-    expect(listener).toHaveBeenCalledTimes(2)
+    // Native button supplies Enter/Space activation in the browser without duplicate handlers.
+    expect(card.element.tagName).toBe('BUTTON')
+    expect(card.attributes('type')).toBe('button')
+    expect(card.attributes('aria-label')).toBeTruthy()
     window.removeEventListener('home-open-batch-import', listener)
     w.unmount()
   })
@@ -338,5 +339,15 @@ describe('SearchView Round 4A', () => {
     const { w } = await mountSearch({ keyword: 'x' })
     expect(EMOJI_RE.test(w.html())).toBe(false)
     w.unmount()
+  })
+})
+
+// Local recent-state styling must not change the shared full-page empty state.
+describe('Home recent status rail geometry contract', () => {
+  it('keeps themed illustration, wrapped status and retry within a compact local rail', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/pages/HomeView.vue'), 'utf8')
+    expect(source).toMatch(/\.recent-section :deep\(\.app-state-block\)\s*\{[^}]*flex-direction: row;[^}]*flex-wrap: wrap;[^}]*min-height: 76px;/)
+    expect(source).toMatch(/\.recent-section :deep\(\.app-state-block__illustration\)\s*\{[^}]*width: 48px;[^}]*height: 48px;[^}]*object-fit: contain;/)
+    expect(source).toMatch(/\.recent-section :deep\(\.app-state-block__action\)\s*\{[^}]*min-height: 44px;/)
   })
 })

@@ -123,7 +123,7 @@ export class AudioFolder extends BaseResources {
 
 	// 静态方法：获取默认图标路径
 	static getDefaultIcon() {
-		return './default-audio.png'
+		return './cover-placeholder.svg'
 	}
 
 	// 静态配置：卡片显示配置

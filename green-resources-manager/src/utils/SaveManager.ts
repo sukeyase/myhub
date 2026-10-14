@@ -1814,7 +1814,7 @@ class SaveManager {
   async exportData(dataType = 'all', filename = null) {
     try {
       let exportData = {}
-      let defaultFilename = 'butter-manager-export'
+      let defaultFilename = 'treasure-box-export'
 
       switch (dataType) {
         case 'games':
@@ -1824,7 +1824,7 @@ class SaveManager {
             timestamp: new Date().toISOString(),
             version: this.version
           }
-          defaultFilename = 'butter-manager-games'
+          defaultFilename = 'treasure-box-games'
           break
         case 'settings':
           exportData = {
@@ -1833,7 +1833,7 @@ class SaveManager {
             timestamp: new Date().toISOString(),
             version: this.version
           }
-          defaultFilename = 'butter-manager-settings'
+          defaultFilename = 'treasure-box-settings'
           break
         case 'all':
         default:
@@ -1844,7 +1844,7 @@ class SaveManager {
             timestamp: new Date().toISOString(),
             version: this.version
           }
-          defaultFilename = 'butter-manager-backup'
+          defaultFilename = 'treasure-box-backup'
           break
       }
 

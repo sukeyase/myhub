@@ -65,6 +65,7 @@
               <PersonalizationSettings
                 v-if="currentCategory === 'personalization'"
                 :settings="settings"
+                :update-background="updateAppearanceBackground"
                 @update:settings="handleSettingUpdate"
               />
 

@@ -94,7 +94,7 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
 
   position: relative;
   display: grid;
-  grid-template-rows: 0 0 auto minmax(0, 1fr);
+  grid-template-rows: 0 0 0 minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   height: 100%;
@@ -103,21 +103,21 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
   overflow: hidden;
   isolation: isolate;
   border-radius: var(--radius-md);
-  background: var(--bg-page);
+  background: var(--theme-frame-background, var(--bg-page));
   color: var(--text-primary);
   font-family: var(--font-family-base);
 }
 
 .grm-desktop-frame--with-titlebar {
-  grid-template-rows: auto 0 auto minmax(0, 1fr);
+  grid-template-rows: auto 0 0 minmax(0, 1fr);
 }
 
 .grm-desktop-frame--with-header {
-  grid-template-rows: 0 auto auto minmax(0, 1fr);
+  grid-template-rows: 0 auto 0 minmax(0, 1fr);
 }
 
 .grm-desktop-frame--with-titlebar.grm-desktop-frame--with-header {
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto 0 minmax(0, 1fr);
 }
 
 .grm-desktop-frame--navigation-docked {
@@ -149,7 +149,12 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
 }
 
 .grm-desktop-frame__notifications {
-  grid-row: 3;
+  /* Share the workspace cell: transient messages must not resize the desktop. */
+  grid-row: 4;
+  grid-column: 1;
+  align-self: start;
+  position: relative;
+  z-index: 4;
   display: flex;
   align-items: stretch;
   min-width: 0;
@@ -158,7 +163,7 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
   max-height: min(96px, 20vh);
   overflow: hidden;
   pointer-events: none;
-  background: var(--bg-page);
+  background: transparent;
 }
 
 .grm-desktop-frame__notifications > :deep(*) {
@@ -173,6 +178,7 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
   z-index: 1;
   display: grid;
   grid-row: 4;
+  grid-column: 1;
   grid-template-columns:
     var(--grm-desktop-frame-navigation-track)
     minmax(0, 1fr)
@@ -181,7 +187,7 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg-page);
+  background: var(--theme-frame-background, var(--bg-page));
 }
 
 .grm-desktop-frame__navigation,
@@ -246,6 +252,7 @@ function shouldRenderPanel(mode: DesktopFramePanelMode, slotName: 'navigation' |
   grid-column: 2;
   z-index: 0;
   outline-offset: -2px;
+  background: var(--theme-frame-background, var(--bg-card));
 }
 
 .grm-desktop-frame__overlays {

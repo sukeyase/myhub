@@ -1,10 +1,10 @@
 {
-  "title": "Green Resource Manager",
+  "title": "藏宝箱",
   "loading": "載入中...",
   "initializing": "正在初始化應用...",
   "zoomTo": "縮放至",
-  "appTitle": "綠色資源管理器",
-  "appSubtitle": "綠色、全能的資源管理器",
+  "appTitle": "藏宝箱",
+  "appSubtitle": "收藏喜歡的，留住重要的",
   "tabCreateFailed": "建立分頁失敗",
   "tabCloseFailed": "關閉分頁失敗",
   "tabOperationRetry": "請稍後再試。",

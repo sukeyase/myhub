@@ -125,7 +125,7 @@ describe('project file cleanup build contract', () => {
     expect(manifest.version).toBe('0.7.5')
     expect(manifest.author).toBe('sukeyase')
     expect(build.appId).toBe('com.example.green-resources-manager')
-    expect(build.productName).toBe('GreenResourcesManager')
+    expect(build.productName).toBe('藏宝箱')
     expect(files).not.toContain('public/imgs/**/*')
     expect(files).not.toContain('public/pdf.worker.min.mjs')
     expect(files).toEqual(expect.arrayContaining([
@@ -134,17 +134,18 @@ describe('project file cleanup build contract', () => {
       'public/app-icon.ico',
       'public/app-icon.png',
       'public/app-mark-generic.svg',
-      'public/default-*.png',
+      'public/cover-placeholder.svg',
+      'public/pet-placeholder.svg',
       'public/html/**/*',
       'node_modules/**/*',
     ]))
 
     const businessCard = readAppFile('src/fun-ui/data-display/BusinessCard/FunBusinessCard.vue')
     const funUi = readAppFile('src/fun-ui/index.ts')
-    expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 正面.png'))).toBe(true)
-    expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 背面.png'))).toBe(true)
-    expect(businessCard).toContain("frontImage: './imgs/名片 - 正面.png'")
-    expect(businessCard).toContain("backImage: './imgs/名片 - 背面.png'")
+    expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 正面.png'))).toBe(false)
+    expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 背面.png'))).toBe(false)
+    expect(businessCard).toContain("frontImage: ''")
+    expect(businessCard).toContain("backImage: ''")
     expect(funUi).toContain("import FunBusinessCard from './data-display/BusinessCard/FunBusinessCard.vue'")
     expect(funUi).toContain("app.component('fun-business-card', FunBusinessCard)")
 

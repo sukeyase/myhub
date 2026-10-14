@@ -5,6 +5,7 @@
   --bg-primary: color-mix(in srgb, var(--bg-page) 86%, transparent);
   --bg-secondary: color-mix(in srgb, var(--bg-card) 88%, transparent);
   --sidebar-text: #f8fbff;
+  --theme-frame-background: transparent;
 }
 
 [data-theme="a"] {
@@ -181,4 +182,34 @@
   [data-theme="d"] #app::after {
     display: none;
   }
+}
+
+/* The rebuilt desktop uses a different DOM from plugin views. Keep its canvas
+   open to the existing #app artwork; cards, headers and dialogs stay readable. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])
+.grm-desktop-frame-host .grm-desktop-frame__content-body {
+  background: transparent;
+}
+
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])
+.grm-desktop-frame-host .grm-desktop-frame__page-content {
+  background: transparent;
+  background-image: var(--theme-canvas-material);
+}
+
+/* A custom picture wins over built-in art. "None" and disabled backgrounds
+   suppress both the scenery and D character, including system-theme changes. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"]):not([data-background-source="theme"]) #app::before,
+[data-theme="d"]:not([data-background-source="theme"]) #app::after {
+  display: none;
+}
+
+/* Home's nested shell and main previously each applied an 88% canvas fill,
+   almost completely hiding the approved artwork. Remove only these two coats
+   in theme-background mode; cards, header and context panels retain their glass. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
+.home-workspace-shell__workspace.adaptive-workspace-shell,
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
+.home-workspace-shell__workspace > .adaptive-workspace-shell__main {
+  background: transparent;
 }

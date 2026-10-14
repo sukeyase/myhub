@@ -210,7 +210,8 @@ async function handleFavorite(): Promise<void> {
   position: relative;
   box-sizing: border-box;
   width: 100%;
-  aspect-ratio: 170 / 212;
+  display: flex;
+  flex-direction: column;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-color);
   background: var(--bg-card);
@@ -240,8 +241,9 @@ async function handleFavorite(): Promise<void> {
 }
 
 .home-resource-card__select {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  width: 100%;
+  flex: 1;
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -256,7 +258,7 @@ async function handleFavorite(): Promise<void> {
 .home-resource-card__cover {
   position: relative;
   width: 100%;
-  height: 66%;
+  aspect-ratio: 16 / 11;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -281,7 +283,7 @@ async function handleFavorite(): Promise<void> {
 
 .home-resource-card__info {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 66px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -315,9 +317,9 @@ async function handleFavorite(): Promise<void> {
 }
 
 .home-resource-card__actions {
-  position: absolute;
-  right: var(--spacing-sm);
-  top: var(--spacing-sm);
+  position: relative;
+  justify-content: flex-end;
+  padding: 0 var(--spacing-sm) var(--spacing-xs);
   display: flex;
   gap: var(--spacing-xs);
 }
@@ -329,8 +331,8 @@ async function handleFavorite(): Promise<void> {
   width: 44px;
   height: 44px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  background: var(--bg-card);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
   transition:

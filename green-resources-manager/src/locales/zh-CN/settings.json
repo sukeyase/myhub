@@ -101,9 +101,16 @@
     "unitCount": "个"
   },
   "personalization": {
+    "backgroundSource": "背景来源",
+    "backgroundSourceDesc": "选择主题自带背景、自定义图片或无背景；取消选图不会更改当前设置",
+    "backgroundSource_none": "无背景",
+    "backgroundSource_theme": "主题背景",
+    "backgroundSource_user": "自定义图片",
+    "backgroundUpdateFailed": "背景更新失败",
+    "backgroundUpdateFailedDesc": "请选择有效的本地 PNG、JPG、JPEG 或 WebP 图片",
     "customAppTitle": "侧栏名称",
-    "customAppTitleDesc": "设置侧栏显示的名称；留空时使用默认名称“藏经阁”",
-    "customAppTitlePlaceholder": "例如：我的资源馆（默认：藏经阁）",
+    "customAppTitleDesc": "设置侧栏显示的名称；留空时使用默认名称“藏宝箱”",
+    "customAppTitlePlaceholder": "例如：我的资源馆（默认：藏宝箱）",
     "customAppSubtitle": "自定义软件副标题",
     "customAppSubtitleDesc": "设置软件在侧边栏显示的副标题",
     "customAppSubtitlePlaceholder": "例如：绿色、全能的资源管理器",

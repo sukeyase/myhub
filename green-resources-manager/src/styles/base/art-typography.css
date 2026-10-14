@@ -1,7 +1,7 @@
 :root[data-theme="a"]:lang(zh-CN),
 :root[data-theme="b"]:lang(zh-CN),
 :root[data-theme="d"]:lang(zh-CN) {
-  --font-family-base: "DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-family-base: "DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
 }
 
 :root[data-theme="a"]:lang(zh-CN) .user-view h1,

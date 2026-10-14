@@ -18,6 +18,10 @@
       class="home-workspace-shell__workspace"
       :left-open="false"
       :right-open="rightOpen"
+      :layout-pressure="layoutPressure"
+      :overlay-close-rail="true"
+      @update:host-width="emit('update:host-width', $event)"
+      @viewport-mode="emit('viewport-mode', $event)"
       :right-label="$t('home.workspaceRightLabel')"
       @update:right-open="handleRightToggle"
     >
@@ -26,7 +30,11 @@
           :title="$t('views.home.name')"
           :description="$t('views.home.description')"
           icon="home"
-        />
+        >
+          <template v-if="$slots['header-actions']" #actions>
+            <slot name="header-actions" />
+          </template>
+        </AppPageHeader>
       </template>
 
       <template #main>
@@ -72,10 +80,13 @@ import AppIcon from '../common/AppIcon.vue'
 
 defineProps<{
   rightOpen: boolean
+  layoutPressure?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:rightOpen': [open: boolean]
+  'update:host-width': [width: number]
+  'viewport-mode': [mode: 'desktop' | 'tablet' | 'compact']
   // 右栏内部关闭按钮：只发出关闭意图，由 HomeView 的统一 closeHomeContext 处理；本壳层不清理选择状态。
   close: []
 }>()
@@ -105,7 +116,8 @@ function handleRightToggle(open: boolean) {
 
 /* 首页页头局部层级：不改全局 AppPageHeader，避免标题占满主区。 */
 .home-workspace-shell :deep(.app-page-header) {
-  margin-bottom: var(--spacing-lg);
+  margin-bottom: 0;
+  padding: var(--spacing-sm) var(--spacing-lg);
 }
 
 .home-workspace-shell :deep(.app-page-header__title) {

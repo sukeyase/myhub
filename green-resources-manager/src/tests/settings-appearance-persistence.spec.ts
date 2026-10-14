@@ -347,3 +347,77 @@ describe('⑦ 真实 resetSettings', () => {
     w.unmount()
   })
 })
+
+describe('Personalization background controls use the existing appearance save path', () => {
+  async function openPersonalization() {
+    const w = await mountSettings()
+    await w.get('[data-category="personalization"]').trigger('click')
+    return w
+  }
+
+  it('theme artwork selected through the real control survives save and reload', async () => {
+    store.save({ theme: 'd', appearance: { ...DEFAULT_APPEARANCE, themeId: 'd' } })
+    const w = await openPersonalization()
+    expect((w.get('[data-testid="background-source-control"] select').element as HTMLSelectElement).value).toBe('none')
+    await w.get('[data-testid="background-source-control"] select').setValue('theme')
+    const vm = w.vm as any
+    expect(vm.settings.appearance.background).toMatchObject({ source: 'theme', path: 'raster/widescreen-background.png', enabled: true })
+    expect(document.documentElement.dataset.backgroundSource).toBe('theme')
+    expect(vm.settings.backgroundImagePath).toBe('')
+    await vm.autoSave()
+    expect(store.data.appearance.background.source).toBe('theme')
+    w.unmount()
+    const restarted = await openPersonalization()
+    expect((restarted.get('[data-testid="background-source-control"] select').element as HTMLSelectElement).value).toBe('theme')
+    expect((restarted.vm as any).settings.appearance.themeId).toBe('d')
+    restarted.unmount()
+  })
+
+  it('explicit none remains none when changing A/B/D themes and after reload', async () => {
+    const w = await openPersonalization()
+    await w.get('[data-testid="background-source-control"] select').setValue('none')
+    const vm = w.vm as any
+    for (const theme of ['a', 'b', 'd']) {
+      vm.handleSettingUpdate({ key: 'theme', value: theme })
+      await w.vm.$nextTick()
+      expect(vm.settings.appearance.background.source).toBe('none')
+    }
+    await vm.autoSave()
+    expect(store.data.appearance.background.source).toBe('none')
+    w.unmount()
+    const restarted = await openPersonalization()
+    expect((restarted.vm as any).settings.appearance.background.source).toBe('none')
+    restarted.unmount()
+  })
+
+  it('successful existing image picker selection updates user source; clear persists none', async () => {
+    const w = await openPersonalization()
+    const picker = w.findComponent({ name: 'SettingFilePicker' })
+    picker.vm.$emit('update:modelValue', '/tmp/chosen-background.png')
+    await w.vm.$nextTick()
+    const vm = w.vm as any
+    expect(vm.settings.appearance.background).toMatchObject({ source: 'user', path: '/tmp/chosen-background.png', enabled: true })
+    await vm.autoSave()
+    expect(store.data.backgroundImagePath).toBe('/tmp/chosen-background.png')
+    expect(store.data.appearance.background.path).toBe('/tmp/chosen-background.png')
+    await w.get('.btn-clear-background').trigger('click')
+    await vm.autoSave()
+    expect(store.data.appearance.background.source).toBe('none')
+    expect(store.data.backgroundImagePath).toBe('')
+    w.unmount()
+  })
+
+  it('cancelled custom image selection leaves the prior source and path untouched', async () => {
+    const w = await openPersonalization()
+    await w.get('[data-testid="background-source-control"] select').setValue('theme')
+    const before = JSON.stringify((w.vm as any).settings.appearance.background)
+    const picker = w.findComponent({ name: 'SettingFilePicker' })
+    const browse = vi.spyOn(picker.vm as any, 'handleBrowse').mockResolvedValue(undefined)
+    await w.get('[data-testid="background-source-control"] select').setValue('user')
+    await flushPromises()
+    expect(browse).toHaveBeenCalledOnce()
+    expect(JSON.stringify((w.vm as any).settings.appearance.background)).toBe(before)
+    expect((w.get('[data-testid="background-source-control"] select').element as HTMLSelectElement).value).toBe('theme')
+    w.unmount()
+  })
+})

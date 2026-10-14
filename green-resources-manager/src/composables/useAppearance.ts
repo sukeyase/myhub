@@ -142,9 +142,12 @@ class AppearanceManager {
     try {
       root.style.colorScheme = resolvedTheme
     } catch { /* 忽略 */ }
-    const themeBackground = resolveRuntimeThemeBackground(themeId, prefersDark)
-    const characterPanel = resolveRuntimeCharacterPanel(themeId, prefersDark)
+    const themeBackground = resolveRuntimeThemeBackground(packId, prefersDark)
+    const characterPanel = resolveRuntimeCharacterPanel(packId, prefersDark)
     root.setAttribute('data-theme-pack', isPackTheme ? packId : 'a')
+    // Background choice controls artwork independently of the selected palette.
+    root.setAttribute('data-background-source', appearance.background?.enabled === false
+      ? 'none' : appearance.background?.source ?? 'none')
     if (themeBackground) root.style.setProperty('--theme-background-image', `url("${themeBackground}")`)
     else root.style.removeProperty('--theme-background-image')
     if (characterPanel) root.style.setProperty('--theme-character-image', `url("${characterPanel}")`)
@@ -211,6 +214,7 @@ class AppearanceManager {
    *   保证旧 backgroundImagePath 中的旧用户图片不得继续错误显示。
    */
   applyBackground(source: 'user' | 'theme' | 'none', path: string): void {
+    this.root?.setAttribute('data-background-source', source)
     let compatPath = ''
     if (source === 'user' && path) compatPath = path
     try {
@@ -225,7 +229,7 @@ class AppearanceManager {
       this.applyBackground('none', '')
       return
     }
-    this.applyBackground(bg.source, bg.path)
+    this.applyBackground(bg.enabled === false ? 'none' : bg.source, bg.path)
   }
 
   /**
@@ -349,8 +353,8 @@ class AppearanceManager {
         } catch { /* 忽略 */ }
       }
       if (root) {
-        const themeBackground = resolveRuntimeThemeBackground(current.themeId, e.matches)
-        const characterPanel = resolveRuntimeCharacterPanel(current.themeId, e.matches)
+        const themeBackground = resolveRuntimeThemeBackground(packId, e.matches)
+        const characterPanel = resolveRuntimeCharacterPanel(packId, e.matches)
         if (themeBackground) root.style.setProperty('--theme-background-image', `url("${themeBackground}")`)
         else root.style.removeProperty('--theme-background-image')
         if (characterPanel) root.style.setProperty('--theme-character-image', `url("${characterPanel}")`)

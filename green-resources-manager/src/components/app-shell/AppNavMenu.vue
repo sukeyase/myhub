@@ -246,7 +246,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import AdaptiveThemeIcon from '../theme-icons/AdaptiveThemeIcon.vue'
+import AdaptiveThemeIcon from '../theme-icons/SidebarThemeIcon.vue'
 import type {
   SidebarNavChild,
   SidebarNavGroup,

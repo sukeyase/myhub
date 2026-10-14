@@ -257,7 +257,7 @@ describe('B5 useImageCache — 统一封面降级 FSM（缺省 manga）', () => 
     cache.handleImageError(errorEvent(img))
     expect(img.getAttribute('src')).toBe('themes/a/covers/manga.svg')
     cache.handleImageError(errorEvent(img))
-    expect(img.getAttribute('src')).toBe('/default-image.png')
+    expect(img.getAttribute('src')).toBe('./cover-placeholder.svg')
     expect(img.dataset.coverFallbackStep).toBe('2')
     scope.stop()
   })
@@ -435,7 +435,7 @@ describe('B5 useVideoThumbnail — 统一缩略图降级 FSM（固定 video）',
     expect(img.dataset.coverFallbackStep).toBe('1')
     // 双重失败 → terminal/隐藏
     v.handleThumbnailError(errorEvent(img))
-    expect(img.getAttribute('src')).toBe('/default-image.png')
+    expect(img.getAttribute('src')).toBe('./cover-placeholder.svg')
     v.handleThumbnailError(errorEvent(img))
     expect(img.dataset.coverFallbackStep).toBe('end')
     expect(img.style.display).toBe('none')

@@ -344,7 +344,7 @@ describe('B4 封面迁移 — 主题切换与用户封面优先', () => {
 })
 
 describe('B4 封面迁移 — onerror 有限回退状态机', () => {
-  it('用户封面加载失败后依次：当前主题封面 → /default-image.png → 隐藏终止', async () => {
+  it('用户封面加载失败后依次：当前主题封面 → ./cover-placeholder.svg → 隐藏终止', async () => {
     const w = mountMediaCard({ type: 'novel', item: { id: 'm1', name: '媒体', coverPath: 'file:///bad-cover.png' } })
     const img = w.find('img')
     expect(img.attributes('src')).toBe('file:///bad-cover.png')
@@ -354,7 +354,7 @@ describe('B4 封面迁移 — onerror 有限回退状态机', () => {
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('1')
 
     await img.trigger('error')
-    expect(img.attributes('src')).toBe('/default-image.png')
+    expect(img.attributes('src')).toBe('./cover-placeholder.svg')
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('2')
 
     await img.trigger('error')
@@ -376,7 +376,7 @@ describe('B4 封面迁移 — onerror 有限回退状态机', () => {
     })
     const img = w.find('img')
     await img.trigger('error')
-    expect(img.attributes('src')).toBe('/default-image.png')
+    expect(img.attributes('src')).toBe('./cover-placeholder.svg')
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('2')
   })
 

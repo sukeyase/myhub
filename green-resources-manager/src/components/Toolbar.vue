@@ -328,7 +328,11 @@ export default {
     async handleScaleChanged(newScale) {
       if (!this.isInitializing && this.pageType) {
         try {
-          await saveManager.saveLayoutSetting(this.pageType, newScale)
+          const saved = await saveManager.saveLayoutSetting(this.pageType, newScale)
+          if (!saved) {
+            console.warn('保存布局缩放失败:', this.pageType)
+            return
+          }
           console.log(`✅ 已保存${this.pageType}页面布局缩放:`, newScale)
           this.$emit('layout-changed', { pageType: this.pageType, scale: newScale })
         } catch (error) {

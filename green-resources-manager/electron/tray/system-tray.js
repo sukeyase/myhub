@@ -80,7 +80,7 @@ function createTray(mainWindow, getMinimizeToTrayEnabled, setMinimizeToTrayEnabl
     }
     
     // 设置托盘提示文本
-    tray.setToolTip('Green Resource Manager')
+    tray.setToolTip('藏宝箱')
     
     // 创建托盘右键菜单
     const contextMenu = Menu.buildFromTemplate([
@@ -186,7 +186,7 @@ function displayBalloon(options = {}) {
   if (tray) {
     const { title, content } = options
     tray.displayBalloon({
-      title: title || 'Green Resource Manager',
+      title: title || '藏宝箱',
       content: content || '',
       icon: nativeImage.createFromPath(path.join(__dirname, '../../public/app-icon.png'))
     })

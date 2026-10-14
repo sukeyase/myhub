@@ -2,7 +2,7 @@
   "name": "green-resources-manager",
   "version": "0.7.5",
   "private": true,
-  "description": "一款全能、免费的文件管理器，可以管理你的游戏、漫画、视频、音频、小说、网站等资源。",
+  "description": "藏宝箱：以 A/B/D 主题收藏、整理与浏览个人本地资源",
   "main": "electron/bootstrap.js",
   "homepage": "./",
   "scripts": {
@@ -60,7 +60,7 @@
   },
   "build": {
     "appId": "com.example.green-resources-manager",
-    "productName": "GreenResourcesManager",
+    "productName": "藏宝箱",
     "directories": {
       "output": "dist-electron/v${version}",
       "buildResources": "build"
@@ -76,7 +76,8 @@
       "public/unlock.mp3",
       "public/camera.mp3",
       "public/achievement.mp3",
-      "public/default-*.png",
+      "public/cover-placeholder.svg",
+      "public/pet-placeholder.svg",
       "public/html/**/*",
       "node_modules/**/*"
     ],

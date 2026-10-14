@@ -1073,7 +1073,7 @@ describe('源码所有权门禁（Round 22C8）', () => {
     expect(grvSource).toContain("if (showGroupDetailPanel.value && selectedGroup.value) return 'group-management'")
     expect(grvSource).toContain("if (detailPanel.showDetailDialog.value && detailPanel.selectedItem.value) return 'resource-detail'")
     expect(grvSource).toContain("if (folderRecContext.value !== null) return 'folder-recommendations'")
-    expect(grvSource).toContain("if (previousOwner === null && owner !== null) requestWorkspacePanelOpen('right')")
+    expect(grvSource).toMatch(/if \(previousOwner === null && owner !== null\)\s*(?:\{\s*)?requestWorkspacePanelOpen\('right'\)/)
     expect(grvSource).toContain("else if (previousOwner !== null && owner === null) releaseWorkspacePanelRequest('right')")
     expect(grvSource).toContain("if (rightContextOwner.value !== null) releaseWorkspacePanelRequest('right')")
     expect(grvSource).toContain('detailPanel: detailPanel,')

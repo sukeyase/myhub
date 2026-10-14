@@ -1,10 +1,10 @@
 {
-  "title": "Green Resource Manager",
+  "title": "藏宝箱",
   "loading": "Loading...",
   "initializing": "Initializing application...",
   "zoomTo": "Zoom to",
-  "appTitle": "Green Resource Manager",
-  "appSubtitle": "Green, all-in-one resource manager",
+  "appTitle": "藏宝箱",
+  "appSubtitle": "A home for your personal collection",
   "tabCreateFailed": "Could not create tab",
   "tabCloseFailed": "Could not close tab",
   "tabOperationRetry": "Please try again shortly.",

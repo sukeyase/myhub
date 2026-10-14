@@ -650,6 +650,20 @@ function handleTagClick(tag: string): void {
   background: color-mix(in srgb, var(--bg-card) 72%, transparent);
 }
 
+/* Keep the five stars intact; narrow context panels move the whole label below
+ * rather than squeezing CJK rating text into a vertical column. */
+.resource-library-context :deep(.detail-rating .fun-rate__stars) {
+  flex-wrap: wrap;
+}
+.resource-library-context :deep(.detail-rating .fun-rate__star) {
+  flex: 0 0 auto;
+}
+.resource-library-context :deep(.detail-rating .fun-rate__text) {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  margin-left: 0;
+}
+
 .resource-library-context :deep(.detail-favorite),
 .resource-library-context :deep(.detail-close) {
   display: inline-flex;

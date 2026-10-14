@@ -104,10 +104,10 @@ export function createResourcePage<T>(options: ResourcePageOptions<T>) {
   const contextMenu = useResourceContextMenu(contextMenuHandlers)
   
   // ========== 显示布局 ==========
-  // 使用默认值确保类型安全，避免非空断言
-  const minWidth = displayLayout.minWidth ?? 80
+  // Scale is a percentage, not the configured minimum card width in pixels.
+  // Match SaveManager's missing-setting default; Toolbar restores saved scales.
   const maxWidth = displayLayout.maxWidth ?? 350
-  const displayLayoutComposable = useDisplayLayout(minWidth, maxWidth)
+  const displayLayoutComposable = useDisplayLayout(100, maxWidth)
 
   // ========== 配置 ==========
   const emptyStateConfig = createEmptyStateConfig(

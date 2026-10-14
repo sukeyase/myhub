@@ -172,6 +172,6 @@ describe('Round 5B-Fix 9 Lite — 构建产物包含 pet.html 与角色资产', 
     const petHtml = readFileSync(join(process.cwd(), 'dist', 'pet.html'), 'utf8')
     expect(petHtml).toContain('assets/pet-') // pet 构建产物入口
     expect(existsSync(join(process.cwd(), 'dist', 'imgs', 'pets', 'tianai-xing', 'spritesheet.webp'))).toBe(true)
-    expect(existsSync(join(process.cwd(), 'dist', 'imgs', 'pets', '仓鼠娘.png'))).toBe(true)
+    expect(existsSync(join(process.cwd(), 'dist', 'pet-placeholder.svg'))).toBe(true)
   })
 })

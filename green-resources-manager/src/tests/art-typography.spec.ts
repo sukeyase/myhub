@@ -68,7 +68,7 @@ describe('A/B/D 简体中文排版范围', () => {
     const rule = findRule(expectedFontSelectors)
 
     expect(declarationValue(rule, '--font-family-base')).toBe(
-      '"DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif',
+      '"DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif',
     )
     expect(resetScss).toMatch(/body\s*\{[^}]*font-family:\s*var\(--font-family-base\);/s)
     const allExpectedSelectors = [

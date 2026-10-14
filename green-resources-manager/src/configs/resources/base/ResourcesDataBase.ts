@@ -63,7 +63,7 @@ export abstract class BaseResources {
 	 * @returns 默认图标路径
 	 */
 	static getDefaultIcon(): string {
-		return './default-image.png'
+		return './cover-placeholder.svg'
 	}
 
 	/**

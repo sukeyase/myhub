@@ -7,7 +7,7 @@
       class="pet-image"
       :style="spriteBoxStyle"
       src="./imgs/pets/tianai-xing/spritesheet.webp"
-      fallback-src="./imgs/pets/仓鼠娘.png"
+      fallback-src="./pet-placeholder.svg"
       alt="天爱星桌宠"
     />
 

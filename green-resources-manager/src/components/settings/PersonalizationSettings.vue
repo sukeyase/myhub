@@ -19,7 +19,18 @@
         @blur="onCustomAppSubtitleBlur"
       />
       
+      <SettingSelect
+        ref="backgroundSourceControl"
+        data-testid="background-source-control"
+        :title="$t('settings.personalization.backgroundSource')"
+        :description="$t('settings.personalization.backgroundSourceDesc')"
+        :model-value="backgroundSource"
+        :options="backgroundSourceOptions"
+        @update:model-value="onBackgroundSourceChange"
+      />
+
       <SettingFilePicker
+        ref="backgroundPicker"
         :title="$t('settings.personalization.backgroundImage')"
         :description="$t('settings.personalization.backgroundImageDesc')"
         :model-value="settings.backgroundImagePath"
@@ -51,15 +62,19 @@ import AppIcon from '../common/AppIcon.vue'
 import notify from '../../utils/NotificationService'
 import SettingFilePicker from './SettingFilePicker.vue'
 import SettingInput from './SettingInput.vue'
+import SettingSelect from './SettingSelect.vue'
+import { resolveRuntimeThemeBackground, themePackForAppearance } from '../../utils/themeRuntime'
 
 export default {
   name: 'PersonalizationSettings',
   components: {
     SettingFilePicker,
     SettingInput,
+    SettingSelect,
     AppIcon
   },
   props: {
+    updateBackground: { type: Function, required: true },
     settings: {
       type: Object,
       required: true
@@ -74,6 +89,18 @@ export default {
     return {
       localCustomAppTitle: '',
       localCustomAppSubtitle: ''
+    }
+  },
+  computed: {
+    backgroundSource() {
+      const background = this.settings.appearance?.background
+      return background?.enabled === false ? 'none' : background?.source || 'none'
+    },
+    backgroundSourceOptions() {
+      return ['none', 'theme', 'user'].map(value => ({
+        value,
+        label: this.t(`settings.personalization.backgroundSource_${value}`)
+      }))
     }
   },
   watch: {
@@ -132,32 +159,44 @@ export default {
       notify.success(this.t('settings.personalization.subtitleUpdated'), this.t('settings.personalization.subtitleSetTo', { subtitle: newSubtitle || this.t('app.appSubtitle') }))
     },
     
-    onBackgroundImageChange(newPath: string) {
-      this.updateSetting('backgroundImagePath', newPath)
-      try {
-        const event = new CustomEvent('background-image-changed', {
-          detail: { path: newPath }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 background-image-changed 事件')
-      } catch (error) {
-        console.error('触发背景图片变化事件失败:', error)
+    applyBackgroundChoice(patch: Record<string, any>) {
+      const result = this.updateBackground(patch)
+      if (!result?.ok) {
+        notify.error(this.t('settings.personalization.backgroundUpdateFailed'),
+          this.t('settings.personalization.backgroundUpdateFailedDesc'))
       }
-      notify.success(this.t('settings.personalization.backgroundUpdated'), this.t('settings.personalization.backgroundSetTo', { path: newPath }))
+      return result?.ok === true
     },
-    
-    clearBackgroundImage() {
-      this.updateSetting('backgroundImagePath', '')
-      try {
-        const event = new CustomEvent('background-image-changed', {
-          detail: { path: '' }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 background-image-changed 事件（清除）')
-      } catch (error) {
-        console.error('触发背景图片清除事件失败:', error)
+
+    async onBackgroundSourceChange(source: string) {
+      if (source === 'user') {
+        // Only an explicit successful image choice enables a user background.
+        // Cancellation leaves the existing source and saved settings untouched.
+        await this.$refs.backgroundPicker?.handleBrowse()
+        this.$refs.backgroundSourceControl?.$forceUpdate()
+        return
       }
-      notify.success(this.t('settings.personalization.backgroundCleared'), this.t('settings.personalization.backgroundRemoved'))
+      if (source === 'theme') {
+        const pack = themePackForAppearance(this.settings.appearance?.themeId || this.settings.theme)
+        const assetUrl = resolveRuntimeThemeBackground(pack)
+        if (!assetUrl) return
+        // The existing model stores a package-relative path; runtime owns actual
+        // light/dark asset selection. Do not duplicate the theme asset table here.
+        const path = new URL(assetUrl, document.baseURI).pathname.split(`/themes/${pack}/`)[1]
+        this.applyBackgroundChoice({ source: 'theme', path, enabled: true })
+      } else if (source === 'none') {
+        this.applyBackgroundChoice({ source: 'none', path: '' })
+      }
+      this.$refs.backgroundSourceControl?.$forceUpdate()
+    },
+
+    onBackgroundImageChange(newPath: string) {
+      if (typeof newPath !== 'string' || !newPath) return
+      this.applyBackgroundChoice({ source: 'user', path: newPath, enabled: true })
+    },
+
+    clearBackgroundImage() {
+      this.applyBackgroundChoice({ source: 'none', path: '' })
     }
   }
 }

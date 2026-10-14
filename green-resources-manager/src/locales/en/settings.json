@@ -101,9 +101,16 @@
     "unitCount": "backups"
   },
   "personalization": {
+    "backgroundSource": "Background source",
+    "backgroundSourceDesc": "Choose theme artwork, a custom image, or no background. Cancelling image selection keeps your current setting",
+    "backgroundSource_none": "No background",
+    "backgroundSource_theme": "Theme background",
+    "backgroundSource_user": "Custom image",
+    "backgroundUpdateFailed": "Could not update background",
+    "backgroundUpdateFailedDesc": "Choose a valid local PNG, JPG, JPEG, or WebP image",
     "customAppTitle": "Custom App Title",
     "customAppTitleDesc": "Set the title displayed in the sidebar",
-    "customAppTitlePlaceholder": "e.g., Green Resource Manager",
+    "customAppTitlePlaceholder": "e.g., 藏宝箱",
     "customAppSubtitle": "Custom App Subtitle",
     "customAppSubtitleDesc": "Set the subtitle displayed in the sidebar",
     "customAppSubtitlePlaceholder": "e.g., Green, all-in-one resource manager",

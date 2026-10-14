@@ -237,6 +237,7 @@ interface GrvVm {
   selectedItem: unknown
   workspaceRightOpen: boolean
   workspaceLeftOpen: boolean
+  workspaceLeftVisible: boolean
   onRightPanelToggle: (open: boolean) => void
   detailPages: string[]
   previewLoading: boolean
@@ -335,7 +336,8 @@ function expectShellViewport(wrapper: VueWrapper, mode: string): void {
 
 function expectLeftPreserved(wrapper: VueWrapper): void {
   expect(grvVm(wrapper).workspaceLeftOpen).toBe(true)
-  expect(wrapper.find('.adaptive-workspace-shell__panel--left').exists()).toBe(true)
+  // The saved docked preference survives; narrow overlays require an explicit request.
+  expect(wrapper.find('.adaptive-workspace-shell__panel--left').exists()).toBe(grvVm(wrapper).workspaceLeftVisible)
 }
 
 function expectRightClosedWithDetailClosed(wrapper: VueWrapper): void {
@@ -390,18 +392,23 @@ describe('800 浮层内部右关闭按钮（真实 GRV + 真实 AdaptiveWorkspac
     expectLeftPreserved(w)
     expectShellViewport(w, 'compact')
     expect(w.get('.adaptive-workspace-shell__panel--right').classes()).toContain('adaptive-workspace-shell__panel--overlay')
-    expect(w.get('.adaptive-workspace-shell__panel--left').classes()).toContain('adaptive-workspace-shell__panel--overlay')
+    expect(w.find('.adaptive-workspace-shell__panel--left').exists()).toBe(false)
     // opt-in 浮层打开时旧 header toggle 已被产品抑制（wrapper 迁移的真实根因）
     expect(w.get(RIGHT_TOGGLE).attributes('hidden')).toBeDefined()
     expect(w.get(RIGHT_TOGGLE).attributes('inert')).toBeDefined()
 
+    expect(w.find('.grv-right-context-panel > .resource-context-panel__header').exists()).toBe(false)
+    expect(w.get('.grv-right-context-panel').attributes('aria-label')).toBeTruthy()
+    expect(w.find(GRV_RIGHT_CLOSE).exists()).toBe(false)
     const closeControl = w.get(RIGHT_OVERLAY_CLOSE)
     expect(closeControl.attributes('aria-label')).toBe('Close 资源详情')
+    ;(closeControl.element as HTMLButtonElement).focus()
     await closeControl.trigger('click')
     await flushPromises()
 
     expectRightClosedWithDetailClosed(w)
     expectLeftPreserved(w)
+    expect(document.activeElement).toBe(w.get(RIGHT_TOGGLE).element)
   })
 
   it('关闭后重开右栏不凭空恢复旧详情，重新选择资源可正常打开', async () => {
@@ -433,12 +440,12 @@ describe('800 浮层内部右关闭按钮（真实 GRV + 真实 AdaptiveWorkspac
     expect(idOf(reselected.selectedItem)).toBe('g2')
     expect(reselected.workspaceRightOpen).toBe(true)
     expect(w.find('.resource-context-panel').exists()).toBe(true)
-    expect(w.find(GRV_RIGHT_CLOSE).exists()).toBe(true)
+    expect(w.find(GRV_RIGHT_CLOSE).exists()).toBe(false)
     expectLeftPreserved(w)
   })
 
   it('真实点击 grv-right-close 同样关闭右栏与同一详情（同一 onRightPanelToggle 契约）', async () => {
-    const { w } = await mountGrvAt(800, { pageData: [gameRow('g1', 'G1')] })
+    const { w } = await mountGrvAt(1440, { pageData: [gameRow('g1', 'G1')] })
     await clickCard(w, 0)
     expect(w.find(GRV_RIGHT_CLOSE).exists()).toBe(true)
 
@@ -449,10 +456,14 @@ describe('800 浮层内部右关闭按钮（真实 GRV + 真实 AdaptiveWorkspac
     expectLeftPreserved(w)
   })
 
-  it('左浮层关闭只作用于左栏，不误关右栏与当前详情（两侧关闭入口互不串侧）', async () => {
+  it('切换到左浮层后关闭只作用于左栏，不误关右栏与当前详情', async () => {
     const { w } = await mountGrvAt(800, { pageData: [gameRow('g1', 'G1')] })
     await clickCard(w, 0)
 
+    // Request the other existing panel; the right preference and detail stay intact.
+    w.findComponent({ name: 'AdaptiveWorkspaceShell' }).vm.$emit('update:leftOpen', true)
+    await flushPromises()
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
     await w.get('.adaptive-workspace-shell__panel--left .adaptive-workspace-shell__overlay-close').trigger('click')
     await flushPromises()
 
@@ -466,7 +477,7 @@ describe('800 浮层内部右关闭按钮（真实 GRV + 真实 AdaptiveWorkspac
     expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(true)
     expect(w.find('.resource-context-panel').exists()).toBe(true)
     expect(w.find(RIGHT_OVERLAY_CLOSE).exists()).toBe(true)
-    expect(w.find(GRV_RIGHT_CLOSE).exists()).toBe(true)
+    expect(w.find(GRV_RIGHT_CLOSE).exists()).toBe(false)
   })
 })
 
@@ -737,7 +748,7 @@ describe('共享组件默认 overlayCloseRail=false 兼容行为', () => {
 
   it('GRV 是显式 opt-in 消费者（源码证据），浮层关闭行只在 opt-in 且对应浮层打开时渲染', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
-    expect(source).toContain(':right-open="workspaceRightOpen"')
+    expect(source).toContain(':right-open="workspaceRightVisible"')
     expect(source).toContain(':overlay-close-rail="true"')
     expect(source).toContain('@update:right-open="onRightPanelToggle"')
     expect(source).toContain('data-testid="grv-right-close"')

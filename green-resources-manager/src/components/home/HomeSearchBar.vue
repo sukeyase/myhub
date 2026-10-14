@@ -67,7 +67,7 @@ defineExpose({ focusInput })
    只做搜索入口，不提前实现类型胶囊或其他区域。全部使用语义令牌，无硬编码颜色。 */
 .home-search-bar {
   width: 100%;
-  max-width: 45rem;
+  max-width: 52rem;
   margin-bottom: var(--spacing-lg);
 }
 
@@ -75,9 +75,9 @@ defineExpose({ focusInput })
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  background: var(--bg-card);
+  background: var(--workspace-glass-soft, var(--bg-card));
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-full, 999px);
   padding: var(--spacing-xs) var(--spacing-sm);
   min-height: 48px;
   box-shadow: var(--shadow-sm);

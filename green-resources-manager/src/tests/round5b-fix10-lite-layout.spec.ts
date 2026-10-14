@@ -123,6 +123,6 @@ describe('Round 5B-Fix 10 Lite — 构建产物', () => {
     const petHtml = read('dist/pet.html')
     expect(petHtml).toContain('assets/pet-')
     expect(existsSync(join(process.cwd(), 'dist', 'imgs', 'pets', 'tianai-xing', 'spritesheet.webp'))).toBe(true)
-    expect(existsSync(join(process.cwd(), 'dist', 'imgs', 'pets', '仓鼠娘.png'))).toBe(true)
+    expect(existsSync(join(process.cwd(), 'dist', 'pet-placeholder.svg'))).toBe(true)
   })
 })

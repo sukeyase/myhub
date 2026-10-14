@@ -94,6 +94,7 @@ function readFileAsDataUrl(filePath) {
     const mime = ext === '.png' ? 'image/png' :
                  ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' :
                  ext === '.gif' ? 'image/gif' :
+                 ext === '.svg' ? 'image/svg+xml' :
                  ext === '.pdf' ? 'application/pdf' :
                  ext === '.mp3' ? 'audio/mpeg' :
                  ext === '.wav' ? 'audio/wav' :

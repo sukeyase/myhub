@@ -101,6 +101,13 @@
     "unitCount": "個"
   },
   "personalization": {
+    "backgroundSource": "背景來源",
+    "backgroundSourceDesc": "選擇主題內建背景、自訂圖片或無背景；取消選圖不會變更目前設定",
+    "backgroundSource_none": "無背景",
+    "backgroundSource_theme": "主題背景",
+    "backgroundSource_user": "自訂圖片",
+    "backgroundUpdateFailed": "背景更新失敗",
+    "backgroundUpdateFailedDesc": "請選擇有效的本機 PNG、JPG、JPEG 或 WebP 圖片",
     "customAppTitle": "自訂軟體標題",
     "customAppTitleDesc": "設定軟體在側邊欄顯示的標題",
     "customAppTitlePlaceholder": "例如：綠色資源管理器",

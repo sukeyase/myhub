@@ -718,11 +718,12 @@ describe('源码门禁', () => {
     for (const type of canonical) {
       expect(home.slice(methodsStart, methodsEnd), 'HomeView 新方法区含 ' + type).not.toContain(type)
     }
-    const tmplStart = home.indexOf('<!-- 第23阶段 23A-03：首页资源类型导航')
-    // 推荐区已移动到主要分类之后；这里以紧随类型胶囊的批量导入标记收束扫描范围。
-    const tmplEnd = home.indexOf('<!-- 第21阶段 Round 3：批量导入快捷入口卡片', tmplStart)
+    // Scan the type-navigation component itself, independent of adjacent section order or comments.
+    const tmplStart = home.indexOf('<HomeTypeChips')
+    const tmplClose = home.indexOf('/>', tmplStart)
     expect(tmplStart).toBeGreaterThanOrEqual(0)
-    expect(tmplEnd).toBeGreaterThan(tmplStart)
+    expect(tmplClose).toBeGreaterThan(tmplStart)
+    const tmplEnd = tmplClose + '/>'.length
     for (const type of canonical) {
       expect(home.slice(tmplStart, tmplEnd), 'HomeView 新模板区含 ' + type).not.toContain(type)
     }

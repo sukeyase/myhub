@@ -28,7 +28,7 @@
 | 小说大文本阅读 | `textReadingService.ts`、`useTextReading.ts`、`useReadingProgressSaver.ts` | text session/cursor、chunk-reader、reading-state repository | 用旧 `readTextFile` 全量读取替代会话；自行覆盖阅读进度 |
 | 活动记录 | `ResourceActivityService.ts` 的 `recordActivity/queryActivities/deleteActivity/clearActivities` | `activity-*`、`resource-activity.js` | 重复统计或让展示组件直接写活动表 |
 | 设置与退出写入 | `SaveManager.ts` 的 `enqueueSettingsSave/flushPendingSettings/getWorkspaceLayout/saveWorkspaceLayout`；`useApplicationExit.ts` | SQLite settings、`application-exit.js` | 并发覆盖完整设置；关闭窗口前丢失排队写入 |
-| 主题/布局/壳层 | `useAppearance.ts`、`useTheme.ts`、`useWorkspacePanels.ts`、`useAppShell.ts` | 只读 themePackages 接口；设置保存 | 为 A/B/D 外观各复制一套业务状态 |
+| 主题/布局/壳层 | `useAppearance.ts`、`useTheme.ts`、`useWorkspacePanels.ts`、`useAppShell.ts`；`PersonalizationSettings` → `SettingsView.updateAppearanceBackground` → `models/appearance.updateAppearanceBackground`（显式source整对象，已接通UI，待原生复验） | 只读 themePackages 接口；既有设置保存队列；旧backgroundImagePath仅兼容投影 | 为 A/B/D 外观各复制一套业务状态；从旧背景路径旁路写入或覆盖用户none选择 |
 | 工作区标签与文件夹窗口 | `useWorkspaceStartPage.ts`、`useWorkspaceStartNavigation.ts`；`src/types/workspace-tab.ts` | `tab-handlers.js`、`window/workspace-tab-state.js`、`folder-window.js` | 单凭 URL 更新假装路由已完成；遗漏 ready/failed 握手 |
 
 上表前端文件无前缀时，composable 位于 `src/composables/`，service 位于 `src/services/`。下文给出精确接口索引。

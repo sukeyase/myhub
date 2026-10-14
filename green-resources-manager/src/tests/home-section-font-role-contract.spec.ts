@@ -200,11 +200,8 @@ describe('home section typography roles (compiled production SFC styles)', () =>
       })
     }
 
-    expectTypographyRole(homeStyle, '.grm-desktop-home-import-card__text h3', {
+    expectTypographyRole(homeStyle, '.grm-desktop-home-import-card', {
       fontSize: '0.875rem', fontWeight: '600', lineHeight: '1.5',
-    })
-    expectTypographyRole(homeStyle, '.grm-desktop-home-import-card__text p', {
-      fontSize: '0.75rem', lineHeight: '1.5',
     })
     expectTypographyRole(homeStyle, '.grm-desktop-home-view-more', {
       fontSize: '0.875rem', lineHeight: '1.5',

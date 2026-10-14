@@ -76,10 +76,10 @@ describe('天爱星桌宠动画渲染', () => {
 
   it('资源加载失败时回退到旧桌宠图片', async () => {
     const wrapper = mount(AnimatedPetSprite, {
-      props: { src: './missing.webp', fallbackSrc: './imgs/pets/仓鼠娘.png' }
+      props: { src: './missing.webp', fallbackSrc: './pet-placeholder.svg' }
     })
     await wrapper.get('img').trigger('error')
-    expect(wrapper.get('img').attributes('src')).toBe('./imgs/pets/仓鼠娘.png')
+    expect(wrapper.get('img').attributes('src')).toBe('./pet-placeholder.svg')
     wrapper.unmount()
   })
 })

@@ -352,6 +352,50 @@ describe('Round 4C 动态资源页共享外壳', () => {
     w.unmount()
   })
 
+  it('host pressure overlays one panel without discarding desktop open preferences', async () => {
+    const w = await mountGenericResourceView(
+      { id: 'videos', name: '电影', icon: 'icon:video', description: '电影' }, 'Video',
+    )
+    const shell = w.findComponent({ name: 'AdaptiveWorkspaceShell' })
+    shell.vm.$emit('viewport-mode', 'desktop')
+    shell.vm.$emit('update:host-width', 900)
+    await flushPromises()
+    shell.vm.$emit('update:rightOpen', true)
+    await flushPromises()
+    expect(shell.props('layoutPressure')).toBe(true)
+    expect(shell.props('rightOpen')).toBe(true)
+    expect(shell.props('leftOpen')).toBe(false)
+    shell.vm.$emit('update:leftOpen', true)
+    await flushPromises()
+    expect(shell.props('leftOpen')).toBe(true)
+    expect(shell.props('rightOpen')).toBe(false)
+    shell.vm.$emit('update:host-width', 1600)
+    await flushPromises()
+    expect(shell.props('layoutPressure')).toBe(false)
+    expect(shell.props('leftOpen')).toBe(true)
+    expect(shell.props('rightOpen')).toBe(true)
+    shell.vm.$emit('update:rightOpen', false)
+    shell.vm.$emit('update:host-width', 680)
+    await flushPromises()
+    expect(shell.props('layoutPressure')).toBe(true)
+    expect(shell.props('leftOpen')).toBe(false)
+    expect(shell.props('rightOpen')).toBe(false)
+    // Saved left-open is projected closed: the first actual toggle click must open it.
+    const leftToggle = shell.get('.adaptive-workspace-shell__toggle--left')
+    expect(leftToggle.attributes('aria-expanded')).toBe('false')
+    const previousRequests = shell.emitted('update:leftOpen')?.length ?? 0
+    await leftToggle.trigger('click')
+    await flushPromises()
+    expect(shell.emitted('update:leftOpen')?.length).toBe(previousRequests + 1)
+    expect(shell.emitted('update:leftOpen')?.slice(-1)[0]).toEqual([true])
+    expect(shell.props('leftOpen')).toBe(true)
+    expect(shell.find('.adaptive-workspace-shell__panel--left').exists()).toBe(true)
+    shell.vm.$emit('update:host-width', 1600)
+    await flushPromises()
+    expect(shell.props('leftOpen')).toBe(true)
+    w.unmount()
+  })
+
   it('动态资源页正式 UI 无 Emoji', async () => {
     const w = await mountGenericResourceView(
       { id: 'videos', name: '电影', icon: 'icon:video', description: '电影' },

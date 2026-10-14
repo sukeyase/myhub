@@ -3,12 +3,15 @@
     <!-- Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区；窄窗覆盖弹出/隐藏） -->
     <AdaptiveWorkspaceShell
       class="generic-resource-workspace"
-      :left-open="workspaceLeftOpen"
-      :right-open="workspaceRightOpen"
+      :left-open="workspaceLeftVisible"
+      :right-open="workspaceRightVisible"
+      :layout-pressure="workspaceLayoutPressure"
+      @update:host-width="setWorkspaceHostWidth"
+      @viewport-mode="setWorkspaceViewportMode"
       :overlay-close-rail="true"
       left-label="筛选"
       right-label="资源详情"
-      @update:left-open="setWorkspaceLeftOpen"
+      @update:left-open="onWorkspaceLeftToggle"
       @update:right-open="onRightPanelToggle"
     >
       <template #header>
@@ -243,10 +246,10 @@
         <ResourceContextPanel
           v-if="rightContextOwner !== null"
           class="grv-right-context-panel"
-          :title="rightContextOwner === 'group-management' ? (selectedGroup?.displayName?.trim() || $t('common.mediaGroups.openDetail')) : rightContextOwner === 'resource-detail' ? $t('common.mediaGroups.openDetail') : $t('recommendation.generalRecommendation')"
+          :title="workspaceRightOverlay ? '' : (rightContextOwner === 'group-management' ? (selectedGroup?.displayName?.trim() || $t('common.mediaGroups.openDetail')) : rightContextOwner === 'resource-detail' ? $t('common.mediaGroups.openDetail') : $t('recommendation.generalRecommendation'))"
           :aria-label="rightContextOwner === 'group-management' ? (selectedGroup?.displayName?.trim() || $t('common.mediaGroups.openDetail')) : rightContextOwner === 'resource-detail' ? $t('common.mediaGroups.openDetail') : $t('recommendation.generalRecommendation')"
         >
-          <template #actions>
+          <template v-if="!workspaceRightOverlay" #actions>
             <button
               type="button"
               class="grv-right-context-close"
@@ -954,11 +957,41 @@ export default defineComponent({
     const {
       leftOpen: workspaceLeftOpen,
       rightOpen: workspaceRightOpen,
+      layoutPressure: workspaceLayoutPressure,
+      viewportMode: workspaceViewportMode,
+      setHostWidth: setWorkspaceHostWidth,
+      setViewportMode: setWorkspaceViewportMode,
       setLeftOpen: setWorkspaceLeftOpen,
       setRightOpen: setWorkspaceRightOpen,
       requestPanelOpen: requestWorkspacePanelOpen,
       releasePanelRequest: releaseWorkspacePanelRequest,
     } = workspacePanels
+    // Project one overlay at a time without changing the saved open preferences.
+    // This matches the aggregate library's existing narrow-workspace behavior.
+    const workspaceOverlaySide = ref<'left' | 'right' | null>(null)
+    const workspaceRightOverlay = computed(() =>
+      workspaceViewportMode.value !== 'desktop' || workspaceLayoutPressure.value,
+    )
+    const workspaceBothOverlay = computed(() =>
+      workspaceViewportMode.value === 'compact' || workspaceLayoutPressure.value,
+    )
+    const workspaceVisibleOverlaySide = computed(() => {
+      if (!workspaceBothOverlay.value) return null
+      if (workspaceOverlaySide.value === 'left' && workspaceLeftOpen.value) return 'left'
+      if (workspaceOverlaySide.value === 'right' && workspaceRightOpen.value) return 'right'
+      if (workspaceRightOpen.value) return 'right'
+      // A saved docked filter preference must not auto-open a modal on resize.
+      return null
+    })
+    watch(workspaceBothOverlay, () => { workspaceOverlaySide.value = null }, { flush: 'sync' })
+    const workspaceLeftVisible = computed(() => workspaceBothOverlay.value
+      ? workspaceVisibleOverlaySide.value === 'left' : workspaceLeftOpen.value)
+    const workspaceRightVisible = computed(() => workspaceBothOverlay.value
+      ? workspaceVisibleOverlaySide.value === 'right' : workspaceRightOpen.value)
+    function onWorkspaceLeftToggle(open: boolean) {
+      if (open && workspaceBothOverlay.value) workspaceOverlaySide.value = 'left'
+      setWorkspaceLeftOpen(open)
+    }
     const getWorkspacePanelsExitOwner = (): Pick<
       ReturnType<typeof useWorkspacePanels>,
       'prepareExit' | 'abortExit' | 'commitExit'
@@ -1113,6 +1146,8 @@ export default defineComponent({
       if (props.pageConfig?.sortOptions && props.pageConfig.sortOptions.length > 0 && !baseItemTypes.includes('sort')) rightControls.push({ type: 'sort' })
       return {
         ...(pageToolbar ?? {}),
+        // Keep the resource page's persistence key when projecting mode buttons.
+        pageType: pageConfig.value?.id || props.pageConfig?.id || '',
         sortOptions: props.pageConfig?.sortOptions ? props.pageConfig.sortOptions.map(o => ({ id: o.id, label: o.label })) : pageToolbar?.sortOptions,
         items: [...baseItems, ...modeButtons, ...rightControls],
       }
@@ -5121,6 +5156,7 @@ export default defineComponent({
     // 单向契约：open=true 只开右栏，不凭空创建 selectedItem/详情；open=false
     // 先清组展示并写 right=false，再 closeDetail（同一 controller）。
     function onRightPanelToggle(open: boolean) {
+      if (open && workspaceBothOverlay.value) workspaceOverlaySide.value = 'right'
       if (!open) showGroupDetailPanel.value = false
       setWorkspaceRightOpen(open)
       if (!open && detailPanel.showDetailDialog.value) {
@@ -5804,7 +5840,10 @@ export default defineComponent({
       return null
     })
     watch(rightContextOwner, (owner, previousOwner) => {
-      if (previousOwner === null && owner !== null) requestWorkspacePanelOpen('right')
+      if (previousOwner === null && owner !== null) {
+        requestWorkspacePanelOpen('right')
+        if (workspaceRightOpen.value && workspaceBothOverlay.value) workspaceOverlaySide.value = 'right'
+      }
       else if (previousOwner !== null && owner === null) releaseWorkspacePanelRequest('right')
     }, { flush: 'sync' })
     onBeforeUnmount(() => {
@@ -6221,6 +6260,13 @@ export default defineComponent({
       // Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区）
       workspaceLeftOpen,
       workspaceRightOpen,
+      workspaceLeftVisible,
+      workspaceRightVisible,
+      workspaceRightOverlay,
+      workspaceLayoutPressure,
+      setWorkspaceHostWidth,
+      setWorkspaceViewportMode,
+      onWorkspaceLeftToggle,
       setWorkspaceLeftOpen,
       setWorkspaceRightOpen,
       getWorkspacePanelsExitOwner,

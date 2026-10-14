@@ -342,7 +342,7 @@ beforeEach(() => {
   layoutSettings.getLayoutSetting.mockReset()
   layoutSettings.saveLayoutSetting.mockReset()
   layoutSettings.getLayoutSetting.mockResolvedValue(100)
-  layoutSettings.saveLayoutSetting.mockResolvedValue(undefined)
+  layoutSettings.saveLayoutSetting.mockResolvedValue(true)
   createOwnedScope()
 })
 

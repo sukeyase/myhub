@@ -50,7 +50,7 @@ import {
 import {
   applyCoverFallback,
   COVER_FALLBACK_STEP_ATTR,
-  LEGACY_GENERIC_COVER,
+  NEUTRAL_GENERIC_COVER,
   MAX_COVER_FALLBACK_STEPS,
 } from '../../utils/coverFallback'
 
@@ -224,7 +224,7 @@ describe('theme asset resolution — 安全矩阵（穿越 / 协议 / 绝对路�
     const url = themeAssetToUrl('themes/a/covers/game.svg')
     expect(url).not.toBeNull()
     expect(new URL(url!).pathname).toBe('/themes/a/covers/game.svg')
-    expect(themeAssetToUrl('/default-image.png')).toBeNull()
+    expect(themeAssetToUrl('./cover-placeholder.svg')).toBeNull()
     expect(themeAssetToUrl('themes/b/app-mark.svg')).toContain('/themes/b/app-mark.svg')
     expect(themeAssetToUrl('not-a-theme-asset.svg')).toBeNull()
   })
@@ -297,7 +297,7 @@ describe('cover fallback — onerror 有限状态机', () => {
 
     applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg' })
     expect(img.dataset.coverFallbackStep).toBe('2')
-    expect(img.getAttribute('src')).toBe(LEGACY_GENERIC_COVER)
+    expect(img.getAttribute('src')).toBe(NEUTRAL_GENERIC_COVER)
 
     applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg' })
     expect(img.style.display).toBe('none')
@@ -314,7 +314,7 @@ describe('cover fallback — onerror 有限状态机', () => {
     const img = makeImg('themes/a/covers/game.svg')
     // 用户封面恰好等于主题封面 → 跳过主题候选，直接落到 legacy
     applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg' })
-    expect(img.getAttribute('src')).toBe(LEGACY_GENERIC_COVER)
+    expect(img.getAttribute('src')).toBe(NEUTRAL_GENERIC_COVER)
     expect(img.dataset.coverFallbackStep).toBe('2')
   })
 
@@ -323,7 +323,7 @@ describe('cover fallback — onerror 有限状态机', () => {
     applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg' })
     expect(img.getAttribute('src')).toBe('themes/a/covers/game.svg')
     applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg' })
-    expect(img.getAttribute('src')).toBe(LEGACY_GENERIC_COVER)
+    expect(img.getAttribute('src')).toBe(NEUTRAL_GENERIC_COVER)
     applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg' })
     expect(img.style.display).toBe('none')
     const terminal = img.getAttribute('src')
@@ -342,7 +342,7 @@ describe('cover fallback — onerror 有限状态机', () => {
     ]) {
       const img = makeImg('user.png')
       applyCoverFallback(img, { themeCoverPath: unsafe })
-      expect(img.getAttribute('src'), `候选 ${unsafe} 不应被应用`).toBe(LEGACY_GENERIC_COVER)
+      expect(img.getAttribute('src'), `候选 ${unsafe} 不应被应用`).toBe(NEUTRAL_GENERIC_COVER)
     }
   })
 
@@ -358,7 +358,7 @@ describe('cover fallback — onerror 有限状态机', () => {
     ]) {
       const img = makeImg('user.png')
       applyCoverFallback(img, { themeCoverPath: unsafe })
-      expect(img.getAttribute('src'), `候选 ${unsafe} 不应被应用`).toBe(LEGACY_GENERIC_COVER)
+      expect(img.getAttribute('src'), `候选 ${unsafe} 不应被应用`).toBe(NEUTRAL_GENERIC_COVER)
     }
   })
 
@@ -387,20 +387,20 @@ describe('cover fallback — onerror 有限状态机', () => {
     expect(model.name).toBe('saved')
   })
 
-  it('legacy 固定为 LEGACY_GENERIC_COVER：自定义 legacyCoverPath 一律忽略', () => {
-    // #8: custom/foo.png 被忽略 → /default-image.png
+  it('legacy 固定为 NEUTRAL_GENERIC_COVER：自定义 legacyCoverPath 一律忽略', () => {
+    // #8: custom/foo.png 被忽略 → ./cover-placeholder.svg
     const imgA = makeImg('user.png')
     applyCoverFallback(imgA, { themeCoverPath: 'themes/a/covers/game.svg', legacyCoverPath: 'custom/foo.png' })
     expect(imgA.getAttribute('src')).toBe('themes/a/covers/game.svg')
     applyCoverFallback(imgA, { themeCoverPath: 'themes/a/covers/game.svg', legacyCoverPath: 'custom/foo.png' })
-    expect(imgA.getAttribute('src')).toBe(LEGACY_GENERIC_COVER)
+    expect(imgA.getAttribute('src')).toBe(NEUTRAL_GENERIC_COVER)
 
     // #9: 不存在的安全相对 legacy 路径 → 忽略
     const imgB = makeImg('user.png')
     applyCoverFallback(imgB, { themeCoverPath: 'themes/a/covers/game.svg', legacyCoverPath: 'assets/x.png' })
     expect(imgB.getAttribute('src')).toBe('themes/a/covers/game.svg')
     applyCoverFallback(imgB, { themeCoverPath: 'themes/a/covers/game.svg', legacyCoverPath: 'assets/x.png' })
-    expect(imgB.getAttribute('src')).toBe(LEGACY_GENERIC_COVER)
+    expect(imgB.getAttribute('src')).toBe(NEUTRAL_GENERIC_COVER)
 
     // 远程 / data / file / 绝对路径 legacy 覆盖同样被忽略
     for (const evil of [
@@ -412,7 +412,7 @@ describe('cover fallback — onerror 有限状态机', () => {
       const img = makeImg('user.png')
       applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg', legacyCoverPath: evil })
       applyCoverFallback(img, { themeCoverPath: 'themes/a/covers/game.svg', legacyCoverPath: evil })
-      expect(img.getAttribute('src')).toBe(LEGACY_GENERIC_COVER)
+      expect(img.getAttribute('src')).toBe(NEUTRAL_GENERIC_COVER)
     }
   })
 })

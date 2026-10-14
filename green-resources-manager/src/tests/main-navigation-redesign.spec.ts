@@ -417,9 +417,13 @@ describe('品牌、窄栏和滚动布局合同', () => {
       expect((nav.element as HTMLElement).style.display).not.toBe('none')
 
       const directChildren = Array.from(nav.element.children)
-      expect(directChildren[0]?.classList.contains('grm-desktop-brand')).toBe(true)
-      expect(directChildren[1]?.classList.contains('grm-desktop-navigation__menu')).toBe(true)
-      expect(directChildren[2]?.classList.contains('grm-desktop-user-summary')).toBe(true)
+      const brand = wrapper.get('.grm-desktop-brand').element
+      const identity = wrapper.get('.grm-desktop-navigation__identity').element
+      const menu = wrapper.get('.grm-desktop-navigation__menu').element
+      const summary = wrapper.get('.grm-desktop-user-summary').element
+      expect(directChildren).toEqual([brand, identity, menu, summary])
+      expect(identity.textContent).toContain('资源库')
+      expect(menu.contains(content.element)).toBe(true)
 
       const footerButtons = wrapper.findAll('.grm-desktop-user-summary button[data-view-id]')
       expect(footerButtons.map((button) => button.attributes('data-view-id')))

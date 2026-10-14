@@ -1,6 +1,6 @@
 # 模块开发状态与禁止重复开发边界
 
-核对日期：2026-10-14。范围：当前 `green-resources-manager` 源码工作副本及历史需求、实施收据。本文是开发盘点，不是发行验收证明；本轮仅阅读源码和证据、编写本表，没有执行测试、构建或启动应用。
+核对日期：2026-10-14。范围：当前 `green-resources-manager` 源码工作副本及历史需求、实施收据。本文是当前模块盘点，不是发行验收证明；维护者交叉核对源码、接口登记、执行日志与主任务原生观察，未额外重跑测试。
 
 ## 1. 结论与证据优先级
 
@@ -11,22 +11,23 @@
 3. 历史 `deepseek-tasks/CURRENT-STATE.md` 的更新日为 2026-08-29，其“第24阶段尚未开始”等只描述当时进度，不得覆盖10月现有代码，也不得据此重建启动配置、主题或资源库。旧编号存在废止/合并，按文件正文和真实入口定位需求。
 4. 历史实施报告是当时的收据，不能自动升级为独立验收。例如 `13-result.md`、`14-result.md` 结尾仍写等待正式验收；`15-result.md` 写完成，也不等于当前版原生回归通过。
 5. v4 视觉候选的 `runtimeIntegrated=false` 表示未纳入产品运行时，不能用它替代现有 A/B/D，也不能宣称候选稿已发布。
-6. 本轮首页、主题材质和作者图清理改动仍为本地未提交状态（任务执行记录口径）。本副本未提供可读取的 Git 元数据，本文不冒充独立核验了提交状态或提交哈希。
+6. 本批为开发分支源码更新，不是正式安装包发布；推送状态以远端分支为准。未合并主分支，旧包验收不代表本批新包验收。
 
-## 2. 验证账本：严格分版、分层
+## 2. 当前阶段验证账本
 
-| 证据层 | 已知结果 | 能证明什么 | 不能证明什么 |
-| --- | --- | --- | --- |
-| 已推送的开发分支基线 8db（任务记录标识） | 完整测试 9,878 通过、130 失败、1 跳过；681 文件中20失败 | 上一代码基线的全量结果；[发布状态](release-status.md)记录同组数值 | 不能称全量全绿；不能归到本轮未提交新 UI |
-| 本轮首页布局定向回归 | 276 项通过，来自本轮执行回报 | 本轮被选中的布局/交互合同 | 不等于276个原生 GUI 场景通过 |
-| 本轮主题表面/材质定向回归 | 70 项通过，来自本轮执行回报 | 当前主题相关合同 | 不等于所有 A/B/D 明暗、缩放、对比度已实机验收 |
-| 本轮16张作者图退役 | 源码相关121项、构建后检查22项通过，来自本轮执行回报 | 指定源码/产物检查 | 不代表删掉所有主题资产；不证明原生窗口实际显示 |
-| 本轮 TypeScript | 通过，来自本轮执行回报 | 当前类型检查 | 不覆盖运行时、SQLite ABI、打包启动 |
-| Linux 原生旧版证据 | Electron、隔离 SQLite、两图导入/去重/重启、CBZ两页、搜索返回、部分窗口检查；tar.gz 可启动并退出0 | [发布状态](release-status.md)中明确列出的既有样本 | 不得移作本轮新首页/新主题验收；AppImage 仍未通过 |
-| 本轮新 UI 原生验收 | Linux Electron 已启动隔离库，实际确认窗口/侧栏品牌与中文切换保存；整体视觉验收仍进行中 | 已发现保存提示推动页面、空最近浏览区过高，待修复复验 | 这几项不等于全部 A/B/D 或业务链验收通过；Windows仍未验 |
-| Windows 原生验收 | 环境离线/尚未连接，当前无新增原生证据 | 当前平台阻断 | Linux上的Windows路径/mock测试不等于Windows实测 |
+以下为截至本次同步的状态；详细历史基线、日志名和局部验收范围见[发布状态](release-status.md)。各批定向用例有重叠，绝不相加为新的全量成绩。
 
-上述三组本轮定向数字可能覆盖重叠用例，不加总为新的全量成绩。本文未重新执行它们；更新时应补充执行日志或对应提交链接，不能把源文件存在视为新通过记录。
+| 层级/阶段 | 已确认 | 仍未确认 |
+| --- | --- | --- |
+| 最近已提交基线全量 | 9,878通过、130失败、1跳过；681文件中20失败 | 全量未绿；不能归到本轮新UI |
+| 首页/主题/作者图 | 首页276、材质70、作者图源码121/构建后22；背景控件99、画布47、通知与空态46项定向通过 | 不等于A/B/D全矩阵或安装包通过 |
+| 品牌/图标 | 24个原创小图标与品牌最终聚焦100项及TypeScript通过；原生D主题已显示 | A于08:40 UTC、B于08:45 UTC首页基础原生检查已见既有背景及新小图标；完整对比度/缩放矩阵未验；16张退役图片不等于543项主题资产被替换 |
+| 布局/详情 | 124项布局、42项评分换行、44项过期状态守卫分别通过；260px停靠详情原生已见五颗完整大小星星首行、未评价整词次行，无纵向逐字堆叠 | 类型页顶部约270px控制区仍是下一阶段密度缺口 |
+| 资源缩放 | 首次150单位与Toolbar漏传pageType已修；80项定向及TypeScript通过；08:38 UTC原生：无已存设置时SingleImage默认100；实际键盘调整滑条为85、Tab、正常退出重启后仍85，3条SVG保留 | 其他资源类型及完整缩放矩阵待验 |
+| 集成邻接 | 18文件220通过/1历史归档缺失；33文件757通过/3失败；其中HomeTypeChips旧断言修复后35项通过 | 另2项Linux上的Windows路径夹具失败未消除；本批未执行完整全量 |
+| Linux本批原生 | 1180px品牌/侧栏；D背景显式选择并重启保留、首页画布透出；3条原创SVG导入/重启/封面/收藏与最近；通知无位移；950px左右浮层/关闭与Escape；800px首页导航自动隐藏 | 仅上述样本成立，其他模块/主题/打包及更广缩放矩阵仍按各行记录 |
+| Windows原生 | 主任务08:12检查仍离线 | 无新增原生证据，无授权连接动作；Linux mock不替代Windows |
+| 提交/发布 | 文档批次ff0f6d7已推送（任务记录） | 本批为开发分支源码更新，推送状态以远端分支为准；旧Linux tar.gz不等于本批新包验收；AppImage仍失败 |
 
 ## 3. 模块状态表
 
@@ -34,22 +35,22 @@
 
 | 模块 | 当前真实实现/入口 | 历史需求与收据 | 当前测试证据入口 | Linux / Windows 原生状态 | 真正剩余工作与禁止重建边界 |
 | --- | --- | --- | --- | --- | --- |
-| 导航、路由、工作区 | `src/App.vue`、`src/router/index.ts`、`src/components/app-shell/AppSidebar.vue`、`src/components/ui-shell/AdaptiveWorkspaceShell.vue`；首页/分类/设置等真实路由已有 | 第21/22/23阶段；Oct13 README 公共工作区已实现 | `src/tests/main-navigation-redesign.spec.ts`、`workspace-start-navigation.spec.ts`、`workspace-tabs-contract.spec.ts` | Linux旧版切页/窄窗已看；新UI未验。Windows未验 | 补同版键盘、宽窄/缩放、页签与文件夹窗口矩阵；不再建第二套路由/导航状态 |
-| 首页 | `src/pages/HomeView.vue`、`src/components/home/HomeWorkspaceShell.vue`、`HomeContinueSection.vue`、`HomeFavoriteGrid.vue`、`HomeRecentStrip.vue` | 第23阶段首页工作区实施；Oct13 README | `src/tests/home-workspace-shell.spec.ts`、`round23-home-continue.spec.ts`、`round23-home-search-route.spec.ts`；本轮布局276通过 | 旧首页Linux看过；本轮276不含原生新UI。Windows未验 | 校验本轮真实布局、焦点/空态/图片回退；复用已有收藏、最近、继续入口，勿复制业务数据源 |
+| 导航、路由、工作区 | `src/App.vue`、`src/router/index.ts`、`src/components/app-shell/AppSidebar.vue`、`src/components/ui-shell/AdaptiveWorkspaceShell.vue`；首页/分类/设置等真实路由已有 | 第21/22/23阶段；Oct13 README 公共工作区已实现 | `src/tests/main-navigation-redesign.spec.ts`、`workspace-start-navigation.spec.ts`、`workspace-tabs-contract.spec.ts` | 本批Linux1180px新品牌/侧栏已见；800px首页导航自动隐藏，主要控件可见。Windows未验 | 补同版键盘、宽窄/缩放、页签与文件夹窗口矩阵；不再建第二套路由/导航状态 |
+| 首页 | `src/pages/HomeView.vue`、`src/components/home/HomeWorkspaceShell.vue`、`HomeContinueSection.vue`、`HomeFavoriteGrid.vue`、`HomeRecentStrip.vue` | 第23阶段首页工作区实施；Oct13 README | `src/tests/home-workspace-shell.spec.ts`、`round23-home-continue.spec.ts`、`round23-home-search-route.spec.ts`；本轮布局276通过 | 本批Linux空态、真实最近/收藏、D背景透出及800px布局已见。Windows未验 | 继续焦点、更多数据量/图片回退和主题矩阵；复用已有收藏、最近、继续入口，勿复制业务数据源 |
 | 系统/自定义分类 | `src/pages/CategoryCenterView.vue`、`CategoryResourceView.vue`、分类编辑/删除/选择对话框、`electron/database/category-repository.js`、`electron/ipc/category-handlers.js` | 第13注册表、第14分类中心；`results/13-result.md`、`14-result.md`（历史实施、当时待独立验收） | `src/tests/category-repository.spec.ts`、`category-ipc.spec.ts`、`category-members.spec.ts`、`category-delete-confirm.spec.ts` | Linux分类中心界面已看，完整CRUD未记录；Windows未验 | 实测创建/改名/排序/成员/重启和失败提示；保持稳定分类ID，删除分类只解除关系，勿重建分类系统 |
-| 资源库与聚合浏览 | `src/components/GenericResourceView.vue`、`resource-library/ResourceLibraryRoute.vue`、`ResourceLibraryAggregateScope.vue`、`ResourceLibraryCollection.vue`、`ResourceListView.vue`、`src/composables/useResourceLibraryAggregate.ts` | 第23资源列表/网格共享状态；旧 `CURRENT-STATE` ACCEPT-139/141 收据 | `src/tests/round23-resource-library-aggregate-view.spec.ts`、`round23-resource-folder-single-grid.spec.ts`、`round23-resource-library-panels-integration.spec.ts` | Linux两条图片记录/搜索/选中/返回已验；本轮布局未验。Windows未验 | 补大图库、类型/Tag/排序/分页组合；保持网格/列表共享选择与查询，不能另建一份资源状态 |
+| 资源库与聚合浏览 | `src/components/GenericResourceView.vue`、`resource-library/ResourceLibraryRoute.vue`、`ResourceLibraryAggregateScope.vue`、`ResourceLibraryCollection.vue`、`ResourceListView.vue`、`src/composables/useResourceLibraryAggregate.ts` | 第23资源列表/网格共享状态；旧 `CURRENT-STATE` ACCEPT-139/141 收据 | `src/tests/round23-resource-library-aggregate-view.spec.ts`、`round23-resource-folder-single-grid.spec.ts`、`round23-resource-library-panels-integration.spec.ts` | 历史Linux两图搜索/返回已验；本批3条SVG封面、950px右详情384px工作区内浮层及关闭/Escape已验。Windows未验 | 补大图库、类型/Tag/排序/分页组合；缩放80项及SingleImage默认100→85正常退出重启保留已验；260px评分五颗完整星首行/未评价整词次行已验，类型页顶部约270px控制区密度待下一阶段；保持网格/列表共享选择与查询，不能另建一份资源状态 |
 | 文件夹、树、独立窗口 | `src/composables/useResourceFolders.ts`、`useResourceLibraryFolderTree.ts`、`src/pages/FolderWindowPage.vue`、`electron/database/resource-folder-repository.js`、`electron/window/folder-window.js` | 第8–11/15阶段；`results/08-result.md`、`15-result.md`；第23后续树/面包屑 | `src/tests/folder-window-tree-navigation.spec.ts`、`folder-cover-ui.spec.ts`、`folder-tag-sync.spec.ts`、`round23-folder-window-state-contract.spec.ts` | 本轮无完整原生多窗口/深层树证据；Windows未验 | 补深层树、面包屑、封面/Tag同步、独立窗口退出；勿把文件夹当分类或媒体组重做 |
-| 批量导入/扫描 | `src/components/BatchImportDialog.vue`、`src/services/BatchImportService.ts`、`electron/services/import-scanner.js`、`import-draft-session.js`、`electron/ipc/import-scanner-handlers.js` | 第6异步扫描、第7导入；`results/06-result.md`、`07-result.md` | `src/tests/import-scanner.spec.ts`、`useBatchImport-concurrency.spec.ts`、`round23-batch-import-entry-unification.spec.ts` | Linux图片2成功、重复2/新增0、CBZ1成功，重启记录存在；其他类型未齐。Windows未验 | 沿已有管线补代表类型/取消/重试/解压失败，勿重写扫描器或创建旁路写库 |
+| 批量导入/扫描 | `src/components/BatchImportDialog.vue`、`src/services/BatchImportService.ts`、`electron/services/import-scanner.js`、`import-draft-session.js`、`electron/ipc/import-scanner-handlers.js` | 第6异步扫描、第7导入；`results/06-result.md`、`07-result.md` | `src/tests/import-scanner.spec.ts`、`useBatchImport-concurrency.spec.ts`、`round23-batch-import-entry-unification.spec.ts` | 历史Linux图片2成功/重复2与CBZ1成功；本批原创SVG成功3/失败0、重启3条。其他类型未齐，Windows未验 | 沿已有管线补代表类型/取消/重试/解压失败，勿重写扫描器或创建旁路写库 |
 | 全局搜索、Tag、Facet | `src/pages/SearchView.vue`、`electron/services/global-search-service.js`、`electron/database/tag-index-repository.js`、`electron/ipc/search-handlers.js` | 第17渐进搜索；`results/17-round3-integration-report.md` 等历史分轮收据 | `src/tests/global-search-contract-complete.spec.ts`、`global-search-public-pipeline.spec.ts`、`tag-index-write-path.spec.ts` | Linux资源总览名称搜索已验；不是全局组合/Facet全验。Windows未验 | 补AND/OR/排除、分类/组去重与URL返回原生链；复用统一服务，勿前端扫表再造搜索 |
-| 收藏、最近、继续、活动 | `src/pages/FavoritesView.vue`、`RecentView.vue`、`src/services/favoriteService.ts`、`ResourceActivityService.ts`、`electron/database/favorites-repository.js`、`reading-state-repository.js` | 第3资源身份/活动、第12收藏；Oct13 README | `src/tests/favorite-set-update.spec.ts`、`activity-preload-contract.spec.ts`、`round23-home-continue.spec.ts` | 当前无完整原生收藏→重启→继续矩阵；Windows未验 | 补跨页广播、身份隔离、进度重开；不建立第二份收藏/阅读进度 |
+| 收藏、最近、继续、活动 | `src/pages/FavoritesView.vue`、`RecentView.vue`、`src/services/favoriteService.ts`、`ResourceActivityService.ts`、`electron/database/favorites-repository.js`、`reading-state-repository.js` | 第3资源身份/活动、第12收藏；Oct13 README | `src/tests/favorite-set-update.spec.ts`、`activity-preload-contract.spec.ts`、`round23-home-continue.spec.ts` | 本批Linux选中SVG→收藏→首页真实收藏/最近已见；完整收藏重启/继续矩阵未齐，Windows未验 | 补跨页广播、身份隔离、进度重开；不建立第二份收藏/阅读进度 |
 | 本地推荐 | `electron/services/recommendation-service.js`、`electron/ipc/recommendation-handlers.js`、首页及资源详情消费入口 | 第18引擎、第19 UI；`results/18-round3-result.md`、`19-round3-implementation-report.md` | `src/tests/recommendation-concurrency-and-snapshot.spec.ts`、`home-recommendations.spec.ts` | 代码/历史性能回归存在；本轮完整原生推荐链未验。Windows未验 | 补推荐选择/打开/收藏联动及大图库；不能把历史性能单独复跑通过说成全量通过 |
 | 跨类型资源组 | `src/composables/useMediaGroups.ts`、`src/components/MediaGroupDetailPanel.vue`、`electron/database/media-group-repository.js`、`electron/ipc/media-group-handlers.js` | 第16；`results/16-round-c-final-integration-result.md`；Oct13 README记录过旧阻断，当前发布状态已记修复 | `src/tests/media-group-cross-page-member-reader.spec.ts`、`media-group-context-cross-type-hydration-contract.spec.ts`，退出相关用例 | 当前创建→写入→退出→重启GUI全链未验；Windows未验 | 复核真实创建入口与页面写入等待已接线后的原生行为；勿复做已修变量名/退休编号问题 |
 | 游戏启动/外部运行器 | `src/components/settings/GameLaunchToolsSettings.vue`、`electron/services/game-process.js`、`src/utils/gameLaunchTools.ts` | 第24启动配置；Oct13 README明确已有配置、防重复、时长实现，不能引用8月“未开始”推翻 | `src/tests/game-launch-config-editor.spec.ts`、`game-process-start-confirmation-boundary.spec.ts`、`game-duplicate-launch-contract-stage-a.spec.ts` | Linux不能替代Windows启动/注册表/运行器；Windows离线 | 安全临时程序验证direct/KRKR/ONS/custom、PID/时长/重复启动；不捆绑下载模拟器，不重写配置模型 |
 | TXT/PDF/EPUB | `src/components/TextReader.vue`、`PdfReader.vue`、`epub-reader-v2/EbookReader.vue`、`src/services/textReadingService.ts`、`electron/services/text-encoding.js`、`text-chunk-reader.js` | 第20编码/书籍及第23查看器；`results/20-round5-result.md` | `src/tests/text-reader-component.spec.ts`、`text-encoding.spec.ts`、`text-encoding-detect.spec.ts`、`text-index.spec.ts` | 本轮没有各格式原生打开/重开/释放证据；Windows未验 | 补多编码、超大TXT、PDF/EPUB进度、关闭释放；保留现成阅读器，编码覆盖不改源文件 |
 | 图片、漫画、归档 | `src/components/ComicViewer.vue`、`src/composables/useComicViewerSession.ts`、`useResourceViewers.ts`、`electron/utils/archive-protocol.js` | 第23资源包/查看器；当前发布状态新增Linux证据 | `src/tests/comic-viewer-session.spec.ts`；发布状态路径/归档/IPC40、阅读器等83项历史定向回报 | Linux带#/%/空格CBZ两页、缩略图、键盘翻页、850px/Escape及tar包已验；Windows未验 | 这部分已有真实可用样本，只补格式/异常/大图覆盖和本轮视觉回归，不能重新开发漫画查看器 |
 | 视频/音频 | `src/components/GlobalAudioPlayer.vue`、`src/pages/video/VideoSelector.vue`、`electron/window/video-window.js`、`electron/preload/video-preload.js`、`electron/ipc/media-handlers.js` | 第23多媒体查看器；Oct13 README已有入口 | `src/tests/round5b-fix4-video-window.spec.ts`；相关媒体/活动合同 | 本轮没有完整原生播放/暂停/重开/释放证据；Windows未验 | 补实际文件/编解码、独立视频窗口、音频归属；复用现成入口而非重新搭播放器 |
-| A/B/D、明暗及外观 | `src/composables/useAppearance.ts`、`useTheme.ts`、`src/utils/themeRuntime.ts`、`themePackage.ts`、`src/styles/themes/abd.css`、`public/themes/a,b,d/` | 第21主题；第23旧设计任务已废止并入21；Oct13 README明确A白冰、B奶油/鼠尾草/淡紫、D暖蓝已有 | `src/tests/appearance-custom-theme-chain.spec.ts`、`appearance-persistence.spec.ts`、`theme-surface-materials.spec.ts`、`appearance-theme-surfaces.spec.ts`；本轮70通过 | Linux旧版明暗切换已验；本轮材质/作者图退役未原生验。Windows未验 | 做同版A/B/D×明暗×宽窄×缩放、可读性/回退；不得当作“主题尚未实现”，不得直接接入未采用v4候选 |
-| 设置、资料、消息、多语言 | `src/pages/SettingsView.vue`、`MessageCenterView.vue`、`src/pages/user/`、`src/components/settings/`、`src/locales/` | Oct13 README资料设置/消息；既有四语言与第21/22页面收口 | `src/tests/settings-save-queue.spec.ts`、`settings-reset-persistence-feedback.spec.ts`、`message-settings-route-readiness-current.spec.ts`、`workspace-navigation-locales.spec.ts` | Linux设置、中英、明暗部分看过；四语言词典测试不等于全页原生验。Windows未验 | 补设置保存/取消/重启、长文案/提示；不为页面样式重建设置持久层 |
+| A/B/D、明暗及外观 | `src/composables/useAppearance.ts`、`useTheme.ts`、`src/utils/themeRuntime.ts`、`themePackage.ts`、`src/styles/themes/abd.css`、`public/themes/a,b,d/` | 第21主题；第23旧设计任务已废止并入21；Oct13 README明确A白冰、B奶油/鼠尾草/淡紫、D暖蓝已有 | `src/tests/appearance-custom-theme-chain.spec.ts`、`appearance-persistence.spec.ts`、`theme-surface-materials.spec.ts`、`appearance-theme-surfaces.spec.ts`；本轮70通过 | 本批Linux D背景显式选择后首页可见、重启保留，24小图标/品牌已见；A于08:40 UTC、B于08:45 UTC首页基础原生检查已见背景与新小图标；完整对比度/缩放矩阵及Windows未验 | 现有个性化入口已接通背景来源（none/theme/user）与受控整对象更新，沿用保存队列；默认/显式none保持不变，选图取消不改设置。控件99项与首页画布47项通过；D选择/重启原生已验，资源库不透明画布仍需独立评估；继续A/B/D×明暗×宽窄×缩放、可读性/回退，不得重建主题或直接接入未采用v4候选 |
+| 设置、资料、消息、多语言 | `src/pages/SettingsView.vue`、`MessageCenterView.vue`、`src/pages/user/`、`src/components/settings/`、`src/locales/` | Oct13 README资料设置/消息；既有四语言与第21/22页面收口 | `src/tests/settings-save-queue.spec.ts`、`settings-reset-persistence-feedback.spec.ts`、`message-settings-route-readiness-current.spec.ts`、`workspace-navigation-locales.spec.ts` | Linux设置/中文保存已见，通知正常可见且主体不再下移；四语言词典测试不等于全页原生验。Windows未验 | 补设置保存/取消/重启、长文案/提示；不为页面样式重建设置持久层 |
 | SQLite、迁移、保存、退出 | `electron/database/sqlite.js`、`src/utils/SaveManager.ts`、`scopedResourceSaver.ts`、`src/composables/createPendingWriteExitOwner.ts`、`useApplicationExit.ts`、`electron/services/application-exit.js` | 第1/2基础/迁移；Oct13退出不足由当前发布状态记录后续修复 | `src/tests/initialize-database.spec.ts`、`application-exit.spec.ts`、`settings-save-queue.spec.ts` | Linux隔离库初始化/图片重启已有；完整并发写入退出/恢复矩阵不足。Windows未验 | 补已接纳写入聚合、取消/重复退出、异常持久化；禁止把退出模块当空白重造，禁止用个人库验收 |
 | 备份创建/校验 | `electron/services/database-snapshot-backup.js`、`database-snapshot-inspection.js`、`save-data-backup.js`、`electron/ipc/database-snapshot-handlers.js`、`src/components/settings/DatabaseSnapshotSettings.vue` | 当前发布状态已记录在线SQLite快照及受控保留 | `src/tests/desktop-rebuild/database-snapshot-backup.spec.ts`、`save-data-backup.spec.ts`、`database-snapshot-settings.spec.ts` | 当前全场景原生备份验收未闭合；Windows未验 | 保留已有创建/校验接口，补失败、退出、损坏输入；备份完成不等于能恢复 |
 | 恢复 | `electron/services/database-restore-*.js` 有准备/请求/日志/恢复策略组件；设置校验仍明确 `restoreReady === false` | 第30最终恢复要求；当前发布状态明确无可执行恢复流程 | `src/tests/desktop-rebuild/database-restore-request-codec.spec.ts`、`database-restore-journal-store.spec.ts` 等分层用例 | 两端均未证明可执行恢复全链 | **真实功能缺口：安全停库/替换/回滚/重启验证尚未交付。** 不将零散草稿称已完成，也不删除重写已有安全组件 |
@@ -61,24 +62,16 @@
 ## 4. 后续工作顺序与防重复规则
 
 1. 每个新任务先在本表找到所属模块，打开现成入口及其测试，再把真实缺口写成最小变更；只有证明不存在能力才新增模块。
-2. 先验本轮新首页/材质/作者图退役的真实 Linux Electron 界面，再补 Windows 同版证据；旧版截图、HTML候选和Linux模拟不能替代。
+2. 继续本轮Linux尚未闭合的完整主题对比度/明暗及更广资源类型/缩放矩阵；SingleImage缩放重启与260px评分局部样本已验；已验证的D/首页/浮层样本不重复开发，再补Windows同版证据；旧版截图、HTML候选和Linux模拟不能替代。
 3. 按实际模块跑隔离业务链：导入→分类/Tag→浏览/搜索/收藏→资源组→查看器/打开→保存退出→重启。每项保留成功与失败/取消证据，不接触个人 SaveData/Backups。
 4. 恢复、AppImage、Windows原生与全量失败清单属于真正未闭合项；分别跟进，不借局部通过清零旧失败。
 5. 首页/主题调整只改表现和必要接线；资源身份、分页选择、查询、数据库写入、路径守卫继续由已有模块拥有。主题仍复用A/B/D和外观单例，禁止并存另一套未经采用的候选运行时。
-6. 提交/发布是独立状态：源码存在→定向通过→原生验收→提交→包验证→发布不能合并成一个“完成”。本轮未提交改动不得表述为已上线。
+6. 提交/发布是独立状态：源码存在→定向通过→原生验收→提交→包验证→发布不能合并成一个“完成”。开发分支源码更新不得表述为正式安装包已上线。
 
 ## 5. 来源与维护
 
 - 当前应用：[源码索引](../src/README.md)、[发布状态](release-status.md)、[测试分层](testing-layers.md)、[存储搬迁边界](storage-relocation-safety.md)
 - 历史主分支核对副本：[README](../../../../resource-design-review/resourcemanage-main/README.md)、[阶段索引](../../../../resource-design-review/resourcemanage-main/deepseek-tasks/README.md)、[主计划](../../../../resource-design-review/resourcemanage-main/deepseek-tasks/MASTER-PLAN.md)、[8月状态](../../../../resource-design-review/resourcemanage-main/deepseek-tasks/CURRENT-STATE.md)、[历史收据目录](../../../../resource-design-review/resourcemanage-main/deepseek-tasks/results/)。这些相对链接只在本次审阅工作区有效，不假定发行包包含历史副本。
-- 本轮定向结果与未提交/候选状态来自当前任务执行回报；本文维护者仅做了源码与文档交叉盘点，没有额外运行测试来覆盖该记录。
+- 本轮证据位于本工作区 `../../evidence/`；具体日志/截图名见发布状态。它们是开发证据，不保证随发行包分发。本文维护者未额外运行测试；原生几何和提交状态由主任务确认。
 
 维护时同时更新“源码、测试、原生平台、提交/包状态”四类证据；未列出证据的功能不写“已验收”，已有模块也不降级成“未开发”。
-
-## 5. 本轮新增的实际观察
-
-- 2026-10-14：整合后的 Vite 构建通过（9.09 秒）；品牌/字体六组定向 31 项通过，打包品牌断言单独通过
-- 较宽范围品牌检查 36/37 通过，剩余失败是历史归档缺少 `vite.config.help.js`；未删除或放宽该断言
-- Linux 真实窗口已显示“藏宝箱”，隔离库中语言切换为简体中文并提示保存成功
-- 原生观察到保存提示使页面主体下移约84px、空最近浏览区占高过大；两项最小修复已实施，待重新构建后的原生复验。`DesktopFrame.vue` 将既有通知轨叠放在工作区同一网格单元，保留高度上限、滚动和点击穿透；`HomeView.vue` 仅局部压缩最近浏览状态块，保留主题插画、错误和重试。未新增通知或首页状态源；修复后6个定向测试文件46项通过（`/tmp/home-native-fixes-tests.log`），该结果不替代原生几何复验
-- 本轮整体视觉验收尚未完成，以上观察不覆盖 Windows；日志位于本轮交付证据包，后续以实际提交/验收记录补充

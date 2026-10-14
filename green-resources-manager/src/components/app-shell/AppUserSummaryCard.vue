@@ -39,7 +39,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import AdaptiveThemeIcon from '../theme-icons/AdaptiveThemeIcon.vue'
+import AdaptiveThemeIcon from '../theme-icons/SidebarThemeIcon.vue'
 import saveManager from '../../utils/SaveManager.ts'
 import type { SidebarFooterItem } from './types'
 

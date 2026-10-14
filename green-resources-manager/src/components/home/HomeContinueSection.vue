@@ -221,17 +221,17 @@ function playItemLabel(entry: HomeRecentPlayEntry): string {
 <style scoped>
 /* 两个分区共用玻璃卡片容器与紧凑条目层级（与最近浏览同一紧凑层级，不做第二组大卡）。 */
 .home-continue-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xl);
-  margin-bottom: var(--spacing-3xl);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--spacing-lg);
+  margin-bottom: var(--spacing-xl);
 }
 
 .home-continue-section__block {
   border: 1px solid var(--workspace-glass-border, var(--border-color));
   border-radius: var(--radius-lg);
   background: var(--workspace-glass-soft, var(--bg-card));
-  padding: var(--spacing-xl);
+  padding: var(--spacing-lg);
   box-shadow: var(--shadow-sm);
   min-width: 0;
 }

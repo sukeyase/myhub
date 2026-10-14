@@ -1,10 +1,10 @@
 {
-  "title": "Green Resource Manager",
+  "title": "藏宝箱",
   "loading": "加载中...",
   "initializing": "正在初始化应用...",
   "zoomTo": "缩放至",
-  "appTitle": "藏经阁",
-  "appSubtitle": "绿色、全能的资源管理器",
+  "appTitle": "藏宝箱",
+  "appSubtitle": "收藏喜欢的，留住重要的",
   "tabCreateFailed": "创建标签页失败",
   "tabCloseFailed": "关闭标签页失败",
   "tabOperationRetry": "请稍后重试。",

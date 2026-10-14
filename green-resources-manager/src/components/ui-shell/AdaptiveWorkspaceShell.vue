@@ -144,10 +144,10 @@ const workspaceStyle = computed<Record<string, string>>(() => {
 let hostResizeObserver: ResizeObserver | null = null
 
 const leftOverlay = computed(
-  () => viewportMode.value === 'compact' || (props.resizable && props.layoutPressure),
+  () => viewportMode.value === 'compact' || props.layoutPressure,
 )
 const rightOverlay = computed(
-  () => viewportMode.value !== 'desktop' || (props.resizable && props.layoutPressure),
+  () => viewportMode.value !== 'desktop' || props.layoutPressure,
 )
 const overlayVisible = computed(
   () => (leftOverlay.value && props.leftOpen) || (rightOverlay.value && props.rightOpen),
@@ -659,7 +659,7 @@ function resetResizeWidth(side: WorkspacePanelSide): void {
 }
 
 function reportHostWidth(): void {
-  if (!props.resizable || shellRoot.value === null) return
+  if (shellRoot.value === null) return
   const rect = shellRoot.value.getBoundingClientRect()
   const width = shellRoot.value.clientWidth > 0 ? shellRoot.value.clientWidth : rect.width
   if (width > 0) emit('update:host-width', width)
@@ -741,7 +741,8 @@ onMounted(() => {
     emit('viewport-mode', viewportMode.value)
   }
   window.addEventListener('keydown', handleKeydown)
-  if (props.resizable) {
+  {
+    // Host geometry also protects fixed-width consumers; resizing remains opt-in.
     reportHostWidth()
     window.addEventListener('resize', reportHostWidth)
     if (typeof ResizeObserver !== 'undefined' && shellRoot.value !== null) {
@@ -810,7 +811,7 @@ onBeforeUnmount(() => {
     :data-viewport-mode="viewportMode"
     :style="workspaceStyle"
     :data-resizable="resizable ? 'true' : undefined"
-    :data-layout-pressure="resizable && layoutPressure ? 'true' : undefined"
+    :data-layout-pressure="layoutPressure ? 'true' : undefined"
   >
     <header class="adaptive-workspace-shell__header">
       <button
@@ -994,6 +995,24 @@ onBeforeUnmount(() => {
 <style scoped lang="scss" src="../../styles/components/adaptive-workspace-shell.scss"></style>
 
 <style scoped lang="scss">
+/* A desktop-sized window can still have a narrow workspace beside navigation. */
+.adaptive-workspace-shell__toggle[hidden] {
+  display: none;
+}
+/* Fixed-width panels belong to their workspace, not under the app navigation.
+ * Keeping both panel and scrim local avoids crossing the shell's isolation boundary. */
+.adaptive-workspace-shell:not([data-resizable]) > .adaptive-workspace-shell__backdrop {
+  position: absolute;
+}
+.adaptive-workspace-shell:not([data-resizable]) > .adaptive-workspace-shell__panel--overlay {
+  position: absolute;
+  grid-area: auto;
+  max-width: calc(100% - 2rem);
+}
+.adaptive-workspace-shell:not([data-resizable])[data-layout-pressure='true']
+  .adaptive-workspace-shell__panel--right.adaptive-workspace-shell__panel--overlay {
+  width: min(24rem, calc(100vw - 2rem));
+}
 .adaptive-workspace-shell[data-resizable='true'] .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay) {
   position: relative;
 }

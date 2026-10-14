@@ -50,6 +50,7 @@
     />
     <AppStateBlock
       v-else-if="rawItems.length === 0"
+      class="home-favorite-grid__empty"
       state="empty"
       :title="$t('home.noFavorites')"
       :description="$t('home.noFavoritesHint')"
@@ -57,6 +58,7 @@
     />
     <AppStateBlock
       v-else-if="hasTypeFilter && visibleEntries.length === 0"
+      class="home-favorite-grid__empty"
       state="empty"
       :title="$t('home.typeEmptyFiltered')"
       :action-label="$t('home.typeClearFilter')"
@@ -220,11 +222,24 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* Empty collections should not displace populated sections below the fold. */
+.home-favorite-grid__empty {
+  padding: var(--spacing-sm) var(--spacing-md);
+}
+.home-favorite-grid__empty :deep(.app-state-block__illustration) {
+  width: 48px;
+  max-height: 48px;
+  object-fit: contain;
+}
+.home-favorite-grid__empty :deep(.app-state-block__title) {
+  font-size: var(--font-size-base);
+}
+
 /* “我的收藏”主面板：中等层级毛玻璃面板；沿用既有 home 分区面板规范（令牌 + 玻璃层）。 */
 .home-favorite-grid {
   margin-bottom: var(--spacing-3xl);
   border: 1px solid var(--workspace-glass-border, var(--border-color));
-  padding: var(--spacing-xl);
+  padding: var(--spacing-lg);
   border-radius: var(--radius-lg);
   background: var(--workspace-glass-soft, var(--bg-card));
   box-shadow: var(--shadow-sm);
@@ -284,9 +299,9 @@ onBeforeUnmount(() => {
 /* 普通收藏卡网格：由实际主区宽度决定列数，单卡限制在 170～220px，避免 800px 窗口被拉成整页宽。 */
 .home-favorite-grid__items {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 220px));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 165px), 1fr));
   justify-content: start;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-md);
   min-width: 0;
 }
 

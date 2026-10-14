@@ -266,7 +266,7 @@ describe('主窗口关闭与应用退出合同', () => {
     expect(window.isDestroyed()).toBe(false)
     expect(window.hide).toHaveBeenCalledTimes(1)
     expect(displayBalloon).toHaveBeenCalledWith({
-      title: 'Green Resource Manager',
+      title: '藏宝箱',
       content: '应用已最小化到系统托盘',
     })
     expect(modules.state.app.quit).not.toHaveBeenCalled()

@@ -21,6 +21,10 @@
       @logo-click="$emit('logo-click')"
       @logo-error="$emit('logo-error')"
     />
+    <div v-if="homeMenuExpanded" class="grm-desktop-navigation__identity">
+      <strong class="grm-desktop-navigation__title" :title="appTitle">{{ appTitle }}</strong>
+      <span class="grm-desktop-navigation__subtitle" :title="appSubtitle">{{ appSubtitle }}</span>
+    </div>
     <div class="grm-desktop-navigation__menu">
       <AppNavMenu
         :nav-groups="navGroups"
@@ -123,4 +127,30 @@ defineEmits<{
   grid-row: 3;
 }
 
+
+.grm-desktop-navigation__identity {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 12px;
+  gap: 3px;
+  border-bottom: 1px solid var(--border-color);
+}
+.grm-desktop-navigation__title {
+  font-size: 1rem;
+  letter-spacing: .06em;
+}
+.grm-desktop-navigation__subtitle {
+  font-size: .6875rem;
+  color: var(--text-secondary);
+}
+.grm-desktop-navigation__title,
+.grm-desktop-navigation__subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>

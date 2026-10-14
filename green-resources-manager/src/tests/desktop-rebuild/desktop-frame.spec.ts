@@ -211,9 +211,13 @@ describe('DesktopFrame source contract', () => {
       /\.grm-desktop-frame__workspace\s*\{[\s\S]*?display:\s*grid;[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*hidden;/,
     )
     expect(source).toMatch(
-      /\.grm-desktop-frame__notifications\s*\{[\s\S]*?grid-row:\s*3;[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*hidden;/,
+      /\.grm-desktop-frame__notifications\s*\{[\s\S]*?grid-row:\s*4;\s*grid-column:\s*1;\s*align-self:\s*start;[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*hidden;/,
     )
     expect(source).toContain('max-height: min(96px, 20vh);')
+    expect(source).toMatch(/\.grm-desktop-frame__workspace\s*\{[^}]*grid-row:\s*4;\s*grid-column:\s*1;/)
+    expect(source).toMatch(/\.grm-desktop-frame__notifications\s*\{[^}]*z-index:\s*4;[^}]*pointer-events:\s*none;[^}]*background:\s*transparent;/)
+    expect(source).toContain('grid-template-rows: auto auto 0 minmax(0, 1fr);')
+
     expect(source).toMatch(
       /\.grm-desktop-frame__navigation,\s*\n\.grm-desktop-frame__main,\s*\n\.grm-desktop-frame__context\s*\{[\s\S]*?min-height:\s*0;[\s\S]*?overflow:\s*auto;/,
     )

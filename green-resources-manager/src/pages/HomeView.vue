@@ -3,9 +3,24 @@
     <!-- H1：首页工作区外壳（三栏骨架：无 #left；右栏初始收起 + 引导态；开关只由 useWorkspacePanels 管理） -->
     <HomeWorkspaceShell
       :right-open="workspaceRightOpen"
+      :layout-pressure="workspacePanels.layoutPressure.value"
+      @update:host-width="workspacePanels.setHostWidth($event)"
+      @viewport-mode="workspacePanels.setViewportMode($event)"
       @update:right-open="handleWorkspaceRightUpdate"
       @close="closeHomeContext"
     >
+      <template #header-actions>
+        <button
+          type="button"
+          class="grm-desktop-home-import-card batch-import-card"
+          :aria-label="$t('home.batchImport')"
+          :title="$t('home.batchImportDescription')"
+          @click="openBatchImport"
+        >
+          <span class="batch-import-card-icon"><AppIcon name="import" decorative size="20" /></span>
+          <span>{{ $t('home.batchImport') }}</span>
+        </button>
+      </template>
       <template #main>
         <div class="home-content">
       <!-- 第23阶段 23A-02：首页搜索入口（只构造规范搜索路由，真正搜索由 SearchView 执行） -->
@@ -22,33 +37,6 @@
         @update:selected-id="handleHomeTypeSelect"
         @search-request="handleHomeTypeSearchRequest"
       />
-
-      <!-- 第21阶段 Round 3：批量导入快捷入口卡片（Round 4A 保留入口 + 图标换 AppIcon + 令牌化） -->
-      <div
-        class="grm-desktop-home-import-card batch-import-card"
-        role="button"
-        tabindex="0"
-        :aria-label="$t('home.batchImport')"
-        @click="openBatchImport"
-        @keydown.enter="openBatchImport"
-        @keydown.space.prevent="openBatchImport"
-      >
-        <div class="grm-desktop-home-import-card__content batch-import-card-content">
-          <span class="grm-desktop-home-import-card__icon batch-import-card-icon">
-            <AppIcon name="import" decorative size="20" />
-          </span>
-          <div class="grm-desktop-home-import-card__text batch-import-card-text">
-            <h3>{{ $t('home.batchImport') }}</h3>
-            <p>{{ $t('home.batchImportDescription') }}</p>
-          </div>
-          <AppIcon
-            name="chevron-right"
-            decorative
-            size="16"
-            class="grm-desktop-home-import-card__arrow batch-import-card-arrow"
-          />
-        </div>
-      </div>
 
       <div class="grm-desktop-home-recent-section recent-section">
         <div class="grm-desktop-home-section-header section-header">
@@ -95,6 +83,7 @@
       </div>
 
       <!-- 第23阶段 23A-07：首页“我的收藏”主面板（真实收藏链；卡片选择/更多/清除过滤事件） -->
+      <div class="home-gallery" :class="{ 'home-gallery--with-packages': showPackageSection }">
       <HomeFavoriteGrid
         :type-filter-id="homeTypeSelection"
         :selected-key="selectedFavoriteKey"
@@ -163,6 +152,8 @@
         </div>
         <!-- ready + 空结果：不渲染任何占位/假卡（area 不渲染，showPackageSection=false） -->
       </section>
+
+      </div>
 
       <!-- 第23阶段 23A-06：首页继续阅读与最近播放入口（两个独立分区；纯展示 + select/retry/view-all 事件） -->
       <HomeContinueSection
@@ -1206,91 +1197,97 @@ export default {
 .home-content {
   box-sizing: border-box;
   width: 100%;
-  max-width: 1240px;
+  max-width: 1440px;
+  container-type: inline-size;
+  container-name: home-content;
   min-width: 0;
   margin-inline: auto;
-  padding: clamp(var(--spacing-lg), 2.2vw, var(--spacing-3xl));
+  padding: var(--spacing-lg) clamp(var(--spacing-lg), 2.2vw, var(--spacing-3xl));
 }
 
-/* 第21阶段 Round 3：低干扰批量导入快捷入口。旧类名只保留为既有首页测试/入口钩子。 */
+/* A small header action leaves the gallery as the primary content. */
 .grm-desktop-home-import-card {
-  margin-bottom: var(--spacing-xl);
-  padding: var(--spacing-md) var(--spacing-lg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  min-height: 44px;
+  padding: var(--spacing-sm) var(--spacing-lg);
   border: 1px solid var(--workspace-glass-border, var(--border-color));
-  border-inline-start: 3px solid var(--color-primary);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full, 999px);
   background: var(--workspace-glass-soft, var(--bg-card));
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out);
 }
-
 .grm-desktop-home-import-card:hover {
-  border-color: var(--color-primary);
   background: var(--color-primary-soft);
+  border-color: var(--color-primary);
 }
-
 .grm-desktop-home-import-card:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
-.grm-desktop-home-import-card__content {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  min-width: 0;
+/* Container queries respond to the actual center column, including an open detail panel. */
+.home-gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-lg);
+  margin-bottom: var(--spacing-xl);
 }
-
-.grm-desktop-home-import-card__icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-lg);
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.home-gallery :deep(.home-favorite-grid),
+.home-gallery .home-package-section {
+  margin-bottom: 0;
 }
-
-.grm-desktop-home-import-card__arrow {
-  margin-left: auto;
-  flex-shrink: 0;
-  color: var(--text-tertiary);
-}
-
-.grm-desktop-home-import-card__text {
-  min-width: 0;
-}
-
-.grm-desktop-home-import-card__text h3 {
-  margin: 0 0 0.25rem 0;
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-home-import-card__text p {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-base);
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
+@container home-content (min-width: 800px) {
+  .home-gallery--with-packages {
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 28%);
+  }
+  .home-gallery--with-packages .home-package-section__items {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* 最近浏览区域：面板负责分组，条目本身仍由 HomeRecentStrip 横向滚动。 */
 .grm-desktop-home-recent-section {
-  margin-bottom: var(--spacing-3xl);
-  padding: var(--spacing-xl);
+  margin-bottom: var(--spacing-xl);
+  padding: var(--spacing-md) var(--spacing-lg);
   border: 1px solid var(--workspace-glass-border, var(--border-color));
   border-radius: var(--radius-lg);
   background: var(--workspace-glass-soft, var(--bg-card));
   box-shadow: var(--shadow-sm);
   min-width: 0;
+}
+
+/* The recent rail stays compact even before any activity exists. Keep the shared
+   status/retry component and trusted theme illustration, only change its layout. */
+.recent-section :deep(.app-state-block) {
+  box-sizing: border-box;
+  flex-direction: row;
+  flex-wrap: wrap;
+  min-height: 76px;
+  padding: var(--spacing-sm);
+  gap: var(--spacing-md);
+}
+.recent-section :deep(.app-state-block__illustration) {
+  width: 48px;
+  height: 48px;
+  max-width: 100%;
+  object-fit: contain;
+}
+.recent-section :deep(.app-state-block__title) {
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+}
+.recent-section :deep(.app-state-block__action) {
+  margin-top: 0;
+  min-height: 44px;
 }
 
 .grm-desktop-home-section-header {
@@ -1299,7 +1296,7 @@ export default {
   align-items: center;
   gap: var(--spacing-sm);
   flex-wrap: wrap;
-  margin-bottom: var(--spacing-lg);
+  margin-bottom: var(--spacing-sm);
 }
 
 .grm-desktop-home-section-title {
@@ -1334,8 +1331,8 @@ export default {
 
 /* 第23阶段 23A-08：资源包预览分区（包卡宽度由实际内容轴限制）。 */
 .home-package-section {
-  margin-bottom: var(--spacing-3xl);
-  padding: var(--spacing-xl);
+  margin-bottom: var(--spacing-xl);
+  padding: var(--spacing-md) var(--spacing-lg);
   border: 1px solid var(--workspace-glass-border, var(--border-color));
   border-radius: var(--radius-lg);
   background: var(--workspace-glass-soft, var(--bg-card));
