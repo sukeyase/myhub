@@ -259,15 +259,17 @@ describe('electron-dev 一键启动器（真实 CLI + 伪二进制）', () => {
 describe('electron-dev 一键启动器：--temp-data 隔离标志 fail-closed（数据隔离事故回归）', () => {
   it('parseArgs：--temp-data <path> 位于 -- 之前 → tempData 写入且不触发 misuse', async () => {
     const { parseArgs } = await import('../../scripts/electron-dev.cjs')
-    const args = parseArgs(['--prod', '--temp-data', 'C:/tmp/iso-root'])
-    expect(args.tempData).toBe(resolve('C:/tmp/iso-root'))
+    const tempData = resolve(tmp('iso-root'))
+    const args = parseArgs(['--prod', '--temp-data', tempData])
+    expect(args.tempData).toBe(tempData)
     expect(args.isolateMisuse).toBe(false)
   })
 
   it('parseArgs：--temp-data=<path> 位于 -- 之前 → tempData 写入且不触发 misuse', async () => {
     const { parseArgs } = await import('../../scripts/electron-dev.cjs')
-    const args = parseArgs(['--prod', '--temp-data=C:/tmp/iso-root2'])
-    expect(args.tempData).toBe(resolve('C:/tmp/iso-root2'))
+    const tempData = resolve(tmp('iso-root2'))
+    const args = parseArgs(['--prod', `--temp-data=${tempData}`])
+    expect(args.tempData).toBe(tempData)
     expect(args.isolateMisuse).toBe(false)
   })
 
