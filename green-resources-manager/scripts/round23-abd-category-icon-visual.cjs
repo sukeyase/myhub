@@ -34,7 +34,13 @@ const CATEGORY_KEYS = Object.freeze([
 const STANDARD_LOGICAL_SIZE = 18
 const STANDARD_RESOLVED_LOGICAL_SIZE = 20
 const MEDIUM_LOGICAL_SIZES = Object.freeze([24, 32, 48])
-const HOME_CATEGORY_SELECTOR = 'aside#app-resource-category-panel .grm-desktop-navigation__category-items button.grm-desktop-navigation__category-item[data-view-id] .adaptive-theme-icon__asset'
+const HOME_CATEGORY_SELECTOR = 'aside#app-resource-category-panel .grm-desktop-navigation__category-items button.grm-desktop-navigation__category-item[data-view-id] svg.sidebar-theme-icon'
+const SIDEBAR_SVG_LIVE_BLOCKER = 'SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED'
+const SIDEBAR_ICON_KEYS = Object.freeze([
+  'home', 'archive', 'import', 'search', 'favorites', 'category-center', 'resource-view',
+  'recent', 'database', 'messages', 'settings', 'user', 'chevron-right',
+  ...CATEGORY_KEYS, 'folder',
+])
 const CATEGORY_CENTER_SELECTOR = '.category-center-workspace .adaptive-theme-icon__asset'
 const CATEGORY_CENTER_ROOT_SELECTOR = '.category-center-workspace'
 const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
@@ -73,6 +79,8 @@ const HOME_SOURCE_FILES = Object.freeze({
   sidebar: 'src/components/app-shell/AppSidebar.vue',
   entry: 'src/main.ts',
   icon: 'src/components/theme-icons/AdaptiveThemeIcon.vue',
+  sidebarIcon: 'src/components/theme-icons/SidebarThemeIcon.vue',
+  sidebarGeometry: 'src/components/theme-icons/sidebarIconGeometry.ts',
   iconRuntime: 'src/utils/themeRuntime.ts',
   logicalIconVariant: 'src/composables/useLogicalIconVariant.ts',
   themeAssets: 'src/composables/themeAssets/useThemeAssets.ts',
@@ -694,6 +702,122 @@ function inspectAdaptiveThemeProvider(sourceTexts) {
   return { file, issues, issueSources }
 }
 
+// Compare parsed expressions, not source formatting or digest pins.
+function sameExpression(node, expected) {
+  if (!node) return false
+  const printer = ts.createPrinter({ removeComments: true })
+  const print = (expression) => printer.printNode(ts.EmitHint.Expression, expression, expression.getSourceFile())
+  return print(unwrapTsExpression(node)) === print(unwrapTsExpression(parseTsExpression(expected)))
+}
+
+function inspectSidebarGeometry(sourceTexts) {
+  const file = HOME_SOURCE_FILES.sidebarGeometry
+  const source = parseTsSource(sourceTexts[file], file)
+  const issues = []
+  const addIssue = (code) => { if (!issues.includes(code)) issues.push(code) }
+  if (!source) return { file, issues: [sourceTexts[file] == null ? 'SIDEBAR_GEOMETRY_SOURCE_MISSING_OR_UNREADABLE' : 'SIDEBAR_GEOMETRY_PARSE_FAILED'] }
+  const declarations = topLevelVariableDeclarations(source, 'SIDEBAR_ICON_PATHS')
+  const initializer = declarations.length === 1 && isConstDeclaration(declarations[0]) ? unwrapTsExpression(declarations[0].initializer) : null
+  const frozen = initializer && ts.isCallExpression(initializer) && isProperty(initializer.expression, 'Object', 'freeze') && initializer.arguments.length === 1
+  const paths = frozen ? unwrapTsExpression(initializer.arguments[0]) : null
+  const properties = paths && ts.isObjectLiteralExpression(paths) ? paths.properties : []
+  const keys = properties.map((property) => ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ? property.name.text : null)
+  const pathString = (node) => ts.isStringLiteral(node) && /^[Mm][\d\s.,+\-a-z]+$/iu.test(node.text) && !/https?:|data:|<|>/u.test(node.text)
+  if (!frozen || keys.length !== SIDEBAR_ICON_KEYS.length || new Set(keys).size !== keys.length
+      || stableJson(keys.slice().sort()) !== stableJson(SIDEBAR_ICON_KEYS.slice().sort())
+      || properties.some((property) => !ts.isPropertyAssignment(property) || !ts.isArrayLiteralExpression(property.initializer)
+        || !property.initializer.elements.length || !property.initializer.elements.every(pathString))) addIssue('SIDEBAR_GEOMETRY_KEY_PATH_INVENTORY_INVALID')
+  const functions = (name) => source.statements.filter((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === name && isExportedFunction(statement))
+  const has = functions('hasSidebarIcon')
+  if (has.length !== 1 || !hasParameterNames(has[0], ['key']) || has[0].body?.statements.length !== 1
+      || !ts.isReturnStatement(has[0].body.statements[0])
+      || !sameExpression(has[0].body.statements[0].expression, 'Object.prototype.hasOwnProperty.call(SIDEBAR_ICON_PATHS, key)')) addIssue('SIDEBAR_GEOMETRY_MEMBERSHIP_OWNER_INVALID')
+  const resolvers = functions('sidebarIconPaths')
+  const resolver = resolvers.length === 1 ? resolvers[0] : null
+  const statements = resolver?.body?.statements || []
+  const conditions = ["theme === 'b' && key === 'home'", "theme === 'b' && key === 'folder'", "theme === 'd' && key === 'novel'"]
+  const variantsValid = conditions.every((condition, index) => {
+    const branch = statements[index]
+    if (!branch || !ts.isIfStatement(branch) || branch.elseStatement || !sameExpression(branch.expression, condition)
+        || !ts.isReturnStatement(branch.thenStatement)) return false
+    const value = branch.thenStatement.expression
+    if (!value || !ts.isArrayLiteralExpression(value) || !value.elements.length) return false
+    return value.elements.every((element, elementIndex) => pathString(element)
+      || (index === 2 && elementIndex === 0 && ts.isSpreadElement(element) && sameExpression(element.expression, 'SIDEBAR_ICON_PATHS.novel')))
+      && (index !== 2 || ts.isSpreadElement(value.elements[0]))
+  })
+  if (!resolver || !hasParameterNames(resolver, ['key', 'theme']) || statements.length !== 4 || !variantsValid
+      || !ts.isReturnStatement(statements[3]) || !sameExpression(statements[3].expression, 'SIDEBAR_ICON_PATHS[key]')) addIssue('SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID')
+  return { file, issues }
+}
+
+function inspectSidebarThemeProvider(sourceTexts) {
+  const file = HOME_SOURCE_FILES.sidebarIcon
+  const issues = []
+  const issueSources = Object.create(null)
+  const addIssue = (code, sourceFile = file) => {
+    if (!issues.includes(code)) issues.push(code)
+    issueSources[code] = sourceFile
+  }
+  const parsed = parseVueSfcAst(sourceTexts[file], file)
+  if (!parsed) return { file, issues: [sourceTexts[file] == null ? 'SIDEBAR_ICON_SOURCE_MISSING_OR_UNREADABLE' : 'SIDEBAR_ICON_SFC_PARSE_FAILED'] }
+  const imports = [
+    ['computed', 'vue'], ['useLogicalIconVariant', 'composables/useLogicalIconVariant'],
+    ['isIconRenderingEnabled', 'utils/iconRegistry'], ['resolveIconKey', 'utils/iconRegistry'], ['PLACEHOLDER_ICON_KEY', 'utils/iconRegistry'],
+    ['hasSidebarIcon', './sidebarIconGeometry'], ['sidebarIconPaths', './sidebarIconGeometry'],
+  ]
+  if (imports.some(([name, suffix]) => namedImportCount(parsed.script, name, suffix) !== 1)
+      || defaultImportCount(parsed.script, 'AppIcon', 'common/AppIcon.vue') !== 1) addIssue('SIDEBAR_ICON_IMPORT_OWNER_INVALID')
+  const ownedExpression = (name, expected) => {
+    const declarations = topLevelVariableDeclarations(parsed.script, name)
+    return declarations.length === 1 && isConstDeclaration(declarations[0]) && sameExpression(declarations[0].initializer, expected)
+  }
+  if (!ownedExpression('selection', 'useLogicalIconVariant(() => props.themeId, () => props.size)')
+      || callNodes(parsed.script, 'useLogicalIconVariant').length !== 1) addIssue('SIDEBAR_ICON_LOGICAL_SELECTION_INPUT_INVALID')
+  if (!ownedExpression('key', 'computed(() => isIconRenderingEnabled() ? resolveIconKey(props.name) : PLACEHOLDER_ICON_KEY)')) addIssue('SIDEBAR_ICON_KEY_DATAFLOW_INVALID')
+  if (!ownedExpression('paths', 'computed(() => hasSidebarIcon(key.value) ? sidebarIconPaths(key.value, selection.value.themePack) : null)')
+      || callNodes(parsed.script, 'sidebarIconPaths').length !== 1) addIssue('SIDEBAR_ICON_PATH_DATAFLOW_INVALID')
+  if (!ownedExpression('label', 'computed(() => props.ariaLabel || props.label)')
+      || !ownedExpression('hidden', 'computed(() => props.decorative || !label.value)')) addIssue('SIDEBAR_ICON_ACCESSIBILITY_DATAFLOW_INVALID')
+  for (const prop of ['name', 'size', 'themeId', 'decorative', 'label', 'ariaLabel']) {
+    if (typedDefinePropCount(parsed.script, prop) !== 1) addIssue('SIDEBAR_ICON_PROP_OWNER_INVALID')
+  }
+  const svgs = collectTemplateElements(parsed.template, (node) => node.tag === 'svg')
+  const svg = svgs.length === 1 ? svgs[0] : null
+  const staticValue = (element, name, expected) => Boolean(element && staticAttributes(element, name).length === 1 && staticAttributes(element, name)[0].value?.content === expected)
+  const directive = (element, name, expected) => {
+    const directives = (element?.props || []).filter((prop) => prop.type === 7 && prop.name === name)
+    return directives.length === 1 && (expected === undefined || sameExpression(parseTsExpression(directives[0].exp?.content || ''), expected))
+  }
+  if (!svg || !hasClass(svg, 'sidebar-theme-icon') || !staticValue(svg, 'viewBox', '0 0 24 24')
+      || !staticValue(svg, 'xmlns', 'http://www.w3.org/2000/svg') || !directive(svg, 'if', 'paths')
+      || collectTemplateElements(parsed.template, (node) => ['img', 'image', 'use'].includes(node.tag)).length) addIssue('SIDEBAR_ICON_INLINE_SVG_OWNER_INVALID')
+  if (!svg || ['width', 'height', 'data-logical-size'].some((name) => !isProperty(singleBoundExpression(svg, name), 'selection', 'logicalSize'))
+      || !isProperty(singleBoundExpression(svg, 'data-theme-pack'), 'selection', 'themePack')
+      || !isIdentifier(singleBoundExpression(svg, 'data-icon-key'), 'key')) addIssue('SIDEBAR_ICON_GEOMETRY_BINDING_INVALID')
+  if (!svg || !staticValue(svg, 'fill', 'none') || !staticValue(svg, 'stroke', 'currentColor')
+      || !sameExpression(singleBoundExpression(svg, 'stroke-width'), "selection.themePack === 'b' ? 1.8 : 1.7")) addIssue('SIDEBAR_ICON_THEME_STYLE_BINDING_INVALID')
+  if (!svg || !sameExpression(singleBoundExpression(svg, 'aria-hidden'), "hidden ? 'true' : undefined")
+      || !sameExpression(singleBoundExpression(svg, 'role'), "hidden ? undefined : 'img'")
+      || !sameExpression(singleBoundExpression(svg, 'aria-label'), 'hidden ? undefined : label')) addIssue('SIDEBAR_ICON_ACCESSIBILITY_BINDING_INVALID')
+  const paths = collectTemplateElements(parsed.template, (node) => node.tag === 'path')
+  if (!svg || paths.length !== 1 || !isWithinTemplateElement(svg, paths[0])
+      || !isIdentifier(singleBoundExpression(paths[0], 'd'), 'path')
+      || !isIdentifier(singleBoundExpression(paths[0], 'key'), 'index')
+      || !(paths[0].props || []).some((prop) => prop.type === 7 && prop.name === 'for' && /^\(\s*path\s*,\s*index\s*\)\s+in\s+paths$/u.test(prop.exp?.content || ''))) addIssue('SIDEBAR_ICON_PATH_DOM_BINDING_INVALID')
+  const fallbacks = collectTemplateElements(parsed.template, (node) => node.tag === 'AppIcon')
+  const fallback = fallbacks.length === 1 ? fallbacks[0] : null
+  if (!fallback || !directive(fallback, 'else') || !isIdentifier(singleBoundExpression(fallback, 'name'), 'name')
+      || !isProperty(singleBoundExpression(fallback, 'size'), 'selection', 'logicalSize')
+      || !isIdentifier(singleBoundExpression(fallback, 'label'), 'label')
+      || !isIdentifier(singleBoundExpression(fallback, 'decorative'), 'decorative')) addIssue('SIDEBAR_ICON_FALLBACK_OWNER_INVALID')
+  const logicalSource = parseTsSource(sourceTexts[HOME_SOURCE_FILES.logicalIconVariant], HOME_SOURCE_FILES.logicalIconVariant)
+  if (!logicalSource || !isLogicalIconSelectionProviderValid(logicalSource)) addIssue('LOGICAL_ICON_SELECTION_DATAFLOW_INVALID', HOME_SOURCE_FILES.logicalIconVariant)
+  const geometry = inspectSidebarGeometry(sourceTexts)
+  for (const issue of geometry.issues) addIssue(issue, geometry.file)
+  return { file, issues, issueSources }
+}
+
 function inspectThemePackProvider(sourceText) {
   const source = parseTsSource(sourceText, HOME_SOURCE_FILES.themeAssets)
   if (!source) return { issues: [typeof sourceText === 'string' ? 'THEME_PACK_PROVIDER_PARSE_FAILED' : 'THEME_PACK_PROVIDER_SOURCE_MISSING_OR_UNREADABLE'] }
@@ -797,7 +921,7 @@ function inspectPrimaryCategoryNavigation(sourceTexts = readCategoryConsumerSour
     inspectAppSidebarOwner(sourceTexts[HOME_SOURCE_FILES.app]),
     inspectSidebarThemeOwner(sourceTexts),
     inspectApplicationEntry(sourceTexts[HOME_SOURCE_FILES.entry]),
-    inspectAdaptiveThemeProvider(sourceTexts),
+    inspectSidebarThemeProvider(sourceTexts),
   ]
   for (const inspection of inspections) {
     for (const issue of inspection.issues) {
@@ -823,6 +947,10 @@ function inspectPrimaryCategoryNavigationSource(sourceTexts) {
     addIssue(sourceTexts[file] === null ? 'HOME_NAV_SOURCE_MISSING_OR_UNREADABLE' : 'HOME_NAV_SFC_PARSE_FAILED')
     return { id: 'AppNavMenu', file, selector: null, logicalSize: null, status: 'BLOCKED', issues }
   }
+  const iconImports = importNodes(parsed.script).filter((statement) => statement.importClause?.name
+    && moduleNameOf(statement).startsWith('.')
+    && path.posix.normalize(path.posix.join(path.posix.dirname(file), moduleNameOf(statement))) === HOME_SOURCE_FILES.sidebarIcon)
+  const iconLocalName = iconImports.length === 1 ? iconImports[0].importClause.name.text : null
   const panels = collectTemplateElements(parsed.template, (node) => node.tag === 'aside' && staticAttributes(node, 'id').length === 1 && staticAttributes(node, 'id')[0].value?.content === 'app-resource-category-panel')
   const lists = collectTemplateElements(parsed.template, (node) => node.tag === 'ul' && hasClass(node, 'grm-desktop-navigation__category-items'))
   if (panels.length !== 1) addIssue(panels.length ? 'DUPLICATE_HOME_CATEGORY_PANEL' : 'HOME_CATEGORY_PANEL_MISSING')
@@ -845,7 +973,7 @@ function inspectPrimaryCategoryNavigationSource(sourceTexts) {
       const button = buttons[0]
       if (repeatedItems.length !== 1 || !isWithinTemplateElement(repeatedItems[0], button)) addIssue('HOME_CATEGORY_ITEM_OUTSIDE_LIST_OWNER')
       if (!isProperty(singleBoundExpression(button, 'data-view-id'), 'child', 'id')) addIssue('HOME_CATEGORY_VIEW_ID_BINDING_INVALID')
-      const icons = collectTemplateElements(button, (node) => node.tag === 'AdaptiveThemeIcon')
+      const icons = collectTemplateElements(button, (node) => node.tag === iconLocalName)
       if (icons.length !== 1) addIssue(icons.length ? 'DUPLICATE_HOME_ICON_PROVIDER' : 'HOME_ICON_PROVIDER_MISSING')
       if (icons.length === 1) {
         const icon = icons[0]
@@ -862,17 +990,17 @@ function inspectPrimaryCategoryNavigationSource(sourceTexts) {
       const panelId = staticAttributes(panels[0], 'id')[0]?.value?.content
       const listClass = classTokens(list).find((token) => token === 'grm-desktop-navigation__category-items')
       const buttonClass = classTokens(buttons[0]).find((token) => token === 'grm-desktop-navigation__category-item')
-      if (panelId && listClass && buttonClass) selector = `aside#${panelId} .${listClass} button.${buttonClass}[data-view-id] .adaptive-theme-icon__asset`
+      if (panelId && listClass && buttonClass) selector = `aside#${panelId} .${listClass} button.${buttonClass}[data-view-id] svg.sidebar-theme-icon`
       if (selector !== HOME_CATEGORY_SELECTOR) addIssue('HOME_CATEGORY_SELECTOR_CONTRACT_MISMATCH')
     }
   }
-  if (defaultImportCount(parsed.script, 'AdaptiveThemeIcon', 'theme-icons/AdaptiveThemeIcon.vue') !== 1) addIssue('HOME_ADAPTIVE_THEME_ICON_IMPORT_MISSING_OR_DUPLICATE')
+  if (iconImports.length !== 1) addIssue('HOME_SIDEBAR_THEME_ICON_IMPORT_MISSING_OR_DUPLICATE')
   if (typedDefinePropCount(parsed.script, 'themeId') !== 1) addIssue('HOME_THEME_ID_PROP_OWNER_MISSING_OR_DUPLICATE')
   const resourceChildrenOwners = variableDeclarations(parsed.script, 'resourceChildren')
   if (resourceChildrenOwners.length !== 1 || !isCallNamed(resourceChildrenOwners[0]?.initializer, 'computed')) addIssue('HOME_CATEGORY_SOURCE_OWNER_MISSING_OR_DUPLICATE')
   return {
     id: 'AppNavMenu', file, selector, logicalSize,
-    iconComponent: 'AdaptiveThemeIcon', iconThemeProvider: 'themeId', categoryListOwner: 'resourceChildren',
+    iconComponent: 'SidebarThemeIcon', iconLocalName, renderKind: 'inline-svg', iconThemeProvider: 'themeId', categoryListOwner: 'resourceChildren',
     status: issues.length === 0 ? 'SOURCE_VERIFIED' : 'BLOCKED', issues,
   }
 }
@@ -935,12 +1063,14 @@ function analyzeCategoryCenterConsumerInventory(options = {}) {
   const primaryConsumer = inspectPrimaryCategoryNavigation(sourceTexts)
   const consumers = CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS.map((definition) => inspectCategoryConsumerSfc(definition, sourceTexts[definition.file]))
   const themePackProvider = inspectThemePackProvider(sourceTexts[HOME_SOURCE_FILES.themeAssets])
+  const mediumIconProvider = inspectAdaptiveThemeProvider(sourceTexts)
   const categoryPageOwner = inspectCategoryCenterPageOwner(sourceTexts)
   const sourceConsumers = consumers.filter((consumer) => consumer.status === 'SOURCE_VERIFIED')
   const requiredConsumerIds = CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS.map((definition) => definition.id)
   const currentConsumerIds = sourceConsumers.map((consumer) => consumer.id)
   const blockers = []
   for (const code of primaryConsumer.issues || []) blockers.push({ code, file: primaryConsumer.issueSources?.[code] || primaryConsumer.file })
+  for (const code of mediumIconProvider.issues) blockers.push({ code, file: mediumIconProvider.issueSources?.[code] || mediumIconProvider.file })
   for (const code of themePackProvider.issues) blockers.push({ code, file: HOME_SOURCE_FILES.themeAssets })
   for (const code of categoryPageOwner.issues) blockers.push({ code, file: HOME_SOURCE_FILES.categoryPage })
   for (const consumer of consumers) for (const code of consumer.issues) blockers.push({ code, file: consumer.file })
@@ -952,7 +1082,9 @@ function analyzeCategoryCenterConsumerInventory(options = {}) {
 
   return {
     status: ready ? 'SOURCE_INVENTORY_READY_FOR_LATER_LIVE_RUN' : 'BLOCKED_MEDIUM_THEME_CATEGORY_INVENTORY',
-    liveAdmissionAllowed: ready,
+    sourceInventoryReady: ready,
+    liveAdmissionAllowed: false,
+    liveBlockers: [SIDEBAR_SVG_LIVE_BLOCKER],
     liveUiStatus: 'NOT VERIFIED',
     minimumLogicalSize: 24,
     requiredConsumerIds,
@@ -984,7 +1116,8 @@ function buildCategoryCenterLivePlan(inventory) {
   const consumerIds = CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS.map((definition) => definition.id)
   const primaryConsumer = inventory.primaryConsumer
   return {
-    status: 'PLANNED_NOT_RUN',
+    status: 'BLOCKED_SIDEBAR_SVG_LIVE_EVIDENCE',
+    liveBlocker: SIDEBAR_SVG_LIVE_BLOCKER,
     liveUiStatus: 'NOT VERIFIED',
     route: '#/category-center',
     pageSource: 'src/pages/CategoryCenterView.vue',
@@ -998,6 +1131,7 @@ function buildCategoryCenterLivePlan(inventory) {
       requestedLogicalSize: primaryConsumer.logicalSize,
       resolvedLogicalSize: STANDARD_RESOLVED_LOGICAL_SIZE,
       sourceStatus: primaryConsumer.status,
+      renderKind: primaryConsumer.renderKind,
     },
     consumerIds,
     consumers: CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS.map((definition) => {
@@ -1024,10 +1158,10 @@ function buildCategoryCenterLivePlan(inventory) {
       { consumerId: 'MyCategoryTreeRow', action: 'Clear the real search filter and inspect the custom tree list produced by the Category Center; do not seed DOM or mount a replacement page.' },
     ],
     assertions: [
-      'Preserve all 30 A/B/D x 10-category Home category-list captures requested at the source-verified 18px; verify the real normalized 20px image/host geometry plus 24px row/tree and 32px system-card geometry in the production DOM.',
+      'Home uses source-verified inline SidebarThemeIcon SVG at requested 18px, resolved 20px. The legacy external-image capture path cannot verify it; live admission remains blocked until SVG-specific evidence is implemented.',
       'Treat 24px as the medium-consumer admission boundary; Home request 18px resolves to the current production 20px size, and no medium consumer below 24px qualifies.',
       'At each viewport and theme, record complete, naturalWidth, naturalHeight, currentSrc, resolver URL, theme pack, variant, visibility intersection and actual viewport geometry.',
-      'A/B consumers use the standard asset variant; D consumers at resolved 24px and 32px use decorated assets; Home request 18px resolves to compact D at 20px.',
+      'A/B consumers use the standard asset variant; D consumers at resolved 24px and 32px use decorated assets; Home uses original inline SVG paths rather than the external compact D asset.',
       'Exercise one controlled local theme-image load failure on the real page and verify the actual AppIcon fallback at the consumer size; restore interception before continuing.',
       'Verify category action buttons still contain svg.app-icon and are excluded from themed-consumer image selectors.',
     ],
@@ -1046,9 +1180,9 @@ function assertLivePlanAdmission(plan) {
   const sourceTexts = readCategoryConsumerSourceTexts()
   const currentInventory = analyzeCategoryCenterConsumerInventory({ sourceTexts })
   assertPrimaryConsumerContract(primaryConsumer, sourceTexts)
-  if (currentInventory.liveAdmissionAllowed !== true) throw new Error('live admission blocked: current source consumer inventory is not semantically verified')
+  if (currentInventory.sourceInventoryReady !== true) throw new Error('live admission blocked: current source consumer inventory is not semantically verified')
   if (stableJson(inventory) !== stableJson(currentInventory)) throw new Error('live admission blocked: consumer inventory differs from current semantic source evidence')
-  if (!inventory || inventory.status !== 'SOURCE_INVENTORY_READY_FOR_LATER_LIVE_RUN' || inventory.liveAdmissionAllowed !== true) {
+  if (!inventory || inventory.status !== 'SOURCE_INVENTORY_READY_FOR_LATER_LIVE_RUN' || inventory.sourceInventoryReady !== true) {
     throw new Error('live admission blocked: real medium category consumer source inventory is not ready')
   }
   const expected = CATEGORY_CENTER_MEDIUM_CONSUMER_IDS
@@ -1070,7 +1204,7 @@ function assertLivePlanAdmission(plan) {
   if (mediumTargets.length !== THEMES.length || mediumTargets.some((target) => stableJson(target.consumerIds) !== stableJson(expected))) {
     throw new Error('live admission blocked: category consumer inventory and runtime targets differ')
   }
-  return true
+  throw new Error('live admission blocked: ' + SIDEBAR_SVG_LIVE_BLOCKER + '; legacy image URL evidence cannot certify SidebarThemeIcon inline SVG')
 }
 
 function getCurrentMediumConsumerInventory() {
@@ -1086,6 +1220,8 @@ function primaryConsumerProjection(primaryConsumer) {
     logicalSize: primaryConsumer.logicalSize,
     countPerTheme: primaryConsumer.countPerTheme,
     iconComponent: primaryConsumer.iconComponent,
+    iconLocalName: primaryConsumer.iconLocalName,
+    renderKind: primaryConsumer.renderKind,
     iconThemeProvider: primaryConsumer.iconThemeProvider,
     categoryListOwner: primaryConsumer.categoryListOwner,
     status: primaryConsumer.status,
@@ -1112,6 +1248,7 @@ function makeHomeCell(theme, key, primaryConsumer) {
     key,
     route: '#/',
     consumer: 'home-sidebar-category-list',
+    renderKind: 'inline-svg',
     selector: primaryConsumer.selector,
     logicalSize: primaryConsumer.logicalSize,
     requestedLogicalSize: primaryConsumer.logicalSize,
@@ -1213,13 +1350,14 @@ function createCompilePlan() {
       oneSameStemJsonPerPng: true,
       captureMethod: 'CDP Page.captureScreenshot fromSurface=true with no crop or synthetic page',
       requiredFields: REQUIRED_EVIDENCE_FIELDS,
-      resolver: 'the live renderer imports production resolveRuntimeThemeIcon and matches its URL to the real DOM image',
-      dTheme: { size18: 'compact', size24OrLarger: 'decorated' },
+      resolver: 'Category Center external images use resolveRuntimeThemeIcon; SidebarThemeIcon uses inline paths and is not qualified by this legacy image runner',
+      liveBlocker: SIDEBAR_SVG_LIVE_BLOCKER,
+      dTheme: { homeInlineSvg: 'theme-specific original paths; live evidence blocked', categoryCenter24Or32: 'decorated external assets' },
       automaticHumanVisualPass: false,
     },
     interactions: {
       themeSelection: 'physical CDP mouse and keyboard events on the production Settings select containing a/b/d options',
-      routes: 'Home and Category Center are reached through real AppNavMenu buttons using the production resolver',
+      routes: 'Legacy image-based navigation is blocked until the current SidebarThemeIcon SVG controls have a verified runtime adapter',
       domMutation: false,
       cssResize: false,
       privateComponentMethods: false,
@@ -1278,7 +1416,10 @@ function validateCompilePlan(plan) {
   delete copy.fingerprint
   const expected = crypto.createHash('sha256').update(stableJson(copy)).digest('hex').toUpperCase()
   if (plan.fingerprint !== expected) throw new Error('compile plan fingerprint does not match its deterministic contents')
-  if (medium.status === 'SOURCE_INVENTORY_READY_FOR_LATER_LIVE_RUN') assertLivePlanAdmission(plan)
+  if (medium.liveAdmissionAllowed !== false || livePlan.liveBlocker !== SIDEBAR_SVG_LIVE_BLOCKER
+      || livePlan.status !== 'BLOCKED_SIDEBAR_SVG_LIVE_EVIDENCE' || plan.evidence.liveBlocker !== SIDEBAR_SVG_LIVE_BLOCKER) {
+    throw new Error('compile plan must retain the explicit SidebarThemeIcon SVG live-evidence block')
+  }
   return true
 }
 
@@ -1675,6 +1816,7 @@ function closeToLogicalSize(value, logicalSize) {
 
 function assertCellMeasurement(cell, measurement) {
   if (!cell || !measurement) throw new Error('cell or live DOM measurement is missing')
+  if (cell.route === '#/' || cell.renderKind === 'inline-svg') throw new Error(SIDEBAR_SVG_LIVE_BLOCKER + ': legacy image measurements cannot certify SidebarThemeIcon inline SVG')
   if (!THEMES.includes(cell.theme) || !CATEGORY_KEYS.includes(cell.key)) throw new Error('visual cell theme/category is outside the frozen allowlist')
   const requestedSize = cell.requestedLogicalSize
   const expectedResolvedSize = cell.route === '#/' && requestedSize === STANDARD_LOGICAL_SIZE
@@ -1729,6 +1871,7 @@ function assertCellMeasurement(cell, measurement) {
 }
 
 function assertLiveCaptureRecord(record) {
+  if (record?.cell?.route === '#/' || record?.cell?.renderKind === 'inline-svg') throw new Error(SIDEBAR_SVG_LIVE_BLOCKER + ': legacy capture records cannot certify SidebarThemeIcon inline SVG')
   assertRequiredEvidence(record)
   assertPageTargetProof(record.pageProof)
   if (!Number.isInteger(record.runtime.vitePid) || record.runtime.vitePid <= 0 || !Number.isInteger(record.runtime.electronPid) || record.runtime.electronPid <= 0 || record.runtime.cdpPort !== CDP_PORT) {
@@ -1765,7 +1908,8 @@ function classifyLiveCoverage(categoryCaptures, mediumCaptures) {
     homeResolved20pxComplete: categoryResolvedComplete,
     mediumByTheme: byTheme,
     mediumComplete,
-    machineEvidenceStatus: categoryComplete && mediumComplete ? 'CAPTURED_PENDING_HUMAN_VISUAL_REVIEW' : 'NOT_PASS_INCOMPLETE_MEDIUM_CONSUMER_COVERAGE',
+    machineEvidenceStatus: categoryComplete && mediumComplete ? 'NOT_PASS_UNSUPPORTED_SIDEBAR_SVG_EVIDENCE' : 'NOT_PASS_INCOMPLETE_MEDIUM_CONSUMER_COVERAGE',
+    liveBlocker: SIDEBAR_SVG_LIVE_BLOCKER,
     humanVisualVerdict: 'NOT_AUTOMATED',
   }
 }

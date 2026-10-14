@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import vm from 'node:vm'
+import { mount } from '@vue/test-utils'
+import DetailPanel from '../components/DetailPanel.vue'
 
 const { evaluateRound23ExternalActionEvidence } = require('../../scripts/round23-resource-accept.cjs')
 
@@ -178,7 +180,12 @@ describe('Round 23 isolated Electron action evidence predicate', () => {
     expect(gameConfig).toContain("class: 'btn-edit'")
     expect(gameConfig).toContain("class: 'btn-remove'")
     expect(detailPanel).toContain('resource-type-badge')
-    expect(detailPanel).toContain('v-for="action in computedActions"')
+    expect(detailPanel).toContain('v-for="action in primaryDetailActions"')
+    expect(detailPanel).toContain('v-for="action in secondaryRemovalActions"')
+    expect(detailPanel).toContain("this.computedActions.filter(action => action.key !== 'remove') : this.computedActions")
+    expect(detailPanel).toContain("this.computedActions.filter(action => action.key === 'remove') : []")
+    expect(detailPanel.match(/@click="handleAction\(action.key\)"/g)).toHaveLength(2)
+    expect(detailPanel).toContain("this.$emit('action', actionKey, this.item)")
     expect(detailPanel).toContain(':class="action.class"')
 
     const evidence = evaluateRound23ExternalActionEvidence(validEvidence(), EXPECTED)
@@ -187,6 +194,29 @@ describe('Round 23 isolated Electron action evidence predicate', () => {
     expect(evidence.externalIoCalls).toBe(0)
     expect(evidence.externalBoundary).toBe('none')
     expect(evidence.sideEffect).toBe(false)
+  })
+
+  it.each([false, true])('forwards every public action once with embedded=%s', async (embedded) => {
+    const item = { id: EXPECTED.resourceId, name: EXPECTED.name }
+    const actions = [
+      { key: 'launch', class: 'btn-play', label: 'Launch', icon: 'play' },
+      { key: 'open-folder', class: 'btn-open-folder', label: 'Folder', icon: 'folder' },
+      { key: 'edit', class: 'btn-edit', label: 'Edit', icon: 'edit' },
+      { key: 'remove', class: 'btn-remove', label: 'Remove', icon: 'trash' },
+    ]
+    const wrapper = mount(DetailPanel, { props: { visible: true, embedded, item, actions, type: 'game' } })
+    try {
+      expect(wrapper.findAll('.detail-actions button')).toHaveLength(4)
+      expect(wrapper.findAll('.detail-actions:not(.detail-actions--removal) button')).toHaveLength(embedded ? 3 : 4)
+      for (const action of actions) {
+        const buttons = wrapper.findAll(`button.${action.class}`)
+        expect(buttons).toHaveLength(1)
+        await buttons[0].trigger('click')
+      }
+      expect(wrapper.emitted('action')).toEqual(actions.map(action => [action.key, item]))
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('rejects a generic one-button page, missing identity, and the pre-click offline label as proof', () => {

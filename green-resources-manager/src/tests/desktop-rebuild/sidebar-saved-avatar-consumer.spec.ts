@@ -335,13 +335,25 @@ function expectAvatar(ownedMount: OwnedSidebarMount, expectedDataUrl: string): v
   expect(images).toHaveLength(1)
   expect(images[0]?.getAttribute('src')).toBe(expectedDataUrl)
   expect(images[0]?.closest('.grm-desktop-user-summary__icon')).not.toBeNull()
-  expect(button.querySelector('.adaptive-theme-icon')).toBeNull()
+  expect(images[0]?.getAttribute('alt')).toBe('')
+  expect(images[0]?.getAttribute('aria-hidden')).toBe('true')
+  expect(images[0]?.getAttribute('width')).toBe('24')
+  expect(images[0]?.getAttribute('height')).toBe('24')
+  expect(button.getAttribute('aria-label')).toBe('用户')
+  expect(button.querySelector('.sidebar-theme-icon')).toBeNull()
 }
 
 function expectThemeFallback(ownedMount: OwnedSidebarMount): void {
   const button = usersButton(ownedMount)
   expect(dataUrlImages(button)).toHaveLength(0)
-  expect(button.querySelector('.adaptive-theme-icon')).not.toBeNull()
+  const icon = button.querySelector('svg.sidebar-theme-icon')
+  expect(icon).not.toBeNull()
+  expect(icon?.getAttribute('data-icon-key')).toBe('user')
+  expect(icon?.getAttribute('data-theme-pack')).toBe(ownedMount.wrapper!.props('themeId'))
+  expect(icon?.getAttribute('width')).toBe('20')
+  expect(icon?.getAttribute('height')).toBe('20')
+  expect(icon?.getAttribute('aria-hidden')).toBe('true')
+  expect(button.getAttribute('aria-label')).toBe('用户')
 }
 
 function registerEventCleanup(cleanup: () => void): void {

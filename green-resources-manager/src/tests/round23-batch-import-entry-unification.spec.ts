@@ -622,13 +622,26 @@ describe('23B-01｜全局导航与首页入口打开同一个 coordinator 单例
       await flushPromises()
       const card = w.find('.batch-import-card')
       expect(card.exists()).toBe(true)
-      expect(card.attributes('role')).toBe('button')
-      expect(card.attributes('tabindex')).toBe('0')
+      expect(card.element.tagName).toBe('BUTTON')
+      expect(card.attributes('type')).toBe('button')
+      const button = card.element as HTMLButtonElement
+      expect(button.tabIndex).toBe(0)
+      expect(button.disabled).toBe(false)
+      expect(card.text().trim().length).toBeGreaterThan(0)
+      button.focus()
+      expect(document.activeElement).toBe(button)
       await card.trigger('click')
       expect(listener).toHaveBeenCalledTimes(1)
+      // Synthetic key events do not perform the browser's native activation.
+      // A native button must not manually dispatch too, which would double-fire.
       await card.trigger('keydown', { key: 'Enter' })
+      expect(listener).toHaveBeenCalledTimes(1)
+      button.click()
       expect(listener).toHaveBeenCalledTimes(2)
       await card.trigger('keydown', { key: ' ' })
+      await card.trigger('keyup', { key: ' ' })
+      expect(listener).toHaveBeenCalledTimes(2)
+      button.click()
       expect(listener).toHaveBeenCalledTimes(3)
     } finally {
       await releaseSafely('HomeView event listener cleanup', releaseListener)

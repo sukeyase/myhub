@@ -977,7 +977,7 @@ describe('AdaptiveWorkspaceShell', () => {
     )
   })
 
-  it('keeps opt-in suppression and resizable observation behind their structural guards', () => {
+  it('keeps overlay suppression opt-in while observing every host for width pressure', () => {
     const source = readFileSync(
       resolve(process.cwd(), 'src', 'components', 'ui-shell', 'AdaptiveWorkspaceShell.vue'),
       'utf-8',
@@ -994,7 +994,7 @@ describe('AdaptiveWorkspaceShell', () => {
     expect(source).not.toContain('IntersectionObserver')
     expect(source).toContain('resizable: false')
     expect(source).toMatch(
-      /if \(props\.resizable\) \{[\s\S]*?window\.addEventListener\('resize', reportHostWidth\)[\s\S]*?if \(typeof ResizeObserver !== 'undefined' && shellRoot\.value !== null\)/,
+      /reportHostWidth\(\)\s*window\.addEventListener\('resize', reportHostWidth\)[\s\S]*?if \(typeof ResizeObserver !== 'undefined' && shellRoot\.value !== null\)/,
     )
     expect(source).not.toContain('requestAnimationFrame')
     expect(source).not.toContain('setTimeout')

@@ -1431,7 +1431,7 @@ describe('GenericResourceView folder recommendation right-context contract', () 
       await windowResourceCard.trigger('click')
       await waitForOwnedWork(() => {
         expect(windowResourceCard.classes()).toContain('media-card--resource-library-detail-selected')
-        expect(workspace.wrapper.find('[data-testid="grv-right-close"]').exists()).toBe(true)
+        expect(rightPanel(workspace.wrapper).find('button.adaptive-workspace-shell__overlay-close').exists()).toBe(true)
       })
       expect(workspace.activityCalls.some((call) => (
         call.resourceId === 'window-row' && call.action === 'view'
@@ -1439,6 +1439,11 @@ describe('GenericResourceView folder recommendation right-context contract', () 
       expect(workspace.wrapper.findAll('.recommendation-section')).toHaveLength(0)
       expect(workspace.wrapper.findAll('.recommendation-card')).toHaveLength(0)
       expect(workspace.recommendationCalls).toHaveLength(0)
+      await rightPanel(workspace.wrapper).get('button.adaptive-workspace-shell__overlay-close').trigger('click')
+      await flushOwnedWork()
+      expect(workspace.wrapper.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+      expect(workspace.recommendationCalls).toHaveLength(0)
+      expect(workspace.api.folderList).toHaveBeenCalledTimes(0)
     })
   })
 

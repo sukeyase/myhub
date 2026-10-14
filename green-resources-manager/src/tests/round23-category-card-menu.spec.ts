@@ -900,6 +900,9 @@ describe('监听器生命周期（返工 P1）', () => {
     const addWin = vi.spyOn(window, 'addEventListener')
     const removeWin = vi.spyOn(window, 'removeEventListener')
     const { w } = await mountView()
+    const shellResize = addWin.mock.calls.filter(c => c[0] === 'resize')
+    const menuDocStart = addDoc.mock.calls.length
+    const menuWinStart = addWin.mock.calls.length
 
     const { menu } = await openMenu(w, '游戏')
     // 打开期：三类监听器各订阅一次（scroll 带 capture）
@@ -917,12 +920,17 @@ describe('监听器生命周期（返工 P1）', () => {
       ['resize', addWin],
       ['scroll', addWin],
     ] as const) {
-      const added = target.mock.calls.filter((c) => c[0] === name)
+      const added = target.mock.calls.slice(name === 'pointerdown' ? menuDocStart : menuWinStart).filter((c) => c[0] === name)
       const removed = (name === 'pointerdown' ? removeDoc : removeWin).mock.calls.filter(
         (c) => c[0] === name && added.some((a) => a[1] === c[1]),
       )
       expect(added.length, name).toBeGreaterThan(0)
       expect(removed.length, name).toBe(added.length)
+    }
+    // The mounted shell retains its own host-width listener until unmount.
+    expect(shellResize.length).toBeGreaterThan(0)
+    for (const registration of shellResize) {
+      expect(removeWin.mock.calls.some(c => c[0] === 'resize' && c[1] === registration[1])).toBe(false)
     }
     // scroll 的移除必须携带同样的 capture 标记
     const scrollRemove = removeWin.mock.calls.find((c) => c[0] === 'scroll')

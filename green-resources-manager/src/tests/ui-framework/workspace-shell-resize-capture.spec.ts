@@ -639,8 +639,8 @@ describe('AdaptiveWorkspaceShell pointer-capture resize ownership', () => {
   })
 })
 
-describe('AdaptiveWorkspaceShell opt-in host observation', () => {
-  it('creates, listens, and disconnects only when resizable is enabled', async () => {
+describe('AdaptiveWorkspaceShell all-host width observation', () => {
+  it('observes fixed and resizable hosts and disconnects each owner independently', async () => {
     const observers: Array<{
       observe: ReturnType<typeof vi.fn>
       disconnect: ReturnType<typeof vi.fn>
@@ -676,9 +676,17 @@ describe('AdaptiveWorkspaceShell opt-in host observation', () => {
       const defaultRoot = wrapper.get('.adaptive-workspace-shell')
       expect(defaultRoot.attributes('data-resizable')).toBeUndefined()
       expect(defaultRoot.find('.adaptive-workspace-shell__resize-handle').exists()).toBe(false)
-      expect(observers).toHaveLength(0)
-      expect(addWindowListener.mock.calls.filter(([name]) => name === 'resize')).toHaveLength(0)
+      expect(observers).toHaveLength(1)
+      expect(observers[0].observe).toHaveBeenCalledWith(defaultRoot.element)
+      const fixedRegistrations = addWindowListener.mock.calls.filter(([name]) => name === 'resize')
+      expect(fixedRegistrations).toHaveLength(1)
+      Object.defineProperty(defaultRoot.element, 'clientWidth', { configurable: true, value: 640 })
+      window.dispatchEvent(new Event('resize'))
+      expect(wrapper.emitted('update:host-width')).toEqual([[640]])
+      expect(wrapper.emitted('update:left-width-rem')).toBeUndefined()
       unmount()
+      expect(observers[0].disconnect).toHaveBeenCalledTimes(1)
+      expect(removeWindowListener).toHaveBeenCalledWith('resize', fixedRegistrations[0][1])
 
       wrapper = mount(AdaptiveWorkspaceShell, {
         props: { leftOpen: true, rightOpen: false, resizable: true, leftWidthRem: 12 },
@@ -688,13 +696,20 @@ describe('AdaptiveWorkspaceShell opt-in host observation', () => {
       await nextTick()
       const optedInRoot = wrapper.get('.adaptive-workspace-shell')
       expect(optedInRoot.attributes('data-resizable')).toBe('true')
-      expect(observers).toHaveLength(1)
-      expect(observers[0].observe).toHaveBeenCalledWith(optedInRoot.element)
-      const resizeRegistration = addWindowListener.mock.calls.find(([name]) => name === 'resize')
+      expect(observers).toHaveLength(2)
+      expect(observers[1].observe).toHaveBeenCalledWith(optedInRoot.element)
+      const registrations = addWindowListener.mock.calls.filter(([name]) => name === 'resize')
+      expect(registrations).toHaveLength(2)
+      const resizeRegistration = registrations[1]
+      expect(resizeRegistration[1]).not.toBe(fixedRegistrations[0][1])
+      Object.defineProperty(optedInRoot.element, 'clientWidth', { configurable: true, value: 960 })
+      window.dispatchEvent(new Event('resize'))
+      expect(wrapper.emitted('update:host-width')).toEqual([[960]])
       expect(resizeRegistration).toBeDefined()
 
       unmount()
       expect(observers[0].disconnect).toHaveBeenCalledTimes(1)
+      expect(observers[1].disconnect).toHaveBeenCalledTimes(1)
       expect(removeWindowListener).toHaveBeenCalledWith(resizeRegistration?.[0], resizeRegistration?.[1])
     } finally {
       try {

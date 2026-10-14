@@ -141,9 +141,15 @@ function expectThemePackIdentity(wrapper: Awaited<ReturnType<typeof mountApp>>, 
   expect(document.documentElement.getAttribute('data-color-scheme')).toBe('dark')
   expect(document.documentElement.getAttribute('data-theme-pack')).toBe(themeId)
 
-  const navIcon = wrapper.find('#app-primary-navigation .adaptive-theme-icon[data-theme-pack]')
-  expect(navIcon.exists()).toBe(true)
-  expect(navIcon.attributes('data-theme-pack')).toBe(themeId)
+  const navIcons = wrapper.findAll('#app-primary-navigation svg.sidebar-theme-icon')
+  expect(navIcons.length).toBeGreaterThan(0)
+  for (const icon of navIcons) {
+    expect(icon.attributes('data-theme-pack')).toBe(themeId)
+    expect(icon.attributes('data-icon-key')).toBeTruthy()
+    expect(icon.attributes('width')).toBe(icon.attributes('data-logical-size'))
+    expect(icon.attributes('aria-hidden')).toBe('true')
+    expect(icon.findAll('path').length).toBeGreaterThan(0)
+  }
 }
 
 async function verifySettingsThemePackIdentity(themeId: 'b' | 'd') {
@@ -183,7 +189,7 @@ async function verifySettingsThemePackIdentity(themeId: 'b' | 'd') {
     wrapper = await mountApp(router)
     await waitAppearance()
     await vi.waitFor(() => {
-      expect(wrapper!.find('#app-primary-navigation .adaptive-theme-icon').exists()).toBe(true)
+      expect(wrapper!.find('#app-primary-navigation .sidebar-theme-icon').exists()).toBe(true)
     }, { timeout: 5000, interval: 20 })
 
     await router.push({ name: 'settings' })

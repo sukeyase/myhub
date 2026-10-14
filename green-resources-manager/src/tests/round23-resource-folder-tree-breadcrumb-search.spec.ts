@@ -717,8 +717,11 @@ describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）
 
   it('D02: 未引入 activeRange 或第二套左栏折叠状态', () => {
     expect(grvSource).not.toMatch(/activeRange/)
-    // 左栏开合仍只由既有 workspaceLeftOpen 驱动
-    expect(grvSource).toContain(':left-open="workspaceLeftOpen"')
+    // Responsive visibility is derived from the existing owner, never a second mutable state.
+    expect(grvSource).toContain(':left-open="workspaceLeftVisible"')
+    expect(grvSource).toMatch(/const workspaceLeftVisible = computed\(\(\) => workspaceBothOverlay\.value[\s\S]*?: workspaceLeftOpen\.value\)/)
+    expect(grvSource).not.toMatch(/workspaceLeftVisible\s*=\s*(?:ref|reactive)\(/)
+    expect(grvSource).toContain('leftOpen: workspaceLeftOpen')
   })
 
   it('D03: 新增组件与 composable 未注册任何 IPC listener / 未调用 folderList / folderChildren / folderTreeSearch / folderTreeChildren', () => {

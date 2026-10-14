@@ -216,10 +216,10 @@ describe('Round 5B — App.vue App mark 回退链契约', () => {
     expect(src).toContain("unlockAchievement('serect_click')")
   })
 
-  it('8. 真实品牌按钮以应用名称命名，mark 失败后名称仍可访问且会随 prop 更新', async () => {
+  it('8. 自定义图片真实品牌按钮以应用名称命名，mark 失败后名称仍可访问且会随 prop 更新', async () => {
     const wrapper = mount(AppBrandMark, {
       props: {
-        logoIcon: '/themes/a/brand/app-mark.svg',
+        logoIcon: '/custom/collection-mark.png',
         appTitle: '我的藏经阁',
         appSubtitle: '个人资源收藏',
         version: '1.0.0',
@@ -231,7 +231,7 @@ describe('Round 5B — App.vue App mark 回退链契约', () => {
       const image = wrapper.get('img.grm-desktop-brand__logo')
       expect(button.attributes('aria-label')).toBe('我的藏经阁')
       expect(button.attributes('title')).toBe('我的藏经阁')
-      expect(image.attributes('src')).toBe('/themes/a/brand/app-mark.svg')
+      expect(image.attributes('src')).toBe('/custom/collection-mark.png')
       expect(image.attributes('alt')).toBe('')
       expect(wrapper.findAll('h1')).toHaveLength(0)
       expect(wrapper.findAll('p')).toHaveLength(0)

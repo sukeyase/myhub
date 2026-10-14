@@ -388,7 +388,9 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(plan.consumerCoverage.primaryConsumer.countPerTheme).toBe(10)
     expect(plan.consumerCoverage.medium.sourceQualification.status).toBe('SEMANTICALLY_VERIFIED')
     expect(plan.consumerCoverage.medium.status).toBe('SOURCE_INVENTORY_READY_FOR_LATER_LIVE_RUN')
-    expect(plan.consumerCoverage.medium.liveAdmissionAllowed).toBe(true)
+    expect(plan.consumerCoverage.medium.sourceInventoryReady).toBe(true)
+    expect(plan.consumerCoverage.medium.liveAdmissionAllowed).toBe(false)
+    expect(plan.consumerCoverage.medium.liveBlockers).toEqual(['SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED'])
     expect(plan.consumerCoverage.medium.currentMediumThemedCategoryConsumers.map((consumer: any) => ({
       id: consumer.id,
       component: consumer.component,
@@ -419,7 +421,9 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(plan.consumerCoverage.liveUiStatus).toBe('NOT VERIFIED')
     expect(plan.consumerCoverage.fullVisualAcceptanceAllowed).toBe(false)
     expect(plan.runtime.syncOwnedRuntime).toBe(false)
-    expect(runner.parseInvocation([runner.RUN_FLAG, runner.SESSION_ROOT_FLAG, runner.SAMPLE_SESSION_ROOT]).status).toBe('run')
+    expect(runner.parseInvocation([runner.RUN_FLAG, runner.SESSION_ROOT_FLAG, runner.SAMPLE_SESSION_ROOT])).toMatchObject({
+      status: 'refused', reason: expect.stringContaining('SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED'),
+    })
   })
 
   it('blocks missing, undersized, AppIcon, unthemed, duplicate-owner, or malformed consumers', () => {
@@ -431,37 +435,44 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     const missing = { ...sourceTexts }
     missing[rowFile] = null
     const missingInventory = analyze(missing)
+    expect(missingInventory.sourceInventoryReady).toBe(false)
     expect(missingInventory.liveAdmissionAllowed).toBe(false)
     expect(missingInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CONSUMER_SOURCE_MISSING')
 
     const undersized = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(':size="32"', ':size="20"') }
     const undersizedInventory = analyze(undersized)
+    expect(undersizedInventory.sourceInventoryReady).toBe(false)
     expect(undersizedInventory.liveAdmissionAllowed).toBe(false)
     expect(undersizedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('LOGICAL_SIZE_BELOW_MEDIUM_MINIMUM')
 
     const appIconFallback = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('<AdaptiveThemeIcon :name=', '<AppIcon :name=') }
     const appIconInventory = analyze(appIconFallback)
+    expect(appIconInventory.sourceInventoryReady).toBe(false)
     expect(appIconInventory.liveAdmissionAllowed).toBe(false)
     expect(appIconInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('APP_ICON_USED_FOR_CATEGORY_IDENTITY')
 
     const missingThemePack = { ...sourceTexts, [rowFile]: sourceTexts[rowFile].replace(':theme-id="themePack"', ':theme-id="missingThemePack"') }
     const unthemedInventory = analyze(missingThemePack)
+    expect(unthemedInventory.sourceInventoryReady).toBe(false)
     expect(unthemedInventory.liveAdmissionAllowed).toBe(false)
     expect(unthemedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('THEME_PACK_BINDING_MISSING')
 
     const duplicateOwner = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('const themePack = useThemePack()', 'const themePack = useThemePack()\nconst themePack = useThemePack()') }
     const duplicateInventory = analyze(duplicateOwner)
+    expect(duplicateInventory.sourceInventoryReady).toBe(false)
     expect(duplicateInventory.liveAdmissionAllowed).toBe(false)
     expect(duplicateInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('DUPLICATE_THEME_PACK_TOP_LEVEL_DECLARATION')
 
     const malformed = { ...sourceTexts, [rowFile]: sourceTexts[rowFile] + '\n<style>' }
     const malformedInventory = analyze(malformed)
+    expect(malformedInventory.sourceInventoryReady).toBe(false)
     expect(malformedInventory.liveAdmissionAllowed).toBe(false)
     expect(malformedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CONSUMER_SFC_PARSE_FAILED')
 
     const styleOnly = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('</style>', '.unrelated-source-contract { color: inherit; }\n</style>') }
     const styleInventory = analyze(styleOnly)
-    expect(styleInventory.liveAdmissionAllowed).toBe(true)
+    expect(styleInventory.sourceInventoryReady).toBe(true)
+    expect(styleInventory.liveAdmissionAllowed).toBe(false)
   })
 
   it('qualifies only the current AppNavMenu 18px category list from SFC and TypeScript semantics', () => {
@@ -476,7 +487,9 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
       status: 'SOURCE_VERIFIED',
       selector: runner.HOME_CATEGORY_SELECTOR,
       logicalSize: 18,
-      iconComponent: 'AdaptiveThemeIcon',
+      iconComponent: 'SidebarThemeIcon',
+      iconLocalName: 'AdaptiveThemeIcon',
+      renderKind: 'inline-svg',
       iconThemeProvider: 'themeId',
       categoryListOwner: 'resourceChildren',
     })
@@ -490,6 +503,7 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(oldSubmenuResult.issues).toContain('HOME_CATEGORY_LIST_MISSING')
     expect(() => runner.buildVisualMatrix({ ...oldSubmenuResult, status: 'SOURCE_VERIFIED', issues: [] }, oldSubmenu)).toThrow(/current AST-verified/u)
     const forgedInventory = runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: oldSubmenu, primaryConsumer: { ...current, status: 'SOURCE_VERIFIED', issues: [] } })
+    expect(forgedInventory.sourceInventoryReady).toBe(false)
     expect(forgedInventory.liveAdmissionAllowed).toBe(false)
 
     const oldRailSource = navSource.replace('id="app-resource-category-panel"', 'id="app-primary-navigation"')
@@ -563,7 +577,7 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(() => runner.readSourceFileText(runner.SOURCE_ROOT, '../package.json')).toThrow(/escapes the approved source root/u)
   })
 
-  it('follows AdaptiveThemeIcon input-to-URL bindings and reports the actual failing source file', () => {
+  it('retains Category Center AdaptiveThemeIcon input-to-URL bindings and reports the actual failing source file', () => {
     const sourceTexts = runner.readCategoryConsumerSourceTexts()
     const iconFile = runner.HOME_SOURCE_FILES.icon
     const runtimeFile = runner.HOME_SOURCE_FILES.iconRuntime
@@ -577,7 +591,9 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
         'const resolverCandidate = resolveRuntimeThemeIcon(props.themeId, props.name, props.size)\nconst asset = computed(() => ({ url: \'/fake.svg\' }))',
       ),
     }
-    expect(runner.inspectPrimaryCategoryNavigation(detachedResolver).issues).toContain('ICON_RUNTIME_RESOLVER_PROVIDER_INVALID')
+    expect(runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: detachedResolver }).blockers).toContainEqual({
+      code: 'ICON_RUNTIME_RESOLVER_PROVIDER_INVALID', file: iconFile,
+    })
 
     const wrongSelectionSize = {
       ...sourceTexts,
@@ -586,7 +602,9 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
         'const selection = useLogicalIconVariant(() => props.themeId, () => 24)',
       ),
     }
-    expect(runner.inspectPrimaryCategoryNavigation(wrongSelectionSize).issues).toContain('ICON_PROVIDER_LOGICAL_SELECTION_INPUT_INVALID')
+    expect(runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: wrongSelectionSize }).blockers).toContainEqual({
+      code: 'ICON_PROVIDER_LOGICAL_SELECTION_INPUT_INVALID', file: iconFile,
+    })
 
     const wrongComposableDataflow = {
       ...sourceTexts,
@@ -595,20 +613,87 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
         'resolveLogicalIconSelection(\'a\', 20)',
       ),
     }
-    expect(runner.inspectPrimaryCategoryNavigation(wrongComposableDataflow).issues).toContain('LOGICAL_ICON_SELECTION_DATAFLOW_INVALID')
+    expect(runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: wrongComposableDataflow }).blockers).toContainEqual({
+      code: 'LOGICAL_ICON_SELECTION_DATAFLOW_INVALID', file: logicalVariantFile,
+    })
 
     const fabricatedRuntimeUrl = {
       ...sourceTexts,
       [runtimeFile]: sourceTexts[runtimeFile].replace('url: appUrl(path)', "url: '/fake.svg'"),
     }
-    expect(runner.inspectPrimaryCategoryNavigation(fabricatedRuntimeUrl).issues).toContain('ICON_RUNTIME_RESOLVER_SEMANTICS_INVALID')
+    expect(runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: fabricatedRuntimeUrl }).blockers).toContainEqual({
+      code: 'ICON_RUNTIME_RESOLVER_SEMANTICS_INVALID', file: runtimeFile,
+    })
 
     const malformedIcon = { ...sourceTexts, [iconFile]: sourceTexts[iconFile] + '\n<style>' }
-    const malformedResult = runner.inspectPrimaryCategoryNavigation(malformedIcon)
-    expect(malformedResult.issues).toContain('ICON_PROVIDER_SFC_PARSE_FAILED')
-    expect(malformedResult.issueSources.ICON_PROVIDER_SFC_PARSE_FAILED).toBe(iconFile)
+    expect(runner.inspectPrimaryCategoryNavigation(malformedIcon).status).toBe('SOURCE_VERIFIED')
     const malformedInventory = runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: malformedIcon })
     expect(malformedInventory.blockers).toContainEqual({ code: 'ICON_PROVIDER_SFC_PARSE_FAILED', file: iconFile })
+  })
+
+  it('follows the imported SidebarThemeIcon alias rather than a retired component tag name', () => {
+    const sources = runner.readCategoryConsumerSourceTexts()
+    const file = runner.HOME_SOURCE_FILES.navigation
+    const renamed = { ...sources, [file]: sources[file].replaceAll('AdaptiveThemeIcon', 'NavigationGlyph') }
+    expect(runner.inspectPrimaryCategoryNavigation(renamed)).toMatchObject({ status: 'SOURCE_VERIFIED', iconComponent: 'SidebarThemeIcon', iconLocalName: 'NavigationGlyph' })
+    const retired = { ...sources, [file]: sources[file].replace("'../theme-icons/SidebarThemeIcon.vue'", "'../theme-icons/AdaptiveThemeIcon.vue'") }
+    expect(runner.inspectPrimaryCategoryNavigation(retired).issues).toContain('HOME_SIDEBAR_THEME_ICON_IMPORT_MISSING_OR_DUPLICATE')
+    const unowned = { ...sources, [file]: sources[file].replace("'../theme-icons/SidebarThemeIcon.vue'", "'../../fake/theme-icons/SidebarThemeIcon.vue'") }
+    expect(runner.inspectPrimaryCategoryNavigation(unowned).issues).toContain('HOME_SIDEBAR_THEME_ICON_IMPORT_MISSING_OR_DUPLICATE')
+  })
+
+  it.each([
+    ['selection input', 'sidebarIcon', '() => props.size', '() => 24', 'SIDEBAR_ICON_LOGICAL_SELECTION_INPUT_INVALID'],
+    ['theme path input', 'sidebarIcon', 'sidebarIconPaths(key.value, selection.value.themePack)', "sidebarIconPaths(key.value, 'a')", 'SIDEBAR_ICON_PATH_DATAFLOW_INVALID'],
+    ['name input', 'sidebarIcon', 'resolveIconKey(props.name)', "resolveIconKey('home')", 'SIDEBAR_ICON_KEY_DATAFLOW_INVALID'],
+    ['size binding', 'sidebarIcon', ':width="selection.logicalSize"', ':width="300"', 'SIDEBAR_ICON_GEOMETRY_BINDING_INVALID'],
+    ['theme binding', 'sidebarIcon', ':data-theme-pack="selection.themePack"', ':data-theme-pack="otherTheme"', 'SIDEBAR_ICON_GEOMETRY_BINDING_INVALID'],
+    ['viewBox', 'sidebarIcon', 'viewBox="0 0 24 24"', 'viewBox="0 0 300 300"', 'SIDEBAR_ICON_INLINE_SVG_OWNER_INVALID'],
+    ['external image', 'sidebarIcon', '<path v-for=', '<image href="/fake.svg" /><path v-for=', 'SIDEBAR_ICON_INLINE_SVG_OWNER_INVALID'],
+    ['path binding', 'sidebarIcon', ':d="path"', ':d="fakePath"', 'SIDEBAR_ICON_PATH_DOM_BINDING_INVALID'],
+    ['decorative binding', 'sidebarIcon', ':aria-hidden="hidden ? \'true\' : undefined"', ':aria-hidden="false"', 'SIDEBAR_ICON_ACCESSIBILITY_BINDING_INVALID'],
+    ['decorative input', 'sidebarIcon', 'props.decorative || !label.value', '!label.value', 'SIDEBAR_ICON_ACCESSIBILITY_DATAFLOW_INVALID'],
+    ['theme stroke', 'sidebarIcon', "selection.themePack === 'b' ? 1.8 : 1.7", '1.7', 'SIDEBAR_ICON_THEME_STYLE_BINDING_INVALID'],
+    ['fallback size', 'sidebarIcon', ':size="selection.logicalSize"', ':size="300"', 'SIDEBAR_ICON_FALLBACK_OWNER_INVALID'],
+    ['missing key', 'sidebarGeometry', '  folder:', '  unknown:', 'SIDEBAR_GEOMETRY_KEY_PATH_INVENTORY_INVALID'],
+    ['empty paths', 'sidebarGeometry', "'chevron-right': ['m9 6 6 6-6 6']", "'chevron-right': []", 'SIDEBAR_GEOMETRY_KEY_PATH_INVENTORY_INVALID'],
+    ['unowned lookup', 'sidebarGeometry', 'SIDEBAR_ICON_PATHS[key]', 'externalPaths[key]', 'SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID'],
+    ['wrong theme variant', 'sidebarGeometry', "theme === 'd' && key === 'novel'", "theme === 'a' && key === 'novel'", 'SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID'],
+    ['unguarded membership', 'sidebarGeometry', 'Object.prototype.hasOwnProperty.call(SIDEBAR_ICON_PATHS, key)', 'true', 'SIDEBAR_GEOMETRY_MEMBERSHIP_OWNER_INVALID'],
+  ])('blocks detached SVG %s and attributes the actual source file', (_label, owner, before, after, issue) => {
+    const sources = runner.readCategoryConsumerSourceTexts()
+    const file = runner.HOME_SOURCE_FILES[owner]
+    expect(sources[file]).toContain(before)
+    const changed = { ...sources, [file]: sources[file].replace(before, after) }
+    expect(changed[file]).not.toBe(sources[file])
+    const result = runner.inspectPrimaryCategoryNavigation(changed)
+    expect(result.status).toBe('BLOCKED')
+    expect(result.issues).toContain(issue)
+    expect(result.issueSources[issue]).toBe(file)
+    expect(runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: changed }).sourceInventoryReady).toBe(false)
+  })
+
+  it('requires both inline SVG source files and tolerates unrelated style changes', () => {
+    const sources = runner.readCategoryConsumerSourceTexts()
+    for (const owner of ['sidebarIcon', 'sidebarGeometry']) {
+      const file = runner.HOME_SOURCE_FILES[owner]
+      expect(runner.inspectPrimaryCategoryNavigation({ ...sources, [file]: null }).status).toBe('BLOCKED')
+      const malformed = owner === 'sidebarIcon' ? sources[file] + '\n<style>' : sources[file] + '\nfunction broken('
+      expect(runner.inspectPrimaryCategoryNavigation({ ...sources, [file]: malformed }).status).toBe('BLOCKED')
+    }
+    const file = runner.HOME_SOURCE_FILES.sidebarIcon
+    const restyled = { ...sources, [file]: sources[file].replace('</style>', '.unrelated { color: inherit; }\n</style>') }
+    expect(runner.inspectPrimaryCategoryNavigation(restyled).status).toBe('SOURCE_VERIFIED')
+  })
+
+  it('refuses the obsolete raster live lane before dispatching any runtime dependency', async () => {
+    const plan = runner.createCompilePlan()
+    expect(runner.validateCompilePlan(plan)).toBe(true)
+    expect(() => runner.assertLivePlanAdmission(plan)).toThrow(/SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED/u)
+    const run = vi.fn()
+    const result = await runner.dispatchInvocation([runner.RUN_FLAG, runner.SESSION_ROOT_FLAG, runner.SAMPLE_SESSION_ROOT], { run })
+    expect(result).toMatchObject({ status: 'refused', reason: expect.stringContaining('SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED') })
+    expect(run).not.toHaveBeenCalled()
   })
 
   it('blocks live admission when the runtime consumer list differs from source inventory', () => {
@@ -680,66 +765,43 @@ describe('round23 A/B/D category icon live runner — deterministic matrix and r
     }
   })
 
-  it('rejects 300px expansion, a fabricated source URL, missing load/viewBox, and wrong D variants', () => {
-    const d18 = runner.makeHomeCell('d', 'game', runner.inspectPrimaryCategoryNavigation())
-    const d18Resolved20 = measurementFor('d', 'game', 18)
-    expect(d18Resolved20).toMatchObject({ requestedLogicalSize: 18, resolvedLogicalSize: 20, resolver: { logicalSize: 20, variant: 'compact' } })
-    expect(runner.assertCellMeasurement(d18, d18Resolved20)).toBe(true)
-    expect(() => runner.assertCellMeasurement(d18, measurementFor('d', 'game', 20))).toThrow(/requested and production-normalized logical sizes/u)
-    const unsupportedHome20 = { ...d18, logicalSize: 20, requestedLogicalSize: 20, resolvedLogicalSize: 20 }
-    expect(() => runner.assertCellMeasurement(unsupportedHome20, measurementFor('d', 'game', 20))).toThrow(/logical size/u)
-    const unsupportedHome24 = { ...d18, logicalSize: 24, requestedLogicalSize: 24, resolvedLogicalSize: 24 }
-    expect(() => runner.assertCellMeasurement(unsupportedHome24, measurementFor('d', 'game', 24))).toThrow(/logical size/u)
-    const actualResolvedD18Measurement = measurementFor('d', 'game', 18)
-    const forgedNormalization = {
-      ...actualResolvedD18Measurement,
-      resolvedLogicalSize: 18,
-      resolver: { ...actualResolvedD18Measurement.resolver, logicalSize: 18 },
-      image: {
-        ...actualResolvedD18Measurement.image,
-        rect: rect(20, 80, 18, 18),
-        computed: { ...actualResolvedD18Measurement.image.computed, width: '18px', height: '18px' },
-      },
-      host: {
-        ...actualResolvedD18Measurement.host,
-        dataLogicalSize: '18',
-        rect: rect(20, 80, 18, 18),
-        computed: { ...actualResolvedD18Measurement.host.computed, width: '18px', height: '18px' },
-      },
+  it('rejects legacy image evidence for the current inline SVG Home consumer', () => {
+    const cell = runner.makeHomeCell('d', 'game', runner.inspectPrimaryCategoryNavigation())
+    expect(cell.renderKind).toBe('inline-svg')
+    for (const forged of [cell, { ...cell, renderKind: 'image' }, { ...cell, selector: '.adaptive-theme-icon__asset' }]) {
+      expect(() => runner.assertCellMeasurement(forged, measurementFor('d', 'game', 18))).toThrow(/SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED/u)
+      expect(() => runner.assertLiveCaptureRecord({ cell: forged })).toThrow(/SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED/u)
     }
-    expect(() => runner.assertCellMeasurement(d18, forgedNormalization)).toThrow(/requested and production-normalized logical sizes/u)
-    const forgedGeometry = measurementFor('d', 'game', 18)
-    forgedGeometry.image.rect = rect(20, 80, 18, 18)
-    forgedGeometry.image.computed.width = '18px'
-    forgedGeometry.image.computed.height = '18px'
-    forgedGeometry.host.rect = rect(20, 80, 18, 18)
-    forgedGeometry.host.computed.width = '18px'
-    forgedGeometry.host.computed.height = '18px'
-    expect(() => runner.assertCellMeasurement(d18, forgedGeometry)).toThrow(/geometry/u)
-    const huge = measurementFor('d', 'game', 18)
-    huge.image.rect = rect(20, 80, 300, 300)
-    expect(() => runner.assertCellMeasurement(d18, huge)).toThrow(/geometry|logical size/u)
-    const selfAsserted = measurementFor('d', 'game', 18)
-    selfAsserted.image.currentSrc = 'file:///C:/synthetic/themes/d/icons/compact/game.svg'
-    expect(() => runner.assertCellMeasurement(d18, selfAsserted)).toThrow(/resolver URL/u)
-    const brokenLoad = measurementFor('d', 'game', 18)
-    brokenLoad.image.complete = false
-    expect(() => runner.assertCellMeasurement(d18, brokenLoad)).toThrow(/not loaded/u)
-    const brokenViewBox = measurementFor('d', 'game', 18)
-    brokenViewBox.image.viewBox = '0 0 300 300'
-    expect(() => runner.assertCellMeasurement(d18, brokenViewBox)).toThrow(/viewBox/u)
-    const d24 = { ...d18, id: 'd-game-category-center-24', route: '#/category-center', logicalSize: 24, requestedLogicalSize: 24, resolvedLogicalSize: 24 }
-    const medium = measurementFor('d', 'game', 24, '#/category-center')
-    expect(runner.assertCellMeasurement(d24, medium)).toBe(true)
-    const d32 = { ...d24, id: 'd-game-category-center-32', logicalSize: 32, requestedLogicalSize: 32, resolvedLogicalSize: 32 }
-    expect(runner.assertCellMeasurement(d32, measurementFor('d', 'game', 32, '#/category-center'))).toBe(true)
-    const unsupportedCenter18 = { ...d24, logicalSize: 18, requestedLogicalSize: 18, resolvedLogicalSize: 20 }
-    expect(() => runner.assertCellMeasurement(unsupportedCenter18, measurementFor('d', 'game', 18, '#/category-center'))).toThrow(/logical size/u)
-    const unsupportedCenter48 = { ...d24, logicalSize: 48, requestedLogicalSize: 48, resolvedLogicalSize: 48 }
-    expect(() => runner.assertCellMeasurement(unsupportedCenter48, measurementFor('d', 'game', 48, '#/category-center'))).toThrow(/logical size/u)
-    medium.host.dataIconVariant = 'compact'
-    expect(() => runner.assertCellMeasurement(d24, medium)).toThrow(/resolver/u)
   })
+
+  it('retains strict external-image size, URL, load, geometry, accessibility and D-variant checks for Category Center', () => {
+    const cell = { id: 'd-game-category-center-24', theme: 'd', key: 'game', route: '#/category-center', logicalSize: 24, requestedLogicalSize: 24, resolvedLogicalSize: 24 }
+    const fresh = () => measurementFor('d', 'game', 24, '#/category-center')
+    expect(runner.assertCellMeasurement(cell, fresh())).toBe(true)
+    expect(runner.assertCellMeasurement({ ...cell, logicalSize: 32, requestedLogicalSize: 32, resolvedLogicalSize: 32 }, measurementFor('d', 'game', 32, '#/category-center'))).toBe(true)
+    for (const size of [18, 20, 48]) {
+      expect(() => runner.assertCellMeasurement({ ...cell, logicalSize: size, requestedLogicalSize: size, resolvedLogicalSize: size }, measurementFor('d', 'game', size, '#/category-center'))).toThrow(/logical size/u)
+    }
+    const cases: Array<[(measurement: ReturnType<typeof fresh>) => void, RegExp]> = [
+      [value => { value.resolvedLogicalSize = 20 }, /requested and production-normalized logical sizes/u],
+      [value => { value.resolver.logicalSize = 20 }, /requested and production-normalized logical sizes/u],
+      [value => { value.image.rect = rect(20, 80, 300, 300) }, /geometry/u],
+      [value => { value.host.rect = rect(20, 80, 18, 18) }, /geometry/u],
+      [value => { value.image.computed.width = '18px' }, /computed width/u],
+      [value => { value.image.currentSrc = 'file:///C:/synthetic/themes/d/icons/decorated/game.svg' }, /resolver URL/u],
+      [value => { value.image.complete = false }, /not loaded/u],
+      [value => { value.image.viewBox = '0 0 300 300' }, /viewBox/u],
+      [value => { value.host.dataIconVariant = 'compact' }, /resolver/u],
+      [value => { value.accessibility.ariaHidden = 'false' }, /accessibility/u],
+      [value => { value.consumer.ariaLabel = '' }, /accessible name/u],
+    ]
+    for (const [mutate, message] of cases) {
+      const value = fresh()
+      mutate(value)
+      expect(() => runner.assertCellMeasurement(cell, value)).toThrow(message)
+    }
+  })
+
 })
 
 describe('round23 A/B/D category icon live runner — anchors, session and live proof', () => {
@@ -994,7 +1056,10 @@ describe('round23 A/B/D category icon live runner — first failure and cleanup 
     expect(incomplete.machineEvidenceStatus).toBe('NOT_PASS_INCOMPLETE_MEDIUM_CONSUMER_COVERAGE')
     expect(incomplete.humanVisualVerdict).toBe('NOT_AUTOMATED')
     const mediumByTheme = ['a', 'b', 'd'].map((theme, index) => ({ theme, id: `medium-${index}` }))
-    expect(runner.classifyLiveCoverage(cells, mediumByTheme).machineEvidenceStatus).toBe('CAPTURED_PENDING_HUMAN_VISUAL_REVIEW')
+    expect(runner.classifyLiveCoverage(cells, mediumByTheme)).toMatchObject({
+      machineEvidenceStatus: 'NOT_PASS_UNSUPPORTED_SIDEBAR_SVG_EVIDENCE',
+      liveBlocker: 'SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED',
+    })
   })
 })
 

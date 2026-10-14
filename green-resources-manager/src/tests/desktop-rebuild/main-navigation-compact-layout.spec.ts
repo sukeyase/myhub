@@ -276,14 +276,18 @@ describe('紧凑浅色主导航公开行为', () => {
     expect(wrapper.emitted('navigate')?.map(([viewId]) => viewId)).toEqual(['settings', 'users'])
   })
 
-  it('保留自定义品牌名、点击与加载失败事件', async () => {
-    const wrapper = mountSidebar()
+  it('保留自定义品牌名、点击与自定义图片加载失败事件', async () => {
+    const wrapper = mountSidebar({ logoIcon: '/custom/collection-mark.png' })
     const markButton = wrapper.get('.grm-desktop-brand__mark-button')
 
     expect(markButton.attributes('aria-label')).toBe('我的资源馆')
     expect(markButton.attributes('title')).toBe('我的资源馆')
     await markButton.trigger('click')
-    await wrapper.get('.grm-desktop-brand__logo').trigger('error')
+    const customLogo = wrapper.get('img.grm-desktop-brand__logo')
+    expect(customLogo.attributes('src')).toBe('/custom/collection-mark.png')
+    expect(customLogo.attributes('alt')).toBe('')
+    expect(wrapper.find('svg.grm-desktop-brand__logo').exists()).toBe(false)
+    await customLogo.trigger('error')
 
     expect(wrapper.emitted('logo-click')).toHaveLength(1)
     expect(wrapper.emitted('logo-error')).toHaveLength(1)

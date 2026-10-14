@@ -451,15 +451,25 @@ function iconKeyFromElement(el: any): string | undefined {
 }
 
 function iconKeys(root: any): string[] {
+  const sidebar = root.findAll('svg.sidebar-theme-icon').map((icon: any) => icon.attributes('data-icon-key'))
   const themed = root.findAll('.adaptive-theme-icon').map(iconKeyFromElement).filter(Boolean) as string[]
   const directFallbacks = root.findAll('svg.app-icon')
     .filter((svg: any) => !svg.element.closest('.adaptive-theme-icon'))
     .map((svg: any) => svg.attributes('data-icon-key'))
     .filter(Boolean)
-  return [...themed, ...directFallbacks]
+  return [...sidebar, ...themed, ...directFallbacks]
 }
 
 function expectOnlyLocalThemeAssets(root: any) {
+  for (const icon of root.findAll('svg.sidebar-theme-icon')) {
+    expect(icon.attributes('data-icon-key')).toBeTruthy()
+    expect(['a', 'b', 'd']).toContain(icon.attributes('data-theme-pack'))
+    expect(icon.attributes('width')).toBe(icon.attributes('data-logical-size'))
+    expect(icon.attributes('height')).toBe(icon.attributes('data-logical-size'))
+    expect(icon.attributes('aria-hidden')).toBe('true')
+    expect(icon.findAll('path').length).toBeGreaterThan(0)
+    expect(icon.find('image').exists()).toBe(false)
+  }
   for (const image of root.findAll('img.adaptive-theme-icon__asset')) {
     const url = new URL(image.attributes('src'), window.location.href)
     expect(url.origin).toBe(window.location.origin)
