@@ -40,27 +40,29 @@
         :title="parentPath"
         data-testid="category-parent-path"
       >{{ parentPath }}</p>
-      <p
-        class="category-card-count"
-        :class="{ 'category-card-count--unknown': count === null }"
-        :data-count-unknown="count === null ? 'true' : 'false'"
-        :title="countTooltip"
-      >{{ countLabel }}</p>
-      <div class="category-card-actions" @click.stop>
-        <button
-          class="category-action-btn category-action-enter"
-          :aria-label="enterLabel + ' ' + category.displayName"
-          data-testid="category-enter-action"
-          @click="emit('enter')"
-        >
-          <AppIcon name="chevron-right" decorative :size="14" /> {{ enterLabel }}
-        </button>
-        <CategoryMoreMenu
-          :actions="actions"
-          :more-text="menuMoreText"
-          :menu-label="menuLabel"
-          :trigger-aria-label="menuTriggerAria"
-        />
+      <div class="category-card-footer">
+        <p
+          class="category-card-count"
+          :class="{ 'category-card-count--unknown': count === null }"
+          :data-count-unknown="count === null ? 'true' : 'false'"
+          :title="countTooltip"
+        >{{ countLabel }}</p>
+        <div class="category-card-actions" @click.stop>
+          <button
+            class="category-action-btn category-action-enter"
+            :aria-label="enterLabel + ' ' + category.displayName"
+            data-testid="category-enter-action"
+            @click="emit('enter')"
+          >
+            <AppIcon name="chevron-right" decorative :size="14" /> {{ enterLabel }}
+          </button>
+          <CategoryMoreMenu
+            :actions="actions"
+            :more-text="menuMoreText"
+            :menu-label="menuLabel"
+            :trigger-aria-label="menuTriggerAria"
+          />
+        </div>
       </div>
     </div>
   </article>
@@ -117,7 +119,7 @@ const themePack = useThemePack()
   max-inline-size: none;
   box-sizing: border-box;
   justify-self: stretch;
-  min-block-size: 10.5rem;
+  min-block-size: 10rem;
   align-self: stretch;
 }
 
@@ -126,7 +128,7 @@ const themePack = useThemePack()
   position: relative;
   display: flex;
   min-width: 0;
-  border: 1px solid var(--border-color);
+  border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
   border-radius: var(--radius-lg);
   overflow: hidden;
   cursor: pointer;
@@ -168,7 +170,8 @@ const themePack = useThemePack()
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  padding: var(--spacing-md);
+  padding: 1rem;
+  gap: 0.625rem;
   min-width: 0;
 }
 
@@ -188,7 +191,7 @@ const themePack = useThemePack()
 
 .category-card-name {
   min-width: 0;
-  flex: 1 1 7rem;
+  flex: 1 1 4rem;
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
@@ -202,9 +205,9 @@ const themePack = useThemePack()
 .category-card-badge {
   display: inline-flex;
   align-items: center;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-pill);
+  padding: 0.125rem 0.375rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: var(--bg-input-hover);
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
@@ -214,13 +217,14 @@ const themePack = useThemePack()
 
 .category-card-badge--hidden {
   border-style: dashed;
+  border-color: var(--border-color-strong);
 }
 
 .category-card-desc {
   min-width: 0;
-  margin: var(--spacing-xs) 0 0;
+  margin: 0;
   color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -231,12 +235,12 @@ const themePack = useThemePack()
 
 .category-card-count {
   min-width: 0;
-  margin: var(--spacing-sm) 0 0;
+  margin: 0;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .category-card-count--unknown {
@@ -260,9 +264,28 @@ const themePack = useThemePack()
   gap: var(--spacing-sm);
 }
 
-.category-card-main .category-card-actions {
+.category-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.75rem;
   margin-top: auto;
-  padding-top: var(--spacing-sm);
+}
+
+.category-card-actions {
+  margin-inline-start: auto;
+  gap: 0.375rem;
+}
+
+/* Only this card's trigger changes; custom-category rows retain their own layout. */
+.category-card-actions :deep(.category-more-trigger) {
+  border-color: transparent;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+}
+.category-card-actions :deep(.category-more-trigger:hover) {
+  border-color: var(--border-color);
 }
 
 .category-action-btn {
@@ -271,7 +294,7 @@ const themePack = useThemePack()
   justify-content: center;
   gap: var(--spacing-xs);
   min-height: 2.75rem;
-  padding: var(--spacing-xs) var(--spacing-xs);
+  padding: var(--spacing-xs) 0.625rem;
   border: 1px solid var(--border-color-strong);
   border-radius: var(--radius-md);
   background: var(--bg-card);
@@ -280,7 +303,7 @@ const themePack = useThemePack()
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   text-align: center;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   cursor: pointer;
 }
 

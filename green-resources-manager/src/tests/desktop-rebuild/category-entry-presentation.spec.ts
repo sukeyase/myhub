@@ -45,10 +45,10 @@ function compileScopedCss(relativePath: string, scopeName: string) {
   }
 }
 
-function cssDeclarations(css: string, selector: string): Record<string, string> {
+function cssDeclarations(css: string, selector: string, rootOnly = false): Record<string, string> {
   const declarations: Record<string, string> = {}
   parseCss(css).walkRules((rule) => {
-    if (!rule.selectors.includes(selector)) return
+    if (!rule.selectors.includes(selector) || (rootOnly && rule.parent?.type !== 'root')) return
     rule.walkDecls((declaration) => {
       declarations[declaration.prop] = declaration.value
     })
@@ -410,7 +410,7 @@ describe('分类入口表现批次', () => {
       '-webkit-line-clamp': '2',
     })
     expect(cardDesc).toMatchObject({
-      'font-size': 'var(--font-size-sm)',
+      'font-size': 'var(--font-size-base)',
       'overflow-wrap': 'anywhere',
       '-webkit-line-clamp': '2',
     })
@@ -462,7 +462,7 @@ describe('分类入口表现批次', () => {
       'max-inline-size': 'none',
       'box-sizing': 'border-box',
       'justify-self': 'stretch',
-      'min-block-size': '10.5rem',
+      'min-block-size': '10rem',
       'align-self': 'stretch',
     })
     expect(systemCard).not.toHaveProperty('height')
@@ -475,13 +475,13 @@ describe('分类入口表现批次', () => {
       'flex-direction': 'column',
     })
     expect(cssDeclarations(card.css, '.category-card-count')).toMatchObject({
-      margin: 'var(--spacing-sm) 0 0',
+      margin: '0',
     })
     expect(cssDeclarations(card.css, '.category-card-count')).not.toHaveProperty('padding-top')
     expect(cssDeclarations(card.css, '.category-card-count')).not.toHaveProperty('border-top')
-    expect(cssDeclarations(card.css, '.category-card-main .category-card-actions')).toMatchObject({
+    expect(cssDeclarations(card.css, '.category-card-footer')).toMatchObject({
       'margin-top': 'auto',
-      'padding-top': 'var(--spacing-sm)',
+      'flex-wrap': 'wrap',
     })
     expect(cssDeclarations(card.css, '.category-action-enter')).toMatchObject({
       background: 'var(--bg-input-hover)',
@@ -507,10 +507,10 @@ describe('分类入口表现批次', () => {
       'overflow-wrap': 'anywhere',
     })
 
-    expect(cssDeclarations(center.css, '.category-system-gallery')).toMatchObject({
-      'grid-template-columns': 'repeat(auto-fill, minmax(min(100%, 10rem), 1fr))',
-      gap: 'var(--spacing-sm)',
-      'grid-auto-rows': 'minmax(10.5rem, max-content)',
+    expect(cssDeclarations(center.css, '.category-system-gallery', true)).toMatchObject({
+      'grid-template-columns': 'repeat(2, minmax(0, 1fr))',
+      gap: 'var(--spacing-md)',
+      'grid-auto-rows': 'max-content',
       'align-items': 'stretch',
       'justify-items': 'stretch',
     })

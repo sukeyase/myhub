@@ -28,6 +28,8 @@
 | 批次 | 结果/证据 | 解释 |
 | --- | --- | --- |
 | 标签行tuple物化 | 既有tag-batch-resolver五列SELECT使用raw().all()与位置解构；1生产文件+4测试适配/覆盖，保留分组/排序/重复/请求顺序/回退/公开形状及SQL计数18；13等价文件229通过，诊断/性能选择13通过/4跳过，内存152.2MB≤200MB；Node语法/TypeScript退出0 | 仅tag阶段交错探针支持小变更；端到端6468.6→10623.5ms均超6000ms且未改阶段也明显变慢，不宣称整体提速、因果退化或预算恢复；tuple后未重跑全量 |
+| 当前Linux tar.gz启动候选 | main-WP_HRkEl.js候选提取后真实Electron原生启动退出0；app/db/window/page就绪、preloadPresent=true，未见main-error/page-load-failed/renderer-gone；SQLite ABI121核对通过；使用全新隔离根 | 启动链验证，不是包内重启持久化/托盘/完整视觉业务；dbus缺失、截图快捷键冲突仍在；非零警告；AppImage未重建、Windows未验、未正式发布 |
+| 分类卡比例与文字层次 | 实际gallery宽度>32rem为2列、以下1列，自然高度；16px标题/14px正文与操作、44px点击区，安静边框及去除内层重复详情框；10文件189项，抽屉重复标题修正后71项、TypeScript/构建通过；最终main-WP_HRkEl.js A主题1178约270×171、800约375×171横卡，窄抽屉仅一个标题 | A/B/D宽屏基础目视、A窄屏已验，非全矩阵；交互沿既有状态/动作；本阶段未重跑全量，Windows/安装器未验；同源tar.gz已独立验证提取后原生启动，非完整业务验收 |
 | 单图默认文案清理 | 仅随包singleImagePage.json默认名“单图喵”→“单图”，描述改为中性表达；既有fallback/分类种子已一致；2份默认夹具更新、新增实际PageConfigLoader启动/重载回归；6文件79项、TypeScript/构建通过；Linux全新隔离库启动及正常重启，侧栏/页头/文件夹根/类型范围均显示“单图” | 自定义旧名导入测试保持，未迁移用户数据或改ID/图像；旧全量不覆盖本轮；Windows、完整主题与安装包未验 |
 | 侧栏收起入口可见性 | 既有按钮未删除；顶部44px按钮改24px currentColor线性SVG与动态提示，分类边缘改36px常驻边框/底色及20px箭头，复用原状态/handler/focus；4spec串行157/157、TypeScript/构建通过；最终main-e8cFisZP.js原生1178×814与800×814均验证全局关闭后顶部可恢复、资源标题收起后rail恢复 | 初轮并发1项路由5秒超时，串行未复现；不代表完整主题/Windows/安装包/全量通过；与分类焦点修正同批，基线22c8cdb；发布以远端为准 |
 | 分类生命周期与确认焦点 | Linux A主题1178px隔离库原生创建2个QA分类、改名、排序、QA1成员加入与中心/首页/分类资源计数、正常退出重启均通过；双击保存无重复；取消脏草稿后重复Escape曾因焦点落body失效，FunConfirmDialog共享恢复所有权最小修正及2项测试已完成，9文件92项、TypeScript/构建通过 | 修正后原生已验：取消确认焦点回名称输入，第二次Escape重开确认，确认内Escape保留并聚焦草稿，第三次Escape重开；确认放弃后焦点回新建按钮，Return打开空表单，干净Escape直接关闭；未验删除、嵌套移动、完整分类/多主题矩阵或Windows；未重跑全量 |
@@ -123,6 +125,28 @@
 6个聚焦文件79项通过，TypeScript退出0、Vite构建退出0（既有Sass弃用警告保留）。Linux Electron29.4.6实际生产dist、桌面创建的全新专属隔离库，启动与正常退出重启后侧栏、页头、文件夹根及类型范围均显示“单图”，描述中性，选中页恢复；QA应用已正常退出，未接触个人SaveData。初次短smoke因执行器与桌面/tmp不同而提前退出，改用桌面自有临时根并保持运行后完成复验；无关Ctrl+F12注册警告仍记录。
 
 证据为`default-copy/report.txt`与同目录两张未修改截图。未重跑完整套件，10,053/131/1仍为更早62ca源码；未验Windows、完整主题矩阵或安装包。
+
+## 分类卡比例、文字和边框细化
+
+默认文案6路径阶段已于14:39 UTC发布并核对 `2a8999aad0885e9cfaac1aea8b26416caea0ebcd`，树 `49ae0c28ca5cedf1ab871dc8ded9a735fa884cf0`。本轮基于其调整3个Vue文件与2个测试，未改分类记录/ID、路由、写入、动作映射、树、主题资产或状态所有者。
+
+旧gallery允许10rem列，在详情栏旁约550px区域挤出3列而使文字/徽章换行，卡片偏细长。现按实际gallery内容宽度作命名容器查询：大于32rem为等宽2列、以下1列；10rem最小高度、自然内容高度，不强制固定比例。标题16px、描述/操作14px、元信息12px，内边距16px、组间距10px，保留44px操作点击区和完整标签；边框更低强调，只移除详情内层边框/阴影，保留外层工作区。窄抽屉由已有chrome提供标题，仅隐藏重复内标题，宽屏标题保留。
+
+10文件189项通过；旧几何断言曾中途失败后按新基础/容器规则精确更新，后续分类抽屉标题修正再跑71项通过，范围不累加。TypeScript/构建通过。证据为`category-card-proportions-20261014/design-report.md`、`tests.log`、`overlay-polish-tests.log`、`tsc.log`、`build.log`、`changed-files.json`，旧断言失败保存在`superseded-old-geometry-assertion.log`。
+
+最终原生main-WP_HRkEl.js：fresh-default QA运行目录672个dist文件与构建逐字节一致；1178px约270×171横卡，800px导航自动隐藏时约375×171，标题/描述/计数/进入资源/更多无溢出，窄屏空白与选中详情均只有一个“分类详情”，宽屏保留标题。同设计先前density QA库已验仅选择、进入3条QA资源、更多菜单/Escape、详情关闭/重开及侧栏收起/恢复；A/B/D宽屏基础目视通过，只有A验窄屏，不是完整矩阵。
+
+最终截图为`category-proportions-final-wide-1178.png`、`category-proportions-final-narrow-800.png`、`category-proportions-final-detail-800.png`。fresh-default库显示中性“单图”，旧density库自定义“单图喵”未迁移。初次条纹经不改启动flags的正常退出/重启恢复，不声明永久图形修复。QA应用已正常退出；同源tar.gz候选已独立完成提取后原生启动与自动正常退出，范围仅启动链；不能扩展为完整打包业务、AppImage或Windows安装器通过。本轮无完整套件重跑，10,053/131/1仍为更早62ca源码。
+
+## 当前Linux tar.gz候选：提取后启动验证
+
+最终`藏宝箱 0.7.5.tar.gz`约195MB，SHA-256 `0a00f2ccb57b45b306b600b5d5cbd98d0d5f78b01d5a2b9201946333918cdabd`，包含main-WP_HRkEl.js。基于2a8999a加分类卡后续修改，由final-source-manifest.json标识，不冒充干净提交构建。16:03 UTC核对2,756份活跃源码文件匹配；之后状态文档变化不自动进入包，也不保证未来提交逐字节相同。早期main-CP7rwrAg.js产物仅诊断，已被替代。
+
+16:07 UTC最终tar.gz提取包在云端真实桌面使用全新专属绝对临时数据根启动：退出0，app-ready、数据库迁移0→8、window-created、page-loaded/preloadPresent=true，无main-error/page-load-failed/renderer-gone，自动正常退出后无残留窗口；未用个人SaveData/Backups。保留缺失system dbus与截图快捷键冲突，日志因此有renderer-console-error，不是零警告。
+
+构建使用既有Electron29.4.6及已验证SQLite ABI121，shared依赖哈希未变；包内SQLite SELECT1成功，bootstrap/shared pet layout/renderer资产存在。未下载/安装或重编译依赖、未改安全开关。此结论仅为提取包原生启动：包内重启持久化、托盘/图标交互和完整视觉/业务仍未验，AppImage未重建且FUSE/wrapper验收仍开放，Windows未验，非正式发布。
+
+独立报告位于本工作区`../../package-current-20261014/evidence/report.md`；同目录保留final-source-manifest.json、final-artifacts.sha256、final-source-comparison.json、native-smoke.log、native-smoke-exit.txt、native-smoke-result.json及原生隔离根记录。构建报告较早的“无GUI操作”仅指构建步骤，后续原生启动结果以上述16:07节为准。
 
 ## 既有开发基线能力（勿重复开发）
 

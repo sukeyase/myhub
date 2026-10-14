@@ -1158,14 +1158,22 @@ export default defineComponent({
   padding-block-start: var(--spacing-md);
   border-block-start: 1px solid var(--border-color);
 }
-/* 同级系统分类按实际内容宽度换列；卡片允许按文字与动作自然增高。 */
+/* 按中央内容区宽度而非窗口宽度换列，避免详情栏把入口卡挤成长条。 */
+.category-section--system {
+  container: category-gallery / inline-size;
+}
 .category-system-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
-  gap: var(--spacing-sm);
-  grid-auto-rows: minmax(10.5rem, max-content);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-md);
+  grid-auto-rows: max-content;
   align-items: stretch;
   justify-items: stretch;
+}
+@container category-gallery (max-width: 32rem) {
+  .category-system-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 /* 自定义分类纵向行：单列堆叠（收藏馆目标，非九宫格按钮墙）。 */
 .category-row-list {

@@ -180,10 +180,11 @@ const emit = defineEmits<{
   min-width: 0;
   min-height: 0;
   height: 100%;
-  border-color: var(--workspace-glass-border, var(--border-color));
-  background: color-mix(in srgb, var(--bg-card) 72%, transparent);
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(0.75rem) saturate(110%);
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .category-center-workspace__context :deep(.resource-context-panel__header) {
@@ -199,5 +200,9 @@ const emit = defineEmits<{
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+/* Overlay chrome already supplies the accessible drawer title. */
+.category-center-workspace__shell :deep(.adaptive-workspace-shell__panel--overlay .resource-context-panel__header) {
+  display: none;
 }
 </style>
