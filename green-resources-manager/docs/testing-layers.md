@@ -35,7 +35,7 @@ to the application directory unless stated otherwise.
 | Specs / location | Cause established from source | Layer and remediation |
 | --- | --- | --- |
 | `current-ui-{aggregate-card-geometry,paint-capture,profile-geometry}-contract` | Top-level reads of `../deepseek-tasks/tools/current-ui-geometry-inspect-20261004.cjs`; snapshot contains zero deepseek-tasks files | Historical. Recover/version the specific tool if this acceptance proof is still valuable; do not fabricate evidence or delete current application geometry assertions |
-| `round23-{owned-visual-lanes,visual-current-controlled-loader,visual-runtime-evidence}` | Requires sibling deepseek-tasks result modules absent from snapshot | Historical; same recovery requirement |
+| `round23-{owned-visual-lanes,visual-historical-compile,visual-runtime-evidence}` | Requires sibling deepseek-tasks result modules absent from snapshot | Historical; same recovery requirement |
 | `desktop-rebuild/database-restore-{target-inspection,preparation,request-file,journal-store}` | Production explicitly rejects process.platform other than win32; operational expectations cannot pass on Linux | Windows-native. Keep guard, execute operational tests on Windows, retain portable rejection and pure codec/state tests |
 | `round5b-fix6-video-url` / `round5b-fix6-video-url-windows` | Native pathToFileURL requires host-native page fixtures; literal C:\\app output is Windows-specific | Portable file now covers host-native URL construction, exact navigation and openVideoWindow. Four original Windows-literal cases remain in the Windows-native file. No video production behavior changed; Windows cases NOT RUN on Linux |
 | `project-file-cleanup-build-contract` recovery assertion | Checks copies under `../deepseek-tasks/archive/project-file-optimization-20261002/retired-runtime/...`, which are not in snapshot | Historical assertion inside mixed file; currently retained in portable/artifacts. Separate only this archive assertion in a future small test refactor |
@@ -83,3 +83,21 @@ full portable selection; run native Windows and live Electron checks on Windows.
 Do not bulk-exclude all old round-number specs, all failing files, or all security
 tests. Slow wall-clock performance thresholds should be reported/retested on a
 controlled performance lane, not silently increased to obtain a pass.
+
+## Current controlled-loader separation (2026-10-14)
+
+The historical selection still contains six specs.
+`round23-visual-current-controlled-loader.spec.ts` now runs in the portable
+selection: its canonical identity, seam, injection, ownership and no-side-effect
+contracts use the current `scripts/round23-resource-accept.cjs` implementation.
+The helper loads the missing historical visual module only when `runCompileOnly`
+is called. Its unchanged 15-check expectation is preserved separately in
+`round23-visual-historical-compile.spec.ts`, replacing the current-loader spec
+in the explicit historical selection. Missing historical source still fails that
+check; there is no fallback or recreated evidence. The current entry-expression
+compilation assertion remains in the current-loader spec.
+
+The task-owned junction test retains its original assertions. On non-Windows,
+Node creates a directory symlink for that fixture, so passing it establishes
+symlink-root rejection only. Native Windows junction rejection remains NOT RUN
+until executed on Windows.

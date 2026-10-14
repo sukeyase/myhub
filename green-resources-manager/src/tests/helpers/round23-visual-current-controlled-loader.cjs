@@ -7,7 +7,6 @@ const path = require('node:path')
 
 const CURRENT_CANONICAL_PATH = path.resolve(__dirname, '../../../scripts/round23-resource-accept.cjs')
 const VISUAL_CONTRACT_PATH = path.resolve(__dirname, '../../../../deepseek-tasks/results/23-visual-runtime-evidence.cjs')
-const visualContracts = require(VISUAL_CONTRACT_PATH)
 
 const RECORDER_OPTIONS_SEAM = 'const recorder = createRecorder(outputDir, { runId })'
 const FORMAL_FAILURE_SEAM = [
@@ -329,6 +328,8 @@ function loadCurrentCanonicalRunner() {
 }
 
 function runCompileOnly() {
+  // This historical contract remains a hard prerequisite only for its own lane.
+  const visualContracts = require(VISUAL_CONTRACT_PATH)
   const canonical = loadCurrentCanonicalModule()
   const specs = visualContracts.PAGE_SPECS
   const viewportWidths = visualContracts.VIEWPORTS

@@ -93,7 +93,7 @@ function requiredDialogNode(selector: string): HTMLElement {
   return node
 }
 
-function mountDialog(visible = true): DialogHarness {
+function mountDialog(visible = true, realForm = false): DialogHarness {
   const applicationContent = document.createElement('div')
   applicationContent.className = 'application-content resource-edit-dialog-test-host'
   document.body.append(applicationContent)
@@ -115,7 +115,7 @@ function mountDialog(visible = true): DialogHarness {
       mocks: { $t: (key: string) => key },
       stubs: {
         AppIcon: true,
-        ResourceMetadataForm: { template: '<div data-testid="resource-metadata-form-stub" />' },
+        ResourceMetadataForm: realForm ? false : { template: '<div data-testid="resource-metadata-form-stub" />' },
         TagSelectionPanel: { template: '<aside data-testid="tag-selection-panel-stub" />' },
       },
     },
@@ -192,6 +192,21 @@ afterEach(() => {
 })
 
 describe('ResourcesEditDialog 上层浮层与受控取消契约', () => {
+  it('real engine dropdown consumes first Escape; second closes dialog without persistence', async () => {
+    const harness = mountDialog(true, true)
+    await flushPromises()
+    const input = requiredDialogNode('.select-trigger input')
+    input.click()
+    await nextTick()
+    expect(document.body.querySelector('[role="listbox"]')).not.toBeNull()
+    await dispatchEscape(input)
+    expect(document.body.querySelector('[role="listbox"]')).toBeNull()
+    expectNoClose(harness)
+    await dispatchEscape(input)
+    expectCloseCount(harness, 1)
+    expectNoConfirmationOrPersistence(harness)
+  })
+
   it('真实 overlay 脱离 application-content，并保留 modal 与 Tag 面板兄弟关系', () => {
     const harness = mountDialog()
     const overlay = rememberVisibleOverlay()

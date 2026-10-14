@@ -1,3 +1,4 @@
+import * as interfaceCues from '../../utils/interfaceCues'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createApp, defineComponent, h, ref } from 'vue'
@@ -82,16 +83,13 @@ type MountedScreenshotHost = {
   mounted: boolean
 }
 
-type AudioFixture = {
-  construct: ReturnType<typeof vi.fn>
+type CueFixture = {
   play: ReturnType<typeof vi.fn>
-  instances: Array<{ source: string; volume: number }>
 }
 
 let electronApi: OwnedElectronApi | null = null
-let audioFixture: AudioFixture | null = null
+let cueFixture: CueFixture | null = null
 let previousElectronApiDescriptor: PropertyDescriptor | undefined
-let previousAudioDescriptor: PropertyDescriptor | undefined
 
 const mountedHosts: MountedScreenshotHost[] = []
 const ownedScreenshotTasks: Promise<void>[] = []
@@ -102,9 +100,9 @@ function getElectronApi(): OwnedElectronApi {
   return electronApi
 }
 
-function getAudioFixture(): AudioFixture {
-  if (!audioFixture) throw new Error('The owned fake Audio fixture is not installed')
-  return audioFixture
+function getCueFixture(): CueFixture {
+  if (!cueFixture) throw new Error('The owned cue observer is not installed')
+  return cueFixture
 }
 
 function restoreOwnedProperty(
@@ -223,29 +221,9 @@ function unmountScreenshotHost(owner: MountedScreenshotHost): void {
   expect(root.isConnected, 'unmounting the public Vue host must detach its rendered root').toBe(false)
 }
 
-function installOwnedAudio(): void {
-  const construct = vi.fn()
-  const play = vi.fn(async () => undefined)
-  const instances: Array<{ source: string; volume: number }> = []
-
-  class OwnedAudio {
-    volume = 0
-
-    constructor(readonly source: string) {
-      construct(source)
-      instances.push(this)
-    }
-
-    play = play
-  }
-
-  Object.defineProperty(globalThis, 'Audio', {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value: OwnedAudio,
-  })
-  audioFixture = { construct, play, instances }
+function installOwnedCueObserver(): void {
+  const play = vi.spyOn(interfaceCues, 'playInterfaceCue').mockImplementation(() => {})
+  cueFixture = { play }
 }
 
 beforeAll(async () => {
@@ -282,13 +260,10 @@ beforeAll(async () => {
 
 beforeEach(() => {
   previousElectronApiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
-  previousAudioDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Audio')
   if (previousElectronApiDescriptor && !previousElectronApiDescriptor.configurable) {
     throw new Error('The existing electronAPI property cannot be safely replaced by an owned fixture')
   }
-  if (previousAudioDescriptor && !previousAudioDescriptor.configurable) {
-    throw new Error('The existing Audio property cannot be safely replaced by an owned fixture')
-  }
+
 
   electronApi = createOwnedElectronApi()
   Object.defineProperty(window, 'electronAPI', {
@@ -297,7 +272,7 @@ beforeEach(() => {
     writable: true,
     value: electronApi,
   })
-  installOwnedAudio()
+  installOwnedCueObserver()
 
   vi.spyOn(saveManager, 'loadSettings').mockResolvedValue(createSettings())
   vi.spyOn(notify, 'toast').mockImplementation(() => null)
@@ -341,14 +316,12 @@ afterEach(async () => {
 
   if (vi.isFakeTimers()) cleanup(() => vi.clearAllTimers())
   cleanup(() => restoreOwnedProperty(window, 'electronAPI', previousElectronApiDescriptor))
-  cleanup(() => restoreOwnedProperty(globalThis, 'Audio', previousAudioDescriptor))
   cleanup(() => vi.restoreAllMocks())
   if (vi.isFakeTimers()) cleanup(() => vi.useRealTimers())
 
   electronApi = null
-  audioFixture = null
+  cueFixture = null
   previousElectronApiDescriptor = undefined
-  previousAudioDescriptor = undefined
 
   if (cleanupFailures.length > 0) {
     const messages = cleanupFailures.map(error => error instanceof Error ? error.message : String(error))
@@ -396,10 +369,8 @@ describe('game screenshot lifecycle after Vue owner unmount', () => {
       gameId: GAME_ID,
       filepath: SCREENSHOT_FILEPATH,
     })
-    expect(getAudioFixture().construct).toHaveBeenCalledWith('./camera.mp3')
-    expect(getAudioFixture().instances).toHaveLength(1)
-    expect(getAudioFixture().instances[0]?.volume).toBe(1)
-    expect(getAudioFixture().play).toHaveBeenCalledTimes(1)
+    expect(getCueFixture().play).toHaveBeenCalledWith('screenshot')
+    expect(getCueFixture().play).toHaveBeenCalledTimes(1)
     expect(notify.toast).toHaveBeenCalledTimes(1)
     expect(notify.toast).toHaveBeenCalledWith(
       'success',
@@ -433,7 +404,7 @@ describe('game screenshot lifecycle after Vue owner unmount', () => {
     expect(api.ensureDirectory).not.toHaveBeenCalled()
     expect(api.takeScreenshot).not.toHaveBeenCalled()
     expect(onScreenshotSuccess).not.toHaveBeenCalled()
-    expect(getAudioFixture().play).not.toHaveBeenCalled()
+    expect(getCueFixture().play).not.toHaveBeenCalled()
     expect(notify.toast).not.toHaveBeenCalled()
     expect(notify.native).not.toHaveBeenCalled()
     expect(api.openFolder).not.toHaveBeenCalled()
@@ -457,7 +428,7 @@ describe('game screenshot lifecycle after Vue owner unmount', () => {
 
     expect(api.takeScreenshot).toHaveBeenCalledTimes(1)
     expect(onScreenshotSuccess).not.toHaveBeenCalled()
-    expect(getAudioFixture().play).not.toHaveBeenCalled()
+    expect(getCueFixture().play).not.toHaveBeenCalled()
     expect(notify.toast).not.toHaveBeenCalled()
     expect(notify.native).not.toHaveBeenCalled()
     expect(api.openFolder).not.toHaveBeenCalled()
@@ -508,7 +479,7 @@ describe('game screenshot lifecycle after Vue owner unmount', () => {
     expect(notify.toast).not.toHaveBeenCalled()
     expect(notify.native).not.toHaveBeenCalled()
     expect(onScreenshotSuccess).not.toHaveBeenCalled()
-    expect(getAudioFixture().play).not.toHaveBeenCalled()
+    expect(getCueFixture().play).not.toHaveBeenCalled()
     expect(api.openFolder).not.toHaveBeenCalled()
   })
 })

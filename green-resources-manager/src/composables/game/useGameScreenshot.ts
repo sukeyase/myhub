@@ -1,3 +1,4 @@
+import { playInterfaceCue } from '../../utils/interfaceCues'
 import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue'
 import saveManager from '../../utils/SaveManager.ts'
 import notify from '../../utils/NotificationService.ts'
@@ -131,15 +132,7 @@ export function useGameScreenshot(
    * 播放截图音效
    */
   function playScreenshotSound() {
-    try {
-      const audio = new Audio('./camera.mp3')
-      audio.volume = 1
-      audio.play().catch(error => {
-        console.warn('播放截图音效失败:', error)
-      })
-    } catch (error) {
-      console.warn('创建音频对象失败:', error)
-    }
+    playInterfaceCue('screenshot')
   }
 
   /**

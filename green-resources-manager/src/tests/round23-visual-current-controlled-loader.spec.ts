@@ -311,6 +311,7 @@ it.each([
   })
 })
 
+// Node creates a directory symlink on non-Windows; only Windows runs prove junction rejection.
 it('rejects a task-owned Windows junction root before any mock call or output', async () => {
   const target = fs.mkdtempSync(path.join(realTempRoot, 'round23-visual-current-junction-target-'))
   const junction = path.join(realTempRoot, `round23-visual-current-junction-${randomUUID()}`)
@@ -348,10 +349,9 @@ it('rejects a controlled safety resolver escape after calling only that resolver
   })
 })
 
-it('loads only the current pure entry expression and compile-only contract', () => {
+it('loads only the current pure entry expression', () => {
   const runner = helper.loadCurrentCanonicalRunner()
   const expression = runner.resourceLibraryEntryExpression('target')
   expect(expression).toContain('return matches.length === 1 ? matches[0] : null')
   expect(() => new Function(`return ${expression}`)).not.toThrow()
-  expect(helper.runCompileOnly()).toEqual({ compile: 'PASS', visualCheckIds: 15 })
 })

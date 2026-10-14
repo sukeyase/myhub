@@ -12,7 +12,7 @@
       <template v-else-if="field instanceof FormField_SelectEngine">
         <fun-select-slot :id="key" v-model="localFormData[key]" :placeholder="getFieldPlaceholder(key, field)">
           <fun-option v-for="option in getSelectOptions(key, field)" :key="option.value" :value="option.value" :label="option.label">
-            <div><EngineOptionIcon :icon="option.icon" />&nbsp;<span>{{option.label}}</span></div>
+            <div class="engine-option-row"><EngineOptionIcon :icon="option.icon" /><span>{{option.label}}</span></div>
           </fun-option>
         </fun-select-slot>
         <div class="engine-auto-detect">
@@ -220,6 +220,9 @@ export default {
 </script>
 
 <style scoped>
+.engine-option-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.engine-option-row :deep(img), .engine-option-row :deep(svg) { flex-shrink: 0; }
+.engine-option-row span { overflow-wrap: anywhere; }
 .resource-metadata-form { }
 .form-field-wrapper { margin-bottom: 20px; }
 .form-label { display: block; color: var(--text-primary); font-weight: 600; margin-bottom: 8px; transition: color 0.3s ease; }

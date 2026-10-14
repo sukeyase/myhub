@@ -446,8 +446,8 @@ async function mountAchievement(scope: AchievementScope, options: AchievementOpt
     scope.notifications.push(achievement)
   })
   scope.restoreActions.push(() => notificationSpy.mockRestore())
-  const playSpy = vi.spyOn(window.HTMLMediaElement.prototype, 'play')
-  playSpy.mockResolvedValue(undefined)
+  const cues = await import('../../utils/interfaceCues')
+  const playSpy = vi.spyOn(cues, 'playInterfaceCue').mockImplementation(() => {})
   scope.playCallCount = () => playSpy.mock.calls.length
   scope.restoreActions.push(() => playSpy.mockRestore())
 

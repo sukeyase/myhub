@@ -212,6 +212,7 @@
 
 <script lang="ts">
 import { computed, markRaw } from 'vue'
+import { playInterfaceCue } from './utils/interfaceCues'
 import ApplicationExitGuard from './components/app/ApplicationExitGuard.vue'
 import { getPageExitOwners } from './composables/useApplicationExit'
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
@@ -1026,14 +1027,7 @@ export default {
     },
     // 播放解锁音效
     playUnlockSound() {
-      try {
-        const audio = new Audio('./unlock.mp3')
-        audio.play().catch(error => {
-          console.warn('播放解锁音效失败:', error)
-        })
-      } catch (error) {
-        console.warn('创建音频对象失败:', error)
-      }
+      playInterfaceCue('unlock')
     },
     // 检查是否应该进行文件丢失检测
     shouldCheckFileLoss() {

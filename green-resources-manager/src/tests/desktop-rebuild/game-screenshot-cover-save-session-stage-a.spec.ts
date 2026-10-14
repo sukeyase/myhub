@@ -1,3 +1,4 @@
+import * as interfaceCues from '../../utils/interfaceCues'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, getActivePinia, setActivePinia, type Pinia } from 'pinia'
@@ -226,8 +227,6 @@ interface OwnedFixture {
   root: HTMLDivElement
   previousElectronApi: PropertyDescriptor | undefined
   installedElectronApi: PropertyDescriptor | undefined
-  previousAudio: PropertyDescriptor | undefined
-  installedAudio: PropertyDescriptor | undefined
   previousPinia: Pinia | undefined
   previousLanguage: string
   previousAppLanguage: StorageSnapshot
@@ -246,8 +245,8 @@ interface OwnedFixture {
   windowDiagnostics: string[]
   windowErrorListener?: EventListener
   windowRejectionListener?: EventListener
-  audioSources: string[]
-  audioPlayCount: number
+  cueKinds: string[]
+  cuePlayCount: number
   released: boolean
 }
 
@@ -389,29 +388,12 @@ function restoreOwnedProperty(
   }
 }
 
-function installOwnedAudio(fixture: OwnedFixture): void {
-  const previous = fixture.previousAudio
-  if (previous && previous.configurable === false) {
-    throw new Error('Cannot safely replace the existing Audio descriptor')
-  }
-  class OwnedAudio {
-    volume = 0
-
-    constructor(readonly source: string) {
-      fixture.audioSources.push(source)
-    }
-
-    async play(): Promise<void> {
-      fixture.audioPlayCount += 1
-    }
-  }
-  Object.defineProperty(globalThis, 'Audio', {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value: OwnedAudio,
+function installOwnedCueObserver(fixture: OwnedFixture): void {
+  vi.spyOn(interfaceCues, 'playInterfaceCue').mockImplementation((kind) => {
+    fixture.cueKinds.push(kind)
+    fixture.cuePlayCount += 1
   })
-  fixture.installedAudio = Object.getOwnPropertyDescriptor(globalThis, 'Audio')
+
 }
 
 function ownFixture(): OwnedFixture {
@@ -419,8 +401,6 @@ function ownFixture(): OwnedFixture {
     root: document.createElement('div'),
     previousElectronApi: Object.getOwnPropertyDescriptor(window, 'electronAPI'),
     installedElectronApi: undefined,
-    previousAudio: Object.getOwnPropertyDescriptor(globalThis, 'Audio'),
-    installedAudio: undefined,
     previousPinia: getActivePinia(),
     previousLanguage: getCurrentLanguage(),
     previousAppLanguage: captureStorageSnapshot('app-language'),
@@ -432,8 +412,8 @@ function ownFixture(): OwnedFixture {
     releaseDeferreds: [],
     vueDiagnostics: [],
     windowDiagnostics: [],
-    audioSources: [],
-    audioPlayCount: 0,
+    cueKinds: [],
+    cuePlayCount: 0,
     released: false,
   }
   fixture.root.dataset.testOwner = 'game-screenshot-cover-save-session-stage-a'
@@ -455,7 +435,7 @@ function ownFixture(): OwnedFixture {
     reducedTags: {},
     updatedAt: 'synthetic-game-screenshot-cover-fixture',
   }))
-  installOwnedAudio(fixture)
+  installOwnedCueObserver(fixture)
   return fixture
 }
 
@@ -667,9 +647,7 @@ async function releaseFixture(fixture: OwnedFixture): Promise<void> {
   attemptCleanup('restore fixture-owned electronAPI descriptor', () => {
     restoreOwnedProperty(window, 'electronAPI', fixture.previousElectronApi, fixture.installedElectronApi)
   }, errors)
-  attemptCleanup('restore fixture-owned Audio descriptor', () => {
-    restoreOwnedProperty(globalThis, 'Audio', fixture.previousAudio, fixture.installedAudio)
-  }, errors)
+
   attemptCleanup('restore active Pinia', () => setActivePinia(fixture.previousPinia), errors)
   attemptCleanup('restore recommendation-feedback storage', () => {
     restoreStorageSnapshot('grm-recommendation-feedback', fixture.previousFeedback)
@@ -831,8 +809,8 @@ function assertOneRealScreenshotFlow(workspace: GamePageWorkspace): void {
   expect(workspace.api.onGlobalScreenshotTrigger).toHaveBeenCalledTimes(1)
   expect(workspace.api.takeScreenshot).toHaveBeenCalledTimes(1)
   expect(workspace.api.ensureDirectory).toHaveBeenCalledWith(SCREENSHOT_DIRECTORY)
-  expect(workspace.fixture.audioSources).toEqual(['./camera.mp3'])
-  expect(workspace.fixture.audioPlayCount).toBe(1)
+  expect(workspace.fixture.cueKinds).toEqual(['screenshot'])
+  expect(workspace.fixture.cuePlayCount).toBe(1)
 }
 
 beforeAll(async () => {

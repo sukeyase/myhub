@@ -5,7 +5,7 @@ const historical = [
   'src/tests/current-ui-paint-capture-contract.spec.ts',
   'src/tests/current-ui-profile-geometry-contract.spec.ts',
   'src/tests/round23-owned-visual-lanes.spec.ts',
-  'src/tests/round23-visual-current-controlled-loader.spec.ts',
+  'src/tests/round23-visual-historical-compile.spec.ts',
   'src/tests/round23-visual-runtime-evidence.spec.ts',
 ]
 const windowsNative = [

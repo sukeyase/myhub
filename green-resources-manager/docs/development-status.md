@@ -2,7 +2,21 @@
 
 核对日期：2026-10-14。范围：当前 `green-resources-manager` 源码工作副本及历史需求、实施收据。本文是当前模块盘点，不是发行验收证明；维护者交叉核对源码、接口登记、执行日志与主任务原生观察，未额外重跑测试。
 
-## 最新状态快照（2026-10-14 20:58 UTC）
+## 最新状态快照（2026-10-14 21:24 UTC）
+
+- 最近已发布开发提交`2c561b72e5faad1cd45c0cfe0c017c16a9eb1162`，树`3ccc4ddef9551a32fe132e28bf0fe6bf04b44d00`。本轮清单`../../../evidence/interface-cues-select-next/owned-paths.json`为29条已有归属路径，加3份状态文档共32条（含4项删除）；尚未发布或正式发行
+- 共享select改为44px主题化控件，保留键盘、ARIA、Escape及真实值语义，聚焦普通117项与shuffle117项通过。原创源码生成界面提示音并退役3个旧MP3，聚焦42项通过；中性引擎fallback后旧default.png源/包payload退役，聚焦11项通过。各批不是全量成绩，不相加
+- current controlled loader已恢复28项及31项回归；历史6项仍受缺失材料阻断（5项收集失败、1项缺失历史compile），未伪造历史源码或把历史缺口改为通过。本轮portable聚合于21:23结束，退出0、JSON success=true：713个文件全部通过，10,690测试（10,664通过/0失败/26跳过），850.34秒；前后源码清单完全一致。713为实际文件数，JSON numSuites=2600包含describe层级，不作文件数使用。上一portable冷态navigation失败现已在本次聚合通过，不再仅有定向证据；旧10,612/1/26保留为历史
+- **绿色结论仅限所选portable层，不是无排除完整套件或正式发行通过**。6个历史组及5个整文件Windows组明确NOT RUN，混合Windows相关26项跳过仍保留（含此前1项）；Windows真实原生NOT RUN。历史缺失证据、恢复执行、完整平台/状态矩阵与性能稳定性不能由此关闭
+- 全局TypeScript退出0，新鲜Vite构建退出0（13.61秒，`main-DPAVvFAn.js`）。六个运行时目录新鲜同步，2,760份文件匹配；当前public/dist中4个退役文件均不存在，旧运行时移到应用之外。这不同于上一批overlay，亦不代替包内GUI验收
+- Linux D主题实际Add Game下拉已验证44px圆角触发器、主题焦点/弹层、16px图形；键盘定位Source Engine后Enter提交并关闭菜单，第一次Escape只关菜单且保留对话框/值，第二次Escape关未保存对话框，空Game列表保持。A/B/D真实菜单均已确认（截图01/05/06）。实际800×814最小窗截图07发现既有弹窗边缘裁切：表单左侧越出窗口，右侧标签区被切；窄窗验收仍开放，后续单独modal修正待做，不能写成响应式通过。未运行exe或保存QA资源
+- 原创提示音已有源码/包及自动测试证据，但尚未建立听觉试听结论；下拉GUI验证不等于真实截图/成就流程的端到端声音捕获证据。A/B/D素材身份、具名引擎标记及用户静音语义保持；来源/许可未核实的其他素材不因此获得认证
+- 新Linux tar.gz与AppImage构建均退出0，实际ASAR及提取后外层完整清单确认`default.png`、`unlock.mp3`、`camera.mp3`、`achievement.mp3`均不存在，配置备份未打入；关键bootstrap/preload/renderer/config/path源码匹配冻结版本，两包app.asar和Electron可执行文件哈希一致
+- 两包提取运行时Electron29.4.6/ABI121与内存SQLite SELECT1均退出0；构建采用私有复制依赖，无安装/重建/下载或发布。ABI探针之外，主任务已通过真实GUI完成新tar与提取AppRun原生smoke：均退出0，app/db/window/page/preload=true标记齐全、current ASAR URL正确，无fatal标记或残留应用窗口；受限文件核对确认两份隔离根各有11个配置及430080字节SaveData/database.db。Ctrl+F12注册false警告仍在，硬编码“占用”提示不证明其他应用持有快捷键；AppImage FUSE挂载未验，Windows NOT RUN，optional disguise缺失及Ruffle Windows-only边界保留
+
+证据：`../../../evidence/interface-cues-select-next/native/native-report.md`、同批owned-paths清单；新包报告位于工作区`../../../package-interface-cues-20261014/evidence/report.md`及其清单/日志。聚合已按上述713文件/10,664通过/0失败/26跳过完成且源码清单一致；两包提取后原生smoke已通过，文件证据另见`../../../package-interface-cues-20261014/evidence/native-data-root-probe.txt`；A/B/D菜单已验，800px弹窗裁切为未闭合缺口。恢复执行与私有自动更新继续禁用，技能上传暂停；不以Linux有界测试宣称正式发行或主分支合并。本次32条发布快照包括29条归属路径（含4项删除）及3份状态文档；接下来的800px modal裁切修正不纳入该快照，不继承本批构建/聚合/包证据。本次只更新3份状态文档，无其他路径编辑、测试/构建或上传。
+
+## 历史portable与引擎快照（2026-10-14 20:58 UTC）
 
 - 最近已发布开发分支提交为`fa1913bc3746b73d957e72393fbf320c6e8ab217`，树`73bb27df90a5d32df9f5a8f09d70ba1f9dbaad7f`。本轮21条路径快照见`../../../evidence/portable-next-batch/snapshot-manifest.json`，涵盖路径/IO边界、portable夹具、测试专用harness修正及中性引擎fallback；加上1条navigation测试准备修正与3份状态文档，本次冻结发布范围共25条路径；仍未宣称新提交生效，不是正式发行或主分支合并
 - 完整portable聚合实际结束：708文件（707通过/1失败），10,639测试（10,612通过/1失败/26跳过），876.79秒；证据`../../../evidence/portable-next-batch/portable.json`。唯一失败为`round23-app-shell-navigation-componentization`的“十类资源路由仍可达，且资源视图与资源库保持不同路由”遇到原5秒超时，现象与冷态导入成本一致，现已仅在该测试文件修正fixture/setup，原46个完整测试名称与全部断言保留，普通46/46及shuffle种子20261015的46/46均通过，0失败/跳过；这是该失败的定向闭环。修正后尚未运行新聚合，**最后实际portable仍为10,612通过/1失败/26跳过**，不能从局部通过推算聚合全绿
@@ -90,7 +104,7 @@
 - 100k未改阈值串行复测6064.955ms失败、5973.300ms通过、5954.000ms通过；后两次余量仅0.45%/0.77%，预算仍未稳定闭合。不宣称提速、已证实原因或全机空闲
 - Windows仍离线/未验；恢复仍禁用（合法请求bootstrap退出78）。旧版提取AppRun启动已通过，FUSE挂载与本批新包未验。五项技能仅本项目本地安装；技能上传在95/187取消，未创建技能tree/ref
 
-详细证据与范围见[发布状态最新快照](release-status.md#最新状态快照2026-10-14-2058-utc)及[设计清单](design-quality-checklist-20261015.md)。下方保留历史阶段记录，“本轮/当前”均须结合该阶段版本阅读，不覆盖以上最新状态。
+详细证据与范围见[发布状态最新快照](release-status.md#最新状态快照2026-10-14-2124-utc)及[设计清单](design-quality-checklist-20261015.md)。下方保留历史阶段记录，“本轮/当前”均须结合该阶段版本阅读，不覆盖以上最新状态。
 
 ## 1. 结论与证据优先级
 

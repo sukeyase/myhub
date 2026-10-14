@@ -365,8 +365,8 @@ async function prepareScope(scope: LifecycleScope, options: ScopeOptions): Promi
   })
   scope.spyRestorers.push(() => notificationSpy.mockRestore())
 
-  const playSpy = vi.spyOn(window.HTMLMediaElement.prototype, 'play')
-  playSpy.mockResolvedValue(undefined)
+  const cues = await import('../../utils/interfaceCues')
+  const playSpy = vi.spyOn(cues, 'playInterfaceCue').mockImplementation(() => {})
   scope.playCallCount = () => playSpy.mock.calls.length
   scope.spyRestorers.push(() => playSpy.mockRestore())
 

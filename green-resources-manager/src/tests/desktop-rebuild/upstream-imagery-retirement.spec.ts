@@ -67,8 +67,8 @@ describe('confirmed original-author image retirement', () => {
       expect(resource.coverPath).toBe('file:///user-chosen.png')
     }
   })
-  it('preserves Tianai, engine icons, and audio assets outside confirmed retirement', () => {
-    for (const path of ['imgs/pets/tianai-xing/spritesheet.webp', 'icon/engine/unity.png', 'unlock.mp3', 'camera.mp3', 'achievement.mp3']) {
+  it('preserves Tianai and engine icons outside confirmed retirement', () => {
+    for (const path of ['imgs/pets/tianai-xing/spritesheet.webp', 'icon/engine/unity.png']) {
       expect(existsSync(resolve(root, 'public', path)), path).toBe(true)
     }
     const pet = readFileSync(resolve(root, 'src/components/pet/PetView.vue'), 'utf8')

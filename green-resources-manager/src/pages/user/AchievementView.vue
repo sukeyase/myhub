@@ -44,7 +44,7 @@ import { unlockAchievement as _unlockAchievement, setAchievementDefinitionMap } 
 import saveManager from '../../utils/SaveManager.ts'
 import  notify  from '../../utils/NotificationService.ts'
 
-const ACHIEVEMENT_SOUND_PATH = '/achievement.mp3'
+import { playInterfaceCue } from '../../utils/interfaceCues'
 
 type AchievementExitResult = { ok: true } | { ok: false; code: string }
 type AchievementInitializationOutcome = 'pending' | 'saved' | 'save-failed' | 'initialization-failed' | 'cancelled'
@@ -412,15 +412,7 @@ const achievementDefinitionMap = new Map(
 setAchievementDefinitionMap(achievementDefinitionMap)
 
 function playAchievementSoundEffect() {
-  try {
-    const audio = new Audio(ACHIEVEMENT_SOUND_PATH)
-    audio.volume = 1
-    audio.play().catch(error => {
-      console.warn('播放成就音效失败:', error)
-    })
-  } catch (error) {
-    console.warn('创建音频对象失败:', error)
-  }
+  playInterfaceCue('achievement')
 }
 
 
