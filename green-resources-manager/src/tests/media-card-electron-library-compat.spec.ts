@@ -250,6 +250,71 @@ afterEach(() => {
 })
 
 describe('Electron MediaCard 聚合只读兼容', () => {
+  it.each([30, 60, 100, 150])('摘要底栏随短标题收紧，scale=%i 保留长标题全文与现有双行规则', scale => {
+    const short = mountCard({
+      item: makeItem({ name: 'QA 1' }), type: 'image', scale,
+      resourceLibraryPresentation: true, resourceLibrarySummaryOnly: true,
+    })
+    const longTitle = '用于确认标题仍然能够换行并且完整名称可以查看的很长中文资源标题'
+    const long = mountCard({
+      item: makeItem({ name: longTitle }), type: 'image', scale,
+      resourceLibraryPresentation: true, resourceLibrarySummaryOnly: true,
+    })
+    expect(short.get('.media-title').text()).toBe('QA 1')
+    expect(long.get('.media-title > span').text()).toBe(longTitle)
+    expect(long.get('.media-title > span').attributes('title')).toBe(longTitle)
+    expect(short.attributes('style')).toContain(`--card-scale: ${scale / 100}`)
+    expect(short.get('.media-info').findAll(':scope > *')).toHaveLength(1)
+    expect(short.get('.media-image img').attributes('src')).toBe('file:///owned-fixture-cover.png')
+  })
+
+  it.each([15, 30, 150])('完整卡 scale=%i 保留类型元数据、不可用提示与可操作按钮', scale => {
+    const wrapper = mountCard({
+      item: makeItem({ fileExists: false, name: '带类型信息的中文资源标题', isFavorite: true }),
+      type: 'video', scale, resourceLibraryPresentation: true, resourceLibrarySummaryOnly: false,
+      resourceLibraryMeta: 'MKV · 1920 × 1080',
+    })
+    expect(wrapper.get('.resource-library-meta-value').text()).toBe('MKV · 1920 × 1080')
+    expect(wrapper.get('.resource-library-type').text()).not.toBe('')
+    expect(wrapper.find('.resource-library-availability').exists()).toBe(true)
+    expect(wrapper.find('.file-error-icon').exists()).toBe(true)
+    expect(wrapper.find('.favorite-indicator').exists()).toBe(true)
+    expect(wrapper.find('.resource-library-action').exists()).toBe(true)
+    expect(wrapper.attributes('aria-label')).toBe('带类型信息的中文资源标题')
+    expect(wrapper.attributes('style')).toContain(`--card-scale: ${scale / 100}`)
+    expect(wrapper.find('.media-title').exists()).toBe(scale >= 30)
+    expect(wrapper.find('.media-badge').exists()).toBe(scale >= 30)
+  })
+
+  it('最小15%摘要卡沿用封面优先模式，空底栏可收起但可访问名称保留', () => {
+    const wrapper = mountCard({
+      item: makeItem({ name: '最小缩放下仍可识别的完整标题' }), type: 'image', scale: 15,
+      resourceLibraryPresentation: true, resourceLibrarySummaryOnly: true,
+    })
+    expect(wrapper.find('.media-title').exists()).toBe(false)
+    expect(wrapper.get('.media-info').element.children).toHaveLength(0)
+    expect(wrapper.attributes('aria-label')).toBe('最小缩放下仍可识别的完整标题')
+    const rules = compileMediaCardRules()
+    expect(declaration(findCompiledSelector(rules, '.media-card--resource-library .media-info:empty').rule, 'display').value).toBe('none')
+  })
+
+  it('真实编译 CSS 不再为空标题行预留高度，底栏只用实际内容和缩放内边距', () => {
+    const rules = compileMediaCardRules()
+    const info = findCompiledSelector(rules, '.media-card--resource-library .media-info').rule
+    expect(declaration(info, 'flex').value).toBe('0 0 auto')
+    expect(declaration(info, 'min-height').value).toBe('0')
+    expect(declaration(info, 'padding-block').value).toBe('max(6px, var(--spacing-sm, 8px) * var(--card-scale, 1))')
+    expect(declaration(info, 'padding-inline').value).toBe('max(8px, var(--spacing-md, 12px) * var(--card-scale, 1))')
+    expect(declaration(findCompiledSelector(rules, '.media-card--resource-library .media-info > :last-child').rule, 'margin-bottom').value).toBe('0')
+    const title = findCompiledSelector(rules, '.media-card--resource-library .media-title > span').rule
+    expect(title.nodes.some(node => node.type === 'decl' && ['height', 'min-height', 'max-height'].includes(node.prop))).toBe(false)
+    expect(declaration(title, 'white-space').value).toBe('normal')
+    expect(declaration(title, '-webkit-line-clamp').value).toBe('var(--resource-card-title-lines, 2)')
+    // Covers retain their theme-driven geometry and the card never gains a clipping height.
+    expect(declaration(findCompiledSelector(rules, '.media-card--resource-library .media-image').rule, 'aspect-ratio').value).toBe('var(--media-card-cover-ratio, 16/9)')
+    expect(declaration(findCompiledSelector(rules, '.media-card[data-type]').rule, 'overflow').value).toBe('visible')
+  })
+
   it('普通摘要卡隐藏动作、类型与通用细节，但保留文件错误提示', () => {
     const wrapper = mountCard({
       item: makeItem({ fileExists: false }),

@@ -29,6 +29,8 @@
       ref="triggerRef"
       type="button"
       class="category-more-trigger"
+      :class="{ 'category-more-trigger--icon-only': iconOnly }"
+      :title="iconOnly ? triggerAriaLabel : undefined"
       :aria-haspopup="'menu'"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-label="triggerAriaLabel"
@@ -38,8 +40,8 @@
       @keydown.space.stop.prevent="toggle"
       @keydown.esc="close(true)"
     >
-      <AppIcon name="chevron-down" decorative :size="14" />
-      <span class="category-more-trigger-label">{{ moreText }}</span>
+      <AppIcon :name="iconOnly ? 'more' : 'chevron-down'" decorative :size="iconOnly ? 20 : 14" />
+      <span v-if="!iconOnly" class="category-more-trigger-label">{{ moreText }}</span>
     </button>
 
     <Teleport to="body">
@@ -93,6 +95,8 @@ import type { CategoryMenuAction } from './categoryMenu'
 
 const props = defineProps<{
   actions: CategoryMenuAction[]
+  /** Compact quiet action; the full category-specific label remains accessible. */
+  iconOnly?: boolean
   /** 触发按钮可见文字（如“更多”）。 */
   moreText: string
   /** 菜单角色 aria-label。 */
@@ -300,8 +304,8 @@ onBeforeUnmount(() => {
   min-height: 2.75rem;
   gap: var(--spacing-xs);
   padding: var(--spacing-xs) var(--spacing-sm);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
@@ -316,7 +320,7 @@ onBeforeUnmount(() => {
 
 .category-more-trigger:hover:not(:disabled) {
   background: var(--bg-input-hover);
-  border-color: var(--border-color-strong);
+  border-color: transparent;
   color: var(--text-primary);
 }
 
@@ -336,6 +340,17 @@ onBeforeUnmount(() => {
   background: var(--bg-input-hover);
   color: var(--text-tertiary);
   cursor: not-allowed;
+}
+
+.category-more-trigger--icon-only {
+  flex: 0 0 2.75rem;
+  width: 2.75rem;
+  padding: 0;
+}
+
+.category-more-trigger[aria-expanded="true"] {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .category-more-trigger-label {

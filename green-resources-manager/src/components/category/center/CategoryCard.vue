@@ -49,14 +49,17 @@
         >{{ countLabel }}</p>
         <div class="category-card-actions" @click.stop>
           <button
+            type="button"
             class="category-action-btn category-action-enter"
             :aria-label="enterLabel + ' ' + category.displayName"
             data-testid="category-enter-action"
             @click="emit('enter')"
           >
-            <AppIcon name="chevron-right" decorative :size="14" /> {{ enterLabel }}
+            <span>{{ enterLabel }}</span>
+            <AppIcon name="chevron-right" decorative :size="16" />
           </button>
           <CategoryMoreMenu
+            icon-only
             :actions="actions"
             :more-text="menuMoreText"
             :menu-label="menuLabel"
@@ -278,38 +281,34 @@ const themePack = useThemePack()
   gap: 0.375rem;
 }
 
-/* Only this card's trigger changes; custom-category rows retain their own layout. */
-.category-card-actions :deep(.category-more-trigger) {
-  border-color: transparent;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-}
-.category-card-actions :deep(.category-more-trigger:hover) {
-  border-color: var(--border-color);
-}
-
+/* A soft primary entry and a quiet menu keep the card itself in focus. */
 .category-action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--spacing-xs);
+  gap: 0.375rem;
   min-height: 2.75rem;
-  padding: var(--spacing-xs) 0.625rem;
-  border: 1px solid var(--border-color-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  color: var(--text-primary);
+  padding: var(--spacing-xs) 0.875rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
   font-family: inherit;
   font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
   text-align: center;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 
-.category-action-btn:hover:not(:disabled) {
-  border-color: var(--color-primary);
-  background: var(--bg-input-hover);
+.category-action-enter {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.category-action-enter:hover:not(:disabled) {
+  background: var(--color-primary);
+  color: var(--text-inverse);
 }
 
 .category-action-btn:focus-visible {
@@ -321,15 +320,4 @@ const themePack = useThemePack()
   transform: translateY(1px);
 }
 
-.category-action-enter {
-  background: var(--bg-input-hover);
-  border-color: var(--border-color-strong);
-  color: var(--text-primary);
-}
-
-.category-action-enter:hover:not(:disabled) {
-  border-color: var(--color-primary);
-  background: var(--bg-input-hover);
-  color: var(--color-primary);
-}
 </style>

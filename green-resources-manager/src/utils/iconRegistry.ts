@@ -25,7 +25,7 @@ export type IconKey =
   | 'novel' | 'website' | 'audio' | 'other'
   // 基础操作
   | 'folder' | 'folder-open' | 'plus' | 'minus' | 'edit' | 'trash' | 'eye'
-  | 'close' | 'check'
+  | 'close' | 'check' | 'more'
   | 'chevron-up' | 'chevron-down' | 'chevron-left' | 'chevron-right'
   | 'refresh' | 'warning' | 'check-circle' | 'x-circle' | 'spinner'
   | 'play' | 'stop' | 'star-filled' | 'star-outline'

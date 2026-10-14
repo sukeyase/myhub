@@ -19,7 +19,7 @@
           icon="category-center"
         >
           <template #actions>
-            <button class="category-btn category-btn-primary" @click="openCreateDialog">
+            <button type="button" class="category-btn category-btn-primary" @click="openCreateDialog">
               <AppIcon name="plus" decorative size="16" /> {{ t('categories.center.create') }}
             </button>
           </template>
@@ -1022,24 +1022,28 @@ export default defineComponent({
 .category-center :deep(.category-center__page-header) {
   margin-block-end: var(--spacing-sm);
 }
-/* 四项管理范围并列，窄窗下仍保留完整标签与独立搜索。 */
+/* 分段范围导航共用轻底托，只有当前项提亮；不再把每项做成等宽描边按钮。 */
 .category-scope {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  flex: 1 1 28rem;
-  min-width: min(100%, 20rem);
-  gap: var(--spacing-xs);
+  display: flex;
+  align-items: stretch;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-input-hover) 75%, transparent);
 }
 .category-scope__chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
-  min-height: 2.75rem;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: 1px solid var(--border-color);
+  min-height: 2.5rem;
+  padding: var(--spacing-xs) 0.875rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-card) 60%, transparent);
+  background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
   font-size: var(--font-size-base);
@@ -1055,8 +1059,7 @@ export default defineComponent({
     border-color var(--duration-fast) var(--ease-out);
 }
 .category-scope__chip:hover:not(:disabled) {
-  background: var(--bg-input-hover);
-  border-color: var(--border-color-strong);
+  background: color-mix(in srgb, var(--bg-card) 70%, transparent);
   color: var(--text-primary);
 }
 .category-scope__chip:focus-visible {
@@ -1067,10 +1070,13 @@ export default defineComponent({
   background: var(--color-primary-soft);
   border-color: var(--color-primary);
 }
-.category-scope__chip--active {
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
+.category-scope__chip--active,
+.category-scope__chip--active:hover:not(:disabled) {
+  background: var(--bg-card);
+  border-color: transparent;
   color: var(--color-primary);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text-primary) 12%, transparent);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* 分类名称搜索与范围控件同高，聚焦时保留清晰主色反馈。 */
@@ -1078,8 +1084,8 @@ export default defineComponent({
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-xs);
-  flex: 1 1 16rem;
-  min-width: min(100%, 16rem);
+  flex: 1 1 14rem;
+  min-width: min(100%, 12rem);
   min-height: 2.75rem;
   box-sizing: border-box;
   padding: 0 var(--spacing-sm);
@@ -1214,6 +1220,9 @@ export default defineComponent({
   transform: translateY(1px);
 }
 .category-btn-primary {
+  padding-inline: 1rem;
+  border-radius: var(--radius-pill);
+  font-weight: var(--font-weight-semibold);
   background: var(--color-primary);
   border-color: var(--color-primary);
   color: var(--text-inverse);
@@ -1240,6 +1249,8 @@ export default defineComponent({
   }
 
   .category-scope {
+    display: grid;
+    box-sizing: border-box;
     width: 100%;
     flex: 0 0 auto;
     grid-template-columns: repeat(2, minmax(0, 1fr));

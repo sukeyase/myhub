@@ -79,14 +79,17 @@
         </div>
         <div class="category-card-actions category-row__actions" @click.stop @keydown.stop>
           <button
+            type="button"
             class="category-action-btn category-action-enter"
             :aria-label="enterLabel + ' ' + record.displayName"
             data-testid="category-enter-action"
             @click="emit('enter')"
           >
-            <AppIcon name="chevron-right" decorative :size="14" /> {{ enterLabel }}
+            <span>{{ enterLabel }}</span>
+            <AppIcon name="chevron-right" decorative :size="16" />
           </button>
           <CategoryMoreMenu
+            icon-only
             :actions="actions"
             :more-text="menuMoreText"
             :menu-label="menuLabel"
@@ -456,28 +459,34 @@ function onRowKeydown(event: KeyboardEvent): void {
   gap: var(--spacing-sm);
 }
 
+/* A soft primary entry and a quiet menu keep the card itself in focus. */
 .category-action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--spacing-xs);
+  gap: 0.375rem;
   min-height: 2.75rem;
-  padding: var(--spacing-xs) var(--spacing-md);
-  border: 1px solid var(--border-color-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  color: var(--text-primary);
+  padding: var(--spacing-xs) 0.875rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
   font-family: inherit;
   font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
   text-align: center;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 
-.category-action-btn:hover:not(:disabled) {
-  border-color: var(--color-primary);
-  background: var(--bg-input-hover);
+.category-action-enter {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.category-action-enter:hover:not(:disabled) {
+  background: var(--color-primary);
+  color: var(--text-inverse);
 }
 
 .category-action-btn:focus-visible {
@@ -485,16 +494,8 @@ function onRowKeydown(event: KeyboardEvent): void {
   outline-offset: 2px;
 }
 
-.category-action-enter {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-}
-
-.category-action-enter:hover:not(:disabled) {
-  border-color: var(--color-primary-hover);
-  background: var(--color-primary-hover);
-  color: var(--text-inverse);
+.category-action-btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 /* 子分类胶囊：真实直接子分类，至多 4 枚；溢出为纯计数徽标。 */

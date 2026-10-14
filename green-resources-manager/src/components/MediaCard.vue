@@ -2083,8 +2083,21 @@ export default {
 
 .media-card--resource-library .media-info,
 .media-card--aggregate-readonly .media-info {
+  flex: 0 0 auto;
   min-height: 0;
-  padding: max(8px, calc(var(--spacing-md, 12px) * var(--card-scale, 1)));
+  padding-block: max(6px, calc(var(--spacing-sm, 8px) * var(--card-scale, 1)));
+  padding-inline: max(8px, calc(var(--spacing-md, 12px) * var(--card-scale, 1)));
+}
+
+/* A short caption takes one line; optional metadata adds only its own space. */
+.media-card--resource-library .media-info > :last-child,
+.media-card--aggregate-readonly .media-info > :last-child {
+  margin-bottom: 0;
+}
+
+.media-card--resource-library .media-info:empty,
+.media-card--aggregate-readonly .media-info:empty {
+  display: none;
 }
 
 .media-title {
@@ -2130,7 +2143,6 @@ export default {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--resource-card-title-lines, 2);
   line-clamp: var(--resource-card-title-lines, 2);
-  min-height: 3em;
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: normal !important;
