@@ -1,5 +1,5 @@
 <template>
-  <div class="grm-desktop-user-summary" :data-theme="props.themeId">
+  <div class="grm-desktop-user-summary" :data-theme-pack="props.themeId">
     <button
       v-for="item in orderedFooterNavItems"
       :key="item.id"

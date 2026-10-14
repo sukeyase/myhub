@@ -7,7 +7,7 @@
       'grm-desktop-navigation--categories-collapsed': !homeMenuExpanded,
     }"
     :style="sidebarStyle"
-    :data-theme="themeId"
+    :data-theme-pack="themeId"
     v-show="visible"
     tabindex="-1"
     aria-label="主导航"

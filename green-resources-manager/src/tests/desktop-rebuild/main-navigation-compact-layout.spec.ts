@@ -299,8 +299,12 @@ describe('紧凑浅色主导航公开行为', () => {
     }
     const wrapper = mountSidebar({ themeId, categoryTagContext })
 
-    expect(wrapper.get('#app-primary-navigation').attributes('data-theme')).toBe(themeId)
-    expect(wrapper.get('.grm-desktop-navigation__content').attributes('data-theme')).toBe(themeId)
+    expect(wrapper.get('#app-primary-navigation').attributes('data-theme-pack')).toBe(themeId)
+    // Asset-pack identity must not override inherited light/dark color tokens.
+    expect(wrapper.get('#app-primary-navigation').attributes('data-theme')).toBeUndefined()
+    expect(wrapper.get('.grm-desktop-navigation__content').attributes('data-theme')).toBeUndefined()
+    expect(wrapper.get('#app-resource-category-panel').attributes('data-theme')).toBeUndefined()
+    expect(wrapper.get('.grm-desktop-navigation__content').attributes('data-theme-pack')).toBe(themeId)
     expect(wrapper.find('.grm-sidebar-category-tags').exists()).toBe(false)
     expect(wrapper.find('#app-resource-category-panel [data-view-id="games"]').exists()).toBe(true)
   })

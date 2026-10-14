@@ -74,8 +74,9 @@ if (disableGpu) {
   app.commandLine.appendSwitch('disable-gpu-compositing')
   console.log('GPU acceleration disabled by environment flag')
 } else {
-  const angle = (process.env.GRM_ANGLE || 'd3d11').toLowerCase()
-  app.commandLine.appendSwitch('use-angle', angle)
+  const angle = (process.env.GRM_ANGLE || (process.platform === 'win32' ? 'd3d11' : '')).toLowerCase()
+  // Let Chromium select a supported backend outside Windows. D3D11 is Windows-only.
+  if (angle) app.commandLine.appendSwitch('use-angle', angle)
   let profile = (process.env.GRM_GPU_PROFILE || '').toLowerCase()
   if (!profile) {
     try {
@@ -92,13 +93,13 @@ if (disableGpu) {
       }
     } catch (e) {}
   }
-  if (profile === 'amd') {
+  if (profile === 'amd' || process.platform !== 'win32') {
     app.commandLine.appendSwitch('disable-features', 'CanvasOopRasterization')
   } else {
     app.commandLine.appendSwitch('disable-features', 'CanvasOopRasterization,Vulkan')
     app.commandLine.appendSwitch('disable-direct-composition')
   }
-  console.log('GPU acceleration profile applied:', { angle, profile: profile || 'auto' })
+  console.log('GPU acceleration profile applied:', { angle: angle || 'auto', profile: profile || 'auto' })
 }
 
 // 是否启用最小化到托盘功能

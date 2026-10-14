@@ -5,7 +5,7 @@
       'grm-desktop-navigation__content--categories-collapsed': !homeMenuExpanded,
       'grm-desktop-navigation__content--narrow': narrow,
     }"
-    :data-theme="themeId"
+    :data-theme-pack="themeId"
   >
     <nav class="grm-desktop-navigation__primary-rail" aria-label="全局导航">
       <ul class="grm-desktop-navigation__primary-fixed">
@@ -156,7 +156,7 @@
       v-if="homeMenuExpanded"
       id="app-resource-category-panel"
       class="grm-desktop-navigation__category-column"
-      :data-theme="themeId"
+      :data-theme-pack="themeId"
       aria-label="资源分类导航"
     >
       <header class="grm-desktop-navigation__category-header">
@@ -537,7 +537,7 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
 
 .grm-desktop-navigation__rail-item:hover {
   border-color: var(--border-color, #d7dee8);
-  background: var(--bg-hover, #eef3f8);
+  background: var(--bg-sidebar-hover);
 }
 
 .grm-desktop-navigation__rail-item--active {
@@ -580,7 +580,7 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
   min-height: 0;
   overflow: hidden;
   border-inline-start: 1px solid var(--border-color, #d7dee8);
-  background: color-mix(in srgb, var(--bg-card, #ffffff) 96%, var(--bg-hover, #eef3f8));
+  background: color-mix(in srgb, var(--bg-card, #ffffff) 96%, var(--bg-sidebar-hover));
 }
 
 .grm-desktop-navigation__category-header {
@@ -627,7 +627,7 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
 
 .grm-desktop-navigation__collapse-button:hover {
   border-color: var(--border-color, #d7dee8);
-  background: var(--bg-hover, #eef3f8);
+  background: var(--bg-sidebar-hover);
 }
 
 .grm-desktop-navigation__collapse-button :deep(svg) {
@@ -662,7 +662,7 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
 
 .grm-desktop-navigation__import-action:hover {
   border-color: var(--color-primary, #0ea5e9);
-  background: var(--bg-hover, #eef3f8);
+  background: var(--bg-sidebar-hover);
 }
 
 .grm-desktop-navigation__icon--import {
@@ -716,7 +716,7 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
 
 .grm-desktop-navigation__category-item:hover {
   border-color: var(--border-color, #d7dee8);
-  background: var(--bg-hover, #eef3f8);
+  background: var(--bg-sidebar-hover);
 }
 
 .grm-desktop-navigation__category-item--active {
