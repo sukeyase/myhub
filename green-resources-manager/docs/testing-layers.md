@@ -37,7 +37,7 @@ to the application directory unless stated otherwise.
 | `current-ui-{aggregate-card-geometry,paint-capture,profile-geometry}-contract` | Top-level reads of `../deepseek-tasks/tools/current-ui-geometry-inspect-20261004.cjs`; snapshot contains zero deepseek-tasks files | Historical. Recover/version the specific tool if this acceptance proof is still valuable; do not fabricate evidence or delete current application geometry assertions |
 | `round23-{owned-visual-lanes,visual-current-controlled-loader,visual-runtime-evidence}` | Requires sibling deepseek-tasks result modules absent from snapshot | Historical; same recovery requirement |
 | `desktop-rebuild/database-restore-{target-inspection,preparation,request-file,journal-store}` | Production explicitly rejects process.platform other than win32; operational expectations cannot pass on Linux | Windows-native. Keep guard, execute operational tests on Windows, retain portable rejection and pure codec/state tests |
-| `round5b-fix6-video-url` | Literal C:\\app fixture expects native pathToFileURL Windows output; POSIX output is different | Windows-native. Do not rewrite production URL behavior merely for a foreign-host fixture |
+| `round5b-fix6-video-url` / `round5b-fix6-video-url-windows` | Native pathToFileURL requires host-native page fixtures; literal C:\\app output is Windows-specific | Portable file now covers host-native URL construction, exact navigation and openVideoWindow. Four original Windows-literal cases remain in the Windows-native file. No video production behavior changed; Windows cases NOT RUN on Linux |
 | `project-file-cleanup-build-contract` recovery assertion | Checks copies under `../deepseek-tasks/archive/project-file-optimization-20261002/retired-runtime/...`, which are not in snapshot | Historical assertion inside mixed file; currently retained in portable/artifacts. Separate only this archive assertion in a future small test refactor |
 | Same spec business-card assertion | Original-author business-card images are retired | Require absence; explicit caller images still work. Never restore retired artwork |
 | `ui-framework/{theme-asset-inventory,theme-asset-resolution,save-theme-asset-closure}` | 13 theme raster files are in snapshot but absent locally (A:4, B:4, D:5), explaining 141 vs137, 142 vs138, 260 vs255 | Artifact proof; restore binaries and rerun. Keep pure index/contract assertions portable |
@@ -53,6 +53,21 @@ The manifest hash comparison establishes that these named historical scripts,
 tests, scanner and help locales predate this work. This does **not** prove every
 baseline test was healthy on Windows. In particular, absent artifacts cannot
 establish package correctness, and Windows operational success remains untested.
+
+## Path coverage split (2026-10-14)
+
+The portable video fixture uses a host-native absolute page path and retains
+query/hash checks and traversal/backslash rejection with a valid same-page
+positive control. The Windows-native manifest selects
+`round5b-fix6-video-url-windows.spec.ts`; it no longer excludes the portable
+`round5b-fix6-video-url.spec.ts` file.
+
+Windows literal folder-boundary cases, case-insensitive CONFIGS resolution, and
+native UNC IO-resolution checks remain inside mixed portable files with explicit
+platform skips. Run the **full Windows aggregate**, not only the whole-file
+`test:windows-native` selection, to execute these cases. These Windows assertions
+are **NOT RUN on Linux**; skipped assertions are not Windows proof. The foreign
+UNC lexical/IO-boundary tests on Linux do not perform remote filesystem IO.
 
 ## Reporting and next small steps
 

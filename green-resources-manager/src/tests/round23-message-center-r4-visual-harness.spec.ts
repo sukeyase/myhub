@@ -7,13 +7,16 @@ import { TextEncoder } from 'node:util'
 import { URL } from 'node:url'
 import { deflateSync } from 'node:zlib'
 import * as path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick } from 'vue'
 import { createRouter, createWebHashHistory, RouterView } from 'vue-router'
 
 const requireFromSpec = createRequire(path.resolve(process.cwd(), 'src/tests/round23-message-center-r4-visual-harness.spec.cjs'))
 const harness: any = requireFromSpec('../../scripts/round23-message-center-r4-visual.cjs')
 const runnerFs: any = requireFromSpec('fs')
+
+// Synthetic Windows classifier environment only; never native ownership evidence.
+afterEach(() => vi.unstubAllEnvs())
 
 function readMessageCenterSource() {
   return readFileSync(path.resolve(process.cwd(), 'src/pages/MessageCenterView.vue'), 'utf8').replace(/\r\n/gu, '\n')
@@ -3089,6 +3092,7 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
   })
 
   it('classifies the exact launcher-child SystemRoot console host into owned cleanup proof', () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
     const sample = ownedProcessSnapshot()
     const systemRoot = process.env.SystemRoot
     expect(systemRoot).toBeTruthy()
@@ -3191,6 +3195,7 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
   })
 
   it('proves the R14 nine-process tree identically with Electron children before or after main', () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
     const sample = r14OwnedProcessSnapshot()
     const childrenBeforeMain = sample.baseProcesses.concat(sample.electronChildren, [sample.electronMain])
     const childrenAfterMain = sample.baseProcesses.concat([sample.electronMain], sample.electronChildren)
@@ -3217,6 +3222,7 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
   })
 
   it('requires a direct untyped Electron main with complete owned app, profile, port, and process identity', () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
     const sample = r14OwnedProcessSnapshot()
     const wrongProfile = path.win32.join(sample.sessionRoot, 'wrong-profile')
     const wrongAppRoot = path.win32.join(sample.sessionRoot, 'wrong-app')
@@ -3256,6 +3262,7 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
   })
 
   it('rejects orphaned, external, or incomplete Electron descendants', () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
     const sample = r14OwnedProcessSnapshot()
     const orphanedChild = { ...sample.electronChildren[0], ParentProcessId: sample.owner.launcherPid }
     const externalChild = {
@@ -3294,7 +3301,19 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
     expect(() => harness.proveOwnedProcessTree(unexpected, sample.owner, { requireVite: true, requireElectron: true })).toThrow(/unexpected process identity/u)
   })
 
+  it.each([undefined, '', 'relative-windows-root'])('refuses console-host identity with absent or invalid SystemRoot %s', (systemRoot) => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
+    const sample = r14OwnedProcessSnapshot()
+    // Positive control ensures failure below is attributable to the environment.
+    expect(harness.proveOwnedProcessTree(sample.baseProcesses.concat([sample.electronMain], sample.electronChildren),
+      sample.owner, { requireVite: true, requireElectron: true }).pids).toHaveLength(9)
+    vi.stubEnv('SystemRoot', systemRoot)
+    expect(() => harness.proveOwnedProcessTree(sample.baseProcesses.concat([sample.electronMain], sample.electronChildren),
+      sample.owner, { requireVite: true, requireElectron: true })).toThrow(/unexpected process identity/u)
+  })
+
   it('rejects console-host lookalikes, nested hosts, and missing cleanup identity', () => {
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
     const sample = ownedProcessSnapshot()
     const systemRoot = process.env.SystemRoot
     expect(systemRoot).toBeTruthy()

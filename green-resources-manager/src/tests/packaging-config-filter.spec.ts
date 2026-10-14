@@ -104,7 +104,20 @@ describe('打包配置：configs extraFiles 排除历史备份', () => {
     const entry = getConfigsEntry()
     const fixture = await makeFixture()
     try {
+      const sourceRoot = path.join(fixture.root, 'configs')
+      const fixtureFiles = await listFiles(sourceRoot)
+      const backupFiles = fixtureFiles.filter((relative) => /\.backup(?:\.|$)/.test(path.posix.basename(relative)))
+      // Backup coverage must not depend on historical artifacts in the checkout.
+      expect(backupFiles.length).toBeGreaterThan(0)
+      const filter = createMatcher(fixture.root, entry).createFilter()
+      for (const relative of backupFiles) {
+        const absolute = path.join(sourceRoot, relative)
+        expect(filter(absolute, await stat(absolute))).toBe(false)
+      }
       await copyWithEntry(fixture.root, fixture.destination, entry)
+      for (const relative of backupFiles) {
+        expect(existsSync(path.join(fixture.destination, 'configs', relative))).toBe(false)
+      }
       const copied = path.join(fixture.destination, 'configs', 'pages')
       expect(existsSync(path.join(copied, 'formal.json'))).toBe(true)
       expect(existsSync(path.join(copied, 'regular.json'))).toBe(true)
@@ -164,7 +177,6 @@ describe('打包配置：configs extraFiles 排除历史备份', () => {
     const sourceFiles = await listFiles(sourceRoot)
     const backupFiles = sourceFiles.filter((relative) => /\.backup(?:\.|$)/.test(path.posix.basename(relative)))
     const regularFiles = sourceFiles.filter((relative) => !backupFiles.includes(relative))
-    expect(backupFiles.length).toBeGreaterThan(0)
     expect(regularFiles.length).toBeGreaterThan(0)
     const matcher = createMatcher(process.cwd(), entry)
     const filter = matcher.createFilter()

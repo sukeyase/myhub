@@ -1690,6 +1690,43 @@ describe('真实 App.vue 集成：显示边界（要求 18）', () => {
   })
 })
 
+// Keep the existing full test identity while giving its cold resource graph
+// fixture setup a separate lifecycle from the route behavior's five-second budget.
+describe('Round 23D 阶段四步骤一：资源库 App 一级导航', () => {
+  let fixture: AppMountFixture | undefined
+
+  beforeEach(async () => {
+    fixture = await mountApp()
+    // mountApp has already reset modules and installed the controlled API/spies.
+    // Import the real dynamic route component, without replacing its lazy loader.
+    await import('../components/ResourceView.vue')
+  })
+
+  afterEach(async () => {
+    try { await closeOwnedAppMounts() }
+    finally { fixture = undefined }
+  })
+
+  it('十类资源路由仍可达，且资源视图与资源库保持不同路由', async () => {
+    if (!fixture) throw new Error('Resource navigation fixture was not prepared')
+    const { router, close } = fixture
+    try {
+      const resourceTypeRoutes = [
+        'games', 'images', 'anime-series', 'audio', 'novels',
+        'other', 'single-image', 'software', 'videos', 'websites'
+      ]
+      for (const routeName of resourceTypeRoutes) {
+        await router.push({ name: routeName })
+        expect(router.currentRoute.value.name).toBe(routeName)
+      }
+      expect(router.resolve({ name: 'resource-view' }).path).toBe('/resource-view')
+      expect(router.resolve({ name: 'resource-library' }).path).toBe('/resource-library')
+    } finally {
+      await close()
+    }
+  })
+})
+
 describe('Round 23D 阶段四步骤一：资源库 App 一级导航', () => {
   afterEach(async () => { await closeOwnedAppMounts() })
 
@@ -1719,21 +1756,6 @@ describe('Round 23D 阶段四步骤一：资源库 App 一级导航', () => {
     } finally {
       await close()
     }
-  })
-
-  it('十类资源路由仍可达，且资源视图与资源库保持不同路由', async () => {
-    const { router, close } = await mountApp()
-    const resourceTypeRoutes = [
-      'games', 'images', 'anime-series', 'audio', 'novels',
-      'other', 'single-image', 'software', 'videos', 'websites'
-    ]
-    for (const routeName of resourceTypeRoutes) {
-      await router.push({ name: routeName })
-      expect(router.currentRoute.value.name).toBe(routeName)
-    }
-    expect(router.resolve({ name: 'resource-view' }).path).toBe('/resource-view')
-    expect(router.resolve({ name: 'resource-library' }).path).toBe('/resource-library')
-    await close()
   })
 
   it('资源视图与文件夹窗口的既有宿主接线保持不变', () => {

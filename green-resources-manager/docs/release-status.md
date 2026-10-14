@@ -6,7 +6,19 @@
 
 上一阶段源码已于09:05 UTC推送并核对远端为 `31931fbd42253538df2f556cbda4bce8e551c7cb`。后续详情阶段基线为 `9b6bc4f`；后续缩放阶段已发布为 `f40413f49a1b9f320b02fcbe602518e4f326a2d1`；验收合同24路径批次已发布并核对为 `601c17212d4a3d96b6437dcb6603fda4e2e6d173`，该头check-runs为0（不等于CI通过）；当前卷查找性能阶段已发布62ca9bc3083fca4de9c775169fda3e0737e6910b并远端核对、check-runs为0；tuple物化为后续迭代，不将旧提交视为本轮最终版本。
 
-## 最新状态快照（2026-10-14 20:30 UTC）
+## 最新状态快照（2026-10-14 20:58 UTC）
+
+- 最近已发布开发分支提交为`fa1913bc3746b73d957e72393fbf320c6e8ab217`，树`73bb27df90a5d32df9f5a8f09d70ba1f9dbaad7f`。本轮21条路径快照见`../../../evidence/portable-next-batch/snapshot-manifest.json`，涵盖路径/IO边界、portable夹具、测试专用harness修正及中性引擎fallback；加上1条navigation测试准备修正与3份状态文档，本次冻结发布范围共25条路径；仍未宣称新提交生效，不是正式发行或主分支合并
+- 完整portable聚合实际结束：708文件（707通过/1失败），10,639测试（10,612通过/1失败/26跳过），876.79秒；证据`../../../evidence/portable-next-batch/portable.json`。唯一失败为`round23-app-shell-navigation-componentization`的“十类资源路由仍可达，且资源视图与资源库保持不同路由”遇到原5秒超时，现象与冷态导入成本一致，现已仅在该测试文件修正fixture/setup，原46个完整测试名称与全部断言保留，普通46/46及shuffle种子20261015的46/46均通过，0失败/跳过；这是该失败的定向闭环。修正后尚未运行新聚合，**最后实际portable仍为10,612通过/1失败/26跳过**，不能从局部通过推算聚合全绿
+- 该portable选择有意未运行6个历史缺失材料收集文件及5个整文件Windows组；混合套件26项跳过包含此前1项。Windows真实原生仍NOT RUN；这些未运行/跳过不是通过，也不能把portable结果称为无排除完整套件。主任务已核对冻结portable运行前后源码清单完全一致；此一致性不包含后续navigation测试准备修正
+- 两处测试类型修正后全局TypeScript退出0；navigation测试准备修正后的最终TypeScript复查也已退出0（20:59 UTC）。Vite退出0、14.01秒，入口`main-YhyqkUx3.js`。2,762份源码到运行时文件匹配，但overlay同步不证明旧哈希dist文件已删除；构建通过不替代新包验收
+- Linux原生A/B/D实际Add Game菜单已确认CryEngine/Source Engine使用中性软件图形，Unity/Unreal/Godot具名标记保持；A主题实际选择CryEngine生效并关闭菜单，随后取消合成QA草稿，未运行exe、未保存资源。4张JPEG与`../../../evidence/portable-next-batch/native/native-report.md`为有界证据，非Windows或完整状态矩阵
+- 旧`default.png`已不再用于此活动fallback，但磁盘/包内仍保留，不能说已删除payload。默认3个MP3仍活动；素材来源、许可与产品声音决策未闭合。下拉控件仍有黑色方框、橙色焦点及白色弹层等主题不一致，属于另批共享控件样式工作，不把引擎fallback替换当成下拉视觉修复
+- 上一无排除完整UI套件仍为10,502通过/125失败/1跳过，后续冷态fixture与单复数仅有定向结果；当前portable选择与库存不同，不把两个套件作同口径增减比较。Windows、历史材料、性能稳定性、恢复执行禁用、私有更新禁用及技能上传暂停边界继续保留
+
+本节记录21路径快照、1条navigation测试准备修正及其有界证据；该后续修正没有生产变化，未另作生产构建，也没有修正后新聚合。接下来的共享控件UI/音频实现不属于本次25路径发布，不能自动继承本次构建/原生结果。本次只更新3份状态文档，没有源码/测试编辑、运行测试/构建或上传。
+
+## 历史UI快照（2026-10-14 20:30 UTC）
 
 - 上一批19条owner/合同/状态路径已于19:51发布并核对，提交`8c0b8ac7d20d8680cd5030dfac27686c1a39875a`；check-runs为0，不等于CI通过。本轮发布范围为17条源码、测试及locale路径（原16条UI路径加1条round4c测试准备修正）及3份状态文档，共20条路径，按`settings-visual-publication`冻结快照交接；尚未宣称新提交/tree/ref生效，不是正式发行
 - Archive、Images、Novels、Pet、Updates五面板四语言正文及控件已沿既有A/B/D令牌统一。Archive局部50项、媒体面板63项、服务面板29项通过，各批可能重叠，不累计为全量成绩；根任务串行TypeScript退出0、生产构建退出0（15.11秒，`main-BpjI3yu3.js`），2,758份运行时文件哈希一致

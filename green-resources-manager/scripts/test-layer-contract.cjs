@@ -9,7 +9,7 @@ const historical = [
   'src/tests/round23-visual-runtime-evidence.spec.ts',
 ]
 const windowsNative = [
-  'src/tests/round5b-fix6-video-url.spec.ts',
+  'src/tests/round5b-fix6-video-url-windows.spec.ts',
   'src/tests/desktop-rebuild/database-restore-target-inspection.spec.ts',
   'src/tests/desktop-rebuild/database-restore-preparation.spec.ts',
   'src/tests/desktop-rebuild/database-restore-request-file.spec.ts',

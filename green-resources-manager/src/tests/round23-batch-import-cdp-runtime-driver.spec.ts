@@ -19,6 +19,30 @@ const ownedRunnerRoots: Array<{ tempRoot: string; cleanup: () => boolean }> = []
 const ownedWindows: Window[] = []
 let driver: any
 
+// These retain the integrated-entry assertions; a synthetic classifier is not Windows runtime proof.
+const itWindows = it.skipIf(process.platform !== 'win32')
+if (process.platform !== 'win32') console.info('[R15 Windows entry] NOT RUN: 12 integrated-entry/child cases and 1 Windows path-policy case; see docs/harness-platform-boundaries.md')
+
+// Load the canonical, unmodified implementation with a test-only export appendix.
+// No production guard, entrypoint, dependency or process identity is rewritten.
+function getPortableOutputHelpers() {
+  const filename = requireFromSpec.resolve('../../scripts/round23-batch-import-cdp-runtime-driver.cjs')
+  const canonical = path.join(sourceProjectRoot(), 'scripts', 'round23-batch-import-cdp-runtime-driver.cjs')
+  if (filename !== canonical || fs.realpathSync(filename) !== canonical) throw new Error('Unexpected driver helper source identity')
+  const source = fs.readFileSync(filename, 'utf8')
+  if (Buffer.byteLength(source) > 256 * 1024) throw new Error('Unbounded driver helper source')
+  for (const anchor of ['function createLauncherOutputCapture(child) {', 'function buildLauncherOutputRedactions(state) {',
+    'function projectSourceEvidence(sourceSnapshot) {', 'function makeEvidenceBase(options) {', 'if (require.main === module) {', 'module.exports = {']) {
+    if (source.split(anchor).length !== 2) throw new Error('Driver helper seam is absent or ambiguous: ' + anchor)
+  }
+  const module = { exports: {} as any }
+  const expose = '\nmodule.exports = { createLauncherOutputCapture, buildLauncherOutputRedactions, projectSourceEvidence, makeEvidenceBase };'
+  new Function('require', 'module', 'exports', '__filename', '__dirname', source + expose)(
+    createRequire(filename), module, module.exports, filename, path.dirname(filename),
+  )
+  return module.exports
+}
+
 type R15UiState = {
   finalConfirmationAttempts: number
   candidates?: { count: number; selected: number; names: string[] }
@@ -671,7 +695,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  it('projects source evidence for compile-only and pre-sequence failure records', async () => {
+  itWindows('projects source evidence for compile-only and pre-sequence failure records', async () => {
     const d = getDriver()
     const sourceSnapshot = makeSentinelSourceSnapshot(d.verifySourceSnapshot())
     const expectedProjection = expectedSourceEvidenceProjection(sourceSnapshot)
@@ -691,7 +715,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(persisted).not.toContain('"privatePath"')
   })
 
-  it('records bounded launcher output and exit metadata when the child exits before runtime proof', async () => {
+  itWindows('records bounded launcher output and exit metadata when the child exits before runtime proof', async () => {
     const d = getDriver()
     const project = makeProject()
     const stdout = new PassThrough()
@@ -744,7 +768,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(evidence.launcherExitDiagnostics).toEqual(result.launcherExitDiagnostics)
   })
 
-  it('records a terminating signal separately from a missing exit code', async () => {
+  itWindows('records a terminating signal separately from a missing exit code', async () => {
     const scenario = await runControlledEarlyExit({
       exitCode: null, signalCode: 'SIGTERM', stdout: '', stderr: 'controlled signal exit\n',
     })
@@ -762,7 +786,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(scenario.evidence.launcherExitDiagnostics).toEqual(scenario.result.launcherExitDiagnostics)
   })
 
-  it('keeps only the bounded stdout and stderr tails and reports truncation', async () => {
+  itWindows('keeps only the bounded stdout and stderr tails and reports truncation', async () => {
     const stdout = 'o'.repeat(8192 + 17)
     const stderr = 'e'.repeat(8192 + 29)
     const scenario = await runControlledEarlyExit({ stdout, stderr })
@@ -780,7 +804,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(scenario.evidence.launcherExitDiagnostics).toEqual(diagnostics)
   })
 
-  it('keeps the decoded UTF-8 tail within the byte bound when truncation bisects a code point', async () => {
+  itWindows('keeps the decoded UTF-8 tail within the byte bound when truncation bisects a code point', async () => {
     const stdout = '🙂'.repeat(2048) + 'xx'
     const scenario = await runControlledEarlyExit({ stdout, stderr: '' })
     const diagnostics = scenario.result.launcherExitDiagnostics.stdout
@@ -790,7 +814,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(Buffer.byteLength(diagnostics.tail, 'utf8')).toBeLessThanOrEqual(8192)
   })
 
-  it('redacts the session, data, profile roots and credential-like environment values before persistence', async () => {
+  itWindows('redacts the session, data, profile roots and credential-like environment values before persistence', async () => {
     const secret = 'controlled-r20-github-token-7d04'
     const scenario = await runControlledEarlyExit({
       env: { GITHUB_TOKEN: secret },
@@ -819,7 +843,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(JSON.stringify(scenario.evidence.launcherExitDiagnostics)).not.toContain(secret)
   })
 
-  it('redacts sensitive values when the bounded tail begins inside them', async () => {
+  itWindows('redacts sensitive values when the bounded tail begins inside them', async () => {
     const secret = 'controlled-r20-github-token-7d04'
     const scenario = await runControlledEarlyExit({
       env: { GITHUB_TOKEN: secret },
@@ -841,7 +865,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(JSON.stringify(scenario.evidence.launcherExitDiagnostics)).not.toContain(scenario.project.sessionRoot)
   })
 
-  it('reports missing stdout and stderr streams without changing the early-exit failure', async () => {
+  itWindows('reports missing stdout and stderr streams without changing the early-exit failure', async () => {
     const scenario = await runControlledEarlyExit({ withStreams: false })
 
     expect(scenario.result).toMatchObject({
@@ -857,7 +881,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(scenario.evidence.launcherExitDiagnostics).toEqual(scenario.result.launcherExitDiagnostics)
   })
 
-  it('keeps launcher process proof and normal sequence behavior without exit diagnostics', async () => {
+  itWindows('keeps launcher process proof and normal sequence behavior without exit diagnostics', async () => {
     const d = getDriver()
     const project = makeProject()
     const child = Object.assign(makeFakeChild(41821), { stdout: new PassThrough(), stderr: new PassThrough() })
@@ -1056,8 +1080,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(fs.existsSync(project.sessionRoot)).toBe(false)
   })
 
-  it('compares session path roots case-insensitively on Windows', () => {
-    if (process.platform !== 'win32') return
+  itWindows('compares session path roots case-insensitively on Windows', () => {
     const d = getDriver()
     const project = makeProject()
     const upperWorkspaceRoot = project.workspaceRoot.toUpperCase()
@@ -1511,7 +1534,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     const helper = makeEsbuildHelperCandidate(fixture)
     fixture.snapshot.processes.push(helper)
 
-    const proof = d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: process.platform })
+    const proof = d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: 'win32', arch: 'x64' })
     const diagnostics = proof.processClassifierDiagnostics.ownedProcessTreeDiagnostics
 
     expect(proof).toMatchObject({ ready: true, electron: { pid: fixture.pids.electronPid } })
@@ -1574,7 +1597,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
       fixture.snapshot.processes.push(candidate)
 
       let failure: any
-      try { d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: process.platform }) }
+      try { d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: 'win32', arch: 'x64' }) }
       catch (error) { failure = error }
 
       expect(failure?.message).toBe('R15 launcher tree contains an unexpected executable')
@@ -1612,7 +1635,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     fixture.snapshot.processes.push(...candidates)
 
     let failure: any
-    try { d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: process.platform }) }
+    try { d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: 'win32', arch: 'x64' }) }
     catch (error) { failure = error }
 
     const diagnostics = failure?.processClassifierDiagnostics?.ownedProcessTreeDiagnostics
@@ -1634,7 +1657,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     const vite = fixture.snapshot.processes.find((item: any) => item.pid === fixture.pids.vitePid)
     fixture.snapshot.processes.push({ ...vite, pid: fixture.pids.vitePid + 10 })
 
-    expect(() => d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: process.platform }))
+    expect(() => d.inspectOwnedRuntimeSnapshot(fixture.snapshot, fixture.expected, { platform: 'win32', arch: 'x64' }))
       .toThrow(/duplicate Vite process candidates/i)
   })
 
@@ -1697,7 +1720,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
       .toThrow('R15 registered process PID/CreationDate/path/command-line drift detected')
   })
 
-  it('persists bounded sanitized process-classifier diagnostics when duplicate mains fail before process proof', async () => {
+  itWindows('persists bounded sanitized process-classifier diagnostics when duplicate mains fail before process proof', async () => {
     const d = getDriver()
     const project = makeProject()
     const child = Object.assign(makeFakeChild(41831), { stdout: new PassThrough(), stderr: new PassThrough() })
@@ -1777,7 +1800,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(result.cleanup).toMatchObject({ processesGone: true, portsReleased: true, rootsRemoved: true })
   })
 
-  it('R29 persists sanitized unexpected-helper diagnostics in execution and cleanup evidence before CDP', async () => {
+  itWindows('R29 persists sanitized unexpected-helper diagnostics in execution and cleanup evidence before CDP', async () => {
     const d = getDriver()
     const project = makeProject()
     const child = Object.assign(makeFakeChild(41841), { stdout: new PassThrough(), stderr: new PassThrough() })
@@ -2125,7 +2148,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(originalShowOpenDialog).not.toHaveBeenCalled()
   })
 
-  it('loads the frozen Windows preload once in a real Node child using the driver launch environment', async () => {
+  itWindows('loads the frozen Windows preload once in a real Node child using the driver launch environment', async () => {
     const d = getDriver()
     const project = makeProject()
     const expectedPreload = runner.BATCH_IMPORT_R8_PRELOAD
@@ -2235,5 +2258,128 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(probe.stderr.toString()).toContain('MODULE_NOT_FOUND')
     expect(probe.stderr.toString()).toContain(path.basename(missingPreload))
     expect(probe.stdout.toString()).toBe('')
+  })
+})
+
+
+describe('R15 portable actual output helpers (synthetic streams, no native process proof)', () => {
+  it.each(['missing', 'ambiguous', 'oversized'])('refuses a %s helper seam before evaluating source', (variant) => {
+    const filename = requireFromSpec.resolve('../../scripts/round23-batch-import-cdp-runtime-driver.cjs')
+    const readFile = fs.readFileSync.bind(fs)
+    const source = readFile(filename, 'utf8')
+    const anchor = 'function createLauncherOutputCapture(child) {'
+    const changed = variant === 'missing' ? source.replace(anchor, 'function unavailableCapture(child) {')
+      : variant === 'ambiguous' ? source + '\n// ' + anchor
+        : source + ' '.repeat(256 * 1024)
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((input: any, options: any) => input === filename
+      ? 'throw new Error("must never evaluate rejected source");\n' + changed
+      : readFile(input, options)) as any)
+    expect(() => getPortableOutputHelpers()).toThrow(variant === 'oversized'
+      ? 'Unbounded driver helper source' : 'Driver helper seam is absent or ambiguous')
+  })
+
+  it.each(['exit-code', 'signal', 'bounded-tails', 'utf8', 'redaction', 'clipped-redaction', 'missing-streams'])(
+    'preserves %s diagnostics without invoking the Windows entrypoint', (variant) => {
+      const helpers = getPortableOutputHelpers()
+      const child = Object.assign(makeFakeChild(41811), {
+        stdout: variant === 'missing-streams' ? null : new PassThrough(),
+        stderr: variant === 'missing-streams' ? null : new PassThrough(),
+      })
+      const secret = 'controlled-r20-github-token-7d04'
+      const state = {
+        session: { sessionRoot: path.resolve(os.tmpdir(), 'controlled-session-root') },
+        roots: { dataRoot: path.resolve(os.tmpdir(), 'controlled-data-root'), profileRoot: path.resolve(os.tmpdir(), 'controlled-profile-root') },
+        launchEnvironment: { GITHUB_TOKEN: secret },
+      }
+      const capture = helpers.createLauncherOutputCapture(child)
+      try {
+        expect(capture.exitStatus()).toEqual({ exited: false, exitCode: null, signal: null })
+        let stdout = 'controlled launcher stdout\n'
+        let stderr = 'controlled launcher stderr\n'
+        if (variant === 'signal') { stdout = ''; stderr = 'controlled signal exit\n' }
+        if (variant === 'bounded-tails') { stdout = 'o'.repeat(8192 + 17); stderr = 'e'.repeat(8192 + 29) }
+        if (variant === 'utf8') { stdout = '🙂'.repeat(2048) + 'xx'; stderr = '' }
+        if (variant === 'redaction') {
+          stdout = [state.session.sessionRoot, state.roots.dataRoot, state.roots.profileRoot, secret].join('\n')
+          stderr = 'authorization=' + secret
+        }
+        if (variant === 'clipped-redaction') { stdout = secret + 'x'.repeat(8192 - 5); stderr = state.session.sessionRoot + 'y'.repeat(8192 - 7) }
+        child.stdout?.write(stdout)
+        child.stderr?.write(stderr)
+        child.emit('exit', variant === 'signal' ? null : 37, variant === 'signal' ? 'SIGTERM' : null)
+        const diagnostics = capture.snapshot(helpers.buildLauncherOutputRedactions(state))
+        expect(capture.exitStatus().exited).toBe(true)
+        expect(diagnostics).toMatchObject({ exitCode: variant === 'signal' ? null : 37, signal: variant === 'signal' ? 'SIGTERM' : null, maxTailBytes: 8192 })
+        for (const stream of [diagnostics.stdout, diagnostics.stderr]) expect(Buffer.byteLength(stream.tail, 'utf8')).toBeLessThanOrEqual(8192)
+        if (variant === 'exit-code' || variant === 'signal') {
+          expect(diagnostics.stdout).toMatchObject({ available: true, tail: stdout, truncated: false })
+          expect(diagnostics.stderr).toMatchObject({ available: true, tail: stderr, truncated: false })
+        }
+        if (variant === 'bounded-tails') {
+          expect(diagnostics.stdout).toMatchObject({ available: true, tail: 'o'.repeat(8192), bytesRead: Buffer.byteLength(stdout), truncated: true })
+          expect(diagnostics.stderr).toMatchObject({ available: true, tail: 'e'.repeat(8192), bytesRead: Buffer.byteLength(stderr), truncated: true })
+        }
+        if (variant === 'utf8') expect(diagnostics.stdout).toMatchObject({ bytesRead: Buffer.byteLength(stdout), truncated: true })
+        if (variant === 'redaction') {
+          for (const marker of ['[SESSION_ROOT]', '[DATA_ROOT]', '[PROFILE_ROOT]', '[REDACTED_ENV]']) expect(diagnostics.stdout.tail).toContain(marker)
+          expect(diagnostics.stderr.tail).toContain('[REDACTED_ENV]')
+          for (const value of [state.session.sessionRoot, state.roots.dataRoot, state.roots.profileRoot, secret]) expect(JSON.stringify(diagnostics)).not.toContain(value)
+        }
+        if (variant === 'clipped-redaction') {
+          for (const stream of [diagnostics.stdout, diagnostics.stderr]) {
+            expect(stream.truncated).toBe(true)
+            expect(stream.tail.startsWith('*')).toBe(true)
+          }
+          expect(JSON.stringify(diagnostics)).not.toContain(secret)
+          expect(JSON.stringify(diagnostics)).not.toContain(state.session.sessionRoot)
+        }
+        if (variant === 'missing-streams') {
+          for (const stream of [diagnostics.stdout, diagnostics.stderr]) expect(stream).toMatchObject({ available: false, tail: '', bytesRead: 0, truncated: false })
+        }
+        // Test the actual evidence projection, without claiming an integrated write/spawn happened.
+        const evidence = helpers.makeEvidenceBase({ status: 'SYNTHETIC_HELPER_ONLY', launcherExitDiagnostics: diagnostics })
+        expect(JSON.parse(JSON.stringify(evidence)).launcherExitDiagnostics).toEqual(diagnostics)
+      } finally {
+        capture.dispose()
+        expect(child.listenerCount('exit')).toBe(0)
+        for (const stream of [child.stdout, child.stderr]) {
+          if (stream) { expect(stream.listenerCount('data')).toBe(0); expect(stream.listenerCount('error')).toBe(0); stream.destroy() }
+        }
+      }
+    },
+  )
+
+  it('projects private source fields out of actual evidence construction without native entry', async () => {
+    const helpers = getPortableOutputHelpers()
+    const snapshot = makeSentinelSourceSnapshot(getDriver().verifySourceSnapshot())
+    const projection = expectedSourceEvidenceProjection(snapshot)
+    const compileOnly = await getDriver().runCli(['--compile-only'], { verifySourceSnapshot: () => snapshot })
+    expect(compileOnly.sourceSnapshot).toEqual(projection)
+    expect(helpers.projectSourceEvidence(snapshot)).toEqual(projection)
+    const evidence = helpers.makeEvidenceBase({ status: 'SYNTHETIC_HELPER_ONLY', sourceSnapshot: snapshot })
+    expect(evidence.sourceSnapshot).toEqual(projection)
+    const persisted = JSON.stringify({ compileOnly, evidence })
+    for (const sentinel of ['PRIVATE_RUNNER_SOURCE_SENTINEL', 'PRIVATE_FILE_SOURCE_SENTINEL', 'PRIVATE_TOP_LEVEL_SOURCE_SENTINEL', 'PRIVATE_NESTED_SOURCE_EVIDENCE_SENTINEL', JSON.stringify(snapshot.privatePath), '"privatePath"']) expect(persisted).not.toContain(sentinel)
+  })
+
+  it.skipIf(process.platform === 'win32')('refuses native runtime entry before spawn or evidence mutation on non-Windows', async () => {
+    const d = getDriver()
+    const project = makeProject()
+    const spawn = vi.fn()
+    const createRoots = vi.spyOn(runner, 'createBatchImportR8Roots')
+    const mkdir = vi.spyOn(fs, 'mkdirSync')
+    const write = vi.spyOn(fs, 'writeFileSync')
+    const result = await d.runCli([d.RUNTIME_FLAG, d.SESSION_ROOT_FLAG, project.sessionRoot], {
+      projectRoot: project.projectRoot, sessionWorkspaceRoot: project.workspaceRoot,
+      platform: process.platform, env: {}, verifySourceSnapshot: () => ({ source: 'controlled-source' }),
+      dependencies: { fs, spawn, portFree: async () => true, snapshotProcesses: async () => ({ processes: [], listeners: [] }) },
+    })
+    expect(result).toMatchObject({ ok: false, failure: 'R15 process ownership adapter is Windows-only' })
+    expect(spawn).not.toHaveBeenCalled()
+    expect(createRoots).not.toHaveBeenCalled()
+    expect(mkdir).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    expect(fs.existsSync(project.sessionRoot)).toBe(false)
+    expect(fs.readdirSync(project.workspaceRoot)).toEqual([])
   })
 })

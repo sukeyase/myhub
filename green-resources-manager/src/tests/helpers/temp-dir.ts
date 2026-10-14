@@ -44,14 +44,10 @@ function assertSafeRelative(relativePath: string): void {
   if (!relativePath || relativePath.length === 0) {
     throw new Error(`[temp-dir] 路径不能为空`)
   }
-  if (path.isAbsolute(relativePath)) {
+  if (path.posix.isAbsolute(relativePath) || path.win32.isAbsolute(relativePath)) {
     throw new Error(`[temp-dir] 禁止使用绝对路径: ${relativePath}`)
   }
-  const segments = relativePath.split(path.sep)
-  if (segments.includes('..')) {
-    throw new Error(`[temp-dir] 禁止路径逃逸 (..): ${relativePath}`)
-  }
-  // 同时检查 Windows 风格的 ..
+  const segments = relativePath.split(/[\\/]/)
   if (segments.includes('..')) {
     throw new Error(`[temp-dir] 禁止路径逃逸 (..): ${relativePath}`)
   }

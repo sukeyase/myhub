@@ -146,6 +146,54 @@ describe('createTempDir 路径安全', () => {
   })
 })
 
+describe('createTempDir cross-platform path validation', () => {
+  const unsafePaths = [
+    '/absolute',
+    'C:\\windows',
+    'C:/windows',
+    'C:\\',
+    '\\\\server\\share\\file',
+    '//server/share/file',
+    '\\rooted',
+    '..\\escape',
+    'nested\\..\\escape',
+    'nested/..\\escape',
+    'nested\\../escape',
+    'nested/../escape',
+  ]
+
+  for (const operation of ['mkdir', 'writeFile'] as const) {
+    it.each(unsafePaths)(`${operation} rejects %s before mutation`, (input) => {
+      const tmp = createTempDir()
+      try {
+        expect(() => operation === 'mkdir' ? tmp.mkdir(input) : tmp.writeFile(input, 'unsafe')).toThrow()
+        expect(fs.readdirSync(tmp.path)).toEqual([])
+      } finally {
+        tmp.cleanup()
+      }
+    })
+  }
+
+  it('preserves host-native nested writes and cleanup ownership', () => {
+    const tmp = createTempDir()
+    const other = createTempDir()
+    try {
+      const sentinel = other.writeFile('sentinel.txt', 'preserve')
+      const nested = tmp.mkdir(path.join('safe', 'nested'))
+      const file = tmp.writeFile(path.join('safe', 'nested', 'file.txt'), 'content')
+      expect(nested).toBe(path.join(tmp.path, 'safe', 'nested'))
+      expect(file).toBe(path.join(nested, 'file.txt'))
+      expect(fs.readFileSync(file, 'utf8')).toBe('content')
+      tmp.cleanup()
+      expect(fs.existsSync(tmp.path)).toBe(false)
+      expect(fs.readFileSync(sentinel, 'utf8')).toBe('preserve')
+    } finally {
+      tmp.cleanup()
+      other.cleanup()
+    }
+  })
+})
+
 describe('createTempDirWithFiles', () => {
   it('创建预置文件结构', () => {
     const tmp = createTempDirWithFiles({

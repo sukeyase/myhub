@@ -59,27 +59,27 @@ export class FormField_SelectEngine extends FormField {
 		{name: 'Unity', icon: 'unity.png'},
 		{name: 'Unreal Engine', icon: 'unreal.png'},
 		{name: 'Godot', icon: 'godot.png'},
-		{name: 'CryEngine', icon: 'default.png'},
-		{name: 'Source Engine', icon: 'default.png'},
+		{name: 'CryEngine', icon: ''},
+		{name: 'Source Engine', icon: ''},
 
 		// Web / 桌面壳 / 跨平台（独立游戏常用）
-		{name: 'Electron', icon: 'default.png'},
+		{name: 'Electron', icon: ''},
 		{name: 'NW.js', icon: 'rmmz.png'},
-		{name: 'Tauri', icon: 'default.png'},
+		{name: 'Tauri', icon: ''},
 
 		// 独立 / 轻量游戏引擎
-		{name: 'GameMaker Studio', icon: 'default.png'},
-		{name: 'Defold', icon: 'default.png'},
-		{name: 'Cocos2d', icon: 'default.png'},
-		{name: 'Cocos Creator', icon: 'default.png'},
-		{name: 'Phaser', icon: 'default.png'},
-		{name: 'Love2D', icon: 'default.png'},
-		{name: 'MonoGame', icon: 'default.png'},
-		{name: 'XNA', icon: 'default.png'},
-		{name: 'libGDX', icon: 'default.png'},
-		{name: 'Bevy', icon: 'default.png'},
-		{name: 'HaxeFlixel', icon: 'default.png'},
-		{name: 'GDevelop', icon: 'default.png'},
+		{name: 'GameMaker Studio', icon: ''},
+		{name: 'Defold', icon: ''},
+		{name: 'Cocos2d', icon: ''},
+		{name: 'Cocos Creator', icon: ''},
+		{name: 'Phaser', icon: ''},
+		{name: 'Love2D', icon: ''},
+		{name: 'MonoGame', icon: ''},
+		{name: 'XNA', icon: ''},
+		{name: 'libGDX', icon: ''},
+		{name: 'Bevy', icon: ''},
+		{name: 'HaxeFlixel', icon: ''},
+		{name: 'GDevelop', icon: ''},
 
 		// Galgame / 视觉小说引擎
 		{name: "Ren'Py", icon: 'renpy.png'},
@@ -87,16 +87,16 @@ export class FormField_SelectEngine extends FormField {
 		{name: 'TyranoScript', icon: 'tyscript.png'},
 		{name: 'Kirikiri / 吉里吉里', icon: 'krkr.png'},
 		{name: 'Kirikiri Z', icon: 'krkr.png'},
-		{name: 'CatSystem2', icon: 'default.png'},
-		{name: 'Ethornell (BGI)', icon: 'default.png'},
-		{name: 'Entis', icon: 'default.png'},
-		{name: 'NScripter', icon: 'default.png'},
-		{name: 'ONScripter', icon: 'default.png'},
-		{name: 'Artemis Engine', icon: 'default.png'},
-		{name: 'Visual Novel Maker', icon: 'default.png'},
-		{name: 'MondayOFF VN Engine', icon: 'default.png'},
-		{name: 'Unity + VN Framework', icon: 'default.png'},
-		{name: 'Godot + VN Plugin', icon: 'default.png'},
+		{name: 'CatSystem2', icon: ''},
+		{name: 'Ethornell (BGI)', icon: ''},
+		{name: 'Entis', icon: ''},
+		{name: 'NScripter', icon: ''},
+		{name: 'ONScripter', icon: ''},
+		{name: 'Artemis Engine', icon: ''},
+		{name: 'Visual Novel Maker', icon: ''},
+		{name: 'MondayOFF VN Engine', icon: ''},
+		{name: 'Unity + VN Framework', icon: ''},
+		{name: 'Godot + VN Plugin', icon: ''},
 
 		// RPG 系
 		{name: 'RPG Maker 2000/2003', icon: 'rm2k.png'},
@@ -111,23 +111,23 @@ export class FormField_SelectEngine extends FormField {
 		{name: 'RPG Developer Bakin', icon: 'bakin.png'},
 
 		// 交互叙事 / 非传统游戏
-		{name: 'Twine', icon: 'default.png'},
-		{name: 'Ink', icon: 'default.png'},
-		{name: 'Yarn Spinner', icon: 'default.png'},
+		{name: 'Twine', icon: ''},
+		{name: 'Ink', icon: ''},
+		{name: 'Yarn Spinner', icon: ''},
 
 		// 可视化 / 教育
-		{name: 'Scratch', icon: 'default.png'},
-		{name: 'Construct', icon: 'default.png'},
-		{name: 'Clickteam Fusion', icon: 'default.png'},
+		{name: 'Scratch', icon: ''},
+		{name: 'Construct', icon: ''},
+		{name: 'Clickteam Fusion', icon: ''},
 
 		// 底层 / 语言级
 		{name: 'Flash / ActionScript', icon: 'flash.png'},
 		{name: 'Java', icon: 'java.png'},
 		{name: 'Python / Pygame', icon: 'python.png'},
-		{name: 'C++ 自研引擎', icon: 'default.png'},
+		{name: 'C++ 自研引擎', icon: ''},
 
 		// 兜底
-		{name: '其他', icon: 'default.png'}
+		{name: '其他', icon: ''}
 	]
 
 	constructor(fieldName: string, required?: boolean) {

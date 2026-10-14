@@ -50,7 +50,7 @@ async function writeJsonFile(filePath, data) {
     // R5 v3：路径语义修复——configs/ 静态配置走应用配置根（开发=项目根，打包=win-unpacked），
     // SaveData/ 等普通相对路径基于 process.cwd()；绝对路径原样；路径逃逸 fail-closed。
     // 写入目标解析失败或逃逸 → 结构化写入失败，不回退其他危险目录。
-    const resolved = resolveJsonFilePath(filePath, { forWrite: true })
+    const resolved = resolveJsonFilePath(filePath, { forWrite: true, forIO: true })
     if (!resolved.path) {
       return { success: false, error: resolved.error || '无效的文件路径' }
     }
@@ -255,7 +255,7 @@ async function readJsonFile(filePath) {
   try {
     // R5 v3：与 writeJsonFile 相同的路径语义（读取允许只读 asar 场景，但解析结果
     // 优先外部 extraFiles configs；路径逃逸同样 fail-closed）
-    const resolved = resolveJsonFilePath(filePath)
+    const resolved = resolveJsonFilePath(filePath, { forIO: true })
     if (!resolved.path) {
       return { success: false, error: resolved.error || '无效的文件路径' }
     }

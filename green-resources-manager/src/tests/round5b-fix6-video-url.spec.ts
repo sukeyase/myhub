@@ -4,7 +4,7 @@
  *
  * 真实调用 buildVideoPageUrl（pathToFileURL + searchParams）、isAllowedVideoNavigation、
  * openVideoWindow（mock electron 捕获 loadURL 实参）。覆盖：
- *  - 构造结果必须是规范 file:///C:/... 形式（非手工拼接）；
+ *  - 构造结果必须是原生平台的规范 file URL（非手工拼接）；Windows 字面路径另行覆盖；
  *  - path/title 经 searchParams 设置，正确处理中文/空格/#/? 等字符；
  *  - 传给 loadURL 的同一个 URL 直接交给 isAllowedVideoNavigation 返回 true；
  *  - query/hash 不影响精确页面比较。
@@ -14,29 +14,31 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const { buildVideoPageUrl, isAllowedVideoNavigation } = require('../../electron/window/video-window')
 
-const PAGE = 'C:\\app\\public\\html\\video-player.html'
+const PAGE = join(tmpdir(), 'gr-video-页面 space', 'public', 'html', 'video-player.html')
+const PAGE_URL = pathToFileURL(PAGE)
 
 describe('Round 5B-Fix 6 — buildVideoPageUrl 规范 URL 构造', () => {
-  it('pathToFileURL 生成规范 file:///C:/... 形式', () => {
+  it('pathToFileURL generates the exact native page URL', () => {
     const url = buildVideoPageUrl(PAGE, 'D:\\movies\\a.mp4', '播放器')
-    expect(url.startsWith('file:///C:/app/public/html/video-player.html?')).toBe(true)
+    expect(url.startsWith(PAGE_URL.href + '?')).toBe(true)
     expect(url).not.toMatch(/file:\/\/C:/)
-    expect(url).toContain('file:///C:/app/public/html/video-player.html?')
+    expect(url).toContain(PAGE_URL.href + '?')
   })
 
   it('中文 / 空格 / # / ? 等字符经 searchParams 正确编码', () => {
     const filePath = 'D:\\videos\\电影 第二部#special?part.mp4'
     const url = buildVideoPageUrl(PAGE, filePath, '标题 中文#x?y')
     const u = new URL(url)
-    expect(decodeURIComponent(u.searchParams.get('path') || '')).toBe(filePath)
-    expect(decodeURIComponent(u.searchParams.get('title') || '')).toBe('标题 中文#x?y')
+    expect(u.searchParams.get('path')).toBe(filePath)
+    expect(u.searchParams.get('title')).toBe('标题 中文#x?y')
     // 路径部分不受 query 影响（仍精确等于页面）
-    expect(u.pathname).toBe('/C:/app/public/html/video-player.html')
+    expect(u.pathname).toBe(PAGE_URL.pathname)
   })
 
   it('query/hash 不影响精确页面比较：同一 URL 交给 isAllowedVideoNavigation 返回 true', () => {
@@ -47,8 +49,13 @@ describe('Round 5B-Fix 6 — buildVideoPageUrl 规范 URL 构造', () => {
   })
 
   it('编码后路径 / 逃逸仍被拒绝', () => {
-    expect(isAllowedVideoNavigation('file:///C:/app/public/html/%2e%2e/evil.html', PAGE)).toBe(false)
-    expect(isAllowedVideoNavigation('file:///C:/app%5c..%5c..%5cpet.html', PAGE)).toBe(false)
+    const base = PAGE_URL.href.slice(0, PAGE_URL.href.lastIndexOf('/') + 1)
+    expect(isAllowedVideoNavigation(PAGE_URL.href, PAGE)).toBe(true)
+    for (const target of [base + 'evil.html', base + '../html/video-player.html',
+      base + '%2e%2e/html/video-player.html', base + '%5c..%5cvideo-player.html',
+      PAGE_URL.href.replace('file:///', 'file://server/')]) {
+      expect(isAllowedVideoNavigation(target, PAGE)).toBe(false)
+    }
   })
 })
 

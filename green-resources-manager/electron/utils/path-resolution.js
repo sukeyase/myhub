@@ -7,7 +7,8 @@
  *
  * 路径契约：
  *   A. 绝对路径（C:\...、D:/...、UNC、path.isAbsolute 为 true 的路径）
- *      原样返回，绝不重新定位。
+ *      原样返回，绝不重新定位。非 Windows 的 UNC 支持仅为普通 server/share 词法保留；
+ *      forIO 模式拒绝外来 Windows 路径，避免其成为本地 cwd 相对文件。
  *   B. 静态应用配置（configs/ 白名单下的相对路径，如 configs/pages/pageOrder.json）
  *      解析到静态配置根：
  *        - 开发环境：path.resolve(__dirname, '../..')/configs（项目根/configs）
@@ -165,7 +166,7 @@ function resolveStaticConfigPath(filePath, env, options = {}) {
 /**
  * 统一解析 readJsonFile/writeJsonFile 的路径输入。
  * @param {string} filePath - 文件路径
- * @param {{ forWrite?: boolean }} [options] - forWrite=true（写入）时排除 app.asar 根
+ * @param {{ forWrite?: boolean, forIO?: boolean }} [options] - forIO rejects foreign Windows paths before native filesystem access
  * @returns {{ path: string } | { path: null, error: string }}
  */
 function resolveJsonFilePath(filePath, options = {}) {
@@ -174,6 +175,27 @@ function resolveJsonFilePath(filePath, options = {}) {
   // 空字符串与非字符串输入 → 结构化错误（fail-closed）
   if (typeof filePath !== 'string' || filePath.length === 0) {
     return { path: null, error: '无效的文件路径（空或非字符串）' }
+  }
+
+  // Lexical preservation is not filesystem authorization. On POSIX, Windows
+  // drive/backslash-rooted spellings can alias local cwd-relative filenames.
+  // Keep native Windows semantics unchanged; never translate foreign paths.
+  if (process.platform !== 'win32') {
+    const foreignDrive = /^[a-zA-Z]:[\\/]/.test(filePath)
+    const backslashRooted = filePath.startsWith('\\')
+    if (options.forIO && (foreignDrive || backslashRooted)) {
+      return { path: null, error: 'Windows 路径不能用于当前平台的文件访问' }
+    }
+    if (backslashRooted) {
+      // Ordinary UNC only: a server and share are required. Device namespaces
+      // are deliberately not added to the cross-platform lexical contract.
+      const unc = /^\\\\([^\\/]+)[\\/]([^\\/]+)(?:[\\/].*)?$/.exec(filePath)
+      if (!unc || ['.', '..', '?'].includes(unc[1]) ||
+          ['.', '..'].includes(unc[2]) || filePath.includes('\0')) {
+        return { path: null, error: '无效或不支持的 Windows UNC 路径' }
+      }
+      return { path: filePath }
+    }
   }
 
   // A. 绝对路径（含 Windows 盘符、UNC）原样返回

@@ -330,12 +330,20 @@ describe('Windows 路径细节', () => {
     expect(resolveJsonFilePath('c:\\x\\y.json').path).toBe('c:\\x\\y.json')
   })
 
-  it('configs 前缀大小写不敏感（Windows）', () => {
+  it.skipIf(process.platform !== 'win32')('configs 前缀大小写不敏感（Windows）', () => {
     const { project, configs } = makeDevLayout()
     setPathEnv({ appRoot: project, resourcesPath: null, cwd: makeTmp() })
     const resolved = resolveJsonFilePath('CONFIGS/pages/pageOrder.json')
     expect(resolved.error).toBeUndefined()
     expect(resolved.path.toLowerCase()).toBe(path.join(configs, 'pages', 'pageOrder.json').toLowerCase())
+  })
+
+  it.skipIf(process.platform === 'win32')('POSIX rejects uppercase CONFIGS rather than changing config containment', () => {
+    const { project } = makeDevLayout()
+    setPathEnv({ appRoot: project, resourcesPath: null, cwd: makeTmp() })
+    const resolved = resolveJsonFilePath('CONFIGS/pages/pageOrder.json')
+    expect(resolved.path).toBeNull()
+    expect(resolved.error).toContain('逃逸')
   })
 
   it('空字符串与非字符串输入 → 结构化错误（fail-closed）', () => {

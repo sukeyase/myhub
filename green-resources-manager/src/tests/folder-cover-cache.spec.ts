@@ -183,8 +183,12 @@ describe('IS-05: Extension/signature mismatch via validateImageFileLayer1', () =
 
 describe('IS-09: classifyCoverProtocol', () => {
   it('absolute path', () => {
-    expect(coverCache.classifyCoverProtocol('D:\\Games\\cover.jpg')).toBe('absolute')
+    expect(coverCache.classifyCoverProtocol(path.join(os.tmpdir(), 'gr-cover-fixture', 'cover.jpg'))).toBe('absolute')
     expect(coverCache.classifyCoverProtocol('/usr/local/cover.png')).toBe('absolute')
+  })
+
+  it.skipIf(process.platform !== 'win32')('Windows drive absolute path (NOT RUN off Windows)', () => {
+    expect(coverCache.classifyCoverProtocol('D:\\Games\\cover.jpg')).toBe('absolute')
   })
 
   it('relative path', () => {
@@ -225,25 +229,42 @@ describe('IS-09: classifyCoverProtocol', () => {
 // ============================================================================
 
 describe('IS-10: isPathWithin boundary check', () => {
-  it('candidate equals root', () => {
+  let root: string
+  beforeEach(() => { root = makeTempDir() })
+  afterEach(() => { cleanupTempDir(root) })
+  it('candidate equals root', () => { expect(coverCache.isPathWithin(root, root)).toBe(true) })
+  it('candidate starts with root + sep', () => {
+    expect(coverCache.isPathWithin(path.join(root, 'subdir', 'file.txt'), root)).toBe(true)
+  })
+  it('candidate is sibling (prefix collision)', () => {
+    expect(coverCache.isPathWithin(path.join(root + '-backup', 'file.txt'), root)).toBe(false)
+  })
+  it('candidate is parent', () => { expect(coverCache.isPathWithin(path.dirname(root), root)).toBe(false) })
+  it('candidate traverses outside root', () => {
+    expect(coverCache.isPathWithin(path.join(root, '..', 'escaped.txt'), root)).toBe(false)
+  })
+})
+
+describe('IS-10: Windows literal boundary coverage (NOT RUN off Windows)', () => {
+  it.skipIf(process.platform !== 'win32')('candidate equals root', () => {
     const root = 'C:\\data'
     const candidate = 'C:\\data'
     expect(coverCache.isPathWithin(candidate, root)).toBe(true)
   })
 
-  it('candidate starts with root + sep', () => {
+  it.skipIf(process.platform !== 'win32')('candidate starts with root + sep', () => {
     const root = 'C:\\data'
     const candidate = 'C:\\data\\subdir\\file.txt'
     expect(coverCache.isPathWithin(candidate, root)).toBe(true)
   })
 
-  it('candidate is sibling (prefix collision)', () => {
+  it.skipIf(process.platform !== 'win32')('candidate is sibling (prefix collision)', () => {
     const root = 'C:\\data'
     const candidate = 'C:\\data-backup\\file.txt'
     expect(coverCache.isPathWithin(candidate, root)).toBe(false)
   })
 
-  it('candidate is parent', () => {
+  it.skipIf(process.platform !== 'win32')('candidate is parent', () => {
     const root = 'C:\\data\\subdir'
     const candidate = 'C:\\data'
     expect(coverCache.isPathWithin(candidate, root)).toBe(false)

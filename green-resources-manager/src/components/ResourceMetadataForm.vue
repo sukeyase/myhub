@@ -12,7 +12,7 @@
       <template v-else-if="field instanceof FormField_SelectEngine">
         <fun-select-slot :id="key" v-model="localFormData[key]" :placeholder="getFieldPlaceholder(key, field)">
           <fun-option v-for="option in getSelectOptions(key, field)" :key="option.value" :value="option.value" :label="option.label">
-            <div><img :src="getOptionIcon(option.icon)" alt="icon" style="width: 16px; height: 16px">&nbsp;<span>{{option.label}}</span></div>
+            <div><EngineOptionIcon :icon="option.icon" />&nbsp;<span>{{option.label}}</span></div>
           </fun-option>
         </fun-select-slot>
         <div class="engine-auto-detect">
@@ -62,6 +62,7 @@ import {computed, PropType} from 'vue'
 import {useThemePack} from '../composables/themeAssets/useThemeAssets'
 import {resolveCover} from '../utils/themeRuntime'
 import AppIcon from './common/AppIcon.vue'
+import EngineOptionIcon from './common/EngineOptionIcon.vue'
 import saveManager from '../utils/SaveManager.ts'
 import notify from '../utils/NotificationService.ts'
 import alertService from '../utils/AlertService.ts'
@@ -82,7 +83,7 @@ const FOLDER_MODE_EXCLUDE_KEYS = new Set(['coverPath', 'thumbnail', 'resourcePat
 
 export default {
   name: 'ResourceMetadataForm',
-  components: { AppIcon, FunSelectSlot, FunOption, FunTagInput, FunTextarea, FunInput, FunSelect },
+  components: { AppIcon, EngineOptionIcon, FunSelectSlot, FunOption, FunTagInput, FunTextarea, FunInput, FunSelect },
   props: {
     resourceClass: { type: Function, required: true } as any,
     formData: { type: Object, required: true },
@@ -161,7 +162,6 @@ export default {
     getFieldLabel(key: string, field: any) { if (!field) return key; return field.required ? `${field.fieldName} *` : field.fieldName },
     getFieldPlaceholder(_key: string, field: any) { if (field instanceof FormField_Select) return `请选择${field.fieldName}`; if (field instanceof FormField_Textarea) return '输入简介或描述...'; if (field instanceof FormField_SelectFile) return `选择${field.fieldName}`; if (field instanceof FormField_SelectFolder) return `选择${field.fieldName}`; return `请输入${field.fieldName}` },
     getSelectOptions(_key: string, field: any) { if ('options' in field && Array.isArray(field.options)) { if (field.options.every((e: any) => typeof e === 'string')) return field.options.map((o: string) => ({ value: o, label: o, icon: null })); if (field.options.every((e: any) => typeof e === 'object')) return field.options.map((o: any) => ({ value: o.name, label: o.name, icon: o.icon || null })) } return [] },
-    getOptionIcon(icon: string) { return icon ? ('./icon/engine/' + icon) : './icon/engine/default.png' },
     isCoverField(field: any) { return field instanceof FormField_SelectGameCover || field instanceof FormField_SelectMangaCover || field instanceof FormField_SelectVideoThumbnail || (field instanceof FormField_SelectFile && 'filters' in field && Array.isArray(field.filters) && field.filters.some((f: any) => f.extensions && f.extensions.some((e: string) => ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(e.toLowerCase())))) },
     isExecutableFileField(field: any) { return field instanceof FormField_SelectFile && 'filters' in field && Array.isArray(field.filters) && field.filters.some((f: any) => f.extensions && f.extensions.some((e: string) => ['exe', 'dll', '*'].includes(e.toLowerCase()))) },
     getExecutablePathValue() { const ri = (this as any).createResourceInstance(); if (!ri) return ''; for (const key in ri) { const v = (ri as any)[key]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_SelectFile && (this as any).isExecutableFileField(f)) return (this as any).localFormData[key] || '' } return '' },
