@@ -1,6 +1,7 @@
 <template>
   <div 
     v-if="internalVisible" 
+    ref="overlayRef"
     class="fun-confirm-overlay" 
     @mousedown="handleOverlayMouseDown"
   >
@@ -70,10 +71,39 @@ const internalDefaultCancel = ref(true)
 const resolveCallback = ref<((value: boolean) => void) | null>(null)
 const confirmButtonRef = ref<InstanceType<typeof FunButton> | null>(null)
 const cancelButtonRef = ref<InstanceType<typeof FunButton> | null>(null)
+const overlayRef = ref<HTMLElement | null>(null)
+let previousFocus: HTMLElement | null = null
+let focusGeneration = 0
+let disposed = false
+
+function captureFocus() {
+  // Replacing a pending confirmation keeps its original opener, not its own button.
+  if (!internalVisible.value && !overlayRef.value?.contains(document.activeElement)) {
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+  focusGeneration += 1
+}
+
+function restoreFocus() {
+  const target = previousFocus
+  const overlay = overlayRef.value
+  const generation = ++focusGeneration
+  nextTick(() => {
+    if (disposed || internalVisible.value || generation !== focusGeneration) return
+    previousFocus = null
+    if (!target?.isConnected) return
+    // A newer editor/navigation may have focused something else while this closed.
+    const active = document.activeElement
+    if (active && active !== document.body && !overlay?.contains(active)) return
+    target.focus()
+  })
+}
+
 
 // 支持通过 props 控制
 watch(() => props.visible, (newVal: boolean) => {
   if (newVal) {
+    captureFocus()
     internalVisible.value = true
     internalTitle.value = props.title
     internalMessage.value = props.message
@@ -86,6 +116,7 @@ watch(() => props.visible, (newVal: boolean) => {
   } else {
     internalVisible.value = false
     document.removeEventListener('keydown', handleKeydown)
+    restoreFocus()
   }
 })
 
@@ -96,6 +127,7 @@ function showConfirm(
   resolve?: (value: boolean) => void,
   defaultCancel: boolean = true
 ) {
+  captureFocus()
   const previousResolve = resolveCallback.value
   resolveCallback.value = resolve || null
   internalTitle.value = title
@@ -114,6 +146,7 @@ function showConfirm(
 
 // 聚焦默认按钮
 function focusDefaultButton() {
+  if (disposed || !internalVisible.value) return
   if (internalDefaultCancel.value) {
     // 默认取消：焦点在取消按钮
     const cancelButton = cancelButtonRef.value?.$el as HTMLButtonElement
@@ -134,6 +167,7 @@ function handleConfirm() {
   resolveCallback.value = null
   internalVisible.value = false
   document.removeEventListener('keydown', handleKeydown)
+  restoreFocus()
   emit('confirm')
   emit('close')
   // 调用 resolve 回调（如果存在）
@@ -145,6 +179,7 @@ function handleCancel() {
   resolveCallback.value = null
   internalVisible.value = false
   document.removeEventListener('keydown', handleKeydown)
+  restoreFocus()
   emit('cancel')
   emit('close')
   // 调用 resolve 回调（如果存在）
@@ -168,6 +203,9 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 onBeforeUnmount(() => {
+  disposed = true
+  focusGeneration += 1
+  previousFocus = null
   document.removeEventListener('keydown', handleKeydown)
   const pendingResolve = resolveCallback.value
   resolveCallback.value = null

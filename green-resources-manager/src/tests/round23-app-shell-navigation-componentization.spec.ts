@@ -1570,6 +1570,28 @@ describe('真实 App.vue 集成：组件化后的导航子树（要求 1/3/4/15/
     expect(w.find('.grm-desktop-frame').classes()).toContain('grm-desktop-frame--navigation-docked')
   })
 
+  it('分类边缘收起按钮保持独立状态，关闭后焦点回到可展开的图标栏按钮', async () => {
+    const { w, vm } = await mountApp()
+    const collapse = w.get('.grm-desktop-navigation__collapse-button')
+    expect(collapse.attributes('title')).toBe('收起资源分类')
+    expect(collapse.attributes('aria-controls')).toBe('app-resource-category-panel')
+    expect(collapse.get('svg').attributes('data-icon-key')).toBe('chevron-left')
+    expect(collapse.get('svg').attributes('width')).toBe('20')
+    await collapse.trigger('click')
+    await nextTick()
+    const expand = w.get('.grm-desktop-navigation__resource-toggle')
+    expect(expand.attributes('aria-expanded')).toBe('false')
+    expect(expand.attributes('title')).toBe('展开资源分类')
+    expect(document.activeElement).toBe(expand.element)
+    expect(vm.shell.state.sidebarVisible).toBe(true)
+    expect(w.find('#app-resource-category-panel').exists()).toBe(false)
+    await expand.trigger('click')
+    await nextTick()
+    expect(w.find('#app-resource-category-panel').exists()).toBe(true)
+    expect(expand.attributes('aria-expanded')).toBe('true')
+    expect(vm.shell.state.sidebarVisible).toBe(true)
+  })
+
   it('宽度拖拽与窄栏阈值（100～200 边界）', async () => {
     const { w, vm } = await mountApp()
     const resizer = w.find('.grm-desktop-navigation-resizer')

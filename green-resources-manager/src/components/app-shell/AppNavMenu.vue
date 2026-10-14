@@ -171,7 +171,7 @@
             title="收起资源分类"
             @click="collapseCategoryColumn"
           >
-            <AdaptiveThemeIcon name="chevron-right" :theme-id="themeId" decorative size="16" />
+            <AdaptiveThemeIcon name="chevron-left" :theme-id="themeId" decorative size="20" />
           </button>
         </div>
         <div v-if="resourceImportItems.length" class="grm-desktop-navigation__import-actions">
@@ -613,25 +613,21 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
 
 .grm-desktop-navigation__collapse-button {
   display: grid;
-  flex: 0 0 32px;
+  flex: 0 0 36px;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-color, #d7dee8);
   border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary, #64748b);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-primary, #1f2937);
   cursor: pointer;
 }
 
 .grm-desktop-navigation__collapse-button:hover {
   border-color: var(--border-color, #d7dee8);
   background: var(--bg-sidebar-hover);
-}
-
-.grm-desktop-navigation__collapse-button :deep(svg) {
-  transform: rotate(180deg);
 }
 
 .grm-desktop-navigation__import-actions {

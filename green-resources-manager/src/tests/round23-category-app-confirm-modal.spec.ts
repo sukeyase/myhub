@@ -156,6 +156,57 @@ afterEach(() => {
 })
 
 describe('批5｜CategoryEditDialog 放弃脏编辑：真实应用内确认链', () => {
+  it('returns focus after repeated pointer/Escape cancellation, then confirms and reopens cleanly', async () => {
+    mountConfirmHost()
+    const categoryCreate = vi.fn()
+    setElectronApi({ categoryCreate })
+    const w = mount(CategoryEditDialog, {
+      props: { visible: true, mode: 'create', category: null },
+      attachTo: document.body,
+    })
+    const escapeFromFocus = async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+    }
+    try {
+      await flushPromises()
+      const input = w.find('input[type="text"]')
+      await input.setValue('qa-escape')
+      expect(document.activeElement).toBe(input.element)
+      for (const cancelWithPointer of [true, false, true]) {
+        await escapeFromFocus()
+        expect(funConfirmOverlay()).not.toBeNull()
+        if (cancelWithPointer) {
+          const cancel = document.querySelector<HTMLButtonElement>('.fun-confirm__button--cancel')!
+          cancel.focus()
+          cancel.click()
+          await flushPromises()
+        } else {
+          await escapeFromFocus()
+        }
+        expect(funConfirmOverlay()).toBeNull()
+        expect(document.activeElement).toBe(input.element)
+        expect((input.element as HTMLInputElement).value).toBe('qa-escape')
+        expect(w.emitted('close')).toBeUndefined()
+      }
+      await escapeFromFocus()
+      activateFocusedButton()
+      await flushPromises()
+      expect(w.emitted('close')).toHaveLength(1)
+      await w.setProps({ visible: false })
+      await w.setProps({ visible: true })
+      await flushPromises()
+      expect((w.find('input[type="text"]').element as HTMLInputElement).value).toBe('')
+      expect(document.activeElement).toBe(w.find('input[type="text"]').element)
+      await escapeFromFocus()
+      expect(w.emitted('close')).toHaveLength(2)
+      expect(funConfirmOverlay()).toBeNull()
+      expect(categoryCreate).not.toHaveBeenCalled()
+    } finally {
+      w.unmount()
+    }
+  })
+
   it('Escape 取消 → 确认框关闭且编辑对话框保持打开；确定 → 关闭编辑对话框', async () => {
     mountConfirmHost()
     const w = mount(CategoryEditDialog, {

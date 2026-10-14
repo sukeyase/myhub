@@ -33,14 +33,19 @@
               :aria-expanded="shell.state.sidebarVisible"
               aria-controls="app-primary-navigation"
               :aria-label="shell.state.sidebarVisible ? $t('nav.collapseNavigation') : $t('nav.showNavigation')"
+              :title="shell.state.sidebarVisible ? $t('nav.collapseNavigation') : $t('nav.showNavigation')"
               @click="toggleSidebar"
             >
-              <AdaptiveThemeIcon
-                :name="shell.state.sidebarVisible ? 'panel-left-close' : 'panel-left-open'"
-                :theme-id="themePackId"
-                size="20"
-                decorative
-              />
+              <svg
+                viewBox="0 0 24 24" width="24" height="24" fill="none"
+                stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                aria-hidden="true"
+                :data-icon-key="shell.state.sidebarVisible ? 'panel-left-close' : 'panel-left-open'"
+              >
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M9 4v16" />
+                <path :d="shell.state.sidebarVisible ? 'M16 9l-3 3 3 3' : 'M13 9l3 3-3 3'" />
+              </svg>
             </button>
           </template>
         </TabBar>
@@ -212,7 +217,6 @@ import { getPageExitOwners } from './composables/useApplicationExit'
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
 import TabBar from './components/TabBar.vue'
 import AppIcon from './components/common/AppIcon.vue'
-import AdaptiveThemeIcon from './components/theme-icons/AdaptiveThemeIcon.vue'
 import AppSidebar from './components/app-shell/AppSidebar.vue'
 import GlobalDialogHost from './components/app-shell/GlobalDialogHost.vue'
 import GlobalBatchImportHost from './components/app-shell/GlobalBatchImportHost.vue'
@@ -286,7 +290,6 @@ export default {
     GlobalAudioPlayer,
     TabBar,
     AppIcon,
-    AdaptiveThemeIcon,
     AppSidebar,
     GlobalDialogHost,
     GlobalBatchImportHost,
