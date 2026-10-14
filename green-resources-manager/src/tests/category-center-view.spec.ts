@@ -439,14 +439,19 @@ describe('CategoryCenterView 广播同步与清理 (T-V1)', () => {
     w.unmount()
   })
 
-  it('键盘可达：分类卡片 tabindex=0，卡面 Enter 只选中右栏并停留；进入经按钮', async () => {
+  it('键盘可达：原生选择按钮只选中右栏并停留；进入经独立按钮', async () => {
     const { w, router } = await mountView()
     const card = w.findAll('.category-card').find((c) => c.text().includes('游戏'))!
-    expect(card.attributes('tabindex')).toBe('0')
-    expect(card.attributes('role')).toBe('button')
-    await card.trigger('keydown', { key: 'Enter' })
+    expect(card.attributes('tabindex')).toBeUndefined()
+    expect(card.attributes('role')).toBeUndefined()
+    const select = card.get('[data-testid="category-select-action"]')
+    expect(select.element.tagName).toBe('BUTTON')
+    expect(select.attributes('aria-pressed')).toBe('false')
+    await select.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('category-center')
+    expect(select.attributes('aria-pressed')).toBe('true')
+    expect(w.get('[data-testid="category-context-summary"]').text()).toContain('游戏')
     // 「进入资源」按钮进入系统资源路由
     await card.find('.category-action-enter').trigger('click')
     await flushPromises()
@@ -525,7 +530,7 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
     w.unmount()
   })
 
-  it('分类中心卡片、筛选行与分类树的主图标都有中尺寸主题资产', async () => {
+  it('分类中心卡片、筛选行与分类树使用共享中尺寸分类 SVG', async () => {
     const childId = 'category-icon-child'
     const categories = [
       systemCat('games', '游戏', 1, { icon: '🎮' }),
@@ -538,7 +543,7 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
     try {
       const workspace = w.get('.category-center-workspace')
       const readConsumers = () => workspace.findAll('.category-card-icon').map((slot) => {
-        const asset = slot.find('img.adaptive-theme-icon__asset')
+        const asset = slot.find('svg.app-icon')
         return {
           kind: slot.element.closest('.category-card')?.getAttribute('data-kind') ?? 'missing',
           width: asset.exists() ? asset.attributes('width') : null,
@@ -550,15 +555,15 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
       await w.get('[data-testid="category-search-input"]').setValue('我的合集')
       await flushPromises()
       const filtered = readConsumers()
-      const missing = [...unfiltered, ...filtered].filter((consumer) => consumer.width === null || consumer.usesAppIcon)
+      const missing = [...unfiltered, ...filtered].filter((consumer) => consumer.width === null || !consumer.usesAppIcon)
 
-      expect(missing, '真实分类主图标仍由 AppIcon 绘制或没有主题资产').toEqual([])
+      expect(missing, '真实分类主图标缺少受信 AppIcon 几何').toEqual([])
       expect(unfiltered).toEqual([
-        { kind: 'system', width: '32', usesAppIcon: false },
-        { kind: 'system', width: '32', usesAppIcon: false },
-        { kind: 'custom', width: '24', usesAppIcon: false },
+        { kind: 'system', width: '32', usesAppIcon: true },
+        { kind: 'system', width: '32', usesAppIcon: true },
+        { kind: 'custom', width: '24', usesAppIcon: true },
       ])
-      expect(filtered).toEqual([{ kind: 'custom', width: '24', usesAppIcon: false }])
+      expect(filtered).toEqual([{ kind: 'custom', width: '24', usesAppIcon: true }])
 
       const enter = workspace.get('[data-testid="category-enter-action"]')
       expect(enter.find('svg.app-icon').exists()).toBe(true)
@@ -589,13 +594,14 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
     )
     const readAssetStates = () => workspace.findAll('.category-card-icon').map((slot) => {
       const host = slot.find('.adaptive-theme-icon')
-      const asset = slot.find('img.adaptive-theme-icon__asset')
+      const asset = slot.find('svg.app-icon')
       return {
         themePack: host.exists() ? host.attributes('data-theme-pack') : null,
         variant: host.exists() ? host.attributes('data-icon-variant') : null,
         logicalSize: host.exists() ? host.attributes('data-logical-size') : null,
         width: asset.exists() ? asset.attributes('width') : null,
-        src: asset.exists() ? asset.attributes('src') : null,
+        key: asset.exists() ? asset.attributes('data-icon-key') : null,
+        geometry: asset.exists() ? asset.html() : null,
       }
     })
     const emitTheme = (themeId: string) => {
@@ -613,9 +619,9 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
       expect(aAssets.map((asset) => asset.variant)).toEqual(['standard', 'standard', 'standard'])
       expect(aAssets.map((asset) => asset.logicalSize)).toEqual(['32', '32', '24'])
       expect(aAssets.map((asset) => asset.width)).toEqual(['32', '32', '24'])
-      expect(aAssets.some((asset) => asset.src?.endsWith('/themes/a/icons/core/game.svg'))).toBe(true)
-      expect(aAssets.some((asset) => asset.src?.endsWith('/themes/a/icons/core/video.svg'))).toBe(true)
-      expect(aAssets.some((asset) => asset.src?.endsWith('/themes/a/icons/core/novel.svg'))).toBe(true)
+      expect(aAssets.map((asset) => asset.key)).toEqual(['game', 'video', 'novel'])
+      expect(workspace.find('img.adaptive-theme-icon__asset').exists()).toBe(false)
+      expect(aAssets.every((asset) => asset.geometry?.includes('<path'))).toBe(true)
 
       for (const action of workspace.findAll('[data-testid="category-enter-action"]')) {
         expect(action.find('svg.app-icon').exists()).toBe(true)
@@ -629,22 +635,21 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
       await flushPromises()
       const dAssets = readAssetStates()
       expect(dAssets.map((asset) => asset.themePack)).toEqual(['d', 'd', 'd'])
-      expect(dAssets.map((asset) => asset.variant)).toEqual(['decorated', 'decorated', 'decorated'])
+      expect(dAssets.map((asset) => asset.variant)).toEqual(['standard', 'standard', 'standard'])
       expect(dAssets.map((asset) => asset.width)).toEqual(['32', '32', '24'])
-      expect(dAssets.every((asset) => asset.src?.includes('/themes/d/icons/decorated/'))).toBe(true)
-      expect(dAssets.some((asset) => asset.src?.includes('/themes/a/'))).toBe(false)
+      expect(dAssets.map((asset) => asset.geometry)).toEqual(aAssets.map((asset) => asset.geometry))
 
       await w.get('[data-testid="category-search-input"]').setValue('游戏')
       await flushPromises()
       const mixedViewAssets = readAssetStates()
       expect(mixedViewAssets).toHaveLength(2)
       expect(mixedViewAssets.map((asset) => asset.themePack)).toEqual(['d', 'd'])
-      expect(mixedViewAssets.map((asset) => asset.variant)).toEqual(['decorated', 'decorated'])
-      expect(mixedViewAssets.some((asset) => asset.src?.endsWith('/themes/d/icons/decorated/novel.svg'))).toBe(true)
+      expect(mixedViewAssets.map((asset) => asset.variant)).toEqual(['standard', 'standard'])
+      expect(mixedViewAssets.map((asset) => asset.key)).toEqual(['game', 'novel'])
       expect(activeAppearanceListeners()).toBe(1)
 
       const rowIcon = workspace.get('[data-testid="category-row-list"] .category-card-icon .adaptive-theme-icon')
-      await rowIcon.get('img.adaptive-theme-icon__asset').trigger('error')
+      expect(rowIcon.find('img').exists()).toBe(false)
       const fallback = rowIcon.get('svg.app-icon')
       expect(fallback.attributes('data-icon-key')).toBe('novel')
       expect(fallback.attributes('width')).toBe('24')
@@ -657,8 +662,7 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
       expect(bAssets.map((asset) => asset.themePack)).toEqual(['b', 'b'])
       expect(bAssets.map((asset) => asset.variant)).toEqual(['standard', 'standard'])
       expect(bAssets.map((asset) => asset.width)).toEqual(['32', '24'])
-      expect(bAssets.every((asset) => asset.src?.includes('/themes/b/icons/'))).toBe(true)
-      expect(bAssets.some((asset) => asset.src?.includes('/themes/d/'))).toBe(false)
+      expect(bAssets.map((asset) => asset.geometry)).toEqual(mixedViewAssets.map((asset) => asset.geometry))
       expect(activeAppearanceListeners()).toBe(1)
     } finally {
       w.unmount()

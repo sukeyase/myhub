@@ -16,6 +16,7 @@ import { relative, resolve } from 'node:path'
 import { BUILTIN_THEME_ASSETS, hasThemeAsset } from '../../utils/themeAssetIndex'
 import { FUTURE_THEME_ICON_KEYS, isSafeThemeAssetPath } from '../../utils/themeAssetContract'
 import { ICON_KEYS } from '../../utils/iconRegistry'
+import { resolveRuntimeThemeIcon } from '../../utils/themeRuntime'
 
 const PUBLIC_ROOT = resolve(process.cwd(), 'public')
 const THEMES_ROOT = resolve(PUBLIC_ROOT, 'themes')
@@ -99,14 +100,14 @@ function collectManifestPaths(pack: string, m: Record<string, any>): string[] {
 // ---------------------------------------------------------------------------
 
 describe('theme asset inventory — 磁盘与冻结索引', () => {
-  it('A 必须 141 项、B 142 项、D 260 项、总计 543 项', () => {
+  it('A 必须 142 项、B 143 项、D 262 项、总计 547 项', () => {
     const a = diskThemePaths('a')
     const b = diskThemePaths('b')
     const d = diskThemePaths('d')
-    expect(a).toHaveLength(141)
-    expect(b).toHaveLength(142)
-    expect(d).toHaveLength(260)
-    expect(a.length + b.length + d.length).toBe(543)
+    expect(a).toHaveLength(142)
+    expect(b).toHaveLength(143)
+    expect(d).toHaveLength(262)
+    expect(a.length + b.length + d.length).toBe(547)
   })
 
   it('磁盘集合与 BUILTIN_THEME_ASSETS 完全相等（逐包一致）', () => {
@@ -143,16 +144,16 @@ describe('theme asset inventory — A manifest 对账', () => {
     expect(readManifest('a').id).toBe('a')
   })
 
-  it('files.functional 必须 111 项且无重复，并与 A 实际 icons/core + icons/future 完全对应', () => {
+  it('files.functional 必须 112 项且无重复，并与 A 实际 icons/core + icons/future 完全对应', () => {
     const m = readManifest('a')
     const functional = m.files.functional as string[]
-    expect(functional).toHaveLength(111)
+    expect(functional).toHaveLength(112)
     expect(functional.length).toBe(uniqueCount(functional))
 
     const aDisk = packRelativeFiles('a')
     const coreDisk = aDisk.filter((p) => p.startsWith('icons/core/') && p.endsWith('.svg')).sort()
     const futureDisk = aDisk.filter((p) => p.startsWith('icons/future/') && p.endsWith('.svg')).sort()
-    expect(coreDisk).toHaveLength(74)
+    expect(coreDisk).toHaveLength(75)
     expect(futureDisk).toHaveLength(37)
     expect([...coreDisk, ...futureDisk].sort()).toEqual([...functional].sort())
   })
@@ -196,16 +197,16 @@ describe('theme asset inventory — A manifest 对账', () => {
     }
   })
 
-  it('A 总数：111 功能图标 + 25 SVG 非图标 + 4 PNG + manifest = 141', () => {
+  it('A 总数：112 功能图标 + 25 SVG 非图标 + 4 PNG + manifest = 142', () => {
     const m = readManifest('a')
     const functional = (m.files.functional as string[]).length
     const artifacts = (m.files.artifacts as string[]).length
     const raster = (m.files.raster as Array<{ file: string }>).length
-    expect(functional).toBe(111)
+    expect(functional).toBe(112)
     expect(artifacts).toBe(25)
     expect(raster).toBe(4)
-    expect(functional + artifacts + raster + 1).toBe(141) // + manifest.json
-    expect(packRelativeFiles('a')).toHaveLength(141)
+    expect(functional + artifacts + raster + 1).toBe(142) // + manifest.json
+    expect(packRelativeFiles('a')).toHaveLength(142)
   })
 })
 
@@ -214,10 +215,10 @@ describe('theme asset inventory — A manifest 对账', () => {
 // ---------------------------------------------------------------------------
 
 describe('theme asset inventory — B manifest 对账', () => {
-  it('id 必须为 b；functionalIconCount 必须 111', () => {
+  it('id 必须为 b；functionalIconCount 必须 112', () => {
     const m = readManifest('b')
     expect(m.id).toBe('b')
-    expect(m.functionalIconCount).toBe(111)
+    expect(m.functionalIconCount).toBe(112)
   })
 
   it('B manifest 异构结构：未枚举完整图标数组，测试不得要求不存在的 icons 数组', () => {
@@ -226,12 +227,12 @@ describe('theme asset inventory — B manifest 对账', () => {
     expect(m.icons).toBeUndefined() // 允许异构：无 icons.keys / assets.icons 枚举
   })
 
-  it('从真实 icons/*.svg 目录推导 111 个逻辑键，并与 ICON_KEYS + FUTURE 去重集合完全一致', () => {
+  it('从真实 icons/*.svg 目录推导 112 个逻辑键，并与 ICON_KEYS + FUTURE 去重集合完全一致', () => {
     const iconFiles = packRelativeFiles('b').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).sort()
-    expect(iconFiles).toHaveLength(111)
+    expect(iconFiles).toHaveLength(112)
     const keys = iconFiles.map((p) => p.slice('icons/'.length, p.length - '.svg'.length)).sort()
     const union = [...new Set([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])].sort()
-    expect(keys).toHaveLength(111)
+    expect(keys).toHaveLength(112)
     expect(keys).toEqual(union)
     expect(readManifest('b').functionalIconCount).toBe(keys.length)
   })
@@ -256,17 +257,17 @@ describe('theme asset inventory — B manifest 对账', () => {
     check(rasterPaths, 4, 'rasterBackgrounds')
   })
 
-  it('B 总数：111 图标 + 30 非图标资产 + manifest = 142', () => {
+  it('B 总数：112 图标 + 30 非图标资产 + manifest = 143', () => {
     const m = readManifest('b')
     const assets = m.assets
     const iconCount = packRelativeFiles('b').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
     const nonIcon =
       assets.logos.length + assets.emptyStates.length + assets.covers.length + assets.decor.length +
       assets.rasterBackgrounds.length
-    expect(iconCount).toBe(111)
+    expect(iconCount).toBe(112)
     expect(nonIcon).toBe(30)
-    expect(iconCount + nonIcon + 1).toBe(142) // + manifest.json
-    expect(packRelativeFiles('b')).toHaveLength(142)
+    expect(iconCount + nonIcon + 1).toBe(143) // + manifest.json
+    expect(packRelativeFiles('b')).toHaveLength(143)
   })
 })
 
@@ -275,19 +276,19 @@ describe('theme asset inventory — B manifest 对账', () => {
 // ---------------------------------------------------------------------------
 
 describe('theme asset inventory — D manifest 对账', () => {
-  it('theme 必须为 d；icons.count 必须 111；variants 准确包含 compact 与 decorated', () => {
+  it('theme 必须为 d；icons.count 必须 112；variants 准确包含 compact 与 decorated', () => {
     const m = readManifest('d')
     expect(m.theme).toBe('d')
-    expect(m.icons.count).toBe(111)
+    expect(m.icons.count).toBe(112)
     expect(m.icons.variants).toHaveLength(2)
     expect(m.icons.variants).toContain('compact')
     expect(m.icons.variants).toContain('decorated')
   })
 
-  it('icons.keys 必须 111 个唯一逻辑键，并与 ICON_KEYS + FUTURE 去重集合一致', () => {
+  it('icons.keys 必须 112 个唯一逻辑键，并与 ICON_KEYS + FUTURE 去重集合一致', () => {
     const m = readManifest('d')
     const keys = m.icons.keys as string[]
-    expect(keys).toHaveLength(111)
+    expect(keys).toHaveLength(112)
     expect(keys.length).toBe(uniqueCount(keys))
     const union = [...new Set([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])].sort()
     expect([...keys].sort()).toEqual(union)
@@ -331,14 +332,14 @@ describe('theme asset inventory — D manifest 对账', () => {
     expect(new Set(packRelativeFiles('d')).has(m.preferredNightCharacterPanel)).toBe(true)
   })
 
-  it('D 总数：222 图标 + 37 非图标资产 + manifest = 260', () => {
+  it('D 总数：224 图标 + 37 非图标资产 + manifest = 262', () => {
     const m = readManifest('d')
     const iconCount = packRelativeFiles('d').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
     const nonIcon = m.logo.length + m.emptyStates.length + m.covers.length + m.decorations.length + m.raster.length
-    expect(iconCount).toBe(222)
+    expect(iconCount).toBe(224)
     expect(nonIcon).toBe(37)
-    expect(iconCount + nonIcon + 1).toBe(260) // + manifest.json
-    expect(packRelativeFiles('d')).toHaveLength(260)
+    expect(iconCount + nonIcon + 1).toBe(262) // + manifest.json
+    expect(packRelativeFiles('d')).toHaveLength(262)
   })
 })
 
@@ -406,8 +407,45 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('测试只读 public/themes：索引与磁盘计数一致，不触碰 SaveData', () => {
     const total = (['a', 'b', 'd'] as const).reduce((n, pack) => n + diskThemePaths(pack).length, 0)
-    expect(total).toBe(543)
-    expect(BUILTIN_THEME_ASSETS.length).toBe(543)
+    expect(total).toBe(547)
+    expect(BUILTIN_THEME_ASSETS.length).toBe(547)
     // 明确不在本测试内访问 SaveData / database.db（仅磁盘对账断言）
+  })
+})
+
+
+describe('theme icon runtime coverage and manifest counts', () => {
+  it('resolves every registered and future key at every supported size to an indexed physical asset', () => {
+    const keys = [...new Set([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])]
+    for (const pack of ['a', 'b', 'd'] as const) {
+      const disk = new Set(diskThemePaths(pack))
+      for (const key of keys) for (const size of [14, 16, 20, 24, 32, 48]) {
+        const asset = resolveRuntimeThemeIcon(pack, key, size)
+        expect(asset.iconKey).toBe(key)
+        expect(disk.has(asset.path), `${pack}/${key}/${size}`).toBe(true)
+        expect(hasThemeAsset(asset.path)).toBe(true)
+      }
+      // Preserve the older public key alongside the registered action glyph.
+      for (const key of ['more', 'more-horizontal']) {
+        expect(resolveRuntimeThemeIcon(pack, key, 20).iconKey).toBe(key)
+      }
+    }
+  })
+
+  it('derives current manifest counts from physical files and the registry', () => {
+    const a = readManifest('a')
+    const aFiles = packRelativeFiles('a')
+    expect(a.counts.coreIcons).toBe(ICON_KEYS.length)
+    expect(a.counts.coreIcons).toBe(aFiles.filter(p => p.startsWith('icons/core/')).length)
+    expect(a.counts.futureIcons).toBe(FUTURE_THEME_ICON_KEYS.length)
+    expect(a.counts.functionalIcons).toBe(a.files.functional.length)
+    expect(a.counts.svgTotal).toBe(aFiles.filter(p => p.endsWith('.svg')).length)
+    expect(a.counts.rasterBackgrounds).toBe(a.files.raster.length)
+    const b = readManifest('b')
+    expect(b.sourceIconCount).toBe(ICON_KEYS.length)
+    expect(b.functionalIconCount).toBe(packRelativeFiles('b').filter(p => p.startsWith('icons/')).length)
+    const d = readManifest('d')
+    expect(d.icons.count).toBe(d.icons.keys.length)
+    expect(d.icons.count * d.icons.variants.length).toBe(packRelativeFiles('d').filter(p => p.startsWith('icons/')).length)
   })
 })

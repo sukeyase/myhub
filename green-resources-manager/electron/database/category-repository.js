@@ -130,6 +130,9 @@ const APPLY_CATEGORY_IDS_MAX = 32
 /** 元数据校验上限（Unicode code point 计数） */
 const DISPLAY_NAME_MAX = 50
 const ICON_MAX = 16
+// No renderer/source dependency at runtime: shared assets are included in packaged builds.
+const CATEGORY_ICON_IDS = new Set(require('../../shared/category-icon-keys.json')
+  .flatMap((key) => [key, `icon:${key}`]))
 const DESCRIPTION_MAX = 500
 const RESOURCE_ID_MAX = 256
 
@@ -202,7 +205,7 @@ function normalizeIcon(input) {
   if (input === undefined || input === null) return { ok: true, value: '' }
   if (typeof input !== 'string') return { ok: false }
   const value = input.normalize('NFC').trim()
-  if (codePointLength(value) > ICON_MAX) return { ok: false }
+  if (codePointLength(value) > ICON_MAX && !CATEGORY_ICON_IDS.has(value)) return { ok: false }
   if (CONTROL_CHAR_RE.test(value)) return { ok: false }
   return { ok: true, value }
 }

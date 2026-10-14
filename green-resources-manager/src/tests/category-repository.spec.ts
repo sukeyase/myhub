@@ -1189,3 +1189,34 @@ describe('Round 23C 批 1：删除父分类的直接子分类提升', () => {
     }
   })
 })
+
+
+describe('category icon validation regression', () => {
+  it('allows editing seeded single-image without changing its stored icon ID', () => {
+    const before = repo.getCategory('single-image').data.category
+    expect(before.icon).toBe('icon:single-image')
+    const result = repo.updateCategory({ categoryId: before.id, expectedVersion: before.version,
+      updates: { displayName: '单图新名称', icon: before.icon } })
+    expect(result.ok).toBe(true)
+    expect(repo.getCategory(before.id).data.category.icon).toBe(before.icon)
+  })
+
+  it.each(['icon:single-image', 'icon:category-center', 'icon:shopping-cart', 'single-image', '自定义标签', '🎮'.repeat(16), ''])('round-trips accepted icon %s through create/update', (icon) => {
+    const created = repo.createCategory({ displayName: '图标测试', icon })
+    expect(created.ok).toBe(true)
+    expect(repo.getCategory(created.data.category.id).data.category.icon).toBe(icon)
+    const result = repo.updateCategory({ categoryId: created.data.category.id, expectedVersion: 1, updates: { icon } })
+    expect(result.ok).toBe(true)
+    expect(repo.getCategory(created.data.category.id).data.category.icon).toBe(icon)
+  })
+
+  it.each(['x'.repeat(17), '🎮'.repeat(17), 'icon:not-a-real-icon', 'icon:hasOwnProperty', 'icon:single-image-more', 'icon:single-image\u0007'])('rejects invalid icon %s on create/update without writes', (icon) => {
+    const before = repo.getCategory('single-image').data.category
+    const count = repo.listCategories().data.categories.length
+    expect(repo.createCategory({ displayName: '非法图标', icon })).toMatchObject({ ok: false, code: 'INVALID_INPUT' })
+    expect(repo.listCategories().data.categories).toHaveLength(count)
+    expect(repo.updateCategory({ categoryId: before.id, expectedVersion: before.version, updates: { icon } }))
+      .toMatchObject({ ok: false, code: 'INVALID_INPUT' })
+    expect(repo.getCategory(before.id).data.category).toEqual(before)
+  })
+})

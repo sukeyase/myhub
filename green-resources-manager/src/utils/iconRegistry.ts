@@ -45,9 +45,14 @@ export interface IconSvgNode {
   tag: string
   attrs: Record<string, string | number>
   children?: IconSvgNode[]
+  /** Built-in category detail only; never forwarded to SVG attributes. */
+  standardOnly?: boolean
+  paintRole?: 'ink' | 'accent'
 }
 
 export interface IconDefinition {
+  /** Category optical detail shares these nodes at every size. */
+  categoryOptical?: boolean
   /** 可访问名（供 aria-label / 辅助技术） */
   aria: string
   mode: IconMode
@@ -523,4 +528,32 @@ export function getIconDefinition(key: IconKey | string): IconDefinition {
 /** 注册表可迭代顺序（供测试/调试） */
 export function listIconKeys(): IconKey[] {
   return [...ICON_KEYS]
+}
+
+/** Category geometry stays in the existing immutable registry, not a second path table. */
+export function isCategoryIcon(key: IconKey | string): boolean {
+  return getIconDefinition(key).categoryOptical === true
+}
+
+/** Keep 22px detail icons compact; do not snap them to the 24px logical asset grid. */
+export function categoryIconVariant(size: unknown): 'compact' | 'standard' {
+  return resolveIconSize(size) < 24 ? 'compact' : 'standard'
+}
+
+export function getCategoryIconNodes(key: IconKey | string, size: unknown, themed = false): IconSvgNode[] {
+  const definition = getIconDefinition(key)
+  if (!definition.categoryOptical) return definition.nodes
+  const compact = categoryIconVariant(size) === 'compact'
+  const select = (nodes: IconSvgNode[]): IconSvgNode[] => nodes
+    .filter((node) => !compact || !node.standardOnly)
+    .map((node) => ({
+      tag: node.tag,
+      attrs: {
+        ...node.attrs,
+        ...(node.paintRole ? { fill: !compact && themed && node.paintRole === 'accent'
+          ? 'var(--color-accent, currentColor)' : 'currentColor' } : {}),
+      },
+      ...(node.children ? { children: select(node.children) } : {}),
+    }))
+  return select(definition.nodes)
 }

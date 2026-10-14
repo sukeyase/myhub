@@ -15,14 +15,19 @@
       'category-card-hidden': category.isHidden,
       'category-card--selected': selected,
     }"
-    :aria-label="category.displayName"
-    :aria-pressed="selected ? 'true' : 'false'"
     data-kind="system"
-    role="button"
-    tabindex="0"
-    @click="emit('select')"
-    @keydown.enter.self="emit('select')"
+    @click="selectCategory"
   >
+    <!-- Native selection is a sibling of entry/menu actions, never their interactive ancestor.
+         The transparent hit area leaves the existing content geometry unchanged. -->
+    <button
+      ref="selectionButton"
+      type="button"
+      class="category-card-select"
+      :aria-label="category.displayName"
+      :aria-pressed="selected ? 'true' : 'false'"
+      data-testid="category-select-action"
+    />
     <span v-if="category.color" class="category-card-colorbar" :style="{ background: category.color }" aria-hidden="true"></span>
     <div class="category-card-main">
       <div class="category-card-head">
@@ -72,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import AppIcon from '../../common/AppIcon.vue'
 import AdaptiveThemeIcon from '../../theme-icons/AdaptiveThemeIcon.vue'
 import CategoryMoreMenu from './CategoryMoreMenu.vue'
@@ -112,6 +118,12 @@ withDefaults(defineProps<{
 
 const emit = defineEmits<{ enter: []; select: [] }>()
 const themePack = useThemePack()
+const selectionButton = ref<HTMLButtonElement | null>(null)
+function selectCategory() {
+  // Clicking card text uses the same focus/selection target as native keyboard activation.
+  selectionButton.value?.focus({ preventScroll: true })
+  emit('select')
+}
 </script>
 
 <style scoped>
@@ -138,9 +150,23 @@ const themePack = useThemePack()
   background: var(--bg-card);
 }
 
-.category-card:focus-visible {
+.category-card:has(.category-card-select:focus-visible) {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+.category-card-select {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.category-card-select:focus-visible {
+  outline: none; /* The card supplies the unclipped outer focus ring. */
 }
 
 .category-card:hover {
@@ -170,6 +196,7 @@ const themePack = useThemePack()
 }
 
 .category-card-main {
+  position: relative; /* Keep text tooltips and sibling actions above the selection hit area. */
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;

@@ -3,8 +3,8 @@
   "name": "柔和个人收藏馆",
   "version": 2,
   "generatedAt": "2026-08-10T20:09:45.577Z",
-  "sourceIconCount": 74,
-  "functionalIconCount": 111,
+  "sourceIconCount": 75,
+  "functionalIconCount": 112,
   "conceptKeysMerged": 16,
   "extraFutureKeys": [
     "sidebar",
@@ -113,5 +113,21 @@
     "minimumStrokeWidth": 1.75,
     "rasterScaleRange": "100%-200% page zoom",
     "rasterCropMode": "cover"
+  },
+  "countDefinitions": {
+    "sourceIconCount": "Current registered icon keys in src/assets/icons/icon-data.json; an inventory count, not authorship or license evidence.",
+    "functionalIconCount": "Current registered keys plus extra/concept future keys; equals physical icons/*.svg files."
+  },
+  "categoryGeometry": {
+    "source": "src/assets/icons/icon-data.json",
+    "generator": "scripts/generate-category-icons.cjs",
+    "count": 10,
+    "runtime": "Trusted AppIcon VNodes; compact below24px, standard at24px and above",
+    "strokeWidths": {
+      "compact": 2,
+      "standard": 1.8
+    },
+    "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
+    "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
   }
 }

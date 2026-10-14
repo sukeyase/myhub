@@ -16,7 +16,7 @@
     48
   ],
   "icons": {
-    "count": 111,
+    "count": 112,
     "variants": [
       "compact",
       "decorated"
@@ -75,6 +75,7 @@
       "minimize",
       "minus",
       "monitor",
+      "more",
       "more-horizontal",
       "novel",
       "open-system",
@@ -183,5 +184,17 @@
     "raster/character-panel-night.png"
   ],
   "preferredCharacterPanel": "raster/right-character-panel-v2.png",
-  "preferredNightCharacterPanel": "raster/character-panel-night.png"
+  "preferredNightCharacterPanel": "raster/character-panel-night.png",
+  "categoryGeometry": {
+    "source": "src/assets/icons/icon-data.json",
+    "generator": "scripts/generate-category-icons.cjs",
+    "count": 10,
+    "runtime": "Trusted AppIcon VNodes; compact below24px, standard at24px and above",
+    "strokeWidths": {
+      "compact": 2,
+      "standard": 1.8
+    },
+    "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
+    "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
+  }
 }

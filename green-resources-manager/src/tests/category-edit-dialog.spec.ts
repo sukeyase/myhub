@@ -94,6 +94,33 @@ afterEach(() => {
 })
 
 describe('CategoryEditDialog 校验镜像 (T-V2)', () => {
+  it.each(['icon:single-image', 'icon:category-center', 'icon:shopping-cart', 'single-image', '自定义标签', '🎮'.repeat(16), ''])('preserves valid stored icon %s on edit and save', async (icon) => {
+    const category = customCategory({ icon })
+    const categoryUpdate = vi.fn(async () => ({ ok: true, data: { category } }))
+    useElectronApi({ categoryUpdate })
+    const w = mountDialog({ mode: 'edit', category })
+    expect(w.find('.category-field-icon-region .category-field-error').exists()).toBe(false)
+    expect(w.find('.category-btn-primary').attributes('disabled')).toBeUndefined()
+    await w.find('input[type="text"]').setValue('新名称')
+    await w.find('.category-btn-primary').trigger('click')
+    await flushPromises()
+    expect(categoryUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      updates: expect.objectContaining({ icon, displayName: '新名称' }),
+    }))
+    w.unmount()
+  })
+
+  it.each(['x'.repeat(17), '🎮'.repeat(17), 'icon:not-a-real-icon', 'icon:hasOwnProperty', 'icon:single-image-more', 'icon:single-image\u0007'])('rejects invalid icon %s without a save call', async (icon) => {
+    const categoryUpdate = vi.fn()
+    useElectronApi({ categoryUpdate })
+    const w = mountDialog({ mode: 'edit', category: customCategory({ icon }) })
+    expect(w.find('.category-field-icon-region .category-field-error').exists()).toBe(true)
+    expect(w.find('.category-btn-primary').attributes('disabled')).toBeDefined()
+    await w.find('.category-btn-primary').trigger('click')
+    expect(categoryUpdate).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
   it('50 code point 边界通过、51 拒绝（含 emoji 代理对按 code point 计数）', async () => {
     const w = mountDialog()
     const name = w.find('input[type="text"]')

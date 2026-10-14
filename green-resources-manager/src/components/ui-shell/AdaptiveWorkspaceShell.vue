@@ -1038,7 +1038,6 @@ onBeforeUnmount(() => {
   height: 2.5rem;
   border-radius: var(--radius-full);
   background: var(--border-color);
-  transition: background-color var(--duration-fast) var(--ease-out), height var(--duration-fast) var(--ease-out);
 }
 
 .adaptive-workspace-shell[data-resizable='true'] .adaptive-workspace-shell__resize-handle--left {
@@ -1051,7 +1050,6 @@ onBeforeUnmount(() => {
 
 .adaptive-workspace-shell[data-resizable='true'] .adaptive-workspace-shell__resize-handle:hover::before,
 .adaptive-workspace-shell[data-resizable='true'] .adaptive-workspace-shell__resize-handle:focus-visible::before {
-  height: 3.5rem;
   background: var(--color-primary);
 }
 

@@ -145,6 +145,7 @@ import AppIcon from '../common/AppIcon.vue'
 import ParentSelector from './center/ParentSelector.vue'
 import CategoryIconPicker from './CategoryIconPicker.vue'
 import { resolveIconKey } from '../../utils/iconRegistry'
+import categoryIconKeys from '../../../shared/category-icon-keys.json'
 import confirmService from '../../utils/ConfirmService'
 import type { CategoryRecord } from '../../types/category'
 
@@ -157,6 +158,8 @@ const COLOR_PRESETS = ['#e05252', '#e0a052', '#52a852', '#5285e0', '#8a52e0', '#
 
 const NAME_MAX = 50
 const ICON_MAX = 16
+// Packaged allowlist shared with persistence; only exact registry IDs bypass the legacy text limit.
+const CATEGORY_ICON_IDS = new Set(categoryIconKeys.flatMap((key) => [key, `icon:${key}`]))
 const DESCRIPTION_MAX = 500
 const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F]/
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/
@@ -237,7 +240,7 @@ export default defineComponent({
     })
     const iconError = computed(() => {
       const value = form.icon.normalize('NFC').trim()
-      if (cp(value) > ICON_MAX) return t('categories.edit.iconTooLong', { max: ICON_MAX })
+      if (cp(value) > ICON_MAX && !CATEGORY_ICON_IDS.has(value)) return t('categories.edit.iconTooLong', { max: ICON_MAX })
       if (CONTROL_CHAR_RE.test(value)) return t('categories.edit.nameControlChars')
       return ''
     })

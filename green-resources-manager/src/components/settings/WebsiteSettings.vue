@@ -12,10 +12,12 @@
 </template>
 
 <script lang="ts">
+import { useBasicSettingsExit } from '../../composables/useBasicSettingsExit'
 import AppIcon from '../common/AppIcon.vue'
 
 export default {
   name: 'WebsiteSettings',
+  setup() { return useBasicSettingsExit() },
   components: {
     AppIcon
   },

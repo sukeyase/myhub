@@ -52,6 +52,39 @@ function mountCard() {
 }
 
 describe('category action hierarchy', () => {
+  it.each(['Enter', ' '])('uses one native selection activation for %j without nested interactive roles', async key => {
+    const { wrapper } = mountCard()
+    const card = wrapper.get('article')
+    const select = wrapper.get<HTMLButtonElement>('[data-testid="category-select-action"]')
+    expect(card.attributes('role')).toBeUndefined()
+    expect(card.attributes('tabindex')).toBeUndefined()
+    expect(select.element.tagName).toBe('BUTTON')
+    expect(select.attributes('type')).toBe('button')
+    expect(select.attributes('aria-label')).toBe(category.displayName)
+    expect(select.attributes('aria-pressed')).toBe('false')
+    expect(select.find('button, [role="button"]').exists()).toBe(false)
+    select.element.focus()
+    expect(document.activeElement).toBe(select.element)
+    await select.trigger('keydown', { key })
+    await select.trigger('keyup', { key })
+    // happy-dom does not synthesize trusted native keyboard clicks. Model the browser's
+    // single activation separately; this also catches duplicate custom key handlers.
+    expect(wrapper.emitted('select')).toBeUndefined()
+    select.element.click()
+    await flushPromises()
+    expect(wrapper.emitted('select')).toHaveLength(1)
+    expect(wrapper.emitted('enter')).toBeUndefined()
+    await wrapper.setProps({ selected: true })
+    expect(select.attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[data-testid="category-enter-action"]').trigger('click')
+    expect(wrapper.emitted('enter')).toHaveLength(1)
+    expect(wrapper.emitted('select')).toHaveLength(1)
+    await wrapper.get('[data-testid="category-more-trigger"]').trigger('keydown', { key })
+    await flushPromises()
+    expect(wrapper.emitted('select')).toHaveLength(1)
+    expect(wrapper.emitted('enter')).toHaveLength(1)
+  })
+
   it('makes scopes a quiet navigation row while retaining full readable labels and narrow layout', () => {
     const path = 'src/pages/CategoryCenterView.vue'
     const group = css(path, '.category-scope')

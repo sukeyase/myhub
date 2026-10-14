@@ -8,6 +8,8 @@ import { createI18n } from 'vue-i18n'
 import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ts from 'typescript'
+import { compileStyle, parse } from '@vue/compiler-sfc'
+import postcss from 'postcss'
 
 import { setLanguage, getCurrentLanguage } from '../locales'
 import i18n from '../locales'
@@ -828,9 +830,39 @@ describe('Part B｜GenericResourceView #right 壳线与选择链', () => {
     expect(panel.exists()).toBe(true)
     expect(panel.find('[data-testid="resource-library-context"]').exists()).toBe(true)
 
-    const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
-    expect(src).toContain('.generic-resource-workspace :deep(.adaptive-workspace-shell__panel--right)')
-    expect(src).toContain('background: var(--resource-library-glass-soft, var(--bg-page));')
+    // The shared shell now owns the inspector surface/separator; the inner
+    // context panel must remain frameless rather than adding a second glass box.
+    function declarations(path: string, selector: string) {
+      const filename = resolve(process.cwd(), path)
+      const source = readFileSync(filename, 'utf8')
+      const style = path.endsWith('.vue') ? parse(source).descriptor.styles[0] : null
+      const compiled = compileStyle({ filename, id: 'context-shell-contract',
+        source: style?.content ?? source,
+        preprocessLang: path.endsWith('.scss') || style?.lang === 'scss' ? 'scss' : undefined })
+      expect(compiled.errors).toEqual([])
+      const values: Record<string, string> = {}
+      let matches = 0
+      postcss.parse(compiled.code).walkRules(rule => {
+        if (rule.parent?.type !== 'root' || !rule.selectors.includes(selector)) return
+        matches++
+        rule.walkDecls(decl => { values[decl.prop] = decl.value })
+      })
+      expect(matches, selector).toBeGreaterThan(0)
+      return values
+    }
+    const shell = 'src/styles/components/adaptive-workspace-shell.scss'
+    expect(declarations(shell, '.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel')).toMatchObject({
+      background: 'var(--workspace-glass-strong)', border: '0', 'box-shadow': 'none', 'backdrop-filter': 'none',
+    })
+    expect(declarations(shell, '.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay)')).toMatchObject({
+      'border-inline-start': '1px solid var(--workspace-glass-border)',
+    })
+    expect(declarations(shell, '.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel--overlay')).toMatchObject({
+      background: 'var(--bg-card)', 'box-shadow': 'var(--shadow-lg)',
+    })
+    expect(declarations('src/components/GenericResourceView.vue', '.generic-resource-workspace :deep(.grv-right-context-panel.resource-context-panel)')).toMatchObject({
+      border: '0', padding: '0', background: 'transparent', 'box-shadow': 'none', 'backdrop-filter': 'none',
+    })
     w.unmount()
   })
 

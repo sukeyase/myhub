@@ -301,9 +301,9 @@ function expectOwnerProjection(wrapper: VueWrapper, ownerName: string, otherName
   expect(selectedCards).toHaveLength(1)
   expect(selectedCards[0]?.find('.category-card-name').text()).toBe(ownerName)
   expect(owner.classes()).toContain(CARD_SELECTED_CLASS)
-  expect(owner.attributes('aria-pressed')).toBe('true')
+  expect(owner.get('[data-testid="category-select-action"]').attributes('aria-pressed')).toBe('true')
   expect(other.classes()).not.toContain(CARD_SELECTED_CLASS)
-  expect(other.attributes('aria-pressed')).toBe('false')
+  expect(other.get('[data-testid="category-select-action"]').attributes('aria-pressed')).toBe('false')
 }
 
 function expectNoCategoryWrites(api: FixtureApi): void {

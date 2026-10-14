@@ -230,16 +230,22 @@ function createAsyncAvailabilityResolver({
     } catch (_) { volumeOk = false }
 
     const volumesByStableId = indexVolumesByStableId(volumes)
-    const statusMap = new Map()
-    for (let i = 0; i < entities.length; i += batchSize) {
-      const chunk = entities.slice(i, i + batchSize)
-      const results = await Promise.all(
-        chunk.map((entity, ci) =>
-          resolveOneAsync(entity, volumes, volumeOk, volumesByStableId).then(s => ({ idx: i + ci, status: s }))
-        )
-      )
-      for (const { idx, status } of results) statusMap.set(idx, status)
+    // Refill a completed slot immediately instead of waiting for the slowest
+    // access in a fixed chunk. Each worker awaits its own access, so the same
+    // concurrency limit applies even when accesses settle out of order.
+    const statuses = new Array(entities.length)
+    let nextIndex = 0
+    async function worker() {
+      while (nextIndex < entities.length) {
+        const index = nextIndex++
+        statuses[index] = await resolveOneAsync(entities[index], volumes, volumeOk, volumesByStableId)
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(batchSize, entities.length) }, () => worker()))
+
+    // Preserve the public Map's input-order iteration, not completion order.
+    const statusMap = new Map()
+    for (let i = 0; i < statuses.length; i++) statusMap.set(i, statuses[i])
     return statusMap
   }
 

@@ -1,5 +1,6 @@
 <template>
-  <div class="global-audio-player" v-if="currentAudio || playlist.length > 0">
+  <div class="global-audio-player" v-show="currentAudio || playlist.length > 0">
+    <!-- Keep the singleton media node mounted before the first playback commits. -->
     <!-- 播放器主体 -->
     <div class="player-main" v-if="!isHidden">
       <!-- 音频信息 -->
@@ -28,10 +29,10 @@
         <button class="control-btn" @click="nextTrack" :disabled="!canGoNext" aria-label="下一首">
           <span class="btn-icon"><AppIcon name="skip-forward" decorative size="18" /></span>
         </button>
-        <button class="control-btn" @click="toggleShuffle" :class="{ active: isShuffled }" aria-label="随机播放">
+        <button class="control-btn" @click="toggleShuffle" :class="{ active: isShuffled }" :aria-pressed="isShuffled" aria-label="随机播放">
           <span class="btn-icon"><AppIcon name="shuffle" decorative size="16" /></span>
         </button>
-        <button class="control-btn" @click="toggleRepeat" :class="{ active: repeatMode !== 'none' }" aria-label="循环播放">
+        <button class="control-btn" @click="toggleRepeat" :class="{ active: repeatMode !== 'none' }" :aria-label="repeatLabel" :title="repeatLabel">
           <span class="btn-icon"><AppIcon :name="repeatIcon" decorative size="16" /></span>
         </button>
       </div>
@@ -39,7 +40,11 @@
       <!-- 进度条 -->
       <div class="progress-section">
         <span class="time-display">{{ formatTime(currentTime) }}</span>
-        <div class="progress-bar" @click="seekTo">
+        <div class="progress-bar">
+          <input class="range-input" type="range" min="0" :max="seekDuration || 1" step="0.1"
+                 :value="currentTime" :disabled="!seekDuration" aria-label="播放进度"
+                 :aria-valuetext="`${formatTime(currentTime)} / ${formatTime(seekDuration)}`"
+                 @input="seekTo">
           <div class="progress-track">
             <div class="progress-fill" :style="{ width: progressPercentage + '%' }"></div>
             <div class="progress-handle" :style="{ left: progressPercentage + '%' }"></div>
@@ -53,7 +58,11 @@
         <button class="control-btn" @click="toggleMute" :aria-label="isMuted ? '取消静音' : '静音'">
           <span class="btn-icon"><AppIcon :name="isMuted ? 'volume-mute' : 'volume'" decorative size="18" /></span>
         </button>
-        <div class="volume-bar" @click="setVolume">
+        <div class="volume-bar">
+          <input class="range-input" type="range" min="0" max="1" step="0.01"
+                 :value="isMuted ? 0 : volume" aria-label="音量"
+                 :aria-valuetext="`${Math.round((isMuted ? 0 : volume) * 100)}%`"
+                 @input="setVolume">
           <div class="volume-track">
             <div class="volume-fill" :style="{ width: (isMuted ? 0 : volume) * 100 + '%' }"></div>
             <div class="volume-handle" :style="{ left: (isMuted ? 0 : volume) * 100 + '%' }"></div>
@@ -62,22 +71,22 @@
       </div>
 
       <!-- 播放列表按钮 -->
-      <button class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }" aria-label="播放列表">
+      <button ref="playlistButton" class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }" :aria-expanded="showPlaylist" aria-controls="global-audio-playlist" aria-label="播放列表">
         <span class="btn-icon"><AppIcon name="clipboard" decorative size="16" /></span>
         <span class="playlist-count" v-if="playlist.length > 0">{{ playlist.length }}</span>
       </button>
 
       <!-- 隐藏按钮 -->
-      <button class="control-btn hide-btn" @click="hidePlayer" title="隐藏播放器" aria-label="隐藏播放器">
+      <button ref="hideButton" class="control-btn hide-btn" @click="hidePlayer" title="隐藏播放器" aria-label="隐藏播放器">
         <span class="btn-icon"><AppIcon name="chevron-down" decorative size="16" /></span>
       </button>
     </div>
 
     <!-- 播放列表 -->
-    <div class="playlist-panel" v-if="showPlaylist && !isHidden">
+    <div id="global-audio-playlist" class="playlist-panel" v-if="showPlaylist && !isHidden" @keydown.esc.stop.prevent="closePlaylist">
       <div class="playlist-header">
         <h4>播放列表</h4>
-        <button class="btn-close-playlist" @click="showPlaylist = false" aria-label="关闭"><AppIcon name="close" decorative size="14" /></button>
+        <button class="btn-close-playlist" @click="closePlaylist" aria-label="关闭"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="playlist-content">
         <div class="playlist-item"
@@ -86,21 +95,23 @@
              :class="{
                'current': index === currentIndex,
                'playing': index === currentIndex && isPlaying
-             }"
-             @click="playTrack(index)">
-          <div class="item-thumbnail">
-            <img v-if="audio.coverPath"
-                 :src="getThumbnailUrl(audio.coverPath)"
-                 :alt="audio.name"
-                 class="item-thumbnail-img">
-            <div v-else class="item-thumbnail-icon"><AppIcon name="audio" decorative size="18" /></div>
-          </div>
-          <div class="item-info">
-            <div class="item-title">{{ audio.name }}</div>
-            <div class="item-artist">{{ audio.artist || '未知艺术家' }}</div>
-          </div>
-          <div class="item-duration">{{ formatDuration(audio.duration) }}</div>
-          <button class="btn-remove" @click.stop="removeFromPlaylist(index)" title="从播放列表移除" aria-label="从播放列表移除">
+             }">
+          <button type="button" class="playlist-track" :aria-label="`播放 ${audio.name}`"
+                  :aria-current="index === currentIndex ? 'true' : undefined" @click="playTrack(index)">
+            <span class="item-thumbnail">
+              <img v-if="audio.coverPath"
+                   :src="getThumbnailUrl(audio.coverPath)"
+                   :alt="audio.name"
+                   class="item-thumbnail-img">
+              <span v-else class="item-thumbnail-icon"><AppIcon name="audio" decorative size="18" /></span>
+            </span>
+            <span class="item-info">
+              <span class="item-title">{{ audio.name }}</span>
+              <span class="item-artist">{{ audio.artist || '未知艺术家' }}</span>
+            </span>
+            <span class="item-duration">{{ formatDuration(audio.duration) }}</span>
+          </button>
+          <button class="btn-remove" @click.stop="removeFromPlaylist(index)" title="从播放列表移除" :aria-label="`从播放列表移除 ${audio.name}`">
             <AppIcon name="close" decorative size="14" />
           </button>
         </div>
@@ -124,14 +135,14 @@
     ></audio>
 
     <!-- 显示按钮（当播放器隐藏时显示） -->
-    <div class="show-player-btn" v-if="isHidden" @click="showPlayer">
-      <div class="show-btn-content">
+    <button type="button" ref="showButton" class="show-player-btn" v-if="isHidden" @click="showPlayer" aria-label="显示播放器">
+      <span class="show-btn-content">
         <span class="show-btn-icon"><AppIcon name="audio" decorative size="18" /></span>
         <span class="show-btn-text" v-if="currentAudio">{{ currentAudio.name }}</span>
         <span class="show-btn-text" v-else>音频播放器</span>
         <span class="show-btn-arrow"><AppIcon name="chevron-up" decorative size="16" /></span>
-      </div>
-    </div>
+      </span>
+    </button>
   </div>
 </template>
 
@@ -165,6 +176,12 @@ export default {
     }
   },
   computed: {
+    seekDuration() {
+      return Number.isFinite(this.duration) && this.duration > 0 ? this.duration : 0
+    },
+    repeatLabel() {
+      return { none: '循环播放：关闭', one: '循环播放：单曲循环', all: '循环播放：列表循环' }[this.repeatMode]
+    },
     canGoPrevious() {
       return this.playlist.length > 0 && (this.currentIndex > 0 || this.repeatMode === 'all')
     },
@@ -477,23 +494,19 @@ export default {
 
     seekTo(event) {
       const audioElement = this.$refs.audioElement
-      if (!audioElement || this.duration === 0) return
-
-      const rect = event.currentTarget.getBoundingClientRect()
-      const clickX = event.clientX - rect.left
-      const percentage = clickX / rect.width
-      const newTime = percentage * this.duration
+      if (!audioElement || !this.seekDuration) return
+      const value = Number(event.target.value)
+      if (!Number.isFinite(value)) return
+      const newTime = Math.max(0, Math.min(this.seekDuration, value))
 
       audioElement.currentTime = newTime
       this.currentTime = newTime
     },
 
     setVolume(event) {
-      const rect = event.currentTarget.getBoundingClientRect()
-      const clickX = event.clientX - rect.left
-      const percentage = Math.max(0, Math.min(1, clickX / rect.width))
-
-      this.volume = percentage
+      const value = Number(event.target.value)
+      if (!Number.isFinite(value)) return
+      this.volume = Math.max(0, Math.min(1, value))
       this.isMuted = false
 
       const audioElement = this.$refs.audioElement
@@ -514,14 +527,21 @@ export default {
       this.showPlaylist = !this.showPlaylist
     },
 
+    closePlaylist() {
+      this.showPlaylist = false
+      this.$nextTick(() => this.$refs.playlistButton?.focus())
+    },
+
     hidePlayer() {
       this.isHidden = true
       this.showPlaylist = false
+      this.$nextTick(() => this.$refs.showButton?.focus())
       console.log('🎵 播放器已隐藏')
     },
 
     showPlayer() {
       this.isHidden = false
+      this.$nextTick(() => this.$refs.hideButton?.focus())
       console.log('🎵 播放器已显示')
     },
 
@@ -682,6 +702,56 @@ export default {
 </script>
 
 <style scoped>
+.global-audio-player {
+  container: audio-player / inline-size;
+  /* Final child of the main-surface flex column: reserve actual footer height. */
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  left: auto;
+  right: auto;
+}
+
+/* Native controls own pointer and keyboard input; existing tracks retain the visual treatment. */
+.range-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.range-input:disabled { cursor: default; }
+.progress-bar:has(.range-input:focus-visible),
+.volume-bar:has(.range-input:focus-visible),
+.global-audio-player button:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 3px;
+}
+.playlist-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0 12px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.global-audio-player .playlist-track:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -3px;
+}
+.item-title, .item-artist { display: block; }
+.show-player-btn { font: inherit; }
+
 .player-main {
   display: flex;
   align-items: center;
@@ -696,8 +766,8 @@ export default {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 200px;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 0 1 200px;
 }
 
 .audio-thumbnail {
@@ -815,6 +885,7 @@ export default {
 }
 
 .progress-bar {
+  position: relative;
   flex: 1;
   height: 20px;
   display: flex;
@@ -850,7 +921,8 @@ export default {
   transition: opacity 0.2s ease;
 }
 
-.progress-bar:hover .progress-handle {
+.progress-bar:hover .progress-handle,
+.progress-bar:focus-within .progress-handle {
   opacity: 1;
 }
 
@@ -863,6 +935,7 @@ export default {
 }
 
 .volume-bar {
+  position: relative;
   flex: 1;
   height: 20px;
   display: flex;
@@ -898,7 +971,8 @@ export default {
   transition: opacity 0.2s ease;
 }
 
-.volume-bar:hover .volume-handle {
+.volume-bar:hover .volume-handle,
+.volume-bar:focus-within .volume-handle {
   opacity: 1;
 }
 
@@ -931,10 +1005,11 @@ export default {
 }
 
 .show-player-btn {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
+  display: block;
+  position: relative;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 8px auto;
   background: rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -949,7 +1024,7 @@ export default {
 
 .show-player-btn:hover {
   background: rgba(255, 255, 255, 0.2);
-  transform: translateX(-50%) scale(1.05);
+  transform: scale(1.05);
   box-shadow: 0 6px 25px rgba(0, 0, 0, 0.15);
 }
 
@@ -1086,8 +1161,7 @@ export default {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
-  cursor: pointer;
+  padding: 0 16px 0 0;
   transition: all 0.2s ease;
   border-bottom: 1px solid var(--border-color);
 }
@@ -1170,7 +1244,8 @@ export default {
   opacity: 0;
 }
 
-.playlist-item:hover .btn-remove {
+.playlist-item:hover .btn-remove,
+.playlist-item:focus-within .btn-remove {
   opacity: 1;
 }
 
@@ -1201,85 +1276,37 @@ export default {
   font-size: 0.9rem;
 }
 
-@media (max-width: 768px) {
+/* Respond to usable player width, including docked/collapsed navigation. */
+@container audio-player (max-width: 1000px) {
   .player-main {
-    padding: 10px 15px;
-    gap: 15px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "info controls playlist hide" "progress progress volume volume";
+    gap: 12px;
+    padding: 12px 16px;
   }
+  .audio-info { grid-area: info; min-width: 0; }
+  .player-controls { grid-area: controls; }
+  .progress-section { grid-area: progress; min-width: 0; }
+  .progress-bar { min-width: 60px; }
+  .volume-section { grid-area: volume; min-width: 120px; }
+  .volume-bar { min-width: 60px; }
+  .playlist-btn { grid-area: playlist; }
+  .hide-btn { grid-area: hide; }
+  .playlist-panel { right: 12px; max-width: calc(100% - 24px); }
+}
 
-  .audio-info {
-    min-width: 150px;
-  }
-
-  .audio-thumbnail {
-    width: 32px;
-    height: 32px;
-  }
-
-  .audio-title {
-    font-size: 0.8rem;
-  }
-
-  .audio-artist {
-    font-size: 0.75rem;
-  }
-
-  .progress-section {
-    min-width: 120px;
-  }
-
-  .volume-section {
-    min-width: 80px;
-  }
-
-  .playlist-panel {
-    right: 10px;
-    width: calc(100vw - 20px);
-    max-width: 300px;
+@container audio-player (max-width: 600px) {
+  .player-main {
+    grid-template-areas: "info info playlist hide" "controls controls volume volume" "progress progress progress progress";
   }
 }
 
-@media (max-width: 480px) {
+@container audio-player (max-width: 420px) {
   .player-main {
-    flex-wrap: wrap;
-    gap: 10px;
+    grid-template-areas: "info info playlist hide" "controls controls controls controls" "progress progress progress progress" "volume volume volume volume";
   }
-
-  .audio-info {
-    order: 1;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .player-controls {
-    order: 2;
-  }
-
-  .progress-section {
-    order: 3;
-    flex: 1;
-    min-width: 0;
-  }
-
-  .volume-section {
-    order: 4;
-    min-width: 60px;
-  }
-
-  .playlist-btn {
-    order: 5;
-  }
-
-  .show-player-btn {
-    bottom: 10px;
-    left: 10px;
-    right: 10px;
-    transform: none;
-    width: auto;
-  }
-
-  .show-btn-text {
-    max-width: 150px;
-  }
+  .player-controls { justify-content: center; }
+  .volume-section { width: 120px; justify-self: end; }
 }
 </style>

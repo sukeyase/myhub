@@ -64,6 +64,7 @@
 
               <PersonalizationSettings
                 v-if="currentCategory === 'personalization'"
+                ref="personalizationSettingsRef"
                 :settings="settings"
                 :update-background="updateAppearanceBackground"
                 @update:settings="handleSettingUpdate"
@@ -92,12 +93,14 @@
               />
 
               <VideoSettings
+                ref="videoSettingsRef"
                 v-if="currentCategory === 'videos'"
                 :settings="settings"
                 @update:settings="handleSettingUpdate"
               />
 
               <AudioSettings
+                ref="audioSettingsRef"
                 v-if="currentCategory === 'audios'"
                 :settings="settings"
                 @update:settings="handleSettingUpdate"
@@ -111,6 +114,7 @@
               />
 
               <WebsiteSettings
+                ref="websiteSettingsRef"
                 v-if="currentCategory === 'websites'"
                 :settings="settings"
                 @update:settings="handleSettingUpdate"
@@ -448,11 +452,19 @@ export default {
     resolveSettingsExitOwner(): SettingsExitOwner | null {
       const refName = this.currentCategory === 'general'
         ? 'generalSettingsRef'
+        : this.currentCategory === 'personalization'
+          ? 'personalizationSettingsRef'
         : this.currentCategory === 'pageManagement'
           ? 'pageManagementSettingsRef'
           : this.currentCategory === 'games'
             ? 'gameSettingsRef'
-          : null
+            : this.currentCategory === 'audios'
+              ? 'audioSettingsRef'
+              : this.currentCategory === 'websites'
+                ? 'websiteSettingsRef'
+                : this.currentCategory === 'videos'
+                  ? 'videoSettingsRef'
+                  : null
       if (!refName) return null
 
       const refs = this.$refs as unknown as Record<string, unknown>

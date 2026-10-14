@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -409,8 +410,8 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(plan.categoryCenterLivePlan.consumerIds).toEqual(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])
     expect(plan.categoryCenterLivePlan.viewportWidths).toEqual([800, 1100, 1440])
     expect(plan.categoryCenterLivePlan.requestedLogicalSizes).toEqual([18, 24, 32])
-    expect(plan.categoryCenterLivePlan.actualLogicalSizes).toEqual([20, 24, 32])
-    expect(plan.categoryCenterLivePlan.homeNavigationConsumer).toMatchObject({ logicalSize: 18, requestedLogicalSize: 18, resolvedLogicalSize: 20 })
+    expect(plan.categoryCenterLivePlan.actualLogicalSizes).toEqual([18, 24, 32])
+    expect(plan.categoryCenterLivePlan.homeNavigationConsumer).toMatchObject({ logicalSize: 18, requestedLogicalSize: 18, resolvedLogicalSize: 18 })
     expect(plan.categoryCenterLivePlan.usesProductionPageDom).toBe(true)
     expect(plan.categoryCenterLivePlan.syntheticIconPageAllowed).toBe(false)
     expect(plan.runTargets.filter((target: any) => target.kind === 'medium-probe').map((target: any) => target.consumerIds)).toEqual([
@@ -647,7 +648,7 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     ['theme path input', 'sidebarIcon', 'sidebarIconPaths(key.value, selection.value.themePack)', "sidebarIconPaths(key.value, 'a')", 'SIDEBAR_ICON_PATH_DATAFLOW_INVALID'],
     ['name input', 'sidebarIcon', 'resolveIconKey(props.name)', "resolveIconKey('home')", 'SIDEBAR_ICON_KEY_DATAFLOW_INVALID'],
     ['size binding', 'sidebarIcon', ':width="selection.logicalSize"', ':width="300"', 'SIDEBAR_ICON_GEOMETRY_BINDING_INVALID'],
-    ['theme binding', 'sidebarIcon', ':data-theme-pack="selection.themePack"', ':data-theme-pack="otherTheme"', 'SIDEBAR_ICON_GEOMETRY_BINDING_INVALID'],
+    ['theme binding', 'sidebarIcon', ':data-theme-pack="selection.themePack"', ':data-theme-pack="otherTheme"', 'SIDEBAR_CATEGORY_DELEGATION_INVALID'],
     ['viewBox', 'sidebarIcon', 'viewBox="0 0 24 24"', 'viewBox="0 0 300 300"', 'SIDEBAR_ICON_INLINE_SVG_OWNER_INVALID'],
     ['external image', 'sidebarIcon', '<path v-for=', '<image href="/fake.svg" /><path v-for=', 'SIDEBAR_ICON_INLINE_SVG_OWNER_INVALID'],
     ['path binding', 'sidebarIcon', ':d="path"', ':d="fakePath"', 'SIDEBAR_ICON_PATH_DOM_BINDING_INVALID'],
@@ -655,10 +656,12 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     ['decorative input', 'sidebarIcon', 'props.decorative || !label.value', '!label.value', 'SIDEBAR_ICON_ACCESSIBILITY_DATAFLOW_INVALID'],
     ['theme stroke', 'sidebarIcon', "selection.themePack === 'b' ? 1.8 : 1.7", '1.7', 'SIDEBAR_ICON_THEME_STYLE_BINDING_INVALID'],
     ['fallback size', 'sidebarIcon', ':size="selection.logicalSize"', ':size="300"', 'SIDEBAR_ICON_FALLBACK_OWNER_INVALID'],
+    ['category size', 'sidebarIcon', ':size="resolveIconSize(size)"', ':size="300"', 'SIDEBAR_CATEGORY_DELEGATION_INVALID'],
+    ['category guard', 'sidebarIcon', 'v-if="isCategoryIcon(key)"', 'v-if="true"', 'SIDEBAR_CATEGORY_DELEGATION_INVALID'],
     ['missing key', 'sidebarGeometry', '  folder:', '  unknown:', 'SIDEBAR_GEOMETRY_KEY_PATH_INVENTORY_INVALID'],
     ['empty paths', 'sidebarGeometry', "'chevron-right': ['m9 6 6 6-6 6']", "'chevron-right': []", 'SIDEBAR_GEOMETRY_KEY_PATH_INVENTORY_INVALID'],
     ['unowned lookup', 'sidebarGeometry', 'SIDEBAR_ICON_PATHS[key]', 'externalPaths[key]', 'SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID'],
-    ['wrong theme variant', 'sidebarGeometry', "theme === 'd' && key === 'novel'", "theme === 'a' && key === 'novel'", 'SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID'],
+    ['wrong theme variant', 'sidebarGeometry', "theme === 'b' && key === 'folder'", "theme === 'a' && key === 'folder'", 'SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID'],
     ['unguarded membership', 'sidebarGeometry', 'Object.prototype.hasOwnProperty.call(SIDEBAR_ICON_PATHS, key)', 'true', 'SIDEBAR_GEOMETRY_MEMBERSHIP_OWNER_INVALID'],
   ])('blocks detached SVG %s and attributes the actual source file', (_label, owner, before, after, issue) => {
     const sources = runner.readCategoryConsumerSourceTexts()
@@ -671,6 +674,55 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(result.issues).toContain(issue)
     expect(result.issueSources[issue]).toBe(file)
     expect(runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: changed }).sourceInventoryReady).toBe(false)
+  })
+
+  it.each([
+    ['icon', 'isCategoryIcon(resolveIconKey(props.name))', 'true', 'ICON_CATEGORY_DELEGATION_INVALID'],
+    ['icon', ':size="renderSize"', ':size="300"', 'ICON_CATEGORY_DELEGATION_INVALID'],
+    ['iconRegistry', "resolveIconSize(size) < 24", "resolveIconSize(size) < 20", 'CATEGORY_REGISTRY_DATAFLOW_INVALID'],
+    ['iconRegistry', '!compact || !node.standardOnly', 'true', 'CATEGORY_NODE_SELECTION_INVALID'],
+    ['iconRegistry', "'var(--color-accent, currentColor)'", "'red'", 'CATEGORY_NODE_SELECTION_INVALID'],
+    ['iconRegistry', 'deepFreeze(\n  Object.fromEntries(Object.entries(RAW_ICONS))', 'deepFreeze(\n  Object.fromEntries(Object.entries(externalIcons))', 'CATEGORY_REGISTRY_DATAFLOW_INVALID'],
+    ['appIcon', 'resolveIconKey(props.name)', 'resolveIconKey("game")', 'CATEGORY_VNODE_INPUT_INVALID'],
+    ['appIcon', 'getCategoryIconNodes(resolvedKey.value, renderSize, props.themed)', 'getCategoryIconNodes("game", renderSize, props.themed)', 'CATEGORY_VNODE_RENDERER_INVALID'],
+    ['appIcon', 'h(node.tag, { ...node.attrs }', 'h(node.tag, { innerHTML: "untrusted" }', 'CATEGORY_VNODE_RENDERER_INVALID'],
+  ])('rejects shared category source-chain mutation in %s', (owner, before, after, code) => {
+    const sources = runner.readCategoryConsumerSourceTexts()
+    const file = runner.HOME_SOURCE_FILES[owner]
+    expect(sources[file]).toContain(before)
+    const changed = { ...sources, [file]: sources[file].replace(before, after) }
+    const inventory = runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: changed })
+    expect(inventory.sourceInventoryReady).toBe(false)
+    expect(inventory.liveAdmissionAllowed).toBe(false)
+    expect(inventory.blockers).toContainEqual({ code, file })
+  })
+
+  it('rejects missing, extra, and unsafe category registry data without digest pins', () => {
+    const sources = runner.readCategoryConsumerSourceTexts()
+    const file = runner.HOME_SOURCE_FILES.iconData
+    for (const mutate of [
+      (data: any) => { delete data.icons.game },
+      (data: any) => { data.icons.home.categoryOptical = true },
+      (data: any) => { data.icons.game.nodes[0].tag = 'image' },
+      (data: any) => { data.icons.game.nodes[0].attrs.href = 'https://outside.invalid/private' },
+    ]) {
+      const data = JSON.parse(sources[file])
+      mutate(data)
+      const inventory = runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: { ...sources, [file]: JSON.stringify(data) } })
+      expect(inventory.sourceInventoryReady).toBe(false)
+      expect(inventory.blockers).toContainEqual({ code: 'CATEGORY_DATA_INVENTORY_INVALID', file })
+    }
+    for (const owner of ['appIcon', 'iconRegistry', 'iconData']) {
+      expect(runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: { ...sources, [runner.HOME_SOURCE_FILES[owner]]: null } }).sourceInventoryReady).toBe(false)
+    }
+  })
+
+  it('rejects legacy URL evidence for every shared category at both Category Center sizes', () => {
+    for (const theme of ['a', 'b', 'd'] as const) for (const key of runner.CATEGORY_KEYS) for (const size of [24, 32]) {
+      const cell = { theme, key, route: '#/category-center', logicalSize: size, requestedLogicalSize: size, resolvedLogicalSize: size }
+      expect(() => runner.assertCellMeasurement(cell, measurementFor(theme, key, size, '#/category-center'))).toThrow(/SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED/u)
+      expect(() => runner.assertLiveCaptureRecord({ cell })).toThrow(/SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED/u)
+    }
   })
 
   it('requires both inline SVG source files and tolerates unrelated style changes', () => {
@@ -722,7 +774,7 @@ describe('round23 A/B/D category icon live runner — deterministic matrix and r
         'single-image', 'manga', 'software', 'game', 'video', 'anime', 'novel', 'website', 'audio', 'other',
       ])
       expect(cells.every((cell: any) => cell.logicalSize === 18 && cell.route === '#/')).toBe(true)
-      expect(cells.every((cell: any) => cell.requestedLogicalSize === 18 && cell.resolvedLogicalSize === 20)).toBe(true)
+      expect(cells.every((cell: any) => cell.requestedLogicalSize === 18 && cell.resolvedLogicalSize === 18)).toBe(true)
       expect(new Set(cells.map((cell: any) => cell.id)).size).toBe(10)
     }
     expect(matrix.some((cell: any) => Object.prototype.hasOwnProperty.call(cell, 'expectedAssetPath'))).toBe(false)
@@ -774,13 +826,13 @@ describe('round23 A/B/D category icon live runner — deterministic matrix and r
     }
   })
 
-  it('retains strict external-image size, URL, load, geometry, accessibility and D-variant checks for Category Center', () => {
+  it('retains legacy external-image checks as historical controlled fixtures, never live category evidence', () => {
     const cell = { id: 'd-game-category-center-24', theme: 'd', key: 'game', route: '#/category-center', logicalSize: 24, requestedLogicalSize: 24, resolvedLogicalSize: 24 }
     const fresh = () => measurementFor('d', 'game', 24, '#/category-center')
-    expect(runner.assertCellMeasurement(cell, fresh())).toBe(true)
-    expect(runner.assertCellMeasurement({ ...cell, logicalSize: 32, requestedLogicalSize: 32, resolvedLogicalSize: 32 }, measurementFor('d', 'game', 32, '#/category-center'))).toBe(true)
+    expect(runner.assertLegacyImageMeasurement(cell, fresh())).toBe(true)
+    expect(runner.assertLegacyImageMeasurement({ ...cell, logicalSize: 32, requestedLogicalSize: 32, resolvedLogicalSize: 32 }, measurementFor('d', 'game', 32, '#/category-center'))).toBe(true)
     for (const size of [18, 20, 48]) {
-      expect(() => runner.assertCellMeasurement({ ...cell, logicalSize: size, requestedLogicalSize: size, resolvedLogicalSize: size }, measurementFor('d', 'game', size, '#/category-center'))).toThrow(/logical size/u)
+      expect(() => runner.assertLegacyImageMeasurement({ ...cell, logicalSize: size, requestedLogicalSize: size, resolvedLogicalSize: size }, measurementFor('d', 'game', size, '#/category-center'))).toThrow(/logical size/u)
     }
     const cases: Array<[(measurement: ReturnType<typeof fresh>) => void, RegExp]> = [
       [value => { value.resolvedLogicalSize = 20 }, /requested and production-normalized logical sizes/u],
@@ -798,7 +850,7 @@ describe('round23 A/B/D category icon live runner — deterministic matrix and r
     for (const [mutate, message] of cases) {
       const value = fresh()
       mutate(value)
-      expect(() => runner.assertCellMeasurement(cell, value)).toThrow(message)
+      expect(() => runner.assertLegacyImageMeasurement(cell, value)).toThrow(message)
     }
   })
 
@@ -827,6 +879,7 @@ describe('round23 A/B/D category icon live runner — anchors, session and live 
   })
 
   it('verifies all 40 production assets and semantic sources with a controlled runtime contract, not installed Electron qualification', () => {
+    expect(execFileSync(process.execPath, [join(runner.SOURCE_ROOT, 'scripts/generate-category-icons.cjs'), '--check'], { encoding: 'utf8' })).toContain('Verified 50 existing category SVGs from icon-data.json')
     const assets = runner.verifyAnchorSet(runner.SOURCE_ROOT, runner.ASSET_ANCHORS)
     const fixture = controlledRuntimeAnchors()
     const runtime = runner.verifyAnchorSet(fixture.root, fixture.anchors, { fsApi: fixture.fsApi })
@@ -904,13 +957,13 @@ describe('round23 A/B/D category icon live runner — anchors, session and live 
     const root = runner.SAMPLE_SESSION_ROOT
     const safe = {
       root,
-      dataRoot: `${root}\\data-root`,
-      saveData: `${root}\\data-root\\SaveData`,
-      profile: `${root}\\profile`,
-      evidence: `${root}\\evidence`,
+      dataRoot: join(root, 'data-root'),
+      saveData: join(root, 'data-root', 'SaveData'),
+      profile: join(root, 'profile'),
+      evidence: join(root, 'evidence'),
     }
     expect(runner.assertIsolatedDataLayout(safe)).toBe(true)
-    expect(() => runner.assertIsolatedDataLayout({ ...safe, dataRoot: `${runner.PROJECT_ROOT}\\SaveData`, saveData: `${runner.PROJECT_ROOT}\\SaveData\\SaveData` })).toThrow(/inside the fresh session/u)
+    expect(() => runner.assertIsolatedDataLayout({ ...safe, dataRoot: join(runner.PROJECT_ROOT, 'SaveData'), saveData: join(runner.PROJECT_ROOT, 'SaveData', 'SaveData') })).toThrow(/inside the fresh session/u)
     const launchEnv = runner.buildLaunchEnvironment({ ELECTRON_RUN_AS_NODE: '1', GRM_SMOKE_TEST: '1', ELECTRON_DISABLE_GPU: '1' }, safe.dataRoot)
     expect(launchEnv.GRM_TEMP_DATA_ROOT).toBe(safe.dataRoot)
     expect(launchEnv.ELECTRON_RUN_AS_NODE).toBeUndefined()
@@ -1051,7 +1104,7 @@ describe('round23 A/B/D category icon live runner — first failure and cleanup 
     const cells = runner.buildVisualMatrix()
     const incomplete = runner.classifyLiveCoverage(cells, [])
     expect(incomplete.homeRequest18pxComplete).toBe(true)
-    expect(incomplete.homeResolved20pxComplete).toBe(true)
+    expect(incomplete.homeResolved18pxComplete).toBe(true)
     expect(incomplete.mediumComplete).toBe(false)
     expect(incomplete.machineEvidenceStatus).toBe('NOT_PASS_INCOMPLETE_MEDIUM_CONSUMER_COVERAGE')
     expect(incomplete.humanVisualVerdict).toBe('NOT_AUTOMATED')
@@ -1361,7 +1414,7 @@ describe('round23 A/B/D category icon live runner — timeout diagnostics and co
       launchContract: { vite: { executable: vite.ExecutablePath } },
       processRoots: { vite: runner.processIdentity(vite), electron: runner.processIdentity(electron) },
     }
-    expect(runner.recordOwnedProcessTree(state, rows).map((item: any) => item.pid)).toEqual([101, 301, 102])
+    expect(runner.recordOwnedProcessTree(state, rows, state.processRoots, { systemRoot: 'C:\\Windows' }).map((item: any) => item.pid)).toEqual([101, 301, 102])
     expect(runner.assertOwnedConsoleHostDescendant(conhost, rows, Object.values(state.processRoots), { systemRoot: 'C:\\Windows' })).toMatchObject({ rootPid: 101 })
   })
 
@@ -1411,7 +1464,7 @@ describe('round23 A/B/D category icon live runner — timeout diagnostics and co
       }
       let message = ''
       try {
-        runner.recordOwnedProcessTree(state, [vite, electron, host, system], roots)
+        runner.recordOwnedProcessTree(state, [vite, electron, host, system], roots, { systemRoot: 'C:\\Windows' })
       } catch (error) {
         message = (error as Error).message
       }

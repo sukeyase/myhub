@@ -32,16 +32,16 @@ const CATEGORY_KEYS = Object.freeze([
   'anime', 'novel', 'website', 'audio', 'other',
 ])
 const STANDARD_LOGICAL_SIZE = 18
-const STANDARD_RESOLVED_LOGICAL_SIZE = 20
+const STANDARD_RESOLVED_LOGICAL_SIZE = 18
 const MEDIUM_LOGICAL_SIZES = Object.freeze([24, 32, 48])
 const HOME_CATEGORY_SELECTOR = 'aside#app-resource-category-panel .grm-desktop-navigation__category-items button.grm-desktop-navigation__category-item[data-view-id] svg.sidebar-theme-icon'
 const SIDEBAR_SVG_LIVE_BLOCKER = 'SIDEBAR_SVG_LIVE_EVIDENCE_UNSUPPORTED'
 const SIDEBAR_ICON_KEYS = Object.freeze([
   'home', 'archive', 'import', 'search', 'favorites', 'category-center', 'resource-view',
   'recent', 'database', 'messages', 'settings', 'user', 'chevron-right',
-  ...CATEGORY_KEYS, 'folder',
+  'folder',
 ])
-const CATEGORY_CENTER_SELECTOR = '.category-center-workspace .adaptive-theme-icon__asset'
+const CATEGORY_CENTER_SELECTOR = '.category-center-workspace .category-card-icon .adaptive-theme-icon > svg.app-icon'
 const CATEGORY_CENTER_ROOT_SELECTOR = '.category-center-workspace'
 const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
   Object.freeze({
@@ -50,7 +50,7 @@ const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
     file: 'src/components/category/center/CategoryCard.vue',
     model: 'category',
     logicalSize: 32,
-    selector: '.category-system-gallery .category-card-icon .adaptive-theme-icon__asset',
+    selector: '.category-system-gallery .category-card-icon .adaptive-theme-icon > svg.app-icon',
     state: 'default-unfiltered-system-category-gallery',
   }),
   Object.freeze({
@@ -59,7 +59,7 @@ const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
     file: 'src/components/category/center/CategoryRow.vue',
     model: 'category',
     logicalSize: 24,
-    selector: '.category-row-list:not(.category-tree-list) .category-card-icon .adaptive-theme-icon__asset',
+    selector: '.category-row-list:not(.category-tree-list) .category-card-icon .adaptive-theme-icon > svg.app-icon',
     state: 'custom-category-row-after-real-search-filter',
   }),
   Object.freeze({
@@ -68,7 +68,7 @@ const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
     file: 'src/components/category/center/MyCategoryTreeRow.vue',
     model: 'record',
     logicalSize: 24,
-    selector: '.category-tree-list .category-tree-row .category-card-icon .adaptive-theme-icon__asset',
+    selector: '.category-tree-list .category-tree-row .category-card-icon .adaptive-theme-icon > svg.app-icon',
     state: 'custom-category-tree-after-clearing-search-filter',
   }),
 ])
@@ -81,6 +81,9 @@ const HOME_SOURCE_FILES = Object.freeze({
   icon: 'src/components/theme-icons/AdaptiveThemeIcon.vue',
   sidebarIcon: 'src/components/theme-icons/SidebarThemeIcon.vue',
   sidebarGeometry: 'src/components/theme-icons/sidebarIconGeometry.ts',
+  appIcon: 'src/components/common/AppIcon.vue',
+  iconRegistry: 'src/utils/iconRegistry.ts',
+  iconData: 'src/assets/icons/icon-data.json',
   iconRuntime: 'src/utils/themeRuntime.ts',
   logicalIconVariant: 'src/composables/useLogicalIconVariant.ts',
   themeAssets: 'src/composables/themeAssets/useThemeAssets.ts',
@@ -140,46 +143,46 @@ const HISTORICAL_SOURCE_DIGESTS = Object.freeze([
 const SOURCE_RUNTIME_ANCHORS = Object.freeze(HISTORICAL_SOURCE_DIGESTS.filter((anchor) => anchor.file.startsWith('node_modules/')))
 
 const ASSET_ANCHORS = Object.freeze([
-  Object.freeze({ file: 'public/themes/a/icons/core/single-image.svg', sha256: 'C17CA64E4C891571A7B5B071AA02F311A3DE9675BC2F9C73B81120C81651B18B' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/manga.svg', sha256: '42D91CE2B7D0F63CC793387928C7AC1FC922D3E5AC730A3FF9F78A258680D37B' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/software.svg', sha256: '442108D88B27A77D730B2E02043DA31083251F67BAE8806912232737DB31B4CF' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/game.svg', sha256: '1FB6D241089D421D8839CB791E70D6AA8204FF66CAA6271D541A73251E579F8D' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/video.svg', sha256: '6E58969CF4A865DEFD406E7DB776E48C262D38C32E6A1537A06D4446D931C255' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/anime.svg', sha256: 'AACA80731593D30E0352B60272DD2EE330DD043E81B3AC15F9E113201099505C' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/novel.svg', sha256: '771A4797D3213E54D8200E1A95941C46AB410909A97F7D94B021F51C5D9D6DD9' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/website.svg', sha256: 'C19614D2218E73B6D0480BB4DC3FAD367779CC6AB33EA385A57DE9A6C7728B11' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/audio.svg', sha256: 'D037A9A4F1084ADF1A44104E3EA6304801A667AC8A818177A181ECB7FB1A48B9' }),
-  Object.freeze({ file: 'public/themes/a/icons/core/other.svg', sha256: '3964EE56E0033972ABBFF9363FE3043F5FB82A2E18FC3BF435D4C3B4B9787AC0' }),
-  Object.freeze({ file: 'public/themes/b/icons/single-image.svg', sha256: '9986498DFE9207B1396C490CDCA39580E0DF3899891702B207EA85C850BE1E71' }),
-  Object.freeze({ file: 'public/themes/b/icons/manga.svg', sha256: 'E84AED07CE7C3FBC82B3FBCDA21087BAAF27F338DAC3682CEA4707C24E2DCD86' }),
-  Object.freeze({ file: 'public/themes/b/icons/software.svg', sha256: '0E3A970BB191FAFDC7B2D669F963794CE6D841B96F80EDCBF1BF801C853C8ED6' }),
-  Object.freeze({ file: 'public/themes/b/icons/game.svg', sha256: '7B97F383AF7F0B9984E15508743D76DC491116795F0E7B76392FE02DDF78FF7B' }),
-  Object.freeze({ file: 'public/themes/b/icons/video.svg', sha256: '6F19197F5CEA65014A538C28AA9BC1F2AF7EDA123045C1618C35A7217CFADA0F' }),
-  Object.freeze({ file: 'public/themes/b/icons/anime.svg', sha256: '3ECA51A87FB8D6F21CA9858BEE18CD75A871AAD581E1975F8849EE5C98D3ADC7' }),
-  Object.freeze({ file: 'public/themes/b/icons/novel.svg', sha256: 'F3015C6BD927D86AA935CD556BB55EAD1848964016D548225B1EBBE9CFB04B93' }),
-  Object.freeze({ file: 'public/themes/b/icons/website.svg', sha256: '700624374AFA11C468C8BFBC1CB2F9E0529EF878F99FA42E2CB4FBC0F359D5E6' }),
-  Object.freeze({ file: 'public/themes/b/icons/audio.svg', sha256: 'F4A6E60C96739DE24AD6F7526B0F70102838D185C853AE91A8795961FDBED121' }),
-  Object.freeze({ file: 'public/themes/b/icons/other.svg', sha256: '98558FC1DCEEDBE6BC07F669E337D9028E6EADC12D789ADF72F701AD3CB8820A' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/single-image.svg', sha256: 'C76C1BD560A6492BDF4FEA2C30B851E77813B86ED8920B58F521A82852CCF06E' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/manga.svg', sha256: '157386824E9660ABF35E2045309E30C240AC7D62142CED234E11F25D8BCA9FFC' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/software.svg', sha256: '0530B10D077AF0A1F68174A3453088D2FA4AE11562AC15A441634A0FB6C66D43' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/game.svg', sha256: 'A8D6955B5C5BF0037D66CB3C30319968BAAC7ED1B24258A73E51B3B069E8A8C2' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/video.svg', sha256: '2600E560B68A11A17B3211CBCC106AB46A349490718B951F5CF5B3E595EBD3A9' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/anime.svg', sha256: '336B7F9022558371A06384E55588CFF356BF771DEA50BECD93CD3AA7817B7896' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/novel.svg', sha256: '4D3DDB545BC57CA8CED49E54C84B29FB1A0DCD30771E95291471EFD16AFD2226' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/website.svg', sha256: 'C4516C280B21D0126D1E024CA23BD380E5898BA602E5F77B0A627B44F47A7D88' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/audio.svg', sha256: '791BDE259E5243332D0B3B0E694085AE1B568260A65DA502A108165FF463CCAF' }),
-  Object.freeze({ file: 'public/themes/d/icons/compact/other.svg', sha256: '51587DCB901F5D523719403123A842BA7BECBD36B6EA605F4D224ACE3E359A81' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/single-image.svg', sha256: 'D5D866E71AC46955F3D1FBE82AD61570BDA09FF5A8FEC9CD7881491C84278A73' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/manga.svg', sha256: '00CCA3DA49C26396406D60194B5D9CCC82AF7518778F0DADA9E138EE5BD932C0' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/software.svg', sha256: '509045DF081BEB5C3329A265B11B398CD7B0282E4FABDCDEFF2DD3D0AB1D5483' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/game.svg', sha256: 'E93E6034B88429EAD8147481E86E731EF25E1881D0999E024557FA60A5E13280' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/video.svg', sha256: 'D17A9C006EF34D605C016F2B5C0F9956C15CFA2FBC3582FD249BD057DF41CCD5' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/anime.svg', sha256: 'BDDFB9C15A9F2F94F480FE85E80C466B44CB0B026BFA62A310BE8549BFFFE005' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/novel.svg', sha256: '7B90289D92E3A5AC256D46FC661220937B03D4EA27B056D3A52BBAB5563DE2EA' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/website.svg', sha256: '2744208394D9A9D3DEF48F91DC3D4FD3829A25147ED78E03BFF1078B16CBCCE5' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/audio.svg', sha256: '3343D2ABB70C2A8C54595EB3C59FDA4B5DDC45278D603A54D098CD8B3979F65F' }),
-  Object.freeze({ file: 'public/themes/d/icons/decorated/other.svg', sha256: 'AC750F03450CEB90A4A528EF505E155FA2EE3BCEEAD4EA787A88F7EEFB36CFF5' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/single-image.svg', sha256: '74D841342AAB2EDBC716E4F15B747C3BFE11CCBC86936D179DE94050DBF133B9' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/manga.svg', sha256: 'CD09346234C068D582ED1023736EBA34037230F9EC15512CB3CC932779650BE8' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/software.svg', sha256: '554C82369385AA5B860C401E25F6574042174577DF67B0215D058DBB0FEEF6F5' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/game.svg', sha256: '94B037E8660C8D4141FDCBF647F054EC7E22CFA672F54D3742E776AD404D04E6' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/video.svg', sha256: '061167A769A18254C11C5555710092FF8C49844BBCF17AA6CA6F8DE10F838FDE' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/anime.svg', sha256: '4DF958AA90A132F5BCAB60B2086D5ED68EF7C874DD1C4AB9117CD87279EDECB7' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/novel.svg', sha256: '77F2B1A01BC7F8757424A2ADC636400CBDFB5E4CAEACB0AFB6B8F180ECCC9BD6' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/website.svg', sha256: '4A9C78D67D32D343FCD503C55C81582638F4A30D4F6CBC7B5645CC8146E2C788' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/audio.svg', sha256: '7A9CF219539C503550C7CA48734D3B6F417E65D1DCC0F4CEFB7EAA7A978ADB61' }),
+  Object.freeze({ file: 'public/themes/a/icons/core/other.svg', sha256: 'C6D820E52865A43275800B6081C24B138BE4070E206C7ECACA6E864F8802EA6D' }),
+  Object.freeze({ file: 'public/themes/b/icons/single-image.svg', sha256: 'EE4CE9BD9AD7EB58044DE9A7F9287F251F9BE343B73F43CF156ADE4216525AA8' }),
+  Object.freeze({ file: 'public/themes/b/icons/manga.svg', sha256: '0E38DF89EBE692BF3D37A6E281E669A3BB02FF5BCF27E3FF82BD63E004892C64' }),
+  Object.freeze({ file: 'public/themes/b/icons/software.svg', sha256: 'CAE7261F8EEF1FFFA63C3604258781C997D3B2469403E6080D11D4CBD853B38D' }),
+  Object.freeze({ file: 'public/themes/b/icons/game.svg', sha256: '64F7FEE09BBA3CD969A7E47F8821411289FD24998405AC22D048F7F322094B71' }),
+  Object.freeze({ file: 'public/themes/b/icons/video.svg', sha256: '50D443442DF0F098983AC63CAECE847A4F88D447F62C7F9C3CCC1F153D00C262' }),
+  Object.freeze({ file: 'public/themes/b/icons/anime.svg', sha256: '4E2914E95D0C2D2248578D6E68ABAEBDCA1E11F0868A84DC07D7890B98B194B2' }),
+  Object.freeze({ file: 'public/themes/b/icons/novel.svg', sha256: 'B05464946BAB6A84C3D698DF8C6BEBE8B446129DD35EA241086429EE6934A6B7' }),
+  Object.freeze({ file: 'public/themes/b/icons/website.svg', sha256: '9753CEE0F5CD5D61BF4C80D791913F9A69CE4EE3725809F5B05E5FB0CACD6153' }),
+  Object.freeze({ file: 'public/themes/b/icons/audio.svg', sha256: '961DA040EE4DC8A718EF9429B217A9C19346B239AB1FA18B5248E19DD0E3FF60' }),
+  Object.freeze({ file: 'public/themes/b/icons/other.svg', sha256: 'A368B275A112F0025D5C4289882100089C4966A4BDC4B662AAD3597C03E42D77' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/single-image.svg', sha256: '8D78C55465759DA3FBFF08CBCFE844E976DFE9230B2E4AD3076E9D72B92B73E7' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/manga.svg', sha256: '6CBED34A25433A9AB1B735FC50CC8884BEC109F777A2E25792D4BE6A286C2D0E' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/software.svg', sha256: 'FBF122D2649B2B98334A4B8D684FB82D0DB548C64D035C1CAB6EBA1E9C776003' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/game.svg', sha256: 'D46B0BBC1E14E7A2C4C4379ACF21B6C37D632CA08C5623B3A5DDF50F8CBDD4BE' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/video.svg', sha256: 'CB9D292263305160504FBF325F04E9C606654C7E12EF0628D509592B186C38ED' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/anime.svg', sha256: '058C94E32A57201B5ED5DBDC431DB095A2926D74B2D6C959877ACD1DD71B7F27' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/novel.svg', sha256: '1F884567A0ABCF1C10FEFBAB7410567D0C571A5E9E73AF05AE08319BF5F8D6D7' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/website.svg', sha256: '1D07E89669765AF14A3F096EA2B8FDCC6CBC4640A9051E836466B080E9BA66CF' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/audio.svg', sha256: 'F4723A08DF3030B7828BA04860C50444A89CB064DA533C71A6BF497C452D752E' }),
+  Object.freeze({ file: 'public/themes/d/icons/compact/other.svg', sha256: '5E0CC958FC88A9657B23DBAE699D21CFFBA4406E3B5BFF9F7E8911107571CD62' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/single-image.svg', sha256: '93401B8ACA72A031764A2F61403FB4CD949FA8721363125AF9A6252B4316409B' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/manga.svg', sha256: '6AF9150E51E59D751B52CA7BCF6BAD690A11A0B03EA8EABF0BBD0FBF4B878CB3' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/software.svg', sha256: 'D887CF1087CB1D940BD1C65ACD3B3CDC7D3FCAFA55081DFCE93495273E9ECE43' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/game.svg', sha256: 'BBCCDB9FA384F5BD0817BCC943AFF85C9F481D9D9EF5E84E18B7768F93DB5E0D' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/video.svg', sha256: 'EEABE26F5C3610CDE43DDCCDA293296B0B51A2AED45AB8479D62F17EA3C0D522' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/anime.svg', sha256: '50C209C7145D22D0C6C85FD4EE5F15E37B1C65AF23D0634A4F1192F5DA8D96CD' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/novel.svg', sha256: '6FB456D5BB57734709B82CE55361E145A2068548A435C4B04165DD8D49AD4124' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/website.svg', sha256: '232DF4F987A2BFA268E297FCC1E4868E398BF197921809691067352C2F4BDCAC' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/audio.svg', sha256: '8C7D77E73BF8F4255D1FD78F4DE3D254F736297BAA876924A71B9A4697608EFF' }),
+  Object.freeze({ file: 'public/themes/d/icons/decorated/other.svg', sha256: 'D97CE0CE6FD81204F598EDD9360B8A2B06E0F1CD30134DC66EF650E5D9DCEBFE' }),
 ])
 
 const ACCEPTED_OWNED_RUNTIME_ANCHORS = Object.freeze([
@@ -654,6 +657,82 @@ function isRuntimeThemeIconResolverValid(source) {
     && urlProperties.length === 1 && isCallWithArguments(urlProperties[0].initializer, 'appUrl', [(arg) => isIdentifier(arg, 'path')]))
 }
 
+// Qualify the active shared category path, including the trusted VNode boundary.
+// This is static source evidence only; it never authorizes live image capture.
+function inspectSharedCategoryRenderer(sourceTexts) {
+  const issues = []
+  const fail = (code, owner) => issues.push({ code, file: HOME_SOURCE_FILES[owner] })
+  const registry = parseTsSource(sourceTexts[HOME_SOURCE_FILES.iconRegistry], HOME_SOURCE_FILES.iconRegistry)
+  if (!registry) fail('CATEGORY_REGISTRY_SOURCE_INVALID', 'iconRegistry')
+  else {
+    const owns = (name, expected) => {
+      const declarations = topLevelVariableDeclarations(registry, name)
+      return declarations.length === 1 && sameExpression(declarations[0].initializer, expected)
+    }
+    const returnedBy = (name, expected) => {
+      const declarations = registry.statements.filter((node) => ts.isFunctionDeclaration(node) && node.name?.text === name)
+      const statements = declarations[0]?.body?.statements || []
+      return declarations.length === 1 && statements.length === 1 && ts.isReturnStatement(statements[0]) && sameExpression(statements[0].expression, expected)
+    }
+    if (defaultImportCount(registry, 'iconData', '../assets/icons/icon-data.json') !== 1
+        || !owns('RAW_ICONS', '(iconData as { icons: Record<string, IconDefinition> }).icons')
+        || !owns('ICON_REGISTRY', 'deepFreeze(Object.fromEntries(Object.entries(RAW_ICONS)) as Record<IconKey, IconDefinition>)')
+        || !returnedBy('isCategoryIcon', 'getIconDefinition(key).categoryOptical === true')
+        || !returnedBy('categoryIconVariant', "resolveIconSize(size) < 24 ? 'compact' : 'standard'")) fail('CATEGORY_REGISTRY_DATAFLOW_INVALID', 'iconRegistry')
+    const selectors = registry.statements.filter((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'getCategoryIconNodes')
+    const expected = parseTsSource(`function getCategoryIconNodes(key, size, themed = false) {
+      const definition = getIconDefinition(key)
+      if (!definition.categoryOptical) return definition.nodes
+      const compact = categoryIconVariant(size) === 'compact'
+      const select = (nodes: IconSvgNode[]): IconSvgNode[] => nodes
+        .filter((node) => !compact || !node.standardOnly)
+        .map((node) => ({ tag: node.tag, attrs: { ...node.attrs,
+          ...(node.paintRole ? { fill: !compact && themed && node.paintRole === 'accent'
+            ? 'var(--color-accent, currentColor)' : 'currentColor' } : {}),
+        }, ...(node.children ? { children: select(node.children) } : {}), }))
+      return select(definition.nodes)
+    }`, 'expected.ts')
+    const printer = ts.createPrinter({ removeComments: true })
+    const printBody = (node) => node && printer.printNode(ts.EmitHint.Unspecified, node, node.getSourceFile()).replace(/,\s*([}\)])/gu, '$1').replace(/\s+/gu, ' ')
+    if (selectors.length !== 1 || printBody(selectors[0].body) !== printBody(expected.statements[0].body)) fail('CATEGORY_NODE_SELECTION_INVALID', 'iconRegistry')
+  }
+  let data
+  try { data = JSON.parse(sourceTexts[HOME_SOURCE_FILES.iconData]).icons } catch { /* fail closed below */ }
+  const safeNode = (node) => node && ['path', 'circle', 'rect', 'ellipse', 'line', 'polyline', 'polygon', 'g'].includes(node.tag)
+    && node.attrs && Object.entries(node.attrs).every(([key, value]) => !/^on|href|style|innerHTML/iu.test(key)
+      && !/url\(|https?:|data:|<|>/iu.test(String(value)))
+    && (!node.children || (Array.isArray(node.children) && node.children.every(safeNode)))
+  if (!data || stableJson(Object.keys(data).filter((key) => data[key].categoryOptical).sort()) !== stableJson([...CATEGORY_KEYS].sort())
+      || CATEGORY_KEYS.some((key) => !Array.isArray(data[key]?.nodes) || !data[key].nodes.length || !data[key].nodes.every(safeNode))) fail('CATEGORY_DATA_INVENTORY_INVALID', 'iconData')
+  const appText = sourceTexts[HOME_SOURCE_FILES.appIcon]
+  const appSfc = typeof appText === 'string' ? parseVueSfc(appText) : null
+  const appScript = appSfc && !appSfc.errors.length && appSfc.descriptor.script && parseTsSource(appSfc.descriptor.script.content, HOME_SOURCE_FILES.appIcon)
+  const app = appScript ? { script: appScript } : null
+  if (!app) fail('CATEGORY_RENDERER_SOURCE_INVALID', 'appIcon')
+  else {
+    const variables = []
+    const collect = (node) => { if (ts.isVariableDeclaration(node)) variables.push(node); ts.forEachChild(node, collect) }
+    collect(app.script)
+    const owns = (name, expected) => {
+      const matches = variables.filter((node) => ts.isIdentifier(node.name) && node.name.text === name)
+      return matches.length === 1 && sameExpression(matches[0].initializer, expected)
+    }
+    if (!owns('resolvedKey', 'computed(() => isIconRenderingEnabled() ? resolveIconKey(props.name) : PLACEHOLDER_ICON_KEY)')
+        || !owns('def', 'computed<IconDefinition>(() => getIconDefinition(resolvedKey.value))')
+        || !owns('iconSize', 'computed<number>(() => resolveIconSize(props.size))')) fail('CATEGORY_VNODE_INPUT_INVALID', 'appIcon')
+    const renderCalls = callNodes(app.script, 'h')
+    const root = renderCalls.filter((node) => node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && node.arguments[0].text === 'svg')
+    const nodeCalls = renderCalls.filter((node) => sameExpression(node.arguments[0], 'node.tag'))
+    if (['getCategoryIconNodes', 'categoryIconVariant', 'resolveIconKey', 'isIconRenderingEnabled'].some((name) => namedImportCount(app.script, name, 'utils/iconRegistry') !== 1)
+        || root.length !== 1 || !sameExpression(root[0].arguments[1], 'svgAttrs')
+        || !sameExpression(root[0].arguments[2], 'getCategoryIconNodes(resolvedKey.value, renderSize, props.themed).map(nodeToVNode)')
+        || nodeCalls.length !== 1 || !sameExpression(nodeCalls[0].arguments[1], '{ ...node.attrs }')
+        || !sameExpression(nodeCalls[0].arguments[2], '(node.children ?? []).map(nodeToVNode)')
+        || /innerHTML|v-html/u.test(sourceTexts[HOME_SOURCE_FILES.appIcon])) fail('CATEGORY_VNODE_RENDERER_INVALID', 'appIcon')
+  }
+  return issues
+}
+
 function inspectAdaptiveThemeProvider(sourceTexts) {
   const issues = []
   const issueSources = Object.create(null)
@@ -688,6 +767,21 @@ function inspectAdaptiveThemeProvider(sourceTexts) {
   if (images.length !== 1 || !isProperty(singleBoundExpression(images[0], 'src'), 'asset', 'url')) addIssue('ICON_PROVIDER_DOM_ASSET_BINDING_INVALID')
   if (images.length !== 1 || !isProperty(singleBoundExpression(images[0], 'width'), 'selection', 'logicalSize')
       || !isProperty(singleBoundExpression(images[0], 'height'), 'selection', 'logicalSize')) addIssue('ICON_PROVIDER_GEOMETRY_BINDING_INVALID')
+  const categoryDeclarations = topLevelVariableDeclarations(parsed.script, 'category')
+  const sizeDeclarations = topLevelVariableDeclarations(parsed.script, 'renderSize')
+  const categoryNodes = collectTemplateElements(parsed.template, (node) => node.tag === 'AppIcon'
+    && (node.props || []).some((prop) => prop.type === 7 && prop.name === 'if' && prop.exp?.content === 'category'))
+  const categoryNode = categoryNodes.length === 1 ? categoryNodes[0] : null
+  if (defaultImportCount(parsed.script, 'AppIcon', 'common/AppIcon.vue') !== 1
+      || ['isCategoryIcon', 'isIconRenderingEnabled', 'resolveIconKey', 'resolveIconSize', 'categoryIconVariant'].some((name) => namedImportCount(parsed.script, name, 'utils/iconRegistry') !== 1)
+      || categoryDeclarations.length !== 1 || !sameExpression(categoryDeclarations[0].initializer, 'computed(() => isIconRenderingEnabled() && isCategoryIcon(resolveIconKey(props.name)))')
+      || sizeDeclarations.length !== 1 || !sameExpression(sizeDeclarations[0].initializer, 'computed(() => category.value ? resolveIconSize(props.size) : selection.value.logicalSize)')
+      || !categoryNode || !isIdentifier(singleBoundExpression(categoryNode, 'name'), 'name')
+      || !isIdentifier(singleBoundExpression(categoryNode, 'size'), 'renderSize')
+      || !isIdentifier(singleBoundExpression(categoryNode, 'label'), 'accessibleLabel')
+      || !isIdentifier(singleBoundExpression(categoryNode, 'decorative'), 'hidden')
+      || staticAttributes(categoryNode, 'themed').length !== 1) addIssue('ICON_CATEGORY_DELEGATION_INVALID')
+  for (const issue of inspectSharedCategoryRenderer(sourceTexts)) addIssue(issue.code, issue.file)
   const logicalIconVariantSource = parseTsSource(sourceTexts[HOME_SOURCE_FILES.logicalIconVariant], HOME_SOURCE_FILES.logicalIconVariant)
   if (!logicalIconVariantSource) {
     const code = sourceTexts[HOME_SOURCE_FILES.logicalIconVariant] === null ? 'LOGICAL_ICON_VARIANT_SOURCE_MISSING_OR_UNREADABLE' : 'LOGICAL_ICON_VARIANT_SOURCE_PARSE_FAILED'
@@ -735,7 +829,7 @@ function inspectSidebarGeometry(sourceTexts) {
   const resolvers = functions('sidebarIconPaths')
   const resolver = resolvers.length === 1 ? resolvers[0] : null
   const statements = resolver?.body?.statements || []
-  const conditions = ["theme === 'b' && key === 'home'", "theme === 'b' && key === 'folder'", "theme === 'd' && key === 'novel'"]
+  const conditions = ["theme === 'b' && key === 'home'", "theme === 'b' && key === 'folder'"]
   const variantsValid = conditions.every((condition, index) => {
     const branch = statements[index]
     if (!branch || !ts.isIfStatement(branch) || branch.elseStatement || !sameExpression(branch.expression, condition)
@@ -746,8 +840,8 @@ function inspectSidebarGeometry(sourceTexts) {
       || (index === 2 && elementIndex === 0 && ts.isSpreadElement(element) && sameExpression(element.expression, 'SIDEBAR_ICON_PATHS.novel')))
       && (index !== 2 || ts.isSpreadElement(value.elements[0]))
   })
-  if (!resolver || !hasParameterNames(resolver, ['key', 'theme']) || statements.length !== 4 || !variantsValid
-      || !ts.isReturnStatement(statements[3]) || !sameExpression(statements[3].expression, 'SIDEBAR_ICON_PATHS[key]')) addIssue('SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID')
+  if (!resolver || !hasParameterNames(resolver, ['key', 'theme']) || statements.length !== 3 || !variantsValid
+      || !ts.isReturnStatement(statements[2]) || !sameExpression(statements[2].expression, 'SIDEBAR_ICON_PATHS[key]')) addIssue('SIDEBAR_GEOMETRY_THEME_DATAFLOW_INVALID')
   return { file, issues }
 }
 
@@ -790,7 +884,7 @@ function inspectSidebarThemeProvider(sourceTexts) {
     return directives.length === 1 && (expected === undefined || sameExpression(parseTsExpression(directives[0].exp?.content || ''), expected))
   }
   if (!svg || !hasClass(svg, 'sidebar-theme-icon') || !staticValue(svg, 'viewBox', '0 0 24 24')
-      || !staticValue(svg, 'xmlns', 'http://www.w3.org/2000/svg') || !directive(svg, 'if', 'paths')
+      || !staticValue(svg, 'xmlns', 'http://www.w3.org/2000/svg') || !directive(svg, 'else-if', 'paths')
       || collectTemplateElements(parsed.template, (node) => ['img', 'image', 'use'].includes(node.tag)).length) addIssue('SIDEBAR_ICON_INLINE_SVG_OWNER_INVALID')
   if (!svg || ['width', 'height', 'data-logical-size'].some((name) => !isProperty(singleBoundExpression(svg, name), 'selection', 'logicalSize'))
       || !isProperty(singleBoundExpression(svg, 'data-theme-pack'), 'selection', 'themePack')
@@ -805,12 +899,23 @@ function inspectSidebarThemeProvider(sourceTexts) {
       || !isIdentifier(singleBoundExpression(paths[0], 'd'), 'path')
       || !isIdentifier(singleBoundExpression(paths[0], 'key'), 'index')
       || !(paths[0].props || []).some((prop) => prop.type === 7 && prop.name === 'for' && /^\(\s*path\s*,\s*index\s*\)\s+in\s+paths$/u.test(prop.exp?.content || ''))) addIssue('SIDEBAR_ICON_PATH_DOM_BINDING_INVALID')
-  const fallbacks = collectTemplateElements(parsed.template, (node) => node.tag === 'AppIcon')
+  const fallbacks = collectTemplateElements(parsed.template, (node) => node.tag === 'AppIcon' && directive(node, 'else'))
   const fallback = fallbacks.length === 1 ? fallbacks[0] : null
   if (!fallback || !directive(fallback, 'else') || !isIdentifier(singleBoundExpression(fallback, 'name'), 'name')
       || !isProperty(singleBoundExpression(fallback, 'size'), 'selection', 'logicalSize')
       || !isIdentifier(singleBoundExpression(fallback, 'label'), 'label')
       || !isIdentifier(singleBoundExpression(fallback, 'decorative'), 'decorative')) addIssue('SIDEBAR_ICON_FALLBACK_OWNER_INVALID')
+  const categories = collectTemplateElements(parsed.template, (node) => node.tag === 'AppIcon' && directive(node, 'if', 'isCategoryIcon(key)'))
+  const category = categories.length === 1 ? categories[0] : null
+  if (namedImportCount(parsed.script, 'isCategoryIcon', 'utils/iconRegistry') !== 1
+      || namedImportCount(parsed.script, 'resolveIconSize', 'utils/iconRegistry') !== 1
+      || !category || !hasClass(category, 'sidebar-theme-icon')
+      || !isIdentifier(singleBoundExpression(category, 'name'), 'key')
+      || !sameExpression(singleBoundExpression(category, 'size'), 'resolveIconSize(size)')
+      || !isProperty(singleBoundExpression(category, 'data-theme-pack'), 'selection', 'themePack')
+      || !isIdentifier(singleBoundExpression(category, 'label'), 'label')
+      || !isIdentifier(singleBoundExpression(category, 'decorative'), 'hidden')) addIssue('SIDEBAR_CATEGORY_DELEGATION_INVALID')
+  for (const issue of inspectSharedCategoryRenderer(sourceTexts)) addIssue(issue.code, issue.file)
   const logicalSource = parseTsSource(sourceTexts[HOME_SOURCE_FILES.logicalIconVariant], HOME_SOURCE_FILES.logicalIconVariant)
   if (!logicalSource || !isLogicalIconSelectionProviderValid(logicalSource)) addIssue('LOGICAL_ICON_SELECTION_DATAFLOW_INVALID', HOME_SOURCE_FILES.logicalIconVariant)
   const geometry = inspectSidebarGeometry(sourceTexts)
@@ -1108,7 +1213,7 @@ function analyzeCategoryCenterConsumerInventory(options = {}) {
       sizes: MEDIUM_LOGICAL_SIZES,
       usesProductionPageDom: true,
     },
-    policy: 'Only AST-verified AdaptiveThemeIcon consumers at 24px or larger qualify; AppIcon actions are excluded. A CSS resize or synthetic icon page cannot satisfy live coverage.',
+    policy: 'Only AST-verified category identity slots through AdaptiveThemeIcon and the shared AppIcon registry at 24px or larger qualify for source inventory; AppIcon actions are excluded by slot ownership. Static checks, a CSS resize, or synthetic icon page cannot satisfy live coverage.',
   }
 }
 
@@ -1158,12 +1263,12 @@ function buildCategoryCenterLivePlan(inventory) {
       { consumerId: 'MyCategoryTreeRow', action: 'Clear the real search filter and inspect the custom tree list produced by the Category Center; do not seed DOM or mount a replacement page.' },
     ],
     assertions: [
-      'Home uses source-verified inline SidebarThemeIcon SVG at requested 18px, resolved 20px. The legacy external-image capture path cannot verify it; live admission remains blocked until SVG-specific evidence is implemented.',
-      'Treat 24px as the medium-consumer admission boundary; Home request 18px resolves to the current production 20px size, and no medium consumer below 24px qualifies.',
-      'At each viewport and theme, record complete, naturalWidth, naturalHeight, currentSrc, resolver URL, theme pack, variant, visibility intersection and actual viewport geometry.',
-      'A/B consumers use the standard asset variant; D consumers at resolved 24px and 32px use decorated assets; Home uses original inline SVG paths rather than the external compact D asset.',
-      'Exercise one controlled local theme-image load failure on the real page and verify the actual AppIcon fallback at the consumer size; restore interception before continuing.',
-      'Verify category action buttons still contain svg.app-icon and are excluded from themed-consumer image selectors.',
+      'Home uses source-verified inline SidebarThemeIcon SVG at requested 18px, resolved 18px. The legacy external-image capture path cannot verify it; live admission remains blocked until SVG-specific evidence is implemented.',
+      'Treat 24px as the medium-consumer admission boundary; Home request 18px resolves to the current production 18px size, and no medium consumer below 24px qualifies.',
+      'A future SVG adapter must record trusted category key, optical variant, paths, computed color, theme pack, visibility intersection and actual viewport geometry; image URL and naturalWidth are not category evidence.',
+      'All themes use shared category geometry: 18px is compact currentColor; 24px and 32px are standard with optional semantic theme accent.',
+      'Category glyphs have no external image load failure path. Retain controlled image-load failure checks only for non-category AdaptiveThemeIcon consumers.',
+      'Verify category action buttons remain excluded by category identity slot selectors; both actions and identities use AppIcon.',
     ],
     interactionRules: [
       'Use actual Electron window bounds and the real Category Center, Settings and navigation controls; record window.innerWidth, window.innerHeight and devicePixelRatio.',
@@ -1350,9 +1455,9 @@ function createCompilePlan() {
       oneSameStemJsonPerPng: true,
       captureMethod: 'CDP Page.captureScreenshot fromSurface=true with no crop or synthetic page',
       requiredFields: REQUIRED_EVIDENCE_FIELDS,
-      resolver: 'Category Center external images use resolveRuntimeThemeIcon; SidebarThemeIcon uses inline paths and is not qualified by this legacy image runner',
+      resolver: 'Category Center and SidebarThemeIcon category identities delegate to the shared trusted AppIcon VNode registry; this legacy image runner cannot qualify their live SVG evidence',
       liveBlocker: SIDEBAR_SVG_LIVE_BLOCKER,
-      dTheme: { homeInlineSvg: 'theme-specific original paths; live evidence blocked', categoryCenter24Or32: 'decorated external assets' },
+      dTheme: { homeInlineSvg: 'shared compact currentColor geometry at 18px; live evidence blocked', categoryCenter24Or32: 'shared standard geometry with semantic accent; live evidence blocked' },
       automaticHumanVisualPass: false,
     },
     interactions: {
@@ -1816,7 +1921,13 @@ function closeToLogicalSize(value, logicalSize) {
 
 function assertCellMeasurement(cell, measurement) {
   if (!cell || !measurement) throw new Error('cell or live DOM measurement is missing')
-  if (cell.route === '#/' || cell.renderKind === 'inline-svg') throw new Error(SIDEBAR_SVG_LIVE_BLOCKER + ': legacy image measurements cannot certify SidebarThemeIcon inline SVG')
+  if (cell.route === '#/' || cell.renderKind === 'inline-svg' || (cell.route === '#/category-center' && CATEGORY_KEYS.includes(cell.key))) throw new Error(SIDEBAR_SVG_LIVE_BLOCKER + ': legacy image measurements cannot certify SidebarThemeIcon inline SVG')
+  return assertLegacyImageMeasurement(cell, measurement)
+}
+
+// Historical image verifier retained for controlled failure injection only. Live admission
+// is independently blocked above for every current category SVG consumer.
+function assertLegacyImageMeasurement(cell, measurement) {
   if (!THEMES.includes(cell.theme) || !CATEGORY_KEYS.includes(cell.key)) throw new Error('visual cell theme/category is outside the frozen allowlist')
   const requestedSize = cell.requestedLogicalSize
   const expectedResolvedSize = cell.route === '#/' && requestedSize === STANDARD_LOGICAL_SIZE
@@ -1871,7 +1982,7 @@ function assertCellMeasurement(cell, measurement) {
 }
 
 function assertLiveCaptureRecord(record) {
-  if (record?.cell?.route === '#/' || record?.cell?.renderKind === 'inline-svg') throw new Error(SIDEBAR_SVG_LIVE_BLOCKER + ': legacy capture records cannot certify SidebarThemeIcon inline SVG')
+  if (record?.cell?.route === '#/' || record?.cell?.renderKind === 'inline-svg' || (record?.cell?.route === '#/category-center' && CATEGORY_KEYS.includes(record?.cell?.key))) throw new Error(SIDEBAR_SVG_LIVE_BLOCKER + ': legacy capture records cannot certify SidebarThemeIcon inline SVG')
   assertRequiredEvidence(record)
   assertPageTargetProof(record.pageProof)
   if (!Number.isInteger(record.runtime.vitePid) || record.runtime.vitePid <= 0 || !Number.isInteger(record.runtime.electronPid) || record.runtime.electronPid <= 0 || record.runtime.cdpPort !== CDP_PORT) {
@@ -1905,7 +2016,7 @@ function classifyLiveCoverage(categoryCaptures, mediumCaptures) {
   const mediumComplete = THEMES.every((theme) => byTheme[theme])
   return {
     homeRequest18pxComplete: categoryRequestComplete,
-    homeResolved20pxComplete: categoryResolvedComplete,
+    homeResolved18pxComplete: categoryResolvedComplete,
     mediumByTheme: byTheme,
     mediumComplete,
     machineEvidenceStatus: categoryComplete && mediumComplete ? 'NOT_PASS_UNSUPPORTED_SIDEBAR_SVG_EVIDENCE' : 'NOT_PASS_INCOMPLETE_MEDIUM_CONSUMER_COVERAGE',
@@ -2826,9 +2937,9 @@ function assertOwnedConsoleHostDescendant(candidate, liveProcesses, registeredRo
   }
   const actual = matches[0]
   const systemRoot = String(options.systemRoot || process.env.SystemRoot || process.env.WINDIR || '')
-  if (!systemRoot || !path.isAbsolute(systemRoot)) throw new Error('owned console host system path is unavailable')
-  const expectedPath = path.join(systemRoot, 'System32', 'conhost.exe')
-  if (pathKey(actual.ExecutablePath || '') !== pathKey(expectedPath)) throw new Error('console host executable is outside the exact System32 path')
+  if (!systemRoot || !path.win32.isAbsolute(systemRoot)) throw new Error('owned console host system path is unavailable')
+  const expectedPath = path.win32.join(systemRoot, 'System32', 'conhost.exe')
+  if (pathKey(actual.ExecutablePath || '', path.win32) !== pathKey(expectedPath, path.win32)) throw new Error('console host executable is outside the exact System32 path')
 
   const roots = Array.isArray(registeredRoots) ? registeredRoots : Object.values(registeredRoots || {})
   const rootsByPid = new Map(roots.filter((root) => root && Number.isInteger(Number(root.pid))).map((root) => [Number(root.pid), root]))
@@ -2962,7 +3073,7 @@ function assertOwnedProcessRoots(state, rows) {
   return { vite: processIdentity(vite), electron: processIdentity(electron) }
 }
 
-function recordOwnedProcessTree(state, rows, registeredRoots = state.processRoots) {
+function recordOwnedProcessTree(state, rows, registeredRoots = state.processRoots, options = {}) {
   const roots = [state.children.vite.pid, state.children.electron.pid]
   const selected = collectProcessTree(rows, roots)
   const viteRoot = state.children.vite.pid
@@ -2985,9 +3096,9 @@ function recordOwnedProcessTree(state, rows, registeredRoots = state.processRoot
     const isAllowedNodeChild = owner && owner.role === 'vite' && executable === pathKey(state.launchContract.vite.executable)
     const isAllowedElectronChild = owner && owner.role === 'electron' && executable.startsWith(distPrefix)
     if (!owner || (!isAllowedNodeChild && !isAllowedElectronChild)) {
-      const isConsoleHost = path.basename(String(row.ExecutablePath || '')).toLowerCase() === 'conhost.exe'
+      const isConsoleHost = path.win32.basename(String(row.ExecutablePath || '')).toLowerCase() === 'conhost.exe'
       if (isConsoleHost) {
-        try { hostOwner(row, rows, rootRecords) } catch (error) {
+        try { hostOwner(row, rows, rootRecords, options) } catch (error) {
           throw new Error('owned console host rejected: ' + ownedConsoleHostRejectionCategory(error))
         }
       } else {
@@ -3739,6 +3850,7 @@ module.exports = {
   OWNED_ELECTRON_ROOT, OWNED_ELECTRON_EXE, WORKSPACES_ROOT, SAMPLE_SESSION_ROOT,
   APP_ORIGIN, APP_URL, VITE_PORT, CDP_PORT, TASK_PORTS, THEMES, CATEGORY_KEYS,
   STANDARD_LOGICAL_SIZE, MEDIUM_LOGICAL_SIZES, HOME_CATEGORY_SELECTOR, CATEGORY_CENTER_SELECTOR,
+  assertLegacyImageMeasurement,
   CATEGORY_CENTER_ROOT_SELECTOR, HISTORICAL_SOURCE_DIGESTS, SOURCE_RUNTIME_ANCHORS, ASSET_ANCHORS, ACCEPTED_OWNED_RUNTIME_ANCHORS,
   REQUIRED_EVIDENCE_FIELDS, CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS, CATEGORY_CENTER_MEDIUM_CONSUMER_IDS,
   HOME_SOURCE_FILES, SOURCE_CONTRACT_FILES, getCurrentMediumConsumerInventory, readSourceFileText, readCategoryConsumerSourceTexts,

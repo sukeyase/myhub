@@ -657,7 +657,9 @@ describe('真实 App 新标签页起始页宿主公开合同', () => {
     expect(fixture.wrapper.text()).not.toContain('非法自定义 ID')
 
     const games = requireCategoryButton(fixture.wrapper, '游戏登记名')
-    expect(games.find('.adaptive-theme-icon__asset').attributes('src')).toContain('/themes/a/icons/core/game.svg')
+    expect(games.get('svg.app-icon').attributes('data-icon-key')).toBe('game')
+    expect(games.get('svg.app-icon').find('path').exists()).toBe(true)
+    expect(games.find('.adaptive-theme-icon__asset').exists()).toBe(false)
     await games.trigger('click')
     await flushPromises()
     await nextTick()

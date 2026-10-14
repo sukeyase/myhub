@@ -214,24 +214,22 @@ export default {
 .recommendation-card {
   display: flex;
   flex-direction: column;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
   border-radius: 10px;
   overflow: hidden;
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
-.recommendation-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
-  border-color: #2563eb;
+.recommendation-card:hover,
+.recommendation-card:focus-within {
+  border-color: var(--color-primary);
 }
 
 .rc-cover {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #f1f5f9;
+  background: var(--bg-page);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -251,7 +249,7 @@ export default {
   justify-content: center;
   width: 100%;
   height: 100%;
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .rc-cover-icon :deep(svg) {
@@ -260,7 +258,7 @@ export default {
 }
 
 .rc-group-placeholder {
-  background: linear-gradient(135deg, #f8fafc, #eef2f7);
+  background: var(--bg-page);
 }
 
 /* 离线遮罩 */
@@ -307,7 +305,7 @@ export default {
   font-size: var(--font-size-base);
   font-weight: 600;
   line-height: var(--line-height-base);
-  color: #0f172a;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -347,8 +345,8 @@ export default {
 .rc-kind {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
-  color: #475569;
-  background: #f1f5f9;
+  color: var(--text-secondary);
+  background: var(--bg-page);
   padding: 1px 8px;
   border-radius: 8px;
 }
@@ -356,7 +354,7 @@ export default {
 .rc-folder-summary {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
-  color: #475569;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -373,8 +371,8 @@ export default {
   line-height: var(--line-height-base);
   padding: 1px 8px;
   border-radius: 8px;
-  background: rgba(128, 128, 128, 0.15);
-  color: #475569;
+  background: var(--bg-page);
+  color: var(--text-secondary);
 }
 
 .rc-tags {
@@ -388,8 +386,8 @@ export default {
   line-height: var(--line-height-base);
   padding: 1px 8px;
   border-radius: 8px;
-  background: rgba(37, 99, 235, 0.08);
-  color: #2563eb;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .rc-feedback {
@@ -402,16 +400,58 @@ export default {
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   padding: 3px 10px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
   border-radius: 8px;
-  background: #fff;
-  color: #475569;
+  background: var(--bg-card);
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
 .rc-feedback-btn:hover {
-  border-color: #2563eb;
-  color: #2563eb;
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+/* Embedded recommendation metadata uses the same theme as its containing card. */
+.recommendation-card :deep(.rec-reason-primary) {
+  color: var(--text-primary);
+  background: var(--color-primary-soft);
+}
+
+.recommendation-card :deep(.rec-reason-secondary),
+.recommendation-card :deep(.rfs-title),
+.recommendation-card :deep(.rfs-member-role) {
+  color: var(--text-secondary);
+}
+
+.recommendation-card :deep(.rec-folder-summary-card) {
+  border-color: var(--border-color);
+}
+
+.recommendation-card :deep(.rfs-header) {
+  background: var(--bg-page);
+}
+
+.recommendation-card :deep(.rfs-members) {
+  background: var(--bg-card);
+}
+
+.recommendation-card :deep(.rfs-member-name) {
+  color: var(--text-primary);
+}
+
+.recommendation-card :deep(.rfs-expand) {
+  color: var(--color-primary);
+}
+
+.recommendation-card :deep(.rfs-expand:hover) {
+  background: var(--color-primary-soft);
+}
+
+.rc-feedback-btn:focus-visible,
+.recommendation-card :deep(.rfs-expand:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 /* The narrow context card keeps the frozen gallery typography roles. */

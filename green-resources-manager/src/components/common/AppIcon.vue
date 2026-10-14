@@ -13,6 +13,8 @@
 import { defineComponent, h, computed } from 'vue'
 import {
   resolveIconKey,
+  getCategoryIconNodes,
+  categoryIconVariant,
   resolveIconSize,
   getIconDefinition,
   isIconRenderingEnabled,
@@ -34,6 +36,8 @@ export default defineComponent({
     label: { type: String, default: '' },
     /** 装饰图标（仅 aria-hidden） */
     decorative: { type: Boolean, default: false },
+    /** Only category standard details may use the existing semantic accent token. */
+    themed: { type: Boolean, default: false },
   },
   setup(props, { attrs }) {
     // 渲染开关关闭时回退 placeholder（非 Emoji 安全回退）
@@ -61,10 +65,11 @@ export default defineComponent({
         height: renderSize,
         fill: isFill ? 'currentColor' : isStroke ? 'none' : undefined,
         stroke: isStroke ? 'currentColor' : undefined,
-        'stroke-width': isStroke ? 1.8 : undefined,
+        'stroke-width': isStroke ? (d.categoryOptical && categoryIconVariant(renderSize) === 'compact' ? 2 : 1.8) : undefined,
         'stroke-linecap': isStroke ? 'round' : undefined,
         'stroke-linejoin': isStroke ? 'round' : undefined,
         'data-icon-key': resolvedKey.value,
+        ...(d.categoryOptical ? { 'data-category-variant': categoryIconVariant(renderSize), 'data-logical-size': renderSize } : {}),
       }
 
       // 可访问性：decorative 强制 aria-hidden；即使同时传入 label，也不输出 role/aria-label
@@ -95,12 +100,17 @@ export default defineComponent({
       }
       for (const key of Object.keys(attrs)) {
         if (key === 'class') continue // class 已合并进 class 数组
+        // Preserve the sidebar's diagnostic theme marker without forwarding arbitrary attrs.
+        if (d.categoryOptical && key === 'data-theme-pack' &&
+            typeof attrs[key] === 'string' && ['a', 'b', 'd'].includes(attrs[key] as string)) {
+          svgAttrs[key] = attrs[key]
+        }
         if (key === 'style' || key === 'data-testid') {
           svgAttrs[key] = attrs[key]
         }
       }
 
-      return h('svg', svgAttrs, d.nodes.map(nodeToVNode))
+      return h('svg', svgAttrs, getCategoryIconNodes(resolvedKey.value, renderSize, props.themed).map(nodeToVNode))
     }
   },
 })

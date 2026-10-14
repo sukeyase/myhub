@@ -6,12 +6,17 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import SidebarThemeIcon from '../components/theme-icons/SidebarThemeIcon.vue'
+import { ICON_KEYS, isCategoryIcon } from '../utils/iconRegistry'
 import { SIDEBAR_ICON_PATHS, sidebarIconPaths } from '../components/theme-icons/sidebarIconGeometry'
 
 const themes = ['a', 'b', 'd'] as const
-const keys = Object.keys(SIDEBAR_ICON_PATHS)
+const functionalKeys = Object.keys(SIDEBAR_ICON_PATHS)
+const categoryKeys = ICON_KEYS.filter(isCategoryIcon)
+const keys = [...functionalKeys, ...categoryKeys]
 describe('scoped compact sidebar drawings', () => {
   it('limits the replacement to the 24 built-in navigation keys', () => {
+    expect(functionalKeys).toHaveLength(14)
+    expect(categoryKeys).toHaveLength(10)
     expect(keys).toHaveLength(24)
     for (const file of ['GamePage', 'ImagePage', 'singleImagePage', 'animePage', 'audioPage', 'novelPage', 'softwarePage', 'videoPage', 'websitePage', 'otherPage']) {
       const config = JSON.parse(readFileSync(resolve('configs/pages', `${file}.json`), 'utf8'))
@@ -44,7 +49,8 @@ describe('scoped compact sidebar drawings', () => {
     expect(wrapper.get('svg').attributes('width')).toBe('24')
     expect(wrapper.get('svg').attributes('aria-label')).toBe('主页')
     await wrapper.setProps({ themeId: 'd', name: 'novel', decorative: true })
-    expect(wrapper.findAll('path')).toHaveLength(3)
+    expect(wrapper.get('svg').attributes('data-category-variant')).toBe('standard')
+    expect(wrapper.findAll('path')).toHaveLength(4)
     expect(wrapper.get('svg').attributes('aria-label')).toBeUndefined()
   })
   it('uses the trusted AppIcon fallback for custom keys and untrusted names', () => {
@@ -55,9 +61,9 @@ describe('scoped compact sidebar drawings', () => {
       expect(wrapper.find('img').exists()).toBe(false)
     }
   })
-  it('keeps the theme-specific ribbon restricted to the book', () => {
-    expect(sidebarIconPaths('novel', 'd')).toHaveLength(3)
-    expect(sidebarIconPaths('game', 'd')).toEqual(SIDEBAR_ICON_PATHS.game)
+  it('keeps category geometry in the shared registry and functional paths unchanged', () => {
+    expect(functionalKeys).not.toContain('novel')
+    expect(functionalKeys).not.toContain('game')
     expect(sidebarIconPaths('search', 'd')).toEqual(SIDEBAR_ICON_PATHS.search)
   })
   it('is wired only into the two actual sidebar consumers', () => {

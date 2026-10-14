@@ -10,6 +10,9 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import i18n from '../locales'
+// Component loading belongs to suite collection, outside the interaction timeout.
+// Runtime stubs still preserve the real folder-menu handler and its payload.
+import GenericResourceView from '../components/GenericResourceView.vue'
 
 vi.mock('../configs/pages/PageConfigLoader', () => {
   const gamesConfig = {
@@ -105,7 +108,6 @@ async function mountGrv() {
   await router.isReady()
   const pinia = createPinia()
   setActivePinia(pinia)
-  const { default: GenericResourceView } = await import('../components/GenericResourceView.vue')
   const w = mount(GenericResourceView, {
     props: { resourceType: 'Game' },
     global: { plugins: [pinia, router, i18n as any], stubs: GRV_STUBS },

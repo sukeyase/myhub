@@ -1,6 +1,6 @@
 <template>
-  <div class="settings-section">
-    <div class="settings-grid">
+  <div class="settings-section personalization-settings">
+    <fieldset class="settings-grid" :disabled="exitLocked">
       <SettingInput
         :title="$t('settings.personalization.customAppTitle')"
         :description="$t('settings.personalization.customAppTitleDesc')"
@@ -52,11 +52,12 @@
           </button>
         </div>
       </div>
-    </div>
+    </fieldset>
   </div>
 </template>
 
 <script lang="ts">
+import { markRaw, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import notify from '../../utils/NotificationService'
@@ -64,6 +65,23 @@ import SettingFilePicker from './SettingFilePicker.vue'
 import SettingInput from './SettingInput.vue'
 import SettingSelect from './SettingSelect.vue'
 import { resolveRuntimeThemeBackground, themePackForAppearance } from '../../utils/themeRuntime'
+
+type ExitResult = { ok: true } | { ok: false; code: string }
+type PickerExitOwner = {
+  prepareExit(id: string): Promise<ExitResult>
+  commitExit(id: string): Promise<ExitResult>
+  abortExit(id: string): ExitResult
+}
+type ExitAttempt = {
+  id: string
+  owner: PickerExitOwner
+  status: 'preparing' | 'ready' | 'failed'
+  promise: Promise<ExitResult>
+  cancel(result: ExitResult): void
+}
+const exitFailure = (code: string): ExitResult => ({ ok: false, code })
+const validExitId = (id: unknown): id is string =>
+  typeof id === 'string' && id.length > 0 && id.length <= 128 && id.trim() === id
 
 export default {
   name: 'PersonalizationSettings',
@@ -88,7 +106,11 @@ export default {
   data() {
     return {
       localCustomAppTitle: '',
-      localCustomAppSubtitle: ''
+      localCustomAppSubtitle: '',
+      exitLocked: false,
+      exitAlive: true,
+      exitAttempt: null as ExitAttempt | null,
+      retiredExitIds: [] as string[]
     }
   },
   computed: {
@@ -116,20 +138,101 @@ export default {
     this.localCustomAppTitle = this.settings.customAppTitle || ''
     this.localCustomAppSubtitle = this.settings.customAppSubtitle || ''
   },
+  beforeUnmount() {
+    this.exitAlive = false
+    this.exitLocked = true
+    this.exitAttempt?.cancel(exitFailure('EXIT_OWNER_ENDED'))
+  },
   methods: {
+    prepareExit(id: string): Promise<ExitResult> {
+      if (!validExitId(id)) return Promise.resolve(exitFailure('INVALID_EXIT_ATTEMPT'))
+      if (!this.exitAlive) return Promise.resolve(exitFailure('EXIT_OWNER_ENDED'))
+      if (this.exitAttempt) return this.exitAttempt.id === id
+        ? this.exitAttempt.promise : Promise.resolve(exitFailure('EXIT_ATTEMPT_BUSY'))
+      if (this.retiredExitIds.includes(id)) return Promise.resolve(exitFailure('STALE_EXIT_ATTEMPT'))
+      const owner = this.$refs.backgroundPicker as PickerExitOwner | undefined
+      if (!owner || typeof owner.prepareExit !== 'function' || typeof owner.abortExit !== 'function'
+          || typeof owner.commitExit !== 'function') return Promise.resolve(exitFailure('EXIT_OWNER_UNAVAILABLE'))
+      let cancel!: (result: ExitResult) => void
+      const cancelled = new Promise<ExitResult>(resolve => { cancel = resolve })
+      const attempt: ExitAttempt = markRaw({ id, owner, status: 'preparing',
+        promise: Promise.resolve(exitFailure('EXIT_NOT_PREPARED')), cancel })
+      this.exitAttempt = attempt
+      this.exitLocked = true
+      // Acquire the native picker barrier synchronously, before any queued UI work.
+      let pickerPreparation: Promise<ExitResult>
+      try { pickerPreparation = Promise.resolve(owner.prepareExit(id)) }
+      catch { pickerPreparation = Promise.resolve(exitFailure('EXIT_CHILD_FAILED')) }
+      const operation = (async (): Promise<ExitResult> => {
+        // Text inputs retain drafts until blur. Exit must publish both even while focused.
+        this.$emit('update:settings', { key: 'customAppTitle', value: this.localCustomAppTitle || '' })
+        this.$emit('update:settings', { key: 'customAppSubtitle', value: this.localCustomAppSubtitle || '' })
+        const result = await pickerPreparation
+        await nextTick()
+        if (!this.exitAlive) return exitFailure('EXIT_OWNER_ENDED')
+        if (this.exitAttempt !== attempt) return exitFailure('STALE_EXIT_ATTEMPT')
+        const checked = result && typeof result.ok === 'boolean' ? result : exitFailure('EXIT_CHILD_FAILED')
+        attempt.status = checked.ok ? 'ready' : 'failed'
+        return checked
+      })().catch(() => {
+        attempt.status = 'failed'
+        return exitFailure('EXIT_CHILD_FAILED')
+      })
+      attempt.promise = Promise.race([operation, cancelled])
+      return attempt.promise
+    },
+    async commitExit(id: string): Promise<ExitResult> {
+      if (!validExitId(id)) return exitFailure('INVALID_EXIT_ATTEMPT')
+      if (!this.exitAlive) return exitFailure('EXIT_OWNER_ENDED')
+      const attempt = this.exitAttempt
+      if (!attempt) return exitFailure(this.retiredExitIds.includes(id) ? 'STALE_EXIT_ATTEMPT' : 'EXIT_NOT_PREPARED')
+      if (attempt.id !== id) return exitFailure('EXIT_ATTEMPT_BUSY')
+      if (attempt.status !== 'ready') return exitFailure('EXIT_NOT_PREPARED')
+      let result: ExitResult
+      try { result = await attempt.owner.commitExit(id) }
+      catch { return exitFailure('EXIT_CHILD_FAILED') }
+      if (!this.exitAlive) return exitFailure('EXIT_OWNER_ENDED')
+      if (this.exitAttempt !== attempt) return exitFailure('STALE_EXIT_ATTEMPT')
+      if (!result || typeof result.ok !== 'boolean') return exitFailure('EXIT_CHILD_FAILED')
+      if (result.ok) {
+        this.retiredExitIds.push(id)
+        this.exitAttempt = null
+        this.exitAlive = false
+      }
+      return result
+    },
+    abortExit(id: string): ExitResult {
+      if (!validExitId(id)) return exitFailure('INVALID_EXIT_ATTEMPT')
+      if (!this.exitAlive) return exitFailure('EXIT_OWNER_ENDED')
+      const attempt = this.exitAttempt
+      if (!attempt) return exitFailure(this.retiredExitIds.includes(id) ? 'STALE_EXIT_ATTEMPT' : 'EXIT_NOT_PREPARED')
+      if (attempt.id !== id) return exitFailure('EXIT_ATTEMPT_BUSY')
+      let result: ExitResult
+      try { result = attempt.owner.abortExit(id) }
+      catch { return exitFailure('EXIT_CHILD_FAILED') }
+      if (!result || result.ok !== true) return result || exitFailure('EXIT_CHILD_FAILED')
+      this.retiredExitIds.push(id)
+      this.exitAttempt = null
+      this.exitLocked = false
+      attempt.cancel(exitFailure('STALE_EXIT_ATTEMPT'))
+      return result
+    },
     updateSetting(key: string, value: any) {
       this.$emit('update:settings', { key, value })
     },
     
     onCustomAppTitleInput(newTitle: string) {
+      if (!this.exitAlive || this.exitLocked) return
       this.localCustomAppTitle = newTitle
     },
     
     onCustomAppSubtitleInput(newSubtitle: string) {
+      if (!this.exitAlive || this.exitLocked) return
       this.localCustomAppSubtitle = newSubtitle
     },
     
     onCustomAppTitleBlur() {
+      if (!this.exitAlive || this.exitLocked) return
       const newTitle = this.localCustomAppTitle || ''
       this.updateSetting('customAppTitle', newTitle)
       try {
@@ -145,6 +248,7 @@ export default {
     },
     
     onCustomAppSubtitleBlur() {
+      if (!this.exitAlive || this.exitLocked) return
       const newSubtitle = this.localCustomAppSubtitle || ''
       this.updateSetting('customAppSubtitle', newSubtitle)
       try {
@@ -160,6 +264,7 @@ export default {
     },
     
     applyBackgroundChoice(patch: Record<string, any>) {
+      if (!this.exitAlive) return false
       const result = this.updateBackground(patch)
       if (!result?.ok) {
         notify.error(this.t('settings.personalization.backgroundUpdateFailed'),
@@ -169,6 +274,7 @@ export default {
     },
 
     async onBackgroundSourceChange(source: string) {
+      if (!this.exitAlive || this.exitLocked) return
       if (source === 'user') {
         // Only an explicit successful image choice enables a user background.
         // Cancellation leaves the existing source and saved settings untouched.
@@ -196,6 +302,7 @@ export default {
     },
 
     clearBackgroundImage() {
+      if (!this.exitAlive || this.exitLocked) return
       this.applyBackgroundChoice({ source: 'none', path: '' })
     }
   }
@@ -210,6 +317,10 @@ export default {
 }
 
 .settings-grid {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -252,6 +363,51 @@ export default {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* Keep this layout local: other settings panels share these controls.
+   Flex bases respond to the panel's available width, including a docked rail. */
+.personalization-settings :deep(.setting-item) {
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  min-width: 0;
+}
+
+.personalization-settings :deep(.setting-label) {
+  flex: 1 1 20rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.personalization-settings :deep(.setting-control) {
+  flex: 0 1 20rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.personalization-settings :deep(.setting-input),
+.personalization-settings :deep(.setting-select),
+.personalization-settings :deep(.file-input-group) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.personalization-settings :deep(.file-input-group) {
+  flex-wrap: wrap;
+}
+
+.personalization-settings :deep(.file-input-group .setting-input) {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.personalization-settings :deep(.btn-browse) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .btn-clear-background {

@@ -834,7 +834,7 @@ import GroupSplitDialog from './GroupSplitDialog.vue'
 import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
 import { useMediaGroups, type MediaGroupWriteExitOwner } from '../composables/useMediaGroups'
 import type { MediaGroupData } from '../types/MediaGroup'
-import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles } from '../utils/mediaResourceIdentity'
+import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles, canOwnManualMediaGroup } from '../utils/mediaResourceIdentity'
 
 type TextReaderExitOwner = Pick<UseTextReading, 'prepareExit' | 'abortExit' | 'commitExit'>
 
@@ -1128,16 +1128,18 @@ export default defineComponent({
           label: viewMode.value === 'list' ? '网格' : '列表',
           action: 'toggleGridList',
         },
-        {
+      ]
+      if (canUseMediaGroups.value) {
+        modeButtons.push({
           id: 'toggle-groups-mode',
           type: 'button',
           buttonType: 'secondary',
           icon: viewMode.value === 'groups' ? 'clipboard' : 'category-center',
           label: viewMode.value === 'groups' ? '网格' : '媒体组',
           action: 'toggleViewMode',
-        },
-      ]
-      if (viewMode.value === 'groups') {
+        })
+      }
+      if (canUseMediaGroups.value && viewMode.value === 'groups') {
         modeButtons.push({ id: 'create-group', type: 'button', icon: 'plus', label: '创建媒体组', action: 'showGroupCreateDialog' })
       }
       // 右侧控制（多选/布局/排序）：页面基础 items 已含时不再重复添加，避免重复渲染。
@@ -1165,7 +1167,7 @@ export default defineComponent({
     function toggleViewMode() {
       if (viewMode.value === 'groups') {
         viewMode.value = 'grid'
-      } else {
+      } else if (canUseMediaGroups.value) {
         viewMode.value = 'groups'
         mg.fetchGroups(currentPageId.value)
         mg.fetchUngrouped(currentPageId.value)
@@ -1610,6 +1612,11 @@ export default defineComponent({
 
     // Phase 15: reactive pageId for tree and picker
     const currentPageId = computed(() => pageConfig.value?.id || '')
+    // GenericResourceView resolves system pages. A companion type (e.g. an image)
+    // can belong to a group without its page supporting manual group ownership.
+    const canUseMediaGroups = computed(() =>
+      Boolean(currentPageId.value) && canOwnManualMediaGroup(canonicalResourceType),
+    )
     const filterPresentationScopeKey = computed(() => currentPageId.value || canonicalResourceType)
     watch(filterPresentationScopeKey, (scopeKey) => filterPresentation.setScopeKey(scopeKey), { immediate: true })
     // Keep folderTree pageId in sync
@@ -2974,6 +2981,10 @@ export default defineComponent({
     }
 
     async function consumeMediaGroupDeepLink(target: { groupId: string; pageId: string }, opId: number) {
+      if (!canUseMediaGroups.value) {
+        notify.toast('error', i18n.global.t('common.error') as string, i18n.global.t('common.resourceReferenceInvalid') as string)
+        return
+      }
       const capturedOpId = opId
       const result = await window.electronAPI.mediaGroupGet({ groupId: target.groupId })
       if (deepLinkDisposed || deepLinkOpId !== capturedOpId) return
@@ -5413,7 +5424,7 @@ export default defineComponent({
       } else if (item.action === 'toggleViewMode') {
         toggleViewMode()
       } else if (item.action === 'showGroupCreateDialog') {
-        showGroupCreateDialog.value = true
+        if (canUseMediaGroups.value) showGroupCreateDialog.value = true
       } else if (item.action === 'showAddDialog') {
         resourcePage.showAddDialogHandler()
       } else if (item.action === 'filterBySearch') {

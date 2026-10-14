@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
 import { useLogicalIconVariant } from '../../composables/useLogicalIconVariant'
-import { isIconRenderingEnabled, PLACEHOLDER_ICON_KEY, resolveIconKey } from '../../utils/iconRegistry'
+import { isIconRenderingEnabled, isCategoryIcon, resolveIconSize, PLACEHOLDER_ICON_KEY, resolveIconKey } from '../../utils/iconRegistry'
 import { hasSidebarIcon, sidebarIconPaths } from './sidebarIconGeometry'
 
 defineOptions({ name: 'SidebarThemeIcon', inheritAttrs: false })
@@ -22,8 +22,18 @@ const hidden = computed(() => props.decorative || !label.value)
 </script>
 
 <template>
+  <AppIcon
+    v-if="isCategoryIcon(key)"
+    class="sidebar-theme-icon"
+    :class="`sidebar-theme-icon--${selection.themePack}`"
+    :name="key"
+    :data-theme-pack="selection.themePack"
+    :size="resolveIconSize(size)"
+    :label="label"
+    :decorative="hidden"
+  />
   <svg
-    v-if="paths"
+    v-else-if="paths"
     class="sidebar-theme-icon"
     :class="`sidebar-theme-icon--${selection.themePack}`"
     xmlns="http://www.w3.org/2000/svg"

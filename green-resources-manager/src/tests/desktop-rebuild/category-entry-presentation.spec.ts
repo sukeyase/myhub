@@ -253,11 +253,11 @@ describe('分类入口表现批次', () => {
     }
   })
 
-  it('真实 adaptive icon 保持 system 32 与 row 24 尺寸，资源失败走原 fallback', async () => {
+  it('真实 category inline 保持 system 32 与 row 24 尺寸，非分类资源失败走原 fallback', async () => {
     const mounted: Array<{ unmount: () => void }> = []
     try {
       const system = mount(CategoryCard, {
-        props: cardProps(category({ id: 'games', kind: 'system', parentId: null }), 3, '3 项资源'),
+        props: cardProps(category({ id: 'games', icon: 'game', kind: 'system', parentId: null }), 3, '3 项资源'),
       })
       mounted.push(system)
       const custom = mount(CategoryRow, {
@@ -268,30 +268,26 @@ describe('分类入口表现批次', () => {
         props: treeProps(category({ id: 'custom-1234567891-beef1234' })),
       })
       mounted.push(tree)
-
-      const systemIcon = system.find('.adaptive-theme-icon')
-      const rowIcon = custom.find('.adaptive-theme-icon')
-      const treeIcon = tree.find('.adaptive-theme-icon')
-      expect(systemIcon.attributes('data-logical-size')).toBe('32')
-      expect(rowIcon.attributes('data-logical-size')).toBe('24')
-      expect(treeIcon.attributes('data-logical-size')).toBe('24')
-      expect(systemIcon.find('img').attributes('alt')).toBe('')
-      expect(systemIcon.find('img').attributes('aria-hidden')).toBe('true')
-      expect(rowIcon.find('img').attributes('alt')).toBe('')
-      expect(treeIcon.find('img').attributes('aria-hidden')).toBe('true')
-
-      await systemIcon.find('img').trigger('error')
-      await rowIcon.find('img').trigger('error')
-      await treeIcon.find('img').trigger('error')
-      expect(systemIcon.findComponent(AppIcon).props('size')).toBe(32)
-      expect(rowIcon.findComponent(AppIcon).props('size')).toBe(24)
-      expect(treeIcon.findComponent(AppIcon).props('size')).toBe(24)
-      expect(systemIcon.findComponent(AppIcon).props('decorative')).toBe(true)
-      expect(rowIcon.findComponent(AppIcon).props('decorative')).toBe(true)
-      expect(treeIcon.findComponent(AppIcon).props('decorative')).toBe(true)
-      expect(systemIcon.find('img').exists()).toBe(false)
+      for (const [wrapper, size] of [[system, 32], [custom, 24], [tree, 24]] as const) {
+        const icon = wrapper.get('.adaptive-theme-icon')
+        expect(icon.attributes('data-logical-size')).toBe(String(size))
+        expect(icon.find('img').exists()).toBe(false)
+        expect(icon.get('svg').attributes('width')).toBe(String(size))
+        expect(icon.get('svg').attributes('data-category-variant')).toBe('standard')
+        expect(icon.get('svg').attributes('aria-hidden')).toBe('true')
+        expect(icon.findComponent(AppIcon).props('size')).toBe(size)
+        expect(icon.findComponent(AppIcon).props('decorative')).toBe(true)
+      }
+      // A custom non-category icon still uses an external URL and real load-error fallback.
+      await custom.setProps({ category: category({ icon: 'folder' }) })
+      const rowIcon = custom.get('.adaptive-theme-icon')
+      expect(rowIcon.get('img').attributes('alt')).toBe('')
+      expect(rowIcon.get('img').attributes('aria-hidden')).toBe('true')
+      await rowIcon.get('img').trigger('error')
       expect(rowIcon.find('img').exists()).toBe(false)
-      expect(treeIcon.find('img').exists()).toBe(false)
+      expect(rowIcon.findComponent(AppIcon).props('size')).toBe(24)
+      expect(rowIcon.findComponent(AppIcon).props('decorative')).toBe(true)
+      expect(rowIcon.get('svg').attributes('data-icon-key')).toBe('folder')
     } finally {
       for (const wrapper of mounted.reverse()) wrapper.unmount()
     }
@@ -435,8 +431,12 @@ describe('分类入口表现批次', () => {
         expect(rule).not.toHaveProperty('white-space', 'nowrap')
       }
       expect(cssDeclarations(css, '.category-action-enter')).toMatchObject({
+        background: 'transparent',
+        color: 'var(--color-primary)',
+      })
+      expect(cssDeclarations(css, '.category-action-btn').border).toBe('1px solid transparent')
+      expect(cssDeclarations(css, '.category-action-enter:hover:not(:disabled)')).toMatchObject({
         background: 'var(--color-primary-soft)',
-        'border-color': 'var(--color-primary)',
         color: 'var(--color-primary)',
       })
     }
@@ -484,11 +484,14 @@ describe('分类入口表现批次', () => {
       'flex-wrap': 'wrap',
     })
     expect(cssDeclarations(card.css, '.category-action-enter')).toMatchObject({
-      background: 'var(--bg-input-hover)',
-      'border-color': 'var(--border-color-strong)',
-      color: 'var(--text-primary)',
+      background: 'transparent',
+      color: 'var(--color-primary)',
     })
-    expect(cssDeclarations(card.css, '.category-action-enter')).not.toHaveProperty('background', 'var(--color-primary-soft)')
+    expect(cssDeclarations(card.css, '.category-action-btn').border).toBe('1px solid transparent')
+    expect(cssDeclarations(card.css, '.category-action-enter:hover:not(:disabled)')).toMatchObject({
+      background: 'var(--color-primary-soft)',
+      color: 'var(--color-primary)',
+    })
 
     const moreTrigger = cssDeclarations(more.css, '.category-more-trigger')
     expect(moreTrigger).toMatchObject({

@@ -612,7 +612,10 @@ describe('CategoryCenterView compact layout public contract', () => {
       const name = longCard.get('.category-card-name')
       const description = longCard.get('.category-card-desc')
       const zeroCount = longCard.get('.category-card-count')
-      expect(longCard.attributes('aria-label')).toBe(longName)
+      const selection = longCard.get('[data-testid="category-select-action"]')
+      expect(selection.element.tagName).toBe('BUTTON')
+      expect(selection.attributes('type')).toBe('button')
+      expect(selection.attributes('aria-label')).toBe(longName)
       expect(name.text()).toBe(longName)
       expect(name.attributes('title')).toBe(longName)
       expect(description.text()).toBe(longDescription)
@@ -628,7 +631,7 @@ describe('CategoryCenterView compact layout public contract', () => {
     })
   })
 
-  it('selects context by card click and Enter, then enters the custom detail route once without reselecting', async () => {
+  it.each(['Enter', ' '])('selects context by card click and native %j activation, then enters once without reselecting', async (key) => {
     await withCategoryCenter({ includeRepresentative: true }, async ({ wrapper, router, api, registerCleanup }) => {
       await cardByName(wrapper, 'Game Hub').trigger('click')
       await flushPromises()
@@ -638,9 +641,19 @@ describe('CategoryCenterView compact layout public contract', () => {
       await treeRowById(wrapper, CUSTOM_ALPHA).trigger('click')
       await flushPromises()
       expect(wrapper.get('[data-testid="category-context-summary"]').text()).toContain('Alpha')
-      await cardByName(wrapper, 'Game Hub').trigger('keydown', { key: 'Enter' })
+      const selection = cardByName(wrapper, 'Game Hub').get<HTMLButtonElement>('[data-testid="category-select-action"]')
+      selection.element.focus()
+      expect(document.activeElement).toBe(selection.element)
+      await selection.trigger('keydown', { key })
+      await selection.trigger('keyup', { key })
+      // happy-dom cannot synthesize a trusted native keyboard click. Verify no
+      // custom key handler selects, then exercise the browser's one activation.
+      expect(wrapper.get('[data-testid="category-context-summary"]').text()).toContain('Alpha')
+      selection.element.click()
       await flushPromises()
       expect(wrapper.get('[data-testid="category-context-summary"]').text()).toContain('Game Hub')
+      expect(String(router.currentRoute.value.name)).toBe('category-center')
+      expect(selection.attributes('aria-pressed')).toBe('true')
 
       await treeRowById(wrapper, CUSTOM_ALPHA).trigger('keydown', { key: 'Enter' })
       await flushPromises()

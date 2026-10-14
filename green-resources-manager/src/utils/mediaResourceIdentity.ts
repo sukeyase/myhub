@@ -58,3 +58,12 @@ export function getCompatibleRoles(identity: string): string[] {
     default: return []
   }
 }
+
+/** System resource-page admission for manual groups; companion-only types are not owners.
+ * Reuse the manual role contract above rather than maintaining another type allowlist.
+ * Custom-category admission still belongs to the backend's allowedResourceTypes policy.
+ */
+export function canOwnManualMediaGroup(rawType: string | undefined | null): boolean {
+  const identity = normalizeMediaResourceIdentity(rawType)
+  return identity !== null && getCompatibleRoles(identity).includes('main')
+}

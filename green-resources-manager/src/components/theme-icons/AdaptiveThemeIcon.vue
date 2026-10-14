@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
 import { useLogicalIconVariant } from '../../composables/useLogicalIconVariant'
+import { isCategoryIcon, isIconRenderingEnabled, resolveIconKey, resolveIconSize, categoryIconVariant } from '../../utils/iconRegistry'
 import { resolveRuntimeThemeIcon } from '../../utils/themeRuntime'
 
 defineOptions({ name: 'AdaptiveThemeIcon', inheritAttrs: false })
@@ -23,7 +24,10 @@ const props = withDefaults(defineProps<{
 })
 
 const selection = useLogicalIconVariant(() => props.themeId, () => props.size)
+const category = computed(() => isIconRenderingEnabled() && isCategoryIcon(resolveIconKey(props.name)))
+const renderSize = computed(() => category.value ? resolveIconSize(props.size) : selection.value.logicalSize)
 const accessibleLabel = computed(() => props.ariaLabel || props.label)
+const hidden = computed(() => props.decorative || !accessibleLabel.value)
 const loadFailed = ref(false)
 const asset = computed(() => resolveRuntimeThemeIcon(props.themeId, props.name, props.size))
 watch(() => asset.value.url, () => { loadFailed.value = false })
@@ -36,7 +40,7 @@ watch(() => asset.value.url, () => { loadFailed.value = false })
  * logicalSize×logicalSize，img 的 100% 便始终解析为该尺寸，任何场景都不会出现 300×300。
  */
 const containerStyle = computed(() => {
-  const px = `${selection.value.logicalSize}px`
+  const px = `${renderSize.value}px`
   return {
     width: px,
     height: px,
@@ -56,18 +60,26 @@ const containerStyle = computed(() => {
     class="adaptive-theme-icon"
     :style="containerStyle"
     :data-theme-pack="selection.themePack"
-    :data-icon-variant="selection.variant"
-    :data-logical-size="selection.logicalSize"
+    :data-icon-variant="category ? categoryIconVariant(renderSize) : selection.variant"
+    :data-logical-size="renderSize"
   >
+    <AppIcon
+      v-if="category"
+      :name="name"
+      :size="renderSize"
+      :label="accessibleLabel"
+      :decorative="hidden"
+      themed
+    />
     <img
-      v-if="!loadFailed"
+      v-else-if="!loadFailed"
       class="adaptive-theme-icon__asset"
       :src="asset.url"
       :width="selection.logicalSize"
       :height="selection.logicalSize"
-      :alt="decorative ? '' : accessibleLabel"
-      :aria-hidden="decorative ? 'true' : undefined"
-      :role="decorative ? undefined : 'img'"
+      :alt="hidden ? '' : accessibleLabel"
+      :aria-hidden="hidden ? 'true' : undefined"
+      :role="hidden ? undefined : 'img'"
       draggable="false"
       @error="loadFailed = true"
     >

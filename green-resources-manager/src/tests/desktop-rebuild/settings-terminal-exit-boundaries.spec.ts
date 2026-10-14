@@ -873,7 +873,95 @@ async function cleanupOwnedCase(mounted: MountedSettingsView | null): Promise<vo
 }
 
 describe('SettingsView 父退出终止与取消边界', () => {
-  it('rejects invalid and unprepared attempts without saving, and keeps real category navigation available without an owner', async () => {
+  it('prepares Personalization through its real child, persists focused drafts, and retries a failed final save', async () => {
+    let mounted: MountedSettingsView | null = null
+    try {
+      mounted = await mountSettingsView('personalization-exit-owner')
+      const button = mounted.host.querySelector<HTMLButtonElement>('[data-category="personalization"]')
+      if (!button) throw new Error('Personalization category unavailable')
+      button.click()
+      await flushBoundedUiWork()
+      const inputs = mounted.host.querySelectorAll<HTMLInputElement>('.personalization-settings input:not([readonly])')
+      expect(inputs).toHaveLength(2)
+      inputs[0].value = 'Focused draft title'
+      inputs[0].dispatchEvent(new Event('input', { bubbles: true }))
+      inputs[1].value = 'Focused draft subtitle'
+      inputs[1].dispatchEvent(new Event('input', { bubbles: true }))
+      await flushBoundedUiWork()
+      const finalSave = createDeferred<boolean>('personalization failed final save', () => false)
+      queuedSaveResponses.push(finalSave)
+      const preparation = observePromise(callPublicPromise(mounted, 'prepareExit', ['personalization-first']), 'personalization first')
+      await flushBoundedUiWork()
+      expectObservedPending(preparation)
+      expect(saveCallsFor(mounted)).toHaveLength(1)
+      expectSaveSnapshot(saveCallsFor(mounted)[0], {
+        customAppTitle: 'Focused draft title', customAppSubtitle: 'Focused draft subtitle',
+      })
+      expect(mounted.host.querySelector<HTMLFieldSetElement>('.personalization-settings fieldset')?.disabled).toBe(true)
+      finalSave.resolve(false)
+      await flushBoundedUiWork()
+      expectObservedExit(preparation, { ok: false, code: 'EXIT_SAVE_FAILED' })
+      expect(readExitResult(callPublicMethod(mounted, 'abortExit', ['personalization-first']))).toEqual({ ok: true })
+      await flushBoundedUiWork()
+      expect(mounted.host.querySelector<HTMLFieldSetElement>('.personalization-settings fieldset')?.disabled).toBe(false)
+      const retried = observePromise(callPublicPromise(mounted, 'prepareExit', ['personalization-retry']), 'personalization retry')
+      await flushBoundedUiWork()
+      expectObservedExit(retried, { ok: true })
+      const retrySnapshots = saveCallsFor(mounted)
+      expectSaveSnapshot(retrySnapshots[retrySnapshots.length - 1], {
+        customAppTitle: 'Focused draft title', customAppSubtitle: 'Focused draft subtitle',
+      })
+      const committed = observePromise(callPublicPromise(mounted, 'commitExit', ['personalization-retry']), 'personalization commit')
+      await flushBoundedUiWork()
+      expectObservedExit(committed, { ok: true })
+    } finally {
+      await cleanupOwnedCase(mounted)
+    }
+  })
+
+  it.each(['audios', 'websites', 'videos'])('prepares, aborts, retries and commits the real %s owner with a final parent snapshot', async (category) => {
+    let mounted: MountedSettingsView | null = null
+    try {
+      mounted = await mountSettingsView('basic-exit-' + category)
+      mounted.host.querySelector<HTMLButtonElement>('[data-category="' + category + '"]')!.click()
+      await flushBoundedUiWork()
+      const owner = callPublicMethod(mounted, 'resolveSettingsExitOwner', []) as {
+        updateSetting?: (key: string, value: unknown) => void
+        prepareExit: (id: string) => Promise<ExitResult>
+      }
+      expect(owner).toBeTruthy()
+      if (category === 'videos') owner.updateSetting!('videoPlayMode', 'external')
+      const heldSave = createDeferred<boolean>('basic final snapshot', () => false)
+      queuedSaveResponses.push(heldSave)
+      const first = observePromise(callPublicPromise(mounted, 'prepareExit', ['basic-first']), 'basic first')
+      await flushBoundedUiWork()
+      expectObservedPending(first)
+      expect(saveCallsFor(mounted)).toHaveLength(1)
+      if (category === 'videos') {
+        expect(mounted.host.querySelector<HTMLFieldSetElement>('fieldset')?.disabled).toBe(true)
+        owner.updateSetting!('videoPlayMode', 'internal')
+        expectSaveSnapshot(saveCallsFor(mounted)[0], { videoPlayMode: 'external' })
+      }
+      heldSave.resolve(false)
+      await flushBoundedUiWork()
+      expectObservedExit(first, { ok: false, code: 'EXIT_SAVE_FAILED' })
+      expect(readExitResult(callPublicMethod(mounted, 'abortExit', ['basic-first']))).toEqual({ ok: true })
+      await flushBoundedUiWork()
+      if (category === 'videos') expect(mounted.host.querySelector<HTMLFieldSetElement>('fieldset')?.disabled).toBe(false)
+      const retry = observePromise(callPublicPromise(mounted, 'prepareExit', ['basic-retry']), 'basic retry')
+      await flushBoundedUiWork()
+      expectObservedExit(retry, { ok: true })
+      if (category === 'videos') expectSaveSnapshot(saveCallsFor(mounted)[saveCallsFor(mounted).length - 1], { videoPlayMode: 'external' })
+      const committed = observePromise(callPublicPromise(mounted, 'commitExit', ['basic-retry']), 'basic commit')
+      await flushBoundedUiWork()
+      expectObservedExit(committed, { ok: true })
+      expect(await owner.prepareExit('after-commit')).toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
+    } finally {
+      await cleanupOwnedCase(mounted)
+    }
+  })
+
+  it('rejects invalid, unprepared, deliberately missing and malformed owners without saving', async () => {
     let mounted: MountedSettingsView | null = null
     try {
       mounted = await mountSettingsView('terminal-invalid-and-unavailable')
@@ -931,16 +1019,26 @@ describe('SettingsView 父退出终止与取消边界', () => {
       expect(mounted.host.querySelector('.grm-desktop-game-settings-page')).toBeNull()
       expect(mounted.host.querySelector('.grm-desktop-general-settings')).toBeNull()
 
-      const unavailableOwner = observePromise(
-        callPublicPromise(mounted, 'prepareExit', ['audios-owner-unavailable']),
-        'Audios category has no exit owner',
-      )
-      await flushBoundedUiWork()
-      expectObservedExit(unavailableOwner, { ok: false, code: 'EXIT_OWNER_UNAVAILABLE' })
-      expect(saveCallsFor(mounted)).toEqual([])
-      expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toEqual([])
-      expect(autoSaveFeedback.slice(mounted.autoSaveStart)).toEqual([])
-      expect(nativeOperations.slice(nativeStart)).toEqual([])
+      const refs = toRaw(Reflect.get(mounted.publicInstance, '$refs')) as Record<string, unknown>
+      const realAudioOwner = refs.audioSettingsRef
+      expect(realAudioOwner).toBeTruthy()
+      try {
+        for (const [label, candidate] of [['missing', undefined], ['malformed', { prepareExit: () => ({ ok: true }) }]] as const) {
+          refs.audioSettingsRef = candidate
+          const unavailableOwner = observePromise(
+            callPublicPromise(mounted, 'prepareExit', ['audio-' + label]),
+            'Deliberately ' + label + ' owner',
+          )
+          await flushBoundedUiWork()
+          expectObservedExit(unavailableOwner, { ok: false, code: 'EXIT_OWNER_UNAVAILABLE' })
+          expect(saveCallsFor(mounted)).toEqual([])
+          expect(mounted.settingsSavedSnapshots.slice(mounted.settingsSavedStart)).toEqual([])
+          expect(autoSaveFeedback.slice(mounted.autoSaveStart)).toEqual([])
+          expect(nativeOperations.slice(nativeStart)).toEqual([])
+        }
+      } finally {
+        refs.audioSettingsRef = realAudioOwner
+      }
 
       const generalButton = mounted.host.querySelector<HTMLButtonElement>(
         '[data-category="general"]',

@@ -88,11 +88,11 @@ function registeredSaveGeometry(): string[] {
 }
 
 describe('save theme asset closure', () => {
-  it('keeps the registered 74 core + 37 future icon paths consistent across disk and index', () => {
-    expect(ICON_KEYS).toContain('save')
-    expect(ICON_KEYS).toHaveLength(74)
+  it('keeps the registered 75 core + 37 future icon paths consistent across disk and index', () => {
+    expect(ICON_KEYS).toEqual(expect.arrayContaining(['save', 'more']))
+    expect(ICON_KEYS).toHaveLength(75)
     expect(FUTURE_THEME_ICON_KEYS).toHaveLength(37)
-    expect(ALL_ICON_KEYS).toHaveLength(111)
+    expect(ALL_ICON_KEYS).toHaveLength(112)
 
     const differences: string[] = []
     for (const pack of ['a', 'b', 'd'] as const) {
@@ -100,10 +100,10 @@ describe('save theme asset closure', () => {
       const disk = actualIconPaths(pack)
       const indexed = indexedIconPaths(pack)
       if (JSON.stringify(disk) !== JSON.stringify(expected)) {
-        differences.push(`${pack}: disk icon paths differ from the 111-key manifest contract`)
+        differences.push(`${pack}: disk icon paths differ from the 112-key manifest contract`)
       }
       if (JSON.stringify(indexed) !== JSON.stringify(expected)) {
-        differences.push(`${pack}: resolver index differs from the 111-key manifest contract`)
+        differences.push(`${pack}: resolver index differs from the 112-key manifest contract`)
       }
       for (const path of expected) {
         if (!existsSync(resolve(THEMES_ROOT, pack, path))) differences.push(`${pack}/${path}: missing`)
@@ -181,44 +181,44 @@ describe('save theme asset closure', () => {
     }
   })
 
-  it('A manifest lists all 111 functional paths, including registered save', () => {
+  it('A manifest lists all 112 functional paths, including registered save', () => {
     const manifest = readManifest('a')
     const functional = manifest.files.functional as string[]
-    expect(functional).toHaveLength(111)
+    expect(functional).toHaveLength(ALL_ICON_KEYS.length)
     expect(functional).toContain('icons/core/save.svg')
     expect([...functional].sort()).toEqual(expectedIconPaths('a'))
   })
 
-  it('B manifest reports 111 functional icons without changing its heterogeneous schema', () => {
+  it('B manifest reports 112 functional icons without changing its heterogeneous schema', () => {
     const manifest = readManifest('b')
-    expect(manifest.sourceIconCount).toBe(74)
-    expect(manifest.functionalIconCount).toBe(111)
+    expect(manifest.sourceIconCount).toBe(ICON_KEYS.length)
+    expect(manifest.functionalIconCount).toBe(ALL_ICON_KEYS.length)
     expect(manifest.icons).toBeUndefined()
   })
 
-  it('D manifest lists all 111 logical keys for both existing variants', () => {
+  it('D manifest lists all 112 logical keys for both existing variants', () => {
     const manifest = readManifest('d')
-    expect(manifest.icons.count).toBe(111)
-    expect(manifest.icons.keys).toHaveLength(111)
+    expect(manifest.icons.count).toBe(ALL_ICON_KEYS.length)
+    expect(manifest.icons.keys).toHaveLength(ALL_ICON_KEYS.length)
     expect(manifest.icons.keys).toContain('save')
     expect([...manifest.icons.keys].sort()).toEqual(ALL_ICON_KEYS)
     expect(manifest.icons.variants).toEqual(['compact', 'decorated'])
   })
 
   it.each([
-    ['a', 141],
-    ['b', 142],
-    ['d', 260],
+    ['a', 142],
+    ['b', 143],
+    ['d', 262],
   ] as const)('%s pack has the approved complete file count %i', (pack, count) => {
     expect(walkFiles(resolve(THEMES_ROOT, pack))).toHaveLength(count)
   })
 
-  it('keeps the complete theme inventory at 543 files (539 existing + four save variants)', () => {
+  it('keeps the complete theme inventory at 547 files (543 previous + four more variants)', () => {
     const total = (['a', 'b', 'd'] as const).reduce(
       (count, pack) => count + walkFiles(resolve(THEMES_ROOT, pack)).length,
       0,
     )
-    expect(total).toBe(543)
-    expect(BUILTIN_THEME_ASSETS).toHaveLength(543)
+    expect(total).toBe(547)
+    expect(BUILTIN_THEME_ASSETS).toHaveLength(547)
   })
 })

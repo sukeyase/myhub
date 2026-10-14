@@ -12,11 +12,13 @@
 </template>
 
 <script lang="ts">
+import { useBasicSettingsExit } from '../../composables/useBasicSettingsExit'
 import AppIcon from '../common/AppIcon.vue'
 import SettingSlider from './SettingSlider.vue'
 
 export default {
   name: 'AudioSettings',
+  setup() { return useBasicSettingsExit() },
   components: {
     SettingSlider,
     AppIcon
@@ -30,6 +32,7 @@ export default {
   emits: ['update:settings'],
   methods: {
     updateSetting(key: string, value: any) {
+      if (!this.acceptsSettingsInput()) return
       this.$emit('update:settings', { key, value })
     }
   }

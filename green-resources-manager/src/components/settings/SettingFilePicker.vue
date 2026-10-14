@@ -20,7 +20,7 @@
         >
         <button
           class="btn-browse"
-          :disabled="(pickerType === 'saveData' || pickerType === 'screenshots' || pickerType === 'executable') && isSaveDataBrowseBlocked"
+          :disabled="(pickerType === 'saveData' || pickerType === 'screenshots' || pickerType === 'executable' || pickerType === 'image') && isSaveDataBrowseBlocked"
           @click="handleBrowse"
         >
           {{ browseButtonText }}
@@ -214,7 +214,7 @@ export default {
           ? state.lease.preparePromise
           : Promise.resolve(exitFailure('EXIT_ATTEMPT_BUSY'))
       }
-      const isGamePickerType = this.pickerType === 'screenshots' || this.pickerType === 'executable'
+      const isGamePickerType = this.pickerType === 'screenshots' || this.pickerType === 'executable' || this.pickerType === 'image'
       if (this.pickerType !== 'saveData' && !isGamePickerType) {
         return Promise.resolve(exitFailure('EXIT_UNSUPPORTED_PICKER_TYPE'))
       }
@@ -278,7 +278,7 @@ export default {
     },
     async handleBrowse(this: SettingFilePickerInstance) {
       const isSaveDataRequest = this.pickerType === 'saveData'
-      const isGamePickerRequest = this.pickerType === 'screenshots' || this.pickerType === 'executable'
+      const isGamePickerRequest = this.pickerType === 'screenshots' || this.pickerType === 'executable' || this.pickerType === 'image'
       const state = getSettingFilePickerExitState(this)
       if ((isSaveDataRequest || isGamePickerRequest) && (!state.alive || state.ended || state.lease)) {
         return
@@ -374,10 +374,19 @@ export default {
             gamePickerWorkCompletedSuccessfully = true
           }
         } else if (this.pickerType === 'image' && window.electronAPI?.selectImageFile) {
+          finishGamePickerWork = registerAcceptedGamePickerWork(state)
+          if (!finishGamePickerWork) return
           result = await window.electronAPI.selectImageFile()
-          if (result) {
-            this.$emit('update:modelValue', result)
-            this.$emit('browse', { type: 'image', path: result })
+          if (!state.alive) return
+          if (typeof result === 'string') {
+            if (result.length > 0) {
+              this.$emit('update:modelValue', result)
+              this.$emit('browse', { type: 'image', path: result })
+              await nextTick()
+            }
+            gamePickerWorkCompletedSuccessfully = true
+          } else if (result === null || result === undefined) {
+            gamePickerWorkCompletedSuccessfully = true
           }
         } else {
           // 提供更详细的错误信息

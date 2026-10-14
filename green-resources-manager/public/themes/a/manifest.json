@@ -34,16 +34,16 @@
     "cropGuidance": "Keep the documented normalized safe area visible; crop visual accents from the outer edges first."
   },
   "counts": {
-    "coreIcons": 73,
+    "coreIcons": 75,
     "conceptIcons": 16,
-    "futureIcons": 21,
-    "functionalIcons": 110,
+    "futureIcons": 37,
+    "functionalIcons": 112,
     "brand": 1,
     "emptyStates": 6,
     "covers": 10,
     "decorations": 8,
     "previews": 0,
-    "svgTotal": 135,
+    "svgTotal": 137,
     "rasterBackgrounds": 4
   },
   "source": {
@@ -126,6 +126,7 @@
       "icons/core/sun.svg",
       "icons/core/medicine.svg",
       "icons/core/save.svg",
+      "icons/core/more.svg",
       "icons/future/details.svg",
       "icons/future/drive-offline.svg",
       "icons/future/drive-online.svg",
@@ -233,5 +234,22 @@
         "fit": "cover"
       }
     ]
+  },
+  "countDefinitions": {
+    "coreIcons": "Current icons/core files listed in files.functional.",
+    "futureIcons": "All current icons/future files listed in files.functional, including concept icons.",
+    "conceptIcons": "Historical concept subset of futureIcons; not an additional asset count."
+  },
+  "categoryGeometry": {
+    "source": "src/assets/icons/icon-data.json",
+    "generator": "scripts/generate-category-icons.cjs",
+    "count": 10,
+    "runtime": "Trusted AppIcon VNodes; compact below24px, standard at24px and above",
+    "strokeWidths": {
+      "compact": 2,
+      "standard": 1.8
+    },
+    "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
+    "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
   }
 }

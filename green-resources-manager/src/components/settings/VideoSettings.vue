@@ -1,6 +1,6 @@
 <template>
   <div class="settings-section">
-    <div class="settings-grid">
+    <fieldset class="settings-grid" :disabled="exitLocked">
       <SettingSelect
         title="视频播放方式"
         description="选择视频的播放方式"
@@ -8,16 +8,18 @@
         :options="videoPlayModeOptions"
         @update:model-value="updateSetting('videoPlayMode', $event)"
       />
-    </div>
+    </fieldset>
   </div>
 </template>
 
 <script lang="ts">
+import { useBasicSettingsExit } from '../../composables/useBasicSettingsExit'
 import SettingSelect from './SettingSelect.vue'
 import SettingSlider from './SettingSlider.vue'
 
 export default {
   name: 'VideoSettings',
+  setup() { return useBasicSettingsExit() },
   components: {
     SettingSelect,
     SettingSlider
@@ -40,6 +42,7 @@ export default {
   },
   methods: {
     updateSetting(key: string, value: any) {
+      if (!this.acceptsSettingsInput()) return
       this.$emit('update:settings', { key, value })
     }
   }
@@ -54,6 +57,10 @@ export default {
 }
 
 .settings-grid {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0;
