@@ -318,7 +318,7 @@ describe('23C 批 2｜CategoryCenterView 工作区外壳与加载状态', () => 
     w.unmount()
   })
 
-  it('右栏关闭控件达到 44px 且位于标题左侧安全区，点击后仅关闭右栏', async () => {
+  it('右栏关闭控件达到 44px 且位于检查器标题操作区，点击后仅关闭右栏', async () => {
     const { w } = await mountView()
     const close = w.find('[data-testid="category-workspace-right-close"]')
     expect(close.exists()).toBe(true)
@@ -328,13 +328,15 @@ describe('23C 批 2｜CategoryCenterView 工作区外壳与加载状态', () => 
     expect(context.classes()).toContain('resource-context-panel')
     expect(context.find('.resource-context-panel__header').element.parentElement).toBe(context.element)
     expect(context.find('.resource-context-panel__content').element.parentElement).toBe(context.element)
-    expect(context.find('.resource-context-panel__footer').element.parentElement).toBe(context.element)
+    expect(context.find('.resource-context-panel__footer').exists()).toBe(false)
+    expect(close.element.closest('.resource-context-panel__actions')).not.toBeNull()
+    expect(close.element.closest('.resource-context-panel__header')).toBe(context.find('.resource-context-panel__header').element)
 
     const src = readFileSync(resolve(process.cwd(), 'src/components/category/center/CategoryCenterWorkspace.vue'), 'utf8')
     expect(src).toContain('width: 44px;')
     expect(src).toContain('height: 44px;')
-    expect(src).toContain('<template #footer>')
-    expect(src).toContain('.category-center-workspace__context :deep(.resource-context-panel__footer)')
+    expect(src).toContain('<template #actions>')
+    expect(src).toContain('.category-center-workspace__context :deep(.resource-context-panel__header)')
     expect(src).toContain('.category-center-workspace__context.resource-context-panel')
     expect(src).not.toContain('.category-center-workspace__context :deep(.resource-context-panel) {')
     expect(src).toContain('position: sticky;')

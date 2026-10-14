@@ -275,23 +275,51 @@
   }
 }
 
-/* Round 23D：只为资源页与分类中心覆盖浅色收藏馆材质。
- * 共享 shell 的默认值仍服务其它页面；不要把 header 提升到 overlay 之上。 */
+/* Library and category workspaces share one control plane and a continuous canvas.
+ * Home and other consumers keep the default shell above. Theme artwork stays on
+ * the existing app canvas; content cards remain solid and only chrome can blur. */
 .adaptive-workspace-shell.generic-resource-workspace,
 .adaptive-workspace-shell.category-center-workspace__shell {
   --workspace-control-size: max(2.75rem, 44px);
-  --workspace-glass-strong: color-mix(in srgb, var(--bg-card) 88%, var(--bg-page));
-  --workspace-glass-soft: color-mix(in srgb, var(--bg-page) 92%, var(--bg-card));
-  --workspace-glass-border: color-mix(in srgb, var(--border-color) 78%, var(--bg-card));
+  --workspace-gutter: 1.25rem;
+  --workspace-gap: 0;
+  --workspace-panel-padding: 1rem;
+  --workspace-glass-strong: color-mix(in srgb, var(--bg-card) 72%, var(--bg-page));
+  --workspace-glass-soft: var(--bg-card);
+  --workspace-glass-border: var(--border-color);
 
-  background: var(--workspace-glass-soft);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__header,
 .adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header {
   grid-template-columns: minmax(var(--workspace-control-size), auto) minmax(0, 1fr) minmax(var(--workspace-control-size), auto);
-  background: transparent;
+  column-gap: var(--spacing-sm);
+  padding: var(--spacing-md) var(--workspace-gutter);
+  background: var(--bg-card);
   border-block-end-color: var(--workspace-glass-border);
+}
+
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__header::before,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header::before {
+  background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+  backdrop-filter: blur(0.75rem);
+}
+
+/* This consumer never owns a left slot: remove its empty control track only.
+ * Resource overlays still reserve the existing tracks for safe focus return. */
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header {
+  grid-template-columns: minmax(0, 1fr) var(--workspace-control-size);
+  align-items: start;
+}
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header-content {
+  grid-column: 1;
+}
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__toggle--right {
+  grid-column: 2;
 }
 
 .adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__toggle,
@@ -299,19 +327,60 @@
   width: var(--workspace-control-size);
   min-width: var(--workspace-control-size);
   height: var(--workspace-control-size);
+  border-color: transparent;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  box-shadow: none;
+}
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__toggle:hover,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__toggle:hover {
+  background: var(--bg-input-hover);
+  color: var(--text-primary);
 }
 
 .adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel,
 .adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__panel {
-  border-color: var(--workspace-glass-border);
+  border: 0;
+  border-radius: 0;
   background: var(--workspace-glass-strong);
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(1rem) saturate(112%);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel--left:not(.adaptive-workspace-shell__panel--overlay) {
+  border-inline-end: 1px solid var(--workspace-glass-border);
+}
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay),
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay) {
+  border-inline-start: 1px solid var(--workspace-glass-border);
+}
+.adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__panel--overlay,
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__panel--overlay {
+  border: 1px solid var(--workspace-glass-border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-lg);
 }
 
 .adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__main,
 .adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__main {
-  background: var(--workspace-glass-soft);
+  padding: 0;
+  background: transparent;
+}
+.adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__main {
+  padding: var(--spacing-lg) var(--workspace-gutter);
+}
+
+@media (max-width: 50rem) {
+  .adaptive-workspace-shell.generic-resource-workspace,
+  .adaptive-workspace-shell.category-center-workspace__shell {
+    --workspace-gutter: 1rem;
+  }
+}
+@supports not (backdrop-filter: blur(0.75rem)) {
+  .adaptive-workspace-shell.generic-resource-workspace .adaptive-workspace-shell__header::before,
+  .adaptive-workspace-shell.category-center-workspace__shell .adaptive-workspace-shell__header::before {
+    background: var(--bg-card);
+  }
 }
 
 .adaptive-workspace-shell--overlay-close-rail .adaptive-workspace-shell__panel--overlay {

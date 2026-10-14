@@ -45,16 +45,16 @@
       <div class="category-card-actions category-row__actions" @click.stop>
         <button
           type="button"
-            class="category-action-btn category-action-enter"
+          class="category-action-btn category-action-enter"
           :aria-label="enterLabel + ' ' + category.displayName"
           data-testid="category-enter-action"
           @click="emit('enter')"
         >
           <span>{{ enterLabel }}</span>
-            <AppIcon name="chevron-right" decorative :size="16" />
+          <AppIcon name="chevron-right" decorative :size="16" />
         </button>
         <CategoryMoreMenu
-            icon-only
+          icon-only
           :actions="actions"
           :more-text="menuMoreText"
           :menu-label="menuLabel"
@@ -235,7 +235,7 @@ const themePack = useThemePack()
   gap: var(--spacing-sm);
 }
 
-/* A soft primary entry and a quiet menu keep the card itself in focus. */
+/* Content leads; the explicit entry is a quiet, readable action. */
 .category-action-btn {
   display: inline-flex;
   align-items: center;
@@ -244,7 +244,7 @@ const themePack = useThemePack()
   min-height: 2.75rem;
   padding: var(--spacing-xs) 0.875rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   font-family: inherit;
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-medium);
@@ -256,13 +256,13 @@ const themePack = useThemePack()
 }
 
 .category-action-enter {
-  background: var(--color-primary-soft);
+  background: transparent;
   color: var(--color-primary);
 }
 
 .category-action-enter:hover:not(:disabled) {
-  background: var(--color-primary);
-  color: var(--text-inverse);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .category-action-btn:focus-visible {

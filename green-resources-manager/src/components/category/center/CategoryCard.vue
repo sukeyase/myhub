@@ -132,7 +132,7 @@ const themePack = useThemePack()
   display: flex;
   min-width: 0;
   border: 1px solid color-mix(in srgb, var(--border-color) 80%, transparent);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   overflow: hidden;
   cursor: pointer;
   background: var(--bg-card);
@@ -188,8 +188,13 @@ const themePack = useThemePack()
 
 .category-card-icon {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 0 0 2.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
   align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+  background: var(--bg-page);
 }
 
 .category-card-name {
@@ -216,6 +221,11 @@ const themePack = useThemePack()
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-tight);
+}
+
+.category-card-badge--kind {
+  background: transparent;
+  padding-inline: 0;
 }
 
 .category-card-badge--hidden {
@@ -281,7 +291,7 @@ const themePack = useThemePack()
   gap: 0.375rem;
 }
 
-/* A soft primary entry and a quiet menu keep the card itself in focus. */
+/* Content leads; the explicit entry is a quiet, readable action. */
 .category-action-btn {
   display: inline-flex;
   align-items: center;
@@ -290,7 +300,7 @@ const themePack = useThemePack()
   min-height: 2.75rem;
   padding: var(--spacing-xs) 0.875rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   font-family: inherit;
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-medium);
@@ -302,13 +312,13 @@ const themePack = useThemePack()
 }
 
 .category-action-enter {
-  background: var(--color-primary-soft);
+  background: transparent;
   color: var(--color-primary);
 }
 
 .category-action-enter:hover:not(:disabled) {
-  background: var(--color-primary);
-  color: var(--text-inverse);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .category-action-btn:focus-visible {

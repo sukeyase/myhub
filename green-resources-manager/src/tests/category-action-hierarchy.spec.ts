@@ -52,30 +52,32 @@ function mountCard() {
 }
 
 describe('category action hierarchy', () => {
-  it('makes scopes a compact segmented group while retaining full readable labels and narrow layout', () => {
+  it('makes scopes a quiet navigation row while retaining full readable labels and narrow layout', () => {
     const path = 'src/pages/CategoryCenterView.vue'
     const group = css(path, '.category-scope')
     expect(group.display).toBe('flex')
     expect(group.flex).toBe('0 1 auto')
     expect(group['flex-wrap']).toBe('wrap')
     const chip = css(path, '.category-scope__chip')
-    expect(chip.border).toBe('1px solid transparent')
+    expect(chip.border).toBe('0')
+    expect(chip['border-bottom']).toBe('2px solid transparent')
     expect(chip['min-height']).toBe('2.5rem')
     expect(chip['font-size']).toBe('var(--font-size-base)')
     expect(chip['white-space']).toBe('normal')
-    expect(css(path, '.category-scope__chip--active').background).toBe('var(--bg-card)')
+    expect(css(path, '.category-scope__chip--active').background).toBe('transparent')
+    expect(css(path, '.category-scope__chip--active')['border-bottom-color']).toBe('var(--color-primary)')
     expect(css(path, '.category-btn-primary').background).toBe('var(--color-primary)')
-    expect(css(path, '.category-btn-primary')['border-radius']).toBe('var(--radius-pill)')
+    expect(css(path, '.category-btn-primary')['border-radius']).toBe('var(--radius-lg)')
   })
 
-  it.each(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])('%s shares soft entry / quiet menu hierarchy and 44px minimum action targets', name => {
+  it.each(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])('%s shares quiet explicit entry / menu hierarchy and 44px minimum action targets', name => {
     const path = `src/components/category/center/${name}.vue`
     const action = css(path, '.category-action-btn')
     expect(action['min-height']).toBe('2.75rem')
     expect(action['white-space']).toBe('nowrap')
     expect(action.border).toBe('1px solid transparent')
-    expect(action['border-radius']).toBe('var(--radius-pill)')
-    expect(css(path, '.category-action-enter').background).toBe('var(--color-primary-soft)')
+    expect(action['border-radius']).toBe('var(--radius-lg)')
+    expect(css(path, '.category-action-enter').background).toBe('transparent')
     expect(css(path, '.category-action-btn:focus-visible').outline).toContain('var(--color-primary)')
     const source = readFileSync(resolve(process.cwd(), path), 'utf8')
     expect(source).toMatch(/<CategoryMoreMenu\s+icon-only/)

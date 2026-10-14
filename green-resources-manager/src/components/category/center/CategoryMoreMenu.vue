@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
   gap: var(--spacing-xs);
   padding: var(--spacing-xs) var(--spacing-sm);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;

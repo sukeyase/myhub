@@ -19,6 +19,27 @@
           icon="category-center"
         >
           <template #actions>
+            <div class="category-search">
+              <AppIcon name="search" decorative size="16" />
+              <input
+                v-model="searchQuery"
+                type="text"
+                class="category-search__input"
+                :placeholder="t('categories.center.searchPlaceholder')"
+                :aria-label="t('categories.center.searchInputAria')"
+                data-testid="category-search-input"
+              >
+              <button
+                v-if="searchQuery.length > 0"
+                type="button"
+                class="category-search__clear"
+                :aria-label="t('categories.center.clearSearchAria')"
+                data-testid="category-search-clear"
+                @click="searchQuery = ''"
+              >
+                <AppIcon name="close" decorative size="14" />
+              </button>
+            </div>
             <button type="button" class="category-btn category-btn-primary" @click="openCreateDialog">
               <AppIcon name="plus" decorative size="16" /> {{ t('categories.center.create') }}
             </button>
@@ -49,27 +70,6 @@
             >{{ t(option.labelKey) }}</button>
           </div>
 
-          <div class="category-search">
-            <AppIcon name="search" decorative size="16" />
-            <input
-              v-model="searchQuery"
-              type="text"
-              class="category-search__input"
-              :placeholder="t('categories.center.searchPlaceholder')"
-              :aria-label="t('categories.center.searchInputAria')"
-              data-testid="category-search-input"
-            >
-            <button
-              v-if="searchQuery.length > 0"
-              type="button"
-              class="category-search__clear"
-              :aria-label="t('categories.center.clearSearchAria')"
-              data-testid="category-search-clear"
-              @click="searchQuery = ''"
-            >
-              <AppIcon name="close" decorative size="14" />
-            </button>
-          </div>
           <div class="category-toolbar__spacer" aria-hidden="true"></div>
         </div>
       </template>
@@ -1007,7 +1007,7 @@ export default defineComponent({
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: var(--spacing-md) clamp(var(--spacing-md), 2.5vw, var(--spacing-xl));
+  padding: 0;
   box-sizing: border-box;
 }
 .category-toolbar {
@@ -1022,17 +1022,23 @@ export default defineComponent({
 .category-center :deep(.category-center__page-header) {
   margin-block-end: var(--spacing-sm);
 }
-/* 分段范围导航共用轻底托，只有当前项提亮；不再把每项做成等宽描边按钮。 */
+.category-center :deep(.app-page-header__actions) {
+  flex: 1 1 23rem;
+  justify-content: flex-end;
+}
+.category-center :deep(.app-page-header__leading) {
+  flex: 1 1 12rem;
+}
+/* 范围是页面内导航：用位置、字重与下划线区分当前项，主操作留给新建。 */
 .category-scope {
   display: flex;
   align-items: stretch;
   flex: 0 1 auto;
   flex-wrap: wrap;
   min-width: 0;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-input-hover) 75%, transparent);
+  gap: var(--spacing-md);
+  padding: 0;
+  background: transparent;
 }
 .category-scope__chip {
   display: inline-flex;
@@ -1040,9 +1046,10 @@ export default defineComponent({
   justify-content: center;
   min-width: 0;
   min-height: 2.5rem;
-  padding: var(--spacing-xs) 0.875rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  padding: var(--spacing-xs) 0.25rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
@@ -1059,7 +1066,7 @@ export default defineComponent({
     border-color var(--duration-fast) var(--ease-out);
 }
 .category-scope__chip:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bg-card) 70%, transparent);
+  background: transparent;
   color: var(--text-primary);
 }
 .category-scope__chip:focus-visible {
@@ -1067,15 +1074,15 @@ export default defineComponent({
   outline-offset: 1px;
 }
 .category-scope__chip:active:not(:disabled) {
-  background: var(--color-primary-soft);
-  border-color: var(--color-primary);
+  background: transparent;
+  color: var(--color-primary);
 }
 .category-scope__chip--active,
 .category-scope__chip--active:hover:not(:disabled) {
-  background: var(--bg-card);
-  border-color: transparent;
+  background: transparent;
+  border-bottom-color: var(--color-primary);
   color: var(--color-primary);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--text-primary) 12%, transparent);
+  box-shadow: none;
   font-weight: var(--font-weight-semibold);
 }
 
@@ -1084,8 +1091,9 @@ export default defineComponent({
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-xs);
-  flex: 1 1 14rem;
+  flex: 1 1 12rem;
   min-width: min(100%, 12rem);
+  max-width: 19rem;
   min-height: 2.75rem;
   box-sizing: border-box;
   padding: 0 var(--spacing-sm);
@@ -1221,7 +1229,7 @@ export default defineComponent({
 }
 .category-btn-primary {
   padding-inline: 1rem;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   font-weight: var(--font-weight-semibold);
   background: var(--color-primary);
   border-color: var(--color-primary);
@@ -1240,7 +1248,11 @@ export default defineComponent({
 
 @media (max-width: 50rem) {
   .category-center {
-    padding: var(--spacing-sm);
+    padding: 0;
+  }
+  .category-center :deep(.app-page-header__actions) {
+    flex-basis: 100%;
+    justify-content: flex-start;
   }
 
   .category-toolbar {
@@ -1249,17 +1261,18 @@ export default defineComponent({
   }
 
   .category-scope {
-    display: grid;
+    display: flex;
     box-sizing: border-box;
     width: 100%;
     flex: 0 0 auto;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-wrap: wrap;
   }
 
   .category-search {
     width: 100%;
-    flex: 0 0 auto;
+    flex: 1 1 12rem;
     min-width: 0;
+    max-width: none;
   }
 }
 </style>

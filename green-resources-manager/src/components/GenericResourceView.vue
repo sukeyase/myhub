@@ -6493,8 +6493,8 @@ export default defineComponent({
 }
 
 .generic-resource-workspace :deep(.library-page-frame__categories) {
-  margin-block-end: var(--spacing-xs);
-  padding: var(--spacing-xs) var(--spacing-md);
+  margin: 0;
+  padding: var(--spacing-sm) var(--workspace-gutter, 1.25rem);
   overflow: visible;
 }
 
@@ -6567,26 +6567,16 @@ export default defineComponent({
 }
 
 .generic-resource-workspace :deep(.grv-right-context-panel.resource-context-panel) {
-  border-color: var(--resource-library-glass-border, var(--border-color));
-  background: var(--resource-library-glass-card, var(--bg-card));
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(1rem) saturate(115%);
-}
-
-.generic-resource-workspace :deep(.adaptive-workspace-shell__panel--right) {
-  border-color: var(--resource-library-glass-border, var(--border-color));
-  background: var(--resource-library-glass-soft, var(--bg-page));
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(1rem) saturate(115%);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
 }
 
 .generic-resource-workspace :deep(.adaptive-workspace-shell__panel--left) {
   overflow: hidden;
   scrollbar-gutter: stable;
-  border-color: var(--resource-library-glass-border, var(--border-color));
-  background: var(--resource-library-glass-soft, var(--bg-page));
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(1rem) saturate(112%);
 }
 
 .generic-resource-workspace :deep(.library-page-frame__body),

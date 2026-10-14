@@ -459,7 +459,7 @@ function onRowKeydown(event: KeyboardEvent): void {
   gap: var(--spacing-sm);
 }
 
-/* A soft primary entry and a quiet menu keep the card itself in focus. */
+/* Content leads; the explicit entry is a quiet, readable action. */
 .category-action-btn {
   display: inline-flex;
   align-items: center;
@@ -468,7 +468,7 @@ function onRowKeydown(event: KeyboardEvent): void {
   min-height: 2.75rem;
   padding: var(--spacing-xs) 0.875rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-lg);
   font-family: inherit;
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-medium);
@@ -480,13 +480,13 @@ function onRowKeydown(event: KeyboardEvent): void {
 }
 
 .category-action-enter {
-  background: var(--color-primary-soft);
+  background: transparent;
   color: var(--color-primary);
 }
 
 .category-action-enter:hover:not(:disabled) {
-  background: var(--color-primary);
-  color: var(--text-inverse);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .category-action-btn:focus-visible {

@@ -8,7 +8,7 @@
         不复制 App 全局导航。
       - #header：页面自绘 AppPageHeader（页面只拥有一个标题，无双页头）。
       - #toolbar：工具行布局槽位——范围切换【批 4】、搜索【批 4】、新建分类（本批可用）。
-        范围与搜索在本阶段仅为槽位占位（aria-disabled、非交互），不伪装为已完成能力。
+        范围与搜索由页面唯一状态所有者提供，工作区只负责排布。
       - #main：中央分类内容（现有分类网格与全部操作能力原样保留）。
       - #right：ResourceContextPanel；本阶段未选中分类时只提供稳定、明确的引导态，
         不显示虚假分类详情；【批 7】起经 #right-content 替换为真实分类上下文。
@@ -38,7 +38,7 @@
           :title="rightTitle"
           :aria-label="rightLabel"
         >
-          <template #footer>
+          <template #actions>
             <button
               type="button"
               class="category-center-workspace__close"
@@ -101,7 +101,7 @@ const emit = defineEmits<{
   min-height: 0;
 }
 
-/* 工具行：页面标题下方的一排控制按钮-槽位。范围/搜索为后续批次（批 4）槽位占位。 */
+/* 标题下方的范围导航；搜索与新建位于页面主工具行。 */
 .category-center-workspace__toolbar {
   display: flex;
   align-items: center;
@@ -115,11 +115,11 @@ const emit = defineEmits<{
 .category-center-workspace__guide {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--spacing-md);
-  padding: var(--spacing-2xl) var(--spacing-lg);
-  text-align: center;
-  color: var(--text-tertiary);
+  padding: var(--spacing-xl) 0;
+  text-align: start;
+  color: var(--text-secondary);
   user-select: none;
 }
 
@@ -139,32 +139,16 @@ const emit = defineEmits<{
   height: 44px;
   min-width: 44px;
   min-height: 44px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
 }
 
-.category-center-workspace__context :deep(.resource-context-panel__footer) {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  flex: 0 0 auto;
-  min-height: 2.75rem;
-  padding-block-start: var(--spacing-sm);
-  padding-inline: var(--spacing-xs);
-  border-block-start: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
-  backdrop-filter: blur(0.75rem);
-}
-
 .category-center-workspace__close:hover {
   color: var(--color-primary);
-  border-color: var(--color-primary);
+  background: var(--bg-input-hover);
 }
 
 .category-center-workspace__close:focus-visible {
@@ -172,8 +156,7 @@ const emit = defineEmits<{
   outline-offset: 2px;
 }
 
-/* 右侧分类上下文使用三段式 panel：header/footer 不滚动，内容单独滚动。
- * close 继续保留当前 footer emit，不改 rightOpen 或分类选择 owner。 */
+/* 检查器标题与关闭操作固定在顶部，内容单独滚动；保留原 close emit 与选择 owner。 */
 .category-center-workspace__context.resource-context-panel {
   display: flex;
   flex-direction: column;
@@ -188,9 +171,12 @@ const emit = defineEmits<{
 }
 
 .category-center-workspace__context :deep(.resource-context-panel__header) {
+  position: sticky;
+  top: 0;
   flex: 0 0 auto;
   min-height: 2.75rem;
   align-items: center;
+  padding-block-end: var(--spacing-sm);
 }
 
 .category-center-workspace__context :deep(.resource-context-panel__content) {
