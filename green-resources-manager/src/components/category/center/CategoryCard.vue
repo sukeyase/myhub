@@ -1,19 +1,12 @@
 <template>
-  <!--
-    Round 23C 批 3｜系统分类横向媒体入口卡。
-
-    契约（设计 v4 §7 / §11.1 / 批 3）：
-    - 卡片本身仅选择分类并显示右侧上下文；显式“进入资源”按钮单独导航。
-    - 字段：受信图标、名称、非空简介、真实资源数量（null=未知时稳定占位，绝不显示随机数或伪 0）、
-      kind 徽标 + 隐藏徽标、受信色条、进入主动作、低频“更多”菜单。
-    - 隐藏分类：隐藏徽标 + 适度降低透明度，仍保持可读、可聚焦、可操作。
-    - 动作区与“更多”菜单 @click.stop，避免动作点击冒泡到卡片选择。
-  -->
+  <!-- Icon-led system entry: one centered visual, a subordinate name, then quiet metadata/actions.
+       Selection and entry remain separate native controls. -->
   <article
     class="category-card category-card--system"
     :class="{
       'category-card-hidden': category.isHidden,
       'category-card--selected': selected,
+      'category-card--illustrated': cardStyle === 'illustrated' && category.kind === 'system',
     }"
     data-kind="system"
     @click="selectCategory"
@@ -25,20 +18,30 @@
       type="button"
       class="category-card-select"
       :aria-label="category.displayName"
+      :aria-description="category.description || undefined"
       :aria-pressed="selected ? 'true' : 'false'"
       data-testid="category-select-action"
     />
     <span v-if="category.color" class="category-card-colorbar" :style="{ background: category.color }" aria-hidden="true"></span>
     <div class="category-card-main">
-      <div v-if="cardStyle === 'illustrated' && category.kind === 'system'" class="category-card-art-strip" aria-hidden="true">
-        <CategoryArtwork :type="category.id" :icon="category.icon || ''" />
+      <div class="category-card-visual">
+        <button
+          v-if="cardStyle === 'illustrated' && category.kind === 'system'"
+          type="button"
+          class="category-card-art-strip"
+          :aria-label="enterLabel + ' ' + category.displayName"
+          :aria-description="category.description || undefined"
+          data-testid="category-image-enter-action"
+          @click.stop="emit('enter')"
+        >
+          <CategoryArtwork :type="category.id" :icon="category.icon || ''" :fallback-size="64" />
+        </button>
+        <span v-else class="category-card-icon">
+          <CategoryGlyph :name="category.icon || ''" :size="52" decorative />
+        </span>
       </div>
       <div class="category-card-head">
-        <span v-if="cardStyle !== 'illustrated' || category.kind !== 'system'" class="category-card-icon" aria-hidden="true">
-          <CategoryGlyph :name="category.icon || ''" :size="28" decorative />
-        </span>
         <span class="category-card-name" :title="category.displayName">{{ category.displayName }}</span>
-        <span class="category-card-badge category-card-badge--kind">{{ kindBadge }}</span>
         <span v-if="category.isHidden" class="category-card-badge category-card-badge--hidden">{{ hiddenBadgeLabel }}</span>
       </div>
       <p v-if="category.description" class="category-card-desc" :title="category.description">{{ category.description }}</p>
@@ -49,14 +52,18 @@
         data-testid="category-parent-path"
       >{{ parentPath }}</p>
       <div class="category-card-footer">
-        <p
-          class="category-card-count"
-          :class="{ 'category-card-count--unknown': count === null }"
-          :data-count-unknown="count === null ? 'true' : 'false'"
-          :title="countTooltip"
-        >{{ countLabel }}</p>
+        <div class="category-card-meta">
+          <span class="category-card-badge category-card-badge--kind">{{ kindBadge }}</span>
+          <p
+            class="category-card-count"
+            :class="{ 'category-card-count--unknown': count === null }"
+            :data-count-unknown="count === null ? 'true' : 'false'"
+            :title="countTooltip"
+          >{{ countLabel }}</p>
+        </div>
         <div class="category-card-actions" @click.stop>
           <button
+            v-if="cardStyle !== 'illustrated' || category.kind !== 'system'"
             type="button"
             class="category-action-btn category-action-enter"
             :aria-label="enterLabel + ' ' + category.displayName"
@@ -137,12 +144,13 @@ function selectCategory() {
   max-inline-size: none;
   box-sizing: border-box;
   justify-self: stretch;
-  min-block-size: 10rem;
+  min-block-size: 12rem;
   align-self: stretch;
 }
 
 /* 通用卡片（与 CategoryRow 视觉同构，仅布局不同） */
 .category-card {
+  container: category-tile / inline-size;
   position: relative;
   display: flex;
   min-width: 0;
@@ -203,8 +211,8 @@ function selectCategory() {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
-  padding: 1rem;
-  gap: 0.625rem;
+  padding: 1rem 1rem 0.5rem;
+  gap: 0.375rem;
   min-width: 0;
 }
 
@@ -212,15 +220,27 @@ function selectCategory() {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
+  justify-content: center;
   flex-wrap: wrap;
   min-width: 0;
 }
 
+.category-card-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 5rem;
+  block-size: 5rem;
+  margin-block-end: 0.375rem;
+  color: var(--color-primary);
+  pointer-events: none;
+}
+
 .category-card-icon {
   display: inline-flex;
-  flex: 0 0 2.5rem;
-  width: 2.5rem;
-  height: 2.5rem;
+  flex: 0 0 5rem;
+  width: 5rem;
+  height: 5rem;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-lg);
@@ -229,7 +249,9 @@ function selectCategory() {
 
 .category-card-name {
   min-width: 0;
-  flex: 1 1 4rem;
+  max-inline-size: 100%;
+  text-align: center;
+  color: var(--text-primary);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
@@ -255,7 +277,8 @@ function selectCategory() {
 
 .category-card-badge--kind {
   background: transparent;
-  padding-inline: 0;
+  padding: 0;
+  border: 0;
 }
 
 .category-card-badge--hidden {
@@ -263,17 +286,18 @@ function selectCategory() {
   border-color: var(--border-color-strong);
 }
 
+/* Descriptions remain available to assistive technology without competing
+   with the icon/name hierarchy; the selection control exposes the same text. */
 .category-card-desc {
-  min-width: 0;
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
 }
 
 .category-card-count {
@@ -294,6 +318,7 @@ function selectCategory() {
 .category-card-parent-path {
   min-width: 0;
   margin: var(--spacing-xs) 0 0;
+  text-align: center;
   color: var(--text-tertiary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
@@ -314,6 +339,7 @@ function selectCategory() {
   flex-wrap: wrap;
   gap: 0.375rem 0.75rem;
   margin-top: auto;
+  padding-block-start: 0.625rem;
 }
 
 .category-card-actions {
@@ -321,14 +347,22 @@ function selectCategory() {
   gap: 0.375rem;
 }
 
-/* Content leads; the explicit entry is a quiet, readable action. */
+.category-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.5rem;
+  min-width: 0;
+}
+
+/* The explicit entry stays readable without competing with the visual. */
 .category-action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
   min-height: 2.75rem;
-  padding: var(--spacing-xs) 0.875rem;
+  padding: var(--spacing-xs) 0.5rem;
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
   font-family: inherit;
@@ -343,7 +377,7 @@ function selectCategory() {
 
 .category-action-enter {
   background: transparent;
-  color: var(--color-primary);
+  color: var(--text-secondary);
 }
 
 .category-action-enter:hover:not(:disabled) {
@@ -360,19 +394,134 @@ function selectCategory() {
   transform: translateY(1px);
 }
 
-/* A separate picture strip, never a busy image behind names or actions.
-   Contain preserves faces in both square art and landscape theme covers. */
+/* Illustrated cards are image-entry controls, not decorative thumbnails. */
 .category-card-art-strip {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 104px;
-  height: 104px;
-  margin: -1rem -1rem 0;
-  padding: 0.375rem;
-  box-sizing: border-box;
-  background: color-mix(in srgb, var(--bg-card) 24%, transparent);
-  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
-  pointer-events: none;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.category-card-art-strip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -3px;
+}
+
+/* Keep two compact cards useful in a 380px gallery. The footer stacks only
+   inside a narrow card; all native action targets retain their 44px height. */
+@container category-tile (max-width: 15rem) {
+  .category-card-main {
+    padding: 0.75rem 0.5rem 0.25rem;
+  }
+
+  .category-card-visual {
+    flex-basis: 3.5rem;
+    block-size: 3.5rem;
+    margin-block-end: 0.125rem;
+  }
+
+  .category-card-icon {
+    block-size: 3.5rem;
+    height: 3.5rem;
+    inline-size: 5rem;
+  }
+
+  .category-card-footer {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding-block-start: 0.25rem;
+  }
+
+  .category-card-meta {
+    justify-content: center;
+  }
+
+  .category-card-actions {
+    margin-inline-start: 0;
+    justify-content: center;
+  }
+}
+/* Artwork takes the main stage; a compact non-button caption keeps the
+   name/count readable without consuming the native image-entry target. */
+.category-card--illustrated {
+  min-block-size: 0;
+}
+
+.category-card--illustrated .category-card-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 9fr) minmax(2.25rem, 1fr);
+  aspect-ratio: 1;
+  padding: 0;
+  gap: 0;
+}
+
+.category-card--illustrated .category-card-visual {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-block-size: 0;
+  block-size: auto;
+  margin: 0;
+  pointer-events: auto;
+}
+
+.category-card--illustrated .category-card-head {
+  grid-column: 1;
+  grid-row: 2;
+  justify-content: flex-start;
+  padding: 0.375rem 0.75rem;
+  gap: 0.25rem;
+}
+
+.category-card--illustrated .category-card-name {
+  font-size: var(--font-size-base);
+  text-align: start;
+  -webkit-line-clamp: 1;
+}
+
+.category-card--illustrated .category-card-footer {
+  grid-column: 2;
+  grid-row: 2;
+  justify-content: center;
+  margin: 0;
+  padding: 0.375rem 0.75rem 0.375rem 0;
+}
+
+.category-card--illustrated .category-card-badge--kind {
+  display: none;
+}
+
+.category-card--illustrated .category-card-actions {
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline-end: 0.25rem;
+  margin: 0;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+
+.category-card--illustrated .category-card-parent-path {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  padding: 0 0.75rem 0.5rem;
+}
+/* D's bundled illustrations have verified transparent margins. A bounded
+   enlargement uses that empty space without cropping faces or opaque A/B art. */
+.category-card--illustrated .category-card-art-strip {
+  overflow: hidden;
+}
+
+.category-card--illustrated .category-card-art-strip :deep(.category-artwork[src^="themes/d/category-art/"]) {
+  transform: scale(1.12);
+  transform-origin: center;
 }
 </style>

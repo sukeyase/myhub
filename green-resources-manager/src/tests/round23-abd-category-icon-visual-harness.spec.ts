@@ -402,15 +402,15 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
       themePackProvider: consumer.themePackProvider,
       actionIconComponent: consumer.actionIconComponent,
     }))).toEqual([
-      { id: 'CategoryCard', component: 'CategoryCard', file: 'src/components/category/center/CategoryCard.vue', logicalSize: 28, iconComponent: 'CategoryGlyph', iconKeyResolver: 'categoryGlyphKey', themePackProvider: null, actionIconComponent: 'AppIcon' },
+      { id: 'CategoryCard', component: 'CategoryCard', file: 'src/components/category/center/CategoryCard.vue', logicalSize: 52, iconComponent: 'CategoryGlyph', iconKeyResolver: 'categoryGlyphKey', themePackProvider: null, actionIconComponent: 'AppIcon' },
       { id: 'CategoryRow', component: 'CategoryRow', file: 'src/components/category/center/CategoryRow.vue', logicalSize: 24, iconComponent: 'CategoryGlyph', iconKeyResolver: 'categoryGlyphKey', themePackProvider: null, actionIconComponent: 'AppIcon' },
       { id: 'MyCategoryTreeRow', component: 'MyCategoryTreeRow', file: 'src/components/category/center/MyCategoryTreeRow.vue', logicalSize: 24, iconComponent: 'AdaptiveThemeIcon', iconKeyResolver: 'resolveIconKey', themePackProvider: 'useThemePack', actionIconComponent: 'AppIcon' },
     ])
     expect(plan.consumerCoverage.medium.currentMediumThemedCategoryConsumers.every((consumer: any) => consumer.actionAppIconCount > 0)).toBe(true)
     expect(plan.categoryCenterLivePlan.consumerIds).toEqual(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])
     expect(plan.categoryCenterLivePlan.viewportWidths).toEqual([800, 1100, 1440])
-    expect(plan.categoryCenterLivePlan.requestedLogicalSizes).toEqual([18, 24, 28])
-    expect(plan.categoryCenterLivePlan.actualLogicalSizes).toEqual([18, 24, 28])
+    expect(plan.categoryCenterLivePlan.requestedLogicalSizes).toEqual([18, 24, 52])
+    expect(plan.categoryCenterLivePlan.actualLogicalSizes).toEqual([18, 24, 52])
     expect(plan.categoryCenterLivePlan.homeNavigationConsumer).toMatchObject({ logicalSize: 18, requestedLogicalSize: 18, resolvedLogicalSize: 18 })
     expect(plan.categoryCenterLivePlan.usesProductionPageDom).toBe(true)
     expect(plan.categoryCenterLivePlan.syntheticIconPageAllowed).toBe(false)
@@ -440,7 +440,7 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(missingInventory.liveAdmissionAllowed).toBe(false)
     expect(missingInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CONSUMER_SOURCE_MISSING')
 
-    const undersized = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(':size="28"', ':size="20"') }
+    const undersized = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(':size="52"', ':size="20"') }
     const undersizedInventory = analyze(undersized)
     expect(undersizedInventory.sourceInventoryReady).toBe(false)
     expect(undersizedInventory.liveAdmissionAllowed).toBe(false)
@@ -474,11 +474,22 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
       const missingProvider = analyze({ ...sourceTexts, [file]: null })
       expect(missingProvider.blockers).toContainEqual({ code: 'CATEGORY_PRESENTATION_PROVIDER_INVALID', file })
     }
-    const ungated = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace("cardStyle === 'illustrated' && category.kind === 'system'", "true") })
+    const ungated = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(`v-if="cardStyle === 'illustrated' && category.kind === 'system'"`, 'v-if="true"') })
     expect(ungated.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('ILLUSTRATION_BRANCH_NOT_GATED')
-    const duplicatePresentation = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace("cardStyle !== 'illustrated' || category.kind !== 'system'", "true") })
+    const duplicatePresentation = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('v-else class="category-card-icon"', 'v-if="true" class="category-card-icon"') })
     expect(duplicatePresentation.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('MINIMAL_BRANCH_NOT_EXCLUSIVE')
+    const separatedBranch = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('<span v-else class="category-card-icon">', '<div v-if="true" /><span v-else class="category-card-icon">') })
+    expect(separatedBranch.sourceInventoryReady).toBe(false)
+    expect(separatedBranch.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('MINIMAL_BRANCH_NOT_EXCLUSIVE')
+    const obsoleteSize = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(':size="52"', ':size="28"') })
+    expect(obsoleteSize.sourceInventoryReady).toBe(false)
+    expect(obsoleteSize.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('LOGICAL_SIZE_DIFFERS_FROM_R4_CONSUMER')
 
+
+
+    const bubblingImage = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('@click.stop="emit(\'enter\')"', '@click="emit(\'enter\')"') })
+    expect(bubblingImage.sourceInventoryReady).toBe(false)
+    expect(bubblingImage.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('ILLUSTRATION_ENTRY_BUTTON_INVALID')
 
     const styleOnly = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('</style>', '.unrelated-source-contract { color: inherit; }\n</style>') }
     const styleInventory = analyze(styleOnly)

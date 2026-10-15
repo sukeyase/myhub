@@ -561,8 +561,8 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
 
       expect(missing, '真实分类主图标缺少受信简约 SVG 几何').toEqual([])
       expect(unfiltered).toEqual([
-        { kind: 'system', width: '28', usesTrustedSvg: true },
-        { kind: 'system', width: '28', usesTrustedSvg: true },
+        { kind: 'system', width: '52', usesTrustedSvg: true },
+        { kind: 'system', width: '52', usesTrustedSvg: true },
         { kind: 'custom', width: '24', usesTrustedSvg: true },
       ])
       expect(filtered).toEqual([{ kind: 'custom', width: '24', usesTrustedSvg: true }])
@@ -620,7 +620,7 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
       expect(aAssets.map((asset) => asset.themePack)).toEqual([null, null, 'a'])
       expect(aAssets.map((asset) => asset.variant)).toEqual([null, null, 'standard'])
       expect(aAssets.map((asset) => asset.logicalSize)).toEqual([null, null, '24'])
-      expect(aAssets.map((asset) => asset.width)).toEqual(['28', '28', '24'])
+      expect(aAssets.map((asset) => asset.width)).toEqual(['52', '52', '24'])
       expect(aAssets.map((asset) => asset.key)).toEqual(['game', 'video', 'novel'])
       expect(workspace.find('img.adaptive-theme-icon__asset').exists()).toBe(false)
       expect(aAssets.every((asset) => asset.geometry?.includes('<path'))).toBe(true)
@@ -638,7 +638,7 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
       const dAssets = readAssetStates()
       expect(dAssets.map((asset) => asset.themePack)).toEqual([null, null, 'd'])
       expect(dAssets.map((asset) => asset.variant)).toEqual([null, null, 'standard'])
-      expect(dAssets.map((asset) => asset.width)).toEqual(['28', '28', '24'])
+      expect(dAssets.map((asset) => asset.width)).toEqual(['52', '52', '24'])
       expect(dAssets.map((asset) => asset.geometry)).toEqual(aAssets.map((asset) => asset.geometry))
 
       await w.get('[data-testid="category-search-input"]').setValue('游戏')
@@ -663,7 +663,7 @@ describe('CategoryCenterView 主题图标消费者 (T-V1)', () => {
       const bAssets = readAssetStates()
       expect(bAssets.map((asset) => asset.themePack)).toEqual([null, null])
       expect(bAssets.map((asset) => asset.variant)).toEqual([null, null])
-      expect(bAssets.map((asset) => asset.width)).toEqual(['28', '24'])
+      expect(bAssets.map((asset) => asset.width)).toEqual(['52', '24'])
       expect(bAssets.map((asset) => asset.geometry)).toEqual(mixedViewAssets.map((asset) => asset.geometry))
       expect(activeAppearanceListeners()).toBe(0)
     } finally {

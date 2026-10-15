@@ -53,9 +53,9 @@ describe('one trusted category geometry owner', () => {
       expect(svg.get('path').attributes('d')).toBe(ICON_REGISTRY.website.nodes[0].attrs.d)
     }
   })
-  it('retains 22px shared detail and isolated 28px minimal card glyphs', () => {
+  it('retains 22px shared detail and isolated 52px icon-led minimal card glyphs', () => {
     expect(readFileSync(resolve('src/components/category/center/CategoryContextContent.vue'),'utf8')).toMatch(/<AppIcon[^>]+:size="22"/)
-    expect(readFileSync(resolve('src/components/category/center/CategoryCard.vue'),'utf8')).toMatch(/<CategoryGlyph[^>]+:size="28"/)
+    expect(readFileSync(resolve('src/components/category/center/CategoryCard.vue'),'utf8')).toMatch(/<CategoryGlyph[^>]+:size="52"/)
   })
   it('does not alter functional glyph rendering or unknown-value fallback', () => {
     for (const name of ['close','trash','category-center','__proto__','../../evil.svg']) {

@@ -147,6 +147,7 @@ describe('分类入口表现批次', () => {
       const root = wrapper.find('.category-card--system')
       expect(wrapper.find('.category-card-name').text()).toBe(name)
       expect(wrapper.find('.category-card-desc').text()).toBe(description)
+      expect(wrapper.get('[data-testid="category-select-action"]').attributes('aria-description')).toBe(description)
       expect(wrapper.find('.category-card-badge--hidden').text()).toBe('隐藏')
       expect(wrapper.find('.category-card-count').text()).toBe('0 项资源')
       expect(wrapper.find('.category-card-count').attributes('data-count-unknown')).toBe('false')
@@ -253,7 +254,7 @@ describe('分类入口表现批次', () => {
     }
   })
 
-  it('分类卡片使用独立28/24简约图标，树保留共享图标，自定义符号保持语义', async () => {
+  it('分类卡片使用独立52/24简约图标，树保留共享图标，自定义符号保持语义', async () => {
     const mounted: Array<{ unmount: () => void }> = []
     try {
       const system = mount(CategoryCard, {
@@ -268,7 +269,7 @@ describe('分类入口表现批次', () => {
         props: treeProps(category({ id: 'custom-1234567891-beef1234' })),
       })
       mounted.push(tree)
-      for (const [wrapper, size] of [[system, 28], [custom, 24]] as const) {
+      for (const [wrapper, size] of [[system, 52], [custom, 24]] as const) {
         const icon = wrapper.get('svg.category-glyph')
         expect(icon.attributes('width')).toBe(String(size))
         expect(icon.attributes('stroke')).toBe('currentColor')
@@ -405,10 +406,17 @@ describe('分类入口表现批次', () => {
       '-webkit-line-clamp': '2',
     })
     expect(cardDesc).toMatchObject({
-      'font-size': 'var(--font-size-base)',
-      'overflow-wrap': 'anywhere',
-      '-webkit-line-clamp': '2',
+      'font-size': 'var(--font-size-sm)',
+      position: 'absolute',
+      'inline-size': '1px',
+      'block-size': '1px',
+      overflow: 'hidden',
+      'clip-path': 'inset(50%)',
     })
+    // Preserve the complete accessible description without a competing text block.
+    expect(cardDesc).not.toHaveProperty('display', 'none')
+    expect(cardDesc).not.toHaveProperty('visibility', 'hidden')
+    expect(source(CARD_PATH)).toContain(':aria-description="category.description || undefined"')
     expect(cardName).not.toHaveProperty('text-overflow')
     expect(cardDesc).not.toHaveProperty('text-overflow')
     expect(source(CARD_PATH)).toMatch(/class="category-card-name"[^>]*:title="category\.displayName"/)
@@ -461,7 +469,7 @@ describe('分类入口表现批次', () => {
       'max-inline-size': 'none',
       'box-sizing': 'border-box',
       'justify-self': 'stretch',
-      'min-block-size': '10rem',
+      'min-block-size': '12rem',
       'align-self': 'stretch',
     })
     expect(systemCard).not.toHaveProperty('height')
@@ -484,7 +492,7 @@ describe('分类入口表现批次', () => {
     })
     expect(cssDeclarations(card.css, '.category-action-enter')).toMatchObject({
       background: 'transparent',
-      color: 'var(--color-primary)',
+      color: 'var(--text-secondary)',
     })
     expect(cssDeclarations(card.css, '.category-action-btn').border).toBe('1px solid transparent')
     expect(cssDeclarations(card.css, '.category-action-enter:hover:not(:disabled)')).toMatchObject({

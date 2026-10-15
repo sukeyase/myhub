@@ -16,4 +16,4 @@ The runtime does not change background source, custom wallpaper path, enabled st
 
 Approximate artwork bounds: A flowing sleeves x72–94%, torso80–89%, y36–91%; B x80–87%, y32–85%; D x78–86%, y37–90%. Native review must check these zones at available window widths. A flattened image cannot independently reposition its character without also cropping the scene.
 
-Inventory is exact: A146, B147, D268 files, total561 (including eight separately opt-in category illustrations). Tests verify indexed paths, PNG signatures/dimensions, lighting variants, canonical identity metadata, retained old artwork, no duplicate portrait, and user/none background semantics. Native visual acceptance is separate from these automated contracts.
+Inventory is exact: A146, B147, D270 files, total563 (including eight separately opt-in category illustrations and two experimental D motion layers). Tests verify indexed paths, PNG signatures/dimensions, lighting variants, canonical identity metadata, retained old artwork, no duplicate portrait, and user/none background semantics. Native visual acceptance is separate from these automated contracts.

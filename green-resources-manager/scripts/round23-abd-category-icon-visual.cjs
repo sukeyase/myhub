@@ -49,7 +49,7 @@ const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
     component: 'CategoryCard',
     file: 'src/components/category/center/CategoryCard.vue',
     model: 'category',
-    logicalSize: 28,
+    logicalSize: 52,
     presentation: 'minimal-or-illustrated',
     selector: '.category-system-gallery .category-card-icon > svg.category-glyph',
     state: 'default-unfiltered-system-category-gallery',
@@ -1137,10 +1137,26 @@ function inspectMinimalCategoryConsumer(definition, parsed, sourceText) {
   const conditionalOwners = collectTemplateElements(parsed.template, node => (node.props || []).some(prop => prop.type === 7 && prop.name === 'if' && prop.exp?.content === "cardStyle === 'illustrated' && category.kind === 'system'"))
   check(art.length === 1 && conditionalOwners.some(owner => isWithinTemplateElement(owner, art[0])), 'ILLUSTRATION_BRANCH_NOT_GATED')
   const hasDirective = (node, name, expression) => (node?.props || []).some(prop => prop.type === 7 && prop.name === name && (expression === undefined || prop.exp?.content === expression))
+  // A v-else must be the immediate sibling of the verified illustrated branch,
+  // not merely an unrelated else somewhere inside the consumer template.
+  const exclusiveCardBranch = slots.length === 1 && hasDirective(slots[0], 'else')
+    && collectTemplateElements(parsed.template).some(parent => {
+      const siblings = (parent.children || []).filter(node => node.type !== 3 && !(node.type === 2 && !node.content.trim()))
+      const index = siblings.indexOf(slots[0])
+      return index > 0 && conditionalOwners.includes(siblings[index - 1])
+        && art.length === 1 && isWithinTemplateElement(siblings[index - 1], art[0])
+    })
   const minimalGated = definition.id === 'CategoryCard'
-    ? slots.length === 1 && hasDirective(slots[0], 'if', "cardStyle !== 'illustrated' || category.kind !== 'system'")
+    ? exclusiveCardBranch
     : icons.length === 1 && hasDirective(icons[0], 'else') && art.length === 1 && hasDirective(art[0], 'if', "cardStyle === 'illustrated' && category.kind === 'system'")
   check(minimalGated, 'MINIMAL_BRANCH_NOT_EXCLUSIVE')
+  if (definition.id === 'CategoryCard') {
+    const imageEntry = conditionalOwners.find(owner => art.length === 1 && isWithinTemplateElement(owner, art[0]))
+    const click = (imageEntry?.props || []).find(prop => prop.type === 7 && prop.name === 'on' && prop.arg?.content === 'click')
+    check(imageEntry?.tag === 'button' && (imageEntry.props || []).some(prop => prop.type === 6 && prop.name === 'type' && prop.value?.content === 'button')
+      && click?.modifiers.some(modifier => modifier === 'stop' || modifier.content === 'stop') && click.exp?.content === "emit('enter')", 'ILLUSTRATION_ENTRY_BUTTON_INVALID')
+  }
+
 
   const actions = collectTemplateElements(parsed.template, node => node.tag === 'AppIcon').filter(node => !slots.some(slot => isWithinTemplateElement(slot, node)))
   check(actions.length > 0 && defaultImportCount(parsed.script, 'AppIcon', 'common/AppIcon.vue') === 1, 'ACTION_APP_ICON_ISOLATION_NOT_PRESENT')
@@ -1303,8 +1319,8 @@ function buildCategoryCenterLivePlan(inventory) {
     themeSwitch: 'Use the production Settings appearance control and real AppNavMenu route buttons; record the actual theme attributes before capture.',
     viewportWidths: [800, 1100, 1440],
     viewportHeight: 900,
-    requestedLogicalSizes: [primaryConsumer.logicalSize, 24, 28],
-    actualLogicalSizes: [STANDARD_RESOLVED_LOGICAL_SIZE, 24, 28],
+    requestedLogicalSizes: [primaryConsumer.logicalSize, 24, 52],
+    actualLogicalSizes: [STANDARD_RESOLVED_LOGICAL_SIZE, 24, 52],
     liveStates: [
       { consumerId: 'CategoryCard', action: 'Open the real Category Center with filters cleared; inspect an actual system card in data-testid=category-system-gallery.' },
       { consumerId: 'CategoryRow', action: 'Create isolated custom categories through the visible CategoryEditDialog; use the real category-search-input to filter a custom result into the flat row list.' },
@@ -1349,8 +1365,8 @@ function assertLivePlanAdmission(plan) {
       || livePlan.homeNavigationConsumer.resolvedLogicalSize !== STANDARD_RESOLVED_LOGICAL_SIZE) {
     throw new Error('live admission blocked: Home category-list source and live selector differ')
   }
-  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 28])
-      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 28])) {
+  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 52])
+      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 52])) {
     throw new Error('live admission blocked: requested and production-resolved icon sizes differ from the current consumer contract')
   }
   const mediumTargets = (plan.runTargets || []).filter((target) => target.kind === 'medium-probe')
@@ -1557,8 +1573,8 @@ function validateCompilePlan(plan) {
       || livePlan.homeNavigationConsumer.logicalSize !== primaryConsumer.logicalSize) throw new Error('Home navigation source contract and live plan differ')
   if (stableJson(livePlan.consumerIds) !== stableJson(requiredConsumerIds)) throw new Error('category-center live plan consumers differ from the required R4 set')
   if (stableJson(livePlan.viewportWidths) !== stableJson([800, 1100, 1440])) throw new Error('category-center live plan omits a required real viewport width')
-  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 28])
-      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 28])) {
+  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 52])
+      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 52])) {
     throw new Error('category-center live plan omits a required requested or production-resolved icon size')
   }
   const mediumTargets = plan.runTargets.filter((target) => target.kind === 'medium-probe')

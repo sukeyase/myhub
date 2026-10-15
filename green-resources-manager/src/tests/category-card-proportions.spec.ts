@@ -34,21 +34,55 @@ describe('category card proportion contract (compiled SFC CSS)', () => {
     expect(parent?.type).toBe('atrule')
     if (parent?.type === 'atrule') {
       expect(parent.name).toBe('container')
-      expect(parent.params).toBe('category-gallery (max-width: 32rem)')
+      expect(parent.params).toBe('category-gallery (max-width: 23.5rem)')
     }
   })
 
   it('keeps cards content-sized, with readable body type and label-fitting actions', () => {
     const geometry = declarations(rule(card, '.category-card--system')[0])
-    expect(geometry['min-block-size']).toBe('10rem')
+    expect(geometry['min-block-size']).toBe('12rem')
     expect(geometry.height).toBeUndefined()
     expect(geometry['aspect-ratio']).toBeUndefined()
-    expect(declarations(rule(card, '.category-card-desc')[0])['font-size']).toBe('var(--font-size-base)')
+    expect(declarations(rule(card, '.category-card-desc')[0])['font-size']).toBe('var(--font-size-sm)')
     expect(declarations(rule(card, '.category-card-name')[0])['font-size']).toBe('var(--font-size-md)')
     const action = declarations(rule(card, '.category-action-btn')[0])
     expect(action['min-height']).toBe('2.75rem')
     expect(action['white-space']).toBe('nowrap')
     expect(declarations(rule(card, '.category-card-footer')[0])['flex-wrap']).toBe('wrap')
+  })
+
+  it('keeps minimal visuals centered and makes illustrated art a full-area native target', () => {
+    const visual = declarations(rule(card, '.category-card-visual')[0])
+    expect(visual['block-size']).toBe('5rem')
+    expect(visual['justify-content']).toBe('center')
+    expect(visual['pointer-events']).toBe('none')
+    const art = declarations(rule(card, '.category-card-art-strip')[0])
+    expect(art['block-size']).toBe('100%')
+    expect(art['inline-size']).toBe('100%')
+    expect(art['pointer-events']).toBe('auto')
+    const illustrated = declarations(rule(card, '.category-card--illustrated .category-card-main')[0])
+    expect(illustrated['aspect-ratio']).toBe('1')
+    expect(illustrated['grid-template-rows']).toBe('minmax(0, 9fr) minmax(2.25rem, 1fr)')
+    expect(illustrated.padding).toBe('0')
+    const imageFocus = declarations(rule(card, '.category-card-art-strip:focus-visible')[0])
+    expect(imageFocus.outline).toContain('var(--color-primary)')
+    expect(art.background).toBe('transparent')
+    const name = declarations(rule(card, '.category-card-name')[0])
+    expect(name['text-align']).toBe('center')
+    expect(declarations(rule(card, '.category-card-desc')[0])['clip-path']).toBe('inset(50%)')
+    expect(declarations(rule(card, '.category-card-count')[0])['font-size']).toBe('var(--font-size-sm)')
+    expect(declarations(rule(card, '.category-action-enter')[0]).color).toBe('var(--text-secondary)')
+  })
+
+  it('keeps two columns at 380px available width and stacks compact footers without shrinking targets', () => {
+    expect(declarations(rule(card, '.category-card')[0]).container).toBe('category-tile / inline-size')
+    const footer = rule(card, '.category-card-footer')[1]
+    expect(declarations(footer)['flex-direction']).toBe('column')
+    expect(declarations(footer).gap).toBe('0')
+    expect(footer.parent?.type).toBe('atrule')
+    if (footer.parent?.type === 'atrule') expect(footer.parent.params).toBe('category-tile (max-width: 15rem)')
+    expect(declarations(rule(card, '.category-card-visual')[1])['block-size']).toBe('3.5rem')
+    expect(declarations(rule(card, '.category-action-btn')[0])['min-height']).toBe('2.75rem')
   })
 
   it('removes the nested context frame without touching context ownership', () => {

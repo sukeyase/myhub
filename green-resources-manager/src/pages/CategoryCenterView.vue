@@ -1186,7 +1186,7 @@ export default defineComponent({
   align-items: stretch;
   justify-items: stretch;
 }
-@container category-gallery (max-width: 32rem) {
+@container category-gallery (max-width: 23.5rem) {
   .category-system-gallery {
     grid-template-columns: minmax(0, 1fr);
   }

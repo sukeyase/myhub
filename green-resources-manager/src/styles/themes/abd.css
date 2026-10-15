@@ -236,43 +236,90 @@
   background: transparent;
 }
 
-/* The existing night artwork now receives a matching, readable control palette.
-   Only built-in packs participate; user custom colors remain authoritative. */
+/* Night keeps each pack's daylight hue family. Material and wallpaper only
+   affect compositing; neither selects a different palette. */
 :is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"] {
-  --bg-page: #22211f;
-  --bg-card: #2d2b28;
-  --bg-popover: #393631;
-  --bg-sidebar: #25231f;
-  --bg-sidebar-header: #25231f;
-  --bg-sidebar-hover: #393631;
-  --bg-sidebar-active: #484139;
   --bg-overlay: rgba(0, 0, 0, 0.6);
-  --text-primary: #f1ece5;
-  --text-secondary: #c6beb3;
-  --text-tertiary: #a69d91;
-  --text-disabled: rgba(241, 236, 229, 0.35);
-  --text-inverse: #241f19;
-  --border-color: #514a42;
-  --border-color-input: #716659;
-  --border-color-strong: #716659;
-  --action-primary-fg: #241f19;
-  --color-primary: #c6af92;
-  --color-primary-hover: #d5bea3;
-  --color-primary-active: #b39a7c;
-  --color-primary-soft: rgba(198, 175, 146, 0.15);
-  --color-accent: var(--color-primary);
-  --color-accent-hover: var(--color-primary-hover);
-  --color-accent-soft: var(--color-primary-soft);
-  --cover-placeholder-bg: #393631;
-  --cover-placeholder-fg: #b7aa99;
-  --theme-surface-edge: rgba(213, 190, 163, 0.15);
-  --sidebar-bg-start: #292722;
-  --sidebar-bg-end: #37322c;
+  --bg-sidebar-header: var(--bg-sidebar);
+  --bg-sidebar-hover: var(--bg-popover);
+  --bg-sidebar-active: var(--border-color);
+  --text-inverse: var(--action-primary-fg);
+  --border-color-input: var(--border-color-strong);
+  --cover-placeholder-bg: var(--bg-popover);
+  --cover-placeholder-fg: var(--text-tertiary);
 }
+
+/* A: airy blue → deep ocean blue. */
+[data-theme="a"][data-color-scheme="dark"] {
+  --bg-page: #172833;
+  --bg-card: #203542;
+  --bg-popover: #294451;
+  --bg-sidebar: #192e3c;
+  --text-primary: #e7f3fb;
+  --text-secondary: #b4cedd;
+  --text-tertiary: #97b4c5;
+  --text-disabled: rgba(231, 243, 251, 0.35);
+  --border-color: #3c5a6c;
+  --border-color-strong: #638498;
+  --action-primary-fg: #142632;
+  --color-primary: #91c8e0;
+  --color-primary-hover: #acd9ec;
+  --color-primary-active: #7ab4ce;
+  --color-primary-soft: rgba(145, 200, 224, 0.15);
+  --color-accent: #a4c5f3;
+  --color-accent-hover: #bad5f8;
+  --color-accent-soft: rgba(164, 197, 243, 0.15);
+  --theme-surface-edge: rgba(172, 217, 236, 0.18);
+  --sidebar-bg-start: #1b3041;
+  --sidebar-bg-end: #28475d;
+}
+
+/* B: warm cream and sage → muted forest and olive. */
 [data-theme="b"][data-color-scheme="dark"] {
+  --bg-page: #252a23;
+  --bg-card: #30372c;
+  --bg-popover: #3d4537;
+  --bg-sidebar: #272e24;
+  --text-primary: #eef0e6;
+  --text-secondary: #c4ccba;
+  --text-tertiary: #abb69e;
+  --text-disabled: rgba(238, 240, 230, 0.35);
+  --border-color: #505b47;
+  --border-color-strong: #78856b;
+  --action-primary-fg: #22291e;
   --color-primary: #b7c3a4;
   --color-primary-hover: #c8d3b7;
   --color-primary-active: #a1ae8e;
   --color-primary-soft: rgba(183, 195, 164, 0.15);
+  --color-accent: #d6a58d;
+  --color-accent-hover: #e4bba5;
+  --color-accent-soft: rgba(214, 165, 141, 0.15);
+  --theme-surface-edge: rgba(200, 211, 183, 0.18);
+  --sidebar-bg-start: #2b3327;
+  --sidebar-bg-end: #3c4634;
 }
-/* D night shares the warm neutral primary above; rose stays out of controls. */
+
+/* D: pale blue-lavender → midnight blue; rose remains decorative. */
+[data-theme="d"][data-color-scheme="dark"] {
+  --bg-page: #202638;
+  --bg-card: #2b3349;
+  --bg-popover: #37425b;
+  --bg-sidebar: #232c40;
+  --text-primary: #edf0fc;
+  --text-secondary: #c2cbe2;
+  --text-tertiary: #a0afcf;
+  --text-disabled: rgba(237, 240, 252, 0.35);
+  --border-color: #4d5b7b;
+  --border-color-strong: #7384a8;
+  --action-primary-fg: #20283b;
+  --color-primary: #a9c4f4;
+  --color-primary-hover: #c0d5fa;
+  --color-primary-active: #91afe5;
+  --color-primary-soft: rgba(169, 196, 244, 0.15);
+  --color-accent: #efb8d0;
+  --color-accent-hover: #f5ccde;
+  --color-accent-soft: rgba(239, 184, 208, 0.15);
+  --theme-surface-edge: rgba(192, 213, 250, 0.18);
+  --sidebar-bg-start: #26314a;
+  --sidebar-bg-end: #354767;
+}

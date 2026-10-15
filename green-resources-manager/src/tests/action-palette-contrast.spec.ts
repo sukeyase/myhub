@@ -73,11 +73,30 @@ describe('Shared action palette', () => {
     expect(base['--accent-color']).toBe('var(--color-accent)')
     expect(read('styles/themes/custom.css')).not.toContain('--action-accent-fg:')
   })
-  it('uses the same warm neutral functional primary for A/D night without changing B sage', () => {
-    const night = declarations('styles/themes/abd.css', nightSelector)
-    expect(night['--color-primary']).toBe('#c6af92')
-    expect(declarations('styles/themes/abd.css', '[data-theme="d"][data-color-scheme="dark"]')['--color-primary']).toBeUndefined()
-    expect(declarations('styles/themes/abd.css', '[data-theme="b"][data-color-scheme="dark"]')['--color-primary']).toBe('#b7c3a4')
+  it.each(['a', 'b', 'd'])('%s uses light daytime and dark nighttime surfaces in its own hue family', theme => {
+    const day = declarations('styles/themes/abd.css', `[data-theme="${theme}"]`)
+    const night = declarations('styles/themes/abd.css', `[data-theme="${theme}"][data-color-scheme="dark"]`)
+    const channel = (hex: string, index: number) => parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16)
+    for (const token of ['--bg-page', '--bg-card', '--bg-popover']) {
+      expect(luminance(day[token])).toBeGreaterThan(0.75)
+      expect(luminance(night[token])).toBeLessThan(0.08)
+      // Night surfaces retain blue for A/D and sage green for B.
+      const dominant = theme === 'b' ? 1 : 2
+      for (const index of [0, 1, 2].filter(index => index !== dominant)) {
+        expect(channel(night[token], dominant)).toBeGreaterThan(channel(night[token], index))
+      }
+      for (const text of ['--text-primary', '--text-secondary', '--text-tertiary']) {
+        expect(contrast(night[token], night[text])).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    expect(night['--color-primary']).not.toBe('#c6af92')
+    expect(night['--color-accent']).not.toBe(night['--color-primary'])
+    const otherThemes = ['a', 'b', 'd'].filter(other => other !== theme)
+    for (const other of otherThemes) {
+      const otherNight = declarations('styles/themes/abd.css', `[data-theme="${other}"][data-color-scheme="dark"]`)
+      expect(night['--bg-page']).not.toBe(otherNight['--bg-page'])
+      expect(night['--color-primary']).not.toBe(otherNight['--color-primary'])
+    }
   })
   it('keeps multi-selection dashed border on the same functional primary as the selection outline', () => {
     const card = read('components/MediaCard.vue')
