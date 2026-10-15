@@ -32,6 +32,16 @@
         @update:model-value="onSurfaceMaterialChange"
       />
       
+      <SettingToggle
+        :disabled="isGeneralExitActionsBlocked || !characterMotionAvailable"
+        :inert="isGeneralExitActionsBlocked"
+        :title="$t('settings.characterMotion.title')"
+        :description="$t(characterMotionAvailable ? 'settings.characterMotion.description' : 'settings.characterMotion.unavailable')"
+        :model-value="settings.appearance?.characterMotionEnabled === true"
+        data-testid="character-motion-toggle"
+        @update:model-value="onCharacterMotionChange"
+      />
+
       <SettingSelect
         :disabled="isGeneralExitActionsBlocked"
         :inert="isGeneralExitActionsBlocked"
@@ -245,7 +255,7 @@ import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService'
 import appearanceManager from '../../composables/useAppearance'
-import { resolveSurfaceMaterial, resolveCategoryCardStyle } from '../../models/appearance'
+import { resolveSurfaceMaterial, resolveCategoryCardStyle, isCharacterMotionAvailable } from '../../models/appearance'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
 import SettingInput from './SettingInput.vue'
@@ -798,6 +808,9 @@ export default {
     }
   },
   computed: {
+    characterMotionAvailable(): boolean {
+      return isCharacterMotionAvailable({ ...this.settings.appearance, themeId: this.settings.appearance?.themeId || this.settings.theme || 'auto' })
+    },
     currentCategoryCardStyle(): string {
       return resolveCategoryCardStyle(this.settings.appearance || {})
     },
@@ -876,6 +889,11 @@ export default {
       this.$emit('update:settings', { key, value })
     },
     
+    onCharacterMotionChange(enabled: boolean) {
+      if (!this.canAdmitGeneralSettingsIntent() || !this.characterMotionAvailable) return
+      if (typeof enabled !== 'boolean') return
+      this.updateSetting('appearance.characterMotionEnabled', enabled)
+    },
     onCategoryCardStyleChange(style: string) {
       if (!this.canAdmitGeneralSettingsIntent()) return
       if (style !== 'minimal' && style !== 'illustrated') return

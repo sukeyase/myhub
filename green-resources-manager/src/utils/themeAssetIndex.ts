@@ -249,7 +249,7 @@ export const APP_MARK_BY_PACK: Readonly<Record<BuiltinThemePack, string>> = Obje
 })
 
 // ---------------------------------------------------------------------------
-// 全量冻结索引（561 个运行时文件，含保留的历史资产）
+// 全量冻结索引（563 个运行时文件，含保留的历史资产）
 // ---------------------------------------------------------------------------
 
 const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])
@@ -292,6 +292,7 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
   ]),
   d: Object.freeze([
     'manifest.json',
+    'motion/body-v1.png', 'motion/head-v1.png',
     'category-art/game-v3.png',
     'category-art/video-v3.png',
     'category-art/novel-v3.png',

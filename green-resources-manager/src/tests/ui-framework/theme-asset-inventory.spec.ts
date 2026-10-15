@@ -100,14 +100,14 @@ function collectManifestPaths(pack: string, m: Record<string, any>): string[] {
 // ---------------------------------------------------------------------------
 
 describe('theme asset inventory — 磁盘与冻结索引', () => {
-  it('A 必须 146 项、B 147 项、D 268 项、总计 561 项', () => {
+  it('A 必须 146 项、B 147 项、D 270 项、总计 563 项', () => {
     const a = diskThemePaths('a')
     const b = diskThemePaths('b')
     const d = diskThemePaths('d')
     expect(a).toHaveLength(146)
     expect(b).toHaveLength(147)
-    expect(d).toHaveLength(268)
-    expect(a.length + b.length + d.length).toBe(561)
+    expect(d).toHaveLength(270)
+    expect(a.length + b.length + d.length).toBe(563)
   })
 
   it('磁盘集合与 BUILTIN_THEME_ASSETS 完全相等（逐包一致）', () => {
@@ -332,14 +332,14 @@ describe('theme asset inventory — D manifest 对账', () => {
     expect(new Set(packRelativeFiles('d')).has(m.preferredNightCharacterPanel)).toBe(true)
   })
 
-  it('D 总数：224 图标 + 43 非图标资产 + manifest = 268', () => {
+  it('D 总数：224 图标 + 45 非图标资产 + manifest = 270', () => {
     const m = readManifest('d')
     const iconCount = packRelativeFiles('d').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
-    const nonIcon = m.logo.length + m.emptyStates.length + m.covers.length + m.decorations.length + m.raster.length + m.categoryArtwork.length
+    const nonIcon = m.logo.length + m.emptyStates.length + m.covers.length + m.decorations.length + m.raster.length + m.categoryArtwork.length + m.experimentalCharacterMotion.layers.length
     expect(iconCount).toBe(224)
-    expect(nonIcon).toBe(43)
-    expect(iconCount + nonIcon + 1).toBe(268) // + manifest.json
-    expect(packRelativeFiles('d')).toHaveLength(268)
+    expect(nonIcon).toBe(45)
+    expect(iconCount + nonIcon + 1).toBe(270) // + manifest.json
+    expect(packRelativeFiles('d')).toHaveLength(270)
   })
 })
 
@@ -394,7 +394,7 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('PNG 必须具有合法 PNG 签名字节', () => {
     const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    const expected = { a: 8, b: 8, d: 12 } as const
+    const expected = { a: 8, b: 8, d: 14 } as const
     for (const pack of ['a', 'b', 'd'] as const) {
       const pngFiles = packRelativeFiles(pack).filter((p) => p.toLowerCase().endsWith('.png'))
       expect(pngFiles, `themes/${pack} PNG 数量`).toHaveLength(expected[pack])
@@ -407,8 +407,8 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('测试只读 public/themes：索引与磁盘计数一致，不触碰 SaveData', () => {
     const total = (['a', 'b', 'd'] as const).reduce((n, pack) => n + diskThemePaths(pack).length, 0)
-    expect(total).toBe(561)
-    expect(BUILTIN_THEME_ASSETS.length).toBe(561)
+    expect(total).toBe(563)
+    expect(BUILTIN_THEME_ASSETS.length).toBe(563)
     // 明确不在本测试内访问 SaveData / database.db（仅磁盘对账断言）
   })
 })

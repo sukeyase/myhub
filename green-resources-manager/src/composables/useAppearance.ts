@@ -22,6 +22,7 @@ import { computed, ref } from 'vue'
 import {
   type CategoryCardStyle,
   resolveCategoryCardStyle,
+  resolveCharacterMotionEligible,
   DEFAULT_APPEARANCE,
   resolveSurfaceMaterial,
   migrateAppearance,
@@ -39,6 +40,9 @@ import { resolveRuntimeCharacterPanel, resolveRuntimeThemeBackground } from '../
 const categoryCardStyle = ref<CategoryCardStyle>('minimal')
 const categoryCardStyleView = computed(() => categoryCardStyle.value)
 export function useCategoryCardStyle() { return categoryCardStyleView }
+const characterMotionEligible = ref(false)
+const characterMotionEligibleView = computed(() => characterMotionEligible.value)
+export function useCharacterMotionEligible() { return characterMotionEligibleView }
 
 export type ResolvedTheme = 'light' | 'dark'
 
@@ -150,6 +154,7 @@ class AppearanceManager {
     root.setAttribute('data-theme', isPackTheme ? packId : themeId)
     root.setAttribute('data-color-scheme', resolvedTheme)
     root.setAttribute('data-surface-material', resolveSurfaceMaterial(appearance))
+    characterMotionEligible.value = resolveCharacterMotionEligible(appearance)
     categoryCardStyle.value = resolveCategoryCardStyle(appearance)
     root.setAttribute('data-category-card-style', categoryCardStyle.value)
     try {
@@ -228,6 +233,7 @@ class AppearanceManager {
    */
   applyBackground(source: 'user' | 'theme' | 'none', path: string): void {
     this.root?.setAttribute('data-background-source', source)
+    if (source !== 'theme') characterMotionEligible.value = false
     let compatPath = ''
     if (source === 'user' && path) compatPath = path
     try {
@@ -428,6 +434,7 @@ class AppearanceManager {
     this.removeSystemThemeListener()
     this.appearance = null
     categoryCardStyle.value = 'minimal'
+    characterMotionEligible.value = false
     this.knownThemeIds = []
   }
 }

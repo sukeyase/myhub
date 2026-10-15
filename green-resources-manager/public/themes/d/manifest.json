@@ -211,5 +211,17 @@
     "category-art/video-v3.png",
     "category-art/novel-v3.png",
     "category-art/single-image-v3.png"
-  ]
+  ],
+  "experimentalCharacterMotion": {
+    "defaultEnabled": false,
+    "kind": "first-party layered 2.5D, not Cubism",
+    "layers": [
+      "motion/body-v1.png",
+      "motion/head-v1.png"
+    ],
+    "scenery": [
+      "raster/widescreen-background.png",
+      "raster/widescreen-dark.png"
+    ]
+  }
 }

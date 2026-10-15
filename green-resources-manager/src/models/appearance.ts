@@ -34,6 +34,15 @@ export function resolveSurfaceMaterial(appearance: Pick<AppearanceSettings, 'the
   return ['a', 'auto'].includes(appearance.themeId) ? 'frosted' : 'ordinary'
 }
 
+/** Experimental scene availability; saved choice survives other themes/materials. */
+export function isCharacterMotionAvailable(appearance: AppearanceSettings): boolean {
+  return appearance.themeId === 'd' && resolveSurfaceMaterial(appearance) === 'frosted'
+    && appearance.background?.source === 'theme' && appearance.background.enabled !== false
+}
+export function resolveCharacterMotionEligible(appearance: AppearanceSettings): boolean {
+  return appearance.characterMotionEnabled === true && isCharacterMotionAvailable(appearance)
+}
+
 export type ShadowLevel = 'flat' | 'normal' | 'soft'
 
 /** 内置主题 id（含 auto；主题包 id 在后续轮次加入，须过 THEME_ID_REGEX） */
@@ -71,6 +80,7 @@ export interface AppearanceSettings {
   fontScale?: number
   radius?: RadiusLevel
   shadow?: ShadowLevel
+  characterMotionEnabled?: boolean
   categoryCardStyle?: CategoryCardStyle
   surfaceMaterial?: SurfaceMaterial
   background?: AppearanceBackground
@@ -108,6 +118,7 @@ export const APPEARANCE_KEYS = [
   'appearance.shadow',
   'appearance.surfaceMaterial',
   'appearance.categoryCardStyle',
+  'appearance.characterMotionEnabled',
 ] as const
 
 export type AppearancePathKey = (typeof APPEARANCE_KEYS)[number]
@@ -495,6 +506,7 @@ export function normalizeAppearance(
       ? (src.shadow as ShadowLevel)
       : DEFAULT_APPEARANCE.shadow,
   }
+  if (typeof src.characterMotionEnabled === 'boolean') result.characterMotionEnabled = src.characterMotionEnabled
   if (src.categoryCardStyle === 'minimal' || src.categoryCardStyle === 'illustrated') {
     result.categoryCardStyle = src.categoryCardStyle
   }
@@ -630,6 +642,10 @@ export function applyAppearancePath(
         return fail('appearance.invalidEnum')
       }
       appearance.radius = value as RadiusLevel
+      break
+    case 'appearance.characterMotionEnabled':
+      if (typeof value !== 'boolean') return fail('appearance.invalidEnum')
+      appearance.characterMotionEnabled = value
       break
     case 'appearance.categoryCardStyle':
       if (value !== 'minimal' && value !== 'illustrated') return fail('appearance.invalidEnum')

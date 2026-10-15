@@ -1,5 +1,6 @@
 <template>
   <div id="app">
+    <ThemeCharacterScene :active="!isLoading && !isFolderWindow" />
     <div v-if="appZoomHintVisible" class="app-zoom-hint" role="status" aria-live="polite">
       {{ $t('app.zoomTo') }} {{ appZoomHintPercent }}%
     </div>
@@ -217,6 +218,7 @@ import { computed, markRaw } from 'vue'
 import { playInterfaceCue } from './utils/interfaceCues'
 import ApplicationExitGuard from './components/app/ApplicationExitGuard.vue'
 import { getPageExitOwners } from './composables/useApplicationExit'
+import ThemeCharacterScene from './components/ThemeCharacterScene.vue'
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
 import TabBar from './components/TabBar.vue'
 import AppIcon from './components/common/AppIcon.vue'
@@ -291,6 +293,7 @@ export default {
   components: {
     ApplicationExitGuard,
     GlobalAudioPlayer,
+    ThemeCharacterScene,
     TabBar,
     AppIcon,
     AppSidebar,

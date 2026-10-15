@@ -1,4 +1,9 @@
 {
+  "characterMotion": {
+    "title": "D theme 2.5D character scene (experimental)",
+    "description": "Enable the experimental layered character scene for theme D. Off by default; category card style remains separate.",
+    "unavailable": "Available only with theme D, glass and an enabled built-in theme background. Other modes pause the effect but keep your choice."
+  },
   "categoryCardStyle": {
     "title": "Category card style",
     "description": "Choose minimal icons or theme illustrations. Both keep the card layout. Independent of local glass; your choice is kept when switching themes.",

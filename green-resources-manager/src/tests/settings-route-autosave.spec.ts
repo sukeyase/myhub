@@ -9,7 +9,7 @@ const mounted: Array<{ unmount(): void }> = []
 afterEach(() => { mounted.splice(0).forEach(w => w.unmount()); vi.restoreAllMocks() })
 
 describe('Settings direct sidebar route save boundary', () => {
-  it.each(['surfaceMaterial', 'categoryCardStyle', 'themeId'])('awaits existing exit owner before navigation and reload of %s', async key => {
+  it.each(['surfaceMaterial', 'categoryCardStyle', 'themeId', 'characterMotionEnabled'])('awaits existing exit owner before navigation and reload of %s', async key => {
     let saved = { appearance: normalizeAppearance({ themeId: 'b', surfaceMaterial: 'frosted', categoryCardStyle: 'minimal' }) }
     let release!: () => void
     const write = new Promise<void>(resolve => { release = resolve })
@@ -37,7 +37,7 @@ describe('Settings direct sidebar route save boundary', () => {
     await router.push('/settings')
     const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [router] } }); mounted.push(wrapper)
     await router.isReady(); await nextTick()
-    const value = key === 'surfaceMaterial' ? 'ordinary' : key === 'categoryCardStyle' ? 'illustrated' : 'a'
+    const value = key === 'characterMotionEnabled' ? true : key === 'surfaceMaterial' ? 'ordinary' : key === 'categoryCardStyle' ? 'illustrated' : 'a'
     view.draft.appearance[key] = value
     const leaving = router.push('/category-center')
     await flushPromises()
