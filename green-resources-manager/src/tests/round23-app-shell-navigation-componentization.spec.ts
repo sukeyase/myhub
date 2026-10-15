@@ -26,7 +26,7 @@
  * 测试仅使用 mock electronAPI / 内存路由 / 内存，零访问真实 SaveData。
  * 新增代码无 any 断言 / unknown 链断言 / 编译抑制注释 / 宽泛索引签名逃逸。
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, type ComponentMountingOptions, type VueWrapper, type DOMWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createRouter, createMemoryHistory, type RouteLocationRaw, type RouteRecordRaw, type Router } from 'vue-router'
@@ -1211,6 +1211,37 @@ async function closeOwnedAppMounts(): Promise<void> {
   const failures = [...ownedAppCleanupFailures.splice(0), ...unexpectedFailures]
   if (failures.length > 0) throw new OwnedAppCleanupError('closeOwnedAppMounts', failures)
 }
+
+// Transform the cold SFC graph during setup, not the first interaction's 5s budget.
+// No App is mounted here; mountApp still resets modules and owns fresh IPC,
+// Pinia, router, manager state, and cleanup for every integration test.
+beforeAll(async () => {
+  const originalElectronApiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+  const originalCategoryEvents = latestCategoryEvents
+  const originalTabStateEvents = latestTabStateEvents
+  const originalLanguageStorage = window.localStorage.getItem('app-language')
+  const originalDocumentLanguage = document.documentElement.getAttribute('lang')
+  try {
+    installElectronApi({})
+    const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+    await PageConfigLoader.getInstance().ready()
+    await import('../App.vue')
+    await import('../components/resource-library/ResourceLibraryRoute.vue')
+  } finally {
+    if (originalElectronApiDescriptor) {
+      Object.defineProperty(window, 'electronAPI', originalElectronApiDescriptor)
+    } else {
+      Reflect.deleteProperty(window, 'electronAPI')
+    }
+    latestCategoryEvents = originalCategoryEvents
+    latestTabStateEvents = originalTabStateEvents
+    if (originalLanguageStorage === null) window.localStorage.removeItem('app-language')
+    else window.localStorage.setItem('app-language', originalLanguageStorage)
+    if (originalDocumentLanguage === null) document.documentElement.removeAttribute('lang')
+    else document.documentElement.setAttribute('lang', originalDocumentLanguage)
+    vi.resetModules()
+  }
+})
 
 async function mountApp(lastView = 'home', options: MountAppOptions = {}): Promise<AppMountFixture> {
   const host = document.createElement('div')

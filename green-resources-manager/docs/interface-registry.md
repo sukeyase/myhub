@@ -2,7 +2,22 @@
 
 > 依据当前工作树源码静态核对，日期：2026-10-14。本文登记已经存在的实现，不代表本次执行过测试、启动过 Electron、验证过 Windows 原生能力或调用过 HTTP 服务。源码、类型声明与运行结果有差异时，以 handler 校验和对应测试为准，并补充契约测试；不要复制出第二套实现。
 
-## 最新状态快照（2026-10-15 00:32 UTC：控件动效与焦点细化）
+## 最新状态快照（2026-10-15 01:30 UTC：推荐惩罚字典修正与有界排序候选）
+
+- 已发布基线`a37746f2c3fb6f36bf956cecb3d0fde05638ed57`，树`1e0cfad5463daf3b71ed248c6b77a0b2652c49c3`；9条路径已核对，check-runs=0不等于CI通过。收据`../../../evidence/motion-polish-next/published.json`
+- 本轮冻结5条源码/测试路径（含新增导航测试准备修正），加3份状态文档共8条候选路径；清单`../../../evidence/recommendation-ranking-final/snapshot-manifest.json`。修正后的heap候选已于00:53复制至当前工作区；**生产候选语法检查/TypeScript/Vite通过，测试准备修正后的最终聚合已完成但非全绿、发布待核对**，不宣称已提交、主分支合并或正式发行
+- 确认的生产缺陷：合法IPC惩罚字典未含constructor自有项时，两个评分入口读取继承的Object.prototype.constructor，产生NaN。`recommendation-service.js`仅对context/home两处惩罚读取补自有属性检查；13项回归修前10失败/3通过，修后12文件292项普通/shuffle通过。IPC handler未改，既有危险键拒绝、有限数值校验及警告语义保持；证据`../../../evidence/recommendation-own-penalties-next/README.md`
+- 有界最终选择沿原recommendation-service owner调用内部`recommendation-top-k.js`最差优先heap，以稳定序号保留相等项顺序；完整群体评分、全局份额、availability顺序、locale比较、分组/目录折叠、SQL/探针及公开返回合同保持。修正基线上156组完整查询对比（含活动驱动home constructor兴趣）与2,000组随机群体、最终14文件302项普通/shuffle通过，独立复核无正确性阻断；证据`../../../evidence/recommendation-topk-experiment/corrected-baseline/RESULT.md`
+- 无效直接调用的自有NaN/字符串惩罚仍在IPC有效输入合同之外；不声称为任意畸形直接调用定义heap等价性。旧隔离报告中的promotion hold及301项为中间状态，以修正后活动home覆盖的302项报告为准；未增加公共服务API或放宽输入守卫
+- 性能证据有界：旧有限分数普通A/B中位5716.1/5420.9ms且范围重叠，三组诊断局部ranking差值中位降低32.9ms；修正后实际字节单对A总5440.3/rank237.4ms，B总5968.3/rank155.1ms，总耗时反增528ms、ranking减82.3ms。仅支持局部排序收益，不证明稳定总耗时改善、因果总回归或预算闭合；不追加诊断重跑。见`../../../evidence/recommendation-topk-experiment/corrected-baseline/TIMING-RESULT.md`
+- 最终service/helper的node --check、TypeScript及Vite均退出0；前端入口仍为`main-CbhfXipU.js` / `GenericResourceView-oQP8cP58.js`，2,779份新鲜运行时文件匹配且包含新后端。Linux D1178×814合成音频/图片推荐图库加载、点击刷新后重绘，Ctrl+Q退出0；证据`../../../evidence/recommendation-ranking-final/native-report.md`及两张截图。GUI不覆盖constructor缺陷或10万实体，相关证明来自专门测试；冻结源码的首次聚合终态见下一条
+- 首次本轮聚合729文件727通过/2失败，10,957测试10,929通过/2失败/26跳过，791.44秒，退出1，sourceStable=true。失败为PERF-02的3016.707174ms＞原3000ms，以及`round23-app-shell-navigation-componentization.spec.ts:1498`首个真实App.vue导航集成用例超过默认5000ms；证据`../../../evidence/recommendation-ranking-aggregate/verification-summary.json`及portable.log。冷导入/测试准备诊断及有界修正见下一条，不认定生产回归；此前PERF-02/PERF-03失败及中断记录保留，预算不变
+- 首个App导航5秒超时已作测试准备修正：仅`round23-app-shell-navigation-componentization.spec.ts`增加beforeAll冷依赖图预热，不预挂载、不增加超时，每次测试的resetModules、独立IPC/Pinia/router与清理归属保持。隔离原样诊断3346ms（import2648/prep502/mount-ready147ms）未重现聚合超时，不证明全部因果；修后46项普通/46项shuffle（seed23016）通过，首个App约170ms。证据`../../../evidence/app-shell-cold-setup-next/README.md`；主任务修后TypeScript退出0、新鲜2,779文件同步完成，最终聚合App-shell全部46项通过，完整终态见下一条。生产代码未变，沿用此前Vite/原生证据，不宣称新原生验收
+- 最终聚合729文件728通过/1失败，10,957测试10,929通过/2失败/26跳过，931.32秒，退出1，sourceStable=true；唯一失败文件`round4c-open-with-default-guard.spec.ts`第183/222行前两项均超过默认5000ms。推荐性能门禁仅本次通过，历史阈值波动仍开放，不宣称整体全绿、稳定性能或因果总提速。证据`../../../evidence/recommendation-ranking-aggregate-final/verification-summary.json`及portable.log；后续只读调查这两项超时，原因未定，当前5条源码/测试保持冻结、发布门禁未闭合
+- a377基线Linux tar及提取AppRun原生smoke/物理配置数据库检查通过；**直接AppImage现已实际尝试，因缺libfuse.so.2在app-ready前退出1**，未安装软件或改宿主设置，不再称仅未测试。报告`../../../package-motion-linux-20261015/evidence/report.md`；这些包不含本轮评分/排序改动，提取启动通过不等于FUSE或完整业务通过
+- Windows真实原生、听觉质量及完整状态矩阵仍未验；DBus/Ctrl+F12/cwd可选mods警告、旧SIGSEGV未定因保持。恢复执行/自动更新禁用、技能上传暂停；本次只维护3份文档，未改源码、运行测试/构建或上传。下方00:32及更早段落为历史，当前状态以本节为准
+
+## 历史状态快照（2026-10-15 00:32 UTC：控件动效与焦点细化）
 
 - 已发布基线`8bf149ab6685fec649ef025bae8875e9083a1561`，树`8fff90219e28807bde18580157801b8cae56a029`；正常fast-forward及11条路径已核对，check-runs=0不表示CI通过。收据`../../../evidence/close-recent-final/published.json`
 - 本轮冻结6条路径（5组件CSS及1个13项合同测试），加3份状态文档共9条候选路径；清单`../../../evidence/motion-polish-next/snapshot-manifest.json`。**本候选聚合已完成但非全绿、发布待核对**，不宣称已提交、合并主分支或正式发行

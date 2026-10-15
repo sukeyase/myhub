@@ -23,6 +23,7 @@
  */
 
 const { canonicalResourceIdentity, identityToTableName } = require('../database/resource-identity')
+const { selectTopRanked } = require('./recommendation-top-k')
 const { RESOURCE_TABLES } = require('../database/resource-table-map')
 const { canonicalizeTag } = require('../utils/tag-normalization')
 const { resolveTagEntriesBatch, entityKeyOf } = require('../utils/tag-batch-resolver')
@@ -183,7 +184,7 @@ function computeTagSimContext(Tc, Ta, penalties) {
   for (const t of Ta) {
     if (Tc.has(t)) {
       rawInter++
-      const p = (penalties && penalties[t] !== undefined) ? penalties[t] : 0
+      const p = (penalties && Object.prototype.hasOwnProperty.call(penalties, t) && penalties[t] !== undefined) ? penalties[t] : 0
       adjustedInter += Math.max(0.01, 1 - p)
     }
   }
@@ -198,7 +199,7 @@ function computeTagSimHome(W, UTotal, Ta, penalties) {
   for (const t of Ta) {
     const w = W.get(t) || 0
     if (w > 0) {
-      const p = (penalties && penalties[t] !== undefined) ? penalties[t] : 0
+      const p = (penalties && Object.prototype.hasOwnProperty.call(penalties, t) && penalties[t] !== undefined) ? penalties[t] : 0
       s += w * Math.max(0.01, 1 - p)
     }
   }
@@ -920,17 +921,16 @@ function createRecommendationService({ acquireDb: acquireDbOpt, availabilityReso
 
     // ---- 步骤 11：pageId 内容类型多样性惩罚 ----
     const finalRankStartedAt = stageRuntime ? stageRuntime.start() : null
-    const finalSet = [...candidates.values()]
-    const size = Math.max(finalSet.length, 1)
+    const size = Math.max(candidates.size, 1)
     const pageCounts = new Map()
-    for (const c of finalSet) pageCounts.set(c.pageId, (pageCounts.get(c.pageId) || 0) + 1)
-    for (const c of finalSet) {
+    for (const c of candidates.values()) pageCounts.set(c.pageId, (pageCounts.get(c.pageId) || 0) + 1)
+    for (const c of candidates.values()) {
       const share = (pageCounts.get(c.pageId) || 0) / size
       c.finalScore = clamp01(c.baseScore - TYPE_DIV_PENALTY_RATE * share)
     }
 
     // ---- 步骤 12：确定性排序 ----
-    finalSet.sort((a, b) => {
+    const ranked = selectTopRanked(candidates.values(), limit, (a, b) => {
       const ra = AVAILABILITY_RANK[a.availability] !== undefined ? AVAILABILITY_RANK[a.availability] : 2
       const rb = AVAILABILITY_RANK[b.availability] !== undefined ? AVAILABILITY_RANK[b.availability] : 2
       if (ra !== rb) return ra - rb
@@ -939,7 +939,7 @@ function createRecommendationService({ acquireDb: acquireDbOpt, availabilityReso
     })
 
     // ---- 步骤 13：截断到 limit ----
-    const hits = finalSet.slice(0, limit).map(toPublicHit)
+    const hits = ranked.map(toPublicHit)
     if (stageRuntime) stageRuntime.record('query.finalRank', stageRuntime.elapsed(finalRankStartedAt), 1)
 
     return { ok: true, data: { hits, total: hits.length, warnings } }
