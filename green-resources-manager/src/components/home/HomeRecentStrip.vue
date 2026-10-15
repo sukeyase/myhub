@@ -36,10 +36,11 @@
         <span class="home-recent-strip__cover">
           <img
             v-if="coverOf(entry)"
+            :key="entry.cover"
             :src="coverOf(entry)"
             alt=""
             class="home-recent-strip__cover-img"
-            @error="markCoverBroken(entry)"
+            @error="markCoverBroken(entry, $event)"
           />
           <AppIcon
             v-else
@@ -60,7 +61,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { localCoverUrl } from '../../utils/localCoverUrl'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import { formatHomeRecentRelativeTime } from '../../composables/useHomeRecentEntries'
@@ -77,17 +79,33 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-/** 封面加载失败项：切换为受信类型占位图标（不伪造图片）。 */
-const brokenCovers = ref<Set<string>>(new Set())
+/** Failures belong to a source, not permanently to the resource identity. */
+const brokenCovers = ref<Map<string, string>>(new Map())
+
+watch(
+  () => props.entries.map(entry => [entry.key, entry.cover]),
+  () => {
+    const currentSources = new Map(props.entries.map(entry => [entry.key, entry.cover]))
+    brokenCovers.value = new Map([...brokenCovers.value].filter(
+      ([key, source]) => currentSources.get(key) === source,
+    ))
+  },
+  { flush: 'sync' },
+)
 
 function coverOf(entry: HomeRecentEntry): string {
-  if (brokenCovers.value.has(entry.key)) return ''
-  return entry.cover || ''
+  if (brokenCovers.value.get(entry.key) === entry.cover) return ''
+  return localCoverUrl(entry.cover)
 }
 
-function markCoverBroken(entry: HomeRecentEntry): void {
-  if (brokenCovers.value.has(entry.key)) return
-  brokenCovers.value = new Set(brokenCovers.value).add(entry.key)
+function markCoverBroken(entry: HomeRecentEntry, event: Event): void {
+  const current = props.entries.find(item => item.key === entry.key)
+  const image = event.currentTarget
+  // A detached old image can report failure after its source was replaced.
+  // Compare the actual rendered attribute, also handling in-place entry updates.
+  if (!current || !(image instanceof HTMLImageElement)) return
+  if (image.getAttribute('src') !== localCoverUrl(current.cover)) return
+  brokenCovers.value = new Map(brokenCovers.value).set(current.key, current.cover)
 }
 
 function typeLabel(entry: HomeRecentEntry): string {

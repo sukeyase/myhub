@@ -6548,6 +6548,35 @@ export default defineComponent({
   margin: 0;
 }
 
+// Match the shell's themed overlay close control without adding a close owner.
+.grv-right-context-close {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 max(2.75rem, 44px);
+  width: max(2.75rem, 44px);
+  height: max(2.75rem, 44px);
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+  // State changes are immediate, including when reduced motion is requested.
+  transition: none;
+}
+
+.grv-right-context-close:hover {
+  border-color: var(--border-color-strong);
+  background: var(--bg-input-hover);
+  color: var(--text-primary);
+}
+
+.grv-right-context-close:focus-visible {
+  outline: 0.1875rem solid var(--color-primary);
+  outline-offset: 0.125rem;
+}
+
 // Round 5B-Fix 2：右侧面板空态（未选择资源时打开右侧面板的占位）
 .grv-right-panel-empty {
   padding: var(--spacing-xl);

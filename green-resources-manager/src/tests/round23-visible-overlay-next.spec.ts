@@ -42,7 +42,7 @@
  * 不 DOM click 生产逻辑、不强制 style；冻结 wrapper/runner 未执行、未修改。
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
@@ -354,6 +354,19 @@ const RIGHT_OVERLAY_CLOSE = '.adaptive-workspace-shell__panel--right .adaptive-w
 const RIGHT_TOGGLE = '.adaptive-workspace-shell__toggle--right'
 const GRV_RIGHT_CLOSE = '[data-testid="grv-right-close"]'
 
+beforeAll(async () => {
+  // Prepare the cold SFC graph outside the first interaction's 5s deadline.
+  // mountGrvAt still resets modules and creates fresh IPC and UI state per test.
+  vi.stubGlobal('electronAPI', buildGrvApi({}, []))
+  try {
+    const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+    await PageConfigLoader.getInstance().ready()
+    await import('../components/GenericResourceView.vue')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 beforeEach(() => {
   wrappers = []
   document.body.innerHTML = ''
@@ -531,6 +544,28 @@ describe('1440 docked 右 toggle（真实 GRV + 真实 AdaptiveWorkspaceShell）
     expect(reselected.showDetailDialog).toBe(true)
     expect(idOf(reselected.selectedItem)).toBe('g2')
     expect(w.find('.resource-context-panel').exists()).toBe(true)
+    expectLeftPreserved(w)
+  })
+
+  it('docked close retains a single focusable native button and keyboard-generated click semantics', async () => {
+    const { w } = await mountGrvAt(1440, { pageData: [gameRow('g1', 'G1')] })
+    await clickCard(w, 0)
+    expect(w.findAll(GRV_RIGHT_CLOSE)).toHaveLength(1)
+    expect(w.find(RIGHT_OVERLAY_CLOSE).exists()).toBe(false)
+    const close = w.get<HTMLButtonElement>(GRV_RIGHT_CLOSE)
+    expect(close.element.tagName).toBe('BUTTON')
+    expect(close.attributes('type')).toBe('button')
+    expect(close.attributes('aria-label')).toBeTruthy()
+    expect(close.attributes('title')).toBe(close.attributes('aria-label'))
+    expect(close.element.disabled).toBe(false)
+    expect(close.element.tabIndex).toBe(0)
+    close.element.focus()
+    expect(document.activeElement).toBe(close.element)
+    // Native Enter/Space dispatch a detail=0 click. Happy DOM cannot reproduce
+    // browser key default actions; verify their resulting event is not filtered.
+    await close.trigger('click', { detail: 0 })
+    await flushPromises()
+    expectRightClosedWithDetailClosed(w)
     expectLeftPreserved(w)
   })
 

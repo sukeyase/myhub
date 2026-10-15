@@ -6,7 +6,23 @@
 
 历史发布沿革（不代表当前基线）：上一阶段源码已于09:05 UTC推送并核对远端为 `31931fbd42253538df2f556cbda4bce8e551c7cb`。后续详情阶段基线为 `9b6bc4f`；后续缩放阶段已发布为 `f40413f49a1b9f320b02fcbe602518e4f326a2d1`；验收合同24路径批次已发布并核对为 `601c17212d4a3d96b6437dcb6603fda4e2e6d173`，该头check-runs为0（不等于CI通过）；当时卷查找性能阶段已发布62ca9bc3083fca4de9c775169fda3e0737e6910b并远端核对、check-runs为0；tuple物化为后续迭代，不将旧提交视为本轮最终版本。
 
-## 最新状态快照（2026-10-14 23:19 UTC：推荐图库与Linux本地可用性）
+## 最新状态快照（2026-10-15 00:04 UTC：详情关闭与最近浏览封面）
+
+- 最近已发布开发基线为`76429fb38ffd118d25a3b1a010622c8bb50227c3`，树`bb72ba1f077c94aea90fae83a19467a3e83710d5`。本轮冻结清单`../../../evidence/close-recent-final/snapshot-manifest.json`为8条源码/测试路径，加本次3份既有状态文档共11条待发布路径；**本候选聚合已完成但非全绿，发布仍待核对，不宣称已提交、主分支合并或正式发行**
+- **本轮普通portable聚合已完成，仍非全绿**：726文件（725通过/1失败），10,922测试（10,895通过/1失败/26跳过），781.26秒，退出1；运行前后源码清单一致，sourceStable=true。唯一失败为`recommendation-performance.spec.ts`的PERF-02：3008.9051280000003ms超过未调整的3000ms预算。PERF-03本次通过，但生产性能实现未改变，不构成稳定性能或因果提速结论。证据`../../../evidence/close-recent-aggregate/verification-summary.json`。上一已完成聚合723文件（722通过/1失败）、10,893测试（10,865通过/2失败/26跳过）、退出1仍作为历史保留：PERF-02为3127.403383ms＞3000ms，PERF-03为6135.779589999999ms＞6000ms；见`../../../evidence/recommendation-linux-aggregate-final/verification-summary.json`。预算未放宽，不以本次单项通过抹去历史失败
+- `GenericResourceView.vue`只修正既有context close的scoped CSS：复用语义令牌、圆角、`max(2.75rem, 44px)`目标、hover及可见焦点，无立即状态过渡动画；不改template、本地化名称、共享图标、事件/payload或overlay/dock与焦点owner。A/B/D/dark计算样式及既有可见overlay合同普通/shuffle各2文件18项通过（seed20261015），未改默认超时；冷SFC准备移至beforeAll，每次mount仍resetModules并创建独立IPC/Pinia/router。15秒诊断运行不作为验收，初始冷态/解析失败日志保留。收据`../../../evidence/grv-context-close-next/receipt.md`
+- `HomeRecentStrip.vue`在展示边界统一编码封面源；原推荐工具实现提取至`localCoverUrl.ts`，`recommendationCoverUrl.ts`保留同函数兼容导出。原始路径编码#/%/空格等文件名字符，已有http/https/data/file URL保持原字节；既有协议/UNC/畸形Unicode拒绝边界不变。失败态按资源身份及源关联，换源/移除后清理，忽略旧DOM延迟error；不修改metadata优先级、SingleImage schema、Favorites、布局或IPC/安全守卫，不授予文件访问权限
+- 最近浏览相关普通/shuffle各4文件139项通过（seed20261015）；末次只读fixture类型修正后新16项普通/shuffle再次通过。覆盖特殊文件名、逻辑盘符/UNC、既有URL、失败后换源恢复、移除/旧事件与选择事件；Windows字符串用例不是Windows真实加载证据。收据`../../../evidence/home-recent-cover-next/REPORT.md`；这些批次重叠，不相加为全量成绩
+- deferred display tags生产优化**已拒绝并逐字恢复76429fb基线**。六次普通ABBAAB中位5767.6→5213.2ms的9.6%差异未在最终诊断复现（基线5123.0ms、候选6341.9ms并触发原6000ms失败）；未改阶段也有较大波动，不证明候选因果回归或稳定提速。原内存门禁152.2/152.1MB均通过，但采样在availability入口、早于display tags分配，不能证明该优化节省内存。仅保留独立8项行为合同，恢复基线后普通/shuffle各8项通过（seed76429），本轮聚合中通过，发布仍待核对。证据`../../../evidence/recommendation-deferred-display-tags-experiment/RESULT.md`；无新增性能重试或预算放宽
+- 最终TypeScript与新鲜Vite构建均退出0，运行入口`main-ATLanFsG.js` / `GenericResourceView-C0CjrgTG.js`；2,775份新鲜运行时文件匹配、退役payload缺席。证据`../../../evidence/close-recent-final/`内tsc/build日志、退出码及runtime-parity.json；此运行时不是新安装包
+- 本轮Linux A主题1178×814真实原生：最近浏览QA1特殊字符封面可见（01），详情关闭控件有主题化44px外观（02）；实际桌面Sky键盘从收藏Shift+Tab可见聚焦关闭（03），Space关闭（04），重开/重选后Return关闭（05）。关闭清除详情选中，再开显示选择资源提示；截图不推断重复事件次数。初次app-bound键盘未见焦点移动，验收采用后续实际Sky结果。正常Ctrl+Q关闭，`native.exit=0`。全部使用可丢弃合成QA副本，不改用户内容，最终收藏态未作断言；证据`../../../evidence/close-recent-final/native-report.md`及01–05图片
+- 本轮没有新B/D/dark原生截图；四主题计算样式不等于原生矩阵完成。Windows真实原生NOT RUN，读屏/完整缩放/长文案/主题对比度矩阵未认证。旧SIGSEGV原因仍未定位，后续exit0不是根因修复证明；恢复执行、私有自动更新/公开feed继续禁用，技能上传暂停，A/B/D资产、具名引擎标记及用户静音语义保持
+- **76429fb产品代码的Linux tar.gz和AppImage已构建，tar及提取AppRun原生smoke均退出0**：新ASAR加载、preload=true，隔离根均有11份配置和430,080字节数据库；ASAR一致、退役payload及第一方测试文件缺席，Electron ABI121/SQLite检查通过。DBus、Ctrl+F12注册及cwd依赖的可选mods发现警告保留；未证明重启持久化或完整业务。包报告`../../../package-recommendation-linux-20261015/evidence/report.md`；**这些包不含本轮关闭/最近浏览8路径修正，不能继承为本候选包验收**。AppImage FUSE挂载及Windows未验
+- 上述旧包交互QA已验收藏徽标/Home Favorites、英文“My review”、窄详情动作换行与居中清反馈确认，正常退出0；同时发现未样式化关闭及Recent封面fallback，分别由本轮有界修正跟进。包交互报告`../../../package-recommendation-linux-20261015/evidence/interactive-report.md`中的当时“pending”是历史状态；本轮新运行时证据不倒写旧包。确认精确事件次数仅由自动测试证明；全页本地化、跨重启收藏持久化未验
+
+本次维护只编辑3份既有状态文档，未运行测试/构建、操作GUI、上传或提交。聚合终态已核对且非全绿，新候选发布仍待主任务核对；下方23:19及更早段落均为历史收据，其中“最新/当前/待发布/未打包”只指当时版本，当前状态以本节为准。
+
+## 历史状态快照（2026-10-14 23:19 UTC：推荐图库与Linux本地可用性）
 
 - 最近已发布开发基线为`65c4c9b5f9f25b30302c862e7810a97142c3136e`，树前缀`a0726ec5`。本轮冻结候选为28条归属源码/测试/说明路径（原实现25条，加Teleport集成测试2条、TTL同步测试1条），加本次3份既有状态文档共31条待发布路径。**尚未宣称本候选提交生效、主分支合并或正式发行**；不可变blob上传不等于分支已更新
 - **第二次普通、无诊断插桩portable聚合已结束，仍非全绿**：723文件（722通过/1失败），10,893测试（10,865通过/2失败/26跳过），801.61秒，退出1；运行前后源码清单完全一致。唯一失败文件为`recommendation-performance.spec.ts`：PERF-02实际3127.403383ms超过原3000ms，PERF-03实际6135.779589999999ms超过原6000ms。前三条Teleport假设与TTL同步失败均已在本次聚合通过。证据`../../../evidence/recommendation-linux-aggregate-final/verification-summary.json`及同目录运行日志/前后清单；预算未放宽，不宣称全绿或性能已修复
