@@ -54,7 +54,7 @@ const BATCH_IMPORT_R8_ENTRY_SOURCE_FILES = Object.freeze([
 ])
 const BATCH_IMPORT_R8_SOURCE_ANCHORS = Object.freeze([
   Object.freeze({ file: 'electron/ipc/dialog-handlers.js', sha256: '4BE316B6B52D1F67536CF4E9107274CE87257112F47669A891463A52E2EEC4F2' }),
-  Object.freeze({ file: 'src/components/BatchImportDialog.vue', sha256: '733ABC96B68FA7D0C6F84C693571E2ACB1D01A7823C1D039DEEAF702C88E8A21' }),
+  Object.freeze({ file: 'src/components/BatchImportDialog.vue', sha256: '618AAB572B14558A3E9CF280345DE49D94DCC30F1E7EF3FC18E3F1DD2297D6F0' }),
   Object.freeze({ file: 'scripts/electron-dev.cjs', sha256: '9765FDD7DAEACB0CA47E30CDDBE12E0B3E7701EC39F2AAB7C89253C83300C71B' }),
 ])
 const BATCH_IMPORT_R8_RUNNER_ANCHOR_LINES = [

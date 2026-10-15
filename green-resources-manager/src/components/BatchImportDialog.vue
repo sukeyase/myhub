@@ -76,17 +76,19 @@
           />
 
           <!-- 冲突解释 + 普通候选列表 -->
-          <BatchImportConflictList
-            :candidates="listCandidates"
-            :selected-set="selectedSet"
-            :search-text="searchText"
-            :group-by-folder="groupByFolder"
-            :warnings="listWarnings"
-            @toggle="toggleCandidate"
-            @toggle-all="toggleSelectAll"
-            @update:search-text="searchText = $event"
-            @update:group-by-folder="groupByFolder = $event"
-          />
+          <div class="batch-import__candidate-list" style="display: contents" @keydown="handleCandidateKeydown">
+            <BatchImportConflictList
+              :candidates="listCandidates"
+              :selected-set="selectedSet"
+              :search-text="searchText"
+              :group-by-folder="groupByFolder"
+              :warnings="listWarnings"
+              @toggle="toggleCandidate"
+              @toggle-all="toggleSelectAll"
+              @update:search-text="searchText = $event"
+              @update:group-by-folder="groupByFolder = $event"
+            />
+          </div>
         </template>
 
         <!-- 元数据与公共标签编辑（第4步）：只读展示选中候选 + 可保存的公共标签 -->
@@ -484,7 +486,15 @@ function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     handleCancel()
   }
-  if ((event.ctrlKey || event.metaKey) && event.key === 'a') {
+}
+
+/** Select candidates only from their own list; editing shortcuts retain browser behavior. */
+function handleCandidateKeydown(event: KeyboardEvent) {
+  if (!internalVisible.value || !showCandidatesView.value || blocking.value || event.defaultPrevented) return
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return
+  if (target.closest('input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"], [role="alertdialog"], dialog')) return
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
     event.preventDefault()
     selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
   }

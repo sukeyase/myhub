@@ -185,6 +185,7 @@ function canonicalClassFor(pid: string, rt: string): string {
  * 旧环境/测试而新 IPC 缺失时回退 selectFolder + scanImportCandidates，保持既有回归可用。
  */
 interface FolderScanOutcome {
+  cancelled?: boolean
   ok: boolean
   sourceToken: string
   rootPath: string
@@ -194,7 +195,7 @@ interface FolderScanOutcome {
 }
 
 function cancelledFolderScan(): FolderScanOutcome {
-  return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '' }
+  return { ok: false, cancelled: true, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '' }
 }
 
 async function releaseLateFolderSource(a: ElectronImportIpc, sourceToken: string): Promise<void> {
@@ -242,6 +243,7 @@ async function chooseAndScanFolder(
       }
       return { ok: false, sourceToken: sel.sourceToken, rootPath: sel.displayPath || '', candidates: [], warnings: [], scanError: '扫描失败，请检查文件夹后重试' }
     }
+    if (sel && 'code' in sel && sel.code === 'CANCELLED') return cancelledFolderScan()
     if (sel && 'code' in sel && sel.code === 'SOURCE_TOKEN_CAPACITY_EXCEEDED') {
       return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '当前打开的导入流程过多，请关闭其他导入流程后重试' }
     }
@@ -249,7 +251,8 @@ async function chooseAndScanFolder(
   }
   const fr = await a.selectFolder()
   if (!isOperationCurrent()) return cancelledFolderScan()
-  if (!fr.success || !fr.path) return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '' }
+  if (!fr.success && (!fr.error || fr.error === '未选择文件夹')) return cancelledFolderScan()
+  if (!fr.success || !fr.path) return { ok: false, sourceToken: '', rootPath: '', candidates: [], warnings: [], scanError: '扫描失败，请检查文件夹后重试' }
   const { strategy, extensions } = getScanStrategy(desc.resourceClass, resourceType)
   const sr = await a.scanImportCandidates({ rootDir: fr.path, strategy, extensions, recursive: true })
   if (!isOperationCurrent()) return cancelledFolderScan()
@@ -407,6 +410,7 @@ function create() {
     try {
       const sc = await chooseAndScanFolder(ipc, ctx.pageId, ctx.resourceType, desc, isOperationCurrent)
       if (!isOperationCurrent()) return false
+      if (sc.cancelled) { dispOp(op); return false }
       if (!sc.ok) {
         state.scanError = sc.scanError || '扫描失败，请检查文件夹后重试'
         state.sourceToken = sc.sourceToken; state.groupDraft = null
@@ -496,6 +500,7 @@ function create() {
     try {
       const sc = await chooseAndScanFolder(ipc, pid, rt, desc, isOperationCurrent)
       if (!isOperationCurrent()) return false
+      if (sc.cancelled) { dispOp(op); return false }
       if (!sc.ok) {
         state.scanError = sc.scanError || '扫描失败，请检查文件夹后重试'
         state.sourceToken = sc.sourceToken; state.groupDraft = null

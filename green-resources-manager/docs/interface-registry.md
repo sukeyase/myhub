@@ -4,7 +4,15 @@
 
 快速查阅：[模块状态](development-status.md) · [完整历史验证](interface-registry-history.md)。
 
-## 最新状态快照（2026-10-15 14:14 UTC：D实验性2.5D接入，全量通过、未发布）
+## 最新状态快照（2026-10-15 14:49 UTC：动态已发布，导入本地全量通过、待发布）
+
+- D动态runtime已发布并核对功能分支`e2556b16aa4346ad0d033da715aa6749d20545c4`，树`9d746f380e3a0a2f56123bdeecab8eb97b5dd73f`：25项payload匹配、2,214项保留，共2,239项。main未动，workflow/check/status均0；本地748文件通过不称远端CI通过。收据`../../../evidence/motion-scene-20261015/git-publication-receipt.json`
+- 新导入阶段未发布：修正文本字段Ctrl/Cmd+A误将已排除文件重新全选，66项聚焦通过。首次全量749文件746通过/3失败，11,089测试通过/50失败/26跳过，640.33秒；2,851份runtime稳定，50失败来自旧固定源码摘要期待
+- 摘要更新已审查，138通过/13既有Windows专用跳过，精确hash及防篡改守卫保留。GTK选择器空白阻止候选键盘原生验收；取消操作另暴露真实CANCELLED误报扫描错误，不能把空白选择器或该错误说成已原生修好
+- 取消修正源码现已冻结：资源/全局入口仅在归属核对后按显式cancelled结果走既有清理；trusted CANCELLED及旧取消干净关闭、只清理一次，不扫描/保存/建组草稿，可重开，真实选择/扫描/容量错误保留。非重复10文件聚焦244通过/13既有Windows专用跳过（含14新增测试）；TypeScript/Vite退出0；最终全量749/749文件，11,179测试11,153通过/26跳过/0失败，600.54秒、退出0，2,851份runtime及harness摘要不变
+- 上述导入本地修改不属于e2556b16；本地全量通过；14:40原生GTK Cancel干净回资源页且无错误、重开导入恢复chooser第1步，截图`../../../evidence/import-shortcut-20261015/native-folder-cancel-fixed.jpg`（先前错误图native-folder-cancel-error.jpg保留）。目录列表空白仍阻止候选Ctrl/Cmd+A原生链，键盘仅有聚焦DOM测试；不是通用GTK修复。D动态的9.23秒原生录屏、1180/800配准和静态回退仍只覆盖下方既有样本，无Windows/Cubism声明
+
+## 前次本地快照（2026-10-15 14:14 UTC：D实验性2.5D接入，全量通过、未发布）
 
 - 新增默认关闭的`characterMotionEnabled`布尔设置，仅D+frosted+已启用theme背景可激活；A/B仍静态，ordinary、用户壁纸、None均不激活。启用时原子替换静态人物场景，关闭恢复静态，避免重复人物；不是Cubism、无眨眼或真实3D
 - 主题库存现563项，新增两张RGBA与原型来源逐字节一致。设备本地时间驱动晨/昼/昏/夜；状态转换、reduced-motion及生命周期有单元覆盖，不声称原生逐时段全部验收
@@ -68,6 +76,8 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | 人物内容避让 | `surface-material.scss`及现有资源集合/分类/Home容器 | 仅条件匹配的内层安全区，不新建数据源/路由/固定导航；资源/分类及Home最终宽窄窗已有界原生验收 |
 | 分类外观与即时设置导航 | 现有分类外观设置、两种分类卡片及侧栏Settings保存事务guard | minimal/illustrated与surfaceMaterial独立；104px art strip；沿原保存事务保证导航，不另建设置队列。13项导航、32项caption测试；当前全量/新原生仍待结果 |
 | 角色动态原型 | `prototypes/character-motion` | 独立实验，含本机四时段/手动覆盖；不新增preload/IPC、生产渲染器或生产设置持久化合同；尚无Cubism模型 |
+
+导入取消边界（本地在验）：现有coordinator的resource/global路径先核对请求归属，再将cancelled交给已有dispose；不绕过扫描/保存/草稿owner，真实错误仍走错误通道。此修正没有新增IPC通用入口。
 
 ## 1. 开发前先查这里
 

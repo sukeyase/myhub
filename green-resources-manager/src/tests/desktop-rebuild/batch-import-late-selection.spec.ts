@@ -583,3 +583,54 @@ describe('coordinator cancels late folder selection and scan results by operatio
     expect(fixture.coordinator.state.phase).toBe('idle')
   })
 })
+
+describe('native folder cancellation cleanly ends the owned import operation', () => {
+  for (const entry of ['resource', 'global'] as const) {
+    for (const selection of ['trusted', 'legacy-empty', 'legacy-native'] as const) {
+      it(`${entry}: ${selection} cancellation cleans once, never scans or saves, and permits reopening`, async () => {
+        const fixture = createFixture()
+        const context = createContextFixture()
+        fixture.registerContext(context.context)
+        if (selection === 'trusted') fixture.setSourceSelect(async () => ({ success: false, code: 'CANCELLED', message: '未选择文件夹' }))
+        else {
+          fixture.installLegacyApi()
+          fixture.setLegacyFolderSelect(async () => selection === 'legacy-native' ? { success: false, error: '未选择文件夹' } : { success: false })
+        }
+        if (entry === 'global') await fixture.coordinator.openFromGlobal(GAME_TARGETS)
+        const result = entry === 'global' ? await startGlobalOperation(fixture, 'games') : await fixture.coordinator.openForResourcePage(context.context)
+        expect(result).toBe(false)
+        expect(fixture.coordinator.state).toMatchObject({ phase: 'idle', visible: false, loading: false, scanError: '', sourceToken: '' })
+        expect(fixture.calls.sourceScan).toEqual([])
+        expect(fixture.calls.legacyScan).toEqual([])
+        expect(fixture.calls.groupDraftScan).toEqual([])
+        expect(fixture.calls.groupDraftRevoke).toEqual([])
+        expect(context.saveCount()).toBe(0)
+        expect(context.cleanupCount()).toBe(1)
+        fixture.coordinator.close()
+        expect(context.cleanupCount()).toBe(1)
+        expect(await fixture.coordinator.openFromGlobal(GAME_TARGETS)).toBe(true)
+        expect(fixture.coordinator.state.phase).toBe('selecting-target')
+      })
+    }
+    for (const failure of ['capacity', 'selection', 'scan', 'legacy-error'] as const) {
+      it(`${entry}: preserves ${failure} as a retryable error`, async () => {
+        const fixture = createFixture()
+        const context = createContextFixture()
+        fixture.registerContext(context.context)
+        if (failure === 'legacy-error') {
+          fixture.installLegacyApi()
+          fixture.setLegacyFolderSelect(async () => ({ success: false, error: 'permission denied' }))
+        } else if (failure === 'scan') fixture.setSourceScan(async () => ({ success: false, code: 'SCAN_ERROR', message: 'failed' }))
+        else fixture.setSourceSelect(async () => ({ success: false, code: failure === 'capacity' ? 'SOURCE_TOKEN_CAPACITY_EXCEEDED' : 'SELECT_ERROR', message: 'failed' }))
+        if (entry === 'global') await fixture.coordinator.openFromGlobal(GAME_TARGETS)
+        const result = entry === 'global' ? await startGlobalOperation(fixture, 'games') : await fixture.coordinator.openForResourcePage(context.context)
+        expect(result).toBe(false)
+        expect(fixture.coordinator.state.phase).toBe('selecting-candidates')
+        expect(fixture.coordinator.state.visible).toBe(true)
+        expect(fixture.coordinator.state.scanError).toContain(failure === 'capacity' ? '过多' : '扫描失败')
+        expect(context.cleanupCount()).toBe(0)
+        expect(context.saveCount()).toBe(0)
+      })
+    }
+  }
+})
