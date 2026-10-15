@@ -44,7 +44,7 @@
     "decorations": 8,
     "previews": 0,
     "svgTotal": 137,
-    "rasterBackgrounds": 4
+    "rasterBackgrounds": 6
   },
   "source": {
     "core": "green-resources-manager/src/assets/icons/icon-data.json",
@@ -232,6 +232,18 @@
           "y": "24%–69%"
         },
         "fit": "cover"
+      },
+      {
+        "file": "raster/widescreen-character-day-v5.png",
+        "pixels": "1672x941",
+        "recommendedMinimum": "1600x900",
+        "fit": "cover"
+      },
+      {
+        "file": "raster/widescreen-character-night-v5.png",
+        "pixels": "1672x941",
+        "recommendedMinimum": "1600x900",
+        "fit": "cover"
       }
     ]
   },
@@ -251,5 +263,23 @@
     },
     "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
     "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
-  }
+  },
+  "activeBackgrounds": {
+    "revision": 5,
+    "light": "raster/widescreen-character-day-v5.png",
+    "dark": "raster/widescreen-character-night-v5.png",
+    "characterIntegrated": true,
+    "characterName": "绯雪",
+    "separateCharacterPanel": false,
+    "referenceProvenance": {
+      "repository": "sukeyase/resourcemanage",
+      "commit": "50d4109688d3442aa4791fc2b1d7047f2b4b8fca",
+      "directory": "deepseek-tasks/assets/phase21-theme-packs/v4",
+      "status": "Identity reference from audited candidate pack; not previously runtime-approved"
+    }
+  },
+  "categoryArtwork": [
+    "category-art/game-v4.png",
+    "category-art/books-v4.png"
+  ]
 }

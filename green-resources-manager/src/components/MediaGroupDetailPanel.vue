@@ -348,3 +348,26 @@ export default defineComponent({
   color: var(--color-danger, #b91c1c);
 }
 </style>
+
+<style>
+/* Group details use the same sheet, without separate solid header/footer slabs. */
+:root[data-surface-material="frosted"] .mgdp-content {
+  background: var(--surface-popover-background);
+  background-image: var(--surface-sheet-highlight);
+  color: var(--text-primary);
+  border-inline-start: 1px solid var(--surface-border-color);
+  backdrop-filter: var(--surface-sheet-filter);
+  -webkit-backdrop-filter: var(--surface-sheet-filter);
+  box-shadow: var(--surface-sheet-shadow);
+}
+:root[data-surface-material="frosted"] .mgdp-content :is(.mgdp-header, .mgdp-footer) {
+  background: var(--surface-popover-background);
+  border-color: var(--surface-border-color);
+}
+:root[data-surface-material="frosted"] :is(.mgdp-member, .mgdp-context__member) {
+  background: transparent;
+}
+:root[data-surface-material="frosted"] .mgdp-context__member:hover:not(:disabled) {
+  background: var(--surface-card-background);
+}
+</style>

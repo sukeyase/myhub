@@ -253,7 +253,7 @@ describe('分类入口表现批次', () => {
     }
   })
 
-  it('真实 category inline 保持 system 32 与 row 24 尺寸，非分类资源失败走原 fallback', async () => {
+  it('分类卡片使用独立28/24简约图标，树保留共享图标，自定义符号保持语义', async () => {
     const mounted: Array<{ unmount: () => void }> = []
     try {
       const system = mount(CategoryCard, {
@@ -268,26 +268,25 @@ describe('分类入口表现批次', () => {
         props: treeProps(category({ id: 'custom-1234567891-beef1234' })),
       })
       mounted.push(tree)
-      for (const [wrapper, size] of [[system, 32], [custom, 24], [tree, 24]] as const) {
-        const icon = wrapper.get('.adaptive-theme-icon')
-        expect(icon.attributes('data-logical-size')).toBe(String(size))
-        expect(icon.find('img').exists()).toBe(false)
-        expect(icon.get('svg').attributes('width')).toBe(String(size))
-        expect(icon.get('svg').attributes('data-category-variant')).toBe('standard')
-        expect(icon.get('svg').attributes('aria-hidden')).toBe('true')
-        expect(icon.findComponent(AppIcon).props('size')).toBe(size)
-        expect(icon.findComponent(AppIcon).props('decorative')).toBe(true)
+      for (const [wrapper, size] of [[system, 28], [custom, 24]] as const) {
+        const icon = wrapper.get('svg.category-glyph')
+        expect(icon.attributes('width')).toBe(String(size))
+        expect(icon.attributes('stroke')).toBe('currentColor')
+        expect(icon.attributes('aria-hidden')).toBe('true')
+        expect(wrapper.find('img').exists()).toBe(false)
       }
-      // A custom non-category icon still uses an external URL and real load-error fallback.
+      // The unchanged tree retains the shared themed geometry owner.
+      const treeIcon = tree.get('.adaptive-theme-icon')
+      expect(treeIcon.attributes('data-logical-size')).toBe('24')
+      expect(treeIcon.get('svg').attributes('data-category-variant')).toBe('standard')
+      expect(treeIcon.findComponent(AppIcon).props('decorative')).toBe(true)
       await custom.setProps({ category: category({ icon: 'folder' }) })
-      const rowIcon = custom.get('.adaptive-theme-icon')
-      expect(rowIcon.get('img').attributes('alt')).toBe('')
-      expect(rowIcon.get('img').attributes('aria-hidden')).toBe('true')
-      await rowIcon.get('img').trigger('error')
-      expect(rowIcon.find('img').exists()).toBe(false)
-      expect(rowIcon.findComponent(AppIcon).props('size')).toBe(24)
-      expect(rowIcon.findComponent(AppIcon).props('decorative')).toBe(true)
-      expect(rowIcon.get('svg').attributes('data-icon-key')).toBe('folder')
+      expect(custom.get('svg.category-glyph').attributes('data-icon-key')).toBe('folder')
+      await custom.setProps({ category: category({ icon: 'star-outline' }) })
+      expect(custom.find('img').exists()).toBe(false)
+      expect(custom.get('svg.app-icon').attributes('data-icon-key')).toBe('star-outline')
+      expect(custom.get('svg.app-icon').attributes('aria-hidden')).toBe('true')
+
     } finally {
       for (const wrapper of mounted.reverse()) wrapper.unmount()
     }

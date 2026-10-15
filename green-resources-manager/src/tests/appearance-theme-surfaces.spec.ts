@@ -31,10 +31,11 @@ function changeSystem(dark: boolean) {
   for (const listener of listeners) listener({ matches: dark } as MediaQueryListEvent)
 }
 
-function apply(themeId: string, source: BackgroundSource = 'theme', enabled = true) {
+function apply(themeId: string, source: BackgroundSource = 'theme', enabled = true, surfaceMaterial: 'ordinary' | 'frosted' = 'frosted') {
   return appearanceManager.applyAppearance({
     ...DEFAULT_APPEARANCE,
     themeId,
+    surfaceMaterial,
     background: { ...DEFAULT_BACKGROUND, source, enabled, path: source === 'user' ? '/pictures/custom.png' : '' },
   })
 }
@@ -45,13 +46,13 @@ describe('desktop theme artwork consumption', () => {
     const pack = themeId === 'auto' ? 'a' : themeId
     expect(root.getAttribute('data-theme')).toBe(pack)
     expect(root.getAttribute('data-background-source')).toBe('theme')
-    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'background' : 'light'}.png`)
+    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'integrated-day-v3' : 'character-day-v5'}.png`)
     changeSystem(true)
     expect(root.getAttribute('data-theme')).toBe(pack)
     expect(root.getAttribute('data-color-scheme')).toBe('dark')
-    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-dark.png`)
+    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'integrated-night-v3' : 'character-night-v5'}.png`)
     changeSystem(false)
-    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'background' : 'light'}.png`)
+    expect(root.style.getPropertyValue('--theme-background-image')).toContain(`/themes/${pack}/raster/widescreen-${pack === 'd' ? 'integrated-day-v3' : 'character-day-v5'}.png`)
     expect(listeners.size).toBe(1)
   })
 
@@ -118,5 +119,32 @@ describe('desktop theme artwork consumption', () => {
     expect(css).toContain(':not([data-background-source="theme"]) #app::after')
     expect(frame).toContain('background: var(--theme-frame-background, var(--bg-page))')
     expect(frame).toContain('background: var(--theme-frame-background, var(--bg-card))')
+  })
+})
+
+
+describe('material and character background pairing', () => {
+  it.each(['a', 'b', 'd'])('%s pairs artwork with material without changing source or manual wallpaper', pack => {
+    for (const source of ['theme', 'user', 'none'] as const) {
+      for (const enabled of [true, false]) {
+        for (const material of ['frosted', 'ordinary', 'frosted'] as const) {
+          expect(apply(pack, source, enabled, material)).toBe(true)
+          const expected = { ...DEFAULT_BACKGROUND, source, enabled, path: source === 'user' ? '/pictures/custom.png' : '' }
+          expect(appearanceManager.getAppearance()?.background).toEqual(expected)
+          expect(root.getAttribute('data-background-source')).toBe(enabled ? source : 'none')
+          expect(root.getAttribute('data-surface-material')).toBe(material)
+          for (const dark of [false, true, false]) {
+            changeSystem(dark)
+            const scene = root.style.getPropertyValue('--theme-background-image')
+            if (material === 'ordinary') expect(scene).toBe('')
+            else expect(scene).toContain(`/themes/${pack}/raster/widescreen-`)
+            expect(root.style.getPropertyValue('--theme-character-image')).toBe('')
+            expect(appearanceManager.getAppearance()?.background).toEqual(expected)
+            expect(root.getAttribute('data-background-source')).toBe(enabled ? source : 'none')
+          }
+        }
+      }
+    }
+    expect(listeners.size).toBe(1)
   })
 })

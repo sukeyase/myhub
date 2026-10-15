@@ -153,6 +153,7 @@ describe('A/B/D runtime theme assets', () => {
     }
     const acceptedAppearance = {
       themeId: 'a',
+      surfaceMaterial: 'frosted',
       accent: '',
       density: 'comfortable',
       fontScale: 1,
@@ -185,11 +186,11 @@ describe('A/B/D runtime theme assets', () => {
       window.addEventListener('background-image-changed', backgroundEventListener)
       backgroundEventCleanup = () => window.removeEventListener('background-image-changed', backgroundEventListener)
 
-      expect(appearanceManager.applyAppearance({ ...DEFAULT_APPEARANCE, themeId: 'd' })).toBe(true)
+      expect(appearanceManager.applyAppearance({ ...DEFAULT_APPEARANCE, themeId: 'd', surfaceMaterial: 'frosted' })).toBe(true)
       expect(root.style.getPropertyValue('--theme-background-image'))
-        .toContain('/themes/d/raster/widescreen-background.png')
+        .toContain('/themes/d/raster/widescreen-integrated-day-v3.png')
       expect(root.style.getPropertyValue('--theme-character-image'))
-        .toContain('/themes/d/raster/right-character-panel-v2.png')
+        .toBe('')
 
       const [dayModeListener] = [...activeSystemListeners]
       expect(dayModeListener).toBeTypeOf('function')
@@ -198,9 +199,9 @@ describe('A/B/D runtime theme assets', () => {
       else throw new Error('D appearance did not register its system color-scheme listener')
 
       expect(root.style.getPropertyValue('--theme-background-image'))
-        .toContain('/themes/d/raster/widescreen-dark.png')
+        .toContain('/themes/d/raster/widescreen-integrated-night-v3.png')
       expect(root.style.getPropertyValue('--theme-character-image'))
-        .toContain('/themes/d/raster/character-panel-night.png')
+        .toBe('')
 
       expect(appearanceManager.applyThemeOnly('a')).toBe(true)
       expect(root.style.getPropertyValue('--theme-character-image')).toBe('')
@@ -216,7 +217,7 @@ describe('A/B/D runtime theme assets', () => {
       expect(root.style.getPropertyValue('color-scheme')).toBe('light')
       expect(root.style.getPropertyValue('font-size')).toBe('16px')
       expect(root.style.getPropertyValue('--theme-background-image'))
-        .toContain('/themes/a/raster/widescreen-light.png')
+        .toContain('/themes/a/raster/widescreen-character-day-v5.png')
       expect(root.style.getPropertyValue('--theme-character-image')).toBe('')
       expect(root.style.getPropertyValue('--color-accent')).toBe('')
       expect(storage.getItem(THEME_STORAGE_KEY)).toBe('a')

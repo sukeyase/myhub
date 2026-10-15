@@ -74,17 +74,23 @@ export function resolveRuntimeThemeIcon(
   return { ...selection, iconKey, path, url: appUrl(path) }
 }
 
-export function resolveRuntimeThemeBackground(themeId: unknown, dark = false): string | null {
-  if (!isThemePackId(themeId)) return null
+export function resolveRuntimeThemeBackground(
+  themeId: unknown,
+  dark = false,
+  surfaceMaterial: 'ordinary' | 'frosted' = 'frosted',
+): string | null {
+  // Ordinary cards pair with a clean theme base, never a character scene.
+  // Asset-only callers can still resolve the pack artwork for saved selection.
+  if (!isThemePackId(themeId) || surfaceMaterial === 'ordinary') return null
   const file = themeId === 'd'
-    ? dark ? 'widescreen-dark.png' : 'widescreen-background.png'
-    : dark ? 'widescreen-dark.png' : 'widescreen-light.png'
+    ? dark ? 'widescreen-integrated-night-v3.png' : 'widescreen-integrated-day-v3.png'
+    : dark ? 'widescreen-character-night-v5.png' : 'widescreen-character-day-v5.png'
   return appUrl(`themes/${themeId}/raster/${file}`)
 }
 
-export function resolveRuntimeCharacterPanel(themeId: unknown, dark = false): string | null {
-  if (themeId !== 'd') return null
-  return appUrl(`themes/d/raster/${dark ? 'character-panel-night.png' : 'right-character-panel-v2.png'}`)
+/** Active scenes include their character; legacy portrait assets remain indexed. */
+export function resolveRuntimeCharacterPanel(_themeId: unknown, _dark = false): string | null {
+  return null
 }
 
 // ---------------------------------------------------------------------------

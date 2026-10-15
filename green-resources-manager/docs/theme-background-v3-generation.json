@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-10-15",
+  "mode": "built-in image_gen, reference-based edits; no API/CLI fallback",
+  "dimensions": {
+    "width": 1672,
+    "height": 941,
+    "format": "PNG",
+    "channels": "RGB",
+    "transparent": false
+  },
+  "validation": "All six outputs inspected with view_image and local file headers verified. Existing source assets preserved; no runtime/styles modified by generation worker.",
+  "limitations": "D is one static composited scene. It is not Live2D-ready. Future independently animated character requires character-free background and separated riggable character/model assets. No baked UI, cards, text or logos.",
+  "assets": [
+    {
+      "theme": "d",
+      "variant": "day",
+      "file": "public/themes/d/raster/widescreen-integrated-day-v3.png",
+      "prompt": "Use case: compositing. Single continuous 16:9 app wallpaper. Existing blue hydrangea lake scenery and short black-haired girl used as references. Preserve blue-white anime watercolor identity. Place character small at far right, grounded on lakeside walkway, same shared lighting/perspective; quiet left 75% and center; no portrait pane, sharp seam, baked UI, text or logo. Requested 35% figure height; actual accepted result ~53%, x78–86%, y37–91%."
+    },
+    {
+      "theme": "d",
+      "variant": "night",
+      "file": "public/themes/d/raster/widescreen-integrated-night-v3.png",
+      "prompt": "Use case: lighting-weather. Asset: night variant of continuous widescreen desktop wallpaper. Use the supplied day image as edit target. Preserve exactly the composition, same small character identity and full figure placement, same lake, walkway and hydrangeas, same 16:9 ratio. Change only lighting/time to a serene luminous blue night: deep desaturated navy sky and lake, soft hazy moonlight from upper right off-frame, muted slate and blue hydrangeas, distant mountains silhouetted softly, very sparse tiny stars near upper right only. Character shares cool moonlit lighting, white blouse becomes subdued silver-blue, not a bright pasted sticker, face still gently legible. Keep left and center low contrast and quiet with dark blue continuous gradients, no busy stars or bright highlights behind content. Keep all objects visible without crushing shadows. Preserve foot grounding, foreground overlap and no panel boundary. No text, logos, UI, cards, buttons, borders, pink or purple color shift."
+    },
+    {
+      "theme": "a",
+      "variant": "light",
+      "file": "public/themes/a/raster/widescreen-edge-light-v3.png",
+      "prompt": "Use case: style-transfer. Asset: wide 16:9 desktop wallpaper artwork, not a UI. Reference image is existing A cool blue minimal abstract theme. Recompose into an elegant spatial wallpaper with a huge uninterrupted pale icy blue central field (middle 75% width), very soft luminous gradients giving natural depth, a few large translucent icy glass sculptural planes or softly curved thin sheets only entering from extreme bottom-right and top-left corners. Light comes softly from upper right. Keep the clean powder blue, white and silver identity; refined translucent material with subtle refraction at edges, not flat white rectangles. Reduce diagonal geometric lines and visual clutter compared to reference. Background should feel airy and reveal material depth without looking like interface panels. Nearly all detail belongs in outer 10–15% edges; no center objects, sparkles or distracting circles. Continuous edge to edge artwork, no frame. No text, UI, cards, buttons, borders, logos, watermarks, people or pink."
+    },
+    {
+      "theme": "a",
+      "variant": "dark",
+      "file": "public/themes/a/raster/widescreen-edge-dark-v3.png",
+      "prompt": "Use case: lighting-weather. Asset: dark variant desktop wallpaper. Edit the supplied pale icy blue abstract glass artwork: preserve exactly its spacious composition, thin glass curves at top-left and bottom-right corners, huge quiet center and 16:9 aspect ratio. Change only color and lighting to a sophisticated midnight navy / slate blue appearance. Center should be deep muted navy with subtle luminous blue gradients, corners retain transparent glass depth with restrained silver-blue edge illumination. No pink or purple tint, neon, sparkles, new objects, text, logos, UI, cards, buttons, rectangular panels or border. Preserve smooth continuous gradients and low contrast to support readable light foreground UI text."
+    },
+    {
+      "theme": "b",
+      "variant": "light",
+      "file": "public/themes/b/raster/widescreen-edge-light-v3.png",
+      "prompt": "Use case: style-transfer. Asset: 16:9 desktop wallpaper, art only. Reference is existing B theme, a quiet warm personal library botanical watercolor. Redesign with more subtle depth and far less framing: continuous ivory linen-paper wash, extremely delicate paper grain, broad calm empty middle 80% for content. A few desaturated sage leaves and faint warm beige botanical watercolor silhouettes only at extreme upper-right and bottom-left corners, with a softly suggested small stack of books at far lower right mostly fading into the paper. Preserve warm ivory, sage, oat and softly weathered watercolor identity; organic asymmetrical composition, delicate pigment transitions instead of hard collage seams. No boxed central area or frame. No text, titles, logos, watermarks, UI, cards, buttons, people, pink, shiny glass or photoreal objects. Overall sophisticated and spacious, cream backdrop should retain enough low-contrast tonal depth to be visibly a wallpaper."
+    },
+    {
+      "theme": "b",
+      "variant": "dark",
+      "file": "public/themes/b/raster/widescreen-edge-dark-v3.png",
+      "prompt": "Use case: lighting-weather. Asset: dark desktop wallpaper variant. Edit the supplied B botanical paper artwork, preserving exactly the composition, botanical leaves at upper right and lower left, faint books at lower right, wide quiet center, watercolor/paper material and 16:9 aspect ratio. Change color and illumination only to an evening personal library mood: deep muted olive-charcoal and warm graphite paper backdrop, low contrast dusty sage leaves, very restrained antique oat and muted warm gray book tones. Keep center darkest and gently nuanced, appropriate behind ivory UI text. Delicate watercolor pigment remains visible without a noisy texture. No blue/purple/pink tint, no bright foliage, no glow, no new objects, no text, no logos, no UI, no cards, buttons or frames."
+    }
+  ]
+}

@@ -376,8 +376,8 @@ export default defineComponent({
     const displaySystem = computed(() => categories.value.filter((c) => c.kind === 'system'))
     const displayCustom = computed(() => categories.value.filter((c) => c.kind === 'custom'))
     // Round 23C 批 2：右栏开关由 useWorkspacePanels 唯一管理（对照 HomeView 先例）。
-    // 左栏不渲染（无 #left 插槽，left-open 恒 false）；右栏默认打开以展示稳定引导态。
-    const workspacePanels = useWorkspacePanels({ leftOpen: false, rightOpen: true })
+    // 左栏不渲染（无 #left 插槽，left-open 恒 false）；右栏默认关闭；主动选择或手动打开时才展示上下文。
+    const workspacePanels = useWorkspacePanels({ leftOpen: false, rightOpen: false })
 
     // 批 4｜范围与搜索为纯前端视图状态；切换/输入零 IPC，不修改分类数据，
     // 列表顺序始终派生自 store 权威数组——清除筛选后自然恢复既有排序，无重排副作用。
@@ -577,6 +577,7 @@ export default defineComponent({
 
     /** 选中某分类为右栏当前上下文（同一次选择/展开的重复触发由 composable 防抖合并）。 */
     function handleRowSelect(record: CategoryRecord): void {
+      workspacePanels.requestPanelOpen('right')
       selectedContextResourceKey.value = null
       contextCategoryId.value = record.id
       contextMembers.setCategory(record.id)
@@ -585,6 +586,7 @@ export default defineComponent({
 
     /** 清空右栏当前上下文（回到稳定引导态）。 */
     function clearContext(): void {
+      workspacePanels.releasePanelRequest('right')
       selectedContextResourceKey.value = null
       contextCategoryId.value = null
       contextMembers.setCategory(null)

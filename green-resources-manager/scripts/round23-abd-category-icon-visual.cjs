@@ -49,8 +49,9 @@ const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
     component: 'CategoryCard',
     file: 'src/components/category/center/CategoryCard.vue',
     model: 'category',
-    logicalSize: 32,
-    selector: '.category-system-gallery .category-card-icon .adaptive-theme-icon > svg.app-icon',
+    logicalSize: 28,
+    presentation: 'minimal-or-illustrated',
+    selector: '.category-system-gallery .category-card-icon > svg.category-glyph',
     state: 'default-unfiltered-system-category-gallery',
   }),
   Object.freeze({
@@ -59,7 +60,8 @@ const CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS = Object.freeze([
     file: 'src/components/category/center/CategoryRow.vue',
     model: 'category',
     logicalSize: 24,
-    selector: '.category-row-list:not(.category-tree-list) .category-card-icon .adaptive-theme-icon > svg.app-icon',
+    presentation: 'minimal-or-illustrated',
+    selector: '.category-row-list:not(.category-tree-list) .category-card-icon > svg.category-glyph',
     state: 'custom-category-row-after-real-search-filter',
   }),
   Object.freeze({
@@ -87,6 +89,9 @@ const HOME_SOURCE_FILES = Object.freeze({
   iconRuntime: 'src/utils/themeRuntime.ts',
   logicalIconVariant: 'src/composables/useLogicalIconVariant.ts',
   themeAssets: 'src/composables/themeAssets/useThemeAssets.ts',
+  categoryGlyph: 'src/components/category/center/CategoryGlyph.vue',
+  categoryGlyphMap: 'src/components/category/center/categoryGlyphs.ts',
+  categoryArtwork: 'src/components/category/center/CategoryArtwork.vue',
   categoryPage: 'src/pages/CategoryCenterView.vue',
   categoryWorkspace: 'src/components/category/center/CategoryCenterWorkspace.vue',
   router: 'src/router/index.ts',
@@ -1110,6 +1115,40 @@ function inspectPrimaryCategoryNavigationSource(sourceTexts) {
   }
 }
 
+function inspectMinimalCategoryConsumer(definition, parsed, sourceText) {
+  const issues = []
+  const check = (condition, code) => { if (!condition) issues.push(code) }
+  const icons = collectTemplateElements(parsed.template, node => node.tag === 'CategoryGlyph')
+  const slots = collectTemplateElements(parsed.template, node => node.tag === 'span' && hasClass(node, 'category-card-icon'))
+  const art = collectTemplateElements(parsed.template, node => node.tag === 'CategoryArtwork')
+  const size = icons.length === 1 ? numericAttribute(icons[0], 'size') : null
+  check(icons.length === 1, 'CATEGORY_GLYPH_NODE_MISSING_OR_DUPLICATE')
+  check(size !== null && size >= 24, 'LOGICAL_SIZE_BELOW_MEDIUM_MINIMUM')
+  check(size === definition.logicalSize, 'LOGICAL_SIZE_DIFFERS_FROM_R4_CONSUMER')
+  const name = icons.length === 1 && singleBoundExpression(icons[0], 'name')
+  check(name && ts.isBinaryExpression(name) && name.operatorToken.kind === ts.SyntaxKind.BarBarToken && isProperty(name.left, definition.model, 'icon') && ts.isStringLiteral(name.right) && name.right.text === '', 'ICON_KEY_BINDING_MISSING')
+  check(slots.length === 1 && icons.length === 1 && isWithinTemplateElement(slots[0], icons[0]), 'CATEGORY_GLYPH_IDENTITY_SLOT_INVALID')
+  check(!slots.some(slot => collectTemplateElements(slot, node => node.tag === 'AppIcon').length), 'APP_ICON_USED_FOR_CATEGORY_IDENTITY')
+  const owners = variableDeclarations(parsed.script, 'cardStyle')
+  check(owners.length === 1 && isCallNamed(owners[0]?.initializer, 'useCategoryCardStyle') && owners[0].initializer.arguments.length === 0, 'CARD_STYLE_OWNER_MISSING_OR_DUPLICATE')
+  check(callNodes(parsed.script, 'useCategoryCardStyle').length === 1 && namedImportCount(parsed.script, 'useCategoryCardStyle', 'composables/useAppearance') === 1, 'CARD_STYLE_IMPORT_OR_OWNER_INVALID')
+  check(defaultImportCount(parsed.script, 'CategoryGlyph', 'CategoryGlyph.vue') === 1 && defaultImportCount(parsed.script, 'CategoryArtwork', 'CategoryArtwork.vue') === 1, 'CATEGORY_PRESENTATION_IMPORT_INVALID')
+  check(art.length === 1 && isProperty(singleBoundExpression(art[0], 'type'), definition.model, 'id'), 'ILLUSTRATION_TYPE_BINDING_INVALID')
+  const conditionalOwners = collectTemplateElements(parsed.template, node => (node.props || []).some(prop => prop.type === 7 && prop.name === 'if' && prop.exp?.content === "cardStyle === 'illustrated' && category.kind === 'system'"))
+  check(art.length === 1 && conditionalOwners.some(owner => isWithinTemplateElement(owner, art[0])), 'ILLUSTRATION_BRANCH_NOT_GATED')
+  const hasDirective = (node, name, expression) => (node?.props || []).some(prop => prop.type === 7 && prop.name === name && (expression === undefined || prop.exp?.content === expression))
+  const minimalGated = definition.id === 'CategoryCard'
+    ? slots.length === 1 && hasDirective(slots[0], 'if', "cardStyle !== 'illustrated' || category.kind !== 'system'")
+    : icons.length === 1 && hasDirective(icons[0], 'else') && art.length === 1 && hasDirective(art[0], 'if', "cardStyle === 'illustrated' && category.kind === 'system'")
+  check(minimalGated, 'MINIMAL_BRANCH_NOT_EXCLUSIVE')
+
+  const actions = collectTemplateElements(parsed.template, node => node.tag === 'AppIcon').filter(node => !slots.some(slot => isWithinTemplateElement(slot, node)))
+  check(actions.length > 0 && defaultImportCount(parsed.script, 'AppIcon', 'common/AppIcon.vue') === 1, 'ACTION_APP_ICON_ISOLATION_NOT_PRESENT')
+  return { id: definition.id, component: definition.component, file: definition.file, selector: definition.selector, state: definition.state, expectedLogicalSize: definition.logicalSize, logicalSize: size,
+    presentation: definition.presentation, iconComponent: 'CategoryGlyph', iconKeyResolver: 'categoryGlyphKey', themePackProvider: null, presentationProvider: 'useCategoryCardStyle', actionIconComponent: actions.length ? 'AppIcon' : null, actionAppIconCount: actions.length,
+    status: issues.length ? 'BLOCKED' : 'SOURCE_VERIFIED', issues }
+}
+
 function inspectCategoryConsumerSfc(definition, sourceText) {
   const issues = []
   const addIssue = (code) => { if (!issues.includes(code)) issues.push(code) }
@@ -1122,6 +1161,7 @@ function inspectCategoryConsumerSfc(definition, sourceText) {
     addIssue('CONSUMER_SFC_PARSE_FAILED')
     return { id: definition.id, component: definition.component, file: definition.file, selector: definition.selector, expectedLogicalSize: definition.logicalSize, logicalSize: null, status: 'BLOCKED', issues }
   }
+  if (definition.presentation === 'minimal-or-illustrated') return inspectMinimalCategoryConsumer(definition, parsed, sourceText)
   const iconNodes = collectTemplateElements(parsed.template, (node) => node.tag === 'AdaptiveThemeIcon')
   const identitySlots = collectTemplateElements(parsed.template, (node) => node.tag === 'span' && hasClass(node, 'category-card-icon'))
   if (iconNodes.length !== 1) addIssue(iconNodes.length ? 'DUPLICATE_ADAPTIVE_THEME_ICON_NODE' : 'ADAPTIVE_THEME_ICON_NODE_MISSING')
@@ -1179,6 +1219,14 @@ function analyzeCategoryCenterConsumerInventory(options = {}) {
   for (const code of themePackProvider.issues) blockers.push({ code, file: HOME_SOURCE_FILES.themeAssets })
   for (const code of categoryPageOwner.issues) blockers.push({ code, file: HOME_SOURCE_FILES.categoryPage })
   for (const consumer of consumers) for (const code of consumer.issues) blockers.push({ code, file: consumer.file })
+  for (const [file, checks] of [
+    [HOME_SOURCE_FILES.categoryGlyph, ['viewBox="0 0 24 24"', 'stroke="currentColor"', 'stroke-width="1.8"', 'categoryGlyphKey(props.name)', 'categoryGlyphPaths(key.value)', ':d="path"']],
+    [HOME_SOURCE_FILES.categoryGlyphMap, ['Object.freeze(', 'resolveIconKey(name)', 'Object.prototype.hasOwnProperty.call(CATEGORY_GLYPHS, key)']],
+    [HOME_SOURCE_FILES.categoryArtwork, ['resolveCategoryCardArtwork(props.type, theme.value, { matchedOnly: true })', 'useThemePack()', ':src="source"', 'loading="lazy"', 'object-fit: contain']],
+  ]) {
+    const value = sourceTexts[file]
+    if (typeof value !== 'string' || !checks.every(check => value.includes(check)) || value.includes('v-html') || (file.endsWith('.vue') && !parseVueSfcAst(value, file))) blockers.push({ code: 'CATEGORY_PRESENTATION_PROVIDER_INVALID', file })
+  }
   const uniqueBlockers = blockers.filter((item, index) => blockers.findIndex((candidate) => candidate.code === item.code && candidate.file === item.file) === index)
   const ready = primaryConsumer.status === 'SOURCE_VERIFIED'
     && currentConsumerIds.length === requiredConsumerIds.length
@@ -1255,8 +1303,8 @@ function buildCategoryCenterLivePlan(inventory) {
     themeSwitch: 'Use the production Settings appearance control and real AppNavMenu route buttons; record the actual theme attributes before capture.',
     viewportWidths: [800, 1100, 1440],
     viewportHeight: 900,
-    requestedLogicalSizes: [primaryConsumer.logicalSize, 24, 32],
-    actualLogicalSizes: [STANDARD_RESOLVED_LOGICAL_SIZE, 24, 32],
+    requestedLogicalSizes: [primaryConsumer.logicalSize, 24, 28],
+    actualLogicalSizes: [STANDARD_RESOLVED_LOGICAL_SIZE, 24, 28],
     liveStates: [
       { consumerId: 'CategoryCard', action: 'Open the real Category Center with filters cleared; inspect an actual system card in data-testid=category-system-gallery.' },
       { consumerId: 'CategoryRow', action: 'Create isolated custom categories through the visible CategoryEditDialog; use the real category-search-input to filter a custom result into the flat row list.' },
@@ -1301,8 +1349,8 @@ function assertLivePlanAdmission(plan) {
       || livePlan.homeNavigationConsumer.resolvedLogicalSize !== STANDARD_RESOLVED_LOGICAL_SIZE) {
     throw new Error('live admission blocked: Home category-list source and live selector differ')
   }
-  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 32])
-      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 32])) {
+  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 28])
+      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 28])) {
     throw new Error('live admission blocked: requested and production-resolved icon sizes differ from the current consumer contract')
   }
   const mediumTargets = (plan.runTargets || []).filter((target) => target.kind === 'medium-probe')
@@ -1509,8 +1557,8 @@ function validateCompilePlan(plan) {
       || livePlan.homeNavigationConsumer.logicalSize !== primaryConsumer.logicalSize) throw new Error('Home navigation source contract and live plan differ')
   if (stableJson(livePlan.consumerIds) !== stableJson(requiredConsumerIds)) throw new Error('category-center live plan consumers differ from the required R4 set')
   if (stableJson(livePlan.viewportWidths) !== stableJson([800, 1100, 1440])) throw new Error('category-center live plan omits a required real viewport width')
-  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 32])
-      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 32])) {
+  if (stableJson(livePlan.requestedLogicalSizes) !== stableJson([primaryConsumer.logicalSize, 24, 28])
+      || stableJson(livePlan.actualLogicalSizes) !== stableJson([STANDARD_RESOLVED_LOGICAL_SIZE, 24, 28])) {
     throw new Error('category-center live plan omits a required requested or production-resolved icon size')
   }
   const mediumTargets = plan.runTargets.filter((target) => target.kind === 'medium-probe')

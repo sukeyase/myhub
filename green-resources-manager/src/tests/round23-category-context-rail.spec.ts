@@ -276,13 +276,78 @@ afterEach(() => {
 })
 
 describe('Round 23C 批 7｜右栏分类上下文', () => {
-  it('1. 未选择分类时显示引导态且零成员请求', async () => {
+  it('1. 未选择分类时默认收起且零成员请求', async () => {
     const { api } = makeApi()
     const { w } = await mountCenter(api)
-    expect(w.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+    expect(w.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(false)
     expect(w.find('[data-testid="category-context"]').exists()).toBe(false)
     expect(api.categoryMembersHydrate).not.toHaveBeenCalled()
     w.unmount()
+  })
+
+  it('manual guidance remains available and manual-open intent survives selection deletion', async () => {
+    const { api } = makeApi()
+    const { w, dispatch } = await mountCenter(api)
+    await w.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+    expect(api.categoryMembersHydrate).not.toHaveBeenCalled()
+    await selectByName(w, '我的合集')
+    dispatch({ changeType: 'delete', categoryId: P_ID })
+    await flushPromises()
+    expect(w.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+    await w.get('[data-testid="category-workspace-right-close"]').trigger('click')
+    await flushPromises()
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('explicit close stays closed until another category selection requests details', async () => {
+    const { api } = makeApi()
+    const { w } = await mountCenter(api)
+    await selectByName(w, '我的合集')
+    await w.get('[data-testid="category-workspace-right-close"]').trigger('click')
+    await flushPromises()
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    await w.get('.category-search__input').setValue('备份')
+    await flushPromises()
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    await w.get('.category-search__input').setValue('')
+    await flushPromises()
+    await selectByName(w, '备份合集')
+    expect(w.find('[data-testid="category-context"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('native keyboard selection opens compact details and Escape returns focus to the panel toggle', async () => {
+    const original = window.matchMedia
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: true, media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(),
+      addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia
+    let w: VueWrapper | undefined
+    try {
+      const { api } = makeApi()
+      w = (await mountCenter(api)).w
+      const action = rowByName(w, '游戏').get('[data-testid="category-select-action"]')
+      expect(action.element.tagName).toBe('BUTTON')
+      ;(action.element as HTMLButtonElement).focus()
+      expect(document.activeElement).toBe(action.element)
+      // Native Enter/Space activation produces a detail=0 click; jsdom does not synthesize it from keydown.
+      await action.trigger('click', { detail: 0 })
+      await flushPromises()
+      expect(w.find('.adaptive-workspace-shell__panel--overlay').exists()).toBe(true)
+      const close = w.get('[data-testid="category-workspace-right-close"]')
+      ;(close.element as HTMLButtonElement).focus()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+      expect(document.activeElement).toBe(w.get('.adaptive-workspace-shell__toggle--right').element)
+    } finally {
+      w?.unmount()
+      window.matchMedia = original
+    }
   })
 
   it('2. 选择 custom 分类后显示真实摘要、数量和完整编辑入口', async () => {
@@ -556,7 +621,7 @@ describe('Round 23C 批 7｜右栏分类上下文', () => {
     w.unmount()
   })
 
-  it('22. 当前分类 delete 广播后右栏退回引导态', async () => {
+  it('22. 当前分类 delete 广播后释放自动打开的右栏', async () => {
     const { api } = makeApi({ hydrate: async () => hydrateOk([member('games', 'r1', '资源甲')]) })
     const { w, dispatch } = await mountCenter(api)
     await selectByName(w, '我的合集')
@@ -565,7 +630,7 @@ describe('Round 23C 批 7｜右栏分类上下文', () => {
     dispatch({ changeType: 'delete', categoryId: P_ID })
     await flushPromises()
     expect(w.find('[data-testid="category-context"]').exists()).toBe(false)
-    expect(w.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+    expect(w.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(false)
     w.unmount()
   })
 

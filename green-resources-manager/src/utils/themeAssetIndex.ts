@@ -249,7 +249,7 @@ export const APP_MARK_BY_PACK: Readonly<Record<BuiltinThemePack, string>> = Obje
 })
 
 // ---------------------------------------------------------------------------
-// 全量冻结索引（539 个运行时文件）
+// 全量冻结索引（561 个运行时文件，含保留的历史资产）
 // ---------------------------------------------------------------------------
 
 const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])
@@ -258,6 +258,8 @@ const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_
 const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = Object.freeze({
   a: Object.freeze([
     'manifest.json',
+    'category-art/game-v4.png',
+    'category-art/books-v4.png',
     'brand/app-mark.svg',
     'covers/anime.svg', 'covers/archive.svg', 'covers/audio.svg', 'covers/game.svg',
     'covers/image.svg', 'covers/manga.svg', 'covers/novel.svg', 'covers/software.svg',
@@ -269,9 +271,12 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'empty-states/empty-library.svg', 'empty-states/empty-offline.svg', 'empty-states/empty-search.svg',
     'raster/sidebar-panel.png', 'raster/splash-background.png',
     'raster/widescreen-dark.png', 'raster/widescreen-light.png',
+    'raster/widescreen-character-day-v5.png', 'raster/widescreen-character-night-v5.png',
   ]),
   b: Object.freeze([
     'manifest.json',
+    'category-art/game-v4.png',
+    'category-art/books-v4.png',
     'app-mark.svg', 'logo.svg',
     'covers/anime.svg', 'covers/audio.svg', 'covers/game.svg', 'covers/manga.svg',
     'covers/novel.svg', 'covers/other.svg', 'covers/single-image.svg', 'covers/software.svg',
@@ -283,9 +288,14 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'empty-states/empty-library.svg', 'empty-states/empty-offline.svg', 'empty-states/empty-search.svg',
     'raster/sidebar-panel.png', 'raster/splash-background.png',
     'raster/widescreen-dark.png', 'raster/widescreen-light.png',
+    'raster/widescreen-character-day-v5.png', 'raster/widescreen-character-night-v5.png',
   ]),
   d: Object.freeze([
     'manifest.json',
+    'category-art/game-v3.png',
+    'category-art/video-v3.png',
+    'category-art/novel-v3.png',
+    'category-art/single-image-v3.png',
     'logo/app-mark.svg',
     'covers/anime.svg', 'covers/audio.svg', 'covers/game.svg', 'covers/image.svg',
     'covers/manga.svg', 'covers/novel.svg', 'covers/other.svg', 'covers/software.svg',
@@ -300,6 +310,7 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
     'raster/character-panel-night.png', 'raster/right-character-panel-v2.png',
     'raster/sidebar-panel.png', 'raster/splash-background.png',
     'raster/widescreen-background.png', 'raster/widescreen-dark.png',
+    'raster/widescreen-integrated-day-v3.png', 'raster/widescreen-integrated-night-v3.png',
   ]),
 })
 

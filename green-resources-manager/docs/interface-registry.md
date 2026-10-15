@@ -4,7 +4,35 @@
 
 快速查阅：[模块状态](development-status.md) · [完整历史验证](interface-registry-history.md)。
 
-## 最新状态快照（2026-10-15 04:19 UTC：左侧播放器、独立材质与功能配色）
+## 最新状态快照（2026-10-15 13:41 UTC：玻璃人物/纯色无人物配对，全量通过、未更新远端）
+
+- 按最新选择配对：玻璃模式显示主题人物，ordinary内建主题使用干净纯色底、不显示人物图片；用户自选壁纸保留。卡片由实际外层owner统一白天44%/夜间40%底色与18px局部blur，嵌套内容透明，避免多层叠色；不是整页模糊
+- 8张规范分类插画PNG保留；illustrated未匹配类型已改为主题语义CategoryGlyph底板，不再使用亮色SVG资源封面块。minimal/illustrated仍是独立分类展示选择，不改真实资源封面或外层导航布局
+- 聚焦39、49、106项分别通过，TypeScript/Vite退出0，当前入口`main-Bw5zeFSe`。D白天/夜间玻璃及夜间ordinary无人物已作Linux原生检查，配对截图13:31交付；本版全量746/746文件通过，11,133测试11,107通过/26跳过/0失败，599.76秒、退出0；最终manifest已闭合：2,842文件不变、零差异，收据portable-summary.json。之前745文件/11,087通过保留为旧基线
+- 用户13:26已重新授权恢复上传；19个二进制资产均已暂存，取消前暂存3个文本，但尚无新远端引用。优先本地开发并上传已验证项目，不把blob暂存说成分支已发布；基线仍29a5702，未合并main/正式发行
+- Windows原生、新安装包及完整业务矩阵未验；旧缩放条纹原因未定。独立2.5D原型不等于Cubism模型，无眨眼/真实3D；真正Cubism仍需受支持Editor或成品模型。保留以下历史失败与已验范围
+
+## 前次本地快照（2026-10-15 10:49 UTC：人物恢复与分类外观，本地测试通过、未发布）
+
+- A/B已恢复各自规范人物身份的v5背景，D保留v3；资产库存561项，其中分类图8项。分类minimal/illustrated设置对两种卡片生效、独立于玻璃开关，illustrated采用104px插画条；不得混同资源真实封面或强制全页玻璃
+- ordinary详情及选中卡片不透明度已修正；侧栏Settings即时导航复用现有保存事务guard（13项测试），caption一致性32项通过。TypeScript/Vite退出0，当前入口`main-D0UANwce`；首轮portable为745文件、6失败文件，11,074测试通过/13失败/26跳过，561.69秒，2,841份runtime稳定；13项失败已诊断为旧图标/default-open inspector期待，焦点返回正确。6测试文件及harness脚本修正后249项聚焦通过，最终重跑745/745文件通过，11,113测试11,087通过/26跳过/0失败，554.79秒、退出0，TypeScript退出0；main-D0UANwce之后未改runtime，最终manifest已核对：TypeScript与重跑期间全部2,841文件不变，runtime/dist匹配main-D0UANwce，收据portable-retry-summary.json，不能用旧11,043通过覆盖此版
+- Linux原生B分类minimal普通/玻璃对照已于09:17交付，A资源及D分类对照09:25交付；最终runtime原生已验普通模式选中卡片/详情不透明、快速关闭玻璃→侧栏→重开仍OFF、快速illustrated→侧栏→重开仍illustrated、重启保持illustrated+glass、800px两列；D夜间普通/玻璃对照10:38交付。合成夹具tag索引重建5行、nativeqa标签3项已确认，仅是本地QA数据范围；无Windows原生或完整业务通过声明
+- 首个Git blob审批曾解决并生成`af6c79…`；后续GitHub审批10:34已转交、目前待确认，远端分支未更新。09:31–10:34容量中断已告知。功能分支基线仍`29a5702`，新源码检查点（Library `libfile_14c76c6a24cc8191bd80cb894bc5f77a`，22,356,462字节）是进行中备份，早于最新测试修正、不是发行包；未更新为最终发布、未合并main或正式发行
+- 待润色：illustrated未匹配类型仍使用原亮色SVG资源封面fallback，无暗色变体且D浅渐变硬编码；规范8张PNG不受影响。下一轮可仅将未匹配fallback换为主题令牌CategoryGlyph底板，当前冻结runtime尚未实施，不声称视觉润色全完成
+- 下列08:24/08:22测试与原生结果保留为历史本地快照；用户设计复审仍开放，本地全量通过，最终manifest已核对，待润色项仍开放。图片角色与材质边界见[图片放置计划](image-placement-plan.md)
+
+## 前次本地快照（2026-10-15 08:24 UTC：选择性玻璃与场景分工，设计复审中、未发布）
+
+- 用户08:22新反馈要求A/B/D各有人物、分类密集区恢复局部磨砂与可读性，并重新目视检查；当前设计已重开，尚未获得整体接受。A/B人物身份/资产及共享表面/分类正在审查，允许密集卡片局部选择性模糊，同时避免整页模糊或遮挡人物区域。以下最终测试/原生结果保留为反馈前的本地快照，不覆盖新修改
+- 最后已发布基线仍为`29a5702`；当前修改未上传/更新远端引用。GitHub原始审批提示“Allow GitHub to create a Git blob?”自07:37待确认；未合并main、未正式发行
+- 常驻页面清楚呈现场景/人物，玻璃限打开的设置/窗口/popover；独立ordinary/frosted与原保存owner保留。六张A/B/D日夜背景各有用途，D旧独立portrait停用，真实封面/空态/图标不混用，见[图片放置计划](image-placement-plan.md)
+- 最终`main-DIzjw6dE`构建及`tsc-chip-final`退出0；**最终portable740/740文件通过，11,069测试11,043通过/26跳过/0失败，553.02秒、退出0，2,816份runtime不变**。证据`../../../evidence/glass-redesign-20261015/portable-final-summary.json`；按记录排除6个历史材料及5个Windows原生文件，不替代包或完整业务验收
+- 保留本阶段前两轮：首轮740文件739通过/1失败，11,066测试11,039通过/1失败/26跳过，594.12秒；旧D文件名期待以一行修正、14项持久化测试通过。中间重跑740/740文件，11,067测试11,041通过/26跳过，548.50秒、退出0。分别见同目录`portable-summary.json`、`portable-retry-summary.json`；均记录2,816份runtime稳定，不能把中间通过替代后续chips/caption补丁最终运行
+- 有界Linux原生已验A/B/D日夜资源/设置、独立切换保持；D资源800px/131%两列、分类人物避让清楚。最终D Home1180×812及800×600在chips/caption修正后人物清楚，适用宽度收藏至少两列，More弹层不裁切；证据`d-home-accepted.jpg`、`d-home-800-accepted.jpg`在上述目录。播放器玻璃浮层及特殊文件名Track2播放到90/90秒已见
+- 本受控周期未复现缩放条纹；此前条纹及终端受影响的记录仍未定因，不能声称根因修复。当前没有重新构建安装包或Windows原生验收；下面旧包/旧阶段结果仅对应当时版本。4s/8s性能预算为已授权验收条件调整，不是稳定提速证明
+- 隔离`prototypes/character-motion`自定义2.5D增加本机晨/昼/昏/夜及手动覆盖，14项确定性测试和时区重跑通过；浏览器AutoNight→手动Dusk→手动Night→Auto及暂停保持已验。头身/视差动画和6秒录屏已交付，脚部轻微漂浮待完善；未接入生产，无Cubism绑定、眨眼或真实3D。真正Cubism需受支持Windows/macOS上的Editor或提供成品模型
+
+## 上一阶段已验证快照（2026-10-15 04:19 UTC：左侧播放器、独立材质与功能配色）
 
 - 功能分支已于04:13:55正常fast-forward至`0f8b693a8bc8bad53f721f70f9668a47c1b5a22c`，树`99eda184c0cd4dc56519435ee8a1ccc4b262d068`；99条路径及远端已核对，check-runs=0不等于CI通过。收据`../../../evidence/ui-recovered-final/published.json`；未合并主分支、未正式发行，81acf8b/f0f9698仅为恢复检查点
 - 播放器40px封面位于左导航设置/用户入口上方；导航隐藏才使用边缘备用入口，相邻浮层按视口约束定位。单一GlobalAudioPlayer引擎仅切展示，AudioSettings保留左侧默认/可选底部，沿原保存/退出owner及重置广播；portal纳入导航焦点圈，空入口不占Tab
@@ -18,6 +46,18 @@
 - **交互式OS缩放曾出现条纹，原因未定、仍待调查**；应用关闭后终端也受影响。相同构建/启动参数正常重启后，普通1180×812→800×600及玻璃800×600→1173×796→800×600未复现，131%双列且无空右侧遮罩；截图`../../../evidence/ui-recovered-final/d-ordinary-800.png`及`d-frosted-800-resize-recheck.png`。当前GPU禁用，重测不等于根因修复；非全主题/状态/听觉质量或Windows认证，旧SIGSEGV仍未定因
 - 新鲜Linux tar构建退出0：`../../../package-left-glass-final-20261015/out-tar/藏宝箱 0.7.5.tar.gz`；实际ASAR803份runtime、11配置、4第三方文件及许可证核对通过，提取Electron ABI121/SQLite探针退出0。报告`../../../package-left-glass-final-20261015/evidence/report.md`；实际提取tar已完成有界GUI验收：新合成profile的D日间131%双列图库、含#/?/中文/%文件名第2曲播放，左侧弹层显示QA Quiet Track 2及00:22/01:30；正常Ctrl+Q退出0（04:18:04）。证据`../../../package-left-glass-final-20261015/evidence/native-acceptance/run-82qzGDI9/`内package-gallery.png、package-player.png及exit-code.txt。未验包内重启持久化/完整业务/Windows；AppImage helper缺失、本轮未构建，不改变此前缺libfuse.so.2证据
 - 本轮仅协调现有模块/接口与验收状态；恢复/自动更新禁用及技能上传暂停保持。旧最新快照逐字保存至[阶段记录](status-history-ui-20261015.md)，原三份历史归档不改；功能分支已发布，本次为状态文档后续更新
+
+当前配对合同覆盖较早表述：内建theme背景由surfaceMaterial派生为frosted人物场景/ordinary纯色；user壁纸保留。卡片外层持有44%/40%+18px blur，内层透明；分类未匹配插画由CategoryGlyph承担，资源封面owner不变。
+
+## 当前场景/材质接口归属（在制，沿用已有业务owner）
+
+| 职责 | 唯一入口/边界 | 本批变更与限制 |
+| --- | --- | --- |
+| 主题场景、图片角色 | `themeRuntime.ts`、`useThemeAssets.ts`、A/B/D manifest；`#app::before` | 六张v3日夜背景；D整合人物不再重复portrait。资源封面/空态/AppIcon不借用场景；详见[放置矩阵](image-placement-plan.md) |
+| 独立材质及临时玻璃 | `appearance.surfaceMaterial`、`useAppearance.ts`、`data-surface-material`；shared surface styles | 沿原保存队列/广播；常驻画布不全局模糊，打开的设置/浮层按材质呈现；None/user来源守卫保留 |
+| 人物内容避让 | `surface-material.scss`及现有资源集合/分类/Home容器 | 仅条件匹配的内层安全区，不新建数据源/路由/固定导航；资源/分类及Home最终宽窄窗已有界原生验收 |
+| 分类外观与即时设置导航 | 现有分类外观设置、两种分类卡片及侧栏Settings保存事务guard | minimal/illustrated与surfaceMaterial独立；104px art strip；沿原保存事务保证导航，不另建设置队列。13项导航、32项caption测试；当前全量/新原生仍待结果 |
+| 角色动态原型 | `prototypes/character-motion` | 独立实验，含本机四时段/手动覆盖；不新增preload/IPC、生产渲染器或生产设置持久化合同；尚无Cubism模型 |
 
 ## 1. 开发前先查这里
 

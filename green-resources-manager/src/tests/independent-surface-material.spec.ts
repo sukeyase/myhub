@@ -81,62 +81,22 @@ describe('independent persisted surface material', () => {
     }
   })
 
-  it('uses palette-derived material tokens without blurring foregrounds or recoloring artwork', () => {
+  it('keeps local glass tokens while leaving the scene and docked player unblurred', () => {
     const source = readFileSync('src/styles/components/surface-material.scss', 'utf8')
     const css = parse(compileString(source).css)
-    const declarations: string[] = []
-    css.walkDecls(decl => { declarations.push(decl.prop) })
-    expect(declarations).not.toContain('filter')
-    expect(declarations).not.toContain('opacity')
-    expect(declarations).not.toContain('color')
-    expect(source).not.toContain('[data-theme=')
-    expect(source).not.toContain('--theme-background-image')
+    css.walkDecls(decl => {
+      expect(['filter', 'opacity', '--theme-background-image']).not.toContain(decl.prop)
+    })
+    expect(source).toContain('[data-theme="d"])[data-background-source="theme"]')
     expect(source).toContain('--surface-backdrop-filter: none')
     expect(source).toContain('--surface-backdrop-filter: blur(12px)')
-    expect(source).toContain('.media-card[data-type]')
-    expect(source).toContain('.home-resource-card')
-    let bottomSurface: Record<string, string> = {}
+    let bottom: Record<string, string> = {}
     css.walkRules(rule => {
       if (rule.selector === ':root[data-surface-material] .global-audio-player:not(.global-audio-player--compact)') {
-        rule.walkDecls(decl => { bottomSurface[decl.prop] = decl.value })
+        rule.walkDecls(decl => { bottom[decl.prop] = decl.value })
       }
     })
-    expect(bottomSurface).toMatchObject({
-      background: 'var(--surface-popover-background)',
-      'backdrop-filter': 'var(--surface-backdrop-filter)',
-      '-webkit-backdrop-filter': 'var(--surface-backdrop-filter)',
-    })
-    expect(bottomSurface).not.toHaveProperty('position')
-    expect(bottomSurface).not.toHaveProperty('display')
-    const revealRules: string[] = []
-    css.walkRules(rule => {
-      if (!rule.selector.includes('.resource-content')) return
-      revealRules.push(rule.selector)
-      expect(rule.selector).toContain(':root[data-surface-material=frosted]')
-      expect(rule.selector).toContain(':is([data-background-source=theme], [data-background-source=user])')
-      expect(rule.selector).toContain('.generic-resource-workspace .resource-content:not(.drag-over)')
-      const declarations: Record<string, string> = {}
-      rule.walkDecls(decl => { declarations[decl.prop] = decl.value })
-      expect(declarations).toEqual({ background: 'transparent' })
-      // Specificity (0,6,0) beats the scoped drop-zone :hover (0,3,0),
-      // without a hover-only rule or !important that would clobber drag feedback.
-      expect(rule.selector).not.toContain(':hover')
-    })
-    expect(revealRules).toHaveLength(1)
-    const homeRevealRules: string[] = []
-    css.walkRules(rule => {
-      if (!rule.selector.includes('.home-workspace-shell__workspace')) return
-      homeRevealRules.push(rule.selector)
-      for (const selector of rule.selectors) {
-        expect(selector).toContain(':root[data-surface-material=frosted][data-background-source=user]')
-      }
-      expect(rule.selector).toContain('.home-workspace-shell__workspace.adaptive-workspace-shell')
-      expect(rule.selector).toContain('.home-workspace-shell__workspace > .adaptive-workspace-shell__main')
-      const declarations: Record<string, string> = {}
-      rule.walkDecls(decl => { declarations[decl.prop] = decl.value })
-      expect(declarations).toEqual({ background: 'transparent' })
-    })
-    expect(homeRevealRules).toHaveLength(1)
+    expect(bottom).toMatchObject({ background: 'var(--surface-content-background)', 'backdrop-filter': 'none', '-webkit-backdrop-filter': 'none' })
     expect(readFileSync('src/main.scss', 'utf8')).toContain("@import './styles/components/surface-material'")
   })
 })

@@ -1489,3 +1489,27 @@ export default {
 .global-audio-player--compact .playlist-header { padding: 10px 16px; }
 .global-audio-player--compact .item-thumbnail { background: var(--color-primary, var(--accent-color)); }
 </style>
+
+<style>
+/* One frosted player sheet: queue and transport share its readable plane. */
+:root[data-surface-material="frosted"] .global-audio-player .show-player-btn {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material="frosted"] .compact-audio-panel {
+  background-image: var(--surface-sheet-highlight);
+  box-shadow: var(--surface-sheet-shadow), var(--shadow-lg);
+}
+:root[data-surface-material="frosted"] .compact-audio-panel :is(.player-main, .playlist-panel, .playlist-header) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="frosted"] .compact-audio-panel .playlist-panel {
+  border-color: var(--surface-border-color);
+}
+:root[data-surface-material="frosted"] .compact-audio-panel .playlist-header {
+  border-bottom: 1px solid var(--surface-border-color);
+}
+</style>

@@ -1358,3 +1358,26 @@ export default {
 }
 </style>
 
+
+<style>
+/* Modal details own one dense glass plane; embedded inspectors inherit theirs. */
+:root[data-surface-material="frosted"] .detail-overlay > .detail-content:not(.detail-content--embedded) {
+  background: var(--surface-popover-background);
+  background-image: var(--surface-sheet-highlight);
+  border: 1px solid var(--surface-border-color);
+  backdrop-filter: var(--surface-sheet-filter);
+  -webkit-backdrop-filter: var(--surface-sheet-filter);
+  box-shadow: var(--surface-sheet-shadow), var(--shadow-lg);
+}
+:root[data-surface-material="frosted"] .detail-content :is(.detail-description, .detail-tags, .detail-stats, .detail-rating) {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--surface-border-color);
+  border-radius: 0;
+  padding-inline: 0;
+  box-shadow: none;
+}
+:root[data-surface-material="frosted"] .detail-content :is(.detail-header, .extra-section) {
+  border-color: var(--surface-border-color);
+}
+</style>

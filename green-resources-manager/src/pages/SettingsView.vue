@@ -208,8 +208,23 @@ type SettingsExitAttempt = {
   resolveAborted(): void
 }
 
+let settingsRouteExitSequence = 0
+
 export default {
   name: 'SettingsView',
+  async beforeRouteLeave() {
+    // Sidebar/router navigation must drain the same owner as application exit.
+    // Release preparation after saving: another route guard may still cancel.
+    const attemptId = `settings-route-${++settingsRouteExitSequence}`
+    try {
+      const result = await this.prepareExit(attemptId)
+      if (!result.ok) return false
+      return true
+    } finally {
+      const active = this.exitAttempt as SettingsExitAttempt | null
+      if (active?.attemptId === attemptId) this.abortExit(attemptId)
+    }
+  },
   components: {
     GeneralSettings,
     GameSettings,

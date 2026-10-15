@@ -17,7 +17,11 @@
  * 仍走 SettingsView 的自动保存链路（含推荐开关状态机）。
  */
 
+import { computed, ref } from 'vue'
+
 import {
+  type CategoryCardStyle,
+  resolveCategoryCardStyle,
   DEFAULT_APPEARANCE,
   resolveSurfaceMaterial,
   migrateAppearance,
@@ -30,6 +34,11 @@ import {
 import { getKnownThemeIds } from '../utils/themePackage'
 import saveManager from '../utils/SaveManager'
 import { resolveRuntimeCharacterPanel, resolveRuntimeThemeBackground } from '../utils/themeRuntime'
+
+// Read-only UI projection owned by the same appearance application pipeline.
+const categoryCardStyle = ref<CategoryCardStyle>('minimal')
+const categoryCardStyleView = computed(() => categoryCardStyle.value)
+export function useCategoryCardStyle() { return categoryCardStyleView }
 
 export type ResolvedTheme = 'light' | 'dark'
 
@@ -141,10 +150,12 @@ class AppearanceManager {
     root.setAttribute('data-theme', isPackTheme ? packId : themeId)
     root.setAttribute('data-color-scheme', resolvedTheme)
     root.setAttribute('data-surface-material', resolveSurfaceMaterial(appearance))
+    categoryCardStyle.value = resolveCategoryCardStyle(appearance)
+    root.setAttribute('data-category-card-style', categoryCardStyle.value)
     try {
       root.style.colorScheme = resolvedTheme
     } catch { /* 忽略 */ }
-    const themeBackground = resolveRuntimeThemeBackground(packId, prefersDark)
+    const themeBackground = resolveRuntimeThemeBackground(packId, prefersDark, resolveSurfaceMaterial(appearance))
     const characterPanel = resolveRuntimeCharacterPanel(packId, prefersDark)
     root.setAttribute('data-theme-pack', isPackTheme ? packId : 'a')
     // Background choice controls artwork independently of the selected palette.
@@ -355,7 +366,7 @@ class AppearanceManager {
         } catch { /* 忽略 */ }
       }
       if (root) {
-        const themeBackground = resolveRuntimeThemeBackground(packId, e.matches)
+        const themeBackground = resolveRuntimeThemeBackground(packId, e.matches, resolveSurfaceMaterial(current))
         const characterPanel = resolveRuntimeCharacterPanel(packId, e.matches)
         if (themeBackground) root.style.setProperty('--theme-background-image', `url("${themeBackground}")`)
         else root.style.removeProperty('--theme-background-image')
@@ -416,6 +427,7 @@ class AppearanceManager {
     this.disposed = false
     this.removeSystemThemeListener()
     this.appearance = null
+    categoryCardStyle.value = 'minimal'
     this.knownThemeIds = []
   }
 }

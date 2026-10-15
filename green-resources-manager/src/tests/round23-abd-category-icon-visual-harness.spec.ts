@@ -383,7 +383,7 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(serialized).not.toContain(error.stack)
   })
 
-  it('discovers the three R4 medium consumers from semantically qualified production SFCs and keeps live UI unverified', () => {
+  it('discovers per-surface minimal/illustrated cards and unchanged themed tree while keeping live UI unverified', () => {
     const plan = runner.createCompilePlan()
     expect(plan.consumerCoverage.primaryConsumer.logicalSize).toBe(18)
     expect(plan.consumerCoverage.primaryConsumer.countPerTheme).toBe(10)
@@ -402,15 +402,15 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
       themePackProvider: consumer.themePackProvider,
       actionIconComponent: consumer.actionIconComponent,
     }))).toEqual([
-      { id: 'CategoryCard', component: 'CategoryCard', file: 'src/components/category/center/CategoryCard.vue', logicalSize: 32, iconComponent: 'AdaptiveThemeIcon', iconKeyResolver: 'resolveIconKey', themePackProvider: 'useThemePack', actionIconComponent: 'AppIcon' },
-      { id: 'CategoryRow', component: 'CategoryRow', file: 'src/components/category/center/CategoryRow.vue', logicalSize: 24, iconComponent: 'AdaptiveThemeIcon', iconKeyResolver: 'resolveIconKey', themePackProvider: 'useThemePack', actionIconComponent: 'AppIcon' },
+      { id: 'CategoryCard', component: 'CategoryCard', file: 'src/components/category/center/CategoryCard.vue', logicalSize: 28, iconComponent: 'CategoryGlyph', iconKeyResolver: 'categoryGlyphKey', themePackProvider: null, actionIconComponent: 'AppIcon' },
+      { id: 'CategoryRow', component: 'CategoryRow', file: 'src/components/category/center/CategoryRow.vue', logicalSize: 24, iconComponent: 'CategoryGlyph', iconKeyResolver: 'categoryGlyphKey', themePackProvider: null, actionIconComponent: 'AppIcon' },
       { id: 'MyCategoryTreeRow', component: 'MyCategoryTreeRow', file: 'src/components/category/center/MyCategoryTreeRow.vue', logicalSize: 24, iconComponent: 'AdaptiveThemeIcon', iconKeyResolver: 'resolveIconKey', themePackProvider: 'useThemePack', actionIconComponent: 'AppIcon' },
     ])
     expect(plan.consumerCoverage.medium.currentMediumThemedCategoryConsumers.every((consumer: any) => consumer.actionAppIconCount > 0)).toBe(true)
     expect(plan.categoryCenterLivePlan.consumerIds).toEqual(['CategoryCard', 'CategoryRow', 'MyCategoryTreeRow'])
     expect(plan.categoryCenterLivePlan.viewportWidths).toEqual([800, 1100, 1440])
-    expect(plan.categoryCenterLivePlan.requestedLogicalSizes).toEqual([18, 24, 32])
-    expect(plan.categoryCenterLivePlan.actualLogicalSizes).toEqual([18, 24, 32])
+    expect(plan.categoryCenterLivePlan.requestedLogicalSizes).toEqual([18, 24, 28])
+    expect(plan.categoryCenterLivePlan.actualLogicalSizes).toEqual([18, 24, 28])
     expect(plan.categoryCenterLivePlan.homeNavigationConsumer).toMatchObject({ logicalSize: 18, requestedLogicalSize: 18, resolvedLogicalSize: 18 })
     expect(plan.categoryCenterLivePlan.usesProductionPageDom).toBe(true)
     expect(plan.categoryCenterLivePlan.syntheticIconPageAllowed).toBe(false)
@@ -427,7 +427,7 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     })
   })
 
-  it('blocks missing, undersized, AppIcon, unthemed, duplicate-owner, or malformed consumers', () => {
+  it('blocks missing, undersized, wrong-provider, ungated, duplicate-owner, or malformed consumers', () => {
     const sourceTexts = runner.readCategoryConsumerSourceTexts()
     const analyze = (sources: Record<string, string | null>) => runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: sources })
     const cardFile = 'src/components/category/center/CategoryCard.vue'
@@ -440,35 +440,45 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(missingInventory.liveAdmissionAllowed).toBe(false)
     expect(missingInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CONSUMER_SOURCE_MISSING')
 
-    const undersized = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(':size="32"', ':size="20"') }
+    const undersized = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace(':size="28"', ':size="20"') }
     const undersizedInventory = analyze(undersized)
     expect(undersizedInventory.sourceInventoryReady).toBe(false)
     expect(undersizedInventory.liveAdmissionAllowed).toBe(false)
     expect(undersizedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('LOGICAL_SIZE_BELOW_MEDIUM_MINIMUM')
 
-    const appIconFallback = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('<AdaptiveThemeIcon :name=', '<AppIcon :name=') }
+    const appIconFallback = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('<CategoryGlyph :name=', '<AppIcon :name=') }
     const appIconInventory = analyze(appIconFallback)
     expect(appIconInventory.sourceInventoryReady).toBe(false)
     expect(appIconInventory.liveAdmissionAllowed).toBe(false)
     expect(appIconInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('APP_ICON_USED_FOR_CATEGORY_IDENTITY')
 
-    const missingThemePack = { ...sourceTexts, [rowFile]: sourceTexts[rowFile].replace(':theme-id="themePack"', ':theme-id="missingThemePack"') }
+    const missingThemePack = { ...sourceTexts, [rowFile]: sourceTexts[rowFile].replace('const cardStyle = useCategoryCardStyle()', 'const cardStyle = missingCardStyle()') }
     const unthemedInventory = analyze(missingThemePack)
     expect(unthemedInventory.sourceInventoryReady).toBe(false)
     expect(unthemedInventory.liveAdmissionAllowed).toBe(false)
-    expect(unthemedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('THEME_PACK_BINDING_MISSING')
+    expect(unthemedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CARD_STYLE_OWNER_MISSING_OR_DUPLICATE')
 
-    const duplicateOwner = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('const themePack = useThemePack()', 'const themePack = useThemePack()\nconst themePack = useThemePack()') }
+    const duplicateOwner = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('const cardStyle = useCategoryCardStyle()', 'const cardStyle = useCategoryCardStyle()\nconst cardStyle = useCategoryCardStyle()') }
     const duplicateInventory = analyze(duplicateOwner)
     expect(duplicateInventory.sourceInventoryReady).toBe(false)
     expect(duplicateInventory.liveAdmissionAllowed).toBe(false)
-    expect(duplicateInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('DUPLICATE_THEME_PACK_TOP_LEVEL_DECLARATION')
+    expect(duplicateInventory.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('CARD_STYLE_OWNER_MISSING_OR_DUPLICATE')
 
     const malformed = { ...sourceTexts, [rowFile]: sourceTexts[rowFile] + '\n<style>' }
     const malformedInventory = analyze(malformed)
     expect(malformedInventory.sourceInventoryReady).toBe(false)
     expect(malformedInventory.liveAdmissionAllowed).toBe(false)
     expect(malformedInventory.consumers.find((consumer: any) => consumer.id === 'CategoryRow').issues).toContain('CONSUMER_SFC_PARSE_FAILED')
+
+    for (const file of [runner.HOME_SOURCE_FILES.categoryGlyph, runner.HOME_SOURCE_FILES.categoryGlyphMap, runner.HOME_SOURCE_FILES.categoryArtwork]) {
+      const missingProvider = analyze({ ...sourceTexts, [file]: null })
+      expect(missingProvider.blockers).toContainEqual({ code: 'CATEGORY_PRESENTATION_PROVIDER_INVALID', file })
+    }
+    const ungated = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace("cardStyle === 'illustrated' && category.kind === 'system'", "true") })
+    expect(ungated.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('ILLUSTRATION_BRANCH_NOT_GATED')
+    const duplicatePresentation = analyze({ ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace("cardStyle !== 'illustrated' || category.kind !== 'system'", "true") })
+    expect(duplicatePresentation.consumers.find((consumer: any) => consumer.id === 'CategoryCard').issues).toContain('MINIMAL_BRANCH_NOT_EXCLUSIVE')
+
 
     const styleOnly = { ...sourceTexts, [cardFile]: sourceTexts[cardFile].replace('</style>', '.unrelated-source-contract { color: inherit; }\n</style>') }
     const styleInventory = analyze(styleOnly)

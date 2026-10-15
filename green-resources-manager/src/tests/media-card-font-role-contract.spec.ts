@@ -369,3 +369,25 @@ describe('MediaCard card-scale typography contract', () => {
     }
   })
 })
+
+describe('material-independent resource caption sizing', () => {
+  it('caps resource and aggregate titles at the same semantic size in both materials', () => {
+    const rule = findRule(mediaCardCompiled.root, selector => selector.includes('.media-card--resource-library .media-info > .media-title'), 'shared resource title cap')
+    expect(rule.selector).toContain('.media-card--aggregate-readonly')
+    expect(rule.selector).not.toContain('data-surface-material')
+    const size = declarationValue(rule, 'font-size')
+    expect(size).toContain('clamp(')
+    expect(size).toContain('var(--font-size-base, 0.875rem) * 1.15')
+    expect(size).toContain('var(--card-scale, 1)')
+    const surface = readSource('styles', 'components', 'surface-material.scss')
+    expect(surface).toContain('font-size: ' + size.replace(/var\(--font-size-base, 0.875rem\) \* var\(--card-scale, 1\)/, 'calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1))').replace(/var\(--font-size-base, 0.875rem\) \* 1.15/, 'calc(var(--font-size-base, 0.875rem) * 1.15)'))
+  })
+
+  it('keeps Home caption typography and spacing independent of material and card zoom', () => {
+    const home = compileScopedSfcStyle(readSource('components', 'home', 'HomeResourceCard.vue'), 'HomeResourceCard.vue', 'home-caption-parity')
+    const title = findRule(home.root, selector => selector.startsWith('.home-resource-card__name['), 'Home title')
+    expect(declarationValue(title, 'font-size')).toBe('var(--font-size-base)')
+    const info = findRule(home.root, selector => selector.startsWith('.home-resource-card__info['), 'Home caption')
+    expect(declarationValue(info, 'padding')).toBe('var(--spacing-sm) var(--spacing-md)')
+  })
+})

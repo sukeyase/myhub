@@ -298,13 +298,13 @@ describe('Electron MediaCard 聚合只读兼容', () => {
     expect(declaration(findCompiledSelector(rules, '.media-card--resource-library .media-info:empty').rule, 'display').value).toBe('none')
   })
 
-  it('真实编译 CSS 不再为空标题行预留高度，底栏只用实际内容和缩放内边距', () => {
+  it('真实编译 CSS 不再为空标题行预留高度，底栏使用材质无关的语义内边距', () => {
     const rules = compileMediaCardRules()
     const info = findCompiledSelector(rules, '.media-card--resource-library .media-info').rule
     expect(declaration(info, 'flex').value).toBe('0 0 auto')
     expect(declaration(info, 'min-height').value).toBe('0')
-    expect(declaration(info, 'padding-block').value).toBe('max(6px, var(--spacing-sm, 8px) * var(--card-scale, 1))')
-    expect(declaration(info, 'padding-inline').value).toBe('max(8px, var(--spacing-md, 12px) * var(--card-scale, 1))')
+    expect(declaration(info, 'padding-block').value).toBe('var(--spacing-sm, 8px)')
+    expect(declaration(info, 'padding-inline').value).toBe('var(--spacing-md, 12px)')
     expect(declaration(findCompiledSelector(rules, '.media-card--resource-library .media-info > :last-child').rule, 'margin-bottom').value).toBe('0')
     const title = findCompiledSelector(rules, '.media-card--resource-library .media-title > span').rule
     expect(title.nodes.some(node => node.type === 'decl' && ['height', 'min-height', 'max-height'].includes(node.prop))).toBe(false)

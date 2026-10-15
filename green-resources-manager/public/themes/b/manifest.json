@@ -96,6 +96,20 @@
         "safeArea": "center 46% width × 40% height",
         "fit": "cover",
         "position": "center"
+      },
+      {
+        "path": "raster/widescreen-character-day-v5.png",
+        "width": 1672,
+        "height": 941,
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-character-night-v5.png",
+        "width": 1672,
+        "height": 941,
+        "fit": "cover",
+        "position": "center"
       }
     ]
   },
@@ -129,5 +143,23 @@
     },
     "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
     "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
-  }
+  },
+  "activeBackgrounds": {
+    "revision": 5,
+    "light": "raster/widescreen-character-day-v5.png",
+    "dark": "raster/widescreen-character-night-v5.png",
+    "characterIntegrated": true,
+    "characterName": "日代千鹤",
+    "separateCharacterPanel": false,
+    "referenceProvenance": {
+      "repository": "sukeyase/resourcemanage",
+      "commit": "50d4109688d3442aa4791fc2b1d7047f2b4b8fca",
+      "directory": "deepseek-tasks/assets/phase21-theme-packs/v4",
+      "status": "Identity reference from audited candidate pack; not previously runtime-approved"
+    }
+  },
+  "categoryArtwork": [
+    "category-art/game-v4.png",
+    "category-art/books-v4.png"
+  ]
 }

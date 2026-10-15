@@ -1157,3 +1157,26 @@ function handleTagClick(tag: string): void {
   }
 }
 </style>
+
+<style>
+/* Embedded details never blur the permanent workspace. An opened overlay
+   owns its material outside this component; long-form facts stay open. */
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded {
+  background: transparent;
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+:root[data-surface-material="frosted"] .resource-library-context .detail-favorite {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="frosted"] .resource-library-context__launch-config-content {
+  background: transparent;
+  border-color: var(--surface-border-color);
+  border-inline: 0;
+  border-radius: 0;
+  padding-inline: 0;
+}
+</style>

@@ -578,6 +578,11 @@ describe('键盘打开/漫游/激活/Escape/焦点返回（批 3）', () => {
 
   it('Escape 关闭菜单并把焦点归还触发按钮', async () => {
     const { w } = await mountView()
+    // Inspector now starts closed; explicitly open it before testing Escape ownership.
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    await w.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+    await flushPromises()
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(true)
     const { card, menu } = await openMenu(w, '游戏')
     const trigger = card.find('[data-testid="category-more-trigger"]')
     expect(trigger.attributes('aria-expanded')).toBe('true')
@@ -875,6 +880,11 @@ describe('Teleport 后的点击判定（返工 P1）', () => {
 
   it('Escape 关闭并把焦点返回原触发按钮（Teleport 结构下）', async () => {
     const { w } = await mountView()
+    // Inspector now starts closed; explicitly open it before testing Escape ownership.
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    await w.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+    await flushPromises()
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(true)
     const { card, menu } = await openMenu(w, '我的合集')
     const trigger = card.find('[data-testid="category-more-trigger"]')
     await menu.trigger('keydown', { key: 'Escape' })

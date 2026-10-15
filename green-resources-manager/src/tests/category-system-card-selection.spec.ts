@@ -322,7 +322,7 @@ function expectNoCategoryWrites(api: FixtureApi): void {
 describe('CategoryCenterView system-card selection projection', () => {
   it('keeps the clicked system card selected from the same owner shown in the right rail', async () => {
     await withCategoryCenter(async ({ wrapper, router, api, navigationPaths }) => {
-      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(false)
       expect(wrapper.findAll(`.category-card--system.${CARD_SELECTED_CLASS}`)).toHaveLength(0)
 
       await systemCard(wrapper, CATEGORY_A_NAME).trigger('click')
@@ -384,7 +384,7 @@ describe('CategoryCenterView system-card selection projection', () => {
 
   it('keeps explicit enter separate from selection and navigates once to the built category location', async () => {
     await withCategoryCenter(async ({ wrapper, router, api, navigationPaths, expectedPathFor }) => {
-      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(false)
       const expectedPath = expectedPathFor(CATEGORY_A_ID)
 
       await systemCard(wrapper, CATEGORY_A_NAME).get('[data-testid="category-enter-action"]').trigger('click')
@@ -393,7 +393,7 @@ describe('CategoryCenterView system-card selection projection', () => {
       expect(navigationPaths).toEqual([expectedPath])
       expect(router.currentRoute.value.fullPath).toBe(expectedPath)
       expect(rightContextName(wrapper)).toBe(null)
-      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(false)
       expect(api.categoryMembersHydrate).not.toHaveBeenCalled()
       expect(api.categoryTagFacets).not.toHaveBeenCalled()
       expectNoCategoryWrites(api)

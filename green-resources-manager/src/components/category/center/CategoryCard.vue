@@ -30,9 +30,12 @@
     />
     <span v-if="category.color" class="category-card-colorbar" :style="{ background: category.color }" aria-hidden="true"></span>
     <div class="category-card-main">
+      <div v-if="cardStyle === 'illustrated' && category.kind === 'system'" class="category-card-art-strip" aria-hidden="true">
+        <CategoryArtwork :type="category.id" :icon="category.icon || ''" />
+      </div>
       <div class="category-card-head">
-        <span class="category-card-icon" aria-hidden="true">
-          <AdaptiveThemeIcon :name="resolveIconKey(category.icon || '')" :theme-id="themePack" :size="32" decorative />
+        <span v-if="cardStyle !== 'illustrated' || category.kind !== 'system'" class="category-card-icon" aria-hidden="true">
+          <CategoryGlyph :name="category.icon || ''" :size="28" decorative />
         </span>
         <span class="category-card-name" :title="category.displayName">{{ category.displayName }}</span>
         <span class="category-card-badge category-card-badge--kind">{{ kindBadge }}</span>
@@ -79,10 +82,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import AppIcon from '../../common/AppIcon.vue'
-import AdaptiveThemeIcon from '../../theme-icons/AdaptiveThemeIcon.vue'
+import CategoryGlyph from './CategoryGlyph.vue'
+import CategoryArtwork from './CategoryArtwork.vue'
+import { useCategoryCardStyle } from '../../../composables/useAppearance'
 import CategoryMoreMenu from './CategoryMoreMenu.vue'
-import { useThemePack } from '../../../composables/themeAssets/useThemeAssets'
-import { resolveIconKey } from '../../../utils/iconRegistry'
 import type { CategoryRecord } from '../../../types/category'
 import type { CategoryMenuAction } from './categoryMenu'
 
@@ -117,7 +120,7 @@ withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{ enter: []; select: [] }>()
-const themePack = useThemePack()
+const cardStyle = useCategoryCardStyle()
 const selectionButton = ref<HTMLButtonElement | null>(null)
 function selectCategory() {
   // Clicking card text uses the same focus/selection target as native keyboard activation.
@@ -221,7 +224,7 @@ function selectCategory() {
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-lg);
-  background: var(--bg-page);
+  background: transparent;
 }
 
 .category-card-name {
@@ -357,4 +360,19 @@ function selectCategory() {
   transform: translateY(1px);
 }
 
+/* A separate picture strip, never a busy image behind names or actions.
+   Contain preserves faces in both square art and landscape theme covers. */
+.category-card-art-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 104px;
+  height: 104px;
+  margin: -1rem -1rem 0;
+  padding: 0.375rem;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--bg-card) 24%, transparent);
+  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
+  pointer-events: none;
+}
 </style>

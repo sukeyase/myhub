@@ -12,7 +12,7 @@
       class="grm-desktop-frame-host"
       :navigation-mode="navigationMode"
       context-mode="hidden"
-      :style="frameStyle"
+      :style="[frameStyle, pageContentStyle]"
       :aria-label="appTitle"
     >
       <template #titlebar v-if="!isFolderWindow">

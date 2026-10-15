@@ -538,6 +538,9 @@ describe('CategoryCenterView compact layout public contract', () => {
       expect(createButtons).toHaveLength(1)
 
       const main = wrapper.get('main.adaptive-workspace-shell__main')
+      expect(wrapper.find('[data-workspace-panel="right"]').exists()).toBe(false)
+      await wrapper.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+      await flushPromises()
       const rightPanel = wrapper.get('[data-workspace-panel="right"]')
       const customTree = wrapper.get('[data-testid="category-row-list"]')
       expect(main.element.contains(customTree.element)).toBe(true)
@@ -717,7 +720,8 @@ describe('CategoryCenterView compact layout public contract', () => {
 
       expect(String(router.currentRoute.value.name)).toBe('category-center')
       expect(wrapper.find('[data-testid="category-context-summary"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="category-workspace-right-guide"]').exists()).toBe(false)
+      expect(wrapper.find('[data-workspace-panel="right"]').exists()).toBe(false)
       expect(api.categoryMembersHydrate).not.toHaveBeenCalled()
       expect(api.categoryTagFacets).not.toHaveBeenCalled()
       expectNoCategoryWrites(api)

@@ -181,7 +181,9 @@
     "raster/widescreen-dark.png",
     "raster/sidebar-panel.png",
     "raster/splash-background.png",
-    "raster/character-panel-night.png"
+    "raster/character-panel-night.png",
+    "raster/widescreen-integrated-day-v3.png",
+    "raster/widescreen-integrated-night-v3.png"
   ],
   "preferredCharacterPanel": "raster/right-character-panel-v2.png",
   "preferredNightCharacterPanel": "raster/character-panel-night.png",
@@ -196,5 +198,18 @@
     },
     "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
     "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
-  }
+  },
+  "activeBackgrounds": {
+    "revision": 3,
+    "light": "raster/widescreen-integrated-day-v3.png",
+    "dark": "raster/widescreen-integrated-night-v3.png",
+    "characterIntegrated": true,
+    "separateCharacterPanel": false
+  },
+  "categoryArtwork": [
+    "category-art/game-v3.png",
+    "category-art/video-v3.png",
+    "category-art/novel-v3.png",
+    "category-art/single-image-v3.png"
+  ]
 }

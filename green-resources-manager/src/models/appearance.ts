@@ -20,6 +20,12 @@ export type BackgroundSource = 'user' | 'theme' | 'none'
 export type BackgroundFit = 'cover' | 'contain' | 'stretch' | 'center'
 export type DensityLevel = 'compact' | 'comfortable' | 'relaxed'
 export type RadiusLevel = 'small' | 'medium' | 'large'
+export type CategoryCardStyle = 'minimal' | 'illustrated'
+
+export function resolveCategoryCardStyle(appearance: Pick<AppearanceSettings, 'categoryCardStyle'>): CategoryCardStyle {
+  return appearance.categoryCardStyle === 'illustrated' ? 'illustrated' : 'minimal'
+}
+
 export type SurfaceMaterial = 'ordinary' | 'frosted'
 
 /** Missing preference preserves the original theme-derived appearance. */
@@ -65,6 +71,7 @@ export interface AppearanceSettings {
   fontScale?: number
   radius?: RadiusLevel
   shadow?: ShadowLevel
+  categoryCardStyle?: CategoryCardStyle
   surfaceMaterial?: SurfaceMaterial
   background?: AppearanceBackground
 }
@@ -100,6 +107,7 @@ export const APPEARANCE_KEYS = [
   'appearance.radius',
   'appearance.shadow',
   'appearance.surfaceMaterial',
+  'appearance.categoryCardStyle',
 ] as const
 
 export type AppearancePathKey = (typeof APPEARANCE_KEYS)[number]
@@ -487,6 +495,9 @@ export function normalizeAppearance(
       ? (src.shadow as ShadowLevel)
       : DEFAULT_APPEARANCE.shadow,
   }
+  if (src.categoryCardStyle === 'minimal' || src.categoryCardStyle === 'illustrated') {
+    result.categoryCardStyle = src.categoryCardStyle
+  }
   if (src.surfaceMaterial === 'ordinary' || src.surfaceMaterial === 'frosted') {
     result.surfaceMaterial = src.surfaceMaterial
   }
@@ -619,6 +630,10 @@ export function applyAppearancePath(
         return fail('appearance.invalidEnum')
       }
       appearance.radius = value as RadiusLevel
+      break
+    case 'appearance.categoryCardStyle':
+      if (value !== 'minimal' && value !== 'illustrated') return fail('appearance.invalidEnum')
+      appearance.categoryCardStyle = value
       break
     case 'appearance.surfaceMaterial':
       if (value !== 'ordinary' && value !== 'frosted') return fail('appearance.invalidEnum')

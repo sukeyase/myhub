@@ -1,4 +1,10 @@
 {
+  "categoryCardStyle": {
+    "title": "Category card style",
+    "description": "Choose minimal icons or theme illustrations. Both keep the card layout. Independent of local glass; your choice is kept when switching themes.",
+    "minimal": "Minimal icons",
+    "illustrated": "Theme illustrations"
+  },
   "storageRelocationUnsupported": "Changing the library folder is currently unavailable to protect your database and attachments. Previously configured custom libraries continue to work.",
   "title": "Settings",
   "categories": {
@@ -46,9 +52,9 @@
     "forest": "Forest Theme",
     "ocean": "Ocean Theme",
     "cream": "Cream Ice Cream",
-    "a": "A · Minimal Glass",
-    "b": "B · Soft Collection",
-    "d": "D · Anime Starlight",
+    "a": "A · 绯雪",
+    "b": "B · 日代千鹤",
+    "d": "D · 马剃天爱星",
     "auto": "Follow System"
   },
   "autoStart": {
@@ -378,7 +384,7 @@
     "collapse": "Collapse player"
   },
   "surfaceMaterial": {
-    "title": "Frosted glass cards",
-    "description": "Use translucent frosted cards and player surfaces. Turn off for solid surfaces. Your choice stays the same when switching themes."
+    "title": "Glass and character background",
+    "description": "On: frosted cards with the theme character scene. Off: solid cards without the character. Category card style is separate; custom wallpaper is unaffected."
   }
 }

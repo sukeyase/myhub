@@ -32,6 +32,17 @@
         @update:model-value="onSurfaceMaterialChange"
       />
       
+      <SettingSelect
+        :disabled="isGeneralExitActionsBlocked"
+        :inert="isGeneralExitActionsBlocked"
+        :title="$t('settings.categoryCardStyle.title')"
+        :description="$t('settings.categoryCardStyle.description')"
+        :model-value="currentCategoryCardStyle"
+        :options="categoryCardStyleOptions"
+        data-testid="category-card-style-select"
+        @update:model-value="onCategoryCardStyleChange"
+      />
+
       <SettingToggle
         :disabled="isGeneralExitActionsBlocked"
         :inert="isGeneralExitActionsBlocked"
@@ -234,7 +245,7 @@ import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService'
 import appearanceManager from '../../composables/useAppearance'
-import { resolveSurfaceMaterial } from '../../models/appearance'
+import { resolveSurfaceMaterial, resolveCategoryCardStyle } from '../../models/appearance'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
 import SettingInput from './SettingInput.vue'
@@ -787,6 +798,15 @@ export default {
     }
   },
   computed: {
+    currentCategoryCardStyle(): string {
+      return resolveCategoryCardStyle(this.settings.appearance || {})
+    },
+    categoryCardStyleOptions() {
+      return [
+        { value: 'minimal', label: this.$t('settings.categoryCardStyle.minimal') },
+        { value: 'illustrated', label: this.$t('settings.categoryCardStyle.illustrated') },
+      ]
+    },
     frostedSurfacesEnabled(): boolean {
       return resolveSurfaceMaterial({
         themeId: this.settings.appearance?.themeId || this.settings.theme || 'auto',
@@ -856,6 +876,11 @@ export default {
       this.$emit('update:settings', { key, value })
     },
     
+    onCategoryCardStyleChange(style: string) {
+      if (!this.canAdmitGeneralSettingsIntent()) return
+      if (style !== 'minimal' && style !== 'illustrated') return
+      this.updateSetting('appearance.categoryCardStyle', style)
+    },
     onSurfaceMaterialChange(enabled: boolean) {
       if (!this.canAdmitGeneralSettingsIntent()) return
       this.updateSetting('appearance.surfaceMaterial', enabled ? 'frosted' : 'ordinary')

@@ -2085,8 +2085,8 @@ export default {
 .media-card--aggregate-readonly .media-info {
   flex: 0 0 auto;
   min-height: 0;
-  padding-block: max(6px, calc(var(--spacing-sm, 8px) * var(--card-scale, 1)));
-  padding-inline: max(8px, calc(var(--spacing-md, 12px) * var(--card-scale, 1)));
+  padding-block: var(--spacing-sm, 8px);
+  padding-inline: var(--spacing-md, 12px);
 }
 
 /* A short caption takes one line; optional metadata adds only its own space. */
@@ -2110,6 +2110,12 @@ export default {
   font-size: max(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)));
   font-weight: 600;
   line-height: 1.5;
+}
+
+/* Caption typography is a content role, independent of local material. */
+.media-card--resource-library .media-info > .media-title,
+.media-card--aggregate-readonly .media-info > .media-title {
+  font-size: clamp(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)), calc(var(--font-size-base, 0.875rem) * 1.15));
 }
 
 .exe-icon {

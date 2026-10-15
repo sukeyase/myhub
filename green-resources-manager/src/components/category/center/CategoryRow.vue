@@ -19,8 +19,9 @@
   >
     <span v-if="category.color" class="category-card-colorbar" :style="{ background: category.color }" aria-hidden="true"></span>
     <div class="category-row-main">
-      <span class="category-card-icon category-row__icon" aria-hidden="true">
-        <AdaptiveThemeIcon :name="resolveIconKey(category.icon || '')" :theme-id="themePack" :size="24" decorative />
+      <span class="category-card-icon category-row__icon" :class="{ 'category-card-icon--illustrated': cardStyle === 'illustrated' && category.kind === 'system' }" aria-hidden="true">
+        <CategoryArtwork v-if="cardStyle === 'illustrated' && category.kind === 'system'" :type="category.id" :icon="category.icon || ''" />
+        <CategoryGlyph v-else :name="category.icon || ''" :size="24" decorative />
       </span>
       <div class="category-row__body">
         <div class="category-card-head">
@@ -67,10 +68,10 @@
 
 <script setup lang="ts">
 import AppIcon from '../../common/AppIcon.vue'
-import AdaptiveThemeIcon from '../../theme-icons/AdaptiveThemeIcon.vue'
+import CategoryGlyph from './CategoryGlyph.vue'
+import CategoryArtwork from './CategoryArtwork.vue'
+import { useCategoryCardStyle } from '../../../composables/useAppearance'
 import CategoryMoreMenu from './CategoryMoreMenu.vue'
-import { useThemePack } from '../../../composables/themeAssets/useThemeAssets'
-import { resolveIconKey } from '../../../utils/iconRegistry'
 import type { CategoryRecord } from '../../../types/category'
 import type { CategoryMenuAction } from './categoryMenu'
 
@@ -91,7 +92,7 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ enter: [] }>()
-const themePack = useThemePack()
+const cardStyle = useCategoryCardStyle()
 </script>
 
 <style scoped>
@@ -274,4 +275,9 @@ const themePack = useThemePack()
   transform: translateY(1px);
 }
 
+.category-card-icon--illustrated {
+  flex: 0 0 4rem;
+  width: 4rem;
+  height: 2.75rem;
+}
 </style>

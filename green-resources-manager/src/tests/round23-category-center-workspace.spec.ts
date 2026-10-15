@@ -312,6 +312,9 @@ describe('23C 批 2｜CategoryCenterView 工作区外壳与加载状态', () => 
 
   it('右栏在未选分类阶段显示稳定引导态', async () => {
     const { w } = await mountView()
+    expect(w.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    await w.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+    await flushPromises()
     const guide = w.find('[data-testid="category-workspace-right-guide"]')
     expect(guide.exists()).toBe(true)
     expect(guide.text()).toContain(i18n.global.t('categories.center.workspaceRightGuide'))
@@ -320,6 +323,8 @@ describe('23C 批 2｜CategoryCenterView 工作区外壳与加载状态', () => 
 
   it('右栏关闭控件达到 44px 且位于检查器标题操作区，点击后仅关闭右栏', async () => {
     const { w } = await mountView()
+    await w.get('.adaptive-workspace-shell__toggle--right').trigger('click')
+    await flushPromises()
     const close = w.find('[data-testid="category-workspace-right-close"]')
     expect(close.exists()).toBe(true)
     expect(close.attributes('aria-label')).toBe(i18n.global.t('categories.center.workspaceRightClose'))
@@ -371,7 +376,7 @@ describe('23C 批 2｜CategoryCenterView 工作区外壳与加载状态', () => 
   it('三栏工作区与工具行真实控件契约（批 4：范围 chips + 名称搜索可用）', async () => {
     const { w } = await mountView()
     expect(w.find('.adaptive-workspace-shell').exists()).toBe(true)
-    expect(w.find('.resource-context-panel').exists()).toBe(true)
+    expect(w.find('.resource-context-panel').exists()).toBe(false)
     // 范围组：四个范围 chip 全部存在、可交互（不再是非交互占位）
     expect(w.find('[data-testid="category-scope"]').exists()).toBe(true)
     for (const scope of ['all', 'system', 'custom', 'hidden']) {

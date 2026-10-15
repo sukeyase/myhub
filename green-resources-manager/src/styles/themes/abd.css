@@ -213,6 +213,12 @@
   background-image: var(--theme-canvas-material);
 }
 
+/* Integrated v3 scenery already includes its intended atmospheric lighting.
+   Keep it clear in both materials; user pictures retain their own paint path. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  --theme-background-opacity: 1;
+}
+
 /* A custom picture wins over built-in art. "None" and disabled backgrounds
    suppress both the scenery and D character, including system-theme changes. */
 :is([data-theme="a"], [data-theme="b"], [data-theme="d"]):not([data-background-source="theme"]) #app::before,
