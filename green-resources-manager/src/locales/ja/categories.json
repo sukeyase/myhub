@@ -1,5 +1,7 @@
 {
   "center": {
+    "layoutHint": "ハンドルをドラッグしてカードを並べ替え",
+    "restoreLayout": "レイアウトを初期化",
     "title": "カテゴリセンター",
     "systemSection": "システムカテゴリ",
     "customSection": "カスタムカテゴリ",

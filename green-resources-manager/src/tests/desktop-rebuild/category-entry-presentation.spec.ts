@@ -518,7 +518,7 @@ describe('分类入口表现批次', () => {
     })
 
     expect(cssDeclarations(center.css, '.category-system-gallery', true)).toMatchObject({
-      'grid-template-columns': 'repeat(2, minmax(0, 1fr))',
+      'grid-template-columns': 'repeat(auto-fill, minmax(min(16rem, calc((100% - var(--spacing-md)) / 2)), 1fr))',
       gap: 'var(--spacing-md)',
       'grid-auto-rows': 'max-content',
       'align-items': 'stretch',

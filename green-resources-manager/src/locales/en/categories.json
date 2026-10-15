@@ -1,5 +1,7 @@
 {
   "center": {
+    "layoutHint": "Drag the grip to arrange cards",
+    "restoreLayout": "Restore layout",
     "title": "Category Center",
     "systemSection": "System Categories",
     "customSection": "Custom Categories",

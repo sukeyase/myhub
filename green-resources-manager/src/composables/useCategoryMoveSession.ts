@@ -40,6 +40,7 @@ import {
   resolveDropPlan,
   computeSiblingMoveOrderedIds,
   computeExpectedVersions,
+  computeDefaultSystemOrder,
   applyWritesOptimistic,
 } from '../components/category/center/reorderPlan'
 
@@ -73,6 +74,7 @@ export type CategoryQueueOp =
   | { kind: 'moveSibling'; categoryId: string; direction: -1 | 1 }
   | { kind: 'moveToParent'; categoryId: string; targetParentId: string | null }
   | { kind: 'drop'; intent: CategoryDropIntent }
+  | { kind: 'restoreSystemOrder' }
 
 export interface CategoryMoveSession {
   /** 乐观展示列表（页面渲染树/卡片序列的唯一来源）；当前无排队操作时等于权威快照。 */
@@ -88,6 +90,7 @@ export interface CategoryMoveSession {
   /** 拖拽放置：解析意图 → 必要时 moveParent + reorder 排队提交。 */
   drop: (intent: CategoryDropIntent) => void
   /** 卸载：丢弃晚到结果，不再写入状态或弹出提示。 */
+  restoreSystemOrder: () => void
   dispose: () => void
 }
 
@@ -167,7 +170,9 @@ export function useCategoryMoveSession(opts: CategoryMoveSessionOptions): Catego
   ): CategoryRecord[] {
     let working = base.map((c) => ({ ...c }))
     for (const op of actions) {
-      if (op.kind === 'moveSibling') {
+      if (op.kind === 'restoreSystemOrder') {
+        working = applyWritesOptimistic(working, [{ kind: 'reorder', orderedIds: computeDefaultSystemOrder(working) }])
+      } else if (op.kind === 'moveSibling') {
         const orderedIds = computeSiblingMoveOrderedIds(working, op.categoryId, op.direction)
         if (orderedIds) working = applyWritesOptimistic(working, [{ kind: 'reorder', orderedIds }])
       } else if (op.kind === 'moveToParent') {
@@ -325,8 +330,10 @@ export function useCategoryMoveSession(opts: CategoryMoveSessionOptions): Catego
 
   /** 执行单个语义操作（可能产生 1-2 次串行写；同一时间最多一个实际写请求）。 */
   async function executeOp(op: CategoryQueueOp): Promise<OpOutcome> {
-    if (op.kind === 'moveSibling') {
-      const orderedIds = computeSiblingMoveOrderedIds(lastCommitted, op.categoryId, op.direction)
+    if (op.kind === 'moveSibling' || op.kind === 'restoreSystemOrder') {
+      const orderedIds = op.kind === 'restoreSystemOrder'
+        ? computeDefaultSystemOrder(lastCommitted)
+        : computeSiblingMoveOrderedIds(lastCommitted, op.categoryId, op.direction)
       if (!orderedIds) return { ok: true, noop: true, context: 'reorder' } // 边界：零写
       // 绑定到本次 reorder 发出时的权威全集快照（验证基准）。
       const expectedIds = lastCommitted.map((c) => c.id)
@@ -483,5 +490,6 @@ export function useCategoryMoveSession(opts: CategoryMoveSessionOptions): Catego
     isProcessing.value = false
   }
 
-  return { categories, isProcessing, pendingCount, moveSibling, moveToParent, drop, dispose }
+  return { categories, isProcessing, pendingCount, moveSibling, moveToParent, drop,
+    restoreSystemOrder: () => enqueue({ kind: 'restoreSystemOrder' }), dispose }
 }

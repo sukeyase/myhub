@@ -267,22 +267,32 @@ describe('权限矩阵 system（批 3）', () => {
 
   it('system 上移/下移 → categoryReorder 携带全集 orderedIds + expectedVersions', async () => {
     const { w, api } = await mountView()
-    let { menu } = await openMenu(w, '电影')
-    await menu.find('[data-action-id="moveUp"]').trigger('click')
-    await flushPromises()
-    expect(api.categoryReorder).toHaveBeenCalledTimes(1)
-    const upInput = api.categoryReorder.mock.calls[0][0]
-    expect(upInput.orderedIds).toEqual(['videos', 'games', CUSTOM_ID])
-    expect(upInput.expectedVersions).toEqual({ videos: 1, games: 1, [CUSTOM_ID]: 2 })
+    let persisted = baseCategories()
+    api.categoryReorder.mockImplementation(async input => {
+      persisted = input.orderedIds.map((id, index) => ({
+        ...persisted.find(c => c.id === id)!, sortOrder: index + 1,
+        version: input.expectedVersions[id] + 1,
+      }))
+      return { ok: true, data: { categories: persisted } }
+    })
+    try {
+      let { menu } = await openMenu(w, '电影')
+      await menu.find('[data-action-id="moveUp"]').trigger('click')
+      await flushPromises()
+      expect(api.categoryReorder).toHaveBeenCalledTimes(1)
+      const upInput = api.categoryReorder.mock.calls[0][0]
+      expect(upInput.orderedIds).toEqual(['videos', 'games', CUSTOM_ID])
+      expect(upInput.expectedVersions).toEqual({ videos: 1, games: 1, [CUSTOM_ID]: 2 })
 
-    api.categoryReorder.mockClear()
-    ;({ menu } = await openMenu(w, '电影'))
-    await menu.find('[data-action-id="moveDown"]').trigger('click')
-    await flushPromises()
-    expect(api.categoryReorder).toHaveBeenCalledTimes(1)
-    const downInput = api.categoryReorder.mock.calls[0][0]
-    expect(downInput.orderedIds).toEqual(['games', CUSTOM_ID, 'videos'])
-    w.unmount()
+      api.categoryReorder.mockClear()
+      ;({ menu } = await openMenu(w, '电影'))
+      await menu.find('[data-action-id="moveDown"]').trigger('click')
+      await flushPromises()
+      expect(api.categoryReorder).toHaveBeenCalledTimes(1)
+      const downInput = api.categoryReorder.mock.calls[0][0]
+      expect(downInput.orderedIds).toEqual(['games', 'videos', CUSTOM_ID])
+      expect(downInput.expectedVersions).toEqual({ videos: 2, games: 2, [CUSTOM_ID]: 3 })
+    } finally { w.unmount() }
   })
 
   it('system 隐藏 → categoryUpdate({ isHidden: true }) 携带当前 version', async () => {

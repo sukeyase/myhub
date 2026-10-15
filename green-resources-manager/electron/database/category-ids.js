@@ -17,10 +17,7 @@
 'use strict'
 
 /** 10 个系统分类稳定 ID（= 现有 pageId，永不改变） */
-const SYSTEM_CATEGORY_IDS = Object.freeze([
-  'games', 'software', 'images', 'single-image', 'videos',
-  'anime-series', 'novels', 'websites', 'audio', 'other',
-])
+const SYSTEM_CATEGORY_IDS = Object.freeze(require('../../shared/system-category-order.json'))
 
 const SYSTEM_CATEGORY_ID_SET = new Set(SYSTEM_CATEGORY_IDS)
 

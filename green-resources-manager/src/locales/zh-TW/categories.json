@@ -1,5 +1,7 @@
 {
   "center": {
+    "layoutHint": "拖動把手調整卡片位置",
+    "restoreLayout": "恢復預設版面",
     "title": "分類中心",
     "systemSection": "系統分類",
     "customSection": "自訂分類",

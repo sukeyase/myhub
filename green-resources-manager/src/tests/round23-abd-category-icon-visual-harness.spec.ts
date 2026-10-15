@@ -497,6 +497,25 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
     expect(styleInventory.liveAdmissionAllowed).toBe(false)
   })
 
+  it('qualifies the keyed system drag tile and rejects detached or unrelated loop ownership', () => {
+    const sources = runner.readCategoryConsumerSourceTexts()
+    const file = runner.HOME_SOURCE_FILES.categoryPage
+    const analyze = (text: string) => runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: { ...sources, [file]: text } })
+    expect(analyze(sources[file]).sourceInventoryReady).toBe(true)
+    for (const [before, after, code] of [
+      ['v-for="cat in filteredSystem"', 'v-for="cat in filteredCustom"', 'CATEGORY_PAGE_CONSUMER_LOOP_INVALID:CategoryCard'],
+      ['class="system-category-tile"', 'class="unrelated-tile"', 'CATEGORY_PAGE_SYSTEM_TILE_OWNER_INVALID'],
+      [':data-system-category-id="cat.id"', ':data-system-category-id="other.id"', 'CATEGORY_PAGE_SYSTEM_TILE_OWNER_INVALID'],
+      ['<CategoryCard', '<CategoryCard v-for="cat in filteredSystem"', 'CATEGORY_PAGE_SYSTEM_TILE_OWNER_INVALID'],
+    ]) {
+      expect(sources[file]).toContain(before)
+      const result = analyze(sources[file].replace(before, after))
+      expect(result.sourceInventoryReady).toBe(false)
+      expect(result.liveAdmissionAllowed).toBe(false)
+      expect(result.blockers).toContainEqual({ code, file })
+    }
+  })
+
   it('qualifies only the current AppNavMenu 18px category list from SFC and TypeScript semantics', () => {
     const sourceTexts = runner.readCategoryConsumerSourceTexts()
     const navFile = runner.HOME_SOURCE_FILES.navigation

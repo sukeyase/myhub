@@ -987,7 +987,22 @@ function inspectCategoryCenterPageOwner(sourceTexts) {
       const hosts = collectTemplateElements(page.template, (node) => node.tag === 'div' && hasClass(node, definition.host)
         && (definition.id !== 'CategoryRow' || !hasClass(node, 'category-tree-list')))
       if (hosts.length !== 1 || !isWithinTemplateElement(hosts[0], consumer)) addIssue('CATEGORY_PAGE_CONSUMER_HOST_INVALID:' + definition.id)
-      const loops = (consumer.props || []).filter((prop) => prop.type === 7 && prop.name === 'for')
+      // System cards now live in a keyed drag tile. Qualify that exact owner,
+      // not an arbitrary ancestor loop that could bind an unrelated record.
+      let loopOwner = consumer
+      if (definition.id === 'CategoryCard') {
+        const tiles = collectTemplateElements(page.template, node => node.tag === 'div' && hasClass(node, 'system-category-tile'))
+        const tile = tiles.length === 1 ? tiles[0] : null
+        const ownerValid = tile && hosts.length === 1 && (hosts[0].children || []).includes(tile)
+          && (tile.children || []).includes(consumer)
+          && isProperty(singleBoundExpression(tile, 'key'), definition.alias, 'id')
+          && isProperty(singleBoundExpression(tile, 'data-system-category-id'), definition.alias, 'id')
+          && isIdentifier(singleBoundExpression(consumer, 'category'), definition.alias)
+          && !(consumer.props || []).some(prop => prop.type === 7 && prop.name === 'for')
+        if (!ownerValid) addIssue('CATEGORY_PAGE_SYSTEM_TILE_OWNER_INVALID')
+        loopOwner = tile
+      }
+      const loops = (loopOwner?.props || []).filter((prop) => prop.type === 7 && prop.name === 'for')
       if (loops.length !== 1 || !isVForBinding(loops[0]?.exp?.content, definition.alias, definition.source)) addIssue('CATEGORY_PAGE_CONSUMER_LOOP_INVALID:' + definition.id)
     }
   }

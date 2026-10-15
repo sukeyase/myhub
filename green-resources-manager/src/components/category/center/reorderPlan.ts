@@ -1,3 +1,4 @@
+import systemCategoryOrder from '../../../../shared/system-category-order.json'
 /**
  * Round 23C 批 8｜排序/移动会话的纯函数集（唯一会话算法，不另造第二套）
  *
@@ -331,4 +332,15 @@ export function applyWritesOptimistic(
     }
   }
   return working
+}
+
+/** Restore only system slots in the root order; custom roots/subtrees retain their positions. */
+export function computeDefaultSystemOrder(categories: readonly CategoryRecord[]): string[] {
+  const roots = categories.filter(c => c.parentId === null).sort(compareBySortOrderThenId)
+  const rank = new Map(systemCategoryOrder.map((id, index) => [id, index]))
+  const systems = roots.filter(c => c.kind === 'system').sort((a, b) =>
+    (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER))
+  let index = 0
+  return dfsPreorderIdsWithOverride(categories, null,
+    roots.map(c => c.kind === 'system' ? systems[index++].id : c.id))
 }

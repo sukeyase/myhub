@@ -122,11 +122,40 @@
             <!-- 系统分类：统一横向媒体入口卡（注册表投影决定顺序与可见性；
                  范围不含系统或该范围内无命中时整节隐藏）。 -->
             <section v-if="showSystemSection" class="category-section category-section--system" :aria-label="t('categories.center.systemSection')">
-              <h3 class="category-section-title">{{ t('categories.center.systemSection') }}</h3>
+              <div class="category-system-layout-actions">
+                <h3 class="category-section-title">{{ t('categories.center.systemSection') }}</h3>
+                <span>{{ t('categories.center.layoutHint') }}</span>
+                <button type="button" class="category-btn" data-testid="restore-system-layout" @click="restoreSystemLayout">{{ t('categories.center.restoreLayout') }}</button>
+              </div>
               <div class="category-system-gallery" data-testid="category-system-gallery">
-                <CategoryCard
+                <div
                   v-for="cat in filteredSystem"
                   :key="cat.id"
+                  class="system-category-tile"
+                  :data-system-category-id="cat.id"
+                  :class="{ 'is-dragging': dragState?.categoryId === cat.id,
+                    'is-drop-before': activeDropZone?.categoryId === cat.id && activeDropZone.kind === 'before',
+                    'is-drop-after': activeDropZone?.categoryId === cat.id && activeDropZone.kind === 'after' }"
+                  @dragover="previewSystemDrag($event, cat)"
+                  @drop="dropSystemDrag($event, cat)"
+                  @click.capture="guardSystemDragClick"
+                >
+                <button type="button" draggable="true" class="system-category-drag-handle"
+                  :aria-label="t('categories.center.dragGripAria', { name: cat.displayName })"
+                  :title="t('categories.center.dragGripAria', { name: cat.displayName })"
+                  :data-category-id="cat.id"
+                  @click.stop
+                  @dragstart.stop="startSystemDrag($event, cat)"
+                  @dragend="endSystemDrag"
+                  @keydown.alt.up.prevent="handleMoveSibling(cat, -1)"
+                  @keydown.alt.down.prevent="handleMoveSibling(cat, 1)"
+                  @keydown.esc.prevent="endSystemDrag"
+                ><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true" focusable="false">
+                    <circle cx="6" cy="4" r="1.4" /><circle cx="12" cy="4" r="1.4" />
+                    <circle cx="6" cy="9" r="1.4" /><circle cx="12" cy="9" r="1.4" />
+                    <circle cx="6" cy="14" r="1.4" /><circle cx="12" cy="14" r="1.4" />
+                  </svg></button>
+                <CategoryCard
                   :category="cat"
                   :selected="contextCategoryId === cat.id"
                   :count="store.countOf(cat.id)"
@@ -143,6 +172,7 @@
                   @select="handleRowSelect(cat)"
                   @enter="openCategory(cat)"
                 />
+                </div>
               </div>
             </section>
 
@@ -308,6 +338,7 @@ import {
   buildMyCategoryForest,
   childCapsuleProjection,
   siblingPositionOf,
+  compareBySortOrderThenId,
   contextDescendantRows,
   type MyCategoryNode,
   type ContextChildRow,
@@ -373,7 +404,7 @@ export default defineComponent({
     })
     /** 批 8｜乐观展示列表（页面树/卡片序列渲染来源）；无排队操作时 = 权威快照。 */
     const categories = session.categories
-    const displaySystem = computed(() => categories.value.filter((c) => c.kind === 'system'))
+    const displaySystem = computed(() => categories.value.filter((c) => c.kind === 'system').sort(compareBySortOrderThenId))
     const displayCustom = computed(() => categories.value.filter((c) => c.kind === 'custom'))
     // Round 23C 批 2：右栏开关由 useWorkspacePanels 唯一管理（对照 HomeView 先例）。
     // 左栏不渲染（无 #left 插槽，left-open 恒 false）；右栏默认关闭；主动选择或手动打开时才展示上下文。
@@ -695,7 +726,10 @@ export default defineComponent({
       // 批 6｜上移/下移为同级兄弟语义：首项禁用上移、末项禁用下移。
       // 兄弟集合与顺序口径与 useCategories.moveCategory 的 DFS 全集提交一致
       // （parentId 相同者互为兄弟；根集合含 system 与 custom 根）。
-      const position = siblingPositionOf(categories.value, cat.id)
+      const systemSiblings = displaySystem.value
+      const position = cat.kind === 'system'
+        ? { index: systemSiblings.findIndex(c => c.id === cat.id), size: systemSiblings.length }
+        : siblingPositionOf(categories.value, cat.id)
       const actions: CategoryMenuAction[] = [
         {
           id: 'search',
@@ -823,7 +857,12 @@ export default defineComponent({
 
     async function move(cat: CategoryRecord, direction: -1 | 1): Promise<void> {
       // 批 8｜与 Alt+方向键共用同一会话排序算法；失败提示由会话层统一处理。
-      session.moveSibling(cat.id, direction)
+      if (cat.kind === 'system') {
+        const index = displaySystem.value.findIndex(c => c.id === cat.id)
+        const neighbor = displaySystem.value[index + direction]
+        if (neighbor) session.drop({ categoryId: cat.id, targetParentId: null, refId: neighbor.id,
+          placement: direction < 0 ? 'before' : 'after' })
+      } else session.moveSibling(cat.id, direction)
       await nextTick()
       focusCategory(cat.id)
     }
@@ -901,13 +940,18 @@ export default defineComponent({
       dropValid.value = true
     }
     function previewDrag(intent: CategoryDropIntent): void {
-      if (!dragState.value) return
+      if (!dragState.value || !isSameDragSection(intent)) return
       const merged: CategoryDropIntent = { ...intent, categoryId: dragState.value.categoryId }
       activeDropZone.value = { kind: intent.placement, categoryId: intent.refId ?? intent.targetParentId ?? '' }
       dropValid.value = resolveDropPlan(categories.value, merged) !== null
     }
+    function isSameDragSection(intent: CategoryDropIntent): boolean {
+      const source = categories.value.find(c => c.id === dragState.value?.categoryId)
+      const target = categories.value.find(c => c.id === (intent.refId ?? intent.targetParentId))
+      return !!source && !!target && source.kind === target.kind
+    }
     function dropDrag(intent: CategoryDropIntent): void {
-      if (!dragState.value) return
+      if (!dragState.value || !isSameDragSection(intent)) { cancelDrag(); return }
       const merged: CategoryDropIntent = { ...intent, categoryId: dragState.value.categoryId }
       session.drop(merged)
       cancelDrag()
@@ -918,10 +962,60 @@ export default defineComponent({
       dropValid.value = true
     }
 
+    // System gallery uses the existing serialized reorder owner and persistent registry.
+    // Drag originates only on the grip; picture clicks keep their direct-entry behavior.
+    let suppressSystemClickUntil = 0
+    function startSystemDrag(event: DragEvent, cat: CategoryRecord): void {
+      startDrag(cat)
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', cat.id)
+      }
+    }
+    function systemDragIntent(event: DragEvent, cat: CategoryRecord): CategoryDropIntent | null {
+      const source = categories.value.find(c => c.id === dragState.value?.categoryId)
+      if (!source || source.kind !== 'system' || source.id === cat.id) return null
+      const target = event.currentTarget
+      if (!(target instanceof HTMLElement)) return null
+      const rect = target.getBoundingClientRect()
+      return { categoryId: source.id, targetParentId: null, refId: cat.id,
+        placement: event.clientX < rect.left + rect.width / 2 ? 'before' : 'after' }
+    }
+    function previewSystemDrag(event: DragEvent, cat: CategoryRecord): void {
+      const intent = systemDragIntent(event, cat)
+      if (!intent) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+      previewDrag(intent)
+    }
+    function dropSystemDrag(event: DragEvent, cat: CategoryRecord): void {
+      const intent = systemDragIntent(event, cat)
+      if (!intent) { endSystemDrag(); return }
+      event.preventDefault()
+      event.stopPropagation()
+      dropDrag(intent)
+      endSystemDrag()
+    }
+    function endSystemDrag(): void {
+      cancelDrag()
+      suppressSystemClickUntil = Date.now() + 350
+    }
+    function guardSystemDragClick(event: MouseEvent): void {
+      if (dragState.value || Date.now() < suppressSystemClickUntil) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }
+    }
+    function restoreSystemLayout(): void {
+      cancelDrag()
+      session.restoreSystemOrder()
+    }
+
     // ------------------------------------------------------------------
     // 批 8｜键盘（Alt+方向键）同级移动；操作后焦点保持在移动后的同分类行
     // ------------------------------------------------------------------
     function handleMoveSibling(record: CategoryRecord, direction: -1 | 1): void {
+      if (record.kind === 'system') { void move(record, direction); return }
       session.moveSibling(record.id, direction)
       void nextTick(() => focusCategory(record.id))
     }
@@ -979,6 +1073,7 @@ export default defineComponent({
       editDialog, deleteDialog, moveDialog,
       openMoveDialog, handleMoveConfirm,
       dragState, activeDropZone, dropValid, startDrag, previewDrag, dropDrag, cancelDrag,
+      startSystemDrag, previewSystemDrag, dropSystemDrag, endSystemDrag, guardSystemDragClick, restoreSystemLayout,
       handleMoveSibling,
       scope, searchQuery, scopeOptions, setScope, clearAllFilters,
       filteredSystem, filteredCustom,
@@ -1180,7 +1275,10 @@ export default defineComponent({
 }
 .category-system-gallery {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Use the actual central gallery width after inspector/scenic space. The
+     half-width floor retains two compact cards; wider galleries add tracks
+     around a comfortable 16rem target rather than stretching two posters. */
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, calc((100% - var(--spacing-md)) / 2)), 1fr));
   gap: var(--spacing-md);
   grid-auto-rows: max-content;
   align-items: stretch;
@@ -1190,6 +1288,74 @@ export default defineComponent({
   .category-system-gallery {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.system-category-tile {
+  position: relative;
+  display: flex;
+  min-inline-size: 0;
+}
+.system-category-drag-handle {
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline-start: 0.25rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+.system-category-drag-handle:hover:not(:disabled) {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  border-color: var(--border-color-strong);
+}
+.system-category-drag-handle:focus-visible {
+  background: var(--color-primary-soft);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.system-category-drag-handle:active:not(:disabled) {
+  cursor: grabbing;
+}
+.system-category-drag-handle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.system-category-tile.is-dragging {
+  opacity: 0.55;
+}
+.system-category-tile.is-drop-before::before,
+.system-category-tile.is-drop-after::after {
+  content: '';
+  position: absolute;
+  inset-block: 0.5rem;
+  inline-size: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  pointer-events: none;
+}
+.system-category-tile.is-drop-before::before {
+  inset-inline-start: -0.375rem;
+}
+.system-category-tile.is-drop-after::after {
+  inset-inline-end: -0.375rem;
+}
+.category-system-layout-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
 }
 /* 自定义分类纵向行：单列堆叠（收藏馆目标，非九宫格按钮墙）。 */
 .category-row-list {

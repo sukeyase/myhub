@@ -29,6 +29,8 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { setLanguage } from '../locales'
 import i18n from '../locales'
+import appearanceManager from '../composables/useAppearance'
+import { normalizeAppearance } from '../models/appearance'
 import {
   resolveDropPlan,
   computeSiblingMoveOrderedIds,
@@ -1555,4 +1557,141 @@ describe('七、分类移动会话权威响应完整性与身份校验修复', (
     expect(session.pendingCount.value).toBe(0)
     expect(session.isProcessing.value).toBe(false)
   })
+})
+
+// System layout uses the same persistent reorder IPC and serialized rollback owner as the tree.
+describe('System category grid layout', () => {
+  const tiles = (w: VueWrapper) => w.findAll('[data-system-category-id]').map(t => t.attributes('data-system-category-id'))
+  const tile = (w: VueWrapper, id: string) => w.get('[data-system-category-id="' + id + '"]')
+  async function drag(w: VueWrapper, source: string, target: string) {
+    await tile(w, source).get('.system-category-drag-handle').trigger('dragstart')
+    await tile(w, target).trigger('dragover', { clientX: 1 })
+    await tile(w, target).trigger('drop', { clientX: 1 })
+    await flushPromises()
+  }
+
+  it('drops via a separate grip, persists after remount, and suppresses release navigation', async () => {
+    appearanceManager.applyAppearance(normalizeAppearance({ themeId: 'auto', categoryCardStyle: 'illustrated' }))
+    const { w, api, router } = await mountCenter()
+    try {
+      await drag(w, 'games', 'videos')
+      expect(tiles(w)).toEqual(['videos', 'games'])
+      expect(api.categoryReorder).toHaveBeenCalledTimes(1)
+      expect(api.categoryUpdate).not.toHaveBeenCalled()
+      await tile(w, 'games').get('[data-testid="category-image-enter-action"]').trigger('click')
+      expect(router.currentRoute.value.name).toBe('category-center')
+      w.unmount()
+      const remounted = await mountCenter(api)
+      try { expect(tiles(remounted.w)).toEqual(['videos', 'games']) } finally { remounted.w.unmount() }
+    } finally {
+      if (w.exists()) w.unmount()
+      appearanceManager.applyAppearance(normalizeAppearance({ themeId: 'auto', categoryCardStyle: 'minimal' }))
+    }
+  })
+
+  it('cancellation and self-drop do not write or navigate', async () => {
+    const { w, api, router } = await mountCenter()
+    try {
+      await tile(w, 'games').get('.system-category-drag-handle').trigger('dragstart')
+      await tile(w, 'videos').trigger('dragover', { clientX: 1 })
+      expect(tile(w, 'videos').classes()).toContain('is-drop-after')
+      await tile(w, 'games').get('.system-category-drag-handle').trigger('dragend')
+      expect(w.find('.is-drop-after').exists()).toBe(false)
+      await drag(w, 'games', 'games')
+      expect(api.categoryReorder).not.toHaveBeenCalled()
+      expect(router.currentRoute.value.name).toBe('category-center')
+    } finally { w.unmount() }
+  })
+
+  it('failed reorder rolls back the rendered grid', async () => {
+    const api = makeApi()
+    api.categoryReorder.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    const { w } = await mountCenter(api)
+    try {
+      await drag(w, 'games', 'videos')
+      expect(tiles(w)).toEqual(['games', 'videos'])
+      expect(notify.toast).toHaveBeenCalled()
+    } finally { w.unmount() }
+  })
+
+  it('restores only system order, preserving custom subtree, names, hidden state and settings', async () => {
+    const cats = treeCategories()
+    cats[0] = { ...cats[0], sortOrder: 9, displayName: 'My games', isHidden: true, description: 'Keep me' }
+    const api = makeApi(cats)
+    const { w } = await mountCenter(api)
+    try {
+      await w.get('[data-testid="restore-system-layout"]').trigger('click')
+      await flushPromises()
+      expect(api.categoryResetSystem).not.toHaveBeenCalled()
+      expect(api.categoryUpdate).not.toHaveBeenCalled()
+      const result = await api.categoryList()
+      const restored = result.data!.categories
+      expect(restored.filter(c => c.kind === 'system').map(c => c.id)).toEqual(['games', 'videos'])
+      for (const before of cats) {
+        const after = restored.find(c => c.id === before.id)!
+        expect({ ...after, sortOrder: before.sortOrder, version: before.version }).toEqual(before)
+      }
+    } finally { w.unmount() }
+  })
+
+  it('keeps an accessible Alt+arrow fallback on the grip', async () => {
+    const { w, api, router } = await mountCenter()
+    try {
+      await tile(w, 'games').get('.system-category-drag-handle').trigger('keydown', { key: 'ArrowDown', altKey: true })
+      await flushPromises()
+      expect(tiles(w)).toEqual(['videos', 'games'])
+      expect(api.categoryReorder).toHaveBeenCalledTimes(1)
+      expect(router.currentRoute.value.name).toBe('category-center')
+    } finally { w.unmount() }
+  })
+  it('rejects system/custom cross-section drops without a parent update', async () => {
+    const { w, api } = await mountCenter()
+    try {
+      await tile(w, 'games').get('.system-category-drag-handle').trigger('dragstart')
+      const row = w.findAllComponents(MyCategoryTreeRow).find(r => r.props('record').id === P_ID)!
+      const intent: CategoryDropIntent = { categoryId: 'games', targetParentId: P_ID, refId: P_ID, placement: 'into' }
+      row.vm.$emit('dragPreview', intent)
+      row.vm.$emit('drop', intent)
+      await flushPromises()
+      expect(api.categoryUpdate).not.toHaveBeenCalled()
+      expect(api.categoryReorder).not.toHaveBeenCalled()
+      row.vm.$emit('dragstart', row.props('record'))
+      await tile(w, 'games').trigger('drop', { clientX: 1 })
+      expect(api.categoryReorder).not.toHaveBeenCalled()
+    } finally { w.unmount() }
+  })
+
+  it('reset failure preserves custom order and the last successful dragged order', async () => {
+    const { w, api } = await mountCenter()
+    try {
+      await drag(w, 'games', 'videos')
+      api.categoryReorder.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+      await w.get('[data-testid="restore-system-layout"]').trigger('click')
+      await flushPromises()
+      expect(tiles(w)).toEqual(['videos', 'games'])
+      expect(api.categoryResetSystem).not.toHaveBeenCalled()
+      expect(api.categoryUpdate).not.toHaveBeenCalled()
+    } finally { w.unmount() }
+  })
+
+  it('projects pending sort order immediately and queues a reverse keyboard move against it', async () => {
+    const api = makeApi()
+    const persist = api.categoryReorder.getMockImplementation()!
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    api.categoryReorder.mockImplementationOnce(async input => { await gate; return persist(input) })
+    const { w } = await mountCenter(api)
+    try {
+      await tile(w, 'games').get('.system-category-drag-handle').trigger('keydown', { key: 'ArrowDown', altKey: true })
+      expect(tiles(w)).toEqual(['videos', 'games'])
+      await tile(w, 'games').get('.system-category-drag-handle').trigger('keydown', { key: 'ArrowUp', altKey: true })
+      expect(tiles(w)).toEqual(['games', 'videos'])
+      expect(api.categoryReorder).toHaveBeenCalledTimes(1)
+      release()
+      await flushPromises()
+      expect(api.categoryReorder).toHaveBeenCalledTimes(2)
+      expect(tiles(w)).toEqual(['games', 'videos'])
+    } finally { release(); await flushPromises(); w.unmount() }
+  })
+
 })
