@@ -753,7 +753,7 @@ defineExpose({
   gap: 4px;
   padding: 2px 8px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
 }

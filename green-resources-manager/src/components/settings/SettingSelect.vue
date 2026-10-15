@@ -101,9 +101,9 @@ export default {
 
 .setting-select {
   padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-input);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
   color: var(--text-primary);
   font-size: 0.9rem;
   transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;

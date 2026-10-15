@@ -1,24 +1,23 @@
 # 现有接口登记表（开发复用入口）
 
-> 依据当前工作树源码静态核对，日期：2026-10-14。本文登记已经存在的实现，不代表本次执行过测试、启动过 Electron、验证过 Windows 原生能力或调用过 HTTP 服务。源码、类型声明与运行结果有差异时，以 handler 校验和对应测试为准，并补充契约测试；不要复制出第二套实现。
+> 依据当前工作树源码静态核对，日期：2026-10-15。本文登记已经存在的实现，不代表本次执行过测试、启动过 Electron、验证过 Windows 原生能力或调用过 HTTP 服务。源码、类型声明与运行结果有差异时，以 handler 校验和对应测试为准，并补充契约测试；不要复制出第二套实现。
 
 快速查阅：[模块状态](development-status.md) · [完整历史验证](interface-registry-history.md)。
 
-## 最新状态快照（2026-10-15 02:02 UTC：portable通过与文档整理候选）
+## 最新状态快照（2026-10-15 04:05 UTC：左侧播放器、独立材质与功能配色）
 
-- 已发布开发提交`05ef3a9512ad599ec1f402e20ffd90991ae816ba`，树`cd76f11866cceafb182f89478f1269035847597a`，父提交a37746f；8条源码/测试/文档路径已核对，check-runs=0不等于CI通过。收据`../../../evidence/recommendation-ranking-final/published.json`；不是主分支合并或正式发行
-- 当前待发布7路径批次为6份主文档/历史文档及`round4c-open-with-default-guard.spec.ts`。仅测试准备/清理修正，beforeAll预热不挂载，保留3项真实handler合同、默认5秒及独立fixture，新增2项清理/迟到续行回归；普通5/5、shuffle5/5（seed4015）及TypeScript通过，主任务/独立复核无阻断。证据`../../../evidence/round4c-open-default-fix/README.md`；尚未宣称该批发布
-- 确认的生产缺陷：合法IPC惩罚字典未含constructor自有项时，两个评分入口读取继承的Object.prototype.constructor，产生NaN。`recommendation-service.js`仅对context/home两处惩罚读取补自有属性检查；13项回归修前10失败/3通过，修后12文件292项普通/shuffle通过。IPC handler未改，既有危险键拒绝、有限数值校验及警告语义保持；证据`../../../evidence/recommendation-own-penalties-next/README.md`
-- 有界最终选择沿原recommendation-service owner调用内部`recommendation-top-k.js`最差优先heap，以稳定序号保留相等项顺序；完整群体评分、全局份额、availability顺序、locale比较、分组/目录折叠、SQL/探针及公开返回合同保持。修正基线上156组完整查询对比（含活动驱动home constructor兴趣）与2,000组随机群体、最终14文件302项普通/shuffle通过，独立复核无正确性阻断；证据`../../../evidence/recommendation-topk-experiment/corrected-baseline/RESULT.md`
-- 无效直接调用的自有NaN/字符串惩罚仍在IPC有效输入合同之外；不声称为任意畸形直接调用定义heap等价性。旧隔离报告中的promotion hold及301项为中间状态，以修正后活动home覆盖的302项报告为准；未增加公共服务API或放宽输入守卫
-- 性能证据有界：旧有限分数普通A/B中位5716.1/5420.9ms且范围重叠，三组诊断局部ranking差值中位降低32.9ms；修正后实际字节单对A总5440.3/rank237.4ms，B总5968.3/rank155.1ms，总耗时反增528ms、ranking减82.3ms。仅支持局部排序收益，不证明稳定总耗时改善、因果总回归或预算闭合；不追加诊断重跑。见`../../../evidence/recommendation-topk-experiment/corrected-baseline/TIMING-RESULT.md`
-- 最终service/helper的node --check、TypeScript及Vite均退出0；前端入口仍为`main-CbhfXipU.js` / `GenericResourceView-oQP8cP58.js`，2,779份新鲜运行时文件匹配且包含新后端。Linux D1178×814合成音频/图片推荐图库加载、点击刷新后重绘，Ctrl+Q退出0；证据`../../../evidence/recommendation-ranking-final/native-report.md`及两张截图。GUI不覆盖constructor缺陷或10万实体，相关证明来自专门测试；冻结源码的首次聚合终态见下一条
-- 首次本轮聚合729文件727通过/2失败，10,957测试10,929通过/2失败/26跳过，791.44秒，退出1，sourceStable=true。失败为PERF-02的3016.707174ms＞原3000ms，以及`round23-app-shell-navigation-componentization.spec.ts:1498`首个真实App.vue导航集成用例超过默认5000ms；证据`../../../evidence/recommendation-ranking-aggregate/verification-summary.json`及portable.log。冷导入/测试准备诊断及有界修正见下一条，不认定生产回归；此前PERF-02/PERF-03失败及中断记录保留，预算不变
-- 首个App导航5秒超时已作测试准备修正：仅`round23-app-shell-navigation-componentization.spec.ts`增加beforeAll冷依赖图预热，不预挂载、不增加超时，每次测试的resetModules、独立IPC/Pinia/router与清理归属保持。隔离原样诊断3346ms（import2648/prep502/mount-ready147ms）未重现聚合超时，不证明全部因果；修后46项普通/46项shuffle（seed23016）通过，首个App约170ms。证据`../../../evidence/app-shell-cold-setup-next/README.md`；主任务修后TypeScript退出0、新鲜2,779文件同步完成，最终聚合App-shell全部46项通过，完整终态见下一条。生产代码未变，沿用此前Vite/原生证据，不宣称新原生验收
-- 上轮最终聚合729文件728通过/1失败，10,957测试10,929通过/2失败/26跳过，931.32秒，退出1，sourceStable=true；唯一失败文件`round4c-open-with-default-guard.spec.ts`第183/222行前两项均超过默认5000ms。推荐性能门禁仅本次通过，历史阈值波动仍开放，不宣称整体全绿、稳定性能或因果总提速。证据`../../../evidence/recommendation-ranking-aggregate-final/verification-summary.json`及portable.log；隔离诊断确认首个GRV冷导入6882ms及超时后共享mock重叠，handler仅0–1ms；未复现第二项聚合的确切超时模式，不推断生产handler挂起。证据`../../../evidence/round4c-open-default-diagnostic/README.md`；该历史失败由本批测试准备修正及下述新聚合跟进，不删改原失败记录
-- **最新所选portable聚合通过**：729文件全部通过，10,959测试10,933通过/0失败/26跳过，813.90秒，退出0，sourceStable=true；证据`../../../evidence/open-default-fixture-aggregate-retry/verification-summary.json`。首轮因传输断开、会话未知/日志停滞且无exit而中断，保留`../../../evidence/open-default-fixture-aggregate/interruption.txt`，不计通过/失败终态。性能本次通过仍非稳定时延保证，原预算与历史波动保留；不是无排除全套、Windows或完整业务验收
-- 05ef新Linux tar及提取AppRun经真实GUI终端启动均退出0，加载各自实际ASAR、page/preload标记通过；两个隔离根均有11份配置及430,080字节数据库，physical proof passed=true。证据`../../../package-ranking-linux-20261015/evidence/native-physical-data-proof.json`及已完成报告`../../../package-ranking-linux-20261015/evidence/report.md`和smoke日志；这不是重启持久化、数据库内容或完整业务认证。此前a377直接AppImage因缺libfuse.so.2在app-ready前退出1，未改宿主环境；05ef提取启动通过不等于FUSE挂载通过
-- Windows真实原生、听觉质量及完整状态矩阵仍未验；DBus/Ctrl+F12/cwd可选mods警告、旧SIGSEGV未定因保持。恢复执行/自动更新禁用、技能上传暂停；本次只整理3份主文档及3份同目录历史文档，未改运行时代码或运行测试/构建；历史证据完整保留，较早表内验证日期不覆盖本节状态
+- 已发布分支仍为8632ad7；当前UI候选未更新分支、未合并主分支或正式发行。03:28回滚后由未引用WIP81acf8b恢复2,178个blob并重建用户修订；恢复检查点`f0f9698adb6eeeb1b497a7909d85359c458aa754`也不是发布证明
+- 播放器40px封面位于左导航设置/用户入口上方；导航隐藏才使用边缘备用入口，相邻浮层按视口约束定位。单一GlobalAudioPlayer引擎仅切展示，AudioSettings保留左侧默认/可选底部，沿原保存/退出owner及重置广播；portal纳入导航焦点圈，空入口不占Tab
+- 独立`appearance.surfaceMaterial`选择ordinary/frosted，经`data-surface-material`统一资源/首页/密码本及播放器；缺省兼容A/auto玻璃，显式选择独立于themeId。仅frosted且theme/user背景时清除指定不透明祖先，ordinary、None及拖拽边界保持；不另造资源或主题状态
+- 内建功能accent沿primary统一，D夜间为暖中性而非玫红；主/次/选中层级、前景及开关拇指用语义令牌。装饰性A/B/D素材与美术accent保留，四语言键补齐；资源网格流动列宽约380px内部宽度可容两列，更窄单列；窄空详情派生可见性不改桌面手动偏好
+- 用户授权50k/100k预算由3s/6s改为4s/8s，是验收条件调整而非提速证明；数据规模、SQL次数、正确性、内存和测试超时不变，旧门禁失败保留。恢复后定向播放器116、材质36、配色33、MediaCard边框11、viewport普通/shuffle各17项通过，范围不相加为全量
+- **最新所选portable通过**：735/735文件，11,032测试11,006通过/0失败/26跳过，514.65秒，退出0；2,839份源码及dist前后一致。证据`../../../evidence/ui-recovered-retry/verification-summary.json`；有意排除6个历史材料及5个Windows原生文件，不是无排除完整套件或稳定时延保证
+- 恢复后首轮735文件734通过/1失败、11,032测试11,005通过/1失败/26跳过，509.51秒、退出1，2,167份源码一致；唯一typography-last导入顺序失败以main.scss恢复末尾导入修正，15定向项、TypeScript及Vite通过，再执行上述重跑。证据`../../../evidence/ui-recovered-final/verification-summary.json`；最终入口`main-CD5z7fHC.js`
+- 更早UI聚合732文件725通过/7失败（10,906通过/56失败/26跳过）与733文件732通过/1失败（10,977通过/3失败/26跳过）仍属历史失败；旧R8精确CSS锚、设置/配色/网格合同及3项桌面viewport夹具分别跟进，不抹去失败或降低安全断言
+- 当前Linux原生A/B/D日夜样本已见左播放器/统一功能色，131%双列；特殊文件名WAV第2曲播放、暂停及seek45秒通过，frosted跨D→B→A及重启保持（数据库核对）。图片/日志在`../../../evidence/ui-recovered-final/`；日间Ctrl+Q观察到清理，但无捕获数字退出码，不写exit0；设置初帧短暂默认ON后加载ordinary属待润色，未证明持久化丢失
+- **交互式OS缩放曾出现条纹，原因未定、仍待调查**；应用关闭后终端也受影响。相同构建/启动参数正常重启后，普通1180×812→800×600及玻璃800×600→1173×796→800×600未复现，131%双列且无空右侧遮罩；截图`../../../evidence/ui-recovered-final/d-ordinary-800.png`及`d-frosted-800-resize-recheck.png`。当前GPU禁用，重测不等于根因修复；非全主题/状态/听觉质量或Windows认证，旧SIGSEGV仍未定因
+- 新鲜Linux tar构建退出0：`../../../package-left-glass-final-20261015/out-tar/藏宝箱 0.7.5.tar.gz`；实际ASAR803份runtime、11配置、4第三方文件及许可证核对通过，提取Electron ABI121/SQLite探针退出0。报告`../../../package-left-glass-final-20261015/evidence/report.md`；**尚无包GUI验收**，AppImage helper恢复后缺失、本轮未构建；不改变此前缺libfuse.so.2证据或宿主设置
+- 本轮仅协调现有模块/接口与验收状态；恢复/自动更新禁用及技能上传暂停保持。旧最新快照逐字保存至[阶段记录](status-history-ui-20261015.md)，原三份历史归档不改；当前功能分支发布仍待核对
 
 ## 1. 开发前先查这里
 
@@ -50,6 +49,10 @@
 | 工作区标签与文件夹窗口 | `useWorkspaceStartPage.ts`、`useWorkspaceStartNavigation.ts`；`src/types/workspace-tab.ts` | `tab-handlers.js`、`window/workspace-tab-state.js`、`folder-window.js` | 单凭 URL 更新假装路由已完成；遗漏 ready/failed 握手 |
 
 上表前端文件无前缀时，composable 位于 `src/composables/`，service 位于 `src/services/`。下文给出精确接口索引。
+| 左侧音频展示/布局 | `App.vue` / `AppSidebar.vue`提供左侧host与隐藏导航fallback；`GlobalAudioPlayer.vue`提供封面入口/相邻浮层/可选底部 | 单一播放引擎与队列；`audioPlayerLayout`沿AudioSettings→SettingsView保存队列，`audio-player-layout-changed`同步切换/重置 | 不创建第二播放器，不因展示切换重启音频；portal根纳入既有导航焦点圈，空入口不占Tab |
+| 独立表面材质 | `models/appearance.ts`、`useAppearance.ts`、GeneralSettings与共享surface CSS；ordinary/frosted、`data-surface-material` | 可选`appearance.surfaceMaterial`沿既有外观保存；缺省legacy A/auto，显式选择独立于themeId | 不另造主题/资源状态；ordinary、None背景及拖拽保护不变，不将玻璃开关解释为换美术 |
+| 功能配色与前景 | 既有theme/action语义令牌及控件消费者；内建功能accent→primary，选中行用低强调色 | 纯展示；D夜间暖中性，装饰accent和A/B/D素材保持 | 不复制功能逻辑，不把配色计算当全主题原生对比度认证 |
+| 流动资源网格/窄详情 | ResourceLibraryCollection、library-shell.scss、GenericResourceView派生显示 | 网格列宽与窄窗详情可见性沿已有owner，保留桌面手动偏好 | 不新增资源查询/选择状态，不以测试viewport代替真实缩放验收 |
 
 ## 3. 共享模型和返回约定
 

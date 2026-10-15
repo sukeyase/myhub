@@ -276,7 +276,7 @@ export default {
 .btn-confirm {
   padding: 10px 20px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   border-radius: 8px;
   font-size: 14px;

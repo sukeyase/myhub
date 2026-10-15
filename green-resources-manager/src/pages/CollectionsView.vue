@@ -629,7 +629,7 @@ export default {
   min-height: 48px;
   padding: 0 18px;
   background: var(--color-primary-hover);
-  color: #fff;
+  color: var(--action-primary-fg);
 }
 
 .grm-desktop-collections__primary-action:hover {

@@ -191,8 +191,9 @@ describe('Archive real localized UI', () => {
 
 describe('Archive scoped style contracts (native rendering verified separately)', () => {
   const source = readFileSync('src/components/settings/ArchiveSettings.vue', 'utf8')
-  it('uses compact A/B/D materials, bounded scrolling and container-based narrow layout', () => {
-    for (const theme of ['a', 'b', 'd']) expect(source).toContain(`[data-theme="${theme}"] .archive-settings__group`)
+  it('uses shared card tokens, preserves A translucency, bounded scrolling and narrow layout', () => {
+    expect(source).toContain('border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-xs)')
+    expect(source).toContain('color-mix(in srgb, var(--bg-card) 84%, transparent)')
     expect(source).toContain('container: archive-settings / inline-size')
     expect(source).toContain('@container archive-settings (max-width: 420px)')
     expect(source).toContain('max-height: min(26rem, 50vh)')
@@ -206,6 +207,6 @@ describe('Archive scoped style contracts (native rendering verified separately)'
     expect(source).toContain('min-height: 44px')
     expect(source).toContain('color: color-mix(in srgb, var(--status-error) 72%, var(--text-primary))')
     expect(source).toContain('background: var(--color-primary)')
-    expect(source).toContain('color: var(--text-inverse)')
+    expect(source).toContain('color: var(--action-primary-fg)')
   })
 })

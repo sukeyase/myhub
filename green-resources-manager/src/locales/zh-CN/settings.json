@@ -367,5 +367,18 @@
     "saveFailedTitle": "设置保存失败",
     "saveFailed": "设置保存失败！",
     "testFailed": "测试设置失败: {error}"
+  },
+  "audioPlayer": {
+    "position": "播放器位置",
+    "description": "在左侧主栏显示歌曲封面，点击展开切歌和播放控制；也可保留底部播放器。",
+    "mainbar": "左侧主栏封面（推荐）",
+    "bottom": "底部播放器",
+    "title": "音频播放器",
+    "nowPlaying": "正在播放",
+    "collapse": "收起播放器"
+  },
+  "surfaceMaterial": {
+    "title": "毛玻璃卡片",
+    "description": "开启后，卡片和播放器使用半透明毛玻璃；关闭使用普通实色表面。独立于主题配色，切换主题后保留选择。"
   }
 }

@@ -1094,7 +1094,7 @@ export default {
   border: 1px solid var(--color-primary-active);
   border-radius: 0.55rem;
   background: var(--color-primary-active);
-  color: #fff;
+  color: var(--action-primary-fg);
   font: inherit;
   font-size: 0.875rem;
   font-weight: 600;

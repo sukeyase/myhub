@@ -503,7 +503,7 @@ export default defineComponent({
 .category-btn-primary {
   background: var(--primary-color, #3b82f6);
   border-color: var(--primary-color, #3b82f6);
-  color: #ffffff;
+  color: var(--action-primary-fg);
 }
 .category-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

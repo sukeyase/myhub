@@ -342,7 +342,7 @@ defineExpose({
   // 取消按钮（主要按钮，在右边，默认高亮）
   &--cancel {
     background: var(--color-primary, #66c0f4);
-    color: white;
+    color: var(--action-primary-fg);
     
     &:hover:not(:disabled) {
       background: var(--color-primary-hover, #4da8d4);

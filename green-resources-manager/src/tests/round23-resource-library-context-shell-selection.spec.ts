@@ -586,6 +586,9 @@ interface GrvVm {
   showDetailDialog: boolean
   selectedItem: unknown
   workspaceRightOpen: boolean
+  workspaceRightVisible: boolean
+  setWorkspaceViewportMode: (mode: 'desktop' | 'tablet' | 'compact') => void
+  setWorkspaceHostWidth: (width: number) => void
   onRightPanelToggle: (open: boolean) => void
   handleContextFolderOpen: (crumb: unknown) => void
   handleContextGroupMemberSelect: (selection: HomeGroupMemberSelection) => void
@@ -898,6 +901,81 @@ describe('Part B｜GenericResourceView #right 壳线与选择链', () => {
       }
       expect(w.find('.grv-right-panel-empty').exists()).toBe(true)
       expect(workspaceLayoutPersistence.save).not.toHaveBeenCalled()
+    })
+  })
+
+  it('B04a1 resize never promotes a saved empty docked pane into a modal', async () => {
+    await withWorkspaceLayoutPersistence({ rightOpen: true }, async ({ w, workspaceLayoutPersistence }) => {
+      const vm = w.vm
+      if (!isGrvVm(vm)) throw new Error('GRV vm 缺少详情状态')
+      vm.setWorkspaceViewportMode('desktop')
+      vm.setWorkspaceHostWidth(1920)
+      await flushPromises()
+      expect(vm.workspaceRightOpen).toBe(true)
+      expect(vm.workspaceRightVisible).toBe(true)
+      const overlayModes: Array<'compact' | 'tablet'> = ['compact', 'tablet']
+      for (const mode of overlayModes) {
+        vm.setWorkspaceViewportMode(mode)
+        await flushPromises()
+        expect(vm.workspaceRightOpen).toBe(true)
+        expect(vm.workspaceRightVisible).toBe(false)
+      }
+      vm.setWorkspaceViewportMode('desktop')
+      vm.setWorkspaceHostWidth(640)
+      await flushPromises()
+      expect(vm.workspaceRightVisible).toBe(false)
+      vm.setWorkspaceHostWidth(1920)
+      await flushPromises()
+      expect(vm.workspaceRightVisible).toBe(true)
+      expect(workspaceLayoutPersistence?.save).not.toHaveBeenCalled()
+    })
+  })
+
+  it('B04a2 manual empty overlays work until close or a responsive mode transition', async () => {
+    await withWorkspaceLayoutPersistence({ rightOpen: true }, async ({ w }) => {
+      const vm = w.vm
+      if (!isGrvVm(vm)) throw new Error('GRV vm 缺少详情状态')
+      vm.setWorkspaceViewportMode('compact')
+      await flushPromises()
+      expect(vm.workspaceRightVisible).toBe(false)
+      vm.onRightPanelToggle(true)
+      await flushPromises()
+      expect(vm.workspaceRightVisible).toBe(true)
+      expect(vm.selectedItem).toBeNull()
+      vm.onRightPanelToggle(false)
+      await flushPromises()
+      expect(vm.workspaceRightVisible).toBe(false)
+      vm.onRightPanelToggle(true)
+      await flushPromises()
+      expect(vm.workspaceRightVisible).toBe(true)
+      vm.setWorkspaceViewportMode('tablet')
+      await flushPromises()
+      expect(vm.workspaceRightOpen).toBe(true)
+      expect(vm.workspaceRightVisible).toBe(false)
+      vm.onRightPanelToggle(true)
+      await flushPromises()
+      expect(vm.workspaceRightVisible).toBe(true)
+    })
+  })
+
+  it('B04a3 real detail remains visible across resize and hides when its context closes', async () => {
+    await withWorkspaceLayoutPersistence({ rightOpen: true }, async ({ w, workspaceLayoutPersistence }) => {
+      const vm = w.vm
+      if (!isGrvVm(vm)) throw new Error('GRV vm 缺少详情状态')
+      await w.find('.stub-card').trigger('click')
+      await flushPromises()
+      const overlayModes: Array<'compact' | 'tablet'> = ['compact', 'tablet']
+      for (const mode of overlayModes) {
+        vm.setWorkspaceViewportMode(mode)
+        await flushPromises()
+        expect(vm.workspaceRightVisible).toBe(true)
+        expect(vm.selectedItem).not.toBeNull()
+      }
+      await w.find('[data-testid="dp-close"]').trigger('click')
+      await flushPromises()
+      expect(vm.workspaceRightOpen).toBe(true)
+      expect(vm.workspaceRightVisible).toBe(false)
+      expect(workspaceLayoutPersistence?.save).not.toHaveBeenCalled()
     })
   })
 

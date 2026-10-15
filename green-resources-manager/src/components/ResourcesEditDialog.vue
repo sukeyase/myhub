@@ -1593,9 +1593,9 @@ export default {
 
 .btn-browse {
   padding: var(--spacing-md, 12px) var(--spacing-xl, 20px);
-  background: var(--accent-color);
-  color: white;
-  border: none;
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-fg);
+  border: 1px solid var(--action-secondary-border);
   border-radius: var(--radius-md, 6px);
   font-size: 1rem;
   font-weight: 500;
@@ -1605,7 +1605,7 @@ export default {
 }
 
 .btn-browse:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--action-secondary-hover);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
@@ -1655,7 +1655,7 @@ export default {
   width: 80px;
   height: 80px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
 }
 
@@ -1677,11 +1677,11 @@ export default {
 }
 
 .btn-cover-action {
-  background: var(--accent-color);
-  color: white;
-  border: none;
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-fg);
+  border: 1px solid var(--action-secondary-border);
   padding: 10px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-weight: 500;
   display: flex;
@@ -1692,7 +1692,7 @@ export default {
 }
 
 .btn-cover-action:hover {
-  background: var(--accent-hover);
+  background: var(--action-secondary-hover);
 }
 
 .btn-cover-action.btn-clear {
@@ -1731,7 +1731,7 @@ export default {
   color: var(--text-primary);
   border: 1px solid var(--border-color);
   padding: 10px 20px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   transition: all 0.3s ease;
 }
@@ -1742,7 +1742,7 @@ export default {
 
 .btn-confirm {
   background: var(--color-primary);
-  color: white;
+  color: var(--action-primary-fg);
   border: 1px solid transparent;
   padding: 10px 20px;
   border-radius: var(--radius-md, 6px);
@@ -1769,7 +1769,7 @@ export default {
   color: var(--text-primary);
   border: 1px solid var(--border-color);
   padding: 8px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-weight: 500;
   display: flex;
@@ -1826,7 +1826,7 @@ export default {
   margin-bottom: 20px;
   background: #fee;
   border: 1px solid #fcc;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: #c33;
 }
 

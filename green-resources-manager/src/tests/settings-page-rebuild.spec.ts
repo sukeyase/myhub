@@ -6,6 +6,9 @@ import i18n, { getCurrentLanguage, setLanguage } from '../locales'
 import appearanceManager from '../composables/useAppearance'
 import saveManager from '../utils/SaveManager'
 import SettingsView from '../pages/SettingsView.vue'
+import GlobalAudioPlayer from '../components/GlobalAudioPlayer.vue'
+import AudioSettings from '../components/settings/AudioSettings.vue'
+import confirmService from '../utils/ConfirmService'
 
 const categoryIds = [
   'general',
@@ -260,5 +263,42 @@ describe('设置页窄屏分类浮层', () => {
     } finally {
       unmountTracked(wrapper)
     }
+  })
+})
+
+
+describe('audio layout reset integration', () => {
+  it.each([true, false])('only broadcasts the default player layout after an accepted successful reset (saved=%s)', async saved => {
+    const settings = await mountSettings(1178)
+    const player = mount(GlobalAudioPlayer, { props: { mainbarTarget: '' } })
+    const panel = mount(AudioSettings, { props: { settings: (settings.vm as any).settings, 'onUpdate:settings': (change: any) => (settings.vm as any).handleSettingUpdate(change) } })
+    try {
+      await flushPromises()
+      await panel.get('select').setValue('bottom')
+      expect((player.vm as any).playerLayout).toBe('bottom')
+      vi.spyOn(confirmService, 'confirm').mockResolvedValue(true)
+      vi.mocked(saveManager.saveSettings).mockResolvedValue(saved)
+      await (settings.vm as any).resetSettings(); await flushPromises()
+      expect((player.vm as any).playerLayout).toBe(saved ? 'mainbar' : 'bottom')
+      expect(saveManager.saveSettings).toHaveBeenCalled()
+    } finally { panel.unmount(); player.unmount(); unmountTracked(settings) }
+  })
+
+  it('does not broadcast a late reset result after the settings owner unmounts', async () => {
+    const settings = await mountSettings(1178)
+    const events: string[] = []
+    const listener = (event: Event) => events.push((event as CustomEvent).detail)
+    window.addEventListener('audio-player-layout-changed', listener)
+    try {
+      vi.spyOn(confirmService, 'confirm').mockResolvedValue(true)
+      let finish!: (result: boolean) => void
+      vi.mocked(saveManager.saveSettings).mockImplementation(() => new Promise(resolve => { finish = resolve }))
+      const resetting = (settings.vm as any).resetSettings()
+      await flushPromises()
+      expect(finish).toBeTypeOf('function')
+      unmountTracked(settings)
+      finish(true); await resetting; await flushPromises()
+      expect(events).toEqual([])
+    } finally { window.removeEventListener('audio-player-layout-changed', listener) }
   })
 })

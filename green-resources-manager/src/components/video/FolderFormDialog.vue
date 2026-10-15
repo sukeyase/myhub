@@ -463,7 +463,7 @@ export default {
 
 .btn-confirm {
   background: var(--primary-color, #007bff);
-  color: white;
+  color: var(--action-primary-fg);
 }
 
 .btn-confirm:hover:not(:disabled) {

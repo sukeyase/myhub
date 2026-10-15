@@ -250,7 +250,7 @@ export default {
   padding: 10px 20px; border-radius: 6px; cursor: pointer;
 }
 .btn-confirm {
-  background: var(--accent-color); color: white; border: none;
+  background: var(--accent-color); color: var(--action-accent-fg); border: none;
   padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: 600;
 }
 .btn-confirm:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -270,7 +270,7 @@ export default {
 .sync-tags-label { display: block; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
 .sync-tags-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .sync-tags-chip {
-  background: var(--accent-color); color: white;
+  background: var(--accent-color); color: var(--action-accent-fg);
   font-size: 0.75rem; padding: 2px 8px; border-radius: 4px;
 }
 .sync-tags-empty { color: var(--text-secondary); font-size: 0.85rem; }

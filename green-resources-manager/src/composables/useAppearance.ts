@@ -19,6 +19,7 @@
 
 import {
   DEFAULT_APPEARANCE,
+  resolveSurfaceMaterial,
   migrateAppearance,
   normalizeAppearance,
   syncLegacyProjection,
@@ -139,6 +140,7 @@ class AppearanceManager {
     this.resolvedTheme = resolvedTheme
     root.setAttribute('data-theme', isPackTheme ? packId : themeId)
     root.setAttribute('data-color-scheme', resolvedTheme)
+    root.setAttribute('data-surface-material', resolveSurfaceMaterial(appearance))
     try {
       root.style.colorScheme = resolvedTheme
     } catch { /* 忽略 */ }

@@ -246,7 +246,7 @@ export default {
 .folder-card-meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
 .folder-meta-tag { background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; padding: 1px 6px; border-radius: 4px; }
 .folder-card-tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
-.folder-tag { background: var(--accent-color); color: white; font-size: 0.7rem; padding: 1px 6px; border-radius: 4px; }
+.folder-tag { background: var(--accent-color); color: var(--action-accent-fg); font-size: 0.7rem; padding: 1px 6px; border-radius: 4px; }
 .folder-card-count { text-align: center; color: var(--text-secondary); font-size: 0.75rem; margin-top: 4px; }
 .folder-card-expand-indicator,
 .folder-card-collapse-indicator {

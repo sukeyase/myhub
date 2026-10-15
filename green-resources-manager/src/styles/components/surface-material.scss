@@ -1,0 +1,61 @@
+/* Material is independent of palette and artwork. Only existing surface roots
+   receive backdrop blur; foreground text and controls remain opaque. */
+:root[data-surface-material] {
+  --surface-card-background: var(--bg-card);
+  --surface-popover-background: var(--bg-popover);
+  --surface-backdrop-filter: none;
+  --surface-border-color: var(--border-color);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
+  :root[data-surface-material="frosted"] {
+    --surface-card-background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+    --surface-popover-background: color-mix(in srgb, var(--bg-popover) 92%, transparent);
+    --surface-backdrop-filter: blur(12px) saturate(112%);
+    --surface-border-color: color-mix(in srgb, var(--border-color) 80%, var(--bg-card));
+  }
+}
+
+:root[data-surface-material] .media-card[data-type] {
+  background: var(--surface-card-background);
+  backdrop-filter: var(--surface-backdrop-filter);
+  -webkit-backdrop-filter: var(--surface-backdrop-filter);
+}
+
+:root[data-surface-material] .home-resource-card,
+:root[data-surface-material] .home-package-card,
+:root[data-surface-material] .archive-settings__group {
+  background: var(--surface-card-background);
+  backdrop-filter: var(--surface-backdrop-filter);
+  -webkit-backdrop-filter: var(--surface-backdrop-filter);
+}
+
+/* The existing card owns material; do not add a second translucent card shell. */
+:root[data-surface-material] .resource-collection__items > .resource-collection__item {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Bottom mode shares the preference; the compact rail trigger stays unpainted. */
+:root[data-surface-material] .global-audio-player:not(.global-audio-player--compact) {
+  background: var(--surface-popover-background);
+  border-top-color: var(--surface-border-color);
+  backdrop-filter: var(--surface-backdrop-filter);
+  -webkit-backdrop-filter: var(--surface-backdrop-filter);
+}
+
+/* The drop-zone canvas is otherwise opaque (including on hover). Reveal only
+   an already enabled background behind frosted cards; retain drag feedback. */
+:root[data-surface-material="frosted"]:is([data-background-source="theme"], [data-background-source="user"])
+.generic-resource-workspace .resource-content:not(.drag-over) {
+  background: transparent;
+}
+
+/* Match Home's existing theme-art clearance for explicitly selected custom art. */
+:root[data-surface-material="frosted"][data-background-source="user"]
+.home-workspace-shell__workspace.adaptive-workspace-shell,
+:root[data-surface-material="frosted"][data-background-source="user"]
+.home-workspace-shell__workspace > .adaptive-workspace-shell__main {
+  background: transparent;
+}

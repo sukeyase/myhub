@@ -956,7 +956,7 @@ export default {
   font-size: 0.75rem;
   font-weight: 500;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border-radius: var(--radius-md);
   white-space: nowrap;
   flex-shrink: 0;
@@ -1153,7 +1153,7 @@ export default {
 
 .btn-open {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   padding: 12px 24px;
   border-radius: 8px;
@@ -1191,7 +1191,7 @@ export default {
 
 .btn-visit {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   padding: 12px 24px;
   border-radius: 8px;

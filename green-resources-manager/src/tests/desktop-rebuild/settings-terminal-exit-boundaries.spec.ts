@@ -1012,10 +1012,17 @@ describe('SettingsView 父退出终止与取消边界', () => {
       audioButton.click()
       await flushBoundedUiWork()
       expect(mounted.host.querySelector('[data-category="audios"][aria-current="page"]')).not.toBeNull()
-      const audioCue = mounted.host.querySelector(
-        '[data-testid="settings-content"] .settings-section .empty-state h4',
+      const audioCard = mounted.host.querySelector<HTMLFieldSetElement>(
+        '[data-testid="settings-content"] fieldset.audio-settings',
       )
-      expect(audioCue?.textContent?.trim()).toBe('更多音频设置')
+      expect(audioCard).not.toBeNull()
+      expect(audioCard?.disabled).toBe(false)
+      expect(audioCard?.querySelector('.setting-title')?.textContent?.trim()).toBe('播放器位置')
+      const audioLayout = audioCard?.querySelector<HTMLSelectElement>('select.setting-select')
+      expect(audioLayout).not.toBeNull()
+      expect(audioLayout?.value).toBe('mainbar')
+      expect(Array.from(audioLayout?.options ?? []).map(option => option.value)).toEqual(['mainbar', 'bottom'])
+      expect(audioCard?.querySelector('label')?.htmlFor).toBe(audioLayout?.id)
       expect(mounted.host.querySelector('.grm-desktop-game-settings-page')).toBeNull()
       expect(mounted.host.querySelector('.grm-desktop-general-settings')).toBeNull()
 

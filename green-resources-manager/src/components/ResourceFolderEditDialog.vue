@@ -502,7 +502,7 @@ export default {
 }
 .btn-confirm {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   padding: 10px 20px;
   border-radius: 6px;
@@ -547,7 +547,7 @@ export default {
 .btn-browse {
   padding: 10px 16px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -584,7 +584,7 @@ export default {
 .btn-cover-select {
   padding: 6px 14px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   border-radius: 4px;
   cursor: pointer;
@@ -613,7 +613,7 @@ export default {
 .btn-sync-tags {
   padding: 8px 16px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   border-radius: 6px;
   cursor: pointer;

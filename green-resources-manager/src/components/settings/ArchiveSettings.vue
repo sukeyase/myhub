@@ -77,7 +77,7 @@ export default {
 
 <style scoped>
 .archive-settings { container: archive-settings / inline-size; width: 100%; min-width: 0; padding: 0; border: 0; color: var(--text-primary); }
-.archive-settings__group { position: relative; display: grid; gap: 1rem; box-sizing: border-box; min-width: 0; margin: 0; padding: 1rem; border: 1px solid color-mix(in srgb, var(--border-color) 82%, var(--color-primary) 18%); border-radius: var(--radius-xl); background: var(--bg-card); }
+.archive-settings__group { position: relative; display: grid; gap: 1rem; box-sizing: border-box; min-width: 0; margin: 0; padding: 1rem; border: 1px solid var(--border-color); border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-xs); }
 .archive-settings__heading { display: grid; grid-template-columns: 0.7rem minmax(0, 1fr); gap: 0.65rem; align-items: start; }
 .archive-settings__mark { width: 0.55rem; height: 0.55rem; margin-block-start: 0.34rem; border: 1px solid var(--color-primary); border-radius: 50%; background: var(--color-primary-soft); }
 .archive-settings__heading h3 { margin: 0; font-size: 1rem; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
@@ -86,10 +86,10 @@ export default {
 .password-editor-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; padding-block-end: 0.85rem; border-bottom: 1px solid var(--border-color); }
 .password-count { color: var(--text-secondary); font-size: 0.875rem; overflow-wrap: anywhere; }
 .password-actions, .footer-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; }
-.archive-settings button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; box-sizing: border-box; min-height: 44px; max-width: 100%; padding: 0.55rem 0.85rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-popover); color: var(--text-primary); font: inherit; font-size: 0.875rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out); }
+.archive-settings button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; box-sizing: border-box; min-height: 44px; max-width: 100%; padding: 0.55rem 0.85rem; border: 1px solid var(--action-secondary-border); border-radius: var(--radius-md); background: var(--action-secondary-bg); color: var(--action-secondary-fg); font: inherit; font-size: 0.875rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out); }
 .archive-settings button :deep(.app-icon) { flex-shrink: 0; }
-.archive-settings button:hover:not(:disabled) { border-color: var(--color-primary); background: var(--color-primary-soft); }
-.archive-settings .btn-save { background: var(--color-primary); border-color: var(--color-primary); color: var(--text-inverse); }
+.archive-settings button:hover:not(:disabled) { border-color: var(--color-primary); background: var(--action-secondary-hover); }
+.archive-settings .btn-save { background: var(--color-primary); border-color: var(--color-primary); color: var(--action-primary-fg); }
 .archive-settings .btn-save:hover:not(:disabled) { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
 .archive-settings button:active:not(:disabled) { background: var(--color-primary-soft); border-color: var(--color-primary-active); box-shadow: inset 0 0 0 1px var(--color-primary-active); }
 .archive-settings .btn-save:active:not(:disabled) { background: var(--color-primary-active); }
@@ -106,12 +106,12 @@ export default {
 .empty-passwords { padding: 1.5rem 0.5rem; text-align: center; color: var(--text-secondary); }
 .empty-passwords p, .password-load-status p { margin: 0; font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
 .password-load-status { display: grid; justify-items: start; gap: 0.75rem; padding-block-start: 1rem; color: var(--text-secondary); }
+ .archive-settings :is(.btn-open-folder, .btn-open-file) { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.archive-settings :is(.btn-open-folder, .btn-open-file):hover:not(:disabled) { background: var(--action-secondary-bg); color: var(--text-primary); }
 .password-editor-footer { padding-block-start: 0.85rem; border-top: 1px solid var(--border-color); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-:global([data-theme="a"] .archive-settings__group) { background: color-mix(in srgb, var(--bg-card) 84%, transparent); box-shadow: var(--shadow-xs); backdrop-filter: blur(0.55rem); }
-:global([data-theme="b"] .archive-settings__group) { border-radius: var(--radius-lg); background-image: repeating-linear-gradient(180deg, transparent 0, transparent 0.6rem, color-mix(in srgb, var(--color-primary) 2%, transparent) 0.6rem, color-mix(in srgb, var(--color-primary) 2%, transparent) 0.67rem); box-shadow: none; }
+:global([data-theme="a"] .archive-settings__group) { background: color-mix(in srgb, var(--bg-card) 84%, transparent); backdrop-filter: blur(var(--theme-content-blur, 0.55rem)); }
 :global([data-theme="b"] .archive-settings__mark) { border-radius: 2px; transform: rotate(45deg); }
-:global([data-theme="d"] .archive-settings__group) { border-inline-start-width: 2px; background: linear-gradient(135deg, color-mix(in srgb, var(--color-primary-soft) 48%, transparent), transparent 46%), var(--bg-card); }
 :global([data-theme="d"] .archive-settings__mark) { border-color: transparent; border-radius: 85% 20% 85% 20%; background: color-mix(in srgb, var(--color-accent) 62%, var(--color-primary-soft)); transform: rotate(28deg); }
 @container archive-settings (max-width: 420px) {
   .password-editor-header { align-items: stretch; flex-direction: column; }

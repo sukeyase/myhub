@@ -231,28 +231,28 @@ export default {
 .checkbox-text { color: var(--text-primary); font-size: 0.875rem; user-select: none; }
 .file-input-group { display: flex; gap: var(--spacing-md, 12px); align-items: flex-start; flex-wrap: wrap; }
 .file-input-group .fun-input { flex: 1 1 200px; min-width: 0; max-width: 100%; }
-.btn-browse { padding: var(--spacing-md, 12px) var(--spacing-xl, 20px); background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: var(--radius-md, 6px); font-size: 1rem; font-weight: 500; cursor: pointer; transition: all var(--transition-base, 0.3s ease); white-space: nowrap; }
+.btn-browse { padding: var(--spacing-md, 12px) var(--spacing-xl, 20px); background: var(--action-secondary-bg); color: var(--action-secondary-fg); border: 1px solid var(--action-secondary-border); border-radius: var(--radius-md, 6px); font-size: 1rem; font-weight: 500; cursor: pointer; transition: all var(--transition-base, 0.3s ease); white-space: nowrap; }
 .btn-browse:hover:not(:disabled) { background: var(--bg-popover); border-color: var(--color-primary); }
 .btn-browse:disabled { background: var(--bg-tertiary); color: var(--text-secondary); cursor: not-allowed; opacity: 0.6; }
 .image-preview { width: 100%; margin-top: var(--spacing-md, 12px); padding: var(--spacing-md, 12px); background: var(--bg-tertiary); border-radius: var(--radius-md, 6px); border: 1px solid var(--border-color); }
 .image-preview img { max-width: 100%; max-height: 300px; object-fit: contain; border-radius: var(--radius-sm, 4px); }
 .cover-selection-container { display: flex; flex-direction: column; gap: 15px; }
 .cover-preview { display: flex; align-items: center; gap: 15px; padding: 15px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 8px; }
-.cover-preview img { width: 80px; height: 80px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color); }
+.cover-preview img { width: 80px; height: 80px; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--border-color); }
 .cover-preview-info { flex: 1; min-width: 0; }
 .cover-filename { color: var(--text-secondary); font-size: 0.9rem; word-break: break-all; line-height: 1.4; }
 .cover-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.btn-cover-action { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; display: flex; align-items: center; gap: 6px; transition: background 0.3s ease; font-size: 0.9rem; }
+.btn-cover-action { background: var(--action-secondary-bg); color: var(--action-secondary-fg); border: 1px solid var(--action-secondary-border); padding: 10px 16px; border-radius: var(--radius-md); cursor: pointer; font-weight: 500; display: flex; align-items: center; gap: 6px; transition: background 0.3s ease; font-size: 0.9rem; }
 .btn-cover-action:hover:not(:disabled) { background: var(--bg-popover); border-color: var(--color-primary); }
 .btn-cover-action.btn-clear { border-color: var(--danger-color); }
 .btn-cover-action.btn-clear:hover:not(:disabled) { background: var(--status-error-soft); border-color: var(--danger-color); }
 .btn-cover-action .btn-icon { font-size: 1rem; }
 .btn-cover-action:disabled { background: var(--bg-secondary); color: var(--text-secondary); cursor: not-allowed; opacity: 0.6; }
 .engine-auto-detect { margin-bottom: 1rem; }
-.btn-auto-detect { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; display: flex; align-items: center; gap: 6px; transition: all 0.3s ease; font-size: 0.9rem; width: 100%; justify-content: center; }
+.btn-auto-detect { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-md); cursor: pointer; font-weight: 500; display: flex; align-items: center; gap: 6px; transition: all 0.3s ease; font-size: 0.9rem; width: 100%; justify-content: center; }
 .btn-auto-detect:hover:not(:disabled) { background: var(--bg-secondary); border-color: var(--color-primary); }
 .btn-auto-detect:disabled { opacity: 0.5; cursor: not-allowed; }
-.form-error-message { padding: 15px; margin-bottom: 20px; background: #fee; border: 1px solid #fcc; border-radius: 6px; color: #c33; }
+.form-error-message { padding: 15px; margin-bottom: 20px; background: #fee; border: 1px solid #fcc; border-radius: var(--radius-md); color: #c33; }
 .form-error-message p { margin: 5px 0; font-size: 0.9rem; }
 .btn-browse, .btn-cover-action, .btn-auto-detect {
   min-height: 44px; max-width: 100%; box-sizing: border-box;

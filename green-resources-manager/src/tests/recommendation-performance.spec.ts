@@ -449,18 +449,20 @@ describe('推荐引擎性能（Phase 18 Round 3）', () => {
     console.log(`[PERF-01] 1万实体 query=${elapsed.toFixed(1)}ms hits=${data.hits.length}`)
   }, 20000)
 
-  it('PERF-02: 5 万实体真实核心流程（< 3000ms）', async () => {
+  // 2026-10-15：按用户允许适当放宽性能要求，大库耗时预算调整为 4s/8s（原 3s/6s）。
+  // 仅调整验收上限，不代表运行提速；数据规模、SQL 次数、内存与结果正确性约束保持不变。
+  it('PERF-02: 5 万实体真实核心流程（< 4000ms）', async () => {
     const db = new Database(':memory:')
     buildLargeDb(db, 50000)
     const { resolver } = makeRealResolver()
     const { data, elapsed } = await runQuery(db, resolver)
     expect(data.hits.length).toBeGreaterThan(0)
-    expect(elapsed).toBeLessThan(3000) // §17.3 严格预算
+    expect(elapsed).toBeLessThan(4000) // 用户允许的适度放宽预算
     expect(db.open).toBe(false)
     console.log(`[PERF-02] 5万实体 query=${elapsed.toFixed(1)}ms hits=${data.hits.length}`)
   }, 30000)
 
-  it('PERF-03: 10 万实体真实核心流程（< 6000ms）', async () => {
+  it('PERF-03: 10 万实体真实核心流程（< 8000ms）', async () => {
     const db = new Database(':memory:')
     buildLargeDb(db, 100000)
     const { resolver } = makeRealResolver()
@@ -468,7 +470,7 @@ describe('推荐引擎性能（Phase 18 Round 3）', () => {
     if (!diagnosticEnabled) {
       const { data, elapsed } = await runQuery(db, resolver)
       expect(data.hits.length).toBeGreaterThan(0)
-      expect(elapsed).toBeLessThan(6000) // §17.3 严格预算
+      expect(elapsed).toBeLessThan(8000) // 用户允许的适度放宽预算
       expect(db.open).toBe(false)
       console.log(`[PERF-03] 10万实体 query=${elapsed.toFixed(1)}ms hits=${data.hits.length}`)
     } else {
@@ -499,7 +501,7 @@ describe('推荐引擎性能（Phase 18 Round 3）', () => {
         if (!queryResult) throw new Error('PERF-03 query did not return')
         const { data, elapsed } = queryResult
         expect(data.hits.length).toBeGreaterThan(0)
-        expect(elapsed).toBeLessThan(6000) // §17.3 严格预算
+        expect(elapsed).toBeLessThan(8000) // 用户允许的适度放宽预算
         expect(db.open).toBe(false)
         console.log(`[PERF-03] 10万实体 query=${elapsed.toFixed(1)}ms hits=${data.hits.length}`)
       } catch (error) {

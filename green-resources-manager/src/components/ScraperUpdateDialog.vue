@@ -251,7 +251,7 @@ export default {
 }
 .btn-confirm {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
 }
 .btn-confirm:hover:not(:disabled) { background: var(--accent-hover); }

@@ -1931,7 +1931,7 @@ export default {
 }
 
 .media-card[data-type].media-card--resource-library-multi-selected {
-  border: 2px dashed var(--color-accent, var(--media-card-accent));
+  border: 2px dashed var(--media-card-accent);
 }
 
 .media-card[data-type].rating-border-5 {

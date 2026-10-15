@@ -319,7 +319,7 @@ export default {
 .btn-retry:hover,
 .btn-import:hover {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
 }
 .children-load-more {
   text-align: center;

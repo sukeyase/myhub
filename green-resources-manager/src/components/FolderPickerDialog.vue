@@ -229,7 +229,7 @@ export default {
 .modal-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 .btn-cancel { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); padding: 8px 20px; border-radius: 6px; cursor: pointer; }
-.btn-confirm { background: var(--accent-color); color: white; border: none; padding: 8px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+.btn-confirm { background: var(--accent-color); color: var(--action-accent-fg); border: none; padding: 8px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; }
 .btn-confirm:disabled { opacity: 0.5; cursor: not-allowed; }
 .empty-hint { text-align: center; padding: 30px 0; color: var(--text-secondary); }
 .loading-hint { text-align: center; padding: 12px 0; color: var(--text-secondary); }

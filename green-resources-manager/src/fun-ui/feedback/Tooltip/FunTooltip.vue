@@ -156,7 +156,7 @@ function getArrowColor(): string {
   
   &--primary {
     background: var(--accent-color, #66c0f4);
-    color: #fff;
+    color: var(--action-accent-fg);
   }
   
   &--danger {

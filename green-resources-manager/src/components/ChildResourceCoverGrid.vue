@@ -256,7 +256,7 @@ export default {
   margin-top: 8px;
   padding: 6px 16px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   border-radius: 6px;
   cursor: pointer;

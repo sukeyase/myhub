@@ -421,7 +421,10 @@ describe('品牌、窄栏和滚动布局合同', () => {
       const identity = wrapper.get('.grm-desktop-navigation__identity').element
       const menu = wrapper.get('.grm-desktop-navigation__menu').element
       const summary = wrapper.get('.grm-desktop-user-summary').element
-      expect(directChildren).toEqual([brand, identity, menu, summary])
+      const footer = wrapper.get('.grm-desktop-navigation__footer').element
+      const audioHost = wrapper.get('#leftbar-audio-player').element
+      expect(directChildren).toEqual([brand, identity, menu, footer])
+      expect(Array.from(footer.children)).toEqual([audioHost, summary])
       expect(identity.textContent).toContain('资源库')
       expect(menu.contains(content.element)).toBe(true)
 
@@ -483,7 +486,7 @@ describe('品牌、窄栏和滚动布局合同', () => {
     expect(sidebarCss).toMatch(/\.grm-desktop-navigation\[data-v-nav-sidebar\]\s*\{[^}]*overflow:\s*hidden/s)
     expect(sidebarCss).toContain('grid-template-columns: 56px minmax(128px, 1fr)')
     expect(sidebarCss).toContain('grid-template-rows: 56px minmax(0, 1fr) auto')
-    expect(sidebarCss).toMatch(/\.grm-desktop-navigation__user-summary\[data-v-nav-sidebar\]\s*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*3/s)
+    expect(sidebarCss).toMatch(/\.grm-desktop-navigation__footer\[data-v-nav-sidebar\]\s*\{[^}]*grid-column:\s*1[^}]*grid-row:\s*3/s)
     expect(menuCss).toContain('grid-template-columns: 56px minmax(128px, 1fr)')
     expect(menuCss).toContain('grid-template-columns: 56px;')
     expect(menuCss).toMatch(/\.grm-desktop-navigation__primary-scroll\[data-v-nav-menu\]\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/s)

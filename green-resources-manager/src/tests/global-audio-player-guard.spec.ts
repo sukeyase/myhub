@@ -108,6 +108,7 @@ vi.mock('../utils/formatters', () => ({
 
 // ---------------------------------------------------------------------------
 import type { StorageBinding } from '../types/storageBinding'
+import { getInsertDriveDialog } from '../services/dialogRegistry'
 const GlobalAudioPlayer = (await import('../components/GlobalAudioPlayer.vue')).default
 
 // ---------------------------------------------------------------------------
@@ -160,6 +161,8 @@ describe('GlobalAudioPlayer guard', () => {
     vi.clearAllMocks()
     resetMockCoordinator()
     mockDialogShow.mockReset()
+    // clearAllMocks preserves test 28's null implementation; restore the default per test.
+    vi.mocked(getInsertDriveDialog).mockReset().mockReturnValue(dialogRefForTest)
 
     // Mock global Audio constructor
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

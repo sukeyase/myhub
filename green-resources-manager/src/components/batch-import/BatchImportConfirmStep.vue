@@ -193,7 +193,7 @@ const { t } = useI18n()
 .batch-import-confirm__tag {
   padding: 2px 8px;
   background: var(--accent-color);
-  color: #fff;
+  color: var(--action-accent-fg);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
 }

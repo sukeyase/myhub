@@ -69,6 +69,12 @@ function formatValue(value: number): string {
 </script>
 
 <style scoped lang="scss">
+/* Keep decorative accent colors; use the existing primary only for A/B/D controls. */
+:global(:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .fun-slider) {
+  --fun-slider-control-color: var(--color-primary);
+  --fun-slider-control-hover: var(--color-primary-hover);
+}
+
 .fun-slider {
   display: flex;
   align-items: center;
@@ -90,12 +96,12 @@ function formatValue(value: number): string {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: var(--accent-color);
+    background: var(--fun-slider-control-color, var(--accent-color));
     cursor: pointer;
     transition: var(--transition-base);
     
     &:hover {
-      background: var(--accent-hover);
+      background: var(--fun-slider-control-hover, var(--accent-hover));
       transform: scale(1.1);
     }
   }
@@ -104,13 +110,13 @@ function formatValue(value: number): string {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: var(--accent-color);
+    background: var(--fun-slider-control-color, var(--accent-color));
     cursor: pointer;
     border: none;
     transition: var(--transition-base);
     
     &:hover {
-      background: var(--accent-hover);
+      background: var(--fun-slider-control-hover, var(--accent-hover));
       transform: scale(1.1);
     }
   }

@@ -616,7 +616,7 @@ export default {
 
 .btn-retry {
   background: var(--accent-color, #2563eb);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   padding: 8px 16px;
   border-radius: 6px;
@@ -693,7 +693,7 @@ export default {
 
 .btn-nav {
   background: var(--accent-color, #2563eb);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   padding: 8px 16px;
   border-radius: 6px;

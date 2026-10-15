@@ -22,7 +22,7 @@
 // 主要按钮
 .btn-primary {
   background: var(--color-primary);
-  color: white;
+  color: var(--action-primary-fg);
 
   &:hover:not(:disabled) {
     background: var(--color-primary-hover);
@@ -42,9 +42,9 @@
 
 // 次要按钮
 .btn-secondary {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-fg);
+  border: 1px solid var(--action-secondary-border);
 
   &:hover:not(:disabled) {
     background: var(--bg-tertiary);
@@ -65,7 +65,7 @@
 // 确认按钮
 .btn-confirm {
   background: var(--color-primary);
-  color: white;
+  color: var(--action-primary-fg);
 
   &:hover:not(:disabled) {
     background: var(--color-primary-hover);
@@ -159,7 +159,7 @@
 // 播放/开始按钮 - 用于播放视频、开始阅读、开始游戏等
 .btn-play {
   background: var(--color-primary);
-  color: white;
+  color: var(--action-primary-fg);
   border: none;
   padding: 12px 24px;
   border-radius: 8px;
@@ -224,3 +224,14 @@
   }
 }
 
+
+.btn-tertiary {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  &:hover:not(:disabled) { background: var(--action-secondary-bg); color: var(--text-primary); }
+}
+:is(.btn, .btn-secondary, .btn-cancel, .btn-select-file, .btn-tertiary):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}

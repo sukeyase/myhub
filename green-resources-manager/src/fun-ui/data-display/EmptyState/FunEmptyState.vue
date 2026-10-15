@@ -91,7 +91,7 @@ function handleAction() {
 
 .fun-empty-state__button {
   background: var(--color-primary, #66c0f4);
-  color: white;
+  color: var(--action-primary-fg);
   font-weight: 600;
   
   &:hover:not(:disabled) {

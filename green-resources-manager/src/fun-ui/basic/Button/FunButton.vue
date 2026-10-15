@@ -22,7 +22,7 @@ import { resolveIconKey } from '../../../utils/iconRegistry'
 
 interface Props {
   /** 按钮类型 */
-  type?: 'default' | 'primary' | 'secondary' | 'info' | 'success' | 'warning' | 'danger'
+  type?: 'default' | 'primary' | 'secondary' | 'tertiary' | 'info' | 'success' | 'warning' | 'danger'
   /** 图标（规范图标键 / 遗留值，经 AppIcon 解析为 SVG，禁止直接输出 Emoji） */
   icon?: string
   /** 是否禁用 */
@@ -52,12 +52,12 @@ const handleClick = (event: MouseEvent) => {
 <style scoped lang="scss">
 .fun-button {
   padding: 10px 20px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   font-size: var(--font-size-base, 1rem);
   font-weight: 600;
   cursor: pointer;
   transition: all var(--transition-base, 0.3s ease);
-  border: none;
+  border: 1px solid transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -80,30 +80,39 @@ const handleClick = (event: MouseEvent) => {
   
   // Primary 类型（主要按钮）
   &--primary {
-    background: var(--color-primary, #66c0f4);
-    color: white;
+    background: var(--color-primary);
+    color: var(--action-primary-fg);
     
     &:hover:not(:disabled) {
-      background: var(--color-primary-hover, #4da8d4);
+      background: var(--color-primary-hover);
     }
 
     &:active:not(:disabled) {
-      background: var(--color-primary-active, #3a9cc4);
+      background: var(--color-primary-active);
     }
   }
   
   // Secondary 类型（次要按钮）
   &--secondary {
-    background: var(--bg-secondary, #ffffff);
-    color: var(--text-primary, #333333);
-    border: 1px solid var(--border-color, #e0e0e0);
+    background: var(--action-secondary-bg);
+    color: var(--action-secondary-fg);
+    border-color: var(--action-secondary-border);
     
     &:hover:not(:disabled) {
-      background: var(--bg-tertiary, #f5f5f5);
-      border-color: var(--color-primary, #66c0f4);
+      background: var(--action-secondary-hover);
+      border-color: var(--color-primary);
     }
   }
   
+  &--tertiary {
+    background: transparent;
+    color: var(--text-secondary);
+    &:hover:not(:disabled) {
+      background: var(--action-secondary-bg);
+      color: var(--text-primary);
+    }
+  }
+
   // Info 类型（信息按钮）
   &--info {
     background: var(--info-color, #3b82f6);
@@ -156,7 +165,7 @@ const handleClick = (event: MouseEvent) => {
   }
   
   &:focus-visible {
-    outline: 2px solid var(--color-primary, #66c0f4);
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
 }

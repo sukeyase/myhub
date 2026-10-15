@@ -497,6 +497,7 @@
 }
 
 .generic-resource-workspace .resource-library-collection .resource-collection__items {
+  --resource-library-grid-gap: 20px;
   align-content: start;
   justify-content: start;
 }
@@ -521,7 +522,8 @@
 
 @media (max-width: 800px) {
   .generic-resource-workspace .resource-library-collection .resource-collection__items {
-    gap: var(--spacing-md, 0.75rem) !important;
+    --resource-library-grid-gap: var(--spacing-md, 0.75rem);
+    gap: var(--resource-library-grid-gap) !important;
     padding: var(--spacing-md, 0.75rem) var(--spacing-lg, 1rem) !important;
   }
 }

@@ -468,9 +468,9 @@ export default {
 
 .setting-input {
   padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-input);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
   color: var(--text-primary);
   font-size: 0.9rem;
   transition: all 0.3s ease;
@@ -478,7 +478,7 @@ export default {
 
 .setting-input:focus {
   outline: none;
-  border-color: var(--accent-color);
+  border-color: var(--color-primary);
   box-shadow: 0 0 0 3px rgba(102, 192, 244, 0.1);
 }
 
@@ -489,10 +489,10 @@ export default {
 
 .btn-browse {
   padding: 8px 16px;
-  background: var(--accent-color);
-  color: white;
-  border: none;
-  border-radius: 6px;
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-fg);
+  border: 1px solid var(--action-secondary-border);
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-size: 0.9rem;
   font-weight: 500;
@@ -501,7 +501,7 @@ export default {
 }
 
 .btn-browse:hover {
-  background: var(--accent-hover);
+  background: var(--action-secondary-hover);
   transform: translateY(-1px);
 }
 </style>

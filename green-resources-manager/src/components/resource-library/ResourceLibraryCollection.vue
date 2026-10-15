@@ -80,14 +80,14 @@ const scaledWidth = computed(() => {
 })
 
 /**
- * Resource-library presentation cap only. The existing scale/min/max calculation
- * remains authoritative; this cap prevents a single grid item from stretching
- * across the entire content rail when the page configuration is wider.
+ * Keep the existing scale/min/max preference, capped at 300px for gallery density.
+ * It is a preferred minimum, not a fixed card width: the available rail can fit
+ * two readable 180px cards before falling back to one, and tracks fill the rail.
  */
 const trackWidth = computed(() => Math.min(scaledWidth.value, 300))
 
 const gridTemplateColumns = computed(() => (
-  `repeat(auto-fill, minmax(min(100%, ${trackWidth.value}px), min(100%, ${trackWidth.value}px)))`
+  `repeat(auto-fill, minmax(min(100%, ${trackWidth.value}px, max(180px, calc((100% - var(--resource-library-grid-gap, 20px)) / 2))), 1fr))`
 ))
 
 const resourceLibraryGridStyle = computed<Record<string, string>>(() => ({

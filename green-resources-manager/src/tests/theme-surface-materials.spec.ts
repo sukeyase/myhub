@@ -348,7 +348,7 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
   it('FunButton、FunEmptyState 和 FunConfirmDialog 编译后保留主次操作颜色职责', () => {
     const buttonPrimary = scopedRule(funButtonStyle, '.fun-button--primary')
     expectVariable(oneDeclaration(buttonPrimary, 'background'), '--color-primary')
-    expect(oneDeclaration(buttonPrimary, 'color')).toBe('white')
+    expect(oneDeclaration(buttonPrimary, 'color')).toBe('var(--action-primary-fg)')
     expectVariable(
       oneDeclaration(scopedRule(funButtonStyle, '.fun-button--primary', ':hover:not(:disabled)'), 'background'),
       '--color-primary-hover',
@@ -363,15 +363,15 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
     )
 
     const buttonSecondary = scopedRule(funButtonStyle, '.fun-button--secondary')
-    expectVariable(oneDeclaration(buttonSecondary, 'background'), '--bg-secondary')
-    expectVariable(oneDeclaration(buttonSecondary, 'color'), '--text-primary')
+    expectVariable(oneDeclaration(buttonSecondary, 'background'), '--action-secondary-bg')
+    expectVariable(oneDeclaration(buttonSecondary, 'color'), '--action-secondary-fg')
     const secondaryHover = scopedRule(funButtonStyle, '.fun-button--secondary', ':hover:not(:disabled)')
-    expectVariable(oneDeclaration(secondaryHover, 'background'), '--bg-tertiary')
+    expectVariable(oneDeclaration(secondaryHover, 'background'), '--action-secondary-hover')
     expectVariable(oneDeclaration(secondaryHover, 'border-color'), '--color-primary')
 
     const emptyButton = scopedRule(funEmptyStateStyle, '.fun-empty-state__button')
     expectVariable(oneDeclaration(emptyButton, 'background'), '--color-primary')
-    expect(oneDeclaration(emptyButton, 'color')).toBe('white')
+    expect(oneDeclaration(emptyButton, 'color')).toBe('var(--action-primary-fg)')
     expectVariable(
       oneDeclaration(scopedRule(funEmptyStateStyle, '.fun-empty-state__button', ':hover:not(:disabled)'), 'background'),
       '--color-primary-hover',
@@ -393,7 +393,7 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
 
     const cancelButton = scopedRule(funConfirmDialogStyle, '.fun-confirm__button--cancel')
     expectVariable(oneDeclaration(cancelButton, 'background'), '--color-primary')
-    expect(oneDeclaration(cancelButton, 'color')).toBe('white')
+    expect(oneDeclaration(cancelButton, 'color')).toBe('var(--action-primary-fg)')
     expectVariable(
       oneDeclaration(scopedRule(funConfirmDialogStyle, '.fun-confirm__button--cancel', ':hover:not(:disabled)'), 'background'),
       '--color-primary-hover',
@@ -411,7 +411,7 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
     for (const selector of ['.btn-primary', '.btn-confirm', '.btn-play']) {
       const primary = exactRule(buttonScssRoot, selector)
       expectVariable(oneDeclaration(primary, 'background'), '--color-primary')
-      expect(oneDeclaration(primary, 'color')).toBe('white')
+      expect(oneDeclaration(primary, 'color')).toBe('var(--action-primary-fg)')
       expectVariable(
         oneDeclaration(exactRule(buttonScssRoot, `${selector}:hover:not(:disabled)`), 'background'),
         '--color-primary-hover',
@@ -424,8 +424,8 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
     }
 
     const secondary = exactRule(buttonScssRoot, '.btn-secondary')
-    expectVariable(oneDeclaration(secondary, 'background'), '--bg-secondary')
-    expectVariable(oneDeclaration(secondary, 'color'), '--text-primary')
+    expectVariable(oneDeclaration(secondary, 'background'), '--action-secondary-bg')
+    expectVariable(oneDeclaration(secondary, 'color'), '--action-secondary-fg')
     const secondaryHover = exactRule(buttonScssRoot, '.btn-secondary:hover:not(:disabled)')
     expectVariable(oneDeclaration(secondaryHover, 'background'), '--bg-tertiary')
     expectVariable(oneDeclaration(secondaryHover, 'border-color'), '--color-primary')
@@ -449,7 +449,7 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
   it('FunPagination 编译后使用主色语义并保留中性跳转控件', () => {
     const paginationButton = scopedRule(funPaginationStyle, '.fun-pagination__button')
     expectVariable(oneDeclaration(paginationButton, 'background'), '--color-primary')
-    expect(oneDeclaration(paginationButton, 'color')).toBe('white')
+    expect(oneDeclaration(paginationButton, 'color')).toBe('var(--action-primary-fg)')
 
     const paginationHover = scopedRule(funPaginationStyle, '.fun-pagination__button', ':hover:not(:disabled)')
     expectVariable(oneDeclaration(paginationHover, 'background'), '--color-primary-hover')
@@ -469,7 +469,7 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
 
     const jumpButtonHover = scopedRule(funPaginationStyle, '.fun-pagination__jump-button', ':hover')
     expectVariable(oneDeclaration(jumpButtonHover, 'background'), '--color-primary')
-    expect(oneDeclaration(jumpButtonHover, 'color')).toBe('white')
+    expect(oneDeclaration(jumpButtonHover, 'color')).toBe('var(--action-primary-fg)')
     expectVariable(oneDeclaration(jumpButtonHover, 'border-color'), '--color-primary')
   })
 })

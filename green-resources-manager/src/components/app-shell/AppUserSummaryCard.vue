@@ -150,7 +150,7 @@ defineEmits<{
 .grm-desktop-user-summary__item:focus-visible,
 .grm-desktop-user-summary__item--active {
   border-color: var(--border-color, #d7dee8);
-  background: var(--bg-hover, #eef3f8);
+  background: var(--bg-hover, var(--bg-input-hover, #eef3f8));
 }
 
 .grm-desktop-user-summary__item:focus-visible {

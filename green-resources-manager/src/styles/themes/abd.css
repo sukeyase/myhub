@@ -5,6 +5,16 @@
   --bg-primary: color-mix(in srgb, var(--bg-page) 86%, transparent);
   --bg-secondary: color-mix(in srgb, var(--bg-card) 88%, transparent);
   --sidebar-text: #f8fbff;
+  /* Legacy interactive consumers share the theme's primary role. Decorative
+     --color-accent remains available to artwork and noninteractive flourishes. */
+  --accent-color: var(--color-primary);
+  --accent-hover: var(--color-primary-hover);
+  --accent-color-20: var(--color-primary-soft);
+  --action-accent-fg: var(--action-primary-fg);
+  --bg-input: var(--bg-card);
+  --bg-input-hover: var(--bg-popover);
+  --border-color-input: color-mix(in srgb, var(--text-secondary) 42%, var(--bg-card));
+  --border-color-strong: color-mix(in srgb, var(--text-secondary) 48%, var(--bg-card));
   --theme-frame-background: transparent;
 }
 
@@ -14,6 +24,8 @@
   --color-primary-active: #20546d;
   --color-primary-soft: rgba(45, 113, 141, 0.14);
   --color-accent: #78a9eb;
+  --color-accent-hover: #6b9cde;
+  --color-accent-soft: rgba(120, 169, 235, 0.14);
   --bg-page: #f7fcff;
   --bg-card: #ffffff;
   --bg-popover: #edf8fd;
@@ -45,6 +57,8 @@
   --color-primary-active: #455441;
   --color-primary-soft: rgba(96, 116, 94, 0.16);
   --color-accent: #c48d73;
+  --color-accent-hover: #b78067;
+  --color-accent-soft: rgba(196, 141, 115, 0.14);
   --bg-page: #f4f0e8;
   --bg-card: #fffdf8;
   --bg-popover: #eee7dc;
@@ -76,6 +90,8 @@
   --color-primary-active: #31518a;
   --color-primary-soft: rgba(73, 110, 175, 0.16);
   --color-accent: #efa9c6;
+  --color-accent-hover: #e49bbb;
+  --color-accent-soft: rgba(239, 169, 198, 0.14);
   --bg-page: #f2f4fb;
   --bg-card: #fffdf9;
   --bg-popover: #e9edf7;
@@ -213,3 +229,44 @@
 .home-workspace-shell__workspace > .adaptive-workspace-shell__main {
   background: transparent;
 }
+
+/* The existing night artwork now receives a matching, readable control palette.
+   Only built-in packs participate; user custom colors remain authoritative. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"] {
+  --bg-page: #22211f;
+  --bg-card: #2d2b28;
+  --bg-popover: #393631;
+  --bg-sidebar: #25231f;
+  --bg-sidebar-header: #25231f;
+  --bg-sidebar-hover: #393631;
+  --bg-sidebar-active: #484139;
+  --bg-overlay: rgba(0, 0, 0, 0.6);
+  --text-primary: #f1ece5;
+  --text-secondary: #c6beb3;
+  --text-tertiary: #a69d91;
+  --text-disabled: rgba(241, 236, 229, 0.35);
+  --text-inverse: #241f19;
+  --border-color: #514a42;
+  --border-color-input: #716659;
+  --border-color-strong: #716659;
+  --action-primary-fg: #241f19;
+  --color-primary: #c6af92;
+  --color-primary-hover: #d5bea3;
+  --color-primary-active: #b39a7c;
+  --color-primary-soft: rgba(198, 175, 146, 0.15);
+  --color-accent: var(--color-primary);
+  --color-accent-hover: var(--color-primary-hover);
+  --color-accent-soft: var(--color-primary-soft);
+  --cover-placeholder-bg: #393631;
+  --cover-placeholder-fg: #b7aa99;
+  --theme-surface-edge: rgba(213, 190, 163, 0.15);
+  --sidebar-bg-start: #292722;
+  --sidebar-bg-end: #37322c;
+}
+[data-theme="b"][data-color-scheme="dark"] {
+  --color-primary: #b7c3a4;
+  --color-primary-hover: #c8d3b7;
+  --color-primary-active: #a1ae8e;
+  --color-primary-soft: rgba(183, 195, 164, 0.15);
+}
+/* D night shares the warm neutral primary above; rose stays out of controls. */

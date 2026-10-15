@@ -171,7 +171,7 @@
             </div>
           </div>
         </template>
-        <GlobalAudioPlayer @audio-started="onAudioStarted" @playlist-ended="onPlaylistEnded" />
+        <GlobalAudioPlayer mainbar-target="#leftbar-audio-player" fallback-target="#leftbar-audio-fallback" :mainbar-visible="!isFolderWindow && !isLoading && activeTabIsHome && shell.state.sidebarVisible" overlay-target="#mainbar-audio-overlay" @audio-started="onAudioStarted" @playlist-ended="onPlaylistEnded" />
       </div>
 
       <template #notifications>
@@ -182,6 +182,8 @@
       </template>
 
       <template #overlays>
+        <div id="mainbar-audio-overlay" />
+        <div id="leftbar-audio-fallback" class="leftbar-audio-fallback" />
         <div
           v-if="!isFolderWindow && !isLoading && activeTabIsHome && navigationMode === 'docked' && shell.state.sidebarVisible && isHomeMenuExpanded"
           class="grm-desktop-navigation-resizer"
@@ -982,6 +984,11 @@ export default {
         const restoreMain = isolateBackground({ modalElement: navigation, root: main })
         const restoreFocusTrap = activateFocusTrap({
           container: navigation,
+          // The left-rail player is visually adjacent but teleported for unclipped layering.
+          additionalContainers: () => {
+            const card = frame.querySelector<HTMLElement>('#mainbar-audio-overlay > #compact-audio-panel')
+            return card && !isEffectivelyHidden(card) ? [card] : []
+          },
           initialFocus: () => {
             const current = document.activeElement
             if (current instanceof HTMLElement && navigation.contains(current) && !isEffectivelyHidden(current)) {
@@ -2192,6 +2199,10 @@ export default {
 </script>
 
 <style scoped>
+/* Reserve the edge dock only when the entire navigation is absent and compact audio exists. */
+.grm-desktop-frame__main-surface:has(> .audio-player-engine[data-edge-dock="true"]) { padding-inline-start: 56px; }
+.leftbar-audio-fallback { position: fixed; left: 8px; bottom: 12px; z-index: 19; }
+
 .workspace-start-navigation__feedback,
 .workspace-start-navigation__business-bar {
   display: flex;

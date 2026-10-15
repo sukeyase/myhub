@@ -34,4 +34,7 @@
 @import './styles/utilities/layout';
 @import './styles/utilities/responsive';
 
+// Surface material is independent of palette and background artwork.
+@import './styles/components/surface-material';
+
 @import './styles/base/art-typography.css';

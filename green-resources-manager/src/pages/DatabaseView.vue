@@ -678,7 +678,7 @@ onMounted(async () => {
 
 .table-nav-item.active {
   background: var(--accent-color, #4a90e2);
-  color: #fff;
+  color: var(--action-accent-fg);
 }
 
 .database-section {

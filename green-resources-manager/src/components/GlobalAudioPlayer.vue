@@ -1,13 +1,45 @@
 <template>
-  <div class="global-audio-player" v-show="currentAudio || playlist.length > 0">
+  <div class="audio-player-engine" :data-edge-dock="isCompact && !mainbarVisible && (currentAudio || playlist.length) ? 'true' : undefined">
+    <!-- 隐藏的音频元素 -->
+    <audio
+      ref="audioElement"
+      @loadedmetadata="onLoadedMetadata"
+      @timeupdate="onTimeUpdate"
+      @ended="onTrackEnded"
+      @error="onAudioError"
+      @canplay="onCanPlay"
+      @waiting="onWaiting"
+      @playing="onPlaying"
+      @pause="onPause"
+    ></audio>
+
+    <Teleport :to="mainbarReady ? resolvedMainbarTarget : 'body'" :disabled="!isCompact || !mainbarReady">
+  <div class="global-audio-player" :class="{ 'global-audio-player--compact': isCompact }" v-show="currentAudio || playlist.length > 0" @keydown.esc.stop.prevent="closeCompact">
+    <button v-if="isCompact && (currentAudio || playlist.length)" ref="compactButton" type="button" class="compact-player-trigger"
+            :aria-label="`${audioLabel('title')}: ${currentAudio?.name || ''}`" :title="currentAudio?.name || audioLabel('title')"
+            aria-haspopup="dialog" :aria-expanded="compactOpen" aria-controls="compact-audio-panel" @click="toggleCompact">
+      <span class="compact-player-cover">
+      <img v-if="coverSource(currentAudio?.coverPath)" :src="coverSource(currentAudio?.coverPath)" alt="" @error="markCoverFailed(currentAudio?.coverPath)">
+      <AppIcon v-else name="audio" decorative size="20" />
+      <span v-if="isPlaying" class="compact-playing-dot" aria-hidden="true" />
+      </span>
+    </button>
+    <Teleport :to="overlayReady ? overlayTarget : 'body'" :disabled="!isCompact || !overlayReady">
+    <div v-show="!isCompact || (compactOpen && (currentAudio || playlist.length))" :id="isCompact ? 'compact-audio-panel' : undefined"
+         :style="isCompact ? panelPosition : undefined" ref="compactPanel" class="player-presentation" :class="{ 'compact-audio-panel': isCompact, 'global-audio-player--compact': isCompact }"
+         :role="isCompact ? 'dialog' : undefined" :aria-label="isCompact ? audioLabel('title') : undefined"
+         @keydown.esc.stop.prevent="isCompact ? closeCompact() : closePlaylist()">
+      <div v-if="isCompact" class="compact-panel-header"><span>{{ audioLabel('nowPlaying') }}</span>
+        <button ref="compactClose" type="button" class="control-btn" :aria-label="audioLabel('collapse')" @click="closeCompact"><AppIcon name="close" decorative size="16" /></button>
+      </div>
     <!-- Keep the singleton media node mounted before the first playback commits. -->
     <!-- 播放器主体 -->
-    <div class="player-main" v-if="!isHidden">
+    <div class="player-main" v-if="isCompact || !isHidden">
       <!-- 音频信息 -->
       <div class="audio-info">
         <div class="audio-thumbnail">
-          <img v-if="currentAudio && currentAudio.coverPath"
-               :src="getThumbnailUrl(currentAudio.coverPath)"
+          <img v-if="coverSource(currentAudio?.coverPath)"
+               :src="coverSource(currentAudio.coverPath)" @error="markCoverFailed(currentAudio.coverPath)"
                :alt="currentAudio.name"
                class="thumbnail-img">
           <div v-else class="thumbnail-icon"><AppIcon name="audio" decorative size="22" /></div>
@@ -71,22 +103,22 @@
       </div>
 
       <!-- 播放列表按钮 -->
-      <button ref="playlistButton" class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }" :aria-expanded="showPlaylist" aria-controls="global-audio-playlist" aria-label="播放列表">
+      <button v-if="!isCompact" ref="playlistButton" class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }" :aria-expanded="showPlaylist" aria-controls="global-audio-playlist" aria-label="播放列表">
         <span class="btn-icon"><AppIcon name="clipboard" decorative size="16" /></span>
         <span class="playlist-count" v-if="playlist.length > 0">{{ playlist.length }}</span>
       </button>
 
       <!-- 隐藏按钮 -->
-      <button ref="hideButton" class="control-btn hide-btn" @click="hidePlayer" title="隐藏播放器" aria-label="隐藏播放器">
+      <button v-if="!isCompact" ref="hideButton" class="control-btn hide-btn" @click="hidePlayer" title="隐藏播放器" aria-label="隐藏播放器">
         <span class="btn-icon"><AppIcon name="chevron-down" decorative size="16" /></span>
       </button>
     </div>
 
     <!-- 播放列表 -->
-    <div id="global-audio-playlist" class="playlist-panel" v-if="showPlaylist && !isHidden" @keydown.esc.stop.prevent="closePlaylist">
+    <div id="global-audio-playlist" class="playlist-panel" v-if="isCompact || (showPlaylist && !isHidden)" @keydown.esc.stop.prevent="isCompact ? closeCompact() : closePlaylist()">
       <div class="playlist-header">
         <h4>播放列表</h4>
-        <button class="btn-close-playlist" @click="closePlaylist" aria-label="关闭"><AppIcon name="close" decorative size="14" /></button>
+        <button v-if="!isCompact" class="btn-close-playlist" @click="closePlaylist" aria-label="关闭"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="playlist-content">
         <div class="playlist-item"
@@ -99,8 +131,8 @@
           <button type="button" class="playlist-track" :aria-label="`播放 ${audio.name}`"
                   :aria-current="index === currentIndex ? 'true' : undefined" @click="playTrack(index)">
             <span class="item-thumbnail">
-              <img v-if="audio.coverPath"
-                   :src="getThumbnailUrl(audio.coverPath)"
+              <img v-if="coverSource(audio.coverPath)"
+                   :src="coverSource(audio.coverPath)" @error="markCoverFailed(audio.coverPath)"
                    :alt="audio.name"
                    class="item-thumbnail-img">
               <span v-else class="item-thumbnail-icon"><AppIcon name="audio" decorative size="18" /></span>
@@ -121,21 +153,8 @@
       </div>
     </div>
 
-    <!-- 隐藏的音频元素 -->
-    <audio
-      ref="audioElement"
-      @loadedmetadata="onLoadedMetadata"
-      @timeupdate="onTimeUpdate"
-      @ended="onTrackEnded"
-      @error="onAudioError"
-      @canplay="onCanPlay"
-      @waiting="onWaiting"
-      @playing="onPlaying"
-      @pause="onPause"
-    ></audio>
-
     <!-- 显示按钮（当播放器隐藏时显示） -->
-    <button type="button" ref="showButton" class="show-player-btn" v-if="isHidden" @click="showPlayer" aria-label="显示播放器">
+    <button type="button" ref="showButton" class="show-player-btn" v-if="isHidden && !isCompact" @click="showPlayer" aria-label="显示播放器">
       <span class="show-btn-content">
         <span class="show-btn-icon"><AppIcon name="audio" decorative size="18" /></span>
         <span class="show-btn-text" v-if="currentAudio">{{ currentAudio.name }}</span>
@@ -143,12 +162,20 @@
         <span class="show-btn-arrow"><AppIcon name="chevron-up" decorative size="16" /></span>
       </span>
     </button>
+    </div>
+    </Teleport>
+  </div>
+    </Teleport>
   </div>
 </template>
 
 <script>
 import { unlockAchievement } from '../utils/achievementUtils'
 import AppIcon from './common/AppIcon.vue'
+import i18n from '../locales'
+import { localCoverUrl } from '../utils/localCoverUrl'
+import { positionAudioPanel } from '../utils/audioPlayerPosition'
+import saveManager from '../utils/SaveManager'
 import { formatDuration } from '../utils/formatters'
 import { dispatchAudioPlaybackConfirmed } from '../utils/audioPlaybackConfirmation'
 import { resolveResourceAvailability } from '../services/ResourceAvailabilityService'
@@ -158,8 +185,17 @@ import { getInsertDriveDialog } from '../services/dialogRegistry'
 export default {
   name: 'GlobalAudioPlayer',
   components: { AppIcon },
+  props: { mainbarTarget: { type: String, default: '' }, fallbackTarget: { type: String, default: '' }, mainbarVisible: { type: Boolean, default: true }, overlayTarget: { type: String, default: '' } },
   data() {
     return {
+      playerLayout: 'mainbar',
+      overlayReady: false,
+      mainbarReady: false,
+      resolvedMainbarTarget: '',
+      panelPosition: {},
+      compactOpen: false,
+      failedCovers: {},
+      layoutRevision: 0,
       isPlaying: false,
       isMuted: false,
       currentTime: 0,
@@ -176,6 +212,7 @@ export default {
     }
   },
   computed: {
+    isCompact() { return this.playerLayout !== 'bottom' && !!this.mainbarTarget },
     seekDuration() {
       return Number.isFinite(this.duration) && this.duration > 0 ? this.duration : 0
     },
@@ -199,7 +236,56 @@ export default {
       }
     }
   },
+  watch: {
+    mainbarVisible() { this.relocateCompactEntry() },
+    mainbarTarget() { this.relocateCompactEntry() },
+    fallbackTarget() { this.relocateCompactEntry() },
+    isCompact() { this.compactOpen = false; this.isHidden = false; this.showPlaylist = false },
+    currentAudio() { if (!this.currentAudio && !this.playlist.length) this.closeCompact() }
+  },
   methods: {
+    relocateCompactEntry() {
+      const hadFocus = this.$refs.compactButton === document.activeElement || this.$refs.compactPanel?.contains(document.activeElement)
+      this.closeCompact(false)
+      this.mainbarReady = false
+      this.$nextTick(() => {
+        if (!this._layoutAlive) return
+        const target = this.mainbarVisible ? this.mainbarTarget : this.fallbackTarget
+        this.resolvedMainbarTarget = target && document.querySelector(target) ? target : this.fallbackTarget
+        this.mainbarReady = !!this.resolvedMainbarTarget && !!document.querySelector(this.resolvedMainbarTarget)
+        if (hadFocus) this.$nextTick(() => this.$refs.compactButton?.focus())
+      })
+    },
+    positionCompact() {
+      if (!this.compactOpen || !this.isCompact || !this.$refs.compactButton || !this.$refs.compactPanel) return
+      const viewport = window.visualViewport
+      this.panelPosition = positionAudioPanel(this.$refs.compactButton.getBoundingClientRect(), this.$refs.compactPanel.getBoundingClientRect(), {
+        width: viewport?.width || window.innerWidth,
+        height: viewport?.height || window.innerHeight,
+        left: viewport?.offsetLeft || 0,
+        top: viewport?.offsetTop || 0,
+      })
+    },
+    audioLabel(key) { return i18n.global.t(`settings.audioPlayer.${key}`) },
+    coverSource(path) { return path && !this.failedCovers[path] ? localCoverUrl(path) : '' },
+    markCoverFailed(path) { if (path) this.failedCovers[path] = true },
+    toggleCompact() {
+      if (this.compactOpen) return this.closeCompact()
+      this.compactOpen = true
+      this.$nextTick(() => { this.positionCompact(); this.$refs.compactClose?.focus() })
+    },
+    closeCompact(restoreFocus = true) {
+      if (!this.compactOpen) return
+      this.compactOpen = false
+      if (restoreFocus) this.$nextTick(() => this.$refs.compactButton?.focus())
+    },
+    onOutsidePointer(event) {
+      if (this.compactOpen && !this.$refs.compactPanel?.contains(event.target) && !this.$refs.compactButton?.contains(event.target)) this.closeCompact(false)
+    },
+    onOutsideFocus(event) {
+      if (this.compactOpen && !this.$refs.compactPanel?.contains(event.target) && !this.$refs.compactButton?.contains(event.target)) this.closeCompact(false)
+    },
+
 
     /**
      * 共享辅助：处理 DRIVE_NOT_CONNECTED / BINDING_UNRELIABLE 的插盘对话框流程。
@@ -628,11 +714,7 @@ export default {
     },
 
     getThumbnailUrl(thumbnailPath) {
-      if (!thumbnailPath) return ''
-      if (window.electronAPI && window.electronAPI.getFileUrl) {
-        return window.electronAPI.getFileUrl(thumbnailPath)
-      }
-      return thumbnailPath.startsWith('file://') ? thumbnailPath : `file://${thumbnailPath}`
+      return localCoverUrl(thumbnailPath)
     },
 
     formatTime(seconds) {
@@ -675,17 +757,44 @@ export default {
     this.listeners = [
       { event: 'global-play-audio', handler: (event) => this.playAudio(event.detail) },
       { event: 'global-add-to-playlist', handler: (event) => this.addToPlaylist(event.detail) },
-      { event: 'global-clear-playlist', handler: () => this.clearPlaylist() }
+      { event: 'global-clear-playlist', handler: () => this.clearPlaylist() },
+      { event: 'audio-player-layout-changed', handler: (event) => { this.layoutRevision++; this.playerLayout = event.detail === 'bottom' ? 'bottom' : 'mainbar' } }
     ]
 
     this.listeners.forEach(({ event, handler }) => {
       window.addEventListener(event, handler)
     })
 
+    this._layoutAlive = true
+    this.$nextTick(() => {
+      if (!this._layoutAlive) return
+      this.relocateCompactEntry()
+      this.overlayReady = !!this.overlayTarget && !!document.querySelector(this.overlayTarget)
+    })
+    const revision = this.layoutRevision
+    saveManager.loadSettings().then(settings => {
+      if (this._layoutAlive && revision === this.layoutRevision) this.playerLayout = settings?.audioPlayerLayout === 'bottom' ? 'bottom' : 'mainbar'
+    }).catch(() => {})
+    window.addEventListener('resize', this.positionCompact)
+    window.visualViewport?.addEventListener('resize', this.positionCompact)
+    window.visualViewport?.addEventListener('scroll', this.positionCompact)
+    if (typeof ResizeObserver !== 'undefined') {
+      this._panelObserver = new ResizeObserver(() => this.positionCompact())
+      this._panelObserver.observe(this.$refs.compactPanel)
+    }
+    document.addEventListener('pointerdown', this.onOutsidePointer)
+    document.addEventListener('focusin', this.onOutsideFocus)
     console.log('🎵 全局音频播放器已初始化')
   },
 
   beforeUnmount() {
+    this._layoutAlive = false
+    window.removeEventListener('resize', this.positionCompact)
+    window.visualViewport?.removeEventListener('resize', this.positionCompact)
+    window.visualViewport?.removeEventListener('scroll', this.positionCompact)
+    this._panelObserver?.disconnect()
+    document.removeEventListener('pointerdown', this.onOutsidePointer)
+    document.removeEventListener('focusin', this.onOutsideFocus)
     this.listeners.forEach(({ event, handler }) => {
       window.removeEventListener(event, handler)
     })
@@ -702,6 +811,17 @@ export default {
 </script>
 
 <style scoped>
+.audio-player-engine { display: contents; }
+/* Match slider position and keyboard focus without changing decorative accents. */
+:global(:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .global-audio-player),
+:global(:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .compact-audio-panel) {
+  --audio-player-control-color: var(--color-primary);
+  --audio-active-bg: var(--action-secondary-bg);
+  --audio-active-hover: var(--action-secondary-hover);
+  --audio-active-fg: var(--text-primary);
+  --audio-active-marker: var(--color-primary);
+}
+
 .global-audio-player {
   container: audio-player / inline-size;
   /* Final child of the main-surface flex column: reserve actual footer height. */
@@ -727,8 +847,9 @@ export default {
 .range-input:disabled { cursor: default; }
 .progress-bar:has(.range-input:focus-visible),
 .volume-bar:has(.range-input:focus-visible),
-.global-audio-player button:focus-visible {
-  outline: 2px solid var(--accent-color);
+.global-audio-player button:focus-visible,
+.compact-audio-panel button:focus-visible {
+  outline: 2px solid var(--audio-player-control-color, var(--accent-color));
   outline-offset: 3px;
 }
 .playlist-track {
@@ -745,7 +866,8 @@ export default {
   text-align: left;
   cursor: pointer;
 }
-.global-audio-player .playlist-track:focus-visible {
+.global-audio-player .playlist-track:focus-visible,
+.compact-audio-panel .playlist-track:focus-visible {
   outline-color: currentColor;
   outline-offset: -3px;
 }
@@ -850,12 +972,12 @@ export default {
 
 .control-btn.active {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg, white);
 }
 
 .play-btn {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg, white);
   padding: 10px;
 }
 
@@ -904,7 +1026,7 @@ export default {
 
 .progress-fill {
   height: 100%;
-  background: var(--accent-color);
+  background: var(--audio-player-control-color, var(--accent-color));
   border-radius: 2px;
 }
 
@@ -913,7 +1035,7 @@ export default {
   top: 50%;
   width: 12px;
   height: 12px;
-  background: var(--accent-color);
+  background: var(--audio-player-control-color, var(--accent-color));
   border-radius: 50%;
   transform: translate(-50%, -50%);
   opacity: 0;
@@ -953,7 +1075,7 @@ export default {
 
 .volume-fill {
   height: 100%;
-  background: var(--accent-color);
+  background: var(--audio-player-control-color, var(--accent-color));
   border-radius: 2px;
 }
 
@@ -962,7 +1084,7 @@ export default {
   top: 50%;
   width: 12px;
   height: 12px;
-  background: var(--accent-color);
+  background: var(--audio-player-control-color, var(--accent-color));
   border-radius: 50%;
   transform: translate(-50%, -50%);
   opacity: 0;
@@ -983,7 +1105,7 @@ export default {
   top: -2px;
   right: -2px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg, white);
   font-size: 0.7rem;
   padding: 2px 4px;
   border-radius: 8px;
@@ -1169,13 +1291,14 @@ export default {
 }
 
 .playlist-item.current {
-  background: var(--accent-color);
-  color: white;
+  background: var(--audio-active-bg, var(--accent-color));
+  color: var(--audio-active-fg, var(--action-accent-fg, white));
+  box-shadow: inset 3px 0 var(--audio-active-marker, transparent);
 }
 
 .playlist-item.playing {
-  background: var(--accent-hover);
-  color: white;
+  background: var(--audio-active-hover, var(--accent-hover));
+  color: var(--audio-active-fg, var(--action-accent-fg, white));
 }
 
 .item-thumbnail {
@@ -1254,7 +1377,7 @@ export default {
 
 .playlist-item.current .btn-remove,
 .playlist-item.playing .btn-remove {
-  color: white;
+  color: var(--audio-active-fg, var(--action-accent-fg, white));
   opacity: 0.8;
 }
 
@@ -1307,4 +1430,62 @@ export default {
   .player-controls { justify-content: center; }
   .volume-section { width: 120px; justify-self: end; }
 }
+
+/* Mainbar mode moves only presentation, never the media element. */
+.global-audio-player.global-audio-player--compact {
+  container: none;
+  width: auto;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  transition: none;
+  -webkit-app-region: no-drag;
+}
+.compact-player-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-md, 10px);
+  background: transparent;
+  color: var(--color-primary, var(--accent-color));
+  cursor: pointer;
+}
+.compact-player-cover { position: relative; display: grid; place-items: center; width: 34px; height: 34px; overflow: hidden; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 8px); background: var(--bg-tertiary); box-sizing: border-box; }
+.compact-player-trigger img { width: 100%; height: 100%; object-fit: cover; }
+.compact-playing-dot { position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-primary, var(--accent-color)); border: 1px solid var(--bg-card); }
+.compact-audio-panel {
+  position: fixed;
+  top: 12px;
+  left: 68px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg, 14px);
+  background: var(--surface-popover-background, var(--bg-card, var(--bg-secondary)));
+  backdrop-filter: var(--surface-backdrop-filter, none);
+  -webkit-backdrop-filter: var(--surface-backdrop-filter, none);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  z-index: 20;
+  pointer-events: auto;
+}
+.compact-panel-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 0; color: var(--text-secondary); font-size: 12px; }
+.global-audio-player--compact .player-main { display: flex; flex-wrap: wrap; padding: 12px 16px; gap: 12px; }
+.global-audio-player--compact .audio-info { flex: 1 1 100%; }
+.global-audio-player--compact .audio-thumbnail { width: 48px; height: 48px; background: var(--color-primary, var(--accent-color)); }
+.global-audio-player--compact .player-controls { width: 100%; justify-content: center; }
+.global-audio-player--compact .progress-section { flex: 1 1 100%; min-width: 0; gap: 6px; }
+.global-audio-player--compact .volume-section { width: 120px; margin-left: auto; }
+.global-audio-player--compact .playlist-panel { position: static; width: auto; max-width: none; max-height: none; border: 0; border-top: 1px solid var(--border-color); border-radius: 0; box-shadow: none; }
+.global-audio-player--compact .playlist-content { max-height: 220px; }
+.global-audio-player--compact .playlist-header { padding: 10px 16px; }
+.global-audio-player--compact .item-thumbnail { background: var(--color-primary, var(--accent-color)); }
 </style>

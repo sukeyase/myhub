@@ -972,17 +972,25 @@ export default defineComponent({
     // Project one overlay at a time without changing the saved open preferences.
     // This matches the aggregate library's existing narrow-workspace behavior.
     const workspaceOverlaySide = ref<'left' | 'right' | null>(null)
+    // A docked empty-pane preference is not permission to open a blocking modal.
+    const workspaceRightManuallyOpenedOverlay = ref(false)
     const workspaceRightOverlay = computed(() =>
       workspaceViewportMode.value !== 'desktop' || workspaceLayoutPressure.value,
     )
     const workspaceBothOverlay = computed(() =>
       workspaceViewportMode.value === 'compact' || workspaceLayoutPressure.value,
     )
+    const workspaceRightEligible = computed(() => workspaceRightOpen.value && (
+      !workspaceRightOverlay.value || rightContextOwner.value !== null || workspaceRightManuallyOpenedOverlay.value
+    ))
+    watch([workspaceViewportMode, workspaceLayoutPressure], () => {
+      workspaceRightManuallyOpenedOverlay.value = false
+    }, { flush: 'sync' })
     const workspaceVisibleOverlaySide = computed(() => {
       if (!workspaceBothOverlay.value) return null
       if (workspaceOverlaySide.value === 'left' && workspaceLeftOpen.value) return 'left'
-      if (workspaceOverlaySide.value === 'right' && workspaceRightOpen.value) return 'right'
-      if (workspaceRightOpen.value) return 'right'
+      if (workspaceOverlaySide.value === 'right' && workspaceRightEligible.value) return 'right'
+      if (workspaceRightEligible.value) return 'right'
       // A saved docked filter preference must not auto-open a modal on resize.
       return null
     })
@@ -990,7 +998,7 @@ export default defineComponent({
     const workspaceLeftVisible = computed(() => workspaceBothOverlay.value
       ? workspaceVisibleOverlaySide.value === 'left' : workspaceLeftOpen.value)
     const workspaceRightVisible = computed(() => workspaceBothOverlay.value
-      ? workspaceVisibleOverlaySide.value === 'right' : workspaceRightOpen.value)
+      ? workspaceVisibleOverlaySide.value === 'right' : workspaceRightEligible.value)
     function onWorkspaceLeftToggle(open: boolean) {
       if (open && workspaceBothOverlay.value) workspaceOverlaySide.value = 'left'
       setWorkspaceLeftOpen(open)
@@ -5175,9 +5183,11 @@ export default defineComponent({
     // 单向契约：open=true 只开右栏，不凭空创建 selectedItem/详情；open=false
     // 先清组展示并写 right=false，再 closeDetail（同一 controller）。
     function onRightPanelToggle(open: boolean) {
-      if (open && workspaceBothOverlay.value) workspaceOverlaySide.value = 'right'
       if (!open) showGroupDetailPanel.value = false
       setWorkspaceRightOpen(open)
+      // Resolve pressure changes caused by the toggle before recording user intent.
+      workspaceRightManuallyOpenedOverlay.value = open && workspaceRightOverlay.value
+      if (open && workspaceBothOverlay.value) workspaceOverlaySide.value = 'right'
       if (!open && detailPanel.showDetailDialog.value) {
         detailPanel.closeDetail()
       }
@@ -7010,7 +7020,7 @@ export default defineComponent({
 }
 .folder-tag {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   font-size: 0.7rem;
   padding: 1px 6px;
   border-radius: 4px;

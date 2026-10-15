@@ -367,5 +367,18 @@
     "saveFailedTitle": "Could not save settings",
     "saveFailed": "Could not save novel settings.",
     "testFailed": "Novel settings verification failed: {error}"
+  },
+  "audioPlayer": {
+    "position": "Player position",
+    "description": "Show the song cover in the left navigation rail. Click it for tracks and playback controls, or keep the bottom player.",
+    "mainbar": "Left navigation cover (recommended)",
+    "bottom": "Bottom player",
+    "title": "Audio player",
+    "nowPlaying": "Now playing",
+    "collapse": "Collapse player"
+  },
+  "surfaceMaterial": {
+    "title": "Frosted glass cards",
+    "description": "Use translucent frosted cards and player surfaces. Turn off for solid surfaces. Your choice stays the same when switching themes."
   }
 }

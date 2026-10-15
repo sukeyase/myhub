@@ -20,6 +20,14 @@ export type BackgroundSource = 'user' | 'theme' | 'none'
 export type BackgroundFit = 'cover' | 'contain' | 'stretch' | 'center'
 export type DensityLevel = 'compact' | 'comfortable' | 'relaxed'
 export type RadiusLevel = 'small' | 'medium' | 'large'
+export type SurfaceMaterial = 'ordinary' | 'frosted'
+
+/** Missing preference preserves the original theme-derived appearance. */
+export function resolveSurfaceMaterial(appearance: Pick<AppearanceSettings, 'themeId' | 'surfaceMaterial'>): SurfaceMaterial {
+  if (appearance.surfaceMaterial === 'ordinary' || appearance.surfaceMaterial === 'frosted') return appearance.surfaceMaterial
+  return ['a', 'auto'].includes(appearance.themeId) ? 'frosted' : 'ordinary'
+}
+
 export type ShadowLevel = 'flat' | 'normal' | 'soft'
 
 /** 内置主题 id（含 auto；主题包 id 在后续轮次加入，须过 THEME_ID_REGEX） */
@@ -57,6 +65,7 @@ export interface AppearanceSettings {
   fontScale?: number
   radius?: RadiusLevel
   shadow?: ShadowLevel
+  surfaceMaterial?: SurfaceMaterial
   background?: AppearanceBackground
 }
 
@@ -90,6 +99,7 @@ export const APPEARANCE_KEYS = [
   'appearance.fontScale',
   'appearance.radius',
   'appearance.shadow',
+  'appearance.surfaceMaterial',
 ] as const
 
 export type AppearancePathKey = (typeof APPEARANCE_KEYS)[number]
@@ -477,6 +487,9 @@ export function normalizeAppearance(
       ? (src.shadow as ShadowLevel)
       : DEFAULT_APPEARANCE.shadow,
   }
+  if (src.surfaceMaterial === 'ordinary' || src.surfaceMaterial === 'frosted') {
+    result.surfaceMaterial = src.surfaceMaterial
+  }
   result.background = src.background !== undefined
     ? normalizeBackground(src.background, {
         allowMissingSource: true,
@@ -606,6 +619,10 @@ export function applyAppearancePath(
         return fail('appearance.invalidEnum')
       }
       appearance.radius = value as RadiusLevel
+      break
+    case 'appearance.surfaceMaterial':
+      if (value !== 'ordinary' && value !== 'frosted') return fail('appearance.invalidEnum')
+      appearance.surfaceMaterial = value
       break
     case 'appearance.shadow':
       if (typeof value !== 'string' || !(SHADOW_LEVELS as readonly string[]).includes(value)) {

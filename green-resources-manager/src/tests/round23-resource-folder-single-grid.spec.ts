@@ -11,7 +11,7 @@
  * 全部使用 mock / :memory: / 临时目录；不访问真实 SaveData；不创建 pet-data.json。
  * 新代码无类型断言逃逸与 TS 抑制注释。
  */
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, ref, type Component, type ComponentPublicInstance, type PropType, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -264,7 +264,7 @@ describe('ResourceLibraryCollection data flow', () => {
     const style = wrapper.find('.resource-collection__items').attributes('style') || ''
     // 400 * 200% = 800 -> max(800,100)=800 -> min(800,260)=260 -> trackWidth=260
     expect(style).toContain(
-      'grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), min(100%, 260px)))',
+      'grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px, max(180px, calc((100% - var(--resource-library-grid-gap, 20px)) / 2))), 1fr))',
     )
     expect(style).toContain('gap: 20px')
     expect(style).toContain('padding: 10px 20px')
@@ -278,7 +278,7 @@ describe('ResourceLibraryCollection data flow', () => {
     })
     const style = wrapper.find('.resource-collection__items').attributes('style') || ''
     expect(style).toContain(
-      'repeat(auto-fill, minmax(min(100%, 192px), min(100%, 192px)))',
+      'repeat(auto-fill, minmax(min(100%, 192px, max(180px, calc((100% - var(--resource-library-grid-gap, 20px)) / 2))), 1fr))',
     )
   })
 
@@ -289,8 +289,20 @@ describe('ResourceLibraryCollection data flow', () => {
     })
     const style = wrapper.find('.resource-collection__items').attributes('style') || ''
     expect(style).toContain(
-      'repeat(auto-fill, minmax(min(100%, 300px), min(100%, 300px)))',
+      'repeat(auto-fill, minmax(min(100%, 300px, max(180px, calc((100% - var(--resource-library-grid-gap, 20px)) / 2))), 1fr))',
     )
+  })
+
+  it('131% zoom preference allows two readable tracks and distributes spare rail width', () => {
+    const wrapper = mount(ResourceLibraryCollection, {
+      props: { items, itemKey: 'id', scale: 131, baseWidth: 400, minScaledWidth: 100 },
+      slots: { item: itemSlot },
+    })
+    const style = wrapper.find('.resource-collection__items').attributes('style') || ''
+    expect(style).toContain(
+      'repeat(auto-fill, minmax(min(100%, 300px, max(180px, calc((100% - var(--resource-library-grid-gap, 20px)) / 2))), 1fr))',
+    )
+    expect(wrapper.findAll('.resource-collection__item')).toHaveLength(items.length)
   })
 
   it('min clamp：scaledWidth 不会低于 minScaledWidth', () => {
@@ -301,7 +313,7 @@ describe('ResourceLibraryCollection data flow', () => {
     const style = wrapper.find('.resource-collection__items').attributes('style') || ''
     // 400*10%=40 -> max(40,150)=150
     expect(style).toContain(
-      'repeat(auto-fill, minmax(min(100%, 150px), min(100%, 150px)))',
+      'repeat(auto-fill, minmax(min(100%, 150px, max(180px, calc((100% - var(--resource-library-grid-gap, 20px)) / 2))), 1fr))',
     )
   })
 
@@ -550,8 +562,8 @@ interface GrvMountResult {
   api: GrvApiMock
 }
 
-async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
-  const api: GrvApiMock = {
+function makeGrvApi(opts: GrvMountOptions = {}): GrvApiMock {
+  return {
     readJsonFile: vi.fn<ReadJsonFileFn>(makeReadJsonFile()),
     writeJsonFile: vi.fn(async () => ({ success: true })),
     folderList: vi.fn<FolderListFn>(opts.folderListImpl ?? (async () => ({ ok: true, data: [] }))),
@@ -576,6 +588,31 @@ async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
     onMediaGroupsChanged: vi.fn(() => () => {}),
     recommendQuery: vi.fn<RecommendationQueryFn>(opts.recommendQueryImpl ?? (async () => recommendationResult())),
   }
+}
+
+beforeAll(async () => {
+  // Compile the cold dependency graph before interaction tests, without mounting.
+  const apiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+  const language = localStorage.getItem('app-language')
+  const documentLanguage = document.documentElement.getAttribute('lang')
+  try {
+    Object.assign(window, { electronAPI: makeGrvApi() })
+    const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+    await PageConfigLoader.getInstance().ready()
+    await import('../components/GenericResourceView.vue')
+  } finally {
+    if (apiDescriptor) Object.defineProperty(window, 'electronAPI', apiDescriptor)
+    else delete window.electronAPI
+    if (language === null) localStorage.removeItem('app-language')
+    else localStorage.setItem('app-language', language)
+    if (documentLanguage === null) document.documentElement.removeAttribute('lang')
+    else document.documentElement.setAttribute('lang', documentLanguage)
+    vi.resetModules()
+  }
+})
+
+async function mountGrv(opts: GrvMountOptions = {}): Promise<GrvMountResult> {
+  const api = makeGrvApi(opts)
   Object.assign(window, { electronAPI: api })
   vi.resetModules()
   const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')

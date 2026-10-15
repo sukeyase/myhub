@@ -649,7 +649,7 @@ export default {
 
 .btn-toolbar:hover:not(:disabled) {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border-color: var(--accent-color);
 }
 
@@ -660,7 +660,7 @@ export default {
 
 .btn-nav {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   padding: 8px 16px;
   border-radius: 6px;
@@ -760,7 +760,7 @@ export default {
 
 .btn-retry {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   padding: 8px 16px;
   border-radius: 6px;

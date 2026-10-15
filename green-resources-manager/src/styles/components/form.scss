@@ -15,9 +15,9 @@
   select {
     width: 100%;
     padding: var(--spacing-md);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-lg);
-    background: var(--bg-secondary);
+    border: 1px solid var(--border-color-input);
+    border-radius: var(--radius-md);
+    background: var(--bg-input);
     color: var(--text-primary);
     font-size: var(--font-size-base);
     transition: all var(--transition-slow);
@@ -26,8 +26,8 @@
 
     &:focus {
       outline: none;
-      border-color: var(--accent-color);
-      box-shadow: 0 0 0 3px var(--accent-color-20);
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px var(--color-primary-soft);
     }
 
     &:disabled {

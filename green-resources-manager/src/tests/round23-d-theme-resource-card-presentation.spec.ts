@@ -359,7 +359,7 @@ describe('MediaCard D 主题资源库表现', () => {
     expect(grid.find('.resource-library-collection').exists()).toBe(true)
     expect(grid.find('.resource-collection__items').attributes('data-view-mode')).toBe('grid')
     expect(grid.find('.resource-collection__items').attributes('style'))
-      .toContain('minmax(min(100%, 160px), min(100%, 160px))')
+      .toContain('minmax(min(100%, 160px, max(180px, calc((100% - var(--resource-library-grid-gap, 20px)) / 2))), 1fr)')
     expect(grid.find('.media-card--resource-library').exists()).toBe(true)
     expect(grid.find('[data-testid="resource-library-meta"]').text()).toContain('EXE')
 

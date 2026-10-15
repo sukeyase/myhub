@@ -314,12 +314,12 @@ watch(() => props.activeKey, (newKey) => {
   
   &.active {
     background: var(--accent-color, #3b82f6);
-    color: white;
+    color: var(--action-accent-fg);
     border-left-color: var(--accent-hover, #2563eb);
     
     .fun-menu-icon,
     .fun-menu-text {
-      color: white;
+      color: var(--action-accent-fg);
     }
   }
 }
@@ -413,11 +413,11 @@ watch(() => props.activeKey, (newKey) => {
   &.active {
     .fun-menu-item {
       background: var(--accent-color, #3b82f6);
-      color: white;
+      color: var(--action-accent-fg);
       
       .fun-menu-icon,
       .fun-menu-text {
-        color: white;
+        color: var(--action-accent-fg);
       }
     }
   }

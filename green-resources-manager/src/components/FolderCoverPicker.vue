@@ -237,7 +237,7 @@ export default {
 .btn-choose-image {
   padding: 10px 24px;
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   border-radius: 6px;
   cursor: pointer;

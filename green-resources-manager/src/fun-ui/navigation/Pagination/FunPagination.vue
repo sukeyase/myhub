@@ -140,7 +140,7 @@ function handleJumpToPage() {
 
 .fun-pagination__button {
   background: var(--color-primary);
-  color: white;
+  color: var(--action-primary-fg);
   font-weight: 500;
   
   &:hover:not(:disabled) {
@@ -187,7 +187,7 @@ function handleJumpToPage() {
   
   &:hover {
     background: var(--color-primary);
-    color: white;
+    color: var(--action-primary-fg);
     border-color: var(--color-primary);
   }
 }

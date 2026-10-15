@@ -79,7 +79,7 @@ export default defineComponent({
 .grm-dialog-body { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .grm-dialog-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 18px; border-top: 1px solid rgba(128,128,128,.25); }
 .grm-btn { padding: 6px 16px; border: 1px solid rgba(128,128,128,.35); border-radius: 6px; background: transparent; cursor: pointer; }
-.grm-btn-primary { background: var(--primary-color, #3b82f6); border-color: var(--primary-color, #3b82f6); color: #fff; }
+.grm-btn-primary { background: var(--primary-color, #3b82f6); border-color: var(--primary-color, #3b82f6); color: var(--action-primary-fg); }
 .grm-btn:disabled { opacity: .5; cursor: not-allowed; }
 .grm-search { padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(128,128,128,.3); font-size: 13px; }
 .grm-loading,.grm-empty { padding: 18px 0; text-align: center; opacity: .65; font-size: 13px; }

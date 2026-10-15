@@ -255,7 +255,7 @@ select:disabled {
 .btn-browse {
   padding: 10px 16px;
   background-color: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -323,7 +323,7 @@ select:disabled {
   display: inline-flex;
   align-items: center;
   background-color: var(--accent-color);
-  color: #ffffff;
+  color: var(--action-accent-fg);
   padding: 0.25rem 0.5rem;
   border-radius: 0.25rem;
   font-size: 0.75rem;

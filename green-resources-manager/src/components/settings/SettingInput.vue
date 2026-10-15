@@ -106,9 +106,9 @@ export default {
 
 .setting-input {
   padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-secondary);
+  border: 1px solid var(--border-color-input);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
   color: var(--text-primary);
   font-size: 0.9rem;
   min-width: 200px;

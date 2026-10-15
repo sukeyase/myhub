@@ -136,7 +136,7 @@ defineExpose({
   border-radius: 8px;
   border: none;
   background: var(--color-primary, #0ea5e9);
-  color: #fff;
+  color: var(--action-primary-fg);
   cursor: pointer;
   font-size: 0.95rem;
 }

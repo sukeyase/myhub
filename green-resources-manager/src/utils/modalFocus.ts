@@ -67,6 +67,8 @@ export function getFocusableElements(container: ParentNode | null | undefined): 
 export interface ModalFocusTrapOptions {
   /** 弹窗容器（应带 tabindex="-1"），焦点循环的范围 */
   container: HTMLElement
+  /** Optional live portal roots belonging to this same focus scope. Other modals stay outside. */
+  additionalContainers?: () => readonly HTMLElement[]
   /** 打开后的初始焦点；缺省取第一个可聚焦元素，再回退到容器本身 */
   initialFocus?: HTMLElement | (() => HTMLElement | null) | null
   /** 激活回调 */
@@ -82,11 +84,14 @@ export interface ModalFocusTrapOptions {
 export function activateFocusTrap(options: ModalFocusTrapOptions): () => void {
   const { container } = options
   let active = true
+  const containers = () => [container, ...(options.additionalContainers?.() || [])
+    .filter((scope, index, scopes) => scope !== container && scope.isConnected && !isEffectivelyHidden(scope) && scopes.indexOf(scope) === index)]
+  const focusablesInScope = () => Array.from(new Set(containers().flatMap(scope => getFocusableElements(scope))))
 
   const handleKeydown = (event: KeyboardEvent) => {
     if (!active || event.key !== 'Tab') return
     // 每次按键实时重查，动态列表变化不会命中失效节点
-    const focusables = getFocusableElements(container)
+    const focusables = focusablesInScope()
     if (focusables.length === 0) {
       // 暂时没有可交互元素：焦点必须留在容器，不能进入背景
       event.preventDefault()
@@ -110,9 +115,9 @@ export function activateFocusTrap(options: ModalFocusTrapOptions): () => void {
   const handleFocusIn = (event: FocusEvent) => {
     if (!active) return
     const target = event.target instanceof Node ? event.target : null
-    if (target && container.contains(target)) return
+    if (target && containers().some(scope => scope.contains(target))) return
     // 行为级背景隔离：即使宿主不实现 inert，也不允许焦点落到弹窗之外
-    const focusables = getFocusableElements(container)
+    const focusables = focusablesInScope()
     if (focusables.length > 0) focusables[0].focus()
     else container.focus()
   }
@@ -126,7 +131,7 @@ export function activateFocusTrap(options: ModalFocusTrapOptions): () => void {
     if (initial) {
       initial.focus()
     } else {
-      const focusables = getFocusableElements(container)
+      const focusables = focusablesInScope()
       if (focusables.length > 0) focusables[0].focus()
       else container.focus()
     }

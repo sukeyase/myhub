@@ -139,6 +139,7 @@ interface OwnedFixture {
   previousFeedback: string | null
   heldPromiseReleases: Array<() => void>
   resetPanelSession?: () => void
+  restoreViewport?: () => void
   resetBatchImport?: () => void
   released: boolean
 }
@@ -158,6 +159,7 @@ interface WorkspaceOptions {
   folderHitsById?: Record<string, RecommendationHit[]>
   onRecommendQuery?: QueryHandler
   initialRightPreference?: boolean
+  viewportWidth?: number
   startRoute?: 'games' | 'images' | 'folder-window'
 }
 
@@ -545,6 +547,7 @@ async function releaseFixture(fixture: OwnedFixture): Promise<void> {
   await attemptAsyncCleanup('flush owned Vue work', flushPromises, failures)
   await attemptAsyncCleanup('advance owned Vue tick', nextTick, failures)
   await attemptAsyncCleanup('flush remaining owned Vue work', flushPromises, failures)
+  attemptCleanup('restore owned viewport width', () => fixture.restoreViewport?.(), failures)
   attemptCleanup('destroy owned memory history', () => fixture.history?.destroy(), failures)
   attemptCleanup('reset owned workspace panel session', () => fixture.resetPanelSession?.(), failures)
   attemptCleanup('reset owned batch import coordinator', () => fixture.resetBatchImport?.(), failures)
@@ -714,6 +717,25 @@ async function mountWorkspace(
   options: WorkspaceOptions,
   additionalPlugins: Plugin[] = [],
 ): Promise<MountedWorkspace> {
+  if (options.viewportWidth !== undefined) {
+    const width = options.viewportWidth
+    const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width)
+    // Happy DOM's bound matchMedia can read its underlying window rather than
+    // Vitest's proxied innerWidth. Control the shell's two breakpoints together.
+    const nativeMatchMedia = window.matchMedia.bind(window)
+    const mediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const media = nativeMatchMedia(query)
+      if (query === '(max-width: 800px)' || query === '(max-width: 1100px)') {
+        const breakpoint = query === '(max-width: 800px)' ? 800 : 1100
+        Object.defineProperty(media, 'matches', { configurable: true, value: width <= breakpoint })
+      }
+      return media
+    })
+    fixture.restoreViewport = () => {
+      mediaSpy.mockRestore()
+      widthSpy.mockRestore()
+    }
+  }
   const seed = makeApi(options)
   installElectronApi(fixture, seed.api)
   if (options.initialRightPreference !== undefined) {
@@ -754,6 +776,9 @@ async function mountWorkspace(
   })
   fixture.wrapper = wrapper
   await flushOwnedWork()
+  if (options.viewportWidth === 1440) {
+    expect(wrapper.get('.adaptive-workspace-shell').attributes('data-viewport-mode')).toBe('desktop')
+  }
 
   return {
     ...seed,
@@ -1087,6 +1112,7 @@ describe('GenericResourceView folder recommendation right-context contract', () 
     await withWorkspace({
       pageData: [gameRow('game-1', 'Game one')],
       initialRightPreference: true,
+      viewportWidth: 1440,
     }, async (workspace) => {
       await expectRightOpen(workspace.wrapper, true)
       expect(rightPanel(workspace.wrapper).find('.grv-right-panel-empty').exists()).toBe(true)
@@ -1166,6 +1192,7 @@ describe('GenericResourceView folder recommendation right-context contract', () 
       folders: [folderRow('active')],
       folderHitsById: { active: [hit] },
       initialRightPreference: true,
+      viewportWidth: 1440,
     }, async (workspace) => {
       await waitForOwnedWork(() => expect(folderCard(workspace.wrapper, 'Folder active').exists()).toBe(true))
       await expandFolder(workspace.wrapper, 'Folder active')
@@ -1567,6 +1594,7 @@ describe('GenericResourceView folder recommendation right-context contract', () 
       await withWorkspace({
         initialRightPreference: true,
         pageData: [gameRow('after-cleanup-row', 'After cleanup row')],
+        viewportWidth: 1440,
       }, async (workspace) => {
         await expectRightOpen(workspace.wrapper, true)
       })

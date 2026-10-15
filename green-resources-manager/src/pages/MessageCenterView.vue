@@ -536,7 +536,7 @@ export default {
 
 .tab-btn.active {
   background: var(--accent-color);
-  color: white;
+  color: var(--action-accent-fg);
   border-color: var(--accent-color);
 }
 

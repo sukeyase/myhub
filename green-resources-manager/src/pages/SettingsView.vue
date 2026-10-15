@@ -801,6 +801,11 @@ export default {
         return
       }
 
+      if (key.startsWith('appearance.')) {
+        this.updateAppearancePath(key, value)
+        return
+      }
+
       // 处理嵌套键（如 'game.listPageSize'）
       const keys = key.split('.')
       if (keys.length === 1) {
@@ -1362,6 +1367,7 @@ export default {
           // 自动保存重置后的设置
           const saved = await this.autoSave()
           if (this.settingsViewAlive && saved) {
+            window.dispatchEvent(new CustomEvent('audio-player-layout-changed', { detail: 'mainbar' }))
             // 仅在默认设置保存成功后显示重置成功通知
             notify.success('设置已重置', '所有设置已恢复为默认值')
           }

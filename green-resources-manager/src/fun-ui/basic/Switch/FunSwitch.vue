@@ -78,6 +78,7 @@ input:checked + .fun-switch__slider {
 }
 
 input:checked + .fun-switch__slider:before {
+  background-color: var(--action-accent-fg, white);
   transform: translateX(26px);
 }
 

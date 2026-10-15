@@ -39,6 +39,8 @@
         @batch-import="$emit('batch-import')"
       />
     </div>
+    <div class="grm-desktop-navigation__footer">
+      <div id="leftbar-audio-player" class="grm-desktop-navigation__audio" />
     <AppUserSummaryCard
       class="grm-desktop-navigation__user-summary"
       :footer-nav-items="footerNavItems"
@@ -46,6 +48,7 @@
       :theme-id="themeId"
       @navigate="$emit('navigate', $event)"
     />
+    </div>
   </nav>
 </template>
 
@@ -122,11 +125,13 @@ defineEmits<{
   min-height: 0;
 }
 
-.grm-desktop-navigation__user-summary {
+.grm-desktop-navigation__footer {
   grid-column: 1;
   grid-row: 3;
 }
 
+.grm-desktop-navigation__audio { display: flex; justify-content: center; width: 56px; }
+.grm-desktop-navigation__audio :deep(.global-audio-player--compact) { margin: 6px 0; }
 
 .grm-desktop-navigation__identity {
   grid-column: 2;

@@ -25,6 +25,16 @@
       <SettingToggle
         :disabled="isGeneralExitActionsBlocked"
         :inert="isGeneralExitActionsBlocked"
+        :title="$t('settings.surfaceMaterial.title')"
+        :description="$t('settings.surfaceMaterial.description')"
+        :model-value="frostedSurfacesEnabled"
+        data-testid="frosted-surfaces-toggle"
+        @update:model-value="onSurfaceMaterialChange"
+      />
+      
+      <SettingToggle
+        :disabled="isGeneralExitActionsBlocked"
+        :inert="isGeneralExitActionsBlocked"
         :title="$t('settings.autoStart.title')"
         :description="$t('settings.autoStart.description')"
         :model-value="settings.autoStart"
@@ -224,6 +234,7 @@ import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService'
 import appearanceManager from '../../composables/useAppearance'
+import { resolveSurfaceMaterial } from '../../models/appearance'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
 import SettingInput from './SettingInput.vue'
@@ -776,6 +787,12 @@ export default {
     }
   },
   computed: {
+    frostedSurfacesEnabled(): boolean {
+      return resolveSurfaceMaterial({
+        themeId: this.settings.appearance?.themeId || this.settings.theme || 'auto',
+        surfaceMaterial: this.settings.appearance?.surfaceMaterial,
+      }) === 'frosted'
+    },
     databaseSnapshotCommands(): DatabaseSnapshotCommands {
       return {
         create: (): Promise<DatabaseSnapshotCreateResult> => {
@@ -839,6 +856,10 @@ export default {
       this.$emit('update:settings', { key, value })
     },
     
+    onSurfaceMaterialChange(enabled: boolean) {
+      if (!this.canAdmitGeneralSettingsIntent()) return
+      this.updateSetting('appearance.surfaceMaterial', enabled ? 'frosted' : 'ordinary')
+    },
     onThemeChange(newTheme: string) {
       if (!this.canAdmitGeneralSettingsIntent()) return
       this.updateSetting('theme', newTheme)
