@@ -906,7 +906,6 @@ export default {
   height: 100%;
   background: var(--accent-color);
   border-radius: 2px;
-  transition: width 0.1s ease;
 }
 
 .progress-handle {
@@ -956,7 +955,6 @@ export default {
   height: 100%;
   background: var(--accent-color);
   border-radius: 2px;
-  transition: width 0.1s ease;
 }
 
 .volume-handle {

@@ -2,7 +2,19 @@
 
 > 依据当前工作树源码静态核对，日期：2026-10-14。本文登记已经存在的实现，不代表本次执行过测试、启动过 Electron、验证过 Windows 原生能力或调用过 HTTP 服务。源码、类型声明与运行结果有差异时，以 handler 校验和对应测试为准，并补充契约测试；不要复制出第二套实现。
 
-## 最新状态快照（2026-10-15 00:04 UTC：详情关闭与最近浏览封面）
+## 最新状态快照（2026-10-15 00:32 UTC：控件动效与焦点细化）
+
+- 已发布基线`8bf149ab6685fec649ef025bae8875e9083a1561`，树`8fff90219e28807bde18580157801b8cae56a029`；正常fast-forward及11条路径已核对，check-runs=0不表示CI通过。收据`../../../evidence/close-recent-final/published.json`
+- 本轮冻结6条路径（5组件CSS及1个13项合同测试），加3份状态文档共9条候选路径；清单`../../../evidence/motion-polish-next/snapshot-manifest.json`。**本候选聚合已完成但非全绿、发布待核对**，不宣称已提交、合并主分支或正式发行
+- `GlobalAudioPlayer.vue`/`MediaCard.vue`去除进度/音量width插值；`DetailPanel.vue`移除可选hover位移、仅保留颜色过渡；`SettingInput.vue`/`SettingSelect.vue`采用即时主题色outline焦点。五组件template/script字节不变，必要滑块定位transform、事件、数值、播放/写入owner不变，不新建接口
+- 定向普通/shuffle各9文件83项通过（含新13项合同），TypeScript及Vite退出0；初始未安装vue-tsc的调用错误日志保留，随后使用既有tsc --noEmit。入口`main-CbhfXipU.js`，2,776份新鲜运行时文件匹配；证据`../../../evidence/motion-polish-next/`内日志及runtime-parity.json
+- Linux1178×814有界原生：A/B/D select焦点及键盘B→D切换、D input清晰焦点、D合成音频显式Play后seek至00:46/调音量/Pause保留进度，Ctrl+Q退出0。必要定位transform保留；双击卡片未启动播放，不宣称双击通过。证据`../../../evidence/motion-polish-next/native-report.md`及01–05截图；无听觉质量、帧时序、dark/系统reduce-motion或完整状态矩阵认证
+- 首轮`../../../evidence/motion-polish-aggregate/`于00:17:34因exec服务传输断开而中断，原会话未知、日志停滞，缺少exit/JSON/after-manifest，不能认定通过或套件退出1；记录`../../../evidence/motion-polish-aggregate/interruption.txt`。相同冻结源码及默认预算的重跑已完成：727文件726通过/1失败，10,935测试10,908通过/1失败/26跳过，801.66秒，退出1，sourceStable=true。唯一失败为`recommendation-performance.spec.ts`的PERF-03：10万实体6541.201275ms＞原6000ms；PERF-02本次通过，不证明稳定性能或因果提速。证据`../../../evidence/motion-polish-aggregate-retry/verification-summary.json`。上一726文件/10,895通过/1失败/26跳过及PERF-02超原3000ms失败作为历史保留，所有预算未放宽
+- 8bf149ab基线的新Linux tar/AppImage构建均退出0，810份ASAR文件、11份外置配置和ABI/SQLite检查通过；tar及提取AppRun原生smoke均退出0，各隔离根11配置/430,080字节数据库存在。报告`../../../package-close-recent-linux-20261015/evidence/report.md`；包不含本轮动效修正，启动检查不等于重启持久化/完整业务认证
+- DBus、Ctrl+F12及cwd依赖的可选mods警告保留；FUSE挂载、Windows真实原生仍未验，旧SIGSEGV未定因。恢复执行/自动更新继续禁用、技能上传暂停；资产、静音及既有安全边界保持
+- 本次仅维护3份状态文档，未改源码、运行测试/构建或上传；下方00:04及更早记录均为历史，其待发布/待打包措辞只指当时版本，当前状态以本节为准
+
+## 历史状态快照（2026-10-15 00:04 UTC：详情关闭与最近浏览封面）
 
 - 最近已发布开发基线为`76429fb38ffd118d25a3b1a010622c8bb50227c3`，树`bb72ba1f077c94aea90fae83a19467a3e83710d5`。本轮冻结清单`../../../evidence/close-recent-final/snapshot-manifest.json`为8条源码/测试路径，加本次3份既有状态文档共11条待发布路径；**本候选聚合已完成但非全绿，发布仍待核对，不宣称已提交、主分支合并或正式发行**
 - **本轮普通portable聚合已完成，仍非全绿**：726文件（725通过/1失败），10,922测试（10,895通过/1失败/26跳过），781.26秒，退出1；运行前后源码清单一致，sourceStable=true。唯一失败为`recommendation-performance.spec.ts`的PERF-02：3008.9051280000003ms超过未调整的3000ms预算。PERF-03本次通过，但生产性能实现未改变，不构成稳定性能或因果提速结论。证据`../../../evidence/close-recent-aggregate/verification-summary.json`。上一已完成聚合723文件（722通过/1失败）、10,893测试（10,865通过/2失败/26跳过）、退出1仍作为历史保留：PERF-02为3127.403383ms＞3000ms，PERF-03为6135.779589999999ms＞6000ms；见`../../../evidence/recommendation-linux-aggregate-final/verification-summary.json`。预算未放宽，不以本次单项通过抹去历史失败

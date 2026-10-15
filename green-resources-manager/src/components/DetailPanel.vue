@@ -840,14 +840,13 @@ export default {
   font-size: 1.5rem;
   cursor: pointer;
   color: var(--text-secondary);
-  transition: all 0.3s ease;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
   padding: 5px;
   line-height: 1;
 }
 
 .detail-favorite:hover {
   color: #fbbf24;
-  transform: scale(1.1);
 }
 
 .detail-favorite.favorited {
@@ -1145,7 +1144,7 @@ export default {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: all 0.3s ease;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
 
 .btn-open-folder:hover {
@@ -1183,12 +1182,11 @@ export default {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: all 0.3s ease;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
 
 .btn-update-duration:hover {
   background: #138496;
-  transform: translateY(-1px);
 }
 
 .btn-visit {
@@ -1222,12 +1220,11 @@ export default {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: all 0.3s ease;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
 
 .btn-refresh-favicon:hover {
   background: #218838;
-  transform: translateY(-1px);
 }
 
 .btn-edit {
@@ -1241,7 +1238,7 @@ export default {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: all 0.3s ease;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
 
 .btn-edit:hover {
@@ -1260,7 +1257,7 @@ export default {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: all 0.3s ease;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
 
 .btn-remove:hover {
@@ -1278,12 +1275,11 @@ export default {
   display: flex;
   align-items: center;
   gap: 8px;
-  transition: all 0.3s ease;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
 
 .btn-add-to-playlist:hover {
   background: #218838;
-  transform: translateY(-1px);
 }
 
 

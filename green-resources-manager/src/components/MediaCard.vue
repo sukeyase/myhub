@@ -2388,7 +2388,6 @@ export default {
   height: 100%;
   border-radius: inherit;
   background: var(--color-primary, var(--accent-color, #3976cf));
-  transition: width var(--transition-fast, 150ms) ease-out;
 }
 
 .stats-row {
