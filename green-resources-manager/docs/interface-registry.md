@@ -4,9 +4,9 @@
 
 快速查阅：[模块状态](development-status.md) · [完整历史验证](interface-registry-history.md)。
 
-## 最新状态快照（2026-10-15 04:05 UTC：左侧播放器、独立材质与功能配色）
+## 最新状态快照（2026-10-15 04:19 UTC：左侧播放器、独立材质与功能配色）
 
-- 已发布分支仍为8632ad7；当前UI候选未更新分支、未合并主分支或正式发行。03:28回滚后由未引用WIP81acf8b恢复2,178个blob并重建用户修订；恢复检查点`f0f9698adb6eeeb1b497a7909d85359c458aa754`也不是发布证明
+- 功能分支已于04:13:55正常fast-forward至`0f8b693a8bc8bad53f721f70f9668a47c1b5a22c`，树`99eda184c0cd4dc56519435ee8a1ccc4b262d068`；99条路径及远端已核对，check-runs=0不等于CI通过。收据`../../../evidence/ui-recovered-final/published.json`；未合并主分支、未正式发行，81acf8b/f0f9698仅为恢复检查点
 - 播放器40px封面位于左导航设置/用户入口上方；导航隐藏才使用边缘备用入口，相邻浮层按视口约束定位。单一GlobalAudioPlayer引擎仅切展示，AudioSettings保留左侧默认/可选底部，沿原保存/退出owner及重置广播；portal纳入导航焦点圈，空入口不占Tab
 - 独立`appearance.surfaceMaterial`选择ordinary/frosted，经`data-surface-material`统一资源/首页/密码本及播放器；缺省兼容A/auto玻璃，显式选择独立于themeId。仅frosted且theme/user背景时清除指定不透明祖先，ordinary、None及拖拽边界保持；不另造资源或主题状态
 - 内建功能accent沿primary统一，D夜间为暖中性而非玫红；主/次/选中层级、前景及开关拇指用语义令牌。装饰性A/B/D素材与美术accent保留，四语言键补齐；资源网格流动列宽约380px内部宽度可容两列，更窄单列；窄空详情派生可见性不改桌面手动偏好
@@ -16,8 +16,8 @@
 - 更早UI聚合732文件725通过/7失败（10,906通过/56失败/26跳过）与733文件732通过/1失败（10,977通过/3失败/26跳过）仍属历史失败；旧R8精确CSS锚、设置/配色/网格合同及3项桌面viewport夹具分别跟进，不抹去失败或降低安全断言
 - 当前Linux原生A/B/D日夜样本已见左播放器/统一功能色，131%双列；特殊文件名WAV第2曲播放、暂停及seek45秒通过，frosted跨D→B→A及重启保持（数据库核对）。图片/日志在`../../../evidence/ui-recovered-final/`；日间Ctrl+Q观察到清理，但无捕获数字退出码，不写exit0；设置初帧短暂默认ON后加载ordinary属待润色，未证明持久化丢失
 - **交互式OS缩放曾出现条纹，原因未定、仍待调查**；应用关闭后终端也受影响。相同构建/启动参数正常重启后，普通1180×812→800×600及玻璃800×600→1173×796→800×600未复现，131%双列且无空右侧遮罩；截图`../../../evidence/ui-recovered-final/d-ordinary-800.png`及`d-frosted-800-resize-recheck.png`。当前GPU禁用，重测不等于根因修复；非全主题/状态/听觉质量或Windows认证，旧SIGSEGV仍未定因
-- 新鲜Linux tar构建退出0：`../../../package-left-glass-final-20261015/out-tar/藏宝箱 0.7.5.tar.gz`；实际ASAR803份runtime、11配置、4第三方文件及许可证核对通过，提取Electron ABI121/SQLite探针退出0。报告`../../../package-left-glass-final-20261015/evidence/report.md`；**尚无包GUI验收**，AppImage helper恢复后缺失、本轮未构建；不改变此前缺libfuse.so.2证据或宿主设置
-- 本轮仅协调现有模块/接口与验收状态；恢复/自动更新禁用及技能上传暂停保持。旧最新快照逐字保存至[阶段记录](status-history-ui-20261015.md)，原三份历史归档不改；当前功能分支发布仍待核对
+- 新鲜Linux tar构建退出0：`../../../package-left-glass-final-20261015/out-tar/藏宝箱 0.7.5.tar.gz`；实际ASAR803份runtime、11配置、4第三方文件及许可证核对通过，提取Electron ABI121/SQLite探针退出0。报告`../../../package-left-glass-final-20261015/evidence/report.md`；实际提取tar已完成有界GUI验收：新合成profile的D日间131%双列图库、含#/?/中文/%文件名第2曲播放，左侧弹层显示QA Quiet Track 2及00:22/01:30；正常Ctrl+Q退出0（04:18:04）。证据`../../../package-left-glass-final-20261015/evidence/native-acceptance/run-82qzGDI9/`内package-gallery.png、package-player.png及exit-code.txt。未验包内重启持久化/完整业务/Windows；AppImage helper缺失、本轮未构建，不改变此前缺libfuse.so.2证据
+- 本轮仅协调现有模块/接口与验收状态；恢复/自动更新禁用及技能上传暂停保持。旧最新快照逐字保存至[阶段记录](status-history-ui-20261015.md)，原三份历史归档不改；功能分支已发布，本次为状态文档后续更新
 
 ## 1. 开发前先查这里
 
