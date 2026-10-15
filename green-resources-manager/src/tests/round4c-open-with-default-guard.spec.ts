@@ -14,10 +14,13 @@
  *   - 断言原资源 resourcePath / storageBinding 在调用后不变（不写回 resolvedPath）；
  *   - 全程只访问 mock electronAPI / 内存路由，不访问真实 SaveData。
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import { setActivePinia, createPinia } from 'pinia'
+import { setActivePinia, getActivePinia, createPinia } from 'pinia'
+import type { App } from 'vue'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { ResourceField } from '../configs/resources/base/ResourceField.ts'
 
 const { mockExecuteGuarded, openExternal, mockNotify } = vi.hoisted(() => ({
@@ -80,13 +83,7 @@ const STUBS: Record<string, any> = {
   GroupSplitDialog: { template: '<div />' },
 }
 
-async function mountGenericResourceView() {
-  vi.resetModules()
-  const i18n = (await import('../locales')).default
-  const { setLanguage } = await import('../locales')
-  setLanguage('zh-CN')
-  const { readFileSync, existsSync, readdirSync } = await import('node:fs')
-  const { resolve } = await import('node:path')
+function makeElectronApi() {
   const makeReadJsonFile = () =>
     async (filePath: string): Promise<{ success: boolean; data?: unknown; error?: string }> => {
       const exact = resolve(process.cwd(), filePath)
@@ -121,23 +118,119 @@ async function mountGenericResourceView() {
     mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
     recommendQuery: vi.fn(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
   }
-  ;(window as any).electronAPI = gapi
+  return gapi
+}
+
+interface OwnedFixture {
+  wrapper: VueWrapper | null
+  app: App | null
+  restoreLocale: (() => void) | null
+  assertOpen(): void
+  close(): Promise<void>
+}
+
+class FixtureCleanupError extends Error {
+  constructor(readonly failures: unknown[]) {
+    super(`GenericResourceView fixture cleanup failed: ${failures.map(String).join('; ')}`)
+    this.name = 'FixtureCleanupError'
+  }
+}
+
+const ownedFixtures = new Set<OwnedFixture>()
+const wrapperOwners = new WeakMap<VueWrapper, OwnedFixture>()
+
+function ownFixture(): OwnedFixture {
+  const apiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+  const language = localStorage.getItem('app-language')
+  const documentLanguage = document.documentElement.getAttribute('lang')
+  const pinia = getActivePinia()
+  let closed = false
+  const fixture: OwnedFixture = {
+    wrapper: null,
+    app: null,
+    restoreLocale: null,
+    assertOpen() {
+      if (closed) throw new Error('GenericResourceView fixture closed before asynchronous work completed')
+    },
+    async close() {
+      if (closed) return
+      closed = true
+      const failures: unknown[] = []
+      const attempt = async (action: () => unknown) => {
+        try { await action() } catch (error) { failures.push(error) }
+      }
+      await attempt(() => fixture.wrapper ? fixture.wrapper.unmount() : fixture.app?.unmount())
+      await attempt(() => flushPromises())
+      await attempt(() => fixture.restoreLocale?.())
+      await attempt(() => {
+        if (language === null) localStorage.removeItem('app-language')
+        else localStorage.setItem('app-language', language)
+        if (documentLanguage === null) document.documentElement.removeAttribute('lang')
+        else document.documentElement.setAttribute('lang', documentLanguage)
+      })
+      await attempt(() => setActivePinia(pinia))
+      await attempt(() => {
+        if (apiDescriptor) Object.defineProperty(window, 'electronAPI', apiDescriptor)
+        else Reflect.deleteProperty(window, 'electronAPI')
+      })
+      ownedFixtures.delete(fixture)
+      if (failures.length) throw new FixtureCleanupError(failures)
+    },
+  }
+  ownedFixtures.add(fixture)
+  return fixture
+}
+
+beforeAll(async () => {
+  // Compile the cold dependency graph outside the interaction deadline; no mount.
+  const fixture = ownFixture()
+  try {
+    Object.assign(window, { electronAPI: makeElectronApi() })
+    const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+    fixture.assertOpen()
+    await PageConfigLoader.getInstance().ready()
+    fixture.assertOpen()
+    await import('../components/GenericResourceView.vue')
+  } finally {
+    try { await fixture.close() } finally { vi.resetModules() }
+  }
+})
+
+async function mountGenericResourceView() {
+  // Own cleanup before the first await, including a timed-out pending import.
+  const fixture = ownFixture()
+  vi.resetModules()
+  const { default: i18n, setLanguage } = await import('../locales')
+  fixture.assertOpen()
+  const originalLocale = i18n.global.locale.value
+  fixture.restoreLocale = () => setLanguage(originalLocale)
+  setLanguage('zh-CN')
+  Object.assign(window, { electronAPI: makeElectronApi() })
   setActivePinia(createPinia())
   const { default: GenericResourceView } = await import('../components/GenericResourceView.vue')
+  fixture.assertOpen()
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', name: 'home', component: { template: '<div />' } }],
   })
   await router.push({ name: 'home' })
+  fixture.assertOpen()
   await router.isReady()
+  fixture.assertOpen()
   const w = mount(GenericResourceView, {
     props: {
       pageConfig: { id: 'videos', name: '电影', icon: 'icon:video', description: '电影' },
       resourceType: 'Video',
     },
-    global: { plugins: [router, i18n as any], stubs: STUBS },
+    global: {
+      plugins: [router, i18n as any, { install(app: App) { fixture.app = app } }],
+      stubs: STUBS,
+    },
   })
+  fixture.wrapper = w
+  wrapperOwners.set(w, fixture)
   await flushPromises()
+  fixture.assertOpen()
   return w
 }
 
@@ -146,11 +239,16 @@ async function mountGenericResourceView() {
  *   w.vm.handleContextMenuClick (wrapper) → resourcePage.handleContextMenuClick
  *   → useResourceContextMenu.handlers['openWithDefault'](selectedItem)
  */
-async function invokeOpenWithDefault(w: any, resource: any) {
+async function invokeOpenWithDefault(w: VueWrapper, resource: any) {
+  const fixture = wrapperOwners.get(w)
+  if (!fixture) throw new Error('GenericResourceView handler requires an owned fixture')
+  fixture.assertOpen()
   const vm = w.vm as any
   expect(typeof vm.handleContextMenuClick).toBe('function')
   await vm.handleContextMenuClick({ item: { key: 'openWithDefault' }, selectedItem: resource })
+  fixture.assertOpen()
   await flushPromises()
+  fixture.assertOpen()
 }
 
 /** 断言守卫收到的资源完整保留 canonical/storageBinding/id/name */
@@ -174,9 +272,13 @@ beforeEach(() => {
   )
 })
 
-afterEach(() => {
-  delete (window as any).electronAPI
+afterEach(async () => {
+  const failures: unknown[] = []
+  for (const fixture of [...ownedFixtures]) {
+    try { await fixture.close() } catch (error) { failures.push(error) }
+  }
   vi.restoreAllMocks()
+  if (failures.length) throw new FixtureCleanupError(failures)
 })
 
 describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', () => {
@@ -216,7 +318,6 @@ describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', (
     expect(resource.resourcePath.value).toBe(CANONICAL_RF)
     expect(resource.storageBinding.value).toEqual(beforeBinding)
     expect(resource.storageBinding.value).toEqual(storageBinding)
-    w.unmount()
   })
 
   it('普通值模型：完整传入 canonicalPath/storageBinding/id/name，callback 只传 RESOLVED，原资源不变', async () => {
@@ -252,7 +353,6 @@ describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', (
     expect(resource.resourcePath).toBe(CANONICAL_PLAIN)
     expect(resource.storageBinding).toEqual(beforeBinding)
     expect(resource.storageBinding).toEqual(storageBinding)
-    w.unmount()
   })
 
   it('守卫只被调用一次（不绕过、不重复调用）；原资源字段绝不包含已解析路径', async () => {
@@ -276,6 +376,82 @@ describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', (
     const resourceJson = JSON.stringify(resource)
     expect(resourceJson).not.toContain(RESOLVED)
     expect(resource.resourcePath.value).toBe(CANONICAL_RF)
-    w.unmount()
+  })
+})
+
+describe('GenericResourceView test fixture ownership', () => {
+  it('cleans up a failed body and restores the captured globals and Pinia', async () => {
+    // The outer owner restores this test's sentinel environment after assertions.
+    ownFixture()
+    const originalApi = { sentinel: 'original API' }
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true, enumerable: false, writable: true, value: originalApi,
+    })
+    const apiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+    localStorage.setItem('app-language', 'en')
+    document.documentElement.setAttribute('lang', 'en')
+    const originalPinia = createPinia()
+    setActivePinia(originalPinia)
+    const fixture = ownFixture()
+    const unmounted = vi.fn()
+    let locale = 'en'
+    fixture.restoreLocale = () => { locale = 'en' }
+    const failure = new Error('deliberate fixture body failure')
+    const body = async () => {
+      try {
+        fixture.wrapper = mount({ template: '<div />', unmounted })
+        Object.assign(window, { electronAPI: makeElectronApi() })
+        localStorage.setItem('app-language', 'zh-CN')
+        document.documentElement.setAttribute('lang', 'zh-CN')
+        locale = 'zh-CN'
+        setActivePinia(createPinia())
+        throw failure
+      } finally {
+        await fixture.close()
+      }
+    }
+    await expect(body()).rejects.toBe(failure)
+    expect(unmounted).toHaveBeenCalledTimes(1)
+    expect(Object.getOwnPropertyDescriptor(window, 'electronAPI')).toEqual(apiDescriptor)
+    expect(localStorage.getItem('app-language')).toBe('en')
+    expect(document.documentElement.getAttribute('lang')).toBe('en')
+    expect(getActivePinia()).toBe(originalPinia)
+    expect(locale).toBe('en')
+    expect(ownedFixtures.has(fixture)).toBe(false)
+    await fixture.close()
+    expect(unmounted).toHaveBeenCalledTimes(1)
+  })
+
+  it('blocks delayed setup and real helper dispatch after the fixture closes', async () => {
+    const fixture = ownFixture()
+    const handler = vi.fn(() => mockExecuteGuarded({}, 'video', () => openExternal(RESOLVED)))
+    const wrapper = mount({
+      template: '<div />',
+      methods: { handleContextMenuClick: handler },
+    })
+    fixture.wrapper = wrapper
+    wrapperOwners.set(wrapper, fixture)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const lateMount = vi.fn()
+    const pendingSetup = (async () => {
+      await gate
+      fixture.assertOpen()
+      lateMount()
+    })()
+    const pendingDispatch = (async () => {
+      await gate
+      await invokeOpenWithDefault(wrapper, {})
+    })()
+    const setupRejection = expect(pendingSetup).rejects.toThrow('fixture closed')
+    const dispatchRejection = expect(pendingDispatch).rejects.toThrow('fixture closed')
+    await fixture.close()
+    release()
+    await Promise.all([setupRejection, dispatchRejection])
+    expect(lateMount).not.toHaveBeenCalled()
+    expect(handler).not.toHaveBeenCalled()
+    expect(mockExecuteGuarded).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(ownedFixtures.has(fixture)).toBe(false)
   })
 })
