@@ -1265,7 +1265,11 @@ describe('Part B｜GenericResourceView #right 壳线与选择链', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
     expect(src).toContain('@group-member-select="handleContextGroupMemberSelect"')
     expect(grvScriptOf()).toContain('function handleContextGroupMemberSelect(selection: HomeGroupMemberSelection): void')
-    expect(grvScriptOf()).toContain('showDetailAndRecordActivity(selection.resource)')
+    expect(grvScriptOf()).toContain('selectMediaGroupResource(selection.resource, selection.reference.pageId)')
+    expect(grvScriptOf()).toContain('if (local) { showDetailAndRecordActivity(local); return }')
+    expect(grvScriptOf()).toContain('const target = buildCategoryLocation(pageId)')
+    expect(grvScriptOf()).toContain('query: { resourceType, resourceId, pageId }')
+    expect(grvScriptOf()).not.toContain('showDetailAndRecordActivity(selection.resource)')
   })
 
   it('B12 folder-open 回到真实文件夹窗口入口（源码绑定 + 组件级 crumb 已验）', () => {

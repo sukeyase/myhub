@@ -6,7 +6,7 @@
  * No direct vm.mainRef / vm.doCreate / vm.mg.fetchGroups / vm.mg.loadMoreUngrouped.
  */
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
@@ -91,6 +91,8 @@ const STUBS: Record<string, any> = {
   CandidateGroupPanel: { template: '<div />', props: ['groups', 'selectedMap', 'overriddenRoles'] },
 }
 
+const mountedWrappers = new Set<VueWrapper>()
+
 async function mountGrv(apiOverrides: Record<string, any> = {}) {
   const mgList = vi.fn(async () => ({ ok: true, data: [] }))
   const mgListUg = vi.fn(async () => ({ ok: true, data: [] }))
@@ -138,13 +140,37 @@ async function mountGrv(apiOverrides: Record<string, any> = {}) {
     props: { resourceType: 'Video' },
     global: { plugins: [pinia, router, _grvI18n], stubs: STUBS },
   })
+  mountedWrappers.add(w)
   await vi.waitFor(() => { expect(api.sqliteGetPageData).toHaveBeenCalled() }, { timeout: 3000 })
   await flushPromises()
   return { w, router, api, spy: { mgList, mgListUg, mgCreate, mgAddMember, mgGet } }
 }
 
 beforeAll(() => { setLanguage('zh-CN') })
-afterEach(() => { delete (window as any).electronAPI })
+afterEach(() => {
+  try {
+    for (const wrapper of mountedWrappers) wrapper.unmount()
+    mountedWrappers.clear()
+    expect(document.body.querySelector(':scope > .grm-dialog-overlay')).toBeNull()
+  } finally { delete (window as any).electronAPI }
+})
+
+// The real create dialog is teleported outside GRV's DOM tree. Scope all form
+// queries to its direct-body overlay, never another inline picker or dialog.
+function createDialogOverlay(): HTMLElement {
+  const overlays = document.body.querySelectorAll<HTMLElement>(':scope > .grm-dialog-overlay')
+  expect(overlays).toHaveLength(1)
+  const overlay = overlays[0]
+  expect(overlay.querySelector('.grm-gallery-list')).not.toBeNull()
+  expect(overlay.parentElement).toBe(document.body)
+  return overlay
+}
+
+function cleanupGrv(wrapper: VueWrapper): void {
+  wrapper.unmount()
+  mountedWrappers.delete(wrapper)
+  expect(document.body.querySelector(':scope > .grm-dialog-overlay')).toBeNull()
+}
 
 // helper: click a DOM element by selector within a wrapper or element
 function click(el: HTMLElement | Element) { el.dispatchEvent(new Event('click', { bubbles: true })) }
@@ -163,7 +189,7 @@ describe('GRV media-group DOM event integration', () => {
     expect(vm.viewMode).toBe('groups')
     expect(spy.mgList).toHaveBeenCalled()
     expect(spy.mgListUg).toHaveBeenCalled()
-    w.unmount()
+    cleanupGrv(w)
   })
 
   it('GRV-02: toolbar button opens real GroupCreateDialog in DOM', async () => {
@@ -178,7 +204,18 @@ describe('GRV media-group DOM event integration', () => {
     expect(vm.showGroupCreateDialog).toBe(true)
     const gcd = w.findComponent({ name: 'GroupCreateDialog' })
     expect(gcd.exists()).toBe(true)
-    w.unmount()
+    const overlay = createDialogOverlay()
+    click(overlay.querySelector('.grm-dialog-close')!)
+    await w.vm.$nextTick()
+    expect(vm.showGroupCreateDialog).toBe(false)
+    expect(overlay.isConnected).toBe(false)
+    expect(document.body.querySelector(':scope > .grm-dialog-overlay')).toBeNull()
+    // Reopening then unmounting the view must also remove the teleported node.
+    await vm.handleButtonClick({ action: 'showGroupCreateDialog' })
+    await w.vm.$nextTick()
+    const reopenedOverlay = createDialogOverlay()
+    cleanupGrv(w)
+    expect(reopenedOverlay.isConnected).toBe(false)
   })
 
   it('GRV-03: GroupCreateDialog receives composable props via GRV template bindings', async () => {
@@ -198,7 +235,7 @@ describe('GRV media-group DOM event integration', () => {
     expect(gcd.props('hasMore')).toBe(false) // 1 < 100
     expect(gcd.props('loading')).toBe(false)
     expect(gcd.props('loadError')).toBe('')
-    w.unmount()
+    cleanupGrv(w)
   })
 
   it('GRV-04: click load-more button in dialog → IPC called with offset=100', async () => {
@@ -217,7 +254,7 @@ describe('GRV media-group DOM event integration', () => {
     expect(gcd.props('hasMore')).toBe(true)
 
     // Click the real load-more button inside the dialog
-    const btn = (gcd.element as HTMLElement).querySelector('.grm-pagination button') as HTMLElement
+    const btn = createDialogOverlay().querySelector('.grm-pagination button') as HTMLElement
     expect(btn).toBeTruthy()
     click(btn)
     await flushPromises()
@@ -226,7 +263,7 @@ describe('GRV media-group DOM event integration', () => {
     expect(calls.length).toBe(2)
     expect(calls[0][0].offset).toBe(0)
     expect(calls[1][0].offset).toBe(100)
-    w.unmount()
+    cleanupGrv(w)
   })
 
   it('GRV-05: load-more button click → second-page video appears in dialog DOM', async () => {
@@ -244,19 +281,17 @@ describe('GRV media-group DOM event integration', () => {
     expect(vm.mg.ungroupedHasMore.value).toBe(true)
 
     // Click real load-more button
-    const gcdBefore = w.findComponent({ name: 'GroupCreateDialog' })
-    const btn = (gcdBefore.element as HTMLElement).querySelector('.grm-pagination button') as HTMLElement
+    const btn = createDialogOverlay().querySelector('.grm-pagination button') as HTMLElement
     click(btn)
     await flushPromises()
     await w.vm.$nextTick()
 
     // Verify the new video appears in the dialog's main select DOM
-    const gcdAfter = w.findComponent({ name: 'GroupCreateDialog' })
-    const mainSelect = (gcdAfter.element as HTMLElement).querySelector('select') as HTMLSelectElement
+    const mainSelect = createDialogOverlay().querySelector('select') as HTMLSelectElement
     expect(mainSelect).toBeTruthy()
     const option = mainSelect.querySelector('option[value="video::page2-video"]')
     expect(option).toBeTruthy()
-    w.unmount()
+    cleanupGrv(w)
   })
 
   it('GRV-06: select main/cover via <select>, checkbox gallery, click confirm → payload', async () => {
@@ -279,8 +314,7 @@ describe('GRV media-group DOM event integration', () => {
     await vm.mg.refreshUngrouped('videos')
     await w.vm.$nextTick()
 
-    const gcd = w.findComponent({ name: 'GroupCreateDialog' })
-    const root = gcd.element as HTMLElement
+    const root = createDialogOverlay()
 
     // Select main (first <select>)
     const selects = root.querySelectorAll('select')
@@ -313,7 +347,10 @@ describe('GRV media-group DOM event integration', () => {
     expect(keys).toContain('video::v-main')
     expect(keys).toContain('singleImage::img-cover')
     expect(keys).toContain('singleImage::img-gallery')
-    w.unmount()
+    expect(createSpy).toHaveBeenCalledTimes(1)
+    expect(vm.showGroupCreateDialog).toBe(false)
+    expect(root.isConnected).toBe(false)
+    cleanupGrv(w)
   })
 
   it('GRV-07: complete form → click confirm → created emit → GRV refreshes groups + ungrouped', async () => {
@@ -331,8 +368,7 @@ describe('GRV media-group DOM event integration', () => {
     await vm.mg.refreshUngrouped('videos')
     await w.vm.$nextTick()
 
-    const gcd = w.findComponent({ name: 'GroupCreateDialog' })
-    const root = gcd.element as HTMLElement
+    const root = createDialogOverlay()
 
     // Select main + cover via DOM
     const selects = root.querySelectorAll('select')
@@ -353,7 +389,10 @@ describe('GRV media-group DOM event integration', () => {
     // GRV's @created handler → handleGroupCreated → fetchGroups + refreshUngrouped
     expect(api.mediaGroupList.mock.calls.length).toBeGreaterThan(beforeList)
     expect(api.mediaGroupListUngrouped.mock.calls.length).toBeGreaterThan(beforeUg)
-    w.unmount()
+    expect(api.mediaGroupCreate).toHaveBeenCalledTimes(1)
+    expect(vm.showGroupCreateDialog).toBe(false)
+    expect(root.isConnected).toBe(false)
+    cleanupGrv(w)
   })
 
   it('GRV-08: handleGroupAddMember opens picker and triggers candidate refresh', async () => {
@@ -370,7 +409,7 @@ describe('GRV media-group DOM event integration', () => {
 
     expect(vm.showGroupAddMemberPicker).toBe(true)
     expect(ugSpy.mock.calls.length).toBeGreaterThan(before)
-    w.unmount()
+    cleanupGrv(w)
   })
 
   it('GRV-09: add-member load failure → DOM shows .grm-error and no .grm-empty', async () => {
@@ -395,7 +434,7 @@ describe('GRV media-group DOM event integration', () => {
     expect(errorEl).toBeTruthy()
     const emptyEl = pickerRoot!.querySelector('.grm-empty')
     expect(emptyEl).toBeFalsy()
-    w.unmount()
+    cleanupGrv(w)
   })
 
   it('GRV-10: add-member pick radio + role select → confirm click → mediaGroupAddMember payload', async () => {
@@ -444,6 +483,6 @@ describe('GRV media-group DOM event integration', () => {
     expect(capturedInput!.resourceId).toBe('new-cover')
     expect(capturedInput!.role).toBe('cover')
     expect(capturedInput!.expectedVersion).toBe(3)
-    w.unmount()
+    cleanupGrv(w)
   })
 })

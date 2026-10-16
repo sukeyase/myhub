@@ -14,6 +14,10 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 **2026-10-16 08:06当前门禁**：最终结果通知门禁TypeScript退出0；portable762/762文件通过，11,404测试通过/26跳过/0失败（11,430总数），576.68秒退出0，2,910文件稳定；广域45文件783项通过。收据`../../../evidence/restore-outcome-integration/portable-final-summary.json`；当前发布基线a46f，本增量待发布。原生/包仍限定成功恢复后的显示、通知持续/手动关闭/不重复及退出；rollback未作原生验收，生产/default/Windows仍禁用。
 
+**2026-10-16 09:08 media-group本地验证通过，待发布**：main-aO8q已作Linux标准跨页组原生检查：显示真实成员名/组主成员回退，跨页成员可用；封面进入正确SingleImage并返回主Novel，显式详情动作打开已关闭侧栏；创建窗口真实名称及全局遮罩完整。第二组创建、退出0/重启后2组5成员保持；导出核对9资源、20夹具文件及来源QA库不变，integrity=ok。证据`../../../evidence/media-group-repair-native/`。广域95文件/1,542项、定向222、独立34及59项分别通过，不相加为全量；最终TypeScript退出0；portable764/764文件通过，11,422测试通过/26跳过/0失败（11,448总数），562.15秒退出0，2,913份source/runtime/harness/tests稳定。最后仅修非法category夹具，相关31项及独立4项通过；广域95文件1,542项保留为独立范围。收据`../../../evidence/media-group-integration/portable-final-summary.json`；实际提取包main-aO8q已验2组卡片名称/5成员保留、显式打开详情、封面路由到正确SingleImage的D详情、退出0。截图`../../../package-media-group-final/evidence/package-two-groups.jpg`及package-cover-route.jpg；仅已有标准跨页组smoke，未验新包创建或自定义分类原生。自定义分类仅自动测试，Windows未验；发布基线422a，本轮未发布。
+
+接口责任：沿既有media-group身份/成员关系与页面路由owner解析名称、主成员及跨页资源；显式打开详情不再受已保存关闭偏好阻挡。创建确认仍由原写库owner完成，overlay仅展示层修正，不重建组存储或跨页资源状态。
+
 ## 恢复结果通知合同（2026-10-16 07:44，未发布）
 
 既有notification host在readiness后消费restored/rolledback，双request ID ack独立关联；订阅/查询竞态、ack重试有覆盖，既有ack不重置。两类通知持续到手动关闭，普通重启不重复已确认结果。main-D91VGN2l原生成功路径及主机身份/完整性通过；rollback仅自动测试，最终包已有界验证已恢复profile显示/不重复/退出0，最终全量待结果；未做包UI新恢复或原生rollback，仅合成profile，生产/default/Windows不启用。

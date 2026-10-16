@@ -585,6 +585,7 @@
   <GroupCreateDialog
     :visible="showGroupCreateDialog"
     :create-group="mg.createGroup"
+    :resources="groupSectionResources"
     :pageId="currentPageId"
     :ungrouped="mg.ungrouped.value"
     :has-more="mg.ungroupedHasMore.value"
@@ -808,6 +809,8 @@ import { handleFeedbackDismiss, handleFeedbackReduceTag, handleFeedbackClear } f
 import type { RecommendationContext, RecommendationHit } from '../types/recommendation'
 import { useResourceFilter } from '../composables/useResourceFilter'
 import { useResourceCollection } from '../composables/useResourceCollection'
+import { buildCategoryLocation } from '../utils/categoryRoute'
+import { readMediaResourceRows, hydrateMediaResource, mediaResourceKey, type HydratedMemberResource } from '../utils/mediaResourceHydration'
 import { useDetailPanelState } from '../composables/useDetailPanelState'
 import { useResourceViewers } from '../composables/useResourceViewers'
 import { useComicViewerSession, resourceIdentityKey, type ComicViewerLease } from '../composables/useComicViewerSession'
@@ -1175,7 +1178,9 @@ export default defineComponent({
 
     // Round 23D 阶段三第三个内部步骤：ResourceLibraryGroupSection 用于成员/未分组规范身份
     // 水合的真实资源集合（当前页已加载资源；由 useResourceCollection 写入 items）。
-    const groupSectionResources = computed(() => items.value)
+    // Supplemental, read-only projection. Never enters items or collection/save/filter owners.
+    const groupReferencedResources = shallowRef<readonly { resource: HydratedMemberResource; pageId: string }[]>([])
+    const groupSectionResources = computed(() => [...items.value, ...groupReferencedResources.value.map(entry => entry.resource)])
 
     // Round 23D 阶段一内部第二个步骤：grid/list 切换与 groups 切换互不覆盖，且都不重新加载资源集合。
     // grid <-> list 只改变当前集合表现组件；groups 仍走原 FunGrid 与媒体组状态,仅在进入 groups 时拉取媒体组。
@@ -1217,7 +1222,7 @@ export default defineComponent({
       showGroupContextMenu.value = false
       if (!selectedGroup.value) return
       switch (action) {
-        case 'openDetail': openGroupDetail(selectedGroup.value); break
+        case 'openDetail': openGroupDetail(selectedGroup.value, true); break
         case 'addMember': handleGroupAddMember(); break
         case 'changeMain': handleGroupChangeMain(); break
         case 'merge': handleGroupMerge(); break
@@ -1231,23 +1236,24 @@ export default defineComponent({
     // select-group → 设置同一 selectedGroup 并打开唯一右栏中的 MediaGroupDetailPanel；
     // group-contextmenu → 复用既有 handleGroupContextMenu；
     // member-select / ungrouped-select → 统一详情选择链 showDetailAndRecordActivity。
-    function openGroupDetail(group: MediaGroupData): void {
+    function openGroupDetail(group: MediaGroupData, explicit = false): void {
       selectedGroup.value = group
       showGroupDetailPanel.value = true
       detailPanel.closeDetail()
+      if (explicit) onRightPanelToggle(true)
     }
 
     function handleGroupSectionSelect(group: MediaGroupData) {
-      openGroupDetail(group)
+      openGroupDetail(group, true)
     }
     function handleGroupSectionContextMenu(event: MouseEvent, group: MediaGroupData) {
       handleGroupContextMenu(event, group)
     }
     function handleGroupSectionMemberSelect(resource: unknown) {
-      showDetailAndRecordActivity(resource)
+      selectMediaGroupResource(resource)
     }
     function handleGroupSectionUngroupedSelect(resource: unknown) {
-      showDetailAndRecordActivity(resource)
+      selectMediaGroupResource(resource)
     }
 
     const showFolderDialog = ref(false)
@@ -1658,6 +1664,40 @@ export default defineComponent({
 
     // 响应式数据
     const items = ref<any[]>([])
+    let groupReadGeneration = 0
+    let groupReadDisposed = false
+    watch([currentPageId, viewMode, items, mg.groups, mg.ungrouped], async () => {
+      const generation = ++groupReadGeneration
+      groupReferencedResources.value = []
+      if (groupReadDisposed || viewMode.value !== 'groups') return
+      const current = () => !groupReadDisposed && generation === groupReadGeneration
+      const localKeys = new Set(items.value.map(item => mediaResourceKey(item.resourceType, item.id)))
+      const refs = [...mg.ungrouped.value, ...mg.groups.value.flatMap(group => group.members)]
+        .filter(ref => !localKeys.has(mediaResourceKey(ref.resourceType, ref.resourceId)))
+      const api = window.electronAPI
+      const rows = await readMediaResourceRows(refs,
+        api?.sqliteGetPageData ? pageId => api.sqliteGetPageData(pageId) : undefined, current, currentPageId.value,
+        api?.categoriesForResource ? reference => api.categoriesForResource(reference) : undefined)
+      if (!current()) return
+      const resources: { resource: HydratedMemberResource; pageId: string }[] = []
+      const seen = new Set<string>()
+      for (const reference of refs) {
+        const key = mediaResourceKey(reference.resourceType, reference.resourceId)
+        if (seen.has(key)) continue
+        seen.add(key)
+        const resolved = rows.get(key)
+        if (!resolved) continue
+        const resource = hydrateMediaResource(resolved.row, reference)
+        if (resource) resources.push({ resource, pageId: resolved.pageId })
+      }
+      if (current()) groupReferencedResources.value = resources
+    }, { flush: 'sync' })
+    onBeforeUnmount(() => {
+      groupReadDisposed = true
+      groupReadGeneration += 1
+      groupReferencedResources.value = []
+    })
+
     const isElectronEnvironment = ref(!!(typeof window !== 'undefined' && (window as any).electronAPI))
     const searchQuery = ref('')
     const sortBy = ref('name-asc')
@@ -5410,8 +5450,25 @@ export default defineComponent({
     function handleContextFolderOpen(crumb: HomeContextFolderCrumb): void {
       handleResourceFolderTreeOpenWindow(crumb.id)
     }
+    function selectMediaGroupResource(resource: unknown, resolvedPageId?: string): void {
+      if (!resource || typeof resource !== 'object' || !('id' in resource) || !('resourceType' in resource)) return
+      const key = mediaResourceKey(resource.resourceType, resource.id)
+      if (!key) return
+      const local = items.value.find(item => mediaResourceKey(item.resourceType, item.id) === key)
+      if (local) { showDetailAndRecordActivity(local); return }
+      // Foreign resources belong to their destination page's detail/action/save owner.
+      const resourceType = normalizeResourceType(BaseResources.extractPrimitiveValue(resource.resourceType))
+      const resourceId = BaseResources.extractPrimitiveValue(resource.id)
+      const pageId = resolvedPageId ?? groupReferencedResources.value.find(entry => mediaResourceKey(entry.resource.resourceType, entry.resource.id) === key)?.pageId
+      if (!pageId || typeof resourceId !== 'string') return
+      const target = buildCategoryLocation(pageId)
+      if (typeof target === 'string') return
+      void router?.push({ ...target, query: { resourceType, resourceId, pageId } }).catch(() => {})
+    }
     function handleContextGroupMemberSelect(selection: HomeGroupMemberSelection): void {
-      showDetailAndRecordActivity(selection.resource)
+      if (mediaResourceKey(selection.resource.resourceType, selection.resource.id)
+        !== mediaResourceKey(selection.reference.resourceType, selection.reference.resourceId)) return
+      selectMediaGroupResource(selection.resource, selection.reference.pageId)
     }
 
     function handleRecommendationSelect(hit: RecommendationHit): void {

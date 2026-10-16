@@ -4,11 +4,13 @@
 
 **本批为开发分支源码更新，不是正式安装包发布；推送状态以远端分支为准。未合并主分支，旧包验收不代表本批新包验收。**
 
-**2026-10-16 08:06当前门禁**：最终结果通知门禁TypeScript退出0；portable762/762文件通过，11,404测试通过/26跳过/0失败（11,430总数），576.68秒退出0，2,910文件稳定；广域45文件783项通过。收据`../../../evidence/restore-outcome-integration/portable-final-summary.json`；当前发布基线a46f，本增量待发布。原生/包仍限定成功恢复后的显示、通知持续/手动关闭/不重复及退出；rollback未作原生验收，生产/default/Windows仍禁用。
+**2026-10-16 08:06当前门禁**：最终结果通知门禁TypeScript退出0；portable762/762文件通过，11,404测试通过/26跳过/0失败（11,430总数），576.68秒退出0，2,910文件稳定；广域45文件783项通过。收据`../../../evidence/restore-outcome-integration/portable-final-summary.json`；本增量已发布`422a9de70266ec43953fe542c2a84d72f790d677`（父a46f，树`c519a1712eaaaa9b968b90e4f7fc4e1c41e0d808`）：非force CAS核对、26项payload匹配、2,252文件保留、2,278总数、零删除；精确CI workflow/check/status均0，不称CI通过。原生/包仍限定成功恢复后的显示、通知持续/手动关闭/不重复及退出；rollback未作原生验收，生产/default/Windows仍禁用。
+
+**2026-10-16 09:08 media-group本地验证通过，待发布**：main-aO8q已作Linux标准跨页组原生检查：显示真实成员名/组主成员回退，跨页成员可用；封面进入正确SingleImage并返回主Novel，显式详情动作打开已关闭侧栏；创建窗口真实名称及全局遮罩完整。第二组创建、退出0/重启后2组5成员保持；导出核对9资源、20夹具文件及来源QA库不变，integrity=ok。证据`../../../evidence/media-group-repair-native/`。广域95文件/1,542项、定向222、独立34及59项分别通过，不相加为全量；最终TypeScript退出0；portable764/764文件通过，11,422测试通过/26跳过/0失败（11,448总数），562.15秒退出0，2,913份source/runtime/harness/tests稳定。最后仅修非法category夹具，相关31项及独立4项通过；广域95文件1,542项保留为独立范围。收据`../../../evidence/media-group-integration/portable-final-summary.json`；实际提取包main-aO8q已验2组卡片名称/5成员保留、显式打开详情、封面路由到正确SingleImage的D详情、退出0。截图`../../../package-media-group-final/evidence/package-two-groups.jpg`及package-cover-route.jpg；仅已有标准跨页组smoke，未验新包创建或自定义分类原生。自定义分类仅自动测试，Windows未验；发布基线422a，本轮未发布。
 
 ## 当前发布状态（2026-10-16 05:59 UTC）
 
-- 当前已发布HEAD `a46f0890a0de07633f8684e1451097efcb3f0aa3`（仅合成profile恢复批次）；此前UI/包runtime `f3e52a0037711fa10f78a3bae7e3271d613ad97a`；既有750文件/11,185通过/26跳过为10月15日源码验证，新内部coordinator全量及提交见下条
+- 当前已发布HEAD `422a9de70266ec43953fe542c2a84d72f790d677`（合成恢复结果通知批次）；此前UI/包runtime `f3e52a0037711fa10f78a3bae7e3271d613ad97a`；既有750文件/11,185通过/26跳过为10月15日源码验证，新内部coordinator全量及提交见下条
 - 新内部恢复coordinator批次TypeScript退出0；portable751/751文件通过，11,220测试通过/26跳过/0失败（11,246总数），541.38秒；2,879份runtime/test/harness文件前后一致。收据`../../../evidence/restore-coordinator-20261016/portable-summary.json`及同目录完整日志。coordinator仍未接UI/bootstrap，不等于用户可执行恢复已完成；内部coordinator批次已发布`a6a245b308cc2024ffd1d5c9c1f5857442d11e08`（父ffac0526，树`cf05cc1690b8c3d5e3c63534a4c72d6f7e7cabcf`）：6项payload核对、2,240基线文件保留、2,246总数、零删除；精确提交workflow/check均0、statuses为空，不称CI通过
 - 新鲜Linux tar实际提取应用已在独立合成profile原生检查：D玻璃加载3资源、隐藏侧栏三列，拖Games至Software之后，首次退出0、重启顺序保持；恢复布局后图片入口打开3资源、封面齐全/tag1，第二次退出0，退出后只读SQLite integrity_check=ok。证据`../../../package-current-20261016/evidence/`内native-category-drag.jpg、native-restart-order.jpg、native-resources-loaded.jpg、native-first-exit.txt、native-exit.txt、native-post-exit-sqlite.json；截图04:24交付。包来自冻结旧runtime main-Cr34n7e4，明确不含尚未接入的新恢复coordinator；不是正式发行、Windows或完整业务验收
 - 内部coordinator已发布；下一Slice A POSIX适配器开发中，尚无本片新验证结果。UI/bootstrap仍禁用，用户可执行恢复全链未完成。GTK Home列表空白和Windows原生仍未闭合；已补直接路径选择后的导入键盘有界检查，见[当前模块状态](development-status.md)
@@ -45,7 +47,7 @@ main-BzzYBaQ-真实原生UI：显式摘要详情动作修正自动弹窗消失�
 
 main-D91VGN2l沿既有notification host，仅在readiness后交付restored/rolledback结果，以独立双request ID ack关联；订阅/查询竞态与ack重试有测试，不重置既有ack。初版8秒通知错过目视捕获，现两种结果均持续至手动关闭。新合成profile真实UI恢复/重启后，`../../../evidence/restore-outcome-c-20261016/restored-resource-and-notification.jpg`显示恢复资源及通知，保持超过40秒；手动关闭、普通重启不重复且退出0。主机核对ack/request/ready身份匹配，四份DB integrity均ok，original/rollback保留。原生仅验证恢复成功，rollback为自动测试证据，非原生回滚验收。当前全量运行；最终main-D91VGN2l实际提取包已验恢复后profile启动/资源显示/通知不重复/退出0；`../../../package-outcome-final-20261016/evidence/package-restored-resource-no-repeat.jpg`及日志匹配双ID、ready boot4f34bb96/PID5366。仅此包范围，不是新包UI发起恢复或原生rollback验收；此前全量状态已由08:06最终通过收据覆盖。发布基线仍a46f；生产/default/Windows范围不扩展。
 
-- **下一步media-group（尚未修复）**：现有已验通知包的可丢弃QA原生已验创建前取消、创建3角色，数据库1组/3成员并退出重启保持。另确认展示仍有raw ID/group key、跨页不可用，以及显式详情点击被已保存的面板关闭偏好阻挡；下轮沿现有owner修正这些展示/入口问题，不重建已验组持久化
+- **media-group早期缺陷记录（后续修复见08:46）**：现有已验通知包的可丢弃QA原生已验创建前取消、创建3角色，数据库1组/3成员并退出重启保持。另确认展示仍有raw ID/group key、跨页不可用，以及显式详情点击被已保存的面板关闭偏好阻挡；现沿现有owner修正这些展示/入口问题，不重建已验组持久化
 
 ## 历史发布与阶段记录（以下“当前/待发布”均属当时版本）
 

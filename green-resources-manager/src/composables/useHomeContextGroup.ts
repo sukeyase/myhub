@@ -9,13 +9,13 @@
  * - 属于资源组时：
  *   - 显示“当前成员序号 / 总成员数”；
  *   - 每个有效组版本只读取一次 mediaGroupReadMembers；ready 成员名称/格式只来自公开 DTO；
- *   - 只有 ready DTO 与本页真实水合对象身份一致时，才提供真实封面和选择载荷。
- *     missing/invalid 成员不能借用旧页行；跨页成员只展示公开名称/格式，不伪造页身份或资源。
+ *   - 只有 ready DTO 与真实水合对象身份一致时，才提供真实封面和选择载荷。
+ *     missing/invalid 成员不能借用旧页行；跨页成员通过既有规范页面读取水合，不伪造页身份或资源。
  *   - 当前成员具有明确选中态；成员顺序来自真实组数据（group.members 数组顺序），不按名称重排。
  * - 成员身份白名单（数据层）：video / singleImage / manga / audio / other / games / novel；未纳入的身份仍 fail-closed。
  * - 成员点击：只进入首页统一选择链（组件 emit group-member-select → HomeView commitSelection）。
- *   公开读取先成功且版本/成员身份一致后，才可尝试既有只读入口 sqliteGetPageData(group.pageId)；
- *   该页只用于构造本页真实选择对象，绝不作为跨页成员的 metadata fallback。
+ *   公开读取先成功且版本/成员身份一致后，才可尝试既有只读入口 sqliteGetPageData；
+ *   页数据只用于构造真实选择对象，绝不作为跨页成员的 metadata fallback。
  * - 异步身份与生命周期门禁：generation 单调递增；A→B 切换后 A 晚到零写入；A→B→A 旧 A 不覆盖新 A；
  *   卸载后晚到零写入、零通知、零异常；旧请求失败不覆盖新实体成功状态。
  *
@@ -27,11 +27,12 @@ import type { MediaGroupData } from '../types/MediaGroup'
 import type { IconKey } from '../utils/iconRegistry'
 import { normalizeResourceType } from '../utils/resourceReference'
 import { createResourceReference } from '../utils/resourceReference'
-import { createResourceClassByTypeMap } from '../utils/resourceTypeRegistry'
+import { readMediaResourceRows, hydrateMediaResource, type HydratedMemberResource } from '../utils/mediaResourceHydration'
+export type { HydratedMemberResource } from '../utils/mediaResourceHydration'
 import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { HOME_TYPE_CHIPS } from '../config/homeTypeChips'
 
-/** 资源包成员展示条目（只读；公开 DTO 提供 metadata，clickable 表明已有真实本页选择载荷）。 */
+/** 资源包成员展示条目（只读；公开 DTO 提供 metadata，clickable 表明已有真实选择载荷）。 */
 export interface HomeGroupMemberEntry {
   /** 稳定 key（真实 memberId）。 */
   readonly key: string
@@ -39,7 +40,7 @@ export interface HomeGroupMemberEntry {
   readonly memberId: string
   readonly resourceId: string
   readonly canonicalType: string
-  /** 仅真实本页水合并形成 selection 时才提供；metadata-only 成员为空。 */
+  /** 仅真实水合并形成 selection 时才提供；metadata-only 成员为空。 */
   readonly pageId: string
   readonly name: string
   readonly cover: string
@@ -60,24 +61,6 @@ export interface HomeGroupMemberEntry {
  * 运行时是现有 ResourceClass.fromJSON 产出的真实资源类实例，字段为 ResourceField {value} 或裸值；
  * 这里仅做只读结构视图，非虚假数据，不做类型逃逸。
  */
-export interface HydratedMemberResource {
-  readonly id?: unknown
-  readonly resourceType?: unknown
-  readonly name?: unknown
-  readonly resourcePath?: unknown
-  readonly coverPath?: unknown
-  readonly cover?: unknown
-  readonly thumbnail?: unknown
-  readonly coverImage?: unknown
-  readonly image?: unknown
-  readonly favicon?: unknown
-  readonly icon?: unknown
-  readonly isFavorite?: unknown
-  readonly rating?: unknown
-  readonly tags?: unknown
-  readonly parentFolderId?: unknown
-}
-
 /**
  * 资源包成员真实选择载荷（进入统一选链）。
  * - reference 来自规范 resourceType / resourceId / pageId；
@@ -387,67 +370,6 @@ function parsePublicMembers(
   return members
 }
 
-function indexPageRows(value: unknown): Map<string, Record<string, unknown>> {
-  const index = new Map<string, Record<string, unknown>>()
-  if (!isRecord(value) || value.ok !== true || !Array.isArray(value.data)) return index
-
-  const rows: readonly unknown[] = value.data
-  const ambiguousKeys = new Set<string>()
-  for (const rawRow of rows) {
-    if (!isRecord(rawRow)) continue
-    const id = readString(rawRow.id)
-    const canonicalType = normalizeResourceType(readString(rawRow.resourceType))
-    if (!id || !canonicalType) continue
-    const key = canonicalType + ':' + id
-    if (ambiguousKeys.has(key)) continue
-    if (index.has(key)) {
-      index.delete(key)
-      ambiguousKeys.add(key)
-      continue
-    }
-    index.set(key, rawRow)
-  }
-  return index
-}
-
-/** 读取解包后的字符串字段（resource 实例的 ResourceField {value} 或裸值）。 */
-function resourceString(value: unknown): string {
-  const raw = BaseResources.extractPrimitiveValue(value)
-  return typeof raw === 'string' ? raw : ''
-}
-
-/**
- * 用现有生产水合契约把已校验的真实成员行转换为真实资源实例。
- * - rawType = 行 resourceType（真实模型原始值，如 'movie' / 'single-image' / 'manga'）；
- * - 一致性防线：normalizeResourceType(rawType) 必须等于成员规范身份；否则拒绝；
- * - 经 createResourceClassByTypeMap 的 descriptor.resourceClass.fromJSON 水合；
- * - 水合后校验实例 id 与成员 resourceId 一致、实例规范类型与成员一致；不一致拒绝；
- * - fromJSON 抛错 → 返回 null（该成员不可点击，但不得产生未处理 rejection / 影响其他成员）。
- */
-function hydrateMemberInstance(
-  row: Record<string, unknown>,
-  member: { readonly resourceId: string },
-  canonicalType: string,
-  classMap: Record<string, { resourceClass: { fromJSON: (raw: Record<string, unknown>) => HydratedMemberResource } }>,
-): HydratedMemberResource | null {
-  const rawType = resourceString(row.resourceType)
-  if (!rawType) return null
-  if (normalizeResourceType(rawType) !== canonicalType) return null
-  const descriptor = classMap[rawType]
-  if (!descriptor || typeof descriptor.resourceClass?.fromJSON !== 'function') return null
-  let resource: HydratedMemberResource | null = null
-  try {
-    resource = descriptor.resourceClass.fromJSON(row)
-  } catch {
-    return null
-  }
-  if (resource === null || typeof resource !== 'object') return null
-  if (resourceString(resource.id) !== member.resourceId) return null
-  const instType = normalizeResourceType(BaseResources.extractPrimitiveValue(resource.resourceType))
-  if (instType !== canonicalType) return null
-  return resource
-}
-
 export function useHomeContextGroup(options: {
   getSource: () => HomeContextGroupSource
   getDirectGroup?: () => MediaGroupData | null
@@ -460,7 +382,6 @@ export function useHomeContextGroup(options: {
   const groupName = ref('')
 
   /** 现有生产资源类映射（createResourceClassByTypeMap 复用真实 PRODUCTION_RESOURCE_CLASS_MAP）。 */
-  const classMap = createResourceClassByTypeMap()
 
   let generation = 0
   let disposed = false
@@ -504,7 +425,7 @@ export function useHomeContextGroup(options: {
   }
 
   /**
-   * 已校验公开 DTO 是成员名称/格式的唯一来源；本页数据只为 ready 成员提供真实选择载荷。
+   * 已校验公开 DTO 是成员名称/格式的唯一来源；真实页数据只为 ready 成员提供真实选择载荷。
    * - 顺序、角色与当前序号沿用 group.members；public snapshot 按 memberId 对应。
    * - missing/invalid 和未知类型均不可选，不能从本页旧行恢复展示字段。
    * - 本页缺行或水合失败只影响封面/选择，不清掉已验证的公开 metadata。
@@ -515,20 +436,17 @@ export function useHomeContextGroup(options: {
     ref: ResourceReference | null,
     gen: number,
   ): Promise<void> {
-    let index = new Map<string, Record<string, unknown>>()
     const api = window.electronAPI
-    if (group.pageId && api && typeof api.sqliteGetPageData === 'function') {
-      try {
-        const result: unknown = await api.sqliteGetPageData(group.pageId)
-        if (!commit(gen)) return
-        index = indexPageRows(result)
-      } catch {
-        if (!commit(gen)) return
-        // 本页水合失败不否定已验证的公开名称/格式。
-        index = new Map()
-      }
-    }
-
+    const readyRefs = group.members
+      .filter(member => publicMembers.get(member.id)?.status === 'ready' && isGroupMemberIdentity(member.canonicalType))
+      .map(member => ({ resourceType: member.canonicalType, resourceId: member.resourceId }))
+    const index = await readMediaResourceRows(
+      readyRefs,
+      api?.sqliteGetPageData ? pageId => api.sqliteGetPageData(pageId) : undefined,
+      () => commit(gen),
+      group.pageId,
+      api?.categoriesForResource ? reference => api.categoriesForResource(reference) : undefined,
+    )
     if (!commit(gen)) return
 
     const memberEntries: HomeGroupMemberEntry[] = []
@@ -555,11 +473,12 @@ export function useHomeContextGroup(options: {
       let selection: HomeGroupMemberSelection | null = null
 
       if (isReady && isKnownIdentity && group.pageId) {
-        const row = index.get(member.canonicalType + ':' + member.resourceId)
-        if (row !== undefined) {
-          const hydratedResource = hydrateMemberInstance(row, member, member.canonicalType, classMap)
+        const resolved = index.get(member.canonicalType + ':' + member.resourceId)
+        if (resolved !== undefined) {
+          const { row, pageId } = resolved
+          const hydratedResource = hydrateMediaResource(row, { resourceType: member.canonicalType, resourceId: member.resourceId })
           if (hydratedResource) {
-            const reference = createResourceReference(member.resourceId, member.canonicalType, group.pageId)
+            const reference = createResourceReference(member.resourceId, member.canonicalType, pageId)
             if (reference) {
               cover = deriveMemberCover(row, member.canonicalType)
               selection = {
@@ -567,7 +486,7 @@ export function useHomeContextGroup(options: {
                 resource: hydratedResource,
                 resourceId: member.resourceId,
                 canonicalType: member.canonicalType,
-                pageId: group.pageId,
+                pageId,
                 key: member.id,
                 name,
                 cover,
@@ -585,7 +504,7 @@ export function useHomeContextGroup(options: {
         memberId: member.id,
         resourceId: member.resourceId,
         canonicalType,
-        pageId: selection ? group.pageId : '',
+        pageId: selection?.pageId ?? '',
         name,
         cover,
         format,

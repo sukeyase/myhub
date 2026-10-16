@@ -381,7 +381,10 @@ function onGroupToggle(groupId: string, value: boolean): void {
 // 组标题 / 计数 / 角色摘要 / 图标
 // ==========================================================================
 function groupTitle(group: MediaGroupData): string {
-  return group.displayName || group.canonicalGroupKey
+  const displayName = group.displayName?.trim()
+  if (displayName) return displayName
+  const main = memberRowsFor(group).find(member => member.role === 'main' && member.clickable && member.name.trim())
+  return main?.name.trim() || t('common.mediaGroups.modeGroups')
 }
 
 function groupAriaLabel(group: MediaGroupData): string {
@@ -453,12 +456,12 @@ function memberName(member: GroupMemberRow | UngroupedRow): string {
 
 function memberTitle(member: GroupMemberRow | UngroupedRow): string {
   if (member.clickable) return memberName(member)
-  return memberName(member) + ' · ' + t('common.resourceReferenceInvalid')
+  return memberName(member) + ' · ' + t('home.contextGroupMemberUnavailable')
 }
 
 function memberAria(member: GroupMemberRow | UngroupedRow): string {
   const base = memberName(member)
-  return member.clickable ? base : base + ' · ' + t('common.resourceReferenceInvalid')
+  return member.clickable ? base : base + ' · ' + t('home.contextGroupMemberUnavailable')
 }
 
 // ==========================================================================
@@ -716,7 +719,9 @@ function onLoadMore(): void {
 .resource-library-group-section .rlg-group :deep(.resource-package-card) {
   border-color: var(--border-color);
   border-radius: var(--radius-lg, 0.75rem);
-  background: var(--bg-card);
+  background: var(--surface-reading-background, var(--bg-card));
+  backdrop-filter: var(--surface-reading-filter, none);
+  -webkit-backdrop-filter: var(--surface-reading-filter, none);
   box-shadow: var(--shadow-xs);
 }
 

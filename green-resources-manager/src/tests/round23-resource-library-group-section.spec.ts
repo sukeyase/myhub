@@ -94,8 +94,8 @@ function makeGroup(overrides: Record<string, unknown>): MediaGroupData {
 
 const I18N_MSGS = {
   'zh-CN': {
+    home: { contextGroupMemberUnavailable: '该成员暂时无法查看' },
     common: {
-      resourceReferenceInvalid: '资源引用无效或已失效',
       mediaGroups: {
         noCandidates: '暂无候选资源', memberCount: '{count} 个成员', mainMissing: '缺少主资源',
         mainMissingHint: '缺少主资源提示', loadMore: '加载更多', openDetail: '打开详情',
@@ -151,9 +151,9 @@ describe('Part A｜ResourceLibraryGroupSection 表现层投影', () => {
     w.unmount()
   })
 
-  it('A03 displayName 为空时回退 canonicalGroupKey', () => {
+  it('A03 displayName 和主资源名称为空时使用中性本地化标题', () => {
     const w = mountSection({ groups: [makeGroup({ displayName: '' })], ungrouped: [], resources: [] })
-    expect(w.find('[data-testid="rlg-group-title"]').text()).toBe('canonical-1')
+    expect(w.find('[data-testid="rlg-group-title"]').text()).toBe('媒体组')
     w.unmount()
   })
 
@@ -355,7 +355,7 @@ describe('Part A｜ResourceLibraryGroupSection 表现层投影', () => {
     w.unmount()
   })
 
-  it('A23 水合失败成员 title/aria 使用 resourceReferenceInvalid，不含 mainMissing', async () => {
+  it('A23 水合失败成员 title/aria 使用 contextGroupMemberUnavailable，不含 mainMissing', async () => {
     const w = mountSection({ groups: [makeGroup({})], ungrouped: [], resources: [makeResource('v1', 'video', 'v1name')] })
     await w.find('.resource-package-card__toggle').trigger('click')
     const failed = w.findAll('[data-testid="rlg-group-member"]')[1]
@@ -363,22 +363,22 @@ describe('Part A｜ResourceLibraryGroupSection 表现层投影', () => {
     expect(failed.attributes('disabled')).toBeDefined()
     const title = failed.attributes('title')
     const aria = failed.attributes('aria-label')
-    expect(title).toContain('资源引用无效或已失效')
-    expect(aria).toContain('资源引用无效或已失效')
+    expect(title).toContain('该成员暂时无法查看')
+    expect(aria).toContain('该成员暂时无法查看')
     expect(title).not.toContain('缺少主资源')
     expect(aria).not.toContain('缺少主资源')
     w.unmount()
   })
 
-  it('A24 水合失败未分组 title/aria 使用 resourceReferenceInvalid，不含 mainMissing', () => {
+  it('A24 水合失败未分组 title/aria 使用 contextGroupMemberUnavailable，不含 mainMissing', () => {
     const w = mountSection({ groups: [], ungrouped: [{ resourceType: 'video', resourceId: 'u1' }], resources: [makeResource('otherId', 'video', 'other')] })
     const item = w.find('[data-testid="rlg-ungrouped-item"]')
     expect(item.exists()).toBe(true)
     expect(item.attributes('disabled')).toBeDefined()
     const title = item.attributes('title')
     const aria = item.attributes('aria-label')
-    expect(title).toContain('资源引用无效或已失效')
-    expect(aria).toContain('资源引用无效或已失效')
+    expect(title).toContain('该成员暂时无法查看')
+    expect(aria).toContain('该成员暂时无法查看')
     expect(title).not.toContain('缺少主资源')
     expect(aria).not.toContain('缺少主资源')
     w.unmount()
@@ -389,9 +389,9 @@ describe('Part A｜ResourceLibraryGroupSection 表现层投影', () => {
     expect(w.find('[data-testid="rlg-group-main-missing"]').exists()).toBe(false)
     await w.find('.resource-package-card__toggle').trigger('click')
     const failed = w.findAll('[data-testid="rlg-group-member"]')[1]
-    expect(failed.attributes('title')).toContain('资源引用无效或已失效')
+    expect(failed.attributes('title')).toContain('该成员暂时无法查看')
     expect(failed.attributes('title')).not.toContain('缺少主资源')
-    expect(failed.attributes('aria-label')).toContain('资源引用无效或已失效')
+    expect(failed.attributes('aria-label')).toContain('该成员暂时无法查看')
     w.unmount()
   })
 })

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { useMediaGroups } from '../composables/useMediaGroups'
 import GroupCreateDialog from '../components/GroupCreateDialog.vue'
@@ -169,8 +169,8 @@ describe('media group dialog dynamic main-selection guards', () => {
     const fixture = mountCreateDialog('games', [game], { mediaGroupCreate })
 
     try {
-      const mainSelect = fixture.wrapper.find('select')
-      const confirm = fixture.wrapper.find('.grm-dialog-footer .grm-btn-primary')
+      const mainSelect = new DOMWrapper(document.body).find('select')
+      const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
       await mainSelect.setValue('games::games-create-main')
       expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
 
@@ -210,8 +210,8 @@ describe('media group dialog dynamic main-selection guards', () => {
     ], { mediaGroupCreate })
 
     try {
-      const mainSelect = fixture.wrapper.find('select')
-      const confirm = fixture.wrapper.find('.grm-dialog-footer .grm-btn-primary')
+      const mainSelect = new DOMWrapper(document.body).find('select')
+      const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
       expect(optionValues(mainSelect)).toEqual(['', 'novel::novels-create-main'])
       await mainSelect.setValue('novel::novels-create-main')
 
@@ -249,8 +249,8 @@ describe('media group dialog dynamic main-selection guards', () => {
         { resourceType: 'video', resourceId: 'videos-create-alternate' },
       ], { mediaGroupCreate })
 
-      const mainSelect = fixture.wrapper.find('select')
-      const confirm = fixture.wrapper.find('.grm-dialog-footer .grm-btn-primary')
+      const mainSelect = new DOMWrapper(document.body).find('select')
+      const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
       await mainSelect.setValue('video::videos-create-main')
       await confirm.trigger('click')
 

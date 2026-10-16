@@ -4,7 +4,7 @@
  * Tests all 7 components + useMediaGroups composable via @vue/test-utils.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { DOMWrapper, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 // Stub i18n for tests
@@ -220,10 +220,10 @@ describe('GroupCreateDialog — Vue mount', () => {
     const createGroup = vi.fn().mockResolvedValue({ ok: true })
     const wrapper = mount(GroupCreateDialog, { global: { mocks: { $t: (k: string) => k } }, props: { visible: true, pageId:'videos', ungrouped, createGroup } })
     // Select elements should exist
-    const selects = wrapper.findAll('select')
+    const selects = new DOMWrapper(document.body).findAll('select')
     expect(selects.length).toBeGreaterThanOrEqual(1)
     // Confirm button should be disabled without main selected
-    const confirmBtn = wrapper.find('.grm-btn-primary')
+    const confirmBtn = new DOMWrapper(document.body).find('.grm-btn-primary')
     expect((confirmBtn.element as HTMLButtonElement).disabled).toBe(true)
     expect(createGroup).not.toHaveBeenCalled()
     wrapper.unmount()

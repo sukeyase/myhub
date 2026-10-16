@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { useMediaGroups } from '../composables/useMediaGroups'
@@ -182,7 +182,7 @@ describe('MediaGroup cross-type create and split dialog entry contract', () => {
     const fixture = mountCreateDialog('games', ungroupedCandidates('games-create'), { mediaGroupCreate })
 
     try {
-      const selects = fixture.wrapper.findAll('select')
+      const selects = new DOMWrapper(document.body).findAll('select')
       expect(selects).toHaveLength(2)
       const mainSelect = selects[0]
       const coverSelect = selects[1]
@@ -193,7 +193,7 @@ describe('MediaGroup cross-type create and split dialog entry contract', () => {
 
       await mainSelect.setValue('games::games-create-game-main')
       await coverSelect.setValue('singleImage::games-create-cover')
-      const confirm = fixture.wrapper.find('.grm-dialog-footer .grm-btn-primary')
+      const confirm = new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary')
       expect((confirm.element as HTMLButtonElement).disabled).toBe(false)
       await confirm.trigger('click')
       await flushPromises()
@@ -221,11 +221,11 @@ describe('MediaGroup cross-type create and split dialog entry contract', () => {
     const fixture = mountCreateDialog('novels', ungroupedCandidates('novels-create'), { mediaGroupCreate })
 
     try {
-      const mainSelect = fixture.wrapper.find('select')
+      const mainSelect = new DOMWrapper(document.body).find('select')
       expect(selectOptionValues(mainSelect)).toEqual(['', 'novel::novels-create-novel-main'])
 
       await mainSelect.setValue('novel::novels-create-novel-main')
-      await fixture.wrapper.find('.grm-dialog-footer .grm-btn-primary').trigger('click')
+      await new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary').trigger('click')
       await flushPromises()
 
       expect(mediaGroupCreate).toHaveBeenCalledTimes(1)
@@ -310,7 +310,7 @@ describe('MediaGroup cross-type create and split dialog entry contract', () => {
     ], { mediaGroupCreate })
 
     try {
-      const selects = createFixture.wrapper.findAll('select')
+      const selects = new DOMWrapper(document.body).findAll('select')
       expect(selects).toHaveLength(2)
       const mainSelect = selects[0]
       const coverSelect = selects[1]
@@ -325,7 +325,7 @@ describe('MediaGroup cross-type create and split dialog entry contract', () => {
 
       await mainSelect.setValue('video::videos-create-main')
       await coverSelect.setValue('singleImage::videos-create-cover')
-      await createFixture.wrapper.find('.grm-dialog-footer .grm-btn-primary').trigger('click')
+      await new DOMWrapper(document.body).find('.grm-dialog-footer .grm-btn-primary').trigger('click')
       await flushPromises()
 
       expect(mediaGroupCreate).toHaveBeenCalledTimes(1)

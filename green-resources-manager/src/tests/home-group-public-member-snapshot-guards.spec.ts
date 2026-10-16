@@ -278,7 +278,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('fails closed when a valid nonempty group has no public member read API', async () => {
     const group = makeGroup({
       id: 'missing-public-read-v0',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 0,
       displayName: 'Owned missing API fixture',
       members: [{ id: 'game-member', resourceType: 'games', resourceId: 'legacy-game-id', role: 'main' }],
@@ -306,7 +306,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('fails closed on a rejected public read without an unhandled rejection or page fallback', async () => {
     const group = makeGroup({
       id: 'rejected-public-read-v2',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 2,
       displayName: 'Owned rejected read fixture',
       members: [{ id: 'game-member', resourceType: 'games', resourceId: 'rejected-game-id', role: 'main' }],
@@ -332,7 +332,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('fails closed when the successful public snapshot belongs to another group', async () => {
     const group = makeGroup({
       id: 'expected-group-v1',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 1,
       displayName: 'Owned group identity fixture',
       members: [{ id: 'game-member', resourceType: 'games', resourceId: 'group-game-id', role: 'main' }],
@@ -358,7 +358,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('rejects a mismatched snapshot version while sending version zero unchanged', async () => {
     const group = makeGroup({
       id: 'version-zero-group',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 0,
       displayName: 'Owned version zero fixture',
       members: [{ id: 'game-member', resourceType: 'games', resourceId: 'versioned-game-id', role: 'main' }],
@@ -385,7 +385,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('rejects a same-length snapshot with a duplicate member id and a missing member', async () => {
     const group = makeGroup({
       id: 'duplicate-snapshot-member-v3',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 3,
       displayName: 'Owned duplicate member fixture',
       members: [
@@ -414,7 +414,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('rejects a public snapshot that omits a group member', async () => {
     const group = makeGroup({
       id: 'short-snapshot-v1',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 1,
       displayName: 'Owned incomplete snapshot fixture',
       members: [
@@ -449,7 +449,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
     for (const makeMismatch of mismatches) {
       const group = makeGroup({
         id: 'identity-conflict-v4',
-        pageId: 'owned-games-page',
+        pageId: 'custom-1000000000000-cafe1234',
         version: 4,
         displayName: 'Owned identity conflict fixture',
         members: [{ id: 'same-member-id', resourceType: 'games', resourceId: 'same-resource-id', role: 'main' }],
@@ -482,7 +482,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
     for (const kind of malformedKinds) {
       const group = makeGroup({
         id: 'malformed-payload-v2',
-        pageId: 'owned-games-page',
+        pageId: 'custom-1000000000000-cafe1234',
         version: 2,
         displayName: 'Owned malformed payload fixture',
         members: [{ id: 'payload-member', resourceType: 'games', resourceId: 'payload-game-id', role: 'main' }],
@@ -525,7 +525,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('maps reversed alias-matched public metadata by member id when the local page read rejects', async () => {
     const group = makeGroup({
       id: 'reversed-public-members-v5',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 5,
       displayName: 'Owned reversed order fixture',
       members: [
@@ -599,7 +599,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
 
       expect(harness.readMembers).toHaveBeenCalledTimes(1)
       expect(harness.readMembers).toHaveBeenCalledWith({ groupId: group.id, expectedVersion: 5 })
-      expect(harness.getPageData).toHaveBeenCalledTimes(1)
+      expect(harness.getPageData).toHaveBeenCalledTimes(3)
       expect(harness.getPageData).toHaveBeenCalledWith(group.pageId)
     } finally {
       await harness.cleanup()
@@ -609,7 +609,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
   it('keeps a duplicate page identity unselectable while preserving a healthy real Game selection', async () => {
     const group = makeGroup({
       id: 'ambiguous-local-identity-v1',
-      pageId: 'owned-games-page',
+      pageId: 'custom-1000000000000-cafe1234',
       version: 1,
       displayName: 'Owned ambiguous local row fixture',
       members: [
@@ -656,7 +656,7 @@ describe('useHomeContextGroup public member snapshot guards', () => {
 
       expect(harness.readMembers).toHaveBeenCalledTimes(1)
       expect(harness.readMembers).toHaveBeenCalledWith({ groupId: group.id, expectedVersion: 1 })
-      expect(harness.getPageData).toHaveBeenCalledTimes(1)
+      expect(harness.getPageData).toHaveBeenCalledTimes(2)
       expect(harness.getPageData).toHaveBeenCalledWith(group.pageId)
     } finally {
       await harness.cleanup()

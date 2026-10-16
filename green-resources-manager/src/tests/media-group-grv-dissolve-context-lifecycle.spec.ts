@@ -570,8 +570,18 @@ function expectNoOtherGroupMutations(api: TestApi): void {
   }
 }
 
-function expectNoFileSavePlayOrActivityEffects(api: TestApi): void {
-  for (const effect of Object.values(api.sideEffectSpies)) expect(effect).not.toHaveBeenCalled()
+function expectNoFileSavePlayOrActivityEffects(api: TestApi, explicitOpenCount = 1): void {
+  // Opening details is an explicit panel preference change. It must be the only
+  // settings mutation; dissolving/cancelling still cannot save resources or act on files.
+  const { sqliteSaveSettings, ...resourceAndFileEffects } = api.sideEffectSpies
+  expect(sqliteSaveSettings).toHaveBeenCalledTimes(explicitOpenCount)
+  for (const [settings] of sqliteSaveSettings.mock.calls) {
+    expect(settings).toEqual(expect.objectContaining({
+      workspaceLayoutSettingsV1: { 'resource-library:categories': { rightOpen: true } },
+    }))
+  }
+  if (explicitOpenCount > 1) expect(sqliteSaveSettings.mock.calls[1]).toEqual(sqliteSaveSettings.mock.calls[0])
+  for (const effect of Object.values(resourceAndFileEffects)) expect(effect).not.toHaveBeenCalled()
   expect(api.windowOpen).not.toHaveBeenCalled()
 }
 
@@ -590,6 +600,7 @@ function readCallCounts(api: TestApi) {
     groups: api.mediaGroupList.mock.calls.length,
     ungrouped: api.mediaGroupListUngrouped.mock.calls.length,
     memberSnapshots: api.mediaGroupReadMembers.mock.calls.length,
+    settingsWrites: api.sideEffectSpies.sqliteSaveSettings.mock.calls.length,
   }
 }
 
@@ -679,7 +690,7 @@ describe('GRV media-group dissolve context lifecycle public DOM behavior', () =>
         .map((title) => title.text().trim())
       expect(visibleGroupNames).toEqual([GROUP_G2.displayName])
       expectNoOtherGroupMutations(fixture.api)
-      expectNoFileSavePlayOrActivityEffects(fixture.api)
+      expectNoFileSavePlayOrActivityEffects(fixture.api, 2)
     } finally {
       await fixture.cleanup()
     }

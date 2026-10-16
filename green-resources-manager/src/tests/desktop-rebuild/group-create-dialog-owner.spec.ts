@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import GroupCreateDialog from '../../components/GroupCreateDialog.vue'
@@ -33,8 +33,8 @@ function setupDialog() {
   }), { global: { mocks: { $t: (key: string) => key } } })
   const dialog = host.getComponent(GroupCreateDialog)
   async function submit() {
-    await dialog.get('select').setValue('video::clip-1')
-    await dialog.get('.grm-btn-primary').trigger('click')
+    await new DOMWrapper(document.body).get('select').setValue('video::clip-1')
+    await new DOMWrapper(document.body).get('.grm-btn-primary').trigger('click')
   }
   return { host, dialog, groups, visible, created, create, resolve, reject, submit }
 }
@@ -54,7 +54,7 @@ describe('GroupCreateDialog with its parent write-exit owner', () => {
           members: [{ resourceType: 'video', resourceId: 'clip-1', role: 'main' }],
           sourceOpId: expect.any(String),
         }))
-        expect(test.dialog.get<HTMLButtonElement>('.grm-btn-primary').element.disabled).toBe(true)
+        expect(new DOMWrapper(document.body).get<HTMLButtonElement>('.grm-btn-primary').element.disabled).toBe(true)
         const prepare = test.groups.mediaGroupWriteExitOwner.prepareExit('dialog-exit')
         const settled = vi.fn()
         void prepare.then(settled)
@@ -74,9 +74,9 @@ describe('GroupCreateDialog with its parent write-exit owner', () => {
         } else {
           expect(test.created).not.toHaveBeenCalled()
           expect(test.visible.value).toBe(true)
-          expect(test.dialog.get('.grm-error').text()).toBe(outcome === 'failure'
+          expect(new DOMWrapper(document.body).get('.grm-error').text()).toBe(outcome === 'failure'
             ? 'Create failed' : 'common.mediaGroups.genericError')
-          expect(test.dialog.get<HTMLButtonElement>('.grm-btn-primary').element.disabled).toBe(false)
+          expect(new DOMWrapper(document.body).get<HTMLButtonElement>('.grm-btn-primary').element.disabled).toBe(false)
         }
       } finally { test.host.unmount() }
     },
@@ -85,7 +85,7 @@ describe('GroupCreateDialog with its parent write-exit owner', () => {
   it('cancels an unsubmitted dialog without creating native work', async () => {
     const test = setupDialog()
     try {
-      await test.dialog.get('.grm-dialog-footer .grm-btn').trigger('click')
+      await new DOMWrapper(document.body).get('.grm-dialog-footer .grm-btn').trigger('click')
       expect(test.visible.value).toBe(false)
       expect(test.create).not.toHaveBeenCalled()
       await expect(test.groups.mediaGroupWriteExitOwner.prepareExit('cancel-exit')).resolves.toEqual({ ok: true })
@@ -96,7 +96,7 @@ describe('GroupCreateDialog with its parent write-exit owner', () => {
     const test = setupDialog()
     try {
       await test.submit()
-      await test.dialog.get('.grm-dialog-footer .grm-btn').trigger('click')
+      await new DOMWrapper(document.body).get('.grm-dialog-footer .grm-btn').trigger('click')
       expect(test.visible.value).toBe(false)
       const prepare = test.groups.mediaGroupWriteExitOwner.prepareExit('dismissed-exit')
       const settled = vi.fn()
@@ -118,7 +118,7 @@ describe('GroupCreateDialog with its parent write-exit owner', () => {
       await test.submit()
       await flushPromises()
       expect(test.create).not.toHaveBeenCalled()
-      expect(test.dialog.get('.grm-error').text()).toBe('EXIT_ATTEMPT_BUSY')
+      expect(new DOMWrapper(document.body).get('.grm-error').text()).toBe('EXIT_ATTEMPT_BUSY')
       expect(test.created).not.toHaveBeenCalled()
     } finally { test.host.unmount() }
   })

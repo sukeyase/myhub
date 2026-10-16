@@ -364,8 +364,9 @@ describe('useHomeContextGroup public cross-page member metadata Stage A', () => 
 
       expect(fixture.api.mediaGroupReadMembers).toHaveBeenCalledTimes(1)
       expect(fixture.api.mediaGroupReadMembers).toHaveBeenCalledWith({ groupId: group.id, expectedVersion: 0 })
-      expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
+      expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(2)
       expect(fixture.api.sqliteGetPageData).toHaveBeenCalledWith('games')
+      expect(fixture.api.sqliteGetPageData).toHaveBeenCalledWith('novels')
     } finally {
       await fixture.cleanup()
     }

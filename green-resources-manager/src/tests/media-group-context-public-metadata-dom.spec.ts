@@ -353,9 +353,9 @@ describe('MediaGroupDetailPanel context public metadata DOM contract', () => {
       expectedVersion: group.version,
     })
     expect(fixture.api.mediaGroupGetByResource).not.toHaveBeenCalled()
-    expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
+    expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(2)
     expect(fixture.api.sqliteGetPageData).toHaveBeenCalledWith(group.pageId)
-    expect(fixture.api.sqliteGetPageData).not.toHaveBeenCalledWith('novels')
+    expect(fixture.api.sqliteGetPageData).toHaveBeenCalledWith('novels')
   })
 
   it('emits one real current-page Game selection and keeps same-id foreign metadata disabled', async () => {
@@ -414,7 +414,7 @@ describe('MediaGroupDetailPanel context public metadata DOM contract', () => {
     expect(fixture.api.launchGameWithLocale).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
     expect(fixture.api.mediaGroupGetByResource).not.toHaveBeenCalled()
-    expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
+    expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(2)
     expect(fixture.api.sqliteGetPageData).toHaveBeenCalledWith(group.pageId)
 
     const groupPanel = context.wrapper.findComponent(MediaGroupDetailPanel)

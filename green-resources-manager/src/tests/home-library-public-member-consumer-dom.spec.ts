@@ -28,7 +28,8 @@ type ConsumerApi = Pick<
 >
 type HomeDetail = NonNullable<InstanceType<typeof HomeResourceContextContent>['$props']['detail']>
 
-const PAGE_ID = 'owned-member-consumer-page'
+// A real category shape is required before page data may authorize a selection.
+const PAGE_ID = 'custom-1000000000000-cafe1234'
 const GROUP_ID = 'owned-member-consumer-group'
 const GROUP_VERSION = 7
 const SHARED_RESOURCE_ID = 'owned-shared-bare-id'
@@ -376,8 +377,8 @@ describe('public media-group member metadata in the two right-column consumers',
         groupId: GROUP_ID,
         expectedVersion: GROUP_VERSION,
       })
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledWith(PAGE_ID)
+      expect(scenario.api.sqliteGetPageData.mock.calls).toEqual([[PAGE_ID], ['novels']])
+      expect(scenario.api.sqliteGetPageData).not.toHaveBeenCalledWith('audio')
     })
   })
 
@@ -416,8 +417,8 @@ describe('public media-group member metadata in the two right-column consumers',
         groupId: GROUP_ID,
         expectedVersion: GROUP_VERSION,
       })
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledWith(PAGE_ID)
+      expect(scenario.api.sqliteGetPageData.mock.calls).toEqual([[PAGE_ID], ['novels']])
+      expect(scenario.api.sqliteGetPageData).not.toHaveBeenCalledWith('audio')
     })
   })
 
@@ -436,6 +437,7 @@ describe('public media-group member metadata in the two right-column consumers',
       await invalidButton.trigger('click')
       expect(wrapper.emitted('group-member-select') ?? []).toHaveLength(0)
 
+      expect(gameButton.attributes()).not.toHaveProperty('disabled')
       await gameButton.trigger('click')
       const events = wrapper.emitted('group-member-select')
       expect(events).toHaveLength(1)
@@ -462,8 +464,8 @@ describe('public media-group member metadata in the two right-column consumers',
           name: { value: GAME_PAGE_ROW_NAME },
         },
       })
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledWith(PAGE_ID)
+      expect(scenario.api.sqliteGetPageData.mock.calls).toEqual([[PAGE_ID], ['novels']])
+      expect(scenario.api.sqliteGetPageData).not.toHaveBeenCalledWith('audio')
     })
   })
 
@@ -482,6 +484,7 @@ describe('public media-group member metadata in the two right-column consumers',
       await invalidButton.trigger('click')
       expect(wrapper.emitted('group-member-select') ?? []).toHaveLength(0)
 
+      expect(gameButton.attributes()).not.toHaveProperty('disabled')
       await gameButton.trigger('click')
       const events = wrapper.emitted('group-member-select')
       expect(events).toHaveLength(1)
@@ -508,8 +511,8 @@ describe('public media-group member metadata in the two right-column consumers',
           name: { value: GAME_PAGE_ROW_NAME },
         },
       })
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
-      expect(scenario.api.sqliteGetPageData).toHaveBeenCalledWith(PAGE_ID)
+      expect(scenario.api.sqliteGetPageData.mock.calls).toEqual([[PAGE_ID], ['novels']])
+      expect(scenario.api.sqliteGetPageData).not.toHaveBeenCalledWith('audio')
     })
   })
 })

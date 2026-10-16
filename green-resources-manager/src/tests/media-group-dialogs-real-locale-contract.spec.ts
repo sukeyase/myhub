@@ -218,7 +218,7 @@ describe('media-group dialogs and candidate panel actual locale contracts', () =
         ],
         hasMore: true,
       },
-      global: { plugins: [i18n], stubs: { AppIcon: AppIconStub } },
+      global: { plugins: [i18n], stubs: { AppIcon: AppIconStub, teleport: true } },
     }))
 
     try {

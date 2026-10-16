@@ -378,8 +378,8 @@ describe('useHomeContextGroup direct group admission metadata', () => {
         groupId: group.id,
         expectedVersion: group.version,
       })
-      expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
-      expect(fixture.api.sqliteGetPageData).toHaveBeenCalledWith(group.pageId)
+      // One read per distinct canonical page; a public name alone cannot make the absent novel selectable.
+      expect(vi.mocked(fixture.api.sqliteGetPageData).mock.calls).toEqual([['games'], ['novels']])
     } finally {
       await fixture.cleanup()
     }
@@ -623,7 +623,8 @@ describe('useHomeContextGroup direct group admission metadata', () => {
       expect(missingMember.clickable).toBe(false)
       expect(missingMember.selection).toBeNull()
       expect(context.context.currentIndex.value).toBeNull()
-      expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(1)
+      // No ready members: do not read page rows or revive an old nonready resource.
+      expect(fixture.api.sqliteGetPageData).not.toHaveBeenCalled()
       expect(fixture.api.mediaGroupGetByResource).not.toHaveBeenCalled()
     } finally {
       await fixture.cleanup()

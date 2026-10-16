@@ -140,6 +140,33 @@ afterEach(async () => {
 })
 
 describe('ResourceLibraryGroupSection actual locale contract', () => {
+  it.each([
+    ['zh-CN', '该成员暂时无法查看'],
+    ['en', 'This member is temporarily unavailable'],
+  ])('%s describes unresolved members and ungrouped references as temporarily unavailable', async (language, unavailable) => {
+    setLanguage(language)
+    const group = createGroup('unresolved', 'games', 'Group', [
+      createMember('unresolved', 'member', 'games', 'missing', 'main', 0),
+    ])
+    const wrapper = mountGroupSection({
+      groups: [group],
+      ungrouped: [{ resourceType: 'games', resourceId: 'missing-ungrouped' }],
+      resources: [],
+    })
+    await wrapper.get('.resource-package-card__toggle').trigger('click')
+    for (const selector of ['[data-testid="rlg-group-member"]', '[data-testid="rlg-ungrouped-item"]']) {
+      const row = wrapper.get(selector)
+      expect(row.attributes('disabled')).toBeDefined()
+      expect(row.attributes('title')).toContain(unavailable)
+      expect(row.attributes('aria-label')).toContain(unavailable)
+      expect(row.attributes('title')).not.toContain(i18n.global.t('common.resourceReferenceInvalid'))
+      expect(row.attributes('aria-label')).not.toContain('home.contextGroupMemberUnavailable')
+      await row.trigger('click')
+    }
+    expect(wrapper.emitted('member-select')).toBeUndefined()
+    expect(wrapper.emitted('ungrouped-select')).toBeUndefined()
+  })
+
   it('zh-CN renders all seven legal roles and emits the selected Game and opened group', async () => {
     setLanguage('zh-CN')
 

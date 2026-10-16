@@ -6,6 +6,9 @@ import { defineComponent } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { Game } from '@resources/game.ts'
+import { Novel } from '@resources/novel.ts'
+import { SingleImage } from '@resources/singleImage.ts'
+import { Audio } from '@resources/audio.ts'
 import GenericResourceView from '../components/GenericResourceView.vue'
 import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 import ResourceContextPanel from '../components/library-shell/ResourceContextPanel.vue'
@@ -43,6 +46,7 @@ vi.mock('../configs/pages/PageConfigLoader', () => {
     getPageConfig: vi.fn((id: string) => {
       if (id === 'games') return PAGE_CONFIGS.games
       if (id === 'videos') return PAGE_CONFIGS.videos
+      if (id === 'novels') return { ...PAGE_CONFIGS.videos, id: 'novels', name: '小说', resourceTypes: ['Novel'], type: 'Novel' }
       return undefined
     }),
     getToolbarConfig: vi.fn(() => ({ items: [], addButtonText: '添加' })),
@@ -205,22 +209,28 @@ function expectNoCalls(spies: Record<string, unknown>): void {
 }
 
 interface MountOptions {
-  resourceType: 'Game' | 'Video'
+  resourceType: 'Game' | 'Video' | 'Novel'
   rows?: unknown[]
   groups?: MediaGroupData[]
+  pages?: Record<string, unknown[]>
+  ungrouped?: Array<{ resourceType: string; resourceId: string }>
+  savedClosed?: boolean
+  memberships?: string[]
 }
 
 async function mountGrv(options: MountOptions) {
-  const pageId = options.resourceType === 'Game' ? 'games' : 'videos'
+  const pageId = options.resourceType === 'Game' ? 'games' : options.resourceType === 'Novel' ? 'novels' : 'videos'
   const sqliteGetPageData = vi.fn(async (requestedPageId: string) => ({
     ok: true,
-    data: requestedPageId === pageId ? (options.rows ?? []) : [],
+    data: requestedPageId === pageId ? (options.rows ?? []) : (options.pages?.[requestedPageId] ?? []),
   }))
-  const sqliteGetSettings = vi.fn(async () => ({ ok: true, settings: {} }))
+  const sqliteGetSettings = vi.fn(async () => ({ ok: true, settings: options.savedClosed ? { workspaceLayoutSettingsV1: { 'resource-library:categories': { rightOpen: false } } } : {} }))
   const sqliteSaveSettings = vi.fn(async (_settings: unknown) => ({ ok: true }))
   const activityAdd = vi.fn(async (_input: unknown) => ({ ok: true, data: { id: 'controlled-activity' } }))
   const mediaGroupList = vi.fn(async (_input: unknown) => ({ ok: true, data: options.groups ?? [] }))
-  const mediaGroupListUngrouped = vi.fn(async (_input: unknown) => ({ ok: true, data: [] }))
+  const mediaGroupListUngrouped = vi.fn(async (_input: unknown) => ({ ok: true, data: options.ungrouped ?? [] }))
+  const sqliteSavePageResources = vi.fn(async () => ({ ok: true }))
+  const sqliteSaveResource = vi.fn(async () => ({ ok: true }))
   const mediaGroupUnsubscribe = vi.fn()
   const favoriteUnsubscribe = vi.fn()
   const onMediaGroupsChanged = vi.fn(() => mediaGroupUnsubscribe)
@@ -236,13 +246,13 @@ async function mountGrv(options: MountOptions) {
     sqliteGetPageData,
     sqliteGetSettings,
     sqliteSaveSettings,
-    sqliteSavePageResources: vi.fn(async () => ({ ok: true })),
-    sqliteSaveResource: vi.fn(async () => ({ ok: true })),
+    sqliteSavePageResources,
+    sqliteSaveResource,
     checkFileExists: vi.fn(async () => ({ exists: true })),
     getFileStats: vi.fn(async () => ({ success: true, size: 0 })),
     activityAdd,
     categoryList: vi.fn(async () => ({ ok: true, data: { categories: [] } })),
-    categoriesForResource: vi.fn(async () => ({ ok: true, data: { categoryIds: [] } })),
+    categoriesForResource: vi.fn(async () => ({ ok: true, data: { categoryIds: options.memberships ?? [] } })),
     mediaGroupList,
     mediaGroupListUngrouped,
     mediaGroupGet: vi.fn(async () => ({ ok: true, data: null })),
@@ -259,9 +269,13 @@ async function mountGrv(options: MountOptions) {
       { path: '/', name: 'home', component: { template: '<div />' } },
       { path: '/games', name: 'games', component: { template: '<div />' } },
       { path: '/videos', name: 'videos', component: { template: '<div />' } },
+      { path: '/novels', name: 'novels', component: { template: '<div />' } },
+      { path: '/single-image', name: 'single-image', component: { template: '<div />' } },
+      { path: '/audio', name: 'audio', component: { template: '<div />' } },
+      { path: '/category/:categoryId', name: 'category-detail', component: { template: '<div />' } },
     ],
   })
-  await router.push(options.resourceType === 'Game' ? '/games' : '/videos')
+  await router.push('/' + pageId)
   await router.isReady()
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -304,7 +318,8 @@ async function mountGrv(options: MountOptions) {
 
   return {
     wrapper,
-    api: { activityAdd, sqliteSaveSettings, groupMutations, dangerActions, windowOpen },
+    router,
+    api: { activityAdd, sqliteGetPageData, sqliteSavePageResources, sqliteSaveResource, sqliteSaveSettings, groupMutations, dangerActions, windowOpen },
   }
 }
 
@@ -448,8 +463,8 @@ describe('资源组单右栏 Stage A｜真实入口合同', () => {
     expect(vm.workspaceRightOpen).toBe(false)
     expect(vm.showGroupDetailPanel).toBe(false)
     expect(wrapper.findAllComponents(MediaGroupDetailPanel)).toHaveLength(0)
-    await vi.waitFor(() => expect(api.sqliteSaveSettings).toHaveBeenCalledTimes(1), { timeout: 1000 })
-    const savedSettings: unknown = api.sqliteSaveSettings.mock.calls[0]?.[0]
+    await vi.waitFor(() => expect(api.sqliteSaveSettings).toHaveBeenCalledTimes(2), { timeout: 1000 })
+    const savedSettings: unknown = api.sqliteSaveSettings.mock.calls[1]?.[0]
     if (!isRecordValue(savedSettings)) throw new Error('缺少受控设置持久化载荷')
     const layouts = savedSettings['workspaceLayoutSettingsV1']
     if (!isRecordValue(layouts)) throw new Error('缺少原工作区布局设置')
@@ -458,6 +473,95 @@ describe('资源组单右栏 Stage A｜真实入口合同', () => {
     expect(preference).toEqual({ rightOpen: false })
     expectNoGroupPresentationMutations(api.groupMutations)
     expectNoDangerActions(api.dangerActions, api.windowOpen)
+  })
+
+  it('explicit group details reopen a saved closed pane and can reopen after closing again', async () => {
+    const group = makeGroup('videos', 'video', 'video-member-10')
+    const { wrapper } = await mountGrv({ resourceType: 'Video', groups: [group], savedClosed: true })
+    expect(getGrvViewModel(wrapper).workspaceRightOpen).toBe(false)
+    await openGroup(wrapper)
+    expect(getGrvViewModel(wrapper).workspaceRightOpen).toBe(true)
+    await wrapper.get('[data-testid="controlled-shell-close-right"]').trigger('click')
+    expect(getGrvViewModel(wrapper).workspaceRightOpen).toBe(false)
+    await wrapper.get('[data-testid="rlg-group-open-detail"]').trigger('click')
+    await flushPromises()
+    expect(getGrvViewModel(wrapper).workspaceRightOpen).toBe(true)
+  })
+
+  it('hydrates nine global candidates without adding foreign rows to the four-novel collection or its saves', async () => {
+    const novels = Array.from({ length: 4 }, (_, i) => {
+      const item = new Novel(); item.id.value = 'novel-' + i; item.name.value = 'Novel ' + i
+      return item.getSaveData()
+    })
+    const images = Array.from({ length: 3 }, (_, i) => {
+      const item = new SingleImage(); item.id.value = 'image-' + i; item.name.value = 'Image ' + i
+      return item.getSaveData()
+    })
+    const audio = Array.from({ length: 2 }, (_, i) => {
+      const item = new Audio(); item.id.value = 'audio-' + i; item.name.value = 'Audio ' + i
+      return item.getSaveData()
+    })
+    const ungrouped = [
+      ...novels.map((_, i) => ({ resourceType: 'novel', resourceId: 'novel-' + i })),
+      ...images.map((_, i) => ({ resourceType: 'singleImage', resourceId: 'image-' + i })),
+      ...audio.map((_, i) => ({ resourceType: 'audio', resourceId: 'audio-' + i })),
+    ]
+    const { wrapper, router, api } = await mountGrv({ resourceType: 'Novel', rows: novels,
+      pages: { 'single-image': images, audio }, ungrouped })
+    await enterGroups(wrapper)
+    const section = wrapper.getComponent(ResourceLibraryGroupSection)
+    expect(section.props('resources')).toHaveLength(9)
+    expect(Reflect.get(wrapper.vm, 'items')).toHaveLength(4)
+    const candidates = section.findAll('[data-testid="rlg-ungrouped-item"]')
+    expect(candidates).toHaveLength(9)
+    expect(candidates.every(row => row.attributes('disabled') === undefined)).toBe(true)
+    expect(candidates.map(row => row.text())).toContain('Image 0')
+    const image = candidates.find(row => row.text() === 'Image 0')
+    if (!image) throw new Error('Image candidate is missing')
+    const navigation = vi.spyOn(router, 'push')
+    await image.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('single-image')
+    expect(navigation).toHaveBeenCalledWith({ name: 'single-image', query: { pageId: 'single-image', resourceType: 'singleImage', resourceId: 'image-0' } })
+    expect(api.activityAdd).not.toHaveBeenCalled()
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(api.sqliteSaveResource).not.toHaveBeenCalled()
+    expect(Reflect.get(wrapper.vm, 'items')).toHaveLength(4)
+  })
+
+  it('routes a verified custom-only image to its category without entering the novels write owner', async () => {
+    const custom = 'custom-1000000000000-cafe1234'
+    const image = new SingleImage(); image.id.value = 'custom-cover'; image.name.value = 'Custom cover'
+    const { wrapper, router, api } = await mountGrv({ resourceType: 'Novel', rows: [],
+      pages: { [custom]: [image.getSaveData()] }, memberships: [custom],
+      ungrouped: [{ resourceType: 'singleImage', resourceId: 'custom-cover' }] })
+    await enterGroups(wrapper)
+    const navigate = vi.spyOn(router, 'push')
+    await wrapper.get('[data-testid="rlg-ungrouped-item"]').trigger('click')
+    await flushPromises()
+    expect(navigate).toHaveBeenCalledWith({ name: 'category-detail', params: { categoryId: custom },
+      query: { pageId: custom, resourceType: 'singleImage', resourceId: 'custom-cover' } })
+    expect(Reflect.get(wrapper.vm, 'items')).toHaveLength(0)
+    expect(api.activityAdd).not.toHaveBeenCalled()
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(api.sqliteSaveResource).not.toHaveBeenCalled()
+  })
+
+  it.each(['leaving groups', 'unmount'])('drops supplemental hydration after %s', async mode => {
+    const image = new SingleImage(); image.id.value = 'late-cover'; image.name.value = 'Late cover'
+    const { wrapper, api } = await mountGrv({ resourceType: 'Novel', rows: [],
+      ungrouped: [{ resourceType: 'singleImage', resourceId: 'late-cover' }] })
+    let resolve!: (value: { ok: boolean; data: unknown[] }) => void
+    const pending = new Promise<{ ok: boolean; data: unknown[] }>(done => { resolve = done })
+    api.sqliteGetPageData.mockImplementation(async pageId => pageId === 'single-image' ? pending : ({ ok: true, data: [] }))
+    await enterGroups(wrapper)
+    const vm = wrapper.vm
+    if (mode === 'unmount') wrapper.unmount()
+    else getGrvViewModel(wrapper).toggleViewMode()
+    resolve({ ok: true, data: [image.getSaveData()] })
+    await flushPromises()
+    expect(Reflect.get(vm, 'groupSectionResources')).toHaveLength(0)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
   })
 
   it('真实 MGDP 默认 standalone 仍保留 close 与四项管理事件及准确成员载荷', async () => {

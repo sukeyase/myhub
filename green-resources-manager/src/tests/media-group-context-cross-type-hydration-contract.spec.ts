@@ -17,7 +17,7 @@ import { createResourceReference } from '../utils/resourceReference'
 import { createContextMemberReadFixture } from './helpers/context-member-read-fixture'
 
 type ElectronApi = NonNullable<Window['electronAPI']>
-type ContextHydrationApi = Pick<ElectronApi, 'mediaGroupGetByResource' | 'mediaGroupReadMembers' | 'sqliteGetPageData'>
+type ContextHydrationApi = Pick<ElectronApi, 'mediaGroupGetByResource' | 'mediaGroupReadMembers' | 'sqliteGetPageData' | 'categoriesForResource'>
 type FixtureMember = Pick<MediaGroupMemberData, 'id' | 'resourceType' | 'resourceId' | 'role'>
 type ResourceRow = Record<string, unknown>
 type ResourceClass = typeof Game | typeof Novel | typeof Video | typeof SingleImage
@@ -181,8 +181,11 @@ function createContextFixture(
   reference: ResourceReference,
   group: MediaGroupData,
   rows: ResourceRow[],
+  pages?: Record<string, ResourceRow[]>,
+  memberships: string[] = [],
 ): ContextFixture {
   const api: ContextHydrationApi = {
+    categoriesForResource: vi.fn(async () => ({ ok: true, data: { categoryIds: memberships } })),
     mediaGroupGetByResource: vi.fn<ContextHydrationApi['mediaGroupGetByResource']>(
       async () => ({ ok: true, data: group }),
     ),
@@ -190,7 +193,7 @@ function createContextFixture(
       async () => createContextMemberReadFixture(group, rows),
     ),
     sqliteGetPageData: vi.fn<ContextHydrationApi['sqliteGetPageData']>(
-      async () => ({ ok: true, data: [...rows] }),
+      async (pageId) => ({ ok: true, data: pages ? (pages[pageId] ?? []) : [...rows] }),
     ),
   }
   const restoreApi = installElectronApi(api)
@@ -277,6 +280,48 @@ function expectBoundaryCalls(
 }
 
 describe('useHomeContextGroup cross-type identity hydration contract', () => {
+  it('preserves a custom-only ready member destination and does not confuse a same-ID canonical novel', async () => {
+    const custom = 'custom-1000000000000-cafe1234'
+    const main = novelRow('main', 'Main novel', '/main.txt', '')
+    const cover = new SingleImage(); cover.id.value = 'same'; cover.name.value = 'Custom cover'
+    const imageRow: ResourceRow = cover.getSaveData()
+    const wrong = novelRow('same', 'Wrong type', '/wrong.txt', '')
+    const group = makeGroup({ id: 'custom-cross-page', pageId: 'novels', version: 0, displayName: '',
+      createdAt: '2026-10-07T00:00:00.000Z', updatedAt: '2026-10-07T00:00:00.000Z',
+      members: [{ id: 'main-member', resourceType: 'novel', resourceId: 'main', role: 'main' },
+        { id: 'cover-member', resourceType: 'singleImage', resourceId: 'same', role: 'cover' }] })
+    const fixture = createContextFixture(resourceReference('main', 'novel', 'novels'), group, [main, imageRow],
+      { novels: [main, wrong], 'single-image': [wrong], [custom]: [imageRow] }, [custom])
+    await flushPromises()
+    const member = memberAt(fixture, 1)
+    expect(member.clickable).toBe(true)
+    expect(member.name).toBe('Custom cover')
+    expect(member.selection?.resource).toBeInstanceOf(SingleImage)
+    expect(member.selection?.reference).toEqual({ resourceId: 'same', resourceType: 'singleImage', pageId: custom })
+    expect(member.pageId).toBe(custom)
+    expect(fixture.api.categoriesForResource).toHaveBeenCalledExactlyOnceWith({ resourceType: 'singleImage', resourceId: 'same' })
+  })
+
+  it('hydrates cross-page images as actual instances with their own destination while keeping public metadata authoritative', async () => {
+    const main = novelRow('main', 'Main novel', '/main.txt', '')
+    const image = new SingleImage(); image.id.value = 'cover'; image.name.value = 'Cover image'
+    const cover: ResourceRow = image.getSaveData()
+    const group = makeGroup({ id: 'cross-page', pageId: 'novels', version: 0, displayName: '',
+      createdAt: '2026-10-07T00:00:00.000Z', updatedAt: '2026-10-07T00:00:00.000Z',
+      members: [{ id: 'main-member', resourceType: 'novel', resourceId: 'main', role: 'main' },
+        { id: 'cover-member', resourceType: 'singleImage', resourceId: 'cover', role: 'cover' }] })
+    const fixture = createContextFixture(resourceReference('main', 'novel', 'novels'), group, [main, cover],
+      { novels: [main], 'single-image': [cover] })
+    await flushPromises()
+    const member = memberAt(fixture, 1)
+    expect(member.name).toBe('Cover image')
+    expect(member.clickable).toBe(true)
+    expect(member.selection?.resource).toBeInstanceOf(SingleImage)
+    expect(member.selection?.reference).toEqual({ resourceId: 'cover', resourceType: 'singleImage', pageId: 'single-image' })
+    expect(member.pageId).toBe('single-image')
+    expect(fixture.api.sqliteGetPageData).toHaveBeenCalledTimes(2)
+  })
+
   it('hydrates the games-page main and attachment as real Game selections in member order', async () => {
     const reference = resourceReference('game-main', 'game', 'games')
     const group = makeGroup({
@@ -519,7 +564,7 @@ describe('useHomeContextGroup cross-type identity hydration contract', () => {
       expect(member.name).toBe('')
       expect(member.cover).toBe('')
       expect(member.format).toBe('')
-      expectBoundaryCalls(fixture, reference, 'videos')
+      expect(fixture.api.sqliteGetPageData).not.toHaveBeenCalled() // Invalid public DTO never authorizes hydration
     } finally {
       fixture.cleanup()
     }
