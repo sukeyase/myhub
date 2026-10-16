@@ -282,16 +282,17 @@ function expectNoBlockedAccess(runtime: ReturnType<typeof createRuntime>) {
 }
 
 describe('database snapshot stop and in-flight settlement contract', () => {
-  it('registers the three existing channels with main-only authorization and argument checks', async () => {
+  it('registers snapshot and restore channels with main-only authorization and argument checks', async () => {
     const fixture = createFixture()
     fixture.register()
 
-    expect([...fixture.handlers.keys()]).toEqual([...CHANNELS])
+    const registeredChannels = [...CHANNELS, 'database-snapshot-restore']
+    expect([...fixture.handlers.keys()]).toEqual(registeredChannels)
     expect(fixture.runtime.secureRegistrations).toEqual(
-      CHANNELS.map((channel) => ({ channel, allowedRoles: ['main'] })),
+      registeredChannels.map((channel) => ({ channel, allowedRoles: ['main'] })),
     )
 
-    for (const channel of CHANNELS) {
+    for (const channel of registeredChannels) {
       expect(
         await fixture.invoke(channel, { sender: {}, authorized: false, role: 'main' }),
       ).toEqual({ ok: false, code: 'UNAUTHORIZED' })
@@ -299,7 +300,7 @@ describe('database snapshot stop and in-flight settlement contract', () => {
         await fixture.invoke(channel, { sender: {}, authorized: true, role: 'folder' }),
       ).toEqual({ ok: false, code: 'UNAUTHORIZED' })
       expect(
-        await fixture.invoke(channel, eventFor(fixture.window), 'owned-invalid-argument'),
+        await fixture.invoke(channel, eventFor(fixture.window), 'owned-invalid-argument', ...(channel === 'database-snapshot-restore' ? ['unexpected-extra'] : [])),
       ).toEqual({ ok: false, code: 'INVALID_ARGUMENT' })
     }
 

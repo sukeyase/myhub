@@ -248,8 +248,10 @@ describe('database snapshot GeneralSettings entry', () => {
       await flushPromises()
       await wrapper.get('[data-testid="database-snapshot-inspect"]').trigger('click')
       await flushPromises()
-      expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).not.toBeNull()
+      expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
 
+      await wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
+      await flushPromises()
       const close = document.body.querySelector<HTMLButtonElement>('[data-testid="database-snapshot-dialog-close"]')
       expect(close).not.toBeNull()
       close!.click()
@@ -331,6 +333,9 @@ describe('database snapshot GeneralSettings entry', () => {
 
     await inspectButton.trigger('click')
     await flushPromises()
+    expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
+    await wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
+    await flushPromises()
     const layer = document.body.querySelector<HTMLElement>('[data-testid="database-snapshot-modal-layer"]')
     expect(layer?.parentElement).toBe(document.body)
     expect(wrapper.element.contains(layer)).toBe(false)
@@ -344,7 +349,7 @@ describe('database snapshot GeneralSettings entry', () => {
     expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
     expect(host.hasAttribute('inert')).toBe(false)
     expect(host.getAttribute('aria-hidden')).toBe('false')
-    expect(document.activeElement).toBe(inspectButton.element)
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="database-snapshot-view-details"]').element)
     expect(wrapper.get('[data-testid="database-snapshot-summary"]').attributes('data-created-at')).toBe(manifest.createdAt)
 
     await inspectButton.trigger('click')
@@ -450,6 +455,8 @@ describe('database snapshot GeneralSettings entry', () => {
     const removeListener = vi.spyOn(document, 'removeEventListener')
     const listenerStart = addListener.mock.calls.length
     await open.wrapper.get('[data-testid="database-snapshot-inspect"]').trigger('click')
+    await flushPromises()
+    await open.wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
     await flushPromises()
 
     expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).not.toBeNull()

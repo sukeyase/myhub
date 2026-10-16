@@ -670,6 +670,9 @@ describe('GeneralSettings real child exit handoff', () => {
     inspectButton.focus()
     inspectButton.click()
     await drainBoundedUiWork()
+    const detailsButton = requireButton(harness.host, 'database-snapshot-view-details')
+    detailsButton.click()
+    await drainBoundedUiWork()
 
     const dialog = document.body.querySelector<HTMLElement>(
       '[data-testid=\"database-snapshot-dialog\"]',
@@ -700,7 +703,7 @@ describe('GeneralSettings real child exit handoff', () => {
     expect(harness.host.hasAttribute('inert')).toBe(false)
     expect(harness.host.getAttribute('aria-hidden')).toBe('false')
     expect(inspectButton.disabled).toBe(false)
-    expect(document.activeElement).toBe(inspectButton)
+    expect(document.activeElement).toBe(detailsButton)
 
     expect(readExitResult(owner.abortExit('snapshot-dialog-open'))).toEqual({ ok: true })
     const retry = observePublicProbe(owner.prepareExit('snapshot-after-close'))

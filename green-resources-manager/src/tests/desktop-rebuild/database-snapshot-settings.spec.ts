@@ -161,6 +161,9 @@ describe('DatabaseSnapshotSettings', () => {
     await wrapper.get('[data-testid="database-snapshot-inspect"]').trigger('click')
     await flushPromises()
 
+    expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
+    await wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
+    await flushPromises()
     const layer = document.body.querySelector<HTMLElement>('[data-testid="database-snapshot-modal-layer"]')
     const dialog = layer?.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')
     expect(layer?.parentElement).toBe(document.body)
@@ -188,7 +191,7 @@ describe('DatabaseSnapshotSettings', () => {
     expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
     expect(appRoot.hasAttribute('inert')).toBe(false)
     expect(appRoot.getAttribute('aria-hidden')).toBe('false')
-    expect(document.activeElement).toBe(trigger)
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="database-snapshot-view-details"]').element)
   })
 
   it('preserves the last confirmed summary when a later inspection is cancelled', async () => {
@@ -200,6 +203,8 @@ describe('DatabaseSnapshotSettings', () => {
     const inspectButton = wrapper.get('[data-testid="database-snapshot-inspect"]')
 
     await inspectButton.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
     await flushPromises()
     const modalLayer = document.body.querySelector<HTMLElement>('[data-testid="database-snapshot-modal-layer"]')
     expect(modalLayer).not.toBeNull()
@@ -336,6 +341,8 @@ describe('DatabaseSnapshotSettings', () => {
     await trigger.trigger('click')
     await flushPromises()
 
+    await wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
+    await flushPromises()
     expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).not.toBeNull()
     expect(appRoot.hasAttribute('inert')).toBe(true)
     expect(appRoot.getAttribute('aria-hidden')).toBe('true')

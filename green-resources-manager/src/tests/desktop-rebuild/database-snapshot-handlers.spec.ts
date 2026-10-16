@@ -202,6 +202,28 @@ afterEach(() => {
 })
 
 describe('database snapshot IPC handlers', () => {
+  it('invalidates an older restore candidate before a canceled or failed selection', async () => {
+    const invalidate = vi.fn()
+    const offer = vi.fn()
+    ;(dependencies as unknown as Record<string, unknown>).restoreRequests = { invalidate, offer }
+    expect(await invoke(CHANNEL_INSPECT)).toEqual({ ok: false, code: 'CANCELED' })
+    expect(invalidate).toHaveBeenCalledWith(currentWindow.webContents)
+    dependencies.dialog.showOpenDialog.mockRejectedValueOnce(new Error('dialog failed'))
+    expect(await invoke(CHANNEL_INSPECT)).toEqual({ ok: false, code: 'INSPECTION_FAILED' })
+    expect(invalidate).toHaveBeenCalledTimes(2)
+    expect(offer).not.toHaveBeenCalled()
+  })
+
+  it('routes only main-bound candidate IDs through the restore command', async () => {
+    const request = vi.fn(() => ({ ok: true, status: 'exit-pending' }))
+    ;(dependencies as unknown as Record<string, unknown>).restoreRequests = { request }
+    expect(await invoke('database-snapshot-restore', eventFor(currentWindow), 'candidate-id')).toEqual({ ok: true, status: 'exit-pending' })
+    expect(request).toHaveBeenCalledWith(currentWindow.webContents, 'candidate-id')
+    expect(await invoke('database-snapshot-restore', eventFor(currentWindow), { path: '/tmp/raw' })).toEqual({ ok: false, code: 'INVALID_ARGUMENT' })
+    expect(await invoke('database-snapshot-restore', eventFor(createWindow('pet')), 'candidate-id')).toEqual({ ok: false, code: 'UNAUTHORIZED' })
+    expect(request).toHaveBeenCalledOnce()
+  })
+
   it('creates a real snapshot, inspects it through the read-only service, and opens it only for its sender', async () => {
     const parentDirectory = tmp.mkdir('selected-backup-parent')
     const snapshotDirectory = path.join(parentDirectory, 'snapshot-20261009T102030000Z-fixed-id')

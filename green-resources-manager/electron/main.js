@@ -67,40 +67,7 @@ const isDev = process.env.GRM_FORCE_PRODUCTION === '1'
   ? false
   : (process.env.NODE_ENV === 'development' || !app.isPackaged)
 
-const disableGpu = process.env.ELECTRON_DISABLE_GPU === '1' || process.env.GRM_DISABLE_GPU === '1'
-if (disableGpu) {
-  app.disableHardwareAcceleration()
-  app.commandLine.appendSwitch('disable-gpu')
-  app.commandLine.appendSwitch('disable-gpu-compositing')
-  console.log('GPU acceleration disabled by environment flag')
-} else {
-  const angle = (process.env.GRM_ANGLE || (process.platform === 'win32' ? 'd3d11' : '')).toLowerCase()
-  // Let Chromium select a supported backend outside Windows. D3D11 is Windows-only.
-  if (angle) app.commandLine.appendSwitch('use-angle', angle)
-  let profile = (process.env.GRM_GPU_PROFILE || '').toLowerCase()
-  if (!profile) {
-    try {
-      if (process.platform === 'win32') {
-        const result = require('child_process').spawnSync('powershell', [
-          '-Command',
-          'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name | ConvertTo-Json -Depth 5'
-        ], { encoding: 'utf-8', timeout: 1500 })
-        const names = JSON.parse(result.stdout || '[]')
-        const nameStr = Array.isArray(names) ? names.join(' ').toLowerCase() : String(names || '').toLowerCase()
-        if (nameStr.includes('amd') || nameStr.includes('radeon')) profile = 'amd'
-        else if (nameStr.includes('nvidia') || nameStr.includes('geforce') || nameStr.includes('quadro')) profile = 'nvidia'
-        else if (nameStr.includes('intel')) profile = 'intel'
-      }
-    } catch (e) {}
-  }
-  if (profile === 'amd' || process.platform !== 'win32') {
-    app.commandLine.appendSwitch('disable-features', 'CanvasOopRasterization')
-  } else {
-    app.commandLine.appendSwitch('disable-features', 'CanvasOopRasterization,Vulkan')
-    app.commandLine.appendSwitch('disable-direct-composition')
-  }
-  console.log('GPU acceleration profile applied:', { angle: angle || 'auto', profile: profile || 'auto' })
-}
+require('./services/electron-early-startup').configureEarlyStartup(app)
 
 // 是否启用最小化到托盘功能
 let minimizeToTrayEnabled = true
@@ -121,26 +88,35 @@ const applicationExit = createApplicationExitCoordinator({
   quit: () => app.quit(),
   notifyFailure: (code) => {
     console.error('[Main] Application exit kept open:', code)
-    const servicesMayBeStopped = ['EXIT_SERVICE_FAILED', 'EXIT_SERVICE_TIMEOUT', 'EXIT_RESUME_FAILED'].includes(code)
+    const servicesMayBeStopped = ['EXIT_SERVICE_FAILED', 'EXIT_SERVICE_TIMEOUT', 'EXIT_RESUME_FAILED', 'EXIT_RESTORE_FAILED', 'EXIT_RESTORE_RECOVERY_REQUIRED'].includes(code)
+    const restoreNeedsRecovery = code === 'EXIT_RESTORE_RECOVERY_REQUIRED'
     const options = {
       type: 'warning',
       title: '暂时无法退出',
       message: '退出尚未完成，应用已保持打开。',
-      detail: servicesMayBeStopped
+      detail: restoreNeedsRecovery
+        ? '恢复或重启请求未能安全完成或撤销。后台服务可能已经停止；请保持应用打开，检查测试配置目录后再处理，避免重复安排重启。'
+        : servicesMayBeStopped
         ? '退出前的保存已完成，但后台服务未能确认全部停止。HTTP API 和数据库快照功能可能已停止或仍在停止；保留窗口不代表这些功能已恢复。可重试退出，或暂时保持打开检查状态。'
         : '未丢弃待保存的数据。请检查保存状态后重试退出。',
-      buttons: servicesMayBeStopped ? ['重试退出', '保持打开'] : ['确定'],
-      defaultId: servicesMayBeStopped ? 1 : 0,
-      cancelId: servicesMayBeStopped ? 1 : 0,
+      buttons: restoreNeedsRecovery ? ['保持打开'] : servicesMayBeStopped ? ['重试退出', '保持打开'] : ['确定'],
+      defaultId: servicesMayBeStopped && !restoreNeedsRecovery ? 1 : 0,
+      cancelId: servicesMayBeStopped && !restoreNeedsRecovery ? 1 : 0,
     }
     const window = mainWindowModule.getMainWindow()
     const warning = window && !window.isDestroyed()
       ? dialog.showMessageBox(window, options)
       : dialog.showMessageBox(options)
     Promise.resolve(warning).then(result => {
-      if (servicesMayBeStopped && result.response === 0) applicationExit.retry()
+      if (servicesMayBeStopped && !restoreNeedsRecovery && result.response === 0) applicationExit.retry()
     }).catch(() => {})
   },
+})
+const { createSyntheticRestoreRequests } = require('./services/database-restore-ui-request')
+const syntheticRestoreRequests = createSyntheticRestoreRequests({
+  getContext: () => require('./services/database-restore-startup').getOwnedStartupContext(),
+  requestExit: intent => applicationExit.requestRestore(intent),
+  relaunch: options => app.relaunch(options),
 })
 mainWindowModule.setApplicationExitCoordinator(applicationExit)
 app.on('before-quit', applicationExit.beforeQuit)
@@ -152,8 +128,13 @@ secureHandle(ipcMain, 'app-exit-retry', (event) => {
   if (!window || window.isDestroyed() || event.sender !== window.webContents) {
     return { ok: false, code: 'UNAUTHORIZED' }
   }
-  applicationExit.retry()
-  return { ok: true }
+  return applicationExit.retry() || { ok: true }
+}, { allowedRoles: ['main'] })
+
+secureHandle(ipcMain, 'app-exit-cancel', (event) => {
+  const window = mainWindowModule.getMainWindow()
+  if (!window || window.isDestroyed() || event.sender !== window.webContents) return { ok: false, code: 'UNAUTHORIZED' }
+  return applicationExit.cancel()
 }, { allowedRoles: ['main'] })
 
 function createWindow() {
@@ -167,7 +148,8 @@ function createWindow() {
 }
 
 // 单实例锁：确保应用只能运行一个实例
-const gotTheLock = app.requestSingleInstanceLock()
+const ownedRestoreStartup = require('./services/database-restore-startup')
+const gotTheLock = ownedRestoreStartup.hasSingleInstanceLock() || app.requestSingleInstanceLock()
 
 if (!gotTheLock) {
   // 如果获取锁失败，说明已有实例在运行，直接退出
@@ -306,6 +288,7 @@ if (!gotTheLock) {
     
     // 获取主窗口实例
     const mainWindow = mainWindowModule.getMainWindow()
+    ownedRestoreStartup.observeMainWindow(mainWindow)
 
     // 主窗口关闭时清理所有文件夹窗口（第11阶段）
     mainWindow.on('closed', () => {
@@ -370,6 +353,7 @@ if (!gotTheLock) {
       getMainWindow: () => mainWindowModule.getMainWindow(),
       dialog,
       shell,
+      restoreRequests: syntheticRestoreRequests,
     })
     
     // 注册媒体相关的 IPC 处理器

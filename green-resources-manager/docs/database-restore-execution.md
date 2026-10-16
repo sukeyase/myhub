@@ -391,3 +391,65 @@ spec SHA-256:
 `dcc6d55ee46a5e07c948fde7cfd3c214f8dfd81701dc92247059b8daae863c03`.
 No full suite, integrated TypeScript, packaged/native GUI, real crash or product
 restore acceptance is claimed by these focused results.
+
+## Owned synthetic-profile vertical CLI (integrated development slice)
+
+The reviewed vertical engine now lives in
+`electron/services/database-restore-session.js`. It reuses the existing coordinator,
+journal planner, snapshot and semantic inspectors, with narrow digest/read,
+incomplete-file retention and two-name reconciliation methods merged into the
+existing POSIX adapter. No duplicate adapter or coordinator is shipped.
+
+The runtime session owner accepts a trusted, already-offline context:
+`{root, owner, target, snapshot, stage, candidate, rollback, original, verifyRestart}`.
+The caller must hold whole-session exclusive ownership. The synchronous
+`verifyRestart(session, hash)` callback returns
+`{ok:true, requestId, sha256, schemaVersion}`. Its presence is checked before work starts.
+The service imports only runtime-local dependencies; it never imports scripts or
+tests. The current CLI supplies only fresh-process read-only verification, so its
+`restartVerified` result is not evidence of Electron writable startup admission.
+
+Run from the project root on Linux using the existing Node-compatible dependencies:
+
+```sh
+node tests/restore-owned-profile/seed.cjs my-demo
+# Use the absolute profile path printed by seed:
+GRM_TEMP_DATA_ROOT=/absolute/printed/profile node scripts/restore-owned-profile/restore-owned-profile.cjs restore /absolute/printed/profile
+GRM_TEMP_DATA_ROOT=/absolute/printed/profile node scripts/restore-owned-profile/restore-owned-profile.cjs recover /absolute/printed/profile
+```
+
+The gate accepts only marked direct children of
+`path.join(os.tmpdir(), 'grm-owned-restore-profiles')`, with matching explicit
+`GRM_TEMP_DATA_ROOT`. There is no personal/default data fallback. The CLI holds
+`/usr/bin/flock` for its worker lifetime; another helper exits 75. This cooperative
+lock does not establish application shutdown. Same-UID hostile mutation is outside
+scope. Normal bootstrap, Windows owners and user-facing restore remain unchanged.
+
+The session retains rollback.db, candidate.db, original-retained.db and preserved
+partial targets. session.json contains version, request, schema and original/candidate
+hashes. Existing journal revisions r0–r3 record progress. Interrupted original and
+quarantine hardlinks are reconciled only with exact inode/link/hash evidence.
+Before candidate-installed, recovery restores original; after it, recovery completes
+commit. Recovery can itself be killed and repeated. Torn/partial metadata blocks
+without automatic repair. Interrupted preparation may retain incomplete staging
+files but has not moved original. SIGKILL does not establish power-loss durability.
+
+Focused acceptance is a standalone sequential Node test, with fault injection
+confined to tests and generated profiles/evidence entirely outside the repository:
+
+```sh
+node --test --test-concurrency=1 tests/restore-owned-profile/vertical.test.cjs
+```
+
+Integrated initial run: 30/30 passed, including actual migrated SQLite and the real
+semantic inspector, 13 restore SIGKILL checkpoints and 11 recovery re-interruption
+cases, repeated recovery, identical hashes, lock contention, WAL no-mutation and
+torn journal refusal. Original/rollback/candidate bytes are checked after recovery.
+The next admission increment must connect cold bootstrap before database imports,
+establish one shared normal-startup/profile lock, bind request/profile ownership,
+and implement actual startup acknowledgement plus a durable writable-admission
+boundary. The read-only probe cannot substitute for that work.
+
+Final integrated repeat: 30/30 passed in 20.8 seconds. Existing adapter/coordinator
+regressions: 2 files, 91/91 passed. All changed/new JavaScript syntax checks passed.
+No full suite, packaged Electron run or writable-startup acceptance was run here.

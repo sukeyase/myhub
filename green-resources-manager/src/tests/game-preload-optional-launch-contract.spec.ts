@@ -74,21 +74,23 @@ it('accepts the full preload against the fixed optional launch contract and 252-
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(258)
-  expect(new Set(analysis.keys).size).toBe(258)
+  expect(analysis.keys).toHaveLength(260)
+  expect(new Set(analysis.keys).size).toBe(260)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(258)
-  const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit']
+  expect(analysis.expectedKeys).toHaveLength(260)
+  const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
   expect(analysis.keys.filter((key: string) => exitApis.includes(key)).sort()).toEqual([...exitApis].sort())
-  const snapshotApis = ['databaseSnapshotCreate', 'databaseSnapshotInspect', 'databaseSnapshotOpenLast']
+  const snapshotApis = ['databaseSnapshotCreate', 'databaseSnapshotInspect', 'databaseSnapshotRestore', 'databaseSnapshotOpenLast']
   expect(analysis.keys.filter((key: string) => snapshotApis.includes(key)).sort()).toEqual([...snapshotApis].sort())
   expect(analysis.keys.filter((key: string) => ![...exitApis, ...snapshotApis].includes(key))).toHaveLength(252)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],
     ['databaseSnapshotInspect', 'database-snapshot-inspect', 0],
+    ['databaseSnapshotRestore', 'database-snapshot-restore', 1],
     ['databaseSnapshotOpenLast', 'database-snapshot-open-last', 0],
   ])
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && exitApis.includes(row[0]))).toEqual([
+    ['cancelAppExit', 'app-exit-cancel', 0],
     ['respondAppExit', 'app-exit-response', 1],
     ['requestAppExit', 'app-exit-retry', 0],
   ])

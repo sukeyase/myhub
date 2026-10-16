@@ -12,6 +12,12 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 **17:37自适应/拖拽功能分支发布已核对**：用户要求分类自适应列数、系统卡片拖拽定位并重启保持，以及仅恢复布局顺序。网格改为auto-fill目标16rem，内部≥376px可两列，足够宽时三/四/更多列；沿用应用全局缩放，不新增分类专用缩放滑条。系统拖拽拟由44px grip、排队reorder/session及resetSystemOrder操作负责，main/renderer共用`shared/system-category-order.json`；仅置换根系统分类槽，保留自定义子树/元数据。初次集成6项旧合同失败及teardown未处理错误已修正，重跑15文件415项通过、TypeScript/Vite退出0；最终全量750/750文件通过，11,185测试通过/26跳过/0失败（11,211总数），577.16秒、退出0；2,877份runtime及harness前后一致，含新增共享JSON。聚焦415/415、TypeScript/Vite退出0，当前main-Cr34n7e4；收据`../../../evidence/category-layout-drag-20261015/portable-summary.json`。最终main-Cr34n7e4云端Linux合成数据原生已验：真实grip将图片拖至网站之后、不导航，重启保持网站在图片之前；恢复默认顺序games/software/...，Alt+Up/Down移动及反向操作保持同卡片，名称/资源计数保留，改序后点图片仍打开SingleImage并加载3夹具。宽内容100%三列、Ctrl-minus至83%四列、Ctrl+0重置已验，截图three-columns-final.jpg/four-columns-final.jpg于17:22交付，证据`../../../evidence/category-layout-drag-20261015/`含before/after及restart-order-persisted。main/shared JSON同步后原生启动成功、打包glob源码已核对，但没有新发行包验收；Windows仍未验。runtime提交`f3e52a0037711fa10f78a3bae7e3271d613ad97a`（父d58cdea、树`d7f56b77fc8a9be677a177c75f594e07523d382e`）已核对功能分支HEAD；20项payload匹配、2,223文件保留，共2,243项、零删除，main未动。精确提交workflow/check均0、statuses为空，不称远端CI通过。本次为发布后文档补记，不代表新runtime验证或正式发行。
 
+## 当前恢复集成边界（2026-10-16 06:44，未发布）
+
+- 显式摘要详情动作交付现有确认/取消owner；取消不得更改原库，确认采用started收据与committed会话request关联，不用自动弹窗消失推断成功
+- 当前仅合成profile门禁接入UI/冷启动链；生产/default/Windows恢复仍禁用，不扩展通用IPC或生产授权
+- main-BzzYBaQ-原生确认退出0并自动重启，主机导出验证live/snapshot及original-retained/rollback身份和完整性；后续普通重启已见快照资源、resumed:true与匹配request的main-renderer-ready，Ctrl+Q实际退出0；最终760/760文件、11,352通过/26跳过、569.84秒及TypeScript通过，2,906文件稳定；独立39/39及专用engine30/startup21/bootstrap12收据保留，尚未发布，无重启后成功toast。证据见[当前开发状态](development-status.md)，HEAD仍93034f
+
 ## 当前阅读器接口补充（2026-10-16，待发布）
 
 | 合同 | 现有owner与本批边界 |
@@ -189,7 +195,7 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | `createTextSession` → createTextSession | `{resourceRef:{resourceType,resourceId},encoding?,expectedStorageBinding?}` | `{ok,sessionId?,detected?,encoding?,confidence?,candidates?,fileInfo?,code?}` | `src/services/textReadingService.ts`、`electron/ipc/text-handlers.js` |
 | `readTextChunk` → readTextChunk | `{sessionId,cursorId?,maxChars?,anchorId?,charOffset?,operationId}` | `{ok,text?,startAnchorRef?,endAnchorRef?,truncated?,cursorId?,operationId?,code?}` | 同上；close/cancel 接口负责释放会话/游标/操作 |
 | `updateNovelReadingState` | `UpdateNovelReadingStateInput` | `{ok,state?,code?,currentState?,recoveryToken?}`；冲突/文件变动按 mode/token 处理 | `electron/database/reading-state-repository.js` |
-| `databaseSnapshotCreate/Inspect/OpenLast` | 无参数 | DatabaseSnapshot*Result；创建/检查数据库快照、打开上次目录；没有公开 restore preload 方法 | `electron/ipc/database-snapshot-handlers.js`、`src/types/databaseSnapshot.ts` |
+| `databaseSnapshotCreate/Inspect/OpenLast` | 无参数 | DatabaseSnapshot*Result；创建/检查数据库快照、打开上次目录；restore preload 仅接受主进程绑定 candidateId；仅已就绪的 Linux 显式合成配置可用，默认/Windows 禁用 | `electron/ipc/database-snapshot-handlers.js`、`src/types/databaseSnapshot.ts` |
 | `launchGame` → launch-game | `(executablePath,gameName,launchConfig?)` | 可选 config 缺省时保持原二参数调用；启动外部进程、平台工具受环境限制 | `electron/services/game-process.js`；game-preload-optional-launch-contract 测试 |
 
 ### 事件和所有权
@@ -736,3 +742,13 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 - [历史状态快照（2026-10-15 00:04 UTC：详情关闭与最近浏览封面）](interface-registry-history.md#历史状态快照2026-10-15-0004-utc详情关闭与最近浏览封面)
 <a id="历史状态快照2026-10-14-2319-utc推荐图库与linux本地可用性"></a>
 - [历史状态快照（2026-10-14 23:19 UTC：推荐图库与Linux本地可用性）](interface-registry-history.md#历史状态快照2026-10-14-2319-utc推荐图库与linux本地可用性)
+
+### Synthetic-only restore confirmation bridge (2026-10-16)
+
+- `databaseSnapshotInspect()` remains inspection-only (`restoreReady:false`), and optionally returns `restoreOffer` with an opaque sender-bound candidate ID or an unavailable reason. The candidate path never crosses the renderer bridge.
+- `databaseSnapshotRestore(candidateId)` / `database-snapshot-restore` returns only `{ok:true,status:"exit-pending"}`. The existing application-exit coordinator owns flush, service stop, cancellation, retry, and final handoff.
+- `cancelAppExit()` / `app-exit-cancel` acknowledges cancellation. Finishing and recovery-required requests reject cancellation; the renderer waits for this acknowledgment.
+- Restore is limited to actual-renderer-ready, marked Linux synthetic profiles and snapshots beneath the same root, with one session per profile. Default/production/Windows profiles remain unavailable.
+- `database-restore-ui-request.js` writes a main-owned durable `.restore-request.json` only after exit preparation and service stop. Cold startup validates it under the profile lock. Selection replacement invalidates prior candidate IDs.
+- A queued Electron relaunch cannot be unscheduled. If quit fails after scheduling, retain recovery-required state rather than offering retry/cancel. Background services may already be stopped after post-flush failures.
+- Successful restore is established by the cold-start admission and actual renderer-ready receipt, never by the submission response. GUI verification remains separate from focused tests.

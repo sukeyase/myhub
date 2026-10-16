@@ -458,6 +458,17 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     './window/pet-window': { registerIpcHandlers: register('petWindow.registerIpcHandlers') },
     './window/folder-window': folderWindowModule,
     './menu/app-menu': { createMenu: register('appMenu.createMenu') },
+    './services/electron-early-startup': { configureEarlyStartup: register('earlyStartup.configure') },
+    './services/database-restore-startup': {
+      hasSingleInstanceLock: () => false,
+      getOwnedStartupContext: () => null,
+      observeMainWindow: register('restoreStartup.observeMainWindow'),
+    },
+    './services/database-restore-ui-request': {
+      createSyntheticRestoreRequests: () => Object.freeze({
+        request: () => { throw new Error('Restore request must not execute in quit fixture') },
+      }),
+    },
     './services/game-process': { registerIpcHandlers: register('gameProcess.registerIpcHandlers') },
     './services/screenshot': { registerIpcHandlers: register('screenshot.registerIpcHandlers') },
     './services/shortcuts': shortcuts,
@@ -761,6 +772,24 @@ function expectContainedFixture(fixture: MainFixture) {
 }
 
 describe('Main quits only after both owned services have stopped', () => {
+  it('focuses the existing normal-profile window on second instance without reopening services', async () => {
+    const fixture = createMainFixture('1')
+    try {
+      await expectReadyMain(fixture)
+      fixture.state.app.emit('second-instance', {}, [], '/fixture')
+      expect(fixture.state.registrations['window.showAndFocusMainWindow']).toBe(1)
+      await expectReadyMain(fixture)
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      fixture.releaseAll()
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 2)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
   it('keeps termination blocked while the API close is pending after snapshot stop settles', async () => {
     const fixture = createMainFixture('1')
     try {

@@ -308,6 +308,9 @@ describe('DatabaseSnapshotSettings public exit owner contract', () => {
 
     await clickButton(inspectFixture.wrapper, 'database-snapshot-inspect')
     await flushPromises()
+    expect(modalDialog()).toBeNull()
+    await clickButton(inspectFixture.wrapper, 'database-snapshot-view-details')
+    await flushPromises()
     const dialog = modalDialog()
     if (!dialog) throw new Error('Expected the real teleported snapshot inspection dialog')
     const headerClose = requiredButton(
@@ -332,7 +335,7 @@ describe('DatabaseSnapshotSettings public exit owner contract', () => {
     expect(modalDialog()).toBeNull()
     expect(inspectFixture.appRoot.hasAttribute('inert')).toBe(false)
     expect(inspectFixture.appRoot.getAttribute('aria-hidden')).toBe('false')
-    expect(document.activeElement).toBe(inspectTrigger)
+    expect(document.activeElement).toBe(button(inspectFixture.wrapper, 'database-snapshot-view-details'))
     expect(inspectOwner.abortExit('inspect-dialog-open')).toEqual({ ok: true })
     await expect(inspectOwner.prepareExit('inspect-after-close')).resolves.toEqual({ ok: true })
     await expect(inspectOwner.commitExit('inspect-after-close')).resolves.toEqual({ ok: true })
@@ -379,6 +382,8 @@ describe('DatabaseSnapshotSettings public exit owner contract', () => {
     const inspectOwner = requireSnapshotExitOwner(inspectFixture.wrapper.vm)
     const inspectTrigger = button(inspectFixture.wrapper, 'database-snapshot-inspect')
     await clickButton(inspectFixture.wrapper, 'database-snapshot-inspect')
+    await flushPromises()
+    await clickButton(inspectFixture.wrapper, 'database-snapshot-view-details')
     await flushPromises()
     expect(modalDialog()).not.toBeNull()
     const firstDialog = modalDialog()
@@ -617,32 +622,32 @@ describe('DatabaseSnapshotSettings public exit owner contract', () => {
 
       heldInspect.resolve(inspectionSuccess(snapshotManifest(27)))
       await flushPromises()
-      await expect(dialogPreparation).resolves.toEqual({
-        ok: false,
-        code: 'EXIT_DIALOG_OPEN',
-      })
-      const dialog = modalDialog()
-      if (!dialog) throw new Error('Expected inspect completion to open the actual teleported dialog')
-      const headerClose = requiredButton(
-        dialog.querySelector('[data-testid="database-snapshot-dialog-header-close"]'),
-        'late inspection dialog header close',
-      )
-      expect(document.activeElement).toBe(headerClose)
-      expect(dialogFixture.appRoot.hasAttribute('inert')).toBe(true)
+      await expect(dialogPreparation).resolves.toEqual({ ok: true })
+      expect(modalDialog()).toBeNull()
+      expect(dialogFixture.appRoot.hasAttribute('inert')).toBe(false)
+      expect(button(dialogFixture.wrapper, 'database-snapshot-view-details').disabled).toBe(true)
+      button(dialogFixture.wrapper, 'database-snapshot-view-details').click()
+      await flushPromises()
+      expect(modalDialog()).toBeNull()
       await expect(owner.prepareExit('inspect-attempt-too-soon')).resolves.toEqual({
         ok: false,
         code: 'EXIT_ATTEMPT_BUSY',
       })
-
+      expect(owner.abortExit('inspect-attempt-A')).toEqual({ ok: true })
+      await flushPromises()
+      await clickButton(dialogFixture.wrapper, 'database-snapshot-view-details')
+      await flushPromises()
+      const dialog = modalDialog()
+      if (!dialog) throw new Error('Expected explicit details action to open the inspection dialog')
+      expect(dialogFixture.appRoot.hasAttribute('inert')).toBe(true)
       requiredButton(
         dialog.querySelector('[data-testid="database-snapshot-dialog-close"]'),
-        'late inspection dialog footer close',
+        'inspection dialog footer close',
       ).click()
       await flushPromises()
       expect(modalDialog()).toBeNull()
       expect(dialogFixture.appRoot.hasAttribute('inert')).toBe(false)
-      expect(document.activeElement).toBe(trigger)
-      expect(owner.abortExit('inspect-attempt-A')).toEqual({ ok: true })
+      expect(document.activeElement).toBe(button(dialogFixture.wrapper, 'database-snapshot-view-details'))
       await expect(owner.prepareExit('inspect-attempt-B')).resolves.toEqual({ ok: true })
       await expect(owner.commitExit('inspect-attempt-B')).resolves.toEqual({ ok: true })
       expect(inspectCommand).toHaveBeenCalledTimes(1)
@@ -677,6 +682,8 @@ describe('DatabaseSnapshotSettings public exit owner contract', () => {
       triggerB.focus()
       await clickButton(fixtureB.wrapper, 'database-snapshot-inspect')
       await flushPromises()
+      await clickButton(fixtureB.wrapper, 'database-snapshot-view-details')
+      await flushPromises()
       const dialogB = modalDialog()
       if (!dialogB) throw new Error('Expected independent owner B inspection dialog')
       expect(dialogB.textContent).toContain('架构版本 91')
@@ -688,7 +695,7 @@ describe('DatabaseSnapshotSettings public exit owner contract', () => {
       await flushPromises()
       expect(modalDialog()).toBeNull()
       expect(fixtureB.appRoot.hasAttribute('inert')).toBe(false)
-      expect(document.activeElement).toBe(triggerB)
+      expect(document.activeElement).toBe(button(fixtureB.wrapper, 'database-snapshot-view-details'))
       expect(fixtureB.wrapper.get('[data-testid="database-snapshot-summary"]').attributes('data-created-at'))
         .toBe(manifestB.createdAt)
       await expect(ownerB.prepareExit('owner-B-complete')).resolves.toEqual({ ok: true })

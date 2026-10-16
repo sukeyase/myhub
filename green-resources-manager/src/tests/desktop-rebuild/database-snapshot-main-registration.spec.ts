@@ -20,6 +20,7 @@ const CHANNELS = [
   'database-snapshot-create',
   'database-snapshot-inspect',
   'database-snapshot-open-last',
+  'database-snapshot-restore',
 ] as const
 type SnapshotChannel = typeof CHANNELS[number]
 type SenderRole = 'main' | 'folder' | 'pet'
@@ -36,6 +37,7 @@ type SnapshotApi = {
   databaseSnapshotCreate: () => Promise<unknown>
   databaseSnapshotInspect: () => Promise<unknown>
   databaseSnapshotOpenLast: () => Promise<unknown>
+  databaseSnapshotRestore: (candidateId?: string) => Promise<unknown>
 }
 type FakeWebContents = { id: number; isDestroyed: () => boolean }
 type FakeWindow = {
@@ -355,7 +357,7 @@ function extractActualSnapshotRegistration(mainSource: string): string {
 
   const dependencyObject = dependencyArgument
   const dependencyNames = dependencyObject.properties.map(propertyName)
-  if (dependencyNames.join(',') !== 'dbFactory,getMainWindow,dialog,shell') {
+  if (dependencyNames.join(',') !== 'dbFactory,getMainWindow,dialog,shell,restoreRequests') {
     throw new Error('The actual Main snapshot registration dependencies changed')
   }
   const dbFactory = propertyValue(dependencyObject, 'dbFactory')
@@ -542,6 +544,7 @@ function prepareMainHarness() {
     return observedDatabaseConstructor
   }
   const resolvePathSpy = vi.spyOn(sqlite, 'getExistingDatabasePathForSnapshot')
+  const syntheticRestoreRequests = require('../../../electron/services/database-restore-ui-request').createSyntheticRestoreRequests({ getContext: () => null, requestExit: () => ({ ok: false }), relaunch: () => undefined })
   const installRegistration = (statement = registrationStatement) => {
     const context = {
       databaseSnapshotControl: null as unknown,
@@ -553,6 +556,7 @@ function prepareMainHarness() {
       mainWindowModule,
       dialog,
       shell,
+      syntheticRestoreRequests,
     }
     const result = runInNewContext(statement, context)
     return { control: context.databaseSnapshotControl, result }
@@ -815,6 +819,7 @@ describe('database snapshot Main registration', () => {
       manifest: second.manifest,
       verification: 'database-only',
       restoreReady: false,
+      restoreOffer: { state: 'unavailable', code: 'RESTORE_NOT_READY' },
     })
     expect(first.manifest.schemaVersion).toBe(getLatestVersion())
     expect(second.manifest.schemaVersion).toBe(getLatestVersion())
@@ -983,11 +988,12 @@ describe('database snapshot Main registration', () => {
         'database-snapshot-create': preload.api.databaseSnapshotCreate,
         'database-snapshot-inspect': preload.api.databaseSnapshotInspect,
         'database-snapshot-open-last': preload.api.databaseSnapshotOpenLast,
+        'database-snapshot-restore': preload.api.databaseSnapshotRestore,
       }
       for (const channel of CHANNELS) {
         await expect(apiByChannel[channel]()).resolves.toEqual({ ok: false, code: 'UNAUTHORIZED' })
       }
-      expect(preload.invokeCalls).toEqual(CHANNELS.map((channel) => [channel]))
+      expect(preload.invokeCalls).toEqual(CHANNELS.map((channel) => channel === 'database-snapshot-restore' ? [channel, undefined] : [channel]))
     }
 
     expect(harness.dialog.showOpenDialog).not.toHaveBeenCalled()

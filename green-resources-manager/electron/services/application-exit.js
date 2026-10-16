@@ -5,10 +5,12 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
   let permitted = false
   let permittedWindow = null
   let retryKind = 'quit'
+  let restoreIntent = null
+  let restoreRecoveryBlocked = false
 
   function send(attempt, phase, code) {
     if (!attempt.contents || attempt.contents.isDestroyed()) return false
-    attempt.contents.send('app-exit-request', { attemptId: attempt.id, phase, ...(code ? { code } : {}) })
+    attempt.contents.send('app-exit-request', { attemptId: attempt.id, phase, ...(code ? { code } : {}), ...(attempt.kind === 'restore' ? { purpose: 'restore' } : {}) })
     return true
   }
 
@@ -24,6 +26,7 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
   function fail(attempt, code) {
     if (pending !== attempt) return
     release(attempt)
+    if (code === 'EXIT_CANCELLED' || code === 'EXIT_RENDERER_UNAVAILABLE') restoreIntent = null
     try { send(attempt, 'abort', code) } catch (_) {}
     if (code !== 'EXIT_CANCELLED') notifyFailure(code)
   }
@@ -51,13 +54,29 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
       const result = await stopServices()
       if (pending !== attempt) return
       if (!result || result.ok !== true) return fail(attempt, 'EXIT_SERVICE_FAILED')
+      let disarm = null
+      if (attempt.kind === 'restore') {
+        try {
+          if (!restoreIntent || restoreIntent !== attempt.restoreIntent) return fail(attempt, 'EXIT_RESTORE_EXPIRED')
+          disarm = restoreIntent.commit()
+        } catch (error) {
+          restoreRecoveryBlocked = error?.message === 'RESTORE_DISARM_FAILED'
+          return fail(attempt, restoreRecoveryBlocked ? 'EXIT_RESTORE_RECOVERY_REQUIRED' : 'EXIT_RESTORE_FAILED')
+        }
+      }
       // Keep permission through every reentrant before-quit/close event of this exit.
       permitted = true
       release(attempt)
       try { quit() } catch (_) {
         permitted = false
-        try { send(attempt, 'abort', 'EXIT_RESUME_FAILED') } catch (_) {}
-        notifyFailure('EXIT_RESUME_FAILED')
+        if (disarm) {
+          // Electron cannot unschedule app.relaunch(); retry could queue a second launch.
+          restoreRecoveryBlocked = true
+          try { disarm() } catch (_) { restoreIntent = null }
+        }
+        const code = restoreRecoveryBlocked ? 'EXIT_RESTORE_RECOVERY_REQUIRED' : 'EXIT_RESUME_FAILED'
+        try { send(attempt, 'abort', code) } catch (_) {}
+        notifyFailure(code)
       }
     } catch (_) {
       fail(attempt, 'EXIT_SERVICE_FAILED')
@@ -65,14 +84,15 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
   }
 
   function request(kind) {
-    if (pending) return
+    if (pending || restoreRecoveryBlocked) return false
     retryKind = kind
     const window = getWindow()
     const contents = window && !window.isDestroyed() ? window.webContents : null
-    const attempt = { id: `exit-${++sequence}`, kind, window, contents, phase: 'prepare', timer: null, onGone: null }
+    const attempt = { id: `exit-${++sequence}`, kind, window, contents, restoreIntent: kind === 'restore' ? restoreIntent : null, phase: 'prepare', timer: null, onGone: null }
     pending = attempt
     if (!contents) {
       if (kind === 'window') { release(attempt); return }
+      if (kind === 'restore') { fail(attempt, 'EXIT_RENDERER_UNAVAILABLE'); return }
       // No live main window means there is no renderer state left to prepare.
       void finish(attempt)
       return
@@ -105,8 +125,29 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
   }
 
   function retry() {
-    if (retryKind === 'window') request('window')
+    if (permitted) return { ok: false, code: 'EXIT_FINISHING' }
+    if (restoreRecoveryBlocked) return { ok: false, code: 'EXIT_RESTORE_RECOVERY_REQUIRED' }
+    if (retryKind === 'restore' && restoreIntent) request('restore')
+    else if (retryKind === 'window') request('window')
     else quit()
+  }
+
+  function requestRestore(intent) {
+    if (pending || permitted || restoreIntent || restoreRecoveryBlocked) return { ok: false, code: 'EXIT_ATTEMPT_BUSY' }
+    if (!intent || typeof intent.commit !== 'function') return { ok: false, code: 'INVALID_ARGUMENT' }
+    restoreIntent = intent
+    request('restore')
+    return pending ? { ok: true } : { ok: false, code: 'EXIT_RENDERER_UNAVAILABLE' }
+  }
+
+  function cancel() {
+    if (permitted) return { ok: false, code: 'EXIT_FINISHING' }
+    if (restoreRecoveryBlocked) return { ok: false, code: 'EXIT_RESTORE_RECOVERY_REQUIRED' }
+    if (pending && pending.phase !== 'prepare') return { ok: false, code: 'EXIT_FINISHING' }
+    if (pending) fail(pending, 'EXIT_CANCELLED')
+    restoreIntent = null
+    retryKind = 'quit'
+    return { ok: true }
   }
 
   function respond(event, response) {
@@ -121,7 +162,7 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
     return { ok: true }
   }
 
-  return { beforeQuit, beforeWindowClose, isWindowClosePermitted, retry, respond }
+  return { beforeQuit, beforeWindowClose, isWindowClosePermitted, retry, respond, requestRestore, cancel }
 }
 
 module.exports = { createApplicationExitCoordinator }

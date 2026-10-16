@@ -16,12 +16,17 @@ export type DatabaseSnapshotCreateResult =
   | { ok: true; manifest: DatabaseSnapshotManifest }
   | DatabaseSnapshotFailureResult
 
+export type DatabaseSnapshotRestoreOffer =
+  | { state: 'unavailable'; code: string }
+  | { state: 'ready'; candidateId: string; displayName: string }
+
 export type DatabaseSnapshotInspectResult =
   | {
       ok: true
       manifest: DatabaseSnapshotManifest
       verification: 'database-only'
       restoreReady: false
+      restoreOffer?: DatabaseSnapshotRestoreOffer
     }
   | DatabaseSnapshotFailureResult
 
@@ -29,8 +34,13 @@ export type DatabaseSnapshotOpenLastResult =
   | { ok: true }
   | DatabaseSnapshotFailureResult
 
+export type DatabaseSnapshotRestoreResult =
+  | { ok: true; status: 'exit-pending' }
+  | DatabaseSnapshotFailureResult
+
 export interface DatabaseSnapshotCommands {
   create?: () => Promise<DatabaseSnapshotCreateResult>
   inspect?: () => Promise<DatabaseSnapshotInspectResult>
   openLast?: () => Promise<DatabaseSnapshotOpenLastResult>
+  restore?: (candidateId: string) => Promise<DatabaseSnapshotRestoreResult>
 }

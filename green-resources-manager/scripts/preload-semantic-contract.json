@@ -11,6 +11,7 @@
       ["minimizeWindow", "minimize-window", 0],
       ["maximizeWindow", "maximize-window", 0],
       ["closeWindow", "close-window", 0],
+      ["cancelAppExit", "app-exit-cancel", 0],
       ["respondAppExit", "app-exit-response", 1],
       ["requestAppExit", "app-exit-retry", 0],
       ["reloadWindow", "reload-window", 0],
@@ -238,6 +239,7 @@
       ["getNovelReadingState", "getNovelReadingState", 1],
       ["databaseSnapshotCreate", "database-snapshot-create", 0],
       ["databaseSnapshotInspect", "database-snapshot-inspect", 0],
+      ["databaseSnapshotRestore", "database-snapshot-restore", 1],
       ["databaseSnapshotOpenLast", "database-snapshot-open-last", 0]
     ],
     "events": [

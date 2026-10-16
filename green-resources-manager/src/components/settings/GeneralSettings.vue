@@ -267,6 +267,7 @@ import type {
   DatabaseSnapshotCreateResult,
   DatabaseSnapshotInspectResult,
   DatabaseSnapshotOpenLastResult,
+  DatabaseSnapshotRestoreResult,
 } from '../../types/databaseSnapshot'
 import FunShortcutInput from '../../fun-ui/data-input/ShortcutInput/FunShortcutInput.vue'
 
@@ -828,6 +829,15 @@ export default {
     },
     databaseSnapshotCommands(): DatabaseSnapshotCommands {
       return {
+        restore: typeof window.electronAPI?.databaseSnapshotRestore === 'function'
+          ? (candidateId: string): Promise<DatabaseSnapshotRestoreResult> => {
+            const api = window.electronAPI
+            if (!api || typeof api.databaseSnapshotRestore !== 'function') {
+              return Promise.resolve({ ok: false as const, code: 'API_UNAVAILABLE' })
+            }
+            return api.databaseSnapshotRestore(candidateId)
+          }
+          : undefined,
         create: (): Promise<DatabaseSnapshotCreateResult> => {
           const api = window.electronAPI
           if (!api || typeof api.databaseSnapshotCreate !== 'function') {

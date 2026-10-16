@@ -59,6 +59,7 @@ import type {
   DatabaseSnapshotCreateResult,
   DatabaseSnapshotInspectResult,
   DatabaseSnapshotOpenLastResult,
+  DatabaseSnapshotRestoreResult,
 } from './types/databaseSnapshot'
 import type {
   FolderRouteFailureCode,
@@ -173,8 +174,9 @@ declare global {
       minimizeWindow: () => Promise<any>
       maximizeWindow: () => Promise<any>
       closeWindow: () => Promise<any>
-      onAppExitRequest: (callback: (request: { attemptId: string; phase: 'prepare' | 'abort'; code?: string }) => void) => () => void
+      onAppExitRequest: (callback: (request: { attemptId: string; phase: 'prepare' | 'abort'; code?: string; purpose?: 'restore' }) => void) => () => void
       respondAppExit: (response: { attemptId: string; phase: 'prepare'; ok: boolean; code?: string }) => Promise<{ ok: boolean; code?: string }>
+      cancelAppExit?: () => Promise<{ ok: boolean; code?: string }>
       requestAppExit: () => Promise<{ ok: boolean; code?: string }>
 
       // 窗口内容控制
@@ -380,6 +382,7 @@ declare global {
       databaseSnapshotCreate?: () => Promise<DatabaseSnapshotCreateResult>
       databaseSnapshotInspect?: () => Promise<DatabaseSnapshotInspectResult>
       databaseSnapshotOpenLast?: () => Promise<DatabaseSnapshotOpenLastResult>
+      databaseSnapshotRestore?: (candidateId: string) => Promise<DatabaseSnapshotRestoreResult>
 
 	      // 资源文件夹操作（�?阶段�?
 	      folderCreate: (input: { pageId: string; resourceType: string; sourceOpId: string; folder: { name: string; description?: string; tags?: string[]; metadata?: Record<string, unknown>; physicalFolderPath?: string; storageBinding?: import('./types/storageBinding').StorageBinding | null; defaultOpenMode?: 'expand' | 'window'; parentFolderId?: string | null } }) => Promise<{ ok: boolean; data?: any; code?: string; message?: string }>

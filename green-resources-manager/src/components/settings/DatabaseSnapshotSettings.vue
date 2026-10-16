@@ -91,9 +91,20 @@
               </dd>
             </div>
           </dl>
-          <div class="database-snapshot-settings__summary-status">
-            <AppIcon name="check-circle" decorative size="16" />
-            <span>{{ t('settings.databaseSnapshot.validationPassed') }}</span>
+          <div class="database-snapshot-settings__summary-actions">
+            <div class="database-snapshot-settings__summary-status">
+              <AppIcon name="check-circle" decorative size="16" />
+              <span>{{ t('settings.databaseSnapshot.validationPassed') }}</span>
+            </div>
+            <button
+              type="button"
+              class="database-snapshot-settings__button database-snapshot-settings__button--secondary"
+              data-testid="database-snapshot-view-details"
+              :disabled="isPending || isExitActionsBlocked"
+              @click="openValidationDialog"
+            >
+              {{ t('settings.databaseSnapshot.detailsRestoreButton') }}
+            </button>
           </div>
         </div>
       </article>
@@ -107,7 +118,7 @@
       aria-live="polite"
       aria-atomic="true"
     >
-      {{ isPending ? t('settings.databaseSnapshot.pending') : statusMessage }}
+      {{ restoreSubmitting ? t('settings.databaseSnapshot.restorePending') : isPending ? t('settings.databaseSnapshot.pending') : statusMessage }}
     </p>
 
     <Teleport to="body">
@@ -123,20 +134,21 @@
           data-testid="database-snapshot-dialog"
           role="dialog"
           aria-modal="true"
+          :data-state="dialogState"
           tabindex="-1"
           aria-labelledby="database-snapshot-dialog-title"
-          aria-describedby="database-snapshot-dialog-note"
+          :aria-describedby="dialogState === 'confirmation' ? 'database-snapshot-dialog-note database-snapshot-restore-warning' : 'database-snapshot-dialog-note'"
         >
           <header class="database-snapshot-settings__dialog-header">
             <h3 id="database-snapshot-dialog-title" class="database-snapshot-settings__dialog-title">
-              {{ t('settings.databaseSnapshot.dialogTitle') }}
+              {{ t(dialogState === 'confirmation' ? 'settings.databaseSnapshot.restoreTitle' : 'settings.databaseSnapshot.dialogTitle') }}
             </h3>
             <button
               ref="dialogHeaderClose"
               type="button"
               class="database-snapshot-settings__icon-button"
               data-testid="database-snapshot-dialog-header-close"
-              :aria-label="t('settings.databaseSnapshot.closeDialog')"
+              :aria-label="t(dialogState === 'confirmation' ? 'settings.databaseSnapshot.cancelRestoreButton' : 'settings.databaseSnapshot.closeDialog')"
               @click="closeValidationDialog"
             >
               <AppIcon name="close" decorative size="18" />
@@ -149,12 +161,17 @@
           </div>
 
           <dl class="database-snapshot-settings__dialog-details">
+            <div v-if="dialogRestoreOffer?.state === 'ready'" class="database-snapshot-settings__dialog-item">
+              <dt>{{ t('settings.databaseSnapshot.backupNameLabel') }}</dt>
+              <dd data-testid="database-snapshot-restore-name">{{ dialogRestoreOffer.displayName }}</dd>
+            </div>
             <div class="database-snapshot-settings__dialog-item">
               <dt>{{ t('settings.databaseSnapshot.createdAtLabel') }}</dt>
               <dd>
                 <time :datetime="dialogManifest.createdAt">
                   {{ formatCreatedAt(dialogManifest.createdAt) }}
                 </time>
+                <span class="database-snapshot-settings__exact-time" data-testid="database-snapshot-exact-time">{{ dialogManifest.createdAt }}</span>
               </dd>
             </div>
             <div class="database-snapshot-settings__dialog-item">
@@ -172,19 +189,60 @@
           <p id="database-snapshot-dialog-note" class="database-snapshot-settings__dialog-note">
             {{ t('settings.databaseSnapshot.mediaExclusion') }}
           </p>
-          <p class="database-snapshot-settings__dialog-note">
+          <p v-if="dialogState === 'validation'" class="database-snapshot-settings__dialog-note">
             {{ t('settings.databaseSnapshot.inspectionOnly') }}
+          </p>
+          <p
+            v-else
+            id="database-snapshot-restore-warning"
+            class="database-snapshot-settings__dialog-warning"
+            data-testid="database-snapshot-restore-warning"
+          >
+            {{ t('settings.databaseSnapshot.restoreWarning') }}
+          </p>
+          <p
+            v-if="restoreUnavailableReason"
+            id="database-snapshot-restore-unavailable"
+            class="database-snapshot-settings__dialog-note"
+            data-testid="database-snapshot-restore-unavailable"
+          >
+            {{ restoreUnavailableReason }}
+          </p>
+          <p v-if="restoreError" class="database-snapshot-settings__dialog-error" role="alert">
+            {{ restoreError }}
           </p>
 
           <footer class="database-snapshot-settings__dialog-footer">
             <button
+              v-if="dialogState === 'validation'"
+              type="button"
+              class="database-snapshot-settings__button database-snapshot-settings__button--primary"
+              data-testid="database-snapshot-restore-offer"
+              :disabled="!canRestore || exitLeaseState !== 'none'"
+              :aria-describedby="restoreUnavailableReason ? 'database-snapshot-restore-unavailable' : undefined"
+              @click="openRestoreConfirmation"
+            >
+              {{ t('settings.databaseSnapshot.restoreButton') }}
+            </button>
+            <button
+              ref="dialogCancel"
               type="button"
               class="database-snapshot-settings__button database-snapshot-settings__button--secondary"
               data-testid="database-snapshot-dialog-close"
-              :aria-label="t('settings.databaseSnapshot.closeButton')"
+              :aria-label="t(dialogState === 'confirmation' ? 'settings.databaseSnapshot.cancelRestoreButton' : 'settings.databaseSnapshot.closeButton')"
               @click="closeValidationDialog"
             >
-              {{ t('settings.databaseSnapshot.closeButton') }}
+              {{ t(dialogState === 'confirmation' ? 'settings.databaseSnapshot.cancelRestoreButton' : 'settings.databaseSnapshot.closeButton') }}
+            </button>
+            <button
+              v-if="dialogState === 'confirmation'"
+              type="button"
+              class="database-snapshot-settings__button database-snapshot-settings__button--primary"
+              data-testid="database-snapshot-restore-confirm"
+              :disabled="!canRestore || restoreSubmitting || exitLeaseState !== 'none'"
+              @click="submitRestore"
+            >
+              {{ t(restoreError ? 'settings.databaseSnapshot.retryRestoreButton' : 'settings.databaseSnapshot.confirmRestoreButton') }}
             </button>
           </footer>
         </section>
@@ -204,6 +262,7 @@ import type {
   DatabaseSnapshotInspectResult,
   DatabaseSnapshotManifest,
   DatabaseSnapshotOpenLastResult,
+  DatabaseSnapshotRestoreOffer,
 } from '../../types/databaseSnapshot'
 
 interface Props {
@@ -234,10 +293,21 @@ const hasCreatedSnapshot = ref(false)
 const lastValidatedManifest = ref<DatabaseSnapshotManifest | null>(null)
 const dialogManifest = ref<DatabaseSnapshotManifest | null>(null)
 const dialogOpen = ref(false)
+const dialogState = ref<'validation' | 'confirmation'>('validation')
+const dialogRestoreOffer = ref<DatabaseSnapshotRestoreOffer | null>(null)
+const restoreSubmitting = ref(false)
+const restoreError = ref('')
 const statusMessage = ref('')
 const dialogElement = ref<HTMLElement | null>(null)
 const dialogHeaderClose = ref<HTMLButtonElement | null>(null)
-const isPending = computed(() => pendingOperation.value !== null)
+const dialogCancel = ref<HTMLButtonElement | null>(null)
+const isPending = computed(() => pendingOperation.value !== null || restoreSubmitting.value)
+const canRestore = computed(() => dialogRestoreOffer.value?.state === 'ready' && typeof props.commands.restore === 'function')
+const restoreUnavailableReason = computed(() => {
+  if (dialogRestoreOffer.value?.state !== 'ready') return t('settings.databaseSnapshot.restoreUnavailable')
+  if (typeof props.commands.restore !== 'function') return t('settings.databaseSnapshot.restoreApiUnavailable')
+  return ''
+})
 const exitLeaseState = ref<SnapshotExitLeaseState>('none')
 const isExitActionsBlocked = computed(() => (
   exitLeaseState.value !== 'none' && exitLeaseState.value !== 'dialog-open-failed'
@@ -246,6 +316,9 @@ const isExitActionsBlocked = computed(() => (
 let alive = true
 let exitOwnerEnded = false
 let operationSequence = 0
+let restoreSequence = 0
+let dialogRevision = 0
+let exitPreparationSequence = 0
 let dialogReturnFocus: HTMLButtonElement | null = null
 let dialogFocusCleanup: (() => void) | null = null
 let currentExitAttempt: SnapshotExitAttempt | null = null
@@ -299,6 +372,19 @@ function isInspectSuccess(value: unknown): value is Extract<DatabaseSnapshotInsp
 
 function isOpenLastSuccess(value: unknown): value is Extract<DatabaseSnapshotOpenLastResult, { ok: true }> {
   return isRecord(value) && value.ok === true
+}
+
+function readRestoreOffer(value: unknown): DatabaseSnapshotRestoreOffer | null {
+  if (!isRecord(value)) return null
+  if (value.state === 'unavailable' && typeof value.code === 'string' && value.code.length > 0) {
+    return { state: 'unavailable', code: value.code }
+  }
+  if (value.state !== 'ready' || Object.keys(value).length !== 3
+    || typeof value.candidateId !== 'string' || !value.candidateId.trim()
+    || value.candidateId !== value.candidateId.trim() || value.candidateId.length > 128
+    || typeof value.displayName !== 'string' || !value.displayName.trim()
+    || value.displayName.length > 255 || /[\/\\\u0000-\u001f\u007f]/.test(value.displayName)) return null
+  return { state: 'ready', candidateId: value.candidateId, displayName: value.displayName }
 }
 
 function readFailureCode(value: unknown): string | null {
@@ -387,6 +473,7 @@ function prepareExit(attemptId: string): Promise<SnapshotExitResult> {
     promise,
   }
   currentExitAttempt = attempt
+  exitPreparationSequence += 1
   exitLeaseState.value = 'preparing'
   void completeExitPreparation(attempt, operationCompletions).then(
     resolvePreparation,
@@ -426,6 +513,13 @@ function abortExit(attemptId: string): SnapshotExitResult {
   retiredExitAttemptIds.add(attemptId)
   currentExitAttempt = null
   exitLeaseState.value = 'none'
+  if (restoreSubmitting.value) {
+    // The global exit owner handles every failure/cancel after handoff. A late
+    // restore command response must not resurrect this confirmation dialog.
+    restoreSequence += 1
+    restoreSubmitting.value = false
+    dialogReturnFocus = null
+  }
   return { ok: true }
 }
 
@@ -473,7 +567,7 @@ function setupDialogFocus(): void {
   const restoreBackground = isolateTeleportedBackground(modal)
   const restoreFocusTrap = activateFocusTrap({
     container: modal,
-    initialFocus: () => dialogHeaderClose.value || modal,
+    initialFocus: () => (dialogState.value === 'confirmation' ? dialogCancel.value : dialogHeaderClose.value) || modal,
   })
   const onEscape = (event: KeyboardEvent) => {
     if (!dialogOpen.value || event.key !== 'Escape') return
@@ -496,20 +590,78 @@ function closeValidationDialog(): void {
 
   teardownDialogFocus()
   dialogOpen.value = false
+  const revision = ++dialogRevision
   const restoreTarget = dialogReturnFocus
   dialogReturnFocus = null
   void nextTick(() => {
-    if (restoreTarget?.isConnected && !restoreTarget.disabled) {
+    if (alive && revision === dialogRevision && !isExitActionsBlocked.value
+      && !document.querySelector('[role="alertdialog"][aria-modal="true"]')
+      && restoreTarget?.isConnected && !restoreTarget.disabled) {
       restoreTarget.focus()
     }
   })
 }
 
+async function openValidationDialog(event: MouseEvent): Promise<void> {
+  if (!alive || isPending.value || dialogOpen.value || currentExitAttempt || exitOwnerEnded || !lastValidatedManifest.value) return
+  dialogReturnFocus = eventElement(event)
+  dialogManifest.value = lastValidatedManifest.value
+  dialogState.value = 'validation'
+  restoreError.value = ''
+  dialogOpen.value = true
+  const revision = ++dialogRevision
+  await nextTick()
+  if (alive && dialogOpen.value && revision === dialogRevision) setupDialogFocus()
+}
+
+async function openRestoreConfirmation(): Promise<void> {
+  if (!alive || !dialogOpen.value || !canRestore.value || currentExitAttempt || exitOwnerEnded || restoreSubmitting.value) return
+  const revision = ++dialogRevision
+  dialogState.value = 'confirmation'
+  restoreError.value = ''
+  await nextTick()
+  if (alive && dialogOpen.value && revision === dialogRevision) setupDialogFocus()
+}
+
+async function submitRestore(): Promise<void> {
+  const offer = dialogRestoreOffer.value
+  const command = props.commands.restore
+  if (!alive || !dialogOpen.value || dialogState.value !== 'confirmation'
+    || restoreSubmitting.value || currentExitAttempt || exitOwnerEnded
+    || offer?.state !== 'ready' || typeof command !== 'function') return
+
+  restoreSubmitting.value = true
+  restoreError.value = ''
+  const requestId = ++restoreSequence
+  const exitSequence = exitPreparationSequence
+  // Do not join activeOperations: main asks prepareExit before the restore
+  // request can settle. Close and release focus before main opens its guard.
+  teardownDialogFocus()
+  dialogOpen.value = false
+  dialogRevision += 1
+  await nextTick()
+  if (!alive || requestId !== restoreSequence || exitOwnerEnded
+    || currentExitAttempt || exitPreparationSequence !== exitSequence) return
+
+  let result: unknown
+  try { result = await command(offer.candidateId) } catch { result = null }
+  if (!alive || requestId !== restoreSequence || exitOwnerEnded) return
+  if (isRecord(result) && result.ok === true && result.status === 'exit-pending') return
+  if (currentExitAttempt || exitPreparationSequence !== exitSequence) return
+
+  restoreSubmitting.value = false
+  if (document.querySelector('[role="alertdialog"][aria-modal="true"]')) return
+  restoreError.value = t('settings.databaseSnapshot.restoreFailed')
+  dialogOpen.value = true
+  const revision = ++dialogRevision
+  await nextTick()
+  if (alive && dialogOpen.value && revision === dialogRevision && !currentExitAttempt) setupDialogFocus()
+}
+
 function runOperation(
   operation: SnapshotOperation,
-  trigger: HTMLButtonElement | null,
 ): Promise<SnapshotOperationOutcome> {
-  if (pendingOperation.value !== null || dialogOpen.value || currentExitAttempt !== null || exitOwnerEnded) {
+  if (isPending.value || dialogOpen.value || currentExitAttempt !== null || exitOwnerEnded) {
     return Promise.resolve('ignored')
   }
 
@@ -522,7 +674,9 @@ function runOperation(
   const requestId = ++operationSequence
   pendingOperation.value = operation
   statusMessage.value = ''
-  if (operation === 'inspect') dialogReturnFocus = trigger
+  // Starting a new picker retires the main-owned candidate even if it is later
+  // canceled. Keep the historical verification summary, never its restore offer.
+  if (operation === 'inspect') dialogRestoreOffer.value = null
 
   let resolveOperation!: (outcome: SnapshotOperationOutcome) => void
   const completion = new Promise<SnapshotOperationOutcome>((resolve) => {
@@ -575,11 +729,10 @@ async function executeOperation(
       }
       lastValidatedManifest.value = result.manifest
       dialogManifest.value = result.manifest
+      dialogRestoreOffer.value = readRestoreOffer(result.restoreOffer)
+      dialogState.value = 'validation'
+      restoreError.value = ''
       statusMessage.value = t('settings.databaseSnapshot.inspectSuccess')
-      dialogOpen.value = true
-      await nextTick()
-      if (!alive || requestId !== operationSequence) return 'owner-ended'
-      if (dialogOpen.value) setupDialogFocus()
       return 'completed'
     }
 
@@ -607,16 +760,16 @@ function eventElement(event: MouseEvent): HTMLButtonElement | null {
   return event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null
 }
 
-function onCreateClick(event: MouseEvent): void {
-  void runOperation('create', eventElement(event))
+function onCreateClick(): void {
+  void runOperation('create')
 }
 
-function onInspectClick(event: MouseEvent): void {
-  void runOperation('inspect', eventElement(event))
+function onInspectClick(): void {
+  void runOperation('inspect')
 }
 
-function onOpenLastClick(event: MouseEvent): void {
-  void runOperation('openLast', eventElement(event))
+function onOpenLastClick(): void {
+  void runOperation('openLast')
 }
 
 defineExpose({
@@ -630,6 +783,8 @@ onBeforeUnmount(() => {
   exitLeaseState.value = 'ended'
   alive = false
   operationSequence += 1
+  restoreSequence += 1
+  dialogRevision += 1
   teardownDialogFocus()
   dialogOpen.value = false
   dialogReturnFocus = null
@@ -830,6 +985,13 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
+.database-snapshot-settings__summary-actions {
+  display: grid;
+  justify-items: end;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
 .database-snapshot-settings__status {
   margin: 0.75rem 0 0;
   color: var(--text-secondary);
@@ -949,8 +1111,34 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
+.database-snapshot-settings__exact-time {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.database-snapshot-settings__dialog-warning,
+.database-snapshot-settings__dialog-error {
+  margin: 0.875rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--status-warning, var(--color-primary)) 50%, var(--border-color));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--status-warning, var(--color-primary)) 8%, var(--bg-card));
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.database-snapshot-settings__dialog-error {
+  border-color: var(--status-error, var(--color-primary));
+}
+
 .database-snapshot-settings__dialog-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 1.25rem;
@@ -976,6 +1164,10 @@ onBeforeUnmount(() => {
 
   .database-snapshot-settings__summary-status {
     justify-content: flex-start;
+  }
+
+  .database-snapshot-settings__summary-actions {
+    justify-items: start;
   }
 
   .database-snapshot-settings__dialog {

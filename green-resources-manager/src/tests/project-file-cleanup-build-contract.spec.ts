@@ -218,33 +218,28 @@ describe('project file cleanup build contract', () => {
       call.arguments[0].name.text === 'argv',
     )).toBe(true)
 
-    const normalBranch = bootstrapAst.statements.find(ts.isIfStatement)
-    if (!normalBranch || !ts.isIfStatement(normalBranch.elseStatement)) {
-      throw new Error('Electron bootstrap must route normal and restore-request launches separately')
+    const invalidBranch = bootstrapAst.statements.find(ts.isIfStatement)
+    if (!invalidBranch || !invalidBranch.elseStatement || !ts.isIfStatement(invalidBranch.elseStatement)) {
+      throw new Error('Electron bootstrap must reject invalid requests before profile admission')
     }
-    const restoreBranch = normalBranch.elseStatement
-    const invalidBranch = restoreBranch.elseStatement
-    if (!invalidBranch) throw new Error('Electron bootstrap must reject invalid launch requests')
+    const ownedBranch = invalidBranch.elseStatement
+    if (!ownedBranch.elseStatement || !ts.isIfStatement(ownedBranch.elseStatement)) {
+      throw new Error('Electron bootstrap must separate owned admission from ordinary startup')
+    }
+    const normalBranch = ownedBranch.elseStatement
+    const unsupportedBranch = normalBranch.elseStatement
+    if (!unsupportedBranch) throw new Error('Electron bootstrap must reject unadmitted restore requests')
 
-    const comparesRequestField = (expression: ts.Expression, field: string, expected: string | boolean): boolean => {
+    const comparesRequestField = (expression: ts.Expression, field: string, expected: string | boolean, operator: ts.SyntaxKind): boolean => {
       if (
-        !ts.isBinaryExpression(expression) ||
-        expression.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken ||
+        !ts.isBinaryExpression(expression) || expression.operatorToken.kind !== operator ||
         !ts.isPropertyAccessExpression(expression.left) ||
         !ts.isIdentifier(expression.left.expression) ||
-        expression.left.expression.text !== 'launchRequest' ||
-        expression.left.name.text !== field
+        expression.left.expression.text !== 'launchRequest' || expression.left.name.text !== field
       ) return false
-      if (typeof expected === 'boolean') {
-        return expression.right.kind === (expected ? ts.SyntaxKind.TrueKeyword : ts.SyntaxKind.FalseKeyword)
-      }
+      if (typeof expected === 'boolean') return expression.right.kind === (expected ? ts.SyntaxKind.TrueKeyword : ts.SyntaxKind.FalseKeyword)
       return ts.isStringLiteral(expression.right) && expression.right.text === expected
     }
-    const hasRequestGuard = (expression: ts.Expression, mode: string): boolean =>
-      ts.isBinaryExpression(expression) &&
-      expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
-      comparesRequestField(expression.left, 'ok', true) &&
-      comparesRequestField(expression.right, 'mode', mode)
     const hasCallIn = (node: ts.Node, predicate: (call: ts.CallExpression) => boolean): boolean => {
       let found = false
       const visit = (candidate: ts.Node): void => {
@@ -261,19 +256,62 @@ describe('project file cleanup build contract', () => {
     }
     const appExitWithCode = (code: number) => (call: ts.CallExpression): boolean => {
       const argument = call.arguments[0]
-      return ts.isPropertyAccessExpression(call.expression) &&
-        ts.isIdentifier(call.expression.expression) && call.expression.expression.text === 'app' &&
-        call.expression.name.text === 'exit' && argument !== undefined &&
-        ts.isNumericLiteral(argument) && argument.text === String(code)
+      if (!ts.isPropertyAccessExpression(call.expression) || call.expression.name.text !== 'exit' ||
+        !argument || !ts.isNumericLiteral(argument) || argument.text !== String(code)) return false
+      const receiver = call.expression.expression
+      if (ts.isIdentifier(receiver)) return receiver.text === 'app'
+      return ts.isPropertyAccessExpression(receiver) && receiver.name.text === 'app' &&
+        ts.isCallExpression(receiver.expression) && ts.isIdentifier(receiver.expression.expression) &&
+        receiver.expression.expression.text === 'require' && receiver.expression.arguments.length === 1 &&
+        ts.isStringLiteral(receiver.expression.arguments[0]) && receiver.expression.arguments[0].text === 'electron'
     }
+    const ownedCall = (call: ts.CallExpression, method: string): boolean =>
+      ts.isPropertyAccessExpression(call.expression) && ts.isIdentifier(call.expression.expression) &&
+      call.expression.expression.text === 'ownedStartup' && call.expression.name.text === method
 
-    expect(hasRequestGuard(normalBranch.expression, 'normal')).toBe(true)
+    expect(comparesRequestField(invalidBranch.expression, 'ok', true, ts.SyntaxKind.ExclamationEqualsEqualsToken)).toBe(true)
+    expect(hasCallIn(invalidBranch.thenStatement, appExitWithCode(64))).toBe(true)
+    expect(hasCallIn(invalidBranch.thenStatement, isMainRequire)).toBe(false)
+    expect(ts.isCallExpression(ownedBranch.expression) && ownedCall(ownedBranch.expression, 'isOwnedProfileSelected')).toBe(true)
+    expect(comparesRequestField(normalBranch.expression, 'mode', 'normal', ts.SyntaxKind.EqualsEqualsEqualsToken)).toBe(true)
     expect(hasCallIn(normalBranch.thenStatement, isMainRequire)).toBe(true)
-    expect(hasRequestGuard(restoreBranch.expression, 'restore-request')).toBe(true)
-    expect(hasCallIn(restoreBranch.thenStatement, appExitWithCode(78))).toBe(true)
-    expect(hasCallIn(restoreBranch.thenStatement, isMainRequire)).toBe(false)
-    expect(hasCallIn(invalidBranch, appExitWithCode(64))).toBe(true)
-    expect(hasCallIn(invalidBranch, isMainRequire)).toBe(false)
+    expect(hasCallIn(unsupportedBranch, appExitWithCode(78))).toBe(true)
+    expect(hasCallIn(unsupportedBranch, isMainRequire)).toBe(false)
+
+    if (!ts.isBlock(ownedBranch.thenStatement)) throw new Error('Owned startup must use a guarded block')
+    const ownedCalls: ts.CallExpression[] = []
+    const collectCalls = (node: ts.Node): void => {
+      if (ts.isCallExpression(node)) ownedCalls.push(node)
+      ts.forEachChild(node, collectCalls)
+    }
+    collectCalls(ownedBranch.thenStatement)
+    const admission = ownedCalls.find(call => ownedCall(call, 'startOwnedProfile'))
+    if (!admission) throw new Error('Owned startup must explicitly request admission')
+    expect(admission.arguments.map(argument => argument.getText(bootstrapAst))).toEqual(['app', 'launchRequest'])
+    const admissionThen = admission.parent.parent
+    if (!ts.isCallExpression(admissionThen) || !ts.isPropertyAccessExpression(admissionThen.expression) ||
+      admissionThen.expression.name.text !== 'then' || admissionThen.expression.expression !== admission) {
+      throw new Error('Owned main load must await the admission promise')
+    }
+    const admittedCallback = admissionThen.arguments[0]
+    if (!admittedCallback || !ts.isArrowFunction(admittedCallback) || !ts.isBlock(admittedCallback.body)) {
+      throw new Error('Admission must have an explicit guarded completion callback')
+    }
+    expect(admittedCallback.parameters.map(parameter => parameter.name.getText(bootstrapAst))).toEqual(['admitted'])
+    expect(admittedCallback.body.statements).toHaveLength(1)
+    const admittedGuard = admittedCallback.body.statements[0]
+    if (!ts.isIfStatement(admittedGuard)) throw new Error('Main requires a positive admitted guard')
+    expect(admittedGuard.expression.getText(bootstrapAst)).toBe('admitted')
+    expect(admittedGuard.elseStatement).toBeUndefined()
+    expect(hasCallIn(admittedGuard.thenStatement, isMainRequire)).toBe(true)
+
+    const gpuCall = ownedCalls.find(call => ts.isPropertyAccessExpression(call.expression) &&
+      call.expression.name.text === 'configureEarlyStartup')
+    if (!gpuCall) throw new Error('GPU setup must run before owned admission')
+    expect(gpuCall.expression.getText(bootstrapAst)).toBe("require('./services/electron-early-startup').configureEarlyStartup")
+    expect(gpuCall.arguments.map(argument => argument.getText(bootstrapAst))).toEqual(['app'])
+    expect(gpuCall.getStart(bootstrapAst)).toBeLessThan(admission.getStart(bootstrapAst))
+    expect(ts.isExpressionStatement(gpuCall.parent) && gpuCall.parent.parent === ownedBranch.thenStatement).toBe(true)
 
     const mainRequireCalls: ts.CallExpression[] = []
     const collectMainRequires = (node: ts.Node): void => {
@@ -281,7 +319,11 @@ describe('project file cleanup build contract', () => {
       ts.forEachChild(node, collectMainRequires)
     }
     collectMainRequires(bootstrapAst)
-    expect(mainRequireCalls).toHaveLength(1)
+    expect(mainRequireCalls).toHaveLength(2)
+    expect(mainRequireCalls.every(call =>
+      (call.getStart(bootstrapAst) >= admittedGuard.thenStatement.getStart(bootstrapAst) && call.end <= admittedGuard.thenStatement.end) ||
+      (call.getStart(bootstrapAst) >= normalBranch.thenStatement.getStart(bootstrapAst) && call.end <= normalBranch.thenStatement.end),
+    )).toBe(true)
 
     const electronPath = resolve(appRoot, 'electron/main.js')
     const electronSource = readAppFile('electron/main.js')

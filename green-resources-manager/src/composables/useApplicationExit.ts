@@ -1,10 +1,11 @@
 import { ref } from 'vue'
+import i18n from '../locales'
 
 export interface ApplicationExitOwner {
   prepareExit(id: string): unknown
   abortExit(id: string): unknown
 }
-export interface AppExitRequest { attemptId: string; phase: 'prepare' | 'abort'; code?: string }
+export interface AppExitRequest { attemptId: string; phase: 'prepare' | 'abort'; code?: string; purpose?: 'restore' }
 export interface AppExitResponse { attemptId: string; phase: 'prepare'; ok: boolean; code?: string }
 
 export function isExitOwner(value: unknown): value is ApplicationExitOwner {
@@ -41,6 +42,8 @@ export function useApplicationExit(options: {
 }) {
   const phase = ref<'idle' | 'saving' | 'finishing' | 'failed'>('idle')
   const error = ref('')
+  const purpose = ref<'quit' | 'restore'>('quit')
+  const recoveryRequired = ref(false)
   let active: { id: string; owners: ApplicationExitOwner[] } | null = null
   const retired = new Set<string>()
 
@@ -68,7 +71,12 @@ export function useApplicationExit(options: {
       if (active?.id !== id) return
       release()
       phase.value = 'failed'
-      error.value = message.code?.startsWith('EXIT_SERVICE') || message.code === 'EXIT_RESUME_FAILED'
+      recoveryRequired.value = message.code === 'EXIT_RESTORE_RECOVERY_REQUIRED'
+      error.value = recoveryRequired.value
+        ? i18n.global.t('settings.databaseSnapshot.restoreRecoveryRequired')
+        : message.code?.startsWith('EXIT_RESTORE')
+        ? i18n.global.t('settings.databaseSnapshot.restoreRequestFailed')
+        : message.code?.startsWith('EXIT_SERVICE') || message.code === 'EXIT_RESUME_FAILED'
         ? '退出服务未能正常停止。API 或自动快照可能已暂停；请重试退出后重新启动应用'
         : '退出未完成，请重试或继续使用'
       return
@@ -77,6 +85,7 @@ export function useApplicationExit(options: {
     const attempt = { id, owners: [] as ApplicationExitOwner[] }
     active = attempt
     phase.value = 'saving'
+    purpose.value = message.purpose === 'restore' ? 'restore' : 'quit'
     error.value = ''
     try {
       attempt.owners = [...new Set(options.getOwners())]
@@ -104,7 +113,7 @@ export function useApplicationExit(options: {
   }
 
   function cancel() {
-    if (phase.value === 'finishing') return
+    if (phase.value === 'finishing' || recoveryRequired.value) return
     const id = active?.id
     release()
     phase.value = 'idle'
@@ -112,5 +121,5 @@ export function useApplicationExit(options: {
     if (id) void options.respond({ attemptId: id, phase: 'prepare', ok: false, code: 'EXIT_CANCELLED' }).catch(() => undefined)
   }
 
-  return { phase, error, request, cancel, dispose: release }
+  return { phase, error, purpose, recoveryRequired, request, cancel, dispose: release }
 }

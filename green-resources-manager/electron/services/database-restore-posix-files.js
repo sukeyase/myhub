@@ -36,7 +36,7 @@ function rootChain(directory) {
     const stat = fs.lstatSync(filePath, { bigint: true })
     if (!stat.isDirectory() || stat.isSymbolicLink() || stat.dev === 0n || stat.ino === 0n ||
         fs.realpathSync.native(filePath) !== filePath) reject('DIRECTORY_INVALID')
-    return Object.freeze({ path: filePath, dev: stat.dev, ino: stat.ino })
+  return Object.freeze({ path: filePath, dev: stat.dev, ino: stat.ino })
   })
 }
 function chainCurrent(chain) {
@@ -217,6 +217,52 @@ function createDatabaseRestorePosixFiles({ Database, rootDirectory } = {}) {
     return hash
   }
 
+    function move(sourceReceipt, destinationPath, requireDatabase) {
+      return run(state => {
+        const source = assertFile(sourceReceipt)
+        if (requireDatabase) inspect(sourceReceipt)
+        const chain = destination(destinationPath)
+        const originalHash = digest(sourceReceipt)
+        chainCurrent(chain); assertFile(sourceReceipt); noSidecars(source.path)
+        state.mutationAttempted = true
+        // link is exclusive: unlike rename it cannot replace an existing name.
+        fs.linkSync(source.path, destinationPath)
+        state.destinationCreated = true
+        function verifyPair() {
+          chainCurrent(source.chain); chainCurrent(chain)
+          const left = readIdentity(source.path, 2n)
+          const right = readIdentity(destinationPath, 2n)
+          if (!same(left, right) || !same(left, source.identity, ['dev', 'ino', 'size', 'mtimeNs'])) reject('FILE_CHANGED')
+          noSidecars(source.path); noSidecars(destinationPath)
+        }
+        verifyPair()
+        let descriptor
+        try {
+          descriptor = fs.openSync(source.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+          const linked = fs.fstatSync(descriptor, { bigint: true }); regular(linked, 2n)
+          if (!same(linked, source.identity, ['dev', 'ino', 'size', 'mtimeNs']) ||
+              hashDescriptor(descriptor, Number(linked.size)) !== originalHash) reject('CONTENT_CHANGED')
+          fs.fsyncSync(descriptor)
+          if (!same(fs.fstatSync(descriptor, { bigint: true }), linked)) reject('FILE_CHANGED')
+        } finally { if (descriptor !== undefined) fs.closeSync(descriptor) }
+        // The retained name is durable before the source name can be removed.
+        syncDirectory(path.dirname(destinationPath), chain)
+        verifyPair()
+        state.sourceRemovalAttempted = true
+        fs.unlinkSync(source.path)
+        state.sourceRemoved = true
+        syncDirectory(path.dirname(source.path), source.chain)
+        syncDirectory(path.dirname(destinationPath), chain)
+        try { fs.lstatSync(source.path); reject('SOURCE_REAPPEARED') }
+        catch (error) { if (!error || error.code !== 'ENOENT') throw error }
+        const receipt = captureFile(destinationPath)
+        if (!same(receipt, source.identity, ['dev', 'ino', 'size', 'mtimeNs']) || digest(receipt) !== originalHash) reject('FILE_CHANGED')
+        if (requireDatabase) inspect(receipt)
+        noSidecars(source.path)
+        return { identity: receipt, sha256: originalHash, sourceRemoved: true }
+      })
+    }
+
   return Object.freeze({
     captureDirectoryChain(directory) {
       return run(() => {
@@ -314,48 +360,55 @@ function createDatabaseRestorePosixFiles({ Database, rootDirectory } = {}) {
         return { identity: receipt, sha256: expectedHash }
       })
     },
-    movePreservingNoReplace(sourceReceipt, destinationPath) {
-      return run(state => {
-        const source = assertFile(sourceReceipt)
-        inspect(sourceReceipt)
-        const chain = destination(destinationPath)
-        const originalHash = digest(sourceReceipt)
-        chainCurrent(chain); assertFile(sourceReceipt); noSidecars(source.path)
-        state.mutationAttempted = true
-        // link is exclusive: unlike rename it cannot replace an existing name.
-        fs.linkSync(source.path, destinationPath)
-        state.destinationCreated = true
-        function verifyPair() {
-          chainCurrent(source.chain); chainCurrent(chain)
-          const left = readIdentity(source.path, 2n)
-          const right = readIdentity(destinationPath, 2n)
-          if (!same(left, right) || !same(left, source.identity, ['dev', 'ino', 'size', 'mtimeNs'])) reject('FILE_CHANGED')
-          noSidecars(source.path); noSidecars(destinationPath)
-        }
-        verifyPair()
+    movePreservingNoReplace(sourceReceipt, destinationPath) { return move(sourceReceipt, destinationPath, true) },
+    retainIncompleteCandidate(sourceReceipt, destinationPath) { return move(sourceReceipt, destinationPath, false) },
+    digest(receipt) { return run(() => ({ sha256: digest(receipt) })) },
+    readSmallFile(receipt) {
+      return run(() => {
+        const owned = assertFile(receipt)
+        if (owned.identity.size > BigInt(MAX_METADATA_BYTES)) reject('METADATA_INVALID')
         let descriptor
+        let bytes
         try {
-          descriptor = fs.openSync(source.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
-          const linked = fs.fstatSync(descriptor, { bigint: true }); regular(linked, 2n)
-          if (!same(linked, source.identity, ['dev', 'ino', 'size', 'mtimeNs']) ||
-              hashDescriptor(descriptor, Number(linked.size)) !== originalHash) reject('CONTENT_CHANGED')
-          fs.fsyncSync(descriptor)
-          if (!same(fs.fstatSync(descriptor, { bigint: true }), linked)) reject('FILE_CHANGED')
+          descriptor = fs.openSync(owned.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+          if (!same(fs.fstatSync(descriptor, { bigint: true }), owned.identity)) reject('FILE_CHANGED')
+          bytes = fs.readFileSync(descriptor)
+          if (bytes.length > MAX_METADATA_BYTES || !same(fs.fstatSync(descriptor, { bigint: true }), owned.identity)) reject('FILE_CHANGED')
         } finally { if (descriptor !== undefined) fs.closeSync(descriptor) }
-        // The retained name is durable before the source name can be removed.
-        syncDirectory(path.dirname(destinationPath), chain)
-        verifyPair()
-        state.sourceRemovalAttempted = true
-        fs.unlinkSync(source.path)
-        state.sourceRemoved = true
-        syncDirectory(path.dirname(source.path), source.chain)
-        syncDirectory(path.dirname(destinationPath), chain)
-        try { fs.lstatSync(source.path); reject('SOURCE_REAPPEARED') }
-        catch (error) { if (!error || error.code !== 'ENOENT') throw error }
-        const receipt = captureFile(destinationPath)
-        if (!same(receipt, source.identity, ['dev', 'ino', 'size', 'mtimeNs']) || digest(receipt) !== originalHash) reject('FILE_CHANGED')
-        inspect(receipt); noSidecars(source.path)
-        return { identity: receipt, sha256: originalHash, sourceRemoved: true }
+        assertFile(receipt)
+        return { bytes }
+      })
+    },
+    finishRetainedPair(sourcePath, retainedPath, expectedHash, incompleteCandidate = false) {
+      return run(state => {
+        if (typeof expectedHash !== 'string' || !/^[a-f0-9]{64}$/.test(expectedHash) || sourcePath === retainedPath) reject('PAIR_INVALID')
+        const sourceChain = directoryChain(path.dirname(scoped(sourcePath)))
+        const retainedChain = directoryChain(path.dirname(scoped(retainedPath)))
+        function verify() {
+          chainCurrent(sourceChain); chainCurrent(retainedChain)
+          const a = readIdentity(sourcePath, 2n); const b = readIdentity(retainedPath, 2n)
+          if (!same(a, b)) reject('PAIR_INVALID')
+          noSidecars(sourcePath); noSidecars(retainedPath)
+          let fd
+          try {
+            fd = fs.openSync(sourcePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+            if (!same(fs.fstatSync(fd, { bigint: true }), a) || hashDescriptor(fd, Number(a.size)) !== expectedHash) reject('PAIR_INVALID')
+            fs.fsyncSync(fd)
+            if (!same(fs.fstatSync(fd, { bigint: true }), a)) reject('FILE_CHANGED')
+          } finally { if (fd !== undefined) fs.closeSync(fd) }
+          return a
+        }
+        const expected = verify()
+        syncDirectory(path.dirname(retainedPath), retainedChain)
+        verify()
+        state.mutationAttempted = true; state.destinationCreated = true; state.sourceRemovalAttempted = true
+        fs.unlinkSync(sourcePath); state.sourceRemoved = true
+        syncDirectory(path.dirname(sourcePath), sourceChain)
+        syncDirectory(path.dirname(retainedPath), retainedChain)
+        const receipt = captureFile(retainedPath)
+        if (!same(receipt, expected, ['dev','ino','size','mtimeNs']) || digest(receipt) !== expectedHash) reject('PAIR_INVALID')
+        if (!incompleteCandidate) inspect(receipt)
+        return { identity: receipt, sourceRemoved: true }
       })
     },
   })

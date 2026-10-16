@@ -434,6 +434,7 @@ function registerDatabaseSnapshotHandlers(ipcMain, deps) {
   }, 'BACKUP_FAILED')
 
   register(CHANNEL_INSPECT, async (event) => {
+    dependencies.restoreRequests?.invalidate(event.sender)
     const initialWindow = currentMainWindow(event, dependencies)
     if (!initialWindow.ok) return failure(initialWindow.code)
     if (!dependencies.dialog || typeof dependencies.dialog.showOpenDialog !== 'function') {
@@ -478,6 +479,7 @@ function registerDatabaseSnapshotHandlers(ipcMain, deps) {
       manifest: inspectionResult.manifest,
       verification: 'database-only',
       restoreReady: false,
+      ...(dependencies.restoreRequests ? { restoreOffer: dependencies.restoreRequests.offer(event.sender, selection.path, inspectionResult.manifest) } : {}),
     }
   }, 'INSPECTION_FAILED')
 
@@ -500,6 +502,16 @@ function registerDatabaseSnapshotHandlers(ipcMain, deps) {
     if (typeof openResult !== 'string' || openResult.length > 0) return failure('OPEN_FAILED')
     return { ok: true }
   }, 'OPEN_FAILED')
+
+  secureHandle(ipcMain, 'database-snapshot-restore', (event, candidateId, ...extra) => {
+    if (extra.length || typeof candidateId !== 'string') return failure('INVALID_ARGUMENT')
+    const currentWindow = currentMainWindow(event, dependencies)
+    if (!currentWindow.ok) return failure(currentWindow.code)
+    if (stopped) return failure('SNAPSHOT_STOPPED')
+    if (pending) return failure('SNAPSHOT_BUSY')
+    if (!dependencies.restoreRequests) return failure('RESTORE_NOT_READY')
+    return dependencies.restoreRequests.request(event.sender, candidateId)
+  }, { allowedRoles: ['main'], deny: () => failure('UNAUTHORIZED') })
 
   return { stopAndWait }
 }

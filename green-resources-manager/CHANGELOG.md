@@ -8,6 +8,14 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 **17:37自适应/拖拽功能分支发布已核对**：用户要求分类自适应列数、系统卡片拖拽定位并重启保持，以及仅恢复布局顺序。网格改为auto-fill目标16rem，内部≥376px可两列，足够宽时三/四/更多列；沿用应用全局缩放，不新增分类专用缩放滑条。系统拖拽拟由44px grip、排队reorder/session及resetSystemOrder操作负责，main/renderer共用`shared/system-category-order.json`；仅置换根系统分类槽，保留自定义子树/元数据。初次集成6项旧合同失败及teardown未处理错误已修正，重跑15文件415项通过、TypeScript/Vite退出0；最终全量750/750文件通过，11,185测试通过/26跳过/0失败（11,211总数），577.16秒、退出0；2,877份runtime及harness前后一致，含新增共享JSON。聚焦415/415、TypeScript/Vite退出0，当前main-Cr34n7e4；收据`../../evidence/category-layout-drag-20261015/portable-summary.json`。最终main-Cr34n7e4云端Linux合成数据原生已验：真实grip将图片拖至网站之后、不导航，重启保持网站在图片之前；恢复默认顺序games/software/...，Alt+Up/Down移动及反向操作保持同卡片，名称/资源计数保留，改序后点图片仍打开SingleImage并加载3夹具。宽内容100%三列、Ctrl-minus至83%四列、Ctrl+0重置已验，截图three-columns-final.jpg/four-columns-final.jpg于17:22交付，证据`../../evidence/category-layout-drag-20261015/`含before/after及restart-order-persisted。main/shared JSON同步后原生启动成功、打包glob源码已核对，但没有新发行包验收；Windows仍未验。runtime提交`f3e52a0037711fa10f78a3bae7e3271d613ad97a`（父d58cdea、树`d7f56b77fc8a9be677a177c75f594e07523d382e`）已核对功能分支HEAD；20项payload匹配、2,223文件保留，共2,243项、零删除，main未动。精确提交workflow/check均0、statuses为空，不称远端CI通过。本次为发布后文档补记，不代表新runtime验证或正式发行。
 
+## 2026-10-16 本地验证通过、待发布：仅合成profile的恢复确认与冷启动
+
+- 增加显式摘要详情/确认入口，取消保留原库；合成profile通过收据关联恢复请求、冷启动准入与renderer-ready，生产/default/Windows继续禁用
+- main-BzzYBaQ-原生确认后退出0并自动重启显示快照资源；主机导出核对live/snapshot、original-retained/rollback及备份、integrity全部符合预期
+- 后续普通重启保持恢复资源，resumed:true和renderer-ready关联原请求，Ctrl+Q退出0；无重启后成功toast，不宣称电源故障耐久性或生产恢复完成
+- 新鲜`package-restore-final-20261016` tar提取实际二进制main-BzzYBaQ-亦完成有界原生：package-restored-resource.jpg显示快照资源，日志resumed准入及main-renderer-ready匹配request（boot e1a45edc、PID4533），正常退出0。仅验已恢复合成profile的恢复启动/显示/退出，不是从新包UI重新执行恢复，更不是生产恢复；最终全量通过（见下一条）
+- 最终TypeScript退出0，760/760文件、11,352通过/26跳过/0失败，569.84秒退出0、2,906文件稳定；独立39/39及engine30/startup21/bootstrap12专用验证通过，当前HEAD93034f，本轮未发布。原生收据见evidence/restore-ui-native-20261016及开发状态
+
 ## 2026-10-16 本地验证通过、待发布：阅读进度与导入修正
 
 - TXT修正真实会话owner、默认绑定、初始化与唯一操作ID，保护metadata/state及资源隔离；可选resumeAnchorId精确书签、JSON克隆与等待关闭保存

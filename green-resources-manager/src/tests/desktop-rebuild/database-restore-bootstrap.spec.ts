@@ -36,6 +36,7 @@ type BootstrapRun = {
 }
 
 const parserSpecifier = './services/database-restore-launch-request'
+const startupSpecifier = './services/database-restore-startup'
 const electronSpecifier = 'electron'
 const mainSpecifier = './main'
 const validRequestId = '123e4567-e89b-42d3-a456-426614174000'
@@ -158,6 +159,9 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
         },
       }
     }
+    // This harness covers unenabled/default profiles. Owned-profile admission
+    // and actual SQLite/lock behavior live in tests/restore-owned-startup.
+    if (specifier === startupSpecifier) return { isOwnedProfileSelected: () => false }
     if (specifier === electronSpecifier) return electronModule
     if (specifier === mainSpecifier) {
       mainLoads += 1
@@ -240,10 +244,11 @@ function runPublicEntry(argv: unknown, options: RunOptions = {}): BootstrapRun {
 
 function expectNormalEntry(run: BootstrapRun, argv: unknown): void {
   expect(run.thrown).toBeUndefined()
-  expect(run.requireCalls).toEqual([parserSpecifier, mainSpecifier])
+  expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, mainSpecifier])
   expect(run.trace).toEqual([
     'require:' + parserSpecifier,
     'parseDatabaseRestoreLaunchRequest',
+    'require:' + startupSpecifier,
     'require:' + mainSpecifier,
   ])
   expect(run.parserArguments).toHaveLength(1)
@@ -258,10 +263,11 @@ function expectNormalEntry(run: BootstrapRun, argv: unknown): void {
 
 function expectRejectedEntry(run: BootstrapRun, argv: unknown, code: number): void {
   expect(run.thrown).toBeUndefined()
-  expect(run.requireCalls).toEqual([parserSpecifier, electronSpecifier])
+  expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, electronSpecifier])
   expect(run.trace).toEqual([
     'require:' + parserSpecifier,
     'parseDatabaseRestoreLaunchRequest',
+    'require:' + startupSpecifier,
     'require:' + electronSpecifier,
     'app.exit:' + String(code),
   ])
@@ -286,7 +292,7 @@ it('resolves and executes the actual package entry while retaining the existing 
   expect(argv).toEqual(original)
 })
 
-it('loads only the real parser and the legacy Main once for an empty argv', () => {
+it('loads the parser, disabled ownership gate and legacy Main once for an empty argv', () => {
   const argv: string[] = []
   const run = runPublicEntry(argv)
   expectNormalEntry(run, argv)
@@ -411,10 +417,11 @@ it('propagates the original legacy Main error without retrying or switching to E
   const run = runPublicEntry(argv, { mainError })
 
   expect(run.thrown).toBe(mainError)
-  expect(run.requireCalls).toEqual([parserSpecifier, mainSpecifier])
+  expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, mainSpecifier])
   expect(run.trace).toEqual([
     'require:' + parserSpecifier,
     'parseDatabaseRestoreLaunchRequest',
+    'require:' + startupSpecifier,
     'require:' + mainSpecifier,
   ])
   expect(run.parserArguments).toHaveLength(1)
@@ -450,10 +457,11 @@ it('propagates an app.exit error without loading Main or falling back to process
     const run = runPublicEntry(argv, { exitError })
 
     expect(run.thrown).toBe(exitError)
-    expect(run.requireCalls).toEqual([parserSpecifier, electronSpecifier])
+    expect(run.requireCalls).toEqual([parserSpecifier, startupSpecifier, electronSpecifier])
     expect(run.trace).toEqual([
       'require:' + parserSpecifier,
       'parseDatabaseRestoreLaunchRequest',
+    'require:' + startupSpecifier,
       'require:' + electronSpecifier,
       'app.exit:' + String(code),
     ])

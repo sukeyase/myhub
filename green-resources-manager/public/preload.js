@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   minimizeWindow: () => ipcRenderer.invoke('minimize-window'),
   maximizeWindow: () => ipcRenderer.invoke('maximize-window'),
   closeWindow: () => ipcRenderer.invoke('close-window'),
+  cancelAppExit: () => ipcRenderer.invoke('app-exit-cancel'),
   
   // Window content controls
   reloadWindow: () => ipcRenderer.invoke('reload-window'),
@@ -374,6 +375,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 		getNovelReadingState: (input) => ipcRenderer.invoke('getNovelReadingState', input),
 		databaseSnapshotCreate: () => ipcRenderer.invoke('database-snapshot-create'),
 		databaseSnapshotInspect: () => ipcRenderer.invoke('database-snapshot-inspect'),
+		databaseSnapshotRestore: (candidateId) => ipcRenderer.invoke('database-snapshot-restore', candidateId),
 		databaseSnapshotOpenLast: () => ipcRenderer.invoke('database-snapshot-open-last'),
 
 })
