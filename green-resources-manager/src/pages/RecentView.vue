@@ -1,22 +1,25 @@
 <template>
   <div class="recent-view">
     <div class="recent-content">
-      <!-- Round 4B：统一共享页头 -->
-      <AppPageHeader
-        :title="$t('recent.title')"
-        :description="$t('recent.description')"
-        icon="recent"
-      />
-
+      <AppPageHeader :title="$t('recent.title')" :description="$t('recent.description')" icon="recent" />
       <div class="resources-container">
-        <AppStateBlock v-if="isLoading" state="loading" :description="$t('app.loading')" />
-        <div v-else-if="recentResources.length > 0" class="resources-grid">
-          <ResourceCard
-            v-for="resource in recentResources"
-            :key="`${resource.type}-${resource.id}`"
-            :resource="resource"
-            @click="handleResourceClick(resource)"
-          />
+        <AppStateBlock v-if="loading" state="loading" :description="$t('app.loading')" />
+        <AppStateBlock v-else-if="error" state="error" :title="$t('home.recentLoadFailed')"
+          :action-label="$t('home.recentRetry')" @action="retry" />
+        <div v-else-if="entries.length > 0" class="resources-grid">
+          <button v-for="entry in entries" :key="entry.key" type="button" class="resource-card"
+            :data-entry-key="entry.key" @click="handleResourceClick(entry)">
+            <span class="resource-thumbnail">
+              <img v-if="coverOf(entry)" :key="entry.cover" :src="coverOf(entry)" alt=""
+                @error="markCoverBroken(entry, $event)" />
+              <AppIcon v-else :name="entry.iconKey" decorative size="32" />
+            </span>
+            <span class="resource-info">
+              <span class="resource-title">{{ entry.name }}</span>
+              <span class="resource-category">{{ typeFormatLabel(entry) }}</span>
+              <span class="resource-status">{{ relativeLabel(entry) }}</span>
+            </span>
+          </button>
         </div>
         <AppStateBlock v-else state="empty" :title="$t('recent.noRecent')" illustration-semantic="library" />
       </div>
@@ -24,298 +27,97 @@
   </div>
 </template>
 
-<script lang="ts">
-import saveManager from '../utils/SaveManager.ts'
-import ResourceCard from '../components/home/ResourceCard.vue'
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
+import { useHomeRecentEntries, formatHomeRecentRelativeTime, type HomeRecentEntry } from '../composables/useHomeRecentEntries'
+import { localCoverUrl } from '../utils/localCoverUrl'
+import { createResourceReference } from '../utils/resourceReference'
+import { isKnownCategoryIdShape } from '../utils/categoryRoute'
+import { buildResourceDeepLink } from '../utils/searchResultActions'
 
-interface UnifiedResource {
-  id: string
-  type: 'game' | 'image' | 'video' | 'novel' | 'website' | 'audio'
-  name: string
-  category?: string
-  description?: string
-  thumbnail?: string
-  image?: string
-  cover?: string
-  lastAccessed?: string | null
-  badge?: string
-  metadata?: {
-    [key: string]: any
-  }
+const { t } = useI18n()
+const router = useRouter()
+// Share Home's authoritative activity hydration, ten-page fallback and disposal guards.
+const { entries, loading, error, load, retry } = useHomeRecentEntries({ limit: 50 })
+const brokenCovers = ref(new Map<string, string>())
+watch(() => entries.value.map(entry => [entry.key, entry.cover]), () => {
+  const sources = new Map(entries.value.map(entry => [entry.key, entry.cover]))
+  brokenCovers.value = new Map([...brokenCovers.value].filter(([key, source]) => sources.get(key) === source))
+}, { flush: 'sync' })
+
+function coverOf(entry: HomeRecentEntry): string {
+  return brokenCovers.value.get(entry.key) === entry.cover ? '' : localCoverUrl(entry.cover)
 }
-
-export default {
-  name: 'RecentView',
-  components: {
-    ResourceCard,
-    AppPageHeader,
-    AppStateBlock
-  },
-  data() {
-    return {
-      recentResources: [] as UnifiedResource[],
-      isLoading: false
-    }
-  },
-  methods: {
-    navigateTo(viewId: string) {
-      this.$router.push({ name: viewId }).catch(err => {
-        if (err.name !== 'NavigationDuplicated') {
-          console.error('导航失败:', err)
-        }
-      })
-    },
-    async loadRecentResources() {
-      try {
-        this.isLoading = true
-        const api = (window as any).electronAPI
-        if (!api?.sqliteGetPageData) {
-          this.isLoading = false
-          return
-        }
-        const pageIds = ['games', 'images', 'videos', 'anime-series', 'novels', 'websites', 'audio'] as const
-        const results = await Promise.all(pageIds.map((id) => api.sqliteGetPageData(id)))
-        const [games, images, videos, animeFolders, novels, websites, audios] = results.map((r: any) => (r?.ok ? (r.data ?? []) : []))
-
-        const allResources: UnifiedResource[] = [
-          ...games.map((g: any) => this.normalizeGame(g)),
-          ...images.map((img: any) => this.normalizeImage(img)),
-          ...videos.map((v: any) => this.normalizeVideo(v)),
-          ...animeFolders.map((a: any) => this.normalizeAnime(a)),
-          ...novels.map((n: any) => this.normalizeNovel(n)),
-          ...websites.map((w: any) => this.normalizeWebsite(w)),
-          ...audios.map((a: any) => this.normalizeAudio(a))
-        ]
-
-        // 获取最近访问的资源（最多50个）
-        this.recentResources = this.getRecentResources(allResources, 50)
-        
-        this.isLoading = false
-      } catch (error) {
-        console.error('加载最近浏览失败:', error)
-        this.isLoading = false
-      }
-    },
-    normalizeGame(game: any): UnifiedResource {
-      return {
-        id: game.id,
-        type: 'game',
-        name: game.name,
-        category: game.developer || '游戏',
-        description: game.description,
-        thumbnail: game.coverPath || (game as any).image,
-        lastAccessed: game.lastPlayed,
-        badge: game.playTime ? undefined : '未通关',
-        metadata: {
-          developer: game.developer,
-          publisher: game.publisher,
-          tags: game.tags,
-          playTime: game.playTime,
-          playCount: game.playCount
-        }
-      }
-    },
-    normalizeImage(album: any): UnifiedResource {
-      const size = album.folderSize || (album.pagesCount ? album.pagesCount * 1024 * 1024 : 0)
-      let badge = undefined
-      if (size > 0) {
-        const sizeGB = size / (1024 * 1024 * 1024)
-        if (sizeGB >= 4) {
-          badge = '4K'
-        } else {
-          badge = this.formatSize(size)
-        }
-      }
-      
-      return {
-        id: album.id,
-        type: 'image',
-        name: album.name,
-        category: album.author || '高清壁纸',
-        description: album.description,
-        thumbnail: album.cover,
-        lastAccessed: album.lastViewed,
-        badge: badge,
-        metadata: {
-          author: album.author,
-          pagesCount: album.pagesCount,
-          viewCount: album.viewCount,
-          tags: album.tags,
-          folderSize: size
-        }
-      }
-    },
-    normalizeVideo(video: any): UnifiedResource {
-      let badge = undefined
-      if (video.fileSize) {
-        const sizeGB = video.fileSize / (1024 * 1024 * 1024)
-        if (sizeGB >= 4) {
-          badge = '4K'
-        } else if (sizeGB >= 1) {
-          badge = 'HD'
-        }
-      } else if (video.duration) {
-        badge = this.formatDuration(video.duration)
-      }
-      
-      return {
-        id: video.id,
-        type: 'video',
-        name: video.name,
-        category: video.series || '冒险视频',
-        description: video.description,
-        thumbnail: video.thumbnail,
-        lastAccessed: video.lastWatched,
-        badge: badge,
-        metadata: {
-          series: video.series,
-          duration: video.duration,
-          watchCount: video.watchCount,
-          tags: video.tags,
-          actors: video.actors,
-          fileSize: video.fileSize
-        }
-      }
-    },
-    normalizeAnime(anime: any): UnifiedResource {
-      return {
-        id: anime.id,
-        type: 'anime',
-        name: anime.name,
-        category: anime.series || '番剧',
-        description: anime.description,
-        thumbnail: anime.thumbnail,
-        lastAccessed: anime.lastWatched,
-        badge: anime.videoCount ? `${anime.videoCount}集` : undefined,
-        metadata: {
-          series: anime.series,
-          tags: anime.tags,
-          actors: anime.actors,
-          voiceActors: anime.voiceActors
-        }
-      }
-    },
-    normalizeNovel(novel: any): UnifiedResource {
-      let badge = undefined
-      if (novel.volume) {
-        badge = novel.volume
-      } else if (novel.fileSize) {
-        badge = this.formatSize(novel.fileSize)
-      }
-      
-      return {
-        id: novel.id,
-        type: 'novel',
-        name: novel.name,
-        category: novel.author || '轻小说',
-        description: novel.description,
-        thumbnail: novel.coverImage,
-        lastAccessed: novel.lastRead,
-        badge: badge,
-        metadata: {
-          author: novel.author,
-          genre: novel.genre,
-          readProgress: novel.readProgress,
-          status: novel.status,
-          tags: novel.tags,
-          volume: novel.volume,
-          fileSize: novel.fileSize
-        }
-      }
-    },
-    normalizeWebsite(website: any): UnifiedResource {
-      return {
-        id: website.id,
-        type: 'website',
-        name: website.name,
-        category: website.tags && website.tags.length > 0 ? website.tags[0] : '网站',
-        description: website.description,
-        thumbnail: website.favicon || website.icon,
-        lastAccessed: website.lastVisited,
-        badge: website.isBookmark ? '已收藏' : undefined,
-        metadata: {
-          url: website.url,
-          visitCount: website.visitCount,
-          tags: website.tags
-        }
-      }
-    },
-    normalizeAudio(audio: any): UnifiedResource {
-      const fileSize = audio.fileSize || 0
-      return {
-        id: audio.id,
-        type: 'audio',
-        name: audio.name,
-        category: audio.album || 'OST音乐',
-        description: audio.notes,
-        thumbnail: audio.coverPath,
-        lastAccessed: audio.lastPlayed,
-        badge: fileSize > 0 ? this.formatSize(fileSize) : undefined,
-        metadata: {
-          artist: audio.artist,
-          album: audio.album,
-          genre: audio.genre,
-          playCount: audio.playCount,
-          duration: audio.duration,
-          tags: audio.tags,
-          fileSize: fileSize
-        }
-      }
-    },
-    getRecentResources(resources: UnifiedResource[], count: number): UnifiedResource[] {
-      // 过滤出有访问时间的资源并按时间排序
-      const withAccessTime = resources
-        .filter(r => r.lastAccessed)
-        .sort((a, b) => {
-          const timeA = new Date(a.lastAccessed!).getTime()
-          const timeB = new Date(b.lastAccessed!).getTime()
-          return timeB - timeA // 降序，最新的在前
-        })
-      
-      return withAccessTime.slice(0, count)
-    },
-    handleResourceClick(resource: UnifiedResource) {
-      // 导航到对应的资源类型页面
-      const viewMap: { [key: string]: string } = {
-        'game': 'games',
-        'image': 'images',
-        'video': 'videos',
-        'novel': 'novels',
-        'website': 'websites',
-        'audio': 'audio'
-      }
-      
-      const viewId = viewMap[resource.type]
-      if (viewId) {
-        this.navigateTo(viewId)
-      }
-    },
-    formatSize(bytes: number): string {
-      if (!bytes || bytes === 0) return ''
-      const sizes = ['B', 'KB', 'MB', 'GB']
-      const i = Math.floor(Math.log(bytes) / Math.log(1024))
-      return Math.round(bytes / Math.pow(1024, i) * 100) / 100 + ' ' + sizes[i]
-    },
-    formatDuration(seconds?: number): string {
-      if (!seconds) return ''
-      const hours = Math.floor(seconds / 3600)
-      const minutes = Math.floor((seconds % 3600) / 60)
-      const secs = seconds % 60
-      if (hours > 0) {
-        return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
-      }
-      return `${minutes}:${secs.toString().padStart(2, '0')}`
-    }
-  },
-  async mounted() {
-    await this.loadRecentResources()
-  }
+function markCoverBroken(entry: HomeRecentEntry, event: Event): void {
+  const current = entries.value.find(item => item.key === entry.key)
+  const image = event.currentTarget
+  if (!current || !(image instanceof HTMLImageElement)) return
+  if (image.getAttribute('src') !== localCoverUrl(current.cover)) return
+  brokenCovers.value = new Map(brokenCovers.value).set(current.key, current.cover)
 }
+function typeFormatLabel(entry: HomeRecentEntry): string {
+  const label = t(entry.typeLabelKey || 'home.typeOther')
+  return entry.format ? `${label} · ${entry.format}` : label
+}
+function relativeLabel(entry: HomeRecentEntry): string {
+  return formatHomeRecentRelativeTime(entry.occurredAt, new Date(), (key, named) => t(key, named ?? {}))
+}
+function handleResourceClick(entry: HomeRecentEntry): void {
+  const reference = createResourceReference(entry.resourceId, entry.canonicalType, entry.pageId)
+  if (!reference || !isKnownCategoryIdShape(reference.pageId)) return
+  // Detail-only navigation: the destination owns hydration and unavailable/deleted handling.
+  // Never append action=open or launch/play resources from a history selection.
+  router.push(buildResourceDeepLink(reference)).catch((cause: unknown) => {
+    if (cause instanceof Error && cause.name !== 'NavigationDuplicated') console.error('Recent navigation failed:', cause)
+  })
+}
+onMounted(load)
 </script>
 
 <style scoped>
+
+/* Preserve the existing recent grid and 16:9 cards, with truthful activity metadata. */
+.resource-card {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  text-align: start;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+.resource-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.resource-thumbnail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+.resource-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
+.resource-info, .resource-title, .resource-category, .resource-status { display: block; }
+.resource-title, .resource-category, .resource-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-title { font-weight: 600; margin-bottom: var(--spacing-sm); }
+.resource-category, .resource-status { color: var(--text-secondary); }
+.resource-category { margin-bottom: var(--spacing-xs); }
+
 .recent-view {
   height: 100%;
   display: flex;
@@ -351,7 +153,9 @@ export default {
   display: grid;
   width: 100%;
   min-width: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--recent-card-min)), 1fr));
+  /* Match the resource-library density rule: shrink preferred tracks to keep two
+     readable cards where they fit, then admit additional columns on wider grids. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--recent-card-min), max(11rem, calc((100% - var(--recent-grid-gap)) / 2))), 1fr));
   gap: var(--recent-grid-gap);
 }
 
@@ -375,11 +179,6 @@ export default {
   line-height: var(--line-height-base, 1.5);
 }
 
-.resources-grid :deep(.resource-badge) {
-  font-size: var(--font-size-sm, 0.75rem);
-  line-height: var(--line-height-base, 1.5);
-}
-
 .recent-content :deep(.app-page-header__icon) {
   width: clamp(20px, 1.66vw, 24px);
   height: clamp(20px, 1.66vw, 24px);
@@ -398,13 +197,13 @@ export default {
   width: clamp(96px, 8vw, 120px);
 }
 
-:global([data-theme="a"] .recent-view .resources-grid .resource-card) {
+:global([data-theme="a"]:not([data-surface-material="frosted"]) .recent-view .resources-grid .resource-card) {
   background: color-mix(in srgb, var(--bg-card) 92%, transparent);
   border: 1px solid color-mix(in srgb, var(--border-color) 78%, transparent);
   border-radius: var(--radius-lg);
 }
 
-:global([data-theme="b"] .recent-view .resources-grid .resource-card) {
+:global([data-theme="b"]:not([data-surface-material="frosted"]) .recent-view .resources-grid .resource-card) {
   background: linear-gradient(
     160deg,
     var(--bg-card) 0%,
@@ -414,7 +213,7 @@ export default {
   border-radius: var(--radius-xl);
 }
 
-:global([data-theme="d"] .recent-view .resources-grid .resource-card) {
+:global([data-theme="d"]:not([data-surface-material="frosted"]) .recent-view .resources-grid .resource-card) {
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--bg-card) 92%, var(--color-primary-soft)),

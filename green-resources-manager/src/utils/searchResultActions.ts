@@ -40,7 +40,7 @@ import type { ResourceSearchHit, FolderSearchHit, MediaGroupSearchHit } from '..
 const resourceClassByType = createResourceClassByTypeMap()
 
 /** 深链路由目标：{ name: pageId, query: { resourceId, resourceType, pageId } }（权威身份） */
-export function buildResourceDeepLink(hit: ResourceSearchHit): RouteLocationRaw {
+export function buildResourceDeepLink(hit: Pick<ResourceSearchHit, 'resourceId' | 'resourceType' | 'pageId'>): RouteLocationRaw {
   return {
     name: hit.pageId,
     query: {

@@ -1137,8 +1137,29 @@ export default defineComponent({
       buttonType?: 'primary' | 'secondary'
       placeholder?: string
     }
+    const toolbarPageConfig = computed(() => props.pageConfig?.id
+      ? pageConfigLoader.getPageConfig(props.pageConfig.id)
+      : pageConfig.value)
+    const resolvedToolbarConfig = computed(() => props.pageConfig?.toolbarConfig ?? toolbarPageConfig.value?.toolbarConfig)
+    // Share full definitions with the existing sorter; display-only IDs/labels
+    // cannot resolve custom sort IDs through a different system-page config.
+    const toolbarSortOptions = computed(() => {
+      const canonicalOptions = toolbarPageConfig.value?.sortOptions ?? toolbarPageConfig.value?.toolbarConfig?.sortOptions
+      const options = props.pageConfig?.sortOptions ?? props.pageConfig?.toolbarConfig?.sortOptions
+        ?? canonicalOptions ?? resolvedToolbarConfig.value?.sortOptions
+      // Legacy label-only overrides retain the comparator for the same page/ID.
+      // Never infer custom fields or borrow another page's sort definitions.
+      return options?.map(option => {
+        const canonical = canonicalOptions?.find(candidate => candidate.id === option.id)
+        return { ...option, field: option.field ?? canonical?.field, order: option.order ?? canonical?.order }
+      })
+    })
     const toolbarConfig = computed(() => {
-      const pageToolbar = props.pageConfig?.toolbarConfig
+      // Route props contain navigation metadata, not the full JSON configuration.
+      // Identity-scoped JSON defaults never borrow another custom page's toolbar;
+      // explicit consumer overrides (including empty items/options) win.
+      const toolbarPage = toolbarPageConfig.value
+      const pageToolbar = resolvedToolbarConfig.value
       const baseItems = pageToolbar?.items ?? []
       const modeButtons: ToolbarModeButton[] = [
         {
@@ -1169,13 +1190,13 @@ export default defineComponent({
       if (!baseItemTypes.includes('multi-select')) rightControls.push({ type: 'multi-select' })
       if (!baseItemTypes.includes('layout')) rightControls.push({ type: 'layout' })
       // 页面的真实排序选项在 pageConfig.sortOptions（顶层），并非一定在 toolbarConfig.sortOptions。
-      if (props.pageConfig?.sortOptions && props.pageConfig.sortOptions.length > 0 && !baseItemTypes.includes('sort')) rightControls.push({ type: 'sort' })
+      if (toolbarSortOptions.value?.length && !baseItemTypes.includes('sort')) rightControls.push({ type: 'sort' })
       return {
         ...(pageToolbar ?? {}),
         // Keep the resource page's persistence key when projecting mode buttons.
-        pageType: pageConfig.value?.id || props.pageConfig?.id || '',
-        sortOptions: props.pageConfig?.sortOptions ? props.pageConfig.sortOptions.map(o => ({ id: o.id, label: o.label })) : pageToolbar?.sortOptions,
-        items: [...baseItems, ...modeButtons, ...rightControls],
+        pageType: props.pageConfig?.id || toolbarPage?.id || '',
+        sortOptions: toolbarSortOptions.value?.map(o => ({ id: o.id, label: o.label })),
+        items: [...baseItems, ...modeButtons.filter(button => !baseItems.some(item => item.action === button.action)), ...rightControls],
       }
     })
 
@@ -2946,7 +2967,10 @@ export default defineComponent({
       pageConfig.value?.id || '',
       { isGameRunning: isGameRunningForFilter },
       // Phase 12: 语言切换重建筛选器后，把新数据推给 FilterSidebar
-      { onFiltersRebuilt: () => { try { publishFilterData(filterComposable.getFilterData()) } catch (_) { /* 忽略 */ } } }
+      {
+        onFiltersRebuilt: () => { try { publishFilterData(filterComposable.getFilterData()) } catch (_) { /* 忽略 */ } },
+        getSortOptions: () => toolbarSortOptions.value ?? [],
+      }
     )
 
     // ==================== Phase 12: 收藏 ====================

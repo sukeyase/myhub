@@ -134,10 +134,12 @@
   max-inline-size: max(420px, calc(100% - 220px));
 }
 
-/* Home's recent actions and actual resource cards share the bounded theme safe area.
+/* Home's recent actions and Recent's full grid share the bounded theme safe area.
    Search, type chips, page heading and the outer frame remain full width. */
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.home-content > :is(.home-gallery, .grm-desktop-home-recent-section) {
+.home-content > :is(.home-gallery, .grm-desktop-home-recent-section),
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
+.recent-view .resources-grid {
   inline-size: 100%;
   max-inline-size: max(420px, calc(100% - 220px));
 }
@@ -165,13 +167,15 @@
 :root[data-surface-material="frosted"] .media-card[data-type],
 :root[data-surface-material="frosted"] .home-resource-card,
 :root[data-surface-material="frosted"] .home-package-card,
-:root[data-surface-material="frosted"] .home-recent-strip > .home-recent-strip__item {
+:root[data-surface-material="frosted"] .home-recent-strip > .home-recent-strip__item,
+:root[data-surface-material="frosted"] .recent-view .resources-grid > .resource-card {
   background: var(--surface-reading-background);
   backdrop-filter: var(--surface-reading-filter);
   -webkit-backdrop-filter: var(--surface-reading-filter);
 }
 
 /* Clear redundant inner paint without changing real preview images or badges. */
+:root[data-surface-material="frosted"] .recent-view .resource-card > .resource-thumbnail,
 :root[data-surface-material="frosted"] .media-card[data-type] > .media-info,
 :root[data-surface-material="frosted"] .home-resource-card :is(.home-resource-card__info, .home-resource-card__cover),
 :root[data-surface-material="frosted"] .home-package-card :is(.home-package-card__header, .home-package-card__preview, .home-package-card__main, .home-package-card__member) {

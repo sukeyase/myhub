@@ -309,14 +309,13 @@ describe('Help and Recent typography roles', () => {
       .toBe('600')
   })
 
-  it('keeps Recent on the shared header/body tokens and applies the roles to its real ResourceCard', () => {
+  it('keeps Recent on the shared header/body tokens and applies the roles to its real native activity cards', () => {
     expectTemplateTag(recent.template, 'AppPageHeader')
-    expectTemplateTag(recent.template, 'ResourceCard')
-    expect(recent.script).toContain("import ResourceCard from '../components/home/ResourceCard.vue'")
-    expectTemplateRole(resourceCard.template, 'h3', 'resource-title')
-    expectTemplateRole(resourceCard.template, 'p', 'resource-category')
-    expectTemplateRole(resourceCard.template, 'p', 'resource-status')
-    expectTemplateRole(resourceCard.template, 'div', 'resource-badge')
+    const cards = expectTemplateRole(recent.template, 'button', 'resource-card')
+    expect(staticAttribute(cards[0]!, 'type')).toBe('button')
+    expectTemplateRole(recent.template, 'span', 'resource-title')
+    expectTemplateRole(recent.template, 'span', 'resource-category')
+    expectTemplateRole(recent.template, 'span', 'resource-status')
     expectSharedBodyRole(tokens, resetStyles, mainStyleEntry)
 
     const headerTitle = findRule(pageHeader.styles, '.app-page-header__title', 'font-size')
@@ -330,7 +329,7 @@ describe('Help and Recent typography roles', () => {
     expect(declaration(recentTitle, 'font-size')).toBe('var(--font-size-base, 0.875rem)')
     expect(declaration(recentTitle, 'line-height')).toBe('var(--line-height-base, 1.5)')
     expectNoDeclaration(recentTitle, 'font-weight')
-    expect(declaration(findRule(resourceCard.styles, '.resource-title', 'font-weight'), 'font-weight'))
+    expect(declaration(findRule(recent.styles, '.resource-title', 'font-weight'), 'font-weight'))
       .toBe('600')
 
     for (const selector of [
@@ -342,18 +341,12 @@ describe('Help and Recent typography roles', () => {
       expect(declaration(metadata, 'line-height'), selector).toBe('var(--line-height-base, 1.5)')
       expectNoDeclaration(metadata, 'font-weight')
       const cardSelector = selector.replace('.resources-grid ', '')
-      expectNoDeclaration(findRule(resourceCard.styles, cardSelector, 'font-size'), 'font-weight')
+      expectNoDeclaration(findRule(recent.styles, cardSelector, 'color'), 'font-weight')
     }
 
-    const recentBadge = findRule(recent.styles, '.resources-grid .resource-badge', 'font-size')
-    expect(declaration(recentBadge, 'font-size')).toBe('var(--font-size-sm, 0.75rem)')
-    expect(declaration(recentBadge, 'line-height')).toBe('var(--line-height-base, 1.5)')
-    expectNoDeclaration(recentBadge, 'font-weight')
-    expect(declaration(findRule(resourceCard.styles, '.resource-badge', 'font-weight'), 'font-weight'))
-      .toBe('600')
   })
 
-  it('keeps Recent typography viewport-invariant and preserves its actual icon-only error indicator', () => {
+  it('keeps Recent typography viewport-invariant and preserves shared icon-only error indicators', () => {
     const localFontVariables: string[] = []
     recent.styles.walkDecls(declaration => {
       if (declaration.prop.startsWith('--font-size-')) {

@@ -112,7 +112,7 @@ export function useResourceFilter<T = any>(
   sortBy: Ref<string>,
   pageId: string,
   additionalData?: any,
-  options?: { onFiltersRebuilt?: () => void }
+  options?: { onFiltersRebuilt?: () => void; getSortOptions?: () => readonly SortOptionConfig[] }
 ) {
   // 从 PageConfigLoader 获取页面配置
   const pageConfig = pageConfigLoader.getPageConfig(pageId)
@@ -371,7 +371,11 @@ export function useResourceFilter<T = any>(
       return true
     })
 
-    const sortConfig = pageConfig.sortOptions.find(opt => opt.id === sortBy.value)
+    // Optional sort-only source: the toolbar and comparator consume the same
+    // definitions, while this page remains the owner of filter configuration.
+    // An explicit empty list disables sorting rather than borrowing defaults.
+    const sortOptions = options?.getSortOptions?.() ?? pageConfig.sortOptions
+    const sortConfig = sortOptions.find(opt => opt.id === sortBy.value)
     if (sortConfig) {
       return sortByUtil(filtered, buildSortConfig(sortConfig))
     }

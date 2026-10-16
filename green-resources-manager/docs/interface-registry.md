@@ -1,5 +1,8 @@
 # 现有接口登记表（开发复用入口）
 
+> **最新状态：2026-10-17（UTC+08）暂停开发。** 当前源码作为 WIP 存档，等待用户明确恢复。工具栏与 Recent 增量已实现但验收边界不同；最新两列调整仅聚焦测试通过，完整运行中断。整栏玻璃/字号设计被用户否定，相关视觉项重新开放，未完成组件重构；退出崩溃及 Windows 验收仍未解决。详见[暂停交接与验证状态](development-pause-handoff-2026-10-17.md)；该记录优先于下方历史结论。
+
+
 ## 12:23当前开发检查点：最终门禁通过，待功能分支发布
 
 - main-COmsel6J/run-l8pgErXy退出0：B普通模式初始保持，同一子窗root→child→leaf；B/A/D在1180宽度阅读capsule清晰、页脚安全，D957控件安全换行，人物背景裁剪未改。收据`../../../evidence/folder-heading-native-20261016/acceptance-summary.json`；本阶段未验夜间、自定义背景、None或Windows
