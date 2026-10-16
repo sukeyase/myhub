@@ -1,8 +1,17 @@
 # 桌面版开发与发布验收状态
 
-更新：2026-10-15。分支：`amadeus/resource-manager-refresh`。
+更新：2026-10-16。分支：`amadeus/resource-manager-refresh`。
 
 **本批为开发分支源码更新，不是正式安装包发布；推送状态以远端分支为准。未合并主分支，旧包验收不代表本批新包验收。**
+
+## 当前发布状态（2026-10-16 04:34 UTC）
+
+- 已发布文档HEAD `ffac052633eebcff8a076f6fe1f4a516a5fed4f3`，runtime `f3e52a0037711fa10f78a3bae7e3271d613ad97a`；既有750文件/11,185通过/26跳过为10月15日源码验证，本次新内部coordinator全量见下条，尚无新提交
+- 新内部恢复coordinator批次TypeScript退出0；portable751/751文件通过，11,220测试通过/26跳过/0失败（11,246总数），541.38秒；2,879份runtime/test/harness文件前后一致。收据`../../../evidence/restore-coordinator-20261016/portable-summary.json`及同目录完整日志。coordinator仍未接UI/bootstrap，不等于用户可执行恢复已完成；runtime发布待执行，既有文档HEAD仍ffac052633eebcff8a076f6fe1f4a516a5fed4f3
+- 新鲜Linux tar实际提取应用已在独立合成profile原生检查：D玻璃加载3资源、隐藏侧栏三列，拖Games至Software之后，首次退出0、重启顺序保持；恢复布局后图片入口打开3资源、封面齐全/tag1，第二次退出0，退出后只读SQLite integrity_check=ok。证据`../../../package-current-20261016/evidence/`内native-category-drag.jpg、native-restart-order.jpg、native-resources-loaded.jpg、native-first-exit.txt、native-exit.txt、native-post-exit-sqlite.json；截图04:24交付。包来自冻结旧runtime main-Cr34n7e4，明确不含尚未接入的新恢复coordinator；不是正式发行、Windows或完整业务验收
+- 新恢复coordinator未接UI/bootstrap；新代码全量已通过，但UI/bootstrap接线、用户恢复全链及发布仍待完成。GTK Home列表空白和Windows原生仍未闭合；已补直接路径选择后的导入键盘有界检查，见[当前模块状态](development-status.md)
+
+## 历史发布与阶段记录（以下“当前/待发布”均属当时版本）
 
 历史发布沿革（不代表当前基线）：上一阶段源码已于09:05 UTC推送并核对远端为 `31931fbd42253538df2f556cbda4bce8e551c7cb`。后续详情阶段基线为 `9b6bc4f`；后续缩放阶段已发布为 `f40413f49a1b9f320b02fcbe602518e4f326a2d1`；验收合同24路径批次已发布并核对为 `601c17212d4a3d96b6437dcb6603fda4e2e6d173`，该头check-runs为0（不等于CI通过）；当时卷查找性能阶段已发布62ca9bc3083fca4de9c775169fda3e0737e6910b并远端核对、check-runs为0；tuple物化为后续迭代，不将旧提交视为本轮最终版本。
 

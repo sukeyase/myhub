@@ -196,3 +196,83 @@
 
 详细证据与范围见[发布状态最新快照](release-status.md#最新状态快照2026-10-14-2218-utc)及[设计清单](design-quality-checklist-20261015.md)。下方保留历史阶段记录，“本轮/当前”均须结合该阶段版本阅读，不覆盖以上最新状态。
 
+
+
+## 2026-10-16归档：10月15日连续进度原文
+
+以下完整保留从16:39插画记录至04:19旧阶段快照的原始排列；当时“当前/待发布/运行中”不代表现状，现状见[开发状态](development-status.md)。
+
+**16:39当前illustrated迭代，最终全量/发布待结果**：已采用约76–80%卡片视觉槽容纳生成图片，点击图片直接进入资源；图片使用contain，实际绘制面积随原图宽高比变化，不保证80%非透明像素。minimal不变；A/B原人物插画完整放入大槽，保留原不透明背景，不伪称抠图。当前main-CardVNWx的TypeScript/Vite及聚焦319项（14文件）通过；本迭代全量750文件通过、11,162测试通过/26跳过，576.38秒，2,876文件稳定；此前minimal版750文件/11,160通过仅为旧基线。
+
+Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/ShiftTab+Space均进入SingleImage资源，标签选择打开inspector，角落更多菜单打开不导航且Escape关闭；A/B白天原人物完整显示。证据`../../../evidence/illustrated-entry-20261015/`：d-day-image-entry.jpg、d-night-image-entry.jpg、d-day-image-entry-800.jpg、a-day-image-entry.jpg、b-day-image-entry.jpg，D昼夜截图16:35交付。新迭代未发布，Windows及未列明矩阵未验；此前小图方案及截图仅作沿革。
+
+**17:03最终放大迭代，功能分支发布已核对**：main-DWHVmUFP经CSS调整放大实际主体、压缩caption，无新资产；图片槽约在182px卡片占80%、294px卡片占88%（caption有36px下限），不声称各尺寸普遍90%。聚焦319项/14文件与TypeScript/Vite通过。Linux原生D昼夜1180×812及白天800×600双列已验；SingleImage/novel/game/video绘制边缘完整，昼夜截图16:49交付。证据`../../../evidence/illustrated-dominance-20261015/`内d-day-dominant.jpg、d-night-dominant.jpg、d-day-dominant-800.jpg、d-night-novel-edge-check.jpg、d-night-game-video.jpg及native-verification.txt。最终全量750/750文件通过，11,162测试通过/26跳过/0失败（11,188总数），586.33秒、退出0；2,876文件稳定，聚焦319/319与tsc/Vite退出0。收据`../../../evidence/illustrated-dominance-20261015/portable-summary.json`对应当前main-DWHVmUFP。runtime提交`45ac1ede6c6f4d3e0acf303039aee25692fd42d1`（父ab75067、树`6adb33cb4da2ff84cac35bec3fcc10888e625d74`）已核对功能分支HEAD；20项payload匹配、2,222基线文件保留，共2,242项、零删除。该精确提交workflow/check均0、statuses为空，仅有本地验证证据；main未动、非正式发行。本次文档为发布后状态补记，不代表新一轮runtime验证；下面576.38秒等结果为此前迭代，不替代本次收据。
+
+**17:37自适应/拖拽功能分支发布已核对**：用户要求分类自适应列数、系统卡片拖拽定位并重启保持，以及仅恢复布局顺序。网格改为auto-fill目标16rem，内部≥376px可两列，足够宽时三/四/更多列；沿用应用全局缩放，不新增分类专用缩放滑条。系统拖拽拟由44px grip、排队reorder/session及resetSystemOrder操作负责，main/renderer共用`shared/system-category-order.json`；仅置换根系统分类槽，保留自定义子树/元数据。初次集成6项旧合同失败及teardown未处理错误已修正，重跑15文件415项通过、TypeScript/Vite退出0；最终全量750/750文件通过，11,185测试通过/26跳过/0失败（11,211总数），577.16秒、退出0；2,877份runtime及harness前后一致，含新增共享JSON。聚焦415/415、TypeScript/Vite退出0，当前main-Cr34n7e4；收据`../../../evidence/category-layout-drag-20261015/portable-summary.json`。最终main-Cr34n7e4云端Linux合成数据原生已验：真实grip将图片拖至网站之后、不导航，重启保持网站在图片之前；恢复默认顺序games/software/...，Alt+Up/Down移动及反向操作保持同卡片，名称/资源计数保留，改序后点图片仍打开SingleImage并加载3夹具。宽内容100%三列、Ctrl-minus至83%四列、Ctrl+0重置已验，截图three-columns-final.jpg/four-columns-final.jpg于17:22交付，证据`../../../evidence/category-layout-drag-20261015/`含before/after及restart-order-persisted。main/shared JSON同步后原生启动成功、打包glob源码已核对，但没有新发行包验收；Windows仍未验。runtime提交`f3e52a0037711fa10f78a3bae7e3271d613ad97a`（父d58cdea、树`d7f56b77fc8a9be677a177c75f594e07523d382e`）已核对功能分支HEAD；20项payload匹配、2,223文件保留，共2,243项、零删除，main未动。精确提交workflow/check均0、statuses为空，不称远端CI通过。本次为发布后文档补记，不代表新runtime验证或正式发行。
+
+## 当前在制（2026-10-15 16:01 UTC：分类图标主次与主题昼夜色）
+
+- 最新要求以图标为主、名称为辅：分类居中52px glyph/80px视觉槽，名称次要，说明保留可访问语义但不常驻显示，元信息/动作弱化；illustrated模式保留。正在恢复内部宽度≥380px时双列，不改外层导航/框架
+- 白天浅色、夜间深色均沿各自主题色相；共用棕色夜间底改为A深海蓝、B鼠尾草森林、D午夜蓝紫，不生成新配色插画
+- 当前聚焦分类114项、配色34项通过；当前`main-CdY9h3e0`云端Linux Electron已检查1180×812和800×600：A/B/D昼夜玻璃人物、D minimal/illustrated切换、普通夜间隐藏人物并恢复全宽；入口打开SingleImage、更多菜单打开/Escape关闭、图标主体选择显示详情；中英文800px双列及长英文Open resources无裁切。证据`../../../evidence/category-hierarchy-20261015/`，D昼minimal/夜illustrated截图已交付。首轮全量已终态：750文件749通过/1失败，11,158测试通过/2失败/26跳过，614.77秒，2,876文件稳定；两项均为desktop-rebuild/category-entry-presentation.spec.ts旧期待，仅修测试后6项通过，16:16已启动全量重跑。原生构建之后runtime未改；六张A/B/D截图已交付，D普通及800px中英文证据保留。功能分支HEAD仍ab75067，新批未发布，不声称最终全量通过。A页头月亮区域对比度属此前遗留待润色、未全面审计，Windows未验。此为在制草稿，不把聚焦通过称为完整验收或发布；下方f655d6c9等收据仅是此前已验阶段
+
+## 最新状态快照（2026-10-15 14:53 UTC：导入runtime已发布，验收缺口保留）
+
+- 导入runtime提交`f655d6c9d586f23fdd7532e4a1e3271e730d7168`（父e2556b16，树`68093015cdc6327bec0cf2217e02b8320ff09f5d`）已核对功能分支HEAD；10项payload匹配、2,230其他文件保留，共2,240项，main未动、CI workflow/check/status均0。本地全量通过不等于远端CI或项目全部完成；GTK目录空白/候选键盘原生、Windows与完整业务矩阵仍是缺口。本次文档为提交后的状态补记，不自称包含于该runtime提交
+- D动态runtime已发布并核对功能分支`e2556b16aa4346ad0d033da715aa6749d20545c4`，树`9d746f380e3a0a2f56123bdeecab8eb97b5dd73f`：25项payload匹配、2,214项保留，共2,239项。main未动，workflow/check/status均0；本地748文件通过不称远端CI通过。收据`../../../evidence/motion-scene-20261015/git-publication-receipt.json`
+- 导入阶段验证沿革：修正文本字段Ctrl/Cmd+A误将已排除文件重新全选，66项聚焦通过。首次全量749文件746通过/3失败，11,089测试通过/50失败/26跳过，640.33秒；2,851份runtime稳定，50失败来自旧固定源码摘要期待
+- 摘要更新已审查，138通过/13既有Windows专用跳过，精确hash及防篡改守卫保留。GTK选择器空白阻止候选键盘原生验收；取消操作另暴露真实CANCELLED误报扫描错误，不能把空白选择器或该错误说成已原生修好
+- 取消修正源码现已冻结：资源/全局入口仅在归属核对后按显式cancelled结果走既有清理；trusted CANCELLED及旧取消干净关闭、只清理一次，不扫描/保存/建组草稿，可重开，真实选择/扫描/容量错误保留。非重复10文件聚焦244通过/13既有Windows专用跳过（含14新增测试）；TypeScript/Vite退出0；最终全量749/749文件，11,179测试11,153通过/26跳过/0失败，600.54秒、退出0，2,851份runtime及harness摘要不变
+- 上述导入修改由f655d6c9发布，不属于旧e2556b16；本地全量通过；14:40原生GTK Cancel干净回资源页且无错误、重开导入恢复chooser第1步，截图`../../../evidence/import-shortcut-20261015/native-folder-cancel-fixed.jpg`（先前错误图native-folder-cancel-error.jpg保留）。目录列表空白仍阻止候选Ctrl/Cmd+A原生链，键盘仅有聚焦DOM测试；不是通用GTK修复。D动态的9.23秒原生录屏、1180/800配准和静态回退仍只覆盖下方既有样本，无Windows/Cubism声明
+
+## 前次本地快照（2026-10-15 14:14 UTC：D实验性2.5D接入，全量通过、未发布）
+
+- 新增默认关闭的`characterMotionEnabled`布尔设置，仅D+frosted+已启用theme背景可激活；A/B仍静态，ordinary、用户壁纸、None均不激活。启用时原子替换静态人物场景，关闭恢复静态，避免重复人物；不是Cubism、无眨眼或真实3D
+- 主题库存现563项，新增两张RGBA与原型来源逐字节一致。设备本地时间驱动晨/昼/昏/夜；状态转换、reduced-motion及生命周期有单元覆盖，不声称原生逐时段全部验收
+- 设置16项、场景聚焦102项通过（其中15项已包含，不重复相加），修正测试.at兼容后TypeScript退出0、最终motion-geometry Vite退出0。新全量748/748文件通过，11,155测试11,129通过/26跳过/0失败，601.37秒、退出0；2,850份runtime前后一致，证据`../../../evidence/character-motion-integration-20261015/`；此前746文件通过属于旧静态/玻璃基线
+- Linux原生已验D启用/关闭静态回退、无重复人物、重启保持，以及1180/800右侧可见与头身配准；60帧不同原生画面覆盖9.139秒，编码9.233秒MP4于14:03交付。仅覆盖所述样本，未作Windows/完整生命周期/所有时段原生验收
+- 本轮接入尚未发布；上阶段已核对runtime提交ee52689cf0351b75ba9fd0045b75dc45f0da150a仅作历史发布基线，以下旧“未接入生产”描述对应当时隔离原型。新全量已通过，提交收据待补，未合并main/正式发行
+
+## 前次已验快照（2026-10-15 13:45 UTC：玻璃人物/纯色无人物配对，功能分支已核对）
+
+- 按最新选择配对：玻璃模式显示主题人物，ordinary内建主题使用干净纯色底、不显示人物图片；用户自选壁纸保留。卡片由实际外层owner统一白天44%/夜间40%底色与18px局部blur，嵌套内容透明，避免多层叠色；不是整页模糊
+- 8张规范分类插画PNG保留；illustrated未匹配类型已改为主题语义CategoryGlyph底板，不再使用亮色SVG资源封面块。minimal/illustrated仍是独立分类展示选择，不改真实资源封面或外层导航布局
+- 聚焦39、49、106项分别通过，TypeScript/Vite退出0，当前入口`main-Bw5zeFSe`。D白天/夜间玻璃及夜间ordinary无人物已作Linux原生检查，配对截图13:31交付；本版全量746/746文件通过，11,133测试11,107通过/26跳过/0失败，599.76秒、退出0；最终manifest已闭合：2,842文件不变、零差异，收据portable-summary.json。之前745文件/11,087通过保留为旧基线
+- 功能分支runtime提交`ee52689cf0351b75ba9fd0045b75dc45f0da150a`已于13:45 UTC核对远端HEAD；树`edce6e6a5eb552135e90bd95f646014c72acec91`，97项payload匹配、2,136项基线文件保留，共2,233项、无意外变更。该提交workflow/check/status均为0，只有本地全量通过证据，不称GitHub CI通过；main未动、非正式发行。收据`../../../evidence/character-readability-20261015/git-publication-receipt.json`；以下历史待上传记录仅代表当时状态，本次文档后续提交不自称包含于该runtime提交
+- Windows原生、新安装包及完整业务矩阵未验；旧缩放条纹原因未定。独立2.5D原型不等于Cubism模型，无眨眼/真实3D；真正Cubism仍需受支持Editor或成品模型。保留以下历史失败与已验范围
+
+## 前次本地快照（2026-10-15 10:49 UTC：人物恢复与分类外观，本地测试通过、未发布）
+
+- A/B已恢复各自规范人物身份的v5背景，D保留v3；资产库存561项，其中分类图8项。分类minimal/illustrated设置对两种卡片生效、独立于玻璃开关，illustrated采用104px插画条；不得混同资源真实封面或强制全页玻璃
+- ordinary详情及选中卡片不透明度已修正；侧栏Settings即时导航复用现有保存事务guard（13项测试），caption一致性32项通过。TypeScript/Vite退出0，当前入口`main-D0UANwce`；首轮portable为745文件、6失败文件，11,074测试通过/13失败/26跳过，561.69秒，2,841份runtime稳定；13项失败已诊断为旧图标/default-open inspector期待，焦点返回正确。6测试文件及harness脚本修正后249项聚焦通过，最终重跑745/745文件通过，11,113测试11,087通过/26跳过/0失败，554.79秒、退出0，TypeScript退出0；main-D0UANwce之后未改runtime，最终manifest已核对：TypeScript与重跑期间全部2,841文件不变，runtime/dist匹配main-D0UANwce，收据portable-retry-summary.json，不能用旧11,043通过覆盖此版
+- Linux原生B分类minimal普通/玻璃对照已于09:17交付，A资源及D分类对照09:25交付；最终runtime原生已验普通模式选中卡片/详情不透明、快速关闭玻璃→侧栏→重开仍OFF、快速illustrated→侧栏→重开仍illustrated、重启保持illustrated+glass、800px两列；D夜间普通/玻璃对照10:38交付。合成夹具tag索引重建5行、nativeqa标签3项已确认，仅是本地QA数据范围；无Windows原生或完整业务通过声明
+- 首个Git blob审批曾解决并生成`af6c79…`；后续GitHub审批10:34已转交、目前待确认，远端分支未更新。09:31–10:34容量中断已告知。功能分支基线仍`29a5702`，新源码检查点（Library `libfile_14c76c6a24cc8191bd80cb894bc5f77a`，22,356,462字节）是进行中备份，早于最新测试修正、不是发行包；未更新为最终发布、未合并main或正式发行
+- 待润色：illustrated未匹配类型仍使用原亮色SVG资源封面fallback，无暗色变体且D浅渐变硬编码；规范8张PNG不受影响。下一轮可仅将未匹配fallback换为主题令牌CategoryGlyph底板，当前冻结runtime尚未实施，不声称视觉润色全完成
+- 下列08:24/08:22测试与原生结果保留为历史本地快照；用户设计复审仍开放，本地全量通过，最终manifest已核对，待润色项仍开放。图片角色与材质边界见[图片放置计划](image-placement-plan.md)
+
+## 前次本地快照（2026-10-15 08:24 UTC：选择性玻璃与场景分工，设计复审中、未发布）
+
+- 用户08:22新反馈要求A/B/D各有人物、分类密集区恢复局部磨砂与可读性，并重新目视检查；当前设计已重开，尚未获得整体接受。A/B人物身份/资产及共享表面/分类正在审查，允许密集卡片局部选择性模糊，同时避免整页模糊或遮挡人物区域。以下最终测试/原生结果保留为反馈前的本地快照，不覆盖新修改
+- 最后已发布基线仍为`29a5702`；当前修改未上传/更新远端引用。GitHub原始审批提示“Allow GitHub to create a Git blob?”自07:37待确认；未合并main、未正式发行
+- 常驻页面清楚呈现场景/人物，玻璃限打开的设置/窗口/popover；独立ordinary/frosted与原保存owner保留。六张A/B/D日夜背景各有用途，D旧独立portrait停用，真实封面/空态/图标不混用，见[图片放置计划](image-placement-plan.md)
+- 最终`main-DIzjw6dE`构建及`tsc-chip-final`退出0；**最终portable740/740文件通过，11,069测试11,043通过/26跳过/0失败，553.02秒、退出0，2,816份runtime不变**。证据`../../../evidence/glass-redesign-20261015/portable-final-summary.json`；按记录排除6个历史材料及5个Windows原生文件，不替代包或完整业务验收
+- 保留本阶段前两轮：首轮740文件739通过/1失败，11,066测试11,039通过/1失败/26跳过，594.12秒；旧D文件名期待以一行修正、14项持久化测试通过。中间重跑740/740文件，11,067测试11,041通过/26跳过，548.50秒、退出0。分别见同目录`portable-summary.json`、`portable-retry-summary.json`；均记录2,816份runtime稳定，不能把中间通过替代后续chips/caption补丁最终运行
+- 有界Linux原生已验A/B/D日夜资源/设置、独立切换保持；D资源800px/131%两列、分类人物避让清楚。最终D Home1180×812及800×600在chips/caption修正后人物清楚，适用宽度收藏至少两列，More弹层不裁切；证据`d-home-accepted.jpg`、`d-home-800-accepted.jpg`在上述目录。播放器玻璃浮层及特殊文件名Track2播放到90/90秒已见
+- 本受控周期未复现缩放条纹；此前条纹及终端受影响的记录仍未定因，不能声称根因修复。当前没有重新构建安装包或Windows原生验收；下面旧包/旧阶段结果仅对应当时版本。4s/8s性能预算为已授权验收条件调整，不是稳定提速证明
+- 隔离`prototypes/character-motion`自定义2.5D增加本机晨/昼/昏/夜及手动覆盖，14项确定性测试和时区重跑通过；浏览器AutoNight→手动Dusk→手动Night→Auto及暂停保持已验。头身/视差动画和6秒录屏已交付，脚部轻微漂浮待完善；未接入生产，无Cubism绑定、眨眼或真实3D。真正Cubism需受支持Windows/macOS上的Editor或提供成品模型
+
+## 上一阶段已验证快照（2026-10-15 04:19 UTC：左侧播放器、独立材质与功能配色）
+
+- 功能分支已于04:13:55正常fast-forward至`0f8b693a8bc8bad53f721f70f9668a47c1b5a22c`，树`99eda184c0cd4dc56519435ee8a1ccc4b262d068`；99条路径及远端已核对，check-runs=0不等于CI通过。收据`../../../evidence/ui-recovered-final/published.json`；未合并主分支、未正式发行，81acf8b/f0f9698仅为恢复检查点
+- 播放器40px封面位于左导航设置/用户入口上方；导航隐藏才使用边缘备用入口，相邻浮层按视口约束定位。单一GlobalAudioPlayer引擎仅切展示，AudioSettings保留左侧默认/可选底部，沿原保存/退出owner及重置广播；portal纳入导航焦点圈，空入口不占Tab
+- 独立`appearance.surfaceMaterial`选择ordinary/frosted，经`data-surface-material`统一资源/首页/密码本及播放器；缺省兼容A/auto玻璃，显式选择独立于themeId。仅frosted且theme/user背景时清除指定不透明祖先，ordinary、None及拖拽边界保持；不另造资源或主题状态
+- 内建功能accent沿primary统一，D夜间为暖中性而非玫红；主/次/选中层级、前景及开关拇指用语义令牌。装饰性A/B/D素材与美术accent保留，四语言键补齐；资源网格流动列宽约380px内部宽度可容两列，更窄单列；窄空详情派生可见性不改桌面手动偏好
+- 用户授权50k/100k预算由3s/6s改为4s/8s，是验收条件调整而非提速证明；数据规模、SQL次数、正确性、内存和测试超时不变，旧门禁失败保留。恢复后定向播放器116、材质36、配色33、MediaCard边框11、viewport普通/shuffle各17项通过，范围不相加为全量
+- **最新所选portable通过**：735/735文件，11,032测试11,006通过/0失败/26跳过，514.65秒，退出0；2,839份源码及dist前后一致。证据`../../../evidence/ui-recovered-retry/verification-summary.json`；有意排除6个历史材料及5个Windows原生文件，不是无排除完整套件或稳定时延保证
+- 恢复后首轮735文件734通过/1失败、11,032测试11,005通过/1失败/26跳过，509.51秒、退出1，2,167份源码一致；唯一typography-last导入顺序失败以main.scss恢复末尾导入修正，15定向项、TypeScript及Vite通过，再执行上述重跑。证据`../../../evidence/ui-recovered-final/verification-summary.json`；最终入口`main-CD5z7fHC.js`
+- 更早UI聚合732文件725通过/7失败（10,906通过/56失败/26跳过）与733文件732通过/1失败（10,977通过/3失败/26跳过）仍属历史失败；旧R8精确CSS锚、设置/配色/网格合同及3项桌面viewport夹具分别跟进，不抹去失败或降低安全断言
+- 当前Linux原生A/B/D日夜样本已见左播放器/统一功能色，131%双列；特殊文件名WAV第2曲播放、暂停及seek45秒通过，frosted跨D→B→A及重启保持（数据库核对）。图片/日志在`../../../evidence/ui-recovered-final/`；日间Ctrl+Q观察到清理，但无捕获数字退出码，不写exit0；设置初帧短暂默认ON后加载ordinary属待润色，未证明持久化丢失
+- **交互式OS缩放曾出现条纹，原因未定、仍待调查**；应用关闭后终端也受影响。相同构建/启动参数正常重启后，普通1180×812→800×600及玻璃800×600→1173×796→800×600未复现，131%双列且无空右侧遮罩；截图`../../../evidence/ui-recovered-final/d-ordinary-800.png`及`d-frosted-800-resize-recheck.png`。当前GPU禁用，重测不等于根因修复；非全主题/状态/听觉质量或Windows认证，旧SIGSEGV仍未定因
+- 新鲜Linux tar构建退出0：`../../../package-left-glass-final-20261015/out-tar/藏宝箱 0.7.5.tar.gz`；实际ASAR803份runtime、11配置、4第三方文件及许可证核对通过，提取Electron ABI121/SQLite探针退出0。报告`../../../package-left-glass-final-20261015/evidence/report.md`；实际提取tar已完成有界GUI验收：新合成profile的D日间131%双列图库、含#/?/中文/%文件名第2曲播放，左侧弹层显示QA Quiet Track 2及00:22/01:30；正常Ctrl+Q退出0（04:18:04）。证据`../../../package-left-glass-final-20261015/evidence/native-acceptance/run-82qzGDI9/`内package-gallery.png、package-player.png及exit-code.txt。未验包内重启持久化/完整业务/Windows；AppImage helper缺失、本轮未构建，不改变此前缺libfuse.so.2证据
+- 本轮仅协调现有模块/接口与验收状态；恢复/自动更新禁用及技能上传暂停保持。旧最新快照逐字保存至[阶段记录](status-history-ui-20261015.md)，原三份历史归档不改；功能分支已发布，本次为状态文档后续更新
+
