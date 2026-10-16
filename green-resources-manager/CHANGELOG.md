@@ -12,6 +12,8 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 **2026-10-16 09:08 media-group本地验证通过，待发布**：main-aO8q已作Linux标准跨页组原生检查：显示真实成员名/组主成员回退，跨页成员可用；封面进入正确SingleImage并返回主Novel，显式详情动作打开已关闭侧栏；创建窗口真实名称及全局遮罩完整。第二组创建、退出0/重启后2组5成员保持；导出核对9资源、20夹具文件及来源QA库不变，integrity=ok。证据`../../evidence/media-group-repair-native/`。广域95文件/1,542项、定向222、独立34及59项分别通过，不相加为全量；最终TypeScript退出0；portable764/764文件通过，11,422测试通过/26跳过/0失败（11,448总数），562.15秒退出0，2,913份source/runtime/harness/tests稳定。最后仅修非法category夹具，相关31项及独立4项通过；广域95文件1,542项保留为独立范围。收据`../../evidence/media-group-integration/portable-final-summary.json`；实际提取包main-aO8q已验2组卡片名称/5成员保留、显式打开详情、封面路由到正确SingleImage的D详情、退出0。截图`../../package-media-group-final/evidence/package-two-groups.jpg`及package-cover-route.jpg；仅已有标准跨页组smoke，未验新包创建或自定义分类原生。自定义分类仅自动测试，Windows未验；发布基线422a，本轮未发布。
 
+**2026-10-16 09:30旧宠物桥本地验证通过，待发布**：两份main preload（electron/preload.js、public/preload.js）及语义manifest移除无handler/consumer的getPetGamesData/get-pet-games-data；增加负向断言，旧精确key计数夹具仅按263→262、排除11项后的252→251更新，保留精确语义校验。聚焦149项、广域14文件224项、TypeScript/Vite通过，最终portable764/764文件通过，11,424测试通过/26跳过/0失败（11,450总数），566.45秒、2,913文件稳定；TypeScript/Vite退出0。收据`../../evidence/obsolete-pet-bridge/portable-summary.json`。实际包ASAR两份main preload不再暴露旧桥，隔离pet preload逐字节不变、7 API保留；提取包普通资源启动/退出0已验，截图`../../package-pet-bridge-final/evidence/package-resource-startup.jpg`。这不是pet窗口UI验收，不改变其他宠物API或activityEnabled=false；未发布，基线a7910bd。另在独立副本验既有文件夹原生链，不代表新runtime改动。
+
 ## 2026-10-16 本地验证通过、待发布：重启后恢复结果通知
 
 - 复用既有通知host，readiness后交付restored/rolledback，双ID确认及竞态/重试保护；结果保持至手动关闭，不重置旧ack

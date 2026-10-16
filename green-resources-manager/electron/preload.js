@@ -294,8 +294,6 @@ const electronApi = {
   setPetWindowZoom: (zoomLevel) => ipcRenderer.invoke('set-pet-window-zoom', zoomLevel),
   getPetWindowZoom: () => ipcRenderer.invoke('get-pet-window-zoom'),
   adjustPetWindowZoom: (delta) => ipcRenderer.invoke('adjust-pet-window-zoom', delta),
-  // Get pet games data
-  getPetGamesData: () => ipcRenderer.invoke('get-pet-games-data'),
   
   // Tab management
   tabCreate: (options) => ipcRenderer.invoke('tab-create', options),

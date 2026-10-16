@@ -29,7 +29,7 @@
 | 本地封面URL | recommendationCoverUrl已处理编码、已存在URL保留及非法输入拒绝 | 盘符/UNC字符串测试不等于Windows原生加载 |
 | 详情四语言 | DetailPanel指定收藏/关闭/缺文件/评价标签已沿四locale本地化 | 用户内容/自定义标签不变，不等于全部可编辑详情验收 |
 
-依据[接口实现记录](interface-registry.md)及其中recommendation-gallery-next收据；以上项目不再列为“未实现”。紧凑密度、长chip及图标光学调整仍须具体画面；后续media-group实际原生生命周期计划使用可丢弃QA数据，尚无该新轮完成证据。未使用getPetGamesData暴露面的清理留待通知里程碑发布后审查，不在本次实施。
+依据[接口实现记录](interface-registry.md)及其中recommendation-gallery-next收据；以上项目不再列为“未实现”。紧凑密度、长chip及图标光学调整仍须具体画面；后续media-group实际原生生命周期计划使用可丢弃QA数据，尚无该新轮完成证据。未使用getPetGamesData主窗口暴露面已在09:21候选移除，负向/精确合同及149聚焦、14文件224项和类型/构建通过；包普通启动/退出已验，最终764文件/11,424通过/26跳过、566.45秒、2,913稳定，类型/构建通过；发布待执行，未作宠物窗口原生验收。
 
 ## 历史设计路线图（原文保留；“五项均待实现”仅为当时审计）
 

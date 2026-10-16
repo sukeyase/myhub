@@ -212,8 +212,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setPetWindowZoom: (zoomLevel) => ipcRenderer.invoke('set-pet-window-zoom', zoomLevel),
   getPetWindowZoom: () => ipcRenderer.invoke('get-pet-window-zoom'),
   adjustPetWindowZoom: (delta) => ipcRenderer.invoke('adjust-pet-window-zoom', delta),
-  // ...
-  getPetGamesData: () => ipcRenderer.invoke('get-pet-games-data'),
   
   // ...
   tabCreate: (options) => ipcRenderer.invoke('tab-create', options),

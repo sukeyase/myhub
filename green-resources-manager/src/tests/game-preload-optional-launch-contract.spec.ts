@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and 252-key baseline plus explicit snapshot and exit APIs', () => {
+it('accepts the full preload against the fixed optional launch contract and 251-key baseline plus explicit snapshot and exit APIs', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -74,17 +74,17 @@ it('accepts the full preload against the fixed optional launch contract and 252-
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(263)
-  expect(new Set(analysis.keys).size).toBe(263)
+  expect(analysis.keys).toHaveLength(262)
+  expect(new Set(analysis.keys).size).toBe(262)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(263)
+  expect(analysis.expectedKeys).toHaveLength(262)
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
   expect(analysis.keys.filter((key: string) => exitApis.includes(key)).sort()).toEqual([...exitApis].sort())
   const snapshotApis = ['databaseSnapshotCreate', 'databaseSnapshotInspect', 'databaseSnapshotRestore', 'databaseSnapshotOpenLast']
   expect(analysis.keys.filter((key: string) => snapshotApis.includes(key)).sort()).toEqual([...snapshotApis].sort())
   const outcomeApis = ['databaseRestoreGetOutcome', 'databaseRestoreAcknowledgeOutcome', 'onDatabaseRestoreOutcomeReady']
   expect(analysis.keys.filter((key: string) => outcomeApis.includes(key)).sort()).toEqual([...outcomeApis].sort())
-  expect(analysis.keys.filter((key: string) => ![...exitApis, ...snapshotApis, ...outcomeApis].includes(key))).toHaveLength(252)
+  expect(analysis.keys.filter((key: string) => ![...exitApis, ...snapshotApis, ...outcomeApis].includes(key))).toHaveLength(251)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],
     ['databaseSnapshotInspect', 'database-snapshot-inspect', 0],

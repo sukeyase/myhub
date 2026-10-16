@@ -35,6 +35,17 @@ function loadPreload(p: string) {
 describe('preload contract', () => {
   afterEach(restore)
 
+  it.each(['electron', 'public'])('%s/preload omits the obsolete pet games bridge', (directory) => {
+    const { invoke, getApi } = mockElectron()
+    loadPreload(`../../${directory}/preload`)
+    const api = getApi()
+    expect(api).not.toBeNull()
+    expect(api).not.toHaveProperty('getPetGamesData')
+    expect(readFileSync(resolve(process.cwd(), directory, 'preload.js'), 'utf8'))
+      .not.toContain('get-pet-games-data')
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
   it('electron/preload exposes and invokes all storage APIs', () => {
     const { invoke, getApi } = mockElectron()
     loadPreload('../../electron/preload')

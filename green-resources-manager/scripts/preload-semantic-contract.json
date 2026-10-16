@@ -148,7 +148,6 @@
       ["setPetWindowZoom", "set-pet-window-zoom", 1],
       ["getPetWindowZoom", "get-pet-window-zoom", 0],
       ["adjustPetWindowZoom", "adjust-pet-window-zoom", 1],
-      ["getPetGamesData", "get-pet-games-data", 0],
       ["tabCreate", "tab-create", 1],
       ["tabClose", "tab-close", 1, [{ "tabId": 0 }]],
       ["tabActivate", "tab-activate", 1, [{ "tabId": 0 }]],

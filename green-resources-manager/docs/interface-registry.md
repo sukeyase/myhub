@@ -18,6 +18,10 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 接口责任：沿既有media-group身份/成员关系与页面路由owner解析名称、主成员及跨页资源；显式打开详情不再受已保存关闭偏好阻挡。创建确认仍由原写库owner完成，overlay仅展示层修正，不重建组存储或跨页资源状态。
 
+**2026-10-16 09:30旧宠物桥本地验证通过，待发布**：两份main preload（electron/preload.js、public/preload.js）及语义manifest移除无handler/consumer的getPetGamesData/get-pet-games-data；增加负向断言，旧精确key计数夹具仅按263→262、排除11项后的252→251更新，保留精确语义校验。聚焦149项、广域14文件224项、TypeScript/Vite通过，最终portable764/764文件通过，11,424测试通过/26跳过/0失败（11,450总数），566.45秒、2,913文件稳定；TypeScript/Vite退出0。收据`../../../evidence/obsolete-pet-bridge/portable-summary.json`。实际包ASAR两份main preload不再暴露旧桥，隔离pet preload逐字节不变、7 API保留；提取包普通资源启动/退出0已验，截图`../../../package-pet-bridge-final/evidence/package-resource-startup.jpg`。这不是pet窗口UI验收，不改变其他宠物API或activityEnabled=false；未发布，基线a7910bd。另在独立副本验既有文件夹原生链，不代表新runtime改动。
+
+宠物隔离接口仍由`electron/preload/pet-preload.js`和`electron/window/pet-window.js`的PET_ONLY_ROLES守卫拥有，类型在`src/global.d.ts`；现有earnings消费者不变。本次只缩小main桥，不添加跨窗口通用能力。
+
 ## 恢复结果通知合同（2026-10-16 07:44，未发布）
 
 既有notification host在readiness后消费restored/rolledback，双request ID ack独立关联；订阅/查询竞态、ack重试有覆盖，既有ack不重置。两类通知持续到手动关闭，普通重启不重复已确认结果。main-D91VGN2l原生成功路径及主机身份/完整性通过；rollback仅自动测试，最终包已有界验证已恢复profile显示/不重复/退出0，最终全量待结果；未做包UI新恢复或原生rollback，仅合成profile，生产/default/Windows不启用。
