@@ -60,6 +60,9 @@ import type {
   DatabaseSnapshotInspectResult,
   DatabaseSnapshotOpenLastResult,
   DatabaseSnapshotRestoreResult,
+  DatabaseRestoreOutcomeIdentity,
+  DatabaseRestoreGetOutcomeResult,
+  DatabaseRestoreAcknowledgeOutcomeResult,
 } from './types/databaseSnapshot'
 import type {
   FolderRouteFailureCode,
@@ -383,6 +386,9 @@ declare global {
       databaseSnapshotInspect?: () => Promise<DatabaseSnapshotInspectResult>
       databaseSnapshotOpenLast?: () => Promise<DatabaseSnapshotOpenLastResult>
       databaseSnapshotRestore?: (candidateId: string) => Promise<DatabaseSnapshotRestoreResult>
+      databaseRestoreGetOutcome?: () => Promise<DatabaseRestoreGetOutcomeResult>
+      databaseRestoreAcknowledgeOutcome?: (identity: DatabaseRestoreOutcomeIdentity) => Promise<DatabaseRestoreAcknowledgeOutcomeResult>
+      onDatabaseRestoreOutcomeReady?: (callback: () => void) => () => void
 
 	      // 资源文件夹操作（�?阶段�?
 	      folderCreate: (input: { pageId: string; resourceType: string; sourceOpId: string; folder: { name: string; description?: string; tags?: string[]; metadata?: Record<string, unknown>; physicalFolderPath?: string; storageBinding?: import('./types/storageBinding').StorageBinding | null; defaultOpenMode?: 'expand' | 'window'; parentFolderId?: string | null } }) => Promise<{ ok: boolean; data?: any; code?: string; message?: string }>

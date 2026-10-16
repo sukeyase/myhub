@@ -254,7 +254,10 @@
     "restoreCancel": "復元をキャンセル",
     "restoreRequestFailed": "復元を開始できませんでした。一部のバックグラウンドサービスはすでに停止している可能性があります。復元を再試行するか、キャンセルしてアプリを再起動してから続行してください。",
     "restoreRecoveryRequired": "再起動リクエストを安全に完了またはキャンセルできませんでした。一部のバックグラウンドサービスはすでに停止している可能性があります。アプリを開いたまま、テスト用プロファイルを確認してから続行してください。",
-    "detailsRestoreButton": "詳細を確認して復元"
+    "detailsRestoreButton": "詳細を確認して復元",
+    "restoreOutcomeTitle": "データベースの復元",
+    "restoreOutcomeRestored": "データベースを復元し、アプリを正常に再起動しました。",
+    "restoreOutcomeRolledBack": "復元を完了できなかったため、以前のデータベースに戻しました。"
   },
   "archive": {
     "title": "圧縮ファイルのパスワード",

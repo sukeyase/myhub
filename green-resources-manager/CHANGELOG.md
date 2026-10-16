@@ -8,6 +8,14 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 **17:37自适应/拖拽功能分支发布已核对**：用户要求分类自适应列数、系统卡片拖拽定位并重启保持，以及仅恢复布局顺序。网格改为auto-fill目标16rem，内部≥376px可两列，足够宽时三/四/更多列；沿用应用全局缩放，不新增分类专用缩放滑条。系统拖拽拟由44px grip、排队reorder/session及resetSystemOrder操作负责，main/renderer共用`shared/system-category-order.json`；仅置换根系统分类槽，保留自定义子树/元数据。初次集成6项旧合同失败及teardown未处理错误已修正，重跑15文件415项通过、TypeScript/Vite退出0；最终全量750/750文件通过，11,185测试通过/26跳过/0失败（11,211总数），577.16秒、退出0；2,877份runtime及harness前后一致，含新增共享JSON。聚焦415/415、TypeScript/Vite退出0，当前main-Cr34n7e4；收据`../../evidence/category-layout-drag-20261015/portable-summary.json`。最终main-Cr34n7e4云端Linux合成数据原生已验：真实grip将图片拖至网站之后、不导航，重启保持网站在图片之前；恢复默认顺序games/software/...，Alt+Up/Down移动及反向操作保持同卡片，名称/资源计数保留，改序后点图片仍打开SingleImage并加载3夹具。宽内容100%三列、Ctrl-minus至83%四列、Ctrl+0重置已验，截图three-columns-final.jpg/four-columns-final.jpg于17:22交付，证据`../../evidence/category-layout-drag-20261015/`含before/after及restart-order-persisted。main/shared JSON同步后原生启动成功、打包glob源码已核对，但没有新发行包验收；Windows仍未验。runtime提交`f3e52a0037711fa10f78a3bae7e3271d613ad97a`（父d58cdea、树`d7f56b77fc8a9be677a177c75f594e07523d382e`）已核对功能分支HEAD；20项payload匹配、2,223文件保留，共2,243项、零删除，main未动。精确提交workflow/check均0、statuses为空，不称远端CI通过。本次为发布后文档补记，不代表新runtime验证或正式发行。
 
+**2026-10-16 08:06当前门禁**：最终结果通知门禁TypeScript退出0；portable762/762文件通过，11,404测试通过/26跳过/0失败（11,430总数），576.68秒退出0，2,910文件稳定；广域45文件783项通过。收据`../../evidence/restore-outcome-integration/portable-final-summary.json`；当前发布基线a46f，本增量待发布。原生/包仍限定成功恢复后的显示、通知持续/手动关闭/不重复及退出；rollback未作原生验收，生产/default/Windows仍禁用。
+
+## 2026-10-16 本地验证通过、待发布：重启后恢复结果通知
+
+- 复用既有通知host，readiness后交付restored/rolledback，双ID确认及竞态/重试保护；结果保持至手动关闭，不重置旧ack
+- main-D91VGN2l合成profile原生恢复成功后通知持续超过40秒，手动关闭、普通重启不重复且退出0；身份收据匹配、四DB完整性ok、原库/回滚副本保留
+- rollback为自动测试而非原生验收；最终提取包已验恢复后profile显示/不重复/退出0（非包UI新恢复或原生rollback）；全量运行、未发布，生产/default/Windows保持禁用
+
 ## 2026-10-16 本地验证通过、待发布：仅合成profile的恢复确认与冷启动
 
 - 增加显式摘要详情/确认入口，取消保留原库；合成profile通过收据关联恢复请求、冷启动准入与renderer-ready，生产/default/Windows继续禁用

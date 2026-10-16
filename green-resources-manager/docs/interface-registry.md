@@ -12,6 +12,12 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 **17:37自适应/拖拽功能分支发布已核对**：用户要求分类自适应列数、系统卡片拖拽定位并重启保持，以及仅恢复布局顺序。网格改为auto-fill目标16rem，内部≥376px可两列，足够宽时三/四/更多列；沿用应用全局缩放，不新增分类专用缩放滑条。系统拖拽拟由44px grip、排队reorder/session及resetSystemOrder操作负责，main/renderer共用`shared/system-category-order.json`；仅置换根系统分类槽，保留自定义子树/元数据。初次集成6项旧合同失败及teardown未处理错误已修正，重跑15文件415项通过、TypeScript/Vite退出0；最终全量750/750文件通过，11,185测试通过/26跳过/0失败（11,211总数），577.16秒、退出0；2,877份runtime及harness前后一致，含新增共享JSON。聚焦415/415、TypeScript/Vite退出0，当前main-Cr34n7e4；收据`../../../evidence/category-layout-drag-20261015/portable-summary.json`。最终main-Cr34n7e4云端Linux合成数据原生已验：真实grip将图片拖至网站之后、不导航，重启保持网站在图片之前；恢复默认顺序games/software/...，Alt+Up/Down移动及反向操作保持同卡片，名称/资源计数保留，改序后点图片仍打开SingleImage并加载3夹具。宽内容100%三列、Ctrl-minus至83%四列、Ctrl+0重置已验，截图three-columns-final.jpg/four-columns-final.jpg于17:22交付，证据`../../../evidence/category-layout-drag-20261015/`含before/after及restart-order-persisted。main/shared JSON同步后原生启动成功、打包glob源码已核对，但没有新发行包验收；Windows仍未验。runtime提交`f3e52a0037711fa10f78a3bae7e3271d613ad97a`（父d58cdea、树`d7f56b77fc8a9be677a177c75f594e07523d382e`）已核对功能分支HEAD；20项payload匹配、2,223文件保留，共2,243项、零删除，main未动。精确提交workflow/check均0、statuses为空，不称远端CI通过。本次为发布后文档补记，不代表新runtime验证或正式发行。
 
+**2026-10-16 08:06当前门禁**：最终结果通知门禁TypeScript退出0；portable762/762文件通过，11,404测试通过/26跳过/0失败（11,430总数），576.68秒退出0，2,910文件稳定；广域45文件783项通过。收据`../../../evidence/restore-outcome-integration/portable-final-summary.json`；当前发布基线a46f，本增量待发布。原生/包仍限定成功恢复后的显示、通知持续/手动关闭/不重复及退出；rollback未作原生验收，生产/default/Windows仍禁用。
+
+## 恢复结果通知合同（2026-10-16 07:44，未发布）
+
+既有notification host在readiness后消费restored/rolledback，双request ID ack独立关联；订阅/查询竞态、ack重试有覆盖，既有ack不重置。两类通知持续到手动关闭，普通重启不重复已确认结果。main-D91VGN2l原生成功路径及主机身份/完整性通过；rollback仅自动测试，最终包已有界验证已恢复profile显示/不重复/退出0，最终全量待结果；未做包UI新恢复或原生rollback，仅合成profile，生产/default/Windows不启用。
+
 ## 当前恢复集成边界（2026-10-16 06:44，未发布）
 
 - 显式摘要详情动作交付现有确认/取消owner；取消不得更改原库，确认采用started收据与committed会话request关联，不用自动弹窗消失推断成功
@@ -752,3 +758,11 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 - `database-restore-ui-request.js` writes a main-owned durable `.restore-request.json` only after exit preparation and service stop. Cold startup validates it under the profile lock. Selection replacement invalidates prior candidate IDs.
 - A queued Electron relaunch cannot be unscheduled. If quit fails after scheduling, retain recovery-required state rather than offering retry/cancel. Background services may already be stopped after post-flush failures.
 - Successful restore is established by the cold-start admission and actual renderer-ready receipt, never by the submission response. GUI verification remains separate from focused tests.
+
+### Synthetic restore outcome feedback (2026-10-16)
+
+- `databaseRestoreGetOutcome()` / `database-restore-get-outcome` returns a verified `{initiatingRequestId,requestId,outcome,scope:'database-only'}` or null; no result is available before the startup owner's durable started receipt and actual renderer readiness. Outcomes are `restored` or `rolled-back`, derived from admitted terminal phase.
+- `onDatabaseRestoreOutcomeReady(callback)` subscribes to `database-restore-outcome-ready`; the existing main GlobalDialogHost subscribes before its first read and uses its existing NotificationService. Folder windows do not participate.
+- `databaseRestoreAcknowledgeOutcome({initiatingRequestId,requestId})` / `database-restore-acknowledge-outcome` accepts only an outcome previously issued to that authorized current main sender. It durably writes `.restore/result-notified.json` without changing pending request, journal, admission, started receipts, or retained databases.
+- Read is non-consuming. The host acknowledges only after a notification ID is accepted, deduplicates within its mounted lifetime, and retries an unsuccessful acknowledgment on a later ready signal. Durable acknowledgment suppresses ordinary subsequent boots. Crash between display and acknowledgment may repeat feedback; this is at-least-once-until-acknowledged, not transactional exactly-once display.
+- Synthetic-only admission remains unchanged. Default/Windows/unadmitted profiles return no outcome. Feedback failure never revokes admission, triggers rollback, or blocks startup.

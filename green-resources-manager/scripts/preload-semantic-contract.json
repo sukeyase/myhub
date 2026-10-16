@@ -240,9 +240,12 @@
       ["databaseSnapshotCreate", "database-snapshot-create", 0],
       ["databaseSnapshotInspect", "database-snapshot-inspect", 0],
       ["databaseSnapshotRestore", "database-snapshot-restore", 1],
-      ["databaseSnapshotOpenLast", "database-snapshot-open-last", 0]
+      ["databaseSnapshotOpenLast", "database-snapshot-open-last", 0],
+      ["databaseRestoreGetOutcome", "database-restore-get-outcome", 0],
+      ["databaseRestoreAcknowledgeOutcome", "database-restore-acknowledge-outcome", 1]
     ],
     "events": [
+      ["onDatabaseRestoreOutcomeReady", "database-restore-outcome-ready", 1, "no-args", "remove-listener"],
       ["onAppExitRequest", "app-exit-request", 1, "payload", "remove-listener"],
       ["onAppZoomChanged", "app-zoom-changed", 1, "payload", "remove-listener"],
       ["onMenuAction", "menu-action", 1, "direct", "on-result"],

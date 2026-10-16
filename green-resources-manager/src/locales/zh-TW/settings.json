@@ -254,7 +254,10 @@
     "restoreCancel": "取消還原",
     "restoreRequestFailed": "無法開始還原。部分背景服務可能已停止。請重試還原，或取消並重新啟動應用程式後再繼續。",
     "restoreRecoveryRequired": "無法安全完成或取消重新啟動請求。部分背景服務可能已停止。請保持應用程式開啟，檢查測試設定後再繼續。",
-    "detailsRestoreButton": "查看詳細資訊與還原"
+    "detailsRestoreButton": "查看詳細資訊與還原",
+    "restoreOutcomeTitle": "資料庫還原",
+    "restoreOutcomeRestored": "資料庫已還原，應用程式已成功重新啟動。",
+    "restoreOutcomeRolledBack": "還原未能完成，已復原原先的資料庫。"
   },
   "archive": {
     "title": "壓縮檔密碼本",

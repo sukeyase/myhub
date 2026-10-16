@@ -376,6 +376,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
 		databaseSnapshotCreate: () => ipcRenderer.invoke('database-snapshot-create'),
 		databaseSnapshotInspect: () => ipcRenderer.invoke('database-snapshot-inspect'),
 		databaseSnapshotRestore: (candidateId) => ipcRenderer.invoke('database-snapshot-restore', candidateId),
+    databaseRestoreGetOutcome: () => ipcRenderer.invoke('database-restore-get-outcome'),
+    databaseRestoreAcknowledgeOutcome: (identity) => ipcRenderer.invoke('database-restore-acknowledge-outcome', identity),
+    onDatabaseRestoreOutcomeReady: (callback) => {
+      const listener = () => callback()
+      ipcRenderer.on('database-restore-outcome-ready', listener)
+      return () => ipcRenderer.removeListener('database-restore-outcome-ready', listener)
+    },
 		databaseSnapshotOpenLast: () => ipcRenderer.invoke('database-snapshot-open-last'),
 
 })

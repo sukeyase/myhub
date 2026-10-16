@@ -254,7 +254,10 @@
     "restoreCancel": "取消恢复",
     "restoreRequestFailed": "无法开始恢复。部分后台服务可能已停止。请重试恢复，或取消并重新启动应用后再继续。",
     "restoreRecoveryRequired": "无法安全完成或取消重启请求。部分后台服务可能已停止。请保持应用打开，检查测试配置后再继续。",
-    "detailsRestoreButton": "查看详情与恢复"
+    "detailsRestoreButton": "查看详情与恢复",
+    "restoreOutcomeTitle": "数据库恢复",
+    "restoreOutcomeRestored": "数据库已恢复，应用已成功重新启动。",
+    "restoreOutcomeRolledBack": "恢复未能完成，已恢复原来的数据库。"
   },
   "archive": {
     "title": "压缩包密码本",

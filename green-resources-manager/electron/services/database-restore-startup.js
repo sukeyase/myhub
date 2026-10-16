@@ -147,6 +147,13 @@ function waitForRendererReady(webContents, timeoutMs = 16000) {
     } catch (error) { finish(error) }
   })
 }
+function getOwnedRestoreOutcome() {
+  if (!rendererReady || !startup?.admission || !startup.initiatingRequestId) return null
+  const phase = startup.admission.phase
+  if (phase !== 'committed' && phase !== 'rolled-back') return null
+  return { context: startup.context, initiatingRequestId: startup.initiatingRequestId,
+    requestId: startup.admission.requestId, outcome: phase === 'committed' ? 'restored' : 'rolled-back' }
+}
 function observeMainWindow(window) {
   if (!startup) return
   if (focusPending) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); focusPending = false }
@@ -171,6 +178,11 @@ function observeMainWindow(window) {
         require('./database-restore-session').writeJson(current.context, path.join(current.context.stage, `started-${current.bootId}.json`), receipt)
       }
       rendererReady = true
+      // Notification is advisory. A delivery failure cannot revoke durable
+      // admission/readiness or alter the restored database.
+      if (getOwnedRestoreOutcome()) {
+        try { window.webContents.send('database-restore-outcome-ready') } catch (_) {}
+      }
       console.log('[GRM-OWNED-STARTUP]' + JSON.stringify({ event: 'main-renderer-ready', initiatingRequestId: current.initiatingRequestId, requestId: current.admission?.requestId || null, bootId: current.bootId, pid: process.pid }))
     } catch (error) {
       // Admission already allows writes. Failure here can NEVER authorize rollback.
@@ -178,4 +190,4 @@ function observeMainWindow(window) {
     }
   })
 }
-module.exports = { waitForRendererReady, profiles, isOwnedProfileSelected, openOwnedContext, admitOwnedProfile, startOwnedProfile, observeMainWindow, hasSingleInstanceLock: () => singleInstanceLock, getOwnedStartupContext: () => rendererReady ? startup?.context || null : null }
+module.exports = { getOwnedRestoreOutcome, waitForRendererReady, profiles, isOwnedProfileSelected, openOwnedContext, admitOwnedProfile, startOwnedProfile, observeMainWindow, hasSingleInstanceLock: () => singleInstanceLock, getOwnedStartupContext: () => rendererReady ? startup?.context || null : null }

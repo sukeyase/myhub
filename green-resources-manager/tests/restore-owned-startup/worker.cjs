@@ -9,6 +9,30 @@ async function main() {
     app.exit = code => { throw new Error('APP_EXIT_' + code) }
     const launch = process.env.STARTUP_REQUEST_ID ? { mode: 'restore-request', requestId: process.env.STARTUP_REQUEST_ID } : { mode: 'normal' }
     await require('../../electron/services/database-restore-startup').startOwnedProfile(app, launch)
+    if (process.argv[2].startsWith('boot-outcome')) {
+      const service = require('../../electron/services/database-restore-startup')
+      const beforeReady = service.getOwnedRestoreOutcome()
+      const contents = new (require('node:events').EventEmitter)()
+      contents.isDestroyed = () => false
+      contents.executeJavaScript = async () => ({ bridge: true, mounted: true })
+      const signals = []
+      contents.send = channel => {
+        const stage = require('node:path').join(process.env.GRM_TEMP_DATA_ROOT, '.restore')
+        const durableStarted = require('node:fs').readdirSync(stage).some(name => name.startsWith('started-'))
+        signals.push({ channel, durableStarted })
+        if (process.argv[2] === 'boot-outcome-send-fails') throw new Error('TEST_SEND_FAILED')
+      }
+      service.observeMainWindow({ webContents: contents })
+      contents.emit('did-finish-load')
+      await new Promise(resolve => setImmediate(resolve))
+      const outcome = service.getOwnedRestoreOutcome()
+      const ready = service.getOwnedStartupContext() !== null
+      contents.emit('did-start-navigation', {}, 'file:///reload', false, true)
+      console.log(JSON.stringify({ ok: true, beforeReady, signals, ready,
+        outcome: outcome ? { initiatingRequestId: outcome.initiatingRequestId, requestId: outcome.requestId, outcome: outcome.outcome } : null,
+        afterNavigation: service.getOwnedRestoreOutcome() }))
+      return
+    }
     if (process.argv[2] === 'boot-reload') {
       const service = require('../../electron/services/database-restore-startup')
       const contents = new (require('node:events').EventEmitter)()

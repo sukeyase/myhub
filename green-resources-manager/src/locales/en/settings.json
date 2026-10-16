@@ -254,7 +254,10 @@
     "restoreCancel": "Cancel restore",
     "restoreRequestFailed": "The restore could not start. Some background services may already be stopped. Retry the restore, or cancel and restart the app before continuing.",
     "restoreRecoveryRequired": "The restart request could not be safely completed or canceled. Some background services may already be stopped. Keep the app open and check the test profile before continuing.",
-    "detailsRestoreButton": "View details and restore"
+    "detailsRestoreButton": "View details and restore",
+    "restoreOutcomeTitle": "Database restore",
+    "restoreOutcomeRestored": "Database restored. The app restarted successfully",
+    "restoreOutcomeRolledBack": "Restore could not finish. The previous database was recovered."
   },
   "archive": {
     "title": "Archive passwords",

@@ -356,6 +356,11 @@ if (!gotTheLock) {
       restoreRequests: syntheticRestoreRequests,
     })
     
+    require('./services/database-restore-outcome').registerDatabaseRestoreOutcomeHandlers(ipcMain, {
+      getMainWindow: () => mainWindowModule.getMainWindow(),
+      getOutcome: () => require('./services/database-restore-startup').getOwnedRestoreOutcome(),
+    })
+
     // 注册媒体相关的 IPC 处理器
     mediaHandlers.registerIpcHandlers(ipcMain, shell, pathUtils)
     

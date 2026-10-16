@@ -464,6 +464,9 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
       getOwnedStartupContext: () => null,
       observeMainWindow: register('restoreStartup.observeMainWindow'),
     },
+    './services/database-restore-outcome': {
+      registerDatabaseRestoreOutcomeHandlers: register('restoreOutcome.registerHandlers'),
+    },
     './services/database-restore-ui-request': {
       createSyntheticRestoreRequests: () => Object.freeze({
         request: () => { throw new Error('Restore request must not execute in quit fixture') },
@@ -714,6 +717,8 @@ async function expectReadyMain(fixture: MainFixture, expectedApiStarts = 1) {
   expect(fixture.state.databaseInitializationCalls).toBe(1)
   expect(fixture.state.registrations['dataRoot.configureDataRoot']).toBe(1)
   expect(fixture.state.snapshotRegistrationCalls).toBe(1)
+  expect(fixture.state.registrations['restoreOutcome.registerHandlers']).toBe(1)
+  expect(fixture.state.requireCounts['./services/database-restore-outcome']).toBe(1)
   expect(fixture.state.apiStartCalls).toBe(expectedApiStarts)
   expect(fixture.state.registrations['window.createMainWindow']).toBe(1)
   expect(fixture.state.requireCounts.electron).toBe(1)

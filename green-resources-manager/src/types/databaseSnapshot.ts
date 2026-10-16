@@ -38,6 +38,30 @@ export type DatabaseSnapshotRestoreResult =
   | { ok: true; status: 'exit-pending' }
   | DatabaseSnapshotFailureResult
 
+export interface DatabaseRestoreOutcomeIdentity {
+  initiatingRequestId: string
+  requestId: string
+}
+
+export interface DatabaseRestoreOutcome extends DatabaseRestoreOutcomeIdentity {
+  outcome: 'restored' | 'rolled-back'
+  scope: 'database-only'
+}
+
+export type DatabaseRestoreGetOutcomeResult =
+  | { ok: true; result: DatabaseRestoreOutcome | null }
+  | DatabaseSnapshotFailureResult
+
+export type DatabaseRestoreAcknowledgeOutcomeResult =
+  | { ok: true }
+  | DatabaseSnapshotFailureResult
+
+export interface DatabaseRestoreOutcomeCommands {
+  databaseRestoreGetOutcome?: () => Promise<DatabaseRestoreGetOutcomeResult>
+  databaseRestoreAcknowledgeOutcome?: (identity: DatabaseRestoreOutcomeIdentity) => Promise<DatabaseRestoreAcknowledgeOutcomeResult>
+  onDatabaseRestoreOutcomeReady?: (callback: () => void) => () => void
+}
+
 export interface DatabaseSnapshotCommands {
   create?: () => Promise<DatabaseSnapshotCreateResult>
   inspect?: () => Promise<DatabaseSnapshotInspectResult>

@@ -215,3 +215,40 @@ test('main-frame reload revokes synthetic restore capability until restart', asy
   assert.equal(result.readyBefore, true)
   assert.equal(result.readyAfter, false)
 })
+
+for (const action of ['boot-outcome', 'boot-outcome-send-fails']) {
+  test(`${action}: outcome follows durable renderer acknowledgment and delivery cannot revoke it`, async () => {
+    const root = await fixture(); const pending = armPending(root)
+    const result = success(run(root, action))
+    assert.equal(result.beforeReady, null)
+    assert.equal(result.ready, true)
+    assert.deepEqual(result.signals, [{ channel: 'database-restore-outcome-ready', durableStarted: true }])
+    assert.equal(result.outcome.initiatingRequestId, pending.requestId)
+    assert.equal(result.outcome.outcome, 'restored')
+    assert.notEqual(result.outcome.requestId, pending.requestId)
+    assert.equal(result.afterNavigation, null)
+  })
+}
+test('normal startup without UI-request admission emits no outcome', async () => {
+  const root = await fixture()
+  const result = success(run(root, 'boot-outcome'))
+  assert.equal(result.ready, true); assert.equal(result.outcome, null)
+  assert.deepEqual(result.signals, [])
+})
+test('outcome accessor rejects unknown phase and requires readiness plus UI request', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../electron/services/database-restore-startup.js'), 'utf8')
+  const module = { exports: {} }
+  require('node:vm').runInNewContext(source + '\nmodule.exports.setTestState = (value, ready) => { startup = value; rendererReady = ready }', {
+    module, require, process, console,
+  })
+  const service = module.exports
+  const context = {}
+  const state = { context, initiatingRequestId: 'ui-request', admission: { requestId: 'engine-session', phase: 'rolled-back' } }
+  service.setTestState(state, true)
+  assert.equal(service.getOwnedRestoreOutcome().outcome, 'rolled-back')
+  assert.equal(service.getOwnedRestoreOutcome().context, context)
+  service.setTestState({ ...state, admission: { ...state.admission, phase: 'candidate-installed' } }, true)
+  assert.equal(service.getOwnedRestoreOutcome(), null)
+  service.setTestState(state, false); assert.equal(service.getOwnedRestoreOutcome(), null)
+  service.setTestState({ ...state, initiatingRequestId: null }, true); assert.equal(service.getOwnedRestoreOutcome(), null)
+})

@@ -46,6 +46,7 @@ import notificationService from '../../utils/NotificationService.ts'
 import alertService from '../../utils/AlertService.ts'
 import confirmService from '../../utils/ConfirmService.ts'
 import { registerInsertDriveDialog, unregisterInsertDriveDialog } from '../../services/dialogRegistry'
+import { subscribeDatabaseRestoreOutcome } from '../../composables/useDatabaseRestoreOutcome'
 
 interface Props {
   /** DesktopFrame 的通知行目标；为空时由 Teleport disabled 回退到本宿主。 */
@@ -80,6 +81,7 @@ const toastNotification = ref<unknown>(null)
 const alert = ref<unknown>(null)
 const confirm = ref<unknown>(null)
 const insertDriveDialog = ref<InstanceType<typeof InsertDriveDialog> | null>(null)
+let stopRestoreOutcome: (() => void) | undefined
 
 // 版本弹窗：v-model 双向映射到 App 携带的 showVersionModal。
 // 关闭语义统一：FunModal 的右上角关闭 / 遮罩 mousedown 通过 update:modelValue=false
@@ -106,9 +108,22 @@ onMounted(() => {
   try { alertService.init(alert.value) } catch { /* 忽略 */ }
   try { confirmService.init(confirm.value) } catch { /* 忽略 */ }
   if (insertDriveDialog.value) registerInsertDriveDialog(insertDriveDialog.value)
+  if (!props.isFolderWindow) {
+    stopRestoreOutcome = subscribeDatabaseRestoreOutcome(window.electronAPI, (result) => {
+      if (!toastNotification.value || notificationService.toastComponent !== toastNotification.value) return null
+      const restored = result.outcome === 'restored'
+      return notificationService.show(
+        restored ? 'success' : 'warning',
+        t('settings.databaseSnapshot.restoreOutcomeTitle'),
+        t(`settings.databaseSnapshot.${restored ? 'restoreOutcomeRestored' : 'restoreOutcomeRolledBack'}`),
+        { persistent: true },
+      )
+    })
+  }
 })
 
 onBeforeUnmount(() => {
+  stopRestoreOutcome?.()
   unregisterInsertDriveDialog()
   confirmService.release(confirm.value)
 })

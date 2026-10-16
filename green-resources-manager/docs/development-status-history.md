@@ -276,3 +276,13 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 - 新鲜Linux tar构建退出0：`../../../package-left-glass-final-20261015/out-tar/藏宝箱 0.7.5.tar.gz`；实际ASAR803份runtime、11配置、4第三方文件及许可证核对通过，提取Electron ABI121/SQLite探针退出0。报告`../../../package-left-glass-final-20261015/evidence/report.md`；实际提取tar已完成有界GUI验收：新合成profile的D日间131%双列图库、含#/?/中文/%文件名第2曲播放，左侧弹层显示QA Quiet Track 2及00:22/01:30；正常Ctrl+Q退出0（04:18:04）。证据`../../../package-left-glass-final-20261015/evidence/native-acceptance/run-82qzGDI9/`内package-gallery.png、package-player.png及exit-code.txt。未验包内重启持久化/完整业务/Windows；AppImage helper缺失、本轮未构建，不改变此前缺libfuse.so.2证据
 - 本轮仅协调现有模块/接口与验收状态；恢复/自动更新禁用及技能上传暂停保持。旧最新快照逐字保存至[阶段记录](status-history-ui-20261015.md)，原三份历史归档不改；功能分支已发布，本次为状态文档后续更新
 
+
+
+## 2026-10-16 07:57 活跃表修订前原文
+
+以下过期行逐字保留，仅反映更早状态，不覆盖当前模块表。
+
+| 数据库恢复 | 内部coordinator已发布且751文件通过；下一Slice A POSIX适配器开发中，UI/bootstrap仍禁用 | 沿现有安全检查/数据库owner接线，补隔离恢复、失败回滚、重启及数据保留；不得称恢复功能完成或已启用 |
+| 最新Linux包 | 冻结main-Cr34n7e4 tar已完成上述有界原生/重启/退出/SQLite检查 | 包报告汇总及更广矩阵继续跟进；新恢复coordinator未包含，未正式发行 |
+| TXT/PDF/EPUB | `src/components/TextReader.vue`、`PdfReader.vue`、`epub-reader-v2/EbookReader.vue`、`src/services/textReadingService.ts`、`electron/services/text-encoding.js`、`text-chunk-reader.js` | 第20编码/书籍及第23查看器；`results/20-round5-result.md` | `src/tests/text-reader-component.spec.ts`、`text-encoding.spec.ts`、`text-encoding-detect.spec.ts`、`text-index.spec.ts` | 本轮没有各格式原生打开/重开/释放证据；Windows未验 | 补多编码、超大TXT、PDF/EPUB进度、关闭释放；保留现成阅读器，编码覆盖不改源文件 |
+| 恢复 | `electron/services/database-restore-*.js` 有准备/请求/日志/恢复策略组件；设置校验仍明确 `restoreReady === false` | 第30最终恢复要求；当前发布状态明确无可执行恢复流程 | `src/tests/desktop-rebuild/database-restore-request-codec.spec.ts`、`database-restore-journal-store.spec.ts` 等分层用例 | 两端均未证明可执行恢复全链 | **真实功能缺口：安全停库/替换/回滚/重启验证尚未交付。** 不将零散草稿称已完成，也不删除重写已有安全组件 |
