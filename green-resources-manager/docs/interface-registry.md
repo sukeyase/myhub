@@ -1,9 +1,38 @@
 # 现有接口登记表（开发复用入口）
 
+## 12:23当前开发检查点：最终门禁通过，待功能分支发布
+
+- main-COmsel6J/run-l8pgErXy退出0：B普通模式初始保持，同一子窗root→child→leaf；B/A/D在1180宽度阅读capsule清晰、页脚安全，D957控件安全换行，人物背景裁剪未改。收据`../../../evidence/folder-heading-native-20261016/acceptance-summary.json`；本阶段未验夜间、自定义背景、None或Windows
+- 新鲜提取包run-X0bsqfEi已验D玻璃主窗3图片/卡片/页脚、独立root面包屑/child按钮/正确空状态/阅读capsule；子窗聚焦Ctrl+Q关闭双窗、退出0。SQLite完整性ok，4文件夹/9资源/2组5成员、image2归属Leaf保持，六业务表和20夹具未变；未走包内Leaf或全主题矩阵。构建0、831runtime/11config/4thirdparty及ABI121 SQLite探针0，未包含本地诊断Crashpad bootstrap。报告`../../../package-folder-heading-final-20261016/evidence/report.md`
+- 最终portable768/768文件通过，11,477项通过/26跳过/0失败（11,503总数），579.44秒退出0；TypeScript退出0，2,918文件闭包稳定。收据`../../../evidence/folder-visual-polish-20261016/portable-final-summary.json`。本轮门禁已完成并冻结，待基于d87a发布20文件开发检查点；仅解除开发检查点发布暂缓，不代表稳定发行或项目全部完成
+- 已知间歇性原生SIGSEGV在更早归属批次已有记录，当前仍未修复；阻断稳定发行就绪判断。本轮全量已通过，可按授权发布明确保留该已知问题的功能/视觉开发检查点；Windows仍未验，12:16连接检查离线且无任务授权
+
+
+**12:03最新诊断与视觉进度，发布继续暂缓**：本地提取的官方签名/hash已核对Debian调试器依赖未改系统；GDB三次受控“关闭root子窗后Ctrl+Q”均退出0、未捕获信号，仅为未复现，不能称修复。随后视觉CSS1/main-CWUnA67c的run-MzDJKT60在同一子窗实时切换A/B/D后、子窗聚焦Ctrl+Q再次退出139，当前已知问题保留。页脚已验D1180/957、A/B1180和普通B；A/B标题繁忙背景仍失败，最小局部capsule样式后续已有63项测试、审查待完成，不作完整视觉通过结论。本地崩溃转储诊断准备中；此前768文件全量仅对应更早冻结源码，不能视为新CSS门禁。
+
+## 11:44最新门禁：自动测试通过，当前包退出139已复现，发布暂缓
+
+- 最终portable768/768文件通过，11,473项通过/26跳过/0失败（11,499总数），574.58秒；TypeScript退出0，2,918文件闭包稳定。功能分支仍为d87a66e，本轮尚未发布
+- 提取包run-57uCC78h普通根/子窗→开启玻璃后同一子窗实时显示D人物，子窗聚焦Ctrl+Q关闭双窗退出0；未走包内Leaf导航。SQLite完整性ok，4文件夹/9资源/2组5成员、image2归属Leaf保持，六业务表及20夹具核对保留；不声称来源DB字节相同。收据`../../../package-folder-bridge-final-20261016/evidence/package-native-acceptance.json`
+- **当前包已知退出问题**：受控folder-exit-matrix的main-only三次均0；child-closed-first前两次0、第三次139。已完成六次，其余三次暂停作原生诊断。第三次明确先关闭子窗再退出主窗，因此不能归因于“同时清理子窗”；原因尚未证实，发布暂缓排查。当前main-B_WJRCcF及tar未变；证据`../../../evidence/folder-exit-matrix-20261016/matrix-stopped-receipt.json`及runs/child-closed-first-3/exit.txt
+- 先前成功的实时切换/内容保持收据仍有效，但不能概括当前包退出稳定。淡元数据对比及人物/分页重叠仍待视觉复核，不作最终视觉完善声明；历史139记录保留
+
+
+**11:35最新有界原生**：run-yF4gGtYE在同一子窗27262997完成ordinary→frosted→ordinary实时切换，Leaf的1张图片与面包屑保持；子窗聚焦Ctrl+Q关闭双窗，实际退出0。DB integrity=ok、image2仍归属Leaf；收据`../../../evidence/folder-bridge-native-20261016/acceptance-summary.json`。此前两次139原因仍未确认，正在只读调查；此次成功不证明崩溃原因已修复。该时点全量和新包门禁运行中；最新结果及当前包139复现以顶部11:44更新为准，基线d87a66e未变。
+
+**2026-10-16 11:31退出收据更正**：归属批次首次`run-UYpNk5Fu`退出0，但第二次重启`run-sJQ3QG1D/exit.txt`实际为139；此前将第二次重启关闭窗口等同正常退出的结论撤回。归属持久化/导航观察仍保留，最终提取包退出0为独立有界结果。呈现批次`run-J2u9N1P9`同为139，原因尚未确认；该时点新桥原生刚启动；后来run-yF4gGtYE退出0见顶部新收据，仍不作此前139已修复结论。依据`../../../evidence/folder-assignment-native-20261016/run-sJQ3QG1D/exit.txt`，以下旧段落须结合此更正阅读。
+
+## 2026-10-16 外观提交通知契约（本地实现，待后续门禁）
+
+- `electron/ipc/appearance-commit-events.js`复用settings保存owner；提交成功且appearance变化后，仅向其他存活、受信任main/folder窗口发送无payload的`appearance-committed`。不发送设置内容或文件路径，通知失败不回滚已成功提交
+- 两份main preload提供`onAppearanceCommitted(callback)`并返回取消订阅函数；`useAppearance.ts`沿既有外观加载/应用边界接收失效通知，不新增归属或资源写入接口。AppearanceManager维护init/dispose订阅及初始化排队，使用sqliteGetSettings绕过缓存读取并按已知theme IDs验证；共享applyAppearance/applyBackground使未决读取失效，保护本地预览/reset
+- 此前225项聚焦测试及TypeScript退出0；审查发现直接reset入口保护缺口后已补回归，最终九spec/226项与TypeScript退出0，独立四spec/118项通过，构建、实时子窗切换原生、新全量及包验收待结果。此前仅启动材质呈现已验，run-J2u9N1P9退出139保留，不作clean-exit声明；已发布基线d87a66e未变
+
+
 ## 2026-10-16 文件夹归属/窗口边界更新（验证通过，待发布）
 
 - 复用`useResourceFolders.ts`的`folderAssign({resourceId,resourceType,folderId,sourceOpId})`及既有写入owner；传递primitive身份，成功后由`useResourceFolderActions.ts`更新局部归属，不以显示标签替代DB父关系。picker/editor交接取消返回、创建后刷新，不隐式导入或归属
-- 树、编辑遮罩、父级标签和独立窗口仍沿既有owner；main-BgB6 Linux已验三层导航/祖先返回、返回页面根节点关闭子窗并聚焦主窗、Ctrl+Q关闭全部窗口退出0；qaimage2归属Leaf写库/重启保持
+- 树、编辑遮罩、父级标签和独立窗口仍沿既有owner；main-BgB6 Linux已验三层导航/祖先返回、返回页面根节点关闭子窗并聚焦主窗、Ctrl+Q关闭全部窗口但第二次重启进程退出139（见顶部更正）；qaimage2归属Leaf写库/重启保持
 - 广域269文件4,054项通过/5跳过，TypeScript/Vite通过；最终portable767/767文件、11,459通过/26跳过/0失败，562.31秒退出0，TypeScript退出0，2,916文件闭包稳定；收据`../../../evidence/folder-ux-integration/portable-final-summary.json`，当前发布基线6ee9834。失败/重试/stale保护仅自动测试，主窗关闭保留冲突、搜索64层及Windows未完成原生验收。证据`../../../evidence/folder-repair-native-20261016/`及`../../../evidence/folder-assignment-native-20261016/`；来源DB六类业务表与此前备份相等、20夹具文件不变，但整体hash不同，不作字节不变声明。提取包main-BgB6已验已有Leaf成员1、独立窗口三层面包屑/图片，以及子窗聚焦Ctrl+Q关闭双窗退出0；仅读取/生命周期，未验包内新归属或故障注入。截图`../../../package-folder-final/evidence/package-leaf-with-image.jpg`
 
 

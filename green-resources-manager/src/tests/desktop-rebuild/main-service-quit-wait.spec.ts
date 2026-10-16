@@ -553,6 +553,9 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
         ipcHandlers.set(channel, handler)
       },
     },
+    './ipc/appearance-commit-events': {
+      createAppearanceSettingsCommitHandler: (db: any) => (_event: unknown, settings: unknown) => db.saveSettingsToSqlite(settings),
+    },
     './ipc/category-change-events': {
       createCategoriesChangedBroadcaster: () => () => undefined,
     },

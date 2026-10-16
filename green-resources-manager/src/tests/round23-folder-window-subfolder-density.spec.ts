@@ -189,3 +189,34 @@ describe('Round 23 FolderWindowPage subfolder density', () => {
     expect(declarationFor(narrowCard.element, 'min-height', narrowMediaNodes)).toBe('2.75rem')
   })
 })
+
+
+describe('Folder window scoped material', () => {
+  it.each(['ordinary', 'frosted'])('keeps %s paint scoped to its existing owners', async (material) => {
+    const previous = document.documentElement.getAttribute('data-surface-material')
+    document.documentElement.setAttribute('data-surface-material', material)
+    let root: Element | undefined
+    try {
+      const { wrapper } = await mountFolderPage(fixtureFolders(1))
+      root = wrapper.element
+      document.body.appendChild(root)
+      const backgroundFor = (selector: string) => declarationFor(wrapper.get(selector).element, 'background', [...compiledCss.nodes].reverse())
+      const frosted = material === 'frosted'
+      expect(backgroundFor('.grm-desktop-folder-window-page')).toBe(frosted ? 'transparent' : 'var(--bg-page)')
+      expect(backgroundFor('.grm-desktop-folder-window-page__subfolders')).toBe(frosted ? 'transparent' : 'color-mix(in srgb, var(--bg-card) 78%, transparent)')
+      expect(backgroundFor('.grm-desktop-folder-window-page__root-nav')).toBe(frosted ? 'transparent' : 'var(--bg-card)')
+      expect(backgroundFor('.grm-desktop-folder-window-page__subfolder')).toBe(frosted ? 'var(--surface-reading-background, var(--bg-card))' : 'var(--bg-card)')
+      const card = wrapper.get('.grm-desktop-folder-window-page__subfolder').element
+      expect(declarationFor(card, 'backdrop-filter', [...compiledCss.nodes].reverse())).toBe(frosted ? 'var(--surface-reading-filter, none)' : undefined)
+      if (frosted) {
+        const materialRules = styleRulesFor(card).filter(rule => rule.selector.includes('data-surface-material'))
+        expect(materialRules.length).toBeGreaterThan(0)
+        for (const rule of materialRules) expect(rule.selector).toContain(`[${pageScopeId}]`)
+      }
+    } finally {
+      root?.remove()
+      if (previous === null) document.documentElement.removeAttribute('data-surface-material')
+      else document.documentElement.setAttribute('data-surface-material', previous)
+    }
+  })
+})

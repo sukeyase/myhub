@@ -20,7 +20,7 @@ describe('selective reading and window glass composition', () => {
       const value = props(rule)['backdrop-filter']
       return value && value !== 'none'
     })
-    expect(blurred).toHaveLength(2)
+    expect(blurred).toHaveLength(4)
     const overlay = blurred.find(rule => rule.selector.includes('> .adaptive-workspace-shell__panel--overlay'))!
     expect(props(overlay).background).toBe('var(--surface-popover-background)')
     const reading = blurred.find(rule => rule.selector.includes('.media-card[data-type]'))!
@@ -28,6 +28,10 @@ describe('selective reading and window glass composition', () => {
     expect(reading.selector).toContain('.home-package-card')
     expect(props(reading)).toEqual({ background: 'var(--surface-reading-background)', 'backdrop-filter': 'var(--surface-reading-filter)', '-webkit-backdrop-filter': 'var(--surface-reading-filter)' })
     expect(reading.selector).not.toMatch(/workspace|__cover|__preview|home-gallery/)
+    const footer = blurred.find(rule => rule.selector.includes('.fun-pagination >'))!
+    expect(footer.selector).toContain('.grm-desktop-folder-window-page__root-button:not(:hover)')
+    expect(footer.selector).not.toMatch(/__main|__panel|resource-content/)
+    expect(props(footer)['backdrop-filter']).toBe('var(--surface-reading-filter)')
     for (const rule of blurred) expect(rule.selector).toContain(':root[data-surface-material=frosted]')
   })
 
@@ -54,7 +58,7 @@ describe('selective reading and window glass composition', () => {
     const forbidden = ['padding', 'margin', 'width', 'height', 'gap', '--workspace-gap', 'position', 'overflow', 'opacity', 'filter', '--theme-background-image']
     css.walkDecls(decl => { expect(forbidden).not.toContain(decl.prop) })
     expect(props(find('.resource-content:not(.drag-over)')[0])).toEqual({ background: 'transparent' })
-    expect(find('[data-theme=d]')).toHaveLength(7)
+    expect(find('[data-theme=d]')).toHaveLength(14)
     expect(source).not.toContain('!important')
   })
 
@@ -133,7 +137,7 @@ describe('selective reading and window glass composition', () => {
     const scene = find('[data-background-source=theme]').filter(rule => props(rule).background === 'transparent')
     expect(scene).toHaveLength(2)
     const safe = find('[data-background-source=theme]').filter(rule => 'max-inline-size' in props(rule))
-    expect(safe).toHaveLength(3)
+    expect(safe).toHaveLength(5)
     const html = document.documentElement
     for (const theme of ['a', 'b', 'd']) {
       for (const material of ['ordinary', 'frosted']) {
@@ -168,7 +172,7 @@ describe('selective reading and window glass composition', () => {
     expect(props(title)['font-size']).toContain('var(--font-size-base, 0.875rem) * 1.15')
     expect(props(title)).not.toHaveProperty('line-clamp')
     const colors = rules.filter(rule => 'color' in props(rule))
-    expect(colors).toHaveLength(1)
+    expect(colors).toHaveLength(2)
     expect(colors[0].selector).toContain('[data-background-source=theme]')
     expect(colors[0].selector).toContain('.app-page-header__desc')
     expect(props(colors[0])).toEqual({ color: 'var(--text-primary)' })
@@ -189,6 +193,106 @@ describe('selective reading and window glass composition', () => {
       const strings = JSON.parse(readFileSync(`src/locales/${locale}/settings.json`, 'utf8'))
       expect(strings.surfaceMaterial.title).toBe(title)
       expect(strings.surfaceMaterial.description).toBeTruthy()
+    }
+  })
+})
+
+
+describe('scene-safe footer and small reading surfaces', () => {
+  const lane = find('.generic-resource-workspace .fun-pagination').find(rule => 'max-inline-size' in props(rule))!
+  const localMaterial = find('.fun-pagination >').find(rule => 'backdrop-filter' in props(rule))!
+  const contrast = find('.resource-library-folder-tree__state').find(rule => 'color' in props(rule))!
+
+  it('shares collection clearance without touching grid sizing or adding a scene layer', () => {
+    expect(props(lane)).toEqual({ 'inline-size': '100%', 'max-inline-size': 'max(420px, 100% - 220px)', 'box-sizing': 'border-box' })
+    const collection = find('.generic-resource-workspace .resource-library-collection').find(rule => 'max-inline-size' in props(rule))!
+    expect(props(lane)['max-inline-size']).toBe(props(collection)['max-inline-size'])
+    const safeWidth = (available: number) => Math.min(available, Math.max(420, available - 220))
+    expect(safeWidth(950)).toBe(730)
+    expect(safeWidth(670)).toBe(450)
+    expect(safeWidth(390)).toBe(390)
+    expect(props(lane)).not.toHaveProperty('background')
+    expect(props(lane)).not.toHaveProperty('backdrop-filter')
+    expect(props(lane)).not.toHaveProperty('overflow')
+    const library = readFileSync('src/styles/components/library-shell.scss', 'utf8')
+    expect(library).toContain('min-height: 2.75rem')
+    expect(library).toContain('flex-wrap: wrap')
+  })
+
+  it('matches only local owners and preserves errors, disabled controls, other materials and backgrounds', () => {
+    const original = [...document.documentElement.attributes].map(attr => [attr.name, attr.value])
+    const host = document.createElement('div')
+    host.innerHTML = `<div class="generic-resource-workspace"><div class="fun-pagination">
+      <div class="fun-pagination__info"><span class="fun-pagination__info-range">1 item</span></div>
+      <div class="fun-pagination__controls"><button class="fun-pagination__button">Next</button><button class="fun-pagination__button" disabled>Previous</button></div>
+      </div><span class="resource-library-folder-tree__row-meta resource-library-folder-tree__row-meta--error">Error</span></div>
+      <nav class="grm-desktop-folder-breadcrumb"><button class="grm-desktop-folder-breadcrumb__item breadcrumb-item--recovered">Recovered</button></nav>`
+    document.body.append(host)
+    try {
+      for (const theme of ['a', 'b', 'd', 'dark']) for (const material of ['frosted', 'ordinary']) for (const background of ['theme', 'user', 'none']) {
+        document.documentElement.dataset.theme = theme
+        document.documentElement.dataset.surfaceMaterial = material
+        document.documentElement.dataset.backgroundSource = background
+        // Fresh nodes avoid happy-dom's cached ancestor selector matches.
+        const fixture = host.cloneNode(true) as HTMLElement
+        document.body.append(fixture)
+        const enabled = ['a', 'b', 'd'].includes(theme) && material === 'frosted' && background === 'theme'
+        expect(fixture.querySelector('.fun-pagination')!.matches(lane.selector)).toBe(enabled)
+        expect(fixture.querySelector('.fun-pagination__info')!.matches(localMaterial.selector)).toBe(enabled)
+        expect(fixture.querySelector('.fun-pagination__controls')!.matches(localMaterial.selector)).toBe(enabled)
+        expect(fixture.querySelector('.fun-pagination')!.matches(localMaterial.selector)).toBe(false)
+        expect(fixture.querySelector('.fun-pagination__info-range')!.matches(contrast.selector)).toBe(enabled)
+        expect(fixture.querySelector('.fun-pagination__button:not(:disabled)')!.matches(contrast.selector)).toBe(enabled)
+        expect(fixture.querySelector('.fun-pagination__button:disabled')!.matches(contrast.selector)).toBe(false)
+        expect(fixture.querySelector('.resource-library-folder-tree__row-meta--error')!.matches(contrast.selector)).toBe(false)
+        expect(fixture.querySelector('.breadcrumb-item--recovered')!.matches(contrast.selector)).toBe(false)
+        fixture.remove()
+      }
+      expect(props(localMaterial).background).toBe('var(--surface-reading-background)')
+      expect(props(contrast)).toEqual({ color: 'var(--text-primary)' })
+      expect(localMaterial.selector).not.toMatch(/media-info|search|img/)
+    } finally {
+      host.remove()
+      for (const attr of [...document.documentElement.attributes]) document.documentElement.removeAttribute(attr.name)
+      for (const [name, value] of original) document.documentElement.setAttribute(name, value)
+    }
+  })
+})
+
+
+describe('folder scene heading reading groups', () => {
+  const material = rules.find(rule => rule.selector.includes('.resource-filter-summary__tag-options > h3'))!
+  it('bounds material to breadcrumb/title/tag heading without painting their canvas', () => {
+    expect(props(material)).toEqual({
+      'inline-size': 'fit-content', 'max-inline-size': '100%', 'box-sizing': 'border-box',
+      background: 'var(--surface-reading-background)', 'border-radius': 'var(--radius-md)',
+      'backdrop-filter': 'var(--surface-reading-filter)', '-webkit-backdrop-filter': 'var(--surface-reading-filter)',
+    })
+    const leading = rules.find(rule => rule.selector.endsWith('.app-page-header__leading') && props(rule).flex)!
+    expect(props(leading)).toEqual({ flex: '0 1 auto', 'padding-block': 'var(--spacing-xs)', 'padding-inline': 'var(--spacing-sm)' })
+    const tags = readFileSync('src/components/resource-library/ResourceFilterSummary.vue', 'utf8')
+    expect(tags).toContain('min-height: 2.75rem')
+    expect(tags).toContain('flex-wrap: wrap')
+    expect(material.selector).not.toContain('__tag-toggle')
+  })
+
+  it('matches only standalone folder groups in bundled frosted scenes', () => {
+    const original = [...document.documentElement.attributes].map(attr => [attr.name, attr.value])
+    try {
+      for (const theme of ['a', 'b', 'd', 'dark']) for (const mode of ['frosted', 'ordinary']) for (const background of ['theme', 'user', 'none']) {
+        Object.assign(document.documentElement.dataset, { theme, surfaceMaterial: mode, backgroundSource: background })
+        const host = document.createElement('div')
+        host.innerHTML = `<div class="grm-desktop-folder-window-page"><nav class="grm-desktop-folder-breadcrumb"></nav><header class="app-page-header"><div class="app-page-header__leading"></div></header><div class="grm-desktop-toolbar"><div class="grm-desktop-toolbar__group grm-desktop-toolbar__group--primary"></div><div class="grm-desktop-toolbar__group grm-desktop-toolbar__group--secondary"></div><div class="grm-desktop-toolbar__group grm-desktop-toolbar__group--search"></div></div><section class="resource-filter-summary__tag-options"><h3><button class="resource-filter-summary__tag-toggle"></button></h3></section></div><header class="app-page-header"><div class="app-page-header__leading"></div></header>`
+        document.body.append(host)
+        try {
+          const enabled = ['a', 'b', 'd'].includes(theme) && mode === 'frosted' && background === 'theme'
+          for (const selector of ['.grm-desktop-folder-breadcrumb', '.grm-desktop-folder-window-page .app-page-header__leading', 'h3', '.grm-desktop-toolbar__group--primary', '.grm-desktop-toolbar__group--secondary']) expect(host.querySelector(selector)!.matches(material.selector)).toBe(enabled)
+          for (const selector of ['.grm-desktop-folder-window-page', '.app-page-header', '.resource-filter-summary__tag-options', '.resource-filter-summary__tag-toggle', '.grm-desktop-toolbar', '.grm-desktop-toolbar__group--search', ':scope > .app-page-header .app-page-header__leading']) expect(host.querySelector(selector)!.matches(material.selector)).toBe(false)
+        } finally { host.remove() }
+      }
+    } finally {
+      for (const attr of [...document.documentElement.attributes]) document.documentElement.removeAttribute(attr.name)
+      for (const [name, value] of original) document.documentElement.setAttribute(name, value)
     }
   })
 })

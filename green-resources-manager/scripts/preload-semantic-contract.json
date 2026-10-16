@@ -263,6 +263,7 @@
       ["onTabTitleUpdated", "tab-title-updated", 1, "payload", "remove-listener-idempotent"],
       ["onTabStateChanged", "tab-state-changed", 1, "payload", "remove-listener-idempotent"],
       ["onTabAction", "tab-action", 1, "payload", "remove-listener-idempotent"],
+      ["onAppearanceCommitted", "appearance-committed", 1, "no-args", "remove-listener"],
       ["onFoldersChanged", "folders-changed", 1, "payload", "remove-listener"],
       ["onResourceFavoriteChanged", "resource-favorite-changed", 1, "payload", "remove-listener"],
       ["onCategoriesChanged", "categories-changed", 1, "payload", "remove-listener"],

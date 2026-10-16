@@ -1,13 +1,43 @@
 # 桌面版开发与发布验收状态
 
-## 当前增量：2026-10-16 10:49 文件夹交互与归属（验证通过，待发布）
+## 12:23当前开发检查点：最终门禁通过，待功能分支发布
 
-- 发布基线仍为`6ee9834866c9fb4dab67d899ba3d20f1bb0fa1cf`；当前main-BgB6已通过TypeScript/Vite及广域269文件/4,054项（5跳过），最终portable767/767文件通过，11,459测试通过/26跳过/0失败（11,485总数），562.31秒退出0，TypeScript退出0，2,916文件闭包稳定；收据`../../../evidence/folder-ux-integration/portable-final-summary.json`。新包有界原生结果见下，不扩展为完整发行验收
-- Linux原生已验qaimage2归属Leaf实际入库并重启保持，4文件夹/9资源/2组5成员；独立窗口Root→Child→Leaf图片、面包屑与祖先返回，返回页面根节点后关闭子窗并聚焦主窗，以及子窗打开时Ctrl+Q关闭全部窗口、退出0
+- main-COmsel6J/run-l8pgErXy退出0：B普通模式初始保持，同一子窗root→child→leaf；B/A/D在1180宽度阅读capsule清晰、页脚安全，D957控件安全换行，人物背景裁剪未改。收据`../../../evidence/folder-heading-native-20261016/acceptance-summary.json`；本阶段未验夜间、自定义背景、None或Windows
+- 新鲜提取包run-X0bsqfEi已验D玻璃主窗3图片/卡片/页脚、独立root面包屑/child按钮/正确空状态/阅读capsule；子窗聚焦Ctrl+Q关闭双窗、退出0。SQLite完整性ok，4文件夹/9资源/2组5成员、image2归属Leaf保持，六业务表和20夹具未变；未走包内Leaf或全主题矩阵。构建0、831runtime/11config/4thirdparty及ABI121 SQLite探针0，未包含本地诊断Crashpad bootstrap。报告`../../../package-folder-heading-final-20261016/evidence/report.md`
+- 最终portable768/768文件通过，11,477项通过/26跳过/0失败（11,503总数），579.44秒退出0；TypeScript退出0，2,918文件闭包稳定。收据`../../../evidence/folder-visual-polish-20261016/portable-final-summary.json`。本轮门禁已完成并冻结，待基于d87a发布20文件开发检查点；仅解除开发检查点发布暂缓，不代表稳定发行或项目全部完成
+- 已知间歇性原生SIGSEGV在更早归属批次已有记录，当前仍未修复；阻断稳定发行就绪判断。本轮全量已通过，可按授权发布明确保留该已知问题的功能/视觉开发检查点；Windows仍未验，12:16连接检查离线且无任务授权
+
+
+**12:03最新诊断与视觉进度，发布继续暂缓**：本地提取的官方签名/hash已核对Debian调试器依赖未改系统；GDB三次受控“关闭root子窗后Ctrl+Q”均退出0、未捕获信号，仅为未复现，不能称修复。随后视觉CSS1/main-CWUnA67c的run-MzDJKT60在同一子窗实时切换A/B/D后、子窗聚焦Ctrl+Q再次退出139，当前已知问题保留。页脚已验D1180/957、A/B1180和普通B；A/B标题繁忙背景仍失败，最小局部capsule样式后续已有63项测试、审查待完成，不作完整视觉通过结论。本地崩溃转储诊断准备中；此前768文件全量仅对应更早冻结源码，不能视为新CSS门禁。
+
+## 11:44最新门禁：自动测试通过，当前包退出139已复现，发布暂缓
+
+- 最终portable768/768文件通过，11,473项通过/26跳过/0失败（11,499总数），574.58秒；TypeScript退出0，2,918文件闭包稳定。功能分支仍为d87a66e，本轮尚未发布
+- 提取包run-57uCC78h普通根/子窗→开启玻璃后同一子窗实时显示D人物，子窗聚焦Ctrl+Q关闭双窗退出0；未走包内Leaf导航。SQLite完整性ok，4文件夹/9资源/2组5成员、image2归属Leaf保持，六业务表及20夹具核对保留；不声称来源DB字节相同。收据`../../../package-folder-bridge-final-20261016/evidence/package-native-acceptance.json`
+- **当前包已知退出问题**：受控folder-exit-matrix的main-only三次均0；child-closed-first前两次0、第三次139。已完成六次，其余三次暂停作原生诊断。第三次明确先关闭子窗再退出主窗，因此不能归因于“同时清理子窗”；原因尚未证实，发布暂缓排查。当前main-B_WJRCcF及tar未变；证据`../../../evidence/folder-exit-matrix-20261016/matrix-stopped-receipt.json`及runs/child-closed-first-3/exit.txt
+- 先前成功的实时切换/内容保持收据仍有效，但不能概括当前包退出稳定。淡元数据对比及人物/分页重叠仍待视觉复核，不作最终视觉完善声明；历史139记录保留
+
+
+**11:35最新有界原生**：run-yF4gGtYE在同一子窗27262997完成ordinary→frosted→ordinary实时切换，Leaf的1张图片与面包屑保持；子窗聚焦Ctrl+Q关闭双窗，实际退出0。DB integrity=ok、image2仍归属Leaf；收据`../../../evidence/folder-bridge-native-20261016/acceptance-summary.json`。此前两次139原因仍未确认，正在只读调查；此次成功不证明崩溃原因已修复。该时点全量和新包门禁运行中；最新结果及当前包139复现以顶部11:44更新为准，基线d87a66e未变。
+
+**2026-10-16 11:31退出收据更正**：归属批次首次`run-UYpNk5Fu`退出0，但第二次重启`run-sJQ3QG1D/exit.txt`实际为139；此前将第二次重启关闭窗口等同正常退出的结论撤回。归属持久化/导航观察仍保留，最终提取包退出0为独立有界结果。呈现批次`run-J2u9N1P9`同为139，原因尚未确认；该时点新桥原生刚启动；后来run-yF4gGtYE退出0见顶部新收据，仍不作此前139已修复结论。依据`../../../evidence/folder-assignment-native-20261016/run-sJQ3QG1D/exit.txt`，以下旧段落须结合此更正阅读。
+
+## 当前增量：2026-10-16 11:18 文件夹呈现与跨窗外观同步（未发布）
+
+- 已发布基线d87a66e保持不变；本轮限定文件夹frosted局部token和空状态措辞，保留普通模式/人物设置，不扩展归属数据语义
+- 初版启动时两种材质的原生呈现已检查，但已打开子窗无法随主窗实时切换；现已实现外观保存成功后的轻量通知，先前225项测试及TypeScript退出0；审查随后发现直接reset竞态缺口，owner已补入口失效保护及回归，最终九spec/226项与TypeScript退出0，独立四spec/118项通过。构建与后续原生、全量、新包门禁待结果
+- 前次呈现原生run-J2u9N1P9退出139，不能称正常退出或本轮全部验收通过。证据`../../../evidence/folder-presentation-20261016/`及`../../../evidence/folder-presentation-native-20261016/`；下方已通过门禁属于此前批次
+
+
+## 当前增量：2026-10-16 10:55 文件夹交互与归属（功能分支已发布）
+
+- 本批已核对发布`d87a66eb2fa8fd019043ac4ab44a04bcae56fdc0`，树`26b4dd973ae387110c0c16c48c2ff77529d7beea`；19项payload匹配、2,265文件保留、2,284总数、零删除，精确CI workflow/check/status均0，不称远端CI通过；当前main-BgB6已通过TypeScript/Vite及广域269文件/4,054项（5跳过），最终portable767/767文件通过，11,459测试通过/26跳过/0失败（11,485总数），562.31秒退出0，TypeScript退出0，2,916文件闭包稳定；收据`../../../evidence/folder-ux-integration/portable-final-summary.json`。新包有界原生结果见下，不扩展为完整发行验收
+- Linux原生已验qaimage2归属Leaf实际入库并重启保持，4文件夹/9资源/2组5成员；独立窗口Root→Child→Leaf图片、面包屑与祖先返回，返回页面根节点后关闭子窗并聚焦主窗，以及子窗打开时Ctrl+Q关闭全部窗口；该第二次重启进程实际退出139，见顶部更正
 - picker新建根目录handoff：取消回到picker，创建后刷新picker，无自动导入或隐式归属；父级标签、全局遮罩及窄树可读性已验。此前DBSF归属前失败保留为历史；当前primitive参数、局部更新和写入owner修正已作原生验证
 - 证据：`../../../evidence/folder-repair-native-20261016/`、`../../../evidence/folder-assignment-native-20261016/`及`../../../evidence/folder-ux-integration-20261016/`。失败/重试/stale保护仅自动测试；主窗关闭保留策略的未测冲突未修复，搜索64层深度和Windows未作原生验收
 - 新提取包main-BgB6已验已有Leaf成员数1、独立Leaf窗口正确三层面包屑及图片；子窗聚焦时Ctrl+Q关闭两个应用窗口、退出0。截图`../../../package-folder-final/evidence/package-leaf-with-image.jpg`；仅已有数据读取/生命周期，未验新包归属写入或故障注入
 - 20份夹具文件未变；来源库singleImage/audio/novel/media_groups/media_group_members/resource_folders业务行与此前备份相等。整体DB hash因合法宠物包smoke变化，不声称逐字节不变。以下旧批次结论保留为历史，不替代本轮门禁
+- 下一小步仅修文件夹玻璃token与空状态措辞：D文件夹不透明问题已确认，局部样式修正进行中，保留普通模式/人物设置，不扩展数据语义；尚无新门禁或发布结论
 
 
 更新：2026-10-16。分支：`amadeus/resource-manager-refresh`。

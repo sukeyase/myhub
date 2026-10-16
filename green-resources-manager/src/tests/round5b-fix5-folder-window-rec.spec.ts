@@ -83,6 +83,8 @@ const VIDEOS_PAGE_CONFIG = {
   displayLayoutConfig: { minWidth: 200, maxWidth: 400 },
   sortOptions: [{ id: 'name-asc', label: '名称 ↑', field: 'name', order: 'asc' as const }],
   emptyStateConfig: {
+    icon: 'file', title: '视频库为空', description: '请添加视频到库中',
+    buttonText: '添加视频', buttonAction: 'showAddDialog',
     emptyIcon: '', emptyTitle: '还没有内容', emptyDescription: '点击添加按钮开始',
     emptyButtonText: '', emptyButtonAction: null,
     noResultsIcon: 'search', noResultsTitle: '没有找到匹配的内容', noResultsDescription: '尝试使用不同的搜索词',
@@ -483,6 +485,36 @@ describe('Round 5B-Fix 5 — 文件夹窗口详情推荐隔离（真实 mount）
     if (cleanupFailures.length > 0) {
       throw new Error(`Owned fixture cleanup failed:\n${cleanupFailures.join('\n')}`)
     }
+  })
+
+  it('empty folder copy is scoped while parent library data and add actions stay intact', async () => {
+    const api = grvApi({ sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [videoRow('v1'), videoRow('v2'), videoRow('v3')] })) })
+    const { w } = await mountGrv({ folderWindowScope: { folderId: 'f1', pageId: 'videos' } }, api)
+    const vm = w.vm as any
+    expect(vm.emptyStateKind).toBe('folder')
+    const config = (w.findComponent('.base-view-stub') as VueWrapper<any>).props('emptyStateConfig')
+    expect(config).toEqual({ ...vm.emptyStateConfig, emptyTitle: '此文件夹为空', emptyDescription: '' })
+    expect(config.emptyButtonAction).toBe('showAddDialog')
+    expect(config.emptyButtonText).toBe('添加视频')
+    expect(vm.emptyStateConfig.emptyTitle).not.toBe('此文件夹为空')
+  })
+
+  it('library, search and filter copy keep the existing page config', async () => {
+    const { w } = await mountGrv({}, grvApi())
+    const vm = w.vm as any
+    expect(vm.emptyStateKind).toBe('library')
+    expect(vm.scopedEmptyStateConfig).toEqual(vm.emptyStateConfig)
+    // Exercise the reactive projection without changing collection loading or persistence.
+    vm.items.push(videoRow('v1'))
+    vm.searchQuery = 'no-such-video'
+    await flushPromises()
+    expect(vm.emptyStateKind).toBe('search')
+    expect(vm.scopedEmptyStateConfig).toEqual(vm.emptyStateConfig)
+    vm.searchQuery = ''
+    vm.filterComposable.filterStates['missing-resources'].selected.value = ['丢失的资源']
+    await flushPromises()
+    expect(vm.emptyStateKind).toBe('filter')
+    expect(vm.scopedEmptyStateConfig).toEqual(vm.emptyStateConfig)
   })
 
   it('文件夹窗口通过真实资源卡选择资源后，右栏详情存在但无推荐和推荐查询（无 Vue warning）', async () => {

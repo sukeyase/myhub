@@ -92,7 +92,7 @@
       :items="items"
       :filtered-items="filteredItems"
       :empty-state-kind="emptyStateKind"
-      :empty-state-config="emptyStateConfig"
+      :empty-state-config="scopedEmptyStateConfig"
       :toolbar-config="toolbarConfig" 
       :context-menu-items="contextMenuItems"
       :pagination-config="paginationConfig" 
@@ -4167,6 +4167,11 @@ export default defineComponent({
       // }
     })
 
+    // Empty folder copy describes this scope, not its populated parent library.
+    const scopedEmptyStateConfig = computed(() => emptyStateKind.value === 'folder'
+      ? { ...resourcePage.emptyStateConfig, emptyTitle: t('common.folders.tree.empty'), emptyDescription: '' }
+      : resourcePage.emptyStateConfig)
+
     // 获取文件存在性状态（辅助函数）
     const getFileExists = (item: any): boolean => {
       if (item.fileExists && typeof item.fileExists === 'object' && 'value' in item.fileExists) {
@@ -6432,6 +6437,7 @@ export default defineComponent({
       paginatedItems: resourcePage.paginatedItems,
       // Round 5B：动态资源页空状态语义键（传给 BaseView 决定 folder/library/search/filter 插画）
       emptyStateKind,
+      scopedEmptyStateConfig,
       // Round 5B-Fix 4：暴露文件夹窗口作用域状态（模板需据此隐藏推荐区域）
       isFolderWindow,
       // 编辑对话框相关

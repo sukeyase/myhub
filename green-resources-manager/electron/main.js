@@ -43,6 +43,7 @@ const categoryLegacyImport = require('./database/category-legacy-import')
 const { configureSenderValidation } = require('./utils/validate-sender-frame')
 const { secureHandle } = require('./utils/ipc-gate')
 const { createCategoriesChangedBroadcaster } = require('./ipc/category-change-events')
+const { createAppearanceSettingsCommitHandler } = require('./ipc/appearance-commit-events')
 const themePackageHandlers = require('./ipc/theme-package-handlers')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
@@ -500,7 +501,7 @@ if (!gotTheLock) {
     secureHandle(ipcMain, 'sqlite-get-settings', () => sqlite.getSettingsFromSqlite())
     
     // 保存设置数据到 SQLite
-    secureHandle(ipcMain, 'sqlite-save-settings', (event, settings) => sqlite.saveSettingsToSqlite(settings))
+    secureHandle(ipcMain, 'sqlite-save-settings', createAppearanceSettingsCommitHandler(sqlite, () => BrowserWindow.getAllWindows()))
     
     // 从 JSON 迁移用户数据到 SQLite
     secureHandle(ipcMain, 'sqlite-migrate-user', (event, customSaveDataPath) => sqlite.migrateUserFromJson(customSaveDataPath))

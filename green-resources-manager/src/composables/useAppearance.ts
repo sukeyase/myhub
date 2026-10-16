@@ -75,6 +75,34 @@ class AppearanceManager {
   private mediaQuery: MediaQueryList | null = null
   private mediaListener: ((e: MediaQueryListEvent) => void) | null = null
   private disposed = false
+  private stopCommittedListener: (() => void) | null = null
+  private committedReadGeneration = 0
+  private initializing = false
+  private committedWhileInitializing = false
+
+  private listenForCommittedAppearance(): void {
+    this.stopCommittedListener?.()
+    this.stopCommittedListener = null
+    this.committedReadGeneration++
+    if (typeof window === 'undefined') return
+    this.stopCommittedListener = window.electronAPI?.onAppearanceCommitted?.(() => {
+      if (this.disposed) return
+      if (this.initializing) { this.committedWhileInitializing = true; return }
+      void this.refreshCommittedAppearance()
+    }) ?? null
+  }
+
+  private async refreshCommittedAppearance(): Promise<void> {
+    const generation = ++this.committedReadGeneration
+    try {
+      // SaveManager's cache belongs to this renderer; a remote commit needs a fresh read.
+      const result = await window.electronAPI?.sqliteGetSettings?.()
+      if (!result?.ok || !result.settings?.appearance) return
+      const known = await getKnownThemeIds()
+      if (this.disposed || generation !== this.committedReadGeneration) return
+      this.applyControlledSettings(result.settings, { knownThemeIds: known })
+    } catch { /* Retain the last valid appearance if the fresh read fails. */ }
+  }
   /** 主进程已验证安装的主题包 id 集合（内置 ∪ 已装包），init/list 时刷新 */
   private knownThemeIds: string[] = []
 
@@ -126,6 +154,7 @@ class AppearanceManager {
    * @returns 是否接受并应用
    */
   applyAppearance(appearance: AppearanceSettings): boolean {
+    this.committedReadGeneration++ // Includes controlled previews, resets and legacy theme setters.
     const root = this.root
     if (!root) return false
     const themeId = appearance.themeId || 'auto'
@@ -232,6 +261,7 @@ class AppearanceManager {
    *   保证旧 backgroundImagePath 中的旧用户图片不得继续错误显示。
    */
   applyBackground(source: 'user' | 'theme' | 'none', path: string): void {
+    this.committedReadGeneration++
     this.root?.setAttribute('data-background-source', source)
     if (source !== 'theme') characterMotionEligible.value = false
     let compatPath = ''
@@ -296,6 +326,9 @@ class AppearanceManager {
     // Round 1 修复：dispose 后重新 init 必须恢复系统主题监听等全部能力
     // （disposed 标志不得使重新初始化永久失效）
     this.disposed = false
+    this.initializing = true
+    this.committedWhileInitializing = false
+    this.listenForCommittedAppearance()
     const saver = opts.saver || ((settings) => saveManager.saveSettings(settings))
     // 已装包集合：主进程校验后脱敏；失败保持内置集
     const known = await this.refreshKnownThemeIds()
@@ -336,6 +369,12 @@ class AppearanceManager {
       this.applyAppearance({ ...fallback, themeId: 'auto' })
       this.applyBackgroundState(fallback.background)
       return { appearance: this.getAppearance()!, settings: null, loaded: false, changed: false }
+    } finally {
+      this.initializing = false
+      if (this.committedWhileInitializing && !this.disposed) {
+        this.committedWhileInitializing = false
+        void this.refreshCommittedAppearance()
+      }
     }
   }
 
@@ -423,6 +462,9 @@ class AppearanceManager {
   /** 释放所有监听（防泄漏；beforeUnmount/dispose 时调用） */
   dispose(): void {
     this.disposed = true
+    this.committedReadGeneration++
+    this.stopCommittedListener?.()
+    this.stopCommittedListener = null
     this.removeSystemThemeListener()
   }
 
@@ -430,6 +472,9 @@ class AppearanceManager {
    * 测试用：重置单例监听/状态（防跨测试污染；禁止在生产代码中调用）
    */
   __resetForTest(): void {
+    this.dispose()
+    this.initializing = false
+    this.committedWhileInitializing = false
     this.disposed = false
     this.removeSystemThemeListener()
     this.appearance = null

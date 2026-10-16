@@ -2,6 +2,11 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 // Expose secure APIs to renderer process
 const electronApi = {
+  onAppearanceCommitted: (callback) => {
+    const fn = () => callback()
+    ipcRenderer.on('appearance-committed', fn)
+    return () => ipcRenderer.removeListener('appearance-committed', fn)
+  },
   // System info
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   listLogicalDrives: () => ipcRenderer.invoke('list-logical-drives'),

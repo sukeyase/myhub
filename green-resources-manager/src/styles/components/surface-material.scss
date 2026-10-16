@@ -224,3 +224,65 @@
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .generic-resource-workspace :is(.app-page-header__desc, .type-capsule-bar__compact-label, .grm-desktop-toolbar__layout .scale-label) {
   color: var(--text-primary);
 }
+
+/* The collection already reserves this bounded scene lane. Its footer must not
+   put controls back over the character; narrow lanes still wrap normally. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
+.generic-resource-workspace .fun-pagination {
+  inline-size: 100%;
+  max-inline-size: max(420px, calc(100% - 220px));
+  box-sizing: border-box;
+}
+
+/* Only the small reading/control groups receive material, never their canvas. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  .generic-resource-workspace .fun-pagination > :is(.fun-pagination__info, .fun-pagination__controls),
+  .grm-desktop-folder-window-page .grm-desktop-folder-window-page__root-button:not(:hover) {
+    background: var(--surface-reading-background);
+    border-color: var(--surface-border-color);
+    border-radius: var(--radius-md);
+    backdrop-filter: var(--surface-reading-filter);
+    -webkit-backdrop-filter: var(--surface-reading-filter);
+  }
+
+  .generic-resource-workspace .fun-pagination__info {
+    padding-block: var(--spacing-xs);
+    padding-inline: var(--spacing-sm);
+  }
+
+  .generic-resource-workspace .fun-pagination__controls {
+    padding-inline: var(--spacing-xs);
+  }
+
+  .generic-resource-workspace :is(.fun-pagination__info-text, .fun-pagination__info-range, .resource-library-folder-tree__state, .resource-library-folder-tree__row-path),
+  .generic-resource-workspace .resource-library-folder-tree__row-meta:not(.resource-library-folder-tree__row-meta--error),
+  .generic-resource-workspace .fun-pagination :is(.fun-pagination__button, .fun-pagination__jump-button):not(:disabled),
+  .grm-desktop-folder-breadcrumb .breadcrumb-sep,
+  .grm-desktop-folder-breadcrumb__item:not(:disabled):not(.breadcrumb-item--recovered),
+  .grm-desktop-folder-window-page .grm-desktop-folder-window-page__root-button {
+    color: var(--text-primary);
+  }
+}
+
+/* Bundled blossoms/branches can cross the folder heading. Give just its reading
+   groups a bounded plane; the header and tag region remain open to the scene. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  .grm-desktop-folder-window-page > .grm-desktop-folder-breadcrumb,
+  .grm-desktop-folder-window-page .app-page-header__leading,
+  .grm-desktop-folder-window-page .resource-filter-summary__tag-options > h3,
+  .grm-desktop-folder-window-page .grm-desktop-toolbar__group:is(.grm-desktop-toolbar__group--primary, .grm-desktop-toolbar__group--secondary) {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    box-sizing: border-box;
+    background: var(--surface-reading-background);
+    border-radius: var(--radius-md);
+    backdrop-filter: var(--surface-reading-filter);
+    -webkit-backdrop-filter: var(--surface-reading-filter);
+  }
+
+  .grm-desktop-folder-window-page .app-page-header__leading {
+    flex: 0 1 auto;
+    padding-block: var(--spacing-xs);
+    padding-inline: var(--spacing-sm);
+  }
+}

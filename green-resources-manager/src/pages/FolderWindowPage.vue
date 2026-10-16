@@ -594,6 +594,25 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+/* Match the shared workspace material without repainting the scene-facing canvas. */
+:root[data-surface-material="frosted"] .grm-desktop-folder-window-page,
+:root[data-surface-material="frosted"] .grm-desktop-folder-window-page__subfolders,
+:root[data-surface-material="frosted"] .grm-desktop-folder-window-page__root-nav {
+  background: transparent;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-folder-window-page__subfolder {
+  background: var(--surface-reading-background, var(--bg-card));
+  border-color: var(--surface-border-color, var(--border-color));
+  backdrop-filter: var(--surface-reading-filter, none);
+  -webkit-backdrop-filter: var(--surface-reading-filter, none);
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-folder-window-page__subfolder:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
 @media (max-width: 50rem) {
   .grm-desktop-folder-window-page__subfolders,
   .grm-desktop-folder-window-page__root-nav {
