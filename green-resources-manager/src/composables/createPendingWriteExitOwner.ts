@@ -1,7 +1,10 @@
 import type { ApplicationExitOwner } from './useApplicationExit'
 
 /** Track accepted page writes without hiding a rejected operation behind its queue tail. */
-export function createPendingWriteExitOwner(retryFailedWrite?: () => Promise<unknown>) {
+export function createPendingWriteExitOwner(
+  retryFailedWrite?: () => Promise<unknown>,
+  hasUnresolvedFailure?: () => boolean,
+) {
   let writeFailed = false
   let failureRevision = 0
   const pending = new Set<Promise<boolean>>()
@@ -16,7 +19,7 @@ export function createPendingWriteExitOwner(retryFailedWrite?: () => Promise<unk
       const retryNeeded = writeFailed
       attempt.promise = Promise.all([...pending]).then(async results => {
         if (active !== attempt) return { ok: false, code: 'EXIT_PREPARE_CANCELLED' }
-        if (!results.every(Boolean)) return { ok: false, code: 'PAGE_SAVE_FAILED' }
+        if (!results.every(Boolean) || hasUnresolvedFailure?.()) return { ok: false, code: 'PAGE_SAVE_FAILED' }
         if (retryNeeded && retryFailedWrite) {
           const revision = failureRevision
           try {
@@ -25,7 +28,7 @@ export function createPendingWriteExitOwner(retryFailedWrite?: () => Promise<unk
           } catch { return { ok: false, code: 'PAGE_SAVE_FAILED' } }
         }
         if (active !== attempt) return { ok: false, code: 'EXIT_PREPARE_CANCELLED' }
-        return writeFailed ? { ok: false, code: 'PAGE_SAVE_FAILED' } : { ok: true }
+        return writeFailed || hasUnresolvedFailure?.() ? { ok: false, code: 'PAGE_SAVE_FAILED' } : { ok: true }
       })
       return attempt.promise
     },

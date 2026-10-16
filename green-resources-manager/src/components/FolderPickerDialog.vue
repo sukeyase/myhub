@@ -1,9 +1,10 @@
 <template>
+  <Teleport to="body">
   <div v-if="visible" class="modal-overlay" @mousedown="handleOverlayMouseDown">
     <div class="modal-content" @mousedown.stop>
       <div class="modal-header">
         <h3>{{ title || $t('common.folders.tree.selectFolder') }}</h3>
-        <button class="btn-close" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
+        <button class="btn-close" :disabled="busy" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="modal-body">
         <div class="tree-root">
@@ -42,23 +43,24 @@
 
           <div v-if="treeNodes.length === 0 && !loading" class="empty-hint">
             <p>{{ $t('common.folders.tree.noFolders') }}</p>
-            <button class="btn-create-new" @click="handleCreateNew">{{ $t('common.folders.tree.createNewFolder') }}</button>
+            <button class="btn-create-new" :disabled="busy" @click="handleCreateNew">{{ $t('common.folders.tree.createNewFolder') }}</button>
           </div>
         </div>
         <div v-if="treeNodes.length > 0" class="new-folder-row">
-          <button class="btn-create-new" @click="handleCreateNew">{{ $t('common.folders.tree.createNewFolder') }}</button>
+          <button class="btn-create-new" :disabled="busy" @click="handleCreateNew">{{ $t('common.folders.tree.createNewFolder') }}</button>
         </div>
       </div>
       <div class="modal-footer">
         <div v-if="descendantScanning" class="scanning-hint">{{ $t('common.folders.tree.scanningDescendants') }}</div>
         <div v-if="descendantError" class="scanning-error">{{ descendantError }}</div>
-        <button class="btn-cancel" @click="handleClose">{{ $t('cancel') }}</button>
+        <button class="btn-cancel" :disabled="busy" @click="handleClose">{{ $t('common.cancel') }}</button>
         <button class="btn-confirm"
-          :disabled="selectedFolderId === undefined || descendantScanning || !!descendantError"
-          @click="handleConfirm">{{ $t('confirm') }}</button>
+          :disabled="busy || selectedFolderId === undefined || descendantScanning || !!descendantError"
+          @click="handleConfirm">{{ $t('common.confirm') }}</button>
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script lang="ts">
@@ -71,6 +73,7 @@ export default {
   components: { AppIcon },
   props: {
     visible: { type: Boolean, default: false },
+    busy: { type: Boolean, default: false },
     pageId: { type: String, default: '' },
     title: { type: String, default: '' },
     /** Array of folder IDs that should be disabled (self + descendants) */
@@ -201,11 +204,12 @@ export default {
     isDisabled(folderId: string): boolean {
       return this.disabledFolderIds.includes(folderId)
     },
-    handleClose() { this.$emit('close') },
+    handleClose() { if (!this.busy) this.$emit('close') },
     handleOverlayMouseDown(event: MouseEvent) {
       if (event.target === event.currentTarget) this.handleClose()
     },
     handleConfirm() {
+      if (this.busy) return
       if (!this._alive(this._opId)) return
       if ((this as any).descendantScanning) return
       if ((this as any).descendantError) return
@@ -213,6 +217,7 @@ export default {
       this.$emit('select', this.selectedFolderId ?? null)
     },
     handleCreateNew() {
+      if (this.busy) return
       if (!this._alive(this._opId)) return
       this.$emit('create-new')
     },

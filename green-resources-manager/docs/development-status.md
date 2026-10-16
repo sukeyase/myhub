@@ -1,5 +1,15 @@
 # 模块开发状态与禁止重复开发边界
 
+## 当前增量：2026-10-16 10:49 文件夹交互与归属（验证通过，待发布）
+
+- 发布基线仍为`6ee9834866c9fb4dab67d899ba3d20f1bb0fa1cf`；当前main-BgB6已通过TypeScript/Vite及广域269文件/4,054项（5跳过），最终portable767/767文件通过，11,459测试通过/26跳过/0失败（11,485总数），562.31秒退出0，TypeScript退出0，2,916文件闭包稳定；收据`../../../evidence/folder-ux-integration/portable-final-summary.json`。新包有界原生结果见下，不扩展为完整发行验收
+- Linux原生已验qaimage2归属Leaf实际入库并重启保持，4文件夹/9资源/2组5成员；独立窗口Root→Child→Leaf图片、面包屑与祖先返回，返回页面根节点后关闭子窗并聚焦主窗，以及子窗打开时Ctrl+Q关闭全部窗口、退出0
+- picker新建根目录handoff：取消回到picker，创建后刷新picker，无自动导入或隐式归属；父级标签、全局遮罩及窄树可读性已验。此前DBSF归属前失败保留为历史；当前primitive参数、局部更新和写入owner修正已作原生验证
+- 证据：`../../../evidence/folder-repair-native-20261016/`、`../../../evidence/folder-assignment-native-20261016/`及`../../../evidence/folder-ux-integration-20261016/`。失败/重试/stale保护仅自动测试；主窗关闭保留策略的未测冲突未修复，搜索64层深度和Windows未作原生验收
+- 新提取包main-BgB6已验已有Leaf成员数1、独立Leaf窗口正确三层面包屑及图片；子窗聚焦时Ctrl+Q关闭两个应用窗口、退出0。截图`../../../package-folder-final/evidence/package-leaf-with-image.jpg`；仅已有数据读取/生命周期，未验新包归属写入或故障注入
+- 20份夹具文件未变；来源库singleImage/audio/novel/media_groups/media_group_members/resource_folders业务行与此前备份相等。整体DB hash因合法宠物包smoke变化，不声称逐字节不变。以下旧批次结论保留为历史，不替代本轮门禁
+
+
 核对日期：2026-10-16。范围：当前 `green-resources-manager` 源码工作副本及历史需求、实施收据。本文是当前模块盘点，不是发行验收证明；维护者交叉核对源码、接口登记、执行日志与主任务原生观察，未额外重跑测试。
 
 快速查阅：[模块表](#3-模块状态表) · [接口登记](interface-registry.md) · [完整历史验证](development-status-history.md)。
@@ -8,7 +18,7 @@
 
 **2026-10-16 09:14 media-group功能分支已发布**：main-aO8q已作Linux标准跨页组原生检查：显示真实成员名/组主成员回退，跨页成员可用；封面进入正确SingleImage并返回主Novel，显式详情动作打开已关闭侧栏；创建窗口真实名称及全局遮罩完整。第二组创建、退出0/重启后2组5成员保持；导出核对9资源、20夹具文件及来源QA库不变，integrity=ok。证据`../../../evidence/media-group-repair-native/`。广域95文件/1,542项、定向222、独立34及59项分别通过，不相加为全量；最终TypeScript退出0；portable764/764文件通过，11,422测试通过/26跳过/0失败（11,448总数），562.15秒退出0，2,913份source/runtime/harness/tests稳定。最后仅修非法category夹具，相关31项及独立4项通过；广域95文件1,542项保留为独立范围。收据`../../../evidence/media-group-integration/portable-final-summary.json`；实际提取包main-aO8q已验2组卡片名称/5成员保留、显式打开详情、封面路由到正确SingleImage的D详情、退出0。截图`../../../package-media-group-final/evidence/package-two-groups.jpg`及package-cover-route.jpg；仅已有标准跨页组smoke，未验新包创建或自定义分类原生。自定义分类仅自动测试，Windows未验；本轮已核对发布`a7910bd48b4c3b408dc1d2ea367d489bf84239d5`，树`ee00fe5ec44f56813ef889d236ca21d6a780ac27`；29项payload匹配、2,252文件保留、2,281总数、零删除，精确CI workflow/check/status均0，不称远端CI通过。下一小步审查清理两份main preload及合同中未使用的getPetGamesData，未产生新的验证/发布结论；Windows08:49检查离线且无授权环境，不作原生声明。
 
-**2026-10-16 09:30旧宠物桥本地验证通过，待发布**：两份main preload（electron/preload.js、public/preload.js）及语义manifest移除无handler/consumer的getPetGamesData/get-pet-games-data；增加负向断言，旧精确key计数夹具仅按263→262、排除11项后的252→251更新，保留精确语义校验。聚焦149项、广域14文件224项、TypeScript/Vite通过，最终portable764/764文件通过，11,424测试通过/26跳过/0失败（11,450总数），566.45秒、2,913文件稳定；TypeScript/Vite退出0。收据`../../../evidence/obsolete-pet-bridge/portable-summary.json`。实际包ASAR两份main preload不再暴露旧桥，隔离pet preload逐字节不变、7 API保留；提取包普通资源启动/退出0已验，截图`../../../package-pet-bridge-final/evidence/package-resource-startup.jpg`。这不是pet窗口UI验收，不改变其他宠物API或activityEnabled=false；未发布，基线a7910bd。独立副本文件夹原生已建根/子节点且DB父关系正确；picker/editor遮罩及错误父级来源标签已确认、尚未修正，不作完整树链通过声明，也不代表本批runtime变更。
+**2026-10-16 09:36旧宠物桥功能分支已发布**：两份main preload（electron/preload.js、public/preload.js）及语义manifest移除无handler/consumer的getPetGamesData/get-pet-games-data；增加负向断言，旧精确key计数夹具仅按263→262、排除11项后的252→251更新，保留精确语义校验。聚焦149项、广域14文件224项、TypeScript/Vite通过，最终portable764/764文件通过，11,424测试通过/26跳过/0失败（11,450总数），566.45秒、2,913文件稳定；TypeScript/Vite退出0。收据`../../../evidence/obsolete-pet-bridge/portable-summary.json`。实际包ASAR两份main preload不再暴露旧桥，隔离pet preload逐字节不变、7 API保留；提取包普通资源启动/退出0已验，截图`../../../package-pet-bridge-final/evidence/package-resource-startup.jpg`。这不是pet窗口UI验收，不改变其他宠物API或activityEnabled=false；已发布`6ee9834866c9fb4dab67d899ba3d20f1bb0fa1cf`，树`32246bc963a9e5c3d1e286922dc6322b79ad531c`；从a791非force CAS核对，10项payload匹配、2,271文件保留、2,281总数、零删除。精确CI检查待收据，不声称CI通过。独立副本文件夹原生已建根/子节点且DB父关系正确；picker位于editor之上/侧栏堆叠、DB正确但父级标签错误，以及locale中的取消/确认原始中文已确认；现沿既有owner实施最小handoff/标签/遮罩修正，三层/当前窗口原生验收仍进行中，不作完整树链通过声明，也不代表本批runtime变更。
 
 ## 当前状态（2026-10-16 05:59 UTC核对）
 

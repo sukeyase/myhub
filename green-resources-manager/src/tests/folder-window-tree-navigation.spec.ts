@@ -410,6 +410,8 @@ describe('FolderWindowPage — navigation & root', () => {
 
 // ============================================================================
 // PART B — FolderPickerDialog (real mount, FP-01 ~ FP-20)
+// Stub only Teleport here so existing local DOM assertions exercise dialog behavior.
+// Real body placement/removal is covered by folder-modal-presentation.spec.ts.
 // ============================================================================
 import FolderPickerDialog from '../components/FolderPickerDialog.vue'
 
@@ -418,7 +420,7 @@ describe('FolderPickerDialog — fail-closed', () => {
   afterEach(() => { delete (window as any).electronAPI })
 
   function mountPicker(props: Record<string, any> = {}) {
-    return mount(FolderPickerDialog, { props: { visible: false, pageId: 'games', ...props }, global: { plugins: [makeI18n()] } })
+    return mount(FolderPickerDialog, { props: { visible: false, pageId: 'games', ...props }, global: { stubs: { teleport: true }, plugins: [makeI18n()] } })
   }
   async function openPicker(w: VueWrapper<any>, extra: Record<string, any> = {}) {
     await w.setProps({ visible: true, ...extra }); await flushPromises(); await nextTick()
@@ -485,7 +487,7 @@ describe('FolderPickerDialog — async lifecycle (operationId gating)', () => {
   beforeEach(() => { delete (window as any).electronAPI })
   afterEach(() => { delete (window as any).electronAPI })
 
-  function mountP() { return mount(FolderPickerDialog, { props: { visible: false, pageId: 'games' }, global: { plugins: [makeI18n()] } }) }
+  function mountP() { return mount(FolderPickerDialog, { props: { visible: false, pageId: 'games' }, global: { stubs: { teleport: true }, plugins: [makeI18n()] } }) }
 
   it('FP-16: open A→close→open B; A late result discarded, only B shown', async () => {
     const dA = deferred(), dB = deferred()
@@ -756,7 +758,7 @@ describe('i18n — real mount FolderWindowPage', () => {
   it('I18N-36: en picker title and scan error are English', async () => {
     const w = mount(FolderPickerDialog, {
       props: { visible: true, pageId: 'games', descendantError: 'test-err' },
-      global: { plugins: [makeI18n('en')] },
+      global: { stubs: { teleport: true }, plugins: [makeI18n('en')] },
     })
     await nextTick()
     expect(w.text()).toContain('Select Folder')
@@ -766,7 +768,7 @@ describe('i18n — real mount FolderWindowPage', () => {
   it('I18N-37: ja picker title and scan error are Japanese', async () => {
     const w = mount(FolderPickerDialog, {
       props: { visible: true, pageId: 'games', descendantError: 'test-err' },
-      global: { plugins: [makeI18n('ja')] },
+      global: { stubs: { teleport: true }, plugins: [makeI18n('ja')] },
     })
     await nextTick()
     expect(w.text()).toContain('フォルダーを選択')
@@ -777,7 +779,7 @@ describe('i18n — real mount FolderWindowPage', () => {
     const i18n = makeI18n('zh-CN')
     const w = mount(FolderPickerDialog, {
       props: { visible: true, pageId: 'games' },
-      global: { plugins: [i18n] },
+      global: { stubs: { teleport: true }, plugins: [i18n] },
     })
     await nextTick()
     expect(w.text()).toContain('选择文件夹')

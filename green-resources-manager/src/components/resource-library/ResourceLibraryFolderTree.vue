@@ -432,6 +432,8 @@ function handleArrowLeft(event: KeyboardEvent): void {
 
 <style scoped lang="scss">
 .resource-library-folder-tree {
+  container-type: inline-size;
+  container-name: resource-folder-tree;
   --tree-row-height: 2.75rem;
   --tree-control-size: 2.75rem;
   --tree-indent: 1rem;
@@ -760,6 +762,47 @@ function handleArrowLeft(event: KeyboardEvent): void {
   color: var(--text-tertiary);
   font-size: var(--font-size-sm);
   text-align: center;
+}
+
+/* In a narrow filter pane, side-by-side 44px controls otherwise consume
+   the entire label width. Keep both targets in a vertical rail, not smaller. */
+@container resource-folder-tree (max-width: 13rem) {
+  .resource-library-folder-tree__row:not(.resource-library-folder-tree__row--search) {
+    grid-template-columns: var(--tree-control-size) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    padding-inline-start: calc(var(--spacing-xs) + var(--tree-visual-depth, 0) * 0.25rem);
+    column-gap: var(--spacing-xs);
+    row-gap: 0;
+  }
+
+  .resource-library-folder-tree__row:not(.resource-library-folder-tree__row--search) > .resource-library-folder-tree__row-icon {
+    display: none;
+  }
+
+  .resource-library-folder-tree__row:not(.resource-library-folder-tree__row--search) > .resource-library-folder-tree__chevron {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .resource-library-folder-tree__row:not(.resource-library-folder-tree__row--search) > .resource-library-folder-tree__window-btn {
+    grid-column: 1;
+    grid-row: 2;
+    opacity: 1;
+  }
+
+  .resource-library-folder-tree__row:not(.resource-library-folder-tree__row--search) > .resource-library-folder-tree__row-text {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .resource-library-folder-tree__row-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .resource-library-folder-tree__row--nested::before {
+    left: calc(var(--spacing-xs) + var(--tree-visual-depth, 0) * 0.25rem);
+  }
 }
 
 @media (max-width: 50rem) {

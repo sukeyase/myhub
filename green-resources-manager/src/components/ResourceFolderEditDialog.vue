@@ -1,10 +1,11 @@
 <template>
+  <Teleport to="body">
   <div v-if="visible" class="modal-overlay" @mousedown="handleOverlayMouseDown">
     <div class="modal-wrapper">
       <div class="modal-content" @mousedown.stop>
         <div class="modal-header">
           <h3>{{ isEditMode ? '编辑文件夹' : '添加文件夹' }}</h3>
-          <button class="btn-close" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
+          <button class="btn-close" :disabled="busy" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
         </div>
         <div v-if="parentFolderName" class="parent-context">
           创建位置：{{ parentFolderName }}
@@ -107,9 +108,9 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn-cancel" @click="handleClose">取消</button>
-          <button class="btn-confirm" :disabled="!canConfirm" @click="handleConfirm">
-            {{ isEditMode ? '保存修改' : '创建文件夹' }}
+          <button class="btn-cancel" :disabled="busy" @click="handleClose">{{ $t('common.cancel') }}</button>
+          <button class="btn-confirm" :disabled="busy || !canConfirm" @click="handleConfirm">
+            {{ $t(isEditMode ? 'common.save' : 'common.confirm') }}
           </button>
         </div>
       </div>
@@ -135,6 +136,7 @@
       @synced="handleSyncTagsDone"
     />
   </div>
+  </Teleport>
 </template>
 
 <script lang="ts">
@@ -169,6 +171,7 @@ export default {
   },
   props: {
     visible: { type: Boolean, default: false },
+    busy: { type: Boolean, default: false },
     mode: {
       type: String as () => 'add' | 'edit',
       default: 'add',
@@ -323,6 +326,7 @@ export default {
       return folderFormToMetadata(this.folderFormData, FOLDER_METADATA_WHITELIST)
     },
     handleClose() {
+      if (this.busy) return
       // Phase 9: always invalidate and discard staging on close
       if (this.folderData?.id) {
         if (this.coverStagingToken) {
@@ -404,7 +408,7 @@ export default {
       }
     },
     handleConfirm() {
-      if (!this.visible) return
+      if (!this.visible || this.busy) return
       if (!this.canConfirm) return
       // 编辑模式保留已有 storageBinding；新建或路径变更时可通过后续阶段 API 更新
       const existingBinding = this.isEditMode && this.folderData?.storageBinding

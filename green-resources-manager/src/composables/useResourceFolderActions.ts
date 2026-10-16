@@ -22,6 +22,12 @@ export interface FolderActionsDeps {
   clearPendingOp?: (sourceOpId: string) => void
 }
 
+export interface FolderResourceWriteContext {
+  isCurrent: () => boolean
+  persist: () => Promise<unknown>
+  refreshCounts: () => Promise<void>
+}
+
 export function useResourceFolderActions(deps: FolderActionsDeps) {
   const {
     folderComposable, items, folderChildCounts, saveData,
@@ -64,31 +70,34 @@ export function useResourceFolderActions(deps: FolderActionsDeps) {
     finally { cleanup() }
   }
 
-  async function handleUnassignResource(resource: any): Promise<boolean> {
+  async function handleUnassignResource(resource: any, context?: FolderResourceWriteContext): Promise<boolean> {
     const [opId, cleanup] = beginOp()
     try {
       const rid = typeof resource.id === 'object' ? resource.id.value : resource.id
       const ok = await folderComposable.unassignResource(String(rid), canonicalResourceType, opId)
-      if (!ok) return false
+      if (!ok || (context && !context.isCurrent())) return false
       setResourceParentFolderId(resource, null)
-      await refreshFolderChildCounts()
-      await saveData()
-      return true
+      await (context ? context.refreshCounts() : refreshFolderChildCounts())
+      if (context && !context.isCurrent()) return false
+      await (context ? context.persist() : saveData())
+      return !context || context.isCurrent()
     } catch { return false }
     finally { cleanup() }
   }
 
-  async function handleMoveResource(resource: any, selectedFolderId: string): Promise<boolean> {
+  async function handleMoveResource(resource: any, selectedFolderId: string, context?: FolderResourceWriteContext): Promise<boolean> {
     const [opId, cleanup] = beginOp()
     try {
       const rid = typeof resource.id === 'object' ? resource.id.value : resource.id
       const ok = await folderComposable.assignResource(String(rid), canonicalResourceType, selectedFolderId, opId)
-      if (!ok) return false
+      if (!ok || (context && !context.isCurrent())) return false
       setResourceParentFolderId(resource, selectedFolderId)
+      await (context ? context.refreshCounts() : refreshFolderChildCounts())
+      if (context && !context.isCurrent()) return false
+      await (context ? context.persist() : saveData())
+      if (context && !context.isCurrent()) return false
       showFolderPicker.value = false
       folderPickerTargetResource.value = null
-      await refreshFolderChildCounts()
-      await saveData()
       return true
     } catch { return false }
     finally { cleanup() }

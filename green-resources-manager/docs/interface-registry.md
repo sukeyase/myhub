@@ -1,5 +1,12 @@
 # 现有接口登记表（开发复用入口）
 
+## 2026-10-16 文件夹归属/窗口边界更新（验证通过，待发布）
+
+- 复用`useResourceFolders.ts`的`folderAssign({resourceId,resourceType,folderId,sourceOpId})`及既有写入owner；传递primitive身份，成功后由`useResourceFolderActions.ts`更新局部归属，不以显示标签替代DB父关系。picker/editor交接取消返回、创建后刷新，不隐式导入或归属
+- 树、编辑遮罩、父级标签和独立窗口仍沿既有owner；main-BgB6 Linux已验三层导航/祖先返回、返回页面根节点关闭子窗并聚焦主窗、Ctrl+Q关闭全部窗口退出0；qaimage2归属Leaf写库/重启保持
+- 广域269文件4,054项通过/5跳过，TypeScript/Vite通过；最终portable767/767文件、11,459通过/26跳过/0失败，562.31秒退出0，TypeScript退出0，2,916文件闭包稳定；收据`../../../evidence/folder-ux-integration/portable-final-summary.json`，当前发布基线6ee9834。失败/重试/stale保护仅自动测试，主窗关闭保留冲突、搜索64层及Windows未完成原生验收。证据`../../../evidence/folder-repair-native-20261016/`及`../../../evidence/folder-assignment-native-20261016/`；来源DB六类业务表与此前备份相等、20夹具文件不变，但整体hash不同，不作字节不变声明。提取包main-BgB6已验已有Leaf成员1、独立窗口三层面包屑/图片，以及子窗聚焦Ctrl+Q关闭双窗退出0；仅读取/生命周期，未验包内新归属或故障注入。截图`../../../package-folder-final/evidence/package-leaf-with-image.jpg`
+
+
 > 依据当前工作树源码静态核对，日期：2026-10-15。本文登记已经存在的实现，不代表本次执行过测试、启动过 Electron、验证过 Windows 原生能力或调用过 HTTP 服务。源码、类型声明与运行结果有差异时，以 handler 校验和对应测试为准，并补充契约测试；不要复制出第二套实现。
 
 快速查阅：[模块状态](development-status.md) · [完整历史验证](interface-registry-history.md)。

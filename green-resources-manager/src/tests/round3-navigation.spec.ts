@@ -437,20 +437,20 @@ describe('GenericResourceView integration', () => {
     scanImpl?: () => Promise<any>
   } = {}) {
     const resourceType = opts.resourceType ?? 'Game'
-    const pageId = resourceType === 'Audio' ? 'audio' : 'games'
-    const pageFile = resourceType === 'Audio' ? 'audioPage.json' : 'GamePage.json'
+    const pageId = resourceType === 'Audio' ? 'audio' : resourceType === 'SingleImage' ? 'single-image' : 'games'
+    const pageFile = resourceType === 'Audio' ? 'audioPage.json' : resourceType === 'SingleImage' ? 'singleImagePage.json' : 'GamePage.json'
     const pageOrderEntry = { fileName: pageFile, order: 1, isDefault: true, isHidden: false }
     // 需要真实 PageConfigLoader 读取配置，GRV 的 registerPageContext 才注册成功
     const readJsonFile = vi.fn(async (filePath: string) => {
       if (filePath === 'configs/pages/pageOrder.json') {
         return { success: true, data: [pageOrderEntry] }
       }
-      if (filePath === 'configs/pages/GamePage.json') {
+      if (filePath === 'configs/pages/GamePage.json' || filePath === 'configs/pages/singleImagePage.json') {
         return {
           success: true,
           data: {
-            id: 'games', name: '游戏', icon: '', settingsKey: 'games',
-            defaultPageSize: 20, resourceTypes: ['Game'],
+            id: pageId, name: pageId === 'single-image' ? '单图' : '游戏', icon: '', settingsKey: pageId,
+            defaultPageSize: 20, resourceTypes: [resourceType],
             displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
             sortOptions: [], emptyStateConfig: { icon: '', title: '空', description: '空', buttonText: '添加', buttonAction: 'showAddDialog' },
             toolbarConfig: { items: [{ type: 'button', action: 'showAddDialog' }] },
@@ -531,7 +531,7 @@ describe('GenericResourceView integration', () => {
         GameToolbar: { template: '<div />' },
         ResourcesEditDialog: { template: '<div />' },
         ResourceFolderEditDialog: { template: '<div />' },
-        FolderPickerDialog: { template: '<div />' },
+        FolderPickerDialog: { name: 'FolderPickerDialog', emits: ['create-new', 'select', 'close'], template: '<div />' },
         BookmarkImportDialog: { template: '<div />' },
         BatchAddTagDialog: { template: '<div />' },
         BatchDeleteTagDialog: { template: '<div />' },
@@ -551,6 +551,405 @@ describe('GenericResourceView integration', () => {
     await new Promise(r => setTimeout(r, 20)); await nextTick()
     return w
   }
+
+  it('picker create handoff cancels back without losing the assignment target or importing', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    const target = { id: 'original', resourceType: 'game', name: 'Original' }
+    w.vm.openFolderPickerForResource(target)
+    w.findComponent({ name: 'FolderPickerDialog' }).vm.$emit('create-new')
+    await nextTick()
+    expect(w.vm.showFolderPicker).toBe(false)
+    expect(w.vm.showFolderDialog).toBe(true)
+    w.vm.closeFolderDialog()
+    await nextTick()
+    expect(w.vm.showFolderPicker).toBe(true)
+    expect(w.vm.showFolderDialog).toBe(false)
+    expect(api.folderCreate).not.toHaveBeenCalled()
+    expect(api.folderAssign).not.toHaveBeenCalled()
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    await w.vm.handlePickerSelect('existing-1')
+    expect(api.folderAssign).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'original', folderId: 'existing-1' }))
+    w.unmount()
+  })
+
+  it('picker create succeeds once, returns to selection and never starts import or assigns implicitly', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    let finish!: (value: any) => void
+    api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderDialogFromPicker()
+    const saving = w.vm.handleFolderConfirm({ name: 'New', syncTagsToNewImports: true })
+    expect(w.vm.folderDialogSaving).toBe(true)
+    await w.vm.handleFolderConfirm({ name: 'Duplicate' })
+    w.vm.closeFolderDialog()
+    expect(w.vm.showFolderDialog).toBe(true)
+    expect(api.folderCreate).toHaveBeenCalledTimes(1)
+    finish({ ok: true, data: { id: 'newfolder', pageId: 'games', resourceType: 'game', name: 'New', parentFolderId: null, tags: [] } })
+    await saving
+    expect(w.vm.folderDialogSaving).toBe(false)
+    expect(w.vm.showFolderPicker).toBe(true)
+    expect(w.vm.showFolderDialog).toBe(false)
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    expect(api.folderAssign).not.toHaveBeenCalled()
+    await w.vm.handlePickerSelect('newfolder')
+    expect(api.folderAssign).toHaveBeenCalledTimes(1)
+    expect(api.folderAssign).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'original', folderId: 'newfolder' }))
+    w.unmount()
+  })
+
+  it('failed picker creation preserves editor and target for retry without membership mutation', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    api.folderCreate.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderDialogFromPicker()
+    await w.vm.handleFolderConfirm({ name: 'New' })
+    expect(w.vm.showFolderDialog).toBe(true)
+    expect(w.vm.showFolderPicker).toBe(false)
+    expect(w.vm.folderDialogSaving).toBe(false)
+    expect(api.folderAssign).not.toHaveBeenCalled()
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    await w.vm.handleFolderConfirm({ name: 'New' })
+    expect(api.folderCreate).toHaveBeenCalledTimes(2)
+    expect(w.vm.showFolderPicker).toBe(true)
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    await w.vm.handlePickerSelect('nf')
+    expect(api.folderAssign).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'original', folderId: 'nf' }))
+    w.unmount()
+  })
+
+  it('nested creation exposes the actual parent name and retains its id; late unmount cannot import', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    w.vm.openAddFolderDialog('existing-1')
+    expect(w.vm.pendingCreateParentFolderName).toBe('Existing')
+    let finish!: (value: any) => void
+    api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const saving = w.vm.handleFolderConfirm({ name: 'Child' })
+    expect(api.folderCreate).toHaveBeenCalledWith(expect.objectContaining({ folder: expect.objectContaining({ parentFolderId: 'existing-1' }) }))
+    w.unmount()
+    finish({ ok: true, data: { id: 'newfolder', pageId: 'games', resourceType: 'game', name: 'Child', parentFolderId: 'existing-1', tags: [] } })
+    await saving
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    expect(api.folderAssign).not.toHaveBeenCalled()
+  })
+
+  it('picker create discards late presentation even after page scope changes away and back', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    let finish!: (value: any) => void
+    api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderDialogFromPicker()
+    const saving = w.vm.handleFolderConfirm({ name: 'New' })
+    await w.setProps({ folderWindowScope: { folderId: 'otherfolder', pageId: 'games' } })
+    await w.setProps({ folderWindowScope: null })
+    finish({ ok: true, data: { id: 'newfolder', pageId: 'games', resourceType: 'game', name: 'New', parentFolderId: null, tags: [] } })
+    await saving
+    expect(w.vm.showFolderPicker).toBe(false)
+    expect(w.vm.showFolderDialog).toBe(false)
+    expect(w.vm.folders.some((folder: any) => folder.id === 'newfolder')).toBe(false)
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    expect(api.folderAssign).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('page exit drains admitted folder creation and rejects new saves until abort', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    let finish!: (value: any) => void
+    api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderDialogFromPicker()
+    const saving = w.vm.handleFolderConfirm({ name: 'New' })
+    const owner = w.vm.getPageExitOwners()[0]
+    let prepared = false
+    const preparing = owner.prepareExit('folder-save-exit').then((result: any) => { prepared = true; return result })
+    await Promise.resolve()
+    expect(prepared).toBe(false)
+    finish({ ok: true, data: { id: 'newfolder', pageId: 'games', resourceType: 'game', name: 'New', parentFolderId: null, tags: [] } })
+    await saving
+    expect(await preparing).toEqual({ ok: true })
+    expect(w.vm.showFolderPicker).toBe(true)
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    expect(api.folderAssign).not.toHaveBeenCalled()
+    await w.vm.handleFolderConfirm({ name: 'Blocked' })
+    expect(api.folderCreate).toHaveBeenCalledTimes(1)
+    expect(owner.abortExit('folder-save-exit')).toEqual({ ok: true })
+    await w.vm.handlePickerSelect('newfolder')
+    expect(api.folderAssign).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'original', folderId: 'newfolder' }))
+    w.vm.openAddFolderDialog()
+    await w.vm.handleFolderConfirm({ name: 'After abort' })
+    expect(api.folderCreate).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('edit save captures its target and page exit waits for cover finalization too', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    const covers = (await import('../utils/CoverManager')).default
+    let finishUpdate!: (value: any) => void
+    let finishCover!: (value: any) => void
+    api.folderUpdate.mockImplementationOnce(() => new Promise(resolve => { finishUpdate = resolve }))
+    const finalize = vi.spyOn(covers, 'finalizeFolderCover').mockImplementationOnce(() => new Promise(resolve => { finishCover = resolve }))
+    w.vm.openEditFolderDialog({ id: 'originalfolder', name: 'Original' })
+    const saving = w.vm.handleFolderConfirm({ name: 'Updated', hasStagingCover: true, coverMode: 'custom' })
+    w.vm.editingFolder = { id: 'differentfolder', name: 'Different' }
+    const owner = w.vm.getPageExitOwners()[0]
+    let prepared = false
+    const preparing = owner.prepareExit('folder-edit-exit').then((result: any) => { prepared = true; return result })
+    finishUpdate({ ok: true, data: { id: 'originalfolder', name: 'Updated', pageId: 'games', resourceType: 'game' } })
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
+    expect(finalize).toHaveBeenCalledWith(expect.objectContaining({ folderId: 'originalfolder' }))
+    expect(prepared).toBe(false)
+    finishCover({ ok: true })
+    await saving
+    expect(await preparing).toEqual({ ok: true })
+    finalize.mockRestore()
+    w.unmount()
+  })
+
+  it('edit update completing after scope change cannot finalize cover against a stale target', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    const covers = (await import('../utils/CoverManager')).default
+    const finalize = vi.spyOn(covers, 'finalizeFolderCover')
+    let finish!: (value: any) => void
+    api.folderUpdate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    w.vm.openEditFolderDialog({ id: 'existing-1', name: 'Original' })
+    const saving = w.vm.handleFolderConfirm({ name: 'Updated', hasStagingCover: true, coverMode: 'custom' })
+    await w.setProps({ folderWindowScope: { folderId: 'otherfolder', pageId: 'games' } })
+    finish({ ok: true, data: { id: 'existing-1', name: 'Updated', pageId: 'games', resourceType: 'game' } })
+    await saving
+    expect(finalize).not.toHaveBeenCalled()
+    expect(w.vm.folders.find((folder: any) => folder.id === 'existing-1')?.name).toBe('Existing')
+    expect(api.folderUpdate).toHaveBeenCalledWith(expect.objectContaining({ folderId: 'existing-1' }))
+    finalize.mockRestore()
+    w.unmount()
+  })
+
+  it.each(['retry', 'cancel'])('failed admitted create blocks every exit attempt until actual %s', async resolution => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    let finish!: (value: any) => void
+    api.folderCreate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderDialogFromPicker()
+    const saving = w.vm.handleFolderConfirm({ name: 'New' })
+    const owner = w.vm.getPageExitOwners()[0]
+    const preparing = owner.prepareExit('failed-folder-1')
+    finish({ ok: false, code: 'DATABASE_ERROR' })
+    await saving
+    expect(await preparing).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    expect(w.vm.showFolderDialog).toBe(true)
+    expect(w.vm.showFolderPicker).toBe(false)
+    owner.abortExit('failed-folder-1')
+    const pageSaveCount = api.sqliteSavePageResources.mock.calls.length
+    expect(await owner.prepareExit('failed-folder-2')).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(pageSaveCount)
+    expect(api.folderCreate).toHaveBeenCalledTimes(1)
+    owner.abortExit('failed-folder-2')
+    if (resolution === 'retry') {
+      await w.vm.handleFolderConfirm({ name: 'New' })
+      expect(api.folderCreate).toHaveBeenCalledTimes(2)
+    } else {
+      w.vm.closeFolderDialog()
+      expect(api.folderCreate).toHaveBeenCalledTimes(1)
+    }
+    expect(w.vm.showFolderPicker).toBe(true)
+    expect(api.folderAssign).not.toHaveBeenCalled()
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    expect(await owner.prepareExit('failed-folder-3')).toEqual({ ok: true })
+    owner.abortExit('failed-folder-3')
+    await w.vm.handlePickerSelect('nf')
+    expect(api.folderAssign).toHaveBeenCalledWith(expect.objectContaining({ resourceId: 'original' }))
+    w.unmount()
+  })
+
+  it('failed admitted edit remains blocked until the actual folder update succeeds', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    let finish!: (value: any) => void
+    api.folderUpdate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    w.vm.openEditFolderDialog({ id: 'existing-1', name: 'Existing' })
+    const saving = w.vm.handleFolderConfirm({ name: 'Updated' })
+    const owner = w.vm.getPageExitOwners()[0]
+    const preparing = owner.prepareExit('failed-edit-1')
+    finish({ ok: false, code: 'DATABASE_ERROR' })
+    await saving
+    expect(await preparing).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    expect(w.vm.showFolderDialog).toBe(true)
+    owner.abortExit('failed-edit-1')
+    expect(await owner.prepareExit('failed-edit-2')).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    owner.abortExit('failed-edit-2')
+    api.folderUpdate.mockResolvedValueOnce({ ok: true, data: { id: 'existing-1', pageId: 'games', resourceType: 'game', name: 'Updated' } })
+    await w.vm.handleFolderConfirm({ name: 'Updated' })
+    expect(api.folderUpdate).toHaveBeenCalledTimes(2)
+    expect(w.vm.showFolderDialog).toBe(false)
+    expect(await owner.prepareExit('failed-edit-3')).toEqual({ ok: true })
+    w.unmount()
+  })
+
+  it('abandoning a failed add dialog on scope change does not veto the new page exit', async () => {
+    const w = await mountGRV()
+    const api = (window as any).electronAPI
+    api.folderCreate.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    w.vm.openFolderPickerForResource({ id: 'original', resourceType: 'game', name: 'Original' })
+    w.vm.openFolderDialogFromPicker()
+    await w.vm.handleFolderConfirm({ name: 'New' })
+    const owner = w.vm.getPageExitOwners()[0]
+    expect(await owner.prepareExit('abandoned-add-1')).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    owner.abortExit('abandoned-add-1')
+    await w.setProps({ folderWindowScope: { folderId: 'otherfolder', pageId: 'games' } })
+    expect(w.vm.showFolderDialog).toBe(false)
+    expect(w.vm.showFolderPicker).toBe(false)
+    expect(await owner.prepareExit('abandoned-add-2')).toEqual({ ok: true })
+    expect(api.folderCreate).toHaveBeenCalledTimes(1)
+    expect(api.folderAssign).not.toHaveBeenCalled()
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  async function imageAssignmentFixture() {
+    const w = await mountGRV({ resourceType: 'SingleImage' })
+    const { SingleImage } = await import('../configs/resources/singleImage')
+    const image = new SingleImage()
+    image.id.value = 'qa-left-image-2'
+    image.name.value = 'QA image'
+    image.parentFolderId.value = null
+    w.vm.items.push(image)
+    await nextTick()
+    const api = (window as any).electronAPI
+    api.folderAssign.mockImplementation(async (input: any) => {
+      // Match the real backend's primitive contract rather than accepting any object.
+      if (typeof input.resourceId !== 'string' || typeof input.resourceType !== 'string') return { ok: false, code: 'INVALID_INPUT' }
+      return { ok: true }
+    })
+    w.vm.openFolderPickerForResource(image)
+    return { w, image, api }
+  }
+
+  it('assigns a real SingleImage using primitive identity and persists its updated parent', async () => {
+    const { w, image, api } = await imageAssignmentFixture()
+    await w.vm.handlePickerSelect('qaleaf')
+    expect(api.folderAssign).toHaveBeenCalledWith({ resourceId: 'qa-left-image-2', resourceType: 'single-image', folderId: 'qaleaf', sourceOpId: expect.any(String) })
+    expect(image.parentFolderId.value).toBe('qaleaf')
+    expect(api.sqliteSavePageResources).toHaveBeenLastCalledWith('single-image', [expect.objectContaining({ id: 'qa-left-image-2', parentFolderId: 'qaleaf' })])
+    expect(w.vm.showFolderPicker).toBe(false)
+    expect(api.folderTreeChildren).toHaveBeenCalledWith(expect.objectContaining({ parentFolderId: 'qaleaf' }))
+    w.unmount()
+  })
+
+  it('keeps failed assignment open for actual retry and blocks exit until resolved', async () => {
+    const { w, image, api } = await imageAssignmentFixture()
+    api.folderAssign.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    await w.vm.handlePickerSelect('qaleaf')
+    expect(image.parentFolderId.value).toBeNull()
+    expect(w.vm.showFolderPicker).toBe(true)
+    const owner = w.vm.getPageExitOwners()[0]
+    expect(await owner.prepareExit('assign-failure')).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    owner.abortExit('assign-failure')
+    await w.vm.handlePickerSelect('qaleaf')
+    expect(api.folderAssign).toHaveBeenCalledTimes(2)
+    expect(image.parentFolderId.value).toBe('qaleaf')
+    expect(w.vm.showFolderPicker).toBe(false)
+    expect(await owner.prepareExit('assign-retried')).toEqual({ ok: true })
+    w.unmount()
+  })
+
+  it('retains picker target when the subsequent page save fails rather than claiming completion', async () => {
+    const { w, image, api } = await imageAssignmentFixture()
+    api.sqliteSavePageResources.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    await w.vm.handlePickerSelect('qaleaf')
+    expect(image.parentFolderId.value).toBe('qaleaf')
+    expect(w.vm.showFolderPicker).toBe(true)
+    await w.vm.handlePickerSelect('qaleaf')
+    expect(api.folderAssign).toHaveBeenCalledTimes(2)
+    expect(api.sqliteSavePageResources).toHaveBeenLastCalledWith('single-image', [expect.objectContaining({ id: 'qa-left-image-2', parentFolderId: 'qaleaf' })])
+    expect(w.vm.showFolderPicker).toBe(false)
+    w.unmount()
+  })
+
+  it('drains the entire admitted assignment and page save at exit, rejecting double submit', async () => {
+    const { w, image, api } = await imageAssignmentFixture()
+    let finishAssign!: (result: any) => void
+    let finishSave!: (result: any) => void
+    api.folderAssign.mockImplementationOnce(() => new Promise(resolve => { finishAssign = resolve }))
+    api.sqliteSavePageResources.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve }))
+    const assigning = w.vm.handlePickerSelect('qaleaf')
+    await w.vm.handlePickerSelect('otherleaf')
+    w.vm.closeFolderPicker()
+    expect(w.vm.showFolderPicker).toBe(true)
+    expect(api.folderAssign).toHaveBeenCalledTimes(1)
+    const owner = w.vm.getPageExitOwners()[0]
+    let ready = false
+    const preparing = owner.prepareExit('assign-exit').then((result: any) => { ready = true; return result })
+    finishAssign({ ok: true })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(image.parentFolderId.value).toBe('qaleaf')
+    expect(api.sqliteSavePageResources).toHaveBeenCalled()
+    expect(ready).toBe(false)
+    expect(w.vm.showFolderPicker).toBe(true)
+    finishSave({ ok: true })
+    await assigning
+    expect(await preparing).toEqual({ ok: true })
+    expect(w.vm.showFolderPicker).toBe(false)
+    w.unmount()
+  })
+
+  it.each(['navigation', 'unmount'])('does not mutate or persist stale assignment after %s', async ending => {
+    const { w, image, api } = await imageAssignmentFixture()
+    let finish!: (result: any) => void
+    api.folderAssign.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const assigning = w.vm.handlePickerSelect('qaleaf')
+    if (ending === 'unmount') w.unmount()
+    else await w.setProps({ folderWindowScope: { folderId: 'otherfolder', pageId: 'single-image' } })
+    finish({ ok: true })
+    await assigning
+    expect(image.parentFolderId.value).toBeNull()
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    if (ending !== 'unmount') {
+      expect(w.vm.showFolderPicker).toBe(false)
+      w.unmount()
+    }
+  })
+
+  it('abandoned failed assignment clears its own veto even after an earlier folder edit', async () => {
+    const { w, image, api } = await imageAssignmentFixture()
+    w.vm.closeFolderPicker()
+    w.vm.openEditFolderDialog({ id: 'existing-1', name: 'Existing' })
+    w.vm.closeFolderDialog()
+    w.vm.openFolderPickerForResource(image)
+    api.folderAssign.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    await w.vm.handlePickerSelect('qaleaf')
+    const owner = w.vm.getPageExitOwners()[0]
+    expect(await owner.prepareExit('old-edit-assign-failure')).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    owner.abortExit('old-edit-assign-failure')
+    await w.setProps({ folderWindowScope: { folderId: 'otherfolder', pageId: 'single-image' } })
+    expect(w.vm.showFolderPicker).toBe(false)
+    expect(await owner.prepareExit('old-edit-new-scope')).toEqual({ ok: true })
+    w.unmount()
+  })
+
+  it('creating a folder from a failed assignment does not clear the unresolved assignment veto', async () => {
+    const { w, api } = await imageAssignmentFixture()
+    api.folderAssign.mockResolvedValueOnce({ ok: false, code: 'DATABASE_ERROR' })
+    await w.vm.handlePickerSelect('qaleaf')
+    w.vm.openFolderDialogFromPicker()
+    await w.vm.handleFolderConfirm({ name: 'Another folder' })
+    expect(w.vm.showFolderPicker).toBe(true)
+    expect(api.folderAssign).toHaveBeenCalledTimes(1)
+    expect(api.selectFolder).not.toHaveBeenCalled()
+    const owner = w.vm.getPageExitOwners()[0]
+    expect(await owner.prepareExit('assign-not-retried')).toEqual({ ok: false, code: 'PAGE_SAVE_FAILED' })
+    owner.abortExit('assign-not-retried')
+    await w.vm.handlePickerSelect('nf')
+    expect(api.folderAssign).toHaveBeenCalledTimes(2)
+    expect(await owner.prepareExit('assign-actually-retried')).toEqual({ ok: true })
+    w.unmount()
+  })
 
   it('真实 GRV mounted 自动注册 context（测试主体不手工注册）', async () => {
     const w = await mountGRV()
@@ -856,7 +1255,7 @@ describe('真实 Router + GenericResourceView 集成（不挂载 App.vue；navig
     GameToolbar: { template: '<div />' },
     ResourcesEditDialog: { template: '<div />' },
     ResourceFolderEditDialog: { template: '<div />' },
-    FolderPickerDialog: { template: '<div />' },
+    FolderPickerDialog: { name: 'FolderPickerDialog', emits: ['create-new', 'select', 'close'], template: '<div />' },
     FolderDeleteConfirmDialog: { template: '<div />' },
     BookmarkImportDialog: { template: '<div />' },
     BatchAddTagDialog: { template: '<div />' },

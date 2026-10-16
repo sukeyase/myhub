@@ -86,27 +86,27 @@ export function useResourceFolders() {
   // Write operations (all carry sourceOpId)
   // ====================================================================
 
-  async function createFolder(input: FolderCreateInput, sourceOpId?: string): Promise<ResourceFolderData | null> {
+  async function createFolder(input: FolderCreateInput, sourceOpId?: string, shouldCommit: () => boolean = () => true): Promise<ResourceFolderData | null> {
     const opId = sourceOpId || genOpId()
     try {
       const result = await getApi().folderCreate({ ...input, sourceOpId: opId })
       if (result.ok && result.data) {
         const folder = deserializeFolder(result.data)
-        folders.value.push(folder)
+        if (shouldCommit()) folders.value.push(folder)
         return folder
       }
       return null
     } catch { return null }
   }
 
-  async function updateFolder(folderId: string, updates: FolderUpdateInput, sourceOpId?: string): Promise<ResourceFolderData | null> {
+  async function updateFolder(folderId: string, updates: FolderUpdateInput, sourceOpId?: string, shouldCommit: () => boolean = () => true): Promise<ResourceFolderData | null> {
     const opId = sourceOpId || genOpId()
     try {
       const result = await getApi().folderUpdate({ folderId, updates, sourceOpId: opId })
       if (result.ok && result.data) {
         const updated = deserializeFolder(result.data)
         const idx = folders.value.findIndex(f => f.id === folderId)
-        if (idx !== -1) folders.value[idx] = updated
+        if (idx !== -1 && shouldCommit()) folders.value[idx] = updated
         return updated
       }
       return null

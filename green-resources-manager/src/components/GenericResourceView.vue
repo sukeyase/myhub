@@ -666,6 +666,8 @@
     :available-tags="allTags"
     :available-tags-by-field="availableTagsByField"
     :parent-folder-id="pendingCreateParentFolderId"
+    :parent-folder-name="pendingCreateParentFolderName"
+    :busy="folderDialogSaving"
     :track-pending-op="(id: string) => folderTree.trackPendingOp(id)"
     :clear-pending-op="(id: string) => folderTree.clearPendingOp(id)"
     @close="closeFolderDialog"
@@ -675,6 +677,7 @@
   <!-- Phase 15: 树形文件夹选择器 -->
   <FolderPickerDialog
     :visible="showFolderPicker"
+    :busy="folderPickerSaving"
     :page-id="currentPageId"
     :show-root-option="pickerShowRootOption"
     :disabled-folder-ids="pickerDisabledFolderIds"
@@ -683,7 +686,7 @@
     :descendant-error="pickerDescendantError"
     @close="closeFolderPicker"
     @select="handlePickerSelect"
-    @create-new="openAddFolderDialog"
+    @create-new="openFolderDialogFromPicker"
   />
 
   <!-- Phase 15: 删除确认对话框 -->
@@ -1260,6 +1263,8 @@ export default defineComponent({
     const folderDialogMode = ref<'add' | 'edit'>('add')
     const editingFolder = ref<any>(null)
     const showFolderPicker = ref(false)
+    const folderPickerSaving = ref(false)
+    const folderPickerSaveFailed = ref(false)
     // Phase 15: separate picker targets by mode
     const pickerMode = ref<'assign-resource' | 'move-resource' | 'move-folder'>('assign-resource')
     const pickerTargetResource = ref<any>(null)
@@ -1291,6 +1296,29 @@ export default defineComponent({
       return i18n.global.t('common.folders.tree.selectTargetFolder')
     })
     const pendingCreateParentFolderId = ref<string | null>(null)
+    const folderDialogSaving = ref(false)
+    const folderDialogSaveFailed = ref(false)
+    const folderDialogFromPicker = ref(false)
+    let folderDialogDisposed = false
+    const pendingCreateParentFolderName = computed(() => {
+      const parentId = pendingCreateParentFolderId.value
+      if (!parentId) return ''
+      const known = new Map(folderComposable.folders.value.map(folder => [folder.id, folder]))
+      for (const cache of folderTree.childrenCache.value.values()) {
+        for (const folder of cache.folders) known.set(folder.id, folder)
+      }
+      const parts: string[] = []
+      const seen = new Set<string>()
+      let id: string | null = parentId
+      while (id && !seen.has(id)) {
+        seen.add(id)
+        const folder = known.get(id)
+        if (!folder) break
+        parts.unshift(folder.name)
+        id = folder.parentFolderId ?? null
+      }
+      return parts.join(' / ') || i18n.global.t('common.folders.tree.unnamed')
+    })
     const showSyncTagsDialog = ref(false)
     const showFolderCoverPicker = ref(false)
     // Phase 9: pending folder context for create+import flow
@@ -1428,11 +1456,12 @@ export default defineComponent({
     // 子资源计数缓存
     const folderChildCounts = ref<Record<string, number>>({})
 
-    const refreshFolderChildCounts = async () => {
+    const refreshFolderChildCounts = async (shouldCommit: () => boolean = () => true) => {
       const folders = folderComposable.folders?.value || []
       for (const f of folders) {
         try {
           const count = await folderComposable.getChildCount(f.id)
+          if (!shouldCommit()) return
           folderChildCounts.value = { ...folderChildCounts.value, [f.id]: count }
         } catch { /* ignore */ }
       }
@@ -1440,40 +1469,81 @@ export default defineComponent({
 
     // 文件夹对话框
     const openAddFolderDialog = (parentId?: string | null) => {
+      if (folderDialogSaving.value || folderDialogDisposed) return
+      folderDialogFromPicker.value = false
       folderDialogMode.value = 'add'
       editingFolder.value = null
       pendingCreateParentFolderId.value = parentId ?? null
       showFolderDialog.value = true
     }
 
+    const openFolderDialogFromPicker = () => {
+      if (!showFolderPicker.value || folderDialogSaving.value || folderPickerSaving.value || folderDialogDisposed) return
+      openAddFolderDialog()
+      folderDialogFromPicker.value = true
+      // Suspend presentation only: the existing picker still owns its resource/move target.
+      showFolderPicker.value = false
+    }
+
     const openEditFolderDialog = (folder: any) => {
+      if (folderDialogSaving.value || folderDialogDisposed) return
+      folderDialogFromPicker.value = false
       folderDialogMode.value = 'edit'
       editingFolder.value = folder
       showFolderDialog.value = true
     }
 
     const closeFolderDialog = () => {
+      if (folderDialogSaving.value || folderDialogDisposed) return
       showFolderDialog.value = false
+      folderDialogSaveFailed.value = false
       pendingCreateParentFolderId.value = null
+      if (folderDialogFromPicker.value) {
+        folderDialogFromPicker.value = false
+        showFolderPicker.value = true
+      }
     }
 
-    const handleFolderConfirm = async (folderData: any) => {
+    const handleFolderConfirm = (folderData: any): Promise<void> => {
+      if (folderDialogSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return Promise.resolve()
       const pid = pageConfig.value?.id
-      if (!pid) return
+      if (!pid) return Promise.resolve()
+      const dialogMode = folderDialogMode.value
+      const editFolderId = editingFolder.value?.id
+      const createParentId = pendingCreateParentFolderId.value
       const sourceOpId = crypto.randomUUID()
+      const returnToPicker = folderDialogFromPicker.value
+      const dialogScope = batchSaveScopeKey.value
+      const dialogScopeVersion = batchSaveScopeVersion
+      const isDialogCurrent = () => !folderDialogDisposed
+        && dialogScope === batchSaveScopeKey.value && dialogScopeVersion === batchSaveScopeVersion
+      folderDialogSaving.value = true
       folderTree.trackPendingOp(sourceOpId)
+      // Reuse the page's existing exit owner: an admitted save (including cover
+      // finalization) must settle before quit; no second drain lifecycle.
+      return pageWrites.track((async () => {
       try {
-      if (folderDialogMode.value === 'add') {
+      if (dialogMode === 'add') {
         const syncTags = folderData.syncTagsToNewImports ?? true
         delete folderData.syncTagsToNewImports
         const result = await folderComposable.createFolder({
           pageId: pid,
           resourceType: canonicalResourceType,
-          folder: { ...folderData, parentFolderId: pendingCreateParentFolderId.value },
-        }, sourceOpId)
-        if (result) {
+          folder: { ...folderData, parentFolderId: createParentId },
+        }, sourceOpId, isDialogCurrent)
+        if (!result && isDialogCurrent()) folderDialogSaveFailed.value = true
+        if (result && isDialogCurrent()) {
+          folderDialogSaveFailed.value = false
           showFolderDialog.value = false
           await refreshFolderChildCounts()
+          if (!isDialogCurrent()) return
+          if (returnToPicker) {
+            folderDialogFromPicker.value = false
+            pendingCreateParentFolderId.value = null
+            showFolderPicker.value = true
+            return
+          }
+          if (pageWrites.isPreparing()) return
           // v8: 创建成功后立即捕获不可变 folderId（不再异步读取可变 pendingFolderContext）
           const capturedFolderId = result.id
           const capturedFolderTags = result.tags || []
@@ -1501,55 +1571,73 @@ export default defineComponent({
           }
         }
       } else {
-        if (editingFolder.value?.id) {
+        if (editFolderId) {
           // Strip immutable fields from folderUpdate (parentFolderId, cover, etc.)
           const { coverMode, coverResourceId, cachedCoverPath, hasStagingCover, syncTagsToNewImports, parentFolderId, ...updatableFields } = folderData
-          const result = await folderComposable.updateFolder(editingFolder.value.id, updatableFields, sourceOpId)
-          if (result) {
+          const result = await folderComposable.updateFolder(editFolderId, updatableFields, sourceOpId, isDialogCurrent)
+          if (!result && isDialogCurrent()) folderDialogSaveFailed.value = true
+          if (result && isDialogCurrent()) {
             if (hasStagingCover && coverMode) {
               const finalResult = await coverManager.finalizeFolderCover({
-                folderId: editingFolder.value.id,
+                folderId: editFolderId,
                 coverMode,
                 coverResourceId,
               })
+              if (!isDialogCurrent()) return
               if (!finalResult.ok) {
+                folderDialogSaveFailed.value = true
                 notify.toast('warning', '封面设置失败', '文件夹信息已保存，封面设置失败：' + (finalResult.message || '未知错误'))
+                return
               }
             }
+            folderDialogSaveFailed.value = false
             showFolderDialog.value = false
           }
         }
       }
+      } catch {
+        if (isDialogCurrent()) folderDialogSaveFailed.value = true
       } finally {
+        if (folderDialogSaveFailed.value && isDialogCurrent()) {
+          notify.toast('error', '保存失败', '文件夹未能完整保存，请重试或取消')
+        }
         folderTree.clearPendingOp(sourceOpId)
+        folderDialogSaving.value = false
       }
+      })())
     }
 
     // Phase 15: 文件夹选择器
     const openFolderPickerForResource = (resource: any) => {
+      if (folderPickerSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return
       pickerMode.value = 'assign-resource'
       pickerTargetResource.value = resource
       pickerTargetFolder.value = null
       showFolderPicker.value = true
     }
     const openFolderPickerForMoveResource = (resource: any) => {
+      if (folderPickerSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return
       pickerMode.value = 'move-resource'
       pickerTargetResource.value = resource
       pickerTargetFolder.value = null
       showFolderPicker.value = true
     }
     const openFolderPickerForMoveFolder = (folder: any) => {
+      if (folderPickerSaving.value || folderDialogDisposed || pageWrites.isPreparing()) return
       pickerMode.value = 'move-folder'
       pickerTargetFolder.value = folder
       pickerTargetResource.value = null
       showFolderPicker.value = true
     }
     const closeFolderPicker = () => {
+      if (folderPickerSaving.value) return
+      folderPickerSaveFailed.value = false
       showFolderPicker.value = false
       pickerTargetResource.value = null
       pickerTargetFolder.value = null
     }
     const handlePickerSelect = async (selectedFolderId: string | null) => {
+      if (folderPickerSaving.value || pageWrites.isPreparing() || folderDialogDisposed) return
       if (pickerMode.value === 'move-folder' && pickerTargetFolder.value) {
         const folder = pickerTargetFolder.value
         const oldParent = folder.parentFolderId ?? null
@@ -1579,27 +1667,52 @@ export default defineComponent({
         }
         return
       }
-      // Resource modes
-      const r = pickerTargetResource.value
-      if (!r) return
-      if (pickerMode.value === 'move-resource') {
-        await handleMoveResource(r, selectedFolderId)
-      } else {
-        // assign-resource
-        if (selectedFolderId) {
-          const sourceOpId = crypto.randomUUID()
-          folderTree.trackPendingOp(sourceOpId)
-          try {
-            const api = (window as any).electronAPI
-            const rt = r.resourceType || (r.jsonData?.resourceType) || 'other'
-            await api.folderAssign({ resourceId: r.id, resourceType: rt, folderId: selectedFolderId, sourceOpId })
-          } catch { /* ignore */ }
-          finally {
-            folderTree.clearPendingOp(sourceOpId)
-          }
-        }
+      // Resource modes share the existing complete action owner. Never send
+      // ResourceField objects through IPC or leave the model stale after assign.
+      const resource = pickerTargetResource.value
+      if (!resource || (pickerMode.value === 'assign-resource' && !selectedFolderId)) return
+      const scope = captureBatchSaveScope()
+      const isCurrent = () => isBatchSaveScopeCurrent(scope)
+      const previousParent = BaseResources.extractPrimitiveValue(resource.parentFolderId)
+      const context = {
+        isCurrent,
+        // This whole operation is admitted below; persist its captured scope
+        // directly rather than enqueueing a nested write behind itself at quit.
+        persist: () => persistPageScope(scope),
+        refreshCounts: () => refreshFolderChildCounts(isCurrent),
       }
-      closeFolderPicker()
+      folderPickerSaving.value = true
+      try {
+        await enqueueResourceViewWrite(scope, async () => {
+          const ok = selectedFolderId
+            ? await handleMoveResource(resource, selectedFolderId, context)
+            : await handleUnassignResource(resource, context)
+          if (!isCurrent()) return
+          if (!ok) {
+            folderPickerSaveFailed.value = true
+            notify.toast('error', '操作失败', '文件夹归属未能完整保存，请重试或取消')
+            return
+          }
+          folderPickerSaveFailed.value = false
+          showFolderPicker.value = false
+          pickerTargetResource.value = null
+          pickerTargetFolder.value = null
+          const affected = new Set([previousParent, selectedFolderId].filter((id): id is string => typeof id === 'string' && !!id))
+          for (const folderId of affected) {
+            if (!isCurrent()) return
+            await folderTree.refreshNode(folderId)
+          }
+          const expanded = expandedFolderId.value
+          if (expanded && isCurrent()) await reloadExpandedChildren(expanded)
+        })
+      } catch {
+        if (isCurrent()) {
+          folderPickerSaveFailed.value = true
+          notify.toast('error', '操作失败', '文件夹归属未能完整保存，请重试或取消')
+        }
+      } finally {
+        folderPickerSaving.value = false
+      }
     }
 
     // 资源类型到页面配置 ID 的映射
@@ -1786,6 +1899,18 @@ export default defineComponent({
       showBatchAddTagDialog.value = false
       showBatchDeleteTagDialog.value = false
       showBatchDeleteConfirmDialog.value = false
+      // Only the new create/picker handoff is cancelled here; staged-cover edits
+      // retain their existing close/finalize owner and cleanup behavior.
+      if (folderDialogMode.value === 'add') {
+        showFolderDialog.value = false
+        folderDialogSaveFailed.value = false
+      }
+      showFolderPicker.value = false
+      folderPickerSaveFailed.value = false
+      folderDialogFromPicker.value = false
+      pendingCreateParentFolderId.value = null
+      pickerTargetResource.value = null
+      pickerTargetFolder.value = null
     }, { flush: 'sync' })
 
     const captureBatchSaveScope = () => ({
@@ -2090,7 +2215,10 @@ export default defineComponent({
       },
     })
 
-    const pageWrites = createPendingWriteExitOwner(() => persistPageScope(captureBatchSaveScope()))
+    const pageWrites = createPendingWriteExitOwner(
+      () => persistPageScope(captureBatchSaveScope()),
+      () => folderDialogSaveFailed.value || folderPickerSaveFailed.value,
+    )
     let resourceViewSaveTail: Promise<void> | null = null
     const enqueueResourceViewWrite = <T>(
       scope: ReturnType<typeof captureBatchSaveScope>,
@@ -4948,6 +5076,8 @@ export default defineComponent({
     
     // 组件卸载前清理事件监听器
     onBeforeUnmount(() => {
+      folderDialogDisposed = true
+      folderDialogFromPicker.value = false
       batchSaveDisposed = true
       batchSaveScopeVersion += 1
       batchAddTagPresentationId += 1
@@ -6323,6 +6453,7 @@ export default defineComponent({
       folderDialogMode,
       editingFolder,
       showFolderPicker,
+      folderPickerSaving,
       openAddFolderDialog,
       openEditFolderDialog,
       handleFolderConfirm,
@@ -6336,6 +6467,9 @@ export default defineComponent({
       // Phase 15: picker state
       currentPageId,
       pendingCreateParentFolderId,
+      pendingCreateParentFolderName,
+      folderDialogSaving,
+      openFolderDialogFromPicker,
       pickerShowRootOption,
       pickerDisabledFolderIds,
       pickerDescendantScanning,

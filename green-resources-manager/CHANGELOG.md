@@ -1,5 +1,12 @@
 # 更新记录
 
+## 2026-10-16 文件夹交互与资源归属（验证通过，待发布）
+
+- 修正picker/editor交接、父级标签、全局遮罩和窄树显示；创建后只刷新选择器，不自动导入或分配资源
+- 修正归属参数及局部状态/写入owner；main-BgB6 Linux已验Leaf归属持久化、三层独立窗口导航和祖先返回、返回主页面及全部窗口退出0
+- 广域269文件4,054项通过（5跳过），TypeScript/Vite通过；最终portable767/767文件、11,459通过/26跳过/0失败，562.31秒退出0，TypeScript退出0，2,916文件稳定；收据`../../evidence/folder-ux-integration/portable-final-summary.json`，发布基线仍为6ee9834；提取包main-BgB6已验已有Leaf成员/三层面包屑/图片及子窗聚焦退出双窗、退出0，未验包内新归属或故障注入。先前DBSF失败保留；Windows、搜索64层与主窗关闭保留策略缺口仍在，不能称全树/全平台完成
+
+
 **16:39当前illustrated迭代，最终全量/发布待结果**：已采用约76–80%卡片视觉槽容纳生成图片，点击图片直接进入资源；图片使用contain，实际绘制面积随原图宽高比变化，不保证80%非透明像素。minimal不变；A/B原人物插画完整放入大槽，保留原不透明背景，不伪称抠图。当前main-CardVNWx的TypeScript/Vite及聚焦319项（14文件）通过；本迭代全量750文件通过、11,162测试通过/26跳过，576.38秒，2,876文件稳定；此前minimal版750文件/11,160通过仅为旧基线。
 
 Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/ShiftTab+Space均进入SingleImage资源，标签选择打开inspector，角落更多菜单打开不导航且Escape关闭；A/B白天原人物完整显示。证据`../../evidence/illustrated-entry-20261015/`：d-day-image-entry.jpg、d-night-image-entry.jpg、d-day-image-entry-800.jpg、a-day-image-entry.jpg、b-day-image-entry.jpg，D昼夜截图16:35交付。新迭代未发布，Windows及未列明矩阵未验；此前小图方案及截图仅作沿革。

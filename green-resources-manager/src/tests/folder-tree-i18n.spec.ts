@@ -11,7 +11,7 @@
  * 7. Error messages are sanitized (no DB paths, SQL, stack traces)
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { nextTick } from 'vue'
@@ -244,8 +244,21 @@ describe('i18n — FolderWindowPage in 4 languages (real mount)', () => {
 import FolderPickerDialog from '../components/FolderPickerDialog.vue'
 
 describe('i18n — FolderPickerDialog in 4 languages', () => {
+  const ownedWrappers: VueWrapper[] = []
+  const ownedOverlays = new Map<VueWrapper, Element>()
   beforeEach(() => { delete (window as any).electronAPI })
-  afterEach(() => { delete (window as any).electronAPI })
+  afterEach(() => {
+    for (const wrapper of ownedWrappers.splice(0)) wrapper.unmount()
+    for (const overlay of ownedOverlays.values()) expect(overlay.isConnected).toBe(false)
+    ownedOverlays.clear()
+    delete (window as any).electronAPI
+  })
+
+  function renderedText(wrapper: VueWrapper): string {
+    const overlay = ownedOverlays.get(wrapper)
+    expect(overlay?.parentElement).toBe(document.body)
+    return overlay?.textContent || ''
+  }
 
   function mountDialog(locale: string, props: Record<string, any> = {}) {
     const api = {
@@ -254,40 +267,43 @@ describe('i18n — FolderPickerDialog in 4 languages', () => {
     }
     ;(window as any).electronAPI = api
     const i18n = makeI18n(locale)
-    return mount(FolderPickerDialog, {
+    const before = new Set(document.body.querySelectorAll('.modal-overlay'))
+    const wrapper = mount(FolderPickerDialog, {
       props: { visible: true, pageId: 'games', ...props },
       global: { plugins: [i18n] },
     })
+    ownedWrappers.push(wrapper)
+    const added = [...document.body.querySelectorAll('.modal-overlay')].filter(node => !before.has(node))
+    expect(added).toHaveLength(1)
+    ownedOverlays.set(wrapper, added[0])
+    return wrapper
   }
 
   it('I18N-11: FolderPickerDialog zh-CN renders Chinese', async () => {
     const wrapper = mountDialog('zh-CN')
     await flushPromises()
-    const text = wrapper.text()
+    const text = renderedText(wrapper)
     expect(text).toContain('选择文件夹')
     expect(text).toContain('取消')
     expect(text).toContain('确认')
-    wrapper.unmount()
   })
 
   it('I18N-12: FolderPickerDialog en renders English', async () => {
     const wrapper = mountDialog('en')
     await flushPromises()
-    const text = wrapper.text()
+    const text = renderedText(wrapper)
     expect(text).toContain('Select Folder')
     expect(text).toContain('Cancel')
     expect(text).toContain('Confirm')
-    wrapper.unmount()
   })
 
   it('I18N-13: FolderPickerDialog ja renders Japanese', async () => {
     const wrapper = mountDialog('ja')
     await flushPromises()
-    const text = wrapper.text()
+    const text = renderedText(wrapper)
     expect(text).toContain('フォルダーを選択')
     expect(text).toContain('キャンセル')
     expect(text).toContain('確認')
-    wrapper.unmount()
   })
 })
 

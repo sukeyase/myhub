@@ -388,6 +388,7 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
   const code = [
     'let batchSaveScopeVersion=0',
     'let batchSaveDisposed=false',
+    'let folderDialogDisposed=false',
     'let resourceViewSaveTail=null',
     'let gameLaunchToolsReadAttempt=0',
     'let batchAddTagPresentationId=0',
@@ -449,6 +450,17 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
     showBatchAddTagDialog: ref(false),
     showBatchDeleteTagDialog: ref(false),
     showBatchDeleteConfirmDialog: ref(false),
+    // Neutral folder-dialog presentation dependencies of the extracted shared
+    // scope/unmount closures; this fixture still exercises real game writes.
+    folderDialogMode: ref('add'),
+    folderDialogSaveFailed: ref(false),
+    folderPickerSaveFailed: ref(false),
+    folderDialogFromPicker: ref(false),
+    showFolderDialog: ref(false),
+    showFolderPicker: ref(false),
+    pendingCreateParentFolderId: ref(null),
+    pickerTargetResource: ref(null),
+    pickerTargetFolder: ref(null),
     workspaceRightOpen: fixture.workspaceRightOpen,
     isFolderWindow: fixture.isFolderWindow,
     isElectronEnvironment: fixture.isElectronEnvironment,

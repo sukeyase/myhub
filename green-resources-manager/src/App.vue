@@ -156,7 +156,7 @@
             </div>
           </div>
         </template>
-        <template v-else-if="homeRouteReady || isMainFolderTabRoute">
+        <template v-else-if="homeRouteReady || isMainFolderTabRoute || isFolderWindow">
           <div class="grm-desktop-frame__content-body">
             <div class="grm-desktop-frame__page-content" :class="{ 'grm-desktop-frame__page-content--has-background': backgroundImageUrl }" :style="pageContentStyle">
               <div v-if="pluginView.visible" class="plugin-view-container">
