@@ -1,5 +1,14 @@
 # 更新记录
 
+## 2026-10-16 16:39 当前增量：整栏磨砂与管理器审查（最终门禁通过，待发布）
+
+- 发布基线为开发检查点`a99735c6a306cad76b12d5f24a44a2fe2c4e9507`；本轮产品变更限定两份CSS/测试文件，整栏磨砂替代分散局部capsule，不增加API或数据语义
+- main-CVSJNf0X/run-Sa0nWCxG已作Linux原生检查：A/B/D1180、D957与B普通模式通过，退出0；证据`../../evidence/full-width-bars-native-20261016/`。广域77文件/1,193项通过、5跳过，TypeScript/Vite退出0；最终portable768/768文件通过，11,477项通过/26跳过/0失败（11,503总数），591.35秒退出0、TypeScript退出0、2,918文件稳定。收据`../../evidence/full-width-glass-bars-20261016/portable-final-summary.json`
+- [资源管理器视觉与交互审查](docs/visual-ux-review-2026-10-16.md)作为后续修复队列，按四个维度区分源码发现和实际原生证据；29项去重记录中S01整栏已验收，其余28项待修/验证；首页/推荐/资源库/用户页大白面板和人物保护带仍待统一，不能因条带完成而关闭更广的工作。审查覆盖不等于全产品验收
+- 新提取包main-CVSJNf0X/run-DheUEmrU已验B玻璃主窗/独立root标签和空状态措辞、退出0，收据`../../package-full-width-bars-final-20261016/evidence/package-native-acceptance.json`；并非包内全部场景验收。root含子文件夹行时B工具栏带触及人物头发上缘，既有组合构图仍待审查，不称所有角色区域安全；此前Leaf A/B/D及D957检查保留其限定范围
+- 已知间歇性原生SIGSEGV尚未修复，仍阻断稳定发行就绪；Windows未验，不作全项目完成或稳定发行声明。本轮最终全量与限定包证据已齐，文档冻结后待发布5文件开发检查点；审查PDF已于16:35交付，S01之外28项仍待修/验证
+
+
 ## 12:23当前开发检查点：最终门禁通过，待功能分支发布
 
 - main-COmsel6J/run-l8pgErXy退出0：B普通模式初始保持，同一子窗root→child→leaf；B/A/D在1180宽度阅读capsule清晰、页脚安全，D957控件安全换行，人物背景裁剪未改。收据`../../evidence/folder-heading-native-20261016/acceptance-summary.json`；本阶段未验夜间、自定义背景、None或Windows

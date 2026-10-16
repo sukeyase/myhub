@@ -1,5 +1,5 @@
 /* Material is local to reading surfaces and opened windows, never a scene veil.
-   Each surface has one owner; previews, chrome and character space stay clear. */
+   Each surface has one owner; previews and character space stay clear. */
 :root[data-surface-material] {
   --surface-card-background: var(--bg-card);
   --surface-popover-background: var(--bg-popover);
@@ -73,7 +73,7 @@
   background: transparent;
 }
 
-/* Persistent header, categories, tools and footer are clear, not acrylic sheets. */
+/* Clear structural defaults; bundled frosted scenes receive row material below. */
 :root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__header,
 :root[data-surface-material="frosted"] .generic-resource-workspace :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination) {
   background: transparent;
@@ -234,26 +234,8 @@
   box-sizing: border-box;
 }
 
-/* Only the small reading/control groups receive material, never their canvas. */
+/* Readable scene labels preserve active, warning and disabled semantics. */
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
-  .generic-resource-workspace .fun-pagination > :is(.fun-pagination__info, .fun-pagination__controls),
-  .grm-desktop-folder-window-page .grm-desktop-folder-window-page__root-button:not(:hover) {
-    background: var(--surface-reading-background);
-    border-color: var(--surface-border-color);
-    border-radius: var(--radius-md);
-    backdrop-filter: var(--surface-reading-filter);
-    -webkit-backdrop-filter: var(--surface-reading-filter);
-  }
-
-  .generic-resource-workspace .fun-pagination__info {
-    padding-block: var(--spacing-xs);
-    padding-inline: var(--spacing-sm);
-  }
-
-  .generic-resource-workspace .fun-pagination__controls {
-    padding-inline: var(--spacing-xs);
-  }
-
   .generic-resource-workspace :is(.fun-pagination__info-text, .fun-pagination__info-range, .resource-library-folder-tree__state, .resource-library-folder-tree__row-path),
   .generic-resource-workspace .resource-library-folder-tree__row-meta:not(.resource-library-folder-tree__row-meta--error),
   .generic-resource-workspace .fun-pagination :is(.fun-pagination__button, .fun-pagination__jump-button):not(:disabled),
@@ -264,25 +246,37 @@
   }
 }
 
-/* Bundled blossoms/branches can cross the folder heading. Give just its reading
-   groups a bounded plane; the header and tag region remain open to the scene. */
+/* One continuous material owner per navigation/control row, rather than a
+   capsule around each label. No material on the collection or scene canvas.
+   Footer width still follows the bounded character-safe lane above. */
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
   .grm-desktop-folder-window-page > .grm-desktop-folder-breadcrumb,
-  .grm-desktop-folder-window-page .app-page-header__leading,
-  .grm-desktop-folder-window-page .resource-filter-summary__tag-options > h3,
-  .grm-desktop-folder-window-page .grm-desktop-toolbar__group:is(.grm-desktop-toolbar__group--primary, .grm-desktop-toolbar__group--secondary) {
-    inline-size: fit-content;
-    max-inline-size: 100%;
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__header,
+  .generic-resource-workspace :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination),
+  .grm-desktop-folder-window-page > .grm-desktop-folder-window-page__root-nav {
+    inline-size: 100%;
+    min-inline-size: 0;
     box-sizing: border-box;
-    background: var(--surface-reading-background);
-    border-radius: var(--radius-md);
+    background: var(--surface-chrome-background);
+    border-color: var(--surface-border-color);
+    border-radius: 0;
+    box-shadow: none;
     backdrop-filter: var(--surface-reading-filter);
     -webkit-backdrop-filter: var(--surface-reading-filter);
   }
 
-  .grm-desktop-folder-window-page .app-page-header__leading {
-    flex: 0 1 auto;
-    padding-block: var(--spacing-xs);
-    padding-inline: var(--spacing-sm);
+  /* No inner glass: retain only real control states and field surfaces. */
+  .generic-resource-workspace :is(.app-page-header__leading, .grm-desktop-toolbar__group, .fun-pagination__info, .fun-pagination__controls) {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .grm-desktop-folder-window-page > .grm-desktop-folder-window-page__root-nav {
+    max-inline-size: max(420px, calc(100% - 220px));
+  }
+
+  .grm-desktop-folder-window-page .grm-desktop-folder-breadcrumb__item {
+    min-block-size: 2.75rem;
   }
 }
