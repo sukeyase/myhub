@@ -6,7 +6,7 @@
  * - flush：立即持久化全部待保存状态
  * - normal-progress 冲突后刷新状态并最多重试一次
  * - explicit-reset / file-change-recovery / explicit-encoding-change 冲突不自动重试
- * - sourceOpId 稳定且幂等（resourceId + 自增序号）
+ * - sourceOpId 稳定且幂等（sessionId + resourceId + 自增序号）
  * - 旧异步结果不得覆盖新状态（generation 序号比较）
  * - 卸载前 flush 能力保留给 Round 4 调用
  */
@@ -28,6 +28,7 @@ interface PendingSave {
   recoveryToken?: string
   recoveryAction?: RecoveryAction
   encodingChangeToken?: string
+  resumeAnchorId?: number
   seq: number // 调度序号（旧结果不得覆盖新状态）
   timer?: ReturnType<typeof setTimeout>
   flushing: boolean
@@ -94,6 +95,7 @@ export function useReadingProgressSaver(deps: { service?: typeof textReadingServ
       if (request.recoveryToken !== undefined) existing.recoveryToken = request.recoveryToken
       if (request.recoveryAction !== undefined) existing.recoveryAction = request.recoveryAction
       if (request.encodingChangeToken !== undefined) existing.encodingChangeToken = request.encodingChangeToken
+      existing.resumeAnchorId = request.resumeAnchorId
       existing.seq = seqNo
       // v3：新调度 = 重试机会，清除失败标记
       if (existing.failed) {
@@ -116,6 +118,7 @@ export function useReadingProgressSaver(deps: { service?: typeof textReadingServ
       recoveryToken: request.recoveryToken,
       recoveryAction: request.recoveryAction,
       encodingChangeToken: request.encodingChangeToken,
+      resumeAnchorId: request.resumeAnchorId,
       seq: seqNo,
       flushing: false,
     }
@@ -239,11 +242,12 @@ export function useReadingProgressSaver(deps: { service?: typeof textReadingServ
               mode: pending.mode,
               patch: pending.patch,
               expectedOldState: pending.expectedOldState,
-              sourceOpId: `progress-${resourceId}-${pending.seq}`,
+              sourceOpId: `progress-${pending.sessionId}-${resourceId}-${pending.seq}`,
               reset: pending.mode === 'explicit-reset' ? true : undefined,
               recoveryToken: pending.recoveryToken,
               recoveryAction: pending.recoveryAction,
               encodingChangeToken: pending.encodingChangeToken,
+              ...(pending.resumeAnchorId !== undefined ? { resumeAnchorId: pending.resumeAnchorId } : {}),
             })
             if (!result.ok) {
               lastResult.value = { ok: false, code: result.code, resourceId }
@@ -258,7 +262,8 @@ export function useReadingProgressSaver(deps: { service?: typeof textReadingServ
                     mode: 'normal-progress',
                     patch: pending.patch,
                     expectedOldState: fresh.state,
-                    sourceOpId: `progress-${resourceId}-${pending.seq}-retry`,
+                    sourceOpId: `progress-${pending.sessionId}-${resourceId}-${pending.seq}-retry`,
+                    ...(pending.resumeAnchorId !== undefined ? { resumeAnchorId: pending.resumeAnchorId } : {}),
                   })
                   if (retry.ok && retry.state) {
                     setKnownState(resourceId, retry.state)
@@ -338,6 +343,16 @@ export function useReadingProgressSaver(deps: { service?: typeof textReadingServ
     }
   }
 
+  /** A new explicit close attempt may retry a retained failure once, with the
+   * same idempotency key. Background flushes never clear this failure marker. */
+  function retryFailed(resourceId: string): void {
+    const pending = pendingByResource.get(resourceId)
+    if (pending?.failed && !pending.flushing) {
+      pending.failed = false
+      pending.failCode = undefined
+    }
+  }
+
   /** v3：显式放弃某资源已失败的 pending（close 路径：资源关闭后失败进度无法再保存） */
   function discardFailed(resourceId: string): void {
     const pending = pendingByResource.get(resourceId)
@@ -359,6 +374,7 @@ export function useReadingProgressSaver(deps: { service?: typeof textReadingServ
     flushAll,
     flushResource,
     discardFailed,
+    retryFailed,
     setKnownState,
     getKnownState,
     knownState,

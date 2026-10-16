@@ -551,6 +551,7 @@ export const openNovelReaderHandler: ActionHandler = async (resource, context, r
 
       if (fileKind === 'epub') {
         // EPUB 文件使用 EPUB 阅读器 V2
+        if (context.setCurrentNovel) context.setCurrentNovel(resource)
         if (context.setEbookReaderV2FilePath) {
           context.setEbookReaderV2FilePath(filePath)
         }

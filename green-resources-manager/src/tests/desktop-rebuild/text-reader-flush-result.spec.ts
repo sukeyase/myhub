@@ -446,7 +446,7 @@ async function openWithLivePage(current: Harness, expectedPendingRequestCount: 0
   expect(current.api.calls.readTextChunk).toHaveLength(1)
   expectOpenReadRequest(current.api.calls.readTextChunk[0])
   expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-    expectedUpdate(10, 1, 'progress-reading-flush-1'),
+    expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
   ])
   expect(current.api.calls.searchText).toEqual([])
   expect(readingSnapshot(current.reading)).toEqual({
@@ -565,7 +565,7 @@ describe('text reader flush result and live session preservation', () => {
     const repeatedOutcome = await repeatedFlush.settlement
 
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(PERSISTED_STATE)
     expect(readingSnapshot(current.reading)).toEqual(before)
@@ -596,7 +596,7 @@ describe('text reader flush result and live session preservation', () => {
     await waitForUpdateCount(current.api, 1)
     expect(firstFlush.isSettled()).toBe(false)
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.api.getPendingRequestCount()).toBe(1)
 
@@ -606,7 +606,7 @@ describe('text reader flush result and live session preservation', () => {
     const repeatedOutcome = await repeatedFlush.settlement
 
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(PERSISTED_STATE)
     expect(readingSnapshot(current.reading)).toEqual(before)
@@ -644,7 +644,7 @@ describe('text reader flush result and live session preservation', () => {
     for (let turn = 0; turn < 8; turn += 1) await Promise.resolve()
 
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect([firstFlush.isSettled(), secondFlush.isSettled()]).toEqual([false, false])
     expect(current.api.getPendingRequestCount()).toBe(1)
@@ -660,7 +660,7 @@ describe('text reader flush result and live session preservation', () => {
     const emptyOutcome = await emptyFlush.settlement
 
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(savedState)
     expect(readingSnapshot(current.reading)).toEqual(before)
@@ -697,7 +697,7 @@ describe('text reader flush result and live session preservation', () => {
     const repeatedOutcome = await repeatedFlush.settlement
 
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(PERSISTED_STATE)
     expect(readingSnapshot(current.reading)).toEqual(original)
@@ -744,8 +744,8 @@ describe('text reader flush result and live session preservation', () => {
     const retryOutcome = await retryFlush.settlement
 
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
-      expectedUpdate(20, 2, 'progress-reading-flush-2'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
+      expectedUpdate(20, 2, 'progress-reading-flush-session-reading-flush-2'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(retriedState)
     expect(readingSnapshot(current.reading)).toEqual({

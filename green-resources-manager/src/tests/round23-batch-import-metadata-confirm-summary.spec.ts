@@ -236,6 +236,26 @@ afterEach(() => {
 })
 
 describe('23B-03｜批量导入元数据与公共标签编辑、最终确认与真实结果摘要', () => {
+  it('Novel PDF with no unique scanner type remains importable through candidate, metadata and confirmation steps', async () => {
+    const cand = makeCandidate({ absolutePath: '/synthetic/reader.pdf', name: 'reader.pdf', relativePath: 'reader.pdf', extension: '.pdf', suggestedResourceType: null })
+    installApi({ scanImpl: async () => ({ success: true, candidates: [cand], warnings: [] }) })
+    const coordinator = useBatchImportCoordinator()
+    const ctx = makeCtx({ pageId: 'novels', resourceType: 'Novel', mgPageId: 'novels', existingItems: { value: [] } })
+    coordinator.registerPageContext('novels', ctx)
+    const wrapper = mountDialog()
+    await openVideos(wrapper, ctx)
+    expect(wrapper.find('.batch-import__conflict-badge').exists()).toBe(false)
+    await gotoMetadata(wrapper)
+    expect(wrapper.find('.batch-import__conflict-badge').exists()).toBe(false)
+    await wrapper.find('.batch-import__button--confirm').trigger('click')
+    await wrapper.vm.$nextTick()
+    const confirm = wrapper.findComponent({ name: 'BatchImportConfirmStep' })
+    expect(confirm.props('importable')).toBe(1)
+    expect(confirm.props('skipped')).toBe(0)
+    expect(ctx.saveData).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('1. 元数据/Tag 步骤展示本次选中候选的真实名称/类型/路径/冲突状态，并允许公共标签编辑', async () => {
     const cand = makeCandidate({ absolutePath: 'C:\\scan\\a.mp4', name: 'a.mp4', relativePath: 'a.mp4', extension: '.mp4', suggestedResourceType: 'video' })
     const warn = makeCandidate({ absolutePath: 'C:\\scan\\b.mp4', name: 'b.mp4', relativePath: 'b.mp4', extension: '.mp4', warning: { code: 'PERMISSION_DENIED', message: '无法访问目录（权限不足）' } })

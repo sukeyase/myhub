@@ -473,7 +473,7 @@ export interface ImportCandidateClassification {
 /**
  * 基于真实 ResourceClass 的 acceptedExtensions 分类单个导入候选。
  * - 扩展名不匹配 → type_mismatch；
- * - 文件但无法唯一判定资源类型（且策略非通配） → unresolved；
+ * - 扫描器的类型建议不参与准入：目标页 acceptedExtensions 是权威契约；
  * - 其余 → importable。
  */
 export function classifyImportCandidate(
@@ -488,9 +488,6 @@ export function classifyImportCandidate(
         accepted.some((e: string) => e.toLowerCase() === candidate.extension.toLowerCase())
   if (!extOk) {
     return { code: 'type_mismatch', message: '文件类型与当前页面类型不匹配' }
-  }
-  if (candidate.kind === 'file' && !candidate.suggestedResourceType && !accepted.includes('*')) {
-    return { code: 'unresolved', message: '无法唯一判定该文件的资源类型' }
   }
   return { code: 'importable', message: '可导入' }
 }

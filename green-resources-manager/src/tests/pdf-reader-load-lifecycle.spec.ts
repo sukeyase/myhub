@@ -185,9 +185,9 @@ function installCanvasContext(): void {
   )
 }
 
-function mountReader(filePath: string): VueWrapper {
+function mountReader(filePath: string, initialPage = 1): VueWrapper {
   const wrapper = mount(PdfReader, {
-    props: { filePath, initialPage: 1, initialScale: 1 },
+    props: { filePath, initialPage, initialScale: 1 },
     global: { stubs: { AppIcon: true } },
   })
   activeWrapper = wrapper
@@ -497,4 +497,57 @@ it('renders the initially visible PDF pages into their canvases on first load', 
 
   expect(wrapper.emitted('page-changed')).toBeUndefined()
   expect(wrapper.emitted('scale-changed')).toBeUndefined()
+})
+
+
+it('restores the saved page viewport after close and reopen, once neighboring canvases are sized', async () => {
+  vi.useFakeTimers()
+  installCanvasContext()
+
+  const filePath = '/synthetic/C.pdf'
+  const firstDocument = createPdfDocument(3)
+  const reopenedDocument = createPdfDocument(3)
+  const pendingFirst = deferred<PdfDocumentDouble>()
+  const pendingReopen = deferred<PdfDocumentDouble>()
+  pendingFirst.resolve(firstDocument)
+  pendingReopen.resolve(reopenedDocument)
+  installReaderHarness(
+    new Map([[filePath, syntheticPdfFile('C')]]),
+    [createLoadingTask(pendingFirst), createLoadingTask(pendingReopen)],
+  )
+
+  const first = mountReader(filePath)
+  await advanceReaderStartup()
+  await first.get('button.btn-nav[title="下一页"]').trigger('click')
+  await flushMicrotasks()
+  const pageEvents = first.emitted('page-changed') ?? []
+  const savedPage = pageEvents[pageEvents.length - 1]?.[0] as number
+  expect(savedPage).toBe(2)
+  first.unmount()
+  activeWrapper = undefined
+  expect(firstDocument.destroy).toHaveBeenCalledTimes(1)
+
+  const reopened = mountReader(filePath, savedPage)
+  const content = reopened.get('.pdf-content').element as HTMLDivElement
+  const scrollTo = vi.fn(({ top }: ScrollToOptions) => { content.scrollTop = top ?? 0 })
+  Object.defineProperty(content, 'scrollTo', { configurable: true, value: scrollTo })
+  // Model browser layout: canvas heights are assigned by PDF.js rendering. The
+  // saved page starts after its preceding rendered neighbor, plus padding/gap.
+  vi.spyOn(content, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLCanvasElement) {
+    let top = 120 - content.scrollTop
+    for (const canvas of reopened.findAll<HTMLCanvasElement>('canvas[data-page]')) {
+      if (canvas.element === this) break
+      top += parseFloat(canvas.element.style.height || '0') + 20
+    }
+    return { top } as DOMRect
+  })
+
+  await advanceReaderStartup()
+
+  expect(reopened.get('.page-info').text()).toContain('第 2 / 3 页')
+  expect(reopened.findAll('canvas').map(canvas => canvas.attributes('data-page'))).toEqual(['1', '2', '3'])
+  expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 820, behavior: 'auto' })
+  expect((reopened.get('canvas[data-page="2"]').element as HTMLCanvasElement).getBoundingClientRect().top).toBe(120)
+  expect(reopened.emitted('page-changed')).toBeUndefined()
 })

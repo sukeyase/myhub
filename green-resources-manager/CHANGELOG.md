@@ -8,6 +8,13 @@ Linux原生已验D昼夜大图、800×600双列，鼠标点击图片/Tab+Enter/S
 
 **17:37自适应/拖拽功能分支发布已核对**：用户要求分类自适应列数、系统卡片拖拽定位并重启保持，以及仅恢复布局顺序。网格改为auto-fill目标16rem，内部≥376px可两列，足够宽时三/四/更多列；沿用应用全局缩放，不新增分类专用缩放滑条。系统拖拽拟由44px grip、排队reorder/session及resetSystemOrder操作负责，main/renderer共用`shared/system-category-order.json`；仅置换根系统分类槽，保留自定义子树/元数据。初次集成6项旧合同失败及teardown未处理错误已修正，重跑15文件415项通过、TypeScript/Vite退出0；最终全量750/750文件通过，11,185测试通过/26跳过/0失败（11,211总数），577.16秒、退出0；2,877份runtime及harness前后一致，含新增共享JSON。聚焦415/415、TypeScript/Vite退出0，当前main-Cr34n7e4；收据`../../evidence/category-layout-drag-20261015/portable-summary.json`。最终main-Cr34n7e4云端Linux合成数据原生已验：真实grip将图片拖至网站之后、不导航，重启保持网站在图片之前；恢复默认顺序games/software/...，Alt+Up/Down移动及反向操作保持同卡片，名称/资源计数保留，改序后点图片仍打开SingleImage并加载3夹具。宽内容100%三列、Ctrl-minus至83%四列、Ctrl+0重置已验，截图three-columns-final.jpg/four-columns-final.jpg于17:22交付，证据`../../evidence/category-layout-drag-20261015/`含before/after及restart-order-persisted。main/shared JSON同步后原生启动成功、打包glob源码已核对，但没有新发行包验收；Windows仍未验。runtime提交`f3e52a0037711fa10f78a3bae7e3271d613ad97a`（父d58cdea、树`d7f56b77fc8a9be677a177c75f594e07523d382e`）已核对功能分支HEAD；20项payload匹配、2,223文件保留，共2,243项、零删除，main未动。精确提交workflow/check均0、statuses为空，不称远端CI通过。本次为发布后文档补记，不代表新runtime验证或正式发行。
 
+## 2026-10-16 本地验证通过、待发布：阅读进度与导入修正
+
+- TXT修正真实会话owner、默认绑定、初始化与唯一操作ID，保护metadata/state及资源隔离；可选resumeAnchorId精确书签、JSON克隆与等待关闭保存
+- PDF恢复实际viewport，EPUB沿既有Novel保存durable CFI；阅读器浮层修正侧栏堆叠，PDF导入提示/预检按目标类型计数
+- POSIX恢复适配文件为内部实现，UI/bootstrap未接线；最终tar同版四阅读器有界原生通过（两TXT精确0200、PDF page2、EPUB56%），退出0/SQLite完整性ok，不包含恢复执行验收
+- main-DYil60IT类型/构建通过；UTF-8/GB中文TXT精确0200行关闭/重开/重启与直接退出已验。最终755/755文件、11,304通过/26跳过/0失败、542.15秒及TypeScript通过，2,885文件稳定；旧VM allowlist仅两份批准夹具修正；已有最终tar同版PDF/EPUB证据，Windows未验；尚未发布
+
 ## 2026-10-15 在制：分类图标主次与主题昼夜色
 
 - 分类图标为主、名称为辅：52px glyph/80px视觉槽；说明可访问但不常驻显示，元信息/动作弱化，保留illustrated；内部≥380px双列恢复中

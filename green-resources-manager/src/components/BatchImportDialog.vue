@@ -79,6 +79,7 @@
           <div class="batch-import__candidate-list" style="display: contents" @keydown="handleCandidateKeydown">
             <BatchImportConflictList
               :candidates="listCandidates"
+              :descriptor="targetDescriptor"
               :selected-set="selectedSet"
               :search-text="searchText"
               :group-by-folder="groupByFolder"
@@ -95,6 +96,7 @@
         <BatchImportMetadataStep
           v-else-if="showMetadataView && hasSelected"
           :candidates="getSelectedCandidates()"
+          :descriptor="targetDescriptor"
           :tags="commonTags"
           :target-name="targetName"
           :root-path="listRootPath"
@@ -317,6 +319,12 @@ const registeredCtx = computed(() =>
   coordinator.getRegisteredContext(coordinator.state.mgPageId || coordinator.state.targetPageId),
 )
 
+/** Selected page policy is shared by candidate badges and preflight counts. */
+const targetDescriptor = computed(() => {
+  const rt = registeredCtx.value?.resourceType || ''
+  return PRODUCTION_RESOURCE_CLASS_MAP[rt] || PRODUCTION_RESOURCE_CLASS_MAP[rt.charAt(0).toUpperCase() + rt.slice(1)]
+})
+
 /** 最终确认的公共标签展示：走真实 normalizeTags（trim/空项过滤/稳定去重）。 */
 const finalTags = computed(() => normalizeTags(commonTags.value))
 
@@ -328,8 +336,7 @@ const confirmedMemberCount = computed(() => coordinator.state.draftConfirm.reduc
 const confirmStats = computed(() => {
   const selected = getSelectedCandidates()
   const ctx = registeredCtx.value
-  const rt = ctx?.resourceType || ''
-  const desc = PRODUCTION_RESOURCE_CLASS_MAP[rt] || PRODUCTION_RESOURCE_CLASS_MAP[rt.charAt(0).toUpperCase() + rt.slice(1)]
+  const desc = targetDescriptor.value
   const getExisting = ctx ? (() => ctx.existingItems.value) : undefined
   let conflicts: ImportConflictInfo[] = []
   try {

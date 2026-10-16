@@ -24,6 +24,46 @@ not user paths, renderer booleans or arbitrary IPC callbacks. `execute(requestId
 validates the UUID through the existing journal validator. One instance admits one
 execution, including after failure. Invalid identifiers do not consume it.
 
+## Slice A implemented: internal Linux file owner
+
+`database-restore-posix-files.js` now supplies a Linux-only, root-bound adapter.
+It is not imported by bootstrap, main, IPC or UI. Existing Windows filesystem
+owners and non-Windows rejection guards are unchanged.
+
+- Receipts are frozen, instance-owned capabilities tracked in WeakMaps; fabricated,
+  serialized or other-instance identities are rejected
+- Directory chains and regular files use exact case-sensitive canonical paths,
+  ancestor realpath/lstat checks, device/inode identities and no-follow descriptor
+  checks. Unexpected links, mount-device changes and sidecars block operations
+- Before opening SQLite, inspection reads the 100-byte header through an
+  identity-verified no-follow descriptor and rejects non-SQLite files or any
+  read/write format byte other than rollback-journal format 1. Read-only inspection
+  then uses the existing snapshot source factory and real `inspectOpenDatabase`,
+  closes and rechecks identity/sidecars. It performs no migrations and never
+  creates a missing database
+- Metadata writes are exclusive and bounded to 64 KiB. Database copies stream
+  64 KiB chunks with a 16 GiB maximum file size, exclusive destination creation,
+  full SHA-256 comparison, semantic verification and file/directory fsync
+- No-overwrite moves use exclusive hardlink creation, verify the exact two-name
+  same-inode state, fsync source contents and the retained destination directory,
+  then unlink the old name and fsync both parent directories. The old name is
+  removed only after a verified retained name exists; no database bytes are
+  irreversibly deleted
+- Failures never clean up created files. Results report destination creation,
+  source-removal attempt/completion and whether mutation was attempted. A thrown
+  syscall may have completed: false completion flags do not prove no disk change
+- Crash recovery is deliberately absent. An interrupted two-name hardlink state
+  is rejected by ordinary one-link inspection and must be reconciled by Slice B,
+  never silently treated as a normal database
+
+The adapter requires a real offline lease from its future caller; it cannot
+establish one. Path rechecks do not make Node path-based syscalls an atomic
+sandbox against a hostile concurrent same-UID process. No claim is made about
+network filesystem durability, physical power-loss behavior or unsupported hosts.
+Synthetic faults include device-ID mismatch; that is not a real cross-mount test.
+The current tests invoke real migrations and the real semantic inspector on
+created temporary files. They do not use a personal database or enable restore.
+
 ## Owner contracts
 
 | Owner | Required behavior before production admission |
@@ -310,3 +350,44 @@ before/after admission; ordinary startup behavior unchanged. Only then add the
 existing snapshot settings page's explicit select/inspect/confirm/restore flow
 through `secureHandle`, and label database-only scope and retained recovery data.
 Windows remains disabled until its own native adapter/integration acceptance.
+
+### Slice A focused verification receipt
+
+The new Linux adapter suite passes 51 tests. Combined with the existing semantic
+inspector (14) and non-Windows restore guards (5), the focused run passed 3 files /
+70 tests. A subsequent shuffled adapter-only run passed 51/51 with seed 20261016;
+`node --check electron/services/database-restore-posix-files.js` exited 0.
+
+The initial 43-test run had one assertion failure: the close-failure test expected
+more than two closes, although the input and output were both closed. The revised
+assertion requires exactly two distinct descriptor closes; the rerun passed, then
+coverage expanded to 51 tests. Large Buffer comparisons now use exact
+`Buffer.equals` instead of structural object comparison, preserving byte equality
+while avoiding test-framework traversal overhead. No production performance claim
+is based on that test-only change.
+
+Fault tests demonstrate retained artifacts and conservative uncertainty, including
+completed-then-thrown unlink, post-unlink directory fsync failure, wrong-schema or
+corrupt SQLite, sidecars appearing mid-copy, output substitution, third hardlink
+and native database-close failure. Fault injection is not real power-loss or
+multi-process crash testing; those remain Slice B acceptance requirements.
+
+Independent review found and reproduced a real issue in the initial adapter:
+opening a sidecar-free WAL-mode database read-only could create WAL/SHM files
+before semantic inspection rejected it. The adapter now checks the SQLite header
+magic and both read/write format bytes through a verified no-follow descriptor
+**before** native SQLite open. Three real WAL regressions cover inspect, copy and
+move, asserting the native constructor is never called and directory contents and
+database bytes are unchanged; two unknown-format cases also reject before open.
+The corrected adapter suite passes 56/56 and `node --check` exits 0. The earlier
+51/70 results are historical pre-fix evidence, not final acceptance.
+
+Final corrected focused run: 3 files / 75 tests passed (adapter 56, semantic
+inspection 14, platform guards 5), shuffled with seed 20261016. Independent review
+reran 56/56 and found no remaining blocker within the documented offline,
+trusted-root, unwired scope. Node syntax check exited 0. Source freeze SHA-256:
+`116b7449c2e828f32ca99aebbecfbdd154fcad98ad3d48b448db97678b2c453a`;
+spec SHA-256:
+`dcc6d55ee46a5e07c948fde7cfd3c214f8dfd81701dc92247059b8daae863c03`.
+No full suite, integrated TypeScript, packaged/native GUI, real crash or product
+restore acceptance is claimed by these focused results.

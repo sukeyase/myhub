@@ -494,8 +494,9 @@ describe('卸载清理', () => {
 
   it('旧资源 flush SAVE_FAILED → 切换中止：不打开新资源、不清除错误、无 unhandled（问题三）', async () => {
     const api = makeApi()
-    api.updateNovelReadingState = vi.fn(async () => ({ ok: false, code: 'SAVE_FAILED' }))
     const w = await mountReader(api)
+    // Fail progress writes after successful initialization, not bootstrap.
+    api.updateNovelReadingState = vi.fn(async () => ({ ok: false, code: 'SAVE_FAILED' }))
     // 触发一次进度保存（翻页）→ 全部失败
     await (w.vm as any).reading.nextPage()
     await vi.waitFor(() => expect(api.updateNovelReadingState.mock.calls.length).toBeGreaterThan(0))
@@ -515,8 +516,9 @@ describe('卸载清理', () => {
 
   it('卸载时保存失败：error 保留（close 后不被 error.value=null 清除，问题 5）', async () => {
     const api = makeApi()
-    api.updateNovelReadingState = vi.fn(async () => ({ ok: false, code: 'SAVE_FAILED' }))
     const w = await mountReader(api)
+    // Fail progress writes after successful initialization, not bootstrap.
+    api.updateNovelReadingState = vi.fn(async () => ({ ok: false, code: 'SAVE_FAILED' }))
     // 触发进度保存（翻页）
     await (w.vm as any).reading.nextPage()
     await vi.waitFor(() => expect(api.updateNovelReadingState.mock.calls.length).toBeGreaterThan(0))

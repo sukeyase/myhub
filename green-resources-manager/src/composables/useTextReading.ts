@@ -195,6 +195,8 @@ export function useTextReading(options: UseTextReadingOptions) {
 
   // 会话内状态（非响应式，内部游标）
   let initialized = false
+  let supportsResumeAnchor = false
+  let retryExitSave = false
   // pos 语义（写死）：始终是「当前页末尾」charOffset（下一页起点）。
   // applyChunkResult 进入时 pos 是本页起点（调用方设置），push 记录起点后 pos += 页长转为末尾；
   // previousPage 用「历史起点 + 本页长」恢复末尾。禁止同一变量混用起点/末尾。
@@ -428,6 +430,8 @@ export function useTextReading(options: UseTextReadingOptions) {
       sessionId: sid,
       mode,
       patch,
+      ...(supportsResumeAnchor && mode === 'normal-progress' && pageStarts[currentPageIdx]?.anchorId
+        ? { resumeAnchorId: pageStarts[currentPageIdx].anchorId } : {}),
     })
   }
 
@@ -476,10 +480,12 @@ export function useTextReading(options: UseTextReadingOptions) {
 
     // 1. 读取持久化状态（可能不存在）
     let readingState: NovelReadingState | null = null
+    supportsResumeAnchor = false
     try {
       const st = await service.getNovelReadingState(String(resourceRef.resourceId))
       if (isSuperseded(requestId)) return { ok: false, code: 'SUPERSEDED' }
       if (st.ok && st.state) {
+        supportsResumeAnchor = Object.prototype.hasOwnProperty.call(st, 'resumeCharOffset')
         readingState = st.state as NovelReadingState
         saver.setKnownState(String(resourceRef.resourceId), readingState)
       }
@@ -521,8 +527,23 @@ export function useTextReading(options: UseTextReadingOptions) {
     confidence.value = sess.confidence || null
     candidates.value = (sess.candidates || []).map((c: EncodingCandidate) => ({ ...c }))
 
-    // 3. 持久化 encoding 与检测结果不一致 → explicit-encoding-change 落库
-    if (sess.encodingChangeToken && readingState) {
+    // Imported rows already have a state object, but a null fingerprint means
+    // first read. Establish the authoritative encoding/fingerprint with CAS
+    // before any normal-progress save or explicit encoding-change transaction.
+    const needsBootstrap = !readingState || readingState.textFileFingerprint === null
+    if (needsBootstrap) {
+      const saved = await saverSaveNow('bootstrap', { readProgress: readingState?.readProgress ?? 0 })
+      if (isSuperseded(requestId)) return { ok: false, code: 'SUPERSEDED' }
+      if (!saved) {
+        const code = saver.lastResult.value?.code || 'READING_STATE_CONFLICT'
+        setError(code, '阅读状态初始化失败')
+        loading.value = false
+        return { ok: false, code }
+      }
+    }
+
+    // 3. 已初始化资源的编码变化使用原有 token/CAS 契约。
+    if (!needsBootstrap && sess.encodingChangeToken && readingState) {
       const saved = await saverSaveNow('explicit-encoding-change', {
         encodingChangeToken: sess.encodingChangeToken,
         readProgress: readingState.readProgress,
@@ -530,7 +551,7 @@ export function useTextReading(options: UseTextReadingOptions) {
       if (isSuperseded(requestId)) return { ok: false, code: 'SUPERSEDED' }
       if (!saved) {
         // 编码切换冲突：不阻塞阅读，但仍使用检测编码继续（错误提示由上层展示）
-        setError('ENCODING_CHANGE_TOKEN_INVALID', '编码变更未能保存')
+        setError(saver.lastResult.value?.code || 'ENCODING_CHANGE_TOKEN_INVALID', '编码变更未能保存')
       }
     }
 
@@ -553,14 +574,16 @@ export function useTextReading(options: UseTextReadingOptions) {
 
     // 5. 首次定位：按持久化百分比 → 首读
     const startPct = readingState && readingState.readProgress > 0 ? readingState.readProgress : 0
-    const startOffset =
-      startPct > 0 && totalChars && totalChars > 0
+    const hasResumeAnchor = !needsBootstrap && !!sess.resumeAnchorRef && Number.isSafeInteger(sess.resumeCharOffset)
+    const startOffset = hasResumeAnchor
+      ? sess.resumeCharOffset!
+      : startPct > 0 && totalChars && totalChars > 0
         ? Math.floor((totalChars * startPct) / 100)
         : 0
     const opId = nextOpId()
     readOperationId.value = opId
     try {
-      await readAt(opId, { charOffset: startOffset }, startOffset, requestId)
+      await readAt(opId, hasResumeAnchor ? { anchorId: sess.resumeAnchorRef!.anchorId } : { charOffset: startOffset }, startOffset, requestId)
     } catch (e: any) {
       if (isSuperseded(requestId)) {
         await abandonSession(sessionId.value)
@@ -577,14 +600,6 @@ export function useTextReading(options: UseTextReadingOptions) {
       return { ok: false, code: 'SUPERSEDED' }
     }
 
-    // 6. 首次阅读（无持久状态）→ bootstrap 保存（fingerprint/encoding/进度）
-    if (!readingState) {
-      saveProgress('bootstrap', {
-        readProgress: progress.value,
-        currentPage: pageIndex.value,
-        totalChars: totalChars ?? 0,
-      })
-    }
     initialized = true
     return { ok: true }
   }
@@ -1187,6 +1202,7 @@ export function useTextReading(options: UseTextReadingOptions) {
       if (exitLease !== lease) return exitFailure('EXIT_PREPARE_CANCELLED')
       if (flush.cancelled === true) return exitFailure('EXIT_PREPARE_CANCELLED')
       if (!flush.result.ok) {
+        retryExitSave = true
         return finishExitPreparation(lease, exitFailure(flush.result.code || 'SAVE_FAILED'))
       }
 
@@ -1213,6 +1229,10 @@ export function useTextReading(options: UseTextReadingOptions) {
         : Promise.resolve(exitFailure('EXIT_ATTEMPT_BUSY'))
     }
 
+    if (retryExitSave) {
+      saver.retryFailed(String(resourceRef.resourceId))
+      retryExitSave = false
+    }
     let resolvePrepare!: (result: ExitAttemptResult) => void
     const preparePromise = new Promise<ExitAttemptResult>((resolve) => {
       resolvePrepare = resolve

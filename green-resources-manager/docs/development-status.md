@@ -4,21 +4,37 @@
 
 快速查阅：[模块表](#3-模块状态表) · [接口登记](interface-registry.md) · [完整历史验证](development-status-history.md)。
 
-## 当前状态（2026-10-16 04:34 UTC核对）
+## 当前状态（2026-10-16 05:27 UTC核对）
 
-- **发布基线**：功能分支文档HEAD `ffac052633eebcff8a076f6fe1f4a516a5fed4f3`；已验runtime `f3e52a0037711fa10f78a3bae7e3271d613ad97a`（main-Cr34n7e4）。未合并main、未正式发行；runtime精确提交workflow/check/status为0，不称远端CI通过
-- **最新源码验证**：新内部恢复coordinator批次TypeScript退出0；portable751/751文件通过，11,220测试通过/26跳过/0失败（11,246总数），541.38秒；2,879份runtime/test/harness文件前后一致。收据`../../../evidence/restore-coordinator-20261016/portable-summary.json`及同目录完整日志。coordinator仍未接UI/bootstrap，不等于用户可执行恢复已完成；runtime发布待执行，既有文档HEAD仍ffac052633eebcff8a076f6fe1f4a516a5fed4f3。此前10月15日750文件/11,185通过/577.16秒为已发布runtime基线，不混作当前751文件结果
+- **发布基线**：功能分支已发布HEAD `a6a245b308cc2024ffd1d5c9c1f5857442d11e08`（内部coordinator批次）；此前UI/包已验runtime `f3e52a0037711fa10f78a3bae7e3271d613ad97a`（main-Cr34n7e4）。未合并main、未正式发行；runtime精确提交workflow/check/status为0，不称远端CI通过
+- **最新源码验证（05:47）**：最终验证TypeScript退出0；portable755/755文件通过，11,304测试通过/26跳过/0失败（11,330总数），542.15秒，2,885份runtime/test/harness一致。与先前失败尝试相比仅两份已批准VM夹具变化；收据`../../../evidence/reader-repairs-20261016/portable-finalverified-summary.json`。当前main-DYil60IT及最终tar的四阅读器有界原生已验，Windows未验；restore coordinator/POSIX adapter仍未接UI/bootstrap。APP外隔离CLI原型待审查，不属于本里程碑；源码发布仍待执行
 - **分类布局已实现**：自适应列宽而非固定双列；系统卡片44px grip/键盘排序、重启保持、仅恢复系统默认顺序，复用`shared/system-category-order.json`，保留自定义子树/元数据。Linux已验100%三列、83%四列、Ctrl+0复位及拖拽/重启/恢复；illustrated图片进入、标签选择与更多菜单各有独立事件边界
 - **新补导入原生证据（10月16日04:19）**：通过GTK Ctrl+L及逐键输入进入`/workspace/shared/qa-import-files`，扫描3张PNG候选；搜索输入内Ctrl+A保持1项选中，候选区域Ctrl+A选择3项，取消后原有3资源不变。截图：[输入区保持选择](../../../evidence/import-native-20261016/search-select-all-preserves-one.jpg)、[候选区全选](../../../evidence/import-native-20261016/candidate-select-all-three.jpg)。此有界路径补齐此前候选键盘缺口；GTK Home列表仍空白，不能称通用选择器已修复
 - **视觉/动态范围**：A/B/D昼夜与玻璃人物/普通纯色配对已有记录；D默认关闭的自定义2.5D已有1180/800、启停/重启及短录屏证据，A/B静态；不是Cubism，无眨眼或真实3D，不代表全平台/全部时段验收
 
 - **新包有界原生验收（04:24）**：新鲜Linux tar实际提取应用已在独立合成profile原生检查：D玻璃加载3资源、隐藏侧栏三列，拖Games至Software之后，首次退出0、重启顺序保持；恢复布局后图片入口打开3资源、封面齐全/tag1，第二次退出0，退出后只读SQLite integrity_check=ok。证据`../../../package-current-20261016/evidence/`内native-category-drag.jpg、native-restart-order.jpg、native-resources-loaded.jpg、native-first-exit.txt、native-exit.txt、native-post-exit-sqlite.json；截图04:24交付。包来自冻结旧runtime main-Cr34n7e4，明确不含尚未接入的新恢复coordinator；不是正式发行、Windows或完整业务验收
 
+### 2026-10-16 05:47 阅读器修正批次（本地验证通过，待发布）
+
+- 最新TypeScript/Vite退出0，main-DYil60IT最终755文件全量通过；完整结果见本节末尾。TXT覆盖真实frame owner、默认绑定、fingerprint初始化、唯一session/operation ID、metadata/state保护、精确书签、资源隔离、JSON克隆与await-close；PDF恢复viewport、EPUB持久CFI、阅读器层级及PDF导入提示计数同时修正，POSIX恢复文件仍内部未接UI/bootstrap
+- 当前Electron原生UTF-8/GB中文TXT：中点滑条后精确行0200在关闭/重开/整应用重启后保持；UTF-8下一页再上一页保持。GB阅读器打开时直接退出0，重启两本均精确0200，关闭弹窗再退出0。证据`../../../evidence/reader-repairs-20261016/`内txt-exact-before-close.jpg、txt-exact-reopen-same200.jpg、txt-utf8-app-restart-same200.jpg、txt-gb18030-app-restart-same200.jpg及native-final-run1/2-exit.txt
+- PDF实际page2、EPUB56%跨重启及导入4/0的原生证据来自先前main-os-ZHAM7；相关owner未再改，但尚未在DYil逐项复测，不合称全新版原生矩阵。历史中断/旧pin失败保留，不作为当前全量成绩
+- 新tar `package-readers-final-20261016`含内部未接线恢复文件，其后完成的有界原生门禁见05:31更新；此前main-Cr34n7e4包排除新coordinator的区别仍保留。源码尚未发布，Windows/完整业务故障矩阵未验
+
+- **05:31新包验证更新**：最终DYil新鲜tar已完成同版四阅读器有界原生：UTF-8首行LINE0200、GB18030首行0200、PDF实际PAGE2且2/3标签、EPUB第2章第9段56%，无侧栏覆盖；GB阅读器打开时退出0，退出后只读SQLite integrity_check=ok。证据`../../../package-readers-final-20261016/evidence/`内native-{utf8-exact200,pdf-page2,epub-resume56,gb18030-exact200}.jpg、native-exit.txt、native-post-exit-integrity.json。包包含未接线恢复文件，不是恢复执行验收。该次全量当时观察到12项旧VM allowlist在进入数据库逻辑前拒绝新require；后续仅修两份批准夹具，最终通过结果见下条，保留此失败观察
+
+- **最终验收收据**：最终验证TypeScript退出0；portable755/755文件通过，11,304测试通过/26跳过/0失败（11,330总数），542.15秒，2,885份runtime/test/harness一致。与先前失败尝试相比仅两份已批准VM夹具变化；收据`../../../evidence/reader-repairs-20261016/portable-finalverified-summary.json`。当前main-DYil60IT及最终tar的四阅读器有界原生已验，Windows未验；restore coordinator/POSIX adapter仍未接UI/bootstrap。APP外隔离CLI原型待审查，不属于本里程碑；源码发布仍待执行
+
+### 本批较早观察（按时间解读，不代表当前失败或通过）
+
+- **05:05有界原生进展（main-os-ZHAM7，未发布）**：PDF应用重启后实际画布显示PAGE2且标签2/3，侧栏叠层消除；EPUB第2章第9段56%在关闭/重开及整应用重启后保持。PDF导入不再误标，预检4可导入/0跳过，本次取消预览、未新增导入。证据`../../../evidence/reader-repairs-20261016/`：pdf-resume-page2-fixed.jpg、epub-reopen-progress56-fixed.jpg、epub-app-restart-progress56.jpg、pdf-preflight-four-fixed.jpg。TXT仍未解决：前两次修正及默认绑定修正后，暴露未初始化fingerprint误判编码变化，正补初始化及唯一operation ID，最终重建待完成。两轮全量为配合原生修正主动中断，保留日志，不归为全量通过/失败；首轮观察到21项旧摘要失败，已审查单一pin修正并保留tamper守卫，聚焦119通过/13跳过
+- **本批实施沿革（截至04:52；后续结果见上条）**：Slice A POSIX适配器56项通过，预打开WAL副作用已发现、修正并审查，仍未接UI/bootstrap。旧tar原生QA另发现：Novel可接受PDF但错误标记及预检显示3可导入/1跳过，实际4成功；目标类型感知UI修正85项通过。TXT因Electron29缺senderFrame.id报缺会话归属，改用真实frameTreeNodeId共享owner并保留隔离测试，10spec/191项聚焦通过；阅读器body Teleport处理侧栏堆叠。PDF重开标签page2但canvas显示page1，邻页尺寸完成后的viewport修正6项通过；只读SQLite原已持久化currentPage2，不是数据耐久性修复。EPUB6%重开0已原生确认，正沿既有Novel JSON/saveData实现持久CFI。证据`../../../evidence/reader-native-20261016/`内native-*.jpg及验收记录；这些是待整合源码，不表示已修复旧tar或已进入实际包
+
 ### 后续开发与未闭合项
 
 | 优先项 | 当前进展 | 完成所需证据 / 不可越界的表述 |
 | --- | --- | --- |
-| 数据库恢复 | 内部恢复coordinator及本批751文件全量已通过；尚未接入UI/bootstrap | 沿现有安全检查/数据库owner接线，补隔离恢复、失败回滚、重启及数据保留；不得称恢复功能完成或已启用 |
+| 数据库恢复 | 内部coordinator已发布且751文件通过；下一Slice A POSIX适配器开发中，UI/bootstrap仍禁用 | 沿现有安全检查/数据库owner接线，补隔离恢复、失败回滚、重启及数据保留；不得称恢复功能完成或已启用 |
 | 最新Linux包 | 冻结main-Cr34n7e4 tar已完成上述有界原生/重启/退出/SQLite检查 | 包报告汇总及更广矩阵继续跟进；新恢复coordinator未包含，未正式发行 |
 | 平台与业务覆盖 | Windows原生、完整业务/故障矩阵仍未闭合 | 按模块补同版本证据；Linux原生/单测不替代Windows |
 | 已知环境/视觉限制 | GTK Home空白、旧缩放条纹原因未定；对比度/更广缩放需继续审查 | 有界成功路径不等于环境通用修复或全部视觉接受 |

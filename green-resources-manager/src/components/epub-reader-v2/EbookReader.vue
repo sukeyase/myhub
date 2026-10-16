@@ -133,6 +133,8 @@ export default {
         AppIcon
     },
     props: {
+        initialLocation: { type: String, default: '' },
+        saveLocation: { type: Function, default: null },
         filePath: {
             type: String,
             required: true
@@ -321,6 +323,35 @@ export default {
         }
     },
     methods:{
+        persistLocation(owner = captureOwner(this)) {
+            if (!isCurrentOwner(owner) || !owner.lifecycle.displayReady || !this.saveLocation) return Promise.resolve()
+            const cfi = owner.rendition.currentLocation()?.start?.cfi
+            if (typeof cfi !== 'string' || !cfi.startsWith('epubcfi(') || cfi.length > 10000) return Promise.resolve()
+            const lifecycle = owner.lifecycle
+            if (lifecycle.pendingCfi === cfi && lifecycle.pendingSave) return lifecycle.pendingSave
+            if (!lifecycle.pendingSave && lifecycle.savedCfi === cfi) return Promise.resolve()
+            const save = this.saveLocation
+            // Register the existing resource owner's pending write synchronously,
+            // so app-exit preparation cannot race a deferred save callback.
+            let result
+            try { result = save(cfi) } catch (error) { result = Promise.reject(error) }
+            const pending = Promise.resolve(result).then(() => {
+                lifecycle.savedCfi = cfi
+            })
+            lifecycle.pendingSave = pending
+            lifecycle.pendingCfi = cfi
+            void pending.then(() => {
+                if (lifecycle.pendingSave === pending) lifecycle.pendingSave = null
+            }, () => {
+                if (lifecycle.pendingSave === pending) lifecycle.pendingSave = null
+            })
+            // Auto-save failures remain visible/retryable at explicit close.
+            void pending.catch(error => console.error('保存 EPUB 阅读位置失败:', error))
+            return pending
+        },
+        flushLocation() {
+            return this.persistLocation()
+        },
         handleClose() {
             this.$emit('close')
         },
@@ -342,6 +373,7 @@ export default {
                 if (!isCurrentOwner(owner)) return
 
                 this.progress = Math.round(percentage * 100)
+                void this.persistLocation(owner)
                 this.$nextTick(() => {
                     if (!isCurrentOwner(owner) || !this.$refs.progress) return
                     this.$refs.progress.style.backgroundSize = `${this.progress}% 100%`
@@ -378,7 +410,7 @@ export default {
             try {
                 const location = percentage > 0 ? owner.book.locations.cfiFromPercentage(percentage) : 0
                 if (!isCurrentOwner(owner)) return
-                runRenditionAction(owner, rendition => rendition.display(location), null, '跳转 EPUB 进度失败:')
+                runRenditionAction(owner, rendition => rendition.display(location), () => this.showProgress(owner), '跳转 EPUB 进度失败:')
             } catch (error) {
                 if (isCurrentOwner(owner)) console.error('跳转 EPUB 进度失败:', error)
             }
@@ -486,16 +518,35 @@ export default {
                 const owner = captureOwner(this)
                 if (!owner) return
 
-                // 通过Rendition.display渲染电子书
-                const displayResult = rendition.display()
-                if (!isCurrentOwner(owner)) return
-                void Promise.resolve(displayResult)
-                    .then(() => {
+                // Capture this instance's target; stale continuations must never affect a new book.
+                const initialLocation = typeof this.initialLocation === 'string' &&
+                    this.initialLocation.startsWith('epubcfi(') && this.initialLocation.length <= 10000
+                    ? this.initialLocation : '' 
+                if (typeof rendition.on === 'function') {
+                    rendition.on('relocated', () => {
+                        if (!isCurrentOwner(owner) || !lifecycle.displayReady) return
+                        this.showProgress(owner)
+                        void this.persistLocation(owner)
+                    })
+                }
+                const displayInitial = async () => {
+                    try {
+                        await rendition.display(initialLocation || undefined)
+                    } catch (error) {
                         if (!isCurrentOwner(owner)) return
-                    })
-                    .catch(error => {
-                        if (isCurrentOwner(owner)) console.error('加载 EPUB 失败:', error)
-                    })
+                        if (!initialLocation) throw error
+                        // A removed/replaced chapter or invalid saved CFI falls back to the beginning.
+                        await rendition.display()
+                    }
+                    if (!isCurrentOwner(owner)) return
+                    lifecycle.displayReady = true
+                    if (initialLocation) this.showProgress(owner)
+                    void this.persistLocation(owner)
+                }
+                const initialDisplay = displayInitial()
+                void initialDisplay.catch(error => {
+                    if (isCurrentOwner(owner)) console.error('加载 EPUB 失败:', error)
+                })
 
                 // 获取Theme对象
                 this.themes = rendition.themes
@@ -530,6 +581,11 @@ export default {
 
                     this.locations = locations
                     this.bookAvailable = true
+                    if (initialLocation) {
+                        void initialDisplay.then(() => {
+                            if (isCurrentOwner(owner)) this.showProgress(owner)
+                        }).catch(() => {})
+                    }
                     // 再次发送navigation数据，确保父组件收到
                     this.$emit('navigation-updated', navigation)
                     if (!isCurrentOwner(owner)) return

@@ -20,7 +20,7 @@
           <span class="batch-import-metadata__name">{{ candidate.name }}</span>
           <span class="batch-import-metadata__type">{{ typeLabel(candidate) }}</span>
           <span class="batch-import-metadata__path">{{ safeDisplayPath(candidate) }}</span>
-          <BatchImportConflictBadge :candidate="candidate" />
+          <BatchImportConflictBadge :candidate="candidate" :descriptor="descriptor" />
         </li>
       </ul>
     </div>
@@ -51,9 +51,11 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BatchImportConflictBadge from './BatchImportConflictBadge.vue'
+import type { ResourceClassDescriptor } from '../../services/BatchImportService'
 import type { ImportCandidate } from '../../types/batch-import'
 
 const props = defineProps<{
+  descriptor?: ResourceClassDescriptor
   candidates: ImportCandidate[]
   tags: string[]
   targetName: string

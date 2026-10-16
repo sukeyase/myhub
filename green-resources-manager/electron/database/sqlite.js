@@ -6,6 +6,10 @@
 const path = require('path')
 const fs = require('fs')
 const dataRoot = require('../utils/data-root')
+const { TEXT_SESSION_FORMATS } = require('../utils/constants')
+const { NUMERIC_FIELDS: TEXT_READING_NUMERIC_FIELDS } = require('./reading-state-repository')
+const TEXT_READING_FIELDS = [...TEXT_READING_NUMERIC_FIELDS, 'encoding', 'textFileFingerprint', 'textResumeAnchor']
+const TEXT_READING_EXTENSIONS = new Set(TEXT_SESSION_FORMATS)
 const { resolveTableName, isAllowedTableName, RESOURCE_TABLES: RESOURCE_TABLE_SET } = require("./resource-table-map")
 // Phase 13: 动态页面表入口加固 —— pageId 必须先过遗留白名单校验再派生表名
 // （legacyPageIdToPageTableName 内部即 LEGACY_PAGE_ID_RE + 长度校验；非法返回 null）
@@ -127,6 +131,18 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
     }
     // 只从数据库继承当前收藏状态（true/1 → true，其余 → false）；容器行历史值被动保留
     inner.isFavorite = current.isFavorite === true || current.isFavorite === 1
+    // TXT state has its own transactional/CAS owner. Ordinary card/page saves
+    // carry stale copies (e.g. visitedSessions on reopen), so preserve all eight
+    // authoritative fields under this same IMMEDIATE write lock. PDF page and
+    // EPUB location metadata deliberately retain their ordinary-save behavior.
+    const currentPath = current.resourcePath || current.filePath
+    if (tableName === 'novel' && typeof currentPath === 'string' &&
+        TEXT_READING_EXTENSIONS.has(path.extname(currentPath).toLowerCase())) {
+      for (const key of TEXT_READING_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(current, key)) inner[key] = current[key]
+        else delete inner[key]
+      }
+    }
   }
 
   // 4. 重新序列化；外层 timestamp/version 保持既有三元语义

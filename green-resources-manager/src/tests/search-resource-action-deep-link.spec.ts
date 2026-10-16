@@ -84,6 +84,7 @@ vi.mock('../utils/audioPlaybackConfirmation', () => ({
 import GenericResourceView from '../components/GenericResourceView.vue'
 
 const STUBS: Record<string, any> = {
+  teleport: true,
   BaseView: { template: '<div class="base-view-stub"><slot /></div>' },
   FunGrid: { template: '<div class="fun-grid-stub"><slot /></div>' },
   MediaCard: { template: '<div class="media-card-stub" />' },

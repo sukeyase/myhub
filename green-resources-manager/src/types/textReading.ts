@@ -66,6 +66,8 @@ export interface UpdateNovelReadingStateInput {
   recoveryToken?: string
   recoveryAction?: RecoveryAction
   encodingChangeToken?: string
+  /** Main-process session-owned page-start anchor, never a raw client offset. */
+  resumeAnchorId?: number
 }
 
 /** 解码块（R2 三套映射的渲染进程类型副本） */
@@ -115,4 +117,6 @@ export interface ProgressSaveRequest {
   recoveryToken?: string
   recoveryAction?: RecoveryAction
   encodingChangeToken?: string
+  /** Main-process session-owned page-start anchor, never a raw client offset. */
+  resumeAnchorId?: number
 }

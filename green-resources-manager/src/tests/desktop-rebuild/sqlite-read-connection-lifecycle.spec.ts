@@ -17,6 +17,8 @@ const EXPECTED_VM_REQUIRES = [
   'path',
   'fs',
   '../utils/data-root',
+  '../utils/constants',
+  './reading-state-repository',
   './resource-table-map',
   './category-ids',
   './resource-identity',
@@ -225,6 +227,16 @@ function createScenario(mode: ScenarioMode) {
       case '../utils/data-root':
         // Injected DB reads must never consult runtime data roots.
         return new Proxy({}, { get: (_target, key) => rejectUnexpected('data-root.' + String(key)) })
+      case '../utils/constants':
+        // Read-only games scenarios never use TXT save normalization. Keep its
+        // required constant inert rather than loading another runtime boundary.
+        return Object.freeze({ TEXT_SESSION_FORMATS: Object.freeze(['.txt']) })
+      case './reading-state-repository':
+        return Object.freeze({
+          NUMERIC_FIELDS: Object.freeze([
+            'readProgress', 'currentPage', 'currentChapter', 'readTime', 'totalWords', 'totalChars',
+          ]),
+        })
       case './resource-table-map':
         return hostRequire('./resource-table-map')
       case './category-ids':

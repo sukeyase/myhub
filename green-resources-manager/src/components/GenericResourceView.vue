@@ -412,6 +412,8 @@
       @page-change="handleComicViewerPageChange"
     />
     
+    <!-- Escape page/shell stacking contexts, shared by TXT, PDF and EPUB. -->
+    <Teleport to="body">
     <!-- 小说阅读器（用于 Novel 资源类型） -->
     <div v-if="showNovelReader && currentReadingNovel" class="novel-reader-overlay" @click="closeNovelReader">
       <div class="novel-reader-content" @click.stop>
@@ -476,6 +478,9 @@
           <div class="reader-content-main">
             <EbookReader
               ref="ebookReaderRef"
+              :key="epubReadingSession?.key"
+              :initial-location="epubReadingSession?.initialLocation || ''"
+              :save-location="epubReadingSession?.saveLocation"
               :file-path="ebookReaderV2FilePath"
               @close="closeEbookReaderV2"
               @navigation-updated="handleNavigationUpdated"
@@ -486,6 +491,8 @@
       </div>
     </div>
     
+    </Teleport>
+
     <!-- 路径更新确认对话框 -->
     <PathUpdateDialog
       :visible="showPathUpdateDialog"
@@ -2306,6 +2313,7 @@ export default defineComponent({
     const textReaderRef = ref<unknown | null>(null)
     const showEbookReaderV2 = ref(false)
     const ebookReaderV2FilePath = ref<string>('')
+    const epubReadingSession = ref<any>(null)
 
     // Round 4：TextReader 只接收 resourceRef（不接收 resolvedPath；主进程独立解析）
     const novelReaderResourceRef = computed(() => {
@@ -3304,6 +3312,22 @@ export default defineComponent({
           showEbookReaderV2.value = show
         },
         setEbookReaderV2FilePath: (filePath: string) => {
+          const novel = currentReadingNovel.value
+          const scope = captureBatchSaveScope()
+          const id = BaseResources.extractPrimitiveValue(novel?.id?.value ?? novel?.id)
+          const session = {
+            key: Symbol(`epub:${id}:${filePath}`),
+            initialLocation: novel?.epubLocation?.value || '',
+            saveLocation: async (cfi: string) => {
+              if (epubReadingSession.value?.key !== session.key || currentReadingNovel.value !== novel ||
+                  ebookReaderV2FilePath.value !== filePath || !isBatchSaveScopeCurrent(scope) ||
+                  !scope.items.includes(novel)) return
+              if (typeof cfi !== 'string' || !cfi.startsWith('epubcfi(') || cfi.length > 10000) return
+              novel.epubLocation.value = cfi
+              await saveData()
+            }
+          }
+          epubReadingSession.value = session
           ebookReaderV2FilePath.value = filePath
         },
         getGlobalSettings: async () => {
@@ -3383,17 +3407,47 @@ export default defineComponent({
     const handleComicViewerPageChange = (newIndex: number) => comicViewerSession.changePage(newIndex)
 
     // 小说阅读器相关方法
-    const closeNovelReader = () => {
-      showNovelReader.value = false
-      currentReadingNovel.value = null
+    let novelCloseSequence = 0
+    let novelClosePending = false
+    const closeNovelReader = async () => {
+      if (novelClosePending) return
+      const novel = currentReadingNovel.value
+      const owner = getTextReaderExitOwner()
+      novelClosePending = true
+      const attemptId = `reader-close-${++novelCloseSequence}`
+      try {
+        if (owner) {
+          const prepared = await owner.prepareExit(attemptId)
+          if (!prepared.ok) throw new Error(prepared.code || 'SAVE_FAILED')
+          const committed = await owner.commitExit(attemptId)
+          if (!committed.ok) throw new Error(committed.code || 'SAVE_FAILED')
+        }
+        if (currentReadingNovel.value !== novel) return
+        showNovelReader.value = false
+        currentReadingNovel.value = null
+      } catch (error) {
+        owner?.abortExit(attemptId)
+        notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
+      } finally {
+        novelClosePending = false
+      }
     }
 
-    const closeEbookReaderV2 = () => {
+    const closeEbookReaderV2 = async () => {
+      const session = epubReadingSession.value
+      try {
+        await ebookReaderRef.value?.flushLocation?.()
+      } catch (error) {
+        notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
+        return
+      }
+      if (epubReadingSession.value !== session) return
       showEbookReaderV2.value = false
       ebookReaderV2FilePath.value = ''
       ebookNavigation.value = null
       ebookBookAvailable.value = false
       ebookRendition.value = null
+      epubReadingSession.value = null
     }
 
     // EPUB 阅读器 V2 相关状态
@@ -5966,6 +6020,7 @@ export default defineComponent({
       currentReadingNovel,
       showEbookReaderV2,
       ebookReaderV2FilePath,
+      epubReadingSession,
       ebookNavigation,
       ebookBookAvailable,
       closeNovelReader,

@@ -530,6 +530,13 @@ describe('R8 runner control contract', () => {
         .toThrow('protected source anchor mismatch: ' + protectedSource.file)
     }
 
+    // The reviewed PDF target-policy plumbing is pinned, not exempted from drift checks.
+    const reviewedDialog = fs.readFileSync(resolve(process.cwd(), 'src/components/BatchImportDialog.vue'), 'utf8')
+    const revertedPolicyDialog = replaceSourceExactlyOnce(reviewedDialog, '  const desc = targetDescriptor.value', '  const desc = undefined')
+    const policyDrift = makeVirtualSourceFixture({ protectedSourceTexts: { 'src/components/BatchImportDialog.vue': revertedPolicyDialog } })
+    expect(() => runner.verifyBatchImportR8Anchors({ fsImpl: policyDrift.fsImpl, root: policyDrift.root, runnerPath: policyDrift.runnerPath }))
+      .toThrow('protected source anchor mismatch: src/components/BatchImportDialog.vue')
+
     const markerless = makeVirtualSourceFixture({ runnerText: 'function verifyBatchImportR8Anchors(\n' })
     expect(() => runner.verifyBatchImportR8Anchors({ fsImpl: markerless.fsImpl, root: markerless.root, runnerPath: markerless.runnerPath }))
       .toThrow('runner anchor must occur exactly once')

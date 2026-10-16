@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { classifyImportCandidate, type ResourceClassDescriptor } from '../../services/BatchImportService'
 import type { ImportCandidate } from '../../types/batch-import'
 
-const props = defineProps<{ candidate: ImportCandidate }>()
+const props = defineProps<{ candidate: ImportCandidate; descriptor?: ResourceClassDescriptor }>()
 
 const { t } = useI18n()
 
@@ -11,7 +12,8 @@ type ConflictStatus = 'importable' | 'unsupported' | 'warning'
 
 const status = computed<ConflictStatus>(() => {
   if (props.candidate.warning) return 'warning'
-  if (props.candidate.kind === 'file' && !props.candidate.suggestedResourceType) return 'unsupported'
+  // The scanner cannot uniquely classify shared formats such as PDF; the selected page can.
+  if (props.descriptor && classifyImportCandidate(props.candidate, props.descriptor).code === 'type_mismatch') return 'unsupported'
   return 'importable'
 })
 
@@ -21,7 +23,7 @@ const statusLabel = computed<string>(() => {
     return props.candidate.warning?.message || t('common.warning')
   }
   if (status.value === 'unsupported') {
-    // 无法唯一判定的扩展名 → 类型不匹配/不支持
+    // 仅目标页确实不接受该扩展名时提示不匹配
     return t('common.batchImport.typeMismatch')
   }
   return ''

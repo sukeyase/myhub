@@ -333,7 +333,7 @@ function expectedUpdate(
     mode: 'normal-progress',
     patch: { readProgress, currentPage, totalChars: 1000 },
     expectedOldState: stateRecord(expectedOldState),
-    sourceOpId: 'progress-' + resourceId + '-' + sequence,
+    sourceOpId: 'progress-' + sessionId + '-' + resourceId + '-' + sequence,
     reset: undefined,
     recoveryToken: undefined,
     recoveryAction: undefined,

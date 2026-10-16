@@ -35,7 +35,7 @@ function mockIpcMain() {
     async invoke(channel: string, input: unknown): Promise<any> {
       const fn = handlers.get(channel)
       if (!fn) throw new Error(`no handler: ${channel}`)
-      return fn({ senderFrame: { parent: null, url: 'http://localhost:5173/', id: 7 }, sender: testSender }, input)
+      return fn({ senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: 7 }, sender: testSender }, input)
     },
   }
 }
@@ -43,7 +43,7 @@ function mockIpcMain() {
 /** 真实事件对象（通过 validateSenderFrame） */
 function makeEvent() {
   return {
-    senderFrame: { parent: null, url: 'http://localhost:5173/', id: 7 },
+    senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: 7 },
     sender: testSender,
   }
 }
@@ -93,8 +93,8 @@ function registerHandlers(extraDeps: Record<string, unknown> = {}) {
     chunkReader,
     readingStateRepo: repo,
     sqlite: {
-      getResourceById: async () => ({
-        id: 'n1',
+      getResourceById: async (_type: string, id: string) => ({
+        id,
         resourceType: 'novel',
         resourcePath: path.join(tmp.path, 'book.txt'),
         storageBinding: null,
@@ -578,7 +578,7 @@ describe('expectedOldState 与 patch 校验', () => {
 describe('UPDATE 语义与元数据保持', () => {
   it('不创建不存在的资源；收藏/Tag/归属/StorageBinding 逐键保持', async () => {
     // 不存在的资源
-    const r = await invoke('updateNovelReadingState', buildInput({ resourceId: 'missing', sessionId, sourceOpId: 'u1' }))
+    const r = await invoke('updateNovelReadingState', buildInput({ resourceId: 'n1', sessionId, sourceOpId: 'u1' }))
     expect(r.ok).toBe(false)
     expect(r.code).toBe('RESOURCE_NOT_FOUND')
     // 存在资源：元数据逐键保持
@@ -794,9 +794,11 @@ describe('per-resource 串行与并发隔离', () => {
   it('不同 resourceId 无相互阻塞', async () => {
     insertNovel('n1', { name: '书1', ...BOOT_STATE })
     insertNovel('n2', { name: '书2', ...BOOT_STATE })
+    const secondSession = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'n2' } })
+    expect(secondSession.ok).toBe(true)
     const [r1, r2] = await Promise.all([
       invoke('updateNovelReadingState', buildInput({ resourceId: 'n1', patch: { readProgress: 5 }, sessionId, sourceOpId: 'par-1' })),
-      invoke('updateNovelReadingState', buildInput({ resourceId: 'n2', patch: { readProgress: 99 }, sessionId, sourceOpId: 'par-2' })),
+      invoke('updateNovelReadingState', buildInput({ resourceId: 'n2', patch: { readProgress: 99 }, sessionId: secondSession.sessionId, sourceOpId: 'par-2' })),
     ])
     expect(r1.ok).toBe(true)
     expect(r2.ok).toBe(true)

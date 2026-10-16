@@ -12,6 +12,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createTempDir, type TempDir } from './helpers/temp-dir'
 import Database from 'better-sqlite3'
+import { useTextReading } from '../composables/useTextReading'
 
 const require = createRequire(import.meta.url)
 const textHandlers = require('../../electron/ipc/text-handlers')
@@ -52,14 +53,14 @@ function makeIpc() {
     async invoke(channel: string, input: unknown, frameId = 7): Promise<any> {
       const fn = handlers.get(channel)
       if (!fn) throw new Error(`no handler: ${channel}`)
-      return fn({ senderFrame: { parent: null, url: 'http://localhost:5173/', id: frameId }, sender: testSender }, input)
+      return fn({ senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: frameId }, sender: testSender }, input)
     },
   }
 }
 
 function registerHandlers(extraDeps: Record<string, unknown> = {}) {
   textHandlers.registerTextIpcHandlers(ipc, {
-    validateSender: (event: { senderFrame: { id: number } }) => event?.senderFrame?.id === 7,
+    validateSender: (event: { senderFrame: { frameTreeNodeId: number } }) => event?.senderFrame?.frameTreeNodeId === 7,
     sessionRegistry,
     chunkReader,
     readingStateRepo: repo,
@@ -131,6 +132,164 @@ describe('sender/owner 拒绝', () => {
 })
 
 describe('createTextSession', () => {
+  it.each(['pdf', 'epub'])('ordinary %s page/location metadata remains writable', async (extension) => {
+    const sqlite = require('../../electron/database/sqlite')
+    sqlite.__setTestDbPath(dbPath)
+    try {
+      const novel = { id: 'nontext', resourceType: 'novel', resourcePath: `/synthetic/book.${extension}`, currentPage: 1, epubLocation: 'old', readProgress: 10 }
+      expect((await sqlite.saveResourceToTable('novel', novel)).ok).toBe(true)
+      expect((await sqlite.saveResourceToTable('novel', { ...novel, currentPage: 2, epubLocation: 'new', readProgress: 40 })).ok).toBe(true)
+      const saved = await sqlite.getResourceById('novel', novel.id)
+      expect(saved.currentPage).toBe(2)
+      expect(saved.epubLocation).toBe('new')
+      expect(saved.readProgress).toBe(40)
+    } finally { sqlite.__resetTestDbPath() }
+  })
+
+  it.each(['utf-8', 'gb18030'])('real renderer bootstraps imported %s and persists pages across reader instances', async (encoding) => {
+    const sqlite = require('../../electron/database/sqlite')
+    fs.writeFileSync(bookPath, encoding === 'utf-8'
+      ? Buffer.from(Array.from({ length: 200 }, (_, i) => `First chapter. LINE${String(i).padStart(4, '0')} Reading content.\n`).join(''))
+      : Buffer.concat(Array.from({ length: 1000 }, (_, i) => Buffer.concat([Buffer.from([0xd6, 0xd0, 0xb9, 0xfa]), Buffer.from(`-LINE${String(i).padStart(4, '0')}\n`)]))))
+    const db = new Database(dbPath)
+    db.prepare('INSERT INTO novel (id, jsonData, timestamp) VALUES (?, ?, ?)').run(
+      'renderer-default', JSON.stringify({ id: 'renderer-default', resourceType: 'novel', resourcePath: bookPath, storageBinding: null, encoding: 'auto', textFileFingerprint: null }), 't'
+    )
+    db.close()
+    sqlite.__setTestDbPath(dbPath)
+    const previousApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+    const updates: Array<{ input: any; result: any }> = []
+    textHandlers.registerTextIpcHandlers(ipc)
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value: Object.fromEntries(CHANNELS.map(channel => [channel, async (input: unknown) => {
+      const result = await invoke(channel, input)
+      if (channel === 'updateNovelReadingState') updates.push({ input, result })
+      return result
+    }])) })
+    let reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
+    try {
+      expect((await reading.open()).ok).toBe(true)
+      expect(reading.error.value, JSON.stringify(updates)).toBeNull()
+      expect(reading.pageText.value).toContain(encoding === 'utf-8' ? 'First chapter' : '中国')
+      expect((await reading.flushProgress()).ok).toBe(true)
+      expect(updates[0].input.mode).toBe('bootstrap')
+      expect(updates.every(item => item.result.ok), JSON.stringify(updates)).toBe(true)
+      const first = await invoke('getNovelReadingState', { resourceId: 'renderer-default' })
+      expect(first.state.encoding).toBe(encoding)
+      expect(first.state.textFileFingerprint).not.toBeNull()
+      const bookmarkInput = { resourceId: 'renderer-default', sessionId: reading.sessionId.value!, mode: 'normal-progress', patch: {}, expectedOldState: first.state, sourceOpId: 'bookmark-security' }
+      // Duplicate rows can point to the same file and have identical state.
+      // Window ownership/fingerprint alone must not permit cross-resource writes.
+      const copied = new Database(dbPath)
+      copied.prepare('INSERT INTO novel (id,jsonData,timestamp) SELECT ?,jsonData,timestamp FROM novel WHERE id=?').run('other-book', 'renderer-default')
+      copied.close()
+      const ownAnchor = updates.find(item => item.input.resumeAnchorId !== undefined)!.input.resumeAnchorId
+      for (const change of [
+        { mode: 'normal-progress', resumeAnchorId: ownAnchor },
+        { mode: 'normal-progress' },
+        { mode: 'explicit-reset', reset: true },
+        { mode: 'file-change-recovery', recoveryToken: 'foreign', recoveryAction: 'reset' },
+        { mode: 'explicit-encoding-change', encodingChangeToken: 'foreign' },
+      ]) {
+        expect((await invoke('updateNovelReadingState', { ...bookmarkInput, ...change, resourceId: 'other-book' })).code).toBe('SESSION_OWNER_MISMATCH')
+      }
+      expect((await invoke('getNovelReadingState', { resourceId: 'other-book' })).state).toEqual(first.state)
+
+      expect((await invoke('updateNovelReadingState', { ...bookmarkInput, resumeAnchorId: 999999999 })).code).toBe('INVALID_INPUT')
+      expect((await invoke('updateNovelReadingState', { ...bookmarkInput, resumeCharOffset: 50 })).code).toBe('INVALID_INPUT')
+      const foreign = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' } })
+      // No index yet: use the real foreign cursor explicitly for this ownership check.
+      const foreignCursor = sessionRegistry.createCursor(foreign.sessionId, { encoding })
+      const foreignChunk = await invoke('readTextChunk', { sessionId: foreign.sessionId, cursorId: foreignCursor.cursorId, maxChars: 100, operationId: 'foreign-cursor-read' })
+      expect(foreignChunk.ok).toBe(true)
+      expect((await invoke('updateNovelReadingState', { ...bookmarkInput, resumeAnchorId: foreignChunk.startAnchorRef.anchorId })).code).toBe('INVALID_INPUT')
+      await invoke('closeTextSession', { sessionId: foreign.sessionId })
+
+      await reading.nextPage()
+      expect((await reading.flushProgress()).ok).toBe(true)
+      const second = await invoke('getNovelReadingState', { resourceId: 'renderer-default' })
+      expect(second.state.readProgress).toBeGreaterThan(first.state.readProgress)
+      const savedPageText = reading.pageText.value
+      expect(second.resumeCharOffset).toBe(100)
+      await reading.close()
+      // Actual card-open behavior saves visitedSessions from a stale Novel,
+      // first individually and then as a whole page. Neither owns TXT state.
+      const staleNovel = {
+        id: 'renderer-default', resourceType: 'novel', resourcePath: bookPath,
+        encoding: 'auto', textFileFingerprint: null, readProgress: 0, currentPage: 0,
+        visitedSessions: ['synthetic-reopen'],
+      }
+      expect((await sqlite.saveResourceToTable('novel', staleNovel)).ok).toBe(true)
+      expect((await sqlite.saveResourceToTable('novel', { id: staleNovel.id, jsonData: JSON.stringify(staleNovel) })).ok).toBe(true)
+      expect((await sqlite.savePageResources('novels', [staleNovel])).ok).toBe(true)
+      const afterMetadata = await invoke('getNovelReadingState', { resourceId: 'renderer-default' })
+      expect(afterMetadata.state).toEqual(second.state)
+      expect((await sqlite.getResourceById('novel', 'renderer-default')).visitedSessions).toEqual(['synthetic-reopen'])
+      reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
+      expect((await reading.open()).ok).toBe(true)
+      expect(reading.error.value).toBeNull()
+      expect(reading.pageText.value).toBe(savedPageText)
+      // Reopening repeatedly must not advance the current page.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await reading.close()
+        reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
+        expect((await reading.open()).ok).toBe(true)
+        expect(reading.pageText.value).toBe(savedPageText)
+      }
+      await reading.nextPage()
+      expect((await reading.flushProgress()).ok).toBe(true)
+      const reopened = await invoke('getNovelReadingState', { resourceId: 'renderer-default' })
+      expect(reopened.state.readProgress).toBeGreaterThan(second.state.readProgress)
+      // Backward navigation updates the bookmark without lowering high-water progress.
+      await reading.previousPage()
+      expect(reading.pageText.value).toBe(savedPageText)
+      await reading.close()
+      reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
+      expect((await reading.open()).ok).toBe(true)
+      expect(reading.pageText.value).toBe(savedPageText)
+      await reading.jumpToPercent(50)
+      const middlePageText = reading.pageText.value
+      await reading.close()
+      reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
+      expect((await reading.open()).ok).toBe(true)
+      expect(reading.pageText.value).toBe(middlePageText)
+      // The authoritative explicit-reset path must still lower progress.
+      await reading.restartFromBeginning()
+      expect((await reading.flushProgress()).ok).toBe(true)
+      const reset = await invoke('getNovelReadingState', { resourceId: 'renderer-default' })
+      expect(reset.state.readProgress).toBeLessThan(reopened.state.readProgress)
+    } finally {
+      await reading.close()
+      if (previousApi) Object.defineProperty(window, 'electronAPI', previousApi)
+      else delete window.electronAPI
+      sqlite.__resetTestDbPath()
+    }
+  })
+
+  it('production composition opens, indexes, reads and closes a temporary TXT without injected services', async () => {
+    const sqlite = require('../../electron/database/sqlite')
+    const db = new Database(dbPath)
+    db.prepare('INSERT INTO novel (id, jsonData, timestamp) VALUES (?, ?, ?)').run(
+      'native-default', JSON.stringify({ id: 'native-default', resourceType: 'novel', resourcePath: bookPath, storageBinding: null, encoding: 'auto' }), 't'
+    )
+    db.close()
+    sqlite.__setTestDbPath(dbPath)
+    try {
+      // Deliberately use all production defaults, including sender validation,
+      // SQLite lookup and platform path resolution. Only the database is temp.
+      textHandlers.registerTextIpcHandlers(ipc)
+      const opened = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'native-default' } })
+      expect(opened.ok, JSON.stringify(opened)).toBe(true)
+      const indexed = await invoke('buildTextIndex', { sessionId: opened.sessionId, operationId: 'native-default-index' })
+      expect(indexed.ok, JSON.stringify(indexed)).toBe(true)
+      const read = await invoke('readTextChunk', { sessionId: opened.sessionId, charOffset: 0, maxChars: 100, operationId: 'native-default-read' })
+      expect(read.ok, JSON.stringify(read)).toBe(true)
+      expect(read.text).toBe('content for reading')
+      expect((await invoke('closeTextSession', { sessionId: opened.sessionId })).ok).toBe(true)
+    } finally {
+      sqlite.__resetTestDbPath()
+    }
+  })
+
   it('成功创建返回 sessionId/fileInfo，不泄漏路径', async () => {
     const r = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'n1' } })
     expect(r.ok).toBe(true)
@@ -277,7 +436,7 @@ describe('updateNovelReadingState 校验', () => {
 describe('Session owner 隔离（Codex 验收修复）', () => {
   it('窗口 B 使用窗口 A 的 sessionId 在所有入口被拒绝', async () => {
     // 重新注册 handler：允许 frameId 7 和 99 均通过 validateSender（测试 owner 隔离而非 sender 隔离）
-    registerHandlers({ validateSender: (event: { senderFrame: { id: number } }) => event?.senderFrame?.id === 7 || event?.senderFrame?.id === 99 })
+    registerHandlers({ validateSender: (event: { senderFrame: { frameTreeNodeId: number } }) => event?.senderFrame?.frameTreeNodeId === 7 || event?.senderFrame?.frameTreeNodeId === 99 })
     // 窗口 A（frameId=7）创建 session（session.ownerFrameId 绑定为 7）
     const sessA = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'n1' } }, 7)
     expect(sessA.ok).toBe(true)
@@ -300,7 +459,7 @@ describe('Session owner 隔离（Codex 验收修复）', () => {
   })
 
   it('窗口 A 正常成功（owner 匹配）', async () => {
-    registerHandlers({ validateSender: (event: { senderFrame: { id: number } }) => event?.senderFrame?.id === 7 || event?.senderFrame?.id === 99 })
+    registerHandlers({ validateSender: (event: { senderFrame: { frameTreeNodeId: number } }) => event?.senderFrame?.frameTreeNodeId === 7 || event?.senderFrame?.frameTreeNodeId === 99 })
     const sessA = await invoke('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'n1' } }, 7)
     const cursor = sessionRegistry.createCursor(sessA.sessionId, { encoding: 'utf-8' })
     const r = await invoke('readTextChunk', { sessionId: sessA.sessionId, cursorId: cursor.cursorId, maxChars: 3, operationId: 'oa' }, 7)
@@ -313,7 +472,7 @@ describe('Session owner 隔离（Codex 验收修复）', () => {
     db.close()
     // frameId=99 不通过 validateSender → 但 getNovelReadingState 只有 validateSender 检查
     // 用 frameId=7 测试 owner 隔离不适用（getNovelReadingState 不依赖 session）
-    registerHandlers({ validateSender: (event: { senderFrame: { id: number } }) => event?.senderFrame?.id === 7 })
+    registerHandlers({ validateSender: (event: { senderFrame: { frameTreeNodeId: number } }) => event?.senderFrame?.frameTreeNodeId === 7 })
     const r = await invoke('getNovelReadingState', { resourceId: 'ny' }, 7)
     expect(r.ok).toBe(true)
     expect(r.state.readProgress).toBe(5)
@@ -464,6 +623,40 @@ describe('嵌套输入 fail-closed（Codex 修复：危险节点整体拒绝）'
 })
 
 describe('Session owner 完整 fail-closed（Codex 修复）', () => {
+  it('Electron 29 frameTreeNodeId (without invented frame.id) opens, reads and closes with the same owner', async () => {
+    // Production sender validation, registry, file reader, and IPC handler.
+    registerHandlers({ validateSender: undefined })
+    const event = {
+      senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: 71, routingId: 2, processId: 4 },
+      sender: testSender,
+    }
+    expect('id' in event.senderFrame).toBe(false)
+    const call = (name: string, input: unknown, source: unknown = event) =>
+      ipc.handlers.get(name)!(source, input) as Promise<any>
+    const opened = await call('createTextSession', { resourceRef: { resourceType: 'novel', resourceId: 'n1' } })
+    expect(opened.ok).toBe(true)
+    const stored = sessionRegistry.getSession(opened.sessionId)
+    expect(stored.ownerFrameId).toBe(71)
+    expect(stored.ownerWebContentsId).toBe(testSender.id)
+    const cursor = sessionRegistry.createCursor(opened.sessionId, { encoding: 'utf-8' })
+    const input = { sessionId: opened.sessionId, cursorId: cursor.cursorId, maxChars: 7, operationId: 'native-frame' }
+    const otherFrame = { ...event, senderFrame: { ...event.senderFrame, frameTreeNodeId: 72 } }
+    expect((await call('readTextChunk', input, otherFrame)).code).toBe('SESSION_OWNER_MISMATCH')
+    const otherWindow = { ...event, sender: makeTrustedSender({ id: 2 }) }
+    expect((await call('readTextChunk', input, otherWindow)).code).toBe('SESSION_OWNER_MISMATCH')
+    expect((await call('readTextChunk', input)).ok).toBe(true)
+    expect((await call('closeTextSession', { sessionId: opened.sessionId })).ok).toBe(true)
+  })
+
+  it.each([undefined, NaN, Infinity, -1, '7'])('invalid frameTreeNodeId %s cannot fall back to invented id', async (frameTreeNodeId) => {
+    registerHandlers({ validateSender: () => true })
+    const result = await ipc.handlers.get('createTextSession')!(
+      { senderFrame: { parent: null, url: 'http://localhost:5173/', id: 7, frameTreeNodeId }, sender: testSender },
+      { resourceRef: { resourceType: 'novel', resourceId: 'n1' } }
+    ) as { code: string }
+    expect(result.code).toBe('SESSION_OWNER_MISMATCH')
+  })
+
   it('创建事件缺 frame ID → 不创建 session（门禁放行后 handler owner 拒绝）', async () => {
     registerHandlers({ validateSender: () => true })
     const rawFn = ipc.handlers.get("createTextSession")! as (e: unknown, i: unknown) => Promise<any>
@@ -479,7 +672,7 @@ describe('Session owner 完整 fail-closed（Codex 修复）', () => {
     registerHandlers({ validateSender: () => true })
     const rawFn = ipc.handlers.get("createTextSession")! as (e: unknown, i: unknown) => Promise<any>
     const result = await rawFn(
-      { senderFrame: { parent: null, url: 'http://localhost:5173/', id: 7 }, sender: undefined },
+      { senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: 7 }, sender: undefined },
       { resourceRef: { resourceType: 'novel', resourceId: 'n1' } }
     )
     expect(result.ok).toBe(false)
@@ -499,7 +692,7 @@ describe('Session owner 完整 fail-closed（Codex 修复）', () => {
     const cur = sessionRegistry.createCursor(sessionId, { encoding: 'utf-8' })
     const rawFn = ipc.handlers.get("readTextChunk")! as (e: unknown, i: unknown) => Promise<any>
     const result = await rawFn(
-      { senderFrame: { parent: null, url: 'http://localhost:5173/', id: 7 }, sender: undefined },
+      { senderFrame: { parent: null, url: 'http://localhost:5173/', frameTreeNodeId: 7 }, sender: undefined },
       { sessionId, cursorId: cur.cursorId, maxChars: 3, operationId: 'ow2' }
     )
     expect(result.ok).toBe(false)

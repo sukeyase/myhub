@@ -318,7 +318,7 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const save = observe(saver.saveNow(request))
     await waitForUpdateRequests(api, 1)
 
-    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-save-a-1')])
+    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-session-a-reading-save-a-1')])
     expect(saver.getKnownState(RESOURCE_A)).toEqual(oldState)
 
     const saveOutcome = await save.settlement
@@ -346,7 +346,7 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const secondFlush = observe(saver.flushResource(RESOURCE_A))
     await drainMicrotasks()
 
-    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-save-a-1')])
+    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-session-a-reading-save-a-1')])
     expect([save.isSettled(), firstFlush.isSettled(), secondFlush.isSettled()]).toEqual([false, false, false])
     expect(api.getPendingRequestCount()).toBe(1)
 
@@ -378,7 +378,7 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const flush = observe(saver.flushResource(RESOURCE_A))
     const outcome = await flush.settlement
 
-    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-save-a-1')])
+    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-session-a-reading-save-a-1')])
     expect(api.getRequests).toEqual([{ resourceId: RESOURCE_A }])
     expect(saver.getKnownState(RESOURCE_A)).toEqual(oldState)
 
@@ -406,8 +406,8 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const outcome = await flush.settlement
 
     expect(api.updateRequests).toEqual([
-      expectedUpdate(request, oldState, 'progress-reading-save-a-1'),
-      expectedUpdate(request, freshState, 'progress-reading-save-a-1-retry'),
+      expectedUpdate(request, oldState, 'progress-reading-session-a-reading-save-a-1'),
+      expectedUpdate(request, freshState, 'progress-reading-session-a-reading-save-a-1-retry'),
     ])
     expect(api.getRequests).toEqual([{ resourceId: RESOURCE_A }])
     expect(saver.getKnownState(RESOURCE_A)).toEqual(freshState)
@@ -432,7 +432,7 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const save = observe(saver.saveNow(request))
     const outcome = await save.settlement
 
-    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-save-a-1')])
+    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-session-a-reading-save-a-1')])
     expect(saver.getKnownState(RESOURCE_A)).toEqual(oldState)
 
     const repeat = observe(saver.flushResource(RESOURCE_A))
@@ -459,7 +459,7 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const allFlush = observe(saver.flushAll())
     await drainMicrotasks()
 
-    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-save-a-1')])
+    expect(api.updateRequests).toEqual([expectedUpdate(request, oldState, 'progress-reading-session-a-reading-save-a-1')])
     expect([save.isSettled(), resourceFlush.isSettled(), allFlush.isSettled()]).toEqual([false, false, false])
     expect(api.getPendingRequestCount()).toBe(1)
 
@@ -495,7 +495,7 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const secondSave = observe(saver.saveNow(secondRequest))
     await drainMicrotasks()
 
-    expect(api.updateRequests).toEqual([expectedUpdate(firstRequest, oldState, 'progress-reading-save-a-1')])
+    expect(api.updateRequests).toEqual([expectedUpdate(firstRequest, oldState, 'progress-reading-session-a-reading-save-a-1')])
     expect([firstSave.isSettled(), secondSave.isSettled()]).toEqual([false, false])
     expect(api.getPendingRequestCount()).toBe(1)
 
@@ -505,8 +505,8 @@ describe('reading save rejection lifecycle through the public saver and real tex
     const emptyOutcome = await emptyFlush.settlement
 
     expect(api.updateRequests).toEqual([
-      expectedUpdate(firstRequest, oldState, 'progress-reading-save-a-1'),
-      expectedUpdate(secondRequest, oldState, 'progress-reading-save-a-2'),
+      expectedUpdate(firstRequest, oldState, 'progress-reading-session-a-reading-save-a-1'),
+      expectedUpdate(secondRequest, oldState, 'progress-reading-session-a-reading-save-a-2'),
     ])
     expect(outcomes).toEqual([
       { status: 'fulfilled', value: { ok: true } },
@@ -538,8 +538,8 @@ describe('reading save rejection lifecycle through the public saver and real tex
     await waitForUpdateRequests(api, 2)
 
     expect(api.updateRequests).toEqual([
-      expectedUpdate(requestA, oldStateA, 'progress-reading-save-a-1'),
-      expectedUpdate(requestB, oldStateB, 'progress-reading-save-b-2'),
+      expectedUpdate(requestA, oldStateA, 'progress-reading-session-a-reading-save-a-1'),
+      expectedUpdate(requestB, oldStateB, 'progress-reading-session-b-reading-save-b-2'),
     ])
     expect(flushAll.isSettled()).toBe(false)
     expect(api.getPendingRequestCount()).toBe(2)

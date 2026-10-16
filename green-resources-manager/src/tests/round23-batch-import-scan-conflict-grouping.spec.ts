@@ -196,11 +196,12 @@ describe('23B-02｜扫描、冲突解释与资源分组', () => {
   })
 
   it('3. 扫描成功展示真实候选与冲突标签（不支持 / 警告均为真实字段）', async () => {
-    const unsupported = makeCandidate({ absolutePath: 'C:\\scan\\a.exe', name: 'a.exe', relativePath: 'a.exe', extension: '.exe', suggestedResourceType: null })
+    const unsupported = makeCandidate({ absolutePath: 'C:\\scan\\a.pdf', name: 'a.pdf', relativePath: 'a.pdf', extension: '.pdf', suggestedResourceType: null })
     const warn = makeCandidate({ absolutePath: 'C:\\scan\\b.exe', name: 'b.exe', relativePath: 'b.exe', extension: '.exe', warning: { code: 'PERMISSION_DENIED', message: '无法访问目录（权限不足）' } })
     const okc = makeCandidate({ absolutePath: 'C:\\scan\\c.exe', name: 'c.exe', relativePath: 'c.exe', extension: '.exe', suggestedResourceType: 'game' })
     installApi({ scanImpl: async () => ({ success: true, candidates: [okc, unsupported, warn], warnings: [] }) })
     const coordinator = useBatchImportCoordinator()
+    coordinator.registerPageContext('games', makeCtx())
     const wrapper = mountDialog()
     await wrapper.vm.$nextTick()
     await coordinator.openForResourcePage(makeCtx())

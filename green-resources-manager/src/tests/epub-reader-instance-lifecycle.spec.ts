@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import ePub from 'epubjs'
 import EbookReader from '../components/epub-reader-v2/EbookReader.vue'
+import { Novel } from '../configs/resources/novel'
 
 vi.mock('epubjs', () => ({ default: vi.fn() }))
 
@@ -53,6 +54,7 @@ function unmountTracked<T extends { unmount: () => void }>(wrapper: T): void {
 
 function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
   let currentCfi = 'initial'
+  const listeners = new Map<string, () => void>()
   const navigation = { toc: [{ label: 'Chapter 1', href: 'chapter-1.xhtml' }] }
   const locations = {
     generate: vi.fn(async () => []),
@@ -70,7 +72,8 @@ function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
     override: vi.fn(),
   }
   const rendition = {
-    display: vi.fn(async () => undefined),
+    display: vi.fn(async (target?: string) => { if (target) currentCfi = target }),
+    on: vi.fn((name: string, callback: () => void) => listeners.set(name, callback)),
     next: vi.fn(async () => { currentCfi = 'next' }),
     prev: vi.fn(async () => { currentCfi = 'previous' }),
     currentLocation: vi.fn(() => ({ start: { cfi: currentCfi } })),
@@ -105,7 +108,9 @@ function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
       book.rendition = undefined
     }),
   }
-  return { book, rendition, resolvedTargets }
+  return { book, rendition, resolvedTargets,
+    relocate: (cfi: string) => { currentCfi = cfi; listeners.get('relocated')?.() },
+  }
 }
 
 type EpubInstance = ReturnType<typeof makeEpubInstance>
@@ -120,9 +125,9 @@ function installEpubFactory(factory: () => EpubInstance = () => makeEpubInstance
   return instances
 }
 
-function mountReader(filePath = 'C:/fixtures/book.epub') {
+function mountReader(filePath = 'C:/fixtures/book.epub', options: Record<string, unknown> = {}) {
   return trackMount(mount(EbookReader, {
-    props: { filePath },
+    props: { filePath, ...options },
     global: { stubs: { MenuBar: true, AppIcon: true } },
     attachTo: createAttachedHost(),
   }))
@@ -250,5 +255,81 @@ describe('EbookReader instance lifecycle', () => {
     expect((wrapper.get('.progress').element as HTMLInputElement).value).toBe('25')
     expect(wrapper.emitted('navigation-updated')).toHaveLength(2)
     expect(wrapper.emitted('rendition-ready')).toHaveLength(1)
+  })
+})
+
+
+describe('EPUB durable resource position', () => {
+  const savedCfi = 'epubcfi(/6/2!/4/8/1:42)'
+
+  it('round trips CFI through the existing Novel JSON without changing authoritative TXT fields', () => {
+    const novel = new Novel()
+    novel.epubLocation.value = savedCfi
+    novel.readProgress.value = 37
+    novel.currentPage.value = 12
+    const restored = Novel.fromJSON(novel.getSaveData()) as Novel
+    expect(restored.epubLocation.value).toBe(savedCfi)
+    expect(restored.readProgress.value).toBe(37)
+    expect(restored.currentPage.value).toBe(12)
+    expect((Novel.fromJSON({}) as Novel).epubLocation.value).toBe('')
+  })
+
+  it('restores a saved CFI and awaits the resource owner on flush', async () => {
+    const instance = makeEpubInstance()
+    installEpubFactory(() => instance)
+    const write = deferred<void>()
+    const saveLocation = vi.fn(() => write.promise)
+    const wrapper = mountReader('one.epub', { initialLocation: savedCfi, saveLocation })
+    await flushPromises()
+    expect(instance.rendition.display).toHaveBeenCalledWith(savedCfi)
+    expect(saveLocation).toHaveBeenCalledWith(savedCfi)
+    let flushed = false
+    const pending = (wrapper.vm as any).flushLocation().then(() => { flushed = true })
+    await flushPromises()
+    expect(flushed).toBe(false)
+    write.resolve(undefined)
+    await pending
+    expect(flushed).toBe(true)
+  })
+
+  it('saves relocated positions and restores them on reopen', async () => {
+    const instances = installEpubFactory()
+    const novel = new Novel()
+    const saveLocation = vi.fn(async (cfi: string) => { novel.epubLocation.value = cfi })
+    const first = mountReader('one.epub', { saveLocation })
+    await flushPromises()
+    instances[0].relocate(savedCfi)
+    await (first.vm as any).flushLocation()
+    unmountTracked(first)
+    const restored = Novel.fromJSON(novel.getSaveData()) as Novel
+    mountReader('one.epub', { initialLocation: restored.epubLocation.value, saveLocation })
+    await flushPromises()
+    expect(instances[1].rendition.display).toHaveBeenCalledWith(savedCfi)
+    const count = saveLocation.mock.calls.length
+    instances[0].relocate('epubcfi(/6/4!/4/2:0)')
+    await flushPromises()
+    expect(saveLocation).toHaveBeenCalledTimes(count)
+  })
+
+  it('falls back to the start for a rejected stale CFI', async () => {
+    const instance = makeEpubInstance()
+    instance.rendition.display.mockRejectedValueOnce(new Error('missing chapter'))
+    installEpubFactory(() => instance)
+    mountReader('one.epub', { initialLocation: savedCfi })
+    await flushPromises()
+    expect(instance.rendition.display.mock.calls).toEqual([[savedCfi], []])
+  })
+
+  it('reports a failed flush and retries it without recording a false successful save', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const instance = makeEpubInstance()
+    installEpubFactory(() => instance)
+    const saveLocation = vi.fn().mockRejectedValue(new Error('disk full'))
+    const wrapper = mountReader('one.epub', { initialLocation: savedCfi, saveLocation })
+    await flushPromises()
+    await expect((wrapper.vm as any).flushLocation()).rejects.toThrow('disk full')
+    saveLocation.mockResolvedValue(undefined)
+    await expect((wrapper.vm as any).flushLocation()).resolves.toBeUndefined()
+    expect(saveLocation).toHaveBeenLastCalledWith(savedCfi)
   })
 })

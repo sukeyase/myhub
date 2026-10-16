@@ -32,6 +32,7 @@ const path = require('path')
 const fs = require('fs')
 const { normalizeEncodingName, detectBom, detectEncoding } = require('./text-encoding')
 const { TEXT_SESSION_FORMATS } = require('../utils/constants')
+const { getOwnerFrameId, getOwnerWebContentsId } = require('../utils/text-session-owner')
 
 // ---------------------------------------------------------------------------
 // 常量
@@ -211,6 +212,7 @@ function createTextSession(opts) {
   /** @type {TextSession} */
   const session = {
     sessionId,
+    resourceRef: Object.freeze({ resourceType: resourceRef.resourceType, resourceId: String(resourceRef.resourceId) }),
     canonicalPath,
     encoding: sessionEncoding,
     fingerprint,
@@ -285,8 +287,8 @@ function requireSessionOwner(sessionId, event) {
     err.code = 'SESSION_OWNER_MISMATCH'
     throw err
   }
-  const frameId = event && event.senderFrame ? event.senderFrame.id : undefined
-  const wcId = event && event.sender ? event.sender.id : undefined
+  const frameId = getOwnerFrameId(event)
+  const wcId = getOwnerWebContentsId(event)
   if (frameId === undefined || wcId === undefined) {
     const err = new Error('调用来源缺少归属标识')
     err.code = 'SESSION_OWNER_MISMATCH'

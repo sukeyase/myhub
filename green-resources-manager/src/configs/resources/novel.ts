@@ -75,6 +75,12 @@ export class Novel extends BaseResources {
 		defaultValue: []
 	})
 
+	/** EPUB CFI, stored in the existing resource JSON; independent of TXT's authoritative state. */
+	epubLocation: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		defaultValue: ''
+	})
+
 	// ========== 第 20 阶段：阅读状态字段（8 项） ==========
 
 	/** 阅读进度 0-100（百分比） */
@@ -184,7 +190,7 @@ export class Novel extends BaseResources {
 	 * @returns {any} 可保存的纯 JSON 对象
 	 */
 	getSaveData(): any {
-		return {
+		const data = {
 			id: this.id.value || this.id.defaultValue || '',
 			resourceType: this.resourceType.value || this.resourceType.defaultValue || 'novel',
 			name: this.name.value || '',
@@ -203,6 +209,7 @@ export class Novel extends BaseResources {
 			storageBinding: this.storageBinding.value ?? null,
 			parentFolderId: this.parentFolderId.value ?? null,
 			// 第 20 阶段：阅读状态字段（saveable，但无 editType 不进表单）
+			epubLocation: this.epubLocation.value || '',
 			readProgress: this.readProgress.value ?? 0,
 			currentPage: this.currentPage.value ?? 0,
 			currentChapter: this.currentChapter.value ?? 0,
@@ -220,6 +227,9 @@ export class Novel extends BaseResources {
 			language: this.language.value || '',
 			volume: this.volume.value || '',
 		}
+		// Nested fingerprint/storage objects can be Vue proxies after loading a page.
+		// Return the promised JSON snapshot, safe for Electron structured cloning.
+		return JSON.parse(JSON.stringify(data))
 	}
 
 	// 静态配置：编辑对话框配置

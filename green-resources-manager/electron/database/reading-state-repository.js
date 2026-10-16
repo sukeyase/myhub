@@ -193,6 +193,8 @@ function validateInput(input) {
     return { ok: false, code: 'INVALID_INPUT' }
   }
 
+  if (input.resumeAnchorId !== undefined && (input.mode !== 'normal-progress' || !Number.isSafeInteger(input.resumeAnchorId) || input.resumeAnchorId < 0)) return { ok: false, code: 'INVALID_INPUT' }
+
   const hasRecovery = input.recoveryToken !== undefined
   const hasEncoding = input.encodingChangeToken !== undefined
   if (hasRecovery && hasEncoding) return { ok: false, code: 'INVALID_INPUT' }
@@ -509,6 +511,15 @@ function executeTransaction(db, input, context) {
 
   // 4. 合并（只改阅读状态 8 键）
   const nextRaw = { ...raw, ...result.state }
+  // Bookmark is separate from the eight-field high-water/CAS state. Only a
+  // validated session anchor may set it; recovery invalidates old coordinates.
+  if (input.resumeAnchorId !== undefined) {
+    const anchor = context.resumeAnchor
+    if (!anchor || !['byteOffset', 'charOffset', 'line', 'column'].every(key => Number.isSafeInteger(anchor[key]) && anchor[key] >= 0)) return { ok: false, code: 'INVALID_INPUT' }
+    nextRaw.textResumeAnchor = { ...anchor }
+  } else if (input.mode !== 'normal-progress') {
+    delete nextRaw.textResumeAnchor
+  }
   const jsonData = JSON.stringify(nextRaw)
   const timestamp = new Date().toISOString()
 
@@ -639,7 +650,9 @@ function getNovelReadingState(resourceId) {
     } catch (_) {
       raw = {}
     }
-    return { ok: true, state: sanitizeState(raw) }
+    const resumeCharOffset = raw.textResumeAnchor && Number.isSafeInteger(raw.textResumeAnchor.charOffset) && raw.textResumeAnchor.charOffset >= 0
+      ? raw.textResumeAnchor.charOffset : null
+    return { ok: true, state: sanitizeState(raw), resumeCharOffset }
   } catch (err) {
     if (err && err.code) return { ok: false, code: err.code }
     return { ok: false, code: 'INTERNAL' }

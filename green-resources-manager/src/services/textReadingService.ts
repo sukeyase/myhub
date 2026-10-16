@@ -46,6 +46,8 @@ export interface CreateTextSessionResult {
   confidence?: string
   candidates?: Array<{ encoding: string; score: number; preview?: string }>
   fileInfo?: { size: number }
+  resumeAnchorRef?: TextAnchorRef
+  resumeCharOffset?: number
   encodingChangeToken?: string
   code?: string
   message?: string
@@ -159,10 +161,10 @@ export const textReadingService = {
     return api.updateNovelReadingState(input) as Promise<UpdateReadingStateResult>
   },
 
-  getNovelReadingState(resourceId: string): Promise<{ ok: boolean; state?: NovelReadingState; code?: string }> {
+  getNovelReadingState(resourceId: string): Promise<{ ok: boolean; state?: NovelReadingState; resumeCharOffset?: number | null; code?: string }> {
     const api = getApi()
     if (!api) throw new Error('文本阅读服务不可用')
-    return api.getNovelReadingState({ resourceId }) as Promise<{ ok: boolean; state?: NovelReadingState; code?: string }>
+    return api.getNovelReadingState({ resourceId }) as Promise<{ ok: boolean; state?: NovelReadingState; resumeCharOffset?: number | null; code?: string }>
   },
 }
 

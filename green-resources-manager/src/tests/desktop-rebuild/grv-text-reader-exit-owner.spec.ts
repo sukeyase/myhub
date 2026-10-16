@@ -136,6 +136,7 @@ vi.mock('../../configs/pages/PageConfigLoader.ts', () => {
 // Display-only children are stubbed. TextReader, GRV, its dispatcher, and
 // resource-page/controller code are intentionally not stubbed.
 const DISPLAY_STUBS = {
+  teleport: true,
   BaseView: { template: '<div class="base-view-stub"><slot /></div>' },
   FunGrid: { template: '<div class="fun-grid-stub"><slot /></div>' },
   MediaCard: { template: '<div class="media-card-stub" />' },
@@ -249,7 +250,8 @@ function makeReadingState(
     totalWords: 0,
     totalChars: 0,
     encoding: 'utf-8',
-    textFileFingerprint: null,
+    // This fixture represents an already initialized reader.
+    textFileFingerprint: { size: 80, mtimeMs: 1 },
     ...overrides,
   }
 }
@@ -571,7 +573,7 @@ async function drainExternal(): Promise<void> {
   }
 }
 
-async function mountResourcePage() {
+async function mountResourcePage(realTeleport = false) {
   const api = createSyntheticApi()
   Object.defineProperty(window, 'electronAPI', {
     configurable: true,
@@ -607,7 +609,7 @@ async function mountResourcePage() {
     props: { resourceType: 'Novel', pageConfig: NOVEL_PAGE_CONFIG },
     global: {
       plugins: [pinia, router, i18n],
-      stubs: DISPLAY_STUBS,
+      stubs: { ...DISPLAY_STUBS, teleport: !realTeleport },
     },
   })
   mountedViews.push(view)
@@ -673,6 +675,69 @@ afterEach(async () => {
 })
 
 describe('GRV current text-reader exit owner discovery', () => {
+  it('keeps the close owner mounted until an accepted progress write settles, then releases the session', async () => {
+    const { api, view, page } = await mountResourcePage()
+    const held = api.holdNextUpdate()
+    await openTextResource(page, view, api, makeNovel('close-pending', 'close-pending.txt'))
+    const update = await withDeadline(api.updateRequests.next(), 'accepted progress write')
+    const owner = requireReaderOwner(page)
+    await view.find('.btn-close-reader').trigger('click')
+    await flushPromises()
+    expect(view.find('.novel-reader-overlay').exists()).toBe(true)
+    expect(page.getTextReaderExitOwner()).toBe(owner)
+    expect(api.closeTextSession).not.toHaveBeenCalled()
+    held.resolve({ ok: true, state: makeReadingState(update.patch) })
+    await drainExternal()
+    await flushPromises()
+    expect(api.closeTextSession).toHaveBeenCalledTimes(1)
+    expect(view.find('.novel-reader-overlay').exists()).toBe(false)
+    expect(page.getTextReaderExitOwner()).toBeNull()
+  })
+
+  it('retains failed close progress and its live session for a successful explicit retry', async () => {
+    const { api, view, page } = await mountResourcePage()
+    api.updateNovelReadingState.mockResolvedValue({ ok: false, code: 'DATABASE_BUSY' } as any)
+    await openTextResource(page, view, api, makeNovel('close-failed', 'close-failed.txt'))
+    await view.find('.btn-close-reader').trigger('click')
+    await flushPromises()
+    await drainExternal()
+    expect(view.find('.novel-reader-overlay').exists()).toBe(true)
+    expect(page.getTextReaderExitOwner()).not.toBeNull()
+    expect(api.closeTextSession).not.toHaveBeenCalled()
+    api.updateNovelReadingState.mockImplementation(async input => ({ ok: true, state: makeReadingState(input.patch) }))
+    await view.find('.btn-close-reader').trigger('click')
+    await flushPromises()
+    await drainExternal()
+    expect(api.closeTextSession).toHaveBeenCalledTimes(1)
+    expect(view.find('.novel-reader-overlay').exists()).toBe(false)
+    expect(page.getTextReaderExitOwner()).toBeNull()
+  })
+
+  it('teleports the real reader outside shell stacking contexts and cleans up after close/reopen', async () => {
+    const { api, view, page } = await mountResourcePage(true)
+    for (const id of ['teleport-01', 'teleport-02']) {
+      const read = api.readRequests.next()
+      await page.handleResourceAction(makeNovel(id, `${id}.txt`), { handlerName: 'openNovelReader' })
+      await withDeadline(read, 'teleported reader first read')
+      await nextTick()
+      await flushPromises()
+      const overlay = document.body.querySelector('.novel-reader-overlay')
+      expect(overlay?.parentElement).toBe(document.body)
+      expect(view.find('.novel-reader-overlay').exists()).toBe(false)
+      expect(overlay?.querySelector('.novel-text')?.textContent).toContain('合成正文第一段')
+      expect(page.getTextReaderExitOwner()).not.toBeNull()
+      const close = overlay?.querySelector<HTMLButtonElement>('.btn-close-reader')
+      expect(close).toBeTruthy()
+      close!.click()
+      await nextTick()
+      await flushPromises()
+      await drainExternal()
+      expect(document.body.querySelector('.novel-reader-overlay')).toBeNull()
+      expect(page.getTextReaderExitOwner()).toBeNull()
+    }
+    expect(api.closeTextSession).toHaveBeenCalledTimes(2)
+  })
+
   it('returns null on a ready page without an open text reader and performs no discovery I/O', async () => {
     const { api, view, page } = await mountResourcePage()
     const before = apiCallSnapshot(api)

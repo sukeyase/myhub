@@ -573,7 +573,7 @@ async function openWithLivePage(
   expect(current.api.calls.readTextChunk).toHaveLength(1)
   expectOpenReadRequest(current.api.calls.readTextChunk[0])
   expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-    expectedUpdate(10, 1, 'progress-reading-flush-1'),
+    expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
   ])
   expect(current.api.calls.searchText).toEqual([])
   expect(readingSnapshot(current.reading)).toMatchObject({
@@ -737,7 +737,7 @@ describe('text reader non-destructive exit preparation', () => {
     expect(await preparing.settlement).toEqual({ status: 'fulfilled', value: { ok: true } })
     expect(await samePreparing.settlement).toEqual({ status: 'fulfilled', value: { ok: true } })
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.api.calls.closeTextSession).toEqual([])
     expect(current.api.calls.closeTextCursor).toEqual([])
@@ -764,7 +764,7 @@ describe('text reader non-destructive exit preparation', () => {
     })
 
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(INITIAL_STATE)
     expect(readingSnapshot(current.reading)).toEqual(before)
@@ -785,8 +785,8 @@ describe('text reader non-destructive exit preparation', () => {
       value: { ok: true },
     })
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
-      expectedUpdate(20, 2, 'progress-reading-flush-2'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
+      expectedUpdate(20, 2, 'progress-reading-flush-session-reading-flush-2'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(PAGE_B_STATE)
     expect(readingSnapshot(current.reading)).toMatchObject({
@@ -815,7 +815,7 @@ describe('text reader non-destructive exit preparation', () => {
     const preparing = beginPrepare(current, 'exit-reject')
     expect(preparing.isSettled()).toBe(false)
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(readingSnapshot(current.reading)).toEqual(before)
     expect(current.api.calls.closeTextSession).toEqual([])
@@ -842,8 +842,8 @@ describe('text reader non-destructive exit preparation', () => {
     const flush = observe(current.reading.flushProgress())
     expect(await flush.settlement).toEqual({ status: 'fulfilled', value: { ok: true } })
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
-      expectedUpdate(20, 2, 'progress-reading-flush-2'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
+      expectedUpdate(20, 2, 'progress-reading-flush-session-reading-flush-2'),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(PAGE_B_STATE)
     expect(current.api.getPendingRequestCount()).toBe(0)
@@ -883,8 +883,8 @@ describe('text reader non-destructive exit preparation', () => {
     readGate.resolve(readPage(current.api.calls.readTextChunk[1], PAGE_B, 101, 102))
     await waitForUpdateCount(current.api, 2)
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
-      expectedUpdate(20, 2, 'progress-reading-flush-2', PAGE_A_STATE),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
+      expectedUpdate(20, 2, 'progress-reading-flush-session-reading-flush-2', PAGE_A_STATE),
     ])
     expect(preparing.isSettled()).toBe(false)
     expect(await nextPage.settlement).toEqual({ status: 'fulfilled', value: undefined })
@@ -943,7 +943,7 @@ describe('text reader non-destructive exit preparation', () => {
     expect(current.api.calls.readTextChunk).toHaveLength(1)
     expectOpenReadRequest(current.api.calls.readTextChunk[0])
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(readingSnapshot(current.reading)).toMatchObject({
       sessionId: SESSION_ID,
@@ -963,7 +963,7 @@ describe('text reader non-destructive exit preparation', () => {
     expect(current.api.calls.getNovelReadingState).toStrictEqual([{ resourceId: RESOURCE_ID }])
     expect(current.api.calls.createTextSession).toHaveLength(1)
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
     expect(current.api.calls.cancelTextOperation).toEqual([])
     expect(current.api.calls.closeTextSession).toEqual([])
@@ -1008,7 +1008,7 @@ describe('text reader non-destructive exit preparation', () => {
       value: { ok: false, code: 'STALE_EXIT_ATTEMPT' },
     })
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
     ])
 
     updateGate.resolve(updateSuccess(PAGE_A_STATE))
@@ -1033,8 +1033,8 @@ describe('text reader non-destructive exit preparation', () => {
     expect(await resumedNavigation.settlement).toEqual({ status: 'fulfilled', value: undefined })
     await waitForUpdateCount(current.api, 2)
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
-      expectedUpdate(20, 2, 'progress-reading-flush-2', PAGE_A_STATE),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
+      expectedUpdate(20, 2, 'progress-reading-flush-session-reading-flush-2', PAGE_A_STATE),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(PAGE_B_STATE)
     expect(readingSnapshot(current.reading)).toMatchObject({
@@ -1197,8 +1197,8 @@ describe('text reader non-destructive exit preparation', () => {
     expect(await resumedNavigation.settlement).toEqual({ status: 'fulfilled', value: undefined })
     await waitForUpdateCount(current.api, 2)
     expect(current.api.calls.updateNovelReadingState).toStrictEqual([
-      expectedUpdate(10, 1, 'progress-reading-flush-1'),
-      expectedUpdate(20, 2, 'progress-reading-flush-2', PAGE_A_STATE),
+      expectedUpdate(10, 1, 'progress-reading-flush-session-reading-flush-1'),
+      expectedUpdate(20, 2, 'progress-reading-flush-session-reading-flush-2', PAGE_A_STATE),
     ])
     expect(current.reading.saver.getKnownState(RESOURCE_ID)).toEqual(PAGE_B_STATE)
     expect(readingSnapshot(current.reading)).toMatchObject({

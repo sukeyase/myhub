@@ -352,6 +352,10 @@ export default {
         await renderVisiblePages(request)
         if (!ownsDocument(request, pdf)) return
 
+        // Neighbor pages are rendered above the saved page. Restore the viewport only
+        // after they have their final canvas sizes, without animating from page one.
+        scrollToPage(currentPage.value, request, 'auto')
+
         console.log('PDF 加载完成')
       } catch (err: any) {
         if (!isCurrentRequest(request)) {
@@ -471,7 +475,7 @@ export default {
       }
     }
 
-    const scrollToPage = (pageNum: number, request: PdfLoadRequest) => {
+    const scrollToPage = (pageNum: number, request: PdfLoadRequest, behavior: ScrollBehavior = 'smooth') => {
       const document = request.pdfDocument
       if (!ownsDocument(request, document)) return
 
@@ -480,7 +484,7 @@ export default {
         const containerRect = pdfContainer.value.getBoundingClientRect()
         const canvasRect = canvas.getBoundingClientRect()
         const scrollTop = pdfContainer.value.scrollTop + canvasRect.top - containerRect.top - 20
-        pdfContainer.value.scrollTo({ top: scrollTop, behavior: 'smooth' })
+        pdfContainer.value.scrollTo({ top: scrollTop, behavior })
       }
     }
 

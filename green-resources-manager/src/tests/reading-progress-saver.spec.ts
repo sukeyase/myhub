@@ -125,7 +125,7 @@ describe('五模式分派', () => {
     saver.scheduleSave({ resourceId: 'n1', sessionId: 's1', mode: 'normal-progress', patch: { readProgress: 5 } })
     await saver.flushAll()
     const id1 = service.calls[0].sourceOpId as string
-    expect(id1).toMatch(/^progress-n1-\d+$/)
+    expect(id1).toMatch(/^progress-s1-n1-\d+$/)
   })
 })
 

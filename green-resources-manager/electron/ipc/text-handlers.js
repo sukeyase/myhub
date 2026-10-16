@@ -13,11 +13,15 @@
 
 const { validateSenderFrame } = require('../utils/validate-sender-frame')
 const { secureHandle } = require('../utils/ipc-gate')
+const { getOwnerFrameId, getOwnerWebContentsId } = require('../utils/text-session-owner')
 const sessionRegistry = require('../services/text-session-registry')
 const chunkReader = require('../services/text-chunk-reader')
 const readingStateRepo = require('../database/reading-state-repository')
 const sqlite = require('../database/sqlite')
-const bindingService = require('../services/storage-binding-service')
+const { canonicalResourceIdentity } = require('../database/resource-identity')
+const { createStorageBindingService } = require('../services/storage-binding-service')
+const { resolveLocalResourcePath } = require('../services/local-resource-path')
+const { listStorageVolumes, getStorageInfoForPath, normalizeDriveLetter } = require('../services/storage-resolver')
 
 const UNAUTHORIZED = Object.freeze({ ok: false, code: 'UNAUTHORIZED', message: '未授权的调用来源' })
 const OWNER_MISMATCH = Object.freeze({ ok: false, code: 'SESSION_OWNER_MISMATCH', message: '会话归属不匹配' })
@@ -124,20 +128,6 @@ function requireString(obj, key) {
   return typeof obj[key] === 'string' && obj[key] !== '' ? obj[key] : null
 }
 
-function getOwnerFrameId(event) {
-  try {
-    if (event && event.senderFrame && typeof event.senderFrame.id === 'number') return event.senderFrame.id
-  } catch (_) { /* ignore */ }
-  return undefined
-}
-
-function getOwnerWebContentsId(event) {
-  try {
-    if (event && event.sender && typeof event.sender.id === 'number') return event.sender.id
-  } catch (_) { /* ignore */ }
-  return undefined
-}
-
 /**
  * 注册文本阅读 IPC。
  * @param {Electron.IpcMain} ipcMain
@@ -160,7 +150,12 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
     }
   }
   const db = deps.sqlite || sqlite
-  const binding = deps.bindingService || bindingService
+  // Match storage-binding IPC: Windows resolves volume bindings; POSIX only
+  // accepts unbound local absolute paths. The service module exports a factory,
+  // not a ready-made resolver (dependency-injected tests must not hide this).
+  const binding = deps.bindingService || (process.platform === 'win32'
+    ? createStorageBindingService({ listVolumes: listStorageVolumes, getPathInfo: getStorageInfoForPath, normalizeDriveLetter })
+    : { resolveResourcePath: resolveLocalResourcePath })
   // 生产 dbFactory 注入（仅 main 启动链传入；测试缺省则 repo fail-closed）
   if (deps.dbFactory) {
     repo.__setDbFactory(deps.dbFactory)
@@ -225,6 +220,20 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
         s.ownerFrameId = ownerFrameId
         s.ownerWebContentsId = ownerWebContentsId
       }
+      // Restore only a server-written bookmark for this exact file/encoding.
+      // Session anchor IDs are ephemeral; reissue one in the new owner session.
+      let resumeAnchorRef
+      const bookmark = resource.textResumeAnchor
+      if (bookmark && s && resource.encoding === s.encoding &&
+          repo.fingerprintEqual(resource.textFileFingerprint, s.fingerprint) &&
+          ['byteOffset', 'charOffset', 'line', 'column'].every(key => Number.isSafeInteger(bookmark[key]) && bookmark[key] >= 0) &&
+          bookmark.byteOffset <= s.size) {
+        const anchorId = registry.allocateAnchor(session.sessionId, {
+          byteOffset: bookmark.byteOffset, charOffset: bookmark.charOffset,
+          line: bookmark.line, column: bookmark.column,
+        }).anchorId
+        resumeAnchorRef = { anchorId, sessionId: session.sessionId }
+      }
       let encodingChangeToken
       const persistedEncoding = typeof resource.encoding === 'string' && resource.encoding !== '' ? resource.encoding : null
       if (persistedEncoding && session.encoding && persistedEncoding !== session.encoding) {
@@ -252,6 +261,7 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
         candidates: session.candidates || [],
         fileInfo: session.fileInfo,
         encodingChangeToken,
+        ...(resumeAnchorRef ? { resumeAnchorRef, resumeCharOffset: bookmark.charOffset } : {}),
       }
     } catch (e) {
       return sanitizeError(e, 'INTERNAL')
@@ -374,7 +384,7 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
   // ---- 8. updateNovelReadingState ----
   secureHandle(ipcMain, 'updateNovelReadingState', async (event, input) => {
     if (!validate(event)) return UNAUTHORIZED
-    const allowed = pickAllowed(input, ['resourceId', 'sessionId', 'mode', 'patch', 'expectedOldState', 'sourceOpId', 'reset', 'recoveryToken', 'recoveryAction', 'encodingChangeToken'])
+    const allowed = pickAllowed(input, ['resourceId', 'sessionId', 'mode', 'patch', 'expectedOldState', 'sourceOpId', 'reset', 'recoveryToken', 'recoveryAction', 'encodingChangeToken', 'resumeAnchorId'])
     if (!allowed) return INVALID
     const sessionId = requireString(allowed, 'sessionId')
     if (!sessionId) return INVALID
@@ -394,9 +404,20 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
     try {
       const session = registry.getSession(sessionId)
       if (!session) return { ok: false, code: 'SESSION_NOT_FOUND' }
+      if (!session.resourceRef || canonicalResourceIdentity(session.resourceRef.resourceType) !== 'novel' ||
+          session.resourceRef.resourceId !== allowed.resourceId) return OWNER_MISMATCH
+      // Resolve the opaque anchor only within the already verified owner session.
+      let resumeAnchor
+      if (allowed.resumeAnchorId !== undefined) {
+        if (allowed.mode !== 'normal-progress' || !Number.isSafeInteger(allowed.resumeAnchorId)) return INVALID
+        const anchor = registry.resolveAnchor(sessionId, allowed.resumeAnchorId)
+        if (!anchor || !Number.isSafeInteger(anchor.charOffset) || anchor.charOffset < 0) return INVALID
+        resumeAnchor = { byteOffset: anchor.byteOffset, charOffset: anchor.charOffset, line: anchor.line, column: anchor.column }
+      }
       // await per-resource 串行
       return await repo.updateNovelReadingState(allowed, {
         tokenStore: session.actionTokens,
+        resumeAnchor,
         sessionId,
         resourceId: String(allowed.resourceId),
         canonicalPath: session.canonicalPath,

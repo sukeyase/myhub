@@ -621,15 +621,15 @@ declare global {
       recommendQuery: (input: RecommendationQueryInput) => Promise<RecommendationResult>
 
       // 文本阅读（第20阶段 Round 3，9 通道）
-      createTextSession: (input: { resourceRef: { resourceType: string; resourceId: string | number }; encoding?: string; expectedStorageBinding?: unknown }) => Promise<{ ok: boolean; sessionId?: string; detected?: string; encoding?: string; confidence?: string; candidates?: Array<{ encoding: string; score: number; preview?: string }>; fileInfo?: { size: number }; encodingChangeToken?: string; code?: string; message?: string }>
+      createTextSession: (input: { resourceRef: { resourceType: string; resourceId: string | number }; encoding?: string; expectedStorageBinding?: unknown }) => Promise<{ ok: boolean; sessionId?: string; detected?: string; encoding?: string; confidence?: string; candidates?: Array<{ encoding: string; score: number; preview?: string }>; fileInfo?: { size: number }; resumeAnchorRef?: { anchorId: number; sessionId: string }; resumeCharOffset?: number; encodingChangeToken?: string; code?: string; message?: string }>
       closeTextSession: (input: { sessionId: string }) => Promise<{ ok: boolean; code?: string }>
       closeTextCursor: (input: { sessionId: string; cursorId: string }) => Promise<{ ok: boolean; code?: string }>
       cancelTextOperation: (input: { sessionId: string; operationId: string }) => Promise<{ ok: boolean; code?: string }>
       readTextChunk: (input: { sessionId: string; cursorId?: string; maxChars?: number; anchorId?: number; charOffset?: number; operationId: string }) => Promise<{ ok: boolean; text?: string; startAnchorRef?: { anchorId: number; sessionId: string }; endAnchorRef?: { anchorId: number; sessionId: string }; truncated?: boolean; cursorId?: string; operationId?: string; code?: string; message?: string }>
       buildTextIndex: (input: { sessionId: string; operationId: string }) => Promise<{ ok: boolean; totalChars?: number; lineCount?: number; anchorCount?: number; sparse?: boolean; operationId?: string; code?: string; fallback?: string; message?: string }>
       searchText: (input: { sessionId: string; operationId: string; query: string; maxResults?: number }) => Promise<{ ok: boolean; matches?: Array<{ text: string; charOffset: number; line: number; column: number; anchorRef: { anchorId: number; sessionId: string } }>; truncated?: boolean; operationId?: string; code?: string; message?: string }>
-      updateNovelReadingState: (input: { resourceId: string; sessionId: string; mode: string; patch: Record<string, number>; expectedOldState: Record<string, unknown>; sourceOpId: string; reset?: boolean; recoveryToken?: string; recoveryAction?: string; encodingChangeToken?: string }) => Promise<{ ok: boolean; state?: Record<string, unknown>; code?: string; currentState?: Record<string, unknown>; recoveryToken?: string; message?: string }>
-      getNovelReadingState: (input: { resourceId: string }) => Promise<{ ok: boolean; state?: Record<string, unknown>; code?: string }>
+      updateNovelReadingState: (input: { resourceId: string; sessionId: string; mode: string; patch: Record<string, number>; expectedOldState: Record<string, unknown>; sourceOpId: string; reset?: boolean; recoveryToken?: string; recoveryAction?: string; encodingChangeToken?: string; resumeAnchorId?: number }) => Promise<{ ok: boolean; state?: Record<string, unknown>; code?: string; currentState?: Record<string, unknown>; recoveryToken?: string; message?: string }>
+      getNovelReadingState: (input: { resourceId: string }) => Promise<{ ok: boolean; state?: Record<string, unknown>; resumeCharOffset?: number | null; code?: string }>
 
       // 活动记录添加与查询（第23阶段 23A-04）
       // envelope 与 electron/database/resource-activity.js 逐字段对齐：

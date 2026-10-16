@@ -60,7 +60,7 @@
           <span class="batch-import__file-icon" :class="candidate.kind === 'folder' ? 'batch-import__file-icon--folder' : 'batch-import__file-icon--file'"></span>
           <span class="batch-import__filename">{{ candidate.name }}</span>
           <span class="batch-import__file-relpath">{{ candidate.relativePath !== candidate.name ? candidate.relativePath : '' }}</span>
-          <BatchImportConflictBadge :candidate="candidate" />
+          <BatchImportConflictBadge :candidate="candidate" :descriptor="descriptor" />
         </label>
       </div>
     </template>
@@ -76,7 +76,7 @@
         <span class="batch-import__file-icon" :class="candidate.kind === 'folder' ? 'batch-import__file-icon--folder' : 'batch-import__file-icon--file'"></span>
         <span class="batch-import__filename">{{ candidate.name }}</span>
         <span class="batch-import__file-relpath">{{ candidate.relativePath !== candidate.name ? candidate.relativePath : '' }}</span>
-        <BatchImportConflictBadge :candidate="candidate" />
+        <BatchImportConflictBadge :candidate="candidate" :descriptor="descriptor" />
       </label>
     </template>
   </div>
@@ -91,9 +91,11 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BatchImportConflictBadge from './BatchImportConflictBadge.vue'
+import type { ResourceClassDescriptor } from '../../services/BatchImportService'
 import type { ImportCandidate, ImportWarning } from '../../types/batch-import'
 
 const props = defineProps<{
+  descriptor?: ResourceClassDescriptor
   candidates: ImportCandidate[]
   selectedSet: Set<string>
   searchText: string

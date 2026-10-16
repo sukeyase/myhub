@@ -154,6 +154,7 @@ vi.mock('../../configs/pages/PageConfigLoader.ts', () => ({
 // These are display-only children. FolderWindowPage, GRV, controllers and
 // TextReader are intentionally not stubbed.
 const DISPLAY_STUBS = {
+  teleport: true,
   FolderBreadcrumb: { template: '<div class="folder-breadcrumb-stub" />' },
   BaseView: { template: '<div class="base-view-stub"><slot /></div>' },
   FunGrid: { template: '<div class="fun-grid-stub"><slot /></div>' },
@@ -279,7 +280,8 @@ function makeReadingState(
     totalWords: 0,
     totalChars: 0,
     encoding: 'utf-8',
-    textFileFingerprint: null,
+    // This fixture represents an already initialized reader.
+    textFileFingerprint: { size: 80, mtimeMs: 1 },
     ...overrides,
   }
 }
