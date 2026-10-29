@@ -7,6 +7,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
+import { defineComponent, h, toRaw } from 'vue'
 import { setLanguage } from '../locales'
 
 const _grvI18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
@@ -46,15 +47,30 @@ import notify from '../utils/NotificationService.ts'
 // 模块级静态加载：冷加载移出 it 计时（vi.mock 已被提升，上方 mock 依然生效）
 import GenericResourceView from '../components/GenericResourceView.vue'
 
+let lastResourceMenuItems: Array<{ key: string }> = []
+
+const BASE_VIEW_STUB = defineComponent({
+  name: 'BaseView',
+  props: ['items', 'filteredItems', 'folders', 'emptyStateConfig', 'toolbarConfig', 'contextMenuItems', 'paginationConfig', 'sortBy', 'searchQuery', 'scale', 'showLayoutControl', 'isMultiSelectMode', 'hasVisibleContent'],
+  emits: ['update:scale', 'empty-state-action', 'add-item', 'add-folder', 'button-click', 'sort-changed', 'search-query-changed', 'sort-by-changed', 'context-menu-click', 'page-change', 'toggle-multi-select'],
+  setup(_props, { expose, slots }) {
+    const showContextMenuHandler = (_event: MouseEvent, _item: unknown, menuItems?: Array<{ key: string }>) => {
+      lastResourceMenuItems = menuItems ?? []
+    }
+    expose({ showContextMenuHandler })
+    return () => h('div', { class: 'base-view-stub' }, slots.default?.())
+  },
+})
+
 const MEDIACARD_STUB = {
-  template: '<div class="media-card-stub" @click.stop="$emit(\'click\', item)" />',
+  template: '<div class="media-card-stub" @click.stop="$emit(\'click\', item)" @contextmenu="$emit(\'contextmenu\', $event)" />',
   props: ['item', 'type', 'isElectronEnvironment', 'fileExists', 'scale', 'isRunning', 'isMultiSelectMode', 'isSelected'],
   emits: ['click', 'contextmenu', 'action', 'toggle-select'],
 }
 const FUNGRID_STUB = { template: '<div class="fun-grid-stub"><slot /></div>', props: ['mode', 'scale', 'baseWidth', 'minScaledWidth', 'maxScaledWidth', 'gap', 'padding', 'singleColumnOnMobile', 'customStyle'] }
 
 const STUBS = {
-  BaseView: { template: '<div class="base-view-stub"><slot /></div>', props: ['items', 'filteredItems', 'folders', 'emptyStateConfig', 'toolbarConfig', 'contextMenuItems', 'paginationConfig', 'sortBy', 'searchQuery', 'scale', 'showLayoutControl', 'isMultiSelectMode', 'hasVisibleContent'], emits: ['update:scale', 'empty-state-action', 'add-item', 'add-folder', 'button-click', 'sort-changed', 'search-query-changed', 'sort-by-changed', 'context-menu-click', 'page-change', 'toggle-multi-select'] },
+  BaseView: BASE_VIEW_STUB,
   FunGrid: FUNGRID_STUB,
   MediaCard: MEDIACARD_STUB,
   ExpandableResourceFolderCard: { template: '<div class="erfc-stub" />', props: ['folder', 'childCount', 'scale', 'isExpanded'], emits: ['click', 'contextmenu'] },
@@ -154,10 +170,18 @@ afterEach(() => {
 })
 
 describe('GRV 分类菜单接入 (T-V8)', () => {
-  it('非多选 contextMenuItems 含 manageCategories；多选含批量加入/移出两项', async () => {
+  it('单资源公开右键投影 manageCategories；多选含批量加入/移出两项', async () => {
     const { w } = await mountGrv()
     const vm = w.vm as any
-    const normalKeys = vm.contextMenuItems.map((i: any) => i.key)
+    const item = vm.items.find((candidate: any) => (candidate.id?.value ?? candidate.id) === 'g1')
+    const mediaCard = w.findAllComponents(MEDIACARD_STUB).find((candidate) =>
+      toRaw(candidate.props('item')) === toRaw(item),
+    )
+    expect(mediaCard).toBeTruthy()
+    lastResourceMenuItems = []
+    await mediaCard!.trigger('contextmenu', { button: 2, clientX: 120, clientY: 160 })
+    await flushPromises()
+    const normalKeys = lastResourceMenuItems.map((entry) => entry.key)
     expect(normalKeys).toContain('manageCategories')
     vm.isMultiSelectMode = true
     await w.vm.$nextTick()

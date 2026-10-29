@@ -135,6 +135,13 @@ function sourceProjectRoot() {
   return path.resolve(path.dirname(requireFromSpec.resolve('../../scripts/round23-electron-accept.cjs')), '..')
 }
 
+function appendSourceComment(source: string, comment: string): string {
+  const normalized = source.replace(/\r\n?/g, '\n')
+  const separator = normalized.endsWith('\n') ? '' : '\n'
+  const changed = normalized + separator + '// ' + comment.replace(/^\/\//, '') + '\n'
+  return source.includes('\r\n') ? changed.replace(/\n/g, '\r\n') : changed
+}
+
 function makeSourceOverlayFs(relativePath: string, transform: (source: string) => string) {
   const fileSystem = Object.create(fs) as typeof fs
   const targetPath = path.resolve(sourceProjectRoot(), relativePath)
@@ -149,9 +156,6 @@ function makeSourceOverlayFs(relativePath: string, transform: (source: string) =
 }
 
 function makeSentinelSourceSnapshot(base: any = {}) {
-  const baseFiles = Array.isArray(base.files) ? base.files : [
-    { file: 'scripts/owned-protected.cjs', size: 12, sha256: 'A'.repeat(64) },
-  ]
   const expectedSourceEvidence = base.sourceEvidence
   if (!expectedSourceEvidence || !expectedSourceEvidence.navigation || !Array.isArray(expectedSourceEvidence.navigation.branches) ||
       !expectedSourceEvidence.app || !expectedSourceEvidence.app.providerBindings || !expectedSourceEvidence.entry ||
@@ -164,6 +168,10 @@ function makeSentinelSourceSnapshot(base: any = {}) {
     sourceEvidence: {
       ...expectedSourceEvidence,
       __privateRootField: nestedSourceSentinel,
+      protectedSourceContracts: expectedSourceEvidence.protectedSourceContracts.map((contract: any) => ({
+        ...contract,
+        __privateContractField: nestedSourceSentinel,
+      })),
       navigation: {
         ...expectedSourceEvidence.navigation,
         branches: expectedSourceEvidence.navigation.branches.map((branch: any) => ({ ...branch, __privateBranchField: nestedSourceSentinel })),
@@ -185,7 +193,6 @@ function makeSentinelSourceSnapshot(base: any = {}) {
       ...(base.runnerEvidence || { file: 'scripts/round23-electron-accept.cjs', contractVersion: 1, markers: ['fixed-current-marker'] }),
       rawSource: 'PRIVATE_RUNNER_SOURCE_SENTINEL',
     },
-    files: baseFiles.map((file: any) => ({ ...file, rawSource: 'PRIVATE_FILE_SOURCE_SENTINEL' })),
     contractId: base.contractId || 'round23-batch-import-cdp-harness-r8',
     contractVersion: base.contractVersion ?? 1,
     orderedSteps: base.orderedSteps || ['unique-page-target', 'final-confirmation'],
@@ -202,7 +209,6 @@ function expectedSourceEvidenceProjection(snapshot: ReturnType<typeof makeSentin
       contractVersion: snapshot.runnerEvidence.contractVersion,
       markers: snapshot.runnerEvidence.markers,
     },
-    files: snapshot.files.map(({ file, size, sha256 }) => ({ file, size, sha256 })),
     contractId: snapshot.contractId,
     contractVersion: snapshot.contractVersion,
     orderedSteps: snapshot.orderedSteps,
@@ -1171,7 +1177,7 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(roots).not.toHaveBeenCalled()
   })
 
-  it('uses the current R8 qualification API and rejects source drift without ordinary source pins', () => {
+  it('uses the current semantic qualification API and keeps an in-memory pre-spawn source closure', () => {
     const d = getDriver()
     const projectRoot = sourceProjectRoot()
     const qualify = vi.spyOn(runner, 'verifyBatchImportR8Anchors')
@@ -1191,7 +1197,11 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(qualify).toHaveBeenCalled()
     expect(qualify).toHaveBeenCalledWith(expect.objectContaining({ root: fs.realpathSync(projectRoot), fsImpl: irrelevantTextFs }))
 
-    const invalidParseFs = makeSourceOverlayFs('src/main.ts', (source) => source + '\nexport const = ;\n')
+    const invalidParseFs = makeSourceOverlayFs('src/main.ts', (source) => {
+      const normalized = source.replace(/\r\n?/g, '\n')
+      const changed = normalized.replace(/\n*$/, '\n') + 'export const = ;\n'
+      return source.includes('\r\n') ? changed.replace(/\n/g, '\r\n') : changed
+    })
     expect(() => d.verifySourceSnapshot({ projectRoot, fsImpl: invalidParseFs, runnerApi: runner })).toThrow()
 
     const eventNeedle = `@click="$emit('batch-import')"`
@@ -1202,14 +1212,30 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     })
     expect(() => d.verifySourceSnapshot({ projectRoot, fsImpl: invalidEventFs, runnerApi: runner })).toThrow()
 
-    const protectedAnchor = runner.BATCH_IMPORT_R8_SOURCE_ANCHORS[0].file as string
-    const protectedOverlayFs = makeSourceOverlayFs(protectedAnchor, (source) => source + '\n// controlled protected-source overlay\n')
-    expect(() => d.verifySourceSnapshot({ projectRoot, fsImpl: protectedOverlayFs, runnerApi: runner })).toThrow('protected source anchor mismatch')
+    const protectedFile = runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS[0].file as string
+    const harmlessProtectedOverlayFs = makeSourceOverlayFs(protectedFile, (source) => appendSourceComment(source, 'harmless source-contract comment'))
+    const acceptedProtectedOverlay = d.verifySourceSnapshot({ projectRoot, fsImpl: harmlessProtectedOverlayFs, runnerApi: runner })
+    expect(acceptedProtectedOverlay.sourceEvidence.protectedSourceContracts).toEqual(accepted.sourceEvidence.protectedSourceContracts)
+
+    const dialogGuardOverlayFs = makeSourceOverlayFs('electron/ipc/dialog-handlers.js', (source) => {
+      const needle = "dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openDirectory'] })"
+      const replacement = "dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openFile'] })"
+      const index = source.indexOf(needle)
+      if (index < 0 || source.indexOf(needle, index + needle.length) >= 0) throw new Error('controlled folder dialog mutation target is absent or ambiguous')
+      return source.slice(0, index) + replacement + source.slice(index + needle.length)
+    })
+    expect(() => d.verifySourceSnapshot({ projectRoot, fsImpl: dialogGuardOverlayFs, runnerApi: runner }))
+      .toThrow('R8 source contract failed: main-import-source-selection-token-lifecycle')
 
     const before = d.verifySourceSnapshot({ projectRoot, fsImpl: fs, runnerApi: runner })
     const after = d.verifySourceSnapshot({ projectRoot, fsImpl: irrelevantTextFs, runnerApi: runner })
     expect(after).toEqual(before)
     expect(() => d.verifySameSourceSnapshot(before, after)).toThrow('ordinary source content changed')
+
+    const beforeProtected = d.verifySourceSnapshot({ projectRoot, fsImpl: fs, runnerApi: runner })
+    const afterProtected = d.verifySourceSnapshot({ projectRoot, fsImpl: harmlessProtectedOverlayFs, runnerApi: runner })
+    expect(afterProtected).toEqual(beforeProtected)
+    expect(() => d.verifySameSourceSnapshot(beforeProtected, afterProtected)).toThrow('ordinary source content changed')
   })
 
   it('rejects same-run drift of the fixed focused spec without ordinary pins', () => {
@@ -1218,14 +1244,14 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     const focusedSpec = 'src/tests/round23-batch-import-cdp-runtime-driver.spec.ts'
     const focusedSpecPath = path.join(projectRoot, focusedSpec)
     const originalText = fs.readFileSync(focusedSpecPath, 'utf8')
-    const injectedComment = '\n// controlled focused-spec-only overlay\n'
+    const injectedComment = 'controlled focused-spec-only overlay'
     let overlayApplied = false
-    const overlayFs = makeSourceOverlayFs(focusedSpec, (source) => overlayApplied ? source + injectedComment : source)
+    const overlayFs = makeSourceOverlayFs(focusedSpec, (source) => overlayApplied ? appendSourceComment(source, injectedComment) : source)
 
     expect(overlayFs.readFileSync(focusedSpecPath, 'utf8')).toBe(originalText)
     const before = d.verifySourceSnapshot({ projectRoot, fsImpl: overlayFs, runnerApi: runner })
     overlayApplied = true
-    expect(overlayFs.readFileSync(focusedSpecPath, 'utf8')).toBe(originalText + injectedComment)
+    expect(overlayFs.readFileSync(focusedSpecPath, 'utf8')).toBe(appendSourceComment(originalText, injectedComment))
     const after = d.verifySourceSnapshot({ projectRoot, fsImpl: overlayFs, runnerApi: runner })
 
     expect(after).toEqual(before)
@@ -1276,10 +1302,56 @@ describe('R15 dedicated R8 batch-import runtime driver', () => {
     expect(publicSnapshot.runnerEvidence.file).toBe(baseline.runnerEvidence.file)
     expect(publicSnapshot.runnerEvidence.contractVersion).toBe(baseline.runnerEvidence.contractVersion)
     expect(publicSnapshot.runnerEvidence.markers).toEqual(baseline.runnerEvidence.markers)
-    expect(publicSnapshot.files).toEqual(baseline.files)
+    expect(publicSnapshot).not.toHaveProperty('files')
     expect(publicSnapshot.contractId).toBe(baseline.contractId)
     expect(publicSnapshot.contractVersion).toBe(baseline.contractVersion)
     expect(publicSnapshot.orderedSteps).toEqual(baseline.orderedSteps)
+  })
+
+  it('rejects unknown, missing, wrong-file, duplicate, or incomplete semantic source contracts without spawning', async () => {
+    const d = getDriver()
+    const projectRoot = sourceProjectRoot()
+    const fixedFailure = 'R15 current source evidence contract'
+    const mutations: Array<{ name: string; mutate: (contracts: any[]) => any }> = [
+      { name: 'missing source contract', mutate: (contracts) => contracts.slice(1) },
+      { name: 'wrong source file', mutate: (contracts) => contracts.map((item, index) => index === 0 ? { ...item, file: 'src/other.js' } : item) },
+      { name: 'unknown contract version', mutate: (contracts) => contracts.map((item, index) => index === 0 ? { ...item, version: item.version + 1 } : item) },
+      { name: 'missing semantic checks', mutate: (contracts) => contracts.map((item, index) => index === 0 ? { ...item, checks: [] } : item) },
+      { name: 'duplicate contract file', mutate: (contracts) => contracts.map((item, index) => index === 1 ? { ...contracts[0] } : item) },
+    ]
+    let mutateContracts = (contracts: any[]) => contracts
+    const qualify = vi.fn((options: any) => {
+      const result = runner.verifyBatchImportR8Anchors(options)
+      return {
+        ...result,
+        sourceEvidence: {
+          ...result.sourceEvidence,
+          protectedSourceContracts: mutateContracts(result.sourceEvidence.protectedSourceContracts),
+        },
+      }
+    })
+    const runnerApi = { ...runner, verifyBatchImportR8Anchors: qualify }
+    const spawn = vi.spyOn(childProcess, 'spawn')
+    const mkdir = vi.spyOn(fs, 'mkdirSync')
+    const writeFile = vi.spyOn(fs, 'writeFileSync')
+    const failures: string[] = []
+
+    for (const item of mutations) {
+      mutateContracts = item.mutate
+      let failure = ''
+      try {
+        await d.runCli(['--compile-only'], { projectRoot, fsImpl: fs, runnerApi, platform: process.platform })
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error)
+      }
+      failures.push(failure)
+      expect(failure, item.name).toContain(fixedFailure)
+    }
+
+    expect(qualify).toHaveBeenCalledTimes(mutations.length)
+    expect(spawn).not.toHaveBeenCalled()
+    expect(mkdir).not.toHaveBeenCalled()
+    expect(writeFile).not.toHaveBeenCalled()
   })
 
   it('projects complete product and owned Vite profiles through public compile-only output', async () => {
@@ -2269,7 +2341,7 @@ describe('R15 portable actual output helpers (synthetic streams, no native proce
     const source = readFile(filename, 'utf8')
     const anchor = 'function createLauncherOutputCapture(child) {'
     const changed = variant === 'missing' ? source.replace(anchor, 'function unavailableCapture(child) {')
-      : variant === 'ambiguous' ? source + '\n// ' + anchor
+      : variant === 'ambiguous' ? appendSourceComment(source, anchor)
         : source + ' '.repeat(256 * 1024)
     vi.spyOn(fs, 'readFileSync').mockImplementation(((input: any, options: any) => input === filename
       ? 'throw new Error("must never evaluate rejected source");\n' + changed

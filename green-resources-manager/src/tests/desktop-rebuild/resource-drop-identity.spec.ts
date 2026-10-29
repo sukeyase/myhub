@@ -1,0 +1,568 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { createI18n } from 'vue-i18n'
+import { defineComponent, h, nextTick, type PropType } from 'vue'
+import GenericResourceView from '../../components/GenericResourceView.vue'
+import { SingleImage } from '../../configs/resources/singleImage'
+import { Novel } from '../../configs/resources/novel'
+import notify from '../../utils/NotificationService.ts'
+
+const pageConfigs = vi.hoisted(() => ({
+  singleImage: {
+    id: 'single-image',
+    name: '单图',
+    icon: '',
+    settingsKey: 'single-image',
+    defaultPageSize: 20,
+    resourceTypes: ['SingleImage'],
+    type: 'SingleImage',
+    displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
+    sortOptions: [{ id: 'name-asc', label: '名称升序', field: 'name', order: 'asc' }],
+    emptyStateConfig: { icon: '', title: '暂无单图', description: '', buttonText: '添加', buttonAction: '' },
+    filterConfig: [],
+    dialogConfig: { addTitle: '添加', editTitle: '编辑', addButtonText: '添加', editButtonText: '保存' },
+    toolbarConfig: { items: [] },
+  },
+  novels: {
+    id: 'novels',
+    name: '小说',
+    icon: '',
+    settingsKey: 'novels',
+    defaultPageSize: 20,
+    resourceTypes: ['Novel'],
+    type: 'Novel',
+    displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
+    sortOptions: [{ id: 'name-asc', label: '名称升序', field: 'name', order: 'asc' }],
+    emptyStateConfig: { icon: '', title: '暂无小说', description: '', buttonText: '添加', buttonAction: '' },
+    filterConfig: [],
+    dialogConfig: { addTitle: '添加', editTitle: '编辑', addButtonText: '添加', editButtonText: '保存' },
+    toolbarConfig: { items: [] },
+  },
+}))
+
+vi.mock('../../configs/pages/PageConfigLoader.ts', () => {
+  const configs = {
+    'single-image': pageConfigs.singleImage,
+    novels: pageConfigs.novels,
+  }
+  const loader = {
+    getPageConfig: vi.fn((id: string) => configs[id as keyof typeof configs]),
+    getToolbarConfig: vi.fn(() => ({ items: [] })),
+    getAllPageConfigs: vi.fn(() => Object.values(configs).map(config => ({ config }))),
+  }
+  return { pageConfigLoader: loader, default: loader }
+})
+
+const DefaultSlotStub = defineComponent({
+  setup(_props, { slots }) {
+    return () => h('div', null, slots.default?.() ?? [])
+  },
+})
+
+const WorkspaceShellStub = defineComponent({
+  name: 'AdaptiveWorkspaceShell',
+  emits: ['update:rightOpen'],
+  setup(_props, { slots, emit }) {
+    return () => h('div', { class: 'workspace-shell-stub' }, [
+      ...(slots.header?.() ?? []),
+      ...(slots.left?.() ?? []),
+      h('main', null, slots.main?.() ?? []),
+      h(
+        'aside',
+        null,
+        slots.right?.({ closePanel: () => emit('update:rightOpen', false) }) ?? [],
+      ),
+    ])
+  },
+})
+
+const ResourceLibraryCollectionSlot = defineComponent({
+  props: {
+    items: { type: Array as PropType<unknown[]>, default: () => [] },
+  },
+  setup(props, { slots }) {
+    return () => h('div', { class: 'resource-library-collection-stub' }, [
+      ...props.items.flatMap((item, index) =>
+        slots.item?.({ item, index, viewMode: 'grid' }) ?? [],
+      ),
+      ...(slots.supplemental?.() ?? []),
+    ])
+  },
+})
+
+const TEST_STUBS = {
+  default: true,
+  AdaptiveWorkspaceShell: WorkspaceShellStub,
+  LibraryPageFrame: DefaultSlotStub,
+  BaseView: DefaultSlotStub,
+  ResourceLibraryCollection: ResourceLibraryCollectionSlot,
+  MediaCard: false,
+  FunCard: DefaultSlotStub,
+  'fun-card': DefaultSlotStub,
+}
+
+interface PageRow {
+  id: string
+  name: string
+  resourceType: string
+  resourcePath: string
+  coverPath?: string
+  tags?: string[]
+}
+
+function makeElectronApi(pageData: PageRow[]) {
+  return {
+    sqliteGetSettings: vi.fn(async () => ({ ok: true, settings: {} })),
+    sqliteGetPageData: vi.fn(async (_pageId: string) => ({ ok: true, data: pageData })),
+    sqliteSavePageResources: vi.fn(async (_pageId: string, _resources: unknown[]) => ({ ok: true })),
+    folderList: vi.fn(async () => ({ ok: true, data: [] })),
+    folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
+    folderTreeChildren: vi.fn(async () => ({ ok: true, data: [] })),
+    folderGet: vi.fn(async () => ({ ok: true, data: null })),
+    checkFileExists: vi.fn(async (_filePath: string) => ({ exists: true })),
+    getFileStats: vi.fn(async (_filePath: string) => ({ success: true, size: 1 })),
+    resolveResourcePath: vi.fn(async (_binding: unknown, originalPath: string) => ({
+      success: true,
+      status: 'AVAILABLE',
+      resolvedPath: originalPath,
+      binding: null,
+    })),
+    activityAdd: vi.fn(async () => ({ ok: true, data: { id: 'qa-activity' } })),
+    readJsonFile: vi.fn(async (_filePath: string) => ({ success: false })),
+    writeJsonFile: vi.fn(async (_filePath: string, _data: unknown) => ({ success: true })),
+    onFoldersChanged: vi.fn(() => () => undefined),
+    mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
+    mediaGroupListUngrouped: vi.fn(async () => ({ ok: true, data: [] })),
+    onMediaGroupsChanged: vi.fn(() => () => undefined),
+    listImageFiles: vi.fn(async () => ({ success: true, files: [] })),
+    listImageFilesInArchive: vi.fn(async () => ({ success: true, files: [] })),
+  }
+}
+
+type DropPageType = 'SingleImage' | 'Novel'
+
+interface MountedPage {
+  wrapper: VueWrapper
+  api: ReturnType<typeof makeElectronApi>
+  page: {
+    items: Array<SingleImage | Novel>
+  }
+}
+
+const mountedWrappers: VueWrapper[] = []
+let previousElectronApi: PropertyDescriptor | undefined
+let previousActivePinia: ReturnType<typeof getActivePinia>
+let previousStorage: Array<[string, string]> = []
+let previousHtmlLanguage: { existed: boolean; value: string | null } = { existed: false, value: null }
+
+function captureStorage(): Array<[string, string]> {
+  const snapshot: Array<[string, string]> = []
+  for (let index = 0; index < window.localStorage.length; index += 1) {
+    const key = window.localStorage.key(index)
+    if (key !== null) snapshot.push([key, window.localStorage.getItem(key) ?? ''])
+  }
+  return snapshot
+}
+
+function restoreElectronApi(): void {
+  if (previousElectronApi) Object.defineProperty(window, 'electronAPI', previousElectronApi)
+  else Reflect.deleteProperty(window, 'electronAPI')
+}
+
+async function mountPage(type: DropPageType, pageData: PageRow[]): Promise<MountedPage> {
+  const api = makeElectronApi(pageData)
+  Object.defineProperty(window, 'electronAPI', {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: api,
+  })
+
+  const pageId = type === 'SingleImage' ? 'single-image' : 'novels'
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/single-image', name: 'single-image', component: { template: '<div />' } },
+      { path: '/novels', name: 'novels', component: { template: '<div />' } },
+    ],
+  })
+  await router.push({ name: pageId })
+  await router.isReady()
+
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const i18n = createI18n({
+    legacy: false,
+    locale: 'zh-CN',
+    messages: { 'zh-CN': {} },
+    fallbackWarn: false,
+    missingWarn: false,
+  })
+  const pageConfig = type === 'SingleImage' ? pageConfigs.singleImage : pageConfigs.novels
+  const wrapper = shallowMount(GenericResourceView, {
+    props: { resourceType: type, pageConfig },
+    global: { plugins: [pinia, router, i18n], stubs: TEST_STUBS },
+  })
+  mountedWrappers.push(wrapper)
+
+  await vi.waitFor(() => {
+    expect(api.sqliteGetPageData).toHaveBeenCalledWith(pageId)
+  })
+  await flushPromises()
+  await nextTick()
+
+  api.sqliteSavePageResources.mockClear()
+  return {
+    wrapper,
+    api,
+    page: wrapper.vm as unknown as MountedPage['page'],
+  }
+}
+
+interface SyntheticTransfer {
+  files: FileList
+  types: string[]
+  dropEffect: DataTransfer['dropEffect']
+}
+
+function makeTransfer(files: File[], types: string[] = []): SyntheticTransfer {
+  return {
+    files: files as unknown as FileList,
+    types,
+    dropEffect: 'none',
+  }
+}
+
+function dispatchDragEvent(
+  target: Element,
+  type: 'dragstart' | 'drop',
+  transfer: SyntheticTransfer,
+): DragEvent {
+  const event = new Event(type, { bubbles: true, cancelable: true }) as DragEvent
+  Object.defineProperty(event, 'dataTransfer', { configurable: true, value: transfer })
+  target.dispatchEvent(event)
+  return event
+}
+
+async function dropOnResourceContent(wrapper: VueWrapper, transfer: SyntheticTransfer): Promise<DragEvent> {
+  const target = wrapper.find('.resource-content')
+  if (!target.exists()) throw new Error('The mounted GenericResourceView has no .resource-content drop target')
+  const event = dispatchDragEvent(target.element, 'drop', transfer)
+  await flushPromises()
+  await nextTick()
+  return event
+}
+
+function fileAt(path: string): File {
+  const name = path.split(/[\\/]/).pop() || 'resource.png'
+  const file = new File(['qa fixture'], name, { type: 'image/png' })
+  Object.defineProperty(file, 'path', { configurable: true, value: path })
+  return file
+}
+
+function singleImageRow(path: string): PageRow {
+  return {
+    id: 'qa-existing-image',
+    name: 'existing.png',
+    resourceType: 'single-image',
+    resourcePath: path,
+    tags: [],
+  }
+}
+
+function novelRow(): PageRow {
+  return {
+    id: 'qa-existing-novel',
+    name: 'Existing novel',
+    resourceType: 'novel',
+    resourcePath: 'C:/qa/books/existing.txt',
+    coverPath: 'file:///C:/qa/covers/existing-cover.png',
+    tags: [],
+  }
+}
+
+beforeEach(() => {
+  previousElectronApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+  previousActivePinia = getActivePinia()
+  previousStorage = captureStorage()
+  previousHtmlLanguage = {
+    existed: document.documentElement.hasAttribute('lang'),
+    value: document.documentElement.getAttribute('lang'),
+  }
+})
+
+afterEach(async () => {
+  for (const wrapper of mountedWrappers.splice(0).reverse()) wrapper.unmount()
+  await nextTick()
+  await flushPromises()
+  restoreElectronApi()
+  window.localStorage.clear()
+  for (const [key, value] of previousStorage) window.localStorage.setItem(key, value)
+  if (previousHtmlLanguage.existed) {
+    document.documentElement.setAttribute('lang', previousHtmlLanguage.value ?? '')
+  } else {
+    document.documentElement.removeAttribute('lang')
+  }
+  setActivePinia(previousActivePinia)
+  vi.restoreAllMocks()
+})
+
+describe('GenericResourceView resource drop identity', () => {
+  it('renders the real card image with drag opt-out and ignores a URI-only test drop', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [
+      singleImageRow('C:/qa/library/existing.png'),
+    ])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const cardImage = wrapper.find('.media-card img')
+    expect(cardImage.exists()).toBe(true)
+    expect(cardImage.attributes('draggable')).toBe('false')
+
+    const existingItem = page.items[0]
+    const transfer = makeTransfer([], ['text/uri-list'])
+    const dragStart = dispatchDragEvent(cardImage.element, 'dragstart', transfer)
+    expect(dragStart.defaultPrevented).toBe(true)
+
+    const drop = await dropOnResourceContent(wrapper, transfer)
+    expect(drop.defaultPrevented).toBe(true)
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0]).toBe(existingItem)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(toastSpy).not.toHaveBeenCalled()
+  })
+
+  it('rejects a file payload whose exact path already belongs to a displayed item', async () => {
+    const existingPath = 'C:/qa/library/existing.png'
+    const { wrapper, api, page } = await mountPage('SingleImage', [singleImageRow(existingPath)])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const existingItem = page.items[0]
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(existingPath)]))
+
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0]).toBe(existingItem)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(toastSpy).toHaveBeenCalledWith(
+      'error',
+      '添加失败',
+      expect.stringContaining('1 个文件添加失败'),
+    )
+  })
+
+  it('does not add an existing item when Windows path case and separators differ', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [
+      singleImageRow('C:/qa/library/existing.png'),
+    ])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const existingItem = page.items[0]
+
+    await dropOnResourceContent(
+      wrapper,
+      makeTransfer([fileAt('c:\\qa\\library\\EXISTING.png')]),
+    )
+
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0]).toBe(existingItem)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(toastSpy).toHaveBeenCalledWith(
+      'error',
+      '添加失败',
+      expect.stringContaining('1 个文件添加失败'),
+    )
+  })
+
+  it('adds a repeated path in one external batch only once and reports the rejected copy', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const path = 'C:/qa/external/repeated.png'
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(path), fileAt(path)]))
+
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0].resourcePath.value).toBe(path)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+    expect(api.sqliteSavePageResources.mock.calls[0]?.[0]).toBe('single-image')
+    expect(api.sqliteSavePageResources.mock.calls[0]?.[1].map(
+      row => (row as { resourcePath?: string }).resourcePath,
+    )).toEqual([path])
+    expect(toastSpy).toHaveBeenCalledWith(
+      'success',
+      '添加成功',
+      expect.stringContaining('1 个资源'),
+    )
+  })
+
+  it('still imports same-named external files from different directories as separate resources', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const left = 'C:/qa/external/left/shared.png'
+    const right = 'C:/qa/external/right/shared.png'
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(left), fileAt(right)]))
+
+    expect(page.items).toHaveLength(2)
+    expect(page.items.map(item => item.resourcePath.value).sort()).toEqual([left, right])
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+    expect(api.sqliteSavePageResources.mock.calls[0]?.[1].map(
+      row => (row as { resourcePath?: string }).resourcePath,
+    ).sort()).toEqual([left, right])
+    expect(toastSpy).toHaveBeenCalledWith(
+      'success',
+      '添加成功',
+      expect.stringContaining('2 个资源'),
+    )
+  })
+
+  it('does not manufacture a resource path from File.name when Electron supplies no usable path', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const file = new File(['qa fixture'], 'missing-path.png', { type: 'image/png' })
+
+    await dropOnResourceContent(wrapper, makeTransfer([file]))
+
+    expect(page.items).toHaveLength(0)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(api.getFileStats).not.toHaveBeenCalled()
+    expect(toastSpy).toHaveBeenCalledWith('error', expect.any(String), expect.any(String))
+  })
+
+  it('renders a novel cover separately from resourcePath and rejects its PNG on the novels page', async () => {
+    const { wrapper, api, page } = await mountPage('Novel', [novelRow()])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const cardImage = wrapper.find('.media-card img')
+    expect(cardImage.exists()).toBe(true)
+    expect(cardImage.attributes('src')).toContain('existing-cover.png')
+    const existingItem = page.items[0]
+    if (!(existingItem instanceof Novel)) {
+      throw new Error('The novels page did not hydrate its row as a Novel resource')
+    }
+    expect(existingItem.resourcePath.value).toBe('C:/qa/books/existing.txt')
+    expect(existingItem.coverPath.value).toBe('file:///C:/qa/covers/existing-cover.png')
+
+    await dropOnResourceContent(
+      wrapper,
+      makeTransfer([fileAt('C:/qa/covers/existing-cover.png')]),
+    )
+
+    expect(page.items).toHaveLength(1)
+    expect(page.items[0]).toBe(existingItem)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(toastSpy).toHaveBeenCalledWith(
+      'error',
+      '资源类型不匹配',
+      expect.stringContaining('1 个文件'),
+    )
+  })
+
+  it('keeps POSIX resource paths case-sensitive when checking existing items', async () => {
+    const existingPath = '/qa/library/Case.png'
+    const incomingPath = '/qa/library/case.png'
+    const { wrapper, api, page } = await mountPage('SingleImage', [singleImageRow(existingPath)])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const existingItem = page.items[0]
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(incomingPath)]))
+
+    expect(page.items).toHaveLength(2)
+    expect(page.items[0]).toBe(existingItem)
+    expect(page.items[1]?.resourcePath.value).toBe(incomingPath)
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+    expect(api.sqliteSavePageResources.mock.calls[0]?.[1].map(
+      row => (row as { resourcePath?: string }).resourcePath,
+    )).toEqual([existingPath, incomingPath])
+    expect(toastSpy).toHaveBeenCalledWith(
+      'success',
+      '添加成功',
+      expect.stringContaining('1 个资源'),
+    )
+  })
+
+  it('rejects blank, NUL, relative, and URI file paths before stat, construction, or save', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    const fromJSONSpy = vi.spyOn(SingleImage, 'fromJSON')
+    const invalidPaths = [
+      '',
+      '   ',
+      'bad\0path.png',
+      'relative.png',
+      'http://qa.invalid/remote.png',
+      'data:image.png',
+      'file:///C:/qa/file.png',
+    ]
+
+    await dropOnResourceContent(
+      wrapper,
+      makeTransfer(invalidPaths.map(path => fileAt(path))),
+    )
+
+    expect(page.items).toHaveLength(0)
+    expect(api.getFileStats).not.toHaveBeenCalled()
+    expect(fromJSONSpy).not.toHaveBeenCalled()
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(toastSpy).toHaveBeenCalledWith(
+      'error',
+      '添加失败',
+      expect.stringContaining('7 个文件添加失败'),
+    )
+  })
+
+  it('does not reimport a novel cover after an uncancelled card dragstart with a controlled synthetic Files drop', async () => {
+    const originalResourceTypes = pageConfigs.novels.resourceTypes
+    pageConfigs.novels.resourceTypes = ['Novel', 'SingleImage']
+
+    try {
+      const { wrapper, api, page } = await mountPage('Novel', [novelRow()])
+      const toastSpy = vi.spyOn(notify, 'toast')
+      const cardImage = wrapper.find('.media-card img')
+      expect(cardImage.exists()).toBe(true)
+      expect(cardImage.attributes('src')).toContain('existing-cover.png')
+
+      const existingItem = page.items[0]
+      if (!(existingItem instanceof Novel)) {
+        throw new Error('The novels page did not hydrate its row as a Novel resource')
+      }
+      const coverPath = 'C:/qa/covers/existing-cover.png'
+      expect(existingItem.resourcePath.value).toBe('C:/qa/books/existing.txt')
+      expect(existingItem.coverPath.value).toBe('file:///C:/qa/covers/existing-cover.png')
+
+      // Synthetic File/path input is only a controlled counterexample; it does not model Chromium's native drag payload.
+      const dragStart = dispatchDragEvent(cardImage.element, 'dragstart', makeTransfer([]))
+      if (!dragStart.defaultPrevented && cardImage.attributes('draggable') !== 'false') {
+        await dropOnResourceContent(wrapper, makeTransfer([fileAt(coverPath)], ['Files']))
+      }
+
+      expect(page.items).toHaveLength(1)
+      expect(page.items[0]).toBe(existingItem)
+      expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+      expect(toastSpy).not.toHaveBeenCalled()
+    } finally {
+      pageConfigs.novels.resourceTypes = originalResourceTypes
+    }
+  })
+
+  it('cancels direct DOM dragstart from the cover, title, card root, and exe icon when present', async () => {
+    const { wrapper } = await mountPage('Novel', [novelRow()])
+    const coverImage = wrapper.find('.media-image img')
+    const cardTitle = wrapper.find('.media-title span')
+    const cardRoot = wrapper.find('.media-card')
+
+    expect(coverImage.exists()).toBe(true)
+    expect(coverImage.attributes('draggable')).toBe('false')
+    expect(cardTitle.exists()).toBe(true)
+    expect(cardRoot.exists()).toBe(true)
+
+    for (const target of [coverImage, cardTitle, cardRoot]) {
+      const dragStart = dispatchDragEvent(target.element, 'dragstart', makeTransfer([]))
+      expect(dragStart.defaultPrevented).toBe(true)
+    }
+
+    const exeIcon = wrapper.find('.media-title .exe-icon')
+    if (exeIcon.exists()) {
+      expect(exeIcon.attributes('draggable')).toBe('false')
+      const exeDragStart = dispatchDragEvent(exeIcon.element, 'dragstart', makeTransfer([]))
+      expect(exeDragStart.defaultPrevented).toBe(true)
+    }
+  })
+})

@@ -85,6 +85,7 @@ async function openPage(id: string, overrides?: Record<string, unknown>, folderI
         AdaptiveWorkspaceShell: { template: '<div><slot name="main" /></div>' },
         LibraryPageFrame: { template: '<div><slot /></div>' },
         BaseView: false, GameToolbar: false, Toolbar: false,
+        AppSearchField: false,
         'fun-button': { template: '<button><slot /></button>' },
         'fun-empty-state': true, 'fun-pagination': true, 'fun-context-menu': true,
       },

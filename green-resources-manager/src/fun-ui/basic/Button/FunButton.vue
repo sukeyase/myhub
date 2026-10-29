@@ -51,12 +51,20 @@ const handleClick = (event: MouseEvent) => {
 
 <style scoped lang="scss">
 .fun-button {
-  padding: 10px 20px;
+  box-sizing: border-box;
+  padding: var(--control-padding-block) var(--control-padding-inline);
   border-radius: var(--radius-md);
-  font-size: var(--font-size-base, 1rem);
-  font-weight: 600;
+  font-family: inherit;
+  font-size: var(--control-font-size);
+  font-weight: var(--control-action-font-weight);
+  line-height: var(--control-line-height);
+  min-height: var(--control-min-block-size);
   cursor: pointer;
-  transition: all var(--transition-base, 0.3s ease);
+  transition:
+    background-color var(--transition-base, 0.3s ease),
+    color var(--transition-base, 0.3s ease),
+    border-color var(--transition-base, 0.3s ease),
+    opacity var(--transition-base, 0.3s ease);
   border: 1px solid transparent;
   display: inline-flex;
   align-items: center;
@@ -167,6 +175,12 @@ const handleClick = (event: MouseEvent) => {
   &:focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fun-button {
+    transition: none;
   }
 }
 </style>

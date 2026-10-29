@@ -10,12 +10,14 @@
     <div class="tag-panel-body">
       <!-- 搜索框（可选） -->
       <div v-if="showSearch" class="tag-search">
-        <input
-          type="text"
+        <AppSearchField
           v-model="searchQuery"
+          type="text"
+          input-class="tag-search-input"
           :placeholder="searchPlaceholder || '搜索标签...'"
-          class="tag-search-input"
           :aria-label="searchPlaceholder || '搜索标签'"
+          clear-label="清除搜索"
+          :show-clear="false"
         />
       </div>
 
@@ -87,10 +89,11 @@
 <script lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from './common/AppIcon.vue'
+import AppSearchField from './common/AppSearchField.vue'
 
 export default {
   name: 'TagSelectionPanel',
-  components: { AppIcon },
+  components: { AppIcon, AppSearchField },
   props: {
     visible: {
       type: Boolean,
@@ -242,8 +245,9 @@ export default {
 .tag-panel-header h4 {
   color: var(--text-primary);
   margin: 0;
-  font-size: 1.1rem;
-  font-weight: 600;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
   transition: color 0.3s ease;
 }
 
@@ -255,35 +259,16 @@ export default {
   margin-bottom: 16px;
 }
 
-.tag-search-input {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 0.875rem;
-  transition: all 0.3s ease;
-}
-
-.tag-search-input:focus {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-  border-color: var(--color-primary);
-}
-
 .tag-list-section {
   margin-bottom: 16px;
 }
 
 .tag-list-title {
-  font-size: 0.875rem;
+  font-size: var(--font-size-base);
   color: var(--text-secondary);
   margin-bottom: 12px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-base);
 }
 
 .tag-list {
@@ -302,10 +287,11 @@ export default {
 .tag-count-badge {
   background: var(--bg-tertiary);
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   padding: 2px 8px;
   border-radius: 12px;
-  font-weight: 500;
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
 }
 
 .tag-item-btn {
@@ -320,7 +306,10 @@ export default {
   border-radius: 6px;
   background: var(--bg-tertiary);
   color: var(--text-primary);
-  font-size: 0.875rem;
+  font-family: inherit;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -328,6 +317,9 @@ export default {
 .tag-name {
   flex: 1;
   min-width: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   overflow-wrap: anywhere;
 }
 
@@ -349,10 +341,11 @@ export default {
 .tag-count {
   background: rgba(0, 0, 0, 0.1);
   color: var(--text-secondary);
-  font-size: 0.75rem;
+  font-size: var(--font-size-sm);
   padding: 2px 6px;
   border-radius: 10px;
-  font-weight: 500;
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
 }
 
 .tag-item-selected .tag-count {
@@ -361,8 +354,9 @@ export default {
 }
 
 .tag-check {
-  font-size: 0.75rem;
-  font-weight: bold;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   margin-left: 4px;
 }
 
@@ -374,14 +368,18 @@ export default {
 
 .tag-empty-state p {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
 }
 
 .tag-empty-inline {
   padding: 12px 0;
 }
 .tag-empty-inline p {
-  font-size: 0.8rem;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   color: var(--text-secondary);
 }
 
@@ -395,7 +393,7 @@ export default {
 }
 .tag-item-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  .tag-selection-panel, .tag-search-input, .tag-item-btn, .tag-panel-header h4 { animation: none; transition: none; }
+  .tag-selection-panel, .tag-item-btn, .tag-panel-header h4 { animation: none; transition: none; }
 }
 </style>
 

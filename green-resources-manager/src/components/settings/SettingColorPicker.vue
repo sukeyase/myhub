@@ -49,7 +49,9 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 15px 0;
+  min-width: 0;
+  padding-block: var(--spacing-lg);
+  padding-inline: 0;
   border-bottom: 1px solid var(--bg-tertiary);
   transition: border-color 0.3s ease;
 }
@@ -60,44 +62,66 @@ export default {
 
 .setting-label {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--spacing-xs);
 }
 
 .setting-title {
-  font-weight: 600;
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
   transition: color 0.3s ease;
 }
 
 .setting-desc {
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   transition: color 0.3s ease;
 }
 
 .setting-control {
   display: flex;
   align-items: center;
-  gap: 10px;
+  min-width: 0;
+  gap: var(--spacing-sm);
 }
 
 .color-input {
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
+  box-sizing: border-box;
+  inline-size: var(--control-min-block-size);
+  block-size: var(--control-min-block-size);
+  border: 1px solid var(--border-color-input);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  background: var(--bg-secondary);
-  transition: all 0.3s ease;
+  background: var(--bg-input);
+  transition:
+    color var(--duration-fast, 120ms) ease,
+    background-color var(--duration-fast, 120ms) ease,
+    border-color var(--duration-fast, 120ms) ease;
 }
 
 .color-input:focus {
-  outline: none;
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 3px rgba(102, 192, 244, 0.1);
+  border-color: var(--color-primary);
+}
+
+.color-input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-color: var(--color-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setting-item,
+  .setting-title,
+  .setting-desc,
+  .color-input {
+    transition: none;
+  }
 }
 </style>
 

@@ -26,6 +26,7 @@ import type { RouteLocationRaw } from 'vue-router'
 
 import { useHomeSearchNavigation, HOME_SEARCH_KEYWORD_MAX_CODE_UNITS } from '../composables/useHomeSearchNavigation'
 import { buildSearchLocation } from '../utils/searchQueryRoute'
+import AppSearchField from '../components/common/AppSearchField.vue'
 import HomeSearchBar from '../components/home/HomeSearchBar.vue'
 import HomeView from '../pages/HomeView.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
@@ -345,6 +346,117 @@ describe('HomeView 集成与 HomeSearchBar', () => {
     expect(router.currentRoute.value.name).toBe('home')
     expect(document.activeElement).toBe(input.element)
     w.unmount()
+  })
+
+  it('HomeSearchBar uses the shared field with native maxLength and keeps its submit and hint', () => {
+    const hint = 'Type a name to search'
+    const w = mount(HomeSearchBar, {
+      props: { maxLength: HOME_SEARCH_KEYWORD_MAX_CODE_UNITS, hint },
+      global: { plugins: [i18n] },
+    })
+    try {
+      const field = w.getComponent(AppSearchField)
+      const input = w.get<HTMLInputElement>('.home-search-bar__input')
+
+      expect(field.props('type')).toBe('text')
+      expect(field.props('inputClass')).toBe('home-search-bar__input')
+      expect(field.props('maxLength')).toBe(HOME_SEARCH_KEYWORD_MAX_CODE_UNITS)
+      expect(field.props('showClear')).toBe(false)
+      expect(input.element.maxLength).toBe(HOME_SEARCH_KEYWORD_MAX_CODE_UNITS)
+      expect(input.attributes('placeholder')).toBe(i18n.global.t('home.searchPlaceholder'))
+      expect(input.attributes('aria-label')).toBe(i18n.global.t('home.searchInputLabel'))
+      expect(field.find('.app-search-field__clear').exists()).toBe(false)
+      expect(w.find('.home-search-bar__icon').exists()).toBe(false)
+      expect(w.find('.home-search-bar__submit').exists()).toBe(true)
+      expect(w.find('.home-search-bar__hint').text()).toBe(hint)
+
+      const source = readFileSync(resolve(process.cwd(), 'src/components/home/HomeSearchBar.vue'), 'utf-8')
+      expect(source).toContain(':model-value="keyword"')
+      expect(source).toContain('@input="onInput"')
+      expect(source).toContain('@keydown.enter="submit"')
+      expect(source).not.toContain('@update:modelValue')
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('raw shared input updates the same keyword submitted by Enter', async () => {
+    const w = mount(HomeSearchBar, {
+      props: { maxLength: HOME_SEARCH_KEYWORD_MAX_CODE_UNITS },
+      global: { plugins: [i18n] },
+      attachTo: document.body,
+    })
+    try {
+      const field = w.getComponent(AppSearchField)
+      const input = w.get<HTMLInputElement>('.home-search-bar__input')
+
+      await input.setValue('塞尔达')
+      expect(field.emitted('input')).toHaveLength(1)
+      expect(w.emitted('submit')).toBeUndefined()
+
+      w.vm.focusInput()
+      expect(document.activeElement).toBe(input.element)
+
+      await input.trigger('keydown.enter')
+      expect(w.emitted('submit')).toEqual([['塞尔达']])
+    } finally {
+      try {
+        w.unmount()
+      } finally {
+        w.element.remove()
+      }
+    }
+  })
+
+  it('IME composition input alone does not navigate from the home page', async () => {
+    const { w, router } = await mountHome()
+    try {
+      const input = w.get<HTMLInputElement>('.home-search-bar__input')
+
+      input.element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+      input.element.value = '日本語'
+      input.element.dispatchEvent(new InputEvent('input', {
+        bubbles: true,
+        data: '日本語',
+        inputType: 'insertCompositionText',
+        isComposing: true,
+      }))
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('home')
+
+      input.element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '日本語' }))
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('home')
+    } finally {
+      try {
+        w.unmount()
+      } finally {
+        w.element.remove()
+      }
+    }
+  })
+
+  it('programmatic overlength input still uses the UTF-16 route boundary', async () => {
+    const { w, router } = await mountHome()
+    try {
+      const input = w.get<HTMLInputElement>('.home-search-bar__input')
+      const keyword = 'a'.repeat(HOME_SEARCH_KEYWORD_MAX_CODE_UNITS - 1) + '\u{20000}'
+
+      expect(keyword.length).toBe(HOME_SEARCH_KEYWORD_MAX_CODE_UNITS + 1)
+      await input.setValue(keyword)
+      expect(input.element.value).toBe(keyword)
+      await input.trigger('keydown.enter')
+      await flushPromises()
+
+      expect(router.currentRoute.value.name).toBe('search')
+      expect(router.currentRoute.value.query).toEqual({ keyword: 'a'.repeat(HOME_SEARCH_KEYWORD_MAX_CODE_UNITS - 1) })
+    } finally {
+      try {
+        w.unmount()
+      } finally {
+        w.element.remove()
+      }
+    }
   })
 
   it('搜索入口使用 AppIcon，不出现 Emoji 正式图标', async () => {

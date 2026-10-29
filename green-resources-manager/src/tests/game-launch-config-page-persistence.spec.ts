@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { toRaw } from 'vue'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
@@ -29,7 +30,7 @@ type ProductionRuntime = {
   scopedSaver: ReturnType<typeof createScopedResourceSaver>
   saveData(): Promise<unknown>
   saveGameLaunchConfig(game: Game, input: unknown): Promise<SaveOutcome>
-  onDelete(id: string): Promise<void>
+  onDelete(id: string): Promise<void | false>
   controls: RuntimeControls
 }
 
@@ -141,6 +142,7 @@ const productionVariableNames = new Set([
   'saveData',
   'pendingGameLaunchConfigSaves',
   'saveGameLaunchConfig',
+  'menuRemoveTargets',
 ])
 
 function collectProductionSnippets(node: ts.Node): void {
@@ -155,6 +157,9 @@ function collectProductionSnippets(node: ts.Node): void {
   if (ts.isPropertyAssignment(node) && node.name.getText(productionSource) === 'onDelete') {
     productionSnippets.set('onDelete', node.initializer.getText(productionSource))
   }
+  if (ts.isFunctionDeclaration(node) && node.name?.text === 'sameResourceObjectReference') {
+    productionSnippets.set('sameResourceObjectReference', node.getText(productionSource))
+  }
   ts.forEachChild(node, collectProductionSnippets)
 }
 collectProductionSnippets(productionSource)
@@ -165,7 +170,7 @@ function productionSnippet(name: string): string {
   return snippet
 }
 
-if (productionSnippets.size !== 11) throw new Error('GenericResourceView persistence seam is incomplete')
+if (productionSnippets.size !== 13) throw new Error('GenericResourceView persistence seam is incomplete')
 
 function isRuntimeControls(value: unknown): value is RuntimeControls {
   if (!isRecord(value)) return false
@@ -231,6 +236,8 @@ function createFixture(folderWindow = false) {
     'const saveData=' + productionSnippet('saveData'),
     'const pendingGameLaunchConfigSaves=' + productionSnippet('pendingGameLaunchConfigSaves'),
     'const saveGameLaunchConfig=' + productionSnippet('saveGameLaunchConfig'),
+    'const menuRemoveTargets=' + productionSnippet('menuRemoveTargets'),
+    productionSnippet('sameResourceObjectReference'),
     'const onDelete=' + productionSnippet('onDelete'),
     'const controls={changeScope(key,pageId){batchSaveScopeVersion+=1;batchSaveScopeKey.value=key;pageConfig.value={id:pageId}},replaceItems(next){items.value=next},dispose(){batchSaveDisposed=true}}',
     '({scopedSaver,saveData,saveGameLaunchConfig,onDelete,controls})',
@@ -241,6 +248,7 @@ function createFixture(folderWindow = false) {
   const runtimeValue: unknown = runInNewContext(compiled, {
     createScopedResourceSaver,
     createPendingWriteExitOwner,
+    toRaw,
     BaseResources,
     Game,
     validateGameLaunchConfig,
@@ -409,6 +417,14 @@ describe('GenericResourceView game launch configuration persistence', () => {
         toolId: 'owned-tool-id',
         extraArgs: ['--profile', 'two words', ' C:\\Owned Games\\file '],
         workingDirectory: { mode: 'custom', path: 'C:\\Owned Games\\Tool Working' },
+      },
+      {
+        version: 2,
+        mode: 'tool',
+        toolId: 'owned-krkr-adapter',
+        entry: { kind: 'xp3', relativePath: '..\\data\\owned.xp3' },
+        extraArgs: ['--script-arg', '中文 value'],
+        workingDirectory: { mode: 'resource' },
       },
     ]
 

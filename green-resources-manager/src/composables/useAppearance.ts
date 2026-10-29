@@ -22,7 +22,8 @@ import { computed, ref } from 'vue'
 import {
   type CategoryCardStyle,
   resolveCategoryCardStyle,
-  resolveCharacterMotionEligible,
+  resolveCharacterScenePack,
+  type CharacterSceneContext,
   DEFAULT_APPEARANCE,
   resolveSurfaceMaterial,
   migrateAppearance,
@@ -40,9 +41,22 @@ import { resolveRuntimeCharacterPanel, resolveRuntimeThemeBackground } from '../
 const categoryCardStyle = ref<CategoryCardStyle>('minimal')
 const categoryCardStyleView = computed(() => categoryCardStyle.value)
 export function useCategoryCardStyle() { return categoryCardStyleView }
-const characterMotionEligible = ref(false)
-const characterMotionEligibleView = computed(() => characterMotionEligible.value)
+const characterSceneContext = ref<Readonly<CharacterSceneContext>>(Object.freeze({ pack: null, mode: 'light', available: false, enabled: false }))
+const characterSceneContextView = computed(() => characterSceneContext.value)
+export function useCharacterSceneContext() { return characterSceneContextView }
+const characterMotionEligibleView = computed(() => characterSceneContext.value.available && characterSceneContext.value.enabled)
 export function useCharacterMotionEligible() { return characterMotionEligibleView }
+
+function projectCharacterSceneMetadata(appearance: AppearanceSettings | null, mode: 'light' | 'dark'): void {
+  const next: CharacterSceneContext = {
+    pack: appearance ? resolveCharacterScenePack(appearance.themeId) : null,
+    mode, available: false, enabled: false,
+  }
+  const previous = characterSceneContext.value
+  if (previous.pack !== next.pack || previous.mode !== next.mode || previous.available !== next.available || previous.enabled !== next.enabled) {
+    characterSceneContext.value = Object.freeze(next)
+  }
+}
 
 export type ResolvedTheme = 'light' | 'dark'
 
@@ -183,7 +197,7 @@ class AppearanceManager {
     root.setAttribute('data-theme', isPackTheme ? packId : themeId)
     root.setAttribute('data-color-scheme', resolvedTheme)
     root.setAttribute('data-surface-material', resolveSurfaceMaterial(appearance))
-    characterMotionEligible.value = resolveCharacterMotionEligible(appearance)
+    projectCharacterSceneMetadata(this.disposed ? null : appearance, resolvedTheme)
     categoryCardStyle.value = resolveCategoryCardStyle(appearance)
     root.setAttribute('data-category-card-style', categoryCardStyle.value)
     try {
@@ -263,7 +277,7 @@ class AppearanceManager {
   applyBackground(source: 'user' | 'theme' | 'none', path: string): void {
     this.committedReadGeneration++
     this.root?.setAttribute('data-background-source', source)
-    if (source !== 'theme') characterMotionEligible.value = false
+    projectCharacterSceneMetadata(this.disposed ? null : this.appearance, this.resolvedTheme)
     let compatPath = ''
     if (source === 'user' && path) compatPath = path
     try {
@@ -401,6 +415,8 @@ class AppearanceManager {
       // Round 5B-Fix 2：auto/A/B/D 的 data-theme 恒为主题包 id（auto→a），
       // 明暗只更新独立的 data-color-scheme 与 color-scheme。
       this.resolvedTheme = e.matches ? 'dark' : 'light'
+      // Keep theme pack/mode metadata synchronized; scene availability remains disabled.
+      projectCharacterSceneMetadata(this.disposed ? null : current, this.resolvedTheme)
       const isPack = current.themeId === 'auto' || ['a', 'b', 'd'].includes(current.themeId)
       const packId = current.themeId === 'auto' ? 'a' : current.themeId
       if (root) {
@@ -462,6 +478,7 @@ class AppearanceManager {
   /** 释放所有监听（防泄漏；beforeUnmount/dispose 时调用） */
   dispose(): void {
     this.disposed = true
+    projectCharacterSceneMetadata(null, this.resolvedTheme)
     this.committedReadGeneration++
     this.stopCommittedListener?.()
     this.stopCommittedListener = null
@@ -479,7 +496,7 @@ class AppearanceManager {
     this.removeSystemThemeListener()
     this.appearance = null
     categoryCardStyle.value = 'minimal'
-    characterMotionEligible.value = false
+    projectCharacterSceneMetadata(null, 'light')
     this.knownThemeIds = []
   }
 }

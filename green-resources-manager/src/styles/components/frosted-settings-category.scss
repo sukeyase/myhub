@@ -1,10 +1,10 @@
-/* Bundled character scenes belong to the frosted preset.
+/* Bundled character scenes are independent of the surface material.
    Cards keep their own ordinary/frosted treatment; user/None backgrounds and
    settings windows do not participate in this canvas rule. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center,
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell,
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > :is(.adaptive-workspace-shell__header, .adaptive-workspace-shell__main),
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__header::before,
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center,
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell,
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > :is(.adaptive-workspace-shell__header, .adaptive-workspace-shell__main),
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__header::before,
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay) {
   background: transparent;
   backdrop-filter: none;
@@ -108,16 +108,17 @@
 :root[data-surface-material="frosted"] .settings-view .settings-main :is(.setting-item, .grm-desktop-general-settings__row) {
   background: transparent;
   border-color: transparent;
-  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
   border-radius: 0;
-  box-shadow: none;
+  box-shadow: inset 0 -1px 0 0 var(--surface-border-color, var(--border-color));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
 /* Danger remains explicit after removing the decorative per-row frames. */
 :root[data-surface-material="frosted"] .settings-view .settings-main .grm-desktop-general-settings__row--danger {
-  border-inline-start: 3px solid var(--status-error);
+  box-shadow:
+    inset 3px 0 0 0 var(--status-error),
+    inset 0 -1px 0 0 var(--surface-border-color, var(--border-color));
 }
 
 /* Editing wells stay opaque. Do not paint switches, ranges or action buttons. */
@@ -172,29 +173,6 @@
 :root[data-surface-material="frosted"] .category-center .category-center-workspace__context > .resource-context-panel__header {
   background: transparent;
   border-block-end-color: var(--surface-border-color, var(--border-color));
-}
-
-/* Built-in characters occupy the end of the scene. A docked inspector already
-   reserves that space; never subtract a second scenic lane from its main. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.category-center-workspace__shell:not(:has(> .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay))) > .adaptive-workspace-shell__main > .category-section {
-  max-inline-size: max(33rem, calc(100% - 220px));
-}
-
-/* Empty guidance is a compact top note, leaving the portrait below clear. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.category-center-workspace__shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay) .category-center-workspace__guide {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: var(--spacing-sm);
-  padding-block: var(--spacing-xs);
-}
-
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.category-center-workspace__shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay) .category-center-workspace__guide > svg {
-  flex: 0 0 24px;
-  inline-size: 24px;
-  block-size: 24px;
 }
 
 /* Actual opened details need the same reading plane in every theme. Empty

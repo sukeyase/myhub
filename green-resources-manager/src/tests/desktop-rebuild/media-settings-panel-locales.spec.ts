@@ -19,14 +19,21 @@ vi.mock('../../utils/AlertService', () => ({ default: { error: vi.fn() } }))
 const messages = { en: { settings: en }, ja: { settings: ja }, 'zh-CN': { settings: zhCN }, 'zh-TW': { settings: zhTW } }
 const locales = ['en', 'ja', 'zh-CN', 'zh-TW'] as const
 const wrappers: VueWrapper[] = []
-function settingsFixture() {
-  return reactive({
+function settingsFixture(readerColorMode?: 'legacy' | 'theme' | 'custom') {
+  const settings = reactive({
     image: { jpegQuality: 80, thumbnailSize: 200, cacheSize: 50, enableThumbnails: true,
       preloadCount: 3, hardwareAcceleration: true, renderQuality: 'medium', detailPageSize: 20 },
     novelDefaultOpenMode: 'external', novelFontSize: 18, novelLineHeight: 1.7,
     novelFontFamily: 'KaiTi, serif', novelBackgroundColor: '#abcdef', novelTextColor: '#123456',
     novelWordsPerPage: 1200, novelShowProgress: false
   })
+  if (readerColorMode === 'legacy') {
+    settings.novelBackgroundColor = '#ffffff'
+    settings.novelTextColor = '#333333'
+  } else if (readerColorMode === 'theme' || readerColorMode === 'custom') {
+    ;(settings as any).novelReaderColorMode = readerColorMode
+  }
+  return settings
 }
 beforeEach(() => {
   vi.clearAllMocks()
@@ -49,9 +56,9 @@ const panels = [
 ] as const
 
 describe.each(panels)('real $namespace panel localization', ({ namespace, component, command, unit }) => {
-  function fixture(locale: typeof locales[number]) {
+  function fixture(locale: typeof locales[number], readerColorMode?: 'legacy' | 'theme' | 'custom') {
     const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, messages })
-    const settings = settingsFixture()
+    const settings = settingsFixture(readerColorMode)
     const saveSettings = vi.fn().mockResolvedValue(true)
     const wrapper = mount(component, { attachTo: document.body, props: { settings, saveSettings,
       'onUpdate:settings': ({ key, value }: { key: string; value: any }) => {
@@ -64,7 +71,7 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
   }
 
   it.each(locales)('renders every body string, option and unit in %s', locale => {
-    const { wrapper, i18n } = fixture(locale)
+    const { wrapper, i18n } = fixture(locale, namespace === 'novels' ? 'legacy' : undefined)
     const copy = (messages[locale].settings as any)[namespace] as Record<string, string>
     const feedbackKeys = ['successTitle', 'successDescription', 'saveFailedTitle', 'saveFailed', 'errorTitle', 'testFailed']
     for (const key of Object.keys(copy).filter(key => !feedbackKeys.includes(key))) {
@@ -78,7 +85,24 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
       expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true)
     }
     expect(wrapper.text()).toContain(i18n.global.t(`settings.${namespace}.${unit}`))
+    if (namespace === 'novels') {
+      expect(wrapper.find('.novel-settings__legacy-notice').text())
+        .toBe(i18n.global.t('settings.novels.legacyColorNotice'))
+    }
   })
+
+  if (namespace === 'novels') {
+    it.each(locales.flatMap(locale => (['theme', 'custom'] as const).map(mode => ({ locale, mode }))))(
+      'localizes explicit $mode appearance in $locale without showing the legacy notice',
+      ({ locale, mode }) => {
+        const { wrapper, i18n } = fixture(locale, mode)
+        expect(wrapper.find('.novel-settings__legacy-notice').exists()).toBe(false)
+        expect(wrapper.text()).toContain(i18n.global.t('settings.novels.colorMode'))
+        expect(wrapper.text()).toContain(i18n.global.t(`settings.novels.colorMode${mode === 'theme' ? 'Theme' : 'Custom'}`))
+        expect(wrapper.findAll('.color-input')).toHaveLength(mode === 'custom' ? 2 : 0)
+      }
+    )
+  }
 
   it('switches live without remounting, losing dirty values or focus, or writing settings', async () => {
     const f = fixture('en')

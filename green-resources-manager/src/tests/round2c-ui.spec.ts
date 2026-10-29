@@ -170,17 +170,32 @@ describe('Round 2C — UserView 子页导航图标经 AppIcon 渲染', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const push = vi.fn()
+    const registeredAfterEach = new Set<unknown>()
+    const afterEach = vi.fn((guard: unknown) => {
+      registeredAfterEach.add(guard)
+      return () => {
+        registeredAfterEach.delete(guard)
+      }
+    })
+    const route = {
+      path: '/users/profile',
+      name: 'users-profile',
+      fullPath: '/users/profile',
+      matched: [{ name: 'users' }, { name: 'users-profile' }],
+    }
     const w = mount(UserView, {
       global: {
         plugins: [pinia],
-        mocks: { $route: { path: '/users/profile' }, $router: { replace: push } },
+        mocks: { $route: route, $router: { replace: push, afterEach } },
         stubs: { 'router-link': { template: '<a class="stub-link"><slot /></a>' }, 'router-view': true },
       },
     })
     const keys = w.findAll('.user-view__nav-icon svg.app-icon').map((s) => s.attributes('data-icon-key'))
     expect(keys).toEqual(['user', 'trophy', 'chart'])
     noEmoji(w.html(), 'UserView')
+    expect(registeredAfterEach.size).toBe(1)
     w.unmount()
+    expect(registeredAfterEach.size).toBe(0)
   })
 })
 

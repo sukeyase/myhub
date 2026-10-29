@@ -53,6 +53,7 @@ import { useI18n } from 'vue-i18n'
 import BatchImportConflictBadge from './BatchImportConflictBadge.vue'
 import type { ResourceClassDescriptor } from '../../services/BatchImportService'
 import type { ImportCandidate } from '../../types/batch-import'
+import { batchImportCandidateTypeLabel } from '../../utils/batchImportDisplay'
 
 const props = defineProps<{
   descriptor?: ResourceClassDescriptor
@@ -92,10 +93,7 @@ function handleTagBackspace() {
 }
 
 function typeLabel(candidate: ImportCandidate): string {
-  if (candidate.suggestedResourceType) return candidate.suggestedResourceType
-  const raw = candidate.extension || ''
-  const ext = raw.startsWith('.') ? raw.slice(1) : raw
-  return ext || (candidate.kind === 'folder' ? 'folder' : 'file')
+  return batchImportCandidateTypeLabel(candidate, t)
 }
 
 function safeDisplayPath(candidate: ImportCandidate): string {

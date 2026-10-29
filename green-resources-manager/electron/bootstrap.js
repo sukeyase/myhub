@@ -3,10 +3,11 @@
 const { parseDatabaseRestoreLaunchRequest } = require('./services/database-restore-launch-request')
 const launchRequest = parseDatabaseRestoreLaunchRequest(process.argv)
 const ownedStartup = require('./services/database-restore-startup')
+const platform = launchRequest.ok === true ? process.platform : null
 
 if (launchRequest.ok !== true) {
   require('electron').app.exit(64)
-} else if (ownedStartup.isOwnedProfileSelected()) {
+} else if (platform === 'linux' && ownedStartup.isOwnedProfileSelected()) {
   const { app } = require('electron')
   // Chromium flags must still be installed synchronously, before awaiting I/O.
   require('./services/electron-early-startup').configureEarlyStartup(app)
@@ -16,6 +17,23 @@ if (launchRequest.ok !== true) {
     console.error('[GRM-OWNED-STARTUP]' + JSON.stringify({ event: 'blocked', code: error.message }))
     app.exit(error.message === 'PROFILE_BUSY' ? 75 : 78)
   })
+} else if (platform === 'win32') {
+  const { app } = require('electron')
+  // Keep Chromium configuration synchronous, before profile inspection or restore I/O.
+  require('./services/electron-early-startup').configureEarlyStartup(app)
+  const windowsRestoreEntry = require('./services/database-restore-windows-entry')
+  const failWindowsStartup = (error) => {
+    const busy = error && error.message === 'PROFILE_BUSY'
+    console.error('[GRM-WINDOWS-STARTUP]' + JSON.stringify({ event: 'blocked', code: busy ? 'PROFILE_BUSY' : 'STARTUP_BLOCKED' }))
+    app.exit(busy ? 75 : 78)
+  }
+  try {
+    windowsRestoreEntry.startWindowsProfile(app, launchRequest, {
+      loadMain: () => require('./main'),
+    }).catch(failWindowsStartup)
+  } catch (error) {
+    failWindowsStartup(error)
+  }
 } else if (launchRequest.mode === 'normal') {
   require('./main')
 } else {

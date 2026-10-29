@@ -39,8 +39,8 @@ function handleChange(event: Event) {
 .fun-switch {
   position: relative;
   display: inline-block;
-  width: 50px;
-  height: 24px;
+  width: 3.125rem;
+  min-height: var(--control-min-block-size, 2.75rem);
 }
 
 .fun-switch input {
@@ -52,25 +52,33 @@ function handleChange(event: Event) {
 .fun-switch__slider {
   position: absolute;
   cursor: pointer;
-  top: 0;
+  top: 50%;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: auto;
+  height: 1.5rem;
+  transform: translateY(-50%);
   background-color: var(--bg-tertiary);
-  transition: var(--transition-base);
-  border-radius: 24px;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+  border-radius: 1.5rem;
   
   &:before {
     position: absolute;
     content: "";
-    height: 18px;
-    width: 18px;
-    left: 3px;
-    bottom: 3px;
+    height: 1.125rem;
+    width: 1.125rem;
+    left: 0.1875rem;
+    top: 50%;
+    transform: translateY(-50%);
     background-color: white;
-    transition: var(--transition-base);
+    transition: transform 0.2s ease, background-color 0.2s ease;
     border-radius: 50%;
   }
+}
+
+input:focus-visible + .fun-switch__slider {
+  outline: 0.125rem solid var(--color-primary);
+  outline-offset: 0.125rem;
 }
 
 input:checked + .fun-switch__slider {
@@ -79,11 +87,18 @@ input:checked + .fun-switch__slider {
 
 input:checked + .fun-switch__slider:before {
   background-color: var(--action-accent-fg, white);
-  transform: translateX(26px);
+  transform: translate(1.625rem, -50%);
 }
 
 input:disabled + .fun-switch__slider {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fun-switch__slider,
+  .fun-switch__slider:before {
+    transition: none;
+  }
 }
 </style>

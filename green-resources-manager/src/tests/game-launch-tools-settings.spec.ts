@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { type Plugin } from 'vue'
 import i18n, { getCurrentLanguage, setLanguage } from '../locales'
@@ -8,9 +8,14 @@ import confirmService from '../utils/ConfirmService'
 import notify from '../utils/NotificationService'
 import saveManager from '../utils/SaveManager'
 import SettingsView from '../pages/SettingsView.vue'
+import GameLaunchToolsSettings from '../components/settings/GameLaunchToolsSettings.vue'
 import { DEFAULT_APPEARANCE, buildResetAppearanceSettings, syncLegacyProjection } from '../models/appearance'
-import { type GameLaunchToolsV1 } from '../types/gameLaunchTools'
-import { validateGameLaunchTools } from '../utils/gameLaunchTools'
+import { type GameLaunchToolsV1, type GameLaunchToolsV2 } from '../types/gameLaunchTools'
+import {
+  createGameLaunchToolsV2Candidate,
+  isGameLaunchToolAdapterCompatible,
+  validateGameLaunchTools,
+} from '../utils/gameLaunchTools'
 
 type SettingsGame = {
   listPageSize: number | string
@@ -22,6 +27,8 @@ type SettingsState = {
   game: SettingsGame
   [key: string]: unknown
 }
+
+type LaunchToolsSaveResult = boolean | { ok: boolean; reason?: string; code?: string }
 
 type SettingsViewHarness = {
   settings: SettingsState
@@ -167,6 +174,30 @@ async function mountSettings(): Promise<VueWrapper> {
   return wrapper
 }
 
+function mountLaunchTools(registry: unknown, onSave: (value: unknown) => Promise<LaunchToolsSaveResult>): VueWrapper {
+  const wrapper = mount(GameLaunchToolsSettings, {
+    props: { registry, onSave },
+    attachTo: document.body,
+  })
+  ownedWrappers.add(wrapper)
+  return wrapper
+}
+
+async function setToolsField(selector: string, value: string, eventName = 'input'): Promise<void> {
+  const element = document.body.querySelector<HTMLInputElement | HTMLSelectElement>(selector)
+  if (!element) throw new Error('Expected launch-tools field: ' + selector)
+  element.value = value
+  element.dispatchEvent(new Event(eventName, { bubbles: true }))
+  await flushPromises()
+}
+
+async function clickToolsAction(selector: string): Promise<void> {
+  const element = document.body.querySelector<HTMLButtonElement>(selector)
+  if (!element) throw new Error('Expected launch-tools button: ' + selector)
+  element.click()
+  await flushPromises()
+}
+
 function viewModel(wrapper: VueWrapper): SettingsViewHarness {
   return wrapper.vm as unknown as SettingsViewHarness
 }
@@ -272,11 +303,88 @@ describe('validateGameLaunchTools', () => {
       ok: true,
       value: { version: 1, profiles: [] },
     })
+    expect(validateGameLaunchTools({ version: 2, profiles: [] })).toEqual({
+      ok: true,
+      value: { version: 2, profiles: [] },
+    })
+  })
+
+  it('reads explicit V2 adapter ids without inferring an adapter for V1 profiles', () => {
+    const v1 = registryWith()
+    const v2: GameLaunchToolsV2 = {
+      version: 2,
+      profiles: [
+        { id: 'krkr', label: 'KRKR', kind: 'krkr', executablePath: 'C:\\tools\\krkr.exe', adapterId: 'krkrz-1.4.0r2' },
+        { id: 'ons', label: 'ONS', kind: 'ons', executablePath: 'C:\\tools\\ons.exe', adapterId: null },
+      ],
+    }
+
+    expect(validateGameLaunchTools(v1)).toEqual({ ok: true, value: v1 })
+    expect(validateGameLaunchTools(v2)).toEqual({ ok: true, value: v2 })
+    expect(v1.profiles[0]).not.toHaveProperty('adapterId')
+    expect(isGameLaunchToolAdapterCompatible('krkr', 'krkrz-1.4.0r2')).toBe(true)
+    expect(isGameLaunchToolAdapterCompatible('ons', 'krkrz-1.4.0r2')).toBe(false)
+    expect(isGameLaunchToolAdapterCompatible('custom', null)).toBe(true)
+  })
+
+  it('rejects a V2 adapter that is incompatible with its profile kind while allowing null', () => {
+    expect(validateGameLaunchTools({
+      version: 2,
+      profiles: [{ id: 'ons', label: 'ONS', kind: 'ons', executablePath: 'C:\\tools\\ons.exe', adapterId: 'krkrz-1.4.0r2' }],
+    })).toEqual({ ok: false, code: 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH' })
+    expect(validateGameLaunchTools({
+      version: 2,
+      profiles: [{ id: 'ons', label: 'ONS', kind: 'ons', executablePath: 'C:\\tools\\ons.exe', adapterId: null }],
+    })).toEqual({
+      ok: true,
+      value: { version: 2, profiles: [{ id: 'ons', label: 'ONS', kind: 'ons', executablePath: 'C:\\tools\\ons.exe', adapterId: null }] },
+    })
+  })
+
+  it('builds a V2 registry only after an explicit adapter choice and keeps other ids and paths', () => {
+    const v1 = registryWith()
+    const candidate = createGameLaunchToolsV2Candidate(
+      v1.profiles,
+      'krkr-primary',
+      'krkrz-1.4.0r2',
+    )
+
+    expect(candidate).toEqual({
+      version: 2,
+      profiles: [
+        {
+          id: 'krkr-primary',
+          label: 'KRKR 主工具',
+          kind: 'krkr',
+          executablePath: ' C:\\本地工具\\KRKR.exe ',
+          adapterId: 'krkrz-1.4.0r2',
+        },
+        {
+          id: 'ons-primary',
+          label: 'ONScripter',
+          kind: 'ons',
+          executablePath: 'D:\\本地工具\\ONS.exe',
+          adapterId: null,
+        },
+        {
+          id: 'custom-primary',
+          label: '自定义启动器',
+          kind: 'custom',
+          executablePath: 'E:\\自定义\\runner.exe',
+          adapterId: null,
+        },
+      ],
+    })
+    expect(createGameLaunchToolsV2Candidate(v1.profiles, 'removed', 'krkrz-1.4.0r2')).toBeNull()
+    expect(v1.version).toBe(1)
+    expect(v1.profiles[0]).not.toHaveProperty('adapterId')
   })
 
   it.each([
     ['non-record root', () => []],
-    ['unsupported version', () => ({ version: 2, profiles: [] })],
+    ['unsupported version', () => ({ version: 3, profiles: [] })],
+    ['V2 profile without an explicit adapterId field', () => ({ version: 2, profiles: [{ id: 'x', label: 'x', kind: 'krkr', executablePath: 'C:\\tool.exe' }] })],
+    ['unknown V2 adapter id', () => ({ version: 2, profiles: [{ id: 'x', label: 'x', kind: 'krkr', executablePath: 'C:\\tool.exe', adapterId: 'other-fork' }] })],
     ['unknown key', () => ({ version: 1, profiles: [], extra: true })],
     ['unknown mode field', () => ({ version: 1, mode: 'launcher', profiles: [] })],
     ['non-array profiles', () => ({ version: 1, profiles: {} })],
@@ -340,6 +448,52 @@ describe('validateGameLaunchTools', () => {
       code: 'INVALID_GAME_LAUNCH_TOOLS',
     })
     expect(getterCalls).toBe(0)
+  })
+})
+
+describe('GameLaunchToolsSettings explicit V1 adapter migration', () => {
+  it('keeps an old registry at V1 when a profile is edited without an adapter selection', async () => {
+    const source = registryWith()
+    const onSave = vi.fn(async (_value: unknown) => true)
+    mountLaunchTools(source, onSave)
+
+    await clickToolsAction('[data-testid="launch-tools-edit-krkr-primary"]')
+    await setToolsField('[data-testid="launch-tool-name"]', 'Renamed KRKR tool')
+    await clickToolsAction('[data-testid="launch-tool-save"]')
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave.mock.calls[0]?.[0]).toEqual({
+      version: 1,
+      profiles: [
+        { id: 'krkr-primary', label: 'Renamed KRKR tool', kind: 'krkr', executablePath: ' C:\\本地工具\\KRKR.exe ' },
+        { id: 'ons-primary', label: 'ONScripter', kind: 'ons', executablePath: 'D:\\本地工具\\ONS.exe' },
+        { id: 'custom-primary', label: '自定义启动器', kind: 'custom', executablePath: 'E:\\自定义\\runner.exe' },
+      ],
+    })
+    expect(source.version).toBe(1)
+    expect(source.profiles[0]).not.toHaveProperty('adapterId')
+  })
+
+  it('migrates all prior profiles only after a compatible adapter is explicitly selected', async () => {
+    const source = registryWith()
+    const onSave = vi.fn(async (_value: unknown) => true)
+    mountLaunchTools(source, onSave)
+
+    await clickToolsAction('[data-testid="launch-tools-edit-krkr-primary"]')
+    await setToolsField('[data-testid="launch-tool-adapter"]', 'krkrz-1.4.0r2', 'change')
+    await clickToolsAction('[data-testid="launch-tool-save"]')
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave.mock.calls[0]?.[0]).toEqual({
+      version: 2,
+      profiles: [
+        { id: 'krkr-primary', label: 'KRKR 主工具', kind: 'krkr', executablePath: ' C:\\本地工具\\KRKR.exe ', adapterId: 'krkrz-1.4.0r2' },
+        { id: 'ons-primary', label: 'ONScripter', kind: 'ons', executablePath: 'D:\\本地工具\\ONS.exe', adapterId: null },
+        { id: 'custom-primary', label: '自定义启动器', kind: 'custom', executablePath: 'E:\\自定义\\runner.exe', adapterId: null },
+      ],
+    })
+    expect(source.version).toBe(1)
+    expect(source.profiles[0]).not.toHaveProperty('adapterId')
   })
 })
 

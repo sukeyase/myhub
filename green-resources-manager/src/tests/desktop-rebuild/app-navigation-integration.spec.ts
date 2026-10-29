@@ -9,7 +9,6 @@ import type { PageConfig } from '../../types/page'
 
 interface AppIntegrationVm extends ComponentPublicInstance {
   isLoading: boolean
-  isLogoClicked: boolean
   activeTabIsHome: boolean
   isHomeMenuExpanded: boolean
   pages: PageConfig[]
@@ -438,9 +437,24 @@ describe('DesktopFrame 真实 App 导航集成', () => {
       await plugin.trigger('click')
       expect(vm.pluginNavigationItems[0]?.onClick).toHaveBeenCalledTimes(1)
 
+      const interfaceCues = await import('../../utils/interfaceCues')
+      const playInterfaceCue = vi.spyOn(interfaceCues, 'playInterfaceCue').mockImplementation(() => {})
+      const achievementUtils = await import('../../utils/achievementUtils')
+      const unlockAchievement = vi.spyOn(achievementUtils, 'unlockAchievement').mockResolvedValue({ success: true })
       const brand = nav.find('button.grm-desktop-brand__mark-button')
+      const mark = brand.find('.grm-desktop-brand__logo')
+      expect(brand.exists()).toBe(true)
+      expect(mark.exists()).toBe(true)
+      const markBeforeClick = mark.element.outerHTML
+      playInterfaceCue.mockClear()
+      unlockAchievement.mockClear()
       await brand.trigger('click')
-      expect(vm.isLogoClicked).toBe(true)
+      await flushPromises()
+      expect(brand.find('.grm-desktop-brand__logo').element.outerHTML).toBe(markBeforeClick)
+      expect(playInterfaceCue).toHaveBeenCalledTimes(1)
+      expect(playInterfaceCue).toHaveBeenCalledWith('unlock')
+      expect(unlockAchievement).toHaveBeenCalledTimes(1)
+      expect(unlockAchievement).toHaveBeenCalledWith('serect_click')
 
       vm.tabProjection = {
         revision: 1,

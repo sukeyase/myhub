@@ -1,8 +1,11 @@
 {
-  "characterMotion": {
-    "title": "D テーマの2.5Dキャラクターシーン（試験機能）",
-    "description": "D テーマの試験的なレイヤー付きキャラクターシーンを有効にします。初期設定はオフで、カテゴリカードのスタイルとは独立しています。",
-    "unavailable": "D テーマ、すりガラス、有効な内蔵テーマ背景でのみ利用できます。他のモードでは効果を停止し、選択は保持します。"
+  "backgroundProvider": {
+    "title": "Wallpaper Engine",
+    "description": "今後の動的壁紙の連携に備えた項目です。このバージョンは未連携で、背景は現在の設定どおりに表示します。",
+    "checking": "状態を確認中…",
+    "reserved": "連携用に予約済み",
+    "unavailable": "状態を取得できません",
+    "unavailableDescription": "連携用インターフェースの状態を取得できませんでした。このバージョンは動的壁紙と未連携で、背景は現在の設定どおりに表示します。"
   },
   "categoryCardStyle": {
     "title": "カテゴリカードのスタイル",
@@ -24,7 +27,7 @@
     "websites": "ウェブサイト",
     "archive": "アーカイブ",
     "pet": "ペット",
-    "updates": "更新"
+    "updates": "バージョン情報"
   },
   "descriptions": {
     "general": "アプリケーションの基本設定と外観設定",
@@ -38,7 +41,7 @@
     "websites": "ウェブサイトブックマークと管理設定",
     "archive": "アーカイブの展開と圧縮設定",
     "pet": "デスクトップペットの表示と管理設定",
-    "updates": "アプリケーションの更新とバージョン管理"
+    "updates": "現在のインストール版を表示します。オンライン更新チャネルは未設定です。"
   },
   "language": {
     "title": "言語",
@@ -242,7 +245,7 @@
     "restoreTitle": "データベースの復元を確認",
     "restoreUnavailable": "このセッションまたはプロファイルでは復元が有効になっていません。検証ではデータは変更されません。",
     "restoreApiUnavailable": "復元機能は接続されていません。検証ではデータは変更されません。",
-    "restoreWarning": "現在の合成テスト用プロファイルのデータベースを、このバックアップで置き換えます。バックアップ後のデータベースの変更は失われます。アプリは保留中の変更を保存して終了し、データベースを復元して再起動します。この復元は、指定された Linux 合成テスト用プロファイルでのみ利用できます。",
+    "restoreWarning": "現在のデータベースを、選択したバックアップで置き換えます。バックアップ後のデータベースの変更は失われます。アプリは保留中の変更を保存して終了し、データベースを復元して再起動します。",
     "cancelRestoreButton": "キャンセル",
     "confirmRestoreButton": "復元して再起動",
     "retryRestoreButton": "復元と再起動を再試行",
@@ -305,29 +308,10 @@
     "unavailable": "この環境ではデスクトップペットを利用できません。"
   },
   "updates": {
-    "title": "アプリの更新",
-    "description": "現在のバージョンと新しいリリースを確認します。",
-    "versionTitle": "インストール済みバージョン",
-    "versionDescription": "この端末にインストールされているバージョン",
-    "autoCheckTitle": "更新を自動確認",
-    "autoCheckDescription": "対応ビルドでは起動時に確認します。プライベートビルドのバージョン管理は手動です。",
-    "checkTitle": "更新の確認",
-    "checkDescription": "新しいリリースがあるか確認します",
-    "check": "更新を確認",
-    "checking": "更新を確認中…",
-    "current": "最新バージョンです",
-    "available": "バージョン {version} を利用できます",
-    "releasePage": "GitHub のリリースを表示",
-    "manualDownload": "手動でダウンロード",
-    "manualHint": "手動ダウンロードが必要です",
-    "failed": "更新を確認できませんでした: {error}",
-    "timeout": "更新の確認がタイムアウトしました。後でもう一度試すか、手動でダウンロードしてください。",
-    "startFailed": "更新の確認を開始できませんでした。",
-    "unavailable": "この環境では更新機能を利用できません。",
-    "unknownError": "不明なエラーが発生しました。",
-    "unknownVersion": "不明なバージョン",
-    "errorCode": "{message}（エラーコード: {code}）",
-    "privateBuild": "このプライベートビルドでは自動更新が無効です。バージョンは手動で管理してください。"
+    "title": "バージョン情報",
+    "description": "現在のバージョンはローカルのインストーラーで管理されています。オンライン更新チャネルは未設定です。",
+    "versionTitle": "現在のバージョン",
+    "versionDescription": "ローカルパッケージが提供するバージョンです。"
   },
   "images": {
     "previewTitle": "キャッシュとプレビュー",
@@ -375,6 +359,11 @@
     "pageDescription": "読書ページのフォント、色、1ページの文字数を選びます。",
     "fontFamily": "フォント",
     "fontFamilyDescription": "リーダーの既定のフォントを選びます",
+    "colorMode": "読書ページの配色",
+    "colorModeDescription": "テーマに合わせるとアプリの明暗に追従します。カスタム配色は本文だけに適用されます。",
+    "colorModeTheme": "アプリのテーマに合わせる",
+    "colorModeCustom": "カスタム配色",
+    "legacyColorNotice": "旧版の白いページ配色を保持しています。アプリの明暗に合わせるには「アプリのテーマに合わせる」を選択してください。",
     "backgroundColor": "背景色",
     "backgroundColorDescription": "リーダーの背景色を設定します",
     "textColor": "文字色",
@@ -410,7 +399,7 @@
     "collapse": "プレーヤーを閉じる"
   },
   "surfaceMaterial": {
-    "title": "すりガラスとキャラクター背景",
-    "description": "オンではすりガラスのカードとテーマのキャラクター背景、オフでは単色カードとキャラクターなしの背景を使用します。カテゴリカードのスタイルは独立して設定でき、カスタム壁紙には影響しません。"
+    "title": "コンテンツ領域のすりガラス",
+    "description": "コンテンツ領域を通常・すりガラス表示に切り替えます。静的なテーマ背景、カスタム画像、背景なしの設定はそれぞれ独立しています。"
   }
 }

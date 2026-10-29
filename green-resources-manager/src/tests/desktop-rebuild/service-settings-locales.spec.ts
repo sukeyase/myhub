@@ -16,19 +16,19 @@ const messages = { en: { settings: en }, ja: { settings: ja }, 'zh-CN': { settin
 const wrappers: VueWrapper[] = []
 const originalApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
 function fixture(component: any, locale = 'en') {
-  const callbacks: Record<string, (...args: any[]) => void> = {}
+  const settings = { autoCheckUpdates: false }
   const api: any = {
     isPetWindowVisible: vi.fn().mockResolvedValue({ visible: false }),
     togglePetWindow: vi.fn().mockResolvedValue({ success: true, visible: true }),
     checkForUpdates: vi.fn().mockResolvedValue({ success: true }),
     openExternal: vi.fn()
   }
-  for (const name of ['Checking', 'Available', 'NotAvailable', 'Error']) api['onUpdate' + name] = (callback: any) => { callbacks[name] = callback; return vi.fn() }
+  for (const name of ['Checking', 'Available', 'NotAvailable', 'Error']) api['onUpdate' + name] = vi.fn(() => vi.fn())
   Object.defineProperty(window, 'electronAPI', { configurable: true, value: api })
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, messages })
-  const wrapper = mount(component, { props: { settings: { autoCheckUpdates: false }, currentVersion: '0.7.5' }, global: { plugins: [i18n, FunUI] } })
+  const wrapper = mount(component, { props: { settings, currentVersion: '0.7.5' }, global: { plugins: [i18n, FunUI] } })
   wrappers.push(wrapper)
-  return { wrapper, vm: wrapper.vm as any, api, callbacks, i18n }
+  return { wrapper, vm: wrapper.vm as any, api, i18n, settings }
 }
 afterEach(() => {
   wrappers.splice(0).forEach(w => w.unmount())
@@ -58,48 +58,31 @@ describe.each(Object.keys(messages))('service panel locale %s', locale => {
     expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.pet.unavailable'))
     expect(f.wrapper.text()).not.toMatch(/settings\.pet\./)
   })
-  it('localizes checking, current, manual download, unknown version, private build and coded errors', async () => {
+  it('localizes the read-only version information without touching legacy update settings', async () => {
     const f = fixture(UpdateSettings, locale)
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.versionTitle'))
-    expect((f.wrapper.get('input').element as HTMLInputElement).checked).toBe(false)
-    await f.vm.checkForUpdates(); await nextTick()
-    expect(f.wrapper.get('[role="status"]').text()).toContain(f.i18n.global.t('settings.updates.checking'))
-    f.callbacks.NotAvailable({}, {}); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.current'))
-    f.callbacks.Available({}, { version: '2.0-long-version' }); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.available', { version: '2.0-long-version' }))
-    expect(f.wrapper.find('.status-icon svg').exists()).toBe(true)
-    f.callbacks.Error({}, { code: 'MANUAL_DOWNLOAD_REQUIRED' }); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.unknownVersion'))
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.manualHint'))
-    f.callbacks.Error({}, { message: '私人构建不支持自动更新。请手动管理版本。', code: 'DISABLED' }); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.privateBuild'))
-    expect(f.wrapper.text()).toContain('DISABLED')
-    f.callbacks.Error({}, { message: 'Server detail', code: 'E1' }); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.errorCode', { message: 'Server detail', code: 'E1' }))
+    expect(f.wrapper.get('h3').text()).toBe(f.i18n.global.t('settings.updates.title'))
+    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.description'))
+    expect(f.wrapper.get('.setting-title').text()).toBe(f.i18n.global.t('settings.updates.versionTitle'))
+    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.versionDescription'))
+    expect(f.wrapper.get('.version-value').text()).toBe('0.7.5')
     expect(f.wrapper.text()).not.toMatch(/settings\.updates\./)
+    expect(f.wrapper.find('button, a, input').exists()).toBe(false)
+    expect(f.api.checkForUpdates).not.toHaveBeenCalled()
     expect(f.api.openExternal).not.toHaveBeenCalled()
-    f.api.checkForUpdates.mockResolvedValueOnce({ success: false })
-    await f.vm.checkForUpdates(); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.startFailed'))
-    f.api.checkForUpdates.mockRejectedValueOnce({})
-    await f.vm.checkForUpdates(); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.unknownError'))
-    f.api.checkForUpdates = undefined
-    await f.vm.checkForUpdates(); await nextTick()
-    expect(f.wrapper.text()).toContain(f.i18n.global.t('settings.updates.unavailable'))
-    await f.vm.prepareExit('locale-exit'); await nextTick()
-    expect(f.wrapper.get('fieldset').attributes('disabled')).toBeDefined()
-    expect(f.wrapper.get('input').attributes('disabled')).toBeDefined()
-    expect(f.wrapper.get('.btn-primary').attributes('disabled')).toBeDefined()
+    for (const name of ['Checking', 'Available', 'NotAvailable', 'Error']) {
+      expect(f.api['onUpdate' + name]).not.toHaveBeenCalled()
+    }
+    expect(f.wrapper.emitted('update:settings')).toBeUndefined()
+    expect(f.settings.autoCheckUpdates).toBe(false)
+    expect(await f.vm.prepareExit('locale-exit')).toEqual({ ok: true })
+    expect(f.vm.exitLocked).toBe(true)
+    expect(f.vm.abortExit('locale-exit')).toEqual({ ok: true })
   })
 })
 it('switches languages on the same mounted panels without extra operations or settings writes', async () => {
-  vi.useFakeTimers()
   const pet = fixture(PetSettings)
   await flushPromises(); await pet.vm.onPetWindowToggle(true)
   const update = fixture(UpdateSettings)
-  await update.vm.checkForUpdates(); await vi.advanceTimersByTimeAsync(30000)
   const petInstance = pet.vm, updateInstance = update.vm
   for (const locale of Object.keys(messages)) {
     pet.i18n.global.locale.value = locale as any
@@ -108,17 +91,19 @@ it('switches languages on the same mounted panels without extra operations or se
     expect(pet.wrapper.vm).toBe(petInstance)
     expect(update.wrapper.vm).toBe(updateInstance)
     expect(pet.wrapper.text()).toContain(pet.i18n.global.t('settings.pet.shown'))
-    expect(update.wrapper.text()).toContain(update.i18n.global.t('settings.updates.timeout'))
+    expect(update.wrapper.text()).toContain(update.i18n.global.t('settings.updates.title'))
+    expect(update.wrapper.text()).toContain('0.7.5')
     expect(pet.vm.petWindowVisible).toBe(true)
-    expect((update.wrapper.get('input').element as HTMLInputElement).checked).toBe(false)
   }
   expect(pet.api.isPetWindowVisible).toHaveBeenCalledTimes(1)
   expect(pet.api.togglePetWindow).toHaveBeenCalledTimes(1)
-  expect(update.api.checkForUpdates).toHaveBeenCalledTimes(1)
+  expect(update.api.checkForUpdates).not.toHaveBeenCalled()
+  expect(update.api.openExternal).not.toHaveBeenCalled()
   expect(pet.wrapper.emitted('update:settings')).toBeUndefined()
   expect(update.wrapper.emitted('update:settings')).toBeUndefined()
 })
-it.each(['PetSettings', 'UpdateSettings'])('%s contracts token materials, narrow containers, focus and reduced motion', name => {
+it('PetSettings contracts token materials, narrow containers, focus and reduced motion', () => {
+  const name = 'PetSettings'
   const source = readFileSync(`src/components/settings/${name}.vue`, 'utf8')
   const style = source.split('<style scoped>')[1]
   expect(style).not.toMatch(/#[0-9a-f]{3,8}\b/i)

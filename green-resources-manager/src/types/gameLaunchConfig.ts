@@ -4,24 +4,40 @@ export type GameLaunchWorkingDirectory =
 	| { mode: 'resource' }
 	| { mode: 'custom'; path: string }
 
-interface GameLaunchConfigBase {
+export interface GameLaunchEntry {
+	kind: 'directory' | 'xp3'
+	relativePath: string
+}
+
+interface GameLaunchConfigV1Base {
 	version: 1
 	extraArgs: string[]
 	workingDirectory: GameLaunchWorkingDirectory
 }
 
-export interface DirectGameLaunchConfig extends GameLaunchConfigBase {
+export interface DirectGameLaunchConfig extends GameLaunchConfigV1Base {
 	mode: 'direct'
 }
 
-export interface LocaleGameLaunchConfig extends GameLaunchConfigBase {
+export interface LocaleGameLaunchConfig extends GameLaunchConfigV1Base {
 	mode: 'locale'
 }
 
-export interface ToolGameLaunchConfig extends GameLaunchConfigBase {
+export interface ToolGameLaunchConfigV1 extends GameLaunchConfigV1Base {
 	mode: 'tool'
 	toolId: string
 }
+
+export interface ToolGameLaunchConfigV2 {
+	version: 2
+	mode: 'tool'
+	toolId: string
+	entry: GameLaunchEntry
+	extraArgs: string[]
+	workingDirectory: GameLaunchWorkingDirectory
+}
+
+export type ToolGameLaunchConfig = ToolGameLaunchConfigV1 | ToolGameLaunchConfigV2
 
 export type GameLaunchConfig =
 	| DirectGameLaunchConfig

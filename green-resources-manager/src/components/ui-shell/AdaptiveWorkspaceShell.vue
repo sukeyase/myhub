@@ -306,11 +306,10 @@ async function runFocusReturn(pending: PendingFocusReturn) {
 }
 
 /**
- * 记录一次本批 opt-in 浮层的关闭请求。
- * 默认（overlayCloseRail=false）、非浮层、未打开、焦点不在 shell 内或已有活动弹窗时不产生焦点副作用。
+ * 为已获准的显式关闭入口排队一次回焦。
+ * 默认未 opt-in、焦点不在 shell 内或已有活动弹窗时不产生焦点副作用。
  */
-function requestOverlayClose(side: OverlaySide) {
-  if (!props.overlayCloseRail || !isOverlayForSide(side) || !isPanelOpenForSide(side)) return
+function requestFocusReturn(side: OverlaySide) {
   // 已有活动高层弹窗时，不注册回焦
   if (hasActiveModal()) return
   // 焦点本就在 shell 外（例如页面其它区域的可用控件）时不注册，避免 global Escape 抢焦
@@ -331,6 +330,18 @@ function requestOverlayClose(side: OverlaySide) {
   pendingFocusReturn = pending
   document.addEventListener('focusin', listener, { capture: true })
   void runFocusReturn(pending)
+}
+
+/** 浮层关闭行与 Escape 继续只为 opt-in 且已打开的浮层排队回焦。 */
+function requestOverlayClose(side: OverlaySide) {
+  if (!props.overlayCloseRail || !isOverlayForSide(side) || !isPanelOpenForSide(side)) return
+  requestFocusReturn(side)
+}
+
+/** 资源详情的显式 dock 关闭入口；只开放右侧 docked 面板。 */
+function requestDockedRightClose() {
+  if (!props.overlayCloseRail || rightOverlay.value || !props.rightOpen) return
+  requestFocusReturn('right')
 }
 
 function resizeBoundsFor(side: WorkspacePanelSide): { min: number; max: number } {
@@ -693,6 +704,13 @@ function closeRightOverlay() {
   emit('update:rightOpen', false)
 }
 
+/** 右 slot 的显式关闭回调：保留原受控事件，按当前布局选择已有回焦资格。 */
+function closeRightPanelFromSlot() {
+  if (rightOverlay.value) requestOverlayClose('right')
+  else requestDockedRightClose()
+  emit('update:rightOpen', false)
+}
+
 function closeOverlays() {
   if (leftOverlay.value && props.leftOpen) emit('update:leftOpen', false)
   if (rightOverlay.value && props.rightOpen) emit('update:rightOpen', false)
@@ -969,10 +987,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="adaptive-workspace-shell__overlay-body">
-          <slot name="right" />
+          <slot name="right" :close-panel="closeRightPanelFromSlot" />
         </div>
       </template>
-      <slot v-else name="right" />
+      <slot v-else name="right" :close-panel="closeRightPanelFromSlot" />
       <div
         v-if="resizable && !rightOverlay && rightWidthRem !== undefined"
         class="adaptive-workspace-shell__resize-handle adaptive-workspace-shell__resize-handle--right"

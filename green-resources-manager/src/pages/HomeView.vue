@@ -24,23 +24,25 @@
       <template #main>
         <div class="home-content">
       <!-- 第23阶段 23A-02：首页搜索入口（只构造规范搜索路由，真正搜索由 SearchView 执行） -->
-      <HomeSearchBar
-        ref="searchBarRef"
-        :max-length="homeSearchMaxLength"
-        :hint="searchHint"
-        @submit="handleSearchSubmit"
-      />
+      <div class="home-search-type-surface" data-reading-surface="module">
+        <HomeSearchBar
+          ref="searchBarRef"
+          :max-length="homeSearchMaxLength"
+          :hint="searchHint"
+          @submit="handleSearchSubmit"
+        />
 
-      <!-- 第23阶段 23A-03：首页资源类型导航（单一映射事实来源 src/config/homeTypeChips.ts） -->
-      <HomeTypeChips
-        :selected-id="homeTypeSelection"
-        @update:selected-id="handleHomeTypeSelect"
-        @search-request="handleHomeTypeSearchRequest"
-      />
+        <!-- 第23阶段 23A-03：首页资源类型导航（单一映射事实来源 src/config/homeTypeChips.ts） -->
+        <HomeTypeChips
+          :selected-id="homeTypeSelection"
+          @update:selected-id="handleHomeTypeSelect"
+          @search-request="handleHomeTypeSearchRequest"
+        />
+      </div>
 
-      <div class="grm-desktop-home-recent-section recent-section">
+      <div class="grm-desktop-home-recent-section recent-section" data-reading-surface="module">
         <div class="grm-desktop-home-section-header section-header">
-          <h2 class="grm-desktop-home-section-title section-title">{{ $t('home.recentBrowsing') }}</h2>
+          <h2 class="grm-desktop-home-section-title section-title"><span class="home-scene-readable-text">{{ $t('home.recentBrowsing') }}</span></h2>
           <a
             href="#"
             class="grm-desktop-home-view-more view-more-link"
@@ -99,8 +101,9 @@
         class="home-package-section"
         :aria-label="$t('home.packagePreview')"
         data-testid="home-package-section"
+        data-reading-surface="module"
       >
-        <h2 class="home-package-section__title">{{ $t('home.packagePreview') }}</h2>
+        <h2 class="home-package-section__title"><span class="home-scene-readable-text">{{ $t('home.packagePreview') }}</span></h2>
 
         <AppStateBlock
           v-if="packageLoading"
@@ -1203,6 +1206,17 @@ export default {
   min-width: 0;
   margin-inline: auto;
   padding: var(--spacing-lg) clamp(var(--spacing-lg), 2.2vw, var(--spacing-3xl));
+}
+
+.home-search-type-surface {
+  min-width: 0;
+}
+
+:root[data-theme="b"][data-color-scheme="light"] .home-search-type-surface,
+:root[data-theme="b"][data-color-scheme="dark"] .home-search-type-surface {
+  padding: var(--spacing-lg);
+  border-radius: var(--radius-lg);
+  margin-block-end: var(--spacing-xl);
 }
 
 /* A small header action leaves the gallery as the primary content. */

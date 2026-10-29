@@ -728,7 +728,7 @@ describe('same-path game launch reservation through registered service callbacks
             extraArgs: [],
             workingDirectory: { mode: 'resource' },
           },
-          error: 'GAME_LAUNCH_MODE_UNSUPPORTED',
+          error: 'INVALID_GAME_LAUNCH_CONFIG',
         },
       ]
 

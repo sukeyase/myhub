@@ -113,6 +113,7 @@ async function mountGrv(rows: Array<Record<string, unknown>>) {
     folderGet: vi.fn(async () => ({ ok: true, data: null })),
     sqliteGetPageData: vi.fn(async () => ({ ok: true, data: rows })),
     sqliteSavePageResources: vi.fn(async () => ({ ok: true })),
+    sqliteSaveResource: vi.fn(async () => ({ ok: true })),
     checkFileExists: vi.fn(async () => ({ exists: true })),
     getFileStats: vi.fn(async () => ({ success: true, size: 0 })),
     activityAdd: vi.fn(async () => ({ ok: true, data: { id: 'a1' } })),
@@ -142,12 +143,15 @@ async function mountGrv(rows: Array<Record<string, unknown>>) {
 }
 
 async function openNovel(w: any, id: string): Promise<void> {
-  const item = { ...novelRow(id, id) }
-  // resourcePath 以真实扩展名构造
-  const ext = id.split('-')[1] || 'txt'
-  item.resourcePath = `D:\\novels\\book.${ext}`
+  const item = w.vm.items.find((candidate: any) => String(candidate.id?.value ?? candidate.id) === id)
+  if (!item) throw new Error(`Loaded Novel instance not found: ${id}`)
   await w.vm.handleResourceAction(item, { handlerName: 'openNovelReader' })
   await flushPromises()
+}
+
+function novelActionRow(id: string) {
+  const ext = id.split('-')[1] || 'txt'
+  return { ...novelRow(id, ext), resourcePath: `D:\\novels\\book.${ext}` }
 }
 
 afterEach(() => {
@@ -158,8 +162,9 @@ afterEach(() => {
 describe('MOBI/AZW/AZW3/DOC/DOCX/RTF 不进入 text session', () => {
   for (const ext of ['mobi', 'azw', 'azw3', 'doc', 'docx', 'rtf']) {
     it(`${ext} → 外部程序打开，不创建文本会话，不渲染内部阅读器`, async () => {
-      const { w, createTextSessionMock } = await mountGrv([])
-      await openNovel(w, `n-${ext}`)
+      const id = `n-${ext}`
+      const { w, createTextSessionMock } = await mountGrv([novelActionRow(id)])
+      await openNovel(w, id)
       // 外部程序打开（resolvedPath 不写回模型）
       expect(openExternalMock).toHaveBeenCalled()
       expect(openExternalMock.mock.calls[0][0]).toContain(`book.${ext}`)
@@ -176,7 +181,7 @@ describe('MOBI/AZW/AZW3/DOC/DOCX/RTF 不进入 text session', () => {
 
 describe('未知扩展名不默认当 TXT', () => {
   it('unknown 扩展名 → 外部程序打开（不进入内部阅读器）', async () => {
-    const { w, createTextSessionMock } = await mountGrv([])
+    const { w, createTextSessionMock } = await mountGrv([novelActionRow('n-xyz')])
     await openNovel(w, 'n-xyz')
     expect(openExternalMock).toHaveBeenCalled()
     expect(createTextSessionMock).not.toHaveBeenCalled()
@@ -187,7 +192,7 @@ describe('未知扩展名不默认当 TXT', () => {
 
 describe('PDF/EPUB 进入原阅读器', () => {
   it('pdf → PdfReader（内部阅读器），不调用外部程序', async () => {
-    const { w, createTextSessionMock } = await mountGrv([])
+    const { w, createTextSessionMock } = await mountGrv([novelActionRow('n-pdf')])
     await openNovel(w, 'n-pdf')
     expect(openExternalMock).not.toHaveBeenCalled()
     expect(createTextSessionMock).not.toHaveBeenCalled()
@@ -197,7 +202,7 @@ describe('PDF/EPUB 进入原阅读器', () => {
   })
 
   it('epub → EbookReader V2（原 EPUB 阅读器）', async () => {
-    const { w } = await mountGrv([])
+    const { w } = await mountGrv([novelActionRow('n-epub')])
     await openNovel(w, 'n-epub')
     expect(openExternalMock).not.toHaveBeenCalled()
     expect(w.vm.showEbookReaderV2).toBe(true)
@@ -209,7 +214,7 @@ describe('PDF/EPUB 进入原阅读器', () => {
 
 describe('TXT 进入新版 TextReader', () => {
   it('txt → TextReader 接收 resourceRef（不接收 resolvedPath/filePath）', async () => {
-    const { w, createTextSessionMock } = await mountGrv([])
+    const { w, createTextSessionMock } = await mountGrv([novelActionRow('n-txt')])
     await openNovel(w, 'n-txt')
     expect(openExternalMock).not.toHaveBeenCalled()
     expect(w.vm.showNovelReader).toBe(true)

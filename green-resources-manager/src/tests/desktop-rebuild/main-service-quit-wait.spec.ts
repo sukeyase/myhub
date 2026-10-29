@@ -7,7 +7,7 @@ import * as nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 
-type StopResult = { ok: true } | { ok: false; code: 'API_SERVER_CLOSE_FAILED' }
+type StopResult = { ok: true } | { ok: false; code: 'API_SERVER_CLOSE_FAILED' | 'ARCHIVE_DRAIN_FAILED' }
 type Deferred<T> = {
   promise: Promise<T>
   settled: boolean
@@ -38,6 +38,7 @@ type FixtureState = {
   databaseInitializationCalls: number
   snapshotRegistrationCalls: number
   snapshotStopCalls: number
+  archiveStopCalls: number
   readyCallbacksStarted: number
   readyCallbacksCompleted: number
   windowCloseCount: number
@@ -65,8 +66,10 @@ type MainFixture = {
   ready: Promise<unknown>
   apiStop: Deferred<StopResult>
   snapshotStop: Deferred<StopResult>
+  archiveStop: Deferred<StopResult>
   requestExit(sender?: unknown): unknown
   recoverApiClose(): void
+  recoverArchiveStop(): void
   releaseAll(): void
   flushMicrotasks(): Promise<void>
   drainPromises(): Promise<void>
@@ -107,10 +110,12 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   let apiCloseRecovered = false
   const apiStop = createDeferred<StopResult>()
   const snapshotStop = createDeferred<StopResult>()
+  const archiveStop = createDeferred<StopResult>()
+  let archiveStopResult: Promise<StopResult> = archiveStop.promise
   const state: FixtureState = {
     app: null,
     events: [],
-    promises: [apiStop.promise, snapshotStop.promise],
+    promises: [apiStop.promise, snapshotStop.promise, archiveStop.promise],
     listenerErrors: [],
     windows: [],
     registrations: {},
@@ -125,6 +130,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     databaseInitializationCalls: 0,
     snapshotRegistrationCalls: 0,
     snapshotStopCalls: 0,
+    archiveStopCalls: 0,
     readyCallbacksStarted: 0,
     readyCallbacksCompleted: 0,
     windowCloseCount: 0,
@@ -363,6 +369,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   })
   const fakeProcess = strictBoundary('process', {
     platform: 'win32',
+    argv: Object.freeze(['fixture-electron', 'fixture-main.js']),
     env: fakeProcessEnvironment,
     versions: strictBoundary('process.versions', { electron: 'fixture-electron', node: 'fixture-node' }),
     on(eventName: string, listener: (...args: unknown[]) => void) {
@@ -464,6 +471,21 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
       getOwnedStartupContext: () => null,
       observeMainWindow: register('restoreStartup.observeMainWindow'),
     },
+    './services/database-restore-windows-entry': {
+      hasSingleInstanceLock: () => true,
+      createWindowsRestoreRequests: () => ({
+        request: () => { throw new Error('Windows restore request must not run in the quit fixture') },
+        cancelPending: () => undefined,
+      }),
+      getMainDatabaseFactory: () => () => {
+        throw new Error('Windows database factory must not run in the quit fixture')
+      },
+      observeMainWindow: register('windowsRestoreEntry.observeMainWindow'),
+      markDatabaseInitialized: register('windowsRestoreEntry.markDatabaseInitialized'),
+      failMainStartup: register('windowsRestoreEntry.failMainStartup'),
+      markMainHandlersReady: register('windowsRestoreEntry.markMainHandlersReady'),
+      getWindowsRestoreOutcome: () => null,
+    },
     './services/database-restore-outcome': {
       registerDatabaseRestoreOutcomeHandlers: register('restoreOutcome.registerHandlers'),
     },
@@ -496,7 +518,14 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     './ipc/dialog-handlers': { registerIpcHandlers: register('dialogHandlers.registerIpcHandlers') },
     './ipc/file-handlers': { registerIpcHandlers: register('fileHandlers.registerIpcHandlers') },
     './ipc/path-handlers': { registerIpcHandlers: register('pathHandlers.registerIpcHandlers') },
-    './ipc/system-handlers': { registerIpcHandlers: register('systemHandlers.registerIpcHandlers') },
+    './ipc/system-handlers': {
+      registerIpcHandlers: register('systemHandlers.registerIpcHandlers'),
+      stopArchiveOperationsAndWait: () => {
+        state.archiveStopCalls += 1
+        state.events.push('systemHandlers.stopArchiveOperationsAndWait')
+        return archiveStopResult
+      },
+    },
     './ipc/settings-handlers': { registerIpcHandlers: register('settingsHandlers.registerIpcHandlers') },
     './ipc/database-snapshot-handlers': {
       registerDatabaseSnapshotHandlers: () => {
@@ -560,6 +589,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
       createCategoriesChangedBroadcaster: () => () => undefined,
     },
     './ipc/theme-package-handlers': { registerIpcHandlers: register('themePackageHandlers.registerIpcHandlers') },
+    './ipc/background-provider-handlers': { registerIpcHandlers: register('backgroundProviderHandlers.registerIpcHandlers') },
     './utils/file-utils': { setDeleteGuardConfig: register('fileUtils.setDeleteGuardConfig') },
     './utils/path-utils': {},
     './utils/windows-utils': {},
@@ -663,6 +693,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   } catch (error) {
     apiStop.resolve({ ok: true })
     snapshotStop.resolve({ ok: true })
+    archiveStop.resolve({ ok: true })
     app.removeAllListeners()
     for (const window of state.windows) window.removeAllListeners()
     throw error
@@ -671,6 +702,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   if (!readyPromise) {
     apiStop.resolve({ ok: true })
     snapshotStop.resolve({ ok: true })
+    archiveStop.resolve({ ok: true })
     app.removeAllListeners()
     for (const window of state.windows) window.removeAllListeners()
     throw new Error('The complete Main source did not register app.whenReady().then(...)')
@@ -681,11 +713,14 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     ready: readyPromise,
     apiStop,
     snapshotStop,
+    archiveStop,
     requestExit(sender = state.windows[0]?.webContents) { return ipcHandlers.get('app-exit-retry')!({ sender }) },
     recoverApiClose() { apiCloseRecovered = true },
+    recoverArchiveStop() { archiveStopResult = Promise.resolve<StopResult>({ ok: true }) },
     releaseAll() {
       apiStop.resolve({ ok: true })
       snapshotStop.resolve({ ok: true })
+      archiveStop.resolve({ ok: true })
     },
     async flushMicrotasks() {
       for (let index = 0; index < 8; index += 1) await Promise.resolve()
@@ -721,12 +756,14 @@ async function expectReadyMain(fixture: MainFixture, expectedApiStarts = 1) {
   expect(fixture.state.registrations['dataRoot.configureDataRoot']).toBe(1)
   expect(fixture.state.snapshotRegistrationCalls).toBe(1)
   expect(fixture.state.registrations['restoreOutcome.registerHandlers']).toBe(1)
+  expect(fixture.state.registrations['backgroundProviderHandlers.registerIpcHandlers']).toBe(1)
   expect(fixture.state.requireCounts['./services/database-restore-outcome']).toBe(1)
   expect(fixture.state.apiStartCalls).toBe(expectedApiStarts)
   expect(fixture.state.registrations['window.createMainWindow']).toBe(1)
   expect(fixture.state.requireCounts.electron).toBe(1)
   expect(fixture.state.requireCounts['./window/main-window']).toBe(1)
   expect(fixture.state.requireCounts['./ipc/database-snapshot-handlers']).toBe(1)
+  expect(fixture.state.requireCounts['./ipc/system-handlers']).toBe(1)
   expect(fixture.state.requireCounts['./api-server']).toBe(1)
   expect(fixture.state.unknownRequires).toEqual([])
   expect(fixture.state.unknownApis).toEqual([])
@@ -779,7 +816,7 @@ function expectContainedFixture(fixture: MainFixture) {
   expect(fixture.state.listenerErrors).toEqual([])
 }
 
-describe('Main quits only after both owned services have stopped', () => {
+describe('Main quits only after all owned services have stopped', () => {
   it('focuses the existing normal-profile window on second instance without reopening services', async () => {
     const fixture = createMainFixture('1')
     try {
@@ -810,6 +847,7 @@ describe('Main quits only after both owned services have stopped', () => {
       expect(fixture.state.snapshotStopCalls).toBe(1)
 
       fixture.apiStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 2)
       expect(fixture.state.apiStopCalls).toBe(1)
@@ -832,6 +870,7 @@ describe('Main quits only after both owned services have stopped', () => {
       expect(fixture.state.snapshotStopCalls).toBe(1)
 
       fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 2)
       expect(fixture.state.apiStopCalls).toBe(1)
@@ -842,7 +881,7 @@ describe('Main quits only after both owned services have stopped', () => {
     }
   })
 
-  it('coalesces a repeated quit request while both service stops are pending', async () => {
+  it('coalesces a repeated quit request while all owned service stops are pending', async () => {
     const fixture = createMainFixture('1')
     try {
       await expectReadyMain(fixture)
@@ -852,9 +891,11 @@ describe('Main quits only after both owned services have stopped', () => {
       await expectBlockedQuit(fixture)
       expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
+      expect(fixture.state.archiveStopCalls).toBe(1)
 
       fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 3)
       expect(fixture.state.apiStopCalls).toBe(1)
@@ -877,12 +918,14 @@ describe('Main quits only after both owned services have stopped', () => {
       expect(fixture.state.snapshotStopCalls).toBe(1)
 
       fixture.apiStop.resolve({ ok: false, code: 'API_SERVER_CLOSE_FAILED' })
+      fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
       expect(fixture.state.terminationCount).toBe(0)
       expect(fixture.state.windowCloseCount).toBe(0)
       expect(fixture.state.willQuitEvents).toHaveLength(0)
       expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
+      expect(fixture.state.archiveStopCalls).toBe(1)
       expect(fixture.state.quitInvocations).toBe(1)
       expect(fixture.state.exitWarnings).toHaveLength(1)
       expect(fixture.state.exitWarnings[0].detail).toContain('不代表这些功能已恢复')
@@ -901,6 +944,58 @@ describe('Main quits only after both owned services have stopped', () => {
       expectOrdinaryTermination(fixture, 3)
       expect(fixture.state.apiStopCalls).toBe(2)
       expect(fixture.state.snapshotStopCalls).toBe(2)
+      expect(fixture.state.archiveStopCalls).toBe(2)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('keeps Main open until the archive process drain settles', async () => {
+    const fixture = createMainFixture('1')
+    try {
+      await expectReadyMain(fixture)
+      fixture.apiStop.resolve({ ok: true })
+      fixture.snapshotStop.resolve({ ok: true })
+
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      expect(fixture.state.archiveStopCalls).toBe(1)
+      expect(fixture.state.events).toContain('systemHandlers.stopArchiveOperationsAndWait')
+
+      fixture.archiveStop.resolve({ ok: true })
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 2)
+      expect(fixture.state.archiveStopCalls).toBe(1)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('keeps Main open after an archive drain failure and allows a retry', async () => {
+    const fixture = createMainFixture('1')
+    try {
+      await expectReadyMain(fixture)
+      fixture.apiStop.resolve({ ok: true })
+      fixture.snapshotStop.resolve({ ok: true })
+
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+      fixture.archiveStop.resolve({ ok: false, code: 'ARCHIVE_DRAIN_FAILED' })
+      await fixture.drainPromises()
+      expect(fixture.state.terminationCount).toBe(0)
+      expect(fixture.state.windowCloseCount).toBe(0)
+      expect(fixture.state.exitWarnings).toHaveLength(1)
+      expect(fixture.state.archiveStopCalls).toBe(1)
+      expectContainedFixture(fixture)
+
+      fixture.recoverArchiveStop()
+      expect(fixture.requestExit()).toEqual({ ok: true })
+      await fixture.flushMicrotasks()
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 3)
+      expect(fixture.state.archiveStopCalls).toBe(2)
       expectContainedFixture(fixture)
     } finally {
       await fixture.dispose()
@@ -923,6 +1018,7 @@ describe('Private-build HTTP API startup opt-in', () => {
         expect(fixture.state.apiStopCalls).toBe(1)
         expect(fixture.state.snapshotStopCalls).toBe(1)
         fixture.snapshotStop.resolve({ ok: true })
+        fixture.archiveStop.resolve({ ok: true })
         await fixture.drainPromises()
         expectOrdinaryTermination(fixture, 2)
         expect(fixture.state.apiStartCalls).toBe(0)

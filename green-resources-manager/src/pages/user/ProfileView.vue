@@ -952,29 +952,37 @@ export default {
   background: color-mix(in srgb, var(--bg-card) 82%, transparent);
 }
 
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__section) {
-  border-inline-start: 3px solid color-mix(in srgb, var(--color-primary) 52%, var(--border-color));
-  border-radius: 8px 14px 14px 8px;
-  background: color-mix(in srgb, var(--bg-card) 88%, var(--bg-popover));
+/* Keep the full B/module/page path together; a partial :global() drops its trailing selector here. */
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__section),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__section) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__heading) {
-  color: color-mix(in srgb, var(--text-primary) 86%, var(--color-primary));
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__heading),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__heading) {
+  color: var(--text-primary);
 }
 
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__avatar-input) {
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__avatar-input),
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__input),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__avatar-input),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__input) {
   border-radius: 10px;
-  background: color-mix(in srgb, var(--bg-card) 72%, var(--bg-popover));
+  background: var(--bg-input, var(--bg-primary));
 }
 
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__avatar-input::file-selector-button) {
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__avatar-input::file-selector-button),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__avatar-input::file-selector-button) {
   border-radius: 9px 0 0 9px;
-  background: color-mix(in srgb, var(--bg-popover) 68%, var(--bg-card));
+  background: var(--bg-input-hover, var(--bg-hover));
 }
 
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__avatar-reset) {
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__avatar-reset),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__avatar-reset) {
   border-radius: 10px;
-  background: color-mix(in srgb, var(--bg-card) 82%, var(--bg-popover));
+  background: var(--bg-input, var(--bg-primary));
 }
 
 :global([data-theme="d"] .grm-desktop-profile .grm-desktop-profile__section) {
@@ -1013,14 +1021,19 @@ export default {
   pointer-events: none;
 }
 
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__save) {
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save) {
   border-color: var(--color-primary-hover);
   background: var(--color-primary-hover);
+  color: var(--action-primary-fg);
 }
 
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__save:hover:not(:disabled)),
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__save:focus:not(:disabled)),
-:global([data-theme="b"] .grm-desktop-profile .grm-desktop-profile__save:active:not(:disabled)) {
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save:hover:not(:disabled)),
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save:focus:not(:disabled)),
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save:active:not(:disabled)),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save:hover:not(:disabled)),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save:focus:not(:disabled)),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__save:active:not(:disabled)) {
   border-color: var(--color-primary-active);
   background: var(--color-primary-active);
 }

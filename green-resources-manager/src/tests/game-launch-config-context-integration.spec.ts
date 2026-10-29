@@ -10,6 +10,7 @@ import GameLaunchConfigEditor from '../components/GameLaunchConfigEditor.vue'
 import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { Game } from '../configs/resources/game.ts'
 import type { GameLaunchConfig } from '../types/gameLaunchConfig.ts'
+import type { GameLaunchToolsV2 } from '../types/gameLaunchTools'
 import type { RecommendationHit } from '../types/recommendation'
 import { getCurrentLanguage, setLanguage } from '../locales'
 import i18n from '../locales'
@@ -262,6 +263,8 @@ function createFixture(initialGame = createGame('context-launch-game')) {
     sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [] })),
     folderGet: vi.fn(async () => ({ ok: false, code: 'FOLDER_NOT_FOUND' })),
     folderAncestors: vi.fn(async () => ({ ok: true, data: [] })),
+    selectFolder: vi.fn(async () => ({ success: true, path: 'C:\\grm-owned-fixtures\\games\\project' })),
+    selectFileWithExtensions: vi.fn(async () => 'C:\\grm-owned-fixtures\\games\\data.xp3'),
   }
   const loadGameLaunchToolsResult = vi.fn(async (): Promise<ToolsReadResult> => {
     const pending = queuedReadPromises.shift()
@@ -469,6 +472,48 @@ describe('real resource-library context and GameLaunchConfigEditor integration',
     expect(wrapper.find('[data-state="configured"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="existing-extra-slot"]').exists()).toBe(true)
     expect(wrapper.find('.recommendation-section').exists()).toBe(true)
+  })
+
+  it('saves a selected KRKR engine entry through the real Game and page-persistence path', async () => {
+    const registry: GameLaunchToolsV2 = {
+      version: 2,
+      profiles: [{
+        id: 'owned-krkr-adapter',
+        label: 'Owned KRKR',
+        kind: 'krkr',
+        executablePath: 'C:\\grm-owned-fixtures\\tools\\tvpwin64.exe',
+        adapterId: 'krkrz-1.4.0r2',
+      }],
+    }
+    const f = createFixture()
+    f.runtime.controls.queueReadResult({ ok: true, value: registry })
+    installOwnedElectronApi(f.api)
+    const wrapper = mountContext(f)
+
+    await wrapper.get('[data-testid="resource-library-launch-config-entry"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.findComponent(GameLaunchConfigEditor)
+    await editor.get('[data-action="start-edit"]').trigger('click')
+    await editor.get('[data-action="launch-mode"]').setValue('tool')
+    await editor.get('[data-action="tool-id"]').setValue('owned-krkr-adapter')
+    await editor.get('[data-action="entry-directory"]').trigger('click')
+    await flushPromises()
+    await editor.get('[data-state="editing"]').trigger('submit')
+    await flushPromises()
+
+    const expected: GameLaunchConfig = {
+      version: 2,
+      mode: 'tool',
+      toolId: 'owned-krkr-adapter',
+      entry: { kind: 'directory', relativePath: 'project' },
+      extraArgs: [],
+      workingDirectory: { mode: 'resource' },
+    }
+    expect(f.api.selectFolder).toHaveBeenCalledTimes(1)
+    expect(f.api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+    expect(f.initialGame.getLaunchConfigResult()).toEqual({ ok: true, value: expected })
+    expect(f.pageRecords.get('games')?.find(record => record.id === gameId(f.initialGame))?.launchConfig)
+      .toEqual(expected)
   })
 
   it('keeps read failure and invalid registry distinct from a confirmed legacy-empty result, then retries the real reader', async () => {

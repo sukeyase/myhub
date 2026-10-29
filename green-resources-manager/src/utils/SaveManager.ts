@@ -2615,6 +2615,33 @@ class SaveManager {
     }
   }
 
+  /** Read the full current session and total with already-checkpointed seconds reconciled. */
+  async getUsageTimeSnapshot(): Promise<{ sessionSeconds: number; totalSeconds: number }> {
+    const pendingCheckpoint = this.usageCheckpointInFlight
+    if (pendingCheckpoint) await pendingCheckpoint
+
+    const userProfile = await this.loadUserProfile({ requireTrustedRead: true })
+    const persistedTotalSeconds = Number(userProfile.totalUsageTime) || 0
+    const loginTime = userProfile.loginHistory?.[0]
+    if (!loginTime) return { sessionSeconds: 0, totalSeconds: persistedTotalSeconds }
+
+    const sessionStart = new Date(loginTime).getTime()
+    if (!Number.isFinite(sessionStart)) throw new Error('当前会话开始时间无效')
+
+    const now = Date.now()
+    const sessionSeconds = Math.max(0, Math.floor((now - sessionStart) / 1000))
+    const checkpointStart = this.usageCheckpointSession === loginTime && this.usageCheckpointAt !== null
+      ? this.usageCheckpointAt
+      : sessionStart
+    if (!Number.isFinite(checkpointStart)) throw new Error('当前使用时长checkpoint起点无效')
+
+    const uncheckpointedSeconds = Math.max(0, Math.floor((now - checkpointStart) / 1000))
+    return {
+      sessionSeconds,
+      totalSeconds: persistedTotalSeconds + uncheckpointedSeconds,
+    }
+  }
+
   /**
    * 获取总使用时长（秒）
    * @returns {Promise<number>} 总使用时长

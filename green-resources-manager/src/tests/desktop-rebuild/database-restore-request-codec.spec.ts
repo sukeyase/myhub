@@ -3,6 +3,16 @@ import { Buffer } from 'node:buffer'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 
+type CodecFailure = {
+  ok: false
+  code:
+    | 'INVALID_RESTORE_REQUEST_JSON'
+    | 'INVALID_RESTORE_REQUEST_METADATA'
+    | 'RESTORE_REQUEST_MISMATCH'
+    | 'RESTORE_REQUEST_NOT_YET_VALID'
+    | 'RESTORE_REQUEST_EXPIRED'
+}
+
 type CodecResult =
   | {
       ok: true
@@ -10,24 +20,31 @@ type CodecResult =
       verification: 'database-only-request-metadata'
       restoreReady: false
     }
+  | CodecFailure
+
+type EncodeResult =
   | {
-      ok: false
-      code:
-        | 'INVALID_RESTORE_REQUEST_JSON'
-        | 'INVALID_RESTORE_REQUEST_METADATA'
-        | 'RESTORE_REQUEST_MISMATCH'
-        | 'RESTORE_REQUEST_NOT_YET_VALID'
-        | 'RESTORE_REQUEST_EXPIRED'
+      ok: true
+      text: string
+      requestId: string
+      verification: 'database-only-request-metadata'
+      restoreReady: false
     }
+  | CodecFailure
 
 const require = createRequire(import.meta.url)
-const { decodeDatabaseRestoreRequestMetadata } = require(
-  '../../../electron/services/database-restore-request-codec',
-) as {
+const {
+  decodeDatabaseRestoreRequestMetadata,
+  encodeDatabaseRestoreRequestMetadata,
+} = require('../../../electron/services/database-restore-request-codec') as {
   decodeDatabaseRestoreRequestMetadata: (
     text: unknown,
     expected: unknown,
   ) => CodecResult
+  encodeDatabaseRestoreRequestMetadata: (
+    record: unknown,
+    expected: unknown,
+  ) => EncodeResult
 }
 
 const validRequestId = '123e4567-e89b-42d3-a456-426614174000'
@@ -139,6 +156,164 @@ function expectJsonRejected(text: unknown, expected: unknown = makeExpected()): 
     invalidJsonResult,
   )
 }
+
+describe('encodeDatabaseRestoreRequestMetadata', () => {
+  it('encodes the fixed V1 field order and round-trips through the current decoder', () => {
+    const record = makeRecord()
+    const before = descriptorSnapshot(record)
+    const result = encodeDatabaseRestoreRequestMetadata(record, makeExpected())
+
+    expect(result).toEqual({
+      ok: true,
+      text: canonicalText,
+      requestId: validRequestId,
+      verification: 'database-only-request-metadata',
+      restoreReady: false,
+    })
+    expect(Reflect.ownKeys(result).sort()).toEqual([
+      'ok',
+      'requestId',
+      'restoreReady',
+      'text',
+      'verification',
+    ])
+    if (result.ok) {
+      expect(decodeDatabaseRestoreRequestMetadata(result.text, makeExpected())).toEqual(
+        successResult,
+      )
+    }
+    expect(descriptorSnapshot(record)).toEqual(before)
+  })
+
+  it('rejects non-closed record shapes without invoking accessors or toJSON', () => {
+    let getterCalls = 0
+    let toJSONCalls = 0
+    let expectedGetterCalls = 0
+
+    const accessorRecord = makeRecord()
+    Object.defineProperty(accessorRecord, 'requestId', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        getterCalls += 1
+        return validRequestId
+      },
+    })
+
+    const extraKeyRecord = {
+      ...makeRecord(),
+      toJSON() {
+        toJSONCalls += 1
+        return canonicalText
+      },
+    }
+
+    const customPrototypeRecord = Object.assign(
+      Object.create({
+        toJSON() {
+          toJSONCalls += 1
+          return canonicalText
+        },
+      }) as Record<string, unknown>,
+      makeRecord(),
+    )
+
+    const symbolKeyRecord = makeRecord()
+    Object.defineProperty(symbolKeyRecord, Symbol('extra'), {
+      configurable: true,
+      enumerable: true,
+      value: true,
+    })
+
+    const missingFieldRecord = makeRecord()
+    delete missingFieldRecord.expiresAtMs
+
+    const hiddenFieldRecord = makeRecord()
+    Object.defineProperty(hiddenFieldRecord, 'schemaVersion', {
+      configurable: true,
+      enumerable: false,
+      value: 7,
+    })
+
+    const expectedWithGetter = makeExpected()
+    Object.defineProperty(expectedWithGetter, 'nowMs', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        expectedGetterCalls += 1
+        return nowMs
+      },
+    })
+
+    for (const record of [
+      accessorRecord,
+      extraKeyRecord,
+      customPrototypeRecord,
+      symbolKeyRecord,
+      missingFieldRecord,
+      hiddenFieldRecord,
+    ]) {
+      expect(
+        encodeDatabaseRestoreRequestMetadata(record, expectedWithGetter),
+      ).toEqual(invalidJsonResult)
+    }
+
+    expect(getterCalls).toBe(0)
+    expect(toJSONCalls).toBe(0)
+    expect(expectedGetterCalls).toBe(0)
+  })
+
+  it('rejects nested non-primitive field values without invoking their toJSON', () => {
+    let nestedToJSONCalls = 0
+    const nestedValue = {
+      toJSON() {
+        nestedToJSONCalls += 1
+        return targetPath
+      },
+    }
+
+    expect(
+      encodeDatabaseRestoreRequestMetadata(
+        makeRecord({ targetDatabasePath: nestedValue }),
+        makeExpected(),
+      ),
+    ).toEqual(invalidMetadataResult)
+    expect(nestedToJSONCalls).toBe(0)
+  })
+
+  it('preserves metadata rejection codes for TTL errors, expiry, and expected-field mismatches', () => {
+    expect(
+      encodeDatabaseRestoreRequestMetadata(
+        makeRecord({ expiresAtMs: expiresAtMs + 1 }),
+        makeExpected(),
+      ),
+    ).toEqual(invalidMetadataResult)
+    expect(
+      encodeDatabaseRestoreRequestMetadata(
+        makeRecord(),
+        makeExpected({ nowMs: createdAtMs - 1 }),
+      ),
+    ).toEqual(notYetValidResult)
+    expect(
+      encodeDatabaseRestoreRequestMetadata(
+        makeRecord(),
+        makeExpected({ nowMs: expiresAtMs }),
+      ),
+    ).toEqual(expiredResult)
+    expect(
+      encodeDatabaseRestoreRequestMetadata(
+        makeRecord(),
+        makeExpected({ requestId: secondValidRequestId }),
+      ),
+    ).toEqual(mismatchResult)
+    expect(
+      encodeDatabaseRestoreRequestMetadata(
+        makeRecord(),
+        makeExpected({ targetDatabasePath: 'C:\\restore-fixture\\other\\database.sqlite' }),
+      ),
+    ).toEqual(mismatchResult)
+  })
+})
 
 function descriptorSnapshot(value: object) {
   return Reflect.ownKeys(value).map((key) => ({

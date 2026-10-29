@@ -1,0 +1,2 @@
+System.inform("GRM_KRKRZ_B1_FIXTURE\r\nPress OK to close this test window.", "GRM_KRKRZ_B1_FIXTURE");
+System.exit();

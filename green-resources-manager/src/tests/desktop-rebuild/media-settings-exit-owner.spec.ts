@@ -7,6 +7,7 @@ import FunUI from '../../fun-ui'
 import i18n from '../../locales'
 import ImageSettings from '../../components/settings/ImageSettings.vue'
 import NovelSettings from '../../components/settings/NovelSettings.vue'
+import SettingSelect from '../../components/settings/SettingSelect.vue'
 import FunSlider from '../../fun-ui/basic/Slider/FunSlider.vue'
 import FunSwitch from '../../fun-ui/basic/Switch/FunSwitch.vue'
 import saveManager from '../../utils/SaveManager'
@@ -214,6 +215,152 @@ describe.each([
     expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
     await expect(f.owner.prepareExit('final')).resolves.toEqual({ ok: true })
     expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Novel reader color-mode settings integration', () => {
+  async function mountNovelSettingsPage(settings: Record<string, unknown>) {
+    vi.stubGlobal('electronAPI', {})
+    vi.mocked(saveManager.loadSettings).mockResolvedValue(settings as never)
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
+    await router.push('/')
+    const wrapper = mount(SettingsView, { global: { plugins: [router, FunUI, i18n] } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    const owner = wrapper.vm as any
+    owner.selectCategory('novels')
+    await nextTick()
+    const childWrapper = wrapper.findComponent(NovelSettings)
+    return { wrapper, owner, childWrapper, child: childWrapper.vm as any }
+  }
+
+  function findReaderColorModeControl(child: VueWrapper) {
+    const controls = child.findAllComponents(SettingSelect)
+    if ((globalThis as any).process?.env?.GRM_READER_THEME_R3_DIAGNOSTIC === '1') {
+      const locale = (i18n.global as any).locale
+      console.info('[GRM_READER_THEME_R3_SETTING_SELECTS] ' + JSON.stringify({
+        locale: String(locale?.value ?? locale),
+        controls: controls.map(control => ({
+          title: control.props('title'),
+          options: (control.props('options') as Array<{ value: unknown; label: string }>).map(option => ({
+            value: option.value,
+            label: option.label,
+          })),
+        })),
+      }))
+    }
+    return controls.find(control => {
+      const options = control.props('options') as Array<{ value: unknown; label: string }>
+      return options.some(option => option.value === 'theme') && options.some(option => option.value === 'custom')
+    })
+  }
+
+  it('preserves ambiguous legacy colors on unrelated saves and enters custom in the same color update', async () => {
+    const { owner, child, childWrapper } = await mountNovelSettingsPage({ novel: {
+      listPageSize: 20,
+      readerSettings: {
+        fontSize: 16,
+        lineHeight: 1.6,
+        fontFamily: 'Arial, sans-serif',
+        backgroundColor: '#ffffff',
+        textColor: '#333333',
+        retainedReaderField: 'keep-me',
+      },
+    } })
+
+    expect(child.readerColorMode).toBe('custom')
+    expect(child.showLegacyColorNotice).toBe(true)
+    expect(findReaderColorModeControl(childWrapper)?.props('options')).toEqual([
+      { value: 'theme', label: i18n.global.t('settings.novels.colorModeTheme') },
+      { value: 'custom', label: i18n.global.t('settings.novels.colorModeCustom') },
+    ])
+
+    child.updateSetting('novelFontSize', 20)
+    expect(owner.settings.novelReaderColorMode).toBeUndefined()
+    const unrelatedSnapshot = owner.buildCleanSettingsSnapshot()
+    expect(unrelatedSnapshot.novel.readerSettings).not.toHaveProperty('colorMode')
+    expect(unrelatedSnapshot.novel.readerSettings.retainedReaderField).toBe('keep-me')
+
+    child.updateSetting('novelBackgroundColor', '#9a7856')
+    expect(owner.settings.novelReaderColorMode).toBe('custom')
+    const colorSnapshot = owner.buildCleanSettingsSnapshot()
+    expect(colorSnapshot.novel.readerSettings).toMatchObject({
+      colorMode: 'custom',
+      backgroundColor: '#9a7856',
+      textColor: '#333333',
+      retainedReaderField: 'keep-me',
+    })
+    expect(colorSnapshot).not.toHaveProperty('novelReaderColorMode')
+  })
+
+  it('saves an explicit theme selection with its backup colors and reloads the same mode', async () => {
+    const initial = { novel: {
+      listPageSize: 20,
+      readerSettings: {
+        fontSize: 18,
+        lineHeight: 1.8,
+        fontFamily: 'Arial, sans-serif',
+        backgroundColor: '#fffdf9',
+        textColor: '#2b3c58',
+        retainedReaderField: { bookmark: 4 },
+      },
+    } }
+    const first = await mountNovelSettingsPage(initial)
+    const control = findReaderColorModeControl(first.childWrapper)
+    expect(control).toBeTruthy()
+    control!.vm.$emit('update:modelValue', 'theme')
+    await nextTick()
+    expect(first.owner.settings.novelReaderColorMode).toBe('theme')
+
+    vi.mocked(saveManager.saveSettings).mockClear()
+    expect(await first.owner.autoSave()).toBe(true)
+    const saveCalls = vi.mocked(saveManager.saveSettings).mock.calls
+    const saved = saveCalls[saveCalls.length - 1]?.[0] as any
+    expect(saved.novel.readerSettings).toMatchObject({
+      colorMode: 'theme',
+      backgroundColor: '#fffdf9',
+      textColor: '#2b3c58',
+      retainedReaderField: { bookmark: 4 },
+    })
+    expect(saved).not.toHaveProperty('novelReaderColorMode')
+
+    const firstIndex = wrappers.findIndex(wrapper => wrapper === first.wrapper)
+    if (firstIndex >= 0) wrappers.splice(firstIndex, 1)
+    first.wrapper.unmount()
+    const second = await mountNovelSettingsPage(saved)
+    expect(second.child.readerColorMode).toBe('theme')
+    expect(second.child.showLegacyColorNotice).toBe(false)
+  })
+
+  it('keeps explicitly custom white and black colors as custom without a legacy prompt', async () => {
+    const { owner, child } = await mountNovelSettingsPage({ novel: {
+      listPageSize: 20,
+      readerSettings: { colorMode: 'custom', backgroundColor: '#ffffff', textColor: '#333333' },
+    } })
+
+    expect(child.readerColorMode).toBe('custom')
+    expect(child.showLegacyColorNotice).toBe(false)
+    expect(owner.buildCleanSettingsSnapshot().novel.readerSettings).toMatchObject({
+      colorMode: 'custom', backgroundColor: '#ffffff', textColor: '#333333',
+    })
+  })
+
+  it('preserves an unknown mode and its missing color fields on an unrelated snapshot', async () => {
+    const { owner, child } = await mountNovelSettingsPage({ novel: {
+      listPageSize: 20,
+      readerSettings: { colorMode: 'future-mode', retainedReaderField: 'keep-me' },
+    } })
+
+    expect(owner.settings.novelReaderColorMode).toBeUndefined()
+    const snapshot = owner.buildCleanSettingsSnapshot()
+    expect(snapshot.novel.readerSettings).toMatchObject({
+      colorMode: 'future-mode',
+      retainedReaderField: 'keep-me',
+    })
+    expect(snapshot.novel.readerSettings).not.toHaveProperty('backgroundColor')
+    expect(snapshot.novel.readerSettings).not.toHaveProperty('textColor')
+    expect(child.readerColorMode).toBe('theme')
+    expect(child.showLegacyColorNotice).toBe(false)
   })
 })
 

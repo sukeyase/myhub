@@ -87,12 +87,26 @@ const ControlledShellHost = defineComponent({
     /** 本次关闭 emit 期间要打开的弹窗类型；两者都是项目真实结构（根节点无 aria-modal）。 */
     closeDialogKind: { type: String as () => 'alert' | 'confirm', default: 'alert' },
     reopenOnClose: { type: Boolean, default: false },
+    rightCloseBehavior: { type: String as () => 'accept' | 'reject' | 'reopen', default: 'accept' },
   },
   setup(props) {
     const leftOpen = ref(props.initialLeftOpen)
     const rightOpen = ref(props.initialRightOpen)
     const dialogOpen = ref(false)
     const consumedEscapeCount = ref(0)
+    const updateRight = (open: boolean) => {
+      if (open) {
+        rightOpen.value = true
+        return
+      }
+      if (props.rightCloseBehavior === 'reject') return
+      if (props.rightCloseBehavior === 'reopen') {
+        rightOpen.value = false
+        rightOpen.value = true
+        return
+      }
+      rightOpen.value = false
+    }
     const toggles = (event: boolean) => {
       if (props.openDialogOnClose) dialogOpen.value = true
       if (props.reopenOnClose) leftOpen.value = true
@@ -104,7 +118,7 @@ const ControlledShellHost = defineComponent({
       consumedEscapeCount.value += 1
       event.preventDefault()
     }
-    return { leftOpen, rightOpen, dialogOpen, toggles, consumeEscape, consumedEscapeCount }
+    return { leftOpen, rightOpen, dialogOpen, toggles, updateRight, consumeEscape, consumedEscapeCount }
   },
   template: `
     <div>
@@ -114,14 +128,15 @@ const ControlledShellHost = defineComponent({
         :overlay-close-rail="rail"
         id-prefix="controlled-panels"
         @update:left-open="toggles"
-        @update:right-open="rightOpen = $event"
+        @update:right-open="updateRight"
       >
         <template #header><h1>Controlled</h1></template>
         <template #left><nav>Collections</nav></template>
         <template #main><article>Resources</article></template>
-        <template #right>
+        <template #right="{ closePanel }">
           <section>
             Details
+            <button type="button" data-testid="right-slot-close" @click="closePanel">close right panel</button>
             <button type="button" data-testid="inner-consumer" @keydown="consumeEscape">inner consumer</button>
           </section>
         </template>
@@ -523,6 +538,117 @@ describe('AdaptiveWorkspaceShell', () => {
     expect(document.activeElement).toBe(rightToggle)
     expect(host.get('.adaptive-workspace-shell__panel--left').classes()).not.toContain('adaptive-workspace-shell__panel--overlay')
     expect((host.get('.adaptive-workspace-shell__toggle--left').element as HTMLButtonElement).hidden).toBe(false)
+  })
+
+  it('returns focus to the right header toggle after an accepted docked slot close', async () => {
+    installMatchMedia(1280)
+    const host = mountControlledHost({ initialRightOpen: true })
+    await settleFocus()
+    const shell = host.findComponent(AdaptiveWorkspaceShell)
+    expect(shell.attributes('data-viewport-mode')).toBe('desktop')
+    expect(host.find('.adaptive-workspace-shell__panel--right').classes()).not.toContain('adaptive-workspace-shell__panel--overlay')
+
+    const toggle = host.get('.adaptive-workspace-shell__toggle--right').element as HTMLButtonElement
+    const focusSpy = vi.spyOn(toggle, 'focus')
+    const close = host.get('[data-testid="right-slot-close"]')
+    ;(close.element as HTMLButtonElement).focus()
+    await close.trigger('click')
+    await settleFocus()
+
+    expect(shell.emitted('update:rightOpen')).toEqual([[false]])
+    expect(host.vm.rightOpen).toBe(false)
+    expect(host.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+    expect(focusSpy).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(toggle)
+  })
+
+  it('does not return docked focus when the controlled parent rejects or immediately reopens the close', async () => {
+    installMatchMedia(1280)
+    for (const behavior of ['reject', 'reopen'] as const) {
+      const host = mountControlledHost({ initialRightOpen: true, rightCloseBehavior: behavior })
+      await settleFocus()
+      const toggle = host.get('.adaptive-workspace-shell__toggle--right').element as HTMLButtonElement
+      const focusSpy = vi.spyOn(toggle, 'focus')
+      const close = host.get('[data-testid="right-slot-close"]')
+      ;(close.element as HTMLButtonElement).focus()
+      await close.trigger('click')
+      await settleFocus()
+
+      expect(host.findComponent(AdaptiveWorkspaceShell).emitted('update:rightOpen')).toEqual([[false]])
+      expect(host.vm.rightOpen).toBe(true)
+      expect(host.find('.adaptive-workspace-shell__panel--right').exists()).toBe(true)
+      expect(focusSpy).not.toHaveBeenCalled()
+      expect(document.activeElement).not.toBe(toggle)
+    }
+  })
+
+  it('respects user focus movement and releases docked close listeners on settlement and unmount', async () => {
+    const addedListeners: EventListenerOrEventListenerObject[] = []
+    const removedListeners: EventListenerOrEventListenerObject[] = []
+    const originalAddEventListener = document.addEventListener.bind(document)
+    const originalRemoveEventListener = document.removeEventListener.bind(document)
+    const addSpy = vi.spyOn(document, 'addEventListener').mockImplementation(
+      ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+        if (type === 'focusin' && (typeof options === 'boolean' ? options : options?.capture === true)) {
+          addedListeners.push(listener)
+        }
+        originalAddEventListener(type, listener, options)
+      }) as typeof document.addEventListener,
+    )
+    const removeSpy = vi.spyOn(document, 'removeEventListener').mockImplementation(
+      ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
+        if (type === 'focusin' && (typeof options === 'boolean' ? options : options?.capture === true)) {
+          removedListeners.push(listener)
+        }
+        originalRemoveEventListener(type, listener, options)
+      }) as typeof document.removeEventListener,
+    )
+    try {
+      installMatchMedia(1280)
+      const outside = document.createElement('button')
+      outside.type = 'button'
+      outside.textContent = 'outside'
+      document.body.appendChild(outside)
+      testDomNodes.push(outside)
+
+      const movedFocusHost = mountControlledHost({ initialRightOpen: true })
+      await settleFocus()
+      const movedFocusToggle = movedFocusHost.get('.adaptive-workspace-shell__toggle--right').element as HTMLButtonElement
+      const movedFocusSpy = vi.spyOn(movedFocusToggle, 'focus')
+      const movedFocusClose = movedFocusHost.get('[data-testid="right-slot-close"]')
+      ;(movedFocusClose.element as HTMLButtonElement).focus()
+      const movedFocusPending = movedFocusClose.trigger('click')
+      expect(addedListeners).toHaveLength(1)
+      outside.focus()
+      await movedFocusPending
+      await settleFocus()
+
+      expect(movedFocusHost.find('.adaptive-workspace-shell__panel--right').exists()).toBe(false)
+      expect(document.activeElement).toBe(outside)
+      expect(movedFocusSpy).not.toHaveBeenCalled()
+      expect(removedListeners).toEqual(addedListeners)
+
+      const unmountingHost = mountControlledHost({ initialRightOpen: true })
+      await settleFocus()
+      const unmountToggle = unmountingHost.get('.adaptive-workspace-shell__toggle--right').element as HTMLButtonElement
+      const unmountFocusSpy = vi.spyOn(unmountToggle, 'focus')
+      const unmountClose = unmountingHost.get('[data-testid="right-slot-close"]')
+      ;(unmountClose.element as HTMLButtonElement).focus()
+      const unmountPending = unmountClose.trigger('click')
+      expect(addedListeners).toHaveLength(2)
+      unmountingHost.unmount()
+      expect(removedListeners).toEqual(addedListeners)
+      await unmountPending
+      await settleFocus()
+
+      expect(unmountFocusSpy).not.toHaveBeenCalled()
+      expect(removedListeners).toEqual(addedListeners)
+      expect(addSpy).toHaveBeenCalled()
+      expect(removeSpy).toHaveBeenCalled()
+    } finally {
+      addSpy.mockRestore()
+      removeSpy.mockRestore()
+    }
   })
 
   it('does not restore focus to a toggle whose ancestor is inert or hidden', async () => {

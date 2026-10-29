@@ -13,6 +13,7 @@
  */
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
@@ -66,6 +67,7 @@ function makeRouter(): Router {
       { path: '/', name: 'home', component: { template: '<div />' } },
       { path: '/search', name: 'search', component: { template: '<div />' } },
       { path: '/games', name: 'games', component: { template: '<div />' } },
+      { path: '/novels', name: 'novels', component: { template: '<div />' } },
       { path: '/videos', name: 'videos', component: { template: '<div />' } },
     ],
   })
@@ -168,6 +170,157 @@ describe('SearchView 真实集成（SV）', () => {
     const last = api.searchQuery.mock.calls[api.searchQuery.mock.calls.length - 1][0]
     expect(last).toMatchObject({ keyword: '塞尔达' })
     expect(w.text()).toContain('塞尔达')
+  })
+
+  it('SV-input-01: 共享字段保留原生输入钩子、可访问名称与初始焦点', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({ hits: [], total: 0 }))
+    const { w } = await mountSearch({ keyword: '已有词' })
+
+    const input = w.get('input.search-input')
+    expect(input.attributes('type')).toBe('text')
+    expect(input.attributes('placeholder')).toBeTruthy()
+    expect(input.attributes('aria-label')).toBe(input.attributes('placeholder'))
+    expect(input.element).toBe(document.activeElement)
+    expect(w.find('.search-icon').exists()).toBe(true)
+
+    const clearButton = w.get('button.clear-btn')
+    expect(clearButton.attributes('aria-label')).toBeTruthy()
+    expect(clearButton.attributes('aria-label')).toBe(clearButton.attributes('title'))
+  })
+
+  it('SV-input-02: 普通输入等待完整300ms后只提交trim后的关键词', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({ hits: [], total: 0 }))
+    const { w } = await mountSearch()
+    const initialCalls = api.searchQuery.mock.calls.length
+
+    vi.useFakeTimers()
+    try {
+      await w.get('input.search-input').setValue('  星海  ')
+      await vi.advanceTimersByTimeAsync(299)
+      expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls)
+
+      await vi.advanceTimersByTimeAsync(1)
+      vi.useRealTimers()
+      await flushPromises()
+      await flushPromises()
+
+      expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls + 1)
+      const lastQuery = api.searchQuery.mock.calls[initialCalls]![0]
+      expect(lastQuery).toMatchObject({ keyword: '星海' })
+    } finally {
+      unmountSearchView(w)
+      vi.useRealTimers()
+    }
+  })
+
+  it('SV-input-03: Enter立即提交一次并保留URL中的其它搜索条件', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({ hits: [], total: 0 }))
+    const { w, router } = await mountSearch({ keyword: '旧词', tags: 'A', categoryIds: 'games' })
+    const initialCalls = api.searchQuery.mock.calls.length
+
+    vi.useFakeTimers()
+    try {
+      const input = w.get('input.search-input')
+      await input.setValue('  新词  ')
+      await input.trigger('keyup.enter')
+      await nextTick()
+      expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls + 1)
+
+      await vi.advanceTimersByTimeAsync(300)
+      vi.useRealTimers()
+      await flushPromises()
+      await flushPromises()
+
+      expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls + 1)
+      const lastQuery = api.searchQuery.mock.calls[initialCalls]![0]
+      expect(lastQuery).toMatchObject({ keyword: '新词', includeTags: ['A'], categoryIds: ['games'] })
+      expect(router.currentRoute.value.query.keyword).toBe('新词')
+      expect(String(router.currentRoute.value.query.tags)).toBe('A')
+      expect(router.currentRoute.value.query.categoryIds).toBe('games')
+    } finally {
+      unmountSearchView(w)
+      vi.useRealTimers()
+    }
+  })
+
+  it('SV-input-04: 中文组合输入只搜索compositionend后的完整文本', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({ hits: [], total: 0 }))
+    const { w } = await mountSearch()
+    const initialCalls = api.searchQuery.mock.calls.length
+
+    vi.useFakeTimers()
+    try {
+      const input = w.get('input.search-input').element as HTMLInputElement
+      input.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+      input.value = '未完成'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(300)
+      expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls)
+
+      input.value = '中文组合'
+      input.dispatchEvent(new Event('compositionend', { bubbles: true }))
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(300)
+      vi.useRealTimers()
+      await flushPromises()
+      await flushPromises()
+
+      expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls + 1)
+      const lastQuery = api.searchQuery.mock.calls[initialCalls]![0]
+      expect(lastQuery).toMatchObject({ keyword: '中文组合' })
+      expect(lastQuery).not.toMatchObject({ keyword: '未完成' })
+    } finally {
+      unmountSearchView(w)
+      vi.useRealTimers()
+    }
+  })
+
+  it('SV-input-05: 共享清空事件清除关键词、保留其它条件并恢复输入焦点', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({ hits: [], total: 0 }))
+    const { w, router } = await mountSearch({ keyword: '已提交', tags: 'A', categoryIds: 'games' })
+    const initialCalls = api.searchQuery.mock.calls.length
+    const input = w.get('input.search-input')
+
+    await w.get('button.clear-btn').trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect((input.element as HTMLInputElement).value).toBe('')
+    expect(input.element).toBe(document.activeElement)
+    expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls + 1)
+    const lastQuery = api.searchQuery.mock.calls[initialCalls]![0]
+    expect(lastQuery).toMatchObject({ includeTags: ['A'], categoryIds: ['games'] })
+    expect(lastQuery).not.toHaveProperty('keyword')
+    expect(router.currentRoute.value.query.keyword).toBeUndefined()
+    expect(String(router.currentRoute.value.query.tags)).toBe('A')
+    expect(router.currentRoute.value.query.categoryIds).toBe('games')
+  })
+
+  it('SV-input-06: 卸载搜索页会取消尚未到期的关键词查询', async () => {
+    stubApi()
+    api.searchQuery.mockResolvedValue(okData({ hits: [], total: 0 }))
+    const { w } = await mountSearch()
+    const initialCalls = api.searchQuery.mock.calls.length
+    let unmounted = false
+
+    vi.useFakeTimers()
+    try {
+      await w.get('input.search-input').setValue('不应晚到')
+      unmountSearchView(w)
+      unmounted = true
+
+      await vi.advanceTimersByTimeAsync(300)
+      expect(api.searchQuery).toHaveBeenCalledTimes(initialCalls)
+    } finally {
+      if (!unmounted) unmountSearchView(w)
+      vi.useRealTimers()
+    }
   })
 
   it('SV-03: Tag A 后叠加 Tag B（Facet AND 按钮）→ includeTags [A,B] AND 缩小', async () => {
@@ -524,6 +677,91 @@ describe('SearchView 真实集成（SV）', () => {
     expect(w.find('.result-kind-resource').exists()).toBe(true)
     expect(w.find('.result-kind-folder').exists()).toBe(true)
     expect(w.find('.result-kind-mediaGroup').exists()).toBe(true)
+  })
+
+  it('SV-page-label-01: 三种命中使用分类名或本地化页面名，未知页显示未命名分类', async () => {
+    stubApi()
+    const customPageId = 'videos'
+    api.categoryList.mockResolvedValue({
+      ok: true,
+      data: { categories: [categoryRecord('anime-series', '  '), categoryRecord(customPageId, '我的电影页')] },
+    })
+    api.searchQuery.mockResolvedValue(okData({
+      hits: [
+        resHit('novel-1', '小说资源', { pageId: 'novels', resourceType: 'novel', resourceId: 'novel-1' }),
+        resHit('unknown-1', '未知页面资源', { pageId: 'new-page-id' }),
+        folderHit('folder-1', '番剧文件夹', { pageId: 'anime-series' }),
+        groupHit('group-1', '媒体组', { pageId: customPageId }),
+      ],
+      total: 4,
+    }))
+    const { w } = await mountSearch({ keyword: 'x' })
+
+    const resources = w.findAll('.result-kind-resource')
+    expect(resources[0].find('.result-meta').text()).toContain('小说')
+    expect(resources[0].find('.result-meta').text()).not.toContain('novels')
+    expect(resources[1].find('.result-meta').text()).toContain('未命名分类')
+    expect(resources[1].find('.result-meta').text()).not.toContain('new-page-id')
+    expect(w.find('.result-kind-folder .result-meta').text()).toContain('番剧')
+    expect(w.find('.result-kind-folder .result-meta').text()).not.toContain('anime-series')
+    expect(w.find('.result-kind-mediaGroup .result-meta').text()).toContain('我的电影页')
+    expect(w.find('.result-kind-mediaGroup .result-meta').text()).not.toContain(customPageId)
+
+    const originalLocale = i18n.global.locale.value as string
+    try {
+      setLanguage('en')
+      await nextTick()
+      expect(resources[0].find('.result-meta').text()).toContain('Novel')
+      expect(resources[1].find('.result-meta').text()).toContain('Unnamed category')
+      expect(w.find('.result-kind-folder .result-meta').text()).toContain('Anime')
+      expect(w.find('.result-kind-mediaGroup .result-meta').text()).toContain('我的电影页')
+    } finally {
+      setLanguage(originalLocale)
+      await nextTick()
+    }
+  })
+
+  it('SV-page-label-02: 分类广播刷新标签，深链仍携带原页面与资源身份', async () => {
+    stubApi()
+    let categoryChanged: ((payload: unknown) => void) | null = null
+    api.onCategoriesChanged.mockImplementation((listener: (payload: unknown) => void) => {
+      categoryChanged = listener
+      return () => {}
+    })
+    api.categoryList
+      .mockResolvedValueOnce({ ok: true, data: { categories: [] } })
+      .mockResolvedValueOnce({ ok: true, data: { categories: [categoryRecord('novels', '我的小说书架', 'system')] } })
+    api.searchQuery.mockResolvedValue(okData({
+      hits: [resHit('novel-2', '书名', { pageId: 'novels', resourceType: 'novel', resourceId: 'novel-2' })],
+      total: 1,
+    }))
+    const { w, router } = await mountSearch({ keyword: 'x' })
+    const meta = w.find('.result-kind-resource .result-meta')
+    expect(meta.text()).toContain('小说')
+    expect(meta.text()).not.toContain('novels')
+
+    vi.useFakeTimers()
+    try {
+      expect(categoryChanged).toBeTypeOf('function')
+      categoryChanged?.({})
+      await vi.advanceTimersByTimeAsync(300)
+      vi.useRealTimers()
+      await flushPromises()
+      await nextTick()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(meta.text()).toContain('我的小说书架')
+    expect(meta.text()).not.toContain('novels')
+    await w.find('.result-kind-resource .result-main').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('novels')
+    expect(router.currentRoute.value.query).toMatchObject({
+      pageId: 'novels',
+      resourceId: 'novel-2',
+      resourceType: 'novel',
+    })
   })
 
   it('SV-08: cursor 加载更多 → search-query 携带 cursor 并追加', async () => {

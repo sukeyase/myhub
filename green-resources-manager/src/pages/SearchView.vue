@@ -1,212 +1,211 @@
 <template>
   <div class="search-view">
     <div class="search-content">
-      <!-- 第21阶段 Round 4A 视觉修复：统一迁移到共享 AppPageHeader，
-           修复索引按钮放入 actions 插槽（保留原有功能/loading/disabled/事件行为） -->
-      <AppPageHeader
-        :title="$t('search.title')"
-        :description="$t('search.description')"
-        icon="search"
-      >
-        <template #actions>
-          <button
-            class="search-maintain-btn"
-            :disabled="reconciling"
-            @click="repairIndex"
-          >
-            {{ reconciling ? $t('search.busy.repairRunning') : $t('search.busy.repairIndex') }}
-          </button>
-        </template>
-      </AppPageHeader>
-
-      <div class="search-box-container">
-        <div class="search-box">
-          <input
-            type="text"
-            v-model="keywordInput"
-            @input="onKeywordInput"
-            @keyup.enter="commitKeyword"
-            :placeholder="$t('search.placeholder')"
-            class="search-input"
-            ref="searchInput"
-          >
-          <span class="search-icon"><AppIcon name="search" decorative size="16" /></span>
-          <button
-            v-if="keywordInput"
-            class="clear-btn"
-            @click="clearKeyword"
-            :title="$t('search.clearSearch')"
-            :aria-label="$t('search.clearSearch')"
-          ><AppIcon name="close" decorative size="14" /></button>
-        </div>
-      </div>
-
-      <!-- 渐进条件条（多 Tag 默认 AND / OR / 排除 / 逐项移除） -->
-      <SearchConditionBar
-        :conditions="conditions"
-        :categories="categories"
-        :resource-class-options="resourceClassOptions"
-        @remove-tag="removeTag"
-        @remove-exclude="removeExcludeTag"
-        @remove-resource-class="removeResourceClass"
-        @remove-category="removeCategory"
-        @set-mode="setMode"
-        @remove-condition="removeCondition"
-        @clear-all="clearAllConditions"
-      />
-
-      <div v-if="state.searched" class="search-body">
-        <aside class="search-facets">
-          <SearchFilterControls
-            :conditions="conditions"
-            :categories="categoryOptions"
-            :categories-loading="categoriesLoading"
-            :categories-error="categoriesError"
-            :resource-class-options="resourceClassOptions"
-            :custom-category-scope="true"
-            @change="applyFilterChange"
-            @retry="retryCategories"
-          >
-            <template #tags>
-              <SearchFacetPanel
-                :facets="state.facets"
-                :searched="state.searched"
-                :loading="state.loading"
-                :has-error="!!state.error"
-                :total="state.total"
-                :title="$t('search.facet.currentScopeTitle')"
-                @facet-include="onFacetAction($event, 'include')"
-                @facet-any="onFacetAction($event, 'any')"
-                @facet-exclude="onFacetAction($event, 'exclude')"
-                @retry="retry"
-              />
-            </template>
-          </SearchFilterControls>
-        </aside>
-
-        <section class="search-results-area">
-          <!-- loading（AppStateBlock 共享状态块） -->
-          <AppStateBlock
-            v-if="state.loading && state.hits.length === 0"
-            state="loading"
-            :description="$t('search.status.loading')"
-          />
-
-          <!-- error（BUSY 只能提示稍后重试，不提供会再次启动协调的入口） -->
-          <AppStateBlock
-            v-else-if="state.error"
-            state="error"
-            :title="errorText"
-            :action-label="$t('search.errors.retry')"
-            @action="retry"
-          />
-
-          <!-- empty -->
-          <AppStateBlock
-            v-else-if="state.total === 0"
-            state="empty"
-            :title="$t('search.noResults')"
-            :illustration-semantic="emptySemantic"
-          />
-
-          <!-- results -->
-          <div v-else class="results-list">
-            <div
-              v-for="hit in state.hits"
-              :key="hitKey(hit)"
-              class="result-item"
-              :class="'result-kind-' + hit.kind"
+      <div class="search-reading-surface" data-reading-surface="module">
+        <!-- 第21阶段 Round 4A 视觉修复：统一迁移到共享 AppPageHeader，
+             修复索引按钮放入 actions 插槽（保留原有功能/loading/disabled/事件行为） -->
+        <AppPageHeader
+          :title="$t('search.title')"
+          :description="$t('search.description')"
+          icon="search"
+        >
+          <template #actions>
+            <button
+              class="search-maintain-btn"
+              :disabled="reconciling"
+              @click="repairIndex"
             >
-              <!-- 资源命中 -->
-              <template v-if="hit.kind === 'resource'">
-                <div class="result-main" @click="openResource(hit)" role="button" tabindex="0" @keydown.enter="openResource(hit)">
-                  <span class="result-icon"><AppIcon name="file" decorative size="18" /></span>
-                  <div class="result-content">
-                    <div class="result-name">{{ hit.name || hit.id }}</div>
-                    <div class="result-meta">
-                      <span>{{ $t('search.kinds.resource') }}</span>
-                      <span>·</span>
-                      <span>{{ hit.pageId }}</span>
-                      <span v-if="hit.isFavorite" class="meta-fav"><AppIcon name="star-filled" decorative size="13" /></span>
-                      <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
-                    </div>
-                    <div v-if="hit.description" class="result-description">{{ hit.description }}</div>
-                    <div v-if="hit.tags.length > 0" class="result-tags">
-                      <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="result-actions">
-                  <!-- 打开/播放/阅读/浏览：必须经 openResourceHit → executeActionHandler → executeGuardedResourceAction 守卫链 -->
-                  <button class="btn btn-primary" @click="launchResource(hit)">{{ $t('search.actions.open') }}</button>
-                  <button class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
-                </div>
-              </template>
-
-              <!-- 文件夹命中 -->
-              <template v-else-if="hit.kind === 'folder'">
-                <div class="result-main" @click="locateFolder(hit)">
-                  <span class="result-icon"><AppIcon name="folder" decorative size="18" /></span>
-                  <div class="result-content">
-                    <div class="result-name">{{ hit.name || hit.folderId }}</div>
-                    <div class="result-meta">
-                      <span>{{ $t('search.kinds.folder') }}</span>
-                      <span>·</span>
-                      <span>{{ hit.pageId }}</span>
-                      <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
-                    </div>
-                    <div v-if="hit.tags.length > 0" class="result-tags">
-                      <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
-                    </div>
-                    <div v-if="hit.ancestors && hit.ancestors.length > 0" class="result-ancestors">
-                      <span v-for="(anc, idx) in hit.ancestors" :key="anc.folderId">
-                        {{ idx > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <div class="result-actions">
-                  <button class="btn btn-primary" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</button>
-                </div>
-              </template>
-
-              <!-- 媒体组命中 -->
-              <template v-else>
-                <div class="result-main" @click="openGroup(hit)">
-                  <span class="result-icon"><AppIcon name="video" decorative size="18" /></span>
-                  <div class="result-content">
-                    <div class="result-name">{{ hit.displayName || hit.groupId }}</div>
-                    <div class="result-meta">
-                      <span>{{ $t('search.kinds.mediaGroup') }}</span>
-                      <span>·</span>
-                      <span>{{ hit.pageId }}</span>
-                      <span>·</span>
-                      <span>{{ $t('search.mediaGroup.memberCount', { count: hit.memberCount }) }}</span>
-                      <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
-                    </div>
-                    <div v-if="hit.matchedMembers && hit.matchedMembers.length > 0" class="result-tags">
-                      <span v-for="m in hit.matchedMembers" :key="m.resourceType + ':' + m.resourceId" class="tag-pill">{{ m.name }}</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="result-actions">
-                  <button class="btn btn-primary" @click="openGroup(hit)">{{ $t('search.actions.openDetail') }}</button>
-                </div>
-              </template>
-            </div>
-
-            <!-- load more -->
-            <div v-if="state.hasMore" class="load-more-wrap">
-              <button class="btn load-more-btn" :disabled="state.loading" @click="loadMore">
-                {{ state.loading ? $t('search.status.loadingMore') : $t('search.status.loadMore') }}
-              </button>
-            </div>
+              {{ reconciling ? $t('search.busy.repairRunning') : $t('search.busy.repairIndex') }}
+            </button>
+          </template>
+        </AppPageHeader>
+  
+        <div class="search-box-container">
+          <div class="search-box">
+            <AppSearchField
+              v-model="keywordInput"
+              @input="onKeywordInput"
+              @keyup.enter="commitKeyword"
+              @clear="clearKeyword"
+              :placeholder="$t('search.placeholder')"
+              :aria-label="$t('search.placeholder')"
+              :clear-label="$t('search.clearSearch')"
+              type="text"
+              input-class="search-input"
+              clear-button-class="clear-btn"
+              leading-icon-class="search-icon"
+              ref="searchInput"
+            />
           </div>
-        </section>
-      </div>
-
-      <div v-else class="search-placeholder">
-        <p>{{ $t('search.startSearch') }}</p>
+        </div>
+  
+        <!-- 渐进条件条（多 Tag 默认 AND / OR / 排除 / 逐项移除） -->
+        <SearchConditionBar
+          :conditions="conditions"
+          :categories="categories"
+          :resource-class-options="resourceClassOptions"
+          @remove-tag="removeTag"
+          @remove-exclude="removeExcludeTag"
+          @remove-resource-class="removeResourceClass"
+          @remove-category="removeCategory"
+          @set-mode="setMode"
+          @remove-condition="removeCondition"
+          @clear-all="clearAllConditions"
+        />
+  
+        <div v-if="state.searched" class="search-body">
+          <aside class="search-facets">
+            <SearchFilterControls
+              :conditions="conditions"
+              :categories="categoryOptions"
+              :categories-loading="categoriesLoading"
+              :categories-error="categoriesError"
+              :resource-class-options="resourceClassOptions"
+              :custom-category-scope="true"
+              @change="applyFilterChange"
+              @retry="retryCategories"
+            >
+              <template #tags>
+                <SearchFacetPanel
+                  :facets="state.facets"
+                  :searched="state.searched"
+                  :loading="state.loading"
+                  :has-error="!!state.error"
+                  :total="state.total"
+                  :title="$t('search.facet.currentScopeTitle')"
+                  @facet-include="onFacetAction($event, 'include')"
+                  @facet-any="onFacetAction($event, 'any')"
+                  @facet-exclude="onFacetAction($event, 'exclude')"
+                  @retry="retry"
+                />
+              </template>
+            </SearchFilterControls>
+          </aside>
+  
+          <section class="search-results-area">
+            <!-- loading（AppStateBlock 共享状态块） -->
+            <AppStateBlock
+              v-if="state.loading && state.hits.length === 0"
+              state="loading"
+              :description="$t('search.status.loading')"
+            />
+  
+            <!-- error（BUSY 只能提示稍后重试，不提供会再次启动协调的入口） -->
+            <AppStateBlock
+              v-else-if="state.error"
+              state="error"
+              :title="errorText"
+              :action-label="$t('search.errors.retry')"
+              @action="retry"
+            />
+  
+            <!-- empty -->
+            <AppStateBlock
+              v-else-if="state.total === 0"
+              state="empty"
+              :title="$t('search.noResults')"
+              :illustration-semantic="emptySemantic"
+            />
+  
+            <!-- results -->
+            <div v-else class="results-list">
+              <div
+                v-for="hit in state.hits"
+                :key="hitKey(hit)"
+                class="result-item"
+                :class="'result-kind-' + hit.kind"
+              >
+                <!-- 资源命中 -->
+                <template v-if="hit.kind === 'resource'">
+                  <div class="result-main" @click="openResource(hit)" role="button" tabindex="0" @keydown.enter="openResource(hit)">
+                    <span class="result-icon"><AppIcon name="file" decorative size="18" /></span>
+                    <div class="result-content">
+                      <div class="result-name">{{ hit.name || hit.id }}</div>
+                      <div class="result-meta">
+                        <span>{{ $t('search.kinds.resource') }}</span>
+                        <span>·</span>
+                        <span>{{ pageLabel(hit.pageId) }}</span>
+                        <span v-if="hit.isFavorite" class="meta-fav"><AppIcon name="star-filled" decorative size="13" /></span>
+                        <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                      </div>
+                      <div v-if="hit.description" class="result-description">{{ hit.description }}</div>
+                      <div v-if="hit.tags.length > 0" class="result-tags">
+                        <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="result-actions">
+                    <!-- 打开/播放/阅读/浏览：必须经 openResourceHit → executeActionHandler → executeGuardedResourceAction 守卫链 -->
+                    <button class="btn btn-primary" @click="launchResource(hit)">{{ $t('search.actions.open') }}</button>
+                    <button class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
+                  </div>
+                </template>
+  
+                <!-- 文件夹命中 -->
+                <template v-else-if="hit.kind === 'folder'">
+                  <div class="result-main" @click="locateFolder(hit)">
+                    <span class="result-icon"><AppIcon name="folder" decorative size="18" /></span>
+                    <div class="result-content">
+                      <div class="result-name">{{ hit.name || hit.folderId }}</div>
+                      <div class="result-meta">
+                        <span>{{ $t('search.kinds.folder') }}</span>
+                        <span>·</span>
+                        <span>{{ pageLabel(hit.pageId) }}</span>
+                        <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                      </div>
+                      <div v-if="hit.tags.length > 0" class="result-tags">
+                        <span v-for="tag in hit.tags" :key="tag" class="tag-pill">#{{ tag }}</span>
+                      </div>
+                      <div v-if="hit.ancestors && hit.ancestors.length > 0" class="result-ancestors">
+                        <span v-for="(anc, idx) in hit.ancestors" :key="anc.folderId">
+                          {{ idx > 0 ? ' / ' : '' }}{{ anc.name || anc.folderId }}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="result-actions">
+                    <button class="btn btn-primary" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</button>
+                  </div>
+                </template>
+  
+                <!-- 媒体组命中 -->
+                <template v-else>
+                  <div class="result-main" @click="openGroup(hit)">
+                    <span class="result-icon"><AppIcon name="video" decorative size="18" /></span>
+                    <div class="result-content">
+                      <div class="result-name">{{ hit.displayName || hit.groupId }}</div>
+                      <div class="result-meta">
+                        <span>{{ $t('search.kinds.mediaGroup') }}</span>
+                        <span>·</span>
+                        <span>{{ pageLabel(hit.pageId) }}</span>
+                        <span>·</span>
+                        <span>{{ $t('search.mediaGroup.memberCount', { count: hit.memberCount }) }}</span>
+                        <AppChip :tone="availTone(hit.availability)" class="meta-avail">{{ availabilityLabel(hit.availability) }}</AppChip>
+                      </div>
+                      <div v-if="hit.matchedMembers && hit.matchedMembers.length > 0" class="result-tags">
+                        <span v-for="m in hit.matchedMembers" :key="m.resourceType + ':' + m.resourceId" class="tag-pill">{{ m.name }}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="result-actions">
+                    <button class="btn btn-primary" @click="openGroup(hit)">{{ $t('search.actions.openDetail') }}</button>
+                  </div>
+                </template>
+              </div>
+  
+              <!-- load more -->
+              <div v-if="state.hasMore" class="load-more-wrap">
+                <button class="btn load-more-btn" :disabled="state.loading" @click="loadMore">
+                  {{ state.loading ? $t('search.status.loadingMore') : $t('search.status.loadMore') }}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+  
+        <div v-else class="search-placeholder">
+          <p>{{ $t('search.startSearch') }}</p>
+        </div>
       </div>
     </div>
 
@@ -225,6 +224,7 @@ import { computed, defineComponent } from 'vue'
 import { parseSearchQuery, buildSearchLocation, emptyConditions } from '../utils/searchQueryRoute'
 import { useGlobalSearch } from '../composables/useGlobalSearch'
 import { useCategories } from '../composables/useCategories'
+import { normalizeResourceType } from '../utils/resourceReference'
 import {
   buildResourceDeepLink,
   buildResourceLaunchLink,
@@ -246,6 +246,7 @@ import MediaGroupDetailPanel from '../components/MediaGroupDetailPanel.vue'
 import SearchConditionBar from '../components/SearchConditionBar.vue'
 import SearchFacetPanel from '../components/SearchFacetPanel.vue'
 import SearchFilterControls from '../components/search/SearchFilterControls.vue'
+import AppSearchField from '../components/common/AppSearchField.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import AppChip from '../components/common/AppChip.vue'
@@ -262,6 +263,7 @@ function newSourceOpId(): string {
 }
 
 type SearchResourceClassOption = { key: string; resourceTypes: readonly string[] }
+type SearchInputHandle = { focus(): void }
 
 const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
   { key: 'singleImage', resourceTypes: ['singleImage'] },
@@ -278,7 +280,7 @@ const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
 
 export default defineComponent({
   name: 'SearchView',
-  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppIcon, AppStateBlock, AppChip, AppPageHeader },
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppIcon, AppStateBlock, AppChip, AppPageHeader },
   setup() {
     const search = useGlobalSearch()
     const categoryState = useCategories()
@@ -401,7 +403,7 @@ export default defineComponent({
     clearKeyword() {
       this.keywordInput = ''
       if (this.conditions.keyword) this.search.applyConditions({ keyword: '' })
-      if (this.$refs.searchInput) (this.$refs.searchInput as HTMLInputElement).focus()
+      if (this.$refs.searchInput) (this.$refs.searchInput as SearchInputHandle).focus()
     },
     // ---- 条件条交互 ----
     removeTag(tag: string) {
@@ -537,6 +539,15 @@ export default defineComponent({
       }
       return map[status] || status
     },
+    pageLabel(pageId: string): string {
+      const category = this.categories.find((item) => item.id === pageId)
+      if (category?.displayName?.trim()) return category.displayName
+
+      const resourceType = normalizeResourceType(pageId)
+      return resourceType
+        ? String(this.$t(`categories.types.${resourceType}`))
+        : String(this.$t('search.filters.unknownCategory'))
+    },
     /** availability → AppChip 语义色调（Round 4A：硬编码色改为语义令牌） */
     availTone(status: AvailStatus): 'default' | 'success' | 'warning' | 'error' {
       const map: Record<string, 'default' | 'success' | 'warning' | 'error'> = {
@@ -564,7 +575,7 @@ export default defineComponent({
       this.search.refresh()
     }
     this.$nextTick(() => {
-      if (this.$refs.searchInput) (this.$refs.searchInput as HTMLInputElement).focus()
+      if (this.$refs.searchInput) (this.$refs.searchInput as SearchInputHandle).focus()
     })
   },
   beforeUnmount() {
@@ -587,6 +598,22 @@ export default defineComponent({
   min-width: 0;
   padding: var(--spacing-2xl);
   overflow-y: auto;
+}
+
+.search-reading-surface {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+:root[data-theme="b"][data-color-scheme="light"] .search-content,
+:root[data-theme="b"][data-color-scheme="dark"] .search-content {
+  padding: var(--spacing-lg);
+}
+
+:root[data-theme="b"][data-color-scheme="light"] .search-reading-surface,
+:root[data-theme="b"][data-color-scheme="dark"] .search-reading-surface {
+  padding: var(--spacing-lg);
+  border-radius: var(--radius-lg);
 }
 
 .search-maintain-btn {
@@ -617,46 +644,6 @@ export default defineComponent({
   position: relative;
   display: flex;
   align-items: center;
-}
-
-.search-input {
-  width: 100%;
-  padding: 12px 50px 12px 20px;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  border: 2px solid var(--border-color);
-  border-radius: 10px;
-  outline: none;
-  transition: border-color var(--duration-base) var(--ease-out);
-}
-
-.search-input:focus {
-  border-color: var(--color-primary);
-}
-
-.search-icon {
-  position: absolute;
-  right: 15px;
-  font-size: 1.1rem;
-  pointer-events: none;
-}
-
-.clear-btn {
-  position: absolute;
-  right: 42px;
-  background: none;
-  border: none;
-  font-size: 1.1rem;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  transition: all var(--duration-base) var(--ease-out);
-}
-
-.clear-btn:hover {
-  background: var(--bg-input-hover);
-  color: var(--text-primary);
 }
 
 .search-body {
@@ -805,6 +792,18 @@ export default defineComponent({
   flex-direction: column;
   gap: 6px;
   flex-shrink: 0;
+}
+
+:root[data-theme="b"][data-color-scheme="light"] .search-reading-surface .result-actions > .btn:not(.btn-primary),
+:root[data-theme="b"][data-color-scheme="dark"] .search-reading-surface .result-actions > .btn:not(.btn-primary) {
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-fg);
+  box-shadow: inset 0 0 0 1px var(--action-secondary-border);
+}
+
+:root[data-theme="b"][data-color-scheme="light"] .search-reading-surface .result-actions > .btn:not(.btn-primary):hover:not(:disabled),
+:root[data-theme="b"][data-color-scheme="dark"] .search-reading-surface .result-actions > .btn:not(.btn-primary):hover:not(:disabled) {
+  background: var(--action-secondary-hover);
 }
 
 .load-more-wrap {

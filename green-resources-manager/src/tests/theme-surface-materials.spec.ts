@@ -18,6 +18,8 @@ const abdCss = readStyle('themes', 'abd.css')
 const legacyCss = readStyle('themes', 'legacy.css')
 const variablesCss = readStyle('base', 'variables.css')
 const tokensCss = readStyle('base', 'tokens.css')
+const surfaceMaterialPath = path.resolve(process.cwd(), 'src', 'styles', 'components', 'surface-material.scss')
+const surfaceMaterialCss = postcss.parse(compileSass(surfaceMaterialPath, { style: 'expanded' }).css, { from: surfaceMaterialPath })
 
 function selectors(root: postcss.Root): string[] {
   const result: string[] = []
@@ -49,6 +51,14 @@ function declarationValue(rule: postcss.Rule | undefined, property: string): str
   let value: string | undefined
   rule?.walkDecls(property, declaration => { value = declaration.value })
   return value
+}
+
+function findRule(root: postcss.Root, predicate: (selector: string) => boolean): postcss.Rule | undefined {
+  let found: postcss.Rule | undefined
+  root.walkRules(rule => {
+    if (!found && rule.selectors.some(selector => predicate(selector.trim()))) found = rule
+  })
+  return found
 }
 
 describe('主题表面和阴影层级（真实 CSS AST）', () => {
@@ -168,6 +178,143 @@ describe('主题表面和阴影层级（真实 CSS AST）', () => {
   })
 })
 
+describe('B light/dark 阅读模块材质（真实 CSS AST）', () => {
+  it('只给B/light切换奶油纸、输入和辅助文字令牌', () => {
+    const light = ruleFor(abdCss, ':root[data-theme="b"][data-color-scheme="light"]')
+    expect(declarationValue(light, '--bg-card')).toBe('#f4eee3')
+    expect(declarationValue(light, '--bg-input')).toBe('#e7e0d4')
+    expect(declarationValue(light, '--bg-input-hover')).toBe('#e1dacd')
+    expect(declarationValue(light, '--bg-popover')).toBe('#f6f0e5')
+    expect(declarationValue(light, '--text-secondary')).toBe('#51594b')
+    expect(declarationValue(light, '--text-tertiary')).toBe('#51594b')
+    expect(declarationValue(light, '--text-primary')).toBeUndefined()
+    expect(declarationValue(light, '--color-primary')).toBeUndefined()
+
+    const dark = ruleFor(abdCss, '[data-theme="b"][data-color-scheme="dark"]')
+    expect(declarationValue(dark, '--bg-card')).toBe('#30372c')
+    expect(declarationValue(dark, '--bg-popover')).toBe('#3d4537')
+    expect(declarationValue(dark, '--text-secondary')).toBe('#c4ccba')
+    expect(ruleFor(abdCss, ':root[data-theme="a"][data-color-scheme="light"]')).toBeUndefined()
+    expect(ruleFor(abdCss, ':root[data-theme="d"][data-color-scheme="light"]')).toBeUndefined()
+  })
+
+  it('B/light和B/dark模块使用实色回退及各自玻璃比例，内层不叠加材质', () => {
+    const solidLight = ruleFor(
+      surfaceMaterialCss,
+      ':root[data-theme=b][data-color-scheme=light] [data-reading-surface=module]',
+    )
+    const solidDark = ruleFor(
+      surfaceMaterialCss,
+      ':root[data-theme=b][data-color-scheme=dark] [data-reading-surface=module]',
+    )
+    for (const solidModule of [solidLight, solidDark]) {
+      expect(declarationValue(solidModule, 'background')).toBe('var(--bg-card)')
+      expect(declarationValue(solidModule, 'border')).toBe('1px solid var(--border-color)')
+      expect(declarationValue(solidModule, 'box-shadow')).toBe('none')
+      expect(declarationValue(solidModule, 'backdrop-filter')).toBe('none')
+      expect(solidModule?.parent?.type).toBe('root')
+      expect(solidModule?.selectors.every(selector => selector.includes('[data-theme=b]') &&
+        selector.includes('[data-color-scheme=') && selector.includes('[data-reading-surface=module]'))).toBe(true)
+    }
+
+    const frostedLight = ruleFor(
+      surfaceMaterialCss,
+      ':root[data-surface-material=frosted][data-theme=b][data-color-scheme=light] [data-reading-surface=module]',
+    )
+    const frostedDark = ruleFor(
+      surfaceMaterialCss,
+      ':root[data-surface-material=frosted][data-theme=b][data-color-scheme=dark] [data-reading-surface=module]',
+    )
+    for (const [frostedModule, percentage] of [[frostedLight, '86%'], [frostedDark, '94%']] as const) {
+      expect(declarationValue(frostedModule, 'background')).toBe(`color-mix(in srgb, var(--bg-card) ${percentage}, transparent)`)
+      expect(declarationValue(frostedModule, 'backdrop-filter')).toBe('blur(12px)')
+      expect(declarationValue(frostedModule, '-webkit-backdrop-filter')).toBe('blur(12px)')
+      expect(frostedModule?.parent?.type).toBe('atrule')
+      expect((frostedModule?.parent as postcss.AtRule | undefined)?.name).toBe('supports')
+      expect(frostedModule?.selectors.every(selector => selector.includes('[data-surface-material=frosted]') &&
+        selector.includes('[data-theme=b][data-color-scheme=') && selector.includes('[data-reading-surface=module]'))).toBe(true)
+    }
+
+    const nestedCards = findRule(surfaceMaterialCss, selector =>
+      selector.includes('[data-reading-surface=module]') &&
+      selector.includes('.media-card[data-type]') && selector.includes('.home-resource-card'),
+    )
+    expect(nestedCards?.selectors.some(selector => selector.includes('[data-theme=b][data-color-scheme=light]'))).toBe(true)
+    expect(nestedCards?.selectors.some(selector => selector.includes('[data-theme=b][data-color-scheme=dark]'))).toBe(true)
+    expect(declarationValue(nestedCards, 'background')).toBe('transparent')
+    expect(declarationValue(nestedCards, 'backdrop-filter')).toBe('none')
+    expect(declarationValue(nestedCards, '-webkit-backdrop-filter')).toBe('none')
+
+    const resultRows = findRule(surfaceMaterialCss, selector =>
+      selector.includes('[data-reading-surface=module] .result-item') &&
+      !selector.includes(':hover'),
+    )
+    expect(resultRows?.selectors.some(selector => selector.includes('[data-theme=b][data-color-scheme=light]'))).toBe(true)
+    expect(resultRows?.selectors.some(selector => selector.includes('[data-theme=b][data-color-scheme=dark]'))).toBe(true)
+    expect(declarationValue(resultRows, 'background')).toBe('transparent')
+    expect(declarationValue(resultRows, 'border-bottom-color')).toBe('var(--border-color)')
+    expect(declarationValue(resultRows, 'box-shadow')).toBe('none')
+    const resultRowHover = findRule(surfaceMaterialCss, selector =>
+      selector.includes('[data-reading-surface=module] .result-item:hover'),
+    )
+    expect(resultRowHover?.selectors.some(selector => selector.includes('[data-theme=b][data-color-scheme=light]'))).toBe(true)
+    expect(resultRowHover?.selectors.some(selector => selector.includes('[data-theme=b][data-color-scheme=dark]'))).toBe(true)
+    expect(declarationValue(resultRowHover, 'background')).toBe('var(--color-primary-soft)')
+  })
+})
+
+describe('资源工作台局部材质（真实 CSS AST）', () => {
+  it('保持工作区根层透明并把玻璃绘制到三个局部伪元素', () => {
+    const rootLayout = findRule(surfaceMaterialCss, selector =>
+      selector === ':root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell',
+    )
+    expect(declarationValue(rootLayout, 'background')).toBe('transparent')
+    expect(declarationValue(rootLayout, 'backdrop-filter')).toBe('none')
+    expect(declarationValue(rootLayout, '-webkit-backdrop-filter')).toBe('none')
+    expect(declarationValue(rootLayout, 'box-shadow')).toBe('none')
+
+    const localLayer = findRule(surfaceMaterialCss, selector =>
+      selector.includes('.generic-resource-workspace')
+      && selector.includes('.library-page-frame')
+      && selector.includes('.grv-left-column')
+      && selector.includes('.adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay)')
+      && selector.includes('::before'),
+    )
+    expect(declarationValue(localLayer, 'background')).toBe('var(--grv-workbench-background, var(--bg-card))')
+    expect(declarationValue(localLayer, 'backdrop-filter')).toBe('var(--grv-workbench-filter, none)')
+    expect(declarationValue(localLayer, '-webkit-backdrop-filter')).toBe('var(--grv-workbench-filter, none)')
+    expect(localLayer?.selectors.every(selector => !selector.includes('.grv-right-context-panel'))).toBe(true)
+    expect(localLayer?.selectors.every(selector => selector.includes('::before'))).toBe(true)
+  })
+
+  it('provides solid fallback and the reviewed translucent values for all A/B/D schemes', () => {
+    const defaults = findRule(surfaceMaterialCss, selector =>
+      selector === ':root[data-surface-material] .generic-resource-workspace',
+    )
+    expect(declarationValue(defaults, '--grv-workbench-background')).toBe('var(--bg-card)')
+    expect(declarationValue(defaults, '--grv-workbench-filter')).toBe('none')
+
+    const expected = [
+      ['a', 'light', '72%'], ['b', 'light', '76%'], ['d', 'light', '72%'],
+      ['a', 'dark', '82%'], ['b', 'dark', '84%'], ['d', 'dark', '82%'],
+    ] as const
+    for (const [theme, scheme, percentage] of expected) {
+      const rule = findRule(surfaceMaterialCss, selector =>
+        selector.includes(':root[data-surface-material=frosted]')
+        && selector.includes(`[data-theme=${theme}][data-color-scheme=${scheme}]`)
+        && selector.includes('.generic-resource-workspace'),
+      )
+      expect(declarationValue(rule, '--grv-workbench-background')).toBe(
+        `color-mix(in srgb, var(--bg-card) ${percentage}, transparent)`,
+      )
+      expect(declarationValue(rule, '--grv-workbench-filter')).toBe('blur(16px) saturate(108%)')
+      expect(declarationValue(rule, '--grv-workbench-border')).toBe('color-mix(in srgb, var(--border-color) 70%, transparent)')
+      expect(rule?.selectors.every(selector => !selector.includes('[data-background-source='))).toBe(true)
+      expect((rule?.parent as postcss.AtRule | undefined)?.name).toBe('supports')
+    }
+  })
+})
+
 type ThemeName = 'a' | 'b' | 'd'
 type ScopedComponent = { __scopeId?: string }
 
@@ -175,7 +322,10 @@ const themeNames: ThemeName[] = ['a', 'b', 'd']
 const sourceRoot = path.resolve(process.cwd(), 'src')
 
 function requiredThemeColor(theme: ThemeName, property: string): string {
-  const value = themeValue(abdCss, theme, property)?.trim()
+  const bLightOverride = theme === 'b'
+    ? declarationValue(ruleFor(abdCss, ':root[data-theme="b"][data-color-scheme="light"]'), property)
+    : undefined
+  const value = (bLightOverride ?? themeValue(abdCss, theme, property))?.trim()
   if (!value) throw new Error(`Missing ${property} for theme ${theme}`)
   return value
 }

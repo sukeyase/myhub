@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { compileStyle, parse } from '@vue/compiler-sfc'
+import postcss, { type AtRule, type Root, type Rule } from 'postcss'
 import type { CategoryTagFacet } from '../../types/category'
 import type { SidebarCategoryTagContext } from '../../components/app-shell/types'
 import AppIcon from '../../components/common/AppIcon.vue'
+import AppSearchField from '../../components/common/AppSearchField.vue'
 import AdaptiveThemeIcon from '../../components/theme-icons/AdaptiveThemeIcon.vue'
 import WorkspaceStartPage from '../../components/workspace-tabs/WorkspaceStartPage.vue'
+import i18n from '../../locales'
 
 interface CategoryOption {
   readonly id: string
@@ -93,6 +99,57 @@ function mountPage(overrides: Partial<StartPageProps> = {}) {
 afterEach(() => {
   for (const wrapper of ownedWrappers.splice(0)) wrapper.unmount()
 })
+
+function compileWorkspaceStartPageCss(): Root {
+  const filename = resolve(process.cwd(), 'src/components/workspace-tabs/WorkspaceStartPage.vue')
+  const { descriptor, errors: parseErrors } = parse(readFileSync(filename, 'utf8'), { filename })
+  expect(parseErrors).toEqual([])
+
+  const style = descriptor.styles[0]
+  if (!style) throw new Error('WorkspaceStartPage must keep its scoped style block')
+
+  const preprocessLang = workspaceStartPagePreprocessLang(style.lang)
+
+  const compiled = compileStyle({
+    filename,
+    id: 'workspace-start-page-search',
+    scoped: style.scoped,
+    source: style.content,
+    preprocessLang,
+  })
+  expect(compiled.errors).toEqual([])
+  return postcss.parse(compiled.code)
+}
+
+function workspaceStartPagePreprocessLang(lang: string | undefined): 'scss' | undefined {
+  if (lang === undefined || lang === 'css') return undefined
+  if (lang === 'scss') return 'scss'
+  throw new Error(`Unsupported WorkspaceStartPage style language: ${lang}`)
+}
+
+function rulesForClass(root: Root, className: string): Rule[] {
+  const marker = `.${className}`
+  const rules: Rule[] = []
+  root.walkRules((rule) => {
+    if (rule.selectors.some((selector) => {
+      const index = selector.lastIndexOf(marker)
+      if (index < 0) return false
+      const suffix = selector.slice(index + marker.length)
+      return suffix === '' || suffix.startsWith('[') || suffix.startsWith(':')
+    })) {
+      rules.push(rule)
+    }
+  })
+  return rules
+}
+
+function cssDeclarations(rule: Rule): Record<string, string> {
+  return Object.fromEntries(
+    rule.nodes
+      .filter((node) => node.type === 'decl')
+      .map((node) => [node.prop, node.value]),
+  )
+}
 
 describe('WorkspaceStartPage public props and events', () => {
   it('renders supplied categories with the real theme icon and changes selection only through the parent prop', async () => {
@@ -200,21 +257,111 @@ describe('WorkspaceStartPage public props and events', () => {
   it('keeps search input controlled, emits raw updates, trims Enter and button searches, and skips blank searches', async () => {
     const wrapper = mountPage({ searchQuery: '  first query  ' })
     const input = wrapper.get('.workspace-start-page__search-input')
+    const field = wrapper.getComponent(AppSearchField)
 
+    expect(wrapper.get('.workspace-start-page__search-field').element).toBe(field.element)
     expect((input.element as HTMLInputElement).value).toBe('  first query  ')
+    expect((input.element as HTMLInputElement).type).toBe('search')
+    expect(input.attributes('placeholder')).toBe(labels.searchPlaceholder)
+    expect(input.attributes('aria-label')).toBe(labels.searchInput)
+    expect(field.props('modelValue')).toBe('  first query  ')
+    expect(field.props('clearLabel')).toBe(i18n.global.t('search.clearSearch'))
+    expect(field.props('showClear')).toBe(false)
+    expect(field.find('.app-search-field__leading-icon').exists()).toBe(true)
+    expect(field.find('.app-search-field__clear').exists()).toBe(false)
+    expect(wrapper.find('.workspace-start-page__search-icon').exists()).toBe(false)
+    expect(wrapper.get('.workspace-start-page__search-submit').text()).toBe(labels.searchButton)
+
     await input.setValue('  next query  ')
     expect(wrapper.emitted('update:searchQuery')).toEqual([['  next query  ']])
+    const controlledProps = wrapper.props() as StartPageProps
+    expect(controlledProps.searchQuery).toBe('  first query  ')
+    expect(field.props('modelValue')).toBe('  first query  ')
+    expect(wrapper.emitted('search')).toBeUndefined()
 
     await wrapper.setProps({ searchQuery: '  Enter this  ' })
-    await input.trigger('keydown', { key: 'Enter' })
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    input.element.dispatchEvent(enterEvent)
+    expect(enterEvent.defaultPrevented).toBe(true)
     await wrapper.setProps({ searchQuery: '  Click this  ' })
     await wrapper.get('.workspace-start-page__search-submit').trigger('click')
     expect(wrapper.emitted('search')).toEqual([['Enter this'], ['Click this']])
 
     await wrapper.setProps({ searchQuery: ' \n\t ' })
-    await input.trigger('keydown', { key: 'Enter' })
+    const blankEnterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    input.element.dispatchEvent(blankEnterEvent)
+    expect(blankEnterEvent.defaultPrevented).toBe(true)
     await wrapper.get('.workspace-start-page__search-submit').trigger('click')
     expect(wrapper.emitted('search')).toEqual([['Enter this'], ['Click this']])
+  })
+
+  it('does not submit during shared-field IME input and submits the final controlled query on Enter', async () => {
+    const wrapper = mountPage()
+    const input = wrapper.get('.workspace-start-page__search-input').element as HTMLInputElement
+
+    input.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+    input.value = '  日本語  '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('compositionend', { bubbles: true }))
+
+    expect(wrapper.emitted('search')).toBeUndefined()
+    expect(wrapper.emitted('update:searchQuery')).toContainEqual(['  日本語  '])
+
+    await wrapper.setProps({ searchQuery: '  日本語  ' })
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    input.dispatchEvent(enterEvent)
+
+    expect(enterEvent.defaultPrevented).toBe(true)
+    expect(wrapper.emitted('search')).toEqual([['日本語']])
+  })
+
+  it('uses the shared field surface and gives it the full narrow row without page-level control skin', () => {
+    const css = compileWorkspaceStartPageCss()
+    const searchRules = rulesForClass(css, 'workspace-start-page__search')
+    const fieldRules = rulesForClass(css, 'workspace-start-page__search-field')
+    const baseSearchRule = searchRules.find((rule) => rule.parent?.type === 'root')
+    const baseFieldRule = fieldRules.find((rule) => rule.parent?.type === 'root')
+    const narrowSearchRule = searchRules.find((rule) =>
+      rule.parent?.type === 'atrule' && (rule.parent as AtRule).params === '(max-width: 460px)',
+    )
+    const narrowFieldRule = fieldRules.find((rule) =>
+      rule.parent?.type === 'atrule' && (rule.parent as AtRule).params === '(max-width: 460px)',
+    )
+    const narrowSubmitRule = rulesForClass(css, 'workspace-start-page__search-submit').find((rule) =>
+      rule.parent?.type === 'atrule' && (rule.parent as AtRule).params === '(max-width: 460px)',
+    )
+
+    expect(baseSearchRule).toBeDefined()
+    expect(baseFieldRule).toBeDefined()
+    expect(narrowSearchRule).toBeDefined()
+    expect(narrowFieldRule).toBeDefined()
+    expect(narrowSubmitRule).toBeDefined()
+    if (!baseSearchRule || !baseFieldRule || !narrowSearchRule || !narrowFieldRule || !narrowSubmitRule) return
+
+    expect(cssDeclarations(baseSearchRule)).toMatchObject({
+      display: 'flex',
+      'align-items': 'center',
+      'min-width': '0',
+      gap: 'var(--spacing-md)',
+      'margin-block-end': 'var(--spacing-2xl)',
+    })
+    expect(cssDeclarations(baseFieldRule)).toMatchObject({ flex: '1 1 0%', 'min-width': '0' })
+    expect(cssDeclarations(narrowSearchRule)['flex-wrap']).toBe('wrap')
+    expect(cssDeclarations(narrowFieldRule)).toMatchObject({ 'flex-basis': '100%', width: '100%' })
+    expect(cssDeclarations(narrowSubmitRule).width).toBe('100%')
+    expect(rulesForClass(css, 'workspace-start-page__search-input')).toHaveLength(0)
+
+    const duplicatedControlSkin = [
+      'border', 'border-color', 'border-radius', 'background', 'box-shadow', 'padding',
+      'height', 'min-height', 'font', 'font-size', 'color', 'outline', 'backdrop-filter',
+    ]
+    for (const rule of [...searchRules, ...fieldRules]) {
+      const declarations = cssDeclarations(rule)
+      for (const property of duplicatedControlSkin) {
+        expect(declarations).not.toHaveProperty(property)
+      }
+    }
+    expect(searchRules.some((rule) => rule.selectors.some((selector) => selector.includes(':focus-within')))).toBe(false)
   })
 
   it('allows plain category browsing without Tag data, but blocks missing categories and stale/loading Tag selection', async () => {

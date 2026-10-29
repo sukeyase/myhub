@@ -287,13 +287,13 @@ describe('Round 4A 视觉修复 — 页头所有权（App.vue 外壳）', () => 
     expect(w.find('.grm-desktop-frame__page-header').exists()).toBe(false)
     expect(w.findAll('.app-page-header__title').length).toBe(1)
 
-    // messages（尚未迁移，Round 4B 后仍由 App.vue 持有页头）：全局 content-header 仍显示，页面无 AppPageHeader
-    await router.push({ name: 'messages' })
+    // help 仍由 App.vue 持有页头：全局 content-header 保留，页面无 AppPageHeader
+    await router.push({ name: 'help' })
     await flushPromises()
     await flushPromises()
     expect(w.find('.grm-desktop-frame__page-header').exists()).toBe(true)
-    expect(w.find('.grm-desktop-frame__page-header h2').text()).toBe('信息中心')
-    expect(w.find('.grm-desktop-frame__page-header p').text()).toContain('查看系统通知')
+    expect(w.find('.grm-desktop-frame__page-header h2').text()).toBe('帮助')
+    expect(w.find('.grm-desktop-frame__page-header p').text()).toContain('了解应用功能')
     expect(w.findAll('.app-page-header').length).toBe(0)
 
     // 回到 search：所有权切回页面自渲染

@@ -4,15 +4,23 @@
     class="batch-import-overlay"
     @mousedown="handleOverlayMouseDown"
   >
-    <div class="batch-import-content" @mousedown.stop>
+    <div
+      ref="dialogContainer"
+      class="batch-import-content"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      :aria-labelledby="dialogTitleId"
+      @mousedown.stop
+    >
       <!-- Header -->
       <div class="batch-import__header">
         <div class="batch-import__step-badge" aria-hidden="true">
           <span class="batch-import__step-badge-index">{{ stepNumber }}</span>
         </div>
-        <h3 class="batch-import__title">{{ t('common.batchImport.title') }}</h3>
-        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :disabled="blocking">
-          <span class="batch-import__x-icon"></span>
+        <h3 :id="dialogTitleId" class="batch-import__title">{{ t('common.batchImport.title') }}</h3>
+        <button class="batch-import__close-btn" @click="handleCancel" :title="t('common.close')" :aria-label="t('common.close')" :disabled="blocking">
+          <AppIcon name="close" decorative size="16" />
         </button>
       </div>
 
@@ -158,6 +166,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppIcon from './common/AppIcon.vue'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
 import BatchImportScanStep from './batch-import/BatchImportScanStep.vue'
 import BatchImportConflictList from './batch-import/BatchImportConflictList.vue'
@@ -172,6 +181,7 @@ import {
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
 import { useBatchImportCoordinator, type CoordinatorPhase } from '../composables/useBatchImportCoordinator'
 import type { ImportCandidate, BatchImportSummary, ImportWarning, GroupCommitResult } from '../types/batch-import'
+import { batchImportResourceTypeLabel } from '../utils/batchImportDisplay'
 
 // ============================================================================
 // Props / Emits
@@ -189,6 +199,8 @@ interface Props {
   mgPageId?: string
   /** 23B-02: 顶层扫描告警（权限/读取/符号链接等） */
   warnings?: ImportWarning[]
+  /** Host's current registry/page projection; omitted only for props-only compatibility mounts. */
+  targetName?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -214,6 +226,8 @@ const { t } = useI18n()
 // ============================================================================
 
 const coordinator = useBatchImportCoordinator()
+const dialogTitleId = 'batch-import-dialog-title'
+const dialogContainer = ref<HTMLElement | null>(null)
 
 const isCoordDriven = computed(() => coordinator.state.phase !== 'idle')
 
@@ -271,19 +285,6 @@ const stepNumber = computed(() => {
   return 0
 })
 
-// 目标分类名称
-const targetName = computed(() => {
-  const pid = coordinator.state.targetPageId
-  if (!pid) return ''
-  const page = coordinator.state.availablePages.find((p) => p.id === pid)
-  return page?.name || pid
-})
-
-const sourceTypeLabel = computed(() => {
-  const ctx = registeredCtx.value
-  return ctx?.resourceType || coordinator.state.mgPageId || coordinator.state.targetPageId || ''
-})
-
 const scanErrorMessage = computed(() => coordinator.state.scanError || '')
 const foundCount = computed(() => listCandidates.value.length)
 const emptyRootPath = '' // 扫描中 coordinator 未暴露选中路径，不伪造
@@ -309,6 +310,7 @@ const retrying = ref(false)
 // ============================================================================
 
 const selectedCount = computed(() => selectedSet.value.size)
+let localStepFocusEpoch = 0
 
 const failedItems = computed(() =>
   listSummary.value ? listSummary.value.items.filter((i) => i.status === 'failed') : [],
@@ -318,6 +320,24 @@ const failedItems = computed(() =>
 const registeredCtx = computed(() =>
   coordinator.getRegisteredContext(coordinator.state.mgPageId || coordinator.state.targetPageId),
 )
+
+const targetResourceType = computed(() => {
+  if (registeredCtx.value?.resourceType) return registeredCtx.value.resourceType
+  return coordinator.state.availablePages.find((page) => page.id === coordinator.state.targetPageId)?.resourceTypes[0] || ''
+})
+
+const localizedTargetType = computed(() => batchImportResourceTypeLabel(targetResourceType.value, t))
+
+const targetName = computed(() => {
+  if (props.targetName !== undefined) {
+    return props.targetName.trim() ? props.targetName : localizedTargetType.value
+  }
+  const cachedName = coordinator.state.availablePages
+    .find((page) => page.id === coordinator.state.targetPageId)?.name
+  return cachedName?.trim() ? cachedName : localizedTargetType.value
+})
+
+const sourceTypeLabel = computed(() => batchImportResourceTypeLabel(targetResourceType.value, t))
 
 /** Selected page policy is shared by candidate badges and preflight counts. */
 const targetDescriptor = computed(() => {
@@ -425,6 +445,27 @@ function toggleSelectAll() {
   }
 }
 
+function focusDialogContainer(operationId = coordinator.state.operationId) {
+  const focusEpoch = ++localStepFocusEpoch
+  const container = dialogContainer.value
+  void nextTick(() => {
+    if (
+      focusEpoch !== localStepFocusEpoch
+      || operationId !== coordinator.state.operationId
+      || !internalVisible.value
+      || !container
+      || container !== dialogContainer.value
+      || !container.isConnected
+    ) return
+    container.focus()
+  })
+}
+
+function moveToLocalStep(step: LocalStep) {
+  localStep.value = step
+  focusDialogContainer()
+}
+
 function getSelectedCandidates(): ImportCandidate[] {
   return listCandidates.value.filter((c) => selectedSet.value.has(c.absolutePath))
 }
@@ -432,16 +473,16 @@ function getSelectedCandidates(): ImportCandidate[] {
 /** 子步骤前进：候选 → 元数据 → 确认；只有“确认导入”才真正走 coordinator.confirm。 */
 function handlePrimaryAction() {
   if (blocking.value) return
-  if (showCandidatesView.value) { localStep.value = 'metadata'; return }
-  if (showMetadataView.value) { localStep.value = 'confirm'; return }
+  if (showCandidatesView.value) { moveToLocalStep('metadata'); return }
+  if (showMetadataView.value) { moveToLocalStep('confirm'); return }
   if (showConfirmView.value) { handleConfirm() }
 }
 
 /** 子步骤返回：确认 → 元数据 → 候选。返回不丢失用户编辑。 */
 function handleBack() {
   if (blocking.value) return
-  if (showConfirmView.value) { localStep.value = 'metadata'; return }
-  if (showMetadataView.value) { localStep.value = 'candidates'; return }
+  if (showConfirmView.value) { moveToLocalStep('metadata'); return }
+  if (showMetadataView.value) { moveToLocalStep('candidates'); return }
 }
 
 // ============================================================================
@@ -450,6 +491,7 @@ function handleBack() {
 
 function handleCancel() {
   if (blocking.value) return // loading / importing / retrying 期间禁止关闭
+  localStepFocusEpoch += 1
   internalVisible.value = false
   emit('close')
   document.removeEventListener('keydown', handleKeydown)
@@ -462,6 +504,7 @@ function handleConfirm() {
   const selected = getSelectedCandidates()
   if (selected.length === 0) return
   emit('confirm', selected, [...commonTags.value])
+  focusDialogContainer()
 }
 
 /** 扫描失败重试：先释放旧 source（等待 importSourceRelease），成功后再重新 openForResourcePage。 */
@@ -490,9 +533,13 @@ function handleOverlayMouseDown(event: MouseEvent) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
-    handleCancel()
+  if (event.key !== 'Escape' || event.defaultPrevented) return
+  const target = event.target
+  if (target instanceof Element) {
+    const nearestDialog = target.closest<HTMLElement>('dialog, [role="dialog"], [role="alertdialog"]')
+    if (nearestDialog && nearestDialog !== dialogContainer.value) return
   }
+  handleCancel()
 }
 
 /** Select candidates only from their own list; editing shortcuts retain browser behavior. */
@@ -500,7 +547,9 @@ function handleCandidateKeydown(event: KeyboardEvent) {
   if (!internalVisible.value || !showCandidatesView.value || blocking.value || event.defaultPrevented) return
   const target = event.target
   if (!(target instanceof HTMLElement)) return
-  if (target.closest('input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"], [role="alertdialog"], dialog')) return
+  if (target.closest('input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return
+  const nearestDialog = target.closest<HTMLElement>('dialog, [role="dialog"], [role="alertdialog"]')
+  if (nearestDialog && nearestDialog !== dialogContainer.value) return
   if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
     event.preventDefault()
     selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
@@ -509,6 +558,7 @@ function handleCandidateKeydown(event: KeyboardEvent) {
 
 // Issue 4 fix: full state reset on open
 function resetDialogState() {
+  localStepFocusEpoch += 1
   selectedSet.value = new Set(listCandidates.value.map((c) => c.absolutePath))
   searchText.value = ''
   groupByFolder.value = false
@@ -527,6 +577,7 @@ watch(
         tagInputRef.value?.focus()
       })
     } else {
+      localStepFocusEpoch += 1
       internalVisible.value = false
       document.removeEventListener('keydown', handleKeydown)
     }
@@ -535,10 +586,12 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  localStepFocusEpoch += 1
   document.removeEventListener('keydown', handleKeydown)
 })
 
 defineExpose({
+  dialogContainer,
   resetState: resetDialogState,
   _enableGroupByFolder: () => { groupByFolder.value = true },
   goMetadata: () => { localStep.value = 'metadata' },

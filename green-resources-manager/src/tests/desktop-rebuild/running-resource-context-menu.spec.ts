@@ -1,0 +1,575 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { createI18n } from 'vue-i18n'
+import { defineComponent, nextTick, toRaw } from 'vue'
+import { readFileSync } from 'node:fs'
+import { PRODUCTION_RESOURCE_CLASS_MAP } from '../../configs/batchImportResourceMap'
+import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
+import BaseView from '../../components/BaseView.vue'
+import MediaCard from '../../components/MediaCard.vue'
+import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
+import { useGameRunningStore } from '../../stores/game-running'
+import i18n from '../../locales'
+import notify from '../../utils/NotificationService.ts'
+import saveManager from '../../utils/SaveManager.ts'
+
+type ExecutableType = 'Game' | 'Software' | 'Novel'
+type MenuItem = { key: string; icon: string; label: string; children?: MenuItem[] }
+type PageConfig = {
+  id: string
+  name: string
+  icon: string
+  description: string
+  settingsKey: string
+  defaultPageSize: number
+  resourceTypes: string[]
+  type: string
+  displayLayoutConfig: { minWidth: number; maxWidth: number }
+  sortOptions: Array<{ id: string; label: string; field: string; order: 'asc' }>
+  emptyStateConfig: { icon: string; title: string; description: string; buttonText: string; buttonAction: string }
+  filterConfig: unknown[]
+  dialogConfig: { addTitle: string; editTitle: string; addButtonText: string; editButtonText: string }
+  toolbarConfig: { items: unknown[] }
+}
+
+function makePageConfig(): PageConfig {
+  return {
+    id: 'games',
+    name: '游戏',
+    icon: '',
+    description: '',
+    settingsKey: 'games',
+    defaultPageSize: 24,
+    resourceTypes: ['Game'],
+    type: 'Game',
+    displayLayoutConfig: { minWidth: 200, maxWidth: 400 },
+    sortOptions: [{ id: 'name-asc', label: '名称', field: 'name', order: 'asc' }],
+    emptyStateConfig: { icon: '', title: '暂无游戏', description: '', buttonText: '添加', buttonAction: '' },
+    filterConfig: [],
+    dialogConfig: { addTitle: '添加游戏', editTitle: '编辑游戏', addButtonText: '添加', editButtonText: '保存' },
+    toolbarConfig: { items: [] },
+  }
+}
+
+const GAME_PAGE = makePageConfig()
+const AUDIO_PAGE = { ...GAME_PAGE, id: 'audio', name: '音频', settingsKey: 'audio', resourceTypes: ['Audio'], type: 'Audio' }
+const ANIME_PAGE = { ...GAME_PAGE, id: 'anime-series', name: '番剧', settingsKey: 'anime-series', resourceTypes: ['Anime'], type: 'Anime' }
+const PAGE_ORDER = [
+  { fileName: 'GamePage.json', order: 1, isDefault: true, isHidden: false },
+  { fileName: 'AudioPage.json', order: 2, isDefault: true, isHidden: false },
+  { fileName: 'AnimePage.json', order: 3, isDefault: true, isHidden: false },
+]
+
+function simpleStub(template = '<div />') {
+  return { template }
+}
+
+const FunCardStub = defineComponent({
+  name: 'FunCard',
+  emits: ['click', 'contextmenu'],
+  template: '<div class="fun-card-stub" @click="$emit(\'click\', $event)" @contextmenu="$emit(\'contextmenu\', $event)"><slot /></div>',
+})
+
+function makeResource(typeKey: ExecutableType, id: string, overrides: Record<string, unknown> = {}): BaseResources {
+  const descriptor = PRODUCTION_RESOURCE_CLASS_MAP[typeKey]
+  const raw = {
+    id,
+    name: `QA-${typeKey}-${id}`,
+    description: '',
+    tags: [],
+    resourcePath: `C:\\QA\\${id}${typeKey === 'Novel' ? '.epub' : '.exe'}`,
+    resourceType: descriptor.resourceTypeValue,
+    isFavorite: false,
+    ...overrides,
+  }
+  return descriptor.resourceClass.fromJSON(raw) as BaseResources
+}
+
+function flattenItems(items: MenuItem[]): MenuItem[] {
+  return items.flatMap((item) => [item, ...(item.children ? flattenItems(item.children) : [])])
+}
+
+function menuItemsOf(wrapper: VueWrapper): MenuItem[] {
+  const menu = wrapper.findComponent(FunContextMenu)
+  if (!menu.exists() || !menu.props('visible')) throw new Error('Real FunContextMenu is not open')
+  return menu.props('menuItems') as MenuItem[]
+}
+
+function menuItemDom(label: string): HTMLElement {
+  const element = Array.from(document.body.querySelectorAll<HTMLElement>('.fun-context-item'))
+    .find((candidate) => candidate.querySelector('.fun-context-label')?.textContent === label)
+  if (!element) throw new Error(`Rendered context-menu row is missing: ${label}`)
+  return element
+}
+
+function resourceCard(wrapper: VueWrapper, resource: BaseResources) {
+  const card = wrapper.findAllComponents(MediaCard).find((candidate) =>
+    toRaw(candidate.props('item')) === toRaw(resource),
+  )
+  if (!card) throw new Error(`No real MediaCard was rendered for ${BaseResources.extractPrimitiveValue(resource.id)}`)
+  return card
+}
+
+async function openResourceMenu(wrapper: VueWrapper, resource: BaseResources): Promise<MenuItem[]> {
+  await resourceCard(wrapper, resource).trigger('contextmenu', { button: 2, clientX: 130, clientY: 170 })
+  await nextTick()
+  await flushPromises()
+  return menuItemsOf(wrapper)
+}
+
+async function clickMenuKey(wrapper: VueWrapper, key: string): Promise<void> {
+  const item = flattenItems(menuItemsOf(wrapper)).find((entry) => entry.key === key)
+  if (!item) throw new Error(`Real context menu does not contain ${key}`)
+  menuItemDom(item.label).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  await nextTick()
+  await flushPromises()
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+function readExecutableMenuLocale(locale: string) {
+  const document = JSON.parse(readFileSync(`src/locales/${locale}/common.json`, 'utf8')) as {
+    executableMenu?: Record<string, unknown>
+  }
+  return document.executableMenu
+}
+
+function stateChangedToast() {
+  return [
+    'warning',
+    String(i18n.global.t('common.executableMenu.stateChangedTitle')),
+    String(i18n.global.t('common.executableMenu.stateChangedBody')),
+  ] as const
+}
+
+const wrappers = new Set<VueWrapper>()
+let previousElectronApi: unknown
+
+beforeEach(() => {
+  previousElectronApi = (window as any).electronAPI
+  setActivePinia(createPinia())
+})
+
+afterEach(async () => {
+  for (const wrapper of [...wrappers].reverse()) {
+    if (wrapper.exists()) wrapper.unmount()
+  }
+  wrappers.clear()
+  await nextTick()
+  if (previousElectronApi === undefined) Reflect.deleteProperty(window, 'electronAPI')
+  else Object.assign(window, { electronAPI: previousElectronApi })
+  vi.restoreAllMocks()
+})
+
+async function mountGrv(resources: BaseResources[] = []) {
+  const resolveResourcePath = vi.fn(async () => ({
+    success: true,
+    status: 'AVAILABLE',
+    resolvedPath: 'C:\\QA\\resolved.exe',
+  }))
+  const launchGame = vi.fn(async () => ({ success: true, pid: 4821, windowTitles: ['QA game window'] }))
+  const launchGameWithLocale = vi.fn(async () => ({ success: true, pid: 4822, windowTitles: ['QA locale window'] }))
+  const terminateGame = vi.fn(async (_path: string, _name: string) => ({ success: true, pid: 4821 }))
+  const api: Record<string, any> = {
+    readJsonFile: vi.fn(async (filePath: string) => {
+      if (filePath === 'configs/pages/pageOrder.json') return { success: true, data: PAGE_ORDER }
+      if (filePath === 'configs/pages/GamePage.json') return { success: true, data: GAME_PAGE }
+      if (filePath === 'configs/pages/AudioPage.json') return { success: true, data: AUDIO_PAGE }
+      if (filePath === 'configs/pages/AnimePage.json') return { success: true, data: ANIME_PAGE }
+      return { success: false, error: 'not found' }
+    }),
+    writeJsonFile: vi.fn(async () => ({ success: true })),
+    folderList: vi.fn(async () => ({ ok: true, data: [] })),
+    folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
+    folderTreeChildren: vi.fn(async () => ({ ok: true, data: [] })),
+    folderAncestors: vi.fn(async () => ({ ok: true, data: [] })),
+    folderCreate: vi.fn(async () => ({ ok: true })),
+    folderUpdate: vi.fn(async () => ({ ok: true })),
+    folderDelete: vi.fn(async () => ({ ok: true })),
+    folderAssign: vi.fn(async () => ({ ok: true })),
+    folderUnassign: vi.fn(async () => ({ ok: true })),
+    folderGet: vi.fn(async () => ({ ok: true, data: null })),
+    folderSyncTags: vi.fn(async () => ({ ok: true })),
+    folderAssignMany: vi.fn(async () => ({ ok: true })),
+    folderMove: vi.fn(async () => ({ ok: true })),
+    folderMoveResources: vi.fn(async () => ({ ok: true })),
+    sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [] })),
+    sqliteSavePageResources: vi.fn(async () => ({ ok: true })),
+    sqliteSaveResource: vi.fn(async () => ({ ok: true })),
+    sqliteDeleteResource: vi.fn(async () => ({ ok: true })),
+    sqliteAddResourceToPage: vi.fn(async () => ({ ok: true })),
+    resolveResourcePath,
+    launchGame,
+    launchGameWithLocale,
+    terminateGame,
+    openFolder: vi.fn(async () => ({ success: true })),
+    openFolderWindow: vi.fn(async () => ({ ok: true })),
+    openExternal: vi.fn(async () => ({ success: true })),
+    checkFileExists: vi.fn(async () => ({ success: true, exists: true })),
+    getFileStats: vi.fn(async () => ({ success: true, isFile: true, size: 1 })),
+    activityAdd: vi.fn(async () => ({ ok: true, data: { id: 'activity-owned' } })),
+    onFoldersChanged: vi.fn(() => () => {}),
+    mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
+    mediaGroupListUngrouped: vi.fn(async () => ({ ok: true, data: [] })),
+    mediaGroupGetByResource: vi.fn(async () => ({ ok: true, data: null })),
+    onMediaGroupsChanged: vi.fn(() => () => {}),
+    onResourceFavoriteChanged: vi.fn(() => () => {}),
+    favoriteSet: vi.fn(async () => ({ ok: true })),
+  }
+  Object.assign(window, { electronAPI: api })
+
+  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
+  const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
+  await pageConfigLoader.ready()
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/games', name: 'games', component: { template: '<div />' } },
+      { path: '/audio', name: 'audio', component: { template: '<div />' } },
+      { path: '/anime-series', name: 'anime-series', component: { template: '<div />' } },
+      { path: '/search', name: 'search', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/games')
+  await router.isReady()
+  const i18n = createI18n({
+    legacy: false,
+    locale: 'zh-CN',
+    messages: {
+      'zh-CN': {
+        home: { favoriteToggleOff: '收藏', favoriteToggleOn: '取消收藏' },
+        categories: {
+          contextMenu: { manage: '管理分类', batchAdd: '批量添加分类', batchRemove: '批量移出分类' },
+          picker: { skippedInvalid: '跳过无效资源：{count}' },
+        },
+        common: {
+          detail: { rightEmptyHint: '选择资源查看详情' },
+          executableMenu: {
+            forceStopGame: '强制结束游戏…',
+            forceStopSoftware: '强制结束软件…',
+            stateChangedTitle: '运行状态已变化',
+            stateChangedBody: '请重新打开菜单后再操作。',
+          },
+        },
+      },
+    },
+  })
+  const wrapper = mount(GenericResourceView, {
+    props: { resourceType: 'Game' },
+    global: {
+      plugins: [router, i18n],
+      components: { 'fun-context-menu': FunContextMenu },
+      stubs: {
+        AdaptiveWorkspaceShell: { template: '<div><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>' },
+        AppPageHeader: simpleStub(),
+        LibraryPageFrame: { template: '<div><slot name="categories" /><slot /></div>' },
+        ResourceContextPanel: simpleStub(),
+        ResourceLibraryContextContent: simpleStub(),
+        ResourceLibraryFolderTree: simpleStub(),
+        TypeCapsuleBar: simpleStub(),
+        FilterSidebar: simpleStub(),
+        AppIcon: simpleStub('<span />'),
+        'fun-card': FunCardStub,
+        'fun-tag': simpleStub('<span />'),
+        AlbumPagesGrid: simpleStub(),
+        ComicViewer: simpleStub(),
+        PdfReader: simpleStub(),
+        TextReader: simpleStub(),
+        EbookReader: simpleStub(),
+        ContentView: simpleStub(),
+        PathUpdateDialog: simpleStub(),
+        ScraperUpdateDialog: simpleStub(),
+        ResourceFolderEditDialog: simpleStub(),
+        ExpandableResourceFolderCard: simpleStub(),
+        FolderChildrenGrid: simpleStub(),
+        FolderTreeChildren: simpleStub(),
+        FolderBreadcrumb: simpleStub(),
+        FolderDeleteConfirmDialog: simpleStub(),
+        FolderPickerDialog: simpleStub(),
+        ResourceFolderCard: simpleStub(),
+        FolderVideosGrid: simpleStub(),
+        ResourcesEditDialog: simpleStub(),
+        BatchAddTagDialog: simpleStub(),
+        BatchDeleteTagDialog: simpleStub(),
+        BatchDeleteConfirmDialog: simpleStub(),
+        CategoryPickerDialog: simpleStub(),
+        BookmarkImportDialog: simpleStub(),
+        GroupCreateDialog: simpleStub(),
+        GroupMergeConfirmDialog: simpleStub(),
+        GroupSplitDialog: simpleStub(),
+        MediaGroupDetailPanel: simpleStub(),
+        RecommendationSection: simpleStub(),
+      },
+    },
+    attachTo: document.body,
+  })
+  wrappers.add(wrapper)
+  await flushPromises()
+  await nextTick()
+  if (resources.length > 0) wrapper.vm.items.splice(0, wrapper.vm.items.length, ...resources)
+  await nextTick()
+  return { wrapper, api }
+}
+
+describe('running executable context-menu state projection', () => {
+  it('projects only actual game/software executables and preserves normal launch/locale/card behavior', async () => {
+    const game = makeResource('Game', 'menu-running-game', { name: 'QA menu game' })
+    const software = makeResource('Software', 'menu-running-software', { name: 'QA menu software' })
+    const novel = makeResource('Novel', 'menu-running-game', { name: 'QA same-id novel' })
+    const mounted = await mountGrv([game, software, novel])
+    const runningStore = useGameRunningStore()
+    runningStore.addRunningGame({ id: 'menu-running-game', pid: 3201, windowTitles: [], gameName: 'QA menu game' })
+    const toast = vi.spyOn(notify, 'toast')
+    const settings = vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({ game: { localeEmulatorPath: 'C:\\QA\\LEProc.exe' } } as any)
+
+    const runningGameItems = await openResourceMenu(mounted.wrapper, game)
+    const runningGameFlat = flattenItems(runningGameItems)
+    expect(runningGameFlat.some((item) => item.key === 'terminate' && item.icon === 'icon:stop' &&
+      item.label === String(i18n.global.t('common.executableMenu.forceStopGame')))).toBe(true)
+    expect(runningGameFlat.filter((item) => item.key === 'terminate')).toHaveLength(1)
+    expect(runningGameFlat.findIndex((item) => item.key === 'toggleFavorite')).toBe(
+      runningGameFlat.findIndex((item) => item.key === 'terminate') + 1,
+    )
+    expect(runningGameFlat.some((item) => item.key === 'launch' || item.key === 'launchWithLocale')).toBe(false)
+    const consumedTerminateLeaf = runningGameFlat.find((item) => item.key === 'terminate')!
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    ;(mounted.wrapper.findComponent(BaseView).vm as any).handleContextMenuClick(consumedTerminateLeaf)
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    expect(toRaw(mounted.wrapper.vm.resourceToTerminate)).toBe(toRaw(game))
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    await mounted.wrapper.find('.modal-overlay .btn-cancel').trigger('click')
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+
+    await openResourceMenu(mounted.wrapper, game)
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    mounted.api.terminateGame.mockResolvedValueOnce({ success: true, pid: 3201 })
+    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await flushPromises()
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+    expect(mounted.api.terminateGame).toHaveBeenCalledWith('C:\\QA\\menu-running-game.exe', 'QA menu game')
+    expect(runningStore.getRunningGame('menu-running-game')).toBeUndefined()
+
+    const softwareItems = await openResourceMenu(mounted.wrapper, software)
+    expect(flattenItems(softwareItems).map((item) => item.key)).toContain('launch')
+    expect(flattenItems(softwareItems).some((item) => item.key === 'terminate' || item.key === 'launchWithLocale')).toBe(false)
+    await clickMenuKey(mounted.wrapper, 'launch')
+    expect(mounted.api.launchGame).toHaveBeenCalledTimes(1)
+    expect(mounted.api.launchGame).toHaveBeenCalledWith('C:\\QA\\resolved.exe', 'QA menu software')
+    expect(mounted.api.launchGameWithLocale).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+
+    const plainGame = makeResource('Game', 'menu-running-plain-game', { name: 'QA plain game' })
+    mounted.wrapper.vm.items.push(plainGame)
+    await nextTick()
+    const plainGameItems = flattenItems(await openResourceMenu(mounted.wrapper, plainGame))
+    expect(plainGameItems.find((item) => item.key === 'launch')?.label).toBe('启动游戏')
+    expect(plainGameItems.find((item) => item.key === 'launchWithLocale')?.label).toBe('转区启动')
+    await clickMenuKey(mounted.wrapper, 'launch')
+    expect(mounted.api.launchGame).toHaveBeenCalledTimes(2)
+    expect(mounted.api.launchGame).toHaveBeenLastCalledWith('C:\\QA\\resolved.exe', 'QA plain game')
+    expect(mounted.api.launchGameWithLocale).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+
+    const runningSoftware = makeResource('Software', 'menu-running-software-stop', { name: 'QA software stop' })
+    mounted.wrapper.vm.items.push(runningSoftware)
+    runningStore.addRunningGame({ id: 'menu-running-software-stop', pid: 3202, windowTitles: [], gameName: 'QA software stop' })
+    await nextTick()
+    const runningSoftwareItems = flattenItems(await openResourceMenu(mounted.wrapper, runningSoftware))
+    expect(runningSoftwareItems.some((item) => item.key === 'terminate' && item.icon === 'icon:stop' &&
+      item.label === String(i18n.global.t('common.executableMenu.forceStopSoftware')))).toBe(true)
+    expect(runningSoftwareItems.filter((item) => item.key === 'terminate')).toHaveLength(1)
+    expect(runningSoftwareItems.some((item) => item.key === 'launch')).toBe(false)
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    await mounted.wrapper.find('.modal-overlay .btn-cancel').trigger('click')
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+
+    runningStore.addRunningGame({ id: 'menu-running-game', pid: 3203, windowTitles: [], gameName: 'QA menu game' })
+    const novelItems = flattenItems(await openResourceMenu(mounted.wrapper, novel))
+    expect(novelItems.map((item) => item.key)).toContain('read')
+    expect(novelItems.some((item) => item.key === 'terminate' || item.key === 'launchWithLocale')).toBe(false)
+    ;(mounted.wrapper.findComponent(BaseView).vm as any).closeContextMenu()
+    await nextTick()
+
+    const localeGame = makeResource('Game', 'menu-running-locale-game', { name: 'QA locale game' })
+    mounted.wrapper.vm.items.push(localeGame)
+    await nextTick()
+    const stoppedLocaleGame = await openResourceMenu(mounted.wrapper, localeGame)
+    expect(flattenItems(stoppedLocaleGame).map((item) => item.key)).toContain('launchWithLocale')
+    await clickMenuKey(mounted.wrapper, 'launchWithLocale')
+    expect(settings).toHaveBeenCalled()
+    expect(mounted.api.launchGameWithLocale).toHaveBeenCalledTimes(1)
+    expect(mounted.api.launchGameWithLocale).toHaveBeenCalledWith('C:\\QA\\LEProc.exe', 'C:\\QA\\resolved.exe', 'QA locale game')
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+
+    const gameClass = PRODUCTION_RESOURCE_CLASS_MAP.Game.resourceClass as any
+    const staticGameMenu = gameClass.contextMenuItems as MenuItem[]
+    expect(staticGameMenu.find((item) => item.key === 'launch')?.label).toBe('启动游戏')
+    expect(staticGameMenu.some((item) => item.key === 'launchWithLocale')).toBe(true)
+
+    const localeEntries = ['zh-CN', 'zh-TW', 'en', 'ja'].map(readExecutableMenuLocale)
+    for (const locale of localeEntries) {
+      expect(typeof locale?.forceStopGame).toBe('string')
+      expect(typeof locale?.forceStopSoftware).toBe('string')
+      expect(typeof locale?.stateChangedTitle).toBe('string')
+      expect(typeof locale?.stateChangedBody).toBe('string')
+      expect(String(locale?.forceStopGame)).not.toContain('common.executableMenu')
+    }
+    // A normal card action still follows the shared default running guard and opens the same confirmation.
+    const runningCard = resourceCard(mounted.wrapper, game)
+    runningStore.addRunningGame({ id: 'menu-running-game', pid: 3203, windowTitles: [], gameName: 'QA menu game' })
+    await nextTick()
+    await runningCard.vm.emitResourceAction(new MouseEvent('click'))
+    await flushPromises()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    expect(toRaw(mounted.wrapper.vm.resourceToTerminate)).toBe(toRaw(game))
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects stale menu snapshots before click and after deferred path resolution without launch effects', async () => {
+    const startNowGame = makeResource('Game', 'menu-started-before-click', { name: 'QA stale game' })
+    const stopNowGame = makeResource('Game', 'menu-stopped-before-click', { name: 'QA stale stop game' })
+    const replaceBeforeClick = makeResource('Game', 'menu-replaced-before-click', { name: 'QA menu resource A' })
+    const replaceDuringResolve = makeResource('Game', 'menu-replaced-during-resolve', { name: 'QA resource A' })
+    const deferredLaunch = makeResource('Game', 'menu-deferred-launch', { name: 'QA deferred launch' })
+    const deferredLocale = makeResource('Game', 'menu-deferred-locale', { name: 'QA deferred locale' })
+    const mounted = await mountGrv([startNowGame, stopNowGame, replaceBeforeClick, replaceDuringResolve, deferredLaunch, deferredLocale])
+    const runningStore = useGameRunningStore()
+    const toast = vi.spyOn(notify, 'toast')
+    const settings = vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({ game: { localeEmulatorPath: 'C:\\QA\\LEProc.exe' } } as any)
+
+    await openResourceMenu(mounted.wrapper, startNowGame)
+    runningStore.addRunningGame({ id: 'menu-started-before-click', pid: 3311, windowTitles: [], gameName: 'QA stale game' })
+    toast.mockClear()
+    mounted.api.resolveResourcePath.mockClear()
+    await clickMenuKey(mounted.wrapper, 'launch')
+    expect(toast).toHaveBeenCalledWith(...stateChangedToast())
+    expect(mounted.api.resolveResourcePath).not.toHaveBeenCalled()
+    expect(mounted.api.launchGame).not.toHaveBeenCalled()
+    expect(mounted.api.launchGameWithLocale).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+
+    await openResourceMenu(mounted.wrapper, replaceBeforeClick)
+    const replacementBeforeClick = makeResource('Game', 'menu-replaced-before-click', { name: 'QA menu resource B' })
+    mounted.wrapper.vm.items.splice(2, 1, replacementBeforeClick)
+    toast.mockClear()
+    mounted.api.resolveResourcePath.mockClear()
+    await clickMenuKey(mounted.wrapper, 'launch')
+    expect(mounted.api.resolveResourcePath).not.toHaveBeenCalled()
+    expect(toast).not.toHaveBeenCalledWith(...stateChangedToast())
+    expect(mounted.api.launchGame).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+
+    runningStore.addRunningGame({ id: 'menu-stopped-before-click', pid: 3312, windowTitles: [], gameName: 'QA stale stop game' })
+    await openResourceMenu(mounted.wrapper, stopNowGame)
+    runningStore.removeRunningGame('menu-stopped-before-click')
+    toast.mockClear()
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    expect(toast).toHaveBeenCalledWith(...stateChangedToast())
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+
+    const replacementGate = deferred<{ success: true; status: 'AVAILABLE'; resolvedPath: string }>()
+    mounted.api.resolveResourcePath.mockImplementationOnce(() => replacementGate.promise)
+    await openResourceMenu(mounted.wrapper, replaceDuringResolve)
+    await clickMenuKey(mounted.wrapper, 'launch')
+    expect(mounted.api.resolveResourcePath).toHaveBeenCalledTimes(1)
+    const replacement = makeResource('Game', 'menu-replaced-during-resolve', { name: 'QA resource B' })
+    mounted.wrapper.vm.items.splice(3, 1, replacement)
+    replacementGate.resolve({ success: true, status: 'AVAILABLE', resolvedPath: 'C:\\QA\\resolved.exe' })
+    toast.mockClear()
+    await flushPromises()
+    await nextTick()
+    expect(toast).not.toHaveBeenCalledWith(...stateChangedToast())
+    expect(mounted.api.launchGame).not.toHaveBeenCalled()
+    expect(mounted.api.launchGameWithLocale).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(mounted.api.sqliteSaveResource).not.toHaveBeenCalled()
+    expect(mounted.api.activityAdd).not.toHaveBeenCalled()
+
+    const launchGate = deferred<{ success: true; status: 'AVAILABLE'; resolvedPath: string }>()
+    mounted.api.resolveResourcePath.mockImplementationOnce(() => launchGate.promise)
+    await openResourceMenu(mounted.wrapper, deferredLaunch)
+    await clickMenuKey(mounted.wrapper, 'launch')
+    runningStore.addRunningGame({ id: 'menu-deferred-launch', pid: 3321, windowTitles: [], gameName: 'QA deferred launch' })
+    launchGate.resolve({ success: true, status: 'AVAILABLE', resolvedPath: 'C:\\QA\\resolved.exe' })
+    toast.mockClear()
+    await flushPromises()
+    expect(toast).toHaveBeenCalledWith(...stateChangedToast())
+    expect(mounted.api.launchGame).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(mounted.api.activityAdd).not.toHaveBeenCalled()
+
+    const localeGate = deferred<{ success: true; status: 'AVAILABLE'; resolvedPath: string }>()
+    mounted.api.resolveResourcePath.mockImplementationOnce(() => localeGate.promise)
+    await openResourceMenu(mounted.wrapper, deferredLocale)
+    await clickMenuKey(mounted.wrapper, 'launchWithLocale')
+    runningStore.addRunningGame({ id: 'menu-deferred-locale', pid: 3322, windowTitles: [], gameName: 'QA deferred locale' })
+    localeGate.resolve({ success: true, status: 'AVAILABLE', resolvedPath: 'C:\\QA\\resolved.exe' })
+    toast.mockClear()
+    settings.mockClear()
+    await flushPromises()
+    expect(toast).toHaveBeenCalledWith(...stateChangedToast())
+    expect(settings).not.toHaveBeenCalled()
+    expect(mounted.api.launchGameWithLocale).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(mounted.api.activityAdd).not.toHaveBeenCalled()
+  })
+
+  it('checks the captured pid/startTime at confirmation and does not let an older completion clear a newer target', async () => {
+    const game = makeResource('Game', 'menu-confirm-target', { name: 'QA confirm target' })
+    const mounted = await mountGrv([game])
+    const runningStore = useGameRunningStore()
+    const toast = vi.spyOn(notify, 'toast')
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100)
+    runningStore.addRunningGame({ id: 'menu-confirm-target', pid: 4401, windowTitles: [], gameName: 'QA confirm target' })
+    const initialStartTime = runningStore.getRunningGame('menu-confirm-target')?.startTime
+
+    await openResourceMenu(mounted.wrapper, game)
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    runningStore.removeRunningGame('menu-confirm-target')
+    now.mockReturnValue(200)
+    runningStore.addRunningGame({ id: 'menu-confirm-target', pid: 4401, windowTitles: [], gameName: 'QA replacement session' })
+    toast.mockClear()
+    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await flushPromises()
+    expect(toast).toHaveBeenCalledWith(...stateChangedToast())
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(runningStore.getRunningGame('menu-confirm-target')?.pid).toBe(4401)
+    expect(runningStore.getRunningGame('menu-confirm-target')?.startTime).not.toBe(initialStartTime)
+
+    const firstTermination = deferred<{ success: true; pid: number }>()
+    mounted.api.terminateGame.mockImplementationOnce(() => firstTermination.promise)
+    await openResourceMenu(mounted.wrapper, game)
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+
+    runningStore.removeRunningGame('menu-confirm-target')
+    runningStore.addRunningGame({ id: 'menu-confirm-target', pid: 4403, windowTitles: [], gameName: 'QA newer session' })
+    await openResourceMenu(mounted.wrapper, game)
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    firstTermination.resolve({ success: true, pid: 4401 })
+    await flushPromises()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    expect(runningStore.getRunningGame('menu-confirm-target')?.pid).toBe(4403)
+    expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
+  })
+})

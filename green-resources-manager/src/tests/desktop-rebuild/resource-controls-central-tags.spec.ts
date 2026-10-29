@@ -501,6 +501,7 @@ describe('desktop rebuild: central resource tags', () => {
 
     const summarySource = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceFilterSummary.vue'), 'utf8')
     const toolbarSource = readFileSync(resolve(process.cwd(), 'src/components/Toolbar.vue'), 'utf8')
+    const sharedSearchSource = readFileSync(resolve(process.cwd(), 'src/components/common/AppSearchField.vue'), 'utf8')
     const candidateLayout = summarySource.match(/\.resource-filter-summary__tag-candidates\s*\{([^}]*)\}/s)?.[1] ?? ''
     expect(candidateLayout).not.toBe('')
     expect(candidateLayout).toMatch(/display:\s*grid;/)
@@ -512,7 +513,9 @@ describe('desktop rebuild: central resource tags', () => {
     expect(summarySource).toMatch(/\.resource-filter-summary__tag-name\s*\{[^}]*overflow-wrap:\s*anywhere/s)
     expect(summarySource).toMatch(/resource-filter-summary__tag-(?:include|exclude):focus-visible/)
     expect(summarySource).toContain('min-height: 2.75rem;')
-    expect(toolbarSource).toContain('text-align: center;')
+    expect(sharedSearchSource).toContain('text-align: start;')
+    expect(toolbarSource).toContain("import AppSearchField from './common/AppSearchField.vue'")
+    expect(toolbarSource).toContain('<AppSearchField')
     expect(toolbarSource).toContain('@container (max-width: 50rem)')
     expect(toolbarSource).toContain('flex-wrap: wrap;')
   })

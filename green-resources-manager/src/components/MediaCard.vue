@@ -24,6 +24,7 @@
     @click="handleCardClick"
     @contextmenu="handleCardContextMenu"
     @keydown="handleCardKeydown"
+    @dragstart.prevent
   >
     <div class="media-image" :class="{ 'media-image--default-cover': resourceLibraryDefaultCover }">
       <img
@@ -32,6 +33,7 @@
         :src="resolveImage(coverImagePath)"
         :alt="itemName"
         loading="lazy"
+        draggable="false"
         @error="handleImageError"
       >
       <div
@@ -107,6 +109,7 @@
           class="exe-icon"
           alt=""
           loading="lazy"
+          draggable="false"
         >
         <span
           v-if="aggregateReadOnly || scale >= 30"

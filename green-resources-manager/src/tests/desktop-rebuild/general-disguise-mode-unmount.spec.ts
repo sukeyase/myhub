@@ -123,6 +123,16 @@ const NO_DISGUISE_EFFECTS: EffectDelta = {
 const ownedMountCleanups: Array<() => void> = []
 const disguiseModeEvents: DisguiseModeDetail[] = []
 const nonTargetElectronCalls: Array<{ method: string; args: unknown[] }> = []
+const reservedBackgroundProviderStatus = {
+  ok: true,
+  provider: 'wallpaper-engine',
+  phase: 'reserved',
+  enabled: false,
+  fallback: 'static',
+  capabilities: { launch: false, embed: false },
+} as const
+const getBackgroundProviderStatus = vi.fn(async () => reservedBackgroundProviderStatus)
+let mountedGeneralSettingsCount = 0
 
 let originalLocale: typeof i18n.global.locale.value = i18n.global.locale.value
 let originalElectronApiDescriptor: PropertyDescriptor | undefined
@@ -207,6 +217,8 @@ function mountGeneralSettingsHost(initialDisguiseMode: boolean) {
 
   const general = wrapper.findComponent(GeneralSettings)
   if (!general.exists()) throw new Error('The real GeneralSettings component was not mounted.')
+  mountedGeneralSettingsCount += 1
+  expectBackgroundProviderStatusReads(mountedGeneralSettingsCount)
 
   return { wrapper, general, host, settings, parentUpdates, cleanup }
 }
@@ -220,6 +232,7 @@ function installUnusedElectronApi(): void {
   const api = new Proxy({}, {
     get(_target, property) {
       if (typeof property !== 'string' || property === 'then') return undefined
+      if (property === 'getBackgroundProviderStatus') return getBackgroundProviderStatus
       let method = methods.get(property)
       if (!method) {
         method = (...args: unknown[]) => {
@@ -237,6 +250,13 @@ function installUnusedElectronApi(): void {
     writable: true,
     value: api,
   })
+}
+
+function expectBackgroundProviderStatusReads(expectedCount: number): void {
+  expect(getBackgroundProviderStatus).toHaveBeenCalledTimes(expectedCount)
+  for (const args of getBackgroundProviderStatus.mock.calls) {
+    expect(args).toEqual([])
+  }
 }
 
 function findRealDisguiseModeInput(mounted: MountedGeneralSettingsHost): HTMLInputElement {
@@ -351,6 +371,7 @@ function expectNoUnrelatedEffects(): void {
   expect(appearanceApplyThemeOnly).not.toHaveBeenCalled()
   expect(appearanceGetResolvedTheme).not.toHaveBeenCalled()
   expect(appearanceGetAppearance).not.toHaveBeenCalled()
+  expectBackgroundProviderStatusReads(mountedGeneralSettingsCount)
   expect(nonTargetElectronCalls).toEqual([])
 }
 
@@ -366,6 +387,8 @@ beforeEach(() => {
 
   disguiseModeEvents.length = 0
   nonTargetElectronCalls.length = 0
+  getBackgroundProviderStatus.mockClear()
+  mountedGeneralSettingsCount = 0
   alertError.mockClear()
   alertWarning.mockClear()
   notificationToast.mockClear()

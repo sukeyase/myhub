@@ -223,5 +223,193 @@
       "raster/widescreen-background.png",
       "raster/widescreen-dark.png"
     ]
+  },
+  "runtimeAssetCount": 279,
+  "preservedSceneAssets": [
+    "motion/subject-v2.png",
+    "motion/subject-base-v3.png",
+    "motion/local-atlas-v1.png"
+  ],
+  "layeredScene": {
+    "revision": "v4",
+    "defaultEnabled": false,
+    "assetCount": 6,
+    "provenance": {
+      "generator": "built-in imagegen",
+      "model": "unverified",
+      "registration": "Initial main-reviewed placement; runtime visual verification pending"
+    },
+    "paths": {
+      "day": "motion/far-day-v2.png",
+      "night": "motion/far-night-v2.png",
+      "subject": "motion/coordinated-v1/base.png",
+      "foreground": "motion/foreground-v2.png"
+    },
+    "frame": {
+      "width": 1672,
+      "height": 941,
+      "overscan": 16,
+      "anchor": "right center",
+      "mapping": "Shared cover camera; foreground maps to the full frame"
+    },
+    "subjectRect": {
+      "x": 1210,
+      "y": 330,
+      "width": 360,
+      "height": 540
+    },
+    "sourcePixels": {
+      "far-day-v2": [
+        1672,
+        941
+      ],
+      "far-night-v2": [
+        1672,
+        941
+      ],
+      "foreground-v2": [
+        1672,
+        940
+      ],
+      "coordinated-v1/base": [
+        360,
+        540
+      ],
+      "coordinated-v1/upper-atlas": [
+        1560,
+        1600
+      ],
+      "coordinated-v1/skirt-atlas": [
+        552,
+        792
+      ]
+    },
+    "approximateDecodedBytes": 31383872,
+    "decodedBudgetDefinition": "Sum of width * height * 4 for active far-day/far-night/foreground, coordinated base and all atlas pages; preserved inactive assets excluded. Not measured GPU memory or PNG size",
+    "clock": {
+      "source": "local Date",
+      "keyHours": [
+        5,
+        8,
+        17,
+        20
+      ],
+      "interpolation": "smoothstep weights with finite opacity interpolation",
+      "sampleIntervalMs": 60000,
+      "independentOfInterfaceMode": true
+    },
+    "motion": {
+      "far": {
+        "distance": 2,
+        "duration": 24000
+      },
+      "middle": {
+        "distance": 6,
+        "duration": 20000
+      },
+      "near": {
+        "distance": 12,
+        "duration": 18000
+      }
+    },
+    "coordinatedLoop": {
+      "schemaVersion": 1,
+      "kind": "coordinated-loop",
+      "pack": "d",
+      "sourceSize": [
+        360,
+        540
+      ],
+      "frameCount": 96,
+      "durationMs": 8000,
+      "nominalIntervalMs": 83.33333333333333,
+      "basePath": "motion/coordinated-v1/base.png",
+      "composite": "plus-lighter-isolated",
+      "tiles": [
+        {
+          "id": "upper",
+          "rect": [
+            120,
+            8,
+            126,
+            196
+          ],
+          "gutterPx": 2,
+          "cellSize": [
+            130,
+            200
+          ],
+          "viewportRect": [
+            118,
+            6,
+            130,
+            200
+          ],
+          "pages": [
+            {
+              "path": "motion/coordinated-v1/upper-atlas.png",
+              "atlasSize": [
+                1560,
+                1600
+              ],
+              "grid": [
+                12,
+                8
+              ],
+              "firstFrame": 0,
+              "frameCount": 96
+            }
+          ]
+        },
+        {
+          "id": "skirt",
+          "rect": [
+            116,
+            218,
+            42,
+            95
+          ],
+          "gutterPx": 2,
+          "cellSize": [
+            46,
+            99
+          ],
+          "viewportRect": [
+            114,
+            216,
+            46,
+            99
+          ],
+          "pages": [
+            {
+              "path": "motion/coordinated-v1/skirt-atlas.png",
+              "atlasSize": [
+                552,
+                792
+              ],
+              "grid": [
+                12,
+                8
+              ],
+              "firstFrame": 0,
+              "frameCount": 96
+            }
+          ]
+        }
+      ],
+      "groupClip": [
+        0,
+        0,
+        360,
+        540
+      ],
+      "firstSample": 0,
+      "lastSample": 95,
+      "virtualEndpoint": {
+        "globalFrame": 96,
+        "reuseGlobalFrame": 0
+      },
+      "runtimeIntent": "Shared startTime and global96 step phase; exactly one active page per tile; page0 only at reduced/static zero. Group opacity once."
+    }
   }
 }

@@ -18,6 +18,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { h, ref, nextTick, type Component, type ComponentPublicInstance, type Ref } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
+import { compileStyle, parse as parseSfc } from '@vue/compiler-sfc'
+import * as postcss from 'postcss'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ResourceLibraryFolderTree from '../components/resource-library/ResourceLibraryFolderTree.vue'
@@ -768,11 +770,34 @@ describe('专用文件夹树接线源码守卫（Round 23D 阶段一第三步）
   })
 
   it('D07: 窄窗无页面级横向滚动预防（左栏/树/筛选溢出不外溢）', () => {
-    // .grv-left-column 与 .resource-library-folder-tree 必须限制横向溢出（min-width:0 + overflow-x hidden）。
-    expect(grvSource).toContain('.grv-left-column')
-    const colBlock = grvSource.slice(grvSource.indexOf('.grv-left-column'), grvSource.indexOf('.grv-left-column') + 300)
-    expect(colBlock).toMatch(/min-height:\s*0/)
-    expect(colBlock).toMatch(/overflow:\s*hidden/)
+    // Parse the SFC styles and match the ordinary selector, not the preceding ::before rule.
+    const filename = resolve(process.cwd(), 'src/components/GenericResourceView.vue')
+    const parsed = parseSfc(grvSource, { filename })
+    expect(parsed.errors).toHaveLength(0)
+    const leftColumnRules: postcss.Rule[] = []
+    parsed.descriptor.styles.forEach((style, index) => {
+      const compiled = compileStyle({
+        filename,
+        id: `data-v-grv-left-column-contract-${index}`,
+        source: style.content,
+        scoped: style.scoped,
+        ...(style.lang === 'scss' ? { preprocessLang: 'scss' as const } : {}),
+      })
+      expect(compiled.errors).toHaveLength(0)
+      const root = postcss.parse(compiled.code, { from: filename })
+      root.walkRules(rule => {
+        const selector = rule.selector.replace(/\[data-v-[^\]]+\]/g, '').replace(/\s+/g, ' ').trim()
+        if (selector === '.grv-left-column') leftColumnRules.push(rule)
+      })
+    })
+    expect(leftColumnRules).toHaveLength(1)
+    const leftColumnProperties = new Map<string, string>()
+    leftColumnRules[0].nodes?.forEach(node => {
+      if (node.type === 'decl') leftColumnProperties.set(node.prop, node.value)
+    })
+    expect(leftColumnProperties.get('min-width')).toBe('0')
+    expect(leftColumnProperties.get('min-height')).toBe('0')
+    expect(leftColumnProperties.get('overflow')).toBe('hidden')
     expect(treeSource).toMatch(/overflow-x:\s*hidden/)
     expect(treeSource).toMatch(/min-width:\s*0/)
     expect(grvSource).toContain('scrollbar-gutter: stable;')

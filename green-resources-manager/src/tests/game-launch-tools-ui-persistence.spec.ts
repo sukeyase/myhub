@@ -10,7 +10,7 @@ import confirmService from '../utils/ConfirmService'
 import notify from '../utils/NotificationService'
 import saveManager from '../utils/SaveManager'
 import { DEFAULT_APPEARANCE, syncLegacyProjection } from '../models/appearance'
-import type { GameLaunchToolsV1 } from '../types/gameLaunchTools'
+import type { GameLaunchTools, GameLaunchToolsV1, GameLaunchToolsV2 } from '../types/gameLaunchTools'
 
 type SettingsVm = {
   settings: Record<string, any>
@@ -223,6 +223,13 @@ async function setModalKind(value: string): Promise<void> {
   await flushPromises()
 }
 
+async function setModalAdapter(value: string): Promise<void> {
+  const field = bodyElement<HTMLSelectElement>('[data-testid="launch-tool-adapter"]')
+  field.value = value
+  field.dispatchEvent(new Event('change', { bubbles: true }))
+  await flushPromises()
+}
+
 function openAddButton(wrapper: VueWrapper): HTMLButtonElement {
   const root = wrapper.element
   if (!(root instanceof HTMLElement)) throw new Error('Expected settings page HTMLElement')
@@ -237,10 +244,10 @@ function gameSettings(wrapper: VueWrapper): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-function savedTools(settings: Record<string, unknown>): GameLaunchToolsV1 | undefined {
+function savedTools(settings: Record<string, unknown>): GameLaunchTools | undefined {
   const game = settings.game
   if (typeof game !== 'object' || game === null) return undefined
-  return (game as Record<string, unknown>).launchTools as GameLaunchToolsV1 | undefined
+  return (game as Record<string, unknown>).launchTools as GameLaunchTools | undefined
 }
 
 function deferSaveOnce(): { resolve: (value: { ok: boolean }) => void; promise: Promise<{ ok: boolean }> } {
@@ -350,6 +357,33 @@ describe('SettingsView shared launch-tools UI persistence', () => {
     const reloaded = await mountSettings()
     expect(reloaded.wrapper.element.textContent).toContain(' D:\\Demo Tools\\runner.exe ')
     expect(savedTools({ game: reloaded.vm.settings.game })?.profiles[1]).toEqual(created)
+  })
+
+  it('persists an explicitly selected adapter as V2 and reads that exact V2 registry back', async () => {
+    const { wrapper, vm } = await mountSettings()
+    const expected: GameLaunchToolsV2 = {
+      version: 2,
+      profiles: [{
+        id: 'primary-tool',
+        label: '主启动工具',
+        kind: 'krkr',
+        executablePath: ' C:\\本地工具\\runner.exe ',
+        adapterId: 'krkrz-1.4.0r2',
+      }],
+    }
+
+    await clickInPage(wrapper, '[data-testid="launch-tools-edit-primary-tool"]')
+    await setModalAdapter('krkrz-1.4.0r2')
+    await clickInModal('[data-testid="launch-tool-save"]')
+    await saveManager.settingsSaveTail
+    await flushPromises()
+
+    expect(memoryApi.sqliteSaveSettings).toHaveBeenCalledTimes(1)
+    expect(savedTools({ game: gameSettings(wrapper) })).toEqual(expected)
+    const persisted = clone(memoryApi.sqliteSaveSettings.mock.calls[0]?.[0]) as Record<string, unknown>
+    expect(savedTools(persisted)).toEqual(expected)
+    expect(await saveManager.loadGameLaunchToolsResult()).toEqual({ ok: true, value: expected })
+    expect(vm.settings.game.launchTools).toEqual(expected)
   })
 
   it('keeps the loaded registry, SaveManager cache, and draft after false or rejected writes, then allows retry', async () => {
@@ -501,11 +535,11 @@ describe('SettingsView shared launch-tools UI persistence', () => {
   })
 
   it('refuses an invalid loaded registry without repair and only clears it after the confirmed repair action', async () => {
-    storedSettings = createSettingsSeed({ version: 2, profiles: [] })
+    storedSettings = createSettingsSeed({ version: 3, profiles: [] })
     saveManager.__resetSettingsSaveStateForTest()
     const { wrapper, vm } = await mountSettings()
     expect(wrapper.text()).toContain('INVALID_GAME_LAUNCH_TOOLS')
-    expect(gameSettings(wrapper).launchTools).toEqual({ version: 2, profiles: [] })
+    expect(gameSettings(wrapper).launchTools).toEqual({ version: 3, profiles: [] })
 
     const directAttempt = await vm.saveGameLaunchTools(toolRegistry('replacement'))
     expect(directAttempt).toEqual({ ok: false, reason: 'INVALID_GAME_LAUNCH_TOOLS' })

@@ -122,10 +122,12 @@ describe('project file cleanup build contract', () => {
     const files = build.files as string[]
 
     expect(manifest.main).toBe('electron/bootstrap.js')
+    expect(manifest.name).toBe('green-resources-manager')
     expect(manifest.version).toBe('0.7.5')
-    expect(manifest.author).toBe('sukeyase')
+    expect(manifest.author).toEqual({ name: '藏宝箱' })
     expect(build.appId).toBe('com.example.green-resources-manager')
     expect(build.productName).toBe('藏宝箱')
+    expect(build.copyright).toBe('Copyright (c) 2026 sukeyase')
     expect(files).not.toContain('public/imgs/**/*')
     expect(files).not.toContain('public/pdf.worker.min.mjs')
     expect(files).toEqual(expect.arrayContaining([
@@ -224,9 +226,13 @@ describe('project file cleanup build contract', () => {
     }
     const ownedBranch = invalidBranch.elseStatement
     if (!ownedBranch.elseStatement || !ts.isIfStatement(ownedBranch.elseStatement)) {
-      throw new Error('Electron bootstrap must separate owned admission from ordinary startup')
+      throw new Error('Electron bootstrap must separate owned admission from Windows startup')
     }
-    const normalBranch = ownedBranch.elseStatement
+    const windowsBranch = ownedBranch.elseStatement
+    if (!windowsBranch.elseStatement || !ts.isIfStatement(windowsBranch.elseStatement)) {
+      throw new Error('Electron bootstrap must delegate Windows startup before ordinary startup')
+    }
+    const normalBranch = windowsBranch.elseStatement
     const unsupportedBranch = normalBranch.elseStatement
     if (!unsupportedBranch) throw new Error('Electron bootstrap must reject unadmitted restore requests')
 
@@ -268,15 +274,64 @@ describe('project file cleanup build contract', () => {
     const ownedCall = (call: ts.CallExpression, method: string): boolean =>
       ts.isPropertyAccessExpression(call.expression) && ts.isIdentifier(call.expression.expression) &&
       call.expression.expression.text === 'ownedStartup' && call.expression.name.text === method
+    const comparesIdentifier = (expression: ts.Expression, identifier: string, expected: string, operator: ts.SyntaxKind): boolean =>
+      ts.isBinaryExpression(expression) && expression.operatorToken.kind === operator &&
+      ts.isIdentifier(expression.left) && expression.left.text === identifier &&
+      ts.isStringLiteral(expression.right) && expression.right.text === expected
+    const isWindowsEntryRequire = (call: ts.CallExpression): boolean =>
+      ts.isIdentifier(call.expression) && call.expression.text === 'require' &&
+      call.arguments.length === 1 && ts.isStringLiteral(call.arguments[0]) &&
+      call.arguments[0].text === './services/database-restore-windows-entry'
 
     expect(comparesRequestField(invalidBranch.expression, 'ok', true, ts.SyntaxKind.ExclamationEqualsEqualsToken)).toBe(true)
     expect(hasCallIn(invalidBranch.thenStatement, appExitWithCode(64))).toBe(true)
     expect(hasCallIn(invalidBranch.thenStatement, isMainRequire)).toBe(false)
-    expect(ts.isCallExpression(ownedBranch.expression) && ownedCall(ownedBranch.expression, 'isOwnedProfileSelected')).toBe(true)
+    if (!ts.isBinaryExpression(ownedBranch.expression) ||
+      ownedBranch.expression.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) {
+      throw new Error('Linux owned admission must require both platform and owned-profile selection')
+    }
+    expect(comparesIdentifier(ownedBranch.expression.left, 'platform', 'linux', ts.SyntaxKind.EqualsEqualsEqualsToken)).toBe(true)
+    expect(ts.isCallExpression(ownedBranch.expression.right) && ownedCall(ownedBranch.expression.right, 'isOwnedProfileSelected')).toBe(true)
+    expect(comparesIdentifier(windowsBranch.expression, 'platform', 'win32', ts.SyntaxKind.EqualsEqualsEqualsToken)).toBe(true)
     expect(comparesRequestField(normalBranch.expression, 'mode', 'normal', ts.SyntaxKind.EqualsEqualsEqualsToken)).toBe(true)
     expect(hasCallIn(normalBranch.thenStatement, isMainRequire)).toBe(true)
     expect(hasCallIn(unsupportedBranch, appExitWithCode(78))).toBe(true)
     expect(hasCallIn(unsupportedBranch, isMainRequire)).toBe(false)
+
+    const windowsEntryRequires: ts.CallExpression[] = []
+    const collectWindowsEntryRequires = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && isWindowsEntryRequire(node)) windowsEntryRequires.push(node)
+      ts.forEachChild(node, collectWindowsEntryRequires)
+    }
+    collectWindowsEntryRequires(bootstrapAst)
+    expect(windowsEntryRequires).toHaveLength(1)
+    expect(hasCallIn(windowsBranch.thenStatement, isWindowsEntryRequire)).toBe(true)
+
+    const windowsStartCalls: ts.CallExpression[] = []
+    const collectWindowsStartCalls = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'windowsRestoreEntry' &&
+        node.expression.name.text === 'startWindowsProfile') windowsStartCalls.push(node)
+      ts.forEachChild(node, collectWindowsStartCalls)
+    }
+    collectWindowsStartCalls(windowsBranch.thenStatement)
+    expect(windowsStartCalls).toHaveLength(1)
+    const windowsStart = windowsStartCalls[0]
+    if (!windowsStart) throw new Error('Windows entry startup call is missing')
+    expect(windowsStart.arguments).toHaveLength(3)
+    expect(windowsStart.arguments.slice(0, 2).map(argument => argument.getText(bootstrapAst))).toEqual(['app', 'launchRequest'])
+    const windowsOptions = windowsStart.arguments[2]
+    if (!windowsOptions || !ts.isObjectLiteralExpression(windowsOptions)) {
+      throw new Error('Windows startup must receive the entry options object')
+    }
+    expect(windowsOptions.properties.filter(property =>
+      ts.isPropertyAssignment(property) && propertyName(property.name) === 'loadMain',
+    )).toHaveLength(1)
+    const loadMain = propertyValue(windowsOptions, 'loadMain')
+    if (!loadMain || !ts.isArrowFunction(loadMain) || loadMain.parameters.length !== 0 ||
+      !ts.isCallExpression(loadMain.body) || !isMainRequire(loadMain.body)) {
+      throw new Error('Windows main loading must be delegated through the entry loadMain callback')
+    }
 
     if (!ts.isBlock(ownedBranch.thenStatement)) throw new Error('Owned startup must use a guarded block')
     const ownedCalls: ts.CallExpression[] = []
@@ -319,11 +374,13 @@ describe('project file cleanup build contract', () => {
       ts.forEachChild(node, collectMainRequires)
     }
     collectMainRequires(bootstrapAst)
-    expect(mainRequireCalls).toHaveLength(2)
+    expect(mainRequireCalls).toHaveLength(3)
     expect(mainRequireCalls.every(call =>
       (call.getStart(bootstrapAst) >= admittedGuard.thenStatement.getStart(bootstrapAst) && call.end <= admittedGuard.thenStatement.end) ||
+      (call.getStart(bootstrapAst) >= windowsBranch.thenStatement.getStart(bootstrapAst) && call.end <= windowsBranch.thenStatement.end) ||
       (call.getStart(bootstrapAst) >= normalBranch.thenStatement.getStart(bootstrapAst) && call.end <= normalBranch.thenStatement.end),
     )).toBe(true)
+    expect(mainRequireCalls).toContain(loadMain.body)
 
     const electronPath = resolve(appRoot, 'electron/main.js')
     const electronSource = readAppFile('electron/main.js')

@@ -4,12 +4,12 @@ import { nextTick } from 'vue'
 import GameLaunchToolsSettings from '../../components/settings/GameLaunchToolsSettings.vue'
 import FunConfirmDialog from '../../fun-ui/feedback/ConfirmDialog/FunConfirmDialog.vue'
 import confirmService from '../../utils/ConfirmService'
-import type { GameLaunchToolsV1 } from '../../types/gameLaunchTools'
+import type { GameLaunchTools, GameLaunchToolsV1, GameLaunchToolsV2 } from '../../types/gameLaunchTools'
 
 type SaveResult = boolean | { ok: boolean; reason?: string; code?: string }
 type ExitResult = { ok: true } | { ok: false; code: string }
 type SaveOptions = { replaceInvalidRegistry?: boolean }
-type SaveCallback = (registry: GameLaunchToolsV1 | null, options?: SaveOptions) => Promise<SaveResult>
+type SaveCallback = (registry: GameLaunchTools | null, options?: SaveOptions) => Promise<SaveResult>
 type ExitApi = {
   prepareExit(attemptId: string): Promise<ExitResult>
   commitExit(attemptId: string): Promise<ExitResult>
@@ -37,7 +37,7 @@ interface CallerHarness {
   host: HTMLDivElement
   wrapper: VueWrapper<any>
   committed: unknown
-  saveCalls: Array<GameLaunchToolsV1 | null>
+  saveCalls: Array<GameLaunchTools | null>
   saveOptions: Array<SaveOptions | undefined>
   responses: Array<() => Promise<unknown>>
   isMounted: boolean
@@ -134,7 +134,7 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(serialized) as T
 }
 
-function cloneRegistry(value: GameLaunchToolsV1 | null): GameLaunchToolsV1 | null {
+function cloneRegistry(value: GameLaunchTools | null): GameLaunchTools | null {
   return value === null ? null : cloneValue(value)
 }
 
@@ -277,6 +277,13 @@ function setTextInput(input: HTMLInputElement, value: string): void {
   input.focus()
   input.value = value
   input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+async function setAdapterSelect(root: ParentNode, value: string): Promise<void> {
+  const select = requireElement<HTMLSelectElement>(root, '[data-testid="launch-tool-adapter"]', 'adapter select')
+  select.value = value
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await flushUi()
 }
 
 async function flushUi(): Promise<void> {
@@ -709,6 +716,50 @@ describe('GameLaunchToolsSettings public exit preparation', () => {
     expect(new Set(savedIds.flat()).size).toBe(1)
   })
 
+  it('keeps a declined V2 adapter candidate uncommitted, then waits for the accepted V2 save before exit commit', async () => {
+    const heldAcceptedV2 = createDeferred<unknown>('accepted V2 adapter save', () => true)
+    const caller = createCaller('v2-adapter-exit')
+    caller.responses.push(
+      () => Promise.resolve(false),
+      () => heldAcceptedV2.promise,
+    )
+    const expectedV2: GameLaunchToolsV2 = {
+      version: 2,
+      profiles: [{
+        id: PROFILE_ID,
+        label: 'Explicit KRKR adapter',
+        kind: 'krkr',
+        executablePath: 'S:/synthetic/explicit adapter/krkr.exe',
+        adapterId: 'krkrz-1.4.0r2',
+      }],
+    }
+
+    const dialog = await editExistingTool(
+      caller,
+      'Explicit KRKR adapter',
+      'S:/synthetic/explicit adapter/krkr.exe',
+    )
+    await setAdapterSelect(dialog, 'krkrz-1.4.0r2')
+    await clickEditorSave(caller)
+    expect(caller.saveCalls).toEqual([expectedV2])
+    expect(caller.committed).toEqual(INITIAL_REGISTRY)
+    expect(dialogFor(caller).querySelector('[role="alert"]')?.textContent).toContain('保存失败')
+
+    const api = expectExitApi(caller)
+    await clickEditorSave(caller)
+    expect(caller.saveCalls).toEqual([expectedV2, expectedV2])
+    expect(caller.committed).toEqual(INITIAL_REGISTRY)
+
+    const preparation = callPrepare(api, 'V2 adapter save preparation', 'v2-adapter-save')
+    expect(preparation.state.status).toBe('pending')
+    await resolveAndDrain(heldAcceptedV2, true)
+    await expect(preparation.promise).resolves.toEqual({ ok: true })
+    expect(caller.committed).toEqual(expectedV2)
+
+    await expect(callCommit(api, 'V2 adapter commit', 'v2-adapter-save').promise)
+      .resolves.toEqual({ ok: true })
+  })
+
   it('waits for an explicit save, coalesces preparation, fails closed, and retries only after abort', async () => {
     const falseResult = createDeferred<unknown>('exit save false', () => false)
     const rejectedResult = createDeferred<unknown>('exit save rejected', () => false)
@@ -825,7 +876,7 @@ describe('GameLaunchToolsSettings public exit preparation', () => {
     await expectEndedOwner(savedApi, 'committed owner original ID', 'launch-save-retry')
     await expectEndedOwner(savedApi, 'committed owner new ID', 'launch-save-after-commit')
 
-    const invalidRegistry = { version: 2, profiles: [] }
+    const invalidRegistry = { version: 3, profiles: [] }
     const repairResponse = createDeferred<unknown>('confirmed repair save', () => false)
     const repairCaller = createCaller('confirmed-repair', invalidRegistry)
     repairCaller.responses.push(() => repairResponse.promise)

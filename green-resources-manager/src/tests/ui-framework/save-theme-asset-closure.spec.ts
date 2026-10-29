@@ -206,19 +206,19 @@ describe('save theme asset closure', () => {
   })
 
   it.each([
-    ['a', 146],
-    ['b', 147],
-    ['d', 270],
+    ['a', 158],
+    ['b', 155],
+    ['d', 279],
   ] as const)('%s pack has the approved complete file count %i', (pack, count) => {
     expect(walkFiles(resolve(THEMES_ROOT, pack))).toHaveLength(count)
   })
 
-  it('keeps the complete theme inventory at 563 files (561 retained + two optional D motion layers)', () => {
+  it('keeps the complete registered theme inventory at 592 files (A158 + B155 + D279)', () => {
     const total = (['a', 'b', 'd'] as const).reduce(
       (count, pack) => count + walkFiles(resolve(THEMES_ROOT, pack)).length,
       0,
     )
-    expect(total).toBe(563)
-    expect(BUILTIN_THEME_ASSETS).toHaveLength(563)
+    expect(total).toBe(592)
+    expect(BUILTIN_THEME_ASSETS).toHaveLength(592)
   })
 })

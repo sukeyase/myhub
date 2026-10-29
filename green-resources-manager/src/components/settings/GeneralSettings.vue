@@ -32,15 +32,32 @@
         @update:model-value="onSurfaceMaterialChange"
       />
       
-      <SettingToggle
-        :disabled="isGeneralExitActionsBlocked || !characterMotionAvailable"
-        :inert="isGeneralExitActionsBlocked"
-        :title="$t('settings.characterMotion.title')"
-        :description="$t(characterMotionAvailable ? 'settings.characterMotion.description' : 'settings.characterMotion.unavailable')"
-        :model-value="settings.appearance?.characterMotionEnabled === true"
-        data-testid="character-motion-toggle"
-        @update:model-value="onCharacterMotionChange"
-      />
+      <div
+        class="grm-desktop-general-settings__row grm-desktop-general-settings__row--background-provider"
+        data-testid="background-provider-row"
+      >
+        <div class="grm-desktop-general-settings__label">
+          <span
+            :id="backgroundProviderTitleId"
+            class="grm-desktop-general-settings__title"
+          >{{ $t('settings.backgroundProvider.title') }}</span>
+          <span
+            :id="backgroundProviderDescriptionId"
+            class="grm-desktop-general-settings__description"
+          >{{ $t(backgroundProviderStatus === 'unavailable'
+            ? 'settings.backgroundProvider.unavailableDescription'
+            : 'settings.backgroundProvider.description') }}</span>
+        </div>
+        <div
+          class="grm-desktop-general-settings__background-provider-status"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          :aria-labelledby="backgroundProviderTitleId"
+          :aria-describedby="backgroundProviderDescriptionId"
+          data-testid="background-provider-status"
+        >{{ $t(`settings.backgroundProvider.${backgroundProviderStatus}`) }}</div>
+      </div>
 
       <SettingSelect
         :disabled="isGeneralExitActionsBlocked"
@@ -247,7 +264,7 @@
 </template>
 
 <script lang="ts">
-import { onBeforeUnmount, ref, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import { setLanguage, getCurrentLanguage, availableLanguages } from '../../locales'
@@ -255,7 +272,7 @@ import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService'
 import appearanceManager from '../../composables/useAppearance'
-import { resolveSurfaceMaterial, resolveCategoryCardStyle, isCharacterMotionAvailable } from '../../models/appearance'
+import { resolveSurfaceMaterial, resolveCategoryCardStyle } from '../../models/appearance'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
 import SettingInput from './SettingInput.vue'
@@ -374,6 +391,27 @@ function isSuccessfulNativeResult(value: unknown): boolean {
     return false
   }
 }
+
+function isReservedBackgroundProviderStatus(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  try {
+    const status = value as Record<string, unknown>
+    const capabilities = status.capabilities
+    return status.ok === true
+      && status.provider === 'wallpaper-engine'
+      && status.phase === 'reserved'
+      && status.enabled === false
+      && status.fallback === 'static'
+      && typeof capabilities === 'object'
+      && capabilities !== null
+      && (capabilities as Record<string, unknown>).launch === false
+      && (capabilities as Record<string, unknown>).embed === false
+  } catch {
+    return false
+  }
+}
+
+let nextBackgroundProviderRowId = 0
 
 function canAdmitGeneralSettingsIntent(state: GeneralSettingsExitState): boolean {
   return Boolean(state && state.alive && !state.ended && !state.activeAttempt)
@@ -549,6 +587,9 @@ export default {
   setup(props, { expose }) {
     const { t } = useI18n()
     const continuationLock = ref(false)
+    const backgroundProviderStatus = ref<'checking' | 'reserved' | 'unavailable'>('checking')
+    const backgroundProviderTitleId = `background-provider-title-${++nextBackgroundProviderRowId}`
+    const backgroundProviderDescriptionId = `background-provider-description-${nextBackgroundProviderRowId}`
     const saveDataPickerRef = ref<GeneralSettingsExitApi | null>(null)
     const snapshotRef = ref<GeneralSettingsExitApi | null>(null)
     let resolveOwnerEnded!: () => void
@@ -567,6 +608,33 @@ export default {
       ownerEndedPromise,
       resolveOwnerEnded,
     }
+    onMounted(() => {
+      if (!state.alive || state.ended) return
+
+      try {
+        const api = window.electronAPI
+        const getStatus = api?.getBackgroundProviderStatus
+        if (typeof getStatus !== 'function') {
+          backgroundProviderStatus.value = 'unavailable'
+          return
+        }
+
+        void Promise.resolve(getStatus.call(api)).then(
+          (result) => {
+            if (!state.alive || state.ended) return
+            backgroundProviderStatus.value = isReservedBackgroundProviderStatus(result)
+              ? 'reserved'
+              : 'unavailable'
+          },
+          () => {
+            if (!state.alive || state.ended) return
+            backgroundProviderStatus.value = 'unavailable'
+          },
+        )
+      } catch {
+        if (state.alive && !state.ended) backgroundProviderStatus.value = 'unavailable'
+      }
+    })
     const canAdmitIntent = () => canAdmitGeneralSettingsIntent(state)
     const beginAcceptedWork = (allowPreparingContinuation = false) => (
       beginGeneralSettingsWork(state, allowPreparingContinuation)
@@ -791,6 +859,9 @@ export default {
     })
     return {
       t,
+      backgroundProviderStatus,
+      backgroundProviderTitleId,
+      backgroundProviderDescriptionId,
       prepareExit,
       commitExit,
       abortExit,
@@ -809,9 +880,6 @@ export default {
     }
   },
   computed: {
-    characterMotionAvailable(): boolean {
-      return isCharacterMotionAvailable({ ...this.settings.appearance, themeId: this.settings.appearance?.themeId || this.settings.theme || 'auto' })
-    },
     currentCategoryCardStyle(): string {
       return resolveCategoryCardStyle(this.settings.appearance || {})
     },
@@ -899,11 +967,6 @@ export default {
       this.$emit('update:settings', { key, value })
     },
     
-    onCharacterMotionChange(enabled: boolean) {
-      if (!this.canAdmitGeneralSettingsIntent() || !this.characterMotionAvailable) return
-      if (typeof enabled !== 'boolean') return
-      this.updateSetting('appearance.characterMotionEnabled', enabled)
-    },
     onCategoryCardStyleChange(style: string) {
       if (!this.canAdmitGeneralSettingsIntent()) return
       if (style !== 'minimal' && style !== 'illustrated') return
@@ -1500,6 +1563,27 @@ export default {
   border-left: 3px solid color-mix(in srgb, var(--status-error) 42%, var(--border-color));
 }
 
+.grm-desktop-general-settings__row--background-provider {
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color) 76%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
+}
+
+.grm-desktop-general-settings__background-provider-status {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .grm-desktop-general-settings__rows :deep(.setting-label),
 .grm-desktop-general-settings__label {
   display: flex;
@@ -1783,6 +1867,19 @@ export default {
   -webkit-backdrop-filter: blur(10px);
 }
 
+:global([data-theme="a"] .grm-desktop-general-settings__rows .grm-desktop-general-settings__row--background-provider),
+:global([data-theme="b"] .grm-desktop-general-settings__rows .grm-desktop-general-settings__row--background-provider),
+:global([data-theme="d"] .grm-desktop-general-settings__rows .grm-desktop-general-settings__row--background-provider) {
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color) 76%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
+}
+
 @media (max-width: 900px) {
   .grm-desktop-general-settings__rows :deep(.setting-item),
   .grm-desktop-general-settings__row {
@@ -1802,6 +1899,10 @@ export default {
   .grm-desktop-general-settings__rows :deep(.setting-control),
   .grm-desktop-general-settings__control {
     justify-content: flex-start;
+  }
+
+  .grm-desktop-general-settings__background-provider-status {
+    text-align: left;
   }
 
   .grm-desktop-general-settings__rows :deep(.setting-select),

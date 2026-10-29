@@ -58,7 +58,20 @@
           @update:model-value="updateSetting('novelFontFamily', $event)"
         />
 
+        <SettingSelect
+          :title="$t('settings.novels.colorMode')"
+          :description="$t('settings.novels.colorModeDescription')"
+          :model-value="readerColorMode"
+          :options="readerColorModeOptions"
+          @update:model-value="updateSetting('novelReaderColorMode', $event)"
+        />
+
+        <p v-if="showLegacyColorNotice" class="novel-settings__legacy-notice" role="status">
+          {{ $t('settings.novels.legacyColorNotice') }}
+        </p>
+
         <SettingColorPicker
+          v-if="readerColorMode === 'custom'"
           :title="$t('settings.novels.backgroundColor')"
           :description="$t('settings.novels.backgroundColorDescription')"
           :model-value="settings.novelBackgroundColor"
@@ -66,6 +79,7 @@
         />
 
         <SettingColorPicker
+          v-if="readerColorMode === 'custom'"
           :title="$t('settings.novels.textColor')"
           :description="$t('settings.novels.textColorDescription')"
           :model-value="settings.novelTextColor"
@@ -112,6 +126,7 @@ import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
 import SettingSlider from './SettingSlider.vue'
 import SettingColorPicker from './SettingColorPicker.vue'
+import { resolveTextReaderAppearance } from '../../utils/textReaderAppearance'
 
 export default {
   name: 'NovelSettings',
@@ -134,6 +149,39 @@ export default {
   emits: ['update:settings'],
   setup() { return useMediaSettingsExit() },
   computed: {
+    readerColorMode(): 'theme' | 'custom' {
+      const selectedMode = this.settings.novelReaderColorMode
+      if (selectedMode === 'theme' || selectedMode === 'custom') return selectedMode
+      const storedReaderSettings = this.settings.novel?.readerSettings
+      const hasUnknownModeWithoutColors = typeof storedReaderSettings === 'object' && storedReaderSettings !== null &&
+        Object.prototype.hasOwnProperty.call(storedReaderSettings, 'colorMode') &&
+        storedReaderSettings.colorMode !== 'theme' && storedReaderSettings.colorMode !== 'custom' &&
+        !Object.prototype.hasOwnProperty.call(storedReaderSettings, 'backgroundColor') &&
+        !Object.prototype.hasOwnProperty.call(storedReaderSettings, 'textColor')
+      if (hasUnknownModeWithoutColors) return 'theme'
+      return resolveTextReaderAppearance(this.settings).mode
+    },
+    showLegacyColorNotice(): boolean {
+      if (this.settings.novelReaderColorMode === 'theme' || this.settings.novelReaderColorMode === 'custom') {
+        return false
+      }
+      const storedReaderSettings = this.settings.novel?.readerSettings
+      if (
+        typeof storedReaderSettings === 'object' && storedReaderSettings !== null &&
+        Object.prototype.hasOwnProperty.call(storedReaderSettings, 'colorMode') &&
+        storedReaderSettings.colorMode !== 'theme' && storedReaderSettings.colorMode !== 'custom' &&
+        !Object.prototype.hasOwnProperty.call(storedReaderSettings, 'backgroundColor') &&
+        !Object.prototype.hasOwnProperty.call(storedReaderSettings, 'textColor')
+      ) return false
+      const source = resolveTextReaderAppearance(this.settings).source
+      return source === 'legacy-default-pair'
+    },
+    readerColorModeOptions() {
+      return [
+        { value: 'theme', label: this.$t('settings.novels.colorModeTheme') },
+        { value: 'custom', label: this.$t('settings.novels.colorModeCustom') },
+      ]
+    },
     novelOpenModeOptions() {
       return [
         { value: 'internal', label: this.$t('settings.novels.modeInternal') },
@@ -166,6 +214,7 @@ export default {
             novelFontSize: this.settings.novelFontSize,
             novelLineHeight: this.settings.novelLineHeight,
             novelFontFamily: this.settings.novelFontFamily,
+            novelReaderColorMode: this.settings.novelReaderColorMode,
             novelBackgroundColor: this.settings.novelBackgroundColor,
             novelTextColor: this.settings.novelTextColor,
             novelWordsPerPage: this.settings.novelWordsPerPage,
@@ -275,6 +324,17 @@ export default {
   display: grid;
   min-width: 0;
   margin-block-start: 0.45rem;
+}
+
+.novel-settings__legacy-notice {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-inline-start: 2px solid var(--color-primary);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 :deep(.setting-item) {

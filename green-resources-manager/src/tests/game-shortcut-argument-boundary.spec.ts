@@ -13,6 +13,17 @@ type LaunchResult = {
 
 type Handler = (...args: unknown[]) => unknown
 type ExecCallback = (error: Error | null, stdout: string, stderr: string) => void
+type ExecFileOptions = {
+  shell: boolean
+  windowsHide: boolean
+  env: Record<string, string>
+}
+
+type ResolverCall = {
+  command: string
+  args: string[]
+  options: ExecFileOptions
+}
 
 type SpawnOptions = {
   detached: boolean
@@ -40,13 +51,22 @@ type TimerRecord = {
 const SERVICE_PATH = resolve(process.cwd(), 'electron', 'services', 'game-process.js')
 const SERVICE_SOURCE = readFileSync(SERVICE_PATH, 'utf8')
 const FIXED_START_TIME = Date.UTC(2026, 9, 7, 0, 0, 0)
-const FIXTURE_ENV = { GRM_OWNED_GAME_PROCESS_FIXTURE: 'owned' }
+const FIXTURE_ENV = {
+  GRM_OWNED_GAME_PROCESS_FIXTURE: 'owned',
+  GRM_SHORTCUT_LITERAL_PATH: 'pre-existing-fixture-value',
+}
 const SHORTCUT_PATH = 'C:\\owned\\shortcuts\\sample.lnk'
 const TARGET_PATH = 'C:\\owned\\games\\Sample Game\\game.exe'
 const WORKING_DIRECTORY = 'C:\\owned\\games\\Sample Game'
 const GAME_NAME = 'Owned Shortcut Game'
 const GAME_WINDOW_TITLE = 'Owned Shortcut Game Window'
 const NORMAL_PID = 4312
+const RESOLVER_SCRIPT = '$wshell = New-Object -ComObject WScript.Shell; ' +
+  '$shortcut = $wshell.CreateShortcut($env:GRM_SHORTCUT_LITERAL_PATH); ' +
+  '$result = @{ TargetPath = $shortcut.TargetPath; ' +
+  'WorkingDirectory = $shortcut.WorkingDirectory; ' +
+  'Arguments = $shortcut.Arguments }; ' +
+  '$result | ConvertTo-Json'
 
 class OwnedTimerClock {
   private elapsedMs = 0
@@ -160,7 +180,8 @@ type GameProcessService = {
 
 type ShortcutFixture = {
   child: OwnedChildProcess
-  execCalls: string[]
+  resolverCalls: ResolverCall[]
+  shellFallbackCalls: string[]
   spawnCalls: SpawnCall[]
   sentMessages: SentMessage[]
   titleLookups: unknown[]
@@ -182,21 +203,11 @@ function blockedModule(label: string): object {
   })
 }
 
-function isRealShortcutQuery(command: string): boolean {
-  const exactShortcutLine = '$shortcut = $wshell.CreateShortcut(\\"' + SHORTCUT_PATH + '\\")'
-  return command.startsWith('powershell -NoProfile -ExecutionPolicy Bypass -Command "')
-    && command.includes('$wshell = New-Object -ComObject WScript.Shell')
-    && command.includes(exactShortcutLine)
-    && command.includes('TargetPath = $shortcut.TargetPath')
-    && command.includes('WorkingDirectory = $shortcut.WorkingDirectory')
-    && command.includes('Arguments = $shortcut.Arguments')
-    && command.includes('$result | ConvertTo-Json')
-}
-
 function createShortcutFixture(argumentsValue: string): ShortcutFixture {
   const timers = new OwnedTimerClock()
   const child = new OwnedChildProcess(NORMAL_PID)
-  const execCalls: string[] = []
+  const resolverCalls: ResolverCall[] = []
+  const shellFallbackCalls: string[] = []
   const spawnCalls: SpawnCall[] = []
   const sentMessages: SentMessage[] = []
   const titleLookups: unknown[] = []
@@ -253,10 +264,20 @@ function createShortcutFixture(argumentsValue: string): ShortcutFixture {
       return child
     },
     exec(command: string, callback: ExecCallback): void {
-      execCalls.push(command)
-      if (execCalls.length !== 1 || !isRealShortcutQuery(command)) {
-        throw new Error('Blocked unknown exec or non-shortcut query')
-      }
+      shellFallbackCalls.push(command)
+      callback(new Error('Blocked fixture shell fallback'), '', '')
+    },
+    execFile(
+      command: string,
+      args: string[],
+      options: ExecFileOptions,
+      callback: ExecCallback,
+    ): void {
+      resolverCalls.push({
+        command,
+        args: [...args],
+        options: { ...options, env: { ...options.env } },
+      })
       callback(null, JSON.stringify({
         TargetPath: TARGET_PATH,
         WorkingDirectory: WORKING_DIRECTORY,
@@ -389,7 +410,8 @@ function createShortcutFixture(argumentsValue: string): ShortcutFixture {
 
     return {
       child,
-      execCalls,
+      resolverCalls,
+      shellFallbackCalls,
       spawnCalls,
       sentMessages,
       titleLookups,
@@ -446,13 +468,34 @@ async function runPublicShortcutLaunch(
   return await finishPublicLaunch(fixture, launchPromise)
 }
 
+function expectShortcutResolverCall(fixture: ShortcutFixture): void {
+  expect(fixture.resolverCalls).toEqual([{
+    command: 'powershell.exe',
+    args: [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      RESOLVER_SCRIPT,
+    ],
+    options: {
+      shell: false,
+      windowsHide: true,
+      env: {
+        ...FIXTURE_ENV,
+        GRM_SHORTCUT_LITERAL_PATH: SHORTCUT_PATH,
+      },
+    },
+  }])
+  expect(fixture.resolverCalls[0]?.args[3]).not.toContain(SHORTCUT_PATH)
+  expect(fixture.shellFallbackCalls).toEqual([])
+}
+
 function expectSuccessfulShortcutLaunch(
   fixture: ShortcutFixture,
   result: LaunchResult,
   expectedArgs: string[],
 ): void {
-  expect(fixture.execCalls).toHaveLength(1)
-  expect(fixture.execCalls[0]).toContain('New-Object -ComObject WScript.Shell')
+  expectShortcutResolverCall(fixture)
   expect(fixture.spawnCalls).toEqual([{
     command: TARGET_PATH,
     args: expectedArgs,

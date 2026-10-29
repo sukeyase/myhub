@@ -1,8 +1,11 @@
 {
-  "characterMotion": {
-    "title": "D theme 2.5D character scene (experimental)",
-    "description": "Enable the experimental layered character scene for theme D. Off by default; category card style remains separate.",
-    "unavailable": "Available only with theme D, glass and an enabled built-in theme background. Other modes pause the effect but keep your choice."
+  "backgroundProvider": {
+    "title": "Wallpaper Engine",
+    "description": "Reserved for future dynamic wallpaper integration. This version is not connected; your background stays as configured.",
+    "checking": "Reading status…",
+    "reserved": "Interface reserved",
+    "unavailable": "Status unavailable",
+    "unavailableDescription": "The reserved interface status could not be read. Dynamic wallpaper is not connected in this version; your background stays as configured."
   },
   "categoryCardStyle": {
     "title": "Category card style",
@@ -24,7 +27,7 @@
     "websites": "Websites",
     "archive": "Archive",
     "pet": "Pet",
-    "updates": "Updates"
+    "updates": "Version information"
   },
   "descriptions": {
     "general": "Basic application settings and appearance configuration",
@@ -38,7 +41,7 @@
     "websites": "Website bookmark and management settings",
     "archive": "Archive extraction and compression settings",
     "pet": "Desktop pet display and management settings",
-    "updates": "Application updates and version management"
+    "updates": "Shows the installed package version; no online update channel is configured."
   },
   "language": {
     "title": "Language",
@@ -242,7 +245,7 @@
     "restoreTitle": "Confirm database restore",
     "restoreUnavailable": "Restore is not enabled for this session or profile. Verification does not change your data.",
     "restoreApiUnavailable": "The restore command is not connected. Verification does not change your data.",
-    "restoreWarning": "This replaces the current synthetic test profile’s database with this backup. Database changes made after this backup will be lost. The app will save pending work, close, restore the database, and restart. This restore is available only in the marked Linux synthetic test profile.",
+    "restoreWarning": "This replaces the current database with the selected backup. Database changes made after this backup will be lost. The app will save pending work, close, restore the database, and restart.",
     "cancelRestoreButton": "Cancel",
     "confirmRestoreButton": "Restore and restart",
     "retryRestoreButton": "Retry restore and restart",
@@ -305,29 +308,10 @@
     "unavailable": "This environment does not support the desktop pet."
   },
   "updates": {
-    "title": "Application updates",
-    "description": "Review your version and check for new releases.",
+    "title": "Version information",
+    "description": "The current version is managed by the local installer. No online update channel is configured.",
     "versionTitle": "Installed version",
-    "versionDescription": "The version currently installed on this device",
-    "autoCheckTitle": "Check automatically",
-    "autoCheckDescription": "Check at startup in supported builds. Private builds use manual version management.",
-    "checkTitle": "Check for updates",
-    "checkDescription": "Check whether a newer release is available",
-    "check": "Check for updates",
-    "checking": "Checking for updates…",
-    "current": "You’re up to date",
-    "available": "Version {version} is available",
-    "releasePage": "View GitHub releases",
-    "manualDownload": "Download manually",
-    "manualHint": "Manual download required",
-    "failed": "Update check failed: {error}",
-    "timeout": "The update check timed out. Try again later or download manually.",
-    "startFailed": "Could not start the update check.",
-    "unavailable": "Updates are unavailable in this environment.",
-    "unknownError": "An unknown error occurred.",
-    "unknownVersion": "Unknown version",
-    "errorCode": "{message} (error code: {code})",
-    "privateBuild": "Automatic updates are disabled in this private build. Manage versions manually."
+    "versionDescription": "Version supplied by the local package."
   },
   "images": {
     "previewTitle": "Cache and previews",
@@ -375,6 +359,11 @@
     "pageDescription": "Choose the reader’s font, colors, and content per page.",
     "fontFamily": "Font",
     "fontFamilyDescription": "Choose the reader’s default font",
+    "colorMode": "Reading colors",
+    "colorModeDescription": "Theme mode follows the app’s light and dark appearance. Custom colors affect the text page only.",
+    "colorModeTheme": "Follow app theme",
+    "colorModeCustom": "Custom colors",
+    "legacyColorNotice": "The legacy white page colors are preserved. Choose “Follow app theme” to match the app’s light or dark appearance.",
     "backgroundColor": "Background color",
     "backgroundColorDescription": "Set the reader’s background color",
     "textColor": "Text color",
@@ -410,7 +399,7 @@
     "collapse": "Collapse player"
   },
   "surfaceMaterial": {
-    "title": "Glass and character background",
-    "description": "On: frosted cards with the theme character scene. Off: solid cards without the character. Category card style is separate; custom wallpaper is unaffected."
+    "title": "Local glass surfaces",
+    "description": "Switch content areas between ordinary and frosted surfaces. Static theme backgrounds, custom images and the no-background option are configured separately."
   }
 }

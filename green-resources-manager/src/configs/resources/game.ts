@@ -95,7 +95,9 @@ export class Game extends BaseResources {
 		saveable: true,
 		editType: new FormField_SelectFile('游戏路径', [
 			{ name: '可执行文件', extensions: ['exe', 'bat', 'ps1'] },
-			{ name: '快捷方式', extensions: ['lnk'] }
+			{ name: '快捷方式', extensions: ['lnk'] },
+			{ name: 'KRKR 项目文件', extensions: ['tjs', 'xp3'] },
+			{ name: 'ONS 脚本文件', extensions: ['txt', 'dat', '___', 'nt2', 'nt3'] },
 		], true)
 	})
 

@@ -135,8 +135,64 @@ function expectTemplateRole(template: string, tag: string, className: string): v
   expect(matches.length, '<' + tag + '> consumer for .' + className).toBeGreaterThan(0)
 }
 
+function matchingComponents(template: string, componentName: string): ElementNode[] {
+  const errors: unknown[] = []
+  const root = parseTemplate(template, { onError: error => errors.push(error) })
+  expect(errors, 'Vue template parse errors for <' + componentName + '>').toHaveLength(0)
+
+  const matches: ElementNode[] = []
+  const visit = (node: TemplateChildNode): void => {
+    if (node.type !== NodeTypes.ELEMENT) return
+    if (node.tagType === ElementTypes.COMPONENT && node.tag === componentName) matches.push(node)
+    for (const child of node.children) visit(child)
+  }
+  for (const child of root.children) visit(child)
+  return matches
+}
+
+function expectComponentAttribute(
+  template: string,
+  componentName: string,
+  attributeName: string,
+  value: string,
+): void {
+  const components = matchingComponents(template, componentName)
+  expect(components, '<' + componentName + '> consumer').toHaveLength(1)
+  const attribute = components[0]!.props.find(
+    prop =>
+      prop.type === NodeTypes.ATTRIBUTE &&
+      prop.name === attributeName &&
+      prop.value?.content === value,
+  )
+  expect(attribute, '<' + componentName + '> ' + attributeName).toBeDefined()
+}
+
+function expectComponentBindingCount(
+  template: string,
+  componentName: string,
+  boundProp: string,
+  boundValue: string,
+  expectedCount: number,
+): void {
+  const components = matchingComponents(template, componentName)
+  const matchingBindings = components.flatMap(component =>
+    component.props.filter(
+      prop =>
+        prop.type === NodeTypes.DIRECTIVE &&
+        prop.name === 'bind' &&
+        prop.arg?.type === NodeTypes.SIMPLE_EXPRESSION &&
+        prop.arg.content === boundProp &&
+        prop.exp?.type === NodeTypes.SIMPLE_EXPRESSION &&
+        prop.exp.content === boundValue,
+    ),
+  )
+  expect(matchingBindings, '<' + componentName + '> :' + boundProp + '="' + boundValue + '"')
+    .toHaveLength(expectedCount)
+}
+
 const tabBar = compileSfc('components/TabBar.vue')
 const searchView = compileSfc('pages/SearchView.vue')
+const searchField = compileSfc('components/common/AppSearchField.vue')
 const favoritesView = compileSfc('pages/FavoritesView.vue')
 const tokens = postcss.parse(readFileSync(sourcePath('styles/base/tokens.css'), 'utf8'), {
   from: sourcePath('styles/base/tokens.css'),
@@ -165,12 +221,15 @@ describe('search, favorites, and top-tab typography roles', () => {
   })
 
   it('keeps the search input and result names at 14px with 1.5 line-height', () => {
-    expectTemplateRole(searchView.template, 'input', 'search-input')
+    expectComponentAttribute(searchView.template, 'AppSearchField', 'input-class', 'search-input')
+    expectComponentAttribute(searchView.template, 'AppSearchField', 'clear-button-class', 'clear-btn')
+    expectComponentAttribute(searchView.template, 'AppSearchField', 'leading-icon-class', 'search-icon')
     expectTemplateRole(searchView.template, 'div', 'result-name')
 
-    const input = findRule(searchView.styles, '.search-input')
-    expect(declaration(input, 'font-size')).toBe('var(--font-size-base)')
-    expect(declaration(input, 'line-height')).toBe('var(--line-height-base)')
+    const input = findRule(searchField.styles, '.app-search-field__input')
+    expect(declaration(input, 'font-size')).toBe('var(--control-font-size)')
+    expect(declaration(input, 'line-height')).toBe('var(--control-line-height)')
+    expect(declaration(findRule(tokens, ':root'), '--control-font-size')).toBe('var(--font-size-base)')
 
     const resultName = findRule(searchView.styles, '.result-name')
     expect(declaration(resultName, 'font-size')).toBe('var(--font-size-base)')
@@ -190,8 +249,10 @@ describe('search, favorites, and top-tab typography roles', () => {
       expect(declaration(rule, 'line-height'), selector).toBe('var(--line-height-base)')
     }
 
-    expect(declaration(findRule(searchView.styles, '.search-icon'), 'font-size')).toBe('1.1rem')
-    expect(declaration(findRule(searchView.styles, '.clear-btn'), 'font-size')).toBe('1.1rem')
+    expectComponentBindingCount(searchField.template, 'AppIcon', 'size', '16', 2)
+    const leadingIcon = findRule(searchField.styles, '.app-search-field__leading-icon')
+    expect(declaration(leadingIcon, 'width')).toBe('1rem')
+    expect(declaration(leadingIcon, 'height')).toBe('1rem')
     expect(declaration(findRule(searchView.styles, '.result-icon'), 'font-size')).toBe('1.3rem')
   })
 

@@ -99,6 +99,22 @@ describe('ResourceMetadataForm', () => {
       // 至少有一些表单字段 wrappers
       expect(wrapper.findAll('.form-field-wrapper').length).toBeGreaterThan(0)
     })
+
+    it('adds explicit KRKR and ONS file groups without making script files auto-match as Game', () => {
+      const game = new Game()
+      const fileField = game.resourcePath.editType as {
+        filters?: Array<{ name: string; extensions: string[] }>
+      }
+
+      expect(fileField.filters).toEqual(expect.arrayContaining([
+        { name: 'KRKR 项目文件', extensions: ['tjs', 'xp3'] },
+        { name: 'ONS 脚本文件', extensions: ['txt', 'dat', '___', 'nt2', 'nt3'] },
+      ]))
+      expect(Game.acceptedExtensions).not.toContain('.txt')
+      expect(Game.acceptedExtensions).not.toContain('.dat')
+      expect(Game.acceptedExtensions).not.toContain('.tjs')
+      expect(Game.acceptedExtensions).not.toContain('.xp3')
+    })
   })
 
   // ===========================================================================

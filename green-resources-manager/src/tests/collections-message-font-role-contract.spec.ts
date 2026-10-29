@@ -132,6 +132,20 @@ function expectNoDeclaration(rule: postcss.Rule, property: string): void {
   expect(values, `${rule.selector} must inherit ${property}`).toEqual([])
 }
 
+function expectSearchContainerLayoutOnly(style: CompiledScopedStyle): void {
+  const rules: postcss.Rule[] = []
+  style.root.walkRules(rule => {
+    if (rule.selectors.some(selector => selector.includes('.search-container'))) rules.push(rule)
+  })
+
+  expect(rules, 'MessageFilterBar search-container layout rule').toHaveLength(1)
+  const declarations: string[] = []
+  rules[0]!.walkDecls(item => {
+    declarations.push(item.prop)
+  })
+  expect(declarations).toEqual(['flex-grow', 'flex-shrink', 'flex-basis', 'min-width'])
+}
+
 function expectTypography(
   style: CompiledScopedStyle,
   selector: string,
@@ -157,8 +171,13 @@ function tokenValue(name: string): string {
 }
 
 function resolveTokenValue(value: string): string {
-  const match = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)
-  return match ? tokenValue(match[1]!) : value
+  let resolved = value
+  for (let depth = 0; depth < 10; depth += 1) {
+    const match = /^var\(\s*(--[\w-]+)\s*\)$/.exec(resolved)
+    if (!match) return resolved
+    resolved = tokenValue(match[1]!)
+  }
+  throw new Error(`Could not resolve token chain: ${value}`)
 }
 
 function expectScopedUnconditionalTypography(style: CompiledScopedStyle): void {
@@ -196,6 +215,18 @@ const collectionsStyle = compileScopedSfcStyle(
 const messageStyle = compileScopedSfcStyle(
   'pages/MessageCenterView.vue',
   'data-v-message-center-font-role-contract',
+)
+const appPageHeaderStyle = compileScopedSfcStyle(
+  'components/common/AppPageHeader.vue',
+  'data-v-message-shared-page-header-role-contract',
+)
+const filterBarStyle = compileScopedSfcStyle(
+  'components/message-center/MessageFilterBar.vue',
+  'data-v-message-filter-bar-font-role-contract',
+)
+const searchFieldStyle = compileScopedSfcStyle(
+  'components/common/AppSearchField.vue',
+  'data-v-message-shared-search-font-role-contract',
 )
 const resetStyle = compileResetStyle()
 
@@ -298,7 +329,12 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
     })
   })
 
-  it('assigns message title, body, action, and auxiliary roles without promoting the hidden heading', () => {
+  it('assigns message body roles and keeps the shared page heading in its approved role', () => {
+    expectTypography(appPageHeaderStyle, scopedSelector(appPageHeaderStyle, '.app-page-header__title'), {
+      fontSize: 'var(--font-size-xl)',
+      fontWeight: 'var(--font-weight-semibold)',
+      lineHeight: 'var(--line-height-tight)',
+    })
     expectTypography(messageStyle, scopedSelector(messageStyle, '.message-title'), {
       fontSize: 'var(--font-size-base)',
       fontWeight: 'var(--font-weight-semibold)',
@@ -313,8 +349,6 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
       '.message-text',
       '.empty-state p',
       '.grm-desktop-message-toolbar__button',
-      '.tab-btn',
-      '.search-input',
       '.action-btn',
       '.page-btn',
     ]) {
@@ -323,28 +357,47 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
         lineHeight: 'var(--line-height-base)',
       })
     }
-    for (const selector of ['.message-status', '.message-time', '.tab-count', '.page-info']) {
+    for (const selector of ['.message-status', '.message-time', '.page-info']) {
       expectTypography(messageStyle, scopedSelector(messageStyle, selector), {
         fontSize: 'var(--font-size-sm)',
         lineHeight: 'var(--line-height-base)',
       })
     }
+    expectTypography(filterBarStyle, scopedSelector(filterBarStyle, '.tab-btn'), {
+      fontSize: 'var(--font-size-base)',
+      fontWeight: 'var(--font-weight-regular)',
+      lineHeight: 'var(--line-height-base)',
+    })
+    expectTypography(searchFieldStyle, scopedSelector(searchFieldStyle, '.app-search-field__input'), {
+      fontSize: 'var(--control-font-size)',
+      fontWeight: 'var(--font-weight-regular)',
+      lineHeight: 'var(--control-line-height)',
+    })
+    for (const selector of ['.search-input', '.search-icon']) {
+      const scopedSearchSelector = scopedSelector(filterBarStyle, selector)
+      let parentRules = 0
+      filterBarStyle.root.walkRules(rule => {
+        if (rule.selectors.some(candidate => normalizeSelector(candidate) === normalizeSelector(scopedSearchSelector))) {
+          parentRules += 1
+        }
+      })
+      expect(parentRules, `${selector} styles belong to AppSearchField`).toBe(0)
+    }
+    expectTypography(filterBarStyle, scopedSelector(filterBarStyle, '.tab-count'), {
+      fontSize: 'var(--font-size-sm)',
+      fontWeight: 'var(--font-weight-regular)',
+      lineHeight: 'var(--line-height-base)',
+    })
+    expectSearchContainerLayoutOnly(filterBarStyle)
 
-    const hiddenHeading = unconditionalRule(
-      messageStyle.root,
-      scopedSelector(messageStyle, '.visually-hidden'),
-    )
-    expectNoDeclaration(hiddenHeading, 'font-size')
-    expectNoDeclaration(hiddenHeading, 'font-weight')
-    expectNoDeclaration(hiddenHeading, 'line-height')
   })
 
-  it('keeps compiled typography scoped and breakpoint-independent, preserves icon sizes, and applies fontScale once', () => {
+  it('keeps compiled typography scoped and breakpoint-independent, and applies fontScale once', () => {
     expectScopedUnconditionalTypography(collectionsStyle)
     expectScopedUnconditionalTypography(messageStyle)
+    expectScopedUnconditionalTypography(filterBarStyle)
+    expectScopedUnconditionalTypography(searchFieldStyle)
 
-    expectFontSize(messageStyle, scopedSelector(messageStyle, '.tab-icon'), '16px')
-    expectFontSize(messageStyle, scopedSelector(messageStyle, '.search-icon'), '16px')
     expectFontSize(messageStyle, scopedSelector(messageStyle, '.empty-icon'), '48px')
 
     expect(tokenValue('--font-size-sm')).toBe('0.75rem')
@@ -392,6 +445,21 @@ describe('合集与信息中心字号角色（真实 SFC 编译 CSS）', () => {
         style: collectionsStyle,
         selector: scopedSelector(collectionsStyle, '.grm-desktop-collections__dialog-header h3'),
         basePixels: 20,
+      },
+      {
+        style: filterBarStyle,
+        selector: scopedSelector(filterBarStyle, '.tab-btn'),
+        basePixels: 14,
+      },
+      {
+        style: filterBarStyle,
+        selector: scopedSelector(filterBarStyle, '.tab-count'),
+        basePixels: 12,
+      },
+      {
+        style: searchFieldStyle,
+        selector: scopedSelector(searchFieldStyle, '.app-search-field__input'),
+        basePixels: 14,
       },
     ]
     for (const role of roleSizes) {

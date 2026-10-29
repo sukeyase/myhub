@@ -20,6 +20,60 @@ function invalidRequestJson() {
   return { ok: false, code: 'INVALID_RESTORE_REQUEST_JSON' }
 }
 
+function captureClosedRequestRecord(record) {
+  try {
+    if (record === null || typeof record !== 'object' || Array.isArray(record)) {
+      return null
+    }
+
+    const prototype = Object.getPrototypeOf(record)
+    if (prototype !== Object.prototype && prototype !== null) return null
+
+    const ownKeys = Reflect.ownKeys(record)
+    if (ownKeys.length !== RECORD_FIELDS.length) return null
+
+    const seen = Object.create(null)
+    for (let keyIndex = 0; keyIndex < ownKeys.length; keyIndex += 1) {
+      const key = ownKeys[keyIndex]
+      if (
+        typeof key !== 'string' ||
+        RECORD_FIELDS.indexOf(key) === -1 ||
+        seen[key] === true
+      ) {
+        return null
+      }
+
+      seen[key] = true
+    }
+
+    const projection = Object.create(null)
+    for (let fieldIndex = 0; fieldIndex < RECORD_FIELDS.length; fieldIndex += 1) {
+      const field = RECORD_FIELDS[fieldIndex]
+      if (seen[field] !== true) return null
+
+      const descriptor = Reflect.getOwnPropertyDescriptor(record, field)
+      if (
+        !descriptor ||
+        descriptor.enumerable !== true ||
+        !Object.prototype.hasOwnProperty.call(descriptor, 'value')
+      ) {
+        return null
+      }
+
+      Object.defineProperty(projection, field, {
+        configurable: true,
+        enumerable: true,
+        value: descriptor.value,
+        writable: true,
+      })
+    }
+
+    return projection
+  } catch {
+    return null
+  }
+}
+
 function isJsonWhitespace(code) {
   return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d
 }
@@ -225,4 +279,41 @@ function decodeDatabaseRestoreRequestMetadata(text, expected) {
   return validateDatabaseRestoreRequestMetadata(record, expected)
 }
 
-module.exports = { decodeDatabaseRestoreRequestMetadata }
+function encodeDatabaseRestoreRequestMetadata(record, expected) {
+  const projection = captureClosedRequestRecord(record)
+  if (projection === null) return invalidRequestJson()
+
+  const metadataResult = validateDatabaseRestoreRequestMetadata(
+    projection,
+    expected,
+  )
+  if (metadataResult.ok !== true) return metadataResult
+
+  let text
+  try {
+    text = JSON.stringify(projection)
+  } catch {
+    return invalidRequestJson()
+  }
+
+  if (
+    typeof text !== 'string' ||
+    text.length === 0 ||
+    text.length > MAX_REQUEST_TEXT_LENGTH
+  ) {
+    return invalidRequestJson()
+  }
+
+  return {
+    ok: true,
+    text,
+    requestId: metadataResult.requestId,
+    verification: metadataResult.verification,
+    restoreReady: false,
+  }
+}
+
+module.exports = {
+  decodeDatabaseRestoreRequestMetadata,
+  encodeDatabaseRestoreRequestMetadata,
+}

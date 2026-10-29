@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { NodeTypes, parse as parseTemplate, type ElementNode, type TemplateChildNode } from '@vue/compiler-dom'
 import { compileStyle, parse as parseSfc } from '@vue/compiler-sfc'
 import * as postcss from 'postcss'
+import { compileString } from 'sass'
 import { describe, expect, it } from 'vitest'
 
 function readSource(...parts: string[]): string {
@@ -16,6 +17,8 @@ const funTagSource = readFileSync(funTagPath, 'utf8')
 const appearanceSource = readSource('composables', 'useAppearance.ts')
 const tokenCssPath = resolve(process.cwd(), 'src/styles/base/tokens.css')
 const tokenCssSource = readFileSync(tokenCssPath, 'utf8')
+const surfaceMaterialSource = readSource('styles', 'components', 'surface-material.scss')
+const surfaceMaterialCss = postcss.parse(compileString(surfaceMaterialSource).css)
 
 const mediaCardSfc = parseSfc(mediaCardSource, { filename: mediaCardPath })
 if (mediaCardSfc.errors.length > 0) {
@@ -379,8 +382,17 @@ describe('material-independent resource caption sizing', () => {
     expect(size).toContain('clamp(')
     expect(size).toContain('var(--font-size-base, 0.875rem) * 1.15')
     expect(size).toContain('var(--card-scale, 1)')
-    const surface = readSource('styles', 'components', 'surface-material.scss')
-    expect(surface).toContain('font-size: ' + size.replace(/var\(--font-size-base, 0.875rem\) \* var\(--card-scale, 1\)/, 'calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1))').replace(/var\(--font-size-base, 0.875rem\) \* 1.15/, 'calc(var(--font-size-base, 0.875rem) * 1.15)'))
+    const materialCaptionFontRules: string[] = []
+    surfaceMaterialCss.walkRules(rule => {
+      const selector = rule.selector.replace(/["']/g, '')
+      const targetsResourceCaption = selector.includes('.media-card--resource-library') || selector.includes('.media-card--aggregate-readonly')
+      const targetsCaption = selector.includes('.media-info') || selector.includes('.media-title')
+      const declaresFontSize = rule.nodes?.some(node => node.type === 'decl' && node.prop === 'font-size')
+      if (selector.includes('data-surface-material') && targetsResourceCaption && targetsCaption && declaresFontSize) {
+        materialCaptionFontRules.push(selector)
+      }
+    })
+    expect(materialCaptionFontRules).toEqual([])
   })
 
   it('keeps Home caption typography and spacing independent of material and card zoom', () => {

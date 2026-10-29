@@ -23,6 +23,7 @@
  */
 
 const { spawn } = require('child_process')
+const { randomUUID } = require('crypto')
 const { secureHandle } = require('../utils/ipc-gate')
 const { Notification } = require('electron')
 const path = require('path')
@@ -30,6 +31,662 @@ const fs = require('fs')
 const { createRound23SmokeExternalAdapter } = require('../utils/round23-smoke-external-adapter')
 
 const round23SmokeAdapter = createRound23SmokeExternalAdapter()
+
+const activeArchiveOperations = new Set()
+let archiveOperationAdmissionStopped = false
+
+function archiveFailure(code, error, fields = {}) {
+  return { success: false, code, error, ...fields }
+}
+
+function trackArchiveOperation(operation) {
+  if (archiveOperationAdmissionStopped) {
+    return Promise.resolve(archiveFailure('STOPPING', '应用正在退出，暂不接受新的压缩操作'))
+  }
+
+  let trackedPromise
+  trackedPromise = Promise.resolve()
+    .then(operation)
+    .catch(() => archiveFailure('ARCHIVE_FAILED', '压缩操作失败'))
+    .finally(() => activeArchiveOperations.delete(trackedPromise))
+  activeArchiveOperations.add(trackedPromise)
+  return trackedPromise
+}
+
+async function stopArchiveOperationsAndWait() {
+  archiveOperationAdmissionStopped = true
+  await Promise.allSettled([...activeArchiveOperations])
+  return { ok: true }
+}
+
+function archiveToolCandidates() {
+  const programFiles = process.env.ProgramFiles || 'C:\\Program Files'
+  const programFilesX86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)'
+  const locations = [
+    { kind: 'sevenZip', names: ['C:\\Program Files\\7-Zip\\7z.exe', 'C:\\Program Files (x86)\\7-Zip\\7z.exe', path.join(programFiles, '7-Zip', '7z.exe'), path.join(programFilesX86, '7-Zip', '7z.exe')] },
+    { kind: 'winrar', names: ['C:\\Program Files\\WinRAR\\WinRAR.exe', 'C:\\Program Files (x86)\\WinRAR\\WinRAR.exe', path.join(programFiles, 'WinRAR', 'WinRAR.exe'), path.join(programFilesX86, 'WinRAR', 'WinRAR.exe')] },
+    { kind: 'unrar', names: ['C:\\Program Files\\WinRAR\\unrar.exe', 'C:\\Program Files (x86)\\WinRAR\\unrar.exe', path.join(programFiles, 'WinRAR', 'unrar.exe'), path.join(programFilesX86, 'WinRAR', 'unrar.exe')] },
+  ]
+
+  const found = { sevenZip: null, winrar: null, unrar: null }
+  for (const location of locations) {
+    for (const candidate of location.names) {
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          found[location.kind] = candidate
+          break
+        }
+      } catch (_) {
+        // Candidate detection is read-only; inaccessible paths are unavailable.
+      }
+    }
+  }
+  return found
+}
+
+function runArchiveChild(tool, command, args, cwd, operation, maxOutputChars = 65536) {
+  return new Promise((resolve) => {
+    const startedAt = Date.now()
+    let child
+    try {
+      child = spawn(command, args, {
+        cwd,
+        shell: false,
+        windowsHide: true,
+        windowsVerbatimArguments: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (_) {
+      console.warn('[Archive] subprocess settled', { tool, operation, spawnFailed: true, elapsedMs: Date.now() - startedAt, stdoutBytes: 0, stderrBytes: 0 })
+      resolve({ spawnFailed: true, code: null, signal: null, stdout: '', stderr: '', outputLimitExceeded: false })
+      return
+    }
+
+    let stdout = ''
+    let stderr = ''
+    let stdoutBytes = 0
+    let stderrBytes = 0
+    let outputLimitExceeded = false
+    let spawnFailed = false
+    let settled = false
+    const collect = (current, data, count) => {
+      const text = data && typeof data.toString === 'function' ? data.toString('utf8') : String(data || '')
+      const available = Math.max(0, maxOutputChars - current.length)
+      return { text: current + text.slice(0, available), bytes: count + (data && typeof data.length === 'number' ? data.length : text.length), overflow: text.length > available }
+    }
+
+    if (child.stdout && typeof child.stdout.on === 'function') {
+      child.stdout.on('data', (data) => {
+        const result = collect(stdout, data, stdoutBytes)
+        stdout = result.text
+        stdoutBytes = result.bytes
+        outputLimitExceeded = outputLimitExceeded || result.overflow
+      })
+    }
+    if (child.stderr && typeof child.stderr.on === 'function') {
+      child.stderr.on('data', (data) => {
+        const result = collect(stderr, data, stderrBytes)
+        stderr = result.text
+        stderrBytes = result.bytes
+        outputLimitExceeded = outputLimitExceeded || result.overflow
+      })
+    }
+    child.on('error', () => {
+      // Keep the operation active until close confirms that the process handle is settled.
+      spawnFailed = true
+    })
+    child.on('close', (code, signal) => {
+      if (settled) return
+      settled = true
+      console.info('[Archive] subprocess settled', {
+        tool,
+        operation,
+        exitCode: code,
+        signal: signal || null,
+        spawnFailed,
+        elapsedMs: Date.now() - startedAt,
+        stdoutBytes,
+        stderrBytes,
+      })
+      resolve({ spawnFailed, code, signal: signal || null, stdout, stderr, outputLimitExceeded })
+    })
+  })
+}
+
+function archivePathFailure(code, error) {
+  return { ok: false, result: archiveFailure(code, error) }
+}
+
+function normalizeArchivePath(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.includes('\0')) {
+    return archivePathFailure('UNSUPPORTED_RESOURCE', '本地路径无效')
+  }
+  if (!path.isAbsolute(value) || /^\\\\[?.]\\/.test(value)) {
+    return archivePathFailure('UNSUPPORTED_RESOURCE', '只支持规范的本地绝对路径')
+  }
+  const normalized = path.resolve(value)
+  const root = path.parse(normalized).root
+  if (!path.basename(normalized) || normalized.toLowerCase() === root.toLowerCase()) {
+    return archivePathFailure('UNSUPPORTED_RESOURCE', '不支持压缩或解压磁盘根目录')
+  }
+  return { ok: true, path: normalized }
+}
+
+function statArchiveSource(value, mode) {
+  const normalized = normalizeArchivePath(value)
+  if (!normalized.ok) return normalized
+  try {
+    const linkStats = fs.lstatSync(normalized.path)
+    if (linkStats.isSymbolicLink()) return archivePathFailure('UNSUPPORTED_RESOURCE', '不支持将符号链接作为压缩源')
+    const stats = fs.statSync(normalized.path)
+    const isFile = stats.isFile()
+    const isDirectory = stats.isDirectory()
+    if (mode === 'archive' && !isFile) return archivePathFailure('UNSUPPORTED_FORMAT', '只支持ZIP、7Z压缩包文件')
+    if (mode === 'compress' && !isFile && !isDirectory) return archivePathFailure('UNSUPPORTED_RESOURCE', '压缩源必须是普通文件或目录')
+    const realPath = path.resolve(fs.realpathSync(normalized.path))
+    return {
+      ok: true,
+      path: normalized.path,
+      realPath,
+      stats,
+      kind: isFile ? 'file' : 'directory',
+      stamp: { size: stats.size, mtimeMs: stats.mtimeMs, ino: stats.ino },
+    }
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return archivePathFailure('SOURCE_NOT_FOUND', mode === 'archive' ? '压缩包不存在' : '压缩源不存在')
+    return archivePathFailure('SOURCE_NOT_FOUND', mode === 'archive' ? '无法读取压缩包' : '无法读取压缩源')
+  }
+}
+
+function sameArchiveSourceSnapshot(original, current) {
+  return current.ok && current.realPath.toLowerCase() === original.realPath.toLowerCase() &&
+    current.stamp.size === original.stamp.size && current.stamp.mtimeMs === original.stamp.mtimeMs &&
+    current.stamp.ino === original.stamp.ino
+}
+
+function resolveArchiveOutput(targetValue, expectedBaseName) {
+  const normalized = normalizeArchivePath(targetValue)
+  if (!normalized.ok) return normalized
+  if (path.basename(normalized.path).toLowerCase() !== expectedBaseName.toLowerCase()) {
+    return archivePathFailure('UNSUPPORTED_RESOURCE', '输出名称必须使用磁盘文件名')
+  }
+  const parentPath = path.dirname(normalized.path)
+  try {
+    const parentStats = fs.statSync(parentPath)
+    if (!parentStats.isDirectory()) return archivePathFailure('WRITE_FAILED', '输出父目录无效')
+    const realParent = path.resolve(fs.realpathSync(parentPath))
+    fs.accessSync(realParent, fs.constants.W_OK)
+    const finalPath = path.join(realParent, path.basename(normalized.path))
+    try {
+      fs.lstatSync(finalPath)
+      return archivePathFailure('OUTPUT_EXISTS', '目标已存在，请选择其他位置')
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') return archivePathFailure('WRITE_FAILED', '无法检查输出位置')
+    }
+    return { ok: true, path: finalPath, parent: realParent }
+  } catch (_) {
+    return archivePathFailure('WRITE_FAILED', '输出父目录不存在或不可写')
+  }
+}
+
+function pathIsWithin(parentPath, candidatePath) {
+  const relative = path.relative(parentPath, candidatePath)
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+}
+
+function archiveFormatForPath(archivePath) {
+  const extension = path.extname(archivePath).toLowerCase()
+  if (extension === '.zip' || extension === '.cbz') return 'zip'
+  if (extension === '.7z') return '7z'
+  return null
+}
+
+function parseSevenZipVersion(output) {
+  const match = String(output || '').match(/7-Zip(?:\s+\([^)]+\))?\s+(\d+)\.(\d+)(?:\.(\d+))?/i)
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3] || 0)] : null
+}
+
+function versionAtLeast(version, minimum) {
+  if (!version) return false
+  for (let index = 0; index < minimum.length; index += 1) {
+    if (version[index] > minimum[index]) return true
+    if (version[index] < minimum[index]) return false
+  }
+  return true
+}
+
+async function verifySevenZipCapability(toolPath, operation, expectedFormat) {
+  // Version and format declaration are a minimum provider gate, not a runtime traversal acceptance claim.
+  const result = await runArchiveChild('7zip', toolPath, ['i'], path.dirname(toolPath), `${operation}-capability`)
+  if (result.spawnFailed || result.code !== 0 || result.signal || result.outputLimitExceeded) {
+    return { ok: false, result: archiveFailure('UNSUPPORTED_ENVIRONMENT', '无法确认7-Zip的能力，请使用7-Zip 26.05或更高版本') }
+  }
+  const capabilityOutput = `${result.stdout}\n${result.stderr}`
+  const version = parseSevenZipVersion(capabilityOutput)
+  if (!versionAtLeast(version, [26, 5, 0])) {
+    return { ok: false, result: archiveFailure('UNSUPPORTED_ENVIRONMENT', '解压需要可确认的7-Zip 26.05或更高版本') }
+  }
+  const formatsSection = capabilityOutput.split(/^Formats\s*:\s*$/im)[1]?.split(/^(?:Codecs|Hashers)\s*:\s*$/im)[0] || ''
+  const formatPattern = expectedFormat === 'zip' ? /\bzip\b/i : /\b7z\b/i
+  if (!formatPattern.test(formatsSection)) {
+    return { ok: false, result: archiveFailure('TOOL_UNSUPPORTED', `已确认的7-Zip候选不声明${expectedFormat.toUpperCase()}格式能力`) }
+  }
+  return { ok: true, version }
+}
+
+function classifySevenZipPasswordFailure(result, passwordProvided) {
+  const text = `${result.stdout}\n${result.stderr}`.toLowerCase()
+  const incorrect = [
+    'incorrect password', 'password is incorrect', 'wrong password for',
+    'specified password is incorrect', '密码错误', '密码不正确', '指定的密码不正确',
+  ].some(token => text.includes(token))
+  const required = incorrect || [
+    'enter password', 'password is required', 'password required', 'need password',
+    '请输入密码', '需要密码', '需要输入密码',
+  ].some(token => text.includes(token))
+  if (!required) return null
+  if (passwordProvided && incorrect) return 'PASSWORD_INCORRECT'
+  if (!passwordProvided) return 'PASSWORD_REQUIRED'
+  return null
+}
+
+function parseSevenZipListing(output, expectedFormat) {
+  const lines = String(output || '').split(/\r?\n/)
+  const headerLines = []
+  const blocks = []
+  let current = []
+  let insideEntries = false
+  for (const line of lines) {
+    if (/^\s*-{10,}\s*$/.test(line)) {
+      if (!insideEntries) {
+        insideEntries = true
+        current = []
+      } else if (current.some(value => value.trim())) {
+        blocks.push(current)
+        current = []
+      }
+      continue
+    }
+    if (insideEntries) current.push(line)
+    else headerLines.push(line)
+  }
+  if (insideEntries && current.some(value => value.trim())) blocks.push(current)
+
+  const headerText = headerLines.join('\n')
+  const headerPath = headerText.match(/^Path\s*=\s*(.+)$/im)
+  const headerFormat = headerText.match(/^Type\s*=\s*(.+)$/im)
+  if (!headerPath || !headerFormat || headerFormat[1].trim().toLowerCase() !== expectedFormat) return { ok: false }
+  const volumeMatch = headerText.match(/^Volumes\s*=\s*(\d+)\s*$/im)
+  if (volumeMatch && Number(volumeMatch[1]) !== 1) return { ok: false }
+  const entries = []
+  const kinds = new Map()
+  for (const block of blocks) {
+    const fields = new Map()
+    for (const line of block) {
+      if (!line.trim()) continue
+      const match = line.match(/^([^=]+?)\s*=\s*(.*)$/)
+      if (!match) return { ok: false }
+      fields.set(match[1].trim(), match[2])
+    }
+    const entryPath = fields.get('Path')
+    const folder = fields.get('Folder')
+    if (!entryPath || (folder !== '+' && folder !== '-')) return { ok: false }
+    const attributes = String(fields.get('Attributes') || '').toLowerCase()
+    if ([...fields.keys()].some(key => /symbolic.?link|hard.?link|link.?target/i.test(key)) || /lrwx|symlink|hardlink/.test(attributes)) {
+      return { ok: false }
+    }
+    const member = entryPath.replace(/\//g, '\\').replace(/\\$/, '')
+    if (!member || member.startsWith('\\') || /^[a-z]:/i.test(member) || member.includes(':') || member.includes('\0')) return { ok: false }
+    const segments = member.split('\\')
+    if (segments.some(segment => !segment || segment === '.' || segment === '..' || /[<>"|?*\x00-\x1f]/.test(segment) || /[. ]$/.test(segment) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(segment))) {
+      return { ok: false }
+    }
+    const normalized = segments.join('\\').toLowerCase()
+    if (kinds.has(normalized)) return { ok: false }
+    for (let index = 1; index < segments.length; index += 1) {
+      const parent = segments.slice(0, index).join('\\').toLowerCase()
+      if (kinds.get(parent) === 'file') return { ok: false }
+    }
+    const kind = folder === '+' ? 'directory' : 'file'
+    if (kind === 'file' && [...kinds.keys()].some(existing => existing.startsWith(`${normalized}\\`))) return { ok: false }
+    kinds.set(normalized, kind)
+    entries.push({ path: member, kind })
+  }
+  return { ok: true, entries }
+}
+
+function sourcePathStillCurrent(snapshot, mode) {
+  const current = statArchiveSource(snapshot.path, mode)
+  return sameArchiveSourceSnapshot(snapshot, current)
+}
+
+function tryRemoveEmptyDirectory(directoryPath) {
+  try {
+    if (fs.readdirSync(directoryPath).length === 0) {
+      fs.rmdirSync(directoryPath)
+      return { removed: true, partialOutput: false }
+    }
+    return { removed: false, partialOutput: true }
+  } catch (_) {
+    return { removed: false, partialOutput: true }
+  }
+}
+
+function extractedEntriesArePresent(outputDirectory, entries) {
+  for (const entry of entries) {
+    const entryPath = path.join(outputDirectory, ...entry.path.split('\\'))
+    try {
+      const stats = fs.lstatSync(entryPath)
+      if (stats.isSymbolicLink()) return false
+      if (entry.kind === 'directory' && !stats.isDirectory()) return false
+      if (entry.kind === 'file' && !stats.isFile()) return false
+    } catch (_) {
+      return false
+    }
+  }
+  return true
+}
+
+function archiveProcessFailure(processResult, operation, passwordProvided = false) {
+  if (processResult.spawnFailed) return archiveFailure('SPAWN_FAILED', `${operation}工具无法启动`, { exitCode: processResult.code, signal: processResult.signal })
+  if (processResult.code === null || processResult.signal) return archiveFailure('PROCESS_TERMINATED', `${operation}进程未正常完成`, { exitCode: processResult.code, signal: processResult.signal })
+  if (processResult.outputLimitExceeded) return archiveFailure('OUTPUT_INVALID', `${operation}输出超出安全读取上限`, { exitCode: processResult.code, signal: processResult.signal })
+  if (processResult.code === 0) return null
+
+  const passwordCode = classifySevenZipPasswordFailure(processResult, passwordProvided)
+  if (passwordCode === 'PASSWORD_REQUIRED') {
+    return archiveFailure(passwordCode, '压缩包需要密码', { exitCode: processResult.code, signal: processResult.signal, requiresPassword: true })
+  }
+  if (passwordCode === 'PASSWORD_INCORRECT') {
+    return archiveFailure(passwordCode, '密码不正确', { exitCode: processResult.code, signal: processResult.signal, requiresPassword: true })
+  }
+  return archiveFailure('ARCHIVE_FAILED', `${operation}失败，请检查压缩包、工具和目标目录`, { exitCode: processResult.code, signal: processResult.signal })
+}
+
+function archiveOutputStillAvailable(output) {
+  try {
+    const parent = path.resolve(fs.realpathSync(path.dirname(output.path)))
+    if (parent.toLowerCase() !== output.parent.toLowerCase()) {
+      return archivePathFailure('WRITE_FAILED', '输出目录在操作期间发生变化')
+    }
+    const parentStats = fs.statSync(parent)
+    if (!parentStats.isDirectory()) return archivePathFailure('WRITE_FAILED', '输出父目录无效')
+    fs.accessSync(parent, fs.constants.W_OK)
+    try {
+      fs.lstatSync(output.path)
+      return archivePathFailure('OUTPUT_EXISTS', '目标已存在，请选择其他位置')
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') return archivePathFailure('WRITE_FAILED', '无法检查输出位置')
+    }
+    return { ok: true }
+  } catch (_) {
+    return archivePathFailure('WRITE_FAILED', '输出父目录不存在或不可写')
+  }
+}
+
+function archiveCleanupResult(tempArchivePath, tempDirectory) {
+  const remaining = []
+  for (const candidate of [tempArchivePath, tempDirectory]) {
+    try {
+      fs.lstatSync(candidate)
+      if (candidate === tempDirectory) fs.rmdirSync(candidate)
+      else fs.unlinkSync(candidate)
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') remaining.push(candidate)
+    }
+  }
+  return remaining
+}
+
+async function performArchiveCompression(sourceValue, archiveValue) {
+  if (process.platform !== 'win32') return archiveFailure('UNSUPPORTED_ENVIRONMENT', '压缩功能仅在Windows系统可用')
+  const source = statArchiveSource(sourceValue, 'compress')
+  if (!source.ok) return source.result
+
+  const sourceName = path.basename(source.realPath)
+  const expectedArchiveName = `${sourceName}.zip`
+  const output = resolveArchiveOutput(archiveValue, expectedArchiveName)
+  if (!output.ok) return output.result
+  if (source.kind === 'directory' && pathIsWithin(source.realPath, output.path)) {
+    return archiveFailure('OUTPUT_INSIDE_SOURCE', '压缩包不能创建在源文件夹内部')
+  }
+  if (source.kind === 'file' && source.realPath.toLowerCase() === output.path.toLowerCase()) {
+    return archiveFailure('OUTPUT_INSIDE_SOURCE', '压缩包不能覆盖源文件')
+  }
+
+  const tools = archiveToolCandidates()
+  const useWinRar = Boolean(tools.winrar && !(/^[-@]/.test(sourceName) && tools.sevenZip))
+  const toolPath = useWinRar ? tools.winrar : tools.sevenZip
+  const tool = useWinRar ? 'winrar' : '7zip'
+  if (!toolPath) return archiveFailure('TOOL_NOT_FOUND', '未找到可创建ZIP压缩包的工具')
+  if (useWinRar && (/^[-@]/.test(sourceName)) && !tools.sevenZip) {
+    return archiveFailure('TOOL_UNSUPPORTED', '当前WinRAR候选无法安全处理以“-”或“@”开头的源名称')
+  }
+
+  const available = archiveOutputStillAvailable(output)
+  if (!available.ok) return available.result
+  if (!sourcePathStillCurrent(source, 'compress')) return archiveFailure('SOURCE_CHANGED', '压缩源在操作期间发生变化')
+
+  const tempDirectory = path.join(output.parent, `.grm-archive-${randomUUID()}`)
+  const tempArchivePath = path.join(tempDirectory, 'archive.zip')
+  try {
+    fs.mkdirSync(tempDirectory)
+  } catch (error) {
+    if (error && error.code === 'EEXIST') return archiveFailure('WRITE_FAILED', '无法预留唯一的临时压缩目录')
+    return archiveFailure('WRITE_FAILED', '无法创建临时压缩目录')
+  }
+
+  let failure = null
+  let published = false
+  try {
+    const stillAvailable = archiveOutputStillAvailable(output)
+    if (!stillAvailable.ok) failure = stillAvailable.result
+    else if (!sourcePathStillCurrent(source, 'compress')) failure = archiveFailure('SOURCE_CHANGED', '压缩源在操作期间发生变化')
+    else {
+      let args
+      if (useWinRar) {
+        args = ['a', '-ibck']
+        if (source.kind === 'directory') args.push('-r')
+        args.push(tempArchivePath, sourceName)
+      } else {
+        args = ['a', '-tzip', '--', tempArchivePath, sourceName]
+      }
+      const processResult = await runArchiveChild(tool, toolPath, args, path.dirname(source.realPath), 'compress')
+      failure = archiveProcessFailure(processResult, '压缩', false)
+      if (!failure) {
+        let tempStats
+        try {
+          tempStats = fs.lstatSync(tempArchivePath)
+        } catch (_) {
+          tempStats = null
+        }
+        if (!tempStats || tempStats.isSymbolicLink() || !tempStats.isFile() || tempStats.size <= 0) {
+          failure = archiveFailure('OUTPUT_INVALID', '压缩工具未生成有效的ZIP文件')
+        } else if (!sourcePathStillCurrent(source, 'compress')) {
+          failure = archiveFailure('SOURCE_CHANGED', '压缩源在操作期间发生变化')
+        } else {
+          const finalCheck = archiveOutputStillAvailable(output)
+          if (!finalCheck.ok) {
+            failure = finalCheck.result
+          } else {
+            try {
+              fs.copyFileSync(tempArchivePath, output.path, fs.constants.COPYFILE_EXCL)
+              published = true
+              const finalStats = fs.lstatSync(output.path)
+              if (finalStats.isSymbolicLink() || !finalStats.isFile() || finalStats.size <= 0) {
+                failure = archiveFailure('OUTPUT_INVALID', '发布后的ZIP文件无效')
+                failure.partialOutput = output.path
+              } else {
+                failure = null
+              }
+            } catch (error) {
+              failure = error && error.code === 'EEXIST'
+                ? archiveFailure('OUTPUT_EXISTS', '目标已存在，请选择其他位置')
+                : archiveFailure('WRITE_FAILED', '无法排他发布ZIP文件')
+            }
+          }
+        }
+      }
+    }
+  } catch (_) {
+    failure = archiveFailure('ARCHIVE_FAILED', '压缩操作失败')
+  }
+
+  const cleanupPaths = archiveCleanupResult(tempArchivePath, tempDirectory)
+  if (failure) {
+    if (published) failure.outputPath = output.path
+    if (cleanupPaths.length > 0 && !failure.partialOutput) failure.partialOutput = tempArchivePath
+    return failure
+  }
+  if (!published) return archiveFailure('OUTPUT_INVALID', '压缩结果未发布')
+  const result = { success: true, code: 'OK', archivePath: output.path, outputPath: output.path, message: '压缩成功' }
+  if (cleanupPaths.length > 0) {
+    result.warning = '压缩已完成，但临时文件清理失败'
+    result.partialOutput = tempArchivePath
+  }
+  return result
+}
+
+async function performArchivePasswordTest(archiveValue, passwordValue) {
+  if (process.platform !== 'win32') return archiveFailure('UNSUPPORTED_ENVIRONMENT', '密码测试仅在Windows系统可用', { passwordCorrect: false })
+  if (passwordValue != null && typeof passwordValue !== 'string') return archiveFailure('UNSUPPORTED_RESOURCE', '密码参数无效', { passwordCorrect: false })
+  const source = statArchiveSource(archiveValue, 'archive')
+  if (!source.ok) return { ...source.result, passwordCorrect: false }
+  const format = archiveFormatForPath(source.path)
+  if (!format) return archiveFailure('UNSUPPORTED_FORMAT', '本批仅启用ZIP、CBZ和7Z；RAR与CBR尚未开放', { passwordCorrect: false })
+
+  const tools = archiveToolCandidates()
+  if (!tools.sevenZip) {
+    const existingCandidate = tools.winrar || tools.unrar
+    return archiveFailure(
+      existingCandidate ? 'TOOL_UNSUPPORTED' : 'TOOL_NOT_FOUND',
+      existingCandidate
+        ? '当前只检测到WinRAR或UnRAR；密码测试需要本批可确认版本的7-Zip。'
+        : '未找到可测试ZIP或7Z压缩包的工具。',
+      { passwordCorrect: false },
+    )
+  }
+  const capability = await verifySevenZipCapability(tools.sevenZip, 'test', format)
+  if (!capability.ok) return { ...capability.result, passwordCorrect: false }
+  if (!sourcePathStillCurrent(source, 'archive')) return archiveFailure('SOURCE_CHANGED', '压缩包在操作期间发生变化', { passwordCorrect: false })
+
+  const passwordProvided = typeof passwordValue === 'string' && passwordValue.length > 0
+  const args = ['t', `-t${format}`]
+  if (passwordProvided) args.push(`-p${passwordValue}`)
+  args.push('--', source.path)
+  const processResult = await runArchiveChild('7zip', tools.sevenZip, args, path.dirname(tools.sevenZip), 'test')
+  const failure = archiveProcessFailure(processResult, '密码测试', passwordProvided)
+  if (!failure) return { success: true, code: 'OK', passwordCorrect: true, requiresPassword: false, exitCode: 0, signal: null, message: '压缩包测试通过' }
+  if (failure.code === 'PASSWORD_REQUIRED' || failure.code === 'PASSWORD_INCORRECT') {
+    return { success: true, code: failure.code, passwordCorrect: false, requiresPassword: true, exitCode: failure.exitCode, signal: failure.signal, message: failure.error }
+  }
+  return { ...failure, passwordCorrect: false, requiresPassword: false }
+}
+
+async function performArchiveExtraction(archiveValue, outputValue, passwordValue) {
+  if (process.platform !== 'win32') return archiveFailure('UNSUPPORTED_ENVIRONMENT', '解压功能仅在Windows系统可用')
+  if (passwordValue != null && typeof passwordValue !== 'string') return archiveFailure('UNSUPPORTED_RESOURCE', '密码参数无效')
+  const source = statArchiveSource(archiveValue, 'archive')
+  if (!source.ok) return source.result
+  const format = archiveFormatForPath(source.path)
+  if (!format) return archiveFailure('UNSUPPORTED_FORMAT', '本批仅启用ZIP、CBZ和7Z；RAR与CBR尚未开放')
+  const stem = path.basename(source.path, path.extname(source.path))
+  const output = resolveArchiveOutput(outputValue, stem)
+  if (!output.ok) return output.result
+
+  const tools = archiveToolCandidates()
+  if (!tools.sevenZip) {
+    const existingCandidate = tools.winrar || tools.unrar
+    return archiveFailure(
+      existingCandidate ? 'TOOL_UNSUPPORTED' : 'TOOL_NOT_FOUND',
+      existingCandidate
+        ? '当前只检测到WinRAR或UnRAR；本批解压需要可确认版本的7-Zip 26.05或更高版本。'
+        : '未找到可解压ZIP或7Z压缩包的工具。',
+    )
+  }
+  const capability = await verifySevenZipCapability(tools.sevenZip, 'extract', format)
+  if (!capability.ok) return capability.result
+
+  if (!sourcePathStillCurrent(source, 'archive')) return archiveFailure('SOURCE_CHANGED', '压缩包在操作期间发生变化')
+  const availableAfterProbe = archiveOutputStillAvailable(output)
+  if (!availableAfterProbe.ok) return availableAfterProbe.result
+  const passwordProvided = typeof passwordValue === 'string' && passwordValue.length > 0
+  const passwordArgs = passwordProvided ? [`-p${passwordValue}`] : []
+  const testResult = await runArchiveChild(
+    '7zip', tools.sevenZip, ['t', `-t${format}`, ...passwordArgs, '--', source.path],
+    path.dirname(tools.sevenZip), 'extract-test',
+  )
+  const testFailure = archiveProcessFailure(testResult, '压缩包测试', passwordProvided)
+  if (testFailure) return testFailure
+  if (!sourcePathStillCurrent(source, 'archive')) return archiveFailure('SOURCE_CHANGED', '压缩包在操作期间发生变化')
+  const availableAfterTest = archiveOutputStillAvailable(output)
+  if (!availableAfterTest.ok) return availableAfterTest.result
+
+  const listingResult = await runArchiveChild(
+    '7zip', tools.sevenZip, ['l', `-t${format}`, '-slt', ...passwordArgs, '--', source.path],
+    path.dirname(tools.sevenZip), 'extract-list', 32 * 1024 * 1024,
+  )
+  const listingFailure = archiveProcessFailure(listingResult, '压缩包目录检查', false)
+  if (listingFailure) return listingFailure
+  const listing = parseSevenZipListing(listingResult.stdout, format)
+  if (!listing.ok) return archiveFailure('UNSUPPORTED_FORMAT', '压缩包目录含不安全或无法核实的路径、链接、重复项或卷结构')
+
+  if (!sourcePathStillCurrent(source, 'archive')) return archiveFailure('SOURCE_CHANGED', '压缩包在操作期间发生变化')
+  const finalCheck = archiveOutputStillAvailable(output)
+  if (!finalCheck.ok) return finalCheck.result
+
+  try {
+    fs.mkdirSync(output.path)
+  } catch (error) {
+    return error && error.code === 'EEXIST'
+      ? archiveFailure('OUTPUT_EXISTS', '目标已存在，请选择其他位置')
+      : archiveFailure('WRITE_FAILED', '无法创建新的解压目录')
+  }
+
+  let processResult
+  try {
+    if (!sourcePathStillCurrent(source, 'archive')) {
+      const cleanup = tryRemoveEmptyDirectory(output.path)
+      const failure = archiveFailure('SOURCE_CHANGED', '压缩包在写入前发生变化')
+      if (!cleanup.removed) failure.partialOutput = output.path
+      return failure
+    }
+    const outputStats = fs.lstatSync(output.path)
+    const realOutputPath = path.resolve(fs.realpathSync(output.path))
+    if (!outputStats.isDirectory() || outputStats.isSymbolicLink() || realOutputPath.toLowerCase() !== output.path.toLowerCase()) {
+      return archiveFailure('OUTPUT_INVALID', '新建的解压目录发生变化', { partialOutput: output.path })
+    }
+    processResult = await runArchiveChild(
+      '7zip', tools.sevenZip,
+      ['x', `-t${format}`, '-aos', `-o${output.path}`, ...passwordArgs, '--', source.path],
+      path.dirname(tools.sevenZip), 'extract',
+    )
+  } catch (_) {
+    const cleanup = tryRemoveEmptyDirectory(output.path)
+    const failure = archiveFailure('ARCHIVE_FAILED', '解压操作失败')
+    if (!cleanup.removed) failure.partialOutput = output.path
+    return failure
+  }
+
+  const extractionFailure = archiveProcessFailure(processResult, '解压', false)
+  if (extractionFailure) {
+    const cleanup = tryRemoveEmptyDirectory(output.path)
+    if (cleanup.partialOutput) extractionFailure.partialOutput = output.path
+    return extractionFailure
+  }
+  try {
+    const finalStats = fs.lstatSync(output.path)
+    if (!finalStats.isDirectory() || finalStats.isSymbolicLink()) {
+      return archiveFailure('OUTPUT_INVALID', '解压工具未生成有效的新目录', { partialOutput: output.path })
+    }
+  } catch (_) {
+    return archiveFailure('OUTPUT_INVALID', '解压结果目录不可用', { partialOutput: output.path })
+  }
+  if (!extractedEntriesArePresent(output.path, listing.entries)) {
+    return archiveFailure('ARCHIVE_FAILED', '解压未完成，部分文件可能缺失', { partialOutput: output.path })
+  }
+  return { success: true, code: 'OK', outputDir: output.path, outputPath: output.path, message: '解压成功' }
+}
 
 /**
  * 注册与系统信息相关的 IPC 处理器。
@@ -265,158 +922,9 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 压缩文件或文件夹
-  secureHandle(ipcMain, 'compress-file', async (event, sourcePath, archivePath) => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-
-      const fs = require('fs')
-      const path = require('path')
-      const { spawn } = require('child_process')
-
-      // 检查源文件/文件夹是否存在
-      if (!fs.existsSync(sourcePath)) {
-        return { success: false, error: '源文件或文件夹不存在' }
-      }
-
-      // 检测 WinRAR
-      const winrarResult = await new Promise((resolve) => {
-        const possiblePaths = [
-          'C:\\Program Files\\WinRAR\\WinRAR.exe',
-          'C:\\Program Files (x86)\\WinRAR\\WinRAR.exe',
-          path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WinRAR', 'WinRAR.exe'),
-          path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'WinRAR', 'WinRAR.exe')
-        ]
-
-        for (const winrarPath of possiblePaths) {
-          if (fs.existsSync(winrarPath)) {
-            resolve({ found: true, path: winrarPath })
-            return
-          }
-        }
-
-        // 尝试通过注册表查找
-        try {
-          const { execSync } = require('child_process')
-          const regQuery = 'reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe64" 2>nul || reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe32" 2>nul'
-          const result = execSync(regQuery, { encoding: 'utf-8', timeout: 3000 })
-          const pathMatch = result.match(/REG_SZ\s+(.+)/i)
-          if (pathMatch && pathMatch[1]) {
-            const regPath = pathMatch[1].trim()
-            if (fs.existsSync(regPath)) {
-              resolve({ found: true, path: regPath })
-              return
-            }
-          }
-        } catch (regError) {
-          // 注册表查询失败，继续
-        }
-
-        resolve({ found: false })
-      })
-
-      // 检测 7-Zip
-      const sevenZipResult = await new Promise((resolve) => {
-        const possiblePaths = [
-          'C:\\Program Files\\7-Zip\\7z.exe',
-          'C:\\Program Files (x86)\\7-Zip\\7z.exe',
-          path.join(process.env.ProgramFiles || 'C:\\Program Files', '7-Zip', '7z.exe'),
-          path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', '7-Zip', '7z.exe')
-        ]
-
-        for (const sevenZipPath of possiblePaths) {
-          if (fs.existsSync(sevenZipPath)) {
-            resolve({ found: true, path: sevenZipPath })
-            return
-          }
-        }
-
-        resolve({ found: false })
-      })
-
-      // 选择压缩工具（优先 WinRAR，其次 7-Zip）
-      let compressTool = null
-      let command = null
-      let args = []
-
-      if (winrarResult.found) {
-        compressTool = winrarResult.path
-        command = compressTool
-        // WinRAR 压缩命令: WinRAR a -r -ep1 "archive.zip" "source\"
-        // a = 添加文件到压缩包
-        // -r = 递归处理子文件夹
-        // -ep1 = 从路径中排除基本文件夹
-        args = ['a', '-r', '-ep1', archivePath, sourcePath]
-      } else if (sevenZipResult.found) {
-        compressTool = sevenZipResult.path
-        command = compressTool
-        // 7-Zip 压缩命令: 7z a "archive.zip" "source\" -r
-        args = ['a', archivePath, sourcePath, '-r']
-      } else {
-        return { success: false, error: '未找到 WinRAR 或 7-Zip，请先安装压缩工具' }
-      }
-
-      console.log('使用压缩工具:', command)
-      console.log('压缩参数:', args)
-      console.log('源路径:', sourcePath)
-      console.log('压缩包路径:', archivePath)
-
-      // 执行压缩命令
-      return new Promise((resolve) => {
-        const childProcess = spawn(command, args, {
-          cwd: path.dirname(command),
-          shell: false,
-          windowsVerbatimArguments: false
-        })
-
-        let stdout = ''
-        let stderr = ''
-
-        childProcess.stdout.on('data', (data) => {
-          stdout += data.toString()
-        })
-
-        childProcess.stderr.on('data', (data) => {
-          stderr += data.toString()
-        })
-
-        childProcess.on('close', (code) => {
-          if (code === 0 || code === null) {
-            console.log('✅ 压缩成功')
-            resolve({
-              success: true,
-              archivePath: archivePath,
-              message: '压缩成功'
-            })
-          } else {
-            console.error('❌ 压缩失败，退出码:', code)
-            console.error('stdout:', stdout)
-            console.error('stderr:', stderr)
-            resolve({
-              success: false,
-              error: `压缩失败 (退出码: ${code}): ${stderr || stdout || '未知错误'}`
-            })
-          }
-        })
-
-        childProcess.on('error', (error) => {
-          console.error('❌ 压缩进程错误:', error)
-          resolve({
-            success: false,
-            error: `压缩进程错误: ${error.message}`
-          })
-        })
-      })
-    } catch (error) {
-      console.error('压缩文件异常:', error)
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-  })
-
+  secureHandle(ipcMain, 'compress-file', (event, sourcePath, archivePath) => (
+    trackArchiveOperation(() => performArchiveCompression(sourcePath, archivePath))
+  ))
   // 根据文件路径获取所在磁盘的类型（SSD/HDD）
   secureHandle(ipcMain, 'get-disk-type-by-path', async (event, filePath) => {
     try {
@@ -587,298 +1095,9 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 解压压缩包文件
-  secureHandle(ipcMain, 'extract-archive', async (event, archivePath, outputDir, password) => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-
-      const fs = require('fs')
-      const path = require('path')
-      const { spawn } = require('child_process')
-
-      // 检查压缩包文件是否存在
-      if (!fs.existsSync(archivePath)) {
-        return { success: false, error: '压缩包文件不存在' }
-      }
-
-      // 检查输出目录是否存在，不存在则创建
-      if (!fs.existsSync(outputDir)) {
-        fs.mkdirSync(outputDir, { recursive: true })
-      }
-
-      // 检测 WinRAR（优先查找 unrar.exe，因为它是纯命令行工具，不会弹出 GUI）
-      const winrarResult = await new Promise((resolve) => {
-        // 优先查找 unrar.exe（纯命令行工具，不会弹出 GUI）
-        const unrarPaths = [
-          'C:\\Program Files\\WinRAR\\unrar.exe',
-          'C:\\Program Files (x86)\\WinRAR\\unrar.exe',
-          path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WinRAR', 'unrar.exe'),
-          path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'WinRAR', 'unrar.exe')
-        ]
-
-        for (const unrarPath of unrarPaths) {
-          if (fs.existsSync(unrarPath)) {
-            resolve({ found: true, path: unrarPath, isUnrar: true })
-            return
-          }
-        }
-
-        // 如果找不到 unrar.exe，再查找 WinRAR.exe
-        const winrarPaths = [
-          'C:\\Program Files\\WinRAR\\WinRAR.exe',
-          'C:\\Program Files (x86)\\WinRAR\\WinRAR.exe',
-          path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WinRAR', 'WinRAR.exe'),
-          path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'WinRAR', 'WinRAR.exe')
-        ]
-
-        for (const winrarPath of winrarPaths) {
-          if (fs.existsSync(winrarPath)) {
-            resolve({ found: true, path: winrarPath, isUnrar: false })
-            return
-          }
-        }
-
-        // 尝试通过注册表查找
-        try {
-          const { execSync } = require('child_process')
-          const regQuery = 'reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe64" 2>nul || reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe32" 2>nul'
-          const result = execSync(regQuery, { encoding: 'utf-8', timeout: 3000 })
-          const pathMatch = result.match(/REG_SZ\s+(.+)/i)
-          if (pathMatch && pathMatch[1]) {
-            const regPath = pathMatch[1].trim()
-            if (fs.existsSync(regPath)) {
-              // 检查注册表路径是否是 unrar.exe
-              const isUnrar = path.basename(regPath).toLowerCase() === 'unrar.exe'
-              resolve({ found: true, path: regPath, isUnrar: isUnrar })
-              return
-            }
-          }
-        } catch (regError) {
-          // 注册表查询失败，继续
-        }
-
-        resolve({ found: false })
-      })
-
-      // 检测 7-Zip
-      const sevenZipResult = await new Promise((resolve) => {
-        const possiblePaths = [
-          'C:\\Program Files\\7-Zip\\7z.exe',
-          'C:\\Program Files (x86)\\7-Zip\\7z.exe',
-          path.join(process.env.ProgramFiles || 'C:\\Program Files', '7-Zip', '7z.exe'),
-          path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', '7-Zip', '7z.exe')
-        ]
-
-        for (const sevenZipPath of possiblePaths) {
-          if (fs.existsSync(sevenZipPath)) {
-            resolve({ found: true, path: sevenZipPath })
-            return
-          }
-        }
-
-        resolve({ found: false })
-      })
-
-      // 选择解压工具（优先 WinRAR，其次 7-Zip）
-      let extractTool = null
-      let extractCommand = null
-      let extractArgs = []
-
-      if (winrarResult.found) {
-        extractTool = winrarResult.path
-        const isUnrar = winrarResult.isUnrar || path.basename(extractTool).toLowerCase() === 'unrar.exe'
-        
-        if (isUnrar) {
-          // 使用 unrar.exe（纯命令行工具，不会弹出 GUI）
-          extractCommand = extractTool
-          extractArgs = ['x', '-o+', `"${archivePath}"`, `"${outputDir}\\"`]
-        } else {
-          // 使用 WinRAR.exe（GUI 程序，如果没有提供密码会弹出密码输入框）
-          // 如果压缩包有密码但没有提供密码参数，WinRAR.exe 会自动弹出 GUI 密码输入框
-          extractCommand = extractTool
-          extractArgs = ['x', '-o+', `"${archivePath}"`, `"${outputDir}\\"`]
-        }
-      } else if (sevenZipResult.found) {
-        extractTool = sevenZipResult.path
-        extractCommand = extractTool
-        extractArgs = ['x', `"${archivePath}"`, `-o"${outputDir}\\"`, '-y']
-      } else {
-        return { success: false, error: '未找到 WinRAR 或 7-Zip，请先安装解压工具' }
-      }
-
-      console.log('使用解压工具:', extractCommand)
-      console.log('解压参数:', extractArgs)
-      console.log('压缩包路径:', archivePath)
-      console.log('输出目录:', outputDir)
-
-      // 执行解压命令
-      return new Promise((resolve) => {
-        const isUnrar = winrarResult.found && (winrarResult.isUnrar || path.basename(extractCommand).toLowerCase() === 'unrar.exe')
-        const isWinRAR = winrarResult.found && !isUnrar && extractCommand.toLowerCase().includes('winrar')
-        const is7Zip = extractCommand.toLowerCase().includes('7z')
-
-        let command = extractCommand
-        let args = []
-
-        if (isUnrar) {
-          // unrar.exe 命令格式: unrar x -o+ -p<password> "archive.rar" "output\"
-          // unrar.exe 是纯命令行工具，不会弹出 GUI，如果没有密码会返回错误
-          if (password) {
-            args = ['x', '-o+', `-p${password}`, archivePath, outputDir + '\\']
-          } else {
-            args = ['x', '-o+', archivePath, outputDir + '\\']
-          }
-        } else if (isWinRAR) {
-          // WinRAR.exe 命令格式: WinRAR x -o+ -p<password> "archive.rar" "output\"
-          // WinRAR.exe 是 GUI 程序，如果没有提供密码且压缩包有密码，会自动弹出 GUI 密码输入框
-          // 注意：WinRAR.exe 在遇到密码保护的压缩包时，如果没有提供 -p 参数，会阻塞并弹出密码输入框
-          // 这会导致我们的 Promise 一直等待，直到用户输入密码或取消
-          if (password) {
-            args = ['x', '-o+', `-p${password}`, archivePath, outputDir + '\\']
-          } else {
-            // 没有密码时，如果压缩包有密码，WinRAR.exe 会弹出密码输入框
-            // 使用 -ibck 参数可以让 WinRAR 在后台运行，但这可能无法阻止密码输入框
-            // 尝试使用 -ibck 参数
-            args = ['x', '-o+', '-ibck', archivePath, outputDir + '\\']
-            console.log('⚠️ 警告: 使用 WinRAR.exe 且未提供密码，如果压缩包有密码，可能会弹出密码输入框')
-          }
-        } else if (is7Zip) {
-          // 7z.exe 命令格式: 7z x "archive.zip" -o"output\" -p<password> -y
-          if (password) {
-            args = ['x', archivePath, `-o${outputDir}\\`, `-p${password}`, '-y']
-          } else {
-            args = ['x', archivePath, `-o${outputDir}\\`, '-y']
-          }
-        } else {
-          // 默认尝试 WinRAR 格式
-          if (password) {
-            args = ['x', '-o+', `-p${password}`, archivePath, outputDir + '\\']
-          } else {
-            args = ['x', '-o+', archivePath, outputDir + '\\']
-          }
-        }
-
-        console.log('=== 解压命令信息 ===')
-        console.log('使用工具:', isUnrar ? 'unrar.exe' : isWinRAR ? 'WinRAR.exe' : is7Zip ? '7z.exe' : '未知')
-        console.log('执行命令:', command)
-        console.log('命令参数:', args)
-        console.log('压缩包路径:', archivePath)
-        console.log('输出目录:', outputDir)
-        console.log('是否提供密码:', password ? '是 (' + password.replace(/./g, '*') + ')' : '否')
-        console.log('==================')
-
-        const childProcess = spawn(command, args, {
-          cwd: path.dirname(extractCommand),
-          shell: false, // 不使用 shell，直接执行命令
-          windowsVerbatimArguments: false
-        })
-
-        let stdout = ''
-        let stderr = ''
-        let hasOutput = false
-
-        childProcess.stdout.on('data', (data) => {
-          const text = data.toString()
-          stdout += text
-          hasOutput = true
-          console.log('[stdout]', text)
-        })
-
-        childProcess.stderr.on('data', (data) => {
-          const text = data.toString()
-          stderr += text
-          hasOutput = true
-          console.log('[stderr]', text)
-        })
-
-        childProcess.on('close', (code) => {
-          console.log('=== 解压结果 ===')
-          console.log('退出码:', code)
-          console.log('stdout 长度:', stdout.length)
-          console.log('stderr 长度:', stderr.length)
-          console.log('是否有输出:', hasOutput)
-          
-          if (stdout) {
-            console.log('stdout 内容:', stdout.substring(0, 500)) // 只打印前500字符
-          }
-          if (stderr) {
-            console.log('stderr 内容:', stderr.substring(0, 500)) // 只打印前500字符
-          }
-          
-          if (code === 0 || code === null) {
-            console.log('✅ 解压成功')
-            resolve({
-              success: true,
-              outputDir: outputDir,
-              message: '解压成功'
-            })
-          } else {
-            console.error('❌ 解压失败，退出码:', code)
-            
-            // 检查是否是密码错误
-            const output = (stdout + stderr).toLowerCase()
-            console.log('检查输出中是否包含密码相关关键词...')
-            
-            const passwordKeywords = [
-              'password',
-              '密码',
-              'wrong password',
-              'incorrect password',
-              'password is wrong',
-              'wrong password for',
-              'enter password',
-              '请输入密码',
-              'bad password',
-              'invalid password'
-            ]
-            
-            const foundKeywords = passwordKeywords.filter(keyword => output.includes(keyword))
-            console.log('找到的密码关键词:', foundKeywords)
-            
-            // WinRAR 退出码说明：
-            // 0 = 成功
-            // 1 = 警告
-            // 2 = 致命错误
-            // 10 = 无文件
-            // 11 = 密码错误（通常）
-            // unrar.exe 退出码 10 通常也表示密码错误
-            const isWinRARPasswordError = (isWinRAR || isUnrar) && (code === 11 || code === 10)
-            const hasPasswordKeywords = foundKeywords.length > 0
-            const requiresPassword = hasPasswordKeywords || isWinRARPasswordError || (code === 10 && output.length > 0)
-            
-            console.log('退出码:', code)
-            console.log('是否 WinRAR/unrar:', isWinRAR || isUnrar)
-            console.log('是否 WinRAR 密码错误退出码 (11/10):', isWinRARPasswordError)
-            console.log('是否有密码关键词:', hasPasswordKeywords)
-            console.log('判断结果 - 需要密码:', requiresPassword)
-            console.log('==================')
-            
-            resolve({
-              success: false,
-              error: `解压失败 (退出码: ${code}): ${stderr || stdout || '未知错误'}`,
-              requiresPassword: requiresPassword
-            })
-          }
-        })
-
-        childProcess.on('error', (error) => {
-          console.error('❌ 解压进程错误:', error)
-          resolve({
-            success: false,
-            error: `解压进程错误: ${error.message}`
-          })
-        })
-      })
-    } catch (error) {
-      console.error('解压文件异常:', error)
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-  })
-
+  secureHandle(ipcMain, 'extract-archive', (event, archivePath, outputDir, password) => (
+    trackArchiveOperation(() => performArchiveExtraction(archivePath, outputDir, password))
+  ))
   // 获取真正的 SaveData 目录路径（考虑自定义路径）
   function getSaveDataDirectory() {
     // Round 21A：临时数据根覆盖（开发/冒烟隔离）
@@ -920,220 +1139,11 @@ $results | ConvertTo-Json -Depth 10
   }
 
   // 测试压缩包密码（不实际解压，只验证密码）
-  secureHandle(ipcMain, 'test-archive-password', async (event, archivePath, password) => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-
-      const fs = require('fs')
-      const path = require('path')
-      const { spawn } = require('child_process')
-
-      // 检查压缩包文件是否存在
-      if (!fs.existsSync(archivePath)) {
-        return { success: false, error: '压缩包文件不存在' }
-      }
-
-      // 检测 WinRAR
-      const winrarResult = await new Promise((resolve) => {
-        console.log('=== 开始检测 WinRAR/unrar.exe ===')
-        
-        // 优先查找 unrar.exe（纯命令行工具，不会弹出 GUI）
-        const unrarPaths = [
-          'C:\\Program Files\\WinRAR\\unrar.exe',
-          'C:\\Program Files (x86)\\WinRAR\\unrar.exe',
-          path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WinRAR', 'unrar.exe'),
-          path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'WinRAR', 'unrar.exe')
-        ]
-
-        console.log('检查标准路径中的 unrar.exe...')
-        for (const unrarPath of unrarPaths) {
-          console.log('  检查:', unrarPath, fs.existsSync(unrarPath) ? '✅ 找到' : '❌ 不存在')
-          if (fs.existsSync(unrarPath)) {
-            console.log('✅ 找到 unrar.exe:', unrarPath)
-            resolve({ found: true, path: unrarPath, isUnrar: true })
-            return
-          }
-        }
-
-        // 如果找不到 unrar.exe，再查找 WinRAR.exe
-        const winrarPaths = [
-          'C:\\Program Files\\WinRAR\\WinRAR.exe',
-          'C:\\Program Files (x86)\\WinRAR\\WinRAR.exe',
-          path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WinRAR', 'WinRAR.exe'),
-          path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'WinRAR', 'WinRAR.exe')
-        ]
-
-        console.log('检查标准路径中的 WinRAR.exe...')
-        for (const winrarPath of winrarPaths) {
-          console.log('  检查:', winrarPath, fs.existsSync(winrarPath) ? '✅ 找到' : '❌ 不存在')
-          if (fs.existsSync(winrarPath)) {
-            // 如果找到 WinRAR.exe，检查同目录下是否有 unrar.exe
-            const winrarDir = path.dirname(winrarPath)
-            const unrarInSameDir = path.join(winrarDir, 'unrar.exe')
-            console.log('  检查同目录下的 unrar.exe:', unrarInSameDir, fs.existsSync(unrarInSameDir) ? '✅ 找到' : '❌ 不存在')
-            if (fs.existsSync(unrarInSameDir)) {
-              console.log('✅ 在同目录找到 unrar.exe:', unrarInSameDir)
-              resolve({ found: true, path: unrarInSameDir, isUnrar: true })
-              return
-            }
-            console.log('⚠️ 找到 WinRAR.exe，但同目录下没有 unrar.exe:', winrarPath)
-            resolve({ found: true, path: winrarPath, isUnrar: false })
-            return
-          }
-        }
-
-        // 尝试通过注册表查找
-        console.log('通过注册表查找 WinRAR...')
-        try {
-          const { execSync } = require('child_process')
-          const regQuery = 'reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe64" 2>nul || reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe32" 2>nul'
-          const result = execSync(regQuery, { encoding: 'utf-8', timeout: 3000 })
-          const pathMatch = result.match(/REG_SZ\s+(.+)/i)
-          if (pathMatch && pathMatch[1]) {
-            const regPath = pathMatch[1].trim()
-            console.log('  注册表路径:', regPath, fs.existsSync(regPath) ? '✅ 存在' : '❌ 不存在')
-            if (fs.existsSync(regPath)) {
-              const isUnrar = path.basename(regPath).toLowerCase() === 'unrar.exe'
-              console.log('  是否为 unrar.exe:', isUnrar)
-              
-              // 如果注册表找到的是 WinRAR.exe，检查同目录下是否有 unrar.exe
-              if (!isUnrar) {
-                const regDir = path.dirname(regPath)
-                const unrarInSameDir = path.join(regDir, 'unrar.exe')
-                console.log('  检查同目录下的 unrar.exe:', unrarInSameDir, fs.existsSync(unrarInSameDir) ? '✅ 找到' : '❌ 不存在')
-                if (fs.existsSync(unrarInSameDir)) {
-                  console.log('✅ 在同目录找到 unrar.exe:', unrarInSameDir)
-                  resolve({ found: true, path: unrarInSameDir, isUnrar: true })
-                  return
-                }
-              }
-              
-              console.log('✅ 使用注册表找到的工具:', regPath, isUnrar ? '(unrar.exe)' : '(WinRAR.exe)')
-              resolve({ found: true, path: regPath, isUnrar: isUnrar })
-              return
-            }
-          }
-        } catch (regError) {
-          console.log('  注册表查询失败:', regError.message)
-        }
-
-        console.log('❌ 未找到 WinRAR 或 unrar.exe')
-        resolve({ found: false })
-      })
-
-      if (!winrarResult.found) {
-        return { success: false, error: '未找到 WinRAR 或 unrar.exe' }
-      }
-
-      const extractTool = winrarResult.path
-      const isUnrar = winrarResult.isUnrar || path.basename(extractTool).toLowerCase() === 'unrar.exe'
-      const isWinRAR = !isUnrar && extractTool.toLowerCase().includes('winrar')
-
-      // 使用测试命令（t）来验证密码，而不是实际解压
-      // WinRAR: WinRAR t -p<password> "archive.rar"
-      // unrar: unrar t -p<password> "archive.rar"
-      let command = extractTool
-      let args = []
-
-      if (isUnrar) {
-        // unrar.exe 测试命令: unrar t -p<password> "archive.rar"
-        args = ['t', `-p${password}`, archivePath]
-      } else if (isWinRAR) {
-        // WinRAR.exe 测试命令: WinRAR t -p<password> "archive.rar"
-        // 使用 -ibck 参数让 WinRAR 在后台运行，避免弹出 GUI
-        args = ['t', `-p${password}`, '-ibck', archivePath]
-      } else {
-        args = ['t', `-p${password}`, archivePath]
-      }
-
-      console.log('=== 测试密码 ===')
-      console.log('使用工具:', isUnrar ? 'unrar.exe' : isWinRAR ? 'WinRAR.exe' : '未知')
-      console.log('命令:', command)
-      console.log('参数:', args)
-      console.log('压缩包:', archivePath)
-      console.log('密码:', password.replace(/./g, '*'))
-      console.log('==================')
-
-      return new Promise((resolve) => {
-        const childProcess = spawn(command, args, {
-          cwd: path.dirname(command),
-          shell: false,
-          windowsVerbatimArguments: false
-        })
-
-        let stdout = ''
-        let stderr = ''
-
-        childProcess.stdout.on('data', (data) => {
-          stdout += data.toString()
-        })
-
-        childProcess.stderr.on('data', (data) => {
-          stderr += data.toString()
-        })
-
-        childProcess.on('close', (code) => {
-          console.log('=== 密码测试结果 ===')
-          console.log('退出码:', code)
-          console.log('stdout 长度:', stdout.length)
-          console.log('stderr 长度:', stderr.length)
-          
-          // 退出码 0 表示测试成功（密码正确）
-          // 退出码 11 通常表示密码错误
-          // 退出码 10 也可能表示密码错误
-          const passwordCorrect = code === 0 || code === null
-          const passwordError = (isUnrar || isWinRAR) && (code === 11 || code === 10)
-          
-          console.log('密码是否正确:', passwordCorrect)
-          console.log('==================')
-          
-          if (passwordCorrect) {
-            resolve({
-              success: true,
-              passwordCorrect: true,
-              message: '密码正确'
-            })
-          } else if (passwordError) {
-            resolve({
-              success: true,
-              passwordCorrect: false,
-              message: '密码错误',
-              exitCode: code
-            })
-          } else {
-            // 其他错误
-            resolve({
-              success: false,
-              passwordCorrect: false,
-              error: `测试失败 (退出码: ${code}): ${stderr || stdout || '未知错误'}`,
-              exitCode: code
-            })
-          }
-        })
-
-        childProcess.on('error', (error) => {
-          console.error('❌ 测试密码进程错误:', error)
-          resolve({
-            success: false,
-            passwordCorrect: false,
-            error: `测试进程错误: ${error.message}`
-          })
-        })
-      })
-    } catch (error) {
-      console.error('测试密码异常:', error)
-      return {
-        success: false,
-        passwordCorrect: false,
-        error: error.message
-      }
-    }
-  })
-
+  secureHandle(ipcMain, 'test-archive-password', (event, archivePath, password) => (
+    trackArchiveOperation(() => performArchivePasswordTest(archivePath, password))
+  ))
   // 读取常用密码列表
-  secureHandle(ipcMain, 'read-archive-passwords', async () => {
+  secureHandle(ipcMain, 'read-archive-passwords', async (event, options) => {
     try {
       // 获取真正的 SaveData 目录路径
       const saveDataDir = getSaveDataDirectory()
@@ -1141,9 +1151,18 @@ $results | ConvertTo-Json -Depth 10
       const passwordsPath = path.join(saveDataDir, 'passwords.txt')
       
       let fileCreated = false
+      const createIfMissing = !(options && typeof options === 'object' && options.createIfMissing === false)
       
       // 如果文件不存在，创建默认文件
       if (!fs.existsSync(passwordsPath)) {
+        if (!createIfMissing) {
+          return {
+            success: true,
+            passwords: [],
+            filePath: passwordsPath,
+            fileCreated: false,
+          }
+        }
         console.log('📝 密码文件不存在，创建默认文件...')
         const defaultPasswords = [
           '123456',
@@ -1183,12 +1202,11 @@ $results | ConvertTo-Json -Depth 10
         filePath: passwordsPath,
         fileCreated: fileCreated // 标记文件是否是新创建的
       }
-    } catch (error) {
-      console.error('读取密码文件失败:', error)
+    } catch (_) {
       return {
         success: false,
         passwords: [],
-        error: error.message
+        error: '无法读取密码列表',
       }
     }
   })
@@ -1343,5 +1361,6 @@ $results | ConvertTo-Json -Depth 10
 }
 
 module.exports = {
-  registerIpcHandlers
+  registerIpcHandlers,
+  stopArchiveOperationsAndWait,
 }

@@ -103,6 +103,14 @@ export class AudioFolder extends BaseResources {
 		}
 	}
 
+	// 静态配置：右键菜单项
+	static contextMenuItems = [
+		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
+		{ key: 'open', icon: 'icon:folder', label: '打开文件夹' },
+		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
+		{ key: 'remove', icon: 'icon:trash', label: '移除记录' },
+	]
+
 	// 静态配置：启动方式配置
 	static actionConfig = {
 		key: 'open',

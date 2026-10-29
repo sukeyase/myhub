@@ -41,11 +41,11 @@ interface SequenceStep {
 interface SourceEvidence {
   contract: string
   version: number
-  protectedSourceAnchors: Array<{ file: string; sha256: string }>
+  protectedSourceContracts: Array<{ file: string; contractId: string; version: number; checks: readonly string[] }>
   navigation: { file: string; selector: string; sourceCandidateSites: number; branches: Array<{ name: string; line: number; event: string }>; guardedGlobalProjection: boolean }
   sidebar: { file: string; child: string; event: string }
   app: { file: string; sidebarEvent: string; hostRef: string; hostCount: number; providerBindings: Record<string, string>; workspaceStartSharesHost: boolean; appCoordinatorUsesSharedComposable: boolean }
-  host: { file: string; componentCount: number; coordinatorCalls: number; exposedMethod: string; globalOpen: string; targetSelection: string; sharedConfirm: string }
+  host: { file: string; componentCount: number; coordinatorCalls: number; exposedMethod: string; globalOpen: string; targetSelection: string; sharedConfirm: string; nameProjection: string; focusRefHandoff: string }
   coordinator: { file: string; provider: string; publicAliases: Record<string, string>; confirmExecution: string; confirmCleanup: string }
   entry: {
     html: { file: string; mount: string; module: string; executableScriptCount: number }
@@ -58,7 +58,7 @@ interface RunnerApi {
   BATCH_IMPORT_R8_FLAG_ENV: string
   BATCH_IMPORT_R8_FIXTURE_ENV: string
   BATCH_IMPORT_R8_PRELOAD: string
-  BATCH_IMPORT_R8_SOURCE_ANCHORS: ReadonlyArray<{ file: string; sha256: string }>
+  BATCH_IMPORT_R8_SOURCE_CONTRACTS: ReadonlyArray<{ file: string; contractId: string; version: number; checks: readonly string[] }>
   BATCH_IMPORT_R8_UI_SOURCE_FILES: ReadonlyArray<string>
   BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE: string
   BATCH_IMPORT_R8_ENTRY_SOURCE_FILES: ReadonlyArray<string>
@@ -72,7 +72,7 @@ interface RunnerApi {
   }
   BATCH_IMPORT_R8_VIEWPORT: { width: number; height: number; deviceScaleFactor: number; mobile: boolean }
   createBatchImportR8Roots: (tempParent?: string) => OwnedRoots
-  verifyBatchImportR8Anchors: (options?: { fsImpl?: unknown; root?: string; runnerPath?: string; coordinatorSourceFile?: string; entrySourceFiles?: string[]; runnerMarkers?: string[]; sourceAnchors?: unknown; appAnchorProfiles?: unknown; uiSourceFiles?: unknown; sourceEvidence?: unknown }) => {
+  verifyBatchImportR8Anchors: (options?: { fsImpl?: unknown; root?: string; runnerPath?: string; coordinatorSourceFile?: string; entrySourceFiles?: string[]; runnerMarkers?: string[]; sourceAnchors?: unknown; sourceContracts?: unknown; sourceContractFiles?: unknown; protectedSourceContracts?: unknown; appAnchorProfiles?: unknown; uiSourceFiles?: unknown; sourceEvidence?: unknown }) => {
     sourceEvidence: SourceEvidence
     runner: { file: string; contractVersion: number; markers: string[] }
   }
@@ -142,7 +142,7 @@ function makeVirtualSourceFixture(options: VirtualSourceFixtureOptions = {}) {
     directories.add(key(root))
   }
   const relativeFiles = [
-    ...runner.BATCH_IMPORT_R8_SOURCE_ANCHORS.map(({ file }) => file),
+    ...runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS.map(({ file }) => file),
     ...runner.BATCH_IMPORT_R8_UI_SOURCE_FILES,
     runner.BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE,
     ...runner.BATCH_IMPORT_R8_ENTRY_SOURCE_FILES,
@@ -198,12 +198,30 @@ function makeVirtualSourceFixture(options: VirtualSourceFixtureOptions = {}) {
   return { root, runnerPath, appPath, fsImpl, reads }
 }
 
+function normalizeSourceLineEndings(source: string): string {
+  return source.replace(/\r\n?/g, '\n')
+}
+
+function restoreSourceLineEndings(source: string, original: string): string {
+  return original.includes('\r\n') ? source.replace(/\n/g, '\r\n') : source
+}
+
+function appendHarmlessSourceComment(source: string): string {
+  const normalized = normalizeSourceLineEndings(source)
+  const separator = normalized.endsWith('\n') ? '' : '\n'
+  return restoreSourceLineEndings(normalized + separator + '// harmless source-contract comment\n', source)
+}
+
 function replaceSourceExactlyOnce(source: string, search: string, replacement: string): string {
-  const firstIndex = source.indexOf(search)
-  if (firstIndex < 0 || source.indexOf(search, firstIndex + search.length) >= 0) {
+  const normalizedSource = normalizeSourceLineEndings(source)
+  const normalizedSearch = normalizeSourceLineEndings(search)
+  const normalizedReplacement = normalizeSourceLineEndings(replacement)
+  const firstIndex = normalizedSource.indexOf(normalizedSearch)
+  if (firstIndex < 0 || normalizedSource.indexOf(normalizedSearch, firstIndex + normalizedSearch.length) >= 0) {
     throw new Error('controlled source mutation target must occur exactly once')
   }
-  return source.slice(0, firstIndex) + replacement + source.slice(firstIndex + search.length)
+  const changed = normalizedSource.slice(0, firstIndex) + normalizedReplacement + normalizedSource.slice(firstIndex + normalizedSearch.length)
+  return restoreSourceLineEndings(changed, source)
 }
 
 function makeApprovedViteConfig(profile: 'product' | 'owned'): string {
@@ -245,23 +263,30 @@ const approvedOwnedViteConfig = makeApprovedViteConfig('owned')
 const expectedViteProfileError = 'R8 Vite config must preserve Vue, asset paths, renderer/pet/video inputs, and server settings'
 
 function replaceSourceFirst(source: string, search: string, replacement: string): string {
-  const firstIndex = source.indexOf(search)
+  const normalizedSource = normalizeSourceLineEndings(source)
+  const normalizedSearch = normalizeSourceLineEndings(search)
+  const normalizedReplacement = normalizeSourceLineEndings(replacement)
+  const firstIndex = normalizedSource.indexOf(normalizedSearch)
   if (firstIndex < 0) throw new Error('controlled source mutation target was not found')
-  return source.slice(0, firstIndex) + replacement + source.slice(firstIndex + search.length)
+  const changed = normalizedSource.slice(0, firstIndex) + normalizedReplacement + normalizedSource.slice(firstIndex + normalizedSearch.length)
+  return restoreSourceLineEndings(changed, source)
 }
 
 function replaceSourceExactlyOnceInBranch(source: string, startMarker: string, endMarker: string, search: string, replacement: string): string {
-  const start = source.indexOf(startMarker)
-  if (start < 0 || source.indexOf(startMarker, start + startMarker.length) >= 0) {
+  const normalizedSource = normalizeSourceLineEndings(source)
+  const normalizedStart = normalizeSourceLineEndings(startMarker)
+  const normalizedEnd = normalizeSourceLineEndings(endMarker)
+  const start = normalizedSource.indexOf(normalizedStart)
+  if (start < 0 || normalizedSource.indexOf(normalizedStart, start + normalizedStart.length) >= 0) {
     throw new Error('controlled source branch must occur exactly once')
   }
-  const end = source.indexOf(endMarker, start + startMarker.length)
+  const end = normalizedSource.indexOf(normalizedEnd, start + normalizedStart.length)
   if (end < 0) throw new Error('controlled source branch terminator was not found')
-  const branch = source.slice(start, end)
+  const branch = normalizedSource.slice(start, end)
   const changedBranch = replaceSourceExactlyOnce(branch, search, replacement)
-  const changedSource = source.slice(0, start) + changedBranch + source.slice(end)
-  if (changedSource === source) throw new Error('controlled source branch mutation did not change source')
-  return changedSource
+  const changedSource = normalizedSource.slice(0, start) + normalizeSourceLineEndings(changedBranch) + normalizedSource.slice(end)
+  if (changedSource === normalizedSource) throw new Error('controlled source branch mutation did not change source')
+  return restoreSourceLineEndings(changedSource, source)
 }
 
 function expectSourceContractRejection(
@@ -444,17 +469,21 @@ describe('R8 native folder-dialog fixture seam', () => {
 })
 
 describe('R8 runner control contract', () => {
-  it('qualifies product and owned Vite profiles while keeping the protected anchors and all entry evidence', () => {
+  it('qualifies product/owned Vite and fixed source contracts while preserving complete entry evidence', () => {
     const verification = runner.verifyBatchImportR8Anchors()
     const evidence = verification.sourceEvidence
-    expect(runner.BATCH_IMPORT_R8_SOURCE_ANCHORS.map(({ file }) => file)).toEqual([
+    expect(runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS.map(({ file }) => file)).toEqual([
       'electron/ipc/dialog-handlers.js',
       'src/components/BatchImportDialog.vue',
       'scripts/electron-dev.cjs',
+      'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+      'src/tests/helpers/round23-batch-import-preload-lifecycle.cjs',
     ])
     expect(runner.BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE).toBe('src/composables/useBatchImportCoordinator.ts')
     expect(runner.BATCH_IMPORT_R8_ENTRY_SOURCE_FILES).toEqual(['index.html', 'src/main.ts', 'vite.config.js'])
-    expect(evidence.protectedSourceAnchors.map(({ file }) => file)).toEqual(runner.BATCH_IMPORT_R8_SOURCE_ANCHORS.map(({ file }) => file))
+    expect(evidence.contract).toBe('round23-batch-import-source-qualification')
+    expect(evidence.version).toBe(2)
+    expect(evidence.protectedSourceContracts).toEqual(runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS)
     expect(runner.BATCH_IMPORT_R8_UI_SOURCE_FILES).toEqual([
       'src/App.vue',
       'src/components/app-shell/AppNavMenu.vue',
@@ -482,6 +511,8 @@ describe('R8 runner control contract', () => {
       globalOpen: 'coordinator.openFromGlobal(buildBatchImportTargetPages())',
       targetSelection: 'coordinator.onTargetPageSelected',
       sharedConfirm: 'coordinator.confirm',
+      nameProjection: 'decorateResourcePages(props.pages, props.registryCategories) -> currentPageName -> resourcePages.value',
+      focusRefHandoff: 'single Host watcher refs -> nextTick epoch/operation guard -> connected active modal setup',
     })
     expect(evidence.coordinator).toMatchObject({
       provider: 'export useBatchImportCoordinator -> singleton=create() -> return singleton',
@@ -523,19 +554,271 @@ describe('R8 runner control contract', () => {
     expect(verification).not.toHaveProperty('sources')
     expect(evidence.app).not.toHaveProperty('sha256')
     expect(evidence.app).not.toHaveProperty('matchedProfile')
+    expect(JSON.stringify(evidence.protectedSourceContracts)).not.toContain('sha256')
 
-    for (const protectedSource of runner.BATCH_IMPORT_R8_SOURCE_ANCHORS) {
-      const drift = makeVirtualSourceFixture({ protectedSourceTexts: { [protectedSource.file]: 'controlled changed protected source' } })
-      expect(() => runner.verifyBatchImportR8Anchors({ fsImpl: drift.fsImpl, root: drift.root, runnerPath: drift.runnerPath }))
-        .toThrow('protected source anchor mismatch: ' + protectedSource.file)
+    for (const sourceContract of runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS) {
+      const original = fs.readFileSync(resolve(process.cwd(), sourceContract.file), 'utf8')
+      const harmless = sourceContract.file.endsWith('.vue')
+        ? replaceSourceExactlyOnce(original, '</script>', '// harmless source-contract comment\n</script>')
+        : appendHarmlessSourceComment(original)
+      const harmlessFixture = makeVirtualSourceFixture({ protectedSourceTexts: { [sourceContract.file]: harmless } })
+      const harmlessVerification = runner.verifyBatchImportR8Anchors({ fsImpl: harmlessFixture.fsImpl, root: harmlessFixture.root, runnerPath: harmlessFixture.runnerPath })
+      expect(harmlessVerification.sourceEvidence.protectedSourceContracts).toEqual(evidence.protectedSourceContracts)
+      expect(harmlessFixture.reads).toContain(resolve(harmlessFixture.root, sourceContract.file))
+      expect(harmlessFixture.reads).not.toContain(resolve(process.cwd(), sourceContract.file))
     }
 
-    // The reviewed PDF target-policy plumbing is pinned, not exempted from drift checks.
+    const reviewedBatchDialog = fs.readFileSync(resolve(process.cwd(), 'src/components/BatchImportDialog.vue'), 'utf8')
+    const localizedTitle = replaceSourceExactlyOnce(
+      reviewedBatchDialog,
+      "{{ t('common.batchImport.title') }}",
+      "{{ t('nav.batchImport') }}",
+    )
+    const iconRefresh = replaceSourceExactlyOnce(
+      localizedTitle,
+      'AppIcon name="close" decorative size="16"',
+      'AppIcon name="multiply" decorative size="16"',
+    )
+    const presentationFixture = makeVirtualSourceFixture({ protectedSourceTexts: { 'src/components/BatchImportDialog.vue': iconRefresh } })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: presentationFixture.fsImpl, root: presentationFixture.root, runnerPath: presentationFixture.runnerPath,
+    })).not.toThrow()
+
+    const ownedLifecycleFile = runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS[4].file
+    const missingContractSource = makeVirtualSourceFixture({ missingFiles: [ownedLifecycleFile] })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: missingContractSource.fsImpl, root: missingContractSource.root, runnerPath: missingContractSource.runnerPath,
+    })).toThrow('R8 source file is missing: ' + ownedLifecycleFile)
+    const reparseContractSource = makeVirtualSourceFixture({ reparseFiles: [ownedLifecycleFile] })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: reparseContractSource.fsImpl, root: reparseContractSource.root, runnerPath: reparseContractSource.runnerPath,
+    })).toThrow('R8 source path contains a symlink/reparse point: ' + ownedLifecycleFile)
+    const redirectedContractSource = makeVirtualSourceFixture({
+      redirects: { [ownedLifecycleFile]: resolve(tmpdir(), 'grm-r8-source-contract-outside.cjs') },
+    })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: redirectedContractSource.fsImpl, root: redirectedContractSource.root, runnerPath: redirectedContractSource.runnerPath,
+    })).toThrow('R8 source realpath escaped or redirected: ' + ownedLifecycleFile)
+
+    const semanticGuardMutations: Array<{ file: string; source: string; expected: string }> = [
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8'),
+          "dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openDirectory'] })",
+          "dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openFile'] })",
+        ),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: (() => {
+          let source = fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8')
+          source = replaceSourceFirst(
+            source,
+            'const pol = resolvePageImportPolicy(input.pageId, input.pageResourceType)',
+            'let pol',
+          )
+          source = replaceSourceFirst(source, 'if (!pol.ok) return importSourceFail(pol.code, pol.message)', 'void 0')
+          return replaceSourceExactlyOnce(
+            source,
+            "const result = await dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openDirectory'] })",
+            "const result = await dialog.showOpenDialog(mainWindow, { title: '选择导入文件夹', properties: ['openDirectory'] }); pol = resolvePageImportPolicy(input.pageId, input.pageResourceType); if (!pol.ok) return importSourceFail(pol.code, pol.message)",
+          )
+        })(),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/round23-batch-import-dialog-fixture-preload.cjs'), 'utf8'),
+          'attempted = true',
+          'attempted = false',
+        ),
+        expected: 'R8 source contract failed: r8-fixture-preload-default-off-owned-dialog',
+      },
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: replaceSourceFirst(
+          fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8'),
+          '!isPlainObjectImport(input)',
+          'isPlainObjectImport(input)',
+        ),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: replaceSourceFirst(
+          fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8'),
+          '!input.pageId',
+          'input.pageId',
+        ),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: replaceSourceFirst(
+          fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8'),
+          'result.canceled || !result.filePaths.length',
+          'result.canceled && !result.filePaths.length',
+        ),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8'),
+          "if (!stat.isFile()) return importSourceFail('NOT_A_FILE'",
+          "if (stat.isFile()) return importSourceFail('NOT_A_FILE'",
+        ),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8'),
+          '!st.ok || st.source.webContentsId !== senderId',
+          'st.ok || st.source.webContentsId !== senderId',
+        ),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'electron/ipc/dialog-handlers.js',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'electron/ipc/dialog-handlers.js'), 'utf8'),
+          "e !== '<folder>'",
+          "e === '<folder>'",
+        ),
+        expected: 'R8 source contract failed: main-import-source-selection-token-lifecycle',
+      },
+      {
+        file: 'src/components/BatchImportDialog.vue',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'src/components/BatchImportDialog.vue'), 'utf8'),
+          "if (localStep.value !== 'confirm') return",
+          "if (localStep.value !== 'metadata') return",
+        ),
+        expected: 'R8 source contract failed: batch-import-dialog-confirm-cancel-state',
+      },
+      {
+        file: 'src/components/BatchImportDialog.vue',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'src/components/BatchImportDialog.vue'), 'utf8'),
+          'if (selected.length === 0) return',
+          'if (selected.length !== 0) return',
+        ),
+        expected: 'R8 source contract failed: batch-import-dialog-confirm-cancel-state',
+      },
+      {
+        file: 'scripts/electron-dev.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/electron-dev.cjs'), 'utf8'),
+          'delete env.ELECTRON_RUN_AS_NODE',
+          'void env.ELECTRON_RUN_AS_NODE',
+        ),
+        expected: 'R8 source contract failed: electron-dev-isolated-launcher',
+      },
+      {
+        file: 'scripts/electron-dev.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/electron-dev.cjs'), 'utf8'),
+          'if (args.isolateMisuse) {',
+          'if (false) {',
+        ),
+        expected: 'R8 source contract failed: electron-dev-isolated-launcher',
+      },
+      {
+        file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/round23-batch-import-dialog-fixture-preload.cjs'), 'utf8'),
+          "processType !== 'browser' || env[FLAG_ENV] !== '1'",
+          "processType !== 'browser' && env[FLAG_ENV] !== '1'",
+        ),
+        expected: 'R8 source contract failed: r8-fixture-preload-default-off-owned-dialog',
+      },
+      {
+        file: 'src/tests/helpers/round23-batch-import-preload-lifecycle.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'src/tests/helpers/round23-batch-import-preload-lifecycle.cjs'), 'utf8'),
+          "key === 'NODE_OPTIONS'",
+          "key === 'NODE_OPTIONS_DISABLED'",
+        ),
+        expected: 'R8 source contract failed: r15-preload-lifecycle-owned-child',
+      },
+      {
+        file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/round23-batch-import-dialog-fixture-preload.cjs'), 'utf8'),
+          'if (!isExactFolderDialogRequest(args))',
+          'if (isExactFolderDialogRequest(args))',
+        ),
+        expected: 'R8 source contract failed: r8-fixture-preload-default-off-owned-dialog',
+      },
+      {
+        file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/round23-batch-import-dialog-fixture-preload.cjs'), 'utf8'),
+          'properties.length !== 1',
+          'properties.length !== 2',
+        ),
+        expected: 'R8 source contract failed: r8-fixture-preload-default-off-owned-dialog',
+      },
+      {
+        file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/round23-batch-import-dialog-fixture-preload.cjs'), 'utf8'),
+          "throw new Error('R8 fail-closed dialog hook could not observe Electron startup: Node module loader is unavailable')",
+          'void 0',
+        ),
+        expected: 'R8 source contract failed: r8-fixture-preload-default-off-owned-dialog',
+      },
+      {
+        file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+        source: replaceSourceExactlyOnce(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/round23-batch-import-dialog-fixture-preload.cjs'), 'utf8'),
+          'throw failure',
+          'void failure',
+        ),
+        expected: 'R8 source contract failed: r8-fixture-preload-default-off-owned-dialog',
+      },
+      {
+        file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+        source: replaceSourceFirst(
+          fs.readFileSync(resolve(process.cwd(), 'scripts/round23-batch-import-dialog-fixture-preload.cjs'), 'utf8'),
+          'if (moduleLoader._load === observedLoad) moduleLoader._load = originalLoad',
+          'if (moduleLoader._load === observedLoad) void originalLoad',
+        ),
+        expected: 'R8 source contract failed: r8-fixture-preload-default-off-owned-dialog',
+      },
+    ]
+    for (const mutation of semanticGuardMutations) {
+      const fixture = makeVirtualSourceFixture({ protectedSourceTexts: { [mutation.file]: mutation.source } })
+      expect(() => runner.verifyBatchImportR8Anchors({ fsImpl: fixture.fsImpl, root: fixture.root, runnerPath: fixture.runnerPath }))
+        .toThrow(mutation.expected)
+    }
+
+    const fixturePreloadPath = 'scripts/round23-batch-import-dialog-fixture-preload.cjs'
+    const fixturePreload = fs.readFileSync(resolve(process.cwd(), fixturePreloadPath), 'utf8')
+    const changedErrorWording = replaceSourceExactlyOnce(
+      replaceSourceExactlyOnce(
+        fixturePreload,
+        'R8 dialog denied: one-shot request already consumed',
+        'R8 dialog denied: single-use request already consumed',
+      ),
+      'R8 dialog denied: request did not exactly match the owned folder chooser',
+      'R8 dialog denied: folder chooser request rejected',
+    ).replace(/R8 fail-closed/g, 'R8 fixture hook')
+    const wordingOnlyFixture = makeVirtualSourceFixture({ protectedSourceTexts: { [fixturePreloadPath]: changedErrorWording } })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: wordingOnlyFixture.fsImpl, root: wordingOnlyFixture.root, runnerPath: wordingOnlyFixture.runnerPath,
+    })).not.toThrow()
+
+    // The current target-policy preflight remains a semantic input, not a presentation pin.
     const reviewedDialog = fs.readFileSync(resolve(process.cwd(), 'src/components/BatchImportDialog.vue'), 'utf8')
     const revertedPolicyDialog = replaceSourceExactlyOnce(reviewedDialog, '  const desc = targetDescriptor.value', '  const desc = undefined')
     const policyDrift = makeVirtualSourceFixture({ protectedSourceTexts: { 'src/components/BatchImportDialog.vue': revertedPolicyDialog } })
     expect(() => runner.verifyBatchImportR8Anchors({ fsImpl: policyDrift.fsImpl, root: policyDrift.root, runnerPath: policyDrift.runnerPath }))
-      .toThrow('protected source anchor mismatch: src/components/BatchImportDialog.vue')
+      .toThrow('R8 source contract failed: batch-import-dialog-confirm-cancel-state')
 
     const markerless = makeVirtualSourceFixture({ runnerText: 'function verifyBatchImportR8Anchors(\n' })
     expect(() => runner.verifyBatchImportR8Anchors({ fsImpl: markerless.fsImpl, root: markerless.root, runnerPath: markerless.runnerPath }))
@@ -579,7 +862,9 @@ describe('R8 runner control contract', () => {
   it('proves the semantic App/Nav/Sidebar/Host contract from virtual files without reading real UI files', () => {
     const fixture = makeVirtualSourceFixture()
     const verification = runner.verifyBatchImportR8Anchors({ fsImpl: fixture.fsImpl, root: fixture.root, runnerPath: fixture.runnerPath })
-    expect(verification.sourceEvidence.contract).toBe('round23-batch-import-current-entry-source')
+    expect(verification.sourceEvidence.contract).toBe('round23-batch-import-source-qualification')
+    expect(verification.sourceEvidence.version).toBe(2)
+    expect(verification.sourceEvidence.protectedSourceContracts).toHaveLength(5)
     expect(verification.sourceEvidence.navigation.branches.map(({ name }) => name)).toEqual(['collapsed', 'expanded'])
     expect(verification.sourceEvidence.coordinator.provider).toContain('useBatchImportCoordinator')
     expect(fixture.reads).toContain(fixture.appPath)
@@ -593,6 +878,111 @@ describe('R8 runner control contract', () => {
     expect(verification.sourceEvidence.navigation).not.toHaveProperty('sha256')
     expect(verification.sourceEvidence.host).not.toHaveProperty('matchedProfile')
     expect(verification.sourceEvidence.entry).not.toHaveProperty('sha256')
+  })
+
+  it('retains current Host name projection and mounted-ref focus handoff', () => {
+    const hostPath = 'src/components/app-shell/GlobalBatchImportHost.vue'
+    const host = fs.readFileSync(resolve(process.cwd(), hostPath), 'utf8')
+    const harmlessHost = replaceSourceExactlyOnce(
+      host,
+      'const currentName = currentPageName(page.id)',
+      'const currentName = currentPageName(page.id)\n    // D display copy can evolve without changing page ownership',
+    )
+    expect(harmlessHost).not.toBe(host)
+    const harmlessFixture = makeVirtualSourceFixture({ sourceTexts: { [hostPath]: harmlessHost } })
+    const harmlessEvidence = runner.verifyBatchImportR8Anchors({
+      fsImpl: harmlessFixture.fsImpl, root: harmlessFixture.root, runnerPath: harmlessFixture.runnerPath,
+    }).sourceEvidence
+    expect(harmlessEvidence.host).toMatchObject({
+      nameProjection: 'decorateResourcePages(props.pages, props.registryCategories) -> currentPageName -> resourcePages.value',
+      focusRefHandoff: 'single Host watcher refs -> nextTick epoch/operation guard -> connected active modal setup',
+    })
+
+    let renamedBuilderHost = host
+    renamedBuilderHost = replaceSourceExactlyOnce(
+      renamedBuilderHost,
+      '.filter((p) => configById.has(p.id))',
+      '.filter((visiblePage) => configById.has(visiblePage.id))',
+    )
+    renamedBuilderHost = replaceSourceExactlyOnce(renamedBuilderHost, '.map((p) => {', '.map((resourcePage) => {')
+    renamedBuilderHost = replaceSourceExactlyOnce(
+      renamedBuilderHost,
+      'const pc = configById.get(p.id)',
+      'const pageConfig = configById.get(resourcePage.id)',
+    )
+    renamedBuilderHost = replaceSourceExactlyOnce(renamedBuilderHost, 'id: pc!.id', 'id: pageConfig!.id')
+    renamedBuilderHost = replaceSourceExactlyOnce(renamedBuilderHost, 'name: p.name', 'name: resourcePage.name')
+    renamedBuilderHost = replaceSourceExactlyOnce(renamedBuilderHost, 'icon: p.icon', 'icon: resourcePage.icon')
+    renamedBuilderHost = replaceSourceExactlyOnce(renamedBuilderHost, 'resourceTypes: [pc!.type]', 'resourceTypes: [pageConfig!.type]')
+    const renamedBuilderFixture = makeVirtualSourceFixture({ protectedSourceTexts: { [hostPath]: renamedBuilderHost } })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: renamedBuilderFixture.fsImpl, root: renamedBuilderFixture.root, runnerPath: renamedBuilderFixture.runnerPath,
+    })).not.toThrow()
+
+    const misboundNameHost = replaceSourceExactlyOnce(host, 'name: p.name', 'name: pc!.name')
+    const misboundNameFixture = makeVirtualSourceFixture({ protectedSourceTexts: { [hostPath]: misboundNameHost } })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: misboundNameFixture.fsImpl, root: misboundNameFixture.root, runnerPath: misboundNameFixture.runnerPath,
+    })).toThrow('R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow')
+
+    const misboundIconHost = replaceSourceExactlyOnce(host, 'icon: p.icon', 'icon: pc!.icon')
+    const misboundIconFixture = makeVirtualSourceFixture({ protectedSourceTexts: { [hostPath]: misboundIconHost } })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: misboundIconFixture.fsImpl, root: misboundIconFixture.root, runnerPath: misboundIconFixture.runnerPath,
+    })).toThrow('R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow')
+
+    const misboundTypeHost = replaceSourceExactlyOnce(host, 'resourceTypes: [pc!.type]', 'resourceTypes: [p.type]')
+    const misboundTypeFixture = makeVirtualSourceFixture({ protectedSourceTexts: { [hostPath]: misboundTypeHost } })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: misboundTypeFixture.fsImpl, root: misboundTypeFixture.root, runnerPath: misboundTypeFixture.runnerPath,
+    })).toThrow('R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow')
+
+    const reversedCallOrderHost = replaceSourceExactlyOnce(
+      replaceSourceExactlyOnce(
+        host,
+        'const modal = getCurrentBatchImportModal()',
+        'const modal = setupBatchImportModal(modal)',
+      ),
+      'batchImportModalCleanup.value = setupBatchImportModal(modal)',
+      'batchImportModalCleanup.value = getCurrentBatchImportModal()',
+    )
+    const reversedCallOrderFixture = makeVirtualSourceFixture({ protectedSourceTexts: { [hostPath]: reversedCallOrderHost } })
+    expect(() => runner.verifyBatchImportR8Anchors({
+      fsImpl: reversedCallOrderFixture.fsImpl, root: reversedCallOrderFixture.root, runnerPath: reversedCallOrderFixture.runnerPath,
+    })).toThrow('R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow')
+
+    const brokenProjection = replaceSourceExactlyOnce(host, 'return resourcePages.value', 'return props.pages')
+    expectSourceContractRejection(
+      { [hostPath]: brokenProjection },
+      'R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow',
+      { [hostPath]: host },
+    )
+    const brokenRefHandoff = replaceSourceExactlyOnce(
+      host,
+      'sharedBatchImportDialog.value?.dialogContainer ?? null,\n  ] as const,',
+      'null,\n  ] as const,',
+    )
+    expectSourceContractRejection(
+      { [hostPath]: brokenRefHandoff },
+      'R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow',
+      { [hostPath]: host },
+    )
+    const brokenOperationGuard = replaceSourceExactlyOnce(host, 'current.operationId !== operationId', 'current.operationId === operationId')
+    expectSourceContractRejection(
+      { [hostPath]: brokenOperationGuard },
+      'R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow',
+      { [hostPath]: host },
+    )
+    const brokenFocusOwner = replaceSourceExactlyOnce(
+      host,
+      'const teardownTrap = activateFocusTrap({ container: el, initialFocus: el })',
+      'const teardownTrap = () => {}',
+    )
+    expectSourceContractRejection(
+      { [hostPath]: brokenFocusOwner },
+      'R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow',
+      { [hostPath]: host },
+    )
   })
 
   it('R3 rejects broken HTML, Vue bootstrap, and Vite renderer entries with source-specific causes', () => {
@@ -893,6 +1283,9 @@ describe('R8 runner control contract', () => {
 
   it('rejects caller-supplied anchor manifests on verification and launch-contract paths', () => {
     expect(() => runner.verifyBatchImportR8Anchors({ sourceAnchors: [] })).toThrow('source contract overrides are not permitted')
+    expect(() => runner.verifyBatchImportR8Anchors({ sourceContracts: [] })).toThrow('source contract overrides are not permitted')
+    expect(() => runner.verifyBatchImportR8Anchors({ sourceContractFiles: [] })).toThrow('source contract overrides are not permitted')
+    expect(() => runner.verifyBatchImportR8Anchors({ protectedSourceContracts: [] })).toThrow('source contract overrides are not permitted')
     expect(() => runner.verifyBatchImportR8Anchors({ appAnchorProfiles: [] })).toThrow('source contract overrides are not permitted')
     expect(() => runner.verifyBatchImportR8Anchors({ uiSourceFiles: [] })).toThrow('source contract overrides are not permitted')
     expect(() => runner.verifyBatchImportR8Anchors({ sourceEvidence: {} })).toThrow('source contract overrides are not permitted')
@@ -909,6 +1302,18 @@ describe('R8 runner control contract', () => {
     expect(() => runner.buildBatchImportR8LaunchContract(roots, {
       port: 49266,
       anchorOptions: { sourceAnchors: [] },
+    } as any)).toThrow('source overrides are not permitted')
+    expect(() => runner.buildBatchImportR8LaunchContract(roots, {
+      port: 49266,
+      sourceContracts: [],
+    } as any)).toThrow('source overrides are not permitted')
+    expect(() => runner.buildBatchImportR8LaunchContract(roots, {
+      port: 49266,
+      sourceContractFiles: [],
+    } as any)).toThrow('source overrides are not permitted')
+    expect(() => runner.buildBatchImportR8LaunchContract(roots, {
+      port: 49266,
+      protectedSourceContracts: [],
     } as any)).toThrow('source overrides are not permitted')
     expect(() => runner.buildBatchImportR8LaunchContract(roots, {
       port: 49266,
@@ -1005,8 +1410,8 @@ describe('R8 runner control contract', () => {
     expect(contract.expectedAppUrl).toBe('http://localhost:5173')
     expect(contract.expectedAppUrl).not.toContain('dist')
     expect(contract.sourceEvidence.navigation.selector).toBe('button[data-nav-action="batch-import"]')
-    expect(contract.sourceEvidence.protectedSourceAnchors).toHaveLength(3)
-    expect(contract.sourceEvidence.protectedSourceAnchors).toEqual(runner.BATCH_IMPORT_R8_SOURCE_ANCHORS)
+    expect(contract.sourceEvidence.protectedSourceContracts).toHaveLength(5)
+    expect(contract.sourceEvidence.protectedSourceContracts).toEqual(runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS)
     expect(contract.sourceEvidence.app.hostCount).toBe(1)
     expect(contract.runnerEvidence).not.toHaveProperty('baselinePreimageSha256')
   })

@@ -20,16 +20,18 @@
       </header>
 
       <div class="workspace-start-page__search" role="search">
-        <AppIcon class="workspace-start-page__search-icon" name="search" :size="20" decorative />
-        <input
-          class="workspace-start-page__search-input"
+        <AppSearchField
+          class="workspace-start-page__search-field"
+          :model-value="searchQuery"
+          input-class="workspace-start-page__search-input"
           type="search"
-          :value="searchQuery"
           :placeholder="labels.searchPlaceholder"
           :aria-label="labels.searchInput"
+          :clear-label="clearSearchLabel"
+          :show-clear="false"
           @input="updateSearchQuery"
           @keydown.enter.prevent="submitSearch"
-        >
+        />
         <button class="workspace-start-page__search-submit" type="button" @click="submitSearch">
           {{ labels.searchButton }}
         </button>
@@ -147,7 +149,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
+import AppSearchField from '../common/AppSearchField.vue'
 import AdaptiveThemeIcon from '../theme-icons/AdaptiveThemeIcon.vue'
+import i18n from '../../locales'
 import { sanitizeTag } from '../../utils/searchQueryRoute'
 import type { SidebarCategoryTagContext } from '../app-shell/types'
 
@@ -215,6 +219,8 @@ const emit = defineEmits<{
   'open-library': []
   'add-resources': []
 }>()
+
+const clearSearchLabel = computed(() => i18n.global.t('search.clearSearch'))
 
 const categoryOptions = computed<readonly WorkspaceCategoryOption[]>(() => {
   const seen = new Set<string>()
@@ -421,45 +427,13 @@ function retryTags(): void {
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 3.25rem;
   gap: var(--spacing-md);
   margin-block-end: var(--spacing-2xl);
-  padding: var(--spacing-xs);
-  border: 1px solid var(--border-color-strong);
-  border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--bg-card) 94%, transparent);
-  box-shadow: var(--shadow-xs);
 }
 
-.workspace-start-page__search-icon {
-  flex: 0 0 auto;
-  margin-inline-start: var(--spacing-sm);
-  color: var(--text-secondary);
-}
-
-.workspace-start-page__search-input {
-  flex: 1 1 auto;
-  width: 0;
+.workspace-start-page__search-field {
+  flex: 1 1 0%;
   min-width: 0;
-  min-height: 2.5rem;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-base);
-}
-
-.workspace-start-page__search-input::placeholder {
-  color: var(--text-secondary);
-  opacity: 1;
-}
-
-.workspace-start-page__search:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-soft);
 }
 
 .workspace-start-page__search-submit,
@@ -701,13 +675,6 @@ function retryTags(): void {
   outline-offset: 2px;
 }
 
-.workspace-start-page__search-input:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
-
-.workspace-start-page[data-theme='a'] .workspace-start-page__search,
 .workspace-start-page[data-theme='a'] .workspace-start-page__category,
 .workspace-start-page[data-theme='a'] .workspace-start-page__tag-panel,
 .workspace-start-page[data-theme='a'] .workspace-start-page__tag,
@@ -786,8 +753,9 @@ function retryTags(): void {
     flex-wrap: wrap;
   }
 
-  .workspace-start-page__search-input {
-    flex-basis: calc(100% - 4rem);
+  .workspace-start-page__search-field {
+    flex-basis: 100%;
+    width: 100%;
   }
 
   .workspace-start-page__search-submit {

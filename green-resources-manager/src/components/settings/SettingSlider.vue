@@ -72,7 +72,9 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 15px 0;
+  min-width: 0;
+  padding-block: var(--spacing-lg);
+  padding-inline: 0;
   border-bottom: 1px solid var(--bg-tertiary);
   transition: border-color 0.3s ease;
 }
@@ -83,29 +85,41 @@ export default {
 
 .setting-label {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--spacing-xs);
 }
 
 .setting-title {
-  font-weight: 600;
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
   transition: color 0.3s ease;
 }
 
 .setting-desc {
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   transition: color 0.3s ease;
 }
 
 .setting-control {
   display: flex;
   align-items: center;
-  gap: 10px;
+  min-width: 0;
+  gap: var(--spacing-sm);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .setting-item,
+  .setting-title,
+  .setting-desc {
+    transition: none;
+  }
+}
 </style>
 

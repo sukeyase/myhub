@@ -7,12 +7,13 @@ import type {
 	GameLaunchConfig,
 	GameLaunchConfigMode,
 	GameLaunchConfigResult,
+	GameLaunchEntry,
 	GameLaunchWorkingDirectory,
 } from '../types/gameLaunchConfig.ts'
 import { INVALID_GAME_LAUNCH_CONFIG } from '../types/gameLaunchConfig.ts'
-import type { GameLaunchToolKind } from '../types/gameLaunchTools.ts'
+import type { GameLaunchToolKind, GameLaunchToolProfile } from '../types/gameLaunchTools.ts'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
-import { validateGameLaunchTools } from '../utils/gameLaunchTools.ts'
+import { isGameLaunchToolAdapterCompatible, validateGameLaunchTools } from '../utils/gameLaunchTools.ts'
 
 type SaveConfigResult = { ok: boolean; code?: string }
 type SaveConfig = (game: Game, config: GameLaunchConfig | null) => Promise<SaveConfigResult>
@@ -20,6 +21,7 @@ type ArgumentDraft = { id: number; value: string }
 type EditorDraft = {
 	mode: GameLaunchConfigMode
 	toolId: string | null
+	entry: GameLaunchEntry | null
 	extraArgs: ArgumentDraft[]
 	workingDirectoryMode: 'resource' | 'custom'
 	customDirectory: string
@@ -60,6 +62,24 @@ type Copy = {
 	resourceDirectory: string
 	customDirectory: string
 	customPath: string
+	entryHeading: string
+	entryHint: string
+	entryDirectory: string
+	entryXp3: string
+	entryUnavailable: string
+	entryRequired: string
+	entryMismatch: string
+	entryCrossVolume: string
+	entryPickFailed: string
+	adapterUnconfigured: string
+	adapterNotSpecified: string
+	adapterMismatch: string
+	customToolUnsupported: string
+	unsupportedEntryKind: string
+	pickerBusy: string
+	krkrArgumentsHint: string
+	onsArgumentsHint: string
+	onsArgsPriority: string
 	pathRequired: string
 	selectTool: string
 	chooseTool: string
@@ -104,6 +124,24 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		resourceDirectory: '跟随资源目录',
 		customDirectory: '自定义目录',
 		customPath: '目录路径',
+		entryHeading: '游戏入口',
+		entryHint: '选择游戏内容目录；KRKR 也可选择 XP3。入口会按原始游戏路径所在卷保存为相对路径。',
+		entryDirectory: '选择入口目录',
+		entryXp3: '选择 XP3 文件',
+		entryUnavailable: '尚未选择入口',
+		entryRequired: '请选择游戏入口。',
+		entryMismatch: '入口类型与所选启动工具不兼容，请重新选择入口。',
+		entryCrossVolume: '入口必须与原始游戏路径位于同一卷。',
+		entryPickFailed: '未能选择入口，当前草稿没有更改。',
+		adapterUnconfigured: '此启动工具尚未指定适配方式；请在设置中选择对应的官方引擎版本。',
+		adapterNotSpecified: '版本未指定',
+		adapterMismatch: '启动工具类型与适配方式不匹配，请先在设置中修正。',
+		customToolUnsupported: '自定义启动器暂不支持普通启动；请选择 KRKRZ 或 ONS Yuri。',
+		unsupportedEntryKind: '当前工具不支持 XP3 入口。',
+		pickerBusy: '正在选择…',
+		krkrArgumentsHint: '每行一个项目脚本参数，将原样放在 KRKR 停止符之后传入。',
+		onsArgumentsHint: '每行一个 ONS Yuri 0.7.6 选项或独立值；仅接受此版本支持的选项。',
+		onsArgsPriority: '入口目录中的 ons_args 选项会优先覆盖这里的命令行选项。',
 		pathRequired: '请输入有效的工作目录。',
 		selectTool: '已配置的启动器',
 		chooseTool: '请选择一个启动器。',
@@ -146,6 +184,24 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		resourceDirectory: '使用資源目錄',
 		customDirectory: '自訂目錄',
 		customPath: '目錄路徑',
+		entryHeading: '遊戲入口',
+		entryHint: '選擇遊戲內容目錄；KRKR 也可選擇 XP3。入口會依原始遊戲路徑所在磁碟區儲存為相對路徑。',
+		entryDirectory: '選擇入口目錄',
+		entryXp3: '選擇 XP3 檔案',
+		entryUnavailable: '尚未選擇入口',
+		entryRequired: '請選擇遊戲入口。',
+		entryMismatch: '入口類型與所選啟動工具不相容，請重新選擇入口。',
+		entryCrossVolume: '入口必須與原始遊戲路徑位於同一磁碟區。',
+		entryPickFailed: '無法選擇入口，目前草稿沒有變更。',
+		adapterUnconfigured: '此啟動工具尚未指定適配方式；請在設定中選擇對應的官方引擎版本。',
+		adapterNotSpecified: '版本未指定',
+		adapterMismatch: '啟動工具類型與適配方式不相符，請先在設定中修正。',
+		customToolUnsupported: '自訂啟動器暫不支援一般啟動；請選擇 KRKRZ 或 ONS Yuri。',
+		unsupportedEntryKind: '目前工具不支援 XP3 入口。',
+		pickerBusy: '正在選擇…',
+		krkrArgumentsHint: '每列一個專案腳本參數，會原樣放在 KRKR 停止符之後傳入。',
+		onsArgumentsHint: '每列一個 ONS Yuri 0.7.6 選項或獨立值；僅接受此版本支援的選項。',
+		onsArgsPriority: '入口目錄中的 ons_args 選項會優先覆蓋這裡的命令列選項。',
 		pathRequired: '請輸入有效的工作目錄。',
 		selectTool: '已設定的啟動器',
 		chooseTool: '請選擇啟動器。',
@@ -188,6 +244,24 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		resourceDirectory: 'Use resource directory',
 		customDirectory: 'Custom directory',
 		customPath: 'Directory path',
+		entryHeading: 'Game entry',
+		entryHint: 'Choose the game content directory; KRKR can also use an XP3 file. The entry is saved relative to the original game path on the same volume.',
+		entryDirectory: 'Choose entry directory',
+		entryXp3: 'Choose XP3 file',
+		entryUnavailable: 'No entry selected',
+		entryRequired: 'Choose a game entry.',
+		entryMismatch: 'This entry type does not match the selected launcher. Choose another entry.',
+		entryCrossVolume: 'The entry must be on the same volume as the original game path.',
+		entryPickFailed: 'The entry could not be selected. Your draft was not changed.',
+		adapterUnconfigured: 'This launcher has no adapter yet. Choose its official engine version in Settings.',
+		adapterNotSpecified: 'version not set',
+		adapterMismatch: 'The launcher kind and adapter do not match. Fix the launcher in Settings first.',
+		customToolUnsupported: 'Custom launchers are not supported for ordinary launch yet. Choose KRKRZ or ONS Yuri.',
+		unsupportedEntryKind: 'This launcher does not support an XP3 entry.',
+		pickerBusy: 'Selecting…',
+		krkrArgumentsHint: 'One project-script argument per row. Values are passed unchanged after the KRKR stop marker.',
+		onsArgumentsHint: 'One ONS Yuri 0.7.6 option or separate value per row. Only options supported by this version are accepted.',
+		onsArgsPriority: 'Options in ons_args under the entry directory take precedence over command-line options here.',
 		pathRequired: 'Enter a valid working directory.',
 		selectTool: 'Configured launcher',
 		chooseTool: 'Choose a launcher.',
@@ -230,6 +304,24 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		resourceDirectory: 'リソースの場所を使う',
 		customDirectory: 'カスタムディレクトリ',
 		customPath: 'ディレクトリのパス',
+		entryHeading: 'ゲームの入口',
+		entryHint: 'ゲーム内容のディレクトリを選択してください。KRKR では XP3 ファイルも選べます。入口は元のゲームパスと同じボリューム上の相対パスとして保存します。',
+		entryDirectory: '入口ディレクトリを選択',
+		entryXp3: 'XP3 ファイルを選択',
+		entryUnavailable: '入口が選択されていません',
+		entryRequired: 'ゲームの入口を選択してください。',
+		entryMismatch: '入口の種類が選択したランチャーに対応していません。入口を選び直してください。',
+		entryCrossVolume: '入口は元のゲームパスと同じボリューム上にある必要があります。',
+		entryPickFailed: '入口を選択できませんでした。下書きは変更されていません。',
+		adapterUnconfigured: 'このランチャーにアダプターが設定されていません。設定で公式エンジンのバージョンを選択してください。',
+		adapterNotSpecified: 'バージョン未設定',
+		adapterMismatch: 'ランチャーの種類とアダプターが一致しません。先に設定で修正してください。',
+		customToolUnsupported: 'カスタムランチャーは通常起動にまだ対応していません。KRKRZ または ONS Yuri を選択してください。',
+		unsupportedEntryKind: 'このランチャーは XP3 入口に対応していません。',
+		pickerBusy: '選択中…',
+		krkrArgumentsHint: '1行に1つのプロジェクトスクリプト引数を入力します。KRKR の停止マーカーの後にそのまま渡されます。',
+		onsArgumentsHint: '1行に1つの ONS Yuri 0.7.6 オプションまたは値を入力します。このバージョンが対応する項目だけ受け付けます。',
+		onsArgsPriority: '入口ディレクトリにある ons_args のオプションは、ここで設定したコマンドラインより優先されます。',
 		pathRequired: '有効な作業ディレクトリを入力してください。',
 		selectTool: '設定済みランチャー',
 		chooseTool: 'ランチャーを選択してください。',
@@ -264,6 +356,9 @@ const currentAttempt = shallowRef<SaveAttempt | null>(null)
 const editGeneration = ref(0)
 const nextArgumentId = ref(0)
 const nextAttemptId = ref(0)
+const pickerPending = ref(false)
+const entryError = ref('')
+let pickerRequest = 0
 
 const copy = computed(() => {
 	const current = locale.value
@@ -272,6 +367,69 @@ const copy = computed(() => {
 	if (current === 'zh-TW') return COPY['zh-TW']
 	return COPY['zh-CN']
 })
+
+type AbsolutePathParts = { root: string; segments: string[] }
+
+function splitAbsolutePath(value: string): AbsolutePathParts | null {
+	let normalized = value.replace(/\//g, '\\')
+	if (normalized.startsWith('\\\\?\\UNC\\')) {
+		normalized = '\\\\' + normalized.slice(8)
+	} else if (normalized.startsWith('\\\\?\\')) {
+		normalized = normalized.slice(4)
+	}
+
+	let root = ''
+	let remainder = ''
+	const drive = normalized.match(/^([a-zA-Z]:)\\(.*)$/)
+	if (drive) {
+		root = drive[1]?.toLowerCase() ?? ''
+		remainder = drive[2] ?? ''
+	} else {
+		const network = normalized.match(/^\\\\([^\\]+)\\([^\\]+)(?:\\(.*))?$/)
+		if (network) {
+			root = `\\\\${network[1]?.toLowerCase()}\\${network[2]?.toLowerCase()}`
+			remainder = network[3] ?? ''
+		} else if (normalized.startsWith('\\')) {
+			root = '\\'
+			remainder = normalized.slice(1)
+		} else {
+			return null
+		}
+	}
+
+	const segments: string[] = []
+	for (const segment of remainder.split(/\\+/)) {
+		if (!segment || segment === '.') continue
+		if (segment === '..') {
+			if (segments.length > 0) segments.pop()
+			continue
+		}
+		segments.push(segment)
+	}
+	return { root, segments }
+}
+
+function relativeEntryPath(resourcePath: string, selectedPath: string): string | null {
+	const anchor = splitAbsolutePath(resourcePath)
+	const selected = splitAbsolutePath(selectedPath)
+	if (!anchor || !selected || anchor.root !== selected.root || anchor.segments.length === 0) return null
+
+	const base = anchor.segments.slice(0, -1)
+	let commonLength = 0
+	while (
+		commonLength < base.length &&
+		commonLength < selected.segments.length &&
+		base[commonLength]?.toLowerCase() === selected.segments[commonLength]?.toLowerCase()
+	) {
+		commonLength += 1
+	}
+
+	const relativeParts = [
+		...base.slice(commonLength).map(() => '..'),
+		...selected.segments.slice(commonLength),
+	]
+	return relativeParts.length === 0 ? '.' : relativeParts.join('\\')
+}
 
 const toolValidation = computed(() => validateGameLaunchTools(props.launchTools))
 const toolProfiles = computed(() => (
@@ -297,6 +455,36 @@ const currentToolId = computed(() => {
 const currentToolIsMissing = computed(() => (
 	Boolean(currentToolId.value) &&
 	!toolProfiles.value.some((profile) => profile.id === currentToolId.value)
+))
+const selectedToolProfile = computed(() => (
+	toolProfiles.value.find((profile) => profile.id === currentToolId.value) ?? null
+))
+const selectedToolAdapter = computed(() => {
+	const profile = selectedToolProfile.value
+	return profile && 'adapterId' in profile ? profile.adapterId : null
+})
+const selectedToolAdapterIsMismatched = computed(() => {
+	const profile = selectedToolProfile.value
+	return Boolean(profile && !isGameLaunchToolAdapterCompatible(profile.kind, selectedToolAdapter.value))
+})
+const entryKindIsCompatible = computed(() => {
+	const entry = draft.value?.entry
+	const profile = selectedToolProfile.value
+	if (!entry || !profile) return true
+	if (entry.kind === 'xp3') return profile.kind === 'krkr'
+	return entry.kind === 'directory'
+})
+const entryArgumentHint = computed(() => {
+	if (selectedToolAdapter.value === 'onsyuri-0.7.6') {
+		return `${copy.value.onsArgumentsHint} ${copy.value.onsArgsPriority}`
+	}
+	if (selectedToolAdapter.value === 'krkrz-1.4.0r2') return copy.value.krkrArgumentsHint
+	return copy.value.argumentHint
+})
+const entrySummary = computed(() => (
+	draft.value?.entry
+		? `${draft.value.entry.kind} — ${draft.value.entry.relativePath}`
+		: copy.value.entryUnavailable
 ))
 const resourcePath = computed(() => props.game?.resourcePath.value ?? '')
 const gameName = computed(() => props.game?.name.value ?? '')
@@ -327,6 +515,13 @@ function toolKindLabel(kind: GameLaunchToolKind): string {
 	}
 }
 
+function toolProfileLabel(profile: GameLaunchToolProfile): string {
+	if (profile.kind === 'custom') return `${profile.label} (${copy.value.tool})`
+	const adapterId = 'adapterId' in profile ? profile.adapterId : null
+	const adapterName = adapterId ?? copy.value.adapterNotSpecified
+	return `${profile.label} (${toolKindLabel(profile.kind)} — ${adapterName})`
+}
+
 const loadedSummary = computed(() => (
 	loadedConfig.value ? modeLabel(loadedConfig.value.mode) : ''
 ))
@@ -337,6 +532,9 @@ function newDraft(config: GameLaunchConfig | null): EditorDraft {
 	return {
 		mode: config?.mode ?? 'direct',
 		toolId: config?.mode === 'tool' ? config.toolId : null,
+		entry: config?.mode === 'tool' && config.version === 2
+			? { kind: config.entry.kind, relativePath: config.entry.relativePath }
+			: null,
 		extraArgs: (config?.extraArgs ?? []).map((value) => ({
 			id: nextArgumentId.value++,
 			value,
@@ -348,6 +546,9 @@ function newDraft(config: GameLaunchConfig | null): EditorDraft {
 
 function resetForOwner(game: Game | null, visible: boolean): void {
 	editGeneration.value += 1
+	pickerRequest += 1
+	pickerPending.value = false
+	entryError.value = ''
 	draft.value = null
 	currentAttempt.value = null
 	showReplaceConfirmation.value = false
@@ -375,6 +576,9 @@ watch(
 
 onUnmounted(() => {
 	editGeneration.value += 1
+	pickerRequest += 1
+	pickerPending.value = false
+	entryError.value = ''
 	draft.value = null
 	loadedResult.value = null
 	currentAttempt.value = null
@@ -389,6 +593,7 @@ function startEditing(): void {
 	hasSaveError.value = false
 	showReplaceConfirmation.value = false
 	showClearConfirmation.value = false
+	entryError.value = ''
 	draft.value = newDraft(loadedConfig.value)
 }
 
@@ -398,6 +603,7 @@ function confirmReplaceInvalid(): void {
 	hasSaveError.value = false
 	showReplaceConfirmation.value = false
 	showClearConfirmation.value = false
+	entryError.value = ''
 	draft.value = newDraft(null)
 }
 
@@ -413,6 +619,9 @@ function openClearConfirmation(): void {
 
 function discardDraft(): void {
 	editGeneration.value += 1
+	pickerRequest += 1
+	pickerPending.value = false
+	entryError.value = ''
 	draft.value = null
 	currentAttempt.value = null
 	showReplaceConfirmation.value = false
@@ -442,6 +651,8 @@ function handleEscape(): void {
 function onModeChange(event: Event): void {
 	const value = (event.target as HTMLSelectElement | null)?.value
 	if (!draft.value || (value !== 'direct' && value !== 'locale' && value !== 'tool')) return
+	pickerRequest += 1
+	pickerPending.value = false
 	draft.value.mode = value
 	if (value === 'tool' && draft.value.toolId === null) draft.value.toolId = ''
 	hasSaveError.value = false
@@ -456,8 +667,81 @@ function onWorkingDirectoryChange(event: Event): void {
 
 function onToolChange(event: Event): void {
 	if (!draft.value) return
+	pickerRequest += 1
+	pickerPending.value = false
+	entryError.value = ''
 	draft.value.toolId = (event.target as HTMLSelectElement | null)?.value ?? ''
 	hasSaveError.value = false
+}
+
+function isCurrentEntryPicker(game: Game, generation: number, request: number): boolean {
+	return request === pickerRequest &&
+		props.visible &&
+		props.game === game &&
+		editGeneration.value === generation &&
+		draft.value?.mode === 'tool' &&
+		!isSaving.value
+}
+
+async function pickEntry(kind: GameLaunchEntry['kind']): Promise<void> {
+	const game = props.game
+	if (
+		!props.visible || !game || !draft.value || draft.value.mode !== 'tool' ||
+		isSaving.value || pickerPending.value
+	) return
+	if (kind === 'xp3' && selectedToolProfile.value?.kind !== 'krkr') {
+		entryError.value = copy.value.unsupportedEntryKind
+		return
+	}
+
+	const api = typeof window !== 'undefined' ? window.electronAPI : undefined
+	if (!api || (kind === 'directory' && typeof api.selectFolder !== 'function') ||
+		(kind === 'xp3' && typeof api.selectFileWithExtensions !== 'function')) {
+		entryError.value = copy.value.entryPickFailed
+		return
+	}
+
+	const generation = editGeneration.value
+	const request = ++pickerRequest
+	pickerPending.value = true
+	entryError.value = ''
+	try {
+		let selectedPath: string | null = null
+		if (kind === 'directory') {
+			const selected = await api.selectFolder()
+			if (!isCurrentEntryPicker(game, generation, request)) return
+			if (!selected.success) {
+				entryError.value = copy.value.entryPickFailed
+				return
+			}
+			selectedPath = selected.path ?? null
+		} else {
+			selectedPath = await api.selectFileWithExtensions([
+				{ name: 'KRKR XP3', extensions: ['xp3'] },
+			])
+			if (!isCurrentEntryPicker(game, generation, request)) return
+		}
+		if (!selectedPath) return
+		if (kind === 'xp3' && !selectedPath.toLowerCase().endsWith('.xp3')) {
+			entryError.value = copy.value.unsupportedEntryKind
+			return
+		}
+
+		const relativePath = relativeEntryPath(game.resourcePath.value, selectedPath)
+		if (relativePath === null) {
+			entryError.value = copy.value.entryCrossVolume
+			return
+		}
+		draft.value.entry = { kind, relativePath }
+		entryError.value = ''
+		hasSaveError.value = false
+	} catch {
+		if (isCurrentEntryPicker(game, generation, request)) {
+			entryError.value = copy.value.entryPickFailed
+		}
+	} finally {
+		if (request === pickerRequest) pickerPending.value = false
+	}
 }
 
 function onArgumentInput(index: number, event: Event): void {
@@ -495,20 +779,52 @@ function removeArgument(index: number): void {
 	hasSaveError.value = false
 }
 
+function unchangedLegacyToolConfig(value: EditorDraft): GameLaunchConfig | null {
+	const config = loadedConfig.value
+	if (
+		toolValidation.value.ok ||
+		!config ||
+		config.version !== 1 ||
+		config.mode !== 'tool' ||
+		value.mode !== 'tool' ||
+		value.toolId !== config.toolId ||
+		value.entry !== null ||
+		entryError.value
+	) {
+		return null
+	}
+
+	const sameArguments = value.extraArgs.length === config.extraArgs.length &&
+		value.extraArgs.every((argument, index) => argument.value === config.extraArgs[index])
+	const sameWorkingDirectory = config.workingDirectory.mode === 'resource'
+		? value.workingDirectoryMode === 'resource'
+		: value.workingDirectoryMode === 'custom' &&
+			value.customDirectory === config.workingDirectory.path
+	return sameArguments && sameWorkingDirectory ? config : null
+}
+
 function makeConfigInput(value: EditorDraft): unknown {
+	const legacyConfig = unchangedLegacyToolConfig(value)
+	if (legacyConfig) return legacyConfig
+
 	const workingDirectory: GameLaunchWorkingDirectory =
 		value.workingDirectoryMode === 'resource'
 			? { mode: 'resource' }
 			: { mode: 'custom', path: value.customDirectory }
 	const common = {
-		version: 1,
 		extraArgs: value.extraArgs.map((argument) => argument.value),
 		workingDirectory,
 	}
 	if (value.mode === 'tool') {
-		return { ...common, mode: 'tool', toolId: value.toolId ?? '' }
+		return {
+			...common,
+			version: 2,
+			mode: 'tool',
+			toolId: value.toolId ?? '',
+			entry: value.entry,
+		}
 	}
-	return { ...common, mode: value.mode }
+	return { ...common, version: 1, mode: value.mode }
 }
 
 const draftValidation = computed(() => (
@@ -516,10 +832,25 @@ const draftValidation = computed(() => (
 ))
 
 const draftError = computed(() => {
-	if (!draft.value || draftValidation.value?.ok) return ''
+	if (!draft.value) return ''
+	if (draft.value.mode === 'tool' && entryError.value) return entryError.value
+	if (unchangedLegacyToolConfig(draft.value)) return ''
 	if (draft.value.mode === 'tool' && !(draft.value.toolId ?? '').trim()) {
 		return copy.value.toolRequired
 	}
+	if (draft.value.mode === 'tool' && currentToolIsMissing.value) {
+		return copy.value.missingTool
+	}
+	if (draft.value.mode === 'tool' && selectedToolAdapterIsMismatched.value) {
+		return copy.value.adapterMismatch
+	}
+	if (draft.value.mode === 'tool' && draft.value.entry && !entryKindIsCompatible.value) {
+		return copy.value.entryMismatch
+	}
+	if (draft.value.mode === 'tool' && !draft.value.entry) {
+		return copy.value.entryRequired
+	}
+	if (draftValidation.value?.ok) return ''
 	if (
 		draft.value.workingDirectoryMode === 'custom' &&
 		!draft.value.customDirectory.trim()
@@ -535,6 +866,8 @@ const canSaveDraft = computed(() => (
 		props.game &&
 		props.saveConfig &&
 		!isSaving.value &&
+		!pickerPending.value &&
+		!draftError.value &&
 		draftValidation.value?.ok &&
 		draftValidation.value.value !== null,
 	)
@@ -647,8 +980,17 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 		<div v-else-if="!draft && loadedStatus === 'configured'" class="game-launch-config-editor__status">
 			<p class="game-launch-config-editor__label">{{ copy.configured }}</p>
 			<p data-state="configured" class="game-launch-config-editor__summary">{{ loadedSummary }}</p>
+			<p v-if="loadedConfig?.mode === 'tool' && selectedToolProfile" class="game-launch-config-editor__hint" data-state="saved-tool-profile">
+				{{ toolProfileLabel(selectedToolProfile) }}
+			</p>
 			<p v-if="loadedConfig?.mode === 'tool' && currentToolIsMissing" class="game-launch-config-editor__hint" data-state="missing-tool-hint">
 				{{ copy.missingTool }}
+			</p>
+			<p v-else-if="loadedConfig?.mode === 'tool' && loadedConfig.version === 1" class="game-launch-config-editor__hint" data-state="legacy-tool-entry-hint">
+				{{ copy.entryRequired }}
+			</p>
+			<p v-else-if="loadedConfig?.mode === 'tool' && loadedConfig.version === 2" class="game-launch-config-editor__hint" data-state="saved-tool-entry">
+				{{ copy.entryHeading }}: {{ loadedConfig.entry.kind }} — {{ loadedConfig.entry.relativePath }}
 			</p>
 			<div class="game-launch-config-editor__actions">
 				<button
@@ -801,7 +1143,7 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 						{{ copy.missingTool }}
 					</option>
 					<option v-for="profile in toolProfiles" :key="profile.id" :value="profile.id">
-						{{ profile.label }} ({{ toolKindLabel(profile.kind) }})
+						{{ toolProfileLabel(profile) }}
 					</option>
 				</select>
 				<span v-if="currentToolIsMissing" class="game-launch-config-editor__hint" data-state="missing-tool-hint">
@@ -812,13 +1154,60 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 				</span>
 			</label>
 
+			<section v-if="draft.mode === 'tool'" class="game-launch-config-editor__field" data-state="tool-entry-picker">
+				<div class="game-launch-config-editor__field-heading">
+					<div>
+						<h3 class="game-launch-config-editor__label">{{ copy.entryHeading }}</h3>
+						<p class="game-launch-config-editor__hint">{{ copy.entryHint }}</p>
+					</div>
+				</div>
+				<p class="game-launch-config-editor__hint" data-state="entry-preview">
+					{{ entrySummary }}
+				</p>
+				<p
+					v-if="selectedToolProfile?.kind === 'custom'"
+					class="game-launch-config-editor__hint"
+					data-state="custom-tool-unsupported"
+				>
+					{{ copy.customToolUnsupported }}
+				</p>
+				<p
+					v-else-if="selectedToolProfile && !selectedToolAdapter"
+					class="game-launch-config-editor__hint"
+					data-state="adapter-unconfigured"
+				>
+					{{ copy.adapterUnconfigured }}
+				</p>
+				<div class="game-launch-config-editor__actions">
+					<button
+						type="button"
+						class="game-launch-config-editor__secondary-button"
+						data-action="entry-directory"
+						:disabled="isSaving || pickerPending"
+						@click="pickEntry('directory')"
+					>
+						{{ pickerPending ? copy.pickerBusy : copy.entryDirectory }}
+					</button>
+					<button
+						v-if="selectedToolProfile?.kind === 'krkr'"
+						type="button"
+						class="game-launch-config-editor__secondary-button"
+						data-action="entry-xp3"
+						:disabled="isSaving || pickerPending"
+						@click="pickEntry('xp3')"
+					>
+						{{ pickerPending ? copy.pickerBusy : copy.entryXp3 }}
+					</button>
+				</div>
+			</section>
+
 			<section class="game-launch-config-editor__field" aria-labelledby="game-launch-args-label">
 				<div class="game-launch-config-editor__field-heading">
 					<div>
 						<h3 id="game-launch-args-label" class="game-launch-config-editor__label">
 							{{ copy.extraArguments }}
 						</h3>
-						<p class="game-launch-config-editor__hint">{{ copy.argumentHint }}</p>
+						<p class="game-launch-config-editor__hint">{{ draft.mode === 'tool' ? entryArgumentHint : copy.argumentHint }}</p>
 					</div>
 					<button
 						type="button"

@@ -1,7 +1,7 @@
 'use strict'
 
 // Round 23 R15: default-off, dedicated driver for the isolated R8 batch-import flow.
-// The imported R8 runner remains the sole owner of anchors, roots, launch arguments,
+// The imported R8 runner remains the sole owner of source contracts, roots, launch arguments,
 // selectors, viewport, ordered steps, sequence semantics and registered-child handles.
 
 const crypto = require('node:crypto')
@@ -37,11 +37,6 @@ const LOOPBACK_CDP_HOSTS = Object.freeze(['localhost', '127.0.0.1', '::1'])
 const FORBIDDEN_ENVIRONMENT = Object.freeze([
   'NODE_OPTIONS', 'GRM_DEV_SERVER_BIN', 'GRM_ELECTRON_BIN',
   'ELECTRON_RUN_AS_NODE', 'ELECTRON_DISABLE_GPU', 'GRM_SMOKE_TEST',
-])
-
-const APPROVED_SOURCE_PINS = Object.freeze([
-  Object.freeze({ file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs', size: 10662, sha256: '448218DE4DFA2D22BCB5D2EC0334A24399CBA6E062E29762DF7853992454D64D' }),
-  Object.freeze({ file: 'src/tests/helpers/round23-batch-import-preload-lifecycle.cjs', size: 13147, sha256: '8AD5ADF3FDFEDF9E96D21C2193F13954C016700A230A46C9B48AD478BCB87835' }),
 ])
 
 const PRIVATE_SOURCE_CONTENTS = new WeakMap()
@@ -90,6 +85,9 @@ function getRunnerApi(api = R8) {
     'cleanupBatchImportR8OwnedChild',
   ]
   for (const key of required) if (typeof api[key] !== 'function') throw new Error('R8 runner export is missing: ' + key)
+  if (!Array.isArray(api.BATCH_IMPORT_R8_SOURCE_CONTRACTS) || api.BATCH_IMPORT_R8_SOURCE_CONTRACTS.length !== 5) {
+    throw new Error('R8 runner source contract list is incomplete')
+  }
   if (!api.BATCH_IMPORT_R8_CONTROL_CONTRACT || !Array.isArray(api.BATCH_IMPORT_R8_CONTROL_CONTRACT.orderedSteps)) {
     throw new Error('R8 runner control contract is missing')
   }
@@ -121,12 +119,6 @@ function assertRegularSourceFile(filePath, expectedRoot, fsImpl = fs, platform =
   return absolutePath
 }
 
-function assertRegularPinnedFile(filePath, expectedRoot, fsImpl = fs, platform = process.platform) {
-  assertRegularSourceFile(filePath, expectedRoot, fsImpl, platform)
-  const bytes = fsImpl.readFileSync(filePath)
-  return { size: bytes.length, sha256: sha256(bytes) }
-}
-
 function validateRelativeSourcePath(relativePath) {
   if (typeof relativePath !== 'string' || !relativePath || path.isAbsolute(relativePath) ||
       relativePath.split(/[\\/]/).some((part) => !part || part === '.' || part === '..')) {
@@ -139,11 +131,13 @@ function collectOrdinarySourcePaths(runnerApi, runnerEvidence) {
   const uiFiles = runnerApi.BATCH_IMPORT_R8_UI_SOURCE_FILES
   const coordinatorFile = runnerApi.BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE
   const entryFiles = runnerApi.BATCH_IMPORT_R8_ENTRY_SOURCE_FILES
+  const contracts = runnerApi.BATCH_IMPORT_R8_SOURCE_CONTRACTS
   if (!Array.isArray(uiFiles) || typeof coordinatorFile !== 'string' || !Array.isArray(entryFiles) ||
+      !Array.isArray(contracts) || contracts.length !== 5 || contracts.some((contract) => !contract || typeof contract.file !== 'string') ||
       !runnerEvidence || typeof runnerEvidence.file !== 'string') {
     throw new Error('R15 current R8 source identity API is incomplete')
   }
-  const paths = [runnerEvidence.file, ...uiFiles, coordinatorFile, ...entryFiles]
+  const paths = [runnerEvidence.file, ...contracts.map((contract) => contract.file), ...uiFiles, coordinatorFile, ...entryFiles]
   paths.forEach(validateRelativeSourcePath)
   if (new Set(paths).size !== paths.length) throw new Error('R15 current R8 source identity list contains duplicates')
   return Object.freeze(paths.slice())
@@ -197,19 +191,8 @@ function verifySourceSnapshot(options = {}) {
     throw new Error('R15 ordinary source changed during qualification')
   }
 
-  const protectedFiles = APPROVED_SOURCE_PINS.map((pin) => {
-    const filePath = path.resolve(rootReal, pin.file)
-    const actual = assertRegularPinnedFile(filePath, rootReal, fsImpl, platform)
-    if (!Number.isSafeInteger(pin.size) || pin.size <= 0 || !/^[A-F0-9]{64}$/.test(pin.sha256) ||
-        actual.size !== pin.size || actual.sha256 !== pin.sha256) {
-      throw new Error('R15 protected source anchor mismatch: ' + pin.file)
-    }
-    return Object.freeze({ file: pin.file, size: actual.size, sha256: actual.sha256 })
-  })
-
   const contract = runnerApi.BATCH_IMPORT_R8_CONTROL_CONTRACT
   const snapshot = Object.freeze({
-    files: Object.freeze(protectedFiles),
     sourceEvidence: helper.sourceEvidence,
     runnerEvidence: helper.runner,
     contractId: contract.id,
@@ -253,12 +236,35 @@ function projectSourceEvidence(sourceSnapshot) {
       return value
     }
     const evidence = record(sourceSnapshot.sourceEvidence, 'root')
-    if (evidence.contract !== 'round23-batch-import-current-entry-source' || evidence.version !== 1) {
+    if (evidence.contract !== 'round23-batch-import-source-qualification' || evidence.version !== 2) {
       throw new Error('R15 current source evidence contract is not recognized')
     }
-    const anchors = evidence.protectedSourceAnchors
-    if (!Array.isArray(anchors) || anchors.length !== 3) {
-      throw new Error('R15 current source evidence protected anchors are incomplete')
+    const sourceContracts = evidence.protectedSourceContracts
+    const expectedSourceContracts = R8.BATCH_IMPORT_R8_SOURCE_CONTRACTS
+    if (!Array.isArray(sourceContracts) || sourceContracts.length !== 5 || !Array.isArray(expectedSourceContracts) ||
+        expectedSourceContracts.length !== 5) {
+      throw new Error('R15 current source evidence contracts are incomplete')
+    }
+    const projectedSourceContracts = sourceContracts.map((contract, index) => {
+      const item = record(contract, 'protectedSourceContracts[' + index + ']')
+      const expected = expectedSourceContracts[index]
+      if (!expected || string(item.file, 'protectedSourceContracts[' + index + '].file') !== expected.file ||
+          string(item.contractId, 'protectedSourceContracts[' + index + '].contractId') !== expected.contractId ||
+          integer(item.version, 'protectedSourceContracts[' + index + '].version') !== expected.version ||
+          !Array.isArray(item.checks) || JSON.stringify(item.checks) !== JSON.stringify(expected.checks)) {
+        throw new Error('R15 current source evidence contract is not recognized: ' + index)
+      }
+      item.checks.forEach((check, checkIndex) => string(check, 'protectedSourceContracts[' + index + '].checks[' + checkIndex + ']'))
+      return {
+        file: expected.file,
+        contractId: expected.contractId,
+        version: expected.version,
+        checks: expected.checks.slice(),
+      }
+    })
+    if (JSON.stringify(sourceContracts.map((contract) => contract.file)) !==
+        JSON.stringify(expectedSourceContracts.map((contract) => contract.file))) {
+      throw new Error('R15 current source evidence contract order is not recognized')
     }
     const navigation = record(evidence.navigation, 'navigation')
     if (!Array.isArray(navigation.branches) || navigation.branches.length !== 2) {
@@ -293,13 +299,7 @@ function projectSourceEvidence(sourceSnapshot) {
     projected.sourceEvidence = {
       contract: evidence.contract,
       version: evidence.version,
-      protectedSourceAnchors: anchors.map((anchor, index) => {
-        const item = record(anchor, 'protectedSourceAnchors[' + index + ']')
-        return {
-          file: string(item.file, 'protectedSourceAnchors[' + index + '].file'),
-          sha256: string(item.sha256, 'protectedSourceAnchors[' + index + '].sha256'),
-        }
-      }),
+      protectedSourceContracts: projectedSourceContracts,
       navigation: {
         file: string(navigation.file, 'navigation.file'),
         selector: string(navigation.selector, 'navigation.selector'),
@@ -340,6 +340,8 @@ function projectSourceEvidence(sourceSnapshot) {
         globalOpen: string(host.globalOpen, 'host.globalOpen'),
         targetSelection: string(host.targetSelection, 'host.targetSelection'),
         sharedConfirm: string(host.sharedConfirm, 'host.sharedConfirm'),
+        nameProjection: string(host.nameProjection, 'host.nameProjection'),
+        focusRefHandoff: string(host.focusRefHandoff, 'host.focusRefHandoff'),
       },
       coordinator: {
         file: string(coordinator.file, 'coordinator.file'),
@@ -394,13 +396,6 @@ function projectSourceEvidence(sourceSnapshot) {
       contractVersion: runner.contractVersion,
       markers: Array.isArray(runner.markers) ? runner.markers.slice() : [],
     }
-  }
-  if (Array.isArray(sourceSnapshot.files)) {
-    projected.files = sourceSnapshot.files.filter((file) => file && typeof file === 'object').map((file) => ({
-      file: file.file,
-      size: file.size,
-      sha256: file.sha256,
-    }))
   }
   if (typeof sourceSnapshot.contractId === 'string') projected.contractId = sourceSnapshot.contractId
   if (Number.isSafeInteger(sourceSnapshot.contractVersion)) projected.contractVersion = sourceSnapshot.contractVersion
@@ -2371,7 +2366,7 @@ if (require.main === module) {
     } else if (result.mode === 'disabled') {
       console.log('[r15-batch-import-cdp] disabled; no runtime started')
     } else if (result.mode === 'compile-only') {
-      console.log('[r15-batch-import-cdp] compile-only source anchors accepted; no runtime started')
+      console.log('[r15-batch-import-cdp] compile-only source contracts accepted; no runtime started')
     } else {
       console.log('[r15-batch-import-cdp] completed', JSON.stringify({ ok: result.ok, sessionRoot: result.sessionRoot || null, screenshotAttempts: result.screenshotAttempts || 0 }))
     }
@@ -2382,7 +2377,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  APPROVED_SOURCE_PINS,
   CDP_PORT,
   COMPILE_ONLY_FLAG,
   FAILURE_SCREENSHOT_FILE,

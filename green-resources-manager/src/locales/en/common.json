@@ -59,7 +59,7 @@
     "importing": "Importing...",
     "importComplete": "Import Complete",
     "importResult": "{succeeded} succeeded, {duplicate} duplicate, {skipped} skipped, {failed} failed",
-    "confirmImport": "Import {count} selected resources",
+    "confirmImport": "Process {count} selected candidates",
     "importingProgress": "Importing {current}/{total}...",
     "groupByFolder": "Group by Folder",
     "allFiles": "All Files",
@@ -97,7 +97,9 @@
     "labelConflict": "Conflict",
     "targetCategory": "Target Category",
     "sourceType": "Source Type",
-    "confirmIntro": "Review the details below. {count} resources will be imported on confirm.",
+    "confirmIntro": "You selected {count} candidates. Import rules will be applied without adding duplicates. The result summary will show the actual number imported.",
+    "fileType": "File",
+    "folderType": "Folder",
     "groupConfirmSummary": "Confirmed groups: {groups} group(s), {members} member(s)",
     "summaryTitle": "Import Result",
     "importFailedTitle": "Import Failed",
@@ -301,5 +303,11 @@
     "dissolveFailed": "Dissolve failed",
     "databaseBusy": "Database is busy, please try again later",
     "genericError": "Operation failed, please try again later"
+  },
+  "executableMenu": {
+    "forceStopGame": "Force quit game…",
+    "forceStopSoftware": "Force quit software…",
+    "stateChangedTitle": "Running state changed",
+    "stateChangedBody": "Reopen the menu before continuing."
   }
 }

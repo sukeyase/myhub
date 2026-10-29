@@ -3,6 +3,7 @@ import { Game } from '../configs/resources/game.ts'
 import { Software } from '../configs/resources/soft.ts'
 import {
   INVALID_GAME_LAUNCH_CONFIG,
+  type GameLaunchConfig,
 } from '../types/gameLaunchConfig.ts'
 import {
   launchExecutableHandler,
@@ -136,6 +137,19 @@ function createHydratedInvalidGame(launchConfig: unknown): Game {
   })
 }
 
+function createGameAtPath(resourcePath: string, launchConfig?: unknown): Game {
+  return Game.fromJSON({
+    id: RESOURCE_ID,
+    resourceType: 'game',
+    name: RESOURCE_NAME,
+    resourcePath,
+    ...(launchConfig === undefined ? {} : { launchConfig }),
+    playCount: INITIAL_PLAY_COUNT,
+    playTime: INITIAL_PLAY_TIME,
+    visitedSessions: [...INITIAL_VISITED_SESSIONS],
+  })
+}
+
 function serializeFixture(value: unknown): string {
   const serialized = JSON.stringify(value)
   if (serialized === undefined) {
@@ -263,6 +277,131 @@ describe('game launch handlers reject invalid hydrated launch configurations', (
 
   it('GIC-04: blocks a hydrated tool configuration without toolId in the locale handler', async () => {
     await expectInvalidConfigBlocked(INVALID_TOOL_WITHOUT_ID_CONFIG, launchWithLocaleHandler)
+  })
+
+  it('requires engine configuration for a script anchor instead of sending the script to OS spawn', async () => {
+    const harness = createLaunchHarness()
+    const game = createGameAtPath(RAW_RESOURCE_PATH.replace(/original\.exe$/, 'startup.tjs'))
+    const before = snapshotGame(game)
+    try {
+      await expect(Promise.resolve(launchExecutableHandler(game, harness.context, RESOLVED_RESOURCE_PATH.replace(/resolved\.exe$/, 'startup.tjs'))))
+        .resolves.toEqual({ ok: false, code: 'GAME_LAUNCH_CONFIGURATION_REQUIRED' })
+      expect(harness.api.launchGame).not.toHaveBeenCalled()
+      expect(harness.updateResource).not.toHaveBeenCalled()
+      expect(harness.addRunningResource).not.toHaveBeenCalled()
+      expect(harness.saveInitialPlayTime).not.toHaveBeenCalled()
+      expect(harness.closeDetail).not.toHaveBeenCalled()
+      expect(snapshotGame(game)).toEqual(before)
+
+      const directConfig: GameLaunchConfig = {
+        version: 1,
+        mode: 'direct',
+        extraArgs: [],
+        workingDirectory: { mode: 'resource' },
+      }
+      const directScriptGame = createGameAtPath(RAW_RESOURCE_PATH.replace(/original\.exe$/, 'data.xp3'), directConfig)
+      expect(await launchExecutableHandler(
+        directScriptGame,
+        harness.context,
+        RESOLVED_RESOURCE_PATH.replace(/resolved\.exe$/, 'data.xp3'),
+      )).toEqual({ ok: false, code: 'GAME_LAUNCH_CONFIGURATION_REQUIRED' })
+      expect(harness.api.launchGame).not.toHaveBeenCalled()
+    } finally {
+      harness.restore()
+    }
+  })
+
+  it('requires a V1 tool draft to receive an explicit V2 entry before calling IPC', async () => {
+    const harness = createLaunchHarness()
+    const legacyTool: GameLaunchConfig = {
+      version: 1,
+      mode: 'tool',
+      toolId: 'owned-launcher',
+      extraArgs: ['--legacy'],
+      workingDirectory: { mode: 'resource' },
+    }
+    const game = createGameAtPath(RAW_RESOURCE_PATH, legacyTool)
+    const before = snapshotGame(game)
+    try {
+      expect(await launchExecutableHandler(game, harness.context, RESOLVED_RESOURCE_PATH))
+        .toEqual({ ok: false, code: 'GAME_LAUNCH_ENTRY_REQUIRED' })
+      expect(harness.api.launchGame).not.toHaveBeenCalled()
+      expect(harness.updateResource).not.toHaveBeenCalled()
+      expect(harness.addRunningResource).not.toHaveBeenCalled()
+      expect(snapshotGame(game)).toEqual(before)
+    } finally {
+      harness.restore()
+    }
+  })
+
+  it('passes an explicit V2 engine config through the ordinary launch API before committing stats', async () => {
+    const harness = createLaunchHarness()
+    harness.api.launchGame.mockResolvedValue({
+      success: true,
+      pid: 901,
+      windowTitles: ['Owned ordinary launch window'],
+      launchKind: 'engine',
+      adapterId: 'krkrz-1.4.0r2',
+    })
+    const config: GameLaunchConfig = {
+      version: 2,
+      mode: 'tool',
+      toolId: 'owned-krkr-profile',
+      entry: { kind: 'directory', relativePath: 'project' },
+      extraArgs: ['', '中文 参数', '&&'],
+      workingDirectory: { mode: 'resource' },
+    }
+    const game = createGameAtPath(RAW_RESOURCE_PATH.replace(/original\.exe$/, 'startup.tjs'), config)
+    try {
+      await expect(Promise.resolve(launchExecutableHandler(
+        game,
+        harness.context,
+        RESOLVED_RESOURCE_PATH.replace(/resolved\.exe$/, 'startup.tjs'),
+      ))).resolves.toEqual({ ok: true, action: 'open' })
+
+      expect(harness.api.launchGame).toHaveBeenCalledWith(
+        RESOLVED_RESOURCE_PATH.replace(/resolved\.exe$/, 'startup.tjs'),
+        RESOURCE_NAME,
+        config,
+      )
+      expect(harness.api.launchGameWithLocale).not.toHaveBeenCalled()
+      expectSuccessfulLaunchEffects(harness, 901, 'Owned ordinary launch window')
+      expect(harness.toast).toHaveBeenCalledWith('success', '游戏引擎已启动', `${RESOURCE_NAME} 已交由引擎启动`)
+      expect(game.resourcePath.value).toBe(RAW_RESOURCE_PATH.replace(/original\.exe$/, 'startup.tjs'))
+      expect(game.getLaunchConfigResult()).toEqual({ ok: true, value: config })
+    } finally {
+      harness.restore()
+    }
+  })
+
+  it('keeps engine backend failures out of running and statistics state', async () => {
+    const harness = createLaunchHarness()
+    harness.api.launchGame.mockResolvedValue({ success: false, error: 'GAME_LAUNCH_ENTRY_NOT_FOUND' })
+    const config: GameLaunchConfig = {
+      version: 2,
+      mode: 'tool',
+      toolId: 'owned-krkr-profile',
+      entry: { kind: 'directory', relativePath: 'project' },
+      extraArgs: [],
+      workingDirectory: { mode: 'resource' },
+    }
+    const game = createGameAtPath(RAW_RESOURCE_PATH.replace(/original\.exe$/, 'startup.tjs'), config)
+    const before = snapshotGame(game)
+    try {
+      await expect(Promise.resolve(launchExecutableHandler(
+        game,
+        harness.context,
+        RESOLVED_RESOURCE_PATH.replace(/resolved\.exe$/, 'startup.tjs'),
+      ))).resolves.toEqual({ ok: false, code: 'GAME_LAUNCH_ENTRY_NOT_FOUND' })
+
+      expect(harness.updateResource).not.toHaveBeenCalled()
+      expect(harness.addRunningResource).not.toHaveBeenCalled()
+      expect(harness.saveInitialPlayTime).not.toHaveBeenCalled()
+      expect(harness.closeDetail).not.toHaveBeenCalled()
+      expect(snapshotGame(game)).toEqual(before)
+    } finally {
+      harness.restore()
+    }
   })
 
   it('GIC-05: keeps an unconfigured Game on the ordinary legacy launch path', async () => {

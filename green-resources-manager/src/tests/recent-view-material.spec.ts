@@ -59,11 +59,11 @@ async function render(theme: string, material: string, background: string) {
   return wrapper
 }
 
-describe('Recent real cards join the existing material and character-safe owners', () => {
+describe('Recent real cards join the existing material without material-owned sizing', () => {
   for (const theme of ['a', 'b', 'd']) {
     for (const material of ['ordinary', 'frosted']) {
       for (const background of ['theme', 'user', 'none']) {
-        it(`${theme}/${material}/${background} keeps material local and gates only the safe lane`, async () => {
+        it(`${theme}/${material}/${background} keeps material local and leaves grid sizing unchanged`, async () => {
           const w = await render(theme, material, background)
           const card = w.get('.resource-card').element
           const cover = w.get('.resource-thumbnail').element
@@ -87,7 +87,7 @@ describe('Recent real cards join the existing material and character-safe owners
             expect(matches(cover, 'background').map(match => match.value)).toEqual(['var(--bg-secondary)'])
           }
           const lane = matches(grid, 'max-inline-size')
-          expect(lane.map(match => match.value)).toEqual(frosted && background === 'theme' ? ['max(420px, 100% - 220px)'] : [])
+          expect(lane).toEqual([])
           expect(matches(grid, 'backdrop-filter')).toEqual([])
           expect(matches(w.get('.recent-content').element, 'backdrop-filter')).toEqual([])
           expect(matches(w.get('.resource-info').element, 'backdrop-filter')).toEqual([])
@@ -127,11 +127,10 @@ describe('Recent real cards join the existing material and character-safe owners
     expect(columns(375, 240, 24)).toBe(1)
   })
 
-  it('shares rather than duplicates the Home safe-lane formula and leaves real images untouched', () => {
-    const laneRules: Rule[] = []
-    global.walkRules(rule => { if (rule.selector.includes('.recent-view .resources-grid') && rule.nodes.some(n => n.type === 'decl' && n.prop === 'max-inline-size')) laneRules.push(rule) })
-    expect(laneRules).toHaveLength(1)
-    expect(laneRules[0].selector).toContain('.home-content > :is(.home-gallery, .grm-desktop-home-recent-section)')
+  it('leaves Recent grid sizing with its component and leaves real images untouched', () => {
+    const materialSizingRules: Rule[] = []
+    global.walkRules(rule => { if (rule.selector.includes('.recent-view .resources-grid') && rule.nodes.some(n => n.type === 'decl' && n.prop === 'max-inline-size')) materialSizingRules.push(rule) })
+    expect(materialSizingRules).toEqual([])
     const paintedImageRules: Rule[] = []
     global.walkRules(rule => { if (rule.selector.includes('.recent-view') && /\bimg\b/.test(rule.selector)) paintedImageRules.push(rule) })
     expect(paintedImageRules).toEqual([])

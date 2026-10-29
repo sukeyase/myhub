@@ -190,26 +190,26 @@
                 :resource-library-presentation="true"
                 @toggle="(fid: string) => handleFolderRecToggle(fid)"
                 @folder-contextmenu="resourceLibraryActions.onFolderCardContextMenu"
-                @resource-click="resourceLibraryActions.onResourceAction"
+                @resource-click="handleFolderTreeResourceAction"
               >
                 <template #resource-card="{ resource }">
                   <MediaCard
-                    :item="resource"
-                    :type="(resourceType || 'game').toLowerCase()"
+                    :item="getFolderTreeResourceInstance(resource) || resource"
+                    :type="getFolderTreeMediaCardType(resource)"
                     :scale="scale"
                     :is-electron-environment="isElectronEnvironment"
                     :is-multi-select-mode="isMultiSelectMode"
-                    :file-exists="getFileExists(resource)"
-                    :is-running="isResourceRunning(resource)"
-                    :is-selected="isItemSelected(resource)"
-                    :is-detail-selected="showDetailDialog && selectedItem === resource"
+                    :file-exists="getFileExists(getFolderTreeResourceInstance(resource) || resource)"
+                    :is-running="isResourceRunning(getFolderTreeResourceInstance(resource) || resource)"
+                    :is-selected="isItemSelected(getFolderTreeResourceInstance(resource) || resource)"
+                    :is-detail-selected="showDetailDialog && selectedItem === (getFolderTreeResourceInstance(resource) || resource)"
                     :tags-clickable="true"
                     :resource-library-presentation="true"
-                    :resource-library-meta="getResourceLibraryCardMeta(resource)"
-                    @click="() => showDetail(resource)"
-                    @contextmenu="resourceLibraryActions.onResourceContextMenu($event, resource)"
+                    :resource-library-meta="getFolderTreeResourceMeta(resource)"
+                    @click="handleFolderTreeResourceClick(resource)"
+                    @contextmenu="handleFolderTreeResourceContextMenu($event, resource)"
                     @action="resourceLibraryActions.onResourceAction"
-                    @toggle-select="() => toggleSelectItem(resource)"
+                    @toggle-select="toggleFolderTreeResourceSelection(resource)"
                     @tag-click="handleTagClick"
                     :resource-library-summary-only="true"
                   />
@@ -244,7 +244,7 @@
       </template>
 
       <!-- 资源详情优先，其次为当前展开文件夹推荐，最后保留诚实空态。 -->
-      <template #right>
+      <template #right="{ closePanel }">
         <!-- 保持单一右栏面板与关闭入口；上下文状态由 GRV 的真实组/详情/文件夹状态推导。 -->
         <ResourceContextPanel
           v-if="rightContextOwner !== null"
@@ -259,7 +259,7 @@
               :aria-label="$t('common.close')"
               :title="$t('common.close')"
               data-testid="grv-right-close"
-              @click="onRightPanelToggle(false)"
+              @click="closePanel"
             >
               <AppIcon name="close" decorative size="18" />
             </button>
@@ -385,7 +385,7 @@
     <ResourcesEditDialog
       :visible="showEditDialog"
       mode="edit"
-      :resource-class="ResourceClass"
+      :resource-class="menuEditResourceClass || ResourceClass"
       :resource-data="editForm"
       :is-electron-environment="isElectronEnvironment"
       :available-tags="allTags"
@@ -416,11 +416,22 @@
     <Teleport to="body">
     <!-- 小说阅读器（用于 Novel 资源类型） -->
     <div v-if="showNovelReader && currentReadingNovel" class="novel-reader-overlay" @click="closeNovelReader">
-      <div class="novel-reader-content" @click.stop>
+      <div
+        ref="novelReaderDialog"
+        class="novel-reader-content"
+        :class="{ 'novel-reader-content--text': isTextNovelReader }"
+        :role="isTextNovelReader ? 'dialog' : undefined"
+        :aria-modal="isTextNovelReader ? 'true' : undefined"
+        :aria-labelledby="isTextNovelReader ? novelReaderTitleId : undefined"
+        :aria-describedby="isTextNovelReader && readerCloseError ? novelReaderCloseErrorId : undefined"
+        :tabindex="isTextNovelReader ? -1 : undefined"
+        @keydown.capture="handleTextReaderEscape"
+        @click.stop
+      >
         <div class="reader-header">
           <div class="reader-title">
-            <h3>{{ getNovelName(currentReadingNovel) }}</h3>
-            <p class="reader-author">{{ getNovelAuthor(currentReadingNovel) }}</p>
+            <h3 :id="isTextNovelReader ? novelReaderTitleId : undefined" :title="isTextNovelReader ? getNovelName(currentReadingNovel) : undefined">{{ getNovelName(currentReadingNovel) }}</h3>
+            <p v-if="!isTextNovelReader || getNovelAuthor(currentReadingNovel)" class="reader-author">{{ getNovelAuthor(currentReadingNovel) }}</p>
           </div>
           <div class="reader-controls">
             <button class="btn-close-reader" @click="closeNovelReader" title="关闭阅读器" aria-label="关闭阅读器">
@@ -428,20 +439,26 @@
             </button>
           </div>
         </div>
-        <div class="reader-content" ref="readerContent">
+        <p v-if="isTextNovelReader && readerCloseError" :id="novelReaderCloseErrorId" class="reader-close-error" role="alert" aria-live="assertive">
+          {{ readerCloseError }}
+        </p>
+        <div class="reader-content" :class="{ 'reader-content--text': isTextNovelReader }" ref="readerContent">
           <!-- PDF 文件使用 PDF 阅读器 -->
           <PdfReader
             v-if="getNovelFileType(currentReadingNovel) === 'pdf'"
-            :file-path="getNovelFilePath(currentReadingNovel)"
+            :key="novelReaderSession?.key"
+            :file-path="novelReaderResolvedPath || getNovelFilePath(currentReadingNovel)"
             :initial-page="getNovelCurrentPage(currentReadingNovel) || 1"
-            @page-changed="handlePdfPageChanged"
+            @page-changed="novelReaderSession?.onPdfPageChanged"
           />
           <!-- 文本格式（统一扩展名契约 TEXT_READER_EXTENSIONS）使用新版分块阅读器 -->
           <TextReader
             ref="textReaderRef"
+            :key="novelReaderSession?.key"
             v-else-if="getNovelFileType(currentReadingNovel) === 'text' && novelReaderResourceRef"
             :resource-ref="novelReaderResourceRef"
             :title="getNovelName(currentReadingNovel)"
+            :show-title="false"
             @close="closeNovelReader"
           />
         </div>
@@ -739,6 +756,8 @@ import EbookReader from './epub-reader-v2/EbookReader.vue'
 import ContentView from './epub-reader-v2/ContentView.vue'
 import PathUpdateDialog from './PathUpdateDialog.vue'
 import { useBatchImportCoordinator } from '../composables/useBatchImportCoordinator'
+import { normalizePathForComparison } from '../services/BatchImportService'
+import { activateFocusTrap, isolateBackground } from '../utils/modalFocus'
 import BatchAddTagDialog from './BatchAddTagDialog.vue'
 import BatchDeleteTagDialog from './BatchDeleteTagDialog.vue'
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog.vue'
@@ -774,7 +793,7 @@ import { Audio } from '@resources/audio.ts'
 import { AudioFolder } from '@resources/audioFolder.ts'
 import { Other } from '@resources/other.ts'
 import { pageConfigLoader, type PageConfig } from '../configs/pages/PageConfigLoader.ts'
-import { executeActionHandler, getActionHandler, type ActionHandlerContext, type ActionExecutionResult } from '../utils/ResourceActionHandlers'
+import { executeActionHandler, getActionHandler, type ActionHandlerContext, type ActionExecutionResult, type NovelReaderKind, type NovelReaderProgressPatch } from '../utils/ResourceActionHandlers'
 import { reportResourceActionForAcceptance } from '../utils/resourceActionAcceptanceObservation'
 import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
 import { classifyNovelFile } from '../constants/novelExtensions'
@@ -783,7 +802,7 @@ import { recordActivityFromParts } from '../services/ResourceActivityService'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
 // Phase 12: 统一收藏切换入口 + 广播订阅 + 深链消费
 import { toggleFavorite as toggleFavoriteService, onFavoriteChanged } from '../services/favoriteService'
-import { canonicalTypeOf } from '../utils/favoriteStatus'
+import { canonicalTypeOf, isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
 import { inspectResourceReferenceQuery, removeReferenceFields } from '../utils/resourceRouteReference'
 import type { WorkspaceTabStateSnapshot } from '../types/workspace-tab'
 import { normalizeResourceType, getResourceReferenceFromItem } from '../utils/resourceReference'
@@ -848,8 +867,11 @@ import MediaGroupDetailPanel from './MediaGroupDetailPanel.vue'
 import { useMediaGroups, type MediaGroupWriteExitOwner } from '../composables/useMediaGroups'
 import type { MediaGroupData } from '../types/MediaGroup'
 import { normalizeMediaResourceIdentity, resolveMediaPageId, getCompatibleRolesForAddMember, getCompatibleRoles, canOwnManualMediaGroup } from '../utils/mediaResourceIdentity'
+import { createResourceClassByTypeMap, mediaCardTypeForResource, resolveChildInstances } from '../utils/resourceTypeRegistry'
 
 type TextReaderExitOwner = Pick<UseTextReading, 'prepareExit' | 'abortExit' | 'commitExit'>
+type TextReaderModalOwner = TextReaderExitOwner & { handleLocalEscape?: () => boolean }
+let nextNovelReaderDialogId = 0
 
 // 刮削数据专有字段，不写入主存档
 const SCRAPER_ONLY_KEYS = ['resourceFileName', 'resourceFolderName']
@@ -871,6 +893,64 @@ const RESOURCE_TYPE_TO_SCRAPER_TABLE: Record<string, string> = {
 
 // 资源类型到资源类的映射（使用共享生产配置，包含完整 ResourceClassDescriptor）
 const resourceClassMap = PRODUCTION_RESOURCE_CLASS_MAP as Record<string, { resourceClass: any; resourceTypeValue: string }>
+
+type RegisteredResourceDescriptor = {
+  readonly pageType: string
+  readonly resourceClass: any
+  readonly resourceTypeValue: string
+  readonly canonicalType: string
+}
+
+function registeredResourceDescriptor(rawResource: unknown): RegisteredResourceDescriptor | null {
+  if (rawResource === null || typeof rawResource !== 'object') return null
+  const raw = rawResource as Record<string, any>
+  const rawType = BaseResources.extractPrimitiveValue(raw.resourceType?.value ?? raw.resourceType)
+  if (typeof rawType !== 'string') return null
+  const canonicalType = normalizeMediaResourceIdentity(rawType)
+  if (!canonicalType) return null
+
+  for (const [pageType, descriptor] of Object.entries(resourceClassMap)) {
+    if (normalizeMediaResourceIdentity(descriptor.resourceTypeValue) !== canonicalType) continue
+    return {
+      pageType,
+      resourceClass: descriptor.resourceClass,
+      resourceTypeValue: descriptor.resourceTypeValue,
+      canonicalType,
+    }
+  }
+  return null
+}
+
+function registeredResourceInstanceDescriptor(resource: unknown): RegisteredResourceDescriptor | null {
+  if (!(resource instanceof BaseResources)) return null
+  const descriptor = registeredResourceDescriptor(resource)
+  return descriptor && resource instanceof descriptor.resourceClass ? descriptor : null
+}
+
+function scraperTableForResource(resource: unknown): string | null {
+  const descriptor = registeredResourceInstanceDescriptor(resource)
+  if (!descriptor) return null
+  const match = Object.entries(resourceClassMap).find(([pageType, candidate]) =>
+    candidate.resourceClass === descriptor.resourceClass &&
+    normalizeMediaResourceIdentity(candidate.resourceTypeValue) === descriptor.canonicalType &&
+    RESOURCE_TYPE_TO_SCRAPER_TABLE[pageType],
+  )
+  return match ? RESOURCE_TYPE_TO_SCRAPER_TABLE[match[0]] : null
+}
+
+function cloneResourceContextMenuItems(items: readonly any[]): any[] {
+  return items.map((item) => ({
+    ...item,
+    ...(Array.isArray(item?.children) ? { children: cloneResourceContextMenuItems(item.children) } : {}),
+  }))
+}
+
+/** Vue may expose the same instance through its cached proxy or raw object. */
+function sameResourceObjectReference(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  return left !== null && typeof left === 'object' && right !== null && typeof right === 'object' &&
+    toRaw(left) === toRaw(right)
+}
 
 export default defineComponent({
   name: 'GenericResourceView',
@@ -1234,25 +1314,53 @@ export default defineComponent({
 
     const showGroupContextMenu = ref(false)
     const groupContextMenuPos = ref({ x: 0, y: 0 })
+    type GroupPlayCapture = {
+      readonly group: MediaGroupData
+      readonly groupId: string
+      readonly pageId: string
+      readonly version: number
+      readonly hasMain: boolean
+      readonly mainResourceId: string | null
+      readonly mainResourceType: string | null
+    }
+    const groupContextMenuTarget = ref<GroupPlayCapture | null>(null)
+    let groupPlayGeneration = 0
+
+    const captureGroupPlay = (group: MediaGroupData | null | undefined): GroupPlayCapture | null => {
+      if (!group) return null
+      const main = group.members.find(member => member.role === 'main')
+      return {
+        group,
+        groupId: String(group.id ?? '').trim(),
+        pageId: String(group.pageId ?? '').trim(),
+        version: group.version,
+        hasMain: group.hasMain,
+        mainResourceId: main ? String(main.resourceId ?? '').trim() : null,
+        mainResourceType: main ? String(main.resourceType ?? '') : null,
+      }
+    }
 
     function handleGroupContextMenu(event: MouseEvent, group: MediaGroupData) {
       event.preventDefault()
       selectedGroup.value = group
+      groupContextMenuTarget.value = captureGroupPlay(group)
       groupContextMenuPos.value = { x: event.clientX, y: event.clientY }
       showGroupContextMenu.value = true
     }
 
     function handleGroupContextAction(action: string) {
+      const menuGroup = groupContextMenuTarget.value
+      const currentGroup = selectedGroup.value
       showGroupContextMenu.value = false
-      if (!selectedGroup.value) return
+      if (!currentGroup && !(action === 'play' && menuGroup)) return
       switch (action) {
-        case 'openDetail': openGroupDetail(selectedGroup.value, true); break
+        case 'openDetail': if (currentGroup) openGroupDetail(currentGroup, true); break
         case 'addMember': handleGroupAddMember(); break
         case 'changeMain': handleGroupChangeMain(); break
         case 'merge': handleGroupMerge(); break
         case 'split': handleGroupSplit(); break
         case 'dissolve': handleGroupDissolve(); break
-        case 'play': handleGroupPlay(); break
+        case 'play': void handleGroupPlayCapture(menuGroup ?? captureGroupPlay(currentGroup)); break
       }
     }
 
@@ -1346,6 +1454,8 @@ export default defineComponent({
     const pendingFolderContext = ref<{ folderId: string; folderTags: string[]; syncTags: boolean } | null>(null)
     // Phase 15: nested folder tree
     const folderTree = useFolderTree()
+    const folderTreeResourceClassByType = createResourceClassByTypeMap()
+    const folderTreeResourceInstances = new WeakMap<object, BaseResources>()
     const showDeleteConfirm = ref(false)
     const deletingFolder = ref<any>(null)
     const deletePreview = ref<any>(null)
@@ -1377,21 +1487,7 @@ export default defineComponent({
 
     // Phase 11: helper to resolve resource class for mixed child types
     function getResourceClassForItem(raw: any): any {
-      const rt = (raw.resourceType || '').toString().toLowerCase()
-      const map: Record<string, any> = {
-        'game': Game, 'games': Game,
-        'software': Software, 'soft': Software,
-        'manga': Manga, 'image': Manga, 'images': Manga,
-        'single-image': SingleImage, 'singleimage': SingleImage,
-        'video': Video, 'movie': Video,
-        'videofolder': VideoFolder, 'animation': VideoFolder,
-        'novel': Novel,
-        'website': Website,
-        'audio': Audio,
-        'audiofolder': AudioFolder, // Phase 17 修复：audioFolder 行必须水合成 AudioFolder 实例（此前误映射 Audio 导致分派到 playAudio）
-        'other': Other,
-      }
-      return map[rt] || null
+      return registeredResourceDescriptor(raw)?.resourceClass ?? null
     }
 
     function handleFolderClick(folder: any) {
@@ -1880,6 +1976,94 @@ export default defineComponent({
     })
     const isLoadingData = collection.isLoadingData
     const hasLoadedData = collection.hasLoadedData
+
+    /**
+     * Folder-tree IPC rows are plain JSON objects. Keep a stable, component-local
+     * BaseResources instance for each exact row reference so every displayed and
+     * actionable child card shares the normal resource owner without rewriting the
+     * tree's plain display cache.
+     */
+    function getFolderTreeResourceInstance(rawResource: unknown): BaseResources | null {
+      if (rawResource instanceof BaseResources) return rawResource
+      if (rawResource === null || typeof rawResource !== 'object') return null
+      const raw = rawResource as Record<string, any>
+      const existingInstance = folderTreeResourceInstances.get(raw)
+      if (existingInstance) return existingInstance
+
+      const descriptor = registeredResourceDescriptor(raw)
+      const rawId = BaseResources.extractPrimitiveValue(raw.id)
+      if (!descriptor || (typeof rawId !== 'string' && typeof rawId !== 'number')) return null
+      const resourceId = String(rawId).trim()
+      if (!resourceId) return null
+
+      const rootInstance = items.value.find((candidate) => {
+        if (!(candidate instanceof BaseResources)) return false
+        const candidateId = BaseResources.extractPrimitiveValue(candidate.id)
+        const candidateType = BaseResources.extractPrimitiveValue(candidate.resourceType)
+        return String(candidateId ?? '') === resourceId &&
+          normalizeMediaResourceIdentity(typeof candidateType === 'string' ? candidateType : null) === descriptor.canonicalType &&
+          candidate instanceof descriptor.resourceClass
+      })
+      if (rootInstance) {
+        folderTreeResourceInstances.set(raw, rootInstance)
+        return rootInstance
+      }
+
+      const rawType = BaseResources.extractPrimitiveValue(raw.resourceType?.value ?? raw.resourceType)
+      const rowForRegistry = rawType === descriptor.resourceTypeValue
+        ? raw
+        : { ...raw, resourceType: descriptor.resourceTypeValue }
+      const resolved = resolveChildInstances([rowForRegistry], new Map(), folderTreeResourceClassByType)
+      const childInstance = resolved.instances[0]
+      if (!(childInstance instanceof BaseResources) ||
+          !(childInstance instanceof descriptor.resourceClass) ||
+          registeredResourceInstanceDescriptor(childInstance)?.canonicalType !== descriptor.canonicalType) {
+        return null
+      }
+      if (typeof rawType === 'string' && rawType !== descriptor.resourceTypeValue) {
+        const resourceTypeField = childInstance.resourceType
+        if (resourceTypeField !== null && typeof resourceTypeField === 'object' && 'value' in resourceTypeField) {
+          resourceTypeField.value = rawType
+        } else {
+          ;(childInstance as any).resourceType = rawType
+        }
+      }
+      folderTreeResourceInstances.set(raw, childInstance)
+      return childInstance
+    }
+
+    function getFolderTreeMediaCardType(rawResource: unknown): string {
+      const instance = getFolderTreeResourceInstance(rawResource)
+      const rawType = instance
+        ? BaseResources.extractPrimitiveValue(instance.resourceType)
+        : BaseResources.extractPrimitiveValue((rawResource as any)?.resourceType?.value ?? (rawResource as any)?.resourceType)
+      return typeof rawType === 'string' ? mediaCardTypeForResource(rawType) : (resourceType.value || 'Game').toLowerCase()
+    }
+
+    function getFolderTreeResourceMeta(rawResource: unknown): string | null {
+      const instance = getFolderTreeResourceInstance(rawResource)
+      return instance ? getResourceLibraryCardMeta(instance) : null
+    }
+
+    function handleFolderTreeResourceAction(rawResource: unknown, options?: { handlerName?: string }) {
+      const instance = getFolderTreeResourceInstance(rawResource)
+      return instance ? resourceLibraryActions.onResourceAction(instance, options) : undefined
+    }
+
+    function handleFolderTreeResourceClick(rawResource: unknown): void {
+      const instance = getFolderTreeResourceInstance(rawResource)
+      if (instance) showDetailAndRecordActivity(instance)
+    }
+
+    function handleFolderTreeResourceContextMenu(event: MouseEvent, rawResource: unknown): void {
+      const instance = getFolderTreeResourceInstance(rawResource)
+      if (instance) resourceLibraryActions.onResourceContextMenu(event, instance)
+    }
+
+    function toggleFolderTreeResourceSelection(rawResource: unknown): void {
+      const instance = getFolderTreeResourceInstance(rawResource)
+      if (instance) toggleSelectItem(instance)
+    }
     
     // 第21阶段 Round 3：批量导入由 App.vue 的 coordinator 统一管理
     const batchImportCoordinator = useBatchImportCoordinator()
@@ -1945,6 +2129,229 @@ export default defineComponent({
       && scope.key === batchSaveScopeKey.value
       && scope.items === items.value
 
+    type ResourceMenuMutationTarget = {
+      readonly resource: BaseResources
+      readonly id: string
+      readonly rawType: string
+      readonly canonicalType: string
+      readonly resourceClass: any
+      readonly scope: ReturnType<typeof captureBatchSaveScope>
+      readonly cacheOnly: boolean
+      readonly cacheFolderId: string | null
+      readonly cacheSource: object | null
+      readonly parentFolderId: string | null
+    }
+
+    type ExecutableMenuActionKey = 'launch' | 'launchWithLocale' | 'terminate'
+    type ExecutableMenuActionSnapshot = {
+      readonly target: ResourceMenuMutationTarget | null
+      readonly actionKey: ExecutableMenuActionKey
+      readonly wasRunning: boolean
+      readonly runtime: { readonly pid: number; readonly startTime: number } | null
+      stateChangeNotified: boolean
+    }
+
+    const menuEditTarget = ref<ResourceMenuMutationTarget | null>(null)
+    const menuEditResourceClass = ref<any>(ResourceClass)
+    const menuRemoveTargets = new Map<string, ResourceMenuMutationTarget>()
+    const cacheOnlyResourceSavers = new Map<string, {
+      resource: BaseResources
+      folderId: string
+      saver: ReturnType<typeof createScopedResourceSaver>
+    }>()
+    onBeforeUnmount(() => cacheOnlyResourceSavers.clear())
+
+    const contextMenuCacheSaverKey = (target: ResourceMenuMutationTarget): string =>
+      `${target.canonicalType}::${target.id}`
+
+    const getCacheOnlyResourceSaver = (target: ResourceMenuMutationTarget) => {
+      if (!target.cacheOnly || !target.cacheFolderId) throw new Error('CACHE_RESOURCE_SCOPE_REQUIRED')
+      const key = contextMenuCacheSaverKey(target)
+      const existing = cacheOnlyResourceSavers.get(key)
+      if (existing && sameResourceObjectReference(existing.resource, target.resource) && existing.folderId === target.cacheFolderId) {
+        return existing.saver
+      }
+      const saver = createScopedResourceSaver({
+        getSaveData: (item: BaseResources) => item.getSaveData(),
+        saveResource: async (resourceType: string, data: unknown) => {
+          const api = window.electronAPI
+          if (!api || typeof api.sqliteSaveResource !== 'function') {
+            return { ok: false, message: '资源保存服务不可用' }
+          }
+          return api.sqliteSaveResource(resourceType, data)
+        },
+        deleteResource: async (resourceType: string, resourceId: string) => {
+          const api = window.electronAPI
+          if (!api || typeof api.sqliteDeleteResource !== 'function') {
+            return { ok: false, message: '资源记录删除服务不可用' }
+          }
+          return api.sqliteDeleteResource(resourceType, resourceId)
+        },
+        extractId: (item: BaseResources) => {
+          const rawId = BaseResources.extractPrimitiveValue(item.id)
+          return typeof rawId === 'string' && rawId.trim() ? rawId : null
+        },
+        extractResourceType: (item: BaseResources) => {
+          const rawType = BaseResources.extractPrimitiveValue(item.resourceType)
+          return typeof rawType === 'string' ? rawType : ''
+        },
+      })
+      saver.initSnapshots([target.resource])
+      cacheOnlyResourceSavers.set(key, { resource: target.resource, folderId: target.cacheFolderId, saver })
+      return saver
+    }
+
+    const buildResourceMenuEditCandidate = (
+      target: ResourceMenuMutationTarget,
+      updates: Record<string, unknown>,
+    ): BaseResources => {
+      const currentData = target.resource.getSaveData()
+      const candidateData = { ...currentData }
+      for (const [key, value] of Object.entries(updates)) {
+        candidateData[key] = BaseResources.extractPrimitiveValue(value)
+      }
+      const candidateId = BaseResources.extractPrimitiveValue(candidateData.id)
+      const candidateType = BaseResources.extractPrimitiveValue(candidateData.resourceType)
+      if (String(candidateId ?? '') !== target.id ||
+          typeof candidateType !== 'string' || candidateType !== target.rawType ||
+          normalizeMediaResourceIdentity(candidateType) !== target.canonicalType) {
+        throw new Error('RESOURCE_IDENTITY_CHANGE_NOT_ALLOWED')
+      }
+      const resolved = resolveChildInstances([candidateData], new Map(), folderTreeResourceClassByType)
+      const candidate = resolved.instances[0]
+      if (!(candidate instanceof BaseResources) || !(candidate instanceof target.resourceClass)) {
+        throw new Error('RESOURCE_CANDIDATE_CLASS_MISMATCH')
+      }
+      return candidate
+    }
+
+    const projectSavedCandidateToCache = (
+      target: ResourceMenuMutationTarget,
+      before: Record<string, unknown>,
+      after: Record<string, unknown>,
+    ): void => {
+      for (const [key, value] of Object.entries(after)) {
+        if (key === 'id' || key === 'resourceType' || JSON.stringify(before[key]) === JSON.stringify(value)) continue
+        const field = Reflect.get(target.resource, key)
+        if (field !== null && typeof field === 'object' && 'value' in field) {
+          field.value = value
+        } else if (key in target.resource) {
+          Reflect.set(target.resource, key, value)
+        }
+        if (target.cacheSource) {
+          const sourceField = Reflect.get(target.cacheSource, key)
+          if (sourceField !== null && typeof sourceField === 'object' && 'value' in sourceField) {
+            sourceField.value = value
+          } else {
+            Reflect.set(target.cacheSource, key, value)
+          }
+        }
+      }
+    }
+
+    const removeCachedResourceReference = (target: ResourceMenuMutationTarget): void => {
+      if (!target.cacheFolderId || !target.cacheSource) return
+      const current = folderTree.childrenCache.value
+      const cached = current.get(target.cacheFolderId)
+      if (!cached || !cached.resources.some((candidate: unknown) => sameResourceObjectReference(candidate, target.cacheSource))) return
+      const next = new Map(current)
+      next.set(target.cacheFolderId, {
+        ...cached,
+        resources: cached.resources.filter((candidate: unknown) => !sameResourceObjectReference(candidate, target.cacheSource)),
+      })
+      folderTree.childrenCache.value = next
+      folderTreeResourceInstances.delete(target.cacheSource)
+      cacheOnlyResourceSavers.delete(contextMenuCacheSaverKey(target))
+    }
+
+    function folderTreeResourceSources(resource: BaseResources): Array<{ folderId: string; source: object }> {
+      const matches: Array<{ folderId: string; source: object }> = []
+      const descriptor = registeredResourceInstanceDescriptor(resource)
+      const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
+      if (!descriptor || resourceId === null || resourceId === undefined) return matches
+      for (const [folderId, cache] of folderTree.childrenCache.value.entries()) {
+        for (const candidate of cache.resources) {
+          if (candidate === null || typeof candidate !== 'object') continue
+          const sourceId = BaseResources.extractPrimitiveValue((candidate as any).id?.value ?? (candidate as any).id)
+          const sourceType = BaseResources.extractPrimitiveValue((candidate as any).resourceType?.value ?? (candidate as any).resourceType)
+          if (String(sourceId ?? '').trim() !== String(resourceId).trim() ||
+              typeof sourceType !== 'string' ||
+              normalizeMediaResourceIdentity(sourceType) !== descriptor.canonicalType) continue
+          const sameSource = sameResourceObjectReference(candidate, resource) ||
+            sameResourceObjectReference(folderTreeResourceInstances.get(candidate as object), resource)
+          if (sameSource) matches.push({ folderId, source: candidate as object })
+        }
+      }
+      return matches
+    }
+
+    const captureResourceMenuMutationTarget = (resource: unknown): ResourceMenuMutationTarget | null => {
+      const descriptor = registeredResourceInstanceDescriptor(resource)
+      if (!descriptor) return null
+      const item = resource as BaseResources
+      const rawId = BaseResources.extractPrimitiveValue(item.id)
+      const rawType = BaseResources.extractPrimitiveValue(item.resourceType)
+      if ((typeof rawId !== 'string' && typeof rawId !== 'number') || typeof rawType !== 'string') return null
+      const id = String(rawId).trim()
+      if (!id || normalizeMediaResourceIdentity(rawType) !== descriptor.canonicalType) return null
+      const scope = captureBatchSaveScope()
+      if (!isBatchSaveScopeCurrent(scope) || !isResourceLibraryPayloadCurrent(item)) return null
+      const inRootItems = scope.items.some((candidate) => sameResourceObjectReference(candidate, item))
+      const cacheSources = folderTreeResourceSources(item)
+      if (!inRootItems && cacheSources.length !== 1) return null
+      const cacheOwner = cacheSources.length === 1 ? cacheSources[0] : null
+      const parentValue = BaseResources.extractPrimitiveValue((item as any).parentFolderId)
+      return {
+        resource: item,
+        id,
+        rawType,
+        canonicalType: descriptor.canonicalType,
+        resourceClass: descriptor.resourceClass,
+        scope,
+        cacheOnly: !inRootItems,
+        cacheFolderId: cacheOwner?.folderId ?? null,
+        cacheSource: cacheOwner?.source ?? null,
+        parentFolderId: typeof parentValue === 'string' && parentValue.trim() ? parentValue : null,
+      }
+    }
+
+    const isResourceMenuMutationTargetCurrent = (target: ResourceMenuMutationTarget): boolean => {
+      if (!isBatchSaveScopeCurrent(target.scope) || !isResourceLibraryPayloadCurrent(target.resource)) return false
+      const descriptor = registeredResourceInstanceDescriptor(target.resource)
+      const rawId = BaseResources.extractPrimitiveValue(target.resource.id)
+      const rawType = BaseResources.extractPrimitiveValue(target.resource.resourceType)
+      const parentValue = BaseResources.extractPrimitiveValue((target.resource as any).parentFolderId)
+      const parentFolderId = typeof parentValue === 'string' && parentValue.trim() ? parentValue : null
+      if (!descriptor || descriptor.resourceClass !== target.resourceClass ||
+          descriptor.canonicalType !== target.canonicalType ||
+          String(rawId ?? '').trim() !== target.id ||
+          typeof rawType !== 'string' || rawType !== target.rawType ||
+          normalizeMediaResourceIdentity(rawType) !== target.canonicalType ||
+          parentFolderId !== target.parentFolderId) return false
+
+      const inRootItems = target.scope.items.some((candidate) => sameResourceObjectReference(candidate, target.resource))
+      if (!target.cacheOnly) return inRootItems
+      if (inRootItems || !target.cacheSource || !target.cacheFolderId) return false
+      return folderTreeResourceSources(target.resource).some(({ folderId, source }) => {
+        const sourceParentValue = BaseResources.extractPrimitiveValue(
+          (source as any).parentFolderId?.value ?? (source as any).parentFolderId,
+        )
+        const sourceParentFolderId = typeof sourceParentValue === 'string' && sourceParentValue.trim()
+          ? sourceParentValue
+          : null
+        return folderId === target.cacheFolderId &&
+          sameResourceObjectReference(source, target.cacheSource) &&
+          sourceParentFolderId === target.parentFolderId &&
+          registeredResourceDescriptor(source)?.canonicalType === target.canonicalType
+      })
+    }
+
+    const cacheOnlyPageIdForTarget = (target: ResourceMenuMutationTarget): string => {
+      const pageId = currentPageId.value
+      if (!pageId || !target.cacheOnly) throw new Error('CACHE_RESOURCE_SCOPE_REQUIRED')
+      return pageId
+    }
+
     const { getVideoDuration } = useVideoDuration()
     const { getAudioDuration } = useAudioDuration()
     // 音频时长 single-flight（第22阶段）：probeKey → in-flight Promise。
@@ -1987,6 +2394,28 @@ export default defineComponent({
       
       return cleanName.charAt(0).toUpperCase() + cleanName.slice(1)
     }
+
+    const isWindowsAbsoluteFilePath = (filePath: string): boolean =>
+      /^[a-z]:[\\/]/i.test(filePath) ||
+      /^(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/.test(filePath)
+
+    const isValidLocalFilePath = (filePath: unknown): filePath is string => {
+      if (typeof filePath !== 'string' || filePath.trim() === '' || filePath.includes('\0')) {
+        return false
+      }
+      if (/^(?:https?|data|file):/i.test(filePath)) return false
+      return isWindowsAbsoluteFilePath(filePath) || filePath.startsWith('/')
+    }
+
+    const areSameLocalFilePaths = (leftPath: string, rightPath: string): boolean => {
+      const leftIsWindows = isWindowsAbsoluteFilePath(leftPath)
+      const rightIsWindows = isWindowsAbsoluteFilePath(rightPath)
+      if (leftIsWindows !== rightIsWindows) return false
+      if (leftIsWindows) {
+        return normalizePathForComparison(leftPath) === normalizePathForComparison(rightPath)
+      }
+      return leftPath === rightPath
+    }
     
     /**
      * 处理拖拽文件
@@ -2004,7 +2433,12 @@ export default defineComponent({
         let typeMismatchCount = 0
         
         for (const file of files) {
-          const filePath = (file as any).path || file.name
+          const filePathValue = (file as any).path
+          if (!isValidLocalFilePath(filePathValue)) {
+            failedCount++
+            continue
+          }
+          const filePath = filePathValue
             const fileName = file.name.toLowerCase()
             
             // 获取文件扩展名
@@ -2036,7 +2470,7 @@ export default defineComponent({
               const itemPath = BaseResources.extractPrimitiveValue(
                 item.resourcePath?.value || item.resourcePath
               )
-              return itemPath === filePath
+              return isValidLocalFilePath(itemPath) && areSameLocalFilePaths(itemPath, filePath)
             })
             
             if (existingItem) {
@@ -2244,10 +2678,13 @@ export default defineComponent({
     const enqueueResourceViewWrite = <T>(
       scope: ReturnType<typeof captureBatchSaveScope>,
       task: (scope: ReturnType<typeof captureBatchSaveScope>) => Promise<T>,
+      track: (operation: Promise<T>) => Promise<T> = pageWrites.track,
+      allowDuringPageExit = false,
+      allowAcceptedScopeAfterChange = false,
     ): Promise<T> => {
-      if (pageWrites.isPreparing()) return Promise.reject(new Error('EXIT_IN_PROGRESS'))
+      if (pageWrites.isPreparing() && !allowDuringPageExit) return Promise.reject(new Error('EXIT_IN_PROGRESS'))
       const execute = async (): Promise<T> => {
-        if (!isBatchSaveScopeCurrent(scope)) throw new Error('RESOURCE_SCOPE_CHANGED')
+        if (!allowAcceptedScopeAfterChange && !isBatchSaveScopeCurrent(scope)) throw new Error('RESOURCE_SCOPE_CHANGED')
         return task(scope)
       }
       const operation = resourceViewSaveTail ? resourceViewSaveTail.then(execute) : execute()
@@ -2256,7 +2693,7 @@ export default defineComponent({
       void settled.then(() => {
         if (resourceViewSaveTail === settled) resourceViewSaveTail = null
       })
-      return pageWrites.track(operation)
+      return track(operation)
     }
 
     const persistPageScope = async (scope: ReturnType<typeof captureBatchSaveScope>) => {
@@ -2282,6 +2719,38 @@ export default defineComponent({
     const saveData = () => {
       const scope = captureBatchSaveScope()
       return enqueueResourceViewWrite(scope, persistPageScope)
+    }
+
+    type NovelActionSourceCapture = {
+      readonly sourcePageId: string
+      readonly scope: ReturnType<typeof captureBatchSaveScope>
+      readonly isCurrent: () => boolean
+    }
+
+    type NovelReaderSourceSession = {
+      readonly key: symbol
+      readonly resource: BaseResources
+      readonly resourceId: string
+      readonly canonicalType: string
+      readonly rawType: string
+      readonly sourcePageId: string
+      readonly sourcePath: string
+      readonly scope: ReturnType<typeof captureBatchSaveScope>
+      readonly isSourceCurrent: () => boolean
+      readonly isActionCurrent: () => boolean
+      readonly isSessionCurrent: () => boolean
+      readonly saver: ReturnType<typeof createScopedResourceSaver>
+      readonly progressOwner: ReturnType<typeof createPendingWriteExitOwner>
+      readonly pendingFields: NovelReaderProgressPatch
+      pendingVisitAt: string | null
+      pendingCount: number
+      retired: boolean
+      committed: boolean
+      progressErrorShown: boolean
+      kind: NovelReaderKind | null
+      resolvedPath: string
+      onPdfPageChanged: (pageNum: number) => void
+      saveProgress: (patch: NovelReaderProgressPatch) => Promise<void>
     }
 
     const pendingGameLaunchConfigSaves = new Set<Game>()
@@ -2500,9 +2969,18 @@ export default defineComponent({
     const currentReadingNovel = ref<any>(null)
     const showNovelReader = ref(false)
     const textReaderRef = ref<unknown | null>(null)
+    const novelReaderDialog = ref<HTMLElement | null>(null)
+    const novelReaderTitleId = `novel-reader-title-${++nextNovelReaderDialogId}`
+    const novelReaderCloseErrorId = `${novelReaderTitleId}-close-error`
+    const readerCloseError = ref<string | null>(null)
     const showEbookReaderV2 = ref(false)
     const ebookReaderV2FilePath = ref<string>('')
     const epubReadingSession = ref<any>(null)
+    const novelReaderSession = ref<NovelReaderSourceSession | null>(null)
+    const novelReaderResolvedPath = ref('')
+    const novelReaderSourceSessions = new Set<NovelReaderSourceSession>()
+    let novelReaderActionGeneration = 0
+    let novelReaderDisposed = false
 
     // Round 4：TextReader 只接收 resourceRef（不接收 resolvedPath；主进程独立解析）
     const novelReaderResourceRef = computed(() => {
@@ -2512,6 +2990,12 @@ export default defineComponent({
       if (id === undefined || id === null || id === '') return null
       return { resourceType: 'novel', resourceId: String(id) }
     })
+
+    const isTextNovelReader = computed(() => Boolean(
+      showNovelReader.value &&
+      currentReadingNovel.value &&
+      getNovelFileType(currentReadingNovel.value) === 'text'
+    ))
 
     const isTextReaderExitOwner = (value: unknown): value is TextReaderExitOwner => {
       if (typeof value !== 'object' || value === null) return false
@@ -2535,6 +3019,367 @@ export default defineComponent({
       return isTextReaderExitOwner(owner) ? owner : null
     }
 
+    const novelSourcePath = (resource: BaseResources): string => String(BaseResources.extractPrimitiveValue(
+      resource.resourcePath?.value || resource.filePath?.value || resource.resourcePath || resource.filePath,
+    ) ?? '')
+
+    const getNovelReaderSaver = (
+      resource: BaseResources,
+      resourceId: string,
+      canonicalType: string,
+      rawType: string,
+      scope: ReturnType<typeof captureBatchSaveScope>,
+    ): ReturnType<typeof createScopedResourceSaver> => {
+      if (scope.items.some(candidate => sameResourceObjectReference(candidate, resource)) &&
+          scopedSaver.getSnapshot(resourceId) !== undefined) {
+        return scopedSaver
+      }
+
+      const cacheSources = folderTreeResourceSources(resource)
+      if (cacheSources.length === 1) {
+        const descriptor = registeredResourceInstanceDescriptor(resource)
+        return getCacheOnlyResourceSaver({
+          resource,
+          id: resourceId,
+          rawType,
+          canonicalType,
+          resourceClass: descriptor?.resourceClass,
+          scope,
+          cacheOnly: true,
+          cacheFolderId: cacheSources[0].folderId,
+          cacheSource: cacheSources[0].source,
+          parentFolderId: null,
+        })
+      }
+
+      const saver = createScopedResourceSaver({
+        getSaveData: (item: BaseResources) => item.getSaveData(),
+        saveResource: async (resourceType: string, data: unknown) => {
+          const api = window.electronAPI
+          if (!api || typeof api.sqliteSaveResource !== 'function') {
+            return { ok: false, message: '资源保存服务不可用' }
+          }
+          return api.sqliteSaveResource(resourceType, data)
+        },
+        extractId: (item: BaseResources) => {
+          const id = BaseResources.extractPrimitiveValue(item.id)
+          return id === null || id === undefined || String(id).trim() === '' ? null : String(id)
+        },
+        extractResourceType: (item: BaseResources) => String(BaseResources.extractPrimitiveValue(item.resourceType) ?? ''),
+      })
+      saver.initSnapshots([resource])
+      return saver
+    }
+
+    const readerFieldsAreEmpty = (session: NovelReaderSourceSession): boolean =>
+      session.pendingVisitAt === null && Object.keys(session.pendingFields).length === 0
+
+    const cleanupRetiredNovelReaderSession = (session: NovelReaderSourceSession): void => {
+      if (session.retired && session.pendingCount === 0 && readerFieldsAreEmpty(session)) {
+        novelReaderSourceSessions.delete(session)
+      }
+    }
+
+    const retireNovelReaderSession = (session: NovelReaderSourceSession): void => {
+      session.retired = true
+      cleanupRetiredNovelReaderSession(session)
+    }
+
+    const observeNovelReaderWrite = (
+      session: NovelReaderSourceSession,
+      operation: Promise<void>,
+    ): Promise<void> => {
+      session.pendingCount += 1
+      void operation.then(
+        () => {
+          session.pendingCount -= 1
+          cleanupRetiredNovelReaderSession(session)
+        },
+        () => {
+          session.pendingCount -= 1
+          cleanupRetiredNovelReaderSession(session)
+        },
+      )
+      return operation
+    }
+
+    const setNovelField = (resource: BaseResources, fieldName: string, value: unknown): void => {
+      const target = resource as any
+      const field = target[fieldName]
+      if (field && typeof field === 'object' && 'value' in field) field.value = value
+      else target[fieldName] = value
+    }
+
+    const writeNovelReaderSessionFields = (
+      session: NovelReaderSourceSession,
+      requireCurrent: boolean,
+    ): Promise<void> => {
+      const fieldSnapshot: NovelReaderProgressPatch = { ...session.pendingFields }
+      const visitSnapshot = session.pendingVisitAt
+      if (Object.keys(fieldSnapshot).length === 0 && visitSnapshot === null) return Promise.resolve()
+
+      return enqueueResourceViewWrite(session.scope, async () => {
+        const current = () => !requireCurrent || (session.committed
+          ? session.isSessionCurrent()
+          : session.isActionCurrent())
+        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
+        const api = window.electronAPI
+        if (!api || typeof api.sqliteGetPageData !== 'function') throw new Error('SOURCE_PAGE_UNAVAILABLE')
+        const pageResult = await api.sqliteGetPageData(session.sourcePageId)
+        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
+        if (!pageResult?.ok || !Array.isArray(pageResult.data)) throw new Error('SOURCE_PAGE_UNAVAILABLE')
+
+        const row = pageResult.data.find((candidate: any) =>
+          String(candidate?.id ?? '').trim() === session.resourceId &&
+          normalizeMediaResourceIdentity(candidate?.resourceType) === session.canonicalType,
+        ) as Record<string, unknown> | undefined
+        if (!row) throw new Error('RESOURCE_NOT_IN_SOURCE_PAGE')
+        const rowPath = String(BaseResources.extractPrimitiveValue(
+          (row as any).resourcePath?.value || (row as any).filePath?.value ||
+            (row as any).resourcePath || (row as any).filePath,
+        ) ?? '')
+        if (rowPath !== session.sourcePath) throw new Error('RESOURCE_SOURCE_CHANGED')
+
+        const candidate: Record<string, unknown> = { ...row }
+        if (fieldSnapshot.currentPage !== undefined) candidate.currentPage = fieldSnapshot.currentPage
+        if (fieldSnapshot.epubLocation !== undefined) candidate.epubLocation = fieldSnapshot.epubLocation
+        if (visitSnapshot !== null) {
+          const visited = Array.isArray(row.visitedSessions) ? [...row.visitedSessions] : []
+          candidate.visitedSessions = visited.includes(visitSnapshot) ? visited : [...visited, visitSnapshot]
+        }
+        if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
+        await session.saver.saveResourceCandidate(session.resource, candidate)
+
+        // The accepted A write remains attached to A's source candidate. Only the
+        // still-current session may project its ACK onto the shared live model;
+        // reopening the same resource creates a distinct session key.
+        const stillOwnsLiveModel = session.committed
+          ? session.isSessionCurrent()
+          : session.isActionCurrent()
+        if (stillOwnsLiveModel) {
+          if (fieldSnapshot.currentPage !== undefined) {
+            setNovelField(session.resource, 'currentPage', fieldSnapshot.currentPage)
+          }
+          if (fieldSnapshot.epubLocation !== undefined) {
+            setNovelField(session.resource, 'epubLocation', fieldSnapshot.epubLocation)
+          }
+          if (visitSnapshot !== null) {
+            setNovelField(session.resource, 'visitedSessions', candidate.visitedSessions)
+          }
+        }
+        for (const [field, value] of Object.entries(fieldSnapshot)) {
+          if (Object.is((session.pendingFields as any)[field], value)) delete (session.pendingFields as any)[field]
+        }
+        if (session.pendingVisitAt === visitSnapshot) session.pendingVisitAt = null
+      }, operation => operation, true, true)
+    }
+
+    const queueNovelReaderSessionFields = (session: NovelReaderSourceSession): Promise<void> => {
+      const current = session.committed ? session.isSessionCurrent() : session.isActionCurrent()
+      if (!current) return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
+      const operation = writeNovelReaderSessionFields(session, true)
+      const tracked = session.progressOwner.track(operation)
+      return observeNovelReaderWrite(session, tracked)
+    }
+
+    const createNovelReaderSourceSession = (
+      resource: BaseResources,
+      sourcePageId: string,
+      scope: ReturnType<typeof captureBatchSaveScope>,
+      isSourceCurrent: () => boolean,
+      isActionCurrent: () => boolean,
+    ): NovelReaderSourceSession => {
+      const resourceIdValue = BaseResources.extractPrimitiveValue(resource.id)
+      const rawTypeValue = BaseResources.extractPrimitiveValue(resource.resourceType)
+      const resourceId = String(resourceIdValue ?? '').trim()
+      const rawType = String(rawTypeValue ?? '')
+      const canonicalType = normalizeMediaResourceIdentity(rawType) || ''
+      if (!resourceId || canonicalType !== 'novel' || !sourcePageId) throw new Error('READER_CONTEXT_UNAVAILABLE')
+
+      const saver = getNovelReaderSaver(resource, resourceId, canonicalType, rawType, scope)
+      let session: NovelReaderSourceSession
+      const progressOwner = createPendingWriteExitOwner(() => {
+        const operation = writeNovelReaderSessionFields(session, false)
+        return observeNovelReaderWrite(session, operation)
+      })
+      session = {
+        key: Symbol(`novel-reader:${resourceId}`),
+        resource,
+        resourceId,
+        canonicalType,
+        rawType,
+        sourcePageId,
+        sourcePath: novelSourcePath(resource),
+        scope,
+        isSourceCurrent,
+        isActionCurrent,
+        isSessionCurrent: () => novelReaderSession.value === session && session.isSourceCurrent(),
+        saver,
+        progressOwner,
+        pendingFields: {},
+        pendingVisitAt: null,
+        pendingCount: 0,
+        retired: false,
+        committed: false,
+        progressErrorShown: false,
+        kind: null,
+        resolvedPath: '',
+        onPdfPageChanged: (pageNum: number) => {
+          if (session.kind !== 'pdf' || !session.isSessionCurrent() || !Number.isInteger(pageNum) || pageNum < 1) return
+          void session.saveProgress({ currentPage: pageNum }).catch(() => {
+            if (session.isSessionCurrent() && !session.progressErrorShown) {
+              session.progressErrorShown = true
+              notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
+            }
+          })
+        },
+        saveProgress: async (patch: NovelReaderProgressPatch) => {
+          if (!session.isSessionCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
+          if (session.kind === 'pdf') {
+            if (patch.currentPage === undefined || !Number.isInteger(patch.currentPage) || patch.currentPage < 1 ||
+                patch.epubLocation !== undefined) throw new Error('INVALID_READER_PROGRESS')
+            session.pendingFields.currentPage = patch.currentPage
+          } else if (session.kind === 'epub') {
+            if (typeof patch.epubLocation !== 'string' || !patch.epubLocation.startsWith('epubcfi(') ||
+                patch.epubLocation.length > 10000 || patch.currentPage !== undefined) {
+              throw new Error('INVALID_READER_PROGRESS')
+            }
+            session.pendingFields.epubLocation = patch.epubLocation
+          } else {
+            throw new Error('READER_PROGRESS_UNAVAILABLE')
+          }
+          return queueNovelReaderSessionFields(session)
+        },
+      }
+      novelReaderSourceSessions.add(session)
+      return session
+    }
+
+    const saveNovelReaderVisit = (session: NovelReaderSourceSession): Promise<void> => {
+      if (!(session.committed ? session.isSessionCurrent() : session.isActionCurrent())) {
+        return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
+      }
+      session.pendingVisitAt ??= new Date().toISOString()
+      return queueNovelReaderSessionFields(session)
+    }
+
+    let novelReaderOpener: HTMLElement | null = null
+    let novelReaderFocusReturnPending = false
+    let novelReaderGeneration = 0
+    let novelReaderFocusScope: {
+      dialog: HTMLElement
+      resourceKey: string
+      generation: number
+      deactivateTrap: () => void
+      restoreBackground: () => void
+    } | null = null
+
+    const focusNovelReaderFallback = () => {
+      const heading = document.querySelector<HTMLElement>(
+        '.generic-resource-workspace h1, .generic-resource-workspace h2, .generic-resource-workspace [role="heading"]'
+      )
+      const target = heading || document.querySelector<HTMLElement>('.generic-resource-workspace')
+      if (!target) return
+      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
+      target.focus()
+    }
+
+    const restoreNovelReaderFocus = () => {
+      if (!novelReaderFocusReturnPending) return
+      novelReaderFocusReturnPending = false
+      const opener = novelReaderOpener
+      novelReaderOpener = null
+      void nextTick(() => {
+        if (!opener?.isConnected || opener.closest('[inert], [aria-hidden="true"]')) {
+          focusNovelReaderFallback()
+          return
+        }
+        opener.focus()
+        if (document.activeElement !== opener) focusNovelReaderFallback()
+      })
+    }
+
+    const releaseNovelReaderFocusScope = (restoreFocus: boolean) => {
+      const scope = novelReaderFocusScope
+      novelReaderFocusScope = null
+      if (scope) {
+        scope.deactivateTrap()
+        scope.restoreBackground()
+      }
+      if (restoreFocus) restoreNovelReaderFocus()
+    }
+
+    const activateNovelReaderFocusScope = (dialog: HTMLElement, resourceKey: string) => {
+      const restoreBackground = isolateBackground({ root: document.body, modalElement: dialog })
+      const deactivateTrap = activateFocusTrap({
+        container: dialog,
+        initialFocus: dialog,
+      })
+      novelReaderFocusScope = {
+        dialog,
+        resourceKey,
+        generation: novelReaderGeneration,
+        deactivateTrap,
+        restoreBackground,
+      }
+    }
+
+    const rememberNovelReaderOpener = () => {
+      novelReaderFocusReturnPending = true
+      const active = document.activeElement
+      novelReaderOpener = active instanceof HTMLElement && active !== document.body ? active : null
+    }
+
+    watch(showNovelReader, (visible, wasVisible) => {
+      const novel = currentReadingNovel.value
+      if (!visible || wasVisible || !novel || getNovelFileType(novel) !== 'text') return
+      novelReaderGeneration += 1
+      readerCloseError.value = null
+      rememberNovelReaderOpener()
+    }, { flush: 'sync' })
+
+    watch(currentReadingNovel, (novel, previousNovel) => {
+      if (!showNovelReader.value || !novel || novel === previousNovel) return
+      novelReaderGeneration += 1
+      readerCloseError.value = null
+      if (getNovelFileType(novel) === 'text' && !novelReaderFocusReturnPending) {
+        rememberNovelReaderOpener()
+      }
+    }, { flush: 'sync' })
+
+    watch(
+      () => [isTextNovelReader.value, novelReaderDialog.value, novelReaderResourceRef.value?.resourceId] as const,
+      ([visible, dialog, resourceId]) => {
+        if (!showNovelReader.value) {
+          releaseNovelReaderFocusScope(true)
+          return
+        }
+        if (!visible) {
+          releaseNovelReaderFocusScope(false)
+          return
+        }
+        if (!dialog?.isConnected) return
+        const resourceKey = resourceId || ''
+        const currentScope = novelReaderFocusScope
+        if (
+          currentScope &&
+          currentScope.dialog === dialog &&
+          currentScope.resourceKey === resourceKey &&
+          currentScope.generation === novelReaderGeneration
+        ) return
+        releaseNovelReaderFocusScope(false)
+        activateNovelReaderFocusScope(dialog, resourceKey)
+      },
+      { flush: 'post' }
+    )
+
+    onBeforeUnmount(() => {
+      novelReaderDisposed = true
+      novelReaderActionGeneration += 1
+      novelReaderGeneration += 1
+      releaseNovelReaderFocusScope(true)
+    })
+
     // 检查 Electron 环境
     isElectronEnvironment.value = !!(window as any).electronAPI
 
@@ -2557,7 +3402,9 @@ export default defineComponent({
     const showScraperDialog = ref(false)
     const scraperMatches = ref<any[]>([])
     const scraperCurrentItem = ref<any>(null)
+    const scraperContextTarget = ref<ResourceMenuMutationTarget | null>(null)
     const resourceToTerminate = ref<any>(null)
+    let activeExecutableMenuTerminateTarget: ExecutableMenuActionSnapshot | null = null
 
     // 检查资源是否正在运行（凡使用 launchExecutable 的资源都会登记到 store，按 id 查询即可）
     const isResourceRunning = (resource: any): boolean => {
@@ -2866,13 +3713,10 @@ export default defineComponent({
           { key: 'batchDelete', icon: 'trash', label: '批量删除文件' }
         ]
       } else {
-        return [
-          ...(ResourceClass.contextMenuItems || []),
-          { key: 'scraper', icon: 'import', label: '刮削' },
-          { key: 'manageCategories', icon: 'category-center', label: i18n.global.t('categories.contextMenu.manage') },
-          { key: 'assignToFolder', icon: 'folder', label: '加入文件夹' },
-          { key: 'unassignFromFolder', icon: 'unlock', label: '解除文件夹归属' },
-        ]
+        // Single-resource menus are supplied only by handleContextMenu after the
+        // actual registered instance has been resolved. Never expose page-class
+        // actions as BaseView's fallback for a mixed resource row.
+        return []
       }
     })
 
@@ -2882,6 +3726,24 @@ export default defineComponent({
       const selectedResource = payload?.selectedItem
       if (menuItem && selectedResource) {
         const key = menuItem.key
+        const executableMenuAction = consumeExecutableMenuActionSnapshot(menuItem)
+        if (executableMenuAction) {
+          if (!isExecutableMenuActionTargetCurrent(executableMenuAction, selectedResource)) return
+          if (!isExecutableMenuActionRuntimeCurrent(executableMenuAction)) {
+            reportExecutableMenuStateChanged(executableMenuAction)
+            return
+          }
+          if (executableMenuAction.actionKey === 'terminate') {
+            activeExecutableMenuTerminateTarget = executableMenuAction
+            return handleDetailActionImpl('terminate', selectedResource)
+          }
+          return handleResourceActionWithSource(
+            selectedResource,
+            executableMenuAction.actionKey === 'launchWithLocale' ? { handlerName: 'launchWithLocale' } : undefined,
+            undefined,
+            executableMenuAction,
+          )
+        }
         if (key === 'assignToFolder') {
           openFolderPickerForResource(selectedResource)
           return
@@ -2923,7 +3785,8 @@ export default defineComponent({
           return resourceLibraryActions.onFolderTreeOpenTab(selectedResource.id)
         }
         if (key === 'expandFolderInline') {
-          return forceExpandFolder(selectedResource.id)
+          if (folderTree.isExpanded(selectedResource.id)) return
+          return handleFolderRecToggle(selectedResource.id)
         }
         if (key === 'deleteFolderAction') {
           return handleDeleteWithPreview(selectedResource)
@@ -3026,7 +3889,7 @@ export default defineComponent({
 
     /** 单资源右键"管理分类" */
     const openCategoryPickerForResource = (item: any) => {
-      const memberRef = categoryMemberRefFromItem(item, resourceType.value)
+      const memberRef = categoryMemberRefFromItem(item)
       if (!memberRef) {
         notify.toast('warning', i18n.global.t('categories.contextMenu.manage') as string,
           i18n.global.t('categories.picker.skippedInvalid', { count: 1 }) as string)
@@ -3118,24 +3981,48 @@ export default defineComponent({
     const handleFavoriteBroadcast = (payload: { resourceType: string; resourceId: string; isFavorite: boolean }) => {
       if (!payload) return
       let changed = false
-      for (const item of items.value as any[]) {
-        const id = BaseResources.extractPrimitiveValue(item?.id?.value ?? item?.id)
-        if (String(id) !== payload.resourceId) continue
-        if (canonicalTypeOf(item) !== payload.resourceType) continue
+      const patchedInstances = new Set<BaseResources>()
+      const applyFavorite = (item: any): void => {
+        if (!(item instanceof BaseResources)) return
+        const id = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
+        if (String(id ?? '') !== payload.resourceId || canonicalTypeOf(item) !== payload.resourceType) return
         const field = item.isFavorite
         const current = field !== null && typeof field === 'object' && 'value' in field ? field.value : field
         const currentBool = current === true || current === 1
         if (currentBool !== payload.isFavorite) {
-          if (field !== null && typeof field === 'object' && 'value' in field) {
-            field.value = payload.isFavorite
-          } else {
-            item.isFavorite = payload.isFavorite
-          }
+          if (field !== null && typeof field === 'object' && 'value' in field) field.value = payload.isFavorite
+          else item.isFavorite = payload.isFavorite
           changed = true
         }
-        // 文件夹窗口：字段级快照补丁（绝不整份覆盖，防冗余脏写且不吞未保存修改）
+        patchedInstances.add(item)
         if (isFolderWindow.value) {
           scopedSaver.applyPersistedPatch(String(id), { isFavorite: payload.isFavorite })
+        }
+        const saver = cacheOnlyResourceSavers.get(`${payload.resourceType}::${payload.resourceId}`)
+        if (saver && sameResourceObjectReference(saver.resource, item)) {
+          saver.saver.applyPersistedPatch(String(id), { isFavorite: payload.isFavorite })
+        }
+      }
+
+      for (const item of items.value as any[]) applyFavorite(item)
+      for (const cache of folderTree.childrenCache.value.values()) {
+        for (const source of cache.resources) {
+          if (source === null || typeof source !== 'object') continue
+          const sourceId = BaseResources.extractPrimitiveValue((source as any).id?.value ?? (source as any).id)
+          if (String(sourceId ?? '') !== payload.resourceId || canonicalTypeOf(source) !== payload.resourceType) continue
+          const field = (source as any).isFavorite
+          const current = field !== null && typeof field === 'object' && 'value' in field ? field.value : field
+          const currentBool = current === true || current === 1
+          if (currentBool !== payload.isFavorite) {
+            if (field !== null && typeof field === 'object' && 'value' in field) field.value = payload.isFavorite
+            else (source as any).isFavorite = payload.isFavorite
+            changed = true
+          }
+          const instance = source instanceof BaseResources ? source : folderTreeResourceInstances.get(source)
+          if (instance && !patchedInstances.has(instance)) applyFavorite(instance)
+          if (isFolderWindow.value) {
+            scopedSaver.applyPersistedPatch(String(sourceId), { isFavorite: payload.isFavorite })
+          }
         }
       }
       if (changed) pushFilterData()
@@ -3396,18 +4283,71 @@ export default defineComponent({
     }
 
     // 处理资源操作（根据 actionConfig 启动资源；可选 options.handlerName 指定要执行的 handler，如 'launchWithLocale'）
-    const handleResourceAction = async (resource: any, options?: { handlerName?: string }) => {
+    const handleResourceActionWithSource = async (
+      resource: any,
+      options?: { handlerName?: string },
+      sourceCapture?: NovelActionSourceCapture,
+      executableMenuAction?: ExecutableMenuActionSnapshot,
+    ) => {
       // 从资源实例获取实际的资源类型
       const actualResourceType = BaseResources.extractPrimitiveValue(
         resource.resourceType?.value || resource.resourceType
       ) || resource?.constructor?.name || resourceType.value
+
+      const scope = sourceCapture?.scope ?? captureBatchSaveScope()
+      const sourcePageId = sourceCapture?.sourcePageId || (
+        isFolderWindow.value ? props.folderWindowScope?.pageId : pageConfig.value?.id
+      ) || currentPageId.value
+      const canonicalType = normalizeMediaResourceIdentity(actualResourceType)
+      const isNovelAction = canonicalType === 'novel'
+      const actionNeedsCurrentGuard = isNovelAction || sourceCapture !== undefined
+      const novelActionGeneration = isNovelAction ? ++novelReaderActionGeneration : null
+      const isSourceCurrent = () => !novelReaderDisposed && isBatchSaveScopeCurrent(scope) &&
+        (sourceCapture ? sourceCapture.isCurrent() : (
+          resource instanceof BaseResources && isResourceLibraryPayloadCurrent(resource)
+        ))
+      const isActionCurrent = () => isSourceCurrent() && !pageWrites.isPreparing() &&
+        (novelActionGeneration === null || novelActionGeneration === novelReaderActionGeneration)
+      const isHandlerCurrent = () => {
+        if (executableMenuAction) {
+          if (!isExecutableMenuActionTargetCurrent(executableMenuAction, resource)) return false
+          if (!isExecutableMenuActionRuntimeCurrent(executableMenuAction)) {
+            reportExecutableMenuStateChanged(executableMenuAction)
+            return false
+          }
+        }
+        return !actionNeedsCurrentGuard || isActionCurrent()
+      }
+      if (isNovelAction && !isActionCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      let novelSourceSession: NovelReaderSourceSession | null = null
+      if (isNovelAction && resource instanceof BaseResources) {
+        try {
+          novelSourceSession = createNovelReaderSourceSession(
+            resource,
+            sourcePageId,
+            scope,
+            isSourceCurrent,
+            isActionCurrent,
+          )
+        } catch (error) {
+          notify.toast('error', '打开失败', error instanceof Error ? error.message : '阅读上下文不可用')
+          return { ok: false, code: error instanceof Error ? error.message : 'READER_CONTEXT_UNAVAILABLE' }
+        }
+      }
+      if (isNovelAction && !novelSourceSession) return { ok: false, code: 'READER_CONTEXT_UNAVAILABLE' }
+      const detailSelectionAtStart = (detailPanel as any).selectedItem?.value ?? null
       
       // 构建 handler 上下文
       const context: ActionHandlerContext = {
         isElectronEnvironment: isElectronEnvironment.value,
+        isCurrent: actionNeedsCurrentGuard || executableMenuAction ? isHandlerCurrent : undefined,
         updateResource: async (id: string, updates: any) => {
           const idStr = String(id ?? '')
-          const item = items.value.find((i: any) => String(i.id?.value ?? i.id ?? '') === idStr)
+          const actionIdentity = resourceIdentityKey(resource)
+          const item = items.value.find((candidate: any) =>
+            String(candidate.id?.value ?? candidate.id ?? '') === idStr &&
+            (!actionNeedsCurrentGuard || (actionIdentity !== null && resourceIdentityKey(candidate) === actionIdentity)),
+          )
           if (item) {
             Object.keys(updates).forEach(key => {
               if (item[key] && typeof item[key] === 'object' && 'value' in item[key]) {
@@ -3440,7 +4380,11 @@ export default defineComponent({
         },
         getInitialPlayTime: (resourceId: string) => {
           // 获取资源启动时的初始 playTime
-          const item = items.value.find((i: any) => (i.id?.value || i.id) === resourceId)
+          const actionIdentity = resourceIdentityKey(resource)
+          const item = items.value.find((candidate: any) =>
+            String(candidate.id?.value ?? candidate.id ?? '') === String(resourceId) &&
+            (!actionNeedsCurrentGuard || (actionIdentity !== null && resourceIdentityKey(candidate) === actionIdentity)),
+          )
           if (item) {
             const playTime = item.playTime?.value ?? item.playTime
             return playTime != null ? playTime : 0
@@ -3452,12 +4396,23 @@ export default defineComponent({
           gameInitialPlayTimes.value.set(resourceId, playTime)
         },
         closeDetail: () => {
-          // 关闭详情页面（如果有的话）
+          if (actionNeedsCurrentGuard) {
+            // Only close the Novel detail that launched this action; an older async A must not close B.
+            if (sourceCapture || !isActionCurrent() || !sameResourceObjectReference(detailSelectionAtStart, resource)) return
+          }
           if ((resourcePage as any).closeDetail) {
             (resourcePage as any).closeDetail()
           }
         },
         showTerminateConfirmDialog: (resource: any) => {
+          if (executableMenuAction) {
+            if (isExecutableMenuActionTargetCurrent(executableMenuAction, resource) &&
+                !isExecutableMenuActionRuntimeCurrent(executableMenuAction)) {
+              reportExecutableMenuStateChanged(executableMenuAction)
+            }
+            return
+          }
+          activeExecutableMenuTerminateTarget = null
           // 显示终止确认对话框
           showTerminateConfirmDialog.value = true
           resourceToTerminate.value = resource
@@ -3493,34 +4448,51 @@ export default defineComponent({
         // PLAN-032：唯一可见提交点。handler 在任意不可撤销的
         // visitedSessions/save/activity 之前同步原子完成可见提交。
         commitComicOpen: comicViewerSession.commitOpen,
-        // 小说阅读器相关方法（用于 Novel 资源类型）
-        setCurrentNovel: (novel: any) => {
+        // 小说只经同步可见提交点打开；PDF/EPUB 的后续写入仍由该来源 session 持有。
+        commitNovelOpen: (novel: BaseResources, kind: NovelReaderKind, resolvedPath: string) => {
+          const session = novelSourceSession
+          if (!session || session.resource !== novel || session.committed || !session.isActionCurrent()) return false
+          if ((kind === 'pdf' || kind === 'epub') && typeof session.saveProgress !== 'function') return false
+
+          const previous = novelReaderSession.value
+          if (previous && previous !== session) retireNovelReaderSession(previous)
+          novelReaderGeneration += 1
+          session.kind = kind
+          session.resolvedPath = resolvedPath
+          session.committed = true
           currentReadingNovel.value = novel
-        },
-        showNovelReader: (show: boolean) => {
-          showNovelReader.value = show
-        },
-        showEbookReaderV2: (show: boolean) => {
-          showEbookReaderV2.value = show
-        },
-        setEbookReaderV2FilePath: (filePath: string) => {
-          const novel = currentReadingNovel.value
-          const scope = captureBatchSaveScope()
-          const id = BaseResources.extractPrimitiveValue(novel?.id?.value ?? novel?.id)
-          const session = {
-            key: Symbol(`epub:${id}:${filePath}`),
-            initialLocation: novel?.epubLocation?.value || '',
-            saveLocation: async (cfi: string) => {
-              if (epubReadingSession.value?.key !== session.key || currentReadingNovel.value !== novel ||
-                  ebookReaderV2FilePath.value !== filePath || !isBatchSaveScopeCurrent(scope) ||
-                  !scope.items.includes(novel)) return
-              if (typeof cfi !== 'string' || !cfi.startsWith('epubcfi(') || cfi.length > 10000) return
-              novel.epubLocation.value = cfi
-              await saveData()
+          novelReaderSession.value = session
+          novelReaderResolvedPath.value = resolvedPath
+          readerCloseError.value = null
+
+          if (kind === 'epub') {
+            showNovelReader.value = false
+            showEbookReaderV2.value = true
+            ebookReaderV2FilePath.value = resolvedPath
+            epubReadingSession.value = {
+              key: session.key,
+              initialLocation: BaseResources.extractPrimitiveValue(novel.epubLocation?.value ?? novel.epubLocation) || '',
+              saveLocation: (cfi: string) => {
+                if (novelReaderSession.value !== session || ebookReaderV2FilePath.value !== resolvedPath) {
+                  return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
+                }
+                return session.saveProgress({ epubLocation: cfi })
+              },
             }
+          } else {
+            showEbookReaderV2.value = false
+            ebookReaderV2FilePath.value = ''
+            epubReadingSession.value = null
+            showNovelReader.value = true
           }
-          epubReadingSession.value = session
-          ebookReaderV2FilePath.value = filePath
+          return true
+        },
+        saveNovelProgress: (novel: BaseResources, kind: NovelReaderKind, patch: NovelReaderProgressPatch) => {
+          const session = novelSourceSession
+          if (!session || session.resource !== novel || !session.committed || session.kind !== kind) {
+            return Promise.reject(new Error('RESOURCE_SCOPE_CHANGED'))
+          }
+          return session.saveProgress(patch)
         },
         getGlobalSettings: async () => {
           // 获取全局设置（用于小说打开模式等）
@@ -3547,20 +4519,20 @@ export default defineComponent({
           return classifyNovelFile(filePath)
         },
         updateReadingStats: async (novel: any) => {
-          const novelId = String(BaseResources.extractPrimitiveValue(novel.id?.value ?? novel.id) ?? '')
-          const item = items.value.find((i: any) => String(i.id?.value ?? i.id ?? '') === novelId)
-          if (!item?.visitedSessions || typeof item.visitedSessions !== 'object' || !('value' in item.visitedSessions)) return
-          const now = new Date().toISOString()
-          const arr = Array.isArray(item.visitedSessions.value) ? [...item.visitedSessions.value] : []
-          arr.push(now)
-          item.visitedSessions.value = arr
-          await saveData()
+          const session = novelSourceSession
+          if (!session || session.resource !== novel) throw new Error('READER_CONTEXT_UNAVAILABLE')
+          await saveNovelReaderVisit(session)
+          if (!session.committed) retireNovelReaderSession(session)
         }
       }
 
       // Phase 11: use executeActionHandler which returns ActionExecutionResult
       // overrideHandlerName is passed as explicit parameter, not by mutating constructor
-      const result = await executeActionHandler(resource, context, options?.handlerName)
+      let result = await executeActionHandler(resource, context, options?.handlerName)
+      if (isNovelAction && result.ok && !isActionCurrent()) {
+        result = { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      }
+      if (novelSourceSession && !novelSourceSession.committed) retireNovelReaderSession(novelSourceSession)
       reportResourceActionForAcceptance({
         resourceId: BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id),
         resourceType: BaseResources.extractPrimitiveValue(resource.resourceType?.value ?? resource.resourceType),
@@ -3576,22 +4548,31 @@ export default defineComponent({
           String(i18n.global.t('common.error')),
           String(i18n.global.t('common.resourceNotFound')),
         )
+      } else if (!result.ok && result.code === 'ACTION_NOT_EXECUTED') {
+        notify.toast('warning', '阅读器未打开', '本次阅读操作没有执行，请重试')
+      } else if (!result.ok && result.code === 'READER_CONTEXT_UNAVAILABLE') {
+        notify.toast('error', '打开失败', '阅读器上下文不可用')
+      } else if (!result.ok && result.code === 'EPUB_REQUIRED') {
+        notify.toast('warning', '格式不支持', 'EPUB 阅读器 V2 仅支持 EPUB 文件')
       }
 
       // Phase 11: record activity only on confirmed success
-      if (result.ok && result.action) {
+      if (result.ok && result.action && (!actionNeedsCurrentGuard || isActionCurrent())) {
         const rid = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
         const rtypeRaw = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
-        const pid = isFolderWindow.value
+        const activityPageId = sourceCapture ? sourcePageId : (isFolderWindow.value
           ? (props.folderWindowScope?.pageId ?? '')
-          : (pageConfig.value?.id ?? '')
-        if (rid && rtypeRaw && pid) {
-          recordActivityFromParts(String(rid), rtypeRaw, pid, result.action).catch(() => {})
+          : (pageConfig.value?.id ?? ''))
+        if (rid && rtypeRaw && activityPageId) {
+          recordActivityFromParts(String(rid), rtypeRaw, activityPageId, result.action).catch(() => {})
         }
       }
 
       return result  // ActionExecutionResult — caller can check result.ok and result.action
     }
+
+    const handleResourceAction = (resource: any, options?: { handlerName?: string }) =>
+      handleResourceActionWithSource(resource, options)
 
     // PLAN-030：关闭查看器与翻页统一委托给漫画查看器会话（唯一所有者）。
     // 关闭语义（详情打开保留 album/pages；否则清空）与幂等性由 session.close 保证。
@@ -3600,46 +4581,124 @@ export default defineComponent({
 
     // 小说阅读器相关方法
     let novelCloseSequence = 0
-    let novelClosePending = false
+    let activeNovelCloseAttempt: string | null = null
     const closeNovelReader = async () => {
-      if (novelClosePending) return
+      if (activeNovelCloseAttempt) return
       const novel = currentReadingNovel.value
+      if (!novel) return
+      const session = novelReaderSession.value
       const owner = getTextReaderExitOwner()
-      novelClosePending = true
       const attemptId = `reader-close-${++novelCloseSequence}`
+      const generation = novelReaderGeneration
+      activeNovelCloseAttempt = attemptId
+      readerCloseError.value = null
       try {
+        if (session) {
+          const prepared = await session.progressOwner.owner.prepareExit(attemptId) as { ok?: boolean; code?: string }
+          if (!prepared?.ok) throw new Error(prepared?.code || 'SAVE_FAILED')
+        }
         if (owner) {
           const prepared = await owner.prepareExit(attemptId)
           if (!prepared.ok) throw new Error(prepared.code || 'SAVE_FAILED')
+        }
+        if (
+          generation !== novelReaderGeneration ||
+          currentReadingNovel.value !== novel ||
+          novelReaderSession.value !== session ||
+          !showNovelReader.value
+        ) {
+          owner?.abortExit(attemptId)
+          session?.progressOwner.owner.abortExit(attemptId)
+          return
+        }
+        if (owner) {
           const committed = await owner.commitExit(attemptId)
           if (!committed.ok) throw new Error(committed.code || 'SAVE_FAILED')
         }
-        if (currentReadingNovel.value !== novel) return
+        if (
+          generation !== novelReaderGeneration ||
+          currentReadingNovel.value !== novel ||
+          novelReaderSession.value !== session ||
+          !showNovelReader.value
+        ) {
+          owner?.abortExit(attemptId)
+          session?.progressOwner.owner.abortExit(attemptId)
+          return
+        }
         showNovelReader.value = false
         currentReadingNovel.value = null
+        novelReaderSession.value = null
+        novelReaderResolvedPath.value = ''
+        session?.progressOwner.owner.abortExit(attemptId)
+        if (session) retireNovelReaderSession(session)
       } catch (error) {
+        if (
+          generation !== novelReaderGeneration ||
+          currentReadingNovel.value !== novel ||
+          novelReaderSession.value !== session ||
+          !showNovelReader.value
+        ) {
+          owner?.abortExit(attemptId)
+          session?.progressOwner.owner.abortExit(attemptId)
+          return
+        }
         owner?.abortExit(attemptId)
+        session?.progressOwner.owner.abortExit(attemptId)
+        readerCloseError.value = '保存阅读位置失败，请重试关闭阅读器，以免丢失阅读位置。'
         notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
       } finally {
-        novelClosePending = false
+        if (activeNovelCloseAttempt === attemptId) activeNovelCloseAttempt = null
       }
     }
 
+    const handleTextReaderEscape = (event: KeyboardEvent) => {
+      if (!isTextNovelReader.value || event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      const owner = textReaderRef.value as TextReaderModalOwner | null
+      if (typeof owner?.handleLocalEscape === 'function' && owner.handleLocalEscape()) return
+      void closeNovelReader()
+    }
+
     const closeEbookReaderV2 = async () => {
-      const session = epubReadingSession.value
+      if (activeNovelCloseAttempt) return
+      const session = novelReaderSession.value
+      if (!session || session.kind !== 'epub') return
+      const novel = currentReadingNovel.value
+      const generation = novelReaderGeneration
+      const attemptId = `reader-close-${++novelCloseSequence}`
+      activeNovelCloseAttempt = attemptId
+      readerCloseError.value = null
+      const epubSession = epubReadingSession.value
       try {
         await ebookReaderRef.value?.flushLocation?.()
+        const prepared = await session.progressOwner.owner.prepareExit(attemptId) as { ok?: boolean; code?: string }
+        if (!prepared?.ok) throw new Error(prepared?.code || 'SAVE_FAILED')
+        if (generation !== novelReaderGeneration || novelReaderSession.value !== session ||
+            epubReadingSession.value !== epubSession || currentReadingNovel.value !== novel || !showEbookReaderV2.value) {
+          session.progressOwner.owner.abortExit(attemptId)
+          return
+        }
+        showEbookReaderV2.value = false
+        currentReadingNovel.value = null
+        novelReaderSession.value = null
+        novelReaderResolvedPath.value = ''
+        ebookReaderV2FilePath.value = ''
+        ebookNavigation.value = null
+        ebookBookAvailable.value = false
+        ebookRendition.value = null
+        epubReadingSession.value = null
+        session.progressOwner.owner.abortExit(attemptId)
+        retireNovelReaderSession(session)
       } catch (error) {
-        notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
-        return
+        session.progressOwner.owner.abortExit(attemptId)
+        if (generation === novelReaderGeneration && novelReaderSession.value === session &&
+            epubReadingSession.value === epubSession && currentReadingNovel.value === novel && showEbookReaderV2.value) {
+          notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
+        }
+      } finally {
+        if (activeNovelCloseAttempt === attemptId) activeNovelCloseAttempt = null
       }
-      if (epubReadingSession.value !== session) return
-      showEbookReaderV2.value = false
-      ebookReaderV2FilePath.value = ''
-      ebookNavigation.value = null
-      ebookBookAvailable.value = false
-      ebookRendition.value = null
-      epubReadingSession.value = null
     }
 
     // EPUB 阅读器 V2 相关状态
@@ -3702,18 +4761,10 @@ export default defineComponent({
     }
 
     // 处理 PDF 页面变化
-    const handlePdfPageChanged = async (pageNum: number) => {
-      if (!currentReadingNovel.value) return
-      
-      const novelId = BaseResources.extractPrimitiveValue(currentReadingNovel.value.id?.value || currentReadingNovel.value.id)
-      const item = items.value.find((i: any) => (i.id?.value || i.id) === novelId)
-      if (item) {
-        if (item.currentPage && typeof item.currentPage === 'object' && 'value' in item.currentPage) {
-          item.currentPage.value = pageNum
-        } else {
-          item.currentPage = pageNum
-        }
-      }
+    const handlePdfPageChanged = (sessionKey: symbol, pageNum: number) => {
+      const session = novelReaderSession.value
+      if (!session || session.key !== sessionKey) return
+      session.onPdfPageChanged(pageNum)
     }
 
     // 文本阅读进度由 TextReader → useTextReading → reading-state 仓库权威保存
@@ -3771,6 +4822,7 @@ export default defineComponent({
     const contextMenuHandlers: Record<string, (item: any) => void | Promise<void>> = {
       detail: (item: any) => {
         showDetailAndRecordActivity(item)
+        onRightPanelToggle(true)
       },
       edit: (item: any) => {
         // 编辑
@@ -3782,20 +4834,18 @@ export default defineComponent({
         }
       },
       scraper: async (item: any) => {
+        const target = captureResourceMenuMutationTarget(item)
+        const scraperTable = scraperTableForResource(item)
+        if (!target || !scraperTable || !isResourceMenuMutationTargetCurrent(target)) return
         if (!isElectronEnvironment.value || !window.electronAPI?.scraperDbSearch) {
           notify.toast('error', '刮削', '当前环境不支持刮削功能')
-          return
-        }
-        const rt = resourceType.value
-        const scraperTable = RESOURCE_TYPE_TO_SCRAPER_TABLE[rt]
-        if (!scraperTable) {
-          notify.toast('error', '刮削', `资源类型 ${rt} 暂不支持刮削`)
           return
         }
         const name = BaseResources.extractPrimitiveValue(item.name?.value || item.name) || ''
         const resourcePath = getResourceFilePath(item) || BaseResources.extractPrimitiveValue(item.folderPath?.value ?? item.folderPath) || ''
         try {
           const res = await window.electronAPI.scraperDbSearch(scraperTable, name, resourcePath)
+          if (!isResourceMenuMutationTargetCurrent(target)) return
           if (!res?.ok) {
             notify.toast('error', '刮削', res?.message || '搜索刮削库失败')
             return
@@ -3807,6 +4857,7 @@ export default defineComponent({
           }
           scraperMatches.value = matches
           scraperCurrentItem.value = item
+          scraperContextTarget.value = target
           showScraperDialog.value = true
         } catch (e: any) {
           notify.toast('error', '刮削', e?.message || '搜索失败')
@@ -3838,7 +4889,7 @@ export default defineComponent({
           const success = await calculateAndUpdateResourceSize(
             item, 
             isElectronEnvironment.value, 
-            resourceType.value === 'Game' // 游戏类型计算文件夹大小
+            registeredResourceInstanceDescriptor(item)?.pageType === 'Game'
           )
           
           if (success) {
@@ -3932,16 +4983,35 @@ export default defineComponent({
     }
 
     // 强制结束程序确认对话框相关方法
-    const closeTerminateConfirmDialog = () => {
+    const closeTerminateConfirmDialog = (expectedMenuTarget?: ExecutableMenuActionSnapshot) => {
+      if (expectedMenuTarget && activeExecutableMenuTerminateTarget !== expectedMenuTarget) return
       showTerminateConfirmDialog.value = false
       resourceToTerminate.value = null
+      activeExecutableMenuTerminateTarget = null
     }
 
     const confirmTerminateGame = async () => {
-      if (resourceToTerminate.value) {
-        await terminateGame(resourceToTerminate.value)
-        closeTerminateConfirmDialog()
+      const resource = resourceToTerminate.value
+      if (!resource) return
+      const menuTarget = activeExecutableMenuTerminateTarget
+      if (menuTarget) {
+        if (menuTarget.actionKey !== 'terminate' || !menuTarget.target ||
+            !sameResourceObjectReference(resource, menuTarget.target.resource) ||
+            !isExecutableMenuActionTargetCurrent(menuTarget, resource)) {
+          closeTerminateConfirmDialog(menuTarget)
+          return
+        }
+        if (!isExecutableMenuActionRuntimeCurrent(menuTarget)) {
+          reportExecutableMenuStateChanged(menuTarget)
+          closeTerminateConfirmDialog(menuTarget)
+          return
+        }
+        await terminateGame(resource)
+        closeTerminateConfirmDialog(menuTarget)
+        return
       }
+      await terminateGame(resource)
+      closeTerminateConfirmDialog()
     }
 
     // 计算属性：获取终止资源的名称
@@ -4069,82 +5139,181 @@ export default defineComponent({
           
           return newItem
         },
-        onUpdate: async (id: string, updates: any) => {
-          const scope = captureBatchSaveScope()
-          if (!isBatchSaveScopeCurrent(scope)) return
-          const item = scope.items.find((i: any) => (i.id?.value || i.id) === id)
-          if (item) {
-            // 更新 ResourceField 的值（而不是直接覆盖对象）
-            Object.keys(updates).forEach(key => {
-              if (item[key] && typeof item[key] === 'object' && 'value' in item[key]) {
-                // 是 ResourceField，更新 value
-                item[key].value = BaseResources.extractPrimitiveValue(updates[key])
-              } else {
-                // 不是 ResourceField，直接赋值（如 folderSize, playTime 等额外字段）
-                item[key] = updates[key]
-              }
-            })
-            
-            // 处理封面：如果封面字段被更新了，保存到 cover 文件夹
+        onUpdate: async (id: string, updates: any): Promise<void | false> => {
+          const activeMenuTarget = menuEditTarget.value
+          if (activeMenuTarget && resourcePage.showEditDialog.value && activeMenuTarget.id !== id) return false
+          const menuTarget = activeMenuTarget?.id === id ? activeMenuTarget : null
+          const scope = menuTarget?.scope ?? captureBatchSaveScope()
+          if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
+          if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
+          const item: any = menuTarget
+            ? menuTarget.resource
+            : scope.items.find((candidate: any) => String(candidate.id?.value ?? candidate.id ?? '') === id)
+          if (!item) return menuTarget ? false : undefined
+
+          if (menuTarget?.cacheOnly) {
+            const before = item.getSaveData()
+            const descriptor = registeredResourceInstanceDescriptor(item)
+            if (!descriptor || !isResourceMenuMutationTargetCurrent(menuTarget)) return false
+            const candidate = buildResourceMenuEditCandidate(menuTarget, updates)
             const hasCoverUpdate = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'].some(
-              field => updates[field] !== undefined
+              field => updates[field] !== undefined,
             )
             if (hasCoverUpdate) {
-              const resourceId = BaseResources.extractPrimitiveValue(item.id?.value || item.id)
-              if (resourceId) {
-                const processedItem = await coverManager.processCoverForResource(item, resourceType.value, resourceId)
-                if (!isBatchSaveScopeCurrent(scope)) return
-                if (processedItem) {
-                  Object.assign(item, processedItem)
-                }
-              }
+              const processedItem = await coverManager.processCoverForResource(candidate, descriptor.pageType, menuTarget.id)
+              if (!isResourceMenuMutationTargetCurrent(menuTarget)) return false
+              if (processedItem) Object.assign(candidate, processedItem)
             }
-            
-            // 仅当更新了 resourcePath、且当前没有 folderSize 数据时才计算大小（不覆盖已有值）
             if (updates.resourcePath && isElectronEnvironment.value) {
-              const cardConfig = item.constructor?.cardDisplayConfig || 
-                               (typeof item.constructor?.getCardDisplayConfig === 'function' 
-                                 ? item.constructor.getCardDisplayConfig() 
-                                 : null)
+              const candidateItem: any = candidate
+              const cardConfig = candidateItem.constructor?.cardDisplayConfig ||
+                (typeof candidateItem.constructor?.getCardDisplayConfig === 'function'
+                  ? candidateItem.constructor.getCardDisplayConfig()
+                  : null)
               if (cardConfig?.badge?.field === 'folderSize') {
-                const folderSize = BaseResources.extractPrimitiveValue(item.folderSize?.value ?? item.folderSize)
+                const folderSize = BaseResources.extractPrimitiveValue(candidateItem.folderSize?.value ?? candidateItem.folderSize)
                 if (folderSize === undefined || folderSize === null) {
-                  await calculateAndUpdateResourceSize(
-                    item, 
-                    isElectronEnvironment.value, 
-                    resourceType.value === 'Game' // 游戏类型计算文件夹大小
-                  )
-                  if (!isBatchSaveScopeCurrent(scope)) return
+                  await calculateAndUpdateResourceSize(candidateItem, isElectronEnvironment.value, descriptor.pageType === 'Game')
+                  if (!isResourceMenuMutationTargetCurrent(menuTarget)) return false
                 }
               }
             }
-            
-            // 保存数据
-            if (!isBatchSaveScopeCurrent(scope)) return
-            await saveData()
-          }
-        },
-        onDelete: async (id: string) => {
-          const scope = captureBatchSaveScope()
-          const index = scope.items.findIndex((i: any) => (i.id?.value || i.id) === id)
-          if (index > -1) {
-            if (isFolderWindow.value) {
-              const item = scope.items[index]
-              const itemType = BaseResources.extractPrimitiveValue(item.resourceType?.value || item.resourceType)
-              await enqueueResourceViewWrite(scope, async currentScope => {
-                if (!currentScope.items.includes(item)) return
-                await scopedSaver.deleteSavedResource(id, itemType)
-                if (!isBatchSaveScopeCurrent(currentScope)) return
-                const currentIndex = currentScope.items.indexOf(item)
-                if (currentIndex >= 0) currentScope.items.splice(currentIndex, 1)
+            const candidateData = candidate.getSaveData()
+            if (!isResourceMenuMutationTargetCurrent(menuTarget)) return false
+            const saver = getCacheOnlyResourceSaver(menuTarget)
+            try {
+              const saved = await enqueueResourceViewWrite(scope, async currentScope => {
+                if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(menuTarget)) {
+                  return { persisted: false, projected: false }
+                }
+                await saver.saveResourceCandidate(item, candidateData)
+                if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(menuTarget)) {
+                  return { persisted: true, projected: false }
+                }
+                projectSavedCandidateToCache(menuTarget, before, candidateData)
+                await folderTree.loadChildren(menuTarget.cacheFolderId!, cacheOnlyPageIdForTarget(menuTarget))
+                return { persisted: true, projected: true }
               })
-              return
+              return saved.persisted ? undefined : false
+            } catch (error) {
+              if (error instanceof Error && error.message === 'RESOURCE_SCOPE_CHANGED') return false
+              throw error
             }
-            scope.items.splice(index, 1)
-            
-            // 保存数据
-            await saveData()
           }
+
+          if (menuTarget && !scope.items.some((candidate) => sameResourceObjectReference(candidate, item))) return false
+          const descriptor = registeredResourceInstanceDescriptor(item)
+          if (menuTarget && !descriptor) return false
+
+          // Update the existing current page instance only. Menu snapshots prevent
+          // a same-id replacement from being selected by this id-only CRUD API.
+          Object.keys(updates).forEach(key => {
+            if (item[key] && typeof item[key] === 'object' && 'value' in item[key]) {
+              item[key].value = BaseResources.extractPrimitiveValue(updates[key])
+            } else {
+              item[key] = updates[key]
+            }
+          })
+
+          const hasCoverUpdate = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'].some(
+            field => updates[field] !== undefined,
+          )
+          if (hasCoverUpdate) {
+            const resourceId = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
+            if (resourceId) {
+              const processedItem = await coverManager.processCoverForResource(
+                item,
+                descriptor?.pageType ?? resourceType.value,
+                resourceId,
+              )
+              if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
+              if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
+              if (processedItem) Object.assign(item, processedItem)
+            }
+          }
+
+          if (updates.resourcePath && isElectronEnvironment.value) {
+            const cardConfig = item.constructor?.cardDisplayConfig ||
+              (typeof item.constructor?.getCardDisplayConfig === 'function'
+                ? item.constructor.getCardDisplayConfig()
+                : null)
+            if (cardConfig?.badge?.field === 'folderSize') {
+              const folderSize = BaseResources.extractPrimitiveValue(item.folderSize?.value ?? item.folderSize)
+              if (folderSize === undefined || folderSize === null) {
+                await calculateAndUpdateResourceSize(
+                  item,
+                  isElectronEnvironment.value,
+                  descriptor?.pageType === 'Game',
+                )
+                if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
+                if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
+              }
+            }
+          }
+
+          if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
+          if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
+          await saveData()
+        },
+        onDelete: async (id: string): Promise<void | false> => {
+          const menuTarget = menuRemoveTargets.get(id) ?? null
+          const scope = menuTarget?.scope ?? captureBatchSaveScope()
+          if (!isBatchSaveScopeCurrent(scope)) return false
+          if (menuTarget && (menuTarget.id !== id || !isResourceMenuMutationTargetCurrent(menuTarget))) return false
+
+          if (menuTarget?.cacheOnly) {
+            const saver = getCacheOnlyResourceSaver(menuTarget)
+            try {
+              const deleted = await enqueueResourceViewWrite(scope, async currentScope => {
+                if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(menuTarget)) {
+                  return { deleted: false, projected: false }
+                }
+                await saver.deleteSavedResource(menuTarget.id, menuTarget.rawType)
+                if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(menuTarget)) {
+                  return { deleted: true, projected: false }
+                }
+                removeCachedResourceReference(menuTarget)
+                await folderTree.loadChildren(menuTarget.cacheFolderId!, cacheOnlyPageIdForTarget(menuTarget))
+                return { deleted: true, projected: true }
+              })
+              return deleted.deleted ? undefined : false
+            } catch (error) {
+              if (error instanceof Error && error.message === 'RESOURCE_SCOPE_CHANGED') return false
+              throw error
+            }
+          }
+
+          const index = menuTarget
+            ? scope.items.findIndex((candidate) => sameResourceObjectReference(candidate, menuTarget.resource))
+            : scope.items.findIndex((candidate: any) => String(candidate.id?.value ?? candidate.id ?? '') === id)
+          if (index < 0) return false
+          const item = scope.items[index]
+          if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
+          if (isFolderWindow.value) {
+            const itemType = menuTarget?.rawType ?? BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType)
+            try {
+              const deleted = await enqueueResourceViewWrite(scope, async currentScope => {
+                if (!isBatchSaveScopeCurrent(currentScope) ||
+                    !currentScope.items.some((candidate) => sameResourceObjectReference(candidate, item)) ||
+                    (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget))) return false
+                await scopedSaver.deleteSavedResource(id, String(itemType ?? ''))
+                if (!isBatchSaveScopeCurrent(currentScope) ||
+                    (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget))) {
+                  return { deleted: true, projected: false }
+                }
+                const currentIndex = currentScope.items.findIndex((candidate) => sameResourceObjectReference(candidate, item))
+                if (currentIndex >= 0) currentScope.items.splice(currentIndex, 1)
+                return { deleted: true, projected: true }
+              })
+              if (deleted === false) return false
+              return deleted.deleted ? undefined : false
+            } catch (error) {
+              if (error instanceof Error && error.message === 'RESOURCE_SCOPE_CHANGED') return false
+              throw error
+            }
+          }
+          scope.items.splice(index, 1)
+          await saveData()
         },
         onLoad: async () => {
           // 数据已在 onMounted 时加载
@@ -4190,6 +5359,12 @@ export default defineComponent({
       //   ]
       // }
     })
+
+    watch(resourcePage.showEditDialog, (visible) => {
+      if (visible) return
+      menuEditTarget.value = null
+      menuEditResourceClass.value = ResourceClass
+    }, { flush: 'sync' })
 
     // Empty folder copy describes this scope, not its populated parent library.
     const scopedEmptyStateConfig = computed(() => emptyStateKind.value === 'folder'
@@ -4247,6 +5422,7 @@ export default defineComponent({
         case 'read-v2':
         case 'visit':
         case 'launch':
+          if (actionKey === 'read-v2') return handleResourceAction(item, { handlerName: 'openEpubReaderV2' })
           return handleResourceAction(item)
         case 'launchWithLocale':
           return handleResourceAction(item, { handlerName: 'launchWithLocale' })
@@ -4307,9 +5483,13 @@ export default defineComponent({
 
     const confirmScraperUpdate = async (match: any) => {
       const item = scraperCurrentItem.value
-      if (!item || !window.electronAPI?.scraperDbApply || !isElectronEnvironment.value) return
-      const rt = resourceType.value
-      const scraperTable = RESOURCE_TYPE_TO_SCRAPER_TABLE[rt]
+      const target = scraperContextTarget.value
+      if (!item || !target || target.resource !== item || !isResourceMenuMutationTargetCurrent(target) ||
+          !window.electronAPI?.scraperDbApply || !isElectronEnvironment.value) {
+        closeScraperDialog()
+        return
+      }
+      const scraperTable = scraperTableForResource(item)
       const mainId = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
       if (!mainId || !scraperTable || !match?.jsonData) {
         notify.toast('error', '刮削', '参数不完整')
@@ -4317,29 +5497,61 @@ export default defineComponent({
         return
       }
       try {
-        const res = await window.electronAPI.scraperDbApply(scraperTable, mainId, match.jsonData)
-        if (res?.ok) {
-          const scraped = typeof match.jsonData === 'string' ? JSON.parse(match.jsonData) : match.jsonData
-          for (const [key, value] of Object.entries(scraped)) {
-            if (key === 'id' || SCRAPER_ONLY_KEYS.includes(key)) continue
-            const f = item[key]
-            const current = f && typeof f === 'object' && 'value' in f ? f.value : item[key]
-            const isEmpty = current === null || current === undefined || current === ''
-            if (isEmpty && value !== null && value !== undefined && value !== '') {
-              if (f && typeof f === 'object' && 'value' in f) {
-                f.value = value
-              } else {
-                item[key] = value
-              }
-            }
+        const before = item.getSaveData()
+        const scraped = typeof match.jsonData === 'string' ? JSON.parse(match.jsonData) : match.jsonData
+        const updates: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(scraped)) {
+          if (key === 'id' || key === 'resourceType' || SCRAPER_ONLY_KEYS.includes(key)) continue
+          const field = item[key]
+          const current = field && typeof field === 'object' && 'value' in field ? field.value : item[key]
+          if ((current === null || current === undefined || current === '') && value !== null && value !== undefined && value !== '') {
+            updates[key] = value
           }
-          await saveData()
+        }
+
+        const result = await enqueueResourceViewWrite(target.scope, async currentScope => {
+          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
+            return { stale: true as const }
+          }
+          const applied = await window.electronAPI!.scraperDbApply!(scraperTable, mainId, match.jsonData)
+          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
+            return { stale: true as const }
+          }
+          if (!applied?.ok) return { stale: false as const, applied }
+
+          if (target.cacheOnly) {
+            const candidate = buildResourceMenuEditCandidate(target, updates)
+            const saver = getCacheOnlyResourceSaver(target)
+            const candidateData = candidate.getSaveData()
+            await saver.saveResourceCandidate(item, candidateData)
+            if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
+              return { stale: true as const }
+            }
+            projectSavedCandidateToCache(target, before, candidateData)
+            await folderTree.loadChildren(target.cacheFolderId!, cacheOnlyPageIdForTarget(target))
+          } else {
+            for (const [key, value] of Object.entries(updates)) {
+              const field = item[key]
+              if (field && typeof field === 'object' && 'value' in field) field.value = value
+              else item[key] = value
+            }
+            await persistPageScope(currentScope)
+          }
+          return { stale: false as const, applied }
+        })
+        if (result.stale) {
+          notify.toast('warning', '刮削', '资源上下文已变化，未更新当前界面')
+        } else if (result.applied?.ok) {
           notify.toast('success', '刮削', '补全成功')
         } else {
-          notify.toast('error', '刮削', res?.message || '更新失败')
+          notify.toast('error', '刮削', result.applied?.message || '更新失败')
         }
       } catch (e: any) {
-        notify.toast('error', '刮削', e?.message || '更新失败')
+        if (e instanceof Error && e.message === 'RESOURCE_SCOPE_CHANGED') {
+          notify.toast('warning', '刮削', '资源上下文已变化，未更新当前界面')
+        } else {
+          notify.toast('error', '刮削', e?.message || '更新失败')
+        }
       }
       closeScraperDialog()
     }
@@ -4347,21 +5559,68 @@ export default defineComponent({
       showScraperDialog.value = false
       scraperMatches.value = []
       scraperCurrentItem.value = null
+      scraperContextTarget.value = null
     }
 
     // 右键菜单与详情面板复用同一套逻辑：按 key 派发到 handleDetailActionImpl
+    const openContextMenuEdit = (item: BaseResources) => {
+      if (menuEditTarget.value || resourcePage.showEditDialog.value) {
+        notify.toast('warning', '编辑信息', '已有资源编辑正在进行')
+        return
+      }
+      const target = captureResourceMenuMutationTarget(item)
+      if (!target) {
+        notify.toast('warning', '编辑信息', '资源已变化，请重新打开菜单后重试')
+        return
+      }
+      menuEditTarget.value = target
+      menuEditResourceClass.value = target.resourceClass
+      const result = handleDetailActionImpl('edit', item)
+      if (!resourcePage.showEditDialog.value) {
+        menuEditTarget.value = null
+        menuEditResourceClass.value = ResourceClass
+      }
+      return result
+    }
+
+    const removeContextMenuResource = async (item: BaseResources): Promise<void> => {
+      const target = captureResourceMenuMutationTarget(item)
+      if (!target) {
+        notify.toast('warning', '移除记录', '资源已变化，请重新打开菜单后重试')
+        return
+      }
+      if (menuRemoveTargets.has(target.id)) {
+        notify.toast('warning', '移除记录', '该资源已有移除确认正在进行')
+        return
+      }
+      menuRemoveTargets.set(target.id, target)
+      try {
+        await handleDetailActionImpl('remove', item)
+      } finally {
+        if (menuRemoveTargets.get(target.id) === target) menuRemoveTargets.delete(target.id)
+      }
+    }
+
     contextMenuHandlers.launch = (item: any) => handleDetailActionImpl('launch', item)
     contextMenuHandlers.launchWithLocale = (item: any) => handleDetailActionImpl('launchWithLocale', item)
     contextMenuHandlers.folder = (item: any) => handleDetailActionImpl('folder', item)
     contextMenuHandlers['screenshot-folder'] = (item: any) => handleDetailActionImpl('screenshot-folder', item)
     contextMenuHandlers.terminate = (item: any) => handleDetailActionImpl('terminate', item)
-    contextMenuHandlers.edit = (item: any) => handleDetailActionImpl('edit', item)
-    contextMenuHandlers.remove = (item: any) => handleDetailActionImpl('remove', item)
-    contextMenuHandlers.delete = (item) => handleDetailActionImpl('remove', item)
+    contextMenuHandlers.edit = (item: any) => openContextMenuEdit(item)
+    contextMenuHandlers.remove = (item: any) => removeContextMenuResource(item)
+    contextMenuHandlers.delete = (item: any) => removeContextMenuResource(item)
+    contextMenuHandlers.toggleFavorite = async (item: BaseResources) => {
+      if (!isResourceLibraryPayloadCurrent(item)) return
+      try {
+        await handleToggleFavorite(item)
+      } catch {
+        // favoriteService already reports the single failure toast.
+      }
+    }
     contextMenuHandlers.play = (item) => handleResourceAction(item)
     contextMenuHandlers.open = (item) => handleResourceAction(item)
     contextMenuHandlers.read = (item) => handleResourceAction(item)
-    contextMenuHandlers['read-v2'] = (item) => handleResourceAction(item)
+    contextMenuHandlers['read-v2'] = (item) => handleResourceAction(item, { handlerName: 'openEpubReaderV2' })
     contextMenuHandlers.visit = (item) => handleResourceAction(item)
     // 这些菜单键已有生产菜单定义；当前 GRV 没有额外的 favicon/播放列表状态所有者，保持安全无副作用。
     contextMenuHandlers['refresh-favicon'] = () => {}
@@ -4394,14 +5653,106 @@ export default defineComponent({
       const handler = proxy?.handleFolderCardContextMenu
       if (typeof handler === 'function') handler(payload)
     }
-    const isResourceLibraryPayloadCurrent = (resource: BaseResources): boolean => {
-      if (!BaseResources.extractPrimitiveValue(resource.id)?.toString().trim()) return false
-      const containsSameInstance = (candidates: readonly unknown[]): boolean =>
-        candidates.some((candidate) => candidate === resource)
-      if (containsSameInstance(items.value)) return true
-      return Array.from(folderTree.childrenCache.value.values()).some((cache) =>
-        containsSameInstance(cache.resources),
+    function isResourceLibraryPayloadCurrent(resource: BaseResources): boolean {
+      const descriptor = registeredResourceInstanceDescriptor(resource)
+      const rawId = BaseResources.extractPrimitiveValue(resource.id)
+      if (!descriptor || (typeof rawId !== 'string' && typeof rawId !== 'number') || !String(rawId).trim()) return false
+      const resourceId = String(rawId).trim()
+      const replacedRootInstance = items.value.find((candidate) => {
+        if (!(candidate instanceof BaseResources) || sameResourceObjectReference(candidate, resource)) return false
+        const candidateId = BaseResources.extractPrimitiveValue(candidate.id)
+        const candidateType = BaseResources.extractPrimitiveValue(candidate.resourceType)
+        return String(candidateId ?? '').trim() === resourceId &&
+          normalizeMediaResourceIdentity(typeof candidateType === 'string' ? candidateType : null) === descriptor.canonicalType
+      })
+      if (replacedRootInstance) return false
+      if (items.value.some((candidate) => sameResourceObjectReference(candidate, resource))) return true
+      return folderTreeResourceSources(resource).length > 0
+    }
+    const executableMenuActionSnapshots = new WeakMap<object, ExecutableMenuActionSnapshot>()
+    const reportExecutableMenuStateChanged = (snapshot: ExecutableMenuActionSnapshot): void => {
+      if (snapshot.stateChangeNotified) return
+      snapshot.stateChangeNotified = true
+      notify.toast(
+        'warning',
+        String(i18n.global.t('common.executableMenu.stateChangedTitle')),
+        String(i18n.global.t('common.executableMenu.stateChangedBody')),
       )
+    }
+    const isExecutableMenuActionTargetCurrent = (
+      snapshot: ExecutableMenuActionSnapshot,
+      resource: unknown,
+    ): boolean => {
+      const target = snapshot.target
+      if (!target || !sameResourceObjectReference(resource, target.resource) ||
+          !isResourceMenuMutationTargetCurrent(target)) return false
+      return true
+    }
+    const isExecutableMenuActionRuntimeCurrent = (snapshot: ExecutableMenuActionSnapshot): boolean => {
+      const target = snapshot.target
+      if (!target) return false
+      const runtime = gameRunningStore.getRunningGame(target.id)
+      if (!snapshot.wasRunning) return runtime === undefined
+      return runtime !== undefined && snapshot.runtime !== null &&
+        runtime.pid === snapshot.runtime.pid && runtime.startTime === snapshot.runtime.startTime
+    }
+    const consumeExecutableMenuActionSnapshot = (menuItem: unknown): ExecutableMenuActionSnapshot | null => {
+      if (menuItem === null || typeof menuItem !== 'object') return null
+      const rawMenuItem = toRaw(menuItem)
+      const snapshot = executableMenuActionSnapshots.get(rawMenuItem as object) ?? null
+      if (snapshot) executableMenuActionSnapshots.delete(rawMenuItem as object)
+      return snapshot
+    }
+    const prepareExecutableContextMenuItems = (
+      resource: BaseResources,
+      descriptor: RegisteredResourceDescriptor,
+      items: any[],
+    ): any[] => {
+      if (descriptor.resourceClass?.actionConfig?.handlerName !== 'launchExecutable' ||
+          (descriptor.pageType !== 'Game' && descriptor.pageType !== 'Software')) return items
+
+      const target = captureResourceMenuMutationTarget(resource)
+      const runtime = target ? gameRunningStore.getRunningGame(target.id) : undefined
+      const wasRunning = runtime !== undefined
+      const makeSnapshot = (actionKey: ExecutableMenuActionKey): ExecutableMenuActionSnapshot => ({
+        target,
+        actionKey,
+        wasRunning,
+        runtime: runtime ? { pid: runtime.pid, startTime: runtime.startTime } : null,
+        stateChangeNotified: false,
+      })
+      const projectedItems: any[] = []
+      for (const item of items) {
+        if (item?.key === 'launch') {
+          if (wasRunning) {
+            const labelKey = descriptor.pageType === 'Game'
+              ? 'common.executableMenu.forceStopGame'
+              : 'common.executableMenu.forceStopSoftware'
+            const terminateItem = {
+              ...item,
+              key: 'terminate',
+              icon: 'icon:stop',
+              label: String(i18n.global.t(labelKey)),
+            }
+            executableMenuActionSnapshots.set(toRaw(terminateItem) as object, makeSnapshot('terminate'))
+            projectedItems.push(terminateItem)
+          } else {
+            executableMenuActionSnapshots.set(toRaw(item) as object, makeSnapshot('launch'))
+            projectedItems.push(item)
+          }
+          continue
+        }
+        if (item?.key === 'launchWithLocale') {
+          if (!wasRunning) {
+            executableMenuActionSnapshots.set(toRaw(item) as object, makeSnapshot('launchWithLocale'))
+            projectedItems.push(item)
+          }
+          continue
+        }
+        if (wasRunning && item?.key === 'terminate') continue
+        projectedItems.push(item)
+      }
+      return projectedItems
     }
     const isFolderLibraryPayloadCurrent = (folder: ResourceFolderData): boolean => {
       if (!folder.id.trim()) return false
@@ -4961,13 +6312,29 @@ export default defineComponent({
       return null
     }
 
+    function resolveWorkspaceTabScrollElement(): HTMLElement | null {
+      const root = workspaceRoot.value
+      if (!root) return null
+
+      const main = root.querySelector<HTMLElement>(
+        '.generic-resource-workspace > .adaptive-workspace-shell__main',
+      )
+      const view = main?.ownerDocument.defaultView
+      if (main && view) {
+        const overflowY = view.getComputedStyle(main).overflowY
+        if (overflowY === 'auto' || overflowY === 'scroll') return main
+      }
+
+      return root.querySelector<HTMLElement>('.resource-content')
+    }
+
     function captureWorkspaceTabState(): WorkspaceTabStateSnapshot {
       const selectedIds = Array.from(selectedItems.value).filter(id => typeof id === 'string' && id.length <= 256)
       const detailResourceId = primitiveWorkspaceResourceId(detailPanel.selectedItem.value)
       const selectionId = selectedIds[0] || detailResourceId
       const pageNumber = Number(resourcePage.currentPage.value)
       const detailPageNumber = Number(imagePagesComposable.detailCurrentPage.value)
-      const scrollTop = workspaceRoot.value?.querySelector<HTMLElement>('.resource-content')?.scrollTop ?? 0
+      const scrollTop = resolveWorkspaceTabScrollElement()?.scrollTop ?? 0
       return {
         selectionId,
         selectedIds,
@@ -5003,7 +6370,7 @@ export default defineComponent({
       }
       await nextTick()
       if (workspaceTabDisposed) return
-      const scrollElement = workspaceRoot.value?.querySelector<HTMLElement>('.resource-content')
+      const scrollElement = resolveWorkspaceTabScrollElement()
       if (scrollElement) scrollElement.scrollTop = state.scrollTop
     }
 
@@ -5850,58 +7217,106 @@ export default defineComponent({
     }
 
     async function handleGroupPlay() {
-      if (!selectedGroup.value || !selectedGroup.value.hasMain) {
+      return handleGroupPlayCapture(captureGroupPlay(selectedGroup.value))
+    }
+
+    async function handleGroupPlayCapture(capture: GroupPlayCapture | null) {
+      if (!capture || !capture.hasMain || !capture.mainResourceId || !capture.mainResourceType) {
         notify.toast('warning', '', t('mediaGroups.mainMissingCannotPlay')); return
       }
-      const mainMember = selectedGroup.value.members.find(m => m.role === 'main')
-      if (!mainMember) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
+      const resourceId = capture.mainResourceId
+      const canonicalIdentity = normalizeMediaResourceIdentity(capture.mainResourceType)
+      if (!canonicalIdentity || !resourceId) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
 
-      const resourceId = mainMember.resourceId
-      const canonicalIdentity = normalizeMediaResourceIdentity(mainMember.resourceType)
-      if (!canonicalIdentity) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
+      const scope = captureBatchSaveScope()
+      const groupId = capture.groupId
+      const groupPageId = capture.pageId
+      const groupVersion = capture.version
+      const mainType = capture.mainResourceType
+      const playGeneration = ++groupPlayGeneration
+      const groupIsCurrent = () => {
+        if (novelReaderDisposed || !isBatchSaveScopeCurrent(scope) ||
+            currentPageId.value !== groupPageId || !groupId || !groupPageId) return false
+        const currentGroup = mg.groups.value.find(candidate => String(candidate.id) === groupId)
+        if (currentGroup !== capture.group || currentGroup.pageId !== groupPageId || currentGroup.version !== groupVersion ||
+            currentGroup.hasMain !== capture.hasMain) return false
+        const currentMain = currentGroup.members.find(member => member.role === 'main')
+        return !!currentMain && currentMain.role === 'main' &&
+          String(currentMain.resourceId ?? '').trim() === resourceId &&
+          String(currentMain.resourceType ?? '') === mainType &&
+          normalizeMediaResourceIdentity(currentMain.resourceType) === canonicalIdentity
+      }
+      const isCurrent = () => groupPlayGeneration === playGeneration && groupIsCurrent()
+      if (!isCurrent()) return
 
-      // Step 1: search current items by canonical identity + resourceId
-      let item = items.value.find((it: any) => {
-        const id = it.id?.value || it.id
-        const itIdentity = normalizeMediaResourceIdentity(it.resourceType?.value || it.resourceType)
-        return id === resourceId && itIdentity === canonicalIdentity
-      })
+      const matchesMain = (candidate: unknown): candidate is BaseResources => {
+        if (!(candidate instanceof BaseResources)) return false
+        const id = BaseResources.extractPrimitiveValue(candidate.id)
+        const type = BaseResources.extractPrimitiveValue(candidate.resourceType)
+        return String(id ?? '').trim() === resourceId &&
+          normalizeMediaResourceIdentity(typeof type === 'string' ? type : null) === canonicalIdentity
+      }
 
-      // Step 2: fallback SQLite lookup using shared pageId mapping
+      let item: BaseResources | null = scope.items.find(matchesMain) ?? null
+      let sourcePageId = item ? groupPageId : ''
+
+      // Reuse the exact current folder-cache instance when the page already owns it.
       if (!item) {
-        try {
-          const api = (window as any).electronAPI
-          const pid = resolveMediaPageId(canonicalIdentity)
-          if (pid && api?.sqliteGetPageData) {
-            const data = await api.sqliteGetPageData(pid)
-            if (data?.ok && Array.isArray(data.data)) {
-              const raw = data.data.find((r: any) =>
-                r.id === resourceId && normalizeMediaResourceIdentity(r.resourceType) === canonicalIdentity
-              )
-              if (raw) {
-                const ResourceClass = getResourceClassForItem(raw)
-                if (ResourceClass) {
-                  item = ResourceClass.fromJSON ? ResourceClass.fromJSON(raw) : new ResourceClass(raw)
-                }
-              }
+        for (const cache of folderTree.childrenCache.value.values()) {
+          const cached = cache.resources.find((row: unknown) => {
+            if (!row || typeof row !== 'object') return false
+            const instance = row instanceof BaseResources ? row : folderTreeResourceInstances.get(row as object)
+            return matchesMain(instance)
+          })
+          if (cached && typeof cached === 'object') {
+            const instance = cached instanceof BaseResources ? cached : folderTreeResourceInstances.get(cached as object)
+            if (matchesMain(instance) && isResourceLibraryPayloadCurrent(instance)) {
+              item = instance
+              sourcePageId = groupPageId
+              break
             }
           }
-        } catch (_) {}
-      }
-
-      if (!item) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
-
-      try {
-        const result = await executeActionHandler(item, {
-          isElectronEnvironment: isElectronEnvironment.value,
-          updateResource: updateResource,
-        })
-        if (!result.ok) {
-          notify.toast('error', '', result.code || t('mediaGroups.playFailed'))
         }
-      } catch (e: any) {
-        notify.toast('error', '', e?.message || t('mediaGroups.playFailed'))
       }
+
+      // Group view already holds rows hydrated from their actual owner pages.
+      if (!item) {
+        const referenced = groupReferencedResources.value.find(entry => matchesMain(entry.resource))
+        if (referenced && isCurrent()) {
+          item = referenced.resource as BaseResources
+          sourcePageId = referenced.pageId
+        }
+      }
+
+      // Resolve cross-page and custom-category members through the shared row hydrator.
+      if (!item) {
+        const api = window.electronAPI
+        const rows = await readMediaResourceRows(
+          [{ resourceType: mainType, resourceId }],
+          api?.sqliteGetPageData ? pageId => api.sqliteGetPageData(pageId) : undefined,
+          isCurrent,
+          groupPageId,
+          api?.categoriesForResource ? reference => api.categoriesForResource(reference) : undefined,
+        )
+        if (!isCurrent()) return
+        const resolved = rows.get(mediaResourceKey(mainType, resourceId))
+        if (resolved) {
+          const hydrated = hydrateMediaResource(resolved.row, { resourceType: mainType, resourceId })
+          if (hydrated instanceof BaseResources && matchesMain(hydrated)) {
+            item = hydrated
+            sourcePageId = resolved.pageId
+          }
+        }
+      }
+
+      if (!item || !sourcePageId) {
+        if (isCurrent()) notify.toast('error', '', t('mediaGroups.mainResourceNotFound'))
+        return
+      }
+      if (!isCurrent()) return
+
+      const sourceCapture: NovelActionSourceCapture = { scope, sourcePageId, isCurrent }
+      await handleResourceActionWithSource(item, undefined, sourceCapture)
     }
 
     const MERGE_LIMIT = 200
@@ -6234,8 +7649,16 @@ export default defineComponent({
       // 小说阅读器相关
       showNovelReader,
       currentReadingNovel,
+      isTextNovelReader,
+      novelReaderDialog,
+      novelReaderTitleId,
+      novelReaderCloseErrorId,
+      readerCloseError,
+      handleTextReaderEscape,
       showEbookReaderV2,
       ebookReaderV2FilePath,
+      novelReaderSession,
+      novelReaderResolvedPath,
       epubReadingSession,
       ebookNavigation,
       ebookBookAvailable,
@@ -6255,7 +7678,14 @@ export default defineComponent({
       getTextReaderExitOwner,
       getSortSaveExitOwner,
       getMediaGroupWriteExitOwner,
-      getPageExitOwners: () => [pageWrites.owner, getSortSaveExitOwner(), getMediaGroupWriteExitOwner(), getWorkspacePanelsExitOwner(), getTextReaderExitOwner()].filter(owner => owner !== null),
+      getPageExitOwners: () => [
+        pageWrites.owner,
+        getSortSaveExitOwner(),
+        getMediaGroupWriteExitOwner(),
+        getWorkspacePanelsExitOwner(),
+        getTextReaderExitOwner(),
+        ...Array.from(novelReaderSourceSessions, session => session.progressOwner.owner),
+      ].filter(owner => owner !== null),
       getNovelNameByPath,
       handlePdfPageChanged,
       getFileExists, // 获取文件存在性状态
@@ -6426,6 +7856,13 @@ export default defineComponent({
       expandedChildrenError,
       expandedChildrenWarning,
       handleFolderClick,
+      getFolderTreeResourceInstance,
+      getFolderTreeMediaCardType,
+      getFolderTreeResourceMeta,
+      handleFolderTreeResourceAction,
+      handleFolderTreeResourceClick,
+      handleFolderTreeResourceContextMenu,
+      toggleFolderTreeResourceSelection,
       handleExpandedFolderImport,
       handleDeleteFolderAndCollapse: deleteFolderAndCollapse,
       handleUnassignResourceAndRefresh: unassignResourceAndRefresh,
@@ -6440,6 +7877,7 @@ export default defineComponent({
       handleSearchQueryChanged: resourcePage.handleSearchQueryChanged,
       handleSortByChanged: resourcePage.handleSortByChanged,
       handleContextMenuClick: handleContextMenuClickWrapper,
+      prepareExecutableContextMenuItems,
 		// 文件夹菜单项调度（第8阶段）
 		handleFolderMenuAction(itemKey: string, resource: any) {
 			if (itemKey === 'assignToFolder') {
@@ -6466,6 +7904,7 @@ export default defineComponent({
       isFolderWindow,
       // 编辑对话框相关
       ResourceClass,
+      menuEditResourceClass,
       allTags,
       availableTagsByField,
       // 编辑对话框状态和方法（从 resourcePage 获取）
@@ -6611,25 +8050,57 @@ export default defineComponent({
         return
       }
 
-      // 为每个资源生成动态右键菜单
-      const pfid = item.parentFolderId && typeof item.parentFolderId === 'object' && 'value' in item.parentFolderId
-        ? item.parentFolderId.value
-        : item.parentFolderId
+      const descriptor = registeredResourceInstanceDescriptor(item)
+      const staticItems = descriptor?.resourceClass?.contextMenuItems
+      if (!descriptor || !Array.isArray(staticItems) || staticItems.length === 0) return
+
+      // Each card owns a fresh recursive projection from its registered runtime class.
+      let dynamicItems = cloneResourceContextMenuItems(staticItems)
+      const projectExecutableMenu = (this as any).prepareExecutableContextMenuItems
+      if (typeof projectExecutableMenu === 'function') {
+        dynamicItems = projectExecutableMenu(item, descriptor, dynamicItems)
+      }
+      const rawType = BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType)
+      if (typeof rawType === 'string' && normalizeMediaResourceIdentity(rawType) === 'novel') {
+        const rawNovelPath = BaseResources.extractPrimitiveValue(
+          item.resourcePath?.value || item.filePath?.value || item.resourcePath || item.filePath,
+        )
+        const isEpub = classifyNovelFile(typeof rawNovelPath === 'string' ? rawNovelPath : '') === 'epub'
+        const filterNovelV2 = (entries: any[]): any[] => entries.flatMap((entry) => {
+          if (entry?.key === 'read-v2') return isEpub ? [{ ...entry, label: '使用 EPUB 阅读器 V2' }] : []
+          if (Array.isArray(entry?.children)) return [{ ...entry, children: filterNovelV2(entry.children) }]
+          return [entry]
+        })
+        dynamicItems = filterNovelV2(dynamicItems)
+      }
+      if (typeof rawType === 'string' && isFavoritableResourceType(rawType) &&
+          !dynamicItems.some(menuItem => menuItem.key === 'toggleFavorite')) {
+        const primaryKeys = new Set(['launch', 'terminate', 'open', 'play', 'read', 'read-v2', 'visit'])
+        const primaryIndex = dynamicItems.findIndex(menuItem => primaryKeys.has(menuItem.key))
+        const detailIndex = dynamicItems.findIndex(menuItem => menuItem.key === 'detail')
+        const insertAt = primaryIndex >= 0 ? primaryIndex + 1 : Math.max(0, detailIndex + 1)
+        dynamicItems.splice(insertAt, 0, {
+          key: 'toggleFavorite',
+          icon: isResourceFavorited(item) ? 'star-filled' : 'star-outline',
+          label: i18n.global.t(isResourceFavorited(item) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff') as string,
+        })
+      }
+
+      if (scraperTableForResource(item)) {
+        dynamicItems.push({ key: 'scraper', icon: 'import', label: '刮削' })
+      }
+      dynamicItems.push({ key: 'manageCategories', icon: 'category-center', label: i18n.global.t('categories.contextMenu.manage') as string })
+
+      const pfid = BaseResources.extractPrimitiveValue(item.parentFolderId)
       const hasParent = pfid != null && String(pfid) !== ''
-      const dynamicItems = [
-        ...(this.ResourceClass?.contextMenuItems || []),
-        { key: 'scraper', icon: 'import', label: '刮削' },
-        { key: 'manageCategories', icon: 'category-center', label: i18n.global.t('categories.contextMenu.manage') },
-        ...(hasParent
-          ? [
-              { key: 'moveToFolder', icon: 'folder-open', label: '移动到文件夹' },
-              { key: 'unassignFromFolder', icon: 'unlock', label: '解除文件夹归属' },
-            ]
-          : [
-              { key: 'assignToFolder', icon: 'folder', label: '加入文件夹' },
-            ]
-        ),
-      ]
+      if (hasParent) {
+        dynamicItems.push(
+          { key: 'moveToFolder', icon: 'folder-open', label: '移动到文件夹' },
+          { key: 'unassignFromFolder', icon: 'unlock', label: '解除文件夹归属' },
+        )
+      } else {
+        dynamicItems.push({ key: 'assignToFolder', icon: 'folder', label: '加入文件夹' })
+      }
       baseView.showContextMenuHandler(event, item, dynamicItems)
     },
 
@@ -6880,6 +8351,16 @@ export default defineComponent({
   overflow: hidden;
 }
 
+.generic-resource-workspace.adaptive-workspace-shell {
+  --workspace-gap: clamp(0.5rem, 1vw, 0.75rem);
+}
+
+@media (max-width: 50rem) {
+  .generic-resource-workspace.adaptive-workspace-shell {
+    --workspace-gap: 0.5rem;
+  }
+}
+
 .generic-resource-workspace :deep(.adaptive-workspace-shell__main) {
   min-width: 0;
   min-height: 0;
@@ -6887,9 +8368,37 @@ export default defineComponent({
 }
 
 .generic-resource-workspace :deep(.library-page-frame) {
+  position: relative;
   height: 100%;
   min-width: 0;
   min-height: 0;
+  border-radius: var(--radius-xl);
+}
+
+.generic-resource-workspace :deep(.library-page-frame)::before,
+.grv-left-column::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.generic-resource-workspace.adaptive-workspace-shell :deep(.adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay)) {
+  position: relative;
+  border-radius: var(--radius-xl);
+}
+
+.generic-resource-workspace.adaptive-workspace-shell :deep(.adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay))::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .generic-resource-workspace :deep(.grv-right-context-panel.resource-context-panel) {
@@ -6912,13 +8421,15 @@ export default defineComponent({
 
 // 左栏保持一个共享 panel，但树和筛选器各自拥有清晰、局部的滚动边界。
 .grv-left-column {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  gap: var(--spacing-md);
+  gap: 0.5rem;
+  border-radius: var(--radius-xl);
 }
 
 .grv-left-column :deep(.resource-library-folder-tree) {
@@ -7006,6 +8517,49 @@ export default defineComponent({
   overflow: hidden;
 }
 
+@media (max-height: 640px) {
+  .generic-resource-workspace :deep(.adaptive-workspace-shell__main) {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .generic-resource-workspace :deep(.library-page-frame) {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  .generic-resource-workspace :deep(.library-page-frame__body),
+  .generic-resource-workspace :deep(.library-page-frame__main) {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .generic-resource-workspace :deep(.base-view),
+  .generic-resource-workspace :deep(.base-view-content),
+  .generic-resource-workspace :deep(.content-wrapper) {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .resource-content) {
+    flex: 0 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .fun-empty-state) {
+    position: static;
+    inset: auto;
+  }
+}
+
 // FunGrid / 资源集合网格拖拽状态样式（Round 23D 阶段一：中央网格经 ResourceLibraryCollection 承载，
 // 拖拽时仍以 is-dragging 类保持原 FunGrid 视觉）
 :deep(.fun-grid.is-dragging),
@@ -7047,6 +8601,16 @@ export default defineComponent({
   overflow: hidden;
 }
 
+.novel-reader-content--text {
+  box-sizing: border-box;
+  width: min(1100px, calc(100vw - 32px));
+  height: min(900px, calc(100dvh - 32px));
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+
 .reader-header {
   display: flex;
   justify-content: space-between;
@@ -7054,6 +8618,78 @@ export default defineComponent({
   padding: 16px 24px;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-secondary);
+}
+
+.novel-reader-content--text .reader-header {
+  flex: 0 0 auto;
+  min-width: 0;
+  gap: 16px;
+  padding: 8px 16px;
+  border-color: var(--border-color);
+  background: var(--bg-card);
+}
+
+.novel-reader-content--text .reader-title {
+  min-width: 0;
+}
+
+.novel-reader-content--text .reader-title h3 {
+  display: -webkit-box;
+  max-width: 72ch;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.novel-reader-content--text .reader-author {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.novel-reader-content--text .reader-controls {
+  flex: 0 0 auto;
+}
+
+.novel-reader-content--text .btn-close-reader {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-popover);
+  color: var(--text-primary);
+}
+
+.novel-reader-content--text .btn-close-reader:hover {
+  border-color: var(--color-primary);
+  background: var(--bg-input);
+}
+
+.novel-reader-content--text .btn-close-reader:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.novel-reader-content--text .reader-close-error {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .reader-title h3 {
@@ -7097,6 +8733,16 @@ export default defineComponent({
   padding: 24px;
 }
 
+.novel-reader-content--text .reader-content--text {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--bg-card);
+}
+
 .reader-content-wrapper {
   display: flex;
   height: 100%;
@@ -7129,6 +8775,25 @@ export default defineComponent({
 .reader-content-main {
   flex: 1;
   overflow: hidden;
+}
+
+@media (max-height: 479px) {
+  .novel-reader-content--text .reader-content--text {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .novel-reader-content--text .reader-content--text :deep(.text-reader) {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  .novel-reader-content--text .reader-content--text :deep(.text-content) {
+    flex: 0 0 auto;
+    min-height: 16rem;
+    overflow: visible;
+  }
 }
 
 /* 强制结束程序确认对话框样式 */

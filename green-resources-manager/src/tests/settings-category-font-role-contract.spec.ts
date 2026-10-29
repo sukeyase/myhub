@@ -130,6 +130,21 @@ function roleFontSize(style: CompiledStyle, selector: string): string {
   return resolveTypeToken(declaration(rule, 'font-size'))
 }
 
+function resolveTypeTokenChain(value: string): string {
+  let resolved = value
+  const seen = new Set<string>()
+
+  while (resolved.startsWith('var(') && resolved.endsWith(')')) {
+    const name = resolved.slice(4, -1).trim()
+    if (!name.startsWith('--')) return resolved
+    if (seen.has(name)) throw new Error(`Cyclic typography token reference: ${name}`)
+    seen.add(name)
+    resolved = tokenValue(name)
+  }
+
+  return resolved
+}
+
 function expectTypography(
   style: CompiledStyle,
   selector: string,
@@ -159,8 +174,10 @@ function compileScss(relativePath: string): postcss.Root {
 const settingsStyle = compileScopedSfcStyle('pages/SettingsView.vue', 'data-v-settings-font-role-contract')
 const generalStyle = compileScopedSfcStyle('components/settings/GeneralSettings.vue', 'data-v-general-font-role-contract')
 const categoryStyle = compileScopedSfcStyle('pages/CategoryCenterView.vue', 'data-v-category-font-role-contract')
+const sharedSearchStyle = compileScopedSfcStyle('components/common/AppSearchField.vue', 'data-v-shared-search-font-role-contract')
 const sharedHeaderStyle = compileScopedSfcStyle('components/common/AppPageHeader.vue', 'data-v-header-font-role-contract')
 const resetStyle = compileScss('styles/base/reset.scss')
+const categoryCenterSource = fs.readFileSync(path.resolve(sourceRoot, 'pages/CategoryCenterView.vue'), 'utf8')
 
 let previousRootAttributes: Array<[string, string]> = []
 let previousThemeStorage: string | null = null
@@ -261,9 +278,18 @@ describe('设置与分类页字号角色（真实 SFC 编译 CSS）', () => {
     expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-scope__chip'), {
       fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5',
     })
-    expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-search__input'), {
-      fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5',
-    })
+    expect(categoryCenterSource.includes('<AppSearchField')).toBe(true)
+    expect(categoryCenterSource.includes('input-class="category-search__input"')).toBe(true)
+    const sharedSearchInput = unconditionalRule(
+      sharedSearchStyle,
+      scopedSelector(sharedSearchStyle, '.app-search-field__input'),
+      'font-size',
+    )
+    expect({
+      fontSize: resolveTypeTokenChain(declaration(sharedSearchInput, 'font-size')),
+      fontWeight: resolveTypeTokenChain(declaration(sharedSearchInput, 'font-weight')),
+      lineHeight: resolveTypeTokenChain(declaration(sharedSearchInput, 'line-height')),
+    }).toEqual({ fontSize: '0.875rem', fontWeight: '400', lineHeight: '1.5' })
     expectTypography(categoryStyle, scopedSelector(categoryStyle, '.category-section-title'), {
       fontSize: '1rem', fontWeight: '600', lineHeight: '1.35',
     })

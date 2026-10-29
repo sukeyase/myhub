@@ -441,12 +441,12 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
       .mockResolvedValue(true)
     const toastSpy = vi.spyOn(notify, 'toast').mockImplementation(() => undefined)
     const trackedHosts: TrackedHost[] = []
-    const pending: ObservedPromise<void>[] = []
+    const pending: ObservedPromise<void | false>[] = []
     let entryNames: string[] = []
     let observations: EntryObservation[] = []
-    let asyncSettlements: Array<PromiseSettledResult<ApiOutcome<void>>> = []
+    let asyncSettlements: Array<PromiseSettledResult<ApiOutcome<void | false>>> = []
     let cleanupSettlements: Array<PromiseSettledResult<void>> = []
-    let drainSettlements: Array<PromiseSettledResult<ApiOutcome<void>>> = []
+    let drainSettlements: Array<PromiseSettledResult<ApiOutcome<void | false>>> = []
 
     const createTrackedHost = (): TrackedHost => {
       const onAdd = vi.fn(async (data: Partial<Resource>) => ({
@@ -541,7 +541,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
         name: string
         tracked: TrackedHost
         before: LifecycleSnapshot
-        run(): Promise<void>
+        run(): Promise<void | false>
       }> = [
         {
           name: 'handleAddConfirm',
@@ -875,7 +875,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
       before: LifecycleSnapshot | undefined
       after: LifecycleSnapshot | undefined
       hostUnmountedCalls: number
-      outcome: ApiOutcome<void> | undefined
+      outcome: ApiOutcome<void | false> | undefined
       rejectionIdentityPreserved: boolean | undefined
       executionError: unknown
     }
@@ -914,7 +914,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
       const host = mountCRUDHost(config)
       const confirmCallsBefore = confirmSpy.mock.calls.length
       const toastCallsBefore = toastSpy.mock.calls.length
-      let observed: ObservedPromise<void> | undefined
+      let observed: ObservedPromise<void | false> | undefined
       let terminalSettled = false
       const result: DataCaseResult = {
         operation,

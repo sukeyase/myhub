@@ -45,6 +45,7 @@ const { secureHandle } = require('./utils/ipc-gate')
 const { createCategoriesChangedBroadcaster } = require('./ipc/category-change-events')
 const { createAppearanceSettingsCommitHandler } = require('./ipc/appearance-commit-events')
 const themePackageHandlers = require('./ipc/theme-package-handlers')
+const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
 const pathUtils = require('./utils/path-utils')
@@ -83,6 +84,7 @@ const applicationExit = createApplicationExitCoordinator({
       databaseSnapshotControl
         ? Promise.resolve().then(() => databaseSnapshotControl.stopAndWait())
         : Promise.resolve({ ok: true }),
+      Promise.resolve().then(() => systemHandlers.stopArchiveOperationsAndWait()),
     ])
     return { ok: results.every(result => result.status === 'fulfilled' && result.value?.ok === true) }
   },
@@ -113,15 +115,39 @@ const applicationExit = createApplicationExitCoordinator({
     }).catch(() => {})
   },
 })
+const ownedRestoreStartup = require('./services/database-restore-startup')
+const windowsRestoreEntry = process.platform === 'win32'
+  ? require('./services/database-restore-windows-entry')
+  : null
 const { createSyntheticRestoreRequests } = require('./services/database-restore-ui-request')
-const syntheticRestoreRequests = createSyntheticRestoreRequests({
-  getContext: () => require('./services/database-restore-startup').getOwnedStartupContext(),
+const syntheticRestoreRequests = windowsRestoreEntry ? null : createSyntheticRestoreRequests({
+  getContext: () => ownedRestoreStartup.getOwnedStartupContext(),
   requestExit: intent => applicationExit.requestRestore(intent),
   relaunch: options => app.relaunch(options),
 })
+const windowsRestoreRequests = windowsRestoreEntry
+  ? windowsRestoreEntry.createWindowsRestoreRequests({
+      getMainWindow: () => mainWindowModule.getMainWindow(),
+      requestExit: intent => applicationExit.requestRestore(intent),
+      relaunch: options => app.relaunch(options),
+      argv: process.argv,
+    })
+  : null
+const restoreRequests = windowsRestoreEntry ? windowsRestoreRequests : syntheticRestoreRequests
 mainWindowModule.setApplicationExitCoordinator(applicationExit)
 app.on('before-quit', applicationExit.beforeQuit)
-secureHandle(ipcMain, 'app-exit-response', (event, response) => applicationExit.respond(event, response), {
+secureHandle(ipcMain, 'app-exit-response', (event, response) => {
+  const result = applicationExit.respond(event, response)
+  if (
+    windowsRestoreRequests &&
+    result?.ok === true &&
+    response?.ok === false &&
+    response?.code === 'EXIT_CANCELLED'
+  ) {
+    windowsRestoreRequests.cancelPending(event.sender)
+  }
+  return result
+}, {
   allowedRoles: ['main'],
 })
 secureHandle(ipcMain, 'app-exit-retry', (event) => {
@@ -135,7 +161,11 @@ secureHandle(ipcMain, 'app-exit-retry', (event) => {
 secureHandle(ipcMain, 'app-exit-cancel', (event) => {
   const window = mainWindowModule.getMainWindow()
   if (!window || window.isDestroyed() || event.sender !== window.webContents) return { ok: false, code: 'UNAUTHORIZED' }
-  return applicationExit.cancel()
+  const result = applicationExit.cancel()
+  if (windowsRestoreRequests && result?.ok === true) {
+    windowsRestoreRequests.cancelPending(event.sender)
+  }
+  return result
 }, { allowedRoles: ['main'] })
 
 function createWindow() {
@@ -148,9 +178,15 @@ function createWindow() {
   )
 }
 
+function failWindowsMainStartup(code) {
+  if (!windowsRestoreEntry) return
+  try { windowsRestoreEntry.failMainStartup(code) } catch (_) {}
+}
+
 // 单实例锁：确保应用只能运行一个实例
-const ownedRestoreStartup = require('./services/database-restore-startup')
-const gotTheLock = ownedRestoreStartup.hasSingleInstanceLock() || app.requestSingleInstanceLock()
+const gotTheLock = windowsRestoreEntry
+  ? windowsRestoreEntry.hasSingleInstanceLock()
+  : ownedRestoreStartup.hasSingleInstanceLock() || app.requestSingleInstanceLock()
 
 if (!gotTheLock) {
   // 如果获取锁失败，说明已有实例在运行，直接退出
@@ -183,7 +219,7 @@ if (!gotTheLock) {
   })
   
   // 当 Electron 完成初始化并准备创建浏览器窗口时调用此方法
-  app.whenReady().then(async () => {
+  const mainStartup = app.whenReady().then(async () => {
     smokeHooks.emit('app-ready', { electron: process.versions.electron, node: process.versions.node })
 
     // Establish writable storage before migrations, imports or any renderer.
@@ -200,6 +236,7 @@ if (!gotTheLock) {
         )
       }
     } catch (error) {
+      failWindowsMainStartup('STORAGE_INITIALIZATION_FAILED')
       console.error('[Main] Writable storage initialization failed:', error)
       dialog.showErrorBox('存储初始化失败', '无法初始化应用存储，请检查用户数据目录和配置文件的访问权限。')
       app.quit()
@@ -207,8 +244,18 @@ if (!gotTheLock) {
     }
 
     // ========== 第 0 步：数据库初始化与迁移（必须在一切业务读写之前） ==========
-    const migrationResult = await sqlite.initializeDatabase()
+    let migrationResult
+    if (windowsRestoreEntry) {
+      const dbFactory = windowsRestoreEntry.getMainDatabaseFactory()
+      if (typeof dbFactory !== 'function') {
+        throw new Error('DATABASE_ADMISSION_REQUIRED')
+      }
+      migrationResult = await sqlite.initializeDatabase({ dbFactory })
+    } else {
+      migrationResult = await sqlite.initializeDatabase()
+    }
     if (!migrationResult.ok) {
+      failWindowsMainStartup('DATABASE_INITIALIZATION_FAILED')
       console.error('[Main] ============================================')
       console.error('[Main] 数据库迁移失败，应用无法安全启动')
       console.error(`[Main] 错误: ${migrationResult.message}`)
@@ -229,6 +276,10 @@ if (!gotTheLock) {
       )
       app.quit()
       return
+    }
+
+    if (windowsRestoreEntry) {
+      windowsRestoreEntry.markDatabaseInitialized({ migrationResult })
     }
 
     if (migrationResult.appliedMigrations.length > 0) {
@@ -285,11 +336,11 @@ if (!gotTheLock) {
     })
 
     createWindow()
-    appMenu.createMenu(() => mainWindowModule.getMainWindow())
-    
     // 获取主窗口实例
     const mainWindow = mainWindowModule.getMainWindow()
-    ownedRestoreStartup.observeMainWindow(mainWindow)
+    if (windowsRestoreEntry) windowsRestoreEntry.observeMainWindow(mainWindow)
+    else ownedRestoreStartup.observeMainWindow(mainWindow)
+    appMenu.createMenu(() => mainWindowModule.getMainWindow())
 
     // 主窗口关闭时清理所有文件夹窗口（第11阶段）
     mainWindow.on('closed', () => {
@@ -354,12 +405,14 @@ if (!gotTheLock) {
       getMainWindow: () => mainWindowModule.getMainWindow(),
       dialog,
       shell,
-      restoreRequests: syntheticRestoreRequests,
+      restoreRequests,
     })
     
     require('./services/database-restore-outcome').registerDatabaseRestoreOutcomeHandlers(ipcMain, {
       getMainWindow: () => mainWindowModule.getMainWindow(),
-      getOutcome: () => require('./services/database-restore-startup').getOwnedRestoreOutcome(),
+      getOutcome: () => windowsRestoreEntry
+        ? windowsRestoreEntry.getWindowsRestoreOutcome()
+        : ownedRestoreStartup.getOwnedRestoreOutcome(),
     })
 
     // 注册媒体相关的 IPC 处理器
@@ -443,6 +496,8 @@ if (!gotTheLock) {
     themePackageHandlers.registerIpcHandlers(ipcMain, {
       getThemesRoot: () => path.join(dataRoot.getSaveDataDir(), 'Themes'),
     })
+
+    backgroundProviderHandlers.registerIpcHandlers(ipcMain)
 
     // 注册统一分类注册表 IPC 处理器（第13阶段）
     categoryHandlers.registerCategoryIpcHandlers(ipcMain)
@@ -651,7 +706,18 @@ if (!gotTheLock) {
         mainWindowModule.showAndFocusMainWindow()
       }
     })
+    if (windowsRestoreEntry) windowsRestoreEntry.markMainHandlersReady()
   })
+
+  if (windowsRestoreEntry) {
+    mainStartup.catch(() => {
+      failWindowsMainStartup('MAIN_STARTUP_FAILED')
+      console.error('[Main] Windows profile startup failed')
+      const mainWindow = mainWindowModule.getMainWindow()
+      if (mainWindow && !mainWindow.isDestroyed()) app.quit()
+      else app.exit(78)
+    })
+  }
 }
 
 // 当所有窗口都被关闭时退出应用

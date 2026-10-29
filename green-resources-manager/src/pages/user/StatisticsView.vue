@@ -354,6 +354,7 @@ export default {
       currentDate: new Date(),
       weekdays: ['日', '一', '二', '三', '四', '五', '六'],
       currentSessionTime: 0, // 当前会话使用时长（秒）
+      usageTotalSeconds: null as number | null, // 最近一次一致性读取的总使用时长
       usageTimer: null, // 定时器引用
       isStatisticsViewActive: false,
       mediaStats: [
@@ -554,8 +555,8 @@ export default {
     },
     // 格式化总使用时长（包含当前会话）
     formatTotalUsageTimeWithSession() {
-      const totalWithSession = this.userProfile.totalUsageTime + this.currentSessionTime
-      return this.formatUsageTime(totalWithSession)
+      const totalSeconds = this.usageTotalSeconds ?? this.userProfile.totalUsageTime
+      return this.formatUsageTime(totalSeconds)
     }
   },
   methods: {
@@ -873,6 +874,7 @@ export default {
         if (profile) {
           this.userProfile.loginHistory = profile.loginHistory || []
           this.userProfile.totalUsageTime = profile.totalUsageTime
+          this.usageTotalSeconds = profile.totalUsageTime
         } else {
           return false
         }
@@ -912,9 +914,10 @@ export default {
       const state = getStatisticsExitState(this)
       if (!this.isStatisticsViewActive || state.ended) return
       try {
-        const sessionDuration = await saveManager.getCurrentSessionDuration()
+        const snapshot = await saveManager.getUsageTimeSnapshot()
         if (!this.isStatisticsViewActive || state.ended) return
-        this.currentSessionTime = sessionDuration
+        this.currentSessionTime = snapshot.sessionSeconds
+        this.usageTotalSeconds = snapshot.totalSeconds
       } catch (error) {
         if (this.isStatisticsViewActive) {
           console.error('更新当前会话时长失败:', error)
@@ -1735,23 +1738,34 @@ html[data-theme="d"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics
   background: var(--bg-card);
 }
 
-:global(html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__section-title) {
-  width: fit-content;
+/* Keep the full B/module/page path together; a partial :global() drops its trailing selector here. */
+:global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__section-title),
+:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__section-title) {
+  width: auto;
   max-width: 100%;
-  padding: 4px 8px;
+  padding: 0 0 8px;
   border: 0;
-  border-radius: 6px;
-  background: var(--color-accent-soft, var(--color-primary-soft));
-  color: var(--color-primary, var(--text-primary));
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--border-color);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
 }
 
-:global(html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__time-row) {
+:global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__time-row),
+:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__time-row) {
   border-bottom-color: color-mix(in srgb, var(--color-primary, var(--accent-color)) 24%, var(--border-color));
 }
 
-:global(html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__calendar),
-:global(html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__report) {
-  background: color-mix(in srgb, var(--bg-card) 94%, var(--color-primary-soft));
+:global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__calendar),
+:global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__report),
+:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__calendar),
+:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__report) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 :global(html[data-theme="d"] #app .grm-desktop-statistics .grm-desktop-statistics__section-title) {

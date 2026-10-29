@@ -613,7 +613,11 @@ describe('Round 5B-Fix 5 — GenericResourceView 日志清理静态契约', () =
       'const rightContextOwner = computed<',
       'watch(rightContextOwner',
     )
-    const rightSlot = sourceSection(grv, '<template #right>', '</AdaptiveWorkspaceShell>')
+    const rightSlot = sourceSection(
+      grv,
+      '<template #right="{ closePanel }">',
+      '</AdaptiveWorkspaceShell>',
+    )
     const contextContentBinding = sourceSection(
       rightSlot,
       '<ResourceLibraryContextContent',
@@ -629,6 +633,9 @@ describe('Round 5B-Fix 5 — GenericResourceView 日志清理静态契约', () =
     expect(folderContext).toContain('if (isFolderWindow.value) return null')
     expect(rightOwner).toContain("return 'resource-detail'")
     expect(rightOwner).toContain('folderRecContext.value !== null')
+    expect(rightSlot).toContain('v-if="rightContextOwner !== null"')
+    expect(rightSlot).toContain('@click="closePanel"')
+    expect(rightSlot).toContain('@close="closeDetail"')
     expect(contextContentBinding).toContain(':recommendation-visible="!isFolderWindow"')
     expect(contextRecommendation).toContain('v-if="recommendationVisible"')
   })

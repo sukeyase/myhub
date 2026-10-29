@@ -50,8 +50,8 @@ type StoreDecision =
 
 const require = createRequire(import.meta.url)
 const fs = require('node:fs') as typeof import('node:fs')
+const os = require('node:os') as typeof import('node:os')
 const path = require('node:path') as typeof import('node:path')
-const { fileURLToPath } = require('node:url') as typeof import('node:url')
 const { spawn } = require('node:child_process') as typeof import('node:child_process')
 const {
   writeDatabaseRestoreJournalCheckpoint,
@@ -75,13 +75,7 @@ const {
 
 const TASK_ID = '01a121e4-4111-7411-9ac8-9fe708dcd471'
 const FIXTURE_PREFIX = 'restore-journal-store-20261010-' + TASK_ID + '-'
-const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url))
-const FOUR_ANCESTORS_UP = path.resolve(TEST_DIRECTORY, '../../../../')
-const PROJECT_ROOT =
-  path.basename(FOUR_ANCESTORS_UP) === 'current-combined-node-20261004-r1'
-    ? path.resolve(FOUR_ANCESTORS_UP, '..', '..')
-    : FOUR_ANCESTORS_UP
-const FIXTURE_PARENT = path.join(PROJECT_ROOT, '.grm-workspaces')
+const FIXTURE_PARENT = path.resolve(os.tmpdir())
 
 const ID_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const ID_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -1353,7 +1347,21 @@ describe('database restore journal checkpoint public store', () => {
     } finally {
       fs.readSync = baseRead
     }
-    expect(readEvidence).toMatchObject({
+    const readEvidenceDiagnostic = JSON.stringify(
+      {
+        readEvidence,
+        readRootChanged,
+        readResult: {
+          ok: readResult.ok,
+          code: readResult.ok === false ? readResult.code : null,
+        },
+      },
+      (_key, value) => (typeof value === 'bigint' ? value.toString() : value),
+    )
+    expect(
+      readEvidence,
+      `readEvidence diagnostic: ${readEvidenceDiagnostic}`,
+    ).toMatchObject({
       attemptStarted: true,
       renameAttempted: true,
       renameCompleted: true,

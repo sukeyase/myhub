@@ -12,6 +12,15 @@ type ResolveContext = {
   cwd: string
 }
 
+type DatabaseBootLocation = {
+  selectionKind: 'default' | 'custom' | 'temporary' | 'explicit-test'
+  targetDatabasePath: string
+  saveDataDirectory: string
+  selectedParentDirectory: string
+  saveDataState: 'present' | 'absent'
+  databaseState: 'present' | 'absent'
+}
+
 type ReadonlyDatabaseOptions = {
   readonly: true
   fileMustExist: true
@@ -51,9 +60,13 @@ const { getExistingDatabasePathForSnapshot, __setTestDbPath, __resetTestDbPath }
   __resetTestDbPath: () => void
 }
 const {
+  resolveDatabaseBootLocation,
+  resolveDatabaseRestoreTargetPath,
   resolveExistingDatabaseSnapshotPath,
   createDatabaseSnapshotSourceFactory,
 } = require('../../../electron/services/database-snapshot-source') as {
+  resolveDatabaseBootLocation: (context: ResolveContext) => DatabaseBootLocation
+  resolveDatabaseRestoreTargetPath: (context: ResolveContext) => string
   resolveExistingDatabaseSnapshotPath: (context: ResolveContext) => string
   createDatabaseSnapshotSourceFactory: (dependencies: {
     Database: SnapshotDatabaseConstructor
@@ -282,6 +295,186 @@ describe('strict existing database snapshot source', () => {
     expect(settingsRead.mock.calls.some(([filePath]) =>
       String(filePath) === validSettingsPath || String(filePath) === invalidSettingsPath,
     )).toBe(false)
+  })
+
+  it('resolves missing owned restore target leaves for default, custom, temporary, and explicit test paths without writing', () => {
+    const defaultLayout = makeLayout('restore-target-default')
+    const customCwd = makeLayout('restore-target-custom-cwd')
+    const customLayout = makeLayout('restore-target-custom-root')
+    writeSettings(
+      'restore-target-custom-cwd',
+      JSON.stringify({
+        settings: {
+          saveDataLocation: 'custom',
+          saveDataPath: customLayout.root,
+        },
+      }),
+    )
+    const tempLayout = makeLayout('restore-target-temp')
+    const explicitTestRoot = tmp.mkdir('restore-target-explicit-test')
+    const explicitTestPath = path.join(explicitTestRoot, 'database.db')
+
+    const directoryCreate = vi.spyOn(fs, 'mkdirSync')
+    const fileWrite = vi.spyOn(fs, 'writeFileSync')
+    const selections: Array<[ResolveContext, string]> = [
+      [context(defaultLayout.root), defaultLayout.databasePath],
+      [context(customCwd.root), customLayout.databasePath],
+      [context(tempLayout.root, { tempDataRoot: tempLayout.root }), tempLayout.databasePath],
+      [
+        context(tempLayout.root, { tempDataRoot: tempLayout.root, smokeMode: true }),
+        tempLayout.databasePath,
+      ],
+      [
+        context(explicitTestRoot, {
+          testMode: true,
+          testDatabasePath: explicitTestPath,
+        }),
+        explicitTestPath,
+      ],
+    ]
+
+    for (const [restoreContext, expectedPath] of selections) {
+      expect(resolveDatabaseRestoreTargetPath(restoreContext)).toBe(expectedPath)
+      expect(fs.existsSync(expectedPath)).toBe(false)
+    }
+
+    expectUnavailable(() => resolveExistingDatabaseSnapshotPath(context(defaultLayout.root)))
+    expect(fs.existsSync(defaultLayout.databasePath)).toBe(false)
+    expect(directoryCreate).not.toHaveBeenCalled()
+    expect(fileWrite).not.toHaveBeenCalled()
+  })
+
+  it('rejects missing parents, invalid source configuration, and unbound test or smoke contexts', () => {
+    const missingSaveDataRoot = tmp.mkdir('restore-target-missing-savedata')
+    expectUnavailable(() =>
+      resolveDatabaseRestoreTargetPath(context(missingSaveDataRoot)),
+    )
+
+    const invalidTempDefault = makeLayout('restore-target-invalid-temp-default', 'default sentinel')
+    const tempRootWithoutSaveData = tmp.mkdir('restore-target-temp-without-savedata')
+    expectUnavailable(() =>
+      resolveDatabaseRestoreTargetPath(
+        context(invalidTempDefault.root, { tempDataRoot: tempRootWithoutSaveData }),
+      ),
+    )
+
+    const invalidConfiguration = makeLayout('restore-target-invalid-settings', 'default sentinel')
+    writeSettings(
+      'restore-target-invalid-settings',
+      JSON.stringify({ settings: { saveDataLocation: 'unknown' } }),
+    )
+    expectUnavailable(() =>
+      resolveDatabaseRestoreTargetPath(context(invalidConfiguration.root)),
+    )
+    expect(fs.readFileSync(invalidConfiguration.databasePath, 'utf8')).toBe('default sentinel')
+
+    const unboundTest = makeLayout('restore-target-unbound-test', 'test sentinel')
+    expectUnavailable(() =>
+      resolveDatabaseRestoreTargetPath(context(unboundTest.root, { testMode: true })),
+    )
+    expect(fs.readFileSync(unboundTest.databasePath, 'utf8')).toBe('test sentinel')
+
+    const unboundSmoke = makeLayout('restore-target-unbound-smoke', 'smoke sentinel')
+    expectUnavailable(() =>
+      resolveDatabaseRestoreTargetPath(context(unboundSmoke.root, { smokeMode: true })),
+    )
+    expect(fs.readFileSync(unboundSmoke.databasePath, 'utf8')).toBe('smoke sentinel')
+
+    const wrongLeafRoot = tmp.mkdir('restore-target-wrong-leaf')
+    const wrongLeafPath = path.join(wrongLeafRoot, 'restore-target.db')
+    expectUnavailable(() =>
+      resolveDatabaseRestoreTargetPath(
+        context(wrongLeafRoot, { testMode: true, testDatabasePath: wrongLeafPath }),
+      ),
+    )
+    expect(fs.existsSync(wrongLeafPath)).toBe(false)
+  })
+
+  it('requires an existing restore target leaf to remain an ordinary file', () => {
+    const existingFileTarget = makeLayout('restore-target-existing-file', 'existing target bytes')
+    expect(resolveDatabaseRestoreTargetPath(context(existingFileTarget.root))).toBe(
+      existingFileTarget.databasePath,
+    )
+    expect(fs.readFileSync(existingFileTarget.databasePath, 'utf8')).toBe('existing target bytes')
+
+    const directoryTarget = makeLayout('restore-target-directory-leaf')
+    fs.mkdirSync(directoryTarget.databasePath)
+
+    expectUnavailable(() =>
+      resolveDatabaseRestoreTargetPath(context(directoryTarget.root)),
+    )
+  })
+
+  it('reports only a missing final SaveData directory as a legal default first-boot location', () => {
+    const cwd = tmp.mkdir('boot-default-no-savedata')
+    const settingsRead = vi.spyOn(fs, 'readFileSync')
+    const directoryCreate = vi.spyOn(fs, 'mkdirSync')
+    const fileWrite = vi.spyOn(fs, 'writeFileSync')
+
+    expect(resolveDatabaseBootLocation(context(cwd))).toEqual({
+      selectionKind: 'default',
+      targetDatabasePath: path.join(cwd, 'SaveData', 'database.db'),
+      saveDataDirectory: path.join(cwd, 'SaveData'),
+      selectedParentDirectory: cwd,
+      saveDataState: 'absent',
+      databaseState: 'absent',
+    })
+    expect(settingsRead).not.toHaveBeenCalled()
+    expect(directoryCreate).not.toHaveBeenCalled()
+    expect(fileWrite).not.toHaveBeenCalled()
+    expect(fs.existsSync(path.join(cwd, 'SaveData'))).toBe(false)
+    expectUnavailable(() => resolveDatabaseRestoreTargetPath(context(cwd)))
+  })
+
+  it('keeps custom and temporary first-boot locations bound to their selected roots', () => {
+    const cwd = makeLayout('boot-custom-default', 'default sentinel')
+    const customRoot = tmp.mkdir('boot-custom-root')
+    writeSettings(
+      'boot-custom-default',
+      JSON.stringify({ settings: { saveDataLocation: 'custom', saveDataPath: customRoot } }),
+    )
+    const custom = resolveDatabaseBootLocation(context(cwd.root))
+    expect(custom).toEqual({
+      selectionKind: 'custom',
+      targetDatabasePath: path.join(customRoot, 'SaveData', 'database.db'),
+      saveDataDirectory: path.join(customRoot, 'SaveData'),
+      selectedParentDirectory: customRoot,
+      saveDataState: 'absent',
+      databaseState: 'absent',
+    })
+    expect(fs.readFileSync(cwd.databasePath, 'utf8')).toBe('default sentinel')
+
+    const temporaryRoot = tmp.mkdir('boot-temporary-root')
+    const temporary = resolveDatabaseBootLocation(
+      context(cwd.root, { tempDataRoot: temporaryRoot }),
+    )
+    expect(temporary).toEqual({
+      selectionKind: 'temporary',
+      targetDatabasePath: path.join(temporaryRoot, 'SaveData', 'database.db'),
+      saveDataDirectory: path.join(temporaryRoot, 'SaveData'),
+      selectedParentDirectory: temporaryRoot,
+      saveDataState: 'absent',
+      databaseState: 'absent',
+    })
+    expect(fs.readFileSync(cwd.databasePath, 'utf8')).toBe('default sentinel')
+  })
+
+  it('reports an existing selected database and rejects a bad setting instead of falling back', () => {
+    const selected = makeLayout('boot-existing-selected', 'selected database')
+    const present = resolveDatabaseBootLocation(context(selected.root))
+    expect(present).toEqual({
+      selectionKind: 'default',
+      targetDatabasePath: selected.databasePath,
+      saveDataDirectory: selected.saveDataDirectory,
+      selectedParentDirectory: selected.root,
+      saveDataState: 'present',
+      databaseState: 'present',
+    })
+
+    const invalid = makeLayout('boot-invalid-settings', 'default sentinel')
+    writeSettings('boot-invalid-settings', '{ invalid json')
+    expectUnavailable(() => resolveDatabaseBootLocation(context(invalid.root)))
+    expect(fs.readFileSync(invalid.databasePath, 'utf8')).toBe('default sentinel')
   })
 
   it('rejects missing smoke roots and invalid configured temporary roots without fallback', () => {

@@ -151,18 +151,25 @@
         <section class="resource-library-scope__main" :aria-label="t('views.resourceLibraryAggregate.collectionLabel')">
           <div class="resource-library-scope__toolbar">
             <div class="resource-library-scope__search">
-              <label class="resource-library-scope__control resource-library-scope__search-label">
-                <span>{{ t('views.resourceLibraryAggregate.searchLabel') }}</span>
-                <input
-                  ref="searchInput"
-                  type="search"
-                  :value="controller.searchQuery.value"
+              <div class="resource-library-scope__control resource-library-scope__search-label">
+                <label :for="searchInputId">
+                  {{ t('views.resourceLibraryAggregate.searchLabel') }}
+                </label>
+                <AppSearchField
+                  ref="searchField"
+                  class="resource-library-scope__search-field"
+                  :model-value="controller.searchQuery.value"
+                  :input-id="searchInputId"
                   :placeholder="t('views.resourceLibraryAggregate.searchPlaceholder')"
-                  data-testid="resource-library-search"
+                  :aria-label="t('views.resourceLibraryAggregate.searchLabel')"
+                  :clear-label="t('views.resourceLibraryAggregate.clearSearch')"
+                  type="search"
+                  :show-clear="false"
+                  input-test-id="resource-library-search"
                   @input="handleSearchInput"
                   @keydown.esc="handleSearchEscape"
                 />
-              </label>
+              </div>
               <button
                 v-if="controller.searchQuery.value.length > 0"
                 type="button"
@@ -316,12 +323,13 @@ const browseSessions = new WeakMap<Router, ResourceLibraryBrowseState & { select
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import AdaptiveWorkspaceShell from '../ui-shell/AdaptiveWorkspaceShell.vue'
 import ResourceCollectionGrid from '../library-shell/ResourceCollectionGrid.vue'
 import MediaCard from '../MediaCard.vue'
+import AppSearchField from '../common/AppSearchField.vue'
 import ResourceLibraryAggregateDetailProjection from './ResourceLibraryAggregateDetailProjection.vue'
 import { pageConfigLoader } from '../../configs/pages/PageConfigLoader'
 import { HOME_TYPE_CHIPS } from '../../config/homeTypeChips'
@@ -586,7 +594,8 @@ const typeFacetOptions = computed(() => controller.typeFacets.value.flatMap((fac
   const label = resourceTypeDisplayName(facet.resourceType)
   return label.length === 0 ? [] : [{ ...facet, label }]
 }))
-const searchInput = ref<HTMLInputElement | null>(null)
+const searchInputId = useId()
+const searchField = ref<{ focus(): void } | null>(null)
 
 function handleSearchInput(event: Event): void {
   if (event.target instanceof HTMLInputElement) controller.setSearchQuery(event.target.value)
@@ -594,7 +603,7 @@ function handleSearchInput(event: Event): void {
 
 function clearSearch(): void {
   controller.setSearchQuery('')
-  searchInput.value?.focus()
+  searchField.value?.focus()
 }
 
 function handleSearchEscape(event: KeyboardEvent): void {
@@ -814,8 +823,7 @@ function goNext(): void {
 .resource-library-scope__clear-button:focus-visible,
 .resource-library-scope__retry-button:focus-visible,
 .resource-library-scope__pager:focus-visible,
-.resource-library-scope__control select:focus-visible,
-.resource-library-scope__search input:focus-visible {
+.resource-library-scope__control select:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -954,8 +962,7 @@ function goNext(): void {
   line-height: var(--line-height-base, 1.5);
 }
 
-.resource-library-scope__control select,
-.resource-library-scope__search input {
+.resource-library-scope__control select {
   min-width: 7rem;
   min-height: max(2.5rem, 40px);
   padding: var(--spacing-xs) var(--spacing-sm);
@@ -980,14 +987,10 @@ function goNext(): void {
   min-width: 0;
 }
 
-.resource-library-scope__search input {
+.resource-library-scope__search-field {
   flex: 1 1 10rem;
   width: 100%;
   min-width: 0;
-}
-
-.resource-library-scope__search input::-webkit-search-cancel-button {
-  -webkit-appearance: none;
 }
 
 .resource-library-scope__page-size-control select {

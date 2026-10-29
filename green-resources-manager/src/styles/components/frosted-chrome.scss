@@ -1,14 +1,11 @@
-/* Frosted composition only: one wallpaper plane, clear navigation above one continuous canvas.
-   Ordinary mode keeps its original layout, paint and background ownership. */
+/* Frosted composition: one wallpaper plane and clear navigation.
+   The separate ordinary branch below opens only the bundled-theme canvas. */
 :root[data-surface-material="frosted"] .grm-desktop-frame-host {
-  --frosted-frame-inset: 8px;
   background: transparent;
   border-radius: 0;
 }
 
 :root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__workspace {
-  box-sizing: border-box;
-  padding: var(--frosted-frame-inset);
   background: transparent;
 }
 
@@ -22,11 +19,21 @@
   background-image: none;
 }
 
-:root[data-surface-material="frosted"] .grm-desktop-frame-host.grm-desktop-frame--navigation-docked > .grm-desktop-frame__workspace > .grm-desktop-frame__main {
-  margin-inline-start: 8px;
+/* Bundled scenery is also visible through ordinary canvas coats. Navigation,
+   cards and opened surfaces retain their material; no layout properties change. */
+:root[data-surface-material="ordinary"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .grm-desktop-frame-host,
+:root[data-surface-material="ordinary"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .grm-desktop-frame-host :is(
+  .grm-desktop-frame__workspace,
+  .grm-desktop-frame__main,
+  .grm-desktop-frame__main-surface,
+  .grm-desktop-frame__content-body,
+  .grm-desktop-frame__page-content
+) {
+  background: transparent;
+  background-image: none;
 }
 
-/* Persistent navigation stays clear: material blur belongs to opened surfaces. */
+/* Docked navigation stays light and clear; opened overlays use local sheet material. */
 :root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__navigation {
   background: color-mix(in srgb, var(--bg-card) 38%, transparent);
   background-image: var(--surface-sheet-highlight, none);
@@ -34,6 +41,12 @@
   box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__navigation.grm-desktop-frame__navigation--overlay {
+  background-color: var(--surface-popover-background, var(--bg-popover));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
 }
 
 :root[data-surface-material="frosted"] .grm-desktop-frame-host :is(
@@ -55,7 +68,7 @@
 /* Inline navigation width is the layout authority; place the sheet's edge
    outside that track so a 56px collapsed rail and its player still fit. */
 :root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__navigation {
-  border: 0;
+  border-color: transparent;
   outline: 1px solid var(--surface-border-color, var(--border-color));
   outline-offset: -1px;
 }
@@ -64,11 +77,12 @@
   .grm-desktop-frame__titlebar,
   .grm-desktop-frame__header
 ) {
-  margin: 8px 8px 0;
   background: color-mix(in srgb, var(--bg-card) 38%, transparent);
   background-image: var(--surface-sheet-highlight, none);
-  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-color: transparent;
   border-radius: var(--radius-xl);
+  outline: 1px solid var(--surface-border-color, var(--border-color));
+  outline-offset: -1px;
   box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -121,19 +135,3 @@
   display: none;
 }
 
-/* Match the visual inset without changing the navigation width/drag owner. */
-:root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-navigation-resizer {
-  transform: translateX(calc(var(--frosted-frame-inset) - 4px));
-}
-
-@media (max-width: 720px) {
-  :root[data-surface-material="frosted"] .grm-desktop-frame-host {
-    --frosted-frame-inset: 4px;
-  }
-  :root[data-surface-material="frosted"] .grm-desktop-frame-host :is(.grm-desktop-frame__titlebar, .grm-desktop-frame__header) {
-    margin: 4px 4px 0;
-  }
-  :root[data-surface-material="frosted"] .grm-desktop-frame-host.grm-desktop-frame--navigation-docked > .grm-desktop-frame__workspace > .grm-desktop-frame__main {
-    margin-inline-start: 4px;
-  }
-}

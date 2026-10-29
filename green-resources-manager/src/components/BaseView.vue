@@ -358,26 +358,45 @@ export default {
         // 显示右键菜单
         // customMenuItems: 可选。不传时使用 prop contextMenuItems（全局菜单）
         showContextMenuHandler(event, item, customMenuItems) {
+            const menuItems = Array.isArray(customMenuItems) ? customMenuItems : this.contextMenuItems
+            if (!Array.isArray(menuItems) || menuItems.length === 0) {
+                this.closeContextMenu()
+                return
+            }
             event.preventDefault()
             this.selectedItem = item
-            this.activeContextMenuItems = customMenuItems && customMenuItems.length > 0
-                ? customMenuItems
-                : this.contextMenuItems
+            this.activeContextMenuItems = menuItems
             this.contextMenuPos = { x: event.clientX, y: event.clientY }
             this.showContextMenu = true
         },
 
+        isActiveContextMenuLeaf(menuItem) {
+            const visit = (items) => {
+                for (const candidate of items) {
+                    if (Array.isArray(candidate?.children) && candidate.children.length > 0) {
+                        if (visit(candidate.children)) return true
+                    } else if (candidate === menuItem) {
+                        return true
+                    }
+                }
+                return false
+            }
+            return visit(this.activeContextMenuItems)
+        },
+
         // 处理右键菜单点击
         handleContextMenuClick(menuItem) {
+            if (!this.showContextMenu || !this.selectedItem || !this.isActiveContextMenuLeaf(menuItem)) return
+            const selectedItem = this.selectedItem
+
+            // Consume exactly this snapshot before emitting: a synchronous listener
+            // may open B while handling A, and no later cleanup may erase B.
             this.showContextMenu = false
+            this.selectedItem = null
+            this.activeContextMenuItems = []
             this.$emit('context-menu-click', {
                 item: menuItem,
-                selectedItem: this.selectedItem,
-            })
-            // 清理本次菜单：避免旧菜单污染下一次操作
-            this.$nextTick(() => {
-                this.selectedItem = null
-                this.activeContextMenuItems = []
+                selectedItem,
             })
         },
 

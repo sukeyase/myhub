@@ -69,4 +69,40 @@ describe('batch import select-all is scoped to candidate selection', () => {
     await w.setProps({ visible: false })
     expect(shortcut(external).defaultPrevented).toBe(false)
   })
+
+  it('leaves Escape to a nested modal and respects a previously prevented Escape', async () => {
+    const w = await setup()
+    const outerDialog = w.get('.batch-import-content').element
+    const nested = document.createElement('div')
+    nested.setAttribute('role', 'alertdialog')
+    const nestedButton = document.createElement('button')
+    nestedButton.type = 'button'
+    nested.append(nestedButton)
+    outerDialog.append(nested)
+    extras.push(nested)
+
+    const nestedEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    nestedButton.dispatchEvent(nestedEscape)
+    await nextTick()
+    expect(w.emitted('close')).toBeUndefined()
+    expect(w.find('.batch-import__close-btn').exists()).toBe(true)
+
+    const vetoButton = document.createElement('button')
+    vetoButton.type = 'button'
+    w.get('.batch-import__header').element.append(vetoButton)
+    extras.push(vetoButton)
+    vetoButton.addEventListener('keydown', (event) => event.preventDefault(), { once: true })
+    const preventedEscape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    vetoButton.dispatchEvent(preventedEscape)
+    await nextTick()
+    expect(preventedEscape.defaultPrevented).toBe(true)
+    expect(w.emitted('close')).toBeUndefined()
+  })
+
+  it('closes the outer dialog for an unhandled Escape inside its own modal scope', async () => {
+    const w = await setup()
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    w.get('.batch-import-content').element.dispatchEvent(event)
+    expect(w.emitted('close')).toHaveLength(1)
+  })
 })

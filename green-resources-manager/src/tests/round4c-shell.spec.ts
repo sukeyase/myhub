@@ -10,7 +10,7 @@
  *   4. 动态资源页 GenericResourceView：AppPageHeader（pageConfig 驱动）+
  *      AdaptiveWorkspaceShell（左辅助区=FilterSidebar）+ LibraryPageFrame 画廊页框；
  *   5. App.vue currentViewOwnsHeader：设置页与动态资源页不再显示全局页面标题区域；
- *   6. 未迁移页面（messages/help）仍由全局页面标题区域提供标题；
+ *   6. messages 已迁移并隐藏全局页头；未迁移页面（help）仍由全局页头提供标题；
  *   7. 正式 UI 无 Emoji。
  * 全部只访问 mock electronAPI / 内存路由 / :memory: / 临时目录，不访问真实 SaveData。
  */
@@ -563,7 +563,7 @@ describe('Round 4C App.vue 页头所有权（设置页 + 动态资源页）', ()
 
   beforeEach(setupAppShell)
 
-  it('设置页与动态资源页不再显示全局页面标题区域；未迁移页（messages）仍显示', async () => {
+  it('设置页、动态资源页与 messages 不再显示全局页面标题；未迁移页（help）仍显示', async () => {
     const flush = async () => {
       await flushPromises()
       await flushPromises()
@@ -587,8 +587,13 @@ describe('Round 4C App.vue 页头所有权（设置页 + 动态资源页）', ()
     await flush()
     expect(wrapper.find('.grm-desktop-frame__page-header').exists()).toBe(false)
 
-    // messages（未迁移）→ 仍显示全局页面标题区域
+    // messages（已迁移）→ 隐藏全局页面标题区域
     await router.push({ name: 'messages' })
+    await flush()
+    expect(wrapper.find('.grm-desktop-frame__page-header').exists()).toBe(false)
+
+    // help（未迁移）→ 仍显示全局页面标题区域
+    await router.push({ name: 'help' })
     await flush()
     expect(wrapper.find('.grm-desktop-frame__page-header').exists()).toBe(true)
     wrapper.unmount()

@@ -234,13 +234,18 @@ onMounted(() => {
 
 <style scoped lang="scss">
 .fun-input {
-  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
-  border: 1px solid var(--border-color, #e0e0e0);
+  padding-block: var(--control-padding-block, var(--spacing-sm, 8px));
+  padding-inline: var(--control-padding-inline, var(--spacing-md, 12px));
+  border: 1px solid var(--border-color-input, var(--border-color, #e0e0e0));
   border-radius: var(--radius-md, 6px);
-  background: var(--bg-secondary, #ffffff);
+  background: var(--bg-input, var(--bg-secondary, #ffffff));
   color: var(--text-primary, #333333);
-  font-size: var(--font-size-base, 0.9rem);
-  min-width: 200px;
+  font-family: inherit;
+  font-size: var(--control-font-size, var(--font-size-base, 0.875rem));
+  font-weight: 400;
+  line-height: var(--control-line-height, var(--line-height-base, 1.5));
+  min-width: 0;
+  min-height: var(--control-min-block-size, 2.75rem);
   transition: all var(--transition-base, 0.3s ease);
   outline: none;
   width: 100%;

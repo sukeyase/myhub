@@ -5,7 +5,7 @@ const read = (path: string) => readFileSync(`src/${path}`, 'utf8')
 function declarations(sheet: string, selector: string) {
   const values: Record<string, string> = {}
   postcss.parse(read(sheet)).walkRules(rule => {
-    if (rule.selector === selector) rule.walkDecls(decl => { values[decl.prop] = decl.value })
+    if (rule.selector.replace(/\r\n?/g, '\n') === selector) rule.walkDecls(decl => { values[decl.prop] = decl.value })
   })
   return values
 }
@@ -45,7 +45,11 @@ describe('Shared action palette', () => {
       ...declarations('styles/themes/abd.css', nightSelector),
       ...declarations('styles/themes/abd.css', `[data-theme="${theme}"][data-color-scheme="dark"]`),
     }
-    for (const palette of [day, night]) {
+    const light = {
+      ...day,
+      ...(theme === 'b' ? declarations('styles/themes/abd.css', ':root[data-theme="b"][data-color-scheme="light"]') : {}),
+    }
+    for (const palette of [light, night]) {
       const colors = { ...base, ...shared, ...palette }
       const resolve = (value: string): string => value.replace(/var\((--[\w-]+)\)/g, (_, key) => resolve(colors[key]))
       expect(resolve(colors['--accent-color'])).toBe(resolve(colors['--color-primary']))

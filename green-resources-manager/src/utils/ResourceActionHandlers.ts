@@ -5,7 +5,7 @@
 
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import { Game } from '../configs/resources/game.ts'
-import type { DirectGameLaunchConfig } from '../types/gameLaunchConfig'
+import type { GameLaunchConfig } from '../types/gameLaunchConfig'
 import { isArchiveFile } from '../composables/useArchive'
 import notify from './NotificationService.ts'
 import saveManager from './SaveManager.ts'
@@ -25,6 +25,55 @@ export interface ActionExecutionResult {
   action?: 'open' | 'play' | 'read'
   /** Only present when ok:false. */
   code?: string
+}
+
+export type NovelReaderKind = 'text' | 'pdf' | 'epub'
+
+export interface NovelReaderProgressPatch {
+  currentPage?: number
+  epubLocation?: string
+}
+
+const GAME_ENGINE_ENTRY_EXTENSIONS = new Set(['.tjs', '.xp3', '.txt', '.dat', '.___', '.nt2', '.nt3'])
+const GAME_ENGINE_LAUNCH_FAILURES = new Set([
+  'GAME_LAUNCH_TOOLS_READ_FAILED',
+  'INVALID_GAME_LAUNCH_TOOLS',
+  'GAME_LAUNCH_CONFIGURATION_REQUIRED',
+  'GAME_LAUNCH_TOOL_NOT_FOUND',
+  'GAME_LAUNCH_TOOL_ADAPTER_REQUIRED',
+  'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH',
+  'GAME_LAUNCH_ENTRY_REQUIRED',
+  'GAME_LAUNCH_ENTRY_NOT_FOUND',
+  'GAME_LAUNCH_ENTRY_INVALID',
+  'INVALID_GAME_LAUNCH_WORKING_DIRECTORY',
+  'GAME_LAUNCH_ARGUMENTS_INVALID',
+  'GAME_ENGINE_LOCAL_OPTIONS_INVALID',
+  'GAME_ENGINE_ENTRY_CONFLICT',
+])
+
+function hasEngineEntryExtension(resourcePath: string): boolean {
+  const fileName = resourcePath.split(/[\\/]/).pop() ?? ''
+  const extensionIndex = fileName.lastIndexOf('.')
+  return extensionIndex >= 0 && GAME_ENGINE_ENTRY_EXTENSIONS.has(fileName.slice(extensionIndex).toLowerCase())
+}
+
+function gameLaunchFailureMessage(code: string): string {
+  switch (code) {
+    case 'GAME_LAUNCH_TOOLS_READ_FAILED': return '无法读取当前启动工具设置，请重新打开设置后重试。'
+    case 'INVALID_GAME_LAUNCH_TOOLS': return '启动工具配置无效，请先在设置中修复。'
+    case 'GAME_LAUNCH_CONFIGURATION_REQUIRED': return '请先在游戏详情中配置引擎启动方式和入口。'
+    case 'GAME_LAUNCH_TOOL_NOT_FOUND': return '找不到已配置的启动工具，请到设置中检查程序路径。'
+    case 'GAME_LAUNCH_TOOL_ADAPTER_REQUIRED': return '请在设置中的启动工具配置里选择对应的引擎适配方式。'
+    case 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH': return '启动工具类型与选择的引擎适配方式不匹配。'
+    case 'GAME_LAUNCH_ENTRY_REQUIRED': return '请在游戏详情中选择并保存游戏入口。'
+    case 'GAME_LAUNCH_ENTRY_NOT_FOUND': return '找不到已保存的游戏入口，请在游戏详情中重新选择。'
+    case 'GAME_LAUNCH_ENTRY_INVALID': return '游戏入口类型无效或与当前引擎不兼容，请重新选择入口。'
+    case 'INVALID_GAME_LAUNCH_WORKING_DIRECTORY': return '启动工作目录无效或无法访问，请检查目录设置。'
+    case 'GAME_LAUNCH_ARGUMENTS_INVALID': return '启动参数不符合所选引擎的参数格式。'
+    case 'GAME_ENGINE_LOCAL_OPTIONS_INVALID': return '入口目录中的 ons_args 无法安全读取或包含无效选项。'
+    case 'GAME_ENGINE_ENTRY_CONFLICT': return '启动参数不能覆盖已选择的游戏入口。'
+    default: return '启动未能完成，请检查游戏启动设置。'
+  }
 }
 
 function isValidActionExecutionResult(v: any): v is ActionExecutionResult {
@@ -122,6 +171,12 @@ export interface ActionHandlerContext {
   showNovelReader?: (show: boolean) => void
   showEbookReaderV2?: (show: boolean) => void
   setEbookReaderV2FilePath?: (filePath: string) => void
+  // 当前 GRV action/session 仍拥有目标资源时才允许执行副作用。
+  isCurrent?: () => boolean
+  // 同步提交小说 reader 可见状态。不得先写统计或成功 activity。
+  commitNovelOpen?: (novel: any, kind: NovelReaderKind, resolvedPath: string) => boolean
+  // PDF/EPUB 的 session 专属进度 writer；TXT 仍走 TextReader 的权威服务。
+  saveNovelProgress?: (novel: any, kind: NovelReaderKind, patch: NovelReaderProgressPatch) => Promise<void>
   getGlobalSettings?: () => Promise<any>
   getFileType?: (filePath: string) => string
   updateReadingStats?: (novel: any) => Promise<void>
@@ -203,6 +258,11 @@ export async function executeActionHandler(
 
   try {
     await executeGuardedResourceAction(resource, resourceType, async (resolvedPath) => {
+      if (context.isCurrent && !context.isCurrent()) {
+        const err: any = new Error('RESOURCE_SCOPE_CHANGED')
+        err.code = 'RESOURCE_SCOPE_CHANGED'
+        throw err
+      }
       const result = await handler(resource, context, resolvedPath)
 
       if (!isValidActionExecutionResult(result)) {
@@ -227,9 +287,15 @@ export async function executeActionHandler(
       return handlerResult
     }
 
-    // Guard completed but callback didn't execute (same resourceKey shared Coordinator Promise).
-    // The action was already performed by a concurrent call.
+    // A shared Coordinator waiter has no result from its own callback. Reader actions
+    // require their own visible commit; the legacy declared-action fallback stays for others.
+    if (context.isCurrent && !context.isCurrent()) {
+      return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    }
     const declaredAction = getDeclaredActivityAction(handlerName)
+    if (handlerName === 'openNovelReader' || handlerName === 'openEpubReaderV2') {
+      return { ok: false, code: 'ACTION_NOT_EXECUTED' }
+    }
     return declaredAction
       ? { ok: true, action: declaredAction }
       : { ok: false, code: 'INVALID_HANDLER_RESULT' }
@@ -268,19 +334,31 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
       return { ok: false, code: 'ALREADY_RUNNING' }
     }
 
-    let directLaunchConfig: DirectGameLaunchConfig | undefined
+    let gameLaunchConfig: GameLaunchConfig | undefined
     if (resource instanceof Game) {
       const launchConfigResult = resource.getLaunchConfigResult()
       if (launchConfigResult.ok === false) {
         notify.toast('error', '启动配置无效', '请检查游戏启动配置后重试。')
         return { ok: false, code: launchConfigResult.code }
       }
-      if (launchConfigResult.value && launchConfigResult.value.mode !== 'direct') {
+      const isEngineEntry = hasEngineEntryExtension(executablePath)
+      const config = launchConfigResult.value
+      if (isEngineEntry && (!config || config.mode !== 'tool')) {
+        notify.toast('warning', '需要引擎配置', gameLaunchFailureMessage('GAME_LAUNCH_CONFIGURATION_REQUIRED'))
+        return { ok: false, code: 'GAME_LAUNCH_CONFIGURATION_REQUIRED' }
+      }
+      if (config && config.mode !== 'direct' && config.mode !== 'tool') {
         notify.toast('warning', '启动方式暂不支持', '当前普通启动仅支持直接启动配置。')
         return { ok: false, code: 'GAME_LAUNCH_MODE_UNSUPPORTED' }
       }
-      if (launchConfigResult.value?.mode === 'direct') {
-        directLaunchConfig = launchConfigResult.value
+      if (config?.mode === 'tool') {
+        if (config.version !== 2) {
+          notify.toast('warning', '需要选择入口', gameLaunchFailureMessage('GAME_LAUNCH_ENTRY_REQUIRED'))
+          return { ok: false, code: 'GAME_LAUNCH_ENTRY_REQUIRED' }
+        }
+        gameLaunchConfig = config
+      } else if (config?.mode === 'direct') {
+        gameLaunchConfig = config
       }
     }
 
@@ -294,16 +372,19 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
       return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
 
-    const result = directLaunchConfig
-      ? await window.electronAPI.launchGame(executablePath, resourceName, directLaunchConfig)
+    const result = gameLaunchConfig
+      ? await window.electronAPI.launchGame(executablePath, resourceName, gameLaunchConfig)
       : await window.electronAPI.launchGame(executablePath, resourceName)
     if (!result.success) {
-      notify.toast('error', '启动失败', result.error || '未知错误')
-      const errorCode = result.error === 'GAME_LAUNCH_MODE_UNSUPPORTED' ||
-        result.error === 'INVALID_GAME_LAUNCH_CONFIG' ||
-        result.error === 'INVALID_GAME_LAUNCH_WORKING_DIRECTORY'
-        ? result.error
-        : 'LAUNCH_FAILED'
+      const errorCode = result.error || 'LAUNCH_FAILED'
+      const isEngineFailure = GAME_ENGINE_LAUNCH_FAILURES.has(errorCode)
+      const errorMessage = isEngineFailure
+        ? gameLaunchFailureMessage(errorCode)
+        : result.error || '未知错误'
+      notify.toast('error', '启动失败', errorMessage)
+      if (!isEngineFailure && errorCode !== 'GAME_LAUNCH_MODE_UNSUPPORTED' && errorCode !== 'INVALID_GAME_LAUNCH_CONFIG') {
+        return { ok: false, code: 'LAUNCH_FAILED' }
+      }
       return { ok: false, code: errorCode }
     }
 
@@ -319,9 +400,14 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
     try {
       await context.updateResource(resourceId, updates)
     } catch {
-      notify.toast('warning', '游戏已启动', `${resourceName} 已启动，但统计信息未保存。`)
+      const startedLabel = result.launchKind === 'engine' ? '游戏引擎已启动' : '游戏已启动'
+      notify.toast('warning', startedLabel, `${resourceName} 已启动，但统计信息未保存。`)
     }
-    notify.toast('success', '启动成功', `${resourceName} 已启动`)
+    if (result.launchKind === 'engine') {
+      notify.toast('success', '游戏引擎已启动', `${resourceName} 已交由引擎启动`)
+    } else {
+      notify.toast('success', '启动成功', `${resourceName} 已启动`)
+    }
     if (context.closeDetail) context.closeDetail()
     return { ok: true, action: 'open' }
   } catch (error: any) {
@@ -488,118 +574,116 @@ export const openImageHandler: ActionHandler = (resource, context, resolvedPath)
  * 打开小说阅读器的通用 Handler
  * 适用于小说资源类型
  */
-export const openNovelReaderHandler: ActionHandler = async (resource, context, resolvedPath) => {
+async function runNovelOpenHandler(
+  resource: any,
+  context: ActionHandlerContext,
+  resolvedPath: string | undefined,
+  forceEpubV2: boolean,
+): Promise<ActionExecutionResult> {
   try {
-    const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     const rawNovPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.filePath?.value || resource.resourcePath || resource.filePath
     )
     const filePath = resolvedPath || rawNovPath
     
-    if (resourceId && context.updateResource && resource.visitedSessions) {
-      const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
-      const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
-      try {
-        await context.updateResource(resourceId, { visitedSessions: [...visitedSessions, new Date().toISOString()] })
-      } catch (e) {
-        console.warn('[ResourceActionHandlers] 更新访问记录失败:', e)
-      }
-    }
-    
+    const isCurrent = () => !context.isCurrent || context.isCurrent()
+    if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+
     console.log('[ResourceActionHandlers] 开始打开小说:', resourceName, filePath)
     
     if (!filePath) {
       notify.toast('warning', '打开失败', '小说文件路径不存在')
-      return
+      return { ok: false, code: 'NO_PATH' }
     }
     
     // 获取全局设置（打开模式）
     let openMode = 'internal'
-    if (context.getGlobalSettings) {
+    if (!forceEpubV2 && context.getGlobalSettings) {
       try {
         const globalSettings = await context.getGlobalSettings()
         openMode = globalSettings.novelDefaultOpenMode || globalSettings.novel?.defaultOpenMode || 'internal'
+        if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       } catch (error) {
         console.warn('[ResourceActionHandlers] 获取全局设置失败，使用默认模式:', error)
+        if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       }
     }
     
     console.log('[ResourceActionHandlers] 打开模式:', openMode)
     
-    if (openMode === 'external') {
+    const fileKind = context.getFileType
+      ? (context.getFileType(filePath) as string)
+      : classifyNovelFile(filePath)
+
+    if (forceEpubV2 && fileKind !== 'epub') {
+      return { ok: false, code: 'EPUB_REQUIRED' }
+    }
+
+    const openExternally = async (unsupportedInternalFormat: boolean): Promise<ActionExecutionResult> => {
+      if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
-        notify.toast('info', '文件位置', `小说文件位置:\n${filePath}\n\n请手动打开此文件进行阅读`)
+        const reason = unsupportedInternalFormat
+          ? '此格式不支持应用内阅读，请手动打开此文件'
+          : '请手动打开此文件进行阅读'
+        notify.toast('info', '文件位置', `小说文件位置:\n${filePath}\n\n${reason}`)
         return { ok: false, code: 'API_NOT_AVAILABLE' }
       }
       const result = await window.electronAPI.openExternal(filePath)
+      if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       if (!result.success) {
         notify.toast('error', '打开失败', `打开失败: ${result.error || '未知错误'}`)
         return { ok: false, code: 'OPEN_FAILED' }
       }
-      notify.native('打开成功', `"${resourceName}" 已用默认程序打开`)
-      if (context.updateReadingStats) await context.updateReadingStats(resource)
-      if (context.closeDetail) context.closeDetail()
-      return { ok: true, action: 'read' }
-    } else {
-      // 使用应用内阅读器；统一扩展名分派（v7 §十二，单一来源 classifyNovelFile）
-      const fileKind = context.getFileType
-        ? (context.getFileType(filePath) as string)
-        : classifyNovelFile(filePath)
-
-      console.log('[ResourceActionHandlers] 文件类型:', fileKind)
-
-      if (fileKind === 'epub') {
-        // EPUB 文件使用 EPUB 阅读器 V2
-        if (context.setCurrentNovel) context.setCurrentNovel(resource)
-        if (context.setEbookReaderV2FilePath) {
-          context.setEbookReaderV2FilePath(filePath)
-        }
-        if (context.showEbookReaderV2) {
-          context.showEbookReaderV2(true)
-        }
-        if (context.updateReadingStats) {
-          await context.updateReadingStats(resource)
-        }
-      } else if (fileKind === 'pdf' || fileKind === 'text') {
-        // PDF/文本格式使用内部阅读器（PdfReader/TextReader 由视图按分类分派）
-        if (context.setCurrentNovel) {
-          context.setCurrentNovel(resource)
-        }
-        if (context.showNovelReader) {
-          context.showNovelReader(true)
-        }
-        if (context.updateReadingStats) {
-          await context.updateReadingStats(resource)
-        }
-      } else {
-        // MOBI/AZW/AZW3/DOC/DOCX/RTF 及未知格式：禁止默认当 TXT，提示外部程序打开
-        if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
-          notify.toast('info', '文件位置', `小说文件位置:\n${filePath}\n\n此格式不支持应用内阅读，请手动打开此文件`)
-          return { ok: false, code: 'API_NOT_AVAILABLE' }
-        }
-        const result = await window.electronAPI.openExternal(filePath)
-        if (!result.success) {
-          notify.toast('error', '打开失败', `打开失败: ${result.error || '未知错误'}`)
-          return { ok: false, code: 'OPEN_FAILED' }
-        }
-        notify.native('已用外部程序打开', `"${resourceName}" 已用默认程序打开`)
-        if (context.closeDetail) context.closeDetail()
-        return { ok: true, action: 'read' }
+      if (context.updateReadingStats) {
+        try { await context.updateReadingStats(resource) }
+        catch (error) { console.warn('[ResourceActionHandlers] 更新访问记录失败:', error) }
       }
-
-      notify.native('开始阅读', `"${resourceName}" 已在应用内打开`)
+      if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      notify.native(
+        unsupportedInternalFormat ? '已用外部程序打开' : '打开成功',
+        `"${resourceName}" 已用默认程序打开`,
+      )
       if (context.closeDetail) context.closeDetail()
       return { ok: true, action: 'read' }
     }
-    return { ok: false, code: 'NO_PATH' }
+
+    if (!forceEpubV2 && openMode === 'external') return openExternally(false)
+    if (!['epub', 'pdf', 'text'].includes(fileKind)) return openExternally(true)
+
+    console.log('[ResourceActionHandlers] 文件类型:', fileKind)
+    const kind = fileKind as NovelReaderKind
+    if (!context.commitNovelOpen || !context.updateReadingStats ||
+        (kind !== 'text' && !context.saveNovelProgress)) {
+      return { ok: false, code: 'READER_CONTEXT_UNAVAILABLE' }
+    }
+    if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    if (!context.commitNovelOpen(resource, kind, filePath)) {
+      return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    }
+
+    // A visible reader is already committed. A statistics write failure must not
+    // turn that visible success into a misleading open failure.
+    try { await context.updateReadingStats(resource) }
+    catch (error) { console.warn('[ResourceActionHandlers] 更新访问记录失败:', error) }
+    if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+
+    notify.native('开始阅读', `"${resourceName}" 已在应用内打开`)
+    if (context.closeDetail) context.closeDetail()
+    return { ok: true, action: 'read' }
   } catch (error: any) {
     console.error('[ResourceActionHandlers] 打开小说失败:', error)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     notify.toast('error', '打开失败', `无法打开 "${resourceName}": ${error.message || '未知错误'}`)
-    return { ok: false, code: 'READ_FAILED' }
+    return { ok: false, code: error?.code || 'READ_FAILED' }
   }
 }
+
+export const openNovelReaderHandler: ActionHandler = (resource, context, resolvedPath) =>
+  runNovelOpenHandler(resource, context, resolvedPath, false)
+
+export const openEpubReaderV2Handler: ActionHandler = (resource, context, resolvedPath) =>
+  runNovelOpenHandler(resource, context, resolvedPath, true)
 
 /**
  * 打开网站的 Handler
@@ -856,6 +940,7 @@ registerActionHandler('launchDefault', launchDefaultHandler, { activityAction: '
 registerActionHandler('launchWithLocale', launchWithLocaleHandler, { activityAction: 'open' })
 registerActionHandler('openAlbum', openAlbumHandler, { activityAction: 'read' })
 registerActionHandler('openNovelReader', openNovelReaderHandler, { activityAction: 'read' })
+registerActionHandler('openEpubReaderV2', openEpubReaderV2Handler, { activityAction: 'read' })
 registerActionHandler('openWebsite', openWebsiteHandler, { activityAction: 'open' })
 registerActionHandler('playAudio', playAudioHandler, { activityAction: 'play' })
 registerActionHandler('playVideo', playVideoHandler, { activityAction: 'play' })

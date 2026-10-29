@@ -19,6 +19,16 @@ type PackageMetadata = {
 type RunOptions = {
   exitError?: Error
   mainError?: Error
+  platform?: string
+  ownedProfileSelected?: boolean
+  windowsStartError?: Error
+  allowConsole?: boolean
+}
+
+type WindowsStartCall = {
+  app: unknown
+  launchRequest: unknown
+  loadMain: () => unknown
 }
 
 type BootstrapRun = {
@@ -32,11 +42,17 @@ type BootstrapRun = {
   consoleOutput: unknown[][]
   mainLoads: number
   mainArgv: unknown
+  windowsStartCalls: WindowsStartCall[]
+  ownedStartupCalls: number
+  earlyStartupCalls: number
+  startupSettled: Promise<void>
   thrown: unknown
 }
 
 const parserSpecifier = './services/database-restore-launch-request'
 const startupSpecifier = './services/database-restore-startup'
+const earlyStartupSpecifier = './services/electron-early-startup'
+const windowsEntrySpecifier = './services/database-restore-windows-entry'
 const electronSpecifier = 'electron'
 const mainSpecifier = './main'
 const validRequestId = '123e4567-e89b-42d3-a456-426614174000'
@@ -96,6 +112,10 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
   const exitCodes: unknown[] = []
   const blockedOperations: string[] = []
   const consoleOutput: unknown[][] = []
+  const windowsStartCalls: WindowsStartCall[] = []
+  const startupPromises: Promise<unknown>[] = []
+  let ownedStartupCalls = 0
+  let earlyStartupCalls = 0
   let mainLoads = 0
   let mainArgv: unknown
 
@@ -104,6 +124,10 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
       if (property === 'argv') {
         processReads.push('argv')
         return argv
+      }
+      if (property === 'platform') {
+        processReads.push('platform')
+        return options.platform ?? 'linux'
       }
       blockedOperations.push('process.' + String(property))
       throw new Error('Denied process property: ' + String(property))
@@ -161,7 +185,41 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
     }
     // This harness covers unenabled/default profiles. Owned-profile admission
     // and actual SQLite/lock behavior live in tests/restore-owned-startup.
-    if (specifier === startupSpecifier) return { isOwnedProfileSelected: () => false }
+    if (specifier === startupSpecifier) {
+      return {
+        isOwnedProfileSelected: () => options.ownedProfileSelected === true,
+        startOwnedProfile() {
+          ownedStartupCalls += 1
+          trace.push('startOwnedProfile')
+          const pending = Promise.resolve(true)
+          startupPromises.push(pending)
+          return pending
+        },
+      }
+    }
+    if (specifier === earlyStartupSpecifier) {
+      return {
+        configureEarlyStartup() {
+          earlyStartupCalls += 1
+          trace.push('configureEarlyStartup')
+        },
+      }
+    }
+    if (specifier === windowsEntrySpecifier) {
+      return {
+        startWindowsProfile(app: unknown, launchRequest: unknown, startOptions: { loadMain: () => unknown }) {
+          const call = { app, launchRequest, loadMain: startOptions.loadMain }
+          windowsStartCalls.push(call)
+          trace.push('startWindowsProfile')
+          const pending = Promise.resolve().then(() => {
+            if (options.windowsStartError) throw options.windowsStartError
+            return call.loadMain()
+          })
+          startupPromises.push(pending)
+          return pending
+        },
+      }
+    }
     if (specifier === electronSpecifier) return electronModule
     if (specifier === mainSpecifier) {
       mainLoads += 1
@@ -178,6 +236,7 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
     get(_target, property) {
       return (...arguments_: unknown[]) => {
         consoleOutput.push(arguments_)
+        if (options.allowConsole) return undefined
         blockedOperations.push('console.' + String(property))
         throw new Error('Denied bootstrap console call: ' + String(property))
       }
@@ -231,8 +290,13 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
     exitCodes,
     blockedOperations,
     consoleOutput,
-    mainLoads,
-    mainArgv,
+    get mainLoads() { return mainLoads },
+    get mainArgv() { return mainArgv },
+    windowsStartCalls,
+    ownedStartupCalls,
+    earlyStartupCalls,
+    startupSettled: Promise.all(startupPromises.map(pending => pending.then(() => undefined, () => undefined)))
+      .then(() => Promise.resolve()),
     thrown,
   }
 }
@@ -253,7 +317,7 @@ function expectNormalEntry(run: BootstrapRun, argv: unknown): void {
   ])
   expect(run.parserArguments).toHaveLength(1)
   expect(run.parserArguments[0]).toBe(argv)
-  expect(run.processReads).toEqual(['argv'])
+  expect(run.processReads).toEqual(['argv', 'platform'])
   expect(run.mainLoads).toBe(1)
   expect(run.mainArgv).toBe(argv)
   expect(run.exitCodes).toEqual([])
@@ -273,7 +337,7 @@ function expectRejectedEntry(run: BootstrapRun, argv: unknown, code: number): vo
   ])
   expect(run.parserArguments).toHaveLength(1)
   expect(run.parserArguments[0]).toBe(argv)
-  expect(run.processReads).toEqual(['argv'])
+  expect(run.processReads).toEqual(code === 64 ? ['argv'] : ['argv', 'platform'])
   expect(run.exitCodes).toEqual([code])
   expect(run.mainLoads).toBe(0)
   expect(run.blockedOperations).toEqual([])
@@ -327,6 +391,64 @@ it('preserves separators and unknown arguments through the ordinary Main load', 
 
   expectNormalEntry(run, argv)
   expect(argv).toEqual(original)
+})
+
+it('keeps the existing Linux owned-profile startup ahead of the ordinary entry', async () => {
+  const run = runPublicEntry([], { platform: 'linux', ownedProfileSelected: true })
+  await run.startupSettled
+
+  expect(run.ownedStartupCalls).toBe(1)
+  expect(run.windowsStartCalls).toHaveLength(0)
+  expect(run.earlyStartupCalls).toBe(1)
+  expect(run.mainLoads).toBe(1)
+  expect(run.exitCodes).toEqual([])
+  expect(run.blockedOperations).toEqual([])
+})
+
+it('routes both ordinary and restore-request Windows boots through the single profile owner', async () => {
+  const cases = [
+    { argv: [] as string[], mode: 'normal', ownedProfileSelected: false },
+    { argv: [validRequestArgument], mode: 'restore-request', ownedProfileSelected: true },
+  ]
+
+  for (const { argv, mode, ownedProfileSelected } of cases) {
+    const original = [...argv]
+    const run = runPublicEntry(argv, { platform: 'win32', ownedProfileSelected })
+    await run.startupSettled
+
+    expect(run.thrown).toBeUndefined()
+    expect(run.windowsStartCalls).toHaveLength(1)
+    expect(run.ownedStartupCalls).toBe(0)
+    expect(run.windowsStartCalls[0]?.launchRequest).toMatchObject({ ok: true, mode })
+    expect(run.earlyStartupCalls).toBe(1)
+    expect(run.trace.indexOf('configureEarlyStartup')).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
+    expect(run.mainLoads).toBe(1)
+    expect(run.mainArgv).toBe(argv)
+    expect(run.processReads).toEqual(['argv', 'platform'])
+    expect(run.exitCodes).toEqual([])
+    expect(run.blockedOperations).toEqual([])
+    expect(run.consoleOutput).toEqual([])
+    expect(argv).toEqual(original)
+  }
+})
+
+it('keeps a failed Windows pre-main admission blocked without loading Main or falling back', async () => {
+  const argv = [validRequestArgument]
+  const run = runPublicEntry(argv, {
+    platform: 'win32',
+    windowsStartError: new Error('SOURCE_UNAVAILABLE'),
+    allowConsole: true,
+  })
+  await run.startupSettled
+
+  expect(run.thrown).toBeUndefined()
+  expect(run.windowsStartCalls).toHaveLength(1)
+  expect(run.mainLoads).toBe(0)
+  expect(run.exitCodes).toEqual([78])
+  expect(run.consoleOutput).toEqual([
+    ['[GRM-WINDOWS-STARTUP]' + JSON.stringify({ event: 'blocked', code: 'STARTUP_BLOCKED' })],
+  ])
+  expect(run.blockedOperations).toEqual([])
 })
 
 it('rejects one valid restore request with exit code 78 before loading Main', () => {
@@ -426,7 +548,7 @@ it('propagates the original legacy Main error without retrying or switching to E
   ])
   expect(run.parserArguments).toHaveLength(1)
   expect(run.parserArguments[0]).toBe(argv)
-  expect(run.processReads).toEqual(['argv'])
+  expect(run.processReads).toEqual(['argv', 'platform'])
   expect(run.mainLoads).toBe(1)
   expect(run.mainArgv).toBe(argv)
   expect(run.exitCodes).toEqual([])
@@ -467,7 +589,7 @@ it('propagates an app.exit error without loading Main or falling back to process
     ])
     expect(run.parserArguments).toHaveLength(1)
     expect(run.parserArguments[0]).toBe(argv)
-    expect(run.processReads).toEqual(['argv'])
+    expect(run.processReads).toEqual(code === 64 ? ['argv'] : ['argv', 'platform'])
     expect(run.exitCodes).toEqual([code])
     expect(run.mainLoads).toBe(0)
     expect(run.blockedOperations).toEqual([])

@@ -7,6 +7,12 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+type FailureResult = {
+  ok: false
+  code: string
+  recoveryRequired?: boolean
+}
+
 type ClaimResult =
   | {
       ok: true
@@ -14,7 +20,26 @@ type ClaimResult =
       verification: 'database-only-request-file-claimed'
       restoreReady: false
     }
-  | { ok: false; code: string }
+  | FailureResult
+
+type PublishResult =
+  | {
+      ok: true
+      requestId: string
+      receipt: object
+      fileFlushed: true
+      restoreReady: false
+      verification: 'database-only-request-file-published'
+    }
+  | FailureResult
+
+type DisarmResult =
+  | {
+      ok: true
+      requestId: string
+      canceledPath: string
+    }
+  | FailureResult
 
 type ClaimInput = {
   requestDirectory: unknown
@@ -36,8 +61,14 @@ const fs = requireFromTest('node:fs') as any
 const serviceModulePath = requireFromTest.resolve(
   '../../../electron/services/database-restore-request-file',
 )
-const { claimDatabaseRestoreRequestFile } = requireFromTest(serviceModulePath) as {
+const {
+  claimDatabaseRestoreRequestFile,
+  publishDatabaseRestoreRequestFile,
+  disarmDatabaseRestoreRequestFile,
+} = requireFromTest(serviceModulePath) as {
   claimDatabaseRestoreRequestFile: (input: unknown) => ClaimResult
+  publishDatabaseRestoreRequestFile: (input: unknown) => PublishResult
+  disarmDatabaseRestoreRequestFile: (receipt: unknown) => DisarmResult
 }
 
 const fixturePrefix = 'grm-database-restore-request-file-claim-20261009-'
@@ -48,6 +79,7 @@ const childTimeoutMs = 15000
 const validRequestId = '123e4567-e89b-42d3-a456-426614174000'
 const secondRequestId = 'fedcba98-7654-4321-b987-6543210bcdde'
 const requestVerification = 'database-only-request-file-claimed'
+const publishVerification = 'database-only-request-file-published'
 const targetDatabasePath = 'C:\\restore-fixture\\target\\database.sqlite'
 const stagingDirectoryPath = 'D:\\restore-fixture\\staging'
 const createdAtMs = 1000000
@@ -55,8 +87,12 @@ const expiresAtMs = 1300000
 const nowMs = 1100000
 const testFilePath = fileURLToPath(import.meta.url)
 
-function failure(code: string): ClaimResult {
-  return { ok: false, code }
+function failure(code: string, recoveryRequired?: boolean): FailureResult {
+  const result: FailureResult = { ok: false, code }
+  if (typeof recoveryRequired === 'boolean') {
+    result.recoveryRequired = recoveryRequired
+  }
+  return result
 }
 
 function success(requestId: string): ClaimResult {
@@ -83,6 +119,36 @@ function makeExpected(
     schemaVersion: 7,
     nowMs,
     ...overrides,
+  }
+}
+
+function makeRecord(
+  requestId: string,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    formatVersion: 1,
+    scope: 'database-only-restore-request',
+    requestId,
+    targetDatabasePath,
+    stagingDirectoryPath,
+    schemaVersion: 7,
+    createdAtMs,
+    expiresAtMs,
+    ...overrides,
+  }
+}
+
+function makePublishInput(
+  requestDirectory: string,
+  requestId: string,
+  expected: unknown = makeExpected(requestId),
+  record: Record<string, unknown> = makeRecord(requestId),
+): Record<string, unknown> {
+  return {
+    requestDirectory,
+    record,
+    expected,
   }
 }
 
@@ -1676,6 +1742,261 @@ describe('claimDatabaseRestoreRequestFile', () => {
         makeInput(controlDirectory, nextRequestId(200)),
       ),
     ).toEqual(success(nextRequestId(200)))
+  })
+})
+
+describe('publishDatabaseRestoreRequestFile', () => {
+  it('publishes V1 bytes through an exclusive file accepted by the existing claimant', () => {
+    const directory = createOwnedDirectory()
+    const expectedBytes = Buffer.from(makeRequestText(validRequestId), 'utf8')
+    const published = publishDatabaseRestoreRequestFile(
+      makePublishInput(directory, validRequestId),
+    )
+
+    expect(published).toMatchObject({
+      ok: true,
+      requestId: validRequestId,
+      fileFlushed: true,
+      restoreReady: false,
+      verification: publishVerification,
+    })
+    if (published.ok !== true) throw new Error('Expected a published request.')
+    expect(Reflect.ownKeys(published.receipt)).toEqual([])
+    expect(fs.readFileSync(requestFile(directory, validRequestId))).toEqual(
+      expectedBytes,
+    )
+    expect(
+      claimDatabaseRestoreRequestFile(
+        makeInput(directory, validRequestId),
+      ),
+    ).toEqual(success(validRequestId))
+    expect(disarmDatabaseRestoreRequestFile(published.receipt)).toEqual(
+      failure('RESTORE_REQUEST_ALREADY_CLAIMED'),
+    )
+  })
+
+  it('does not replace an existing request file', () => {
+    const directory = createOwnedDirectory()
+    const originalBytes = Buffer.from('preserve existing request bytes\n')
+    fs.writeFileSync(requestFile(directory, validRequestId), originalBytes, {
+      flag: 'wx',
+    })
+
+    expect(
+      publishDatabaseRestoreRequestFile(
+        makePublishInput(directory, validRequestId),
+      ),
+    ).toEqual(failure('RESTORE_REQUEST_ALREADY_PUBLISHED', false))
+    expect(fs.readFileSync(requestFile(directory, validRequestId))).toEqual(
+      originalBytes,
+    )
+    expect(fs.existsSync(claimFile(directory, validRequestId))).toBe(false)
+  })
+
+  it('rejects any existing claim marker object before writing the request', () => {
+    const directory = createOwnedDirectory()
+    const markerPath = claimFile(directory, validRequestId)
+    fs.mkdirSync(markerPath)
+
+    expect(
+      publishDatabaseRestoreRequestFile(
+        makePublishInput(directory, validRequestId),
+      ),
+    ).toEqual(failure('RESTORE_REQUEST_ALREADY_CLAIMED'))
+    expect(fs.lstatSync(markerPath).isDirectory()).toBe(true)
+    expect(fs.existsSync(requestFile(directory, validRequestId))).toBe(false)
+  })
+
+  it('preserves the V1 encoder rejection codes and writes no invalid request', () => {
+    const directory = createOwnedDirectory()
+    const cases: Array<{
+      requestId: string
+      expected?: Record<string, unknown>
+      record: Record<string, unknown>
+      code: string
+    }> = [
+      {
+        requestId: nextRequestId(230),
+        record: makeRecord(nextRequestId(230), { scope: 'wrong-scope' }),
+        code: 'INVALID_RESTORE_REQUEST_METADATA',
+      },
+      {
+        requestId: nextRequestId(231),
+        record: makeRecord(nextRequestId(231)),
+        expected: makeExpected(nextRequestId(231), { nowMs: expiresAtMs }),
+        code: 'RESTORE_REQUEST_EXPIRED',
+      },
+      {
+        requestId: nextRequestId(232),
+        record: makeRecord(nextRequestId(232)),
+        expected: makeExpected(nextRequestId(233)),
+        code: 'RESTORE_REQUEST_MISMATCH',
+      },
+      {
+        requestId: nextRequestId(234),
+        record: makeRecord(nextRequestId(234), { extra: 'not part of V1' }),
+        code: 'INVALID_RESTORE_REQUEST_JSON',
+      },
+    ]
+
+    for (const testCase of cases) {
+      expect(
+        publishDatabaseRestoreRequestFile(
+          makePublishInput(
+            directory,
+            testCase.requestId,
+            testCase.expected ?? makeExpected(testCase.requestId),
+            testCase.record,
+          ),
+        ),
+      ).toEqual(failure(testCase.code))
+      expect(fs.existsSync(requestFile(directory, testCase.requestId))).toBe(false)
+      expect(fs.existsSync(claimFile(directory, testCase.requestId))).toBe(false)
+    }
+  })
+
+  it('does not declare success when flushing fails and preserves the file-owner recovery result', () => {
+    const directory = createOwnedDirectory()
+    const requestPath = requestFile(directory, validRequestId)
+    const actualOpen = fs.openSync.bind(fs)
+    const openSpy = installFsSpy('openSync')
+    let requestDescriptor: number | null = null
+    openSpy.mockImplementation((file: unknown, ...args: any[]) => {
+      const descriptor = actualOpen(file, ...args)
+      if (samePath(file, requestPath)) requestDescriptor = descriptor
+      return descriptor
+    })
+    const actualFsync = fs.fsyncSync.bind(fs)
+    const fsyncSpy = installFsSpy('fsyncSync')
+    fsyncSpy.mockImplementation((descriptor: number, ...args: any[]) => {
+      if (descriptor === requestDescriptor) {
+        throw new Error('PRIVATE_PUBLISH_FLUSH_DETAIL')
+      }
+      return actualFsync(descriptor, ...args)
+    })
+
+    try {
+      const result = publishDatabaseRestoreRequestFile(
+        makePublishInput(directory, validRequestId),
+      )
+      expect(result).toEqual(failure('FLUSH_FAILED', true))
+      expect(JSON.stringify(result)).not.toContain('PRIVATE_PUBLISH_FLUSH_DETAIL')
+      expect(fs.readFileSync(requestPath)).toEqual(
+        Buffer.from(makeRequestText(validRequestId), 'utf8'),
+      )
+      expect(fs.existsSync(claimFile(directory, validRequestId))).toBe(false)
+    } finally {
+      restoreFsSpy(fsyncSpy)
+      restoreFsSpy(openSpy)
+    }
+  })
+})
+
+describe('disarmDatabaseRestoreRequestFile', () => {
+  it('rejects a forged receipt and accepts only the receipt minted for its request', () => {
+    const directory = createOwnedDirectory()
+    const expectedBytes = Buffer.from(makeRequestText(validRequestId), 'utf8')
+    const published = publishDatabaseRestoreRequestFile(
+      makePublishInput(directory, validRequestId),
+    )
+    if (published.ok !== true) throw new Error('Expected a published request.')
+
+    expect(disarmDatabaseRestoreRequestFile(Object.freeze({}))).toEqual(
+      failure('INVALID_RESTORE_REQUEST_RECEIPT'),
+    )
+    expect(fs.readFileSync(requestFile(directory, validRequestId))).toEqual(
+      expectedBytes,
+    )
+    const canceled = disarmDatabaseRestoreRequestFile(published.receipt)
+    expect(canceled.ok).toBe(true)
+    if (canceled.ok !== true) throw new Error('Expected a canceled request.')
+    expect(canceled.requestId).toBe(validRequestId)
+    expect(fs.existsSync(requestFile(directory, validRequestId))).toBe(false)
+    expect(fs.readFileSync(canceled.canceledPath)).toEqual(expectedBytes)
+  })
+
+  it('preserves canceled bytes under a fresh name and rejects receipt replay', () => {
+    const directory = createOwnedDirectory()
+    const expectedBytes = Buffer.from(makeRequestText(validRequestId), 'utf8')
+    const published = publishDatabaseRestoreRequestFile(
+      makePublishInput(directory, validRequestId),
+    )
+    if (published.ok !== true) throw new Error('Expected a published request.')
+
+    const canceled = disarmDatabaseRestoreRequestFile(published.receipt)
+    if (canceled.ok !== true) throw new Error('Expected a canceled request.')
+    expect(path.dirname(canceled.canceledPath)).toBe(directory)
+    expect(path.basename(canceled.canceledPath)).toMatch(
+      /^123e4567-e89b-42d3-a456-426614174000\.canceled-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json$/i,
+    )
+    expect(fs.existsSync(requestFile(directory, validRequestId))).toBe(false)
+    expect(fs.readFileSync(canceled.canceledPath)).toEqual(expectedBytes)
+    expect(
+      disarmDatabaseRestoreRequestFile(published.receipt),
+    ).toEqual(failure('INVALID_RESTORE_REQUEST_RECEIPT'))
+    expect(fs.readFileSync(canceled.canceledPath)).toEqual(expectedBytes)
+  })
+
+  it('refuses to move a request after any claim marker appears', () => {
+    const directory = createOwnedDirectory()
+    const expectedBytes = Buffer.from(makeRequestText(validRequestId), 'utf8')
+    const published = publishDatabaseRestoreRequestFile(
+      makePublishInput(directory, validRequestId),
+    )
+    if (published.ok !== true) throw new Error('Expected a published request.')
+    const markerPath = claimFile(directory, validRequestId)
+    fs.mkdirSync(markerPath)
+
+    expect(disarmDatabaseRestoreRequestFile(published.receipt)).toEqual(
+      failure('RESTORE_REQUEST_ALREADY_CLAIMED'),
+    )
+    expect(fs.readFileSync(requestFile(directory, validRequestId))).toEqual(
+      expectedBytes,
+    )
+    expect(fs.lstatSync(markerPath).isDirectory()).toBe(true)
+    expect(
+      disarmDatabaseRestoreRequestFile(published.receipt),
+    ).toEqual(failure('INVALID_RESTORE_REQUEST_RECEIPT'))
+  })
+
+  it('reports a partial no-replace move with the file-owner recovery flag and retains both names', () => {
+    const directory = createOwnedDirectory()
+    const requestPath = requestFile(directory, validRequestId)
+    const expectedBytes = Buffer.from(makeRequestText(validRequestId), 'utf8')
+    const published = publishDatabaseRestoreRequestFile(
+      makePublishInput(directory, validRequestId),
+    )
+    if (published.ok !== true) throw new Error('Expected a published request.')
+    const actualUnlink = fs.unlinkSync.bind(fs)
+    const unlinkSpy = installFsSpy('unlinkSync')
+    unlinkSpy.mockImplementation((file: unknown, ...args: any[]) => {
+      if (samePath(file, requestPath)) {
+        throw Object.assign(new Error('PRIVATE_PUBLISH_UNLINK_DETAIL'), {
+          code: 'EIO',
+        })
+      }
+      return actualUnlink(file, ...args)
+    })
+
+    let result: DisarmResult
+    try {
+      result = disarmDatabaseRestoreRequestFile(published.receipt)
+    } finally {
+      restoreFsSpy(unlinkSpy)
+    }
+
+    expect(result!).toEqual(failure('RESTORE_REQUEST_DISARM_FAILED', true))
+    expect(JSON.stringify(result!)).not.toContain('PRIVATE_PUBLISH_UNLINK_DETAIL')
+    expect(fs.readFileSync(requestPath)).toEqual(expectedBytes)
+    const canceledNames = fs
+      .readdirSync(directory)
+      .filter((name: string) =>
+        name.startsWith(validRequestId + '.canceled-'),
+      )
+    expect(canceledNames).toHaveLength(1)
+    expect(
+      fs.readFileSync(path.join(directory, canceledNames[0])),
+    ).toEqual(expectedBytes)
   })
 })
 

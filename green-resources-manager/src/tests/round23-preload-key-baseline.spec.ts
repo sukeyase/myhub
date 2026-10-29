@@ -24,12 +24,29 @@ const preloadContract = localRequire('../../scripts/preload-semantic-contract.cj
 const manifest = JSON.parse(fs.readFileSync('scripts/preload-semantic-contract.json', 'utf8')) as Record<string, any>
 
 function replaceOnce(source: string, before: string, after: string): string {
-  const start = source.indexOf(before)
-  if (start < 0 || source.indexOf(before, start + before.length) >= 0) {
+  const lineEnding = source.includes('\r\n') ? '\r\n' : '\n'
+  const normalizedSource = source.replace(/\r\n/g, '\n')
+  const normalizedBefore = before.replace(/\r\n/g, '\n')
+  const normalizedAfter = after.replace(/\r\n/g, '\n')
+  const start = normalizedSource.indexOf(normalizedBefore)
+  if (start < 0 || normalizedSource.indexOf(normalizedBefore, start + normalizedBefore.length) >= 0) {
     throw new Error('expected one source fragment for a controlled in-memory contract case')
   }
-  return source.slice(0, start) + after + source.slice(start + before.length)
+  const replaced = normalizedSource.slice(0, start) + normalizedAfter + normalizedSource.slice(start + normalizedBefore.length)
+  return lineEnding === '\r\n' ? replaced.replace(/\n/g, '\r\n') : replaced
 }
+
+it('replaceOnce preserves LF and CRLF while requiring exactly one marker', () => {
+  const marker = 'first\nsecond'
+  const replacement = 'changed'
+  const lfSource = `before\n${marker}\nafter`
+  const crlfSource = lfSource.replace(/\n/g, '\r\n')
+
+  expect(replaceOnce(lfSource, marker, replacement)).toBe(`before\n${replacement}\nafter`)
+  expect(replaceOnce(crlfSource, marker, replacement)).toBe(`before\r\n${replacement}\r\nafter`)
+  expect(() => replaceOnce(lfSource, 'missing marker', replacement)).toThrow()
+  expect(() => replaceOnce(`${crlfSource}\r\n${marker}`, marker, replacement)).toThrow()
+})
 
 function cloneManifest(): Record<string, any> {
   return JSON.parse(JSON.stringify(manifest))

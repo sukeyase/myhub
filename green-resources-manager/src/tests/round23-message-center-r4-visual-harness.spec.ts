@@ -1127,11 +1127,40 @@ describe('Message Center R4 R21 source-anchored visual harness', () => {
 
   it('rejects a missing mark-read action or one without the unread guard', () => {
     const source = readMessageCenterSource()
-    const missingAction = source.replace('class="action-btn action-mark-read"', 'class="action-btn action-mark-read-removed"')
-    const unguardedAction = source.replace(
-      'v-if="!message.read"\n              class="action-btn action-mark-read"',
+    const replaceUniqueLiteral = (before: string, after: string) => {
+      const start = source.indexOf(before)
+      expect(start).toBeGreaterThanOrEqual(0)
+      expect(source.indexOf(before, start + before.length)).toBe(-1)
+      const changed = source.slice(0, start) + after + source.slice(start + before.length)
+      expect(changed).not.toBe(source)
+      expect(changed.slice(0, start)).toBe(source.slice(0, start))
+      expect(changed.slice(start + after.length)).toBe(source.slice(start + before.length))
+      return changed
+    }
+    const missingAction = replaceUniqueLiteral(
       'class="action-btn action-mark-read"',
+      'class="action-btn action-mark-read-removed"',
     )
+
+    const markReadButtons = Array.from(source.matchAll(
+      /<button\b(?=[^>]*\bclass="action-btn action-mark-read")[^>]*>/gu,
+    ))
+    expect(markReadButtons).toHaveLength(1)
+    const markReadButton = markReadButtons[0]
+    if (!markReadButton || markReadButton.index === undefined) throw new Error('expected unique mark-read button index')
+    const guardedAttributes = Array.from(markReadButton[0].matchAll(/\bv-if="!message\.read"/gu))
+    expect(guardedAttributes).toHaveLength(1)
+    const unguardedButton = markReadButton[0].replace(/\s+v-if="!message\.read"/u, '')
+    expect(unguardedButton).not.toBe(markReadButton[0])
+    expect(unguardedButton).toContain('class="action-btn action-mark-read"')
+    expect(unguardedButton).not.toContain('v-if="!message.read"')
+    const buttonStart = markReadButton.index
+    const buttonEnd = buttonStart + markReadButton[0].length
+    const unguardedAction = source.slice(0, buttonStart) + unguardedButton + source.slice(buttonEnd)
+    expect(unguardedAction).not.toBe(source)
+    expect(unguardedAction.slice(0, buttonStart)).toBe(source.slice(0, buttonStart))
+    expect(unguardedAction.slice(buttonStart + unguardedButton.length)).toBe(source.slice(buttonEnd))
+
     expect(() => harness.assertMessageCenterSourceInventory(missingAction)).toThrow(/mark-read action/u)
     expect(() => harness.assertMessageCenterSourceInventory(unguardedAction)).toThrow(/only for unread/u)
   })

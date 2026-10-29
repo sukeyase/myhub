@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h, nextTick, toRaw } from 'vue'
+import { defineComponent, h, nextTick, ref, toRaw } from 'vue'
 import BaseView from '../../components/BaseView.vue'
 import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 
@@ -34,6 +34,7 @@ type SyntheticResource = {
 
 type BaseViewMenuApi = {
   showContextMenuHandler: (event: MouseEvent, item: unknown, menuItems?: MenuItem[]) => void
+  handleContextMenuClick: (menuItem: MenuItem) => void
   closeContextMenu: () => void
 }
 
@@ -142,7 +143,9 @@ function isOwnedMenuRoot(element: HTMLElement, marker: string): boolean {
       .some((label) => label.textContent?.includes(marker))
 }
 
-async function mountMenuFixture(): Promise<MenuFixture> {
+async function mountMenuFixture(
+  onContextMenuClick?: (payload: { item: MenuItem; selectedItem: unknown }, baseView: BaseViewMenuApi) => void,
+): Promise<MenuFixture> {
   await primeVueRendererTimer()
 
   const marker = `resource-context-contract-${++nextFixtureId}`
@@ -160,31 +163,44 @@ async function mountMenuFixture(): Promise<MenuFixture> {
 
   let wrapper: VueWrapper
   try {
-    wrapper = mount(BaseView, {
-      attachTo: pageHost,
-      props: {
-        items: [],
-        filteredItems: [],
-        folders: [],
-        contextMenuItems: [],
-        hasVisibleContent: true,
-        toolbarConfig: {
+    const harness = defineComponent({
+      name: 'ResourceContextMenuRuntimeHarness',
+      emits: ['context-menu-click'],
+      setup(_props, { emit }) {
+        const baseView = ref<any>(null)
+        const handleContextMenuClick = (payload: { item: MenuItem; selectedItem: unknown }) => {
+          emit('context-menu-click', payload)
+          if (baseView.value && onContextMenuClick) onContextMenuClick(payload, baseView.value)
+        }
+        return () => h(BaseView, {
+          ref: baseView,
           items: [],
-          addButtonText: 'Add',
-          addFolderButtonText: 'Add folder',
-          importBookmarkButtonText: 'Import',
-          searchPlaceholder: 'Search',
-          sortOptions: [],
-          pageType: 'games',
-        },
-        paginationConfig: {
-          currentPage: 1,
-          totalPages: 1,
-          pageSize: 20,
-          totalItems: 0,
-          itemType: 'resources',
-        },
+          filteredItems: [],
+          folders: [],
+          contextMenuItems: [],
+          hasVisibleContent: true,
+          toolbarConfig: {
+            items: [],
+            addButtonText: 'Add',
+            addFolderButtonText: 'Add folder',
+            importBookmarkButtonText: 'Import',
+            searchPlaceholder: 'Search',
+            sortOptions: [],
+            pageType: 'games',
+          },
+          paginationConfig: {
+            currentPage: 1,
+            totalPages: 1,
+            pageSize: 20,
+            totalItems: 0,
+            itemType: 'resources',
+          },
+          onContextMenuClick: handleContextMenuClick,
+        })
       },
+    })
+    wrapper = mount(harness, {
+      attachTo: pageHost,
       global: {
         components: { 'fun-context-menu': FunContextMenu },
         stubs: {
@@ -199,7 +215,9 @@ async function mountMenuFixture(): Promise<MenuFixture> {
     throw error
   }
 
-  const api = wrapper.vm as unknown as BaseViewMenuApi
+  const baseViewWrapper = wrapper.findComponent(BaseView)
+  if (!baseViewWrapper.exists()) throw new Error('The runtime harness did not mount the real BaseView')
+  const api = baseViewWrapper.vm as unknown as BaseViewMenuApi
   let cleanupFacts: FixtureCleanupFacts | null = null
 
   const collectOwnedMenuRoots = (): HTMLElement[] => {
@@ -622,6 +640,71 @@ describe('Resource context menu public runtime contract', () => {
     } finally {
       cleanup = await fixture.dispose()
       if (outsideTarget.parentNode === document.body) document.body.removeChild(outsideTarget)
+    }
+    expectFixtureClean(cleanup)
+  })
+
+  it('consumes each clicked leaf before emit so a synchronous new menu survives and stale leaves stay inert', async () => {
+    let itemAToReopen: MenuItem | null = null
+    let openBMenu: ((baseView: BaseViewMenuApi) => void) | null = null
+    let cleanup: FixtureCleanupFacts | null = null
+    const fixture = await mountMenuFixture((payload, baseView) => {
+      if (itemAToReopen && toRaw(payload.item) === itemAToReopen) openBMenu?.(baseView)
+    })
+    const resourceA = makeResource(fixture, 'resource-a')
+    const resourceB = makeResource(fixture, 'resource-b')
+    const itemA = makeMenuItem(fixture, 'open-a')
+    const itemB = makeMenuItem(fixture, 'play-b')
+    itemAToReopen = itemA
+    openBMenu = (baseView) => baseView.showContextMenuHandler(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 140, clientY: 240 }),
+      resourceB,
+      [itemB],
+    )
+
+    try {
+      showMenu(fixture, resourceA, [itemA])
+      await nextTick()
+      await flushPromises()
+      menuItemElement(fixture.currentMenu(), itemA.label)
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      await nextTick()
+      await flushPromises()
+
+      const emissionsAfterA = fixture.wrapper.emitted('context-menu-click') ?? []
+      expect(emissionsAfterA).toHaveLength(1)
+      expect(menuItemElement(fixture.currentMenu(), itemB.label)).toBeTruthy()
+      let payload = emissionsAfterA[0][0] as { item: MenuItem; selectedItem: unknown }
+      expect(toRaw(payload.item)).toBe(itemA)
+      expect(toRaw(payload.selectedItem)).toBe(resourceA)
+
+      fixture.api.handleContextMenuClick(itemA)
+      await nextTick()
+      expect(fixture.wrapper.emitted('context-menu-click')).toHaveLength(1)
+      expect(menuItemElement(fixture.currentMenu(), itemB.label)).toBeTruthy()
+
+      menuItemElement(fixture.currentMenu(), itemB.label)
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      await nextTick()
+      expect(fixture.wrapper.emitted('context-menu-click')).toHaveLength(2)
+      payload = (fixture.wrapper.emitted('context-menu-click') ?? [])[1][0] as { item: MenuItem; selectedItem: unknown }
+      expect(toRaw(payload.item)).toBe(itemB)
+      expect(toRaw(payload.selectedItem)).toBe(resourceB)
+
+      fixture.api.handleContextMenuClick(itemB)
+      await nextTick()
+      expect(fixture.wrapper.emitted('context-menu-click')).toHaveLength(2)
+
+      const itemC = makeMenuItem(fixture, 'close-c')
+      showMenu(fixture, makeResource(fixture, 'resource-c'), [itemC])
+      await nextTick()
+      fixture.api.closeContextMenu()
+      await nextTick()
+      fixture.api.handleContextMenuClick(itemC)
+      await nextTick()
+      expect(fixture.wrapper.emitted('context-menu-click')).toHaveLength(2)
+    } finally {
+      cleanup = await fixture.dispose()
     }
     expectFixtureClean(cleanup)
   })

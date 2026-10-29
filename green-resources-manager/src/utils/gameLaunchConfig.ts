@@ -2,6 +2,7 @@ import {
 	INVALID_GAME_LAUNCH_CONFIG,
 	type GameLaunchConfig,
 	type GameLaunchConfigResult,
+	type GameLaunchEntry,
 	type GameLaunchWorkingDirectory,
 } from '../types/gameLaunchConfig.ts'
 
@@ -119,6 +120,21 @@ function readWorkingDirectory(input: unknown): GameLaunchWorkingDirectory | null
 	return null
 }
 
+function isRelativeEntryPath(value: unknown): value is string {
+	if (!isNonBlankString(value)) return false
+	if (/^[a-zA-Z]:/.test(value)) return false
+	if (value.startsWith('/') || value.startsWith('\\')) return false
+	return true
+}
+
+function readEntry(input: unknown): GameLaunchEntry | null {
+	const fields = readOwnDataFields(input, ['kind', 'relativePath'])
+	if (!fields || Object.keys(fields).length !== 2) return null
+	if (fields.kind !== 'directory' && fields.kind !== 'xp3') return null
+	if (!isRelativeEntryPath(fields.relativePath)) return null
+	return { kind: fields.kind, relativePath: fields.relativePath }
+}
+
 export function validateGameLaunchConfig(input: unknown): GameLaunchConfigResult {
 	if (input === null || input === undefined) {
 		return { ok: true, value: null }
@@ -129,10 +145,11 @@ export function validateGameLaunchConfig(input: unknown): GameLaunchConfigResult
 			'version',
 			'mode',
 			'toolId',
+			'entry',
 			'extraArgs',
 			'workingDirectory',
 		])
-		if (!fields || fields.version !== 1) {
+		if (!fields) {
 			return invalidResult()
 		}
 
@@ -143,7 +160,7 @@ export function validateGameLaunchConfig(input: unknown): GameLaunchConfigResult
 			return invalidResult()
 		}
 
-		if (mode === 'tool') {
+		if (fields.version === 1 && mode === 'tool') {
 			const toolId = fields.toolId
 			if (Object.keys(fields).length !== 5 || !isNonBlankString(toolId)) {
 				return invalidResult()
@@ -160,7 +177,7 @@ export function validateGameLaunchConfig(input: unknown): GameLaunchConfigResult
 			}
 		}
 
-		if (mode === 'direct' || mode === 'locale') {
+		if (fields.version === 1 && (mode === 'direct' || mode === 'locale')) {
 			if (Object.keys(fields).length !== 4) {
 				return invalidResult()
 			}
@@ -169,6 +186,29 @@ export function validateGameLaunchConfig(input: unknown): GameLaunchConfigResult
 				value: {
 					version: 1,
 					mode,
+					extraArgs,
+					workingDirectory,
+				},
+			}
+		}
+
+		if (fields.version === 2 && mode === 'tool') {
+			const toolId = fields.toolId
+			const entry = readEntry(fields.entry)
+			if (
+				Object.keys(fields).length !== 6 ||
+				!isNonBlankString(toolId) ||
+				!entry
+			) {
+				return invalidResult()
+			}
+			return {
+				ok: true,
+				value: {
+					version: 2,
+					mode: 'tool',
+					toolId,
+					entry,
 					extraArgs,
 					workingDirectory,
 				},

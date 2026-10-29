@@ -17,13 +17,30 @@ vi.mock('../utils/achievementUtils', () => ({
 }))
 afterEach(() => { disposeInterfaceCues(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
-describe('logo click retains its action when original cue audio is unavailable', () => {
-  it.each(['absent', 'throwing'] as const)('%s AudioContext never blocks logo state or achievement', mode => {
+describe('logo click preserves the themed brand when original cue audio is unavailable', () => {
+  it.each(['absent', 'throwing'] as const)('%s AudioContext never blocks the themed mark or achievement', mode => {
     vi.stubGlobal('AudioContext', mode === 'absent' ? undefined : vi.fn(function () { throw new Error('Unavailable') }))
+    const computed = App.computed as unknown as {
+      themeAppMarkUrl: (this: { theme: string; themeAppMarkFailed: boolean }) => string
+      logoIcon: (this: { themeAppMarkUrl: string }) => string
+    }
     const methods = App.methods!
-    const owner = { isLogoClicked: false, playUnlockSound: methods.playUnlockSound }
+    const owner = {
+      theme: 'a',
+      themeAppMarkFailed: false,
+      playUnlockSound: methods.playUnlockSound,
+      get themeAppMarkUrl() {
+        return computed.themeAppMarkUrl.call(this)
+      },
+    }
+    const originalMark = computed.logoIcon.call(owner)
+    expect(originalMark).toContain('/themes/a/brand/app-mark.svg')
+
     expect(() => methods.onLogoClick.call(owner)).not.toThrow()
-    expect(owner.isLogoClicked).toBe(true)
+    expect(computed.logoIcon.call(owner)).toBe(originalMark)
+
+    owner.theme = 'b'
+    expect(computed.logoIcon.call(owner)).toContain('/themes/b/app-mark.svg')
     expect(unlockAchievement).toHaveBeenCalledExactlyOnceWith('serect_click')
   })
 })

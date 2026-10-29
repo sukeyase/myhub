@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and 251-key baseline plus explicit snapshot, exit and appearance APIs', () => {
+it('accepts the full preload against the fixed optional launch contract and 251-key core plus explicit snapshot, exit, appearance and background-provider APIs', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -71,13 +71,14 @@ it('accepts the full preload against the fixed optional launch contract and 251-
   const memberReadRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'mediaGroupReadMembers'
   )
+  const backgroundProviderApis = ['getBackgroundProviderStatus']
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(263)
-  expect(new Set(analysis.keys).size).toBe(263)
+  expect(analysis.keys).toHaveLength(264)
+  expect(new Set(analysis.keys).size).toBe(264)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(263)
+  expect(analysis.expectedKeys).toHaveLength(264)
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
   expect(analysis.keys.filter((key: string) => exitApis.includes(key)).sort()).toEqual([...exitApis].sort())
   const snapshotApis = ['databaseSnapshotCreate', 'databaseSnapshotInspect', 'databaseSnapshotRestore', 'databaseSnapshotOpenLast']
@@ -89,7 +90,7 @@ it('accepts the full preload against the fixed optional launch contract and 251-
   expect(manifest.defaultApis.events.filter((row: unknown) => Array.isArray(row) && appearanceApis.includes(row[0]))).toEqual([
     ['onAppearanceCommitted', 'appearance-committed', 1, 'no-args', 'remove-listener'],
   ])
-  expect(analysis.keys.filter((key: string) => ![...exitApis, ...snapshotApis, ...outcomeApis, ...appearanceApis].includes(key))).toHaveLength(251)
+  expect(analysis.keys.filter((key: string) => ![...exitApis, ...snapshotApis, ...outcomeApis, ...appearanceApis, ...backgroundProviderApis].includes(key))).toHaveLength(251)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],
     ['databaseSnapshotInspect', 'database-snapshot-inspect', 0],
@@ -100,6 +101,9 @@ it('accepts the full preload against the fixed optional launch contract and 251-
     ['cancelAppExit', 'app-exit-cancel', 0],
     ['respondAppExit', 'app-exit-response', 1],
     ['requestAppExit', 'app-exit-retry', 0],
+  ])
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && backgroundProviderApis.includes(row[0]))).toEqual([
+    ['getBackgroundProviderStatus', 'backgroundProvider:getStatus', 0],
   ])
   expect(launchRows).toEqual([expectedLaunchGameRow])
   expect(memberReadRows).toEqual([['mediaGroupReadMembers', 'media-group-read-members', 1]])

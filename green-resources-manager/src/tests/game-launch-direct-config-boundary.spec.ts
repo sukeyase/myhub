@@ -527,7 +527,7 @@ describe('direct game launch configuration trust boundaries', () => {
   it('fails unsupported and invalid Game configs before launch, statistics, or registration', async () => {
     const cases: Array<{ config: GameLaunchConfig | null; expected: string }> = [
       { config: { version: 1, mode: 'locale', extraArgs: [], workingDirectory: { mode: 'resource' } }, expected: 'GAME_LAUNCH_MODE_UNSUPPORTED' },
-      { config: { version: 1, mode: 'tool', toolId: 'owned-tool', extraArgs: [], workingDirectory: { mode: 'resource' } }, expected: 'GAME_LAUNCH_MODE_UNSUPPORTED' },
+      { config: { version: 1, mode: 'tool', toolId: 'owned-tool', extraArgs: [], workingDirectory: { mode: 'resource' } }, expected: 'GAME_LAUNCH_ENTRY_REQUIRED' },
       { config: { version: 2, mode: 'direct', extraArgs: [], workingDirectory: { mode: 'resource' } } as unknown as GameLaunchConfig, expected: 'INVALID_GAME_LAUNCH_CONFIG' },
     ]
     for (const item of cases) {
@@ -594,16 +594,16 @@ describe('direct game launch configuration trust boundaries', () => {
   })
 
   it('rejects valid locale/tool modes and configured non-EXE targets without fallback', async () => {
-    const unsupportedConfigs: unknown[] = [
-      { version: 1, mode: 'locale', extraArgs: [], workingDirectory: { mode: 'resource' } },
-      { version: 1, mode: 'tool', toolId: 'owned-tool', extraArgs: [], workingDirectory: { mode: 'resource' } },
+    const unsupportedConfigs: Array<{ config: unknown; error: string }> = [
+      { config: { version: 1, mode: 'locale', extraArgs: [], workingDirectory: { mode: 'resource' } }, error: 'GAME_LAUNCH_MODE_UNSUPPORTED' },
+      { config: { version: 1, mode: 'tool', toolId: 'owned-tool', extraArgs: [], workingDirectory: { mode: 'resource' } }, error: 'GAME_LAUNCH_ENTRY_REQUIRED' },
     ]
-    for (const config of unsupportedConfigs) {
+    for (const item of unsupportedConfigs) {
       const fixture = createBackendFixture()
       const registrationsBefore = fixture.ipcRegistrationCount
       try {
-        const result = await fixture.finish(fixture.start(CANONICAL_PATH, config))
-        expect(result).toEqual({ success: false, error: 'GAME_LAUNCH_MODE_UNSUPPORTED' })
+        const result = await fixture.finish(fixture.start(CANONICAL_PATH, item.config))
+        expect(result).toEqual({ success: false, error: item.error })
         expect(fixture.calls).toEqual([])
         expect(fixture.execCalls).toBe(0)
         expect(fixture.existsCalls).toEqual([])

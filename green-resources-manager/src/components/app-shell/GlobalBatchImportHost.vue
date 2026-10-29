@@ -58,6 +58,7 @@
     :summary="coordinator.state.summary"
     :target-folder-context="coordinator.state.targetFolderContext"
     :mg-page-id="coordinator.state.mgPageId"
+    :target-name="currentTargetName"
     @close="coordinator.close()"
     @confirm="onSharedBatchImportConfirm"
   />
@@ -74,6 +75,7 @@ import type { CategoryRecord } from '../../types/category'
 import type { PageConfig } from '../../types/page'
 import type { ImportCandidate } from '../../types/batch-import'
 import { activateFocusTrap, isolateBackground, getFocusableElements } from '../../utils/modalFocus'
+import { batchImportResourceTypeLabel } from '../../utils/batchImportDisplay'
 
 interface Props {
   /** 真实页面配置（App.vue 的 this.pages），宿主据此构造目标页 */
@@ -100,8 +102,33 @@ const coordinator = useBatchImportCoordinator()
 // 目标页构造：复用 useCategoryRegistryOverlay 的纯函数装饰，与 App 侧栏资源子菜单同源，
 // 禁止在宿主内复制一份漂移的 resourcePages 逻辑。
 const resourcePages = computed(() =>
-  decorateResourcePages(props.pages.filter((p) => !p.isHidden), props.registryCategories),
+  decorateResourcePages(props.pages.filter((p) => !p.isHidden), props.registryCategories).map((page) => {
+    const currentName = currentPageName(page.id)
+    if (currentName) return { ...page, name: currentName }
+    const pageConfig = props.pages.find((item) => item.id === page.id)
+    return { ...page, name: pageConfig ? batchImportResourceTypeLabel(pageConfig.type, t) : '—' }
+  }),
 )
+
+function currentPageName(pageId: string): string {
+  const registryName = props.registryCategories?.find(
+    (category) => category.kind === 'system' && category.id === pageId,
+  )?.displayName
+  if (typeof registryName === 'string' && registryName.trim()) return registryName
+  const pageName = props.pages.find((page) => page.id === pageId)?.name
+  return typeof pageName === 'string' && pageName.trim() ? pageName : ''
+}
+
+const currentTargetName = computed(() => {
+  const targetPageId = coordinator.state.targetPageId
+  if (!targetPageId) return ''
+  const currentName = currentPageName(targetPageId)
+  if (currentName) return currentName
+  const page = props.pages.find((item) => item.id === targetPageId)
+  if (page) return batchImportResourceTypeLabel(page.type, t)
+  const context = coordinator.getRegisteredContext(coordinator.state.mgPageId || targetPageId)
+  return context ? batchImportResourceTypeLabel(context.resourceType, t) : '—'
+})
 
 // ---- 与 App.vue 原逻辑一致的目标页构造 ----
 function buildBatchImportTargetPages(): Array<{ id: string; name: string; icon: string; resourceTypes: string[] }> {
@@ -141,8 +168,12 @@ function onSharedBatchImportConfirm(selectedCandidates: ImportCandidate[], commo
 
 // ---- 焦点治理 / phase watcher / ESC（唯一所有权在宿主） ----
 const batchImportTargetDialog = ref<HTMLElement | null>(null)
+const sharedBatchImportDialog = ref<InstanceType<typeof BatchImportDialog> | null>(null)
 const batchImportPrevFocus = ref<HTMLElement | null>(null)
 const batchImportModalCleanup = ref<(() => void) | null>(null)
+const batchImportActiveModal = ref<HTMLElement | null>(null)
+let batchImportFocusOperationId: number | null = null
+let batchImportFocusEpoch = 0
 let batchImportEscHandler: ((event: KeyboardEvent) => void) | null = null
 let phaseWatcherStop: (() => void) | null = null
 
@@ -177,13 +208,22 @@ function setupBatchImportModal(el: HTMLElement): () => void {
   }
 }
 
-function teardownBatchImportModal() {
+function teardownBatchImportScope() {
   if (batchImportModalCleanup.value) {
     batchImportModalCleanup.value()
     batchImportModalCleanup.value = null
   }
+  batchImportActiveModal.value = null
+}
+
+function restoreBatchImportFocusSession() {
+  batchImportFocusEpoch += 1
+  const hadSession = batchImportFocusOperationId !== null
+  teardownBatchImportScope()
+  batchImportFocusOperationId = null
   const previous = batchImportPrevFocus.value
   batchImportPrevFocus.value = null
+  if (!hadSession) return
   if (previous && previous.isConnected) {
     try { previous.focus(); return } catch { /* 忽略 */ }
   }
@@ -197,35 +237,74 @@ function teardownBatchImportModal() {
   }
 }
 
-// phase watcher：所有关闭路径（ESC / 遮罩 / 关闭按钮 / 选择目标后的阶段切换）统一清理与焦点恢复。
+function getCurrentBatchImportModal(): HTMLElement | null {
+  if (coordinator.state.phase === 'selecting-target') return batchImportTargetDialog.value
+  return sharedBatchImportDialog.value?.dialogContainer ?? null
+}
+
+function isNestedDialogEvent(event: KeyboardEvent, outerDialog: HTMLElement | null): boolean {
+  const target = event.target
+  if (!(target instanceof Element)) return false
+  const nearestDialog = target.closest<HTMLElement>('dialog, [role="dialog"], [role="alertdialog"]')
+  return !!nearestDialog && nearestDialog !== outerDialog
+}
+
+// Host 是整个导入会话唯一的 focus/isolation owner；换容器只移交 scope，不恢复 opener。
 phaseWatcherStop = watch(
-  () => coordinator.state.phase,
-  (phase: string, prev: string) => {
-    if (phase === 'selecting-target' && prev !== 'selecting-target') {
-      batchImportPrevFocus.value = document.activeElement as HTMLElement | null
-      nextTick(() => {
-        const el = batchImportTargetDialog.value
-        const st = coordinator.state
-        // 旧异步 nextTick 结果不得污染新状态：必须仍处于 selecting-target 且可见
-        if (!el || !st.visible || st.phase !== 'selecting-target') return
-        // 快速 打开→关闭→再次打开：先停用可能残留的旧焦点循环/背景隔离
-        if (batchImportModalCleanup.value) {
-          batchImportModalCleanup.value()
-          batchImportModalCleanup.value = null
-        }
-        batchImportModalCleanup.value = setupBatchImportModal(el)
-      })
-    } else if (prev === 'selecting-target' && phase !== 'selecting-target') {
-      teardownBatchImportModal()
+  // 容器可能晚于同步 phase 变化挂载；把实际模板 ref 纳入同一 watcher，
+  // ref 就绪时由唯一 owner 重评估，不依赖额外轮询或第二套焦点治理。
+  () => [
+    coordinator.state.phase,
+    coordinator.state.visible,
+    coordinator.state.operationId,
+    batchImportTargetDialog.value,
+    sharedBatchImportDialog.value?.dialogContainer ?? null,
+  ] as const,
+  ([phase, visible, operationId]) => {
+    if (phase === 'idle' || !visible) {
+      restoreBatchImportFocusSession()
+      return
     }
+
+    if (batchImportFocusOperationId !== operationId) {
+      teardownBatchImportScope()
+      batchImportPrevFocus.value = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+      batchImportFocusOperationId = operationId
+    }
+
+    const epoch = ++batchImportFocusEpoch
+    void nextTick(() => {
+      const current = coordinator.state
+      if (
+        epoch !== batchImportFocusEpoch
+        || current.phase === 'idle'
+        || !current.visible
+        || current.operationId !== operationId
+        || batchImportFocusOperationId !== operationId
+      ) return
+
+      const modal = getCurrentBatchImportModal()
+      if (!modal || !modal.isConnected || batchImportActiveModal.value === modal) return
+
+      teardownBatchImportScope()
+      batchImportActiveModal.value = modal
+      batchImportModalCleanup.value = setupBatchImportModal(modal)
+    })
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 
 onMounted(() => {
   // ESC 治理：document 级监听只对 selecting-target 阶段生效，关闭后焦点恢复由 phase watcher 统一处理。
   batchImportEscHandler = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && coordinator.state.phase === 'selecting-target') {
+    if (
+      event.key === 'Escape'
+      && !event.defaultPrevented
+      && coordinator.state.phase === 'selecting-target'
+      && !isNestedDialogEvent(event, batchImportTargetDialog.value)
+    ) {
       coordinator.close()
     }
   }
@@ -241,7 +320,7 @@ onBeforeUnmount(() => {
     phaseWatcherStop()
     phaseWatcherStop = null
   }
-  teardownBatchImportModal()
+  restoreBatchImportFocusSession()
   coordinator.close()
 })
 

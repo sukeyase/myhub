@@ -110,7 +110,7 @@
   -webkit-backdrop-filter: none;
 }
 :root[data-surface-material="frosted"] .home-workspace-shell__context.resource-context-panel {
-  border: 0;
+  border-color: transparent;
 }
 
 /* Home headings group content without large painted section boxes. */
@@ -123,44 +123,6 @@
 }
 :root[data-surface-material="frosted"] .media-card[data-type]:is(.media-card--resource-library, .media-card--aggregate-readonly) {
   --media-card-cover-surface: transparent;
-}
-
-/* Integrated theme characters needs clear space beside resource thumbnails, not
-   a new outer sidebar. Reserve at most 220px only when the collection can keep
-   its 380px two-column interior plus the existing 40px horizontal grid padding. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.generic-resource-workspace .resource-library-collection {
-  inline-size: 100%;
-  max-inline-size: max(420px, calc(100% - 220px));
-}
-
-/* Home's recent actions and Recent's full grid share the bounded theme safe area.
-   Search, type chips, page heading and the outer frame remain full width. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.home-content > :is(.home-gallery, .grm-desktop-home-recent-section),
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.recent-view .resources-grid {
-  inline-size: 100%;
-  max-inline-size: max(420px, calc(100% - 220px));
-}
-
-/* The existing Home container query measures the full search/content column,
-   not this narrower gallery. Stack packages below favorites so it cannot
-   allocate a second 230px sidebar and squeeze the favorite grid to one column. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.home-content > .home-gallery--with-packages {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* In short/narrow windows the character face rises beside the type row. Keep the fixed
-   More action inside the same safe content area; its menu remains unclipped
-   and the existing chip scroller continues to own horizontal navigation. */
-@media (max-width: 900px) {
-  :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-  .home-content > .home-type-chips {
-    inline-size: 100%;
-    max-inline-size: max(420px, calc(100% - 220px));
-  }
 }
 
 /* One local glass owner per card; nothing blurs the scene outside its bounds. */
@@ -184,15 +146,12 @@
   -webkit-backdrop-filter: none;
 }
 
-/* Fill the existing caption width rather than painting a text-sized slab. */
-:root[data-surface-material="frosted"] .home-resource-card .home-resource-card__info {
-  align-self: stretch;
-}
+/* Keep the recent strip's corners local without changing card bounds. */
 :root[data-surface-material="frosted"] .home-recent-strip > .home-recent-strip__item {
   border-radius: var(--radius-md);
 }
 
-/* The frosted preset reveals bundled character scenes. Clear only scene-facing
+/* Both material presets reveal bundled character scenes. Clear only scene-facing
    structural coats for bundled theme scenes; user images and None keep their
    existing behavior. Cards/inputs retain the ordinary opaque material. */
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
@@ -209,33 +168,29 @@
   }
 }
 
-/* Join the local caption plane to the existing cover silhouette without
-   clipping the card root's badges, focus ring or real artwork. */
+/* Ordinary canvas only: opened details and side panels keep their opaque paint. */
+:root[data-surface-material="ordinary"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell,
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__main {
+    background: transparent;
+    box-shadow: none;
+  }
+  .generic-resource-workspace .resource-content:not(.drag-over),
+  .generic-resource-workspace .resource-content:not(.drag-over):hover {
+    background: transparent;
+  }
+}
+
+/* Match caption paint to the cover silhouette without changing its layout. */
 :root[data-surface-material="frosted"] .media-card[data-type]:is(.media-card--resource-library, .media-card--aggregate-readonly) > .media-info {
-  align-self: stretch;
-  box-sizing: border-box;
   border-end-start-radius: calc(var(--media-card-radius) - 1px);
   border-end-end-radius: calc(var(--media-card-radius) - 1px);
-  padding-block: var(--spacing-sm, 8px);
-  padding-inline: var(--spacing-md, 12px);
-}
-:root[data-surface-material="frosted"] .media-card[data-type]:is(.media-card--resource-library, .media-card--aggregate-readonly) > .media-info > .media-title {
-  font-size: clamp(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)), calc(var(--font-size-base, 0.875rem) * 1.15));
 }
 
 /* Labels directly over bundled scenes need full semantic contrast. Preserve
    active/disabled button palettes and leave fields and artwork untouched. */
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .generic-resource-workspace :is(.app-page-header__desc, .type-capsule-bar__compact-label, .grm-desktop-toolbar__layout .scale-label) {
   color: var(--text-primary);
-}
-
-/* The collection already reserves this bounded scene lane. Its footer must not
-   put controls back over the character; narrow lanes still wrap normally. */
-:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
-.generic-resource-workspace .fun-pagination {
-  inline-size: 100%;
-  max-inline-size: max(420px, calc(100% - 220px));
-  box-sizing: border-box;
 }
 
 /* Readable scene labels preserve active, warning and disabled semantics. */
@@ -251,16 +206,11 @@
 }
 
 /* One continuous material owner per navigation/control row, rather than a
-   capsule around each label. No material on the collection or scene canvas.
-   Footer width still follows the bounded character-safe lane above. */
+   capsule around each label. These rules change paint and keep base geometry. */
 :root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
   .grm-desktop-folder-window-page > .grm-desktop-folder-breadcrumb,
   :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__header,
-  .generic-resource-workspace :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination),
   .grm-desktop-folder-window-page > .grm-desktop-folder-window-page__root-nav {
-    inline-size: 100%;
-    min-inline-size: 0;
-    box-sizing: border-box;
     background: var(--surface-chrome-background);
     border-color: var(--surface-border-color);
     border-radius: 0;
@@ -276,11 +226,217 @@
     -webkit-backdrop-filter: none;
   }
 
-  .grm-desktop-folder-window-page > .grm-desktop-folder-window-page__root-nav {
-    max-inline-size: max(420px, calc(100% - 220px));
+}
+
+/* Paint only heading text, the recent link, and state copy over bundled scenes.
+   Keep section, state-root, illustration, and action-button material untouched. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  .home-scene-readable-text,
+  .grm-desktop-home-recent-section .grm-desktop-home-view-more,
+  .grm-desktop-home-recent-section > .app-state-block .app-state-block__title,
+  .grm-desktop-home-recent-section > .app-state-block .app-state-block__desc,
+  .home-favorite-grid > .app-state-block .app-state-block__title,
+  .home-favorite-grid > .app-state-block .app-state-block__desc,
+  .home-package-section > .app-state-block .app-state-block__title,
+  .home-package-section > .app-state-block .app-state-block__desc {
+    background: var(--bg-card);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 0 0 2px var(--bg-card);
+  }
+}
+
+/* B light and dark reading modules own one continuous paper surface. The solid
+   rule is also the fallback when color-mix or backdrop-filter is unavailable. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"],
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] {
+    background: color-mix(in srgb, var(--bg-card) 86%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
   }
 
-  .grm-desktop-folder-window-page .grm-desktop-folder-breadcrumb__item {
-    min-block-size: 2.75rem;
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] {
+    background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+
+/* Keep module headings and state copy on the shared reading plane. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .home-scene-readable-text,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].grm-desktop-home-recent-section .grm-desktop-home-view-more,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .home-scene-readable-text,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].grm-desktop-home-recent-section .grm-desktop-home-view-more,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__desc {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Nested Home and Favorites cards keep their content and controls, but do not
+   add a second paper fill or blur inside the module surface. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] :is(.media-card[data-type], .home-resource-card, .home-package-card, .home-recent-strip__item),
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] :is(.media-card[data-type], .home-resource-card, .home-package-card, .home-recent-strip__item) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] :is(
+  .home-resource-card__info,
+  .home-package-card__header,
+  .home-package-card__main,
+  .home-package-card__member,
+  .media-card[data-type] > .media-info
+),
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] :is(
+  .home-resource-card__info,
+  .home-package-card__header,
+  .home-package-card__main,
+  .home-package-card__member,
+  .media-card[data-type] > .media-info
+) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Search results read as rows within the module, not nested white cards. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .result-item,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .result-item {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--border-color);
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .result-item:hover,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .result-item:hover {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  box-shadow: none;
+}
+
+/* The workbench root only lays out its tracks; three local sibling modules own
+   the visible surface, so no workspace ancestor becomes a blur/overlay owner. */
+:root[data-surface-material] .generic-resource-workspace {
+  --grv-workbench-background: var(--bg-card);
+  --grv-workbench-filter: none;
+  --grv-workbench-border: var(--border-color);
+  --grv-workbench-shadow: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__main,
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay) {
+  border-color: var(--surface-border-color);
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.library-page-frame, .grv-left-column, .grv-right-context-panel, .resource-context-panel) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.grm-desktop-filter, .resource-library-folder-tree, .resource-library-context__section) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.media-card[data-type], .media-card[data-type] > .media-info) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination, .resource-filter-summary, .resource-content:not(.drag-over)),
+:root[data-surface-material] .generic-resource-workspace .resource-content:not(.drag-over):hover {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace .resource-content:not(.drag-over) {
+  border-color: transparent;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.library-page-frame, .grv-left-column, .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay))::before {
+  border: 1px solid var(--grv-workbench-border, var(--border-color));
+  background: var(--grv-workbench-background, var(--bg-card));
+  box-shadow: var(--grv-workbench-shadow, none);
+  backdrop-filter: var(--grv-workbench-filter, none);
+  -webkit-backdrop-filter: var(--grv-workbench-filter, none);
+  pointer-events: none;
+}
+
+/* Overlay panels already own the sheet surface and its single blur plane. */
+:root[data-surface-material] .generic-resource-workspace .adaptive-workspace-shell__panel--overlay .grv-left-column::before {
+  content: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
+  :root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="light"] .generic-resource-workspace,
+  :root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="light"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 72%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: var(--shadow-sm);
+  }
+
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 76%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: var(--shadow-sm);
+  }
+
+  :root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="dark"] .generic-resource-workspace,
+  :root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="dark"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: none;
+  }
+
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 84%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: none;
   }
 }

@@ -996,4 +996,41 @@ export default {
   gap: 16px;
 }
 
+/* Full B/module/page selectors keep this consumer-only override out of other themes and routes. */
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .achievement-view .achievement-stats),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .achievement-view .achievement-stats) {
+  gap: 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .achievement-view .stat-item),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .achievement-view .stat-item) {
+  padding: var(--spacing-md);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: none;
+}
+
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .achievement-view .stat-item:hover),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .achievement-view .stat-item:hover) {
+  border: 0;
+  background: transparent;
+  transform: none;
+  box-shadow: none;
+}
+
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .achievement-view .fun-achievement-item),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .achievement-view .fun-achievement-item) {
+  background: transparent;
+  box-shadow: none;
+}
+
+:global(:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .achievement-view .fun-achievement-item:hover),
+:global(:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .achievement-view .fun-achievement-item:hover) {
+  transform: none;
+  box-shadow: none;
+}
+
 </style>

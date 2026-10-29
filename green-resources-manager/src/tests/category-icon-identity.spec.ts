@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
+import { dirname, join, resolve } from 'node:path'
 import AppIcon from '../components/common/AppIcon.vue'
 import AdaptiveThemeIcon from '../components/theme-icons/AdaptiveThemeIcon.vue'
 import SidebarThemeIcon from '../components/theme-icons/SidebarThemeIcon.vue'
@@ -67,5 +68,61 @@ describe('one trusted category geometry owner', () => {
   })
   it('all50 existing SVG compatibility exports match the shared registry', () => {
     expect(execFileSync(process.execPath,['scripts/generate-category-icons.cjs','--check'],{encoding:'utf8'})).toContain('Verified 50')
+  })
+  it('check normalizes SVG line endings only and rejects in-memory geometry or paint drift without writing', () => {
+    const sourcePath = resolve('scripts/generate-category-icons.cjs')
+    const source = readFileSync(sourcePath, 'utf8')
+    const crlf = (value: string) => value.replace(/\r\n?/g, '\n').replace(/\n/g, '\r\n')
+    const runCheck = (mutateSvg: (contents: string, file: string) => string) => {
+      const writes: string[] = []
+      const memoryFs = {
+        readFileSync(file: string, encoding: BufferEncoding) {
+          const contents = readFileSync(file, encoding) as string
+          return file.toLowerCase().endsWith('.svg') ? mutateSvg(contents, file) : contents
+        },
+        existsSync,
+        writeFileSync(file: string) {
+          writes.push(file)
+          throw new Error(`Unexpected generator write: ${file}`)
+        },
+      }
+      const fakeRequire = Object.assign((id: string) => {
+        if (id === 'node:fs') return memoryFs
+        if (id === 'node:path') return { resolve, join }
+        throw new Error(`Unexpected generator import: ${id}`)
+      }, { main: undefined as unknown })
+      const module = { exports: {} as Record<string, any> }
+      const sandbox = { require: fakeRequire, module, __dirname: dirname(sourcePath) }
+      runInNewContext(source, sandbox, { filename: sourcePath })
+      const requireWrites = writes.slice()
+      const result = (module.exports as any).checkAllCategoryIconOutputs({ root: resolve(dirname(sourcePath), '..'), fsApi: memoryFs })
+      return { requireWrites, result, writes }
+    }
+
+    const lineEndingOnly = runCheck((contents) => crlf(contents))
+    expect(lineEndingOnly.requireWrites).toEqual([])
+    expect(lineEndingOnly.result.ok).toBe(true)
+    expect(lineEndingOnly.result.files).toHaveLength(50)
+    expect(lineEndingOnly.writes).toEqual([])
+
+    const geometryDrift = runCheck((contents, file) => {
+      const windowsContents = crlf(contents)
+      return file === resolve('src/assets/icons/game.svg')
+        ? windowsContents.replace(/(<path d="[^"]*)/, '$1L0 0')
+        : windowsContents
+    })
+    expect(geometryDrift.result.ok).toBe(false)
+    expect(geometryDrift.result.mismatches).toContain('src/assets/icons/game.svg')
+    expect(geometryDrift.writes).toEqual([])
+
+    const paintDrift = runCheck((contents, file) => {
+      const windowsContents = crlf(contents)
+      return file === resolve('public/themes/b/icons/game.svg')
+        ? windowsContents.replace('fill="none"', 'fill="#000000"')
+        : windowsContents
+    })
+    expect(paintDrift.result.ok).toBe(false)
+    expect(paintDrift.result.mismatches).toContain('public/themes/b/icons/game.svg')
+    expect(paintDrift.writes).toEqual([])
   })
 })

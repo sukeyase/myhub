@@ -229,12 +229,17 @@ const FunLoadingStub = defineComponent({
 const WorkspaceSlotHost = defineComponent({
   name: 'AdaptiveWorkspaceShell',
   inheritAttrs: false,
-  setup(_props, { slots }) {
+  emits: ['update:rightOpen'],
+  setup(_props, { slots, emit }) {
     return () => h('div', { class: 'resource-tag-owner-workspace' }, [
       h('header', slots.header?.()),
       h('aside', { 'data-workspace-panel': 'left' }, slots.left?.()),
       h('main', { 'data-workspace-panel': 'main' }, slots.main?.()),
-      h('aside', { 'data-workspace-panel': 'right' }, slots.right?.()),
+      h(
+        'aside',
+        { 'data-workspace-panel': 'right' },
+        slots.right?.({ closePanel: () => emit('update:rightOpen', false) }),
+      ),
     ])
   },
 })

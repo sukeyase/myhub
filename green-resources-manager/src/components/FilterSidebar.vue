@@ -21,26 +21,17 @@
           <span>{{ scopeLabel }}</span>
           <span>{{ translate('search.facet.count', '{count} 个标签', { count: tagItems.length }) }}</span>
         </div>
-        <label class="tag-filter-search">
-          <AppIcon name="search" decorative :size="16" />
-          <input
-            v-model="tagQuery"
-            type="search"
-            autocomplete="off"
-            :aria-label="translate('views.resourceLibraryAggregate.tagsTitle', '查找本类标签')"
-            :placeholder="translate('search.conditionBar.tags', '查找标签') + '…'"
-          />
-          <button
-            v-if="tagQuery"
-            type="button"
-            class="tag-filter-search__clear"
-            :aria-label="translate('search.clearSearch', '清除标签查找')"
-            :title="translate('search.clearSearch', '清除标签查找')"
-            @click="tagQuery = ''"
-          >
-            <AppIcon name="close" decorative :size="14" />
-          </button>
-        </label>
+        <AppSearchField
+          v-model="tagQuery"
+          class="tag-filter-search"
+          type="search"
+          autocomplete="off"
+          :aria-label="translate('views.resourceLibraryAggregate.tagsTitle', '查找本类标签')"
+          :placeholder="translate('search.conditionBar.tags', '查找标签') + '…'"
+          :clear-label="translate('search.clearSearch', '清除标签查找')"
+          clear-button-class="tag-filter-search__clear"
+          @clear="tagQuery = ''"
+        />
 
         <div class="filter-list tag-filter-list">
           <div
@@ -51,32 +42,36 @@
             :data-testid="'tag-filter-candidate-' + index"
             @contextmenu.prevent="excludeFilter(tagFilter?.key || 'tags', item.name)"
           >
-            <button
-              type="button"
-              class="filter-item filter-item--include"
-              :class="{ active: isSelected(tagFilter, item.name), excluded: isExcluded(tagFilter, item.name) }"
-              :aria-pressed="isSelected(tagFilter, item.name)"
-              :aria-label="itemActionLabel(tagFilter, item, 'include')"
-              :title="itemActionLabel(tagFilter, item, 'include')"
-              @click="selectFilter(tagFilter?.key || 'tags', item.name)"
-            >
-              <span class="include-indicator"><AppIcon :name="isSelected(tagFilter, item.name) ? 'check' : 'tag'" decorative :size="16" /></span>
+            <div class="filter-item-info">
               <span class="filter-name">{{ getDisplayName(item.name) }}</span>
               <span class="filter-count">{{ item.count }}</span>
-              <span class="filter-action-text">{{ translate('search.facet.includeLabel', '包含') }}</span>
-            </button>
-            <button
-              type="button"
-              class="filter-item-exclude"
-              :class="{ 'filter-item-exclude--active': isExcluded(tagFilter, item.name) }"
-              :aria-pressed="isExcluded(tagFilter, item.name)"
-              :aria-label="itemActionLabel(tagFilter, item, 'exclude')"
-              :title="itemActionLabel(tagFilter, item, 'exclude')"
-              @click.stop="excludeFilter(tagFilter?.key || 'tags', item.name)"
-            >
-              <AppIcon name="x-circle" decorative :size="16" />
-              <span>{{ translate('search.facet.excludeLabel', '排除') }}</span>
-            </button>
+            </div>
+            <div class="filter-item-actions">
+              <button
+                type="button"
+                class="filter-item filter-item--include"
+                :class="{ active: isSelected(tagFilter, item.name) }"
+                :aria-pressed="isSelected(tagFilter, item.name)"
+                :aria-label="itemActionLabel(tagFilter, item, 'include')"
+                :title="itemActionLabel(tagFilter, item, 'include')"
+                @click="selectFilter(tagFilter?.key || 'tags', item.name)"
+              >
+                <span class="include-indicator"><AppIcon :name="isSelected(tagFilter, item.name) ? 'check' : 'tag'" decorative :size="16" /></span>
+                <span class="filter-action-text">{{ translate('search.facet.includeLabel', '包含') }}</span>
+              </button>
+              <button
+                type="button"
+                class="filter-item-exclude"
+                :class="{ 'filter-item-exclude--active': isExcluded(tagFilter, item.name) }"
+                :aria-pressed="isExcluded(tagFilter, item.name)"
+                :aria-label="itemActionLabel(tagFilter, item, 'exclude')"
+                :title="itemActionLabel(tagFilter, item, 'exclude')"
+                @click.stop="excludeFilter(tagFilter?.key || 'tags', item.name)"
+              >
+                <AppIcon name="x-circle" decorative :size="16" />
+                <span>{{ translate('search.facet.excludeLabel', '排除') }}</span>
+              </button>
+            </div>
           </div>
           <div v-if="tagItems.length === 0" class="no-filters" data-testid="tag-filter-empty">
             {{ translate('views.resourceLibraryAggregate.emptyTagFacets', '当前范围没有可筛选的标签') }}
@@ -113,33 +108,36 @@
               class="filter-item-row"
               @contextmenu.prevent="excludeFilter(filter.key, item.name)"
             >
-              <button
-                type="button"
-                class="filter-item filter-item--include"
-                :class="{ active: isSelected(filter, item.name), excluded: isExcluded(filter, item.name) }"
-                :aria-pressed="isSelected(filter, item.name)"
-                :aria-label="itemActionLabel(filter, item, 'include')"
-                :title="itemActionLabel(filter, item, 'include')"
-                @click="selectFilter(filter.key, item.name)"
-              >
-                <span v-if="isSelected(filter, item.name)" class="include-indicator"><AppIcon name="check" decorative :size="14" /></span>
-                <span v-else-if="isExcluded(filter, item.name)" class="exclude-indicator"><AppIcon name="x-circle" decorative :size="14" /></span>
+              <div class="filter-item-info">
                 <span class="filter-name">{{ getDisplayName(item.name) }}</span>
                 <span class="filter-count">{{ item.count }}</span>
-                <span class="filter-action-text">{{ translate('search.facet.includeLabel', '包含') }}</span>
-              </button>
-              <button
-                type="button"
-                class="filter-item-exclude"
-                :class="{ 'filter-item-exclude--active': isExcluded(filter, item.name) }"
-                :aria-pressed="isExcluded(filter, item.name)"
-                :aria-label="itemActionLabel(filter, item, 'exclude')"
-                :title="itemActionLabel(filter, item, 'exclude')"
-                @click.stop="excludeFilter(filter.key, item.name)"
-              >
-                <AppIcon name="x-circle" decorative :size="14" />
-                <span>{{ translate('search.facet.excludeLabel', '排除') }}</span>
-              </button>
+              </div>
+              <div class="filter-item-actions">
+                <button
+                  type="button"
+                  class="filter-item filter-item--include"
+                  :class="{ active: isSelected(filter, item.name) }"
+                  :aria-pressed="isSelected(filter, item.name)"
+                  :aria-label="itemActionLabel(filter, item, 'include')"
+                  :title="itemActionLabel(filter, item, 'include')"
+                  @click="selectFilter(filter.key, item.name)"
+                >
+                  <span v-if="isSelected(filter, item.name)" class="include-indicator"><AppIcon name="check" decorative :size="14" /></span>
+                  <span class="filter-action-text">{{ translate('search.facet.includeLabel', '包含') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="filter-item-exclude"
+                  :class="{ 'filter-item-exclude--active': isExcluded(filter, item.name) }"
+                  :aria-pressed="isExcluded(filter, item.name)"
+                  :aria-label="itemActionLabel(filter, item, 'exclude')"
+                  :title="itemActionLabel(filter, item, 'exclude')"
+                  @click.stop="excludeFilter(filter.key, item.name)"
+                >
+                  <AppIcon name="x-circle" decorative :size="14" />
+                  <span>{{ translate('search.facet.excludeLabel', '排除') }}</span>
+                </button>
+              </div>
             </div>
             <div v-if="filter.items.length === 0" class="no-filters">
               {{ translate('views.resourceLibraryAggregate.emptyTagFacets', '暂无筛选项') }}
@@ -156,12 +154,14 @@ import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import i18n from '../locales'
 import FunLoading from '../fun-ui/feedback/Loading/FunLoading.vue'
 import AppIcon from './common/AppIcon.vue'
+import AppSearchField from './common/AppSearchField.vue'
 
 export default {
   name: 'FilterSidebar',
   components: {
     FunLoading,
-    AppIcon
+    AppIcon,
+    AppSearchField
   },
   props: {
     filters: {
@@ -330,22 +330,24 @@ export default {
 
 .grm-desktop-filter .filter-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   min-width: 0;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-xs) var(--spacing-sm);
   padding: 0 var(--spacing-sm) var(--spacing-xs);
 }
 
 .grm-desktop-filter .filter-header h3 {
-  min-width: 0;
+  flex: 1 1 9rem;
+  min-width: min(100%, 9rem);
   margin: 0;
-  overflow: hidden;
   color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .grm-desktop-filter .btn-clear-filter {
@@ -361,7 +363,9 @@ export default {
   color: var(--color-primary);
   cursor: pointer;
   font: inherit;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  align-self: flex-start;
 }
 
 .grm-desktop-filter .btn-clear-filter:hover {
@@ -376,6 +380,8 @@ export default {
 }
 
 .grm-desktop-filter .filter-list {
+  container-type: inline-size;
+  container-name: filter-list;
   padding: 0 var(--spacing-xs) var(--spacing-sm);
   overflow: visible;
 }
@@ -393,81 +399,47 @@ export default {
   gap: var(--spacing-xs);
   padding: 0 var(--spacing-sm) var(--spacing-sm);
   color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
 }
 
 .grm-desktop-filter .tag-filter-search {
-  display: flex;
-  align-items: center;
+  width: auto;
   min-width: 0;
-  min-height: 2.5rem;
-  gap: var(--spacing-xs);
   margin: 0 var(--spacing-xs) var(--spacing-xs);
-  padding-inline: var(--spacing-sm);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--bg-card) 84%, transparent);
-  color: var(--text-tertiary);
-}
-
-.grm-desktop-filter .tag-filter-search:focus-within {
-  border-color: var(--color-primary);
-  outline: 0.125rem solid var(--color-primary);
-  outline-offset: 0.125rem;
-}
-
-.grm-desktop-filter .tag-filter-search input {
-  flex: 1 1 auto;
-  width: 0;
-  min-width: 0;
-  min-height: 2.25rem;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-}
-
-.grm-desktop-filter .tag-filter-search input::placeholder {
-  color: var(--text-tertiary);
-}
-
-.grm-desktop-filter .tag-filter-search input:focus-visible {
-  outline: 0;
-}
-
-.grm-desktop-filter .tag-filter-search__clear {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 2rem;
-  width: 2rem;
-  height: 2rem;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.grm-desktop-filter .tag-filter-search__clear:focus-visible {
-  outline: 0.125rem solid var(--color-primary);
-  outline-offset: 0.125rem;
 }
 
 .grm-desktop-filter .filter-item-row {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   min-width: 0;
-  gap: var(--spacing-xs);
-  margin-block-end: 0.125rem;
+  gap: 0.375rem;
+  padding-block: var(--spacing-sm);
   border-radius: var(--radius-sm);
 }
 
-.grm-desktop-filter .filter-item--include {
-  flex: 1 1 auto;
-  width: 100%;
+.grm-desktop-filter .filter-item-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  min-width: 0;
+  gap: var(--spacing-sm);
+}
+
+.grm-desktop-filter .filter-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  min-width: 0;
+  gap: var(--spacing-sm);
+}
+
+.grm-desktop-filter .filter-item.filter-item--include {
+  flex: 1 1 calc(50% - 0.25rem);
+  width: auto;
+  min-width: max-content;
+  justify-content: center;
   text-align: start;
   background: transparent;
   font: inherit;
@@ -479,7 +451,7 @@ export default {
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 2.25rem;
+  min-height: max(2.75rem, 44px);
   gap: var(--spacing-xs);
   margin: 0;
   padding: 0 var(--spacing-sm);
@@ -496,9 +468,10 @@ export default {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
-  min-width: 4.25rem;
-  min-height: 2.25rem;
+  flex: 1 1 calc(50% - 0.25rem);
+  width: auto;
+  min-width: max-content;
+  min-height: max(2.75rem, 44px);
   gap: 0.2rem;
   padding: 0 var(--spacing-xs);
   border: 1px solid var(--border-color);
@@ -507,7 +480,8 @@ export default {
   color: var(--text-secondary);
   cursor: pointer;
   font: inherit;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
   white-space: nowrap;
 }
 
@@ -530,8 +504,9 @@ export default {
   padding: 0 var(--spacing-sm);
   color: var(--text-primary);
   cursor: pointer;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-base);
   list-style: none;
 }
 
@@ -540,10 +515,13 @@ export default {
 }
 
 .grm-desktop-filter .more-filter-groups__summary > span:first-child {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
+  min-width: max-content;
+  white-space: nowrap;
 }
 
 .grm-desktop-filter .more-filter-groups__count {
+  flex: 0 0 auto;
   display: inline-grid;
   place-items: center;
   min-width: 1.25rem;
@@ -552,7 +530,14 @@ export default {
   border-radius: var(--radius-pill);
   background: var(--color-primary-soft);
   color: var(--color-primary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
+}
+
+.grm-desktop-filter .more-filter-groups__summary > :last-child {
+  flex: 0 0 auto;
 }
 
 .grm-desktop-filter .more-filter-groups__summary:focus-visible {
@@ -571,14 +556,7 @@ export default {
   color: var(--text-primary);
 }
 
-.grm-desktop-filter .filter-item.excluded {
-  border-inline-start-color: var(--danger-color);
-  background: var(--status-error-soft, color-mix(in srgb, var(--danger-color) 12%, transparent));
-  color: var(--text-primary);
-}
-
-.grm-desktop-filter .include-indicator,
-.grm-desktop-filter .exclude-indicator {
+.grm-desktop-filter .include-indicator {
   display: inline-grid;
   place-items: center;
   flex: 0 0 1rem;
@@ -591,38 +569,53 @@ export default {
   color: var(--color-primary);
 }
 
-.grm-desktop-filter .exclude-indicator {
-  color: var(--danger-color);
-}
-
 .grm-desktop-filter .filter-name {
-  flex: 1 1 auto;
   min-width: 0;
+  font-size: var(--font-size-base);
   font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
+  word-break: normal;
   white-space: normal;
 }
 
 .grm-desktop-filter .filter-action-text {
   flex: 0 0 auto;
   color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
 }
 
 .grm-desktop-filter .filter-count {
   flex: 0 0 auto;
   color: var(--text-tertiary);
-  font-size: var(--font-size-xs);
-}
-
-.grm-desktop-filter .filter-item.active .filter-count,
-.grm-desktop-filter .filter-item.excluded .filter-count {
-  color: inherit;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .grm-desktop-filter .filter-item-exclude:focus-visible {
   outline: 0.125rem solid var(--danger-color);
   outline-offset: -0.125rem;
+}
+
+@container filter-list (min-width: 24rem) {
+  .grm-desktop-filter .filter-item-row {
+    grid-template-columns: minmax(10em, 1fr) minmax(0, 1.25fr);
+    column-gap: var(--spacing-sm);
+  }
+}
+
+@container filter-list (max-width: 10rem) {
+  .grm-desktop-filter .filter-item-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grm-desktop-filter .filter-item-actions > .filter-item,
+  .grm-desktop-filter .filter-item-actions > .filter-item-exclude {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .grm-desktop-filter .no-filters,

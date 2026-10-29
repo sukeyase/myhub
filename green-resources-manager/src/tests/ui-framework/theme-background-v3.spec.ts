@@ -24,8 +24,9 @@ describe('versioned integrated theme artwork', () => {
       expect(png.readUInt32BE(16)).toBe(1672)
       expect(png.readUInt32BE(20)).toBe(941)
       expect(resolveRuntimeCharacterPanel(pack, dark)).toBeNull()
-      expect(resolveRuntimeThemeBackground(pack, dark, 'ordinary')).toBeNull()
+      expect(resolveRuntimeThemeBackground(pack, dark, 'ordinary')).toContain(`/${path}`)
       expect(resolveRuntimeThemeBackground(pack, dark, 'frosted')).toContain(`/${path}`)
+      expect(resolveRuntimeThemeBackground(pack, dark, 'ordinary')).toBe(resolveRuntimeThemeBackground(pack, dark, 'frosted'))
     }
     expect(manifest.activeBackgrounds.revision).toBe(pack === 'd' ? 3 : 5)
     expect(manifest.activeBackgrounds.characterIntegrated).toBe(true)

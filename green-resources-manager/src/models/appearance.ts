@@ -34,9 +34,21 @@ export function resolveSurfaceMaterial(appearance: Pick<AppearanceSettings, 'the
   return ['a', 'auto'].includes(appearance.themeId) ? 'frosted' : 'ordinary'
 }
 
-/** Experimental scene availability; saved choice survives other themes/materials. */
+export type CharacterScenePack = 'a' | 'b' | 'd'
+export interface CharacterSceneContext {
+  pack: CharacterScenePack | null
+  mode: 'light' | 'dark'
+  available: boolean
+  enabled: boolean
+}
+/** Only approved built-in packs own scenes; unknown themes never inherit A. */
+export function resolveCharacterScenePack(themeId: string): CharacterScenePack | null {
+  if (themeId === 'auto') return 'a'
+  return themeId === 'a' || themeId === 'b' || themeId === 'd' ? themeId : null
+}
+/** Saved choice survives other themes, materials and background sources. */
 export function isCharacterMotionAvailable(appearance: AppearanceSettings): boolean {
-  return appearance.themeId === 'd' && resolveSurfaceMaterial(appearance) === 'frosted'
+  return resolveCharacterScenePack(appearance.themeId) !== null
     && appearance.background?.source === 'theme' && appearance.background.enabled !== false
 }
 export function resolveCharacterMotionEligible(appearance: AppearanceSettings): boolean {

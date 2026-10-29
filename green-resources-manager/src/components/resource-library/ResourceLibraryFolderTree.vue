@@ -1,29 +1,20 @@
 <template>
   <section class="resource-library-folder-tree grm-desktop-resource-tree" :aria-label="ariaLabel">
     <!-- 树搜索 -->
-    <div class="resource-library-folder-tree__search">
-      <label class="resource-library-folder-tree__search-label" for="folder-tree-search-input" aria-hidden="true">
-        <AppIcon name="search" decorative size="14" />
-      </label>
-      <input
-        id="folder-tree-search-input"
-        v-model="query"
-        class="resource-library-folder-tree__search-input"
-        type="search"
-        :placeholder="t('common.search')"
-        :aria-label="t('common.search')"
-        @input="onSearchInput"
-      />
-      <button
-        v-if="query.length > 0"
-        class="resource-library-folder-tree__search-clear"
-        type="button"
-        :aria-label="t('common.clear')"
-        @click="onClearSearch"
-      >
-        <AppIcon name="close" decorative size="12" />
-      </button>
-    </div>
+    <AppSearchField
+      v-model="query"
+      class="resource-library-folder-tree__search"
+      type="search"
+      input-id="folder-tree-search-input"
+      :placeholder="t('common.search')"
+      :aria-label="t('common.search')"
+      :clear-label="t('common.clear')"
+      input-class="resource-library-folder-tree__search-input"
+      clear-button-class="resource-library-folder-tree__search-clear"
+      leading-icon-class="resource-library-folder-tree__search-label"
+      @input="onSearchInput"
+      @clear="onClearSearch"
+    />
     <p
       v-if="searchActive"
       class="resource-library-folder-tree__search-status"
@@ -172,6 +163,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import i18n from '../../locales'
 import AppIcon from '../common/AppIcon.vue'
+import AppSearchField from '../common/AppSearchField.vue'
 import type { ResourceFolderData } from '../../types/ResourceFolder'
 import type { FolderBreadcrumbSegment, FolderTreeSearchRow, ResourceFolderTreeRow } from '../../composables/useResourceLibraryFolderTree'
 
@@ -452,44 +444,6 @@ function handleArrowLeft(event: KeyboardEvent): void {
   color: var(--text-primary);
 }
 
-.resource-library-folder-tree__search {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  min-height: var(--tree-row-height);
-  gap: var(--spacing-xs);
-  padding: 0 var(--spacing-xs);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-input) 82%, var(--bg-card));
-}
-
-.resource-library-folder-tree__search-label {
-  display: inline-grid;
-  place-items: center;
-  flex: 0 0 1.25rem;
-  color: var(--text-tertiary);
-}
-
-.resource-library-folder-tree__search-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: calc(var(--tree-row-height) - 2px);
-  padding: 0 var(--spacing-xs);
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: var(--font-size-sm);
-}
-
-.resource-library-folder-tree__search:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 0.1875rem var(--color-primary-soft);
-}
-
-.resource-library-folder-tree__search-clear,
 .resource-library-folder-tree__window-btn,
 .resource-library-folder-tree__chevron {
   display: inline-grid;
@@ -504,20 +458,17 @@ function handleArrowLeft(event: KeyboardEvent): void {
   color: var(--text-tertiary);
 }
 
-.resource-library-folder-tree__search-clear,
 .resource-library-folder-tree__window-btn,
 .resource-library-folder-tree__chevron:not(.resource-library-folder-tree__chevron--leaf) {
   cursor: pointer;
 }
 
-.resource-library-folder-tree__search-clear:hover,
 .resource-library-folder-tree__window-btn:hover,
 .resource-library-folder-tree__chevron:not(.resource-library-folder-tree__chevron--leaf):hover {
   background: var(--color-primary-soft);
   color: var(--color-primary);
 }
 
-.resource-library-folder-tree__search-clear:focus-visible,
 .resource-library-folder-tree__window-btn:focus-visible,
 .resource-library-folder-tree__chevron:focus-visible {
   outline: 0.125rem solid var(--color-primary);
@@ -808,10 +759,6 @@ function handleArrowLeft(event: KeyboardEvent): void {
 @media (max-width: 50rem) {
   .resource-library-folder-tree {
     padding: var(--spacing-sm);
-  }
-
-  .resource-library-folder-tree__search-input {
-    height: calc(var(--tree-row-height) - 2px);
   }
 
   .resource-library-folder-tree__window-btn {

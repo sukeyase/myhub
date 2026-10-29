@@ -59,7 +59,7 @@
     "importing": "インポート中...",
     "importComplete": "インポート完了",
     "importResult": "成功 {succeeded} 件、重複 {duplicate} 件、スキップ {skipped} 件、失敗 {failed} 件",
-    "confirmImport": "選択した {count} 件のリソースをインポート",
+    "confirmImport": "選択した {count} 件の候補を処理",
     "importingProgress": "インポート中 {current}/{total}...",
     "groupByFolder": "フォルダでグループ化",
     "allFiles": "すべてのファイル",
@@ -97,7 +97,9 @@
     "labelConflict": "競合",
     "targetCategory": "目標カテゴリ",
     "sourceType": "ソースタイプ",
-    "confirmIntro": "下記を確認してください。確認後に {count} 件のリソースをインポートします。",
+    "confirmIntro": "{count} 件の候補を選択しています。インポート規則に従って処理し、重複項目は追加しません。実際のインポート件数は結果の概要で確認できます。",
+    "fileType": "ファイル",
+    "folderType": "フォルダー",
     "groupConfirmSummary": "確認済みグループ：{groups} グループ、{members} メンバー",
     "summaryTitle": "インポート結果",
     "importFailedTitle": "インポート失敗",
@@ -301,5 +303,11 @@
     "dissolveFailed": "解散に失敗しました",
     "databaseBusy": "データベースが混雑しています。しばらく経ってから再試行してください",
     "genericError": "操作に失敗しました。しばらく経ってから再試行してください"
+  },
+  "executableMenu": {
+    "forceStopGame": "ゲームを強制終了…",
+    "forceStopSoftware": "ソフトウェアを強制終了…",
+    "stateChangedTitle": "実行状態が変わりました",
+    "stateChangedBody": "メニューを開き直してから操作してください。"
   }
 }

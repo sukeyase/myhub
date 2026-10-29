@@ -42,7 +42,7 @@ describe('native workspace space allocation', () => {
   })
 
   it('fixed-width overlays and scrims stay inside the workspace stacking context', () => {
-    const source = readFileSync(resolve('src/components/ui-shell/AdaptiveWorkspaceShell.vue'), 'utf8')
+    const source = readFileSync(resolve('src/components/ui-shell/AdaptiveWorkspaceShell.vue'), 'utf8').replace(/\r\n?/g, '\n')
     expect(source).toMatch(/:not\(\[data-resizable\]\) > \.adaptive-workspace-shell__backdrop\s*\{\s*position: absolute/)
     expect(source).toMatch(/:not\(\[data-resizable\]\) > \.adaptive-workspace-shell__panel--overlay\s*\{\s*position: absolute/)
     expect(source).toContain('position: absolute;\n  grid-area: auto;\n  max-width: calc(100% - 2rem)')

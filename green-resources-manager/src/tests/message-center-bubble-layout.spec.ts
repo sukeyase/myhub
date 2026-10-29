@@ -4,8 +4,11 @@ import { nextTick } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { compileStyle, parse } from '@vue/compiler-sfc'
+import i18n from '../locales'
 import confirmService from '../utils/ConfirmService'
 import notificationService from '../utils/NotificationService.ts'
+import AppSearchField from '../components/common/AppSearchField.vue'
+import MessageFilterBar from '../components/message-center/MessageFilterBar.vue'
 import MessageCenterView from '../pages/MessageCenterView.vue'
 
 const fixtures = vi.hoisted(() => {
@@ -92,6 +95,8 @@ type Message = {
 const pageFile = resolve(process.cwd(), 'src', 'pages', 'MessageCenterView.vue')
 const pageSource = readFileSync(pageFile, 'utf8')
 const builtInThemeSource = readFileSync(resolve(process.cwd(), 'src', 'styles', 'themes', 'abd.css'), 'utf8')
+const baseTokenSource = readFileSync(resolve(process.cwd(), 'src', 'styles', 'base', 'tokens.css'), 'utf8')
+const surfaceMaterialSource = readFileSync(resolve(process.cwd(), 'src', 'styles', 'components', 'surface-material.scss'), 'utf8')
 const parsedPage = parse(pageSource, { filename: pageFile })
 if (parsedPage.errors.length > 0) {
   throw new Error(parsedPage.errors.map(String).join('\n'))
@@ -110,9 +115,52 @@ if (compiledPageStyle.errors.length > 0) {
   throw new Error(compiledPageStyle.errors.map(String).join('\n'))
 }
 
+const filterBarFile = resolve(process.cwd(), 'src', 'components', 'message-center', 'MessageFilterBar.vue')
+const filterBarSource = readFileSync(filterBarFile, 'utf8')
+const parsedFilterBar = parse(filterBarSource, { filename: filterBarFile })
+if (parsedFilterBar.errors.length > 0) {
+  throw new Error(parsedFilterBar.errors.map(String).join('\n'))
+}
+const filterBarStyle = parsedFilterBar.descriptor.styles[0]
+if (!filterBarStyle) throw new Error('MessageFilterBar.vue has no style block')
+const filterBarScopeId = Reflect.get(MessageFilterBar as unknown as object, '__scopeId')
+if (typeof filterBarScopeId !== 'string') throw new Error('MessageFilterBar.vue has no Vue scope id')
+const compiledFilterBarStyle = compileStyle({
+  filename: filterBarFile,
+  id: filterBarScopeId,
+  source: filterBarStyle.content,
+  scoped: filterBarStyle.scoped,
+})
+if (compiledFilterBarStyle.errors.length > 0) {
+  throw new Error(compiledFilterBarStyle.errors.map(String).join('\n'))
+}
+
+const searchFieldFile = resolve(process.cwd(), 'src', 'components', 'common', 'AppSearchField.vue')
+const searchFieldSource = readFileSync(searchFieldFile, 'utf8')
+const parsedSearchField = parse(searchFieldSource, { filename: searchFieldFile })
+if (parsedSearchField.errors.length > 0) {
+  throw new Error(parsedSearchField.errors.map(String).join('\n'))
+}
+const searchFieldStyle = parsedSearchField.descriptor.styles.find(style => style.scoped)
+if (!searchFieldStyle) throw new Error('AppSearchField.vue has no scoped style block')
+if (searchFieldStyle.lang !== 'scss') throw new Error('AppSearchField.vue scoped style block is expected to use SCSS')
+const searchFieldScopeId = Reflect.get(AppSearchField as unknown as object, '__scopeId')
+if (typeof searchFieldScopeId !== 'string') throw new Error('AppSearchField.vue has no Vue scope id')
+const compiledSearchFieldStyle = compileStyle({
+  filename: searchFieldFile,
+  id: searchFieldScopeId,
+  source: searchFieldStyle.content,
+  scoped: searchFieldStyle.scoped,
+  preprocessLang: 'scss',
+})
+if (compiledSearchFieldStyle.errors.length > 0) {
+  throw new Error(compiledSearchFieldStyle.errors.map(String).join('\n'))
+}
+
 const wrappers: VueWrapper[] = []
 let injectedStyle: HTMLStyleElement | null = null
 let clipboardDescriptor: PropertyDescriptor | undefined
+let previousLocale: typeof i18n.global.locale.value | undefined
 
 function makeMessage(
   id: string,
@@ -147,6 +195,15 @@ function mountPage(): VueWrapper {
   return wrapper
 }
 
+function mountThemedPage(theme: 'a' | 'b' | 'd', scheme: 'light' | 'dark' = 'light'): VueWrapper {
+  const wrapper = mountPage()
+  const themeHost = wrapper.element.parentElement
+  if (!themeHost) throw new Error('MessageCenterView mount has no theme host')
+  themeHost.setAttribute('data-theme', theme)
+  themeHost.setAttribute('data-color-scheme', scheme)
+  return wrapper
+}
+
 function unmountPage(wrapper: VueWrapper): void {
   wrapper.unmount()
   const wrapperIndex = wrappers.indexOf(wrapper)
@@ -174,27 +231,6 @@ function hasDeclaration(element: Element, property: string, value: string): bool
   return styleRulesFor(element).some((rule) => rule.style.getPropertyValue(property).trim() === value)
 }
 
-function finalColorRuleFor(element: Element): CSSStyleRule | undefined {
-  const colorRules = styleRulesFor(element).filter((rule) => rule.style.getPropertyValue('color').trim())
-  return colorRules[colorRules.length - 1]
-}
-
-function inheritedColorRuleFor(element: Element): CSSStyleRule | undefined {
-  let current: Element | null = element
-  while (current) {
-    const colorRule = finalColorRuleFor(current)
-    if (colorRule) return colorRule
-    current = current.parentElement
-  }
-  return undefined
-}
-
-function resolveThemeColor(color: string, theme: 'a' | 'b' | 'd'): string {
-  if (/^#[0-9a-fA-F]{6}$/.test(color)) return color
-  if (color === 'var(--text-secondary)') return themeToken(theme, 'text-secondary')
-  throw new Error(`Unsupported message text color declaration: ${color}`)
-}
-
 function responsiveStyleRulesFor(element: Element, maxWidth: number): CSSStyleRule[] {
   const mediaRule = Array.from(injectedStyle?.sheet?.cssRules ?? []).find((rule) => {
     return rule.type === 4
@@ -219,6 +255,21 @@ function hasResponsiveDeclaration(element: Element, maxWidth: number, property: 
     .some((rule) => rule.style.getPropertyValue(property).trim() === value)
 }
 
+function finalColorRuleFor(element: Element): CSSStyleRule | undefined {
+  const colorRules = styleRulesFor(element).filter((rule) => rule.style.getPropertyValue('color').trim())
+  return colorRules[colorRules.length - 1]
+}
+
+function inheritedColorRuleFor(element: Element): CSSStyleRule | undefined {
+  let current: Element | null = element
+  while (current) {
+    const colorRule = finalColorRuleFor(current)
+    if (colorRule) return colorRule
+    current = current.parentElement
+  }
+  return undefined
+}
+
 function themeToken(theme: 'a' | 'b' | 'd', token: 'text-primary' | 'text-secondary' | 'bg-page' | 'bg-card'): string {
   const blockPattern = new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`, 'g')
   const block = Array.from(builtInThemeSource.matchAll(blockPattern), (match) => match[1])
@@ -227,6 +278,105 @@ function themeToken(theme: 'a' | 'b' | 'd', token: 'text-primary' | 'text-second
   const value = block.match(new RegExp(`--${token}:\\s*(#[0-9a-fA-F]{6})\\s*;`))?.[1]
   if (!value) throw new Error(`Missing ${token} for built-in theme ${theme}`)
   return value
+}
+
+function dThemeToken(
+  scheme: 'light' | 'dark',
+  token: 'text-primary' | 'bg-page' | 'bg-card' | 'bg-popover',
+): string {
+  const tokens = new Map<string, string>()
+  const rulePattern = /([^{}]+)\{([^{}]*)\}/g
+  for (const match of builtInThemeSource.matchAll(rulePattern)) {
+    const selector = match[1].trim()
+    if (!selector.includes('[data-theme="d"]')) continue
+
+    const isDarkOnly = selector.includes('[data-color-scheme="dark"]')
+    const isLightOnly = selector.includes('[data-color-scheme="light"]')
+    if ((isDarkOnly && scheme !== 'dark') || (isLightOnly && scheme !== 'light')) continue
+
+    for (const declaration of match[2].matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
+      tokens.set(declaration[1], declaration[2].trim())
+    }
+  }
+
+  // The shared A/B/D rule, D palette, and applicable scheme overrides are
+  // merged in source order so the last D declaration supplies the token.
+  const value = tokens.get(token)
+  if (!value) throw new Error(`Missing D ${scheme} ${token} token`)
+  if (!/^#[0-9a-fA-F]{6}$/.test(value)) throw new Error(`Expected a D ${scheme} hex token for ${token}: ${value}`)
+  return value
+}
+
+function dMessageSurfaceOpacity(surfaceToken: 'bg-primary' | 'bg-secondary', colorToken: 'bg-page' | 'bg-card'): number {
+  const percentage = builtInThemeSource.match(
+    new RegExp(`--${surfaceToken}:\\s*color-mix\\(in srgb,\\s*var\\(--${colorToken}\\)\\s*(\\d+)%\\s*,\\s*transparent\\)`),
+  )?.[1]
+  if (!percentage) throw new Error(`Missing D ${surfaceToken} surface opacity for ${colorToken}`)
+  return Number(percentage) / 100
+}
+
+function bThemeToken(
+  scheme: 'light' | 'dark',
+  token: 'text-primary' | 'text-secondary' | 'bg-card' | 'bg-popover' | 'color-primary-soft',
+): string {
+  const baseBlock = builtInThemeSource.match(/\[data-theme="b"\]\s*\{([^}]*)\}/)?.[1]
+  const schemeBlock = scheme === 'dark'
+    ? builtInThemeSource.match(/\[data-theme="b"\]\[data-color-scheme="dark"\]\s*\{([^}]*)\}/)?.[1]
+    : builtInThemeSource.match(/:root\[data-theme="b"\]\[data-color-scheme="light"\]\s*\{([^}]*)\}/)?.[1]
+  if (!baseBlock) throw new Error('Missing base B theme block')
+
+  const tokenValue = (block: string | undefined) =>
+    block?.match(new RegExp(`--${token}:\\s*([^;]+);`))?.[1]?.trim()
+  const value = tokenValue(schemeBlock) ?? tokenValue(baseBlock)
+  if (!value) throw new Error(`Missing B ${scheme} ${token} token`)
+  return value
+}
+
+function bFrostedSurfaceOpacity(scheme: 'light' | 'dark'): number {
+  const selector = `:root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="${scheme}"]`
+  const selectorStart = surfaceMaterialSource.indexOf(selector)
+  if (selectorStart < 0) throw new Error(`Missing B ${scheme} frosted module rule`)
+  const ruleBlock = surfaceMaterialSource.slice(selectorStart).match(/^[^{]*\{([^}]*)\}/)?.[1]
+  const percentage = ruleBlock?.match(/background:\s*color-mix\(in srgb,\s*var\(--bg-card\)\s*(\d+)%\s*,\s*transparent\)/)?.[1]
+  if (!percentage) throw new Error(`Missing B ${scheme} frosted card opacity`)
+  return Number(percentage) / 100
+}
+
+type SrgbChannels = [number, number, number]
+
+function hexToSrgbChannels(color: string): SrgbChannels {
+  const channels = color.slice(1).match(/.{2}/g)
+  if (!color.startsWith('#') || !channels || channels.length !== 3) {
+    throw new Error(`Expected an RGB hex color: ${color}`)
+  }
+  return channels.map(channel => Number.parseInt(channel, 16) / 255) as SrgbChannels
+}
+
+function rgbaTokenToSrgb(color: string): { channels: SrgbChannels; alpha: number } {
+  const match = color.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i)
+  if (!match) throw new Error(`Expected an rgba color token: ${color}`)
+  return {
+    channels: [Number(match[1]) / 255, Number(match[2]) / 255, Number(match[3]) / 255],
+    alpha: Number(match[4]),
+  }
+}
+
+function blendSrgb(foreground: SrgbChannels, background: SrgbChannels, opacity: number): SrgbChannels {
+  return foreground.map((channel, index) => channel * opacity + background[index] * (1 - opacity)) as SrgbChannels
+}
+
+function relativeLuminanceSrgb(channels: SrgbChannels): number {
+  const linear = channels.map(value =>
+    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
+  )
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+}
+
+function contrastRatioSrgb(foreground: SrgbChannels, background: SrgbChannels): number {
+  const foregroundLuminance = relativeLuminanceSrgb(foreground)
+  const backgroundLuminance = relativeLuminanceSrgb(background)
+  return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05)
+    / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05)
 }
 
 function relativeLuminance(color: string): number {
@@ -263,8 +413,10 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  previousLocale = i18n.global.locale.value
+  i18n.global.locale.value = 'zh-CN'
   injectedStyle = document.createElement('style')
-  injectedStyle.textContent = compiledPageStyle.code
+  injectedStyle.textContent = `${compiledPageStyle.code}\n${compiledFilterBarStyle.code}\n${compiledSearchFieldStyle.code}`
   document.head.append(injectedStyle)
 
   fixtures.state.messages = seedThreeMessages()
@@ -284,6 +436,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
   fixtures.state.listeners.clear()
+  if (previousLocale !== undefined) i18n.global.locale.value = previousLocale
+  previousLocale = undefined
   injectedStyle?.remove()
   injectedStyle = null
   if (clipboardDescriptor) {
@@ -295,7 +449,7 @@ afterEach(() => {
 })
 
 describe('MessageCenterView single-sided bubble layout', () => {
-  it('keeps a named region and a responsive, accessible toolbar without a duplicate visible heading', async () => {
+  it('keeps one visible shared page heading, a named region, and responsive toolbar actions', async () => {
     const wrapper = mountPage()
     await nextTick()
 
@@ -303,22 +457,20 @@ describe('MessageCenterView single-sided bubble layout', () => {
     expect(region.exists()).toBe(true)
     expect(region.attributes('role')).toBe('region')
 
-    const heading = region.find('#message-center-heading')
-    expect(heading.exists()).toBe(true)
-    expect(heading.element.tagName).toBe('H3')
+    const toolbar = region.get('.app-page-header.grm-desktop-message-toolbar')
+    expect(toolbar.element.tagName).toBe('HEADER')
+    expect(toolbar.classes()).toContain('app-page-header--scene-readable')
+    const heading = toolbar.get('.app-page-header__title')
+    expect(heading.element.tagName).toBe('H1')
     expect(heading.text()).toBe('信息中心')
-    expect(region.attributes('aria-labelledby')).toBe('message-center-heading')
-    expect(heading.classes()).toContain('visually-hidden')
-    expect(hasDeclaration(heading.element, 'position', 'absolute')).toBe(true)
-    expect(hasDeclaration(heading.element, 'width', '1px')).toBe(true)
-    expect(hasDeclaration(heading.element, 'height', '1px')).toBe(true)
-    expect(hasDeclaration(heading.element, 'overflow', 'hidden')).toBe(true)
+    expect(region.attributes('aria-label')).toBe(heading.text())
+    expect(region.attributes('aria-labelledby')).toBeUndefined()
+    expect(region.findAll('#message-center-heading')).toHaveLength(0)
+    expect(region.findAll('h1')).toHaveLength(1)
 
-    const toolbar = region.get('.grm-desktop-message-toolbar')
     const toolbarHeadings = toolbar.findAll('h1, h2, h3')
     expect(toolbarHeadings).toHaveLength(1)
-    expect(toolbarHeadings[0].classes()).toContain('visually-hidden')
-    expect(toolbarHeadings.filter((candidate) => !candidate.classes().includes('visually-hidden'))).toHaveLength(0)
+    expect(toolbarHeadings[0]?.element.tagName).toBe('H1')
 
     const actionGroup = toolbar.get('.grm-desktop-message-toolbar__actions')
     expect(actionGroup.attributes('role')).toBe('group')
@@ -337,9 +489,12 @@ describe('MessageCenterView single-sided bubble layout', () => {
     expect(actionLabels.every((label) => hasDeclaration(label.element, 'overflow-wrap', 'anywhere'))).toBe(true)
     expect(hasDeclaration(toolbar.element, 'background', 'var(--bg-card)')).toBe(true)
     expect(hasDeclaration(toolbar.element, 'box-shadow', 'var(--shadow-xs)')).toBe(true)
+    expect(hasDeclaration(toolbar.element, 'flex', '0 0 auto')).toBe(true)
+    expect(hasDeclaration(toolbar.element, 'margin-block', '0')).toBe(true)
     expect(hasDeclaration(actionGroup.element, 'flex-wrap', 'wrap')).toBe(true)
     expect(hasResponsiveDeclaration(actionGroup.element, 768, 'width', '100%')).toBe(true)
     expect(hasResponsiveDeclaration(actionGroup.element, 768, 'justify-content', 'flex-start')).toBe(true)
+    expect(hasResponsiveDeclaration(toolbar.get('.app-page-header__actions').element, 768, 'width', '100%')).toBe(true)
     expect(actions.every((button) => hasResponsiveDeclaration(button.element, 768, 'flex', '1 1 9rem'))).toBe(true)
 
     const primaryAction = actions[2].element
@@ -386,32 +541,78 @@ describe('MessageCenterView single-sided bubble layout', () => {
     }
   })
 
-  it('uses B-specific message text colors that clear the r38 bubble and status backgrounds', async () => {
-    const wrapper = mountPage()
-    await nextTick()
+  it('uses the current B module primary text token with 4.5:1 contrast in light and dark', async () => {
+    expect(bThemeToken('light', 'text-primary')).toBe('#3d4039')
+    expect(bThemeToken('light', 'text-secondary')).toBe('#51594b')
+    expect(bThemeToken('light', 'bg-card')).toBe('#f4eee3')
+    expect(bThemeToken('light', 'bg-popover')).toBe('#f6f0e5')
+    expect(bThemeToken('dark', 'text-primary')).toBe('#eef0e6')
+    expect(bThemeToken('dark', 'text-secondary')).toBe('#c4ccba')
+    expect(bThemeToken('dark', 'bg-card')).toBe('#30372c')
+    expect(bThemeToken('dark', 'bg-popover')).toBe('#3d4537')
+    expect(baseTokenSource).toMatch(/--bg-tertiary:\s*var\(--bg-popover\);/)
 
-    const themeHost = wrapper.element.parentElement
-    expect(themeHost).not.toBeNull()
-    if (!themeHost) return
-    themeHost.setAttribute('data-theme', 'b')
+    for (const scheme of ['light', 'dark'] as const) {
+      const wrapper = mountThemedPage('b', scheme)
+      await nextTick()
 
-    const body = wrapper.get('.message-text').element
-    const statusLabel = wrapper.get('.message-status-label').element
-    const bodyRule = finalColorRuleFor(body)
-    const statusRule = finalColorRuleFor(statusLabel)
-    expect(bodyRule?.selectorText).toContain('[data-theme="b"]')
-    expect(statusRule?.selectorText).toContain('[data-theme="b"]')
+      const module = wrapper.get('.message-reading-surface').element
+      const body = wrapper.get('.message-text').element
+      const bubble = wrapper.get('.message-item').element
+      const status = wrapper.get('.message-status').element
+      const statusLabel = wrapper.get('.message-status-label').element
+      const bodyRule = finalColorRuleFor(body)
+      const statusRule = finalColorRuleFor(statusLabel)
 
-    const bodyColor = bodyRule?.style.getPropertyValue('color').trim() ?? ''
-    const statusColor = statusRule?.style.getPropertyValue('color').trim() ?? ''
-    expect(bodyColor).toBe('#5c5f54')
-    expect(statusColor).toBe('#5c5f54')
-    if (!/^#[0-9a-fA-F]{6}$/.test(bodyColor) || !/^#[0-9a-fA-F]{6}$/.test(statusColor)) return
+      expect(module.getAttribute('data-reading-surface')).toBe('module')
+      expect(bodyRule?.selectorText).toContain('[data-theme="b"]')
+      expect(bodyRule?.selectorText).toContain(`[data-color-scheme="${scheme}"]`)
+      expect(bodyRule?.selectorText).toContain('[data-reading-surface="module"]')
+      expect(statusRule?.selectorText).toContain('[data-theme="b"]')
+      expect(statusRule?.selectorText).toContain(`[data-color-scheme="${scheme}"]`)
+      expect(statusRule?.selectorText).toContain('[data-reading-surface="module"]')
 
-    // These are the exact B/800 initial PNG backgrounds sampled in the r38 review.
-    for (const background of ['#f5f2eb', '#ede7dd']) {
-      expect(contrastRatio(bodyColor, background)).toBeGreaterThan(4.5)
-      expect(contrastRatio(statusColor, background)).toBeGreaterThan(4.5)
+      const bodyColor = bodyRule?.style.getPropertyValue('color').trim() ?? ''
+      const statusColor = statusRule?.style.getPropertyValue('color').trim() ?? ''
+      expect(bodyColor).toBe('var(--text-primary)')
+      expect(statusColor).toBe('var(--text-primary)')
+
+      const bubbleBackgroundRules = styleRulesFor(bubble)
+        .filter(rule => rule.style.getPropertyValue('background').trim())
+      const bubbleBackgroundRule = bubbleBackgroundRules[bubbleBackgroundRules.length - 1]
+      expect(bubbleBackgroundRule?.style.getPropertyValue('background').trim()).toBe('var(--color-primary-soft)')
+
+      const statusBackgroundRule = styleRulesFor(status)
+        .find(rule => rule.style.getPropertyValue('background').trim())
+      expect(statusBackgroundRule?.style.getPropertyValue('background').trim()).toBe('var(--bg-tertiary)')
+
+      // Offline source model: composite the bubble over both the solid module
+      // fallback and the actual frosted 86/94% surface at its adverse backdrop.
+      const foreground = hexToSrgbChannels(bThemeToken(scheme, 'text-primary'))
+      const card = hexToSrgbChannels(bThemeToken(scheme, 'bg-card'))
+      const bubbleToken = rgbaTokenToSrgb(bThemeToken(scheme, 'color-primary-soft'))
+      const frostedOpacity = bFrostedSurfaceOpacity(scheme)
+      const adverseBackdrop = hexToSrgbChannels(scheme === 'light' ? '#000000' : '#ffffff')
+      const moduleSurfaces = [
+        { name: 'solid fallback', color: card },
+        {
+          name: `frosted ${Math.round(frostedOpacity * 100)}% adverse backdrop`,
+          color: blendSrgb(card, adverseBackdrop, frostedOpacity),
+        },
+      ]
+      for (const moduleSurface of moduleSurfaces) {
+        const bubbleBackground = blendSrgb(bubbleToken.channels, moduleSurface.color, bubbleToken.alpha)
+        expect(
+          contrastRatioSrgb(foreground, bubbleBackground),
+          `${scheme} ${moduleSurface.name} bubble contrast`,
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+
+      const statusBackground = hexToSrgbChannels(bThemeToken(scheme, 'bg-popover'))
+      expect(contrastRatioSrgb(foreground, statusBackground), `${scheme} status pill contrast`)
+        .toBeGreaterThanOrEqual(4.5)
+
+      unmountPage(wrapper)
     }
   })
 
@@ -419,13 +620,8 @@ describe('MessageCenterView single-sided bubble layout', () => {
     ['bubble body', '.message-text', '#f0f7ff'],
     ['status label', '.message-status-label', '#e7effb'],
   ] as const)('clears the D/800 r39 %s background at 5:1', async (_surface, selector, background) => {
-    const wrapper = mountPage()
+    const wrapper = mountThemedPage('d', 'light')
     await nextTick()
-
-    const themeHost = wrapper.element.parentElement
-    expect(themeHost).not.toBeNull()
-    if (!themeHost) return
-    themeHost.setAttribute('data-theme', 'd')
 
     const text = wrapper.get(selector).element
     const colorRule = inheritedColorRuleFor(text)
@@ -433,38 +629,97 @@ describe('MessageCenterView single-sided bubble layout', () => {
     if (!colorRule) return
 
     const declaredColor = colorRule.style.getPropertyValue('color').trim()
-    const foreground = resolveThemeColor(declaredColor, 'd')
+    expect(declaredColor).toBe('var(--text-primary)')
+    const foreground = dThemeToken('light', 'text-primary')
     const ratio = contrastRatio(foreground, background)
     expect(ratio).toBeGreaterThanOrEqual(5)
     expect(colorRule.selectorText).toContain('[data-theme="d"]')
     expect(colorRule.selectorText).toContain('.message-center-view')
   })
 
-  it('keeps the D-specific message text override out of A and B', async () => {
-    const wrapper = mountPage()
-    await nextTick()
+  it('uses D primary text over the current light and dark message surfaces at 5:1', async () => {
+    expect(baseTokenSource).toMatch(/--bg-tertiary:\s*var\(--bg-popover\);/)
 
-    const themeHost = wrapper.element.parentElement
-    expect(themeHost).not.toBeNull()
-    if (!themeHost) return
+    const hoverRule = Array.from(injectedStyle?.sheet?.cssRules ?? []).find((rule) => {
+      const selector = rule.type === 1 ? (rule as CSSStyleRule).selectorText : ''
+      return selector.includes('.message-item') && selector.includes(':hover')
+    }) as CSSStyleRule | undefined
+    expect(hoverRule?.style.getPropertyValue('background').trim()).toBe('var(--bg-tertiary)')
 
-    const body = wrapper.get('.message-text').element
-    const statusLabel = wrapper.get('.message-status-label').element
-    for (const theme of ['a', 'b'] as const) {
-      themeHost.setAttribute('data-theme', theme)
+    for (const scheme of ['light', 'dark'] as const) {
+      const wrapper = mountThemedPage('d', scheme)
+      await nextTick()
 
-      const bodyRules = styleRulesFor(body)
-      const statusLabelRules = styleRulesFor(statusLabel)
-      expect(bodyRules.some((rule) => rule.selectorText.includes('[data-theme="d"]'))).toBe(false)
-      expect(statusLabelRules.some((rule) => rule.selectorText.includes('[data-theme="d"]'))).toBe(false)
+      const body = wrapper.get('.message-text').element
+      const bubble = wrapper.get('.message-item').element
+      const messagesContainer = wrapper.get('.messages-container').element
+      const status = wrapper.get('.message-status').element
+      const statusLabel = wrapper.get('.message-status-label').element
+      const bodyRule = finalColorRuleFor(body)
+      const statusRule = finalColorRuleFor(statusLabel)
+      expect(bodyRule?.selectorText).toContain('[data-theme="d"]')
+      expect(bodyRule?.selectorText).toContain('.message-center-view')
+      expect(statusRule?.selectorText).toContain('[data-theme="d"]')
+      expect(statusRule?.selectorText).toContain('.message-center-view')
+      expect(bodyRule?.style.getPropertyValue('color').trim()).toBe('var(--text-primary)')
+      expect(statusRule?.style.getPropertyValue('color').trim()).toBe('var(--text-primary)')
 
-      const expectedColor = theme === 'b' ? '#5c5f54' : 'var(--text-secondary)'
-      expect(finalColorRuleFor(body)?.style.getPropertyValue('color').trim()).toBe(expectedColor)
-      expect(inheritedColorRuleFor(statusLabel)?.style.getPropertyValue('color').trim()).toBe(expectedColor)
+      const bubbleBackgroundRule = styleRulesFor(bubble)
+        .find((rule) => rule.style.getPropertyValue('background').trim())
+      const containerBackgroundRule = styleRulesFor(messagesContainer)
+        .find((rule) => rule.style.getPropertyValue('background').trim())
+      const statusBackgroundRule = styleRulesFor(status)
+        .find((rule) => rule.style.getPropertyValue('background').trim())
+      expect(bubbleBackgroundRule?.style.getPropertyValue('background').trim()).toBe('var(--bg-primary)')
+      expect(containerBackgroundRule?.style.getPropertyValue('background').trim()).toBe('var(--bg-secondary)')
+      expect(statusBackgroundRule?.style.getPropertyValue('background').trim()).toBe('var(--bg-tertiary)')
+
+      const foreground = hexToSrgbChannels(dThemeToken(scheme, 'text-primary'))
+      const page = hexToSrgbChannels(dThemeToken(scheme, 'bg-page'))
+      const card = hexToSrgbChannels(dThemeToken(scheme, 'bg-card'))
+      const adverseBackdrop = hexToSrgbChannels(scheme === 'light' ? '#000000' : '#ffffff')
+      const cardSurface = blendSrgb(card, adverseBackdrop, dMessageSurfaceOpacity('bg-secondary', 'bg-card'))
+      const messageSurface = blendSrgb(page, cardSurface, dMessageSurfaceOpacity('bg-primary', 'bg-page'))
+      expect(contrastRatioSrgb(foreground, messageSurface), `${scheme} message body contrast`)
+        .toBeGreaterThanOrEqual(5)
+
+      const statusBackground = hexToSrgbChannels(dThemeToken(scheme, 'bg-popover'))
+      expect(contrastRatioSrgb(foreground, statusBackground), `${scheme} status and hover contrast`)
+        .toBeGreaterThanOrEqual(5)
+
+      unmountPage(wrapper)
     }
   })
 
-  it('stacks filters by 900px and preserves horizontal labels and a full-width search field', async () => {
+  it('keeps the D-specific message text override out of A and B', async () => {
+    for (const [theme, scheme] of [
+      ['a', 'light'],
+      ['b', 'light'],
+      ['b', 'dark'],
+    ] as const) {
+      const wrapper = mountThemedPage(theme, scheme)
+      await nextTick()
+
+      const body = wrapper.get('.message-text').element
+      const statusLabel = wrapper.get('.message-status-label').element
+      const bodyRules = styleRulesFor(body)
+      const statusLabelRules = styleRulesFor(statusLabel)
+      expect(bodyRules.some(rule => rule.selectorText.includes('[data-theme="d"]'))).toBe(false)
+      expect(statusLabelRules.some(rule => rule.selectorText.includes('[data-theme="d"]'))).toBe(false)
+      const expectedColor = theme === 'a' ? 'var(--text-secondary)' : 'var(--text-primary)'
+      expect(finalColorRuleFor(body)?.style.getPropertyValue('color').trim()).toBe(expectedColor)
+      expect(inheritedColorRuleFor(statusLabel)?.style.getPropertyValue('color').trim()).toBe(expectedColor)
+
+      if (theme === 'b') {
+        expect(finalColorRuleFor(body)?.selectorText).toContain(`[data-color-scheme="${scheme}"]`)
+        expect(finalColorRuleFor(body)?.selectorText).toContain('[data-reading-surface="module"]')
+      }
+
+      unmountPage(wrapper)
+    }
+  })
+
+  it('lets filter controls wrap intrinsically while keeping labels and the search field intact', async () => {
     const wrapper = mountPage()
     await nextTick()
 
@@ -472,6 +727,7 @@ describe('MessageCenterView single-sided bubble layout', () => {
     const filterTabs = wrapper.get('.filter-tabs').element
     const tabButtons = wrapper.findAll('.filter-tabs .tab-btn')
     const searchContainer = wrapper.get('.search-container').element
+    const searchIcon = wrapper.get('.search-icon').element
     const searchInput = wrapper.get('.search-input').element
 
     expect(tabButtons.map((button) => button.text().replace(/\s*\(\d+\)/g, '').trim())).toEqual([
@@ -483,14 +739,26 @@ describe('MessageCenterView single-sided bubble layout', () => {
     ])
     expect(filterContainer.children[0]).toBe(filterTabs)
     expect(filterContainer.children[1]).toBe(searchContainer)
-    expect(hasResponsiveDeclaration(filterContainer, 900, 'flex-direction', 'column')).toBe(true)
-    expect(hasResponsiveDeclaration(filterContainer, 900, 'align-items', 'stretch')).toBe(true)
-    expect(hasResponsiveDeclaration(filterTabs, 900, 'flex-wrap', 'wrap')).toBe(true)
-    expect(tabButtons.every((button) => hasResponsiveDeclaration(button.element, 900, 'white-space', 'nowrap'))).toBe(true)
-    expect(hasResponsiveDeclaration(searchContainer, 900, 'width', '100%')).toBe(true)
-    expect(hasResponsiveDeclaration(searchInput, 900, 'width', '100%')).toBe(true)
-    expect(hasResponsiveDeclaration(searchInput, 900, 'min-width', '0')).toBe(true)
-    expect(hasResponsiveDeclaration(searchInput, 900, 'box-sizing', 'border-box')).toBe(true)
+    expect(searchContainer.classList.contains('app-search-field')).toBe(true)
+    expect(searchIcon.classList.contains('app-search-field__leading-icon')).toBe(true)
+    expect(searchInput.classList.contains('app-search-field__input')).toBe(true)
+    expect(hasDeclaration(filterContainer, 'display', 'flex')).toBe(true)
+    expect(hasDeclaration(filterContainer, 'flex-wrap', 'wrap')).toBe(true)
+    expect(hasDeclaration(filterTabs, 'display', 'flex')).toBe(true)
+    expect(hasDeclaration(filterTabs, 'flex-wrap', 'wrap')).toBe(true)
+    expect(tabButtons.every((button) => hasDeclaration(button.element, 'flex-shrink', '0'))).toBe(true)
+    expect(tabButtons.every((button) => hasDeclaration(button.get('.tab-label').element, 'white-space', 'nowrap'))).toBe(true)
+    expect(tabButtons.every((button) => hasDeclaration(button.get('.tab-count').element, 'white-space', 'nowrap'))).toBe(true)
+    expect(hasDeclaration(searchContainer, 'flex-grow', '1')).toBe(true)
+    expect(hasDeclaration(searchContainer, 'flex-basis', '18rem')).toBe(true)
+    expect(hasDeclaration(searchContainer, 'min-height', 'var(--control-min-block-size)')).toBe(true)
+    expect(hasDeclaration(searchContainer, 'padding', '0px var(--control-padding-inline)')).toBe(true)
+    expect(hasDeclaration(searchContainer, 'border-radius', 'var(--radius-md)')).toBe(true)
+    expect(hasDeclaration(searchIcon, 'flex', '0 0 1rem')).toBe(true)
+    expect(hasDeclaration(searchInput, 'min-width', '0')).toBe(true)
+    expect(hasDeclaration(searchInput, 'box-sizing', 'border-box')).toBe(true)
+    expect(hasDeclaration(searchInput, 'padding', 'var(--control-padding-block) var(--spacing-xs)')).toBe(true)
+    expect(hasDeclaration(searchInput, 'font-size', 'var(--control-font-size)')).toBe(true)
   })
 
   it('renders unequal message lengths with status, time, and three accessible actions for unread messages', async () => {

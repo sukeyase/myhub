@@ -1,0 +1,6 @@
+*define
+game
+*start
+"GRM_ONS_YURI_B1_FIXTURE"
+click
+end

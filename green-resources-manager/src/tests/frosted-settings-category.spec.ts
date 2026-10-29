@@ -5,6 +5,7 @@ import postcss from 'postcss'
 
 const source = readFileSync('src/styles/components/frosted-settings-category.scss', 'utf8')
 const css = postcss.parse(compileString(source).css)
+const normalizeSelector = (selector: string) => selector.replace(/["']/g, '').replace(/\s+/g, ' ').trim()
 function ruleContaining(fragment: string) {
   const values: Record<string, string> = {}
   css.walkRules(rule => {
@@ -74,7 +75,9 @@ describe('Frosted settings and category composition', () => {
     const fields = ruleContaining(':is(.setting-input, .setting-select, .password-input)')
     expect(fields.background).toBe('var(--bg-input, var(--bg-card))')
     expect(fields.color).toBe('var(--text-primary)')
-    expect(ruleContaining('.grm-desktop-general-settings__row--danger')['border-inline-start']).toBe('3px solid var(--status-error)')
+    const row = ruleContaining(':is(.setting-item, .grm-desktop-general-settings__row)')
+    expect(row['box-shadow']).toBe('inset 0 -1px 0 0 var(--surface-border-color, var(--border-color))')
+    expect(ruleContaining('.grm-desktop-general-settings__row--danger')['box-shadow']).toBe('inset 3px 0 0 0 var(--status-error), inset 0 -1px 0 0 var(--surface-border-color, var(--border-color))')
     const selected = ruleContaining('.category-card.category-card--selected')
     expect(selected['background-color']).toBe('var(--surface-reading-background, var(--bg-card))')
     expect(selected['border-color']).toBe('var(--color-primary)')
@@ -110,20 +113,48 @@ describe('Frosted settings and category composition', () => {
     })
   })
 
-  it('reserves builtin scenic space only without a docked inspector and leaves error states alone', () => {
-    const lane = ruleContaining('.category-center-workspace__shell:not(:has(')
-    expect(lane['max-inline-size']).toBe('max(33rem, 100% - 220px)')
-    expect(source).toContain('> .adaptive-workspace-shell__main > .category-section')
+  it('leaves category and empty-guide geometry with their ordinary layout owners', () => {
     const detail = ruleContaining(':not(:has(.category-center-workspace__guide))')
     expect(detail.background).toBe('var(--surface-card-background, var(--bg-card))')
     expect(detail['backdrop-filter']).toBe('var(--surface-sheet-filter, none)')
-    expect(ruleContaining('.category-center-workspace__guide > svg')['inline-size']).toBe('24px')
+    for (const geometry of [
+      'max-inline-size:', 'flex-direction:', 'align-items:', 'gap:', 'padding-block:',
+      'inline-size: 24px', 'block-size: 24px', 'border-block-end:', 'border-inline-start:',
+    ]) {
+      expect(source).not.toContain(geometry)
+    }
   })
 
   it('keeps ordinary opened details and selected cards opaque without changing frosted material', () => {
+    const sceneRoot = ':root:is([data-surface-material=ordinary], [data-surface-material=frosted]):is([data-theme=a], [data-theme=b], [data-theme=d])[data-background-source=theme]'
+    const sceneShell = `${sceneRoot} .category-center-workspace__shell.adaptive-workspace-shell`
+    const sceneCanvasRules: Array<{ selectors: string[]; declarations: Record<string, string> }> = []
+    css.walkRules(rule => {
+      const selector = normalizeSelector(rule.selector)
+      if (!selector.includes(':root:is([data-surface-material=ordinary], [data-surface-material=frosted])')) return
+      if (!selector.includes('.category-center-workspace__shell.adaptive-workspace-shell')) return
+      const declarations: Record<string, string> = {}
+      rule.walkDecls(decl => { declarations[decl.prop] = decl.value })
+      sceneCanvasRules.push({ selectors: rule.selectors.map(normalizeSelector), declarations })
+    })
+    expect(sceneCanvasRules).toHaveLength(1)
+    expect(sceneCanvasRules[0]!.selectors).toEqual([
+      `${sceneRoot} .category-center`,
+      sceneShell,
+      `${sceneShell} > :is(.adaptive-workspace-shell__header, .adaptive-workspace-shell__main)`,
+      `${sceneShell} > .adaptive-workspace-shell__header::before`,
+      ':root[data-surface-material=frosted]:is([data-theme=a], [data-theme=b], [data-theme=d])[data-background-source=theme] .category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay)',
+    ])
+    expect(sceneCanvasRules[0]!.declarations).toEqual({
+      background: 'transparent',
+      'backdrop-filter': 'none',
+      '-webkit-backdrop-filter': 'none',
+      'box-shadow': 'none',
+    })
+
     const ordinary: Record<string, Record<string, string>> = {}
     css.walkRules(rule => {
-      if (!rule.selector.includes('[data-surface-material=ordinary]')) return
+      if (!normalizeSelector(rule.selector).includes(':root[data-surface-material=ordinary]')) return
       const values: Record<string, string> = {}
       rule.walkDecls(decl => { values[decl.prop] = decl.value })
       ordinary[rule.selector] = values
@@ -148,7 +179,12 @@ describe('Frosted settings and category composition', () => {
 
   it('does not change outer geometry, media art, input state or interaction ownership', () => {
     css.walkDecls(decl => {
-      expect(['display', 'position', 'overflow', 'pointer-events', 'opacity', 'filter', 'width', 'height', 'grid-template-columns', 'font-family']).not.toContain(decl.prop)
+      expect([
+        'display', 'position', 'overflow', 'pointer-events', 'opacity', 'filter',
+        'width', 'height', 'grid-template-columns', 'font-family', 'padding',
+        'margin', 'gap', 'flex-direction', 'font-size', 'border', 'border-block-end',
+        'border-inline-start', 'border-width', 'box-sizing',
+      ]).not.toContain(decl.prop)
     })
     expect(source).not.toMatch(/\.(?:btn-save|btn-remove|category-card-colorbar|category-card-cover)\b/)
     expect(source).not.toContain('outline: none')

@@ -19,27 +19,19 @@
           icon="category-center"
         >
           <template #actions>
-            <div class="category-search">
-              <AppIcon name="search" decorative size="16" />
-              <input
-                v-model="searchQuery"
-                type="text"
-                class="category-search__input"
-                :placeholder="t('categories.center.searchPlaceholder')"
-                :aria-label="t('categories.center.searchInputAria')"
-                data-testid="category-search-input"
-              >
-              <button
-                v-if="searchQuery.length > 0"
-                type="button"
-                class="category-search__clear"
-                :aria-label="t('categories.center.clearSearchAria')"
-                data-testid="category-search-clear"
-                @click="searchQuery = ''"
-              >
-                <AppIcon name="close" decorative size="14" />
-              </button>
-            </div>
+            <AppSearchField
+              v-model="searchQuery"
+              class="category-search"
+              type="text"
+              input-class="category-search__input"
+              input-test-id="category-search-input"
+              clear-button-class="category-search__clear"
+              clear-button-test-id="category-search-clear"
+              :placeholder="t('categories.center.searchPlaceholder')"
+              :aria-label="t('categories.center.searchInputAria')"
+              :clear-label="t('categories.center.clearSearchAria')"
+              @clear="searchQuery = ''"
+            />
             <button type="button" class="category-btn category-btn-primary" @click="openCreateDialog">
               <AppIcon name="plus" decorative size="16" /> {{ t('categories.center.create') }}
             </button>
@@ -344,6 +336,7 @@ import {
   type ContextChildRow,
 } from '../components/category/center/myCategoryTree'
 import AppIcon from '../components/common/AppIcon.vue'
+import AppSearchField from '../components/common/AppSearchField.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import { useCategories } from '../composables/useCategories'
@@ -389,6 +382,7 @@ export default defineComponent({
     CategoryContextContent,
     MoveCategoryDialog,
     AppIcon,
+    AppSearchField,
     AppPageHeader,
     AppStateBlock,
   },
@@ -1183,67 +1177,11 @@ export default defineComponent({
   font-weight: var(--font-weight-semibold);
 }
 
-/* 分类名称搜索与范围控件同高，聚焦时保留清晰主色反馈。 */
+/* 分类搜索沿用共享控件外观；此处只约束工具栏宽度。 */
 .category-search {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
   flex: 1 1 12rem;
   min-width: min(100%, 12rem);
   max-width: 19rem;
-  min-height: 2.75rem;
-  box-sizing: border-box;
-  padding: 0 var(--spacing-sm);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-input) 80%, var(--bg-card));
-  color: var(--text-tertiary);
-}
-.category-search:focus-within {
-  border-color: var(--color-primary);
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-.category-search__input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: var(--font-size-base);
-  font-weight: 400;
-  line-height: var(--line-height-base);
-}
-.category-search__input::placeholder {
-  color: var(--text-tertiary);
-}
-.category-search__clear {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 2.75rem;
-  width: 2.75rem;
-  height: 2.75rem;
-  margin-inline-end: calc(-1 * var(--spacing-sm));
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-}
-.category-search__clear:hover {
-  background: var(--bg-input-hover);
-  color: var(--color-primary);
-}
-.category-search__clear:active {
-  background: var(--color-primary-soft);
-}
-.category-search__clear:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 1px;
 }
 .category-toolbar__spacer { display: none; }
 .category-center-notice {

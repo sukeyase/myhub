@@ -77,11 +77,10 @@ export function resolveRuntimeThemeIcon(
 export function resolveRuntimeThemeBackground(
   themeId: unknown,
   dark = false,
-  surfaceMaterial: 'ordinary' | 'frosted' = 'frosted',
+  _surfaceMaterial: 'ordinary' | 'frosted' = 'frosted',
 ): string | null {
-  // Ordinary cards pair with a clean theme base, never a character scene.
-  // Asset-only callers can still resolve the pack artwork for saved selection.
-  if (!isThemePackId(themeId) || surfaceMaterial === 'ordinary') return null
+  // Scene artwork is independent of the material used to paint cards and sheets.
+  if (!isThemePackId(themeId)) return null
   const file = themeId === 'd'
     ? dark ? 'widescreen-integrated-night-v3.png' : 'widescreen-integrated-day-v3.png'
     : dark ? 'widescreen-character-night-v5.png' : 'widescreen-character-day-v5.png'

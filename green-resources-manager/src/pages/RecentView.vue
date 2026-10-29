@@ -1,7 +1,12 @@
 <template>
   <div class="recent-view">
     <div class="recent-content">
-      <AppPageHeader :title="$t('recent.title')" :description="$t('recent.description')" icon="recent" />
+      <AppPageHeader
+        :title="$t('recent.title')"
+        :description="$t('recent.description')"
+        icon="recent"
+        :scene-readable="true"
+      />
       <div class="resources-container">
         <AppStateBlock v-if="loading" state="loading" :description="$t('app.loading')" />
         <AppStateBlock v-else-if="error" state="error" :title="$t('home.recentLoadFailed')"

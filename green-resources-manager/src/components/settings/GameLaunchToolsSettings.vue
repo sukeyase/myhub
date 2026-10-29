@@ -15,7 +15,7 @@
     </header>
 
     <div class="game-launch-tools__body">
-      <p class="game-launch-tools__note">这里仅保存名称、类型和路径，不会检测或启动工具。</p>
+      <p class="game-launch-tools__note">这里保存名称、类型、程序路径和引擎适配方式；设置页面不会启动工具。</p>
 
       <div v-if="registryError" class="game-launch-tools__notice game-launch-tools__notice--error" role="alert">
         <p>启动工具配置无法读取（{{ registryError }}）。现有配置已保留，没有替换为空列表。</p>
@@ -44,6 +44,7 @@
             <div class="game-launch-tools__name-line">
               <strong>{{ profile.label }}</strong>
               <span class="game-launch-tools__kind">{{ kindLabel(profile.kind) }}</span>
+              <span class="game-launch-tools__kind" data-state="adapter-summary">{{ profileAdapterLabel(profile) }}</span>
             </div>
             <span class="game-launch-tools__path">{{ profile.executablePath }}</span>
           </div>
@@ -108,15 +109,34 @@
               <span>类型</span>
               <select
                 :id="editorKindSelectId"
-                v-model="draft.kind"
+                :value="draft.kind"
                 data-testid="launch-tool-kind"
                 :disabled="pending || exitLocked"
+                @change="onKindChange"
               >
                 <option value="krkr">KRKR</option>
                 <option value="ons">ONS</option>
                 <option value="custom">自定义</option>
               </select>
             </label>
+
+            <label v-if="draft.kind !== 'custom'" class="game-launch-tools__field" :for="editorAdapterSelectId">
+              <span>引擎适配方式</span>
+              <select
+                :id="editorAdapterSelectId"
+                :value="draft.adapterId ?? ''"
+                data-testid="launch-tool-adapter"
+                :disabled="pending || exitLocked"
+                @change="onAdapterChange"
+              >
+                <option value="">尚未指定适配方式</option>
+                <option v-if="draft.kind === 'krkr'" value="krkrz-1.4.0r2">KRKRZ 1.4.0r2</option>
+                <option v-if="draft.kind === 'ons'" value="onsyuri-0.7.6">ONS Yuri 0.7.6</option>
+              </select>
+            </label>
+            <p v-else class="game-launch-tools__form-note" data-state="custom-adapter-unavailable">
+              自定义启动器暂不支持普通启动；请先选择 KRKRZ 1.4.0r2 或 ONS Yuri 0.7.6。
+            </p>
 
             <div class="game-launch-tools__field game-launch-tools__field--path">
               <label :for="editorPathInputId">程序路径</label>
@@ -177,16 +197,22 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import type { GameLaunchToolKind, GameLaunchToolProfile, GameLaunchToolsV1 } from '../../types/gameLaunchTools'
-import { validateGameLaunchTools } from '../../utils/gameLaunchTools'
+import type {
+  GameLaunchToolAdapterId,
+  GameLaunchToolKind,
+  GameLaunchToolProfile,
+  GameLaunchToolProfileDraft,
+  GameLaunchTools,
+} from '../../types/gameLaunchTools'
+import { createGameLaunchToolsV2Candidate, isGameLaunchToolAdapterCompatible, validateGameLaunchTools } from '../../utils/gameLaunchTools'
 import confirmService from '../../utils/ConfirmService.ts'
 import AppIcon from '../common/AppIcon.vue'
 import FunModal from '../../fun-ui/feedback/Modal/FunModal.vue'
 
 type SaveOptions = { replaceInvalidRegistry?: boolean }
 type SaveResult = boolean | { ok: boolean; reason?: string; code?: string }
-type SaveCallback = (registry: GameLaunchToolsV1 | null, options?: SaveOptions) => Promise<SaveResult>
-type ProfileDraft = Omit<GameLaunchToolProfile, 'id'> & { id: string }
+type SaveCallback = (registry: GameLaunchTools | null, options?: SaveOptions) => Promise<SaveResult>
+type ProfileDraft = GameLaunchToolProfileDraft
 type ExitResult = { ok: true } | { ok: false; code: string }
 type ExitAttemptState = 'pending' | 'ready' | 'failed' | 'aborted' | 'ended'
 
@@ -224,6 +250,7 @@ const groupTitleId = componentId + '-title'
 const editorFormId = 'launch-tools-form-' + componentId
 const editorNameInputId = 'launch-tools-name-' + componentId
 const editorKindSelectId = 'launch-tools-kind-' + componentId
+const editorAdapterSelectId = 'launch-tools-adapter-' + componentId
 const editorPathInputId = 'launch-tools-path-' + componentId
 
 const registryValidation = computed(() => validateGameLaunchTools(props.registry))
@@ -246,6 +273,7 @@ const canRepair = computed(() =>
 const editorOpen = ref(false)
 const editorMode = ref<'create' | 'edit'>('create')
 const draft = ref<ProfileDraft>(emptyDraft(''))
+const adapterSelectionConfirmed = ref(false)
 const editorError = ref('')
 const statusMessage = ref('')
 const pending = ref(false)
@@ -271,7 +299,7 @@ let exitOwnerEndedSignaled = false
 const editorTitle = computed(() => editorMode.value === 'edit' ? '编辑启动工具' : '新建启动工具')
 
 function emptyDraft(id: string): ProfileDraft {
-  return { id, label: '', kind: 'custom', executablePath: '' }
+  return { id, label: '', kind: 'custom', executablePath: '', adapterId: null }
 }
 
 function nextProfileId(): string {
@@ -288,6 +316,43 @@ function kindLabel(kind: GameLaunchToolKind): string {
   if (kind === 'krkr') return 'KRKR'
   if (kind === 'ons') return 'ONS'
   return '自定义'
+}
+
+function adapterLabel(adapterId: GameLaunchToolAdapterId | null | undefined): string {
+  if (adapterId === 'krkrz-1.4.0r2') return 'KRKRZ 1.4.0r2'
+  if (adapterId === 'onsyuri-0.7.6') return 'ONS Yuri 0.7.6'
+  return '尚未指定适配方式'
+}
+
+function profileAdapterLabel(profile: GameLaunchToolProfile): string {
+  if (profile.kind === 'custom') return '自定义启动器（普通启动暂不支持）'
+  return adapterLabel('adapterId' in profile ? profile.adapterId : null)
+}
+
+function onKindChange(event: Event): void {
+  const value = (event.target as HTMLSelectElement | null)?.value
+  if (!draft.value || (value !== 'krkr' && value !== 'ons' && value !== 'custom')) return
+  draft.value.kind = value
+  if (!isGameLaunchToolAdapterCompatible(value, draft.value.adapterId)) {
+    draft.value.adapterId = null
+  }
+  adapterSelectionConfirmed.value = false
+  editorError.value = ''
+}
+
+function onAdapterChange(event: Event): void {
+  if (!draft.value) return
+  const value = (event.target as HTMLSelectElement | null)?.value ?? ''
+  const adapterId = value === 'krkrz-1.4.0r2' || value === 'onsyuri-0.7.6'
+    ? value
+    : null
+  if (!isGameLaunchToolAdapterCompatible(draft.value.kind, adapterId)) {
+    editorError.value = '启动工具类型与适配方式不匹配，请重新选择。'
+    return
+  }
+  draft.value.adapterId = adapterId
+  adapterSelectionConfirmed.value = adapterId !== null
+  editorError.value = ''
 }
 
 function isOwnerEnded(): boolean {
@@ -355,8 +420,15 @@ function openEditor(mode: 'create' | 'edit', profile: GameLaunchToolProfile | nu
   editorOwner++
   editorMode.value = mode
   draft.value = profile
-    ? { id: profile.id, label: profile.label, kind: profile.kind, executablePath: profile.executablePath }
+    ? {
+      id: profile.id,
+      label: profile.label,
+      kind: profile.kind,
+      executablePath: profile.executablePath,
+      adapterId: 'adapterId' in profile ? profile.adapterId : null,
+    }
     : emptyDraft(nextProfileId())
+  adapterSelectionConfirmed.value = false
   editorError.value = ''
   statusMessage.value = ''
   returnFocusTarget = (event?.currentTarget as HTMLElement | null) ?? document.activeElement as HTMLElement | null
@@ -392,6 +464,7 @@ function closeEditorInternal(restoreFocus = true): void {
   confirming.value = false
   removeDocumentKeydown()
   draft.value = emptyDraft('')
+  adapterSelectionConfirmed.value = false
   editorError.value = ''
   const focusTarget = returnFocusTarget
   returnFocusTarget = null
@@ -442,7 +515,8 @@ function resultMessage(result: SaveResult): string {
   if (typeof result !== 'object' || result === null) return '保存失败，启动工具设置未更改。请重试。'
   const reason = result.reason || result.code
   if (reason === 'BUSY') return '其他设置正在保存，请稍后重试。'
-  if (reason === 'INVALID_GAME_LAUNCH_TOOLS') return '启动工具配置无效，请先修复后再保存。'
+  if (reason === 'INVALID_GAME_LAUNCH_TOOLS') return '启动工具配置无效，请检查名称、类型、程序路径和适配方式。'
+  if (reason === 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH') return '启动工具类型与适配方式不匹配，请先修正。'
   return '保存失败，启动工具设置未更改。请重试。'
 }
 
@@ -460,7 +534,7 @@ async function persistCandidate(
 
   const validated = validateGameLaunchTools(candidate)
   if (!validated.ok) {
-    const message = '启动工具配置无效，请检查名称、类型和程序路径。'
+    const message = '启动工具配置无效，请检查名称、类型、程序路径和适配方式。'
     statusMessage.value = message
     return { ok: false, message }
   }
@@ -487,9 +561,40 @@ async function persistCandidate(
   }
 }
 
-function makeCandidate(nextProfiles: GameLaunchToolProfile[]): GameLaunchToolsV1 | null {
+function makeCandidate(nextProfiles: GameLaunchToolProfile[]): GameLaunchTools | null {
   if (nextProfiles.length === 0) return null
-  return { version: 1, profiles: nextProfiles.map((profile) => ({ ...profile })) }
+  const currentRegistry = registryValidation.value.ok ? registryValidation.value.value : null
+  if (currentRegistry?.version === 2) {
+    return {
+      version: 2,
+      profiles: nextProfiles.map((profile) => ({
+        id: profile.id,
+        label: profile.label,
+        kind: profile.kind,
+        executablePath: profile.executablePath,
+        adapterId: 'adapterId' in profile ? profile.adapterId : null,
+      })),
+    }
+  }
+
+  if (adapterSelectionConfirmed.value && draft.value.adapterId) {
+    const migrated = createGameLaunchToolsV2Candidate(
+      nextProfiles,
+      draft.value.id,
+      draft.value.adapterId,
+    )
+    if (migrated) return migrated
+  }
+
+  return {
+    version: 1,
+    profiles: nextProfiles.map((profile) => ({
+      id: profile.id,
+      label: profile.label,
+      kind: profile.kind,
+      executablePath: profile.executablePath,
+    })),
+  }
 }
 
 function saveDraft(): Promise<void> {
@@ -508,7 +613,7 @@ async function saveDraftAccepted(tracked: TrackedAction): Promise<void> {
     return
   }
 
-  const nextProfiles = profiles.value.map((profile) => ({ ...profile }))
+  const nextProfiles: GameLaunchToolProfile[] = profiles.value.map((profile) => ({ ...profile }))
   if (editorMode.value === 'edit') {
     const index = nextProfiles.findIndex((profile) => profile.id === current.id)
     if (index < 0) {
@@ -520,6 +625,7 @@ async function saveDraftAccepted(tracked: TrackedAction): Promise<void> {
       label: current.label,
       kind: current.kind,
       executablePath: current.executablePath,
+      adapterId: current.adapterId,
     }
   } else {
     if (nextProfiles.some((profile) => profile.id === current.id)) {
@@ -531,7 +637,15 @@ async function saveDraftAccepted(tracked: TrackedAction): Promise<void> {
       label: current.label,
       kind: current.kind,
       executablePath: current.executablePath,
+      adapterId: current.adapterId,
     })
+  }
+
+  if (nextProfiles.some((profile) => (
+    'adapterId' in profile && !isGameLaunchToolAdapterCompatible(profile.kind, profile.adapterId)
+  ))) {
+    editorError.value = '启动工具类型与适配方式不匹配，请先修正适配方式。'
+    return
   }
 
   const candidate = makeCandidate(nextProfiles)

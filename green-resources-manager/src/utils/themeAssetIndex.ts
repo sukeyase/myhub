@@ -249,7 +249,7 @@ export const APP_MARK_BY_PACK: Readonly<Record<BuiltinThemePack, string>> = Obje
 })
 
 // ---------------------------------------------------------------------------
-// 全量冻结索引（563 个运行时文件，含保留的历史资产）
+// 全量冻结索引（592 个运行时文件：A158/B155/D279，含保留的历史资产）
 // ---------------------------------------------------------------------------
 
 const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_THEME_ICON_KEYS])
@@ -258,6 +258,11 @@ const ALL_ICON_KEYS: readonly string[] = Object.freeze([...ICON_KEYS, ...FUTURE_
 const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = Object.freeze({
   a: Object.freeze([
     'manifest.json',
+    'motion/coordinated-v1/base.png', 'motion/coordinated-v1/upper-atlas.png',
+    'motion/coordinated-v1/middle-0-atlas.png', 'motion/coordinated-v1/middle-1-atlas.png',
+    'motion/coordinated-v1/left-atlas.png', 'motion/coordinated-v1/right-atlas.png',
+    'motion/subject-base-v3.png', 'motion/hair-atlas-v1.png',
+    'motion/far-day-v2.png', 'motion/far-night-v2.png', 'motion/subject-v2.png', 'motion/foreground-v2.png',
     'category-art/game-v4.png',
     'category-art/books-v4.png',
     'brand/app-mark.svg',
@@ -275,6 +280,9 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
   ]),
   b: Object.freeze([
     'manifest.json',
+    'motion/coordinated-v1/base.png', 'motion/coordinated-v1/body-atlas.png',
+    'motion/subject-base-v3.png', 'motion/local-atlas-v1.png',
+    'motion/far-day-v2.png', 'motion/far-night-v2.png', 'motion/subject-v2.png', 'motion/foreground-v2.png',
     'category-art/game-v4.png',
     'category-art/books-v4.png',
     'app-mark.svg', 'logo.svg',
@@ -292,6 +300,9 @@ const NON_ICON_BY_PACK: Readonly<Record<BuiltinThemePack, readonly string[]>> = 
   ]),
   d: Object.freeze([
     'manifest.json',
+    'motion/coordinated-v1/base.png', 'motion/coordinated-v1/upper-atlas.png', 'motion/coordinated-v1/skirt-atlas.png',
+    'motion/subject-base-v3.png', 'motion/local-atlas-v1.png',
+    'motion/far-day-v2.png', 'motion/far-night-v2.png', 'motion/subject-v2.png', 'motion/foreground-v2.png',
     'motion/body-v1.png', 'motion/head-v1.png',
     'category-art/game-v3.png',
     'category-art/video-v3.png',

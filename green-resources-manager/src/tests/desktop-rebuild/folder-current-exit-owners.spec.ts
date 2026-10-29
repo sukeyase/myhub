@@ -50,7 +50,10 @@ interface SyntheticNovel {
   resourcePath: string
   addedDate: string
   isFavorite: boolean
+  visitedSessions: string[]
 }
+
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 interface SyntheticFolder {
   id: string
@@ -73,7 +76,7 @@ interface PublicFolderWindowPage {
 
 interface PublicResourcePage {
   handleResourceAction(
-    resource: SyntheticNovel,
+    resource: unknown,
     options?: { handlerName?: string }
   ): Promise<unknown> | unknown
   getWorkspacePanelsExitOwner(): unknown
@@ -308,7 +311,18 @@ function makeNovel(id: string, fileName: string): SyntheticNovel {
     resourcePath: 'C:\\grm-owned-fixtures\\' + fileName,
     addedDate: '2026-10-13T00:00:00.000Z',
     isFavorite: false,
+    visitedSessions: [],
   }
+}
+
+function currentFolderNovel(view: VueWrapper, resourceId: string): unknown {
+  const grv = view.findComponent({ name: 'GenericResourceView' })
+  if (!grv.exists()) throw new Error('The current GenericResourceView child is missing')
+  const item = ((grv.vm as any).items as any[]).find(candidate =>
+    String(candidate.id?.value ?? candidate.id ?? '') === resourceId,
+  )
+  if (!item) throw new Error(`The loaded current folder Novel instance is missing: ${resourceId}`)
+  return item
 }
 
 function makeFolder(id: string): SyntheticFolder {
@@ -319,6 +333,7 @@ function createSyntheticApi(initialFolderIds: string[], initialResources: Synthe
   const folders = new Map<string, SyntheticFolder>(initialFolderIds.map((id) => [id, makeFolder(id)]))
   const failedFolderIds = new Set<string>()
   const scopedResources = new Map<string, SyntheticNovel[]>()
+  const sourceRows: Array<Record<string, unknown>> = initialResources.map(resource => clone(resource))
   for (const folderId of initialFolderIds) scopedResources.set(folderId, initialResources)
 
   const folderGetRequests = createEventQueue<string>()
@@ -345,8 +360,14 @@ function createSyntheticApi(initialFolderIds: string[], initialResources: Synthe
         },
       },
     }))),
-    sqliteGetPageData: vi.fn((_pageId?: string) => trackExternal(Promise.resolve({ ok: true, data: [] }))),
+    sqliteGetPageData: vi.fn((_pageId?: string) => trackExternal(Promise.resolve({ ok: true, data: sourceRows.map(row => clone(row)) }))),
     sqliteSavePageResources: vi.fn(() => trackExternal(Promise.resolve({ ok: true }))),
+    sqliteSaveResource: vi.fn((_resourceType: string, payload: Record<string, unknown>) => {
+      const index = sourceRows.findIndex(row => String(row.id ?? '') === String(payload.id ?? '') &&
+        String(row.resourceType ?? '') === String(payload.resourceType ?? _resourceType))
+      if (index >= 0) sourceRows[index] = clone(payload)
+      return trackExternal(Promise.resolve({ ok: true }))
+    }),
     folderList: vi.fn(() => trackExternal(Promise.resolve({ ok: true, data: [] }))),
     folderGet: vi.fn((input: { folderId: string }) => {
       folderGetRequests.emit(input.folderId)
@@ -699,7 +720,7 @@ async function openTextResource(
   resource: SyntheticNovel
 ): Promise<ReadTextChunkInput> {
   const firstRead = api.readRequests.next()
-  const action = Promise.resolve(page.handleResourceAction(resource, { handlerName: 'openNovelReader' }))
+  const action = Promise.resolve(page.handleResourceAction(currentFolderNovel(view, resource.id), { handlerName: 'openNovelReader' }))
   const [, readInput] = await withDeadline(
     Promise.all([action, firstRead]),
     'public novel action and real TextReader first read'
@@ -787,9 +808,9 @@ describe('FolderWindowPage current child exit-owner discovery', () => {
   it('delegates a held TXT progress save through the same real reader owner and clears it on the real close control', async () => {
     const preferences = installPublicPreferenceSpies()
     const folderId = 'foldercurrentb02'
-    const { api, view, windowPage } = await mountFolderWindow(folderId)
-    const child = requireResourcePage(view)
     const resource = makeNovel('folder-reader-novel-02', 'reader-02.txt')
+    const { api, view, windowPage } = await mountFolderWindow(folderId, [resource])
+    const child = requireResourcePage(view)
     const heldInitialSave = api.holdNextUpdate()
     const firstRead = await openTextResource(child, view, api, resource)
     expect(firstRead.maxChars).toBe(1000)

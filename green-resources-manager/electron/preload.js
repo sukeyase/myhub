@@ -91,6 +91,9 @@ const electronApi = {
   themePackagesList: () => ipcRenderer.invoke('themePackages:list'),
   themePackagesGet: (themeId) => ipcRenderer.invoke('themePackages:get', themeId),
 
+  // Wallpaper Engine 只读预留状态；此 API 不探测、不启动外部引擎
+  getBackgroundProviderStatus: () => ipcRenderer.invoke('backgroundProvider:getStatus'),
+
   // File URL operations
   getFileUrl: (filePath) => ipcRenderer.invoke('get-file-url', filePath),
   // Convert local file to data:URL to avoid CORS issues
@@ -177,7 +180,7 @@ const electronApi = {
   compressFile: (sourcePath, archivePath) => ipcRenderer.invoke('compress-file', sourcePath, archivePath),
   
   // Read archive password list
-  readArchivePasswords: () => ipcRenderer.invoke('read-archive-passwords'),
+  readArchivePasswords: (options) => ipcRenderer.invoke('read-archive-passwords', options),
   
   // Write password list to file
   writeArchivePasswords: (passwords) => ipcRenderer.invoke('write-archive-passwords', passwords),

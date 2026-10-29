@@ -24,17 +24,17 @@
  *   本批不执行、不修改，仅在此记录其与 wrapper 的调用差异。
  *
  * 生产源码证据位置（本批白名单内，只读引用）：
- * - green-resources-manager/src/components/GenericResourceView.vue:4-12
- *   （真实 shell 接线：:right-open="workspaceRightOpen"、:overlay-close-rail="true"、
+ * - green-resources-manager/src/components/GenericResourceView.vue:4-15
+ *   （真实 shell 接线：:right-open="workspaceRightVisible"、:overlay-close-rail="true"、
  *   @update:right-open="onRightPanelToggle"）
- * - 同上 :263-279（ResourceContextPanel #actions 内 data-testid="grv-right-close"，
- *   @click="onRightPanelToggle(false)"）
- * - 同上 :298（ResourceLibraryContextContent @close="closeDetail"：内部内容 close 只关详情）
- * - 同上 :339（无详情时的 .grv-right-panel-empty 空态）
- * - 同上 :4630-4635（onRightPanelToggle：先写 right=false 再 closeDetail，同一详情控制器）
- * - green-resources-manager/src/components/ui-shell/AdaptiveWorkspaceShell.vue:246-249
- *   （浮层关闭行右按钮 closeRightOverlay → emit update:rightOpen false）
- * - 同上 :236-238（docked 右 header toggle → toggleRight → emit update:rightOpen !rightOpen）
+ * - 同上 :247-279（右 slot 接收 shell 提供的 closePanel；ResourceContextPanel #actions 内
+ *   data-testid="grv-right-close" 调用它；资源详情自身的 @close 仍单独关闭详情）
+ * - 同上 :267-290（ResourceLibraryContextContent @close="closeDetail"：内部内容 close 只关详情）
+ * - 同上 :360（无详情时的 .grv-right-panel-empty 空态）
+ * - 同上 :5633-5645（onRightPanelToggle：先写 right=false 再 closeDetail，同一详情控制器）
+ * - green-resources-manager/src/components/ui-shell/AdaptiveWorkspaceShell.vue:696-712
+ *   （右 slot 的 closeRightPanelFromSlot 按 docked/overlay 申请对应回焦，再 emit update:rightOpen false）
+ * - 同上 :985-993（右 slot 在 docked 与 overlay 下都收到 close-panel 回调）
  * - 同上 :11-29 / :62-67（共享组件默认 overlayCloseRail=false，仅 opt-in 且浮层打开才抑制旧 toggle）
  *
  * 安全边界：只挂载真实组件 + 内存 electronAPI/IPC 替身（readJsonFile、writeJsonFile、folder、sqlite、
@@ -787,7 +787,8 @@ describe('共享组件默认 overlayCloseRail=false 兼容行为', () => {
     expect(source).toContain(':overlay-close-rail="true"')
     expect(source).toContain('@update:right-open="onRightPanelToggle"')
     expect(source).toContain('data-testid="grv-right-close"')
-    expect(source).toContain('@click="onRightPanelToggle(false)"')
+    expect(source).toContain('<template #right="{ closePanel }">')
+    expect(source).toContain('@click="closePanel"')
     expect(source).toContain('@close="closeDetail"')
 
     const shellSource = readFileSync(
@@ -802,6 +803,8 @@ describe('共享组件默认 overlayCloseRail=false 兼容行为', () => {
       /v-if="rightOverlay && overlayCloseRail"[\s\S]*?adaptive-workspace-shell__overlay-close/,
     )
     expect(shellSource).toMatch(/function closeRightOverlay\(\)\s*\{[\s\S]*?emit\('update:rightOpen', false\)/)
+    expect(shellSource).toContain(':close-panel="closeRightPanelFromSlot"')
+    expect(shellSource).toMatch(/function closeRightPanelFromSlot\(\)\s*\{[\s\S]*?emit\('update:rightOpen', false\)/)
     expect(shellSource).toMatch(/function toggleRight\(\)\s*\{\s*emit\('update:rightOpen', !props\.rightOpen\)/)
   })
 })

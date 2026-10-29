@@ -5,25 +5,21 @@
       <span class="setting-desc" v-if="description">{{ description }}</span>
     </label>
     <div class="setting-control">
-      <select
+      <FunSelect
+        ref="selectControl"
         :id="selectId"
-        :value="modelValue"
-        @change="$emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
+        :model-value="modelValue"
+        :options="options"
+        @update:model-value="$emit('update:modelValue', $event)"
         class="setting-select"
-      >
-        <option 
-          v-for="option in options" 
-          :key="option.value" 
-          :value="option.value"
-        >
-          {{ option.label }}
-        </option>
-      </select>
+      />
     </div>
   </div>
 </template>
 
 <script lang="ts">
+import FunSelect from '../../fun-ui/data-input/Select/FunSelect.vue'
+
 let nextSettingSelectId = 0
 
 export interface SelectOption {
@@ -33,6 +29,7 @@ export interface SelectOption {
 
 export default {
   name: 'SettingSelect',
+  components: { FunSelect },
   setup() {
     const selectId = `setting-select-${++nextSettingSelectId}`
     return { selectId }
@@ -55,7 +52,18 @@ export default {
       required: true
     }
   },
-  emits: ['update:modelValue']
+  emits: ['update:modelValue'],
+  updated() {
+    const selectControl = this.$refs.selectControl as unknown as {
+      getSelectElement: () => HTMLSelectElement | null
+    } | undefined
+    const nativeSelect = selectControl?.getSelectElement()
+    const expectedValue = String(this.modelValue)
+
+    if (nativeSelect && nativeSelect.value !== expectedValue) {
+      nativeSelect.value = expectedValue
+    }
+  }
 }
 </script>
 
@@ -64,7 +72,8 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 15px 0;
+  padding-block: var(--spacing-lg);
+  padding-inline: 0;
   border-bottom: 1px solid var(--bg-tertiary);
   transition: border-color 0.3s ease;
 }
@@ -75,44 +84,33 @@ export default {
 
 .setting-label {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--spacing-xs);
 }
 
 .setting-title {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
-  font-size: 1rem;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
   transition: color 0.3s ease;
 }
 
 .setting-desc {
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--line-height-base);
   transition: color 0.3s ease;
 }
 
 .setting-control {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-
-.setting-select {
-  padding: 8px 12px;
-  border: 1px solid var(--border-color-input);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font-size: 0.9rem;
-  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
-}
-
-.setting-select:focus {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-  border-color: var(--color-primary);
+  gap: var(--spacing-sm);
+  min-width: 0;
 }
 </style>
 

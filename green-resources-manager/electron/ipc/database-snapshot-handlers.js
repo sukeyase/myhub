@@ -300,12 +300,7 @@ function registerDatabaseSnapshotHandlers(ipcMain, deps) {
         } catch (_) {
           return failure(fallbackCode)
         } finally {
-          pending = false
-          if (stopped && resolveStop) {
-            const resolve = resolveStop
-            resolveStop = null
-            resolve({ ok: true, status: 'settled' })
-          }
+          finishPending()
         }
       },
       {
@@ -313,6 +308,15 @@ function registerDatabaseSnapshotHandlers(ipcMain, deps) {
         deny: () => failure('UNAUTHORIZED'),
       },
     )
+  }
+
+  function finishPending() {
+    pending = false
+    if (stopped && resolveStop) {
+      const resolve = resolveStop
+      resolveStop = null
+      resolve({ ok: true, status: 'settled' })
+    }
   }
 
   register(CHANNEL_CREATE, async (event) => {
@@ -503,14 +507,23 @@ function registerDatabaseSnapshotHandlers(ipcMain, deps) {
     return { ok: true }
   }, 'OPEN_FAILED')
 
-  secureHandle(ipcMain, 'database-snapshot-restore', (event, candidateId, ...extra) => {
+  secureHandle(ipcMain, 'database-snapshot-restore', async (event, candidateId, ...extra) => {
     if (extra.length || typeof candidateId !== 'string') return failure('INVALID_ARGUMENT')
     const currentWindow = currentMainWindow(event, dependencies)
     if (!currentWindow.ok) return failure(currentWindow.code)
     if (stopped) return failure('SNAPSHOT_STOPPED')
     if (pending) return failure('SNAPSHOT_BUSY')
-    if (!dependencies.restoreRequests) return failure('RESTORE_NOT_READY')
-    return dependencies.restoreRequests.request(event.sender, candidateId)
+    if (!dependencies.restoreRequests || typeof dependencies.restoreRequests.request !== 'function') {
+      return failure('RESTORE_NOT_READY')
+    }
+    pending = true
+    try {
+      return await dependencies.restoreRequests.request(event.sender, candidateId)
+    } catch (_) {
+      return failure('RESTORE_FAILED')
+    } finally {
+      finishPending()
+    }
   }, { allowedRoles: ['main'], deny: () => failure('UNAUTHORIZED') })
 
   return { stopAndWait }

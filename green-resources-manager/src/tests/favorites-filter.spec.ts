@@ -216,7 +216,8 @@ describe('T6: favoriteStatus 筛选', () => {
       props: { filters: fc.getFilterData().filters, isLoading: false },
     })
     const favName = i18n.global.t('common.favorites.onlyFavorites') as string
-    const target = sidebar.findAll('.filter-item').find((el) => el.text().includes(favName))
+    const target = sidebar.findAll('button.filter-item--include')
+      .find((el) => el.attributes('aria-label')?.includes(favName))
     expect(target).toBeTruthy()
     await target!.trigger('click')
     const emitted = sidebar.emitted('filter-select')!
@@ -224,6 +225,8 @@ describe('T6: favoriteStatus 筛选', () => {
     // 事件链下游：GRV.handleFilterEvent 会调用动态方法 filterByFavorites
     fc.filterByFavorites(favName)
     expect(fc.filteredItems.value.map((g: any) => g.id.value)).toEqual(['g1'])
+    expect((window as any).electronAPI.sqliteSaveResource).not.toHaveBeenCalled()
+    expect((window as any).electronAPI.sqliteSavePageResources).not.toHaveBeenCalled()
   })
 
   it('筛选纯计算：全程 0 次 sqliteSave*，parentFolderId 不变', () => {

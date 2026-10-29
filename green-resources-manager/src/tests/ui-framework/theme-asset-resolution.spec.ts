@@ -24,7 +24,7 @@
  * 禁止访问真实 SaveData；本文件只做纯函数 / DOM img / 磁盘只读对账。
  */
 import { describe, expect, it } from 'vitest'
-import { readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import {
   BUILTIN_THEME_ASSETS,
@@ -259,7 +259,7 @@ describe('theme asset resolution — 安全矩阵（穿越 / 协议 / 绝对路�
     }
   })
 
-  it('索引与 public/themes 真实磁盘路径一致（563）', () => {
+  it('索引与 public/themes 真实磁盘路径一致（592）', () => {
     const themeRoot = resolve(process.cwd(), 'public/themes')
     let total = 0
     for (const pack of ['a', 'b', 'd'] as const) {
@@ -274,8 +274,76 @@ describe('theme asset resolution — 安全矩阵（穿越 / 协议 / 绝对路�
       expect(indexed, `themes/${pack} 索引与磁盘不一致`).toEqual(disk)
       total += disk.length
     }
-    expect(total).toBe(563)
-    expect(BUILTIN_THEME_ASSETS.length).toBe(563)
+    expect(total).toBe(592)
+    expect(BUILTIN_THEME_ASSETS.length).toBe(592)
+  })
+
+  it('为A/B/D登记v4协调循环资源并保留旧subject与D历史body/head', () => {
+    const namesByPack = {
+      a: [
+        'coordinated-v1/base.png', 'coordinated-v1/upper-atlas.png', 'coordinated-v1/middle-0-atlas.png',
+        'coordinated-v1/middle-1-atlas.png', 'coordinated-v1/left-atlas.png', 'coordinated-v1/right-atlas.png',
+        'far-day-v2.png', 'far-night-v2.png', 'foreground-v2.png', 'hair-atlas-v1.png', 'subject-base-v3.png', 'subject-v2.png',
+      ],
+      b: [
+        'coordinated-v1/base.png', 'coordinated-v1/body-atlas.png',
+        'far-day-v2.png', 'far-night-v2.png', 'foreground-v2.png', 'local-atlas-v1.png', 'subject-base-v3.png', 'subject-v2.png',
+      ],
+      d: [
+        'coordinated-v1/base.png', 'coordinated-v1/upper-atlas.png', 'coordinated-v1/skirt-atlas.png',
+        'far-day-v2.png', 'far-night-v2.png', 'foreground-v2.png', 'local-atlas-v1.png', 'subject-base-v3.png', 'subject-v2.png',
+        'body-v1.png', 'head-v1.png',
+      ],
+    } as const
+    for (const pack of ['a', 'b', 'd'] as const) {
+      const expected = namesByPack[pack].map(name => `themes/${pack}/motion/${name}`).sort()
+      const indexed = BUILTIN_THEME_ASSETS.filter(path => path.startsWith(`themes/${pack}/motion/`)).sort()
+      expect(indexed, `${pack} motion index`).toEqual(expected)
+      for (const path of expected) {
+        expect(hasThemeAsset(path), `${path} is indexed`).toBe(true)
+        const image = readFileSync(resolve(process.cwd(), 'public', path))
+        expect(image.subarray(0, 8).toString('hex'), path).toBe('89504e470d0a1a0a')
+      }
+    }
+  })
+
+  it('保留的四个旧B/D局部图集路径仍是可信同源URL', () => {
+    const paths = [
+      'themes/b/motion/subject-base-v3.png',
+      'themes/b/motion/local-atlas-v1.png',
+      'themes/d/motion/subject-base-v3.png',
+      'themes/d/motion/local-atlas-v1.png',
+    ] as const
+    for (const path of paths) {
+      expect(hasThemeAsset(path), path).toBe(true)
+      expect(isSafeThemeAssetPath(path), path).toBe(true)
+      const url = themeAssetToUrl(path)
+      expect(url, path).not.toBeNull()
+      expect(new URL(url!).pathname, path).toBe(`/${path}`)
+    }
+  })
+
+  it('解析全部11个协调循环图集路径为可信同源URL', () => {
+    const paths = [
+      'themes/a/motion/coordinated-v1/base.png',
+      'themes/a/motion/coordinated-v1/upper-atlas.png',
+      'themes/a/motion/coordinated-v1/middle-0-atlas.png',
+      'themes/a/motion/coordinated-v1/middle-1-atlas.png',
+      'themes/a/motion/coordinated-v1/left-atlas.png',
+      'themes/a/motion/coordinated-v1/right-atlas.png',
+      'themes/b/motion/coordinated-v1/base.png',
+      'themes/b/motion/coordinated-v1/body-atlas.png',
+      'themes/d/motion/coordinated-v1/base.png',
+      'themes/d/motion/coordinated-v1/upper-atlas.png',
+      'themes/d/motion/coordinated-v1/skirt-atlas.png',
+    ] as const
+    for (const path of paths) {
+      expect(hasThemeAsset(path), path).toBe(true)
+      expect(isSafeThemeAssetPath(path), path).toBe(true)
+      const url = themeAssetToUrl(path)
+      expect(url, path).not.toBeNull()
+      expect(new URL(url!).pathname, path).toBe(`/${path}`)
+    }
   })
 
   it('COVER_KEYS 白名单全部在至少一个包存在物理文件', () => {

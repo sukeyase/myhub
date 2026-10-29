@@ -241,7 +241,8 @@
       ["databaseSnapshotRestore", "database-snapshot-restore", 1],
       ["databaseSnapshotOpenLast", "database-snapshot-open-last", 0],
       ["databaseRestoreGetOutcome", "database-restore-get-outcome", 0],
-      ["databaseRestoreAcknowledgeOutcome", "database-restore-acknowledge-outcome", 1]
+      ["databaseRestoreAcknowledgeOutcome", "database-restore-acknowledge-outcome", 1],
+      ["getBackgroundProviderStatus", "backgroundProvider:getStatus", 0]
     ],
     "events": [
       ["onDatabaseRestoreOutcomeReady", "database-restore-outcome-ready", 1, "no-args", "remove-listener"],

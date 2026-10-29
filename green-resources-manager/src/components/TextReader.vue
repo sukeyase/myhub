@@ -1,14 +1,17 @@
 <template>
-  <div class="text-reader">
+  <div ref="textReaderRoot" class="text-reader" :class="{ 'text-reader--custom': appearance.mode === 'custom' }" tabindex="-1">
     <!-- 工具栏：标题 + 编码选择 + 搜索 + 从头阅读 -->
-    <div class="reader-toolbar">
-      <div class="toolbar-left">
+    <div class="reader-toolbar" :inert="reading.fileChanged.value" :aria-hidden="reading.fileChanged.value ? 'true' : undefined">
+      <div v-if="showTitle" class="toolbar-left">
         <span class="reader-title" :title="title">{{ title }}</span>
       </div>
       <div class="toolbar-right">
         <button
+          ref="searchButton"
           class="btn-tool"
           :title="t('reading.search')"
+          :aria-expanded="showSearch"
+          :aria-controls="searchPanelId"
           :class="{ active: showSearch }"
           @click="toggleSearch"
         >
@@ -23,9 +26,12 @@
           {{ t('reading.restartFromBeginning') }}
         </button>
         <button
+          ref="encodingButton"
           class="btn-tool"
           :class="{ active: showEncodingPicker }"
-          @click="showEncodingPicker = !showEncodingPicker"
+          :aria-expanded="showEncodingPicker"
+          :aria-controls="encodingPanelId"
+          @click="toggleEncodingPicker"
         >
           {{ t('reading.currentEncoding') }}: {{ encodingName(reading.encoding.value) }}
         </button>
@@ -33,7 +39,15 @@
     </div>
 
     <!-- 编码选择面板 -->
-    <div v-if="showEncodingPicker" class="encoding-panel">
+    <div
+      v-if="showEncodingPicker"
+      :id="encodingPanelId"
+      class="encoding-panel"
+      role="region"
+      :aria-label="t('reading.currentEncoding')"
+      :inert="reading.fileChanged.value"
+      :aria-hidden="reading.fileChanged.value ? 'true' : undefined"
+    >
       <TextEncodingPicker
         :current-encoding="reading.encoding.value"
         :detected="reading.detected.value"
@@ -47,12 +61,22 @@
     </div>
 
     <!-- 搜索面板 -->
-    <div v-if="showSearch" class="search-panel">
+    <div
+      v-if="showSearch"
+      :id="searchPanelId"
+      class="search-panel"
+      role="region"
+      :aria-label="t('reading.search')"
+      :inert="reading.fileChanged.value"
+      :aria-hidden="reading.fileChanged.value ? 'true' : undefined"
+    >
       <div class="search-input-row">
         <input
+          ref="searchInput"
           class="search-input"
           type="text"
           v-model="searchQuery"
+          :aria-label="t('reading.search')"
           :placeholder="t('reading.search')"
           @keydown.enter="handleSearch"
         />
@@ -61,15 +85,16 @@
         </button>
       </div>
       <div v-if="searchResults.length > 0" class="search-results">
-        <div
+        <button
           v-for="(match, idx) in searchResults"
           :key="idx"
+          type="button"
           class="search-result-item"
           @click="handleJumpToMatch(match)"
         >
-          <span class="search-result-line">L{{ match.line + 1 }}</span>
+          <span class="search-result-line">L{{ match.line }}</span>
           <span class="search-result-text">{{ match.text }}</span>
-        </div>
+        </button>
       </div>
       <div v-else-if="searched" class="search-empty">
         {{ t('reading.searchResults') }}: 0
@@ -77,7 +102,12 @@
     </div>
 
     <!-- 文本内容区域：只保存并渲染当前分块 -->
-    <div class="text-content" :style="contentStyle">
+    <div
+      class="text-content"
+      :style="contentStyle"
+      :inert="reading.fileChanged.value"
+      :aria-hidden="reading.fileChanged.value ? 'true' : undefined"
+    >
       <div v-if="reading.loading.value" class="loading-content">
         <div class="loading-spinner"></div>
         <p>{{ t('reading.reload') }}...</p>
@@ -109,9 +139,9 @@
     </div>
 
     <!-- 文件变化恢复对话框 -->
-    <div v-if="reading.fileChanged.value" class="file-changed-overlay">
+    <div v-if="reading.fileChanged.value" class="file-changed-overlay" role="group" :aria-labelledby="recoveryTitleId">
       <div class="file-changed-dialog">
-        <p class="file-changed-title">{{ t('reading.fileChanged') }}</p>
+        <p ref="recoveryTitle" :id="recoveryTitleId" class="file-changed-title" tabindex="-1">{{ t('reading.fileChanged') }}</p>
         <div class="recovery-actions">
           <button class="btn-recovery" @click="handleRecover('reset')">
             {{ t('reading.restartFromBeginning') }}
@@ -127,11 +157,11 @@
     </div>
 
     <!-- 底部导航 -->
-    <div class="text-navigation">
+    <div class="text-navigation" :inert="reading.fileChanged.value" :aria-hidden="reading.fileChanged.value ? 'true' : undefined">
       <button
         class="btn-nav"
         :disabled="!reading.canGoPrevious.value || reading.loading.value || reading.fileChanged.value"
-        @click="reading.previousPage()"
+        @click="handlePreviousPage"
       >
         <AppIcon name="chevron-left" decorative size="14" />{{ t('reading.previousPage') }}
       </button>
@@ -144,6 +174,7 @@
         type="range"
         min="0"
         max="100"
+        :aria-label="t('reading.readingProgress')"
         :value="reading.progress.value"
         :disabled="reading.fileChanged.value"
         @change="handleProgressJump"
@@ -151,7 +182,7 @@
       <button
         class="btn-nav"
         :disabled="!reading.canGoNext.value || reading.loading.value || reading.fileChanged.value"
-        @click="reading.nextPage()"
+        @click="handleNextPage"
       >
         {{ t('reading.nextPage') }}<AppIcon name="chevron-right" decorative size="14" />
       </button>
@@ -160,13 +191,16 @@
 </template>
 
 <script lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TextEncodingPicker from './TextEncodingPicker.vue'
 import AppIcon from './common/AppIcon.vue'
 import { useTextReading } from '../composables/useTextReading'
 import saveManager from '../utils/SaveManager.ts'
 import type { TextSearchMatch } from '../types/textReading'
+import { resolveTextReaderAppearance, type TextReaderAppearance } from '../utils/textReaderAppearance'
+
+let nextTextReaderInstanceId = 0
 
 export default {
   name: 'TextReader',
@@ -177,6 +211,7 @@ export default {
       required: true,
     },
     title: { type: String, default: '' },
+    showTitle: { type: Boolean, default: true },
     wordsPerPage: { type: Number, default: 1000 },
     readerSettings: {
       type: Object,
@@ -184,8 +219,6 @@ export default {
         fontSize: 16,
         lineHeight: 1.6,
         fontFamily: 'Microsoft YaHei, sans-serif',
-        backgroundColor: '#ffffff',
-        textColor: '#333333',
       }),
     },
   },
@@ -197,12 +230,82 @@ export default {
       maxChars: props.wordsPerPage || 1000,
     })
 
+    const instanceId = ++nextTextReaderInstanceId
+    const searchPanelId = `text-reader-search-${instanceId}`
+    const encodingPanelId = `text-reader-encoding-${instanceId}`
+    const recoveryTitleId = `text-reader-recovery-title-${instanceId}`
+    const initialAppearance = resolveTextReaderAppearance(props.readerSettings)
+    const buildReaderSettings = (source: any, resolved: TextReaderAppearance) => ({
+      fontSize: source?.fontSize || 16,
+      lineHeight: source?.lineHeight || 1.6,
+      fontFamily: source?.fontFamily || 'Microsoft YaHei, sans-serif',
+      backgroundColor: resolved.backgroundColor,
+      textColor: resolved.textColor,
+    })
+
     const showEncodingPicker = ref(false)
     const showSearch = ref(false)
     const searchQuery = ref('')
     const searchResults = ref<TextSearchMatch[]>([])
     const searched = ref(false)
-    const readerSettings = ref(props.readerSettings)
+    const readerSettings = ref(buildReaderSettings(props.readerSettings, initialAppearance))
+    const appearance = ref(initialAppearance)
+    const textReaderRoot = ref<HTMLElement | null>(null)
+    const searchButton = ref<HTMLButtonElement | null>(null)
+    const encodingButton = ref<HTMLButtonElement | null>(null)
+    const searchInput = ref<HTMLInputElement | null>(null)
+    const recoveryTitle = ref<HTMLElement | null>(null)
+    let recoveryReturnTarget: HTMLElement | null = null
+
+    const focusIfAvailable = (target: HTMLElement | null | undefined): boolean => {
+      if (!target?.isConnected || target.matches(':disabled') || target.closest('[inert], [aria-hidden="true"]')) return false
+      target.focus()
+      return document.activeElement === target
+    }
+
+    const hasValidFocus = (target: Element | null): boolean => Boolean(
+      target
+      && target !== document.body
+      && target !== document.documentElement
+      && target.isConnected
+      && !target.matches(':disabled')
+      && !target.closest('[inert], [aria-hidden="true"]')
+    )
+
+    let readerIsActive = true
+    let focusReturnSequence = 0
+    const currentResourceKey = () => props.resourceRef
+      ? `${props.resourceRef.resourceType}:${props.resourceRef.resourceId}`
+      : ''
+    const eventTarget = (event: Event): HTMLElement | null =>
+      event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+
+    const runWithFocusReturn = async <T>(
+      trigger: HTMLElement | null,
+      action: () => Promise<T>,
+    ): Promise<T> => {
+      const sequence = ++focusReturnSequence
+      const resourceKey = currentResourceKey()
+      const root = textReaderRoot.value
+      const focusScope = root?.closest<HTMLElement>('[role="dialog"]') ?? root
+      try {
+        return await action()
+      } finally {
+        await nextTick()
+        if (
+          readerIsActive
+          && sequence === focusReturnSequence
+          && resourceKey === currentResourceKey()
+          && !reading.fileChanged.value
+          && !hasValidFocus(document.activeElement)
+        ) {
+          if (!focusIfAvailable(trigger)) {
+            const focusedScope = focusIfAvailable(focusScope)
+            if (!focusedScope && focusScope !== root) focusIfAvailable(root)
+          }
+        }
+      }
+    }
 
     /** 上一页是否以 CR 结尾（跨页 CRLF 合并：只生成一次换行，不出现双换行） */
     let prevPageEndsWithCR = false
@@ -231,14 +334,25 @@ export default {
     const loadGlobalSettings = async () => {
       try {
         const settings = await saveManager.loadSettings()
-        if (settings?.novel?.readerSettings) {
-          readerSettings.value = {
-            fontSize: settings.novel.readerSettings.fontSize || 16,
-            lineHeight: settings.novel.readerSettings.lineHeight || 1.6,
-            fontFamily: settings.novel.readerSettings.fontFamily || 'Microsoft YaHei, sans-serif',
-            backgroundColor: settings.novel.readerSettings.backgroundColor || '#ffffff',
-            textColor: settings.novel.readerSettings.textColor || '#333333',
+        const nestedReaderSettings = settings?.novel?.readerSettings
+        const hasNestedReaderSettings = typeof nestedReaderSettings === 'object' && nestedReaderSettings !== null
+        const legacyReaderKeys = [
+          'novelFontSize', 'novelLineHeight', 'novelFontFamily',
+          'novelBackgroundColor', 'novelTextColor',
+        ]
+        const hasLegacyReaderSettings = legacyReaderKeys.some(key =>
+          Object.prototype.hasOwnProperty.call(settings || {}, key)
+        )
+        if (hasNestedReaderSettings || hasLegacyReaderSettings) {
+          const source = hasNestedReaderSettings ? nestedReaderSettings : {
+            fontSize: settings?.novelFontSize,
+            lineHeight: settings?.novelLineHeight,
+            fontFamily: settings?.novelFontFamily,
+            backgroundColor: settings?.novelBackgroundColor,
+            textColor: settings?.novelTextColor,
           }
+          appearance.value = resolveTextReaderAppearance(settings)
+          readerSettings.value = buildReaderSettings(source, appearance.value)
         }
       } catch {
         // 读取全局设置失败不阻塞阅读
@@ -246,15 +360,15 @@ export default {
     }
 
     const textStyle = computed(() => ({
-      color: readerSettings.value.textColor,
+      ...(appearance.value.mode === 'custom' ? { color: appearance.value.textColor } : {}),
       fontSize: readerSettings.value.fontSize + 'px',
       lineHeight: readerSettings.value.lineHeight,
       fontFamily: readerSettings.value.fontFamily,
     }))
 
-    const contentStyle = computed(() => ({
-      backgroundColor: readerSettings.value.backgroundColor,
-    }))
+    const contentStyle = computed(() => appearance.value.mode === 'custom'
+      ? { backgroundColor: appearance.value.backgroundColor }
+      : {})
 
     // ------------------------------------------------------------------
     // 编码
@@ -267,7 +381,8 @@ export default {
     }
 
     const handleEncodingChange = async (enc: string) => {
-      await reading.changeEncoding(enc)
+      const active = document.activeElement
+      await runWithFocusReturn(active instanceof HTMLElement ? active : null, () => reading.changeEncoding(enc))
       // 成功后编码面板保留以显示新编码；失败则错误面板展示
       emit('progress-changed', reading.progress.value)
     }
@@ -283,20 +398,60 @@ export default {
       return translated && translated !== key ? translated : ''
     }
 
-    const handleRetry = () => {
-      void reading.open()
+    const handleRetry = (event: MouseEvent) => {
+      void runWithFocusReturn(eventTarget(event), () => reading.open())
     }
 
     // ------------------------------------------------------------------
     // 搜索
     // ------------------------------------------------------------------
-    const toggleSearch = () => {
-      showSearch.value = !showSearch.value
-      if (!showSearch.value) {
+    const hideSearchPanel = (clearSearch: boolean) => {
+      showSearch.value = false
+      if (clearSearch) {
         searchQuery.value = ''
         searchResults.value = []
         searched.value = false
       }
+      void nextTick(() => focusIfAvailable(searchButton.value))
+    }
+
+    const closeSearchPanel = () => hideSearchPanel(true)
+
+    const toggleSearch = () => {
+      if (showSearch.value) {
+        closeSearchPanel()
+        return
+      }
+      showEncodingPicker.value = false
+      showSearch.value = true
+      void nextTick(() => focusIfAvailable(searchInput.value))
+    }
+
+    const closeEncodingPanel = () => {
+      showEncodingPicker.value = false
+      void nextTick(() => focusIfAvailable(encodingButton.value))
+    }
+
+    const toggleEncodingPicker = () => {
+      if (showEncodingPicker.value) {
+        closeEncodingPanel()
+        return
+      }
+      showSearch.value = false
+      showEncodingPicker.value = true
+    }
+
+    const handleLocalEscape = (): boolean => {
+      if (reading.fileChanged.value) return false
+      if (showSearch.value) {
+        closeSearchPanel()
+        return true
+      }
+      if (showEncodingPicker.value) {
+        closeEncodingPanel()
+        return true
+      }
+      return false
     }
 
     const handleSearch = async () => {
@@ -308,7 +463,7 @@ export default {
 
     const handleJumpToMatch = async (match: TextSearchMatch) => {
       await reading.jumpToMatch(match)
-      showSearch.value = false
+      hideSearchPanel(false)
     }
 
     // ------------------------------------------------------------------
@@ -321,9 +476,15 @@ export default {
       }
     }
 
-    const handleRestart = () => {
-      void reading.restartFromBeginning()
+    const handleRestart = (event: MouseEvent) => {
+      void runWithFocusReturn(eventTarget(event), () => reading.restartFromBeginning())
     }
+
+    const handlePreviousPage = (event: MouseEvent) =>
+      runWithFocusReturn(eventTarget(event), () => reading.previousPage())
+
+    const handleNextPage = (event: MouseEvent) =>
+      runWithFocusReturn(eventTarget(event), () => reading.nextPage())
 
     const handleRecover = (action: 'reset' | 'keep-percentage') => {
       void reading.recoverFromFileChange(action)
@@ -344,6 +505,30 @@ export default {
       () => reading.pageIndex.value,
       (page) => emit('page-changed', page)
     )
+    watch(
+      () => reading.fileChanged.value,
+      (fileChanged) => {
+        if (fileChanged) {
+          focusReturnSequence += 1
+          const active = document.activeElement
+          recoveryReturnTarget = active instanceof HTMLElement && textReaderRoot.value?.contains(active)
+            ? active
+            : null
+          void nextTick(() => {
+            if (reading.fileChanged.value) recoveryTitle.value?.focus()
+          })
+          return
+        }
+
+        const returnTarget = recoveryReturnTarget
+        recoveryReturnTarget = null
+        void nextTick(() => {
+          if (!reading.fileChanged.value && !focusIfAvailable(returnTarget)) {
+            textReaderRoot.value?.focus()
+          }
+        })
+      }
+    )
 
     // Round 4 v4 修复：成功身份与挂起身份分离。
     // - lastSuccessfulResourceKey：只有 switchResource 返回 ok:true 才更新
@@ -359,6 +544,7 @@ export default {
     watch(
       () => props.resourceRef,
       (next: { resourceType: string; resourceId: string | number } | null | undefined) => {
+        focusReturnSequence += 1
         if (!next) return
         const key = `${next.resourceType}:${next.resourceId}`
         // 相同目标已在切换中 → 跳过（防重复）
@@ -394,6 +580,8 @@ export default {
     })
 
     onBeforeUnmount(() => {
+      readerIsActive = false
+      focusReturnSequence += 1
       // 卸载：flush 进度 → cancel operation → close cursor → close session
       void reading.close()
     })
@@ -418,12 +606,25 @@ export default {
       handleEncodingChange,
       handleRetry,
       toggleSearch,
+      toggleEncodingPicker,
       handleSearch,
       handleJumpToMatch,
+      handleLocalEscape,
       handleProgressJump,
       handleRestart,
+      handlePreviousPage,
+      handleNextPage,
       handleRecover,
       handleCancelRecovery,
+      searchPanelId,
+      encodingPanelId,
+      recoveryTitleId,
+      textReaderRoot,
+      searchButton,
+      encodingButton,
+      searchInput,
+      recoveryTitle,
+      appearance,
     }
   },
 }
@@ -431,97 +632,147 @@ export default {
 
 <style scoped>
 .text-reader {
+  position: relative;
   display: flex;
   flex-direction: column;
+  width: 100%;
   height: 100%;
-  background: var(--bg-primary, #fff);
-  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-card);
+  color: var(--text-primary);
 }
 
 .reader-toolbar {
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border-color, #e2e8f0);
-  background: var(--bg-secondary, #f8fafc);
-  flex-shrink: 0;
+  min-width: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-card);
   gap: 8px;
 }
 
 .toolbar-left {
+  flex: 1 1 12rem;
   min-width: 0;
 }
 
 .reader-title {
   font-weight: 600;
-  color: var(--text-primary, #0f172a);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 240px;
-  display: inline-block;
+  color: var(--text-primary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .toolbar-right {
   display: flex;
-  gap: 6px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: 8px;
 }
 
 .btn-tool {
-  background: var(--bg-primary, #fff);
-  color: var(--text-primary, #0f172a);
-  border: 1px solid var(--border-color, #e2e8f0);
-  padding: 4px 10px;
-  border-radius: 6px;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input, var(--bg-card));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.35;
   cursor: pointer;
-  font-size: 0.8rem;
-  transition: background 0.2s;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
 .btn-tool:hover:not(:disabled) {
-  background: var(--bg-tertiary, #eef2f7);
+  background: var(--bg-popover);
 }
 
 .btn-tool.active {
-  border-color: var(--accent-color, #2563eb);
-  color: var(--accent-color, #2563eb);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
 }
 
-.btn-tool:disabled {
-  opacity: 0.5;
+.btn-tool:disabled,
+.btn-nav:disabled,
+.btn-recovery:disabled {
+  opacity: 0.58;
   cursor: not-allowed;
 }
 
+.btn-tool:focus-visible,
+.btn-nav:focus-visible,
+.btn-recovery:focus-visible,
+.btn-retry:focus-visible,
+.search-input:focus-visible,
+.progress-slider:focus-visible,
+:deep(.picker-select:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .encoding-panel {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border-color, #e2e8f0);
-  background: var(--bg-secondary, #f8fafc);
+  flex: 0 1 auto;
+  max-height: min(30dvh, 220px);
+  min-width: 0;
+  overflow: auto;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-card);
+}
+
+:deep(.picker-select) {
+  box-sizing: border-box;
+  min-height: 44px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
 }
 
 .search-panel {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border-color, #e2e8f0);
-  background: var(--bg-secondary, #f8fafc);
-  max-height: 220px;
-  overflow-y: auto;
+  flex: 0 1 auto;
+  max-height: min(30dvh, 220px);
+  min-width: 0;
+  overflow: auto;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-card);
 }
 
 .search-input-row {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
 }
 
 .search-input {
-  flex: 1;
-  padding: 4px 8px;
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 6px;
-  font-size: 0.85rem;
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
 }
 
 .search-results {
+  min-width: 0;
   margin-top: 8px;
   display: flex;
   flex-direction: column;
@@ -530,47 +781,66 @@ export default {
 
 .search-result-item {
   display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
   gap: 8px;
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
   cursor: pointer;
-  font-size: 0.8rem;
 }
 
 .search-result-item:hover {
-  background: var(--bg-primary, #fff);
+  background: var(--bg-popover);
 }
 
 .search-result-line {
-  color: var(--text-tertiary, #94a3b8);
+  color: var(--text-secondary);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
 .search-result-text {
-  color: var(--text-primary, #0f172a);
-  white-space: nowrap;
+  min-width: 0;
+  color: var(--text-primary);
+  white-space: normal;
   overflow: hidden;
   text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .search-empty {
   margin-top: 8px;
-  color: var(--text-tertiary, #94a3b8);
+  color: var(--text-secondary);
   font-size: 0.8rem;
+  line-height: 1.5;
 }
 
 .text-content {
-  flex: 1;
-  padding: 20px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
-  background: var(--bg-primary, #fff);
+  overscroll-behavior: contain;
+  padding: 24px;
+  background: var(--bg-card);
 }
 
 .novel-text {
-  line-height: 1.8;
-  text-align: justify;
-  word-break: break-word;
+  max-width: 72ch;
+  margin-inline: auto;
+  color: var(--text-primary);
+  line-height: 1.6;
+  text-align: start;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .text-line {
@@ -584,14 +854,27 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  color: var(--text-secondary, #475569);
+  min-height: 100%;
+  color: var(--text-primary);
+  background: var(--bg-card);
   gap: 12px;
 }
 
+.error-content {
+  box-sizing: border-box;
+  width: min(100%, 48rem);
+  margin-inline: auto;
+  padding: 24px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
 .error-message {
-  color: #b91c1c;
+  color: var(--text-primary);
   text-align: center;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 .error-encoding-picker {
@@ -602,8 +885,8 @@ export default {
 .loading-spinner {
   width: 40px;
   height: 40px;
-  border: 3px solid var(--border-color, #e2e8f0);
-  border-top: 3px solid var(--accent-color, #2563eb);
+  border: 3px solid var(--border-color);
+  border-top: 3px solid var(--color-primary);
   border-radius: 50%;
   animation: spin 1s linear infinite;
   margin-bottom: 15px;
@@ -615,43 +898,51 @@ export default {
 }
 
 .btn-retry {
-  background: var(--accent-color, #2563eb);
-  color: var(--action-accent-fg);
-  border: none;
+  min-height: 44px;
   padding: 8px 16px;
-  border-radius: 6px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--action-primary-fg);
+  font: inherit;
   cursor: pointer;
-  margin-top: 10px;
-  transition: background 0.3s ease;
+  transition: background-color 160ms ease;
 }
 
 .btn-retry:hover {
-  background: var(--accent-hover, #1d4ed8);
+  background: var(--color-primary-hover, var(--color-primary));
 }
 
-/* 文件变化恢复对话框 */
+/* 文件变化恢复组：父级 TXT dialog 保持唯一 modal/focus owner。 */
 .file-changed-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 30;
+  padding: 16px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--bg-page) 55%, transparent);
 }
 
 .file-changed-dialog {
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
+  box-sizing: border-box;
+  width: min(100%, 28rem);
+  min-width: 0;
   padding: 24px;
-  min-width: 280px;
-  box-shadow: 0 10px 40px rgba(15, 23, 42, 0.2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  color: var(--text-primary);
 }
 
 .file-changed-title {
-  font-weight: 600;
-  color: var(--text-primary, #0f172a);
-  margin-bottom: 16px;
+  margin: 0 0 16px;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.5;
   text-align: center;
 }
 
@@ -662,73 +953,124 @@ export default {
 }
 
 .btn-recovery {
+  min-height: 44px;
   padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--border-color, #e2e8f0);
-  background: var(--bg-primary, #fff);
-  color: var(--text-primary, #0f172a);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-popover);
+  color: var(--text-primary);
+  font: inherit;
   cursor: pointer;
-  font-size: 0.85rem;
 }
 
-.btn-recovery:hover {
-  background: var(--bg-tertiary, #eef2f7);
+.btn-recovery:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  background: var(--bg-input);
 }
 
 .btn-recovery.btn-cancel {
-  color: var(--text-tertiary, #94a3b8);
+  color: var(--text-secondary);
 }
 
-/* 底部导航 */
 .text-navigation {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: auto auto minmax(8rem, 1fr) auto;
+  grid-template-areas: 'previous info progress next';
   align-items: center;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border-color, #e2e8f0);
-  background: var(--bg-secondary, #f8fafc);
-  flex-shrink: 0;
-  gap: 12px;
+  min-width: 0;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-card);
 }
 
 .btn-nav {
-  background: var(--accent-color, #2563eb);
-  color: var(--action-accent-fg);
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
+  display: inline-flex;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
   align-items: center;
-  gap: 5px;
-  transition: background 0.3s ease;
-  font-size: 0.9rem;
-  flex-shrink: 0;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
 }
 
+.btn-nav:first-child { grid-area: previous; }
+.btn-nav:last-child { grid-area: next; }
+
 .btn-nav:hover:not(:disabled) {
-  background: var(--accent-hover, #1d4ed8);
+  border-color: var(--color-primary);
+  background: var(--bg-popover);
 }
 
 .btn-nav:disabled {
-  background: var(--bg-tertiary, #eef2f7);
-  color: var(--text-tertiary, #94a3b8);
-  cursor: not-allowed;
-  opacity: 0.6;
+  color: var(--text-secondary);
 }
 
 .page-info {
-  color: var(--text-secondary, #475569);
-  font-size: 0.9rem;
-  font-weight: 500;
   display: flex;
+  grid-area: info;
   gap: 12px;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .progress-slider {
-  flex: 1;
-  min-width: 80px;
-  accent-color: var(--accent-color, #2563eb);
+  box-sizing: border-box;
+  grid-area: progress;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+@media (max-width: 640px) {
+  .text-content {
+    padding: 16px;
+  }
+
+  .text-navigation {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas:
+      'previous info next'
+      'progress progress progress';
+  }
+
+  .page-info {
+    justify-content: center;
+    gap: 8px;
+  }
+}
+
+@media (max-height: 479px) {
+  .encoding-panel,
+  .search-panel {
+    flex: 0 0 auto;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-tool,
+  .btn-retry,
+  .btn-recovery,
+  .btn-nav {
+    transition: none;
+  }
 }
 </style>

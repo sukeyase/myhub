@@ -323,3 +323,13 @@
   --sidebar-bg-start: #26314a;
   --sidebar-bg-end: #354767;
 }
+
+/* B light uses the warmer reading palette; the night palette stays independent. */
+:root[data-theme="b"][data-color-scheme="light"] {
+  --bg-card: #f4eee3;
+  --bg-input: #e7e0d4;
+  --bg-input-hover: #e1dacd;
+  --bg-popover: #f6f0e5;
+  --text-secondary: #51594b;
+  --text-tertiary: #51594b;
+}

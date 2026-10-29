@@ -1,12 +1,20 @@
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
+import { defineComponent, nextTick, ref } from 'vue'
 import SettingSelect from '../components/settings/SettingSelect.vue'
+import FunSelect from '../fun-ui/data-input/Select/FunSelect.vue'
 
 type SettingSelectTestProps = {
   title: string
   description: string
   modelValue: string | number
   options: Array<{ value: string | number; label: string }>
+}
+type FunSelectTestProps = {
+  modelValue: string | number
+  options: Array<{ value: string | number; label: string; disabled?: boolean }>
+  placeholder?: string
+  disabled?: boolean
 }
 type OwnedMount = { wrapper: VueWrapper; root: HTMLElement }
 const ownedMounts: OwnedMount[] = []
@@ -33,6 +41,72 @@ function mountSettingSelect(
         ...overrides,
       },
     })
+  } catch (error) {
+    root.remove()
+    throw error
+  }
+  const ownedMount = { wrapper, root }
+  ownedMounts.push(ownedMount)
+  return ownedMount
+}
+
+function mountFunSelect(props: FunSelectTestProps): OwnedMount {
+  const root = document.createElement('div')
+  document.body.append(root)
+
+  let wrapper: VueWrapper
+  try {
+    wrapper = mount(FunSelect, { attachTo: root, props })
+  } catch (error) {
+    root.remove()
+    throw error
+  }
+  const ownedMount = { wrapper, root }
+  ownedMounts.push(ownedMount)
+  return ownedMount
+}
+
+const RejectedBackgroundSourceParent = defineComponent({
+  components: { SettingSelect },
+  setup() {
+    const modelValue = ref<string | number>('theme')
+    const settingSelectRef = ref<{ $forceUpdate: () => void } | null>(null)
+    const options = [
+      { value: 'theme', label: 'Theme' },
+      { value: 'user', label: 'Custom image' },
+    ]
+
+    const rejectUpdateAndRefreshWrapper = async (value: string | number): Promise<void> => {
+      if (value === modelValue.value) return
+      await Promise.resolve()
+      settingSelectRef.value?.$forceUpdate()
+    }
+
+    return {
+      modelValue,
+      settingSelectRef,
+      options,
+      rejectUpdateAndRefreshWrapper,
+    }
+  },
+  template: `
+    <SettingSelect
+      ref="settingSelectRef"
+      title="Background source"
+      :model-value="modelValue"
+      :options="options"
+      @update:model-value="rejectUpdateAndRefreshWrapper"
+    />
+  `,
+})
+
+function mountRejectedBackgroundSourceParent(): OwnedMount {
+  const root = document.createElement('div')
+  document.body.append(root)
+
+  let wrapper: VueWrapper
+  try {
+    wrapper = mount(RejectedBackgroundSourceParent, { attachTo: root })
   } catch (error) {
     root.remove()
     throw error
@@ -163,5 +237,136 @@ describe('SettingSelect native label association', () => {
     select.dispatchEvent(new Event('change', { bubbles: true }))
 
     expect(mounted.wrapper.emitted('update:modelValue')).toEqual([['2']])
+  })
+
+  it('uses the real FunSelect native element for string and numeric initial values', () => {
+    const stringSetting = mountSettingSelect('String setting')
+    const numericSetting = mountSettingSelect('Numeric setting', { modelValue: 2 })
+    const stringControl = stringSetting.wrapper.findComponent(FunSelect)
+    const numericControl = numericSetting.wrapper.findComponent(FunSelect)
+    const stringLabel = stringSetting.wrapper.get('label.setting-label').element as HTMLLabelElement
+    const numericLabel = numericSetting.wrapper.get('label.setting-label').element as HTMLLabelElement
+    const stringSelect = stringSetting.wrapper.get('select.setting-select').element as HTMLSelectElement
+    const numericSelect = numericSetting.wrapper.get('select.setting-select').element as HTMLSelectElement
+
+    expect(stringControl.exists()).toBe(true)
+    expect(numericControl.exists()).toBe(true)
+    expect(stringSelect).toBeInstanceOf(HTMLSelectElement)
+    expect(numericSelect).toBeInstanceOf(HTMLSelectElement)
+    expect(stringSelect.value).toBe('first')
+    expect(numericSelect.value).toBe('2')
+    expect(stringLabel.control).toBe(stringSelect)
+    expect(numericLabel.control).toBe(numericSelect)
+    expect(stringSelect.id).toBe(stringLabel.htmlFor)
+    expect(numericSelect.id).toBe(numericLabel.htmlFor)
+  })
+
+  it('keeps the native select and label stable through option updates and an unmatched value', async () => {
+    const mounted = mountSettingSelect('Updating setting')
+    const label = mounted.wrapper.get('label.setting-label').element as HTMLLabelElement
+    const select = mounted.wrapper.get('select.setting-select').element as HTMLSelectElement
+
+    await mounted.wrapper.setProps({
+      modelValue: 2,
+      options: [
+        { value: 'first', label: 'First' },
+        { value: 2, label: 'Updated second' },
+      ],
+    })
+
+    expect(mounted.wrapper.get('select.setting-select').element).toBe(select)
+    expect(select.value).toBe('2')
+    expect(select.options[1]?.textContent).toBe('Updated second')
+    expect(label.control).toBe(select)
+
+    await mounted.wrapper.setProps({
+      modelValue: 'not-present',
+      options: [{ value: 'first', label: 'First' }],
+    })
+
+    expect(mounted.wrapper.get('select.setting-select').element).toBe(select)
+    expect(select.selectedIndex).toBe(-1)
+    expect(label.control).toBe(select)
+  })
+
+  it('forwards the real FunSelect change value as a string and preserves its native event', () => {
+    const mounted = mountSettingSelect('Numeric setting', { modelValue: 2 })
+    const funSelect = mounted.wrapper.findComponent(FunSelect)
+    const select = mounted.wrapper.get('select.setting-select').element as HTMLSelectElement
+    const changeEvent = new Event('change', { bubbles: true })
+
+    select.value = '2'
+    select.dispatchEvent(changeEvent)
+
+    expect(funSelect.emitted('change')).toEqual([['2', changeEvent]])
+    expect(typeof funSelect.emitted('change')?.[0]?.[0]).toBe('string')
+    expect(mounted.wrapper.emitted('update:modelValue')).toEqual([['2']])
+  })
+
+  it('keeps placeholder, disabled-option, and native disabled behavior on FunSelect', async () => {
+    const mounted = mountFunSelect({
+      modelValue: 'locked',
+      placeholder: 'Choose an option',
+      options: [
+        { value: 'locked', label: 'Unavailable', disabled: true },
+        { value: 'available', label: 'Available' },
+      ],
+    })
+    const select = mounted.wrapper.get('select').element as HTMLSelectElement
+
+    expect(select.options[0]?.value).toBe('')
+    expect(select.options[0]?.disabled).toBe(true)
+    expect(select.options[1]?.disabled).toBe(true)
+    expect(select.options[2]?.disabled).toBe(false)
+    expect(select.disabled).toBe(false)
+
+    await mounted.wrapper.setProps({ disabled: true })
+
+    expect(select.disabled).toBe(true)
+    expect(select.classList.contains('fun-select--disabled')).toBe(true)
+  })
+
+  it('keeps the exposed focus and blur methods bound to the native select', () => {
+    const mounted = mountFunSelect({
+      modelValue: 'first',
+      options: [{ value: 'first', label: 'First' }],
+    })
+    const select = mounted.wrapper.get('select').element as HTMLSelectElement
+    const exposed = mounted.wrapper.vm as unknown as {
+      focus: () => void
+      blur: () => void
+      getSelectElement: () => HTMLSelectElement | null
+    }
+
+    exposed.focus()
+    exposed.blur()
+
+    expect(exposed.getSelectElement()).toBe(select)
+  })
+
+  it('restores a parent-rejected value after wrapper forceUpdate without replacing the focused select', async () => {
+    const mounted = mountRejectedBackgroundSourceParent()
+    const settingSelect = mounted.wrapper.findComponent(SettingSelect)
+    const label = settingSelect.get('label.setting-label').element as HTMLLabelElement
+    const select = settingSelect.get('select.setting-select').element as HTMLSelectElement
+    const originalId = select.id
+
+    expect(select.value).toBe('theme')
+    select.focus()
+    select.value = 'user'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+
+    await Promise.resolve()
+    await nextTick()
+
+    expect(settingSelect.props('modelValue')).toBe('theme')
+    expect(select.value).toBe('theme')
+    expect(settingSelect.get('select.setting-select').element).toBe(select)
+    expect(settingSelect.get('label.setting-label').element).toBe(label)
+    expect(label.control).toBe(select)
+    expect(select.id).toBe(originalId)
+    expect(label.htmlFor).toBe(originalId)
+    expect(document.activeElement).toBe(select)
+    expect(settingSelect.emitted('update:modelValue')).toEqual([['user']])
   })
 })

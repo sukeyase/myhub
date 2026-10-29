@@ -807,7 +807,7 @@ describe('Round 23D step 4 — real GenericResourceView current-payload gates', 
     workspaceTabId?: string,
     workspaceTabState?: WorkspaceTabStateSnapshot | null,
     folderWindowScope?: { folderId: string; pageId: string } | null,
-    options: { realTree?: boolean } = {},
+    options: { realTree?: boolean; workspaceMainOverflowY?: 'hidden' | 'auto' } = {},
   ) {
     try {
       assertFixtureLifecycleActive(owner)
@@ -871,6 +871,20 @@ describe('Round 23D step 4 — real GenericResourceView current-payload gates', 
       await awaitFixtureBoundary(owner, router.isReady())
       const i18nTest = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
       assertFixtureLifecycleActive(owner)
+      const workspaceMainOverflowY = options.workspaceMainOverflowY
+      const adaptiveWorkspaceShellStub = workspaceMainOverflowY
+        ? {
+            template: '<div><slot name="header" /><slot name="left" /><main class="adaptive-workspace-shell__main" :style="{ overflowY: mainOverflowY }"><slot name="main" /></main><slot name="right" /></div>',
+            data: () => ({ mainOverflowY: workspaceMainOverflowY }),
+          }
+        : grvStubs.AdaptiveWorkspaceShell
+      const stubs = options.realTree || workspaceMainOverflowY
+        ? {
+            ...grvStubs,
+            AdaptiveWorkspaceShell: adaptiveWorkspaceShellStub,
+            ...(options.realTree ? { ResourceLibraryFolderTree: false } : {}),
+          }
+        : grvStubs
       const wrapper = mount(GenericResourceView, {
         props: {
           resourceType: 'Game',
@@ -878,7 +892,7 @@ describe('Round 23D step 4 — real GenericResourceView current-payload gates', 
         },
         global: {
           plugins: [router, i18nTest],
-          stubs: options.realTree ? { ...grvStubs, ResourceLibraryFolderTree: false } : grvStubs,
+          stubs,
         },
         attachTo: document.body,
       })
@@ -1302,6 +1316,105 @@ describe('Round 23D step 4 — real GenericResourceView current-payload gates', 
     expect(scrollElement.scrollTop).toBe(37)
     expect(vm.captureWorkspaceTabState()).toMatchObject(workspaceState)
     expect(mounted.wrapper.emitted('workspace-ready')).toEqual([[{ ok: true, folderId: 'folder-a', pageId: 'games' }]])
+  })
+
+  const makeWorkspaceScrollState = (scrollTop: number): WorkspaceTabStateSnapshot => ({
+    selectionId: 'selected-resource',
+    selectedIds: ['selected-resource'],
+    searchQuery: 'workspace-search',
+    sortBy: 'name-desc',
+    pageIndex: 0,
+    expandedFolderIds: ['expanded-folder'],
+    scrollTop,
+    detail: { open: false, resourceId: null, pageIndex: 0 },
+  })
+
+  it('keeps resource-content as the tab scroll owner when the scoped main is hidden', async () => {
+    const mounted = await mountRealGrv(
+      requireActiveFixtureLifecycle(),
+      undefined,
+      'folder-tab-scroll-hidden',
+      makeWorkspaceScrollState(37),
+      { folderId: 'folder-a', pageId: 'games' },
+      { workspaceMainOverflowY: 'hidden' },
+    )
+    const main = mounted.wrapper.element.querySelector('.adaptive-workspace-shell__main') as HTMLElement | null
+    const resource = mounted.wrapper.element.querySelector('.resource-content') as HTMLElement | null
+    if (!main || !resource) throw new Error('scoped GRV scroll-owner fixture is incomplete')
+    const vm = mounted.wrapper.vm as unknown as {
+      captureWorkspaceTabState: () => WorkspaceTabStateSnapshot
+      restoreWorkspaceTabState: (state: WorkspaceTabStateSnapshot) => Promise<void>
+    }
+
+    expect(main.ownerDocument.defaultView?.getComputedStyle(main).overflowY).toBe('hidden')
+    resource.scrollTop = 19
+    main.scrollTop = 83
+    expect(vm.captureWorkspaceTabState().scrollTop).toBe(19)
+
+    await vm.restoreWorkspaceTabState(makeWorkspaceScrollState(44))
+    expect(resource.scrollTop).toBe(44)
+    expect(main.scrollTop).toBe(83)
+  })
+
+  it('uses the scoped main tab scroll owner when its computed overflow is auto', async () => {
+    const mounted = await mountRealGrv(
+      requireActiveFixtureLifecycle(),
+      undefined,
+      'folder-tab-scroll-auto',
+      makeWorkspaceScrollState(37),
+      { folderId: 'folder-a', pageId: 'games' },
+      { workspaceMainOverflowY: 'auto' },
+    )
+    const main = mounted.wrapper.element.querySelector('.adaptive-workspace-shell__main') as HTMLElement | null
+    const resource = mounted.wrapper.element.querySelector('.resource-content') as HTMLElement | null
+    if (!main || !resource) throw new Error('scoped GRV scroll-owner fixture is incomplete')
+    const vm = mounted.wrapper.vm as unknown as {
+      captureWorkspaceTabState: () => WorkspaceTabStateSnapshot
+      restoreWorkspaceTabState: (state: WorkspaceTabStateSnapshot) => Promise<void>
+    }
+
+    expect(main.ownerDocument.defaultView?.getComputedStyle(main).overflowY).toBe('auto')
+    resource.scrollTop = 19
+    main.scrollTop = 83
+    expect(vm.captureWorkspaceTabState().scrollTop).toBe(83)
+
+    await vm.restoreWorkspaceTabState(makeWorkspaceScrollState(44))
+    expect(main.scrollTop).toBe(44)
+    expect(resource.scrollTop).toBe(19)
+  })
+
+  it('resolves the current tab scroll owner after a mounted workspace changes overflow mode', async () => {
+    const mounted = await mountRealGrv(
+      requireActiveFixtureLifecycle(),
+      undefined,
+      'folder-tab-scroll-mode-change',
+      makeWorkspaceScrollState(37),
+      { folderId: 'folder-a', pageId: 'games' },
+      { workspaceMainOverflowY: 'hidden' },
+    )
+    const main = mounted.wrapper.element.querySelector('.adaptive-workspace-shell__main') as HTMLElement | null
+    const resource = mounted.wrapper.element.querySelector('.resource-content') as HTMLElement | null
+    if (!main || !resource) throw new Error('scoped GRV scroll-owner fixture is incomplete')
+    const vm = mounted.wrapper.vm as unknown as {
+      captureWorkspaceTabState: () => WorkspaceTabStateSnapshot
+      restoreWorkspaceTabState: (state: WorkspaceTabStateSnapshot) => Promise<void>
+    }
+
+    main.style.overflowY = 'hidden'
+    resource.scrollTop = 12
+    main.scrollTop = 81
+    expect(vm.captureWorkspaceTabState().scrollTop).toBe(12)
+
+    main.style.overflowY = 'auto'
+    main.scrollTop = 34
+    expect(vm.captureWorkspaceTabState().scrollTop).toBe(34)
+
+    const pendingRestore = vm.restoreWorkspaceTabState(makeWorkspaceScrollState(46))
+    main.style.overflowY = 'hidden'
+    await pendingRestore
+    expect(resource.scrollTop).toBe(46)
+    expect(main.scrollTop).toBe(34)
+    expect(vm.captureWorkspaceTabState().scrollTop).toBe(46)
   })
 
   it('real GRV uses canonical resource identity for the duplicate fence', async () => {

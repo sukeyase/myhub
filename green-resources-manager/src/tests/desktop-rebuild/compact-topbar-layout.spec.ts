@@ -260,7 +260,7 @@ async function drainOwnedNavigationMicrotasks(): Promise<void> {
 }
 
 async function mountOwnedApp(options: {
-  startRoute?: 'home' | 'messages' | 'folder'
+  startRoute?: 'home' | 'help' | 'folder'
   holdSettings?: boolean
 } = {}): Promise<OwnedAppFixture> {
   const previousElectronApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
@@ -515,9 +515,9 @@ async function mountOwnedApp(options: {
         { path: '/search', name: 'search', component: HeaderRoute },
         { path: '/games', name: 'games', meta: { pageConfig: HOME_PAGE }, component: HeaderRoute },
         {
-          path: '/messages',
-          name: 'messages',
-          meta: { title: '信息中心', description: '尚未迁移页面保留的说明文字' },
+          path: '/help',
+          name: 'help',
+          meta: { title: '帮助', description: '仍由外层标题承载的帮助说明' },
           component: { template: '<div class="owned-legacy-route">信息内容</div>' },
         },
         {
@@ -530,8 +530,8 @@ async function mountOwnedApp(options: {
     })
     const initialRoute = options.startRoute === 'folder'
       ? { name: 'folder-route', params: { folderId: 'owned-fixture' } }
-      : options.startRoute === 'messages'
-        ? { name: 'messages' }
+      : options.startRoute === 'help'
+        ? { name: 'help' }
         : { name: 'home' }
     await router.push(initialRoute)
     await router.isReady()
@@ -721,11 +721,11 @@ describe('App compact topbar and navigation width projection', () => {
       expect(toggle.attributes('aria-expanded')).toBe('true')
       expect(fixture.wrapper.find('#app-primary-navigation').exists()).toBe(true)
 
-      await fixture.router.push({ name: 'messages' })
+      await fixture.router.push({ name: 'help' })
       await flushPromises()
       expect(fixture.wrapper.find('.grm-desktop-frame__header').exists()).toBe(true)
-      expect(fixture.wrapper.get('.grm-desktop-frame__page-header').text()).toContain('信息中心')
-      expect(fixture.wrapper.get('.grm-desktop-frame__page-header').text()).toContain('尚未迁移页面保留的说明文字')
+      expect(fixture.wrapper.get('.grm-desktop-frame__page-header').text()).toContain('帮助')
+      expect(fixture.wrapper.get('.grm-desktop-frame__page-header').text()).toContain('仍由外层标题承载的帮助说明')
 
       const mountedRoot = fixture.wrapper.element
       await fixture.dispose()
@@ -823,7 +823,7 @@ describe('App compact topbar and navigation width projection', () => {
   })
 
   it('keeps loading and standalone folder windows out of the topbar navigation controls', async () => {
-    const loading = await mountOwnedApp({ startRoute: 'messages', holdSettings: true })
+    const loading = await mountOwnedApp({ startRoute: 'help', holdSettings: true })
     try {
       expect(requireHTMLElement(loading.wrapper.get('.grm-desktop-tabs').element).style.display).toBe('none')
       expect(loading.wrapper.find('.grm-desktop-frame__navigation').exists()).toBe(false)

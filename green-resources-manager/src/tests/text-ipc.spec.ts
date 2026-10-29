@@ -43,6 +43,61 @@ import { makeTrustedSender } from './helpers/trusted-sender'
 
 const testSender = makeTrustedSender({ id: 1 })
 
+const textReaderDiagnosticEnabled = process.env.GRM_TEXT_READER_DIAGNOSTIC === '1'
+let textReaderDiagnosticCaseSequence = 0
+const textReaderDiagnosticApiOwners = new WeakMap<object, string>()
+
+type TextReaderDiagnosticContext = { owner: string; startedAt: number }
+
+function textReaderDiagnosticOwner(value: unknown): string {
+  if ((typeof value === 'object' && value !== null) || typeof value === 'function') {
+    return textReaderDiagnosticApiOwners.get(value as object) ?? 'untracked'
+  }
+  return 'absent'
+}
+
+function textReaderDiagnosticDescriptorOwner(descriptor?: PropertyDescriptor): string {
+  if (!descriptor) return 'absent'
+  if (!Object.prototype.hasOwnProperty.call(descriptor, 'value')) return 'accessor'
+  return textReaderDiagnosticOwner(descriptor.value)
+}
+
+function textReaderDiagnosticCurrentOwner(): string {
+  return textReaderDiagnosticDescriptorOwner(Object.getOwnPropertyDescriptor(window, 'electronAPI'))
+}
+
+function recordTextReaderDiagnostic(context: TextReaderDiagnosticContext, event: string, details: Record<string, unknown> = {}) {
+  if (!textReaderDiagnosticEnabled) return
+  console.info(`[text-reader-diagnostic] ${JSON.stringify({
+    event,
+    caseOwner: context.owner,
+    elapsedMs: Date.now() - context.startedAt,
+    ...details,
+  })}`)
+}
+
+async function measureTextReaderLifecycle<T>(context: TextReaderDiagnosticContext, operation: 'open' | 'close', run: () => Promise<T>): Promise<T> {
+  if (!textReaderDiagnosticEnabled) return run()
+  const startedAt = Date.now()
+  recordTextReaderDiagnostic(context, `reader-${operation}-start`, { currentApiOwner: textReaderDiagnosticCurrentOwner() })
+  try {
+    const result = await run()
+    recordTextReaderDiagnostic(context, `reader-${operation}-end`, {
+      durationMs: Date.now() - startedAt,
+      outcome: 'fulfilled',
+      currentApiOwner: textReaderDiagnosticCurrentOwner(),
+    })
+    return result
+  } catch (error) {
+    recordTextReaderDiagnostic(context, `reader-${operation}-end`, {
+      durationMs: Date.now() - startedAt,
+      outcome: 'rejected',
+      currentApiOwner: textReaderDiagnosticCurrentOwner(),
+    })
+    throw error
+  }
+}
+
 function makeIpc() {
   const handlers = new Map<string, (event: unknown, input: unknown) => Promise<unknown>>()
   return {
@@ -147,7 +202,14 @@ describe('createTextSession', () => {
   })
 
   it.each(['utf-8', 'gb18030'])('real renderer bootstraps imported %s and persists pages across reader instances', async (encoding) => {
+    const diagnosticCaseOwner = textReaderDiagnosticEnabled
+      ? `text-reader-${encoding}-${++textReaderDiagnosticCaseSequence}`
+      : 'diagnostic-disabled'
+    const diagnosticContext = { owner: diagnosticCaseOwner, startedAt: Date.now() }
+    if (textReaderDiagnosticEnabled) recordTextReaderDiagnostic(diagnosticContext, 'case-start', { encoding })
     const sqlite = require('../../electron/database/sqlite')
+    const { createStorageBindingService } = require('../../electron/services/storage-binding-service')
+    const { normalizeDriveLetter } = require('../../electron/services/storage-resolver')
     fs.writeFileSync(bookPath, encoding === 'utf-8'
       ? Buffer.from(Array.from({ length: 200 }, (_, i) => `First chapter. LINE${String(i).padStart(4, '0')} Reading content.\n`).join(''))
       : Buffer.concat(Array.from({ length: 1000 }, (_, i) => Buffer.concat([Buffer.from([0xd6, 0xd0, 0xb9, 0xfa]), Buffer.from(`-LINE${String(i).padStart(4, '0')}\n`)]))))
@@ -159,15 +221,65 @@ describe('createTextSession', () => {
     sqlite.__setTestDbPath(dbPath)
     const previousApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
     const updates: Array<{ input: any; result: any }> = []
-    textHandlers.registerTextIpcHandlers(ipc)
-    Object.defineProperty(window, 'electronAPI', { configurable: true, value: Object.fromEntries(CHANNELS.map(channel => [channel, async (input: unknown) => {
-      const result = await invoke(channel, input)
-      if (channel === 'updateNovelReadingState') updates.push({ input, result })
-      return result
-    }])) })
+    const readerFixtureBindingService = createStorageBindingService({
+      listVolumes: async () => ({ success: false, error: { code: 'FIXTURE_VOLUME_ENUMERATION_DISABLED' } }),
+      getPathInfo: async () => ({ success: false, error: { code: 'FIXTURE_PATHINFO_UNAVAILABLE' } }),
+      normalizeDriveLetter,
+    })
+    textHandlers.registerTextIpcHandlers(ipc, { bindingService: readerFixtureBindingService })
+    const diagnosticChannelSequence = { value: 0 }
+    const injectedApi = Object.fromEntries(CHANNELS.map(channel => [channel, async (input: unknown) => {
+      if (!textReaderDiagnosticEnabled) {
+        const result = await invoke(channel, input)
+        if (channel === 'updateNovelReadingState') updates.push({ input, result })
+        return result
+      }
+      const callId = ++diagnosticChannelSequence.value
+      const startedAt = Date.now()
+      recordTextReaderDiagnostic(diagnosticContext, 'channel-start', {
+        channel,
+        callId,
+        wrapperOwner: diagnosticCaseOwner,
+        currentApiOwner: textReaderDiagnosticCurrentOwner(),
+      })
+      try {
+        const result = await invoke(channel, input)
+        if (channel === 'updateNovelReadingState') updates.push({ input, result })
+        recordTextReaderDiagnostic(diagnosticContext, 'channel-end', {
+          channel,
+          callId,
+          durationMs: Date.now() - startedAt,
+          outcome: 'fulfilled',
+          wrapperOwner: diagnosticCaseOwner,
+          currentApiOwner: textReaderDiagnosticCurrentOwner(),
+        })
+        return result
+      } catch (error) {
+        recordTextReaderDiagnostic(diagnosticContext, 'channel-end', {
+          channel,
+          callId,
+          durationMs: Date.now() - startedAt,
+          outcome: 'rejected',
+          wrapperOwner: diagnosticCaseOwner,
+          currentApiOwner: textReaderDiagnosticCurrentOwner(),
+        })
+        throw error
+      }
+    }]))
+    if (textReaderDiagnosticEnabled) {
+      textReaderDiagnosticApiOwners.set(injectedApi, diagnosticCaseOwner)
+      recordTextReaderDiagnostic(diagnosticContext, 'api-inject-before', {
+        ownerBefore: textReaderDiagnosticCurrentOwner(),
+        installingOwner: diagnosticCaseOwner,
+      })
+    }
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value: injectedApi })
+    if (textReaderDiagnosticEnabled) {
+      recordTextReaderDiagnostic(diagnosticContext, 'api-inject-after', { currentApiOwner: textReaderDiagnosticCurrentOwner() })
+    }
     let reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
     try {
-      expect((await reading.open()).ok).toBe(true)
+      expect((await measureTextReaderLifecycle(diagnosticContext, 'open', () => reading.open())).ok).toBe(true)
       expect(reading.error.value, JSON.stringify(updates)).toBeNull()
       expect(reading.pageText.value).toContain(encoding === 'utf-8' ? 'First chapter' : '中国')
       expect((await reading.flushProgress()).ok).toBe(true)
@@ -210,7 +322,7 @@ describe('createTextSession', () => {
       expect(second.state.readProgress).toBeGreaterThan(first.state.readProgress)
       const savedPageText = reading.pageText.value
       expect(second.resumeCharOffset).toBe(100)
-      await reading.close()
+      await measureTextReaderLifecycle(diagnosticContext, 'close', () => reading.close())
       // Actual card-open behavior saves visitedSessions from a stale Novel,
       // first individually and then as a whole page. Neither owns TXT state.
       const staleNovel = {
@@ -225,14 +337,14 @@ describe('createTextSession', () => {
       expect(afterMetadata.state).toEqual(second.state)
       expect((await sqlite.getResourceById('novel', 'renderer-default')).visitedSessions).toEqual(['synthetic-reopen'])
       reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
-      expect((await reading.open()).ok).toBe(true)
+      expect((await measureTextReaderLifecycle(diagnosticContext, 'open', () => reading.open())).ok).toBe(true)
       expect(reading.error.value).toBeNull()
       expect(reading.pageText.value).toBe(savedPageText)
       // Reopening repeatedly must not advance the current page.
       for (let attempt = 0; attempt < 2; attempt++) {
-        await reading.close()
+        await measureTextReaderLifecycle(diagnosticContext, 'close', () => reading.close())
         reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
-        expect((await reading.open()).ok).toBe(true)
+        expect((await measureTextReaderLifecycle(diagnosticContext, 'open', () => reading.open())).ok).toBe(true)
         expect(reading.pageText.value).toBe(savedPageText)
       }
       await reading.nextPage()
@@ -242,15 +354,15 @@ describe('createTextSession', () => {
       // Backward navigation updates the bookmark without lowering high-water progress.
       await reading.previousPage()
       expect(reading.pageText.value).toBe(savedPageText)
-      await reading.close()
+      await measureTextReaderLifecycle(diagnosticContext, 'close', () => reading.close())
       reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
-      expect((await reading.open()).ok).toBe(true)
+      expect((await measureTextReaderLifecycle(diagnosticContext, 'open', () => reading.open())).ok).toBe(true)
       expect(reading.pageText.value).toBe(savedPageText)
       await reading.jumpToPercent(50)
       const middlePageText = reading.pageText.value
-      await reading.close()
+      await measureTextReaderLifecycle(diagnosticContext, 'close', () => reading.close())
       reading = useTextReading({ resourceRef: { resourceType: 'novel', resourceId: 'renderer-default' }, maxChars: 100 })
-      expect((await reading.open()).ok).toBe(true)
+      expect((await measureTextReaderLifecycle(diagnosticContext, 'open', () => reading.open())).ok).toBe(true)
       expect(reading.pageText.value).toBe(middlePageText)
       // The authoritative explicit-reset path must still lower progress.
       await reading.restartFromBeginning()
@@ -258,7 +370,13 @@ describe('createTextSession', () => {
       const reset = await invoke('getNovelReadingState', { resourceId: 'renderer-default' })
       expect(reset.state.readProgress).toBeLessThan(reopened.state.readProgress)
     } finally {
-      await reading.close()
+      await measureTextReaderLifecycle(diagnosticContext, 'close', () => reading.close())
+      if (textReaderDiagnosticEnabled) {
+        recordTextReaderDiagnostic(diagnosticContext, 'api-restore-before', {
+          ownerBefore: textReaderDiagnosticCurrentOwner(),
+          restoreTarget: textReaderDiagnosticDescriptorOwner(previousApi),
+        })
+      }
       if (previousApi) Object.defineProperty(window, 'electronAPI', previousApi)
       else delete window.electronAPI
       sqlite.__resetTestDbPath()

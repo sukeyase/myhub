@@ -2,7 +2,7 @@
  * 通用资源CRUD操作 Composable
  * 抽象所有资源页面的CRUD操作模式
  */
-import { getCurrentInstance, onBeforeUnmount, ref, type Ref } from 'vue'
+import { getCurrentInstance, onBeforeUnmount, ref, toRaw, type Ref } from 'vue'
 import notify from '../utils/NotificationService'
 import confirmService from '../utils/ConfirmService'
 import type { DetailPanelStateController } from './useDetailPanelState'
@@ -10,8 +10,8 @@ import type { DetailPanelStateController } from './useDetailPanelState'
 export interface ResourceCRUDConfig<T> {
   items: Ref<T[]>
   onAdd: (itemData: Partial<T>) => Promise<T | null>
-  onUpdate: (id: string, updates: Partial<T>) => Promise<void>
-  onDelete: (id: string) => Promise<void>
+  onUpdate: (id: string, updates: Partial<T>) => Promise<void | false>
+  onDelete: (id: string) => Promise<void | false>
   onLoad: () => Promise<void>
   onSave?: () => Promise<void>
   getItemName: (item: T) => string
@@ -129,8 +129,8 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
         idType: typeof updatedData.id,
         idString: String(updatedData.id)
       })
-      await onUpdate(updatedData.id, updatedData)
-      if (!alive || !isPresentationCurrent()) return
+      const updateResult = await onUpdate(updatedData.id, updatedData)
+      if (!alive || !isPresentationCurrent() || updateResult === false) return
       if (onLoad) {
         await onLoad()
         if (!alive || !isPresentationCurrent()) return
@@ -149,9 +149,10 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
    */
   const deleteItem = async (item: T) => {
     if (!alive) return
+    const isPresentationCurrent = capturePresentationGuard?.() ?? (() => true)
     const itemName = getItemName(item)
     const confirmed = await confirmService.confirm(`确定要删除${itemType} "${itemName}" 吗？`, '确认删除')
-    if (!alive || !confirmed) return
+    if (!alive || !confirmed || !isPresentationCurrent()) return
 
     try {
       // 支持 ResourceField（id 为 { value }）或普通 id
@@ -161,15 +162,21 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
         throw new Error('资源ID不存在')
       }
 
-      await onDelete(String(itemId))
-      if (!alive) return
+      const deleteResult = await onDelete(String(itemId))
+      if (!alive || deleteResult === false || !isPresentationCurrent()) return
       if (onLoad) {
         await onLoad()
-        if (!alive) return
+        if (!alive || !isPresentationCurrent()) return
       }
 
       notify.toast('success', '删除成功', `已成功删除${itemType} "${itemName}"`)
-      detailPanel?.closeDetail()
+      const selected = detailPanel?.selectedItem?.value
+      const sameSelectedResource = selected === item || (
+        selected !== null && selected !== undefined &&
+        typeof selected === 'object' && typeof item === 'object' && item !== null &&
+        toRaw(selected) === toRaw(item)
+      )
+      if (sameSelectedResource) detailPanel?.closeDetail()
     } catch (error: any) {
       console.error(`删除${itemType}失败:`, error)
       if (!alive) return
@@ -180,9 +187,9 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
   /**
    * 统一的资源更新函数（用于DetailPanel）
    */
-  const updateResource = async (id: string, updates: { rating?: number; comment?: string; isFavorite?: boolean }) => {
-    if (!alive) return
-    await onUpdate(id, updates as Partial<T>)
+  const updateResource = async (id: string, updates: { rating?: number; comment?: string; isFavorite?: boolean }): Promise<void | false> => {
+    if (!alive) return false
+    return onUpdate(id, updates as Partial<T>)
   }
 
   return {

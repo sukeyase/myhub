@@ -77,6 +77,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   themePackagesList: () => ipcRenderer.invoke('themePackages:list'),
   themePackagesGet: (themeId) => ipcRenderer.invoke('themePackages:get', themeId),
 
+  // Wallpaper Engine 只读预留状态；此 API 不探测、不启动外部引擎
+  getBackgroundProviderStatus: () => ipcRenderer.invoke('backgroundProvider:getStatus'),
+
   // Select file with extension filters (unified entry)
   getFileUrl: (filePath) => ipcRenderer.invoke('get-file-url', filePath),
   // ...

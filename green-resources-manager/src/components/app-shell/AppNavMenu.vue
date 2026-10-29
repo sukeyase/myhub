@@ -456,6 +456,8 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
   height: 100%;
   min-width: 0;
   min-height: 0;
+  container-name: grm-navigation-menu;
+  container-type: size;
   color: var(--text-primary, #1f2937);
 }
 
@@ -772,6 +774,26 @@ function uniqueResourceLibraryItems(items: readonly SidebarNavItem[]): SidebarNa
   min-height: 36px;
 }
 
+@container grm-navigation-menu (max-height: 320px) {
+  .grm-desktop-navigation__category-column {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scroll-padding-block: 4px;
+  }
+
+  .grm-desktop-navigation__category-items {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .grm-desktop-navigation__category-item,
+  .grm-desktop-navigation__collapse-button,
+  .grm-desktop-navigation__import-action {
+    scroll-margin-block: 4px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .grm-desktop-navigation__rail-item,
   .grm-desktop-navigation__category-item,

@@ -197,8 +197,9 @@ describe('database snapshot GeneralSettings entry', () => {
     const autoBackupRow = wrapper.findAll('.setting-item')
       .find((row) => row.find('.setting-title').text() === autoBackupTitle)
     const rows = wrapper.findAll('.grm-desktop-general-settings__row')
-    const openFolderRow = rows.find((row) => row.find('button').text().trim() === localized('settings.saveData.openFolderButton'))
-    const resetRow = rows.find((row) => row.find('button').text().trim() === localized('settings.general.resetButton'))
+    const buttonRows = rows.filter((row) => row.findAll('button').length > 0)
+    const openFolderRow = buttonRows.find((row) => row.find('button').text().trim() === localized('settings.saveData.openFolderButton'))
+    const resetRow = buttonRows.find((row) => row.find('button').text().trim() === localized('settings.general.resetButton'))
     const snapshot = wrapper.findComponent(DatabaseSnapshotSettings)
 
     expect(autoBackupRow, 'the original automatic-backup setting remains present').toBeDefined()
@@ -218,6 +219,14 @@ describe('database snapshot GeneralSettings entry', () => {
 
   it('consumes all three no-argument APIs from both actual preload variants through real GeneralSettings clicks', async () => {
     const responses = {
+      'backgroundProvider:getStatus': {
+        ok: true,
+        provider: 'wallpaper-engine',
+        phase: 'reserved',
+        enabled: false,
+        fallback: 'static',
+        capabilities: { launch: false, embed: false },
+      },
       'database-snapshot-create': createSuccess,
       'database-snapshot-inspect': inspectSuccess,
       'database-snapshot-open-last': openLastSuccess,
@@ -238,7 +247,9 @@ describe('database snapshot GeneralSettings entry', () => {
       installElectronApi(runtime.api)
       const { wrapper, cleanup } = mountGeneralSettings()
       await nextTick()
-      expect(runtime.invoke).not.toHaveBeenCalled()
+      expect(runtime.invoke).toHaveBeenCalledTimes(1)
+      expect(runtime.invoke).toHaveBeenNthCalledWith(1, 'backgroundProvider:getStatus')
+      expect(runtime.invoke.mock.calls.some(([channel]) => channel.startsWith('database-snapshot-'))).toBe(false)
 
       await wrapper.get('[data-testid="database-snapshot-create"]').trigger('click')
       await flushPromises()
@@ -259,6 +270,7 @@ describe('database snapshot GeneralSettings entry', () => {
       cleanup()
 
       expect(runtime.invoke.mock.calls.map((call) => Array.from(call))).toEqual([
+        ['backgroundProvider:getStatus'],
         ['database-snapshot-create'],
         ['database-snapshot-open-last'],
         ['database-snapshot-inspect'],
@@ -328,6 +340,7 @@ describe('database snapshot GeneralSettings entry', () => {
       .mockResolvedValueOnce({ ok: false, code: 'CANCELED' })
     installElectronApi({ databaseSnapshotInspect: inspect })
     const { wrapper, host } = mountGeneralSettings()
+    const snapshotPanel = wrapper.findComponent(DatabaseSnapshotSettings)
     const inspectButton = wrapper.get('[data-testid="database-snapshot-inspect"]')
     ;(inspectButton.element as HTMLButtonElement).focus()
 
@@ -357,7 +370,7 @@ describe('database snapshot GeneralSettings entry', () => {
     expect(inspect).toHaveBeenCalledTimes(2)
     expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
     expect(wrapper.get('[data-testid="database-snapshot-summary"]').attributes('data-created-at')).toBe(manifest.createdAt)
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(snapshotPanel.find('[role="status"]').exists()).toBe(false)
   })
 
   it('maps unavailable and failed commands to fixed messages without legacy folder or settings-write fallbacks', async () => {
@@ -369,25 +382,26 @@ describe('database snapshot GeneralSettings entry', () => {
     installElectronApi(api)
     const dispatchEvent = vi.spyOn(window, 'dispatchEvent')
     const { wrapper } = mountGeneralSettings()
+    const snapshotPanel = wrapper.findComponent(DatabaseSnapshotSettings)
     const createButton = wrapper.get('[data-testid="database-snapshot-create"]')
     const inspectButton = wrapper.get('[data-testid="database-snapshot-inspect"]')
     const openLastButton = wrapper.get('[data-testid="database-snapshot-open-last"]')
 
     await createButton.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.apiUnavailable'))
+    expect(snapshotPanel.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.apiUnavailable'))
     expect((openLastButton.element as HTMLButtonElement).disabled).toBe(true)
 
     await inspectButton.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.apiUnavailable'))
+    expect(snapshotPanel.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.apiUnavailable'))
 
     api.databaseSnapshotInspect = vi.fn(async () => {
       throw Object.assign(new Error(privateFixturePath), { code: 'INSPECTION_FAILED', path: privateFixturePath })
     })
     await inspectButton.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.inspectFailed'))
+    expect(snapshotPanel.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.inspectFailed'))
     expect(wrapper.text()).not.toContain(privateFixturePath)
     expect(wrapper.text()).not.toContain('INSPECTION_FAILED')
 
@@ -406,7 +420,7 @@ describe('database snapshot GeneralSettings entry', () => {
 
     await openLastButton.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.apiUnavailable'))
+    expect(snapshotPanel.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.apiUnavailable'))
 
     const openLast = vi.fn(async () => ({
       ok: false as const,
@@ -416,7 +430,7 @@ describe('database snapshot GeneralSettings entry', () => {
     api.databaseSnapshotOpenLast = openLast
     await openLastButton.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.openFailed'))
+    expect(snapshotPanel.get('[role="status"]').text()).toBe(localized('settings.databaseSnapshot.openFailed'))
     expect(wrapper.text()).not.toContain(privateFixturePath)
     expect(openFolder).not.toHaveBeenCalled()
     expect(ensureDirectory).not.toHaveBeenCalled()

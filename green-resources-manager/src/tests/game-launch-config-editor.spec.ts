@@ -23,6 +23,7 @@ const RESOURCE_PATH = 'C:\\grm-owned-fixtures\\games\\entry.exe'
 const PRIVATE_TOOL_PATH = 'C:\\grm-owned-fixtures\\tools\\launcher.exe'
 const wrappers: EditorWrapper[] = []
 const deferredSettlers: Array<() => void> = []
+const globalRestorers: Array<() => void> = []
 let previousLocale: typeof i18n.global.locale.value = i18n.global.locale.value
 
 function createGame(overrides: Record<string, unknown> = {}): Game {
@@ -58,6 +59,31 @@ function toolConfig(toolId: string): GameLaunchConfig {
 		extraArgs: [],
 		workingDirectory: { mode: 'resource' },
 	}
+}
+
+function toolConfigV2(toolId: string, entry: { kind: 'directory' | 'xp3'; relativePath: string }): GameLaunchConfig {
+	return {
+		version: 2,
+		mode: 'tool',
+		toolId,
+		entry,
+		extraArgs: [],
+		workingDirectory: { mode: 'resource' },
+	}
+}
+
+function installElectronApi(api: Partial<NonNullable<Window['electronAPI']>>): void {
+	const previous = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+	Object.defineProperty(window, 'electronAPI', {
+		configurable: true,
+		enumerable: previous?.enumerable ?? true,
+		writable: true,
+		value: api,
+	})
+	globalRestorers.push(() => {
+		if (previous) Object.defineProperty(window, 'electronAPI', previous)
+		else Reflect.deleteProperty(window, 'electronAPI')
+	})
 }
 
 function cloneConfig(config: GameLaunchConfig): GameLaunchConfig {
@@ -148,6 +174,7 @@ afterEach(async () => {
 		if (wrapper.exists()) wrapper.unmount()
 	}
 	for (const settle of deferredSettlers.splice(0)) settle()
+	for (const restore of globalRestorers.splice(0).reverse()) restore()
 	await drainPromises()
 	i18n.global.locale.value = previousLocale
 	vi.restoreAllMocks()
@@ -243,12 +270,17 @@ describe('GameLaunchConfigEditor', () => {
 
 	it('requires an explicit launcher choice when the user selects tool mode', async () => {
 		const game = createGame()
+		const selectFolder = vi.fn(async () => ({
+			success: true,
+			path: 'C:\\grm-owned-fixtures\\games\\project',
+		}))
+		installElectronApi({ selectFolder })
 		const launchTools = {
 			version: 1,
 			profiles: [{
 				id: 'owned-launcher',
 				label: 'Owned launcher',
-				kind: 'custom',
+				kind: 'krkr',
 				executablePath: PRIVATE_TOOL_PATH,
 			}],
 		}
@@ -260,20 +292,177 @@ describe('GameLaunchConfigEditor', () => {
 		expect(inputValue(action(wrapper, 'tool-id').element)).toBe('')
 		expect((action(wrapper, 'save').element as HTMLButtonElement).disabled).toBe(true)
 		await action(wrapper, 'tool-id').setValue('owned-launcher')
+		await action(wrapper, 'entry-directory').trigger('click')
+		await drainPromises()
 		await submitForm(wrapper)
 		await drainPromises()
 
 		expect(saveConfig).toHaveBeenCalledWith(game, {
-			version: 1,
+			version: 2,
 			mode: 'tool',
 			toolId: 'owned-launcher',
+			entry: { kind: 'directory', relativePath: 'project' },
 			extraArgs: [],
 			workingDirectory: { mode: 'resource' },
 		})
+		expect(selectFolder).toHaveBeenCalledTimes(1)
 		expect(wrapper.text()).not.toContain(PRIVATE_TOOL_PATH)
 	})
 
-	it('preserves a missing launcher selection instead of falling back to direct mode', async () => {
+	it('stores a selected KRKR XP3 entry as a relative path', async () => {
+		const game = createGame()
+		const selectFileWithExtensions = vi.fn(async () => 'C:\\grm-owned-fixtures\\games\\data.xp3')
+		installElectronApi({ selectFileWithExtensions })
+		const saveConfig = vi.fn(async () => ({ ok: true }))
+		const wrapper = mountEditor({
+			game,
+			launchTools: {
+				version: 1,
+				profiles: [{ id: 'krkr', label: 'KRKR', kind: 'krkr', executablePath: PRIVATE_TOOL_PATH }],
+			},
+			saveConfig,
+		})
+
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'launch-mode').setValue('tool')
+		await action(wrapper, 'tool-id').setValue('krkr')
+		await action(wrapper, 'entry-xp3').trigger('click')
+		await drainPromises()
+		await submitForm(wrapper)
+		await drainPromises()
+
+		expect(selectFileWithExtensions).toHaveBeenCalledWith([
+			{ name: 'KRKR XP3', extensions: ['xp3'] },
+		])
+		expect(saveConfig).toHaveBeenCalledWith(game, toolConfigV2('krkr', {
+			kind: 'xp3',
+			relativePath: 'data.xp3',
+		}))
+	})
+
+	it('keeps a saved XP3 entry when the user selects an incompatible ONS tool and cancels', async () => {
+		const savedConfig = toolConfigV2('krkr', { kind: 'xp3', relativePath: 'data.xp3' })
+		const game = createGame({ launchConfig: savedConfig })
+		const saveConfig = vi.fn(async () => ({ ok: true }))
+		const wrapper = mountEditor({
+			game,
+			launchTools: {
+				version: 2,
+				profiles: [
+					{ id: 'krkr', label: 'KRKR', kind: 'krkr', executablePath: PRIVATE_TOOL_PATH, adapterId: 'krkrz-1.4.0r2' },
+					{ id: 'ons', label: 'ONS', kind: 'ons', executablePath: PRIVATE_TOOL_PATH, adapterId: 'onsyuri-0.7.6' },
+				],
+			},
+			saveConfig,
+		})
+
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'tool-id').setValue('ons')
+		expect(wrapper.get('[data-state="draft-error"]').text()).toContain('does not match')
+		expect((action(wrapper, 'save').element as HTMLButtonElement).disabled).toBe(true)
+		await action(wrapper, 'cancel').trigger('click')
+
+		expect(saveConfig).not.toHaveBeenCalled()
+		expect(game.getLaunchConfigResult()).toEqual({ ok: true, value: savedConfig })
+	})
+
+	it('rejects an entry on another volume without overwriting a prior draft', async () => {
+		const selectFolder = vi.fn(async () => ({ success: true, path: 'D:\\owned-fixtures\\project' }))
+		installElectronApi({ selectFolder })
+		const saveConfig = vi.fn(async () => ({ ok: true }))
+		const wrapper = mountEditor({
+			game: createGame(),
+			launchTools: {
+				version: 1,
+				profiles: [{ id: 'krkr', label: 'KRKR', kind: 'krkr', executablePath: PRIVATE_TOOL_PATH }],
+			},
+			saveConfig,
+		})
+
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'launch-mode').setValue('tool')
+		await action(wrapper, 'tool-id').setValue('krkr')
+		await action(wrapper, 'entry-directory').trigger('click')
+		await drainPromises()
+
+		expect(wrapper.find('[data-state="draft-error"]').text()).toContain('same volume')
+		expect((action(wrapper, 'save').element as HTMLButtonElement).disabled).toBe(true)
+		await submitForm(wrapper)
+		expect(saveConfig).not.toHaveBeenCalled()
+	})
+
+	it('ignores a folder picker result after the selected Game changes', async () => {
+		const pendingPicker = createDeferred({ success: true, path: 'C:\\grm-owned-fixtures\\games\\stale-project' })
+		const selectFolder = vi.fn(() => pendingPicker.promise)
+		installElectronApi({ selectFolder })
+		const gameA = createGame({ id: 'game-picker-owner-a' })
+		const gameB = createGame({ id: 'game-picker-owner-b' })
+		const saveConfig = vi.fn(async () => ({ ok: true }))
+		const wrapper = mountEditor({
+			game: gameA,
+			launchTools: {
+				version: 1,
+				profiles: [{ id: 'krkr', label: 'KRKR', kind: 'krkr', executablePath: PRIVATE_TOOL_PATH }],
+			},
+			saveConfig,
+		})
+
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'launch-mode').setValue('tool')
+		await action(wrapper, 'tool-id').setValue('krkr')
+		await action(wrapper, 'entry-directory').trigger('click')
+		await wrapper.setProps({ game: gameB })
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'launch-mode').setValue('tool')
+		await action(wrapper, 'tool-id').setValue('krkr')
+		pendingPicker.resolve({ success: true, path: 'C:\\grm-owned-fixtures\\games\\stale-project' })
+		await drainPromises()
+
+		expect(wrapper.get('[data-state="entry-preview"]').text()).toContain('No entry selected')
+		expect((action(wrapper, 'save').element as HTMLButtonElement).disabled).toBe(true)
+		expect(saveConfig).not.toHaveBeenCalled()
+	})
+
+	it('ignores late folder results after close and unmount', async () => {
+		const firstPicker = createDeferred({ success: true, path: 'C:\\grm-owned-fixtures\\games\\first-project' })
+		const secondPicker = createDeferred({ success: true, path: 'C:\\grm-owned-fixtures\\games\\second-project' })
+		const selectFolder = vi.fn()
+			.mockImplementationOnce(() => firstPicker.promise)
+			.mockImplementationOnce(() => secondPicker.promise)
+		installElectronApi({ selectFolder })
+		const game = createGame()
+		const saveConfig = vi.fn(async () => ({ ok: true }))
+		const wrapper = mountEditor({
+			game,
+			launchTools: {
+				version: 1,
+				profiles: [{ id: 'krkr', label: 'KRKR', kind: 'krkr', executablePath: PRIVATE_TOOL_PATH }],
+			},
+			saveConfig,
+		})
+
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'launch-mode').setValue('tool')
+		await action(wrapper, 'tool-id').setValue('krkr')
+		await action(wrapper, 'entry-directory').trigger('click')
+		await action(wrapper, 'cancel').trigger('click')
+
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'launch-mode').setValue('tool')
+		await action(wrapper, 'tool-id').setValue('krkr')
+		await action(wrapper, 'entry-directory').trigger('click')
+		firstPicker.resolve({ success: true, path: 'C:\\grm-owned-fixtures\\games\\first-project' })
+		await drainPromises()
+		expect(wrapper.get('[data-state="entry-preview"]').text()).toContain('No entry selected')
+
+		wrapper.unmount()
+		secondPicker.resolve({ success: true, path: 'C:\\grm-owned-fixtures\\games\\second-project' })
+		await drainPromises()
+		expect(saveConfig).not.toHaveBeenCalled()
+		expect(game.getLaunchConfigResult()).toEqual({ ok: true, value: null })
+	})
+
+	it('preserves a missing legacy launcher selection and requires a real entry before saving', async () => {
 		const game = createGame({ launchConfig: toolConfig('removed-launcher') })
 		const launchTools = {
 			version: 1,
@@ -291,11 +480,12 @@ describe('GameLaunchConfigEditor', () => {
 		expect(inputValue(action(wrapper, 'launch-mode').element)).toBe('tool')
 		expect(inputValue(action(wrapper, 'tool-id').element)).toBe('removed-launcher')
 		expect(wrapper.find('[data-state="missing-tool"]').exists()).toBe(true)
+		expect((action(wrapper, 'save').element as HTMLButtonElement).disabled).toBe(true)
 		await submitForm(wrapper)
 		await drainPromises()
 
-		expect(saveConfig).toHaveBeenCalledWith(game, toolConfig('removed-launcher'))
-		expect(wrapper.emitted('close')).toHaveLength(1)
+		expect(saveConfig).not.toHaveBeenCalled()
+		expect(wrapper.emitted('close')).toBeUndefined()
 	})
 
 	it('reports invalid raw launcher data and does not normalize it or overwrite the current choice', async () => {
@@ -322,6 +512,35 @@ describe('GameLaunchConfigEditor', () => {
 
 		expect(saveConfig).toHaveBeenCalledWith(game, toolConfig('saved-launcher'))
 		expect(invalidTools.profiles[0]?.executablePath).toBe(PRIVATE_TOOL_PATH)
+		expect(wrapper.text()).not.toContain(PRIVATE_TOOL_PATH)
+	})
+
+	it('does not let edited legacy tool drafts bypass entry validation when the shared registry is invalid', async () => {
+		const invalidTools = Object.freeze({
+			version: 1,
+			profiles: Object.freeze([Object.freeze({
+				id: 'invalid-profile',
+				label: 'Invalid profile',
+				kind: 'unsupported',
+				executablePath: PRIVATE_TOOL_PATH,
+			})]),
+		})
+		const config = toolConfig('saved-launcher')
+		const game = createGame({ launchConfig: config })
+		const saveConfig = vi.fn(async () => ({ ok: true }))
+		const wrapper = mountEditor({ game, launchTools: invalidTools, saveConfig })
+
+		await action(wrapper, 'start-edit').trigger('click')
+		await action(wrapper, 'argument-add').trigger('click')
+		await action(wrapper, 'argument-input').setValue('--changed')
+		expect(inputValue(action(wrapper, 'argument-input').element)).toBe('--changed')
+		expect((action(wrapper, 'save').element as HTMLButtonElement).disabled).toBe(true)
+		await submitForm(wrapper)
+		await drainPromises()
+
+		expect(saveConfig).not.toHaveBeenCalled()
+		expect(wrapper.emitted('close')).toBeUndefined()
+		expect(game.getLaunchConfigResult()).toEqual({ ok: true, value: config })
 		expect(wrapper.text()).not.toContain(PRIVATE_TOOL_PATH)
 	})
 

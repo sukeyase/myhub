@@ -1,5 +1,8 @@
 <template>
-  <header class="app-page-header">
+  <header
+    class="app-page-header"
+    :class="{ 'app-page-header--scene-readable': sceneReadable }"
+  >
     <div class="app-page-header__leading">
       <AppIcon
         v-if="icon"
@@ -9,8 +12,12 @@
         class="app-page-header__icon"
       />
       <div class="app-page-header__text">
-        <h1 class="app-page-header__title">{{ title }}</h1>
-        <p v-if="description" class="app-page-header__desc">{{ description }}</p>
+        <h1 class="app-page-header__title">
+          <span class="app-page-header__title-text">{{ title }}</span>
+        </h1>
+        <p v-if="description" class="app-page-header__desc">
+          <span class="app-page-header__desc-text">{{ description }}</span>
+        </p>
       </div>
     </div>
     <div v-if="$slots.actions" class="app-page-header__actions">
@@ -41,6 +48,8 @@ export default defineComponent({
     description: { type: String, default: '' },
     /** 左侧可选图标（受信 AppIcon 键） */
     icon: { type: String, default: '' },
+    /** 仅在内置场景背景中为标题文字增加局部可读底 */
+    sceneReadable: { type: Boolean, default: false },
   },
 })
 </script>
@@ -100,5 +109,19 @@ export default defineComponent({
   flex-wrap: wrap;
   min-width: 0;
   max-width: 100%;
+}
+
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .app-page-header--scene-readable .app-page-header__title-text,
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .app-page-header--scene-readable .app-page-header__desc-text {
+  background: var(--bg-card);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 2px var(--bg-card);
+}
+
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .app-page-header--scene-readable :is(.app-page-header__title-text, .app-page-header__desc-text),
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .app-page-header--scene-readable :is(.app-page-header__title-text, .app-page-header__desc-text) {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
 }
 </style>

@@ -17,6 +17,7 @@ import { __resetFavoriteQueues } from '../services/favoriteService'
 import { createContextMemberReadFixture } from './helpers/context-member-read-fixture'
 
 import ResourceLibraryContextContent from '../components/resource-library/ResourceLibraryContextContent.vue'
+import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import type { MediaGroupData } from '../types/MediaGroup'
 import type { HomeGroupMemberSelection } from '../composables/useHomeContextGroup'
 import type { WorkspaceLayoutPatch, WorkspaceLayoutPreference } from '../utils/SaveManager'
@@ -450,7 +451,7 @@ const GAME_PAGE_CONFIG = {
 }
 
 const GRV_STUBS = {
-  AdaptiveWorkspaceShell: { template: '<div class="stub-shell"><button class="shell-close" @click="$emit(\'update:right-open\', false)" /><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>', emits: ['update:right-open'] },
+  AdaptiveWorkspaceShell: { template: '<div class="stub-shell"><button class="shell-left-open" @click="$emit(\'update:left-open\', true)" /><button class="shell-close" @click="$emit(\'update:right-open\', false)" /><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>', emits: ['update:left-open', 'update:right-open'] },
   AppPageHeader: { template: '<div class="stub-header" />' },
   LibraryPageFrame: { template: '<div class="stub-frame"><slot name="categories" /><slot /></div>' },
   FilterSidebar: { template: '<div class="stub-filter" />' },
@@ -490,6 +491,12 @@ const GRV_STUBS = {
   GroupSplitDialog: { template: '<div />' },
 }
 
+const REAL_CONTEXT_MENU_PLUGIN: Plugin = {
+  install(app) {
+    app.component('FunContextMenu', FunContextMenu)
+  },
+}
+
 type WorkspaceLayoutPersistenceFixture = {
   initialLayout: WorkspaceLayoutPreference | null
 }
@@ -515,9 +522,10 @@ type GrvMountOptions = {
   workspaceLayoutPersistence?: WorkspaceLayoutPersistenceFixture
   ownedMount?: OwnedWorkspaceLayoutMount
   rootComponentForTest?: Component
+  realResourceContextMenu?: boolean
 }
 
-type WorkspaceLayoutPersistenceTestOptions = Pick<GrvMountOptions, 'ownedMount' | 'rootComponentForTest'>
+type WorkspaceLayoutPersistenceTestOptions = Pick<GrvMountOptions, 'ownedMount' | 'rootComponentForTest' | 'apiOverrides' | 'pageData' | 'realResourceContextMenu'>
 
 class FixtureLifecycleFailure extends Error {
   readonly failures: unknown[]
@@ -586,6 +594,7 @@ interface GrvVm {
   showDetailDialog: boolean
   selectedItem: unknown
   workspaceRightOpen: boolean
+  workspaceLeftVisible: boolean
   workspaceRightVisible: boolean
   setWorkspaceViewportMode: (mode: 'desktop' | 'tablet' | 'compact') => void
   setWorkspaceHostWidth: (width: number) => void
@@ -595,7 +604,49 @@ interface GrvVm {
 }
 function isGrvVm(value: unknown): value is GrvVm {
   if (!isRecordValue(value)) return false
-  return 'showDetailDialog' in value && 'workspaceRightOpen' in value && 'onRightPanelToggle' in value
+  return 'showDetailDialog' in value && 'workspaceRightOpen' in value && 'workspaceLeftVisible' in value && 'onRightPanelToggle' in value
+}
+
+async function clickRealResourceCard(w: VueWrapper, index: number): Promise<void> {
+  const card = w.findAllComponents({ name: 'MediaCard' })[index]
+  if (!card) throw new Error(`缺少第 ${index + 1} 个真实 MediaCard`)
+  await card.trigger('click')
+  await flushPromises()
+}
+
+async function selectResourceDetailFromRealMenu(w: VueWrapper, index: number): Promise<Record<string, unknown>> {
+  const card = w.findAllComponents({ name: 'MediaCard' })[index]
+  if (!card) throw new Error(`缺少第 ${index + 1} 个真实 MediaCard`)
+  const currentResource = card.props('item')
+  const baseView = w.findComponent({ name: 'BaseView' })
+  if (!baseView.exists()) throw new Error('缺少真实 BaseView')
+  const emittedBefore = baseView.emitted('context-menu-click')?.length ?? 0
+
+  card.element.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true,
+    cancelable: true,
+    button: 2,
+    clientX: 24,
+    clientY: 32,
+  }))
+  await flushPromises()
+
+  const menu = document.body.querySelector<HTMLElement>('.fun-context-menu')
+  if (!menu) throw new Error('真实 BaseView 未打开右键菜单')
+  const detailEntry = Array.from(menu.querySelectorAll<HTMLElement>('.fun-context-item')).find(
+    (entry) => entry.querySelector('.fun-context-label')?.textContent?.trim() === '查看详情',
+  )
+  if (!detailEntry) throw new Error('真实右键菜单缺少“查看详情”项')
+  detailEntry.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  await flushPromises()
+
+  const emissions = baseView.emitted('context-menu-click') ?? []
+  expect(emissions).toHaveLength(emittedBefore + 1)
+  const payload = emissions[emissions.length - 1]?.[0]
+  if (!isRecordValue(payload)) throw new Error('BaseView 未发出公开 context-menu-click 载荷')
+  expect(readString(payload['item'], 'key')).toBe('detail')
+  expect(payload['selectedItem']).toBe(currentResource)
+  return payload
 }
 
 async function mountGrv(opts: GrvMountOptions = {}, diagnostic?: ContextClickDiagnostic): Promise<{
@@ -671,9 +722,13 @@ async function mountGrv(opts: GrvMountOptions = {}, diagnostic?: ContextClickDia
   const globalPlugins = opts.ownedMount
     ? [opts.ownedMount.appCapturePlugin, pinia, i18nTest, router]
     : [pinia, i18nTest, router]
+  if (opts.realResourceContextMenu) globalPlugins.push(REAL_CONTEXT_MENU_PLUGIN)
+  const globalStubs = opts.realResourceContextMenu
+    ? { ...GRV_STUBS, BaseView: false, MediaCard: false, GameToolbar: true, 'fun-pagination': true, 'fun-empty-state': true }
+    : GRV_STUBS
   const w = mount(opts.rootComponentForTest ?? GRV, {
     props: opts.rootComponentForTest ? {} : props,
-    global: { plugins: globalPlugins, stubs: GRV_STUBS },
+    global: { plugins: globalPlugins, stubs: globalStubs },
     attachTo: opts.ownedMount?.host ?? document.body,
   })
   if (opts.ownedMount) opts.ownedMount.wrapper = w
@@ -715,10 +770,12 @@ async function withWorkspaceLayoutPersistence(
   let hasPrimaryError = false
   try {
     const mounted = await mountGrv({
-      pageData: [gameRow('g1', 'G1')],
+      pageData: fixture.pageData ?? [gameRow('g1', 'G1')],
+      apiOverrides: fixture.apiOverrides,
       workspaceLayoutPersistence: { initialLayout },
       ownedMount,
       rootComponentForTest: fixture.rootComponentForTest,
+      realResourceContextMenu: fixture.realResourceContextMenu,
     })
     await exercise(mounted)
   } catch (error) {
@@ -1034,6 +1091,112 @@ describe('Part B｜GenericResourceView #right 壳线与选择链', () => {
       expect(w.find('[data-testid="dp-stub"]').exists()).toBe(false)
       expect(workspaceLayoutPersistence.save.mock.calls.filter(([, patch]) => patch?.rightOpen === true)).toHaveLength(0)
     })
+  })
+
+  it('B04d explicit detail menu opens the remembered-closed pane for the selected current resource', async () => {
+    await withWorkspaceLayoutPersistence({ rightOpen: false }, async ({ w, workspaceLayoutPersistence }) => {
+      if (!workspaceLayoutPersistence) throw new Error('缺少 workspace layout persistence fixture')
+      await clickRealResourceCard(w, 0)
+
+      const beforeMenu = w.vm
+      if (!isGrvVm(beforeMenu)) throw new Error('GRV vm 缺少详情状态')
+      expect(idOf(beforeMenu.selectedItem)).toBe('g1')
+      expect(beforeMenu.workspaceRightOpen).toBe(false)
+      expect(w.find('[data-testid="dp-stub"]').exists()).toBe(false)
+      expect(workspaceLayoutPersistence.save.mock.calls.filter(([, patch]) => patch?.rightOpen === true)).toHaveLength(0)
+
+      const selectedResource = beforeMenu.selectedItem
+      const payload = await selectResourceDetailFromRealMenu(w, 0)
+      expect(payload['selectedItem']).toBe(selectedResource)
+
+      const afterMenu = w.vm
+      if (!isGrvVm(afterMenu)) throw new Error('GRV vm 缺少详情状态')
+      expect(afterMenu.selectedItem).toBe(selectedResource)
+      expect(idOf(afterMenu.selectedItem)).toBe('g1')
+      expect(afterMenu.workspaceRightOpen).toBe(true)
+      expect(afterMenu.workspaceRightVisible).toBe(true)
+      expect(w.findAll('.resource-context-panel')).toHaveLength(1)
+      expect(w.find('[data-testid="dp-stub"]').exists()).toBe(true)
+      expect(w.findComponent(DetailPanelStub).props('item')).toBe(selectedResource)
+      expect(workspaceLayoutPersistence.save).toHaveBeenCalledWith(expect.any(String), { rightOpen: true })
+    }, { realResourceContextMenu: true })
+  })
+
+  it('B04e closing an explicit menu detail restores remembered-close behavior and each menu call records once', async () => {
+    const activityAdd = vi.fn(async () => ({ ok: true }))
+    await withWorkspaceLayoutPersistence({ rightOpen: false }, async ({ w, workspaceLayoutPersistence }) => {
+      if (!workspaceLayoutPersistence) throw new Error('缺少 workspace layout persistence fixture')
+      const baseView = w.findComponent({ name: 'BaseView' })
+
+      await selectResourceDetailFromRealMenu(w, 0)
+      expect(activityAdd).toHaveBeenCalledTimes(1)
+      expect(activityAdd).toHaveBeenNthCalledWith(1, expect.objectContaining({ resourceId: 'g1', action: 'view' }))
+      const firstOpen = w.vm
+      if (!isGrvVm(firstOpen)) throw new Error('GRV vm 缺少详情状态')
+      expect(firstOpen.workspaceRightVisible).toBe(true)
+
+      await w.find('.shell-close').trigger('click')
+      await flushPromises()
+      const closed = w.vm
+      if (!isGrvVm(closed)) throw new Error('GRV vm 缺少详情状态')
+      expect(closed.workspaceRightOpen).toBe(false)
+      expect(closed.selectedItem).toBeNull()
+      expect(w.find('[data-testid="dp-stub"]').exists()).toBe(false)
+      expect(workspaceLayoutPersistence.save).toHaveBeenCalledWith(expect.any(String), { rightOpen: false })
+
+      await clickRealResourceCard(w, 0)
+      const ordinarySelection = w.vm
+      if (!isGrvVm(ordinarySelection)) throw new Error('GRV vm 缺少详情状态')
+      expect(idOf(ordinarySelection.selectedItem)).toBe('g1')
+      expect(ordinarySelection.workspaceRightOpen).toBe(false)
+      expect(ordinarySelection.workspaceRightVisible).toBe(false)
+      expect(w.find('[data-testid="dp-stub"]').exists()).toBe(false)
+
+      const activityCountBeforeNextMenu = activityAdd.mock.calls.length
+      const secondPayload = await selectResourceDetailFromRealMenu(w, 1)
+      expect(idOf(secondPayload['selectedItem'])).toBe('g2')
+      const emissions = baseView.emitted('context-menu-click') ?? []
+      expect(emissions).toHaveLength(2)
+      expect(activityAdd).toHaveBeenCalledTimes(activityCountBeforeNextMenu + 1)
+      expect(activityAdd).toHaveBeenNthCalledWith(activityCountBeforeNextMenu + 1, expect.objectContaining({ resourceId: 'g2', action: 'view' }))
+
+      const secondOpen = w.vm
+      if (!isGrvVm(secondOpen)) throw new Error('GRV vm 缺少详情状态')
+      expect(idOf(secondOpen.selectedItem)).toBe('g2')
+      expect(secondOpen.workspaceRightOpen).toBe(true)
+      expect(secondOpen.workspaceRightVisible).toBe(true)
+      expect(w.findAll('.resource-context-panel')).toHaveLength(1)
+      expect(w.findComponent(DetailPanelStub).props('item')).toBe(secondOpen.selectedItem)
+    }, {
+      pageData: [gameRow('g1', 'G1'), gameRow('g2', 'G2')],
+      apiOverrides: { activityAdd },
+      realResourceContextMenu: true,
+    })
+  })
+
+  it('B04f explicit detail menu moves compact visibility from the left pane to the right pane', async () => {
+    await withWorkspaceLayoutPersistence({ rightOpen: false }, async ({ w, workspaceLayoutPersistence }) => {
+      if (!workspaceLayoutPersistence) throw new Error('缺少 workspace layout persistence fixture')
+      const vm = w.vm
+      if (!isGrvVm(vm)) throw new Error('GRV vm 缺少详情状态')
+      vm.setWorkspaceViewportMode('compact')
+      await flushPromises()
+      await w.find('.shell-left-open').trigger('click')
+      await flushPromises()
+      expect(vm.workspaceLeftVisible).toBe(true)
+      expect(vm.workspaceRightVisible).toBe(false)
+
+      const payload = await selectResourceDetailFromRealMenu(w, 0)
+      expect(idOf(payload['selectedItem'])).toBe('g1')
+      expect(vm.workspaceRightOpen).toBe(true)
+      expect(vm.workspaceRightVisible).toBe(true)
+      expect(vm.workspaceLeftVisible).toBe(false)
+      expect(idOf(vm.selectedItem)).toBe('g1')
+      expect(w.findAll('.resource-context-panel')).toHaveLength(1)
+      expect(w.find('[data-testid="dp-stub"]').exists()).toBe(true)
+      expect(w.findComponent(DetailPanelStub).props('item')).toBe(vm.selectedItem)
+      expect(workspaceLayoutPersistence.save).toHaveBeenCalledWith(expect.any(String), { rightOpen: true })
+    }, { realResourceContextMenu: true })
   })
 
   it('B04 fixture recovers the real VTU app when onMounted throws during partial mount', async () => {

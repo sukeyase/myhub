@@ -13,7 +13,9 @@ declare module 'pdfjs-dist/build/pdf.worker.min.mjs?url' {
 // 导入文件选择过滤器类�?
 import type { FileSelectFilter } from './class/game'
 import type { StorageBinding, CreateBindingResult, ResolveResult, RebindResult, BindToResourceResult } from './types/storageBinding'
-import type { DirectGameLaunchConfig } from './types/gameLaunchConfig'
+import type { GameLaunchConfig } from './types/gameLaunchConfig'
+import type { GameLaunchToolAdapterId } from './types/gameLaunchTools'
+import type { BackgroundProviderStatusResult } from './types/backgroundProvider'
 import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning, ImportSourceSelectionResult, DraftScanResult, GroupCommitResult, ConfirmDraftGroup } from './types/batch-import'
 import type {
   CategoryRecord,
@@ -165,12 +167,12 @@ declare global {
       checkWinRARInstalled: () => Promise<{ success: boolean; installed: boolean; path?: string | null; executable?: string | null; error?: string }>
 
       // 解压压缩包文�?
-      extractArchive: (archivePath: string, outputDir: string, password?: string) => Promise<{ success: boolean; outputDir?: string; message?: string; error?: string; requiresPassword?: boolean }>
-      testArchivePassword: (archivePath: string, password: string) => Promise<{ success: boolean; passwordCorrect?: boolean; message?: string; error?: string; exitCode?: number }>
+      extractArchive: (archivePath: string, outputDir: string, password?: string | null) => Promise<{ success: boolean; code?: string; outputDir?: string; outputPath?: string; message?: string; error?: string; requiresPassword?: boolean; exitCode?: number | null; signal?: string | null; partialOutput?: string }>
+      testArchivePassword: (archivePath: string, password?: string | null) => Promise<{ success: boolean; code?: string; passwordCorrect?: boolean; requiresPassword?: boolean; message?: string; error?: string; exitCode?: number | null; signal?: string | null }>
 
       // 压缩文件或文件夹
-      compressFile: (sourcePath: string, archivePath: string) => Promise<{ success: boolean; archivePath?: string; message?: string; error?: string }>
-      readArchivePasswords: () => Promise<{ success: boolean; passwords?: string[]; filePath?: string; fileCreated?: boolean; error?: string }>
+      compressFile: (sourcePath: string, archivePath: string) => Promise<{ success: boolean; code?: string; archivePath?: string; outputPath?: string; message?: string; error?: string; exitCode?: number | null; signal?: string | null; partialOutput?: string; warning?: string }>
+      readArchivePasswords: (options?: { createIfMissing?: boolean }) => Promise<{ success: boolean; passwords?: string[]; filePath?: string; fileCreated?: boolean; error?: string }>
       writeArchivePasswords: (passwords: string[] | string) => Promise<{ success: boolean; filePath?: string; error?: string }>
 
       // 窗口控制
@@ -249,6 +251,9 @@ declare global {
       themePackagesList: () => Promise<ThemePackagesListResponse>
       themePackagesGet: (themeId: string) => Promise<ThemePackagesGetResponse>
 
+      // Wallpaper Engine 只读预留状态（默认关闭，不代表已安装、已连接或正在播放）
+      getBackgroundProviderStatus: () => Promise<BackgroundProviderStatusResult>
+
       // 文件读写
       writeFile: (filePath: string, buffer: Buffer) => Promise<{ success: boolean; error?: string }>
       saveThumbnail: (filePath: string, dataUrl: string) => Promise<{ success: boolean; error?: string }>
@@ -274,7 +279,7 @@ declare global {
       readTextFile: (filePath: string) => Promise<{ success: boolean; content?: string; fileSize?: number; wordCount?: number; encoding?: string; error?: string }>
 
       // 游戏启动
-      launchGame: (executablePath: string, gameName?: string, launchConfig?: DirectGameLaunchConfig | null) => Promise<{ success: boolean; pid?: number; windowTitles?: string[]; error?: string }>
+      launchGame: (executablePath: string, gameName?: string, launchConfig?: GameLaunchConfig | null) => Promise<{ success: boolean; pid?: number; windowTitles?: string[]; error?: string; launchKind?: 'engine'; adapterId?: GameLaunchToolAdapterId }>
       terminateGame: (executablePath: string, gameName?: string) => Promise<{ success: boolean; pid?: number | null; playTime?: number; error?: string }>
       // 使用转区工具启动游戏（LEProc -run�?
       launchGameWithLocale: (localeEmulatorPath: string, executablePath: string, gameName?: string) => Promise<{ success: boolean; pid?: number; windowTitles?: string[]; error?: string }>

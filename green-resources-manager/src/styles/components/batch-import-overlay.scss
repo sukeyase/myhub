@@ -568,3 +568,138 @@
   padding: 2px 0;
   &::placeholder { color: var(--text-placeholder, var(--text-secondary)); }
 }
+
+// B 的导入流程保持为独立弹窗，但各步骤共用同一层轻纸面；仅消费已有主题与动作令牌。
+:root[data-theme="b"][data-color-scheme="light"] .batch-import-overlay,
+:root[data-theme="b"][data-color-scheme="dark"] .batch-import-overlay {
+  .batch-import-content {
+    background: var(--bg-popover);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+  }
+
+  .batch-import__close-btn {
+    color: var(--text-secondary);
+
+    &:hover {
+      background: var(--action-secondary-bg);
+      color: var(--text-primary);
+    }
+  }
+
+  .batch-import__step-context {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .target-page-item {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0;
+
+    &:hover,
+    &.is-selected {
+      background: var(--color-primary-soft);
+      border-bottom-color: var(--color-primary);
+    }
+
+    &:focus-visible {
+      border-bottom-color: var(--color-primary);
+    }
+  }
+
+  .batch-import__file-item {
+    background: transparent;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0;
+
+    &:hover,
+    &--selected {
+      background: var(--color-primary-soft);
+    }
+  }
+
+  .batch-import__group-header {
+    background: transparent;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0;
+  }
+
+  .batch-import-confirm__grid {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .batch-import-confirm__row + .batch-import-confirm__row {
+    border-top: 1px solid var(--border-color);
+    padding-top: var(--spacing-sm, 8px);
+  }
+
+  .batch-import-confirm__counts {
+    border-top: 1px solid var(--border-color);
+    padding-top: var(--spacing-sm, 8px);
+  }
+
+  .batch-import-confirm__count {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .batch-import-result__item {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .batch-import-result__group-item {
+    background: transparent;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .batch-import__tag-remove {
+    color: inherit;
+  }
+
+  .batch-import__button--back,
+  .batch-import__button--cancel {
+    background: var(--action-secondary-bg);
+    border-color: var(--action-secondary-border);
+    color: var(--action-secondary-fg);
+
+    &:hover:not(:disabled) {
+      background: var(--action-secondary-hover);
+      border-color: var(--color-primary);
+    }
+  }
+
+  .batch-import__button--confirm {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--action-primary-fg);
+
+    &:hover:not(:disabled) {
+      background: var(--color-primary-hover);
+      box-shadow: none;
+      transform: none;
+    }
+  }
+}
+
+// Surface tokens resolve to a solid popover and no filter when the browser
+// cannot provide frosted material, so this rule shares the existing fallback.
+:root[data-theme="b"][data-color-scheme="light"][data-surface-material="frosted"] .batch-import-overlay .batch-import-content,
+:root[data-theme="b"][data-color-scheme="dark"][data-surface-material="frosted"] .batch-import-overlay .batch-import-content {
+  background: var(--surface-popover-background, var(--bg-popover));
+  border-color: var(--surface-border-color, var(--border-color));
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-medium, rgba(0, 0, 0, 0.3)));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+}

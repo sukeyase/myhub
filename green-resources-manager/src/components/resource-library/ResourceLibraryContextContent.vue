@@ -734,6 +734,8 @@ function handleTagClick(tag: string): void {
   gap: 6px;
   font-size: var(--font-size-xl);
   line-height: var(--line-height-tight);
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .resource-library-context :deep(.resource-type-badge) {
@@ -1154,6 +1156,10 @@ function handleTagClick(tag: string): void {
   .resource-library-context :deep(.detail-image) {
     height: 8rem;
     max-height: 8rem;
+  }
+  .resource-library-context :deep(.detail-title) {
+    font-size: var(--font-size-lg);
+    line-height: 1.35;
   }
 }
 </style>

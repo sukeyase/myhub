@@ -10,6 +10,29 @@ import { resolveRuntimeThemeIcon } from '../utils/themeRuntime'
 
 const require = createRequire(import.meta.url)
 const runner = require('../../scripts/round23-abd-category-icon-visual.cjs') as any
+const categoryIconGenerator = require('../../scripts/generate-category-icons.cjs') as any
+
+function replaceExactlyOneSourceFragment(source: string, before: string, after: string) {
+  const pattern = new RegExp(
+    before.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\n/gu, '\\r?\\n'),
+    'gu',
+  )
+  const matches = Array.from(source.matchAll(pattern))
+  expect(matches).toHaveLength(1)
+
+  const match = matches[0]
+  if (!match || match.index === undefined) throw new Error('expected unique source fragment index')
+  const start = match.index
+  const end = start + match[0].length
+  const lineEnding = match[0].includes('\r\n') ? '\r\n' : '\n'
+  const replacement = after.replace(/\r?\n/gu, lineEnding)
+  const changed = source.slice(0, start) + replacement + source.slice(end)
+
+  expect(changed).not.toBe(source)
+  expect(changed.slice(0, start)).toBe(source.slice(0, start))
+  expect(changed.slice(start + replacement.length)).toBe(source.slice(end))
+  return changed
+}
 
 function fakeStat(options: { directory?: boolean; file?: boolean; link?: boolean; attributes?: number } = {}) {
   return {
@@ -63,6 +86,72 @@ function controlledRuntimeAnchors() {
     },
   }
   return { root, anchors, nodes, contents, reads, fsApi }
+}
+
+function controlledCategoryAssetFixture(transform?: (file: string, contents: string) => string) {
+  const root = resolve(tmpdir(), 'grm-category-asset-contract-only')
+  const sourceInputs = new Map<string, string>([
+    ['src/assets/icons/icon-data.json', readFileSync(join(runner.SOURCE_ROOT, 'src/assets/icons/icon-data.json'), 'utf8')],
+    ['src/styles/themes/abd.css', readFileSync(join(runner.SOURCE_ROOT, 'src/styles/themes/abd.css'), 'utf8')],
+  ])
+  const generated = categoryIconGenerator.createCategoryIconOutputs({ root: runner.SOURCE_ROOT }) as Array<[string, string]>
+  const contents = new Map<string, string>()
+  const nodes = new Map<string, ReturnType<typeof fakeStat>>()
+  const reads: string[] = []
+  const writes: string[] = []
+
+  function addDirectories(value: string) {
+    for (let current = value; ; current = dirname(current)) {
+      nodes.set(runner.pathKey(current), fakeStat({ directory: true }))
+      if (dirname(current) === current) break
+    }
+  }
+
+  addDirectories(root)
+  for (const relative of ['src/assets/icons/icon-data.json', 'src/styles/themes/abd.css']) {
+    const filePath = join(root, relative)
+    addDirectories(dirname(filePath))
+    nodes.set(runner.pathKey(filePath), fakeStat({ file: true }))
+  }
+  for (const [file, original] of generated) {
+    if (!runner.CATEGORY_ASSET_FILES.includes(file)) continue
+    const filePath = join(root, file)
+    addDirectories(dirname(filePath))
+    nodes.set(runner.pathKey(filePath), fakeStat({ file: true }))
+    contents.set(runner.pathKey(filePath), transform ? transform(file, original) : original)
+  }
+
+  const fsApi = {
+    realpathSync(value: string) {
+      if (runner.pathKey(value) !== runner.pathKey(root)) throw new Error('unexpected virtual realpath')
+      return root
+    },
+    lstatSync(value: string) {
+      const stat = nodes.get(runner.pathKey(value))
+      if (stat) return stat
+      const error = new Error('missing virtual path') as NodeJS.ErrnoException
+      error.code = 'ENOENT'
+      throw error
+    },
+    existsSync(value: string) {
+      const key = runner.pathKey(value)
+      return sourceInputs.has(value.slice(root.length + 1).replace(/\\/gu, '/')) || contents.has(key)
+    },
+    readFileSync(value: string, encoding?: BufferEncoding) {
+      const relative = value.slice(root.length + 1).replace(/\\/gu, '/')
+      const input = sourceInputs.get(relative)
+      if (input !== undefined) return encoding ? input : Buffer.from(input)
+      const content = contents.get(runner.pathKey(value))
+      if (content === undefined) throw new Error('unexpected virtual read')
+      reads.push(value)
+      return encoding ? content : Buffer.from(content)
+    },
+    writeFileSync(value: string) {
+      writes.push(value)
+      throw new Error('unexpected category asset write')
+    },
+  }
+  return { root, contents, nodes, reads, writes, fsApi }
 }
 
 function fakeSessionFs(sessionRoot: string, options: { workspace?: ReturnType<typeof fakeStat>; target?: ReturnType<typeof fakeStat> | null } = {}) {
@@ -583,13 +672,17 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
 
     const wrongAppSidebarTheme = {
       ...sourceTexts,
-      [appFile]: appSource.replace('          :theme-id="themePackId"\n          :logo-icon', '          :theme-id="otherTheme"\n          :logo-icon'),
+      [appFile]: replaceExactlyOneSourceFragment(
+        appSource,
+        '          :theme-id="themePackId"\n          :logo-icon',
+        '          :theme-id="otherTheme"\n          :logo-icon',
+      ),
     }
     expect(runner.inspectPrimaryCategoryNavigation(wrongAppSidebarTheme).issues).toContain('APP_SIDEBAR_THEME_PROVIDER_INVALID')
 
     const duplicateAppSidebarRegistration = {
       ...sourceTexts,
-      [appFile]: appSource.replace('    AppSidebar,\n', '    AppSidebar,\n    AppSidebar,\n'),
+      [appFile]: replaceExactlyOneSourceFragment(appSource, '    AppSidebar,\n', '    AppSidebar,\n    AppSidebar,\n'),
     }
     expect(runner.inspectPrimaryCategoryNavigation(duplicateAppSidebarRegistration).issues).toContain('APP_SIDEBAR_COMPONENT_REGISTRATION_INVALID')
 
@@ -729,8 +822,11 @@ describe('round23 A/B/D category icon live runner — default and compile-only',
   ])('rejects shared category source-chain mutation in %s', (owner, before, after, code) => {
     const sources = runner.readCategoryConsumerSourceTexts()
     const file = runner.HOME_SOURCE_FILES[owner]
-    expect(sources[file]).toContain(before)
-    const changed = { ...sources, [file]: sources[file].replace(before, after) }
+    expect(sources[file].replace(/\r\n/gu, '\n')).toContain(before)
+    const changedSource = before.includes('\n')
+      ? replaceExactlyOneSourceFragment(sources[file], before, after)
+      : sources[file].replace(before, after)
+    const changed = { ...sources, [file]: changedSource }
     const inventory = runner.analyzeCategoryCenterConsumerInventory({ sourceTexts: changed })
     expect(inventory.sourceInventoryReady).toBe(false)
     expect(inventory.liveAdmissionAllowed).toBe(false)
@@ -897,38 +993,95 @@ describe('round23 A/B/D category icon live runner — deterministic matrix and r
 })
 
 describe('round23 A/B/D category icon live runner — anchors, session and live proof', () => {
-  it('retains the 40 production SVG pins and separates source history from runtime byte anchors', () => {
-    expect(runner.ASSET_ANCHORS).toHaveLength(40)
-    expect(new Set(runner.ASSET_ANCHORS.map((item: any) => item.file)).size).toBe(40)
+  it('keeps the 40 old SVG pins as history and declares fixed semantic production assets', () => {
+    expect(runner.HISTORICAL_ASSET_ANCHORS).toHaveLength(40)
+    expect(runner.ASSET_ANCHORS).toBe(runner.HISTORICAL_ASSET_ANCHORS)
+    expect(runner.CATEGORY_ASSET_FILES).toHaveLength(40)
+    expect(new Set(runner.CATEGORY_ASSET_FILES).size).toBe(40)
+    expect(runner.CATEGORY_ASSET_QUALIFICATIONS).toEqual(runner.CATEGORY_ASSET_FILES.map((file: string) => ({
+      file,
+      contractId: runner.CATEGORY_ASSET_CONTRACT_ID,
+      version: runner.CATEGORY_ASSET_CONTRACT_VERSION,
+      verificationMethod: runner.CATEGORY_ASSET_VERIFICATION_METHOD,
+    })))
+    expect(runner.CATEGORY_ASSET_QUALIFICATIONS.every((item: any) => !('sha256' in item))).toBe(true)
+    expect(runner.createCompilePlan().anchors.productionAssets).toEqual(runner.CATEGORY_ASSET_QUALIFICATIONS)
     expect(runner.HISTORICAL_SOURCE_DIGESTS.length).toBeGreaterThan(30)
     expect(runner.SOURCE_RUNTIME_ANCHORS.map((item: any) => item.file)).toEqual([
       'node_modules/electron/package.json',
       'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
       'node_modules/vite/package.json',
     ])
-    for (const anchor of [...runner.ASSET_ANCHORS, ...runner.HISTORICAL_SOURCE_DIGESTS, ...runner.ACCEPTED_OWNED_RUNTIME_ANCHORS]) {
+    for (const anchor of [...runner.HISTORICAL_ASSET_ANCHORS, ...runner.HISTORICAL_SOURCE_DIGESTS, ...runner.ACCEPTED_OWNED_RUNTIME_ANCHORS]) {
       expect(anchor.sha256).toMatch(/^[A-F0-9]{64}$/u)
     }
     const groups = [
-      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/a/')),
-      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/b/')),
-      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/d/icons/compact/')),
-      runner.ASSET_ANCHORS.filter((item: any) => item.file.includes('/themes/d/icons/decorated/')),
+      runner.CATEGORY_ASSET_FILES.filter((file: string) => file.includes('/themes/a/')),
+      runner.CATEGORY_ASSET_FILES.filter((file: string) => file.includes('/themes/b/')),
+      runner.CATEGORY_ASSET_FILES.filter((file: string) => file.includes('/themes/d/icons/compact/')),
+      runner.CATEGORY_ASSET_FILES.filter((file: string) => file.includes('/themes/d/icons/decorated/')),
     ]
     expect(groups.map((items: any[]) => items.length)).toEqual([10, 10, 10, 10])
   })
 
   it('verifies all 40 production assets and semantic sources with a controlled runtime contract, not installed Electron qualification', () => {
     expect(execFileSync(process.execPath, [join(runner.SOURCE_ROOT, 'scripts/generate-category-icons.cjs'), '--check'], { encoding: 'utf8' })).toContain('Verified 50 existing category SVGs from icon-data.json')
-    const assets = runner.verifyAnchorSet(runner.SOURCE_ROOT, runner.ASSET_ANCHORS)
+    const assets = runner.verifyCategoryAssetSet(runner.SOURCE_ROOT)
     const fixture = controlledRuntimeAnchors()
     const runtime = runner.verifyAnchorSet(fixture.root, fixture.anchors, { fsApi: fixture.fsApi })
     const primary = runner.inspectPrimaryCategoryNavigation()
     const consumers = runner.getCurrentMediumConsumerInventory()
+    expect(assets).toEqual(runner.CATEGORY_ASSET_QUALIFICATIONS)
     expect(assets).toHaveLength(40)
     expect(runtime).toHaveLength(runner.SOURCE_RUNTIME_ANCHORS.length)
     expect(primary.status).toBe('SOURCE_VERIFIED')
     expect(consumers.sourceQualification.status).toBe('SEMANTICALLY_VERIFIED')
+
+    const virtual = controlledCategoryAssetFixture()
+    expect(runner.verifyCategoryAssetSet(virtual.root, { fsApi: virtual.fsApi })).toEqual(runner.CATEGORY_ASSET_QUALIFICATIONS)
+    expect(virtual.reads).toEqual(runner.CATEGORY_ASSET_FILES.map((file: string) => join(virtual.root, file)))
+    expect(virtual.writes).toEqual([])
+  })
+
+  it('accepts only line-ending differences and rejects geometry or paint drift in controlled 40-asset content', () => {
+    const crlf = (value: string) => value.replace(/\r\n?/gu, '\n').replace(/\n/gu, '\r\n')
+    const lineEndingOnly = controlledCategoryAssetFixture((_file, contents) => crlf(contents))
+    expect(runner.verifyCategoryAssetSet(lineEndingOnly.root, { fsApi: lineEndingOnly.fsApi })).toEqual(runner.CATEGORY_ASSET_QUALIFICATIONS)
+    expect(lineEndingOnly.writes).toEqual([])
+
+    const target = 'public/themes/a/icons/core/single-image.svg'
+    const geometry = controlledCategoryAssetFixture((file, contents) => file === target
+      ? contents.replace(/(<path d=")[^"]*/u, '$1M0 0')
+      : contents)
+    expect(() => runner.verifyCategoryAssetSet(geometry.root, { fsApi: geometry.fsApi })).toThrow(new RegExp(target.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'))
+    expect(geometry.writes).toEqual([])
+
+    const paint = controlledCategoryAssetFixture((file, contents) => file === target
+      ? contents.replace(/stroke="([^"]+)"/u, (_match, color: string) => `stroke="${color === '#010203' ? '#010204' : '#010203'}"`)
+      : contents)
+    expect(() => runner.verifyCategoryAssetSet(paint.root, { fsApi: paint.fsApi })).toThrow(new RegExp(target.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'))
+    expect(paint.writes).toEqual([])
+  })
+
+  it('rejects missing, non-regular, and linked category assets before semantic reads', () => {
+    const target = 'public/themes/a/icons/core/single-image.svg'
+    const targetPath = (fixture: ReturnType<typeof controlledCategoryAssetFixture>) => join(fixture.root, target)
+
+    const missing = controlledCategoryAssetFixture()
+    missing.contents.delete(runner.pathKey(targetPath(missing)))
+    missing.nodes.delete(runner.pathKey(targetPath(missing)))
+    expect(() => runner.verifyCategoryAssetSet(missing.root, { fsApi: missing.fsApi })).toThrow(/cannot inspect path component/u)
+    expect(missing.reads).toEqual([])
+
+    const directory = controlledCategoryAssetFixture()
+    directory.nodes.set(runner.pathKey(targetPath(directory)), fakeStat({ directory: true }))
+    expect(() => runner.verifyCategoryAssetSet(directory.root, { fsApi: directory.fsApi })).toThrow(/not a regular file/u)
+    expect(directory.reads).toEqual([])
+
+    const link = controlledCategoryAssetFixture()
+    link.nodes.set(runner.pathKey(targetPath(link)), fakeStat({ file: true, link: true }))
+    expect(() => runner.verifyCategoryAssetSet(link.root, { fsApi: link.fsApi })).toThrow(/symbolic link or reparse point/u)
+    expect(link.reads).toEqual([])
   })
 
   it('verifies all three runtime anchor filenames using only the declared in-memory filesystem', () => {

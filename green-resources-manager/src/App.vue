@@ -1,6 +1,5 @@
 <template>
   <div id="app">
-    <ThemeCharacterScene :active="!isLoading && !isFolderWindow" />
     <div v-if="appZoomHintVisible" class="app-zoom-hint" role="status" aria-live="polite">
       {{ $t('app.zoomTo') }} {{ appZoomHintPercent }}%
     </div>
@@ -218,7 +217,6 @@ import { computed, markRaw } from 'vue'
 import { playInterfaceCue } from './utils/interfaceCues'
 import ApplicationExitGuard from './components/app/ApplicationExitGuard.vue'
 import { getPageExitOwners } from './composables/useApplicationExit'
-import ThemeCharacterScene from './components/ThemeCharacterScene.vue'
 import GlobalAudioPlayer from './components/GlobalAudioPlayer.vue'
 import TabBar from './components/TabBar.vue'
 import AppIcon from './components/common/AppIcon.vue'
@@ -293,7 +291,6 @@ export default {
   components: {
     ApplicationExitGuard,
     GlobalAudioPlayer,
-    ThemeCharacterScene,
     TabBar,
     AppIcon,
     AppSidebar,
@@ -313,7 +310,6 @@ export default {
       isLoading: true, // 应用加载状态
       showVersionModal: false, // 启动时版本更新弹窗（状态源保留在 App，宿主只负责显示/关闭转发）
       isInitialized: false, // 存档系统是否已初始化
-      isLogoClicked: false, // logo 是否被点击过
       themeAppMarkFailed: false, // 主题 App mark 加载失败（回退既有产品标识）
       // 文件丢失检测控制
       hasCheckedFileLoss: false, // 是否已经检测过文件丢失（应用启动时检测一次）
@@ -548,7 +544,7 @@ export default {
     // Round 4B：favorites/category-center/recent/database/resource-view/category-detail；
     // Round 4C：settings 与动态资源页（GenericResourceView 自渲染 AppPageHeader）），
     // App.vue 不再渲染重复的全局页面标题，避免双页头。
-    // 其余尚未迁移页面（messages/help/changelog/users/...）继续由 App.vue 的页面标题区域提供标题。
+    // 其余尚未迁移页面（help/changelog/...）继续由 App.vue 的页面标题区域提供标题。
     // 只对精确命中的已迁移页面返回 true，不做模糊字符串匹配；动态资源页经 currentPageConfig 命中。
     currentViewOwnsHeader(): boolean {
       const name = this.$route.name
@@ -562,6 +558,12 @@ export default {
         name === 'resource-view' ||
         name === 'resource-library' ||
         name === 'category-detail' ||
+        name === 'messages' ||
+        name === 'users' ||
+        name === 'users-default' ||
+        name === 'users-profile' ||
+        name === 'users-achievements' ||
+        name === 'users-statistics' ||
         // Round 4C：设置页 + 动态资源页（route meta 带 pageConfig）
         name === 'settings' ||
         !!this.currentPageConfig
@@ -850,9 +852,8 @@ export default {
       if (!path) return ''
       return themeAssetToUrl(path) || ''
     },
-    // 保留点击反馈；主题路径或图像加载失败时使用新的通用标志。
+    // 品牌标志始终跟随当前主题；主题路径或图像加载失败时使用通用标志。
     logoIcon() {
-      if (this.isLogoClicked) return './app-icon.png'
       return this.themeAppMarkUrl || './app-mark-generic.svg'
     },
     // 页面内容区域的样式（包含背景图片）
@@ -1026,13 +1027,7 @@ export default {
     },
     // 点击 logo 的处理方法
     onLogoClick() {
-      // 播放解锁音效
       this.playUnlockSound()
-      // 切换图标
-      this.isLogoClicked = true
-
-
-
       unlockAchievement('serect_click')
     },
     // 播放解锁音效

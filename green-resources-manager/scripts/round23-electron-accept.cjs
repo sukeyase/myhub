@@ -52,18 +52,66 @@ const BATCH_IMPORT_R8_ENTRY_SOURCE_FILES = Object.freeze([
   'src/main.ts',
   'vite.config.js',
 ])
-const BATCH_IMPORT_R8_SOURCE_ANCHORS = Object.freeze([
-  Object.freeze({ file: 'electron/ipc/dialog-handlers.js', sha256: '4BE316B6B52D1F67536CF4E9107274CE87257112F47669A891463A52E2EEC4F2' }),
-  Object.freeze({ file: 'src/components/BatchImportDialog.vue', sha256: 'F55308882A31EF385E4085337711AB9E3D01FEDCE18A04DE3CD5409A57745D9A' }),
-  Object.freeze({ file: 'scripts/electron-dev.cjs', sha256: '9765FDD7DAEACB0CA47E30CDDBE12E0B3E7701EC39F2AAB7C89253C83300C71B' }),
+const BATCH_IMPORT_R8_SOURCE_CONTRACTS = Object.freeze([
+  Object.freeze({
+    file: 'electron/ipc/dialog-handlers.js',
+    contractId: 'main-import-source-selection-token-lifecycle',
+    version: 1,
+    checks: Object.freeze([
+      'input-policy-before-dialog', 'folder-file-dialog-mode', 'cancel-before-token',
+      'file-realpath-type-extension', 'sender-bound-token-release',
+    ]),
+  }),
+  Object.freeze({
+    file: 'src/components/BatchImportDialog.vue',
+    contractId: 'batch-import-dialog-confirm-cancel-state',
+    version: 1,
+    checks: Object.freeze([
+      'modal-root', 'candidate-metadata-confirm-order', 'final-confirm-guards',
+      'target-policy-preflight', 'cancel-close-only',
+    ]),
+  }),
+  Object.freeze({
+    file: 'scripts/electron-dev.cjs',
+    contractId: 'electron-dev-isolated-launcher',
+    version: 1,
+    checks: Object.freeze([
+      'temp-data-before-separator', 'invalid-isolation-before-spawn',
+      'electron-run-as-node-cleared', 'owned-session-cleanup',
+    ]),
+  }),
+  Object.freeze({
+    file: 'scripts/round23-batch-import-dialog-fixture-preload.cjs',
+    contractId: 'r8-fixture-preload-default-off-owned-dialog',
+    version: 1,
+    checks: Object.freeze([
+      'browser-opt-in-default-off', 'owned-data-marker-realpath',
+      'exact-folder-dialog-one-shot', 'fail-closed-hook-installation',
+    ]),
+  }),
+  Object.freeze({
+    file: 'src/tests/helpers/round23-batch-import-preload-lifecycle.cjs',
+    contractId: 'r15-preload-lifecycle-owned-child',
+    version: 1,
+    checks: Object.freeze([
+      'inherited-env-cleared', 'owned-temp-marker', 'fixed-electron-child-profile',
+      'child-exit-before-owned-root-cleanup',
+    ]),
+  }),
 ])
 const BATCH_IMPORT_R8_RUNNER_ANCHOR_LINES = [
   'const BATCH_IMPORT_R8_UI_SOURCE_FILES = Object.freeze([',
   'const BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE =',
   'const BATCH_IMPORT_R8_ENTRY_SOURCE_FILES = Object.freeze([',
-  'const BATCH_IMPORT_R8_SOURCE_ANCHORS = Object.freeze([',
+  'const BATCH_IMPORT_R8_SOURCE_CONTRACTS = Object.freeze([',
   'const BATCH_IMPORT_R8_CONTROL_CONTRACT =',
   'function readBatchImportR8SourceFile(',
+  'function batchImportR8AssertDialogHandlerSource(',
+  'function batchImportR8AssertBatchImportDialogSource(',
+  'function batchImportR8AssertElectronDevSource(',
+  'function batchImportR8AssertFixturePreloadSource(',
+  'function batchImportR8AssertPreloadLifecycleSource(',
+  'function batchImportR8VerifySourceContracts(',
   'function buildBatchImportR8SourceEvidence(',
   'function verifyBatchImportR8Anchors(',
   'function parseBatchImportR8VueSource(',
@@ -398,10 +446,6 @@ function sameBatchImportR8Path(left, right) {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
-function sha256BatchImportR8(value) {
-  return crypto.createHash('sha256').update(value).digest('hex').toUpperCase()
-}
-
 function batchImportR8Realpath(fsImpl, filePath) {
   const realpath = fsImpl.realpathSync && fsImpl.realpathSync.native
     ? fsImpl.realpathSync.native
@@ -673,6 +717,16 @@ function batchImportR8ContainsAndPair(node, firstCheck, secondCheck) {
   return found
 }
 
+function batchImportR8ContainsOrPair(node, firstCheck, secondCheck) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (!ts.isBinaryExpression(candidate) || candidate.operatorToken.kind !== ts.SyntaxKind.BarBarToken) return
+    if ((firstCheck(candidate.left) && secondCheck(candidate.right)) ||
+        (firstCheck(candidate.right) && secondCheck(candidate.left))) found = true
+  })
+  return found
+}
+
 function assertBatchImportR8EntrySourceContract(navSource) {
   const template = navSource.template
   const staticEntries = collectBatchImportR8TemplateElements(template, (node) =>
@@ -917,6 +971,11 @@ function assertBatchImportR8GlobalHostSourceContract(hostSource) {
   const targetFunctions = batchImportR8FindTopLevelFunction(hostSource.scripts, 'onTargetPageClick')
   const confirmFunctions = batchImportR8FindTopLevelFunction(hostSource.scripts, 'onSharedBatchImportConfirm')
   const builderFunctions = batchImportR8FindTopLevelFunction(hostSource.scripts, 'buildBatchImportTargetPages')
+  const setupModalFunctions = batchImportR8FindTopLevelFunction(hostSource.scripts, 'setupBatchImportModal')
+  const nameFunctions = batchImportR8FindTopLevelFunction(hostSource.scripts, 'currentPageName')
+  const resourcePages = batchImportR8FindTopLevelVariableDeclaration(hostSource.scripts, 'resourcePages')
+  const decorateImports = batchImportR8ScriptImport(hostSource.scripts, 'decorateResourcePages', '../../composables/useCategoryRegistryOverlay')
+  const typeLabelImports = batchImportR8ScriptImport(hostSource.scripts, 'batchImportResourceTypeLabel', '../../utils/batchImportDisplay')
   const propsInterfaces = []
   for (const sourceFile of hostSource.scripts) for (const statement of sourceFile.statements) {
     if (ts.isInterfaceDeclaration(statement) && statement.name.text === 'Props') propsInterfaces.push(statement)
@@ -960,9 +1019,96 @@ function assertBatchImportR8GlobalHostSourceContract(hostSource) {
     const classes = batchImportR8TemplateAttributeValue(node, 'class')
     return typeof classes === 'string' && classes.split(/\s+/).includes('batch-import-overlay')
   })
+  const resourceProjection = resourcePages.length === 1 && resourcePages[0].initializer &&
+    batchImportR8HasDirectCall(resourcePages[0].initializer, 'decorateResourcePages') &&
+    batchImportR8ContainsPropertyPath(resourcePages[0].initializer, 'props.pages') &&
+    batchImportR8ContainsPropertyPath(resourcePages[0].initializer, 'props.registryCategories') &&
+    batchImportR8HasDirectCall(resourcePages[0].initializer, 'currentPageName') &&
+    batchImportR8HasDirectCall(resourcePages[0].initializer, 'batchImportResourceTypeLabel')
+  const currentNameProjection = nameFunctions.length === 1 &&
+    batchImportR8ContainsPropertyPath(nameFunctions[0].body, 'props.registryCategories') &&
+    batchImportR8ContainsPropertyPath(nameFunctions[0].body, 'displayName') &&
+    batchImportR8ContainsPropertyPath(nameFunctions[0].body, 'props.pages')
+  const targetBuilderUsesProjection = builderFunctions.length === 1 && (() => {
+    const builderBody = builderFunctions[0].body
+    const filterCalls = batchImportR8FindCallExpressions(builderBody, 'resourcePages.value.filter')
+    if (filterCalls.length !== 1 || filterCalls[0].arguments.length !== 1 || !ts.isArrowFunction(filterCalls[0].arguments[0]) ||
+        filterCalls[0].arguments[0].parameters.length !== 1 || !ts.isIdentifier(filterCalls[0].arguments[0].parameters[0].name)) return false
+    const filterCallback = filterCalls[0].arguments[0]
+    const filterPageName = filterCallback.parameters[0].name.text
+    if (!batchImportR8HasCallWithPaths(filterCallback.body, 'configById.has', [filterPageName + '.id'])) return false
+
+    const mapCalls = []
+    walkBatchImportR8Ts(builderBody, (candidate) => {
+      if (!ts.isCallExpression(candidate) || !ts.isPropertyAccessExpression(candidate.expression) ||
+          candidate.expression.name.text !== 'map' || candidate.expression.expression !== filterCalls[0] ||
+          candidate.arguments.length !== 1 || !ts.isArrowFunction(candidate.arguments[0])) return
+      mapCalls.push(candidate)
+    })
+    if (mapCalls.length !== 1) return false
+    const mapCallback = mapCalls[0].arguments[0]
+    if (mapCallback.parameters.length !== 1 || !ts.isIdentifier(mapCallback.parameters[0].name) || !ts.isBlock(mapCallback.body)) return false
+    const resourcePageName = mapCallback.parameters[0].name.text
+    const configDeclarations = []
+    const returnStatements = []
+    for (const statement of mapCallback.body.statements) {
+      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) {
+        const initializer = declaration.initializer
+        if (!ts.isIdentifier(declaration.name) || !initializer || !ts.isCallExpression(initializer) ||
+            batchImportR8PropertyPath(initializer.expression) !== 'configById.get' || initializer.arguments.length !== 1 ||
+            batchImportR8PropertyPath(initializer.arguments[0]) !== resourcePageName + '.id') continue
+        configDeclarations.push({ declaration, statement })
+      }
+      if (ts.isReturnStatement(statement) && statement.expression && ts.isObjectLiteralExpression(statement.expression)) {
+        returnStatements.push(statement)
+      }
+    }
+    if (configDeclarations.length !== 1 || returnStatements.length !== 1) return false
+    const configName = configDeclarations[0].declaration.name.text
+    const configStatementIndex = mapCallback.body.statements.indexOf(configDeclarations[0].statement)
+    const returnStatementIndex = mapCallback.body.statements.indexOf(returnStatements[0])
+    const output = returnStatements[0].expression
+    const memberInitializer = (name) => {
+      const members = batchImportR8FindObjectMembers(output, name)
+      return members.length === 1 && ts.isPropertyAssignment(members[0]) ? members[0].initializer : null
+    }
+    const idValue = memberInitializer('id')
+    const nameValue = memberInitializer('name')
+    const iconValue = memberInitializer('icon')
+    const resourceTypesValue = memberInitializer('resourceTypes')
+    return configStatementIndex >= 0 && configStatementIndex < returnStatementIndex &&
+      batchImportR8PropertyPath(idValue) === configName + '.id' &&
+      batchImportR8PropertyPath(nameValue) === resourcePageName + '.name' &&
+      batchImportR8PropertyPath(iconValue) === resourcePageName + '.icon' &&
+      !!resourceTypesValue && ts.isArrayLiteralExpression(resourceTypesValue) && resourceTypesValue.elements.length === 1 &&
+      batchImportR8PropertyPath(resourceTypesValue.elements[0]) === configName + '.type'
+  })()
+  const watcherCalls = batchImportR8FindCallExpressions(hostSource.scripts[0], 'watch')
+  const watcher = watcherCalls.length === 1 ? watcherCalls[0] : null
+  const watcherInputs = watcher && ts.isArrowFunction(watcher.arguments[0]) ? watcher.arguments[0].body : null
+  const watcherCallback = watcher && ts.isArrowFunction(watcher.arguments[1]) ? watcher.arguments[1].body : null
+  const refsWatched = !!watcherInputs && batchImportR8ContainsPropertyPath(watcherInputs, 'batchImportTargetDialog.value') &&
+    batchImportR8ContainsPropertyPath(watcherInputs, 'sharedBatchImportDialog.value.dialogContainer')
+  const refHandoffReady = !!watcherCallback && batchImportR8HasDirectCall(watcherCallback, 'nextTick') &&
+    batchImportR8HasDirectCall(watcherCallback, 'getCurrentBatchImportModal') &&
+    batchImportR8HasDirectCall(watcherCallback, 'setupBatchImportModal') &&
+    batchImportR8HasGuardedReturn(watcherCallback, (condition) => batchImportR8ContainsPropertyPath(condition, 'modal.isConnected')) &&
+    batchImportR8FindCallIndex(watcherCallback, 'getCurrentBatchImportModal') < batchImportR8FindCallIndex(watcherCallback, 'setupBatchImportModal') &&
+    batchImportR8HasPathComparison(watcherCallback, 'current.operationId', ts.SyntaxKind.ExclamationEqualsEqualsToken, 'operationId') &&
+    batchImportR8HasPathComparison(watcherCallback, 'epoch', ts.SyntaxKind.ExclamationEqualsEqualsToken, 'batchImportFocusEpoch') &&
+    batchImportR8HasPathComparison(watcherCallback, 'batchImportFocusOperationId', ts.SyntaxKind.ExclamationEqualsEqualsToken, 'operationId') &&
+    batchImportR8ContainsPropertyPath(watcherCallback, 'batchImportActiveModal.value') &&
+    batchImportR8ContainsPropertyPath(watcherCallback, 'modal.isConnected')
+  const focusScopeLifecycle = setupModalFunctions.length === 1 &&
+    batchImportR8HasDirectCall(setupModalFunctions[0].body, 'activateFocusTrap') &&
+    batchImportR8HasDirectCall(setupModalFunctions[0].body, 'isolateBatchImportBackground') &&
+    batchImportR8HasDirectCall(setupModalFunctions[0].body, 'teardownTrap') &&
+    batchImportR8HasDirectCall(setupModalFunctions[0].body, 'teardownIsolation')
   if (imports.length !== 1 || coordinatorDeclarations.length !== 1 || coordinatorFactoryCalls.length !== 1 || openFunctions.length !== 1 || builderFunctions.length !== 1 ||
       !propsDeclared || !propsTypeConnected || !usesPagesProvider || !usesCategoryProvider || !targetUsesNavigationProvider ||
-      !exposeHasOpen || !opensFromGlobal || !selectsTarget || !confirmsThroughCoordinator || components.length !== 1 || !confirmWired || overlayOwners.length !== 1) {
+      !exposeHasOpen || !opensFromGlobal || !selectsTarget || !confirmsThroughCoordinator || components.length !== 1 || !confirmWired || overlayOwners.length !== 1 ||
+      decorateImports.length !== 1 || typeLabelImports.length !== 1 || !resourceProjection || !currentNameProjection || !targetBuilderUsesProjection ||
+      watcherCalls.length !== 1 || !refsWatched || !refHandoffReady || !focusScopeLifecycle) {
     throw new Error('R8 GlobalBatchImportHost must own one shared coordinator and expose the real import flow')
   }
   return Object.freeze({
@@ -973,6 +1119,8 @@ function assertBatchImportR8GlobalHostSourceContract(hostSource) {
     globalOpen: 'coordinator.openFromGlobal(buildBatchImportTargetPages())',
     targetSelection: 'coordinator.onTargetPageSelected',
     sharedConfirm: 'coordinator.confirm',
+    nameProjection: 'decorateResourcePages(props.pages, props.registryCategories) -> currentPageName -> resourcePages.value',
+    focusRefHandoff: 'single Host watcher refs -> nextTick epoch/operation guard -> connected active modal setup',
   })
 }
 
@@ -1359,7 +1507,715 @@ function assertBatchImportR8ViteSourceContract(sourceFile) {
   })
 }
 
+function batchImportR8FindCallExpressions(node, calleePath) {
+  const found = []
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isCallExpression(candidate) && batchImportR8PropertyPath(candidate.expression) === calleePath) found.push(candidate)
+  })
+  return found
+}
+
+function batchImportR8HasDirectCall(node, calleePath) {
+  return batchImportR8FindCallExpressions(node, calleePath).length > 0
+}
+
+function batchImportR8ContainsPropertyPath(node, expectedPath) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (batchImportR8PropertyPath(candidate) === expectedPath) found = true
+  })
+  return found
+}
+
+function batchImportR8ContainsAssignment(node, leftPath, rightLiteral) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (!ts.isBinaryExpression(candidate) || candidate.operatorToken.kind !== ts.SyntaxKind.EqualsToken ||
+        batchImportR8PropertyPath(candidate.left) !== leftPath) return
+    const rightMatches = typeof rightLiteral === 'boolean'
+      ? candidate.right.kind === (rightLiteral ? ts.SyntaxKind.TrueKeyword : ts.SyntaxKind.FalseKeyword)
+      : batchImportR8StringLiteral(candidate.right, rightLiteral)
+    if (rightMatches) found = true
+  })
+  return found
+}
+
+function batchImportR8ContainsStringLiteral(node, expected) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (batchImportR8StringLiteral(candidate, expected)) found = true
+  })
+  return found
+}
+
+function batchImportR8HasCallWithFirstString(node, calleePath, firstArgument) {
+  return batchImportR8FindCallExpressions(node, calleePath).some((call) => batchImportR8StringLiteral(call.arguments[0], firstArgument))
+}
+
+function batchImportR8HasCallWithPaths(node, calleePath, expectedPaths) {
+  return batchImportR8FindCallExpressions(node, calleePath).some((call) =>
+    expectedPaths.every((expected) => call.arguments.some((argument) => batchImportR8ContainsPropertyPath(argument, expected))))
+}
+
+function batchImportR8HasReturnInStatement(statement) {
+  if (!statement) return false
+  if (ts.isReturnStatement(statement)) return true
+  return ts.isBlock(statement) && statement.statements.some(ts.isReturnStatement)
+}
+
+function batchImportR8HasGuardedReturn(node, conditionCheck) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isIfStatement(candidate) && conditionCheck(candidate.expression) && batchImportR8HasReturnInStatement(candidate.thenStatement)) found = true
+  })
+  return found
+}
+
+function batchImportR8HasTypeofStringGuard(node, expectedPath) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (!ts.isBinaryExpression(candidate) || candidate.operatorToken.kind !== ts.SyntaxKind.ExclamationEqualsEqualsToken) return
+    const left = candidate.left
+    const right = candidate.right
+    if (ts.isTypeOfExpression(left) && batchImportR8PropertyPath(left.expression) === expectedPath && batchImportR8StringLiteral(right, 'string')) found = true
+  })
+  return found
+}
+
+function batchImportR8HasNegatedPropertyPath(node, expectedPath) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isPrefixUnaryExpression(candidate) && candidate.operator === ts.SyntaxKind.ExclamationToken &&
+        batchImportR8PropertyPath(candidate.operand) === expectedPath) found = true
+  })
+  return found
+}
+
+function batchImportR8HasNegatedCall(node, calleePath) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isPrefixUnaryExpression(candidate) && candidate.operator === ts.SyntaxKind.ExclamationToken &&
+        ts.isCallExpression(candidate.operand) && batchImportR8PropertyPath(candidate.operand.expression) === calleePath) found = true
+  })
+  return found
+}
+
+function batchImportR8FlattenLogicalOr(node) {
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+    return [...batchImportR8FlattenLogicalOr(node.left), ...batchImportR8FlattenLogicalOr(node.right)]
+  }
+  return [node]
+}
+
+function batchImportR8HasInvalidImportInputGuard(fn) {
+  if (!fn || !fn.body) return false
+  let found = false
+  walkBatchImportR8Ts(fn.body, (candidate) => {
+    if (!ts.isIfStatement(candidate) || !ts.isBinaryExpression(candidate.expression) ||
+        candidate.expression.operatorToken.kind !== ts.SyntaxKind.BarBarToken) return
+    const condition = candidate.expression
+    const terms = batchImportR8FlattenLogicalOr(condition)
+    const plainObjectReject = terms.some((term) => batchImportR8HasNegatedCall(term, 'isPlainObjectImport') &&
+      batchImportR8FindCallExpressions(term, 'isPlainObjectImport').some((call) => batchImportR8PropertyPath(call.arguments[0]) === 'input'))
+    if (plainObjectReject && batchImportR8HasTypeofStringGuard(condition, 'input.pageId') &&
+        batchImportR8HasTypeofStringGuard(condition, 'input.pageResourceType') &&
+        batchImportR8HasNegatedPropertyPath(condition, 'input.pageId') &&
+        batchImportR8HasNegatedPropertyPath(condition, 'input.pageResourceType') &&
+        batchImportR8HasCallWithFirstString(candidate.thenStatement, 'importSourceFail', 'INVALID_INPUT')) found = true
+  })
+  return found
+}
+
+function batchImportR8HasInvalidSourceTokenGuard(fn) {
+  if (!fn || !fn.body) return false
+  let found = false
+  walkBatchImportR8Ts(fn.body, (candidate) => {
+    if (!ts.isIfStatement(candidate) || !ts.isBinaryExpression(candidate.expression) ||
+        candidate.expression.operatorToken.kind !== ts.SyntaxKind.BarBarToken) return
+    const condition = candidate.expression
+    const terms = batchImportR8FlattenLogicalOr(condition)
+    const plainObjectReject = terms.some((term) => batchImportR8HasNegatedCall(term, 'isPlainObjectImport') &&
+      batchImportR8FindCallExpressions(term, 'isPlainObjectImport').some((call) => batchImportR8PropertyPath(call.arguments[0]) === 'input'))
+    if (plainObjectReject && batchImportR8HasTypeofStringGuard(condition, 'input.sourceToken') &&
+        batchImportR8HasNegatedPropertyPath(condition, 'input.sourceToken') &&
+        batchImportR8ContainsStringLiteral(candidate.thenStatement, 'INVALID_INPUT') &&
+        batchImportR8ContainsPropertyPath(candidate.thenStatement, 'ok')) found = true
+  })
+  return found
+}
+
+function batchImportR8HasCancellationGuard(fn) {
+  if (!fn || !fn.body) return false
+  let found = false
+  walkBatchImportR8Ts(fn.body, (candidate) => {
+    if (ts.isIfStatement(candidate) && batchImportR8ContainsOrPair(candidate.expression,
+      (node) => batchImportR8PropertyPath(node) === 'result.canceled',
+      (node) => batchImportR8HasNegatedPropertyPath(node, 'result.filePaths.length')) &&
+      batchImportR8HasCallWithFirstString(candidate.thenStatement, 'importSourceFail', 'CANCELLED')) found = true
+  })
+  return found
+}
+
+function batchImportR8HasGuardedImportFailure(fn, conditionCheck, code) {
+  if (!fn || !fn.body) return false
+  let found = false
+  walkBatchImportR8Ts(fn.body, (candidate) => {
+    if (ts.isIfStatement(candidate) && conditionCheck(candidate.expression) &&
+        batchImportR8HasCallWithFirstString(candidate.thenStatement, 'importSourceFail', code)) found = true
+  })
+  return found
+}
+
+function batchImportR8HasElementAccessIndex(node, objectPath, index) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isElementAccessExpression(candidate) && batchImportR8PropertyPath(candidate.expression) === objectPath &&
+        candidate.argumentExpression && ts.isNumericLiteral(candidate.argumentExpression) &&
+        Number(candidate.argumentExpression.text) === index) found = true
+  })
+  return found
+}
+
+function batchImportR8HasComparison(node, leftPath, operatorKind, literal) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (!ts.isBinaryExpression(candidate) || candidate.operatorToken.kind !== operatorKind ||
+        batchImportR8PropertyPath(candidate.left) !== leftPath) return
+    const rightMatches = typeof literal === 'number'
+      ? ts.isNumericLiteral(candidate.right) && Number(candidate.right.text) === literal
+      : batchImportR8StringLiteral(candidate.right, literal)
+    if (rightMatches) found = true
+  })
+  return found
+}
+
+function batchImportR8HasElementAccessComparison(node, objectPath, argumentName, operatorKind, literal) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (!ts.isBinaryExpression(candidate) || candidate.operatorToken.kind !== operatorKind || !ts.isElementAccessExpression(candidate.left)) return
+    const access = candidate.left
+    if (batchImportR8PropertyPath(access.expression) !== objectPath || !access.argumentExpression ||
+        !ts.isIdentifier(access.argumentExpression) || access.argumentExpression.text !== argumentName ||
+        !batchImportR8StringLiteral(candidate.right, literal)) return
+    found = true
+  })
+  return found
+}
+
+function batchImportR8HasPathComparison(node, leftPath, operatorKind, rightPath) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isBinaryExpression(candidate) && candidate.operatorToken.kind === operatorKind &&
+        batchImportR8PropertyPath(candidate.left) === leftPath && batchImportR8PropertyPath(candidate.right) === rightPath) found = true
+  })
+  return found
+}
+
+function batchImportR8FindCallIndex(node, calleePath, firstStringArgument) {
+  const call = batchImportR8FindCallExpressions(node, calleePath)
+    .find((candidate) => firstStringArgument === undefined || batchImportR8StringLiteral(candidate.arguments[0], firstStringArgument))
+  return call ? call.getStart() : -1
+}
+
+function batchImportR8ContainsDeletePath(node, expectedPath) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isDeleteExpression(candidate) && batchImportR8PropertyPath(candidate.expression) === expectedPath) found = true
+  })
+  return found
+}
+
+function batchImportR8ContainsElementAccess(node, objectPath, argumentName) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isElementAccessExpression(candidate) && batchImportR8PropertyPath(candidate.expression) === objectPath &&
+        candidate.argumentExpression && ts.isIdentifier(candidate.argumentExpression) && candidate.argumentExpression.text === argumentName) found = true
+  })
+  return found
+}
+
+function batchImportR8ContainsDeleteElementAccess(node, objectPath, argumentName) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (!ts.isDeleteExpression(candidate) || !ts.isElementAccessExpression(candidate.expression)) return
+    const access = candidate.expression
+    if (batchImportR8PropertyPath(access.expression) === objectPath && access.argumentExpression &&
+        ts.isIdentifier(access.argumentExpression) && access.argumentExpression.text === argumentName) found = true
+  })
+  return found
+}
+
+function batchImportR8HasGuardedThrow(node, conditionCheck) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isIfStatement(candidate) && conditionCheck(candidate.expression) && (() => {
+      let nestedThrow = false
+      walkBatchImportR8Ts(candidate.thenStatement, (child) => { if (ts.isThrowStatement(child)) nestedThrow = true })
+      return nestedThrow
+    })()) found = true
+  })
+  return found
+}
+
+function batchImportR8HasGuardedCall(node, conditionCheck, calleePath) {
+  let found = false
+  walkBatchImportR8Ts(node, (candidate) => {
+    if (ts.isIfStatement(candidate) && conditionCheck(candidate.expression) &&
+        batchImportR8FindCallExpressions(candidate.thenStatement, calleePath).length > 0) found = true
+  })
+  return found
+}
+
+function batchImportR8FindStatementCallIndex(fn, calleePath, firstStringArgument) {
+  if (!fn || !fn.body || !ts.isBlock(fn.body)) return -1
+  return fn.body.statements.findIndex((statement) => batchImportR8FindCallExpressions(statement, calleePath)
+    .some((call) => firstStringArgument === undefined || batchImportR8StringLiteral(call.arguments[0], firstStringArgument)))
+}
+
+function batchImportR8FindStatementIfIndex(fn, conditionCheck) {
+  if (!fn || !fn.body || !ts.isBlock(fn.body)) return -1
+  return fn.body.statements.findIndex((statement) => ts.isIfStatement(statement) && conditionCheck(statement.expression) &&
+    batchImportR8HasReturnInStatement(statement.thenStatement))
+}
+
+function batchImportR8FindSecureHandler(registerFunction, channel) {
+  const matches = batchImportR8FindCallExpressions(registerFunction.body, 'secureHandle').filter((call) =>
+    batchImportR8StringLiteral(call.arguments[1], channel))
+  if (matches.length !== 1 || !ts.isArrowFunction(matches[0].arguments[2]) || !ts.isBlock(matches[0].arguments[2].body)) return null
+  return matches[0].arguments[2]
+}
+
+function batchImportR8DialogRequestHasMode(callback, mode) {
+  const calls = batchImportR8FindCallExpressions(callback, 'dialog.showOpenDialog')
+  if (calls.length !== 1 || calls[0].arguments.length < 2 || !ts.isObjectLiteralExpression(calls[0].arguments[1])) return false
+  const properties = batchImportR8FindObjectMembers(calls[0].arguments[1], 'properties')
+  const value = properties.length === 1 ? batchImportR8ObjectMemberValue(properties[0]) : null
+  return !!value && ts.isArrayLiteralExpression(value) && value.elements.length === 1 && batchImportR8StringLiteral(value.elements[0], mode)
+}
+
+function batchImportR8AssertDialogHandlerSource(sourceFile) {
+  const register = batchImportR8FindTopLevelFunction([sourceFile], 'registerIpcHandlers')
+  if (register.length !== 1 || !register[0].body) throw new Error('R8 source contract failed: main-import-source-selection-token-lifecycle')
+  const folder = batchImportR8FindSecureHandler(register[0], 'import-select-folder-source')
+  const file = batchImportR8FindSecureHandler(register[0], 'import-select-file-source')
+  const release = batchImportR8FindSecureHandler(register[0], 'import-source-release')
+  const contractId = 'main-import-source-selection-token-lifecycle'
+  const folderPolicy = folder && batchImportR8FindCallExpressions(folder.body, 'resolvePageImportPolicy')
+  const folderDialog = folder && batchImportR8FindCallIndex(folder.body, 'dialog.showOpenDialog')
+  const folderToken = folder && batchImportR8FindCallExpressions(folder.body, 'sourceToken.createSourceToken')
+  const folderRealpath = folder && batchImportR8FindCallExpressions(folder.body, 'fs.realpathSync')
+  const folderCancel = folder && batchImportR8HasCancellationGuard(folder)
+  if (!folder || !file || !release || !batchImportR8HasInvalidImportInputGuard(folder) ||
+      !batchImportR8HasTypeofStringGuard(folder.body, 'input.pageResourceType') || !batchImportR8HasCallWithPaths(folder.body,
+        'resolvePageImportPolicy', ['input.pageId', 'input.pageResourceType']) || !batchImportR8HasGuardedReturn(folder.body,
+        (condition) => ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken &&
+          batchImportR8PropertyPath(condition.operand) === 'pol.ok') ||
+      !batchImportR8DialogRequestHasMode(folder, 'openDirectory') || !folderCancel || folderPolicy.length !== 1 ||
+      folderDialog < 0 || folderRealpath.length !== 1 || !batchImportR8HasElementAccessIndex(folderRealpath[0].arguments[0], 'result.filePaths', 0) || folderToken.length !== 1 ||
+      !batchImportR8HasCallWithPaths(folderToken[0], 'sourceToken.createSourceToken', ['event.sender.id', 'pol.canonicalPageId', 'pol.canonicalPageResourceType', 'snap', 'realPath']) ||
+      !batchImportR8ContainsPropertyPath(folder.body, 'pol.policy.policyId') || !batchImportR8ContainsPropertyPath(folder.body, 'pol.policyVersion') ||
+      !batchImportR8ContainsPropertyPath(folder.body, 'pol.policy.strategy') || !batchImportR8ContainsPropertyPath(folder.body, 'pol.policy.extensions') ||
+      !batchImportR8ContainsStringLiteral(folderToken[0], 'folder')) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+  const folderPolicyIndex = batchImportR8FindCallIndex(folder.body, 'resolvePageImportPolicy')
+  const folderTokenIndex = batchImportR8FindCallIndex(folder.body, 'sourceToken.createSourceToken')
+  const folderCancelIndex = batchImportR8FindCallIndex(folder.body, 'importSourceFail', 'CANCELLED')
+  const folderInputStatementIndex = batchImportR8FindStatementCallIndex(folder, 'importSourceFail', 'INVALID_INPUT')
+  const folderPolicyStatementIndex = batchImportR8FindStatementCallIndex(folder, 'resolvePageImportPolicy')
+  const folderPolicyGuardStatementIndex = batchImportR8FindStatementIfIndex(folder, (condition) =>
+    ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken &&
+    batchImportR8PropertyPath(condition.operand) === 'pol.ok')
+  const folderDialogStatementIndex = batchImportR8FindStatementCallIndex(folder, 'dialog.showOpenDialog')
+  const folderTokenStatementIndex = batchImportR8FindStatementCallIndex(folder, 'sourceToken.createSourceToken')
+  const folderCancelStatementIndex = batchImportR8FindStatementCallIndex(folder, 'importSourceFail', 'CANCELLED')
+  if (folderPolicyIndex < 0 || folderDialog <= folderPolicyIndex || folderCancelIndex <= folderDialog ||
+      folderTokenIndex <= folderCancelIndex || folderInputStatementIndex < 0 ||
+      folderPolicyStatementIndex <= folderInputStatementIndex || folderPolicyGuardStatementIndex <= folderPolicyStatementIndex ||
+      folderDialogStatementIndex <= folderPolicyGuardStatementIndex || folderCancelStatementIndex >= folderTokenStatementIndex) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+
+  const filePolicy = batchImportR8FindCallExpressions(file.body, 'resolvePageImportPolicy')
+  const fileToken = batchImportR8FindCallExpressions(file.body, 'sourceToken.createSourceToken')
+  const fileChosen = batchImportR8FindVariableDeclaration([sourceFile], 'chosen')
+  const fileRealpath = batchImportR8FindCallExpressions(file.body, 'fs.realpathSync')
+  const fileStat = batchImportR8FindCallExpressions(file.body, 'fs.statSync')
+  const fileIsAccepted = batchImportR8FindVariableDeclaration([sourceFile], 'isAccepted')
+  const filePolicyIndex = batchImportR8FindCallIndex(file.body, 'resolvePageImportPolicy')
+  const fileCancelIndex = batchImportR8FindCallIndex(file.body, 'importSourceFail', 'CANCELLED')
+  const fileTokenIndex = batchImportR8FindCallIndex(file.body, 'sourceToken.createSourceToken')
+  const fileDialogIndex = batchImportR8FindCallIndex(file.body, 'dialog.showOpenDialog')
+  const fileInputStatementIndex = batchImportR8FindStatementCallIndex(file, 'importSourceFail', 'INVALID_INPUT')
+  const filePolicyStatementIndex = batchImportR8FindStatementCallIndex(file, 'resolvePageImportPolicy')
+  const filePolicyGuardStatementIndex = batchImportR8FindStatementIfIndex(file, (condition) =>
+    ts.isPrefixUnaryExpression(condition) && condition.operator === ts.SyntaxKind.ExclamationToken &&
+    batchImportR8PropertyPath(condition.operand) === 'pol.ok')
+  const fileDialogStatementIndex = batchImportR8FindStatementCallIndex(file, 'dialog.showOpenDialog')
+  const fileCancelStatementIndex = batchImportR8FindStatementCallIndex(file, 'importSourceFail', 'CANCELLED')
+  const fileTokenStatementIndex = batchImportR8FindStatementCallIndex(file, 'sourceToken.createSourceToken')
+  if (!batchImportR8HasInvalidImportInputGuard(file) || !batchImportR8HasTypeofStringGuard(file.body, 'input.pageId') || !batchImportR8HasTypeofStringGuard(file.body, 'input.pageResourceType') ||
+      !batchImportR8HasCallWithPaths(file.body, 'resolvePageImportPolicy', ['input.pageId', 'input.pageResourceType']) ||
+      !batchImportR8HasGuardedReturn(file.body, (condition) => ts.isPrefixUnaryExpression(condition) &&
+        condition.operator === ts.SyntaxKind.ExclamationToken && batchImportR8PropertyPath(condition.operand) === 'pol.ok') ||
+      !batchImportR8DialogRequestHasMode(file, 'openFile') || !batchImportR8HasCancellationGuard(file) ||
+      filePolicy.length !== 1 || fileToken.length !== 1 || filePolicyIndex < 0 || fileDialogIndex <= filePolicyIndex ||
+      fileCancelIndex < 0 || fileTokenIndex <= fileDialogIndex || fileCancelIndex >= fileTokenIndex ||
+      fileInputStatementIndex < 0 || filePolicyStatementIndex <= fileInputStatementIndex ||
+      filePolicyGuardStatementIndex <= filePolicyStatementIndex || fileDialogStatementIndex <= filePolicyGuardStatementIndex ||
+      fileCancelStatementIndex >= fileTokenStatementIndex ||
+      !batchImportR8HasCallWithPaths(fileToken[0], 'sourceToken.createSourceToken', ['event.sender.id', 'pol.canonicalPageId', 'pol.canonicalPageResourceType', 'snap', 'realPath', 'ext']) ||
+      !batchImportR8ContainsPropertyPath(file.body, 'pol.policy.policyId') || !batchImportR8ContainsPropertyPath(file.body, 'pol.policyVersion') ||
+      !batchImportR8ContainsPropertyPath(file.body, 'pol.policy.strategy') || !batchImportR8ContainsPropertyPath(file.body, 'pol.policy.extensions') ||
+      !batchImportR8ContainsStringLiteral(fileToken[0], 'file') ||
+      fileChosen.length !== 1 || !batchImportR8HasElementAccessIndex(fileChosen[0].initializer, 'result.filePaths', 0) ||
+      fileRealpath.length !== 1 || batchImportR8PropertyPath(fileRealpath[0].arguments[0]) !== 'chosen' ||
+      fileStat.length !== 1 || batchImportR8PropertyPath(fileStat[0].arguments[0]) !== 'realPath' ||
+      !batchImportR8ContainsCall(file.body, 'stat', 'isFile') || !batchImportR8HasGuardedImportFailure(file,
+        (condition) => batchImportR8HasNegatedCall(condition, 'stat.isFile'), 'NOT_A_FILE') ||
+      fileIsAccepted.length !== 1 || !fileIsAccepted[0].initializer ||
+      !batchImportR8HasCallWithFirstString(fileIsAccepted[0].initializer, 'accepted.includes', '*') ||
+      !batchImportR8HasDirectCall(fileIsAccepted[0].initializer, 'accepted.some') ||
+      !batchImportR8HasComparison(fileIsAccepted[0].initializer, 'e', ts.SyntaxKind.ExclamationEqualsEqualsToken, '<folder>') ||
+      !batchImportR8HasDirectCall(fileIsAccepted[0].initializer, 'e.toLowerCase') ||
+      !batchImportR8HasDirectCall(fileIsAccepted[0].initializer, 'ext.toLowerCase') ||
+      !batchImportR8HasCallWithPaths(file.body, 'path.extname', ['realPath']) ||
+      !batchImportR8HasGuardedImportFailure(file,
+        (condition) => batchImportR8HasNegatedPropertyPath(condition, 'isAccepted'), 'EXTENSION_NOT_ACCEPTED')) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+
+  const releaseBody = release.body
+  const senderGuard = batchImportR8HasGuardedReturn(releaseBody, (condition) => {
+    let found = false
+    walkBatchImportR8Ts(condition, (node) => {
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+          (batchImportR8PropertyPath(node.left) === 'st.source.webContentsId' && batchImportR8PropertyPath(node.right) === 'senderId' ||
+           batchImportR8PropertyPath(node.right) === 'st.source.webContentsId' && batchImportR8PropertyPath(node.left) === 'senderId')) found = true
+    })
+    return found && batchImportR8HasNegatedPropertyPath(condition, 'st.ok')
+  })
+  const senderGuardIndex = batchImportR8FindStatementIfIndex(release, (condition) => {
+    let found = false
+    walkBatchImportR8Ts(condition, (node) => {
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+          batchImportR8PropertyPath(node.left) === 'st.source.webContentsId' && batchImportR8PropertyPath(node.right) === 'senderId') found = true
+    })
+    return found
+  })
+  const revokeIndex = batchImportR8FindStatementCallIndex(release, 'sourceToken.revokeSource')
+  const revokeDraftIndex = batchImportR8FindStatementCallIndex(release, 'draftSession.revokeBySource')
+  const senderId = batchImportR8FindVariableDeclaration([sourceFile], 'senderId')
+  const sourceLookupIndex = batchImportR8FindStatementCallIndex(release, 'sourceToken.getSourceToken')
+  let senderFailure = false
+  walkBatchImportR8Ts(releaseBody, (node) => {
+    if (ts.isIfStatement(node) && batchImportR8HasNegatedPropertyPath(node.expression, 'st.ok') &&
+        batchImportR8HasReturnInStatement(node.thenStatement) &&
+        batchImportR8ContainsStringLiteral(node.thenStatement, 'SOURCE_TOKEN_NOT_FOUND')) {
+      let ownerMismatch = false
+      walkBatchImportR8Ts(node.expression, (candidate) => {
+        if (ts.isBinaryExpression(candidate) && candidate.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+            batchImportR8PropertyPath(candidate.left) === 'st.source.webContentsId' &&
+            batchImportR8PropertyPath(candidate.right) === 'senderId') ownerMismatch = true
+      })
+      if (ownerMismatch) senderFailure = true
+    }
+  })
+  if (!batchImportR8HasInvalidSourceTokenGuard(release) ||
+      !batchImportR8HasCallWithPaths(releaseBody, 'sourceToken.getSourceToken', ['input.sourceToken']) || !senderGuard ||
+      senderId.length !== 1 || batchImportR8PropertyPath(senderId[0].initializer) !== 'event.sender.id' ||
+      !batchImportR8HasCallWithPaths(releaseBody, 'sourceToken.revokeSource', ['input.sourceToken']) || senderGuardIndex < 0 ||
+      !senderFailure || sourceLookupIndex < 0 || sourceLookupIndex >= senderGuardIndex ||
+      revokeIndex <= senderGuardIndex || revokeDraftIndex < revokeIndex ||
+      !batchImportR8HasCallWithPaths(releaseBody, 'draftSession.revokeBySource', ['input.sourceToken'])) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+}
+
+function batchImportR8AssertBatchImportDialogSource(source) {
+  const contractId = 'batch-import-dialog-confirm-cancel-state'
+  const overlays = collectBatchImportR8TemplateElements(source.template, (node) => {
+    const classes = batchImportR8TemplateAttributeValue(node, 'class')
+    return typeof classes === 'string' && classes.split(/\s+/).includes('batch-import-overlay')
+  })
+  const dialogs = collectBatchImportR8TemplateElements(source.template, (node) => {
+    const classes = batchImportR8TemplateAttributeValue(node, 'class')
+    return typeof classes === 'string' && classes.split(/\s+/).includes('batch-import-content')
+  })
+  const primary = batchImportR8FindTopLevelFunction(source.scripts, 'handlePrimaryAction')
+  const confirm = batchImportR8FindTopLevelFunction(source.scripts, 'handleConfirm')
+  const cancel = batchImportR8FindTopLevelFunction(source.scripts, 'handleCancel')
+  const confirmEmits = []
+  for (const script of source.scripts) confirmEmits.push(...batchImportR8FindCallExpressions(script, 'emit').filter((call) =>
+    batchImportR8StringLiteral(call.arguments[0], 'confirm')))
+  const targetDescriptor = batchImportR8FindTopLevelVariableDeclaration(source.scripts, 'targetDescriptor')
+  const confirmStats = batchImportR8FindTopLevelVariableDeclaration(source.scripts, 'confirmStats')
+  const descriptorUsesPolicy = targetDescriptor.length === 1 && targetDescriptor[0].initializer &&
+    batchImportR8ContainsPropertyPath(targetDescriptor[0].initializer, 'registeredCtx.value') &&
+    batchImportR8ContainsPropertyPath(targetDescriptor[0].initializer, 'PRODUCTION_RESOURCE_CLASS_MAP')
+  const preflightUsesPolicy = confirmStats.length === 1 && confirmStats[0].initializer &&
+    batchImportR8ContainsPropertyPath(confirmStats[0].initializer, 'registeredCtx.value') &&
+    batchImportR8ContainsPropertyPath(confirmStats[0].initializer, 'targetDescriptor.value') &&
+    batchImportR8FindCallExpressions(confirmStats[0].initializer, 'preflightImportConflicts').length === 1
+  const dialogNode = dialogs.length === 1 ? dialogs[0].node : null
+  const openStep = primary.length === 1 ? primary[0].body : null
+  const stepCalls = openStep ? batchImportR8FindCallExpressions(openStep, 'moveToLocalStep') : []
+  const movesToMetadata = stepCalls.some((call) => batchImportR8StringLiteral(call.arguments[0], 'metadata'))
+  const movesToConfirm = stepCalls.some((call) => batchImportR8StringLiteral(call.arguments[0], 'confirm'))
+  if (overlays.length !== 1 || dialogs.length !== 1 || !dialogNode ||
+      batchImportR8TemplateAttributeValue(dialogNode, 'role') !== 'dialog' ||
+      batchImportR8TemplateAttributeValue(dialogNode, 'aria-modal') !== 'true' ||
+      primary.length !== 1 || confirm.length !== 1 || cancel.length !== 1 || confirmEmits.length !== 1 ||
+      !batchImportR8FindCallExpressions(openStep, 'handleConfirm').length || !movesToMetadata || !movesToConfirm ||
+      !batchImportR8ContainsPropertyPath(openStep, 'showCandidatesView.value') ||
+      !batchImportR8ContainsPropertyPath(openStep, 'showMetadataView.value') ||
+      !batchImportR8ContainsPropertyPath(openStep, 'showConfirmView.value') ||
+      !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => ts.isPrefixUnaryExpression(condition) &&
+        condition.operator === ts.SyntaxKind.ExclamationToken && batchImportR8PropertyPath(condition.operand) === 'internalVisible.value') ||
+      !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => batchImportR8PropertyPath(condition) === 'blocking.value') ||
+      !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => batchImportR8HasComparison(condition, 'localStep.value', ts.SyntaxKind.ExclamationEqualsEqualsToken, 'confirm')) ||
+      !batchImportR8HasGuardedReturn(confirm[0].body, (condition) => batchImportR8HasComparison(condition, 'selected.length', ts.SyntaxKind.EqualsEqualsEqualsToken, 0)) ||
+      batchImportR8FindCallExpressions(confirm[0].body, 'getSelectedCandidates').length !== 1 ||
+      !batchImportR8ContainsStringLiteral(confirmEmits[0], 'confirm') ||
+      !batchImportR8ContainsPropertyPath(confirmEmits[0], 'selected') || !batchImportR8ContainsPropertyPath(confirmEmits[0], 'commonTags.value') ||
+      !batchImportR8HasGuardedReturn(cancel[0].body, (condition) => batchImportR8PropertyPath(condition) === 'blocking.value') ||
+      !batchImportR8ContainsPropertyPath(cancel[0].body, 'internalVisible.value') ||
+      !batchImportR8HasCallWithFirstString(cancel[0].body, 'emit', 'close') ||
+      batchImportR8FindCallExpressions(cancel[0].body, 'emit').some((call) => batchImportR8StringLiteral(call.arguments[0], 'confirm')) ||
+      !descriptorUsesPolicy || !preflightUsesPolicy ||
+      source.scripts.some((script) => batchImportR8FindCallExpressions(script, 'executeBatchImport').length > 0)) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+}
+
+function batchImportR8AssertElectronDevSource(sourceFile) {
+  const contractId = 'electron-dev-isolated-launcher'
+  const scripts = [sourceFile]
+  const parseArgs = batchImportR8FindTopLevelFunction(scripts, 'parseArgs')
+  const normalizeTemp = batchImportR8FindTopLevelFunction(scripts, 'normalizeTempDataInput')
+  const buildEnv = batchImportR8FindTopLevelFunction(scripts, 'buildElectronEnv')
+  const runLaunch = batchImportR8FindTopLevelFunction(scripts, 'runLaunch')
+  const signalHandlers = batchImportR8FindTopLevelFunction(scripts, 'installSignalHandlers')
+  const createSession = batchImportR8FindTopLevelFunction(scripts, 'createSession')
+  const spawnViteIndex = runLaunch.length === 1 ? batchImportR8FindStatementCallIndex(runLaunch[0], 'spawnVite') : -1
+  const isolateGuardIndex = runLaunch.length === 1 && runLaunch[0].body ? runLaunch[0].body.statements.findIndex((statement) =>
+    ts.isIfStatement(statement) && batchImportR8ContainsPropertyPath(statement.expression, 'args.isolateMisuse') &&
+    batchImportR8HasReturnInStatement(statement.thenStatement)) : -1
+  const smokeGuardIndex = runLaunch.length === 1 && runLaunch[0].body ? runLaunch[0].body.statements.findIndex((statement) =>
+    ts.isIfStatement(statement) && batchImportR8ContainsPropertyPath(statement.expression, 'args.smoke') &&
+    batchImportR8ContainsPropertyPath(statement.expression, 'args.tempData') &&
+    batchImportR8HasReturnInStatement(statement.thenStatement)) : -1
+  const spawnElectronIndex = runLaunch.length === 1 ? batchImportR8FindStatementCallIndex(runLaunch[0], 'spawnElectron') : -1
+  let afterSeparatorFailsIsolation = false
+  if (parseArgs.length === 1 && parseArgs[0].body) walkBatchImportR8Ts(parseArgs[0].body, (node) => {
+    if (!ts.isIfStatement(node) || batchImportR8PropertyPath(node.expression) !== 'afterSep') return
+    if (batchImportR8ContainsPropertyPath(node.thenStatement, 'isolateMisuse') &&
+        batchImportR8ContainsStringLiteral(node.thenStatement, '--temp-data') &&
+        batchImportR8ContainsCall(node.thenStatement, 'args.electronArgs', 'push')) afterSeparatorFailsIsolation = true
+  })
+  if (parseArgs.length !== 1 || buildEnv.length !== 1 || runLaunch.length !== 1 || signalHandlers.length !== 1 || createSession.length !== 1 ||
+      !batchImportR8ContainsStringLiteral(parseArgs[0], '--temp-data') || !batchImportR8ContainsStringLiteral(parseArgs[0], '--') ||
+      !batchImportR8HasComparison(parseArgs[0], 'a', ts.SyntaxKind.EqualsEqualsEqualsToken, '--') ||
+      !batchImportR8ContainsPropertyPath(parseArgs[0], 'afterSep') || !batchImportR8ContainsPropertyPath(parseArgs[0], 'isolateMisuse') ||
+      !afterSeparatorFailsIsolation || normalizeTemp.length !== 1 ||
+      !batchImportR8HasDirectCall(parseArgs[0], 'normalizeTempDataInput') ||
+      !batchImportR8ContainsCall(normalizeTemp[0], 'path', 'isAbsolute') ||
+      isolateGuardIndex < 0 || smokeGuardIndex < 0 ||
+      spawnViteIndex < 0 || spawnElectronIndex <= spawnViteIndex || isolateGuardIndex >= spawnViteIndex || smokeGuardIndex >= spawnViteIndex ||
+      !batchImportR8ContainsPropertyPath(buildEnv[0], 'env.GRM_TEMP_DATA_ROOT') ||
+      !batchImportR8ContainsDeletePath(buildEnv[0], 'env.ELECTRON_RUN_AS_NODE') ||
+      batchImportR8FindCallExpressions(runLaunch[0].body, 'spawnElectron').length !== 1 ||
+      batchImportR8FindCallExpressions(runLaunch[0].body, 'session.killAll').length < 2 ||
+      !batchImportR8ContainsCall(signalHandlers[0], 'session', 'killAll') ||
+      !batchImportR8ContainsPropertyPath(createSession[0], 'killAll')) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+}
+
+function batchImportR8AssertFixturePreloadSource(sourceFile) {
+  const contractId = 'r8-fixture-preload-default-off-owned-dialog'
+  const scripts = [sourceFile]
+  const resolveFixture = batchImportR8FindTopLevelFunction(scripts, 'resolveFixtureDirectory')
+  const exactDialog = batchImportR8FindTopLevelFunction(scripts, 'isExactFolderDialogRequest')
+  const installHarness = batchImportR8FindTopLevelFunction(scripts, 'installDialogFixtureHarness')
+  const installHook = batchImportR8FindTopLevelFunction(scripts, 'installDialogHookAtElectronLoad')
+  const topLevelOptIn = sourceFile.statements.some((statement) => ts.isIfStatement(statement) &&
+    batchImportR8ContainsAndPair(statement.expression,
+      (node) => batchImportR8PropertyEquals(node, 'process', 'type', 'browser'),
+      (node) => batchImportR8HasElementAccessComparison(node, 'process.env', 'FLAG_ENV', ts.SyntaxKind.EqualsEqualsEqualsToken, '1')) &&
+    batchImportR8FindCallExpressions(statement.thenStatement, 'installDialogHookAtElectronLoad').length === 1)
+  const defaultOff = resolveFixture.length === 1 && batchImportR8HasGuardedReturn(resolveFixture[0].body, (condition) =>
+    batchImportR8ContainsOrPair(condition,
+      (node) => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+        batchImportR8PropertyPath(node.left) === 'processType' && batchImportR8StringLiteral(node.right, 'browser'),
+      (node) => batchImportR8ContainsElementAccess(node, 'env', 'FLAG_ENV')))
+  const ownedPaths = resolveFixture.length === 1 && batchImportR8ContainsPropertyPath(resolveFixture[0], 'env.GRM_TEMP_DATA_ROOT') &&
+    batchImportR8ContainsElementAccess(resolveFixture[0], 'env', 'FIXTURE_ENV') &&
+    batchImportR8HasElementAccessComparison(resolveFixture[0], 'env', 'FLAG_ENV', ts.SyntaxKind.ExclamationEqualsEqualsToken, '1') &&
+    batchImportR8FindCallExpressions(resolveFixture[0], 'path.isAbsolute').length >= 2 &&
+    batchImportR8ContainsPropertyPath(resolveFixture[0], 'OWNER_MARKER') && batchImportR8ContainsPropertyPath(resolveFixture[0], 'OWNER_SCOPE') &&
+    batchImportR8ContainsPropertyPath(resolveFixture[0], 'marker.scope') && batchImportR8ContainsPropertyPath(resolveFixture[0], 'marker.version') &&
+    batchImportR8ContainsPropertyPath(resolveFixture[0], 'marker.runId') && batchImportR8ContainsPropertyPath(resolveFixture[0], 'marker.tempRoot') &&
+    batchImportR8ContainsPropertyPath(resolveFixture[0], 'marker.dataRoot') && batchImportR8ContainsPropertyPath(resolveFixture[0], 'marker.fixtureDir') &&
+    batchImportR8ContainsCall(resolveFixture[0], 'fsImpl', 'lstatSync') && batchImportR8HasDirectCall(resolveFixture[0], 'realpath') &&
+    batchImportR8HasDirectCall(resolveFixture[0], 'isStrictlyWithin') && batchImportR8HasDirectCall(resolveFixture[0], 'samePath')
+  const exactFolder = exactDialog.length === 1 && batchImportR8ContainsStringLiteral(exactDialog[0], 'openDirectory') &&
+    batchImportR8ContainsPropertyPath(exactDialog[0], 'DIALOG_TITLE') && batchImportR8ContainsStringLiteral(exactDialog[0], 'title') &&
+    batchImportR8ContainsStringLiteral(exactDialog[0], 'properties') &&
+    batchImportR8HasComparison(exactDialog[0], 'args.length', ts.SyntaxKind.ExclamationEqualsEqualsToken, 2) &&
+    batchImportR8HasComparison(exactDialog[0], 'optionKeys.length', ts.SyntaxKind.ExclamationEqualsEqualsToken, 2) &&
+    batchImportR8HasComparison(exactDialog[0], 'properties.length', ts.SyntaxKind.ExclamationEqualsEqualsToken, 1) &&
+    batchImportR8HasDirectCall(exactDialog[0], 'Array.isArray') &&
+    batchImportR8HasDirectCall(exactDialog[0], 'Reflect.ownKeys') &&
+    batchImportR8HasDirectCall(exactDialog[0], 'Object.getPrototypeOf') &&
+    batchImportR8HasDirectCall(exactDialog[0], 'Object.getOwnPropertyDescriptor') &&
+    batchImportR8HasCallWithFirstString(exactDialog[0], 'optionKeys.includes', 'title') &&
+    batchImportR8HasCallWithFirstString(exactDialog[0], 'optionKeys.includes', 'properties') &&
+    batchImportR8ContainsPropertyPath(exactDialog[0], 'directoryMode.value')
+  const rejectsUnexpectedRequest = installHarness.length === 1 && batchImportR8HasGuardedThrow(installHarness[0].body,
+    (condition) => batchImportR8HasNegatedCall(condition, 'isExactFolderDialogRequest') &&
+      batchImportR8FindCallExpressions(condition, 'isExactFolderDialogRequest').some((call) => batchImportR8PropertyPath(call.arguments[0]) === 'args'))
+  const oneShotOwnedDialog = installHarness.length === 1 && batchImportR8ContainsPropertyPath(installHarness[0], 'activation.mode') &&
+    batchImportR8ContainsPropertyPath(installHarness[0], 'activation.fixturePath') &&
+    batchImportR8HasGuardedThrow(installHarness[0].body, (condition) => batchImportR8PropertyPath(condition) === 'attempted') &&
+    batchImportR8HasGuardedThrow(installHarness[0].body, (condition) =>
+      batchImportR8HasComparison(condition, 'activation.mode', ts.SyntaxKind.ExclamationEqualsEqualsToken, 'ready')) &&
+    batchImportR8ContainsAssignment(installHarness[0].body, 'attempted', true) && rejectsUnexpectedRequest
+  const missingLoaderGuardThrow = installHook.length === 1 && batchImportR8HasGuardedThrow(installHook[0].body, (condition) =>
+    ts.isBinaryExpression(condition) && condition.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken &&
+    ts.isTypeOfExpression(condition.left) && batchImportR8PropertyPath(condition.left.expression) === 'originalLoad' &&
+    batchImportR8StringLiteral(condition.right, 'function'))
+  const electronRequestGuard = installHook.length === 1 && batchImportR8HasComparison(
+    installHook[0].body, 'request', ts.SyntaxKind.ExclamationEqualsEqualsToken, 'electron')
+  const installsObservedLoad = installHook.length === 1 && (() => {
+    let found = false
+    walkBatchImportR8Ts(installHook[0].body, (candidate) => {
+      if (ts.isBinaryExpression(candidate) && candidate.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          batchImportR8PropertyPath(candidate.left) === 'moduleLoader._load' &&
+          batchImportR8PropertyPath(candidate.right) === 'observedLoad') found = true
+    })
+    return found
+  })()
+  const catchRecovery = installHook.length === 1 && (() => {
+    const catchBlocks = []
+    walkBatchImportR8Ts(installHook[0].body, (candidate) => {
+      if (ts.isTryStatement(candidate) && candidate.catchClause) catchBlocks.push(candidate.catchClause.block)
+    })
+    const throws = (block) => {
+      let found = false
+      walkBatchImportR8Ts(block, (candidate) => { if (ts.isThrowStatement(candidate)) found = true })
+      return found
+    }
+    const restoresOwnedLoader = (block) => {
+      let found = false
+      walkBatchImportR8Ts(block, (candidate) => {
+        if (!ts.isIfStatement(candidate) || !batchImportR8HasPathComparison(candidate.expression, 'moduleLoader._load',
+          ts.SyntaxKind.EqualsEqualsEqualsToken, 'observedLoad')) return
+        walkBatchImportR8Ts(candidate.thenStatement, (statement) => {
+          if (ts.isBinaryExpression(statement) && statement.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+              batchImportR8PropertyPath(statement.left) === 'moduleLoader._load' &&
+              batchImportR8PropertyPath(statement.right) === 'originalLoad') found = true
+        })
+      })
+      return found
+    }
+    return catchBlocks.length === 2 && catchBlocks.every((block) => throws(block) && restoresOwnedLoader(block))
+  })()
+  const failClosedHook = installHook.length === 1 && batchImportR8ContainsPropertyPath(installHook[0], 'moduleLoader._load') &&
+    batchImportR8ContainsPropertyPath(installHook[0], 'originalLoad') && batchImportR8ContainsPropertyPath(installHook[0], 'observedLoad') &&
+    batchImportR8FindCallExpressions(installHook[0].body, 'originalLoad.apply').length === 1 &&
+    batchImportR8FindCallExpressions(installHook[0].body, 'installDialogFixtureHarness').length === 1 &&
+    batchImportR8ContainsStringLiteral(installHook[0], 'electron') && electronRequestGuard &&
+    missingLoaderGuardThrow && installsObservedLoad && catchRecovery && topLevelOptIn
+  if (!defaultOff || !ownedPaths || !exactFolder || !oneShotOwnedDialog || !failClosedHook) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+}
+
+function batchImportR8AssertPreloadLifecycleSource(sourceFile) {
+  const contractId = 'r15-preload-lifecycle-owned-child'
+  const scripts = [sourceFile]
+  const removeEnv = batchImportR8FindTopLevelFunction(scripts, 'removeInheritedTaskEnvironment')
+  const createRoots = batchImportR8FindTopLevelFunction(scripts, 'createOwnedRoots')
+  const assertRoot = batchImportR8FindTopLevelFunction(scripts, 'assertOwnedRoot')
+  const assertFixture = batchImportR8FindTopLevelFunction(scripts, 'assertApprovedFixture')
+  const runElectron = batchImportR8FindTopLevelFunction(scripts, 'runElectron')
+  const runScenario = batchImportR8FindTopLevelFunction(scripts, 'runScenario')
+  const removeOwnedRoots = batchImportR8FindTopLevelFunction(scripts, 'removeOwnedRoots')
+  const envClean = removeEnv.length === 1 && batchImportR8ContainsStringLiteral(removeEnv[0], 'NODE_OPTIONS') &&
+    batchImportR8ContainsStringLiteral(removeEnv[0], 'GRM_') && batchImportR8ContainsStringLiteral(removeEnv[0], 'ELECTRON_') &&
+    batchImportR8ContainsCall(removeEnv[0], 'Object', 'keys') && batchImportR8ContainsDeleteElementAccess(removeEnv[0], 'env', 'key')
+  const ownedRoot = createRoots.length === 1 && assertRoot.length === 1 && batchImportR8ContainsCall(createRoots[0], 'os', 'tmpdir') &&
+    batchImportR8ContainsCall(createRoots[0], 'fs', 'mkdtempSync') && batchImportR8ContainsPropertyPath(createRoots[0], 'R8_OWNER_SCOPE') &&
+    batchImportR8ContainsPropertyPath(createRoots[0], 'roots.dataRoot') && batchImportR8ContainsPropertyPath(createRoots[0], 'roots.fixtureDir') &&
+    batchImportR8ContainsCall(assertRoot[0], 'fs', 'lstatSync') && batchImportR8ContainsCall(assertRoot[0], 'fs', 'realpathSync') &&
+    batchImportR8ContainsPropertyPath(assertRoot[0], 'OWNER_MARKER') && batchImportR8ContainsPropertyPath(assertRoot[0], 'PROBE_OWNER_SCOPE')
+  const fixtureApproved = assertFixture.length === 1 && batchImportR8ContainsCall(assertFixture[0], 'preload', 'resolveFixtureDirectory') &&
+    batchImportR8ContainsStringLiteral(assertFixture[0], 'ready') && batchImportR8ContainsPropertyPath(assertFixture[0], 'roots.fixtureDir')
+  const childIsolated = runElectron.length === 1 && batchImportR8HasCallWithPaths(runElectron[0], 'spawn', [
+    'ELECTRON_PATH', 'roots.profileRoot', 'roots.appRoot',
+  ]) && batchImportR8FindCallExpressions(runElectron[0], 'spawn').length === 1 &&
+    batchImportR8ContainsPropertyPath(runElectron[0], 'ELECTRON_PATH') && batchImportR8ContainsPropertyPath(runElectron[0], 'roots.profileRoot') &&
+    batchImportR8ContainsPropertyPath(runElectron[0], 'roots.appRoot') && batchImportR8ContainsPropertyPath(runElectron[0], 'roots.dataRoot') &&
+    batchImportR8ContainsStringLiteral(runElectron[0], '--user-data-dir=') &&
+    batchImportR8ContainsElementAccess(runElectron[0], 'env', 'FLAG_ENV') &&
+    batchImportR8ContainsElementAccess(runElectron[0], 'env', 'FIXTURE_ENV') &&
+    batchImportR8ContainsElementAccess(runElectron[0], 'env', 'TEMP_DATA_ENV') &&
+    batchImportR8HasDirectCall(runElectron[0], 'removeInheritedTaskEnvironment') &&
+    batchImportR8ContainsCall(runElectron[0], 'driver', 'createNodeRequireOption') &&
+    batchImportR8ContainsCall(runElectron[0], 'child', 'kill') && batchImportR8ContainsCall(runElectron[0], 'child', 'once') &&
+    batchImportR8ContainsStringLiteral(runElectron[0], 'close')
+  const removeOwnedRootPath = removeOwnedRoots.length === 1 && batchImportR8FindCallExpressions(removeOwnedRoots[0].body, 'fs.rmSync').length === 1 &&
+    batchImportR8FindCallIndex(removeOwnedRoots[0].body, 'assertOwnedRoot') <
+      batchImportR8FindCallIndex(removeOwnedRoots[0].body, 'fs.rmSync') &&
+    batchImportR8ContainsPropertyPath(removeOwnedRoots[0].body, 'rootReal')
+  const cleanupFinally = runScenario.length === 1 && (() => {
+    let valid = false
+    walkBatchImportR8Ts(runScenario[0].body, (node) => {
+      if (!ts.isTryStatement(node) || !node.finallyBlock) return
+      const finallyCalls = batchImportR8FindCallExpressions(node.finallyBlock, 'removeOwnedRoots')
+      if (finallyCalls.length && batchImportR8HasGuardedCall(node.finallyBlock,
+        (condition) => batchImportR8ContainsPropertyPath(condition, 'childExited'), 'removeOwnedRoots')) valid = true
+    })
+    return valid && removeOwnedRootPath && batchImportR8ContainsPropertyPath(runScenario[0].body, 'result.pidExited')
+  })()
+  if (!envClean || !ownedRoot || !fixtureApproved || !childIsolated || !cleanupFinally) {
+    throw new Error('R8 source contract failed: ' + contractId)
+  }
+}
+
+function batchImportR8VerifySourceContracts(fsImpl, rootPath, rootRealPath) {
+  if (BATCH_IMPORT_R8_SOURCE_CONTRACTS.length !== 5 ||
+      new Set(BATCH_IMPORT_R8_SOURCE_CONTRACTS.map((item) => item.file)).size !== 5 ||
+      new Set(BATCH_IMPORT_R8_SOURCE_CONTRACTS.map((item) => item.contractId)).size !== 5 ||
+      BATCH_IMPORT_R8_SOURCE_CONTRACTS.some((item) => item.version !== 1 || !Array.isArray(item.checks) ||
+        item.checks.length === 0 || new Set(item.checks).size !== item.checks.length)) {
+    throw new Error('R8 fixed source contracts are invalid')
+  }
+  const sourceByFile = new Map(BATCH_IMPORT_R8_SOURCE_CONTRACTS.map((contract) => [contract.file,
+    String(readBatchImportR8SourceFile(fsImpl, rootPath, rootRealPath, contract.file, 'utf8'))]))
+  const dialogHandler = parseBatchImportR8JsSource('electron/ipc/dialog-handlers.js', sourceByFile.get('electron/ipc/dialog-handlers.js'))
+  const batchDialog = parseBatchImportR8VueSource('src/components/BatchImportDialog.vue', sourceByFile.get('src/components/BatchImportDialog.vue'))
+  const electronDev = parseBatchImportR8JsSource('scripts/electron-dev.cjs', sourceByFile.get('scripts/electron-dev.cjs'))
+  const fixturePreload = parseBatchImportR8JsSource('scripts/round23-batch-import-dialog-fixture-preload.cjs',
+    sourceByFile.get('scripts/round23-batch-import-dialog-fixture-preload.cjs'))
+  const preloadLifecycle = parseBatchImportR8JsSource('src/tests/helpers/round23-batch-import-preload-lifecycle.cjs',
+    sourceByFile.get('src/tests/helpers/round23-batch-import-preload-lifecycle.cjs'))
+  batchImportR8AssertDialogHandlerSource(dialogHandler)
+  batchImportR8AssertBatchImportDialogSource(batchDialog)
+  batchImportR8AssertElectronDevSource(electronDev)
+  batchImportR8AssertFixturePreloadSource(fixturePreload)
+  batchImportR8AssertPreloadLifecycleSource(preloadLifecycle)
+  return Object.freeze(BATCH_IMPORT_R8_SOURCE_CONTRACTS.map((contract) => Object.freeze({
+    file: contract.file,
+    contractId: contract.contractId,
+    version: contract.version,
+    checks: contract.checks,
+  })))
+}
+
 function buildBatchImportR8SourceEvidence(fsImpl, rootPath, rootRealPath) {
+  const protectedSourceContracts = batchImportR8VerifySourceContracts(fsImpl, rootPath, rootRealPath)
   const textByFile = new Map()
   for (const relativePath of BATCH_IMPORT_R8_UI_SOURCE_FILES) {
     textByFile.set(relativePath, String(readBatchImportR8SourceFile(fsImpl, rootPath, rootRealPath, relativePath, 'utf8')))
@@ -1390,9 +2246,9 @@ function buildBatchImportR8SourceEvidence(fsImpl, rootPath, rootRealPath) {
     )),
   })
   return Object.freeze({
-    contract: 'round23-batch-import-current-entry-source',
-    version: 1,
-    protectedSourceAnchors: Object.freeze([]),
+    contract: 'round23-batch-import-source-qualification',
+    version: 2,
+    protectedSourceContracts,
     navigation: nav,
     sidebar,
     app,
@@ -1403,7 +2259,10 @@ function buildBatchImportR8SourceEvidence(fsImpl, rootPath, rootRealPath) {
 }
 
 function verifyBatchImportR8Anchors(options = {}) {
-  const overrideKeys = ['anchorOptions', 'appAnchorProfiles', 'coordinatorSourceFile', 'entrySourceFiles', 'runnerMarkers', 'sourceAnchors', 'uiSourceFiles', 'sourceEvidence']
+  const overrideKeys = [
+    'anchorOptions', 'appAnchorProfiles', 'coordinatorSourceFile', 'entrySourceFiles', 'runnerMarkers',
+    'sourceAnchors', 'sourceContracts', 'sourceContractFiles', 'protectedSourceContracts', 'uiSourceFiles', 'sourceEvidence',
+  ]
   if (overrideKeys.some((key) => Object.prototype.hasOwnProperty.call(options, key))) {
     throw new Error('R8 source contract overrides are not permitted')
   }
@@ -1420,21 +2279,15 @@ function verifyBatchImportR8Anchors(options = {}) {
   const rootRealPath = batchImportR8Realpath(fsImpl, root)
   if (!sameBatchImportR8Path(rootRealPath, root)) throw new Error('R8 project root realpath was redirected')
   const semanticSourceFiles = [...BATCH_IMPORT_R8_UI_SOURCE_FILES, BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE, ...BATCH_IMPORT_R8_ENTRY_SOURCE_FILES]
-  if (BATCH_IMPORT_R8_SOURCE_ANCHORS.length !== 3 || BATCH_IMPORT_R8_UI_SOURCE_FILES.length !== 4 || BATCH_IMPORT_R8_ENTRY_SOURCE_FILES.length !== 3 ||
-      new Set(BATCH_IMPORT_R8_SOURCE_ANCHORS.map((anchor) => anchor.file)).size !== 3 ||
+  const contractSourceFiles = BATCH_IMPORT_R8_SOURCE_CONTRACTS.map((contract) => contract.file)
+  if (BATCH_IMPORT_R8_SOURCE_CONTRACTS.length !== 5 || BATCH_IMPORT_R8_UI_SOURCE_FILES.length !== 4 || BATCH_IMPORT_R8_ENTRY_SOURCE_FILES.length !== 3 ||
+      new Set(contractSourceFiles).size !== 5 ||
       new Set(BATCH_IMPORT_R8_UI_SOURCE_FILES).size !== 4 ||
       new Set(BATCH_IMPORT_R8_ENTRY_SOURCE_FILES).size !== 3 || new Set(semanticSourceFiles).size !== 8 ||
-      semanticSourceFiles.some((file) => BATCH_IMPORT_R8_SOURCE_ANCHORS.some((anchor) => anchor.file === file))) {
+      semanticSourceFiles.some((file) => contractSourceFiles.includes(file))) {
     throw new Error('R8 fixed source lists are invalid or overlap')
   }
-  const verifiedProtectedSources = BATCH_IMPORT_R8_SOURCE_ANCHORS.map((anchor) => {
-    const bytes = readBatchImportR8SourceFile(fsImpl, root, rootRealPath, anchor.file, undefined)
-    const actual = sha256BatchImportR8(bytes)
-    if (actual !== anchor.sha256) throw new Error('R8 protected source anchor mismatch: ' + anchor.file)
-    return Object.freeze({ file: anchor.file, sha256: actual })
-  })
   const sourceEvidence = buildBatchImportR8SourceEvidence(fsImpl, root, rootRealPath)
-  const protectedEvidence = Object.freeze({ ...sourceEvidence, protectedSourceAnchors: Object.freeze(verifiedProtectedSources) })
 
   const relativeRunner = path.relative(root, path.resolve(runnerPath)).replace(/\\/g, '/')
   if (relativeRunner !== 'scripts/round23-electron-accept.cjs') throw new Error('R8 runner path is not the fixed project runner')
@@ -1446,7 +2299,7 @@ function verifyBatchImportR8Anchors(options = {}) {
     return marker
   })
   return Object.freeze({
-    sourceEvidence: protectedEvidence,
+    sourceEvidence,
     runner: Object.freeze({ file: relativeRunner, contractVersion: BATCH_IMPORT_R8_CONTROL_CONTRACT.version, markers: Object.freeze(verifiedRunnerMarkers) }),
   })
 }
@@ -1584,6 +2437,9 @@ function buildBatchImportR8LaunchContract(roots, options = {}) {
       Object.prototype.hasOwnProperty.call(options, 'entrySourceFiles') ||
       Object.prototype.hasOwnProperty.call(options, 'runnerMarkers') ||
       Object.prototype.hasOwnProperty.call(options, 'sourceAnchors') ||
+      Object.prototype.hasOwnProperty.call(options, 'sourceContracts') ||
+      Object.prototype.hasOwnProperty.call(options, 'sourceContractFiles') ||
+      Object.prototype.hasOwnProperty.call(options, 'protectedSourceContracts') ||
       Object.prototype.hasOwnProperty.call(options, 'appAnchorProfiles') ||
       Object.prototype.hasOwnProperty.call(options, 'uiSourceFiles') ||
       Object.prototype.hasOwnProperty.call(options, 'sourceEvidence')) {
@@ -2251,7 +3107,7 @@ module.exports = {
   BATCH_IMPORT_R8_OWNER_MARKER,
   BATCH_IMPORT_R8_OWNER_SCOPE,
   BATCH_IMPORT_R8_PRELOAD,
-  BATCH_IMPORT_R8_SOURCE_ANCHORS,
+  BATCH_IMPORT_R8_SOURCE_CONTRACTS,
   BATCH_IMPORT_R8_UI_SOURCE_FILES,
   BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE,
   BATCH_IMPORT_R8_ENTRY_SOURCE_FILES,

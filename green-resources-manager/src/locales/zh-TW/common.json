@@ -59,7 +59,7 @@
     "importing": "正在匯入...",
     "importComplete": "匯入完成",
     "importResult": "成功 {succeeded} 個，重複 {duplicate} 個，跳過 {skipped} 個，失敗 {failed} 個",
-    "confirmImport": "匯入選中的 {count} 個資源",
+    "confirmImport": "確認處理 {count} 個候選項目",
     "importingProgress": "正在匯入 {current}/{total}...",
     "groupByFolder": "按資料夾分組",
     "allFiles": "全部檔案",
@@ -97,7 +97,9 @@
     "labelConflict": "衝突",
     "targetCategory": "目標分類",
     "sourceType": "來源類型",
-    "confirmIntro": "請核對以下資訊，確認後將寫入 {count} 個資源。",
+    "confirmIntro": "已選擇 {count} 個候選項目。確認後將依匯入規則處理，重複項目不會重複新增，實際匯入數量以結果摘要為準。",
+    "fileType": "檔案",
+    "folderType": "資料夾",
     "groupConfirmSummary": "使用者確認的分組：{groups} 組，成員 {members} 個",
     "summaryTitle": "匯入結果",
     "importFailedTitle": "匯入失敗",
@@ -301,5 +303,11 @@
     "dissolveFailed": "解散失敗",
     "databaseBusy": "資料庫忙碌，請稍後重試",
     "genericError": "操作失敗，請稍後重試"
+  },
+  "executableMenu": {
+    "forceStopGame": "強制結束遊戲…",
+    "forceStopSoftware": "強制結束軟體…",
+    "stateChangedTitle": "執行狀態已變更",
+    "stateChangedBody": "請重新開啟選單後再操作。"
   }
 }

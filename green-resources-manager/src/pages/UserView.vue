@@ -1,6 +1,13 @@
 <template>
   <div class="user-view">
-    <div class="user-content">
+    <div class="user-content" data-reading-surface="module">
+      <AppPageHeader
+        class="user-page-header"
+        :title="userPageHeader.title"
+        :description="userPageHeader.description"
+        :icon="userPageHeader.icon"
+        :scene-readable="true"
+      />
 
       <!-- 子页面导航 -->
       <nav class="user-nav" :aria-label="userNavLabel">
@@ -17,7 +24,7 @@
       </nav>
       
       <!-- 子页面内容 -->
-      <div class="user-body">
+      <div ref="userBody" class="user-body">
         <div class="user-page-workspace">
           <router-view v-slot="{ Component }">
             <component :is="Component" :ref="setActiveUserChild" />
@@ -30,6 +37,7 @@
 
 <script lang="ts">
 import AppIcon from '../components/common/AppIcon.vue'
+import AppPageHeader from '../components/common/AppPageHeader.vue'
 import i18n from '../locales'
 import { resolveIconKey } from '../utils/iconRegistry'
 
@@ -69,6 +77,7 @@ interface UserViewRouteIdentity {
 type ChildCommitOutcome = { kind: 'result'; value: unknown } | { kind: 'error' }
 
 const userViewExitStates = new WeakMap<object, UserViewExitState>()
+const userTabScrollAfterEachRemovers = new WeakMap<object, () => void>()
 
 function getUserViewExitState(instance: object): UserViewExitState {
   let state = userViewExitStates.get(instance)
@@ -229,8 +238,16 @@ function isInternalUserChildSwitch(
 
 export default {
   name: 'UserView',
-  components: { AppIcon },
+  components: { AppIcon, AppPageHeader },
   computed: {
+    userPageHeader() {
+      const activeTab = this.userTabs.find(tab => this.$route.name === 'users-' + tab.id)
+      return {
+        title: activeTab?.name || i18n.global.t('views.users.name'),
+        description: i18n.global.t('views.users.description'),
+        icon: activeTab?.icon || 'user'
+      }
+    },
     userNavLabel() {
       return i18n.global.t('views.users.navLabel')
     },
@@ -438,6 +455,12 @@ export default {
   },
   mounted() {
     getUserViewExitState(this)
+    const removeAfterEach = this.$router.afterEach((to, from, failure) => {
+      if (failure || !isInternalUserChildSwitch(to, from)) return
+      const body = this.$refs.userBody
+      if (body instanceof HTMLElement) body.scrollTop = 0
+    })
+    userTabScrollAfterEachRemovers.set(this, removeAfterEach)
     console.log('用户页面已加载')
     // 如果当前路由是 /users，重定向到 profile
     if (this.$route.path === '/users') {
@@ -445,6 +468,10 @@ export default {
     }
   },
   beforeUnmount() {
+    const removeAfterEach = userTabScrollAfterEachRemovers.get(this)
+    if (removeAfterEach) removeAfterEach()
+    userTabScrollAfterEachRemovers.delete(this)
+
     const state = userViewExitStates.get(this)
     if (!state) return
 
@@ -478,6 +505,32 @@ export default {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.user-page-header {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin: 0;
+  padding: var(--spacing-md) clamp(16px, 2.4vw, 28px) 0;
+}
+
+/* Keep the full B/module path in :global(); Vue drops a local suffix after a partial global selector. */
+:global(:root[data-theme="b"][data-color-scheme="light"] .user-view),
+:global(:root[data-theme="b"][data-color-scheme="dark"] .user-view) {
+  box-sizing: border-box;
+  margin: var(--spacing-xl);
+  height: calc(100% - var(--spacing-xl) - var(--spacing-xl));
+}
+
+:global(:root[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"]),
+:global(:root[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"]) {
+  box-sizing: border-box;
+  border-radius: var(--radius-xl);
+}
+
+:global(:root[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .user-page-header),
+:global(:root[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .user-page-header) {
+  padding: var(--spacing-lg) var(--spacing-lg) 0;
 }
 
 .user-nav {
@@ -537,20 +590,21 @@ export default {
   border-bottom-color: color-mix(in srgb, var(--border-color) 82%, transparent);
 }
 
-:global([data-theme="b"] .user-view .user-nav) {
-  margin: 8px clamp(16px, 2.4vw, 28px) 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--bg-card) 96%, white 4%),
-    color-mix(in srgb, var(--bg-popover) 58%, var(--bg-card))
-  );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 5px 14px rgba(63, 64, 56, 0.06);
+:global(:root[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .user-nav),
+:global(:root[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .user-nav) {
+  margin: 0;
+  padding: var(--spacing-md) var(--spacing-lg);
+  border: 0;
+  border-bottom-width: 1px;
+  border-bottom-style: solid;
+  border-bottom-color: var(--border-color);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-:global([data-theme="b"] .user-view .user-nav-item.active) {
+:global(:root[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .user-nav-item.active),
+:global(:root[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .user-nav-item.active) {
   border-radius: 10px;
 }
 

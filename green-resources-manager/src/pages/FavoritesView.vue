@@ -1,173 +1,175 @@
 <template>
   <div class="favorites-view">
-    <!-- Round 4B：统一共享页头（名称/搜索/清空筛选入 actions 插槽） -->
-    <AppPageHeader
-      :title="$t('views.favorites.name')"
-      :description="$t('views.favorites.description')"
-      icon="favorites"
-    >
-      <template #actions>
-        <div class="favorites-header-actions">
-          <div class="favorites-search-field">
-            <AppIcon name="search" :size="18" decorative class="favorites-search-icon" />
-            <input
+    <div class="favorites-reading-surface" data-reading-surface="module">
+      <!-- Round 4B：统一共享页头（名称/搜索/清空筛选入 actions 插槽） -->
+      <AppPageHeader
+        :title="$t('views.favorites.name')"
+        :description="$t('views.favorites.description')"
+        icon="favorites"
+      >
+        <template #actions>
+          <div class="favorites-header-actions">
+            <AppSearchField
               v-model="nameQuery"
-              class="favorites-search"
+              class="favorites-search-field"
               type="text"
+              input-class="favorites-search"
               :placeholder="$t('common.favorites.searchPlaceholder')"
               :aria-label="$t('common.favorites.searchPlaceholder')"
-            >
+              :clear-label="$t('search.clearSearch')"
+              :show-clear="false"
+            />
+            <button
+              v-if="hasActiveFilters"
+              class="favorites-clear-btn"
+              @click="clearFilters"
+            >{{ $t('common.favorites.clearFilters') }}</button>
           </div>
-          <button
-            v-if="hasActiveFilters"
-            class="favorites-clear-btn"
-            @click="clearFilters"
-          >{{ $t('common.favorites.clearFilters') }}</button>
+        </template>
+      </AppPageHeader>
+  
+      <div class="favorites-filters" v-if="typeOptions.length > 0 || tagOptions.length > 0">
+        <div class="filter-row filter-row--types" v-if="typeOptions.length > 0">
+          <span class="filter-label">{{ $t('common.favorites.typeFilterLabel') }}</span>
+          <div class="favorites-type-options">
+            <AppChip
+              v-for="opt in typeOptions"
+              :key="opt.type"
+              class="favorites-type-chip"
+              as="button"
+              :active="selectedTypes.includes(opt.type)"
+              @click="toggleType(opt.type)"
+            >
+              <span class="favorites-type-content">
+                <AppIcon :name="opt.type" :size="18" decorative class="favorites-type-icon" />
+                <span class="favorites-type-name">{{ opt.label }}</span>
+                <span class="favorites-type-count">{{ opt.count }}</span>
+              </span>
+            </AppChip>
+          </div>
         </div>
-      </template>
-    </AppPageHeader>
-
-    <div class="favorites-filters" v-if="typeOptions.length > 0 || tagOptions.length > 0">
-      <div class="filter-row filter-row--types" v-if="typeOptions.length > 0">
-        <span class="filter-label">{{ $t('common.favorites.typeFilterLabel') }}</span>
-        <div class="favorites-type-options">
+        <div class="filter-row filter-row--tags" v-if="tagOptions.length > 0">
+          <details class="favorites-tag-disclosure" open>
+            <summary class="favorites-tag-summary">
+              <span class="filter-label">{{ $t('common.favorites.tagFilterLabel') }}</span>
+              <span class="favorites-tag-option-count">{{ tagOptions.length }}</span>
+              <AppIcon name="chevron-down" :size="16" decorative class="favorites-tag-chevron" />
+            </summary>
+            <div class="favorites-tag-options">
+              <AppChip
+                v-for="opt in tagOptions"
+                :key="opt.tag"
+                class="favorites-tag-chip"
+                as="button"
+                :active="selectedTags.includes(opt.tag)"
+                @click="toggleTag(opt.tag)"
+              >
+                <span class="favorites-tag-content">
+                  <span class="favorites-tag-name">{{ opt.tag }}</span>
+                  <span class="favorites-tag-count">{{ opt.count }}</span>
+                </span>
+              </AppChip>
+            </div>
+          </details>
+        </div>
+      </div>
+  
+      <div
+        v-if="selectedTags.length > 0"
+        class="favorites-selected-tags"
+      >
+        <span class="favorites-selected-tags-label">
+          {{ $t('common.favorites.selectedTagLabel') }}
+        </span>
+        <div class="favorites-selected-tags-list">
           <AppChip
-            v-for="opt in typeOptions"
-            :key="opt.type"
-            class="favorites-type-chip"
+            v-for="tag in selectedTags"
+            :key="tag"
+            class="favorites-selected-tag"
             as="button"
-            :active="selectedTypes.includes(opt.type)"
-            @click="toggleType(opt.type)"
+            :aria-label="$t('common.favorites.removeTag', { tag })"
+            @click="toggleTag(tag)"
           >
-            <span class="favorites-type-content">
-              <AppIcon :name="opt.type" :size="18" decorative class="favorites-type-icon" />
-              <span class="favorites-type-name">{{ opt.label }}</span>
-              <span class="favorites-type-count">{{ opt.count }}</span>
+            <span class="favorites-selected-tag-content">
+              <span class="favorites-selected-tag-name">{{ tag }}</span>
+              <AppIcon
+                name="close"
+                :size="14"
+                decorative
+                class="favorites-selected-tag-remove-icon"
+              />
             </span>
           </AppChip>
         </div>
       </div>
-      <div class="filter-row filter-row--tags" v-if="tagOptions.length > 0">
-        <details class="favorites-tag-disclosure" open>
-          <summary class="favorites-tag-summary">
-            <span class="filter-label">{{ $t('common.favorites.tagFilterLabel') }}</span>
-            <span class="favorites-tag-option-count">{{ tagOptions.length }}</span>
-            <AppIcon name="chevron-down" :size="16" decorative class="favorites-tag-chevron" />
-          </summary>
-          <div class="favorites-tag-options">
-            <AppChip
-              v-for="opt in tagOptions"
-              :key="opt.tag"
-              class="favorites-tag-chip"
-              as="button"
-              :active="selectedTags.includes(opt.tag)"
-              @click="toggleTag(opt.tag)"
-            >
-              <span class="favorites-tag-content">
-                <span class="favorites-tag-name">{{ opt.tag }}</span>
-                <span class="favorites-tag-count">{{ opt.count }}</span>
-              </span>
-            </AppChip>
-          </div>
-        </details>
+  
+      <!-- 非阻断提示条 -->
+      <div v-if="noticeText" class="favorites-notice">{{ noticeText }}</div>
+      <div v-if="reloadFailed" class="favorites-notice favorites-notice-error">
+        {{ $t('common.favorites.reloadFailed') }}
+        <button class="favorites-retry-inline" @click="retry">{{ $t('common.favorites.retry') }}</button>
       </div>
-    </div>
-
-    <div
-      v-if="selectedTags.length > 0"
-      class="favorites-selected-tags"
-    >
-      <span class="favorites-selected-tags-label">
-        {{ $t('common.favorites.selectedTagLabel') }}
-      </span>
-      <div class="favorites-selected-tags-list">
-        <AppChip
-          v-for="tag in selectedTags"
-          :key="tag"
-          class="favorites-selected-tag"
-          as="button"
-          :aria-label="$t('common.favorites.removeTag', { tag })"
-          @click="toggleTag(tag)"
-        >
-          <span class="favorites-selected-tag-content">
-            <span class="favorites-selected-tag-name">{{ tag }}</span>
-            <AppIcon
-              name="close"
-              :size="14"
-              decorative
-              class="favorites-selected-tag-remove-icon"
-            />
-          </span>
-        </AppChip>
-      </div>
-    </div>
-
-    <!-- 非阻断提示条 -->
-    <div v-if="noticeText" class="favorites-notice">{{ noticeText }}</div>
-    <div v-if="reloadFailed" class="favorites-notice favorites-notice-error">
-      {{ $t('common.favorites.reloadFailed') }}
-      <button class="favorites-retry-inline" @click="retry">{{ $t('common.favorites.retry') }}</button>
-    </div>
-
-    <p
-      v-if="!loading && !loadError"
-      class="favorites-result-summary"
-      role="status"
-      aria-live="polite"
-    >
-      {{ $t('common.favorites.resultSummary', { count: filtered.length, loaded: rawItems.length }) }}
-    </p>
-
-    <!-- 加载状态（AppStateBlock） -->
-    <AppStateBlock v-if="loading" state="loading" :description="$t('common.favorites.loading')" />
-
-    <!-- 数据库失败状态（AppStateBlock） -->
-    <AppStateBlock
-      v-else-if="loadError"
-      state="error"
-      :title="$t('common.favorites.loadErrorTitle')"
-      icon="warning"
-      :action-label="$t('common.favorites.retry')"
-      @action="retry"
-    />
-
-    <!-- 空状态：区分"无任何收藏"与"筛选无结果" -->
-    <AppStateBlock
-      v-else-if="rawItems.length === 0"
-      state="empty"
-      :title="$t('common.favorites.empty')"
-      :description="$t('common.favorites.emptyHint')"
-      icon="star-outline"
-      illustration-semantic="favorites"
-    />
-    <AppStateBlock
-      v-else-if="filtered.length === 0"
-      state="empty"
-      :title="$t('common.favorites.filteredEmpty')"
-      icon="search"
-      illustration-semantic="filter"
-      :action-label="$t('common.favorites.clearFilters')"
-      @action="clearFilters"
-    />
-
-    <!-- 收藏网格：复用统一 MediaCard -->
-    <div v-else class="favorites-grid">
-      <MediaCard
-        v-for="fav in pagedItems"
-        :key="fav.canonicalType + '::' + fav.reference.resourceId"
-        :item="fav.resource"
-        :type="cardTypeFor(fav)"
-        :is-electron-environment="true"
-        @click="openResource(fav)"
-        @contextmenu.prevent="showCardMenu($event, fav)"
+  
+      <p
+        v-if="!loading && !loadError"
+        class="favorites-result-summary"
+        role="status"
+        aria-live="polite"
+      >
+        {{ $t('common.favorites.resultSummary', { count: filtered.length, loaded: rawItems.length }) }}
+      </p>
+  
+      <!-- 加载状态（AppStateBlock） -->
+      <AppStateBlock v-if="loading" state="loading" :description="$t('common.favorites.loading')" />
+  
+      <!-- 数据库失败状态（AppStateBlock） -->
+      <AppStateBlock
+        v-else-if="loadError"
+        state="error"
+        :title="$t('common.favorites.loadErrorTitle')"
+        icon="warning"
+        :action-label="$t('common.favorites.retry')"
+        @action="retry"
       />
-    </div>
-
-    <!-- 分页 -->
-    <div v-if="totalPages > 1" class="favorites-pagination">
-      <button :disabled="currentPage <= 1" @click="currentPage--">‹</button>
-      <span>{{ currentPage }} / {{ totalPages }}</span>
-      <button :disabled="currentPage >= totalPages" @click="currentPage++">›</button>
+  
+      <!-- 空状态：区分"无任何收藏"与"筛选无结果" -->
+      <AppStateBlock
+        v-else-if="rawItems.length === 0"
+        state="empty"
+        :title="$t('common.favorites.empty')"
+        :description="$t('common.favorites.emptyHint')"
+        icon="star-outline"
+        illustration-semantic="favorites"
+      />
+      <AppStateBlock
+        v-else-if="filtered.length === 0"
+        state="empty"
+        :title="$t('common.favorites.filteredEmpty')"
+        icon="search"
+        illustration-semantic="filter"
+        :action-label="$t('common.favorites.clearFilters')"
+        @action="clearFilters"
+      />
+  
+      <!-- 收藏网格：复用统一 MediaCard -->
+      <div v-else class="favorites-grid">
+        <MediaCard
+          v-for="fav in pagedItems"
+          :key="fav.canonicalType + '::' + fav.reference.resourceId"
+          :item="fav.resource"
+          :type="cardTypeFor(fav)"
+          :is-electron-environment="true"
+          @click="openResource(fav)"
+          @contextmenu.prevent="showCardMenu($event, fav)"
+        />
+      </div>
+  
+      <!-- 分页 -->
+      <div v-if="totalPages > 1" class="favorites-pagination">
+        <button :disabled="currentPage <= 1" @click="currentPage--">‹</button>
+        <span>{{ currentPage }} / {{ totalPages }}</span>
+        <button :disabled="currentPage >= totalPages" @click="currentPage++">›</button>
+      </div>
     </div>
 
     <!-- 极简右键菜单：取消收藏 -->
@@ -188,6 +190,7 @@
 import { defineComponent, ref, computed, reactive, onMounted, onBeforeUnmount, watch } from 'vue'
 import MediaCard from '../components/MediaCard.vue'
 import AppIcon from '../components/common/AppIcon.vue'
+import AppSearchField from '../components/common/AppSearchField.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import AppChip from '../components/common/AppChip.vue'
@@ -201,7 +204,7 @@ const PAGE_SIZE = 40
 
 export default defineComponent({
   name: 'FavoritesView',
-  components: { MediaCard, AppIcon, AppPageHeader, AppStateBlock, AppChip },
+  components: { MediaCard, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip },
   setup() {
     const router = useRouter()
     const { t } = useI18n()
@@ -345,6 +348,22 @@ export default defineComponent({
   box-sizing: border-box;
 }
 
+.favorites-reading-surface {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+:root[data-theme="b"][data-color-scheme="light"] .favorites-view,
+:root[data-theme="b"][data-color-scheme="dark"] .favorites-view {
+  padding: var(--spacing-lg);
+}
+
+:root[data-theme="b"][data-color-scheme="light"] .favorites-reading-surface,
+:root[data-theme="b"][data-color-scheme="dark"] .favorites-reading-surface {
+  padding: var(--spacing-lg);
+  border-radius: var(--radius-lg);
+}
+
 .favorites-view :deep(.app-page-header__actions) {
   flex: 1 1 100%;
   min-width: 0;
@@ -365,51 +384,9 @@ export default defineComponent({
 }
 
 .favorites-search-field {
-  display: flex;
   flex: 1 1 22rem;
-  align-items: center;
-  gap: var(--spacing-sm);
-  box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
-  min-height: 2.75rem;
-  padding-inline: var(--spacing-md);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  color: var(--text-primary);
-}
-
-.favorites-search-field:focus-within {
-  border-color: var(--color-primary);
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-.favorites-search-icon {
-  flex: 0 0 1.125rem;
-  width: 1.125rem;
-  height: 1.125rem;
-  color: var(--text-secondary);
-}
-
-.favorites-search {
-  flex: 1 1 auto;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  padding: var(--spacing-sm) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-primary);
-  outline: none;
-  font: inherit;
-  text-align: center;
-}
-
-.favorites-search::placeholder {
-  color: var(--text-secondary);
 }
 
 .favorites-clear-btn,

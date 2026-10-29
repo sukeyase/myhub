@@ -422,8 +422,41 @@ function extractActualSnapshotRegistration(mainSource: string): string {
   if (!startup.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) {
     throw new Error('The existing app.whenReady callback must remain async')
   }
-  const migrationCalls = findCalls(startupBody, (call) => isMemberCall(call, 'sqlite', 'initializeDatabase'))
-  if (migrationCalls.length !== 1) throw new Error('Expected one real database initialization in startup')
+  const isDatabaseInitialization = (call: ts.CallExpression): boolean =>
+    isMemberCall(call, 'sqlite', 'initializeDatabase')
+  const windowsInitializationBranches = startupBody.statements.filter(
+    (entry): entry is ts.IfStatement => {
+      if (!ts.isIfStatement(entry) || !ts.isIdentifier(entry.expression) ||
+          entry.expression.text !== 'windowsRestoreEntry' || !entry.elseStatement) return false
+      return findCalls(entry.thenStatement, isDatabaseInitialization).length === 1 &&
+        findCalls(entry.elseStatement, isDatabaseInitialization).length === 1
+    },
+  )
+  const windowsInitializationBranch = windowsInitializationBranches[0]
+  const windowsMigrationCalls = windowsInitializationBranch
+    ? findCalls(windowsInitializationBranch.thenStatement, isDatabaseInitialization)
+    : []
+  const nonWindowsMigrationCalls = windowsInitializationBranch?.elseStatement
+    ? findCalls(windowsInitializationBranch.elseStatement, isDatabaseInitialization)
+    : []
+  const migrationCalls = findCalls(startupBody, isDatabaseInitialization)
+  const windowsMigrationCall = windowsMigrationCalls[0]
+  const nonWindowsMigrationCall = nonWindowsMigrationCalls[0]
+  const windowsOptions = windowsMigrationCall?.arguments[0]
+  const windowsOptionsProperties = windowsOptions && ts.isObjectLiteralExpression(windowsOptions)
+    ? windowsOptions.properties
+    : []
+  const windowsOptionsProperty = windowsOptionsProperties[0]
+  const windowsPassesDatabaseFactory = windowsOptionsProperties.length === 1 &&
+    windowsOptionsProperty !== undefined &&
+    ts.isShorthandPropertyAssignment(windowsOptionsProperty) &&
+    windowsOptionsProperty.name.text === 'dbFactory'
+  if (migrationCalls.length !== 2 || windowsInitializationBranches.length !== 1 ||
+      windowsMigrationCalls.length !== 1 || nonWindowsMigrationCalls.length !== 1 ||
+      !windowsMigrationCall || windowsMigrationCall.arguments.length !== 1 ||
+      !windowsPassesDatabaseFactory || !nonWindowsMigrationCall || nonWindowsMigrationCall.arguments.length !== 0) {
+    throw new Error('Expected one Windows dbFactory and one no-argument database initialization in startup branches')
+  }
 
   const failureBranches = startupBody.statements.filter((entry): entry is ts.IfStatement =>
     ts.isIfStatement(entry) && ts.isPrefixUnaryExpression(entry.expression) &&
@@ -556,7 +589,7 @@ function prepareMainHarness() {
       mainWindowModule,
       dialog,
       shell,
-      syntheticRestoreRequests,
+      restoreRequests: syntheticRestoreRequests,
     }
     const result = runInNewContext(statement, context)
     return { control: context.databaseSnapshotControl, result }

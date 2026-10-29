@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { h, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { defineComponent } from 'vue'
 import i18n from '../locales'
 import ResourceLibraryAggregateScope from '../components/resource-library/ResourceLibraryAggregateScope.vue'
+import AppSearchField from '../components/common/AppSearchField.vue'
 import ResourceLibraryAggregateDetailProjection from '../components/resource-library/ResourceLibraryAggregateDetailProjection.vue'
 import MediaCard from '../components/MediaCard.vue'
 import FunCard from '../fun-ui/data-display/Card/FunCard.vue'
@@ -774,5 +775,104 @@ describe('ResourceLibraryAggregateScope 真实聚合页面', () => {
 
     await wrapper.find('.adaptive-workspace-shell__toggle--left').trigger('click')
     expect(wrapper.find('.adaptive-workspace-shell__panel--left').exists()).toBe(true)
+  })
+
+  it('uses the shared native input for aggregate search and preserves Chinese IME, same-value paging, and clear focus', async () => {
+    const api = makeApi(async () => ok(Array.from({ length: 30 }, (_, index) =>
+      row(`g${index}`, `游戏 ${String(index).padStart(2, '0')}`, 'game'))))
+    const { wrapper } = await mountScope(api, ['games'])
+    const searchField = wrapper.getComponent(AppSearchField)
+    const search = wrapper.get<HTMLInputElement>('[data-testid="resource-library-search"]')
+
+    expect(search.element.tagName).toBe('INPUT')
+    expect(searchField.find('.app-search-field__input').element).toBe(search.element)
+    expect(search.attributes('type')).toBe('search')
+    expect(search.attributes('aria-label')).toBe(i18n.global.t('views.resourceLibraryAggregate.searchLabel'))
+    expect(searchField.find('.app-search-field__clear').exists()).toBe(false)
+    const searchLabel = wrapper.findAll('label[for]')
+      .find((label) => label.attributes('for') === search.attributes('id'))
+    expect(searchLabel).toBeDefined()
+    expect(searchLabel?.text()).toContain(i18n.global.t('views.resourceLibraryAggregate.searchLabel'))
+
+    const initialReadCount = api.sqliteGetPageData.mock.calls.length
+    search.element.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+    search.element.value = '游戏'
+    search.element.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(search.element.value).toBe('游戏')
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(24)
+    expect(wrapper.text()).toContain('第 1 / 2 页')
+    expect(wrapper.find('[data-testid="resource-library-clear-search"]').exists()).toBe(true)
+
+    search.element.dispatchEvent(new Event('compositionend', { bubbles: true }))
+    await drainAsyncWork()
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(24)
+    expect(wrapper.text()).toContain('第 1 / 2 页')
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(initialReadCount)
+
+    await wrapper.get('[data-testid="resource-library-next-page"]').trigger('click')
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(6)
+    expect(wrapper.text()).toContain('第 2 / 2 页')
+
+    search.element.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+    search.element.value = '游戏'
+    search.element.dispatchEvent(new Event('input', { bubbles: true }))
+    search.element.dispatchEvent(new Event('compositionend', { bubbles: true }))
+    await drainAsyncWork()
+    expect(wrapper.findAllComponents(MediaCard)).toHaveLength(6)
+    expect(wrapper.text()).toContain('第 2 / 2 页')
+    expect(api.sqliteGetPageData).toHaveBeenCalledTimes(initialReadCount)
+
+    await wrapper.get('[data-testid="resource-library-clear-search"]').trigger('click')
+    expect(search.element.value).toBe('')
+    expect(document.activeElement).toBe(search.element)
+    expect(wrapper.find('[data-testid="resource-library-clear-search"]').exists()).toBe(false)
+  })
+
+  it('keeps the search label associated with a unique input in each aggregate instance', async () => {
+    const api = makeApi(async () => ok([]))
+    installControlledMatchMedia(1440)
+    vi.spyOn(pageConfigLoader, 'getAllPageConfigs').mockReturnValue(typeCapsuleMetadata)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/resource-library', name: 'resource-library', component: EmptyRoute },
+        { path: '/category-center', name: 'category-center', component: EmptyRoute },
+      ],
+    })
+    await router.push({ name: 'resource-library' })
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const pageConfigSource = makePageConfigSource([])
+    const host = defineComponent({
+      name: 'TwoResourceLibraryAggregateScopes',
+      setup: () => () => h('div', [
+        h(ResourceLibraryAggregateScope, { api, pageConfigSource }),
+        h(ResourceLibraryAggregateScope, { api, pageConfigSource }),
+      ]),
+    })
+    const wrapper = mount(host, {
+      global: {
+        plugins: [pinia, i18n, router],
+        components: {
+          'fun-card': FunCard,
+          'fun-tag': FunTag,
+        },
+      },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    await drainAsyncWork()
+
+    const inputs = wrapper.findAll('[data-testid="resource-library-search"]')
+    const labels = wrapper.findAll('label[for]')
+    expect(inputs).toHaveLength(2)
+    expect(wrapper.findAllComponents(AppSearchField)).toHaveLength(2)
+    const inputIds = inputs.map((input) => input.attributes('id'))
+    expect(inputIds.every((id) => id !== undefined && id.length > 0)).toBe(true)
+    expect(new Set(inputIds).size).toBe(2)
+    for (const id of inputIds) {
+      expect(labels.filter((label) => label.attributes('for') === id)).toHaveLength(1)
+    }
   })
 })

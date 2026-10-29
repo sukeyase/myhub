@@ -22,6 +22,18 @@ function getConfigsEntry(): { from: string; to: string; filter?: string | string
   return entry as { from: string; to: string; filter?: string | string[] }
 }
 
+function getThirdPartyEntry(): { from: string; to: string; filter?: string | string[] } {
+  const entry = packageJson.build?.extraFiles?.find(({ from, to }) => from === 'src/third-party' && to === 'third-party')
+  expect(entry).toBeTruthy()
+  return entry as { from: string; to: string; filter?: string | string[] }
+}
+
+function getApplicationLicenseEntry(): { from: string; to: string; filter?: string | string[] } {
+  const entry = packageJson.build?.extraFiles?.find(({ from, to }) => from === '../LICENSE' && to === 'LICENSE.application.txt')
+  expect(entry).toBeTruthy()
+  return entry as { from: string; to: string; filter?: string | string[] }
+}
+
 async function listFiles(root: string, current = root): Promise<string[]> {
   const entries = await readdir(current, { withFileTypes: true })
   const files: string[] = []
@@ -91,13 +103,80 @@ async function copyWithEntry(
   entry: { from: string; to: string; filter?: string | string[] },
 ): Promise<void> {
   const matchers = getFileMatchers(
-    { extraFiles: [{ ...entry, from: 'configs', to: 'configs' }] },
+    { extraFiles: [entry] },
     'extraFiles',
     destination,
     { defaultSrc: root, globalOutDir: path.join(root, 'unused-out'), customBuildOptions: {}, macroExpander: (value: string) => value },
   )
   await copyFiles(matchers, null, false)
 }
+
+describe('打包配置：应用根许可证 extraFiles', () => {
+  it('将父根 LICENSE 正文原样复制到包根文件', async () => {
+    const entry = getApplicationLicenseEntry()
+    expect(entry).toEqual({ from: '../LICENSE', to: 'LICENSE.application.txt' })
+
+    const parentLicenseBody = await readFile(new URL('../../../LICENSE', import.meta.url))
+    expect(parentLicenseBody.length).toBeGreaterThan(0)
+    expect(parentLicenseBody.includes(Buffer.from('Copyright (c) 2026 sukeyase'))).toBe(true)
+
+    const root = await mkdtemp(path.join(os.tmpdir(), 'grm-application-license-'))
+    const sourceRoot = path.join(root, 'project-root')
+    const appRoot = path.join(sourceRoot, 'app')
+    const destination = path.join(root, 'package')
+    const fixtureLicense = path.join(sourceRoot, 'LICENSE')
+
+    try {
+      await mkdir(appRoot, { recursive: true })
+      await writeFile(fixtureLicense, parentLicenseBody)
+      await copyWithEntry(appRoot, destination, entry)
+
+      const copiedLicense = await readFile(path.join(destination, entry.to))
+      expect(copiedLicense.equals(parentLicenseBody)).toBe(true)
+      expect(copiedLicense.equals(await readFile(fixtureLicense))).toBe(true)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('打包配置：third-party extraFiles 精确排除 Ruffle 安装包', () => {
+  it('只排除目标 setup.msi，并保留 Ruffle 运行文件与其他第三方资源', async () => {
+    const entry = getThirdPartyEntry()
+    const root = await mkdtemp(path.join(os.tmpdir(), 'grm-packaging-ruffle-filter-'))
+    const destination = path.join(root, 'out')
+    const fixtureFiles = [
+      ['ruffle-nightly-2025_12_20-windows-x86_64/ruffle.exe', 'synthetic executable'],
+      ['ruffle-nightly-2025_12_20-windows-x86_64/README.md', 'synthetic readme'],
+      ['ruffle-nightly-2025_12_20-windows-x86_64/LICENSE', 'synthetic license'],
+      ['ruffle-nightly-2025_12_20-windows-x86_64/setup.msi', 'synthetic installer'],
+      ['ruffle-nightly-2025_12_20-windows-x86_64/future-resource.bin', 'synthetic future file'],
+      ['other-runtime/setup.msi', 'synthetic other installer'],
+    ] as const
+
+    try {
+      for (const [relative, content] of fixtureFiles) {
+        const source = path.join(root, entry.from, ...relative.split('/'))
+        await mkdir(path.dirname(source), { recursive: true })
+        await writeFile(source, content)
+      }
+
+      await copyWithEntry(root, destination, entry)
+
+      const copiedRoot = path.join(destination, entry.to)
+      const copiedFiles = await listFiles(copiedRoot)
+      expect(copiedFiles.sort()).toEqual([
+        'other-runtime/setup.msi',
+        'ruffle-nightly-2025_12_20-windows-x86_64/LICENSE',
+        'ruffle-nightly-2025_12_20-windows-x86_64/README.md',
+        'ruffle-nightly-2025_12_20-windows-x86_64/future-resource.bin',
+        'ruffle-nightly-2025_12_20-windows-x86_64/ruffle.exe',
+      ])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('打包配置：configs extraFiles 排除历史备份', () => {
   it('实际 package.json 过滤规则保留正式/非备份资源并排除根与嵌套备份', async () => {

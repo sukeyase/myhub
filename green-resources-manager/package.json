@@ -30,7 +30,9 @@
     "desktop",
     "app"
   ],
-  "author": "sukeyase",
+  "author": {
+    "name": "藏宝箱"
+  },
   "devDependencies": {
     "@types/node": "^24.8.0",
     "@vitejs/plugin-vue": "^4.5.0",
@@ -61,6 +63,7 @@
   "build": {
     "appId": "com.example.green-resources-manager",
     "productName": "藏宝箱",
+    "copyright": "Copyright (c) 2026 sukeyase",
     "directories": {
       "output": "dist-electron/v${version}",
       "buildResources": "build"
@@ -83,12 +86,20 @@
     ],
     "extraFiles": [
       {
+        "from": "../LICENSE",
+        "to": "LICENSE.application.txt"
+      },
+      {
         "from": "disguise",
         "to": "disguise"
       },
       {
         "from": "src/third-party",
-        "to": "third-party"
+        "to": "third-party",
+        "filter": [
+          "**/*",
+          "!ruffle-nightly-2025_12_20-windows-x86_64/setup.msi"
+        ]
       },
       {
         "from": "configs",

@@ -308,12 +308,16 @@ let resetBatchImportCoordinator: (() => void) | undefined
 const WorkspaceSlotHost = defineComponent({
   name: 'AdaptiveWorkspaceShell',
   inheritAttrs: false,
-  setup(_props, { slots }) {
+  emits: ['update:rightOpen'],
+  setup(_props, { slots, emit }) {
     return () => h('div', { class: 'resource-batch-record-delete-workspace' }, [
       h('header', slots.header?.()),
       h('aside', slots.left?.()),
       h('main', slots.main?.()),
-      h('aside', slots.right?.()),
+      h(
+        'aside',
+        slots.right?.({ closePanel: () => emit('update:rightOpen', false) }),
+      ),
     ])
   },
 })

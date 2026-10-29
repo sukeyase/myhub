@@ -34,6 +34,7 @@ import type {
   CategoriesChangedPayload,
 } from '../types/category'
 import CategoryCenterView from '../pages/CategoryCenterView.vue'
+import AppSearchField from '../components/common/AppSearchField.vue'
 
 vi.mock('../utils/NotificationService.ts', () => ({
   default: { toast: vi.fn(), native: vi.fn() },
@@ -495,6 +496,67 @@ describe('范围标签运行时语言响应（ACCEPT-115 返工）', () => {
 
       w.unmount()
     } finally {
+      setLanguage(initialLang)
+      await flushPromises()
+    }
+  })
+})
+
+describe('分类中心共享搜索输入（2026-10-17）', () => {
+  it('通过真实原生输入处理 IME 与清空，保留当前范围且不新增 IPC', async () => {
+    const initialLang = getCurrentLanguage()
+    setLanguage('zh-CN')
+    const api = makeApi()
+    let mounted: Awaited<ReturnType<typeof mountView>> | undefined
+
+    try {
+      mounted = await mountView(api)
+      const { w } = mounted
+      const input = w.get<HTMLInputElement>('[data-testid="category-search-input"]')
+      const listCallsAfterMount = api.categoryList.mock.calls.length
+      const countCallsAfterMount = api.categoryResourceCounts.mock.calls.length
+      const subscriptionCallsAfterMount = api.onCategoriesChanged.mock.calls.length
+
+      expect(w.findComponent(AppSearchField).exists()).toBe(true)
+      expect(input.element.tagName).toBe('INPUT')
+      expect(input.attributes('data-testid')).toBe('category-search-input')
+
+      await chooseScope(w, 'custom')
+      expect(rowNames(w)).toEqual(['我的合集', '子合集', '孙合集', 'Anime Collection', '孤儿合集', '环甲', '环乙'])
+
+      input.element.value = 'Anime'
+      input.element.dispatchEvent(new Event('compositionstart', { bubbles: true }))
+      input.element.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+
+      expect(input.element.value).toBe('Anime')
+      expect(rowNames(w)).toEqual(['我的合集', '子合集', '孙合集', 'Anime Collection', '孤儿合集', '环甲', '环乙'])
+
+      input.element.dispatchEvent(new Event('compositionend', { bubbles: true }))
+      await flushPromises()
+
+      expect(rowNames(w)).toEqual(['Anime Collection'])
+      expect(w.get('[data-testid="category-scope-custom"]').attributes('aria-pressed')).toBe('true')
+
+      const clearButton = w.get<HTMLButtonElement>('[data-testid="category-search-clear"]')
+      expect(clearButton.element.tagName).toBe('BUTTON')
+      expect(clearButton.attributes('aria-label')).toBe(i18n.global.t('categories.center.clearSearchAria'))
+      await clearButton.trigger('click')
+      await flushPromises()
+
+      expect(input.element.value).toBe('')
+      expect(w.find('[data-testid="category-search-clear"]').exists()).toBe(false)
+      expect(w.get('[data-testid="category-scope-custom"]').attributes('aria-pressed')).toBe('true')
+      expect(rowNames(w)).toEqual(['我的合集', '子合集', '孙合集', 'Anime Collection', '孤儿合集', '环甲', '环乙'])
+      expect(api.categoryList).toHaveBeenCalledTimes(listCallsAfterMount)
+      expect(api.categoryResourceCounts).toHaveBeenCalledTimes(countCallsAfterMount)
+      expect(api.onCategoriesChanged).toHaveBeenCalledTimes(subscriptionCallsAfterMount)
+      expect(api.categoryUpdate).not.toHaveBeenCalled()
+      expect(api.categoryReorder).not.toHaveBeenCalled()
+      expect(api.categoryResetSystem).not.toHaveBeenCalled()
+      expect(api.categoryDelete).not.toHaveBeenCalled()
+    } finally {
+      mounted?.w.unmount()
       setLanguage(initialLang)
       await flushPromises()
     }

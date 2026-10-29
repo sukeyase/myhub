@@ -120,6 +120,58 @@ describe('resource category filter presentation', () => {
     presentation.dispose()
   })
 
+  it('keeps candidate information separate and both explicit actions preserve filter event identity', async () => {
+    const presentation = createResourceFilterPresentation({ isDisguiseModeEnabled: () => false })
+    const wrapper = track(mount(FilterSidebar, {
+      props: {
+        filters: [
+          { key: 'tags', title: '标签', items: [{ name: 'Studio One', count: 3 }], selected: ['Studio One'], excluded: [] },
+          { key: 'authors', title: '作者', items: [{ name: 'QA 合成作者', count: 2 }], selected: [], excluded: ['QA 合成作者'] },
+        ],
+        scopeKey: 'games',
+        scopeLabel: '游戏',
+        presentation,
+      },
+      global: { stubs: { AppIcon: AppIconStub, FunLoading: FunLoadingStub } },
+    }))
+    const rows = wrapper.findAll('.filter-item-row')
+
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.find('.filter-item-info .filter-name').text()).toBe('Studio One')
+    expect(rows[1]?.find('.filter-item-info .filter-name').text()).toBe('QA 合成作者')
+    expect(rows.every(row => row.find('.filter-item--include').exists() && row.find('.filter-item-exclude').exists())).toBe(true)
+    const tagInclude = rows[0]!.find('.filter-item--include')
+    const tagExclude = rows[0]!.find('.filter-item-exclude')
+    const authorInclude = rows[1]!.find('.filter-item--include')
+    const authorExclude = rows[1]!.find('.filter-item-exclude')
+    expect(tagInclude.attributes('aria-pressed')).toBe('true')
+    expect(tagInclude.classes()).toContain('active')
+    expect(tagInclude.classes()).not.toContain('excluded')
+    expect(tagExclude.attributes('aria-pressed')).toBe('false')
+    expect(tagExclude.classes()).not.toContain('filter-item-exclude--active')
+    expect(authorInclude.attributes('aria-pressed')).toBe('false')
+    expect(authorInclude.classes()).not.toContain('active')
+    expect(authorInclude.classes()).not.toContain('excluded')
+    expect(authorInclude.find('.exclude-indicator').exists()).toBe(false)
+    expect(authorExclude.attributes('aria-pressed')).toBe('true')
+    expect(authorExclude.classes()).toContain('filter-item-exclude--active')
+
+    await tagInclude.trigger('click')
+    await tagExclude.trigger('click')
+    await authorInclude.trigger('click')
+    await authorExclude.trigger('click')
+
+    expect(wrapper.emitted('filter-select')).toEqual([
+      [{ filterKey: 'tags', itemName: 'Studio One' }],
+      [{ filterKey: 'authors', itemName: 'QA 合成作者' }],
+    ])
+    expect(wrapper.emitted('filter-exclude')).toEqual([
+      [{ filterKey: 'tags', itemName: 'Studio One' }],
+      [{ filterKey: 'authors', itemName: 'QA 合成作者' }],
+    ])
+    presentation.dispose()
+  })
+
   it('keeps long candidate and selected labels fully reachable in their controls and summary', () => {
     const longTag = '长标签内容'.repeat(32)
     const presentation = createResourceFilterPresentation({ isDisguiseModeEnabled: () => false })
@@ -133,7 +185,7 @@ describe('resource category filter presentation', () => {
       global: { stubs: { AppIcon: AppIconStub } },
     }))
 
-    expect(sidebar.find('.filter-item--include .filter-name').text()).toBe(longTag)
+    expect(sidebar.find('.filter-item-info .filter-name').text()).toBe(longTag)
     expect(sidebar.find('.filter-item--include').attributes('title')).toContain(longTag)
     expect(summary.find('.resource-filter-summary__name').text()).toBe(longTag)
     expect(summary.find('.resource-filter-summary__remove').attributes('aria-label')).toContain(longTag)
@@ -162,8 +214,9 @@ describe('resource category filter presentation', () => {
     }))
 
     try {
+      const initialInfoElement = wrapper.find('.filter-item-info').element
       const candidate = wrapper.find('.filter-item--include')
-      expect(candidate.text()).toContain(RESOURCE_FILTER_HIDDEN_LABEL)
+      expect(initialInfoElement.textContent).toContain(RESOURCE_FILTER_HIDDEN_LABEL)
       expect(wrapper.html()).not.toContain(rawTag)
       expect(candidate.attributes('aria-label')).not.toContain(rawTag)
       expect(candidate.attributes('title')).not.toContain(rawTag)
@@ -171,12 +224,19 @@ describe('resource category filter presentation', () => {
       const search = wrapper.find<HTMLInputElement>('.tag-filter-search input')
       await search.setValue('化名')
       expect(wrapper.find('[data-testid="tag-filter-no-match"]').exists()).toBe(true)
+      expect(wrapper.find('.filter-item-info').exists()).toBe(false)
+      expect(wrapper.element.contains(initialInfoElement)).toBe(false)
       pending.resolve('化名-私密标签')
       await flushPromises()
-      expect(wrapper.find('.filter-item--include .filter-name').text()).toBe('化名-私密标签')
+      const resolvedInfo = wrapper.find('.filter-item-info')
+      expect(resolvedInfo.exists()).toBe(true)
+      expect(wrapper.element.contains(initialInfoElement)).toBe(false)
+      expect(resolvedInfo.find('.filter-name').text()).toBe('化名-私密标签')
       expect(wrapper.find('[data-testid="tag-filter-no-match"]').exists()).toBe(false)
       expect(wrapper.html()).not.toContain(rawTag)
-      expect(wrapper.find('.filter-item--include').attributes('title')).toContain('化名-私密标签')
+      const resolvedCandidate = wrapper.find('.filter-item--include')
+      expect(resolvedCandidate.attributes('aria-label')).toContain('化名-私密标签')
+      expect(resolvedCandidate.attributes('title')).toContain('化名-私密标签')
       expect(getDisguiseTag).toHaveBeenCalledTimes(1)
       expect(getDisguiseTag).toHaveBeenCalledWith(rawTag)
     } finally {

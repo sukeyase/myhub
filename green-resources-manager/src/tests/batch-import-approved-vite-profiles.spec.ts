@@ -37,7 +37,7 @@ const productViteSource = [
 ].join('\n')
 
 interface RunnerApi {
-  BATCH_IMPORT_R8_SOURCE_ANCHORS: ReadonlyArray<{ file: string; sha256: string }>
+  BATCH_IMPORT_R8_SOURCE_CONTRACTS: ReadonlyArray<{ file: string; contractId: string; version: number; checks: readonly string[] }>
   BATCH_IMPORT_R8_UI_SOURCE_FILES: ReadonlyArray<string>
   BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE: string
   BATCH_IMPORT_R8_ENTRY_SOURCE_FILES: ReadonlyArray<string>
@@ -121,7 +121,7 @@ function makeVirtualSourceFixture(options: VirtualSourceFixtureOptions = {}): Vi
   }
 
   const relativeFiles = [
-    ...runner.BATCH_IMPORT_R8_SOURCE_ANCHORS.map(({ file }) => file),
+    ...runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS.map(({ file }) => file),
     ...runner.BATCH_IMPORT_R8_UI_SOURCE_FILES,
     runner.BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE,
     ...runner.BATCH_IMPORT_R8_ENTRY_SOURCE_FILES,
@@ -322,7 +322,7 @@ function expectPreservedEntryContracts(
 
 function expectProtectedVirtualReads(fixture: VirtualSourceFixture) {
   const relativeFiles = [
-    ...runner.BATCH_IMPORT_R8_SOURCE_ANCHORS.map(({ file }) => file),
+    ...runner.BATCH_IMPORT_R8_SOURCE_CONTRACTS.map(({ file }) => file),
     ...runner.BATCH_IMPORT_R8_UI_SOURCE_FILES,
     runner.BATCH_IMPORT_R8_COORDINATOR_SOURCE_FILE,
     ...runner.BATCH_IMPORT_R8_ENTRY_SOURCE_FILES,

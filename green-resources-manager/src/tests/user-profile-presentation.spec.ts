@@ -375,7 +375,8 @@ describe('UserView profile presentation', () => {
     const normalizedCss = compiledProfileViewStyle.replace(/\s+/g, ' ')
     const themeSectionSelectors = [
       '[data-theme="a"] .grm-desktop-profile .grm-desktop-profile__section',
-      '[data-theme="b"] .grm-desktop-profile .grm-desktop-profile__section',
+      ':root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__section',
+      ':root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .grm-desktop-profile .grm-desktop-profile__section',
       '[data-theme="d"] .grm-desktop-profile .grm-desktop-profile__section',
     ]
 

@@ -17,6 +17,7 @@ import { effectScope } from 'vue'
 import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import App from '../App.vue'
 import AppBrandMark from '../components/app-shell/AppBrandMark.vue'
 import { hasThemeAsset } from '../utils/themeAssetIndex'
 import { resolveThemeAppMark, themeAssetToUrl } from '../utils/themeRuntime'
@@ -196,16 +197,39 @@ describe('Round 5B — App.vue App mark 回退链契约', () => {
   // Round 23A-16：品牌 <img>/标题/副标题迁入 AppBrandMark；所有权断言转移到新真实所有者
   const BRAND_SRC = () => readFileSync(resolve(process.cwd(), 'src/components/app-shell/AppBrandMark.vue'), 'utf8')
 
-  it('7. logoIcon 优先主题 App mark，失败回退既有产品标识', () => {
+  it('7. logoIcon 保持主题标志身份，加载失败回退通用标志', () => {
     const src = APP_SRC()
     // 复用现有主题资产解析链（纯函数）
     expect(src).toContain("import { themePackForAppearance, resolveThemeAppMark, themeAssetToUrl } from './utils/themeRuntime'")
-    // 点击反馈沿用固定通用栅格图标；主题解析/加载失败统一回退 generic SVG。
-    expect(src).toMatch(/if \(this\.isLogoClicked\) return '\.\/app-icon\.png'/)
+    // 点击保留品牌身份；主题解析/加载失败统一回退 generic SVG。
+    expect(src).not.toContain('isLogoClicked')
+    const logoIconSource = src.match(/logoIcon\(\)\s*\{([\s\S]*?)\n\s*\},/)?.[1] ?? ''
+    expect(logoIconSource).not.toContain('./app-icon.png')
+    expect(logoIconSource).toMatch(/return this\.themeAppMarkUrl \|\| '\.\/app-mark-generic\.svg'/)
     expect(src).toMatch(/return this\.themeAppMarkUrl \|\| '\.\/app-mark-generic\.svg'/)
+
+    // Invoke only the real App computed option with a synthetic context; do not mount App or touch persistence.
+    const computed = App.computed as unknown as {
+      themeAppMarkUrl: (this: { theme: string; themeAppMarkFailed: boolean }) => string
+      logoIcon: (this: { themeAppMarkUrl: string }) => string
+    }
+    const owner = {
+      theme: 'a',
+      themeAppMarkFailed: false,
+      get themeAppMarkUrl() {
+        return computed.themeAppMarkUrl.call(this)
+      },
+    }
+    expect(computed.logoIcon.call(owner)).toContain('/themes/a/brand/app-mark.svg')
+    owner.theme = 'b'
+    expect(computed.logoIcon.call(owner)).toContain('/themes/b/app-mark.svg')
+
     // 加载失败标记 → 回退既有产品标识（不隐藏应用名称/导航）
     expect(src).toContain('onLogoError')
     expect(src).toContain('themeAppMarkFailed = true')
+    App.methods!.onLogoError.call(owner)
+    expect(owner.themeAppMarkFailed).toBe(true)
+    expect(computed.logoIcon.call(owner)).toBe('./app-mark-generic.svg')
     // <img> 绑定 @error
     // Round 23A-16：<img> 迁入 AppBrandMark；App.vue 保留 @logo-error 转发
     expect(src).toMatch(/<AppSidebar[\s\S]*?@logo-error="onLogoError"/)

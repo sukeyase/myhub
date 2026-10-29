@@ -3,17 +3,33 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { Buffer } = require('node:buffer')
+const { randomUUID } = require('node:crypto')
 const { TextDecoder } = require('node:util')
 const {
   parseDatabaseRestoreLaunchRequest,
 } = require('./database-restore-launch-request')
 const {
   decodeDatabaseRestoreRequestMetadata,
+  encodeDatabaseRestoreRequestMetadata,
 } = require('./database-restore-request-codec')
+const {
+  createDatabaseRestoreWindowsFiles,
+} = require('./database-restore-windows-files')
 
 const MAX_REQUEST_BYTES = 65536
 const REQUEST_ARGUMENT_PREFIX = '--grm-restore-request='
 const CLAIM_MARKER_TEXT = 'claimed\n'
+const CLAIM_INPUT_FIELDS = Object.freeze([
+  'requestDirectory',
+  'requestId',
+  'expected',
+])
+const PUBLISH_INPUT_FIELDS = Object.freeze([
+  'requestDirectory',
+  'record',
+  'expected',
+])
+const disarmReceipts = new WeakMap()
 const RESERVED_WINDOWS_DEVICE_NAMES = Object.freeze([
   'CON',
   'PRN',
@@ -39,11 +55,15 @@ const RESERVED_WINDOWS_DEVICE_NAMES = Object.freeze([
   'LPT9',
 ])
 
-function failure(code) {
-  return { ok: false, code }
+function failure(code, recoveryRequired) {
+  const result = { ok: false, code }
+  if (typeof recoveryRequired === 'boolean') {
+    result.recoveryRequired = recoveryRequired
+  }
+  return result
 }
 
-function captureExactInput(input) {
+function captureExactInput(input, fields = CLAIM_INPUT_FIELDS) {
   try {
     if (input === null || typeof input !== 'object' || Array.isArray(input)) {
       return null
@@ -53,22 +73,14 @@ function captureExactInput(input) {
     if (prototype !== Object.prototype && prototype !== null) return null
 
     const keys = Reflect.ownKeys(input)
-    if (keys.length !== 3) return null
+    if (keys.length !== fields.length) return null
 
     const captured = Object.create(null)
-    let hasRequestDirectory = false
-    let hasRequestId = false
-    let hasExpected = false
+    const seenFields = new Set()
 
     for (let index = 0; index < keys.length; index += 1) {
       const key = keys[index]
-      if (
-        key !== 'requestDirectory' &&
-        key !== 'requestId' &&
-        key !== 'expected'
-      ) {
-        return null
-      }
+      if (!fields.includes(key)) return null
 
       const descriptor = Reflect.getOwnPropertyDescriptor(input, key)
       if (
@@ -80,12 +92,10 @@ function captureExactInput(input) {
       }
 
       captured[key] = descriptor.value
-      if (key === 'requestDirectory') hasRequestDirectory = true
-      if (key === 'requestId') hasRequestId = true
-      if (key === 'expected') hasExpected = true
+      seenFields.add(key)
     }
 
-    if (!hasRequestDirectory || !hasRequestId || !hasExpected) return null
+    if (!fields.every((field) => seenFields.has(field))) return null
     return captured
   } catch {
     return null
@@ -745,6 +755,214 @@ function isKnownCodecRejection(code) {
   )
 }
 
+function requestMarkerState(markerPath) {
+  try {
+    fs.lstatSync(markerPath, { bigint: true })
+    return 'exists'
+  } catch (error) {
+    return error && error.code === 'ENOENT' ? 'absent' : 'unavailable'
+  }
+}
+
+function captureFileOperationFailure(result, fallbackCode) {
+  const code =
+    result && typeof result.code === 'string' ? result.code : fallbackCode
+  const recoveryRequired =
+    result && typeof result.recoveryRequired === 'boolean'
+      ? result.recoveryRequired
+      : undefined
+  return failure(code, recoveryRequired)
+}
+
+function publishDatabaseRestoreRequestFile(input) {
+  if (process.platform !== 'win32') {
+    return failure('UNSUPPORTED_PLATFORM')
+  }
+
+  const captured = captureExactInput(input, PUBLISH_INPUT_FIELDS)
+  if (captured === null) {
+    return failure('INVALID_RESTORE_REQUEST_FILE_ARGUMENT')
+  }
+
+  if (!isCanonicalRequestDirectory(captured.requestDirectory)) {
+    return failure('RESTORE_REQUEST_DIRECTORY_INVALID')
+  }
+
+  const directorySnapshot = captureDirectorySnapshot(
+    captured.requestDirectory,
+  )
+  if (!directorySnapshot.ok) return directorySnapshot
+
+  let encoded
+  try {
+    encoded = encodeDatabaseRestoreRequestMetadata(
+      captured.record,
+      captured.expected,
+    )
+  } catch {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED')
+  }
+
+  if (encoded === null || typeof encoded !== 'object') {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED')
+  }
+  if (encoded.ok !== true) {
+    if (encoded.ok === false && isKnownCodecRejection(encoded.code)) {
+      return failure(encoded.code)
+    }
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED')
+  }
+  if (!isCanonicalRequestId(encoded.requestId)) {
+    return failure('RESTORE_REQUEST_MISMATCH')
+  }
+  if (typeof encoded.text !== 'string' || encoded.text.length === 0) {
+    return failure('INVALID_RESTORE_REQUEST_JSON')
+  }
+
+  let bytes
+  try {
+    bytes = Buffer.from(encoded.text, 'utf8')
+  } catch {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED')
+  }
+  if (bytes.length < 1 || bytes.length > MAX_REQUEST_BYTES) {
+    return failure('INVALID_RESTORE_REQUEST_JSON')
+  }
+
+  if (!directorySnapshotIsCurrent(directorySnapshot)) {
+    return failure('RESTORE_REQUEST_DIRECTORY_CHANGED')
+  }
+
+  const requestPath =
+    captured.requestDirectory +
+    '\\' +
+    encoded.requestId +
+    '.request.json'
+  const markerPath =
+    captured.requestDirectory + '\\' + encoded.requestId + '.claimed'
+  const markerState = requestMarkerState(markerPath)
+  if (markerState === 'exists') {
+    return failure('RESTORE_REQUEST_ALREADY_CLAIMED')
+  }
+  if (markerState !== 'absent') {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED')
+  }
+
+  let windowsFiles
+  try {
+    windowsFiles = createDatabaseRestoreWindowsFiles({
+      rootDirectory: captured.requestDirectory,
+    })
+  } catch {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED')
+  }
+
+  let writeResult
+  try {
+    writeResult = windowsFiles.writeExclusiveFlushed(requestPath, bytes)
+  } catch {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED', true)
+  }
+  if (writeResult === null || typeof writeResult !== 'object') {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED', true)
+  }
+  if (writeResult.ok !== true) {
+    if (writeResult.code === 'DESTINATION_EXISTS') {
+      return failure(
+        'RESTORE_REQUEST_ALREADY_PUBLISHED',
+        writeResult.recoveryRequired,
+      )
+    }
+    return captureFileOperationFailure(
+      writeResult,
+      'RESTORE_REQUEST_PUBLISH_FAILED',
+    )
+  }
+  if (writeResult.fileFlushed !== true || !writeResult.identity) {
+    return failure('RESTORE_REQUEST_PUBLISH_FAILED', true)
+  }
+
+  const receipt = Object.freeze(Object.create(null))
+  disarmReceipts.set(receipt, {
+    owner: windowsFiles,
+    identity: writeResult.identity,
+    requestDirectory: captured.requestDirectory,
+    requestId: encoded.requestId,
+    requestPath,
+    markerPath,
+  })
+
+  return {
+    ok: true,
+    requestId: encoded.requestId,
+    receipt,
+    fileFlushed: true,
+    restoreReady: false,
+    verification: 'database-only-request-file-published',
+  }
+}
+
+function disarmDatabaseRestoreRequestFile(receipt) {
+  if (process.platform !== 'win32') {
+    return failure('UNSUPPORTED_PLATFORM')
+  }
+  if (receipt === null || typeof receipt !== 'object') {
+    return failure('INVALID_RESTORE_REQUEST_RECEIPT')
+  }
+
+  const details = disarmReceipts.get(receipt)
+  if (!details) return failure('INVALID_RESTORE_REQUEST_RECEIPT')
+  disarmReceipts.delete(receipt)
+
+  const markerState = requestMarkerState(details.markerPath)
+  if (markerState === 'exists') {
+    return failure('RESTORE_REQUEST_ALREADY_CLAIMED')
+  }
+  if (markerState !== 'absent') {
+    return failure('RESTORE_REQUEST_DISARM_FAILED', true)
+  }
+
+  let canceledPath
+  try {
+    canceledPath =
+      details.requestDirectory +
+      '\\' +
+      details.requestId +
+      '.canceled-' +
+      randomUUID() +
+      '.json'
+  } catch {
+    return failure('RESTORE_REQUEST_DISARM_FAILED', true)
+  }
+
+  let moveResult
+  try {
+    moveResult = details.owner.movePreservingNoReplace(
+      details.identity,
+      canceledPath,
+    )
+  } catch {
+    return failure('RESTORE_REQUEST_DISARM_FAILED', true)
+  }
+  if (moveResult === null || typeof moveResult !== 'object') {
+    return failure('RESTORE_REQUEST_DISARM_FAILED', true)
+  }
+  if (moveResult.ok !== true) {
+    return failure(
+      'RESTORE_REQUEST_DISARM_FAILED',
+      typeof moveResult.recoveryRequired === 'boolean'
+        ? moveResult.recoveryRequired
+        : true,
+    )
+  }
+
+  return {
+    ok: true,
+    requestId: details.requestId,
+    canceledPath,
+  }
+}
+
 function claimDatabaseRestoreRequestFile(input) {
   if (process.platform !== 'win32') {
     return failure('UNSUPPORTED_PLATFORM')
@@ -832,5 +1050,9 @@ function claimDatabaseRestoreRequestFile(input) {
   }
 }
 
-module.exports = { claimDatabaseRestoreRequestFile }
+module.exports = {
+  claimDatabaseRestoreRequestFile,
+  publishDatabaseRestoreRequestFile,
+  disarmDatabaseRestoreRequestFile,
+}
 

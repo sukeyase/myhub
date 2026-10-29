@@ -59,7 +59,7 @@
     "importing": "正在导入...",
     "importComplete": "导入完成",
     "importResult": "成功 {succeeded} 个，重复 {duplicate} 个，跳过 {skipped} 个，失败 {failed} 个",
-    "confirmImport": "导入选中的 {count} 个资源",
+    "confirmImport": "确认处理 {count} 个候选项",
     "importingProgress": "正在导入 {current}/{total}...",
     "groupByFolder": "按文件夹分组",
     "allFiles": "全部文件",
@@ -97,7 +97,9 @@
     "labelConflict": "冲突",
     "targetCategory": "目标分类",
     "sourceType": "来源类型",
-    "confirmIntro": "请核对以下信息，确认后将写入 {count} 个资源。",
+    "confirmIntro": "已选择 {count} 个候选项。确认后将按导入规则处理，重复项不会重复添加，实际导入数量以结果摘要为准。",
+    "fileType": "文件",
+    "folderType": "文件夹",
     "groupConfirmSummary": "用户确认的分组：{groups} 组，成员 {members} 个",
     "summaryTitle": "导入结果",
     "importFailedTitle": "导入失败",
@@ -301,5 +303,11 @@
     "dissolveFailed": "解散失败",
     "databaseBusy": "数据库忙，请稍后重试",
     "genericError": "操作失败，请稍后重试"
+  },
+  "executableMenu": {
+    "forceStopGame": "强制结束游戏…",
+    "forceStopSoftware": "强制结束软件…",
+    "stateChangedTitle": "运行状态已变化",
+    "stateChangedBody": "请重新打开菜单后再操作。"
   }
 }

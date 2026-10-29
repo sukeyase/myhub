@@ -100,11 +100,19 @@ function assertOrdinaryDirectory(directoryPath) {
   return absolutePath
 }
 
-function assertOrdinaryFile(filePath) {
+function assertOrdinaryFilePath(filePath, allowMissingLeaf) {
   const absolutePath = requireAbsolutePath(filePath)
   assertOrdinaryDirectory(path.dirname(absolutePath))
 
-  const stat = lstatOrReject(absolutePath)
+  const stat = allowMissingLeaf
+    ? lstatIfPresent(absolutePath)
+    : lstatOrReject(absolutePath)
+  if (stat === null) {
+    if (allowMissingLeaf && samePath(path.basename(absolutePath), 'database.db')) {
+      return absolutePath
+    }
+    rejectSource()
+  }
   if (!stat.isFile() || stat.isSymbolicLink()) rejectSource()
 
   let realPath
@@ -121,18 +129,40 @@ function assertOrdinaryFile(filePath) {
   return absolutePath
 }
 
-function defaultDatabasePath(saveDataDirectory) {
-  return assertOrdinaryFile(path.join(saveDataDirectory, 'database.db'))
+function assertOrdinaryFile(filePath) {
+  return assertOrdinaryFilePath(filePath, false)
 }
 
-function readLegacyDatabasePath(cwdValue) {
+function assertOrdinaryDatabaseRestoreTargetPath(filePath) {
+  return assertOrdinaryFilePath(filePath, true)
+}
+
+function defaultDatabaseTargetPath(saveDataDirectory) {
+  return path.join(saveDataDirectory, 'database.db')
+}
+
+function defaultDatabaseSelection(cwd, saveDataDirectory) {
+  return {
+    selectionKind: 'default',
+    targetDatabasePath: defaultDatabaseTargetPath(saveDataDirectory),
+    saveDataDirectory,
+    selectedParentDirectory: cwd,
+  }
+}
+
+function selectLegacyDatabaseLocation(cwdValue) {
   const cwd = assertOrdinaryDirectory(cwdValue)
-  const defaultSaveDataDirectory = assertOrdinaryDirectory(path.join(cwd, 'SaveData'))
+  const defaultSaveDataDirectory = path.join(cwd, 'SaveData')
+  const saveDataStat = lstatIfPresent(defaultSaveDataDirectory)
+  if (saveDataStat === null) {
+    return defaultDatabaseSelection(cwd, defaultSaveDataDirectory)
+  }
+  assertOrdinaryDirectory(defaultSaveDataDirectory)
   const settingsDirectory = path.join(defaultSaveDataDirectory, 'Settings')
   const settingsDirectoryStat = lstatIfPresent(settingsDirectory)
 
   if (settingsDirectoryStat === null) {
-    return defaultDatabasePath(defaultSaveDataDirectory)
+    return defaultDatabaseSelection(cwd, defaultSaveDataDirectory)
   }
 
   assertOrdinaryDirectory(settingsDirectory)
@@ -140,7 +170,7 @@ function readLegacyDatabasePath(cwdValue) {
   const settingsPath = path.join(settingsDirectory, 'settings.json')
   const settingsStat = lstatIfPresent(settingsPath)
   if (settingsStat === null) {
-    return defaultDatabasePath(defaultSaveDataDirectory)
+    return defaultDatabaseSelection(cwd, defaultSaveDataDirectory)
   }
 
   assertOrdinaryFile(settingsPath)
@@ -157,7 +187,7 @@ function readLegacyDatabasePath(cwdValue) {
   }
 
   if (!Object.prototype.hasOwnProperty.call(configuration, 'settings')) {
-    return defaultDatabasePath(defaultSaveDataDirectory)
+    return defaultDatabaseSelection(cwd, defaultSaveDataDirectory)
   }
 
   const settings = configuration.settings
@@ -167,16 +197,21 @@ function readLegacyDatabasePath(cwdValue) {
 
   const location = settings.saveDataLocation
   if (location === undefined || location === 'default') {
-    return defaultDatabasePath(defaultSaveDataDirectory)
+    return defaultDatabaseSelection(cwd, defaultSaveDataDirectory)
   }
   if (location !== 'custom') rejectSource()
 
   const customRoot = assertOrdinaryDirectory(settings.saveDataPath)
   const customSaveDataDirectory = path.join(customRoot, 'SaveData')
-  return assertOrdinaryFile(path.join(customSaveDataDirectory, 'database.db'))
+  return {
+    selectionKind: 'custom',
+    targetDatabasePath: defaultDatabaseTargetPath(customSaveDataDirectory),
+    saveDataDirectory: customSaveDataDirectory,
+    selectedParentDirectory: customRoot,
+  }
 }
 
-function resolvePathFromContext(context) {
+function selectDatabaseLocationFromContext(context) {
   if (!context || typeof context !== 'object' || Array.isArray(context)) {
     rejectSource()
   }
@@ -202,24 +237,83 @@ function resolvePathFromContext(context) {
   }
 
   if (context.testDatabasePath !== null && context.testDatabasePath !== undefined) {
-    return assertOrdinaryFile(context.testDatabasePath)
+    return {
+      selectionKind: 'explicit-test',
+      targetDatabasePath: context.testDatabasePath,
+      saveDataDirectory: path.dirname(context.testDatabasePath),
+      selectedParentDirectory: path.dirname(context.testDatabasePath),
+    }
   }
 
   if (context.testMode) rejectSource()
 
   if (context.tempDataRoot !== null && context.tempDataRoot !== undefined) {
     const tempDataRoot = assertOrdinaryDirectory(context.tempDataRoot)
-    return assertOrdinaryFile(path.join(tempDataRoot, 'SaveData', 'database.db'))
+    const saveDataDirectory = path.join(tempDataRoot, 'SaveData')
+    return {
+      selectionKind: 'temporary',
+      targetDatabasePath: defaultDatabaseTargetPath(saveDataDirectory),
+      saveDataDirectory,
+      selectedParentDirectory: tempDataRoot,
+    }
   }
 
   if (context.smokeMode) rejectSource()
 
-  return readLegacyDatabasePath(context.cwd)
+  return selectLegacyDatabaseLocation(context.cwd)
 }
 
 function resolveExistingDatabaseSnapshotPath(context) {
   try {
-    return resolvePathFromContext(context)
+    return assertOrdinaryFile(selectDatabaseLocationFromContext(context).targetDatabasePath)
+  } catch (_) {
+    throw sourceUnavailable()
+  }
+}
+
+function resolveDatabaseRestoreTargetPath(context) {
+  try {
+    return assertOrdinaryDatabaseRestoreTargetPath(
+      selectDatabaseLocationFromContext(context).targetDatabasePath,
+    )
+  } catch (_) {
+    throw sourceUnavailable()
+  }
+}
+
+function resolveDatabaseBootLocation(context) {
+  try {
+    const selected = selectDatabaseLocationFromContext(context)
+    const selectedParentDirectory = assertOrdinaryDirectory(selected.selectedParentDirectory)
+    const saveDataStat = lstatIfPresent(selected.saveDataDirectory)
+    let saveDataState = 'absent'
+    let databaseState = 'absent'
+
+    if (saveDataStat === null) {
+      assertOrdinaryDirectory(selectedParentDirectory)
+      if (lstatIfPresent(selected.saveDataDirectory) !== null) rejectSource()
+    } else {
+      assertOrdinaryDirectory(selected.saveDataDirectory)
+      saveDataState = 'present'
+      const databaseStat = lstatIfPresent(selected.targetDatabasePath)
+      if (databaseStat !== null) {
+        assertOrdinaryDatabaseRestoreTargetPath(selected.targetDatabasePath)
+        databaseState = 'present'
+      } else {
+        assertOrdinaryDirectory(selected.saveDataDirectory)
+        if (lstatIfPresent(selected.targetDatabasePath) !== null ||
+            !samePath(path.basename(selected.targetDatabasePath), 'database.db')) rejectSource()
+      }
+    }
+
+    return Object.freeze({
+      selectionKind: selected.selectionKind,
+      targetDatabasePath: requireAbsolutePath(selected.targetDatabasePath),
+      saveDataDirectory: requireAbsolutePath(selected.saveDataDirectory),
+      selectedParentDirectory,
+      saveDataState,
+      databaseState,
+    })
   } catch (_) {
     throw sourceUnavailable()
   }
@@ -265,6 +359,8 @@ function createDatabaseSnapshotSourceFactory(dependencies) {
 }
 
 module.exports = {
+  resolveDatabaseBootLocation,
+  resolveDatabaseRestoreTargetPath,
   resolveExistingDatabaseSnapshotPath,
   createDatabaseSnapshotSourceFactory,
 }

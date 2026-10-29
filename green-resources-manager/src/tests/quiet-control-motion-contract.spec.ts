@@ -5,14 +5,14 @@ import postcss from 'postcss'
 import { describe, expect, it } from 'vitest'
 
 // Source-level motion contracts; native rendering and frame timing are separate checks.
-function component(name: string) {
+function component(name: string, preprocessLang?: 'scss') {
   const filename = resolve('src/components', name)
   const source = readFileSync(filename, 'utf8')
   const parsed = parse(source, { filename })
   expect(parsed.errors).toEqual([])
   const compiled = compileStyle({
     source: parsed.descriptor.styles.filter(style => !style.src).map(style => style.content).join('\n'),
-    filename, id: 'quiet-motion', scoped: false,
+    filename, id: 'quiet-motion', scoped: false, preprocessLang,
   })
   expect(compiled.errors).toEqual([])
   return { source, css: postcss.parse(compiled.code) }
@@ -29,9 +29,25 @@ function declarations(css: postcss.Root, selector: string) {
   return result
 }
 
+function mediaDeclarations(css: postcss.Root, selector: string) {
+  const result: Record<string, string> = {}
+  css.walkAtRules('media', atRule => {
+    if (!atRule.params.includes('prefers-reduced-motion: reduce')) return
+    atRule.walkRules(rule => {
+      if (rule.parent?.type === 'root' || !rule.selectors.includes(selector)) return
+      rule.walkDecls(decl => { result[decl.prop] = decl.value })
+    })
+  })
+  expect(Object.keys(result).length, `${selector} reduced-motion declarations`).toBeGreaterThan(0)
+  return result
+}
+
 const player = component('GlobalAudioPlayer.vue')
 const card = component('MediaCard.vue')
 const detail = component('DetailPanel.vue')
+const settingInput = component('settings/SettingInput.vue')
+const settingSelectSource = readFileSync(resolve('src/components/settings/SettingSelect.vue'), 'utf8')
+const funSelect = component('../fun-ui/data-input/Select/FunSelect.vue', 'scss')
 const paintedColors = 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease'
 
 describe('Quiet progress and control feedback', () => {
@@ -62,17 +78,35 @@ describe('Quiet progress and control feedback', () => {
     expect(declarations(detail.css, `${selector}:hover`).transform).toBeUndefined()
   })
 
-  it.each([
-    ['settings/SettingInput.vue', '.setting-input'],
-    ['settings/SettingSelect.vue', '.setting-select'],
-  ])('%s keeps theme-aware focus immediate', (name, selector) => {
-    const { css } = component(name)
-    expect(declarations(css, selector).transition).toBe(paintedColors)
-    const focus = declarations(css, `${selector}:focus`)
+  it('SettingInput keeps tokenized color feedback and visible theme focus immediate', () => {
+    const base = declarations(settingInput.css, '.setting-input')
+    expect(base.transition?.replace(/\s+/g, ' ').trim()).toBe(
+      'color var(--duration-fast, 120ms) ease, background-color var(--duration-fast, 120ms) ease, border-color var(--duration-fast, 120ms) ease',
+    )
+    expect(base.transition).not.toMatch(/\b(?:all|width|transform)\b/)
+    const ordinaryFocus = declarations(settingInput.css, '.setting-input:focus')
+    expect(ordinaryFocus['border-color']).toBe('var(--color-primary)')
+    const focus = declarations(settingInput.css, '.setting-input:focus-visible')
     expect(focus.outline).toBe('2px solid var(--color-primary)')
     expect(focus['outline-offset']).toBe('2px')
     expect(focus['border-color']).toBe('var(--color-primary)')
     expect(focus['box-shadow']).toBeUndefined()
     expect(focus.transition).toBeUndefined()
+    expect(mediaDeclarations(settingInput.css, '.setting-input').transition).toBe('none')
+  })
+
+  it('SettingSelect receives the theme-aware native FunSelect focus and quiet transition', () => {
+    expect(settingSelectSource).toContain('<FunSelect')
+    expect(settingSelectSource).toContain('class="setting-select"')
+    const base = declarations(funSelect.css, '.fun-select')
+    expect(base['transition-property']).toBe('color, background-color, border-color')
+    expect(base['transition-duration']).toBe('var(--duration-fast, 120ms)')
+    expect(base['transition-timing-function']).toBe('var(--ease-out, ease-out)')
+    const focus = declarations(funSelect.css, '.fun-select:focus-visible')
+    expect(focus.outline).toBe('2px solid var(--accent-color, #66c0f4)')
+    expect(focus['outline-offset']).toBe('2px')
+    expect(focus['border-color']).toBe('var(--accent-color, #66c0f4)')
+    expect(focus.transition).toBeUndefined()
+    expect(mediaDeclarations(funSelect.css, '.fun-select')['transition-duration']).toBe('0s')
   })
 })

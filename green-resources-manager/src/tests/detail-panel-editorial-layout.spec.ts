@@ -87,6 +87,10 @@ describe('detail primary action dispatch', () => {
     const dispatcher = new Function('handleResourceAction', code + '; return handleDetailActionImpl;')(owner)
     const item = { id: 'real-selection' }
     expect(dispatcher(key, item)).toBe('delegated')
-    expect(owner).toHaveBeenCalledExactlyOnceWith(item)
+    if (key === 'read-v2') {
+      expect(owner).toHaveBeenCalledExactlyOnceWith(item, { handlerName: 'openEpubReaderV2' })
+    } else {
+      expect(owner).toHaveBeenCalledExactlyOnceWith(item)
+    }
   })
 })

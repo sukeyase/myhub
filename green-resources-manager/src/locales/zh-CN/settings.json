@@ -1,8 +1,11 @@
 {
-  "characterMotion": {
-    "title": "D 主题 2.5D 角色场景（实验）",
-    "description": "开启 D 主题的实验性分层角色场景。默认关闭；分类卡片样式独立。",
-    "unavailable": "仅 D 主题、毛玻璃与已启用的内置主题背景可用。切换其他模式会暂停效果，但保留选择。"
+  "backgroundProvider": {
+    "title": "Wallpaper Engine",
+    "description": "为后续动态壁纸接入预留。当前版本尚未接入，背景仍按原设置显示。",
+    "checking": "读取状态…",
+    "reserved": "接口已预留",
+    "unavailable": "状态暂不可用",
+    "unavailableDescription": "未能读取预留接口状态。当前版本尚未接入动态壁纸，背景仍按原设置显示。"
   },
   "categoryCardStyle": {
     "title": "分类卡片样式",
@@ -24,7 +27,7 @@
     "websites": "网站",
     "archive": "解压/压缩",
     "pet": "桌宠",
-    "updates": "更新"
+    "updates": "版本信息"
   },
   "descriptions": {
     "general": "应用的基本设置和外观配置",
@@ -38,7 +41,7 @@
     "websites": "网站收藏和管理设置",
     "archive": "压缩包解压和压缩相关设置",
     "pet": "桌宠显示和管理设置",
-    "updates": "应用更新和版本管理"
+    "updates": "显示当前安装包版本；尚未配置在线更新渠道。"
   },
   "language": {
     "title": "语言",
@@ -242,7 +245,7 @@
     "restoreTitle": "确认恢复数据库",
     "restoreUnavailable": "当前会话或数据配置尚未启用恢复。校验不会更改数据。",
     "restoreApiUnavailable": "恢复功能尚未连接。校验不会更改数据。",
-    "restoreWarning": "此操作会用所选备份替换当前合成测试配置的数据库，备份之后的数据库更改将丢失。应用将保存待处理更改、关闭、恢复数据库并重新启动。此恢复仅适用于已标记的 Linux 合成测试配置。",
+    "restoreWarning": "此操作会用所选备份替换当前数据库，备份之后的数据库更改将丢失。应用将保存待处理更改、关闭、恢复数据库并重新启动。",
     "cancelRestoreButton": "取消",
     "confirmRestoreButton": "恢复并重启",
     "retryRestoreButton": "重试恢复并重启",
@@ -305,29 +308,10 @@
     "unavailable": "当前环境不支持桌宠功能。"
   },
   "updates": {
-    "title": "应用更新",
-    "description": "查看当前版本并检查新版本。",
+    "title": "版本信息",
+    "description": "当前版本由本地安装包管理，尚未配置在线更新渠道。",
     "versionTitle": "当前版本",
-    "versionDescription": "应用当前安装的版本号",
-    "autoCheckTitle": "自动检查更新",
-    "autoCheckDescription": "支持的构建会在启动时检查更新；私人构建需要手动管理版本。",
-    "checkTitle": "更新检查",
-    "checkDescription": "手动检查是否有新版本可用",
-    "check": "检查更新",
-    "checking": "正在检查更新…",
-    "current": "当前已是最新版本",
-    "available": "发现新版本 {version}",
-    "releasePage": "查看 GitHub 发布页",
-    "manualDownload": "手动下载",
-    "manualHint": "需要手动下载",
-    "failed": "更新检查失败：{error}",
-    "timeout": "更新检查超时，请稍后重试或手动下载。",
-    "startFailed": "更新检查启动失败。",
-    "unavailable": "当前环境不支持更新功能。",
-    "unknownError": "发生未知错误。",
-    "unknownVersion": "未知版本",
-    "errorCode": "{message}（错误代码：{code}）",
-    "privateBuild": "私人构建不支持自动更新，请手动管理版本。"
+    "versionDescription": "本地安装包提供的版本号。"
   },
   "images": {
     "previewTitle": "缓存与预览",
@@ -375,6 +359,11 @@
     "pageDescription": "为阅读页挑选字体、颜色和每页内容。",
     "fontFamily": "字体",
     "fontFamilyDescription": "选择阅读器的默认字体",
+    "colorMode": "阅读配色",
+    "colorModeDescription": "跟随应用主题会同步明暗外观；自定义只影响正文。",
+    "colorModeTheme": "跟随应用主题",
+    "colorModeCustom": "自定义配色",
+    "legacyColorNotice": "已保留旧版白底配色；如需随明暗外观变化，请选择“跟随应用主题”。",
     "backgroundColor": "背景色",
     "backgroundColorDescription": "设置阅读器的背景颜色",
     "textColor": "文字颜色",
@@ -410,7 +399,7 @@
     "collapse": "收起播放器"
   },
   "surfaceMaterial": {
-    "title": "毛玻璃与角色背景",
-    "description": "开启使用毛玻璃卡片和主题角色背景；关闭使用纯色卡片和无角色背景。分类卡片样式独立设置，自定义壁纸不受影响。"
+    "title": "局部毛玻璃",
+    "description": "切换内容区域的普通或毛玻璃材质。静态主题背景、自定义图片与背景关闭选项单独设置。"
   }
 }

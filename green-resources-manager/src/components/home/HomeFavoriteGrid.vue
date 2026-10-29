@@ -19,8 +19,9 @@
     class="home-favorite-grid"
     :aria-label="$t('home.favorites')"
     data-testid="home-favorite-grid"
+    data-reading-surface="module"
   >
-    <h2 class="home-favorite-grid__title">{{ $t('home.favorites') }}</h2>
+    <h2 class="home-favorite-grid__title"><span class="home-scene-readable-text">{{ $t('home.favorites') }}</span></h2>
 
     <!-- 广播重载失败：非阻断提示，保留现有列表（可真实重试） -->
     <div

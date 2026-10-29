@@ -16,7 +16,7 @@ import i18n from '../locales'
 const mockSaveManager = vi.hoisted(() => ({
   loadUserProfile: vi.fn(),
   saveUserProfile: vi.fn(),
-  getCurrentSessionDuration: vi.fn(),
+  getUsageTimeSnapshot: vi.fn(),
   loadGames: vi.fn(),
   loadImages: vi.fn(),
   loadVideos: vi.fn(),
@@ -179,7 +179,7 @@ function setupMocks() {
   const monthly = makeMonthlyData()
   mockSaveManager.loadUserProfile.mockImplementation(async () => makeUserProfile())
   mockSaveManager.saveUserProfile.mockResolvedValue(undefined)
-  mockSaveManager.getCurrentSessionDuration.mockResolvedValue(1800)
+  mockSaveManager.getUsageTimeSnapshot.mockResolvedValue({ sessionSeconds: 1800, totalSeconds: 45000 })
   mockSaveManager.loadGames.mockResolvedValue(monthly.games)
   mockSaveManager.loadImages.mockResolvedValue(monthly.images)
   mockSaveManager.loadVideos.mockResolvedValue(monthly.videos)
@@ -209,6 +209,7 @@ function deferred<T>() {
 
 async function mountStatistics(theme = 'a') {
   const previousTheme = document.documentElement.getAttribute('data-theme')
+  const previousColorScheme = document.documentElement.getAttribute('data-color-scheme')
   const previousApiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
   const existingAppRoot = document.querySelector('#app')
   const mountHost = document.createElement('div')
@@ -272,7 +273,13 @@ async function mountStatistics(theme = 'a') {
         const themeRestored = previousTheme === null
           ? !document.documentElement.hasAttribute('data-theme')
           : document.documentElement.getAttribute('data-theme') === previousTheme
+        if (previousColorScheme === null) document.documentElement.removeAttribute('data-color-scheme')
+        else document.documentElement.setAttribute('data-color-scheme', previousColorScheme)
+        const colorSchemeRestored = previousColorScheme === null
+          ? !document.documentElement.hasAttribute('data-color-scheme')
+          : document.documentElement.getAttribute('data-color-scheme') === previousColorScheme
         if (!themeRestored) throw new Error('Could not restore the fixture theme attribute')
+        if (!colorSchemeRestored) throw new Error('Could not restore the fixture color-scheme attribute')
         themeRestoreComplete = true
       })
     }
@@ -310,6 +317,7 @@ async function mountStatistics(theme = 'a') {
 
   try {
     document.documentElement.setAttribute('data-theme', theme)
+    if (theme === 'b') document.documentElement.setAttribute('data-color-scheme', 'light')
     for (const [index, css] of globalThemeStyles.entries()) {
       fixtureStyles.push(appendFixtureStyle('global-' + index, css))
     }
@@ -510,10 +518,10 @@ describe('StatisticsView presentation contract', () => {
   })
 
   it('updates the active session and clears only its own interval on unmount', async () => {
-    mockSaveManager.getCurrentSessionDuration
+    mockSaveManager.getUsageTimeSnapshot
       .mockReset()
-      .mockResolvedValueOnce(1800)
-      .mockResolvedValueOnce(1801)
+      .mockResolvedValueOnce({ sessionSeconds: 1800, totalSeconds: 45000 })
+      .mockResolvedValueOnce({ sessionSeconds: 1801, totalSeconds: 45001 })
 
     const { wrapper, dispose } = await mountStatistics()
     const component = wrapper.findComponent(StatisticsView)
@@ -524,6 +532,7 @@ describe('StatisticsView presentation contract', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await flushPromises()
     expect(wrapper.findAll('.grm-desktop-statistics__time-value')[4].text()).toBe('30分1秒')
+    expect(wrapper.findAll('.grm-desktop-statistics__time-value')[3].text()).toBe('12小时30分1秒')
 
     expect(vi.getTimerCount()).toBe(1)
     await dispose()
@@ -552,10 +561,14 @@ describe('StatisticsView presentation contract', () => {
         'html[data-theme="a"] #app .grm-desktop-statistics .grm-desktop-statistics__report',
       ],
       b: [
-        'html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__section-title',
-        'html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__time-row',
-        'html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__calendar',
-        'html[data-theme="b"] #app .grm-desktop-statistics .grm-desktop-statistics__report',
+        'html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__section-title',
+        'html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__section-title',
+        'html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__time-row',
+        'html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__time-row',
+        'html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__calendar',
+        'html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__report',
+        'html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__calendar',
+        'html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__report',
       ],
       d: [
         'html[data-theme="d"] #app .grm-desktop-statistics .grm-desktop-statistics__section-title',

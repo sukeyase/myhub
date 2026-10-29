@@ -151,7 +151,11 @@ describe('synthetic database restore confirmation', () => {
     expect(dialog()?.querySelector('time')?.dateTime).toBe(manifest.createdAt)
     expect(dialog()?.textContent).toContain('Database')
     expect(dialog()?.textContent).toContain('will be lost')
-    expect(dialog()?.textContent).toContain('Linux synthetic test profile')
+    const restoreWarning = dialog()?.querySelector('[data-testid="database-snapshot-restore-warning"]')?.textContent ?? ''
+    expect(restoreWarning).toContain('replaces the current database with the selected backup')
+    expect(restoreWarning).toContain('Database changes made after this backup will be lost')
+    expect(restoreWarning).toContain('save pending work, close, restore the database, and restart')
+    expect(restoreWarning).not.toMatch(/Linux|synthetic/i)
     expect(dialog()?.textContent).toContain('Original media, covers, screenshots, and sidecar files are not included')
     expect(button('database-snapshot-restore-confirm').textContent).toContain('Restore and restart')
     expect(document.activeElement).toBe(button('database-snapshot-dialog-close'))
@@ -372,7 +376,18 @@ describe('synthetic database restore confirmation', () => {
       'restorePreparing', 'restoreExitFailed', 'restoreRetry', 'restoreCancel', 'restoreRequestFailed', 'restoreRecoveryRequired']
     for (const settings of [enSettings, jaSettings, zhCNSettings, zhTWSettings]) {
       for (const key of keys) expect(settings.databaseSnapshot[key]).toEqual(expect.any(String))
-      expect(settings.databaseSnapshot.restoreWarning).toContain('Linux')
+    }
+    expect(enSettings.databaseSnapshot.restoreWarning).toBe('This replaces the current database with the selected backup. Database changes made after this backup will be lost. The app will save pending work, close, restore the database, and restart.')
+    expect(jaSettings.databaseSnapshot.restoreWarning).toBe('現在のデータベースを、選択したバックアップで置き換えます。バックアップ後のデータベースの変更は失われます。アプリは保留中の変更を保存して終了し、データベースを復元して再起動します。')
+    expect(zhCNSettings.databaseSnapshot.restoreWarning).toBe('此操作会用所选备份替换当前数据库，备份之后的数据库更改将丢失。应用将保存待处理更改、关闭、恢复数据库并重新启动。')
+    expect(zhTWSettings.databaseSnapshot.restoreWarning).toBe('此操作會以所選備份取代目前的資料庫，備份之後的資料庫變更將遺失。應用程式將儲存待處理變更、關閉、還原資料庫並重新啟動。')
+    for (const warning of [
+      enSettings.databaseSnapshot.restoreWarning,
+      jaSettings.databaseSnapshot.restoreWarning,
+      zhCNSettings.databaseSnapshot.restoreWarning,
+      zhTWSettings.databaseSnapshot.restoreWarning,
+    ]) {
+      expect(warning).not.toMatch(/Linux|synthetic|合成测试|合成テスト/i)
     }
   })
 })

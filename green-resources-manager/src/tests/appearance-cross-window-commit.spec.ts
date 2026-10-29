@@ -8,7 +8,7 @@ const { createAppearanceSettingsCommitHandler } = require('../../electron/ipc/ap
 const { registerTrustedWebContents, clearTrustedWebContents } = require('../../electron/utils/trusted-webcontents')
 
 function settings(material: 'ordinary' | 'frosted') {
-  return { appearance: normalizeAppearance({ themeId: 'd', surfaceMaterial: material, background: { source: 'theme', enabled: true, path: '' } }) }
+  return { appearance: normalizeAppearance({ themeId: 'd', surfaceMaterial: material, background: { source: 'theme', enabled: true, path: 'raster/widescreen-integrated-day-v3.png' } }) }
 }
 const originalApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
 let rootAttributes: Array<[string, string]> = []
@@ -50,7 +50,8 @@ describe('committed appearance renderer invalidation', () => {
     read.mockResolvedValue({ ok: true, settings: settings('ordinary') })
     emit(); await flushPromises()
     expect(document.documentElement.dataset.surfaceMaterial).toBe('ordinary')
-    expect(document.documentElement.style.getPropertyValue('--theme-background-image')).toBe('')
+    expect(document.documentElement.dataset.backgroundSource).toBe('theme')
+    expect(document.documentElement.style.getPropertyValue('--theme-background-image')).toContain('widescreen-integrated')
     read.mockResolvedValue({ ok: true, settings: settings('frosted') })
     emit(); await flushPromises()
     expect(document.documentElement.dataset.surfaceMaterial).toBe('frosted')

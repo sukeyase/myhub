@@ -1,8 +1,11 @@
 {
-  "characterMotion": {
-    "title": "D 主題 2.5D 角色場景（實驗）",
-    "description": "開啟 D 主題的實驗性分層角色場景。預設關閉；分類卡片樣式獨立。",
-    "unavailable": "僅 D 主題、毛玻璃與已啟用的內建主題背景可用。切換其他模式會暫停效果，但保留選擇。"
+  "backgroundProvider": {
+    "title": "Wallpaper Engine",
+    "description": "為後續動態桌布整合預留。目前版本尚未整合，背景仍依原設定顯示。",
+    "checking": "讀取狀態…",
+    "reserved": "介面已預留",
+    "unavailable": "狀態暫時無法取得",
+    "unavailableDescription": "無法讀取預留介面狀態。目前版本尚未整合動態桌布，背景仍依原設定顯示。"
   },
   "categoryCardStyle": {
     "title": "分類卡片樣式",
@@ -24,7 +27,7 @@
     "websites": "網站",
     "archive": "解壓縮",
     "pet": "桌寵",
-    "updates": "更新"
+    "updates": "版本資訊"
   },
   "descriptions": {
     "general": "應用程式的基本設定和外觀配置",
@@ -38,7 +41,7 @@
     "websites": "網站收藏和管理設定",
     "archive": "壓縮檔解壓縮和壓縮相關設定",
     "pet": "桌寵顯示和管理設定",
-    "updates": "應用程式更新和版本管理"
+    "updates": "顯示目前安裝套件版本；尚未設定線上更新管道。"
   },
   "language": {
     "title": "語言",
@@ -242,7 +245,7 @@
     "restoreTitle": "確認還原資料庫",
     "restoreUnavailable": "目前工作階段或資料設定尚未啟用還原。驗證不會變更資料。",
     "restoreApiUnavailable": "還原功能尚未連線。驗證不會變更資料。",
-    "restoreWarning": "此操作會以所選備份取代目前合成測試設定的資料庫，備份之後的資料庫變更將遺失。應用程式將儲存待處理變更、關閉、還原資料庫並重新啟動。此還原僅適用於已標記的 Linux 合成測試設定。",
+    "restoreWarning": "此操作會以所選備份取代目前的資料庫，備份之後的資料庫變更將遺失。應用程式將儲存待處理變更、關閉、還原資料庫並重新啟動。",
     "cancelRestoreButton": "取消",
     "confirmRestoreButton": "還原並重新啟動",
     "retryRestoreButton": "重試還原並重新啟動",
@@ -305,29 +308,10 @@
     "unavailable": "目前環境不支援桌寵功能。"
   },
   "updates": {
-    "title": "應用程式更新",
-    "description": "查看目前版本並檢查新版本。",
+    "title": "版本資訊",
+    "description": "目前版本由本機安裝套件管理，尚未設定線上更新管道。",
     "versionTitle": "目前版本",
-    "versionDescription": "應用程式目前安裝的版本號",
-    "autoCheckTitle": "自動檢查更新",
-    "autoCheckDescription": "支援的組建會在啟動時檢查更新；私人組建需要手動管理版本。",
-    "checkTitle": "更新檢查",
-    "checkDescription": "手動檢查是否有新版本可用",
-    "check": "檢查更新",
-    "checking": "正在檢查更新…",
-    "current": "目前已是最新版本",
-    "available": "發現新版本 {version}",
-    "releasePage": "查看 GitHub 發行頁面",
-    "manualDownload": "手動下載",
-    "manualHint": "需要手動下載",
-    "failed": "更新檢查失敗：{error}",
-    "timeout": "更新檢查逾時，請稍後重試或手動下載。",
-    "startFailed": "更新檢查啟動失敗。",
-    "unavailable": "目前環境不支援更新功能。",
-    "unknownError": "發生未知錯誤。",
-    "unknownVersion": "未知版本",
-    "errorCode": "{message}（錯誤代碼：{code}）",
-    "privateBuild": "私人組建不支援自動更新，請手動管理版本。"
+    "versionDescription": "由本機安裝套件提供的版本號。"
   },
   "images": {
     "previewTitle": "快取與預覽",
@@ -375,6 +359,11 @@
     "pageDescription": "選擇閱讀頁的字型、顏色和每頁內容。",
     "fontFamily": "字型",
     "fontFamilyDescription": "選擇閱讀器的預設字型",
+    "colorMode": "閱讀配色",
+    "colorModeDescription": "跟隨應用程式主題會同步明暗外觀；自訂只影響內文。",
+    "colorModeTheme": "跟隨應用程式主題",
+    "colorModeCustom": "自訂配色",
+    "legacyColorNotice": "已保留舊版白底配色；如需隨明暗外觀變化，請選擇「跟隨應用程式主題」。",
     "backgroundColor": "背景色",
     "backgroundColorDescription": "設定閱讀器的背景顏色",
     "textColor": "文字顏色",
@@ -410,7 +399,7 @@
     "collapse": "收起播放器"
   },
   "surfaceMaterial": {
-    "title": "毛玻璃與角色背景",
-    "description": "開啟使用毛玻璃卡片和主題角色背景；關閉使用純色卡片和無角色背景。分類卡片樣式獨立設定，自訂桌布不受影響。"
+    "title": "局部毛玻璃",
+    "description": "切換內容區域的一般或毛玻璃材質。靜態主題背景、自訂圖片與關閉背景選項另行設定。"
   }
 }

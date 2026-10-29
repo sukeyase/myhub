@@ -10,6 +10,7 @@ const { execFileSync, spawn } = require('node:child_process')
 const { parse: parseVueSfc } = require('@vue/compiler-sfc')
 const { parse: parseVueTemplate } = require('@vue/compiler-dom')
 const ts = require('typescript')
+const categoryIconGenerator = require('./generate-category-icons.cjs')
 
 const SOURCE_ROOT = path.resolve(__dirname, '..')
 const PROJECT_ROOT = path.resolve(SOURCE_ROOT, '..')
@@ -147,7 +148,8 @@ const HISTORICAL_SOURCE_DIGESTS = Object.freeze([
 
 const SOURCE_RUNTIME_ANCHORS = Object.freeze(HISTORICAL_SOURCE_DIGESTS.filter((anchor) => anchor.file.startsWith('node_modules/')))
 
-const ASSET_ANCHORS = Object.freeze([
+// Retained only as historical evidence; production assets use the semantic generator contract below.
+const HISTORICAL_ASSET_ANCHORS = Object.freeze([
   Object.freeze({ file: 'public/themes/a/icons/core/single-image.svg', sha256: '74D841342AAB2EDBC716E4F15B747C3BFE11CCBC86936D179DE94050DBF133B9' }),
   Object.freeze({ file: 'public/themes/a/icons/core/manga.svg', sha256: 'CD09346234C068D582ED1023736EBA34037230F9EC15512CB3CC932779650BE8' }),
   Object.freeze({ file: 'public/themes/a/icons/core/software.svg', sha256: '554C82369385AA5B860C401E25F6574042174577DF67B0215D058DBB0FEEF6F5' }),
@@ -189,6 +191,24 @@ const ASSET_ANCHORS = Object.freeze([
   Object.freeze({ file: 'public/themes/d/icons/decorated/audio.svg', sha256: '8C7D77E73BF8F4255D1FD78F4DE3D254F736297BAA876924A71B9A4697608EFF' }),
   Object.freeze({ file: 'public/themes/d/icons/decorated/other.svg', sha256: 'D97CE0CE6FD81204F598EDD9360B8A2B06E0F1CD30134DC66EF650E5D9DCEBFE' }),
 ])
+
+// Compatibility export only; current production qualification never consumes these byte pins.
+const ASSET_ANCHORS = HISTORICAL_ASSET_ANCHORS
+const CATEGORY_ASSET_FILES = Object.freeze([
+  ...CATEGORY_KEYS.map((key) => `public/themes/a/icons/core/${key}.svg`),
+  ...CATEGORY_KEYS.map((key) => `public/themes/b/icons/${key}.svg`),
+  ...CATEGORY_KEYS.map((key) => `public/themes/d/icons/compact/${key}.svg`),
+  ...CATEGORY_KEYS.map((key) => `public/themes/d/icons/decorated/${key}.svg`),
+])
+const CATEGORY_ASSET_CONTRACT_ID = 'category-icon-generated-svg'
+const CATEGORY_ASSET_CONTRACT_VERSION = 1
+const CATEGORY_ASSET_VERIFICATION_METHOD = 'generator-read-only-content'
+const CATEGORY_ASSET_QUALIFICATIONS = Object.freeze(CATEGORY_ASSET_FILES.map((file) => Object.freeze({
+  file,
+  contractId: CATEGORY_ASSET_CONTRACT_ID,
+  version: CATEGORY_ASSET_CONTRACT_VERSION,
+  verificationMethod: CATEGORY_ASSET_VERIFICATION_METHOD,
+})))
 
 const ACCEPTED_OWNED_RUNTIME_ANCHORS = Object.freeze([
   Object.freeze({ file: 'node_modules/electron/dist/electron.exe', bytes: 176265728, sha256: 'F1FDB3E045EFF53D860BB757980DD194B392910FC8A9B640BAE912388CDA9C4C' }),
@@ -1549,7 +1569,7 @@ function createCompilePlan() {
     anchors: {
       sourceAndConsumer: { method: 'Vue SFC and TypeScript AST semantic qualification', files: SOURCE_CONTRACT_FILES },
       sourceRuntimeDependencies: SOURCE_RUNTIME_ANCHORS,
-      productionAssets: ASSET_ANCHORS,
+      productionAssets: CATEGORY_ASSET_QUALIFICATIONS,
       ownedRuntime: ACCEPTED_OWNED_RUNTIME_ANCHORS,
     },
     safety: {
@@ -1570,6 +1590,7 @@ function validateCompilePlan(plan) {
   if (!plan || plan.schemaVersion !== 2 || plan.runner !== RUNNER_ID || plan.enabledByDefault !== false) throw new Error('compile plan identity, schema, or default-off contract is invalid')
   if (plan.ports?.map((item) => item.port).join(',') !== TASK_PORTS.join(',')) throw new Error('compile plan does not pin the exact Vite/CDP port pair')
   if (plan.matrix?.length !== 30 || plan.runTargets?.length !== 33) throw new Error('compile plan matrix or medium-probe sequence is incomplete')
+  if (stableJson(plan.anchors?.productionAssets) !== stableJson(CATEGORY_ASSET_QUALIFICATIONS)) throw new Error('compile plan production category asset contract differs')
   const sourceTexts = readCategoryConsumerSourceTexts()
   const currentInventory = analyzeCategoryCenterConsumerInventory({ sourceTexts })
   const primaryConsumer = plan.consumerCoverage && plan.consumerCoverage.primaryConsumer
@@ -1738,6 +1759,29 @@ function verifyAnchorSet(root, anchors, options = {}) {
   return verified
 }
 
+function verifyCategoryAssetSet(root, options = {}) {
+  const fsApi = options.fsApi || fs
+  const pathApi = options.pathApi || path
+  const resolvedRoot = pathApi.resolve(root)
+  const realRoot = fsApi.realpathSync(resolvedRoot)
+  if (pathKey(realRoot, pathApi) !== pathKey(resolvedRoot, pathApi)) throw new Error('category asset root resolves through a link or alternate path: ' + root)
+  assertNoReparsePath(resolvedRoot, { fsApi, pathApi })
+
+  for (const file of CATEGORY_ASSET_FILES) {
+    const filePath = pathApi.join(resolvedRoot, file)
+    const inspected = assertNoReparsePath(filePath, { fsApi, pathApi })
+    if (!inspected.stat.isFile()) throw new Error('category asset is not a regular file: ' + file)
+  }
+
+  const result = categoryIconGenerator.checkCategoryIconFiles(CATEGORY_ASSET_FILES, {
+    root: resolvedRoot,
+    fsApi,
+    pathApi,
+  })
+  if (!result.ok) throw new Error('category icon generator semantic mismatch: ' + result.mismatches.join(', '))
+  return CATEGORY_ASSET_QUALIFICATIONS.map((qualification) => Object.assign({}, qualification))
+}
+
 function verifyAcceptedAnchors(options = {}) {
   const sourceRoot = options.sourceRoot || SOURCE_ROOT
   const ownedRoot = options.ownedRoot || OWNED_ELECTRON_ROOT
@@ -1752,7 +1796,7 @@ function verifyAcceptedAnchors(options = {}) {
     source: SOURCE_CONTRACT_FILES.map((file) => ({ file, verifiedBy: 'Vue SFC and TypeScript AST' })),
     sourceQualification: inventory.sourceQualification,
     sourceRuntime: verifyAnchorSet(sourceRoot, SOURCE_RUNTIME_ANCHORS, options),
-    assets: verifyAnchorSet(sourceRoot, ASSET_ANCHORS, options),
+    assets: verifyCategoryAssetSet(sourceRoot, options),
     ownedRuntime: verifyAnchorSet(ownedRoot, ACCEPTED_OWNED_RUNTIME_ANCHORS, options),
   }
 }
@@ -3930,7 +3974,10 @@ module.exports = {
   APP_ORIGIN, APP_URL, VITE_PORT, CDP_PORT, TASK_PORTS, THEMES, CATEGORY_KEYS,
   STANDARD_LOGICAL_SIZE, MEDIUM_LOGICAL_SIZES, HOME_CATEGORY_SELECTOR, CATEGORY_CENTER_SELECTOR,
   assertLegacyImageMeasurement,
-  CATEGORY_CENTER_ROOT_SELECTOR, HISTORICAL_SOURCE_DIGESTS, SOURCE_RUNTIME_ANCHORS, ASSET_ANCHORS, ACCEPTED_OWNED_RUNTIME_ANCHORS,
+  CATEGORY_CENTER_ROOT_SELECTOR, HISTORICAL_SOURCE_DIGESTS, SOURCE_RUNTIME_ANCHORS,
+  HISTORICAL_ASSET_ANCHORS, ASSET_ANCHORS, CATEGORY_ASSET_FILES, CATEGORY_ASSET_QUALIFICATIONS,
+  CATEGORY_ASSET_CONTRACT_ID, CATEGORY_ASSET_CONTRACT_VERSION, CATEGORY_ASSET_VERIFICATION_METHOD,
+  ACCEPTED_OWNED_RUNTIME_ANCHORS,
   REQUIRED_EVIDENCE_FIELDS, CATEGORY_CENTER_MEDIUM_CONSUMER_DEFINITIONS, CATEGORY_CENTER_MEDIUM_CONSUMER_IDS,
   HOME_SOURCE_FILES, SOURCE_CONTRACT_FILES, getCurrentMediumConsumerInventory, readSourceFileText, readCategoryConsumerSourceTexts,
   inspectPrimaryCategoryNavigation, inspectCategoryConsumerSfc, analyzeCategoryCenterConsumerInventory,
@@ -3938,7 +3985,7 @@ module.exports = {
   stableJson, pathKey, isStrictDescendant, makeHomeCell, buildVisualMatrix, validateVisualMatrix,
   buildRunTargets, createCompilePlan, validateCompilePlan, parseInvocation, dispatchInvocation,
   validateSessionRootRequest, isLinkOrReparsePoint, assertPlainDirectoryStat, readPathChain,
-  assertFreshSessionLocation, assertNoReparsePath, verifyAnchorSet, verifyAcceptedAnchors,
+  assertFreshSessionLocation, assertNoReparsePath, verifyAnchorSet, verifyCategoryAssetSet, verifyAcceptedAnchors,
   createSessionLayout, assertIsolatedDataLayout, guardRuntimeFlags, buildLaunchEnvironment,
   buildLaunchContract, assertPortsAvailable, assertNoListeners, assertNoExistingOwnedRuntimeProcess,
   selectUniquePageTarget, assertLivePageProof, assertPageTargetProof, browserPageProof, formatRuntimeEvaluationException,

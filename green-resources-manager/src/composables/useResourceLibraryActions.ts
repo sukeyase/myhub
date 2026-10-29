@@ -3,6 +3,7 @@ import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import type { ResourceFolderData } from '../types/ResourceFolder'
 import type { ContextMenuItem } from './useResourceContextMenu'
 import { normalizeMediaResourceIdentity } from '../utils/mediaResourceIdentity'
+import { isFavoritableResourceType } from '../utils/favoriteStatus'
 
 export type ResourceActionOptions = {
   readonly handlerName?: string
@@ -44,6 +45,7 @@ const RESOURCE_MENU_KEYS = new Set([
   'detail',
   'launch',
   'launchWithLocale',
+  'terminate',
   'folder',
   'screenshot-folder',
   'update-folder-size',
@@ -65,6 +67,7 @@ const RESOURCE_MENU_KEYS = new Set([
   'openWithDefault',
   'scraper',
   'manageCategories',
+  'toggleFavorite',
   'assignToFolder',
   'unassignFromFolder',
   'moveToFolder',
@@ -191,6 +194,14 @@ export function useResourceLibraryActions(callbacks: ResourceLibraryActionCallba
       if (!RESOURCE_MENU_KEYS.has(key) || !isCurrentResource(selectedItem)) return
       const identity = resourceIdentity(selectedItem)
       if (!identity) return
+      if (key === 'toggleFavorite') {
+        const rawType = BaseResources.extractPrimitiveValue(selectedItem.resourceType?.value ?? selectedItem.resourceType)
+        if (typeof rawType !== 'string' || !isFavoritableResourceType(rawType)) return
+        // The BaseView consumes duplicate clicks from one menu snapshot. Separate
+        // reopened-menu intents must reach favoriteService's existing desired-state queue.
+        await callbacks.handleContextMenuClick({ item: menuItem, selectedItem })
+        return
+      }
       await dispatchOnce(`context-menu:${identity}:${key}`, () =>
         callbacks.handleContextMenuClick({ item: menuItem, selectedItem }),
       )

@@ -173,6 +173,8 @@ import {
 } from '../models/appearance.ts'
 import { getKnownThemeIds } from '../utils/themePackage.ts'
 import { validateGameLaunchTools } from '../utils/gameLaunchTools'
+import { resolveTextReaderAppearance } from '../utils/textReaderAppearance'
+import packageJson from '../../package.json'
 
 const DEFAULT_MAX_BACKUP_COUNT = 5
 const DEFAULT_AUTO_BACKUP_INTERVAL = 5
@@ -270,7 +272,7 @@ export default {
         { id: 'websites', name: '网站', icon: 'website', description: '网站收藏和管理设置' },
         { id: 'archive', name: '解压/压缩', icon: 'other', description: '压缩包解压和压缩相关设置' },
         { id: 'pet', name: '桌宠', icon: 'paw', description: '桌宠显示和管理设置' },
-        { id: 'updates', name: '更新', icon: 'refresh', description: '应用更新和版本管理' }
+        { id: 'updates', name: '版本信息', icon: 'settings', description: '当前版本由本地安装包管理，尚未配置在线更新渠道' }
       ],
       settings: {
         theme: 'auto',
@@ -309,6 +311,7 @@ export default {
         novelFontSize: 16,
         novelLineHeight: 1.6,
         novelFontFamily: 'Microsoft YaHei, sans-serif',
+        novelReaderColorMode: resolveTextReaderAppearance({}).persistableMode,
         novelBackgroundColor: '#ffffff',
         novelTextColor: '#333333',
         novelWordsPerPage: 1000,
@@ -374,8 +377,8 @@ export default {
       isInitializing: true,
       // 第21阶段：主进程已验证安装的主题包 id 集合（内置 ∪ 已装包）
       knownThemeIds: [] as string[],
-      // 更新相关（由UpdateSettings组件管理，这里只存储版本号）
-      currentVersion: '0.4.0'
+      // 本地包版本作为可信回退；主进程返回版本后再覆盖。
+      currentVersion: packageJson.version
     }
   },
   watch: {
@@ -823,6 +826,17 @@ export default {
 
       // 处理嵌套键（如 'game.listPageSize'）
       const keys = key.split('.')
+      if (key === 'novelBackgroundColor' || key === 'novelTextColor') {
+        // A color edit is itself an explicit choice of custom mode. Apply both
+        // fields in this same synchronous update so auto-save cannot persist a
+        // theme mode between the color edit and its mode change.
+        this.settings.novelReaderColorMode = 'custom'
+        if (!this.settings.novel || typeof this.settings.novel !== 'object' || Array.isArray(this.settings.novel)) this.settings.novel = {}
+        if (!this.settings.novel.readerSettings || typeof this.settings.novel.readerSettings !== 'object' || Array.isArray(this.settings.novel.readerSettings)) {
+          this.settings.novel.readerSettings = {}
+        }
+        this.settings.novel.readerSettings[key === 'novelBackgroundColor' ? 'backgroundColor' : 'textColor'] = value
+      }
       if (keys.length === 1) {
         // 简单键
         this.settings[key] = value
@@ -976,7 +990,7 @@ export default {
         if (succeeded) {
           const committedTools = candidateCopy === null
             ? undefined
-            : { version: 1, profiles: candidateCopy.profiles.map((profile) => ({ ...profile })) }
+            : { version: candidateCopy.version, profiles: candidateCopy.profiles.map((profile) => ({ ...profile })) }
           if (!this.settings.game || typeof this.settings.game !== 'object') {
             this.settings.game = {
               listPageSize: 20,
@@ -1096,7 +1110,43 @@ export default {
     buildCleanSettingsSnapshot(options?: { launchToolsOverride: unknown }) {
       const s: Record<string, any> = { ...this.settings }
       // 构建嵌套对象
-      s.novel = { listPageSize: parseInt(this.settings.novel?.listPageSize) || 20, defaultOpenMode: this.settings.novelDefaultOpenMode || 'internal', readerSettings: { fontSize: this.settings.novelFontSize || 16, lineHeight: this.settings.novelLineHeight || 1.6, fontFamily: this.settings.novelFontFamily || 'Microsoft YaHei, sans-serif', backgroundColor: this.settings.novelBackgroundColor || '#ffffff', textColor: this.settings.novelTextColor || '#333333', wordsPerPage: this.settings.novelWordsPerPage || 1000, showProgress: this.settings.novelShowProgress !== undefined ? this.settings.novelShowProgress : true } }
+      const existingReaderSettings = this.settings.novel?.readerSettings
+      const existingReaderSettingsRecord: Record<string, any> =
+        typeof existingReaderSettings === 'object' && existingReaderSettings !== null && !Array.isArray(existingReaderSettings)
+          ? existingReaderSettings
+          : {}
+      const selectedReaderColorMode = this.settings.novelReaderColorMode
+      const storedReaderColorMode = existingReaderSettingsRecord.colorMode
+      const hasUnconfirmedStoredColorMode =
+        Object.prototype.hasOwnProperty.call(existingReaderSettingsRecord, 'colorMode') &&
+        storedReaderColorMode !== 'theme' && storedReaderColorMode !== 'custom' &&
+        selectedReaderColorMode !== 'theme' && selectedReaderColorMode !== 'custom'
+      const readerSettings: Record<string, any> = {
+        ...existingReaderSettingsRecord,
+        fontSize: this.settings.novelFontSize || 16,
+        lineHeight: this.settings.novelLineHeight || 1.6,
+        fontFamily: this.settings.novelFontFamily || 'Microsoft YaHei, sans-serif',
+        ...(!Object.prototype.hasOwnProperty.call(existingReaderSettingsRecord, 'backgroundColor') && !hasUnconfirmedStoredColorMode
+          ? { backgroundColor: this.settings.novelBackgroundColor || '#ffffff' }
+          : {}),
+        ...(!Object.prototype.hasOwnProperty.call(existingReaderSettingsRecord, 'textColor') && !hasUnconfirmedStoredColorMode
+          ? { textColor: this.settings.novelTextColor || '#333333' }
+          : {}),
+        wordsPerPage: this.settings.novelWordsPerPage || 1000,
+        showProgress: this.settings.novelShowProgress !== undefined ? this.settings.novelShowProgress : true,
+      }
+      const readerAppearance = resolveTextReaderAppearance(this.settings)
+      if (selectedReaderColorMode === 'theme' || selectedReaderColorMode === 'custom') {
+        readerSettings.colorMode = selectedReaderColorMode
+      } else if (!Object.prototype.hasOwnProperty.call(readerSettings, 'colorMode') && readerAppearance.persistableMode) {
+        readerSettings.colorMode = readerAppearance.persistableMode
+      }
+      s.novel = {
+        ...this.settings.novel,
+        listPageSize: parseInt(this.settings.novel?.listPageSize) || 20,
+        defaultOpenMode: this.settings.novelDefaultOpenMode || 'internal',
+        readerSettings,
+      }
       s.image = { listPageSize: parseInt(this.settings.image?.listPageSize) || 20, jpegQuality: this.settings.image?.jpegQuality || 80, thumbnailSize: this.settings.image?.thumbnailSize || 200, cacheSize: this.settings.image?.cacheSize || 50, enableThumbnails: this.settings.image?.enableThumbnails !== undefined ? this.settings.image.enableThumbnails : true, preloadCount: this.settings.image?.preloadCount || 3, hardwareAcceleration: this.settings.image?.hardwareAcceleration !== undefined ? this.settings.image.hardwareAcceleration : true, renderQuality: this.settings.image?.renderQuality || 'high', detailPageSize: parseInt(this.settings.image?.detailPageSize) || 50 }
       s.video = { listPageSize: parseInt(this.settings.video?.listPageSize) || 20 }
       s.audio = { listPageSize: parseInt(this.settings.audio?.listPageSize) || 20 }
@@ -1125,7 +1175,7 @@ export default {
         ...(launchToolsResult.value === null ? {} : { launchTools: launchToolsResult.value })
       }
       // 删除扁平字段
-      delete s.novelDefaultOpenMode; delete s.novelFontSize; delete s.novelLineHeight; delete s.novelFontFamily; delete s.novelBackgroundColor; delete s.novelTextColor; delete s.novelWordsPerPage; delete s.novelShowProgress
+      delete s.novelDefaultOpenMode; delete s.novelFontSize; delete s.novelLineHeight; delete s.novelFontFamily; delete s.novelReaderColorMode; delete s.novelBackgroundColor; delete s.novelTextColor; delete s.novelWordsPerPage; delete s.novelShowProgress
       s.safetyKeyShortcut = this.settings.safetyKeyShortcut || 'Esc'
       // 保留 recommendations 结构
       if (!s.recommendations) s.recommendations = { enabled: true }
@@ -1330,6 +1380,7 @@ export default {
             novelFontSize: 16,
             novelLineHeight: 1.6,
             novelFontFamily: 'Microsoft YaHei, sans-serif',
+            novelReaderColorMode: resolveTextReaderAppearance({}).persistableMode,
             novelBackgroundColor: '#ffffff',
             novelTextColor: '#333333',
             novelWordsPerPage: 1000,
@@ -1541,7 +1592,7 @@ export default {
         this.showToastNotification(`打开截图文件夹失败: ${error.message}`)
       }
     },
-    // 自动更新相关方法已移至UpdateSettings组件
+    // 在线更新操作已退役；此分类只显示本地版本信息。
 
 
     formatBytes(bytes) {
@@ -1568,8 +1619,38 @@ export default {
           console.log('加载的设置:', loadedSettings)
           
           if (loadedSettings) {
+            const loadedReaderAppearance = resolveTextReaderAppearance(loadedSettings)
             // 合并加载的设置到当前settings（保留已显示的默认值）
             Object.assign(this.settings, loadedSettings)
+            const loadedNovelSettings: Record<string, any> = loadedSettings.novel &&
+              typeof loadedSettings.novel === 'object' && !Array.isArray(loadedSettings.novel)
+              ? loadedSettings.novel
+              : {}
+            const loadedReaderSettings: Record<string, any> = loadedNovelSettings.readerSettings &&
+              typeof loadedNovelSettings.readerSettings === 'object' && !Array.isArray(loadedNovelSettings.readerSettings)
+              ? { ...loadedNovelSettings.readerSettings }
+              : {}
+            let copiedLegacyReaderColor = false
+            for (const [readerKey, flatKey] of [
+              ['backgroundColor', 'novelBackgroundColor'],
+              ['textColor', 'novelTextColor'],
+            ] as const) {
+              if (Object.prototype.hasOwnProperty.call(loadedReaderSettings, readerKey)) continue
+              if (Object.prototype.hasOwnProperty.call(loadedSettings, flatKey)) {
+                loadedReaderSettings[readerKey] = loadedSettings[flatKey]
+                copiedLegacyReaderColor = true
+              } else if (Object.prototype.hasOwnProperty.call(loadedNovelSettings, flatKey)) {
+                loadedReaderSettings[readerKey] = loadedNovelSettings[flatKey]
+                copiedLegacyReaderColor = true
+              }
+            }
+            if (copiedLegacyReaderColor) {
+              if (!this.settings.novel || typeof this.settings.novel !== 'object' || Array.isArray(this.settings.novel)) this.settings.novel = {}
+              this.settings.novel.readerSettings = loadedReaderSettings
+            }
+            // Preserve ambiguity for old color values: the form can display
+            // the inferred choice while the persisted adapter stays absent.
+            this.settings.novelReaderColorMode = loadedReaderAppearance.persistableMode
         
             // 从novel对象中读取小说设置到表单字段
             if (this.settings.novel) {
@@ -1665,14 +1746,14 @@ export default {
             }
             
             // 从novel对象中读取小说分页设置到表单字段
-            if (this.settings.novel) {
-              this.settings.novel = {
-                listPageSize: parseInt(this.settings.novel.listPageSize) || 20
-              }
-            } else {
-              this.settings.novel = {
-                listPageSize: 20
-              }
+            const novelPaginationSettings = this.settings.novel
+            const preservedNovelSettings = novelPaginationSettings &&
+              typeof novelPaginationSettings === 'object' && !Array.isArray(novelPaginationSettings)
+              ? novelPaginationSettings
+              : {}
+            this.settings.novel = {
+              ...preservedNovelSettings,
+              listPageSize: parseInt(novelPaginationSettings?.listPageSize) || 20,
             }
             
             // 确保小说设置字段存在并设置默认值
@@ -1693,6 +1774,9 @@ export default {
             }
             if (!this.settings.novelTextColor) {
               this.settings.novelTextColor = '#333333'
+            }
+            if (this.settings.novelReaderColorMode === undefined) {
+              this.settings.novelReaderColorMode = resolveTextReaderAppearance(this.settings).persistableMode
             }
             if (!this.settings.novelWordsPerPage) {
               this.settings.novelWordsPerPage = 1000
@@ -1887,7 +1971,7 @@ export default {
         })
       }
       
-      // 更新相关事件监听由UpdateSettings组件处理，不需要在这里设置
+      // 版本信息面板为只读内容，不注册在线更新事件监听。
     } catch (error) {
       if (!this.settingsViewAlive) return
       console.error('初始化设置页面失败:', error)

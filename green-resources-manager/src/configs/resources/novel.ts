@@ -242,7 +242,7 @@ export class Novel extends BaseResources {
 	static contextMenuItems = [
 		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
 		{ key: 'read', icon: 'icon:novel', label: '开始阅读' },
-		{ key: 'read-v2', icon: 'icon:novel', label: 'EPUB阅读器V2' },
+		{ key: 'read-v2', icon: 'icon:novel', label: '使用 EPUB 阅读器 V2' },
 		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
 		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
 		{ key: 'remove', icon: 'icon:trash', label: '删除小说' }

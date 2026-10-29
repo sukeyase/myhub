@@ -8,21 +8,27 @@
     font-weight: 500;
     color: var(--text-primary);
     font-size: var(--font-size-base);
+    font-family: inherit;
+    line-height: var(--control-line-height, var(--line-height-base, 1.5));
   }
 
   input,
   textarea,
   select {
     width: 100%;
-    padding: var(--spacing-md);
+    padding-block: var(--control-padding-block, var(--spacing-sm, 8px));
+    padding-inline: var(--control-padding-inline, var(--spacing-md, 12px));
     border: 1px solid var(--border-color-input);
     border-radius: var(--radius-md);
     background: var(--bg-input);
     color: var(--text-primary);
-    font-size: var(--font-size-base);
+    font-size: var(--control-font-size, var(--font-size-base, 0.875rem));
+    font-weight: 400;
+    line-height: var(--control-line-height, var(--line-height-base, 1.5));
     transition: all var(--transition-slow);
     box-sizing: border-box;
     font-family: inherit;
+    min-width: 0;
 
     &:focus {
       outline: none;
@@ -34,6 +40,11 @@
       opacity: 0.5;
       cursor: not-allowed;
     }
+  }
+
+  input,
+  select {
+    min-height: var(--control-min-block-size, 2.75rem);
   }
 
   textarea {

@@ -89,6 +89,28 @@ const validConfigurations: Array<{ label: string; config: GameLaunchConfig }> = 
 		},
 	},
 	{
+		label: 'KRKR tool mode with an explicit relative directory entry',
+		config: {
+			version: 2,
+			mode: 'tool',
+			toolId: 'fixture-tool-id',
+			entry: { kind: 'directory', relativePath: '..\\fixture project' },
+			extraArgs: ['', '中文 参数', '&&'],
+			workingDirectory: { mode: 'resource' },
+		},
+	},
+	{
+		label: 'KRKR tool mode with an explicit XP3 entry and custom cwd',
+		config: {
+			version: 2,
+			mode: 'tool',
+			toolId: 'fixture-tool-id',
+			entry: { kind: 'xp3', relativePath: 'data\\chapter.xp3' },
+			extraArgs: ['--script-arg'],
+			workingDirectory: { mode: 'custom', path: 'D:\\owned fixture\\work' },
+		},
+	},
+	{
 		label: 'direct mode with a custom directory',
 		config: {
 			version: 1,
@@ -124,7 +146,8 @@ const invalidInputs: Array<{ label: string; input: unknown }> = (() => {
 		{ label: 'array input', input: [] },
 		{ label: 'non-plain prototype', input: prototypeInput },
 		{ label: 'class instance', input: new (class { version = 1 })() },
-		{ label: 'unknown version', input: { ...rawDirectConfig(), version: 2 } },
+		{ label: 'unknown version', input: { ...rawDirectConfig(), version: 3 } },
+		{ label: 'V2 direct mode', input: { ...rawDirectConfig(), version: 2 } },
 		{ label: 'unknown mode', input: { ...rawDirectConfig(), mode: 'shell' } },
 		{ label: 'missing arguments', input: { version: 1, mode: 'direct', workingDirectory: { mode: 'resource' } } },
 		{ label: 'unknown field', input: { ...rawDirectConfig(), privatePath: FIXTURE_PRIVATE_TOOL_PATH } },
@@ -180,6 +203,30 @@ const invalidInputs: Array<{ label: string; input: unknown }> = (() => {
 		{ label: 'custom directory with an unknown field', input: { ...rawDirectConfig(), workingDirectory: { mode: 'custom', path: 'C:\\owned-workdir', hint: 'ignored' } } },
 		{ label: 'resource directory with a path field', input: { ...rawDirectConfig(), workingDirectory: { mode: 'resource', path: 'ignored' } } },
 		{ label: 'toolId containing NUL', input: { version: 1, mode: 'tool', toolId: `fixture\u0000tool`, extraArgs: [], workingDirectory: { mode: 'resource' } } },
+		{
+			label: 'V2 tool without an entry',
+			input: { version: 2, mode: 'tool', toolId: 'fixture', extraArgs: [], workingDirectory: { mode: 'resource' } },
+		},
+		{
+			label: 'V2 entry with a drive-absolute path',
+			input: { version: 2, mode: 'tool', toolId: 'fixture', entry: { kind: 'directory', relativePath: 'C:\\private\\entry' }, extraArgs: [], workingDirectory: { mode: 'resource' } },
+		},
+		{
+			label: 'V2 entry with a UNC path',
+			input: { version: 2, mode: 'tool', toolId: 'fixture', entry: { kind: 'directory', relativePath: '\\\\server\\share\\entry' }, extraArgs: [], workingDirectory: { mode: 'resource' } },
+		},
+		{
+			label: 'V2 entry with a rooted path',
+			input: { version: 2, mode: 'tool', toolId: 'fixture', entry: { kind: 'directory', relativePath: '\\entry' }, extraArgs: [], workingDirectory: { mode: 'resource' } },
+		},
+		{
+			label: 'V2 entry with an unknown kind',
+			input: { version: 2, mode: 'tool', toolId: 'fixture', entry: { kind: 'archive', relativePath: 'data' }, extraArgs: [], workingDirectory: { mode: 'resource' } },
+		},
+		{
+			label: 'V2 entry with NUL path',
+			input: { version: 2, mode: 'tool', toolId: 'fixture', entry: { kind: 'directory', relativePath: 'data\\bad\u0000path' }, extraArgs: [], workingDirectory: { mode: 'resource' } },
+		},
 		{ label: 'cyclic unknown field', input: cyclicInput },
 		{
 			label: 'throwing prototype reflection',
@@ -295,6 +342,24 @@ describe('Game launch configuration model', () => {
 		expect(reloaded.playTime.value).toBe(37)
 		expect(reloaded.playCount.value).toBe(6)
 		expect(reloaded.visitedSessions.value).toEqual(['2026-05-06T07:08:09.000Z'])
+	})
+
+	it('round-trips a V2 tool entry without persisting a resolved absolute path', () => {
+		const config: GameLaunchConfig = {
+			version: 2,
+			mode: 'tool',
+			toolId: 'owned-v2-tool-fixture',
+			entry: { kind: 'directory', relativePath: '..\\Owned Project\\data' },
+			extraArgs: ['--window', '中文 value'],
+			workingDirectory: { mode: 'resource' },
+		}
+		const original = createGame({ launchConfig: config })
+		const persisted = JSON.parse(serializeFixture(original.getSaveData())) as Record<string, unknown>
+		const reloaded = Game.fromJSON(persisted)
+
+		expect(reloaded.getLaunchConfigResult()).toEqual({ ok: true, value: config })
+		expect(reloaded.getSaveData()).toEqual(persisted)
+		expect(JSON.stringify(persisted.launchConfig)).not.toContain('C:')
 	})
 
 	it('isolates setter input, setter result, getter result, save snapshot, and separate resources', () => {

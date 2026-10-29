@@ -12,8 +12,8 @@
  *      元素正常前后移动；
  *   3. 弹窗打开时背景可聚焦按钮无法获得焦点（focusin 行为守卫）；
  *   4. 背景兄弟区域获得 inert + aria-hidden，弹窗自身与 #app 不受影响；
- *   5. ESC / 遮罩 / 关闭按钮 / 选择目标分类后的阶段切换执行相同清理并恢复
- *      背景与焦点（原入口销毁时回退主内容区）；
+ *   5. ESC / 遮罩 / 关闭按钮等真实关闭路径恢复背景与焦点；选择目标后转入
+ *      扫描时仍保持同一模态会话，直到真实关闭才恢复入口；
  *   6. 连续打开关闭两次不残留监听器 / inert / aria-hidden；快速 开→关
  *      （nextTick 前）不激活残留约束；
  *   7. 组件卸载时恢复背景；
@@ -298,7 +298,6 @@ const STUBS: Record<string, any> = {
   'fun-notification': { template: '<div class="stub notification-stub"><button type="button">关闭通知</button></div>' },
   'fun-alert': { template: '<div class="stub" />' },
   'fun-confirm-dialog': { template: '<div class="stub" />' },
-  BatchImportDialog: { template: '<div class="stub" />' },
 }
 
 interface OwnedAppMount {
@@ -308,6 +307,12 @@ interface OwnedAppMount {
 }
 
 const ownedAppMounts: OwnedAppMount[] = []
+
+const batchImportFocusHandoffProbe: {
+  sequence: number
+  phaseReader: (() => string | null) | null
+  events: Array<Record<string, unknown>>
+} = { sequence: 0, phaseReader: null, events: [] }
 
 function releaseAppMount(record: OwnedAppMount) {
   if (record.released) return
@@ -467,6 +472,7 @@ async function mountApp() {
     vi.resetModules()
     const { default: App } = await import('../App.vue')
     const { createRouter, createMemoryHistory } = await import('vue-router')
+    const { defineComponent, onMounted, ref } = await import('vue')
     const i18n = (await import('../locales')).default
     const { setLanguage } = await import('../locales')
     const saveManager = (await import('../utils/SaveManager')).default
@@ -495,12 +501,57 @@ async function mountApp() {
     // Pinia 会抛 getActivePinia() 错误并产生未处理拒绝（全量运行 Unhandled Errors）。
     const { createPinia } = await import('pinia')
     const pinia = createPinia()
+    const BatchImportDialogFocusStub = defineComponent({
+      name: 'BatchImportDialog',
+      setup(_props, { expose }) {
+        const dialogContainer = ref<HTMLElement | null>(null)
+        const describeElement = (value: unknown) => {
+          if (!(value instanceof HTMLElement)) {
+            return value == null ? null : { type: Object.prototype.toString.call(value) }
+          }
+          const inert = value.closest<HTMLElement>('[inert]')
+          const hidden = value.closest<HTMLElement>('[aria-hidden="true"]')
+          return {
+            tag: value.tagName,
+            id: value.id,
+            className: value.className,
+            role: value.getAttribute('role'),
+            isConnected: value.isConnected,
+            inertAncestor: inert ? { tag: inert.tagName, className: inert.className } : null,
+            ariaHiddenAncestor: hidden ? { tag: hidden.tagName, className: hidden.className } : null,
+          }
+        }
+        const record = (event: string) => {
+          batchImportFocusHandoffProbe.events.push({
+            sequence: ++batchImportFocusHandoffProbe.sequence,
+            event,
+            phase: batchImportFocusHandoffProbe.phaseReader?.() ?? null,
+            container: describeElement(dialogContainer.value),
+            activeElement: describeElement(document.activeElement),
+          })
+        }
+        const setDialogContainer = (element: Element | null) => {
+          dialogContainer.value = element instanceof HTMLElement ? element : null
+          record('dialog-root-ref-set')
+        }
+        onMounted(() => record('dialog-stub-mounted'))
+        expose({
+          get dialogContainer() {
+            record('shared-dialog-container-read')
+            return dialogContainer.value
+          },
+        })
+        return { setDialogContainer }
+      },
+      template: '<div :ref="setDialogContainer" class="batch-import-content" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="batch-import-focus-stub-title"><h3 id="batch-import-focus-stub-title">批量导入</h3></div>',
+    })
+    const appStubs = { ...STUBS, BatchImportDialog: BatchImportDialogFocusStub }
     const host = document.createElement('div')
     document.body.appendChild(host)
     mountRecord = { host, wrapper: null, released: false }
     ownedAppMounts.push(mountRecord)
     const w = mount(App, {
-      global: { plugins: [pinia, router, i18n], stubs: STUBS },
+      global: { plugins: [pinia, router, i18n], stubs: appStubs },
       attachTo: host,
     })
     mountRecord.wrapper = w
@@ -529,17 +580,24 @@ beforeEach(() => {
 
 afterEach(() => {
   try {
-    cleanupOwnedAppMounts()
-  } finally {
     try {
-      vi.restoreAllMocks()
-    } finally {
+      cleanupOwnedAppMounts()
+    }
+    finally {
       try {
-        restoreElectronApiDescriptor()
+        vi.restoreAllMocks()
       } finally {
-        cleanupOwnedFixtureNodes()
+        try {
+          restoreElectronApiDescriptor()
+        } finally {
+          cleanupOwnedFixtureNodes()
+        }
       }
     }
+  } finally {
+    batchImportFocusHandoffProbe.phaseReader = null
+    batchImportFocusHandoffProbe.events.length = 0
+    batchImportFocusHandoffProbe.sequence = 0
   }
 })
 
@@ -759,14 +817,19 @@ describe('Fix2：关闭路径清理与焦点恢复（ESC / 遮罩 / 关闭按钮
     unmountApp(w)
   })
 
-  it('选择目标分类后的阶段切换：完成相同清理并恢复焦点（真实 coordinator 流程）', async () => {
+  it('目标选择后处于导航阶段时保持焦点会话，真实关闭后才恢复原入口', async () => {
     const w = await mountApp()
     const opener = focusOpener(w)
     await openSelector(w)
+    batchImportFocusHandoffProbe.sequence = 0
+    batchImportFocusHandoffProbe.events.length = 0
+    batchImportFocusHandoffProbe.phaseReader = () =>
+      (w.vm as any).batchImportCoordinator.state.phase
 
     const state = (w.vm as any).batchImportCoordinator.state
     const page = state.availablePages[0]
-    // 注册目标页上下文，让真实流程快速走完 导航→扫描→候选 阶段（不挂 15s 超时）
+    // 注册与第一个目标页相同的上下文；本用例只验证目标选择器离场后的
+    // navigating-to-target 焦点会话交接，不等待路由、目录选择或候选扫描。
     const unregister = (w.vm as any).batchImportCoordinator.registerPageContext(page.id, {
       pageId: page.id,
       resourceType: page.resourceTypes[0],
@@ -777,8 +840,50 @@ describe('Fix2：关闭路径清理与焦点恢复（ESC / 遮罩 / 关闭按钮
 
     await w.findAll('.target-page-item')[0].trigger('click')
     await flushPromises()
+    await w.vm.$nextTick()
 
     expect(w.find('.batch-import-overlay').exists()).toBe(false) // 已离开 selecting-target
+    expect((w.vm as any).batchImportCoordinator.state.phase).toBe('navigating-to-target')
+    const dialog = w.find('.batch-import-content')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.attributes('role')).toBe('dialog')
+    expect(dialog.attributes('aria-modal')).toBe('true')
+    const realDialogElement = dialog.element as HTMLElement
+    const hostReadEvents = batchImportFocusHandoffProbe.events.slice()
+    const exposedDialog = w.findComponent({ name: 'BatchImportDialog' })
+    const exposedContainer = exposedDialog.exists()
+      ? (exposedDialog.vm as any).dialogContainer
+      : undefined
+    const describeDiagnosticNode = (value: unknown) => {
+      if (!(value instanceof HTMLElement)) {
+        return value == null ? null : { type: Object.prototype.toString.call(value) }
+      }
+      const inert = value.closest<HTMLElement>('[inert]')
+      const hidden = value.closest<HTMLElement>('[aria-hidden="true"]')
+      return {
+        tag: value.tagName,
+        id: value.id,
+        className: value.className,
+        role: value.getAttribute('role'),
+        isConnected: value.isConnected,
+        inertAncestor: inert ? { tag: inert.tagName, className: inert.className } : null,
+        ariaHiddenAncestor: hidden ? { tag: hidden.tagName, className: hidden.className } : null,
+      }
+    }
+    console.info('[fix2-focus-handoff-diagnostic]', JSON.stringify({
+      phase: (w.vm as any).batchImportCoordinator.state.phase,
+      eventsBeforeExplicitProbe: hostReadEvents,
+      exposedComponentExists: exposedDialog.exists(),
+      exposedContainerMatchesStubElement: exposedContainer === realDialogElement,
+      exposedContainer: describeDiagnosticNode(exposedContainer),
+      stubElement: describeDiagnosticNode(realDialogElement),
+      activeElement: describeDiagnosticNode(document.activeElement),
+    }))
+    assertBackgroundIsolated(w)
+    expect(document.activeElement).toBe(dialog.element)
+
+    ;(w.vm as any).batchImportCoordinator.close()
+    await flushPromises()
     assertBackgroundRestored(w)
     expect(document.activeElement).toBe(opener)
     unregister()

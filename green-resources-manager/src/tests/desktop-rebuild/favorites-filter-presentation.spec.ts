@@ -438,4 +438,112 @@ describe('FavoritesView filter presentation', () => {
       host.remove()
     }
   })
+
+  it('uses the shared native text input and leaves clearing to the page filter action', async () => {
+    favoritesList.mockResolvedValue(okList([
+      makeGameRow('g1', '星际远航', ['宇宙', '幻想']),
+      makeNovelRow('n1', '星际小说', ['宇宙', '幻想']),
+    ]))
+
+    const wrapper = mountFavorites()
+    await flushPromises()
+
+    const search = wrapper.find('input.favorites-search')
+    const placeholder = i18n.global.t('common.favorites.searchPlaceholder')
+    expect(search.exists()).toBe(true)
+    expect(search.element.tagName).toBe('INPUT')
+    expect(search.classes()).toContain('favorites-search')
+    expect(search.attributes('type')).toBe('text')
+    expect(search.attributes('placeholder')).toBe(placeholder)
+    expect(search.attributes('aria-label')).toBe(placeholder)
+    expect(wrapper.find('.app-search-field.favorites-search-field').exists()).toBe(true)
+    expect(wrapper.find('.favorites-search-field .app-search-field__clear').exists()).toBe(false)
+    expect(favoritesList).toHaveBeenCalledTimes(1)
+
+    await search.setValue('星际')
+
+    expect(resourceNames(wrapper)).toEqual(['星际远航', '星际小说'])
+    expect(favoritesList).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds an IME draft until composition ends and preserves type, Tag and Tag candidates', async () => {
+    favoritesList.mockResolvedValue(okList([
+      makeGameRow('g1', '星际远航', ['宇宙', '幻想']),
+      makeGameRow('g2', '星际棋局', ['宇宙', '长篇']),
+      makeGameRow('g3', '日常棋局', ['宇宙', '幻想']),
+      makeNovelRow('n1', '星际小说', ['宇宙', '幻想']),
+      makeNovelRow('n2', '星际历史', ['宇宙']),
+    ]))
+
+    const wrapper = mountFavorites()
+    await flushPromises()
+
+    const gameType = chipWithText(wrapper, '.favorites-type-chip', '游戏')
+    await gameType.trigger('click')
+    const fantasyTag = chipWithText(wrapper, '.favorites-tag-chip', '幻想')
+    await fantasyTag.trigger('click')
+    expect(resourceNames(wrapper)).toEqual(['星际远航', '日常棋局'])
+
+    const tagCandidateCounts = (): Record<string, string> => Object.fromEntries(
+      wrapper.findAll('.favorites-tag-chip').map((chip): [string, string] => [
+        chip.find('.favorites-tag-name').text(),
+        chip.find('.favorites-tag-count').text(),
+      ]),
+    )
+    expect(tagCandidateCounts()).toEqual({ 宇宙: '3', 幻想: '2', 长篇: '1' })
+
+    const search = wrapper.find<HTMLInputElement>('input.favorites-search')
+    await search.trigger('compositionstart')
+    search.element.value = '星际'
+    await search.trigger('input')
+
+    expect(search.element.value).toBe('星际')
+    expect(resourceNames(wrapper)).toEqual(['星际远航', '日常棋局'])
+    expect(favoritesList).toHaveBeenCalledTimes(1)
+
+    await search.trigger('compositionend')
+    await flushPromises()
+
+    expect(resourceNames(wrapper)).toEqual(['星际远航'])
+    expect(gameType.attributes('aria-pressed')).toBe('true')
+    expect(fantasyTag.attributes('aria-pressed')).toBe('true')
+    expect(tagCandidateCounts()).toEqual({ 宇宙: '2', 幻想: '1', 长篇: '1' })
+    expect(favoritesList).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears the name, type and Tag filters together without reloading favorites', async () => {
+    favoritesList.mockResolvedValue(okList([
+      makeGameRow('g1', '星际远航', ['宇宙', '幻想']),
+      makeGameRow('g2', '星际棋局', ['宇宙', '长篇']),
+      makeGameRow('g3', '日常棋局', ['宇宙', '幻想']),
+      makeNovelRow('n1', '星际小说', ['宇宙', '幻想']),
+      makeNovelRow('n2', '星际历史', ['宇宙']),
+    ]))
+
+    const wrapper = mountFavorites()
+    await flushPromises()
+
+    const search = wrapper.find<HTMLInputElement>('input.favorites-search')
+    await search.setValue('星际')
+    await chipWithText(wrapper, '.favorites-type-chip', '游戏').trigger('click')
+    await chipWithText(wrapper, '.favorites-tag-chip', '幻想').trigger('click')
+    expect(resourceNames(wrapper)).toEqual(['星际远航'])
+    expect(favoritesList).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('.favorites-clear-btn').trigger('click')
+
+    expect(search.element.value).toBe('')
+    expect(wrapper.findAll('.favorites-type-chip').filter((chip) =>
+      chip.attributes('aria-pressed') === 'true',
+    )).toHaveLength(0)
+    expect(wrapper.findAll('.favorites-tag-chip').filter((chip) =>
+      chip.attributes('aria-pressed') === 'true',
+    )).toHaveLength(0)
+    expect(wrapper.find('.favorites-selected-tags').exists()).toBe(false)
+    expect(wrapper.find('.favorites-clear-btn').exists()).toBe(false)
+    expect(resourceNames(wrapper)).toEqual([
+      '星际远航', '星际棋局', '日常棋局', '星际小说', '星际历史',
+    ])
+    expect(favoritesList).toHaveBeenCalledTimes(1)
+  })
 })

@@ -11,21 +11,24 @@ function luminance(hex: string) {
   }, 0)
 }
 describe('checked switch thumb contrast', () => {
-  it('changes only checked thumb color, preserving white off state and existing geometry', async () => {
+  it('changes only checked thumb color, preserving white off state and rem-scaled geometry', async () => {
     const source = read('fun-ui/basic/Switch/FunSwitch.vue')
     const style = parse(source).descriptor.styles[0]
     const result = await compileStyleAsync({ source: style.content, filename: 'FunSwitch.vue', id: 'switch-contrast', scoped: true, preprocessLang: 'scss' })
     expect(result.errors).toEqual([])
     const rules: postcss.Rule[] = []
     postcss.parse(result.code).walkRules(rule => { rules.push(rule) })
+    const root = rules.find(rule => rule.selector.startsWith('.fun-switch[data-v-switch-contrast]'))!
     const checked = rules.find(rule => rule.selector.includes('input') && rule.selector.includes(':checked') && rule.selector.endsWith(':before'))!
     const off = rules.find(rule => rule.selector.startsWith('.fun-switch__slider') && rule.selector.endsWith(':before'))!
     const property = (rule: postcss.Rule, name: string) => (rule.nodes.find(n => n.type === 'decl' && n.prop === name) as postcss.Declaration)?.value
+    expect(property(root, 'width')).toBe('3.125rem')
+    expect(property(root, 'min-height')).toBe('var(--control-min-block-size, 2.75rem)')
     expect(property(checked, 'background-color')).toBe('var(--action-accent-fg, white)')
-    expect(property(checked, 'transform')).toBe('translateX(26px)')
+    expect(property(checked, 'transform')).toBe('translate(1.625rem, -50%)')
     expect(property(off, 'background-color')).toBe('white')
-    expect(property(off, 'width')).toBe('18px')
-    expect(property(off, 'height')).toBe('18px')
+    expect(property(off, 'width')).toBe('1.125rem')
+    expect(property(off, 'height')).toBe('1.125rem')
     expect(read('components/settings/SettingToggle.vue')).toContain('<fun-switch')
   })
   it.each([['a', 'light'], ['b', 'light'], ['d', 'light'], ['a', 'dark'], ['b', 'dark'], ['d', 'dark'], ['dark', 'dark']])('%s/%s checked thumb exceeds 3:1 against functional track', (theme, scheme) => {

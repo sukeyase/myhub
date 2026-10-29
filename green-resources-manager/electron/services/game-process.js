@@ -36,15 +36,49 @@
  * }
  */
 
-const { spawn: nativeSpawn } = require('child_process')
+const { spawn: nativeSpawn, exec, execFile } = require('child_process')
 const { secureHandle } = require('../utils/ipc-gate')
-const { exec } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 const { app } = require('electron')
 const windowsUtils = require('../utils/windows-utils')
 const fileUtils = require('../utils/file-utils')
 const { createRound23SmokeExternalAdapter } = require('../utils/round23-smoke-external-adapter')
+
+const GAME_LAUNCH_TOOL_ADAPTERS = Object.freeze({
+  KRKRZ: 'krkrz-1.4.0r2',
+  ONS_YURI: 'onsyuri-0.7.6',
+})
+const GAME_ENGINE_ENTRY_EXTENSIONS = new Set(['.tjs', '.xp3', '.txt', '.dat', '.___', '.nt2', '.nt3'])
+const ONS_SCRIPT_FILES = Object.freeze([
+  '0.txt',
+  '00.txt',
+  'nscr_sec.dat',
+  'nscript.___',
+  'nscript.dat',
+  'onscript.nt2',
+  'onscript.nt3',
+])
+const ONS_ZERO_VALUE_OPTIONS = new Set([
+  '--debug:1', '--enc:sjis', '--enc:gbk', '--enc:utf8', '--window', '--fullscreen', '--fullscreen2',
+  '--no-video', '--no-vsync', '--cdaudio', '--force-button-shortcut', '--enable-wheeldown-advance',
+  '--disable-rescale', '--render-font-outline', '--edit', '--fontcache',
+])
+const ONS_ONE_VALUE_OPTIONS = new Set([
+  '-f', '--font', '--save-dir', '--width', '--height', '--sharpness', '--cdnumber',
+  '--registry', '--dll', '--key-exe',
+])
+const ONS_ROOT_OPTIONS = new Set(['-r', '--root'])
+const ONS_NON_START_OPTIONS = new Set(['-h', '--help', '-v', '--version'])
+const ONS_ALL_RECOGNIZED_OPTIONS = new Set([
+  ...ONS_ZERO_VALUE_OPTIONS,
+  ...ONS_ONE_VALUE_OPTIONS,
+  ...ONS_ROOT_OPTIONS,
+  ...ONS_NON_START_OPTIONS,
+])
+const ONS_ARGS_MAX_BYTES = 64 * 1024
+const ONS_ARGS_MAX_TOKENS = 16
+const ONS_ARGS_TOKEN_BUFFER_BYTES = 64
 
 const round23SmokeAdapter = createRound23SmokeExternalAdapter()
 
@@ -178,6 +212,524 @@ function validateDirectGameLaunchConfig(input) {
   }
 }
 
+function isNonBlankNulFreeString(value) {
+  return typeof value === 'string' && value.trim().length > 0 && !value.includes('\0')
+}
+
+function isSafeRelativeEntryPath(value) {
+  if (!isNonBlankNulFreeString(value)) return false
+  return !path.isAbsolute(value) &&
+    !path.win32.isAbsolute(value) &&
+    !path.posix.isAbsolute(value) &&
+    !/^[a-zA-Z]:/.test(value) &&
+    !/^[\\/]{2}/.test(value)
+}
+
+function validateGameLaunchEntry(input) {
+  try {
+    const fields = readExactOwnDataFields(input, ['kind', 'relativePath'])
+    if (!fields || (fields.kind !== 'directory' && fields.kind !== 'xp3')) return null
+    if (!isSafeRelativeEntryPath(fields.relativePath)) return null
+    return { kind: fields.kind, relativePath: fields.relativePath }
+  } catch {
+    return null
+  }
+}
+
+function validateGameLaunchConfigForExecution(input) {
+  if (input === null || input === undefined) {
+    return { ok: true, mode: 'none', value: null }
+  }
+
+  try {
+    if (typeof input !== 'object' || Array.isArray(input)) {
+      return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+    }
+    const modeDescriptor = Object.getOwnPropertyDescriptor(input, 'mode')
+    if (!isOwnDataDescriptor(modeDescriptor) || modeDescriptor.enumerable !== true) {
+      return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+    }
+
+    if (modeDescriptor.value === 'locale') {
+      return { ok: false, code: 'GAME_LAUNCH_MODE_UNSUPPORTED' }
+    }
+    if (modeDescriptor.value === 'direct') {
+      const direct = validateDirectGameLaunchConfig(input)
+      return direct.ok ? { ok: true, mode: 'direct', value: direct.value } : direct
+    }
+    if (modeDescriptor.value !== 'tool') {
+      return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+    }
+
+    const versionDescriptor = Object.getOwnPropertyDescriptor(input, 'version')
+    if (!isOwnDataDescriptor(versionDescriptor) || versionDescriptor.enumerable !== true) {
+      return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+    }
+
+    if (versionDescriptor.value === 1) {
+      const fields = readExactOwnDataFields(input, ['version', 'mode', 'toolId', 'extraArgs', 'workingDirectory'])
+      if (!fields || fields.mode !== 'tool' || !isNonBlankNulFreeString(fields.toolId)) {
+        return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      }
+      const extraArgs = copyDirectLaunchArguments(fields.extraArgs)
+      if (!extraArgs) return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      const workingDirectory = validateDirectLaunchWorkingDirectory(fields.workingDirectory)
+      if (!workingDirectory.ok) return workingDirectory
+      return {
+        ok: true,
+        mode: 'tool-v1',
+        value: { version: 1, mode: 'tool', toolId: fields.toolId, extraArgs, workingDirectory: workingDirectory.value },
+      }
+    }
+
+    if (versionDescriptor.value === 2) {
+      const fields = readExactOwnDataFields(input, [
+        'version', 'mode', 'toolId', 'entry', 'extraArgs', 'workingDirectory',
+      ])
+      if (!fields || fields.mode !== 'tool' || !isNonBlankNulFreeString(fields.toolId)) {
+        return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      }
+      const entry = validateGameLaunchEntry(fields.entry)
+      if (!entry) return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      const extraArgs = copyDirectLaunchArguments(fields.extraArgs)
+      if (!extraArgs) return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      const workingDirectory = validateDirectLaunchWorkingDirectory(fields.workingDirectory)
+      if (!workingDirectory.ok) return workingDirectory
+      return {
+        ok: true,
+        mode: 'tool-v2',
+        value: {
+          version: 2,
+          mode: 'tool',
+          toolId: fields.toolId,
+          entry,
+          extraArgs,
+          workingDirectory: workingDirectory.value,
+        },
+      }
+    }
+
+    return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+  } catch {
+    return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+  }
+}
+
+function readOwnDataProperty(input, key) {
+  try {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false }
+    const descriptor = Object.getOwnPropertyDescriptor(input, key)
+    if (!descriptor) return { ok: true, found: false }
+    if (!isOwnDataDescriptor(descriptor) || descriptor.enumerable !== true) return { ok: false }
+    return { ok: true, found: true, value: descriptor.value }
+  } catch {
+    return { ok: false }
+  }
+}
+
+function isPlainRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function copyDenseArray(value) {
+  try {
+    if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return null
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length')
+    if (!isOwnDataDescriptor(lengthDescriptor) || !Number.isSafeInteger(lengthDescriptor.value) || lengthDescriptor.value < 0) {
+      return null
+    }
+    const length = lengthDescriptor.value
+    const keys = Reflect.ownKeys(value)
+    if (keys.length !== length + 1) return null
+    const copied = []
+    for (let index = 0; index < length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index))
+      if (!isOwnDataDescriptor(descriptor) || descriptor.enumerable !== true) return null
+      copied.push(descriptor.value)
+    }
+    return copied
+  } catch {
+    return null
+  }
+}
+
+function validateGameLaunchToolsForExecution(input) {
+  try {
+    if (input === null || input === undefined) return { ok: true, value: null }
+    if (!isPlainRecord(input)) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+    const root = readExactOwnDataFields(input, ['version', 'profiles'])
+    if (!root || (root.version !== 1 && root.version !== 2)) {
+      return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+    }
+    const rawProfiles = copyDenseArray(root.profiles)
+    if (!rawProfiles) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+
+    const ids = new Set()
+    const profiles = []
+    for (const rawProfile of rawProfiles) {
+      if (!isPlainRecord(rawProfile)) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+      const profile = readExactOwnDataFields(
+        rawProfile,
+        root.version === 1
+          ? ['id', 'label', 'kind', 'executablePath']
+          : ['id', 'label', 'kind', 'executablePath', 'adapterId'],
+      )
+      if (!profile || !isNonBlankNulFreeString(profile.id) || !isNonBlankNulFreeString(profile.label) ||
+          !['krkr', 'ons', 'custom'].includes(profile.kind) || !isNonBlankNulFreeString(profile.executablePath) ||
+          ids.has(profile.id)) {
+        return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+      }
+      if (root.version === 2 && profile.adapterId !== null &&
+          profile.adapterId !== GAME_LAUNCH_TOOL_ADAPTERS.KRKRZ &&
+          profile.adapterId !== GAME_LAUNCH_TOOL_ADAPTERS.ONS_YURI) {
+        return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+      }
+      if (root.version === 2 && profile.adapterId !== null) {
+        const expectedAdapter = profile.kind === 'krkr'
+          ? GAME_LAUNCH_TOOL_ADAPTERS.KRKRZ
+          : profile.kind === 'ons'
+            ? GAME_LAUNCH_TOOL_ADAPTERS.ONS_YURI
+            : null
+        if (!expectedAdapter || profile.adapterId !== expectedAdapter) {
+          return { ok: false, code: 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH' }
+        }
+      }
+      ids.add(profile.id)
+      profiles.push(root.version === 1
+        ? { id: profile.id, label: profile.label, kind: profile.kind, executablePath: profile.executablePath }
+        : {
+          id: profile.id,
+          label: profile.label,
+          kind: profile.kind,
+          executablePath: profile.executablePath,
+          adapterId: profile.adapterId,
+        })
+    }
+    return { ok: true, value: root.version === 1 ? { version: 1, profiles } : { version: 2, profiles } }
+  } catch {
+    return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+  }
+}
+
+async function readCurrentGameLaunchTools() {
+  try {
+    const sqlite = require('../database/sqlite')
+    if (!sqlite || typeof sqlite.getSettingsFromSqlite !== 'function') {
+      return { ok: false, code: 'GAME_LAUNCH_TOOLS_READ_FAILED' }
+    }
+    const response = await sqlite.getSettingsFromSqlite()
+    const responseOk = readOwnDataProperty(response, 'ok')
+    const responseSettings = readOwnDataProperty(response, 'settings')
+    if (!responseOk.ok || !responseSettings.ok || responseOk.value !== true || !responseSettings.found ||
+        !isPlainRecord(responseSettings.value)) {
+      return { ok: false, code: 'GAME_LAUNCH_TOOLS_READ_FAILED' }
+    }
+    const game = readOwnDataProperty(responseSettings.value, 'game')
+    if (!game.ok) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+    if (!game.found) return { ok: true, value: null }
+    if (!isPlainRecord(game.value)) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+    const launchTools = readOwnDataProperty(game.value, 'launchTools')
+    if (!launchTools.ok) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+    if (!launchTools.found) return { ok: true, value: null }
+    return validateGameLaunchToolsForExecution(launchTools.value)
+  } catch {
+    return { ok: false, code: 'GAME_LAUNCH_TOOLS_READ_FAILED' }
+  }
+}
+
+function isFiniteNumericOptionValue(value) {
+  if (typeof value !== 'string' || !/^[+-]?(?:(?:\d+\.?\d*)|(?:\.\d+))(?:[eE][+-]?\d+)?$/.test(value)) {
+    return false
+  }
+  return Number.isFinite(Number(value))
+}
+
+function isPositiveIntegerOptionValue(value) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return false
+  const numeric = Number(value)
+  return Number.isSafeInteger(numeric) && numeric > 0
+}
+
+function validateONSOptionTokens(tokens, invalidCode, entryConflictCode) {
+  for (let index = 0; index < tokens.length;) {
+    const token = tokens[index]
+    if (typeof token !== 'string' || !token || token.includes('\0')) {
+      return { ok: false, code: invalidCode }
+    }
+    if (ONS_ROOT_OPTIONS.has(token)) return { ok: false, code: entryConflictCode }
+    if (ONS_NON_START_OPTIONS.has(token)) return { ok: false, code: invalidCode }
+    if (ONS_ZERO_VALUE_OPTIONS.has(token)) {
+      index += 1
+      continue
+    }
+    if (!ONS_ONE_VALUE_OPTIONS.has(token)) return { ok: false, code: invalidCode }
+
+    const value = tokens[index + 1]
+    if (typeof value !== 'string' || !value || value.includes('\0')) {
+      return { ok: false, code: invalidCode }
+    }
+    if (ONS_ROOT_OPTIONS.has(value)) return { ok: false, code: entryConflictCode }
+    if (ONS_ALL_RECOGNIZED_OPTIONS.has(value)) return { ok: false, code: invalidCode }
+    if ((token === '--width' || token === '--height') && !isPositiveIntegerOptionValue(value)) {
+      return { ok: false, code: invalidCode }
+    }
+    if (token === '--sharpness' && !isFiniteNumericOptionValue(value)) {
+      return { ok: false, code: invalidCode }
+    }
+    if (token === '--cdnumber' && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)))) {
+      return { ok: false, code: invalidCode }
+    }
+    index += 2
+  }
+  return { ok: true }
+}
+
+function isCWhitespaceByte(value) {
+  return value === 0x20 || value === 0x09 || value === 0x0a || value === 0x0b || value === 0x0c || value === 0x0d
+}
+
+function readFirstONSOptionTokens(buffer) {
+  const tokens = []
+  let tokenStart = -1
+  for (let index = 0; index <= buffer.length; index += 1) {
+    const atEnd = index === buffer.length
+    const isWhitespace = atEnd || isCWhitespaceByte(buffer[index])
+    if (!isWhitespace) {
+      if (tokenStart < 0) tokenStart = index
+      if (tokens.length < ONS_ARGS_MAX_TOKENS && index - tokenStart + 1 >= ONS_ARGS_TOKEN_BUFFER_BYTES) {
+        return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+      }
+      if (tokens.length < ONS_ARGS_MAX_TOKENS && buffer[index] === 0) {
+        return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+      }
+      continue
+    }
+
+    if (tokenStart >= 0) {
+      if (tokens.length < ONS_ARGS_MAX_TOKENS) {
+        const tokenBytes = buffer.subarray(tokenStart, index)
+        if (tokenBytes.length >= ONS_ARGS_TOKEN_BUFFER_BYTES || tokenBytes.includes(0)) {
+          return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+        }
+        tokens.push(tokenBytes.toString('latin1'))
+      }
+      tokenStart = -1
+      if (tokens.length >= ONS_ARGS_MAX_TOKENS) break
+    }
+  }
+  return { ok: true, tokens }
+}
+
+function statsMatch(left, right) {
+  if (!left || !right || left.size !== right.size || left.mtimeMs !== right.mtimeMs) return false
+  if (typeof left.dev === 'number' && typeof right.dev === 'number' && left.dev !== right.dev) return false
+  if (typeof left.ino === 'number' && typeof right.ino === 'number' && left.ino !== right.ino) return false
+  return true
+}
+
+function readBoundedONSArgsFile(filePath) {
+  let descriptor = null
+  try {
+    let pathStat
+    try {
+      pathStat = fs.statSync(filePath)
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        return { ok: true, tokens: [], snapshot: { path: filePath, exists: false } }
+      }
+      return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+    }
+    if (!pathStat.isFile() || pathStat.size > ONS_ARGS_MAX_BYTES) {
+      return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+    }
+    fs.accessSync(filePath, fs.constants.R_OK)
+    descriptor = fs.openSync(filePath, 'r')
+    const openedStat = fs.fstatSync(descriptor)
+    if (!openedStat.isFile() || openedStat.size > ONS_ARGS_MAX_BYTES || !statsMatch(pathStat, openedStat)) {
+      return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+    }
+
+    const buffer = Buffer.alloc(ONS_ARGS_MAX_BYTES + 1)
+    const bytesRead = fs.readSync(descriptor, buffer, 0, buffer.length, 0)
+    const readStat = fs.fstatSync(descriptor)
+    const currentPathStat = fs.statSync(filePath)
+    if (bytesRead > ONS_ARGS_MAX_BYTES || bytesRead !== readStat.size ||
+        readStat.size > ONS_ARGS_MAX_BYTES || !statsMatch(openedStat, readStat) ||
+        !statsMatch(readStat, currentPathStat)) {
+      return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+    }
+
+    const parsed = readFirstONSOptionTokens(buffer.subarray(0, bytesRead))
+    if (!parsed.ok) return parsed
+    return {
+      ok: true,
+      tokens: parsed.tokens,
+      snapshot: {
+        path: filePath,
+        exists: true,
+        size: currentPathStat.size,
+        mtimeMs: currentPathStat.mtimeMs,
+        dev: currentPathStat.dev,
+        ino: currentPathStat.ino,
+      },
+    }
+  } catch {
+    return { ok: false, code: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+  } finally {
+    if (descriptor !== null) {
+      try { fs.closeSync(descriptor) } catch {}
+    }
+  }
+}
+
+function isONSArgsSnapshotCurrent(snapshot) {
+  try {
+    const current = fs.statSync(snapshot.path)
+    if (!snapshot.exists || !current.isFile() || current.size > ONS_ARGS_MAX_BYTES) return false
+    return statsMatch(snapshot, current)
+  } catch (error) {
+    return !snapshot.exists && Boolean(error && error.code === 'ENOENT')
+  }
+}
+
+function hasEngineEntryExtension(resourcePath) {
+  return typeof resourcePath === 'string' && GAME_ENGINE_ENTRY_EXTENSIONS.has(path.extname(resourcePath).toLowerCase())
+}
+
+function inspectReadablePath(filePath) {
+  try {
+    const stats = fs.statSync(filePath)
+    fs.accessSync(filePath, fs.constants.R_OK)
+    return { ok: true, stats }
+  } catch (error) {
+    const missing = Boolean(error && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+    return { ok: false, missing }
+  }
+}
+
+function buildToolLaunchPlan(resourcePath, config, registry) {
+  if (!config || config.mode !== 'tool-v2') {
+    return { ok: false, code: 'GAME_LAUNCH_ENTRY_REQUIRED' }
+  }
+  if (!registry || !Array.isArray(registry.profiles)) {
+    return { ok: false, code: 'GAME_LAUNCH_TOOL_NOT_FOUND' }
+  }
+  const profile = registry.profiles.find((candidate) => candidate.id === config.value.toolId)
+  if (!profile) return { ok: false, code: 'GAME_LAUNCH_TOOL_NOT_FOUND' }
+
+  if (profile.adapterId === null || profile.adapterId === undefined) {
+    return { ok: false, code: 'GAME_LAUNCH_TOOL_ADAPTER_REQUIRED' }
+  }
+  const expectedAdapter = profile.kind === 'krkr'
+    ? GAME_LAUNCH_TOOL_ADAPTERS.KRKRZ
+    : profile.kind === 'ons'
+      ? GAME_LAUNCH_TOOL_ADAPTERS.ONS_YURI
+      : null
+  if (!expectedAdapter || profile.adapterId !== expectedAdapter) {
+    return { ok: false, code: 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH' }
+  }
+
+  if (!path.isAbsolute(profile.executablePath) || path.extname(profile.executablePath).toLowerCase() !== '.exe') {
+    return { ok: false, code: 'GAME_LAUNCH_TOOL_NOT_FOUND' }
+  }
+  const toolPath = inspectReadablePath(profile.executablePath)
+  if (!toolPath.ok || !toolPath.stats.isFile()) {
+    return { ok: false, code: 'GAME_LAUNCH_TOOL_NOT_FOUND' }
+  }
+
+  if (typeof resourcePath !== 'string' || !path.isAbsolute(resourcePath)) {
+    return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+  }
+  const resourceAnchor = inspectReadablePath(resourcePath)
+  if (!resourceAnchor.ok) {
+    return { ok: false, code: resourceAnchor.missing ? 'GAME_LAUNCH_ENTRY_NOT_FOUND' : 'GAME_LAUNCH_ENTRY_INVALID' }
+  }
+  if (!resourceAnchor.stats.isFile()) return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+
+  const entry = config.value.entry
+  if (entry.kind === 'xp3' && profile.adapterId !== GAME_LAUNCH_TOOL_ADAPTERS.KRKRZ) {
+    return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+  }
+  const resourceDirectory = path.dirname(resourcePath)
+  const entryPath = path.resolve(resourceDirectory, entry.relativePath)
+  const resourceRoot = path.parse(resourceDirectory).root.toLowerCase()
+  const entryRoot = path.parse(entryPath).root.toLowerCase()
+  if (!resourceRoot || resourceRoot !== entryRoot) return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+
+  const entryInspection = inspectReadablePath(entryPath)
+  if (!entryInspection.ok) {
+    return { ok: false, code: entryInspection.missing ? 'GAME_LAUNCH_ENTRY_NOT_FOUND' : 'GAME_LAUNCH_ENTRY_INVALID' }
+  }
+
+  let entryDirectory
+  if (entry.kind === 'directory') {
+    if (!entryInspection.stats.isDirectory()) return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+    entryDirectory = entryPath
+  } else {
+    if (!entryInspection.stats.isFile() || path.extname(entryPath).toLowerCase() !== '.xp3') {
+      return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+    }
+    entryDirectory = path.dirname(entryPath)
+  }
+
+  if (profile.adapterId === GAME_LAUNCH_TOOL_ADAPTERS.ONS_YURI) {
+    if (entry.kind !== 'directory') return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+    const scriptExists = ONS_SCRIPT_FILES.some((name) => {
+      const script = inspectReadablePath(path.join(entryDirectory, name))
+      return script.ok && script.stats.isFile()
+    })
+    if (!scriptExists) return { ok: false, code: 'GAME_LAUNCH_ENTRY_NOT_FOUND' }
+  }
+
+  const workingDirectory = config.value.workingDirectory.mode === 'custom'
+    ? config.value.workingDirectory.path
+    : entryDirectory
+  const workingDirectoryInspection = inspectReadablePath(workingDirectory)
+  if (!path.isAbsolute(workingDirectory) || !workingDirectoryInspection.ok ||
+      !workingDirectoryInspection.stats.isDirectory()) {
+    return { ok: false, code: 'INVALID_GAME_LAUNCH_WORKING_DIRECTORY' }
+  }
+
+  let args
+  let localOptionsSnapshot = null
+  if (profile.adapterId === GAME_LAUNCH_TOOL_ADAPTERS.KRKRZ) {
+    args = [entryPath, '--', ...config.value.extraArgs]
+  } else {
+    const commandOptions = validateONSOptionTokens(
+      config.value.extraArgs,
+      'GAME_LAUNCH_ARGUMENTS_INVALID',
+      'GAME_ENGINE_ENTRY_CONFLICT',
+    )
+    if (!commandOptions.ok) return commandOptions
+
+    const localOptions = readBoundedONSArgsFile(path.join(entryDirectory, 'ons_args'))
+    if (!localOptions.ok) return localOptions
+    const localValidation = validateONSOptionTokens(
+      localOptions.tokens,
+      'GAME_ENGINE_LOCAL_OPTIONS_INVALID',
+      'GAME_ENGINE_LOCAL_OPTIONS_INVALID',
+    )
+    if (!localValidation.ok) return localValidation
+    localOptionsSnapshot = localOptions.snapshot
+    args = ['--root', entryPath, ...config.value.extraArgs]
+  }
+
+  return {
+    ok: true,
+    value: {
+      command: profile.executablePath,
+      args,
+      cwd: workingDirectory,
+      actualExecutablePath: profile.executablePath,
+      launchKind: 'engine',
+      adapterId: profile.adapterId,
+      localOptionsSnapshot,
+    },
+  }
+}
+
 /**
  * 解析 Windows .lnk 快捷方式，获取目标路径
  * @param {string} shortcutPath - 快捷方式路径
@@ -185,19 +737,27 @@ function validateDirectGameLaunchConfig(input) {
  */
 async function resolveShortcut(shortcutPath) {
   return new Promise((resolve) => {
-    // 使用 PowerShell 解析快捷方式
-    const psScript = `
-      $wshell = New-Object -ComObject WScript.Shell
-      $shortcut = $wshell.CreateShortcut("${shortcutPath.replace(/"/g, '\\"')}")
-      $result = @{
-        TargetPath = $shortcut.TargetPath
-        WorkingDirectory = $shortcut.WorkingDirectory
-        Arguments = $shortcut.Arguments
-      }
-      $result | ConvertTo-Json
-    `
-    
-    exec(`powershell -NoProfile -ExecutionPolicy Bypass -Command "${psScript.replace(/"/g, '\\"')}"`, (error, stdout, stderr) => {
+    const psScript = '$wshell = New-Object -ComObject WScript.Shell; ' +
+      '$shortcut = $wshell.CreateShortcut($env:GRM_SHORTCUT_LITERAL_PATH); ' +
+      '$result = @{ TargetPath = $shortcut.TargetPath; ' +
+      'WorkingDirectory = $shortcut.WorkingDirectory; ' +
+      'Arguments = $shortcut.Arguments }; ' +
+      '$result | ConvertTo-Json'
+    const env = {
+      ...process.env,
+      GRM_SHORTCUT_LITERAL_PATH: shortcutPath,
+    }
+
+    execFile('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      psScript,
+    ], {
+      shell: false,
+      windowsHide: true,
+      env,
+    }, (error, stdout, stderr) => {
       if (error) {
         console.warn('解析快捷方式失败:', error)
         resolve({})
@@ -504,12 +1064,20 @@ async function findGameInfoByPID(pid) {
 async function launchGame(executablePath, gameName, getMainWindow, launchConfig) {
   let reservationToken = null
   try {
-    const launchConfigResult = validateDirectGameLaunchConfig(launchConfig)
+    const launchConfigResult = validateGameLaunchConfigForExecution(launchConfig)
     if (!launchConfigResult.ok) {
       return { success: false, error: launchConfigResult.code }
     }
-    const directLaunchConfig = launchConfigResult.value
-    if (directLaunchConfig && path.extname(executablePath).toLowerCase() !== '.exe') {
+    const launchMode = launchConfigResult.mode
+    const directLaunchConfig = launchMode === 'direct' ? launchConfigResult.value : null
+    const fileExt = typeof executablePath === 'string' ? path.extname(executablePath).toLowerCase() : ''
+    if (launchMode === 'tool-v1') {
+      return { success: false, error: 'GAME_LAUNCH_ENTRY_REQUIRED' }
+    }
+    if (hasEngineEntryExtension(executablePath) && launchMode !== 'tool-v2') {
+      return { success: false, error: 'GAME_LAUNCH_CONFIGURATION_REQUIRED' }
+    }
+    if (directLaunchConfig && fileExt !== '.exe') {
       return { success: false, error: 'GAME_LAUNCH_MODE_UNSUPPORTED' }
     }
 
@@ -522,20 +1090,41 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
 
     console.log('启动游戏:', executablePath, '游戏名称:', gameName)
 
-    // 检查文件是否存在
-    if (!fs.existsSync(executablePath)) {
+    // 引擎分支先返回精确的 anchor/entry 错误；其余旧路径保留原检查。
+    if (launchMode !== 'tool-v2' && !fs.existsSync(executablePath)) {
       throw new Error('游戏文件不存在')
     }
 
     // 检查是否为Flash游戏（.swf文件）或快捷方式（.lnk）
-    const fileExt = path.extname(executablePath).toLowerCase()
-    const isFlashGame = fileExt === '.swf'
+    const isFlashGame = launchMode !== 'tool-v2' && fileExt === '.swf'
     const isShortcut = fileExt === '.lnk'
 
     let gameProcess
     let actualExecutablePath = executablePath
+    let launchKind
+    let adapterId
 
-    if (isFlashGame) {
+    if (launchMode === 'tool-v2') {
+      const registryResult = await readCurrentGameLaunchTools()
+      if (!registryResult.ok) return { success: false, error: registryResult.code }
+      const plan = buildToolLaunchPlan(executablePath, launchConfigResult, registryResult.value)
+      if (!plan.ok) return { success: false, error: plan.code }
+      if (plan.value.localOptionsSnapshot && !isONSArgsSnapshotCurrent(plan.value.localOptionsSnapshot)) {
+        return { success: false, error: 'GAME_ENGINE_LOCAL_OPTIONS_INVALID' }
+      }
+
+      actualExecutablePath = plan.value.actualExecutablePath
+      launchKind = plan.value.launchKind
+      adapterId = plan.value.adapterId
+      gameProcess = spawnGameProcess(plan.value.command, plan.value.args, {
+        shell: false,
+        detached: true,
+        stdio: 'ignore',
+        cwd: plan.value.cwd,
+        env: { ...process.env },
+      })
+      console.log('✅ 游戏引擎已启动:', plan.value.command, '入口:', plan.value.args[0], '工作目录:', plan.value.cwd)
+    } else if (isFlashGame) {
       // Flash游戏：根据设置选择播放器
       console.log('🎮 检测到Flash游戏')
       
@@ -606,27 +1195,19 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
       let args = shortcutInfo.arguments ? parseWindowsArgumentFragment(shortcutInfo.arguments) : []
       
       if (!targetPath || !fs.existsSync(targetPath)) {
-        console.warn('⚠️ 无法解析快捷方式或目标文件不存在，回退使用 start 命令')
-        if (round23SmokeAdapter.requested) throw new Error('Round23 smoke spawn adapter rejects shortcut shell fallback')
-        // 回退方案：使用 Windows 的 start 命令
-        gameProcess = exec(`start "" "${executablePath}"`, {
-          detached: true,
-          stdio: 'ignore',
-          cwd: workingDir,
-          env: { ...process.env }
-        })
-        actualExecutablePath = executablePath
-      } else {
-        console.log('✅ 快捷方式解析成功，目标路径:', targetPath)
-        // 直接启动真实的可执行文件
-        actualExecutablePath = targetPath
-        gameProcess = spawnGameProcess(targetPath, args, {
-          detached: true,
-          stdio: 'ignore',
-          cwd: workingDir || path.dirname(targetPath),
-          env: { ...process.env }
-        })
+        console.warn('⚠️ 无法解析快捷方式或目标文件不存在')
+        throw new Error('SHORTCUT_RESOLUTION_FAILED')
       }
+
+      console.log('✅ 快捷方式解析成功，目标路径:', targetPath)
+      // 直接启动真实的可执行文件
+      actualExecutablePath = targetPath
+      gameProcess = spawnGameProcess(targetPath, args, {
+        detached: true,
+        stdio: 'ignore',
+        cwd: workingDir || path.dirname(targetPath),
+        env: { ...process.env }
+      })
       console.log(`✅ 快捷方式启动，工作目录: ${workingDir}`)
     } else {
       // 普通游戏：直接运行可执行文件
@@ -653,7 +1234,8 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
       executablePath: executablePath, // 保存原始路径（.swf文件路径或普通游戏路径）
       actualExecutablePath: actualExecutablePath, // 保存实际运行的可执行文件路径（Ruffle路径或普通游戏路径）
       gameName: gameName || null,
-      isFlashGame: isFlashGame
+      isFlashGame: isFlashGame,
+      ...(launchKind ? { launchKind, adapterId } : {}),
     }
 
     const pid = gameProcess && gameProcess.pid
@@ -795,7 +1377,8 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
     return {
       success: true,
       pid: pid,
-      windowTitles: windowTitles.length > 0 ? windowTitles : undefined
+      windowTitles: windowTitles.length > 0 ? windowTitles : undefined,
+      ...(launchKind === 'engine' ? { launchKind, adapterId } : {}),
     }
   } catch (error) {
     console.error('启动游戏失败:', error)

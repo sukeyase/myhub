@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import saveManager, { type GameLaunchToolsReadResult } from '../utils/SaveManager'
-import type { GameLaunchToolsV1 } from '../types/gameLaunchTools'
+import type { GameLaunchToolsV1, GameLaunchToolsV2 } from '../types/gameLaunchTools'
 
 type SettingsReadMock = () => Promise<unknown>
 type SettingsSaveMock = (settings: Record<string, unknown>) => Promise<unknown>
@@ -28,6 +28,28 @@ function createRegistry(label = ' KRKR 主工具 '): GameLaunchToolsV1 {
         label,
         kind: 'krkr',
         executablePath: ' C:\\本地工具\\KRKR.exe ',
+      },
+    ],
+  }
+}
+
+function createRegistryV2(): GameLaunchToolsV2 {
+  return {
+    version: 2,
+    profiles: [
+      {
+        id: 'krkr-primary',
+        label: 'KRKR 主工具',
+        kind: 'krkr',
+        executablePath: ' C:\\本地工具\\KRKR.exe ',
+        adapterId: 'krkrz-1.4.0r2',
+      },
+      {
+        id: 'ons-primary',
+        label: 'ONS 工具',
+        kind: 'ons',
+        executablePath: ' D:\\本地工具\\ONS.exe ',
+        adapterId: null,
       },
     ],
   }
@@ -148,6 +170,50 @@ describe('SaveManager.loadGameLaunchToolsResult', () => {
     expect(sourceRegistry.profiles[0].executablePath).toBe(' C:\\本地工具\\KRKR.exe ')
   })
 
+  it('reads a persisted V2 registry with explicit adapters as a detached literal value', async () => {
+    const sourceRegistry = createRegistryV2()
+    sqliteGetSettingsMock.mockResolvedValue({
+      ok: true,
+      settings: { game: { launchTools: sourceRegistry } },
+    })
+
+    const result = await readResult()
+    expect(result).toEqual({ ok: true, value: sourceRegistry })
+    expect(sqliteGetSettingsMock).toHaveBeenCalledTimes(1)
+    if (!result.ok || result.value === null || result.value.version !== 2) {
+      throw new Error('Expected a detached V2 launch-tools registry')
+    }
+
+    sourceRegistry.profiles[0]!.adapterId = null
+    expect(result.value.profiles[0]?.adapterId).toBe('krkrz-1.4.0r2')
+    result.value.profiles[1]!.executablePath = 'mutated returned path'
+    expect(sourceRegistry.profiles[1]?.executablePath).toBe(' D:\\本地工具\\ONS.exe ')
+  })
+
+  it('fails closed with a precise code when a V2 adapter does not match its tool kind', async () => {
+    sqliteGetSettingsMock.mockResolvedValue({
+      ok: true,
+      settings: {
+        game: {
+          launchTools: {
+            version: 2,
+            profiles: [{
+              id: 'ons-primary',
+              label: 'ONS',
+              kind: 'ons',
+              executablePath: 'C:\\tools\\ons.exe',
+              adapterId: 'krkrz-1.4.0r2',
+            }],
+          },
+        },
+      },
+    })
+
+    expect(await readResult()).toEqual({ ok: false, code: 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH' })
+    expect(sqliteGetSettingsMock).toHaveBeenCalledTimes(1)
+    expect(sqliteSaveSettingsMock).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['legacy settings without game', { ok: true, settings: { theme: 'dark' } }],
     ['legacy game settings without launchTools', { ok: true, settings: { game: { listPageSize: 24 } } }],
@@ -162,12 +228,13 @@ describe('SaveManager.loadGameLaunchToolsResult', () => {
 
   it.each([
     ['an invalid profile', { version: 1, profiles: [{ id: 'incomplete' }] }],
+    ['an unknown V2 adapter', { version: 2, profiles: [{ id: 'krkr', label: 'KRKR', kind: 'krkr', executablePath: 'C:\\tool.exe', adapterId: 'other-fork' }] }],
     ['a non-record game namespace', []],
     ['a null game namespace', null],
   ])('returns INVALID_GAME_LAUNCH_TOOLS for %s', async (_scenario, launchToolsOrGame) => {
-    const game = _scenario === 'an invalid profile'
-      ? { launchTools: launchToolsOrGame }
-      : launchToolsOrGame
+    const game = _scenario === 'a non-record game namespace' || _scenario === 'a null game namespace'
+      ? launchToolsOrGame
+      : { launchTools: launchToolsOrGame }
     sqliteGetSettingsMock.mockResolvedValue({
       ok: true,
       settings: { game },

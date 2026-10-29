@@ -64,7 +64,7 @@ afterEach(() => {
 })
 function writeImage(directory: string) {
   fs.mkdirSync(directory, { recursive: true })
-  const filename = '封面 with spaces #?%.png'
+  const filename = process.platform === 'win32' ? '封面 with spaces #%.png' : '封面 with spaces #?%.png'
   fs.writeFileSync(path.join(directory, filename), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9S8AAAAASUVORK5CYII=', 'base64'))
   return path.join(directory, filename)
 }
