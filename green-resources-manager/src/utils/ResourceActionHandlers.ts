@@ -49,6 +49,7 @@ const GAME_ENGINE_LAUNCH_FAILURES = new Set([
   'GAME_LAUNCH_ARGUMENTS_INVALID',
   'GAME_ENGINE_LOCAL_OPTIONS_INVALID',
   'GAME_ENGINE_ENTRY_CONFLICT',
+  'GAME_ENGINE_ROOT_PATH_UNSUPPORTED',
 ])
 
 function hasEngineEntryExtension(resourcePath: string): boolean {
@@ -72,6 +73,7 @@ function gameLaunchFailureMessage(code: string): string {
     case 'GAME_LAUNCH_ARGUMENTS_INVALID': return '启动参数不符合所选引擎的参数格式。'
     case 'GAME_ENGINE_LOCAL_OPTIONS_INVALID': return '入口目录中的 ons_args 无法安全读取或包含无效选项。'
     case 'GAME_ENGINE_ENTRY_CONFLICT': return '启动参数不能覆盖已选择的游戏入口。'
+    case 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED': return '当前 ONS Yuri 0.7.6 适配器暂不支持此入口与工作目录的路径组合。请尝试使用资源目录，或较短的英文、数字本地路径。原配置已保留。'
     default: return '启动未能完成，请检查游戏启动设置。'
   }
 }

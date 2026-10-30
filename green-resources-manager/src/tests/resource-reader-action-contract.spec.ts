@@ -173,7 +173,7 @@ const ShellSlots = defineComponent({
   name: 'ReaderContractShellSlots',
   setup(_props, { slots }) {
     return () => h('div', { class: 'reader-contract-shell' }, [
-      slots.header?.(), slots.left?.(), slots.main?.(), slots.right?.(), slots.default?.(),
+      slots.header?.(), slots.left?.(), slots.main?.(), slots.right?.({ closePanel: () => {} }), slots.default?.(),
     ])
   },
 })
@@ -370,6 +370,26 @@ describe('explicit EPUB V2 resource action contract', () => {
     expect(store.api.sqliteSaveResource).toHaveBeenCalled()
   })
 
+  it('persists EPUB location changes through the committed V2 session', async () => {
+    const store = createSourceStore([novelRow('epub-progress', 'epub')])
+    const wrapper = await mountNovelPage(store)
+    const vm = wrapper.vm as any
+    const novel = vm.items.find((item: any) => String(item.id?.value ?? item.id) === 'epub-progress')
+
+    await openResourceMenu(wrapper, 'epub-progress')
+    await clickMenuLabel('使用 EPUB 阅读器 V2')
+    await vi.waitFor(() => expect(vm.showEbookReaderV2).toBe(true))
+    await vi.waitFor(() => expect(store.getRecord('novel', 'epub-progress')?.visitedSessions).toHaveLength(1))
+
+    const location = 'epubcfi(/6/4[chapter-1]!/4/2/2:17)'
+    const saveLocation = wrapper.findComponent({ name: 'EbookReader' }).props('saveLocation') as (cfi: string) => Promise<void>
+    await saveLocation(location)
+    await flushPromises()
+
+    expect(store.getRecord('novel', 'epub-progress')?.epubLocation).toBe(location)
+    expect(novel.epubLocation?.value ?? novel.epubLocation).toBe(location)
+  })
+
   it('ordinary read still follows the external default, while the detail read-v2 action selects V2', async () => {
     vi.mocked(saveManager.loadSettings).mockResolvedValue({ novel: { defaultOpenMode: 'external' } } as any)
     const store = createSourceStore([novelRow('ordinary-text', 'txt'), novelRow('detail-epub', 'epub')])
@@ -430,6 +450,26 @@ describe('explicit EPUB V2 resource action contract', () => {
     expect(vm.currentReadingNovel).toBe(novel)
     expect(Number(novel.currentPage?.value ?? novel.currentPage)).toBe(1)
     expect(store.getRecord('novel', 'same-reader-reference')?.currentPage).toBe(5)
+  })
+
+  it('removes a closed reader session from the page exit-owner set', async () => {
+    const store = createSourceStore([novelRow('retired-reader-owner', 'pdf')])
+    const wrapper = await mountNovelPage(store)
+    const vm = wrapper.vm as any
+    const novel = vm.items.find((item: any) => String(item.id?.value ?? item.id) === 'retired-reader-owner')
+
+    await vm.handleResourceAction(novel)
+    await vi.waitFor(() => expect(vm.showNovelReader).toBe(true))
+    await vi.waitFor(() => expect(store.getRecord('novel', 'retired-reader-owner')?.visitedSessions).toHaveLength(1))
+    await flushPromises()
+
+    const ownersWhileOpen = vm.getPageExitOwners()
+    expect(vm.novelReaderSession).toBeTruthy()
+
+    await vm.closeNovelReader()
+
+    expect(vm.showNovelReader).toBe(false)
+    expect(vm.getPageExitOwners()).toHaveLength(ownersWhileOpen.length - 1)
   })
 
   it.each(['same-id replacement', 'unmount'] as const)(

@@ -331,8 +331,11 @@ function parseSevenZipListing(output, expectedFormat) {
     const entryPath = fields.get('Path')
     const folder = fields.get('Folder')
     if (!entryPath || (folder !== '+' && folder !== '-')) return { ok: false }
-    const attributes = String(fields.get('Attributes') || '').toLowerCase()
-    if ([...fields.keys()].some(key => /symbolic.?link|hard.?link|link.?target/i.test(key)) || /lrwx|symlink|hardlink/.test(attributes)) {
+    const linkMetadata = [...fields.entries()].some(([key, value]) => {
+      if (/link|reparse/i.test(key)) return true
+      return /^(?:attributes|mode|unix mode)$/i.test(key) && /lrwx|symlink|hard.?link|reparse.?point/i.test(String(value))
+    })
+    if (linkMetadata) {
       return { ok: false }
     }
     const member = entryPath.replace(/\//g, '\\').replace(/\\$/, '')
@@ -535,14 +538,14 @@ async function performArchiveCompression(sourceValue, archiveValue) {
   const cleanupPaths = archiveCleanupResult(tempArchivePath, tempDirectory)
   if (failure) {
     if (published) failure.outputPath = output.path
-    if (cleanupPaths.length > 0 && !failure.partialOutput) failure.partialOutput = tempArchivePath
+    if (cleanupPaths.length > 0 && !failure.partialOutput) failure.partialOutput = cleanupPaths[0]
     return failure
   }
   if (!published) return archiveFailure('OUTPUT_INVALID', '压缩结果未发布')
   const result = { success: true, code: 'OK', archivePath: output.path, outputPath: output.path, message: '压缩成功' }
   if (cleanupPaths.length > 0) {
     result.warning = '压缩已完成，但临时文件清理失败'
-    result.partialOutput = tempArchivePath
+    result.partialOutput = cleanupPaths[0]
   }
   return result
 }

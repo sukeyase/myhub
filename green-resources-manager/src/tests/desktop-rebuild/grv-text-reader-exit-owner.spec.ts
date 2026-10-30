@@ -33,7 +33,7 @@ type ReaderPageConfigLoader = Pick<
   'getPageConfig' | 'getToolbarConfig' | 'getAllPageConfigs'
 >
 
-interface SyntheticNovel {
+interface SyntheticNovel extends Record<string, unknown> {
   id: string
   name: string
   description: string
@@ -368,6 +368,10 @@ function makeReadResult(
     endAnchorRef: { anchorId: 2, sessionId: input.sessionId },
     operationId: input.operationId,
   }
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
 }
 
 function createSyntheticApi(rows: SyntheticNovel[] = []) {

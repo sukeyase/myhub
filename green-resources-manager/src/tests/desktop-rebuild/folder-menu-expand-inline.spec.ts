@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { defineComponent, nextTick, toRaw } from 'vue'
+import type GenericResourceViewComponent from '../../components/GenericResourceView.vue'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../../configs/batchImportResourceMap'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import BaseView from '../../components/BaseView.vue'
@@ -150,7 +151,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 type FolderFixture = {
-  wrapper: VueWrapper
+  wrapper: VueWrapper<InstanceType<typeof GenericResourceViewComponent>>
   api: Record<string, any>
   setFolderRows: (rows: Array<Record<string, unknown>>) => void
   deferFolderLoad: (
@@ -320,7 +321,6 @@ async function mountGrv(options: {
         ResourceFolderEditDialog: simpleStub(),
         ExpandableResourceFolderCard: false,
         FolderChildrenGrid: simpleStub(),
-        FolderTreeChildren: false,
         FolderBreadcrumb: simpleStub(),
         FolderDeleteConfirmDialog: simpleStub(),
         FolderPickerDialog: simpleStub(),

@@ -69,6 +69,8 @@ const ONS_ONE_VALUE_OPTIONS = new Set([
   '--registry', '--dll', '--key-exe',
 ])
 const ONS_ROOT_OPTIONS = new Set(['-r', '--root'])
+// The Windows v0.7.6 ScriptHandler buffer is 256 bytes: 242 root bytes + separator + 12-byte marker + NUL.
+const ONS_ROOT_MAX_ASCII_BYTES = 242
 const ONS_NON_START_OPTIONS = new Set(['-h', '--help', '-v', '--version'])
 const ONS_ALL_RECOGNIZED_OPTIONS = new Set([
   ...ONS_ZERO_VALUE_OPTIONS,
@@ -609,6 +611,37 @@ function inspectReadablePath(filePath) {
   }
 }
 
+function isOrdinaryWindowsDriveAbsolutePath(value) {
+  if (typeof value !== 'string' || !path.win32.isAbsolute(value)) return false
+  return /^[a-zA-Z]:[\\/]+$/.test(path.win32.parse(value).root)
+}
+
+function isPrintableAsciiONSRoot(value) {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= ONS_ROOT_MAX_ASCII_BYTES &&
+    /^[\x20-\x7e]+$/.test(value)
+}
+
+function selectONSRootArgument(entryDirectory, workingDirectory) {
+  if (!isOrdinaryWindowsDriveAbsolutePath(entryDirectory) ||
+      !isOrdinaryWindowsDriveAbsolutePath(workingDirectory)) {
+    return null
+  }
+
+  const entryDrive = path.win32.parse(entryDirectory).root.slice(0, 2).toLowerCase()
+  const workingDrive = path.win32.parse(workingDirectory).root.slice(0, 2).toLowerCase()
+  if (entryDrive === workingDrive) {
+    const relativeRoot = path.win32.relative(workingDirectory, entryDirectory) || '.'
+    const isRelativeRoot = !path.win32.isAbsolute(relativeRoot) &&
+      !/^[a-zA-Z]:/.test(relativeRoot) &&
+      !/^[\\/]{2}/.test(relativeRoot)
+    if (isRelativeRoot && isPrintableAsciiONSRoot(relativeRoot)) return relativeRoot
+  }
+
+  return isPrintableAsciiONSRoot(entryDirectory) ? entryDirectory : null
+}
+
 function buildToolLaunchPlan(resourcePath, config, registry) {
   if (!config || config.mode !== 'tool-v2') {
     return { ok: false, code: 'GAME_LAUNCH_ENTRY_REQUIRED' }
@@ -713,7 +746,9 @@ function buildToolLaunchPlan(resourcePath, config, registry) {
     )
     if (!localValidation.ok) return localValidation
     localOptionsSnapshot = localOptions.snapshot
-    args = ['--root', entryPath, ...config.value.extraArgs]
+    const rootArg = selectONSRootArgument(entryDirectory, workingDirectory)
+    if (rootArg === null) return { ok: false, code: 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED' }
+    args = ['--root', rootArg, ...config.value.extraArgs]
   }
 
   return {

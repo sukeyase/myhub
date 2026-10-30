@@ -586,6 +586,22 @@ describe('archive system-handlers first repros through secureHandle', () => {
     expect(fixture.filesystemWrites).toHaveLength(0)
   })
 
+  it('reports the actual temporary directory when cleanup leaves an unexpected file', async () => {
+    const fixture = createHandlerFixture()
+    const operation = invokeHandler(fixture, archiveHandlerCases[0])
+    const spawned = await waitForSpawn(fixture, 0)
+    const temporaryArchive = spawned.record.args.map(String).find(argument => argument.includes('.grm-archive-') && argument.endsWith('archive.zip'))
+    expect(temporaryArchive).toBeTruthy()
+    const temporaryDirectory = temporaryArchive!.slice(0, temporaryArchive!.lastIndexOf('\\'))
+    fixture.markFileExists(`${temporaryDirectory}\\unexpected.tmp`, 8)
+    spawned.child.emit('close', 0, null)
+
+    const result = await operation
+    expect(result).toMatchObject({ success: false, code: 'OUTPUT_INVALID', partialOutput: temporaryDirectory })
+    expect(fixture.filesystemWrites).toContain(`mkdir:${temporaryDirectory}`)
+    expect(fixture.filesystemWrites).not.toContain(`rmdir:${temporaryDirectory}`)
+  })
+
   it('keeps a directory ZIP outside the source directory', async () => {
     const fixture = createHandlerFixture()
     const sourceDirectory = 'C:\\Owned Archive VM Fixture\\selected'
@@ -622,6 +638,24 @@ describe('archive system-handlers first repros through secureHandle', () => {
     test.child.emit('close', 0, null)
     const listing = await waitForSpawn(fixture, 2)
     listing.child.stdout.emit('data', Buffer.from(archiveListingOutput(ARCHIVE_FILE, 'zip', 'safe-link', 'A lrwxrwxrwx'), 'utf8'))
+    listing.child.emit('close', 0, null)
+
+    const result = await operation
+    expect(result).toMatchObject({ success: false, code: 'UNSUPPORTED_FORMAT' })
+    expect(fixture.spawnCalls).toHaveLength(3)
+    expect(fixture.filesystemWrites).toHaveLength(0)
+  })
+
+  it('rejects symbolic-link mode metadata before starting x', async () => {
+    const fixture = createHandlerFixture()
+    const operation = invokeHandler(fixture, archiveHandlerCases[1])
+    await approveSevenZipVersionProbe(fixture, 0)
+    const test = await waitForSpawn(fixture, 1)
+    test.child.emit('close', 0, null)
+    const listing = await waitForSpawn(fixture, 2)
+    const listingWithMode = archiveListingOutput(ARCHIVE_FILE, 'zip', 'safe-link', 'A')
+      .replace('Attributes = A', 'Attributes = A\nMode = lrwxrwxrwx')
+    listing.child.stdout.emit('data', Buffer.from(listingWithMode, 'utf8'))
     listing.child.emit('close', 0, null)
 
     const result = await operation

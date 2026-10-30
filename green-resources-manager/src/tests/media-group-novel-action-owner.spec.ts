@@ -9,7 +9,7 @@ import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import readingZhCN from '../locales/zh-CN/reading.json'
 import saveManager from '../utils/SaveManager.ts'
 import notify from '../utils/NotificationService.ts'
-import type { MediaGroupData } from '../types/MediaGroup'
+import type { MediaGroupData, MediaGroupsChangedPayload } from '../types/MediaGroup'
 
 const GAMES_PAGE_CONFIG = {
   id: 'games', name: '游戏', icon: '', settingsKey: 'games', defaultPageSize: 20,
@@ -61,6 +61,7 @@ type GroupStore = {
   getReadingState: (id: string) => Row | undefined
   hasMembership: (pageId: string, type: string, id: string) => boolean
   resolvePendingPageReads: () => void
+  getMediaGroupSubscriptionState: () => { activeCount: number; releaseCallCounts: number[] }
 }
 
 function clone<T>(value: T): T {
@@ -160,6 +161,9 @@ function createGroupStore(options: GroupStoreOptions): GroupStore {
   let groupReadIndex = 0
   const pendingPageReads: Array<() => void> = []
   const groupResponses = options.groupResponses.length ? options.groupResponses : [[]]
+  const mediaGroupListeners = new Set<(payload: MediaGroupsChangedPayload) => void>()
+  const mediaGroupListenerRegistrations: Array<(payload: MediaGroupsChangedPayload) => void> = []
+  const mediaGroupListenerReleaseCalls = new Map<(payload: MediaGroupsChangedPayload) => void, number>()
   const api = {
     folderList: vi.fn(async () => ({ ok: true, data: [] })),
     folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
@@ -217,6 +221,17 @@ function createGroupStore(options: GroupStoreOptions): GroupStore {
       return { ok: true, data: response }
     }),
     mediaGroupListUngrouped: vi.fn(async () => ({ ok: true, data: [] })),
+    onMediaGroupsChanged: vi.fn((listener: (payload: MediaGroupsChangedPayload) => void) => {
+      mediaGroupListenerRegistrations.push(listener)
+      mediaGroupListeners.add(listener)
+      return () => {
+        mediaGroupListenerReleaseCalls.set(
+          listener,
+          (mediaGroupListenerReleaseCalls.get(listener) ?? 0) + 1,
+        )
+        mediaGroupListeners.delete(listener)
+      }
+    }),
     mediaGroupGet: vi.fn(async (input: { groupId: string }) => ({
       ok: true,
       data: groupResponses.flat().find(group => group.id === input.groupId) ?? null,
@@ -285,6 +300,12 @@ function createGroupStore(options: GroupStoreOptions): GroupStore {
       return state ? clone(state) : undefined
     },
     hasMembership: (pageId, type, id) => (pageMembers.get(pageId) ?? []).includes(sourceKey(type, id)),
+    getMediaGroupSubscriptionState: () => ({
+      activeCount: mediaGroupListeners.size,
+      releaseCallCounts: mediaGroupListenerRegistrations.map(listener =>
+        mediaGroupListenerReleaseCalls.get(listener) ?? 0,
+      ),
+    }),
     resolvePendingPageReads: () => {
       while (pendingPageReads.length > 0) pendingPageReads.shift()!()
     },
@@ -303,7 +324,7 @@ const ShellSlots = defineComponent({
   name: 'GroupReaderShellSlots',
   setup(_props, { slots }) {
     return () => h('div', { class: 'group-reader-shell' }, [
-      slots.header?.(), slots.left?.(), slots.main?.(), slots.right?.(), slots.default?.(),
+      slots.header?.(), slots.left?.(), slots.main?.(), slots.right?.({ closePanel: () => {} }), slots.default?.(),
     ])
   },
 })
@@ -391,6 +412,14 @@ const STUBS = {
 
 const mounted: VueWrapper[] = []
 const routers: Router[] = []
+const storesForCleanup: GroupStore[] = []
+
+function expectMediaGroupSubscriptionsReleased(store: GroupStore): void {
+  const state = store.getMediaGroupSubscriptionState()
+  expect(state.activeCount).toBe(0)
+  expect(state.releaseCallCounts).toEqual(Array(state.releaseCallCounts.length).fill(1))
+  expect(state.releaseCallCounts).toHaveLength(store.api.onMediaGroupsChanged.mock.calls.length)
+}
 
 async function mountGameGroup(store: GroupStore, pageId = 'games', resourceType = 'Game'): Promise<VueWrapper> {
   Object.defineProperty(window, 'electronAPI', {
@@ -438,6 +467,7 @@ async function mountGameGroup(store: GroupStore, pageId = 'games', resourceType 
     },
   })
   mounted.push(wrapper)
+  storesForCleanup.push(store)
   await vi.waitFor(() => expect(store.api.sqliteGetPageData).toHaveBeenCalled())
   await flushPromises()
   const vm = wrapper.vm as any
@@ -445,6 +475,11 @@ async function mountGameGroup(store: GroupStore, pageId = 'games', resourceType 
   await vi.waitFor(() => expect(store.api.mediaGroupList).toHaveBeenCalled())
   await vi.waitFor(() => expect(wrapper.find('.rlg-group').exists()).toBe(true))
   await flushPromises()
+  const subscriptionState = store.getMediaGroupSubscriptionState()
+  expect(subscriptionState.activeCount).toBe(1)
+  expect(subscriptionState.releaseCallCounts.filter(count => count === 0)).toHaveLength(1)
+  expect(subscriptionState.releaseCallCounts.every(count => count <= 1)).toBe(true)
+  expect(store.api.onMediaGroupsChanged).toHaveBeenCalled()
   return wrapper
 }
 
@@ -459,10 +494,11 @@ async function playGroupFromRealContextMenu(wrapper: VueWrapper): Promise<void> 
   await flushPromises()
 }
 
-function unmountOwned(wrapper: VueWrapper): void {
+function unmountOwned(wrapper: VueWrapper, store: GroupStore): void {
   const index = mounted.indexOf(wrapper)
   if (index >= 0) mounted.splice(index, 1)
   wrapper.unmount()
+  expectMediaGroupSubscriptionsReleased(store)
 }
 
 beforeEach(() => {
@@ -471,6 +507,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  for (const store of new Set(storesForCleanup.splice(0))) expectMediaGroupSubscriptionsReleased(store)
   routers.splice(0)
   delete (window as any).electronAPI
   document.body.innerHTML = ''
@@ -518,7 +555,7 @@ describe('media-group novel source and progress owner', () => {
     await vm.closeNovelReader()
     expect(vm.showNovelReader).toBe(false)
     const stateReadsBeforeReopen = store.api.getNovelReadingState.mock.calls.length
-    unmountOwned(wrapper)
+    unmountOwned(wrapper, store)
     const reopened = await mountGameGroup(store)
     await playGroupFromRealContextMenu(reopened)
     await vi.waitFor(() => expect((reopened.vm as any).showNovelReader).toBe(true))
@@ -552,7 +589,7 @@ describe('media-group novel source and progress owner', () => {
     expect(store.api.sqliteSavePageResources).not.toHaveBeenCalled()
     await vm.closeNovelReader()
     expect(vm.showNovelReader).toBe(false)
-    unmountOwned(wrapper)
+    unmountOwned(wrapper, store)
 
     const reopened = await mountGameGroup(store)
     await playGroupFromRealContextMenu(reopened)
@@ -587,7 +624,7 @@ describe('media-group novel source and progress owner', () => {
     expect(store.api.sqliteSavePageResources).not.toHaveBeenCalled()
     await vm.closeEbookReaderV2()
     expect(vm.showEbookReaderV2).toBe(false)
-    unmountOwned(wrapper)
+    unmountOwned(wrapper, store)
 
     const reopened = await mountGameGroup(store)
     await playGroupFromRealContextMenu(reopened)
@@ -653,9 +690,9 @@ describe('media-group novel source and progress owner', () => {
   })
 
   it.each([
-    { pageId: 'games', resourceType: 'Game', memberType: 'game', action: 'open' },
-    { pageId: 'videos', resourceType: 'Video', memberType: 'video', action: 'play' },
-  ])('$memberType group main retains its existing shared action chain', async ({ pageId, resourceType, memberType, action }) => {
+    { pageId: 'games', resourceType: 'Game', memberType: 'game', expectedActivityType: 'games', action: 'open' },
+    { pageId: 'videos', resourceType: 'Video', memberType: 'video', expectedActivityType: 'video', action: 'play' },
+  ])('$memberType group main retains its existing shared action chain', async ({ pageId, resourceType, memberType, expectedActivityType, action }) => {
     const resourceId = `group-control-${memberType}`
     const group = makeGroup(`group-${resourceId}`, resourceId, pageId, 1, memberType)
     const hostRow = memberType === 'game' ? makeHostGameRow(resourceId) : makeHostVideoRow(resourceId)
@@ -668,7 +705,7 @@ describe('media-group novel source and progress owner', () => {
     else expect(store.api.openVideoWindow).toHaveBeenCalled()
     expect(store.api.activityAdd).toHaveBeenCalledWith({
       resourceId,
-      resourceType: memberType,
+      resourceType: expectedActivityType,
       pageId,
       action,
     })

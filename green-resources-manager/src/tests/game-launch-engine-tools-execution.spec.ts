@@ -394,6 +394,16 @@ function addOnsFiles(runtime: RuntimeHarness, options: { anchor?: string; entry?
   }
 }
 
+function onsDirectoryConfig(
+  entryDirectory: string,
+  workingDirectory: ToolGameLaunchConfigV2['workingDirectory'] = { mode: 'resource' },
+): ToolGameLaunchConfigV2 {
+  return toolConfig({
+    kind: 'directory',
+    relativePath: win32.relative(win32.dirname(ANCHOR), entryDirectory),
+  }, [], workingDirectory)
+}
+
 const ownedRuntimes: RuntimeHarness[] = []
 
 function createOwnedRuntime(options: Parameters<typeof createRuntime>[0] = {}): RuntimeHarness {
@@ -492,7 +502,7 @@ describe('real game-process callbacks for KRKRZ and ONS Yuri adapters', () => {
 
     expect(runtime.spawnCalls).toEqual([{
       command: ONS_TOOL,
-      args: ['--root', KRKR_ENTRY, '--width', '1024', '--font', 'C:\\Owned Font\\project.ttf'],
+      args: ['--root', '.', '--width', '1024', '--font', 'C:\\Owned Font\\project.ttf'],
       options: expect.objectContaining({ shell: false, detached: true, stdio: 'ignore', cwd: KRKR_ENTRY }),
     }])
     expect(runtime.fileSystem.readStored(win32.join(KRKR_ENTRY, 'ons_args'))).toEqual(Buffer.from(localOptions))
@@ -515,10 +525,235 @@ describe('real game-process callbacks for KRKRZ and ONS Yuri adapters', () => {
 
     expect(runtime.spawnCalls[0]).toMatchObject({
       command: ONS_TOOL,
-      args: ['--root', KRKR_ENTRY, ...args],
+      args: ['--root', '.', ...args],
       options: { shell: false, cwd: KRKR_ENTRY },
     })
     expect((await completeLaunch(runtime, operation)).success).toBe(true)
+  })
+
+  it('uses an ASCII relative root for a Chinese resource entry without mutating its saved config', async () => {
+    const entryDirectory = 'R:\\中文 空格\\ONS'
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { entry: entryDirectory })
+    const config = onsDirectoryConfig(entryDirectory)
+    const before = JSON.stringify(config)
+    const operation = runtime.launch(ANCHOR, config)
+    await runtime.flushMicrotasks()
+
+    expect(runtime.spawnCalls[0]).toMatchObject({
+      command: ONS_TOOL,
+      args: ['--root', '.'],
+      options: { shell: false, cwd: entryDirectory },
+    })
+    expect(config).toEqual(JSON.parse(before))
+    expect((await completeLaunch(runtime, operation)).success).toBe(true)
+  })
+
+  it('uses dot for a custom cwd equivalent to the ONS entry and preserves its original spelling', async () => {
+    const entryDirectory = 'R:\\中文 空格\\ONS'
+    const customCwd = 'r:/中文 空格/ons/'
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { entry: entryDirectory })
+    const config = onsDirectoryConfig(entryDirectory, { mode: 'custom', path: customCwd })
+    const before = JSON.stringify(config)
+    const operation = runtime.launch(ANCHOR, config)
+    await runtime.flushMicrotasks()
+
+    expect(runtime.spawnCalls[0]).toMatchObject({
+      command: ONS_TOOL,
+      args: ['--root', '.'],
+      options: { shell: false, cwd: customCwd },
+    })
+    expect(config).toEqual(JSON.parse(before))
+    expect((await completeLaunch(runtime, operation)).success).toBe(true)
+  })
+
+  it.each([
+    ['sibling', 'R:\\中文 空格\\ONS project', 'R:\\中文 空格\\run', '..\\ONS project'],
+    ['ancestor', 'R:\\中文 空格\\ONS project', 'R:\\中文 空格', 'ONS project'],
+    ['descendant', 'R:\\中文 空格\\ONS', 'R:\\中文 空格\\ONS\\work', '..'],
+  ])('uses the expected ASCII root for a same-drive %s custom cwd', async (_label, entryDirectory, customCwd, rootArg) => {
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { entry: entryDirectory })
+    runtime.fileSystem.addDirectory(customCwd)
+    const config = onsDirectoryConfig(entryDirectory, { mode: 'custom', path: customCwd })
+    const before = JSON.stringify(config)
+    const operation = runtime.launch(ANCHOR, config)
+    await runtime.flushMicrotasks()
+
+    expect(runtime.spawnCalls[0]).toMatchObject({
+      command: ONS_TOOL,
+      args: ['--root', rootArg],
+      options: { shell: false, cwd: customCwd },
+    })
+    expect(config).toEqual(JSON.parse(before))
+    expect((await completeLaunch(runtime, operation)).success).toBe(true)
+  })
+
+  it('reads the real ONS entry and ons_args instead of decoys in the selected custom cwd', async () => {
+    const entryDirectory = 'R:\\中文 空格\\ONS project'
+    const customCwd = 'R:\\中文 空格\\run'
+    const entryOptions = '--window'
+    const cwdOptions = '--help'
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { entry: entryDirectory, localOptions: entryOptions })
+    runtime.fileSystem.addDirectory(customCwd)
+    runtime.fileSystem.addFile(win32.join(customCwd, '0.txt'), 'decoy ONS script')
+    runtime.fileSystem.addFile(win32.join(customCwd, 'ons_args'), cwdOptions)
+    const config = onsDirectoryConfig(entryDirectory, { mode: 'custom', path: customCwd })
+    const configBefore = JSON.stringify(config)
+    const entryOptionsPath = win32.join(entryDirectory, 'ons_args')
+    const cwdOptionsPath = win32.join(customCwd, 'ons_args')
+    const operation = runtime.launch(ANCHOR, config)
+    await runtime.flushMicrotasks()
+
+    expect(runtime.spawnCalls[0]).toMatchObject({
+      command: ONS_TOOL,
+      args: ['--root', '..\\ONS project'],
+      options: { shell: false, cwd: customCwd },
+    })
+    expect(runtime.fileSystem.readStored(entryOptionsPath)).toEqual(Buffer.from(entryOptions))
+    expect(runtime.fileSystem.readStored(cwdOptionsPath)).toEqual(Buffer.from(cwdOptions))
+    expect(config).toEqual(JSON.parse(configBefore))
+    expect((await completeLaunch(runtime, operation)).success).toBe(true)
+  })
+
+  it('rejects an unrepresentable same-drive Unicode root, releases the reservation, and permits an explicit resource-cwd retry', async () => {
+    const entryDirectory = 'R:\\中文项目\\ONS'
+    const customCwd = 'R:\\另一个中文目录\\run'
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { entry: entryDirectory })
+    runtime.fileSystem.addDirectory(customCwd)
+    const customConfig = onsDirectoryConfig(entryDirectory, { mode: 'custom', path: customCwd })
+    const customBefore = JSON.stringify(customConfig)
+
+    expect(await runtime.launch(ANCHOR, customConfig))
+      .toEqual({ success: false, error: 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED' })
+    expect(runtime.spawnCalls).toHaveLength(0)
+    expect(runtime.getGameProcessesCount()).toBe(0)
+    expect(runtime.sentMessages.filter((item) => item.channel === 'game-process-ended')).toHaveLength(0)
+    expect(customConfig).toEqual(JSON.parse(customBefore))
+
+    const resourceConfig = onsDirectoryConfig(entryDirectory)
+    const resourceBefore = JSON.stringify(resourceConfig)
+    const retry = runtime.launch(ANCHOR, resourceConfig)
+    await runtime.flushMicrotasks()
+    expect(runtime.spawnCalls).toHaveLength(1)
+    expect(runtime.spawnCalls[0]?.args).toEqual(['--root', '.'])
+    expect((await completeLaunch(runtime, retry)).success).toBe(true)
+    expect(runtime.getGameProcessesCount()).toBe(1)
+    expect(resourceConfig).toEqual(JSON.parse(resourceBefore))
+  })
+
+  it.each([
+    ['ASCII', 'R:\\Owned Games\\ONS', true],
+    ['Unicode', 'R:\\中文 空格\\ONS', false],
+  ])('handles a cross-drive %s ONS entry without misusing a drive-relative root', async (_label, entryDirectory, supported) => {
+    const customCwd = 'C:\\Owned Session Data\\Run'
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { entry: entryDirectory })
+    runtime.fileSystem.addDirectory(customCwd)
+    const config = onsDirectoryConfig(entryDirectory, { mode: 'custom', path: customCwd })
+    const before = JSON.stringify(config)
+    const operation = runtime.launch(ANCHOR, config)
+    await runtime.flushMicrotasks()
+
+    if (supported) {
+      expect(runtime.spawnCalls[0]).toMatchObject({
+        command: ONS_TOOL,
+        args: ['--root', entryDirectory],
+        options: { shell: false, cwd: customCwd },
+      })
+      expect((await completeLaunch(runtime, operation)).success).toBe(true)
+    } else {
+      expect(await operation).toEqual({ success: false, error: 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED' })
+      expect(runtime.spawnCalls).toHaveLength(0)
+      expect(runtime.getGameProcessesCount()).toBe(0)
+      expect(runtime.sentMessages.filter((item) => item.channel === 'game-process-ended')).toHaveLength(0)
+    }
+    expect(config).toEqual(JSON.parse(before))
+  })
+
+  it.each([
+    ['242-byte', 239, true],
+    ['243-byte', 240, false],
+  ])('applies the fixed-script buffer boundary to a %s ASCII absolute root', async (_label, componentLength, supported) => {
+    const entryDirectory = 'R:\\' + 'a'.repeat(componentLength)
+    const customCwd = 'C:\\Owned Session Data\\Run'
+    expect(entryDirectory.length).toBe(supported ? 242 : 243)
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { entry: entryDirectory })
+    runtime.fileSystem.addDirectory(customCwd)
+    const config = onsDirectoryConfig(entryDirectory, { mode: 'custom', path: customCwd })
+    const operation = runtime.launch(ANCHOR, config)
+    await runtime.flushMicrotasks()
+
+    if (supported) {
+      expect(runtime.spawnCalls[0]).toMatchObject({
+        command: ONS_TOOL,
+        args: ['--root', entryDirectory],
+        options: { shell: false, cwd: customCwd },
+      })
+      expect((await completeLaunch(runtime, operation)).success).toBe(true)
+    } else {
+      expect(await operation).toEqual({ success: false, error: 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED' })
+      expect(runtime.spawnCalls).toHaveLength(0)
+      expect(runtime.getGameProcessesCount()).toBe(0)
+      expect(runtime.sentMessages.filter((item) => item.channel === 'game-process-ended')).toHaveLength(0)
+    }
+  })
+
+  it.each([
+    ['UNC', '\\\\owned-server\\share\\run'],
+    ['device namespace', '\\\\?\\C:\\Owned Session Data\\Run'],
+  ])('rejects an ONS custom cwd in a %s namespace without spawning', async (_label, customCwd) => {
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime)
+    runtime.fileSystem.addDirectory(customCwd)
+    const config = onsDirectoryConfig(KRKR_ENTRY, { mode: 'custom', path: customCwd })
+    const before = JSON.stringify(config)
+
+    expect(await runtime.launch(ANCHOR, config))
+      .toEqual({ success: false, error: 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED' })
+    expect(runtime.spawnCalls).toHaveLength(0)
+    expect(runtime.getGameProcessesCount()).toBe(0)
+    expect(runtime.sentMessages.filter((item) => item.channel === 'game-process-ended')).toHaveLength(0)
+    expect(config).toEqual(JSON.parse(before))
+  })
+
+  it('keeps an invalid custom cwd as a working-directory error even when resource cwd could use dot', async () => {
+    const missingCwd = 'C:\\Owned Session Data\\missing'
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime)
+
+    expect(await runtime.launch(ANCHOR, onsDirectoryConfig(KRKR_ENTRY, { mode: 'custom', path: missingCwd })))
+      .toEqual({ success: false, error: 'INVALID_GAME_LAUNCH_WORKING_DIRECTORY' })
+    expect(runtime.spawnCalls).toHaveLength(0)
+    expect(runtime.getGameProcessesCount()).toBe(0)
+  })
+
+  it('derives the ONS root from the current resolved anchor while ended events retain that resource identity', async () => {
+    const resolvedAnchor = 'S:\\Mounted Games\\games\\entry.exe'
+    const entryDirectory = 'S:\\Mounted Games\\games\\project'
+    const runtime = createOwnedRuntime({ registry: defaultRegistry('onsyuri-0.7.6') })
+    addOnsFiles(runtime, { anchor: resolvedAnchor, entry: entryDirectory })
+    const config = toolConfig({ kind: 'directory', relativePath: 'project' })
+    const before = JSON.stringify(config)
+    const operation = runtime.launch(resolvedAnchor, config)
+    await runtime.flushMicrotasks()
+
+    expect(runtime.spawnCalls[0]).toMatchObject({
+      command: ONS_TOOL,
+      args: ['--root', '.'],
+      options: { shell: false, cwd: entryDirectory },
+    })
+    expect((await completeLaunch(runtime, operation)).success).toBe(true)
+    runtime.children[0]?.emit('exit', 0, null)
+
+    expect(getEndPayload(runtime)).toMatchObject({ executablePath: resolvedAnchor, pid: 4312 })
+    expect(runtime.getGameProcessesCount()).toBe(0)
+    expect(runtime.sentMessages.filter((item) => item.channel === 'game-process-ended')).toHaveLength(1)
+    expect(config).toEqual(JSON.parse(before))
   })
 
   it('keeps direct V1 launch behavior and rejects a script anchor without a V2 engine config', async () => {

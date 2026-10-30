@@ -568,11 +568,11 @@
     />
     
     <!-- 强制结束程序确认对话框 -->
-    <div v-if="showTerminateConfirmDialog" class="modal-overlay" @click="closeTerminateConfirmDialog">
+    <div v-if="showTerminateConfirmDialog" class="modal-overlay" @click="closeTerminateConfirmDialog()">
       <div class="modal-content" @click.stop>
         <div class="modal-header">
           <h3>强制结束程序</h3>
-          <button class="btn-close" @click="closeTerminateConfirmDialog" aria-label="关闭"><AppIcon name="close" decorative size="16" /></button>
+          <button class="btn-close" @click="closeTerminateConfirmDialog()" aria-label="关闭"><AppIcon name="close" decorative size="16" /></button>
         </div>
         <div class="modal-body">
           <p>确定要强制结束程序 <strong>{{ terminateResourceName }}</strong> 吗？</p>
@@ -581,7 +581,7 @@
           </p>
         </div>
         <div class="modal-footer">
-          <button class="btn-cancel" @click="closeTerminateConfirmDialog">取消</button>
+          <button class="btn-cancel" @click="closeTerminateConfirmDialog()">取消</button>
           <button class="btn-confirm" @click="confirmTerminateGame" style="background: #ef4444;">确认结束</button>
         </div>
       </div>
@@ -2976,7 +2976,7 @@ export default defineComponent({
     const showEbookReaderV2 = ref(false)
     const ebookReaderV2FilePath = ref<string>('')
     const epubReadingSession = ref<any>(null)
-    const novelReaderSession = ref<NovelReaderSourceSession | null>(null)
+    const novelReaderSession = shallowRef<NovelReaderSourceSession | null>(null)
     const novelReaderResolvedPath = ref('')
     const novelReaderSourceSessions = new Set<NovelReaderSourceSession>()
     let novelReaderActionGeneration = 0

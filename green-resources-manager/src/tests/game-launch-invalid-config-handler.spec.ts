@@ -404,6 +404,45 @@ describe('game launch handlers reject invalid hydrated launch configurations', (
     }
   })
 
+  it('shows the ONS root-path limit as an actionable ordinary Game failure without changing saved state', async () => {
+    const harness = createLaunchHarness()
+    harness.api.launchGame.mockResolvedValue({
+      success: false,
+      error: 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED',
+    })
+    const config: GameLaunchConfig = {
+      version: 2,
+      mode: 'tool',
+      toolId: 'owned-ons-profile',
+      entry: { kind: 'directory', relativePath: 'project' },
+      extraArgs: [],
+      workingDirectory: { mode: 'resource' },
+    }
+    const game = createGameAtPath(RAW_RESOURCE_PATH, config)
+    const before = snapshotGame(game)
+    try {
+      await expect(Promise.resolve(launchExecutableHandler(game, harness.context, RESOLVED_RESOURCE_PATH)))
+        .resolves.toEqual({ ok: false, code: 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED' })
+
+      expect(harness.api.launchGame).toHaveBeenCalledTimes(1)
+      expect(harness.api.launchGame).toHaveBeenCalledWith(RESOLVED_RESOURCE_PATH, RESOURCE_NAME, config)
+      expect(harness.api.launchGameWithLocale).not.toHaveBeenCalled()
+      expect(harness.loadSettings).not.toHaveBeenCalled()
+      expect(harness.toast).toHaveBeenCalledWith(
+        'error',
+        '启动失败',
+        '当前 ONS Yuri 0.7.6 适配器暂不支持此入口与工作目录的路径组合。请尝试使用资源目录，或较短的英文、数字本地路径。原配置已保留。',
+      )
+      expect(harness.updateResource).not.toHaveBeenCalled()
+      expect(harness.addRunningResource).not.toHaveBeenCalled()
+      expect(harness.saveInitialPlayTime).not.toHaveBeenCalled()
+      expect(harness.closeDetail).not.toHaveBeenCalled()
+      expect(snapshotGame(game)).toEqual(before)
+    } finally {
+      harness.restore()
+    }
+  })
+
   it('GIC-05: keeps an unconfigured Game on the ordinary legacy launch path', async () => {
     const harness = createLaunchHarness()
     const game = createUnconfiguredGame()

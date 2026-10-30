@@ -532,10 +532,10 @@ describe('running executable context-menu state projection', () => {
 
   it('checks the captured pid/startTime at confirmation and does not let an older completion clear a newer target', async () => {
     const game = makeResource('Game', 'menu-confirm-target', { name: 'QA confirm target' })
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100)
     const mounted = await mountGrv([game])
     const runningStore = useGameRunningStore()
     const toast = vi.spyOn(notify, 'toast')
-    const now = vi.spyOn(Date, 'now').mockReturnValue(100)
     runningStore.addRunningGame({ id: 'menu-confirm-target', pid: 4401, windowTitles: [], gameName: 'QA confirm target' })
     const initialStartTime = runningStore.getRunningGame('menu-confirm-target')?.startTime
 

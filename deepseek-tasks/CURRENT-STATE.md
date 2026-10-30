@@ -65,3 +65,27 @@ GUI由唯一Terra，使用明确owned根/实际窗口/现有受审helper；错�
 2026-10-29 用户明确：先停止吧。当前全部开发/测试/GUI/引擎新动作暂停；main已interrupt archive_backend_impl与terra_archive_first_and_reader_gates，两者此前running。保全部未提交/未完成修改、日志和首证，不补同步、不再运行门禁或诊断。ONS Step2已发授权但中断时实际执行/进程收尾状态尚未核定，不能声称已完成或已关闭；恢复时先核此状态。所有既有ACTIVATE在用户恢复前暂停。
 
 2026-10-29 GitHub授权覆盖：用户明确允许当前备份推送GitHub，并重申每完成一个开发阶段就推送一次。此授权覆盖旧禁止自动commit/push限制，仅针对本项目阶段源码备份；后续阶段收口后执行并核远端，不重复求许可。当前暂停只为本次备份操作解除，开发/测试/GUI仍暂停。未完成改动用明确WIP备份分支，不冒完成版/不发布安装包；不推真实SaveData/Backups/凭据/运行缓存。
+
+2026-10-29 当前GitHub备份已实际push并ls-remote核验：backup远端https://github.com/sukeyase/resourcemanage.git，分支codex/backup-20261029-paused-work，commit9108fd3dbd143f57065d23e495c251bb3e86d715。435文件增量（301源码条目及所选协调/证据/诊断源码），WIP/未验收标识；主分支仍50d4109688d3442aa4791fc2b1d7047f2b4b8fca。使用独立index/commit-tree，APP当前开发分支及正常index保留，未运行测试/GUI/恢复开发。排除QA、真实数据、依赖、下载缓存与安装包；仅APP当前源，非外层旧checkout/Node镜像全盘备份。
+
+2026-10-30 用户明确恢复开发。旧暂停解除，仅当前新owner激活：archive_backend_resume Luna接原4后端/类型+2测试准确域，先核中断APP/N差异再完成；terra_resume_verification Terra先核ONS Step2现存证据/PID身份，不重跑引擎，再运行8份已停写renderer定向spec。backend在写时不全局types/Build/archive门禁。Step2 JSON记录27048窗口metadata与exit0，但token视觉未获证不能报内容成功。main亲审/协调，阶段完成自动push并核远端；备份9108fd3与本地dirty保留。
+
+2026-10-30 terra-resume-verification首8spec=33pass26fail，3文件过5失败。已读完整报告，确认取消DOM MouseEvent误当menu snapshot；16reader页面slot closePanel缺参、7reader owner clone未定义；nested递归stub及Date.now回拨事件丢弃待夹具修后验证。ACTIVATE reader_menu_r3_repairs Luna仅GRV取消绑定窄修+5失败spec精确fixture，保所有业务断言；与archive_backend_resume互斥。Terra已停，当前不重跑。ONS原27048进程已不存在，原窗口metadata/exit0非token证据。
+
+2026-10-30 archive_backend_resume 5288190f已停交6叶，main读完整报告，RAR/CBR未支持/前端未接，未称功能闭合。ACTIVATE terra_resume_verification仅archive-system-handlers和main-service-quit-wait两完整spec修后首跑，与reader_menu_r3_repairs前端6叶互斥；全局types/Build仍等前端停写。
+
+2026-10-30 ACTIVATE ons_path_impl Luna：按ons-path-integration-design-20261030有限合同，仅APP/N game-process ONS root选择、ResourceActionHandlers新错误反馈及engine-tools-execution/invalid-config-handler两tests；保custom cwd/entry身份/ons_args/其它启动分支。与reader_menu_r3_repairs的GRV+5tests互斥。作者不跑门禁，token/应用运行未证，不声称通用Unicode兼容。
+
+2026-10-30 archive两spec首次修后39/39（24handler+15main）通过，main读完整report：原7红全部业务及console断言到达；仅受控VM，真实工具/前端/全局门禁未验。reader_menu_r3_repairs 18ada8ef六叶已停，main核三click无参源码与报告；私报告误写visualizations，main已原样复制到results，原件/receipt保。ONS writer仍活，待其停后整体types与失败5spec复验，不重复已绿无变spec。
+
+2026-10-30 用户再次明确先暂停吧。main已中断唯一运行中的terra_resume_verification；所有工程writer已停。冻结开发/测试/GUI/新push，保本地改动和所有首证。archive受控39/39已完成；reader/menu六叶与ONS四叶修复已交，但刚授的组合types/定向/Build是否执行及其结果未核定，恢复时先检查已有输出，不重复首跑、不宣称组合通过。当前GitHub最近已核备份仍9108fd3（2026-10-29），今日未完成联合验收，不推作完成阶段。
+
+2026-10-31 用户继续开发，暂停解除。当前无活跃旧writer；fresh terra_oct31_combined_gate独占组合验证，先核暂停前结果/owned进程，不重复已完成同版，再精确同叶核/全局types/7修正spec及必要游戏对照，红不Build，全绿才一次APP Build。当前生产/tests全部冻结，main审查及下一批只读准备；原首证/dirty/9108fd3备份保。
+
+2026-10-31 并行只读准备archive_frontend_prepare：不写APP/tests，等组合门禁。另reader_runtime_fixtures仅新qa-reader-fixtures-20261031原创PDF/EPUB/TXT资料根与私件，允许文件格式静态自检，不运行APP/项目测试/GUI、不装依赖、不读个人资料。产品源仍冻结。
+
+2026-10-31 组合首检types21测试类型错，17spec139pass12fail（151项）；ONS64与启动对照55受控全过，Build未跑。main核ref session与原对象===根因线索，ACTIVATE reader_session_identity_fix仅GRV session窄hunk+resource-reader-action-contract；oct31_fixture_types_fix只media-group-novel-action-owner及folder-current-exit-owners/grv-text-reader-exit-owner/folder-menu-expand-inline三类型spec。两writer互斥，零门禁；首证保。原创reader样本3份已交，静态通过非GUI；archive前端只读准备83fe5148已停HOLD，不抢GRV。
+
+2026-10-31 reader_session_identity_fix 8f56dd53已交：GRV仅opaque session用shallowRef，source/current/ACK保护保，EPUB进度及退休owner断言补；oct31-fixture-types-fix四test已交：订阅API/释放、合成行Record类型、VueWrapper精确类型，未用any压错。main读两report与关键source。ACTIVATE Terra R2：全局types+受影响5spec全文件，绿后一次Build；所有writer停，旧首151结果保，ONS/启动/压缩已绿未变不重。
+
+2026-10-31 main已读Terra R4完整report：types0、媒体组10/10、APP Vite Build0（main-BNTB2Otj.js，2026-10-30T17:59:44Z）。沿用R3其余4spec24/24，非同次运行；ONS64/启动55/menu3/archive39按既有各自证据引用。当前全部源writer停，接受受控/构建阶段，真实reader/ONS内容/新menu实机仍待。执行用户已授权阶段GitHub备份，不覆盖main、不包含QA数据或下载运行根。

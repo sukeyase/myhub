@@ -41,7 +41,7 @@ interface ExitOwner {
   commitExit(attemptId: string): Promise<ExitResult>
 }
 
-interface SyntheticNovel {
+interface SyntheticNovel extends Record<string, unknown> {
   id: string
   name: string
   description: string
