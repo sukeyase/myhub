@@ -175,7 +175,7 @@ import {
   updateAppearanceBackground,
 } from '../models/appearance.ts'
 import { getKnownThemeIds } from '../utils/themePackage.ts'
-import { validateGameLaunchTools } from '../utils/gameLaunchTools'
+import { cloneGameLaunchTools, validateGameLaunchTools } from '../utils/gameLaunchTools'
 import type { ResourceOpenWithKind, ResourceOpenWithSettingsV1 } from '../types/resourceOpenWith'
 import {
   isResourceOpenWithSettingsV1,
@@ -992,7 +992,7 @@ export default {
         return { ok: false, reason: currentToolsResult.code }
       }
 
-      const candidateResult = validateGameLaunchTools(candidate)
+      const candidateResult = cloneGameLaunchTools(candidate)
       if (!candidateResult.ok) return { ok: false, reason: candidateResult.code }
       const candidateCopy = candidateResult.value
 
@@ -1021,9 +1021,12 @@ export default {
         if (!this.settingsViewAlive) return { ok: succeeded, ...(succeeded ? {} : { reason: 'SAVE_FAILED' }) }
 
         if (succeeded) {
-          const committedTools = candidateCopy === null
-            ? undefined
-            : { version: candidateCopy.version, profiles: candidateCopy.profiles.map((profile) => ({ ...profile })) }
+          let committedTools: typeof candidateCopy | undefined
+          if (candidateCopy !== null) {
+            const committedResult = cloneGameLaunchTools(candidateCopy)
+            if (!committedResult.ok) return { ok: false, reason: committedResult.code }
+            committedTools = committedResult.value ?? undefined
+          }
           if (!this.settings.game || typeof this.settings.game !== 'object') {
             this.settings.game = {
               listPageSize: 20,

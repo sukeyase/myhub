@@ -74,6 +74,7 @@ export interface GameSessionSnapshot {
 
 export type GameSessionLaunchResult =
   | { success: true; session: GameSessionSnapshot; launchKind?: 'engine'; adapterId?: GameLaunchToolAdapterId }
+  | { success: true; session: GameSessionSnapshot; launchKind: 'custom' }
   | { success: false; error: string }
   | GameSessionIpcDenied
 

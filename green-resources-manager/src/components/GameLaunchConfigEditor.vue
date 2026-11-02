@@ -8,12 +8,17 @@ import type {
 	GameLaunchConfigMode,
 	GameLaunchConfigResult,
 	GameLaunchEntry,
+	GameLaunchEntryV3,
+	GameLaunchEntryV3Location,
 	GameLaunchWorkingDirectory,
 } from '../types/gameLaunchConfig.ts'
 import { INVALID_GAME_LAUNCH_CONFIG } from '../types/gameLaunchConfig.ts'
 import type { GameLaunchToolKind, GameLaunchToolProfile } from '../types/gameLaunchTools.ts'
 import { validateGameLaunchConfig } from '../utils/gameLaunchConfig.ts'
-import { isGameLaunchToolAdapterCompatible, validateGameLaunchTools } from '../utils/gameLaunchTools.ts'
+import { buildCustomGameLaunchPlan } from '../utils/customGameLaunchPlan.ts'
+import type { CustomGameLaunchPlanSuccess } from '../utils/customGameLaunchPlan.ts'
+import { resolveResourceAvailability } from '../services/ResourceAvailabilityService.ts'
+import { cloneGameLaunchToolProfile, isGameLaunchToolAdapterCompatible, validateGameLaunchTools } from '../utils/gameLaunchTools.ts'
 
 type SaveConfigResult = { ok: boolean; code?: string }
 type SaveConfig = (game: Game, config: GameLaunchConfig | null) => Promise<SaveConfigResult>
@@ -21,7 +26,7 @@ type ArgumentDraft = { id: number; value: string }
 type EditorDraft = {
 	mode: GameLaunchConfigMode
 	toolId: string | null
-	entry: GameLaunchEntry | null
+	entry: GameLaunchEntry | GameLaunchEntryV3 | null
 	extraArgs: ArgumentDraft[]
 	workingDirectoryMode: 'resource' | 'custom'
 	customDirectory: string
@@ -65,6 +70,7 @@ type Copy = {
 	entryHeading: string
 	entryHint: string
 	entryDirectory: string
+	entryFile: string
 	entryXp3: string
 	entryUnavailable: string
 	entryRequired: string
@@ -74,9 +80,22 @@ type Copy = {
 	adapterUnconfigured: string
 	adapterNotSpecified: string
 	adapterMismatch: string
-	customToolUnsupported: string
+	customTemplateRequired: string
+	customEntryHint: string
+	customSelfOnly: string
 	unsupportedEntryKind: string
 	pickerBusy: string
+	previewAction: string
+	previewPending: string
+	previewIsNotLaunch: string
+	previewResourceUnavailable: string
+	previewStatsFailed: string
+	previewPlanFailed: string
+	previewProgram: string
+	previewWorkingDirectory: string
+	previewArguments: string
+	previewNoArguments: string
+	previewEntry: string
 	krkrArgumentsHint: string
 	onsArgumentsHint: string
 	onsArgsPriority: string
@@ -127,6 +146,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		entryHeading: '游戏入口',
 		entryHint: '选择游戏内容目录；KRKR 也可选择 XP3。入口会按原始游戏路径所在卷保存为相对路径。',
 		entryDirectory: '选择入口目录',
+		entryFile: '选择入口文件',
 		entryXp3: '选择 XP3 文件',
 		entryUnavailable: '尚未选择入口',
 		entryRequired: '请选择游戏入口。',
@@ -136,9 +156,22 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		adapterUnconfigured: '此启动工具尚未指定适配方式；请在设置中选择对应的官方引擎版本。',
 		adapterNotSpecified: '版本未指定',
 		adapterMismatch: '启动工具类型与适配方式不匹配，请先在设置中修正。',
-		customToolUnsupported: '自定义启动器暂不支持普通启动；请选择 KRKRZ 或 ONS Yuri。',
+		customTemplateRequired: '该自定义启动器尚未配置参数模板，请先在设置中编辑并保存模板。',
+		customEntryHint: '自定义入口可以留空，也可选择文件或目录；跨卷入口会保存为绝对路径。',
+		customSelfOnly: '只跟踪所选主程序；它另行启动的子进程暂不计入运行时长。',
 		unsupportedEntryKind: '当前工具不支持 XP3 入口。',
 		pickerBusy: '正在选择…',
+		previewAction: '预览启动计划',
+		previewPending: '正在解析资源并生成预览…',
+		previewIsNotLaunch: '此预览只显示参数计划，不会启动程序。',
+		previewResourceUnavailable: '当前无法解析原始资源。草稿仍可保存，资源可用时再预览。',
+		previewStatsFailed: '无法确认原始资源是文件还是目录。草稿仍可保存，资源可用时再预览。',
+		previewPlanFailed: '当前草稿无法生成启动计划。请检查程序、入口、参数和工作目录；合法配置仍可离线保存。',
+		previewProgram: '程序',
+		previewWorkingDirectory: '工作目录',
+		previewArguments: '实际参数（每行一个）',
+		previewNoArguments: '没有参数',
+		previewEntry: '解析后的入口',
 		krkrArgumentsHint: '每行一个项目脚本参数，将原样放在 KRKR 停止符之后传入。',
 		onsArgumentsHint: '每行一个 ONS Yuri 0.7.6 选项或独立值；仅接受此版本支持的选项。',
 		onsArgsPriority: '入口目录中的 ons_args 选项会优先覆盖这里的命令行选项。',
@@ -187,6 +220,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		entryHeading: '遊戲入口',
 		entryHint: '選擇遊戲內容目錄；KRKR 也可選擇 XP3。入口會依原始遊戲路徑所在磁碟區儲存為相對路徑。',
 		entryDirectory: '選擇入口目錄',
+		entryFile: '選擇入口檔案',
 		entryXp3: '選擇 XP3 檔案',
 		entryUnavailable: '尚未選擇入口',
 		entryRequired: '請選擇遊戲入口。',
@@ -196,9 +230,22 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		adapterUnconfigured: '此啟動工具尚未指定適配方式；請在設定中選擇對應的官方引擎版本。',
 		adapterNotSpecified: '版本未指定',
 		adapterMismatch: '啟動工具類型與適配方式不相符，請先在設定中修正。',
-		customToolUnsupported: '自訂啟動器暫不支援一般啟動；請選擇 KRKRZ 或 ONS Yuri。',
+		customTemplateRequired: '此自訂啟動器尚未設定參數範本，請先在設定中編輯並儲存範本。',
+		customEntryHint: '自訂入口可留空，也可選擇檔案或目錄；跨磁碟區入口會以絕對路徑儲存。',
+		customSelfOnly: '只追蹤所選主程式；它另行啟動的子程序暫不計入執行時間。',
 		unsupportedEntryKind: '目前工具不支援 XP3 入口。',
 		pickerBusy: '正在選擇…',
+		previewAction: '預覽啟動計畫',
+		previewPending: '正在解析資源並產生預覽…',
+		previewIsNotLaunch: '此預覽只顯示參數計畫，不會啟動程式。',
+		previewResourceUnavailable: '目前無法解析原始資源。草稿仍可儲存，資源可用時再預覽。',
+		previewStatsFailed: '無法確認原始資源是檔案還是目錄。草稿仍可儲存，資源可用時再預覽。',
+		previewPlanFailed: '目前草稿無法產生啟動計畫。請檢查程式、入口、參數和工作目錄；有效設定仍可離線儲存。',
+		previewProgram: '程式',
+		previewWorkingDirectory: '工作目錄',
+		previewArguments: '實際參數（每列一個）',
+		previewNoArguments: '沒有參數',
+		previewEntry: '解析後的入口',
 		krkrArgumentsHint: '每列一個專案腳本參數，會原樣放在 KRKR 停止符之後傳入。',
 		onsArgumentsHint: '每列一個 ONS Yuri 0.7.6 選項或獨立值；僅接受此版本支援的選項。',
 		onsArgsPriority: '入口目錄中的 ons_args 選項會優先覆蓋這裡的命令列選項。',
@@ -247,6 +294,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		entryHeading: 'Game entry',
 		entryHint: 'Choose the game content directory; KRKR can also use an XP3 file. The entry is saved relative to the original game path on the same volume.',
 		entryDirectory: 'Choose entry directory',
+		entryFile: 'Choose entry file',
 		entryXp3: 'Choose XP3 file',
 		entryUnavailable: 'No entry selected',
 		entryRequired: 'Choose a game entry.',
@@ -256,9 +304,22 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		adapterUnconfigured: 'This launcher has no adapter yet. Choose its official engine version in Settings.',
 		adapterNotSpecified: 'version not set',
 		adapterMismatch: 'The launcher kind and adapter do not match. Fix the launcher in Settings first.',
-		customToolUnsupported: 'Custom launchers are not supported for ordinary launch yet. Choose KRKRZ or ONS Yuri.',
+		customTemplateRequired: 'This custom launcher has no argument template yet. Edit and save its template in Settings first.',
+		customEntryHint: 'A custom entry is optional. Choose a file or directory; entries on another volume are stored as absolute paths.',
+		customSelfOnly: 'Only the selected root program is tracked. Child-process time is not included yet.',
 		unsupportedEntryKind: 'This launcher does not support an XP3 entry.',
 		pickerBusy: 'Selecting…',
+		previewAction: 'Preview launch plan',
+		previewPending: 'Resolving the resource and building a preview…',
+		previewIsNotLaunch: 'This preview shows the argument plan only. It does not launch the program.',
+		previewResourceUnavailable: 'The original resource cannot be resolved now. You can save the draft and preview when it is available.',
+		previewStatsFailed: 'The original resource could not be confirmed as a file or directory. You can still save the draft.',
+		previewPlanFailed: 'This draft cannot produce a launch plan. Check the program, entry, arguments, and working directory; valid settings can still be saved offline.',
+		previewProgram: 'Program',
+		previewWorkingDirectory: 'Working directory',
+		previewArguments: 'Resolved arguments (one per row)',
+		previewNoArguments: 'No arguments',
+		previewEntry: 'Resolved entry',
 		krkrArgumentsHint: 'One project-script argument per row. Values are passed unchanged after the KRKR stop marker.',
 		onsArgumentsHint: 'One ONS Yuri 0.7.6 option or separate value per row. Only options supported by this version are accepted.',
 		onsArgsPriority: 'Options in ons_args under the entry directory take precedence over command-line options here.',
@@ -307,6 +368,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		entryHeading: 'ゲームの入口',
 		entryHint: 'ゲーム内容のディレクトリを選択してください。KRKR では XP3 ファイルも選べます。入口は元のゲームパスと同じボリューム上の相対パスとして保存します。',
 		entryDirectory: '入口ディレクトリを選択',
+		entryFile: '入口ファイルを選択',
 		entryXp3: 'XP3 ファイルを選択',
 		entryUnavailable: '入口が選択されていません',
 		entryRequired: 'ゲームの入口を選択してください。',
@@ -316,9 +378,22 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		adapterUnconfigured: 'このランチャーにアダプターが設定されていません。設定で公式エンジンのバージョンを選択してください。',
 		adapterNotSpecified: 'バージョン未設定',
 		adapterMismatch: 'ランチャーの種類とアダプターが一致しません。先に設定で修正してください。',
-		customToolUnsupported: 'カスタムランチャーは通常起動にまだ対応していません。KRKRZ または ONS Yuri を選択してください。',
+		customTemplateRequired: 'このカスタムランチャーには引数テンプレートがありません。先に設定で編集して保存してください。',
+		customEntryHint: 'カスタム入口は省略できます。ファイルまたはディレクトリを選択してください。別ボリュームの入口は絶対パスで保存します。',
+		customSelfOnly: '選択したルートプログラムだけを追跡します。子プロセスの時間はまだ含まれません。',
 		unsupportedEntryKind: 'このランチャーは XP3 入口に対応していません。',
 		pickerBusy: '選択中…',
+		previewAction: '起動計画をプレビュー',
+		previewPending: 'リソースを解決してプレビューを作成しています…',
+		previewIsNotLaunch: '引数計画を表示するだけで、プログラムは起動しません。',
+		previewResourceUnavailable: '元のリソースを解決できません。下書きは保存でき、リソースが利用可能になればプレビューできます。',
+		previewStatsFailed: '元のリソースがファイルかディレクトリか確認できません。下書きは保存できます。',
+		previewPlanFailed: 'この下書きから起動計画を作成できません。プログラム、入口、引数、作業ディレクトリを確認してください。有効な設定はオフラインでも保存できます。',
+		previewProgram: 'プログラム',
+		previewWorkingDirectory: '作業ディレクトリ',
+		previewArguments: '展開後の引数（1行に1つ）',
+		previewNoArguments: '引数はありません',
+		previewEntry: '解決した入口',
 		krkrArgumentsHint: '1行に1つのプロジェクトスクリプト引数を入力します。KRKR の停止マーカーの後にそのまま渡されます。',
 		onsArgumentsHint: '1行に1つの ONS Yuri 0.7.6 オプションまたは値を入力します。このバージョンが対応する項目だけ受け付けます。',
 		onsArgsPriority: '入口ディレクトリにある ons_args のオプションは、ここで設定したコマンドラインより優先されます。',
@@ -354,11 +429,16 @@ const showClearConfirmation = ref(false)
 const hasSaveError = ref(false)
 const currentAttempt = shallowRef<SaveAttempt | null>(null)
 const editGeneration = ref(0)
+const draftRevision = ref(0)
 const nextArgumentId = ref(0)
 const nextAttemptId = ref(0)
 const pickerPending = ref(false)
+const previewPending = ref(false)
+const previewError = ref('')
+const previewPlan = shallowRef<CustomGameLaunchPlanSuccess | null>(null)
 const entryError = ref('')
 let pickerRequest = 0
+let previewRequest = 0
 
 const copy = computed(() => {
 	const current = locale.value
@@ -431,6 +511,18 @@ function relativeEntryPath(resourcePath: string, selectedPath: string): string |
 	return relativeParts.length === 0 ? '.' : relativeParts.join('\\')
 }
 
+function cloneEntry(entry: GameLaunchEntry | GameLaunchEntryV3 | null): GameLaunchEntry | GameLaunchEntryV3 | null {
+	if (!entry) return null
+	return 'location' in entry
+		? {
+			kind: entry.kind,
+			location: entry.location.base === 'absolute'
+				? { base: 'absolute', path: entry.location.path }
+				: { base: 'resource-directory', relativePath: entry.location.relativePath },
+		}
+		: { kind: entry.kind, relativePath: entry.relativePath }
+}
+
 const toolValidation = computed(() => validateGameLaunchTools(props.launchTools))
 const toolProfiles = computed(() => (
 	toolValidation.value.ok ? toolValidation.value.value?.profiles ?? [] : []
@@ -459,6 +551,10 @@ const currentToolIsMissing = computed(() => (
 const selectedToolProfile = computed(() => (
 	toolProfiles.value.find((profile) => profile.id === currentToolId.value) ?? null
 ))
+const selectedCustomProfile = computed(() => {
+	const profile = selectedToolProfile.value
+	return profile?.kind === 'custom' && 'customLaunch' in profile ? profile : null
+})
 const selectedToolAdapter = computed(() => {
 	const profile = selectedToolProfile.value
 	return profile && 'adapterId' in profile ? profile.adapterId : null
@@ -471,6 +567,8 @@ const entryKindIsCompatible = computed(() => {
 	const entry = draft.value?.entry
 	const profile = selectedToolProfile.value
 	if (!entry || !profile) return true
+	if ('location' in entry) return profile.kind === 'custom'
+	if (profile.kind === 'custom') return false
 	if (entry.kind === 'xp3') return profile.kind === 'krkr'
 	return entry.kind === 'directory'
 })
@@ -481,11 +579,14 @@ const entryArgumentHint = computed(() => {
 	if (selectedToolAdapter.value === 'krkrz-1.4.0r2') return copy.value.krkrArgumentsHint
 	return copy.value.argumentHint
 })
-const entrySummary = computed(() => (
-	draft.value?.entry
-		? `${draft.value.entry.kind} — ${draft.value.entry.relativePath}`
-		: copy.value.entryUnavailable
-))
+const entrySummary = computed(() => {
+	const entry = draft.value?.entry
+	if (!entry) return copy.value.entryUnavailable
+	const path = 'location' in entry
+		? entry.location.base === 'absolute' ? entry.location.path : entry.location.relativePath
+		: entry.relativePath
+	return `${entry.kind} — ${path}`
+})
 const resourcePath = computed(() => props.game?.resourcePath.value ?? '')
 const gameName = computed(() => props.game?.name.value ?? '')
 
@@ -498,6 +599,40 @@ function isCurrentAttempt(attempt: SaveAttempt): boolean {
 const isSaving = computed(() => (
 	currentAttempt.value !== null && isCurrentAttempt(currentAttempt.value)
 ))
+
+function markDraftChanged(): void {
+	draftRevision.value += 1
+	previewRequest += 1
+	previewPending.value = false
+	previewError.value = ''
+	previewPlan.value = null
+}
+
+function cloneDraft(value: EditorDraft): EditorDraft {
+	return {
+		mode: value.mode,
+		toolId: value.toolId,
+		entry: cloneEntry(value.entry),
+		extraArgs: value.extraArgs.map((argument) => ({ ...argument })),
+		workingDirectoryMode: value.workingDirectoryMode,
+		customDirectory: value.customDirectory,
+	}
+}
+
+function isCurrentPreview(
+	game: Game,
+	generation: number,
+	revision: number,
+	request: number,
+): boolean {
+	return request === previewRequest &&
+		props.visible &&
+		props.game === game &&
+		editGeneration.value === generation &&
+		draftRevision.value === revision &&
+		draft.value !== null &&
+		!isSaving.value
+}
 
 function modeLabel(mode: GameLaunchConfigMode): string {
 	switch (mode) {
@@ -529,12 +664,18 @@ const loadedSummary = computed(() => (
 function newDraft(config: GameLaunchConfig | null): EditorDraft {
 	const workingDirectory: GameLaunchWorkingDirectory =
 		config?.workingDirectory ?? { mode: 'resource' }
+	const selectedProfile = config?.mode === 'tool'
+		? toolProfiles.value.find((profile) => profile.id === config.toolId) ?? null
+		: null
+	const selectedCustomProfile = selectedProfile?.kind === 'custom'
 	return {
 		mode: config?.mode ?? 'direct',
 		toolId: config?.mode === 'tool' ? config.toolId : null,
-		entry: config?.mode === 'tool' && config.version === 2
-			? { kind: config.entry.kind, relativePath: config.entry.relativePath }
-			: null,
+		entry: config?.mode === 'tool' && config.version === 3
+			? cloneEntry(config.entry)
+			: config?.mode === 'tool' && config.version === 2 && !selectedCustomProfile
+				? cloneEntry(config.entry)
+				: null,
 		extraArgs: (config?.extraArgs ?? []).map((value) => ({
 			id: nextArgumentId.value++,
 			value,
@@ -546,8 +687,13 @@ function newDraft(config: GameLaunchConfig | null): EditorDraft {
 
 function resetForOwner(game: Game | null, visible: boolean): void {
 	editGeneration.value += 1
+	draftRevision.value += 1
 	pickerRequest += 1
+	previewRequest += 1
 	pickerPending.value = false
+	previewPending.value = false
+	previewError.value = ''
+	previewPlan.value = null
 	entryError.value = ''
 	draft.value = null
 	currentAttempt.value = null
@@ -574,10 +720,26 @@ watch(
 	{ immediate: true, flush: 'sync' },
 )
 
+watch(
+	() => props.launchTools,
+	() => {
+		previewRequest += 1
+		previewPending.value = false
+		previewError.value = ''
+		previewPlan.value = null
+	},
+	{ flush: 'sync' },
+)
+
 onUnmounted(() => {
 	editGeneration.value += 1
+	draftRevision.value += 1
 	pickerRequest += 1
+	previewRequest += 1
 	pickerPending.value = false
+	previewPending.value = false
+	previewError.value = ''
+	previewPlan.value = null
 	entryError.value = ''
 	draft.value = null
 	loadedResult.value = null
@@ -595,6 +757,7 @@ function startEditing(): void {
 	showClearConfirmation.value = false
 	entryError.value = ''
 	draft.value = newDraft(loadedConfig.value)
+	markDraftChanged()
 }
 
 function confirmReplaceInvalid(): void {
@@ -605,6 +768,7 @@ function confirmReplaceInvalid(): void {
 	showClearConfirmation.value = false
 	entryError.value = ''
 	draft.value = newDraft(null)
+	markDraftChanged()
 }
 
 function openReplaceConfirmation(): void {
@@ -619,8 +783,13 @@ function openClearConfirmation(): void {
 
 function discardDraft(): void {
 	editGeneration.value += 1
+	draftRevision.value += 1
 	pickerRequest += 1
+	previewRequest += 1
 	pickerPending.value = false
+	previewPending.value = false
+	previewError.value = ''
+	previewPlan.value = null
 	entryError.value = ''
 	draft.value = null
 	currentAttempt.value = null
@@ -656,6 +825,7 @@ function onModeChange(event: Event): void {
 	draft.value.mode = value
 	if (value === 'tool' && draft.value.toolId === null) draft.value.toolId = ''
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
 function onWorkingDirectoryChange(event: Event): void {
@@ -663,6 +833,7 @@ function onWorkingDirectoryChange(event: Event): void {
 	if (!draft.value || (value !== 'resource' && value !== 'custom')) return
 	draft.value.workingDirectoryMode = value
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
 function onToolChange(event: Event): void {
@@ -670,38 +841,140 @@ function onToolChange(event: Event): void {
 	pickerRequest += 1
 	pickerPending.value = false
 	entryError.value = ''
-	draft.value.toolId = (event.target as HTMLSelectElement | null)?.value ?? ''
+	const toolId = (event.target as HTMLSelectElement | null)?.value ?? ''
+	draft.value.toolId = toolId
+	const selectedProfile = toolProfiles.value.find((profile) => profile.id === toolId)
+	if (selectedProfile?.kind === 'custom' && draft.value.entry && !('location' in draft.value.entry)) {
+		draft.value.entry = null
+	}
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
-function isCurrentEntryPicker(game: Game, generation: number, request: number): boolean {
+function isCurrentEntryPicker(game: Game, generation: number, revision: number, request: number): boolean {
 	return request === pickerRequest &&
 		props.visible &&
 		props.game === game &&
 		editGeneration.value === generation &&
+		draftRevision.value === revision &&
 		draft.value?.mode === 'tool' &&
 		!isSaving.value
 }
 
-async function pickEntry(kind: GameLaunchEntry['kind']): Promise<void> {
+type PortablePathParts = { root: string; segments: string[]; separator: '\\' | '/' }
+
+function splitPortablePath(value: string): PortablePathParts | null {
+	if (value.startsWith('/') && !value.startsWith('//')) {
+		const segments: string[] = []
+		for (const segment of value.slice(1).split(/\/+/)) {
+			if (!segment || segment === '.') continue
+			if (segment === '..') {
+				if (segments.length > 0) segments.pop()
+				continue
+			}
+			segments.push(segment)
+		}
+		return { root: '/', segments, separator: '/' }
+	}
+	const windows = splitAbsolutePath(value)
+	return windows ? { ...windows, separator: '\\' } : null
+}
+
+function absolutePathFromParts(parts: PortablePathParts, segments: string[]): string {
+	if (parts.separator === '/') return segments.length ? '/' + segments.join('/') : '/'
+	const prefix = parts.root.endsWith('\\') ? parts.root : parts.root + '\\'
+	return segments.length ? prefix + segments.join('\\') : prefix
+}
+
+function resourceDirectoryFromPath(path: string, isDirectory: boolean): string | null {
+	const parts = splitPortablePath(path)
+	if (!parts) return null
+	const segments = isDirectory ? parts.segments : parts.segments.slice(0, -1)
+	return absolutePathFromParts(parts, segments)
+}
+
+function relativePathFromPortableDirectory(resourceDirectory: string, selectedPath: string): string | null {
+	const base = splitPortablePath(resourceDirectory)
+	const selected = splitPortablePath(selectedPath)
+	const sameRoot = base && selected && (base.separator === '\\'
+		? base.root.toLowerCase() === selected.root.toLowerCase()
+		: base.root === selected.root)
+	if (!base || !selected || !sameRoot || base.separator !== selected.separator) return null
+	let commonLength = 0
+	while (
+		commonLength < base.segments.length &&
+		commonLength < selected.segments.length &&
+		(base.separator === '\\'
+			? base.segments[commonLength]?.toLowerCase() === selected.segments[commonLength]?.toLowerCase()
+			: base.segments[commonLength] === selected.segments[commonLength])
+	) commonLength += 1
+	const segments = [
+		...base.segments.slice(commonLength).map(() => '..'),
+		...selected.segments.slice(commonLength),
+	]
+	return segments.length ? segments.join(base.separator) : '.'
+}
+
+async function customEntryLocation(
+	game: Game,
+	selectedPath: string,
+	generation: number,
+	revision: number,
+	request: number,
+): Promise<GameLaunchEntryV3Location | null> {
+	const absolute = (): GameLaunchEntryV3Location => ({ base: 'absolute', path: selectedPath })
+	try {
+		const availability = await resolveResourceAvailability(game.storageBinding.value, game.resourcePath.value)
+		if (!isCurrentEntryPicker(game, generation, revision, request)) return null
+		if (!availability.success || availability.status !== 'AVAILABLE') return absolute()
+		const api = typeof window !== 'undefined' ? window.electronAPI : undefined
+		if (typeof api?.getFileStats !== 'function') return absolute()
+		const stats = await api.getFileStats(availability.resolvedPath)
+		if (!isCurrentEntryPicker(game, generation, revision, request)) return null
+		const isFile = stats.success && stats.isFile === true
+		const isDirectory = stats.success && stats.isDirectory === true
+		if (isFile === isDirectory) return absolute()
+		const resourceDirectory = resourceDirectoryFromPath(availability.resolvedPath, isDirectory)
+		const relativePath = resourceDirectory
+			? relativePathFromPortableDirectory(resourceDirectory, selectedPath)
+			: null
+		return relativePath === null
+			? absolute()
+			: { base: 'resource-directory', relativePath }
+	} catch {
+		return isCurrentEntryPicker(game, generation, revision, request) ? absolute() : null
+	}
+}
+
+async function pickEntry(kind: 'directory' | 'file' | 'xp3'): Promise<void> {
 	const game = props.game
 	if (
 		!props.visible || !game || !draft.value || draft.value.mode !== 'tool' ||
 		isSaving.value || pickerPending.value
 	) return
+	const isCustomEntry = selectedToolProfile.value?.kind === 'custom'
+	if (isCustomEntry && !selectedCustomProfile.value) {
+		entryError.value = copy.value.customTemplateRequired
+		return
+	}
 	if (kind === 'xp3' && selectedToolProfile.value?.kind !== 'krkr') {
+		entryError.value = copy.value.unsupportedEntryKind
+		return
+	}
+	if (kind === 'file' && !isCustomEntry) {
 		entryError.value = copy.value.unsupportedEntryKind
 		return
 	}
 
 	const api = typeof window !== 'undefined' ? window.electronAPI : undefined
 	if (!api || (kind === 'directory' && typeof api.selectFolder !== 'function') ||
-		(kind === 'xp3' && typeof api.selectFileWithExtensions !== 'function')) {
+		((kind === 'xp3' || kind === 'file') && typeof api.selectFileWithExtensions !== 'function')) {
 		entryError.value = copy.value.entryPickFailed
 		return
 	}
 
 	const generation = editGeneration.value
+	const revision = draftRevision.value
 	const request = ++pickerRequest
 	pickerPending.value = true
 	entryError.value = ''
@@ -709,17 +982,18 @@ async function pickEntry(kind: GameLaunchEntry['kind']): Promise<void> {
 		let selectedPath: string | null = null
 		if (kind === 'directory') {
 			const selected = await api.selectFolder()
-			if (!isCurrentEntryPicker(game, generation, request)) return
+			if (!isCurrentEntryPicker(game, generation, revision, request)) return
 			if (!selected.success) {
 				entryError.value = copy.value.entryPickFailed
 				return
 			}
 			selectedPath = selected.path ?? null
 		} else {
-			selectedPath = await api.selectFileWithExtensions([
-				{ name: 'KRKR XP3', extensions: ['xp3'] },
-			])
-			if (!isCurrentEntryPicker(game, generation, request)) return
+			const filters = kind === 'xp3'
+				? [{ name: 'KRKR XP3', extensions: ['xp3'] }]
+				: [{ name: 'All files', extensions: ['*'] }]
+			selectedPath = await api.selectFileWithExtensions(filters, null, copy.value.entryFile)
+			if (!isCurrentEntryPicker(game, generation, revision, request)) return
 		}
 		if (!selectedPath) return
 		if (kind === 'xp3' && !selectedPath.toLowerCase().endsWith('.xp3')) {
@@ -727,16 +1001,24 @@ async function pickEntry(kind: GameLaunchEntry['kind']): Promise<void> {
 			return
 		}
 
-		const relativePath = relativeEntryPath(game.resourcePath.value, selectedPath)
-		if (relativePath === null) {
-			entryError.value = copy.value.entryCrossVolume
-			return
+		if (isCustomEntry) {
+			const location = await customEntryLocation(game, selectedPath, generation, revision, request)
+			if (!isCurrentEntryPicker(game, generation, revision, request)) return
+			if (!location) return
+			draft.value.entry = { kind: kind as 'file' | 'directory', location }
+		} else {
+			const relativePath = relativeEntryPath(game.resourcePath.value, selectedPath)
+			if (relativePath === null) {
+				entryError.value = copy.value.entryCrossVolume
+				return
+			}
+			draft.value.entry = { kind: kind as 'directory' | 'xp3', relativePath }
 		}
-		draft.value.entry = { kind, relativePath }
 		entryError.value = ''
 		hasSaveError.value = false
+		markDraftChanged()
 	} catch {
-		if (isCurrentEntryPicker(game, generation, request)) {
+		if (isCurrentEntryPicker(game, generation, revision, request)) {
 			entryError.value = copy.value.entryPickFailed
 		}
 	} finally {
@@ -749,18 +1031,21 @@ function onArgumentInput(index: number, event: Event): void {
 	if (!argument) return
 	argument.value = (event.target as HTMLInputElement | HTMLTextAreaElement | null)?.value ?? ''
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
 function onCustomDirectoryInput(event: Event): void {
 	if (!draft.value) return
 	draft.value.customDirectory = (event.target as HTMLTextAreaElement | null)?.value ?? ''
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
 function addArgument(): void {
 	if (!draft.value || isSaving.value) return
 	draft.value.extraArgs.push({ id: nextArgumentId.value++, value: '' })
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
 function moveArgument(index: number, direction: -1 | 1): void {
@@ -771,12 +1056,14 @@ function moveArgument(index: number, direction: -1 | 1): void {
 	if (!argument) return
 	draft.value.extraArgs.splice(destination, 0, argument)
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
 function removeArgument(index: number): void {
 	if (!draft.value || isSaving.value) return
 	draft.value.extraArgs.splice(index, 1)
 	hasSaveError.value = false
+	markDraftChanged()
 }
 
 function unchangedLegacyToolConfig(value: EditorDraft): GameLaunchConfig | null {
@@ -816,12 +1103,21 @@ function makeConfigInput(value: EditorDraft): unknown {
 		workingDirectory,
 	}
 	if (value.mode === 'tool') {
+		if (selectedToolProfile.value?.kind === 'custom') {
+			return {
+				...common,
+				version: 3,
+				mode: 'tool',
+				toolId: value.toolId ?? '',
+				entry: value.entry && 'location' in value.entry ? cloneEntry(value.entry) : null,
+			}
+		}
 		return {
 			...common,
 			version: 2,
 			mode: 'tool',
 			toolId: value.toolId ?? '',
-			entry: value.entry,
+			entry: value.entry && !('location' in value.entry) ? cloneEntry(value.entry) : null,
 		}
 	}
 	return { ...common, version: 1, mode: value.mode }
@@ -841,13 +1137,20 @@ const draftError = computed(() => {
 	if (draft.value.mode === 'tool' && currentToolIsMissing.value) {
 		return copy.value.missingTool
 	}
+	if (draft.value.mode === 'tool' && selectedToolProfile.value?.kind === 'custom' && !selectedCustomProfile.value) {
+		return copy.value.customTemplateRequired
+	}
 	if (draft.value.mode === 'tool' && selectedToolAdapterIsMismatched.value) {
 		return copy.value.adapterMismatch
 	}
 	if (draft.value.mode === 'tool' && draft.value.entry && !entryKindIsCompatible.value) {
 		return copy.value.entryMismatch
 	}
-	if (draft.value.mode === 'tool' && !draft.value.entry) {
+	if (draft.value.mode === 'tool' && selectedToolProfile.value?.kind === 'custom' &&
+		draft.value.entry && !('location' in draft.value.entry)) {
+		return copy.value.entryMismatch
+	}
+	if (draft.value.mode === 'tool' && selectedToolProfile.value?.kind !== 'custom' && !draft.value.entry) {
 		return copy.value.entryRequired
 	}
 	if (draftValidation.value?.ok) return ''
@@ -911,6 +1214,93 @@ async function saveDraft(): Promise<void> {
 	const validation = validateGameLaunchConfig(makeConfigInput(draft.value))
 	if (!validation.ok || validation.value === null) return
 	await persistConfig(validation.value)
+}
+
+function customPreviewFailure(code: string): string {
+	if (code === 'CUSTOM_TEMPLATE_REQUIRED') return copy.value.customTemplateRequired
+	return copy.value.previewPlanFailed
+}
+
+async function previewCustomLaunchPlan(): Promise<void> {
+	const game = props.game
+	const currentDraft = draft.value
+	const profile = selectedCustomProfile.value
+	if (
+		!props.visible || !game || !currentDraft || currentDraft.mode !== 'tool' || !profile ||
+		isSaving.value || pickerPending.value || previewPending.value
+	) return
+
+	const profileResult = cloneGameLaunchToolProfile(profile)
+	if (!profileResult.ok || profileResult.value.kind !== 'custom' || !('customLaunch' in profileResult.value)) {
+		previewError.value = copy.value.customTemplateRequired
+		previewPlan.value = null
+		return
+	}
+	const draftSnapshot = cloneDraft(currentDraft)
+	const configResult = validateGameLaunchConfig(makeConfigInput(draftSnapshot))
+	if (
+		!configResult.ok || !configResult.value ||
+		configResult.value.version !== 3 || configResult.value.mode !== 'tool'
+	) {
+		previewError.value = copy.value.previewPlanFailed
+		previewPlan.value = null
+		return
+	}
+
+	const generation = editGeneration.value
+	const revision = draftRevision.value
+	const request = ++previewRequest
+	previewPending.value = true
+	previewError.value = ''
+	previewPlan.value = null
+	let previewStage: 'resource' | 'stats' | 'plan' = 'resource'
+	try {
+		const availability = await resolveResourceAvailability(game.storageBinding.value, game.resourcePath.value)
+		if (!isCurrentPreview(game, generation, revision, request)) return
+		if (!availability.success || availability.status !== 'AVAILABLE') {
+			previewError.value = copy.value.previewResourceUnavailable
+			return
+		}
+
+		const api = typeof window !== 'undefined' ? window.electronAPI : undefined
+		previewStage = 'stats'
+		if (typeof api?.getFileStats !== 'function') {
+			previewError.value = copy.value.previewStatsFailed
+			return
+		}
+		const stats = await api.getFileStats(availability.resolvedPath)
+		if (!isCurrentPreview(game, generation, revision, request)) return
+		const isFile = stats.success && stats.isFile === true
+		const isDirectory = stats.success && stats.isDirectory === true
+		if (isFile === isDirectory) {
+			previewError.value = copy.value.previewStatsFailed
+			return
+		}
+
+		previewStage = 'plan'
+		const plan = buildCustomGameLaunchPlan({
+			profile: profileResult.value,
+			config: configResult.value,
+			resolvedResourcePath: availability.resolvedPath,
+			resourceKind: isFile ? 'file' : 'directory',
+		})
+		if (!isCurrentPreview(game, generation, revision, request)) return
+		if (!plan.ok) {
+			previewError.value = customPreviewFailure(plan.code)
+			return
+		}
+		previewPlan.value = plan
+	} catch {
+		if (isCurrentPreview(game, generation, revision, request)) {
+			previewError.value = previewStage === 'resource'
+				? copy.value.previewResourceUnavailable
+				: previewStage === 'stats'
+					? copy.value.previewStatsFailed
+					: copy.value.previewPlanFailed
+		}
+	} finally {
+		if (request === previewRequest) previewPending.value = false
+	}
 }
 
 async function confirmClearConfig(): Promise<void> {
@@ -1158,18 +1548,27 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 				<div class="game-launch-config-editor__field-heading">
 					<div>
 						<h3 class="game-launch-config-editor__label">{{ copy.entryHeading }}</h3>
-						<p class="game-launch-config-editor__hint">{{ copy.entryHint }}</p>
+						<p class="game-launch-config-editor__hint">
+							{{ selectedToolProfile?.kind === 'custom' ? copy.customEntryHint : copy.entryHint }}
+						</p>
 					</div>
 				</div>
 				<p class="game-launch-config-editor__hint" data-state="entry-preview">
 					{{ entrySummary }}
 				</p>
 				<p
-					v-if="selectedToolProfile?.kind === 'custom'"
+					v-if="selectedToolProfile?.kind === 'custom' && !selectedCustomProfile"
 					class="game-launch-config-editor__hint"
-					data-state="custom-tool-unsupported"
+					data-state="custom-template-required"
 				>
-					{{ copy.customToolUnsupported }}
+					{{ copy.customTemplateRequired }}
+				</p>
+				<p
+					v-else-if="selectedCustomProfile"
+					class="game-launch-config-editor__hint"
+					data-state="custom-self-only"
+				>
+					{{ copy.customSelfOnly }}
 				</p>
 				<p
 					v-else-if="selectedToolProfile && !selectedToolAdapter"
@@ -1189,6 +1588,16 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 						{{ pickerPending ? copy.pickerBusy : copy.entryDirectory }}
 					</button>
 					<button
+						v-if="selectedCustomProfile"
+						type="button"
+						class="game-launch-config-editor__secondary-button"
+						data-action="entry-file"
+						:disabled="isSaving || pickerPending"
+						@click="pickEntry('file')"
+					>
+						{{ pickerPending ? copy.pickerBusy : copy.entryFile }}
+					</button>
+					<button
 						v-if="selectedToolProfile?.kind === 'krkr'"
 						type="button"
 						class="game-launch-config-editor__secondary-button"
@@ -1198,6 +1607,49 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 					>
 						{{ pickerPending ? copy.pickerBusy : copy.entryXp3 }}
 					</button>
+				</div>
+				<div v-if="selectedCustomProfile" class="game-launch-config-editor__custom-preview">
+					<p class="game-launch-config-editor__hint">{{ copy.previewIsNotLaunch }}</p>
+					<button
+						type="button"
+						class="game-launch-config-editor__secondary-button"
+						data-action="custom-preview"
+						:disabled="isSaving || pickerPending || previewPending"
+						@click="previewCustomLaunchPlan"
+					>
+						{{ copy.previewAction }}
+					</button>
+					<p v-if="previewPending" class="game-launch-config-editor__hint" role="status" aria-live="polite">
+						{{ copy.previewPending }}
+					</p>
+					<p v-else-if="previewError" class="game-launch-config-editor__notice game-launch-config-editor__notice--error" data-state="custom-preview-error" role="alert">
+						{{ previewError }}
+					</p>
+					<div v-if="previewPlan" class="game-launch-config-editor__plan-preview" data-state="custom-plan-preview">
+						<dl>
+							<div>
+								<dt>{{ copy.previewProgram }}</dt>
+								<dd><code>{{ previewPlan.executablePath }}</code></dd>
+							</div>
+							<div>
+								<dt>{{ copy.previewWorkingDirectory }}</dt>
+								<dd><code>{{ previewPlan.cwd }}</code></dd>
+							</div>
+							<div v-if="previewPlan.entryPath">
+								<dt>{{ copy.previewEntry }}</dt>
+								<dd><code>{{ previewPlan.entryPath }}</code></dd>
+							</div>
+							<div>
+								<dt>{{ copy.previewArguments }}</dt>
+								<dd v-if="previewPlan.args.length === 0">{{ copy.previewNoArguments }}</dd>
+								<dd v-else>
+									<ol>
+										<li v-for="(argument, index) in previewPlan.args" :key="index"><code>{{ argument }}</code></li>
+									</ol>
+								</dd>
+							</div>
+						</dl>
+					</div>
 				</div>
 			</section>
 
@@ -1503,6 +1955,67 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 	gap: var(--spacing-xs, 4px);
 }
 
+.game-launch-config-editor__custom-preview {
+	display: grid;
+	gap: var(--spacing-sm, 8px);
+	min-width: 0;
+	padding: var(--spacing-md, 12px);
+	border: 1px solid color-mix(in srgb, var(--border-color) 78%, var(--color-primary));
+	border-radius: var(--radius-md, 6px);
+	background: color-mix(in srgb, var(--bg-card) 94%, var(--color-primary-soft));
+}
+
+.game-launch-config-editor__custom-preview > .game-launch-config-editor__hint {
+	margin: 0;
+}
+
+.game-launch-config-editor__plan-preview {
+	min-width: 0;
+	padding-top: var(--spacing-sm, 8px);
+	border-top: 1px solid var(--border-color);
+}
+
+.game-launch-config-editor__plan-preview dl {
+	display: grid;
+	gap: var(--spacing-sm, 8px);
+	min-width: 0;
+	margin: 0;
+}
+
+.game-launch-config-editor__plan-preview dl > div {
+	display: grid;
+	gap: var(--spacing-xs, 4px);
+	min-width: 0;
+}
+
+.game-launch-config-editor__plan-preview dt {
+	color: var(--text-secondary);
+	font-size: 0.75rem;
+	line-height: 1.5;
+}
+
+.game-launch-config-editor__plan-preview dd {
+	min-width: 0;
+	margin: 0;
+	color: var(--text-primary);
+	font-size: 0.8rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.game-launch-config-editor__plan-preview code {
+	font-family: var(--font-family-mono, Consolas, monospace);
+	font-size: 0.78rem;
+	user-select: text;
+}
+
+.game-launch-config-editor__plan-preview ol {
+	display: grid;
+	gap: var(--spacing-xs, 4px);
+	margin: 0;
+	padding-inline-start: 1.35rem;
+}
+
 .game-launch-config-editor__icon-button,
 .game-launch-config-editor__secondary-button,
 .game-launch-config-editor__text-button {
@@ -1579,6 +2092,10 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 
 	.game-launch-config-editor__actions > button {
 		flex: 1 1 auto;
+	}
+
+	.game-launch-config-editor__custom-preview > button {
+		width: 100%;
 	}
 }
 </style>

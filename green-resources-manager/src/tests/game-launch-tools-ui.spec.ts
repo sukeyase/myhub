@@ -187,7 +187,7 @@ describe('GameLaunchToolsSettings', () => {
   it('shows invalid stored data without treating it as an empty registry and repairs only after confirmation', async () => {
     const onSave = vi.fn<SaveCallback>(async () => true)
     const confirm = vi.mocked(confirmService.confirm)
-    const wrapper = mountTools({ version: 3, profiles: [] }, onSave)
+    const wrapper = mountTools({ version: 4, profiles: [] }, onSave)
 
     expect(wrapper.text()).toContain('INVALID_GAME_LAUNCH_TOOLS')
     expect(wrapper.find('[data-testid=\"launch-tools-empty\"]').exists()).toBe(false)

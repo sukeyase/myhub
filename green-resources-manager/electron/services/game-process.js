@@ -238,6 +238,27 @@ function validateGameLaunchEntry(input) {
   }
 }
 
+function validateGameLaunchEntryV3(input) {
+  if (input === null) return { ok: true, value: null }
+  const entry = readExactOwnDataFields(input, ['kind', 'location'])
+  if (!entry || (entry.kind !== 'file' && entry.kind !== 'directory')) return null
+  if (!entry.location || typeof entry.location !== 'object' || Array.isArray(entry.location)) return null
+  const baseDescriptor = Object.getOwnPropertyDescriptor(entry.location, 'base')
+  if (!isOwnDataDescriptor(baseDescriptor) || baseDescriptor.enumerable !== true) return null
+
+  if (baseDescriptor.value === 'resource-directory') {
+    const location = readExactOwnDataFields(entry.location, ['base', 'relativePath'])
+    if (!location || !isSafeRelativeEntryPath(location.relativePath)) return null
+    return { ok: true, value: { kind: entry.kind, location: { base: 'resource-directory', relativePath: location.relativePath } } }
+  }
+  if (baseDescriptor.value === 'absolute') {
+    const location = readExactOwnDataFields(entry.location, ['base', 'path'])
+    if (!location || !isNonBlankNulFreeString(location.path) || !path.isAbsolute(location.path)) return null
+    return { ok: true, value: { kind: entry.kind, location: { base: 'absolute', path: location.path } } }
+  }
+  return null
+}
+
 function validateGameLaunchConfigForExecution(input) {
   if (input === null || input === undefined) {
     return { ok: true, mode: 'none', value: null }
@@ -311,6 +332,33 @@ function validateGameLaunchConfigForExecution(input) {
       }
     }
 
+    if (versionDescriptor.value === 3) {
+      const fields = readExactOwnDataFields(input, [
+        'version', 'mode', 'toolId', 'entry', 'extraArgs', 'workingDirectory',
+      ])
+      if (!fields || fields.mode !== 'tool' || !isNonBlankNulFreeString(fields.toolId)) {
+        return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      }
+      const entryResult = validateGameLaunchEntryV3(fields.entry)
+      if (!entryResult) return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      const extraArgs = copyDirectLaunchArguments(fields.extraArgs)
+      if (!extraArgs) return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
+      const workingDirectory = validateDirectLaunchWorkingDirectory(fields.workingDirectory)
+      if (!workingDirectory.ok) return workingDirectory
+      return {
+        ok: true,
+        mode: 'tool-v3',
+        value: {
+          version: 3,
+          mode: 'tool',
+          toolId: fields.toolId,
+          entry: entryResult.value,
+          extraArgs,
+          workingDirectory: workingDirectory.value,
+        },
+      }
+    }
+
     return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
   } catch {
     return { ok: false, code: 'INVALID_GAME_LAUNCH_CONFIG' }
@@ -357,12 +405,12 @@ function copyDenseArray(value) {
   }
 }
 
-function validateGameLaunchToolsForExecution(input) {
+async function validateGameLaunchToolsForExecution(input) {
   try {
     if (input === null || input === undefined) return { ok: true, value: null }
     if (!isPlainRecord(input)) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
     const root = readExactOwnDataFields(input, ['version', 'profiles'])
-    if (!root || (root.version !== 1 && root.version !== 2)) {
+    if (!root || (root.version !== 1 && root.version !== 2 && root.version !== 3)) {
       return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
     }
     const rawProfiles = copyDenseArray(root.profiles)
@@ -370,25 +418,35 @@ function validateGameLaunchToolsForExecution(input) {
 
     const ids = new Set()
     const profiles = []
+    let validateCustomLaunchTemplate = null
     for (const rawProfile of rawProfiles) {
       if (!isPlainRecord(rawProfile)) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
-      const profile = readExactOwnDataFields(
-        rawProfile,
-        root.version === 1
-          ? ['id', 'label', 'kind', 'executablePath']
-          : ['id', 'label', 'kind', 'executablePath', 'adapterId'],
-      )
+      const profileV1 = root.version === 1 || root.version === 3
+        ? readExactOwnDataFields(rawProfile, ['id', 'label', 'kind', 'executablePath'])
+        : null
+      const profileV2 = root.version === 2 || root.version === 3
+        ? readExactOwnDataFields(rawProfile, ['id', 'label', 'kind', 'executablePath', 'adapterId'])
+        : null
+      const profileCustomV3 = root.version === 3
+        ? readExactOwnDataFields(rawProfile, ['id', 'label', 'kind', 'executablePath', 'customLaunch'])
+        : null
+      const profile = profileV1 || profileV2 || profileCustomV3
       if (!profile || !isNonBlankNulFreeString(profile.id) || !isNonBlankNulFreeString(profile.label) ||
           !['krkr', 'ons', 'custom'].includes(profile.kind) || !isNonBlankNulFreeString(profile.executablePath) ||
           ids.has(profile.id)) {
         return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
       }
-      if (root.version === 2 && profile.adapterId !== null &&
+      const isV2Profile = Boolean(profileV2)
+      const isNewCustomProfile = Boolean(profileCustomV3)
+      if (isNewCustomProfile && profile.kind !== 'custom') {
+        return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+      }
+      if (isV2Profile && profile.adapterId !== null &&
           profile.adapterId !== GAME_LAUNCH_TOOL_ADAPTERS.KRKRZ &&
           profile.adapterId !== GAME_LAUNCH_TOOL_ADAPTERS.ONS_YURI) {
         return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
       }
-      if (root.version === 2 && profile.adapterId !== null) {
+      if (isV2Profile && profile.adapterId !== null) {
         const expectedAdapter = profile.kind === 'krkr'
           ? GAME_LAUNCH_TOOL_ADAPTERS.KRKRZ
           : profile.kind === 'ons'
@@ -398,18 +456,47 @@ function validateGameLaunchToolsForExecution(input) {
           return { ok: false, code: 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH' }
         }
       }
+      let customLaunch = null
+      if (isNewCustomProfile) {
+        if (!validateCustomLaunchTemplate) {
+          let shared
+          try {
+            shared = await import('../../shared/custom-game-launch-plan.mjs')
+          } catch {
+            return { ok: false, code: 'GAME_LAUNCH_TOOLS_READ_FAILED' }
+          }
+          validateCustomLaunchTemplate = shared.validateCustomLaunchTemplate
+        }
+        const validation = validateCustomLaunchTemplate(profile.customLaunch)
+        if (!validation.ok) {
+          return { ok: false, code: validation.code === 'CUSTOM_MODE_UNSUPPORTED'
+            ? 'CUSTOM_MODE_UNSUPPORTED'
+            : 'INVALID_GAME_LAUNCH_TOOLS' }
+        }
+        customLaunch = validation.value
+      }
       ids.add(profile.id)
-      profiles.push(root.version === 1
-        ? { id: profile.id, label: profile.label, kind: profile.kind, executablePath: profile.executablePath }
-        : {
+      if (isNewCustomProfile) {
+        profiles.push({
+          id: profile.id,
+          label: profile.label,
+          kind: 'custom',
+          executablePath: profile.executablePath,
+          customLaunch,
+        })
+      } else if (isV2Profile) {
+        profiles.push({
           id: profile.id,
           label: profile.label,
           kind: profile.kind,
           executablePath: profile.executablePath,
           adapterId: profile.adapterId,
         })
+      } else {
+        profiles.push({ id: profile.id, label: profile.label, kind: profile.kind, executablePath: profile.executablePath })
+      }
     }
-    return { ok: true, value: root.version === 1 ? { version: 1, profiles } : { version: 2, profiles } }
+    return { ok: true, value: { version: root.version, profiles } }
   } catch {
     return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
   }
@@ -435,7 +522,7 @@ async function readCurrentGameLaunchTools() {
     const launchTools = readOwnDataProperty(game.value, 'launchTools')
     if (!launchTools.ok) return { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
     if (!launchTools.found) return { ok: true, value: null }
-    return validateGameLaunchToolsForExecution(launchTools.value)
+    return await validateGameLaunchToolsForExecution(launchTools.value)
   } catch {
     return { ok: false, code: 'GAME_LAUNCH_TOOLS_READ_FAILED' }
   }
@@ -761,6 +848,82 @@ function buildToolLaunchPlan(resourcePath, config, registry) {
       launchKind: 'engine',
       adapterId: profile.adapterId,
       localOptionsSnapshot,
+    },
+  }
+}
+
+async function buildCustomToolLaunchPlan(resourcePath, configResult, registry) {
+  if (!configResult || configResult.mode !== 'tool-v3') {
+    return { ok: false, code: 'CUSTOM_MODE_UNSUPPORTED' }
+  }
+  if (!registry || !Array.isArray(registry.profiles)) {
+    return { ok: false, code: 'GAME_LAUNCH_TOOL_NOT_FOUND' }
+  }
+  const profile = registry.profiles.find((candidate) => candidate.id === configResult.value.toolId)
+  if (!profile) return { ok: false, code: 'GAME_LAUNCH_TOOL_NOT_FOUND' }
+  if (profile.kind !== 'custom') return { ok: false, code: 'TOOL_KIND_MISMATCH' }
+  if (!profile.customLaunch) return { ok: false, code: 'CUSTOM_TEMPLATE_REQUIRED' }
+
+  let buildCustomGameLaunchPlan
+  try {
+    ({ buildCustomGameLaunchPlan } = await import('../../shared/custom-game-launch-plan.mjs'))
+  } catch {
+    return { ok: false, code: 'GAME_LAUNCH_TOOLS_READ_FAILED' }
+  }
+  if (typeof resourcePath !== 'string' || !path.isAbsolute(resourcePath)) {
+    return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+  }
+  const resolvedResourcePath = path.resolve(resourcePath)
+  const resourceInspection = inspectReadablePath(resolvedResourcePath)
+  if (!resourceInspection.ok) {
+    return { ok: false, code: resourceInspection.missing ? 'GAME_LAUNCH_ENTRY_NOT_FOUND' : 'GAME_LAUNCH_ENTRY_INVALID' }
+  }
+  const resourceKind = resourceInspection.stats.isDirectory()
+    ? 'directory'
+    : resourceInspection.stats.isFile()
+      ? 'file'
+      : null
+  if (!resourceKind) return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+
+  const plan = buildCustomGameLaunchPlan({
+    profile,
+    config: configResult.value,
+    resolvedResourcePath,
+    resourceKind,
+  })
+  if (!plan.ok) return plan
+
+  const toolInspection = inspectReadablePath(plan.executablePath)
+  if (!toolInspection.ok || !toolInspection.stats.isFile()) {
+    return { ok: false, code: 'GAME_LAUNCH_TOOL_NOT_FOUND' }
+  }
+
+  if (plan.entryPath !== null) {
+    const entryInspection = inspectReadablePath(plan.entryPath)
+    if (!entryInspection.ok) {
+      return { ok: false, code: entryInspection.missing ? 'GAME_LAUNCH_ENTRY_NOT_FOUND' : 'GAME_LAUNCH_ENTRY_INVALID' }
+    }
+    const entryMatches = configResult.value.entry.kind === 'file'
+      ? entryInspection.stats.isFile()
+      : entryInspection.stats.isDirectory()
+    if (!entryMatches) return { ok: false, code: 'GAME_LAUNCH_ENTRY_INVALID' }
+  }
+
+  const workingDirectoryInspection = inspectReadablePath(plan.cwd)
+  if (!path.isAbsolute(plan.cwd) || !workingDirectoryInspection.ok ||
+      !workingDirectoryInspection.stats.isDirectory()) {
+    return { ok: false, code: 'INVALID_GAME_LAUNCH_WORKING_DIRECTORY' }
+  }
+
+  return {
+    ok: true,
+    value: {
+      command: plan.executablePath,
+      args: plan.args,
+      cwd: plan.cwd,
+      actualExecutablePath: plan.executablePath,
+      launchKind: 'custom',
+      resourceKind,
     },
   }
 }
@@ -1482,7 +1645,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
     if (launchMode === 'tool-v1') {
       return { success: false, error: 'GAME_LAUNCH_ENTRY_REQUIRED' }
     }
-    if (hasEngineEntryExtension(executablePath) && launchMode !== 'tool-v2') {
+    if (hasEngineEntryExtension(executablePath) && launchMode !== 'tool-v2' && launchMode !== 'tool-v3') {
       return { success: false, error: 'GAME_LAUNCH_CONFIGURATION_REQUIRED' }
     }
     if (directLaunchConfig && fileExt !== '.exe') {
@@ -1499,13 +1662,13 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
     console.log('启动游戏:', executablePath, '游戏名称:', gameName)
 
     // 引擎分支先返回精确的 anchor/entry 错误；其余旧路径保留原检查。
-    if (launchMode !== 'tool-v2' && !fs.existsSync(executablePath)) {
+    if (launchMode !== 'tool-v2' && launchMode !== 'tool-v3' && !fs.existsSync(executablePath)) {
       throw new Error('游戏文件不存在')
     }
 
     // 检查是否为Flash游戏（.swf文件）或快捷方式（.lnk）
-    const isFlashGame = launchMode !== 'tool-v2' && fileExt === '.swf'
-    const isShortcut = fileExt === '.lnk'
+    const isFlashGame = launchMode !== 'tool-v2' && launchMode !== 'tool-v3' && fileExt === '.swf'
+    const isShortcut = launchMode !== 'tool-v2' && launchMode !== 'tool-v3' && fileExt === '.lnk'
 
     let gameProcess
     let actualExecutablePath = executablePath
@@ -1532,6 +1695,22 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
         env: { ...process.env },
       })
       console.log('✅ 游戏引擎已启动:', plan.value.command, '入口:', plan.value.args[0], '工作目录:', plan.value.cwd)
+    } else if (launchMode === 'tool-v3') {
+      const registryResult = await readCurrentGameLaunchTools()
+      if (!registryResult.ok) return { success: false, error: registryResult.code }
+      const plan = await buildCustomToolLaunchPlan(executablePath, launchConfigResult, registryResult.value)
+      if (!plan.ok) return { success: false, error: plan.code }
+
+      actualExecutablePath = plan.value.actualExecutablePath
+      launchKind = plan.value.launchKind
+      gameProcess = spawnGameProcess(plan.value.command, plan.value.args, {
+        shell: false,
+        detached: true,
+        stdio: 'ignore',
+        cwd: plan.value.cwd,
+        env: { ...process.env },
+      })
+      console.log('✅ 自定义启动已启动:', plan.value.command, '工作目录:', plan.value.cwd)
     } else if (isFlashGame) {
       // Flash游戏：根据设置选择播放器
       console.log('🎮 检测到Flash游戏')
@@ -1644,7 +1823,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
       gameName: gameName || null,
       isFlashGame: isFlashGame,
       ...(internalSessionContext?.session ? { session: internalSessionContext.session } : {}),
-      ...(launchKind ? { launchKind, adapterId } : {}),
+      ...(launchKind === 'engine' ? { launchKind, adapterId } : launchKind === 'custom' ? { launchKind } : {}),
     }
 
     const pid = gameProcess && gameProcess.pid
@@ -1792,7 +1971,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
       success: true,
       pid: pid,
       windowTitles: windowTitles.length > 0 ? windowTitles : undefined,
-      ...(launchKind === 'engine' ? { launchKind, adapterId } : {}),
+      ...(launchKind === 'engine' ? { launchKind, adapterId } : launchKind === 'custom' ? { launchKind } : {}),
     }
   } catch (error) {
     console.error('启动游戏失败:', error)
@@ -2211,7 +2390,11 @@ async function launchGameSession(input, getMainWindow) {
     return {
       success: true,
       session: snapshot,
-      ...(launchResult.launchKind === 'engine' ? { launchKind: launchResult.launchKind, adapterId: launchResult.adapterId } : {}),
+      ...(launchResult.launchKind === 'engine'
+        ? { launchKind: launchResult.launchKind, adapterId: launchResult.adapterId }
+        : launchResult.launchKind === 'custom'
+          ? { launchKind: 'custom' }
+          : {}),
     }
   } catch (_) {
     return { success: false, error: 'GAME_SESSION_LAUNCH_FAILED' }

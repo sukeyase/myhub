@@ -55,6 +55,10 @@ const GAME_ENGINE_LAUNCH_FAILURES = new Set([
   'GAME_LAUNCH_ENTRY_REQUIRED',
   'GAME_LAUNCH_ENTRY_NOT_FOUND',
   'GAME_LAUNCH_ENTRY_INVALID',
+  'CUSTOM_TEMPLATE_REQUIRED',
+  'CUSTOM_MODE_UNSUPPORTED',
+  'TOOL_KIND_MISMATCH',
+  'TOOL_PROGRAM_UNSUPPORTED',
   'INVALID_GAME_LAUNCH_WORKING_DIRECTORY',
   'GAME_LAUNCH_ARGUMENTS_INVALID',
   'GAME_ENGINE_LOCAL_OPTIONS_INVALID',
@@ -79,7 +83,11 @@ function gameLaunchFailureMessage(code: string): string {
     case 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH': return '启动工具类型与选择的引擎适配方式不匹配。'
     case 'GAME_LAUNCH_ENTRY_REQUIRED': return '请在游戏详情中选择并保存游戏入口。'
     case 'GAME_LAUNCH_ENTRY_NOT_FOUND': return '找不到已保存的游戏入口，请在游戏详情中重新选择。'
-    case 'GAME_LAUNCH_ENTRY_INVALID': return '游戏入口类型无效或与当前引擎不兼容，请重新选择入口。'
+    case 'GAME_LAUNCH_ENTRY_INVALID': return '已保存的游戏入口路径或类型无效，请检查入口并重新选择。'
+    case 'CUSTOM_TEMPLATE_REQUIRED': return '该自定义启动工具尚未保存启动模板，请先编辑并保存此工具。'
+    case 'CUSTOM_MODE_UNSUPPORTED': return '当前启动方式暂不支持此生命周期设置，请改为“自身进程”并保存。'
+    case 'TOOL_KIND_MISMATCH': return '启动配置与所选工具类型不匹配，请检查工具和入口设置。'
+    case 'TOOL_PROGRAM_UNSUPPORTED': return '启动工具必须是可直接启动的程序；脚本请明确指定解释器。'
     case 'INVALID_GAME_LAUNCH_WORKING_DIRECTORY': return '启动工作目录无效或无法访问，请检查目录设置。'
     case 'GAME_LAUNCH_ARGUMENTS_INVALID': return '启动参数不符合所选引擎的参数格式。'
     case 'GAME_ENGINE_LOCAL_OPTIONS_INVALID': return '入口目录中的 ons_args 无法安全读取或包含无效选项。'
@@ -110,7 +118,7 @@ function readGameSessionFailure(value: unknown): { code: string; message: string
 
 function isSuccessfulGameSessionLaunch(
   value: unknown,
-): value is { success: true; session: GameSessionSnapshot; launchKind?: 'engine' } {
+): value is { success: true; session: GameSessionSnapshot; launchKind?: 'engine' | 'custom' } {
   if (!value || typeof value !== 'object') return false
   const result = value as Record<string, unknown>
   const session = result.session
@@ -482,7 +490,7 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
         return { ok: false, code: 'GAME_LAUNCH_MODE_UNSUPPORTED' }
       }
       if (config?.mode === 'tool') {
-        if (config.version !== 2) {
+        if (config.version !== 2 && config.version !== 3) {
           notify.toast('warning', '需要选择入口', gameLaunchFailureMessage('GAME_LAUNCH_ENTRY_REQUIRED'))
           return { ok: false, code: 'GAME_LAUNCH_ENTRY_REQUIRED' }
         }
@@ -503,7 +511,7 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
       return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
 
-    let launchKind: 'engine' | undefined
+    let launchKind: 'engine' | 'custom' | undefined
     if (typeof api.launchGameSession === 'function') {
       const resourceRef = context.gameSessionResourceRef
       const registerGameSession = context.registerGameSession
@@ -549,7 +557,11 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
         syncFailed = true
       }
       if (session.statsStatus !== 'saved' || !registered || syncFailed) {
-        const startedLabel = launchKind === 'engine' ? '游戏引擎已启动' : '游戏已启动'
+        const startedLabel = launchKind === 'engine'
+          ? '游戏引擎已启动'
+          : launchKind === 'custom'
+            ? '自定义启动程序已启动'
+            : '游戏已启动'
         notify.toast('warning', startedLabel, `${resourceName} 已启动，但统计信息未保存或状态同步未完成。`)
       }
     } else {

@@ -333,7 +333,7 @@ describe('GameLaunchConfigEditor', () => {
 
 		expect(selectFileWithExtensions).toHaveBeenCalledWith([
 			{ name: 'KRKR XP3', extensions: ['xp3'] },
-		])
+		], null, 'Choose entry file')
 		expect(saveConfig).toHaveBeenCalledWith(game, toolConfigV2('krkr', {
 			kind: 'xp3',
 			relativePath: 'data.xp3',

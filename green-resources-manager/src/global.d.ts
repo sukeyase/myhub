@@ -296,7 +296,7 @@ declare global {
       readTextFile: (filePath: string) => Promise<{ success: boolean; content?: string; fileSize?: number; wordCount?: number; encoding?: string; error?: string }>
 
       // 游戏启动
-      launchGame: (executablePath: string, gameName?: string, launchConfig?: GameLaunchConfig | null) => Promise<{ success: boolean; pid?: number; windowTitles?: string[]; error?: string; launchKind?: 'engine'; adapterId?: GameLaunchToolAdapterId }>
+        launchGame: (executablePath: string, gameName?: string, launchConfig?: GameLaunchConfig | null) => Promise<{ success: boolean; pid?: number; windowTitles?: string[]; error?: string; launchKind?: 'engine' | 'custom'; adapterId?: GameLaunchToolAdapterId }>
       terminateGame: (executablePath: string, gameName?: string) => Promise<{ success: boolean; pid?: number | null; playTime?: number; error?: string }>
       // 使用转区工具启动游戏（LEProc -run�?
       launchGameWithLocale: (localeEmulatorPath: string, executablePath: string, gameName?: string) => Promise<{ success: boolean; pid?: number; windowTitles?: string[]; error?: string }>

@@ -134,8 +134,8 @@
                 <option v-if="draft.kind === 'ons'" value="onsyuri-0.7.6">ONS Yuri 0.7.6</option>
               </select>
             </label>
-            <p v-else class="game-launch-tools__form-note" data-state="custom-adapter-unavailable">
-              自定义启动器暂不支持普通启动；请先选择 KRKRZ 1.4.0r2 或 ONS Yuri 0.7.6。
+            <p v-else class="game-launch-tools__form-note" data-state="custom-self-only">
+              自定义启动器只跟踪所选主程序本身；它另行启动的子进程暂不计入运行时长。
             </p>
 
             <div class="game-launch-tools__field game-launch-tools__field--path">
@@ -159,6 +159,132 @@
             </div>
 
             <p class="game-launch-tools__form-note">路径会按输入内容原样保存；这里不会检查文件是否存在。</p>
+
+            <section
+              v-if="draft.kind === 'custom'"
+              class="game-launch-tools__custom-template"
+              data-testid="custom-launch-template"
+              aria-labelledby="custom-launch-template-title"
+            >
+              <header class="game-launch-tools__custom-template-heading">
+                <div>
+                  <h3 id="custom-launch-template-title">启动参数模板</h3>
+                  <p>每一行会成为一个独立参数；令牌可与前后文字拼接。</p>
+                </div>
+                <button
+                  type="button"
+                  class="game-launch-tools__button game-launch-tools__button--quiet"
+                  data-testid="custom-template-add-argument"
+                  :disabled="pending || exitLocked"
+                  @click="addCustomArgument"
+                >添加参数</button>
+              </header>
+
+              <ol class="game-launch-tools__custom-argv" data-testid="custom-template-argv">
+                <li
+                  v-for="(template, index) in draft.customLaunch.argv"
+                  :key="index"
+                  class="game-launch-tools__custom-argv-row"
+                  :data-template-kind="template.kind"
+                  :data-template-index="index"
+                >
+                  <div v-if="template.kind === 'extraArgs'" class="game-launch-tools__extra-args-slot">
+                    <div class="game-launch-tools__extra-args-copy">
+                      <strong>游戏附加参数</strong>
+                      <span>游戏配置中的附加参数会在此处展开。</span>
+                    </div>
+                    <div class="game-launch-tools__custom-row-actions">
+                      <button
+                        type="button"
+                        class="game-launch-tools__button game-launch-tools__button--icon"
+                        :data-testid="'custom-template-move-up-' + index"
+                        aria-label="上移游戏附加参数位置"
+                        :disabled="pending || exitLocked || index === 0"
+                        @click="moveCustomTemplateRow(index, -1)"
+                      ><AppIcon name="chevron-up" size="sm" decorative /></button>
+                      <button
+                        type="button"
+                        class="game-launch-tools__button game-launch-tools__button--icon"
+                        :data-testid="'custom-template-move-down-' + index"
+                        aria-label="下移游戏附加参数位置"
+                        :disabled="pending || exitLocked || index === draft.customLaunch.argv.length - 1"
+                        @click="moveCustomTemplateRow(index, 1)"
+                      ><AppIcon name="chevron-down" size="sm" decorative /></button>
+                    </div>
+                  </div>
+
+                  <div v-else class="game-launch-tools__custom-argument">
+                    <div class="game-launch-tools__custom-argument-heading">
+                      <strong>启动参数 {{ index + 1 }}</strong>
+                      <div class="game-launch-tools__custom-row-actions">
+                        <button
+                          type="button"
+                          class="game-launch-tools__button game-launch-tools__button--icon"
+                          :data-testid="'custom-template-move-up-' + index"
+                          :aria-label="'上移启动参数 ' + (index + 1)"
+                          :disabled="pending || exitLocked || index === 0"
+                          @click="moveCustomTemplateRow(index, -1)"
+                        ><AppIcon name="chevron-up" size="sm" decorative /></button>
+                        <button
+                          type="button"
+                          class="game-launch-tools__button game-launch-tools__button--icon"
+                          :data-testid="'custom-template-move-down-' + index"
+                          :aria-label="'下移启动参数 ' + (index + 1)"
+                          :disabled="pending || exitLocked || index === draft.customLaunch.argv.length - 1"
+                          @click="moveCustomTemplateRow(index, 1)"
+                        ><AppIcon name="chevron-down" size="sm" decorative /></button>
+                        <button
+                          type="button"
+                          class="game-launch-tools__button game-launch-tools__button--icon"
+                          :data-testid="'custom-template-remove-' + index"
+                          :aria-label="'移除启动参数 ' + (index + 1)"
+                          :disabled="pending || exitLocked"
+                          @click="removeCustomArgument(index)"
+                        >×</button>
+                      </div>
+                    </div>
+                    <div class="game-launch-tools__custom-parts" :data-testid="'custom-template-parts-' + index">
+                      <template v-for="(part, partIndex) in template.parts" :key="partIndex">
+                        <input
+                          v-if="part.kind === 'literal'"
+                          :value="part.value"
+                          :data-testid="'custom-template-literal-' + index + '-' + partIndex"
+                          :aria-label="'启动参数 ' + (index + 1) + ' 文字片段 ' + (partIndex + 1)"
+                          type="text"
+                          autocomplete="off"
+                          spellcheck="false"
+                          :disabled="pending || exitLocked"
+                          @input="updateCustomLiteral(index, partIndex, $event)"
+                        >
+                        <span v-else class="game-launch-tools__token-chip" :data-token="part.token">
+                          {{ customTokenLabel(part.token) }}
+                          <button
+                            type="button"
+                            :data-testid="'custom-template-remove-token-' + index + '-' + partIndex"
+                            :aria-label="'移除' + customTokenLabel(part.token)"
+                            :disabled="pending || exitLocked"
+                            @click="removeCustomToken(index, partIndex)"
+                          >×</button>
+                        </span>
+                      </template>
+                    </div>
+                    <div class="game-launch-tools__token-actions" :aria-label="'插入到启动参数 ' + (index + 1)">
+                      <span>插入：</span>
+                      <button
+                        v-for="token in customTemplateTokens"
+                        :key="token"
+                        type="button"
+                        class="game-launch-tools__button game-launch-tools__button--token"
+                        :data-testid="'custom-template-token-' + token + '-' + index"
+                        :disabled="pending || exitLocked"
+                        @click="insertCustomToken(index, token)"
+                      >{{ customTokenLabel(token) }}</button>
+                    </div>
+                  </div>
+                </li>
+              </ol>
+            </section>
+
             <p v-if="editorError" class="game-launch-tools__notice game-launch-tools__notice--error" role="alert">
               {{ editorError }}
             </p>
@@ -199,12 +325,21 @@
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import type {
   GameLaunchToolAdapterId,
+  CustomGameLaunchV1,
+  GameLaunchArgTemplate,
+  GameLaunchArgTemplatePart,
   GameLaunchToolKind,
   GameLaunchToolProfile,
-  GameLaunchToolProfileDraft,
+  GameLaunchTemplateToken,
   GameLaunchTools,
 } from '../../types/gameLaunchTools'
-import { createGameLaunchToolsV2Candidate, isGameLaunchToolAdapterCompatible, validateGameLaunchTools } from '../../utils/gameLaunchTools'
+import {
+  cloneGameLaunchToolProfile,
+  createGameLaunchToolsV2Candidate,
+  createGameLaunchToolsV3Candidate,
+  isGameLaunchToolAdapterCompatible,
+  validateGameLaunchTools,
+} from '../../utils/gameLaunchTools'
 import confirmService from '../../utils/ConfirmService.ts'
 import AppIcon from '../common/AppIcon.vue'
 import FunModal from '../../fun-ui/feedback/Modal/FunModal.vue'
@@ -212,7 +347,14 @@ import FunModal from '../../fun-ui/feedback/Modal/FunModal.vue'
 type SaveOptions = { replaceInvalidRegistry?: boolean }
 type SaveResult = boolean | { ok: boolean; reason?: string; code?: string }
 type SaveCallback = (registry: GameLaunchTools | null, options?: SaveOptions) => Promise<SaveResult>
-type ProfileDraft = GameLaunchToolProfileDraft
+type ProfileDraft = {
+  id: string
+  label: string
+  kind: GameLaunchToolKind
+  executablePath: string
+  adapterId: GameLaunchToolAdapterId | null
+  customLaunch: CustomGameLaunchV1
+}
 type ExitResult = { ok: true } | { ok: false; code: string }
 type ExitAttemptState = 'pending' | 'ready' | 'failed' | 'aborted' | 'ended'
 
@@ -252,6 +394,12 @@ const editorNameInputId = 'launch-tools-name-' + componentId
 const editorKindSelectId = 'launch-tools-kind-' + componentId
 const editorAdapterSelectId = 'launch-tools-adapter-' + componentId
 const editorPathInputId = 'launch-tools-path-' + componentId
+const customTemplateTokens: GameLaunchTemplateToken[] = [
+  'resourceFile',
+  'resourceDirectory',
+  'entryFile',
+  'entryDirectory',
+]
 
 const registryValidation = computed(() => validateGameLaunchTools(props.registry))
 const registryError = computed(() => {
@@ -299,7 +447,35 @@ let exitOwnerEndedSignaled = false
 const editorTitle = computed(() => editorMode.value === 'edit' ? '编辑启动工具' : '新建启动工具')
 
 function emptyDraft(id: string): ProfileDraft {
-  return { id, label: '', kind: 'custom', executablePath: '', adapterId: null }
+  return {
+    id,
+    label: '',
+    kind: 'custom',
+    executablePath: '',
+    adapterId: null,
+    customLaunch: defaultCustomLaunch(),
+  }
+}
+
+function defaultCustomLaunch(): CustomGameLaunchV1 {
+  return { version: 1, lifecycle: 'self', argv: [{ kind: 'extraArgs' }] }
+}
+
+function cloneTemplateRow(template: GameLaunchArgTemplate): GameLaunchArgTemplate {
+  if (template.kind === 'extraArgs') return { kind: 'extraArgs' }
+  const parts: GameLaunchArgTemplatePart[] = template.parts.map((part) => {
+    if (part.kind === 'literal') return { kind: 'literal', value: part.value }
+    return { kind: 'token', token: part.token }
+  })
+  return { kind: 'arg', parts }
+}
+
+function cloneCustomLaunch(value: CustomGameLaunchV1): CustomGameLaunchV1 {
+  return {
+    version: 1,
+    lifecycle: 'self',
+    argv: value.argv.map(cloneTemplateRow),
+  }
 }
 
 function nextProfileId(): string {
@@ -325,8 +501,82 @@ function adapterLabel(adapterId: GameLaunchToolAdapterId | null | undefined): st
 }
 
 function profileAdapterLabel(profile: GameLaunchToolProfile): string {
-  if (profile.kind === 'custom') return '自定义启动器（普通启动暂不支持）'
+  if (profile.kind === 'custom') {
+    return 'customLaunch' in profile
+      ? '自定义启动器（仅跟踪主程序）'
+      : '自定义启动器（尚未配置参数模板）'
+  }
   return adapterLabel('adapterId' in profile ? profile.adapterId : null)
+}
+
+function customTokenLabel(token: GameLaunchTemplateToken): string {
+  switch (token) {
+    case 'resourceFile': return '资源文件'
+    case 'resourceDirectory': return '资源目录'
+    case 'entryFile': return '入口文件'
+    case 'entryDirectory': return '入口目录'
+  }
+}
+
+function addCustomArgument(): void {
+  if (pending.value || exitLocked.value) return
+  draft.value.customLaunch.argv.push({
+    kind: 'arg',
+    parts: [{ kind: 'literal', value: '' }],
+  })
+  editorError.value = ''
+}
+
+function moveCustomTemplateRow(index: number, direction: -1 | 1): void {
+  if (pending.value || exitLocked.value) return
+  const destination = index + direction
+  const rows = draft.value.customLaunch.argv
+  if (destination < 0 || destination >= rows.length) return
+  const [row] = rows.splice(index, 1)
+  if (!row) return
+  rows.splice(destination, 0, row)
+  editorError.value = ''
+}
+
+function removeCustomArgument(index: number): void {
+  if (pending.value || exitLocked.value) return
+  const row = draft.value.customLaunch.argv[index]
+  if (!row || row.kind !== 'arg') return
+  draft.value.customLaunch.argv.splice(index, 1)
+  editorError.value = ''
+}
+
+function updateCustomLiteral(index: number, partIndex: number, event: Event): void {
+  const row = draft.value.customLaunch.argv[index]
+  const part = row?.kind === 'arg' ? row.parts[partIndex] : null
+  if (!part || part.kind !== 'literal') return
+  part.value = (event.target as HTMLInputElement | null)?.value ?? ''
+  editorError.value = ''
+}
+
+function insertCustomToken(index: number, token: GameLaunchTemplateToken): void {
+  if (pending.value || exitLocked.value) return
+  const row = draft.value.customLaunch.argv[index]
+  if (!row || row.kind !== 'arg') return
+  row.parts.push({ kind: 'token', token }, { kind: 'literal', value: '' })
+  editorError.value = ''
+}
+
+function removeCustomToken(index: number, partIndex: number): void {
+  if (pending.value || exitLocked.value) return
+  const row = draft.value.customLaunch.argv[index]
+  const part = row?.kind === 'arg' ? row.parts[partIndex] : null
+  if (!row || row.kind !== 'arg' || !part || part.kind !== 'token') return
+  const previous = row.parts[partIndex - 1]
+  const next = row.parts[partIndex + 1]
+  if (previous?.kind === 'literal' && next?.kind === 'literal') {
+    previous.value += next.value
+    row.parts.splice(partIndex, 2)
+  } else {
+    row.parts.splice(partIndex, 1)
+  }
+  if (row.parts.length === 0) row.parts.push({ kind: 'literal', value: '' })
+  editorError.value = ''
 }
 
 function onKindChange(event: Event): void {
@@ -417,15 +667,25 @@ function openEditor(mode: 'create' | 'edit', profile: GameLaunchToolProfile | nu
     return
   }
 
+  const detachedProfile = profile ? cloneGameLaunchToolProfile(profile) : null
+  if (detachedProfile && !detachedProfile.ok) {
+    statusMessage.value = '启动工具配置无效，无法打开编辑器。'
+    return
+  }
+  const sourceProfile = detachedProfile?.ok ? detachedProfile.value : null
+
   editorOwner++
   editorMode.value = mode
-  draft.value = profile
+  draft.value = sourceProfile
     ? {
-      id: profile.id,
-      label: profile.label,
-      kind: profile.kind,
-      executablePath: profile.executablePath,
-      adapterId: 'adapterId' in profile ? profile.adapterId : null,
+      id: sourceProfile.id,
+      label: sourceProfile.label,
+      kind: sourceProfile.kind,
+      executablePath: sourceProfile.executablePath,
+      adapterId: 'adapterId' in sourceProfile ? sourceProfile.adapterId : null,
+      customLaunch: 'customLaunch' in sourceProfile
+        ? cloneCustomLaunch(sourceProfile.customLaunch)
+        : defaultCustomLaunch(),
     }
     : emptyDraft(nextProfileId())
   adapterSelectionConfirmed.value = false
@@ -515,7 +775,7 @@ function resultMessage(result: SaveResult): string {
   if (typeof result !== 'object' || result === null) return '保存失败，启动工具设置未更改。请重试。'
   const reason = result.reason || result.code
   if (reason === 'BUSY') return '其他设置正在保存，请稍后重试。'
-  if (reason === 'INVALID_GAME_LAUNCH_TOOLS') return '启动工具配置无效，请检查名称、类型、程序路径和适配方式。'
+  if (reason === 'INVALID_GAME_LAUNCH_TOOLS') return '启动工具配置无效，请检查名称、程序路径、适配方式和参数模板。'
   if (reason === 'GAME_LAUNCH_TOOL_ADAPTER_MISMATCH') return '启动工具类型与适配方式不匹配，请先修正。'
   return '保存失败，启动工具设置未更改。请重试。'
 }
@@ -561,9 +821,38 @@ async function persistCandidate(
   }
 }
 
-function makeCandidate(nextProfiles: GameLaunchToolProfile[]): GameLaunchTools | null {
+function makeCandidate(
+  nextProfiles: GameLaunchToolProfile[],
+  explicitlySavingCustomTemplate = true,
+): GameLaunchTools | null {
   if (nextProfiles.length === 0) return null
   const currentRegistry = registryValidation.value.ok ? registryValidation.value.value : null
+
+  if (currentRegistry?.version === 3) {
+    if (explicitlySavingCustomTemplate && draft.value.kind === 'custom' && editorMode.value === 'edit') {
+      return createGameLaunchToolsV3Candidate(
+        nextProfiles,
+        draft.value.id,
+        cloneCustomLaunch(draft.value.customLaunch),
+      )
+    }
+    const validated = validateGameLaunchTools({ version: 3, profiles: nextProfiles })
+    return validated.ok && validated.value?.version === 3 ? validated.value : null
+  }
+
+  if (explicitlySavingCustomTemplate && draft.value.kind === 'custom') {
+    if (editorMode.value === 'edit') {
+      const migrated = createGameLaunchToolsV3Candidate(
+        nextProfiles,
+        draft.value.id,
+        cloneCustomLaunch(draft.value.customLaunch),
+      )
+      if (migrated) return migrated
+    }
+    const validated = validateGameLaunchTools({ version: 3, profiles: nextProfiles })
+    return validated.ok && validated.value?.version === 3 ? validated.value : null
+  }
+
   if (currentRegistry?.version === 2) {
     return {
       version: 2,
@@ -613,32 +902,57 @@ async function saveDraftAccepted(tracked: TrackedAction): Promise<void> {
     return
   }
 
-  const nextProfiles: GameLaunchToolProfile[] = profiles.value.map((profile) => ({ ...profile }))
+  const nextProfiles: GameLaunchToolProfile[] = []
+  for (const profile of profiles.value) {
+    const cloned = cloneGameLaunchToolProfile(profile)
+    if (!cloned.ok) {
+      editorError.value = '启动工具配置无效，请关闭后重新读取。'
+      return
+    }
+    nextProfiles.push(cloned.value)
+  }
+
+  const originalProfile = profiles.value.find((profile) => profile.id === current.id)
+  const preserveV1Shape = current.kind !== 'custom' &&
+    registryValidation.value.ok && registryValidation.value.value?.version === 3 &&
+    !adapterSelectionConfirmed.value &&
+    (!originalProfile || !('adapterId' in originalProfile))
+  const nextProfile: GameLaunchToolProfile = current.kind === 'custom'
+    ? {
+      id: current.id,
+      label: current.label,
+      kind: 'custom',
+      executablePath: current.executablePath,
+      customLaunch: cloneCustomLaunch(current.customLaunch),
+    }
+    : preserveV1Shape
+      ? {
+        id: current.id,
+        label: current.label,
+        kind: current.kind,
+        executablePath: current.executablePath,
+      }
+      : {
+      id: current.id,
+      label: current.label,
+      kind: current.kind,
+      executablePath: current.executablePath,
+      adapterId: current.adapterId,
+    }
+
   if (editorMode.value === 'edit') {
     const index = nextProfiles.findIndex((profile) => profile.id === current.id)
     if (index < 0) {
       editorError.value = '这个启动工具已不在当前列表中，请关闭后重新打开。'
       return
     }
-    nextProfiles[index] = {
-      id: current.id,
-      label: current.label,
-      kind: current.kind,
-      executablePath: current.executablePath,
-      adapterId: current.adapterId,
-    }
+    nextProfiles[index] = nextProfile
   } else {
     if (nextProfiles.some((profile) => profile.id === current.id)) {
       editorError.value = '启动工具标识冲突，请关闭后重试。'
       return
     }
-    nextProfiles.push({
-      id: current.id,
-      label: current.label,
-      kind: current.kind,
-      executablePath: current.executablePath,
-      adapterId: current.adapterId,
-    })
+    nextProfiles.push(nextProfile)
   }
 
   if (nextProfiles.some((profile) => (
@@ -649,6 +963,10 @@ async function saveDraftAccepted(tracked: TrackedAction): Promise<void> {
   }
 
   const candidate = makeCandidate(nextProfiles)
+  if (candidate === null && nextProfiles.length > 0) {
+    editorError.value = '启动工具参数模板无效，请检查参数内容后重试。'
+    return
+  }
   const result = await persistCandidate(candidate, tracked)
   if (isOwnerEnded() || owner !== editorOwner || !editorOpen.value) return
   if (result.ok) closeEditorInternal()
@@ -679,10 +997,22 @@ async function removeEditedProfileAccepted(tracked: TrackedAction): Promise<void
   }
   if (!confirmed || isOwnerEnded() || owner !== editorOwner || !editorOpen.value) return
 
-  const nextProfiles = profiles.value
-    .filter((item) => item.id !== profile.id)
-    .map((item) => ({ ...item }))
-  const result = await persistCandidate(makeCandidate(nextProfiles), tracked)
+  const nextProfiles: GameLaunchToolProfile[] = []
+  for (const item of profiles.value) {
+    if (item.id === profile.id) continue
+    const cloned = cloneGameLaunchToolProfile(item)
+    if (!cloned.ok) {
+      editorError.value = '启动工具配置无效，未移除当前工具。'
+      return
+    }
+    nextProfiles.push(cloned.value)
+  }
+  const candidate = makeCandidate(nextProfiles, false)
+  if (candidate === null && nextProfiles.length > 0) {
+    editorError.value = '启动工具配置无效，未移除当前工具。'
+    return
+  }
+  const result = await persistCandidate(candidate, tracked)
   if (isOwnerEnded() || owner !== editorOwner || !editorOpen.value) return
   if (result.ok) closeEditorInternal()
   else editorError.value = result.message
@@ -1216,6 +1546,175 @@ onBeforeUnmount(() => {
   margin: -0.3rem 0 0;
 }
 
+.game-launch-tools__custom-template {
+  display: grid;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--border-color) 78%, var(--color-primary));
+  border-radius: 0.7rem;
+  background: color-mix(in srgb, var(--bg-card) 94%, var(--color-primary-soft));
+}
+
+.game-launch-tools__custom-template-heading,
+.game-launch-tools__custom-argument-heading,
+.game-launch-tools__extra-args-slot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.game-launch-tools__custom-template-heading h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.game-launch-tools__custom-template-heading p,
+.game-launch-tools__extra-args-copy span {
+  display: block;
+  margin: 0.2rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.game-launch-tools__custom-template-heading > button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.75rem;
+}
+
+.game-launch-tools__custom-argv {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.game-launch-tools__custom-argv-row {
+  min-width: 0;
+}
+
+.game-launch-tools__custom-argument,
+.game-launch-tools__extra-args-slot {
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--border-color) 82%, var(--color-primary));
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--bg-card) 88%, var(--color-primary-soft));
+}
+
+.game-launch-tools__custom-argument {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.6rem;
+}
+
+.game-launch-tools__custom-argument-heading,
+.game-launch-tools__extra-args-slot {
+  align-items: center;
+  padding: 0.5rem 0.6rem;
+}
+
+.game-launch-tools__custom-argument-heading > strong,
+.game-launch-tools__extra-args-copy strong {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.game-launch-tools__custom-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+}
+
+.game-launch-tools__button--icon {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.9rem;
+}
+
+.game-launch-tools__custom-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.game-launch-tools__custom-parts > input {
+  box-sizing: border-box;
+  flex: 1 1 110px;
+  width: 100%;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--border-color) 72%, var(--color-primary));
+  border-radius: 0.45rem;
+  background: var(--bg-input, var(--bg-card));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.game-launch-tools__token-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.22rem 0.3rem 0.22rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--color-primary-active) 35%, var(--border-color));
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.game-launch-tools__token-chip button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.game-launch-tools__token-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.game-launch-tools__button--token {
+  min-height: 44px;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
 .game-launch-tools__footer-spacer {
   flex: 1 1 auto;
 }
@@ -1234,6 +1733,16 @@ onBeforeUnmount(() => {
     grid-template-columns: 1.25rem minmax(0, 1fr) auto;
     gap: 0.5rem;
     padding-inline: 0.65rem;
+  }
+
+  .game-launch-tools__custom-template-heading,
+  .game-launch-tools__custom-argument-heading,
+  .game-launch-tools__extra-args-slot {
+    flex-wrap: wrap;
+  }
+
+  .game-launch-tools__custom-row-actions {
+    margin-left: auto;
   }
 }
 

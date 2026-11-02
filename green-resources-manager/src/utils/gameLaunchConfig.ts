@@ -3,6 +3,8 @@ import {
 	type GameLaunchConfig,
 	type GameLaunchConfigResult,
 	type GameLaunchEntry,
+	type GameLaunchEntryV3,
+	type GameLaunchEntryV3Location,
 	type GameLaunchWorkingDirectory,
 } from '../types/gameLaunchConfig.ts'
 
@@ -127,12 +129,42 @@ function isRelativeEntryPath(value: unknown): value is string {
 	return true
 }
 
+function isAbsolutePath(value: unknown): value is string {
+	return isNonBlankString(value) && (
+		/^[a-zA-Z]:[\\/]/.test(value) ||
+		/^\\\\[^\\/]+[\\/][^\\/]+/.test(value) ||
+		value.startsWith('/')
+	)
+}
+
 function readEntry(input: unknown): GameLaunchEntry | null {
 	const fields = readOwnDataFields(input, ['kind', 'relativePath'])
 	if (!fields || Object.keys(fields).length !== 2) return null
 	if (fields.kind !== 'directory' && fields.kind !== 'xp3') return null
 	if (!isRelativeEntryPath(fields.relativePath)) return null
 	return { kind: fields.kind, relativePath: fields.relativePath }
+}
+
+function readEntryV3Location(input: unknown): GameLaunchEntryV3Location | null {
+	const fields = readOwnDataFields(input, ['base', 'relativePath', 'path'])
+	if (!fields) return null
+	if (fields.base === 'resource-directory') {
+		if (Object.keys(fields).length !== 2 || !isRelativeEntryPath(fields.relativePath)) return null
+		return { base: 'resource-directory', relativePath: fields.relativePath }
+	}
+	if (fields.base === 'absolute') {
+		if (Object.keys(fields).length !== 2 || !isAbsolutePath(fields.path)) return null
+		return { base: 'absolute', path: fields.path }
+	}
+	return null
+}
+
+function readEntryV3(input: unknown): GameLaunchEntryV3 | null {
+	const fields = readOwnDataFields(input, ['kind', 'location'])
+	if (!fields || Object.keys(fields).length !== 2 ||
+		(fields.kind !== 'file' && fields.kind !== 'directory')) return null
+	const location = readEntryV3Location(fields.location)
+	return location ? { kind: fields.kind, location } : null
 }
 
 export function validateGameLaunchConfig(input: unknown): GameLaunchConfigResult {
@@ -206,6 +238,29 @@ export function validateGameLaunchConfig(input: unknown): GameLaunchConfigResult
 				ok: true,
 				value: {
 					version: 2,
+					mode: 'tool',
+					toolId,
+					entry,
+					extraArgs,
+					workingDirectory,
+				},
+			}
+		}
+
+		if (fields.version === 3 && mode === 'tool') {
+			const toolId = fields.toolId
+			const entry = fields.entry === null ? null : readEntryV3(fields.entry)
+			if (
+				Object.keys(fields).length !== 6 ||
+				!isNonBlankString(toolId) ||
+				(fields.entry !== null && !entry)
+			) {
+				return invalidResult()
+			}
+			return {
+				ok: true,
+				value: {
+					version: 3,
 					mode: 'tool',
 					toolId,
 					entry,

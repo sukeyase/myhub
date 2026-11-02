@@ -4,17 +4,24 @@ import type {
   GameLaunchToolProfile,
   GameLaunchToolProfileV1,
   GameLaunchToolProfileV2,
+  GameLaunchToolProfileCustomV3,
+  GameLaunchToolProfileValidation,
   GameLaunchToolsErrorCode,
   GameLaunchToolsValidation,
   GameLaunchTools,
   GameLaunchToolsV2,
+  GameLaunchToolsV3,
+  CustomGameLaunchV1,
+  CustomLaunchTemplateValidation,
 } from '../types/gameLaunchTools'
+import { validateCustomLaunchTemplate as validateSharedCustomLaunchTemplate } from '../../shared/custom-game-launch-plan.mjs'
 
 export const INVALID_GAME_LAUNCH_TOOLS: GameLaunchToolsErrorCode = 'INVALID_GAME_LAUNCH_TOOLS'
 
 const ROOT_KEYS = ['version', 'profiles'] as const
 const PROFILE_KEYS_V1 = ['id', 'label', 'kind', 'executablePath'] as const
 const PROFILE_KEYS_V2 = ['id', 'label', 'kind', 'executablePath', 'adapterId'] as const
+const PROFILE_KEYS_CUSTOM_V3 = ['id', 'label', 'kind', 'executablePath', 'customLaunch'] as const
 
 function invalid(): GameLaunchToolsValidation {
   return { ok: false, code: INVALID_GAME_LAUNCH_TOOLS }
@@ -121,13 +128,59 @@ export function createGameLaunchToolsV2Candidate(
   return selectedFound ? { version: 2, profiles: copied } : null
 }
 
+/** Validate and deeply detach one V1/V2/V3 profile for editor draft ownership. */
+export function cloneGameLaunchToolProfile(input: unknown): GameLaunchToolProfileValidation {
+  const validation = validateGameLaunchTools({ version: 3, profiles: [input] })
+  if (validation.ok === false) return validation
+  const profile = validation.value?.profiles[0]
+  return profile
+    ? { ok: true, value: profile }
+    : { ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' }
+}
+
+/** Return a validated, deeply detached registry while preserving its original version. */
+export function cloneGameLaunchTools(input: unknown): GameLaunchToolsValidation {
+  return validateGameLaunchTools(input)
+}
+
+/** Explicitly save a custom profile as V3 while preserving every unedited legacy profile shape. */
+export function createGameLaunchToolsV3Candidate(
+  profiles: readonly GameLaunchToolProfile[],
+  selectedProfileId: string,
+  customLaunch: CustomGameLaunchV1,
+): GameLaunchToolsV3 | null {
+  let selectedFound = false
+  const copied: GameLaunchToolProfile[] = []
+  for (const profile of profiles) {
+    const cloneResult = cloneGameLaunchToolProfile(profile)
+    if (cloneResult.ok === false) return null
+    const clonedProfile = cloneResult.value
+    if (clonedProfile.id !== selectedProfileId) {
+      copied.push(clonedProfile)
+      continue
+    }
+    if (clonedProfile.kind !== 'custom') return null
+    selectedFound = true
+    copied.push({
+      id: clonedProfile.id,
+      label: clonedProfile.label,
+      kind: 'custom',
+      executablePath: clonedProfile.executablePath,
+      customLaunch,
+    })
+  }
+  if (!selectedFound) return null
+  const validation = validateGameLaunchTools({ version: 3, profiles: copied })
+  return validation.ok && validation.value?.version === 3 ? validation.value : null
+}
+
 /** Validate and detach the optional shared game-tool registry without reading accessors. */
 export function validateGameLaunchTools(input: unknown): GameLaunchToolsValidation {
   if (input === undefined || input === null) return { ok: true, value: null }
 
   try {
     const record = isDataRecord(input, ROOT_KEYS)
-    if (!record || (record.version !== 1 && record.version !== 2)) return invalid()
+    if (!record || (record.version !== 1 && record.version !== 2 && record.version !== 3)) return invalid()
 
     const rawProfiles = readDenseArray(record.profiles)
     if (!rawProfiles) return invalid()
@@ -135,8 +188,15 @@ export function validateGameLaunchTools(input: unknown): GameLaunchToolsValidati
     const ids = new Set<string>()
     const profilesV1: GameLaunchToolProfileV1[] = []
     const profilesV2: GameLaunchToolProfileV2[] = []
+    const profilesV3: GameLaunchToolProfile[] = []
     for (const rawProfile of rawProfiles) {
-      const profile = isDataRecord(rawProfile, record.version === 1 ? PROFILE_KEYS_V1 : PROFILE_KEYS_V2)
+      const profile = record.version === 1
+        ? isDataRecord(rawProfile, PROFILE_KEYS_V1)
+        : record.version === 2
+          ? isDataRecord(rawProfile, PROFILE_KEYS_V2)
+          : isDataRecord(rawProfile, PROFILE_KEYS_V1) ||
+            isDataRecord(rawProfile, PROFILE_KEYS_V2) ||
+            isDataRecord(rawProfile, PROFILE_KEYS_CUSTOM_V3)
       if (!profile) return invalid()
 
       const { id, label, kind, executablePath } = profile
@@ -144,9 +204,14 @@ export function validateGameLaunchTools(input: unknown): GameLaunchToolsValidati
       if (!isNonBlankString(executablePath) || ids.has(id)) return invalid()
 
       ids.add(id)
-      if (record.version === 1) {
+      const hasAdapterId = Object.prototype.hasOwnProperty.call(profile, 'adapterId')
+      const hasCustomLaunch = Object.prototype.hasOwnProperty.call(profile, 'customLaunch')
+      const isV1Profile = !hasAdapterId && !hasCustomLaunch
+      const isV2Profile = hasAdapterId
+      if (record.version === 1 || (record.version === 3 && isV1Profile)) {
         profilesV1.push({ id, label, kind, executablePath })
-      } else {
+        if (record.version === 3) profilesV3.push({ id, label, kind, executablePath })
+      } else if (record.version === 2 || (record.version === 3 && isV2Profile)) {
         const rawAdapterId = profile.adapterId
         const adapterId = rawAdapterId === null
           ? null
@@ -156,12 +221,31 @@ export function validateGameLaunchTools(input: unknown): GameLaunchToolsValidati
         if (adapterId === undefined) return invalid()
         if (!isGameLaunchToolAdapterCompatible(kind, adapterId)) return adapterMismatch()
         profilesV2.push({ id, label, kind, executablePath, adapterId })
+        if (record.version === 3) profilesV3.push({ id, label, kind, executablePath, adapterId })
+      } else {
+        if (kind !== 'custom') return invalid()
+        const customLaunchValidation: CustomLaunchTemplateValidation = validateSharedCustomLaunchTemplate(profile.customLaunch)
+        if (customLaunchValidation.ok === false) {
+          return customLaunchValidation.code === 'CUSTOM_MODE_UNSUPPORTED'
+            ? { ok: false, code: 'CUSTOM_MODE_UNSUPPORTED' }
+            : invalid()
+        }
+        const v3Profile: GameLaunchToolProfileCustomV3 = {
+          id,
+          label,
+          kind: 'custom',
+          executablePath,
+          customLaunch: customLaunchValidation.value,
+        }
+        profilesV3.push(v3Profile)
       }
     }
 
     const value: GameLaunchTools = record.version === 1
       ? { version: 1, profiles: profilesV1 }
-      : { version: 2, profiles: profilesV2 }
+      : record.version === 2
+        ? { version: 2, profiles: profilesV2 }
+        : { version: 3, profiles: profilesV3 }
     return { ok: true, value }
   } catch {
     return invalid()

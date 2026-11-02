@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent, h, type Plugin } from 'vue'
-import SettingsView from '../pages/SettingsView.vue'
 import GameSettings from '../components/settings/GameSettings.vue'
 import i18n, { getCurrentLanguage, setLanguage } from '../locales'
 import appearanceManager from '../composables/useAppearance'
@@ -35,6 +36,7 @@ type MemoryElectronApi = {
   themePackagesList: ReturnType<typeof vi.fn>
   getAppVersion: ReturnType<typeof vi.fn>
   selectExecutableFile: ReturnType<typeof vi.fn>
+  readJsonFile: ReturnType<typeof vi.fn>
 }
 
 const originalLanguage = getCurrentLanguage()
@@ -139,6 +141,21 @@ function createSettingsSeed(launchTools: unknown = toolRegistry()): Record<strin
   })
 }
 
+function readProjectPageConfig(filePath: string): { success: true; data: unknown } | { success: false; error: string } {
+  const prefix = 'configs/pages/'
+  const fileName = filePath.startsWith(prefix) ? filePath.slice(prefix.length) : ''
+  if (!/^[A-Za-z0-9._-]+\.json$/.test(fileName)) {
+    return { success: false, error: 'Unavailable project page config' }
+  }
+
+  try {
+    const data: unknown = JSON.parse(readFileSync(resolve(process.cwd(), prefix, fileName), 'utf8'))
+    return { success: true, data }
+  } catch {
+    return { success: false, error: 'Unavailable project page config' }
+  }
+}
+
 function makeMemoryElectronApi(): MemoryElectronApi {
   const sqliteSaveSettings = vi.fn(async (settings: Record<string, unknown>) => {
     storedSettings = clone(settings)
@@ -148,7 +165,15 @@ function makeMemoryElectronApi(): MemoryElectronApi {
   const themePackagesList = vi.fn().mockResolvedValue({ ok: true, themes: [] })
   const getAppVersion = vi.fn().mockResolvedValue('fixture-version')
   const selectExecutableFile = vi.fn().mockResolvedValue(null)
-  return { sqliteSaveSettings, sqliteGetSettings, themePackagesList, getAppVersion, selectExecutableFile }
+  const readJsonFile = vi.fn(async (filePath: string) => readProjectPageConfig(filePath))
+  return { sqliteSaveSettings, sqliteGetSettings, themePackagesList, getAppVersion, selectExecutableFile, readJsonFile }
+}
+
+async function loadSettingsView() {
+  const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+  await PageConfigLoader.getInstance().ready()
+  const { default: SettingsView } = await import('../pages/SettingsView.vue')
+  return SettingsView
 }
 
 const WorkspaceShellSlots = defineComponent({
@@ -166,6 +191,7 @@ async function mountSettings(): Promise<{ wrapper: VueWrapper; vm: SettingsVm }>
   await router.push('/')
   await router.isReady()
 
+  const SettingsView = await loadSettingsView()
   const wrapper = mount(SettingsView, {
     global: {
       plugins: [router, i18n as unknown as Plugin],
@@ -309,6 +335,7 @@ describe('SettingsView shared launch-tools UI persistence', () => {
   it('persists through SettingsView and SaveManager with a complete snapshot, then reloads the exact registry', async () => {
     const { wrapper, vm } = await mountSettings()
     expect(wrapper.findComponent(GameSettings).exists()).toBe(true)
+    const originalTools = gameSettings(wrapper).launchTools as GameLaunchToolsV1
     const previousSaveTime = vm.lastSaveTime
 
     await clickInPage(wrapper, '[data-testid=\"launch-tools-add\"]')
@@ -321,7 +348,21 @@ describe('SettingsView shared launch-tools UI persistence', () => {
 
     expect(memoryApi.sqliteSaveSettings).toHaveBeenCalledTimes(1)
     const persisted = clone(memoryApi.sqliteSaveSettings.mock.calls[0][0]) as Record<string, any>
-    const tools = savedTools(persisted) as GameLaunchToolsV1
+    const tools = savedTools(persisted)
+    expect(tools).toEqual({
+      version: 3,
+      profiles: [
+        originalTools.profiles[0],
+        {
+          id: expect.any(String),
+          label: '自定义启动工具',
+          kind: 'custom',
+          executablePath: ' D:\\Demo Tools\\runner.exe ',
+          customLaunch: { version: 1, argv: [{ kind: 'extraArgs' }], lifecycle: 'self' },
+        },
+      ],
+    })
+    if (!tools || tools.version !== 3) throw new Error('Expected a persisted V3 launch-tools registry')
     expect(tools.profiles).toHaveLength(2)
     const created = tools.profiles[1]
     expect(created).toEqual({
@@ -329,7 +370,12 @@ describe('SettingsView shared launch-tools UI persistence', () => {
       label: '自定义启动工具',
       kind: 'custom',
       executablePath: ' D:\\Demo Tools\\runner.exe ',
+      customLaunch: { version: 1, argv: [{ kind: 'extraArgs' }], lifecycle: 'self' },
     })
+    expect(tools.profiles[0]).toEqual(originalTools.profiles[0])
+    expect(tools.profiles[0]).not.toHaveProperty('adapterId')
+    expect(tools.profiles[0]).not.toHaveProperty('customLaunch')
+    expect(originalTools).toEqual(toolRegistry())
     expect(persisted.customAppTitle).toBe('保留的设置标题')
     expect(persisted.image).toMatchObject({ listPageSize: 32, jpegQuality: 87, detailPageSize: 64 })
     expect(persisted.novel.readerSettings).toMatchObject({
@@ -347,7 +393,23 @@ describe('SettingsView shared launch-tools UI persistence', () => {
     expect(persisted.workspaceLayoutSettingsV1).toEqual({
       'settings:fixture': { leftOpen: false, rightOpen: true },
     })
-    expect(savedTools({ game: vm.settings.game })?.profiles[1]).toEqual(created)
+    const currentTools = savedTools({ game: vm.settings.game })
+    expect(currentTools).toEqual(tools)
+    expect(currentTools).not.toBe(tools)
+    expect(currentTools?.profiles).not.toBe(tools.profiles)
+    expect(currentTools?.profiles[0]).not.toBe(tools.profiles[0])
+    expect(currentTools?.profiles[1]).not.toBe(tools.profiles[1])
+    expect(currentTools?.profiles[0]).not.toBe(originalTools.profiles[0])
+    const persistedCustom = tools.profiles[1]
+    const currentCustom = currentTools?.profiles[1]
+    if (!persistedCustom || persistedCustom.kind !== 'custom' || !('customLaunch' in persistedCustom) ||
+      !currentCustom || currentCustom.kind !== 'custom' || !('customLaunch' in currentCustom)) {
+      throw new Error('Expected the saved custom launch template in both snapshots')
+    }
+    expect(currentCustom.customLaunch).not.toBe(persistedCustom.customLaunch)
+    expect(currentCustom.customLaunch.argv).not.toBe(persistedCustom.customLaunch.argv)
+    expect(currentCustom.customLaunch.argv[0]).not.toBe(persistedCustom.customLaunch.argv[0])
+    expect(await saveManager.loadGameLaunchToolsResult()).toEqual({ ok: true, value: tools })
     expect(vm.lastSaveTime).not.toBe(previousSaveTime)
     expect(wrapper.emitted('settings-saved')).toHaveLength(1)
 
@@ -356,7 +418,7 @@ describe('SettingsView shared launch-tools UI persistence', () => {
     saveManager.__resetSettingsSaveStateForTest()
     const reloaded = await mountSettings()
     expect(reloaded.wrapper.element.textContent).toContain(' D:\\Demo Tools\\runner.exe ')
-    expect(savedTools({ game: reloaded.vm.settings.game })?.profiles[1]).toEqual(created)
+    expect(savedTools({ game: reloaded.vm.settings.game })).toEqual(tools)
   })
 
   it('persists an explicitly selected adapter as V2 and reads that exact V2 registry back', async () => {
@@ -535,11 +597,11 @@ describe('SettingsView shared launch-tools UI persistence', () => {
   })
 
   it('refuses an invalid loaded registry without repair and only clears it after the confirmed repair action', async () => {
-    storedSettings = createSettingsSeed({ version: 3, profiles: [] })
+    storedSettings = createSettingsSeed({ version: 4, profiles: [] })
     saveManager.__resetSettingsSaveStateForTest()
     const { wrapper, vm } = await mountSettings()
     expect(wrapper.text()).toContain('INVALID_GAME_LAUNCH_TOOLS')
-    expect(gameSettings(wrapper).launchTools).toEqual({ version: 3, profiles: [] })
+    expect(gameSettings(wrapper).launchTools).toEqual({ version: 4, profiles: [] })
 
     const directAttempt = await vm.saveGameLaunchTools(toolRegistry('replacement'))
     expect(directAttempt).toEqual({ ok: false, reason: 'INVALID_GAME_LAUNCH_TOOLS' })

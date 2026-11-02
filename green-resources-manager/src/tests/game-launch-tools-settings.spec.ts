@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushPromises, mount, shallowMount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { type Plugin } from 'vue'
@@ -7,7 +9,6 @@ import appearanceManager from '../composables/useAppearance'
 import confirmService from '../utils/ConfirmService'
 import notify from '../utils/NotificationService'
 import saveManager from '../utils/SaveManager'
-import SettingsView from '../pages/SettingsView.vue'
 import GameLaunchToolsSettings from '../components/settings/GameLaunchToolsSettings.vue'
 import { DEFAULT_APPEARANCE, buildResetAppearanceSettings, syncLegacyProjection } from '../models/appearance'
 import { type GameLaunchToolsV1, type GameLaunchToolsV2 } from '../types/gameLaunchTools'
@@ -46,6 +47,7 @@ type MemoryElectronApi = {
   sqliteGetSettings: ReturnType<typeof vi.fn>
   themePackagesList: ReturnType<typeof vi.fn>
   getAppVersion: ReturnType<typeof vi.fn>
+  readJsonFile: ReturnType<typeof vi.fn>
 }
 
 const originalLanguage = getCurrentLanguage()
@@ -144,6 +146,21 @@ function createSettingsSeed(launchTools: unknown = registryWith()): Record<strin
   })
 }
 
+function readProjectPageConfig(filePath: string): { success: true; data: unknown } | { success: false; error: string } {
+  const prefix = 'configs/pages/'
+  const fileName = filePath.startsWith(prefix) ? filePath.slice(prefix.length) : ''
+  if (!/^[A-Za-z0-9._-]+\.json$/.test(fileName)) {
+    return { success: false, error: 'Unavailable project page config' }
+  }
+
+  try {
+    const data: unknown = JSON.parse(readFileSync(resolve(process.cwd(), prefix, fileName), 'utf8'))
+    return { success: true, data }
+  } catch {
+    return { success: false, error: 'Unavailable project page config' }
+  }
+}
+
 function makeMemoryElectronApi(): MemoryElectronApi {
   const sqliteSaveSettings = vi.fn(async (settings: Record<string, unknown>) => {
     storedSettings = clone(settings)
@@ -152,7 +169,15 @@ function makeMemoryElectronApi(): MemoryElectronApi {
   const sqliteGetSettings = vi.fn(async () => ({ ok: true, settings: clone(storedSettings) }))
   const themePackagesList = vi.fn().mockResolvedValue({ ok: true, themes: [] })
   const getAppVersion = vi.fn().mockResolvedValue('fixture-version')
-  return { sqliteSaveSettings, sqliteGetSettings, themePackagesList, getAppVersion }
+  const readJsonFile = vi.fn(async (filePath: string) => readProjectPageConfig(filePath))
+  return { sqliteSaveSettings, sqliteGetSettings, themePackagesList, getAppVersion, readJsonFile }
+}
+
+async function loadSettingsView() {
+  const { PageConfigLoader } = await import('../configs/pages/PageConfigLoader')
+  await PageConfigLoader.getInstance().ready()
+  const { default: SettingsView } = await import('../pages/SettingsView.vue')
+  return SettingsView
 }
 
 async function mountSettings(): Promise<VueWrapper> {
@@ -163,6 +188,7 @@ async function mountSettings(): Promise<VueWrapper> {
   await router.push('/')
   await router.isReady()
 
+  const SettingsView = await loadSettingsView()
   const wrapper = shallowMount(SettingsView, {
     global: { plugins: [router, i18n as unknown as Plugin] },
   })
@@ -382,7 +408,7 @@ describe('validateGameLaunchTools', () => {
 
   it.each([
     ['non-record root', () => []],
-    ['unsupported version', () => ({ version: 3, profiles: [] })],
+    ['unsupported version', () => ({ version: 4, profiles: [] })],
     ['V2 profile without an explicit adapterId field', () => ({ version: 2, profiles: [{ id: 'x', label: 'x', kind: 'krkr', executablePath: 'C:\\tool.exe' }] })],
     ['unknown V2 adapter id', () => ({ version: 2, profiles: [{ id: 'x', label: 'x', kind: 'krkr', executablePath: 'C:\\tool.exe', adapterId: 'other-fork' }] })],
     ['unknown key', () => ({ version: 1, profiles: [], extra: true })],
