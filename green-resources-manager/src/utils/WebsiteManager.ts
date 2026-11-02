@@ -1,5 +1,83 @@
 import saveManager from './SaveManager.ts'
 
+type FaviconLoadOutcome =
+  | { ok: true; url: string }
+  | { ok: false; reason: 'invalid-url' | 'aborted' | 'timeout' | 'unavailable' }
+
+type FaviconLoadOptions = {
+  refreshGeneration?: string | number
+  signal?: AbortSignal
+}
+
+const FAVICON_PATHS = [
+  '/favicon.ico',
+  '/favicon-32x32.png',
+  '/favicon-16x16.png',
+  '/apple-touch-icon.png',
+] as const
+const FAVICON_TOTAL_DEADLINE_MS = 8_000
+
+function isHttpUrl(input: string): URL | null {
+  try {
+    const url = new URL(input)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null
+  } catch {
+    return null
+  }
+}
+
+function loadImageAndDecode(url: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject('aborted')
+      return
+    }
+    if (typeof Image === 'undefined') {
+      reject('unavailable')
+      return
+    }
+
+    const image = new Image()
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let onAbort = () => {}
+    const cleanup = () => {
+      if (timer !== null) clearTimeout(timer)
+      image.onload = null
+      image.onerror = null
+      signal?.removeEventListener('abort', onAbort)
+    }
+    const finish = (reason?: string) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      if (reason) reject(reason)
+      else resolve()
+    }
+    onAbort = () => {
+      image.src = ''
+      finish('aborted')
+    }
+    timer = setTimeout(() => {
+      image.src = ''
+      finish('timeout')
+    }, timeoutMs)
+
+    image.referrerPolicy = 'no-referrer'
+    image.onload = () => {
+      void Promise.resolve().then(async () => {
+        if (signal?.aborted) throw 'aborted'
+        if (typeof image.decode !== 'function') throw 'unavailable'
+        await image.decode()
+        if (!(image.naturalWidth > 0 && image.naturalHeight > 0)) throw 'unavailable'
+      }).then(() => finish(), error => finish(typeof error === 'string' ? error : 'unavailable'))
+    }
+    image.onerror = () => finish('unavailable')
+    signal?.addEventListener('abort', onAbort, { once: true })
+    image.src = url
+  })
+}
+
 export class WebsiteManager {
   websites: any[]
   pageId: string
@@ -241,76 +319,57 @@ export class WebsiteManager {
   }
 
   // 获取网站图标URL - 多种策略
-  getFaviconUrl(url) {
+  getFaviconUrl(url, refreshGeneration?: string | number) {
     try {
-      const urlObj = new URL(url)
-      const baseUrl = `${urlObj.protocol}//${urlObj.hostname}`
-      
-      // 返回多个可能的 favicon URL，按优先级排序
-      return [
-        `${baseUrl}/favicon.ico`,           // 标准位置
-        `${baseUrl}/apple-touch-icon.png`,  // Apple touch icon
-        `${baseUrl}/apple-touch-icon-precomposed.png`, // 预合成版本
-        `${baseUrl}/favicon-32x32.png`,     // 32x32 版本
-        `${baseUrl}/favicon-16x16.png`,     // 16x16 版本
-        `https://www.google.com/s2/favicons?domain=${urlObj.hostname}&sz=32`, // Google 服务
-        `https://favicons.githubusercontent.com/${urlObj.hostname}`, // GitHub 服务
-        `https://icons.duckduckgo.com/ip3/${urlObj.hostname}.ico` // DuckDuckGo 服务
-      ]
+      const urlObj = isHttpUrl(url)
+      if (!urlObj) return []
+      const generation = refreshGeneration === undefined ? '' : String(refreshGeneration).slice(0, 24)
+      return FAVICON_PATHS.map(path => {
+        const candidate = new URL(path, urlObj.origin)
+        if (generation) candidate.searchParams.set('__grm_favicon_refresh', generation)
+        return candidate.toString()
+      })
     } catch {
       return []
     }
   }
 
-  // 获取最佳可用的 favicon URL
-  async getBestFaviconUrl(url) {
-    const faviconUrls = this.getFaviconUrl(url)
-    if (!faviconUrls || faviconUrls.length === 0) {
-      return null
-    }
+  async loadBestFaviconUrl(url: string, options: FaviconLoadOptions = {}): Promise<FaviconLoadOutcome> {
+    if (!isHttpUrl(url)) return { ok: false, reason: 'invalid-url' }
+    const faviconUrls = this.getFaviconUrl(url, options.refreshGeneration)
+    if (faviconUrls.length === 0) return { ok: false, reason: 'invalid-url' }
 
-    // 首先尝试 Google 服务（最可靠）
-    const googleFavicon = faviconUrls.find(url => url.includes('google.com/s2/favicons'))
-    if (googleFavicon) {
-      return googleFavicon
+    const deadline = Date.now() + FAVICON_TOTAL_DEADLINE_MS
+    for (const candidate of faviconUrls) {
+      if (options.signal?.aborted) return { ok: false, reason: 'aborted' }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return { ok: false, reason: 'timeout' }
+      try {
+        await loadImageAndDecode(candidate, remaining, options.signal)
+        if (options.signal?.aborted) return { ok: false, reason: 'aborted' }
+        if (Date.now() >= deadline) return { ok: false, reason: 'timeout' }
+        return { ok: true, url: candidate }
+      } catch (error) {
+        if (error === 'aborted' || options.signal?.aborted) return { ok: false, reason: 'aborted' }
+        if (error === 'timeout' || Date.now() >= deadline) return { ok: false, reason: 'timeout' }
+      }
     }
-
-    // 然后尝试 GitHub 服务
-    const githubFavicon = faviconUrls.find(url => url.includes('favicons.githubusercontent.com'))
-    if (githubFavicon) {
-      return githubFavicon
-    }
-
-    // 最后尝试 DuckDuckGo 服务
-    const duckduckgoFavicon = faviconUrls.find(url => url.includes('icons.duckduckgo.com'))
-    if (duckduckgoFavicon) {
-      return duckduckgoFavicon
-    }
-
-    // 如果第三方服务都不可用，返回第一个（标准 favicon.ico）
-    return faviconUrls[0]
+    return { ok: false, reason: Date.now() >= deadline ? 'timeout' : 'unavailable' }
   }
 
-  // 验证 favicon URL 是否可访问
-  async validateFaviconUrl(faviconUrl) {
-    try {
-      // 使用代理服务来避免跨域问题
-      if (faviconUrl.includes('google.com/s2/favicons') || 
-          faviconUrl.includes('favicons.githubusercontent.com') ||
-          faviconUrl.includes('icons.duckduckgo.com')) {
-        return true // 第三方服务通常可用
-      }
+  // 保持既有调用形状，但只在图片实际加载并解码后返回候选。
+  async getBestFaviconUrl(url: string): Promise<string | null> {
+    const result = await this.loadBestFaviconUrl(url)
+    return result.ok ? result.url : null
+  }
 
-      // 对于直接访问的 favicon，使用 HEAD 请求检查
-      const response = await fetch(faviconUrl, {
-        method: 'HEAD',
-        mode: 'no-cors',
-        cache: 'no-cache'
-      })
-      
-      return response.ok || response.type === 'opaque' // opaque 表示跨域成功
-    } catch (error) {
-      console.warn('Favicon 验证失败:', faviconUrl, error.message)
+  // 使用浏览器图片解码验证指定图标，不用 HEAD 或 opaque fetch。
+  async validateFaviconUrl(faviconUrl: string): Promise<boolean> {
+    if (!isHttpUrl(faviconUrl)) return false
+    try {
+      await loadImageAndDecode(faviconUrl, FAVICON_TOTAL_DEADLINE_MS)
+      return true
+    } catch {
       return false
     }
   }

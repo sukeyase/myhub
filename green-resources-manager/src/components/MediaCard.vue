@@ -902,7 +902,8 @@ export default {
         const cover = getFieldValue(this.item.cover)
         const thumbnail = getFieldValue(this.item.thumbnail)
         const thumbnailPath = getFieldValue(this.item.thumbnailPath)
-        return cover || thumbnail || thumbnailPath || ''
+        const favicon = this.type === 'website' ? getFieldValue(this.item.favicon) : ''
+        return cover || thumbnail || thumbnailPath || favicon || ''
       }
       
       // 游戏类型且没有封面和截图，返回空字符串（会在 resolveImage 中处理为默认图片）

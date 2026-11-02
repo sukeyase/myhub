@@ -42,6 +42,17 @@ export class Website extends BaseResources {
 		editType: new FormField_Text('网站URL', true)
 	})
 
+	// 被动显示元数据：保存已刷新的站点图标与既有自选封面。
+	favicon: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		defaultValue: ''
+	})
+
+	coverPath: ResourceField<string> = new ResourceField<string>({
+		saveable: true,
+		defaultValue: ''
+	})
+
 	openWith: ResourceField<ResourceOpenWithChoice | null> = new ResourceField<ResourceOpenWithChoice | null>({
 		saveable: true,
 		defaultValue: null
@@ -83,6 +94,8 @@ export class Website extends BaseResources {
 			name: this.name.value || '',
 			description: this.description.value || '',
 			resourcePath: this.resourcePath.value || '',
+			favicon: this.favicon.value || '',
+			coverPath: this.coverPath.value || '',
 			openWith: cloneOpenWithJsonValue(this.openWith.value),
 			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],

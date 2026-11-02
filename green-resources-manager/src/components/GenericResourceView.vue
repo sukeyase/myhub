@@ -813,6 +813,7 @@ import { VideoFolder } from '@resources/videoFolder.ts'
 import { ResourceField } from '../configs/resources/base/ResourceField.ts'
 import { Novel } from '@resources/novel.ts'
 import { Website } from '@resources/website.ts'
+import websiteManager from '../utils/WebsiteManager'
 import { Audio } from '@resources/audio.ts'
 import { AudioFolder } from '@resources/audioFolder.ts'
 import { Other } from '@resources/other.ts'
@@ -2241,6 +2242,17 @@ export default defineComponent({
       readonly parentFolderId: string | null
     }
 
+    type WebsiteFaviconRefreshOperation = {
+      readonly target: ResourceMenuMutationTarget
+      readonly resource: Website
+      readonly sourcePath: string
+      readonly sequence: number
+      readonly controller: AbortController
+      cancelled: boolean
+      completed: boolean
+      stopResourcePathWatch: (() => void) | null
+    }
+
     type ExecutableMenuActionKey = 'launch' | 'launchWithLocale' | 'terminate'
     type ExecutableMenuActionSnapshot = {
       readonly target: ResourceMenuMutationTarget | null
@@ -2264,7 +2276,13 @@ export default defineComponent({
       sourcePath: string
       saver: ReturnType<typeof createScopedResourceSaver>
     }>()
+    const websiteFaviconRefreshByResource = new WeakMap<object, WebsiteFaviconRefreshOperation>()
+    const websiteFaviconRefreshOperations = new Set<WebsiteFaviconRefreshOperation>()
+    let websiteFaviconRefreshSequence = 0
+    let websiteFaviconRefreshDisposed = false
     onBeforeUnmount(() => {
+      websiteFaviconRefreshDisposed = true
+      for (const operation of [...websiteFaviconRefreshOperations]) cancelWebsiteFaviconRefresh(operation)
       cacheOnlyResourceSavers.clear()
       sourceScopedResourceActionSavers.clear()
     })
@@ -2827,6 +2845,157 @@ export default defineComponent({
     const saveData = () => {
       const scope = captureBatchSaveScope()
       return enqueueResourceViewWrite(scope, persistPageScope)
+    }
+
+    const websiteFaviconSourcePath = (resource: Website): string | null => {
+      const value = BaseResources.extractPrimitiveValue((resource as any).resourcePath)
+      return typeof value === 'string' ? value : null
+    }
+
+    const releaseWebsiteFaviconRefresh = (operation: WebsiteFaviconRefreshOperation): void => {
+      operation.stopResourcePathWatch?.()
+      operation.stopResourcePathWatch = null
+      websiteFaviconRefreshOperations.delete(operation)
+      const key = toRaw(operation.resource) as object
+      if (websiteFaviconRefreshByResource.get(key) === operation) {
+        websiteFaviconRefreshByResource.delete(key)
+      }
+    }
+
+    function cancelWebsiteFaviconRefresh(operation: WebsiteFaviconRefreshOperation): void {
+      if (operation.cancelled || operation.completed) return
+      operation.cancelled = true
+      operation.controller.abort()
+      releaseWebsiteFaviconRefresh(operation)
+    }
+
+    const isWebsiteFaviconRefreshCurrent = (operation: WebsiteFaviconRefreshOperation): boolean =>
+      !websiteFaviconRefreshDisposed &&
+      !operation.cancelled &&
+      !pageWrites.isPreparing() &&
+      operation.target.canonicalType === 'website' &&
+      sameResourceObjectReference(operation.target.resource, operation.resource) &&
+      isResourceMenuMutationTargetCurrent(operation.target) &&
+      websiteFaviconSourcePath(operation.resource) === operation.sourcePath
+
+    const cancelStaleWebsiteFaviconRefreshes = (): void => {
+      for (const operation of [...websiteFaviconRefreshOperations]) {
+        if (!isWebsiteFaviconRefreshCurrent(operation)) cancelWebsiteFaviconRefresh(operation)
+      }
+    }
+
+    watch(() => [batchSaveScopeKey.value, currentPageId.value, isFolderWindow.value, ...items.value], cancelStaleWebsiteFaviconRefreshes, { flush: 'sync' })
+    watch(() => {
+      const current: unknown[] = []
+      for (const [folderId, cache] of folderTree.childrenCache.value.entries()) {
+        current.push(folderId)
+        for (const resource of cache.resources) current.push(resource)
+      }
+      return current
+    }, cancelStaleWebsiteFaviconRefreshes, { flush: 'sync' })
+
+    const handleRefreshWebsiteFavicon = async (resource: unknown): Promise<void> => {
+      if (!(resource instanceof Website) || pageWrites.isPreparing()) return
+      const target = captureResourceMenuMutationTarget(resource)
+      if (!target || target.canonicalType !== 'website' || !isResourceMenuMutationTargetCurrent(target)) return
+      const sourcePath = websiteFaviconSourcePath(resource)
+      if (sourcePath === null || !sourcePath.trim()) {
+        notify.toast('error', '刷新图标', '网站地址无效，未发送请求')
+        return
+      }
+
+      const resourceKey = toRaw(resource) as object
+      const existing = websiteFaviconRefreshByResource.get(resourceKey)
+      if (existing && isWebsiteFaviconRefreshCurrent(existing)) {
+        notify.toast('info', '刷新图标', '该网站的图标正在刷新')
+        return
+      }
+      if (existing) cancelWebsiteFaviconRefresh(existing)
+
+      const operation: WebsiteFaviconRefreshOperation = {
+        target,
+        resource,
+        sourcePath,
+        sequence: ++websiteFaviconRefreshSequence,
+        controller: new AbortController(),
+        cancelled: false,
+        completed: false,
+        stopResourcePathWatch: null,
+      }
+      websiteFaviconRefreshByResource.set(resourceKey, operation)
+      websiteFaviconRefreshOperations.add(operation)
+      operation.stopResourcePathWatch = watch(
+        () => websiteFaviconSourcePath(resource),
+        value => { if (value !== sourcePath) cancelWebsiteFaviconRefresh(operation) },
+        { flush: 'sync' },
+      )
+
+      try {
+        if (!isWebsiteFaviconRefreshCurrent(operation)) return
+        const loaded = await websiteManager.loadBestFaviconUrl(sourcePath, {
+          refreshGeneration: operation.sequence.toString(36),
+          signal: operation.controller.signal,
+        })
+        if (!isWebsiteFaviconRefreshCurrent(operation)) return
+        if (!loaded.ok) {
+          notify.toast('error', '刷新图标', '未能加载网站图标，原图标已保留')
+          return
+        }
+
+        const result = await enqueueResourceViewWrite(target.scope, async currentScope => {
+          if (!isBatchSaveScopeCurrent(currentScope) || !isWebsiteFaviconRefreshCurrent(operation)) return 'stale' as const
+          const currentItem = currentScope.items.find(candidate => sameResourceObjectReference(candidate, resource))
+          if (!target.cacheOnly && !currentItem) return 'stale' as const
+
+          const before = resource.getSaveData() as Record<string, unknown>
+          const id = BaseResources.extractPrimitiveValue(before.id)
+          const rawType = BaseResources.extractPrimitiveValue(before.resourceType)
+          if (String(id ?? '').trim() !== target.id || rawType !== target.rawType) return 'stale' as const
+          const candidateData = { ...before, favicon: loaded.url }
+
+          if (target.cacheOnly) {
+            await getCacheOnlyResourceSaver(target).saveResourceCandidate(resource, candidateData)
+          } else if (isFolderWindow.value) {
+            await scopedSaver.saveResourceCandidate(resource, candidateData)
+          } else {
+            const pageId = pageConfig.value?.id
+            const api = window.electronAPI
+            if (!pageId || !api || typeof api.sqliteSavePageResources !== 'function') {
+              throw new Error('SAVE_SERVICE_UNAVAILABLE')
+            }
+            const saveableData = currentScope.items.map(item =>
+              sameResourceObjectReference(item, resource)
+                ? candidateData
+                : (item as BaseResources).getSaveData(),
+            )
+            const saved = await api.sqliteSavePageResources(pageId, saveableData)
+            if (!saved?.ok) throw new Error('SAVE_FAILED')
+          }
+
+          if (!isBatchSaveScopeCurrent(currentScope) || !isWebsiteFaviconRefreshCurrent(operation)) return 'stale' as const
+          if (target.cacheOnly) {
+            projectSavedCandidateToCache(target, before, candidateData)
+          } else {
+            const faviconField = (resource as any).favicon
+            if (faviconField instanceof ResourceField) faviconField.value = loaded.url
+            else (resource as any).favicon = loaded.url
+          }
+          return 'saved' as const
+        })
+
+        if (result === 'saved' && isWebsiteFaviconRefreshCurrent(operation)) {
+          notify.toast('success', '刷新图标', '网站图标已更新')
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (message !== 'RESOURCE_SCOPE_CHANGED' && message !== 'EXIT_IN_PROGRESS' &&
+            isWebsiteFaviconRefreshCurrent(operation)) {
+          notify.toast('error', '刷新图标', '保存失败，原图标已保留')
+        }
+      } finally {
+        operation.completed = true
+        releaseWebsiteFaviconRefresh(operation)
+      }
     }
 
     type NovelActionSourceCapture = {
@@ -6240,8 +6409,7 @@ export default defineComponent({
     contextMenuHandlers.read = (item) => handleResourceAction(item)
     contextMenuHandlers['read-v2'] = (item) => handleResourceAction(item, { handlerName: 'openEpubReaderV2' })
     contextMenuHandlers.visit = (item) => handleResourceAction(item)
-    // 这些菜单键已有生产菜单定义；当前 GRV 没有额外的 favicon/播放列表状态所有者，保持安全无副作用。
-    contextMenuHandlers['refresh-favicon'] = () => {}
+    contextMenuHandlers['refresh-favicon'] = (item: unknown) => handleRefreshWebsiteFavicon(item)
     contextMenuHandlers.addToPlaylist = (item) => {
       const id = BaseResources.extractPrimitiveValue(item.id)
       const filePath = getResourceFilePath(item)
