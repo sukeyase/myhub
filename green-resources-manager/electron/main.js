@@ -78,7 +78,16 @@ let databaseSnapshotControl = null
 const { createApplicationExitCoordinator } = require('./services/application-exit')
 const applicationExit = createApplicationExitCoordinator({
   getWindow: () => mainWindowModule.getMainWindow(),
-  stopServices: async () => {
+  stopServices: async (attemptContext) => {
+    if (!attemptContext || typeof attemptContext.attemptId !== 'string' ||
+        !['quit', 'restore'].includes(attemptContext.kind)) return { ok: false }
+    const gate = await gameProcess.beginApplicationExit(attemptContext.attemptId, attemptContext.kind)
+    if (!gate || gate.ok !== true) {
+      return attemptContext.kind === 'restore' && gate?.code === 'EXIT_GAME_SESSION_BUSY'
+        ? { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+        : { ok: false }
+    }
+    if (!gameProcess.isApplicationExitCurrent(attemptContext.attemptId, attemptContext.kind)) return { ok: false }
     const results = await Promise.allSettled([
       Promise.resolve().then(() => apiServer.stopHttpServer()),
       databaseSnapshotControl
@@ -86,32 +95,44 @@ const applicationExit = createApplicationExitCoordinator({
         : Promise.resolve({ ok: true }),
       Promise.resolve().then(() => systemHandlers.stopArchiveOperationsAndWait()),
     ])
-    return { ok: results.every(result => result.status === 'fulfilled' && result.value?.ok === true) }
+    if (!results.every(result => result.status === 'fulfilled' && result.value?.ok === true) ||
+        !gameProcess.isApplicationExitCurrent(attemptContext.attemptId, attemptContext.kind)) return { ok: false }
+    if (attemptContext.kind === 'quit') {
+      const checkpoint = await gameProcess.checkpointApplicationQuit(attemptContext.attemptId)
+      if (!checkpoint || checkpoint.ok !== true ||
+          !gameProcess.isApplicationExitCurrent(attemptContext.attemptId, attemptContext.kind)) return { ok: false }
+    }
+    return { ok: true }
   },
+  onExitAborted: (attemptId, code) => gameProcess.abortApplicationExit(attemptId, code),
   quit: () => app.quit(),
   notifyFailure: (code) => {
     console.error('[Main] Application exit kept open:', code)
     const servicesMayBeStopped = ['EXIT_SERVICE_FAILED', 'EXIT_SERVICE_TIMEOUT', 'EXIT_RESUME_FAILED', 'EXIT_RESTORE_FAILED', 'EXIT_RESTORE_RECOVERY_REQUIRED'].includes(code)
+    const gameSessionBusy = code === 'EXIT_GAME_SESSION_BUSY'
     const restoreNeedsRecovery = code === 'EXIT_RESTORE_RECOVERY_REQUIRED'
+    const retryAvailable = servicesMayBeStopped || gameSessionBusy
     const options = {
       type: 'warning',
       title: '暂时无法退出',
       message: '退出尚未完成，应用已保持打开。',
       detail: restoreNeedsRecovery
         ? '恢复或重启请求未能安全完成或撤销。后台服务可能已经停止；请保持应用打开，检查测试配置目录后再处理，避免重复安排重启。'
+        : gameSessionBusy
+        ? '游戏仍在运行、启动中或有统计尚未完成保存。请结束游戏或等待统计保存后重试恢复。'
         : servicesMayBeStopped
         ? '退出前的保存已完成，但后台服务未能确认全部停止。HTTP API 和数据库快照功能可能已停止或仍在停止；保留窗口不代表这些功能已恢复。可重试退出，或暂时保持打开检查状态。'
         : '未丢弃待保存的数据。请检查保存状态后重试退出。',
-      buttons: restoreNeedsRecovery ? ['保持打开'] : servicesMayBeStopped ? ['重试退出', '保持打开'] : ['确定'],
-      defaultId: servicesMayBeStopped && !restoreNeedsRecovery ? 1 : 0,
-      cancelId: servicesMayBeStopped && !restoreNeedsRecovery ? 1 : 0,
+      buttons: restoreNeedsRecovery ? ['保持打开'] : retryAvailable ? ['重试退出', '保持打开'] : ['确定'],
+      defaultId: retryAvailable && !restoreNeedsRecovery ? 1 : 0,
+      cancelId: retryAvailable && !restoreNeedsRecovery ? 1 : 0,
     }
     const window = mainWindowModule.getMainWindow()
     const warning = window && !window.isDestroyed()
       ? dialog.showMessageBox(window, options)
       : dialog.showMessageBox(options)
     Promise.resolve(warning).then(result => {
-      if (servicesMayBeStopped && !restoreNeedsRecovery && result.response === 0) applicationExit.retry()
+      if (retryAvailable && !restoreNeedsRecovery && result.response === 0) applicationExit.retry()
     }).catch(() => {})
   },
 })

@@ -110,6 +110,9 @@ const electronApi = {
   launchGameWithLocale: (localeEmulatorPath, executablePath, gameName) => ipcRenderer.invoke('launch-game-with-locale', localeEmulatorPath, executablePath, gameName),
   // Force terminate game
   terminateGame: (executablePath, gameName) => ipcRenderer.invoke('terminate-game', executablePath, gameName),
+  launchGameSession: (input) => ipcRenderer.invoke('launch-game-session', input),
+  terminateGameSession: (input) => ipcRenderer.invoke('terminate-game-session', input),
+  syncGameSessions: (input) => ipcRenderer.invoke('sync-game-sessions', input),
   // Get all window titles by PID
   getAllWindowTitlesByPID: (pid) => ipcRenderer.invoke('get-all-window-titles-by-pid', pid),
   
@@ -245,6 +248,10 @@ const electronApi = {
   onGameProcessEnded: (callback) => {
     ipcRenderer.on('game-process-ended', callback)
     return () => ipcRenderer.removeListener('game-process-ended', callback)
+  },
+  onGameSessionChanged: (callback) => {
+    ipcRenderer.on('game-session-changed', callback)
+    return () => ipcRenderer.removeListener('game-session-changed', callback)
   },
   onGlobalScreenshotTrigger: (callback) => ipcRenderer.on('global-screenshot-trigger', callback),
   onFlashPlayerError: (callback) => ipcRenderer.on('flash-player-error', callback),

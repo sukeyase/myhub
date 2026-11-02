@@ -57,6 +57,283 @@ function mapSaveError(err) {
   return { ok: false, code: 'DATABASE_ERROR', message: '保存失败，请稍后重试' }
 }
 
+const EXECUTABLE_SESSION_TABLES = new Set(['games', 'software'])
+const EXECUTABLE_SESSION_MARKER_FIELDS = Object.freeze([
+  'version', 'sessionId', 'revision', 'phase', 'confirmedAt',
+  'durationSeconds', 'accountedSeconds', 'lastCheckpointAt',
+])
+
+function isPlainRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isNonnegativeFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function isExecutableSessionMarker(value) {
+  if (!isPlainRecord(value)) return false
+  const keys = Reflect.ownKeys(value)
+  if (keys.some(key => typeof key !== 'string' || !EXECUTABLE_SESSION_MARKER_FIELDS.includes(key))) return false
+  if (value.version !== 1 || typeof value.sessionId !== 'string' || value.sessionId.length === 0 ||
+      !Number.isSafeInteger(value.revision) || value.revision < 1 ||
+      !['started', 'ended'].includes(value.phase) ||
+      !Number.isSafeInteger(value.confirmedAt) || value.confirmedAt < 0 ||
+      !Number.isSafeInteger(value.durationSeconds) || value.durationSeconds < 0 ||
+      !Number.isSafeInteger(value.accountedSeconds) || value.accountedSeconds < 0) return false
+  if (value.phase === 'ended' && value.durationSeconds !== value.accountedSeconds) return false
+  if (value.phase === 'started' && value.durationSeconds !== value.accountedSeconds) return false
+  return value.lastCheckpointAt === undefined ||
+    (Number.isSafeInteger(value.lastCheckpointAt) && value.lastCheckpointAt >= 0)
+}
+
+function sameExecutableSessionMarker(left, right) {
+  if (left === null || left === undefined) return right === null || right === undefined
+  if (right === null || right === undefined || !isExecutableSessionMarker(left) || !isExecutableSessionMarker(right)) return false
+  return EXECUTABLE_SESSION_MARKER_FIELDS.every(key => left[key] === right[key])
+}
+
+function readExecutableSessionStats(payload, managed) {
+  if (!isPlainRecord(payload)) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  const readNumber = (key, fallback, predicate) => {
+    if (!Object.prototype.hasOwnProperty.call(payload, key) || payload[key] === null) {
+      return managed ? { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' } : { ok: true, value: fallback }
+    }
+    return predicate(payload[key])
+      ? { ok: true, value: payload[key] }
+      : { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  }
+  const playTime = readNumber('playTime', 0, isNonnegativeFiniteNumber)
+  const playCount = readNumber('playCount', 0, value => Number.isSafeInteger(value) && value >= 0)
+  let visitedSessions
+  if (!Object.prototype.hasOwnProperty.call(payload, 'visitedSessions') || payload.visitedSessions === null) {
+    if (managed) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+    visitedSessions = []
+  } else if (Array.isArray(payload.visitedSessions) && payload.visitedSessions.every(value => typeof value === 'string')) {
+    visitedSessions = [...payload.visitedSessions]
+  } else {
+    return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  }
+  if (!playTime.ok) return playTime
+  if (!playCount.ok) return playCount
+  return { ok: true, value: { playTime: playTime.value, playCount: playCount.value, visitedSessions } }
+}
+
+function executableSessionMarkerFromPayload(payload) {
+  if (!Object.prototype.hasOwnProperty.call(payload, 'executableSessionV1') || payload.executableSessionV1 === null) {
+    return { ok: true, value: null }
+  }
+  return isExecutableSessionMarker(payload.executableSessionV1)
+    ? { ok: true, value: payload.executableSessionV1 }
+    : { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+}
+
+function validateExecutableSessionOperation(input) {
+  if (!isPlainRecord(input) || !isPlainRecord(input.resourceRef)) return null
+  const identity = canonicalResourceIdentity(input.resourceRef.resourceType)
+  const resourceId = input.resourceRef.resourceId
+  if (!EXECUTABLE_SESSION_TABLES.has(identity) || typeof resourceId !== 'string' || resourceId.length === 0 ||
+      typeof input.sessionId !== 'string' || input.sessionId.length === 0 ||
+      !['start', 'end', 'checkpoint'].includes(input.phase) ||
+      !Number.isSafeInteger(input.confirmedAt) || input.confirmedAt < 0 ||
+      !Number.isFinite(new Date(input.confirmedAt).getTime())) return null
+  if (input.expectedMarker !== null && input.expectedMarker !== undefined && !isExecutableSessionMarker(input.expectedMarker)) return null
+  if (input.phase === 'end' && (!Number.isSafeInteger(input.durationSeconds) || input.durationSeconds < 0)) return null
+  if (input.phase === 'checkpoint' && (!Number.isSafeInteger(input.elapsedSeconds) || input.elapsedSeconds < 0)) return null
+  if (input.checkpointAt !== undefined && (!Number.isSafeInteger(input.checkpointAt) || input.checkpointAt < 0)) return null
+  return { identity, resourceId, expectedMarker: input.expectedMarker ?? null }
+}
+
+function applyExecutableSessionOperation(db, input) {
+  const operation = validateExecutableSessionOperation(input)
+  if (!operation) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  const tableName = identityToTableName(operation.identity)
+  if (!EXECUTABLE_SESSION_TABLES.has(tableName)) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  const row = db.prepare(`SELECT jsonData FROM "${tableName}" WHERE id = ?`).get(operation.resourceId)
+  if (!row) return { ok: true, status: 'resource-missing', stats: null, marker: null }
+  if (typeof row.jsonData !== 'string') return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+
+  let payload
+  try { payload = JSON.parse(row.jsonData) } catch (_) { return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' } }
+  if (!isPlainRecord(payload)) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  if (payload.resourceType !== undefined && payload.resourceType !== null &&
+      canonicalResourceIdentity(payload.resourceType) !== operation.identity) {
+    return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  }
+
+  const markerResult = executableSessionMarkerFromPayload(payload)
+  if (!markerResult.ok) return markerResult
+  const currentMarker = markerResult.value
+  const managed = currentMarker !== null
+  const statsResult = readExecutableSessionStats(payload, managed)
+  if (!statsResult.ok) return statsResult
+  const stats = statsResult.value
+  const marker = currentMarker
+  const expectedMarker = operation.expectedMarker
+  const sameCurrentSession = marker?.sessionId === input.sessionId && marker.confirmedAt === input.confirmedAt
+
+  if (sameCurrentSession && marker.phase === 'ended') {
+    return { ok: true, status: 'saved', marker: { ...marker }, stats }
+  }
+  if (input.phase === 'start' && sameCurrentSession && marker.phase === 'started') {
+    return { ok: true, status: 'saved', marker: { ...marker }, stats }
+  }
+  if (input.phase === 'checkpoint' && sameCurrentSession && marker.phase === 'started') {
+    const elapsedSeconds = input.elapsedSeconds
+    const delta = Math.max(0, elapsedSeconds - marker.accountedSeconds)
+    if (delta === 0) return { ok: true, status: 'saved', marker: { ...marker }, stats }
+    const nextPlayTime = stats.playTime + delta
+    const nextRevision = marker.revision + 1
+    if (!Number.isFinite(nextPlayTime) || !Number.isSafeInteger(nextRevision)) {
+      return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+    }
+    const checkpointMarker = {
+      version: 1,
+      sessionId: input.sessionId,
+      revision: nextRevision,
+      phase: 'started',
+      confirmedAt: input.confirmedAt,
+      durationSeconds: elapsedSeconds,
+      accountedSeconds: elapsedSeconds,
+      ...(input.checkpointAt !== undefined ? { lastCheckpointAt: input.checkpointAt } : {}),
+    }
+    return persistExecutableSessionRow(db, tableName, operation.resourceId, payload, {
+      ...stats,
+      playTime: nextPlayTime,
+    }, checkpointMarker)
+  }
+
+  if (!sameExecutableSessionMarker(marker, expectedMarker) && !sameCurrentSession) {
+    return { ok: false, code: 'EXECUTABLE_SESSION_CONFLICT' }
+  }
+
+  const nextRevision = (marker?.revision ?? 0) + 1
+  if (!Number.isSafeInteger(nextRevision)) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  const nextStats = { ...stats, visitedSessions: [...stats.visitedSessions] }
+  let nextMarker
+
+  if (input.phase === 'start') {
+    if (!Number.isSafeInteger(nextStats.playCount + 1)) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+    nextStats.playCount += 1
+    nextStats.visitedSessions.push(new Date(input.confirmedAt).toISOString())
+    nextMarker = {
+      version: 1,
+      sessionId: input.sessionId,
+      revision: nextRevision,
+      phase: 'started',
+      confirmedAt: input.confirmedAt,
+      durationSeconds: 0,
+      accountedSeconds: 0,
+    }
+  } else if (input.phase === 'end') {
+    const finalSeconds = input.durationSeconds
+    const accountedSeconds = sameCurrentSession && marker.phase === 'started' ? marker.accountedSeconds : 0
+    const delta = Math.max(0, finalSeconds - accountedSeconds)
+    nextStats.playTime += delta
+    if (!Number.isFinite(nextStats.playTime)) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+    if (!sameCurrentSession) {
+      if (!Number.isSafeInteger(nextStats.playCount + 1)) return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+      nextStats.playCount += 1
+      nextStats.visitedSessions.push(new Date(input.confirmedAt).toISOString())
+    }
+    nextMarker = {
+      version: 1,
+      sessionId: input.sessionId,
+      revision: nextRevision,
+      phase: 'ended',
+      confirmedAt: input.confirmedAt,
+      durationSeconds: finalSeconds,
+      accountedSeconds: finalSeconds,
+    }
+  } else {
+    const elapsedSeconds = input.elapsedSeconds
+    const delta = Math.max(0, elapsedSeconds)
+    nextStats.playTime += delta
+    if (!Number.isFinite(nextStats.playTime) || !Number.isSafeInteger(nextStats.playCount + 1)) {
+      return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+    }
+    nextStats.playCount += 1
+    nextStats.visitedSessions.push(new Date(input.confirmedAt).toISOString())
+    nextMarker = {
+      version: 1,
+      sessionId: input.sessionId,
+      revision: nextRevision,
+      phase: 'started',
+      confirmedAt: input.confirmedAt,
+      durationSeconds: elapsedSeconds,
+      accountedSeconds: elapsedSeconds,
+      ...(input.checkpointAt !== undefined ? { lastCheckpointAt: input.checkpointAt } : {}),
+    }
+  }
+
+  return persistExecutableSessionRow(db, tableName, operation.resourceId, payload, nextStats, nextMarker)
+}
+
+function persistExecutableSessionRow(db, tableName, resourceId, payload, stats, marker) {
+  const nextPayload = {
+    ...payload,
+    playTime: stats.playTime,
+    playCount: stats.playCount,
+    visitedSessions: [...stats.visitedSessions],
+    executableSessionV1: marker,
+  }
+  const result = db.prepare(`UPDATE "${tableName}" SET jsonData = ? WHERE id = ?`)
+    .run(JSON.stringify(nextPayload), resourceId)
+  if (!result || result.changes !== 1) {
+    return { ok: true, status: 'resource-missing', stats: null, marker: null }
+  }
+  return { ok: true, status: 'saved', marker: { ...marker }, stats: {
+    playTime: stats.playTime,
+    playCount: stats.playCount,
+    visitedSessions: [...stats.visitedSessions],
+  } }
+}
+
+/** B2 private transaction seam. A batch commits all present resource rows atomically. */
+function recordExecutableSessionStatsTx(db, input) {
+  if (!db || typeof db.prepare !== 'function' || typeof db.transaction !== 'function') {
+    return { ok: false, code: 'EXECUTABLE_SESSION_DATA_INVALID' }
+  }
+  const operations = isPlainRecord(input) && Array.isArray(input.operations) ? input.operations : [input]
+  if (operations.length === 0) return { ok: true, results: [] }
+  let results = []
+  try {
+    const run = db.transaction(() => {
+      results = []
+      for (const operation of operations) {
+        const result = applyExecutableSessionOperation(db, operation)
+        if (!result.ok) {
+          const error = new Error(result.code)
+          error.bizCode = result.code
+          throw error
+        }
+        results.push(result)
+      }
+    })
+    run.immediate()
+    return { ok: true, result: results.length === 1 && !(isPlainRecord(input) && Array.isArray(input.operations)) ? results[0] : undefined, results }
+  } catch (error) {
+    return { ok: false, code: error && error.bizCode ? error.bizCode : 'DATABASE_ERROR' }
+  }
+}
+
+function recordExecutableSessionStats(input) {
+  let db = null
+  let result = null
+  try {
+    const Database = require('better-sqlite3')
+    db = new Database(getDatabasePath())
+    result = recordExecutableSessionStatsTx(db, input)
+    return result
+  } catch (error) {
+    return { ok: false, code: error && error.bizCode ? error.bizCode : (error && error.code === 'SQLITE_BUSY' ? 'DATABASE_BUSY' : 'DATABASE_ERROR') }
+  } finally {
+    if (db && db.open) {
+      try { db.close() } catch (_) { /* a committed transaction remains committed */ }
+    }
+  }
+}
+
 /**
  * Phase 12: 在 IMMEDIATE 写事务内规范化资源保存载荷并继承数据库权威 isFavorite。
  *
@@ -121,6 +398,7 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
     // 容器新建规则：新建容器行强制 false（即使传入严格 true；含请求为 audioFolder 且内层缺类型的情况）
     if (CONTAINER_IDENTITIES.has(payloadIdentity)) fav = false
     inner.isFavorite = fav
+    if (EXECUTABLE_SESSION_TABLES.has(tableName)) delete inner.executableSessionV1
   } else {
     let current
     try {
@@ -131,6 +409,21 @@ function normalizeResourcePayloadForSave(db, tableName, resource, requestedIdent
     }
     // 只从数据库继承当前收藏状态（true/1 → true，其余 → false）；容器行历史值被动保留
     inner.isFavorite = current.isFavorite === true || current.isFavorite === 1
+    if (EXECUTABLE_SESSION_TABLES.has(tableName)) {
+      const sessionMarker = executableSessionMarkerFromPayload(current)
+      if (!sessionMarker.ok) return { ok: false, code: 'EXISTING_ROW_CORRUPTED' }
+      if (sessionMarker.value) {
+        const sessionStats = readExecutableSessionStats(current, true)
+        if (!sessionStats.ok) return { ok: false, code: 'EXISTING_ROW_CORRUPTED' }
+        inner.playTime = sessionStats.value.playTime
+        inner.playCount = sessionStats.value.playCount
+        inner.visitedSessions = [...sessionStats.value.visitedSessions]
+        inner.executableSessionV1 = { ...sessionMarker.value }
+      } else {
+        // The renderer cannot create, remove, or replay the private marker.
+        delete inner.executableSessionV1
+      }
+    }
     // TXT state has its own transactional/CAS owner. Ordinary card/page saves
     // carry stale copies (e.g. visitedSessions on reopen), so preserve all eight
     // authoritative fields under this same IMMEDIATE write lock. PDF page and
@@ -1860,4 +2153,4 @@ function getExistingDatabasePathForSnapshot() {
   })
 }
 
-module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, migrateOldSqlToJsonFormat, migrateAchievementsFromJson, migrateSettingsFromJson, getSettingsFromSqlite, saveSettingsToSqlite, migrateUserFromJson, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, __setTestDbPath, __resetTestDbPath }
+module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, migrateOldSqlToJsonFormat, migrateAchievementsFromJson, migrateSettingsFromJson, getSettingsFromSqlite, saveSettingsToSqlite, migrateUserFromJson, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }

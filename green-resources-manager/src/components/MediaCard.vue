@@ -275,6 +275,20 @@ function getFieldValue(field) {
   return field
 }
 
+function getGameSessionResourceRef(item) {
+  const rawType = getFieldValue(item?.resourceType) ?? item?.constructor?.name
+  const type = String(rawType ?? '').trim().toLowerCase()
+  const resourceType = type === 'game' || type === 'games'
+    ? 'games'
+    : type === 'software' || type === 'soft'
+      ? 'software'
+      : null
+  const rawId = getFieldValue(item?.id)
+  if (!resourceType || (typeof rawId !== 'string' && typeof rawId !== 'number')) return null
+  const resourceId = String(rawId).trim()
+  return resourceId ? { resourceType, resourceId } : null
+}
+
 /**
  * 获取游戏的可执行路径（使用 resourcePath）
  */
@@ -693,28 +707,42 @@ export default {
       
       return config.stats.map(statConfig => {
         const fieldValue = getNestedFieldValue(this.item, statConfig.field)
+        let displayValue = fieldValue
+        if (
+          this.isRunning &&
+          statConfig.field === 'playTime' &&
+          typeof window.electronAPI?.launchGameSession === 'function' &&
+          this.gameRunningStore
+        ) {
+          const resourceRef = getGameSessionResourceRef(this.item)
+          if (resourceRef) {
+            const numericFallback = typeof fieldValue === 'number' ? fieldValue : Number(fieldValue)
+            const fallbackPlayTime = Number.isFinite(numericFallback) && numericFallback >= 0 ? numericFallback : 0
+            displayValue = this.gameRunningStore.getGameSessionDisplayPlayTime(resourceRef, fallbackPlayTime)
+          }
+        }
         let rendered = ''
         
         if (statConfig.render) {
           // 使用自定义渲染函数
-          rendered = statConfig.render(fieldValue, this.item)
+          rendered = statConfig.render(displayValue, this.item)
         } else if (statConfig.formatter) {
           // 使用格式化函数
           const formatter = this[statConfig.formatter]
           if (typeof formatter === 'function') {
-            rendered = formatter(fieldValue)
+            rendered = formatter(displayValue)
           } else {
-            rendered = String(fieldValue || '')
+            rendered = String(displayValue || '')
           }
         } else {
           // 默认显示
-          rendered = String(fieldValue || '')
+          rendered = String(displayValue || '')
         }
         
         return {
           ...statConfig,
           rendered,
-          value: fieldValue
+          value: displayValue
         }
       }).filter(stat => {
         const hasEmptyValue = stat.value === null || stat.value === undefined || stat.value === ''
@@ -866,6 +894,10 @@ export default {
         return 0
       }
       
+      if (typeof window.electronAPI?.launchGameSession === 'function') {
+        const resourceRef = getGameSessionResourceRef(this.item)
+        return resourceRef ? this.gameRunningStore.getGameSessionDisplayDuration(resourceRef) : 0
+      }
       return this.gameRunningStore.getSessionDuration(getFieldValue(this.item.id))
     },
     // 根据评分获取边框类名
@@ -1747,6 +1779,11 @@ export default {
     
   },
   created() {
+    // Read the shared modern session projection in read-only aggregate cards too;
+    // this does not register a second listener or mutate the item.
+    if (typeof window.electronAPI?.launchGameSession === 'function') {
+      this.gameRunningStore = useGameRunningStore()
+    }
     // 主题资产租约：只 acquire 一次（getter 内仅只读 getThemePack，不重复 acquire）
     this._releaseThemeLease = acquireThemeAssets()
   },

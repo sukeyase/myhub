@@ -11,7 +11,8 @@ function fixture() {
   const stopServices = vi.fn(async () => ({ ok: true }))
   const quit = vi.fn()
   const notifyFailure = vi.fn()
-  const coordinator = createApplicationExitCoordinator({ getWindow, stopServices, quit, notifyFailure, timeoutMs: 100 })
+  const onExitAborted = vi.fn()
+  const coordinator = createApplicationExitCoordinator({ getWindow, stopServices, quit, notifyFailure, onExitAborted, timeoutMs: 100 })
   const start = () => {
     const event = { preventDefault: vi.fn() }
     coordinator.beforeQuit(event)
@@ -22,7 +23,7 @@ function fixture() {
     return requests[requests.length - 1][1].attemptId
   }
   const reply = (ok = true, extra = {}) => coordinator.respond({ sender: contents }, { attemptId: id(), phase: 'prepare', ok, ...extra })
-  return { coordinator, window, getWindow, contents, stopServices, quit, notifyFailure, start, id, reply }
+  return { coordinator, window, getWindow, contents, stopServices, quit, notifyFailure, onExitAborted, start, id, reply }
 }
 
 afterEach(() => vi.useRealTimers())
@@ -104,14 +105,18 @@ describe('native application exit barrier', () => {
     const f = fixture()
     f.stopServices.mockResolvedValueOnce({ ok: false })
     f.start()
+    const failedAttemptId = f.id()
     f.reply()
     await Promise.resolve()
+    expect(f.stopServices).toHaveBeenNthCalledWith(1, { attemptId: failedAttemptId, kind: 'quit' })
     expect(f.quit).not.toHaveBeenCalled()
     expect(f.notifyFailure).toHaveBeenCalledWith('EXIT_SERVICE_FAILED')
     expect(f.contents.send.mock.calls[f.contents.send.mock.calls.length - 1][1].phase).toBe('abort')
     f.start()
+    const retryAttemptId = f.id()
     f.reply()
     await Promise.resolve()
+    expect(f.stopServices).toHaveBeenNthCalledWith(2, { attemptId: retryAttemptId, kind: 'quit' })
     expect(f.quit).toHaveBeenCalledOnce()
   })
 
@@ -161,6 +166,34 @@ describe('native application exit barrier', () => {
     f.start()
     await Promise.resolve()
     expect(f.stopServices).toHaveBeenCalledOnce()
+    expect(f.quit).toHaveBeenCalledOnce()
+  })
+
+  it('passes only the approved restore busy code through without draining commit or losing the retry', async () => {
+    const f = fixture()
+    const commit = vi.fn(() => vi.fn())
+    const busyResult = { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+    f.stopServices
+      .mockResolvedValueOnce(busyResult)
+      .mockResolvedValueOnce({ ok: true })
+
+    expect(f.coordinator.requestRestore({ commit })).toEqual({ ok: true })
+    const busyAttemptId = f.id()
+    expect(f.reply()).toEqual({ ok: true })
+    await Promise.resolve()
+    expect(f.stopServices).toHaveBeenNthCalledWith(1, { attemptId: busyAttemptId, kind: 'restore' })
+    expect(f.notifyFailure).toHaveBeenCalledWith('EXIT_GAME_SESSION_BUSY')
+    expect(f.onExitAborted).toHaveBeenCalledWith(busyAttemptId, 'EXIT_GAME_SESSION_BUSY', 'restore')
+    expect(commit).not.toHaveBeenCalled()
+    expect(f.quit).not.toHaveBeenCalled()
+
+    f.coordinator.retry()
+    const retryAttemptId = f.id()
+    expect(retryAttemptId).not.toBe(busyAttemptId)
+    f.reply()
+    await Promise.resolve()
+    expect(f.stopServices).toHaveBeenNthCalledWith(2, { attemptId: retryAttemptId, kind: 'restore' })
+    expect(commit).toHaveBeenCalledOnce()
     expect(f.quit).toHaveBeenCalledOnce()
   })
 

@@ -264,6 +264,7 @@ import { decorateResourcePages, visibleCustomCategories, loadRegistryCategories,
 import pluginManager from './utils/PluginManager.ts'
 import pluginNavigationManager from './utils/PluginNavigationManager.ts'
 import { unlockAchievement } from './utils/achievementUtils'
+import { useGameRunningStore } from './stores/game-running'
 
 
 // Round 23A-17：宿主组件公开方法的明确本地契约（供 App.vue 静态调用，无需 any/unknown 逃逸）。
@@ -324,6 +325,7 @@ export default {
       appZoomHintVisible: false,
       applicationExitBlocked: false,
       _exitNavigationGuard: null as (() => void) | null,
+      _gameRunningStore: null as ReturnType<typeof useGameRunningStore> | null,
       appZoomHintPercent: 100,
       appZoomHintTimer: null,
       removeAppZoomChanged: null,
@@ -1752,6 +1754,18 @@ export default {
     }
   },
   created() {
+    // Subscribe before child resource views mount so no session-change event can
+    // fall into the child-before-parent mounted lifecycle gap.
+    const routeMeta = this.$route.meta as any
+    const isMainRendererRoute = routeMeta?.isFolderWindow === undefined || routeMeta?.isFolderWindow === false
+    const isFolderRendererRoute = routeMeta?.isFolderWindow === true
+    const sessionBridge = window.electronAPI
+    if ((isMainRendererRoute || isFolderRendererRoute) &&
+        typeof sessionBridge?.onGameSessionChanged === 'function' &&
+        typeof sessionBridge?.syncGameSessions === 'function') {
+      this._gameRunningStore = useGameRunningStore()
+      void this._gameRunningStore.connect(this)
+    }
     // Round 22C3：左侧导航栏布局状态域依赖注入（不复制 App 实例；唯一实现位于 useAppShell）。
     this.shell = useAppShell({ viewportHost: window })
     // Round 22C4：自动备份后台任务域依赖注入（不复制 App 实例；唯一实现位于 useBackgroundTasks）。
@@ -2073,6 +2087,8 @@ export default {
     // this.showVersionModal = true
   },
   beforeUnmount() {
+    this._gameRunningStore?.disconnect(this)
+    this._gameRunningStore = null
     this._exitNavigationGuard?.()
     // GlobalBatchImportHost owns coordinator.close() on unmount; App only drops its source marker.
     this.workspaceStartImportOwner = null

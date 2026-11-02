@@ -841,6 +841,7 @@ import { buildTagSearchLocation } from '../utils/tagQueryRoute'
 import { useRoute, useRouter } from 'vue-router'
 import i18n from '../locales'
 import { useGameRunningStore } from '../stores/game-running'
+import type { GameSessionResourceRef, GameSessionSnapshot } from '../types/gameSession'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import notify from '../utils/NotificationService.ts'
 import saveManager from '../utils/SaveManager.ts'
@@ -2258,7 +2259,8 @@ export default defineComponent({
       readonly target: ResourceMenuMutationTarget | null
       readonly actionKey: ExecutableMenuActionKey
       readonly wasRunning: boolean
-      readonly runtime: { readonly pid: number; readonly startTime: number } | null
+      readonly modernSessionApi: boolean
+      readonly runtime: { readonly pid: number; readonly startTime: number; readonly sessionId?: string } | null
       stateChangeNotified: boolean
     }
 
@@ -3923,6 +3925,54 @@ export default defineComponent({
 
     // 游戏运行状态管理（使用 store）
     const gameRunningStore = useGameRunningStore()
+
+    const isModernGameSessionApiAvailable = (): boolean =>
+      typeof window.electronAPI?.launchGameSession === 'function'
+
+    const getGameSessionResourceRef = (resource: unknown): GameSessionResourceRef | null => {
+      if (!resource || typeof resource !== 'object') return null
+      const row = resource as any
+      const rawType = BaseResources.extractPrimitiveValue(row.resourceType?.value ?? row.resourceType) ?? row.constructor?.name
+      const canonicalType = typeof rawType === 'string'
+        ? normalizeMediaResourceIdentity(rawType)
+        : ''
+      const resourceType = canonicalType === 'game' || canonicalType === 'games'
+        ? 'games'
+        : canonicalType === 'software' || canonicalType === 'soft'
+          ? 'software'
+          : null
+      const rawId = BaseResources.extractPrimitiveValue(row.id?.value ?? row.id)
+      if (!resourceType || (typeof rawId !== 'string' && typeof rawId !== 'number')) return null
+      const resourceId = String(rawId).trim()
+      return resourceId ? { resourceType, resourceId } : null
+    }
+
+    const sameGameSessionResourceRef = (left: GameSessionResourceRef, right: GameSessionResourceRef): boolean =>
+      left.resourceType === right.resourceType && left.resourceId === right.resourceId
+
+    const setGameSessionStatValue = (resource: any, fieldName: 'playTime' | 'playCount' | 'visitedSessions', value: unknown): void => {
+      const field = resource?.[fieldName]
+      if (field && typeof field === 'object' && 'value' in field) field.value = value
+      else resource[fieldName] = value
+    }
+
+    const projectCommittedGameSessionStats = (): void => {
+      for (const item of items.value) {
+        const resourceRef = getGameSessionResourceRef(item)
+        if (!resourceRef) continue
+        const committed = gameRunningStore.getCommittedGameSessionStats(resourceRef)
+        if (!committed?.stats) continue
+        setGameSessionStatValue(item, 'playTime', committed.stats.playTime)
+        setGameSessionStatValue(item, 'playCount', committed.stats.playCount)
+        setGameSessionStatValue(item, 'visitedSessions', [...committed.stats.visitedSessions])
+      }
+    }
+
+    watch(
+      () => [gameRunningStore.gameSessionRevision, ...items.value],
+      projectCommittedGameSessionStats,
+      { immediate: true },
+    )
     
     // 存储游戏启动时的初始 playTime（Map<resourceId, initialPlayTime>）
     const gameInitialPlayTimes = ref<Map<string, number>>(new Map())
@@ -3941,15 +3991,23 @@ export default defineComponent({
     const resourceToTerminate = ref<any>(null)
     let activeExecutableMenuTerminateTarget: ExecutableMenuActionSnapshot | null = null
 
-    // 检查资源是否正在运行（凡使用 launchExecutable 的资源都会登记到 store，按 id 查询即可）
+    // 检查运行状态：modern入口按完整类型+ID；缺少modern API的旧环境保留裸ID facade。
     const isResourceRunning = (resource: any): boolean => {
       const resourceId = resource.id?.value || resource.id
       if (!resourceId) return false
+      if (isModernGameSessionApiAvailable()) {
+        const resourceRef = getGameSessionResourceRef(resource)
+        return resourceRef ? gameRunningStore.isGameSessionRunning(resourceRef) : false
+      }
       return gameRunningStore.isGameRunning(resourceId)
     }
 
     // 创建用于筛选的“运行中”函数（游戏/软件等可执行程序共用同一 store）
     const isGameRunningForFilter = (item: any) => {
+      if (isModernGameSessionApiAvailable()) {
+        const resourceRef = getGameSessionResourceRef(item)
+        return resourceRef ? gameRunningStore.isGameSessionRunning(resourceRef) : false
+      }
       return gameRunningStore.isGameRunning(item.id?.value || item.id)
     }
 
@@ -4728,7 +4786,7 @@ export default defineComponent({
     })
 
     // 终止游戏方法
-    const terminateGame = async (resource: any) => {
+    const terminateGame = async (resource: any, expectedSessionId?: string) => {
       try {
         const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
         const executablePath = BaseResources.extractPrimitiveValue(
@@ -4736,12 +4794,61 @@ export default defineComponent({
         )
         const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
 
-        if (!isElectronEnvironment.value || !window.electronAPI || !window.electronAPI.terminateGame) {
+        const api = isElectronEnvironment.value ? window.electronAPI : undefined
+        if (!api) {
           notify.toast('error', '操作失败', '当前环境不支持强制结束程序功能')
           return
         }
 
-        const result = await window.electronAPI.terminateGame(executablePath, resourceName)
+        if (isModernGameSessionApiAvailable()) {
+          const resourceRef = getGameSessionResourceRef(resource)
+          const runtime = resourceRef ? gameRunningStore.getGameSessionRuntime(resourceRef) : undefined
+          const sessionId = expectedSessionId ?? runtime?.sessionId
+          if (!resourceRef || !sessionId || !runtime || runtime.sessionId !== sessionId) {
+            notify.toast(
+              'warning',
+              String(i18n.global.t('common.executableMenu.stateChangedTitle')),
+              String(i18n.global.t('common.executableMenu.stateChangedBody')),
+            )
+            return
+          }
+          if (typeof api.terminateGameSession !== 'function') {
+            notify.toast('error', '结束失败', '当前环境不支持游戏会话结束功能')
+            return
+          }
+
+          const result = await api.terminateGameSession({ resourceRef, sessionId })
+          if (result && 'success' in result && result.success === true) {
+            const endedSession = result.session
+            if (!sameGameSessionResourceRef(endedSession.resourceRef, resourceRef) ||
+                endedSession.sessionId !== sessionId || endedSession.phase !== 'ended') {
+              notify.toast(
+                'warning',
+                String(i18n.global.t('common.executableMenu.stateChangedTitle')),
+                String(i18n.global.t('common.executableMenu.stateChangedBody')),
+              )
+              return
+            }
+            gameRunningStore.applyGameSessionSnapshot(endedSession)
+            if (endedSession.statsStatus !== 'saved') {
+              notify.toast('warning', '程序已结束', `${resourceName} 已结束，但统计信息尚未保存。`)
+            }
+            notify.toast('success', '程序已结束', `${resourceName} 已强制结束`)
+            return
+          }
+
+          const failure = result && typeof result === 'object' && 'ok' in result && result.ok === false && result.code === 'UNAUTHORIZED'
+            ? { message: typeof result.message === 'string' ? result.message : '当前窗口无权结束游戏会话' }
+            : { message: result && 'error' in result && typeof result.error === 'string' ? result.error : '未知错误' }
+          notify.toast('error', '结束失败', `结束失败: ${failure.message}`)
+          return
+        }
+
+        if (typeof api.terminateGame !== 'function') {
+          notify.toast('error', '操作失败', '当前环境不支持强制结束程序功能')
+          return
+        }
+        const result = await api.terminateGame(executablePath, resourceName)
 
         if (result.success) {
           // 与 process-ended 共用同一“一次消费”语义：只有第一个与当前会话 pid 匹配的
@@ -4839,6 +4946,7 @@ export default defineComponent({
 
       const actionResourceId = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
       const actionResourceType = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
+      const actionGameSessionRef = getGameSessionResourceRef(resource)
 
       const scope = sourceCapture?.scope ?? captureBatchSaveScope()
       const sourcePageId = sourceCapture?.sourcePageId || (
@@ -5000,9 +5108,18 @@ export default defineComponent({
           // 保存初始运行时长到 Map 中
           gameInitialPlayTimes.value.set(resourceId, playTime)
         },
+        gameSessionResourceRef: actionGameSessionRef,
+        registerGameSession: (snapshot: GameSessionSnapshot) => {
+          if (!actionGameSessionRef || !sameGameSessionResourceRef(snapshot.resourceRef, actionGameSessionRef)) return false
+          return gameRunningStore.applyGameSessionSnapshot(snapshot)
+        },
+        syncGameSession: (target) => {
+          if (!actionGameSessionRef || !sameGameSessionResourceRef(target.resourceRef, actionGameSessionRef)) return Promise.resolve(false)
+          return gameRunningStore.syncGameSessionTarget(target)
+        },
         closeDetail: () => {
-          if (actionNeedsCurrentGuard) {
-            // Only close the Novel detail that launched this action; an older async A must not close B.
+          if (actionNeedsCurrentGuard || (actionGameSessionRef !== null && isModernGameSessionApiAvailable())) {
+            // Only close the exact detail that initiated this action; a late A must not close B.
             if (sourceCapture || !isActionCurrent() || !sameResourceObjectReference(detailSelectionAtStart, resource)) return
           }
           if ((resourcePage as any).closeDetail) {
@@ -5648,7 +5765,7 @@ export default defineComponent({
           closeTerminateConfirmDialog(menuTarget)
           return
         }
-        await terminateGame(resource)
+        await terminateGame(resource, menuTarget.modernSessionApi ? menuTarget.runtime?.sessionId : undefined)
         closeTerminateConfirmDialog(menuTarget)
         return
       }
@@ -6477,10 +6594,15 @@ export default defineComponent({
     const isExecutableMenuActionRuntimeCurrent = (snapshot: ExecutableMenuActionSnapshot): boolean => {
       const target = snapshot.target
       if (!target) return false
-      const runtime = gameRunningStore.getRunningGame(target.id)
+      const resourceRef = getGameSessionResourceRef(target.resource)
+      const runtime = snapshot.modernSessionApi
+        ? (resourceRef ? gameRunningStore.getGameSessionRuntime(resourceRef) : undefined)
+        : gameRunningStore.getRunningGame(target.id)
       if (!snapshot.wasRunning) return runtime === undefined
       return runtime !== undefined && snapshot.runtime !== null &&
-        runtime.pid === snapshot.runtime.pid && runtime.startTime === snapshot.runtime.startTime
+        (snapshot.modernSessionApi
+          ? runtime.sessionId === snapshot.runtime.sessionId && runtime.sessionSnapshot?.phase === 'running'
+          : runtime.pid === snapshot.runtime.pid && runtime.startTime === snapshot.runtime.startTime)
     }
     const consumeExecutableMenuActionSnapshot = (menuItem: unknown): ExecutableMenuActionSnapshot | null => {
       if (menuItem === null || typeof menuItem !== 'object') return null
@@ -6498,13 +6620,24 @@ export default defineComponent({
           (descriptor.pageType !== 'Game' && descriptor.pageType !== 'Software')) return items
 
       const target = captureResourceMenuMutationTarget(resource)
-      const runtime = target ? gameRunningStore.getRunningGame(target.id) : undefined
+      const modernSessionApi = isModernGameSessionApiAvailable()
+      const resourceRef = target ? getGameSessionResourceRef(target.resource) : null
+      const runtime = target
+        ? modernSessionApi
+          ? (resourceRef ? gameRunningStore.getGameSessionRuntime(resourceRef) : undefined)
+          : gameRunningStore.getRunningGame(target.id)
+        : undefined
       const wasRunning = runtime !== undefined
       const makeSnapshot = (actionKey: ExecutableMenuActionKey): ExecutableMenuActionSnapshot => ({
         target,
         actionKey,
         wasRunning,
-        runtime: runtime ? { pid: runtime.pid, startTime: runtime.startTime } : null,
+        modernSessionApi,
+        runtime: runtime ? {
+          pid: runtime.pid,
+          startTime: runtime.startTime,
+          ...(runtime.sessionId ? { sessionId: runtime.sessionId } : {}),
+        } : null,
         stateChangeNotified: false,
       })
       const projectedItems: any[] = []
@@ -7241,8 +7374,10 @@ export default defineComponent({
       // 3. 加载分页设置
       await resourcePage.loadPaginationSettings(pageId)
 
-      // 4. 注册事件监听器（进程结束事件精确退订：保存 unsubscribe 句柄）
-      if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.onGameProcessEnded) {
+      // Modern sessions are owned by the App-level listener in both renderers.
+      // Keep the old path/PID consumer only for environments with no session API.
+      const useLegacyGameLifecycle = !isModernGameSessionApiAvailable()
+      if (useLegacyGameLifecycle && isElectronEnvironment.value && window.electronAPI && window.electronAPI.onGameProcessEnded) {
         gameProcessEndedUnsubscribe = window.electronAPI.onGameProcessEnded((_event: unknown, data: GameProcessEndedEventPayload) => {
           handleGameProcessEnded(data)
         })
@@ -7266,24 +7401,25 @@ export default defineComponent({
         console.warn('[GenericResourceView] 未注册截图监听，条件不满足')
       }
       
-      // 注册游戏时长更新事件监听器（用于实时更新总时长）
-      window.addEventListener('game-request-update-playtime', handleRequestUpdatePlaytime as EventListener)
-      window.addEventListener('game-request-final-playtime', handleRequestFinalPlaytime as EventListener)
-      
-      // 启动定时器，定期触发行时长更新（每1秒）（凡使用 launchExecutable 的页面都参与）
-      playtimeUpdateTimer = setInterval(() => {
-        if (supportsRunningTracking.value) {
-          const runningIds = gameRunningStore.runningGameIds
-          if (runningIds && runningIds.length > 0) {
-            runningIds.forEach((resourceId: string) => {
-              const event = new CustomEvent('game-request-update-playtime', {
-                detail: { gameId: resourceId }
+      if (useLegacyGameLifecycle) {
+        window.addEventListener('game-request-update-playtime', handleRequestUpdatePlaytime as EventListener)
+        window.addEventListener('game-request-final-playtime', handleRequestFinalPlaytime as EventListener)
+
+        // Legacy environments still use the local ID-based display/update path.
+        playtimeUpdateTimer = setInterval(() => {
+          if (supportsRunningTracking.value) {
+            const runningIds = gameRunningStore.runningGameIds
+            if (runningIds && runningIds.length > 0) {
+              runningIds.forEach((resourceId: string) => {
+                const event = new CustomEvent('game-request-update-playtime', {
+                  detail: { gameId: resourceId }
+                })
+                window.dispatchEvent(event)
               })
-              window.dispatchEvent(event)
-            })
+            }
           }
-        }
-      }, 1000) // 每1秒更新一次
+        }, 1000)
+      }
       
       // 组件挂载后自动运行富集批次（第22阶段：统一门禁 runEnrichmentBatch；最新批次胜出）
       // 注意：数据加载在前面已经处理了，这里的 items.value 检查是为了处理传入 props.items 的情况

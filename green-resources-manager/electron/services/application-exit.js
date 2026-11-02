@@ -1,5 +1,5 @@
 /** Owns one native quit attempt. Renderer persistence must settle before services stop. */
-function createApplicationExitCoordinator({ getWindow, stopServices, quit, notifyFailure, timeoutMs = 120000 }) {
+function createApplicationExitCoordinator({ getWindow, stopServices, quit, notifyFailure, onExitAborted = () => undefined, timeoutMs = 120000 }) {
   let sequence = 0
   let pending = null
   let permitted = false
@@ -27,6 +27,7 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
     if (pending !== attempt) return
     release(attempt)
     if (code === 'EXIT_CANCELLED' || code === 'EXIT_RENDERER_UNAVAILABLE') restoreIntent = null
+    try { onExitAborted(attempt.id, code, attempt.kind) } catch (_) {}
     try { send(attempt, 'abort', code) } catch (_) {}
     if (code !== 'EXIT_CANCELLED') notifyFailure(code)
   }
@@ -51,9 +52,11 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
     attempt.phase = 'services'
     armTimeout(attempt)
     try {
-      const result = await stopServices()
+      const result = await stopServices(Object.freeze({ attemptId: attempt.id, kind: attempt.kind }))
       if (pending !== attempt) return
-      if (!result || result.ok !== true) return fail(attempt, 'EXIT_SERVICE_FAILED')
+      if (!result || result.ok !== true) {
+        return fail(attempt, result?.code === 'EXIT_GAME_SESSION_BUSY' ? 'EXIT_GAME_SESSION_BUSY' : 'EXIT_SERVICE_FAILED')
+      }
       let disarm = null
       if (attempt.kind === 'restore') {
         try {
@@ -75,6 +78,7 @@ function createApplicationExitCoordinator({ getWindow, stopServices, quit, notif
           try { disarm() } catch (_) { restoreIntent = null }
         }
         const code = restoreRecoveryBlocked ? 'EXIT_RESTORE_RECOVERY_REQUIRED' : 'EXIT_RESUME_FAILED'
+        try { onExitAborted(attempt.id, code, attempt.kind) } catch (_) {}
         try { send(attempt, 'abort', code) } catch (_) {}
         notifyFailure(code)
       }

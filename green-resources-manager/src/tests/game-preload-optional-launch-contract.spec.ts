@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and 251-key core plus explicit snapshot, exit, appearance and background-provider APIs', () => {
+it('accepts the full preload against the fixed optional launch contract and 251-key core plus explicit open-with, game-session, snapshot, exit, appearance and background-provider APIs', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -71,14 +71,18 @@ it('accepts the full preload against the fixed optional launch contract and 251-
   const memberReadRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'mediaGroupReadMembers'
   )
+  const openWithApis = ['getResourceOpenWithOptions', 'openResourceWith']
+  const gameSessionApis = ['launchGameSession', 'terminateGameSession', 'syncGameSessions', 'onGameSessionChanged']
   const backgroundProviderApis = ['getBackgroundProviderStatus']
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(264)
-  expect(new Set(analysis.keys).size).toBe(264)
+  expect(analysis.keys).toHaveLength(270)
+  expect(new Set(analysis.keys).size).toBe(270)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(264)
+  expect(analysis.expectedKeys).toHaveLength(270)
+  expect(analysis.keys.filter((key: string) => [...openWithApis, ...gameSessionApis].includes(key)).sort())
+    .toEqual([...openWithApis, ...gameSessionApis].sort())
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
   expect(analysis.keys.filter((key: string) => exitApis.includes(key)).sort()).toEqual([...exitApis].sort())
   const snapshotApis = ['databaseSnapshotCreate', 'databaseSnapshotInspect', 'databaseSnapshotRestore', 'databaseSnapshotOpenLast']
@@ -90,7 +94,15 @@ it('accepts the full preload against the fixed optional launch contract and 251-
   expect(manifest.defaultApis.events.filter((row: unknown) => Array.isArray(row) && appearanceApis.includes(row[0]))).toEqual([
     ['onAppearanceCommitted', 'appearance-committed', 1, 'no-args', 'remove-listener'],
   ])
-  expect(analysis.keys.filter((key: string) => ![...exitApis, ...snapshotApis, ...outcomeApis, ...appearanceApis, ...backgroundProviderApis].includes(key))).toHaveLength(251)
+  expect(analysis.keys.filter((key: string) => ![
+    ...exitApis,
+    ...snapshotApis,
+    ...outcomeApis,
+    ...appearanceApis,
+    ...backgroundProviderApis,
+    ...openWithApis,
+    ...gameSessionApis,
+  ].includes(key))).toHaveLength(251)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],
     ['databaseSnapshotInspect', 'database-snapshot-inspect', 0],
@@ -104,6 +116,18 @@ it('accepts the full preload against the fixed optional launch contract and 251-
   ])
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && backgroundProviderApis.includes(row[0]))).toEqual([
     ['getBackgroundProviderStatus', 'backgroundProvider:getStatus', 0],
+  ])
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && openWithApis.includes(row[0]))).toEqual([
+    ['getResourceOpenWithOptions', 'get-resource-open-with-options', 1],
+    ['openResourceWith', 'open-resource-with', 1],
+  ])
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && gameSessionApis.includes(row[0]))).toEqual([
+    ['launchGameSession', 'launch-game-session', 1],
+    ['terminateGameSession', 'terminate-game-session', 1],
+    ['syncGameSessions', 'sync-game-sessions', 1],
+  ])
+  expect(manifest.defaultApis.events.filter((row: unknown) => Array.isArray(row) && gameSessionApis.includes(row[0]))).toEqual([
+    ['onGameSessionChanged', 'game-session-changed', 1, 'direct', 'remove-listener'],
   ])
   expect(launchRows).toEqual([expectedLaunchGameRow])
   expect(memberReadRows).toEqual([['mediaGroupReadMembers', 'media-group-read-members', 1]])

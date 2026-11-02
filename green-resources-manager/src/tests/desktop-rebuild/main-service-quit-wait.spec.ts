@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 
 type StopResult = { ok: true } | { ok: false; code: 'API_SERVER_CLOSE_FAILED' | 'ARCHIVE_DRAIN_FAILED' }
+type GameExitCheckpointResult = { ok: true } | { ok: false; code?: string }
 type Deferred<T> = {
   promise: Promise<T>
   settled: boolean
   resolve(value: T): void
+  reject(reason: unknown): void
 }
 
 type FakeWindow = EventEmitter & {
@@ -39,6 +41,12 @@ type FixtureState = {
   snapshotRegistrationCalls: number
   snapshotStopCalls: number
   archiveStopCalls: number
+  gameExitBegins: Array<{ attemptId: string; kind: string }>
+  gameExitGate: { attemptId: string; kind: string } | null
+  gameExitCheckpoints: number
+  gameExitCheckpointAttempts: string[]
+  gameExitAborts: Array<{ attemptId: string; code: string; kind: string }>
+  gameExitBusy: boolean
   readyCallbacksStarted: number
   readyCallbacksCompleted: number
   windowCloseCount: number
@@ -67,7 +75,11 @@ type MainFixture = {
   apiStop: Deferred<StopResult>
   snapshotStop: Deferred<StopResult>
   archiveStop: Deferred<StopResult>
+  deferGameExitCheckpoint(): Deferred<GameExitCheckpointResult>
+  setGameExitCheckpointResult(result: GameExitCheckpointResult): void
+  fireLatestExitTimeout(): void
   requestExit(sender?: unknown): unknown
+  requestRestore(intent: { commit: () => unknown }): unknown
   recoverApiClose(): void
   recoverArchiveStop(): void
   releaseAll(): void
@@ -78,14 +90,18 @@ type MainFixture = {
 
 const mainPath = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '../../../electron/main.js')
 // The host reads Main and the pure exit coordinator as source; both execute with
-// explicit in-memory boundaries, including inert coordinator timers.
+// explicit in-memory boundaries, including manually-triggered coordinator timers.
 const mainSource = readFileSync(mainPath, 'utf8')
 const exitSource = readFileSync(nodePath.join(nodePath.dirname(mainPath), 'services/application-exit.js'), 'utf8')
 
 function createDeferred<T>(): Deferred<T> {
   let resolvePromise!: (value: T | PromiseLike<T>) => void
+  let rejectPromise!: (reason?: unknown) => void
   let settled = false
-  const promise = new Promise<T>(resolve => { resolvePromise = resolve })
+  const promise = new Promise<T>((resolve, reject) => {
+    resolvePromise = resolve
+    rejectPromise = reject
+  })
   return {
     promise,
     get settled() { return settled },
@@ -93,6 +109,11 @@ function createDeferred<T>(): Deferred<T> {
       if (settled) return
       settled = true
       resolvePromise(value)
+    },
+    reject(reason) {
+      if (settled) return
+      settled = true
+      rejectPromise(reason)
     },
   }
 }
@@ -111,7 +132,12 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   const apiStop = createDeferred<StopResult>()
   const snapshotStop = createDeferred<StopResult>()
   const archiveStop = createDeferred<StopResult>()
+  let gameExitCheckpointResult: Promise<GameExitCheckpointResult> = Promise.resolve({ ok: true })
+  const gameExitCheckpointDeferreds: Array<Deferred<GameExitCheckpointResult>> = []
+  const exitTimers = new Map<number, { callback: () => void; active: boolean }>()
+  let exitTimerSequence = 0
   let archiveStopResult: Promise<StopResult> = archiveStop.promise
+  let capturedWindowsRestoreRequestExit: ((intent: { commit: () => unknown }) => unknown) | null = null
   const state: FixtureState = {
     app: null,
     events: [],
@@ -131,6 +157,12 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     snapshotRegistrationCalls: 0,
     snapshotStopCalls: 0,
     archiveStopCalls: 0,
+    gameExitBegins: [],
+    gameExitGate: null,
+    gameExitCheckpoints: 0,
+    gameExitCheckpointAttempts: [],
+    gameExitAborts: [],
+    gameExitBusy: false,
     readyCallbacksStarted: 0,
     readyCallbacksCompleted: 0,
     windowCloseCount: 0,
@@ -447,8 +479,15 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   const exitModule = { exports: {} }
   runInNewContext(exitSource, {
     module: exitModule,
-    setTimeout: () => 1,
-    clearTimeout: () => undefined,
+    setTimeout: (callback: () => void) => {
+      const timerId = ++exitTimerSequence
+      exitTimers.set(timerId, { callback, active: true })
+      return timerId
+    },
+    clearTimeout: (timerId: number) => {
+      const timer = exitTimers.get(timerId)
+      if (timer) timer.active = false
+    },
   }, { filename: 'application-exit.js' })
   const moduleValues: Record<string, unknown> = {
     './services/application-exit': exitModule.exports,
@@ -473,10 +512,13 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     },
     './services/database-restore-windows-entry': {
       hasSingleInstanceLock: () => true,
-      createWindowsRestoreRequests: () => ({
-        request: () => { throw new Error('Windows restore request must not run in the quit fixture') },
-        cancelPending: () => undefined,
-      }),
+      createWindowsRestoreRequests: ({ requestExit }: { requestExit: (intent: { commit: () => unknown }) => unknown }) => {
+        capturedWindowsRestoreRequestExit = requestExit
+        return {
+          request: (intent: { commit: () => unknown }) => requestExit(intent),
+          cancelPending: () => undefined,
+        }
+      },
       getMainDatabaseFactory: () => () => {
         throw new Error('Windows database factory must not run in the quit fixture')
       },
@@ -494,7 +536,28 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
         request: () => { throw new Error('Restore request must not execute in quit fixture') },
       }),
     },
-    './services/game-process': { registerIpcHandlers: register('gameProcess.registerIpcHandlers') },
+    './services/game-process': {
+      registerIpcHandlers: register('gameProcess.registerIpcHandlers'),
+      beginApplicationExit: async (attemptId: string, kind: string) => {
+        state.gameExitBegins.push({ attemptId, kind })
+        if (state.gameExitBusy || state.gameExitGate) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+        state.gameExitGate = { attemptId, kind }
+        return { ok: true }
+      },
+      isApplicationExitCurrent: (attemptId: string, kind: string) =>
+        state.gameExitGate?.attemptId === attemptId && state.gameExitGate?.kind === kind,
+      checkpointApplicationQuit: (attemptId: string) => {
+        state.gameExitCheckpoints += 1
+        state.gameExitCheckpointAttempts.push(attemptId)
+        return gameExitCheckpointResult
+      },
+      abortApplicationExit: (attemptId: string, code: string) => {
+        const kind = state.gameExitBegins.find(candidate => candidate.attemptId === attemptId)?.kind || 'unknown'
+        state.gameExitAborts.push({ attemptId, code, kind })
+        if (state.gameExitGate?.attemptId === attemptId && state.gameExitGate?.kind === kind) state.gameExitGate = null
+        return true
+      },
+    },
     './services/screenshot': { registerIpcHandlers: register('screenshot.registerIpcHandlers') },
     './services/shortcuts': shortcuts,
     './services/auto-updater': {
@@ -714,13 +777,34 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     apiStop,
     snapshotStop,
     archiveStop,
+    deferGameExitCheckpoint() {
+      const deferred = createDeferred<GameExitCheckpointResult>()
+      gameExitCheckpointDeferreds.push(deferred)
+      state.promises.push(deferred.promise)
+      gameExitCheckpointResult = deferred.promise
+      return deferred
+    },
+    setGameExitCheckpointResult(result) {
+      gameExitCheckpointResult = Promise.resolve(result)
+    },
+    fireLatestExitTimeout() {
+      const timer = [...exitTimers.values()].filter(candidate => candidate.active).pop()
+      if (!timer) throw new Error('No active application-exit timer to fire')
+      timer.active = false
+      timer.callback()
+    },
     requestExit(sender = state.windows[0]?.webContents) { return ipcHandlers.get('app-exit-retry')!({ sender }) },
+    requestRestore(intent) {
+      if (!capturedWindowsRestoreRequestExit) throw new Error('Main did not pass requestExit to the Windows restore stub')
+      return capturedWindowsRestoreRequestExit(intent)
+    },
     recoverApiClose() { apiCloseRecovered = true },
     recoverArchiveStop() { archiveStopResult = Promise.resolve<StopResult>({ ok: true }) },
     releaseAll() {
       apiStop.resolve({ ok: true })
       snapshotStop.resolve({ ok: true })
       archiveStop.resolve({ ok: true })
+      for (const deferred of gameExitCheckpointDeferreds) deferred.resolve({ ok: true })
     },
     async flushMicrotasks() {
       for (let index = 0; index < 8; index += 1) await Promise.resolve()
@@ -743,6 +827,8 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
         window.removeAllListeners()
         window.webContents && (window.webContents as any).removeAllListeners?.()
       }
+      exitTimers.clear()
+      state.gameExitGate = null
     },
   }
   return fixture
@@ -961,12 +1047,14 @@ describe('Main quits only after all owned services have stopped', () => {
       fixture.state.app.quit()
       await expectBlockedQuit(fixture)
       expect(fixture.state.archiveStopCalls).toBe(1)
+      expect(fixture.state.gameExitCheckpoints).toBe(0)
       expect(fixture.state.events).toContain('systemHandlers.stopArchiveOperationsAndWait')
 
       fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 2)
       expect(fixture.state.archiveStopCalls).toBe(1)
+      expect(fixture.state.gameExitCheckpoints).toBe(1)
       expectContainedFixture(fixture)
     } finally {
       await fixture.dispose()
@@ -996,6 +1084,220 @@ describe('Main quits only after all owned services have stopped', () => {
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 3)
       expect(fixture.state.archiveStopCalls).toBe(2)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('keeps Main open until the game checkpoint resolves successfully', async () => {
+    const fixture = createMainFixture('1')
+    const checkpoint = fixture.deferGameExitCheckpoint()
+    try {
+      await expectReadyMain(fixture)
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+
+      fixture.apiStop.resolve({ ok: true })
+      fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
+      await fixture.flushMicrotasks()
+
+      expect(fixture.state.gameExitBegins).toHaveLength(1)
+      const attempt = fixture.state.gameExitBegins[0]
+      expect(attempt.kind).toBe('quit')
+      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.snapshotStopCalls).toBe(1)
+      expect(fixture.state.archiveStopCalls).toBe(1)
+      expect(fixture.state.gameExitCheckpoints).toBe(1)
+      expect(fixture.state.gameExitCheckpointAttempts).toEqual([attempt.attemptId])
+      expect(fixture.state.quitInvocations).toBe(1)
+      expect(fixture.state.terminationCount).toBe(0)
+      expect(fixture.state.windowCloseCount).toBe(0)
+      expect(fixture.state.willQuitEvents).toHaveLength(0)
+      expectContainedFixture(fixture)
+
+      checkpoint.resolve({ ok: true })
+      await fixture.drainPromises()
+      expectOrdinaryTermination(fixture, 2)
+      expect(fixture.state.gameExitCheckpoints).toBe(1)
+      expect(fixture.state.gameExitAborts).toEqual([])
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('keeps Main open, aborts the failed checkpoint attempt, and permits a fresh retry', async () => {
+    const fixture = createMainFixture('1')
+    try {
+      await expectReadyMain(fixture)
+      fixture.setGameExitCheckpointResult({ ok: false })
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+
+      fixture.apiStop.resolve({ ok: true })
+      fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
+      await fixture.drainPromises()
+
+      expect(fixture.state.gameExitBegins).toHaveLength(1)
+      const failedAttempt = fixture.state.gameExitBegins[0]
+      expect(failedAttempt.kind).toBe('quit')
+      expect(fixture.state.gameExitCheckpointAttempts).toEqual([failedAttempt.attemptId])
+      expect(fixture.state.gameExitAborts).toEqual([{
+        attemptId: failedAttempt.attemptId,
+        code: 'EXIT_SERVICE_FAILED',
+        kind: 'quit',
+      }])
+      expect(fixture.state.terminationCount).toBe(0)
+      expect(fixture.state.windowCloseCount).toBe(0)
+      expect(fixture.state.willQuitEvents).toHaveLength(0)
+      expect(fixture.state.quitInvocations).toBe(1)
+      expectContainedFixture(fixture)
+
+      fixture.setGameExitCheckpointResult({ ok: true })
+      expect(fixture.requestExit()).toEqual({ ok: true })
+      await fixture.flushMicrotasks()
+      await fixture.drainPromises()
+
+      expectOrdinaryTermination(fixture, 3)
+      expect(fixture.state.gameExitBegins).toHaveLength(2)
+      expect(fixture.state.gameExitBegins[1].attemptId).not.toBe(failedAttempt.attemptId)
+      expect(fixture.state.gameExitCheckpointAttempts).toEqual([
+        failedAttempt.attemptId,
+        fixture.state.gameExitBegins[1].attemptId,
+      ])
+      expect(fixture.state.gameExitAborts).toHaveLength(1)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('keeps Main open and aborts the matching attempt when the game checkpoint rejects', async () => {
+    const fixture = createMainFixture('1')
+    const checkpoint = fixture.deferGameExitCheckpoint()
+    try {
+      await expectReadyMain(fixture)
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+
+      fixture.apiStop.resolve({ ok: true })
+      fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
+      await fixture.flushMicrotasks()
+
+      expect(fixture.state.gameExitBegins).toHaveLength(1)
+      const attempt = fixture.state.gameExitBegins[0]
+      expect(attempt.kind).toBe('quit')
+      expect(fixture.state.gameExitCheckpointAttempts).toEqual([attempt.attemptId])
+      expect(fixture.state.quitInvocations).toBe(1)
+      expect(fixture.state.terminationCount).toBe(0)
+
+      checkpoint.reject(new Error('controlled checkpoint rejection'))
+      await fixture.drainPromises()
+
+      expect(fixture.state.terminationCount).toBe(0)
+      expect(fixture.state.windowCloseCount).toBe(0)
+      expect(fixture.state.willQuitEvents).toHaveLength(0)
+      expect(fixture.state.gameExitAborts).toEqual([{
+        attemptId: attempt.attemptId,
+        code: 'EXIT_SERVICE_FAILED',
+        kind: 'quit',
+      }])
+      expect(fixture.state.quitInvocations).toBe(1)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('ignores a timed-out quit attempt that finishes its service drain after a retry owns the game gate', async () => {
+    const fixture = createMainFixture('1')
+    try {
+      await expectReadyMain(fixture)
+      fixture.state.app.quit()
+      await expectBlockedQuit(fixture)
+
+      expect(fixture.state.gameExitBegins).toHaveLength(1)
+      const expiredAttempt = fixture.state.gameExitBegins[0]
+      expect(expiredAttempt.kind).toBe('quit')
+      expect(fixture.state.gameExitGate).toEqual(expiredAttempt)
+      expect(fixture.state.gameExitCheckpoints).toBe(0)
+
+      fixture.fireLatestExitTimeout()
+      expect(fixture.state.gameExitAborts).toEqual([{
+        attemptId: expiredAttempt.attemptId,
+        code: 'EXIT_SERVICE_TIMEOUT',
+        kind: 'quit',
+      }])
+      expect(fixture.state.gameExitGate).toBeNull()
+      expect(fixture.state.quitInvocations).toBe(1)
+      expect(fixture.state.terminationCount).toBe(0)
+
+      expect(fixture.requestExit()).toEqual({ ok: true })
+      await expectBlockedQuit(fixture)
+      expect(fixture.state.gameExitBegins).toHaveLength(2)
+      const retryAttempt = fixture.state.gameExitBegins[1]
+      expect(retryAttempt.kind).toBe('quit')
+      expect(retryAttempt.attemptId).not.toBe(expiredAttempt.attemptId)
+      expect(fixture.state.gameExitGate).toEqual(retryAttempt)
+      expect(fixture.state.apiStopCalls).toBe(2)
+      expect(fixture.state.snapshotStopCalls).toBe(2)
+      expect(fixture.state.archiveStopCalls).toBe(2)
+      expect(fixture.state.gameExitCheckpoints).toBe(0)
+      expect(fixture.state.quitInvocations).toBe(2)
+
+      fixture.apiStop.resolve({ ok: true })
+      fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
+      await fixture.drainPromises()
+
+      expectOrdinaryTermination(fixture, 3)
+      expect(fixture.state.gameExitCheckpointAttempts).toEqual([retryAttempt.attemptId])
+      expect(fixture.state.gameExitAborts).toEqual([{
+        attemptId: expiredAttempt.attemptId,
+        code: 'EXIT_SERVICE_TIMEOUT',
+        kind: 'quit',
+      }])
+      expect(fixture.state.gameExitGate).toEqual(retryAttempt)
+      expect(fixture.state.apiStopCalls).toBe(2)
+      expect(fixture.state.snapshotStopCalls).toBe(2)
+      expect(fixture.state.archiveStopCalls).toBe(2)
+      expectContainedFixture(fixture)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  it('captures the Windows restore requestExit seam and rejects game-busy before any service drain or intent commit', async () => {
+    const fixture = createMainFixture('1')
+    let commitCalls = 0
+    const commit = () => { commitCalls += 1; return undefined }
+    try {
+      await expectReadyMain(fixture)
+      fixture.state.gameExitBusy = true
+
+      expect(fixture.requestRestore({ commit })).toEqual({ ok: true })
+      await fixture.flushMicrotasks()
+
+      expect(fixture.state.gameExitBegins).toHaveLength(1)
+      const attempt = fixture.state.gameExitBegins[0]
+      expect(attempt.kind).toBe('restore')
+      expect(attempt.attemptId).toMatch(/^exit-/)
+      expect(fixture.state.apiStopCalls).toBe(0)
+      expect(fixture.state.snapshotStopCalls).toBe(0)
+      expect(fixture.state.archiveStopCalls).toBe(0)
+      expect(fixture.state.gameExitCheckpoints).toBe(0)
+      expect(fixture.state.gameExitAborts).toEqual([{
+        attemptId: attempt.attemptId,
+        code: 'EXIT_GAME_SESSION_BUSY',
+        kind: 'restore',
+      }])
+      expect(commitCalls).toBe(0)
+      expect(fixture.state.quitInvocations).toBe(0)
+      expect(fixture.state.exitWarnings[0].detail).toContain('游戏仍在运行')
       expectContainedFixture(fixture)
     } finally {
       await fixture.dispose()

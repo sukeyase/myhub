@@ -897,6 +897,10 @@ function parseWindowsArgumentFragment(argumentFragment) {
 
 const gameProcesses = new Map()
 const pendingGameLaunches = new Map()
+const gameSessionsByResource = new Map()
+const pendingSessionLaunches = new Map()
+const acceptedGameLaunches = new Set()
+let applicationExitGate = null
 
 function acquireGameLaunchReservation(executablePath) {
   if (pendingGameLaunches.has(executablePath)) return null
@@ -913,6 +917,373 @@ function releaseGameLaunchReservation(executablePath, ownerToken) {
   if (ownerToken && pendingGameLaunches.get(executablePath) === ownerToken) {
     pendingGameLaunches.delete(executablePath)
   }
+}
+
+function beginGameLaunchTicket(privateTicket) {
+  if (privateTicket) {
+    return acceptedGameLaunches.has(privateTicket) && privateTicket.active
+      ? { ok: true, ticket: privateTicket, owner: false }
+      : { ok: false, code: 'EXIT_FINISHING' }
+  }
+  if (applicationExitGate) return { ok: false, code: applicationExitGate.recoveryBlocked ? 'EXIT_RESTORE_RECOVERY_REQUIRED' : 'EXIT_FINISHING' }
+  let resolveSettled
+  const ticket = {
+    active: true,
+    settled: new Promise(resolve => { resolveSettled = resolve }),
+    resolveSettled: () => resolveSettled(),
+  }
+  acceptedGameLaunches.add(ticket)
+  return { ok: true, ticket, owner: true }
+}
+
+function releaseGameLaunchTicket(ticket) {
+  if (!ticket || !ticket.active || !acceptedGameLaunches.has(ticket)) return false
+  ticket.active = false
+  acceptedGameLaunches.delete(ticket)
+  ticket.resolveSettled()
+  return true
+}
+
+function normalizeGameSessionResourceRef(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const keys = Reflect.ownKeys(value)
+  if (keys.length !== 2 || keys.some(key => !['resourceType', 'resourceId'].includes(key))) return null
+  const identity = require('../database/resource-identity').canonicalResourceIdentity(value.resourceType)
+  if (!['games', 'software'].includes(identity) || typeof value.resourceId !== 'string' || !value.resourceId.trim()) return null
+  return { resourceType: identity, resourceId: value.resourceId }
+}
+
+function gameSessionResourceKey(resourceRef) {
+  return `${resourceRef.resourceType}\u0000${resourceRef.resourceId}`
+}
+
+function monotonicMilliseconds() {
+  return Number(process.hrtime.bigint()) / 1e6
+}
+
+function defaultExecutableSessionStats() {
+  return { playTime: 0, playCount: 0, visitedSessions: [] }
+}
+
+function copyExecutableSessionStats(value) {
+  if (!value || typeof value !== 'object') return defaultExecutableSessionStats()
+  return {
+    playTime: typeof value.playTime === 'number' && Number.isFinite(value.playTime) && value.playTime >= 0 ? value.playTime : 0,
+    playCount: Number.isSafeInteger(value.playCount) && value.playCount >= 0 ? value.playCount : 0,
+    visitedSessions: Array.isArray(value.visitedSessions) ? value.visitedSessions.filter(item => typeof item === 'string') : [],
+  }
+}
+
+function hasValidExecutableSessionStats(value) {
+  return Boolean(value && typeof value.playTime === 'number' && Number.isFinite(value.playTime) && value.playTime >= 0 &&
+    Number.isSafeInteger(value.playCount) && value.playCount >= 0 &&
+    Array.isArray(value.visitedSessions) && value.visitedSessions.every(item => typeof item === 'string'))
+}
+
+function hasValidExecutableSessionMarker(marker) {
+  const fields = ['version', 'sessionId', 'revision', 'phase', 'confirmedAt', 'durationSeconds', 'accountedSeconds', 'lastCheckpointAt']
+  const keys = marker && typeof marker === 'object' ? Reflect.ownKeys(marker) : []
+  return Boolean(marker && typeof marker === 'object' && !Array.isArray(marker) &&
+    keys.every(key => typeof key === 'string' && fields.includes(key)) && marker.version === 1 &&
+    typeof marker.sessionId === 'string' && marker.sessionId.length > 0 &&
+    Number.isSafeInteger(marker.revision) && marker.revision > 0 &&
+    ['started', 'ended'].includes(marker.phase) &&
+    Number.isSafeInteger(marker.confirmedAt) && marker.confirmedAt >= 0 &&
+    Number.isSafeInteger(marker.durationSeconds) && marker.durationSeconds >= 0 &&
+    Number.isSafeInteger(marker.accountedSeconds) && marker.accountedSeconds >= 0 &&
+    marker.durationSeconds === marker.accountedSeconds &&
+    (marker.lastCheckpointAt === undefined || (Number.isSafeInteger(marker.lastCheckpointAt) && marker.lastCheckpointAt >= 0)))
+}
+
+function copySessionMarker(marker) {
+  if (!marker || typeof marker !== 'object') return null
+  try { return JSON.parse(JSON.stringify(marker)) } catch (_) { return null }
+}
+
+function sessionElapsedSeconds(session, now = monotonicMilliseconds()) {
+  if (session.phase === 'ended') return session.durationSeconds || 0
+  if (!Number.isFinite(session.startedMonotonicMs)) return 0
+  return Math.max(0, Math.floor((now - session.startedMonotonicMs) / 1000))
+}
+
+function gameSessionSnapshot(session) {
+  const ended = session.phase === 'ended'
+  const elapsedSeconds = session.phase === 'untracked'
+    ? session.accountedSeconds || 0
+    : sessionElapsedSeconds(session)
+  const snapshot = {
+    resourceRef: { ...session.resourceRef },
+    sessionId: session.sessionId,
+    pid: Number.isSafeInteger(session.pid) && session.pid > 0 ? session.pid : null,
+    phase: session.phase,
+    confirmedAt: session.confirmedAt,
+    elapsedSeconds,
+    accountedSeconds: session.accountedSeconds || 0,
+    windowTitles: Array.isArray(session.windowTitles) ? [...session.windowTitles] : [],
+    gameName: session.gameName || null,
+    statsStatus: session.statsStatus,
+    statsRevision: Number.isSafeInteger(session.statsRevision) ? session.statsRevision : null,
+    stats: copyExecutableSessionStats(session.stats),
+  }
+  if (ended) {
+    snapshot.endedAt = session.endedAt
+    snapshot.durationSeconds = session.durationSeconds
+    snapshot.exitCode = session.exitCode ?? null
+    snapshot.exitSignal = session.exitSignal ?? null
+  }
+  return snapshot
+}
+
+function broadcastGameSession(session) {
+  const snapshot = gameSessionSnapshot(session)
+  try {
+    const trustedWebContents = require('../utils/trusted-webcontents')
+    for (const id of trustedWebContents.getTrustedWebContentsIds()) {
+      const target = trustedWebContents.getTrustedWebContents(id)
+      if (!target || !['main', 'folder'].includes(trustedWebContents.getTrustedRole(target))) continue
+      if (typeof target.isDestroyed === 'function' && target.isDestroyed()) continue
+      try { target.send('game-session-changed', snapshot) } catch (_) { /* a dead renderer cannot invalidate saved statistics */ }
+    }
+  } catch (_) { /* broadcast is best-effort; database commit remains authoritative */ }
+  return snapshot
+}
+
+function mapSessionStatsStatus(result) {
+  if (result && result.ok === true && result.status === 'resource-missing') return 'resource-missing'
+  if (result && result.ok === false && result.code === 'EXECUTABLE_SESSION_CONFLICT') return 'conflict'
+  if (result && result.ok === true && result.status === 'saved') return 'saved'
+  return 'pending'
+}
+
+function applySessionStatsResult(session, result) {
+  const rowResult = result && result.result ? result.result :
+    result && Array.isArray(result.results) ? result.results[0] : null
+  const status = mapSessionStatsStatus(rowResult || result)
+  session.statsStatus = status
+  if (status === 'saved' && rowResult) {
+    session.stats = copyExecutableSessionStats(rowResult.stats)
+    session.marker = copySessionMarker(rowResult.marker)
+    session.statsRevision = Number.isSafeInteger(rowResult.marker?.revision) ? rowResult.marker.revision : null
+    session.accountedSeconds = Number.isSafeInteger(rowResult.marker?.accountedSeconds) ? rowResult.marker.accountedSeconds : 0
+    return rowResult
+  }
+  return rowResult
+}
+
+function runSessionStatsWrite(session, phase, elapsedSeconds) {
+  if (session.statsInFlight) return session.statsInFlight
+  let input
+  if (phase === 'start') {
+    input = {
+      resourceRef: session.resourceRef,
+      sessionId: session.sessionId,
+      phase: 'start',
+      confirmedAt: session.confirmedAt,
+      expectedMarker: session.preflightMarker,
+    }
+  } else if (phase === 'end') {
+    input = {
+      resourceRef: session.resourceRef,
+      sessionId: session.sessionId,
+      phase: 'end',
+      confirmedAt: session.confirmedAt,
+      durationSeconds: session.durationSeconds,
+      expectedMarker: session.startSaved ? session.marker : session.preflightMarker,
+    }
+  } else {
+    input = {
+      resourceRef: session.resourceRef,
+      sessionId: session.sessionId,
+      phase: 'checkpoint',
+      confirmedAt: session.confirmedAt,
+      elapsedSeconds,
+      checkpointAt: Date.now(),
+      expectedMarker: session.startSaved ? session.marker : session.preflightMarker,
+    }
+  }
+
+  const promise = Promise.resolve().then(() => require('../database/sqlite').recordExecutableSessionStats(input))
+    .catch(() => ({ ok: false, code: 'DATABASE_ERROR' }))
+    .then(result => {
+      const rowResult = applySessionStatsResult(session, result)
+      if (session.statsStatus === 'saved') {
+        if (phase === 'start') session.startSaved = true
+        if (phase === 'end' || (rowResult?.marker?.phase === 'ended')) {
+          session.startSaved = true
+          session.endSaved = true
+        }
+        if (phase === 'checkpoint') session.startSaved = true
+      }
+      return gameSessionSnapshot(session)
+    })
+    .finally(() => {
+      if (session.statsInFlight === promise) session.statsInFlight = null
+    })
+  session.statsInFlight = promise
+  return promise
+}
+
+function persistSessionStart(session) {
+  if (session.startSaved || session.statsStatus === 'resource-missing' || session.statsStatus === 'conflict') {
+    return Promise.resolve(gameSessionSnapshot(session))
+  }
+  if (session.statsInFlight) return session.statsInFlight
+  return runSessionStatsWrite(session, session.phase === 'ended' ? 'end' : 'start')
+}
+
+function persistSessionEnd(session) {
+  const beforeEnd = session.statsInFlight || Promise.resolve()
+  return beforeEnd.catch(() => undefined).then(() => {
+    if (session.endSaved || session.statsStatus === 'resource-missing' || session.statsStatus === 'conflict') {
+      return gameSessionSnapshot(session)
+    }
+    return runSessionStatsWrite(session, 'end')
+  })
+}
+
+function acknowledgeGameSession(session, gameInfo, windowTitles) {
+  if (!session || session.phase !== 'pending') return
+  session.phase = 'running'
+  session.pid = gameInfo.process?.pid ?? null
+  session.process = gameInfo.process
+  session.gameInfo = gameInfo
+  session.confirmedAt = Date.now()
+  session.startedMonotonicMs = monotonicMilliseconds()
+  session.windowTitles = Array.isArray(windowTitles) ? [...windowTitles] : []
+  gameSessionsByResource.set(gameSessionResourceKey(session.resourceRef), session)
+  session.startPromise = persistSessionStart(session)
+}
+
+function finishGameSession(session, code, signal) {
+  if (!session || session.phase !== 'running') return session?.endPromise || Promise.resolve(null)
+  session.phase = 'ended'
+  session.endedAt = Date.now()
+  session.durationSeconds = sessionElapsedSeconds({ ...session, phase: 'running' })
+  session.accountedSeconds = session.accountedSeconds || 0
+  session.exitCode = code ?? null
+  session.exitSignal = signal ?? null
+  session.endPromise = persistSessionEnd(session).then(() => broadcastGameSession(session))
+  return session.endPromise
+}
+
+function hasUnsettledSessionStats(session) {
+  if (!session || session.statsStatus === 'resource-missing') return false
+  return Boolean(session.statsInFlight || session.statsStatus === 'pending' || session.statsStatus === 'conflict' ||
+    (session.phase === 'ended' && !session.endSaved))
+}
+
+async function beginApplicationExit(attemptId, kind) {
+  if (typeof attemptId !== 'string' || !attemptId || !['quit', 'restore', 'window'].includes(kind)) {
+    return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+  }
+  if (kind === 'window') return { ok: true }
+  if (applicationExitGate && applicationExitGate.attemptId !== attemptId) {
+    return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+  }
+  if (!applicationExitGate) {
+    applicationExitGate = { attemptId, kind, recoveryBlocked: false }
+  }
+  const gate = applicationExitGate
+  if (gate.kind !== kind) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+
+  if (kind === 'restore') {
+    const hasOwnedChild = gameProcesses.size > 0 || [...gameSessionsByResource.values()].some(session => session.phase === 'running')
+    const hasPendingLaunch = acceptedGameLaunches.size > 0 || pendingSessionLaunches.size > 0
+    const hasUnsettledStats = [...gameSessionsByResource.values()].some(hasUnsettledSessionStats)
+    if (hasOwnedChild || hasPendingLaunch || hasUnsettledStats) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+    return { ok: true }
+  }
+
+  const accepted = [...acceptedGameLaunches].map(ticket => ticket.settled)
+  if (accepted.length > 0) await Promise.all(accepted)
+  return applicationExitGate === gate
+    ? { ok: true }
+    : { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+}
+
+function isApplicationExitCurrent(attemptId, kind) {
+  return Boolean(applicationExitGate && applicationExitGate.attemptId === attemptId &&
+    applicationExitGate.kind === kind && !applicationExitGate.recoveryBlocked)
+}
+
+function abortApplicationExit(attemptId, code) {
+  const gate = applicationExitGate
+  if (!gate || gate.attemptId !== attemptId) return false
+  if (code === 'EXIT_RESTORE_RECOVERY_REQUIRED') {
+    gate.recoveryBlocked = true
+    return false
+  }
+  applicationExitGate = null
+  return true
+}
+
+async function checkpointApplicationQuit(attemptId) {
+  const gate = applicationExitGate
+  if (!gate || gate.attemptId !== attemptId || gate.kind !== 'quit' || gate.recoveryBlocked) {
+    return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+  }
+  const writes = [...gameSessionsByResource.values()]
+    .filter(session => session.phase === 'running' || (session.phase === 'ended' && !session.endSaved))
+    .map(session => session.statsInFlight).filter(Boolean)
+  if (writes.length > 0) await Promise.all(writes.map(promise => promise.catch(() => undefined)))
+  if (applicationExitGate !== gate) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+
+  const checkpointAt = Date.now()
+  const monotonicNow = monotonicMilliseconds()
+  const sessions = [...gameSessionsByResource.values()].filter(session =>
+    session.phase === 'running' || (session.phase === 'ended' && !session.endSaved)
+  )
+  const operations = sessions.map(session => session.phase === 'ended'
+    ? {
+      resourceRef: session.resourceRef,
+      sessionId: session.sessionId,
+      phase: 'end',
+      confirmedAt: session.confirmedAt,
+      durationSeconds: session.durationSeconds,
+      expectedMarker: session.startSaved ? session.marker : session.preflightMarker,
+    }
+    : {
+      resourceRef: session.resourceRef,
+      sessionId: session.sessionId,
+      phase: 'checkpoint',
+      confirmedAt: session.confirmedAt,
+      elapsedSeconds: Math.max(session.accountedSeconds || 0,
+        Number.isFinite(session.startedMonotonicMs) ? Math.max(0, Math.floor((monotonicNow - session.startedMonotonicMs) / 1000)) : 0),
+      checkpointAt,
+      expectedMarker: session.startSaved ? session.marker : session.preflightMarker,
+    })
+  if (operations.length === 0) return { ok: true }
+
+  let result
+  try { result = require('../database/sqlite').recordExecutableSessionStats({ operations }) } catch (_) {
+    return { ok: false, code: 'EXIT_GAME_SESSION_STATS_UNSAVED' }
+  }
+  if (!result || result.ok !== true || !Array.isArray(result.results) || result.results.length !== sessions.length) {
+    return { ok: false, code: 'EXIT_GAME_SESSION_STATS_UNSAVED' }
+  }
+  for (let index = 0; index < sessions.length; index += 1) {
+    const session = sessions[index]
+    const rowResult = result.results[index]
+    if (rowResult.status === 'resource-missing') {
+      session.statsStatus = 'resource-missing'
+      continue
+    }
+    if (rowResult.status !== 'saved') return { ok: false, code: 'EXIT_GAME_SESSION_STATS_UNSAVED' }
+  }
+  for (let index = 0; index < sessions.length; index += 1) {
+    const session = sessions[index]
+    const rowResult = result.results[index]
+    if (rowResult.status === 'resource-missing') continue
+    session.stats = copyExecutableSessionStats(rowResult.stats)
+    session.marker = copySessionMarker(rowResult.marker)
+    session.statsRevision = rowResult.marker?.revision ?? null
+    session.accountedSeconds = rowResult.marker?.accountedSeconds ?? 0
+    session.statsStatus = 'saved'
+    session.startSaved = true
+    if (session.phase === 'ended') session.endSaved = true
+    broadcastGameSession(session)
+  }
+  return { ok: true }
 }
 
 /**
@@ -1096,7 +1467,9 @@ async function findGameInfoByPID(pid) {
  * @param {Function} getMainWindow - 获取主窗口的函数。
  * @returns {Promise<{success: boolean, pid?: number, windowTitles?: string[], error?: string}>} 启动结果。
  */
-async function launchGame(executablePath, gameName, getMainWindow, launchConfig) {
+async function launchGame(executablePath, gameName, getMainWindow, launchConfig, internalSessionContext) {
+  const ticketLease = beginGameLaunchTicket(internalSessionContext?.ticket)
+  if (!ticketLease.ok) return { success: false, error: ticketLease.code }
   let reservationToken = null
   try {
     const launchConfigResult = validateGameLaunchConfigForExecution(launchConfig)
@@ -1270,6 +1643,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
       actualExecutablePath: actualExecutablePath, // 保存实际运行的可执行文件路径（Ruffle路径或普通游戏路径）
       gameName: gameName || null,
       isFlashGame: isFlashGame,
+      ...(internalSessionContext?.session ? { session: internalSessionContext.session } : {}),
       ...(launchKind ? { launchKind, adapterId } : {}),
     }
 
@@ -1320,18 +1694,22 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
 
       console.log(`[DEBUG] 📊 游戏运行时长: ${playTime} 秒`)
 
-      // 通知渲染进程更新游戏时长
-      const mainWindow = getMainWindow()
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        console.log(`[DEBUG] 📤 发送 game-process-ended 事件，PID: ${gameProcess.pid}, executablePath: ${executablePath}`)
-        mainWindow.webContents.send('game-process-ended', {
-          pid: pid,
-          playTime: playTime,
-          executablePath: executablePath
-        })
-        console.log(`[DEBUG] ✅ game-process-ended 事件已发送`)
+      if (gameInfo.session) {
+        void finishGameSession(gameInfo.session, code, signal).catch(() => undefined)
       } else {
-        console.log(`[DEBUG] ⚠️ mainWindow 不可用，无法发送 game-process-ended 事件`)
+        // Legacy callers retain the original path-based completion event.
+        const mainWindow = getMainWindow()
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          console.log(`[DEBUG] 📤 发送 game-process-ended 事件，PID: ${gameProcess.pid}, executablePath: ${executablePath}`)
+          mainWindow.webContents.send('game-process-ended', {
+            pid: pid,
+            playTime: playTime,
+            executablePath: executablePath
+          })
+          console.log(`[DEBUG] ✅ game-process-ended 事件已发送`)
+        } else {
+          console.log(`[DEBUG] ⚠️ mainWindow 不可用，无法发送 game-process-ended 事件`)
+        }
       }
 
       console.log(`[DEBUG] 🗑️ 已从 gameProcesses 中移除 PID: ${gameProcess.pid}`)
@@ -1406,6 +1784,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
       gameInfo.windowTitles = windowTitles
     }
 
+    if (gameInfo.session) acknowledgeGameSession(gameInfo.session, gameInfo, windowTitles)
     acknowledged = true
     confirmationClosed = true
 
@@ -1420,6 +1799,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
     return { success: false, error: error.message }
   } finally {
     releaseGameLaunchReservation(executablePath, reservationToken)
+    if (ticketLease.owner) releaseGameLaunchTicket(ticketLease.ticket)
   }
 }
 
@@ -1432,7 +1812,9 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig)
  * @param {Function} getMainWindow - 获取主窗口的函数
  * @returns {Promise<{success: boolean, pid?: number, windowTitles?: string[], error?: string}>}
  */
-async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName, getMainWindow) {
+async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName, getMainWindow, internalSessionContext) {
+  const ticketLease = beginGameLaunchTicket(internalSessionContext?.ticket)
+  if (!ticketLease.ok) return { success: false, error: ticketLease.code }
   let reservationToken = null
   try {
     if (!localeEmulatorPath || !localeEmulatorPath.trim()) {
@@ -1488,7 +1870,8 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
       executablePath: executablePath,
       actualExecutablePath: localeEmulatorPath,
       gameName: gameName || null,
-      isFlashGame: false
+      isFlashGame: false,
+      ...(internalSessionContext?.session ? { session: internalSessionContext.session } : {}),
     }
     const pid = gameProcess && gameProcess.pid
     const hasValidPid = typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0
@@ -1529,15 +1912,19 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
       if (!acknowledged || endedEventSent) return
       endedEventSent = true
 
-      const endTime = Date.now()
-      const playTime = Math.floor((endTime - startTime) / 1000)
-      const mainWindow = getMainWindow()
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('game-process-ended', {
-          pid: pid,
-          playTime: playTime,
-          executablePath: executablePath
-        })
+      if (gameInfo.session) {
+        void finishGameSession(gameInfo.session, code, signal).catch(() => undefined)
+      } else {
+        const endTime = Date.now()
+        const playTime = Math.floor((endTime - startTime) / 1000)
+        const mainWindow = getMainWindow()
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('game-process-ended', {
+            pid: pid,
+            playTime: playTime,
+            executablePath: executablePath
+          })
+        }
       }
     })
 
@@ -1578,6 +1965,7 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
       gameInfo.windowTitles = windowTitles
     }
 
+    if (gameInfo.session) acknowledgeGameSession(gameInfo.session, gameInfo, windowTitles)
     acknowledged = true
     confirmationClosed = true
 
@@ -1591,6 +1979,7 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
     return { success: false, error: error.message }
   } finally {
     releaseGameLaunchReservation(executablePath, reservationToken)
+    if (ticketLease.owner) releaseGameLaunchTicket(ticketLease.ticket)
   }
 }
 
@@ -1664,6 +2053,257 @@ async function terminateGame(executablePath, getMainWindow, gameName) {
     pid: targetPid,
     playTime: Math.floor((exitResult.exitTime - targetGameInfo.startTime) / 1000)
   }
+}
+
+function validateGameSessionLaunchInput(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const allowed = new Set(['resourceRef', 'executablePath', 'gameName', 'launchConfig', 'launchRoute', 'localeEmulatorPath'])
+  if (Reflect.ownKeys(value).some(key => typeof key !== 'string' || !allowed.has(key))) return null
+  const resourceRef = normalizeGameSessionResourceRef(value.resourceRef)
+  if (!resourceRef || typeof value.executablePath !== 'string' || !value.executablePath.trim() ||
+      !['normal', 'legacy-locale'].includes(value.launchRoute)) return null
+  if (value.gameName !== undefined && value.gameName !== null && typeof value.gameName !== 'string') return null
+  if (value.launchRoute === 'legacy-locale' &&
+      (typeof value.localeEmulatorPath !== 'string' || !value.localeEmulatorPath.trim())) return null
+  return {
+    resourceRef,
+    executablePath: value.executablePath,
+    gameName: value.gameName ?? null,
+    launchConfig: value.launchConfig,
+    launchRoute: value.launchRoute,
+    localeEmulatorPath: value.localeEmulatorPath,
+  }
+}
+
+function readGameSessionSyncTarget(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const keys = Reflect.ownKeys(value)
+  if (keys.some(key => typeof key !== 'string' || !['resourceRef', 'sessionId'].includes(key))) return null
+  const resourceRef = normalizeGameSessionResourceRef(value.resourceRef)
+  if (!resourceRef || (value.sessionId !== undefined &&
+      (typeof value.sessionId !== 'string' || value.sessionId.length === 0))) return null
+  return { resourceRef, ...(value.sessionId !== undefined ? { sessionId: value.sessionId } : {}) }
+}
+
+function createUntrackedSessionSnapshot(resourceRef, record) {
+  const marker = record?.executableSessionV1
+  if (!hasValidExecutableSessionStats(record) || !hasValidExecutableSessionMarker(marker)) return null
+  const stats = {
+    playTime: record.playTime,
+    playCount: record.playCount,
+    visitedSessions: [...record.visitedSessions],
+  }
+  const phase = marker.phase === 'started' ? 'untracked' : 'ended'
+  const accountedSeconds = marker.accountedSeconds
+  const snapshot = {
+    resourceRef: { ...resourceRef },
+    sessionId: marker.sessionId,
+    pid: null,
+    phase,
+    confirmedAt: marker.confirmedAt,
+    elapsedSeconds: accountedSeconds,
+    accountedSeconds,
+    windowTitles: [],
+    gameName: typeof record?.name === 'string' ? record.name : null,
+    statsStatus: 'saved',
+    statsRevision: marker.revision,
+    stats,
+  }
+  if (phase === 'ended') {
+    snapshot.durationSeconds = marker.durationSeconds
+    snapshot.exitCode = null
+    snapshot.exitSignal = null
+  }
+  return snapshot
+}
+
+async function retrySessionStatistics(session) {
+  if (!session) return null
+  if (session.statsInFlight) await session.statsInFlight.catch(() => undefined)
+  if (session.phase === 'ended' && session.endPromise) await session.endPromise.catch(() => undefined)
+  if (session.statsStatus !== 'pending') return gameSessionSnapshot(session)
+  if (session.phase === 'ended') return persistSessionEnd(session)
+  if (!session.startSaved) return persistSessionStart(session)
+  return gameSessionSnapshot(session)
+}
+
+async function launchGameSession(input, getMainWindow) {
+  const normalized = validateGameSessionLaunchInput(input)
+  if (!normalized) return { success: false, error: 'INVALID_ARGUMENT' }
+
+  // This synchronous ticket intentionally precedes the first database/preflight await.
+  const ticketLease = beginGameLaunchTicket()
+  if (!ticketLease.ok) return { success: false, error: ticketLease.code }
+  const { ticket } = ticketLease
+  const resourceKey = gameSessionResourceKey(normalized.resourceRef)
+  try {
+    if (pendingSessionLaunches.has(resourceKey)) return { success: false, error: 'GAME_ALREADY_RUNNING' }
+    const previousSession = gameSessionsByResource.get(resourceKey)
+    if (previousSession?.phase === 'running') return { success: false, error: 'GAME_ALREADY_RUNNING' }
+    pendingSessionLaunches.set(resourceKey, ticket)
+
+    if (previousSession && hasUnsettledSessionStats(previousSession)) {
+      await retrySessionStatistics(previousSession)
+      if (hasUnsettledSessionStats(previousSession)) {
+        return { success: false, error: 'GAME_SESSION_STATS_NOT_SAVED' }
+      }
+    }
+
+    let preflightRecord = null
+    try {
+      preflightRecord = await require('../database/sqlite').getResourceById(
+        normalized.resourceRef.resourceType,
+        normalized.resourceRef.resourceId,
+      )
+    } catch (_) {
+      // A launch may still succeed; its database operation will report pending if storage is unavailable.
+    }
+    const preflightMarker = copySessionMarker(preflightRecord?.executableSessionV1)
+    const resourceRef = normalized.resourceRef
+    const session = {
+      resourceRef,
+      sessionId: require('crypto').randomUUID(),
+      pid: null,
+      phase: 'pending',
+      confirmedAt: null,
+      startedMonotonicMs: null,
+      windowTitles: [],
+      gameName: normalized.gameName,
+      statsStatus: 'pending',
+      statsRevision: hasValidExecutableSessionMarker(preflightMarker) && hasValidExecutableSessionStats(preflightRecord)
+        ? preflightMarker.revision
+        : null,
+      stats: copyExecutableSessionStats(preflightRecord),
+      marker: preflightMarker,
+      preflightMarker,
+      accountedSeconds: 0,
+      startSaved: false,
+      endSaved: false,
+      statsInFlight: null,
+      startPromise: null,
+      endPromise: null,
+      process: null,
+    }
+
+    const internalSessionContext = { ticket, session }
+    const launchResult = normalized.launchRoute === 'legacy-locale'
+      ? await launchGameWithLocale(
+        normalized.localeEmulatorPath,
+        normalized.executablePath,
+        normalized.gameName,
+        getMainWindow,
+        internalSessionContext,
+      )
+      : await launchGame(
+        normalized.executablePath,
+        normalized.gameName,
+        getMainWindow,
+        normalized.launchConfig,
+        internalSessionContext,
+      )
+    if (!launchResult || launchResult.success !== true) {
+      return { success: false, error: launchResult?.error || 'LAUNCH_FAILED' }
+    }
+    if (!['running', 'ended'].includes(session.phase)) return { success: false, error: 'GAME_SESSION_NOT_CONFIRMED' }
+    if (session.startPromise) await session.startPromise.catch(() => undefined)
+    if (session.phase === 'ended' && session.endPromise) await session.endPromise.catch(() => undefined)
+    const snapshot = broadcastGameSession(session)
+    return {
+      success: true,
+      session: snapshot,
+      ...(launchResult.launchKind === 'engine' ? { launchKind: launchResult.launchKind, adapterId: launchResult.adapterId } : {}),
+    }
+  } catch (_) {
+    return { success: false, error: 'GAME_SESSION_LAUNCH_FAILED' }
+  } finally {
+    if (pendingSessionLaunches.get(resourceKey) === ticket) pendingSessionLaunches.delete(resourceKey)
+    releaseGameLaunchTicket(ticket)
+  }
+}
+
+async function terminateGameSession(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+      Reflect.ownKeys(input).some(key => typeof key !== 'string' || !['resourceRef', 'sessionId'].includes(key))) {
+    return { success: false, error: 'INVALID_ARGUMENT' }
+  }
+  const resourceRef = normalizeGameSessionResourceRef(input.resourceRef)
+  if (!resourceRef || typeof input.sessionId !== 'string' || !input.sessionId) {
+    return { success: false, error: 'INVALID_ARGUMENT' }
+  }
+  const session = gameSessionsByResource.get(gameSessionResourceKey(resourceRef))
+  if (!session || session.sessionId !== input.sessionId) return { success: false, error: 'GAME_SESSION_CHANGED' }
+  if (session.phase === 'ended') {
+    if (session.endPromise) await session.endPromise.catch(() => undefined)
+    return { success: true, session: gameSessionSnapshot(session) }
+  }
+  const targetProcess = session.process
+  if (!targetProcess || typeof targetProcess.kill !== 'function') {
+    return { success: false, error: 'GAME_PROCESS_NOT_OWNED' }
+  }
+
+  let exitTimer = null
+  let exitHandler = null
+  let exited = false
+  const exitWait = new Promise(resolve => {
+    exitHandler = () => {
+      exited = true
+      if (exitTimer !== null) clearTimeout(exitTimer)
+      resolve(true)
+    }
+    targetProcess.once('exit', exitHandler)
+    exitTimer = setTimeout(() => resolve(false), 2000)
+  })
+  try {
+    targetProcess.kill('SIGTERM')
+  } catch (_) {
+    if (exitTimer !== null) clearTimeout(exitTimer)
+    targetProcess.removeListener('exit', exitHandler)
+    return { success: false, error: 'GAME_PROCESS_TERMINATION_FAILED' }
+  }
+  const confirmedExit = await exitWait
+  if (!confirmedExit || (!exited && session.phase !== 'ended')) {
+    targetProcess.removeListener('exit', exitHandler)
+    return { success: false, error: 'GAME_PROCESS_TERMINATION_UNCONFIRMED' }
+  }
+  targetProcess.removeListener('exit', exitHandler)
+  if (session.endPromise) await session.endPromise.catch(() => undefined)
+  if (session.phase !== 'ended') return { success: false, error: 'GAME_PROCESS_TERMINATION_UNCONFIRMED' }
+  return { success: true, session: gameSessionSnapshot(session) }
+}
+
+async function syncGameSessions(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+      Reflect.ownKeys(input).some(key => typeof key !== 'string' || key !== 'targets') ||
+      !Array.isArray(input.targets)) return { success: false, error: 'INVALID_ARGUMENT' }
+  const explicitTargets = input.targets.length > 0
+  const targets = explicitTargets ? input.targets.map(readGameSessionSyncTarget) : []
+  if (explicitTargets && targets.some(target => !target)) return { success: false, error: 'INVALID_ARGUMENT' }
+  const suppressRetries = Boolean(applicationExitGate && ['restore', 'quit'].includes(applicationExitGate.kind))
+  const sessions = []
+
+  if (!explicitTargets) {
+    for (const session of gameSessionsByResource.values()) {
+      if (session.phase !== 'running' && !(session.phase === 'ended' && !session.endSaved)) continue
+      if (!suppressRetries) await retrySessionStatistics(session)
+      sessions.push(gameSessionSnapshot(session))
+    }
+    return { success: true, sessions }
+  }
+
+  for (const target of targets) {
+    const key = gameSessionResourceKey(target.resourceRef)
+    const session = gameSessionsByResource.get(key)
+    if (session && (!target.sessionId || target.sessionId === session.sessionId)) {
+      if (!suppressRetries) await retrySessionStatistics(session)
+      sessions.push(gameSessionSnapshot(session))
+      continue
+    }
+    let record = null
+    try { record = await require('../database/sqlite').getResourceById(target.resourceRef.resourceType, target.resourceRef.resourceId) } catch (_) {}
+    const untracked = createUntrackedSessionSnapshot(target.resourceRef, record)
+    if (untracked && (!target.sessionId || target.sessionId === untracked.sessionId)) sessions.push(untracked)
+  }
+  return { success: true, sessions }
 }
 
 /**
@@ -1744,6 +2384,18 @@ function registerIpcHandlers(ipcMain, getMainWindow) {
     return await terminateGame(executablePath, getMainWindow, gameName)
   })
 
+  secureHandle(ipcMain, 'launch-game-session', async (_event, input) => {
+    return await launchGameSession(input, getMainWindow)
+  }, { allowedRoles: ['main', 'folder'] })
+
+  secureHandle(ipcMain, 'terminate-game-session', async (_event, input) => {
+    return await terminateGameSession(input)
+  }, { allowedRoles: ['main', 'folder'] })
+
+  secureHandle(ipcMain, 'sync-game-sessions', async (_event, input) => {
+    return await syncGameSessions(input)
+  }, { allowedRoles: ['main', 'folder'] })
+
   // 通过 PID 获取进程的所有窗口标题
   secureHandle(ipcMain, 'get-all-window-titles-by-pid', async (event, pid) => {
     try {
@@ -1764,5 +2416,9 @@ module.exports = {
   getGameProcessesCount,
   minimizeAllGameWindows,
   findGameInfoByPID,
-  registerIpcHandlers
+  registerIpcHandlers,
+  beginApplicationExit,
+  isApplicationExitCurrent,
+  abortApplicationExit,
+  checkpointApplicationQuit,
 }

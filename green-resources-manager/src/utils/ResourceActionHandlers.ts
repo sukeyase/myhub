@@ -7,6 +7,12 @@ import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import { ResourceField } from '../configs/resources/base/ResourceField.ts'
 import { Game } from '../configs/resources/game.ts'
 import type { GameLaunchConfig } from '../types/gameLaunchConfig'
+import type {
+  GameSessionLaunchInput,
+  GameSessionResourceRef,
+  GameSessionSnapshot,
+  GameSessionTarget,
+} from '../types/gameSession'
 import { isArchiveFile } from '../composables/useArchive'
 import notify from './NotificationService.ts'
 import saveManager from './SaveManager.ts'
@@ -64,6 +70,7 @@ function hasEngineEntryExtension(resourcePath: string): boolean {
 
 function gameLaunchFailureMessage(code: string): string {
   switch (code) {
+    case 'EXIT_GAME_SESSION_BUSY': return '上一局统计尚未保存，请稍后重试。'
     case 'GAME_LAUNCH_TOOLS_READ_FAILED': return '无法读取当前启动工具设置，请重新打开设置后重试。'
     case 'INVALID_GAME_LAUNCH_TOOLS': return '启动工具配置无效，请先在设置中修复。'
     case 'GAME_LAUNCH_CONFIGURATION_REQUIRED': return '请先在游戏详情中配置引擎启动方式和入口。'
@@ -80,6 +87,42 @@ function gameLaunchFailureMessage(code: string): string {
     case 'GAME_ENGINE_ROOT_PATH_UNSUPPORTED': return '当前 ONS Yuri 0.7.6 适配器暂不支持此入口与工作目录的路径组合。请尝试使用资源目录，或较短的英文、数字本地路径。原配置已保留。'
     default: return '启动未能完成，请检查游戏启动设置。'
   }
+}
+
+function readGameSessionFailure(value: unknown): { code: string; message: string } {
+  if (value && typeof value === 'object') {
+    const result = value as Record<string, unknown>
+    if (result.ok === false && result.code === 'UNAUTHORIZED') {
+      return {
+        code: 'UNAUTHORIZED',
+        message: typeof result.message === 'string' ? result.message : '当前窗口无权启动游戏会话',
+      }
+    }
+    if (result.success === false) {
+      return {
+        code: typeof result.error === 'string' ? result.error : 'LAUNCH_FAILED',
+        message: typeof result.error === 'string' ? result.error : '未知错误',
+      }
+    }
+  }
+  return { code: 'LAUNCH_FAILED', message: '启动未能完成，请检查游戏启动设置。' }
+}
+
+function isSuccessfulGameSessionLaunch(
+  value: unknown,
+): value is { success: true; session: GameSessionSnapshot; launchKind?: 'engine' } {
+  if (!value || typeof value !== 'object') return false
+  const result = value as Record<string, unknown>
+  const session = result.session
+  if (!session || typeof session !== 'object') return false
+  const snapshot = session as Record<string, unknown>
+  return result.success === true &&
+    typeof snapshot.sessionId === 'string' && snapshot.sessionId.length > 0 &&
+    Boolean(snapshot.resourceRef && typeof snapshot.resourceRef === 'object')
+}
+
+function sameGameSessionResourceRef(left: GameSessionResourceRef, right: GameSessionResourceRef): boolean {
+  return left.resourceType === right.resourceType && left.resourceId === right.resourceId
 }
 
 function isValidActionExecutionResult(v: any): v is ActionExecutionResult {
@@ -142,6 +185,11 @@ export interface ActionHandlerContext {
   
   // 保存初始运行时长（用于游戏等可执行资源）
   saveInitialPlayTime?: (resourceId: string, playTime: number) => void
+
+  /** Modern game-session registration belongs to the renderer store, not the resource page save path. */
+  gameSessionResourceRef?: GameSessionResourceRef | null
+  registerGameSession?: (snapshot: GameSessionSnapshot) => boolean
+  syncGameSession?: (target: GameSessionTarget) => Promise<boolean>
   
   // 关闭详情页面的方法
   closeDetail?: () => void
@@ -449,43 +497,98 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
     const playCountValue = BaseResources.extractPrimitiveValue(resource.playCount?.value || resource.playCount) || 0
     const playTimeValue = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
 
-    if (!context.isElectronEnvironment || !window.electronAPI?.launchGame) {
+    const api = context.isElectronEnvironment ? window.electronAPI : undefined
+    if (!api) {
       notify.toast('error', '启动失败', '当前环境不支持')
       return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
 
-    const result = gameLaunchConfig
-      ? await window.electronAPI.launchGame(executablePath, resourceName, gameLaunchConfig)
-      : await window.electronAPI.launchGame(executablePath, resourceName)
-    if (!result.success) {
-      const errorCode = result.error || 'LAUNCH_FAILED'
-      const isEngineFailure = GAME_ENGINE_LAUNCH_FAILURES.has(errorCode)
-      const errorMessage = isEngineFailure
-        ? gameLaunchFailureMessage(errorCode)
-        : result.error || '未知错误'
-      notify.toast('error', '启动失败', errorMessage)
-      if (!isEngineFailure && errorCode !== 'GAME_LAUNCH_MODE_UNSUPPORTED' && errorCode !== 'INVALID_GAME_LAUNCH_CONFIG') {
+    let launchKind: 'engine' | undefined
+    if (typeof api.launchGameSession === 'function') {
+      const resourceRef = context.gameSessionResourceRef
+      const registerGameSession = context.registerGameSession
+      const syncGameSession = context.syncGameSession
+      if (!resourceRef || !registerGameSession || !syncGameSession) {
+        notify.toast('error', '启动失败', '游戏会话状态服务不可用')
+        return { ok: false, code: 'API_NOT_AVAILABLE' }
+      }
+
+      const input: GameSessionLaunchInput = {
+        resourceRef,
+        executablePath,
+        launchRoute: 'normal',
+        ...(resourceName != null ? { gameName: resourceName } : {}),
+        ...(gameLaunchConfig ? { launchConfig: gameLaunchConfig } : {}),
+      }
+      const sessionResult: unknown = await api.launchGameSession(input)
+      if (!isSuccessfulGameSessionLaunch(sessionResult)) {
+        const failure = readGameSessionFailure(sessionResult)
+        const isEngineFailure = GAME_ENGINE_LAUNCH_FAILURES.has(failure.code)
+        const errorMessage = isEngineFailure ? gameLaunchFailureMessage(failure.code) : failure.message
+        notify.toast('error', '启动失败', errorMessage)
+        if (failure.code === 'UNAUTHORIZED' || failure.code === 'EXIT_GAME_SESSION_BUSY' ||
+            isEngineFailure || failure.code === 'GAME_LAUNCH_MODE_UNSUPPORTED' ||
+            failure.code === 'INVALID_GAME_LAUNCH_CONFIG') {
+          return { ok: false, code: failure.code }
+        }
         return { ok: false, code: 'LAUNCH_FAILED' }
       }
-      return { ok: false, code: errorCode }
-    }
 
-    const launchTime = new Date().toISOString()
-    const updates: any = { visitedSessions: [...visitedSessions, launchTime], playCount: playCountValue + 1 }
+      const session = sessionResult.session
+      launchKind = sessionResult.launchKind
+      const matchingResource = sameGameSessionResourceRef(session.resourceRef, resourceRef)
+      const registered = matchingResource && registerGameSession(session)
+      let syncFailed = false
+      if (matchingResource) {
+        try {
+          syncFailed = !(await syncGameSession({ resourceRef, sessionId: session.sessionId }))
+        } catch {
+          syncFailed = true
+        }
+      } else {
+        syncFailed = true
+      }
+      if (session.statsStatus !== 'saved' || !registered || syncFailed) {
+        const startedLabel = launchKind === 'engine' ? '游戏引擎已启动' : '游戏已启动'
+        notify.toast('warning', startedLabel, `${resourceName} 已启动，但统计信息未保存或状态同步未完成。`)
+      }
+    } else {
+      if (typeof api.launchGame !== 'function') {
+        notify.toast('error', '启动失败', '当前环境不支持')
+        return { ok: false, code: 'API_NOT_AVAILABLE' }
+      }
 
-    if (context.addRunningResource) {
-      context.addRunningResource({ id: resourceId, pid: result.pid, windowTitles: result.windowTitles || [], gameName: resourceName })
+      const result = gameLaunchConfig
+        ? await api.launchGame(executablePath, resourceName, gameLaunchConfig)
+        : await api.launchGame(executablePath, resourceName)
+      if (!result.success) {
+        const errorCode = result.error || 'LAUNCH_FAILED'
+        const isEngineFailure = GAME_ENGINE_LAUNCH_FAILURES.has(errorCode)
+        const errorMessage = isEngineFailure
+          ? gameLaunchFailureMessage(errorCode)
+          : result.error || '未知错误'
+        notify.toast('error', '启动失败', errorMessage)
+        if (!isEngineFailure && errorCode !== 'GAME_LAUNCH_MODE_UNSUPPORTED' && errorCode !== 'INVALID_GAME_LAUNCH_CONFIG') {
+          return { ok: false, code: 'LAUNCH_FAILED' }
+        }
+        return { ok: false, code: errorCode }
+      }
+
+      launchKind = result.launchKind
+      const launchTime = new Date().toISOString()
+      const updates: any = { visitedSessions: [...visitedSessions, launchTime], playCount: playCountValue + 1 }
+      if (context.addRunningResource) {
+        context.addRunningResource({ id: resourceId, pid: result.pid, windowTitles: result.windowTitles || [], gameName: resourceName })
+      }
+      if (context.saveInitialPlayTime) context.saveInitialPlayTime(resourceId, playTimeValue)
+      try {
+        await context.updateResource(resourceId, updates)
+      } catch {
+        const startedLabel = result.launchKind === 'engine' ? '游戏引擎已启动' : '游戏已启动'
+        notify.toast('warning', startedLabel, `${resourceName} 已启动，但统计信息未保存。`)
+      }
     }
-    if (context.saveInitialPlayTime) {
-      context.saveInitialPlayTime(resourceId, playTimeValue)
-    }
-    try {
-      await context.updateResource(resourceId, updates)
-    } catch {
-      const startedLabel = result.launchKind === 'engine' ? '游戏引擎已启动' : '游戏已启动'
-      notify.toast('warning', startedLabel, `${resourceName} 已启动，但统计信息未保存。`)
-    }
-    if (result.launchKind === 'engine') {
+    if (launchKind === 'engine') {
       notify.toast('success', '游戏引擎已启动', `${resourceName} 已交由引擎启动`)
     } else {
       notify.toast('success', '启动成功', `${resourceName} 已启动`)
@@ -549,28 +652,83 @@ export const launchWithLocaleHandler: ActionHandler = async (resource, context, 
     const playCountValue = BaseResources.extractPrimitiveValue(resource.playCount?.value || resource.playCount) || 0
     const playTimeValue = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
 
-    if (!context.isElectronEnvironment || !window.electronAPI?.launchGameWithLocale) {
+    const api = context.isElectronEnvironment ? window.electronAPI : undefined
+    if (!api) {
       notify.toast('error', '启动失败', '当前环境不支持转区启动')
       return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
 
-    const result = await window.electronAPI.launchGameWithLocale(localeEmulatorPath, executablePath, resourceName)
-    if (!result.success) {
-      notify.toast('error', '启动失败', result.error || '未知错误')
-      return { ok: false, code: 'LAUNCH_FAILED' }
-    }
+    if (typeof api.launchGameSession === 'function') {
+      const resourceRef = context.gameSessionResourceRef
+      const registerGameSession = context.registerGameSession
+      const syncGameSession = context.syncGameSession
+      if (!resourceRef || !registerGameSession || !syncGameSession) {
+        notify.toast('error', '启动失败', '游戏会话状态服务不可用')
+        return { ok: false, code: 'API_NOT_AVAILABLE' }
+      }
 
-    const launchTime = new Date().toISOString()
-    const updates: any = { visitedSessions: [...visitedSessions, launchTime], playCount: playCountValue + 1 }
+      const input: GameSessionLaunchInput = {
+        resourceRef,
+        executablePath,
+        launchRoute: 'legacy-locale',
+        localeEmulatorPath,
+        ...(resourceName != null ? { gameName: resourceName } : {}),
+      }
+      const sessionResult: unknown = await api.launchGameSession(input)
+      if (!isSuccessfulGameSessionLaunch(sessionResult)) {
+        const failure = readGameSessionFailure(sessionResult)
+        notify.toast(
+          'error',
+          '启动失败',
+          failure.code === 'EXIT_GAME_SESSION_BUSY' ? gameLaunchFailureMessage(failure.code) : failure.message,
+        )
+        return {
+          ok: false,
+          code: failure.code === 'UNAUTHORIZED' || failure.code === 'EXIT_GAME_SESSION_BUSY'
+            ? failure.code
+            : 'LAUNCH_FAILED',
+        }
+      }
 
-    if (context.addRunningResource) {
-      context.addRunningResource({ id: resourceId, pid: result.pid, windowTitles: result.windowTitles || [], gameName: resourceName })
-    }
-    if (context.saveInitialPlayTime) context.saveInitialPlayTime(resourceId, playTimeValue)
-    try {
-      await context.updateResource(resourceId, updates)
-    } catch {
-      notify.toast('warning', '游戏已启动', `${resourceName} 已启动，但统计信息未保存。`)
+      const session = sessionResult.session
+      const matchingResource = sameGameSessionResourceRef(session.resourceRef, resourceRef)
+      const registered = matchingResource && registerGameSession(session)
+      let syncFailed = false
+      if (matchingResource) {
+        try {
+          syncFailed = !(await syncGameSession({ resourceRef, sessionId: session.sessionId }))
+        } catch {
+          syncFailed = true
+        }
+      } else {
+        syncFailed = true
+      }
+      if (session.statsStatus !== 'saved' || !registered || syncFailed) {
+        notify.toast('warning', '游戏已启动', `${resourceName} 已启动，但统计信息未保存或状态同步未完成。`)
+      }
+    } else {
+      if (typeof api.launchGameWithLocale !== 'function') {
+        notify.toast('error', '启动失败', '当前环境不支持转区启动')
+        return { ok: false, code: 'API_NOT_AVAILABLE' }
+      }
+
+      const result = await api.launchGameWithLocale(localeEmulatorPath, executablePath, resourceName)
+      if (!result.success) {
+        notify.toast('error', '启动失败', result.error || '未知错误')
+        return { ok: false, code: 'LAUNCH_FAILED' }
+      }
+
+      const launchTime = new Date().toISOString()
+      const updates: any = { visitedSessions: [...visitedSessions, launchTime], playCount: playCountValue + 1 }
+      if (context.addRunningResource) {
+        context.addRunningResource({ id: resourceId, pid: result.pid, windowTitles: result.windowTitles || [], gameName: resourceName })
+      }
+      if (context.saveInitialPlayTime) context.saveInitialPlayTime(resourceId, playTimeValue)
+      try {
+        await context.updateResource(resourceId, updates)
+      } catch {
+        notify.toast('warning', '游戏已启动', `${resourceName} 已启动，但统计信息未保存。`)
+      }
     }
     notify.toast('success', '启动成功', `已使用转区启动: ${resourceName}`)
     if (context.closeDetail) context.closeDetail()

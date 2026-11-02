@@ -15,6 +15,15 @@ import type { FileSelectFilter } from './class/game'
 import type { StorageBinding, CreateBindingResult, ResolveResult, RebindResult, BindToResourceResult } from './types/storageBinding'
 import type { GameLaunchConfig } from './types/gameLaunchConfig'
 import type { GameLaunchToolAdapterId } from './types/gameLaunchTools'
+import type {
+  GameSessionLaunchInput,
+  GameSessionLaunchResult,
+  GameSessionSnapshot,
+  GameSessionSyncInput,
+  GameSessionSyncResult,
+  GameSessionTerminateInput,
+  GameSessionOperationResult,
+} from './types/gameSession'
 import type { BackgroundProviderStatusResult } from './types/backgroundProvider'
 import type {
   OpenResourceWithIpcResult,
@@ -291,6 +300,9 @@ declare global {
       terminateGame: (executablePath: string, gameName?: string) => Promise<{ success: boolean; pid?: number | null; playTime?: number; error?: string }>
       // 使用转区工具启动游戏（LEProc -run�?
       launchGameWithLocale: (localeEmulatorPath: string, executablePath: string, gameName?: string) => Promise<{ success: boolean; pid?: number; windowTitles?: string[]; error?: string }>
+      launchGameSession: (input: GameSessionLaunchInput) => Promise<GameSessionLaunchResult>
+      terminateGameSession: (input: GameSessionTerminateInput) => Promise<GameSessionOperationResult>
+      syncGameSessions: (input: GameSessionSyncInput) => Promise<GameSessionSyncResult>
       // 通过 PID 获取所有窗口标�?
       getAllWindowTitlesByPID: (pid: number) => Promise<{ success: boolean; windowTitles?: string[]; error?: string }>
 
@@ -340,6 +352,7 @@ declare global {
       onMenuAction: (callback: (event: any, data: any) => void) => void
       onAppUpdate: (callback: (event: any, data: any) => void) => void
       onGameProcessEnded: (callback: (event: unknown, data: GameProcessEndedEventPayload) => void) => (() => void)
+      onGameSessionChanged: (callback: (event: unknown, data: GameSessionSnapshot) => void) => (() => void)
       onGlobalScreenshotTrigger: (callback: () => void) => void
       onUpdateChecking: (callback: () => void) => void
       onUpdateAvailable: (callback: (event: any, data: any) => void) => void
