@@ -17,6 +17,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import saveManager from '../utils/SaveManager.ts'
+import type { OpenResourceWithIpcResult, OpenResourceWithRequest } from '../types/resourceOpenWith'
+import { createLegacyResourceOpenWithSettings, isResourceOpenWithChoice } from '../utils/resourceOpenWith'
 
 const _i18n = createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': {} } })
 
@@ -114,6 +116,26 @@ const STUBS: Record<string, any> = {
   FolderVideosGrid: { template: '<div />' },
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((res) => { resolve = res })
+  return { promise, resolve }
+}
+
+async function controlledOpenWithResult(request: OpenResourceWithRequest): Promise<OpenResourceWithIpcResult> {
+  const legacySettings = createLegacyResourceOpenWithSettings((await saveManager.loadSettings())?.videoPlayMode)
+  const choice = request.temporaryChoice ?? request.resourceChoice ?? legacySettings.defaults[request.kind]
+  if (!isResourceOpenWithChoice(choice, request.kind)) {
+    return { success: false, code: 'OPEN_WITH_INVALID_CHOICE', error: 'Invalid controlled open-with choice' }
+  }
+  if (choice.mode === 'internal') return { success: true, disposition: 'internal' }
+  return {
+    success: true,
+    disposition: 'external',
+    mode: choice.mode === 'program' ? 'program' : 'system',
+  }
+}
+
 function baseApi() {
   return {
     folderList: vi.fn(async () => ({ ok: true, data: [] })),
@@ -124,6 +146,7 @@ function baseApi() {
     checkFileExists: vi.fn(async () => ({ exists: true })),
     getFileStats: vi.fn(async () => ({ success: true, size: 0 })),
     activityAdd: vi.fn(async () => ({ ok: true, data: { id: 'a1' } })),
+    openResourceWith: vi.fn((request: OpenResourceWithRequest) => controlledOpenWithResult(request)),
     resolveResourcePath: vi.fn(async () => ({ success: true, status: 'AVAILABLE', resolvedPath: null, binding: null })),
     launchGame: vi.fn(async () => ({ success: true, pid: 123, windowTitles: [] })),
     openVideoWindow: vi.fn(async () => ({ success: true })),
@@ -316,14 +339,63 @@ describe('搜索结果「打开」动作 — 逐类型真实行为（SRD）', ()
     w.unmount()
   })
 
-  it('SRD-10: website — http/https 跳过磁盘守卫并调用 openExternal', async () => {
+  it('SRD-10: website — http/https 跳过磁盘守卫并按 K 系统默认打开', async () => {
     const api = baseApi()
-    const { w, api: a } = await mountPage('websites', 'Website', row('website', 'w1', { resourcePath: 'https://example.com' }), api)
-    expect(a.openExternal).toHaveBeenCalledWith('https://example.com')
-    // 跳过磁盘守卫：resolveResourcePath 不被调用
-    expect(a.resolveResourcePath).not.toHaveBeenCalled()
-    expect(activityActions(a.activityAdd)).toContain('open')
-    w.unmount()
+    const acknowledgement = deferred<void>()
+    let selectedResult: OpenResourceWithIpcResult | undefined
+    let opening: ReturnType<typeof mountPage> | undefined
+    let mounted: Awaited<ReturnType<typeof mountPage>> | undefined
+    api.openResourceWith.mockImplementationOnce(async (request) => {
+      const result = await controlledOpenWithResult(request)
+      selectedResult = result
+      await acknowledgement.promise
+      return result
+    })
+    try {
+      opening = mountPage('websites', 'Website', row('website', 'w1', { resourcePath: 'https://example.com' }), api)
+      await vi.waitFor(() => { expect(api.openResourceWith).toHaveBeenCalledTimes(1) })
+      expect(api.openResourceWith).toHaveBeenCalledWith({
+        kind: 'website',
+        target: 'https://example.com',
+        resourceChoice: null,
+      })
+      await vi.waitFor(() => {
+        expect(selectedResult).toEqual({ success: true, disposition: 'external', mode: 'system' })
+      })
+      // 访问记录等待 K 的 external dispatch acknowledgement。
+      expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+      expect(api.activityAdd).not.toHaveBeenCalled()
+      acknowledgement.resolve(undefined)
+      mounted = await opening
+      const { w, api: a } = mounted
+      // mountPage resolves when the route query is consumed; wait for the
+      // acknowledged action's actual save and activity effects as well.
+      await vi.waitFor(() => {
+        expect(a.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+        expect(a.activityAdd).toHaveBeenCalledTimes(1)
+      })
+      for (const result of a.sqliteSavePageResources.mock.results) {
+        if (result.type === 'return') await result.value
+      }
+      for (const result of a.activityAdd.mock.results) {
+        if (result.type === 'return') await result.value
+      }
+      await flushPromises()
+      expect(a.openExternal).not.toHaveBeenCalled()
+      // 跳过磁盘守卫：resolveResourcePath 不被调用
+      expect(a.resolveResourcePath).not.toHaveBeenCalled()
+      expect(activityActions(a.activityAdd)).toEqual(['open'])
+      const saved = a.sqliteSavePageResources.mock.calls.map((c: any[]) => c[1]).flat().find((x: any) => String(x.id) === 'w1')
+      expect(saved.visitedSessions.length).toBe(1)
+    } finally {
+      acknowledgement.resolve(undefined)
+      if (opening) {
+        const completion = await Promise.allSettled([opening])
+        const result = completion[0]
+        if (!mounted && result && result.status === 'fulfilled') mounted = result.value
+      }
+      mounted?.w.unmount()
+    }
   })
 
   it('SRD-11: audio — GlobalAudioPlayer 确认链（事件 + 确认 + play 活动）', async () => {

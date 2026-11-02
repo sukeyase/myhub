@@ -318,6 +318,7 @@
                 :get-thumbnail-url="getThumbnailUrlForFolderVideo"
                 :handle-thumbnail-error="handleFolderVideoThumbnailError"
                 @play-video="playFolderVideo"
+                @open-with="(event, video) => handleFolderVideoOpenWith(event, video)"
                 @generate-thumbnail="generateFolderVideoThumbnail"
               />
               <!-- Phase 19 Round 2: 资源详情推荐（设计报告 §2）已迁移：
@@ -360,6 +361,21 @@
         <div v-else class="grv-right-panel-empty">{{ $t('common.detail.rightEmptyHint') }}</div>
       </template>
     </AdaptiveWorkspaceShell>
+
+    <ResourceOpenWithDialog
+      :visible="showResourceOpenWithDialog"
+      :kind="resourceOpenWithDialogOperation?.kind || 'website'"
+      :resource-label="resourceOpenWithDialogOperation?.resourceLabel || ''"
+      :resource-choice="resourceOpenWithDialogOperation?.resourceChoice ?? null"
+      :temporary-choice="resourceOpenWithDialogOperation?.temporaryChoice ?? null"
+      :initial-notice-key="resourceOpenWithDialogOperation?.resourceChoiceInvalid ? 'settings.openWith.status.invalidChoice' : null"
+      :return-focus-target="resourceOpenWithDialogOperation?.returnFocusTarget ?? null"
+      :busy="resourceOpenWithDialogBusy"
+      :open-error-key="resourceOpenWithDialogErrorKey"
+      @close="closeResourceOpenWithDialog"
+      @open="handleOpenWithDialogChoice"
+      @update-choice="updateResourceOpenWithTemporaryChoice"
+    />
 
     <!-- 添加资源对话框 -->
     <ResourcesEditDialog
@@ -770,7 +786,14 @@ import type { ResourceSortSaveExitOwner } from '../composables/useResourcePage'
 import { useDragAndDrop } from '../composables/useDragAndDrop'
 import { useResourceFolders } from '../composables/useResourceFolders'
 import { useResourceFolderActions } from '../composables/useResourceFolderActions'
-import { useResourceLibraryActions, type FolderContextMenuPayload } from '../composables/useResourceLibraryActions'
+import { useResourceLibraryActions, type FolderContextMenuPayload, type ResourceActionOptions } from '../composables/useResourceLibraryActions'
+import {
+  isBasicExtractArchiveFile,
+  isValidArchiveSourcePath,
+  useArchive,
+  type ArchiveItem,
+  type ArchiveOperationResult,
+} from '../composables/useArchive'
 import { useFolderTree } from '../composables/useFolderTree'
 import { useResourceLibraryFolderTree, type FolderTreeSearchRow } from '../composables/useResourceLibraryFolderTree'
 import FolderTreeChildren from './FolderTreeChildren.vue'
@@ -787,6 +810,7 @@ import { Manga } from '@resources/manga.ts'
 import { SingleImage } from '@resources/singleImage.ts'
 import { Video } from '@resources/video.ts'
 import { VideoFolder } from '@resources/videoFolder.ts'
+import { ResourceField } from '../configs/resources/base/ResourceField.ts'
 import { Novel } from '@resources/novel.ts'
 import { Website } from '@resources/website.ts'
 import { Audio } from '@resources/audio.ts'
@@ -845,6 +869,10 @@ import { useAudioDuration } from '../composables/audio/useAudioDuration'
 import { useVideoFolder } from '../composables/video/useVideoFolder'
 import { useVideoPlayback } from '../composables/video/useVideoPlayback'
 import { useVideoThumbnail } from '../composables/video/useVideoThumbnail'
+import ResourceOpenWithDialog from './ResourceOpenWithDialog.vue'
+import type { FolderVideo, VideoPathRef, VideoPlaybackResult } from '../types/video'
+import type { ResourceOpenWithChoice, ResourceOpenWithKind } from '../types/resourceOpenWith'
+import { isResourceOpenWithChoice } from '../utils/resourceOpenWith'
 import FolderVideosGrid from './video/FolderVideosGrid.vue'
 import ResourcesEditDialog from './ResourcesEditDialog.vue'
 import ResourceFolderEditDialog from './ResourceFolderEditDialog.vue'
@@ -952,6 +980,76 @@ function sameResourceObjectReference(left: unknown, right: unknown): boolean {
     toRaw(left) === toRaw(right)
 }
 
+function resourceOpenWithKind(resource: unknown): ResourceOpenWithKind | null {
+  if (!(resource instanceof BaseResources)) return null
+  const rawType = BaseResources.extractPrimitiveValue(resource.resourceType?.value ?? resource.resourceType)
+  switch (normalizeMediaResourceIdentity(typeof rawType === 'string' ? rawType : null)) {
+    case 'website': return 'website'
+    case 'singleImage': return 'singleImage'
+    case 'manga': return 'manga'
+    case 'video': return 'video'
+    default: return null
+  }
+}
+
+function resourceOpenWithPath(resource: BaseResources, kind: ResourceOpenWithKind, episodePath?: string): string | null {
+  if (episodePath !== undefined) return episodePath.trim() ? episodePath : null
+  const raw = kind === 'website'
+    ? BaseResources.extractPrimitiveValue(resource.resourcePath?.value ?? resource.resourcePath)
+    : BaseResources.extractPrimitiveValue(
+      resource.resourcePath?.value ?? resource.filePath?.value ?? resource.resourcePath ?? resource.filePath,
+    )
+  return typeof raw === 'string' && raw.trim() ? raw : null
+}
+
+function resourceOpenWithBindingSnapshot(resource: unknown): string | null {
+  if (!resource || typeof resource !== 'object') return null
+  const binding = BaseResources.extractPrimitiveValue((resource as any).storageBinding?.value ?? (resource as any).storageBinding)
+  try { return JSON.stringify(binding ?? null) ?? 'null' } catch { return null }
+}
+
+function resourceOpenWithChoice(resource: BaseResources, kind: ResourceOpenWithKind): ResourceOpenWithChoice | null | undefined {
+  const field = (resource as any).openWith
+  const value = field instanceof ResourceField ? field.value : field
+  if (value === undefined || value === null) return null
+  if (!isResourceOpenWithChoice(value, kind)) return undefined
+  return value.mode === 'program' ? { mode: 'program', programId: value.programId }
+    : value.mode === 'internal' ? { mode: 'internal' } : { mode: 'system' }
+}
+
+function copyResourceOpenWithChoice(choice: ResourceOpenWithChoice): ResourceOpenWithChoice {
+  return choice.mode === 'program'
+    ? { mode: 'program', programId: choice.programId }
+    : choice.mode === 'internal' ? { mode: 'internal' } : { mode: 'system' }
+}
+
+function resourceOpenWithChoiceSignature(resource: BaseResources, kind: ResourceOpenWithKind): string {
+  const choice = resourceOpenWithChoice(resource, kind)
+  if (choice === undefined) return 'invalid'
+  if (choice === null) return 'inherit'
+  return choice.mode === 'program' ? `program:${choice.programId}` : choice.mode
+}
+
+function resourceOpenWithErrorKey(code: string | undefined): string {
+  const keys: Record<string, string> = {
+    OPEN_WITH_INVALID_REQUEST: 'invalidRequest',
+    OPEN_WITH_INVALID_SETTINGS: 'invalidSettings',
+    OPEN_WITH_INVALID_CHOICE: 'invalidChoice',
+    OPEN_WITH_SETTINGS_READ_FAILED: 'settingsReadFailed',
+    OPEN_WITH_PROGRAM_NOT_FOUND: 'programNotFound',
+    OPEN_WITH_PROGRAM_KIND_MISMATCH: 'programKindMismatch',
+    OPEN_WITH_PROGRAM_UNAVAILABLE: 'programUnavailable',
+    OPEN_WITH_TARGET_INVALID: 'targetInvalid',
+    OPEN_WITH_TARGET_UNAVAILABLE: 'targetUnavailable',
+    OPEN_WITH_DISPATCH_FAILED: 'dispatchFailed',
+    UNSUPPORTED_PLATFORM: 'unsupportedPlatform',
+    OPEN_WITH_API_UNAVAILABLE: 'apiUnavailable',
+    UNAUTHORIZED: 'unauthorized',
+  }
+  const key = code ? keys[code] : undefined
+  return key ? `settings.openWith.errors.${key}` : 'settings.openWith.temporary.openFailed'
+}
+
 export default defineComponent({
   name: 'GenericResourceView',
   components: {
@@ -987,6 +1085,7 @@ export default defineComponent({
     PathUpdateDialog,
     ScraperUpdateDialog,
     FolderVideosGrid,
+    ResourceOpenWithDialog,
     BatchAddTagDialog,
     BatchDeleteTagDialog,
     BatchDeleteConfirmDialog,
@@ -2159,7 +2258,16 @@ export default defineComponent({
       folderId: string
       saver: ReturnType<typeof createScopedResourceSaver>
     }>()
-    onBeforeUnmount(() => cacheOnlyResourceSavers.clear())
+    const sourceScopedResourceActionSavers = new Map<string, {
+      sourcePageId: string
+      rawType: string
+      sourcePath: string
+      saver: ReturnType<typeof createScopedResourceSaver>
+    }>()
+    onBeforeUnmount(() => {
+      cacheOnlyResourceSavers.clear()
+      sourceScopedResourceActionSavers.clear()
+    })
 
     const contextMenuCacheSaverKey = (target: ResourceMenuMutationTarget): string =>
       `${target.canonicalType}::${target.id}`
@@ -2727,6 +2835,155 @@ export default defineComponent({
       readonly isCurrent: () => boolean
     }
 
+    type ResourceOpenWithActionSnapshot = {
+      readonly resource: BaseResources
+      readonly kind: ResourceOpenWithKind
+      readonly id: string
+      readonly rawType: string
+      readonly canonicalType: string
+      readonly sourcePath: string | null
+      readonly bindingSnapshot: string | null
+      readonly resourceChoice: ResourceOpenWithChoice | null
+      readonly temporaryChoice: ResourceOpenWithChoice | null
+      readonly resourceChoiceInvalid: boolean
+      readonly choiceSignature: string
+      readonly scope: ReturnType<typeof captureBatchSaveScope>
+      readonly sourcePageId: string
+      readonly mutationTarget: ResourceMenuMutationTarget | null
+      readonly sourceCaptureCurrent: (() => boolean) | null
+      readonly episodeVideo: FolderVideo | null
+      readonly returnFocusTarget: HTMLElement | null
+      readonly dialogOperationId: number | null
+      readonly resourceLabel: string
+    }
+
+    const resourceOpenWithMenuSnapshots = new WeakMap<object, ResourceOpenWithActionSnapshot>()
+    const resourceOpenWithDialogOperation = shallowRef<ResourceOpenWithActionSnapshot | null>(null)
+    const showResourceOpenWithDialog = ref(false)
+    const resourceOpenWithDialogBusy = ref(false)
+    const resourceOpenWithDialogErrorKey = ref<string | null>(null)
+    const resourceOpenWithInFlight = new Set<string>()
+    let resourceOpenWithDialogSequence = 0
+
+    const captureResourceOpenWithAction = (
+      resource: unknown,
+      sourceCapture?: NovelActionSourceCapture,
+      episodeVideo: FolderVideo | null = null,
+      returnFocusTarget: HTMLElement | null = null,
+    ): ResourceOpenWithActionSnapshot | null => {
+      if (!(resource instanceof BaseResources)) return null
+      const kind = episodeVideo ? 'video' : resourceOpenWithKind(resource)
+      const rawId = BaseResources.extractPrimitiveValue(resource.id)
+      const rawType = BaseResources.extractPrimitiveValue(resource.resourceType)
+      if (!kind || (typeof rawId !== 'string' && typeof rawId !== 'number') || typeof rawType !== 'string') return null
+      const id = String(rawId).trim()
+      const canonicalType = normalizeMediaResourceIdentity(rawType)
+      if (!id || !canonicalType) return null
+      const mutationTarget = captureResourceMenuMutationTarget(resource)
+      if (!mutationTarget && !sourceCapture) return null
+      const scope = sourceCapture?.scope ?? mutationTarget?.scope ?? captureBatchSaveScope()
+      if (!isBatchSaveScopeCurrent(scope)) return null
+      const sourcePageId = sourceCapture?.sourcePageId || (isFolderWindow.value
+        ? (props.folderWindowScope?.pageId ?? '')
+        : (pageConfig.value?.id ?? '')) || currentPageId.value
+      const sourcePath = resourceOpenWithPath(resource, kind, episodeVideo?.path)
+      if (!sourcePageId) return null
+      const choice = resourceOpenWithChoice(resource, kind)
+      return {
+        resource,
+        kind,
+        id,
+        rawType,
+        canonicalType,
+        sourcePath,
+        bindingSnapshot: resourceOpenWithBindingSnapshot(resource),
+        resourceChoice: choice ?? null,
+        temporaryChoice: null,
+        resourceChoiceInvalid: choice === undefined,
+        choiceSignature: resourceOpenWithChoiceSignature(resource, kind),
+        scope,
+        sourcePageId,
+        mutationTarget,
+        sourceCaptureCurrent: sourceCapture?.isCurrent ?? null,
+        episodeVideo,
+        returnFocusTarget,
+        dialogOperationId: null,
+        resourceLabel: episodeVideo?.name || String(BaseResources.extractPrimitiveValue(resource.name?.value ?? resource.name) ?? ''),
+      }
+    }
+
+    const isResourceOpenWithActionCurrent = (snapshot: ResourceOpenWithActionSnapshot): boolean => {
+      if (!isBatchSaveScopeCurrent(snapshot.scope)) return false
+      if (snapshot.sourceCaptureCurrent && !snapshot.sourceCaptureCurrent()) return false
+      if (snapshot.mutationTarget && !isResourceMenuMutationTargetCurrent(snapshot.mutationTarget)) return false
+      if (!snapshot.mutationTarget) {
+        if (!snapshot.sourceCaptureCurrent && !isResourceLibraryPayloadCurrent(snapshot.resource)) return false
+      }
+      if (snapshot.dialogOperationId !== null) {
+        const owner = resourceOpenWithDialogOperation.value
+        if (!owner || owner.dialogOperationId !== snapshot.dialogOperationId ||
+            !sameResourceObjectReference(owner.resource, snapshot.resource)) return false
+      }
+      const rawId = BaseResources.extractPrimitiveValue(snapshot.resource.id)
+      const rawType = BaseResources.extractPrimitiveValue(snapshot.resource.resourceType)
+      if (String(rawId ?? '').trim() !== snapshot.id || rawType !== snapshot.rawType ||
+          normalizeMediaResourceIdentity(typeof rawType === 'string' ? rawType : null) !== snapshot.canonicalType ||
+          resourceOpenWithPath(snapshot.resource, snapshot.kind, snapshot.episodeVideo?.path) !== snapshot.sourcePath ||
+          resourceOpenWithBindingSnapshot(snapshot.resource) !== snapshot.bindingSnapshot ||
+          resourceOpenWithChoiceSignature(snapshot.resource, snapshot.kind) !== snapshot.choiceSignature) return false
+      if (snapshot.episodeVideo) {
+        if (!sameResourceObjectReference(resourcePage.selectedItem.value, snapshot.resource)) return false
+        const videos = BaseResources.extractPrimitiveValue(
+          (snapshot.resource as any).folderVideos?.value ?? (snapshot.resource as any).folderVideos,
+        )
+        if (!Array.isArray(videos) || !videos.some(video => sameResourceObjectReference(video, snapshot.episodeVideo))) return false
+      }
+      return true
+    }
+
+    const openResourceOpenWithDialog = (snapshot: ResourceOpenWithActionSnapshot): void => {
+      if (!isResourceOpenWithActionCurrent(snapshot)) return
+      const operation: ResourceOpenWithActionSnapshot = {
+        ...snapshot,
+        dialogOperationId: ++resourceOpenWithDialogSequence,
+      }
+      resourceOpenWithDialogOperation.value = operation
+      showResourceOpenWithDialog.value = true
+      resourceOpenWithDialogBusy.value = false
+      resourceOpenWithDialogErrorKey.value = null
+    }
+
+    const closeResourceOpenWithDialog = (): void => {
+      showResourceOpenWithDialog.value = false
+      resourceOpenWithDialogOperation.value = null
+      resourceOpenWithDialogBusy.value = false
+      resourceOpenWithDialogErrorKey.value = null
+    }
+
+    const updateResourceOpenWithTemporaryChoice = (choice: ResourceOpenWithChoice): void => {
+      const operation = resourceOpenWithDialogOperation.value
+      if (!operation || !isResourceOpenWithChoice(choice, operation.kind) ||
+          !isResourceOpenWithActionCurrent(operation)) return
+      resourceOpenWithDialogOperation.value = {
+        ...operation,
+        temporaryChoice: copyResourceOpenWithChoice(choice),
+      }
+    }
+
+    watch(batchSaveScopeKey, () => {
+      const operation = resourceOpenWithDialogOperation.value
+      if (operation && !isResourceOpenWithActionCurrent(operation)) closeResourceOpenWithDialog()
+    }, { flush: 'sync' })
+    onBeforeUnmount(closeResourceOpenWithDialog)
+
+    const consumeResourceOpenWithMenuSnapshot = (menuItem: unknown): ResourceOpenWithActionSnapshot | null => {
+      if (!menuItem || typeof menuItem !== 'object') return null
+      const raw = toRaw(menuItem) as object
+      const snapshot = resourceOpenWithMenuSnapshots.get(raw) ?? null
+      if (snapshot) resourceOpenWithMenuSnapshots.delete(raw)
+      return snapshot
+    }
+
     type NovelReaderSourceSession = {
       readonly key: symbol
       readonly resource: BaseResources
@@ -2964,6 +3221,10 @@ export default defineComponent({
         }
       },
     })
+
+    // Single latest-intent token for the one shared comic/image viewer. This
+    // does not mirror viewer state; it only retires older pending opens.
+    let comicOpenRequestGeneration = 0
 
     // 小说阅读器相关状态（用于 Novel 资源类型）
     const currentReadingNovel = ref<any>(null)
@@ -3261,6 +3522,111 @@ export default defineComponent({
       }
       session.pendingVisitAt ??= new Date().toISOString()
       return queueNovelReaderSessionFields(session)
+    }
+
+    const getResourceOpenWithSourceSaver = (
+      snapshot: ResourceOpenWithActionSnapshot,
+    ): ReturnType<typeof createScopedResourceSaver> => {
+      if (snapshot.mutationTarget?.cacheOnly) return getCacheOnlyResourceSaver(snapshot.mutationTarget)
+      if (!snapshot.sourcePath) throw new Error('OPEN_WITH_TARGET_INVALID')
+      const key = `${snapshot.sourcePageId}::${snapshot.rawType}::${snapshot.id}`
+      const existing = sourceScopedResourceActionSavers.get(key)
+      if (existing) {
+        if (existing.sourcePageId !== snapshot.sourcePageId || existing.rawType !== snapshot.rawType ||
+            existing.sourcePath !== snapshot.sourcePath) throw new Error('RESOURCE_SOURCE_CHANGED')
+        return existing.saver
+      }
+      const saver = createScopedResourceSaver({
+        getSaveData: (item: BaseResources) => item.getSaveData(),
+        saveResource: async (resourceType: string, data: unknown) => {
+          const api = window.electronAPI
+          if (!api || typeof api.sqliteSaveResource !== 'function') {
+            return { ok: false, message: '资源保存服务不可用' }
+          }
+          return api.sqliteSaveResource(resourceType, data)
+        },
+        extractId: (item: BaseResources) => {
+          const id = BaseResources.extractPrimitiveValue(item.id)
+          return id === null || id === undefined || String(id).trim() === '' ? null : String(id)
+        },
+        extractResourceType: (item: BaseResources) => String(BaseResources.extractPrimitiveValue(item.resourceType) ?? ''),
+      })
+      saver.initSnapshots([snapshot.resource])
+      sourceScopedResourceActionSavers.set(key, {
+        sourcePageId: snapshot.sourcePageId,
+        rawType: snapshot.rawType,
+        sourcePath: snapshot.sourcePath,
+        saver,
+      })
+      return saver
+    }
+
+    const readResourceOpenWithSourceRow = async (
+      snapshot: ResourceOpenWithActionSnapshot,
+    ): Promise<Record<string, unknown>> => {
+      if (!isResourceOpenWithActionCurrent(snapshot)) throw new Error('RESOURCE_SCOPE_CHANGED')
+      const api = window.electronAPI
+      if (!api || typeof api.sqliteGetPageData !== 'function') throw new Error('SOURCE_PAGE_UNAVAILABLE')
+      const pageResult = await api.sqliteGetPageData(snapshot.sourcePageId)
+      if (!isResourceOpenWithActionCurrent(snapshot)) throw new Error('RESOURCE_SCOPE_CHANGED')
+      if (!pageResult?.ok || !Array.isArray(pageResult.data)) throw new Error('SOURCE_PAGE_UNAVAILABLE')
+      const row = pageResult.data.find((candidate: any) =>
+        String(candidate?.id ?? '').trim() === snapshot.id &&
+        candidate?.resourceType === snapshot.rawType &&
+        normalizeMediaResourceIdentity(candidate?.resourceType) === snapshot.canonicalType,
+      ) as Record<string, unknown> | undefined
+      if (!row) throw new Error('RESOURCE_NOT_IN_SOURCE_PAGE')
+      const rowPath = resourceOpenWithPath(row as BaseResources, snapshot.kind)
+      if (!snapshot.sourcePath) throw new Error('OPEN_WITH_TARGET_INVALID')
+      if (rowPath !== snapshot.sourcePath || resourceOpenWithBindingSnapshot(row) !== snapshot.bindingSnapshot) {
+        throw new Error('RESOURCE_SOURCE_CHANGED')
+      }
+      return row
+    }
+
+    const resourceVisitedSessions = (resource: unknown): string[] => {
+      const value = BaseResources.extractPrimitiveValue((resource as any)?.visitedSessions?.value ?? (resource as any)?.visitedSessions)
+      return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
+    }
+
+    const setResourceVisitedSessions = (resource: BaseResources, sessions: string[]): void => {
+      const field = (resource as any).visitedSessions
+      if (field && typeof field === 'object' && 'value' in field) field.value = sessions
+      else (resource as any).visitedSessions = sessions
+    }
+
+    const recordResourceOpenWithVisit = async (snapshot: ResourceOpenWithActionSnapshot): Promise<void> => {
+      if (!isResourceOpenWithActionCurrent(snapshot)) throw new Error('RESOURCE_SCOPE_CHANGED')
+      if (!snapshot.sourcePath) throw new Error('OPEN_WITH_TARGET_INVALID')
+      const now = new Date().toISOString()
+      const target = snapshot.mutationTarget
+
+      if (target && !target.cacheOnly) {
+        const item = target.scope.items.find(candidate => sameResourceObjectReference(candidate, snapshot.resource))
+        if (!item || !sameResourceObjectReference(item, target.resource)) throw new Error('RESOURCE_SCOPE_CHANGED')
+        const previous = resourceVisitedSessions(item)
+        const next = [...previous, now]
+        setResourceVisitedSessions(item, next)
+        try {
+          await saveData()
+        } catch (error) {
+          const current = BaseResources.extractPrimitiveValue((item as any).visitedSessions?.value ?? (item as any).visitedSessions)
+          if (Array.isArray(current) && current === next) setResourceVisitedSessions(item, previous)
+          throw error
+        }
+        if (!isResourceOpenWithActionCurrent(snapshot)) throw new Error('RESOURCE_SCOPE_CHANGED')
+        return
+      }
+
+      const row = await readResourceOpenWithSourceRow(snapshot)
+      const previous = BaseResources.extractPrimitiveValue(row.visitedSessions)
+      const next = [...(Array.isArray(previous) ? previous.filter((entry): entry is string => typeof entry === 'string') : []), now]
+      const candidate = { ...row, visitedSessions: next }
+      const saver = getResourceOpenWithSourceSaver(snapshot)
+      if (!isResourceOpenWithActionCurrent(snapshot)) throw new Error('RESOURCE_SCOPE_CHANGED')
+      await saver.saveResourceCandidate(snapshot.resource, candidate)
+      if (!isResourceOpenWithActionCurrent(snapshot)) throw new Error('RESOURCE_SCOPE_CHANGED')
+      setResourceVisitedSessions(snapshot.resource, next)
     }
 
     let novelReaderOpener: HTMLElement | null = null
@@ -3726,6 +4092,13 @@ export default defineComponent({
       const selectedResource = payload?.selectedItem
       if (menuItem && selectedResource) {
         const key = menuItem.key
+        if (key === 'open-with') {
+          const snapshot = consumeResourceOpenWithMenuSnapshot(menuItem)
+          if (!snapshot || !sameResourceObjectReference(selectedResource, snapshot.resource) ||
+              !isResourceOpenWithActionCurrent(snapshot)) return
+          openResourceOpenWithDialog(snapshot)
+          return
+        }
         const executableMenuAction = consumeExecutableMenuActionSnapshot(menuItem)
         if (executableMenuAction) {
           if (!isExecutableMenuActionTargetCurrent(executableMenuAction, selectedResource)) return
@@ -4285,14 +4658,18 @@ export default defineComponent({
     // 处理资源操作（根据 actionConfig 启动资源；可选 options.handlerName 指定要执行的 handler，如 'launchWithLocale'）
     const handleResourceActionWithSource = async (
       resource: any,
-      options?: { handlerName?: string },
+      options?: ResourceActionOptions,
       sourceCapture?: NovelActionSourceCapture,
       executableMenuAction?: ExecutableMenuActionSnapshot,
+      providedOpenWithSnapshot?: ResourceOpenWithActionSnapshot,
     ) => {
       // 从资源实例获取实际的资源类型
       const actualResourceType = BaseResources.extractPrimitiveValue(
         resource.resourceType?.value || resource.resourceType
       ) || resource?.constructor?.name || resourceType.value
+
+      const actionResourceId = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
+      const actionResourceType = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
 
       const scope = sourceCapture?.scope ?? captureBatchSaveScope()
       const sourcePageId = sourceCapture?.sourcePageId || (
@@ -4300,14 +4677,36 @@ export default defineComponent({
       ) || currentPageId.value
       const canonicalType = normalizeMediaResourceIdentity(actualResourceType)
       const isNovelAction = canonicalType === 'novel'
-      const actionNeedsCurrentGuard = isNovelAction || sourceCapture !== undefined
+      const openWithKind = resourceOpenWithKind(resource)
+      const isOpenWithAction = openWithKind !== null
+      const isComicViewerOpenAction = openWithKind === 'singleImage' || openWithKind === 'manga'
+      const openWithSnapshot = isOpenWithAction
+        ? (providedOpenWithSnapshot ?? captureResourceOpenWithAction(resource, sourceCapture))
+        : null
+      if (isOpenWithAction && !openWithSnapshot) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      const openWithDispatchKey = openWithSnapshot
+        ? `${openWithSnapshot.rawType}::${openWithSnapshot.id}`
+        : null
+      // A duplicate entrance for the same resource must not supersede the
+      // already-running comic viewer request before it is rejected.
+      if (openWithDispatchKey && resourceOpenWithInFlight.has(openWithDispatchKey)) {
+        return { ok: false, code: 'ACTION_NOT_EXECUTED' }
+      }
+      const comicOpenRequestGenerationForAction = isComicViewerOpenAction
+        ? ++comicOpenRequestGeneration
+        : null
+      const actionNeedsCurrentGuard = isNovelAction || sourceCapture !== undefined || isOpenWithAction
+      const isComicOpenRequestCurrent = () => comicOpenRequestGenerationForAction === null ||
+        comicOpenRequestGenerationForAction === comicOpenRequestGeneration
       const novelActionGeneration = isNovelAction ? ++novelReaderActionGeneration : null
       const isSourceCurrent = () => !novelReaderDisposed && isBatchSaveScopeCurrent(scope) &&
+        isComicOpenRequestCurrent() &&
         (sourceCapture ? sourceCapture.isCurrent() : (
           resource instanceof BaseResources && isResourceLibraryPayloadCurrent(resource)
         ))
       const isActionCurrent = () => isSourceCurrent() && !pageWrites.isPreparing() &&
-        (novelActionGeneration === null || novelActionGeneration === novelReaderActionGeneration)
+        (novelActionGeneration === null || novelActionGeneration === novelReaderActionGeneration) &&
+        (!openWithSnapshot || isResourceOpenWithActionCurrent(openWithSnapshot))
       const isHandlerCurrent = () => {
         if (executableMenuAction) {
           if (!isExecutableMenuActionTargetCurrent(executableMenuAction, resource)) return false
@@ -4336,11 +4735,48 @@ export default defineComponent({
       }
       if (isNovelAction && !novelSourceSession) return { ok: false, code: 'READER_CONTEXT_UNAVAILABLE' }
       const detailSelectionAtStart = (detailPanel as any).selectedItem?.value ?? null
-      
+      // Preserve a comic action's result after close/dispose only when this
+      // exact action passed the real viewer-session commit point.
+      let comicOpenCommitted = false
+      const hasCommittedComicOpen = () => isComicViewerOpenAction && comicOpenCommitted
+
+      if (openWithDispatchKey) resourceOpenWithInFlight.add(openWithDispatchKey)
+      if (openWithSnapshot && !openWithSnapshot.mutationTarget && openWithSnapshot.sourceCaptureCurrent) {
+        try {
+          await readResourceOpenWithSourceRow(openWithSnapshot)
+          if (!isActionCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
+        } catch (error) {
+          if (openWithDispatchKey) resourceOpenWithInFlight.delete(openWithDispatchKey)
+          const code = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+            ? error.message
+            : 'SOURCE_PAGE_UNAVAILABLE'
+          return { ok: false, code: code === 'RESOURCE_SOURCE_CHANGED' || code === 'RESOURCE_NOT_IN_SOURCE_PAGE'
+            ? 'RESOURCE_SCOPE_CHANGED'
+            : code }
+        }
+      }
+
       // 构建 handler 上下文
       const context: ActionHandlerContext = {
         isElectronEnvironment: isElectronEnvironment.value,
         isCurrent: actionNeedsCurrentGuard || executableMenuAction ? isHandlerCurrent : undefined,
+        temporaryChoice: options?.temporaryChoice ?? null,
+        recordResourceOpenVisit: async (targetResource: unknown) => {
+          if (!openWithSnapshot || !sameResourceObjectReference(targetResource, openWithSnapshot.resource)) {
+            throw new Error('RESOURCE_SCOPE_CHANGED')
+          }
+          try {
+            await recordResourceOpenWithVisit(openWithSnapshot)
+          } catch (error) {
+            const code = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+              ? error.message
+              : ''
+            if (code === 'RESOURCE_SOURCE_CHANGED' || code === 'RESOURCE_NOT_IN_SOURCE_PAGE') {
+              throw new Error('RESOURCE_SCOPE_CHANGED')
+            }
+            throw error
+          }
+        },
         updateResource: async (id: string, updates: any) => {
           const idStr = String(id ?? '')
           const actionIdentity = resourceIdentityKey(resource)
@@ -4425,6 +4861,11 @@ export default defineComponent({
         updateViewInfo: async (album: unknown, lease?: ComicViewerLease | null) => {
           // PLAN-031：会话事务边界——lease 已过期（B 接管 / close / dispose）时不写 activity/save
           if (lease && !comicViewerSession.isLeaseCurrent(lease)) return
+          if (openWithSnapshot) {
+            if (!sameResourceObjectReference(album, openWithSnapshot.resource) || !isActionCurrent()) return
+            await recordResourceOpenWithVisit(openWithSnapshot)
+            return
+          }
           // PLAN-031：按完整权威身份（resourceType:id）匹配，避免同 id 不同资源类型写错对象
           const albumKey = resourceIdentityKey(album)
           if (albumKey === null) return
@@ -4447,7 +4888,11 @@ export default defineComponent({
         isComicLeaseCurrent: comicViewerSession.isLeaseCurrent,
         // PLAN-032：唯一可见提交点。handler 在任意不可撤销的
         // visitedSessions/save/activity 之前同步原子完成可见提交。
-        commitComicOpen: comicViewerSession.commitOpen,
+        commitComicOpen: (lease: ComicViewerLease) => {
+          const committed = comicViewerSession.commitOpen(lease)
+          if (committed) comicOpenCommitted = true
+          return committed
+        },
         // 小说只经同步可见提交点打开；PDF/EPUB 的后续写入仍由该来源 session 持有。
         commitNovelOpen: (novel: BaseResources, kind: NovelReaderKind, resolvedPath: string) => {
           const session = novelSourceSession
@@ -4528,8 +4973,13 @@ export default defineComponent({
 
       // Phase 11: use executeActionHandler which returns ActionExecutionResult
       // overrideHandlerName is passed as explicit parameter, not by mutating constructor
-      let result = await executeActionHandler(resource, context, options?.handlerName)
-      if (isNovelAction && result.ok && !isActionCurrent()) {
+      let result: ActionExecutionResult
+      try {
+        result = await executeActionHandler(resource, context, options?.handlerName)
+      } finally {
+        if (openWithDispatchKey) resourceOpenWithInFlight.delete(openWithDispatchKey)
+      }
+      if ((isNovelAction || isOpenWithAction) && result.ok && !isActionCurrent() && !hasCommittedComicOpen()) {
         result = { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       }
       if (novelSourceSession && !novelSourceSession.committed) retireNovelReaderSession(novelSourceSession)
@@ -4548,21 +4998,41 @@ export default defineComponent({
           String(i18n.global.t('common.error')),
           String(i18n.global.t('common.resourceNotFound')),
         )
+      } else if (!result.ok && result.code === 'ACTION_NOT_EXECUTED' && isOpenWithAction &&
+          openWithSnapshot?.dialogOperationId === null) {
+        notify.toast(
+          'error',
+          String(i18n.global.t('settings.openWith.temporary.title')),
+          String(i18n.global.t('settings.openWith.temporary.openFailed')),
+        )
       } else if (!result.ok && result.code === 'ACTION_NOT_EXECUTED') {
         notify.toast('warning', '阅读器未打开', '本次阅读操作没有执行，请重试')
       } else if (!result.ok && result.code === 'READER_CONTEXT_UNAVAILABLE') {
         notify.toast('error', '打开失败', '阅读器上下文不可用')
       } else if (!result.ok && result.code === 'EPUB_REQUIRED') {
         notify.toast('warning', '格式不支持', 'EPUB 阅读器 V2 仅支持 EPUB 文件')
+      } else if (!result.ok && isOpenWithAction && openWithSnapshot?.dialogOperationId === null &&
+          result.code !== 'RESOURCE_SCOPE_CHANGED' && result.code !== 'CANCELLED') {
+        notify.toast(
+          'error',
+          String(i18n.global.t('settings.openWith.temporary.title')),
+          String(i18n.global.t(resourceOpenWithErrorKey(result.code))),
+        )
       }
 
       // Phase 11: record activity only on confirmed success
-      if (result.ok && result.action && (!actionNeedsCurrentGuard || isActionCurrent())) {
-        const rid = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
-        const rtypeRaw = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
-        const activityPageId = sourceCapture ? sourcePageId : (isFolderWindow.value
-          ? (props.folderWindowScope?.pageId ?? '')
-          : (pageConfig.value?.id ?? ''))
+      if (result.ok && result.action && (!actionNeedsCurrentGuard || isActionCurrent() || hasCommittedComicOpen())) {
+        const rid = hasCommittedComicOpen()
+          ? actionResourceId
+          : BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
+        const rtypeRaw = hasCommittedComicOpen()
+          ? actionResourceType
+          : BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
+        const activityPageId = hasCommittedComicOpen()
+          ? sourcePageId
+          : (sourceCapture ? sourcePageId : (isFolderWindow.value
+            ? (props.folderWindowScope?.pageId ?? '')
+            : (pageConfig.value?.id ?? '')))
         if (rid && rtypeRaw && activityPageId) {
           recordActivityFromParts(String(rid), rtypeRaw, activityPageId, result.action).catch(() => {})
         }
@@ -4571,12 +5041,15 @@ export default defineComponent({
       return result  // ActionExecutionResult — caller can check result.ok and result.action
     }
 
-    const handleResourceAction = (resource: any, options?: { handlerName?: string }) =>
+    const handleResourceAction = (resource: any, options?: ResourceActionOptions) =>
       handleResourceActionWithSource(resource, options)
 
     // PLAN-030：关闭查看器与翻页统一委托给漫画查看器会话（唯一所有者）。
     // 关闭语义（详情打开保留 album/pages；否则清空）与幂等性由 session.close 保证。
-    const closeComicViewer = () => comicViewerSession.close()
+    const closeComicViewer = () => {
+      comicOpenRequestGeneration += 1
+      comicViewerSession.close()
+    }
     const handleComicViewerPageChange = (newIndex: number) => comicViewerSession.changePage(newIndex)
 
     // 小说阅读器相关方法
@@ -5365,6 +5838,10 @@ export default defineComponent({
       menuEditTarget.value = null
       menuEditResourceClass.value = ResourceClass
     }, { flush: 'sync' })
+    watch(() => resourcePage.selectedItem.value, () => {
+      const operation = resourceOpenWithDialogOperation.value
+      if (operation?.episodeVideo && !isResourceOpenWithActionCurrent(operation)) closeResourceOpenWithDialog()
+    }, { flush: 'sync' })
 
     // Empty folder copy describes this scope, not its populated parent library.
     const scopedEmptyStateConfig = computed(() => emptyStateKind.value === 'folder'
@@ -5409,6 +5886,143 @@ export default defineComponent({
         }
       }
       return null
+    }
+
+    const archiveMenuKeys = new Set(['compress', 'compress-to', 'compress-here', 'extract', 'extract-here'])
+    const archiveMenuItemsWithoutActions = (entries: any[]): any[] => entries.flatMap((entry) => {
+      if (!entry || typeof entry !== 'object' || typeof entry.key !== 'string') return [entry]
+      if (archiveMenuKeys.has(entry.key)) return []
+      if (!Array.isArray(entry.children)) return [entry]
+      return [{ ...entry, children: archiveMenuItemsWithoutActions(entry.children) }]
+    })
+
+    const archiveBindingSnapshot = (resource: any): string | null => {
+      const binding = BaseResources.extractPrimitiveValue(
+        resource?.storageBinding?.value ?? resource?.storageBinding,
+      )
+      try {
+        return JSON.stringify(binding ?? null) ?? 'null'
+      } catch {
+        return null
+      }
+    }
+
+    const prepareArchiveContextMenuItems = (resource: unknown, entries: any[]): any[] | null => {
+      const withoutArchive = archiveMenuItemsWithoutActions(entries)
+      const target = captureResourceMenuMutationTarget(resource)
+      if (!target || !isResourceMenuMutationTargetCurrent(target)) return null
+
+      const item = resource as BaseResources
+      const rawType = BaseResources.extractPrimitiveValue(item.resourceType?.value ?? item.resourceType)
+      const typeKey = typeof rawType === 'string' ? rawType.trim().toLowerCase() : ''
+      const blockedTypes = new Set(['website', 'mediagroup', 'media-group', 'resourcefolderdata', 'resource-folder'])
+      const sourcePath = getResourceFilePath(item)
+      const bindingSnapshot = archiveBindingSnapshot(item)
+      if (!typeKey || blockedTypes.has(typeKey) || !sourcePath || !isValidArchiveSourcePath(sourcePath) || !bindingSnapshot) {
+        return withoutArchive
+      }
+
+      const isCurrent = () => !pageWrites.isPreparing() &&
+        isResourceMenuMutationTargetCurrent(target) &&
+        getResourceFilePath(item) === sourcePath && archiveBindingSnapshot(item) === bindingSnapshot
+      if (!isCurrent()) return null
+
+      const projected = [...withoutArchive, {
+        key: 'compress',
+        icon: 'icon:archive',
+        label: '压缩文件',
+        children: [
+          { key: 'compress-to', icon: 'icon:archive', label: '压缩到指定目录…' },
+          { key: 'compress-here', icon: 'icon:archive', label: '压缩到所在目录' },
+        ],
+      }]
+      if (isBasicExtractArchiveFile(sourcePath)) {
+        projected.push({
+          key: 'extract',
+          icon: 'icon:other',
+          label: '解压文件',
+          children: [
+            { key: 'extract', icon: 'icon:other', label: '解压到指定目录…' },
+            { key: 'extract-here', icon: 'icon:other', label: '解压到同名文件夹' },
+          ],
+        })
+      }
+      return projected
+    }
+
+    const archiveActions = useArchive({
+      isElectronEnvironment,
+      trackOperation: (operation: Promise<ArchiveOperationResult>) => pageWrites.track(operation),
+    })
+
+    const executeArchiveMenuAction = async (
+      key: 'compress-to' | 'compress-here' | 'extract' | 'extract-here',
+      resource: BaseResources,
+    ): Promise<void> => {
+      if (!isElectronEnvironment.value || pageWrites.isPreparing()) return
+      const target = captureResourceMenuMutationTarget(resource)
+      if (!target || !isResourceMenuMutationTargetCurrent(target)) return
+
+      const rawType = BaseResources.extractPrimitiveValue(resource.resourceType?.value ?? resource.resourceType)
+      const typeKey = typeof rawType === 'string' ? rawType.trim().toLowerCase() : ''
+      const blockedTypes = new Set(['website', 'mediagroup', 'media-group', 'resourcefolderdata', 'resource-folder'])
+      const sourcePath = getResourceFilePath(resource)
+      const binding = BaseResources.extractPrimitiveValue(
+        (resource as any).storageBinding?.value ?? (resource as any).storageBinding,
+      )
+      const bindingSnapshot = archiveBindingSnapshot(resource)
+      if (!typeKey || blockedTypes.has(typeKey) || !sourcePath || !isValidArchiveSourcePath(sourcePath) || !bindingSnapshot) {
+        notify.toast('warning', '归档操作未执行', '该资源没有可用的本地文件或文件夹路径')
+        return
+      }
+      if ((key === 'extract' || key === 'extract-here') && !isBasicExtractArchiveFile(sourcePath)) {
+        notify.toast('warning', '无法解压', '仅支持 ZIP、CBZ 和 7Z 压缩包。')
+        return
+      }
+
+      const displayName = BaseResources.extractPrimitiveValue(resource.name?.value ?? resource.name)
+      const isCurrent = () => !pageWrites.isPreparing() &&
+        isResourceMenuMutationTargetCurrent(target) &&
+        getResourceFilePath(resource) === sourcePath &&
+        archiveBindingSnapshot(resource) === bindingSnapshot
+      if (!isCurrent()) return
+
+      const guardedResource = {
+        id: target.id,
+        name: typeof displayName === 'string' ? displayName : '',
+        resourceType: rawType,
+        resourcePath: sourcePath,
+        storageBinding: binding,
+      }
+
+      try {
+        await executeGuardedResourceAction(guardedResource, typeKey, async (resolvedPath) => {
+          if (!isCurrent()) return
+          if (!isValidArchiveSourcePath(resolvedPath)) {
+            notify.toast('error', '归档操作未执行', '存储位置没有解析为可用的本地路径')
+            return
+          }
+          const diskName = resolvedPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
+          const archiveItem: ArchiveItem = {
+            name: typeof displayName === 'string' && displayName ? displayName : diskName,
+            path: resolvedPath,
+            isArchive: isBasicExtractArchiveFile(resolvedPath),
+            isCurrent,
+          }
+          if (key === 'compress-to') await archiveActions.compressFile(archiveItem)
+          else if (key === 'compress-here') await archiveActions.compressFileToCurrentDir(archiveItem)
+          else if (key === 'extract') await archiveActions.extractArchive(archiveItem)
+          else await archiveActions.extractArchiveToCurrentDir(archiveItem)
+        })
+      } catch (error: unknown) {
+        if (!isCurrent()) return
+        const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : ''
+        if (code === 'CANCELLED' || code === 'RESOURCE_SCOPE_CHANGED') return
+        const message = error instanceof Error ? error.message : '无法确认资源的本地存储位置'
+        notify.toast('error', key.startsWith('compress') ? '压缩失败' : '解压失败', message)
+      }
     }
 
     /**
@@ -5606,6 +6220,10 @@ export default defineComponent({
     contextMenuHandlers.folder = (item: any) => handleDetailActionImpl('folder', item)
     contextMenuHandlers['screenshot-folder'] = (item: any) => handleDetailActionImpl('screenshot-folder', item)
     contextMenuHandlers.terminate = (item: any) => handleDetailActionImpl('terminate', item)
+    contextMenuHandlers['compress-to'] = (item: BaseResources) => executeArchiveMenuAction('compress-to', item)
+    contextMenuHandlers['compress-here'] = (item: BaseResources) => executeArchiveMenuAction('compress-here', item)
+    contextMenuHandlers.extract = (item: BaseResources) => executeArchiveMenuAction('extract', item)
+    contextMenuHandlers['extract-here'] = (item: BaseResources) => executeArchiveMenuAction('extract-here', item)
     contextMenuHandlers.edit = (item: any) => openContextMenuEdit(item)
     contextMenuHandlers.remove = (item: any) => removeContextMenuResource(item)
     contextMenuHandlers.delete = (item: any) => removeContextMenuResource(item)
@@ -5768,8 +6386,62 @@ export default defineComponent({
         cache.folders.some((folder) => folder.id === folderId),
       )
     }
+    const prepareResourceOpenWithContextMenuItems = (
+      resource: unknown,
+      entries: any[],
+      event: MouseEvent,
+    ): any[] => {
+      const kind = resourceOpenWithKind(resource)
+      if (!kind || !(resource instanceof BaseResources)) return entries
+      const target = captureResourceMenuMutationTarget(resource)
+      if (!target || !isResourceMenuMutationTargetCurrent(target)) return entries
+      const eventTarget = event.currentTarget instanceof HTMLElement
+        ? event.currentTarget
+        : event.target instanceof HTMLElement
+          ? (event.target.closest('.media-card') as HTMLElement | null) ?? event.target
+          : null
+      const snapshot = captureResourceOpenWithAction(resource, undefined, null, eventTarget)
+      if (!snapshot || !isResourceOpenWithActionCurrent(snapshot)) return entries
+      if (entries.some(item => item?.key === 'open-with')) return entries
+
+      const favoriteIndex = entries.findIndex(item => item?.key === 'toggleFavorite')
+      const primaryIndex = entries.findIndex(item => ['visit', 'open', 'play'].includes(item?.key))
+      const insertAt = favoriteIndex >= 0
+        ? favoriteIndex + 1
+        : primaryIndex >= 0 ? primaryIndex + 1 : entries.length
+      const item = {
+        key: 'open-with',
+        icon: 'icon:window',
+        label: String(i18n.global.t('settings.openWith.temporary.title')),
+      }
+      resourceOpenWithMenuSnapshots.set(toRaw(item) as object, snapshot)
+      const projected = [...entries]
+      projected.splice(insertAt, 0, item)
+      return projected
+    }
+
     const resourceLibraryActions = useResourceLibraryActions({
-      handleResourceAction: (resource, options) => handleResourceAction(resource, options),
+      handleResourceAction: (resource, options) => {
+        const operation = resourceOpenWithDialogOperation.value
+        if (options?.temporaryChoice != null) {
+          if (!operation || !sameResourceObjectReference(resource, operation.resource) ||
+              !isResourceOpenWithActionCurrent(operation)) {
+            return Promise.resolve({ ok: false, code: 'RESOURCE_SCOPE_CHANGED' })
+          }
+          return handleResourceActionWithSource(
+            resource,
+            options,
+            operation.sourceCaptureCurrent ? {
+              sourcePageId: operation.sourcePageId,
+              scope: operation.scope,
+              isCurrent: operation.sourceCaptureCurrent,
+            } : undefined,
+            undefined,
+            operation,
+          )
+        }
+        return handleResourceAction(resource, options)
+      },
       handleContextMenu: handleResourceLibraryContextMenu,
       handleContextMenuClick: (payload) => handleContextMenuClickWrapper(payload),
       handleFolderCardContextMenu: handleResourceLibraryFolderContextMenu,
@@ -5783,28 +6455,10 @@ export default defineComponent({
       isFolderIdCurrent: isResourceLibraryFolderIdCurrent,
     })
 
-    // Round 4C: 视频显式“使用系统默认程序打开”（默认内置播放，外部打开作为显式操作保留）
-    // 必须把原资源的 canonical resourcePath / storageBinding / id / name 完整传给
-    // playVideoExternal，由 executeGuardedResourceAction 按稳定卷身份执行硬盘守卫并解析
-    // 临时 resolvedPath；不得把 resolvedPath 写回资源，也不得绕过或重复调用守卫。
-    contextMenuHandlers['openWithDefault'] = async (item: any) => {
-      // canonical 路径：兼容 ResourceField.value 与普通值两种模型（不取已解析路径）
-      const canonicalPath = getResourceFilePath(item)
-      if (!canonicalPath) {
-        notify.toast('error', '打开失败', '视频文件路径不存在')
-        return
-      }
-      // 原资源身份字段：extractPrimitiveValue 递归兼容 ResourceField.value 与普通值
-      const storageBinding = BaseResources.extractPrimitiveValue(item.storageBinding)
-      const id = BaseResources.extractPrimitiveValue(item.id)
-      const name = BaseResources.extractPrimitiveValue(item.name)
-      await videoPlaybackComposable.playVideoExternal({
-        name: name || '',
-        filePath: canonicalPath,
-        storageBinding: storageBinding ?? null,
-        id: id ?? '',
-      })
-    }
+    // Preserve the existing explicit system-default action as a one-time choice
+    // through the same guarded K/viewer/statistics chain as every other video open.
+    contextMenuHandlers['openWithDefault'] = (item: BaseResources) =>
+      handleResourceActionWithSource(item, { temporaryChoice: { mode: 'system' } })
 
     contextMenuHandlers.batchAddTag = () => handleBatchAddTag()
     contextMenuHandlers.batchDeleteTag = () => handleBatchDeleteTag()
@@ -6691,30 +7345,93 @@ export default defineComponent({
       return !!item && Array.isArray(item.folderVideos)
     })
 
-    // 播放番剧文件夹中的视频
-    const playFolderVideo = async (video: { name: string; path: string }) => {
-      try {
-        if (window.electronAPI?.checkFileExists) {
-          const result = await window.electronAPI.checkFileExists(video.path)
-          if (!result?.exists) {
-            notify.toast('error', '播放失败', `番剧文件不存在: ${video.name}`)
-            return
-          }
-        }
-        const saveManagerModule = await import('../utils/SaveManager.ts')
-        const settings = await saveManagerModule.default.loadSettings()
-        // Round 4C: 视频默认内置播放；仅当显式设置为 external 时才用系统默认程序
-        const playMode = settings?.videoPlayMode === 'external' ? 'external' : 'internal'
-        if (playMode === 'internal') {
-          await videoPlaybackComposable.playVideoInternal({ name: video.name, filePath: video.path })
-        } else {
-          await videoPlaybackComposable.playVideoExternal({ name: video.name, filePath: video.path })
-        }
-        notify.toast('success', '播放成功', `正在播放: ${video.name}`)
-      } catch (error: any) {
-        console.error('[GenericResourceView] 播放番剧视频失败:', error)
-        notify.toast('error', '播放失败', `播放失败: ${error?.message || '未知错误'}`)
+    // 番剧单集仍以父级series持有的openWith和StorageBinding打开；视频行只提供单集路径。
+    const playFolderVideo = async (
+      video: FolderVideo,
+      openOptions: { snapshot?: ResourceOpenWithActionSnapshot; temporaryChoice?: ResourceOpenWithChoice | null; silentErrors?: boolean } = {},
+    ): Promise<VideoPlaybackResult> => {
+      const series = openOptions.snapshot?.resource ?? resourcePage.selectedItem.value
+      if (!(series instanceof BaseResources)) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      const snapshot = openOptions.snapshot ?? captureResourceOpenWithAction(series, undefined, video)
+      if (!snapshot || !snapshot.episodeVideo || !isResourceOpenWithActionCurrent(snapshot)) {
+        return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       }
+      const storageBinding = BaseResources.extractPrimitiveValue(
+        (series as any).storageBinding?.value ?? (series as any).storageBinding,
+      )
+      const pathRef: VideoPathRef = {
+        name: video.name,
+        filePath: video.path,
+        storageBinding: storageBinding ?? null,
+        openWith: snapshot.resourceChoice,
+      }
+      const result = await videoPlaybackComposable.playVideo(pathRef, {
+        resourceChoice: snapshot.resourceChoice,
+        temporaryChoice: openOptions.temporaryChoice ?? null,
+        isCurrent: () => isResourceOpenWithActionCurrent(snapshot),
+        silentErrors: openOptions.silentErrors,
+      })
+      if (result.ok && isResourceOpenWithActionCurrent(snapshot)) {
+        notify.toast('success', '播放成功', `正在播放: ${video.name}`)
+      }
+      return result
+    }
+
+    const handleFolderVideoOpenWith = (event: MouseEvent, video: FolderVideo): void => {
+      const series = resourcePage.selectedItem.value
+      if (!(series instanceof BaseResources)) return
+      const currentTarget = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+      const eventTarget = event.target instanceof HTMLElement ? event.target : null
+      const opener = currentTarget?.matches('button')
+        ? currentTarget
+        : (eventTarget?.closest('button') as HTMLElement | null) ??
+          currentTarget?.querySelector<HTMLElement>('.open-with-btn') ?? null
+      const snapshot = captureResourceOpenWithAction(series, undefined, video, opener)
+      if (snapshot && isResourceOpenWithActionCurrent(snapshot)) openResourceOpenWithDialog(snapshot)
+    }
+
+    const handleOpenWithDialogChoice = async (choice: ResourceOpenWithChoice): Promise<void> => {
+      const currentOperation = resourceOpenWithDialogOperation.value
+      if (!currentOperation || !isResourceOpenWithChoice(choice, currentOperation.kind) ||
+          !isResourceOpenWithActionCurrent(currentOperation)) {
+        closeResourceOpenWithDialog()
+        return
+      }
+      const operation: ResourceOpenWithActionSnapshot = {
+        ...currentOperation,
+        temporaryChoice: copyResourceOpenWithChoice(choice),
+      }
+      resourceOpenWithDialogOperation.value = operation
+
+      resourceOpenWithDialogBusy.value = true
+      resourceOpenWithDialogErrorKey.value = null
+      showResourceOpenWithDialog.value = false
+      let result: ActionExecutionResult | VideoPlaybackResult | undefined
+      if (operation.episodeVideo) {
+        result = await playFolderVideo(operation.episodeVideo, {
+          snapshot: operation,
+          temporaryChoice: copyResourceOpenWithChoice(choice),
+          silentErrors: true,
+        })
+      } else {
+        result = await resourceLibraryActions.onResourceAction(operation.resource, {
+          temporaryChoice: copyResourceOpenWithChoice(choice),
+        })
+      }
+
+      const completedOperation = resourceOpenWithDialogOperation.value
+      if (!completedOperation || completedOperation.dialogOperationId !== operation.dialogOperationId) return
+      if (!result?.ok) {
+        if (result?.code === 'RESOURCE_SCOPE_CHANGED') {
+          closeResourceOpenWithDialog()
+          return
+        }
+        resourceOpenWithDialogBusy.value = false
+        resourceOpenWithDialogErrorKey.value = resourceOpenWithErrorKey(result?.code)
+        showResourceOpenWithDialog.value = true
+        return
+      }
+      closeResourceOpenWithDialog()
     }
 
     // 番剧视频缩略图 URL（FolderVideosGrid 使用）
@@ -6824,6 +7541,10 @@ export default defineComponent({
     const handleDetailPageClick = (index: number) => {
       // 计算实际索引（考虑分页，使用 composable 的 detailCurrentPageStartIndex）
       const actualIndex = imagePagesComposable.detailCurrentPageStartIndex.value + index
+      const previewKind = resourceOpenWithKind(resourcePage.selectedItem.value)
+      if (previewKind === 'singleImage' || previewKind === 'manga') {
+        comicOpenRequestGeneration += 1
+      }
       comicViewerSession.openFromPreview({
         album: resourcePage.selectedItem.value,
         pages: detailPages.value,
@@ -7644,7 +8365,7 @@ export default defineComponent({
       currentAlbum: comicViewerSession.currentAlbum,
       pages: comicViewerSession.pages,
       currentPageIndex: comicViewerSession.currentPageIndex,
-      closeComicViewer: comicViewerSession.close,
+      closeComicViewer,
       handleComicViewerPageChange: comicViewerSession.changePage,
       // 小说阅读器相关
       showNovelReader,
@@ -7751,6 +8472,7 @@ export default defineComponent({
       // 番剧详情页视频列表（用于替换视频页）
       isAnimeWithFolderVideos,
       playFolderVideo,
+      handleFolderVideoOpenWith,
       getThumbnailUrlForFolderVideo,
       handleFolderVideoThumbnailError,
       generateFolderVideoThumbnail,
@@ -7877,7 +8599,16 @@ export default defineComponent({
       handleSearchQueryChanged: resourcePage.handleSearchQueryChanged,
       handleSortByChanged: resourcePage.handleSortByChanged,
       handleContextMenuClick: handleContextMenuClickWrapper,
+      prepareResourceOpenWithContextMenuItems,
+      showResourceOpenWithDialog,
+      resourceOpenWithDialogOperation,
+      resourceOpenWithDialogBusy,
+      resourceOpenWithDialogErrorKey,
+      closeResourceOpenWithDialog,
+      updateResourceOpenWithTemporaryChoice,
+      handleOpenWithDialogChoice,
       prepareExecutableContextMenuItems,
+      prepareArchiveContextMenuItems,
 		// 文件夹菜单项调度（第8阶段）
 		handleFolderMenuAction(itemKey: string, resource: any) {
 			if (itemKey === 'assignToFolder') {
@@ -8084,6 +8815,18 @@ export default defineComponent({
           icon: isResourceFavorited(item) ? 'star-filled' : 'star-outline',
           label: i18n.global.t(isResourceFavorited(item) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff') as string,
         })
+      }
+
+      const prepareOpenWithMenu = (this as any).prepareResourceOpenWithContextMenuItems
+      if (typeof prepareOpenWithMenu === 'function') {
+        dynamicItems = prepareOpenWithMenu(item, dynamicItems, event)
+      }
+
+      const prepareArchiveMenu = (this as any).prepareArchiveContextMenuItems
+      if (typeof prepareArchiveMenu === 'function') {
+        const projectedArchiveItems = prepareArchiveMenu(item, dynamicItems)
+        if (!projectedArchiveItems) return
+        dynamicItems = projectedArchiveItems
       }
 
       if (scraperTableForResource(item)) {

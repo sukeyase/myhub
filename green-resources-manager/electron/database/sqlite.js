@@ -1530,7 +1530,7 @@ async function migrateSettingsFromJson(customSaveDataPath) {
 
 /**
  * 从 SQLite 读取设置数据
- * @returns {Promise<{ ok: boolean, settings?: any, timestamp?: string, version?: string, message?: string }>}
+ * @returns {Promise<{ ok: boolean, code?: 'SETTINGS_NOT_FOUND', settings?: any, timestamp?: string, version?: string, message?: string }>}
  */
 async function getSettingsFromSqlite() {
   try {
@@ -1554,7 +1554,7 @@ async function getSettingsFromSqlite() {
     db.close()
 
     if (!row) {
-      return { ok: false, message: 'SQLite 中未找到设置数据' }
+      return { ok: false, code: 'SETTINGS_NOT_FOUND', message: 'SQLite 中未找到设置数据' }
     }
 
     let settings = null

@@ -1,30 +1,42 @@
 <template>
   <div class="settings-section">
-    <div class="settings-grid">
-      <!-- 网站相关设置可以在这里添加 -->
-      <div class="empty-state">
-        <div class="empty-icon"><AppIcon name="website" decorative size="48" /></div>
-        <h4>网站设置</h4>
-        <p>网站相关的设置选项将在这里显示</p>
-      </div>
-    </div>
+    <ResourceOpenWithSettings
+      ref="openWithSettingsOwnerRef"
+      :settings="settings"
+      page-kind="website"
+      :save-resource-open-with="saveResourceOpenWith"
+    />
   </div>
 </template>
 
 <script lang="ts">
+import { ref, type PropType } from 'vue'
 import { useBasicSettingsExit } from '../../composables/useBasicSettingsExit'
-import AppIcon from '../common/AppIcon.vue'
+import { useResourceOpenWithSettingsExit } from '../../composables/useResourceOpenWithSettingsExit'
+import ResourceOpenWithSettings from './ResourceOpenWithSettings.vue'
+
+type SaveResourceOpenWithCallback = (
+  candidate: unknown,
+  options?: { replaceInvalidRegistry?: boolean },
+) => Promise<{ ok: boolean; reason?: string }>
 
 export default {
   name: 'WebsiteSettings',
-  setup() { return useBasicSettingsExit() },
-  components: {
-    AppIcon
+  components: { ResourceOpenWithSettings },
+  setup() {
+    const pageOwner = useBasicSettingsExit()
+    const openWithSettingsOwnerRef = ref<unknown>(null)
+    const composedExit = useResourceOpenWithSettingsExit(pageOwner, openWithSettingsOwnerRef)
+    return { ...pageOwner, ...composedExit, openWithSettingsOwnerRef }
   },
   props: {
     settings: {
       type: Object,
       required: true
+    },
+    saveResourceOpenWith: {
+      type: Function as PropType<SaveResourceOpenWithCallback>,
+      default: undefined,
     }
   },
   emits: ['update:settings']
@@ -38,39 +50,5 @@ export default {
   transition: border-color 0.3s ease;
 }
 
-.settings-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  text-align: center;
-  color: var(--text-secondary);
-}
-
-.empty-icon {
-  font-size: 48px;
-  margin-bottom: 16px;
-  opacity: 0.6;
-}
-
-.empty-state h4 {
-  margin: 0 0 8px 0;
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 500;
-}
-
-.empty-state p {
-  margin: 0;
-  font-size: 14px;
-  opacity: 0.8;
-}
 </style>
 

@@ -90,6 +90,7 @@
                 v-if="currentCategory === 'images'"
                 :settings="settings"
                 :save-settings="autoSave"
+                :save-resource-open-with="saveResourceOpenWith"
                 @update:settings="handleSettingUpdate"
               />
 
@@ -97,6 +98,7 @@
                 ref="videoSettingsRef"
                 v-if="currentCategory === 'videos'"
                 :settings="settings"
+                :save-resource-open-with="saveResourceOpenWith"
                 @update:settings="handleSettingUpdate"
               />
 
@@ -119,6 +121,7 @@
                 ref="websiteSettingsRef"
                 v-if="currentCategory === 'websites'"
                 :settings="settings"
+                :save-resource-open-with="saveResourceOpenWith"
                 @update:settings="handleSettingUpdate"
               />
 
@@ -173,11 +176,32 @@ import {
 } from '../models/appearance.ts'
 import { getKnownThemeIds } from '../utils/themePackage.ts'
 import { validateGameLaunchTools } from '../utils/gameLaunchTools'
+import type { ResourceOpenWithKind, ResourceOpenWithSettingsV1 } from '../types/resourceOpenWith'
+import {
+  isResourceOpenWithSettingsV1,
+  RESOURCE_OPEN_WITH_PROGRAM_KIND_BY_KIND,
+} from '../utils/resourceOpenWith'
 import { resolveTextReaderAppearance } from '../utils/textReaderAppearance'
 import packageJson from '../../package.json'
 
 const DEFAULT_MAX_BACKUP_COUNT = 5
 const DEFAULT_AUTO_BACKUP_INTERVAL = 5
+
+function isValidResourceOpenWithRegistry(value: unknown): value is ResourceOpenWithSettingsV1 {
+  if (!isResourceOpenWithSettingsV1(value)) return false
+  const defaults: Array<[ResourceOpenWithKind, ResourceOpenWithSettingsV1['defaults'][ResourceOpenWithKind]]> = [
+    ['website', value.defaults.website],
+    ['singleImage', value.defaults.singleImage],
+    ['manga', value.defaults.manga],
+    ['video', value.defaults.video],
+  ]
+  return defaults.every(([kind, choice]) => {
+    if (choice.mode !== 'program') return true
+    return value.programs.some(program =>
+      program.id === choice.programId && program.kind === RESOURCE_OPEN_WITH_PROGRAM_KIND_BY_KIND[kind],
+    )
+  })
+}
 import GameSettings from '../components/settings/GameSettings.vue'
 import ImageSettings from '../components/settings/ImageSettings.vue'
 import VideoSettings from '../components/settings/VideoSettings.vue'
@@ -360,6 +384,8 @@ export default {
       recFinalizePendingCount: 0,
       launchToolsSavePending: false,
       launchToolsDeferredDirty: false,
+      resourceOpenWithSavePending: false,
+      resourceOpenWithDeferredDirty: false,
       isResetConfirmationPending: false,
       isResetSettingsPending: false,
       settingsViewAlive: true,
@@ -416,6 +442,9 @@ export default {
         } else if (this.launchToolsSavePending) {
           // 启动工具保存中保留其它设置变化；settle 后以新 registry 写入最终快照。
           this.launchToolsDeferredDirty = true
+        } else if (this.resourceOpenWithSavePending) {
+          // 打开方式 registry 保存中保留其它设置变化，ACK 后再以完整最新快照补写。
+          this.resourceOpenWithDeferredDirty = true
         } else if (guard && recChanged && !otherChanged) {
           // ② 受控 toggle-only: 跳过 autoSave，不 deferred
         } else if (this.recTogglePendingCount > 0) {
@@ -643,6 +672,8 @@ export default {
           || this.isAutoSaving
           || this.launchToolsSavePending
           || this.launchToolsDeferredDirty
+          || this.resourceOpenWithSavePending
+          || this.resourceOpenWithDeferredDirty
           || this.recTogglePendingCount > 0
           || this.recDeferredDirty
           || this.recFinalizePendingCount > 0
@@ -937,6 +968,8 @@ export default {
         || this.isAutoSaving
         || this.exitLocked
         || this.launchToolsSavePending
+        || this.resourceOpenWithSavePending
+        || this.resourceOpenWithDeferredDirty
         || this.recTogglePendingCount > 0
         || this.recDeferredDirty
         || this.recFinalizePendingCount > 0
@@ -1036,12 +1069,124 @@ export default {
         if (this.settingsViewAlive && needsDeferredSave) this.scheduleAutoSave()
       }
     },
+
+    saveResourceOpenWith(
+      candidate: unknown,
+      options: { replaceInvalidRegistry?: boolean } = {},
+    ): Promise<{ ok: boolean; reason?: string }> {
+      return this.trackAcceptedExitWork(this.performSaveResourceOpenWith(candidate, options))
+    },
+
+    async performSaveResourceOpenWith(
+      candidate: unknown,
+      options: { replaceInvalidRegistry?: boolean } = {},
+    ): Promise<{ ok: boolean; reason?: string }> {
+      const busy =
+        !this.settingsViewAlive
+        || this.isInitializing
+        || this.isAutoSaving
+        || this.exitLocked
+        || this.launchToolsSavePending
+        || this.resourceOpenWithSavePending
+        || this.resourceOpenWithDeferredDirty
+        || this.recTogglePendingCount > 0
+        || this.recDeferredDirty
+        || this.recFinalizePendingCount > 0
+        || this.isResetConfirmationPending
+        || this.isResetSettingsPending
+      if (busy) return { ok: false, reason: 'BUSY' }
+
+      let currentRegistryInput: unknown = undefined
+      try {
+        const descriptor = Object.getOwnPropertyDescriptor(this.settings, 'resourceOpenWith')
+        if (descriptor) currentRegistryInput = 'value' in descriptor ? descriptor.value : descriptor
+      } catch {
+        currentRegistryInput = false
+      }
+      if (!isValidResourceOpenWithRegistry(currentRegistryInput) &&
+          currentRegistryInput !== undefined && options.replaceInvalidRegistry !== true) {
+        return { ok: false, reason: 'OPEN_WITH_INVALID_SETTINGS' }
+      }
+
+      if (!isValidResourceOpenWithRegistry(candidate)) {
+        return { ok: false, reason: 'OPEN_WITH_INVALID_SETTINGS' }
+      }
+      let candidateCopy: ResourceOpenWithSettingsV1
+      try {
+        candidateCopy = JSON.parse(JSON.stringify(candidate)) as ResourceOpenWithSettingsV1
+      } catch {
+        return { ok: false, reason: 'OPEN_WITH_INVALID_SETTINGS' }
+      }
+
+      let cleanSettings: Record<string, any>
+      try {
+        cleanSettings = this.buildCleanSettingsSnapshot({ resourceOpenWithOverride: candidateCopy })
+      } catch (error: any) {
+        return { ok: false, reason: error?.code || 'INVALID_SETTINGS' }
+      }
+
+      if (this.autoSaveTimer) {
+        clearTimeout(this.autoSaveTimer)
+        this.autoSaveTimer = null
+      }
+      this.resourceOpenWithSavePending = true
+      this.resourceOpenWithDeferredDirty = false
+
+      let succeeded = false
+      try {
+        succeeded = await saveManager.saveSettings(cleanSettings)
+      } catch {
+        succeeded = false
+      }
+
+      try {
+        if (!this.settingsViewAlive) return { ok: succeeded, ...(succeeded ? {} : { reason: 'SAVE_FAILED' }) }
+
+        if (succeeded) {
+          this.settings.resourceOpenWith = candidateCopy
+          this.lastSaveTime = new Date()
+          this.$emit('settings-saved', cleanSettings)
+          try { notify.autoSaveSettings(true) } catch {}
+
+          try {
+            this.recLastObservedSettingsSnapshot = JSON.parse(JSON.stringify(this.settings))
+          } catch {
+            // A later watcher snapshot failure remains visible through the regular save path.
+          }
+        }
+
+        let needsDeferredSave = this.resourceOpenWithDeferredDirty
+        try {
+          const latest = this.buildCleanSettingsSnapshot({ resourceOpenWithOverride: candidateCopy })
+          const comparable = (snapshot: Record<string, any>): string => {
+            const copy = JSON.parse(JSON.stringify(snapshot))
+            delete copy.resourceOpenWith
+            return JSON.stringify(copy)
+          }
+          needsDeferredSave = comparable(latest) !== comparable(cleanSettings)
+        } catch {
+          needsDeferredSave = true
+        }
+        this.resourceOpenWithDeferredDirty = needsDeferredSave
+
+        return succeeded ? { ok: true } : { ok: false, reason: 'SAVE_FAILED' }
+      } finally {
+        const needsDeferredSave = this.resourceOpenWithDeferredDirty
+        this.resourceOpenWithSavePending = false
+        this.resourceOpenWithDeferredDirty = false
+        if (this.settingsViewAlive && needsDeferredSave) this.scheduleAutoSave()
+      }
+    },
     
     // 自动保存相关方法
     scheduleAutoSave() {
       if (!this.settingsViewAlive || this.exitLocked) return
       if (this.launchToolsSavePending) {
         this.launchToolsDeferredDirty = true
+        return
+      }
+      if (this.resourceOpenWithSavePending) {
+        this.resourceOpenWithDeferredDirty = true
         return
       }
       // 清除之前的定时器
@@ -1060,6 +1205,10 @@ export default {
       if (!this.settingsViewAlive) return Promise.resolve(false)
       if (this.launchToolsSavePending) {
         this.launchToolsDeferredDirty = true
+        return Promise.resolve(false)
+      }
+      if (this.resourceOpenWithSavePending) {
+        this.resourceOpenWithDeferredDirty = true
         return Promise.resolve(false)
       }
       if (this.isAutoSaving) return Promise.resolve(false)
@@ -1107,8 +1256,12 @@ export default {
     // onAutoBackupEnabledChange, onAutoBackupIntervalChange, onMaxBackupCountChange 已移至 GeneralSettings 和 GameSettings 组件
 
     /** 构建完整设置快照（复用原 autoSave 的构建逻辑） */
-    buildCleanSettingsSnapshot(options?: { launchToolsOverride: unknown }) {
+    buildCleanSettingsSnapshot(options?: { launchToolsOverride?: unknown; resourceOpenWithOverride?: unknown }) {
       const s: Record<string, any> = { ...this.settings }
+      const hasResourceOpenWithOverride = Boolean(
+        options && Object.prototype.hasOwnProperty.call(options, 'resourceOpenWithOverride'),
+      )
+      if (hasResourceOpenWithOverride) s.resourceOpenWith = options?.resourceOpenWithOverride
       // 构建嵌套对象
       const existingReaderSettings = this.settings.novel?.readerSettings
       const existingReaderSettingsRecord: Record<string, any> =
@@ -1203,8 +1356,13 @@ export default {
 
     async performRecommendationsToggleRequest(newValue: boolean): Promise<void> {
       if ((this.settings.recommendations?.enabled ?? true) === newValue) return
-      if (this.launchToolsSavePending || this.isResetConfirmationPending || this.isResetSettingsPending) {
-        notify.toast('warning', this.t('settings.saveFailed'), '启动工具保存或设置重置期间，暂不能更改推荐设置。')
+      if (this.launchToolsSavePending || this.resourceOpenWithSavePending || this.resourceOpenWithDeferredDirty
+          || this.isResetConfirmationPending || this.isResetSettingsPending) {
+        notify.toast(
+          'warning',
+          this.t('settings.openWith.status.busyTitle'),
+          this.t('settings.openWith.status.settingsBusy'),
+        )
         return
       }
 
@@ -1311,6 +1469,8 @@ export default {
       if (!this.settingsViewAlive) return
       const busy = () =>
         this.launchToolsSavePending
+        || this.resourceOpenWithSavePending
+        || this.resourceOpenWithDeferredDirty
         || this.recTogglePendingCount > 0
         || this.recDeferredDirty
         || this.recFinalizePendingCount > 0
@@ -1318,8 +1478,8 @@ export default {
         || this.isResetSettingsPending
       const showBusy = () => notify.toast(
         'warning',
-        this.t('settings.saveFailed'),
-        '其他设置保存尚未完成，请稍后重试重置。',
+        this.t('settings.openWith.status.busyTitle'),
+        this.t('settings.openWith.status.settingsBusy'),
       )
       if (busy()) {
         showBusy()

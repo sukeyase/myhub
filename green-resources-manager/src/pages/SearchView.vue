@@ -19,7 +19,7 @@
             </button>
           </template>
         </AppPageHeader>
-  
+
         <div class="search-box-container">
           <div class="search-box">
             <AppSearchField
@@ -38,7 +38,7 @@
             />
           </div>
         </div>
-  
+
         <!-- 渐进条件条（多 Tag 默认 AND / OR / 排除 / 逐项移除） -->
         <SearchConditionBar
           :conditions="conditions"
@@ -52,7 +52,7 @@
           @remove-condition="removeCondition"
           @clear-all="clearAllConditions"
         />
-  
+
         <div v-if="state.searched" class="search-body">
           <aside class="search-facets">
             <SearchFilterControls
@@ -81,7 +81,7 @@
               </template>
             </SearchFilterControls>
           </aside>
-  
+
           <section class="search-results-area">
             <!-- loading（AppStateBlock 共享状态块） -->
             <AppStateBlock
@@ -89,7 +89,7 @@
               state="loading"
               :description="$t('search.status.loading')"
             />
-  
+
             <!-- error（BUSY 只能提示稍后重试，不提供会再次启动协调的入口） -->
             <AppStateBlock
               v-else-if="state.error"
@@ -98,7 +98,7 @@
               :action-label="$t('search.errors.retry')"
               @action="retry"
             />
-  
+
             <!-- empty -->
             <AppStateBlock
               v-else-if="state.total === 0"
@@ -106,7 +106,7 @@
               :title="$t('search.noResults')"
               :illustration-semantic="emptySemantic"
             />
-  
+
             <!-- results -->
             <div v-else class="results-list">
               <div
@@ -114,6 +114,7 @@
                 :key="hitKey(hit)"
                 class="result-item"
                 :class="'result-kind-' + hit.kind"
+                @contextmenu.prevent.stop="showReferenceMenu($event, hit)"
               >
                 <!-- 资源命中 -->
                 <template v-if="hit.kind === 'resource'">
@@ -140,7 +141,7 @@
                     <button class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
                   </div>
                 </template>
-  
+
                 <!-- 文件夹命中 -->
                 <template v-else-if="hit.kind === 'folder'">
                   <div class="result-main" @click="locateFolder(hit)">
@@ -167,7 +168,7 @@
                     <button class="btn btn-primary" @click="locateFolder(hit)">{{ $t('search.actions.openFolder') }}</button>
                   </div>
                 </template>
-  
+
                 <!-- 媒体组命中 -->
                 <template v-else>
                   <div class="result-main" @click="openGroup(hit)">
@@ -192,7 +193,7 @@
                   </div>
                 </template>
               </div>
-  
+
               <!-- load more -->
               <div v-if="state.hasMore" class="load-more-wrap">
                 <button class="btn load-more-btn" :disabled="state.loading" @click="loadMore">
@@ -202,7 +203,7 @@
             </div>
           </section>
         </div>
-  
+
         <div v-else class="search-placeholder">
           <p>{{ $t('search.startSearch') }}</p>
         </div>
@@ -216,15 +217,28 @@
       @close="showSearchGroupDetail = false"
       @dissolve="handleSearchGroupDissolve"
     />
+    <FunContextMenu
+      :visible="resourceMenuVisible"
+      :position="resourceMenuPosition"
+      :menu-items="resourceMenuItems"
+      @item-click="handleReferenceMenuItemClick"
+    />
   </div>
 </template>
 
 <script lang="ts">
-import { computed, defineComponent } from 'vue'
+import { computed, defineComponent, watch } from 'vue'
 import { parseSearchQuery, buildSearchLocation, emptyConditions } from '../utils/searchQueryRoute'
 import { useGlobalSearch } from '../composables/useGlobalSearch'
 import { useCategories } from '../composables/useCategories'
-import { normalizeResourceType } from '../utils/resourceReference'
+import { createResourceReference, normalizeResourceType } from '../utils/resourceReference'
+import { isKnownCategoryIdShape } from '../utils/categoryRoute'
+import type { ResourceReference } from '../types/resourceReference'
+import {
+  useResourceReferenceMenu,
+  type ResourceReferenceMenuAction,
+  type ResourceReferenceMenuItem,
+} from '../composables/useResourceReferenceMenu'
 import {
   buildResourceDeepLink,
   buildResourceLaunchLink,
@@ -251,6 +265,7 @@ import AppIcon from '../components/common/AppIcon.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import AppChip from '../components/common/AppChip.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
+import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import notify from '../utils/NotificationService.ts'
 
 function newSourceOpId(): string {
@@ -264,6 +279,56 @@ function newSourceOpId(): string {
 
 type SearchResourceClassOption = { key: string; resourceTypes: readonly string[] }
 type SearchInputHandle = { focus(): void }
+type SearchHitIdentity =
+  | { kind: 'resource'; pageId: string; resourceId: string; resourceType: string; reference: ResourceReference }
+  | { kind: 'folder'; pageId: string; folderId: string; resourceType: string }
+  | { kind: 'mediaGroup'; pageId: string; groupId: string }
+
+function validResourceHitReference(hit: ResourceSearchHit): ResourceReference | null {
+  const reference = createResourceReference(hit.resourceId, hit.resourceType, hit.pageId)
+  const supplied = hit.reference
+  if (!reference || !supplied) return null
+  if (!reference.resourceId.trim() || !isKnownCategoryIdShape(reference.pageId)) return null
+  if (reference.resourceId !== hit.resourceId || reference.pageId !== hit.pageId) return null
+  if (reference.resourceType !== hit.resourceType || reference.resourceType !== normalizeResourceType(hit.resourceType)) return null
+  if (
+    supplied.resourceId !== reference.resourceId ||
+    supplied.resourceType !== reference.resourceType ||
+    supplied.pageId !== reference.pageId
+  ) return null
+  return reference
+}
+
+function searchHitIdentity(hit: UnifiedSearchHit): SearchHitIdentity | null {
+  if (hit.kind === 'resource') {
+    const reference = validResourceHitReference(hit)
+    return reference
+      ? { kind: hit.kind, pageId: hit.pageId, resourceId: hit.resourceId, resourceType: reference.resourceType, reference: hit.reference }
+      : null
+  }
+  if (hit.kind === 'folder') {
+    return typeof hit.folderId === 'string' && hit.folderId.trim() && isKnownCategoryIdShape(hit.pageId)
+      ? { kind: hit.kind, pageId: hit.pageId, folderId: hit.folderId, resourceType: hit.resourceType }
+      : null
+  }
+  return typeof hit.groupId === 'string' && hit.groupId.trim() && isKnownCategoryIdShape(hit.pageId)
+    ? { kind: hit.kind, pageId: hit.pageId, groupId: hit.groupId }
+    : null
+}
+
+function matchesSearchHitIdentity(hit: UnifiedSearchHit, identity: SearchHitIdentity): boolean {
+  if (hit.kind !== identity.kind || hit.pageId !== identity.pageId) return false
+  if (hit.kind === 'resource' && identity.kind === 'resource') {
+    const currentReference = validResourceHitReference(hit)
+    return hit.resourceId === identity.resourceId
+      && currentReference?.resourceType === identity.resourceType
+      && hit.reference === identity.reference
+  }
+  if (hit.kind === 'folder' && identity.kind === 'folder') {
+    return hit.folderId === identity.folderId && hit.resourceType === identity.resourceType
+  }
+  return hit.kind === 'mediaGroup' && identity.kind === 'mediaGroup' && hit.groupId === identity.groupId
+}
 
 const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
   { key: 'singleImage', resourceTypes: ['singleImage'] },
@@ -280,16 +345,23 @@ const SEARCH_RESOURCE_CLASS_OPTIONS: readonly SearchResourceClassOption[] = [
 
 export default defineComponent({
   name: 'SearchView',
-  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppIcon, AppStateBlock, AppChip, AppPageHeader },
+  components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppIcon, AppStateBlock, AppChip, AppPageHeader, FunContextMenu },
   setup() {
     const search = useGlobalSearch()
     const categoryState = useCategories()
+    const referenceMenu = useResourceReferenceMenu<UnifiedSearchHit>()
+    watch(() => search.state.hits, () => referenceMenu.invalidate(), { flush: 'sync' })
+    watch(() => JSON.stringify(search.conditions), () => referenceMenu.invalidate(), { flush: 'sync' })
     const categoryOptions = computed(() => categoryState.categories.value.filter((category) => !category.isHidden))
     const categoriesError = computed(() =>
       categoryState.loadError.value || (categoryState.reloadFailed.value ? 'DATABASE_ERROR' : '')
     )
     return {
       search,
+      referenceMenu,
+      resourceMenuVisible: referenceMenu.visible,
+      resourceMenuPosition: referenceMenu.position,
+      resourceMenuItems: referenceMenu.menuItems,
       categories: categoryState.categories,
       categoryOptions,
       categoriesLoading: categoryState.loading,
@@ -368,6 +440,46 @@ export default defineComponent({
     },
   },
   methods: {
+    showReferenceMenu(event: MouseEvent, hit: UnifiedSearchHit): void {
+      const identity = searchHitIdentity(hit)
+      if (!identity) {
+        this.referenceMenu.invalidate()
+        return
+      }
+      const hitsAtOpen = this.search.state.hits
+      const queryAtOpen = JSON.stringify(this.search.conditions)
+      const actions: ResourceReferenceMenuAction[] = []
+      if (hit.kind === 'resource') {
+        actions.push({ key: 'openDetail', icon: 'eye', label: String(this.$t('search.actions.openDetail')) })
+        if (identity.kind === 'resource' && identity.resourceType !== 'website') {
+          actions.push({ key: 'showInFolder', icon: 'folder-open', label: String(this.$t('search.actions.showInFolder')) })
+        }
+      } else if (hit.kind === 'folder') {
+        actions.push({ key: 'openFolder', icon: 'folder', label: String(this.$t('search.actions.openFolder')) })
+      } else {
+        actions.push({ key: 'openGroup', icon: 'video', label: String(this.$t('search.actions.openDetail')) })
+      }
+      this.referenceMenu.open(event, hit, actions, () =>
+        this.search.state.hits === hitsAtOpen &&
+        JSON.stringify(this.search.conditions) === queryAtOpen &&
+        this.search.state.hits.includes(hit) &&
+        matchesSearchHitIdentity(hit, identity),
+      )
+    },
+    handleReferenceMenuItemClick(item: ResourceReferenceMenuItem): void {
+      const consumed = this.referenceMenu.consume(item)
+      if (!consumed) return
+      const hit = consumed.target
+      if (consumed.key === 'openDetail' && hit.kind === 'resource' && validResourceHitReference(hit)) {
+        this.openResource(hit)
+      } else if (consumed.key === 'showInFolder' && hit.kind === 'resource' && hit.resourceType !== 'website') {
+        void this.showInFolder(hit)
+      } else if (consumed.key === 'openFolder' && hit.kind === 'folder') {
+        this.locateFolder(hit)
+      } else if (consumed.key === 'openGroup' && hit.kind === 'mediaGroup') {
+        void this.openGroup(hit)
+      }
+    },
     // ---- URL ⇄ 条件 双向一致（循环防护：JSON 相等即跳过） ----
     syncFromUrl() {
       const route = (this as any).$route

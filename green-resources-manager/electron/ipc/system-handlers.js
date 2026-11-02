@@ -25,6 +25,7 @@
 const { spawn } = require('child_process')
 const { randomUUID } = require('crypto')
 const { secureHandle } = require('../utils/ipc-gate')
+const { createResourceOpenWithService } = require('../services/resource-open-with')
 const { Notification } = require('electron')
 const path = require('path')
 const fs = require('fs')
@@ -698,8 +699,11 @@ async function performArchiveExtraction(archiveValue, outputValue, passwordValue
  * @param {Object} windowsUtils - windows-utils 模块。
  * @param {Object} shell - Electron 的 shell 对象。
  * @param {Function} getMainWindow - 获取主窗口的函数。
+ * @param {{ resourceOpenWithService?: { getResourceOpenWithOptions: Function, openResourceWith: Function } }} [options]
  */
-function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow) {
+function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow, options = {}) {
+  const resourceOpenWithService = options.resourceOpenWithService || createResourceOpenWithService({ shell })
+
   // 获取应用版本
   secureHandle(ipcMain, 'get-app-version', () => {
     return app.getVersion()
@@ -974,6 +978,13 @@ $results | ConvertTo-Json -Depth 10
   })
 
   // 打开外部链接或文件（使用系统默认程序）
+  secureHandle(ipcMain, 'get-resource-open-with-options', (_event, request) => (
+    resourceOpenWithService.getResourceOpenWithOptions(request)
+  ), { allowedRoles: ['main', 'folder'] })
+  secureHandle(ipcMain, 'open-resource-with', (_event, request) => (
+    resourceOpenWithService.openResourceWith(request)
+  ), { allowedRoles: ['main', 'folder'] })
+
   // Round 5B-Fix 2：外部链接只允许白名单协议 https:/http:，拒绝 file:/data:/javascript:/vbscript: 等。
   // Round 5B-Fix 5：open-external 是视频播放器最小 preload 唯一暴露的通道，
   // 视频窗口（role=video）必须能调用；主窗口/文件夹窗口同样合法使用。pet 角色拒绝。

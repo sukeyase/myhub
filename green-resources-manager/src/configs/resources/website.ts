@@ -7,6 +7,8 @@ import {
 } from './base/FormField.ts'
 import { BaseResources } from './base/ResourcesDataBase.ts'
 import { ResourceField } from './base/ResourceField.ts'
+import type { ResourceOpenWithChoice } from '../../types/resourceOpenWith'
+import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 
 /**
  * 网站类
@@ -38,6 +40,11 @@ export class Website extends BaseResources {
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_Text('网站URL', true)
+	})
+
+	openWith: ResourceField<ResourceOpenWithChoice | null> = new ResourceField<ResourceOpenWithChoice | null>({
+		saveable: true,
+		defaultValue: null
 	})
 
 	tags: ResourceField<string[]> = new ResourceField<string[]>({
@@ -76,6 +83,7 @@ export class Website extends BaseResources {
 			name: this.name.value || '',
 			description: this.description.value || '',
 			resourcePath: this.resourcePath.value || '',
+			openWith: cloneOpenWithJsonValue(this.openWith.value),
 			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
 			addedDate: this.addedDate.value || '',

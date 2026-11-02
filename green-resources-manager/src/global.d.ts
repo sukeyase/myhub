@@ -16,6 +16,12 @@ import type { StorageBinding, CreateBindingResult, ResolveResult, RebindResult, 
 import type { GameLaunchConfig } from './types/gameLaunchConfig'
 import type { GameLaunchToolAdapterId } from './types/gameLaunchTools'
 import type { BackgroundProviderStatusResult } from './types/backgroundProvider'
+import type {
+  OpenResourceWithIpcResult,
+  OpenResourceWithRequest,
+  ResourceOpenWithOptionsIpcResult,
+  ResourceOpenWithOptionsRequest,
+} from './types/resourceOpenWith'
 import type { ImportScanOptions, ImportCandidate, ImportScanResult, ImportScanError, ImportWarning, ImportSourceSelectionResult, DraftScanResult, GroupCommitResult, ConfirmDraftGroup } from './types/batch-import'
 import type {
   CategoryRecord,
@@ -237,6 +243,8 @@ declare global {
       openFolder: (filePath: string) => Promise<{ success: boolean; error?: string }>
       renameFolder: (oldPath: string, newPath: string) => Promise<{ success: boolean; error?: string }>
       openExternal: (urlOrPath: string) => Promise<{ success: boolean; error?: string }>
+      getResourceOpenWithOptions: (request: ResourceOpenWithOptionsRequest) => Promise<ResourceOpenWithOptionsIpcResult>
+      openResourceWith: (request: OpenResourceWithRequest) => Promise<OpenResourceWithIpcResult>
       getFileIcon: (filePath: string, size?: number) => Promise<{ success: boolean; icon?: string; error?: string }>
 
       // JSON 文件操作

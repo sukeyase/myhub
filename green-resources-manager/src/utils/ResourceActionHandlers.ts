@@ -4,6 +4,7 @@
  */
 
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
+import { ResourceField } from '../configs/resources/base/ResourceField.ts'
 import { Game } from '../configs/resources/game.ts'
 import type { GameLaunchConfig } from '../types/gameLaunchConfig'
 import { isArchiveFile } from '../composables/useArchive'
@@ -14,6 +15,9 @@ import { createAudioConfirmationListener, waitForAudioPlaybackConfirmation } fro
 import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
 import { classifyNovelFile } from '../constants/novelExtensions'
 import type { ComicPagesResult, ComicViewerLease } from '../composables/useComicViewerSession'
+import type { ResourceOpenWithChoice, ResourceOpenWithKind } from '../types/resourceOpenWith'
+import { isResourceOpenWithChoice, isResourceOpenWithTransportDenial, openResourceWith } from './resourceOpenWith'
+import { normalizeMediaResourceIdentity } from './mediaResourceIdentity'
 
 // ============================================================================
 // Phase 11: ActionExecutionResult — every handler must return this
@@ -117,6 +121,12 @@ export interface ActionHandlerContext {
   
   // 更新资源的方法
   updateResource: (id: string, updates: any) => Promise<void>
+
+  /** A-side single visit writer bound by GRV to the actual root/cache/source owner. */
+  recordResourceOpenVisit?: (resource: any) => Promise<void>
+
+  /** A-side one-time choice; never persisted to settings or the resource. */
+  temporaryChoice?: ResourceOpenWithChoice | null
   
   // 检查资源是否正在运行（用于游戏等可执行资源）
   isResourceRunning?: (resource: any) => boolean
@@ -182,6 +192,76 @@ export interface ActionHandlerContext {
   getGlobalSettings?: () => Promise<any>
   getFileType?: (filePath: string) => string
   updateReadingStats?: (novel: any) => Promise<void>
+}
+
+type ResourceOpenWithDecision =
+  | { ok: false; code: string }
+  | { ok: true; disposition: 'internal' }
+  | { ok: true; disposition: 'external'; mode: 'system' | 'program' }
+
+function resourceOpenWithKind(resource: unknown): ResourceOpenWithKind | null {
+  if (!resource || typeof resource !== 'object') return null
+  const rawType = BaseResources.extractPrimitiveValue((resource as any).resourceType?.value ?? (resource as any).resourceType)
+  switch (normalizeMediaResourceIdentity(typeof rawType === 'string' ? rawType : null)) {
+    case 'website': return 'website'
+    case 'singleImage': return 'singleImage'
+    case 'manga': return 'manga'
+    case 'video': return 'video'
+    default: return null
+  }
+}
+
+function resourceOpenWithChoice(resource: unknown, kind: ResourceOpenWithKind): ResourceOpenWithChoice | null | undefined {
+  if (!resource || typeof resource !== 'object') return undefined
+  const field = (resource as any).openWith
+  const value = field instanceof ResourceField ? field.value : field
+  if (value === undefined || value === null) return null
+  if (!isResourceOpenWithChoice(value, kind)) return undefined
+  return value.mode === 'program' ? { mode: 'program', programId: value.programId }
+    : value.mode === 'internal' ? { mode: 'internal' } : { mode: 'system' }
+}
+
+async function dispatchResourceOpenWith(
+  resource: unknown,
+  context: ActionHandlerContext,
+  kind: ResourceOpenWithKind,
+  target: string,
+): Promise<ResourceOpenWithDecision> {
+  if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+  const resourceChoice = resourceOpenWithChoice(resource, kind)
+  const temporaryChoice = context.temporaryChoice ?? null
+  if ((resourceChoice === undefined && temporaryChoice === null) ||
+      (temporaryChoice != null && !isResourceOpenWithChoice(temporaryChoice, kind))) {
+    return { ok: false, code: 'OPEN_WITH_INVALID_CHOICE' }
+  }
+  const result = await openResourceWith({
+    kind,
+    target,
+    // A deliberate one-time choice may replace a malformed saved override for
+    // this request only. Without that explicit choice, keep failing closed.
+    resourceChoice: resourceChoice === undefined ? null : resourceChoice,
+    ...(temporaryChoice != null ? { temporaryChoice } : {}),
+  })
+  if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+  if (isResourceOpenWithTransportDenial(result)) return { ok: false, code: 'UNAUTHORIZED' }
+  if (result.success === false) return { ok: false, code: result.code }
+  if (result.disposition === 'internal') return { ok: true, disposition: 'internal' }
+  return { ok: true, disposition: 'external', mode: result.mode }
+}
+
+async function recordResourceOpenVisit(resource: unknown, context: ActionHandlerContext): Promise<void> {
+  if (context.isCurrent && !context.isCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
+  if (context.recordResourceOpenVisit) {
+    await context.recordResourceOpenVisit(resource)
+    return
+  }
+  const resourceId = BaseResources.extractPrimitiveValue((resource as any)?.id?.value ?? (resource as any)?.id)
+  const visited = BaseResources.extractPrimitiveValue((resource as any)?.visitedSessions?.value ?? (resource as any)?.visitedSessions)
+  if (context.updateResource && resourceId != null) {
+    await context.updateResource(String(resourceId), {
+      visitedSessions: [...(Array.isArray(visited) ? visited : []), new Date().toISOString()],
+    })
+  }
 }
 
 /**
@@ -295,7 +375,7 @@ export async function executeActionHandler(
       return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
     }
     const declaredAction = getDeclaredActivityAction(handlerName)
-    if (handlerName === 'openNovelReader' || handlerName === 'openEpubReaderV2') {
+    if (['openNovelReader', 'openEpubReaderV2', 'openWebsite', 'openImage', 'openAlbum', 'playVideo'].includes(handlerName)) {
       return { ok: false, code: 'ACTION_NOT_EXECUTED' }
     }
     return declaredAction
@@ -520,6 +600,29 @@ export const launchWithLocaleHandler: ActionHandler = async (resource, context, 
  */
 export const openAlbumHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
+    const kind = resourceOpenWithKind(resource)
+    if (kind) {
+      const target = resolvedPath || BaseResources.extractPrimitiveValue(resource.resourcePath?.value ?? resource.resourcePath)
+      if (typeof target !== 'string' || !target) return { ok: false, code: 'OPEN_WITH_TARGET_INVALID' }
+      const decision = await dispatchResourceOpenWith(resource, context, kind, target)
+      if (!decision.ok) return decision
+      if (decision.disposition === 'external') {
+        try { await recordResourceOpenVisit(resource, context) }
+        catch (error: any) {
+          if (error?.message === 'RESOURCE_SCOPE_CHANGED') return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+          console.warn('[ResourceActionHandlers] 外部查看已打开，但访问统计未保存:', error)
+        }
+        return { ok: true, action: 'read' }
+      }
+    }
+
+    // dispatchResourceOpenWith awaits the main-process acknowledgement. Recheck
+    // after returning from that async boundary before touching the shared viewer;
+    // the request may have lost its page/resource owner after K's own check.
+    if (context.isCurrent && !context.isCurrent()) {
+      return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    }
+
     if (context.setCurrentAlbum) context.setCurrentAlbum(resource)
     if (context.setCurrentPageIndex) context.setCurrentPageIndex(0)
     if (context.clearPages) context.clearPages()
@@ -531,6 +634,12 @@ export const openAlbumHandler: ActionHandler = async (resource, context, resolve
     }
     if (pageResult.ok === false) {
       return { ok: false, code: pageResult.code || 'READ_FAILED' }
+    }
+    // Never let a late page load commit or update statistics for a resource
+    // whose owner changed while the viewer was loading. Preserve a failure
+    // returned by the loader (especially STALE) before applying this guard.
+    if (context.isCurrent && !context.isCurrent()) {
+      return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
     }
     if (pageResult.pageCount === 0) {
       return { ok: false, code: 'READ_FAILED' }
@@ -691,52 +800,32 @@ export const openEpubReaderV2Handler: ActionHandler = (resource, context, resolv
  * 打开网站的 Handler
  * 适用于 Website 资源类型
  */
-export const openWebsiteHandler: ActionHandler = async (resource, context) => {
+export const openWebsiteHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
     // 获取网站 URL（Website 类使用 resourcePath 字段存储 URL）
-    const url = BaseResources.extractPrimitiveValue(
+    const rawUrl = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.resourcePath
     )
+    const url = resolvedPath || rawUrl
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
-    
     if (!url) {
-      notify.toast('error', '打开失败', `网站 "${resourceName}" 没有配置 URL`)
-      return
+      return { ok: false, code: 'OPEN_WITH_TARGET_INVALID' }
     }
 
-    const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
-    const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
-    
-    if (context.updateResource && resourceId) {
-      try {
-        await context.updateResource(resourceId, {
-          visitedSessions: [...visitedSessions, new Date().toISOString()]
-        })
-      } catch (error) {
-        console.warn('[ResourceActionHandlers] 更新访问次数失败:', error)
-        // 继续执行，不阻止打开网站
-      }
-    }
-
-    // 打开网站 — 仅使用 openExternal IPC，不降级到 window.open
-    if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
-      notify.toast('error', '访问失败', '当前环境不支持')
-      return { ok: false, code: 'API_NOT_AVAILABLE' }
-    }
-    const result = await window.electronAPI.openExternal(url)
-    if (!result.success) {
-      notify.toast('error', '访问失败', result.error || '未知错误')
-      return { ok: false, code: 'OPEN_FAILED' }
+    const decision = await dispatchResourceOpenWith(resource, context, 'website', url)
+    if (!decision.ok) return decision
+    if (decision.disposition !== 'external') return { ok: false, code: 'OPEN_WITH_INVALID_CHOICE' }
+    try { await recordResourceOpenVisit(resource, context) }
+    catch (error: any) {
+      if (error?.message === 'RESOURCE_SCOPE_CHANGED') return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      console.warn('[ResourceActionHandlers] 网站已打开，但访问统计未保存:', error)
     }
     notify.native('网站已打开', `正在访问: ${resourceName}`)
     if (context.closeDetail) context.closeDetail()
     return { ok: true, action: 'open' }
   } catch (error: any) {
-    console.error('[ResourceActionHandlers] 打开网站失败:', error)
-    const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    notify.toast('error', '打开失败', `无法打开网站 "${resourceName}": ${error.message || '未知错误'}`)
-    return { ok: false, code: 'OPEN_FAILED' }
+    const code = error?.code === 'RESOURCE_SCOPE_CHANGED' ? 'RESOURCE_SCOPE_CHANGED' : 'OPEN_WITH_DISPATCH_FAILED'
+    return { ok: false, code }
   }
 }
 
@@ -812,7 +901,6 @@ export const playAudioHandler: ActionHandler = async (resource, context, resolve
  */
 export const playVideoHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {
-    const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
     const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
     const rawVidPath = BaseResources.extractPrimitiveValue(
       resource.resourcePath?.value || resource.resourcePath
@@ -821,56 +909,40 @@ export const playVideoHandler: ActionHandler = async (resource, context, resolve
     const fileExists = BaseResources.extractPrimitiveValue(resource.fileExists?.value ?? resource.fileExists)
 
     if (!filePath) {
-      notify.toast('error', '播放失败', `视频 "${resourceName}" 没有配置视频路径`)
-      return
+      return { ok: false, code: 'OPEN_WITH_TARGET_INVALID' }
     }
 
     if (fileExists === false) {
-      notify.toast('error', '播放失败', `视频文件不存在: ${resourceName}`)
-      return
+      return { ok: false, code: 'OPEN_WITH_TARGET_UNAVAILABLE' }
     }
 
-    const settings = await saveManager.loadSettings()
-    // Round 4C: 视频默认内置播放；仅当显式设置为 external 时才走系统默认程序
-    const playMode = settings?.videoPlayMode === 'external' ? 'external' : 'internal'
+    const decision = await dispatchResourceOpenWith(resource, context, 'video', filePath)
+    if (!decision.ok) return decision
 
-    if (playMode === 'internal') {
+    if (decision.disposition === 'internal') {
       if (!window.electronAPI?.openVideoWindow) {
-        notify.toast('error', '播放失败', '内部播放器不可用')
-        return { ok: false, code: 'API_NOT_AVAILABLE' }
+        return { ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' }
       }
       const result = await window.electronAPI.openVideoWindow(filePath, {
         title: resourceName, width: 1200, height: 800,
         resizable: true, minimizable: true, maximizable: true,
       })
       if (!result?.success) {
-        notify.toast('error', '播放失败', result?.error || '打开视频窗口失败')
-        return { ok: false, code: 'PLAY_FAILED' }
+        return { ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' }
       }
-    } else {
-      if (!window.electronAPI?.openExternal) {
-        notify.toast('error', '播放失败', '无法打开外部播放器')
-        return { ok: false, code: 'API_NOT_AVAILABLE' }
-      }
-      const result = await window.electronAPI.openExternal(filePath)
-      if (!result?.success) {
-        notify.toast('error', '播放失败', result?.error || '未知错误')
-        return { ok: false, code: 'PLAY_FAILED' }
-      }
+      if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
     }
 
-    const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
-    const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
-    if (context.updateResource && resourceId) {
-      try { await context.updateResource(resourceId, { visitedSessions: [...visitedSessions, new Date().toISOString()] }) } catch (e) { console.warn('[ResourceActionHandlers] 更新观看统计失败:', e) }
+    try { await recordResourceOpenVisit(resource, context) }
+    catch (error: any) {
+      if (error?.message === 'RESOURCE_SCOPE_CHANGED') return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      console.warn('[ResourceActionHandlers] 视频已打开，但观看统计未保存:', error)
     }
     if (context.closeDetail) context.closeDetail()
     return { ok: true, action: 'play' }
   } catch (error: any) {
-    console.error('[ResourceActionHandlers] 播放视频失败:', error)
-    const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    notify.toast('error', '播放失败', `播放视频失败: ${error?.message || '未知错误'}`)
-    return { ok: false, code: 'PLAY_FAILED' }
+    const code = error?.code === 'RESOURCE_SCOPE_CHANGED' ? 'RESOURCE_SCOPE_CHANGED' : 'OPEN_WITH_DISPATCH_FAILED'
+    return { ok: false, code }
   }
 }
 

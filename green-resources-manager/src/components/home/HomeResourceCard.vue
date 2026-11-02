@@ -6,7 +6,8 @@
     - 本卡只消费 HomeFavoriteEntry（由 HomeFavoriteGrid 从 useFavorites 真实水合推导），
       不直接调用任何 Electron API；启动/播放/打开/保存/写活动一律不在此发生。
     - 卡主体单击只发出 select（选择契约），右侧详情栏接线留待 23A-10 之后。
-    - 收藏按钮与更多按钮是独立真实按钮，@click.stop 阻止冒泡，绝不触发卡主体选择。
+    - 收藏按钮与更多按钮是独立真实按钮，@click.stop 阻止冒泡，绝不触发卡主体选择；
+      更多按钮把原 click MouseEvent 作为 entry 之后的第二个事件参数传给父级定位菜单。
     - 收藏切换只经 favoriteService.toggleFavorite(resource)：服务在 IPC 确认后才写回
       已提交状态（commit-after-success）；本卡在请求进行中展示 pending，
       不预先把未确认状态画出来；失败时保持真实已提交状态（toast 由服务统一发出）。
@@ -20,6 +21,7 @@
     :class="{ 'home-resource-card--selected': selected }"
     :data-entry-key="entry.key"
     data-testid="home-resource-card"
+    @contextmenu.prevent.stop="emit('contextmenu', entry, $event)"
   >
     <button
       type="button"
@@ -68,7 +70,7 @@
         class="home-resource-card__action home-resource-card__more"
         :aria-label="$t('home.favoriteMore')"
         :title="$t('home.favoriteMore')"
-        @click.stop="emit('more', entry)"
+        @click.stop="emit('more', entry, $event)"
       >
         <AppIcon name="chevron-down" decorative size="18" class="home-resource-card__action-icon" />
       </button>
@@ -91,7 +93,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [entry: HomeFavoriteEntry]
-  more: [entry: HomeFavoriteEntry]
+  more: [entry: HomeFavoriteEntry, event: MouseEvent]
+  contextmenu: [entry: HomeFavoriteEntry, event: MouseEvent]
 }>()
 
 const { t } = useI18n()

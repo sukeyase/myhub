@@ -10,8 +10,8 @@
       true → 300ms 防抖重载；重载失败保留当前列表并置 reloadFailed（非阻断提示）。
     - 类型胶囊只做客户端过滤（纯内存），不发起查询、不改 URL；空结果给区域级
       空状态并暴露 clear-filter 清除动作。
-    - 收藏切换走 favoriteService.toggleFavorite（由 HomeResourceCard 调用），
-      本组件不直接访问收藏 IPC。
+    - 收藏切换由 HomeResourceCard 按钮和本组件的右键菜单共同走 favoriteService.toggleFavorite；
+      本组件不直接访问收藏 IPC，也不持有第二份收藏列表。
     - 空 / 加载 / 错误 / 重试语义与资源页共享（AppStateBlock）。
     - 全部样式沿用既有设计令牌与玻璃层规范；不新增主题专属资产。
   -->
@@ -80,9 +80,16 @@
         :entry="entry"
         :selected="entry.key === selectedKey"
         @select="emit('select', $event)"
-        @more="emit('more', $event)"
+        @more="handleMore"
+        @contextmenu="handleContextMenu"
       />
     </div>
+    <FunContextMenu
+      :visible="resourceMenuVisible"
+      :position="resourceMenuPosition"
+      :menu-items="resourceMenuItems"
+      @item-click="handleReferenceMenuItemClick"
+    />
   </section>
 </template>
 
@@ -91,12 +98,24 @@ export type { HomeFavoriteEntry, HomeFavoriteResource } from '../../types/homeFa
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, watch } from 'vue'
+import type { Router } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppStateBlock from '../common/AppStateBlock.vue'
+import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import HomeResourceCard from './HomeResourceCard.vue'
 import { useFavorites } from '../../composables/useFavorites'
 import type { HydratedFavorite } from '../../composables/useFavorites'
+import {
+  useResourceReferenceMenu,
+  type ResourceReferenceMenuAction,
+  type ResourceReferenceMenuItem,
+} from '../../composables/useResourceReferenceMenu'
+import { createResourceReference, normalizeResourceType } from '../../utils/resourceReference'
+import { isKnownCategoryIdShape } from '../../utils/categoryRoute'
+import { isFavoritableResourceType, isResourceFavorited } from '../../utils/favoriteStatus'
+import { toggleFavorite } from '../../services/favoriteService'
+import { buildResourceDeepLink } from '../../utils/searchResultActions'
 import { BaseResources } from '../../configs/resources/base/ResourcesDataBase'
 import { HOME_TYPE_CHIPS, HOME_TYPE_ALL_ID, findHomeTypeChip } from '../../config/homeTypeChips'
 import type { IconKey } from '../../utils/iconRegistry'
@@ -111,11 +130,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [entry: HomeFavoriteEntry]
-  more: [entry: HomeFavoriteEntry]
+  more: [entry: HomeFavoriteEntry, event: MouseEvent]
   'clear-filter': []
 }>()
 
 const { t } = useI18n()
+const router = getCurrentInstance()?.appContext.config.globalProperties.$router as Router | undefined
+const referenceMenu = useResourceReferenceMenu<HomeFavoriteEntry>()
 
 // 收藏数据唯一来源：useFavorites（load / subscribe / dispose）。本组件只消费，不改实现。
 const fav = useFavorites()
@@ -193,6 +214,83 @@ const visibleEntries = computed<HomeFavoriteEntry[]>(() => {
   if (chip.kind !== 'resourceTypes' || chip.resourceTypes.length === 0) return []
   return entries.value.filter((entry) => chip.resourceTypes.includes(entry.canonicalType))
 })
+watch([visibleEntries, () => props.typeFilterId], () => referenceMenu.invalidate(), { flush: 'sync' })
+
+function validEntryReference(entry: HomeFavoriteEntry) {
+  const rawId = readString(entry.resource.id)
+  const rawType = readString(entry.resource.resourceType)
+  const reference = createResourceReference(entry.resourceId, entry.canonicalType, entry.pageId)
+  if (!reference || !reference.resourceId.trim() || !isKnownCategoryIdShape(reference.pageId)) return null
+  if (!isFavoritableResourceType(rawType)) return null
+  if (
+    rawId !== reference.resourceId ||
+    reference.resourceType !== entry.canonicalType ||
+    normalizeResourceType(rawType) !== reference.resourceType ||
+    reference.pageId !== entry.pageId
+  ) return null
+  return reference
+}
+
+function openReferenceMenu(event: MouseEvent, entry: HomeFavoriteEntry): void {
+  const reference = validEntryReference(entry)
+  if (!reference) {
+    referenceMenu.invalidate()
+    return
+  }
+  const entriesAtOpen = visibleEntries.value
+  const filterAtOpen = props.typeFilterId
+  const resourceAtOpen = entry.resource
+  const keyAtOpen = entry.key
+  const isFavorite = isResourceFavorited(entry.resource)
+  const actions: ResourceReferenceMenuAction[] = [
+    { key: 'openDetail', icon: 'eye', label: String(t('search.actions.openDetail')) },
+    {
+      key: 'toggleFavorite',
+      icon: isFavorite ? 'star-filled' : 'star-outline',
+      label: String(t(isFavorite ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff')),
+    },
+  ]
+  referenceMenu.open(event, entry, actions, () => {
+    const currentReference = validEntryReference(entry)
+    return props.typeFilterId === filterAtOpen &&
+      visibleEntries.value === entriesAtOpen &&
+      visibleEntries.value.includes(entry) &&
+      entry.key === keyAtOpen &&
+      entry.resource === resourceAtOpen &&
+      currentReference !== null &&
+      currentReference.resourceId === reference.resourceId &&
+      currentReference.resourceType === reference.resourceType &&
+      currentReference.pageId === reference.pageId
+  })
+}
+
+function handleMore(entry: HomeFavoriteEntry, event: MouseEvent): void {
+  openReferenceMenu(event, entry)
+  emit('more', entry, event)
+}
+
+function handleContextMenu(entry: HomeFavoriteEntry, event: MouseEvent): void {
+  openReferenceMenu(event, entry)
+}
+
+async function handleReferenceMenuItemClick(item: ResourceReferenceMenuItem): Promise<void> {
+  const consumed = referenceMenu.consume(item)
+  if (!consumed) return
+  const entry = consumed.target
+  const reference = validEntryReference(entry)
+  if (!reference) return
+  if (consumed.key === 'openDetail') {
+    if (!router) return
+    router.push(buildResourceDeepLink(reference)).catch(() => { /* 忽略导航冗余错误 */ })
+  } else if (consumed.key === 'toggleFavorite') {
+    try {
+      await toggleFavorite(entry.resource)
+      // useFavorites remains the only list owner; its existing favorite broadcast updates this grid.
+    } catch (_) {
+      // favoriteService owns the single failure toast and leaves committed state unchanged.
+    }
+  }
+}
 
 /** 是否存在局部类型过滤（决定过滤命中 0 条时的区域级空状态与清除动作）。 */
 const hasTypeFilter = computed<boolean>(() => {
@@ -205,6 +303,10 @@ const hasTypeFilter = computed<boolean>(() => {
  * 不是用户数据加载失败，不应误报为错误块；此处回落到空状态。真实 DB 失败才呈现错误态。
  */
 const isFavoritesError = computed<boolean>(() => Boolean(loadError.value) && loadError.value !== 'API_NOT_AVAILABLE')
+
+const resourceMenuVisible = referenceMenu.visible
+const resourceMenuPosition = referenceMenu.position
+const resourceMenuItems = referenceMenu.menuItems
 
 /** 真实重试：重新调用 useFavorites.load（AppStateBlock 重试按钮与广播失败提示共用）。 */
 function retry(): void {

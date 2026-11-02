@@ -9,6 +9,8 @@ import {
 } from './base/FormField.ts'
 import { BaseResources } from './base/ResourcesDataBase.ts'
 import { ResourceField } from './base/ResourceField.ts'
+import type { ResourceOpenWithChoice } from '../../types/resourceOpenWith'
+import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 
 /**
  * 视频文件夹类
@@ -67,6 +69,11 @@ export class VideoFolder extends BaseResources {
 		editType: new FormField_SelectFolder('文件夹路径', true)
 	})
 
+	openWith: ResourceField<ResourceOpenWithChoice | null> = new ResourceField<ResourceOpenWithChoice | null>({
+		saveable: true,
+		defaultValue: null
+	})
+
 	thumbnail: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectVideoThumbnail('缩略图', false)
@@ -106,6 +113,7 @@ export class VideoFolder extends BaseResources {
 			voiceActors: Array.isArray(this.voiceActors.value) ? [...this.voiceActors.value] : [],
 			productionTeam: Array.isArray(this.productionTeam.value) ? [...this.productionTeam.value] : [],
 			resourcePath: this.resourcePath.value || '',
+			openWith: cloneOpenWithJsonValue(this.openWith.value),
 			thumbnail: this.thumbnail.value || '',
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
 			addedDate: this.addedDate.value || '',

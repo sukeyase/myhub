@@ -49,6 +49,8 @@ import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { OpenResourceWithIpcResult, OpenResourceWithRequest } from '../types/resourceOpenWith'
+import { createLegacyResourceOpenWithSettings, isResourceOpenWithChoice } from '../utils/resourceOpenWith'
 
 // ============================================================================
 // 模块 mock（PageConfigLoader 提供 Manga/SingleImage 页）
@@ -675,6 +677,24 @@ type OkBooleanFn = (input: unknown) => Promise<{ ok: boolean }>
 type ActivityAddFn = (input: { resourceId: string; resourceType: string; pageId: string; action: string }) => Promise<{ ok: boolean; data?: { id?: string; skipped?: boolean } }>
 type ListFilesFn = (dirPath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
 type ResolveResourcePathFn = (binding: unknown, originalPath?: string, isWebsite?: boolean) => Promise<{ success: boolean; status?: string; resolvedPath?: string | null; binding?: unknown; error?: { code: string; message: string } }>
+type OpenResourceWithFn = (request: OpenResourceWithRequest) => Promise<OpenResourceWithIpcResult>
+
+function controlledOpenWithResult(
+  request: OpenResourceWithRequest,
+  legacyVideoPlayMode: 'internal' | 'external' = 'internal',
+): OpenResourceWithIpcResult {
+  const legacySettings = createLegacyResourceOpenWithSettings(legacyVideoPlayMode)
+  const choice = request.temporaryChoice ?? request.resourceChoice ?? legacySettings.defaults[request.kind]
+  if (!isResourceOpenWithChoice(choice, request.kind)) {
+    return { success: false, code: 'OPEN_WITH_INVALID_CHOICE', error: 'Invalid controlled open-with choice' }
+  }
+  if (choice.mode === 'internal') return { success: true, disposition: 'internal' }
+  return {
+    success: true,
+    disposition: 'external',
+    mode: choice.mode === 'program' ? 'program' : 'system',
+  }
+}
 
 interface GrvApiMock {
   readJsonFile: Mock<ReadJsonFileFn>
@@ -697,6 +717,7 @@ interface GrvApiMock {
   getFileStats: Mock<(filePath: string) => Promise<{ success: boolean; isFile?: boolean; size?: number }>>
   onFoldersChanged: Mock<(callback: (payload: unknown) => void) => () => void>
   activityAdd: Mock<ActivityAddFn>
+  openResourceWith: Mock<OpenResourceWithFn>
   recommendQuery: Mock<(input: unknown) => Promise<{ ok: boolean; data?: unknown; message?: string }>>
   resolveResourcePath: Mock<ResolveResourcePathFn>
   listFiles: Mock<ListFilesFn>
@@ -711,6 +732,7 @@ interface GrvMountOptions {
   listImageFilesImpl?: ListFilesFn
   listImageFilesInArchiveImpl?: ListFilesFn
   savePageResourcesImpl?: (pageId: string, resources: unknown[]) => Promise<{ ok: boolean }>
+  legacyVideoPlayMode?: 'internal' | 'external'
 }
 
 interface GrvMountResult {
@@ -745,6 +767,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
     getFileStats: vi.fn<(filePath: string) => Promise<{ success: boolean; isFile?: boolean; size?: number }>>(async () => ({ success: true, isFile: true, size: 1 })),
     onFoldersChanged: vi.fn<(callback: (payload: unknown) => void) => () => void>(() => () => {}),
     activityAdd: vi.fn<ActivityAddFn>(async () => ({ ok: true, data: { id: 'a1' } })),
+    openResourceWith: vi.fn<OpenResourceWithFn>(async (request) => controlledOpenWithResult(request, opts.legacyVideoPlayMode ?? 'internal')),
     recommendQuery: vi.fn<(input: unknown) => Promise<{ ok: boolean; data?: unknown; message?: string }>>(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
     resolveResourcePath: vi.fn<ResolveResourcePathFn>(async () => ({ success: true, status: 'AVAILABLE', resolvedPath: opts.resolvePath ?? null, binding: null })),
     listFiles: vi.fn<ListFilesFn>(async () => ({ success: true, files: [] })),
@@ -815,6 +838,11 @@ beforeEach(() => {
   wrappers = []
   document.body.innerHTML = ''
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, headers: { get: () => '0' } })))
+  Object.assign(window, {
+    electronAPI: {
+      openResourceWith: vi.fn<OpenResourceWithFn>(async (request) => controlledOpenWithResult(request)),
+    },
+  })
 })
 
 afterEach(async () => {
@@ -1202,7 +1230,7 @@ describe('真实 GRV / ResourceActionHandlers 集成（要求 21~30）', () => {
           parentFolderId: null,
         }
         const payloadFields = isRecordValue(resource) ? Object.keys(resource).sort() : []
-        expect(payloadFields).toEqual([...Object.keys(saveableSnapshot), 'visitedSessions'].sort())
+        expect(payloadFields).toEqual([...Object.keys(saveableSnapshot), 'openWith', 'visitedSessions'].sort())
         for (const [field, value] of Object.entries(saveableSnapshot)) {
           expect(fieldValue(resource, field)).toEqual(value)
         }

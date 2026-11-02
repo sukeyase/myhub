@@ -346,6 +346,93 @@
     "errorTitle": "错误",
     "testFailed": "测试图片设置失败: {error}"
   },
+  "openWith": {
+    "title": "打开方式",
+    "description": "为网站、图片、漫画和视频选择默认程序。单项设置与本次选择可以覆盖默认。",
+    "defaults": {
+      "website": "网站默认",
+      "singleImage": "单张图片默认",
+      "manga": "漫画默认",
+      "video": "视频默认"
+    },
+    "mode": {
+      "internalViewer": "在应用中查看",
+      "internalPlayer": "在应用中播放",
+      "system": "使用系统默认程序",
+      "systemBrowser": "使用系统默认浏览器",
+      "program": "已配置程序"
+    },
+    "inherit": "跟随全局默认",
+    "inheritCurrent": "跟随全局默认（当前：{choice}）",
+    "programs": {
+      "title": "已配置程序",
+      "empty": "还没有配置程序。添加后即可设为默认。",
+      "add": "添加程序",
+      "edit": "编辑",
+      "remove": "移除",
+      "name": "显示名称",
+      "executablePath": "程序文件路径",
+      "selectExecutable": "选择 .exe 程序",
+      "save": "保存",
+      "cancel": "取消"
+    },
+    "status": {
+      "loading": "正在读取打开方式…",
+      "saving": "正在保存打开方式…",
+      "busyTitle": "其他设置正忙",
+      "settingsBusy": "另一个设置保存或重置正在进行，请稍后重试。",
+      "saved": "打开方式已保存。",
+      "saveFailed": "保存失败，设置未更改。请重试。",
+      "optionsFailed": "无法读取可用程序或打开文件选择器，请重试。",
+      "invalidSettings": "打开方式配置无法读取，现有设置已保留。",
+      "invalidChoice": "所选打开方式无效，请检查后重试。",
+      "programRemoved": "此程序已移除，请重新选择。",
+      "programUnavailable": "程序不可用，请检查文件路径。",
+      "unsupportedPlatform": "此程序目前不受当前系统支持。"
+    },
+    "repair": {
+      "title": "修复打开方式设置",
+      "description": "这只会重置打开方式默认值和程序列表；其它设置与资源不会更改。",
+      "confirm": "重置打开方式设置"
+    },
+    "remove": {
+      "defaultInUse": "请先将使用此程序的全局默认改为其它方式。",
+      "confirm": "要移除“{program}”吗？",
+      "resourceReferences": "已保存的单项引用会保留；打开这些资源时会提示重新选择程序。"
+    },
+    "resource": {
+      "fieldLabel": "此资源打开方式",
+      "followGlobal": "跟随全局默认",
+      "inheritedCurrent": "跟随全局默认（当前：{choice}）",
+      "mangaFormatNote": "文件夹或压缩文件将直接交给所选程序，需程序自身支持该格式。",
+      "videoFolderLabel": "本番剧视频的打开方式"
+    },
+    "temporary": {
+      "title": "打开方式",
+      "onlyThisTime": "仅本次，不更改默认设置。",
+      "open": "打开",
+      "cancel": "取消",
+      "empty": "当前没有可用的打开方式。",
+      "loading": "正在读取可用程序…",
+      "loadFailed": "无法读取可用程序，请重试。",
+      "openFailed": "无法打开此资源，请检查程序和文件路径。"
+    },
+    "errors": {
+      "invalidRequest": "打开请求无效。",
+      "invalidSettings": "打开方式配置无效，现有设置已保留。",
+      "invalidChoice": "此资源的打开方式无效。",
+      "settingsReadFailed": "无法读取打开方式设置。",
+      "programNotFound": "找不到所选程序。",
+      "programKindMismatch": "所选程序不适用于此资源类型。",
+      "programUnavailable": "所选程序不存在或不可用。",
+      "targetInvalid": "资源路径或网址无效。",
+      "targetUnavailable": "找不到资源文件。",
+      "dispatchFailed": "系统未能启动所选程序。",
+      "unsupportedPlatform": "此程序不受当前系统支持。",
+      "apiUnavailable": "打开方式接口不可用。",
+      "unauthorized": "当前窗口无权执行此操作。"
+    }
+  },
   "novels": {
     "readingTitle": "阅读方式",
     "readingDescription": "选择打开方式，并调整阅读文字的节奏。",

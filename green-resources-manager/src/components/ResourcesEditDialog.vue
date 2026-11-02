@@ -30,6 +30,13 @@
               @randomize-thumbnail="(key, data, cb) => $emit('randomize-thumbnail', key, data, cb)"
             >
               <template #extra-fields="{ formData: fd, isEditMode: iem }">
+                <ResourceOpenWithField
+                  v-if="resourceOpenWithFieldDescriptor"
+                  :kind="resourceOpenWithFieldDescriptor.kind"
+                  :video-folder="resourceOpenWithFieldDescriptor.videoFolder"
+                  :model-value="fd.openWith ?? null"
+                  @update:model-value="value => setOpenWithDraft(fd, value)"
+                />
                 <slot name="extra-fields" :formData="fd" :isEditMode="iem" />
               </template>
             </ResourceMetadataForm>
@@ -83,14 +90,56 @@ import {
 } from '@resources/base/FormField.ts'
 import {ResourceField} from '@resources/base/ResourceField.ts'
 import {BaseResources} from '@resources/base/ResourcesDataBase.ts'
+import {Website} from '../configs/resources/website.ts'
+import {SingleImage} from '../configs/resources/singleImage.ts'
+import {Manga} from '../configs/resources/manga.ts'
+import {Video} from '../configs/resources/video.ts'
+import {VideoFolder} from '../configs/resources/videoFolder.ts'
+import {normalizeMediaResourceIdentity} from '../utils/mediaResourceIdentity'
+import {cloneOpenWithJsonValue} from '../utils/resourceOpenWithSerialization'
+import type {ResourceOpenWithKind} from '../types/resourceOpenWith'
+import ResourceOpenWithField from './ResourceOpenWithField.vue'
 import {FunInput, FunSelect, FunTagInput, FunTextarea} from "../fun-ui";
 import FunOption from "../fun-ui/data-input/Select/FunOption.vue";
 import FunSelectSlot from "../fun-ui/data-input/Select/FunSelectSlot.vue";
+
+type ResourceOpenWithFieldDescriptor = {
+  kind: ResourceOpenWithKind
+  canonicalType: string
+  videoFolder: boolean
+}
+
+const RESOURCE_OPEN_WITH_FIELD_BY_CLASS = new Map<Function, ResourceOpenWithFieldDescriptor>([
+  [Website, { kind: 'website', canonicalType: 'website', videoFolder: false }],
+  [SingleImage, { kind: 'singleImage', canonicalType: 'singleImage', videoFolder: false }],
+  [Manga, { kind: 'manga', canonicalType: 'manga', videoFolder: false }],
+  [Video, { kind: 'video', canonicalType: 'video', videoFolder: false }],
+  [VideoFolder, { kind: 'video', canonicalType: 'videoFolder', videoFolder: true }],
+])
+
+function getResourceOpenWithFieldDescriptor(resourceClass: unknown): ResourceOpenWithFieldDescriptor | null {
+  if (typeof resourceClass !== 'function') return null
+  const descriptor = RESOURCE_OPEN_WITH_FIELD_BY_CLASS.get(resourceClass)
+  if (!descriptor) return null
+
+  try {
+    const resource = new (resourceClass as new () => Record<string, unknown>)()
+    const rawDefault = resource.resourceType instanceof ResourceField
+      ? resource.resourceType.value
+      : resource.resourceType
+    const defaultIdentity = typeof rawDefault === 'string' ? normalizeMediaResourceIdentity(rawDefault) : null
+    if (defaultIdentity !== descriptor.canonicalType) return null
+    return descriptor
+  } catch {
+    return null
+  }
+}
 
 export default {
   name: 'ResourcesEditDialog',
   components: {
     AppIcon,
+    ResourceOpenWithField,
     FunSelectSlot,
     FunOption,
     FunTagInput,
@@ -289,6 +338,7 @@ export default {
       }
       
       const data: Record<string, any> = { id: '' }
+      if (getResourceOpenWithFieldDescriptor(this.resourceClass)) data.openWith = null
       
       // 遍历资源实例的所有属性
       for (const key in resourceInstance) {
@@ -330,6 +380,9 @@ export default {
     }
   },
   computed: {
+    resourceOpenWithFieldDescriptor(): ResourceOpenWithFieldDescriptor | null {
+      return getResourceOpenWithFieldDescriptor(this.resourceClass)
+    },
     isEditMode() {
       return this.mode === 'edit'
     },
@@ -662,6 +715,14 @@ export default {
       
       const resourceInstance = this.createResourceInstance()
       if (!resourceInstance) return
+
+      if (getResourceOpenWithFieldDescriptor(this.resourceClass)) {
+        const storedOpenWith = (this.resourceData as any).openWith
+        const openWithValue = storedOpenWith instanceof ResourceField
+          ? storedOpenWith.value
+          : storedOpenWith
+        initData.openWith = openWithValue === undefined ? null : cloneOpenWithJsonValue(openWithValue)
+      }
       
       // 首先加载类中定义的字段
       for (const key in resourceInstance) {
@@ -720,6 +781,9 @@ export default {
     },
     handleClose() {
       this.$emit('close')
+    },
+    setOpenWithDraft(formData: Record<string, unknown>, value: unknown) {
+      formData.openWith = cloneOpenWithJsonValue(value)
     },
     handleOverlayMouseDown(event: MouseEvent) {
       if (event.target === event.currentTarget) {
@@ -1422,6 +1486,11 @@ export default {
               resource[key] = BaseResources.extractPrimitiveValue(value)
             }
           }
+        }
+
+        if (getResourceOpenWithFieldDescriptor(this.resourceClass)) {
+          const hasOpenWith = Object.prototype.hasOwnProperty.call(this.formData, 'openWith')
+          resource.openWith = cloneOpenWithJsonValue(hasOpenWith ? this.formData.openWith : null)
         }
 
         console.log('[ResourcesEditDialog] 准备触发 confirm 事件，resource:', resource)

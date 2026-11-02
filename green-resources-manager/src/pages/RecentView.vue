@@ -13,7 +13,8 @@
           :action-label="$t('home.recentRetry')" @action="retry" />
         <div v-else-if="entries.length > 0" class="resources-grid">
           <button v-for="entry in entries" :key="entry.key" type="button" class="resource-card"
-            :data-entry-key="entry.key" @click="handleResourceClick(entry)">
+            :data-entry-key="entry.key" @click="handleResourceClick(entry)"
+            @contextmenu.prevent.stop="showReferenceMenu($event, entry)">
             <span class="resource-thumbnail">
               <img v-if="coverOf(entry)" :key="entry.cover" :src="coverOf(entry)" alt=""
                 @error="markCoverBroken(entry, $event)" />
@@ -29,6 +30,12 @@
         <AppStateBlock v-else state="empty" :title="$t('recent.noRecent')" illustration-semantic="library" />
       </div>
     </div>
+    <FunContextMenu
+      :visible="resourceMenuVisible"
+      :position="resourceMenuPosition"
+      :menu-items="resourceMenuItems"
+      @item-click="handleReferenceMenuItemClick"
+    />
   </div>
 </template>
 
@@ -44,16 +51,63 @@ import { localCoverUrl } from '../utils/localCoverUrl'
 import { createResourceReference } from '../utils/resourceReference'
 import { isKnownCategoryIdShape } from '../utils/categoryRoute'
 import { buildResourceDeepLink } from '../utils/searchResultActions'
+import {
+  useResourceReferenceMenu,
+  type ResourceReferenceMenuAction,
+  type ResourceReferenceMenuItem,
+} from '../composables/useResourceReferenceMenu'
+import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 
 const { t } = useI18n()
 const router = useRouter()
 // Share Home's authoritative activity hydration, ten-page fallback and disposal guards.
 const { entries, loading, error, load, retry } = useHomeRecentEntries({ limit: 50 })
 const brokenCovers = ref(new Map<string, string>())
+const referenceMenu = useResourceReferenceMenu<HomeRecentEntry>()
 watch(() => entries.value.map(entry => [entry.key, entry.cover]), () => {
   const sources = new Map(entries.value.map(entry => [entry.key, entry.cover]))
   brokenCovers.value = new Map([...brokenCovers.value].filter(([key, source]) => sources.get(key) === source))
 }, { flush: 'sync' })
+watch(entries, () => referenceMenu.invalidate(), { flush: 'sync' })
+
+function validRecentReference(entry: HomeRecentEntry) {
+  const reference = createResourceReference(entry.resourceId, entry.canonicalType, entry.pageId)
+  if (!reference) return null
+  if (
+    !reference.resourceId.trim() ||
+    reference.resourceId !== entry.resourceId ||
+    reference.resourceType !== entry.canonicalType ||
+    reference.pageId !== entry.pageId
+  ) return null
+  if (!isKnownCategoryIdShape(reference.pageId)) return null
+  return reference
+}
+
+function showReferenceMenu(event: MouseEvent, entry: HomeRecentEntry): void {
+  const reference = validRecentReference(entry)
+  if (!reference) {
+    referenceMenu.invalidate()
+    return
+  }
+  const entriesAtOpen = entries.value
+  const actions: ResourceReferenceMenuAction[] = [
+    { key: 'openDetail', icon: 'eye', label: String(t('search.actions.openDetail')) },
+  ]
+  referenceMenu.open(event, entry, actions, () => {
+    const currentReference = validRecentReference(entry)
+    return entries.value === entriesAtOpen &&
+      entries.value.includes(entry) &&
+      currentReference !== null &&
+      currentReference.resourceId === reference.resourceId &&
+      currentReference.resourceType === reference.resourceType &&
+      currentReference.pageId === reference.pageId
+  })
+}
+
+function handleReferenceMenuItemClick(item: ResourceReferenceMenuItem): void {
+  const consumed = referenceMenu.consume(item)
+  if (consumed?.key === 'openDetail') handleResourceClick(consumed.target)
+}
 
 function coverOf(entry: HomeRecentEntry): string {
   return brokenCovers.value.get(entry.key) === entry.cover ? '' : localCoverUrl(entry.cover)
@@ -73,7 +127,7 @@ function relativeLabel(entry: HomeRecentEntry): string {
   return formatHomeRecentRelativeTime(entry.occurredAt, new Date(), (key, named) => t(key, named ?? {}))
 }
 function handleResourceClick(entry: HomeRecentEntry): void {
-  const reference = createResourceReference(entry.resourceId, entry.canonicalType, entry.pageId)
+  const reference = validRecentReference(entry)
   if (!reference || !isKnownCategoryIdShape(reference.pageId)) return
   // Detail-only navigation: the destination owns hydration and unavailable/deleted handling.
   // Never append action=open or launch/play resources from a history selection.
@@ -82,6 +136,10 @@ function handleResourceClick(entry: HomeRecentEntry): void {
   })
 }
 onMounted(load)
+
+const resourceMenuVisible = referenceMenu.visible
+const resourceMenuPosition = referenceMenu.position
+const resourceMenuItems = referenceMenu.menuItems
 </script>
 
 <style scoped>

@@ -6,6 +6,7 @@
         v-for="(video, index) in videos" 
         :key="index"
         class="folder-video-card"
+        @contextmenu.prevent.stop="handleOpenWith($event, video)"
       >
         <div class="folder-video-thumbnail-wrapper">
           <div class="folder-video-thumbnail" v-if="video.thumbnail">
@@ -31,6 +32,15 @@
         <div class="folder-video-info">
           <div class="video-name" :title="video.name">{{ video.name }}</div>
           <div class="video-actions">
+            <button
+              type="button"
+              class="action-button open-with-btn"
+              :aria-label="$t('settings.openWith.temporary.title')"
+              :title="$t('settings.openWith.temporary.title')"
+              @click.stop="handleOpenWith($event, video)"
+            >
+              <AppIcon name="more" decorative size="18" />
+            </button>
             <button 
               class="action-button generate-thumbnail-btn" 
               @click.stop="handleGenerateThumbnail(video, index)"
@@ -71,10 +81,13 @@ export default {
       required: true
     }
   },
-  emits: ['play-video', 'generate-thumbnail'],
+  emits: ['play-video', 'generate-thumbnail', 'open-with'],
   methods: {
     handlePlayVideo(video: FolderVideo) {
       this.$emit('play-video', video)
+    },
+    handleOpenWith(event: MouseEvent, video: FolderVideo) {
+      this.$emit('open-with', event, video)
     },
     handleGenerateThumbnail(video: FolderVideo, index: number) {
       this.$emit('generate-thumbnail', video, index)
@@ -219,6 +232,14 @@ export default {
   cursor: pointer;
   font-size: 14px;
   transition: all 0.2s;
+}
+
+.open-with-btn {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .action-button:hover:not(:disabled) {

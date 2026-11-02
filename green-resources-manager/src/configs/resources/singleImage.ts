@@ -8,6 +8,8 @@ import {
 } from './base/FormField.ts'
 import { BaseResources } from './base/ResourcesDataBase.ts'
 import { ResourceField } from './base/ResourceField.ts'
+import type { ResourceOpenWithChoice } from '../../types/resourceOpenWith'
+import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 
 /**
  * 单图片类
@@ -53,6 +55,11 @@ export class SingleImage extends BaseResources {
 		], true)
 	})
 
+	openWith: ResourceField<ResourceOpenWithChoice | null> = new ResourceField<ResourceOpenWithChoice | null>({
+		saveable: true,
+		defaultValue: null
+	})
+
 	visitedSessions: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
 		defaultValue: []
@@ -86,6 +93,7 @@ export class SingleImage extends BaseResources {
 			author: this.author.value || '',
 			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
 			resourcePath: this.resourcePath.value || '',
+			openWith: cloneOpenWithJsonValue(this.openWith.value),
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,

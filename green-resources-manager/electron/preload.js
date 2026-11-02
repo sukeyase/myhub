@@ -99,6 +99,8 @@ const electronApi = {
   // Convert local file to data:URL to avoid CORS issues
   readFileAsDataUrl: (filePath) => ipcRenderer.invoke('read-file-as-data-url', filePath),
   openExternal: (filePath) => ipcRenderer.invoke('open-external', filePath),
+  getResourceOpenWithOptions: (request) => ipcRenderer.invoke('get-resource-open-with-options', request),
+  openResourceWith: (request) => ipcRenderer.invoke('open-resource-with', request),
   
   // Game operations
   launchGame: (executablePath, gameName, launchConfig) => launchConfig == null

@@ -1,4 +1,21 @@
 import type { StorageBinding } from './storageBinding'
+import type { ResourceOpenWithChoice } from './resourceOpenWith'
+
+export interface VideoPlaybackOpenOptions {
+  /** The per-resource override; null means inherit the current global default. */
+  resourceChoice?: ResourceOpenWithChoice | null
+  /** A one-time choice. It is never written to a resource or settings. */
+  temporaryChoice?: ResourceOpenWithChoice | null
+  /** Bound to the source resource/episode owner by GenericResourceView. */
+  isCurrent?: () => boolean
+  /** The surrounding temporary-choice dialog owns failure copy while this is true. */
+  silentErrors?: boolean
+}
+
+export type VideoPlaybackResult =
+  | { ok: true; disposition: 'internal' }
+  | { ok: true; disposition: 'external'; mode: 'system' | 'program' }
+  | { ok: false; code: string }
 
 /**
  * 旧视频播放 composable 接收的普通视频对象（legacy plain-object model）。
@@ -9,6 +26,7 @@ export interface Video {
   name: string
   filePath: string
   storageBinding?: StorageBinding | null
+  openWith?: ResourceOpenWithChoice | null
   fileExists?: boolean
   description?: string
   tags?: string[]
@@ -36,6 +54,7 @@ export interface VideoPathRef {
   filePath: string
   id?: string
   storageBinding?: StorageBinding | null
+  openWith?: ResourceOpenWithChoice | null
 }
 
 /**

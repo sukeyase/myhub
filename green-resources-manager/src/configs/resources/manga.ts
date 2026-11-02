@@ -10,6 +10,8 @@ import {
 } from './base/FormField.ts'
 import { BaseResources } from './base/ResourcesDataBase.ts'
 import { ResourceField } from './base/ResourceField.ts'
+import type { ResourceOpenWithChoice } from '../../types/resourceOpenWith'
+import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 
 /**
  * 漫画/图片专辑类
@@ -52,6 +54,11 @@ export class Manga extends BaseResources {
 	resourcePath: ResourceField<string> = new ResourceField<string>({
 		saveable: true,
 		editType: new FormField_SelectFolder('漫画文件夹路径', true)
+	})
+
+	openWith: ResourceField<ResourceOpenWithChoice | null> = new ResourceField<ResourceOpenWithChoice | null>({
+		saveable: true,
+		defaultValue: null
 	})
 
 	coverPath: ResourceField<string> = new ResourceField<string>({
@@ -105,6 +112,7 @@ export class Manga extends BaseResources {
 			author: this.author.value || '',
 			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
 			resourcePath: this.resourcePath.value || '',
+			openWith: cloneOpenWithJsonValue(this.openWith.value),
 			coverPath: this.coverPath.value || '',
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
 			addedDate: this.addedDate.value || '',

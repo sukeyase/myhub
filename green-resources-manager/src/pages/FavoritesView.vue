@@ -27,7 +27,7 @@
           </div>
         </template>
       </AppPageHeader>
-  
+
       <div class="favorites-filters" v-if="typeOptions.length > 0 || tagOptions.length > 0">
         <div class="filter-row filter-row--types" v-if="typeOptions.length > 0">
           <span class="filter-label">{{ $t('common.favorites.typeFilterLabel') }}</span>
@@ -73,7 +73,7 @@
           </details>
         </div>
       </div>
-  
+
       <div
         v-if="selectedTags.length > 0"
         class="favorites-selected-tags"
@@ -102,14 +102,14 @@
           </AppChip>
         </div>
       </div>
-  
+
       <!-- 非阻断提示条 -->
       <div v-if="noticeText" class="favorites-notice">{{ noticeText }}</div>
       <div v-if="reloadFailed" class="favorites-notice favorites-notice-error">
         {{ $t('common.favorites.reloadFailed') }}
         <button class="favorites-retry-inline" @click="retry">{{ $t('common.favorites.retry') }}</button>
       </div>
-  
+
       <p
         v-if="!loading && !loadError"
         class="favorites-result-summary"
@@ -118,10 +118,10 @@
       >
         {{ $t('common.favorites.resultSummary', { count: filtered.length, loaded: rawItems.length }) }}
       </p>
-  
+
       <!-- 加载状态（AppStateBlock） -->
       <AppStateBlock v-if="loading" state="loading" :description="$t('common.favorites.loading')" />
-  
+
       <!-- 数据库失败状态（AppStateBlock） -->
       <AppStateBlock
         v-else-if="loadError"
@@ -131,7 +131,7 @@
         :action-label="$t('common.favorites.retry')"
         @action="retry"
       />
-  
+
       <!-- 空状态：区分"无任何收藏"与"筛选无结果" -->
       <AppStateBlock
         v-else-if="rawItems.length === 0"
@@ -150,7 +150,7 @@
         :action-label="$t('common.favorites.clearFilters')"
         @action="clearFilters"
       />
-  
+
       <!-- 收藏网格：复用统一 MediaCard -->
       <div v-else class="favorites-grid">
         <MediaCard
@@ -163,7 +163,7 @@
           @contextmenu.prevent="showCardMenu($event, fav)"
         />
       </div>
-  
+
       <!-- 分页 -->
       <div v-if="totalPages > 1" class="favorites-pagination">
         <button :disabled="currentPage <= 1" @click="currentPage--">‹</button>
@@ -172,22 +172,17 @@
       </div>
     </div>
 
-    <!-- 极简右键菜单：取消收藏 -->
-    <div
-      v-if="cardMenu.visible"
-      class="favorites-context-menu"
-      :style="{ left: cardMenu.x + 'px', top: cardMenu.y + 'px' }"
-      @click.stop
-    >
-      <div class="favorites-context-item" @click="unfavoriteFromMenu">
-        {{ $t('common.favorites.unfavorite') }}
-      </div>
-    </div>
+    <FunContextMenu
+      :visible="resourceMenuVisible"
+      :position="resourceMenuPosition"
+      :menu-items="resourceMenuItems"
+      @item-click="handleReferenceMenuItemClick"
+    />
   </div>
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, computed, reactive, onMounted, onBeforeUnmount, watch } from 'vue'
+import { defineComponent, ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import MediaCard from '../components/MediaCard.vue'
 import AppIcon from '../components/common/AppIcon.vue'
 import AppSearchField from '../components/common/AppSearchField.vue'
@@ -195,20 +190,57 @@ import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
 import AppChip from '../components/common/AppChip.vue'
 import { useFavorites, type HydratedFavorite } from '../composables/useFavorites'
+import {
+  useResourceReferenceMenu,
+  type ResourceReferenceMenuAction,
+  type ResourceReferenceMenuItem,
+} from '../composables/useResourceReferenceMenu'
 import { mediaCardTypeForResource } from '../utils/resourceTypeRegistry'
 import { toggleFavorite } from '../services/favoriteService'
+import { createResourceReference, normalizeResourceType } from '../utils/resourceReference'
+import type { ResourceReference } from '../types/resourceReference'
+import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
+import { isKnownCategoryIdShape } from '../utils/categoryRoute'
+import { buildResourceDeepLink } from '../utils/searchResultActions'
+import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
 const PAGE_SIZE = 40
 
+function favoriteResourceField(value: unknown): unknown {
+  if (value && typeof value === 'object' && 'value' in value) return (value as { value: unknown }).value
+  return value
+}
+
+function validFavoriteReference(item: HydratedFavorite): ResourceReference | null {
+  const source = item?.reference
+  const resource = item?.resource
+  if (!source || !resource) return null
+  const reference = createResourceReference(source.resourceId, item.canonicalType, source.pageId)
+  const rawId = favoriteResourceField(resource.id)
+  const rawType = favoriteResourceField(resource.resourceType)
+  if (!reference || !reference.resourceId.trim() || !isKnownCategoryIdShape(reference.pageId)) return null
+  if (typeof rawId !== 'string' || typeof rawType !== 'string') return null
+  if (!isFavoritableResourceType(rawType)) return null
+  if (reference.resourceType !== item.canonicalType || normalizeResourceType(rawType) !== reference.resourceType) return null
+  if (
+    reference.resourceId !== source.resourceId ||
+    reference.resourceId !== rawId ||
+    reference.resourceType !== source.resourceType ||
+    reference.pageId !== source.pageId
+  ) return null
+  return reference
+}
+
 export default defineComponent({
   name: 'FavoritesView',
-  components: { MediaCard, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip },
+  components: { MediaCard, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip, FunContextMenu },
   setup() {
     const router = useRouter()
     const { t } = useI18n()
     const fav = useFavorites()
+    const referenceMenu = useResourceReferenceMenu<HydratedFavorite>()
 
     const currentPage = ref(1)
     const totalPages = computed(() =>
@@ -218,6 +250,11 @@ export default defineComponent({
       const start = (currentPage.value - 1) * PAGE_SIZE
       return fav.filtered.value.slice(start, start + PAGE_SIZE)
     })
+    watch(
+      [currentPage, pagedItems, fav.rawItems, fav.nameQuery, fav.selectedTypes, fav.selectedTags],
+      () => referenceMenu.invalidate(),
+      { flush: 'sync' },
+    )
     watch(fav.filtered, () => {
       if (currentPage.value > totalPages.value) currentPage.value = 1
     })
@@ -263,52 +300,66 @@ export default defineComponent({
 
     /** 点击卡片 → ResourceReference 深链跳转，由目标页 GRV 统一打开详情（守卫零旁路） */
     function openResource(item: HydratedFavorite): void {
-      const ref_ = item.reference
-      router.push({
-        name: ref_.pageId,
-        query: {
-          resourceId: ref_.resourceId,
-          resourceType: ref_.resourceType,
-          pageId: ref_.pageId,
-        },
-      }).catch(() => { /* 忽略导航冗余错误 */ })
+      const ref_ = validFavoriteReference(item)
+      if (!ref_) return
+      router.push(buildResourceDeepLink(ref_)).catch(() => { /* 忽略导航冗余错误 */ })
     }
-
-    // ---- 极简右键菜单（取消收藏） ----
-    const cardMenu = reactive({ visible: false, x: 0, y: 0, target: null as HydratedFavorite | null })
 
     function showCardMenu(event: MouseEvent, item: HydratedFavorite): void {
-      cardMenu.visible = true
-      cardMenu.x = event.clientX
-      cardMenu.y = event.clientY
-      cardMenu.target = item
+      const reference = validFavoriteReference(item)
+      if (!reference) {
+        referenceMenu.invalidate()
+        return
+      }
+      const visibleAtOpen = pagedItems.value
+      const pageAtOpen = currentPage.value
+      const referenceAtOpen = item.reference
+      const resourceAtOpen = item.resource
+      const actions: ResourceReferenceMenuAction[] = [
+        { key: 'openDetail', icon: 'eye', label: String(t('search.actions.openDetail')) },
+        {
+          key: 'toggleFavorite',
+          icon: isResourceFavorited(item.resource) ? 'star-filled' : 'star-outline',
+          label: String(t(isResourceFavorited(item.resource) ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff')),
+        },
+      ]
+      referenceMenu.open(event, item, actions, () => {
+        const currentReference = validFavoriteReference(item)
+        return currentPage.value === pageAtOpen &&
+          pagedItems.value === visibleAtOpen &&
+          pagedItems.value.includes(item) &&
+          item.reference === referenceAtOpen &&
+          item.resource === resourceAtOpen &&
+          currentReference !== null &&
+          currentReference.resourceId === reference.resourceId &&
+          currentReference.resourceType === reference.resourceType &&
+          currentReference.pageId === reference.pageId
+      })
     }
 
-    function hideCardMenu(): void {
-      cardMenu.visible = false
-      cardMenu.target = null
-    }
-
-    async function unfavoriteFromMenu(): Promise<void> {
-      const target = cardMenu.target
-      hideCardMenu()
-      if (!target) return
-      try {
-        await toggleFavorite(target.resource)
-        // 移除由广播 false 分支完成（同窗口广播亦会到达）；此处不直接改列表
-      } catch (_) {
-        // 失败保持列表与状态不变（toast 由服务统一发出）
+    async function handleReferenceMenuItemClick(item: ResourceReferenceMenuItem): Promise<void> {
+      const consumed = referenceMenu.consume(item)
+      if (!consumed) return
+      const target = consumed.target
+      if (!validFavoriteReference(target)) return
+      if (consumed.key === 'openDetail') {
+        openResource(target)
+      } else if (consumed.key === 'toggleFavorite') {
+        try {
+          await toggleFavorite(target.resource)
+          // 列表变化只由 favoriteService 广播交给 useFavorites 处理。
+        } catch (_) {
+          // favoriteService 已显示唯一失败提示；不预先改状态或列表。
+        }
       }
     }
 
     onMounted(() => {
-      window.addEventListener('click', hideCardMenu)
       fav.subscribe()
       fav.load()
     })
 
     onBeforeUnmount(() => {
-      window.removeEventListener('click', hideCardMenu)
       fav.dispose()
     })
 
@@ -334,7 +385,11 @@ export default defineComponent({
       currentPage, totalPages, pagedItems,
       hasActiveFilters, noticeText,
       toggleType, toggleTag, cardTypeFor, openResource, retry,
-      cardMenu, showCardMenu, unfavoriteFromMenu,
+      referenceMenu,
+      resourceMenuVisible: referenceMenu.visible,
+      resourceMenuPosition: referenceMenu.position,
+      resourceMenuItems: referenceMenu.menuItems,
+      showCardMenu, handleReferenceMenuItemClick,
     }
   },
 })
@@ -624,26 +679,4 @@ export default defineComponent({
   cursor: default;
 }
 
-.favorites-context-menu {
-  position: fixed;
-  z-index: 3000;
-  min-width: 120px;
-  border: 1px solid rgba(128, 128, 128, 0.35);
-  border-radius: 6px;
-  background: var(--card-bg, #ffffff);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-  overflow: hidden;
-}
-
-.favorites-context-item {
-  padding: 8px 14px;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  cursor: pointer;
-  color: #111827;
-}
-
-.favorites-context-item:hover {
-  background: rgba(251, 191, 36, 0.18);
-}
 </style>

@@ -1,5 +1,6 @@
 import { ResourceField } from './ResourceField.ts'
 import { FormField_Text } from './FormField.ts'
+import { cloneOpenWithJsonValue } from '../../../utils/resourceOpenWithSerialization.ts'
 
 /**
  * 资源显示文本配置接口
@@ -309,8 +310,10 @@ export abstract class BaseResources {
 			if (field instanceof ResourceField) {
 				// 如果 JSON 数据中有这个字段，赋值给 ResourceField.value
 				if (jsonData[key] !== undefined && jsonData[key] !== null) {
-					// 使用 extractPrimitiveValue 确保提取的是原始值
-					let value = BaseResources.extractPrimitiveValue(jsonData[key])
+					// openWith 是普通 JSON 数据，不是 ResourceField.value 包装；保留其完整结构。
+					let value = key === 'openWith'
+						? cloneOpenWithJsonValue(jsonData[key])
+						: BaseResources.extractPrimitiveValue(jsonData[key])
 					// parentFolderId 归一化：空字符串、非字符串 → null
 					if (key === 'parentFolderId') {
 						if (typeof value !== 'string' || value.trim() === '') {

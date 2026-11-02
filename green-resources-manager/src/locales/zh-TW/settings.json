@@ -346,6 +346,93 @@
     "errorTitle": "錯誤",
     "testFailed": "圖片設定驗證失敗：{error}"
   },
+  "openWith": {
+    "title": "開啟方式",
+    "description": "為網站、圖片、漫畫和影片選擇預設程式。單項設定與本次選擇可以覆蓋預設。",
+    "defaults": {
+      "website": "網站預設",
+      "singleImage": "單張圖片預設",
+      "manga": "漫畫預設",
+      "video": "影片預設"
+    },
+    "mode": {
+      "internalViewer": "在應用程式中檢視",
+      "internalPlayer": "在應用程式中播放",
+      "system": "使用系統預設程式",
+      "systemBrowser": "使用系統預設瀏覽器",
+      "program": "已設定的程式"
+    },
+    "inherit": "沿用全域預設",
+    "inheritCurrent": "沿用全域預設（目前：{choice}）",
+    "programs": {
+      "title": "已設定的程式",
+      "empty": "尚未設定程式。新增後即可設為預設。",
+      "add": "新增程式",
+      "edit": "編輯",
+      "remove": "移除",
+      "name": "顯示名稱",
+      "executablePath": "程式檔案路徑",
+      "selectExecutable": "選擇 .exe 程式",
+      "save": "儲存",
+      "cancel": "取消"
+    },
+    "status": {
+      "loading": "正在讀取開啟方式…",
+      "saving": "正在儲存開啟方式…",
+      "busyTitle": "其他設定正在處理",
+      "settingsBusy": "另一項設定儲存或重設正在進行，請稍後再試。",
+      "saved": "開啟方式已儲存。",
+      "saveFailed": "儲存失敗，設定未變更。請重試。",
+      "optionsFailed": "無法讀取可用程式或開啟檔案選擇器，請重試。",
+      "invalidSettings": "無法讀取開啟方式設定，現有設定已保留。",
+      "invalidChoice": "所選開啟方式無效，請檢查後重試。",
+      "programRemoved": "此程式已移除，請重新選擇。",
+      "programUnavailable": "程式無法使用，請檢查檔案路徑。",
+      "unsupportedPlatform": "目前系統不支援此程式。"
+    },
+    "repair": {
+      "title": "修復開啟方式設定",
+      "description": "這只會重設開啟方式預設值與程式清單；其他設定與資源不會變更。",
+      "confirm": "重設開啟方式設定"
+    },
+    "remove": {
+      "defaultInUse": "請先將使用此程式的全域預設改為其他方式。",
+      "confirm": "要移除「{program}」嗎？",
+      "resourceReferences": "已儲存的單項引用會保留；開啟這些資源時會提示重新選擇程式。"
+    },
+    "resource": {
+      "fieldLabel": "此資源的開啟方式",
+      "followGlobal": "沿用全域預設",
+      "inheritedCurrent": "沿用全域預設（目前：{choice}）",
+      "mangaFormatNote": "資料夾或壓縮檔會直接交給所選程式，格式需由該程式支援。",
+      "videoFolderLabel": "此番劇影片的開啟方式"
+    },
+    "temporary": {
+      "title": "開啟方式",
+      "onlyThisTime": "僅本次使用，不會變更預設設定。",
+      "open": "開啟",
+      "cancel": "取消",
+      "empty": "目前沒有可用的開啟方式。",
+      "loading": "正在讀取可用程式…",
+      "loadFailed": "無法讀取可用程式，請重試。",
+      "openFailed": "無法開啟此資源，請檢查程式與檔案路徑。"
+    },
+    "errors": {
+      "invalidRequest": "開啟要求無效。",
+      "invalidSettings": "開啟方式設定無效，現有設定已保留。",
+      "invalidChoice": "此資源的開啟方式無效。",
+      "settingsReadFailed": "無法讀取開啟方式設定。",
+      "programNotFound": "找不到所選程式。",
+      "programKindMismatch": "所選程式不適用於此資源類型。",
+      "programUnavailable": "所選程式不存在或無法使用。",
+      "targetInvalid": "資源路徑或網址無效。",
+      "targetUnavailable": "找不到資源檔案。",
+      "dispatchFailed": "系統無法啟動所選程式。",
+      "unsupportedPlatform": "目前系統不支援此程式。",
+      "apiUnavailable": "開啟方式介面無法使用。",
+      "unauthorized": "目前視窗無權執行此操作。"
+    }
+  },
   "novels": {
     "readingTitle": "閱讀方式",
     "readingDescription": "選擇開啟方式，並調整閱讀文字的間距。",

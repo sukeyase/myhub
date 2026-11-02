@@ -346,6 +346,93 @@
     "errorTitle": "Error",
     "testFailed": "Image settings verification failed: {error}"
   },
+  "openWith": {
+    "title": "Open with",
+    "description": "Choose defaults for websites, images, manga, and videos. Resource overrides and one-time choices can take precedence.",
+    "defaults": {
+      "website": "Website default",
+      "singleImage": "Single image default",
+      "manga": "Manga default",
+      "video": "Video default"
+    },
+    "mode": {
+      "internalViewer": "View in the app",
+      "internalPlayer": "Play in the app",
+      "system": "Use the system default program",
+      "systemBrowser": "Use the system default browser",
+      "program": "Configured program"
+    },
+    "inherit": "Follow global default",
+    "inheritCurrent": "Follow global default (currently: {choice})",
+    "programs": {
+      "title": "Configured programs",
+      "empty": "No programs are configured yet. Add one to use it as a default.",
+      "add": "Add program",
+      "edit": "Edit",
+      "remove": "Remove",
+      "name": "Display name",
+      "executablePath": "Program file path",
+      "selectExecutable": "Choose an .exe program",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "status": {
+      "loading": "Loading open-with settings…",
+      "saving": "Saving open-with settings…",
+      "busyTitle": "Settings are busy",
+      "settingsBusy": "Another settings save or reset is in progress. Try again when it finishes.",
+      "saved": "Open-with settings saved.",
+      "saveFailed": "Could not save these settings. Your saved settings are unchanged. Try again.",
+      "optionsFailed": "Could not load available programs or open the file picker. Try again.",
+      "invalidSettings": "Open-with settings could not be read. The existing settings were kept.",
+      "invalidChoice": "This open-with choice is invalid. Check it and try again.",
+      "programRemoved": "This program was removed. Choose another program.",
+      "programUnavailable": "The program is unavailable. Check its file path.",
+      "unsupportedPlatform": "This program is not supported on the current system."
+    },
+    "repair": {
+      "title": "Repair open-with settings",
+      "description": "This resets only open-with defaults and the program list. Other settings and resources are unchanged.",
+      "confirm": "Reset open-with settings"
+    },
+    "remove": {
+      "defaultInUse": "Change any global default that uses this program before removing it.",
+      "confirm": "Remove “{program}”?",
+      "resourceReferences": "Saved resource overrides will remain. Those resources will ask you to choose a program when opened."
+    },
+    "resource": {
+      "fieldLabel": "Open this resource with",
+      "followGlobal": "Follow global default",
+      "inheritedCurrent": "Follow global default (currently: {choice})",
+      "mangaFormatNote": "Folders and compressed files are passed directly to the selected program. It must support the format.",
+      "videoFolderLabel": "Open episodes in this series with"
+    },
+    "temporary": {
+      "title": "Open with",
+      "onlyThisTime": "This applies only this time and does not change your defaults.",
+      "open": "Open",
+      "cancel": "Cancel",
+      "empty": "No open-with options are available right now.",
+      "loading": "Loading available programs…",
+      "loadFailed": "Could not load available programs. Try again.",
+      "openFailed": "Could not open this resource. Check the program and file path."
+    },
+    "errors": {
+      "invalidRequest": "The open request is invalid.",
+      "invalidSettings": "Open-with settings are invalid. The existing settings were kept.",
+      "invalidChoice": "The open-with choice for this resource is invalid.",
+      "settingsReadFailed": "Could not read open-with settings.",
+      "programNotFound": "The selected program was not found.",
+      "programKindMismatch": "The selected program cannot open this resource type.",
+      "programUnavailable": "The selected program does not exist or is unavailable.",
+      "targetInvalid": "The resource path or web address is invalid.",
+      "targetUnavailable": "The resource file could not be found.",
+      "dispatchFailed": "The system could not start the selected program.",
+      "unsupportedPlatform": "This program is not supported on the current system.",
+      "apiUnavailable": "The open-with interface is unavailable.",
+      "unauthorized": "This window is not allowed to perform this action."
+    }
+  },
   "novels": {
     "readingTitle": "Reading preferences",
     "readingDescription": "Choose how novels open and adjust text spacing.",

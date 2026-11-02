@@ -1,5 +1,12 @@
 <template>
   <fieldset class="image-settings" :disabled="exitLocked">
+    <ResourceOpenWithSettings
+      ref="openWithSettingsOwnerRef"
+      :settings="settings"
+      page-kind="image"
+      :save-resource-open-with="saveResourceOpenWith"
+    />
+
     <section class="image-settings__group" aria-labelledby="image-settings-preview-title">
       <header class="image-settings__heading">
         <span class="image-settings__mark" aria-hidden="true"></span>
@@ -112,21 +119,29 @@
 </template>
 
 <script lang="ts">
-import type { PropType } from 'vue'
+import { ref, type PropType } from 'vue'
 import { useMediaSettingsExit } from '../../composables/useMediaSettingsExit'
+import { useResourceOpenWithSettingsExit } from '../../composables/useResourceOpenWithSettingsExit'
 import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService.ts'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
 import SettingSlider from './SettingSlider.vue'
+import ResourceOpenWithSettings from './ResourceOpenWithSettings.vue'
+
+type SaveResourceOpenWithCallback = (
+  candidate: unknown,
+  options?: { replaceInvalidRegistry?: boolean },
+) => Promise<{ ok: boolean; reason?: string }>
 
 export default {
   name: 'ImageSettings',
   components: {
     SettingToggle,
     SettingSelect,
-    SettingSlider
+    SettingSlider,
+    ResourceOpenWithSettings
   },
   props: {
     settings: {
@@ -136,10 +151,19 @@ export default {
     saveSettings: {
       type: Function as PropType<() => Promise<boolean>>,
       required: false
+    },
+    saveResourceOpenWith: {
+      type: Function as PropType<SaveResourceOpenWithCallback>,
+      default: undefined,
     }
   },
   emits: ['update:settings'],
-  setup() { return useMediaSettingsExit() },
+  setup() {
+    const pageOwner = useMediaSettingsExit()
+    const openWithSettingsOwnerRef = ref<unknown>(null)
+    const composedExit = useResourceOpenWithSettingsExit(pageOwner, openWithSettingsOwnerRef)
+    return { ...pageOwner, ...composedExit, openWithSettingsOwnerRef }
+  },
   computed: {
     renderQualityOptions() {
       return [

@@ -4,8 +4,9 @@
  */
 import notify from '../../utils/NotificationService'
 import { executeGuardedResourceAction } from '../../services/executeGuardedResourceAction'
-import saveManager from '../../utils/SaveManager'
-import type { Video, VideoPathRef } from '../../types/video'
+import i18n from '../../locales'
+import { isResourceOpenWithChoice, isResourceOpenWithTransportDenial, openResourceWith } from '../../utils/resourceOpenWith'
+import type { Video, VideoPathRef, VideoPlaybackOpenOptions, VideoPlaybackResult } from '../../types/video'
 import type { VideoDurationOptions } from './useVideoDuration'
 import { useVideoDuration } from './useVideoDuration'
 
@@ -53,133 +54,189 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
   /**
    * 在本应用新窗口中播放视频
    */
-  const playVideoInternal = async (video: Video | VideoPathRef): Promise<void> => {
-    try {
-      console.log('=== 开始内部播放视频 ===')
-      console.log('视频名称:', video.name)
-      console.log('视频路径:', video.filePath)
-      console.log('当前环境:', typeof window.electronAPI !== 'undefined' ? 'Electron' : '浏览器')
-      
-      if (!video.filePath) {
-        notify.toast('error', '播放失败', '视频文件路径不存在')
-        return
-      }
+  const adaptedResource = (video: Video | VideoPathRef) => ({
+    resourcePath: { value: video.filePath },
+    resourceType: { value: 'video' },
+    storageBinding: { value: video.storageBinding || null },
+    name: { value: video.name || '' },
+    id: { value: video.id || '' },
+  })
 
-      const adaptedResource = {
-        resourcePath: { value: video.filePath },
-        resourceType: { value: 'video' },
-        storageBinding: { value: video.storageBinding || null },
-        name: { value: video.name || '' },
-        id: { value: video.id || '' },
-      }
-      await executeGuardedResourceAction(adaptedResource, 'video', async (resolvedPath) => {
-        const accessCheck = await checkVideoFileAccess(resolvedPath)
-        if (!accessCheck.accessible) {
-          throw new Error(accessCheck.error || '视频文件不可访问')
-        }
-        if (window.electronAPI && window.electronAPI.openVideoWindow) {
-          const result = await window.electronAPI.openVideoWindow(resolvedPath, {
-            title: video.name, width: 1200, height: 800, resizable: true, minimizable: true, maximizable: true
-          })
-          if (!result.success) {
-            throw new Error(result.error || 'SHELL_API_FAILED')
-          }
-        } else {
-          throw new Error('内部播放器不可用')
-        }
+  const resultCode = (error: unknown): string =>
+    error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : error instanceof Error && error.message ? error.message : 'PLAY_FAILED'
+
+  const playInternalResolved = async (
+    video: Video | VideoPathRef,
+    resolvedPath: string,
+    isCurrent: () => boolean = () => true,
+  ): Promise<void> => {
+    const accessCheck = await checkVideoFileAccess(resolvedPath)
+    if (!isCurrent()) throw Object.assign(new Error('RESOURCE_SCOPE_CHANGED'), { code: 'RESOURCE_SCOPE_CHANGED' })
+    if (!accessCheck.accessible) throw Object.assign(new Error(accessCheck.error || '视频文件不可访问'), { code: 'OPEN_WITH_TARGET_UNAVAILABLE' })
+    if (!window.electronAPI?.openVideoWindow) throw Object.assign(new Error('内部播放器不可用'), { code: 'OPEN_WITH_API_UNAVAILABLE' })
+    const result = await window.electronAPI.openVideoWindow(resolvedPath, {
+      title: video.name, width: 1200, height: 800, resizable: true, minimizable: true, maximizable: true,
+    })
+    if (!result?.success) throw Object.assign(new Error(result?.error || 'SHELL_API_FAILED'), { code: 'OPEN_WITH_DISPATCH_FAILED' })
+  }
+
+  const notifyLegacyPlaybackFailure = (label: string, error: unknown): void => {
+    const message = error instanceof Error ? error.message : '未知错误'
+    let detail = message
+    if (message.includes('ERR_FILE_NOT_FOUND')) detail = '视频文件未找到，可能是路径包含特殊字符或文件不存在'
+    else if (message.includes('ERR_ACCESS_DENIED')) detail = '无法访问视频文件，请检查文件权限'
+    notify.toast('error', '播放失败', `${label}: ${detail}`)
+  }
+
+  /** Explicit internal mode retained for existing callers; one guard resolves the path. */
+  const playVideoInternal = async (video: Video | VideoPathRef): Promise<VideoPlaybackResult> => {
+    if (!video.filePath) {
+      notify.toast('error', '播放失败', '视频文件路径不存在')
+      return { ok: false, code: 'OPEN_WITH_TARGET_INVALID' }
+    }
+    let outcome: VideoPlaybackResult | null = null
+    try {
+      await executeGuardedResourceAction(adaptedResource(video), 'video', async (resolvedPath) => {
+        await playInternalResolved(video, resolvedPath)
+        outcome = { ok: true, disposition: 'internal' }
       })
-    } catch (error: any) {
-      console.error('❌ 内部播放视频失败:', error)
-      
-      // 检查是否是特定类型的错误
-      let errorMessage = error.message
-      if (error.message.includes('ERR_FILE_NOT_FOUND')) {
-        errorMessage = '视频文件未找到，可能是路径包含特殊字符或文件不存在'
-      } else if (error.message.includes('ERR_ACCESS_DENIED')) {
-        errorMessage = '无法访问视频文件，请检查文件权限'
-      }
-      
-      notify.toast('error', '播放失败', `内部播放视频失败: ${errorMessage}`)
+      return outcome ?? { ok: false, code: 'ACTION_NOT_EXECUTED' }
+    } catch (error) {
+      const code = resultCode(error)
+      if (code !== 'CANCELLED' && code !== 'RESOURCE_SCOPE_CHANGED') notifyLegacyPlaybackFailure('内部播放视频失败', error)
+      return { ok: false, code }
     }
   }
 
   /**
    * 使用外部默认播放器播放视频
    */
-  const playVideoExternal = async (video: Video | VideoPathRef): Promise<void> => {
+  /** Explicit legacy system-default action; the main resource action uses K's typed API. */
+  const playVideoExternal = async (video: Video | VideoPathRef): Promise<VideoPlaybackResult> => {
+    if (!video.filePath) {
+      notify.toast('error', '播放失败', '视频文件路径不存在')
+      return { ok: false, code: 'OPEN_WITH_TARGET_INVALID' }
+    }
+    let outcome: VideoPlaybackResult | null = null
     try {
-      if (!video.filePath) {
-        notify.toast('error', '播放失败', '视频文件路径不存在')
-        return
-      }
-
-      const adaptedResource = {
-        resourcePath: { value: video.filePath },
-        resourceType: { value: 'video' },
-        storageBinding: { value: video.storageBinding || null },
-        name: { value: video.name || '' },
-        id: { value: video.id || '' },
-      }
-      await executeGuardedResourceAction(adaptedResource, 'video', async (resolvedPath) => {
-        if (window.electronAPI && window.electronAPI.openExternal) {
-          const extResult = await window.electronAPI.openExternal(resolvedPath)
-          if (!extResult.success) {
-            throw new Error(extResult.error || 'SHELL_API_FAILED')
-          }
-        } else {
-          throw new Error('在浏览器环境中无法直接打开视频文件')
-        }
+      await executeGuardedResourceAction(adaptedResource(video), 'video', async (resolvedPath) => {
+        if (!window.electronAPI?.openExternal) throw new Error('在浏览器环境中无法直接打开视频文件')
+        const extResult = await window.electronAPI.openExternal(resolvedPath)
+        if (!extResult?.success) throw new Error(extResult?.error || 'SHELL_API_FAILED')
+        outcome = { ok: true, disposition: 'external', mode: 'system' }
       })
-    } catch (error: any) {
-      console.error('外部播放视频失败:', error)
-      notify.toast('error', '播放失败', `外部播放视频失败: ${error.message}`)
+      return outcome ?? { ok: false, code: 'ACTION_NOT_EXECUTED' }
+    } catch (error) {
+      const code = resultCode(error)
+      if (code !== 'CANCELLED' && code !== 'RESOURCE_SCOPE_CHANGED') notifyLegacyPlaybackFailure('外部播放视频失败', error)
+      return { ok: false, code }
     }
   }
 
   /**
    * 播放视频（根据设置选择内部或外部播放器）
    */
-  const playVideo = async (video: Video): Promise<void> => {
+  const playVideo = async (
+    video: Video | VideoPathRef,
+    openOptions: VideoPlaybackOpenOptions = {},
+  ): Promise<VideoPlaybackResult> => {
     if (!video.filePath) {
       notify.toast('error', '播放失败', '视频文件路径不存在')
-      return
+      return { ok: false, code: 'OPEN_WITH_TARGET_INVALID' }
     }
 
     // 检查视频文件是否存在
-    if (video.fileExists === false) {
-      notify.toast('error', '播放失败', `视频文件不存在: ${video.name}`)
-      return
+    if ('fileExists' in video && video.fileExists === false) {
+      if (!openOptions.silentErrors) notify.toast('error', '播放失败', `视频文件不存在: ${video.name}`)
+      return { ok: false, code: 'OPEN_WITH_TARGET_UNAVAILABLE' }
     }
 
-    try {
-      // 获取当前设置
-      const settings = await saveManager.loadSettings()
-      console.log('当前视频播放设置:', settings)
-      console.log('videoPlayMode:', settings.videoPlayMode)
-      
-      if (settings.videoPlayMode !== 'external') {
-        console.log('使用内部播放器播放视频')
-        // 在本应用新窗口中播放
-        await playVideoInternal(video)
-      } else {
-        console.log('使用外部播放器播放视频')
-        // 使用外部默认播放器
-        await playVideoExternal(video)
-      }
-      
-      // 更新观看次数
-      if (onIncrementWatchCount) {
-        await onIncrementWatchCount(video.id)
-      }
-      
-      // 重新加载视频列表
-      if (onReloadVideos) {
-        await onReloadVideos()
-      }
-    } catch (error: any) {
-      console.error('播放视频失败:', error)
-      notify.toast('error', '播放失败', `播放视频失败: ${error.message}`)
+    const isCurrent = openOptions.isCurrent ?? (() => true)
+    const resourceChoice = openOptions.resourceChoice !== undefined
+      ? openOptions.resourceChoice
+      : video.openWith ?? null
+    const temporaryChoice = openOptions.temporaryChoice ?? null
+    const invalidResourceChoice = resourceChoice != null && !isResourceOpenWithChoice(resourceChoice, 'video')
+    if ((invalidResourceChoice && temporaryChoice === null) ||
+        (temporaryChoice != null && !isResourceOpenWithChoice(temporaryChoice, 'video'))) {
+      return { ok: false, code: 'OPEN_WITH_INVALID_CHOICE' }
     }
+    // A valid one-time choice may override a malformed saved value for this
+    // request only. Ordinary playback still fails closed and the value is never
+    // written back to the video or its owning series.
+    const effectiveResourceChoice = invalidResourceChoice ? null : resourceChoice
+
+    let outcome: VideoPlaybackResult | null = null
+    try {
+      if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      await executeGuardedResourceAction(adaptedResource(video), 'video', async (resolvedPath) => {
+        if (!isCurrent()) throw Object.assign(new Error('RESOURCE_SCOPE_CHANGED'), { code: 'RESOURCE_SCOPE_CHANGED' })
+        const result = await openResourceWith({
+          kind: 'video',
+          target: resolvedPath,
+          resourceChoice: effectiveResourceChoice,
+          ...(temporaryChoice ? { temporaryChoice } : {}),
+        })
+        if (isResourceOpenWithTransportDenial(result)) {
+          throw Object.assign(new Error('UNAUTHORIZED'), { code: 'UNAUTHORIZED' })
+        }
+        if (result.success === false) throw Object.assign(new Error(result.error), { code: result.code })
+        if (!isCurrent()) throw Object.assign(new Error('RESOURCE_SCOPE_CHANGED'), { code: 'RESOURCE_SCOPE_CHANGED' })
+        if (result.disposition === 'internal') {
+          await playInternalResolved(video, resolvedPath, isCurrent)
+          if (!isCurrent()) throw Object.assign(new Error('RESOURCE_SCOPE_CHANGED'), { code: 'RESOURCE_SCOPE_CHANGED' })
+          outcome = { ok: true, disposition: 'internal' }
+        } else {
+          outcome = { ok: true, disposition: 'external', mode: result.mode }
+        }
+      })
+      // K may have acknowledged the open just before the page/episode owner was
+      // replaced. Do this check after the guard has fully returned and before
+      // either the watch-count writer or list reload can observe that stale action.
+      if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+      if (!outcome) return { ok: false, code: 'ACTION_NOT_EXECUTED' }
+    } catch (error) {
+      const code = resultCode(error)
+      if (!openOptions.silentErrors && code !== 'CANCELLED' && code !== 'RESOURCE_SCOPE_CHANGED') {
+        const errorKey: Record<string, string> = {
+          OPEN_WITH_INVALID_REQUEST: 'invalidRequest',
+          OPEN_WITH_INVALID_SETTINGS: 'invalidSettings',
+          OPEN_WITH_INVALID_CHOICE: 'invalidChoice',
+          OPEN_WITH_SETTINGS_READ_FAILED: 'settingsReadFailed',
+          OPEN_WITH_PROGRAM_NOT_FOUND: 'programNotFound',
+          OPEN_WITH_PROGRAM_KIND_MISMATCH: 'programKindMismatch',
+          OPEN_WITH_PROGRAM_UNAVAILABLE: 'programUnavailable',
+          OPEN_WITH_TARGET_INVALID: 'targetInvalid',
+          OPEN_WITH_TARGET_UNAVAILABLE: 'targetUnavailable',
+          OPEN_WITH_DISPATCH_FAILED: 'dispatchFailed',
+          UNSUPPORTED_PLATFORM: 'unsupportedPlatform',
+          OPEN_WITH_API_UNAVAILABLE: 'apiUnavailable',
+          UNAUTHORIZED: 'unauthorized',
+        }
+        const key = errorKey[code]
+        notify.toast(
+          'error',
+          String(i18n.global.t('settings.openWith.temporary.title')),
+          key ? String(i18n.global.t(`settings.openWith.errors.${key}`)) : String(i18n.global.t('settings.openWith.temporary.openFailed')),
+        )
+      }
+      return { ok: false, code }
+    }
+
+    if (!outcome) return { ok: false, code: 'ACTION_NOT_EXECUTED' }
+    if (video.id && onIncrementWatchCount) {
+      try { await onIncrementWatchCount(video.id) }
+      catch (error) { console.warn('视频已打开，但观看次数未保存:', error) }
+    }
+    if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    if (onReloadVideos) {
+      try { await onReloadVideos() }
+      catch (error) { console.warn('视频已打开，但视频列表未刷新:', error) }
+    }
+    if (!isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    return outcome
   }
 
   return {

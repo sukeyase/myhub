@@ -1,51 +1,49 @@
 <template>
   <div class="settings-section">
     <fieldset class="settings-grid" :disabled="exitLocked">
-      <SettingSelect
-        title="视频播放方式"
-        description="选择视频的播放方式"
-        :model-value="settings.videoPlayMode"
-        :options="videoPlayModeOptions"
-        @update:model-value="updateSetting('videoPlayMode', $event)"
+      <ResourceOpenWithSettings
+        ref="openWithSettingsOwnerRef"
+        :settings="settings"
+        page-kind="video"
+        :save-resource-open-with="saveResourceOpenWith"
       />
     </fieldset>
   </div>
 </template>
 
 <script lang="ts">
+import { ref, type PropType } from 'vue'
 import { useBasicSettingsExit } from '../../composables/useBasicSettingsExit'
-import SettingSelect from './SettingSelect.vue'
-import SettingSlider from './SettingSlider.vue'
+import { useResourceOpenWithSettingsExit } from '../../composables/useResourceOpenWithSettingsExit'
+import ResourceOpenWithSettings from './ResourceOpenWithSettings.vue'
+
+type SaveResourceOpenWithCallback = (
+  candidate: unknown,
+  options?: { replaceInvalidRegistry?: boolean },
+) => Promise<{ ok: boolean; reason?: string }>
 
 export default {
   name: 'VideoSettings',
-  setup() { return useBasicSettingsExit() },
   components: {
-    SettingSelect,
-    SettingSlider
+    ResourceOpenWithSettings
+  },
+  setup() {
+    const pageOwner = useBasicSettingsExit()
+    const openWithSettingsOwnerRef = ref<unknown>(null)
+    const composedExit = useResourceOpenWithSettingsExit(pageOwner, openWithSettingsOwnerRef)
+    return { ...pageOwner, ...composedExit, openWithSettingsOwnerRef }
   },
   props: {
     settings: {
       type: Object,
       required: true
+    },
+    saveResourceOpenWith: {
+      type: Function as PropType<SaveResourceOpenWithCallback>,
+      default: undefined,
     }
   },
-  emits: ['update:settings'],
-  data() {
-    return {
-      // Round 4C: 默认内置播放（internal 置顶），外部打开明确标注“使用系统默认程序打开”
-      videoPlayModeOptions: [
-        { value: 'internal', label: '在本应用新窗口中播放（默认）' },
-        { value: 'external', label: '使用系统默认程序打开' }
-      ]
-    }
-  },
-  methods: {
-    updateSetting(key: string, value: any) {
-      if (!this.acceptsSettingsInput()) return
-      this.$emit('update:settings', { key, value })
-    }
-  }
+  emits: ['update:settings']
 }
 </script>
 

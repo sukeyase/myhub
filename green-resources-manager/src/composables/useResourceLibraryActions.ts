@@ -4,9 +4,12 @@ import type { ResourceFolderData } from '../types/ResourceFolder'
 import type { ContextMenuItem } from './useResourceContextMenu'
 import { normalizeMediaResourceIdentity } from '../utils/mediaResourceIdentity'
 import { isFavoritableResourceType } from '../utils/favoriteStatus'
+import { isResourceOpenWithChoice } from '../utils/resourceOpenWith'
+import type { ResourceOpenWithChoice } from '../types/resourceOpenWith'
 
 export type ResourceActionOptions = {
   readonly handlerName?: string
+  readonly temporaryChoice?: ResourceOpenWithChoice | null
 }
 
 export type ResourceContextMenuPayload = {
@@ -64,6 +67,7 @@ const RESOURCE_MENU_KEYS = new Set([
   'read',
   'read-v2',
   'open',
+  'open-with',
   'openWithDefault',
   'scraper',
   'manageCategories',
@@ -136,8 +140,14 @@ function isMouseEvent(value: unknown): value is MouseEvent {
 function hasValidActionOptions(value: unknown): value is ResourceActionOptions | undefined {
   if (value === undefined) return true
   if (!isObject(value)) return false
-  if (!('handlerName' in value) || value.handlerName === undefined) return true
-  return typeof value.handlerName === 'string' && value.handlerName.trim() !== ''
+  let keys: (string | symbol)[]
+  try { keys = Reflect.ownKeys(value) } catch { return false }
+  if (keys.some(key => typeof key !== 'string' || !['handlerName', 'temporaryChoice'].includes(key))) return false
+  if ('handlerName' in value && value.handlerName !== undefined &&
+      (typeof value.handlerName !== 'string' || value.handlerName.trim() === '')) return false
+  if ('temporaryChoice' in value && value.temporaryChoice !== null &&
+      !isResourceOpenWithChoice(value.temporaryChoice)) return false
+  return true
 }
 
 export function useResourceLibraryActions(callbacks: ResourceLibraryActionCallbacks) {
