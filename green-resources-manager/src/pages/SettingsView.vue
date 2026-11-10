@@ -2,12 +2,14 @@
   <div class="settings-view" data-testid="settings-page">
     <AdaptiveWorkspaceShell
       class="settings-workspace"
-      :left-open="leftOpen"
+      :left-open="settingsPanelLeftOpen"
       :right-open="rightOpen"
+      :layout-pressure="settingsLayoutPressure"
       :overlay-close-rail="true"
       :left-label="$t('settings.title')"
-      @update:left-open="setLeftOpen"
+      @update:left-open="handleSettingsLeftOpenChange"
       @update:right-open="setRightOpen"
+      @update:host-width="handleSettingsHostWidth"
     >
       <template #header>
         <AppPageHeader
@@ -186,6 +188,7 @@ import packageJson from '../../package.json'
 
 const DEFAULT_MAX_BACKUP_COUNT = 5
 const DEFAULT_AUTO_BACKUP_INTERVAL = 5
+const SETTINGS_HOST_NARROW_THRESHOLD_REM = 48
 
 function isValidResourceOpenWithRegistry(value: unknown): value is ResourceOpenWithSettingsV1 {
   if (!isResourceOpenWithSettingsV1(value)) return false
@@ -283,6 +286,11 @@ export default {
       resolveSettingsViewEnded = resolve
     })
     return {
+      settingsHostWidthPx: 0,
+      settingsRootFontSizePx: 16,
+      settingsLayoutPressure: false,
+      settingsLocalOverlayOpen: false,
+      settingsFocusRestoreGeneration: 0,
       currentCategory: 'general',
       settingsCategories: [
         { id: 'general', name: '通用', icon: 'settings', description: '应用的基本设置和外观配置' },
@@ -472,7 +480,101 @@ export default {
       this.applyTheme(newTheme)
     },
   },
+  computed: {
+    settingsPanelLeftOpen() {
+      return this.settingsLayoutPressure ? this.settingsLocalOverlayOpen : this.leftOpen
+    },
+  },
   methods: {
+    handleSettingsHostWidth(widthPx: number) {
+      if (!this.settingsViewAlive || !Number.isFinite(widthPx) || widthPx <= 0) return
+
+      const previousPressure = this.settingsLayoutPressure
+      const measuredRootFontSize = typeof window !== 'undefined' && typeof document !== 'undefined'
+        ? Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize)
+        : Number.NaN
+      this.settingsHostWidthPx = widthPx
+      this.settingsRootFontSizePx = Number.isFinite(measuredRootFontSize) && measuredRootFontSize > 0
+        ? measuredRootFontSize
+        : 16
+
+      const nextPressure = this.settingsHostWidthPx / this.settingsRootFontSizePx < SETTINGS_HOST_NARROW_THRESHOLD_REM
+      if (nextPressure !== previousPressure) {
+        const generation = ++this.settingsFocusRestoreGeneration
+        const leftPanel = this.$el.querySelector('.adaptive-workspace-shell__panel--left')
+        const originalFocus = typeof document !== 'undefined' ? document.activeElement : null
+        const focusedCategory = originalFocus instanceof HTMLElement
+          ? originalFocus.closest<HTMLButtonElement>('.settings-category[data-category]')
+          : null
+        const focusedCategoryId = nextPressure
+          && focusedCategory
+          && leftPanel?.contains(focusedCategory)
+          ? focusedCategory.dataset.category
+          : undefined
+        const keepFocusedRailAvailable = Boolean(focusedCategoryId)
+        this.settingsLocalOverlayOpen = Boolean(keepFocusedRailAvailable)
+        this.settingsLayoutPressure = nextPressure
+
+        if (keepFocusedRailAvailable && focusedCategoryId && originalFocus) {
+          void this.$nextTick(() => {
+            if (
+              !this.settingsViewAlive
+              || generation !== this.settingsFocusRestoreGeneration
+              || !this.settingsLayoutPressure
+              || !this.settingsLocalOverlayOpen
+              || originalFocus.isConnected
+            ) return
+
+            const currentFocus = document.activeElement
+            if (currentFocus !== document.body && currentFocus !== originalFocus) return
+
+            const currentLeftPanel = this.$el.querySelector('.adaptive-workspace-shell__panel--left')
+            const replacementCategory = currentLeftPanel
+              ? Array.from(currentLeftPanel.querySelectorAll<HTMLButtonElement>('.settings-category[data-category]'))
+                .find(button => button.dataset.category === focusedCategoryId)
+              : undefined
+            if (!replacementCategory) return
+
+            replacementCategory.focus({ preventScroll: true })
+          })
+        }
+      }
+    },
+
+    handleSettingsLeftOpenChange(open: boolean) {
+      const generation = ++this.settingsFocusRestoreGeneration
+      this.settingsLocalOverlayOpen = open
+      this.setLeftOpen(open)
+
+      if (!open || !this.settingsViewAlive) return
+
+      const originalFocus = typeof document !== 'undefined' ? document.activeElement : null
+      if (!originalFocus) return
+
+      void this.$nextTick(() => {
+        if (
+          !this.settingsViewAlive
+          || generation !== this.settingsFocusRestoreGeneration
+          || !this.settingsLocalOverlayOpen
+        ) return
+
+        const currentFocus = document.activeElement
+        if (currentFocus !== document.body && currentFocus !== originalFocus) return
+
+        const leftPanel = this.$el.querySelector('.adaptive-workspace-shell__panel--left')
+        if (!leftPanel?.classList.contains('adaptive-workspace-shell__panel--overlay')) return
+
+        const availableCategories = Array.from(
+          leftPanel.querySelectorAll<HTMLButtonElement>('.settings-category[data-category]'),
+        ).filter(button => !button.disabled)
+        const focusTarget = availableCategories.find(
+          button => button.dataset.category === this.currentCategory,
+        ) ?? availableCategories[0]
+
+        focusTarget?.focus({ preventScroll: true })
+      })
+    },
+
     selectCategory(categoryId) {
       if (!this.settingsViewAlive || this.exitLocked) return
       this.currentCategory = categoryId
@@ -2146,6 +2248,7 @@ export default {
   
   beforeUnmount() {
     this.settingsViewAlive = false
+    this.settingsFocusRestoreGeneration += 1
     this.markSettingsViewEnded()
     // 清理定时器
     if (this.autoSaveTimer) {
@@ -2178,6 +2281,16 @@ export default {
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+.settings-workspace.adaptive-workspace-shell--compact,
+.settings-workspace[data-layout-pressure='true'],
+.settings-workspace:not(.adaptive-workspace-shell--left-open) {
+  grid-template:
+    'header header' auto
+    'main main' minmax(0, 1fr) /
+    minmax(0, 1fr) 0;
+  column-gap: 0;
 }
 
 :global([data-theme="a"] .settings-workspace) {
@@ -2330,6 +2443,8 @@ export default {
   width: min(100%, 68rem);
   min-width: 0;
   margin-inline: auto;
+  container-type: inline-size;
+  container-name: settings-content;
 }
 
 .settings-main__inner > :deep(*) {

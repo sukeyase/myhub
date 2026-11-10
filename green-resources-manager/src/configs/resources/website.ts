@@ -178,6 +178,7 @@ export class Website extends BaseResources {
 
 	// 静态配置：详情页显示配置
 	static detailPanelConfig = {
+		checkFileExists: false,
 		title: {
 			field: 'name',
 			formatter: undefined

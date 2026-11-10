@@ -1233,6 +1233,8 @@ onBeforeUnmount(() => {
   min-width: 0;
   font-size: 0.875rem;
   line-height: 1.5;
+  container-type: inline-size;
+  container-name: game-launch-tools;
 }
 
 .game-launch-tools__heading {
@@ -1719,10 +1721,22 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
 }
 
-@media (max-width: 840px) {
+@container game-launch-tools (max-width: 28rem) {
   .game-launch-tools__heading {
     align-items: flex-start;
+    flex-wrap: wrap;
     padding-inline: 1rem;
+  }
+
+  .game-launch-tools__heading > div {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+
+  .game-launch-tools__heading > .game-launch-tools__button {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    white-space: nowrap;
   }
 
   .game-launch-tools__body {
@@ -1730,11 +1744,24 @@ onBeforeUnmount(() => {
   }
 
   .game-launch-tools__item {
-    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
     gap: 0.5rem;
     padding-inline: 0.65rem;
+    align-items: start;
   }
 
+  .game-launch-tools__item > .game-launch-tools__button {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    align-self: start;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+}
+
+@media (max-width: 840px) {
   .game-launch-tools__custom-template-heading,
   .game-launch-tools__custom-argument-heading,
   .game-launch-tools__extra-args-slot {

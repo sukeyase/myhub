@@ -921,6 +921,8 @@ export default {
   min-width: 0;
   padding: clamp(0.5rem, 1.6vw, 1.25rem);
   color: var(--text-primary);
+  container-type: inline-size;
+  container-name: game-settings;
 }
 
 .grm-desktop-game-settings-intro {
@@ -1283,7 +1285,7 @@ export default {
   opacity: 0.28;
 }
 
-@media (max-width: 840px) {
+@container game-settings (max-width: 38rem) {
   .grm-desktop-game-settings-page :deep(.grm-desktop-game-settings-control),
   .grm-desktop-game-settings-custom-row {
     grid-template-columns: minmax(0, 1fr);
@@ -1308,10 +1310,13 @@ export default {
   }
 }
 
-@media (max-width: 560px) {
+@container settings-content (max-width: 28rem) {
   .grm-desktop-game-settings-page {
     padding: 0.5rem 0;
   }
+}
+
+@container game-settings (max-width: 28rem) {
 
   .grm-desktop-game-settings-board {
     border-radius: 0.75rem;
