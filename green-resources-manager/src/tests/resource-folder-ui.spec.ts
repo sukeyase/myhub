@@ -83,6 +83,7 @@ describe('BaseView', () => {
   it('handleContextMenuClick emits and cleans up', async () => {
     const wrapper = mountBaseView()
     const vm = wrapper.vm as any
+    const data = vm.$data as any
     const selectedItem = { id: 'clicked', name: 'R' }
     const menuItems = [{ key: 'editFolderAction', label: '编辑' }]
     vm.showContextMenuHandler(
@@ -90,15 +91,15 @@ describe('BaseView', () => {
       selectedItem,
       menuItems,
     )
-    const menuItem = vm.activeContextMenuItems[0]
+    const menuItem = data.activeContextMenuItems[0]
     expect(menuItem).toBeDefined()
     vm.handleContextMenuClick(menuItem)
-    expect(vm.showContextMenu).toBe(false)
+    expect(data.showContextMenu).toBe(false)
     const p = wrapper.emitted('context-menu-click')![0][0] as any
     expect(p.item).toBe(menuItem)
     expect(p.selectedItem).toEqual(selectedItem)
     await wrapper.vm.$nextTick()
-    expect(vm.selectedItem).toBeNull(); expect(vm.activeContextMenuItems).toEqual([])
+    expect(data.selectedItem).toBeNull(); expect(data.activeContextMenuItems).toEqual([])
     wrapper.unmount()
   })
 
