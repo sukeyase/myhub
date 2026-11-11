@@ -538,6 +538,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     },
     './services/game-process': {
       registerIpcHandlers: register('gameProcess.registerIpcHandlers'),
+      releaseChildProcessTrackers: () => { state.events.push('gameProcess.releaseChildProcessTrackers') },
       beginApplicationExit: async (attemptId: string, kind: string) => {
         state.gameExitBegins.push({ attemptId, kind })
         if (state.gameExitBusy || state.gameExitGate) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
@@ -869,6 +870,7 @@ function expectOrdinaryTermination(fixture: MainFixture, expectedQuitInvocations
   const beforeQuitIndex = events.indexOf('event:before-quit')
   const windowClosedIndex = events.indexOf('window:closed')
   const willQuitIndex = events.indexOf('event:will-quit')
+  const helperReleaseIndex = events.indexOf('gameProcess.releaseChildProcessTrackers')
   const terminatedIndex = events.indexOf('terminated')
   // An ordinary explicit app.quit() does not emit window-all-closed.
   expect(events).not.toContain('event:window-all-closed')
@@ -881,7 +883,9 @@ function expectOrdinaryTermination(fixture: MainFixture, expectedQuitInvocations
   expect(beforeQuitIndex).toBeGreaterThanOrEqual(0)
   expect(windowClosedIndex).toBeGreaterThan(beforeQuitIndex)
   expect(willQuitIndex).toBeGreaterThan(windowClosedIndex)
+  expect(helperReleaseIndex).toBeGreaterThan(willQuitIndex)
   expect(terminatedIndex).toBeGreaterThan(willQuitIndex)
+  expect(terminatedIndex).toBeGreaterThan(helperReleaseIndex)
 }
 
 function expectContainedFixture(fixture: MainFixture) {

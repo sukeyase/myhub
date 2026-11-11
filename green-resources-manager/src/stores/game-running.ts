@@ -5,6 +5,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type {
+  GameSessionBindingSnapshot,
+  GameSessionConfirmedSnapshot,
   GameSessionResourceRef,
   GameSessionSnapshot,
   GameSessionStats,
@@ -18,7 +20,7 @@ export interface GameRuntimeInfo {
   startTime: number // 游戏启动时间（不变）
   resourceRef?: GameSessionResourceRef
   sessionId?: string
-  sessionSnapshot?: GameSessionSnapshot
+  sessionSnapshot?: GameSessionConfirmedSnapshot
   receivedAt?: number
   mutationVersion?: number
 }
@@ -26,6 +28,14 @@ export interface GameRuntimeInfo {
 interface CommittedGameSessionStats {
   resourceRef: GameSessionResourceRef
   stats: GameSessionStats | null
+  statsRevision: number | null
+  mutationVersion: number
+}
+
+interface GameSessionStateWatermark {
+  sessionId: string
+  phase: GameSessionSnapshot['phase']
+  runtimeSequence?: number
   statsRevision: number | null
   mutationVersion: number
 }
@@ -44,11 +54,13 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
   const saveQueue = ref<SaveTask[]>([])
   const isProcessingQueue = ref(false)
   const committedGameSessionStats = ref(new Map<string, CommittedGameSessionStats>())
+  const pendingGameSessions = ref(new Map<string, GameSessionBindingSnapshot>())
   const gameSessionRevision = ref(0)
   const monotonicNow = (): number => typeof performance !== 'undefined' ? performance.now() : Date.now()
   const displayNow = ref(monotonicNow())
 
   let mutationVersion = 0
+  const gameSessionStateWatermarks = new Map<string, GameSessionStateWatermark>()
   let connectionGeneration = 0
   let fullSyncGeneration = 0
   const defaultConnectionOwner = {}
@@ -139,30 +151,107 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     return incomingRevision >= currentRevision
   }
 
+  function isTerminalSessionPhase(phase: GameSessionSnapshot['phase']): boolean {
+    return phase === 'binding-closed' || phase === 'ended' || phase === 'untracked'
+  }
+
+  function isConfirmedGameSessionSnapshot(
+    snapshot: GameSessionSnapshot,
+  ): snapshot is GameSessionConfirmedSnapshot {
+    return snapshot.phase === 'running' || snapshot.phase === 'ended' || snapshot.phase === 'untracked'
+  }
+
+  function shouldApplySessionState(
+    snapshot: GameSessionSnapshot,
+    current: GameSessionStateWatermark | undefined,
+  ): boolean {
+    // Binding attempts are live state, never a persisted marker. Without the
+    // main-owned sequence there is no safe way to order them against a close.
+    if (snapshot.phase === 'binding-required' && snapshot.runtimeSequence === undefined) return false
+    if (!current) return true
+
+    const incomingSequence = snapshot.runtimeSequence
+    const currentSequence = current.runtimeSequence
+    if (incomingSequence !== undefined && currentSequence !== undefined) {
+      if (incomingSequence < currentSequence) return false
+      if (incomingSequence === currentSequence && snapshot.sessionId !== current.sessionId) return false
+    } else if (incomingSequence === undefined && currentSequence !== undefined &&
+        snapshot.sessionId !== current.sessionId) {
+      // An unsequenced historical snapshot may contribute a newer committed
+      // statsRevision, but it cannot replace the phase watermark of a live attempt.
+      return false
+    }
+
+    if (snapshot.sessionId === current.sessionId) {
+      if (isTerminalSessionPhase(current.phase) && snapshot.phase !== current.phase) {
+        const untrackedToEnded = current.phase === 'untracked' && snapshot.phase === 'ended' &&
+          isNewerRuntimeSequence(snapshot, current)
+        if (!untrackedToEnded) return false
+      }
+      if (current.phase === 'running' &&
+          (snapshot.phase === 'binding-required' || snapshot.phase === 'binding-closed')) return false
+    }
+
+    // Keep the historical stats-revision guard for projections that predate
+    // runtimeSequence. They may update committed stats, but cannot order a new
+    // pending attempt.
+    if (incomingSequence === undefined && currentSequence === undefined &&
+        snapshot.sessionId !== current.sessionId &&
+        snapshot.statsRevision !== null && current.statsRevision !== null &&
+        snapshot.statsRevision < current.statsRevision) return false
+
+    return true
+  }
+
+  function isNewerRuntimeSequence(
+    snapshot: GameSessionSnapshot,
+    current: GameSessionStateWatermark | undefined,
+  ): boolean {
+    return snapshot.runtimeSequence !== undefined &&
+      (current?.runtimeSequence === undefined || snapshot.runtimeSequence > current.runtimeSequence)
+  }
+
   function validSessionSnapshot(value: unknown): value is GameSessionSnapshot {
     if (!value || typeof value !== 'object') return false
     const snapshot = value as Partial<GameSessionSnapshot>
-    return Boolean(
+    const hasValidBase = Boolean(
       snapshot.resourceRef &&
       (snapshot.resourceRef.resourceType === 'games' || snapshot.resourceRef.resourceType === 'software') &&
       typeof snapshot.resourceRef.resourceId === 'string' &&
       snapshot.resourceRef.resourceId.length > 0 &&
       typeof snapshot.sessionId === 'string' && snapshot.sessionId.length > 0 &&
-      (snapshot.phase === 'running' || snapshot.phase === 'ended' || snapshot.phase === 'untracked') &&
-      (typeof snapshot.pid === 'number' || snapshot.pid === null) &&
-      typeof snapshot.confirmedAt === 'number' && Number.isFinite(snapshot.confirmedAt) &&
-      typeof snapshot.elapsedSeconds === 'number' && Number.isFinite(snapshot.elapsedSeconds) &&
-      typeof snapshot.accountedSeconds === 'number' && Number.isFinite(snapshot.accountedSeconds) &&
-      (snapshot.statsStatus === 'saved' || snapshot.statsStatus === 'pending' ||
-        snapshot.statsStatus === 'resource-missing' || snapshot.statsStatus === 'conflict') &&
-      (snapshot.statsRevision === null || typeof snapshot.statsRevision === 'number') &&
+      (snapshot.runtimeSequence === undefined ||
+        (typeof snapshot.runtimeSequence === 'number' && Number.isFinite(snapshot.runtimeSequence) && snapshot.runtimeSequence >= 0)) &&
+      (snapshot.statsRevision === null ||
+        (typeof snapshot.statsRevision === 'number' && Number.isFinite(snapshot.statsRevision))) &&
       Array.isArray(snapshot.windowTitles) && snapshot.windowTitles.every((title) => typeof title === 'string') &&
-      snapshot.stats &&
-      typeof snapshot.stats.playTime === 'number' && Number.isFinite(snapshot.stats.playTime) &&
-      typeof snapshot.stats.playCount === 'number' && Number.isFinite(snapshot.stats.playCount) &&
-      Array.isArray(snapshot.stats.visitedSessions) &&
-      snapshot.stats.visitedSessions.every((entry) => typeof entry === 'string')
+      (snapshot.gameName === null || typeof snapshot.gameName === 'string')
     )
+    if (!hasValidBase) return false
+
+    if (snapshot.phase === 'binding-required' || snapshot.phase === 'binding-closed') {
+      return snapshot.pid === null && snapshot.confirmedAt === null &&
+        snapshot.elapsedSeconds === 0 && snapshot.accountedSeconds === 0 &&
+        snapshot.statsStatus === 'not-applicable' && snapshot.statsRevision === null && snapshot.stats === null &&
+        (snapshot.bindingReason === 'no-target' || snapshot.bindingReason === 'ambiguous' ||
+          snapshot.bindingReason === 'access-denied' || snapshot.bindingReason === 'job-unavailable' ||
+          snapshot.bindingReason === 'launch-unconfirmed' || snapshot.bindingReason === 'cancelled' ||
+          snapshot.bindingReason === 'expired' || snapshot.bindingReason === 'resource-changed')
+    }
+
+    if (snapshot.phase !== 'running' && snapshot.phase !== 'ended' && snapshot.phase !== 'untracked') return false
+    const confirmed = snapshot as Partial<GameSessionConfirmedSnapshot>
+    return (typeof confirmed.pid === 'number' || confirmed.pid === null) &&
+      typeof confirmed.confirmedAt === 'number' && Number.isFinite(confirmed.confirmedAt) &&
+      typeof confirmed.elapsedSeconds === 'number' && Number.isFinite(confirmed.elapsedSeconds) &&
+      typeof confirmed.accountedSeconds === 'number' && Number.isFinite(confirmed.accountedSeconds) &&
+      (confirmed.statsStatus === 'saved' || confirmed.statsStatus === 'pending' ||
+        confirmed.statsStatus === 'resource-missing' || confirmed.statsStatus === 'conflict') &&
+      confirmed.stats !== null && confirmed.stats !== undefined &&
+      typeof confirmed.stats.playTime === 'number' && Number.isFinite(confirmed.stats.playTime) &&
+      typeof confirmed.stats.playCount === 'number' && Number.isFinite(confirmed.stats.playCount) &&
+      Array.isArray(confirmed.stats.visitedSessions) &&
+      confirmed.stats.visitedSessions.every((entry) => typeof entry === 'string')
   }
 
   function preferredRuntimeKey(resourceRef: GameSessionResourceRef): string {
@@ -220,6 +309,35 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     return getRuntimeForSession(resourceRef)
   }
 
+  function getPendingGameSession(resourceRef: GameSessionResourceRef): GameSessionBindingSnapshot | undefined {
+    const snapshot = pendingGameSessions.value.get(resourceSessionKey(resourceRef))
+    if (!snapshot) return undefined
+    const projectedSnapshot: GameSessionBindingSnapshot = {
+      resourceRef: {
+        resourceType: snapshot.resourceRef.resourceType,
+        resourceId: snapshot.resourceRef.resourceId,
+      },
+      sessionId: snapshot.sessionId,
+      ...(snapshot.runtimeSequence === undefined ? {} : { runtimeSequence: snapshot.runtimeSequence }),
+      pid: null,
+      phase: snapshot.phase,
+      confirmedAt: null,
+      elapsedSeconds: 0,
+      accountedSeconds: 0,
+      windowTitles: [...snapshot.windowTitles],
+      gameName: snapshot.gameName,
+      statsStatus: 'not-applicable',
+      statsRevision: null,
+      stats: null,
+      bindingReason: snapshot.bindingReason,
+      ...(snapshot.endedAt === undefined ? {} : { endedAt: snapshot.endedAt }),
+      ...(snapshot.durationSeconds === undefined ? {} : { durationSeconds: snapshot.durationSeconds }),
+      ...(snapshot.exitCode === undefined ? {} : { exitCode: snapshot.exitCode }),
+      ...(snapshot.exitSignal === undefined ? {} : { exitSignal: snapshot.exitSignal }),
+    }
+    return projectedSnapshot
+  }
+
   function isGameSessionRunning(resourceRef: GameSessionResourceRef): boolean {
     return getRuntimeForSession(resourceRef)?.sessionSnapshot?.phase === 'running'
   }
@@ -261,84 +379,165 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     return Math.max(0, estimatedElapsedSeconds - snapshot.accountedSeconds)
   }
 
-  function applyGameSessionSnapshot(snapshotValue: unknown): boolean {
+  function applyGameSessionSnapshot(
+    snapshotValue: unknown,
+    options: { acceptState?: boolean } = {},
+  ): boolean {
     if (!validSessionSnapshot(snapshotValue)) return false
     const snapshot = snapshotValue
     const resourceRef = { ...snapshot.resourceRef }
     const key = resourceSessionKey(resourceRef)
-    const priorProjection = committedGameSessionStats.value.get(key)
+    const priorState = gameSessionStateWatermarks.get(key)
+    const stateAccepted = options.acceptState !== false && shouldApplySessionState(snapshot, priorState)
     const version = ++mutationVersion
-    let projection: CommittedGameSessionStats = priorProjection
-      ? { ...priorProjection, resourceRef, mutationVersion: version }
-      : { resourceRef, stats: null, statsRevision: null, mutationVersion: version }
+    let projection: CommittedGameSessionStats | undefined
 
-    if (
-      snapshot.statsStatus === 'saved' &&
-      canApplyCommittedStats(snapshot.statsRevision, projection.statsRevision, projection.stats !== null)
-    ) {
-      projection = {
-        resourceRef,
-        stats: cloneStats(snapshot.stats),
-        statsRevision: snapshot.statsRevision,
-        mutationVersion: version,
+    if (snapshot.phase !== 'binding-required' && snapshot.phase !== 'binding-closed') {
+      const confirmed = snapshot as GameSessionConfirmedSnapshot
+      const priorProjection = committedGameSessionStats.value.get(key)
+      projection = priorProjection
+        ? { ...priorProjection, resourceRef, mutationVersion: version }
+        : { resourceRef, stats: null, statsRevision: null, mutationVersion: version }
+
+      if (
+        confirmed.statsStatus === 'saved' &&
+        canApplyCommittedStats(confirmed.statsRevision, projection.statsRevision, projection.stats !== null)
+      ) {
+        projection = {
+          resourceRef,
+          stats: cloneStats(confirmed.stats),
+          statsRevision: confirmed.statsRevision,
+          mutationVersion: version,
+        }
       }
+      committedGameSessionStats.value.set(key, projection)
+      gameSessionRevision.value += 1
     }
-    committedGameSessionStats.value.set(key, projection)
-    gameSessionRevision.value += 1
 
     const existing = getRuntimeEntry(resourceRef)
     const existingRuntime = existing?.[1]
     const sameSession = existingRuntime?.sessionId === snapshot.sessionId
     const snapshotRevision = snapshot.statsRevision
     const existingRevision = existingRuntime?.sessionSnapshot?.statsRevision ?? null
+    const currentRuntimeSequence = priorState?.runtimeSequence ?? existingRuntime?.sessionSnapshot?.runtimeSequence
+    const sequenceIsNewer = snapshot.runtimeSequence !== undefined &&
+      (currentRuntimeSequence === undefined || snapshot.runtimeSequence > currentRuntimeSequence)
 
-    if (snapshot.statsStatus === 'resource-missing') {
-      if (sameSession && existing) {
+    if (!stateAccepted) return false
+
+    if (snapshot.phase === 'binding-required') {
+      if (existingRuntime && !sameSession && !sequenceIsNewer) return false
+      if (existingRuntime && !sameSession && existing) {
         runningGames.value.delete(existing[0])
         restoreRawRuntimeKey(resourceRef)
+      }
+      gameSessionStateWatermarks.set(key, {
+        sessionId: snapshot.sessionId,
+        phase: snapshot.phase,
+        runtimeSequence: snapshot.runtimeSequence,
+        statsRevision: null,
+        mutationVersion: version,
+      })
+      pendingGameSessions.value.set(key, { ...snapshot, resourceRef })
+      stopDisplayTimerWhenIdle()
+      return true
+    }
+
+    if (snapshot.phase === 'binding-closed') {
+      if (existingRuntime && sameSession && existingRuntime.sessionSnapshot?.phase === 'running') return false
+      gameSessionStateWatermarks.set(key, {
+        sessionId: snapshot.sessionId,
+        phase: snapshot.phase,
+        runtimeSequence: snapshot.runtimeSequence ?? (priorState?.sessionId === snapshot.sessionId
+          ? priorState.runtimeSequence
+          : undefined),
+        statsRevision: priorState?.sessionId === snapshot.sessionId ? priorState.statsRevision : null,
+        mutationVersion: version,
+      })
+      const pending = pendingGameSessions.value.get(key)
+      if (pending && (pending.sessionId === snapshot.sessionId || sequenceIsNewer)) {
+        pendingGameSessions.value.delete(key)
       }
       stopDisplayTimerWhenIdle()
       return true
     }
 
-    if (snapshot.phase === 'running' && snapshot.pid !== null) {
-      if (
-        (!existingRuntime && projection.statsRevision !== null &&
-          (snapshotRevision === null || snapshotRevision < projection.statsRevision))
-      ) return false
+    if (!isConfirmedGameSessionSnapshot(snapshot)) return false
+    const confirmed = snapshot
+    const pending = pendingGameSessions.value.get(key)
+    const acceptedRuntimeSequence = confirmed.runtimeSequence ?? (priorState?.sessionId === confirmed.sessionId
+      ? priorState.runtimeSequence
+      : undefined)
+    const acceptedStatsRevision = confirmed.statsRevision ?? (priorState?.sessionId === confirmed.sessionId
+      ? priorState.statsRevision
+      : null)
+
+    if (confirmed.statsStatus === 'resource-missing') {
+      gameSessionStateWatermarks.set(key, {
+        sessionId: confirmed.sessionId,
+        phase: confirmed.phase,
+        runtimeSequence: acceptedRuntimeSequence,
+        statsRevision: acceptedStatsRevision,
+        mutationVersion: version,
+      })
+      if ((sameSession || sequenceIsNewer) && existing) {
+        runningGames.value.delete(existing[0])
+        restoreRawRuntimeKey(resourceRef)
+      }
+      if (pending && (pending.sessionId === confirmed.sessionId || sequenceIsNewer)) {
+        pendingGameSessions.value.delete(key)
+      }
+      stopDisplayTimerWhenIdle()
+      return true
+    }
+
+    if (confirmed.phase === 'running' && confirmed.pid !== null) {
+      if (!existingRuntime && projection?.statsRevision !== null && projection?.statsRevision !== undefined &&
+          !sequenceIsNewer &&
+          (snapshotRevision === null || snapshotRevision < projection.statsRevision)) return false
       if (existingRuntime && !sameSession) {
-        // A different live session may replace the current one only with a newer
-        // committed resource revision. A null/older revision cannot claim it.
-        if (
+        // runtimeSequence orders live attempts; statsRevision remains the
+        // independent compatibility guard for older projections.
+        if (!sequenceIsNewer && (
           snapshotRevision === null ||
           existingRevision === null ||
           snapshotRevision <= existingRevision
-        ) return false
+        )) return false
       }
       if (sameSession && existingRuntime?.sessionSnapshot?.phase !== 'running') return false
 
       const now = monotonicNow()
       const previousSnapshot = sameSession ? existingRuntime?.sessionSnapshot : undefined
-      const mergedSnapshot: GameSessionSnapshot = previousSnapshot
+      const mergedSnapshot: GameSessionConfirmedSnapshot = previousSnapshot
         ? {
-            ...snapshot,
-            elapsedSeconds: Math.max(previousSnapshot.elapsedSeconds, snapshot.elapsedSeconds),
-            accountedSeconds: Math.max(previousSnapshot.accountedSeconds, snapshot.accountedSeconds),
+            ...confirmed,
+            elapsedSeconds: Math.max(previousSnapshot.elapsedSeconds, confirmed.elapsedSeconds),
+            accountedSeconds: Math.max(previousSnapshot.accountedSeconds, confirmed.accountedSeconds),
           }
-        : snapshot
+        : confirmed
       const runtime: GameRuntimeInfo = {
         id: resourceRef.resourceId,
-        pid: snapshot.pid,
-        windowTitles: [...snapshot.windowTitles],
-        gameName: snapshot.gameName ?? '',
-        startTime: snapshot.confirmedAt,
+        pid: confirmed.pid,
+        windowTitles: [...confirmed.windowTitles],
+        gameName: confirmed.gameName ?? '',
+        startTime: confirmed.confirmedAt,
         resourceRef,
-        sessionId: snapshot.sessionId,
+        sessionId: confirmed.sessionId,
         sessionSnapshot: mergedSnapshot,
         receivedAt: now,
         mutationVersion: version,
       }
       if (existing && !sameSession) runningGames.value.delete(existing[0])
+      if (pending && (pending.sessionId === confirmed.sessionId || sequenceIsNewer)) {
+        pendingGameSessions.value.delete(key)
+      }
+      gameSessionStateWatermarks.set(key, {
+        sessionId: confirmed.sessionId,
+        phase: confirmed.phase,
+        runtimeSequence: acceptedRuntimeSequence,
+        statsRevision: acceptedStatsRevision,
+        mutationVersion: version,
+      })
       const runtimeKey = sameSession && existing
         ? existing[0]
         : preferredRuntimeKey(resourceRef)
@@ -347,10 +546,65 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
       return true
     }
 
-    if (sameSession && existing) {
+    gameSessionStateWatermarks.set(key, {
+      sessionId: confirmed.sessionId,
+      phase: confirmed.phase,
+      runtimeSequence: acceptedRuntimeSequence,
+      statsRevision: acceptedStatsRevision,
+      mutationVersion: version,
+    })
+    if (pending && (pending.sessionId === confirmed.sessionId || sequenceIsNewer)) {
+      pendingGameSessions.value.delete(key)
+    }
+    if ((sameSession || sequenceIsNewer) && existing) {
       runningGames.value.delete(existing[0])
       restoreRawRuntimeKey(resourceRef)
     }
+    stopDisplayTimerWhenIdle()
+    return true
+  }
+
+  function closeMissingGameSession(
+    resourceRef: GameSessionResourceRef,
+    sessionId: string,
+    versionAtRequest: number,
+  ): boolean {
+    const key = resourceSessionKey(resourceRef)
+    const watermark = gameSessionStateWatermarks.get(key)
+    if ((watermark && watermark.mutationVersion > versionAtRequest) ||
+        (watermark && watermark.sessionId !== sessionId)) return false
+
+    const pending = pendingGameSessions.value.get(key)
+    if (pending?.sessionId === sessionId) {
+      pendingGameSessions.value.delete(key)
+      gameSessionStateWatermarks.set(key, {
+        sessionId,
+        phase: 'binding-closed',
+        runtimeSequence: watermark?.runtimeSequence ?? pending.runtimeSequence,
+        statsRevision: watermark?.sessionId === sessionId ? watermark.statsRevision : null,
+        mutationVersion: ++mutationVersion,
+      })
+      return true
+    }
+
+    const existing = getRuntimeEntry(resourceRef)
+    const runtime = existing?.[1]
+    const runningSnapshot = runtime?.sessionSnapshot
+    if (!existing || !runtime || runtime.sessionId !== sessionId || !runningSnapshot ||
+        runningSnapshot.phase !== 'running' ||
+        ((runtime.mutationVersion ?? 0) > versionAtRequest)) return false
+
+    runningGames.value.delete(existing[0])
+    restoreRawRuntimeKey(resourceRef)
+    gameSessionStateWatermarks.set(key, {
+      sessionId,
+      phase: 'ended',
+      runtimeSequence: watermark?.runtimeSequence ?? runningSnapshot.runtimeSequence,
+      statsRevision: watermark?.sessionId === sessionId
+        ? watermark.statsRevision
+        : runningSnapshot.statsRevision,
+      mutationVersion: ++mutationVersion,
+    })
     stopDisplayTimerWhenIdle()
     return true
   }
@@ -363,16 +617,40 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     if (!api || typeof api.syncGameSessions !== 'function') return false
 
     const versionAtRequest = mutationVersion
+    const targetKey = resourceSessionKey(target.resourceRef)
+    const pendingAtRequest = pendingGameSessions.value.get(targetKey)
+    const runtimeAtRequest = getRuntimeForSession(target.resourceRef)
+    const watermarkAtRequest = gameSessionStateWatermarks.get(targetKey)
+    const targetSessionIdAtRequest = target.sessionId ?? pendingAtRequest?.sessionId ??
+      runtimeAtRequest?.sessionId ?? watermarkAtRequest?.sessionId
     try {
       const result = await api.syncGameSessions({ targets: [target] })
       if (!result || !('success' in result) || result.success !== true || !Array.isArray(result.sessions)) return false
 
+      if (result.sessions.length === 0 && targetSessionIdAtRequest) {
+        closeMissingGameSession(target.resourceRef, targetSessionIdAtRequest, versionAtRequest)
+      }
+
       for (const snapshot of result.sessions) {
         if (!validSessionSnapshot(snapshot) || !isSameResourceRef(snapshot.resourceRef, target.resourceRef)) return false
         if (target.sessionId && snapshot.sessionId !== target.sessionId) return false
+        const watermark = gameSessionStateWatermarks.get(resourceSessionKey(target.resourceRef))
+        if (watermark && watermark.mutationVersion > versionAtRequest &&
+            !isNewerRuntimeSequence(snapshot, watermark)) {
+          // A newer event/ACK owns phase state, while this exact old-session
+          // reply may still carry a higher committed statsRevision.
+          applyGameSessionSnapshot(snapshot, { acceptState: false })
+          continue
+        }
         const current = getRuntimeForSession(target.resourceRef)
         if (current && current.mutationVersion !== undefined && current.mutationVersion > versionAtRequest &&
-            current.sessionId !== snapshot.sessionId) continue
+            current.sessionId !== snapshot.sessionId &&
+            !(snapshot.runtimeSequence !== undefined &&
+              (current.sessionSnapshot?.runtimeSequence === undefined ||
+                snapshot.runtimeSequence > current.sessionSnapshot.runtimeSequence))) {
+          applyGameSessionSnapshot(snapshot, { acceptState: false })
+          continue
+        }
         applyGameSessionSnapshot(snapshot)
       }
       // An empty exact result is a valid stale-target response. It must not clear
@@ -401,19 +679,30 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
         if (!validSessionSnapshot(snapshot)) continue
         const key = resourceSessionKey(snapshot.resourceRef)
         seen.add(key)
-        const projection = committedGameSessionStats.value.get(key)
-        if (projection && projection.mutationVersion > versionAtRequest) continue
+        const watermark = gameSessionStateWatermarks.get(key)
+        if (watermark && watermark.mutationVersion > versionAtRequest &&
+            !isNewerRuntimeSequence(snapshot, watermark)) {
+          applyGameSessionSnapshot(snapshot, { acceptState: false })
+          continue
+        }
         applyGameSessionSnapshot(snapshot)
       }
 
+      // The empty-target contract includes every live pending attempt. An
+      // unchanged local attempt omitted from a successful full sync is closed;
+      // retain its state watermark so a late launch ACK cannot revive it.
+      for (const [key, pending] of Array.from(pendingGameSessions.value.entries())) {
+        if (seen.has(key)) continue
+        closeMissingGameSession(pending.resourceRef, pending.sessionId, versionAtRequest)
+      }
+
       // The empty-target contract is authoritative for owned running sessions.
-      // Do not remove an entry touched by a newer event while this sync was in flight.
-      for (const [runtimeKey, runtime] of Array.from(runningGames.value.entries())) {
+      // Close only entries whose session state was not touched after this request.
+      for (const runtime of Array.from(runningGames.value.values())) {
         if (!runtime.sessionId || !runtime.resourceRef || !isRuntimeRunning(runtime)) continue
         const key = resourceSessionKey(runtime.resourceRef)
         if (seen.has(key) || (runtime.mutationVersion ?? 0) > versionAtRequest) continue
-        runningGames.value.delete(runtimeKey)
-        restoreRawRuntimeKey(runtime.resourceRef)
+        closeMissingGameSession(runtime.resourceRef, runtime.sessionId, versionAtRequest)
       }
       stopDisplayTimerWhenIdle()
     } catch {
@@ -665,6 +954,7 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     updateGameWindowTitles,
     getSessionLookupId,
     getGameSessionRuntime,
+    getPendingGameSession,
     isGameSessionRunning,
     getCommittedGameSessionStats,
     getGameSessionDisplayPlayTime,

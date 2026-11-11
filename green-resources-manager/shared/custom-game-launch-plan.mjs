@@ -222,14 +222,14 @@ export function validateCustomLaunchTemplate(input) {
   try {
     const fields = readExactDataFields(input, CUSTOM_LAUNCH_KEYS)
     if (!fields || fields.version !== 1) return invalidTools()
-    if (fields.lifecycle !== 'self') {
+    if (fields.lifecycle !== 'self' && fields.lifecycle !== 'child') {
       return typeof fields.lifecycle === 'string'
         ? { ok: false, code: 'CUSTOM_MODE_UNSUPPORTED' }
         : invalidTools()
     }
     const argv = validateTemplateArray(fields.argv)
     if (!argv) return invalidTools()
-    return { ok: true, value: { version: 1, argv, lifecycle: 'self' } }
+    return { ok: true, value: { version: 1, argv, lifecycle: fields.lifecycle } }
   } catch {
     return invalidTools()
   }
@@ -385,6 +385,7 @@ export function buildCustomGameLaunchPlan(input) {
 
     return {
       ok: true,
+      lifecycle: templateResult.value.lifecycle,
       executablePath: profile.executablePath,
       args,
       cwd,

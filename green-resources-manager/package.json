@@ -16,7 +16,8 @@
     "electron:prod": "node scripts/electron-dev.cjs --prod",
     "electron:smoke": "node scripts/electron-smoke.cjs",
     "electron-build:linux": "npm run build && electron-builder --linux",
-    "electron-build": "npm run build && electron-builder --win",
+    "build:game-process-tracker": "powershell.exe -NoProfile -File \"scripts/build-game-process-tracker.ps1\"",
+    "electron-build": "npm run build:game-process-tracker && npm run build && electron-builder --win",
     "rebuild:node": "npm rebuild better-sqlite3",
     "rebuild:electron": "npx electron-rebuild",
     "test:portable": "vitest run --config vitest.portable.config.js",
@@ -139,7 +140,13 @@
           ]
         }
       ],
-      "icon": "public/app-icon.ico"
+      "icon": "public/app-icon.ico",
+      "extraResources": [
+        {
+          "from": "build/game-process-tracker/GrmGameProcessTracker.exe",
+          "to": "game-process-tracker/GrmGameProcessTracker.exe"
+        }
+      ]
     },
     "portable": {
       "artifactName": "${productName}_Portable_${version}.${ext}"

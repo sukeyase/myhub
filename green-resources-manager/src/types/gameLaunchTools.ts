@@ -8,6 +8,8 @@ export type GameLaunchTemplateToken =
   | 'entryFile'
   | 'entryDirectory'
 
+export type GameLaunchToolLifecycle = 'self' | 'child'
+
 export type GameLaunchArgTemplatePart =
   | { kind: 'literal'; value: string }
   | { kind: 'token'; token: GameLaunchTemplateToken }
@@ -19,7 +21,7 @@ export type GameLaunchArgTemplate =
 export interface CustomGameLaunchV1 {
   version: 1
   argv: GameLaunchArgTemplate[]
-  lifecycle: 'self'
+  lifecycle: GameLaunchToolLifecycle
 }
 
 interface GameLaunchToolProfileBase {

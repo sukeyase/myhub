@@ -177,6 +177,10 @@ export default {
       type: Boolean,
       default: false
     },
+    canTerminate: {
+      type: Boolean,
+      default: true
+    },
     stats: {
       type: Array,
       default: () => []
@@ -379,19 +383,20 @@ export default {
       return []
     },
     computedActions() {
-      // 如果传递了 actions prop 且不为空，使用传递的 actions
+      // Prefer an explicit action list when supplied; otherwise use the configured actions.
+      let actions
       if (this.actions && Array.isArray(this.actions) && this.actions.length > 0) {
-        return this.actions
+        actions = this.actions
+      } else {
+        const config = this.detailPanelConfig
+        actions = config?.actions && Array.isArray(config.actions)
+          ? this.generateActionsFromConfig(config.actions)
+          : []
       }
 
-      // 尝试从配置中获取按钮组
-      const config = this.detailPanelConfig
-      if (config?.actions && Array.isArray(config.actions)) {
-        return this.generateActionsFromConfig(config.actions)
-      }
-
-      // 如果没有配置，返回空数组（不再提供向后兼容的默认值）
-      return []
+      // Filter the resolved action so both configured running alternatives and
+      // explicit action lists honor the current session capability.
+      return actions.filter(action => this.canTerminate !== false || action?.key !== 'terminate')
     },
     hasRating() {
       // 判断是否有评价数据（有星级或评论）

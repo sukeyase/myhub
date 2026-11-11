@@ -3,21 +3,38 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
-import { defineComponent, nextTick, toRaw } from 'vue'
+import { defineComponent, nextTick, toRaw, type ComponentPublicInstance } from 'vue'
 import { PRODUCTION_RESOURCE_CLASS_MAP } from '../configs/batchImportResourceMap'
 import { Game } from '../configs/resources/game'
 import { Software } from '../configs/resources/soft'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
+import GameProcessBindingDialog from '../components/GameProcessBindingDialog.vue'
 import MediaCard from '../components/MediaCard.vue'
 import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
+import { getInsertDriveDialogCoordinator, resetCoordinatorForTest } from '../services/InsertDriveDialogCoordinator'
+import { registerInsertDriveDialog, unregisterInsertDriveDialog } from '../services/dialogRegistry'
 import { useGameRunningStore } from '../stores/game-running'
-import type { GameSessionResourceRef, GameSessionSnapshot } from '../types/gameSession'
+import type {
+  GameSessionBindingSnapshot,
+  GameSessionConfirmedSnapshot,
+  GameSessionResourceRef,
+  GameSessionSnapshot,
+} from '../types/gameSession'
+import DetailPanel from '../components/DetailPanel.vue'
+import ResourceLibraryContextContent from '../components/resource-library/ResourceLibraryContextContent.vue'
 import i18n from '../locales'
 import notify from '../utils/NotificationService.ts'
 import saveManager from '../utils/SaveManager.ts'
 
 type ResourceType = 'Game' | 'Software'
 type MenuItem = { key: string; icon: string; label: string; children?: MenuItem[] }
+type DetailPanelTestVm = ComponentPublicInstance & {
+  $props: {
+    canTerminate: boolean
+    isRunning: boolean
+  }
+}
+type DetailPanelTestWrapper = VueWrapper<DetailPanelTestVm>
 
 const GAME_PAGE = {
   id: 'games',
@@ -70,8 +87,8 @@ function makeResource(type: ResourceType, id: string, overrides: Record<string, 
 function makeSnapshot(
   resourceRef: GameSessionResourceRef,
   sessionId: string,
-  overrides: Partial<GameSessionSnapshot> = {},
-): GameSessionSnapshot {
+  overrides: Partial<GameSessionConfirmedSnapshot> = {},
+): GameSessionConfirmedSnapshot {
   return {
     resourceRef,
     sessionId,
@@ -89,6 +106,30 @@ function makeSnapshot(
   }
 }
 
+function makePendingSnapshot(
+  resourceRef: GameSessionResourceRef,
+  sessionId: string,
+  runtimeSequence: number,
+  bindingReason: GameSessionBindingSnapshot['bindingReason'] = 'launch-unconfirmed',
+): GameSessionBindingSnapshot {
+  return {
+    resourceRef,
+    sessionId,
+    runtimeSequence,
+    pid: null,
+    phase: 'binding-required',
+    confirmedAt: null,
+    elapsedSeconds: 0,
+    accountedSeconds: 0,
+    windowTitles: [],
+    gameName: 'QA pending game',
+    statsStatus: 'not-applicable',
+    statsRevision: null,
+    stats: null,
+    bindingReason,
+  }
+}
+
 function simpleStub(template = '<div />') {
   return { template }
 }
@@ -97,6 +138,11 @@ const FunCardStub = defineComponent({
   name: 'FunCard',
   emits: ['click', 'contextmenu'],
   template: '<div class="fun-card-stub" @click="$emit(\'click\', $event)" @contextmenu="$emit(\'contextmenu\', $event)"><slot /></div>',
+})
+
+const ResourceContextPanelSlotStub = defineComponent({
+  name: 'ResourceContextPanelSlotStub',
+  template: '<div class="resource-context-panel-slot-stub"><slot name="actions" /><slot /></div>',
 })
 
 const wrappers = new Set<VueWrapper>()
@@ -141,6 +187,12 @@ async function openResourceMenu(wrapper: VueWrapper, resource: BaseResources): P
   return menuItemsOf(wrapper)
 }
 
+async function settleUi(): Promise<void> {
+  await nextTick()
+  await flushPromises()
+  await flushPromises()
+}
+
 async function clickMenuKey(wrapper: VueWrapper, key: string): Promise<void> {
   const item = flattenItems(menuItemsOf(wrapper)).find((entry) => entry.key === key)
   if (!item) throw new Error(`Real context menu does not contain ${key}`)
@@ -151,6 +203,7 @@ async function clickMenuKey(wrapper: VueWrapper, key: string): Promise<void> {
 
 function createElectronApi() {
   const listeners = new Set<(event: unknown, snapshot: GameSessionSnapshot) => void>()
+  let candidateSelectionSequence = 0
   const api: Record<string, any> = {
     readJsonFile: vi.fn(async (filePath: string) => {
       if (filePath === 'configs/pages/pageOrder.json') return { success: true, data: PAGE_ORDER }
@@ -189,6 +242,20 @@ function createElectronApi() {
     terminateGame: vi.fn(async () => ({ success: true, pid: 5201 })),
     launchGameSession: vi.fn(async () => ({ success: false, error: 'unexpected fixture launch' })),
     terminateGameSession: vi.fn(async () => ({ success: false, error: 'unexpected fixture termination' })),
+    listGameSessionCandidates: vi.fn(async () => ({
+      success: true,
+      selectionId: `qa-selection-${++candidateSelectionSequence}`,
+      expiresAt: Date.now() + 30_000,
+      candidates: [{
+        candidateId: 'qa-process-candidate',
+        pid: 5601,
+        displayName: 'QA game.exe',
+        imagePath: 'C:\\QA\\game.exe',
+      }],
+      truncated: false,
+    })),
+    bindGameSessionCandidate: vi.fn(async () => ({ success: false, error: 'unexpected fixture bind' })),
+    cancelGameSessionBinding: vi.fn(async () => ({ success: false, error: 'unexpected fixture cancel' })),
     syncGameSessions: vi.fn(async () => ({ success: true, sessions: [] })),
     onGameSessionChanged: vi.fn((callback: (event: unknown, snapshot: GameSessionSnapshot) => void) => {
       listeners.add(callback)
@@ -217,6 +284,8 @@ function createElectronApi() {
 
 beforeEach(() => {
   previousElectronApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+  resetCoordinatorForTest()
+  unregisterInsertDriveDialog()
   setActivePinia(createPinia())
 })
 
@@ -230,10 +299,16 @@ afterEach(async () => {
   if (previousElectronApi) Object.defineProperty(window, 'electronAPI', previousElectronApi)
   else Reflect.deleteProperty(window, 'electronAPI')
   previousElectronApi = undefined
+  unregisterInsertDriveDialog()
+  resetCoordinatorForTest()
   vi.restoreAllMocks()
 })
 
-async function mountGrv(resources: BaseResources[] = [], existingApi?: Record<string, any>) {
+async function mountGrv(
+  resources: BaseResources[] = [],
+  existingApi?: Record<string, any>,
+  options: { renderResourceDetail?: boolean } = {},
+) {
   const api = existingApi ?? createElectronApi()
   Object.assign(window, { electronAPI: api })
 
@@ -257,6 +332,41 @@ async function mountGrv(resources: BaseResources[] = [], existingApi?: Record<st
     messages: {
       'zh-CN': {
         home: { favoriteToggleOff: '收藏', favoriteToggleOn: '取消收藏' },
+        views: {
+          gameProcessBinding: {
+            entry: '选择游戏进程',
+            launchUnconfirmed: '尚未确认启动，计时尚未开始。若游戏已打开，可以手动选择实际进程。',
+            nonTerminable: '收藏馆无法强制结束此进程，请在游戏内退出。',
+            title: '选择实际游戏进程',
+            timing: '确认后开始计时',
+            candidates: '可选进程',
+            candidateCount: '{count} 项',
+            refresh: '刷新',
+            loading: '正在读取可选进程…',
+            empty: '未找到可选进程。',
+            unavailable: '暂时无法读取进程。',
+            truncated: '只显示部分进程。',
+            expired: '进程列表已过期。',
+            stale: '所选进程已退出或已变化。',
+            alreadyBound: '该进程已用于另一项计时。',
+            exitFinishing: '收藏馆正在退出。',
+            attemptEnded: '本次跟踪已结束。',
+            confirming: '正在绑定…',
+            checkingResult: '正在核对绑定状态…',
+            previousOperation: '正在核对先前操作的状态…',
+            canceling: '正在放弃本次跟踪…',
+            unconfirmed: '暂时无法确认绑定状态。',
+            cancelFailed: '暂时无法放弃本次跟踪。',
+            confirm: '绑定并开始计时',
+            later: '稍后选择',
+            abandon: '放弃跟踪',
+            close: '关闭',
+            hint: '选择正在运行的游戏进程。',
+            pid: 'PID {pid}',
+            windowTitle: '窗口：{title}',
+            startedAt: '启动于 {date}',
+          },
+        },
         categories: {
           contextMenu: { manage: '管理分类', batchAdd: '批量添加分类', batchRemove: '批量移出分类' },
           picker: { skippedInvalid: '跳过无效资源：{count}' },
@@ -282,8 +392,8 @@ async function mountGrv(resources: BaseResources[] = [], existingApi?: Record<st
         AdaptiveWorkspaceShell: { template: '<div><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>' },
         AppPageHeader: simpleStub(),
         LibraryPageFrame: { template: '<div><slot name="categories" /><slot /></div>' },
-        ResourceContextPanel: simpleStub(),
-        ResourceLibraryContextContent: simpleStub(),
+        ResourceContextPanel: options.renderResourceDetail ? ResourceContextPanelSlotStub : simpleStub(),
+        ResourceLibraryContextContent: options.renderResourceDetail ? false : simpleStub(),
         ResourceLibraryFolderTree: simpleStub(),
         TypeCapsuleBar: simpleStub(),
         FilterSidebar: simpleStub(),
@@ -417,6 +527,202 @@ describe('GenericResourceView game-session integration', () => {
     wrappers.delete(currentPage.wrapper)
   })
 
+  it('keeps pending launch quiet, waits for explicit selection, and suppresses activity for shared guard waiters', async () => {
+    const game = makeResource('Game', GAME_REF.resourceId, { name: 'QA pending launch' })
+    const mounted = await mountGrv([game])
+    const pending = makePendingSnapshot(GAME_REF, 'pending-child-attempt', 11, 'launch-unconfirmed')
+    mounted.api.launchGameSession.mockResolvedValueOnce({
+      success: true,
+      launchKind: 'custom',
+      session: pending,
+    })
+    mounted.api.syncGameSessions.mockResolvedValueOnce({ success: true, sessions: [pending] })
+
+    const binding = {
+      version: 1 as const,
+      stableId: 'volser:ABCD-1234',
+      identitySource: 'volume-serial' as const,
+      identityReliable: true,
+      relativePath: 'game.exe',
+      entryKind: 'file' as const,
+      originalDriveLetter: 'E:',
+      volumeLabelHint: 'QA fixture',
+      createdAt: '2026-11-11T00:00:00.000Z',
+      updatedAt: '2026-11-11T00:00:00.000Z',
+    }
+    let retryAvailable = false
+    let disconnectedResponses = 0
+    mounted.api.resolveResourcePath.mockImplementation(async () => {
+      if (!retryAvailable) {
+        disconnectedResponses += 1
+        return { success: true, status: 'DRIVE_NOT_CONNECTED', binding }
+      }
+      return { success: true, status: 'AVAILABLE', resolvedPath: 'C:\\QA\\resolved.exe' }
+    })
+
+    let guardDialogOperationId = ''
+    let guardDialogShowCount = 0
+    registerInsertDriveDialog({
+      show: (options: { operationId: string }) => {
+        guardDialogShowCount += 1
+        guardDialogOperationId = options.operationId
+      },
+    })
+    const toast = vi.spyOn(notify, 'toast')
+    const firstAction = Promise.resolve(mounted.wrapper.vm.handleResourceAction(game))
+    await settleUi()
+    expect(guardDialogShowCount).toBe(1)
+    const sharedAction = Promise.resolve(mounted.wrapper.vm.handleResourceAction(game))
+    await settleUi()
+
+    expect(guardDialogOperationId).not.toBe('')
+    expect(guardDialogShowCount).toBe(1)
+    expect(disconnectedResponses).toBe(2)
+    expect(mounted.api.launchGameSession).not.toHaveBeenCalled()
+    retryAvailable = true
+    getInsertDriveDialogCoordinator().resolveFound(guardDialogOperationId)
+    const [ownerResult, sharedWaiterResult] = await Promise.all([firstAction, sharedAction])
+    await settleUi()
+
+    expect(ownerResult).toMatchObject({ ok: true })
+    expect(ownerResult).not.toHaveProperty('action')
+    expect(sharedWaiterResult).toMatchObject({ ok: true })
+    expect(sharedWaiterResult).not.toHaveProperty('action')
+    expect(mounted.api.launchGameSession).toHaveBeenCalledTimes(1)
+    expect(mounted.api.syncGameSessions).toHaveBeenLastCalledWith({
+      targets: [{ resourceRef: GAME_REF, sessionId: pending.sessionId }],
+    })
+    expect(mounted.store.getPendingGameSession(GAME_REF)).toMatchObject({
+      sessionId: 'pending-child-attempt',
+      phase: 'binding-required',
+    })
+    expect(mounted.wrapper.findComponent(GameProcessBindingDialog).exists()).toBe(false)
+    expect(mounted.api.listGameSessionCandidates).not.toHaveBeenCalled()
+    expect(mounted.api.activityAdd).not.toHaveBeenCalled()
+    expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(mounted.api.sqliteSaveResource).not.toHaveBeenCalled()
+    expect(toast).toHaveBeenCalledWith(
+      'warning',
+      String(i18n.global.t('views.gameProcessBinding.entry')),
+      String(i18n.global.t('views.gameProcessBinding.launchUnconfirmed')),
+    )
+
+    const card = resourceCard(mounted.wrapper, game)
+    await card.vm.emitResourceAction(new MouseEvent('click'))
+    await settleUi()
+    let dialog = mounted.wrapper.findComponent(GameProcessBindingDialog)
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('modelValue')).toBe(true)
+    expect(mounted.api.launchGameSession).toHaveBeenCalledTimes(1)
+    expect(mounted.api.listGameSessionCandidates).toHaveBeenCalledTimes(1)
+
+    mounted.api.cancelGameSessionBinding.mockResolvedValueOnce({ success: true, session: pending })
+    const laterButton = document.body.querySelector<HTMLButtonElement>('.game-process-binding-dialog__later')
+    if (!laterButton) throw new Error('The real process picker did not render its later action')
+    laterButton.click()
+    await settleUi()
+    expect(mounted.api.cancelGameSessionBinding).toHaveBeenCalledTimes(1)
+    expect(mounted.api.cancelGameSessionBinding).toHaveBeenCalledWith({
+      resourceRef: GAME_REF,
+      sessionId: 'pending-child-attempt',
+      scope: 'selection',
+      selectionId: 'qa-selection-1',
+    })
+    expect(mounted.store.getPendingGameSession(GAME_REF)?.sessionId).toBe('pending-child-attempt')
+
+    const menu = await openResourceMenu(mounted.wrapper, game)
+    expect(flattenItems(menu).find((item) => item.key === 'launch')?.label)
+      .toBe(String(i18n.global.t('views.gameProcessBinding.entry')))
+    await clickMenuKey(mounted.wrapper, 'launch')
+    await settleUi()
+
+    dialog = mounted.wrapper.findComponent(GameProcessBindingDialog)
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('modelValue')).toBe(true)
+    expect(dialog.props('resourceRef')).toEqual(GAME_REF)
+    expect(dialog.props('sessionId')).toBe('pending-child-attempt')
+    expect(mounted.api.launchGameSession).toHaveBeenCalledTimes(1)
+    expect(mounted.api.listGameSessionCandidates).toHaveBeenCalledTimes(2)
+
+    const bound = makeSnapshot(GAME_REF, 'pending-child-attempt', {
+      phase: 'ended',
+      runtimeSequence: 12,
+      endedAt: 8_000,
+      durationSeconds: 0,
+      statsRevision: 2,
+      stats: { playTime: 37, playCount: 3, visitedSessions: ['before-session', 'confirmed-child'] },
+    })
+    mounted.api.bindGameSessionCandidate.mockResolvedValueOnce({ success: true, session: bound })
+    const candidateRadio = document.body.querySelector<HTMLInputElement>('.game-process-binding-dialog__radio')
+    if (!candidateRadio) throw new Error('The real process picker did not render a candidate radio')
+    candidateRadio.checked = true
+    candidateRadio.dispatchEvent(new Event('change', { bubbles: true }))
+    await settleUi()
+    const confirmButton = document.body.querySelector<HTMLButtonElement>('.game-process-binding-dialog__confirm')
+    if (!confirmButton || confirmButton.disabled) throw new Error('The process picker confirm action was not enabled after selection')
+    confirmButton.click()
+    await settleUi()
+
+    expect(mounted.api.bindGameSessionCandidate).toHaveBeenCalledTimes(1)
+    expect(mounted.api.bindGameSessionCandidate).toHaveBeenCalledWith({
+      resourceRef: GAME_REF,
+      sessionId: 'pending-child-attempt',
+      selectionId: 'qa-selection-2',
+      candidateId: 'qa-process-candidate',
+    })
+    expect(mounted.api.syncGameSessions).toHaveBeenCalledTimes(2)
+    expect(mounted.store.getPendingGameSession(GAME_REF)).toBeUndefined()
+    expect(mounted.store.getGameSessionRuntime(GAME_REF)).toBeUndefined()
+    expect(mounted.store.getCommittedGameSessionStats(GAME_REF)).toMatchObject({
+      statsRevision: 2,
+      stats: { playTime: 37, playCount: 3, visitedSessions: ['before-session', 'confirmed-child'] },
+    })
+    expect(mounted.api.activityAdd).not.toHaveBeenCalled()
+    expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(mounted.api.sqliteSaveResource).not.toHaveBeenCalled()
+  })
+
+  it('returns process picker focus to resource A when a different resource card had focus', async () => {
+    const resourceA = makeResource('Game', GAME_REF.resourceId, { name: 'QA focus A' })
+    const resourceB = makeResource('Game', 'grv-session-focus-b', { name: 'QA focus B' })
+    const mounted = await mountGrv([resourceA, resourceB])
+    const pending = makePendingSnapshot(GAME_REF, 'focus-pending', 1)
+    mounted.store.applyGameSessionSnapshot(pending)
+
+    const cardA = resourceCard(mounted.wrapper, resourceA)
+    const cardB = resourceCard(mounted.wrapper, resourceB)
+    cardB.element.focus()
+    expect(document.activeElement).toBe(cardB.element)
+
+    await cardA.vm.emitResourceAction(new MouseEvent('click'))
+    await settleUi()
+
+    const dialog = mounted.wrapper.findComponent(GameProcessBindingDialog)
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('returnFocusTarget')).toBe(cardA.element)
+    expect(dialog.props('returnFocusTarget')).not.toBe(cardB.element)
+    expect(mounted.api.launchGameSession).not.toHaveBeenCalled()
+    expect(mounted.api.listGameSessionCandidates).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an old pending-process menu after Main replaces the attempt', async () => {
+    const game = makeResource('Game', GAME_REF.resourceId, { name: 'QA replaced pending attempt' })
+    const mounted = await mountGrv([game])
+    mounted.store.applyGameSessionSnapshot(makePendingSnapshot(GAME_REF, 'pending-attempt-a', 1))
+    const menu = await openResourceMenu(mounted.wrapper, game)
+    expect(flattenItems(menu).find((item) => item.key === 'launch')?.label)
+      .toBe(String(i18n.global.t('views.gameProcessBinding.entry')))
+
+    mounted.store.applyGameSessionSnapshot(makePendingSnapshot(GAME_REF, 'pending-attempt-b', 2))
+    await clickMenuKey(mounted.wrapper, 'launch')
+    await settleUi()
+
+    expect(mounted.store.getPendingGameSession(GAME_REF)?.sessionId).toBe('pending-attempt-b')
+    expect(mounted.wrapper.findComponent(GameProcessBindingDialog).exists()).toBe(false)
+    expect(mounted.api.launchGameSession).not.toHaveBeenCalled()
+    expect(mounted.api.listGameSessionCandidates).not.toHaveBeenCalled()
+  })
+
   it('routes a locale menu action through the modern session API without changing the LEProc inputs', async () => {
     const game = makeResource('Game', 'grv-session-locale', { name: 'QA locale session' })
     const mounted = await mountGrv([game])
@@ -425,6 +731,7 @@ describe('GenericResourceView game-session integration', () => {
       statsRevision: 1,
     })
     mounted.api.launchGameSession.mockResolvedValueOnce({ success: true, session: localeSnapshot })
+    mounted.api.syncGameSessions.mockResolvedValueOnce({ success: true, sessions: [localeSnapshot] })
     vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({
       game: { localeEmulatorPath: 'C:\\QA\\LEProc.exe' },
     } as any)
@@ -441,6 +748,9 @@ describe('GenericResourceView game-session integration', () => {
     }))
     expect(mounted.api.launchGameWithLocale).not.toHaveBeenCalled()
     expect(mounted.api.launchGame).not.toHaveBeenCalled()
+    expect(mounted.api.syncGameSessions).toHaveBeenLastCalledWith({
+      targets: [{ resourceRef: localeSnapshot.resourceRef, sessionId: localeSnapshot.sessionId }],
+    })
     expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
     expect(mounted.api.sqliteSaveResource).not.toHaveBeenCalled()
     expect(mounted.store.getGameSessionRuntime(localeSnapshot.resourceRef)?.sessionId).toBe('locale-session')
@@ -515,6 +825,154 @@ describe('GenericResourceView game-session integration', () => {
     expect(mounted.store.getGameSessionRuntime(GAME_REF)?.sessionId).toBe('newest-session')
     expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
     expect(mounted.api.sqliteSaveResource).not.toHaveBeenCalled()
+  })
+
+  it('honors canTerminate false in menus, launch confirmation, detail actions, and the final terminate call', async () => {
+    const game = makeResource('Game', GAME_REF.resourceId, { name: 'QA manual process' })
+    const mounted = await mountGrv([game])
+    const toast = vi.spyOn(notify, 'toast')
+    const cannotTerminate = makeSnapshot(GAME_REF, 'manual-session', {
+      runtimeSequence: 3,
+      binding: 'manual',
+      canTerminate: false,
+    })
+    mounted.store.applyGameSessionSnapshot(cannotTerminate)
+    await nextTick()
+
+    expect(resourceCard(mounted.wrapper, game).element.classList.contains('grv-media-card--non-terminable')).toBe(true)
+    const menu = await openResourceMenu(mounted.wrapper, game)
+    expect(flattenItems(menu).some((item) => item.key === 'terminate')).toBe(false)
+    mounted.wrapper.vm.handleDetailAction('terminate', game)
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+
+    await resourceCard(mounted.wrapper, game).vm.emitResourceAction(new MouseEvent('click'))
+    await flushPromises()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(mounted.api.launchGameSession).not.toHaveBeenCalled()
+
+    const manualAllowed = makeSnapshot(GAME_REF, 'manual-session', {
+      runtimeSequence: 4,
+      binding: 'manual',
+      canTerminate: true,
+    })
+    mounted.store.applyGameSessionSnapshot(manualAllowed)
+    const allowedMenu = await openResourceMenu(mounted.wrapper, game)
+    expect(flattenItems(allowedMenu).some((item) => item.key === 'terminate')).toBe(true)
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    mounted.store.applyGameSessionSnapshot(makeSnapshot(GAME_REF, 'manual-session', {
+      runtimeSequence: 5,
+      binding: 'manual',
+      canTerminate: false,
+    }))
+    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await flushPromises()
+
+    expect(mounted.api.terminateGameSession).not.toHaveBeenCalled()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+
+    mounted.store.applyGameSessionSnapshot(makeSnapshot(GAME_REF, 'manual-session', {
+      runtimeSequence: 6,
+      binding: 'manual',
+      canTerminate: true,
+    }))
+    mounted.wrapper.vm.handleDetailAction('terminate', game)
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
+    await nextTick()
+    const detailConfirmButton = mounted.wrapper.find('.modal-overlay .btn-confirm')
+    expect(detailConfirmButton.exists()).toBe(true)
+    mounted.store.applyGameSessionSnapshot(makeSnapshot(GAME_REF, 'manual-session', {
+      runtimeSequence: 7,
+      binding: 'manual',
+      canTerminate: false,
+    }))
+    await nextTick()
+    const changedCapabilityConfirmButton = mounted.wrapper.find('.modal-overlay .btn-confirm')
+    expect(changedCapabilityConfirmButton.exists()).toBe(true)
+    await changedCapabilityConfirmButton.trigger('click')
+    await flushPromises()
+
+    expect(mounted.api.terminateGameSession).not.toHaveBeenCalled()
+    expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
+    expect(toast).toHaveBeenCalledWith(
+      'warning',
+      String(i18n.global.t('common.error')),
+      String(i18n.global.t('views.gameProcessBinding.nonTerminable')),
+    )
+  })
+
+  it('hides only the real detail terminate action when the current session forbids it', async () => {
+    const game = makeResource('Game', GAME_REF.resourceId, { name: 'QA detail capability' })
+    const mounted = await mountGrv([game], undefined, { renderResourceDetail: true })
+    mounted.store.applyGameSessionSnapshot(makeSnapshot(GAME_REF, 'detail-session', {
+      runtimeSequence: 3,
+      canTerminate: false,
+    }))
+
+    mounted.wrapper.vm.showDetail(game)
+    await mounted.wrapper.vm.onRightPanelToggle(true)
+    await settleUi()
+
+    const detail = mounted.wrapper.findComponent(DetailPanel)
+    expect(detail.exists()).toBe(true)
+    expect(mounted.wrapper.findComponent(ResourceLibraryContextContent).exists()).toBe(true)
+    expect(detail.props('isRunning')).toBe(true)
+    expect(detail.props('canTerminate')).toBe(false)
+    expect(detail.find('.btn-stop-game').exists()).toBe(false)
+    expect(detail.find('.btn-play').exists()).toBe(false)
+    expect(mounted.store.isGameSessionRunning(GAME_REF)).toBe(true)
+
+    mounted.store.applyGameSessionSnapshot(makeSnapshot(GAME_REF, 'detail-session', {
+      runtimeSequence: 4,
+      canTerminate: true,
+    }))
+    await settleUi()
+
+    expect(detail.props('isRunning')).toBe(true)
+    expect(detail.props('canTerminate')).toBe(true)
+    expect(detail.find('.btn-stop-game').exists()).toBe(true)
+    expect(mounted.store.isGameSessionRunning(GAME_REF)).toBe(true)
+  })
+
+  it('keeps explicit detail actions by default and filters only terminate when forbidden', () => {
+    const game = makeResource('Game', GAME_REF.resourceId, { name: 'QA explicit detail action' })
+    const explicitActions = [{
+      key: 'terminate',
+      icon: 'icon:stop',
+      label: '结束游戏',
+      class: 'btn-stop-game',
+    }]
+    const mountDetail = (canTerminate?: boolean): DetailPanelTestWrapper => mount(DetailPanel, {
+      props: {
+        visible: true,
+        embedded: true,
+        item: game,
+        type: 'game',
+        isRunning: true,
+        actions: explicitActions,
+        ...(canTerminate === undefined ? {} : { canTerminate }),
+      },
+      global: {
+        plugins: [i18n],
+        stubs: {
+          AppIcon: simpleStub('<span />'),
+          'fun-rate': simpleStub('<span />'),
+          'fun-tag': simpleStub('<span />'),
+        },
+      },
+    }) as DetailPanelTestWrapper
+
+    const defaultAllowed = mountDetail()
+    expect(defaultAllowed.props('canTerminate')).toBe(true)
+    expect(defaultAllowed.props('isRunning')).toBe(true)
+    expect(defaultAllowed.find('.btn-stop-game').exists()).toBe(true)
+    defaultAllowed.unmount()
+
+    const explicitlyForbidden = mountDetail(false)
+    expect(explicitlyForbidden.props('isRunning')).toBe(true)
+    expect(explicitlyForbidden.find('.btn-stop-game').exists()).toBe(false)
+    explicitlyForbidden.unmount()
   })
 
   it('renders the committed base plus only the unaccounted seconds without ticking the resource model', async () => {

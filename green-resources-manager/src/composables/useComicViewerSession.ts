@@ -146,12 +146,21 @@ export interface ComicViewerSessionController {
   /** 详情预览到查看器的显式 handoff：原子提交 album/pages/index/open 快照并触发浏览回调。 */
   openFromPreview: (input: { album: unknown; pages: readonly string[]; initialPageIndex: number }) => void
   /** 页面变化委托：仅合法索引更新 currentPageIndex；dispose 后无副作用。 */
-  changePage: (index: number) => void
+  changePage: (index: number) => boolean
 }
 
 /** 类型收窄：可索引记录（不使用类型逃逸断言）。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
+}
+
+function initialPageIndex(album: unknown, pageCount: number): number {
+  if (!isRecord(album) || pageCount <= 0) return 0
+  const resourceType = BaseResources.extractPrimitiveValue(album['resourceType'])
+  if (typeof resourceType !== 'string' || resourceType.trim().toLowerCase() !== 'manga') return 0
+  const currentPage = BaseResources.extractPrimitiveValue(album['currentPage'])
+  if (typeof currentPage !== 'number' || !Number.isInteger(currentPage) || currentPage < 1) return 0
+  return Math.min(currentPage, pageCount) - 1
 }
 
 /**
@@ -296,6 +305,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     const singleImageExt = /\.(jpg|jpeg|png|gif|bmp|webp|svg|ico|tiff|tif|heic|heif)$/i
     if (singleImageExt.test(filePath.trim())) {
       pages.value = [filePath]
+      currentPageIndex.value = initialPageIndex(album, pages.value.length)
       return { ok: true, pageCount: 1, lease }
     }
 
@@ -307,6 +317,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
         if (!isCurrentRequest(gen)) return { ok: false, pageCount: 0, code: 'STALE' }
         if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
           pages.value = resp.files.map((entry: string) => createArchiveEntryUrl(filePath, entry))
+          currentPageIndex.value = initialPageIndex(album, pages.value.length)
           return { ok: true, pageCount: pages.value.length, lease }
         }
         if (resp.success) {
@@ -330,6 +341,7 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
         if (!isCurrentRequest(gen)) return { ok: false, pageCount: 0, code: 'STALE' }
         if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
           pages.value = resp.files
+          currentPageIndex.value = initialPageIndex(album, pages.value.length)
           return { ok: true, pageCount: pages.value.length, lease }
         }
         if (resp.success) {
@@ -380,7 +392,10 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     const snapshot = [...input.pages]
     currentAlbum.value = input.album
     pages.value = snapshot
-    currentPageIndex.value = input.initialPageIndex
+    const requestedIndex = Number.isInteger(input.initialPageIndex) ? input.initialPageIndex : 0
+    currentPageIndex.value = snapshot.length === 0
+      ? 0
+      : Math.min(Math.max(requestedIndex, 0), snapshot.length - 1)
     isOpen.value = true
     // 浏览 activity/save 回调（非致命：失败不破坏已确认的查看器会话）
     if (onViewActivity) {
@@ -392,11 +407,11 @@ export function useComicViewerSession(deps: ComicViewerSessionDeps): ComicViewer
     }
   }
 
-  function changePage(index: number): void {
-    if (disposed) return
-    if (index >= 0 && index < pages.value.length) {
-      currentPageIndex.value = index
-    }
+  function changePage(index: number): boolean {
+    if (disposed || !Number.isInteger(index) || index < 0 || index >= pages.value.length) return false
+    if (currentPageIndex.value === index) return false
+    currentPageIndex.value = index
+    return true
   }
 
   return {

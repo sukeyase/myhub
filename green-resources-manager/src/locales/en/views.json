@@ -120,5 +120,38 @@
       "untitled": "Untitled resource",
       "tagAction": "Filter by this tag"
     }
+  },
+  "gameProcessBinding": {
+    "entry": "Choose game process",
+    "launchUnconfirmed": "Startup has not been confirmed, so playtime has not started. If the game is already open, you can select its actual process.",
+    "nonTerminable": "The library cannot force this process to close. Quit from the game itself.",
+    "title": "Choose the running game process",
+    "timing": "Playtime starts after confirmation",
+    "candidates": "Available processes",
+    "candidateCount": "{count} available",
+    "refresh": "Refresh",
+    "loading": "Reading available processes…",
+    "empty": "No selectable process was found. Make sure the game is open, then refresh.",
+    "unavailable": "Processes are temporarily unavailable. Refresh and try again.",
+    "truncated": "Only some processes are shown. If the game is missing, refresh the list.",
+    "expired": "This process list has expired. Refresh and choose again.",
+    "stale": "The selected process has exited or changed. Refresh and choose again.",
+    "alreadyBound": "This process is already tracked for another resource. Choose another process or refresh.",
+    "exitFinishing": "The library is closing and cannot bind a process right now.",
+    "attemptEnded": "This tracking attempt has ended.",
+    "confirming": "Binding…",
+    "checkingResult": "Checking the binding status…",
+    "previousOperation": "Checking the status of the previous operation…",
+    "canceling": "Discarding this tracking attempt…",
+    "unconfirmed": "The binding status could not be confirmed. Reopen this tracking attempt later.",
+    "cancelFailed": "This tracking attempt could not be discarded. Try again later.",
+    "confirm": "Bind and start tracking",
+    "later": "Choose later",
+    "abandon": "Discard tracking attempt",
+    "close": "Close",
+    "hint": "Choose a running game process. Tracking starts after the binding is confirmed.",
+    "pid": "PID {pid}",
+    "windowTitle": "Window: {title}",
+    "startedAt": "Started {date}"
   }
 }

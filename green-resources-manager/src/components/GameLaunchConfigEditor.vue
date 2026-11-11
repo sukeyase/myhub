@@ -83,6 +83,7 @@ type Copy = {
 	customTemplateRequired: string
 	customEntryHint: string
 	customSelfOnly: string
+	customChildTracking: string
 	unsupportedEntryKind: string
 	pickerBusy: string
 	previewAction: string
@@ -159,6 +160,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		customTemplateRequired: '该自定义启动器尚未配置参数模板，请先在设置中编辑并保存模板。',
 		customEntryHint: '自定义入口可以留空，也可选择文件或目录；跨卷入口会保存为绝对路径。',
 		customSelfOnly: '只跟踪所选主程序；它另行启动的子进程暂不计入运行时长。',
+		customChildTracking: '尝试自动关联启动的游戏进程；无法确定时可手动选择。确认后开始计时。',
 		unsupportedEntryKind: '当前工具不支持 XP3 入口。',
 		pickerBusy: '正在选择…',
 		previewAction: '预览启动计划',
@@ -233,6 +235,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		customTemplateRequired: '此自訂啟動器尚未設定參數範本，請先在設定中編輯並儲存範本。',
 		customEntryHint: '自訂入口可留空，也可選擇檔案或目錄；跨磁碟區入口會以絕對路徑儲存。',
 		customSelfOnly: '只追蹤所選主程式；它另行啟動的子程序暫不計入執行時間。',
+		customChildTracking: '嘗試自動關聯啟動的遊戲程序；無法確定時可手動選擇。確認後開始計時。',
 		unsupportedEntryKind: '目前工具不支援 XP3 入口。',
 		pickerBusy: '正在選擇…',
 		previewAction: '預覽啟動計畫',
@@ -307,6 +310,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		customTemplateRequired: 'This custom launcher has no argument template yet. Edit and save its template in Settings first.',
 		customEntryHint: 'A custom entry is optional. Choose a file or directory; entries on another volume are stored as absolute paths.',
 		customSelfOnly: 'Only the selected root program is tracked. Child-process time is not included yet.',
+		customChildTracking: 'The app will try to associate a launched game process automatically. If it cannot determine which process to use, you can choose one manually. Timing starts after you confirm.',
 		unsupportedEntryKind: 'This launcher does not support an XP3 entry.',
 		pickerBusy: 'Selecting…',
 		previewAction: 'Preview launch plan',
@@ -381,6 +385,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		customTemplateRequired: 'このカスタムランチャーには引数テンプレートがありません。先に設定で編集して保存してください。',
 		customEntryHint: 'カスタム入口は省略できます。ファイルまたはディレクトリを選択してください。別ボリュームの入口は絶対パスで保存します。',
 		customSelfOnly: '選択したルートプログラムだけを追跡します。子プロセスの時間はまだ含まれません。',
+		customChildTracking: '起動したゲームのプロセスを自動で関連付けます。特定できない場合は手動で選択できます。確認後に計測を開始します。',
 		unsupportedEntryKind: 'このランチャーは XP3 入口に対応していません。',
 		pickerBusy: '選択中…',
 		previewAction: '起動計画をプレビュー',
@@ -1564,11 +1569,18 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 					{{ copy.customTemplateRequired }}
 				</p>
 				<p
-					v-else-if="selectedCustomProfile"
+					v-else-if="selectedCustomProfile?.customLaunch.lifecycle === 'self'"
 					class="game-launch-config-editor__hint"
 					data-state="custom-self-only"
 				>
 					{{ copy.customSelfOnly }}
+				</p>
+				<p
+					v-else-if="selectedCustomProfile?.customLaunch.lifecycle === 'child'"
+					class="game-launch-config-editor__hint"
+					data-state="custom-child-tracking"
+				>
+					{{ copy.customChildTracking }}
 				</p>
 				<p
 					v-else-if="selectedToolProfile && !selectedToolAdapter"

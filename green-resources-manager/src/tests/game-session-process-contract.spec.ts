@@ -503,8 +503,8 @@ describe('game session service through its registered IPC entry points', () => {
         success: true,
         session: { resourceRef: ref, phase: 'running', statsStatus: 'saved', statsRevision: 1 },
       })
-      expect(gateSettled).toBe(true)
       await expect(gatePromise).resolves.toEqual({ ok: true })
+      expect(gateSettled).toBe(true)
       expect(fixture.statsWrites.filter(write => write.phase === 'start')).toHaveLength(1)
       expect(fixture.registrationOptions.get('launch-game-session')).toEqual({ allowedRoles: ['main', 'folder'] })
       expect(fixture.registrationOptions.get('terminate-game-session')).toEqual({ allowedRoles: ['main', 'folder'] })

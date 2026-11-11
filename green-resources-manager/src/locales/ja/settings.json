@@ -476,6 +476,15 @@
     "saveFailed": "小説設定を保存できませんでした。",
     "testFailed": "小説設定の確認に失敗しました: {error}"
   },
+  "gameLaunchTools": {
+    "lifecycleLabel": "カスタムランチャーの追跡対象",
+    "lifecycleSelf": "自身のプロセス",
+    "lifecycleChild": "起動したゲームのプロセス",
+    "lifecycleSelfDescription": "カスタムランチャー自身のプロセスのみを追跡します。",
+    "lifecycleChildDescription": "起動したゲームのプロセスを自動で関連付けます。特定できない場合は手動で選択できます。確認後に計測を開始します。",
+    "profileSelfSummary": "カスタムランチャー（自身のプロセス）",
+    "profileChildSummary": "カスタムランチャー（ゲームのプロセス）"
+  },
   "audioPlayer": {
     "position": "プレーヤーの位置",
     "description": "左ナビゲーションに曲のカバーを表示します。クリックすると選曲・再生操作が開きます。下部プレーヤーも選べます。",

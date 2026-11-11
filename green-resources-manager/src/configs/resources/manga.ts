@@ -72,6 +72,12 @@ export class Manga extends BaseResources {
 		defaultValue: 0
 	})
 
+	/** 最后阅读页（1-based；0 表示尚未记录位置） */
+	currentPage: ResourceField<number> = new ResourceField<number>({
+		saveable: true,
+		defaultValue: 0
+	})
+
 	// 每次查看的时间记录（ISO 字符串数组，按时间升序）
 	visitedSessions: ResourceField<string[]> = new ResourceField<string[]>({
 		saveable: true,
@@ -114,6 +120,7 @@ export class Manga extends BaseResources {
 			resourcePath: this.resourcePath.value || '',
 			openWith: cloneOpenWithJsonValue(this.openWith.value),
 			coverPath: this.coverPath.value || '',
+			currentPage: this.currentPage.value ?? 0,
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,

@@ -476,6 +476,15 @@
     "saveFailed": "Could not save novel settings.",
     "testFailed": "Novel settings verification failed: {error}"
   },
+  "gameLaunchTools": {
+    "lifecycleLabel": "Custom launcher tracking",
+    "lifecycleSelf": "Launcher process",
+    "lifecycleChild": "Launched game process",
+    "lifecycleSelfDescription": "Tracks only the custom launcher process.",
+    "lifecycleChildDescription": "The app will try to associate a launched game process automatically. If it cannot determine which process to use, you can choose one manually. Timing starts after you confirm.",
+    "profileSelfSummary": "Custom launcher (launcher process)",
+    "profileChildSummary": "Custom launcher (game process)"
+  },
   "audioPlayer": {
     "position": "Player position",
     "description": "Show the song cover in the left navigation rail. Click it for tracks and playback controls, or keep the bottom player.",

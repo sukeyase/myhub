@@ -46,6 +46,7 @@ describe('custom game launch template planner', () => {
 
     expect(result).toEqual({
       ok: true,
+      lifecycle: 'self',
       executablePath: 'D:\\Tools\\Runner.exe',
       args: [
         '--resource-dir=C:\\Games\\Title',
@@ -90,6 +91,7 @@ describe('custom game launch template planner', () => {
 
     expect(result).toEqual({
       ok: true,
+      lifecycle: 'self',
       executablePath: 'D:\\Tools\\Runner.exe',
       args: [
         'C:\\Games\\Title',
@@ -130,6 +132,7 @@ describe('custom game launch template planner', () => {
 
     expect(result).toEqual({
       ok: true,
+      lifecycle: 'self',
       executablePath: 'D:\\Tools\\Runner.exe',
       args: [
         '--path=E:\\自定义 工具\\游戏入口\\boot.rom',
@@ -168,6 +171,7 @@ describe('custom game launch template planner', () => {
 
     expect(result).toEqual({
       ok: true,
+      lifecycle: 'self',
       executablePath: 'D:\\Tools\\Runner.exe',
       args: ['C:\\Games\\Title'],
       cwd: 'C:\\Games\\Title',
@@ -222,8 +226,43 @@ describe('custom game launch template planner', () => {
     })).toEqual({ ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' })
     expect(validateCustomLaunchTemplate({
       version: 1,
-      lifecycle: 'child',
+      lifecycle: 'future-lifecycle',
       argv: [{ kind: 'extraArgs' }],
     })).toEqual({ ok: false, code: 'CUSTOM_MODE_UNSUPPORTED' })
+  })
+
+  it('preserves the child lifecycle in the shared execution plan', () => {
+    const childProfile: GameLaunchToolProfileCustomV3 = {
+      ...PROFILE,
+      customLaunch: {
+        version: 1,
+        lifecycle: 'child',
+        argv: [
+          { kind: 'arg', parts: [{ kind: 'token', token: 'resourceDirectory' }] },
+          { kind: 'extraArgs' },
+        ],
+      },
+    }
+    expect(validateCustomLaunchTemplate(childProfile.customLaunch)).toEqual({
+      ok: true,
+      value: childProfile.customLaunch,
+    })
+    expect(buildCustomGameLaunchPlan({
+      profile: childProfile,
+      config: config(null, ['--owned']),
+      resolvedResourcePath: 'C:\\Games\\Title\\game.exe',
+      resourceKind: 'file',
+    })).toEqual({
+      ok: true,
+      lifecycle: 'child',
+      executablePath: 'D:\\Tools\\Runner.exe',
+      args: ['C:\\Games\\Title', '--owned'],
+      cwd: 'C:\\Games\\Title',
+      entryPath: null,
+      resourceDirectory: 'C:\\Games\\Title',
+      resourceFile: 'C:\\Games\\Title\\game.exe',
+      entryFile: null,
+      entryDirectory: null,
+    })
   })
 })

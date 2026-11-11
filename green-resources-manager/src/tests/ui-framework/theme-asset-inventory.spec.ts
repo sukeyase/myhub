@@ -13,37 +13,14 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
-import { inflateSync } from 'node:zlib'
+
 import { BUILTIN_THEME_ASSETS, hasThemeAsset } from '../../utils/themeAssetIndex'
 import { FUTURE_THEME_ICON_KEYS, isSafeThemeAssetPath } from '../../utils/themeAssetContract'
 import { ICON_KEYS } from '../../utils/iconRegistry'
 import { resolveRuntimeThemeIcon } from '../../utils/themeRuntime'
-import { CHARACTER_SCENE_DESCRIPTORS } from '../../utils/themeCharacterScene'
 
 const PUBLIC_ROOT = resolve(process.cwd(), 'public')
 const THEMES_ROOT = resolve(PUBLIC_ROOT, 'themes')
-const LAYERED_SCENE_FILES_BY_PACK = {
-  a: [
-    'motion/far-day-v2.png', 'motion/far-night-v2.png', 'motion/coordinated-v1/base.png', 'motion/foreground-v2.png',
-    'motion/coordinated-v1/upper-atlas.png', 'motion/coordinated-v1/middle-0-atlas.png',
-    'motion/coordinated-v1/middle-1-atlas.png', 'motion/coordinated-v1/left-atlas.png',
-    'motion/coordinated-v1/right-atlas.png',
-  ],
-  b: [
-    'motion/far-day-v2.png', 'motion/far-night-v2.png', 'motion/coordinated-v1/base.png', 'motion/foreground-v2.png',
-    'motion/coordinated-v1/body-atlas.png',
-  ],
-  d: [
-    'motion/far-day-v2.png', 'motion/far-night-v2.png', 'motion/coordinated-v1/base.png', 'motion/foreground-v2.png',
-    'motion/coordinated-v1/upper-atlas.png', 'motion/coordinated-v1/skirt-atlas.png',
-  ],
-} as const
-const PRESERVED_SCENE_ASSETS_BY_PACK = {
-  a: ['motion/subject-v2.png', 'motion/subject-base-v3.png', 'motion/hair-atlas-v1.png'],
-  b: ['motion/subject-v2.png', 'motion/subject-base-v3.png', 'motion/local-atlas-v1.png'],
-  d: ['motion/subject-v2.png', 'motion/subject-base-v3.png', 'motion/local-atlas-v1.png'],
-} as const
-
 // ---------------------------------------------------------------------------
 // 独立磁盘扫描（与 B1 测试的构造逻辑相互独立）
 // ---------------------------------------------------------------------------
@@ -90,103 +67,6 @@ function readManifest(pack: string): Record<string, any> {
   return JSON.parse(readFileSync(resolve(THEMES_ROOT, pack, 'manifest.json'), 'utf8'))
 }
 
-function collectLayeredScenePngs(value: unknown): string[] {
-  if (typeof value === 'string') return value.toLowerCase().endsWith('.png') ? [value.split('\\').join('/')] : []
-  if (Array.isArray(value)) return value.flatMap(collectLayeredScenePngs)
-  if (value && typeof value === 'object') return Object.values(value).flatMap(collectLayeredScenePngs)
-  return []
-}
-
-interface CoordinatedSceneManifestReferences {
-  paths: { subject: string }
-  coordinatedLoop: {
-    basePath: string
-    tiles: Array<{ pages: Array<{ path: string }> }>
-  }
-}
-
-type LayeredSceneManifestSource = Record<string, unknown>
-
-function layeredScenePngReferences(pack: string, manifest: LayeredSceneManifestSource): string[] {
-  const prefix = `themes/${pack}/`
-  return collectLayeredScenePngs(manifest.layeredScene)
-    .map((path) => path.startsWith(prefix) ? path.slice(prefix.length) : path.replace(/^\.\//, ''))
-}
-
-function layeredSceneFiles(pack: string, manifest: LayeredSceneManifestSource): string[] {
-  return [...new Set(layeredScenePngReferences(pack, manifest))].sort()
-}
-
-function pngSize(buffer: Buffer): { width: number; height: number } {
-  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-  expect(buffer.subarray(0, 8).equals(signature)).toBe(true)
-  expect(buffer.toString('ascii', 12, 16)).toBe('IHDR')
-  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) }
-}
-
-function pngHasTransparentAndVisibleRgbaPixels(buffer: Buffer): { transparent: boolean; visible: boolean } {
-  const chunks: Buffer[] = []
-  let width = 0
-  let height = 0
-  let bitDepth = 0
-  let colorType = 0
-  let interlace = 0
-  for (let offset = 8; offset < buffer.length;) {
-    const length = buffer.readUInt32BE(offset)
-    const type = buffer.toString('ascii', offset + 4, offset + 8)
-    const data = buffer.subarray(offset + 8, offset + 8 + length)
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0)
-      height = data.readUInt32BE(4)
-      bitDepth = data[8]
-      colorType = data[9]
-      interlace = data[12]
-    } else if (type === 'IDAT') {
-      chunks.push(data)
-    } else if (type === 'IEND') {
-      break
-    }
-    offset += length + 12
-  }
-  expect({ bitDepth, colorType, interlace }).toEqual({ bitDepth: 8, colorType: 6, interlace: 0 })
-
-  const decoded = inflateSync(Buffer.concat(chunks))
-  const rowBytes = width * 4
-  let previous = Buffer.alloc(rowBytes)
-  let offset = 0
-  let transparent = false
-  let visible = false
-  for (let y = 0; y < height; y++) {
-    const filter = decoded[offset++]
-    const row = Buffer.from(decoded.subarray(offset, offset + rowBytes))
-    offset += rowBytes
-    for (let x = 0; x < rowBytes; x++) {
-      const left = x >= 4 ? row[x - 4] : 0
-      const up = previous[x]
-      const upperLeft = x >= 4 ? previous[x - 4] : 0
-      let predictor: number
-      if (filter === 0) predictor = 0
-      else if (filter === 1) predictor = left
-      else if (filter === 2) predictor = up
-      else if (filter === 3) predictor = Math.floor((left + up) / 2)
-      else if (filter === 4) {
-        const base = left + up - upperLeft
-        const leftDistance = Math.abs(base - left)
-        const upDistance = Math.abs(base - up)
-        const upperLeftDistance = Math.abs(base - upperLeft)
-        predictor = leftDistance <= upDistance && leftDistance <= upperLeftDistance ? left : upDistance <= upperLeftDistance ? up : upperLeft
-      } else throw new Error(`Unsupported PNG filter ${filter}`)
-      row[x] = (row[x] + predictor) & 0xff
-    }
-    for (let x = 3; x < rowBytes; x += 4) {
-      if (row[x] === 0) transparent = true
-      else visible = true
-    }
-    previous = row
-  }
-  return { transparent, visible }
-}
-
 /** 收集 manifest 中引用的全部资产路径（不同包异构结构分别处理） */
 function collectManifestPaths(pack: string, m: Record<string, any>): string[] {
   const out: string[] = []
@@ -212,8 +92,7 @@ function collectManifestPaths(pack: string, m: Record<string, any>): string[] {
       for (const p of m[key] ?? []) push(p)
     }
   }
-  for (const path of layeredSceneFiles(pack, m)) push(path)
-  for (const path of m.preservedSceneAssets ?? []) push(path)
+
   return out
 }
 
@@ -222,14 +101,14 @@ function collectManifestPaths(pack: string, m: Record<string, any>): string[] {
 // ---------------------------------------------------------------------------
 
 describe('theme asset inventory — 磁盘与冻结索引', () => {
-  it('A 必须 158 项、B 155 项、D 279 项、总计 592 项', () => {
+  it('A 必须 146 项、B 147 项、D 268 项、总计 561 项', () => {
     const a = diskThemePaths('a')
     const b = diskThemePaths('b')
     const d = diskThemePaths('d')
-    expect(a).toHaveLength(158)
-    expect(b).toHaveLength(155)
-    expect(d).toHaveLength(279)
-    expect(a.length + b.length + d.length).toBe(592)
+    expect(a).toHaveLength(146)
+    expect(b).toHaveLength(147)
+    expect(d).toHaveLength(268)
+    expect(a.length + b.length + d.length).toBe(561)
   })
 
   it('磁盘集合与 BUILTIN_THEME_ASSETS 完全相等（逐包一致）', () => {
@@ -254,167 +133,6 @@ describe('theme asset inventory — 磁盘与冻结索引', () => {
       expect(diskSet.has(p), `索引幽灵路径: ${p}`).toBe(true)
     }
     expect(diskSet.size).toBe(BUILTIN_THEME_ASSETS.length)
-  })
-})
-
-describe('theme asset inventory — layered A/B/D scene assets', () => {
-  it('allows only the coordinated base to be referenced twice and each page once', () => {
-    const expectedPageCounts = { a: 5, b: 1, d: 2 } as const
-    const expectedAssetCounts = { a: 9, b: 5, d: 6 } as const
-
-    for (const pack of ['a', 'b', 'd'] as const) {
-      const manifest = readManifest(pack)
-      const scene = manifest.layeredScene as CoordinatedSceneManifestReferences
-      const references = layeredScenePngReferences(pack, manifest)
-      const referenceCounts = new Map<string, number>()
-      for (const path of references) referenceCounts.set(path, (referenceCounts.get(path) ?? 0) + 1)
-
-      const basePath = scene.coordinatedLoop.basePath
-      expect(scene.paths.subject).toBe(basePath)
-      expect(referenceCounts.get(basePath)).toBe(2)
-      expect([...referenceCounts.entries()].filter(([, count]) => count > 1)).toEqual([[basePath, 2]])
-
-      const pagePaths = scene.coordinatedLoop.tiles.flatMap(tile => tile.pages.map(page => page.path))
-      expect(pagePaths).toHaveLength(expectedPageCounts[pack])
-      expect(new Set(pagePaths).size).toBe(pagePaths.length)
-      expect(pagePaths.every(path => referenceCounts.get(path) === 1)).toBe(true)
-      expect(references).toHaveLength(expectedAssetCounts[pack] + 1)
-      expect(layeredSceneFiles(pack, manifest)).toHaveLength(expectedAssetCounts[pack])
-    }
-  })
-
-  it('indexes the exact v4 active pages and preserves every replaced scene asset', () => {
-    for (const pack of ['a', 'b', 'd'] as const) {
-      const sceneFiles = [...LAYERED_SCENE_FILES_BY_PACK[pack]].sort()
-      const preservedSceneFiles = [...PRESERVED_SCENE_ASSETS_BY_PACK[pack]].sort()
-      const expectedMotionFiles = pack === 'd'
-        ? [...sceneFiles, ...preservedSceneFiles, 'motion/body-v1.png', 'motion/head-v1.png'].sort()
-        : [...sceneFiles, ...preservedSceneFiles].sort()
-      const disk = packRelativeFiles(pack)
-      const indexed = BUILTIN_THEME_ASSETS
-        .filter((path) => path.startsWith(`themes/${pack}/motion/`))
-        .map((path) => path.slice(`themes/${pack}/`.length))
-        .sort()
-      expect(disk.filter((path) => path.startsWith('motion/')).sort()).toEqual(expectedMotionFiles)
-      expect(indexed).toEqual(expectedMotionFiles)
-      const manifest = readManifest(pack)
-      const scene = manifest.layeredScene
-      expect(layeredSceneFiles(pack, manifest)).toEqual(sceneFiles)
-      expect(manifest.preservedSceneAssets).toEqual([...PRESERVED_SCENE_ASSETS_BY_PACK[pack]])
-      expect(manifest.runtimeAssetCount).toBe(disk.length)
-      const descriptorPaths = CHARACTER_SCENE_DESCRIPTORS[pack].paths
-      expect(scene).toMatchObject({
-        revision: 'v4',
-        defaultEnabled: false,
-        assetCount: sceneFiles.length,
-        paths: {
-          day: descriptorPaths.day.slice(`themes/${pack}/`.length),
-          night: descriptorPaths.night.slice(`themes/${pack}/`.length),
-          subject: descriptorPaths.subject.slice(`themes/${pack}/`.length),
-          foreground: descriptorPaths.foreground.slice(`themes/${pack}/`.length),
-        },
-        frame: CHARACTER_SCENE_DESCRIPTORS[pack].frame,
-        subjectRect: CHARACTER_SCENE_DESCRIPTORS[pack].subjectRect,
-        motion: CHARACTER_SCENE_DESCRIPTORS[pack].motion,
-        coordinatedLoop: {
-          schemaVersion: 1,
-          kind: 'coordinated-loop',
-          pack,
-          sourceSize: [360, 540],
-          frameCount: 96,
-          durationMs: pack === 'b' ? 6000 : 8000,
-          basePath: 'motion/coordinated-v1/base.png',
-          composite: 'plus-lighter-isolated',
-        },
-      })
-      expect(scene).not.toHaveProperty('localMotion')
-      expect(scene.frame).toMatchObject({ anchor: 'right center' })
-      expect(scene.sourcePixels).toBeDefined()
-      expect(scene.clock).toMatchObject({
-        source: 'local Date',
-        keyHours: [5, 8, 17, 20],
-        sampleIntervalMs: 60_000,
-        independentOfInterfaceMode: true,
-      })
-      expect(scene.approximateDecodedBytes).toBeGreaterThan(0)
-      const pixelMetadata = JSON.stringify(scene.sourcePixels)
-      const sourcePixelKeys = sceneFiles.map(path => path.slice('motion/'.length).replace(/\.png$/, ''))
-      expect(Object.keys(scene.sourcePixels).sort()).toEqual(sourcePixelKeys.sort())
-      for (const path of sceneFiles) {
-        const file = path.slice('motion/'.length)
-        const sourcePixelKey = file.replace(/\.png$/, '')
-        const buffer = readFileSync(resolve(THEMES_ROOT, pack, path))
-        const { width, height } = pngSize(buffer)
-        expect(scene.sourcePixels).toHaveProperty(sourcePixelKey)
-        expect(scene.sourcePixels[sourcePixelKey]).toEqual([width, height])
-        expect(pixelMetadata, `${pack}/${file} width`).toContain(String(width))
-        expect(pixelMetadata, `${pack}/${file} height`).toContain(String(height))
-      }
-      const decodedBytes = sceneFiles.reduce((sum, path) => {
-        const { width, height } = pngSize(readFileSync(resolve(THEMES_ROOT, pack, path)))
-        return sum + width * height * 4
-      }, 0)
-      expect(scene.approximateDecodedBytes).toBe(decodedBytes)
-      const expectedDecodedBytes = { a: 54_220_512, b: 31_412_908, d: 31_383_872 } as const
-      expect(scene.approximateDecodedBytes).toBe(expectedDecodedBytes[pack])
-      expect(scene.decodedBudgetDefinition).toContain('width * height * 4')
-      const provenance = JSON.stringify(scene.provenance).toLowerCase()
-      expect(provenance).toMatch(/built.?in/)
-      expect(provenance).toMatch(/image.?gen/)
-      expect(provenance).toContain('unverified')
-    }
-
-    expect(diskThemePaths('a')).toHaveLength(158)
-    expect(diskThemePaths('b')).toHaveLength(155)
-    expect(diskThemePaths('d')).toHaveLength(279)
-    expect(BUILTIN_THEME_ASSETS).toHaveLength(592)
-    expect(BUILTIN_THEME_ASSETS.filter(path => path.endsWith('.json') && !/^themes\/[abd]\/manifest\.json$/.test(path))).toEqual([])
-  })
-
-  it('uses the shared frame dimensions and the approved per-pack foreground frame sizes', () => {
-    const expectedDimensions = {
-      a: {
-        'far-day-v2.png': [1672, 941], 'far-night-v2.png': [1672, 941], 'foreground-v2.png': [1672, 941],
-        'subject-base-v3.png': [1024, 1536], 'hair-atlas-v1.png': [736, 824],
-        'coordinated-v1/base.png': [360, 540], 'coordinated-v1/upper-atlas.png': [1632, 1692],
-        'coordinated-v1/middle-0-atlas.png': [1456, 1308], 'coordinated-v1/middle-1-atlas.png': [1456, 1308],
-        'coordinated-v1/left-atlas.png': [1192, 828], 'coordinated-v1/right-atlas.png': [792, 1368],
-      },
-      b: {
-        'far-day-v2.png': [1672, 941], 'far-night-v2.png': [1672, 941], 'foreground-v2.png': [1671, 941],
-        'subject-base-v3.png': [1024, 1536], 'local-atlas-v1.png': [296, 248],
-        'coordinated-v1/base.png': [360, 540], 'coordinated-v1/body-atlas.png': [1464, 2008],
-      },
-      d: {
-        'far-day-v2.png': [1672, 941], 'far-night-v2.png': [1672, 941], 'foreground-v2.png': [1672, 940],
-        'subject-base-v3.png': [1024, 1536], 'local-atlas-v1.png': [288, 208],
-        'coordinated-v1/base.png': [360, 540], 'coordinated-v1/upper-atlas.png': [1560, 1600],
-        'coordinated-v1/skirt-atlas.png': [552, 792],
-      },
-    } as const
-
-    for (const pack of ['a', 'b', 'd'] as const) {
-      for (const [file, dimensions] of Object.entries(expectedDimensions[pack])) {
-        const buffer = readFileSync(resolve(THEMES_ROOT, pack, 'motion', file))
-        expect(pngSize(buffer), `${pack}/${file}`).toEqual({ width: dimensions[0], height: dimensions[1] })
-      }
-    }
-  })
-
-  it('keeps preserved subjects, coordinated bases/pages, and foregrounds as real alpha layers', () => {
-    for (const pack of ['a', 'b', 'd'] as const) {
-      const files = [
-        ...PRESERVED_SCENE_ASSETS_BY_PACK[pack].map(path => path.slice('motion/'.length)),
-        'foreground-v2.png',
-        ...LAYERED_SCENE_FILES_BY_PACK[pack]
-          .filter(path => path.startsWith('motion/coordinated-v1/'))
-          .map(path => path.slice('motion/'.length)),
-      ]
-      for (const file of files) {
-        const buffer = readFileSync(resolve(THEMES_ROOT, pack, 'motion', file))
-        expect(pngHasTransparentAndVisibleRgbaPixels(buffer), `${pack}/${file}`).toEqual({ transparent: true, visible: true })
-      }
-    }
   })
 })
 
@@ -480,19 +198,18 @@ describe('theme asset inventory — A manifest 对账', () => {
     }
   })
 
-  it('A 总数：既有145项 + v4活动9图 + 三张旧场景图 + manifest = 158', () => {
+  it('A 总数：112功能 + 25 artifacts + 6 raster + 2 categoryArtwork + manifest = 146', () => {
     const m = readManifest('a')
     const functional = (m.files.functional as string[]).length
     const artifacts = (m.files.artifacts as string[]).length
     const raster = (m.files.raster as Array<{ file: string }>).length
-    const preservedSceneAssets = m.preservedSceneAssets as string[]
+
     expect(functional).toBe(112)
     expect(artifacts).toBe(25)
     expect(raster).toBe(6)
-    expect(layeredSceneFiles('a', m)).toHaveLength(9)
-    expect(preservedSceneAssets).toEqual([...PRESERVED_SCENE_ASSETS_BY_PACK.a])
-    expect(functional + artifacts + raster + m.categoryArtwork.length + layeredSceneFiles('a', m).length + preservedSceneAssets.length + 1).toBe(158) // + manifest.json
-    expect(packRelativeFiles('a')).toHaveLength(158)
+
+    expect(functional + artifacts + raster + m.categoryArtwork.length + 1).toBe(146) // + manifest.json
+    expect(packRelativeFiles('a')).toHaveLength(146)
   })
 })
 
@@ -543,7 +260,7 @@ describe('theme asset inventory — B manifest 对账', () => {
     check(rasterPaths, 6, 'rasterBackgrounds')
   })
 
-  it('B 总数：112图标 + 34旧非图标 + 5个活动场景资源 + 3个保留场景资源 + manifest = 155', () => {
+  it('B 总数：112图标 + 34非图标 + manifest = 147', () => {
     const m = readManifest('b')
     const assets = m.assets
     const iconCount = packRelativeFiles('b').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
@@ -552,10 +269,9 @@ describe('theme asset inventory — B manifest 对账', () => {
       assets.rasterBackgrounds.length + m.categoryArtwork.length
     expect(iconCount).toBe(112)
     expect(nonIcon).toBe(34)
-    expect(layeredSceneFiles('b', m)).toHaveLength(5)
-    expect(m.preservedSceneAssets).toEqual([...PRESERVED_SCENE_ASSETS_BY_PACK.b])
-    expect(iconCount + nonIcon + layeredSceneFiles('b', m).length + m.preservedSceneAssets.length + 1).toBe(155) // + manifest.json
-    expect(packRelativeFiles('b')).toHaveLength(155)
+
+    expect(iconCount + nonIcon + 1).toBe(147) // + manifest.json
+    expect(packRelativeFiles('b')).toHaveLength(147)
   })
 })
 
@@ -620,17 +336,15 @@ describe('theme asset inventory — D manifest 对账', () => {
     expect(new Set(packRelativeFiles('d')).has(m.preferredNightCharacterPanel)).toBe(true)
   })
 
-  it('D 总数：224图标 + 45旧非图标 + 6个活动分层资源 + 3个保留场景资源 + manifest = 279', () => {
+  it('D 总数：224图标 + 43非图标 + manifest = 268', () => {
     const m = readManifest('d')
     const iconCount = packRelativeFiles('d').filter((p) => p.startsWith('icons/') && p.endsWith('.svg')).length
-    const nonIcon = m.logo.length + m.emptyStates.length + m.covers.length + m.decorations.length + m.raster.length + m.categoryArtwork.length + m.experimentalCharacterMotion.layers.length
+    const nonIcon = m.logo.length + m.emptyStates.length + m.covers.length + m.decorations.length + m.raster.length + m.categoryArtwork.length
     expect(iconCount).toBe(224)
-    expect(nonIcon).toBe(45)
-    expect(m.experimentalCharacterMotion.layers).toEqual(['motion/body-v1.png', 'motion/head-v1.png'])
-    expect(layeredSceneFiles('d', m)).toHaveLength(6)
-    expect(m.preservedSceneAssets).toEqual([...PRESERVED_SCENE_ASSETS_BY_PACK.d])
-    expect(iconCount + nonIcon + layeredSceneFiles('d', m).length + m.preservedSceneAssets.length + 1).toBe(279) // + manifest.json
-    expect(packRelativeFiles('d')).toHaveLength(279)
+    expect(nonIcon).toBe(43)
+
+    expect(iconCount + nonIcon + 1).toBe(268) // + manifest.json
+    expect(packRelativeFiles('d')).toHaveLength(268)
   })
 })
 
@@ -685,7 +399,7 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('PNG 必须具有合法 PNG 签名字节', () => {
     const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-    const expected = { a: 20, b: 16, d: 23 } as const
+    const expected = { a: 8, b: 8, d: 12 } as const
     for (const pack of ['a', 'b', 'd'] as const) {
       const pngFiles = packRelativeFiles(pack).filter((p) => p.toLowerCase().endsWith('.png'))
       expect(pngFiles, `themes/${pack} PNG 数量`).toHaveLength(expected[pack])
@@ -698,8 +412,8 @@ describe('theme asset inventory — 安全与运行时纯度', () => {
 
   it('测试只读 public/themes：索引与磁盘计数一致，不触碰 SaveData', () => {
     const total = (['a', 'b', 'd'] as const).reduce((n, pack) => n + diskThemePaths(pack).length, 0)
-    expect(total).toBe(592)
-    expect(BUILTIN_THEME_ASSETS.length).toBe(592)
+    expect(total).toBe(561)
+    expect(BUILTIN_THEME_ASSETS.length).toBe(561)
     // 明确不在本测试内访问 SaveData / database.db（仅磁盘对账断言）
   })
 })

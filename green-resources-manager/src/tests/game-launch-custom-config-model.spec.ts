@@ -154,17 +154,34 @@ describe('custom game launch config model', () => {
       .toEqual({ ok: false, code: 'INVALID_GAME_LAUNCH_TOOLS' })
   })
 
-  it('rejects child and unknown lifecycle modes before producing a V3 profile', () => {
-    for (const lifecycle of ['child', 'future-mode']) {
-      const result = validateGameLaunchTools({
-        version: 3,
-        profiles: [{
-          ...legacyCustomV1,
-          customLaunch: { ...template(), lifecycle },
-        }],
-      })
-      expect(result).toEqual({ ok: false, code: 'CUSTOM_MODE_UNSUPPORTED' })
+  it('accepts and clones child lifecycle while preserving rejection of unknown modes', () => {
+    const childRegistry = {
+      version: 3,
+      profiles: [{
+        ...legacyCustomV1,
+        customLaunch: { ...template(), lifecycle: 'child' },
+      }],
     }
+    const validatedChild = validateGameLaunchTools(childRegistry)
+    expect(validatedChild.ok).toBe(true)
+    if (!validatedChild.ok) throw new Error('Expected the supported child lifecycle to validate')
+    const validatedProfile = requireCustomProfile(requireV3Registry(validatedChild.value).profiles[0]!)
+    expect(validatedProfile.customLaunch.lifecycle).toBe('child')
+
+    const clonedChild = cloneGameLaunchTools(validatedChild.value)
+    expect(clonedChild.ok).toBe(true)
+    if (!clonedChild.ok) throw new Error('Expected the supported child lifecycle to clone')
+    const clonedProfile = requireCustomProfile(requireV3Registry(clonedChild.value).profiles[0]!)
+    expect(clonedProfile.customLaunch.lifecycle).toBe('child')
+
+    const unknownMode = validateGameLaunchTools({
+      version: 3,
+      profiles: [{
+        ...legacyCustomV1,
+        customLaunch: { ...template(), lifecycle: 'future-mode' },
+      }],
+    })
+    expect(unknownMode).toEqual({ ok: false, code: 'CUSTOM_MODE_UNSUPPORTED' })
   })
 
   it('validates V3 null, relative and absolute entries while preserving V1/V2 validation', () => {

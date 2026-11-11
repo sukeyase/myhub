@@ -476,6 +476,15 @@
     "saveFailed": "设置保存失败！",
     "testFailed": "测试设置失败: {error}"
   },
+  "gameLaunchTools": {
+    "lifecycleLabel": "自定义启动器跟踪方式",
+    "lifecycleSelf": "自身进程",
+    "lifecycleChild": "启动的游戏进程",
+    "lifecycleSelfDescription": "只跟踪自定义启动器自身进程。",
+    "lifecycleChildDescription": "尝试自动关联启动的游戏进程；无法确定时可手动选择。确认后开始计时。",
+    "profileSelfSummary": "自定义启动器（自身进程）",
+    "profileChildSummary": "自定义启动器（游戏进程）"
+  },
   "audioPlayer": {
     "position": "播放器位置",
     "description": "在左侧主栏显示歌曲封面，点击展开切歌和播放控制；也可保留底部播放器。",

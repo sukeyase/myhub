@@ -294,9 +294,9 @@ describe('custom game launch execution through the production CommonJS service',
     }
   })
 
-  it('rejects child lifecycle before filesystem stats, spawn and session-stat writes', async () => {
+  it('rejects an unknown lifecycle before filesystem stats, spawn and session-stat writes', async () => {
     vi.useFakeTimers()
-    const runtime = createRuntime(makeProfile('child'))
+    const runtime = createRuntime(makeProfile('future-mode'))
     try {
       const result = await runtime.launch({
         resourceRef: { resourceType: 'games', resourceId: 'owned-title' },

@@ -139,6 +139,7 @@
       :item="selectedItem"
       :type="detailPanelType"
       :is-running="isRunning"
+      :can-terminate="canTerminate"
       :on-update-resource="onUpdateResource"
       :on-toggle-favorite="onToggleFavorite"
       @close="emit('close')"
@@ -299,6 +300,8 @@ const props = withDefaults(defineProps<{
   detailPanelType: string
   /** 资源是否运行（GRV isResourceRunning 只读派生）。 */
   isRunning: boolean
+  /** 当前运行会话是否允许强制结束；默认沿用详情面板既有动作。 */
+  canTerminate?: boolean
   /** 右栏是否打开（useWorkspacePanels.workspaceRightOpen 的唯一真相）。 */
   visible: boolean
   /** 当前选中资源的规范 ResourceReference（由 GRV 从真实资源实例只读派生）。 */
@@ -344,6 +347,7 @@ const props = withDefaults(defineProps<{
   recommendationErrorCode: null,
   recommendationLimit: 4,
   recommendationFeedbackEnabled: true,
+  canTerminate: true,
   game: null,
   launchTools: () => ({ version: 0, profiles: [] }),
   launchToolsReadStatus: 'idle',

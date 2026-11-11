@@ -143,6 +143,8 @@
         <template #item="{ item }">
           <MediaCard
             :key="item.id?.value || item.id"
+            :ref="element => setGameProcessBindingCardElement(item, element)"
+            :class="{ 'grv-media-card--non-terminable': shouldHideGameForceStopCardAction(item) }"
             :item="item"
             :type="(resourceType || 'game').toLowerCase()"
             :is-electron-environment="isElectronEnvironment"
@@ -194,6 +196,8 @@
               >
                 <template #resource-card="{ resource }">
                   <MediaCard
+                    :ref="element => setGameProcessBindingCardElement(getFolderTreeResourceInstance(resource) || resource, element)"
+                    :class="{ 'grv-media-card--non-terminable': shouldHideGameForceStopCardAction(getFolderTreeResourceInstance(resource) || resource) }"
                     :item="getFolderTreeResourceInstance(resource) || resource"
                     :type="getFolderTreeMediaCardType(resource)"
                     :scale="scale"
@@ -269,6 +273,7 @@
             :selected-item="selectedItem"
             :detail-panel-type="detailPanelType"
             :is-running="selectedItem ? isResourceRunning(selectedItem) : false"
+            :can-terminate="!isGameSessionTerminationForbidden(selectedItem)"
             :visible="workspaceRightOpen"
             :reference="contextReference"
             :parent-folder-id="contextParentFolderId"
@@ -375,6 +380,18 @@
       @close="closeResourceOpenWithDialog"
       @open="handleOpenWithDialogChoice"
       @update-choice="updateResourceOpenWithTemporaryChoice"
+    />
+
+    <GameProcessBindingDialog
+      v-if="gameProcessBindingDialogOperation"
+      :key="gameProcessBindingDialogOperation.key"
+      v-model="showGameProcessBindingDialog"
+      :resource-ref="gameProcessBindingDialogOperation.resourceRef"
+      :session-id="gameProcessBindingDialogOperation.sessionId"
+      :resource-name="gameProcessBindingDialogOperation.resourceName"
+      :return-focus-target="gameProcessBindingDialogOperation.returnFocusTarget"
+      @session="handleGameProcessBindingSession"
+      @close="closeGameProcessBindingDialog"
     />
 
     <!-- 添加资源对话框 -->
@@ -841,7 +858,11 @@ import { buildTagSearchLocation } from '../utils/tagQueryRoute'
 import { useRoute, useRouter } from 'vue-router'
 import i18n from '../locales'
 import { useGameRunningStore } from '../stores/game-running'
-import type { GameSessionResourceRef, GameSessionSnapshot } from '../types/gameSession'
+import type {
+  GameSessionBindingSnapshot,
+  GameSessionResourceRef,
+  GameSessionSnapshot,
+} from '../types/gameSession'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import notify from '../utils/NotificationService.ts'
 import saveManager from '../utils/SaveManager.ts'
@@ -872,6 +893,7 @@ import { useVideoFolder } from '../composables/video/useVideoFolder'
 import { useVideoPlayback } from '../composables/video/useVideoPlayback'
 import { useVideoThumbnail } from '../composables/video/useVideoThumbnail'
 import ResourceOpenWithDialog from './ResourceOpenWithDialog.vue'
+import GameProcessBindingDialog from './GameProcessBindingDialog.vue'
 import type { FolderVideo, VideoPathRef, VideoPlaybackResult } from '../types/video'
 import type { ResourceOpenWithChoice, ResourceOpenWithKind } from '../types/resourceOpenWith'
 import { isResourceOpenWithChoice } from '../utils/resourceOpenWith'
@@ -1088,6 +1110,7 @@ export default defineComponent({
     ScraperUpdateDialog,
     FolderVideosGrid,
     ResourceOpenWithDialog,
+    GameProcessBindingDialog,
     BatchAddTagDialog,
     BatchDeleteTagDialog,
     BatchDeleteConfirmDialog,
@@ -2259,7 +2282,9 @@ export default defineComponent({
       readonly target: ResourceMenuMutationTarget | null
       readonly actionKey: ExecutableMenuActionKey
       readonly wasRunning: boolean
+      readonly wasPending: boolean
       readonly modernSessionApi: boolean
+      readonly pendingSessionId: string | null
       readonly runtime: { readonly pid: number; readonly startTime: number; readonly sessionId?: string } | null
       stateChangeNotified: boolean
     }
@@ -2837,7 +2862,9 @@ export default defineComponent({
           throw new Error('不在 Electron 环境或数据库 API 不可用，无法保存')
         }
 
-        const saveableData = scope.items.map(item => (item as any).getSaveData())
+        const saveableData = JSON.parse(JSON.stringify(
+          scope.items.map(item => (item as any).getSaveData()),
+        ))
         const result = await window.electronAPI.sqliteSavePageResources(pageId, saveableData)
         if (!result || !result.ok) {
           throw new Error((result && result.message) ? result.message : '保存页面数据到数据库失败')
@@ -3036,6 +3063,21 @@ export default defineComponent({
     const resourceOpenWithInFlight = new Set<string>()
     let resourceOpenWithDialogSequence = 0
 
+    type GameProcessBindingDialogOperation = {
+      readonly key: string
+      readonly resource: BaseResources
+      readonly resourceRef: GameSessionResourceRef
+      readonly sessionId: string
+      readonly resourceName: string
+      readonly scope: ReturnType<typeof captureBatchSaveScope>
+      readonly returnFocusTarget: HTMLElement | null
+      readonly isCurrent: () => boolean
+    }
+    const gameProcessBindingDialogOperation = shallowRef<GameProcessBindingDialogOperation | null>(null)
+    const showGameProcessBindingDialog = ref(false)
+    const gameProcessBindingCardElements = new Map<string, HTMLElement>()
+    const gameProcessBindingCardResourceKeys = new WeakMap<HTMLElement, string>()
+
     const captureResourceOpenWithAction = (
       resource: unknown,
       sourceCapture?: NovelActionSourceCapture,
@@ -3165,8 +3207,10 @@ export default defineComponent({
       readonly sourcePath: string
       readonly scope: ReturnType<typeof captureBatchSaveScope>
       readonly isSourceCurrent: () => boolean
+      readonly isPersistenceSourceCurrent: () => boolean
       readonly isActionCurrent: () => boolean
       readonly isSessionCurrent: () => boolean
+      readonly progressOwnerKind: 'novel' | 'comic'
       readonly saver: ReturnType<typeof createScopedResourceSaver>
       readonly progressOwner: ReturnType<typeof createPendingWriteExitOwner>
       readonly pendingFields: NovelReaderProgressPatch
@@ -3175,7 +3219,7 @@ export default defineComponent({
       retired: boolean
       committed: boolean
       progressErrorShown: boolean
-      kind: NovelReaderKind | null
+      kind: NovelReaderKind | 'comic' | null
       resolvedPath: string
       onPdfPageChanged: (pageNum: number) => void
       saveProgress: (patch: NovelReaderProgressPatch) => Promise<void>
@@ -3409,6 +3453,7 @@ export default defineComponent({
     const ebookReaderV2FilePath = ref<string>('')
     const epubReadingSession = ref<any>(null)
     const novelReaderSession = shallowRef<NovelReaderSourceSession | null>(null)
+    const comicReaderProgressSession = shallowRef<NovelReaderSourceSession | null>(null)
     const novelReaderResolvedPath = ref('')
     const novelReaderSourceSessions = new Set<NovelReaderSourceSession>()
     let novelReaderActionGeneration = 0
@@ -3551,9 +3596,13 @@ export default defineComponent({
       if (Object.keys(fieldSnapshot).length === 0 && visitSnapshot === null) return Promise.resolve()
 
       return enqueueResourceViewWrite(session.scope, async () => {
-        const current = () => !requireCurrent || (session.committed
-          ? session.isSessionCurrent()
-          : session.isActionCurrent())
+        const current = () => {
+          if (!requireCurrent) return true
+          if (!session.committed) return session.isActionCurrent()
+          return session.progressOwnerKind === 'comic'
+            ? session.isPersistenceSourceCurrent()
+            : session.isSessionCurrent()
+        }
         if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
         const api = window.electronAPI
         if (!api || typeof api.sqliteGetPageData !== 'function') throw new Error('SOURCE_PAGE_UNAVAILABLE')
@@ -3582,14 +3631,30 @@ export default defineComponent({
         if (!current()) throw new Error('RESOURCE_SCOPE_CHANGED')
         await session.saver.saveResourceCandidate(session.resource, candidate)
 
-        // The accepted A write remains attached to A's source candidate. Only the
-        // still-current session may project its ACK onto the shared live model;
-        // reopening the same resource creates a distinct session key.
+        // The accepted write remains attached to its verified source candidate.
+        // Comic ACKs may update that exact source item after another album takes
+        // over, but never project to the new album or over a newer pending page.
+        const newerComicPositionIsPending = session.progressOwnerKind === 'comic' &&
+          Array.from(novelReaderSourceSessions).some(candidate =>
+            candidate !== session &&
+            candidate.progressOwnerKind === 'comic' &&
+            candidate.resourceId === session.resourceId &&
+            candidate.canonicalType === session.canonicalType &&
+            candidate.sourcePageId === session.sourcePageId &&
+            candidate.sourcePath === session.sourcePath &&
+            candidate.pendingFields.currentPage !== undefined,
+          )
+        const currentPageAckIsLatest = session.progressOwnerKind !== 'comic' ||
+          fieldSnapshot.currentPage === undefined ||
+          session.pendingFields.currentPage === undefined ||
+          Object.is(session.pendingFields.currentPage, fieldSnapshot.currentPage)
         const stillOwnsLiveModel = session.committed
-          ? session.isSessionCurrent()
+          ? (session.progressOwnerKind === 'comic'
+            ? session.isPersistenceSourceCurrent()
+            : session.isSessionCurrent())
           : session.isActionCurrent()
         if (stillOwnsLiveModel) {
-          if (fieldSnapshot.currentPage !== undefined) {
+          if (fieldSnapshot.currentPage !== undefined && currentPageAckIsLatest && !newerComicPositionIsPending) {
             setNovelField(session.resource, 'currentPage', fieldSnapshot.currentPage)
           }
           if (fieldSnapshot.epubLocation !== undefined) {
@@ -3620,13 +3685,15 @@ export default defineComponent({
       scope: ReturnType<typeof captureBatchSaveScope>,
       isSourceCurrent: () => boolean,
       isActionCurrent: () => boolean,
+      progressOwnerKind: 'novel' | 'comic' = 'novel',
     ): NovelReaderSourceSession => {
       const resourceIdValue = BaseResources.extractPrimitiveValue(resource.id)
       const rawTypeValue = BaseResources.extractPrimitiveValue(resource.resourceType)
       const resourceId = String(resourceIdValue ?? '').trim()
       const rawType = String(rawTypeValue ?? '')
       const canonicalType = normalizeMediaResourceIdentity(rawType) || ''
-      if (!resourceId || canonicalType !== 'novel' || !sourcePageId) throw new Error('READER_CONTEXT_UNAVAILABLE')
+      const expectedCanonicalType = progressOwnerKind === 'comic' ? 'manga' : 'novel'
+      if (!resourceId || canonicalType !== expectedCanonicalType || !sourcePageId) throw new Error('READER_CONTEXT_UNAVAILABLE')
 
       const saver = getNovelReaderSaver(resource, resourceId, canonicalType, rawType, scope)
       let session: NovelReaderSourceSession
@@ -3635,7 +3702,7 @@ export default defineComponent({
         return observeNovelReaderWrite(session, operation)
       })
       session = {
-        key: Symbol(`novel-reader:${resourceId}`),
+        key: Symbol(`${progressOwnerKind}-reader:${resourceId}`),
         resource,
         resourceId,
         canonicalType,
@@ -3644,8 +3711,12 @@ export default defineComponent({
         sourcePath: novelSourcePath(resource),
         scope,
         isSourceCurrent,
+        isPersistenceSourceCurrent: isSourceCurrent,
         isActionCurrent,
-        isSessionCurrent: () => novelReaderSession.value === session && session.isSourceCurrent(),
+        isSessionCurrent: () => (progressOwnerKind === 'comic'
+          ? comicReaderProgressSession.value === session
+          : novelReaderSession.value === session) && session.isSourceCurrent(),
+        progressOwnerKind,
         saver,
         progressOwner,
         pendingFields: {},
@@ -3667,7 +3738,7 @@ export default defineComponent({
         },
         saveProgress: async (patch: NovelReaderProgressPatch) => {
           if (!session.isSessionCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
-          if (session.kind === 'pdf') {
+          if (session.kind === 'pdf' || session.kind === 'comic') {
             if (patch.currentPage === undefined || !Number.isInteger(patch.currentPage) || patch.currentPage < 1 ||
                 patch.epubLocation !== undefined) throw new Error('INVALID_READER_PROGRESS')
             session.pendingFields.currentPage = patch.currentPage
@@ -3685,6 +3756,41 @@ export default defineComponent({
       }
       novelReaderSourceSessions.add(session)
       return session
+    }
+
+    const activateComicReaderProgressSession = (session: NovelReaderSourceSession): void => {
+      const previous = comicReaderProgressSession.value
+      if (previous && previous !== session) retireNovelReaderSession(previous)
+      session.kind = 'comic'
+      session.committed = true
+      comicReaderProgressSession.value = session
+    }
+
+    const retireActiveComicReaderProgressSession = (): void => {
+      const previous = comicReaderProgressSession.value
+      comicReaderProgressSession.value = null
+      if (previous) retireNovelReaderSession(previous)
+    }
+
+    const createComicReaderProgressSession = (
+      resource: BaseResources,
+      sourcePageId: string,
+      scope: ReturnType<typeof captureBatchSaveScope>,
+      isSourceCurrent: () => boolean,
+      isActionCurrent: () => boolean,
+    ): NovelReaderSourceSession => createNovelReaderSourceSession(
+      resource,
+      sourcePageId,
+      scope,
+      isSourceCurrent,
+      isActionCurrent,
+      'comic',
+    )
+
+    const reportComicReaderProgressFailure = (session: NovelReaderSourceSession): void => {
+      if (!session.isSessionCurrent() || session.progressErrorShown) return
+      session.progressErrorShown = true
+      notify.toast('error', '保存阅读位置失败', '请重试关闭漫画查看器，以免丢失阅读位置')
     }
 
     const saveNovelReaderVisit = (session: NovelReaderSourceSession): Promise<void> => {
@@ -3949,6 +4055,87 @@ export default defineComponent({
 
     const sameGameSessionResourceRef = (left: GameSessionResourceRef, right: GameSessionResourceRef): boolean =>
       left.resourceType === right.resourceType && left.resourceId === right.resourceId
+
+    const gameSessionCardKey = (resourceRef: GameSessionResourceRef): string =>
+      JSON.stringify([resourceRef.resourceType, resourceRef.resourceId])
+
+    const setGameProcessBindingCardElement = (resource: unknown, element: unknown): void => {
+      const resourceRef = getGameSessionResourceRef(resource)
+      if (!resourceRef) return
+      const key = gameSessionCardKey(resourceRef)
+      const root = element instanceof HTMLElement ? element : (element as any)?.$el
+      if (root instanceof HTMLElement) {
+        gameProcessBindingCardElements.set(key, root)
+        gameProcessBindingCardResourceKeys.set(root, key)
+      }
+      else gameProcessBindingCardElements.delete(key)
+    }
+
+    const getGameProcessBindingReturnFocusTarget = (resource: unknown): HTMLElement | null => {
+      if (typeof document === 'undefined') return null
+      const resourceRef = getGameSessionResourceRef(resource)
+      const key = resourceRef ? gameSessionCardKey(resourceRef) : null
+      const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      const activeCard = active?.closest<HTMLElement>('.media-card--resource-library') ?? null
+      if (activeCard?.isConnected && key && gameProcessBindingCardResourceKeys.get(activeCard) === key) return activeCard
+      const card = key ? gameProcessBindingCardElements.get(key) : undefined
+      if (card?.isConnected) return card
+      if (activeCard) return null
+      return active?.isConnected && active !== document.body && active !== document.documentElement ? active : null
+    }
+
+    const openGameProcessBindingDialog = (
+      resource: unknown,
+      snapshot: GameSessionBindingSnapshot,
+      scope: ReturnType<typeof captureBatchSaveScope>,
+      returnFocusTarget: HTMLElement | null,
+      isCurrent: () => boolean,
+    ): boolean => {
+      if (!(resource instanceof BaseResources) || !isBatchSaveScopeCurrent(scope) || !isCurrent()) return false
+      const resourceRef = getGameSessionResourceRef(resource)
+      const pending = resourceRef ? gameRunningStore.getPendingGameSession(resourceRef) : undefined
+      if (!resourceRef || !sameGameSessionResourceRef(snapshot.resourceRef, resourceRef) ||
+          snapshot.phase !== 'binding-required' || snapshot.sessionId !== pending?.sessionId) return false
+
+      const resourceName = String(BaseResources.extractPrimitiveValue(resource.name?.value ?? resource.name) ?? '')
+      const key = JSON.stringify([resourceRef.resourceType, resourceRef.resourceId, snapshot.sessionId])
+      gameProcessBindingDialogOperation.value = {
+        key,
+        resource,
+        resourceRef: { ...resourceRef },
+        sessionId: snapshot.sessionId,
+        resourceName,
+        scope,
+        isCurrent,
+        returnFocusTarget: returnFocusTarget?.isConnected
+          ? returnFocusTarget
+          : getGameProcessBindingReturnFocusTarget(resource),
+      }
+      showGameProcessBindingDialog.value = true
+      return true
+    }
+
+    const notifyGameProcessBindingPending = (snapshot: GameSessionBindingSnapshot): void => {
+      const title = String(i18n.global.t('views.gameProcessBinding.entry'))
+      const body = snapshot.bindingReason === 'launch-unconfirmed'
+        ? String(i18n.global.t('views.gameProcessBinding.launchUnconfirmed'))
+        : String(i18n.global.t('views.gameProcessBinding.timing'))
+      notify.toast(snapshot.bindingReason === 'launch-unconfirmed' ? 'warning' : 'info', title, body)
+    }
+
+    const closeGameProcessBindingDialog = (): void => {
+      showGameProcessBindingDialog.value = false
+    }
+
+    const handleGameProcessBindingSession = (snapshot: GameSessionSnapshot): void => {
+      gameRunningStore.applyGameSessionSnapshot(snapshot)
+      const operation = gameProcessBindingDialogOperation.value
+      if (operation && operation.sessionId === snapshot.sessionId &&
+          sameGameSessionResourceRef(operation.resourceRef, snapshot.resourceRef) &&
+          snapshot.phase !== 'binding-required') {
+        showGameProcessBindingDialog.value = false
+      }
+    }
 
     const setGameSessionStatValue = (resource: any, fieldName: 'playTime' | 'playCount' | 'visitedSessions', value: unknown): void => {
       const field = resource?.[fieldName]
@@ -4785,6 +4972,28 @@ export default defineComponent({
       return map
     })
 
+    const isGameSessionTerminationForbidden = (resource: unknown, expectedSessionId?: string): boolean => {
+      if (!isModernGameSessionApiAvailable()) return false
+      const resourceRef = getGameSessionResourceRef(resource)
+      const runtime = resourceRef ? gameRunningStore.getGameSessionRuntime(resourceRef) : undefined
+      return Boolean(runtime && runtime.sessionSnapshot?.phase === 'running' &&
+        (!expectedSessionId || runtime.sessionId === expectedSessionId) &&
+        runtime.sessionSnapshot.canTerminate === false)
+    }
+
+    const shouldHideGameForceStopCardAction = (resource: unknown): boolean => {
+      const resourceRef = getGameSessionResourceRef(resource)
+      return resourceRef?.resourceType === 'games' && isGameSessionTerminationForbidden(resource)
+    }
+
+    const notifyGameSessionTerminationForbidden = (): void => {
+      notify.toast(
+        'warning',
+        String(i18n.global.t('common.error')),
+        String(i18n.global.t('views.gameProcessBinding.nonTerminable')),
+      )
+    }
+
     // 终止游戏方法
     const terminateGame = async (resource: any, expectedSessionId?: string) => {
       try {
@@ -4810,6 +5019,10 @@ export default defineComponent({
               String(i18n.global.t('common.executableMenu.stateChangedTitle')),
               String(i18n.global.t('common.executableMenu.stateChangedBody')),
             )
+            return
+          }
+          if (runtime.sessionSnapshot?.phase === 'running' && runtime.sessionSnapshot.canTerminate === false) {
+            notifyGameSessionTerminationForbidden()
             return
           }
           if (typeof api.terminateGameSession !== 'function') {
@@ -4947,6 +5160,16 @@ export default defineComponent({
       const actionResourceId = BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id)
       const actionResourceType = BaseResources.extractPrimitiveValue(resource.resourceType?.value || resource.resourceType) || ''
       const actionGameSessionRef = getGameSessionResourceRef(resource)
+      const actionHandlerName = options?.handlerName ??
+        (typeof resource.constructor?.getActionHandlerName === 'function'
+          ? resource.constructor.getActionHandlerName()
+          : null)
+      const modernGameSessionLaunchAction = actionGameSessionRef !== null &&
+        isModernGameSessionApiAvailable() &&
+        (actionHandlerName === 'launchExecutable' || actionHandlerName === 'launchWithLocale')
+      const gameProcessBindingReturnTarget = modernGameSessionLaunchAction
+        ? getGameProcessBindingReturnFocusTarget(resource)
+        : null
 
       const scope = sourceCapture?.scope ?? captureBatchSaveScope()
       const sourcePageId = sourceCapture?.sourcePageId || (
@@ -4972,10 +5195,16 @@ export default defineComponent({
       const comicOpenRequestGenerationForAction = isComicViewerOpenAction
         ? ++comicOpenRequestGeneration
         : null
-      const actionNeedsCurrentGuard = isNovelAction || sourceCapture !== undefined || isOpenWithAction
+      const actionNeedsCurrentGuard = isNovelAction || sourceCapture !== undefined || isOpenWithAction ||
+        modernGameSessionLaunchAction
       const isComicOpenRequestCurrent = () => comicOpenRequestGenerationForAction === null ||
         comicOpenRequestGenerationForAction === comicOpenRequestGeneration
       const novelActionGeneration = isNovelAction ? ++novelReaderActionGeneration : null
+      // Once comic open has committed, pending progress stays tied to the captured
+      // source page. The row id/type/path check in writeNovelReaderSessionFields is
+      // the authoritative source validation; do not bind it to viewer or menu state.
+      const isPersistenceSourceCurrent = () => !novelReaderDisposed &&
+        isBatchSaveScopeCurrent(scope) && sourcePageId.trim().length > 0
       const isSourceCurrent = () => !novelReaderDisposed && isBatchSaveScopeCurrent(scope) &&
         isComicOpenRequestCurrent() &&
         (sourceCapture ? sourceCapture.isCurrent() : (
@@ -4993,6 +5222,20 @@ export default defineComponent({
           }
         }
         return !actionNeedsCurrentGuard || isActionCurrent()
+      }
+      if (modernGameSessionLaunchAction && actionGameSessionRef) {
+        const pending = gameRunningStore.getPendingGameSession(actionGameSessionRef)
+        if (pending) {
+          if (!isActionCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+          openGameProcessBindingDialog(
+            resource,
+            pending,
+            scope,
+            gameProcessBindingReturnTarget,
+            isActionCurrent,
+          )
+          return { ok: true }
+        }
       }
       if (isNovelAction && !isActionCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       let novelSourceSession: NovelReaderSourceSession | null = null
@@ -5015,6 +5258,7 @@ export default defineComponent({
       // Preserve a comic action's result after close/dispose only when this
       // exact action passed the real viewer-session commit point.
       let comicOpenCommitted = false
+      let comicSourceSession: NovelReaderSourceSession | null = null
       const hasCommittedComicOpen = () => isComicViewerOpenAction && comicOpenCommitted
 
       if (openWithDispatchKey) resourceOpenWithInFlight.add(openWithDispatchKey)
@@ -5109,13 +5353,23 @@ export default defineComponent({
           gameInitialPlayTimes.value.set(resourceId, playTime)
         },
         gameSessionResourceRef: actionGameSessionRef,
+        modernGameSessionApi: actionGameSessionRef !== null && isModernGameSessionApiAvailable(),
         registerGameSession: (snapshot: GameSessionSnapshot) => {
           if (!actionGameSessionRef || !sameGameSessionResourceRef(snapshot.resourceRef, actionGameSessionRef)) return false
           return gameRunningStore.applyGameSessionSnapshot(snapshot)
         },
+        getPendingGameSession: (resourceRef: GameSessionResourceRef) => {
+          if (!actionGameSessionRef || !sameGameSessionResourceRef(resourceRef, actionGameSessionRef)) return undefined
+          return gameRunningStore.getPendingGameSession(resourceRef)
+        },
         syncGameSession: (target) => {
           if (!actionGameSessionRef || !sameGameSessionResourceRef(target.resourceRef, actionGameSessionRef)) return Promise.resolve(false)
           return gameRunningStore.syncGameSessionTarget(target)
+        },
+        notifyGameProcessBindingPending: (snapshot: GameSessionBindingSnapshot) => {
+          if (!modernGameSessionLaunchAction || !isActionCurrent() || !actionGameSessionRef ||
+              !sameGameSessionResourceRef(snapshot.resourceRef, actionGameSessionRef)) return
+          notifyGameProcessBindingPending(snapshot)
         },
         closeDetail: () => {
           if (actionNeedsCurrentGuard || (actionGameSessionRef !== null && isModernGameSessionApiAvailable())) {
@@ -5127,6 +5381,10 @@ export default defineComponent({
           }
         },
         showTerminateConfirmDialog: (resource: any) => {
+          if (isGameSessionTerminationForbidden(resource, executableMenuAction?.runtime?.sessionId)) {
+            notifyGameSessionTerminationForbidden()
+            return
+          }
           if (executableMenuAction) {
             if (isExecutableMenuActionTargetCurrent(executableMenuAction, resource) &&
                 !isExecutableMenuActionRuntimeCurrent(executableMenuAction)) {
@@ -5175,8 +5433,44 @@ export default defineComponent({
         // PLAN-032：唯一可见提交点。handler 在任意不可撤销的
         // visitedSessions/save/activity 之前同步原子完成可见提交。
         commitComicOpen: (lease: ComicViewerLease) => {
+          const album = comicViewerSession.currentAlbum.value
+          if (canonicalType === 'manga') {
+            if (!(resource instanceof BaseResources) || !sameResourceObjectReference(album, resource)) {
+              notify.toast('error', '保存阅读位置不可用', '漫画来源信息无效，未打开可恢复进度的阅读器')
+              return false
+            }
+            try {
+              comicSourceSession = createComicReaderProgressSession(
+                resource,
+                sourcePageId,
+                scope,
+                isPersistenceSourceCurrent,
+                isActionCurrent,
+              )
+            } catch {
+              notify.toast('error', '保存阅读位置不可用', '漫画来源信息无效，未打开可恢复进度的阅读器')
+              return false
+            }
+          }
           const committed = comicViewerSession.commitOpen(lease)
-          if (committed) comicOpenCommitted = true
+          if (committed) {
+            comicOpenCommitted = true
+            const progressSession = comicSourceSession
+            if (progressSession) {
+              activateComicReaderProgressSession(progressSession)
+              const savedPage = BaseResources.extractPrimitiveValue(resource.currentPage?.value ?? resource.currentPage)
+              if (typeof savedPage === 'number' && Number.isInteger(savedPage) &&
+                  savedPage > comicViewerSession.pages.value.length) {
+                void progressSession.saveProgress({ currentPage: comicViewerSession.currentPageIndex.value + 1 })
+                  .catch(() => reportComicReaderProgressFailure(progressSession))
+              }
+            } else {
+              retireActiveComicReaderProgressSession()
+            }
+          } else if (comicSourceSession) {
+            retireNovelReaderSession(comicSourceSession)
+            comicSourceSession = null
+          }
           return committed
         },
         // 小说只经同步可见提交点打开；PDF/EPUB 的后续写入仍由该来源 session 持有。
@@ -5265,10 +5559,12 @@ export default defineComponent({
       } finally {
         if (openWithDispatchKey) resourceOpenWithInFlight.delete(openWithDispatchKey)
       }
-      if ((isNovelAction || isOpenWithAction) && result.ok && !isActionCurrent() && !hasCommittedComicOpen()) {
+      if ((isNovelAction || isOpenWithAction || modernGameSessionLaunchAction) &&
+          result.ok && !isActionCurrent() && !hasCommittedComicOpen()) {
         result = { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
       }
       if (novelSourceSession && !novelSourceSession.committed) retireNovelReaderSession(novelSourceSession)
+      if (comicSourceSession && !comicSourceSession.committed) retireNovelReaderSession(comicSourceSession)
       reportResourceActionForAcceptance({
         resourceId: BaseResources.extractPrimitiveValue(resource.id?.value ?? resource.id),
         resourceType: BaseResources.extractPrimitiveValue(resource.resourceType?.value ?? resource.resourceType),
@@ -5331,12 +5627,58 @@ export default defineComponent({
       handleResourceActionWithSource(resource, options)
 
     // PLAN-030：关闭查看器与翻页统一委托给漫画查看器会话（唯一所有者）。
-    // 关闭语义（详情打开保留 album/pages；否则清空）与幂等性由 session.close 保证。
-    const closeComicViewer = () => {
-      comicOpenRequestGeneration += 1
-      comicViewerSession.close()
+    // 持久化进度的 close 先 drain 该来源 owner；失败时留在查看器并保留重试状态。
+    let comicCloseSequence = 0
+    let activeComicCloseAttempt: string | null = null
+    const closeComicViewer = async () => {
+      if (activeComicCloseAttempt) return
+      const session = comicReaderProgressSession.value
+      const album = comicViewerSession.currentAlbum.value
+      if (session && session.resource === album && session.pendingCount === 0 && readerFieldsAreEmpty(session) &&
+          !session.progressOwner.isPreparing()) {
+        comicOpenRequestGeneration += 1
+        comicViewerSession.close()
+        comicReaderProgressSession.value = null
+        retireNovelReaderSession(session)
+        return
+      }
+      const attemptId = `comic-close-${++comicCloseSequence}`
+      activeComicCloseAttempt = attemptId
+      try {
+        if (session && session.resource === album) {
+          const prepared = await session.progressOwner.owner.prepareExit(attemptId) as { ok?: boolean; code?: string }
+          if (!prepared?.ok) throw new Error(prepared?.code || 'SAVE_FAILED')
+        }
+        if (comicViewerSession.currentAlbum.value !== album || !comicViewerSession.isOpen.value ||
+            (session && session.resource === album && comicReaderProgressSession.value !== session)) {
+          session?.progressOwner.owner.abortExit(attemptId)
+          return
+        }
+        comicOpenRequestGeneration += 1
+        comicViewerSession.close()
+        if (session && session.resource === album) {
+          comicReaderProgressSession.value = null
+          session.progressOwner.owner.abortExit(attemptId)
+          retireNovelReaderSession(session)
+        }
+      } catch {
+        session?.progressOwner.owner.abortExit(attemptId)
+        if (session && session.resource === album && comicReaderProgressSession.value === session &&
+            comicViewerSession.currentAlbum.value === album && comicViewerSession.isOpen.value) {
+          notify.toast('error', '保存阅读位置失败', '请重试关闭漫画查看器，以免丢失阅读位置')
+        }
+      } finally {
+        if (activeComicCloseAttempt === attemptId) activeComicCloseAttempt = null
+      }
     }
-    const handleComicViewerPageChange = (newIndex: number) => comicViewerSession.changePage(newIndex)
+    const handleComicViewerPageChange = (newIndex: number): Promise<void> | void => {
+      if (activeComicCloseAttempt || pageWrites.isPreparing()) return
+      const session = comicReaderProgressSession.value
+      if (session?.progressOwner.isPreparing() || !comicViewerSession.changePage(newIndex)) return
+      if (!session || !comicViewerSession.isOpen.value || comicViewerSession.currentAlbum.value !== session.resource ||
+          !session.isSessionCurrent()) return
+      return session.saveProgress({ currentPage: newIndex + 1 }).catch(() => reportComicReaderProgressFailure(session))
+    }
 
     // 小说阅读器相关方法
     let novelCloseSequence = 0
@@ -5762,6 +6104,13 @@ export default defineComponent({
         }
         if (!isExecutableMenuActionRuntimeCurrent(menuTarget)) {
           reportExecutableMenuStateChanged(menuTarget)
+          closeTerminateConfirmDialog(menuTarget)
+          return
+        }
+        if (isGameSessionTerminationForbidden(resource, menuTarget.modernSessionApi
+          ? menuTarget.runtime?.sessionId
+          : undefined)) {
+          notifyGameSessionTerminationForbidden()
           closeTerminateConfirmDialog(menuTarget)
           return
         }
@@ -6327,6 +6676,10 @@ export default defineComponent({
         case 'launchWithLocale':
           return handleResourceAction(item, { handlerName: 'launchWithLocale' })
         case 'terminate':
+          if (isGameSessionTerminationForbidden(item)) {
+            notifyGameSessionTerminationForbidden()
+            break
+          }
           showTerminateConfirmDialog.value = true
           resourceToTerminate.value = item
           break
@@ -6572,6 +6925,30 @@ export default defineComponent({
       if (items.value.some((candidate) => sameResourceObjectReference(candidate, resource))) return true
       return folderTreeResourceSources(resource).length > 0
     }
+
+    watch(
+      () => {
+        const operation = gameProcessBindingDialogOperation.value
+        if (!operation) return null
+        return {
+          scopeCurrent: isBatchSaveScopeCurrent(operation.scope),
+          resourceCurrent: operation.isCurrent(),
+          pendingSessionId: gameRunningStore.getPendingGameSession(operation.resourceRef)?.sessionId ?? null,
+        }
+      },
+      (state) => {
+        const operation = gameProcessBindingDialogOperation.value
+        if (!operation || !state) return
+        if (!state.scopeCurrent || !state.resourceCurrent) {
+          showGameProcessBindingDialog.value = false
+          gameProcessBindingDialogOperation.value = null
+          return
+        }
+        if (state.pendingSessionId !== operation.sessionId) showGameProcessBindingDialog.value = false
+      },
+      { flush: 'sync' },
+    )
+
     const executableMenuActionSnapshots = new WeakMap<object, ExecutableMenuActionSnapshot>()
     const reportExecutableMenuStateChanged = (snapshot: ExecutableMenuActionSnapshot): void => {
       if (snapshot.stateChangeNotified) return
@@ -6598,10 +6975,15 @@ export default defineComponent({
       const runtime = snapshot.modernSessionApi
         ? (resourceRef ? gameRunningStore.getGameSessionRuntime(resourceRef) : undefined)
         : gameRunningStore.getRunningGame(target.id)
-      if (!snapshot.wasRunning) return runtime === undefined
+      const pending = snapshot.modernSessionApi && resourceRef
+        ? gameRunningStore.getPendingGameSession(resourceRef)
+        : undefined
+      if (snapshot.wasPending) return pending?.sessionId === snapshot.pendingSessionId
+      if (!snapshot.wasRunning) return runtime === undefined && pending === undefined
       return runtime !== undefined && snapshot.runtime !== null &&
         (snapshot.modernSessionApi
-          ? runtime.sessionId === snapshot.runtime.sessionId && runtime.sessionSnapshot?.phase === 'running'
+          ? runtime.sessionId === snapshot.runtime.sessionId && runtime.sessionSnapshot?.phase === 'running' &&
+            !(snapshot.actionKey === 'terminate' && runtime.sessionSnapshot.canTerminate === false)
           : runtime.pid === snapshot.runtime.pid && runtime.startTime === snapshot.runtime.startTime)
     }
     const consumeExecutableMenuActionSnapshot = (menuItem: unknown): ExecutableMenuActionSnapshot | null => {
@@ -6622,17 +7004,23 @@ export default defineComponent({
       const target = captureResourceMenuMutationTarget(resource)
       const modernSessionApi = isModernGameSessionApiAvailable()
       const resourceRef = target ? getGameSessionResourceRef(target.resource) : null
+      const pending = modernSessionApi && resourceRef
+        ? gameRunningStore.getPendingGameSession(resourceRef)
+        : undefined
       const runtime = target
         ? modernSessionApi
           ? (resourceRef ? gameRunningStore.getGameSessionRuntime(resourceRef) : undefined)
           : gameRunningStore.getRunningGame(target.id)
         : undefined
       const wasRunning = runtime !== undefined
+      const wasPending = runtime === undefined && pending !== undefined
       const makeSnapshot = (actionKey: ExecutableMenuActionKey): ExecutableMenuActionSnapshot => ({
         target,
         actionKey,
         wasRunning,
+        wasPending,
         modernSessionApi,
+        pendingSessionId: wasPending ? (pending?.sessionId ?? null) : null,
         runtime: runtime ? {
           pid: runtime.pid,
           startTime: runtime.startTime,
@@ -6644,17 +7032,26 @@ export default defineComponent({
       for (const item of items) {
         if (item?.key === 'launch') {
           if (wasRunning) {
-            const labelKey = descriptor.pageType === 'Game'
-              ? 'common.executableMenu.forceStopGame'
-              : 'common.executableMenu.forceStopSoftware'
-            const terminateItem = {
-              ...item,
-              key: 'terminate',
-              icon: 'icon:stop',
-              label: String(i18n.global.t(labelKey)),
+            if (runtime?.sessionSnapshot?.canTerminate !== false) {
+              const labelKey = descriptor.pageType === 'Game'
+                ? 'common.executableMenu.forceStopGame'
+                : 'common.executableMenu.forceStopSoftware'
+              const terminateItem = {
+                ...item,
+                key: 'terminate',
+                icon: 'icon:stop',
+                label: String(i18n.global.t(labelKey)),
+              }
+              executableMenuActionSnapshots.set(toRaw(terminateItem) as object, makeSnapshot('terminate'))
+              projectedItems.push(terminateItem)
             }
-            executableMenuActionSnapshots.set(toRaw(terminateItem) as object, makeSnapshot('terminate'))
-            projectedItems.push(terminateItem)
+          } else if (wasPending && modernSessionApi) {
+            const chooseProcessItem = {
+              ...item,
+              label: String(i18n.global.t('views.gameProcessBinding.entry')),
+            }
+            executableMenuActionSnapshots.set(toRaw(chooseProcessItem) as object, makeSnapshot('launch'))
+            projectedItems.push(chooseProcessItem)
           } else {
             executableMenuActionSnapshots.set(toRaw(item) as object, makeSnapshot('launch'))
             projectedItems.push(item)
@@ -6662,7 +7059,7 @@ export default defineComponent({
           continue
         }
         if (item?.key === 'launchWithLocale') {
-          if (!wasRunning) {
+          if (!wasRunning && !wasPending) {
             executableMenuActionSnapshots.set(toRaw(item) as object, makeSnapshot('launchWithLocale'))
             projectedItems.push(item)
           }
@@ -7845,15 +8242,44 @@ export default defineComponent({
     const handleDetailPageClick = (index: number) => {
       // 计算实际索引（考虑分页，使用 composable 的 detailCurrentPageStartIndex）
       const actualIndex = imagePagesComposable.detailCurrentPageStartIndex.value + index
-      const previewKind = resourceOpenWithKind(resourcePage.selectedItem.value)
+      const selected = resourcePage.selectedItem.value
+      const previewKind = resourceOpenWithKind(selected)
       if (previewKind === 'singleImage' || previewKind === 'manga') {
         comicOpenRequestGeneration += 1
       }
       comicViewerSession.openFromPreview({
-        album: resourcePage.selectedItem.value,
+        album: selected,
         pages: detailPages.value,
         initialPageIndex: actualIndex,
       })
+
+      if (previewKind !== 'manga' || !(selected instanceof BaseResources)) {
+        retireActiveComicReaderProgressSession()
+        return
+      }
+
+      const scope = captureBatchSaveScope()
+      const sourcePageId = (isFolderWindow.value ? props.folderWindowScope?.pageId : pageConfig.value?.id) ||
+        currentPageId.value
+      const isSourceCurrent = () => !novelReaderDisposed && isBatchSaveScopeCurrent(scope) &&
+        sourcePageId.trim().length > 0
+      const isActionCurrent = () => isSourceCurrent() && !pageWrites.isPreparing() &&
+        comicViewerSession.currentAlbum.value === selected && comicViewerSession.isOpen.value
+      try {
+        const session = createComicReaderProgressSession(
+          selected,
+          sourcePageId,
+          scope,
+          isSourceCurrent,
+          isActionCurrent,
+        )
+        activateComicReaderProgressSession(session)
+        void session.saveProgress({ currentPage: comicViewerSession.currentPageIndex.value + 1 })
+          .catch(() => reportComicReaderProgressFailure(session))
+      } catch {
+        retireActiveComicReaderProgressSession()
+        notify.toast('error', '保存阅读位置不可用', '漫画来源信息无效，已打开预览页但无法保存阅读位置')
+      }
     }
     
     // 处理分页变化
@@ -8670,7 +9096,7 @@ export default defineComponent({
       pages: comicViewerSession.pages,
       currentPageIndex: comicViewerSession.currentPageIndex,
       closeComicViewer,
-      handleComicViewerPageChange: comicViewerSession.changePage,
+      handleComicViewerPageChange,
       // 小说阅读器相关
       showNovelReader,
       currentReadingNovel,
@@ -8836,6 +9262,8 @@ export default defineComponent({
       terminateResourceName,
       closeTerminateConfirmDialog,
       confirmTerminateGame,
+      isGameSessionTerminationForbidden,
+      shouldHideGameForceStopCardAction,
       // 详情面板操作处理（与右键菜单共用 handleDetailActionImpl）
       handleDetailAction: handleDetailActionImpl,
       ...resourcePage, // 展开所有方法和属性，使模板可以直接访问
@@ -8911,6 +9339,11 @@ export default defineComponent({
       closeResourceOpenWithDialog,
       updateResourceOpenWithTemporaryChoice,
       handleOpenWithDialogChoice,
+      gameProcessBindingDialogOperation,
+      showGameProcessBindingDialog,
+      closeGameProcessBindingDialog,
+      handleGameProcessBindingSession,
+      setGameProcessBindingCardElement,
       prepareExecutableContextMenuItems,
       prepareArchiveContextMenuItems,
 		// 文件夹菜单项调度（第8阶段）
@@ -9249,6 +9682,10 @@ export default defineComponent({
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+
+.grv-media-card--non-terminable :deep(.media-overlay) {
+  display: none;
 }
 
 // Keep the scope and disclosure together; no second query or panel state.

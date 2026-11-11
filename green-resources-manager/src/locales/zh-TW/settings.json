@@ -476,6 +476,15 @@
     "saveFailed": "無法儲存小說設定！",
     "testFailed": "小說設定驗證失敗：{error}"
   },
+  "gameLaunchTools": {
+    "lifecycleLabel": "自訂啟動器追蹤方式",
+    "lifecycleSelf": "自身程序",
+    "lifecycleChild": "啟動的遊戲程序",
+    "lifecycleSelfDescription": "只追蹤自訂啟動器自身程序。",
+    "lifecycleChildDescription": "嘗試自動關聯啟動的遊戲程序；無法確定時可手動選擇。確認後開始計時。",
+    "profileSelfSummary": "自訂啟動器（自身程序）",
+    "profileChildSummary": "自訂啟動器（遊戲程序）"
+  },
   "audioPlayer": {
     "position": "播放器位置",
     "description": "在左側主欄顯示歌曲封面，點擊展開切歌和播放控制；也可保留底部播放器。",

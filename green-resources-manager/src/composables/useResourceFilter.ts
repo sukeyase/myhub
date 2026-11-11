@@ -40,6 +40,27 @@ function getFieldValue<T>(field: any): T | undefined {
 }
 
 /**
+ * An HTTP(S) Website path identifies a remote URL, not a missing local file.
+ * This only affects the missing-resource filter; it does not change fileExists
+ * or attempt to determine whether the remote site is reachable.
+ */
+function isMissingLocalResource(item: any): boolean {
+  if (getFieldValue<boolean>(item?.fileExists) !== false) return false
+
+  if (getFieldValue<string>(item?.resourceType) !== 'website') return true
+
+  const resourcePath = getFieldValue<string>(item?.resourcePath)
+  if (typeof resourcePath !== 'string' || resourcePath.trim() === '') return true
+
+  try {
+    const protocol = new URL(resourcePath).protocol
+    return protocol !== 'http:' && protocol !== 'https:'
+  } catch {
+    return true
+  }
+}
+
+/**
  * 解析 filterType 配置，将 filterType 转换为实际的函数
  * @param filterConfigs 原始筛选配置数组
  * @returns 解析后的筛选配置数组
@@ -170,10 +191,7 @@ export function useResourceFilter<T = any>(
 
         items.forEach((item: any) => {
           // 统计丢失的资源
-          const fileExists = getFieldValue<boolean>(item.fileExists)
-          if (fileExists === false) {
-            missingResourcesCount++
-          }
+          if (isMissingLocalResource(item)) missingResourcesCount++
         })
 
         // 始终返回，即使数量为0，确保筛选器可以显示
@@ -185,21 +203,20 @@ export function useResourceFilter<T = any>(
         return result
       },
       matchFn: (item: any, selected: string[], excluded: string[]): boolean => {
+        const isMissing = isMissingLocalResource(item)
+
         // 检查排除条件
         if (excluded.length > 0) {
-          const fileExists = getFieldValue<boolean>(item.fileExists)
-          if (excluded.includes('丢失的资源') && fileExists === false) {
+          if (excluded.includes('丢失的资源') && isMissing) {
             return false
           }
         }
 
         // 检查选中条件
         if (selected.length > 0) {
-          const fileExists = getFieldValue<boolean>(item.fileExists)
-          
           return selected.some(sel => {
             if (sel === '丢失的资源') {
-              return fileExists === false
+              return isMissing
             }
             return false
           })

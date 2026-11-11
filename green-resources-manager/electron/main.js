@@ -879,6 +879,7 @@ app.on('web-contents-created', (event, contents) => {
 
 // 应用退出时注销快捷键和销毁托盘
 app.on('will-quit', () => {
+  void gameProcess.releaseChildProcessTrackers()
   // 清理文件夹窗口（第11阶段）
   folderWindowModule.cleanupAll()
   shortcuts.unregisterAllShortcuts()

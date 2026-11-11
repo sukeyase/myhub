@@ -41,6 +41,7 @@ const { secureHandle } = require('../utils/ipc-gate')
 const fs = require('fs')
 const path = require('path')
 const { app } = require('electron')
+const { randomUUID } = require('crypto')
 const windowsUtils = require('../utils/windows-utils')
 const fileUtils = require('../utils/file-utils')
 const { createRound23SmokeExternalAdapter } = require('../utils/round23-smoke-external-adapter')
@@ -83,6 +84,15 @@ const ONS_ARGS_MAX_TOKENS = 16
 const ONS_ARGS_TOKEN_BUFFER_BYTES = 64
 
 const round23SmokeAdapter = createRound23SmokeExternalAdapter()
+
+function sameJsonData(left, right) {
+  try { return JSON.stringify(left) === JSON.stringify(right) } catch (_) { return false }
+}
+
+function createGameProcessTrackerError(code) {
+  const { TrackerProtocolError } = require('./game-process-tracker')
+  return new TrackerProtocolError(code)
+}
 
 function spawnGameProcess(command, args, options) {
   if (round23SmokeAdapter.requested) {
@@ -915,6 +925,18 @@ async function buildCustomToolLaunchPlan(resourcePath, configResult, registry) {
     return { ok: false, code: 'INVALID_GAME_LAUNCH_WORKING_DIRECTORY' }
   }
 
+  let expectedImage = null
+  if (configResult.value.entry === null) {
+    if (typeof plan.resourceFile === 'string' && path.extname(plan.resourceFile).toLowerCase() === '.exe') {
+      expectedImage = plan.resourceFile
+    }
+  } else if (configResult.value.entry.kind === 'file' &&
+      typeof plan.entryFile === 'string' && path.extname(plan.entryFile).toLowerCase() === '.exe') {
+    expectedImage = plan.entryFile
+  }
+  if (expectedImage && normalizeWindowsPathForIdentity(expectedImage) ===
+      normalizeWindowsPathForIdentity(plan.executablePath)) expectedImage = null
+
   return {
     ok: true,
     value: {
@@ -923,9 +945,163 @@ async function buildCustomToolLaunchPlan(resourcePath, configResult, registry) {
       cwd: plan.cwd,
       actualExecutablePath: plan.executablePath,
       launchKind: 'custom',
+      lifecycle: plan.lifecycle,
+      expectedImage,
       resourceKind,
     },
   }
+}
+
+function readStoredResourceField(record, field) {
+  const value = record?.[field]
+  if (value && typeof value === 'object' && !Array.isArray(value) &&
+      Object.prototype.hasOwnProperty.call(value, 'value')) return value.value
+  return value
+}
+
+function createGameStorageBindingService() {
+  const resolver = require('../services/storage-resolver')
+  const { createStorageBindingService } = require('./storage-binding-service')
+  return createStorageBindingService({
+    listVolumes: resolver.listStorageVolumes,
+    getPathInfo: resolver.getStorageInfoForPath,
+    normalizeDriveLetter: resolver.normalizeDriveLetter,
+    pathApi: path.win32,
+  })
+}
+
+async function resolveStoredGameResourcePath(record) {
+  const resourcePath = readStoredResourceField(record, 'resourcePath') ||
+    readStoredResourceField(record, 'executablePath')
+  if (typeof resourcePath !== 'string' || !path.win32.isAbsolute(resourcePath)) {
+    return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+  try {
+    const storageBinding = readStoredResourceField(record, 'storageBinding') || null
+    const result = await createGameStorageBindingService().resolveResourcePath(storageBinding, resourcePath)
+    if (!result || result.success !== true || result.status !== 'AVAILABLE' ||
+        typeof result.resolvedPath !== 'string' || !path.win32.isAbsolute(result.resolvedPath)) {
+      return { ok: false, code: 'GAME_SESSION_CHANGED' }
+    }
+    return {
+      ok: true,
+      resourcePath,
+      resolvedPath: path.win32.normalize(result.resolvedPath),
+      storageBinding,
+    }
+  } catch (_) {
+    return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+}
+
+function configResultForRecord(record) {
+  return validateGameLaunchConfigForExecution(readStoredResourceField(record, 'launchConfig'))
+}
+
+async function prepareCustomChildLaunch(normalized, preflightRecord) {
+  if (normalized.launchRoute !== 'normal' || normalized.resourceRef.resourceType !== 'games' ||
+      process.platform !== 'win32') return { handled: false }
+
+  const requestedConfigResult = validateGameLaunchConfigForExecution(normalized.launchConfig)
+  const storedConfigResult = configResultForRecord(preflightRecord)
+  const storedConfig = storedConfigResult.ok ? storedConfigResult.value : null
+  const requestedConfig = requestedConfigResult.ok ? requestedConfigResult.value : null
+  const candidateConfig = storedConfig || requestedConfig
+  if (!candidateConfig || candidateConfig.version !== 3 || candidateConfig.mode !== 'tool') {
+    return { handled: false }
+  }
+
+  const registryResult = await readCurrentGameLaunchTools()
+  if (!registryResult.ok) return { handled: false, error: registryResult.code }
+  const profile = registryResult.value.profiles.find(candidate => candidate.id === candidateConfig.toolId)
+  if (!profile || profile.kind !== 'custom' || profile.customLaunch?.lifecycle !== 'child') {
+    if (requestedConfig && requestedConfig.version === 3 && requestedConfig.mode === 'tool') {
+      const requestedProfile = registryResult.value.profiles.find(candidate => candidate.id === requestedConfig.toolId)
+      if (requestedProfile?.kind === 'custom' && requestedProfile.customLaunch?.lifecycle === 'child') {
+        return { handled: true, ok: false, code: 'GAME_SESSION_CHANGED' }
+      }
+    }
+    return { handled: false }
+  }
+
+  if (!storedConfigResult.ok || !requestedConfigResult.ok || storedConfigResult.mode !== 'tool-v3' ||
+      requestedConfigResult.mode !== 'tool-v3' || !storedConfig || !requestedConfig ||
+      !sameJsonData(storedConfig, requestedConfig)) {
+    return { handled: true, ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+
+  const currentRecord = await require('../database/sqlite').getResourceById(
+    normalized.resourceRef.resourceType,
+    normalized.resourceRef.resourceId,
+  ).catch(() => null)
+  if (!currentRecord || currentRecord.id !== normalized.resourceRef.resourceId ||
+      !sameJsonData(readStoredResourceField(currentRecord, 'launchConfig'), readStoredResourceField(preflightRecord, 'launchConfig')) ||
+      !sameJsonData(readStoredResourceField(currentRecord, 'storageBinding') || null,
+        readStoredResourceField(preflightRecord, 'storageBinding') || null) ||
+      readStoredResourceField(currentRecord, 'resourcePath') !== readStoredResourceField(preflightRecord, 'resourcePath')) {
+    return { handled: true, ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+
+  const resolved = await resolveStoredGameResourcePath(currentRecord)
+  if (!resolved.ok || normalizeWindowsPathForIdentity(resolved.resolvedPath) !==
+      normalizeWindowsPathForIdentity(normalized.executablePath)) {
+    return { handled: true, ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+
+  const plan = await buildCustomToolLaunchPlan(resolved.resolvedPath, storedConfigResult, registryResult.value)
+  if (!plan.ok) return { handled: true, ok: false, code: plan.code }
+  if (plan.value.lifecycle !== 'child' || path.win32.extname(plan.value.command).toLowerCase() !== '.exe') {
+    return { handled: true, ok: false, code: 'CUSTOM_CHILD_EXECUTABLE_REQUIRED' }
+  }
+
+  return {
+    handled: true,
+    ok: true,
+    plan: plan.value,
+    launchConfig: storedConfig,
+    resourceAnchor: {
+      resourcePath: readStoredResourceField(currentRecord, 'resourcePath'),
+      storageBinding: readStoredResourceField(currentRecord, 'storageBinding') || null,
+      launchConfig: readStoredResourceField(currentRecord, 'launchConfig'),
+      resolvedPath: resolved.resolvedPath,
+    },
+  }
+}
+
+async function verifyCurrentChildResource(session) {
+  const anchor = session?.childResourceAnchor
+  if (!anchor || !session.resourceRef || session.resourceRef.resourceType !== 'games') {
+    return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+  let currentRecord
+  try {
+    currentRecord = await require('../database/sqlite').getResourceById(
+      session.resourceRef.resourceType,
+      session.resourceRef.resourceId,
+    )
+  } catch (_) {
+    return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+  if (!currentRecord || currentRecord.id !== session.resourceRef.resourceId ||
+      readStoredResourceField(currentRecord, 'resourcePath') !== anchor.resourcePath ||
+      !sameJsonData(readStoredResourceField(currentRecord, 'storageBinding') || null, anchor.storageBinding) ||
+      !sameJsonData(readStoredResourceField(currentRecord, 'launchConfig'), anchor.launchConfig)) {
+    return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+  const resolved = await resolveStoredGameResourcePath(currentRecord)
+  if (!resolved.ok || normalizeWindowsPathForIdentity(resolved.resolvedPath) !==
+      normalizeWindowsPathForIdentity(anchor.resolvedPath)) return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  const configResult = configResultForRecord(currentRecord)
+  if (!configResult.ok || configResult.mode !== 'tool-v3') return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  const registryResult = await readCurrentGameLaunchTools()
+  if (!registryResult.ok) return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  const plan = await buildCustomToolLaunchPlan(resolved.resolvedPath, configResult, registryResult.value)
+  if (!plan.ok || plan.value.lifecycle !== 'child' ||
+      !sameJsonData({ command: plan.value.command, args: plan.value.args, cwd: plan.value.cwd, expectedImage: plan.value.expectedImage },
+        session.childLaunchPlanIdentity)) {
+    return { ok: false, code: 'GAME_SESSION_CHANGED' }
+  }
+  return { ok: true, record: currentRecord }
 }
 
 /**
@@ -1063,7 +1239,222 @@ const pendingGameLaunches = new Map()
 const gameSessionsByResource = new Map()
 const pendingSessionLaunches = new Map()
 const acceptedGameLaunches = new Set()
+const gameCandidateSelections = new Map()
+const boundChildProcessIdentities = new Map()
+const pendingChildProcessIdentities = new Map()
+const childResourcePathOwners = new Map()
+const childProcessTrackers = new Set()
+const rendererDocumentGenerations = new WeakMap()
+const rendererDocumentTrackers = new WeakMap()
 let applicationExitGate = null
+let nextGameSessionRuntimeSequence = 0
+
+const GAME_SESSION_BINDING_REASONS = new Set([
+  'no-target', 'ambiguous', 'access-denied', 'job-unavailable', 'launch-unconfirmed',
+  'cancelled', 'expired', 'resource-changed',
+])
+
+function advanceGameSessionRuntimeSequence(session) {
+  nextGameSessionRuntimeSequence += 1
+  session.runtimeSequence = nextGameSessionRuntimeSequence
+  return session.runtimeSequence
+}
+
+function fileTimeToUnixMilliseconds(value) {
+  if (typeof value !== 'string' || !/^\d{1,20}$/.test(value)) return null
+  try {
+    const fileTime = BigInt(value)
+    const unixEpochFileTime = 116444736000000000n
+    if (fileTime < unixEpochFileTime) return null
+    const milliseconds = Number((fileTime - unixEpochFileTime) / 10000n)
+    return Number.isSafeInteger(milliseconds) ? milliseconds : null
+  } catch (_) {
+    return null
+  }
+}
+
+function normalizeWindowsPathForIdentity(value) {
+  if (typeof value !== 'string' || !path.win32.isAbsolute(value)) return null
+  return path.win32.normalize(value).replace(/[\\/]+$/, '').toLocaleLowerCase('en-US')
+}
+
+function captureRendererOwner(event) {
+  const sender = event?.sender
+  const frame = event?.senderFrame
+  if (!sender || !frame || sender.isDestroyed?.() || !ensureRendererDocumentTracking(sender)) return null
+  const processId = frame.processId
+  const routingId = frame.routingId
+  const mainFrame = sender.mainFrame
+  if (!Number.isSafeInteger(processId) || processId < 0 || !Number.isSafeInteger(routingId) || routingId < 0) return null
+  if (!mainFrame || mainFrame.processId !== processId || mainFrame.routingId !== routingId) return null
+  return {
+    sender,
+    frame,
+    processId,
+    routingId,
+    documentUrl: frame.url,
+    documentGeneration: rendererDocumentGenerations.get(sender) || 0,
+  }
+}
+
+function ensureRendererDocumentTracking(sender) {
+  if (rendererDocumentTrackers.has(sender)) return true
+  if (!sender || typeof sender.on !== 'function' || typeof sender.removeListener !== 'function') return false
+  const invalidateSenderSelections = () => {
+    for (const [selectionId, selection] of gameCandidateSelections) {
+      if (selection.owner?.sender === sender) invalidateGameCandidateSelection(selectionId, selection)
+    }
+    for (const session of gameSessionsByResource.values()) {
+      for (const [selectionId, response] of session.bindingResponses || []) {
+        if (response.owner?.sender === sender) session.bindingResponses.delete(selectionId)
+      }
+    }
+  }
+  const onNavigation = (_event, _url, _isInPlace, isMainFrame) => {
+    if (isMainFrame !== true) return
+    rendererDocumentGenerations.set(sender, (rendererDocumentGenerations.get(sender) || 0) + 1)
+    invalidateSenderSelections()
+  }
+  const onDestroyed = () => {
+    rendererDocumentGenerations.set(sender, (rendererDocumentGenerations.get(sender) || 0) + 1)
+    invalidateSenderSelections()
+    sender.removeListener('did-start-navigation', onNavigation)
+    sender.removeListener('destroyed', onDestroyed)
+    rendererDocumentTrackers.delete(sender)
+  }
+  sender.on('did-start-navigation', onNavigation)
+  sender.on('destroyed', onDestroyed)
+  rendererDocumentTrackers.set(sender, { onNavigation, onDestroyed })
+  return true
+}
+
+function sameRendererOwner(owner, event) {
+  const current = captureRendererOwner(event)
+  return Boolean(owner && current && owner.sender === current.sender &&
+    owner.processId === current.processId && owner.routingId === current.routingId &&
+    owner.documentUrl === current.documentUrl && owner.documentGeneration === current.documentGeneration)
+}
+
+function rendererOwnerIsAlive(owner) {
+  const mainFrame = owner?.sender?.mainFrame
+  return Boolean(owner && !owner.sender.isDestroyed?.() && mainFrame &&
+    mainFrame.processId === owner.processId && mainFrame.routingId === owner.routingId &&
+    mainFrame.url === owner.documentUrl &&
+    (rendererDocumentGenerations.get(owner.sender) || 0) === owner.documentGeneration)
+}
+
+function removeAttemptNavigationWatcher(session) {
+  if (typeof session?.attemptNavigationCleanup === 'function') {
+    session.attemptNavigationCleanup()
+    session.attemptNavigationCleanup = null
+  }
+}
+
+function invalidateSelectionsForAttempt(session) {
+  for (const [selectionId, selection] of gameCandidateSelections) {
+    if (selection.resourceKey === gameSessionResourceKey(session.resourceRef) && selection.sessionId === session.sessionId) {
+      invalidateGameCandidateSelection(selectionId, selection)
+    }
+  }
+}
+
+function attachAttemptNavigationWatcher(session) {
+  removeAttemptNavigationWatcher(session)
+  const owner = session?.attemptOwner
+  const sender = owner?.sender
+  if (!sender || typeof sender.on !== 'function' || typeof sender.removeListener !== 'function') return
+  let active = true
+  const advanceDocument = () => {
+    invalidateSelectionsForAttempt(session)
+  }
+  const onNavigation = (_event, _url, _isInPlace, isMainFrame) => {
+    if (isMainFrame === true) advanceDocument()
+  }
+  const onDestroyed = () => {
+    advanceDocument()
+    cleanup()
+  }
+  const cleanup = () => {
+    if (!active) return
+    active = false
+    sender.removeListener('did-start-navigation', onNavigation)
+    sender.removeListener('destroyed', onDestroyed)
+  }
+  sender.on('did-start-navigation', onNavigation)
+  sender.on('destroyed', onDestroyed)
+  session.attemptNavigationCleanup = cleanup
+}
+
+function authorizeChildAttemptOwner(session, event) {
+  const current = captureRendererOwner(event)
+  if (!current) return false
+  if (!session.attemptOwner || sameRendererOwner(session.attemptOwner, event)) {
+    session.attemptOwner = current
+    if (!session.attemptNavigationCleanup) attachAttemptNavigationWatcher(session)
+    return true
+  }
+  if (!rendererOwnerIsAlive(session.attemptOwner)) {
+    invalidateSelectionsForAttempt(session)
+    removeAttemptNavigationWatcher(session)
+    session.attemptOwner = current
+    attachAttemptNavigationWatcher(session)
+    return true
+  }
+  return false
+}
+
+function getTrustedApplicationProcessIds(expectedRendererPid) {
+  if (!Number.isSafeInteger(process.pid) || process.pid < 1 || typeof app.getAppMetrics !== 'function') return null
+  let metrics
+  try { metrics = app.getAppMetrics() } catch (_) { return null }
+  if (!Array.isArray(metrics)) return null
+  const processIds = new Set([process.pid])
+  for (const metric of metrics) {
+    if (!metric || !Number.isSafeInteger(metric.pid) || metric.pid < 1) return null
+    processIds.add(metric.pid)
+  }
+  if (!Number.isSafeInteger(expectedRendererPid) || !processIds.has(expectedRendererPid)) return null
+  for (const tracker of childProcessTrackers) {
+    const helperPid = tracker?.child?.pid
+    if (Number.isSafeInteger(helperPid) && helperPid > 0) processIds.add(helperPid)
+  }
+  return processIds
+}
+
+function invalidateGameCandidateSelection(selectionId, selection) {
+  if (gameCandidateSelections.get(selectionId) !== selection) return false
+  gameCandidateSelections.delete(selectionId)
+  selection.invalidated = true
+  if (selection.ownerListenerCleanup) {
+    try { selection.ownerListenerCleanup() } catch (_) {}
+    selection.ownerListenerCleanup = null
+  }
+  const session = gameSessionsByResource.get(selection.resourceKey)
+  session?.bindingResponses?.delete(selectionId)
+  return true
+}
+
+function pruneExpiredGameCandidateSelections(now = Date.now()) {
+  for (const [selectionId, selection] of gameCandidateSelections) {
+    if (!selection || selection.expiresAt <= now) invalidateGameCandidateSelection(selectionId, selection)
+  }
+}
+
+function clearGameCandidateSelectionsForSession(session) {
+  for (const [selectionId, selection] of gameCandidateSelections) {
+    if (selection.resourceKey === gameSessionResourceKey(session.resourceRef) && selection.sessionId === session.sessionId) {
+      invalidateGameCandidateSelection(selectionId, selection)
+    }
+  }
+}
+
+function refreshGameCandidateSelectionsForSession(session) {
+  for (const [selectionId, selection] of gameCandidateSelections) {
+    if (selection.resourceKey === gameSessionResourceKey(session.resourceRef) && selection.sessionId === session.sessionId) {
+      invalidateGameCandidateSelection(selectionId, selection)
+    }
+  }
+}
 
 function acquireGameLaunchReservation(executablePath) {
   if (pendingGameLaunches.has(executablePath)) return null
@@ -1165,11 +1556,32 @@ function copySessionMarker(marker) {
 
 function sessionElapsedSeconds(session, now = monotonicMilliseconds()) {
   if (session.phase === 'ended') return session.durationSeconds || 0
+  if (session.childSession === true) return Number.isSafeInteger(session.helperElapsedSeconds) ? session.helperElapsedSeconds : 0
   if (!Number.isFinite(session.startedMonotonicMs)) return 0
   return Math.max(0, Math.floor((now - session.startedMonotonicMs) / 1000))
 }
 
 function gameSessionSnapshot(session) {
+  if (session.phase === 'binding-required' || session.phase === 'binding-closed') {
+    return {
+      resourceRef: { ...session.resourceRef },
+      sessionId: session.sessionId,
+      pid: null,
+      phase: session.phase,
+      confirmedAt: null,
+      elapsedSeconds: 0,
+      accountedSeconds: 0,
+      windowTitles: [],
+      gameName: session.gameName || null,
+      statsStatus: 'not-applicable',
+      statsRevision: null,
+      stats: null,
+      ...(Number.isSafeInteger(session.runtimeSequence) ? { runtimeSequence: session.runtimeSequence } : {}),
+      bindingReason: GAME_SESSION_BINDING_REASONS.has(session.bindingReason)
+        ? session.bindingReason
+        : 'launch-unconfirmed',
+    }
+  }
   const ended = session.phase === 'ended'
   const elapsedSeconds = session.phase === 'untracked'
     ? session.accountedSeconds || 0
@@ -1187,6 +1599,11 @@ function gameSessionSnapshot(session) {
     statsStatus: session.statsStatus,
     statsRevision: Number.isSafeInteger(session.statsRevision) ? session.statsRevision : null,
     stats: copyExecutableSessionStats(session.stats),
+    ...(Number.isSafeInteger(session.runtimeSequence) ? { runtimeSequence: session.runtimeSequence } : {}),
+  }
+  if (session.childSession === true) {
+    snapshot.binding = session.bindingKind
+    snapshot.canTerminate = session.canTerminate === true
   }
   if (ended) {
     snapshot.endedAt = session.endedAt
@@ -1222,14 +1639,26 @@ function applySessionStatsResult(session, result) {
   const rowResult = result && result.result ? result.result :
     result && Array.isArray(result.results) ? result.results[0] : null
   const status = mapSessionStatsStatus(rowResult || result)
+  const previousStatus = session.statsStatus
+  const previousStats = copyExecutableSessionStats(session.stats)
+  const previousMarker = session.marker
+  const previousRevision = session.statsRevision
+  const previousAccountedSeconds = session.accountedSeconds
   session.statsStatus = status
   if (status === 'saved' && rowResult) {
     session.stats = copyExecutableSessionStats(rowResult.stats)
     session.marker = copySessionMarker(rowResult.marker)
     session.statsRevision = Number.isSafeInteger(rowResult.marker?.revision) ? rowResult.marker.revision : null
     session.accountedSeconds = Number.isSafeInteger(rowResult.marker?.accountedSeconds) ? rowResult.marker.accountedSeconds : 0
+    if (Number.isSafeInteger(session.pendingCheckpointSeconds) && session.accountedSeconds >= session.pendingCheckpointSeconds) {
+      session.pendingCheckpointSeconds = null
+    }
+    if (previousStatus !== status || previousRevision !== session.statsRevision ||
+        previousAccountedSeconds !== session.accountedSeconds || !sameJsonData(previousStats, session.stats) ||
+        !sameJsonData(previousMarker, session.marker)) advanceGameSessionRuntimeSequence(session)
     return rowResult
   }
+  if (previousStatus !== status) advanceGameSessionRuntimeSequence(session)
   return rowResult
 }
 
@@ -1314,25 +1743,70 @@ function acknowledgeGameSession(session, gameInfo, windowTitles) {
   session.startedMonotonicMs = monotonicMilliseconds()
   session.windowTitles = Array.isArray(windowTitles) ? [...windowTitles] : []
   gameSessionsByResource.set(gameSessionResourceKey(session.resourceRef), session)
+  advanceGameSessionRuntimeSequence(session)
   session.startPromise = persistSessionStart(session)
 }
 
-function finishGameSession(session, code, signal) {
-  if (!session || session.phase !== 'running') return session?.endPromise || Promise.resolve(null)
+function markGameSessionEnded(session, code, signal, elapsedSeconds) {
+  if (!session || (session.phase !== 'running' &&
+      !(session.childSession === true && session.phase === 'untracked' && Number.isSafeInteger(elapsedSeconds)))) return false
+  if (session.childSession === true && Number.isSafeInteger(elapsedSeconds)) {
+    session.helperElapsedSeconds = Math.max(session.helperElapsedSeconds || 0, elapsedSeconds)
+  }
   session.phase = 'ended'
   session.endedAt = Date.now()
   session.durationSeconds = sessionElapsedSeconds({ ...session, phase: 'running' })
   session.accountedSeconds = session.accountedSeconds || 0
   session.exitCode = code ?? null
   session.exitSignal = signal ?? null
-  session.endPromise = persistSessionEnd(session).then(() => broadcastGameSession(session))
+  advanceGameSessionRuntimeSequence(session)
+  return true
+}
+
+function cleanupChildSessionObservation(session) {
+  if (!session || session.childSession !== true || session.phase !== 'ended') return
+  if (session.childIdentityKey && boundChildProcessIdentities.get(session.childIdentityKey) === session) {
+    boundChildProcessIdentities.delete(session.childIdentityKey)
+  }
+  if (session.childIdentityKey && pendingChildProcessIdentities.get(session.childIdentityKey) === session) {
+    pendingChildProcessIdentities.delete(session.childIdentityKey)
+  }
+  session.bindingUnconfirmedIdentity = false
+  session.unknownBindNonce = null
+  session.childIdentityKey = null
+  session.childIdentity = null
+  session.quitCheckpointAttemptId = null
+  session.quitObservedEndedAttemptId = null
+  session.quitObservedExitElapsed = null
+  session.deferredChildExit = null
+  releaseChildResourcePath(session)
+  clearChildBindingExpiry(session)
+  clearGameCandidateSelectionsForSession(session)
+  removeAttemptNavigationWatcher(session)
+  void releaseChildTracker(session)
+}
+
+function finishGameSession(session, code, signal, elapsedSeconds) {
+  if (!markGameSessionEnded(session, code, signal, elapsedSeconds)) return session?.endPromise || Promise.resolve(null)
+  session.endPromise = persistSessionEnd(session).then(() => {
+    cleanupChildSessionObservation(session)
+    return broadcastGameSession(session)
+  })
   return session.endPromise
 }
 
 function hasUnsettledSessionStats(session) {
   if (!session || session.statsStatus === 'resource-missing') return false
+  if (session.statsStatus === 'not-applicable') return false
   return Boolean(session.statsInFlight || session.statsStatus === 'pending' || session.statsStatus === 'conflict' ||
     (session.phase === 'ended' && !session.endSaved))
+}
+
+async function cancelUnconfirmedChildDiscoveries() {
+  const sessions = [...gameSessionsByResource.values()].filter(session =>
+    session.childSession === true && session.phase === 'binding-required' && session.tracker && session.trackerAvailable,
+  )
+  await Promise.allSettled(sessions.map(session => session.tracker.cancelDiscovery()))
 }
 
 async function beginApplicationExit(attemptId, kind) {
@@ -1354,11 +1828,13 @@ async function beginApplicationExit(attemptId, kind) {
     const hasPendingLaunch = acceptedGameLaunches.size > 0 || pendingSessionLaunches.size > 0
     const hasUnsettledStats = [...gameSessionsByResource.values()].some(hasUnsettledSessionStats)
     if (hasOwnedChild || hasPendingLaunch || hasUnsettledStats) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+    await cancelUnconfirmedChildDiscoveries()
     return { ok: true }
   }
 
   const accepted = [...acceptedGameLaunches].map(ticket => ticket.settled)
   if (accepted.length > 0) await Promise.all(accepted)
+  await cancelUnconfirmedChildDiscoveries()
   return applicationExitGate === gate
     ? { ok: true }
     : { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
@@ -1377,6 +1853,42 @@ function abortApplicationExit(attemptId, code) {
     return false
   }
   applicationExitGate = null
+  for (const session of gameSessionsByResource.values()) {
+    if (session.quitCheckpointAttemptId !== attemptId) continue
+    if (gameSessionsByResource.get(gameSessionResourceKey(session.resourceRef)) !== session) continue
+    session.quitCheckpointAttemptId = null
+    const deferredExit = session.deferredChildExit
+    session.deferredChildExit = null
+    const quitSampleEnded = session.quitObservedEndedAttemptId === attemptId
+    session.quitObservedEndedAttemptId = null
+    session.quitObservedExitElapsed = null
+    if (deferredExit && deferredExit.bindNonce === session.bindNonce && Number.isSafeInteger(deferredExit.elapsedSeconds)) {
+      session.helperElapsedSeconds = Math.max(session.helperElapsedSeconds || 0, deferredExit.elapsedSeconds)
+      if (session.phase === 'ended') session.durationSeconds = Math.max(session.durationSeconds || 0, session.helperElapsedSeconds)
+    }
+    if (session.phase === 'ended' && quitSampleEnded) {
+      if (session.endSaved || session.statsStatus === 'resource-missing' || session.statsStatus === 'conflict') {
+        cleanupChildSessionObservation(session)
+      } else {
+        session.endPromise = persistSessionEnd(session).then(() => {
+          cleanupChildSessionObservation(session)
+          broadcastGameSession(session)
+        })
+      }
+      continue
+    }
+    if ((session.phase === 'running' || session.phase === 'untracked') && deferredExit &&
+        deferredExit.bindNonce === session.bindNonce && Number.isSafeInteger(deferredExit.elapsedSeconds)) {
+      session.helperElapsedSeconds = Math.max(session.helperElapsedSeconds || 0, deferredExit.elapsedSeconds)
+      void finishGameSession(session, deferredExit.exitCode, null, deferredExit.elapsedSeconds)
+      continue
+    }
+    if (session.phase === 'untracked' && Number.isSafeInteger(session.pendingCheckpointSeconds) &&
+        session.pendingCheckpointSeconds > (session.accountedSeconds || 0)) {
+      void retrySessionStatistics(session).then(() => broadcastGameSession(session)).catch(() => undefined)
+      continue
+    }
+  }
   return true
 }
 
@@ -1391,10 +1903,104 @@ async function checkpointApplicationQuit(attemptId) {
   if (writes.length > 0) await Promise.all(writes.map(promise => promise.catch(() => undefined)))
   if (applicationExitGate !== gate) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
 
+  const childSessions = [...gameSessionsByResource.values()].filter(session =>
+    session.childSession === true && session.phase === 'running',
+  )
+  for (const session of childSessions) session.quitCheckpointAttemptId = attemptId
+  const childSamples = await Promise.all(childSessions.map(async session => {
+    const tracker = session.tracker
+    const resourceKey = gameSessionResourceKey(session.resourceRef)
+    const bindNonce = session.bindNonce
+    const trackerGeneration = session.trackerGeneration
+    if (!tracker || !session.trackerAvailable || typeof bindNonce !== 'string') {
+      return { session, resourceKey, tracker, bindNonce, trackerGeneration, ok: false }
+    }
+    try {
+      const sample = await tracker.sample(bindNonce)
+      if (!sample || !Number.isSafeInteger(sample.elapsedSeconds)) {
+        return { session, resourceKey, tracker, bindNonce, trackerGeneration, ok: false }
+      }
+      return { session, resourceKey, tracker, bindNonce, trackerGeneration, sample }
+    } catch (_) {
+      return { session, resourceKey, tracker, bindNonce, trackerGeneration, ok: false }
+    }
+  }))
+  if (applicationExitGate !== gate) return { ok: false, code: 'EXIT_GAME_SESSION_BUSY' }
+  const isCurrentChildSampleOwner = entry =>
+    gameSessionsByResource.get(entry.resourceKey) === entry.session &&
+    entry.session.phase === 'running' && entry.session.tracker === entry.tracker &&
+    entry.session.trackerAvailable && entry.session.trackerGeneration === entry.trackerGeneration &&
+    entry.session.bindNonce === entry.bindNonce && entry.session.quitCheckpointAttemptId === attemptId
+  const childSampleOwnershipValid = childSamples.every(isCurrentChildSampleOwner)
+  if (!childSampleOwnershipValid) {
+    // Preserve only terminal samples whose own session/tracker is still current for
+    // this attempt. They are staged for abort recovery; no statistics are written.
+    if (applicationExitGate === gate) {
+      for (const entry of childSamples) {
+        if (!isCurrentChildSampleOwner(entry) || entry.sample?.live !== false) continue
+        const current = entry.session.deferredChildExit
+        const elapsedSeconds = Math.max(entry.sample.elapsedSeconds,
+          current?.bindNonce === entry.bindNonce && Number.isSafeInteger(current.elapsedSeconds) ? current.elapsedSeconds : 0)
+        entry.session.deferredChildExit = {
+          bindNonce: entry.bindNonce,
+          elapsedSeconds,
+          exitCode: current?.bindNonce === entry.bindNonce ? current.exitCode ?? null : null,
+        }
+      }
+    }
+    return { ok: false, code: 'EXIT_GAME_SESSION_SAMPLE_UNCONFIRMED' }
+  }
+  if (childSamples.some(entry => !entry.sample)) {
+    // Stage only terminal facts so abort can save a real exit. No time or stats are
+    // committed unless every helper sample for this attempt is trustworthy.
+    for (const entry of childSamples) {
+      if (entry.sample?.live === false) {
+        const current = entry.session.deferredChildExit
+        const sampleExit = {
+          bindNonce: entry.bindNonce,
+          elapsedSeconds: Math.max(entry.sample.elapsedSeconds,
+            current?.bindNonce === entry.bindNonce && Number.isSafeInteger(current.elapsedSeconds) ? current.elapsedSeconds : 0),
+          exitCode: current?.bindNonce === entry.bindNonce ? current.exitCode ?? null : null,
+        }
+        entry.session.deferredChildExit = sampleExit
+      }
+    }
+    return { ok: false, code: 'EXIT_GAME_SESSION_SAMPLE_UNCONFIRMED' }
+  }
+
+  // Validate the attempt and every captured object again before mutating any
+  // session. A late result from an aborted quit must never write on a newer one.
+  if (applicationExitGate !== gate || childSamples.some(entry =>
+    gameSessionsByResource.get(entry.resourceKey) !== entry.session || entry.session.tracker !== entry.tracker ||
+    entry.session.trackerGeneration !== entry.trackerGeneration || entry.session.bindNonce !== entry.bindNonce ||
+    entry.session.phase !== 'running')) {
+    return { ok: false, code: 'EXIT_GAME_SESSION_SAMPLE_UNCONFIRMED' }
+  }
+
   const checkpointAt = Date.now()
   const monotonicNow = monotonicMilliseconds()
+  for (const entry of childSamples) {
+    const session = entry.session
+    const sample = entry.sample
+    const deferredExit = session.deferredChildExit?.bindNonce === entry.bindNonce
+      ? session.deferredChildExit
+      : null
+    const previousElapsed = session.helperElapsedSeconds || 0
+    const elapsedSeconds = Math.max(session.helperElapsedSeconds || 0, sample.elapsedSeconds,
+      Number.isSafeInteger(deferredExit?.elapsedSeconds) ? deferredExit.elapsedSeconds : 0)
+    session.helperElapsedSeconds = elapsedSeconds
+    if (sample.live === false || deferredExit) {
+      markGameSessionEnded(session, deferredExit?.exitCode ?? null, null, elapsedSeconds)
+      session.quitObservedEndedAttemptId = attemptId
+      session.quitObservedExitElapsed = elapsedSeconds
+    } else if (elapsedSeconds !== previousElapsed) {
+      advanceGameSessionRuntimeSequence(session)
+    }
+  }
   const sessions = [...gameSessionsByResource.values()].filter(session =>
-    session.phase === 'running' || (session.phase === 'ended' && !session.endSaved)
+    session.phase === 'running' || (session.phase === 'ended' && !session.endSaved) ||
+      (session.phase === 'untracked' && Number.isSafeInteger(session.pendingCheckpointSeconds) &&
+        session.pendingCheckpointSeconds > (session.accountedSeconds || 0))
   )
   const operations = sessions.map(session => session.phase === 'ended'
     ? {
@@ -1410,12 +2016,18 @@ async function checkpointApplicationQuit(attemptId) {
       sessionId: session.sessionId,
       phase: 'checkpoint',
       confirmedAt: session.confirmedAt,
-      elapsedSeconds: Math.max(session.accountedSeconds || 0,
-        Number.isFinite(session.startedMonotonicMs) ? Math.max(0, Math.floor((monotonicNow - session.startedMonotonicMs) / 1000)) : 0),
+      elapsedSeconds: Math.max(session.accountedSeconds || 0, Number.isSafeInteger(session.pendingCheckpointSeconds)
+        ? session.pendingCheckpointSeconds
+        : sessionElapsedSeconds(session, monotonicNow)),
       checkpointAt,
       expectedMarker: session.startSaved ? session.marker : session.preflightMarker,
     })
-  if (operations.length === 0) return { ok: true }
+  if (operations.length === 0) {
+    for (const session of gameSessionsByResource.values()) {
+      if (session.childSession === true && session.phase === 'ended') cleanupChildSessionObservation(session)
+    }
+    return { ok: true }
+  }
 
   let result
   try { result = require('../database/sqlite').recordExecutableSessionStats({ operations }) } catch (_) {
@@ -1424,6 +2036,9 @@ async function checkpointApplicationQuit(attemptId) {
   if (!result || result.ok !== true || !Array.isArray(result.results) || result.results.length !== sessions.length) {
     return { ok: false, code: 'EXIT_GAME_SESSION_STATS_UNSAVED' }
   }
+  const validRows = result.results.every(rowResult => rowResult &&
+    (rowResult.status === 'saved' || rowResult.status === 'resource-missing'))
+  if (!validRows) return { ok: false, code: 'EXIT_GAME_SESSION_STATS_UNSAVED' }
   for (let index = 0; index < sessions.length; index += 1) {
     const session = sessions[index]
     const rowResult = result.results[index]
@@ -1431,12 +2046,14 @@ async function checkpointApplicationQuit(attemptId) {
       session.statsStatus = 'resource-missing'
       continue
     }
-    if (rowResult.status !== 'saved') return { ok: false, code: 'EXIT_GAME_SESSION_STATS_UNSAVED' }
   }
   for (let index = 0; index < sessions.length; index += 1) {
     const session = sessions[index]
     const rowResult = result.results[index]
-    if (rowResult.status === 'resource-missing') continue
+    if (rowResult.status === 'resource-missing') {
+      if (session.phase === 'ended' && session.childSession) cleanupChildSessionObservation(session)
+      continue
+    }
     session.stats = copyExecutableSessionStats(rowResult.stats)
     session.marker = copySessionMarker(rowResult.marker)
     session.statsRevision = rowResult.marker?.revision ?? null
@@ -1444,7 +2061,12 @@ async function checkpointApplicationQuit(attemptId) {
     session.statsStatus = 'saved'
     session.startSaved = true
     if (session.phase === 'ended') session.endSaved = true
+    if (Number.isSafeInteger(session.pendingCheckpointSeconds) && session.accountedSeconds >= session.pendingCheckpointSeconds) {
+      session.pendingCheckpointSeconds = null
+    }
+    advanceGameSessionRuntimeSequence(session)
     broadcastGameSession(session)
+    if (session.phase === 'ended' && session.childSession) cleanupChildSessionObservation(session)
   }
   return { ok: true }
 }
@@ -1574,7 +2196,11 @@ async function findRufflePath() {
  * @returns {number} 游戏进程数量。
  */
 function getGameProcessesCount() {
-  return gameProcesses.size
+  const confirmedChildren = [...gameSessionsByResource.values()].filter(session =>
+    session.childSession === true && session.phase === 'running' && Number.isSafeInteger(session.pid) &&
+    !gameProcesses.has(session.pid),
+  )
+  return gameProcesses.size + confirmedChildren.length
 }
 
 /**
@@ -1700,6 +2326,9 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
       if (!registryResult.ok) return { success: false, error: registryResult.code }
       const plan = await buildCustomToolLaunchPlan(executablePath, launchConfigResult, registryResult.value)
       if (!plan.ok) return { success: false, error: plan.code }
+      if (plan.value.lifecycle === 'child') {
+        return { success: false, error: 'GAME_SESSION_REQUIRED' }
+      }
 
       actualExecutablePath = plan.value.actualExecutablePath
       launchKind = plan.value.launchKind
@@ -2296,19 +2925,649 @@ function createUntrackedSessionSnapshot(resourceRef, record) {
   return snapshot
 }
 
+function setChildBindingReason(session, reason, shouldBroadcast = true) {
+  if (!session || !['binding-required', 'binding-closed'].includes(session.phase) ||
+      !GAME_SESSION_BINDING_REASONS.has(reason) || session.bindingReason === reason) return
+  session.bindingReason = reason
+  advanceGameSessionRuntimeSequence(session)
+  if (shouldBroadcast) broadcastGameSession(session)
+}
+
+function childProcessIdentityKey(identity) {
+  if (!identity || !Number.isSafeInteger(identity.pid) || typeof identity.creationTime !== 'string' ||
+      typeof identity.imagePath !== 'string' || typeof identity.userSid !== 'string' ||
+      !Number.isSafeInteger(identity.sessionId)) return null
+  return [identity.pid, identity.creationTime, normalizeWindowsPathForIdentity(identity.imagePath),
+    identity.userSid, identity.sessionId].join('\u0000')
+}
+
+function helperFailureBindingReason(error) {
+  const code = typeof error?.code === 'string' ? error.code : ''
+  if (code === 'JOB_UNAVAILABLE' || code === 'JOB_CREATE_FAILED' || code === 'JOB_ATTRIBUTES_UNAVAILABLE') return 'job-unavailable'
+  if (code === 'CANDIDATE_STALE' || code === 'CANDIDATE_EXITED') return 'no-target'
+  if (code === 'ACCESS_DENIED' || code === 'PROCESS_ACCESS_DENIED') return 'access-denied'
+  if (code === 'HELPER_REQUEST_TIMEOUT' || code === 'HELPER_DISCONNECTED' || code.startsWith('PROTOCOL_')) return 'launch-unconfirmed'
+  return 'ambiguous'
+}
+
+function attachChildTracker(session, tracker) {
+  invalidateSelectionsForAttempt(session)
+  session.tracker = tracker
+  session.trackerAvailable = true
+  session.releaseRequested = false
+  session.helperInitConfirmed = false
+  session.helperInitTracker = null
+  session.observerInitConfirmed = false
+  session.observerInitTracker = null
+  session.observerInitPromise = null
+  session.trackerGeneration = (session.trackerGeneration || 0) + 1
+  childProcessTrackers.add(tracker)
+  tracker.on('autoDiscoveryComplete', payload => {
+    void handleChildAutoDiscoveryComplete(session, tracker, payload)
+  })
+  tracker.on('exited', payload => {
+    void handleChildTrackerExit(session, tracker, payload)
+  })
+  tracker.on('protocolError', error => {
+    void handleChildTrackerLoss(session, tracker, error)
+  })
+  tracker.on('close', event => {
+    void handleChildTrackerLoss(session, tracker, event)
+  })
+}
+
+function releaseChildTracker(session) {
+  const tracker = session?.tracker
+  if (!tracker) return Promise.resolve()
+  invalidateSelectionsForAttempt(session)
+  session.releaseRequested = true
+  session.trackerAvailable = false
+  session.tracker = null
+  session.helperInitConfirmed = false
+  session.helperInitTracker = null
+  session.observerInitConfirmed = false
+  session.observerInitTracker = null
+  session.observerInitPromise = null
+  session.trackerGeneration = (session.trackerGeneration || 0) + 1
+  childProcessTrackers.delete(tracker)
+  const promise = Promise.resolve().then(() => tracker.release()).catch(() => undefined)
+  session.trackerReleasePromise = promise
+  return promise
+}
+
+function releaseChildResourcePath(session) {
+  const pathKey = session?.childResourcePathKey
+  if (pathKey && childResourcePathOwners.get(pathKey) === session) childResourcePathOwners.delete(pathKey)
+  if (session) session.childResourcePathKey = null
+}
+
+function clearChildBindingExpiry(session) {
+  if (session?.bindingExpiryTimer) clearTimeout(session.bindingExpiryTimer)
+  if (session) {
+    session.bindingExpiryTimer = null
+    session.bindingExpiryPaused = false
+    session.bindingExpiryPending = false
+  }
+}
+
+function armChildBindingExpiry(session) {
+  clearChildBindingExpiry(session)
+  if (!Number.isSafeInteger(session.bindingExpiresAt)) session.bindingExpiresAt = Date.now() + 10 * 60 * 1000
+  const delay = Math.max(0, session.bindingExpiresAt - Date.now())
+  session.bindingExpiryTimer = setTimeout(() => {
+    session.bindingExpiryTimer = null
+    if (session.phase !== 'binding-required') return
+    if (session.bindPromise) {
+      session.bindingExpiryPending = true
+      return
+    }
+    void markChildAttemptClosed(session, 'expired')
+  }, delay)
+  session.bindingExpiryTimer.unref?.()
+}
+
+function pauseChildBindingExpiry(session) {
+  if (!session || session.phase !== 'binding-required') return
+  clearChildBindingExpiry(session)
+  session.bindingExpiryPaused = true
+}
+
+function resumeChildBindingExpiry(session) {
+  if (!session || session.phase !== 'binding-required') return
+  session.bindingExpiryPaused = false
+  armChildBindingExpiry(session)
+}
+
+async function releaseChildProcessTrackers() {
+  const trackers = [...childProcessTrackers]
+  childProcessTrackers.clear()
+  for (const session of gameSessionsByResource.values()) {
+    clearChildBindingExpiry(session)
+    removeAttemptNavigationWatcher(session)
+    session.quitCheckpointAttemptId = null
+    session.quitObservedEndedAttemptId = null
+    session.quitObservedExitElapsed = null
+    session.deferredChildExit = null
+    invalidateSelectionsForAttempt(session)
+    if (!session.tracker || !trackers.includes(session.tracker)) continue
+    session.releaseRequested = true
+    session.trackerAvailable = false
+    session.tracker = null
+    session.helperInitConfirmed = false
+    session.helperInitTracker = null
+    session.observerInitConfirmed = false
+    session.observerInitTracker = null
+    session.observerInitPromise = null
+    session.trackerGeneration = (session.trackerGeneration || 0) + 1
+  }
+  await Promise.allSettled(trackers.map(tracker => Promise.resolve().then(() => tracker.release())))
+}
+
+async function openChildTracker(session) {
+  if (session.tracker && session.trackerAvailable) return session.tracker
+  if (childProcessTrackers.size >= 8) throw createGameProcessTrackerError('BINDING_BUSY')
+  const { openGameProcessTracker } = require('./game-process-tracker')
+  const tracker = await openGameProcessTracker({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appRoot: app.getAppPath(),
+  })
+  attachChildTracker(session, tracker)
+  return tracker
+}
+
+async function ensureChildObserver(session) {
+  let tracker = await openChildTracker(session)
+  if ((session.helperInitConfirmed && session.helperInitTracker === tracker) ||
+      (session.observerInitConfirmed && session.observerInitTracker === tracker)) return tracker
+  if (session.observerInitPromise && session.observerInitTracker === tracker) return session.observerInitPromise
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      session.observerInitTracker = tracker
+      const initPromise = tracker.init({ mode: 'observe-only' }).then(initialized => {
+        if (initialized?.mode !== 'observe-only') throw createGameProcessTrackerError('PROTOCOL_BAD_RESPONSE_VALUE')
+        if (session.tracker === tracker) {
+          session.observerInitConfirmed = true
+          session.observerInitTracker = tracker
+        }
+        return tracker
+      })
+      session.observerInitPromise = initPromise
+      await initPromise
+      return tracker
+    } catch (error) {
+      if (session.observerInitTracker === tracker) {
+        session.observerInitPromise = null
+        session.observerInitConfirmed = false
+        session.observerInitTracker = null
+      }
+      await releaseChildTracker(session)
+      if (attempt > 0) throw error
+      tracker = await openChildTracker(session)
+    }
+  }
+  throw createGameProcessTrackerError('CUSTOM_CHILD_HELPER_UNAVAILABLE')
+}
+
+async function handleChildTrackerLoss(session, tracker, error) {
+  if (!session || session.tracker !== tracker || session.releaseRequested) return
+  invalidateSelectionsForAttempt(session)
+  session.tracker = null
+  session.trackerAvailable = false
+  session.helperInitConfirmed = false
+  session.helperInitTracker = null
+  session.observerInitConfirmed = false
+  session.observerInitTracker = null
+  session.observerInitPromise = null
+  session.trackerGeneration = (session.trackerGeneration || 0) + 1
+  childProcessTrackers.delete(tracker)
+  if (session.phase === 'binding-required') {
+    setChildBindingReason(session, 'launch-unconfirmed')
+    return
+  }
+  if (session.phase !== 'running') return
+  session.phase = 'untracked'
+  session.helperLost = true
+  session.untrackedReason = 'helper-disconnected'
+  session.pendingCheckpointSeconds = Math.max(session.accountedSeconds || 0,
+    Number.isSafeInteger(session.helperElapsedSeconds) ? session.helperElapsedSeconds : 0)
+  advanceGameSessionRuntimeSequence(session)
+  broadcastGameSession(session)
+  const quitAttemptOwnsSession = applicationExitGate?.kind === 'quit' &&
+    session.quitCheckpointAttemptId === applicationExitGate.attemptId
+  if (!quitAttemptOwnsSession) {
+    void retrySessionStatistics(session).then(() => broadcastGameSession(session)).catch(() => undefined)
+  }
+}
+
+async function handleChildTrackerExit(session, tracker, payload) {
+  if (!session || session.tracker !== tracker || !payload || typeof payload.bindNonce !== 'string') return
+  if (session.pendingBindNonce === payload.bindNonce && session.bindPromise) {
+    await session.bindPromise.catch(() => undefined)
+  }
+  if (session.childSession === true && session.bindNonce === payload.bindNonce && session.phase === 'ended') {
+    if (applicationExitGate?.kind === 'quit' &&
+        session.quitCheckpointAttemptId === applicationExitGate.attemptId) {
+      const previous = session.deferredChildExit
+      if (!previous || previous.bindNonce !== payload.bindNonce ||
+          (previous.elapsedSeconds || 0) < (payload.elapsedSeconds || 0)) session.deferredChildExit = { ...payload }
+      return
+    }
+    if (session.endPromise) await session.endPromise.catch(() => undefined)
+    else if (!session.endSaved && session.statsStatus !== 'resource-missing' && session.statsStatus !== 'conflict') {
+      await persistSessionEnd(session).catch(() => undefined)
+    }
+    cleanupChildSessionObservation(session)
+    return
+  }
+  if ((session.phase === 'running' || session.phase === 'untracked') && session.bindNonce === payload.bindNonce) {
+    if (applicationExitGate?.kind === 'quit' &&
+        session.quitCheckpointAttemptId === applicationExitGate.attemptId) {
+      session.deferredChildExit = { ...payload }
+      return
+    }
+    const elapsedSeconds = Number.isSafeInteger(payload.elapsedSeconds) ? payload.elapsedSeconds : session.helperElapsedSeconds || 0
+    session.helperElapsedSeconds = Math.max(session.helperElapsedSeconds || 0, elapsedSeconds)
+    if (session.phase === 'running' || session.phase === 'untracked') {
+      session.durationSeconds = session.helperElapsedSeconds
+      const endPromise = finishGameSession(session, payload.exitCode, null)
+      await endPromise.catch(() => undefined)
+      boundChildProcessIdentities.delete(session.childIdentityKey)
+      releaseChildResourcePath(session)
+      await releaseChildTracker(session)
+    }
+    return
+  }
+  if (session.phase === 'binding-required' && session.pendingBindNonce !== payload.bindNonce) {
+    if (session.unknownBindNonce === payload.bindNonce && session.childIdentityKey) {
+      if (pendingChildProcessIdentities.get(session.childIdentityKey) === session) {
+        pendingChildProcessIdentities.delete(session.childIdentityKey)
+      }
+      session.bindingUnconfirmedIdentity = false
+      session.unknownBindNonce = null
+      session.childIdentityKey = null
+      session.childIdentity = null
+    }
+    session.phase = 'binding-closed'
+    session.bindingReason = 'no-target'
+    clearChildBindingExpiry(session)
+    removeAttemptNavigationWatcher(session)
+    advanceGameSessionRuntimeSequence(session)
+    clearGameCandidateSelectionsForSession(session)
+    if (!session.bindingUnconfirmedIdentity) releaseChildResourcePath(session)
+    broadcastGameSession(session)
+    await releaseChildTracker(session)
+  }
+}
+
+async function handleChildAutoDiscoveryComplete(session, tracker, payload) {
+  if (!session || session.tracker !== tracker || session.phase !== 'binding-required' || session.autoDisabled) return
+  if (!session.helperInitConfirmed || session.helperInitTracker !== tracker) {
+    setChildBindingReason(session, 'launch-unconfirmed')
+    session.autoDisabled = true
+    return
+  }
+  const candidateKey = typeof payload?.autoCandidateKey === 'string' ? payload.autoCandidateKey : null
+  if (!candidateKey) {
+    const reason = helperFailureBindingReason({ code: payload?.reason })
+    setChildBindingReason(session, reason)
+    return
+  }
+  const ticketLease = beginGameLaunchTicket()
+  if (!ticketLease.ok) {
+    try { await tracker.cancelDiscovery() } catch (_) {}
+    return
+  }
+  await bindChildCandidate(session, candidateKey, 'automatic', null, ticketLease)
+}
+
+async function markChildAttemptClosed(session, reason) {
+  if (!session || session.phase !== 'binding-required') return false
+  session.phase = 'binding-closed'
+  session.bindingReason = GAME_SESSION_BINDING_REASONS.has(reason) ? reason : 'cancelled'
+  session.autoDisabled = true
+  if (session.childIdentityKey && pendingChildProcessIdentities.get(session.childIdentityKey) === session) {
+    pendingChildProcessIdentities.delete(session.childIdentityKey)
+  }
+  session.bindingUnconfirmedIdentity = false
+  session.unknownBindNonce = null
+  session.childIdentityKey = null
+  session.childIdentity = null
+  clearChildBindingExpiry(session)
+  removeAttemptNavigationWatcher(session)
+  advanceGameSessionRuntimeSequence(session)
+  clearGameCandidateSelectionsForSession(session)
+  releaseChildResourcePath(session)
+  broadcastGameSession(session)
+  try { await session.tracker?.cancelDiscovery() } catch (_) {}
+  void releaseChildTracker(session)
+  return true
+}
+
+async function bindChildCandidate(session, candidateKey, bindingKind, selection, ticketLease, expectedCandidate = null) {
+  if (!session || session.phase !== 'binding-required' || typeof candidateKey !== 'string') {
+    if (ticketLease?.owner) releaseGameLaunchTicket(ticketLease.ticket)
+    return { success: false, error: 'GAME_SESSION_CHANGED' }
+  }
+  const bindKey = `${bindingKind}:${selection?.selectionId || 'automatic'}:${candidateKey}`
+  if (session.bindPromise) {
+    if (session.bindKey === bindKey) {
+      if (ticketLease?.owner) releaseGameLaunchTicket(ticketLease.ticket)
+      return session.bindPromise
+    }
+    if (ticketLease?.owner) releaseGameLaunchTicket(ticketLease.ticket)
+    return { success: false, error: 'BINDING_BUSY' }
+  }
+
+  if (Number.isSafeInteger(session.bindingExpiresAt) && session.bindingExpiresAt <= Date.now()) {
+    if (ticketLease?.owner) releaseGameLaunchTicket(ticketLease.ticket)
+    void markChildAttemptClosed(session, 'expired')
+    return { success: false, error: 'CANDIDATE_EXPIRED' }
+  }
+
+  const lease = ticketLease || beginGameLaunchTicket()
+  if (!lease.ok) return { success: false, error: lease.code }
+  pauseChildBindingExpiry(session)
+  let prepared = null
+  let commitStarted = false
+  const promise = (async () => {
+    try {
+      const resourceCheck = await verifyCurrentChildResource(session)
+      if (!resourceCheck.ok || gameSessionsByResource.get(gameSessionResourceKey(session.resourceRef)) !== session ||
+          session.phase !== 'binding-required') {
+        await markChildAttemptClosed(session, 'resource-changed')
+        return { success: false, error: 'GAME_SESSION_CHANGED' }
+      }
+      const tracker = bindingKind === 'manual'
+        ? await ensureChildObserver(session)
+        : await openChildTracker(session)
+      const bindTrackerGeneration = session.trackerGeneration
+      if (selection && (session.tracker !== tracker || session.trackerGeneration !== selection.trackerGeneration)) {
+        return { success: false, error: 'CANDIDATE_STALE' }
+      }
+      if (bindingKind === 'automatic' &&
+          (!session.helperInitConfirmed || session.helperInitTracker !== tracker)) {
+        return { success: false, error: 'CANDIDATE_STALE' }
+      }
+      prepared = await tracker.prepareBind(candidateKey)
+      const identity = prepared.identity
+      const identityKey = childProcessIdentityKey(identity)
+      if (expectedCandidate && (identity.pid !== expectedCandidate.pid ||
+          identity.creationTime !== expectedCandidate.identityFileTime ||
+          normalizeWindowsPathForIdentity(identity.imagePath) !== normalizeWindowsPathForIdentity(expectedCandidate.imagePath))) {
+        try { await tracker.abortBind(prepared.bindNonce) } catch (_) {}
+        return { success: false, error: 'CANDIDATE_STALE' }
+      }
+      if (!identityKey || gameProcesses.has(identity.pid)) {
+        try { await tracker.abortBind(prepared.bindNonce) } catch (_) {}
+        return { success: false, error: 'PROCESS_ALREADY_BOUND' }
+      }
+      const existingBoundSession = boundChildProcessIdentities.get(identityKey)
+      const existingPendingSession = pendingChildProcessIdentities.get(identityKey)
+      const existingPidSession = [...gameSessionsByResource.values()].find(candidate =>
+        candidate !== session && candidate.phase === 'running' && candidate.pid === identity.pid)
+      if ((existingBoundSession && existingBoundSession !== session) ||
+          (existingPendingSession && existingPendingSession !== session) || existingPidSession) {
+        try { await tracker.abortBind(prepared.bindNonce) } catch (_) {}
+        return { success: false, error: 'PROCESS_ALREADY_BOUND' }
+      }
+      pendingChildProcessIdentities.set(identityKey, session)
+      const verifiedAgain = await verifyCurrentChildResource(session)
+      if (!verifiedAgain.ok || session.phase !== 'binding-required' ||
+          gameSessionsByResource.get(gameSessionResourceKey(session.resourceRef)) !== session) {
+        try { await tracker.abortBind(prepared.bindNonce) } catch (_) {}
+        await markChildAttemptClosed(session, 'resource-changed')
+        return { success: false, error: 'GAME_SESSION_CHANGED' }
+      }
+      session.pendingBindNonce = prepared.bindNonce
+      session.pendingBindKind = bindingKind
+      session.pendingBindIdentity = identity
+      commitStarted = true
+      let committed
+      try {
+        committed = await tracker.commitBind(prepared.bindNonce)
+      } catch (error) {
+        if (error?.code !== 'HELPER_REQUEST_TIMEOUT' || session.tracker !== tracker || !session.trackerAvailable) throw error
+        // commitBind is idempotent for this nonce; reconcile the original fact once without
+        // ever resending init/root creation.
+        committed = await tracker.commitBind(prepared.bindNonce)
+      }
+      const confirmedAt = fileTimeToUnixMilliseconds(committed?.confirmedAt)
+      if (!committed || committed.pid !== identity.pid || confirmedAt === null || committed.elapsedSeconds !== 0) {
+        session.autoDisabled = true
+        session.childIdentity = identity
+        session.childIdentityKey = identityKey
+        session.unknownBindNonce = prepared.bindNonce
+        session.bindingUnconfirmedIdentity = true
+        setChildBindingReason(session, 'launch-unconfirmed')
+        void releaseChildTracker(session)
+        return { success: false, error: 'GAME_SESSION_LAUNCH_FAILED' }
+      }
+
+      const trackerStillObserved = session.tracker === tracker && session.trackerAvailable &&
+        session.trackerGeneration === bindTrackerGeneration
+      const previousChildIdentityKey = session.childIdentityKey
+      session.phase = trackerStillObserved ? 'running' : 'untracked'
+      if (!trackerStillObserved) {
+        session.helperLost = true
+        session.untrackedReason = 'helper-disconnected-after-commit'
+        session.pendingCheckpointSeconds = null
+      }
+      clearChildBindingExpiry(session)
+      session.pid = committed.pid
+      session.confirmedAt = confirmedAt
+      session.helperElapsedSeconds = committed.elapsedSeconds
+      session.bindingKind = bindingKind
+      session.canTerminate = trackerStillObserved && committed.canTerminate === true
+      session.canMinimize = trackerStillObserved && identity.inJob === true
+      session.bindNonce = prepared.bindNonce
+      session.unknownBindNonce = null
+      session.bindingUnconfirmedIdentity = false
+      session.childIdentity = identity
+      session.childIdentityKey = identityKey
+      session.pendingBindNonce = null
+      session.pendingBindKind = null
+      session.pendingBindIdentity = null
+      if (previousChildIdentityKey && previousChildIdentityKey !== identityKey &&
+          pendingChildProcessIdentities.get(previousChildIdentityKey) === session) {
+        pendingChildProcessIdentities.delete(previousChildIdentityKey)
+      }
+      session.statsStatus = 'pending'
+      session.stats = copyExecutableSessionStats(session.preflightRecord)
+      session.statsRevision = Number.isSafeInteger(session.preflightMarker?.revision)
+        ? session.preflightMarker.revision
+        : null
+      // A confirmed child binding starts a new accounting origin at zero; a prior
+      // marker's watermark belongs to the previous session, even on the same resource.
+      session.accountedSeconds = 0
+      session.startedMonotonicMs = null
+      boundChildProcessIdentities.set(identityKey, session)
+      pendingChildProcessIdentities.delete(identityKey)
+      advanceGameSessionRuntimeSequence(session)
+      session.startPromise = persistSessionStart(session)
+      const startSnapshot = await session.startPromise.catch(() => gameSessionSnapshot(session))
+      const snapshot = broadcastGameSession(session)
+      return { success: true, session: snapshot || startSnapshot }
+    } catch (error) {
+      const reason = helperFailureBindingReason(error)
+      if (commitStarted) {
+        session.autoDisabled = true
+        if (prepared) {
+          session.childIdentity = prepared.identity
+          session.childIdentityKey = childProcessIdentityKey(prepared.identity)
+          session.unknownBindNonce = prepared.bindNonce
+          session.bindingUnconfirmedIdentity = true
+        }
+        setChildBindingReason(session, 'launch-unconfirmed')
+        void releaseChildTracker(session)
+        return { success: false, error: 'GAME_SESSION_LAUNCH_FAILED' }
+      }
+      if (prepared && session.tracker) {
+        try { await session.tracker.abortBind(prepared.bindNonce) } catch (_) {}
+      }
+      if (reason === 'launch-unconfirmed') {
+        session.autoDisabled = true
+        setChildBindingReason(session, reason)
+      } else if (bindingKind === 'automatic' && session.phase === 'binding-required') {
+        setChildBindingReason(session, reason)
+      }
+      return { success: false, error: error?.code || 'GAME_SESSION_LAUNCH_FAILED' }
+    } finally {
+      session.pendingBindNonce = null
+      session.pendingBindKind = null
+      session.pendingBindIdentity = null
+      session.bindPromise = null
+      session.bindKey = null
+      if (prepared) {
+        const pendingIdentityKey = childProcessIdentityKey(prepared.identity)
+        if (!session.bindingUnconfirmedIdentity && pendingIdentityKey &&
+            pendingChildProcessIdentities.get(pendingIdentityKey) === session) {
+          pendingChildProcessIdentities.delete(pendingIdentityKey)
+        }
+      }
+      if (lease.owner) releaseGameLaunchTicket(lease.ticket)
+      if (session.phase === 'binding-required') resumeChildBindingExpiry(session)
+    }
+  })()
+  session.bindKey = bindKey
+  const resultPromise = promise.then(result => {
+    const sourceSelection = selection?.sourceSelection || selection
+    if (selection && !sourceSelection.invalidated) {
+      if (gameCandidateSelections.get(selection.selectionId) === sourceSelection) {
+        gameCandidateSelections.delete(selection.selectionId)
+      }
+      if (!session.bindingResponses) session.bindingResponses = new Map()
+      session.bindingResponses.set(selection.selectionId, {
+        owner: selection.owner,
+        candidateId: selection.requestedCandidateId,
+        expiresAt: selection.expiresAt,
+        result,
+      })
+      while (session.bindingResponses.size > 8) {
+        session.bindingResponses.delete(session.bindingResponses.keys().next().value)
+      }
+    }
+    return result
+  })
+  session.bindPromise = resultPromise
+  return resultPromise
+}
+
+async function startCustomChildSession(session, plan, ticket) {
+  if (process.platform !== 'win32') return { success: false, error: 'CUSTOM_CHILD_HELPER_UNAVAILABLE' }
+  if (!session.launchOwner) return { success: false, error: 'INVALID_ARGUMENT' }
+  if (childProcessTrackers.size >= 8) return { success: false, error: 'BINDING_BUSY' }
+  session.childSession = true
+  session.phase = 'binding-required'
+  session.bindingReason = plan.expectedImage ? 'ambiguous' : 'no-target'
+  session.statsStatus = 'not-applicable'
+  session.stats = null
+  session.childLaunchPlanIdentity = {
+    command: plan.command,
+    args: [...plan.args],
+    cwd: plan.cwd,
+    expectedImage: plan.expectedImage,
+  }
+  session.childResourceAnchor = session.preparedChildResourceAnchor
+  session.childLaunchConfig = session.preparedChildLaunchConfig
+  session.autoDisabled = false
+  session.helperElapsedSeconds = 0
+  session.helperInitStarted = false
+  session.attemptOwner = session.launchOwner || null
+  const pathKey = normalizeWindowsPathForIdentity(session.childResourceAnchor?.resolvedPath)
+  if (!pathKey) return { success: false, error: 'GAME_SESSION_CHANGED' }
+  const existingPathOwner = childResourcePathOwners.get(pathKey)
+  if (existingPathOwner && existingPathOwner.phase !== 'ended' && existingPathOwner.phase !== 'binding-closed') {
+    return { success: false, error: 'GAME_ALREADY_RUNNING' }
+  }
+  if (existingPathOwner) releaseChildResourcePath(existingPathOwner)
+  session.childResourcePathKey = pathKey
+  childResourcePathOwners.set(pathKey, session)
+  const resourceKey = gameSessionResourceKey(session.resourceRef)
+  gameSessionsByResource.set(resourceKey, session)
+  advanceGameSessionRuntimeSequence(session)
+  attachAttemptNavigationWatcher(session)
+  armChildBindingExpiry(session)
+
+  let tracker
+  try {
+    tracker = await openChildTracker(session)
+    session.helperInitStarted = true
+    const result = await tracker.init({
+      mode: 'launch-child',
+      command: plan.command,
+      args: [...plan.args],
+      cwd: plan.cwd,
+      expectedImage: plan.expectedImage,
+    })
+    if (!result || !['job', 'manual'].includes(result.mode)) {
+      throw createGameProcessTrackerError('PROTOCOL_BAD_RESPONSE_VALUE')
+    }
+    session.helperRootPid = result.rootPid
+    session.helperRootCreationTime = result.rootCreationTime
+    if (session.tracker !== tracker || !session.trackerAvailable) {
+      session.autoDisabled = true
+      setChildBindingReason(session, 'launch-unconfirmed')
+      const snapshot = broadcastGameSession(session)
+      return { success: true, session: snapshot, launchKind: 'custom' }
+    }
+    session.helperInitConfirmed = true
+    session.helperInitTracker = tracker
+    if (result.mode === 'manual') setChildBindingReason(session, 'job-unavailable', false)
+    else if (!plan.expectedImage) setChildBindingReason(session, 'no-target', false)
+    const snapshot = broadcastGameSession(session)
+    return { success: true, session: snapshot, launchKind: 'custom' }
+  } catch (error) {
+    if (!session.helperInitStarted) {
+      await markChildAttemptClosed(session, 'cancelled')
+      if (gameSessionsByResource.get(resourceKey) === session) gameSessionsByResource.delete(resourceKey)
+      session.attemptOwner = null
+      session.launchOwner = null
+      return { success: false, error: 'CUSTOM_CHILD_HELPER_UNAVAILABLE' }
+    }
+    if (error?.code === 'HELPER_REQUEST_TIMEOUT' || error?.code === 'HELPER_DISCONNECTED' ||
+        String(error?.code || '').startsWith('PROTOCOL_')) {
+      session.autoDisabled = true
+      setChildBindingReason(session, 'launch-unconfirmed')
+      broadcastGameSession(session)
+      return { success: true, session: gameSessionSnapshot(session), launchKind: 'custom' }
+    }
+    if (gameSessionsByResource.get(resourceKey) === session) gameSessionsByResource.delete(resourceKey)
+    session.phase = 'binding-closed'
+    session.bindingReason = helperFailureBindingReason(error)
+    clearChildBindingExpiry(session)
+    releaseChildResourcePath(session)
+    removeAttemptNavigationWatcher(session)
+    void releaseChildTracker(session)
+    return { success: false, error: error?.code || 'CUSTOM_CHILD_HELPER_UNAVAILABLE' }
+  }
+}
+
 async function retrySessionStatistics(session) {
   if (!session) return null
   if (session.statsInFlight) await session.statsInFlight.catch(() => undefined)
   if (session.phase === 'ended' && session.endPromise) await session.endPromise.catch(() => undefined)
+  if (session.phase === 'untracked' && Number.isSafeInteger(session.pendingCheckpointSeconds) &&
+      session.pendingCheckpointSeconds > (session.accountedSeconds || 0)) {
+    if (!session.startSaved) await persistSessionStart(session).catch(() => undefined)
+    if (session.statsInFlight) await session.statsInFlight.catch(() => undefined)
+    if (session.startSaved && Number.isSafeInteger(session.pendingCheckpointSeconds) &&
+        session.pendingCheckpointSeconds > (session.accountedSeconds || 0)) {
+      await runSessionStatsWrite(session, 'checkpoint', session.pendingCheckpointSeconds).catch(() => undefined)
+    }
+    return gameSessionSnapshot(session)
+  }
   if (session.statsStatus !== 'pending') return gameSessionSnapshot(session)
   if (session.phase === 'ended') return persistSessionEnd(session)
   if (!session.startSaved) return persistSessionStart(session)
   return gameSessionSnapshot(session)
 }
 
-async function launchGameSession(input, getMainWindow) {
+async function launchGameSession(input, getMainWindow, ownerEvent) {
   const normalized = validateGameSessionLaunchInput(input)
   if (!normalized) return { success: false, error: 'INVALID_ARGUMENT' }
+  const launchOwner = captureRendererOwner(ownerEvent)
 
   // This synchronous ticket intentionally precedes the first database/preflight await.
   const ticketLease = beginGameLaunchTicket()
@@ -2319,6 +3578,12 @@ async function launchGameSession(input, getMainWindow) {
     if (pendingSessionLaunches.has(resourceKey)) return { success: false, error: 'GAME_ALREADY_RUNNING' }
     const previousSession = gameSessionsByResource.get(resourceKey)
     if (previousSession?.phase === 'running') return { success: false, error: 'GAME_ALREADY_RUNNING' }
+    if (previousSession?.childSession === true && previousSession.phase === 'untracked') {
+      return { success: false, error: 'GAME_SESSION_NOT_CONFIRMED' }
+    }
+    if (previousSession?.phase === 'binding-required') {
+      return { success: true, session: gameSessionSnapshot(previousSession), launchKind: 'custom' }
+    }
     pendingSessionLaunches.set(resourceKey, ticket)
 
     if (previousSession && hasUnsettledSessionStats(previousSession)) {
@@ -2336,6 +3601,11 @@ async function launchGameSession(input, getMainWindow) {
       )
     } catch (_) {
       // A launch may still succeed; its database operation will report pending if storage is unavailable.
+    }
+
+    const preparedChild = await prepareCustomChildLaunch(normalized, preflightRecord)
+    if (preparedChild.handled && preparedChild.ok !== true) {
+      return { success: false, error: preparedChild.code || 'GAME_SESSION_CHANGED' }
     }
     const preflightMarker = copySessionMarker(preflightRecord?.executableSessionV1)
     const resourceRef = normalized.resourceRef
@@ -2362,6 +3632,16 @@ async function launchGameSession(input, getMainWindow) {
       startPromise: null,
       endPromise: null,
       process: null,
+      preflightRecord,
+      launchOwner,
+    }
+
+    if (preparedChild.handled) {
+      session.preparedChildResourceAnchor = preparedChild.resourceAnchor
+      session.preparedChildLaunchConfig = preparedChild.launchConfig
+      const childResult = await startCustomChildSession(session, preparedChild.plan, ticket)
+      if (!childResult.success) return { success: false, error: childResult.error || 'GAME_SESSION_LAUNCH_FAILED' }
+      return { success: true, session: childResult.session, launchKind: 'custom' }
     }
 
     const internalSessionContext = { ticket, session }
@@ -2417,7 +3697,50 @@ async function terminateGameSession(input) {
   if (!session || session.sessionId !== input.sessionId) return { success: false, error: 'GAME_SESSION_CHANGED' }
   if (session.phase === 'ended') {
     if (session.endPromise) await session.endPromise.catch(() => undefined)
+    else if (session.childSession === true && !session.endSaved &&
+        session.statsStatus !== 'resource-missing' && session.statsStatus !== 'conflict') {
+      session.endPromise = persistSessionEnd(session).then(() => {
+        cleanupChildSessionObservation(session)
+        return broadcastGameSession(session)
+      })
+      await session.endPromise.catch(() => undefined)
+    } else if (session.childSession === true) {
+      cleanupChildSessionObservation(session)
+    }
     return { success: true, session: gameSessionSnapshot(session) }
+  }
+  if (session.childSession === true) {
+    if (session.phase !== 'running' || session.canTerminate !== true || !session.tracker ||
+        !session.trackerAvailable || typeof session.bindNonce !== 'string') {
+      return { success: false, error: 'GAME_PROCESS_NOT_OWNED' }
+    }
+    const lease = beginGameLaunchTicket()
+    if (!lease.ok) return { success: false, error: lease.code }
+    const tracker = session.tracker
+    try {
+      const result = await tracker.terminate(session.bindNonce)
+      const exited = result?.terminated === true || result?.alreadyExited === true
+      if (!exited) return { success: false, error: 'GAME_PROCESS_TERMINATION_UNCONFIRMED' }
+      if (Number.isSafeInteger(result.elapsedSeconds)) {
+        session.helperElapsedSeconds = Math.max(session.helperElapsedSeconds || 0, result.elapsedSeconds)
+      }
+      if (session.phase === 'running') await finishGameSession(session, null, null, result.elapsedSeconds).catch(() => undefined)
+      else if (session.phase === 'ended' && !session.endPromise && !session.endSaved) {
+        session.endPromise = persistSessionEnd(session).then(() => {
+          cleanupChildSessionObservation(session)
+          return broadcastGameSession(session)
+        })
+      }
+      if (session.endPromise) await session.endPromise.catch(() => undefined)
+      cleanupChildSessionObservation(session)
+      return session.phase === 'ended'
+        ? { success: true, session: gameSessionSnapshot(session) }
+        : { success: false, error: 'GAME_PROCESS_TERMINATION_UNCONFIRMED' }
+    } catch (_) {
+      return { success: false, error: 'GAME_PROCESS_TERMINATION_UNCONFIRMED' }
+    } finally {
+      if (lease.owner) releaseGameLaunchTicket(lease.ticket)
+    }
   }
   const targetProcess = session.process
   if (!targetProcess || typeof targetProcess.kill !== 'function') {
@@ -2454,6 +3777,34 @@ async function terminateGameSession(input) {
   return { success: true, session: gameSessionSnapshot(session) }
 }
 
+async function sampleChildSession(session) {
+  if (!session || session.childSession !== true || session.phase !== 'running' || !session.tracker ||
+      !session.trackerAvailable || typeof session.bindNonce !== 'string') return true
+  const lease = beginGameLaunchTicket()
+  if (!lease.ok) return false
+  const tracker = session.tracker
+  try {
+    const sampled = await tracker.sample(session.bindNonce)
+    if (session.tracker !== tracker || session.phase !== 'running') return false
+    if (!sampled || !Number.isSafeInteger(sampled.elapsedSeconds)) throw createGameProcessTrackerError('PROTOCOL_BAD_RESPONSE_VALUE')
+    const elapsedSeconds = Math.max(session.helperElapsedSeconds || 0, sampled.elapsedSeconds)
+    if (elapsedSeconds !== session.helperElapsedSeconds) {
+      session.helperElapsedSeconds = elapsedSeconds
+      advanceGameSessionRuntimeSequence(session)
+    }
+    if (sampled.live !== true) {
+      const endPromise = finishGameSession(session, null, null)
+      await endPromise.catch(() => undefined)
+    }
+    return true
+  } catch (error) {
+    await handleChildTrackerLoss(session, tracker, error)
+    return false
+  } finally {
+    if (lease.owner) releaseGameLaunchTicket(lease.ticket)
+  }
+}
+
 async function syncGameSessions(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
       Reflect.ownKeys(input).some(key => typeof key !== 'string' || key !== 'targets') ||
@@ -2466,7 +3817,12 @@ async function syncGameSessions(input) {
 
   if (!explicitTargets) {
     for (const session of gameSessionsByResource.values()) {
-      if (session.phase !== 'running' && !(session.phase === 'ended' && !session.endSaved)) continue
+      if (session.phase === 'binding-required' || session.phase === 'binding-closed') {
+        sessions.push(gameSessionSnapshot(session))
+        continue
+      }
+      if (session.phase !== 'running' && session.phase !== 'untracked' && !(session.phase === 'ended' && !session.endSaved)) continue
+      if (session.childSession === true && session.phase === 'running') await sampleChildSession(session)
       if (!suppressRetries) await retrySessionStatistics(session)
       sessions.push(gameSessionSnapshot(session))
     }
@@ -2476,7 +3832,13 @@ async function syncGameSessions(input) {
   for (const target of targets) {
     const key = gameSessionResourceKey(target.resourceRef)
     const session = gameSessionsByResource.get(key)
-    if (session && (!target.sessionId || target.sessionId === session.sessionId)) {
+    if (session) {
+      if (target.sessionId && target.sessionId !== session.sessionId) {
+        // A stale target must not be resurrected from an older persisted marker while a newer
+        // in-memory session (including an unconfirmed child attempt) owns this resource.
+        continue
+      }
+      if (session.childSession === true && session.phase === 'running') await sampleChildSession(session)
       if (!suppressRetries) await retrySessionStatistics(session)
       sessions.push(gameSessionSnapshot(session))
       continue
@@ -2489,16 +3851,230 @@ async function syncGameSessions(input) {
   return { success: true, sessions }
 }
 
+function readTrustedGameSessionResourceRef(value) {
+  const fields = readExactOwnDataFields(value, ['resourceType', 'resourceId'])
+  return fields ? normalizeGameSessionResourceRef(fields) : null
+}
+
+function readGameSessionCandidatesInput(value) {
+  const fields = readExactOwnDataFields(value, ['resourceRef', 'sessionId'])
+  const resourceRef = fields ? readTrustedGameSessionResourceRef(fields.resourceRef) : null
+  if (!fields || !resourceRef || typeof fields.sessionId !== 'string' || !fields.sessionId || fields.sessionId.length > 128) return null
+  return { resourceRef, sessionId: fields.sessionId }
+}
+
+function readGameSessionCandidateBindingInput(value) {
+  const fields = readExactOwnDataFields(value, ['resourceRef', 'sessionId', 'selectionId', 'candidateId'])
+  const resourceRef = fields ? readTrustedGameSessionResourceRef(fields.resourceRef) : null
+  if (!fields || !resourceRef || typeof fields.sessionId !== 'string' || !fields.sessionId || fields.sessionId.length > 128 ||
+      typeof fields.selectionId !== 'string' || !fields.selectionId || fields.selectionId.length > 128 ||
+      typeof fields.candidateId !== 'string' || !fields.candidateId || fields.candidateId.length > 128) return null
+  return { resourceRef, sessionId: fields.sessionId, selectionId: fields.selectionId, candidateId: fields.candidateId }
+}
+
+function readGameSessionBindingCancelInput(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  let fields = readExactOwnDataFields(value, ['resourceRef', 'sessionId', 'scope', 'selectionId'])
+  if (!fields) fields = readExactOwnDataFields(value, ['resourceRef', 'sessionId', 'scope'])
+  if (!fields) return null
+  const resourceRef = readTrustedGameSessionResourceRef(fields.resourceRef)
+  if (!resourceRef || typeof fields.sessionId !== 'string' || !fields.sessionId || fields.sessionId.length > 128) return null
+  if (fields.scope === 'selection' && typeof fields.selectionId === 'string' && fields.selectionId) {
+    return { resourceRef, sessionId: fields.sessionId, scope: 'selection', selectionId: fields.selectionId }
+  }
+  if (fields.scope === 'attempt' && !Object.prototype.hasOwnProperty.call(fields, 'selectionId')) {
+    return { resourceRef, sessionId: fields.sessionId, scope: 'attempt' }
+  }
+  return null
+}
+
+function publicBindingErrorCode(error) {
+  const code = typeof error === 'string' ? error : error?.code
+  const allowed = new Set([
+    'INVALID_ARGUMENT', 'CANDIDATE_STALE', 'CANDIDATE_EXPIRED', 'PROCESS_ALREADY_BOUND',
+    'GAME_SESSION_CHANGED', 'BINDING_BUSY', 'EXIT_FINISHING', 'PROCESS_SCOPE_UNAVAILABLE',
+    'CUSTOM_CHILD_HELPER_UNAVAILABLE',
+    'GAME_SESSION_LAUNCH_FAILED',
+  ])
+  return allowed.has(code) ? code : 'CUSTOM_CHILD_HELPER_UNAVAILABLE'
+}
+
+async function listGameSessionCandidates(input, event) {
+  const normalized = readGameSessionCandidatesInput(input)
+  const owner = captureRendererOwner(event)
+  if (!normalized || !owner) return { success: false, error: 'INVALID_ARGUMENT' }
+  const ticketLease = beginGameLaunchTicket()
+  if (!ticketLease.ok) return { success: false, error: ticketLease.code }
+  const resourceKey = gameSessionResourceKey(normalized.resourceRef)
+  const session = gameSessionsByResource.get(resourceKey)
+  if (!session || session.sessionId !== normalized.sessionId || session.phase !== 'binding-required' ||
+      session.childSession !== true || !authorizeChildAttemptOwner(session, event)) {
+    releaseGameLaunchTicket(ticketLease.ticket)
+    return { success: false, error: 'GAME_SESSION_CHANGED' }
+  }
+  if (session.bindPromise) {
+    releaseGameLaunchTicket(ticketLease.ticket)
+    return { success: false, error: 'BINDING_BUSY' }
+  }
+
+  const requestedAt = Date.now()
+  const requestGeneration = (session.candidateListGeneration || 0) + 1
+  session.candidateListGeneration = requestGeneration
+  refreshGameCandidateSelectionsForSession(session)
+  const appProcessIds = getTrustedApplicationProcessIds(owner.processId)
+  if (!appProcessIds) {
+    releaseGameLaunchTicket(ticketLease.ticket)
+    return { success: false, error: 'PROCESS_SCOPE_UNAVAILABLE' }
+  }
+  try {
+    const resourceCheck = await verifyCurrentChildResource(session)
+    if (session.candidateListGeneration !== requestGeneration || !resourceCheck.ok ||
+        gameSessionsByResource.get(resourceKey) !== session ||
+        !sameRendererOwner(session.attemptOwner, event)) {
+      if (!resourceCheck.ok) await markChildAttemptClosed(session, 'resource-changed')
+      return { success: false, error: 'GAME_SESSION_CHANGED' }
+    }
+    const tracker = await ensureChildObserver(session)
+    const trackerGeneration = session.trackerGeneration
+    const listing = await tracker.listCandidates()
+    if (session.candidateListGeneration !== requestGeneration || session.tracker !== tracker ||
+        session.trackerGeneration !== trackerGeneration ||
+        session.phase !== 'binding-required' || session.bindPromise ||
+        !sameRendererOwner(session.attemptOwner, event)) return { success: false, error: 'CANDIDATE_STALE' }
+    pruneExpiredGameCandidateSelections()
+
+    const expiresAt = requestedAt + Math.min(30000, listing.expiresInMs)
+    if (expiresAt <= Date.now()) return { success: false, error: 'CANDIDATE_EXPIRED' }
+    const candidateRows = []
+    const candidatesById = new Map()
+    for (const candidate of listing.candidates) {
+      if (appProcessIds.has(candidate.pid) || gameProcesses.has(candidate.pid) ||
+          [...gameSessionsByResource.values()].some(other => other !== session &&
+            (['running', 'untracked'].includes(other.phase) ||
+              (other.phase === 'binding-required' && (other.bindingUnconfirmedIdentity || other.bindPromise))) &&
+            (other.pid === candidate.pid || other.childIdentity?.pid === candidate.pid ||
+              other.pendingBindIdentity?.pid === candidate.pid))) {
+        continue
+      }
+      const candidateId = randomUUID()
+      const candidateView = {
+        candidateId,
+        pid: candidate.pid,
+        displayName: candidate.displayName,
+        imagePath: candidate.imagePath,
+        ...(typeof candidate.windowTitle === 'string' && candidate.windowTitle ? { windowTitle: candidate.windowTitle } : {}),
+        ...(fileTimeToUnixMilliseconds(candidate.startedAt) !== null
+          ? { startedAt: fileTimeToUnixMilliseconds(candidate.startedAt) }
+          : {}),
+      }
+      candidateRows.push(candidateView)
+      candidatesById.set(candidateId, {
+        helperKey: candidate.candidateKey,
+        identityFileTime: candidate.startedAt,
+        pid: candidate.pid,
+        imagePath: candidate.imagePath,
+      })
+    }
+    const selectionId = randomUUID()
+    gameCandidateSelections.set(selectionId, {
+      selectionId,
+      owner: session.attemptOwner,
+      resourceKey,
+      sessionId: session.sessionId,
+      trackerGeneration,
+      expiresAt,
+      candidatesById,
+    })
+    return { success: true, selectionId, expiresAt, candidates: candidateRows, truncated: listing.truncated === true }
+  } catch (error) {
+    return { success: false, error: publicBindingErrorCode(error) }
+  } finally {
+    if (ticketLease.owner) releaseGameLaunchTicket(ticketLease.ticket)
+  }
+}
+
+async function bindGameSessionCandidate(input, event) {
+  const normalized = readGameSessionCandidateBindingInput(input)
+  const owner = captureRendererOwner(event)
+  if (!normalized || !owner) return { success: false, error: 'INVALID_ARGUMENT' }
+  const resourceKey = gameSessionResourceKey(normalized.resourceRef)
+  const session = gameSessionsByResource.get(resourceKey)
+  const cached = session?.bindingResponses?.get(normalized.selectionId)
+  if (cached && cached.expiresAt > Date.now() && cached.candidateId === normalized.candidateId &&
+      sameRendererOwner(cached.owner, event)) return cached.result
+  const selection = gameCandidateSelections.get(normalized.selectionId)
+  if (!selection || !sameRendererOwner(selection.owner, event) || selection.resourceKey !== gameSessionResourceKey(normalized.resourceRef) ||
+      selection.sessionId !== normalized.sessionId) {
+    return { success: false, error: 'CANDIDATE_STALE' }
+  }
+  if (selection.expiresAt <= Date.now()) {
+    gameCandidateSelections.delete(normalized.selectionId)
+    return { success: false, error: 'CANDIDATE_EXPIRED' }
+  }
+  const candidate = selection.candidatesById.get(normalized.candidateId)
+  if (!candidate) return { success: false, error: 'CANDIDATE_STALE' }
+  if (!session || session.sessionId !== selection.sessionId || session.phase !== 'binding-required' ||
+      session.trackerGeneration !== selection.trackerGeneration ||
+      !authorizeChildAttemptOwner(session, event)) return { success: false, error: 'GAME_SESSION_CHANGED' }
+  const ticketLease = beginGameLaunchTicket()
+  if (!ticketLease.ok) return { success: false, error: ticketLease.code }
+  const bindingSelection = { ...selection, sourceSelection: selection, requestedCandidateId: normalized.candidateId }
+  const result = await bindChildCandidate(session, candidate.helperKey, 'manual', bindingSelection, ticketLease, candidate)
+  if (result.success) return result
+  return { success: false, error: publicBindingErrorCode(result.error) }
+}
+
+async function cancelGameSessionBinding(input, event) {
+  const normalized = readGameSessionBindingCancelInput(input)
+  const owner = captureRendererOwner(event)
+  if (!normalized || !owner) return { success: false, error: 'INVALID_ARGUMENT' }
+  if (normalized.scope === 'selection') {
+    const selection = gameCandidateSelections.get(normalized.selectionId)
+    if (!selection || !sameRendererOwner(selection.owner, event) ||
+        selection.resourceKey !== gameSessionResourceKey(normalized.resourceRef) || selection.sessionId !== normalized.sessionId) {
+      return { success: false, error: 'CANDIDATE_STALE' }
+    }
+    const session = gameSessionsByResource.get(selection.resourceKey)
+    if (session?.sessionId === selection.sessionId && session.bindPromise) {
+      return { success: false, error: 'BINDING_BUSY' }
+    }
+    invalidateGameCandidateSelection(normalized.selectionId, selection)
+    return session && session.sessionId === selection.sessionId
+      ? { success: true, session: gameSessionSnapshot(session) }
+      : { success: false, error: 'GAME_SESSION_CHANGED' }
+  }
+
+  const resourceKey = gameSessionResourceKey(normalized.resourceRef)
+  const session = gameSessionsByResource.get(resourceKey)
+  if (!session || session.sessionId !== normalized.sessionId || session.phase !== 'binding-required' ||
+      session.childSession !== true || !authorizeChildAttemptOwner(session, event)) {
+    return { success: false, error: 'GAME_SESSION_CHANGED' }
+  }
+  if (session.bindPromise) return { success: false, error: 'BINDING_BUSY' }
+  const ticketLease = beginGameLaunchTicket()
+  if (!ticketLease.ok) return { success: false, error: ticketLease.code }
+  try {
+    if (!(await markChildAttemptClosed(session, 'cancelled'))) return { success: false, error: 'BINDING_BUSY' }
+    return { success: true, session: gameSessionSnapshot(session) }
+  } finally {
+    if (ticketLease.owner) releaseGameLaunchTicket(ticketLease.ticket)
+  }
+}
+
 /**
  * 最小化所有正在运行的游戏窗口。
  * @returns {Promise<{success: boolean, minimizedCount?: number, error?: string}>} 最小化结果。
  */
 async function minimizeAllGameWindows() {
   try {
+    const childSessions = [...gameSessionsByResource.values()].filter(session =>
+      session.childSession === true && session.phase === 'running' && session.canMinimize === true &&
+      session.tracker && session.trackerAvailable && typeof session.bindNonce === 'string',
+    )
     console.log('开始最小化所有游戏窗口...')
-    console.log(`当前 gameProcesses 中有 ${gameProcesses.size} 个游戏进程`)
+    console.log(`当前有 ${getGameProcessesCount()} 个已确认游戏进程`)
 
-    if (gameProcesses.size === 0) {
+    if (gameProcesses.size === 0 && childSessions.length === 0) {
       console.log('⚠️ 没有正在运行的游戏进程')
       return { success: true, minimizedCount: 0 }
     }
@@ -2538,6 +4114,25 @@ async function minimizeAllGameWindows() {
       }
     }
 
+    for (const session of childSessions) {
+      const lease = beginGameLaunchTicket()
+      if (!lease.ok) continue
+      try {
+        const result = await session.tracker.minimize(session.bindNonce)
+        if (result && Number.isSafeInteger(result.minimizedCount) && result.minimizedCount > 0) {
+          minimizedPids.push(session.pid)
+        }
+      } catch (_) {
+        if (Number.isSafeInteger(session.pid)) failedPids.push(session.pid)
+      } finally {
+        if (lease.owner) releaseGameLaunchTicket(lease.ticket)
+      }
+    }
+
+    if (gameProcesses.size === 0 && childSessions.length > 0 && minimizedPids.length === 0) {
+      return { success: false, minimizedCount: 0, error: 'GAME_PROCESS_MINIMIZE_FAILED' }
+    }
+
     console.log(`最小化完成: 成功 ${minimizedPids.length} 个, 失败 ${failedPids.length} 个`)
     return { success: true, minimizedCount: minimizedPids.length }
   } catch (error) {
@@ -2567,8 +4162,8 @@ function registerIpcHandlers(ipcMain, getMainWindow) {
     return await terminateGame(executablePath, getMainWindow, gameName)
   })
 
-  secureHandle(ipcMain, 'launch-game-session', async (_event, input) => {
-    return await launchGameSession(input, getMainWindow)
+  secureHandle(ipcMain, 'launch-game-session', async (event, input) => {
+    return await launchGameSession(input, getMainWindow, event)
   }, { allowedRoles: ['main', 'folder'] })
 
   secureHandle(ipcMain, 'terminate-game-session', async (_event, input) => {
@@ -2577,6 +4172,18 @@ function registerIpcHandlers(ipcMain, getMainWindow) {
 
   secureHandle(ipcMain, 'sync-game-sessions', async (_event, input) => {
     return await syncGameSessions(input)
+  }, { allowedRoles: ['main', 'folder'] })
+
+  secureHandle(ipcMain, 'list-game-session-candidates', async (event, input) => {
+    return await listGameSessionCandidates(input, event)
+  }, { allowedRoles: ['main', 'folder'] })
+
+  secureHandle(ipcMain, 'bind-game-session-candidate', async (event, input) => {
+    return await bindGameSessionCandidate(input, event)
+  }, { allowedRoles: ['main', 'folder'] })
+
+  secureHandle(ipcMain, 'cancel-game-session-binding', async (event, input) => {
+    return await cancelGameSessionBinding(input, event)
   }, { allowedRoles: ['main', 'folder'] })
 
   // 通过 PID 获取进程的所有窗口标题
@@ -2604,4 +4211,5 @@ module.exports = {
   isApplicationExitCurrent,
   abortApplicationExit,
   checkpointApplicationQuit,
+  releaseChildProcessTrackers,
 }

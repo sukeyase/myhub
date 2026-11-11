@@ -1,4 +1,4 @@
-import type { GameLaunchToolProfile } from './gameLaunchTools'
+import type { GameLaunchToolLifecycle, GameLaunchToolProfile } from './gameLaunchTools'
 
 export type GameLaunchConfigMode = 'direct' | 'locale' | 'tool'
 
@@ -81,6 +81,7 @@ export interface CustomGameLaunchPlanInput {
 
 export interface CustomGameLaunchPlanSuccess {
 	ok: true
+  lifecycle: GameLaunchToolLifecycle
 	executablePath: string
 	args: string[]
 	cwd: string

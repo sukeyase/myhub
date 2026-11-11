@@ -134,9 +134,29 @@
                 <option v-if="draft.kind === 'ons'" value="onsyuri-0.7.6">ONS Yuri 0.7.6</option>
               </select>
             </label>
-            <p v-else class="game-launch-tools__form-note" data-state="custom-self-only">
-              自定义启动器只跟踪所选主程序本身；它另行启动的子进程暂不计入运行时长。
-            </p>
+            <label v-else class="game-launch-tools__field" :for="editorCustomLifecycleSelectId">
+              <span>{{ translate('settings.gameLaunchTools.lifecycleLabel') }}</span>
+              <select
+                :id="editorCustomLifecycleSelectId"
+                :value="draft.customLaunch.lifecycle"
+                data-testid="custom-launch-lifecycle"
+                :disabled="pending || exitLocked"
+                @change="onCustomLifecycleChange"
+              >
+                <option value="self">{{ translate('settings.gameLaunchTools.lifecycleSelf') }}</option>
+                <option value="child">{{ translate('settings.gameLaunchTools.lifecycleChild') }}</option>
+              </select>
+            </label>
+            <p
+              v-if="draft.kind === 'custom' && draft.customLaunch.lifecycle === 'child'"
+              class="game-launch-tools__form-note"
+              data-state="custom-lifecycle-child-description"
+            >{{ translate('settings.gameLaunchTools.lifecycleChildDescription') }}</p>
+            <p
+              v-else-if="draft.kind === 'custom'"
+              class="game-launch-tools__form-note"
+              data-state="custom-lifecycle-self-description"
+            >{{ translate('settings.gameLaunchTools.lifecycleSelfDescription') }}</p>
 
             <div class="game-launch-tools__field game-launch-tools__field--path">
               <label :for="editorPathInputId">程序路径</label>
@@ -333,6 +353,7 @@ import type {
   GameLaunchTemplateToken,
   GameLaunchTools,
 } from '../../types/gameLaunchTools'
+import i18n from '../../locales'
 import {
   cloneGameLaunchToolProfile,
   createGameLaunchToolsV2Candidate,
@@ -393,7 +414,9 @@ const editorFormId = 'launch-tools-form-' + componentId
 const editorNameInputId = 'launch-tools-name-' + componentId
 const editorKindSelectId = 'launch-tools-kind-' + componentId
 const editorAdapterSelectId = 'launch-tools-adapter-' + componentId
+const editorCustomLifecycleSelectId = componentId + '-custom-lifecycle'
 const editorPathInputId = 'launch-tools-path-' + componentId
+const translate = (key: string): string => i18n.global.t(key) as string
 const customTemplateTokens: GameLaunchTemplateToken[] = [
   'resourceFile',
   'resourceDirectory',
@@ -473,7 +496,7 @@ function cloneTemplateRow(template: GameLaunchArgTemplate): GameLaunchArgTemplat
 function cloneCustomLaunch(value: CustomGameLaunchV1): CustomGameLaunchV1 {
   return {
     version: 1,
-    lifecycle: 'self',
+    lifecycle: value.lifecycle,
     argv: value.argv.map(cloneTemplateRow),
   }
 }
@@ -503,7 +526,9 @@ function adapterLabel(adapterId: GameLaunchToolAdapterId | null | undefined): st
 function profileAdapterLabel(profile: GameLaunchToolProfile): string {
   if (profile.kind === 'custom') {
     return 'customLaunch' in profile
-      ? '自定义启动器（仅跟踪主程序）'
+      ? translate(profile.customLaunch.lifecycle === 'child'
+        ? 'settings.gameLaunchTools.profileChildSummary'
+        : 'settings.gameLaunchTools.profileSelfSummary')
       : '自定义启动器（尚未配置参数模板）'
   }
   return adapterLabel('adapterId' in profile ? profile.adapterId : null)
@@ -602,6 +627,14 @@ function onAdapterChange(event: Event): void {
   }
   draft.value.adapterId = adapterId
   adapterSelectionConfirmed.value = adapterId !== null
+  editorError.value = ''
+}
+
+function onCustomLifecycleChange(event: Event): void {
+  if (pending.value || exitLocked.value || draft.value.kind !== 'custom') return
+  const lifecycle = (event.target as HTMLSelectElement | null)?.value
+  if (lifecycle !== 'self' && lifecycle !== 'child') return
+  draft.value.customLaunch.lifecycle = lifecycle
   editorError.value = ''
 }
 

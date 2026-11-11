@@ -68,14 +68,23 @@ describe('game session preload bridge contract', () => {
     }
     const targetInput = { resourceRef: launchInput.resourceRef, sessionId: 'session-1' }
     const syncInput = { targets: [targetInput] }
+    const candidatesInput = { resourceRef: launchInput.resourceRef, sessionId: 'session-1' }
+    const bindInput = { resourceRef: launchInput.resourceRef, sessionId: 'session-1', selectionId: 'selection-1', candidateId: 'candidate-1' }
+    const cancelInput = { resourceRef: launchInput.resourceRef, sessionId: 'session-1', scope: 'attempt' }
 
     await expect(fixture.api.launchGameSession(launchInput)).resolves.toEqual({ ...fixture.denial, channel: 'launch-game-session' })
     await expect(fixture.api.terminateGameSession(targetInput)).resolves.toEqual({ ...fixture.denial, channel: 'terminate-game-session' })
     await expect(fixture.api.syncGameSessions(syncInput)).resolves.toEqual({ ...fixture.denial, channel: 'sync-game-sessions' })
+    await expect(fixture.api.listGameSessionCandidates(candidatesInput)).resolves.toEqual({ ...fixture.denial, channel: 'list-game-session-candidates' })
+    await expect(fixture.api.bindGameSessionCandidate(bindInput)).resolves.toEqual({ ...fixture.denial, channel: 'bind-game-session-candidate' })
+    await expect(fixture.api.cancelGameSessionBinding(cancelInput)).resolves.toEqual({ ...fixture.denial, channel: 'cancel-game-session-binding' })
     expect(fixture.calls).toEqual([
       { channel: 'launch-game-session', args: [launchInput] },
       { channel: 'terminate-game-session', args: [targetInput] },
       { channel: 'sync-game-sessions', args: [syncInput] },
+      { channel: 'list-game-session-candidates', args: [candidatesInput] },
+      { channel: 'bind-game-session-candidate', args: [bindInput] },
+      { channel: 'cancel-game-session-binding', args: [cancelInput] },
     ])
   })
 
@@ -104,7 +113,7 @@ describe('game session preload bridge contract', () => {
     expect(fixture.removed).toEqual([{ channel: 'game-session-changed', listener }])
   })
 
-  it('keeps the semantic manifest aligned with the four game session bridge keys without eager invokes', () => {
+  it('keeps the semantic manifest aligned with the seven game session bridge keys without eager invokes', () => {
     const result = SEMANTIC_HELPER.analyzePreloadSemantics(PRELOAD_SOURCE, PRELOAD_MANIFEST)
     expect(result.ok).toBe(true)
     expect(result.errors).toEqual([])

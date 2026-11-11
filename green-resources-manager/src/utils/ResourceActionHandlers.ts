@@ -8,6 +8,7 @@ import { ResourceField } from '../configs/resources/base/ResourceField.ts'
 import { Game } from '../configs/resources/game.ts'
 import type { GameLaunchConfig } from '../types/gameLaunchConfig'
 import type {
+  GameSessionBindingSnapshot,
   GameSessionLaunchInput,
   GameSessionResourceRef,
   GameSessionSnapshot,
@@ -196,8 +197,11 @@ export interface ActionHandlerContext {
 
   /** Modern game-session registration belongs to the renderer store, not the resource page save path. */
   gameSessionResourceRef?: GameSessionResourceRef | null
+  modernGameSessionApi?: boolean
   registerGameSession?: (snapshot: GameSessionSnapshot) => boolean
   syncGameSession?: (target: GameSessionTarget) => Promise<boolean>
+  getPendingGameSession?: (resourceRef: GameSessionResourceRef) => GameSessionBindingSnapshot | undefined
+  notifyGameProcessBindingPending?: (snapshot: GameSessionBindingSnapshot) => void
   
   // 关闭详情页面的方法
   closeDetail?: () => void
@@ -431,6 +435,12 @@ export async function executeActionHandler(
       return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
     }
     const declaredAction = getDeclaredActivityAction(handlerName)
+    if (context.modernGameSessionApi &&
+        (handlerName === 'launchExecutable' || handlerName === 'launchWithLocale')) {
+      // A shared guard waiter has no result from its own handler callback. The
+      // owner records the one real launch; a waiter must not add another visit.
+      return { ok: true }
+    }
     if (['openNovelReader', 'openEpubReaderV2', 'openWebsite', 'openImage', 'openAlbum', 'playVideo'].includes(handlerName)) {
       return { ok: false, code: 'ACTION_NOT_EXECUTED' }
     }
@@ -556,6 +566,17 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
       } else {
         syncFailed = true
       }
+      if (session.phase === 'binding-required') {
+        const pending = context.getPendingGameSession?.(resourceRef)
+        if (pending?.sessionId === session.sessionId &&
+            sameGameSessionResourceRef(pending.resourceRef, resourceRef)) {
+          context.notifyGameProcessBindingPending?.(pending)
+        }
+        // An unconfirmed child launch is accepted as a pending attempt, not a
+        // completed open/activity or a statistics-save failure.
+        return { ok: true }
+      }
+      if (session.phase === 'binding-closed') return { ok: true }
       if (session.statsStatus !== 'saved' || !registered || syncFailed) {
         const startedLabel = launchKind === 'engine'
           ? '游戏引擎已启动'
@@ -715,6 +736,15 @@ export const launchWithLocaleHandler: ActionHandler = async (resource, context, 
       } else {
         syncFailed = true
       }
+      if (session.phase === 'binding-required') {
+        const pending = context.getPendingGameSession?.(resourceRef)
+        if (pending?.sessionId === session.sessionId &&
+            sameGameSessionResourceRef(pending.resourceRef, resourceRef)) {
+          context.notifyGameProcessBindingPending?.(pending)
+        }
+        return { ok: true }
+      }
+      if (session.phase === 'binding-closed') return { ok: true }
       if (session.statsStatus !== 'saved' || !registered || syncFailed) {
         notify.toast('warning', '游戏已启动', `${resourceName} 已启动，但统计信息未保存或状态同步未完成。`)
       }

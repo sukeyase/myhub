@@ -120,5 +120,38 @@
       "untitled": "未命名资源",
       "tagAction": "按此 Tag 筛选"
     }
+  },
+  "gameProcessBinding": {
+    "entry": "选择游戏进程",
+    "launchUnconfirmed": "尚未确认启动，计时尚未开始。若游戏已打开，可以手动选择实际进程。",
+    "nonTerminable": "收藏馆无法强制结束此进程，请在游戏内退出。",
+    "title": "选择实际游戏进程",
+    "timing": "确认后开始计时",
+    "candidates": "可选进程",
+    "candidateCount": "{count} 项",
+    "refresh": "刷新",
+    "loading": "正在读取可选进程…",
+    "empty": "未找到可选进程。请确认游戏已打开，再刷新。",
+    "unavailable": "暂时无法读取进程，请刷新重试。",
+    "truncated": "只显示部分进程。若找不到游戏，请刷新后再查看。",
+    "expired": "进程列表已过期，请刷新后重新选择。",
+    "stale": "所选进程已退出或已变化。请刷新后重新选择。",
+    "alreadyBound": "该进程已用于另一项计时。请选择其他进程或刷新。",
+    "exitFinishing": "收藏馆正在退出，暂不能绑定进程。",
+    "attemptEnded": "本次跟踪已结束。",
+    "confirming": "正在绑定…",
+    "checkingResult": "正在核对绑定状态…",
+    "previousOperation": "正在核对先前操作的状态…",
+    "canceling": "正在放弃本次跟踪…",
+    "unconfirmed": "暂时无法确认绑定状态。请稍后重新打开本次跟踪。",
+    "cancelFailed": "暂时无法放弃本次跟踪，请重试。",
+    "confirm": "绑定并开始计时",
+    "later": "稍后选择",
+    "abandon": "放弃跟踪",
+    "close": "关闭",
+    "hint": "选择正在运行的游戏进程。绑定确认后开始计时。",
+    "pid": "PID {pid}",
+    "windowTitle": "窗口：{title}",
+    "startedAt": "启动于 {date}"
   }
 }

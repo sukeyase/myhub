@@ -18,6 +18,11 @@ import type { GameLaunchToolAdapterId } from './types/gameLaunchTools'
 import type {
   GameSessionLaunchInput,
   GameSessionLaunchResult,
+  GameSessionCandidatesInput,
+  GameSessionCandidatesResult,
+  GameSessionCandidateBindingInput,
+  GameSessionBindingCancelInput,
+  GameSessionBindingOperationResult,
   GameSessionSnapshot,
   GameSessionSyncInput,
   GameSessionSyncResult,
@@ -303,6 +308,9 @@ declare global {
       launchGameSession: (input: GameSessionLaunchInput) => Promise<GameSessionLaunchResult>
       terminateGameSession: (input: GameSessionTerminateInput) => Promise<GameSessionOperationResult>
       syncGameSessions: (input: GameSessionSyncInput) => Promise<GameSessionSyncResult>
+      listGameSessionCandidates: (input: GameSessionCandidatesInput) => Promise<GameSessionCandidatesResult>
+      bindGameSessionCandidate: (input: GameSessionCandidateBindingInput) => Promise<GameSessionBindingOperationResult>
+      cancelGameSessionBinding: (input: GameSessionBindingCancelInput) => Promise<GameSessionBindingOperationResult>
       // 通过 PID 获取所有窗口标�?
       getAllWindowTitlesByPID: (pid: number) => Promise<{ success: boolean; windowTitles?: string[]; error?: string }>
 

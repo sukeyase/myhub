@@ -113,6 +113,9 @@ const electronApi = {
   launchGameSession: (input) => ipcRenderer.invoke('launch-game-session', input),
   terminateGameSession: (input) => ipcRenderer.invoke('terminate-game-session', input),
   syncGameSessions: (input) => ipcRenderer.invoke('sync-game-sessions', input),
+  listGameSessionCandidates: (input) => ipcRenderer.invoke('list-game-session-candidates', input),
+  bindGameSessionCandidate: (input) => ipcRenderer.invoke('bind-game-session-candidate', input),
+  cancelGameSessionBinding: (input) => ipcRenderer.invoke('cancel-game-session-binding', input),
   // Get all window titles by PID
   getAllWindowTitlesByPID: (pid) => ipcRenderer.invoke('get-all-window-titles-by-pid', pid),
   

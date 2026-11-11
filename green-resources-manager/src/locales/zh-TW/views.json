@@ -120,5 +120,38 @@
       "untitled": "未命名資源",
       "tagAction": "依此 Tag 篩選"
     }
+  },
+  "gameProcessBinding": {
+    "entry": "選擇遊戲程序",
+    "launchUnconfirmed": "尚未確認啟動，計時尚未開始。若遊戲已開啟，可以手動選擇實際程序。",
+    "nonTerminable": "收藏館無法強制結束此程序，請在遊戲內退出。",
+    "title": "選擇實際遊戲程序",
+    "timing": "確認後開始計時",
+    "candidates": "可選程序",
+    "candidateCount": "{count} 項",
+    "refresh": "重新整理",
+    "loading": "正在讀取可選程序…",
+    "empty": "找不到可選程序。請確認遊戲已開啟，再重新整理。",
+    "unavailable": "暫時無法讀取程序，請重新整理後再試。",
+    "truncated": "僅顯示部分程序。若找不到遊戲，請重新整理後再查看。",
+    "expired": "程序清單已過期，請重新整理後再選擇。",
+    "stale": "所選程序已結束或狀態已變更。請重新整理後再選擇。",
+    "alreadyBound": "此程序已用於其他計時。請選擇其他程序或重新整理。",
+    "exitFinishing": "收藏館正在結束，暫時無法綁定程序。",
+    "attemptEnded": "此次追蹤已結束。",
+    "confirming": "正在綁定…",
+    "checkingResult": "正在確認綁定狀態…",
+    "previousOperation": "正在確認先前操作的狀態…",
+    "canceling": "正在放棄此次追蹤…",
+    "unconfirmed": "暫時無法確認綁定狀態。請稍後重新開啟此次追蹤。",
+    "cancelFailed": "暫時無法放棄此次追蹤，請重試。",
+    "confirm": "綁定並開始計時",
+    "later": "稍後選擇",
+    "abandon": "放棄追蹤",
+    "close": "關閉",
+    "hint": "選擇目前正在執行的遊戲程序。綁定確認後開始計時。",
+    "pid": "PID {pid}",
+    "windowTitle": "視窗：{title}",
+    "startedAt": "啟動於 {date}"
   }
 }

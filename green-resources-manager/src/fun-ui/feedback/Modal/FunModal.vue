@@ -12,7 +12,13 @@
     >
       <div class="fun-modal__header">
         <h3 class="fun-modal__title">{{ title }}</h3>
-        <button type="button" class="fun-modal__close" aria-label="关闭" @click="close"><AppIcon name="close" decorative size="14" /></button>
+        <button
+          type="button"
+          class="fun-modal__close"
+          :aria-label="closeLabel"
+          :disabled="closeDisabled"
+          @click="close"
+        ><AppIcon name="close" decorative size="14" /></button>
       </div>
       <div class="fun-modal__body">
         <slot />
@@ -37,12 +43,18 @@ interface Props {
   contentClass?: string
   /** 内容区最大宽度，如 '520px'、'90%' */
   maxWidth?: string
+  /** 关闭按钮的可访问名称；默认沿用“关闭” */
+  closeLabel?: string
+  /** 是否暂时禁止关闭按钮与遮罩关闭 */
+  closeDisabled?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   title: '',
   contentClass: '',
-  maxWidth: undefined
+  maxWidth: undefined,
+  closeLabel: '关闭',
+  closeDisabled: false,
 })
 
 const emit = defineEmits<{
@@ -54,6 +66,7 @@ const contentStyle = computed(() =>
 )
 
 function close() {
+  if (props.closeDisabled) return
   emit('update:modelValue', false)
 }
 </script>

@@ -40,15 +40,15 @@ function createGame(overrides: Record<string, unknown> = {}): Game {
   })
 }
 
-function customTools(): GameLaunchToolsV3 {
+function customTools(lifecycle: 'self' | 'child' = 'self'): GameLaunchToolsV3 {
   const profile: GameLaunchToolProfileCustomV3 = {
-    id: 'custom-self',
-    label: 'Custom self launcher',
+    id: `custom-${lifecycle}`,
+    label: lifecycle === 'self' ? 'Custom self launcher' : 'Custom child launcher',
     kind: 'custom',
     executablePath: PRIVATE_TOOL_PATH,
     customLaunch: {
       version: 1,
-      lifecycle: 'self',
+      lifecycle,
       argv: [
         { kind: 'arg', parts: [
           { kind: 'literal', value: '--root=' },
@@ -124,10 +124,10 @@ function submitForm(wrapper: EditorWrapper) {
   return wrapper.get('[data-state="editing"]').trigger('submit')
 }
 
-async function openCustomToolEditor(wrapper: EditorWrapper): Promise<void> {
+async function openCustomToolEditor(wrapper: EditorWrapper, toolId = 'custom-self'): Promise<void> {
   await action(wrapper, 'start-edit').trigger('click')
   await action(wrapper, 'launch-mode').setValue('tool')
-  await action(wrapper, 'tool-id').setValue('custom-self')
+  await action(wrapper, 'tool-id').setValue(toolId)
 }
 
 function customResourceResolver(resolvedPath = RESOLVED_FILE_PATH) {
@@ -171,6 +171,8 @@ describe('custom launch configuration editor', () => {
     const wrapper = mountEditor({ game, launchTools: customTools(), saveConfig })
 
     await openCustomToolEditor(wrapper)
+    expect(wrapper.get('[data-state="custom-self-only"]').text())
+      .toContain('Only the selected root program is tracked. Child-process time is not included yet.')
     await action(wrapper, 'argument-add').trigger('click')
     await wrapper.get('[data-action="argument-input"]').setValue('--user-flag')
     await action(wrapper, 'custom-preview').trigger('click')
@@ -196,6 +198,40 @@ describe('custom launch configuration editor', () => {
       toolId: 'custom-self',
       entry: null,
       extraArgs: ['--user-flag'],
+      workingDirectory: { mode: 'resource' },
+    })
+  })
+
+  it('shows localized child lifecycle guidance for the saved child profile and preserves tool mode on save', async () => {
+    const game = createGame()
+    const saveConfig = vi.fn(async () => ({ ok: true }))
+    const wrapper = mountEditor({ game, launchTools: customTools('child'), saveConfig })
+
+    await openCustomToolEditor(wrapper, 'custom-child')
+    const localizedHints = [
+      ['zh-CN', '尝试自动关联启动的游戏进程；无法确定时可手动选择。确认后开始计时。'],
+      ['zh-TW', '嘗試自動關聯啟動的遊戲程序；無法確定時可手動選擇。確認後開始計時。'],
+      ['en', 'The app will try to associate a launched game process automatically. If it cannot determine which process to use, you can choose one manually. Timing starts after you confirm.'],
+      ['ja', '起動したゲームのプロセスを自動で関連付けます。特定できない場合は手動で選択できます。確認後に計測を開始します。'],
+    ] as const
+
+    for (const [locale, hint] of localizedHints) {
+      i18n.global.locale.value = locale
+      await nextTick()
+      expect(wrapper.find('[data-state="custom-self-only"]').exists()).toBe(false)
+      expect(wrapper.get('[data-state="custom-child-tracking"]').text()).toContain(hint)
+    }
+
+    expect((wrapper.get('[data-action="launch-mode"]').element as HTMLSelectElement).value).toBe('tool')
+    await submitForm(wrapper)
+    await drainPromises()
+
+    expect(saveConfig).toHaveBeenCalledWith(game, {
+      version: 3,
+      mode: 'tool',
+      toolId: 'custom-child',
+      entry: null,
+      extraArgs: [],
       workingDirectory: { mode: 'resource' },
     })
   })

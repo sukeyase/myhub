@@ -25,6 +25,7 @@ const wrappers: VueWrapper[] = []
 const settingsWrappers: VueWrapper[] = []
 let previousElectronApiDescriptor: PropertyDescriptor | undefined
 let previousSettingsElectronApiDescriptor: PropertyDescriptor | undefined
+let previousComponentLocale = getCurrentLanguage()
 let previousSettingsLocale = getCurrentLanguage()
 let storedSettings: Record<string, unknown>
 let settleSettingsWrite: (() => void) | null = null
@@ -68,6 +69,13 @@ async function setInput(testId: string, value: string): Promise<void> {
   const input = find<HTMLInputElement>('[data-testid="' + testId + '"]')
   input.value = value
   input.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
+async function setSelect(testId: string, value: string): Promise<void> {
+  const select = find<HTMLSelectElement>('[data-testid="' + testId + '"]')
+  select.value = value
+  select.dispatchEvent(new Event('change', { bubbles: true }))
   await flushPromises()
 }
 
@@ -158,6 +166,8 @@ const legacyV1: GameLaunchToolProfile = {
 }
 
 beforeEach(() => {
+  previousComponentLocale = getCurrentLanguage()
+  setLanguage('zh-CN')
   previousElectronApiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
   vi.spyOn(confirmService, 'confirm').mockResolvedValue(false)
 })
@@ -172,6 +182,7 @@ afterEach(() => {
     Reflect.deleteProperty(window, 'electronAPI')
   }
   previousElectronApiDescriptor = undefined
+  setLanguage(previousComponentLocale)
 })
 
 describe('custom launcher templates in GameLaunchToolsSettings', () => {
@@ -195,8 +206,12 @@ describe('custom launcher templates in GameLaunchToolsSettings', () => {
     await setInput('custom-template-literal-1-2', '.dat')
     await click('custom-template-move-down-0')
     expect(find('[data-template-kind="extraArgs"]').getAttribute('data-template-index')).toBe('1')
-    expect(find('[data-state="custom-self-only"]').textContent)
-      .toContain('另行启动的子进程暂不计入运行时长')
+    const lifecycleSelect = find<HTMLSelectElement>('[data-testid="custom-launch-lifecycle"]')
+    expect(lifecycleSelect.value).toBe('self')
+    expect(Array.from(lifecycleSelect.options, (option) => option.textContent?.trim()))
+      .toEqual(['自身进程', '启动的游戏进程'])
+    expect(find('[data-state="custom-lifecycle-self-description"]').textContent)
+      .toContain('只跟踪自定义启动器自身进程')
 
     await click('launch-tool-save')
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -238,7 +253,7 @@ describe('custom launcher templates in GameLaunchToolsSettings', () => {
     })
   })
 
-  it('keeps V3 custom drafts detached on cancel and preserves the mixed registry when retrying a failed edit', async () => {
+  it('keeps child lifecycle drafts detached on cancel and preserves them across failed saves and reopen', async () => {
     const original = customLaunch('--open=')
     const customProfile = {
       id: 'custom-main',
@@ -256,26 +271,43 @@ describe('custom launcher templates in GameLaunchToolsSettings', () => {
     }
     const onSave = vi.fn<SaveCallback>()
       .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error('synthetic save rejection'))
       .mockResolvedValueOnce(true)
-    mountTools(source, onSave)
+    const wrapper = mountTools(source, onSave)
 
     await click('launch-tools-edit-custom-main')
+    expect(find<HTMLSelectElement>('[data-testid="custom-launch-lifecycle"]').value).toBe('self')
+    await setSelect('custom-launch-lifecycle', 'child')
+    expect(find('[data-state="custom-lifecycle-child-description"]').textContent)
+      .toContain('无法确定时可手动选择')
+    expect(find('[data-state="custom-lifecycle-child-description"]').textContent)
+      .toContain('确认后开始计时')
     await setInput('custom-template-literal-0-0', '--cancelled=')
     await click('launch-tool-cancel')
     expect(onSave).not.toHaveBeenCalled()
     expect(customProfile.customLaunch).toEqual(original)
 
     await click('launch-tools-edit-custom-main')
+    expect(find<HTMLSelectElement>('[data-testid="custom-launch-lifecycle"]').value).toBe('self')
+    await setSelect('custom-launch-lifecycle', 'child')
     await setInput('custom-template-literal-0-0', '--saved=')
     await click('launch-tool-save')
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(find('[role="dialog"]').textContent).toContain('保存失败')
+    expect(find<HTMLSelectElement>('[data-testid="custom-launch-lifecycle"]').value).toBe('child')
     expect(find<HTMLInputElement>('[data-testid="custom-template-literal-0-0"]').value).toBe('--saved=')
     expect(customProfile.customLaunch).toEqual(original)
 
     await click('launch-tool-save')
     expect(onSave).toHaveBeenCalledTimes(2)
-    const candidate = onSave.mock.calls[1]?.[0] as GameLaunchTools
+    expect(find('[role="dialog"]').textContent).toContain('保存失败')
+    expect(find<HTMLSelectElement>('[data-testid="custom-launch-lifecycle"]').value).toBe('child')
+    expect(find<HTMLInputElement>('[data-testid="custom-template-literal-0-0"]').value).toBe('--saved=')
+    expect(customProfile.customLaunch).toEqual(original)
+
+    await click('launch-tool-save')
+    expect(onSave).toHaveBeenCalledTimes(3)
+    const candidate = onSave.mock.calls[2]?.[0] as GameLaunchTools
     expect(candidate.version).toBe(3)
     if (candidate.version !== 3) throw new Error('Expected V3 registry')
     expect(candidate.profiles[0]).toEqual(legacyV1)
@@ -284,7 +316,7 @@ describe('custom launcher templates in GameLaunchToolsSettings', () => {
       kind: 'custom',
       customLaunch: {
         version: 1,
-        lifecycle: 'self',
+        lifecycle: 'child',
         argv: [
           { kind: 'arg', parts: [{ kind: 'literal', value: '--saved=' }, { kind: 'token', token: 'entryFile' }] },
           { kind: 'extraArgs' },
@@ -292,6 +324,13 @@ describe('custom launcher templates in GameLaunchToolsSettings', () => {
       },
     })
     expect(customProfile.customLaunch).toEqual(original)
+
+    await wrapper.setProps({ registry: candidate })
+    await flushPromises()
+    expect(find('[data-profile-id="custom-main"]').textContent).toContain('自定义启动器（游戏进程）')
+    await click('launch-tools-edit-custom-main')
+    expect(find<HTMLSelectElement>('[data-testid="custom-launch-lifecycle"]').value).toBe('child')
+    await click('launch-tool-cancel')
   })
 
   it('upgrades only the explicitly edited legacy custom profile and keeps a V3 registry when a V2 profile changes', async () => {
@@ -352,7 +391,7 @@ describe('custom launcher templates in GameLaunchToolsSettings', () => {
       args: ['--game-extra', '--resource=C:\\resource-fixtures\\game'],
     })
 
-    const originalTemplate = customLaunch('--entry=')
+    const originalTemplate = { ...customLaunch('--entry='), lifecycle: 'child' as const }
     const retainedCustom = {
       id: 'retained-custom',
       label: '已保存自定义',
