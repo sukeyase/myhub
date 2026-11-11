@@ -41,17 +41,17 @@ export interface GlobalSearchState {
 /** 条件 → 服务查询（tags 按 mode 归属 include/any；空条件 = 全集 U，空数组不发送） */
 function toQuery(c: SearchConditions): SearchQuery {
   const q: SearchQuery = {
-    includeTags: c.tagMode === 'all' && c.tags.length > 0 ? c.tags : undefined,
-    anyTags: c.tagMode === 'any' && c.tags.length > 0 ? c.tags : undefined,
-    excludeTags: c.excludeTags.length > 0 ? c.excludeTags : undefined,
+    includeTags: c.tagMode === 'all' && c.tags.length > 0 ? [...c.tags] : undefined,
+    anyTags: c.tagMode === 'any' && c.tags.length > 0 ? [...c.tags] : undefined,
+    excludeTags: c.excludeTags.length > 0 ? [...c.excludeTags] : undefined,
     favorite: c.favorite ? true : undefined,
     availability: c.availability !== 'any' ? c.availability : undefined,
     sort: c.sort !== 'relevance' ? c.sort : undefined,
     pageSize: 50,
   }
   if (c.keyword.trim().length > 0) q.keyword = c.keyword.trim()
-  if (c.categoryIds.length > 0) q.categoryIds = c.categoryIds
-  if (c.resourceTypes.length > 0) q.resourceTypes = c.resourceTypes
+  if (c.categoryIds.length > 0) q.categoryIds = [...c.categoryIds]
+  if (c.resourceTypes.length > 0) q.resourceTypes = [...c.resourceTypes]
   if (c.createdAtFrom) q.createdAtFrom = c.createdAtFrom
   if (c.createdAtTo) q.createdAtTo = c.createdAtTo
   if (c.updatedAtFrom) q.updatedAtFrom = c.updatedAtFrom

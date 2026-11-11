@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
+import { toRaw } from 'vue'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
 
@@ -18,14 +19,16 @@ const extractedVariables = new Set([
   'persistPageScope',
   'scopedSaver',
   'saveData',
+  'menuRemoveTargets',
 ])
 function visit(node: ts.Node) {
   if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && extractedVariables.has(node.name.text)) snippets.set(node.name.text, node.initializer!.getText(source))
+  if (ts.isFunctionDeclaration(node) && node.name?.text === 'sameResourceObjectReference') snippets.set('sameResourceObjectReference', node.getText(source))
   if (ts.isPropertyAssignment(node) && node.name.getText(source) === 'onDelete') snippets.set('onDelete', node.initializer.getText(source))
   ts.forEachChild(node, visit)
 }
 visit(source)
-if (snippets.size !== 9) throw new Error('actual GRV deletion seam missing')
+if (snippets.size !== 11) throw new Error('actual GRV deletion seam missing')
 
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r }); return { promise, resolve } }
 function fixture() {
@@ -37,10 +40,10 @@ function fixture() {
     sqliteSaveResource: vi.fn(async (_type: string, data: ReturnType<typeof a.getSaveData>) => { records.set(data.id, data); return { ok: true } }),
     sqliteDeleteResource: vi.fn(async (_type: string, id: string) => { records.delete(id); return { ok: true } }),
   }
-  const code = "let batchSaveScopeVersion=0; let batchSaveDisposed=false; let resourceViewSaveTail=null; const batchSaveScopeKey={value:'folder-fixture'}; const captureBatchSaveScope=" + snippets.get('captureBatchSaveScope') + "; const isBatchSaveScopeCurrent=" + snippets.get('isBatchSaveScopeCurrent') + "; const enqueueResourceViewWrite=" + snippets.get('enqueueResourceViewWrite') + "; const scopedSaver=" + snippets.get('scopedSaver') + "; const persistPageScope=" + snippets.get('persistPageScope') + "; const pageWrites=" + snippets.get('pageWrites') + "; const saveData=" + snippets.get('saveData') + "; const onDelete=" + snippets.get('onDelete') + "; ({scopedSaver,onDelete})"
+  const code = "let batchSaveScopeVersion=0; let batchSaveDisposed=false; let resourceViewSaveTail=null; const batchSaveScopeKey={value:'folder-fixture'}; " + snippets.get('sameResourceObjectReference') + "; const menuRemoveTargets=" + snippets.get('menuRemoveTargets') + "; const captureBatchSaveScope=" + snippets.get('captureBatchSaveScope') + "; const isBatchSaveScopeCurrent=" + snippets.get('isBatchSaveScopeCurrent') + "; const enqueueResourceViewWrite=" + snippets.get('enqueueResourceViewWrite') + "; const scopedSaver=" + snippets.get('scopedSaver') + "; const persistPageScope=" + snippets.get('persistPageScope') + "; const pageWrites=" + snippets.get('pageWrites') + "; const saveData=" + snippets.get('saveData') + "; const onDelete=" + snippets.get('onDelete') + "; ({scopedSaver,onDelete})"
   const compiled = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   const runtime: { scopedSaver: ReturnType<typeof createScopedResourceSaver>; onDelete: (id: string) => Promise<void> } = runInNewContext(compiled, {
-    createScopedResourceSaver, createPendingWriteExitOwner, items, isFolderWindow: { value: true }, resourceType: { value: 'game' }, window: { electronAPI: api },
+    createScopedResourceSaver, createPendingWriteExitOwner, toRaw, items, isFolderWindow: { value: true }, resourceType: { value: 'game' }, window: { electronAPI: api },
     BaseResources: { extractPrimitiveValue: (value: unknown) => value },
   })
   runtime.scopedSaver.initSnapshots(items.value)

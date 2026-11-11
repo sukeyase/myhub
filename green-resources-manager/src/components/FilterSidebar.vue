@@ -432,18 +432,19 @@ export default {
   flex-wrap: wrap;
   align-content: start;
   min-width: 0;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-xs);
 }
 
 .grm-desktop-filter .filter-item.filter-item--include {
-  flex: 1 1 calc(50% - 0.25rem);
+  flex: 1 1 max-content;
   width: auto;
-  min-width: max-content;
+  min-width: min(100%, 4.5rem);
+  max-width: 100%;
   justify-content: center;
   text-align: start;
   background: transparent;
   font: inherit;
-  line-height: 1.35;
+  line-height: var(--line-height-base);
 }
 
 .grm-desktop-filter .filter-item {
@@ -455,12 +456,12 @@ export default {
   gap: var(--spacing-xs);
   margin: 0;
   padding: 0 var(--spacing-sm);
-  border-block: 0;
-  border-inline-end: 0;
-  border-inline-start: 0.1875rem solid transparent;
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
   transition: background-color var(--duration-fast, 120ms) var(--ease-out, ease-out), border-color var(--duration-fast, 120ms) var(--ease-out, ease-out), color var(--duration-fast, 120ms) var(--ease-out, ease-out);
 }
 
@@ -468,16 +469,17 @@ export default {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 1 1 calc(50% - 0.25rem);
+  flex: 1 1 max-content;
   width: auto;
-  min-width: max-content;
+  min-width: min(100%, 4.5rem);
+  max-width: 100%;
   min-height: max(2.75rem, 44px);
-  gap: 0.2rem;
-  padding: 0 var(--spacing-xs);
+  gap: var(--spacing-xs);
+  padding: 0 var(--spacing-sm);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
   font: inherit;
   font-size: var(--font-size-sm);
@@ -493,15 +495,18 @@ export default {
 }
 
 .grm-desktop-filter .more-filter-groups {
+  margin-block-start: var(--spacing-sm);
+  padding: var(--spacing-xs);
   border-block-start: 1px solid var(--border-color);
 }
 
 .grm-desktop-filter .more-filter-groups__summary {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: max(2.75rem, 44px);
   gap: var(--spacing-xs);
-  padding: 0 var(--spacing-sm);
+  padding: 0 var(--spacing-xs);
   color: var(--text-primary);
   cursor: pointer;
   font-size: var(--font-size-base);
@@ -515,15 +520,15 @@ export default {
 }
 
 .grm-desktop-filter .more-filter-groups__summary > span:first-child {
-  flex: 1 0 auto;
-  min-width: max-content;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .grm-desktop-filter .more-filter-groups__count {
-  flex: 0 0 auto;
   display: inline-grid;
   place-items: center;
+  justify-self: end;
   min-width: 1.25rem;
   min-height: 1.25rem;
   padding-inline: 0.25rem;
@@ -537,7 +542,9 @@ export default {
 }
 
 .grm-desktop-filter .more-filter-groups__summary > :last-child {
-  flex: 0 0 auto;
+  justify-self: end;
+  width: 1rem;
+  height: 1rem;
 }
 
 .grm-desktop-filter .more-filter-groups__summary:focus-visible {
@@ -546,12 +553,13 @@ export default {
 }
 
 .grm-desktop-filter .filter-item:hover {
+  border-color: var(--color-primary);
   background: var(--color-primary-soft);
   color: var(--text-primary);
 }
 
 .grm-desktop-filter .filter-item.active {
-  border-inline-start-color: var(--color-primary);
+  border-color: var(--color-primary);
   background: var(--color-primary-soft);
   color: var(--text-primary);
 }
@@ -580,7 +588,6 @@ export default {
 
 .grm-desktop-filter .filter-action-text {
   flex: 0 0 auto;
-  color: var(--text-tertiary);
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }
@@ -597,24 +604,18 @@ export default {
   outline-offset: -0.125rem;
 }
 
-@container filter-list (min-width: 24rem) {
-  .grm-desktop-filter .filter-item-row {
-    grid-template-columns: minmax(10em, 1fr) minmax(0, 1.25fr);
-    column-gap: var(--spacing-sm);
-  }
+.grm-desktop-filter .more-filter-groups > .filter-section {
+  margin: 0 0 var(--spacing-sm);
+  padding: var(--spacing-sm);
+  border: 1px solid color-mix(in srgb, var(--border-color) 72%, var(--color-primary));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-primary-soft) 28%, transparent);
 }
 
-@container filter-list (max-width: 10rem) {
-  .grm-desktop-filter .filter-item-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .grm-desktop-filter .filter-item-actions > .filter-item,
-  .grm-desktop-filter .filter-item-actions > .filter-item-exclude {
-    flex: 0 0 auto;
-    width: 100%;
-    min-width: 0;
+@container filter-list (min-width: 17.25rem) {
+  .grm-desktop-filter .filter-item-row {
+    grid-template-columns: minmax(7.5rem, 0.85fr) minmax(0, 1.15fr);
+    column-gap: var(--spacing-sm);
   }
 }
 

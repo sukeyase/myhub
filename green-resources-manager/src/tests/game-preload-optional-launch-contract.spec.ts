@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and 251-key core plus explicit open-with, game-session, snapshot, exit, appearance and background-provider APIs', () => {
+it('accepts the full preload against the fixed optional launch contract and 251-key core plus explicit open-with, game-session, snapshot, exit, appearance, background-provider and resource-trash APIs', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -72,15 +72,24 @@ it('accepts the full preload against the fixed optional launch contract and 251-
     Array.isArray(row) && row[0] === 'mediaGroupReadMembers'
   )
   const openWithApis = ['getResourceOpenWithOptions', 'openResourceWith']
-  const gameSessionApis = ['launchGameSession', 'terminateGameSession', 'syncGameSessions', 'onGameSessionChanged']
+  const gameSessionApis = [
+    'launchGameSession',
+    'terminateGameSession',
+    'syncGameSessions',
+    'listGameSessionCandidates',
+    'bindGameSessionCandidate',
+    'cancelGameSessionBinding',
+    'onGameSessionChanged',
+  ]
   const backgroundProviderApis = ['getBackgroundProviderStatus']
+  const resourceTrashApis = ['resourceTrashPreview', 'resourceTrashCommit']
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(270)
-  expect(new Set(analysis.keys).size).toBe(270)
+  expect(analysis.keys).toHaveLength(275)
+  expect(new Set(analysis.keys).size).toBe(275)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(270)
+  expect(analysis.expectedKeys).toHaveLength(275)
   expect(analysis.keys.filter((key: string) => [...openWithApis, ...gameSessionApis].includes(key)).sort())
     .toEqual([...openWithApis, ...gameSessionApis].sort())
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
@@ -102,6 +111,7 @@ it('accepts the full preload against the fixed optional launch contract and 251-
     ...backgroundProviderApis,
     ...openWithApis,
     ...gameSessionApis,
+    ...resourceTrashApis,
   ].includes(key))).toHaveLength(251)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],
@@ -117,6 +127,12 @@ it('accepts the full preload against the fixed optional launch contract and 251-
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && backgroundProviderApis.includes(row[0]))).toEqual([
     ['getBackgroundProviderStatus', 'backgroundProvider:getStatus', 0],
   ])
+  expect(analysis.keys.filter((key: string) => resourceTrashApis.includes(key)).sort())
+    .toEqual([...resourceTrashApis].sort())
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && resourceTrashApis.includes(row[0]))).toEqual([
+    ['resourceTrashPreview', 'resource-trash-preview', 1],
+    ['resourceTrashCommit', 'resource-trash-commit', 1],
+  ])
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && openWithApis.includes(row[0]))).toEqual([
     ['getResourceOpenWithOptions', 'get-resource-open-with-options', 1],
     ['openResourceWith', 'open-resource-with', 1],
@@ -125,6 +141,9 @@ it('accepts the full preload against the fixed optional launch contract and 251-
     ['launchGameSession', 'launch-game-session', 1],
     ['terminateGameSession', 'terminate-game-session', 1],
     ['syncGameSessions', 'sync-game-sessions', 1],
+    ['listGameSessionCandidates', 'list-game-session-candidates', 1],
+    ['bindGameSessionCandidate', 'bind-game-session-candidate', 1],
+    ['cancelGameSessionBinding', 'cancel-game-session-binding', 1],
   ])
   expect(manifest.defaultApis.events.filter((row: unknown) => Array.isArray(row) && gameSessionApis.includes(row[0]))).toEqual([
     ['onGameSessionChanged', 'game-session-changed', 1, 'direct', 'remove-listener'],

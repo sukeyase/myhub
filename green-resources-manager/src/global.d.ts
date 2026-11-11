@@ -261,6 +261,52 @@ declare global {
       openResourceWith: (request: OpenResourceWithRequest) => Promise<OpenResourceWithIpcResult>
       getFileIcon: (filePath: string, size?: number) => Promise<{ success: boolean; icon?: string; error?: string }>
 
+      // Resource recycle bin; callers handle the optional bridge on older preload versions.
+      resourceTrashPreview?: (input: { resourceRef: { resourceType: string; resourceId: string } }) => Promise<
+        | {
+            ok: true
+            targetKind?: 'file'
+            previewToken: string
+            targetPath: string
+            volume: { driveLetter: string; label: string; fileSystem: string }
+            count: 1
+            sizeBytes: number
+            expiresAt: number
+          }
+        | {
+            ok: true
+            targetKind: 'directory'
+            fileCount: number
+            previewToken: string
+            targetPath: string
+            volume: { driveLetter: string; label: string; fileSystem: string }
+            count: 1
+            sizeBytes: number
+            expiresAt: number
+          }
+        | { ok: false; code: string }
+      >
+      resourceTrashCommit?: (input: { previewToken: string }) => Promise<
+        | {
+            ok: true
+            targetKind?: 'file'
+            targetPath: string
+            volume: { driveLetter: string; label: string; fileSystem: string }
+            count: 1
+            sizeBytes: number
+          }
+        | {
+            ok: true
+            targetKind: 'directory'
+            fileCount: number
+            targetPath: string
+            volume: { driveLetter: string; label: string; fileSystem: string }
+            count: 1
+            sizeBytes: number
+          }
+        | { ok: false; code: string }
+      >
+
       // JSON 文件操作
       writeJsonFile: (filePath: string, data: any) => Promise<{ success: boolean; error?: string }>
       readJsonFile: (filePath: string) => Promise<{ success: boolean; data?: any; error?: string }>

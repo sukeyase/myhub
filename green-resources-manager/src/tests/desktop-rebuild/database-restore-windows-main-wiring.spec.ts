@@ -23,6 +23,13 @@ const { configureSenderValidation } = require(
 ) as {
   configureSenderValidation: (options: { isDev: boolean; indexPath: string | null }) => void
 }
+const windowsPortableModule = require('../../../electron/utils/windows-portable') as {
+  resolveWindowsPortableContext: (options: {
+    platform: string
+    isPackaged: boolean
+    env: Record<string, string>
+  }) => { directory: string; executablePath: string } | null
+}
 
 const MAIN_URL = 'http://localhost:5173/'
 const RESTORE_CHANNEL = 'database-snapshot-restore'
@@ -42,6 +49,13 @@ type WindowsRestoreRequestOptions = {
   argv: string[]
 }
 
+type MainWiringFailures = {
+  databaseFactory?: Error
+  backgroundProviderRegistration?: Error
+  isPackaged?: boolean
+  env?: Record<string, string>
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason?: unknown) => void
@@ -54,7 +68,7 @@ function deferred<T>() {
 
 function createMainWiringHarness(
   migrationPromise: Promise<Record<string, unknown>>,
-  failures: { databaseFactory?: Error; backgroundProviderRegistration?: Error } = {},
+  failures: MainWiringFailures = {},
 ) {
   const startup = deferred<{ ok: true } | { ok: false; code: string }>()
   let liveWindow: Record<string, unknown> | null = null
@@ -124,7 +138,7 @@ function createMainWiringHarness(
         : { ok: false, code: 'EXIT_STALE_RESPONSE' }),
   }
   const app = {
-    isPackaged: false,
+    isPackaged: failures.isPackaged === true,
     requestSingleInstanceLock: vi.fn(() => false),
     whenReady: () => Promise.resolve(),
     on: vi.fn(),
@@ -211,6 +225,7 @@ function createMainWiringHarness(
     './ipc/database-snapshot-handlers': databaseSnapshotHandlers,
     './window/main-window': mainWindowModule,
     './utils/data-root': dataRoot,
+    './utils/windows-portable': windowsPortableModule,
     './utils/destructive-path-guard': { buildGuardConfig: vi.fn(() => ({})) },
     './utils/ipc-gate': { secureHandle: (ipc: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => void }, channel: string, handler: (...args: unknown[]) => unknown) => ipc.handle(channel, handler) },
     './utils/validate-sender-frame': { configureSenderValidation: vi.fn(), validateSenderFrame: vi.fn(() => true) },
@@ -231,7 +246,7 @@ function createMainWiringHarness(
   const source = readFileSync(mainPath, 'utf8')
   const fakeProcess = {
     platform: 'win32',
-    env: { NODE_ENV: 'test' },
+    env: { NODE_ENV: 'test', ...failures.env },
     argv: ['GreenResourcesManager.exe'],
     versions: { electron: 'fixture', node: 'fixture' },
     pid: 12345,
@@ -357,9 +372,9 @@ describe('Windows restore Main-to-snapshot IPC handoff', () => {
 })
 
 describe('Windows Main profile wiring', () => {
-  it('reuses entry ownership and reports ready only after bound migration, window observation, and IPC setup', async () => {
+  it('reuses entry ownership, reports readiness, and leaves ordinary packaged relaunch options unchanged', async () => {
     const migration = deferred<Record<string, unknown>>()
-    const harness = createMainWiringHarness(migration.promise)
+    const harness = createMainWiringHarness(migration.promise, { isPackaged: true })
     const databaseOptions = await harness.initializationStarted
 
     expect(databaseOptions).toEqual({ dbFactory: harness.databaseFactory })
@@ -411,6 +426,34 @@ describe('Windows Main profile wiring', () => {
     const relaunchOptions = { args: ['--grm-restore-request=owned-request'] }
     requestOptions.relaunch(relaunchOptions)
     expect(harness.app.relaunch).toHaveBeenCalledWith(relaunchOptions)
+  })
+
+  it('relaunches a packaged portable restore through the outer executable and preserves restore args', async () => {
+    const migration = deferred<Record<string, unknown>>()
+    const portableDirectory = 'D:\\收藏资料\\便携版'
+    const portableExecutable = portableDirectory + '\\藏宝箱 移动版.exe'
+    const harness = createMainWiringHarness(migration.promise, {
+      isPackaged: true,
+      env: {
+        PORTABLE_EXECUTABLE_DIR: portableDirectory,
+        PORTABLE_EXECUTABLE_FILE: portableExecutable,
+      },
+    })
+    await harness.initializationStarted
+    migration.resolve(harness.migrationResult)
+    await expect(harness.startup).resolves.toEqual({ ok: true })
+
+    const requestOptions = harness.entry.createWindowsRestoreRequests.mock.calls[0]?.[0] as {
+      relaunch: (options: unknown) => unknown
+    }
+    const relaunchOptions = { args: ['--grm-restore-request=owned-request'] }
+    requestOptions.relaunch(relaunchOptions)
+
+    expect(harness.app.relaunch).toHaveBeenCalledWith({
+      args: ['--grm-restore-request=owned-request'],
+      execPath: portableExecutable,
+    })
+    expect(relaunchOptions).toEqual({ args: ['--grm-restore-request=owned-request'] })
   })
 
   it('revokes staging only when the existing exit coordinator accepts cancellation', async () => {

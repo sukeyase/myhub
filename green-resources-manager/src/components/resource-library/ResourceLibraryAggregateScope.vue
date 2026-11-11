@@ -39,7 +39,7 @@
           <button
             type="button"
             class="resource-library-scope__text-button resource-library-aggregate-scope__category-center"
-            @click="router.push({ name: 'category-center' })"
+            @click="workspaceStartRouteNavigation.push({ name: 'category-center' })"
           >
             {{ t('views.category-center.name') }}
           </button>
@@ -326,6 +326,7 @@ const browseSessions = new WeakMap<Router, ResourceLibraryBrowseState & { select
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useWorkspaceStartRouteNavigation } from '../../composables/useWorkspaceStartNavigation'
 import AdaptiveWorkspaceShell from '../ui-shell/AdaptiveWorkspaceShell.vue'
 import ResourceCollectionGrid from '../library-shell/ResourceCollectionGrid.vue'
 import MediaCard from '../MediaCard.vue'
@@ -363,6 +364,7 @@ interface AggregateDetailLabels {
 const props = defineProps<{ api?: ResourceLibraryPageDataApi; pageConfigSource?: ResourceLibraryPageConfigSource }>()
 const { t, te } = useI18n()
 const router = useRouter()
+const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
 const browseSession = browseSessions.get(router)
 let pendingSelectedKey = browseSession?.selectedKey ?? null
 

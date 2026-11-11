@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { defineComponent, h, nextTick } from 'vue'
-import { createMemoryHistory, createRouter, type RouteRecordRaw, type Router } from 'vue-router'
+import { createMemoryHistory, createRouter, useRouter, type RouteRecordRaw, type Router } from 'vue-router'
 import type {
   CategoryEnvelope,
   CategoryRecord,
@@ -12,6 +12,7 @@ import type {
 } from '../../types/category'
 import type { PageConfig } from '../../types/page'
 import WorkspaceStartPage from '../../components/workspace-tabs/WorkspaceStartPage.vue'
+import { useWorkspaceStartRouteNavigation } from '../../composables/useWorkspaceStartNavigation'
 
 type SurfaceStatus = 'confirmed' | 'pending' | 'unknown'
 
@@ -155,6 +156,27 @@ function controlledRoute(name: string) {
   return defineComponent({
     name: 'ControlledWorkspaceRoute' + name,
     setup: () => () => h('div', { 'data-workspace-route': name }, 'Controlled ' + name + ' route'),
+  })
+}
+
+function childNavigationRoute(name: string) {
+  return defineComponent({
+    name: 'ControlledWorkspaceChildNavigationRoute' + name,
+    setup() {
+      const navigation = useWorkspaceStartRouteNavigation(useRouter())
+      return () => h('div', { 'data-workspace-route': name }, [
+        h('button', {
+          type: 'button',
+          'data-child-query-navigation': '',
+          onClick: () => { void navigation.replace({ name, query: { keyword: 'child-updated' } }) },
+        }, 'Replace child query'),
+        h('button', {
+          type: 'button',
+          'data-child-detail-navigation': '',
+          onClick: () => { void navigation.push({ name: 'games', query: { resourceId: 'synthetic-child' } }) },
+        }, 'Open child detail'),
+      ])
+    },
   })
 }
 
@@ -378,7 +400,7 @@ async function mountWorkspaceStartNavigationHost(
       { path: '/software', name: 'software', component: controlledRoute('software') },
       { path: '/category/:categoryId', name: 'category-detail', component: controlledRoute('category-detail') },
       { path: '/category-center', name: 'category-center', component: controlledRoute('category-center') },
-      { path: '/search', name: 'search', component: controlledRoute('search') },
+      { path: '/search', name: 'search', component: childNavigationRoute('search') },
       { path: '/favorites', name: 'favorites', component: controlledRoute('favorites') },
       { path: '/resource-library', name: 'resource-library', component: controlledRoute('resource-library') },
       {
@@ -660,6 +682,41 @@ describe('真实 App 新标签页业务导航宿主合同', () => {
     await waitForRoute(fixture, 'resource-library')
     expect(fixture.wrapper.find('[data-workspace-route="resource-library"]').exists()).toBe(true)
     expect(fixture.electronApi.tabActivate).not.toHaveBeenCalled()
+  })
+
+  it('routes child query and detail actions through the current start-tab scope', async () => {
+    const fixture = await mountWorkspaceStartNavigationHost(
+      makeProjection(1, START_A.id, [HOME_TAB, START_A]),
+    )
+    await fixture.wrapper.get('input.workspace-start-page__search-input').setValue('synthetic child')
+    await fixture.wrapper.get('button.workspace-start-page__search-submit').trigger('click')
+    await waitForRoute(fixture, 'search')
+
+    await fixture.wrapper.get('[data-child-query-navigation]').trigger('click')
+    await vi.waitFor(() => expect(fixture.router.currentRoute.value.fullPath).toBe('/search?keyword=child-updated'))
+    await settleView()
+    expect(fixture.wrapper.find('[data-workspace-route="search"]').exists()).toBe(true)
+    expect(fixture.wrapper.find('button.workspace-start-page__search-submit').exists()).toBe(false)
+
+    const entered = deferred<void>()
+    const release = deferred<void>()
+    fixture.releaseOnDispose(() => release.resolve(undefined))
+    fixture.addOwnedGuard(fixture.router.beforeEach(async to => {
+      if (to.name !== 'games') return true
+      entered.resolve(undefined)
+      await release.promise
+      return true
+    }))
+    await fixture.wrapper.get('[data-child-detail-navigation]').trigger('click')
+    await waitForDeferred(entered)
+    expect(fixture.router.currentRoute.value.name).toBe('search')
+    expect(fixture.wrapper.find('[data-workspace-route="search"]').exists()).toBe(true)
+
+    release.resolve(undefined)
+    await waitForRoute(fixture, 'games')
+    expect(fixture.router.currentRoute.value.query).toEqual({ resourceId: 'synthetic-child' })
+    expect(fixture.wrapper.find('[data-workspace-route="games"]').exists()).toBe(true)
+    expect(fixture.wrapper.find('button.workspace-start-page__search-submit').exists()).toBe(false)
   })
 
   it('隔离每个 start tab 的真实目标并在关闭重建同 ID 后清空旧目标', async () => {

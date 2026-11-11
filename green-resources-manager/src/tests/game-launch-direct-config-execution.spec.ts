@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import { Game } from '../configs/resources/game.ts'
 import { Software } from '../configs/resources/soft.ts'
-import type { DirectGameLaunchConfig } from '../types/gameLaunchConfig.ts'
+import type { DirectGameLaunchConfig, GameLaunchConfig } from '../types/gameLaunchConfig.ts'
 import {
   launchExecutableHandler,
   type ActionHandlerContext,
@@ -19,6 +19,8 @@ type LaunchResult = {
   windowTitles?: string[]
   error?: string
 }
+
+type LaunchGameSession = (...args: unknown[]) => Promise<unknown>
 
 type RegisteredHandler = (event: unknown, ...args: unknown[]) => unknown
 
@@ -114,7 +116,7 @@ function createGameJson(): Record<string, unknown> {
 type GameLaunchInput =
   | { kind: 'omitted' }
   | { kind: 'null' }
-  | { kind: 'value'; value: DirectGameLaunchConfig }
+  | { kind: 'value'; value: GameLaunchConfig }
 
 function createGame(input: GameLaunchInput = { kind: 'omitted' }): Game {
   const json = createGameJson()
@@ -137,13 +139,14 @@ function snapshotGame(game: Game) {
 
 function installElectronApi(
   launchGame: (...args: unknown[]) => Promise<LaunchResult>,
+  launchGameSession?: LaunchGameSession,
 ): () => void {
   const previousDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
   Object.defineProperty(window, 'electronAPI', {
     configurable: true,
     enumerable: previousDescriptor?.enumerable ?? true,
     writable: true,
-    value: { launchGame },
+    value: { launchGame, ...(launchGameSession ? { launchGameSession } : {}) },
   })
 
   return () => {
@@ -155,13 +158,13 @@ function installElectronApi(
   }
 }
 
-function createHandlerHarness() {
+function createHandlerHarness(launchGameSession?: LaunchGameSession) {
   const launchGame = vi.fn(async (..._args: unknown[]): Promise<LaunchResult> => ({
     success: true,
     pid: HANDLER_PID,
     windowTitles: ['Owned public-handler window'],
   }))
-  const restoreElectronApi = installElectronApi(launchGame)
+  const restoreElectronApi = installElectronApi(launchGame, launchGameSession)
   const updateResource = vi.fn<ActionHandlerContext['updateResource']>(async () => undefined)
   const addRunningResource = vi.fn<NonNullable<ActionHandlerContext['addRunningResource']>>(() => undefined)
   const saveInitialPlayTime = vi.fn<NonNullable<ActionHandlerContext['saveInitialPlayTime']>>(() => undefined)
@@ -337,6 +340,7 @@ function createBackendFixture(): BackendFixture {
   const sentMessages: SentMessage[] = []
   const titleLookups: unknown[] = []
   const handlers = new Map<string, RegisteredHandler>()
+  let randomUUIDSequence = 0
   const virtualPaths = new Set([
     CANONICAL_RESOURCE_PATH,
     RESOURCE_DIRECTORY,
@@ -415,6 +419,13 @@ function createBackendFixture(): BackendFixture {
         return fileSystemMock
       case 'path':
         return win32
+      case 'crypto':
+        return {
+          randomUUID: () => {
+            randomUUIDSequence += 1
+            return `00000000-0000-4000-8000-${String(randomUUIDSequence).padStart(12, '0')}`
+          },
+        }
       case 'electron':
         return {
           app: {
@@ -631,6 +642,67 @@ describe('direct game launch configuration reaches the owned process boundary', 
         successNotifications: 1,
         modelAfter: stateBefore,
         rawInputAfter: rawBefore,
+      })
+    } finally {
+      harness.restore()
+    }
+  })
+
+  it('routes a saved locale configuration through the legacy locale session and preserves its failure semantics', async () => {
+    const config: GameLaunchConfig = {
+      version: 1,
+      mode: 'locale',
+      extraArgs: [...EXTRA_ARGS],
+      workingDirectory: { mode: 'custom', path: CUSTOM_WORKING_DIRECTORY },
+    }
+    const game = createGame({ kind: 'value', value: config })
+    const stateBefore = snapshotGame(game)
+    const launchGameSession = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({
+      success: false,
+      error: 'LOCALE_START_DENIED',
+    }))
+    const harness = createHandlerHarness(launchGameSession)
+    harness.context.gameSessionResourceRef = { resourceType: 'games', resourceId: RESOURCE_ID }
+    harness.context.registerGameSession = vi.fn(() => true)
+    harness.context.syncGameSession = vi.fn(async () => true)
+
+    try {
+      const result = await launchExecutableHandler(game, harness.context, RESOLVED_RESOURCE_PATH)
+
+      expect({
+        result,
+        legacyLocaleCalls: launchGameSession.mock.calls,
+        normalLaunchCalls: harness.launchGame.mock.calls,
+        gameLaunchConfigReads: harness.gameLaunchConfigRead.mock.calls.length,
+        settingsReads: harness.loadSettings.mock.calls.length,
+        gameLaunchToolsReads: harness.loadGameLaunchToolsResult.mock.calls.length,
+        resourceUpdates: harness.updateResource.mock.calls.length,
+        runningRegistrations: harness.addRunningResource.mock.calls.length,
+        initialPlayTimeSaves: harness.saveInitialPlayTime.mock.calls.length,
+        detailCloses: harness.closeDetail.mock.calls.length,
+        errorNotifications: harness.toast.mock.calls.filter(([kind]) => kind === 'error').length,
+        successNotifications: harness.toast.mock.calls.filter(([kind]) => kind === 'success').length,
+        modelAfter: snapshotGame(game),
+      }).toEqual({
+        result: { ok: false, code: 'LAUNCH_FAILED' },
+        legacyLocaleCalls: [[{
+          resourceRef: { resourceType: 'games', resourceId: RESOURCE_ID },
+          executablePath: RESOLVED_RESOURCE_PATH,
+          launchRoute: 'legacy-locale',
+          localeEmulatorPath: 'C:\\owned\\tools\\LEProc.exe',
+          gameName: RESOURCE_NAME,
+        }]],
+        normalLaunchCalls: [],
+        gameLaunchConfigReads: 2,
+        settingsReads: 1,
+        gameLaunchToolsReads: 0,
+        resourceUpdates: 0,
+        runningRegistrations: 0,
+        initialPlayTimeSaves: 0,
+        detailCloses: 0,
+        errorNotifications: 1,
+        successNotifications: 0,
+        modelAfter: stateBefore,
       })
     } finally {
       harness.restore()

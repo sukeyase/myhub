@@ -37,7 +37,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 // ============================================================================
-// 模块 mock（与 C9/AID 同一模式；PageConfigLoader 提供五类富集页面）
+// 模块 mock（与 C9/AID 同一模式；PageConfigLoader 提供六类富集页面）
 // ============================================================================
 function makePageConfig(id: string, type: string, resourceTypes: string[]) {
   return {
@@ -63,6 +63,7 @@ const PAGES: Record<string, { type: string; resourceTypes: string[] }> = {
   audio: { type: 'Audio', resourceTypes: ['Audio'] },
   images: { type: 'Manga', resourceTypes: ['Manga'] },
   'anime-series': { type: 'Anime', resourceTypes: ['Anime'] },
+  websites: { type: 'Website', resourceTypes: ['Website'] },
 }
 
 vi.mock('../configs/pages/PageConfigLoader', () => {
@@ -262,6 +263,7 @@ const ROUTE_BY_TYPE: Record<string, string> = {
   Audio: 'audio',
   Manga: 'images',
   Anime: 'anime-series',
+  Website: 'websites',
 }
 
 async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
@@ -668,6 +670,44 @@ describe('当前有效批次正常完成（要求 7）', () => {
     const savedG1 = savedRows.find((r) => isRecord(r) && String(r['id']) === 'g1')
     expect(savedG1).toBeDefined()
     expect(fieldValue(savedG1, 'folderSize')).toBe(424242)
+    track(w).unmount()
+  })
+
+  it('R7a2: remote Websites skip local existence IPC while local .url and .html paths remain checked', async () => {
+    vi.mocked(notify.toast).mockClear()
+    const remotePath = 'https://fixture.invalid/resource?keep=1'
+    const localUrlPath = 'C:\\QA\\bookmark.url'
+    const localHtmlPath = 'C:\\QA\\offline.html'
+    const { w, api } = await mountGrv({
+      resourceType: 'Website',
+      pageData: [
+        { id: 'remote', name: 'Remote', resourceType: 'Website', resourcePath: remotePath, fileExists: false },
+        { id: 'local-url', name: 'Local URL', resourceType: 'website', resourcePath: localUrlPath, fileExists: true },
+        { id: 'local-html', name: 'Local HTML', resourceType: 'website', resourcePath: localHtmlPath, fileExists: true },
+      ],
+      checkFileExistsImpl: async () => ({ success: true, exists: false }),
+      getFileStatsImpl: async () => ({ success: true, isFile: true, size: 0 }),
+    })
+    const vm = w.vm as GrvVm
+
+    await vi.waitFor(() => {
+      expect(api.checkFileExists).toHaveBeenCalledWith(localUrlPath)
+      expect(api.checkFileExists).toHaveBeenCalledWith(localHtmlPath)
+    }, { timeout: 20000, interval: 5 })
+    await waitMs(220)
+    await settle()
+
+    const checkedPaths = api.checkFileExists.mock.calls.map(([filePath]) => filePath)
+    expect(checkedPaths).not.toContain(remotePath)
+    expect(fieldValue(vm.items.find((item) => fieldValue(item, 'id') === 'remote'), 'fileExists')).toBe(false)
+    expect(fieldValue(vm.items.find((item) => fieldValue(item, 'id') === 'local-url'), 'fileExists')).toBe(false)
+    expect(fieldValue(vm.items.find((item) => fieldValue(item, 'id') === 'local-html'), 'fileExists')).toBe(false)
+
+    const detectionMessages = vi.mocked(notify.toast).mock.calls
+      .filter(([ , title]) => String(title) === '文件检测完成')
+      .map(([ , , message]) => String(message))
+    expect(detectionMessages.length).toBeGreaterThan(0)
+    expect(detectionMessages.every((message) => message === '检测到 2 个文件不存在')).toBe(true)
     track(w).unmount()
   })
 

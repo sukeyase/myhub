@@ -138,7 +138,7 @@
                   <div class="result-actions">
                     <!-- 打开/播放/阅读/浏览：必须经 openResourceHit → executeActionHandler → executeGuardedResourceAction 守卫链 -->
                     <button class="btn btn-primary" @click="launchResource(hit)">{{ $t('search.actions.open') }}</button>
-                    <button class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
+                    <button v-if="hit.resourceType !== 'website'" class="btn" @click="showInFolder(hit)">{{ $t('search.actions.showInFolder') }}</button>
                   </div>
                 </template>
 
@@ -228,6 +228,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { parseSearchQuery, buildSearchLocation, emptyConditions } from '../utils/searchQueryRoute'
 import { useGlobalSearch } from '../composables/useGlobalSearch'
 import { useCategories } from '../composables/useCategories'
@@ -239,6 +240,7 @@ import {
   type ResourceReferenceMenuAction,
   type ResourceReferenceMenuItem,
 } from '../composables/useResourceReferenceMenu'
+import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
 import {
   buildResourceDeepLink,
   buildResourceLaunchLink,
@@ -347,6 +349,7 @@ export default defineComponent({
   name: 'SearchView',
   components: { MediaGroupDetailPanel, SearchConditionBar, SearchFacetPanel, SearchFilterControls, AppSearchField, AppIcon, AppStateBlock, AppChip, AppPageHeader, FunContextMenu },
   setup() {
+    const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(useRouter())
     const search = useGlobalSearch()
     const categoryState = useCategories()
     const referenceMenu = useResourceReferenceMenu<UnifiedSearchHit>()
@@ -357,6 +360,7 @@ export default defineComponent({
       categoryState.loadError.value || (categoryState.reloadFailed.value ? 'DATABASE_ERROR' : '')
     )
     return {
+      workspaceStartRouteNavigation,
       search,
       referenceMenu,
       resourceMenuVisible: referenceMenu.visible,
@@ -498,7 +502,12 @@ export default defineComponent({
       const currentQuery = (route && route.query) || {}
       const nextQuery = (loc && loc.query) || {}
       if (JSON.stringify(currentQuery) === JSON.stringify(nextQuery)) return
-      ;(this as any).$router.replace({ name: 'search', query: nextQuery as any }).catch(() => { /* 忽略 */ })
+      void this.workspaceStartRouteNavigation.replace({
+        name: 'search',
+        params: route.params,
+        query: nextQuery as any,
+        hash: route.hash,
+      })
     },
     // ---- 关键词 ----
     onKeywordInput() {
@@ -576,7 +585,7 @@ export default defineComponent({
     // ---- 结果动作 ----
     openResource(hit: ResourceSearchHit) {
       // 查看详情：深链到准确资源页（reference 契约），不写回 payload
-      ;(this as any).$router.push(buildResourceDeepLink(hit)).catch(() => { /* 忽略 */ })
+      void this.workspaceStartRouteNavigation.push(buildResourceDeepLink(hit))
     },
     /**
      * 打开/播放/阅读/浏览：深链到目标资源页（权威引用 + action=open 一次性标记）。
@@ -591,7 +600,7 @@ export default defineComponent({
         openFolderHit(hit, notify)
         return
       }
-      ;(this as any).$router.push(buildResourceLaunchLink(hit)).catch(() => { /* 忽略 */ })
+      void this.workspaceStartRouteNavigation.push(buildResourceLaunchLink(hit))
     },
     async showInFolder(hit: ResourceSearchHit) {
       const api = (window as any).electronAPI
@@ -601,14 +610,16 @@ export default defineComponent({
       locateFolderHit(hit)
     },
     async openGroup(hit: MediaGroupSearchHit) {
+      const capture = this.workspaceStartRouteNavigation.capture()
       const group = await fetchGroupDetail(hit)
+      if (!this.workspaceStartRouteNavigation.isCurrent(capture)) return
       if (group) {
         this.searchSelectedGroup = group
         this.showSearchGroupDetail = true
         return
       }
       // 回退：进入组所在页面并携带 groupId（既有页面契约）
-      ;(this as any).$router.push({ name: hit.pageId, query: { groupId: hit.groupId } }).catch(() => { /* 忽略 */ })
+      void this.workspaceStartRouteNavigation.push({ name: hit.pageId, query: { groupId: hit.groupId } }, capture)
     },
     handleSearchGroupDissolve() {
       this.showSearchGroupDetail = false

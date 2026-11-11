@@ -1,5 +1,5 @@
 <template>
-  <div class="workspace-start-page" :data-theme="themeId">
+  <div class="workspace-start-page" :data-theme-pack="themeId">
     <div class="workspace-start-page__inner">
       <header class="workspace-start-page__header">
         <div class="workspace-start-page__intro">
@@ -675,19 +675,19 @@ function retryTags(): void {
   outline-offset: 2px;
 }
 
-.workspace-start-page[data-theme='a'] .workspace-start-page__category,
-.workspace-start-page[data-theme='a'] .workspace-start-page__tag-panel,
-.workspace-start-page[data-theme='a'] .workspace-start-page__tag,
-.workspace-start-page[data-theme='a'] .workspace-start-page__add {
+.workspace-start-page[data-theme-pack='a'] .workspace-start-page__category,
+.workspace-start-page[data-theme-pack='a'] .workspace-start-page__tag-panel,
+.workspace-start-page[data-theme-pack='a'] .workspace-start-page__tag,
+.workspace-start-page[data-theme-pack='a'] .workspace-start-page__add {
   backdrop-filter: blur(0.25rem) saturate(108%);
   -webkit-backdrop-filter: blur(0.25rem) saturate(108%);
   border-color: var(--theme-surface-edge, var(--border-color));
 }
 
-.workspace-start-page[data-theme='b'] .workspace-start-page__category,
-.workspace-start-page[data-theme='b'] .workspace-start-page__tag-panel,
-.workspace-start-page[data-theme='b'] .workspace-start-page__tag,
-.workspace-start-page[data-theme='b'] .workspace-start-page__add {
+.workspace-start-page[data-theme-pack='b'] .workspace-start-page__category,
+.workspace-start-page[data-theme-pack='b'] .workspace-start-page__tag-panel,
+.workspace-start-page[data-theme-pack='b'] .workspace-start-page__tag,
+.workspace-start-page[data-theme-pack='b'] .workspace-start-page__add {
   background-image: repeating-linear-gradient(
     0deg,
     color-mix(in srgb, var(--color-accent) 2.4%, transparent) 0 1px,
@@ -696,7 +696,36 @@ function retryTags(): void {
   border-color: color-mix(in srgb, var(--border-color) 72%, var(--color-accent));
 }
 
-.workspace-start-page[data-theme='d'] .workspace-start-page__tag-panel {
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] {
+  --workspace-start-page-card-surface: color-mix(in srgb, var(--bg-input) 48%, transparent);
+  --workspace-start-page-panel-surface: color-mix(in srgb, var(--bg-input) 68%, transparent);
+  --workspace-start-page-selected-surface: color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__category,
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__tag,
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__add {
+  background-color: var(--workspace-start-page-card-surface);
+}
+
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__tag-panel {
+  background-color: var(--workspace-start-page-panel-surface);
+}
+
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__category:hover:not(.is-selected),
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__tag:hover:not(.is-selected),
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__add:hover {
+  background-color: var(--color-primary-soft);
+}
+
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__category.is-selected,
+:root[data-theme='b'][data-color-scheme='light'][data-surface-material='frosted'] .workspace-start-page[data-theme-pack='b'] .workspace-start-page__tag.is-selected {
+  border-color: var(--color-primary);
+  background-color: var(--workspace-start-page-selected-surface);
+  color: var(--color-primary-active);
+}
+
+.workspace-start-page[data-theme-pack='d'] .workspace-start-page__tag-panel {
   border-top-color: color-mix(in srgb, var(--color-primary) 48%, var(--color-accent));
   box-shadow: inset 0 2px 0 color-mix(in srgb, var(--color-accent) 22%, transparent), var(--shadow-xs);
 }

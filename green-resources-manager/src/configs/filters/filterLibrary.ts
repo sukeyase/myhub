@@ -1,5 +1,17 @@
 import type { FilterItem } from '../../types/filter'
 import { isFavoritableAndFavorited } from '../../utils/favoriteStatus'
+import { isRemoteWebsiteResource } from '../../utils/resourceLocalAvailability'
+
+function getResourceFieldValue(value: any): any {
+	if (value && typeof value === 'object' && 'value' in value) {
+		return value.value
+	}
+	return value
+}
+
+function isMissingLocalResource(item: any): boolean {
+	return getResourceFieldValue(item?.fileExists) === false && !isRemoteWebsiteResource(item)
+}
 
 /**
  * Filter 函数库
@@ -150,8 +162,7 @@ export const filterLibrary = {
 			let missingCount = 0
 
 			items.forEach((item: any) => {
-				const fileExists = item.fileExists?.value
-				if (fileExists === false) {
+				if (isMissingLocalResource(item)) {
 					missingCount++
 				}
 			})
@@ -168,11 +179,11 @@ export const filterLibrary = {
 		 * 匹配丢失资源的筛选条件
 		 */
 		matchFn: (item: any, selected: string[], excluded: string[]): boolean => {
-			const fileExists = item.fileExists?.value
+			const isMissing = isMissingLocalResource(item)
 
 			// 检查排除条件
 			if (excluded.length > 0) {
-				if (excluded.includes(params.missingLabel) && fileExists === false) {
+				if (excluded.includes(params.missingLabel) && isMissing) {
 					return false
 				}
 			}
@@ -181,7 +192,7 @@ export const filterLibrary = {
 			if (selected.length > 0) {
 				return selected.some(sel => {
 					if (sel === params.missingLabel) {
-						return fileExists === false
+						return isMissing
 					}
 					return false
 				})

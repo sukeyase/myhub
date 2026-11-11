@@ -60,6 +60,7 @@ const RESOURCE_MENU_KEYS = new Set([
   'edit',
   'remove',
   'delete',
+  'resource-trash',
   'play',
   'addToPlaylist',
   'visit',

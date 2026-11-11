@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { randomUUID as nodeRandomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve, win32 } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -286,6 +287,8 @@ function createTerminationFixture(pids: number[] = [GAME_A_PID]): TerminationFix
 
   const fixtureRequire = (specifier: string): unknown => {
     switch (specifier) {
+      case 'crypto':
+        return { randomUUID: nodeRandomUUID }
       case 'child_process':
         return childProcessMock
       case '../utils/ipc-gate':

@@ -440,6 +440,7 @@ function createProductionRuntime(fixture: Fixture): ProductionRuntime {
     computed,
     ref,
     shallowRef,
+    resourceOpenWithDialogOperation: shallowRef(null),
     reactive,
     watch,
     onBeforeUnmount,

@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { randomUUID as nodeRandomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve, win32 } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -318,6 +319,7 @@ function createBackendFixture(): BackendFixture {
   })
   const fixtureRequire = (specifier: string): unknown => {
     switch (specifier) {
+      case 'crypto': return { randomUUID: nodeRandomUUID }
       case 'child_process': return childProcess
       case '../utils/ipc-gate':
         return {
@@ -526,7 +528,6 @@ describe('direct game launch configuration trust boundaries', () => {
 
   it('fails unsupported and invalid Game configs before launch, statistics, or registration', async () => {
     const cases: Array<{ config: GameLaunchConfig | null; expected: string }> = [
-      { config: { version: 1, mode: 'locale', extraArgs: [], workingDirectory: { mode: 'resource' } }, expected: 'GAME_LAUNCH_MODE_UNSUPPORTED' },
       { config: { version: 1, mode: 'tool', toolId: 'owned-tool', extraArgs: [], workingDirectory: { mode: 'resource' } }, expected: 'GAME_LAUNCH_ENTRY_REQUIRED' },
       { config: { version: 2, mode: 'direct', extraArgs: [], workingDirectory: { mode: 'resource' } } as unknown as GameLaunchConfig, expected: 'INVALID_GAME_LAUNCH_CONFIG' },
     ]
@@ -545,6 +546,39 @@ describe('direct game launch configuration trust boundaries', () => {
       } finally {
         harness.restore()
       }
+    }
+  })
+
+  it('dispatches a saved locale config through the legacy locale API and reports its synthetic failure', async () => {
+    const localeEmulatorPath = 'C:\\owned\\tools\\LEProc.exe'
+    const failureMessage = 'Synthetic locale launch failure'
+    const launchGameWithLocale = vi.fn(async () => ({ success: false, error: failureMessage }))
+    const restoreElectronApi = installElectronApi({ launchGameWithLocale })
+    const settingsRead = vi.spyOn(saveManager, 'loadSettings').mockResolvedValue({
+      game: { localeEmulatorPath },
+    })
+    const toast = vi.spyOn(notify, 'toast').mockImplementation(() => null)
+    const effects = { updates: 0, registrations: 0, initialSaves: 0, closes: 0 }
+    const game = createGame({
+      version: 1,
+      mode: 'locale',
+      extraArgs: [],
+      workingDirectory: { mode: 'resource' },
+    })
+
+    try {
+      const result = await launchExecutableHandler(game, harnessContext(effects), RESOLVED_PATH)
+
+      expect(result).toEqual({ ok: false, code: 'LAUNCH_FAILED' })
+      expect(settingsRead).toHaveBeenCalledTimes(1)
+      expect(launchGameWithLocale).toHaveBeenCalledTimes(1)
+      expect(launchGameWithLocale).toHaveBeenCalledWith(localeEmulatorPath, RESOLVED_PATH, RESOURCE_NAME)
+      expect(toast).toHaveBeenCalledWith('error', '启动失败', failureMessage)
+      expect(effects).toEqual({ updates: 0, registrations: 0, initialSaves: 0, closes: 0 })
+    } finally {
+      toast.mockRestore()
+      settingsRead.mockRestore()
+      restoreElectronApi()
     }
   })
 

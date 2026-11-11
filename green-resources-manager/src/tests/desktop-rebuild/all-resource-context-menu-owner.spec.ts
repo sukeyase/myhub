@@ -13,6 +13,7 @@ import ResourcesEditDialog from '../../components/ResourcesEditDialog.vue'
 import FunContextMenu from '../../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import confirmService from '../../utils/ConfirmService'
 import notify from '../../utils/NotificationService.ts'
+import i18n from '../../locales'
 import * as ResourceActionHandlers from '../../utils/ResourceActionHandlers'
 
 type ResourceTypeKey = 'Game' | 'Software' | 'Image' | 'SingleImage' | 'Video' | 'Novel' | 'Website' | 'Audio' | 'Other' | 'Anime' | 'AudioFolder'
@@ -572,7 +573,7 @@ describe('all-resource instance context menu business owners', () => {
     expect(mounted.api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
     expect(mounted.wrapper.vm.showDetailDialog).toBe(true)
     expect(toRaw(mounted.wrapper.vm.selectedItem)).toBe(toRaw(resourceB))
-    expect(toast.mock.calls.some(([kind, title]) => kind === 'success' && title === '删除成功')).toBe(true)
+    expect(toast.mock.calls.some(([kind, title]) => kind === 'success' && title === String(i18n.global.t('common.resourceTrash.removeRecordSuccessTitle')))).toBe(true)
   })
 
   it('uses a real folderChildren row for the expanded child and keeps scoped-window menu ownership', async () => {

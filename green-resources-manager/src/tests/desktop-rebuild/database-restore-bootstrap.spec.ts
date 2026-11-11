@@ -13,13 +13,15 @@ type LaunchRequestResult =
 
 type PackageMetadata = {
   main?: unknown
-  build?: { files?: unknown }
+  build?: { files?: unknown; portable?: { unpackDirName?: unknown } }
 }
 
 type RunOptions = {
   exitError?: Error
   mainError?: Error
   platform?: string
+  isPackaged?: boolean
+  env?: Record<string, string>
   ownedProfileSelected?: boolean
   windowsStartError?: Error
   allowConsole?: boolean
@@ -37,6 +39,7 @@ type BootstrapRun = {
   trace: string[]
   parserArguments: unknown[]
   processReads: string[]
+  cwdChanges: string[]
   exitCodes: unknown[]
   blockedOperations: string[]
   consoleOutput: unknown[][]
@@ -53,6 +56,7 @@ const parserSpecifier = './services/database-restore-launch-request'
 const startupSpecifier = './services/database-restore-startup'
 const earlyStartupSpecifier = './services/electron-early-startup'
 const windowsEntrySpecifier = './services/database-restore-windows-entry'
+const windowsPortableSpecifier = './utils/windows-portable'
 const electronSpecifier = 'electron'
 const mainSpecifier = './main'
 const validRequestId = '123e4567-e89b-42d3-a456-426614174000'
@@ -63,6 +67,14 @@ const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const requireFromTest = createRequire(import.meta.url)
 const realParser = requireFromTest('../../../electron/services/database-restore-launch-request') as {
   parseDatabaseRestoreLaunchRequest: (argv: unknown) => LaunchRequestResult
+}
+const realWindowsPortable = requireFromTest('../../../electron/utils/windows-portable') as {
+  prepareWindowsPortableStartup: (options: {
+    platform: string
+    isPackaged: boolean
+    env: Record<string, string>
+    chdir: (directory: string) => void
+  }) => unknown
 }
 
 function readPackageMetadata(): PackageMetadata {
@@ -109,6 +121,7 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
   const trace: string[] = []
   const parserArguments: unknown[] = []
   const processReads: string[] = []
+  const cwdChanges: string[] = []
   const exitCodes: unknown[] = []
   const blockedOperations: string[] = []
   const consoleOutput: unknown[][] = []
@@ -128,6 +141,17 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
       if (property === 'platform') {
         processReads.push('platform')
         return options.platform ?? 'linux'
+      }
+      if (property === 'env') {
+        processReads.push('env')
+        return options.env ?? {}
+      }
+      if (property === 'chdir') {
+        processReads.push('chdir')
+        return (directory: string) => {
+          cwdChanges.push(directory)
+          trace.push('process.chdir:' + directory)
+        }
       }
       blockedOperations.push('process.' + String(property))
       throw new Error('Denied process property: ' + String(property))
@@ -154,6 +178,7 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
   const app = new Proxy(Object.create(null) as Record<PropertyKey, unknown>, {
     get(_target, property) {
       if (property === 'exit') return appExit
+      if (property === 'isPackaged') return options.isPackaged === true
       blockedOperations.push('app.' + String(property))
       throw new Error('Denied Electron app property: ' + String(property))
     },
@@ -205,6 +230,7 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
         },
       }
     }
+    if (specifier === windowsPortableSpecifier) return realWindowsPortable
     if (specifier === windowsEntrySpecifier) {
       return {
         startWindowsProfile(app: unknown, launchRequest: unknown, startOptions: { loadMain: () => unknown }) {
@@ -287,6 +313,7 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
     trace,
     parserArguments,
     processReads,
+    cwdChanges,
     exitCodes,
     blockedOperations,
     consoleOutput,
@@ -318,6 +345,7 @@ function expectNormalEntry(run: BootstrapRun, argv: unknown): void {
   expect(run.parserArguments).toHaveLength(1)
   expect(run.parserArguments[0]).toBe(argv)
   expect(run.processReads).toEqual(['argv', 'platform'])
+  expect(run.cwdChanges).toEqual([])
   expect(run.mainLoads).toBe(1)
   expect(run.mainArgv).toBe(argv)
   expect(run.exitCodes).toEqual([])
@@ -338,6 +366,7 @@ function expectRejectedEntry(run: BootstrapRun, argv: unknown, code: number): vo
   expect(run.parserArguments).toHaveLength(1)
   expect(run.parserArguments[0]).toBe(argv)
   expect(run.processReads).toEqual(code === 64 ? ['argv'] : ['argv', 'platform'])
+  expect(run.cwdChanges).toEqual([])
   expect(run.exitCodes).toEqual([code])
   expect(run.mainLoads).toBe(0)
   expect(run.blockedOperations).toEqual([])
@@ -348,6 +377,7 @@ it('resolves and executes the actual package entry while retaining the existing 
   const metadata = readPackageMetadata()
   expect(metadata.main).toBe('electron/bootstrap.js')
   expect(metadata.build?.files).toEqual(expect.arrayContaining(['electron/**/*']))
+  expect(metadata.build?.portable?.unpackDirName).toBe(true)
 
   const argv = ['ordinary-public-entry-control']
   const original = [...argv]
@@ -424,11 +454,74 @@ it('routes both ordinary and restore-request Windows boots through the single pr
     expect(run.trace.indexOf('configureEarlyStartup')).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
     expect(run.mainLoads).toBe(1)
     expect(run.mainArgv).toBe(argv)
-    expect(run.processReads).toEqual(['argv', 'platform'])
+    expect(run.processReads).toEqual(['argv', 'platform', 'env'])
+    expect(run.cwdChanges).toEqual([])
     expect(run.exitCodes).toEqual([])
     expect(run.blockedOperations).toEqual([])
     expect(run.consoleOutput).toEqual([])
     expect(argv).toEqual(original)
+  }
+})
+
+it('moves packaged portable startup to the outer renamed executable folder before Windows profile admission', async () => {
+  const outerDirectory = 'D:\\收藏资料\\便携版'
+  const outerExecutable = outerDirectory + '\\藏宝箱 移动版.exe'
+  const run = runPublicEntry([], {
+    platform: 'win32',
+    isPackaged: true,
+    env: {
+      PORTABLE_EXECUTABLE_DIR: outerDirectory,
+      PORTABLE_EXECUTABLE_FILE: outerExecutable,
+    },
+  })
+  await run.startupSettled
+
+  expect(run.thrown).toBeUndefined()
+  expect(run.cwdChanges).toEqual([outerDirectory])
+  expect(run.trace.indexOf('process.chdir:' + outerDirectory)).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
+  expect(run.windowsStartCalls).toHaveLength(1)
+  expect(run.mainLoads).toBe(1)
+  expect(run.processReads).toEqual(['argv', 'platform', 'env', 'chdir'])
+  expect(run.exitCodes).toEqual([])
+  expect(run.blockedOperations).toEqual([])
+})
+
+it('does not change cwd for development or invalid portable wrapper paths', async () => {
+  const cases: RunOptions[] = [
+    {
+      platform: 'win32',
+      isPackaged: false,
+      env: {
+        PORTABLE_EXECUTABLE_DIR: 'D:\\收藏资料\\便携版',
+        PORTABLE_EXECUTABLE_FILE: 'D:\\收藏资料\\便携版\\藏宝箱 移动版.exe',
+      },
+    },
+    {
+      platform: 'win32',
+      isPackaged: true,
+      env: {
+        PORTABLE_EXECUTABLE_DIR: 'relative\\portable',
+        PORTABLE_EXECUTABLE_FILE: 'relative\\portable\\app.exe',
+      },
+    },
+    {
+      platform: 'win32',
+      isPackaged: true,
+      env: {
+        PORTABLE_EXECUTABLE_DIR: 'D:\\收藏资料\\便携版',
+        PORTABLE_EXECUTABLE_FILE: 'E:\\别处\\藏宝箱.exe',
+      },
+    },
+  ]
+
+  for (const options of cases) {
+    const run = runPublicEntry([], options)
+    await run.startupSettled
+    expect(run.cwdChanges).toEqual([])
+    expect(run.windowsStartCalls).toHaveLength(1)
+    expect(run.mainLoads).toBe(1)
+    expect(run.exitCodes).toEqual([])
+    expect(run.blockedOperations).toEqual([])
   }
 })
 

@@ -611,7 +611,13 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
       },
     },
     'better-sqlite3': blockedDatabaseConstructor,
+    './utils/windows-portable': {
+      resolveWindowsPortableContext: () => null,
+    },
     './ipc/media-handlers': { registerIpcHandlers: register('mediaHandlers.registerIpcHandlers') },
+    './ipc/resource-trash-handlers': {
+      registerResourceTrashIpcHandlers: register('resourceTrashHandlers.registerResourceTrashIpcHandlers'),
+    },
     './ipc/tab-handlers': { registerTabHandlers: register('tabHandlers.registerTabHandlers') },
     './ipc/round23-native-window-witness': {
       registerRound23NativeWindowWitnessWhenEnabled: register('nativeWitness.register'),

@@ -202,6 +202,7 @@ import type { ResourceReference } from '../types/resourceReference'
 import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
 import { isKnownCategoryIdShape } from '../utils/categoryRoute'
 import { buildResourceDeepLink } from '../utils/searchResultActions'
+import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
 import FunContextMenu from '../fun-ui/feedback/ContextMenu/FunContextMenu.vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -238,6 +239,7 @@ export default defineComponent({
   components: { MediaCard, AppIcon, AppSearchField, AppPageHeader, AppStateBlock, AppChip, FunContextMenu },
   setup() {
     const router = useRouter()
+    const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
     const { t } = useI18n()
     const fav = useFavorites()
     const referenceMenu = useResourceReferenceMenu<HydratedFavorite>()
@@ -302,7 +304,7 @@ export default defineComponent({
     function openResource(item: HydratedFavorite): void {
       const ref_ = validFavoriteReference(item)
       if (!ref_) return
-      router.push(buildResourceDeepLink(ref_)).catch(() => { /* 忽略导航冗余错误 */ })
+      void workspaceStartRouteNavigation.push(buildResourceDeepLink(ref_))
     }
 
     function showCardMenu(event: MouseEvent, item: HydratedFavorite): void {

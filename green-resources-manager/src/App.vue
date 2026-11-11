@@ -148,9 +148,14 @@
                 </button>
               </div>
               <div class="workspace-start-navigation__route">
-                <router-view v-slot="{ Component }">
-                  <component :is="Component" ref="routerView" @navigate="navigateTo" @theme-changed="onThemeChanged" />
-                </router-view>
+                <WorkspaceStartRouteScope
+                  :tab-id="workspaceStartNavigationSurface.tabId"
+                  :navigation="workspaceStartNavigationSurface.navigation"
+                >
+                  <router-view v-slot="{ Component }">
+                    <component :is="Component" ref="routerView" @navigate="navigateTo" @theme-changed="onThemeChanged" />
+                  </router-view>
+                </WorkspaceStartRouteScope>
               </div>
             </div>
           </div>
@@ -226,6 +231,7 @@ import GlobalBatchImportHost from './components/app-shell/GlobalBatchImportHost.
 import AppBootOverlay from './components/app-shell/AppBootOverlay.vue'
 import DesktopFrame from './components/desktop-rebuild/DesktopFrame.vue'
 import WorkspaceStartPage from './components/workspace-tabs/WorkspaceStartPage.vue'
+import WorkspaceStartRouteScope from './components/workspace-tabs/WorkspaceStartRouteScope.vue'
 import type {
   SidebarNavChild,
 } from './components/app-shell/types'
@@ -299,7 +305,8 @@ export default {
     GlobalBatchImportHost,
     AppBootOverlay,
     DesktopFrame,
-    WorkspaceStartPage
+    WorkspaceStartPage,
+    WorkspaceStartRouteScope,
   },
   data() {
     return {
@@ -748,6 +755,7 @@ export default {
       const errorCode = owner.errorCode.value
       return {
         tabId,
+        navigation: owner,
         routeReady: owner.routeReady.value,
         pending,
         failed: !pending && errorCode !== null,

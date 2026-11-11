@@ -435,7 +435,7 @@ describe('tag controls typography roles', () => {
 
     const filterInclude = findRule(filterSidebar.styles, '.grm-desktop-filter .filter-item.filter-item--include')
     expect(declaration(filterInclude, 'font')).toBe('inherit')
-    expect(declaration(filterInclude, 'line-height')).toBe('1.35')
+    expect(declaration(filterInclude, 'line-height')).toBe('var(--line-height-base)')
     for (const selector of [
       '.grm-desktop-filter .btn-clear-filter',
       '.grm-desktop-filter .filter-item-exclude',

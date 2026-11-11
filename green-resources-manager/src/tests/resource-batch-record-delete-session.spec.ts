@@ -820,7 +820,7 @@ async function selectResource(workspace: MountedWorkspace, name: string): Promis
 function findBatchDeleteMenuItem(): HTMLElement {
   const matches = Array.from(document.body.querySelectorAll<HTMLElement>(
     '.fun-context-menu .fun-context-item',
-  )).filter((item) => item.querySelector('.fun-context-label')?.textContent?.trim() === '批量删除文件')
+  )).filter((item) => item.querySelector('.fun-context-label')?.textContent?.trim() === String(i18n.global.t('common.resourceTrash.batchRemoveRecords')))
   expect(matches, 'real FunContextMenu item for the legal batchDelete action').toHaveLength(1)
   const item = matches[0]
   if (!item) throw new Error('Expected the public batchDelete context-menu item')
@@ -835,7 +835,13 @@ async function openBatchDeleteDialog(workspace: MountedWorkspace, contextCardNam
   await flushOwnedWork()
   findBatchDeleteMenuItem().click()
   await flushOwnedWork()
-  expect(workspace.fixture.root.querySelector('.modal-overlay'), 'real BatchDeleteConfirmDialog').not.toBeNull()
+  const dialog = workspace.fixture.root.querySelector('.modal-overlay')
+  expect(dialog, 'real BatchDeleteConfirmDialog').not.toBeNull()
+  const selectedCount = Array.from(workspace.fixture.root.querySelectorAll<HTMLInputElement>('.multi-select-checkbox input'))
+    .filter((checkbox) => checkbox.checked).length
+  expect(dialog?.querySelector('.warning-description')?.textContent?.trim()).toBe(
+    String(i18n.global.t('common.resourceTrash.batchRemoveDescription', { count: selectedCount })),
+  )
 }
 
 function findDialogButton(workspace: MountedWorkspace, selector: '.btn-confirm' | '.btn-cancel') {
@@ -975,7 +981,7 @@ describe('resource batch record removal through the real games-page public flow'
         dialogStillOpen: workspace.fixture.root.querySelector('.modal-overlay') !== null,
         resourceNames: visibleResourceNames(workspace.wrapper),
         alphaStillSelected: isResourceSelected(workspace.wrapper, 'Alpha'),
-        errorFeedback: notificationMock.toast.mock.calls.some(([type, title]) => type === 'error' && title === '批量删除文件'),
+        errorFeedback: notificationMock.toast.mock.calls.some(([type, title]) => type === 'error' && title === String(i18n.global.t('common.resourceTrash.batchRemoveTitle'))),
         successFeedbacks: successToastCount(),
       }).toEqual({
         dialogStillOpen: true,

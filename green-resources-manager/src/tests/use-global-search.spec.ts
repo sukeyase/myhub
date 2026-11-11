@@ -74,6 +74,51 @@ describe('useGlobalSearch 请求与状态', () => {
     expect(vm.search.state.total).toBe(1)
   })
 
+  it('UC-01b: 非空筛选数组通过 IPC structured clone 边界', async () => {
+    const vm = await mountHost()
+    const clonedQueries: unknown[] = []
+    api.searchQuery.mockImplementation(async (query: unknown) => {
+      clonedQueries.push(structuredClone(query))
+      return { ok: true, data: { hits: [], total: 0, nextCursor: null, facets: [], warnings: [] } }
+    })
+
+    vm.search.applyConditions({
+      tags: ['RPG', 'Visual Novel'],
+      tagMode: 'all',
+      excludeTags: ['Muted'],
+      categoryIds: ['category-b', 'category-a'],
+      resourceTypes: ['website'],
+    })
+    await nextTick(); await nextTick()
+    expect(vm.search.state.error).toBeNull()
+    expect(clonedQueries[0]).toStrictEqual({
+      includeTags: ['RPG', 'Visual Novel'],
+      anyTags: undefined,
+      excludeTags: ['Muted'],
+      favorite: undefined,
+      availability: undefined,
+      sort: undefined,
+      pageSize: 50,
+      categoryIds: ['category-b', 'category-a'],
+      resourceTypes: ['website'],
+    })
+
+    vm.search.applyConditions({ tagMode: 'any' })
+    await nextTick(); await nextTick()
+    expect(vm.search.state.error).toBeNull()
+    expect(clonedQueries[1]).toStrictEqual({
+      includeTags: undefined,
+      anyTags: ['RPG', 'Visual Novel'],
+      excludeTags: ['Muted'],
+      favorite: undefined,
+      availability: undefined,
+      sort: undefined,
+      pageSize: 50,
+      categoryIds: ['category-b', 'category-a'],
+      resourceTypes: ['website'],
+    })
+  })
+
   it('UC-02: 条件未变化 → 不重复请求', async () => {
     const vm = await mountHost()
     vm.search.applyConditions({ tags: ['A'] })

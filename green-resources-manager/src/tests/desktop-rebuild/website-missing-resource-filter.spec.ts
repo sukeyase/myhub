@@ -5,15 +5,32 @@ import { useResourceFilter } from '../../composables/useResourceFilter'
 import { setLanguage } from '../../locales'
 
 vi.mock('../../configs/pages/PageConfigLoader.ts', () => {
-  const config = {
+  const fallbackConfig = {
     id: 'website-missing-filter-test',
     name: '网站筛选测试',
     filterConfig: [],
     sortOptions: [],
   }
+  const configuredConfig = {
+    id: 'website-missing-filter-configured-test',
+    name: '网站筛选配置测试',
+    filterConfig: [
+      {
+        key: 'missing-resources',
+        title: '丢失的资源',
+        filterType: 'missingResources',
+        params: { missingLabel: '丢失的资源' },
+      },
+    ],
+    sortOptions: [],
+  }
   return {
     pageConfigLoader: {
-      getPageConfig: (id: string) => (id === config.id ? config : null),
+      getPageConfig: (id: string) => {
+        if (id === fallbackConfig.id) return fallbackConfig
+        if (id === configuredConfig.id) return configuredConfig
+        return null
+      },
     },
   }
 })
@@ -52,6 +69,7 @@ function createWebsiteFixtures() {
     'http://fixture.invalid/resource?keep=1',
     false,
   )
+  remoteHttp.resourceType.value = 'Website'
   const remoteHttps: FilterFixture = {
     id: { value: 'remote-https' },
     name: { value: 'remote-https' },
@@ -87,13 +105,13 @@ function ids(items: FilterFixture[]): string[] {
   return items.map(item => readField(item.id) ?? '')
 }
 
-function createFilter(items: FilterFixture[]) {
+function createFilter(items: FilterFixture[], pageId = 'website-missing-filter-test') {
   const resourceItems = ref<FilterFixture[]>(items)
   const filter = useResourceFilter<FilterFixture>(
     resourceItems,
     ref(''),
     ref(''),
-    'website-missing-filter-test',
+    pageId,
   )
   stops.push(filter.stopLocaleWatch)
   filter.extractAllFilters()
@@ -116,7 +134,7 @@ describe('Website missing-resource filter', () => {
     expect(engine.getFilterData().filters.find(filter => filter.key === 'missing-resources')?.items)
       .toEqual([{ name: '丢失的资源', count: 2 }])
 
-    callFilterMethod(engine, 'filterByMissingResources', '丢失的资源')
+    callFilterMethod(engine, 'filterByMissing-resources', '丢失的资源')
     expect(ids(engine.filteredItems.value).sort()).toEqual(['missing-html', 'missing-url'])
     expect(remoteHttp.fileExists.value).toBe(false)
     expect(readField(remoteHttps.fileExists)).toBe(false)
@@ -126,8 +144,30 @@ describe('Website missing-resource filter', () => {
     const { items } = createWebsiteFixtures()
     const engine = createFilter(items)
 
-    callFilterMethod(engine, 'excludeByMissingResources', '丢失的资源')
+    callFilterMethod(engine, 'excludeByMissing-resources', '丢失的资源')
     expect(ids(engine.filteredItems.value).sort()).toEqual([
+      'existing-html',
+      'remote-http',
+      'remote-https',
+    ])
+  })
+
+  it('uses the configured missingResources filter for the Website page metadata', () => {
+    const { items, remoteHttp, remoteHttps } = createWebsiteFixtures()
+    const engine = createFilter(items, 'website-missing-filter-configured-test')
+
+    expect(ids(engine.filteredItems.value).sort()).toEqual(ids(items).sort())
+    expect(engine.getFilterData().filters.find(filter => filter.key === 'missing-resources')?.items)
+      .toEqual([{ name: '丢失的资源', count: 2 }])
+
+    callFilterMethod(engine, 'filterByMissing-resources', '丢失的资源')
+    expect(ids(engine.filteredItems.value).sort()).toEqual(['missing-html', 'missing-url'])
+    expect(remoteHttp.fileExists.value).toBe(false)
+    expect(readField(remoteHttps.fileExists)).toBe(false)
+
+    const excludeEngine = createFilter(items, 'website-missing-filter-configured-test')
+    callFilterMethod(excludeEngine, 'excludeByMissing-resources', '丢失的资源')
+    expect(ids(excludeEngine.filteredItems.value).sort()).toEqual([
       'existing-html',
       'remote-http',
       'remote-https',
@@ -147,7 +187,7 @@ describe('Website missing-resource filter', () => {
 
     expect(engine.getFilterData().filters.find(filter => filter.key === 'missing-resources')?.items)
       .toEqual([{ name: '丢失的资源', count: 1 }])
-    callFilterMethod(engine, 'filterByMissingResources', '丢失的资源')
+    callFilterMethod(engine, 'filterByMissing-resources', '丢失的资源')
     expect(ids(engine.filteredItems.value)).toEqual(['remote-game'])
   })
 })

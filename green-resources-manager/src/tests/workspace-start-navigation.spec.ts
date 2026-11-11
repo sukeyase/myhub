@@ -521,6 +521,148 @@ describe('useWorkspaceStartNavigation', () => {
     expect(fixture.router.currentRoute.value.name).toBe('resource-library')
   })
 
+  it('mediates child detail and query replacement while keeping the committed route ready', async () => {
+    const fixture = await makeFixture({
+      tabs: [makeTab('start-a', 'start-page'), makeTab('start-b', 'start-page')],
+      activeTabId: 'start-a',
+    })
+    expect(await fixture.navigation.openFavorites('start-a')).toBe(true)
+
+    const capture = fixture.navigation.captureChildRoute('start-a')
+    expect(capture).not.toBeNull()
+    const entered = deferred<void>()
+    const release = deferred<void>()
+    deferreds.push(release)
+    addExternalBeforeEachGuard(fixture.router, async (to) => {
+      if (to.name !== 'category-detail') return true
+      entered.resolve(undefined)
+      await release.promise
+      return true
+    })
+
+    const detailNavigation = fixture.navigation.navigateChildRoute(
+      'start-a',
+      capture!,
+      {
+        name: 'category-detail',
+        params: { categoryId: 'games' },
+        query: { resourceId: 'synthetic-resource' },
+        hash: '#detail',
+      },
+      'push',
+    )
+    await entered.promise
+    expect(fixture.router.currentRoute.value.name).toBe('favorites')
+    expect(fixture.navigation.routeReady.value).toBe(true)
+    release.resolve(undefined)
+    expect(await detailNavigation).toBe(true)
+    expect(fixture.router.currentRoute.value.fullPath).toBe('/category/games?resourceId=synthetic-resource#detail')
+    expect(fixture.navigation.committedTarget.value).toBe(fixture.router.currentRoute.value.fullPath)
+    expect(fixture.navigation.routeReady.value).toBe(true)
+
+    const queryCapture = fixture.navigation.captureChildRoute('start-a')
+    expect(queryCapture).not.toBeNull()
+    expect(await fixture.navigation.navigateChildRoute(
+      'start-a',
+      queryCapture!,
+      {
+        name: 'category-detail',
+        params: { categoryId: 'games' },
+        query: { page: '2' },
+        hash: '#detail',
+      },
+      'replace',
+    )).toBe(true)
+    expect(fixture.router.currentRoute.value.name).toBe('category-detail')
+    expect(fixture.router.currentRoute.value.params.categoryId).toBe('games')
+    expect(fixture.router.currentRoute.value.query).toEqual({ page: '2' })
+    expect(fixture.router.currentRoute.value.hash).toBe('#detail')
+    expect(fixture.navigation.committedTarget.value).toBe('/category/games?page=2#detail')
+  })
+
+  it('rejects stale child captures and cancels a pending child route when its start tab changes', async () => {
+    const fixture = await makeFixture({
+      tabs: [makeTab('start-a', 'start-page'), makeTab('start-b', 'start-page')],
+      activeTabId: 'start-a',
+    })
+    expect(await fixture.navigation.openFavorites('start-a')).toBe(true)
+    const staleCapture = fixture.navigation.captureChildRoute('start-a')
+    expect(staleCapture).not.toBeNull()
+
+    expect(await fixture.navigation.navigateChildRoute('start-a', staleCapture, { name: 'search' }, 'push')).toBe(true)
+    const searchCapture = fixture.navigation.captureChildRoute('start-a')
+    expect(searchCapture).not.toBeNull()
+    expect(await fixture.navigation.navigateChildRoute('start-a', searchCapture, { name: 'favorites' }, 'push')).toBe(true)
+    expect(fixture.navigation.isChildRouteCaptureCurrent('start-a', staleCapture)).toBe(false)
+
+    setProjection(fixture, { activeTabId: 'start-b' })
+    setProjection(fixture, { activeTabId: 'start-a' })
+    await drainPromiseJobs()
+    expect(fixture.navigation.isChildRouteCaptureCurrent('start-a', staleCapture)).toBe(false)
+    expect(await fixture.navigation.navigateChildRoute(
+      'start-a', staleCapture, { name: 'category-detail', params: { categoryId: 'games' } }, 'push',
+    )).toBe(false)
+    expect(fixture.router.currentRoute.value.name).toBe('favorites')
+
+    const capture = fixture.navigation.captureChildRoute('start-a')
+    expect(capture).not.toBeNull()
+    const entered = deferred<void>()
+    const release = deferred<void>()
+    deferreds.push(release)
+    addExternalBeforeEachGuard(fixture.router, async (to) => {
+      if (to.name !== 'category-detail') return true
+      entered.resolve(undefined)
+      await release.promise
+      return true
+    })
+    const pending = fixture.navigation.navigateChildRoute(
+      'start-a', capture!, { name: 'category-detail', params: { categoryId: 'games' } }, 'push',
+    )
+    await entered.promise
+    setProjection(fixture, { activeTabId: 'start-b' })
+    expect(fixture.navigation.pending.value).toBe(false)
+    expect(fixture.navigation.routeReady.value).toBe(false)
+    release.resolve(undefined)
+    expect(await pending).toBe(false)
+    expect(fixture.router.currentRoute.value.name).toBe('favorites')
+    expect(fixture.navigation.committedTarget.value).toBeNull()
+
+    setProjection(fixture, { activeTabId: 'start-a' })
+    await drainPromiseJobs()
+    expect(fixture.router.currentRoute.value.name).toBe('favorites')
+    expect(fixture.navigation.committedTarget.value).toBe('/favorites')
+    expect(fixture.navigation.routeReady.value).toBe(true)
+  })
+
+  it('retabs a launched action route without replaying its transient open query', async () => {
+    const fixture = await makeFixture({
+      tabs: [makeTab('start-a', 'start-page'), makeTab('start-b', 'start-page')],
+      activeTabId: 'start-a',
+    })
+    expect(await fixture.navigation.openFavorites('start-a')).toBe(true)
+    const capture = fixture.navigation.captureChildRoute('start-a')
+    expect(capture).not.toBeNull()
+    expect(await fixture.navigation.navigateChildRoute(
+      'start-a',
+      capture!,
+      {
+        name: 'games',
+        query: { resourceId: 'synthetic-game', pageId: 'games', action: 'open' },
+      },
+      'push',
+    )).toBe(true)
+    expect(fixture.router.currentRoute.value.query.action).toBe('open')
+
+    setProjection(fixture, { activeTabId: 'start-b' })
+    setProjection(fixture, { activeTabId: 'start-a' })
+    await drainPromiseJobs()
+
+    expect(fixture.router.currentRoute.value.name).toBe('games')
+    expect(fixture.router.currentRoute.value.query).toEqual({ resourceId: 'synthetic-game', pageId: 'games' })
+    expect(fixture.navigation.committedTarget.value).toBe('/games?resourceId=synthetic-game&pageId=games')
+    expect(fixture.navigation.routeReady.value).toBe(true)
+  })
+
   it('fails closed when named-route resolution throws and hides guard exception details', async () => {
     const missingRoute = await makeFixture({ omitGamesRoute: true })
     expect(missingRoute.controller.selectCategory('start-a', 'games')).toBe(true)

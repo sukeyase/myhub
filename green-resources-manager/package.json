@@ -149,7 +149,8 @@
       ]
     },
     "portable": {
-      "artifactName": "${productName}_Portable_${version}.${ext}"
+      "artifactName": "${productName}_Portable_${version}.${ext}",
+      "unpackDirName": true
     },
     "linux": {
       "target": [

@@ -5,6 +5,7 @@
 import { getCurrentInstance, onBeforeUnmount, ref, toRaw, type Ref } from 'vue'
 import notify from '../utils/NotificationService'
 import confirmService from '../utils/ConfirmService'
+import i18n from '../locales'
 import type { DetailPanelStateController } from './useDetailPanelState'
 
 export interface ResourceCRUDConfig<T> {
@@ -151,7 +152,11 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
     if (!alive) return
     const isPresentationCurrent = capturePresentationGuard?.() ?? (() => true)
     const itemName = getItemName(item)
-    const confirmed = await confirmService.confirm(`确定要删除${itemType} "${itemName}" 吗？`, '确认删除')
+    const confirmed = await confirmService.confirm(
+      String(i18n.global.t('common.resourceTrash.removeRecordConfirmMessage', { name: itemName, type: itemType })),
+      String(i18n.global.t('common.resourceTrash.removeRecordConfirmTitle')),
+      true,
+    )
     if (!alive || !confirmed || !isPresentationCurrent()) return
 
     try {
@@ -169,7 +174,11 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
         if (!alive || !isPresentationCurrent()) return
       }
 
-      notify.toast('success', '删除成功', `已成功删除${itemType} "${itemName}"`)
+      notify.toast(
+        'success',
+        String(i18n.global.t('common.resourceTrash.removeRecordSuccessTitle')),
+        String(i18n.global.t('common.resourceTrash.removeRecordSuccessMessage', { name: itemName, type: itemType })),
+      )
       const selected = detailPanel?.selectedItem?.value
       const sameSelectedResource = selected === item || (
         selected !== null && selected !== undefined &&
@@ -180,7 +189,15 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
     } catch (error: any) {
       console.error(`删除${itemType}失败:`, error)
       if (!alive) return
-      notify.toast('error', '删除失败', `无法删除${itemType} "${itemName}": ${error.message}`)
+      notify.toast(
+        'error',
+        String(i18n.global.t('common.resourceTrash.removeRecordFailureTitle')),
+        String(i18n.global.t('common.resourceTrash.removeRecordFailureMessage', {
+          name: itemName,
+          type: itemType,
+          detail: error?.message ?? String(error),
+        })),
+      )
     }
   }
 

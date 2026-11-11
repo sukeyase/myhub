@@ -5,6 +5,7 @@ import { transpileModule } from 'typescript'
 import { readFileSync } from 'node:fs'
 import DetailPanel from '../components/DetailPanel.vue'
 import { SingleImage } from '../configs/resources/singleImage'
+import i18n from '../locales'
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
 const stubs = { 'fun-rate': { template: '<div class="rate-stub"/>', props: ['commentRows'] }, 'fun-tag': true }
 function panel(item: any, type = 'image') {
@@ -49,7 +50,7 @@ describe('resource detail editorial hierarchy', () => {
     const item = picture(), w = panel(item)
     expect(w.find('.detail-actions:not(.detail-actions--removal) .btn-remove').exists()).toBe(false)
     const removal = w.find('.detail-actions--removal .btn-remove')
-    expect(removal.attributes('title')).toBe('删除图片')
+    expect(removal.attributes('title')).toBe(i18n.global.t('common.resourceTrash.removeRecord'))
     expect(w.find('.detail-info').element.lastElementChild?.className).toContain('detail-actions--removal')
     await removal.trigger('click')
     expect(w.emitted('action')?.[0]?.[0]).toBe('remove')

@@ -1,11 +1,10 @@
 import { ref, computed, watch, type Ref } from 'vue'
-import type { FilterItem } from '../types/filter'
-import type { FilterConfig, ResolvedFilterConfig } from '../types/filter'
+import type { FilterConfig, FilterItem, ResolvedFilterConfig } from '../types/filter'
 import type { SortOptionConfig } from '../types/sort'
 import { ResourceField } from '@resources/base/ResourceField.ts'
 import { sortBy as sortByUtil } from '../utils/sortBy'
 import type { SortConfig } from '../utils/sortBy'
-import { getFilterFunctions } from '../configs/filters/filterLibrary.ts'
+import { filterLibrary, getFilterFunctions } from '../configs/filters/filterLibrary.ts'
 import { pageConfigLoader } from '../configs/pages/PageConfigLoader.ts'
 import i18n from '../locales'
 
@@ -37,27 +36,6 @@ function getFieldValue<T>(field: any): T | undefined {
     return field.value as T
   }
   return field as T
-}
-
-/**
- * An HTTP(S) Website path identifies a remote URL, not a missing local file.
- * This only affects the missing-resource filter; it does not change fileExists
- * or attempt to determine whether the remote site is reachable.
- */
-function isMissingLocalResource(item: any): boolean {
-  if (getFieldValue<boolean>(item?.fileExists) !== false) return false
-
-  if (getFieldValue<string>(item?.resourceType) !== 'website') return true
-
-  const resourcePath = getFieldValue<string>(item?.resourcePath)
-  if (typeof resourcePath !== 'string' || resourcePath.trim() === '') return true
-
-  try {
-    const protocol = new URL(resourcePath).protocol
-    return protocol !== 'http:' && protocol !== 'https:'
-  } catch {
-    return true
-  }
 }
 
 /**
@@ -180,50 +158,14 @@ export function useResourceFilter<T = any>(
   
   if (!hasMissingResourcesFilter) {
     // 如果没有，创建一个默认的"丢失的资源"筛选配置
+    const missingResourcesFunctions = filterLibrary.missingResources({ missingLabel: '丢失的资源' })
     const missingResourcesFilter: ResolvedFilterConfig<T> = {
       key: 'missing-resources',
       title: '丢失的资源',
       fieldAccessor: (item: any) => null,
       isArray: false,
-      extractFn: (items: any[]): FilterItem[] => {
-        const result: FilterItem[] = []
-        let missingResourcesCount = 0
-
-        items.forEach((item: any) => {
-          // 统计丢失的资源
-          if (isMissingLocalResource(item)) missingResourcesCount++
-        })
-
-        // 始终返回，即使数量为0，确保筛选器可以显示
-        result.push({
-          name: '丢失的资源',
-          count: missingResourcesCount
-        })
-
-        return result
-      },
-      matchFn: (item: any, selected: string[], excluded: string[]): boolean => {
-        const isMissing = isMissingLocalResource(item)
-
-        // 检查排除条件
-        if (excluded.length > 0) {
-          if (excluded.includes('丢失的资源') && isMissing) {
-            return false
-          }
-        }
-
-        // 检查选中条件
-        if (selected.length > 0) {
-          return selected.some(sel => {
-            if (sel === '丢失的资源') {
-              return isMissing
-            }
-            return false
-          })
-        }
-
-        return true
-      }
+      extractFn: missingResourcesFunctions.extractFn,
+      matchFn: missingResourcesFunctions.matchFn,
     }
     
     // 将"丢失的资源"筛选添加到配置的开头

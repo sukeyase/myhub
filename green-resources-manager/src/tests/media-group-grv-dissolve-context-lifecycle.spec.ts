@@ -626,7 +626,7 @@ describe('GRV media-group dissolve context lifecycle public DOM behavior', () =>
       await clickDissolve(fixture)
 
       expect(fixture.confirmSpy).toHaveBeenCalledTimes(1)
-      expect(fixture.confirmSpy).toHaveBeenCalledWith(i18n.global.t('mediaGroups.confirmDissolve'))
+      expect(fixture.confirmSpy).toHaveBeenCalledWith(i18n.global.t('common.mediaGroups.confirmDissolve'))
       expect(fixture.api.groupMutations.mediaGroupDissolve).not.toHaveBeenCalled()
       expectNoGroupMutations(fixture.api)
       expectNoFileSavePlayOrActivityEffects(fixture.api)

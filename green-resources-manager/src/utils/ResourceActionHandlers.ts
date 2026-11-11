@@ -495,8 +495,11 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
         notify.toast('warning', '需要引擎配置', gameLaunchFailureMessage('GAME_LAUNCH_CONFIGURATION_REQUIRED'))
         return { ok: false, code: 'GAME_LAUNCH_CONFIGURATION_REQUIRED' }
       }
+      if (config?.mode === 'locale') {
+        return launchWithLocaleHandler(resource, context, resolvedPath)
+      }
       if (config && config.mode !== 'direct' && config.mode !== 'tool') {
-        notify.toast('warning', '启动方式暂不支持', '当前普通启动仅支持直接启动配置。')
+        notify.toast('warning', '启动方式暂不支持', '当前启动方式暂不支持。')
         return { ok: false, code: 'GAME_LAUNCH_MODE_UNSUPPORTED' }
       }
       if (config?.mode === 'tool') {
@@ -637,7 +640,7 @@ export const launchExecutableHandler: ActionHandler = async (resource, context, 
 
 /**
  * 使用转区工具（如 Locale Emulator）启动可执行文件。
- * 需在设置中配置 game.localeEmulatorPath（LEProc.exe 路径），调用方式：LEProc.exe -run <目标路径>。
+ * 需在设置中配置 game.localeEmulatorPath（LEProc.exe 路径）；现有链路将目标路径直接交给工具，沿用工具自身配置。
  */
 export const launchWithLocaleHandler: ActionHandler = async (resource, context, resolvedPath) => {
   try {

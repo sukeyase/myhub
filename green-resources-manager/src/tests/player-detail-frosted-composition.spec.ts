@@ -4,6 +4,15 @@ import { parse as parseSfc, compileStyle } from '@vue/compiler-sfc'
 import { parse } from 'postcss'
 
 const components = ['GlobalAudioPlayer.vue', 'DetailPanel.vue', 'MediaGroupDetailPanel.vue', 'resource-library/ResourceLibraryContextContent.vue']
+const embeddedDetailSelector = ':root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded'
+const approvedEmbeddedDetailTextColors = new Map<string, string>([
+  [`${embeddedDetailSelector} .detail-info`, 'var(--text-primary)'],
+  [`${embeddedDetailSelector} .detail-metadata p`, 'var(--text-primary)'],
+  [`${embeddedDetailSelector} .description-content`, 'var(--text-primary)'],
+  [`${embeddedDetailSelector} .info-label`, 'var(--text-secondary)'],
+  [`${embeddedDetailSelector} .detail-stats .stat-label`, 'var(--text-secondary)'],
+  [`${embeddedDetailSelector} .detail-stats .stat-value`, 'var(--text-primary)'],
+])
 function materialRules(component: string) {
   const filename = `src/components/${component}`
   const { descriptor } = parseSfc(readFileSync(filename, 'utf8'))
@@ -20,13 +29,24 @@ function declaration(component: string, selector: string, property: string) {
   return result
 }
 describe('player and detail frosted composition', () => {
-  it.each(components)('%s changes only explicitly frosted surfaces, without colors or foreground filters', component => {
+  it.each(components)('%s changes only explicitly frosted surfaces, without unscoped colors or foreground filters', component => {
     materialRules(component).walkRules(rule => {
-      expect(rule.selector).toMatch(/^:root\[data-surface-material="frosted"\] /)
-      expect(rule.selector).not.toMatch(/\.item-title|\.audio-title|\.description-content/)
+      const selectors = rule.selectors.map(selector => selector.trim())
+      for (const selector of selectors) {
+        expect(selector).toMatch(/^:root\[data-surface-material="frosted"\] /)
+        expect(selector).not.toMatch(/\.item-title|\.audio-title/)
+        if (selector.includes('.description-content')) {
+          expect(component).toBe('resource-library/ResourceLibraryContextContent.vue')
+          expect(selector).toBe(`${embeddedDetailSelector} .description-content`)
+        }
+      }
       rule.walkDecls(decl => {
         expect(decl.prop).not.toMatch(/^(opacity|filter|position|z-index|display)$/)
         expect(decl.value).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i)
+        if (decl.prop === 'color' && selectors.some(selector => selector.startsWith(`${embeddedDetailSelector} `))) {
+          expect(component).toBe('resource-library/ResourceLibraryContextContent.vue')
+          expect(selectors.every(selector => approvedEmbeddedDetailTextColors.get(selector) === decl.value)).toBe(true)
+        }
       })
     })
   })

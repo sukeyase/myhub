@@ -694,7 +694,7 @@
   <div v-if="showGroupChangeMainPicker" class="grm-dialog-overlay" @mousedown="showGroupChangeMainPicker = false"><div class="grm-dialog" @mousedown.stop role="dialog" aria-modal="true">
     <div class="grm-dialog-header"><h3>{{ $t('common.mediaGroups.changeMain') }}</h3><button class="grm-dialog-close" @click="showGroupChangeMainPicker = false" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="16" /></button></div>
     <div class="grm-dialog-body">
-      <div v-if="changeMainCandidates.length === 0" class="grm-empty">{{ $t('common.mediaGroups.noAlternateVideo') }}</div>
+      <div v-if="changeMainCandidates.length === 0" class="grm-empty">{{ $t('common.mediaGroups.noAlternateMainResource') }}</div>
       <label v-for="m in changeMainCandidates" :key="m.id" class="grm-picker-option" :class="{ selected: changeMainSelected === m.id }">
         <input type="radio" :value="m.id" v-model="changeMainSelected">
         <span>{{ m.resourceType }}/{{ m.resourceId }} ({{ m.role }})</span>
@@ -798,6 +798,7 @@ import CategoryPickerDialog from './category/CategoryPickerDialog.vue'
 import BookmarkImportDialog from './BookmarkImportDialog.vue'
 import { createResourcePage } from '../composables/createResourcePage'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
+import confirmService from '../utils/ConfirmService'
 import type { ResourceSortSaveExitOwner } from '../composables/useResourcePage'
 // // import { FunDropZone } from '../fun-ui'  // 临时移除，避免性能问题  // 临时移除，避免性能问题
 import { useDragAndDrop } from '../composables/useDragAndDrop'
@@ -848,6 +849,7 @@ import { canonicalTypeOf, isFavoritableResourceType, isResourceFavorited } from 
 import { inspectResourceReferenceQuery, removeReferenceFields } from '../utils/resourceRouteReference'
 import type { WorkspaceTabStateSnapshot } from '../types/workspace-tab'
 import { normalizeResourceType, getResourceReferenceFromItem } from '../utils/resourceReference'
+import { isRemoteWebsiteResource } from '../utils/resourceLocalAvailability'
 import type { ResourceReference } from '../types/resourceReference'
 import type { ResourceFolderData } from '../types/ResourceFolder'
 import type { HomeContextFolderCrumb } from '../composables/useHomeContextFolder'
@@ -883,6 +885,7 @@ import { readMediaResourceRows, hydrateMediaResource, mediaResourceKey, type Hyd
 import { useDetailPanelState } from '../composables/useDetailPanelState'
 import { useResourceViewers } from '../composables/useResourceViewers'
 import { useComicViewerSession, resourceIdentityKey, type ComicViewerLease } from '../composables/useComicViewerSession'
+import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
 // 第22阶段｜页面富集任务卸载失效与陈旧整页保存阻断：六类富集作业统一生命周期门禁
 import { useResourceEnrichment } from '../composables/useResourceEnrichment'
 import { useImagePages } from '../composables/image/useImagePages'
@@ -4250,7 +4253,11 @@ export default defineComponent({
 
     const handleBatchDelete = () => {
       if (selectedItems.value.size === 0) {
-        notify.toast('warning', '批量删除文件', '请先选择要操作的项目')
+        notify.toast(
+          'warning',
+          String(i18n.global.t('common.resourceTrash.batchRemoveTitle')),
+          String(i18n.global.t('common.resourceTrash.batchRemoveEmpty')),
+        )
         return
       }
       batchDeletePresentationId += 1
@@ -4466,7 +4473,11 @@ export default defineComponent({
               isMultiSelectMode.value = wasMultiSelectMode
             }
             const detail = getBatchSaveErrorMessage(error, '未知保存错误')
-            notify.toast('error', '批量删除文件', `删除失败，保存未完成：${detail}`)
+            notify.toast(
+              'error',
+              String(i18n.global.t('common.resourceTrash.batchRemoveTitle')),
+              String(i18n.global.t('common.resourceTrash.batchRemoveFailure', { detail })),
+            )
           }
         }
         return
@@ -4480,7 +4491,11 @@ export default defineComponent({
         if (selectedItems.value.size === 0) isMultiSelectMode.value = false
         closeBatchDeleteConfirmDialog()
       }
-      notify.toast('success', '批量删除文件', `成功删除 ${selectedIds.length} 个项目`)
+      notify.toast(
+        'success',
+        String(i18n.global.t('common.resourceTrash.batchRemoveSuccessTitle')),
+        String(i18n.global.t('common.resourceTrash.batchRemoveSuccess', { count: selectedIds.length })),
+      )
     }
 
     const contextMenuItems = computed(() => {
@@ -4490,7 +4505,7 @@ export default defineComponent({
           { key: 'batchDeleteTag', icon: 'tag', label: '批量删除tag' },
           { key: 'batchAddCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchAdd') },
           { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
-          { key: 'batchDelete', icon: 'trash', label: '批量删除文件' }
+          { key: 'batchDelete', icon: 'trash', label: i18n.global.t('common.resourceTrash.batchRemoveRecords') as string }
         ]
       } else {
         // Single-resource menus are supplied only by handleContextMenu after the
@@ -4628,6 +4643,7 @@ export default defineComponent({
     // 深链消费仅在真实 Router 注入时启用；无 Router 时不注册任何读取 route 的 watcher，也绝不抛错。
     const route = useRoute() as ReturnType<typeof useRoute> | undefined
     const router = useRouter() as ReturnType<typeof useRouter> | undefined
+    const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
     const hasRouterContext = !!(route && router)
 
     // Round 23D 阶段二（第二个内部步骤）：类型范围胶囊（GRV LibraryPageFrame #categories 槽）。
@@ -4845,6 +4861,7 @@ export default defineComponent({
           await handleResourceAction(target).catch(() => {})
         } else {
           showDetailAndRecordActivity(target)
+          onRightPanelToggle(true)
         }
       } finally {
         deepLinkBusy = false
@@ -4895,13 +4912,13 @@ export default defineComponent({
         if (fp === lastInvalidFingerprint) return
         lastInvalidFingerprint = fp
         const cleaned = removeAllDeepLinkFields(query)
-        let p: any
-        try { p = router!.replace({ query: cleaned }) } catch { return }
-        if (p && typeof p.catch === 'function') {
-          p.then(() => { if (lastInvalidFingerprint === fp) lastInvalidFingerprint = null }).catch(() => {})
-        } else {
+        const current = route!
+        const location = current.name !== null
+          ? { name: current.name, params: current.params, query: cleaned as any, hash: current.hash }
+          : { path: current.path, query: cleaned as any, hash: current.hash }
+        void workspaceStartRouteNavigation.replace(location).then(() => {
           if (lastInvalidFingerprint === fp) lastInvalidFingerprint = null
-        }
+        })
         return
       }
 
@@ -4911,7 +4928,11 @@ export default defineComponent({
 
       const thisOpId = ++deepLinkOpId
       const cleaned = removeAllDeepLinkFields(query)
-      router!.replace({ query: cleaned }).then(() => {
+      const current = route!
+      const location = current.name !== null
+        ? { name: current.name, params: current.params, query: cleaned as any, hash: current.hash }
+        : { path: current.path, query: cleaned as any, hash: current.hash }
+      workspaceStartRouteNavigation.replace(location).then(() => {
         if (lastConsumedFingerprint === fp) lastConsumedFingerprint = null
       }).catch(() => {})
 
@@ -6693,6 +6714,7 @@ export default defineComponent({
           }
           break
         case 'remove':
+        case 'delete':
           if ((resourcePage as any).deleteItem) {
             return (resourcePage as any).deleteItem(item)
           }
@@ -6839,11 +6861,19 @@ export default defineComponent({
     const removeContextMenuResource = async (item: BaseResources): Promise<void> => {
       const target = captureResourceMenuMutationTarget(item)
       if (!target) {
-        notify.toast('warning', '移除记录', '资源已变化，请重新打开菜单后重试')
+        notify.toast(
+          'warning',
+          String(i18n.global.t('common.resourceTrash.removeRecord')),
+          String(i18n.global.t('common.resourceTrash.resourceChanged')),
+        )
         return
       }
       if (menuRemoveTargets.has(target.id)) {
-        notify.toast('warning', '移除记录', '该资源已有移除确认正在进行')
+        notify.toast(
+          'warning',
+          String(i18n.global.t('common.resourceTrash.removeRecord')),
+          String(i18n.global.t('common.resourceTrash.removeAlreadyPending')),
+        )
         return
       }
       menuRemoveTargets.set(target.id, target)
@@ -6852,6 +6882,252 @@ export default defineComponent({
       } finally {
         if (menuRemoveTargets.get(target.id) === target) menuRemoveTargets.delete(target.id)
       }
+    }
+
+    const resourceTrashFailureMessageKey = (code: unknown): string => {
+      switch (code) {
+        case 'DIRECTORY_TARGET':
+        case 'DIRECTORY_REQUIRED':
+        case 'DIRECTORY_UNSUPPORTED':
+        case 'BINDING_KIND_MISMATCH':
+          return 'directoryTarget'
+        case 'DIRECTORY_SCAN_LIMIT':
+        case 'DIRECTORY_INSPECTION_FAILED':
+        case 'DIRECTORY_SCAN_FAILED':
+          return 'directoryScanLimit'
+        case 'VOLUME_UNAVAILABLE':
+        case 'VOLUME_NOT_UNIQUE':
+        case 'VOLUME_MISMATCH':
+        case 'VOLUME_UNRELIABLE':
+        case 'VOLUME_ENUMERATION_FAILED':
+          return 'volumeUnavailable'
+        case 'TOKEN_EXPIRED':
+        case 'TOKEN_INVALID':
+        case 'TOKEN_OWNER_MISMATCH':
+        case 'PREVIEW_STALE':
+          return 'previewStale'
+        case 'RESOURCE_NOT_FOUND':
+        case 'RESOURCE_TYPE_MISMATCH':
+        case 'RESOURCE_ID_MISMATCH':
+        case 'RESOURCE_RECORD_INVALID':
+          return 'resourceChanged'
+        case 'RESOURCE_PATH_MISSING':
+        case 'INVALID_BINDING':
+        case 'PATH_RESOLUTION_FAILED':
+        case 'FILE_MISSING':
+        case 'LOCAL_FILE_REQUIRED':
+        case 'PATH_INVALID':
+        case 'VOLUME_ROOT':
+        case 'FILE_INSPECTION_FAILED':
+          return 'localFileUnavailable'
+        case 'PROTECTED_PATH':
+        case 'PROTECTED_PATHS_UNAVAILABLE':
+          return 'protectedTarget'
+        case 'UNSUPPORTED_PLATFORM':
+        case 'UNSUPPORTED':
+          return 'unsupported'
+        case 'TRASH_FAILED':
+          return 'trashFailed'
+        case 'SERVICE_UNAVAILABLE':
+          return 'serviceUnavailable'
+        default:
+          return 'genericFailure'
+      }
+    }
+
+    const showResourceTrashFailure = (code: unknown): void => {
+      notify.toast(
+        'error',
+        String(i18n.global.t('common.resourceTrash.failureTitle')),
+        String(i18n.global.t(`common.resourceTrash.errors.${resourceTrashFailureMessageKey(code)}`)),
+      )
+    }
+
+    const resourceTrashDirectoryTypes = new Set(['manga', 'videoFolder', 'audioFolder'])
+
+    const resourceTrashTargetExpectsDirectory = (target: ResourceMenuMutationTarget): boolean => {
+      const binding = BaseResources.extractPrimitiveValue(
+        (target.resource as any).storageBinding?.value ?? (target.resource as any).storageBinding,
+      )
+      const sourcePath = BaseResources.extractPrimitiveValue((target.resource as any).resourcePath)
+      const canonicalType = normalizeMediaResourceIdentity(target.rawType)
+      return (binding !== null && typeof binding === 'object' && binding.entryKind === 'directory') ||
+        (typeof sourcePath === 'string' && /[\\/]$/.test(sourcePath)) ||
+        canonicalType === 'videoFolder' || canonicalType === 'audioFolder'
+    }
+
+    const isWindowsLocalFileCandidate = (target: ResourceMenuMutationTarget): boolean => {
+      const typeKey = target.rawType.trim().toLowerCase()
+      const canonicalType = normalizeMediaResourceIdentity(target.rawType)
+      const supportsDirectoryTarget = canonicalType !== null && resourceTrashDirectoryTypes.has(canonicalType)
+      if (!typeKey || (typeKey.includes('folder') && !supportsDirectoryTarget) || typeKey.includes('group') ||
+          isRemoteWebsiteResource(target.resource)) return false
+      const binding = BaseResources.extractPrimitiveValue(
+        (target.resource as any).storageBinding?.value ?? (target.resource as any).storageBinding,
+      )
+      const sourcePath = BaseResources.extractPrimitiveValue((target.resource as any).resourcePath)
+      if (typeof sourcePath !== 'string' || !/^[a-z]:[\\/]/i.test(sourcePath)) return false
+      const nonTrailingPath = sourcePath.replace(/[\\/]+$/, '')
+      if (nonTrailingPath.length <= 2) return false
+      const hasTrailingSeparator = /[\\/]$/.test(sourcePath)
+      const hasDirectoryBinding = binding !== null && typeof binding === 'object' && binding.entryKind === 'directory'
+      const isVideoOrAudioFolder = canonicalType === 'videoFolder' || canonicalType === 'audioFolder'
+      if ((hasDirectoryBinding || hasTrailingSeparator) && !supportsDirectoryTarget) return false
+      if (binding !== null && typeof binding === 'object' && binding.entryKind === 'file' && hasTrailingSeparator) return false
+      if (isVideoOrAudioFolder && binding !== null && typeof binding === 'object' && binding.entryKind === 'file') return false
+      if (target.canonicalType === 'website') {
+        if (hasDirectoryBinding || hasTrailingSeparator) return false
+        const extension = sourcePath.slice(sourcePath.lastIndexOf('.')).toLowerCase()
+        return Website.acceptedExtensions.includes(extension)
+      }
+      return true
+    }
+
+    const resourceTrashApi = () => {
+      const api = (window as any).electronAPI
+      if (!isElectronEnvironment.value || typeof api?.resourceTrashPreview !== 'function' ||
+          typeof api?.resourceTrashCommit !== 'function') return null
+      return api as {
+        resourceTrashPreview: (input: { resourceRef: { resourceType: string; resourceId: string } }) => Promise<any>
+        resourceTrashCommit: (input: { previewToken: string }) => Promise<any>
+      }
+    }
+
+    const prepareResourceTrashContextMenuItems = (resource: unknown, entries: any[]): any[] => {
+      const projected = [...entries]
+      const projectRecordLabels = (items: any[]): void => {
+        for (const entry of items) {
+          if (!entry || typeof entry !== 'object') continue
+          if (entry.key === 'remove' || entry.key === 'delete') {
+            entry.label = String(i18n.global.t('common.resourceTrash.removeRecord'))
+          }
+          if (Array.isArray(entry.children)) projectRecordLabels(entry.children)
+        }
+      }
+      projectRecordLabels(projected)
+      const target = captureResourceMenuMutationTarget(resource)
+      if (!target || !isResourceMenuMutationTargetCurrent(target) ||
+          !isWindowsLocalFileCandidate(target) || !resourceTrashApi()) return projected
+
+      const item = {
+        key: 'resource-trash',
+        icon: 'icon:trash',
+        label: String(i18n.global.t('common.resourceTrash.moveToRecycleBin')),
+      }
+      const removeIndex = projected.findIndex((entry) => entry?.key === 'remove' || entry?.key === 'delete')
+      projected.splice(removeIndex >= 0 ? removeIndex + 1 : projected.length, 0, item)
+      return projected
+    }
+
+    const moveResourceToRecycleBin = async (resource: BaseResources): Promise<void> => {
+      const target = captureResourceMenuMutationTarget(resource)
+      const isCurrent = () => !!target && isResourceMenuMutationTargetCurrent(target)
+      if (!target || !isCurrent() || !isWindowsLocalFileCandidate(target)) return
+
+      const api = resourceTrashApi()
+      if (!api) {
+        if (isCurrent()) showResourceTrashFailure('SERVICE_UNAVAILABLE')
+        return
+      }
+
+      let preview: any
+      try {
+        if (!isCurrent()) return
+        preview = await api.resourceTrashPreview({
+          resourceRef: { resourceType: target.rawType, resourceId: target.id },
+        })
+      } catch {
+        if (isCurrent()) showResourceTrashFailure('OPERATION_FAILED')
+        return
+      }
+      if (!isCurrent()) return
+      if (!preview?.ok) {
+        showResourceTrashFailure(preview?.code)
+        return
+      }
+      const isDirectoryPreview = preview.targetKind === 'directory'
+      const directoryCandidate = resourceTrashDirectoryTypes.has(target.canonicalType)
+      if (typeof preview.previewToken !== 'string' || !preview.previewToken ||
+          typeof preview.targetPath !== 'string' || !preview.volume ||
+          typeof preview.volume.driveLetter !== 'string' || typeof preview.volume.fileSystem !== 'string' ||
+          preview.count !== 1 || !Number.isSafeInteger(preview.sizeBytes) || preview.sizeBytes < 0 ||
+          (preview.targetKind !== undefined && preview.targetKind !== 'file' && preview.targetKind !== 'directory') ||
+          (isDirectoryPreview && (!directoryCandidate || !Number.isSafeInteger(preview.fileCount) || preview.fileCount < 0)) ||
+          (resourceTrashTargetExpectsDirectory(target) && !isDirectoryPreview)) {
+        showResourceTrashFailure('OPERATION_FAILED')
+        return
+      }
+
+      const volumeLabel = typeof preview.volume.label === 'string' && preview.volume.label.trim()
+        ? preview.volume.label
+        : String(i18n.global.t('common.resourceTrash.unnamedVolume'))
+      const volume = String(i18n.global.t('common.resourceTrash.volumeSummary', {
+        driveLetter: preview.volume.driveLetter,
+        label: volumeLabel,
+        fileSystem: preview.volume.fileSystem,
+      }))
+      const resourceName = BaseResources.extractPrimitiveValue(target.resource.name)
+      let confirmed = false
+      try {
+        confirmed = await confirmService.confirm(
+          String(i18n.global.t(isDirectoryPreview
+            ? 'common.resourceTrash.directoryConfirmMessage'
+            : 'common.resourceTrash.confirmMessage', {
+            name: typeof resourceName === 'string' && resourceName ? resourceName : target.id,
+            path: preview.targetPath,
+            volume,
+            count: preview.count,
+            fileCount: preview.fileCount,
+            sizeBytes: preview.sizeBytes,
+          })),
+          String(i18n.global.t(isDirectoryPreview
+            ? 'common.resourceTrash.directoryConfirmTitle'
+            : 'common.resourceTrash.confirmTitle')),
+          true,
+        )
+      } catch {
+        if (isCurrent()) showResourceTrashFailure('OPERATION_FAILED')
+        return
+      }
+      if (!isCurrent() || !confirmed) return
+
+      let result: any
+      try {
+        if (!isCurrent()) return
+        result = await api.resourceTrashCommit({ previewToken: preview.previewToken })
+      } catch {
+        if (isCurrent()) showResourceTrashFailure('OPERATION_FAILED')
+        return
+      }
+      if (!isCurrent()) return
+      if (!result?.ok) {
+        showResourceTrashFailure(result?.code)
+        return
+      }
+      if ((isDirectoryPreview && (result.targetKind !== 'directory' ||
+          !Number.isSafeInteger(result.fileCount) || result.fileCount < 0)) ||
+          (!isDirectoryPreview && result.targetKind === 'directory')) {
+        showResourceTrashFailure('OPERATION_FAILED')
+        return
+      }
+
+      try {
+        setFileExists(target.resource, false)
+        if (typeof filterComposable.extractAllFilters === 'function') filterComposable.extractAllFilters()
+        const updateFilterData = (currentInstance?.proxy as any)?.updateFilterData
+        if (typeof updateFilterData === 'function') updateFilterData.call(currentInstance?.proxy)
+      } catch (error) {
+        console.error('[GenericResourceView] Recycle Bin availability refresh failed:', error)
+      }
+      notify.toast(
+        'success',
+        String(i18n.global.t(isDirectoryPreview
+          ? 'common.resourceTrash.directorySuccessTitle'
+          : 'common.resourceTrash.successTitle')),
+        String(i18n.global.t(isDirectoryPreview
+          ? 'common.resourceTrash.directorySuccessBody'
+          : 'common.resourceTrash.successBody')),
+      )
     }
 
     contextMenuHandlers.launch = (item: any) => handleDetailActionImpl('launch', item)
@@ -6866,6 +7142,7 @@ export default defineComponent({
     contextMenuHandlers.edit = (item: any) => openContextMenuEdit(item)
     contextMenuHandlers.remove = (item: any) => removeContextMenuResource(item)
     contextMenuHandlers.delete = (item: any) => removeContextMenuResource(item)
+    contextMenuHandlers['resource-trash'] = (item: BaseResources) => moveResourceToRecycleBin(item)
     contextMenuHandlers.toggleFavorite = async (item: BaseResources) => {
       if (!isResourceLibraryPayloadCurrent(item)) return
       try {
@@ -7210,6 +7487,7 @@ export default defineComponent({
       if (!isElectronEnvironment.value || !window.electronAPI || !window.electronAPI.checkFileExists) {
         // 如果API不可用，默认设置为存在（同步路径同样经身份门禁提交）
         for (const item of items.value) {
+          if (isRemoteWebsiteResource(item)) continue
           enrichment.commit(gen, item, (current) => setFileExists(current, true))
         }
         // 更新筛选器数量（仅当前有效批次）
@@ -7233,6 +7511,7 @@ export default defineComponent({
       for (const item of targets) {
         // 门禁：批次失效（新批次启动或组件卸载）后立即停止
         if (!enrichment.isCurrent(gen)) return
+        if (isRemoteWebsiteResource(item)) continue
         // 获取文件路径
         const filePath = getResourceFilePath(item)
 
@@ -8593,7 +8872,7 @@ export default defineComponent({
 
     async function handleGroupChangeMain() {
       if (!selectedGroup.value || groupMutating.value) return
-      if (changeMainCandidates.value.length === 0) { notify.toast('warning', '', t('mediaGroups.noAlternateVideo')); return }
+      if (changeMainCandidates.value.length === 0) { notify.toast('warning', '', t('common.mediaGroups.noAlternateMainResource')); return }
       changeMainSelected.value = ''
       showGroupChangeMainPicker.value = true
     }
@@ -8604,8 +8883,8 @@ export default defineComponent({
       try {
         const r = await mg.changeMain(selectedGroup.value.id, changeMainSelected.value, selectedGroup.value.version)
         if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
-          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
+          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
           return
         }
         showGroupChangeMainPicker.value = false
@@ -8636,9 +8915,9 @@ export default defineComponent({
       try {
         const r = await mg.addMember(selectedGroup.value.id, rt, rid, addMemberRole.value, selectedGroup.value.version)
         if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
-          else if (r.code === 'RESOURCE_ALREADY_GROUPED') notify.toast('warning', '', t('mediaGroups.alreadyGrouped'))
-          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
+          else if (r.code === 'RESOURCE_ALREADY_GROUPED') notify.toast('warning', '', t('common.mediaGroups.alreadyGrouped'))
+          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
           return
         }
         showGroupAddMemberPicker.value = false
@@ -8655,9 +8934,9 @@ export default defineComponent({
       try {
         const r = await mg.removeMember(selectedGroup.value.id, memberId, selectedGroup.value.version)
         if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
-          else if (r.code === 'MAIN_CANNOT_BE_REMOVED') notify.toast('warning', '', t('mediaGroups.mainCannotBeRemoved'))
-          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
+          else if (r.code === 'MAIN_CANNOT_BE_REMOVED') notify.toast('warning', '', t('common.mediaGroups.mainCannotBeRemoved'))
+          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
           return
         }
         const g = await mg.fetchGroup(selectedGroup.value.id)
@@ -8673,11 +8952,11 @@ export default defineComponent({
 
     async function handleGroupPlayCapture(capture: GroupPlayCapture | null) {
       if (!capture || !capture.hasMain || !capture.mainResourceId || !capture.mainResourceType) {
-        notify.toast('warning', '', t('mediaGroups.mainMissingCannotPlay')); return
+        notify.toast('warning', '', t('common.mediaGroups.mainMissingCannotPlay')); return
       }
       const resourceId = capture.mainResourceId
       const canonicalIdentity = normalizeMediaResourceIdentity(capture.mainResourceType)
-      if (!canonicalIdentity || !resourceId) { notify.toast('error', '', t('mediaGroups.mainResourceNotFound')); return }
+      if (!canonicalIdentity || !resourceId) { notify.toast('error', '', t('common.mediaGroups.mainResourceNotFound')); return }
 
       const scope = captureBatchSaveScope()
       const groupId = capture.groupId
@@ -8761,7 +9040,7 @@ export default defineComponent({
       }
 
       if (!item || !sourcePageId) {
-        if (isCurrent()) notify.toast('error', '', t('mediaGroups.mainResourceNotFound'))
+        if (isCurrent()) notify.toast('error', '', t('common.mediaGroups.mainResourceNotFound'))
         return
       }
       if (!isCurrent()) return
@@ -8814,8 +9093,8 @@ export default defineComponent({
           payload.expectedVersions
         )
         if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') { notify.toast('warning', '', t('mediaGroups.versionConflict')); return }
-          notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          if (r.code === 'VERSION_CONFLICT') { notify.toast('warning', '', t('common.mediaGroups.versionConflict')); return }
+          notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
           return
         }
         showGroupMergeDialog.value = false
@@ -8825,14 +9104,14 @@ export default defineComponent({
         mg.fetchGroups(currentPageId.value)
         mg.fetchUngrouped(currentPageId.value)
       } catch (e: any) {
-        notify.toast('error', '', e?.message || t('mediaGroups.genericError'))
+        notify.toast('error', '', e?.message || t('common.mediaGroups.genericError'))
       } finally { groupMutating.value = false }
     }
 
     async function handleGroupSplit() {
       if (!selectedGroup.value || groupMutating.value) return
       if (selectedGroup.value.members.length <= 1) {
-        notify.toast('warning', '', t('mediaGroups.cannotSplitSingle'))
+        notify.toast('warning', '', t('common.mediaGroups.cannotSplitSingle'))
         return
       }
       showGroupSplitDialog.value = true
@@ -8850,8 +9129,8 @@ export default defineComponent({
           payload.originalReplacementMainMemberId
         )
         if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
-          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
+          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
           return
         }
         showGroupSplitDialog.value = false
@@ -8868,14 +9147,14 @@ export default defineComponent({
       const groupId = group.id
       const expectedVersion = group.version
       const pageId = currentPageId.value
-      const confirmed = confirm(t('mediaGroups.confirmDissolve'))
+      const confirmed = confirm(t('common.mediaGroups.confirmDissolve'))
       if (!confirmed) return
       groupMutating.value = true
       try {
         const r = await mg.dissolveGroup(groupId, expectedVersion)
         if (!r.ok) {
-          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('mediaGroups.versionConflict'))
-          else notify.toast('error', '', r.message || t('mediaGroups.genericError'))
+          if (r.code === 'VERSION_CONFLICT') notify.toast('warning', '', t('common.mediaGroups.versionConflict'))
+          else notify.toast('error', '', r.message || t('common.mediaGroups.genericError'))
           return
         }
         if (currentPageId.value === pageId) {
@@ -9331,6 +9610,7 @@ export default defineComponent({
       handleSearchQueryChanged: resourcePage.handleSearchQueryChanged,
       handleSortByChanged: resourcePage.handleSortByChanged,
       handleContextMenuClick: handleContextMenuClickWrapper,
+      prepareResourceTrashContextMenuItems,
       prepareResourceOpenWithContextMenuItems,
       showResourceOpenWithDialog,
       resourceOpenWithDialogOperation,
@@ -9512,7 +9792,7 @@ export default defineComponent({
           { key: 'batchDeleteTag', icon: 'tag', label: '批量删除tag' },
           { key: 'batchAddCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchAdd') },
           { key: 'batchRemoveCategory', icon: 'category-center', label: i18n.global.t('categories.contextMenu.batchRemove') },
-          { key: 'batchDelete', icon: 'trash', label: '批量删除文件' },
+          { key: 'batchDelete', icon: 'trash', label: i18n.global.t('common.resourceTrash.batchRemoveRecords') as string },
         ]
         baseView.showContextMenuHandler(event, item, batchItems)
         return
@@ -9580,6 +9860,10 @@ export default defineComponent({
         )
       } else {
         dynamicItems.push({ key: 'assignToFolder', icon: 'folder', label: '加入文件夹' })
+      }
+      const prepareTrashItems = (this as any).prepareResourceTrashContextMenuItems
+      if (typeof prepareTrashItems === 'function') {
+        dynamicItems = prepareTrashItems(item, dynamicItems)
       }
       baseView.showContextMenuHandler(event, item, dynamicItems)
     },
@@ -9930,6 +10214,22 @@ export default defineComponent({
   max-height: 42%;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state)) {
+  flex: 0 0 auto;
+}
+
+.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state) .resource-library-folder-tree__state) {
+  min-height: 44px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  line-height: var(--line-height-base);
+  white-space: normal;
+}
+
+.grv-left-column :deep(.resource-library-folder-tree:has(> .resource-library-folder-tree__body > .resource-library-folder-tree__state) + .grm-desktop-filter) {
+  flex: 1 1 auto;
+  max-height: none;
 }
 
 // resource-content 是现有 drop zone 宿主；只在资源工作区根下收敛高度和滚动。

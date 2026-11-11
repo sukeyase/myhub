@@ -28,6 +28,7 @@ const settingsHandlers = require('./ipc/settings-handlers')
 const { registerDatabaseSnapshotHandlers } = require('./ipc/database-snapshot-handlers')
 const { createDatabaseSnapshotSourceFactory } = require('./services/database-snapshot-source')
 const mediaHandlers = require('./ipc/media-handlers')
+const resourceTrashHandlers = require('./ipc/resource-trash-handlers')
 const tabHandlers = require('./ipc/tab-handlers')
 const round23NativeWindowWitnessHandlers = require('./ipc/round23-native-window-witness')
 const storageHandlers = require('./ipc/storage-handlers')
@@ -146,11 +147,20 @@ const syntheticRestoreRequests = windowsRestoreEntry ? null : createSyntheticRes
   requestExit: intent => applicationExit.requestRestore(intent),
   relaunch: options => app.relaunch(options),
 })
+const windowsPortableContext = windowsRestoreEntry
+  ? require('./utils/windows-portable').resolveWindowsPortableContext({
+      platform: process.platform,
+      isPackaged: app.isPackaged,
+      env: process.env,
+    })
+  : null
 const windowsRestoreRequests = windowsRestoreEntry
   ? windowsRestoreEntry.createWindowsRestoreRequests({
       getMainWindow: () => mainWindowModule.getMainWindow(),
       requestExit: intent => applicationExit.requestRestore(intent),
-      relaunch: options => app.relaunch(options),
+      relaunch: options => app.relaunch(windowsPortableContext
+        ? { ...options, execPath: windowsPortableContext.executablePath }
+        : options),
       argv: process.argv,
     })
   : null
@@ -438,6 +448,7 @@ if (!gotTheLock) {
 
     // 注册媒体相关的 IPC 处理器
     mediaHandlers.registerIpcHandlers(ipcMain, shell, pathUtils)
+    resourceTrashHandlers.registerResourceTrashIpcHandlers(ipcMain, { shell })
     
     // 注册标签页相关的 IPC 处理器
     tabHandlers.registerTabHandlers(ipcMain, mainWindow, isDev)

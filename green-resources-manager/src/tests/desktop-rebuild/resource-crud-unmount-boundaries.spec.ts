@@ -4,6 +4,7 @@ import { defineComponent, h, nextTick, onUnmounted, ref } from 'vue'
 import confirmService from '../../utils/ConfirmService'
 import notify from '../../utils/NotificationService'
 import { useResourceCRUD, type ResourceCRUDConfig } from '../../composables/useResourceCRUD'
+import i18n from '../../locales'
 
 interface Resource {
   id: string
@@ -93,6 +94,23 @@ function createConfig(callbacks: ResourceCallbacks): ResourceCRUDConfig<Resource
     getItemName: resource => resource.name,
     itemType: '资源',
   }
+}
+
+function removeRecordConfirmArgs(): [string, string, boolean] {
+  return [
+    String(i18n.global.t('common.resourceTrash.removeRecordConfirmMessage', { name: '原资源', type: '资源' })),
+    String(i18n.global.t('common.resourceTrash.removeRecordConfirmTitle')),
+    true,
+  ]
+}
+
+function removeRecordConfirmEvidence() {
+  const [message, title, defaultCancel] = removeRecordConfirmArgs()
+  return { message, title, defaultCancel }
+}
+
+function removeRecordSuccessToast(): string {
+  return `toast:success:${String(i18n.global.t('common.resourceTrash.removeRecordSuccessTitle'))}:${String(i18n.global.t('common.resourceTrash.removeRecordSuccessMessage', { name: '原资源', type: '资源' }))}`
 }
 
 function capturePublicState(
@@ -277,7 +295,7 @@ describe('useResourceCRUD unmount boundaries', () => {
     const observed = observePromise(host.api.deleteItem(createResource()), 'held delete confirmation')
 
     try {
-      expect(confirmSpy).toHaveBeenCalledWith('确定要删除资源 "原资源" 吗？', '确认删除')
+      expect(confirmSpy).toHaveBeenCalledWith(...removeRecordConfirmArgs())
       expect(onDelete).not.toHaveBeenCalled()
 
       const stateAtUnmount = {
@@ -373,19 +391,19 @@ describe('useResourceCRUD unmount boundaries', () => {
       const deleteStart = events.length
       const deleteObserved = observePromise(host.api.deleteItem(createResource()), 'live delete')
       expect((await deleteObserved.wait()).status).toBe('fulfilled')
-      expect(confirmSpy).toHaveBeenNthCalledWith(1, '确定要删除资源 "原资源" 吗？', '确认删除')
+      expect(confirmSpy).toHaveBeenNthCalledWith(1, ...removeRecordConfirmArgs())
       expect(onDelete).toHaveBeenCalledWith('resource-1')
       expect(events.slice(deleteStart)).toEqual([
         'confirm:accept',
         'delete:resource-1',
         'load',
-        'toast:success:删除成功:已成功删除资源 "原资源"',
+        removeRecordSuccessToast(),
       ])
 
       const cancelStart = events.length
       const cancelObserved = observePromise(host.api.deleteItem(createResource()), 'live delete cancellation')
       expect((await cancelObserved.wait()).status).toBe('fulfilled')
-      expect(confirmSpy).toHaveBeenNthCalledWith(2, '确定要删除资源 "原资源" 吗？', '确认删除')
+      expect(confirmSpy).toHaveBeenNthCalledWith(2, ...removeRecordConfirmArgs())
       expect(events.slice(cancelStart)).toEqual(['confirm:cancel'])
       expect(onAdd).toHaveBeenCalledTimes(1)
       expect(onUpdate).toHaveBeenCalledTimes(1)
@@ -432,7 +450,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
     update: Array<{ id: string; updates: Partial<Resource> | UpdatePayload }>
     delete: string[]
     load: number
-    confirm: Array<{ message: string; title: string | undefined }>
+    confirm: Array<{ message: string; title: string | undefined; defaultCancel: boolean | undefined }>
   }
 
   it('blocks all eight public CRUD entries after an actual Vue host unmount', async () => {
@@ -753,7 +771,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
           load: onLoad.mock.calls.length,
           confirm: confirmSpy.mock.calls
             .slice(confirmCallsBefore)
-            .map(([message, title]) => ({ message, title })),
+            .map(([message, title, defaultCancel]) => ({ message, title, defaultCancel })),
         }
 
         await host.unmount()
@@ -822,12 +840,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
         update: [],
         delete: ['resource-1'],
         load: 1,
-        confirm: [
-          {
-            message: '确定要删除资源 "原资源" 吗？',
-            title: '确认删除',
-          },
-        ],
+        confirm: [removeRecordConfirmEvidence()],
       },
     }
 
@@ -968,7 +981,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
           load: onLoad.mock.calls.length,
           confirm: confirmSpy.mock.calls
             .slice(confirmCallsBefore)
-            .map(([message, title]) => ({ message, title })),
+            .map(([message, title, defaultCancel]) => ({ message, title, defaultCancel })),
         }
 
         await host.unmount()
@@ -1025,12 +1038,7 @@ describe('useResourceCRUD owner closure and admitted continuations', () => {
         update: [],
         delete: ['resource-1'],
         load: 0,
-        confirm: [
-          {
-            message: '确定要删除资源 "原资源" 吗？',
-            title: '确认删除',
-          },
-        ],
+        confirm: [removeRecordConfirmEvidence()],
       },
       update: {
         add: [],

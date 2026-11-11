@@ -1222,6 +1222,8 @@ describe('真实 GRV / ResourceActionHandlers 集成（要求 21~30）', () => {
           tags: [],
           resourcePath,
           coverPath: '',
+          // Neither openAlbum call emits a page-change event, so Manga retains its default page.
+          currentPage: 0,
           addedDate: '',
           rating: 0,
           comment: '',

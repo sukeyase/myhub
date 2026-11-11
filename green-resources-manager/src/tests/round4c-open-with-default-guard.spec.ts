@@ -7,10 +7,10 @@
  *   - 守卫 resourceKey 退化为 `video:unknown`，不同视频可能共享同一协调操作。
  *
  * 本测试：
- *   - 挂载真实 GenericResourceView，执行 setup 内注册的真实 `openWithDefault` handler；
- *   - mock `executeGuardedResourceAction`，断言其收到的守卫资源完整保留
- *     canonicalPath / storageBinding / id / name（两种字段模型：ResourceField.value 与普通值）；
- *   - 断言 callback 只能把临时 RESOLVED 路径传给 openExternal；
+ *   - 挂载真实 GenericResourceView，将当前注册的 Video 实例置于当前视频页；
+ *   - 执行 setup 内注册的真实 `openWithDefault` handler，并在 guard 边界提供受控 RESOLVED 路径；
+ *   - 断言 guard 收到的资源仍保留 canonicalPath / storageBinding / id / name；
+ *   - 断言系统模式 openResourceWith IPC 只收到临时 RESOLVED 路径；
  *   - 断言原资源 resourcePath / storageBinding 在调用后不变（不写回 resolvedPath）；
  *   - 全程只访问 mock electronAPI / 内存路由，不访问真实 SaveData。
  */
@@ -21,11 +21,10 @@ import { setActivePinia, getActivePinia, createPinia } from 'pinia'
 import type { App } from 'vue'
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { ResourceField } from '../configs/resources/base/ResourceField.ts'
 
-const { mockExecuteGuarded, openExternal, mockNotify } = vi.hoisted(() => ({
+const { mockExecuteGuarded, openResourceWith, mockNotify } = vi.hoisted(() => ({
   mockExecuteGuarded: vi.fn(),
-  openExternal: vi.fn(),
+  openResourceWith: vi.fn(),
   mockNotify: {
     init: vi.fn(),
     toast: vi.fn(),
@@ -44,7 +43,7 @@ vi.mock('../utils/NotificationService', () => ({ default: mockNotify }))
 
 const RESOLVED = 'R:\\temporary\\resolved\\vid.mp4'
 const CANONICAL_RF = 'D:\\media\\canonical-rf.mp4'
-const CANONICAL_PLAIN = 'E:\\media\\canonical-plain.mp4'
+const CANONICAL_SECOND = 'E:\\media\\canonical-video-2.mp4'
 
 const STUBS: Record<string, any> = {
   BaseView: { template: '<div class="base-view-stub"><slot /></div>' },
@@ -109,12 +108,12 @@ function makeElectronApi() {
     checkFileExists: vi.fn(async () => ({ exists: true })),
     getFileStats: vi.fn(async () => ({ success: true, size: 0 })),
     activityAdd: vi.fn(async () => ({ ok: true })),
-    resolveResourcePath: vi.fn(async (_b: any, originalPath: string) => ({
-      success: true, status: 'AVAILABLE', resolvedPath: originalPath, binding: null,
+    resolveResourcePath: vi.fn(async (binding: any, _originalPath: string) => ({
+      success: true, status: 'AVAILABLE', resolvedPath: RESOLVED, binding,
     })),
     openFolder: vi.fn(async () => ({ success: true })),
     openFileFolder: vi.fn(async () => ({ success: true })),
-    openExternal,
+    openResourceWith,
     mediaGroupList: vi.fn(async () => ({ ok: true, data: [] })),
     recommendQuery: vi.fn(async () => ({ ok: true, data: { hits: [], total: 0, disabled: false, warnings: [] } })),
   }
@@ -234,6 +233,29 @@ async function mountGenericResourceView() {
   return w
 }
 
+async function installCurrentVideo(
+  wrapper: VueWrapper,
+  fields: { id: string; name: string; canonicalPath: string; storageBinding: unknown },
+) {
+  const vm = wrapper.vm as any
+  const VideoClass = vm.ResourceClass as new () => any
+  if (typeof VideoClass !== 'function') throw new Error('The mounted videos page has no registered Video class')
+  const video = new VideoClass()
+  video.id.value = fields.id
+  video.name.value = fields.name
+  video.resourceType.value = 'video'
+  video.resourcePath.value = fields.canonicalPath
+  video.storageBinding.value = fields.storageBinding
+  video.openWith.value = null
+  vm.items.splice(0, vm.items.length, video)
+  await wrapper.vm.$nextTick()
+  const currentVideo = vm.items.find((candidate: any) =>
+    String(candidate.id?.value ?? candidate.id) === fields.id,
+  )
+  if (!currentVideo) throw new Error('The synthetic Video was not installed in the current page')
+  return currentVideo
+}
+
 /**
  * 通过 GenericResourceView 真实右键菜单分发链执行 openWithDefault handler：
  *   w.vm.handleContextMenuClick (wrapper) → resourcePage.handleContextMenuClick
@@ -265,7 +287,7 @@ function assertGuardResourcePreserved(
 
 beforeEach(() => {
   vi.clearAllMocks()
-  openExternal.mockResolvedValue({ success: true })
+  openResourceWith.mockResolvedValue({ success: true, disposition: 'external', mode: 'system' })
   // 守卫 mock：捕获资源与 callback，并直接以临时 RESOLVED 路径调用 callback
   mockExecuteGuarded.mockImplementation(
     (_resource: unknown, _type: unknown, action: (rp: string) => Promise<void>) => action(RESOLVED),
@@ -284,15 +306,13 @@ afterEach(async () => {
 describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', () => {
   it('ResourceField.value 模型：完整传入 canonicalPath/storageBinding/id/name，callback 只传 RESOLVED，原资源不变', async () => {
     const w = await mountGenericResourceView()
-
-    const rf = (v: any) => new ResourceField<any>({ defaultValue: v, saveable: true })
     const storageBinding = { stableId: 'disk-A', volumeName: 'USB1', path: 'D:' }
-    const resource = {
-      id: rf('vid-rf-1'),
-      name: rf('Test Video RF'),
-      resourcePath: rf(CANONICAL_RF),
-      storageBinding: rf(storageBinding),
-    }
+    const resource = await installCurrentVideo(w, {
+      id: 'vid-rf-1',
+      name: 'Test Video RF',
+      canonicalPath: CANONICAL_RF,
+      storageBinding,
+    })
     const beforePath = resource.resourcePath.value
     const beforeBinding = resource.storageBinding.value
 
@@ -308,10 +328,14 @@ describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', (
       storageBinding,
     })
 
-    // callback 只能把临时 RESOLVED 路径传给 openExternal（不得传 canonical）
-    expect(openExternal).toHaveBeenCalledTimes(1)
-    expect(openExternal).toHaveBeenCalledWith(RESOLVED)
-    expect(openExternal).not.toHaveBeenCalledWith(CANONICAL_RF)
+    // 只有系统模式 IPC 能看到临时 RESOLVED 路径；canonical source 保留给 guard。
+    expect(openResourceWith).toHaveBeenCalledExactlyOnceWith({
+      kind: 'video',
+      target: RESOLVED,
+      resourceChoice: null,
+      temporaryChoice: { mode: 'system' },
+    })
+    expect(openResourceWith).not.toHaveBeenCalledWith(expect.objectContaining({ target: CANONICAL_RF }))
 
     // 原资源 resourcePath / storageBinding 不变（不写回 resolvedPath）
     expect(resource.resourcePath.value).toBe(beforePath)
@@ -320,18 +344,18 @@ describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', (
     expect(resource.storageBinding.value).toEqual(storageBinding)
   })
 
-  it('普通值模型：完整传入 canonicalPath/storageBinding/id/name，callback 只传 RESOLVED，原资源不变', async () => {
+  it('第二个当前 Video 仍把原路径和 StorageBinding 交给 guard', async () => {
     const w = await mountGenericResourceView()
 
     const storageBinding = { stableId: 'disk-B', volumeName: 'USB2', path: 'E:' }
-    const resource = {
-      id: 'vid-plain-2',
-      name: 'Plain Video',
-      resourcePath: CANONICAL_PLAIN,
+    const resource = await installCurrentVideo(w, {
+      id: 'vid-video-2',
+      name: 'Second Video',
+      canonicalPath: CANONICAL_SECOND,
       storageBinding,
-    }
-    const beforePath = resource.resourcePath
-    const beforeBinding = resource.storageBinding
+    })
+    const beforePath = resource.resourcePath.value
+    const beforeBinding = resource.storageBinding.value
 
     await invokeOpenWithDefault(w, resource)
 
@@ -339,36 +363,45 @@ describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', (
     const guardCall = (mockExecuteGuarded as any).mock.calls[0]
     expect(guardCall[1]).toBe('video')
     assertGuardResourcePreserved(guardCall[0], {
-      canonicalPath: CANONICAL_PLAIN,
-      id: 'vid-plain-2',
-      name: 'Plain Video',
+      canonicalPath: CANONICAL_SECOND,
+      id: 'vid-video-2',
+      name: 'Second Video',
       storageBinding,
     })
 
-    expect(openExternal).toHaveBeenCalledTimes(1)
-    expect(openExternal).toHaveBeenCalledWith(RESOLVED)
-    expect(openExternal).not.toHaveBeenCalledWith(CANONICAL_PLAIN)
+    expect(openResourceWith).toHaveBeenCalledExactlyOnceWith({
+      kind: 'video',
+      target: RESOLVED,
+      resourceChoice: null,
+      temporaryChoice: { mode: 'system' },
+    })
 
-    expect(resource.resourcePath).toBe(beforePath)
-    expect(resource.resourcePath).toBe(CANONICAL_PLAIN)
-    expect(resource.storageBinding).toEqual(beforeBinding)
-    expect(resource.storageBinding).toEqual(storageBinding)
+    expect(resource.resourcePath.value).toBe(beforePath)
+    expect(resource.resourcePath.value).toBe(CANONICAL_SECOND)
+    expect(resource.storageBinding.value).toEqual(beforeBinding)
+    expect(resource.storageBinding.value).toEqual(storageBinding)
   })
 
   it('守卫只被调用一次（不绕过、不重复调用）；原资源字段绝不包含已解析路径', async () => {
     const w = await mountGenericResourceView()
 
-    const rf = (v: any) => new ResourceField<any>({ defaultValue: v, saveable: true })
-    const resource = {
-      id: rf('vid-rf-3'),
-      name: rf('No Writeback'),
-      resourcePath: rf(CANONICAL_RF),
-      storageBinding: rf({ stableId: 'disk-C', path: 'D:' }),
-    }
+    const storageBinding = { stableId: 'disk-C', path: 'D:' }
+    const resource = await installCurrentVideo(w, {
+      id: 'vid-rf-3',
+      name: 'No Writeback',
+      canonicalPath: CANONICAL_RF,
+      storageBinding,
+    })
 
     await invokeOpenWithDefault(w, resource)
 
     expect(mockExecuteGuarded).toHaveBeenCalledTimes(1)
+    expect(openResourceWith).toHaveBeenCalledExactlyOnceWith({
+      kind: 'video',
+      target: RESOLVED,
+      resourceChoice: null,
+      temporaryChoice: { mode: 'system' },
+    })
     // 守卫资源内部任何字段都不得出现 RESOLVED（resolvedPath 只在 callback 参数中）
     const guardResource = JSON.stringify((mockExecuteGuarded as any).mock.calls[0][0])
     expect(guardResource).not.toContain(RESOLVED)
@@ -376,6 +409,7 @@ describe('GenericResourceView openWithDefault 真实 handler 守卫完整性', (
     const resourceJson = JSON.stringify(resource)
     expect(resourceJson).not.toContain(RESOLVED)
     expect(resource.resourcePath.value).toBe(CANONICAL_RF)
+    expect(resource.storageBinding.value).toEqual(storageBinding)
   })
 })
 
@@ -424,7 +458,12 @@ describe('GenericResourceView test fixture ownership', () => {
 
   it('blocks delayed setup and real helper dispatch after the fixture closes', async () => {
     const fixture = ownFixture()
-    const handler = vi.fn(() => mockExecuteGuarded({}, 'video', () => openExternal(RESOLVED)))
+    const handler = vi.fn(() => mockExecuteGuarded({}, 'video', () => openResourceWith({
+      kind: 'video',
+      target: RESOLVED,
+      resourceChoice: null,
+      temporaryChoice: { mode: 'system' },
+    })))
     const wrapper = mount({
       template: '<div />',
       methods: { handleContextMenuClick: handler },
@@ -451,7 +490,7 @@ describe('GenericResourceView test fixture ownership', () => {
     expect(lateMount).not.toHaveBeenCalled()
     expect(handler).not.toHaveBeenCalled()
     expect(mockExecuteGuarded).not.toHaveBeenCalled()
-    expect(openExternal).not.toHaveBeenCalled()
+    expect(openResourceWith).not.toHaveBeenCalled()
     expect(ownedFixtures.has(fixture)).toBe(false)
   })
 })

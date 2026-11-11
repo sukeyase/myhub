@@ -1189,4 +1189,57 @@ function handleTagClick(tag: string): void {
   border-radius: 0;
   padding-inline: 0;
 }
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-info {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-primary) 5%, transparent);
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-image {
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  box-shadow: none;
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-image img {
+  background: transparent;
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-metadata {
+  padding-block: 0;
+  border-block: 0;
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-metadata p,
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .description-content {
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .info-label,
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-stats .stat-label {
+  color: var(--text-secondary);
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-stats .stat-value {
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-actions :is(.btn-open-folder, .btn-edit, .btn-refresh-favicon, .btn-update-duration, .btn-add-to-playlist) {
+  border-color: var(--surface-border-color, var(--border-color));
+  background: transparent;
+}
+
+:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-actions :is(.btn-open-folder, .btn-edit, .btn-refresh-favicon, .btn-update-duration, .btn-add-to-playlist):hover:not(:disabled) {
+  background: var(--color-primary-soft);
+}
 </style>

@@ -1265,7 +1265,7 @@ describe('Round 23D step 4 — real GenericResourceView current-payload gates', 
     await vm.resourceLibraryActions.onContextMenuClick({ item: makeMenuItem('expandFolderInline'), selectedItem: currentFolder })
     expect(mounted.openFolderInTab).toHaveBeenCalledTimes(1)
     expect(mounted.openFolderWindow).toHaveBeenCalledTimes(1)
-    expect(vm.expandedFolderId).toBe(currentFolder.id)
+    expect(vm.captureWorkspaceTabState().expandedFolderIds).toContain(currentFolder.id)
   })
 
   it('rejects a stale folder context before the main folder-tab request', async () => {

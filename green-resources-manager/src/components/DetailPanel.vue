@@ -396,7 +396,11 @@ export default {
 
       // Filter the resolved action so both configured running alternatives and
       // explicit action lists honor the current session capability.
-      return actions.filter(action => this.canTerminate !== false || action?.key !== 'terminate')
+      return actions
+        .filter(action => this.canTerminate !== false || action?.key !== 'terminate')
+        .map(action => action && (action.key === 'remove' || action.key === 'delete')
+          ? { ...action, label: i18n.global.t('common.resourceTrash.removeRecord') }
+          : action)
     },
     hasRating() {
       // 判断是否有评价数据（有星级或评论）

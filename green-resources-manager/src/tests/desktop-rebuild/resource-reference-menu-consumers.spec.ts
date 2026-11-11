@@ -381,6 +381,7 @@ describe('resource reference menus in the actual Search, Favorites, Recent, and 
     for (let index = 0; index < hits.length; index++) {
       const hit = hits[index]
       const result = wrapper.findAll('.result-item')[index]
+      expect(result.findAll('.result-actions button')).toHaveLength(hit.resourceType === 'website' ? 1 : 2)
       await result.trigger('contextmenu', { button: 2, clientX: 48, clientY: 72 })
       expect(menuKeys(wrapper)).toEqual(hit.resourceType === 'website'
         ? ['openDetail']

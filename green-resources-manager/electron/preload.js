@@ -495,6 +495,8 @@ const electronApi = {
       ipcRenderer.on('database-restore-outcome-ready', listener)
       return () => ipcRenderer.removeListener('database-restore-outcome-ready', listener)
     },
+    resourceTrashPreview: (input) => ipcRenderer.invoke('resource-trash-preview', input),
+    resourceTrashCommit: (input) => ipcRenderer.invoke('resource-trash-commit', input),
 		databaseSnapshotOpenLast: () => ipcRenderer.invoke('database-snapshot-open-last'),
 }
 

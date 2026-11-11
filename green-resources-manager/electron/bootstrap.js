@@ -19,15 +19,21 @@ if (launchRequest.ok !== true) {
   })
 } else if (platform === 'win32') {
   const { app } = require('electron')
-  // Keep Chromium configuration synchronous, before profile inspection or restore I/O.
-  require('./services/electron-early-startup').configureEarlyStartup(app)
-  const windowsRestoreEntry = require('./services/database-restore-windows-entry')
   const failWindowsStartup = (error) => {
     const busy = error && error.message === 'PROFILE_BUSY'
     console.error('[GRM-WINDOWS-STARTUP]' + JSON.stringify({ event: 'blocked', code: busy ? 'PROFILE_BUSY' : 'STARTUP_BLOCKED' }))
     app.exit(busy ? 75 : 78)
   }
   try {
+    require('./utils/windows-portable').prepareWindowsPortableStartup({
+      platform,
+      isPackaged: app.isPackaged,
+      env: process.env,
+      chdir: directory => process.chdir(directory),
+    })
+    // Keep Chromium configuration synchronous, before profile inspection or restore I/O.
+    require('./services/electron-early-startup').configureEarlyStartup(app)
+    const windowsRestoreEntry = require('./services/database-restore-windows-entry')
     windowsRestoreEntry.startWindowsProfile(app, launchRequest, {
       loadMain: () => require('./main'),
     }).catch(failWindowsStartup)

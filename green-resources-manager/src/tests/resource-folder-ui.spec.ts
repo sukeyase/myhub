@@ -83,12 +83,20 @@ describe('BaseView', () => {
   it('handleContextMenuClick emits and cleans up', async () => {
     const wrapper = mountBaseView()
     const vm = wrapper.vm as any
-    vm.selectedItem = { id: 'clicked', name: 'R' }; vm.activeContextMenuItems = [{ key: 'editFolderAction', label: '编辑' }]; vm.showContextMenu = true
-    vm.$options.methods.handleContextMenuClick.call(wrapper.vm, { key: 'editFolderAction', label: '编辑' })
+    const selectedItem = { id: 'clicked', name: 'R' }
+    const menuItems = [{ key: 'editFolderAction', label: '编辑' }]
+    vm.showContextMenuHandler(
+      { preventDefault: vi.fn(), clientX: 10, clientY: 20 },
+      selectedItem,
+      menuItems,
+    )
+    const menuItem = vm.activeContextMenuItems[0]
+    expect(menuItem).toBeDefined()
+    vm.handleContextMenuClick(menuItem)
     expect(vm.showContextMenu).toBe(false)
     const p = wrapper.emitted('context-menu-click')![0][0] as any
-    expect(p.item).toEqual({ key: 'editFolderAction', label: '编辑' })
-    expect(p.selectedItem).toEqual({ id: 'clicked', name: 'R' })
+    expect(p.item).toBe(menuItem)
+    expect(p.selectedItem).toEqual(selectedItem)
     await wrapper.vm.$nextTick()
     expect(vm.selectedItem).toBeNull(); expect(vm.activeContextMenuItems).toEqual([])
     wrapper.unmount()
@@ -351,8 +359,16 @@ describe('GenericResourceView.handleContextMenu', () => {
   let fn: Function
   beforeAll(async () => { const m = await import('../components/GenericResourceView.vue'); fn = (m.default as any).methods.handleContextMenu })
   it('multiSelect → batch items only', () => { const s = { showContextMenuHandler: vi.fn() }; fn.call({ isMultiSelectMode: true, $refs: { baseView: s }, ResourceClass: Game }, { preventDefault: vi.fn() }, { id: 'r', parentFolderId: { value: null } }); const k = s.showContextMenuHandler.mock.calls[0][2].map((i: any) => i.key); expect(k).toContain('batchAddTag'); expect(k).not.toContain('assignToFolder') })
-  it('unassigned → assignToFolder', () => { const s = { showContextMenuHandler: vi.fn() }; fn.call({ isMultiSelectMode: false, $refs: { baseView: s }, ResourceClass: Game }, { preventDefault: vi.fn() }, { id: 'r', parentFolderId: { value: null } }); const k = s.showContextMenuHandler.mock.calls[0][2].map((i: any) => i.key); expect(k).toContain('assignToFolder'); expect(k).not.toContain('moveToFolder') })
-  it('assigned → moveToFolder + unassign, no assign', () => { const s = { showContextMenuHandler: vi.fn() }; fn.call({ isMultiSelectMode: false, $refs: { baseView: s }, ResourceClass: Game }, { preventDefault: vi.fn() }, { id: 'r', parentFolderId: { value: 'f-p' } }); const k = s.showContextMenuHandler.mock.calls[0][2].map((i: any) => i.key); expect(k).toContain('moveToFolder'); expect(k).toContain('unassignFromFolder'); expect(k).not.toContain('assignToFolder') })
+  function makeGameResource(parentFolderId: string | null): Game {
+    const resource = new Game()
+    resource.id.value = 'r'
+    resource.name.value = 'R'
+    resource.resourceType.value = 'game'
+    resource.parentFolderId.value = parentFolderId
+    return resource
+  }
+  it('unassigned → assignToFolder', () => { const s = { showContextMenuHandler: vi.fn() }; fn.call({ isMultiSelectMode: false, $refs: { baseView: s }, ResourceClass: Game }, { preventDefault: vi.fn() }, makeGameResource(null)); const k = s.showContextMenuHandler.mock.calls[0][2].map((i: any) => i.key); expect(k).toContain('assignToFolder'); expect(k).not.toContain('moveToFolder') })
+  it('assigned → moveToFolder + unassign, no assign', () => { const s = { showContextMenuHandler: vi.fn() }; fn.call({ isMultiSelectMode: false, $refs: { baseView: s }, ResourceClass: Game }, { preventDefault: vi.fn() }, makeGameResource('f-p')); const k = s.showContextMenuHandler.mock.calls[0][2].map((i: any) => i.key); expect(k).toContain('moveToFolder'); expect(k).toContain('unassignFromFolder'); expect(k).not.toContain('assignToFolder') })
 })
 
 // ============================================================================

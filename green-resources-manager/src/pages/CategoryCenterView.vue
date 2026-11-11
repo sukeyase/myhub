@@ -318,6 +318,7 @@
 import { defineComponent, ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import i18n from '../locales'
 import { useRouter } from 'vue-router'
+import { useWorkspaceStartRouteNavigation } from '../composables/useWorkspaceStartNavigation'
 import CategoryEditDialog from '../components/category/CategoryEditDialog.vue'
 import CategoryDeleteConfirmDialog from '../components/category/CategoryDeleteConfirmDialog.vue'
 import CategoryCenterWorkspace from '../components/category/center/CategoryCenterWorkspace.vue'
@@ -388,6 +389,7 @@ export default defineComponent({
   },
   setup() {
     const router = useRouter()
+    const workspaceStartRouteNavigation = useWorkspaceStartRouteNavigation(router)
     const t = i18n.global.t as (key: string, values?: Record<string, unknown>) => string
     const store = useCategories()
     // 批 8｜移动/排序会话：单会话操作队列 + 乐观更新 + 失败回滚（唯一排序算法来源）。
@@ -652,10 +654,10 @@ export default defineComponent({
         !contextTags.facets.value.includes(facet)
       ) return
 
-      router.push(buildSearchLocation({
+      void workspaceStartRouteNavigation.push(buildSearchLocation({
         categoryIds: [category.id],
         tags: [facet.tagDisplay],
-      })).catch(() => { /* 忽略冗余导航 */ })
+      }))
     }
 
     // 当前分类被删除（广播命中）或从权威列表消失 → 退回引导态（不闪旧内容）。
@@ -785,12 +787,12 @@ export default defineComponent({
     }
 
     function openCategory(cat: CategoryRecord): void {
-      router.push(buildCategoryLocation(cat.id)).catch(() => { /* 忽略冗余导航 */ })
+      void workspaceStartRouteNavigation.push(buildCategoryLocation(cat.id))
     }
 
     /** Phase 17：携带 categoryIds 进入全局搜索（系统/自定义分类均可） */
     function openCategorySearch(cat: CategoryRecord): void {
-      router.push(buildSearchLocation({ categoryIds: [cat.id] })).catch(() => { /* 忽略冗余导航 */ })
+      void workspaceStartRouteNavigation.push(buildSearchLocation({ categoryIds: [cat.id] }))
     }
 
     function openCreateDialog(): void {

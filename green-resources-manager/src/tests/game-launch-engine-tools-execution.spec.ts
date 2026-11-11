@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { randomUUID as nodeRandomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve, win32, posix } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
@@ -289,6 +290,7 @@ function createRuntime(options: {
   const childProcess = { spawn, exec: vi.fn(), execFile: vi.fn() }
   const settingsResultJson = JSON.stringify(settingsResult)
   const modules: Record<string, unknown> = {
+    crypto: { randomUUID: nodeRandomUUID },
     child_process: childProcess,
     fs: fileSystem,
     path: pathApi(),

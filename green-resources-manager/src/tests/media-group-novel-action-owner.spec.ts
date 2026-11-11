@@ -207,6 +207,7 @@ function createGroupStore(options: GroupStoreOptions): GroupStore {
     openExternal: vi.fn(async () => ({ success: true })),
     launchGame: vi.fn(async () => ({ success: true, pid: 42, windowTitles: [] })),
     openVideoWindow: vi.fn(async () => ({ success: true })),
+    openResourceWith: vi.fn(async () => ({ success: true as const, disposition: 'internal' as const })),
     checkFileExists: vi.fn(async () => ({ exists: true })),
     getFileStats: vi.fn(async () => ({ success: true, size: 1 })),
     activityAdd: vi.fn(async () => ({ ok: true, data: { id: 'owned-group-activity' } })),

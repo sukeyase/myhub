@@ -8,9 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const requireFromTest = createRequire(import.meta.url)
 const fs = requireFromTest('node:fs') as any
 const childProcess = requireFromTest('node:child_process') as any
-const { createDatabaseRestoreWindowsFiles } = requireFromTest(
+const { createDatabaseRestoreWindowsFiles, inspectWindowsDirectoryManifest } = requireFromTest(
   '../../../electron/services/database-restore-windows-files',
-) as { createDatabaseRestoreWindowsFiles: (options: unknown) => any }
+) as {
+  createDatabaseRestoreWindowsFiles: (options: unknown) => any
+  inspectWindowsDirectoryManifest: (value: string, options?: Record<string, unknown>) => Promise<any>
+}
 
 const fixturePrefix = 'grm-database-restore-windows-files-20261024-'
 const markerName = '.grm-owned-fixture'
@@ -106,6 +109,13 @@ describe.runIf(process.platform === 'win32')('Windows restore file owner (unwire
       }
     })
     return JSON.stringify({ version: 1, items })
+  }
+
+  function mockedAttributeMap(paths: string[]): Map<string, { state: number; attributes: number | null }> {
+    const rows = JSON.parse(mockedAttributeRows(JSON.stringify(paths))) as {
+      items: Array<{ state: number; attributes: number | null }>
+    }
+    return new Map(paths.map((filePath, index) => [pathKey(filePath), rows.items[index]]))
   }
 
   function installMockAttributeBridge(): void {
@@ -884,5 +894,219 @@ describe.runIf(process.platform === 'win32')('Windows restore file owner (unwire
     expect(owner.captureRegularFile(traversal)).toMatchObject({ ok: false, code: 'PATH_INVALID' })
     expect(owner.captureRegularFile(stream)).toMatchObject({ ok: false, code: 'PATH_INVALID' })
     expect(attributeSpy.mock.calls.length).toBe(callsBefore)
+  })
+
+  it('builds a sorted bounded directory manifest with the asynchronous read path', async () => {
+    const directory = path.join(root, 'manga-root')
+    const nested = path.join(directory, 'Volumes')
+    fs.mkdirSync(nested, { recursive: true })
+    fs.writeFileSync(path.join(directory, 'issue.cbz'), Buffer.from('123'))
+    fs.writeFileSync(path.join(nested, 'one.cbz'), Buffer.from('12345'))
+    const spawnCallsBefore = attributeSpy.mock.calls.length
+    const queryAttributes = vi.fn(async (paths: string[]) => mockedAttributeMap(paths))
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      queryAttributes,
+    })
+
+    expect(result).toMatchObject({
+      ok: true,
+      targetKind: 'directory',
+      path: directory,
+      fileCount: 2,
+      sizeBytes: 8,
+    })
+    expect(result.parentChain.length).toBeGreaterThan(0)
+    expect(result.manifest.map((entry: any) => `${entry.relativePath}:${entry.kind}`)).toEqual([
+      'issue.cbz:file',
+      'Volumes:directory',
+      'Volumes/one.cbz:file',
+    ])
+    for (const [paths] of queryAttributes.mock.calls) {
+      expect(paths.length).toBeLessThanOrEqual(256)
+      expect(Buffer.byteLength(jsonAsAscii(paths), 'utf8')).toBeLessThanOrEqual(32 * 1024)
+    }
+    expect(attributeSpy.mock.calls.length).toBe(spawnCallsBefore)
+  })
+
+  it('uses execFile asynchronously with the same fixed script and bounded options for directory queries', async () => {
+    const directory = path.join(root, 'async-query-root')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(path.join(directory, 'one.cbz'), Buffer.from('synthetic'))
+    const calls: Array<{ command: string; args: string[]; options: Record<string, unknown> }> = []
+    const spawnSyncCallsBefore = attributeSpy.mock.calls.length
+    const execFileSpy = vi.spyOn(childProcess, 'execFile').mockImplementation((
+      command: string,
+      args: string[],
+      options: Record<string, unknown>,
+      callback: (error: Error | null, stdout: string, stderr: string) => void,
+    ) => {
+      calls.push({ command, args, options })
+      return {
+        stdin: {
+          on: vi.fn(),
+          end: (input: string) => queueMicrotask(() => callback(null, mockedAttributeRows(input), '')),
+        },
+      }
+    })
+
+    const result = await inspectWindowsDirectoryManifest(directory, { platform: 'win32' })
+
+    expect(result).toMatchObject({ ok: true, targetKind: 'directory', fileCount: 1, sizeBytes: 9 })
+    expect(calls.length).toBeGreaterThan(0)
+    for (const call of calls) {
+      expect(call.command).toBe(path.win32.join(
+        process.env.SystemRoot as string,
+        'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe',
+      ))
+      expect(call.args.slice(0, 4)).toEqual(['-NoLogo', '-NoProfile', '-NonInteractive', '-Command'])
+      expect(call.args[4]).toContain('$raw = [Console]::In.ReadToEnd()')
+      expect(call.args[4]).not.toContain(root)
+      expect(call.options).toMatchObject({
+        encoding: 'utf8',
+        windowsHide: true,
+        shell: false,
+        timeout: 5000,
+        maxBuffer: 32 * 1024,
+      })
+    }
+    expect(execFileSpy).toHaveBeenCalled()
+    expect(attributeSpy.mock.calls.length).toBe(spawnSyncCallsBefore)
+  })
+
+  it('rejects a reparse-marked child and never returns a partial directory manifest', async () => {
+    const directory = path.join(root, 'reparse-root')
+    const child = path.join(directory, 'link.cbz')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(child, syntheticBytes)
+    attributeOverrides.set(pathKey(child), reparsePoint)
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      queryAttributes: async (paths: string[]) => mockedAttributeMap(paths),
+    })
+
+    expect(result).toEqual({ ok: false, code: 'REPARSE_POINT' })
+  })
+
+  it('rejects a hard-linked file in the recursive manifest', async () => {
+    const directory = path.join(root, 'hardlink-root')
+    const file = path.join(directory, 'linked.cbz')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(file, syntheticBytes)
+    const nativePromises = fs.promises
+    const fsApi = {
+      opendir: nativePromises.opendir.bind(nativePromises),
+      realpath: nativePromises.realpath.bind(nativePromises),
+      lstat: async (filePath: string, options: unknown) => {
+        const stat = await nativePromises.lstat(filePath, options)
+        if (!samePath(filePath, file)) return stat
+        const linked = Object.create(Object.getPrototypeOf(stat))
+        Object.assign(linked, stat, { nlink: 2n })
+        return linked
+      },
+    }
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      fsApi,
+      queryAttributes: async (paths: string[]) => mockedAttributeMap(paths),
+    })
+
+    expect(result).toEqual({ ok: false, code: 'HARDLINK_NOT_SUPPORTED' })
+  })
+
+  it('rejects a child reported on another device', async () => {
+    const directory = path.join(root, 'cross-device-root')
+    const file = path.join(directory, 'foreign.cbz')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(file, syntheticBytes)
+    const nativePromises = fs.promises
+    const fsApi = {
+      opendir: nativePromises.opendir.bind(nativePromises),
+      realpath: nativePromises.realpath.bind(nativePromises),
+      lstat: async (filePath: string, options: unknown) => {
+        const stat = await nativePromises.lstat(filePath, options)
+        if (!samePath(filePath, file)) return stat
+        const foreign = Object.create(Object.getPrototypeOf(stat))
+        Object.assign(foreign, stat, { dev: 2n })
+        return foreign
+      },
+    }
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      fsApi,
+      queryAttributes: async (paths: string[]) => mockedAttributeMap(paths),
+    })
+
+    expect(result).toEqual({ ok: false, code: 'CROSS_DEVICE' })
+  })
+
+  it('stops before querying or opening descendants of a rejected reparse ancestor', async () => {
+    const rejectedAncestor = path.join(root, 'reparse-ancestor')
+    const descendant = path.join(rejectedAncestor, 'nested')
+    const directory = path.join(descendant, 'collection')
+    fs.mkdirSync(directory, { recursive: true })
+    attributeOverrides.set(pathKey(rejectedAncestor), reparsePoint)
+    const queryAttributes = vi.fn(async (paths: string[]) => mockedAttributeMap(paths))
+    const openSpy = vi.spyOn(fs.promises, 'opendir')
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      queryAttributes,
+    })
+    const queriedPaths = queryAttributes.mock.calls.flatMap(([paths]) => paths)
+
+    expect(result).toEqual({ ok: false, code: 'REPARSE_POINT' })
+    expect(queriedPaths).toContain(rejectedAncestor)
+    expect(queriedPaths).not.toContain(descendant)
+    expect(queriedPaths).not.toContain(directory)
+    expect(openSpy).not.toHaveBeenCalled()
+  })
+
+  it('returns no partial manifest when the file-count limit is exceeded', async () => {
+    const directory = path.join(root, 'limited-root')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(path.join(directory, 'one.cbz'), Buffer.from('1'))
+    fs.writeFileSync(path.join(directory, 'two.cbz'), Buffer.from('22'))
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      maxFiles: 1,
+      queryAttributes: async (paths: string[]) => mockedAttributeMap(paths),
+    })
+
+    expect(result).toEqual({ ok: false, code: 'DIRECTORY_SCAN_LIMIT' })
+  })
+
+  it('returns the finite scan-limit code when a subtree exceeds the depth budget', async () => {
+    const directory = path.join(root, 'depth-root')
+    const childDirectory = path.join(directory, 'level-one')
+    fs.mkdirSync(childDirectory, { recursive: true })
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      maxDepth: 0,
+      queryAttributes: async (paths: string[]) => mockedAttributeMap(paths),
+    })
+
+    expect(result).toEqual({ ok: false, code: 'DIRECTORY_SCAN_LIMIT' })
+  })
+
+  it('returns the finite scan-limit code when the wall-clock budget expires', async () => {
+    const directory = path.join(root, 'time-budget-root')
+    fs.mkdirSync(directory)
+    let time = 0
+
+    const result = await inspectWindowsDirectoryManifest(directory, {
+      platform: 'win32',
+      budgetMs: 2,
+      now: () => time++,
+      queryAttributes: async (paths: string[]) => mockedAttributeMap(paths),
+    })
+
+    expect(result).toEqual({ ok: false, code: 'DIRECTORY_SCAN_LIMIT' })
   })
 })

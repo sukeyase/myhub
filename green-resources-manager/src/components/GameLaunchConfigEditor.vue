@@ -54,6 +54,7 @@ type Copy = {
 	clearPrompt: string
 	direct: string
 	locale: string
+	localeHint: string
 	tool: string
 	mode: string
 	extraArguments: string
@@ -131,6 +132,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		clearPrompt: '确认将此游戏的启动配置清除吗？此操作会提交 null。',
 		direct: '直接启动',
 		locale: '转区启动',
+		localeHint: '转区启动会调用设置中指定的 Locale Emulator。启动参数使用转区工具的配置，工作目录为游戏所在目录。',
 		tool: '启动器',
 		mode: '启动方式',
 		extraArguments: '启动参数',
@@ -206,6 +208,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		clearPrompt: '確定清除此遊戲的啟動設定嗎？此操作會提交 null。',
 		direct: '直接啟動',
 		locale: '轉區啟動',
+		localeHint: '轉區啟動會呼叫設定中指定的 Locale Emulator。啟動參數使用轉區工具的設定，工作目錄為遊戲所在目錄。',
 		tool: '啟動器',
 		mode: '啟動方式',
 		extraArguments: '啟動參數',
@@ -281,6 +284,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		clearPrompt: 'Clear this game’s launch configuration? This submits null.',
 		direct: 'Direct launch',
 		locale: 'Locale launch',
+		localeHint: 'Locale launch calls the Locale Emulator executable selected in Settings. Launch arguments come from the emulator profile. The working directory is the game folder.',
 		tool: 'Launcher',
 		mode: 'Launch method',
 		extraArguments: 'Arguments',
@@ -356,6 +360,7 @@ const COPY: Record<'zh-CN' | 'zh-TW' | 'en' | 'ja', Copy> = {
 		clearPrompt: 'このゲームの起動設定を削除しますか？ null を送信します。',
 		direct: '直接起動',
 		locale: 'ロケール起動',
+		localeHint: 'ロケール起動では設定で指定した Locale Emulator 実行ファイルを呼び出します。起動引数はエミュレーターのプロファイルを使用します。作業ディレクトリはゲームのフォルダーです。',
 		tool: 'ランチャー',
 		mode: '起動方法',
 		extraArguments: '起動引数',
@@ -1375,6 +1380,9 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 		<div v-else-if="!draft && loadedStatus === 'configured'" class="game-launch-config-editor__status">
 			<p class="game-launch-config-editor__label">{{ copy.configured }}</p>
 			<p data-state="configured" class="game-launch-config-editor__summary">{{ loadedSummary }}</p>
+			<p v-if="loadedConfig?.mode === 'locale'" class="game-launch-config-editor__hint" data-state="saved-locale-hint">
+				{{ copy.localeHint }}
+			</p>
 			<p v-if="loadedConfig?.mode === 'tool' && selectedToolProfile" class="game-launch-config-editor__hint" data-state="saved-tool-profile">
 				{{ toolProfileLabel(selectedToolProfile) }}
 			</p>
@@ -1520,6 +1528,9 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 					<option value="tool">{{ copy.tool }}</option>
 				</select>
 			</label>
+			<p v-if="draft.mode === 'locale'" class="game-launch-config-editor__hint" data-state="locale-launch-hint">
+				{{ copy.localeHint }}
+			</p>
 
 			<label v-if="draft.mode === 'tool'" class="game-launch-config-editor__field">
 				<span class="game-launch-config-editor__label">{{ copy.selectTool }}</span>
@@ -1665,7 +1676,7 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 				</div>
 			</section>
 
-			<section class="game-launch-config-editor__field" aria-labelledby="game-launch-args-label">
+			<section v-if="draft.mode !== 'locale'" class="game-launch-config-editor__field" aria-labelledby="game-launch-args-label">
 				<div class="game-launch-config-editor__field-heading">
 					<div>
 						<h3 id="game-launch-args-label" class="game-launch-config-editor__label">
@@ -1742,7 +1753,7 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 				</ol>
 			</section>
 
-			<label class="game-launch-config-editor__field">
+			<label v-if="draft.mode !== 'locale'" class="game-launch-config-editor__field">
 				<span class="game-launch-config-editor__label">{{ copy.workingDirectory }}</span>
 				<select
 					data-action="working-directory-mode"
@@ -1754,7 +1765,7 @@ const showNoGame = computed(() => loadedStatus.value === 'unavailable' && props.
 					<option value="custom">{{ copy.customDirectory }}</option>
 				</select>
 			</label>
-			<label v-if="draft.workingDirectoryMode === 'custom'" class="game-launch-config-editor__field">
+			<label v-if="draft.mode !== 'locale' && draft.workingDirectoryMode === 'custom'" class="game-launch-config-editor__field">
 				<span class="game-launch-config-editor__label">{{ copy.customPath }}</span>
 				<textarea
 					:value="draft.customDirectory"

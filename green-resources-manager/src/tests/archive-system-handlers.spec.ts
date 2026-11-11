@@ -311,6 +311,18 @@ function createHandlerFixture() {
             getSaveDataDir: () => 'C:\\Owned Archive VM Fixture\\SaveData',
           }
         }
+        if (request === '../services/resource-open-with') {
+          return {
+            createResourceOpenWithService: () => ({
+              getResourceOpenWithOptions: () => {
+                throw new Error('Open-with options are outside the archive VM fixture')
+              },
+              openResourceWith: () => {
+                throw new Error('Open-with dispatch is outside the archive VM fixture')
+              },
+            }),
+          }
+        }
         if (request.startsWith('.')) {
           const dependencyPath = nodePath.resolve(nodePath.dirname(absolutePath), request)
           const dependencyFile = nodePath.extname(dependencyPath) ? dependencyPath : `${dependencyPath}.js`
