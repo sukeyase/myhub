@@ -76,7 +76,7 @@
         "Settings lists the preferences currently available.",
         "In Settings / General, “Back up and verify” creates a database snapshot. After success, you can open that backup’s folder. It contains only the management database’s resource records, categories, and tags.",
         "It excludes original media, covers, screenshots, and sidecar files; keep resource files separately.",
-        "Selecting a backup only verifies it and does not overwrite the current database. Restore is not currently available. If canceled or an operation fails, follow the on-screen feedback; do not manually replace the running database."
+        "Selecting a backup only verifies it and does not overwrite the current database. If Windows displays the “Restore backup” action, review the backup details before confirming with “Restore and restart” to apply the snapshot. The app replaces only the management database and restarts. Database changes made after the backup will be lost. If canceled or an operation fails, follow the on-screen feedback. Do not manually replace the running database."
       ],
       "actions": [
         { "label": "Open User Profile", "target": "users" },

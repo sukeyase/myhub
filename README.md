@@ -1,27 +1,27 @@
 # 藏宝箱
 
-藏宝箱是一款面向个人收藏者的桌面资源管理应用，用于整理本机的游戏、软件、图片、漫画、电影与番剧、小说、音频、网站等内容。应用为资源条目提供分类、标签、搜索、筛选和收藏等入口，并按资源类型使用现有的查看、阅读、播放或系统打开方式。
+> 给硬盘里的收藏安排一个家。
 
-## 项目方向
+有些游戏放在「新建文件夹 (17)」，有些漫画看到一半，还有些网页打开三个月都舍不得关。藏宝箱把这些收藏摆上同一个 Windows 书架。给它们分类、贴 Tag，想找的时候敲几个字，想看的时候点开就行。
 
-- 保留 Vue 与 Electron 技术栈。
-- 保留 A、B、D 三套主题与现有角色视觉。
-- 以本地收藏管理为核心，按资源类型逐步完善浏览与使用流程。
-- 藏宝箱作为独立个人项目维护；不以原作者的 DLC 或官方扩展名义发布。角色、作品、主题素材与第三方组件各自保留原有权利归属。
+[使用说明](green-resources-manager/docs/user-guide.md) · [验收状态](green-resources-manager/docs/release-status.md) · [English](README_EN.md)
 
-## 当前开发状态
+## 书架上能放什么
 
-Windows x64 0.7.5 安装版和便携版已构建。最新开发版包含小窗筛选、新标签详情跳转、按大类与标签搜索、转区启动入口和资源回收站预览。开发复查使用合成资料。本版功能、跨主题视觉与成品由用户做最终验证。
+- **随手收藏。** 游戏、软件、漫画、图片、影视、小说、音频和网页都能放进库里。用文件夹整理位置，用 Tag 记住「为什么要留」，跨库搜索时再按大类缩小范围。
+- **接着看。** 支持的图片、漫画、小说与视频有应用内入口，也可以给条目配置外部程序。漫画阅读进度可保存。
+- **整理有分寸。** 右键分别提供管理记录操作和受支持本地资源的回收站操作。数据库可创建独立快照，Windows 目录版已实测从快照恢复并重启。
+- **换种心情。** A、B、D 三套主题有各自的图标和画面，局部毛玻璃可在设置里调整。
 
-查看[当前开发与验收状态](green-resources-manager/docs/release-status.md)，了解已经验证的范围和仍待验证的部分。
+## 当前版本
 
-## 技术与开发入口
+Windows x64 **0.7.5** 是开发候选。目录版的备份恢复已实测，便携启动仍有阻断，安装和卸载保留资料仍待隔离实测。请先看[验收状态](green-resources-manager/docs/release-status.md)。
 
-应用源码位于 [green-resources-manager](green-resources-manager/)。项目使用 Vue 3、Electron、TypeScript 与 Vite；应用依赖与脚本见 [package.json](green-resources-manager/package.json)。构建通过只说明对应源码可以构建，不代表 Windows 安装包或全部业务流程已验收。
+应用使用 Vue 3、Electron、TypeScript 和 Vite。开发入口与测试分层见[应用目录](green-resources-manager/README.md)和[测试说明](green-resources-manager/docs/testing-layers.md)。
 
 ## 许可证与第三方归属
 
-- 本项目自有代码采用 [MIT License](LICENSE)。该许可不替代第三方内容各自的许可与归属说明。
-- 项目集成 [Ruffle](https://ruffle.rs)。对应版本随源码保留 [Ruffle 说明](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/README.md) 与 [许可证文件](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/LICENSE.md)。
+藏宝箱作为独立个人项目维护。本项目自有代码采用 [MIT License](LICENSE)。角色、作品、主题素材和第三方组件按各自的许可与权利归属使用。
+
+- Flash 兼容由 [Ruffle](https://ruffle.rs) 提供。[随包说明](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/README.md) · [许可证](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/LICENSE.md)
 - EPUB 阅读器设计参考 [vue-epub-reader](https://github.com/lyh-create/vue-epub-reader)。
-- 其他依赖遵循各自上游许可证；请查看其包内声明及项目依赖清单。

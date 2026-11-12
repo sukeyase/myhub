@@ -9,7 +9,7 @@ type LocaleCase = {
   actionLabels: readonly [string, string]
   creationSignals: readonly string[]
   exclusionSignals: readonly string[]
-  inspectionSignals: readonly string[]
+  restoreSignals: readonly string[]
   forbiddenClaims: readonly string[]
 }
 
@@ -22,7 +22,7 @@ const LOCALE_CASES: readonly LocaleCase[] = [
     ],
     actionLabels: ['打开用户资料', '打开设置'],
     creationSignals: [
-      '设置的「常规」',
+      '设置的「通用」',
       '备份与校验',
       '数据库快照',
       '成功后',
@@ -33,13 +33,16 @@ const LOCALE_CASES: readonly LocaleCase[] = [
       '标签',
     ],
     exclusionSignals: ['不包含', '原始媒体', '封面', '截图', '旁路文件', '另行保管'],
-    inspectionSignals: [
-      '只校验',
+    restoreSignals: [
+      '只会校验',
       '不会覆盖当前数据库',
-      '目前尚未提供执行恢复',
-      '取消或失败',
-      '页面反馈',
-      '不要手工替换运行中的数据库',
+      'Windows 界面显示「恢复备份」操作',
+      '审阅备份信息',
+      '「恢复并重启」',
+      '只会替换管理数据库并重新启动',
+      '备份后所做的数据库更改将丢失',
+      '取消或失败时按页面反馈处理',
+      '切勿手动替换正在运行的数据库',
     ],
     forbiddenClaims: ['一键恢复', '迁移旧库', '自动回退', '跨重启恢复', '永久不恢复'],
   },
@@ -62,12 +65,15 @@ const LOCALE_CASES: readonly LocaleCase[] = [
       '標籤',
     ],
     exclusionSignals: ['不包含', '原始媒體', '封面', '截圖', '旁路檔案', '另行保管'],
-    inspectionSignals: [
-      '只進行驗證',
+    restoreSignals: [
+      '只會進行驗證',
       '不會覆蓋目前資料庫',
-      '目前尚未提供執行還原',
-      '取消或失敗',
-      '頁面訊息',
+      'Windows 介面顯示「還原備份」操作',
+      '先檢視備份資訊',
+      '「還原並重新啟動」',
+      '只會替換管理資料庫並重新啟動',
+      '備份後所做的資料庫變更將會遺失',
+      '取消或失敗時依頁面訊息處理',
       '不要手動替換執行中的資料庫',
     ],
     forbiddenClaims: ['一鍵還原', '移轉舊資料庫', '自動回退', '跨重新啟動還原', '永久不還原'],
@@ -91,13 +97,16 @@ const LOCALE_CASES: readonly LocaleCase[] = [
       'tags',
     ],
     exclusionSignals: ['excludes original media', 'covers', 'screenshots', 'sidecar files', 'separately'],
-    inspectionSignals: [
-      'only verifies',
+    restoreSignals: [
+      'only verifies it',
       'does not overwrite the current database',
-      'Restore is not currently available',
-      'If canceled or an operation fails',
-      'on-screen feedback',
-      'do not manually replace the running database',
+      'If Windows displays the “Restore backup” action',
+      'review the backup details before confirming',
+      '“Restore and restart” to apply the snapshot',
+      'replaces only the management database and restarts',
+      'Database changes made after the backup will be lost',
+      'If canceled or an operation fails, follow the on-screen feedback.',
+      'Do not manually replace the running database.',
     ],
     forbiddenClaims: [
       'one-click restore',
@@ -134,20 +143,23 @@ const LOCALE_CASES: readonly LocaleCase[] = [
       '含まれません',
       '別途保管',
     ],
-    inspectionSignals: [
-      '検証だけ',
-      '現在のデータベースは上書きしません',
-      '現在まだ提供されていません',
-      'キャンセルまたは失敗',
-      '画面の案内に従い',
-      '実行中のデータベースを手動で置き換えない',
+    restoreSignals: [
+      '検証のみ',
+      '現在のデータベースは上書きされません',
+      'Windowsの画面に「バックアップを復元」操作が表示されている場合',
+      '内容を確認してから',
+      '「復元して再起動」',
+      '管理データベースのみ',
+      'バックアップ後に加えたデータベースの変更は失われます',
+      'キャンセルまたは失敗時は画面の案内に従い',
+      '実行中のデータベースを手動で置き換えないでください',
     ],
     forbiddenClaims: ['ワンクリック復元', '旧データベースの移行', '自動ロールバック', '再起動後の復元', '永久に提供しません'],
   },
 ]
 
 it.each(LOCALE_CASES)(
-  '$locale renders the five Help steps and keeps snapshot guidance inspection-only',
+  '$locale renders five Help steps with snapshot inspection and Windows restore confirmation guidance',
   async (localeCase) => {
     const previousLocale = getCurrentLanguage()
     const previousStoredLanguage = localStorage.getItem('app-language')
@@ -200,8 +212,8 @@ it.each(LOCALE_CASES)(
       const exclusions = steps[3] ?? ''
       for (const signal of localeCase.exclusionSignals) expect(exclusions).toContain(signal)
 
-      const verification = steps[4] ?? ''
-      for (const signal of localeCase.inspectionSignals) expect(verification).toContain(signal)
+      const restoreGuidance = steps[4] ?? ''
+      for (const signal of localeCase.restoreSignals) expect(restoreGuidance).toContain(signal)
       for (const forbiddenClaim of localeCase.forbiddenClaims) {
         expect(steps.join(' ').toLocaleLowerCase(localeCase.locale)).not.toContain(
           forbiddenClaim.toLocaleLowerCase(localeCase.locale),
