@@ -1,19 +1,19 @@
 # myhub（我的仓库） · 藏宝箱
 
-**0.1.0** 是藏宝箱的首个独立版本，目前为 Windows x64 发布候选。把散在硬盘里的游戏、漫画、影音和想再看的网页放进同一个收藏库。用文件夹整理位置，用标签记住为什么留下，想找的时候直接搜索。
+藏宝箱把游戏、漫画、影音和网页收在一个可搜索的 Windows 收藏库里。当前版本为 **0.1.0 开发候选**，由 sukeyase 维护。
 
-[0.1.0 开发源码](https://github.com/sukeyase/myhub/tree/codex/stage-20261111-integration-wip) · [使用说明](https://github.com/sukeyase/myhub/blob/codex/stage-20261111-integration-wip/green-resources-manager/docs/user-guide.md) · [验收状态](https://github.com/sukeyase/myhub/blob/codex/stage-20261111-integration-wip/green-resources-manager/docs/release-status.md) · [English](README_EN.md)
+[使用说明](https://github.com/sukeyase/myhub/blob/c493618f01fae9d99841e2b28f6ef2aaccdec925/green-resources-manager/docs/user-guide.md) · [验收状态](https://github.com/sukeyase/myhub/blob/c493618f01fae9d99841e2b28f6ef2aaccdec925/green-resources-manager/docs/release-status.md) · [English](README_EN.md)
 
-## 可以做什么
+## 当前能力
 
-- 添加、批量导入和整理游戏、软件、图片、漫画、小说、音视频和书签，支持分类、标签、收藏和跨库搜索。
-- 在应用内浏览媒体和续读漫画，给单条资源选择打开方式。
-- 管理游戏启动与计时，支持自动关联及手动选择进程。
-- 预览并回收受支持的本地文件与目录，也可以单独移除管理记录。
-- 备份、校验与恢复管理数据库。支持 A/B/D 三套主题及局部毛玻璃。
+- 批量导入，按分类和标签整理，跨库搜索与收藏。
+- 应用内阅读和播放，可为资源选择打开方式，漫画可接着读。
+- 游戏启动与进程绑定，按实际确认时间统计游玩。
+- 预览回收站操作，备份、校验并恢复管理数据库。
+- A/B/D 主题、局部毛玻璃和可调整的工作区。
 
-## 资源组退出验证
+## 源码与归属
 
-早期开发快照记录的退休编号拼写和返回码已修复，创建对话框也已接入资源组的写入等待。当前隔离 Node 检查中 TypeScript 通过，七份定向测试 40/40。退出协议往返测试使用模拟桥接，真实 Electron 中资源组写入尚在进行时的退出流程仍待端到端验证。
+[0.1.0 开发源码](https://github.com/sukeyase/myhub/tree/c493618f01fae9d99841e2b28f6ef2aaccdec925) · [源码来源和清理状态](https://github.com/sukeyase/myhub/blob/c493618f01fae9d99841e2b28f6ef2aaccdec925/green-resources-manager/docs/source-ownership.md)
 
-本页介绍当前候选。开发源码、说明书与详细验收记录见上方阶段分支。项目自有代码使用 [MIT License](LICENSE)，第三方组件和素材各有归属。
+默认分支承载项目说明。开发分支还保留部分需要替换的上游源码与界面依赖。新增自有代码采用 [MIT](LICENSE)，沿用代码保留[原许可证](LICENSE.upstream.txt)。组件、素材与作品的归属见[来源说明](NOTICE.md)。
