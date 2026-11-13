@@ -1,9 +1,3 @@
-/**
- * 通用资源右键菜单处理 Composable
- * 抽象所有资源页面的右键菜单逻辑
- */
-import type { Ref } from 'vue'
-
 export interface ContextMenuItem {
   key: string
   icon: string
@@ -16,28 +10,23 @@ export interface ContextMenuHandler {
   [key: string]: (item: any) => void | Promise<void>
 }
 
-/**
- * 通用右键菜单处理
- */
-export function useResourceContextMenu(
-  handlers: ContextMenuHandler
-) {
-  /**
-   * 处理右键菜单点击
-   */
-  const handleContextMenuClick = async (data: { item: ContextMenuItem; selectedItem: any }) => {
-    const { item, selectedItem } = data
+export function useResourceContextMenu(handlers: ContextMenuHandler) {
+  async function handleContextMenuClick({ item, selectedItem }: {
+    item: ContextMenuItem
+    selectedItem: any
+  }): Promise<void> {
     if (!selectedItem) return
 
-    const handler = handlers[item.key]
-    if (handler) {
-      await handler(selectedItem)
-    } else {
-      console.warn(`未找到菜单项 "${item.key}" 的处理函数`)
+    // Resource pages can register or replace actions after creating the menu.
+    const key = item.key
+    const action = Object.prototype.hasOwnProperty.call(handlers, key) ? handlers[key] : undefined
+    if (typeof action !== 'function') {
+      console.warn(`未找到菜单项 "${key}" 的处理函数`)
+      return
     }
+
+    await action(selectedItem)
   }
 
-  return {
-    handleContextMenuClick
-  }
+  return { handleContextMenuClick }
 }

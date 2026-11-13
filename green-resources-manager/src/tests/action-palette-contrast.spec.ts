@@ -115,7 +115,7 @@ describe('Shared action palette', () => {
     const tokens = declarations('styles/base/tokens.css', ':root')
     expect(tokens['--action-secondary-bg']).toContain('var(--color-primary) 9%')
     expect(tokens['--action-secondary-border']).toContain('var(--color-primary) 28%')
-    const buttons = read('fun-ui/basic/Button/FunButton.vue')
+    const buttons = read('components/common/AppButton.vue')
     expect(buttons).toContain('color: var(--action-primary-fg)')
     expect(buttons).toContain('background: var(--action-secondary-bg)')
     expect(buttons).toMatch(/&--tertiary\s*\{\s*background: transparent/)

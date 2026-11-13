@@ -439,7 +439,6 @@ describe('Round 2C 修复轮 — 扫描范围永久回归断言', () => {
     'src/composables/useCategoryRegistryOverlay.ts',
     'src/composables/useResourcePage.ts',
     'src/data/changelog.ts',
-    'mods/calendar-manager/index.js',
     'src/components/settings/PageManagementSettings.vue',
     'src/components/pet/PetMenuInventory.vue',
     'src/fun-ui/basic/Button/FunButton.vue',

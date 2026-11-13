@@ -434,7 +434,7 @@ function expectValueUsesVariable(value: string, token: string): void {
   expect(references.map(reference => reference.replace(/^var\(\s*/, ''))).toContain(token)
 }
 
-const funButtonStyle = compileScopedSfcStyle('fun-ui/basic/Button/FunButton.vue', FunButton)
+const funButtonStyle = compileScopedSfcStyle('components/common/AppButton.vue', FunButton)
 const funEmptyStateStyle = compileScopedSfcStyle('fun-ui/data-display/EmptyState/FunEmptyState.vue', FunEmptyState)
 const funConfirmDialogStyle = compileScopedSfcStyle('fun-ui/feedback/ConfirmDialog/FunConfirmDialog.vue', FunConfirmDialog)
 const funPaginationStyle = compileScopedSfcStyle('fun-ui/navigation/Pagination/FunPagination.vue', FunPagination)

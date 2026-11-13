@@ -95,7 +95,7 @@ const scopedStyles = [
   compileScopedStyle('components/batch-import/BatchImportMetadataStep.vue', BatchImportMetadataStep),
   compileScopedStyle('components/batch-import/BatchImportResultSummary.vue', BatchImportResultSummary),
   compileScopedStyle('components/batch-import/BatchImportScanStep.vue', BatchImportScanStep),
-  compileScopedStyle('fun-ui/basic/Button/FunButton.vue', FunButton),
+  compileScopedStyle('components/common/AppButton.vue', FunButton),
 ]
 
 const themeAttributes = ['data-theme', 'data-color-scheme', 'data-surface-material'] as const

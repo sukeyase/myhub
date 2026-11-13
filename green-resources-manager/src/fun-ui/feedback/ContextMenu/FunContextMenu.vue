@@ -18,7 +18,7 @@
       <div 
         class="fun-context-item" 
         :class="{ 'has-submenu': item.children && item.children.length > 0 }"
-        @click="handleItemClick(item)"
+        @click.stop="handleItemClick(item)"
       >
         <span class="fun-context-icon"><AppIcon :name="resolveIconKey(item.icon)" decorative size="16" /></span>
         <span class="fun-context-label">{{ item.label }}</span>
@@ -38,7 +38,7 @@
           v-for="subItem in item.children"
           :key="subItem.key"
           class="fun-context-item"
-          @click="handleItemClick(subItem)"
+          @click.stop="handleItemClick(subItem)"
         >
           <span class="fun-context-icon"><AppIcon :name="resolveIconKey(subItem.icon)" decorative size="16" /></span>
           <span class="fun-context-label">{{ subItem.label }}</span>

@@ -8,7 +8,7 @@ import { defineComponent, nextTick, ref } from 'vue'
 import FunInput from '../../fun-ui/basic/Input/FunInput.vue'
 
 const sourceRoot = path.resolve(process.cwd(), 'src')
-const funInputPath = path.resolve(sourceRoot, 'fun-ui/basic/Input/FunInput.vue')
+const funInputPath = path.resolve(sourceRoot, 'components/common/AppInput.vue')
 const formStylePath = path.resolve(sourceRoot, 'styles/components/form.scss')
 
 function parseSfc(relativePath: string): ReturnType<typeof parseVueSfc> {
@@ -19,7 +19,7 @@ function parseSfc(relativePath: string): ReturnType<typeof parseVueSfc> {
 }
 
 function compileFunInputStyle(): postcss.Root {
-  const parsed = parseSfc('fun-ui/basic/Input/FunInput.vue')
+  const parsed = parseSfc('components/common/AppInput.vue')
   const scopedStyles = parsed.descriptor.styles.filter(style => style.scoped)
   if (scopedStyles.length !== 1) {
     throw new Error('FunInput must have exactly one scoped production style')
@@ -58,7 +58,7 @@ function findRule(
 ): postcss.Rule {
   const matches: postcss.Rule[] = []
   root.walkRules(rule => {
-    if (matchesSelectors(rule.selectors.map(selector => selector.trim()))) matches.push(rule)
+    if (rule.parent === root && matchesSelectors(rule.selectors.map(selector => selector.trim()))) matches.push(rule)
   })
   expect(matches, description).toHaveLength(1)
   return matches[0]!

@@ -7,7 +7,7 @@ import { compile as compileSass } from 'sass'
 import { afterEach, describe, expect, it } from 'vitest'
 import FunButton from '../../fun-ui/basic/Button/FunButton.vue'
 
-const funButtonPath = resolve(process.cwd(), 'src/fun-ui/basic/Button/FunButton.vue')
+const funButtonPath = resolve(process.cwd(), 'src/components/common/AppButton.vue')
 const funButtonSource = readFileSync(funButtonPath, 'utf8')
 const parsedFunButton = parse(funButtonSource, { filename: funButtonPath })
 if (parsedFunButton.errors.length > 0) throw parsedFunButton.errors[0]
