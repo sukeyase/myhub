@@ -11,10 +11,10 @@ function luminance(hex: string) {
   }, 0)
 }
 describe('checked switch thumb contrast', () => {
-  it('changes only checked thumb color, preserving white off state and rem-scaled geometry', async () => {
-    const source = read('fun-ui/basic/Switch/FunSwitch.vue')
+  it('uses theme thumb colors while preserving rem-scaled geometry', async () => {
+    const source = read('components/common/AppSwitch.vue')
     const style = parse(source).descriptor.styles[0]
-    const result = await compileStyleAsync({ source: style.content, filename: 'FunSwitch.vue', id: 'switch-contrast', scoped: true, preprocessLang: 'scss' })
+    const result = await compileStyleAsync({ source: style.content, filename: 'AppSwitch.vue', id: 'switch-contrast', scoped: true, preprocessLang: 'scss' })
     expect(result.errors).toEqual([])
     const rules: postcss.Rule[] = []
     postcss.parse(result.code).walkRules(rule => { rules.push(rule) })
@@ -26,7 +26,7 @@ describe('checked switch thumb contrast', () => {
     expect(property(root, 'min-height')).toBe('var(--control-min-block-size, 2.75rem)')
     expect(property(checked, 'background-color')).toBe('var(--action-accent-fg, white)')
     expect(property(checked, 'transform')).toBe('translate(1.625rem, -50%)')
-    expect(property(off, 'background-color')).toBe('white')
+    expect(property(off, 'background-color')).toBe('var(--bg-card)')
     expect(property(off, 'width')).toBe('1.125rem')
     expect(property(off, 'height')).toBe('1.125rem')
     expect(read('components/settings/SettingToggle.vue')).toContain('<fun-switch')

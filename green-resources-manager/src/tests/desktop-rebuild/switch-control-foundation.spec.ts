@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import SettingToggle from '../../components/settings/SettingToggle.vue'
 import FunSwitch from '../../fun-ui/basic/Switch/FunSwitch.vue'
 
-const switchPath = resolve(process.cwd(), 'src/fun-ui/basic/Switch/FunSwitch.vue')
+const switchPath = resolve(process.cwd(), 'src/components/common/AppSwitch.vue')
 const settingTogglePath = resolve(process.cwd(), 'src/components/settings/SettingToggle.vue')
 
 async function compileScopedStyle(path: string, id: string): Promise<Root> {

@@ -2,7 +2,7 @@
  * BaseView bottom-pagination regression coverage.
  *
  * Uses the real BaseView and FunPagination components. Only outer toolbar,
- * context-menu, empty-state, button, appearance, and persistence boundaries
+ * context-menu, empty-state, appearance, and persistence boundaries
  * are controlled; the page controls, input synchronization, and emitted
  * events remain production components.
  */
@@ -139,14 +139,6 @@ const FunEmptyStateStub = {
     '<section class="fun-empty-state" data-test="empty-state"><slot name="icon" /><h3>{{ title }}</h3><p>{{ description }}</p><button v-if="showButton" type="button">{{ buttonText }}</button></section>',
 }
 
-const FunButtonStub = {
-  inheritAttrs: false,
-  props: { disabled: Boolean },
-  emits: ['click'],
-  template:
-    '<button v-bind="$attrs" :disabled="disabled" type="button" @click="$emit(\'click\', $event)"><slot /></button>',
-}
-
 let wrappers: VueWrapper[] = []
 
 function track<T extends VueWrapper>(wrapper: T): T {
@@ -170,7 +162,6 @@ function mountBaseView(overrides: Record<string, unknown> = {}): VueWrapper {
           GameToolbar: GameToolbarStub,
           'fun-empty-state': FunEmptyStateStub,
           'fun-context-menu': { template: '<div />' },
-          'fun-button': FunButtonStub,
         },
       },
     }),
@@ -243,6 +234,9 @@ describe('BaseView bottom pagination', () => {
     expect(contentWrapper.parentElement).toBe(baseContent)
     expect(content.parentElement).toBe(contentWrapper)
     expect(pagination.parentElement).toBe(baseContent)
+    expect(pagination.tagName).toBe('NAV')
+    expect(pagination.getAttribute('aria-label')).toBe('分页')
+    expect(pagination.querySelector('[aria-current="page"]')?.textContent).toContain('第 2 页')
     expect(pagination.closest('.content-wrapper')).toBeNull()
     expect(toolbar.closest('.base-view')).toBe(root)
     expect(pagination.closest('.base-view')).toBe(root)
@@ -283,6 +277,20 @@ describe('BaseView bottom pagination', () => {
     await wrapper.get('.fun-pagination__jump-button').trigger('click')
 
     expect(wrapper.emitted('page-change')).toEqual([[1]])
+  })
+
+  it('ignores empty, fractional and out-of-range page jumps', async () => {
+    const wrapper = mountBaseView()
+    const input = wrapper.get('.fun-pagination__jump-input')
+    const jumpButton = wrapper.get('.fun-pagination__jump-button')
+
+    for (const value of ['', '1.5', '0', '5']) {
+      await input.setValue(value)
+      await input.trigger('keyup', { key: 'Enter' })
+      await jumpButton.trigger('click')
+    }
+
+    expect(wrapper.emitted('page-change')).toBeUndefined()
   })
 
   it.each([
