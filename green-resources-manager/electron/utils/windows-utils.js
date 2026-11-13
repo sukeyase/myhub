@@ -1,463 +1,217 @@
-/**
- * ============================================================================
- * Windows 特定工具模块 (Windows Utilities)
- * ============================================================================
- * 
- * 功能说明：
- * 本模块提供了 Windows 平台特定的工具函数，包括进程管理、窗口操作等功能。
- * 使用 PowerShell 和 Win32 API 来实现这些功能。
- * 
- * 主要功能：
- * 1. 获取活跃窗口的进程 ID (PID)
- * 2. 通过 PID 获取窗口标题
- * 3. 通过 PID 获取进程的所有窗口标题
- * 4. 获取进程的父进程 ID
- * 5. 通过 PID 最小化窗口
- * 6. 获取磁盘类型信息
- * 
- * 导出的函数：
- * - getActiveWindowPID()         获取当前活跃窗口的进程 ID
- * - getWindowTitleByPID()        通过 PID 获取进程的主窗口标题
- * - getAllWindowTitlesByPID()    通过 PID 获取进程的所有窗口标题
- * - getParentProcessID()         获取进程的父进程 ID
- * - minimizeWindowByPID()        通过 PID 最小化窗口
- * - getDiskType()                获取磁盘类型信息（SSD/HDD）
- * 
- * 注意：所有函数仅支持 Windows 平台
- * 
- * ============================================================================
- */
+'use strict'
 
-const { exec } = require('child_process')
-const fs = require('fs')
-const path = require('path')
-const os = require('os')
+const { execFile } = require('child_process')
+const { win32: windowsPath } = require('path')
 
-/**
- * 检查是否为 Windows 平台
- * @returns {boolean}
- */
+const WINDOWS_ONLY = '仅支持 Windows 平台'
+const DISK_UNAVAILABLE = '无法获取磁盘类型，可能需要管理员权限或该盘符不存在'
+const MAX_PROCESS_ID = 0x7fffffff
+
+const WINDOW_API = `
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class MyHubWindowApi
+{
+    private const int Minimize = 6;
+
+    private delegate bool WindowVisitor(IntPtr window, IntPtr parameter);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint owner);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(WindowVisitor visitor, IntPtr parameter);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr window, int command);
+
+    public static uint ForegroundProcessId()
+    {
+        IntPtr foreground = GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return 0;
+
+        uint owner;
+        return GetWindowThreadProcessId(foreground, out owner) == 0 ? 0 : owner;
+    }
+
+    public static int RequestMinimize(uint processId)
+    {
+        int requests = 0;
+        EnumWindows(delegate(IntPtr window, IntPtr parameter) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner == processId && IsWindowVisible(window) && ShowWindowAsync(window, Minimize)) {
+                requests++;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return requests;
+    }
+}
+'@
+`
+
+function encodeScript(body) {
+  const header = '$ErrorActionPreference = "Stop"\n[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)'
+  return Buffer.from(`${header}\n${body}`, 'utf16le').toString('base64')
+}
+
+const scripts = {
+  foreground: encodeScript(`${WINDOW_API}\n[Console]::WriteLine([MyHubWindowApi]::ForegroundProcessId())`),
+  title: encodeScript(`
+$target = Get-Process -Id ([int]$env:MYHUB_WINDOW_TARGET_PID) -ErrorAction SilentlyContinue
+if ($target) { [Console]::WriteLine($target.MainWindowTitle) }
+`),
+  parent: encodeScript(`
+$targetId = [int]$env:MYHUB_WINDOW_TARGET_PID
+$target = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $targetId"
+if ($target) { [Console]::WriteLine($target.ParentProcessId) }
+`),
+  minimize: encodeScript(`${WINDOW_API}\n[Console]::WriteLine([MyHubWindowApi]::RequestMinimize([uint32]$env:MYHUB_WINDOW_TARGET_PID))`),
+  disk: encodeScript(`
+$partition = Get-Partition -DriveLetter ([char]$env:MYHUB_WINDOW_DRIVE) -ErrorAction SilentlyContinue | Select-Object -First 1
+if (!$partition) { return }
+
+$physical = Get-PhysicalDisk -DeviceNumber ([string]$partition.DiskNumber) -ErrorAction SilentlyContinue | Select-Object -First 1
+if (!$physical) { return }
+
+$details = @{
+    MediaType = [string]$physical.MediaType
+    FriendlyName = [string]$physical.FriendlyName
+    DeviceID = [string]$physical.DeviceID
+    Size = [uint64]$physical.Size
+    BusType = [string]$physical.BusType
+}
+[Console]::WriteLine(($details | ConvertTo-Json -Compress))
+`),
+}
+
 function isWindows() {
   return process.platform === 'win32'
 }
 
-/**
- * 获取当前活跃窗口的进程 ID (PID)
- * @returns {Promise<number>} 进程 ID
- */
-async function getActiveWindowPID() {
+function requireWindows() {
+  if (!isWindows()) throw new Error(WINDOWS_ONLY)
+}
+
+function runPowerShell(script, env = {}) {
   return new Promise((resolve, reject) => {
-    if (!isWindows()) {
-      reject(new Error('仅支持 Windows 平台'))
-      return
-    }
-    
-    // 使用临时文件执行 PowerShell 脚本，避免命令行转义问题
-    const psScript = `Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class Win32 {
-    [DllImport("user32.dll")]
-    public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-    public static uint GetForegroundWindowProcessId() {
-        IntPtr hWnd = GetForegroundWindow();
-        uint processId;
-        GetWindowThreadProcessId(hWnd, out processId);
-        return processId;
-    }
-}
-"@
-[Win32]::GetForegroundWindowProcessId()`
-    
-    const tempScriptPath = path.join(os.tmpdir(), `get_active_pid_${Date.now()}.ps1`)
-    
-    try {
-      fs.writeFileSync(tempScriptPath, psScript, 'utf8')
-      
-      // 使用 chcp 65001 设置代码页为 UTF-8，确保输出编码正确
-      exec(`chcp 65001 >nul & powershell -NoProfile -ExecutionPolicy Bypass -File "${tempScriptPath}"`, { encoding: 'utf8' }, (error, stdout, stderr) => {
-        // 清理临时文件
-        try {
-          if (fs.existsSync(tempScriptPath)) {
-            fs.unlinkSync(tempScriptPath)
-          }
-        } catch (cleanupError) {
-          // 忽略清理错误
-        }
-        
-        if (error) {
-          console.warn('获取活跃窗口 PID 失败:', error)
-          reject(error)
-          return
-        }
-        
-        const pid = parseInt(stdout.trim(), 10)
-        if (isNaN(pid)) {
-          reject(new Error('无法解析 PID'))
-          return
-        }
-        
-        resolve(pid)
-      })
-    } catch (writeError) {
-      console.error('写入临时脚本失败:', writeError)
-      reject(writeError)
-    }
-  })
-}
-
-/**
- * 通过 PID 获取进程的主窗口标题
- * @param {number} pid - 进程 ID
- * @returns {Promise<string|null>} 窗口标题，如果不存在则返回 null
- */
-async function getWindowTitleByPID(pid) {
-  return new Promise((resolve, reject) => {
-    if (!isWindows()) {
-      reject(new Error('仅支持 Windows 平台'))
-      return
-    }
-
-    // 使用临时文件执行 PowerShell 脚本，并确保输出使用 UTF-8 编码
-    const psScript = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$OutputEncoding = [System.Text.Encoding]::UTF8
-$process = Get-Process -Id ${pid} -ErrorAction SilentlyContinue
-if ($process -and $process.MainWindowTitle) {
-    [Console]::Out.WriteLine($process.MainWindowTitle)
-}`
-    
-    const tempScriptPath = path.join(os.tmpdir(), `get_window_title_${pid}_${Date.now()}.ps1`)
-    
-    try {
-      fs.writeFileSync(tempScriptPath, psScript, 'utf8')
-      
-      // 使用 chcp 65001 设置代码页为 UTF-8，确保输出编码正确
-      exec(`chcp 65001 >nul & powershell -NoProfile -ExecutionPolicy Bypass -File "${tempScriptPath}"`, { encoding: 'utf8' }, (error, stdout, stderr) => {
-        // 清理临时文件
-        try {
-          if (fs.existsSync(tempScriptPath)) {
-            fs.unlinkSync(tempScriptPath)
-          }
-        } catch (cleanupError) {
-          // 忽略清理错误
-        }
-        
-        if (error) {
-          // 如果进程不存在或没有窗口，返回 null
-          if (error.code === 1 || stdout.trim() === '') {
-            resolve(null)
-            return
-          }
-          reject(error)
-          return
-        }
-
-        const windowTitle = stdout.trim()
-        // 如果窗口标题为空，返回 null
-        resolve(windowTitle || null)
-      })
-    } catch (writeError) {
-      console.error(`写入临时脚本失败 (PID: ${pid}):`, writeError)
-      reject(writeError)
-    }
-  })
-}
-
-/**
- * 通过 PID 获取进程的所有窗口标题
- * @param {number} pid - 进程 ID
- * @returns {Promise<string[]>} 窗口标题数组
- */
-async function getAllWindowTitlesByPID(pid) {
-  return new Promise((resolve, reject) => {
-    if (!isWindows()) {
-      reject(new Error('仅支持 Windows 平台'))
-      return
-    }
-
-    // 使用临时文件执行 PowerShell 脚本，并确保输出使用 UTF-8 编码
-    const psScript = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$OutputEncoding = [System.Text.Encoding]::UTF8
-$titles = @()
-Get-Process | Where-Object { $_.Id -eq ${pid} } | ForEach-Object { 
-    if ($_.MainWindowTitle -and $_.MainWindowTitle.Trim() -ne '') { 
-        $titles += $_.MainWindowTitle.Trim() 
-    } 
-}
-$titles | Sort-Object -Unique | ForEach-Object { 
-    [Console]::Out.WriteLine($_)
-}`
-    
-    const tempScriptPath = path.join(os.tmpdir(), `get_all_window_titles_${pid}_${Date.now()}.ps1`)
-    
-    try {
-      fs.writeFileSync(tempScriptPath, psScript, 'utf8')
-      
-      // 使用 chcp 65001 设置代码页为 UTF-8，确保输出编码正确
-      exec(`chcp 65001 >nul & powershell -NoProfile -ExecutionPolicy Bypass -File "${tempScriptPath}"`, { encoding: 'utf8' }, (error, stdout, stderr) => {
-        // 清理临时文件
-        try {
-          if (fs.existsSync(tempScriptPath)) {
-            fs.unlinkSync(tempScriptPath)
-          }
-        } catch (cleanupError) {
-          // 忽略清理错误
-        }
-        
-        if (error) {
-          // 如果进程不存在或没有窗口，返回空数组
-          if (error.code === 1 || stdout.trim() === '') {
-            resolve([])
-            return
-          }
-          reject(error)
-          return
-        }
-
-        const output = stdout.trim()
-        if (!output) {
-          resolve([])
-          return
-        }
-
-        // 按行分割并过滤空字符串
-        const titles = output.split('\n')
-          .map(title => title.trim())
-          .filter(title => title !== '')
-        
-        resolve(titles)
-      })
-    } catch (writeError) {
-      console.error(`写入临时脚本失败 (PID: ${pid}):`, writeError)
-      reject(writeError)
-    }
-  })
-}
-
-/**
- * 获取进程的父进程 ID
- * @param {number} pid - 进程 ID
- * @returns {Promise<number>} 父进程 ID
- */
-async function getParentProcessID(pid) {
-  return new Promise((resolve, reject) => {
-    if (!isWindows()) {
-      reject(new Error('仅支持 Windows 平台'))
-      return
-    }
-
-    const psCommand = `Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}" | Select-Object -ExpandProperty ParentProcessId`
-
-    exec(`powershell -Command "${psCommand}"`, { encoding: 'utf8' }, (error, stdout, stderr) => {
+    execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', script], {
+      shell: false,
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 10000,
+      env: { ...process.env, ...env },
+    }, (error, stdout) => {
+      const output = stdout.trim()
       if (error) {
-        reject(error)
-        return
+        reject(Object.assign(error, { output }))
+      } else {
+        resolve(output)
       }
-
-      const parentPid = parseInt(stdout.trim(), 10)
-      if (isNaN(parentPid)) {
-        reject(new Error('无法解析父进程 PID'))
-        return
-      }
-
-      resolve(parentPid)
     })
   })
 }
 
-/**
- * 通过 PID 最小化窗口
- * @param {number} pid - 进程 ID
- * @returns {Promise<boolean>} 是否成功
- */
-async function minimizeWindowByPID(pid) {
-  return new Promise((resolve, reject) => {
-    if (!isWindows()) {
-      reject(new Error('仅支持 Windows 平台'))
-      return
-    }
-
-    // 使用 PowerShell 通过 PID 找到所有窗口并最小化
-    const psScript = `
-$targetPid = ${pid}
-$process = Get-Process -Id $targetPid -ErrorAction SilentlyContinue
-if (-not $process) {
-    Write-Output "NO_PROCESS"
-    exit
+function processId(value) {
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) value = Number(value)
+  return Number.isInteger(value) && value > 0 && value <= MAX_PROCESS_ID ? value : null
 }
 
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public class Win32 {
-    [DllImport("user32.dll")]
-    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-    [DllImport("user32.dll")]
-    public static extern bool IsWindowVisible(IntPtr hWnd);
-    [DllImport("user32.dll")]
-    public static extern bool EnumWindows(EnumWindowsProc enumProc, IntPtr lParam);
-    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-    [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-    
-    public static int targetPid = ${pid};
-    public static int minimizedCount = 0;
-    
-    public static bool MinimizeWindowsByPid(IntPtr hWnd, IntPtr lParam) {
-        uint processId;
-        GetWindowThreadProcessId(hWnd, out processId);
-        if ((int)processId == targetPid && IsWindowVisible(hWnd)) {
-            ShowWindow(hWnd, 6); // SW_MINIMIZE = 6
-            minimizedCount++;
-        }
-        return true;
-    }
-    
-    public static int MinimizeAllWindowsByPid() {
-        targetPid = ${pid};
-        minimizedCount = 0;
-        EnumWindows(MinimizeWindowsByPid, IntPtr.Zero);
-        return minimizedCount;
-    }
-}
-"@
-
-$minimizedCount = [Win32]::MinimizeAllWindowsByPid()
-if ($minimizedCount -gt 0) {
-    Write-Output "SUCCESS:$minimizedCount"
-} else {
-    Write-Output "NO_WINDOW"
-}
-`
-    
-    // 将脚本保存到临时文件，避免命令行转义问题
-    const tempScriptPath = path.join(os.tmpdir(), `minimize_${pid}_${Date.now()}.ps1`)
-    
-    try {
-      fs.writeFileSync(tempScriptPath, psScript, 'utf8')
-      
-      exec(`powershell -ExecutionPolicy Bypass -File "${tempScriptPath}"`, { encoding: 'utf8' }, (error, stdout, stderr) => {
-        // 清理临时文件
-        try {
-          if (fs.existsSync(tempScriptPath)) {
-            fs.unlinkSync(tempScriptPath)
-          }
-        } catch (cleanupError) {
-          // 忽略清理错误
-        }
-        
-        if (error) {
-          console.warn(`最小化窗口失败 (PID: ${pid}):`, error.message)
-          if (error.code === 1) {
-            resolve(false)
-            return
-          }
-          reject(error)
-          return
-        }
-        
-        const output = stdout.trim()
-        if (output.startsWith('SUCCESS:')) {
-          const count = parseInt(output.split(':')[1]) || 0
-          console.log(`成功最小化 ${count} 个窗口 (PID: ${pid})`)
-          resolve(count > 0)
-        } else if (output === 'NO_WINDOW') {
-          console.log(`进程 ${pid} 没有可见窗口`)
-          resolve(false)
-        } else if (output === 'NO_PROCESS') {
-          console.log(`进程 ${pid} 不存在`)
-          resolve(false)
-        } else {
-          // 如果没有输出，也尝试返回 true（可能命令执行成功但没有输出）
-          resolve(true)
-        }
-      })
-    } catch (writeError) {
-      console.error(`写入临时脚本失败 (PID: ${pid}):`, writeError)
-      reject(writeError)
-    }
-  })
+function readCounter(output, message) {
+  if (!/^\d+$/.test(output)) throw new Error(message)
+  return Number(output)
 }
 
-/**
- * 获取磁盘类型信息（SSD/HDD）
- * @param {string} filePath - 文件路径（用于确定磁盘）
- * @returns {Promise<Object>} { success: boolean, driveLetter?: string, mediaType?: string, friendlyName?: string, deviceId?: string, size?: number, sizeGB?: number, busType?: string, error?: string }
- */
-async function getDiskType(filePath) {
-  if (!isWindows()) {
-    return { success: false, error: '仅支持 Windows 平台' }
-  }
+async function getActiveWindowPID() {
+  requireWindows()
+  return readCounter(await runPowerShell(scripts.foreground), '无法解析 PID')
+}
+
+async function getWindowTitleByPID(pid) {
+  requireWindows()
+  const target = processId(pid)
+  if (target === null) return null
 
   try {
-    const path = require('path')
-    
-    // 提取盘符
-    const driveLetter = path.parse(filePath).root.replace('\\', '').replace('/', '')
-    if (!driveLetter) {
-      return { success: false, error: '无法从路径提取盘符' }
-    }
-    
-    return new Promise((resolve) => {
-      const psCommand = `Get-PhysicalDisk | Get-Disk | Get-Partition | Where-Object { $_.DriveLetter -eq '${driveLetter[0]}' } | ForEach-Object { 
-  $disk = Get-Disk -Number $_.DiskNumber
-  $physicalDisk = Get-PhysicalDisk | Where-Object { $_.DeviceID -eq $disk.Number }
-  @{
-    MediaType = $physicalDisk.MediaType
-    FriendlyName = $physicalDisk.FriendlyName
-    DeviceID = $physicalDisk.DeviceID
-    Size = $physicalDisk.Size
-    BusType = $physicalDisk.BusType
-  } | ConvertTo-Json
-}`
-      
-      let output = ''
-      
-      const powershell = exec(`powershell -Command "${psCommand}"`, { encoding: 'utf8' })
-      
-      powershell.stdout.on('data', (data) => {
-        output += data
-      })
-      
-      powershell.on('close', (code) => {
-        const trimmedOutput = output.trim()
-        if (!trimmedOutput || trimmedOutput === '{}') {
-          // 如果命令失败或返回空对象，返回错误
-          resolve({ success: false, error: '无法获取磁盘类型，可能需要管理员权限或该盘符不存在' })
-          return
-        }
-
-        try {
-          const disk = JSON.parse(trimmedOutput)
-          // 检查是否成功获取到磁盘信息
-          if (!disk.MediaType && !disk.DeviceID) {
-            resolve({ success: false, error: '无法获取磁盘类型信息' })
-            return
-          }
-          
-          const mediaType = disk.MediaType || 'Unknown'
-          
-          resolve({
-            success: true,
-            driveLetter: driveLetter,
-            mediaType: mediaType, // SSD, HDD, 或其他
-            friendlyName: disk.FriendlyName || '未知磁盘',
-            deviceId: disk.DeviceID,
-            size: disk.Size || 0,
-            sizeGB: disk.Size ? Math.round(disk.Size / (1024 * 1024 * 1024)) : 0,
-            busType: disk.BusType || 'Unknown'
-          })
-        } catch (parseError) {
-          console.error('解析磁盘类型失败:', parseError, '原始输出:', output)
-          resolve({ success: false, error: '解析磁盘类型失败: ' + parseError.message })
-        }
-      })
-    })
+    return (await runPowerShell(scripts.title, { MYHUB_WINDOW_TARGET_PID: String(target) })) || null
   } catch (error) {
-    console.error('获取磁盘类型异常:', error)
-    return { success: false, error: error.message }
+    if (error.code === 1 || error.output === '') return null
+    throw error
+  }
+}
+
+async function getAllWindowTitlesByPID(pid) {
+  // The compatibility API exposes the main window title as a list.
+  const title = await getWindowTitleByPID(pid)
+  return title ? title.split(/\r?\n/).map(line => line.trim()).filter(Boolean) : []
+}
+
+async function getParentProcessID(pid) {
+  requireWindows()
+  const target = processId(pid)
+  const invalid = '无法解析父进程 PID'
+  if (target === null) throw new Error(invalid)
+  const output = await runPowerShell(scripts.parent, { MYHUB_WINDOW_TARGET_PID: String(target) })
+  return readCounter(output, invalid)
+}
+
+async function minimizeWindowByPID(pid) {
+  requireWindows()
+  const target = processId(pid)
+  if (target === null) return false
+
+  try {
+    const output = await runPowerShell(scripts.minimize, { MYHUB_WINDOW_TARGET_PID: String(target) })
+    return /^\d+$/.test(output) && Number(output) > 0
+  } catch (error) {
+    if (error.code === 1) return false
+    throw error
+  }
+}
+
+async function getDiskType(filePath) {
+  if (!isWindows()) return { success: false, error: WINDOWS_ONLY }
+  const root = typeof filePath === 'string' ? windowsPath.parse(filePath).root : ''
+  const drive = /^([a-z]):[\\/]?$/i.exec(root)
+  if (!drive) return { success: false, error: '无法从路径提取盘符' }
+
+  let output
+  try {
+    output = await runPowerShell(scripts.disk, { MYHUB_WINDOW_DRIVE: drive[1] })
+  } catch {
+    return { success: false, error: DISK_UNAVAILABLE }
+  }
+  if (!output) return { success: false, error: DISK_UNAVAILABLE }
+
+  let disk
+  try {
+    disk = JSON.parse(output)
+  } catch (error) {
+    return { success: false, error: '解析磁盘类型失败: ' + error.message }
+  }
+  if (!disk?.MediaType && !disk?.DeviceID) {
+    return { success: false, error: '无法获取磁盘类型信息' }
+  }
+
+  const size = disk.Size || 0
+  return {
+    success: true,
+    driveLetter: drive[1] + ':',
+    mediaType: disk.MediaType || 'Unknown',
+    friendlyName: disk.FriendlyName || '未知磁盘',
+    deviceId: disk.DeviceID,
+    size,
+    sizeGB: Math.round(size / (1024 ** 3)),
+    busType: disk.BusType || 'Unknown',
   }
 }
 
@@ -468,6 +222,5 @@ module.exports = {
   getAllWindowTitlesByPID,
   getParentProcessID,
   minimizeWindowByPID,
-  getDiskType
+  getDiskType,
 }
-

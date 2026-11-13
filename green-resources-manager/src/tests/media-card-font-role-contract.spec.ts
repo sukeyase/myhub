@@ -11,7 +11,7 @@ function readSource(...parts: string[]): string {
 }
 
 const mediaCardPath = resolve(process.cwd(), 'src/components/MediaCard.vue')
-const funTagPath = resolve(process.cwd(), 'src/fun-ui/basic/Tag/FunTag.vue')
+const funTagPath = resolve(process.cwd(), 'src/components/common/AppTag.vue')
 const mediaCardSource = readFileSync(mediaCardPath, 'utf8')
 const funTagSource = readFileSync(funTagPath, 'utf8')
 const appearanceSource = readSource('composables', 'useAppearance.ts')

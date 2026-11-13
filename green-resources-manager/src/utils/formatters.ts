@@ -1,124 +1,74 @@
-/**
- * 格式化工具函数
- */
-
-/**
- * 格式化日期时间为字符串
- * @param {Date} date - 日期对象
- * @returns {string} 格式化后的日期时间字符串
- */
-export function formatDateTime(date) {
-  // 格式化为：YYYY-MM-DD HH:mm:ss
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hours = String(date.getHours()).padStart(2, '0')
-  const minutes = String(date.getMinutes()).padStart(2, '0')
-  const seconds = String(date.getSeconds()).padStart(2, '0')
-  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
+type AccessLabels = {
+  neverAccessed?: string
+  justAccessed?: string
+  yesterdayAccessed?: string
+  accessAction?: string
 }
 
-/**
- * 格式化游戏时长
- * @param {number} seconds - 秒数
- * @returns {string} 格式化后的时长字符串
- */
-export function formatPlayTime(seconds) {
-  if (!seconds) return '未游玩'
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const remainingSeconds = seconds % 60
-  
-  if (hours > 0) {
-    return `${hours}小时 ${minutes}分钟 ${remainingSeconds}秒`
-  } else if (minutes > 0) {
-    return `${minutes}分钟 ${remainingSeconds}秒`
-  } else {
-    return `${remainingSeconds}秒`
+function twoDigits(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function splitDuration(seconds: number) {
+  const whole = Math.floor(seconds)
+  return {
+    hours: Math.floor(whole / 3600),
+    minutes: Math.floor(whole / 60) % 60,
+    seconds: whole % 60,
   }
 }
 
-/**
- * 格式化最后游玩时间
- * @param {string} dateString - 日期字符串
- * @param {object} texts - 可选的文本配置，包含 neverAccessed, justAccessed, yesterdayAccessed, accessAction
- * @returns {string} 格式化后的相对时间字符串
- */
-export function formatLastPlayed(dateString, texts?: { neverAccessed?: string; justAccessed?: string; yesterdayAccessed?: string; accessAction?: string }) {
-  if (!dateString) return texts?.neverAccessed || '从未游玩'
+export function formatDateTime(date: Date): string {
+  if (Number.isNaN(date.getTime())) return '未知'
+  const day = [date.getFullYear(), twoDigits(date.getMonth() + 1), twoDigits(date.getDate())].join('-')
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(twoDigits).join(':')
+  return day + ' ' + time
+}
+
+export function formatPlayTime(seconds: number | undefined | null): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '未游玩'
+  const parts = splitDuration(seconds)
+  const text = [parts.seconds + '秒']
+  if (parts.hours || parts.minutes) text.unshift(parts.minutes + '分钟')
+  if (parts.hours) text.unshift(parts.hours + '小时')
+  return text.join(' ')
+}
+
+export function formatLastPlayed(dateString: string | undefined | null, labels?: AccessLabels): string {
+  if (!dateString) return labels?.neverAccessed || '从未游玩'
+
   const date = new Date(dateString)
-  const now = new Date()
-  const diffTime = Math.abs(now.getTime() - date.getTime())
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24))
-  const diffHours = Math.floor(diffTime / (1000 * 60 * 60))
-  const diffMinutes = Math.floor(diffTime / (1000 * 60))
-  
-  // 如果是今天（同一天）
-  if (diffDays === 0) {
-    if (diffMinutes < 1) return texts?.justAccessed || '刚刚'
-    if (diffMinutes < 60) return `${diffMinutes}分钟前`
-    if (diffHours < 24) return `${diffHours}小时前`
-  }
-  
-  // 如果是昨天
-  if (diffDays === 1) return texts?.yesterdayAccessed || '昨天'
-  if (diffDays < 7) return `${diffDays}天前`
-  if (diffDays < 30) return `${Math.floor(diffDays / 7)}周前`
+  const timestamp = date.getTime()
+  if (Number.isNaN(timestamp)) return '未知'
+
+  const minutes = Math.floor(Math.abs(Date.now() - timestamp) / 60_000)
+  if (minutes < 1) return labels?.justAccessed || '刚刚'
+  if (minutes < 60) return minutes + '分钟前'
+  if (minutes < 1440) return Math.floor(minutes / 60) + '小时前'
+
+  const days = Math.floor(minutes / 1440)
+  if (days === 1) return labels?.yesterdayAccessed || '昨天'
+  if (days < 7) return days + '天前'
+  if (days < 30) return Math.floor(days / 7) + '周前'
   return formatDateTime(date)
 }
 
-/**
- * 格式化日期
- * @param {string} dateString - 日期字符串
- * @returns {string} 格式化后的日期字符串
- */
-export function formatDate(dateString) {
-  if (!dateString) return '未知'
-  const date = new Date(dateString)
-  return formatDateTime(date)
+export function formatDate(dateString: string | undefined | null): string {
+  return dateString ? formatDateTime(new Date(dateString)) : '未知'
 }
 
-/**
- * 格式化第一次游玩时间
- * @param {string} dateString - 日期字符串
- * @returns {string} 格式化后的日期字符串
- */
-export function formatFirstPlayed(dateString) {
-  if (!dateString) return '从未游玩'
-  const date = new Date(dateString)
-  return formatDateTime(date)
+export function formatFirstPlayed(dateString: string | undefined | null): string {
+  return dateString ? formatDate(dateString) : '从未游玩'
 }
 
-/**
- * 格式化音频/视频时长（秒数）
- * 超过1小时显示 HH:MM:SS，否则显示 MM:SS
- * @param {number} seconds - 秒数
- * @param {string} unknownText - 未知时长的显示文本，默认为 '未知时长'
- * @returns {string} 格式化后的时长字符串
- */
-export function formatDuration(seconds: number | undefined | null, unknownText: string = '未知时长'): string {
-  if (!seconds || seconds === 0 || isNaN(seconds)) return unknownText
-  
-  const hours = Math.floor(seconds / 3600)
-  const mins = Math.floor((seconds % 3600) / 60)
-  const secs = Math.floor(seconds % 60)
-  
-  // 如果超过1小时，显示时分秒格式 (HH:MM:SS)
-  // 如果不超过1小时，只显示分秒格式 (MM:SS)
-  if (hours > 0) {
-    return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
-  }
-  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+export function formatDuration(seconds: number | undefined | null, unknownText = '未知时长'): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return unknownText
+  const parts = splitDuration(seconds)
+  const columns = [parts.minutes, parts.seconds]
+  if (parts.hours) columns.unshift(parts.hours)
+  return columns.map(twoDigits).join(':')
 }
 
-/**
- * 格式化视频时长（分钟数）
- * 将分钟转换为秒后格式化
- * @param {number} minutes - 分钟数
- * @param {string} unknownText - 未知时长的显示文本，默认为 '未知时长'
- * @returns {string} 格式化后的时长字符串
- */
-export function formatVideoDuration(minutes: number | undefined | null, unknownText: string = '未知时长'): string {
-  if (!minutes || minutes === 0 || isNaN(minutes)) return unknownText
-  return formatDuration(minutes * 60, unknownText)
+export function formatVideoDuration(minutes: number | undefined | null, unknownText = '未知时长'): string {
+  return formatDuration(minutes == null ? minutes : minutes * 60, unknownText)
 }

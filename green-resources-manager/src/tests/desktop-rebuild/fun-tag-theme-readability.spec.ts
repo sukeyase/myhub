@@ -7,7 +7,7 @@ import * as postcss from 'postcss'
 import FunTag from '../../fun-ui/basic/Tag/FunTag.vue'
 
 const srcRoot = resolve(process.cwd(), 'src')
-const funTagPath = resolve(srcRoot, 'fun-ui/basic/Tag/FunTag.vue')
+const funTagPath = resolve(srcRoot, 'components/common/AppTag.vue')
 const mainScssPath = resolve(srcRoot, 'main.scss')
 
 const colorStyleSources = [

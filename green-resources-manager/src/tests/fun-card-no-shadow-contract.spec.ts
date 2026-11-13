@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import FunCard from '../fun-ui/data-display/Card/FunCard.vue'
 
-const componentPath = resolve(process.cwd(), 'src/fun-ui/data-display/Card/FunCard.vue')
+const componentPath = resolve(process.cwd(), 'src/components/common/AppCard.vue')
 const scopeId = 'fun-card-no-shadow-contract'
 const scopeAttribute = '[data-v-fun-card-no-shadow-contract]'
 const mounted: VueWrapper[] = []

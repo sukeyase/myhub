@@ -1,428 +1,277 @@
-/**
- * 刮削库数据库操作模块
- * 独立的 SQLite 数据库文件：scraper-library.db
- * 每个资源类型一张表，结构：_id, jsonData, updateTime, author
- * 与主存档共用同一 SaveData 目录，确保路径一致
- */
+const fs = require('node:fs')
+const path = require('node:path')
+const sqlite = require('./sqlite')
+const { RESOURCE_TABLES } = require('./resource-table-map')
+const {
+  canonicalResourceIdentity,
+  identityToTableName,
+  TABLE_LEGACY_DEFAULT_TYPE,
+} = require('./resource-identity')
+const { syncEntityTagsTx } = require('./tag-index-repository')
 
-const path = require('path')
-const fs = require('fs')
+const SCRAPER_FILENAME = 'scraper-library.db'
+const RESOURCE_PATH_KEYS = ['resourcePath', 'executablePath', 'filePath', 'folderPath']
+const MATCH_FIELDS = new Set(['resourceFileName', 'resourceFolderName'])
+const IDENTITY_FIELDS = new Set(['id', 'resourceType', 'resource_type'])
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
-const RESOURCE_TABLES = [
-  'games', 'manga', 'audio', 'novel', 'video',
-  'software', 'website', 'singleImage', 'other', 'videoFolder'
-]
-
-/**
- * 获取刮削库数据库文件路径
- * 使用与主存档相同的 SaveData 目录
- */
-function getScraperDbPath() {
-  const sqliteDemo = require('./sqlite')
-  const saveDataDir = sqliteDemo.getSaveDataDirectory()
-  
-  if (!fs.existsSync(saveDataDir)) {
-    fs.mkdirSync(saveDataDir, { recursive: true })
-    console.log('[ScraperDB] 已创建 SaveData 目录:', saveDataDir)
-  }
-  
-  return path.join(saveDataDir, 'scraper-library.db')
-}
-
-/**
- * 确保刮削库表存在
- * 每个资源类型一张表：_id, jsonData, updateTime, author
- */
-function ensureScraperTables(db) {
-  for (const tableName of RESOURCE_TABLES) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS "${tableName}" (
-        _id INTEGER PRIMARY KEY AUTOINCREMENT,
-        jsonData TEXT NOT NULL,
-        updateTime TEXT NOT NULL,
-        author TEXT
-      )
-    `)
+function parseRecord(text) {
+  try {
+    const value = JSON.parse(text)
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch {
+    return null
   }
 }
 
-/**
- * 将待写入刮削库的对象中的 resourcePath 按表类型处理：
- * - website：完整保留 resourcePath（URL），不替换
- * - 其它：不保存完整路径，替换为 resourceFileName、resourceFolderName
- *   - 资源为文件时：fileName=文件名，folderName=所在文件夹名
- *   - 资源为文件夹时：fileName=路径最后一段（资源文件夹名），folderName=父文件夹名
- * @param {object} data 待写入的对象
- * @param {string} tableName 表名，用于判断是否为 website
- */
-function replaceResourcePathWithFileNameAndFolder(data, tableName) {
-  if (!data || typeof data.resourcePath === 'undefined') return data
-  // 网站类：resourcePath 为 URL，完整保存
-  if (tableName === 'website') return data
-  const fullPath = String(data.resourcePath || '').trim()
-  const fileName = fullPath ? path.basename(fullPath) : ''
-  const dirPath = fullPath ? path.dirname(fullPath) : ''
-  const folderName = dirPath ? path.basename(dirPath) : ''
-  const { resourcePath, ...rest } = data
-  return { ...rest, resourceFileName: fileName, resourceFolderName: folderName }
+function withDatabase(file, options, use) {
+  const Database = require('better-sqlite3')
+  const db = new Database(file, options)
+  try {
+    return use(db)
+  } finally {
+    db.close()
+  }
 }
 
-/**
- * 从主存档导入数据到刮削库
- * 每资源一表，每行：_id, jsonData, updateTime, author
- * resourcePath 不写入刮削库，改为写入 resourceFileName、resourceFolderName
- * @param {Record<string, string[]>} [scrapableFieldsByTable] 各表可刮削字段名列表；若提供则只保存这些字段，否则保存除 id 外全部
- * @param {string} [sourceDbPath] 存档数据库路径；若提供则从该文件读取，否则从默认主存档路径读取
- * @returns {Promise<{ ok: boolean, count?: number, message?: string }>}
- */
+function withLibrary(use) {
+  const file = path.join(path.dirname(sqlite.getDatabasePath()), SCRAPER_FILENAME)
+  return withDatabase(file, {}, db => {
+    db.transaction(() => {
+      for (const table of RESOURCE_TABLES) {
+        db.exec('CREATE TABLE IF NOT EXISTS "' + table + '" (' +
+          '_id INTEGER PRIMARY KEY AUTOINCREMENT, jsonData TEXT NOT NULL, updateTime TEXT NOT NULL, author TEXT)')
+      }
+    }).immediate()
+    return use(db)
+  })
+}
+
+function attempt(operation, use) {
+  try {
+    return use()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error('[ScraperDB] ' + operation + '失败:', message)
+    return { ok: false, message }
+  }
+}
+
+function hasTable(db, table) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table))
+}
+
+function withTableRows(db, table, order = '') {
+  return db.prepare('SELECT _id, jsonData, updateTime, author FROM "' + table + '"' + order)
+}
+
+function libraryRecords(db, external = false) {
+  const rows = []
+  for (const sourceTable of RESOURCE_TABLES) {
+    if (external && !hasTable(db, sourceTable)) continue
+    try {
+      const records = withTableRows(db, sourceTable, ' ORDER BY _id DESC').iterate()
+      for (const record of records) rows.push({ ...record, sourceTable })
+    } catch (error) {
+      if (!external) throw error
+      // External libraries may have only some of the resource tables.
+    }
+  }
+  return rows.sort((first, second) => String(second.updateTime || '').localeCompare(String(first.updateTime || '')))
+}
+
+function archiveAuthor(db) {
+  if (!hasTable(db, 'user')) return null
+  // The archive format originally stored user_data; newer saves use jsonData.
+  try {
+    const row = db.prepare('SELECT * FROM user WHERE id = ?').get('main')
+    const author = (parseRecord(row?.jsonData) ?? parseRecord(row?.user_data))?.name
+    return author ? String(author).trim() || null : null
+  } catch {
+    return null
+  }
+}
+
+function textKey(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : ''
+}
+
+function firstPath(resource) {
+  return RESOURCE_PATH_KEYS.map(key => resource[key]).find(value => typeof value === 'string' && value.trim()) || ''
+}
+
+function localPathParts(value) {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return { name: '', parent: '', folder: '' }
+  // Archives can move between hosts. Select the syntax from the stored path.
+  const syntax = /^[a-z]:/i.test(raw) || raw.includes('\\') ? path.win32 : path.posix
+  const normalized = syntax.normalize(raw)
+  const directory = syntax.dirname(normalized)
+  return {
+    name: syntax.basename(normalized),
+    parent: directory === '.' ? '' : directory.replace(/\\/g, '/').toLowerCase(),
+    folder: directory === '.' ? '' : syntax.basename(directory),
+  }
+}
+
+function websiteParent(value) {
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      return (url.origin + path.posix.dirname(url.pathname)).toLowerCase()
+    }
+  } catch {
+    // Legacy website rows may also contain local shortcuts.
+  }
+  return localPathParts(value).parent
+}
+
+function portableRecord(table, row, allowedFields) {
+  let data = { ...parseRecord(row.jsonData), id: row.id }
+  if (Array.isArray(allowedFields) && allowedFields.length > 0) {
+    data = Object.fromEntries(allowedFields
+      .filter(key => typeof key === 'string' && Object.hasOwn(data, key))
+      .map(key => [key, data[key]]))
+  }
+  if (table === 'website') return data
+
+  const source = firstPath(data)
+  if (!source && !RESOURCE_PATH_KEYS.some(key => Object.hasOwn(data, key))) return data
+  const { name, folder } = localPathParts(source)
+  for (const key of RESOURCE_PATH_KEYS) delete data[key]
+  return { ...data, resourceFileName: name, resourceFolderName: folder }
+}
+
 async function scraperDbImportFromArchive(scrapableFieldsByTable, sourceDbPath) {
-  try {
-    const Database = require('better-sqlite3')
-    
-    const mainDbPath = sourceDbPath && typeof sourceDbPath === 'string' && fs.existsSync(sourceDbPath)
-      ? sourceDbPath
-      : require('./sqlite').getDatabasePath()
-    const mainDb = new Database(mainDbPath, { readonly: true })
-    
-    const scraperDbPath = getScraperDbPath()
-    const scraperDb = new Database(scraperDbPath)
-    ensureScraperTables(scraperDb)
-    
-    const updateTime = new Date().toISOString()
-    let totalImported = 0
-
-    // 从 user 表读取当前用户名，作为导入数据的 author
-    let userName = null
-    try {
-      const userRow = mainDb.prepare('SELECT user_data FROM user WHERE id = ?').get('main')
-      if (userRow?.user_data) {
-        const userData = JSON.parse(userRow.user_data)
-        userName = userData?.name ? String(userData.name).trim() || null : null
-      }
-    } catch (e) {
-      console.warn('[ScraperDB] 读取 user 表失败，author 将为空:', e?.message)
+  return attempt('导入', () => {
+    if (sourceDbPath != null && sourceDbPath !== '' &&
+        (typeof sourceDbPath !== 'string' || !fs.existsSync(sourceDbPath))) {
+      return { ok: false, message: '找不到指定的存档数据库' }
     }
-    
-    const transaction = scraperDb.transaction(() => {
-      for (const tableName of RESOURCE_TABLES) {
-        scraperDb.exec(`DELETE FROM "${tableName}"`)
-        
-        const tableExists = mainDb.prepare(`
-          SELECT name FROM sqlite_master WHERE type='table' AND name=?
-        `).get(tableName)
-        if (!tableExists) {
-          console.log(`[ScraperDB] 主存档表 ${tableName} 不存在，跳过`)
-          continue
-        }
-        
-        const rows = mainDb.prepare(`SELECT id, jsonData FROM "${tableName}"`).all()
-        console.log(`[ScraperDB] 从 ${tableName} 读取 ${rows.length} 条记录`)
-        
-        const allowedKeys = scrapableFieldsByTable && Array.isArray(scrapableFieldsByTable[tableName])
-          ? scrapableFieldsByTable[tableName]
-          : null
-        
-        const insertStmt = scraperDb.prepare(`
-          INSERT INTO "${tableName}" (jsonData, updateTime, author)
-          VALUES (?, ?, ?)
-        `)
-        
-        for (const row of rows) {
-          let dataToSave
-          try {
-            dataToSave = row.jsonData ? JSON.parse(row.jsonData) : {}
-          } catch {
-            dataToSave = {}
-          }
-          dataToSave.id = row.id
-          if (allowedKeys && allowedKeys.length > 0) {
-            const filtered = {}
-            for (const key of allowedKeys) {
-              if (key in dataToSave) filtered[key] = dataToSave[key]
+    const archivePath = sourceDbPath || sqlite.getDatabasePath()
+    return withDatabase(archivePath, { readonly: true, fileMustExist: true }, archive => {
+      return archive.transaction(() => {
+        const author = archiveAuthor(archive)
+        const timestamp = new Date().toISOString()
+        return withLibrary(library => library.transaction(() => {
+          let count = 0
+          for (const table of RESOURCE_TABLES) {
+            library.prepare('DELETE FROM "' + table + '"').run()
+            if (!hasTable(archive, table)) continue
+            const insert = library.prepare('INSERT INTO "' + table + '" (jsonData, updateTime, author) VALUES (?, ?, ?)')
+            const records = archive.prepare('SELECT id, jsonData FROM "' + table + '"').iterate()
+            for (const record of records) {
+              const payload = portableRecord(table, record, scrapableFieldsByTable?.[table])
+              insert.run(JSON.stringify(payload), timestamp, author)
+              count++
             }
-            dataToSave = filtered
           }
-          dataToSave = replaceResourcePathWithFileNameAndFolder(dataToSave, tableName)
-          const jsonData = JSON.stringify(dataToSave)
-          insertStmt.run(jsonData, updateTime, userName)
-          totalImported++
-        }
-      }
+          return { ok: true, count }
+        }).immediate())
+      })()
     })
-    
-    transaction()
-    
-    mainDb.close()
-    scraperDb.close()
-    
-    console.log(`[ScraperDB] 导入完成，共 ${totalImported} 条记录`)
-    return { ok: true, count: totalImported }
-  } catch (err) {
-    console.error('[ScraperDB] 导入失败:', err.message, err.stack)
-    return { ok: false, message: err.message }
-  }
+  })
 }
 
-/**
- * 获取刮削库所有数据
- * 直接返回原始数据，不做任何转换（jsonData 保持为字符串）
- * @returns {Promise<{ ok: boolean, data?: Array<any>, message?: string }>}
- */
 async function scraperDbGetAll() {
-  try {
-    const Database = require('better-sqlite3')
-    const scraperDbPath = getScraperDbPath()
-    const db = new Database(scraperDbPath)
-    ensureScraperTables(db)
-    
-    const allRows = []
-    for (const tableName of RESOURCE_TABLES) {
-      const rows = db.prepare(`SELECT _id, jsonData, updateTime, author FROM "${tableName}" ORDER BY _id DESC`).all()
-      for (const row of rows) {
-        allRows.push({
-          _id: row._id,
-          sourceTable: tableName,
-          updateTime: row.updateTime,
-          author: row.author,
-          jsonData: row.jsonData
-        })
-      }
-    }
-    
-    allRows.sort((a, b) => (b.updateTime || '').localeCompare(a.updateTime || ''))
-    db.close()
-    return { ok: true, data: allRows }
-  } catch (err) {
-    console.error('[ScraperDB] 获取数据失败:', err.message)
-    return { ok: false, message: err.message }
-  }
+  return attempt('读取', () => withLibrary(db => db.transaction(() => ({ ok: true, data: libraryRecords(db) }))()))
 }
 
-/**
- * 搜索刮削库：按同名或同文件夹匹配
- * @param {string} sourceTable - 资源表名（games, novel, video 等）
- * @param {string} name - 资源名称
- * @param {string} resourcePath - 资源路径（用于提取文件夹）
- * @returns {Promise<{ ok: boolean, matches?: Array<{ _id, sourceTable, updateTime, author, jsonData }>, message?: string }>}
- */
 async function scraperDbSearch(sourceTable, name, resourcePath) {
-  try {
-    const Database = require('better-sqlite3')
-    const scraperDbPath = getScraperDbPath()
-    const db = new Database(scraperDbPath)
-    ensureScraperTables(db)
-
-    if (!RESOURCE_TABLES.includes(sourceTable)) {
-      db.close()
-      return { ok: false, message: `无效的资源表: ${sourceTable}` }
-    }
-
-    const rows = db.prepare(`SELECT _id, jsonData, updateTime, author FROM "${sourceTable}"`).all()
-    const nameNorm = (name || '').trim().toLowerCase()
-    const itemDir = resourcePath ? path.dirname(path.normalize(resourcePath)).toLowerCase().replace(/\\/g, '/') : ''
-
+  if (!RESOURCE_TABLES.has(sourceTable)) return { ok: false, message: '无效的资源表: ' + sourceTable }
+  return attempt('搜索', () => withLibrary(db => {
+    const isWebsite = sourceTable === 'website'
+    const queryName = textKey(name)
+    const query = localPathParts(resourcePath)
+    const queryParent = isWebsite ? websiteParent(resourcePath) : query.parent
     const matches = []
-    for (const row of rows) {
-      let data
-      try {
-        data = JSON.parse(row.jsonData)
-      } catch (e) {
-        continue
-      }
-      const scrapedName = (data.name || '').trim().toLowerCase()
-      const scrapedPath = data.resourcePath || data.executablePath || data.filePath || ''
-      const scrapedDir = scrapedPath ? path.dirname(path.normalize(scrapedPath)).toLowerCase().replace(/\\/g, '/') : ''
-
-      const matchByName = nameNorm && scrapedName && nameNorm === scrapedName
-      const matchByFolder = itemDir && scrapedDir && itemDir === scrapedDir
-
-      if (matchByName || matchByFolder) {
-        matches.push({
-          _id: row._id,
-          sourceTable,
-          updateTime: row.updateTime,
-          author: row.author,
-          jsonData: row.jsonData,
-          matchType: matchByName && matchByFolder ? 'name+folder' : matchByName ? 'name' : 'folder'
-        })
+    for (const row of withTableRows(db, sourceTable).iterate()) {
+      const data = parseRecord(row.jsonData)
+      if (!data) continue
+      const nameMatches = Boolean(queryName && queryName === textKey(data.name))
+      const sourcePath = firstPath(data)
+      const sourceParent = isWebsite ? websiteParent(sourcePath) : localPathParts(sourcePath).parent
+      const folderMatches = sourceParent
+        ? Boolean(queryParent && queryParent === sourceParent)
+        : Boolean(!isWebsite && query.folder && textKey(query.folder) === textKey(data.resourceFolderName))
+      if (nameMatches || folderMatches) {
+        const matchType = nameMatches && folderMatches ? 'name+folder' : nameMatches ? 'name' : 'folder'
+        matches.push({ ...row, sourceTable, matchType })
       }
     }
-
-    db.close()
     return { ok: true, matches }
-  } catch (err) {
-    console.error('[ScraperDB] 搜索失败:', err.message)
-    return { ok: false, message: err.message }
-  }
+  }))
 }
 
-/**
- * 将刮削数据应用到主存档的指定资源（仅补全空字段）
- * @param {string} sourceTable - 资源表名
- * @param {number} mainResourceId - 主存档资源 id
- * @param {string} jsonData - 刮削库的 jsonData 字符串
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
+function isEmpty(value) {
+  return value === null || value === undefined || value === ''
+}
+
 async function scraperDbApplyToResource(sourceTable, mainResourceId, jsonData) {
-  try {
-    const Database = require('better-sqlite3')
-    const mainDbPath = require('./sqlite').getDatabasePath()
-    const db = new Database(mainDbPath)
+  if (!RESOURCE_TABLES.has(sourceTable)) return { ok: false, message: '无效的资源表: ' + sourceTable }
+  const incoming = parseRecord(jsonData)
+  if (!incoming) return { ok: false, message: '解析刮削数据失败' }
 
-    if (!RESOURCE_TABLES.includes(sourceTable)) {
-      db.close()
-      return { ok: false, message: `无效的资源表: ${sourceTable}` }
-    }
+  return attempt('应用', () => withDatabase(sqlite.getDatabasePath(), { fileMustExist: true }, db => {
+    return db.transaction(() => {
+      const row = db.prepare('SELECT id, jsonData FROM "' + sourceTable + '" WHERE id = ?').get(mainResourceId)
+      if (!row) return { ok: false, message: '未找到主存档资源' }
+      const current = parseRecord(row.jsonData)
+      if (!current) return { ok: false, message: '主存档资源数据已损坏' }
 
-    let scraped
-    try {
-      scraped = JSON.parse(jsonData)
-    } catch (e) {
-      db.close()
-      return { ok: false, message: '解析刮削数据失败' }
-    }
+      const identity = canonicalResourceIdentity(current.resourceType ?? TABLE_LEGACY_DEFAULT_TYPE[sourceTable])
+      if (identityToTableName(identity) !== sourceTable) return { ok: false, message: '主存档资源类型与目标表不符' }
+      const additions = Object.fromEntries(Object.entries(incoming).filter(([key, value]) =>
+        !IDENTITY_FIELDS.has(key) && !MATCH_FIELDS.has(key) && !RESERVED_KEYS.has(key) &&
+        isEmpty(current[key]) && !isEmpty(value)
+      ))
+      if (Object.keys(additions).length === 0) return { ok: true, message: '无需更新（主存档已有完整数据）' }
 
-    const row = db.prepare(`SELECT id, jsonData FROM "${sourceTable}" WHERE id = ?`).get(mainResourceId)
-    if (!row) {
-      db.close()
-      return { ok: false, message: '未找到主存档资源' }
-    }
-
-    let current
-    try {
-      current = row.jsonData ? JSON.parse(row.jsonData) : {}
-    } catch {
-      current = {}
-    }
-    const scraperOnlyKeys = ['resourceFileName', 'resourceFolderName']
-    let hasUpdate = false
-    for (const [key, value] of Object.entries(scraped)) {
-      if (key === 'id' || scraperOnlyKeys.includes(key)) continue
-      const currentVal = current[key]
-      const isEmpty = currentVal === null || currentVal === undefined || currentVal === ''
-      if (isEmpty && value !== null && value !== undefined && value !== '') {
-        current[key] = value
-        hasUpdate = true
+      const norm = sqlite.normalizeResourcePayloadForSave(db, sourceTable, {
+        id: row.id,
+        jsonData: JSON.stringify({ ...current, ...additions }),
+      }, identity)
+      if (!norm.ok) return { ok: false, message: '主存档资源数据无法安全更新' }
+      db.prepare('UPDATE "' + sourceTable + '" SET jsonData = ? WHERE id = ?').run(norm.jsonToStore, row.id)
+      if (Object.hasOwn(additions, 'tags') && hasTable(db, 'resource_tags')) {
+        syncEntityTagsTx(db, { entityKind: 'resource', resourceType: identity, resourceId: String(row.id), tags: additions.tags })
       }
-    }
-    if (!hasUpdate) {
-      db.close()
-      return { ok: true, message: '无需更新（主存档已有完整数据）' }
-    }
-    db.prepare(`UPDATE "${sourceTable}" SET jsonData = ? WHERE id = ?`).run(JSON.stringify(current), mainResourceId)
-    db.close()
-    return { ok: true }
-  } catch (err) {
-    console.error('[ScraperDB] 应用刮削数据失败:', err.message)
-    return { ok: false, message: err.message }
-  }
+      return { ok: true }
+    }).immediate()
+  }))
 }
 
-/**
- * 清空刮削库
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
 async function scraperDbClear() {
-  try {
-    const Database = require('better-sqlite3')
-    const scraperDbPath = getScraperDbPath()
-    const db = new Database(scraperDbPath)
-    ensureScraperTables(db)
-    
-    for (const tableName of RESOURCE_TABLES) {
-      db.exec(`DELETE FROM "${tableName}"`)
-    }
-    
-    db.close()
+  return attempt('清空', () => withLibrary(db => db.transaction(() => {
+    for (const table of RESOURCE_TABLES) db.prepare('DELETE FROM "' + table + '"').run()
     return { ok: true }
-  } catch (err) {
-    console.error('[ScraperDB] 清空失败:', err.message)
-    return { ok: false, message: err.message }
-  }
+  }).immediate()))
 }
 
-/**
- * 从指定路径读取外部刮削库数据（格式与 getAll 一致）
- * @param {string} dbPath - 外部 .db 文件路径
- * @returns {Promise<{ ok: boolean, data?: Array<{ _id, sourceTable, updateTime, author, jsonData }>, message?: string }>}
- */
 async function scraperDbReadExternal(dbPath) {
-  if (!dbPath || typeof dbPath !== 'string') {
-    return { ok: false, message: '未指定数据库路径' }
-  }
-  try {
-    const Database = require('better-sqlite3')
-    if (!fs.existsSync(dbPath)) {
-      return { ok: false, message: '文件不存在' }
-    }
-    const db = new Database(dbPath, { readonly: true })
-    const allRows = []
-    for (const tableName of RESOURCE_TABLES) {
-      try {
-        const rows = db.prepare(`SELECT _id, jsonData, updateTime, author FROM "${tableName}" ORDER BY _id DESC`).all()
-        for (const row of rows) {
-          allRows.push({
-            _id: row._id,
-            sourceTable: tableName,
-            updateTime: row.updateTime,
-            author: row.author,
-            jsonData: row.jsonData
-          })
-        }
-      } catch (e) {
-        // 表不存在则跳过
-      }
-    }
-    allRows.sort((a, b) => (b.updateTime || '').localeCompare(a.updateTime || ''))
-    db.close()
-    return { ok: true, data: allRows }
-  } catch (err) {
-    console.error('[ScraperDB] 读取外部刮削库失败:', err.message)
-    return { ok: false, message: err.message }
-  }
+  if (typeof dbPath !== 'string' || !dbPath) return { ok: false, message: '未指定数据库路径' }
+  if (!fs.existsSync(dbPath)) return { ok: false, message: '文件不存在' }
+  return attempt('读取外部库', () => withDatabase(dbPath, { readonly: true, fileMustExist: true },
+    db => db.transaction(() => ({ ok: true, data: libraryRecords(db, true) }))()))
 }
 
-/**
- * 合并外部数据到本地刮削库
- * @param {Array<{ localId: number, sourceTable: string, jsonData: string, updateTime: string, author: string | null }>} overwrites - 要覆盖的本地行
- * @param {Array<{ sourceTable: string, jsonData: string, updateTime: string, author: string | null }>} adds - 要新增的行
- * @returns {Promise<{ ok: boolean, overwritten?: number, added?: number, message?: string }>}
- */
 async function scraperDbMerge(overwrites, adds) {
-  try {
-    const Database = require('better-sqlite3')
-    const scraperDbPath = getScraperDbPath()
-    const db = new Database(scraperDbPath)
-    ensureScraperTables(db)
-
+  return attempt('合并', () => withLibrary(db => db.transaction(() => {
     let overwritten = 0
     let added = 0
-
-    const transaction = db.transaction(() => {
-      for (const item of overwrites || []) {
-        const { localId, sourceTable, jsonData, updateTime, author } = item
-        if (!RESOURCE_TABLES.includes(sourceTable)) continue
-        db.prepare(`
-          UPDATE "${sourceTable}" SET jsonData = ?, updateTime = ?, author = ? WHERE _id = ?
-        `).run(jsonData || '', updateTime || '', author != null ? author : null, localId)
-        overwritten++
-      }
-      for (const item of adds || []) {
-        const { sourceTable, jsonData, updateTime, author } = item
-        if (!RESOURCE_TABLES.includes(sourceTable)) continue
-        db.prepare(`
-          INSERT INTO "${sourceTable}" (jsonData, updateTime, author) VALUES (?, ?, ?)
-        `).run(jsonData || '', updateTime || '', author != null ? author : null)
-        added++
-      }
-    })
-    transaction()
-    db.close()
+    for (const row of overwrites || []) {
+      if (!RESOURCE_TABLES.has(row.sourceTable)) continue
+      overwritten += db.prepare(
+        'UPDATE "' + row.sourceTable + '" SET jsonData = ?, updateTime = ?, author = ? WHERE _id = ?'
+      ).run(row.jsonData || '', row.updateTime || '', row.author ?? null, row.localId).changes
+    }
+    for (const row of adds || []) {
+      if (!RESOURCE_TABLES.has(row.sourceTable)) continue
+      added += db.prepare('INSERT INTO "' + row.sourceTable + '" (jsonData, updateTime, author) VALUES (?, ?, ?)')
+        .run(row.jsonData || '', row.updateTime || '', row.author ?? null).changes
+    }
     return { ok: true, overwritten, added }
-  } catch (err) {
-    console.error('[ScraperDB] 合并失败:', err.message)
-    return { ok: false, message: err.message }
-  }
+  }).immediate()))
 }
 
 module.exports = {
@@ -432,5 +281,5 @@ module.exports = {
   scraperDbSearch,
   scraperDbApplyToResource,
   scraperDbReadExternal,
-  scraperDbMerge
+  scraperDbMerge,
 }

@@ -24,7 +24,6 @@ import FunRate from './data-input/Rate/FunRate.vue'
 import FunTagInput from './data-input/TagInput/FunTagInput.vue'
 import FunTextarea from './data-input/Textarea/FunTextarea.vue'
 import FunSelect from './data-input/Select/FunSelect.vue'
-import FunDropZone from './data-input/DropZone/FunDropZone.vue'
 
 // Data Display 数据展示
 import FunBusinessCard from './data-display/BusinessCard/FunBusinessCard.vue'
@@ -32,12 +31,9 @@ import FunCard from './data-display/Card/FunCard.vue'
 import FunEmptyState from './data-display/EmptyState/FunEmptyState.vue'
 import FunStatistic from './data-display/Statistic/FunStatistic.vue'
 import FunAchievementItem from './data-display/Achievement/FunAchievementItem.vue'
-import FunCarousel from './data-display/Carousel/FunCarousel.vue'
 
 // Navigation 导航组件
 import FunPagination from './navigation/Pagination/FunPagination.vue'
-import FunMenu from './navigation/Menu/FunMenu.vue'
-import FunDropdown from './navigation/Dropdown/FunDropdown.vue'
 
 // Layout 布局组件
 import FunGrid from './layout/Grid/FunGrid.vue'
@@ -62,18 +58,14 @@ const components = {
   FunTagInput,
   FunTextarea,
   FunSelect,
-  FunDropZone,
   // Data Display
   FunBusinessCard,
   FunCard,
   FunEmptyState,
   FunStatistic,
   FunAchievementItem,
-  FunCarousel,
   // Navigation
   FunPagination,
-  FunMenu,
-  FunDropdown,
   // Layout
   FunGrid,
   // Feedback
@@ -98,16 +90,12 @@ export function install(app: App) {
   app.component('fun-tag-input', FunTagInput)
   app.component('fun-textarea', FunTextarea)
   app.component('fun-select', FunSelect)
-  app.component('fun-drop-zone', FunDropZone)
   app.component('fun-business-card', FunBusinessCard)
   app.component('fun-card', FunCard)
   app.component('fun-empty-state', FunEmptyState)
   app.component('fun-statistic', FunStatistic)
   app.component('fun-achievement-item', FunAchievementItem)
-  app.component('fun-carousel', FunCarousel)
   app.component('fun-pagination', FunPagination)
-  app.component('fun-menu', FunMenu)
-  app.component('fun-dropdown', FunDropdown)
   app.component('fun-grid', FunGrid)
   app.component('fun-alert', FunAlert)
   app.component('fun-confirm-dialog', FunConfirmDialog)
@@ -129,18 +117,14 @@ export {
   FunTagInput,
   FunTextarea,
   FunSelect,
-  FunDropZone,
   // Data Display
   FunBusinessCard,
   FunCard,
   FunEmptyState,
   FunStatistic,
   FunAchievementItem,
-  FunCarousel,
   // Navigation
   FunPagination,
-  FunMenu,
-  FunDropdown,
   // Layout
   FunGrid,
   // Feedback
