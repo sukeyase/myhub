@@ -74,7 +74,7 @@ const MODIFIED_VUE = [
   'src/components/category/CategoryDeleteConfirmDialog.vue',
   'src/components/category/CategoryEditDialog.vue',
   'src/components/category/CategoryPickerDialog.vue',
-  'src/fun-ui/feedback/ContextMenu/FunContextMenu.vue',
+  'src/components/common/AppContextMenu.vue',
 ]
 
 function findEmoji(s: string): string[] {
@@ -177,8 +177,8 @@ describe('Round 2B 局部门禁', () => {
     }
   })
 
-  it('不误报：AppIcon / FunContextMenu 中不包含 v-html 注入', () => {
-    for (const f of ['src/components/common/AppIcon.vue', 'src/fun-ui/feedback/ContextMenu/FunContextMenu.vue']) {
+  it('不误报：AppIcon / AppContextMenu 中不包含 v-html 注入', () => {
+    for (const f of ['src/components/common/AppIcon.vue', 'src/components/common/AppContextMenu.vue']) {
       const src = readFileSync(resolve(process.cwd(), f), 'utf8')
       expect(src).not.toContain('v-html')
     }

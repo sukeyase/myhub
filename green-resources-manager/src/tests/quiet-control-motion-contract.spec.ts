@@ -47,7 +47,7 @@ const card = component('MediaCard.vue')
 const detail = component('DetailPanel.vue')
 const settingInput = component('settings/SettingInput.vue')
 const settingSelectSource = readFileSync(resolve('src/components/settings/SettingSelect.vue'), 'utf8')
-const funSelect = component('../fun-ui/data-input/Select/FunSelect.vue', 'scss')
+const funSelect = component('common/AppSelect.vue', 'scss')
 const paintedColors = 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease'
 
 describe('Quiet progress and control feedback', () => {
@@ -103,9 +103,9 @@ describe('Quiet progress and control feedback', () => {
     expect(base['transition-duration']).toBe('var(--duration-fast, 120ms)')
     expect(base['transition-timing-function']).toBe('var(--ease-out, ease-out)')
     const focus = declarations(funSelect.css, '.fun-select:focus-visible')
-    expect(focus.outline).toBe('2px solid var(--accent-color, #66c0f4)')
+    expect(focus.outline).toBe('2px solid var(--color-primary)')
     expect(focus['outline-offset']).toBe('2px')
-    expect(focus['border-color']).toBe('var(--accent-color, #66c0f4)')
+    expect(focus['border-color']).toBe('var(--color-primary)')
     expect(focus.transition).toBeUndefined()
     expect(mediaDeclarations(funSelect.css, '.fun-select')['transition-duration']).toBe('0s')
   })

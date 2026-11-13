@@ -96,6 +96,8 @@ function makeManga(id: string, path = `D:\\Owned\\${id}.cbz`): Manga {
     tags: [],
     resourceType: 'manga',
     resourcePath: path,
+    // These viewer tests own the archive request count. Metadata was already measured.
+    pagesCount: 1,
     storageBinding: null,
     visitedSessions: [],
     openWith: null,

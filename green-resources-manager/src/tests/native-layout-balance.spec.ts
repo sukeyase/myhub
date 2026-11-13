@@ -53,7 +53,7 @@ describe('native workspace space allocation', () => {
     expect(source).toMatch(/\.resource-library-context :deep\(\.detail-rating \.fun-rate__stars\)\s*\{\s*flex-wrap: wrap/)
     expect(source).toMatch(/\.resource-library-context :deep\(\.detail-rating \.fun-rate__star\)\s*\{\s*flex: 0 0 auto/)
     expect(source).toMatch(/\.resource-library-context :deep\(\.detail-rating \.fun-rate__text\)\s*\{\s*flex: 0 0 auto;\s*white-space: nowrap/)
-    const globalRate = readFileSync(resolve('src/fun-ui/data-input/Rate/FunRate.vue'), 'utf8')
+    const globalRate = readFileSync(resolve('src/components/common/AppRating.vue'), 'utf8')
     expect(globalRate).toContain('decorative size="20"')
     expect(globalRate).not.toContain('flex-wrap: wrap')
   })

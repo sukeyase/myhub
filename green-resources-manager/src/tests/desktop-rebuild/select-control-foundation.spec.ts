@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import FunSelect from '../../fun-ui/data-input/Select/FunSelect.vue'
 
 const sourceRoot = path.resolve(process.cwd(), 'src')
-const funSelectPath = path.resolve(sourceRoot, 'fun-ui/data-input/Select/FunSelect.vue')
+const funSelectPath = path.resolve(sourceRoot, 'components/common/AppSelect.vue')
 const settingSelectPath = path.resolve(sourceRoot, 'components/settings/SettingSelect.vue')
 
 function parseSfc(relativePath: string): ReturnType<typeof parseVueSfc> {
@@ -75,7 +75,7 @@ function declaration(rule: postcss.Rule, property: string): string {
 }
 
 const compiledFunSelectStyle = compileScopedStyle(
-  'fun-ui/data-input/Select/FunSelect.vue',
+  'components/common/AppSelect.vue',
   funSelectPath,
   'data-v-select-control-foundation',
   'scss',
@@ -236,13 +236,13 @@ describe('FunSelect control foundation', () => {
       'var(--control-padding-inline, var(--spacing-md, 12px))',
     )
     expect(declaration(selectRule, 'border')).toBe(
-      '1px solid var(--border-color-input, var(--border-color, #e0e0e0))',
+      '1px solid var(--border-color-input, var(--border-color))',
     )
     expect(declaration(selectRule, 'border-radius')).toBe('var(--radius-md, 6px)')
     expect(declaration(selectRule, 'background-color')).toBe(
-      'var(--bg-input, var(--bg-secondary, #ffffff))',
+      'var(--bg-input)',
     )
-    expect(declaration(selectRule, 'color')).toBe('var(--text-primary, #333333)')
+    expect(declaration(selectRule, 'color')).toBe('var(--text-primary)')
     expect(declaration(selectRule, 'font-family')).toBe('inherit')
     expect(declaration(selectRule, 'font-size')).toBe(
       'var(--control-font-size, var(--font-size-base, 0.875rem))',
@@ -263,14 +263,14 @@ describe('FunSelect control foundation', () => {
     expect(declaration(hoverRule, 'border-color')).toBe('var(--border-color-strong)')
 
     expect(declaration(disabledRule, 'background-color')).toBe(
-      'var(--bg-tertiary, #f5f5f5)',
+      'var(--bg-input-hover)',
     )
-    expect(declaration(disabledRule, 'color')).toBe('var(--text-secondary, #666666)')
-    expect(declaration(errorRule, 'border-color')).toBe('var(--error-color, #ef4444)')
-    expect(declaration(errorRule, 'background-color')).toBe('var(--error-bg, #fef2f2)')
-    expect(declaration(focusRule, 'outline')).toBe('2px solid var(--accent-color, #66c0f4)')
+    expect(declaration(disabledRule, 'color')).toBe('var(--text-secondary)')
+    expect(declaration(errorRule, 'border-color')).toBe('var(--status-error)')
+    expect(declaration(errorRule, 'background-color')).toBe('color-mix(in srgb, var(--status-error) 10%, var(--bg-input))')
+    expect(declaration(focusRule, 'outline')).toBe('2px solid var(--color-primary)')
     expect(declaration(focusRule, 'outline-offset')).toBe('2px')
-    expect(declaration(errorFocusRule, 'outline-color')).toBe('var(--error-color, #ef4444)')
+    expect(declaration(errorFocusRule, 'outline-color')).toBe('var(--status-error)')
 
     const reducedMotionDurations: string[] = []
     compiledFunSelectStyle.walkAtRules('media', atRule => {
