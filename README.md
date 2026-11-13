@@ -15,7 +15,7 @@
 
 ## 当前版本
 
-Windows x64 **0.7.5** 是开发候选。目录版的备份恢复已实测，便携启动仍有阻断，安装和卸载保留资料仍待隔离实测。请先看[验收状态](green-resources-manager/docs/release-status.md)。
+Windows x64 **0.7.5** 是开发候选。已实测便携冷启动、安装后卸载和重装保留资料，以及目录版数据库备份恢复。详细覆盖见[验收状态](green-resources-manager/docs/release-status.md)。
 
 应用使用 Vue 3、Electron、TypeScript 和 Vite。开发入口与测试分层见[应用目录](green-resources-manager/README.md)和[测试说明](green-resources-manager/docs/testing-layers.md)。
 

@@ -379,13 +379,13 @@ function createFixture(options: {
 
   vi.useFakeTimers({ now: fakeNow })
 
-  const mainFrame = { processId: 202, routingId: 20, url: 'app://main' }
+  const mainFrame = { processId: 2, osProcessId: 202, routingId: 20, url: 'app://main' }
   const sender = Object.assign(new EventEmitter(), {
     mainFrame,
     isDestroyed: () => false,
     send: (channel: string, payload: any) => sent.push({ channel, payload: copy(payload) }),
   })
-  const otherFrame = { processId: 404, routingId: 40, url: 'app://folder' }
+  const otherFrame = { processId: 4, osProcessId: 404, routingId: 40, url: 'app://folder' }
   const otherSender = Object.assign(new EventEmitter(), {
     mainFrame: otherFrame,
     isDestroyed: () => false,
@@ -398,7 +398,7 @@ function createFixture(options: {
     getAppPath: () => process.cwd(),
     getAppMetrics: () => {
       if (options.metricsUnavailable) throw new Error('metrics unavailable')
-      return [{ pid: 202 }, { pid: 404 }, { pid: 405 }]
+      return [{ pid: mainFrame.osProcessId }, { pid: otherFrame.osProcessId }, { pid: 405 }]
     },
   }
   const helperModule = {
@@ -721,7 +721,7 @@ describe('custom child game-session Main bridge', () => {
     await fixture.service.releaseChildProcessTrackers()
   })
 
-  it('filters renderer PIDs, converts candidate FILETIME and starts stats only after an owned bind commit', async () => {
+  it('filters renderer PIDs against OS process IDs, converts candidate FILETIME and starts stats only after an owned bind commit', async () => {
     const fixture = createFixture()
     const launched = await launchChild(fixture)
     const listed = await fixture.invoke('list-game-session-candidates', fixture.event, {

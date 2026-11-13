@@ -3921,7 +3921,8 @@ async function listGameSessionCandidates(input, event) {
   const requestGeneration = (session.candidateListGeneration || 0) + 1
   session.candidateListGeneration = requestGeneration
   refreshGameCandidateSelectionsForSession(session)
-  const appProcessIds = getTrustedApplicationProcessIds(owner.processId)
+  // app.getAppMetrics() reports OS PIDs; owner.processId remains the renderer identity.
+  const appProcessIds = getTrustedApplicationProcessIds(owner.frame.osProcessId)
   if (!appProcessIds) {
     releaseGameLaunchTicket(ticketLease.ticket)
     return { success: false, error: 'PROCESS_SCOPE_UNAVAILABLE' }

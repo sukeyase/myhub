@@ -17,7 +17,7 @@
     "electron:smoke": "node scripts/electron-smoke.cjs",
     "electron-build:linux": "npm run build && electron-builder --linux",
     "build:game-process-tracker": "powershell.exe -NoProfile -File \"scripts/build-game-process-tracker.ps1\"",
-    "electron-build": "npm run build:game-process-tracker && npm run build && electron-builder --win",
+    "electron-build": "npm run build:game-process-tracker && npm run build && node --require ./scripts/electron-builder-nsis-compat.cjs ./node_modules/electron-builder/cli.js --win",
     "rebuild:node": "npm rebuild better-sqlite3",
     "rebuild:electron": "npx electron-rebuild",
     "test:portable": "vitest run --config vitest.portable.config.js",
@@ -118,7 +118,6 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "artifactName": "${productName}_Setup_${version}.${ext}",
-      "useZip": true,
       "warningsAsErrors": false
     },
     "mac": {
