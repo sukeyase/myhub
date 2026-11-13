@@ -1,10 +1,10 @@
 {
-  "games": "Games",
-  "images": "Images",
-  "videos": "Videos",
+  "games": "Game",
+  "images": "Image",
+  "videos": "Video",
   "audios": "Audio",
-  "novels": "Novels",
-  "websites": "Websites",
+  "novels": "Novel",
+  "websites": "Website",
   "manga": "Manga",
   "software": "Software"
 }

@@ -634,72 +634,41 @@ async function migrateOldSqlToJsonFormat() {
   }
 }
 
-/**
- * 从资源表读取数据（返回 id + jsonData + timestamp + version，不做解析）
- * 供 DatabaseView 展示原始存储格式
- * @param {object} db - Database 实例
- * @param {string} tableName - 表名
- * @param {object} conditions - 查询条件
- * @returns {Array<{ id: string, jsonData: string, timestamp?: string|null, version?: string|null }>}
- */
-function getResourcesFromJsonTable(db, tableName, conditions) {
-  let stmt;
-  if (tableName === 'games'){
-    // 查询游戏时动态组装sql
-    // 基础sql
-    let sql = `SELECT games.id, games.jsonData, games.timestamp, games.version FROM games`
-    let condition_sql = []
-    
-    // 检查 games_page 表是否存在
-    const tableExists = db.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`).get('games_page')
-    if (tableExists) {
-      condition_sql.push(`EXISTS (SELECT 1 FROM games_page as page WHERE page.resourceId = games.id)`)
+function getResourcesFromJsonTable(db, table, conditions) {
+  const columns = 'row.id, row.jsonData, row.timestamp, row.version'
+  const source = '"' + table + '" AS row'
+  const addedDate = "json_extract(row.jsonData, '$.addedDate')"
+  const filters = []
+  const parameters = []
+
+  if (table === 'games') {
+    const pageIndex = db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+    ).get('games_page')
+    if (pageIndex) filters.push('EXISTS (SELECT 1 FROM games_page AS page WHERE page.resourceId = row.id)')
+
+    for (const [condition, field] of [['developer', 'developers'], ['publisher', 'publisher']]) {
+      const value = conditions?.[condition]
+      if (typeof value !== 'string' || !value) continue
+      filters.push("EXISTS (SELECT 1 FROM json_each(row.jsonData, '$." + field + "') AS entry WHERE entry.value LIKE ?)")
+      parameters.push('%' + value + '%')
     }
-
-    if (conditions) {
-      // 条件包含开发商
-      if (conditions.developer && typeof conditions.developer === 'string') {
-        sql += `, json_each(json_extract(jsonData, '$.developers')) AS dev`;
-        condition_sql.push(`dev.value like '%${conditions.developer}%'`);
-      }
-
-      // 条件包含发行商
-      if (conditions.publisher && typeof conditions.publisher === 'string') {
-        sql += `, json_each(json_extract(jsonData, '$.publisher')) AS pub`;
-        condition_sql.push(`pub.value like '%${conditions.publisher}%'`)
-      }
-
-      // 条件包含游戏名称
-      if (conditions.name && typeof conditions.name === 'string') {
-        condition_sql.push(`(json_extract(jsonData, '$.name') like '%${conditions.name}%' or
-        json_extract(jsonData, '$.nickname') like '%${conditions.name}%' or
-        json_extract(jsonData, '$.nameZh') like '%${conditions.name}%' or
-        json_extract(jsonData, '$.nameEn') like '%${conditions.name}%' or
-        json_extract(jsonData, '$.nameJa') like '%${conditions.name}%')`)
-      }
+    if (typeof conditions?.name === 'string' && conditions.name) {
+      const names = ['name', 'nickname', 'nameZh', 'nameEn', 'nameJa']
+      filters.push('(' + names.map(name => "json_extract(row.jsonData, '$." + name + "') LIKE ?").join(' OR ') + ')')
+      parameters.push(...names.map(() => '%' + conditions.name + '%'))
     }
-
-    // 如果有查询条件 sql添加where + 查询条件
-    if (condition_sql.length) {
-      sql += ` WHERE `
-      sql += condition_sql.join(' AND ')
-    }
-
-    // 排序
-    sql += ` ORDER BY json_extract(jsonData, '$.addedDate') DESC`
-
-    console.log('[SQLite] 查询游戏SQL:', sql)
-    stmt = db.prepare(sql)
-
-  } else {
-    stmt = db.prepare(`SELECT id, jsonData, timestamp, version FROM "${tableName}" ORDER BY json_extract(jsonData, '$.addedDate') DESC`)
   }
-  const rows = stmt.all()
-  return rows.map(row => ({
-    id: row.id,
-    jsonData: row.jsonData,
-    timestamp: row.timestamp ?? null,
-    version: row.version ?? null
+
+  const where = filters.length ? ' WHERE ' + filters.join(' AND ') : ''
+  const rows = db.prepare('SELECT ' + columns + ' FROM ' + source + where + ' ORDER BY ' + addedDate + ' DESC')
+    .all(...parameters)
+
+  return rows.map(({ id, jsonData, timestamp, version }) => ({
+    id,
+    jsonData,
+    timestamp: timestamp ?? null,
+    version: version ?? null,
   }))
 }
 
@@ -1014,88 +983,50 @@ async function getAllTablesData() {
   }
 }
 
-/**
- * 获取页面数据（从数据库读取）
- * @param {string} pageId - 页面ID
- * @returns {Promise<{ ok: boolean, data?: Array<any>, message?: string }>}
- */
 async function getPageData(pageId) {
-  // Phase 13: 动态页面表入口加固 —— 非法 pageId 直接拒绝，不进入 SQL 标识符
-  const safePageTable = legacyPageIdToPageTableName(pageId)
-  if (!safePageTable) {
-    return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
-  }
+  const pageTable = legacyPageIdToPageTableName(pageId)
+  if (!pageTable) return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
+
+  let db
   try {
     const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
+    db = new Database(getDatabasePath())
+    const registered = db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+    ).get(pageTable)
+    if (!registered) return { ok: true, data: [] }
 
-    const tableName = safePageTable
-    const quotedTableName = `"${tableName}"`
+    const pageEntries = db.prepare('SELECT * FROM "' + pageTable + '"').all()
+    if (pageEntries.length === 0) return { ok: true, data: [] }
 
-    // 检查页面表是否存在
-    const tableExistsStmt = db.prepare(`
-      SELECT name FROM sqlite_master 
-      WHERE type='table' AND name=?
-    `)
-    const tableExists = tableExistsStmt.get(tableName)
-
-    if (!tableExists) {
-      db.close()
-      console.log(`[SQLite] 页面表 ${tableName} 不存在，返回空数组`)
-      return { ok: true, data: [] }
+    const byTable = new Map()
+    const orderedKeys = []
+    for (const entry of pageEntries) {
+      const identity = canonicalResourceIdentity(entry.resourceType ?? entry.resourcetype)
+      const table = identityToTableName(identity)
+      const id = entry.resourceId ?? entry.resourceid
+      if (!table || !id) continue
+      orderedKeys.push([table, id])
+      let ids = byTable.get(table)
+      if (!ids) byTable.set(table, ids = new Set())
+      ids.add(id)
     }
 
-    // 从页面表读取资源ID列表
-    const selectPageStmt = db.prepare(`SELECT * FROM ${quotedTableName}`)
-    const pageResources = selectPageStmt.all()
-
-    console.log(`[SQLite] 页面 ${pageId} 的索引记录数: ${pageResources.length}`)
-
-    if (pageResources.length === 0) {
-      db.close()
-      console.log(`[SQLite] 页面 ${pageId} 没有资源索引，返回空数组`)
-      return { ok: true, data: [] }
-    }
-
-    // 按资源类型分组（兼容 SQLite 列名小写：resourcetype, resourceid）
-    const resourcesByType = {}
-    for (const resource of pageResources) {
-      const resourceType = resource.resourceType ?? resource.resourcetype
-      const resourceId = resource.resourceId ?? resource.resourceid
-      if (!resourceType || !resourceId) continue
-      const tableName = mapResourceTypeToTableName(resourceType); if (!tableName) continue; //
-      if (!resourcesByType[tableName]) {
-        resourcesByType[tableName] = []
-      }
-      resourcesByType[tableName].push(resourceId)
-    }
-
-    // 从各个资源表中查询数据（id + jsonData 格式）
     ensureResourceTablesExist(db)
-    const allResources = []
-    for (const [tableName, resourceIds] of Object.entries(resourcesByType)) {
-      if (resourceIds.length === 0) continue
-      const resources = getResourcesByIds(db, tableName, resourceIds)
-      allResources.push(...resources)
+    const resources = new Map()
+    for (const [table, ids] of byTable) {
+      resources.set(table, getResourcesByIds(db, table, [...ids]))
     }
+    const indexed = new Map([...resources].map(([table, rows]) => [
+      table, new Map(rows.map(row => [row.id, row])),
+    ]))
 
-    // 按照页面表中的顺序排序（保持原始顺序）
-    const resourceMap = new Map(allResources.map(r => [r.id, r]))
-    const orderedResources = pageResources
-      .map(pr => resourceMap.get(pr.resourceId))
-      .filter(Boolean)
-
-    console.log(`[SQLite] getPageData 完成: pageId=${pageId}, 返回 ${orderedResources.length} 条`)
-    db.close()
-
-    return {
-      ok: true,
-      data: orderedResources
-    }
-  } catch (err) {
-    console.error(`[SQLite] 获取页面 ${pageId} 数据失败:`, err.message, err.stack)
-    return { ok: false, message: err.message }
+    const data = orderedKeys.map(([table, id]) => indexed.get(table)?.get(id)).filter(Boolean)
+    return { ok: true, data }
+  } catch (error) {
+    return { ok: false, message: error.message }
+  } finally {
+    if (db?.open) db.close()
   }
 }
 
@@ -1821,100 +1752,62 @@ async function migrateSettingsFromJson(customSaveDataPath) {
   }
 }
 
-/**
- * 从 SQLite 读取设置数据
- * @returns {Promise<{ ok: boolean, code?: 'SETTINGS_NOT_FOUND', settings?: any, timestamp?: string, version?: string, message?: string }>}
- */
+const profileRow = 'main'
+const profileTables = new Set(['settings', 'user'])
+
+function withProfileTable(table, action) {
+  if (!profileTables.has(table)) throw new Error('Unknown profile table')
+  const Database = require('better-sqlite3')
+  const db = new Database(getDatabasePath())
+  try {
+    db.exec('CREATE TABLE IF NOT EXISTS "' + table + '" (' +
+      "id TEXT PRIMARY KEY DEFAULT 'main', jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)")
+    return action(db)
+  } finally {
+    db.close()
+  }
+}
+
+function readProfileRow(table) {
+  return withProfileTable(table, db => db.prepare(
+    'SELECT jsonData, timestamp, version FROM "' + table + '" WHERE id = ?'
+  ).get(profileRow))
+}
+
+function writeProfileRow(table, value) {
+  const json = JSON.stringify(value)
+  if (json === undefined) throw new Error('资料不是有效的 JSON')
+  const { version } = require('../../package.json')
+  return withProfileTable(table, db => {
+    db.prepare('INSERT INTO "' + table + '" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?) ' +
+      'ON CONFLICT(id) DO UPDATE SET jsonData=excluded.jsonData, timestamp=excluded.timestamp, version=excluded.version'
+    ).run(profileRow, json, new Date().toISOString(), version)
+    return { ok: true }
+  })
+}
+
 async function getSettingsFromSqlite() {
   try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 确保 settings 表存在（与资源表统一：id + jsonData + timestamp + version）
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS settings (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    const selectStmt = db.prepare('SELECT id, jsonData, timestamp, version FROM settings WHERE id = ?')
-    const row = selectStmt.get('main')
-
-    db.close()
-
-    if (!row) {
-      return { ok: false, code: 'SETTINGS_NOT_FOUND', message: 'SQLite 中未找到设置数据' }
-    }
-
-    let settings = null
+    const row = readProfileRow('settings')
+    if (!row) return { ok: false, code: 'SETTINGS_NOT_FOUND', message: 'SQLite 中未找到设置数据' }
+    let settings
     try {
       settings = row.jsonData ? JSON.parse(row.jsonData) : null
-    } catch (e) {
-      console.warn('[SQLite] 解析 settings jsonData 失败:', e)
+    } catch {
       return { ok: false, message: '解析设置数据失败' }
     }
-
-    return {
-      ok: true,
-      settings: settings,
-      timestamp: row.timestamp || null,
-      version: row.version || null
-    }
+    return { ok: true, settings, timestamp: row.timestamp || null, version: row.version || null }
   } catch (error) {
-    console.error('[SQLite] 读取设置数据失败:', error)
     return { ok: false, message: error.message }
   }
 }
 
-/**
- * 保存设置数据到 SQLite
- * @param {any} settings - 设置对象
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
 async function saveSettingsToSqlite(settings) {
   try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 确保 settings 表存在（与资源表统一：id + jsonData + timestamp + version）
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS settings (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    let version = '0.6.8'
-    try {
-      const packageJson = require('../../package.json')
-      version = packageJson.version || version
-    } catch (e) {
-      console.warn('[SQLite] 无法读取版本号，使用默认值')
-    }
-
-    const insertStmt = db.prepare(`
-      INSERT OR REPLACE INTO settings (id, jsonData, timestamp, version)
-      VALUES (?, ?, ?, ?)
-    `)
-    insertStmt.run(
-      'main',
-      JSON.stringify(settings),
-      new Date().toISOString(),
-      version
-    )
-
-    db.close()
+    const result = writeProfileRow('settings', settings)
     console.log('[SQLite] 设置数据保存成功')
-    return { ok: true }
+    return result
   } catch (error) {
-    console.error('[SQLite] 保存设置数据失败:', error)
     return { ok: false, message: error.message }
   }
 }
@@ -1976,104 +1869,31 @@ async function migrateUserFromJson(customSaveDataPath) {
   }
 }
 
-/**
- * 从 SQLite 读取用户数据
- * @returns {Promise<{ ok: true, user: any, timestamp: string | null, version: string | null } | { ok: false, code: 'USER_NOT_FOUND' | 'USER_DATA_INVALID' | 'DATABASE_ERROR', message: string }>}
- */
 async function getUserFromSqlite() {
   try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 确保 user 表存在（与资源表统一：id + jsonData + timestamp + version）
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS user (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    const selectStmt = db.prepare('SELECT id, jsonData, timestamp, version FROM user WHERE id = ?')
-    const row = selectStmt.get('main')
-
-    db.close()
-
-    if (!row) {
-      return { ok: false, code: 'USER_NOT_FOUND', message: 'SQLite 中未找到用户数据' }
-    }
-
-    let user = null
+    const row = readProfileRow('user')
+    if (!row) return { ok: false, code: 'USER_NOT_FOUND', message: 'SQLite 中未找到用户数据' }
+    let user
     try {
       user = row.jsonData ? JSON.parse(row.jsonData) : null
-    } catch (e) {
-      console.warn('[SQLite] 解析 user jsonData 失败:', e)
+    } catch {
       return { ok: false, code: 'USER_DATA_INVALID', message: '解析用户数据失败' }
     }
-
     if (typeof user !== 'object' || user === null || Array.isArray(user)) {
       return { ok: false, code: 'USER_DATA_INVALID', message: '用户数据格式无效' }
     }
-
-    return {
-      ok: true,
-      user: user,
-      timestamp: row.timestamp || null,
-      version: row.version || null
-    }
-  } catch (error) {
-    console.error('[SQLite] 读取用户数据失败:', error)
+    return { ok: true, user, timestamp: row.timestamp || null, version: row.version || null }
+  } catch {
     return { ok: false, code: 'DATABASE_ERROR', message: '读取用户资料失败' }
   }
 }
 
-/**
- * 保存用户数据到 SQLite
- * @param {any} user - 用户对象
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
 async function saveUserToSqlite(user) {
   try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 确保 user 表存在（与资源表统一：id + jsonData + timestamp + version）
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS user (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    let version = '0.6.8'
-    try {
-      const packageJson = require('../../package.json')
-      version = packageJson.version || version
-    } catch (e) {
-      console.warn('[SQLite] 无法读取版本号，使用默认值')
-    }
-
-    const insertStmt = db.prepare(`
-      INSERT OR REPLACE INTO user (id, jsonData, timestamp, version)
-      VALUES (?, ?, ?, ?)
-    `)
-    insertStmt.run(
-      'main',
-      JSON.stringify(user),
-      new Date().toISOString(),
-      version
-    )
-
-    db.close()
+    const result = writeProfileRow('user', user)
     console.log('[SQLite] 用户数据保存成功')
-    return { ok: true }
+    return result
   } catch (error) {
-    console.error('[SQLite] 保存用户数据失败:', error)
     return { ok: false, message: error.message }
   }
 }

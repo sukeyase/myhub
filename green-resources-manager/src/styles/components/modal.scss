@@ -1,58 +1,58 @@
-// 模态框组件样式 - 可复用
+// Fallback surface and sizing for dialogs that still use the shared modal classes.
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  inset: 0;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: var(--z-modal);
-  backdrop-filter: blur(4px);
+  background: var(--bg-overlay);
 }
 
 .modal-content {
-  background: var(--bg-primary);
-  border-radius: var(--radius-xl);
+  display: flex;
+  flex-direction: column;
   width: 90%;
   max-width: 600px;
   max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 8px 32px var(--shadow-dark);
+  min-width: 0;
   overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: var(--surface-popover-background, var(--bg-popover));
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: var(--surface-backdrop-filter, none);
+}
+
+.modal-header,
+.modal-footer {
+  display: flex;
+  flex: none;
+  gap: var(--spacing-md);
+  padding: var(--spacing-xl) var(--spacing-2xl);
 }
 
 .modal-header {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: var(--spacing-xl) var(--spacing-2xl);
-  border-bottom: 1px solid var(--border-color);
-  flex-shrink: 0;
+  justify-content: space-between;
+  border-block-end: 1px solid var(--border-color);
+}
 
-  h3 {
-    margin: 0;
-    font-size: var(--font-size-xl);
-    font-weight: 600;
-    color: var(--text-primary);
-  }
+.modal-header h3 {
+  margin: 0;
+  color: inherit;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
 }
 
 .modal-body {
+  flex: 1;
+  min-height: 0;
   padding: var(--spacing-2xl);
   overflow-y: auto;
-  flex: 1;
 }
 
 .modal-footer {
-  display: flex;
   justify-content: flex-end;
-  gap: var(--spacing-md);
-  padding: var(--spacing-xl) var(--spacing-2xl);
-  border-top: 1px solid var(--border-color);
-  flex-shrink: 0;
+  border-block-start: 1px solid var(--border-color);
 }
-

@@ -739,7 +739,7 @@ describe('Round 4B 页头所有权（App.vue 外壳 × 真实页面）', () => {
       { name: 'search', title: '全局搜索', desc: '在所有资源中搜索内容' },
       { name: 'favorites', title: '收藏中心', desc: '跨类型收藏中心' },
       { name: 'category-center', title: '分类中心', desc: '管理系统分类' },
-      { name: 'recent', title: '最近浏览', desc: '查看您最近访问' },
+      { name: 'recent', title: '最近浏览', desc: '按访问时间显示最近打开的资源' },
       { name: 'database', title: '本地存档', desc: '展示存档的数据' },
       { name: 'resource-view', title: '资源视图', desc: '资源视图页面' },
       { name: 'category-detail', title: '我的合集', desc: '查看该分类下的全部资源' },
@@ -990,7 +990,7 @@ describe('Round 4B 状态块（AppStateBlock loading/empty/error）', () => {
       },
     )
     expect(w.find('.app-state-block--empty').exists()).toBe(true)
-    expect(w.find('.app-state-block--empty').text()).toContain('暂无最近浏览记录')
+    expect(w.find('.app-state-block--empty').text()).toContain('还没有浏览记录')
     w.unmount()
   })
 

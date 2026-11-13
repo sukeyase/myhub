@@ -4,11 +4,7 @@ export const RESOURCE_TYPES = ['Game', 'Software', 'Image', 'SingleImage', 'Vide
 // 从常量数组生成类型
 export type ResourceType = typeof RESOURCE_TYPES[number];
 
-// 统一资源类型（小写，用于 UnifiedResource）
-export const UNIFIED_RESOURCE_TYPES = ['game', 'image', 'singleimage', 'video', 'anime', 'novel', 'website', 'audio', 'software', 'other'] as const;
-
-// 从常量数组生成统一资源类型
-export type UnifiedResourceType = typeof UNIFIED_RESOURCE_TYPES[number];
+export type UnifiedResourceType = Lowercase<ResourceType>
 
 export interface PageConfig {
   id: string;

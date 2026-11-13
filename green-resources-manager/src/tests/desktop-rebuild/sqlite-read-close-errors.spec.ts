@@ -10,8 +10,8 @@ const RESOURCE_TABLES = [
   'games', 'manga', 'audio', 'novel', 'video',
   'software', 'website', 'singleImage', 'other', 'videoFolder',
 ]
-const PAGE_EXISTENCE_SQL = "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
-const GAMES_SELECT_ALL_SQL = "SELECT games.id, games.jsonData, games.timestamp, games.version FROM games ORDER BY json_extract(jsonData, '$.addedDate') DESC"
+const PAGE_EXISTENCE_SQL = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
+const GAMES_SELECT_ALL_SQL = "SELECT row.id, row.jsonData, row.timestamp, row.version FROM \"games\" AS row ORDER BY json_extract(row.jsonData, '$.addedDate') DESC"
 const GAMES_SELECT_BY_ID_SQL = 'SELECT id, jsonData, timestamp, version FROM "games" WHERE id = ?'
 const EXPECTED_VM_REQUIRES = [
   'path',

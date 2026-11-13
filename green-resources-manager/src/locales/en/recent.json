@@ -1,6 +1,6 @@
 {
-  "title": "Recent Browsing",
-  "description": "View your recently accessed resources, showing up to 50 items",
-  "noRecent": "No recent browsing history",
-  "clearAll": "Clear All"
+  "title": "Recent activity",
+  "description": "Up to 50 resources, ordered by when you last opened them.",
+  "noRecent": "Nothing in your history yet",
+  "clearAll": "Clear history"
 }
