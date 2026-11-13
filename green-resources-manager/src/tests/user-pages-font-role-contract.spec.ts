@@ -76,7 +76,7 @@ function parseCssFile(filename: string): postcss.Root {
 const profile = compileScopedSfcStyle('pages/user/ProfileView.vue', profileScopeId)
 const statistics = compileScopedSfcStyle('pages/user/StatisticsView.vue', statisticsScopeId)
 const funStatistic = compileScopedSfcStyle(
-  'fun-ui/data-display/Statistic/FunStatistic.vue',
+  'components/common/AppStatistic.vue',
   funStatisticScopeId,
 )
 const tokenRoot = parseCssFile(tokenCssPath)

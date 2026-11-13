@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import FunNotification from '../fun-ui/feedback/Notification/FunNotification.vue'
 
-const notificationSource = readFileSync(resolve(process.cwd(), 'src', 'fun-ui', 'feedback', 'Notification', 'FunNotification.vue'), 'utf8')
+const notificationSource = readFileSync(resolve(process.cwd(), 'src', 'components', 'common', 'AppToastHost.vue'), 'utf8')
 const ownedWrappers: VueWrapper[] = []
 
 function mountNotification(inline = false) {

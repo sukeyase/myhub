@@ -19,7 +19,7 @@ const sourcePaths = {
   profile: resolve(process.cwd(), 'src/pages/user/ProfileView.vue'),
   statistics: resolve(process.cwd(), 'src/pages/user/StatisticsView.vue'),
   achievement: resolve(process.cwd(), 'src/pages/user/AchievementView.vue'),
-  funAchievement: resolve(process.cwd(), 'src/fun-ui/data-display/Achievement/FunAchievementItem.vue'),
+  funAchievement: resolve(process.cwd(), 'src/components/common/AppAchievementItem.vue'),
 }
 
 function readSfc(path: string, name: string, scopeId: string) {
@@ -297,6 +297,7 @@ beforeEach(() => {
     '  --action-primary-fg: rgb(255, 255, 255);',
     '  --color-primary: rgb(96, 118, 83);',
     '  --color-primary-soft: rgb(225, 232, 216);',
+    '  --status-success-soft: rgba(46, 117, 72, 0.12);',
     '  --color-primary-hover: rgb(78, 100, 67);',
     '  --color-primary-active: rgb(63, 83, 55);',
   ].join('\n') + '\n')
@@ -430,7 +431,11 @@ describe('B user module cohesion', () => {
       expect(matchingSelectors(sfc.achievement.css, achievementItem, '.fun-achievement-item')).not.toHaveLength(0)
       expect(matchingDeclarations(sfc.achievement.css, achievementItem, 'background')).toContain('transparent')
       expect(matchingDeclarations(sfc.achievement.css, achievementItem, 'box-shadow')).toContain('none')
-      expect(getComputedStyle(badge).backgroundColor).toBe('rgba(76, 175, 80, 0.1)')
+      expect(matchingDeclarations(sfc.funAchievement.css, badge, 'background-color')).toContain('var(--status-success-soft)')
+      const tokens = readFileSync(resolve(process.cwd(), 'src/styles/base/tokens.css'), 'utf8')
+      const successPaint = [...tokens.matchAll(/--status-success-soft:\s*rgba\([^)]+,\s*(\d*\.?\d+)\);/g)]
+      expect(successPaint).toHaveLength(2)
+      expect(successPaint.every(match => Number(match[1]) > 0)).toBe(true)
       expect(matchingSelectors(sfc.achievement.css, externalItem, '.fun-achievement-item')).toHaveLength(0)
       expect(matchingSelectors(sfc.achievement.css, badge, '.fun-achievement-item')).toHaveLength(0)
       expect(matchingSelectors(sfc.achievement.css, progress, '.fun-achievement-item')).toHaveLength(0)

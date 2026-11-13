@@ -227,7 +227,7 @@
             <div class="grm-desktop-statistics__report-content">
               <!-- 使用概览 -->
               <div class="grm-desktop-statistics__report-section">
-                <h7 class="grm-desktop-statistics__report-heading"><AppIcon name="chart" decorative size="16" /> 使用概览</h7>
+                <h6 class="grm-desktop-statistics__report-heading"><AppIcon name="chart" decorative size="16" /> 使用概览</h6>
                 <div class="grm-desktop-statistics__overview-grid">
                   <div class="grm-desktop-statistics__overview-item">
                     <div class="grm-desktop-statistics__overview-number">{{ currentMonthReport.overview.newMediaCount }}</div>

@@ -1,75 +1,78 @@
-<template>
-  <div class="content">
-      <div class="content-wrapper" v-if="bookAvailable && navigation && navigation.toc">
-          <div class="content-item" v-for="(item,index) in navigation.toc" :key="index"
-            @click="jumpTo(item.href)">
-            <span class="text">{{item.label}}</span>
-          </div>
-      </div>
-      <div class="empty" v-else>加载中...</div>
-  </div>
-</template>
-<script>
-export default {
-    props:{
-        ifShowContent:Boolean,
-        navigation:Object,
-        bookAvailable:Boolean
-    },
-    methods:{
-        jumpTo(target){
-            this.$emit('jumpTo',target)
-        }
-    }
+<script setup lang="ts">
+interface Chapter {
+  href: string
+  label: string
 }
+
+defineProps<{
+  ifShowContent?: boolean
+  bookAvailable?: boolean
+  navigation?: { toc?: Chapter[] } | null
+}>()
+const emit = defineEmits<{ jumpTo: [href: string] }>()
 </script>
 
-<style scoped lang='scss'>
-/* Mixin */
-@mixin center() {
-  display: flex;
-  justify-content: center;
-  align-items: center;
+<template>
+  <nav class="epub-chapters" aria-label="章节列表">
+    <p v-if="!bookAvailable || !navigation?.toc" class="epub-chapters__status" role="status">加载中...</p>
+    <p v-else-if="!navigation.toc.length" class="epub-chapters__status">没有可跳转的章节</p>
+    <ul v-else class="epub-chapters__list">
+      <li v-for="(chapter, index) in navigation.toc" :key="chapter.href + ':' + index">
+        <button type="button" class="epub-chapters__entry" @click="emit('jumpTo', chapter.href)">
+          {{ chapter.label }}
+        </button>
+      </li>
+    </ul>
+  </nav>
+</template>
+
+<style scoped>
+.epub-chapters {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  color: var(--text-primary);
+  background: var(--surface-section-background, var(--bg-sidebar));
 }
 
-.content{
-    position: relative;
-    width: 100%;
-    flex: 1;
-    min-height: 0;
-    background: var(--bg-secondary, white);
-    display: flex;
-    flex-direction: column;
-    .content-wrapper{
-        width: 100%;
-        height: 100%;
-        overflow-y: auto;
-        overflow-x: hidden;
-        .content-item{
-            padding: 15px 20px;
-            border-bottom: 1px solid var(--border-color, #f4f4f4);
-            cursor: pointer;
-            transition: background 0.2s ease;
-            &:hover {
-                background: var(--bg-tertiary, #f5f5f5);
-            }
-            &:last-child {
-                border-bottom: none;
-            }
-            .text{
-                font-size: 15px;
-                color: var(--text-primary, #333);
-                line-height: 1.5;
-            }
-        }
-    }
-    .empty{
-        width: 100%;
-        height: 100%;
-        @include center;
-        font-size: 16px;
-        color: var(--text-secondary, #666);
-    }
+.epub-chapters__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.epub-chapters__list li + li {
+  border-block-start: 1px solid var(--border-color);
+}
+
+.epub-chapters__entry {
+  display: block;
+  width: 100%;
+  min-height: var(--control-min-block-size);
+  padding: var(--control-padding-block) var(--control-padding-inline);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.epub-chapters__entry:hover {
+  background: var(--action-secondary-hover);
+}
+
+.epub-chapters__entry:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.epub-chapters__status {
+  margin: 0;
+  padding: var(--spacing-lg);
+  color: var(--text-secondary);
+  text-align: center;
 }
 </style>
-

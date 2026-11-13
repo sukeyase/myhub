@@ -436,7 +436,7 @@ function expectValueUsesVariable(value: string, token: string): void {
 }
 
 const funButtonStyle = compileScopedSfcStyle('components/common/AppButton.vue', FunButton)
-const funConfirmDialogStyle = compileScopedSfcStyle('fun-ui/feedback/ConfirmDialog/FunConfirmDialog.vue', FunConfirmDialog)
+const funConfirmDialogStyle = compileScopedSfcStyle('components/common/AppConfirmDialog.vue', FunConfirmDialog)
 const funPaginationStyle = compileScopedSfcStyle('components/common/AppPagination.vue', FunPagination)
 const buttonScssPath = path.resolve(sourceRoot, 'styles', 'components', 'button.scss')
 const buttonScssRoot = postcss.parse(compileSass(buttonScssPath).css, { from: buttonScssPath })
