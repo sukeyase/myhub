@@ -1,68 +1,72 @@
-<template>
-  <div class="layout-control">
-    <span class="scale-label">{{ Math.round(scale) }}%</span>
-    <input 
-      type="range" 
-      min="15" 
-      max="150" 
-      :value="scale" 
-      @input="handleInput"
-      @change="handleChange"
-      class="scale-slider"
-    >
-  </div>
-</template>
+<script setup lang="ts">
+import { computed } from 'vue'
 
-<script lang="ts">
-import { defineComponent } from 'vue'
+const props = withDefaults(defineProps<{ scale?: number }>(), { scale: 80 })
+const emit = defineEmits<{
+  'update:scale': [value: number]
+  'scale-changed': [value: number]
+}>()
 
-export default defineComponent({
-  name: 'LayoutControl',
-  props: {
-    scale: {
-      type: Number,
-      default: 80
-    }
-  },
-  emits: ['update:scale', 'scale-changed'],
-  setup(props, { emit }) {
-    const handleInput = (event: Event) => {
-      const value = Number((event.target as HTMLInputElement).value)
-      // 拖动过程中只更新 UI，不保存
-      emit('update:scale', value)
-    }
+const percentage = computed(() => `${Math.round(props.scale)}%`)
 
-    const handleChange = (event: Event) => {
-      const value = Number((event.target as HTMLInputElement).value)
-      // 拖动结束时触发保存事件
-      emit('scale-changed', value)
-    }
+function previewScale(event: Event) {
+  emit('update:scale', (event.currentTarget as HTMLInputElement).valueAsNumber)
+}
 
-    return {
-      handleInput,
-      handleChange
-    }
-  }
-})
+function commitScale(event: Event) {
+  emit('scale-changed', (event.currentTarget as HTMLInputElement).valueAsNumber)
+}
 </script>
+
+<template>
+  <label class="layout-control">
+    <span class="scale-label" aria-hidden="true">{{ percentage }}</span>
+    <input
+      class="scale-slider"
+      type="range"
+      min="15"
+      max="150"
+      :value="scale"
+      aria-label="Card size"
+      :aria-valuetext="percentage"
+      @input="previewScale"
+      @change="commitScale"
+    />
+  </label>
+</template>
 
 <style scoped>
 .layout-control {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-right: 16px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  gap: var(--spacing-sm);
+  margin-inline-end: var(--spacing-md);
 }
 
 .scale-label {
-  font-size: 0.9rem;
+  flex: none;
+  min-inline-size: 3em;
   color: var(--text-secondary);
-  min-width: 3em;
-  text-align: right;
+  font-size: var(--font-size-base);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 
 .scale-slider {
-  width: 100px;
+  flex: 0 1 6.25rem;
+  inline-size: 6.25rem;
+  min-inline-size: 0;
+  min-block-size: var(--control-min-block-size);
+  margin: 0;
+  border-radius: var(--radius-sm);
+  accent-color: var(--color-primary);
   cursor: pointer;
+}
+
+.scale-slider:focus-visible {
+  outline: 0.125rem solid var(--color-primary);
+  outline-offset: 0.125rem;
 }
 </style>

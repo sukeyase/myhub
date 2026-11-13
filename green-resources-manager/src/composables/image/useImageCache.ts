@@ -3,7 +3,7 @@
  * 处理图片解析、缩略图生成、缓存管理等
  *
  * Round 5A · B5：图片为空 / 加载失败的降级统一走主题封面解析与有限回退状态机：
- *   用户封面失败 → 当前 A/B/D 主题封面 → legacy 封面（/default-image.png）→ 停止/隐藏。
+ *   用户封面失败 → 当前 A/B/D 主题封面 → 中性占位图（./cover-placeholder.svg）→ 停止/隐藏。
  * 主题来源：composable 初始化时执行一次——有效 Vue scope 内 useThemePack()
  * （自动 lease/release）；scope 外只做一次性权威读取 themePackForAppearance(...)，
  * 不注册 listener、不 acquire、不持有永久主题租约。

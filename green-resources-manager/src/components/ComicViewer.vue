@@ -605,7 +605,7 @@ export default {
 
     onImageError(event) {
       console.error('图片加载失败:', this.pages[this.currentPageIndex])
-      // 正文页加载失败走有限回退状态机：当前主题漫画封面 → /default-image.png → 隐藏终止。
+      // 正文页加载失败走有限回退状态机：当前主题漫画封面 → ./cover-placeholder.svg → 隐藏终止。
       // 不把漫画正文页永久替换为资源封面——每元素有界回退。
       const img = event?.currentTarget || event?.target
       if (!img) return

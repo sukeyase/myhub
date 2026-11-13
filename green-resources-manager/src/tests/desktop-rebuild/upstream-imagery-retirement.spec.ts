@@ -51,6 +51,7 @@ describe('confirmed original-author image retirement', () => {
     }
     const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
     expect(manifest.build.files).not.toContain('public/default-*.png')
+    expect(manifest.build.files).toContain('!dist/default-{audio,game,image,novel,video,web}.png')
     expect(manifest.build.files).toContain('!dist/icon/engine/**/*')
     expect(manifest.build.files).toContain('public/cover-placeholder.svg')
     expect(manifest.build.files).toContain('public/pet-placeholder.svg')

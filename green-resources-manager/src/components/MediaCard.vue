@@ -1605,7 +1605,7 @@ export default {
       if (this.usesResourceLibraryCoverFallback) this.resourceLibraryCoverRenderEpoch += 1
     },
     handleImageError(event) {
-      // 有限回退状态机：用户封面失败 → 当前主题封面 → /default-image.png → 隐藏终止
+      // 有限回退状态机：用户封面失败 → 当前主题封面 → ./cover-placeholder.svg → 隐藏终止
       const img = event?.currentTarget || event?.target
       if (!img) return
       if (this.usesResourceLibraryCoverFallback) {

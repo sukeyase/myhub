@@ -148,7 +148,7 @@ export default {
       }
     },
     handleImageError(event: Event) {
-      // 有限回退状态机：用户封面失败 → 当前主题封面 → /default-image.png → 隐藏终止。
+      // 有限回退状态机：用户封面失败 → 当前主题封面 → ./cover-placeholder.svg → 隐藏终止。
       // FSM 直接作用于 img 元素，不把 imageError 置 true（否则 thumbnailUrl 会丢用户缩略图）。
       const img = (event?.currentTarget || event?.target) as HTMLImageElement | null
       if (!img) return
