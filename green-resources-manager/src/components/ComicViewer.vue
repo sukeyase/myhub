@@ -156,6 +156,13 @@ import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
+import { localCoverUrl } from '../utils/localCoverUrl'
+
+function comicImageUrl(path) {
+  if (typeof path !== 'string' || !path.trim()) return ''
+  if (path.startsWith('archive://')) return path
+  return localCoverUrl(path)
+}
 
 export default {
   name: 'ComicViewer',
@@ -191,6 +198,7 @@ export default {
       currentPageIndex: 0,
       currentPageImage: null,
       currentFileSize: 0,
+      pageImageRequest: 0,
       zoomLevel: 1,
       jumpToPage: 1,
       isFullscreen: false,
@@ -228,6 +236,8 @@ export default {
           // 添加键盘事件监听
           document.addEventListener('keydown', this.handleKeydown)
         } else {
+          this.pageImageRequest += 1
+          this.currentFileSize = 0
           // 移除键盘事件监听
           document.removeEventListener('keydown', this.handleKeydown)
         }
@@ -241,15 +251,8 @@ export default {
         this.loadCurrentPage()
       }
     },
-    pages: {
-      handler(newPages, oldPages) {
-        // 当pages数组从空变为有内容时，重新加载当前页
-        if (this.visible && newPages && newPages.length > 0 && (!oldPages || oldPages.length === 0)) {
-          console.log('ComicViewer: pages数组已加载，重新加载当前页')
-          this.loadCurrentPage()
-        }
-      },
-      immediate: false
+    pages() {
+      if (this.visible) this.loadCurrentPage()
     },
     currentPageIndex(newVal) {
       if (this.visible) {
@@ -268,6 +271,7 @@ export default {
 
     // 清理资源
     cleanup() {
+      this.pageImageRequest += 1
       this.currentPageIndex = 0
       this.currentPageImage = null
       this.currentFileSize = 0
@@ -289,30 +293,32 @@ export default {
       }
     },
 
-    // 加载当前页
     async loadCurrentPage() {
-      if (this.pages && this.pages.length > 0 && this.currentPageIndex >= 0 && this.currentPageIndex < this.pages.length) {
-        const imagePath = this.pages[this.currentPageIndex]
-        console.log('加载当前页，图片路径:', imagePath)
-        
-        // 使用优化的图片解析
-        this.currentPageImage = await this.resolveImageAsync(imagePath)
-        this.jumpToPage = this.currentPageIndex + 1
-        
-        // 异步获取文件大小，不阻塞图片显示
-        this.getFileSize(imagePath).then(size => {
-          this.currentFileSize = size
-        }).catch(error => {
-          console.error('获取文件大小失败:', error)
-          this.currentFileSize = 0
-        })
-        
-        // 预加载相邻图片
-        this.preloadImages(this.currentPageIndex, 2)
-        
-        // 通知父组件页面变化
-        this.$emit('page-change', this.currentPageIndex)
+      const request = ++this.pageImageRequest
+      const index = this.currentPageIndex
+      const imagePath = this.pages[index]
+      this.currentFileSize = 0
+
+      if (!this.visible || index < 0 || index >= this.pages.length) {
+        this.currentPageImage = null
+        return
       }
+
+      const isCurrentPage = () => this.visible && request === this.pageImageRequest &&
+        index === this.currentPageIndex && imagePath === this.pages[index]
+
+      const url = await this.resolveImageAsync(imagePath)
+      if (!isCurrentPage()) return
+      this.currentPageImage = url
+      this.jumpToPage = index + 1
+
+      // File size can finish after the reader has moved to a different page.
+      void this.getFileSize(imagePath).then(size => {
+        if (isCurrentPage()) this.currentFileSize = size
+      })
+
+      this.preloadImages(index, 2)
+      this.$emit('page-change', index)
     },
 
     // 下一页
@@ -428,32 +434,8 @@ export default {
     },
 
 
-    // 异步图片解析 - 用于需要DataURL的场景（如封面预览）
     async resolveImageAsync(imagePath) {
-      if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
-        return this.getThemeCover()
-      }
-      if (typeof imagePath === 'string' && (imagePath.startsWith('http://') || imagePath.startsWith('https://'))) {
-        return imagePath
-      }
-      if (typeof imagePath === 'string' && (imagePath.startsWith('data:') || imagePath.startsWith('file:'))) {
-        return imagePath
-      }
-      // CBZ/压缩包内图片：archive:// 协议 URL 直接返回，由主进程协议提供图片
-      if (typeof imagePath === 'string' && imagePath.startsWith('archive://')) {
-        return imagePath
-      }
-      
-      // 对于阅读器，强制使用原图，忽略缩略图缓存
-      const normalizedPath = String(imagePath).replace(/\\/g, '/')
-      const fileUrl = `file:///${normalizedPath}`
-      
-      // 为阅读器创建专用的原图缓存键
-      const fullImageKey = `full_${imagePath}`
-      this.addToCache(fullImageKey, fileUrl, 0)
-      
-      console.log('阅读器加载原图:', imagePath)
-      return fileUrl
+      return comicImageUrl(imagePath) || this.getThemeCover()
     },
 
     // LRU缓存管理方法
@@ -516,22 +498,16 @@ export default {
     },
 
     async preloadImage(imagePath) {
-      try {
-        const isArchive = typeof imagePath === 'string' && imagePath.startsWith('archive://')
-        const srcUrl = isArchive ? imagePath : `file:///${String(imagePath).replace(/\\/g, '/')}`
-        if (!isArchive) {
-          this.addToCache(imagePath, srcUrl, 0)
-        }
-        
-        return new Promise((resolve, reject) => {
-          const img = new Image()
-          img.onload = () => resolve(img)
-          img.onerror = reject
-          img.src = srcUrl
-        })
-      } catch (error) {
-        console.error('预加载单张图片失败:', imagePath, error)
-      }
+      const srcUrl = comicImageUrl(imagePath)
+      if (!srcUrl) return
+      if (!srcUrl.startsWith('archive://')) this.addToCache(imagePath, srcUrl, 0)
+
+      return new Promise((resolve, reject) => {
+        const image = new Image()
+        image.onload = () => resolve(image)
+        image.onerror = reject
+        image.src = srcUrl
+      })
     },
 
     // 获取文件大小（异步）
@@ -783,24 +759,8 @@ export default {
       }
     },
 
-    // 获取缩略图URL
     getThumbnailUrl(imagePath) {
-      if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
-        return this.getThemeCover()
-      }
-      if (typeof imagePath === 'string' && (imagePath.startsWith('http://') || imagePath.startsWith('https://'))) {
-        return imagePath
-      }
-      if (typeof imagePath === 'string' && (imagePath.startsWith('data:') || imagePath.startsWith('file:'))) {
-        return imagePath
-      }
-      // CBZ/压缩包内图片：archive:// 协议 URL 直接返回
-      if (typeof imagePath === 'string' && imagePath.startsWith('archive://')) {
-        return imagePath
-      }
-      
-      const normalizedPath = String(imagePath).replace(/\\/g, '/')
-      return `file:///${normalizedPath}`
+      return comicImageUrl(imagePath) || this.getThemeCover()
     },
 
     // 缩略图加载完成

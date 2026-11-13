@@ -800,186 +800,68 @@ async function getResourceById(inputType, resourceId) {
   }
 }
 
-/**
- * 获取所有表数据，供前端「数据库」页面展示
- * @returns {Promise<{ ok: boolean, tables?: Array<{ tableName: string, rows: Array<any> }>, message?: string }>}
- */
+const databaseViewPages = [
+  'games', 'software', 'images', 'single-image', 'videos', 'anime-series',
+  'novels', 'websites', 'audio', 'other', 'test-game',
+]
+
+function readDatabaseOverview(db) {
+  ensureResourceTablesExist(db)
+  const tables = RESOURCE_TABLES.map(tableName => ({
+    tableName,
+    rows: getResourcesFromJsonTable(db, tableName),
+  }))
+  db.exec(`CREATE TABLE IF NOT EXISTS achievements (
+    achievementId TEXT PRIMARY KEY, unlocked INTEGER DEFAULT 0, unlockTime TEXT
+  )`)
+  const achievements = db.prepare('SELECT achievementId, unlocked, unlockTime FROM achievements ORDER BY achievementId').all()
+  tables.push({
+    tableName: 'achievements',
+    rows: achievements.map(row => ({
+      achievementId: row.achievementId,
+      unlocked: row.unlocked === 1,
+      unlockTime: row.unlockTime || null,
+    })),
+  })
+
+  for (const tableName of profileTables) {
+    ensureProfileTable(db, tableName)
+    const row = db.prepare('SELECT id, jsonData, timestamp, version FROM "' + tableName + '" WHERE id = ?').get(profileRow)
+    tables.push({
+      tableName,
+      rows: row ? [{ ...row, timestamp: row.timestamp || null, version: row.version || null }] : [],
+    })
+  }
+
+  db.exec(`CREATE TABLE IF NOT EXISTS pages (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT, icon TEXT, addedDate TEXT, updatedDate TEXT
+  )`)
+  const pages = db.prepare('SELECT * FROM pages ORDER BY addedDate DESC').all()
+  tables.push({ tableName: 'pages', rows: pages })
+
+  const pageIds = new Set([...databaseViewPages, ...pages.map(row => row.id)])
+  for (const id of pageIds) {
+    const tableName = legacyPageIdToPageTableName(id)
+    if (!tableName) continue
+    const table = '"' + tableName + '"'
+    db.exec('CREATE TABLE IF NOT EXISTS ' + table +
+      ' (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)')
+    db.exec('CREATE INDEX IF NOT EXISTS "idx_' + tableName + '_resource" ON ' + table + '(resourceType, resourceId)')
+    tables.push({ tableName, rows: db.prepare('SELECT * FROM ' + table).all() })
+  }
+  return tables
+}
+
 async function getAllTablesData() {
+  let db
   try {
     const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-    const tables = []
-
-    ensureResourceTablesExist(db)
-
-    for (const tableName of RESOURCE_TABLES) {
-      tables.push({
-        tableName,
-        rows: getResourcesFromJsonTable(db, tableName)
-      })
-    }
-
-    // ========== 创建 achievements 表（如果不存在）==========
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS achievements (
-        achievementId TEXT PRIMARY KEY,
-        unlocked INTEGER DEFAULT 0,
-        unlockTime TEXT
-      )
-    `)
-
-    // 读取成就数据
-    const selectAllAchievementsStmt = db.prepare('SELECT * FROM achievements ORDER BY achievementId')
-    const achievementsRows = selectAllAchievementsStmt.all()
-    tables.push({
-      tableName: 'achievements',
-      rows: achievementsRows.map(row => ({
-        achievementId: row.achievementId,
-        unlocked: row.unlocked === 1,
-        unlockTime: row.unlockTime || null
-      }))
-    })
-
-    // ========== 创建 settings 表（如果不存在，与资源表统一：id + jsonData + timestamp + version）==========
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS settings (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    // 读取设置数据
-    const selectSettingsStmt = db.prepare('SELECT id, jsonData, timestamp, version FROM settings WHERE id = ?')
-    const settingsRow = selectSettingsStmt.get('main')
-
-    if (settingsRow) {
-      tables.push({
-        tableName: 'settings',
-        rows: [{
-          id: settingsRow.id,
-          jsonData: settingsRow.jsonData,
-          timestamp: settingsRow.timestamp || null,
-          version: settingsRow.version || null
-        }]
-      })
-    } else {
-      tables.push({ tableName: 'settings', rows: [] })
-    }
-
-    // ========== 创建 user 表（如果不存在，与资源表统一：id + jsonData + timestamp + version）==========
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS user (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    // 读取用户数据
-    const selectUserStmt = db.prepare('SELECT id, jsonData, timestamp, version FROM user WHERE id = ?')
-    const userRow = selectUserStmt.get('main')
-
-    if (userRow) {
-      tables.push({
-        tableName: 'user',
-        rows: [{
-          id: userRow.id,
-          jsonData: userRow.jsonData,
-          timestamp: userRow.timestamp || null,
-          version: userRow.version || null
-        }]
-      })
-    } else {
-      tables.push({ tableName: 'user', rows: [] })
-    }
-
-    // ========== 创建 pages 表（如果不存在）==========
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS pages (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        description TEXT,
-        icon TEXT,
-        addedDate TEXT,
-        updatedDate TEXT
-      )
-    `)
-    const selectPagesStmt = db.prepare('SELECT * FROM pages ORDER BY addedDate DESC')
-    const pagesRows = selectPagesStmt.all()
-    tables.push({
-      tableName: 'pages',
-      rows: pagesRows
-    })
-
-    // ========== 为每个页面创建独立的表 ==========
-    // 默认页面列表（从页面配置中获取）
-    const defaultPageIds = [
-      'games',
-      'software',
-      'images',
-      'single-image',
-      'videos',
-      'anime-series',
-      'novels',
-      'websites',
-      'audio',
-      'other',
-      'test-game'
-    ]
-
-    // 获取所有已存在的页面ID（从pages表中）
-    const existingPageIds = pagesRows.map(row => row.id).filter(Boolean)
-
-    // 合并默认页面和已存在的页面ID
-    const allPageIds = [...new Set([...defaultPageIds, ...existingPageIds])]
-
-    // 为每个页面创建独立的表
-    for (const pageId of allPageIds) {
-      // Phase 13: 非法 pageId（含引号/大写/超长等）直接跳过，绝不进入 SQL 标识符
-      const tableName = legacyPageIdToPageTableName(pageId)
-      if (!tableName) {
-        console.warn('[SQLite] 跳过非法 pageId（动态页面表加固）')
-        continue
-      }
-      // 使用双引号包裹表名以确保SQL安全
-      const quotedTableName = `"${tableName}"`
-
-      // 创建页面表
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS ${quotedTableName} (
-          id TEXT PRIMARY KEY,
-          resourceType TEXT NOT NULL,
-          resourceId TEXT NOT NULL
-        )
-      `)
-
-      // 创建索引以提高查询性能
-      db.exec(`
-        CREATE INDEX IF NOT EXISTS "idx_${tableName}_resource" ON ${quotedTableName}(resourceType, resourceId)
-      `)
-
-      // 查询页面表数据
-      const selectPageStmt = db.prepare(`SELECT * FROM ${quotedTableName}`)
-      const pageRows = selectPageStmt.all()
-      tables.push({
-        tableName: tableName,
-        rows: pageRows
-      })
-    }
-
-    db.close()
-
-    // 返回所有表的数据
-    return {
-      ok: true,
-      tables: tables
-    }
-  } catch (err) {
-    return { ok: false, message: err.message }
+    db = new Database(getDatabasePath())
+    return { ok: true, tables: db.transaction(() => readDatabaseOverview(db))() }
+  } catch (error) {
+    return { ok: false, message: error.message }
+  } finally {
+    if (db?.open) db.close()
   }
 }
 
@@ -1194,177 +1076,87 @@ function mapResourceTypeToTableName(resourceType) {
 }
 
 
-/**
- * 保存页面资源（批量操作：保存所有资源到资源表，并更新页面索引）
- * @param {string} pageId - 页面ID
- * @param {Array<any>} resources - 资源数组
- * @param {() => void} [onTagsCommitted] - 在资源、Tag 索引与页面索引事务提交后调用
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
+const pageResourceTypes = {
+  games: 'game',
+  software: 'software',
+  images: 'manga',
+  'single-image': 'singleImage',
+  videos: 'video',
+  'anime-series': 'videoFolder',
+  novels: 'novel',
+  websites: 'website',
+  audio: 'audio',
+  other: 'other',
+}
+
 async function savePageResources(pageId, resources, onTagsCommitted) {
-  // Phase 13: 动态页面表入口加固 —— 非法 pageId 直接拒绝，不进入 SQL 标识符
-  const safePageTable = legacyPageIdToPageTableName(pageId)
-  if (!safePageTable) {
-    return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
-  }
-  let db = null
+  const pageTable = legacyPageIdToPageTableName(pageId)
+  if (!pageTable) return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
+  if (!Array.isArray(resources)) return { ok: false, message: '未收到任何资源数据' }
+
+  let db
   try {
-    if (!resources || !Array.isArray(resources)) {
-      return { ok: false, message: '未收到任何资源数据' }
-    }
     const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    db = new Database(dbPath)
+    db = new Database(getDatabasePath())
     ensureResourceTablesExist(db)
 
-    // 页面ID到资源类型的映射（用于推断资源类型）
-    const pageIdToResourceType = {
-      'games': 'game',
-      'software': 'software',
-      'images': 'manga',
-      'single-image': 'singleImage',
-      'videos': 'video',
-      'anime-series': 'videoFolder',
-      'novels': 'novel',
-      'websites': 'website',
-      'audio': 'audio',
-      'other': 'other'
-    }
+    const count = db.transaction(() => {
+      const resourceWrites = new Map()
+      const pageEntries = []
+      const maintainTags = tagIndexTableExists(db)
 
-    // 实际写入的资源数量（用于检测“全部被跳过”的情况）
-    let insertedCount = 0
-    // 开始事务
-    const transaction = db.transaction(() => {
-      // 存储每个资源对应的数据库表名（用于后续插入页面索引）
-      const resourceTableMap = new Map()
+      for (const resource of resources) {
+        if (!resource?.id) continue
+        const sourceType = resource.resourceType || resource.resource_type || pageResourceTypes[pageId] || pageId
+        const identity = canonicalResourceIdentity(sourceType)
+        const table = identityToTableName(identity)
+        if (!table) continue
 
-      // 1. 保存所有资源到对应的资源表（如果有资源的话）
-      if (resources.length > 0) {
-        for (const resource of resources) {
-          console.log(`[SQLite] 处理资源，resource:`, resource)
-          
-          if (!resource.id) {
-            console.warn(`[SQLite] 资源缺少 id 字段，跳过保存:`, resource)
-            continue
-          }
+        const saved = normalizeResourcePayloadForSave(db, table, resource, identity)
+        if (!saved.ok) throw bizError(saved.code)
 
-          // 从资源数据中获取资源类型
-          let resourceType = resource.resourceType || resource.resource_type
+        let write = resourceWrites.get(table)
+        if (!write) {
+          write = db.prepare('INSERT OR REPLACE INTO "' + table + '" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)')
+          resourceWrites.set(table, write)
+        }
+        write.run(resource.id, saved.jsonToStore, saved.timestamp, saved.version)
+        pageEntries.push({ id: resource.id, table })
 
-          console.log(`[SQLite] 资源原始类型 - resourceType: ${resourceType}, resource.resourceType: ${resource.resourceType}, resource.resource_type: ${resource.resource_type}`)
-
-          // 如果资源类型不存在，尝试从页面ID推断
-          if (!resourceType) {
-            resourceType = pageIdToResourceType[pageId] || pageId
-            console.log(`[SQLite] 从页面ID推断资源类型: ${pageId} -> ${resourceType}`)
-          }
-
-          // 映射到数据库表名
-          const tableName = mapResourceTypeToTableName(resourceType); if (!tableName) { console.warn("skip invalid"); continue; }
-          console.log(`[SQLite] 保存资源到表 ${tableName}, resourceType: ${resourceType}, id: ${resource.id}`)
-
-          // Phase 12: 请求身份使用整页保存的真实推断结果（不得只依赖 audio 表默认）
-          const requestedIdentity = canonicalResourceIdentity(resourceType)
-          if (!requestedIdentity) { console.warn("skip unknown identity"); continue; }
-
-          // 保存映射关系
-          resourceTableMap.set(resource.id, tableName)
-
-          // Phase 12: 在同一 IMMEDIATE 写事务内继承数据库权威 isFavorite；
-          // helper 失败抛错 → 整个事务回滚（页面索引与其他资源不被部分修改）
-          const norm = normalizeResourcePayloadForSave(db, tableName, resource, requestedIdentity)
-          if (!norm.ok) {
-            const e = new Error(norm.code)
-            e.bizCode = norm.code
-            throw e
-          }
-          const insertStmt = db.prepare(`INSERT OR REPLACE INTO "${tableName}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
-          insertStmt.run(resource.id, norm.jsonToStore, norm.timestamp, norm.version)
-          insertedCount++
-          // Phase 17: Tag 索引同步（从真实持久化载荷解析）
-          if (tagIndexTableExists(db)) {
-            let persistedTags = []
-            try {
-              const p = JSON.parse(norm.jsonToStore)
-              if (p && typeof p === 'object' && !Array.isArray(p)) {
-                persistedTags = Array.isArray(p.tags) ? p.tags : []
-              }
-            } catch (_) { /* malformed */ }
-            syncEntityTagsTx(db, { entityKind: 'resource', resourceType: requestedIdentity, resourceId: resource.id, tags: persistedTags })
-          }
-          console.log(`[SQLite] 资源保存成功，insertedCount 现在为: ${insertedCount}`)
+        if (maintainTags) {
+          const stored = JSON.parse(saved.jsonToStore)
+          syncEntityTagsTx(db, {
+            entityKind: 'resource',
+            resourceType: identity,
+            resourceId: resource.id,
+            tags: Array.isArray(stored?.tags) ? stored.tags : [],
+          })
         }
       }
 
-      // 2. 清空页面表（表名已在函数入口经 legacyPageIdToPageTableName 白名单校验）
-      const tableName = safePageTable
-      const quotedTableName = `"${tableName}"`
+      const quotedPage = '"' + pageTable + '"'
+      db.exec('CREATE TABLE IF NOT EXISTS ' + quotedPage +
+        ' (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)')
+      db.exec('DELETE FROM ' + quotedPage)
+      const append = db.prepare('INSERT INTO ' + quotedPage + ' (id, resourceType, resourceId) VALUES (?, ?, ?)')
+      const prefix = Date.now().toString(36) + '_'
+      pageEntries.forEach(({ id, table }, position) => append.run(prefix + position, table, id))
+      return pageEntries.length
+    }).immediate()
 
-      // 确保页面表存在
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS ${quotedTableName} (
-          id TEXT PRIMARY KEY,
-          resourceType TEXT NOT NULL,
-          resourceId TEXT NOT NULL
-        )
-      `)
-
-      // 清空页面表
-      db.exec(`DELETE FROM ${quotedTableName}`)
-
-      // 3. 重新插入页面索引（使用之前保存的映射关系，如果有资源的话）
-      if (resources.length > 0) {
-        for (let i = 0; i < resources.length; i++) {
-          const resource = resources[i]
-          if (!resource.id) {
-            console.warn(`[SQLite] 资源缺少 id 字段，跳过页面索引:`, resource)
-            continue
-          }
-
-          // 从映射中获取数据库表名
-          const dbTableName = resourceTableMap.get(resource.id)
-          if (!dbTableName) {
-            console.warn(`[SQLite] 资源 ${resource.id} 没有对应的表名映射，跳过页面索引`)
-            continue
-          }
-
-          const resourceId = resource.id
-
-          // 生成唯一ID
-          const id = `${Date.now()}_${i}_${Math.random().toString(36).substr(2, 9)}`
-
-          console.log(`[SQLite] 添加页面索引: ${quotedTableName}, resourceType: ${dbTableName}, resourceId: ${resourceId}`)
-
-          // 插入页面索引
-          const insertPageStmt = db.prepare(`
-            INSERT INTO ${quotedTableName} (id, resourceType, resourceId) 
-            VALUES (?, ?, ?)
-          `)
-          insertPageStmt.run(id, dbTableName, resourceId)
-        }
-      }
-
-      console.log(`[SQLite] 页面 ${pageId} 资源保存完成，共 ${resources.length} 条记录`)
-    })
-
-    // Phase 12: IMMEDIATE 模式 —— 收藏继承 SELECT、资源写入、页面索引重建
-    // 全部处于同一写事务、同一连接内，事务开始即持写保留锁
-    transaction.immediate()
     notifyResourceTagsCommitted(onTagsCommitted)
-
-    // 允许空数组的情况（清空页面）
-    if (resources.length === 0) {
-      return { ok: true }
-    }
-    if (insertedCount === 0) {
+    if (resources.length && count === 0) {
       return { ok: false, message: '所有资源均被跳过，未写入任何数据（请检查资源 id、resourceType 及表结构）' }
     }
     return { ok: true }
-  } catch (err) {
-    console.error(`[SQLite] 保存页面 ${pageId} 资源失败:`, err && err.message)
-    return mapSaveError(err)
+  } catch (error) {
+    return mapSaveError(error)
   } finally {
-    try { if (db && db.open) db.close() } catch (_) { /* 关闭失败不掩盖主结果 */ }
+    try {
+      if (db?.open) db.close()
+    } catch {
+      // Commit or transaction error is already established.
+    }
   }
 }
 
@@ -1624,144 +1416,94 @@ function deleteResourceFromTableTx(db, inputType, resourceId) {
   mgRepo.repairGroupAfterResourceDeletionTx(db, canonicalIdentity, resourceId)
 }
 
-/**
- * 从 JSON 文件迁移成就数据到 SQLite
- * @param {string} [customSaveDataPath] - 自定义存档文件夹路径（可选，用于从指定文件夹迁移）
- * @returns {Promise<{ ok: boolean, message?: string, migratedCount?: number }>}
- */
+function readLegacyProfile(customSaveDataPath, key, label) {
+  const directory = customSaveDataPath || getSaveDataDirectory()
+  const source = path.join(directory, 'Settings', key + '.json')
+  let text
+  try {
+    text = fs.readFileSync(source, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('未找到' + label + ' JSON 文件')
+    throw error
+  }
+
+  const document = JSON.parse(text)
+  if (!isPlainRecord(document) || !document[key]) throw new Error('JSON 文件格式不正确')
+  return document
+}
+
 async function migrateAchievementsFromJson(customSaveDataPath) {
   try {
+    const { achievements, timestamp } = readLegacyProfile(customSaveDataPath, 'achievements', '成就')
+    if (!isPlainRecord(achievements)) throw new Error('JSON 文件格式不正确')
+
+    const unlocked = achievements.unlockedAchievements || {}
+    if (!isPlainRecord(unlocked)) throw new Error('JSON 文件格式不正确')
+    const rows = Object.entries(unlocked).filter(([id]) => id && id !== '[object Object]')
+    const checkedAt = achievements.lastCheckTime || timestamp || new Date().toISOString()
+
     const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 确保 achievements 表存在
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS achievements (
-        achievementId TEXT PRIMARY KEY,
-        unlocked INTEGER DEFAULT 0,
-        unlockTime TEXT
-      )
-    `)
-
-    // 清空现有数据（覆盖模式）
-    db.exec('DELETE FROM achievements')
-
-    // 读取 JSON 文件（优先使用自定义路径）
-    const saveDataDir = customSaveDataPath || getSaveDataDirectory()
-    const achievementsJsonPath = path.join(saveDataDir, 'Settings', 'achievements.json')
-
-    if (!fs.existsSync(achievementsJsonPath)) {
+    const db = new Database(getDatabasePath())
+    try {
+      db.transaction(() => {
+        db.exec(`CREATE TABLE IF NOT EXISTS achievements (
+          achievementId TEXT PRIMARY KEY,
+          unlocked INTEGER DEFAULT 0,
+          unlockTime TEXT
+        )`)
+        db.exec('DELETE FROM achievements')
+        const insert = db.prepare(
+          'INSERT INTO achievements (achievementId, unlocked, unlockTime) VALUES (?, ?, ?)'
+        )
+        for (const [id, isUnlocked] of rows) {
+          insert.run(id, isUnlocked ? 1 : 0, isUnlocked ? checkedAt : null)
+        }
+      })()
+    } finally {
       db.close()
-      return { ok: false, message: '未找到成就 JSON 文件' }
     }
 
-    console.log('[SQLite] 开始从 JSON 迁移成就数据...')
-    const achievementsData = JSON.parse(fs.readFileSync(achievementsJsonPath, 'utf8'))
-
-    if (!achievementsData || !achievementsData.achievements) {
-      db.close()
-      return { ok: false, message: 'JSON 文件格式不正确' }
-    }
-
-    const unlockedAchievements = achievementsData.achievements.unlockedAchievements || {}
-    // 使用 lastCheckTime 作为已解锁成就的解锁时间参考（如果没有更精确的时间）
-    const lastCheckTime = achievementsData.achievements.lastCheckTime || achievementsData.timestamp || new Date().toISOString()
-
-    // 插入成就数据
-    const insertAchievementStmt = db.prepare(`
-      INSERT OR REPLACE INTO achievements (achievementId, unlocked, unlockTime)
-      VALUES (?, ?, ?)
-    `)
-
-    let migratedCount = 0
-    for (const [achievementId, unlocked] of Object.entries(unlockedAchievements)) {
-      // 跳过无效的键（如 "[object Object]"）
-      if (achievementId && achievementId !== '[object Object]') {
-        // 如果成就已解锁，使用 lastCheckTime 作为解锁时间；如果未解锁，unlockTime 为 null
-        const unlockTime = unlocked ? lastCheckTime : null
-        insertAchievementStmt.run(achievementId, unlocked ? 1 : 0, unlockTime)
-        migratedCount++
-      }
-    }
-
-    db.close()
-    console.log(`[SQLite] 成就数据迁移完成，共迁移 ${migratedCount} 个成就`)
-    return { ok: true, migratedCount }
+    console.log(`[SQLite] 成就数据迁移完成，共迁移 ${rows.length} 个成就`)
+    return { ok: true, migratedCount: rows.length }
   } catch (error) {
     console.error('[SQLite] 迁移成就数据失败:', error)
     return { ok: false, message: error.message }
   }
 }
 
-/**
- * 从 JSON 文件迁移设置数据到 SQLite
- * @param {string} [customSaveDataPath] - 自定义存档文件夹路径（可选，用于从指定文件夹迁移）
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
-async function migrateSettingsFromJson(customSaveDataPath) {
+function migrateLegacyProfile(customSaveDataPath, table, label) {
   try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 确保 settings 表存在（与资源表统一：id + jsonData + timestamp + version）
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS settings (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    // 读取 JSON 文件（优先使用自定义路径）
-    const saveDataDir = customSaveDataPath || getSaveDataDirectory()
-    const settingsJsonPath = path.join(saveDataDir, 'Settings', 'settings.json')
-
-    if (!fs.existsSync(settingsJsonPath)) {
-      db.close()
-      return { ok: false, message: '未找到设置 JSON 文件' }
-    }
-
-    console.log('[SQLite] 开始从 JSON 迁移设置数据...')
-    const settingsData = JSON.parse(fs.readFileSync(settingsJsonPath, 'utf8'))
-
-    if (!settingsData || !settingsData.settings) {
-      db.close()
-      return { ok: false, message: 'JSON 文件格式不正确' }
-    }
-
-    const insertSettingsStmt = db.prepare(`
-      INSERT OR REPLACE INTO settings (id, jsonData, timestamp, version)
-      VALUES (?, ?, ?, ?)
-    `)
-    insertSettingsStmt.run(
-      'main',
-      JSON.stringify(settingsData.settings),
-      settingsData.timestamp || new Date().toISOString(),
-      settingsData.version || '0.0.0'
-    )
-
-    db.close()
-    console.log('[SQLite] 设置数据迁移完成')
-    return { ok: true }
+    const document = readLegacyProfile(customSaveDataPath, table, label)
+    const result = writeProfileRow(table, document[table], {
+      timestamp: document.timestamp || new Date().toISOString(),
+      version: document.version || '0.0.0',
+    })
+    console.log('[SQLite] ' + label + '数据迁移完成')
+    return result
   } catch (error) {
-    console.error('[SQLite] 迁移设置数据失败:', error)
+    console.error('[SQLite] 迁移' + label + '数据失败:', error)
     return { ok: false, message: error.message }
   }
+}
+
+async function migrateSettingsFromJson(customSaveDataPath) {
+  return migrateLegacyProfile(customSaveDataPath, 'settings', '设置')
 }
 
 const profileRow = 'main'
 const profileTables = new Set(['settings', 'user'])
 
-function withProfileTable(table, action) {
+function ensureProfileTable(db, table) {
   if (!profileTables.has(table)) throw new Error('Unknown profile table')
+  db.exec('CREATE TABLE IF NOT EXISTS "' + table + '" (' +
+    "id TEXT PRIMARY KEY DEFAULT 'main', jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)")
+}
+
+function withProfileTable(table, action) {
   const Database = require('better-sqlite3')
   const db = new Database(getDatabasePath())
   try {
-    db.exec('CREATE TABLE IF NOT EXISTS "' + table + '" (' +
-      "id TEXT PRIMARY KEY DEFAULT 'main', jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)")
+    ensureProfileTable(db, table)
     return action(db)
   } finally {
     db.close()
@@ -1774,14 +1516,15 @@ function readProfileRow(table) {
   ).get(profileRow))
 }
 
-function writeProfileRow(table, value) {
+function writeProfileRow(table, value, metadata = {}) {
   const json = JSON.stringify(value)
   if (json === undefined) throw new Error('资料不是有效的 JSON')
-  const { version } = require('../../package.json')
+  const timestamp = metadata.timestamp ?? new Date().toISOString()
+  const version = metadata.version ?? require('../../package.json').version
   return withProfileTable(table, db => {
     db.prepare('INSERT INTO "' + table + '" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?) ' +
       'ON CONFLICT(id) DO UPDATE SET jsonData=excluded.jsonData, timestamp=excluded.timestamp, version=excluded.version'
-    ).run(profileRow, json, new Date().toISOString(), version)
+    ).run(profileRow, json, timestamp, version)
     return { ok: true }
   })
 }
@@ -1812,61 +1555,8 @@ async function saveSettingsToSqlite(settings) {
   }
 }
 
-/**
- * 从 JSON 文件迁移用户数据到 SQLite
- * @param {string} [customSaveDataPath] - 自定义存档文件夹路径（可选，用于从指定文件夹迁移）
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
 async function migrateUserFromJson(customSaveDataPath) {
-  try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-
-    // 确保 user 表存在（与资源表统一：id + jsonData + timestamp + version）
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS user (
-        id TEXT PRIMARY KEY DEFAULT 'main',
-        jsonData TEXT NOT NULL,
-        timestamp TEXT,
-        version TEXT
-      )
-    `    )
-
-    const saveDataDir = customSaveDataPath || getSaveDataDirectory()
-    const userJsonPath = path.join(saveDataDir, 'Settings', 'user.json')
-
-    if (!fs.existsSync(userJsonPath)) {
-      db.close()
-      return { ok: false, message: '未找到用户 JSON 文件' }
-    }
-
-    console.log('[SQLite] 开始从 JSON 迁移用户数据...')
-    const userData = JSON.parse(fs.readFileSync(userJsonPath, 'utf8'))
-
-    if (!userData || !userData.user) {
-      db.close()
-      return { ok: false, message: 'JSON 文件格式不正确' }
-    }
-
-    const insertUserStmt = db.prepare(`
-      INSERT OR REPLACE INTO user (id, jsonData, timestamp, version)
-      VALUES (?, ?, ?, ?)
-    `)
-    insertUserStmt.run(
-      'main',
-      JSON.stringify(userData.user),
-      userData.timestamp || new Date().toISOString(),
-      userData.version || '0.0.0'
-    )
-
-    db.close()
-    console.log('[SQLite] 用户数据迁移完成')
-    return { ok: true }
-  } catch (error) {
-    console.error('[SQLite] 迁移用户数据失败:', error)
-    return { ok: false, message: error.message }
-  }
+  return migrateLegacyProfile(customSaveDataPath, 'user', '用户')
 }
 
 async function getUserFromSqlite() {

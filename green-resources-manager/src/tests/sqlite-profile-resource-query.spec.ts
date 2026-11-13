@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { createProductionSchema } from './helpers/favorites-fixtures'
@@ -48,6 +48,39 @@ describe('SQLite profile and resource reads', () => {
       expect((await sqlite.getTableResources('games', { name: "Pilot's" })).map((row: { id: string }) => row.id)).toEqual(['game-a'])
       expect((await sqlite.getTableResources('games', { developer: 'Studio' })).map((row: { id: string }) => row.id)).toEqual(['game-a'])
       expect(await sqlite.getTableResources('games', { name: "' OR 1=1 --" })).toEqual([])
+    })
+  })
+
+  it('reads historic profile metadata and keeps achievements after malformed input', async () => {
+    await withDatabase(async file => {
+      const archive = join(dirname(file), 'legacy-archive')
+      const settings = join(archive, 'Settings')
+      mkdirSync(settings, { recursive: true })
+      const timestamp = '2026-07-21T09:00:00.000Z'
+      writeFileSync(join(settings, 'settings.json'), JSON.stringify({ settings: { theme: 'd' }, timestamp, version: '0.7.5' }))
+      writeFileSync(join(settings, 'user.json'), JSON.stringify({ user: { name: 'Legacy fixture' }, timestamp }))
+      writeFileSync(join(settings, 'achievements.json'), JSON.stringify({
+        achievements: { unlockedAchievements: { firstGame: true, secondGame: false }, lastCheckTime: timestamp },
+      }))
+
+      expect(await sqlite.migrateSettingsFromJson(archive)).toMatchObject({ ok: true })
+      expect(await sqlite.getSettingsFromSqlite()).toMatchObject({ ok: true, settings: { theme: 'd' }, timestamp, version: '0.7.5' })
+      expect(await sqlite.migrateUserFromJson(archive)).toMatchObject({ ok: true })
+      expect(await sqlite.getUserFromSqlite()).toMatchObject({ ok: true, user: { name: 'Legacy fixture' }, timestamp, version: '0.0.0' })
+      expect(await sqlite.migrateAchievementsFromJson(archive)).toMatchObject({ ok: true, migratedCount: 2 })
+      writeFileSync(join(settings, 'achievements.json'), '{"achievements":{"unlockedAchievements":[]}}')
+      expect(await sqlite.migrateAchievementsFromJson(archive)).toMatchObject({ ok: false })
+
+      const db = new Database(file, { readonly: true })
+      try {
+        const records = db.prepare('SELECT achievementId, unlocked, unlockTime FROM achievements ORDER BY achievementId').all()
+        expect(records).toEqual([
+          { achievementId: 'firstGame', unlocked: 1, unlockTime: timestamp },
+          { achievementId: 'secondGame', unlocked: 0, unlockTime: null },
+        ])
+      } finally {
+        db.close()
+      }
     })
   })
 })

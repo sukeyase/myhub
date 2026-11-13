@@ -149,6 +149,7 @@ import AppIcon from './common/AppIcon.vue'
 import { resolveIconKey } from '../utils/iconRegistry'
 import i18n from '../locales'
 import { resolveCover } from '../utils/themeRuntime'
+import { localCoverUrl } from '../utils/localCoverUrl'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
 
@@ -433,30 +434,9 @@ export default {
     close() {
       this.$emit('close')
     },
-    /**
-     * 安全获取字段值
-     * 如果字段是 ResourceField，返回其 value；否则直接返回字段值
-     * 如果值是对象（非原始类型），返回 undefined，避免显示 JSON
-     */
     getFieldValue(field) {
-      if (!field) return undefined
-      // 如果是 ResourceField，提取 value
-      if (field && typeof field === 'object' && 'value' in field) {
-        const value = field.value
-        // 如果 value 是原始类型（字符串、数字、布尔值），返回它
-        if (value !== undefined && value !== null && 
-            (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || Array.isArray(value))) {
-          return value
-        }
-        // 如果 value 是对象，返回 undefined（不显示）
-        return undefined
-      }
-      // 如果字段本身就是原始类型，直接返回
-      if (typeof field === 'string' || typeof field === 'number' || typeof field === 'boolean' || Array.isArray(field)) {
-        return field
-      }
-      // 如果是对象，返回 undefined（不显示）
-      return undefined
+      const value = field && typeof field === 'object' && 'value' in field ? field.value : field
+      return Array.isArray(value) || ['string', 'number', 'boolean'].includes(typeof value) ? value : undefined
     },
     /**
      * 获取开发商显示文本
@@ -570,83 +550,17 @@ export default {
       return archiveExtensions.some(ext => fileName.endsWith(ext))
     },
     resolveImage(imagePath) {
-      // 如果传入的是 ResourceField 对象，提取其 value
-      if (imagePath?.value !== undefined) {
-        imagePath = imagePath.value
-      }
-
-      // 获取配置（只获取一次）
-      const config = this.detailPanelConfig
-
-      // 空值返回主题默认封面（按 item.resourceType 解析）
-      if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
-        return this.getThemeCoverPath()
-      }
-      
-      // 网络资源直接返回
-      if (typeof imagePath === 'string' && (imagePath.startsWith('http://') || imagePath.startsWith('https://'))) {
-        return imagePath
-      }
-      
-      // 已是 data: 或 file: 直接返回
-      if (typeof imagePath === 'string' && (imagePath.startsWith('data:') || imagePath.startsWith('file:'))) {
-        return imagePath
-      }
-      
-      // 对于视频缩略图，从配置中判断是否需要特殊处理
-      if (config?.useVideoThumbnail === true) {
-        return this.resolveVideoThumbnail(imagePath)
-      }
-      
-      // 回退：尝试 file://，正确处理中文路径
-      try {
-        // 将反斜杠转换为正斜杠，并确保路径以 / 开头（Windows 盘符处理）
-        const normalized = String(imagePath).replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')
-        
-        // 对路径进行编码，处理中文和特殊字符
-        const encoded = normalized.split('/').map(seg => {
-          if (seg.includes(':')) {
-            // 处理 Windows 盘符（如 C:）
-            return seg
-          }
-          return encodeURIComponent(seg)
-        }).join('/')
-        
-        return `file://${encoded}`
-      } catch (error) {
-        console.error('构建文件URL失败:', error)
-        // 降级处理：简单拼接
-        const normalizedPath = String(imagePath).replace(/\\/g, '/')
-        return `file:///${normalizedPath}`
-      }
+      const path = typeof imagePath?.value === 'string' ? imagePath.value : imagePath
+      if (typeof path !== 'string' || !path.trim()) return this.getThemeCoverPath()
+      if (/^(?:https?:\/\/|data:|file:)/.test(path)) return path
+      if (this.detailPanelConfig?.useVideoThumbnail === true) return this.resolveVideoThumbnail(path)
+      return localCoverUrl(path) || this.getThemeCoverPath()
     },
     resolveVideoThumbnail(thumbnail) {
-      // 处理视频缩略图路径，参考VideoView.vue的逻辑
-      if (!thumbnail) {
-        return this.getThemeCoverPath()
+      if (!thumbnail) return this.getThemeCoverPath()
+      if (/^(?:[A-Za-z]:[\\/]|[\\/]|SaveData[\\/])/.test(thumbnail)) {
+        return localCoverUrl(thumbnail) || this.getThemeCoverPath()
       }
-      
-      // 相对路径处理（以 SaveData 开头）
-      if (thumbnail.startsWith('SaveData/')) {
-        const normalized = thumbnail.replace(/\\/g, '/')
-        // 对相对路径也进行编码，处理中文和特殊字符
-        const encoded = normalized.split('/').map(seg => {
-          return encodeURIComponent(seg)
-        }).join('/')
-        return `file:///${encoded}`
-      }
-      
-      // 绝对路径处理
-      if (thumbnail.includes(':')) {
-        const normalized = thumbnail.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')
-        const encoded = normalized.split('/').map(seg => {
-          if (seg.includes(':')) return seg
-          return encodeURIComponent(seg)
-        }).join('/')
-        return `file://${encoded}`
-      }
-      
-      // 其他情况直接返回
       return thumbnail
     },
     handleImageError(event) {

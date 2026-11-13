@@ -7,7 +7,7 @@
  * - 不访问真实 SaveData / database.db，无网络 / 时间 / 随机依赖。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { readFileSync } from 'node:fs'
@@ -255,6 +255,46 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
     expect((w.vm as any).getThemeCover()).toBe('themes/a/covers/manga.svg')
     expect((w.vm as any).getThumbnailUrl('')).toBe('themes/a/covers/manga.svg')
     await expect((w.vm as any).resolveImageAsync('')).resolves.toBe('themes/a/covers/manga.svg')
+  })
+
+  it('ComicViewer resolves Windows filenames with literal punctuation and preserves archive and data URLs', async () => {
+    const w = mountComicViewer({ pages: [] })
+    const viewer = w.vm as any
+    const local = 'D:\\漫画\\1 #50%.png'
+    const expected = 'file:///D:/%E6%BC%AB%E7%94%BB/1%20%2350%25.png'
+    const archive = 'archive://D%3A%2Fsample.cbz#pages%2F1.png'
+    const data = 'data:image/png;base64,AA=='
+
+    for (const [input, url] of [[local, expected], [archive, archive], [data, data]]) {
+      await expect(viewer.resolveImageAsync(input)).resolves.toBe(url)
+      expect(viewer.getThumbnailUrl(input)).toBe(url)
+    }
+  })
+
+  it('ComicViewer ignores delayed file sizes after navigating to another page', async () => {
+    type SizeReply = { success: boolean; stats: { size: number } }
+    const stats = new Map<string, (reply: SizeReply) => void>()
+    const getFileStats = vi.fn((path: string) => new Promise<SizeReply>(resolve => stats.set(path, resolve)))
+    vi.stubGlobal('electronAPI', { getFileStats })
+    const pages = ['D:/fixtures/one.png', 'D:/fixtures/two.png']
+    const w = mountComicViewer({ pages })
+    const viewer = w.vm as any
+    vi.spyOn(viewer, 'preloadImages').mockResolvedValue(undefined)
+    await flushPromises()
+    expect(getFileStats).toHaveBeenCalledWith(pages[0])
+
+    await w.setProps({ initialPageIndex: 1 })
+    await flushPromises()
+    expect(w.find('.comic-image').attributes('src')).toBe('file:///D:/fixtures/two.png')
+    expect(getFileStats).toHaveBeenCalledWith(pages[1])
+
+    stats.get(pages[1])?.({ success: true, stats: { size: 2_048 } })
+    await flushPromises()
+    expect(w.get('.file-size').text()).toBe('(2 KB)')
+    stats.get(pages[0])?.({ success: true, stats: { size: 4_096 } })
+    await flushPromises()
+    expect(w.get('.file-size').text()).toBe('(2 KB)')
+    expect(w.emitted('page-change')).toEqual([[0], [1]])
   })
 
   it('VideoSelector 视频封面使用 video', () => {
