@@ -17,7 +17,7 @@ The app uses Vue 3, Electron, TypeScript and Vite. See the [application README](
 
 ## License and credits
 
-The project’s own code is available under the [MIT License](LICENSE). Third-party components, characters and artwork retain their respective licenses and rights.
+sukeyase maintains Treasure Chest as myhub. New original contributions are under the [MIT License](LICENSE). Inherited GreenResourcesManager code remains subject to the [upstream license](LICENSE.upstream.txt). See the [source and asset notices](NOTICE.md) for components, artwork and other dependencies.
 
 - Flash compatibility uses [Ruffle](https://ruffle.rs) under its [own license](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/LICENSE.md).
 - The EPUB reader design references [vue-epub-reader](https://github.com/lyh-create/vue-epub-reader).

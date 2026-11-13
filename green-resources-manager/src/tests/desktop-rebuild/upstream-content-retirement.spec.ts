@@ -184,7 +184,9 @@ describe('upstream content retirement', () => {
           expect(action.target.trim().length).toBeGreaterThan(0)
         }
       }
-      expect(JSON.stringify(locale)).not.toMatch(/PolyForm|developer|author|GitHub/i)
+      const { licenses, ...productCopy } = locale
+      expect(licenses.project).toContain('PolyForm Noncommercial 1.0.0')
+      expect(JSON.stringify(productCopy)).not.toMatch(/PolyForm|developer|author|GitHub/i)
     }
   })
 

@@ -108,7 +108,7 @@ function filterSystemWindows(sources) {
     return !name.includes('desktop') &&
            !name.includes('taskbar') &&
            !name.includes('start menu') &&
-           !name.includes('butter manager') &&
+           !name.includes('藏宝箱') &&
            !name.includes('electron') &&
            !name.includes('chrome') &&
            !name.includes('browser') &&
@@ -430,13 +430,7 @@ async function takeScreenshot(customDirectory, format = 'png', quality = 90, run
     console.log('  是否聚焦:', isFocused)
     console.log('------------------------------')
 
-    // 确定截图保存目录
-    let baseScreenshotsDir
-    if (customDirectory && customDirectory.trim()) {
-      baseScreenshotsDir = customDirectory.trim()
-    } else {
-      baseScreenshotsDir = path.join(appInstance.getPath('documents'), 'Butter Manager', 'Screenshots')
-    }
+    const baseScreenshotsDir = (customDirectory && customDirectory.trim()) || getScreenshotsDirectory(appInstance)
 
     // 使用 "ID_游戏名" 格式作为文件夹名，既保证唯一性又方便识别
     // 清理非法字符
@@ -522,7 +516,11 @@ async function takeScreenshot(customDirectory, format = 'png', quality = 90, run
  * @returns {string} 截图保存目录路径。
  */
 function getScreenshotsDirectory(appInstance) {
-  return path.join(appInstance.getPath('documents'), 'Butter Manager', 'Screenshots')
+  const documentsDirectory = appInstance.getPath('documents')
+  const previousDirectory = path.join(documentsDirectory, 'Butter Manager', 'Screenshots')
+  // Keep existing screenshots in their original location.
+  if (fs.existsSync(previousDirectory)) return previousDirectory
+  return path.join(documentsDirectory, '藏宝箱', 'Screenshots')
 }
 
 /**

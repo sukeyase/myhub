@@ -81,7 +81,7 @@
           {{ copy.sourceVersion }} <span>v{{ packageJson.version }}</span>
         </p>
         <p class="grm-help-view__licenses">
-          <span>{{ copy.licenses.project }}: MIT</span>
+          <span>{{ copy.licenses.project }}</span>
           <span>{{ copy.licenses.thirdParty }}</span>
         </p>
       </footer>

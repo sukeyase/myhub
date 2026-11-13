@@ -21,7 +21,7 @@
 
 ## 许可证与第三方归属
 
-藏宝箱作为独立个人项目维护。本项目自有代码采用 [MIT License](LICENSE)。角色、作品、主题素材和第三方组件按各自的许可与权利归属使用。
+藏宝箱由 sukeyase 在 myhub 下维护。新增自有代码采用 [MIT License](LICENSE)。仍沿用的 GreenResourcesManager 代码遵循[原许可证](LICENSE.upstream.txt)。界面组件、角色素材及其他依赖的归属见[版权与来源说明](NOTICE.md)。
 
 - Flash 兼容由 [Ruffle](https://ruffle.rs) 提供。[随包说明](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/README.md) · [许可证](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/LICENSE.md)
 - EPUB 阅读器设计参考 [vue-epub-reader](https://github.com/lyh-create/vue-epub-reader)。

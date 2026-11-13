@@ -1,32 +1,9 @@
 /**
  * @module AutoUpdater
- * @description 管理应用程序的自动更新功能，包括更新检查、更新通知和更新安装。
+ * @description 保留更新状态通知及现有 IPC 接口。
  *
- * 主要功能:
- * 1. 初始化自动更新服务，配置更新服务器（GitHub）。
- * 2. 应用启动时检查更新（启动后5秒检查一次）。
- * 3. 监听更新事件（检查中、有新版本、无新版本、错误）并通知渲染进程。
- * 4. 显示更新通知（通过系统托盘显示）。
- * 5. 提供手动检查更新和安装更新的功能。
- * 6. 注册与自动更新相关的 IPC 处理器。
- *
- * 导出的函数:
- * - `initAutoUpdater(autoUpdater, getMainWindow, displayBalloon, dialog, isDev)`: 初始化自动更新服务。
- * - `registerIpcHandlers(ipcMain, autoUpdater, isDev)`: 注册 IPC 处理器。
- *
- * 内部函数:
- * - `showUpdateNotification(info, displayBalloon)`: 显示更新通知。
- * - `showUpdateReadyDialog(info, getMainWindow, dialog, autoUpdater)`: 显示更新就绪对话框。
- *
- * IPC 处理器:
- * - `check-for-updates`: 手动触发更新检查。
- * - `quit-and-install`: 立即重启并安装更新。
- *
- * 更新配置:
- * - 更新服务器：GitHub (klsdf/GreenResourcesManager)
- * - 自动下载：禁用（用户需手动下载）
- * - 自动安装：禁用（用户需手动安装）
- * - 检查时机：仅应用启动后5秒检查一次（不进行定时检查，用户可手动检查）
+ * 当前版本停用自动更新。应用不配置更新源，不在启动时检查更新，也不会
+ * 自动下载或安装。手动检查与安装的 IPC 请求会返回功能不可用。
  */
 
 // Round 21A：secureHandle 必须位于模块顶层作用域；此前误放在 initAutoUpdater 函数内，

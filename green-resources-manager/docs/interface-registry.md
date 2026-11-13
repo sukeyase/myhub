@@ -278,22 +278,9 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | scraperDbImport/GetAll/Clear/Search/Apply/ReadExternal/Merge | `electron/database/scraper-db.js`、主进程注册 | 外部数据库读取/刮削元数据合并/清理；不是资源主库通用 CRUD |
 | themePackagesList/Get | `electron/ipc/theme-package-handlers.js`、`src/types/themePackage.ts` | 只读校验后的主题摘要；封套是 `{ok,themes?/theme?,error?}`，并非 `{ok,data}` |
 
-## 5. 本机 HTTP API（不是云端后端）
+## 5. 旧本机 HTTP 接口
 
-实现：`electron/api-server.js` + `electron/apis/index.js`。默认不启动，只有 `electron/main.js` 检查到 `GRM_ENABLE_HTTP_API=1` 才启用；普通 UI 不依赖它，参见 `docs/local-http-api.md`。启用后服务绑定 `127.0.0.1:8765`。仅接受一个 Host 且为 `127.0.0.1:8765` 或 `localhost:8765`；无 Origin 的本机原生客户端可访问，带 Origin 时必须严格 `http://${host}` 同源；拒绝重复 Host/Origin，不提供任意跨域 CORS。不是鉴权令牌方案，也不能据此宣称允许远程访问。
-
-| 路径族 | 实现文件 | 方法与返回 | 数据作用 |
-|---|---|---|---|
-| `/` | `electron/api-server.js` | GET → 文本 hello | 健康探测级，无数据库变更 |
-| `/api/games`、`/:id` | `electron/apis/games-api.js` | GET 列表支持 name/developer/publisher 查询；列表返回 `{status,message,total,data}` | games 资源 |
-| `/api/manga`、`/:id` | `electron/apis/manga-api.js` | GET 列表直接数组；取单条直接资源对象 | 代码使用旧 images 别名，最终映射 manga |
-| `/api/videos`、`/:id` | `electron/apis/videos-api.js` | 同上 | videos 旧别名 → video |
-| `/api/audio`、`/:id` | `electron/apis/audio-api.js` | 同上 | audio |
-| `/api/novels`、`/:id` | `electron/apis/novel-api.js` | 同上 | novels 旧别名 → novel |
-| `/api/websites`、`/:id` | `electron/apis/website-api.js` | 同上 | websites 旧别名 → website |
-| `/api/software`、`/:id` | `electron/apis/software-api.js` | 同上 | software |
-
-上述七族均有 GET collection、GET `/:id`、POST collection、PUT `/:id`、DELETE `/:id`，合计 35 个资源路由，另有根路径。POST JSON 必须有 name，按资源模块选择字段并生成 ID/时间戳，成功 201 返回新资源；PUT 合并已有资源与 body 并保存，成功返回更新资源；DELETE 成功 204。单条不存在通常 404，参数缺失 400，异常 500（具体 body 见模块，games 列表封套特别不同）。POST 会保存资源并调用页面索引写入；不要把 HTTP POST 当纯暂存草稿。没有从源码发现完整分类/文件夹/媒体组 HTTP 同义 API，应继续复用 IPC 服务，而非凭空假设 REST 路由。
+藏宝箱已退役原本机 HTTP 服务。资源库的桌面界面通过受信任的 Electron IPC 操作。旧接口的配置与地址见[退役说明](local-http-api.md)。
 
 ## 6. 关键验证边界与现有测试
 

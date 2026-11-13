@@ -12,6 +12,11 @@ const retired = [
   'imgs/名片 - 正面.png', 'imgs/名片 - 背面.png', 'imgs/pets/仓鼠娘.png',
   ...Array.from({ length: 7 }, (_, index) => `imgs/games-sponsor/${index + 1}.jpg`),
 ]
+const retiredEngineIcons = [
+  'default', 'bakin', 'flash', 'godot', 'java', 'krkr', 'pixel', 'python', 'renpy',
+  'rm2k', 'rmmv', 'rmmz', 'rmva', 'rmvx', 'rmxp', 'srpg', 'tybuilder', 'tyscript',
+  'unity', 'unreal', 'wolf',
+].map(engine => `icon/engine/${engine}.png`)
 function walk(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     if (entry.name === 'tests' || entry.name === 'third-party') return []
@@ -40,12 +45,13 @@ describe('confirmed original-author image retirement', () => {
     for (const path of ['src', 'electron', 'public/html', 'configs'].flatMap(dir => walk(resolve(root, dir)))) {
       if (!/\.(?:vue|ts|js|cjs|html|json|css|scss)$/.test(path)) continue
       const source = readFileSync(path, 'utf8')
-      for (const retiredPath of retired) {
+      for (const retiredPath of [...retired, ...retiredEngineIcons]) {
         for (const quote of ["'", '"', '`']) expect(source, path).not.toContain(retiredPath + quote)
       }
     }
     const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
     expect(manifest.build.files).not.toContain('public/default-*.png')
+    expect(manifest.build.files).toContain('!dist/icon/engine/**/*')
     expect(manifest.build.files).toContain('public/cover-placeholder.svg')
     expect(manifest.build.files).toContain('public/pet-placeholder.svg')
   })
@@ -67,10 +73,8 @@ describe('confirmed original-author image retirement', () => {
       expect(resource.coverPath).toBe('file:///user-chosen.png')
     }
   })
-  it('preserves Tianai and engine icons outside confirmed retirement', () => {
-    for (const path of ['imgs/pets/tianai-xing/spritesheet.webp', 'icon/engine/unity.png']) {
-      expect(existsSync(resolve(root, 'public', path)), path).toBe(true)
-    }
+  it('preserves the Tianai sprite outside confirmed retirement', () => {
+    expect(existsSync(resolve(root, 'public/imgs/pets/tianai-xing/spritesheet.webp'))).toBe(true)
     const pet = readFileSync(resolve(root, 'src/components/pet/PetView.vue'), 'utf8')
     expect(pet).toContain('fallback-src="./pet-placeholder.svg"')
   })
@@ -87,10 +91,11 @@ describe('confirmed original-author image retirement', () => {
 // Explicitly skipped until a real build exists; source checks are not bundle proof.
 describe.skipIf(!existsSync(resolve(root, 'dist/index.html')))('built original-author image retirement', () => {
   it('contains no retired artwork or executable path references', () => {
+    const retiredPaths = [...retired, ...retiredEngineIcons]
     checkPayload(resolve(root, 'dist'))
     for (const path of walk(resolve(root, 'dist')).filter(path => /\.(?:js|html|css)$/.test(path))) {
       const source = readFileSync(path, 'utf8')
-      for (const retiredPath of retired) expect(source, path).not.toContain(retiredPath)
+      for (const retiredPath of retiredPaths) expect(source, path).not.toContain(retiredPath)
     }
   })
 })

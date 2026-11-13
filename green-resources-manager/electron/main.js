@@ -18,7 +18,6 @@ const gameProcess = require('./services/game-process')
 const screenshot = require('./services/screenshot')
 const shortcuts = require('./services/shortcuts')
 const autoUpdaterService = require('./services/auto-updater')
-const apiServer = require('./api-server')
 // 引入 IPC 处理器模块
 const dialogHandlers = require('./ipc/dialog-handlers')
 const fileHandlers = require('./ipc/file-handlers')
@@ -90,7 +89,6 @@ const applicationExit = createApplicationExitCoordinator({
     }
     if (!gameProcess.isApplicationExitCurrent(attemptContext.attemptId, attemptContext.kind)) return { ok: false }
     const results = await Promise.allSettled([
-      Promise.resolve().then(() => apiServer.stopHttpServer()),
       databaseSnapshotControl
         ? Promise.resolve().then(() => databaseSnapshotControl.stopAndWait())
         : Promise.resolve({ ok: true }),
@@ -122,7 +120,7 @@ const applicationExit = createApplicationExitCoordinator({
         : gameSessionBusy
         ? '游戏仍在运行、启动中或有统计尚未完成保存。请结束游戏或等待统计保存后重试恢复。'
         : servicesMayBeStopped
-        ? '退出前的保存已完成，但后台服务未能确认全部停止。HTTP API 和数据库快照功能可能已停止或仍在停止；保留窗口不代表这些功能已恢复。可重试退出，或暂时保持打开检查状态。'
+        ? '退出前的保存已完成，但后台服务未能确认全部停止。数据库快照和归档功能可能已停止或仍在停止；保留窗口不代表这些功能已恢复。可重试退出，或暂时保持打开检查状态。'
         : '未丢弃待保存的数据。请检查保存状态后重试退出。',
       buttons: restoreNeedsRecovery ? ['保持打开'] : retryAvailable ? ['重试退出', '保持打开'] : ['确定'],
       defaultId: retryAvailable && !restoreNeedsRecovery ? 1 : 0,
@@ -709,7 +707,7 @@ if (!gotTheLock) {
     initializeShowWindowShortcut()
     
     // 初始化自动更新（私人构建：不连接公开 GitHub）
-    console.log(`[Main] GreenResourcesManager ${app.getVersion()}-private — 私人构建版本`)
+    console.log(`[Main] ${app.getName()} ${app.getVersion()}-private — 私人构建版本`)
     console.log('[Main] 自动更新已禁用，版本管理由用户手动控制')
     autoUpdaterService.initAutoUpdater(
       autoUpdater,
@@ -722,12 +720,6 @@ if (!gotTheLock) {
     // 注册自动更新相关的 IPC 处理器
     autoUpdaterService.registerIpcHandlers(ipcMain, autoUpdater, isDev, () => mainWindowModule.getMainWindow())
     
-    // 私人构建默认不开放 HTTP API；仅显式启用本机集成时启动。
-    // 常规 UI 使用受信任的 IPC，不依赖此服务。见 docs/local-http-api.md。
-    if (process.env.GRM_ENABLE_HTTP_API === '1') {
-      apiServer.startHttpServer()
-    }
-
     // 在 macOS 上，当单击 dock 图标并且没有其他窗口打开时，
     // 通常在应用程序中重新创建窗口
     app.on('activate', () => {

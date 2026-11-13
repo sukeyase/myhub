@@ -34,10 +34,14 @@ Windows x64 安装版与便携版已生成。两份 EXE 的版本信息、目录
 
 阶段分支为 `codex/stage-20261111-integration-wip`。源码检查点涵盖便携启动、导航与筛选、游戏启动接线和资源回收站增量；本地 Windows 产物和合成资料独立保管。
 
+## myhub 清理阶段
+
+新候选替换了原生菜单、视频窗口和引擎选项图标，退役可选旧 HTTP 接口及无引用模块。当前仍包含沿用的源码与第三方界面组件。详细归属、移除范围和本批验证见[源码来源与清理状态](source-ownership.md)。
+
 ## 相关文档
 
 - [项目介绍](../../README.md)
 - [测试分层说明](testing-layers.md)
 - [完整历史状态页](release-status-history.md)
 - [本页修订前的完整归档](archive/release-status-before-20261111.md)
-- [项目许可证](../../LICENSE)
+- [自有代码许可证](../../LICENSE) · [原项目许可证](../../LICENSE.upstream.txt) · [来源与归属](../../NOTICE.md)

@@ -53,7 +53,6 @@
     "better-sqlite3": "^12.6.2",
     "electron-updater": "^6.6.2",
     "epubjs": "^0.3.93",
-    "express": "^5.2.1",
     "pdfjs-dist": "5.4.394",
     "pinia": "^3.0.4",
     "vue": "^3.3.8",
@@ -72,6 +71,7 @@
     "artifactName": "${productName} ${version}.${ext}",
     "files": [
       "dist/**/*",
+      "!dist/icon/engine/**/*",
       "electron/**/*",
       "shared/**/*",
       "public/app-icon.ico",
@@ -89,6 +89,14 @@
       {
         "from": "../LICENSE",
         "to": "LICENSE.application.txt"
+      },
+      {
+        "from": "../LICENSE.upstream.txt",
+        "to": "LICENSE.upstream.txt"
+      },
+      {
+        "from": "../NOTICE.md",
+        "to": "NOTICE.md"
       },
       {
         "from": "disguise",

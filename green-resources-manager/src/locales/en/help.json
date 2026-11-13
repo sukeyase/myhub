@@ -86,7 +86,7 @@
   },
   "sourceVersion": "Source code version",
   "licenses": {
-    "project": "Project license",
+    "project": "New myhub code is under MIT. Inherited GreenResourcesManager code is under the original PolyForm Noncommercial 1.0.0 license.",
     "thirdParty": "Third-party components retain their respective licenses."
   }
 }

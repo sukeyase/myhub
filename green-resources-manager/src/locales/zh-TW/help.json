@@ -86,7 +86,7 @@
   },
   "sourceVersion": "原始碼版本",
   "licenses": {
-    "project": "專案授權",
+    "project": "myhub 新增程式碼採用 MIT。沿用的 GreenResourcesManager 程式碼遵循原 PolyForm Noncommercial 1.0.0。",
     "thirdParty": "第三方元件各自遵循其授權條款。"
   }
 }

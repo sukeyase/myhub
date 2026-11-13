@@ -152,7 +152,7 @@
     "characterName": "日代千鹤",
     "separateCharacterPanel": false,
     "referenceProvenance": {
-      "repository": "sukeyase/resourcemanage",
+      "repository": "sukeyase/myhub",
       "commit": "50d4109688d3442aa4791fc2b1d7047f2b4b8fca",
       "directory": "deepseek-tasks/assets/phase21-theme-packs/v4",
       "status": "Identity reference from audited candidate pack; not previously runtime-approved"

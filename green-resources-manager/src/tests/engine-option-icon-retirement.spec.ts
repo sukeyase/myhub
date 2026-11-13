@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import EngineOptionIcon from '../components/common/EngineOptionIcon.vue'
 import { FormField_SelectEngine } from '../configs/resources/base/FormField'
@@ -11,7 +11,7 @@ vi.mock('../utils/AlertService.ts', () => ({ default: { warning: vi.fn(), error:
 vi.mock('../utils/GameEngineDetector.ts', () => ({ detectGameEngine: vi.fn() }))
 import ResourceMetadataForm from '../components/ResourceMetadataForm.vue'
 
-describe('engine fallback retirement', () => {
+describe('engine option icon retirement', () => {
   it.each([undefined, null, '', 'default.png'])('uses canonical currentColor software for %s', (icon) => {
     const wrapper = mount(EngineOptionIcon, { props: { icon } })
     expect(wrapper.find('img').exists()).toBe(false)
@@ -23,29 +23,28 @@ describe('engine fallback retirement', () => {
     wrapper.unmount()
   })
 
-  it('preserves all 20 named bundled marks with real files and no retired option', () => {
+  it('keeps all twenty named engine entries selectable with a neutral glyph', () => {
     const options = new FormField_SelectEngine('engine').options as {name: string; icon: string}[]
     expect(options.some(option => option.icon === 'default.png')).toBe(false)
     const icons = [...new Set(options.map(option => option.icon).filter(Boolean))]
     expect(icons).toHaveLength(20)
     for (const icon of icons) {
-      expect(existsSync(resolve('public/icon/engine', icon))).toBe(true)
       const wrapper = mount(EngineOptionIcon, { props: { icon } })
-      expect(wrapper.get('img').attributes('src')).toBe(`./icon/engine/${icon}`)
+      expect(wrapper.find('img').exists()).toBe(false)
+      expect(wrapper.get('svg').attributes('data-icon-key')).toBe('software')
       wrapper.unmount()
     }
     expect(options.find(option => option.name === 'CryEngine')?.icon).toBe('')
     expect(options.find(option => option.name === '其他')?.icon).toBe('')
   })
 
-  it('falls back on a failed image and retries when the option changes', async () => {
+  it('ignores legacy and custom logo filenames when the option changes', async () => {
     const wrapper = mount(EngineOptionIcon, { props: { icon: 'custom-engine.png' } })
-    expect(wrapper.get('img').attributes('src')).toBe('./icon/engine/custom-engine.png')
-    await wrapper.get('img').trigger('error')
     expect(wrapper.find('img').exists()).toBe(false)
     expect(wrapper.get('svg').attributes('data-icon-key')).toBe('software')
     await wrapper.setProps({ icon: 'unity.png' })
-    expect(wrapper.get('img').attributes('src')).toBe('./icon/engine/unity.png')
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.get('svg').attributes('data-icon-key')).toBe('software')
     wrapper.unmount()
   })
 
@@ -67,9 +66,10 @@ describe('engine fallback retirement', () => {
     await wrapper.get('.select-trigger').trigger('click')
     const options = wrapper.findAll('.option-item')
     expect(options.map(option => option.text())).toEqual(['My custom engine', 'Legacy custom label', 'Unity'])
-    expect(options[0].get('svg').attributes('data-icon-key')).toBe('software')
-    expect(options[1].find('img').exists()).toBe(false)
-    expect(options[2].get('img').attributes('src')).toBe('./icon/engine/unity.png')
+    for (const option of options) {
+      expect(option.find('img').exists()).toBe(false)
+      expect(option.get('svg').attributes('data-icon-key')).toBe('software')
+    }
     await options[1].trigger('click')
     const updates = wrapper.emitted('update:formData') || []
     expect(updates[updates.length - 1]).toEqual([{ engine: 'Legacy custom label' }])

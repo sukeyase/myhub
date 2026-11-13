@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { FormField_SelectEngine } from '../configs/resources/base/FormField'
 
@@ -9,29 +9,22 @@ const productMarks = [
   'tyscript', 'unity', 'unreal', 'wolf',
 ].map(name => `${name}.png`).sort()
 
-describe('generic engine default source payload retirement', () => {
-  it('removes only the generic PNG and retains all twenty product marks', () => {
+describe('legacy engine icon retirement', () => {
+  it('keeps the generic fallback absent from source assets', () => {
     expect(existsSync(resolve('public/icon/engine/default.png'))).toBe(false)
-    expect(readdirSync(resolve('public/icon/engine')).sort()).toEqual(productMarks)
-    for (const filename of productMarks) {
-      expect(readFileSync(resolve('public/icon/engine', filename)).subarray(0, 8))
-        .toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-    }
   })
 
-  it('keeps every configured nonempty product image resolvable', () => {
+  it('preserves legacy option metadata without loading the former image paths', () => {
     const options = new FormField_SelectEngine('engine').options as { icon: string }[]
     const filenames = [...new Set(options.map(option => option.icon).filter(Boolean))].sort()
     expect(filenames).toEqual(productMarks)
-    for (const filename of filenames) {
-      expect(existsSync(resolve('public/icon/engine', filename))).toBe(true)
-    }
+    const component = readFileSync(resolve('src/components/common/EngineOptionIcon.vue'), 'utf8')
+    expect(component).not.toContain('icon/engine/')
   })
 
-  it('has no explicit package reference to the deleted source payload', () => {
+  it('explicitly excludes legacy engine icons from desktop packaging', () => {
     const config = JSON.parse(readFileSync(resolve('package.json'), 'utf8'))
-    expect(JSON.stringify(config.build)).not.toContain('icon/engine/default.png')
-    // This is a configuration check, not evidence from a newly built package.
     expect(config.build.files).toContain('dist/**/*')
+    expect(config.build.files).toContain('!dist/icon/engine/**/*')
   })
 })

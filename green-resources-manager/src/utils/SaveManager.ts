@@ -211,7 +211,6 @@ class SaveManager {
         sageMode: false,
         safetyKey: 'Ctrl+Alt+Q',
         safetyAppPath: '',
-        dataPath: 'C:\\Users\\User\\Documents\\ButterManager',
         autoBackup: true,
         screenshotKey: 'Ctrl+F12',
         screenshotLocation: 'default',

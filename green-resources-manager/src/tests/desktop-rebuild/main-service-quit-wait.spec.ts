@@ -7,7 +7,7 @@ import * as nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 
-type StopResult = { ok: true } | { ok: false; code: 'API_SERVER_CLOSE_FAILED' | 'ARCHIVE_DRAIN_FAILED' }
+type StopResult = { ok: true } | { ok: false; code: 'ARCHIVE_DRAIN_FAILED' }
 type GameExitCheckpointResult = { ok: true } | { ok: false; code?: string }
 type Deferred<T> = {
   promise: Promise<T>
@@ -35,8 +35,6 @@ type FixtureState = {
   exitWarnings: any[]
   beforeQuitEvents: Array<{ defaultPrevented: boolean }>
   willQuitEvents: Array<{ defaultPrevented: boolean }>
-  apiStopCalls: number
-  apiStartCalls: number
   databaseInitializationCalls: number
   snapshotRegistrationCalls: number
   snapshotStopCalls: number
@@ -72,7 +70,6 @@ type FixtureState = {
 type MainFixture = {
   state: FixtureState
   ready: Promise<unknown>
-  apiStop: Deferred<StopResult>
   snapshotStop: Deferred<StopResult>
   archiveStop: Deferred<StopResult>
   deferGameExitCheckpoint(): Deferred<GameExitCheckpointResult>
@@ -80,7 +77,7 @@ type MainFixture = {
   fireLatestExitTimeout(): void
   requestExit(sender?: unknown): unknown
   requestRestore(intent: { commit: () => unknown }): unknown
-  recoverApiClose(): void
+  recoverSnapshotStop(): void
   recoverArchiveStop(): void
   releaseAll(): void
   flushMicrotasks(): Promise<void>
@@ -127,21 +124,20 @@ function cancellableEvent() {
   }
 }
 
-function createMainFixture(httpApiEnvironment?: string): MainFixture {
-  let apiCloseRecovered = false
-  const apiStop = createDeferred<StopResult>()
+function createMainFixture(): MainFixture {
   const snapshotStop = createDeferred<StopResult>()
   const archiveStop = createDeferred<StopResult>()
   let gameExitCheckpointResult: Promise<GameExitCheckpointResult> = Promise.resolve({ ok: true })
   const gameExitCheckpointDeferreds: Array<Deferred<GameExitCheckpointResult>> = []
   const exitTimers = new Map<number, { callback: () => void; active: boolean }>()
   let exitTimerSequence = 0
+  let snapshotStopResult: Promise<StopResult> = snapshotStop.promise
   let archiveStopResult: Promise<StopResult> = archiveStop.promise
   let capturedWindowsRestoreRequestExit: ((intent: { commit: () => unknown }) => unknown) | null = null
   const state: FixtureState = {
     app: null,
     events: [],
-    promises: [apiStop.promise, snapshotStop.promise, archiveStop.promise],
+    promises: [snapshotStop.promise, archiveStop.promise],
     listenerErrors: [],
     windows: [],
     registrations: {},
@@ -151,8 +147,6 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     exitWarnings: [],
     beforeQuitEvents: [],
     willQuitEvents: [],
-    apiStopCalls: 0,
-    apiStartCalls: 0,
     databaseInitializationCalls: 0,
     snapshotRegistrationCalls: 0,
     snapshotStopCalls: 0,
@@ -240,6 +234,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   })
   app.disableHardwareAcceleration = () => undefined
   app.getAppPath = () => '/fixture/app'
+  app.getName = () => 'myhub-fixture'
   app.getVersion = () => '0.0.0-fixture'
   app.exit = () => {
     state.forbidden.appExitCalls += 1
@@ -393,7 +388,6 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
     NODE_ENV: 'test',
     VITEST: '1',
     GRM_GPU_PROFILE: 'fixture',
-    GRM_ENABLE_HTTP_API: httpApiEnvironment,
     GRM_FORCE_PRODUCTION: undefined,
     ELECTRON_DISABLE_GPU: undefined,
     GRM_DISABLE_GPU: undefined,
@@ -565,20 +559,6 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
       initAutoUpdater: register('autoUpdater.initAutoUpdater'),
       registerIpcHandlers: register('autoUpdater.registerIpcHandlers'),
     },
-    './api-server': {
-      startHttpServer: () => {
-        state.apiStartCalls += 1
-        addRegistration('apiServer.startHttpServer')
-      },
-      stopHttpServer: () => {
-        state.apiStopCalls += 1
-        state.events.push('apiServer.stopHttpServer')
-        // An unstarted real API stops immediately as idle; settle the fixture's
-        // tracked deferred too, so drainPromises does not wait for a fake close.
-        if (state.apiStartCalls === 0) apiStop.resolve({ ok: true })
-        return apiCloseRecovered ? Promise.resolve({ ok: true }) : apiStop.promise
-      },
-    },
     './ipc/dialog-handlers': { registerIpcHandlers: register('dialogHandlers.registerIpcHandlers') },
     './ipc/file-handlers': { registerIpcHandlers: register('fileHandlers.registerIpcHandlers') },
     './ipc/path-handlers': { registerIpcHandlers: register('pathHandlers.registerIpcHandlers') },
@@ -599,7 +579,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
           stopAndWait: () => {
             state.snapshotStopCalls += 1
             state.events.push('snapshot.stopAndWait')
-            return snapshotStop.promise
+            return snapshotStopResult
           },
         }
       },
@@ -761,7 +741,6 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   try {
     runInNewContext(mainSource, context, { filename: mainPath })
   } catch (error) {
-    apiStop.resolve({ ok: true })
     snapshotStop.resolve({ ok: true })
     archiveStop.resolve({ ok: true })
     app.removeAllListeners()
@@ -770,7 +749,6 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   }
 
   if (!readyPromise) {
-    apiStop.resolve({ ok: true })
     snapshotStop.resolve({ ok: true })
     archiveStop.resolve({ ok: true })
     app.removeAllListeners()
@@ -781,7 +759,6 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   const fixture: MainFixture = {
     state,
     ready: readyPromise,
-    apiStop,
     snapshotStop,
     archiveStop,
     deferGameExitCheckpoint() {
@@ -805,10 +782,9 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
       if (!capturedWindowsRestoreRequestExit) throw new Error('Main did not pass requestExit to the Windows restore stub')
       return capturedWindowsRestoreRequestExit(intent)
     },
-    recoverApiClose() { apiCloseRecovered = true },
+    recoverSnapshotStop() { snapshotStopResult = Promise.resolve<StopResult>({ ok: true }) },
     recoverArchiveStop() { archiveStopResult = Promise.resolve<StopResult>({ ok: true }) },
     releaseAll() {
-      apiStop.resolve({ ok: true })
       snapshotStop.resolve({ ok: true })
       archiveStop.resolve({ ok: true })
       for (const deferred of gameExitCheckpointDeferreds) deferred.resolve({ ok: true })
@@ -841,7 +817,7 @@ function createMainFixture(httpApiEnvironment?: string): MainFixture {
   return fixture
 }
 
-async function expectReadyMain(fixture: MainFixture, expectedApiStarts = 1) {
+async function expectReadyMain(fixture: MainFixture) {
   await fixture.ready
   expect(fixture.state.readyCallbacksStarted).toBe(1)
   expect(fixture.state.readyCallbacksCompleted).toBe(1)
@@ -851,13 +827,13 @@ async function expectReadyMain(fixture: MainFixture, expectedApiStarts = 1) {
   expect(fixture.state.registrations['restoreOutcome.registerHandlers']).toBe(1)
   expect(fixture.state.registrations['backgroundProviderHandlers.registerIpcHandlers']).toBe(1)
   expect(fixture.state.requireCounts['./services/database-restore-outcome']).toBe(1)
-  expect(fixture.state.apiStartCalls).toBe(expectedApiStarts)
   expect(fixture.state.registrations['window.createMainWindow']).toBe(1)
   expect(fixture.state.requireCounts.electron).toBe(1)
   expect(fixture.state.requireCounts['./window/main-window']).toBe(1)
   expect(fixture.state.requireCounts['./ipc/database-snapshot-handlers']).toBe(1)
   expect(fixture.state.requireCounts['./ipc/system-handlers']).toBe(1)
-  expect(fixture.state.requireCounts['./api-server']).toBe(1)
+  expect(fixture.state.registrations['ipc.sqlite-save-resource']).toBe(1)
+  expect(fixture.state.registrations['ipc.sqlite-delete-resource']).toBe(1)
   expect(fixture.state.unknownRequires).toEqual([])
   expect(fixture.state.unknownApis).toEqual([])
 }
@@ -914,7 +890,7 @@ function expectContainedFixture(fixture: MainFixture) {
 
 describe('Main quits only after all owned services have stopped', () => {
   it('focuses the existing normal-profile window on second instance without reopening services', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
       fixture.state.app.emit('second-instance', {}, [], '/fixture')
@@ -931,45 +907,20 @@ describe('Main quits only after all owned services have stopped', () => {
     }
   })
 
-  it('keeps termination blocked while the API close is pending after snapshot stop settles', async () => {
-    const fixture = createMainFixture('1')
+  it('keeps termination blocked while snapshot stop is pending after the archive drain settles', async () => {
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
-      fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
 
       fixture.state.app.quit()
       await expectBlockedQuit(fixture)
-      expect(fixture.state.apiStopCalls).toBe(1)
-      expect(fixture.state.snapshotStopCalls).toBe(1)
-
-      fixture.apiStop.resolve({ ok: true })
-      fixture.archiveStop.resolve({ ok: true })
-      await fixture.drainPromises()
-      expectOrdinaryTermination(fixture, 2)
-      expect(fixture.state.apiStopCalls).toBe(1)
-      expect(fixture.state.snapshotStopCalls).toBe(1)
-      expectContainedFixture(fixture)
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
-  it('keeps termination blocked while snapshot stop is pending after the API has stopped', async () => {
-    const fixture = createMainFixture('1')
-    try {
-      await expectReadyMain(fixture)
-      fixture.apiStop.resolve({ ok: true })
-
-      fixture.state.app.quit()
-      await expectBlockedQuit(fixture)
-      expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
 
       fixture.snapshotStop.resolve({ ok: true })
-      fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 2)
-      expect(fixture.state.apiStopCalls).toBe(1)
+      expect(fixture.state.archiveStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
       expectContainedFixture(fixture)
     } finally {
@@ -978,23 +929,20 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('coalesces a repeated quit request while all owned service stops are pending', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
 
       fixture.state.app.quit()
       fixture.state.app.quit()
       await expectBlockedQuit(fixture)
-      expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
       expect(fixture.state.archiveStopCalls).toBe(1)
 
-      fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
       fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 3)
-      expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
       expectContainedFixture(fixture)
     } finally {
@@ -1002,24 +950,21 @@ describe('Main quits only after all owned services have stopped', () => {
     }
   })
 
-  it('warns about partial service shutdown and can retry a failed API close', async () => {
-    const fixture = createMainFixture('1')
+  it('warns about partial service shutdown and can retry a rejected snapshot stop', async () => {
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
-      fixture.snapshotStop.resolve({ ok: true })
+      fixture.archiveStop.resolve({ ok: true })
 
       fixture.state.app.quit()
       await expectBlockedQuit(fixture)
-      expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
 
-      fixture.apiStop.resolve({ ok: false, code: 'API_SERVER_CLOSE_FAILED' })
-      fixture.archiveStop.resolve({ ok: true })
+      fixture.snapshotStop.reject(new Error('controlled snapshot shutdown rejection'))
       await fixture.drainPromises()
       expect(fixture.state.terminationCount).toBe(0)
       expect(fixture.state.windowCloseCount).toBe(0)
       expect(fixture.state.willQuitEvents).toHaveLength(0)
-      expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
       expect(fixture.state.archiveStopCalls).toBe(1)
       expect(fixture.state.quitInvocations).toBe(1)
@@ -1031,14 +976,12 @@ describe('Main quits only after all owned services have stopped', () => {
       expect(fixture.state.forbidden.processKillCalls).toBe(0)
       expectContainedFixture(fixture)
 
-      // Retry reuses the settled snapshot stop and retries the failed API close.
-      fixture.recoverApiClose()
+      fixture.recoverSnapshotStop()
       expect(fixture.requestExit({})).toEqual({ ok: false, code: 'UNAUTHORIZED' })
       expect(fixture.requestExit()).toEqual({ ok: true })
       await fixture.flushMicrotasks()
       await fixture.drainPromises()
       expectOrdinaryTermination(fixture, 3)
-      expect(fixture.state.apiStopCalls).toBe(2)
       expect(fixture.state.snapshotStopCalls).toBe(2)
       expect(fixture.state.archiveStopCalls).toBe(2)
       expectContainedFixture(fixture)
@@ -1048,10 +991,9 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('keeps Main open until the archive process drain settles', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
-      fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
 
       fixture.state.app.quit()
@@ -1072,10 +1014,9 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('keeps Main open after an archive drain failure and allows a retry', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
-      fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
 
       fixture.state.app.quit()
@@ -1101,14 +1042,13 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('keeps Main open until the game checkpoint resolves successfully', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     const checkpoint = fixture.deferGameExitCheckpoint()
     try {
       await expectReadyMain(fixture)
       fixture.state.app.quit()
       await expectBlockedQuit(fixture)
 
-      fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
       fixture.archiveStop.resolve({ ok: true })
       await fixture.flushMicrotasks()
@@ -1116,7 +1056,6 @@ describe('Main quits only after all owned services have stopped', () => {
       expect(fixture.state.gameExitBegins).toHaveLength(1)
       const attempt = fixture.state.gameExitBegins[0]
       expect(attempt.kind).toBe('quit')
-      expect(fixture.state.apiStopCalls).toBe(1)
       expect(fixture.state.snapshotStopCalls).toBe(1)
       expect(fixture.state.archiveStopCalls).toBe(1)
       expect(fixture.state.gameExitCheckpoints).toBe(1)
@@ -1139,14 +1078,13 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('keeps Main open, aborts the failed checkpoint attempt, and permits a fresh retry', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
       fixture.setGameExitCheckpointResult({ ok: false })
       fixture.state.app.quit()
       await expectBlockedQuit(fixture)
 
-      fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
       fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
@@ -1186,14 +1124,13 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('keeps Main open and aborts the matching attempt when the game checkpoint rejects', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     const checkpoint = fixture.deferGameExitCheckpoint()
     try {
       await expectReadyMain(fixture)
       fixture.state.app.quit()
       await expectBlockedQuit(fixture)
 
-      fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
       fixture.archiveStop.resolve({ ok: true })
       await fixture.flushMicrotasks()
@@ -1224,7 +1161,7 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('ignores a timed-out quit attempt that finishes its service drain after a retry owns the game gate', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     try {
       await expectReadyMain(fixture)
       fixture.state.app.quit()
@@ -1253,13 +1190,11 @@ describe('Main quits only after all owned services have stopped', () => {
       expect(retryAttempt.kind).toBe('quit')
       expect(retryAttempt.attemptId).not.toBe(expiredAttempt.attemptId)
       expect(fixture.state.gameExitGate).toEqual(retryAttempt)
-      expect(fixture.state.apiStopCalls).toBe(2)
       expect(fixture.state.snapshotStopCalls).toBe(2)
       expect(fixture.state.archiveStopCalls).toBe(2)
       expect(fixture.state.gameExitCheckpoints).toBe(0)
       expect(fixture.state.quitInvocations).toBe(2)
 
-      fixture.apiStop.resolve({ ok: true })
       fixture.snapshotStop.resolve({ ok: true })
       fixture.archiveStop.resolve({ ok: true })
       await fixture.drainPromises()
@@ -1272,7 +1207,6 @@ describe('Main quits only after all owned services have stopped', () => {
         kind: 'quit',
       }])
       expect(fixture.state.gameExitGate).toEqual(retryAttempt)
-      expect(fixture.state.apiStopCalls).toBe(2)
       expect(fixture.state.snapshotStopCalls).toBe(2)
       expect(fixture.state.archiveStopCalls).toBe(2)
       expectContainedFixture(fixture)
@@ -1282,7 +1216,7 @@ describe('Main quits only after all owned services have stopped', () => {
   })
 
   it('captures the Windows restore requestExit seam and rejects game-busy before any service drain or intent commit', async () => {
-    const fixture = createMainFixture('1')
+    const fixture = createMainFixture()
     let commitCalls = 0
     const commit = () => { commitCalls += 1; return undefined }
     try {
@@ -1296,7 +1230,6 @@ describe('Main quits only after all owned services have stopped', () => {
       const attempt = fixture.state.gameExitBegins[0]
       expect(attempt.kind).toBe('restore')
       expect(attempt.attemptId).toMatch(/^exit-/)
-      expect(fixture.state.apiStopCalls).toBe(0)
       expect(fixture.state.snapshotStopCalls).toBe(0)
       expect(fixture.state.archiveStopCalls).toBe(0)
       expect(fixture.state.gameExitCheckpoints).toBe(0)
@@ -1313,31 +1246,4 @@ describe('Main quits only after all owned services have stopped', () => {
       await fixture.dispose()
     }
   })
-})
-
-
-describe('Private-build HTTP API startup opt-in', () => {
-  it.each([undefined, '', '0', 'false', 'true', '01', ' 1', '1 '])(
-    'keeps the API off for environment %s and still waits for snapshot shutdown',
-    async value => {
-      const fixture = createMainFixture(value)
-      try {
-        await expectReadyMain(fixture, 0)
-        expect(fixture.state.registrations['ipc.sqlite-save-resource']).toBe(1)
-        expect(fixture.state.registrations['ipc.sqlite-delete-resource']).toBe(1)
-        fixture.state.app.quit()
-        await expectBlockedQuit(fixture)
-        expect(fixture.state.apiStopCalls).toBe(1)
-        expect(fixture.state.snapshotStopCalls).toBe(1)
-        fixture.snapshotStop.resolve({ ok: true })
-        fixture.archiveStop.resolve({ ok: true })
-        await fixture.drainPromises()
-        expectOrdinaryTermination(fixture, 2)
-        expect(fixture.state.apiStartCalls).toBe(0)
-        expectContainedFixture(fixture)
-      } finally {
-        await fixture.dispose()
-      }
-    },
-  )
 })
