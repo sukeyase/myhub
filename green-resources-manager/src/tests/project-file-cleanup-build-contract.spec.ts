@@ -148,8 +148,8 @@ describe('project file cleanup build contract', () => {
     expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 背面.png'))).toBe(false)
     expect(businessCard).toContain("frontImage: ''")
     expect(businessCard).toContain("backImage: ''")
-    expect(funUi).toContain("import FunBusinessCard from './data-display/BusinessCard/FunBusinessCard.vue'")
-    expect(funUi).toContain("app.component('fun-business-card', FunBusinessCard)")
+    expect(funUi).not.toContain("import FunBusinessCard from './data-display/BusinessCard/FunBusinessCard.vue'")
+    expect(funUi).not.toContain("app.component('fun-business-card', FunBusinessCard)")
 
     expect(build.asarUnpack).toContain('node_modules/7zip-bin/**/*')
     expect(build.win.icon).toBe('public/app-icon.ico')

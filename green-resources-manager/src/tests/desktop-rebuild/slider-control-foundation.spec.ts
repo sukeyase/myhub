@@ -9,7 +9,7 @@ import SettingSlider from '../../components/settings/SettingSlider.vue'
 import FunSlider from '../../fun-ui/basic/Slider/FunSlider.vue'
 
 const sourceRoot = resolve(process.cwd(), 'src')
-const sliderRelativePath = 'fun-ui/basic/Slider/FunSlider.vue'
+const sliderRelativePath = 'components/common/AppSlider.vue'
 const sliderPath = resolve(sourceRoot, sliderRelativePath)
 const sliderScopeAttribute = '[data-v-slider-control-foundation]'
 const sliderTokensPath = resolve(sourceRoot, 'styles/base/tokens.css')

@@ -377,10 +377,10 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | `respondAppExit(response)` | `app-exit-response` | `electron/main.js:147` | `src/components/app/ApplicationExitGuard.vue` |
 | `requestAppExit()` | `app-exit-retry` | `electron/main.js:150` | `src/components/app/ApplicationExitGuard.vue` |
 | `sqliteGetAllTablesData()` | `sqlite-get-all-tables-data` | `electron/main.js:484` | `src/pages/DatabaseView.vue` |
-| `sqliteGetPageData(pageId)` | `sqlite-get-page-data` | `electron/main.js:487` | `src/utils/FolderManager.ts`、`src/components/GenericResourceView.vue`、`src/composables/useHomePackagePreview.ts` |
+| `sqliteGetPageData(pageId)` | `sqlite-get-page-data` | `electron/main.js:487` | `src/components/GenericResourceView.vue`、`src/composables/useHomePackagePreview.ts` |
 | `sqliteSaveResource(resourceType, resource)` | `sqlite-save-resource` | `electron/main.js:490` | `src/components/GenericResourceView.vue`、`src/pages/DatabaseView.vue` |
 | `sqliteAddResourceToPage(pageId, resourceType, resourceId)` | `sqlite-add-resource-to-page` | `electron/main.js:493` | src 非测试文本未检出 |
-| `sqliteSavePageResources(pageId, resources)` | `sqlite-save-page-resources` | `electron/main.js:496` | `src/utils/FolderManager.ts`、`src/utils/scopedResourceSaver.ts`、`src/components/GenericResourceView.vue` |
+| `sqliteSavePageResources(pageId, resources)` | `sqlite-save-page-resources` | `electron/main.js:496` | `src/utils/scopedResourceSaver.ts`、`src/components/GenericResourceView.vue` |
 | `sqliteDeleteResource(tableName, resourceId)` | `sqlite-delete-resource` | `electron/main.js:499` | `src/components/GenericResourceView.vue`、`src/pages/DatabaseView.vue` |
 | `sqliteMigrateToJsonFormat()` | `sqlite-migrate-to-json-format` | `electron/main.js:502` | src 非测试文本未检出 |
 | `sqliteMigrateAchievements(customSaveDataPath)` | `sqlite-migrate-achievements` | `electron/main.js:505` | `src/pages/DatabaseView.vue` |

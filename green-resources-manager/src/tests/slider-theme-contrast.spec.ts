@@ -32,7 +32,7 @@ function contrast(a: string, b: string) {
 }
 describe('A/B/D slider painted contrast contract', () => {
   it('maps only A/B/D custom thumb normal and hover colors, retaining legacy fallbacks', async () => {
-    const path = 'src/fun-ui/basic/Slider/FunSlider.vue'
+    const path = 'src/components/common/AppSlider.vue'
     expect(read(path)).toContain(scope + '.fun-slider)')
     const css = await rules(path)
     const mapping = css.find(r => r.values['--fun-slider-control-color'])!
