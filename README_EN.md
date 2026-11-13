@@ -1,4 +1,4 @@
-# 藏宝箱 · Treasure Chest
+# myhub · Treasure Chest
 
 Give your hard-drive collection a home. Put the game in “New Folder (17)”, the comic you left halfway through, and the website you keep meaning to revisit on one searchable Windows shelf.
 
