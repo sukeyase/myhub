@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import * as postcss from 'postcss'
@@ -435,7 +436,6 @@ function expectValueUsesVariable(value: string, token: string): void {
 }
 
 const funButtonStyle = compileScopedSfcStyle('components/common/AppButton.vue', FunButton)
-const funEmptyStateStyle = compileScopedSfcStyle('fun-ui/data-display/EmptyState/FunEmptyState.vue', FunEmptyState)
 const funConfirmDialogStyle = compileScopedSfcStyle('fun-ui/feedback/ConfirmDialog/FunConfirmDialog.vue', FunConfirmDialog)
 const funPaginationStyle = compileScopedSfcStyle('components/common/AppPagination.vue', FunPagination)
 const buttonScssPath = path.resolve(sourceRoot, 'styles', 'components', 'button.scss')
@@ -519,17 +519,14 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
     expectVariable(oneDeclaration(secondaryHover, 'background'), '--action-secondary-hover')
     expectVariable(oneDeclaration(secondaryHover, 'border-color'), '--color-primary')
 
-    const emptyButton = scopedRule(funEmptyStateStyle, '.fun-empty-state__button')
-    expectVariable(oneDeclaration(emptyButton, 'background'), '--color-primary')
-    expect(oneDeclaration(emptyButton, 'color')).toBe('var(--action-primary-fg)')
-    expectVariable(
-      oneDeclaration(scopedRule(funEmptyStateStyle, '.fun-empty-state__button', ':hover:not(:disabled)'), 'background'),
-      '--color-primary-hover',
-    )
-    expectVariable(
-      oneDeclaration(scopedRule(funEmptyStateStyle, '.fun-empty-state__button', ':active:not(:disabled)'), 'background'),
-      '--color-primary-active',
-    )
+    const empty = mount(FunEmptyState, { props: { showButton: true, buttonText: 'Add resource' } })
+    try {
+      const emptyButton = empty.get('button.fun-empty-state__button')
+      expect(emptyButton.classes()).toContain('fun-button--primary')
+      expect(emptyButton.text()).toBe('Add resource')
+    } finally {
+      empty.unmount()
+    }
 
     const confirmButton = scopedRule(funConfirmDialogStyle, '.fun-confirm__button--confirm')
     expectVariable(oneDeclaration(confirmButton, 'background'), '--bg-tertiary')

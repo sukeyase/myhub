@@ -41,6 +41,19 @@ function inputOf(subject: VueWrapper): HTMLInputElement {
 }
 
 describe('FilterSidebar shared search', () => {
+  it('renders the real themed loading state until the filters are ready', async () => {
+    const subject = mountSidebar()
+    await subject.setProps({ isLoading: true })
+
+    expect(subject.get('.fun-loading__text').text()).toBe('正在加载筛选器...')
+    expect(subject.get('.fun-loading__spinner').attributes('aria-hidden')).toBe('true')
+    expect(subject.find('.tag-filter-search input').exists()).toBe(false)
+
+    await subject.setProps({ isLoading: false })
+    expect(subject.find('.fun-loading').exists()).toBe(false)
+    expect(subject.find('.tag-filter-search input').exists()).toBe(true)
+  })
+
   it('uses the real shared field and clears only the local tag query', async () => {
     const subject = mountSidebar()
     const searchField = subject.findComponent(AppSearchField)
