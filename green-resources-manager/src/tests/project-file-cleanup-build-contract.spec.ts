@@ -123,7 +123,7 @@ describe('project file cleanup build contract', () => {
 
     expect(manifest.main).toBe('electron/bootstrap.js')
     expect(manifest.name).toBe('green-resources-manager')
-    expect(manifest.version).toBe('0.7.5')
+    expect(manifest.version).toBe('0.1.0')
     expect(manifest.author).toEqual({ name: '藏宝箱' })
     expect(build.appId).toBe('com.example.green-resources-manager')
     expect(build.productName).toBe('藏宝箱')

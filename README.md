@@ -15,7 +15,7 @@
 
 ## 当前版本
 
-Windows x64 **0.7.5** 是开发候选。已实测便携冷启动、安装后卸载和重装保留资料，以及目录版数据库备份恢复。详细覆盖见[验收状态](green-resources-manager/docs/release-status.md)。
+藏宝箱的首个独立版本定位为 **0.1.0**，当前为 Windows x64 发布候选。便携冷启动、卸载重装保留资料、数据库备份恢复等流程已有实测记录。详细覆盖见[验收状态](green-resources-manager/docs/release-status.md)。
 
 应用使用 Vue 3、Electron、TypeScript 和 Vite。开发入口与测试分层见[应用目录](green-resources-manager/README.md)和[测试说明](green-resources-manager/docs/testing-layers.md)。
 

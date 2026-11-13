@@ -11,7 +11,7 @@ Give your hard-drive collection a home. Put the game in “New Folder (17)”, t
 
 ## Current build
 
-**0.7.5** is a Windows x64 development candidate. An isolated Windows library was used to verify portable cold starts, database backup and restore in the unpacked app, and data retention after uninstall and reinstall.
+**0.1.0** is the first standalone version of Treasure Chest and is currently a Windows x64 release candidate. An isolated Windows library was used to verify portable cold starts, database backup and restore in the unpacked app, and data retention after uninstall and reinstall.
 
 The app uses Vue 3, Electron, TypeScript and Vite. See the [application README](green-resources-manager/README.md) for development entry points and [testing layers](green-resources-manager/docs/testing-layers.md) for test scope.
 
