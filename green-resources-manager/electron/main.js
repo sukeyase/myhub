@@ -1,8 +1,6 @@
-const { app, BrowserWindow, dialog, ipcMain, shell, screen, nativeImage, protocol } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, shell, protocol } = require('electron')
 const { autoUpdater } = require('electron-updater')
 const path = require('path')
-const { spawn } = require('child_process')
-const fs = require('fs')
 
 // 引入系统托盘模块
 const systemTray = require('./tray/system-tray')
@@ -50,7 +48,6 @@ const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
 const fileUtils = require('./utils/file-utils')
 const pathUtils = require('./utils/path-utils')
 const windowsUtils = require('./utils/windows-utils')
-const constants = require('./utils/constants')
 const sqlite = require('./database/sqlite')
 const broadcastCategoriesChanged = createCategoriesChangedBroadcaster()
 function notifyResourceTagsCommitted() {
@@ -393,17 +390,14 @@ if (!gotTheLock) {
     // 注册视频窗口相关的 IPC 处理器
     videoWindowModule.registerIpcHandlers(ipcMain, isDev)
     
-    // 注册桌宠窗口相关的 IPC 处理器
-    // Round 5B-Fix 7：注入 SQLite 数据库工厂（get-pet-resource-counts 用；测试 fail-closed）
-    let petDbFactory = null
-    if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
-      petDbFactory = () => {
-        const Database = require('better-sqlite3')
-        const dbPath = sqlite.getDatabasePath()
-        return new Database(dbPath)
-      }
-    }
-    petWindowModule.registerIpcHandlers(ipcMain, isDev, { dbFactory: petDbFactory })
+    // 桌宠统计和文本阅读按需打开当前存档数据库。测试进程不注入生产工厂。
+    const dbFactory = process.env.VITEST || process.env.NODE_ENV === 'test'
+      ? null
+      : () => {
+          const Database = require('better-sqlite3')
+          return new Database(sqlite.getDatabasePath())
+        }
+    petWindowModule.registerIpcHandlers(ipcMain, isDev, { dbFactory })
     
     // 注册游戏进程相关的 IPC 处理器
     gameProcess.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow())
@@ -543,19 +537,10 @@ if (!gotTheLock) {
     // 注册推荐 IPC 处理器（第18阶段 Round 2 接线）
     recommendationHandlers.registerRecommendationIpcHandlers(ipcMain)
 
-    // 注册文本阅读 IPC 处理器（第20阶段 Round 3）
-    // 生产数据库工厂注入（测试不可用；VITEST/NODE_ENV=test 缺省则 repo fail-closed）
-    let dbFactory = null
-    if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
-      dbFactory = () => {
-        const Database = require('better-sqlite3')
-        const dbPath = sqlite.getDatabasePath()
-        return new Database(dbPath)
-      }
-    }
     const textHandlers = require('./ipc/text-handlers')
     textHandlers.registerTextIpcHandlers(ipcMain, { dbFactory })
-    // SQLite demo 数据查询（供「数据库」页面展示）
+
+    // 数据库页面读取各表的原始记录。
     secureHandle(ipcMain, 'sqlite-get-all-tables-data', () => sqlite.getAllTablesData())
 
     // 从数据库读取页面数据
@@ -753,9 +738,6 @@ app.on('window-all-closed', () => {
   }
 })
 
-// 在这个文件中，你可以包含应用程序其余的主进程代码
-// 也可以拆分成几个文件，然后用 require 导入
-
 // 监听子进程崩溃（包括 GPU），记录并给出建议
 app.on('child-process-gone', (event, details) => {
   if (details && details.type === 'GPU') {
@@ -776,110 +758,6 @@ app.on('web-contents-created', (event, contents) => {
   })
 })
 
-// 对话框相关的 IPC 处理器已迁移到 js/ipc/dialog-handlers.js
-// 在 app.whenReady() 中通过 dialogHandlers.registerIpcHandlers() 注册
-// IPC 处理器已迁移：
-// - select-executable-file
-// - select-image-file
-// - select-screenshot-image
-// - select-folder
-// - select-video-file
-// - select-audio-file
-// - select-novel-file
-
-// IPC处理程序
-
-// 视频窗口相关的 IPC 处理器已迁移到 js/window/video-window.js
-// 在 app.whenReady() 中通过 videoWindowModule.registerIpcHandlers() 注册
-
-
-// 游戏进程管理相关功能已迁移到 js/services/game-process.js
-// 在 app.whenReady() 中通过 gameProcess.registerIpcHandlers() 注册
-
-// 保留空的注释块以便查找相关代码位置
-// IPC 处理器已迁移到 game-process.js:
-// - launch-game
-// - terminate-game
-// - get-all-window-titles-by-pid
-
-// 系统信息相关的 IPC 处理器已迁移到 js/ipc/system-handlers.js
-// 在 app.whenReady() 中通过 systemHandlers.registerIpcHandlers() 注册
-// IPC 处理器已迁移：
-// - get-app-version
-// - get-system-info
-// - get-disk-info
-// - get-disk-type-by-path
-// - show-notification
-// - open-external
-
-// 获取所有物理磁盘信息（已迁移到 system-handlers.js）
-
-// 截图功能已迁移到 js/services/screenshot.js
-// 在 app.whenReady() 中通过 screenshot.registerIpcHandlers() 注册
-
-// IPC 处理器已迁移到 screenshot.js:
-// - take-screenshot
-// - get-screenshots-directory
-// - set-screenshots-directory
-// - get-available-windows
-// - get-active-window
-
-// 获取存档文件夹目录
-// 设置相关的 IPC 处理器已迁移到 js/ipc/settings-handlers.js
-// 在 app.whenReady() 中通过 settingsHandlers.registerIpcHandlers() 注册
-// IPC 处理器已迁移：
-// - get-save-data-directory
-// - set-save-data-directory
-// - set-auto-start
-// - get-auto-start
-
-// 设置存档文件夹目录（已迁移到 settings-handlers.js）
-
-
-
-// 快捷键管理相关功能已迁移到 js/services/shortcuts.js
-// 在 app.whenReady() 中通过 shortcuts.registerIpcHandlers() 注册
-
-// IPC 处理器已迁移到 shortcuts.js:
-// - update-global-shortcut
-// - check-global-shortcut-available
-// - set-safety-key
-
-// minimizeWindowByPID 函数已迁移到 js/utils/windows-utils.js
-// 使用 windowsUtils.minimizeWindowByPID()
-
-// minimizeAllGameWindows 函数已迁移到 js/services/game-process.js
-// 使用 gameProcess.minimizeAllGameWindows()
-
-
-
-// 文件操作相关的 IPC 处理器已迁移到 js/ipc/file-handlers.js
-// 在 app.whenReady() 中通过 fileHandlers.registerIpcHandlers() 注册
-// IPC 处理器已迁移：
-// - write-json-file
-// - read-json-file
-// - delete-file
-// - ensure-directory
-// - write-file
-// - save-thumbnail
-// - list-files
-// - get-file-stats
-// - read-text-file
-// - open-file-folder
-// - check-file-exists
-// - get-folder-size
-// - list-image-files
-// - backup-save-data-directory
-
-
-
-
-
-
-
-// 系统托盘相关的IPC处理程序已迁移到 js/tray/system-tray.js
-// 在 app.whenReady() 中通过 systemTray.registerIpcHandlers() 注册
-
 // 应用退出时注销快捷键和销毁托盘
 app.on('will-quit', () => {
   void gameProcess.releaseChildProcessTrackers()
@@ -889,10 +767,3 @@ app.on('will-quit', () => {
   // 销毁系统托盘
   systemTray.destroyTray()
 })
-
-// 自动更新相关功能已迁移到 js/services/auto-updater.js
-// 在 app.whenReady() 中通过 autoUpdaterService.initAutoUpdater() 和 autoUpdaterService.registerIpcHandlers() 初始化
-
-// IPC 处理器已迁移到 auto-updater.js:
-// - check-for-updates
-// - quit-and-install

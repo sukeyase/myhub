@@ -672,132 +672,66 @@ function getResourcesFromJsonTable(db, table, conditions) {
   }))
 }
 
-/**
- * 从资源表按 id 列表读取
- * @param {object} db - Database 实例
- * @param {string} tableName - 表名
- * @param {string[]} ids - id 列表
- * @returns {Array<any>}
- */
-function getResourcesByIds(db, tableName, ids) {
-  if (!ids.length) return []
-  const placeholders = ids.map(() => '?').join(',')
-  const rows = db.prepare(`SELECT id, jsonData, timestamp, version FROM "${tableName}" WHERE id IN (${placeholders})`).all(...ids)
-  return rows.map(row => {
-    try {
-      const parsed = JSON.parse(row.jsonData)
-      return {
-        id: row.id,
-        ...parsed,
-        timestamp: row.timestamp ?? undefined,
-        version: row.version ?? undefined
-      }
-    } catch {
-      return {
-        id: row.id,
-        timestamp: row.timestamp ?? undefined,
-        version: row.version ?? undefined
-      }
-    }
-  })
+function decodeResourceRow(row) {
+  let value = {}
+  try {
+    value = JSON.parse(row.jsonData)
+  } catch {
+    // The table entry remains visible even if its payload needs recovery.
+  }
+  return {
+    ...value,
+    id: row.id,
+    timestamp: row.timestamp ?? undefined,
+    version: row.version ?? undefined,
+  }
 }
 
-/**
- * 获取指定资源表的所有记录（解析后的对象数组）
- * @param {string} tableName - 表名（如 'games', 'videoFolder'）
- * @param {object} conditions - 查询条件
- * @returns {Promise<Array<any>>} 资源数组
- */
+function getResourcesByIds(db, table, ids) {
+  const resources = []
+  // Older SQLite builds can reject a query with more than 999 variables.
+  for (let offset = 0; offset < ids.length; offset += 900) {
+    const batch = ids.slice(offset, offset + 900)
+    const markers = batch.map(() => '?').join(',')
+    const rows = db.prepare('SELECT id, jsonData, timestamp, version FROM "' + table + '" WHERE id IN (' + markers + ')').all(...batch)
+    resources.push(...rows.map(decodeResourceRow))
+  }
+  return resources
+}
+
+function readResourceTable(table, query) {
+  const Database = require('better-sqlite3')
+  const db = new Database(getDatabasePath())
+  let failed = false
+  try {
+    ensureResourceTablesExist(db)
+    return query(db)
+  } catch (error) {
+    failed = true
+    console.error('[SQLite] 读取资源表失败:', table, error.message)
+    throw error
+  } finally {
+    try {
+      db.close()
+    } catch (error) {
+      if (!failed) throw error
+    }
+  }
+}
+
 async function getTableResources(inputType, conditions) {
-  var safeName = resolveTableName(inputType); if (!safeName) return [];
-  var tableName = safeName;
-  let db = null
-  let operationFailed = false
-  try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    db = new Database(dbPath)
-    ensureResourceTablesExist(db)
-    const rows = getResourcesFromJsonTable(db, tableName, conditions)
-    const result = rows.map(row => {
-      try {
-        const parsed = JSON.parse(row.jsonData)
-        return {
-          id: row.id,
-          ...parsed,
-          timestamp: row.timestamp ?? undefined,
-          version: row.version ?? undefined
-        }
-      } catch {
-        return {
-          id: row.id,
-          timestamp: row.timestamp ?? undefined,
-          version: row.version ?? undefined
-        }
-      }
-    })
-    return result
-  } catch (err) {
-    operationFailed = true
-    console.error(`[SQLite] 获取表 ${tableName} 资源失败:`, err.message)
-    throw err
-  } finally {
-    if (db) {
-      try {
-        db.close()
-      } catch (closeErr) {
-        if (!operationFailed) throw closeErr
-      }
-    }
-  }
+  const table = resolveTableName(inputType)
+  if (!table) return []
+  return readResourceTable(table, db => getResourcesFromJsonTable(db, table, conditions).map(decodeResourceRow))
 }
 
-/**
- * 根据 ID 获取单个资源
- * @param {string} tableName - 表名
- * @param {string} resourceId - 资源 ID
- * @returns {Promise<Object|null>} 资源对象，不存在则返回 null
- */
 async function getResourceById(inputType, resourceId) {
-  var safeName = resolveTableName(inputType); if (!safeName) return null;
-  var tableName = safeName;
-  let db = null
-  let operationFailed = false
-  try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    db = new Database(dbPath)
-    ensureResourceTablesExist(db)
-    const row = db.prepare(`SELECT id, jsonData, timestamp, version FROM "${tableName}" WHERE id = ?`).get(resourceId)
-    if (!row) return null
-    try {
-      const parsed = JSON.parse(row.jsonData)
-      return {
-        id: row.id,
-        ...parsed,
-        timestamp: row.timestamp ?? undefined,
-        version: row.version ?? undefined
-      }
-    } catch {
-      return {
-        id: row.id,
-        timestamp: row.timestamp ?? undefined,
-        version: row.version ?? undefined
-      }
-    }
-  } catch (err) {
-    operationFailed = true
-    console.error(`[SQLite] 获取资源失败:`, err.message)
-    throw err
-  } finally {
-    if (db) {
-      try {
-        db.close()
-      } catch (closeErr) {
-        if (!operationFailed) throw closeErr
-      }
-    }
-  }
+  const table = resolveTableName(inputType)
+  if (!table) return null
+  return readResourceTable(table, db => {
+    const row = db.prepare('SELECT id, jsonData, timestamp, version FROM "' + table + '" WHERE id = ?').get(resourceId)
+    return row ? decodeResourceRow(row) : null
+  })
 }
 
 const databaseViewPages = [

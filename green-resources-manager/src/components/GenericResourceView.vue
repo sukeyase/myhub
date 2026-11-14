@@ -116,7 +116,6 @@
       @toggle-multi-select="toggleMultiSelectMode">
       
     <!-- 主内容区域 -->
-    <!-- 直接使用 div + useDragAndDrop，避免 FunDropZone 组件的性能问题 -->
     <div 
       class="resource-content"
       :class="{ 'drag-over': isDragOver }"
@@ -800,7 +799,6 @@ import { createResourcePage } from '../composables/createResourcePage'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
 import confirmService from '../utils/ConfirmService'
 import type { ResourceSortSaveExitOwner } from '../composables/useResourcePage'
-// // import { FunDropZone } from '../fun-ui'  // 临时移除，避免性能问题  // 临时移除，避免性能问题
 import { useDragAndDrop } from '../composables/useDragAndDrop'
 import { useResourceFolders } from '../composables/useResourceFolders'
 import { useResourceFolderActions } from '../composables/useResourceFolderActions'
@@ -1119,7 +1117,6 @@ export default defineComponent({
     BatchDeleteConfirmDialog,
     CategoryPickerDialog,
     BookmarkImportDialog,
-    // FunDropZone,  // 临时移除，避免性能问题
     // Phase 16: Media groups
     // Round 23D 阶段三第三个内部步骤：媒体组主视图收敛为 ResourceLibraryGroupSection（复用 ResourcePackageCardShell）。
     ResourceLibraryGroupSection,
@@ -2786,17 +2783,6 @@ export default defineComponent({
       }
     }
     
-    /**
-     * 处理拖拽错误
-     */
-    const handleDropError = (error: { type: 'size' | 'count' | 'type', message: string }) => {
-      const title = error.type === 'size' ? '文件过大' : 
-                    error.type === 'count' ? '文件数量超限' : 
-                    '文件类型不支持'
-      notify.toast('error', title, error.message)
-    }
-    
-    // 使用拖拽 composable（直接使用，避免 FunDropZone 组件的性能问题）
     const { isDragOver, handleDragOver, handleDragEnter, handleDragLeave, handleDrop: handleDragDrop } = useDragAndDrop({
       acceptedExtensions: [],
       enabled: true,
@@ -9510,7 +9496,6 @@ export default defineComponent({
       handleDetailPageChange,
       // 拖拽相关
       handleFileDrop,
-      handleDropError,
       isDragOver,
       handleDragOver,
       handleDragEnter,
