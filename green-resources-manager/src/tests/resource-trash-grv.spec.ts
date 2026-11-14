@@ -507,7 +507,16 @@ describe('GenericResourceView Recycle Bin action', () => {
     const vm = mounted.wrapper.vm as any
     const resource = resourceById(mounted.wrapper, 'g1')
     const pendingScan = deferred<{ success: true; status: 'AVAILABLE'; resolvedPath: string }>()
+    let recycled = false
+    mounted.api.resourceTrashCommit.mockImplementation(async () => {
+      recycled = true
+      return FILE_COMMIT
+    })
     const resolver = mounted.api.resolveResourcePath
+    resolver.mockImplementation(async (_binding: unknown, path?: string) => {
+      if (recycled && path?.endsWith('g1.exe')) return { success: true, status: 'RESOURCE_NOT_FOUND' }
+      return { success: true, status: 'AVAILABLE', resolvedPath: path }
+    })
     resolver.mockImplementationOnce(() => pendingScan.promise)
     const check = vm.checkFileExistence()
     const saveCallsBefore = mounted.api.sqliteSavePageResources.mock.calls.length
