@@ -80,7 +80,6 @@ export function useImageCache(options: ImageCacheOptions = {}) {
     maxCacheSize = 50 * 1024 * 1024, // 50MB
     preloadCount = 3,
     isComicViewer = ref(false),
-    isDetailModal = ref(false),
     pages = ref([]),
     fallbackCoverKey = 'manga'
   } = options
@@ -89,6 +88,7 @@ export function useImageCache(options: ImageCacheOptions = {}) {
   const imageCache = ref(new Map<string, CacheEntry>())
   const imageCacheSize = ref(0)
   const isPreloading = ref(false)
+  const pendingImages = new Map<string, Promise<string>>()
 
   // ---------------------------------------------------------------------------
   // Round 5A · B5 — 主题来源与统一封面降级状态机（每 composable 实例独立）
@@ -220,6 +220,12 @@ export function useImageCache(options: ImageCacheOptions = {}) {
    * 添加缓存条目
    */
   function addToCache(imagePath: string, url: string, size: number) {
+    const previous = imageCache.value.get(imagePath)
+    if (previous) {
+      imageCache.value.delete(imagePath)
+      imageCacheSize.value -= previous.size
+    }
+
     // 如果缓存已满，清理最旧的条目
     while (imageCacheSize.value + size > maxCacheSize && imageCache.value.size > 0) {
       evictOldestCache()
@@ -238,7 +244,7 @@ export function useImageCache(options: ImageCacheOptions = {}) {
    */
   function evictOldestCache() {
     let oldestKey: string | null = null
-    let oldestTime = Date.now()
+    let oldestTime = Infinity
     
     for (const [key, value] of imageCache.value.entries()) {
       if (value.lastAccessed < oldestTime) {
@@ -247,12 +253,39 @@ export function useImageCache(options: ImageCacheOptions = {}) {
       }
     }
     
-    if (oldestKey) {
+    if (oldestKey !== null) {
       const removed = imageCache.value.get(oldestKey)!
       imageCacheSize.value -= removed.size
       imageCache.value.delete(oldestKey)
       console.log('缓存清理:', oldestKey, '释放内存:', removed.size, 'bytes')
     }
+  }
+
+  function cachedImage(key: string): string | undefined {
+    const entry = imageCache.value.get(key)
+    if (entry) {
+      entry.lastAccessed = Date.now()
+      return entry.url
+    }
+  }
+
+  function loadCachedImage(key: string, load: () => Promise<{ url: string, size: number }>): Promise<string> {
+    const cached = cachedImage(key)
+    if (cached !== undefined) return Promise.resolve(cached)
+
+    const pending = pendingImages.get(key)
+    if (pending) return pending
+
+    const request: Promise<string> = load()
+      .then(({ url, size }) => {
+        if (pendingImages.get(key) === request) addToCache(key, url, size)
+        return url
+      })
+      .finally(() => {
+        if (pendingImages.get(key) === request) pendingImages.delete(key)
+      })
+    pendingImages.set(key, request)
+    return request
   }
 
   /**
@@ -321,31 +354,16 @@ export function useImageCache(options: ImageCacheOptions = {}) {
   /**
    * 生成缩略图
    */
-  async function generateThumbnail(imagePath: string, normalizedPath: string): Promise<string> {
-    // 检查是否已有缩略图缓存
-    const thumbnailKey = `thumb_${imagePath}`
-    if (imageCache.value.has(thumbnailKey)) {
-      const cached = imageCache.value.get(thumbnailKey)!
-      cached.lastAccessed = Date.now()
-      return cached.url
-    }
-    
-    // 尝试生成 Canvas 缩略图
-    try {
-      const thumbnailDataUrl = await createCanvasThumbnail(normalizedPath, thumbnailSize, thumbnailSize)
-      if (thumbnailDataUrl) {
-        // 缓存缩略图 DataURL
-        addToCache(thumbnailKey, thumbnailDataUrl, thumbnailDataUrl.length * 2)
-        return thumbnailDataUrl
+  function generateThumbnail(imagePath: string, normalizedPath: string): Promise<string> {
+    return loadCachedImage(`thumb_${imagePath}`, async () => {
+      try {
+        const url = await createCanvasThumbnail(normalizedPath, thumbnailSize, thumbnailSize)
+        if (url) return { url, size: url.length * 2 }
+      } catch (error) {
+        console.warn('生成缩略图失败，使用原图:', error)
       }
-    } catch (error) {
-      console.warn('生成缩略图失败，使用原图:', error)
-    }
-    
-    // 降级：直接使用原图（使用 buildFileUrl 正确处理路径）
-    const fileUrl = buildFileUrl(imagePath)
-    addToCache(thumbnailKey, fileUrl, 0)
-    return fileUrl
+      return { url: buildFileUrl(imagePath), size: 0 }
+    })
   }
 
   /**
@@ -353,24 +371,21 @@ export function useImageCache(options: ImageCacheOptions = {}) {
    */
   function resolveThumbnailImage(imagePath: string): string {
     if (isArchiveUrl(imagePath)) return imagePath
-    const fileUrl = buildFileUrl(imagePath)
-    
-    // 缓存文件 URL
-    addToCache(imagePath, fileUrl, 0)
-    
-    // 如果启用了缩略图模式，异步生成真正的缩略图
     if (enableThumbnails) {
-      const normalizedPath = normalizePath(imagePath)
-      generateThumbnail(imagePath, normalizedPath).then(thumbnailUrl => {
-        // 更新缓存为缩略图
-        addToCache(imagePath, thumbnailUrl, thumbnailUrl.length * 2)
-        // 注意：如果需要强制更新，可以在组件中手动调用 $forceUpdate
-        // 由于 Vue 3 的响应式系统，缓存更新会自动触发重新渲染
-      }).catch(error => {
-        console.warn('缩略图生成失败，继续使用原图:', error)
-      })
+      const thumbnailKey = `thumb_${imagePath}`
+      const thumbnail = cachedImage(thumbnailKey)
+      if (thumbnail !== undefined) return thumbnail
+
+      if (!pendingImages.has(thumbnailKey)) {
+        void generateThumbnail(imagePath, normalizePath(imagePath)).catch(error => {
+          console.warn('缩略图生成失败，继续使用原图:', error)
+        })
+      }
+      return buildFileUrl(imagePath)
     }
-    
+
+    const fileUrl = buildFileUrl(imagePath)
+    addToCache(imagePath, fileUrl, 0)
     return fileUrl
   }
 
@@ -449,22 +464,7 @@ export function useImageCache(options: ImageCacheOptions = {}) {
       return fileUrl
     }
     
-    // 检查缓存（非阅读器场景）
-    if (imageCache.value.has(imagePath)) {
-      const cached = imageCache.value.get(imagePath)!
-      // 更新访问时间（LRU）
-      cached.lastAccessed = Date.now()
-      return cached.url
-    }
-    
-    // 根据使用场景选择加载策略
-    if (isDetailModal.value) {
-      // 详情页预览图：使用缩略图或压缩版本
-      return resolveThumbnailImage(imagePath)
-    } else {
-      // 其他场景：使用缩略图
-      return resolveThumbnailImage(imagePath)
-    }
+    return cachedImage(imagePath) ?? resolveThumbnailImage(imagePath)
   }
 
   /**
@@ -500,39 +500,24 @@ export function useImageCache(options: ImageCacheOptions = {}) {
       return fileUrl
     }
     
-    // 检查普通缓存（非阅读器场景）
-    if (imageCache.value.has(imagePath)) {
-      const cached = imageCache.value.get(imagePath)!
-      cached.lastAccessed = Date.now()
-      return cached.url
-    }
-    
-    // 对于小图（如封面），可以使用 DataURL
-    if (window.electronAPI && (window.electronAPI as any).readFileAsDataUrl) {
-      try {
-        const dataUrl = await (window.electronAPI as any).readFileAsDataUrl(imagePath)
-        if (dataUrl) {
-          // 估算 DataURL 大小
-          const estimatedSize = dataUrl.length * 2 // 粗略估算
-          addToCache(imagePath, dataUrl, estimatedSize)
-          return dataUrl
-        } else {
-          const cover = currentThemeCover()
-          addToCache(imagePath, cover, 0)
-          return cover
+    const thumbnailKey = `thumb_${imagePath}`
+    const cached = cachedImage(imagePath) ?? cachedImage(thumbnailKey)
+    if (cached !== undefined) return cached
+    if (pendingImages.has(thumbnailKey)) return buildFileUrl(imagePath)
+
+    return loadCachedImage(imagePath, async () => {
+      const electron = window.electronAPI
+      if (electron?.readFileAsDataUrl) {
+        try {
+          const url = await electron.readFileAsDataUrl(imagePath)
+          if (url) return { url, size: url.length * 2 }
+        } catch (error) {
+          console.error('读取图片文件失败:', error)
         }
-      } catch (error) {
-        console.error('读取图片文件失败:', error)
-        const cover = currentThemeCover()
-        addToCache(imagePath, cover, 0)
-        return cover
+        return { url: currentThemeCover(), size: 0 }
       }
-    } else {
-      // 使用 buildFileUrl 函数正确处理 Windows 路径和中文
-      const fileUrl = buildFileUrl(imagePath)
-      addToCache(imagePath, fileUrl, 0)
-      return fileUrl
-    }
+      return { url: buildFileUrl(imagePath), size: 0 }
+    })
   }
 
   /**
@@ -569,8 +554,9 @@ export function useImageCache(options: ImageCacheOptions = {}) {
     
     // 预加载当前页前后的图片
     for (let i = Math.max(0, startIndex - 1); i <= Math.min(pages.value.length - 1, startIndex + actualPreloadCount); i++) {
-      if (i !== startIndex && !imageCache.value.has(pages.value[i])) {
-        preloadPromises.push(preloadImage(pages.value[i]))
+      const page = pages.value[i]
+      if (i !== startIndex && !imageCache.value.has(page) && !imageCache.value.has(`thumb_${page}`)) {
+        preloadPromises.push(preloadImage(page))
       }
     }
     
@@ -639,6 +625,7 @@ export function useImageCache(options: ImageCacheOptions = {}) {
    * 清除所有缓存
    */
   function clearCache() {
+    pendingImages.clear()
     imageCache.value.clear()
     imageCacheSize.value = 0
   }

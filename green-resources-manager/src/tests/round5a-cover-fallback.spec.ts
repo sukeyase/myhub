@@ -14,6 +14,7 @@ import { effectScope, type EffectScope } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import saveManager from '../utils/SaveManager'
 import { hasThemeAsset } from '../utils/themeAssetIndex'
 import { resolveCover } from '../utils/themeRuntime'
 import { useImageCache } from '../composables/image/useImageCache'
@@ -167,6 +168,7 @@ function resetAppearanceMock(): void {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   fake.state.theme = 'a'
   resetAppearanceMock()
   __resetThemeAssetsForTest()
@@ -423,6 +425,70 @@ describe('B5 useImageCache — 统一封面降级 FSM（缺省 manga）', () => 
   })
 })
 
+describe('useImageCache — 加载去重与清空', () => {
+  it('shares one thumbnail request and counts its cached bytes once', async () => {
+    const source = 'D:/images/cover.png'
+    const thumbnail = 'data:image/jpeg;base64,thumbnail'
+    const generateThumbnail = vi.fn().mockResolvedValue({ success: true, dataUrl: thumbnail })
+    vi.stubGlobal('electronAPI', { generateThumbnail })
+    const { cache } = makeImageCache()
+
+    expect(cache.resolveImage(source)).toBe('file:///D:/images/cover.png')
+    expect(cache.resolveThumbnailImage(source)).toBe('file:///D:/images/cover.png')
+    await expect(cache.generateThumbnail(source, source)).resolves.toBe(thumbnail)
+
+    expect(generateThumbnail).toHaveBeenCalledTimes(1)
+    expect(cache.resolveImage(source)).toBe(thumbnail)
+    expect(cache.imageCache.value.size).toBe(1)
+    expect(cache.imageCacheSize.value).toBe(thumbnail.length * 2)
+  })
+
+  it('reuses pending reads until clearing, then ignores the previous result', async () => {
+    const source = 'D:/images/cover.png'
+    const previousUrl = 'data:image/png;base64,previous'
+    const currentUrl = 'data:image/png;base64,current'
+    let finishPrevious!: (url: string) => void
+    let finishCurrent!: (url: string) => void
+    const readFileAsDataUrl = vi.fn()
+      .mockReturnValueOnce(new Promise<string>(resolve => { finishPrevious = resolve }))
+      .mockReturnValueOnce(new Promise<string>(resolve => { finishCurrent = resolve }))
+    vi.stubGlobal('electronAPI', { readFileAsDataUrl })
+    const { cache } = makeImageCache()
+
+    const previous = cache.resolveImageAsync(source)
+    const shared = cache.resolveImageAsync(source)
+    expect(readFileAsDataUrl).toHaveBeenCalledTimes(1)
+
+    cache.clearCache()
+    const current = cache.resolveImageAsync(source)
+    finishPrevious(previousUrl)
+    await expect(Promise.all([previous, shared])).resolves.toEqual([previousUrl, previousUrl])
+    expect(cache.imageCache.value.size).toBe(0)
+    const currentShared = cache.resolveImageAsync(source)
+    expect(readFileAsDataUrl).toHaveBeenCalledTimes(2)
+
+    finishCurrent(currentUrl)
+    await expect(Promise.all([current, currentShared])).resolves.toEqual([currentUrl, currentUrl])
+    expect(cache.resolveImage(source)).toBe(currentUrl)
+    expect(cache.imageCacheSize.value).toBe(currentUrl.length * 2)
+  })
+
+  it('accounts for replacements and evicts entries added at the same timestamp', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      const { cache } = makeImageCache({ maxCacheSize: 10 })
+      cache.addToCache('first', 'original', 8)
+      cache.addToCache('first', 'updated', 6)
+      expect(cache.imageCacheSize.value).toBe(6)
+      cache.addToCache('second', 'new', 8)
+      expect([...cache.imageCache.value.keys()]).toEqual(['second'])
+      expect(cache.imageCacheSize.value).toBe(8)
+    } finally {
+      now.mockRestore()
+    }
+  })
+})
+
 describe('B5 useVideoThumbnail — 统一缩略图降级 FSM（固定 video）', () => {
   it('10. useVideoThumbnail 固定使用 video 封面', async () => {
     const { scope, v } = makeVideoThumbnail()
@@ -441,6 +507,65 @@ describe('B5 useVideoThumbnail — 统一缩略图降级 FSM（固定 video）',
     expect(img.style.display).toBe('none')
     scope.stop()
   })
+
+  it('keeps native cover URLs intact and encodes raw network paths', async () => {
+    const { v } = makeVideoThumbnail()
+    const raw = '\\\\nas\\library\\封面 #10%.jpg'
+    const encoded = 'file://nas/library/%E5%B0%81%E9%9D%A2%20%2310%25.jpg'
+    expect(v.getThumbnailUrl(raw)).toBe(encoded)
+    await expect(v.getThumbnailUrlAsync(raw)).resolves.toBe(encoded)
+    expect(v.getThumbnailUrl('file:///D:/covers/frame%231.jpg')).toBe('file:///D:/covers/frame%231.jpg')
+  })
+
+  it('captures the same bounded frame for standalone and folder videos with distinct save fallbacks', async () => {
+    const { v } = makeVideoThumbnail()
+    const original = 'C:\\covers\\previous.jpg'
+    const file = 'C:\\videos\\片段 #10%.mp4'
+    const frame = 'data:image/jpeg;base64,Y292ZXI='
+    const drawImage = vi.fn()
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(Object.assign(Object.create(null), { drawImage }))
+    const toDataURL = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(frame)
+    const save = vi.spyOn(saveManager, 'saveThumbnail').mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    const removeOld = vi.spyOn(saveManager, 'deleteThumbnail')
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+
+    async function seekToFrame() {
+      await vi.waitFor(() => expect(document.querySelector('video')).not.toBeNull())
+      const video = document.querySelector('video')!
+      expect(video.src).toBe('file:///C:/videos/%E7%89%87%E6%AE%B5%20%2310%25.mp4')
+      Object.defineProperties(video, {
+        duration: { value: 100 },
+        videoWidth: { value: 1920 },
+        videoHeight: { value: 1080 },
+      })
+      video.dispatchEvent(new Event('loadedmetadata'))
+      expect(video.currentTime).toBe(42.5)
+      video.dispatchEvent(new Event('seeked'))
+      expect(drawImage).toHaveBeenLastCalledWith(video, 0, 0, 800, 450)
+      expect(toDataURL).toHaveBeenLastCalledWith('image/jpeg', 0.8)
+    }
+
+    try {
+      const standalone = v.generateThumbnail(file, 'movie', original)
+      await seekToFrame()
+      await expect(standalone).resolves.toBe(frame)
+      expect(document.querySelector('video')).toBeNull()
+      expect(save).toHaveBeenLastCalledWith('videos', 'moviecover_1.jpg', frame)
+      expect(removeOld).not.toHaveBeenCalled()
+
+      const folder = v.generateThumbnailForFolderVideo(file, 'series/movie_cover_1.jpg')
+      await seekToFrame()
+      await expect(folder).resolves.toBeNull()
+      expect(document.querySelector('video')).toBeNull()
+      expect(save).toHaveBeenLastCalledWith('videos', 'series/movie_cover_1.jpg', frame)
+    } finally {
+      random.mockRestore()
+      getContext.mockRestore()
+      toDataURL.mockRestore()
+    }
+  })
+
 
   it('11. thumbnail 与 preview 状态互不污染', () => {
     const { scope, v } = makeVideoThumbnail()

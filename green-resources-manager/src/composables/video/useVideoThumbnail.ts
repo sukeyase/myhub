@@ -11,6 +11,7 @@
  */
 import { getCurrentScope, ref, type Ref } from 'vue'
 import saveManager from '../../utils/SaveManager'
+import { mediaFileUrl } from '../../utils/probeMediaDuration'
 import appearanceManager from '../useAppearance'
 import { resolveCover, themePackForAppearance } from '../../utils/themeRuntime'
 import { applyCoverFallback, COVER_FALLBACK_STEP_ATTR } from '../../utils/coverFallback'
@@ -119,145 +120,53 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
     })
   }
 
-  /**
-   * 构建文件URL的辅助方法
-   */
-  const buildFileUrl = (filePath: string): string => {
-    try {
-      // 将反斜杠转换为正斜杠，并确保路径以 / 开头
-      const normalized = filePath.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')
-      // 对路径进行编码，处理中文和特殊字符
-      const encoded = normalized.split('/').map(seg => {
-        if (seg.includes(':')) {
-          // 处理 Windows 盘符（如 C:）
-          return seg
-        }
-        return encodeURIComponent(seg)
-      }).join('/')
-      const fileUrl = 'file://' + encoded
-      console.log('🔧 手动构建的 file:// URL:', fileUrl)
-      return fileUrl
-    } catch (e) {
-      console.error('构建文件URL失败:', e)
-      return filePath // 降级返回原始路径
-    }
-  }
+  const buildFileUrl = mediaFileUrl
 
-  /**
-   * 获取缩略图的显示URL
-   * 支持多种格式：base64 dataURL、本地文件路径、HTTP URL
-   */
+  // Public-root paths and already built URLs can be passed directly to the browser.
+  const needsLocalThumbnailUrl = (thumbnail: string): boolean =>
+    !/^(?:\/|https?:\/\/|data:|file:)/.test(thumbnail)
+
   const getThumbnailUrl = (thumbnail: string): string => {
-    // 1. 空值检查：如果没有缩略图，返回当前主题包 video 封面
-    if (!thumbnail) {
-      return currentVideoCover()
-    }
-    
-    // 2. 缓存检查：如果已经处理过这个缩略图，直接返回缓存结果
-    const cache = 'value' in thumbnailUrlCache ? thumbnailUrlCache.value : thumbnailUrlCache
-    if (cache.has(thumbnail)) {
-      return cache.get(thumbnail)!
-    }
-    
-    // 3. 格式判断：只处理本地文件路径，其他格式直接返回
-    if (thumbnail && !thumbnail.startsWith('data:') && !thumbnail.startsWith('/') && !thumbnail.startsWith('http')) {
-      // 本地文件路径，需要转换为浏览器可访问的 file:// URL
-      try {
-        let url = ''
-        
-        // 4. 路径类型判断：区分相对路径和绝对路径
-        if (thumbnail.startsWith('SaveData/')) {
-          // 4.1 相对路径处理（以 SaveData 开头）
-          const absolutePath = thumbnail.replace(/\\/g, '/')
-          console.log('处理相对路径:', absolutePath)
-          
-          // 构建 file:// URL
-          const encoded = absolutePath.split('/').map(seg => {
-            return encodeURIComponent(seg)
-          }).join('/')
-          
-          url = 'file:///' + encoded
-        } else {
-          // 4.2 绝对路径处理（如 E:/app/SaveData/...）
-          const normalized = thumbnail.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')
-          
-          // URL 编码每个路径段
-          const encoded = normalized.split('/').map(seg => {
-            if (seg.includes(':')) return seg // 保留盘符部分（如 /E:）
-            return encodeURIComponent(seg)
-          }).join('/')
-          
-          url = 'file://' + encoded
-        }
-        
-        // 5. 缓存结果
-        cache.set(thumbnail, url)
-        console.log('缩略图 URL:', url)
-        return url
-      } catch (error) {
-        console.error('转换缩略图路径失败:', error)
-        return currentVideoCover()
-      }
-    }
+    if (!thumbnail) return currentVideoCover()
 
-    // 6. 直接返回：对于 base64 dataURL、HTTP URL 等格式，直接返回原值
-    return thumbnail
+    const cache = thumbnailUrlCache.value
+    const cached = cache.get(thumbnail)
+    if (cached !== undefined) return cached
+    if (!needsLocalThumbnailUrl(thumbnail)) return thumbnail
+
+    const url = buildFileUrl(thumbnail)
+    if (!url) return currentVideoCover()
+    cache.set(thumbnail, url)
+    return url
   }
 
-  /**
-   * 异步获取缩略图的显示URL（增强版）
-   * 优先使用 Electron API 来正确处理文件路径，提供更好的兼容性
-   */
   const getThumbnailUrlAsync = async (thumbnail: string): Promise<string> => {
-    // 1. 空值检查
-    if (!thumbnail) {
+    if (!thumbnail) return currentVideoCover()
+
+    const cache = thumbnailUrlCache.value
+    const cached = cache.get(thumbnail)
+    if (cached !== undefined) return cached
+    if (!needsLocalThumbnailUrl(thumbnail)) return thumbnail
+
+    try {
+      const api = window.electronAPI
+      const embedded = await api?.readFileAsDataUrl?.(thumbnail)
+      if (embedded) {
+        cache.set(thumbnail, embedded)
+        return embedded
+      }
+
+      const result = await api?.getFileUrl?.(thumbnail)
+      if (result?.success && result.url) {
+        cache.set(thumbnail, result.url)
+        return result.url
+      }
+    } catch (error) {
+      console.warn('[videoThumbnail] 无法读取缩略图地址', error)
       return currentVideoCover()
     }
-    
-    // 2. 缓存检查：避免重复的异步操作
-    const cache = 'value' in thumbnailUrlCache ? thumbnailUrlCache.value : thumbnailUrlCache
-    if (cache.has(thumbnail)) {
-      return cache.get(thumbnail)!
-    }
-    
-    // 3. 格式判断：只处理本地文件路径
-    if (thumbnail && !thumbnail.startsWith('data:') && !thumbnail.startsWith('/') && !thumbnail.startsWith('http')) {
-      // 本地文件路径，使用 Electron API 进行异步处理
-      try {
-        // 4. 优先方案：使用 readFileAsDataUrl API
-        if (window.electronAPI && window.electronAPI.readFileAsDataUrl) {
-          const dataUrl = await window.electronAPI.readFileAsDataUrl(thumbnail)
-          if (dataUrl) {
-            console.log('通过 readFileAsDataUrl 获取缩略图:', dataUrl.substring(0, 50) + '...')
-            cache.set(thumbnail, dataUrl)
-            return dataUrl
-          }
-        }
-        
-        // 5. 降级方案1：使用 getFileUrl API
-        if (window.electronAPI && window.electronAPI.getFileUrl) {
-          const result = await window.electronAPI.getFileUrl(thumbnail)
-          if (result.success) {
-            console.log('通过 Electron API 获取文件 URL:', result.url)
-            cache.set(thumbnail, result.url)
-            return result.url
-          } else {
-            console.warn('Electron API 获取文件 URL 失败:', result.error)
-          }
-        }
-        
-        // 6. 降级方案2：使用同步方法
-        const url = getThumbnailUrl(thumbnail)
-        cache.set(thumbnail, url)
-        return url
-      } catch (error) {
-        console.error('转换缩略图路径失败:', error)
-        return currentVideoCover()
-      }
-    }
 
-    // 7. 直接返回：对于 base64 dataURL、HTTP URL 等格式，直接返回原值
-    return thumbnail
+    return getThumbnailUrl(thumbnail)
   }
 
   /**
@@ -435,381 +344,138 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
     }
   }
 
-  /**
-   * 生成视频缩略图：从视频随机时间截取一帧，保存为本地文件并返回文件路径
-   */
-  const generateThumbnail = async (
+  const supportedVideoFormats = new Set(['mp4', 'webm', 'ogg', 'avi', 'mov', 'mkv', 'flv', 'wmv'])
+
+  async function getFrameSource(filePath: string, buildUrl: (path: string) => string): Promise<string> {
+    try {
+      const result = await window.electronAPI?.getFileUrl?.(filePath)
+      if (result?.success && result.url?.startsWith('file://')) return result.url
+    } catch {
+      // Direct file URLs also work in the desktop build.
+    }
+    return buildUrl(filePath)
+  }
+
+  async function captureThumbnailFrame(
     filePath: string,
-    videoName: string | null = null,
-    existingThumbnail: string | null = null,
-    buildFileUrlFn?: (path: string) => string
-  ): Promise<string | null> => {
-    return new Promise(async (resolve) => {
+    buildUrl: (path: string) => string = buildFileUrl,
+  ): Promise<string | null> {
+    const extension = filePath.toLowerCase().split('.').pop()
+    if (!extension || !supportedVideoFormats.has(extension)) return null
+
+    let src: string
+    try {
+      src = await getFrameSource(filePath, buildUrl)
+    } catch (error) {
+      console.warn('[videoThumbnail] 无法读取视频地址', error)
+      return null
+    }
+    if (!src) return null
+
+    return new Promise(resolve => {
+      const video = document.createElement('video')
+      video.style.position = 'fixed'
+      video.style.left = '-9999px'
+      video.style.top = '-9999px'
+      video.muted = true
+      video.preload = 'metadata'
+      video.crossOrigin = 'anonymous'
+
+      function finish(frame: string | null = null): void {
+        clearTimeout(timeout)
+        video.removeEventListener('error', onError)
+        video.removeEventListener('loadedmetadata', onMetadata)
+        video.removeEventListener('seeked', onSeeked)
+        video.pause()
+        video.removeAttribute('src')
+        video.remove()
+        resolve(frame)
+      }
+
+      function onError(): void {
+        finish()
+      }
+
+      function onMetadata(): void {
+        try {
+          const duration = video.duration
+          const start = duration * 0.05
+          const end = duration * 0.8
+          video.currentTime = Number.isFinite(duration) && duration > 0
+            ? start + Math.random() * (end - start)
+            : 1
+        } catch {
+          finish()
+        }
+      }
+
+      function onSeeked(): void {
+        let frame: string | null = null
+        try {
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.min(800, video.videoWidth || 800)
+          const scale = canvas.width / (video.videoWidth || 800)
+          canvas.height = Math.floor((video.videoHeight || 450) * scale)
+          const context = canvas.getContext('2d')
+          if (context) {
+            context.drawImage(video, 0, 0, canvas.width, canvas.height)
+            frame = canvas.toDataURL('image/jpeg', 0.8)
+          }
+        } catch (error) {
+          console.warn('[videoThumbnail] 截取视频帧失败', error)
+        }
+        finish(frame)
+      }
+
+      const timeout = setTimeout(finish, 10000)
+      video.addEventListener('error', onError)
+      video.addEventListener('loadedmetadata', onMetadata, { once: true })
+      video.addEventListener('seeked', onSeeked, { once: true })
       try {
-        if (!filePath) {
-          console.warn('⚠️ generateThumbnail: 文件路径为空')
-          return resolve(null)
-        }
-        
-        console.log('🔍 generateThumbnail 开始处理:', filePath)
-        
-        // 检查文件扩展名，跳过可能不支持的格式
-        const extension = filePath.toLowerCase().split('.').pop()
-        const supportedFormats = ['mp4', 'webm', 'ogg', 'avi', 'mov', 'mkv', 'flv', 'wmv']
-        if (!supportedFormats.includes(extension || '')) {
-          console.warn('⚠️ 不支持的视频格式:', extension)
-          return resolve(null)
-        }
-        
-        let src = filePath
-        const buildUrl = buildFileUrlFn || buildFileUrl
-        
-        // 优先通过 getFileUrl 生成可加载的 file:// 或安全映射 URL
-        if (window.electronAPI && window.electronAPI.getFileUrl) {
-          try {
-            console.log('📡 调用 getFileUrl API...')
-            const result = await window.electronAPI.getFileUrl(filePath)
-            console.log('📡 getFileUrl 返回:', result)
-            if (result && result.success && result.url && result.url.startsWith('file://')) {
-              src = result.url
-              console.log('✅ 使用 getFileUrl 生成的 URL:', src)
-            } else {
-              console.warn('⚠️ getFileUrl 返回格式不正确:', result)
-              src = buildUrl(filePath)
-            }
-          } catch (e) {
-            console.warn('⚠️ getFileUrl 调用失败:', e)
-            src = buildUrl(filePath)
-          }
-        } else {
-          console.warn('⚠️ getFileUrl API 不可用，使用降级方案')
-          src = buildUrl(filePath)
-        }
-
-        console.log('🎬 创建 video 元素，src:', src)
-        const video = document.createElement('video')
-        video.style.position = 'fixed'
-        video.style.left = '-9999px'
-        video.style.top = '-9999px'
-        video.muted = true
-        video.preload = 'metadata'
-        video.crossOrigin = 'anonymous'
-        video.src = src
-
-        // 设置超时，避免长时间等待
-        const timeout = setTimeout(() => {
-          console.warn('⏰ 视频加载超时')
-          cleanup()
-          resolve(null)
-        }, 10000) // 10秒超时
-
-        const onError = (e: Event) => {
-          console.error('❌ 视频加载错误:', e)
-          console.error('❌ 错误详情:', {
-            error: e,
-            code: (video as any).error?.code,
-            message: (video as any).error?.message,
-            src: video.src,
-            networkState: video.networkState,
-            readyState: video.readyState
-          })
-          
-          // 检查是否是解码器不支持的错误
-          if ((video as any).error?.code === 4 || (video as any).error?.message?.includes('DECODER_ERROR_NOT_SUPPORTED')) {
-            console.warn('⚠️ 视频格式不被浏览器支持，跳过缩略图生成')
-            cleanup()
-            resolve(null)
-          } else {
-            cleanup()
-            resolve(null)
-          }
-        }
-
-        const cleanup = () => {
-          clearTimeout(timeout)
-          console.log('🧹 清理 video 元素和事件监听器')
-          video.removeEventListener('error', onError)
-          video.removeEventListener('loadedmetadata', onLoadedMeta)
-          video.removeEventListener('seeked', onSeeked)
-          try { 
-            video.pause() 
-            if (video.parentNode) {
-              video.parentNode.removeChild(video)
-            }
-          } catch (e) {
-            console.warn('清理 video 元素时出错:', e)
-          }
-        }
-
-        const onSeeked = () => {
-          try {
-            console.log('🎯 视频定位完成，开始截取帧...')
-            console.log('📐 视频尺寸:', video.videoWidth, 'x', video.videoHeight)
-            console.log('⏰ 当前时间:', video.currentTime)
-            
-            const canvas = document.createElement('canvas')
-            const width = Math.min(800, video.videoWidth || 800)
-            const height = Math.floor((video.videoHeight || 450) * (width / (video.videoWidth || 800)))
-            canvas.width = width
-            canvas.height = height
-            console.log('🖼️ Canvas 尺寸:', width, 'x', height)
-            
-            const ctx = canvas.getContext('2d')
-            if (!ctx) {
-              cleanup()
-              resolve(null)
-              return
-            }
-            
-            ctx.drawImage(video, 0, 0, width, height)
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
-            console.log('✅ 缩略图生成成功，dataURL 长度:', dataUrl.length)
-            
-            // 保存为本地文件
-            const saveThumbnailFile = async () => {
-              try {
-                // 生成新的缩略图文件名
-                const filename = await generateThumbnailFilename(videoName, filePath)
-                
-                // 删除旧的缩略图文件
-                if (existingThumbnail && existingThumbnail.trim()) {
-                  await deleteOldThumbnail(existingThumbnail)
-                }
-               
-                const savedPath = await saveManager.saveThumbnail('videos', filename, dataUrl)
-                
-                if (savedPath) {
-                  console.log('✅ 缩略图保存为本地文件:', savedPath)
-                  cleanup()
-                  resolve(savedPath)
-                } else {
-                  console.warn('⚠️ 缩略图保存失败，返回 dataURL')
-                  cleanup()
-                  resolve(dataUrl)
-                }
-              } catch (saveError) {
-                console.error('❌ 保存缩略图文件失败:', saveError)
-                console.warn('⚠️ 降级返回 dataURL')
-                cleanup()
-                resolve(dataUrl)
-              }
-            }
-            
-            // 异步保存文件
-            saveThumbnailFile()
-            
-          } catch (err) {
-            console.error('❌ 截取帧时出错:', err)
-            cleanup()
-            resolve(null)
-          }
-        }
-
-        const onLoadedMeta = () => {
-          try {
-            console.log('📊 视频元数据加载完成')
-            console.log('⏱️ 视频时长:', video.duration)
-            console.log('📐 视频尺寸:', video.videoWidth, 'x', video.videoHeight)
-            
-            const duration = Math.max(0, Number(video.duration) || 0)
-            // 在 5% - 80% 之间取一帧，避免黑屏开头或片尾
-            const start = duration * 0.05
-            const end = duration * 0.8
-            const target = isFinite(duration) && duration > 0 ? (start + Math.random() * (end - start)) : 1.0
-            
-            console.log('🎯 目标时间:', target, '(范围:', start, '-', end, ')')
-            video.currentTime = target
-          } catch (err) {
-            console.error('❌ 设置视频时间时出错:', err)
-            cleanup()
-            resolve(null)
-          }
-        }
-
-        video.addEventListener('error', onError)
-        video.addEventListener('loadedmetadata', onLoadedMeta, { once: true })
-        video.addEventListener('seeked', onSeeked, { once: true })
-
-        // 将元素附加到文档，确保某些浏览器能正确触发事件
         document.body.appendChild(video)
-        console.log('📎 Video 元素已添加到文档')
-      } catch (e) {
-        console.error('❌ generateThumbnail 外层错误:', e)
-        resolve(null)
+        video.src = src
+      } catch {
+        finish()
       }
     })
   }
 
-  /**
-   * 为文件夹视频生成缩略图（专用方法）
-   */
+  const generateThumbnail = async (
+    filePath: string,
+    videoName: string | null = null,
+    existingThumbnail: string | null = null,
+    buildFileUrlFn?: (path: string) => string,
+  ): Promise<string | null> => {
+    const frame = await captureThumbnailFrame(filePath, buildFileUrlFn)
+    if (!frame) return null
+
+    try {
+      const filename = await generateThumbnailFilename(videoName, filePath)
+      const savedPath = await saveManager.saveThumbnail('videos', filename, frame)
+      if (savedPath && existingThumbnail && buildFileUrl(existingThumbnail) !== buildFileUrl(savedPath)) {
+        await deleteOldThumbnail(existingThumbnail)
+      }
+      return savedPath || frame
+    } catch (error) {
+      console.warn('[videoThumbnail] 保存视频封面失败', error)
+      return frame
+    }
+  }
+
   const generateThumbnailForFolderVideo = async (
     filePath: string,
     thumbnailFilename: string,
-    buildFileUrlFn?: (path: string) => string
+    buildFileUrlFn?: (path: string) => string,
   ): Promise<string | null> => {
-    return new Promise(async (resolve) => {
-      try {
-        if (!filePath) {
-          console.warn('⚠️ generateThumbnailForFolderVideo: 文件路径为空')
-          return resolve(null)
-        }
-        
-        console.log('🔍 generateThumbnailForFolderVideo 开始处理:', filePath)
-        
-        // 检查文件扩展名
-        const extension = filePath.toLowerCase().split('.').pop()
-        const supportedFormats = ['mp4', 'webm', 'ogg', 'avi', 'mov', 'mkv', 'flv', 'wmv']
-        if (!supportedFormats.includes(extension || '')) {
-          console.warn('⚠️ 不支持的视频格式:', extension)
-          return resolve(null)
-        }
-        
-        let src = filePath
-        const buildUrl = buildFileUrlFn || buildFileUrl
-        
-        // 优先通过 getFileUrl 生成可加载的 file:// 或安全映射 URL
-        if (window.electronAPI && window.electronAPI.getFileUrl) {
-          try {
-            console.log('📡 调用 getFileUrl API...')
-            const result = await window.electronAPI.getFileUrl(filePath)
-            console.log('📡 getFileUrl 返回:', result)
-            if (result && result.success && result.url && result.url.startsWith('file://')) {
-              src = result.url
-              console.log('✅ 使用 getFileUrl 生成的 URL:', src)
-            } else {
-              console.warn('⚠️ getFileUrl 返回格式不正确:', result)
-              src = buildUrl(filePath)
-            }
-          } catch (e) {
-            console.warn('⚠️ getFileUrl 调用失败:', e)
-            src = buildUrl(filePath)
-          }
-        } else {
-          console.warn('⚠️ getFileUrl API 不可用，使用降级方案')
-          src = buildUrl(filePath)
-        }
+    const frame = await captureThumbnailFrame(filePath, buildFileUrlFn)
+    if (!frame) return null
 
-        console.log('🎬 创建 video 元素，src:', src)
-        const video = document.createElement('video')
-        video.style.position = 'fixed'
-        video.style.left = '-9999px'
-        video.style.top = '-9999px'
-        video.muted = true
-        video.preload = 'metadata'
-        video.crossOrigin = 'anonymous'
-        video.src = src
-
-        // 设置超时
-        const timeout = setTimeout(() => {
-          console.warn('⏰ 视频加载超时')
-          cleanup()
-          resolve(null)
-        }, 10000)
-
-        const onError = (e: Event) => {
-          console.error('❌ 视频加载错误:', e)
-          cleanup()
-          resolve(null)
-        }
-
-        const cleanup = () => {
-          clearTimeout(timeout)
-          console.log('🧹 清理 video 元素和事件监听器')
-          video.removeEventListener('error', onError)
-          video.removeEventListener('loadedmetadata', onLoadedMeta)
-          video.removeEventListener('seeked', onSeeked)
-          try { 
-            video.pause() 
-            if (video.parentNode) {
-              video.parentNode.removeChild(video)
-            }
-          } catch (e) {
-            console.warn('清理 video 元素时出错:', e)
-          }
-        }
-
-        const onSeeked = () => {
-          try {
-            console.log('🎯 视频定位完成，开始截取帧...')
-            
-            const canvas = document.createElement('canvas')
-            const width = Math.min(800, video.videoWidth || 800)
-            const height = Math.floor((video.videoHeight || 450) * (width / (video.videoWidth || 800)))
-            canvas.width = width
-            canvas.height = height
-            console.log('✅ 缩略图生成成功，dataURL 长度:', canvas.width * canvas.height)
-            
-            const ctx = canvas.getContext('2d')
-            if (!ctx) {
-              cleanup()
-              resolve(null)
-              return
-            }
-            
-            ctx.drawImage(video, 0, 0, width, height)
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
-            console.log('✅ 缩略图生成成功，dataURL 长度:', dataUrl.length)
-            
-            // 保存为本地文件
-            const saveThumbnailFile = async () => {
-              try {
-                const savedPath = await saveManager.saveThumbnail('videos', thumbnailFilename, dataUrl)
-                
-                if (savedPath) {
-                  console.log('✅ 缩略图保存为本地文件:', savedPath)
-                  cleanup()
-                  resolve(savedPath)
-                } else {
-                  console.warn('⚠️ 缩略图保存失败')
-                  cleanup()
-                  resolve(null)
-                }
-              } catch (saveError) {
-                console.error('❌ 保存缩略图文件失败:', saveError)
-                cleanup()
-                resolve(null)
-              }
-            }
-            
-            saveThumbnailFile()
-            
-          } catch (err) {
-            console.error('❌ 截取帧时出错:', err)
-            cleanup()
-            resolve(null)
-          }
-        }
-
-        const onLoadedMeta = () => {
-          try {
-            console.log('📊 视频元数据加载完成')
-            
-            const duration = Math.max(0, Number(video.duration) || 0)
-            const start = duration * 0.05
-            const end = duration * 0.8
-            const target = isFinite(duration) && duration > 0 ? (start + Math.random() * (end - start)) : 1.0
-            
-            console.log('🎯 目标时间:', target)
-            video.currentTime = target
-          } catch (err) {
-            console.error('❌ 设置视频时间时出错:', err)
-            cleanup()
-            resolve(null)
-          }
-        }
-
-        video.addEventListener('error', onError)
-        video.addEventListener('loadedmetadata', onLoadedMeta, { once: true })
-        video.addEventListener('seeked', onSeeked, { once: true })
-
-        document.body.appendChild(video)
-        console.log('📎 Video 元素已添加到文档')
-      } catch (e) {
-        console.error('❌ generateThumbnailForFolderVideo 外层错误:', e)
-        resolve(null)
-      }
-    })
+    try {
+      return await saveManager.saveThumbnail('videos', thumbnailFilename, frame)
+    } catch (error) {
+      console.warn('[videoThumbnail] 保存番剧封面失败', error)
+      return null
+    }
   }
 
   /**

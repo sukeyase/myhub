@@ -9,7 +9,6 @@ let sqliteGetSettingsMock: ReturnType<typeof vi.fn<SettingsReadMock>>
 let sqliteSaveSettingsMock: ReturnType<typeof vi.fn<SettingsSaveMock>>
 let previousElectronApiDescriptor: PropertyDescriptor | undefined
 let previousDefaultSettings: typeof saveManager.defaultData.settings
-let previousDataCache: typeof saveManager.dataCache
 
 const ownedDeferredReleases = new Set<() => void>()
 const ownedPendingWork = new Set<Promise<unknown>>()
@@ -107,7 +106,6 @@ function readResult(): Promise<GameLaunchToolsReadResult> {
 beforeEach(() => {
   previousElectronApiDescriptor = Object.getOwnPropertyDescriptor(window, 'electronAPI')
   previousDefaultSettings = saveManager.defaultData.settings
-  previousDataCache = saveManager.dataCache
   saveManager.__resetSettingsSaveStateForTest()
 
   sqliteGetSettingsMock = vi.fn<SettingsReadMock>().mockResolvedValue({
@@ -124,7 +122,6 @@ afterEach(async () => {
   } finally {
     saveManager.__resetSettingsSaveStateForTest()
     saveManager.defaultData.settings = previousDefaultSettings
-    saveManager.dataCache = previousDataCache
     if (previousElectronApiDescriptor) {
       Object.defineProperty(window, 'electronAPI', previousElectronApiDescriptor)
     } else {
@@ -306,13 +303,11 @@ describe('SaveManager.loadGameLaunchToolsResult', () => {
     ['a null response', null],
     ['an array in place of settings', { ok: true, settings: [] }],
   ])('returns READ_FAILED for %s without consulting or changing cached defaults', async (_scenario, response) => {
-    const cachedSettings = { marker: 'committed-cache' }
-    const defaultSettings = { marker: 'default-cache' }
-    const dataCache = { marker: 'unrelated-data-cache' }
+    const cachedSettings = { game: { launchTools: createRegistry('cached tool') } }
+    const defaultSettings = { game: { launchTools: createRegistry('default tool') } }
     saveManager.settingsCache = cachedSettings
     saveManager.settingsCacheDirty = true
     saveManager.defaultData.settings = defaultSettings
-    saveManager.dataCache = dataCache
     const tailAtRead = saveManager.settingsSaveTail
     sqliteGetSettingsMock.mockResolvedValue(response)
 
@@ -320,9 +315,10 @@ describe('SaveManager.loadGameLaunchToolsResult', () => {
     expect(sqliteGetSettingsMock).toHaveBeenCalledTimes(1)
     expect(sqliteSaveSettingsMock).not.toHaveBeenCalled()
     expect(saveManager.settingsCache).toBe(cachedSettings)
+    expect(saveManager.settingsCache).toEqual({ game: { launchTools: createRegistry('cached tool') } })
     expect(saveManager.settingsCacheDirty).toBe(true)
     expect(saveManager.defaultData.settings).toBe(defaultSettings)
-    expect(saveManager.dataCache).toBe(dataCache)
+    expect(saveManager.defaultData.settings).toEqual({ game: { launchTools: createRegistry('default tool') } })
     expect(saveManager.settingsSaveTail).toBe(tailAtRead)
   })
 
