@@ -86,6 +86,7 @@ const electronApi = {
   listImageFilesInArchive: (archivePath) => ipcRenderer.invoke('list-image-files-in-archive', archivePath),
   getFolderSize: (filePath) => ipcRenderer.invoke('get-folder-size', filePath),
   checkFileExists: (filePath) => ipcRenderer.invoke('check-file-exists', filePath),
+  checkFilesExist: (filePaths) => ipcRenderer.invoke('check-files-exist', filePaths),
 
   // 主题包只读 API（第21阶段 Round 1；数据经主进程校验、脱敏）
   themePackagesList: () => ipcRenderer.invoke('themePackages:list'),

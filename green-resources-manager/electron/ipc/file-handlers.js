@@ -123,25 +123,36 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
     }
   })
 
-  // 检查文件是否存在
-  secureHandle(ipcMain, 'check-file-exists', async (event, filePath) => {
+  async function checkPath(filePath) {
+    const selectedPath = require('../utils/data-root').resolveAppDataPath(filePath)
+    if (typeof selectedPath !== 'string' || selectedPath.trim() === '') {
+      return { success: false, error: '无效的文件路径' }
+    }
+
+    const normalizedPath = pathUtils ? pathUtils.normalizePath(selectedPath) : selectedPath
+    const exists = await fs.promises.access(normalizedPath).then(() => true, () => false)
+    return { success: true, exists }
+  }
+
+  secureHandle(ipcMain, 'check-file-exists', async (_event, filePath) => {
     try {
-      filePath = require('../utils/data-root').resolveAppDataPath(filePath)
-      if (!filePath || filePath.trim() === '') {
-        return { success: false, error: '无效的文件路径' }
-      }
-
-      // 规范化路径
-      const normalizedPath = pathUtils ? pathUtils.normalizePath(filePath) : filePath
-
-      // 检查文件是否存在
-      const exists = fs.existsSync(normalizedPath)
-
-      return { success: true, exists: exists }
+      return await checkPath(filePath)
     } catch (error) {
-      console.error('检查文件存在性失败:', error)
       return { success: false, error: error.message }
     }
+  })
+
+  secureHandle(ipcMain, 'check-files-exist', async (_event, filePaths) => {
+    if (!Array.isArray(filePaths) || filePaths.length > 128) return { success: false }
+    const results = await Promise.all(filePaths.map(async filePath => {
+      try {
+        const result = await checkPath(filePath)
+        return result.success ? result.exists : null
+      } catch {
+        return null
+      }
+    }))
+    return { success: true, results }
   })
 
   // 获取文件夹大小

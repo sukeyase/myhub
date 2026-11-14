@@ -1490,6 +1490,7 @@ describe('Round 23D step 4 — real GenericResourceView to MediaCard entry', () 
     game.tags.value = ['entry-tag']
     game.resourcePath.value = canonicalPath
     game.storageBinding.value = binding
+    game.folderSize.value = 1
     return { game, binding, canonicalPath }
   }
 
@@ -1746,6 +1747,12 @@ describe('Round 23D step 4 — real GenericResourceView to MediaCard entry', () 
     const toastSpy = vi.spyOn(notify, 'toast')
     const prepared = prepareGame('entry-resource')
     mounted.wrapper.vm.items.splice(0, mounted.wrapper.vm.items.length, prepared.game)
+    await flushPromises()
+    // The real GRV also probes this bound resource when the collection changes.
+    // Observe that background probe before exact action/detail call accounting.
+    await vi.waitFor(() => expect(mounted.resolveResourcePath).toHaveBeenCalledExactlyOnceWith(
+      prepared.binding, prepared.canonicalPath, false,
+    ), { timeout: 3000 })
     await flushPromises()
     const currentResource = mounted.wrapper.vm.items[0]
     if (!currentResource) throw new Error('真实 GRV 未渲染当前资源')

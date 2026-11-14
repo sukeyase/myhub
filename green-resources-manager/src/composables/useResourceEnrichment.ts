@@ -30,6 +30,7 @@
  * 安全：无类型逃逸断言、无编译器忽略指令、无虚假 interface（由定向测试 C3 自扫描强制）。
  */
 
+import { computed } from 'vue'
 import { resourceIdentityKey } from './useComicViewerSession'
 
 export interface ResourceEnrichmentDeps<T> {
@@ -61,6 +62,17 @@ export function useResourceEnrichment<T>(deps: ResourceEnrichmentDeps<T>): Resou
   let generation = 0
   let disposed = false
 
+  // Rebuild when collection membership or an identity changes. Keep first-match
+  // semantics so duplicate identities behave the same as before.
+  const itemsByIdentity = computed(() => {
+    const index = new Map<string, T>()
+    for (const item of deps.getItems()) {
+      const key = resourceIdentityKey(item)
+      if (key !== null && !index.has(key)) index.set(key, item)
+    }
+    return index
+  })
+
   function beginBatch(): number | null {
     if (disposed) return null
     generation += 1
@@ -75,14 +87,10 @@ export function useResourceEnrichment<T>(deps: ResourceEnrichmentDeps<T>): Resou
     if (!isCurrent(gen)) return false
     const identityKey = resourceIdentityKey(capturedItem)
     if (identityKey === null) return false
-    const items = deps.getItems()
-    for (let i = 0; i < items.length; i++) {
-      if (resourceIdentityKey(items[i]) === identityKey) {
-        writer(items[i])
-        return true
-      }
-    }
-    return false
+    const item = itemsByIdentity.value.get(identityKey)
+    if (item === undefined) return false
+    writer(item)
+    return true
   }
 
   function isDisposed(): boolean {

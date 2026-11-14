@@ -305,6 +305,13 @@ function createTestI18n() {
   })
 }
 
+let GenericResourceView: typeof import('../components/GenericResourceView.vue')['default']
+function readPageConfig(path: string) {
+  if (path === 'configs/pages/pageOrder.json') return { success: true, data: PAGE_ORDER }
+  const config = PAGE_FILES[path]
+  return config ? { success: true, data: config } : { success: false, error: 'not found' }
+}
+
 async function mountResourcePage(options: {
   pageType: PageType
   rows: Array<Record<string, unknown>>
@@ -315,11 +322,7 @@ async function mountResourcePage(options: {
     [pageConfig.id, structuredClone(options.rows)],
   ])
   const api: Record<string, any> = {
-    readJsonFile: vi.fn(async (path: string) => {
-      if (path === 'configs/pages/pageOrder.json') return { success: true, data: PAGE_ORDER }
-      const config = PAGE_FILES[path]
-      return config ? { success: true, data: config } : { success: false, error: 'not found' }
-    }),
+    readJsonFile: vi.fn(async (path: string) => readPageConfig(path)),
     writeJsonFile: vi.fn(async () => ({ success: true })),
     sqliteGetPageData: vi.fn(async (pageId: string) => ({
       ok: true,
@@ -383,7 +386,6 @@ async function mountResourcePage(options: {
   }
   Object.assign(window, { electronAPI: api })
 
-  const { default: GenericResourceView } = await import('../components/GenericResourceView.vue')
   const { pageConfigLoader } = await import('../configs/pages/PageConfigLoader.ts')
   await pageConfigLoader.ready()
   const router = createRouter({
@@ -466,7 +468,22 @@ async function mountResourcePage(options: {
   return { wrapper, api, pageConfig }
 }
 
-beforeAll(() => setLanguage('zh-CN'))
+beforeAll(async () => {
+  setLanguage('zh-CN')
+  const bridge = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+  Object.defineProperty(window, 'electronAPI', {
+    configurable: true,
+    value: { readJsonFile: async (path: string) => readPageConfig(path) },
+  })
+  try {
+    GenericResourceView = (await import('../components/GenericResourceView.vue')).default
+    const { pageConfigLoader } = await import('../configs/pages/PageConfigLoader.ts')
+    await pageConfigLoader.ready()
+  } finally {
+    if (bridge) Object.defineProperty(window, 'electronAPI', bridge)
+    else Reflect.deleteProperty(window, 'electronAPI')
+  }
+}, 15000)
 
 beforeEach(() => {
   previousElectronApi = (window as any).electronAPI
@@ -489,6 +506,10 @@ describe('GenericResourceView Recycle Bin action', () => {
     const mounted = await mountResourcePage({ pageType: 'Game', rows: [gameRow('g1'), gameRow('g2')] })
     const vm = mounted.wrapper.vm as any
     const resource = resourceById(mounted.wrapper, 'g1')
+    const pendingScan = deferred<{ success: true; status: 'AVAILABLE'; resolvedPath: string }>()
+    const resolver = mounted.api.resolveResourcePath
+    resolver.mockImplementationOnce(() => pendingScan.promise)
+    const check = vm.checkFileExistence()
     const saveCallsBefore = mounted.api.sqliteSavePageResources.mock.calls.length
     const deleteCallsBefore = mounted.api.sqliteDeleteResource.mock.calls.length
     const menu = await openResourceMenu(mounted.wrapper, resource)
@@ -499,6 +520,8 @@ describe('GenericResourceView Recycle Bin action', () => {
     const confirmation = vi.spyOn(confirmService, 'confirm').mockResolvedValue(true)
     const toast = vi.spyOn(notify, 'toast')
     await clickMenuKey(mounted.wrapper, 'resource-trash')
+    pendingScan.resolve({ success: true, status: 'AVAILABLE', resolvedPath: FILE_PREVIEW.targetPath })
+    await check
 
     expect(mounted.api.resourceTrashPreview).toHaveBeenCalledExactlyOnceWith({
       resourceRef: { resourceType: 'game', resourceId: 'g1' },

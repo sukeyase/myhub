@@ -88,6 +88,7 @@ function makeResource(typeKey: ResourceKey, id: string, overrides: Record<string
     tags: [],
     resourcePath: 'C:\\QA\\' + id,
     resourceType: descriptor.resourceTypeValue,
+    ...(typeKey === 'Game' ? { folderSize: 1 } : {}),
     isFavorite: false,
     ...overrides,
   }) as BaseResources

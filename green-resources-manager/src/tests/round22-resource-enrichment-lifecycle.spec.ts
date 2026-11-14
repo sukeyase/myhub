@@ -248,6 +248,7 @@ interface GrvMountOptions {
   resolveResourcePath?: ResolveResourcePath
   resourceType: string
   pageData?: unknown[]
+  checkFilesExist?: (paths: string[]) => Promise<{ success: boolean; results?: (boolean | null)[] }>
   checkFileExistsImpl?: (filePath: string) => Promise<{ success: boolean; exists?: boolean }>
   getFileStatsImpl?: (filePath: string) => Promise<{ success: boolean; isFile?: boolean; isDirectory?: boolean; size?: number }>
   getFolderSizeImpl?: (dirPath: string) => Promise<{ success: boolean; size?: number; error?: string }>
@@ -289,6 +290,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
     sqliteSavePageResources: vi.fn(async () => ({ ok: true })),
     sqliteSaveResource: vi.fn(async () => ({ ok: true })),
     ...(opts.resolveResourcePath ? { resolveResourcePath: opts.resolveResourcePath } : {}),
+    ...(opts.checkFilesExist ? { checkFilesExist: opts.checkFilesExist } : {}),
     checkFileExists: vi.fn(opts.checkFileExistsImpl ?? (async () => ({ success: true, exists: true }))),
     getFileStats: vi.fn(opts.getFileStatsImpl ?? (async () => ({ success: true, isFile: true, size: 1 }))),
     getFolderSize: vi.fn(opts.getFolderSizeImpl ?? (async () => ({ success: true, size: 1 }))),
@@ -552,15 +554,10 @@ describe('卸载失效：pending 富集结果晚到不得写入或保存（要�
       getFileStatsImpl: async () => ({ success: true, isDirectory: true, size: 0 }),
     })
     const vm = w.vm as GrvVm
-    // 批次 A 首个探测 pending
     await vi.waitFor(() => {
-      expect(existsQueue.length).toBe(1)
-    }, { timeout: 20000, interval: 5 })
-    // 等过 100ms：集合发布（合法）已发生；watcher 批次 B 启动并产生第二个 pending 探测
-    await waitMs(190)
-    await settle()
-    await vi.waitFor(() => {
-      expect(existsQueue.length).toBe(2)
+      const paths = api.checkFileExists.mock.calls.map(([path]) => path)
+      expect(paths).toContain('D:\\games\\g1')
+      expect(paths).toContain('D:\\games\\g2')
     }, { timeout: 20000, interval: 5 })
     const staleItems = vm.items.slice()
     const fileExistsBefore = staleItems.map((i) => fieldValue(i, 'fileExists'))
@@ -739,6 +736,76 @@ describe('当前有效批次正常完成（要求 7）', () => {
     expect(detectionMessages.length).toBeGreaterThan(0)
     expect(detectionMessages.every((message) => message === '检测到 2 个文件不存在')).toBe(true)
     track(w).unmount()
+  })
+
+  it('coalesces shared paths, limits concurrent probes, and counts all missing rows', async () => {
+    const resources = Array.from({ length: 30 }, (_, index) => ({
+      id: 'scan-' + index,
+      name: 'Scan ' + index,
+      resourceType: 'game',
+      resourcePath: 'D:/qa/asset-' + (index % 15),
+      folderSize: 1,
+    }))
+    const { w, api } = await mountGrv({ resourceType: 'Game', pageData: resources })
+    const vm = track(w).vm as GrvVm
+    await waitMs(220)
+    await settle()
+    api.checkFileExists.mockClear()
+    vi.mocked(notify.toast).mockClear()
+
+    let active = 0
+    let peak = 0
+    api.checkFileExists.mockImplementation(async path => {
+      peak = Math.max(peak, ++active)
+      try {
+        await waitMs(5)
+        if (path.endsWith('asset-13')) throw Error('synthetic unavailable probe')
+        return { success: true, exists: !path.endsWith('asset-14') }
+      } finally {
+        active--
+      }
+    })
+    await vm.checkFileExistence()
+
+    expect(api.checkFileExists).toHaveBeenCalledTimes(15)
+    expect(peak).toBe(8)
+    expect(vm.items.filter(item => fieldValue(item, 'fileExists') === false)).toHaveLength(2)
+    expect(vi.mocked(notify.toast).mock.calls.filter(([, title]) => title === '文件检测完成'))
+      .toEqual([['warning', '文件检测完成', '检测到 2 个文件不存在']])
+  })
+
+  it('publishes a local batch while the storage-bound probe remains pending', async () => {
+    const path = 'D:/qa/bound'
+    const binding: StorageBinding = {
+      version: 1, stableId: 'volser:EXAMPLE', identitySource: 'volume-serial', identityReliable: true,
+      relativePath: 'qa/bound', entryKind: 'file', originalDriveLetter: 'D',
+      volumeLabelHint: null, createdAt: '2026-10-01', updatedAt: '2026-10-01',
+    }
+    const checkFilesExist = vi.fn(async (paths: string[]) => ({ success: true, results: paths.map(() => false) }))
+    const bound = deferred<ResolveResult>()
+    const resolveResourcePath = vi.fn<ResolveResourcePath>(() => bound.promise)
+    const { w, api } = await mountGrv({
+      resourceType: 'Game',
+      pageData: [
+        { id: 'bound', name: 'Bound', resourceType: 'game', resourcePath: path, storageBinding: binding, folderSize: 1 },
+        { id: 'first', name: 'First local', resourceType: 'game', resourcePath: 'C:/qa/same', folderSize: 1 },
+        { id: 'second', name: 'Second local', resourceType: 'game', resourcePath: 'C:/qa/same', folderSize: 1 },
+      ],
+      resolveResourcePath,
+      checkFilesExist,
+    })
+    const vm = track(w).vm as GrvVm
+    try {
+      await vi.waitFor(() => {
+        expect(resolveResourcePath).toHaveBeenCalledWith(binding, path, false)
+        expect(checkFilesExist).toHaveBeenCalledWith(['C:/qa/same'])
+        expect(vm.items.filter(item => fieldValue(item, 'fileExists') === false)).toHaveLength(2)
+      })
+      expect(api.checkFileExists).not.toHaveBeenCalled()
+    } finally {
+      bound.resolve({ success: true, status: 'AVAILABLE', resolvedPath: path })
+      await settle()
+    }
   })
 
   it('uses the bound volume and discards a result after the resource path changes', async () => {

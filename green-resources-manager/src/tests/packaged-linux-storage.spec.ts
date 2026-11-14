@@ -301,6 +301,8 @@ describe('selected storage IPC boundaries', () => {
     const selected = path.join(custom, 'SaveData')
     expect((await callbacks['get-cover-full-path']({}, 'covers/image.png', 'SaveData')).fullPath).toBe(path.join(selected, 'covers/image.png'))
     expect((await callbacks['check-file-exists']({}, 'SaveData/covers/image.png')).exists).toBe(true)
+    expect(await callbacks['check-files-exist']({}, ['SaveData/covers/image.png', 'SaveData/covers/missing.png', 'SaveData/../outside', null])).toEqual({ success: true, results: [true, false, null, null] })
+    expect(await callbacks['check-files-exist']({}, Array(129).fill('SaveData/covers/image.png'))).toEqual({ success: false })
     expect((await callbacks['get-folder-size']({}, 'SaveData/covers')).size).toBe(5)
     expect((await callbacks['list-image-files']({}, 'SaveData/covers')).files).toEqual([path.join(selected, 'covers/image.png')])
     await callbacks['backup-save-data-directory']({}, 'SaveData', 3)

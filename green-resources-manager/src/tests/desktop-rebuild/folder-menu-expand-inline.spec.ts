@@ -363,6 +363,42 @@ async function mountGrv(options: {
 }
 
 describe('folder context-menu inline expansion owner', () => {
+  it('reuses typed root owners across fresh folder rows with linear ID reads', async () => {
+    const { wrapper } = await mountGrv({ folderRows: [], resourcesByFolder: {}, childFoldersByParent: {} })
+    const rootCount = 64
+    const childCount = 24
+    const roots = Array.from({ length: rootCount }, (_, index) => makeResource('Game', 'indexed-' + index))
+    const differentType = makeResource('Novel', 'indexed-' + (rootCount - 1))
+    wrapper.vm.items.splice(0, wrapper.vm.items.length, differentType, ...roots)
+    await flushPromises()
+    await nextTick()
+
+    // Count actual root identity reads only, excluding rendering and fixture creation.
+    const rootIds = new Set(roots.map(item => toRaw(item.id)))
+    const unwrap = BaseResources.extractPrimitiveValue
+    let rootReads = 0
+    vi.spyOn(BaseResources, 'extractPrimitiveValue').mockImplementation(value => {
+      if (value && typeof value === 'object' && rootIds.has(toRaw(value))) rootReads++
+      return unwrap(value)
+    })
+    const firstIndex = rootCount - childCount
+    const children = Array.from({ length: childCount }, (_, index) => ({
+      id: 'indexed-' + (firstIndex + index),
+      resourceType: 'game',
+    }))
+
+    for (const [index, row] of children.entries()) {
+      const resolved = wrapper.vm.getFolderTreeResourceInstance(row)
+      expect(toRaw(resolved)).toBe(roots[firstIndex + index])
+    }
+    expect(rootReads).toBe(rootCount)
+    for (const row of children) {
+      expect(wrapper.vm.getFolderTreeResourceInstance({ ...row })?.id.value).toBe(row.id)
+    }
+    expect(rootReads).toBe(rootCount)
+  }, 15000)
+
+
   it('opens real folder-card menus into the visible tree and keeps explicit expansion idempotent', async () => {
     const parent = {
       id: 'menu-folder-parent', name: 'QA parent folder', pageId: 'games', resourceType: 'game',

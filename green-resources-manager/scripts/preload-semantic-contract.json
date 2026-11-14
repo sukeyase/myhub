@@ -54,6 +54,7 @@
       ["listImageFilesInArchive", "list-image-files-in-archive", 1],
       ["getFolderSize", "get-folder-size", 1],
       ["checkFileExists", "check-file-exists", 1],
+      ["checkFilesExist", "check-files-exist", 1],
       ["themePackagesList", "themePackages:list", 0],
       ["themePackagesGet", "themePackages:get", 1],
       ["getFileUrl", "get-file-url", 1],

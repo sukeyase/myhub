@@ -63,7 +63,7 @@ function launchGameRow(candidate: Manifest): any[] {
   return rows[0]
 }
 
-it('accepts the full preload against the fixed optional launch contract and 251-key core plus explicit open-with, game-session, snapshot, exit, appearance, background-provider and resource-trash APIs', () => {
+it('accepts the full preload against the fixed optional launch contract and 251-key core plus explicit open-with, game-session, snapshot, exit, appearance, background-provider resource-trash and batched file-access APIs', () => {
   const analysis = preloadContract.analyzePreloadSemantics(preloadSource, manifest)
   const launchRows = manifest.defaultApis.invokes.filter((row: unknown) =>
     Array.isArray(row) && row[0] === 'launchGame'
@@ -86,10 +86,10 @@ it('accepts the full preload against the fixed optional launch contract and 251-
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(275)
-  expect(new Set(analysis.keys).size).toBe(275)
+  expect(analysis.keys).toHaveLength(276)
+  expect(new Set(analysis.keys).size).toBe(276)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(275)
+  expect(analysis.expectedKeys).toHaveLength(276)
   expect(analysis.keys.filter((key: string) => [...openWithApis, ...gameSessionApis].includes(key)).sort())
     .toEqual([...openWithApis, ...gameSessionApis].sort())
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
@@ -112,6 +112,7 @@ it('accepts the full preload against the fixed optional launch contract and 251-
     ...openWithApis,
     ...gameSessionApis,
     ...resourceTrashApis,
+    'checkFilesExist',
   ].includes(key))).toHaveLength(251)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],

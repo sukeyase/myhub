@@ -1,7 +1,7 @@
 /**
  * global-search-category-media-group 测试（Phase 17 Round 2 v2）
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Database from 'better-sqlite3'
 
 const { prepareSearch, computeFacets, sortAndPaginate, collectMediaGroups, ALLOWED_PAGE_IDS } = require('../../electron/services/global-search-service')
@@ -54,6 +54,44 @@ describe('Category & Media Group', () => {
   let db
   beforeEach(() => { db = createDb() })
   afterEach(() => { try { db.close() } catch {} })
+
+  it('batches page-membership statements for large results without changing identity or page precedence', () => {
+    db.transaction(() => {
+      for (let index = 0; index < 500; index++) {
+        const id = 'game-' + index
+        seedR(db, 'games', id, 'game')
+        seedPageIdx(db, 'games', 'game', id)
+      }
+      seedPageIdx(db, 'websites', 'games', 'game-0')
+      seedPageIdx(db, 'websites', 'website', 'game-1')
+      seedR(db, 'games', 'without-page', 'game')
+      seedR(db, 'audio', 'same-id', 'audioFolder')
+      seedR(db, 'video', 'same-id', 'video')
+      seedPageIdx(db, 'videos', 'video', 'same-id')
+      seedPageIdx(db, 'anime-series', 'audio', 'same-id')
+    })()
+
+    const prepare = vi.spyOn(db, 'prepare')
+    try {
+      const result = prepareSearch(db, {})
+      expect(result.ok).toBe(true)
+      expect(result.all).toHaveLength(503)
+      const pageIds = new Map(result.all.map(hit => [hit.resourceType + ':' + hit.id, hit.pageId]))
+      const expectedLastPage = [...ALLOWED_PAGE_IDS].filter(id => id === 'games' || id === 'websites').pop()
+      expect(pageIds.get('games:game-0')).toBe(expectedLastPage)
+      expect(pageIds.get('games:game-1')).toBe('games')
+      expect(pageIds.get('games:without-page')).toBe('games')
+      expect(pageIds.get('audioFolder:same-id')).toBe('audio')
+      expect(pageIds.get('video:same-id')).toBe('videos')
+
+      const membershipStatements = prepare.mock.calls.filter(([sql]) =>
+        typeof sql === 'string' && /\bFROM\s+"[^"]+_page"/.test(sql)
+      )
+      expect(membershipStatements).toHaveLength(3 * ALLOWED_PAGE_IDS.size)
+    } finally {
+      prepare.mockRestore()
+    }
+  })
 
   it('CG-01: system category by page index', () => {
     seedR(db, 'games', 'g1', 'game', ['RPG'])

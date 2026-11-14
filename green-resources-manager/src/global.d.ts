@@ -251,6 +251,7 @@ declare global {
 
       // 文件系统操作
       checkFileExists: (filePath: string) => Promise<{ success: boolean; exists?: boolean; error?: string }>
+      checkFilesExist?: (filePaths: string[]) => Promise<{ success: boolean; results?: (boolean | null)[] }>
       ensureDirectory: (dirPath: string) => Promise<{ success: boolean; error?: string }>
       getFolderSize: (filePath: string) => Promise<{ success: boolean; size?: number; error?: string }>
       openFileFolder: (filePath: string) => Promise<{ success: boolean; folderPath?: string; error?: string }>

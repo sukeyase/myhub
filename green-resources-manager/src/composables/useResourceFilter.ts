@@ -43,7 +43,10 @@ function getFieldValue<T>(field: any): T | undefined {
  * @param filterConfigs 原始筛选配置数组
  * @returns 解析后的筛选配置数组
  */
-function resolveFilterConfigs<T = any>(filterConfigs: FilterConfig<T>[]): ResolvedFilterConfig<T>[] {
+function resolveFilterConfigs<T = any>(
+  filterConfigs: FilterConfig<T>[],
+  standardMatches: Set<NonNullable<ResolvedFilterConfig<T>['matchFn']>>,
+): ResolvedFilterConfig<T>[] {
   return filterConfigs.map((config): ResolvedFilterConfig<T> => {
     const rawAccessor = config.fieldAccessor
     const resolvedFieldAccessor: ((item: any) => any) | undefined =
@@ -66,6 +69,7 @@ function resolveFilterConfigs<T = any>(filterConfigs: FilterConfig<T>[]): Resolv
       
       // 其他 filterType 使用 filterLibrary
       const functions = getFilterFunctions(config.filterType, config.params)
+      if (functions.matchFn) standardMatches.add(functions.matchFn)
       return {
         ...config,
         fieldAccessor: resolvedFieldAccessor,
@@ -122,6 +126,7 @@ export function useResourceFilter<T = any>(
       filteredItems: ref([]),
       filteredGames: ref([]),
       extractAllFilters: () => {},
+      extractAvailabilityFilters: () => {},
       getFilterData: () => ({ filters: [] }),
       filterStates: {},
       stopLocaleWatch: () => {}
@@ -150,7 +155,8 @@ export function useResourceFilter<T = any>(
   }
 
   // 解析 filterType 配置，将 filterType 转换为实际的函数（收窄为 ResolvedFilterConfig）
-  let filterConfigs: ResolvedFilterConfig<T>[] = resolveFilterConfigs(rawFilterConfigs)
+  const standardMatches = new Set<NonNullable<ResolvedFilterConfig<T>['matchFn']>>()
+  let filterConfigs = resolveFilterConfigs(rawFilterConfigs, standardMatches)
   
   // 保护机制：确保"丢失的资源"筛选始终存在
   // 检查是否已经有 missing-resources 筛选器
@@ -168,6 +174,7 @@ export function useResourceFilter<T = any>(
       matchFn: missingResourcesFunctions.matchFn,
     }
     
+    standardMatches.add(missingResourcesFunctions.matchFn)
     // 将"丢失的资源"筛选添加到配置的开头
     filterConfigs = [missingResourcesFilter, ...filterConfigs]
   }
@@ -189,8 +196,15 @@ export function useResourceFilter<T = any>(
   /**
    * 从所有资源中提取筛选数据
    */
-  function extractAllFilters() {
+  function extractFilters(availabilityOnly: boolean) {
     filterConfigs.forEach(config => {
+      // Only known field accessors and built-in extractors have declared dependencies.
+      if (availabilityOnly && config.key !== 'missing-resources' && config.filterType !== 'missingResources') {
+        if (config.filterType && config.filterType !== 'resourceField' && config.extractFn && config.params) return
+        if (!config.extractFn && config.filterType === 'resourceField' && config.params?.field !== 'fileExists') return
+        const original = rawFilterConfigs.find(entry => entry.key === config.key)
+        if (!config.extractFn && typeof original?.fieldAccessor === 'string' && original.fieldAccessor !== 'fileExists') return
+      }
       const state = filterStates[config.key]
       if (!state) return
 
@@ -235,6 +249,9 @@ export function useResourceFilter<T = any>(
         .sort((a, b) => a.name.localeCompare(b.name))
     })
   }
+
+  const extractAllFilters = () => extractFilters(false)
+  const extractAvailabilityFilters = () => extractFilters(true)
 
   /**
    * 默认匹配函数：根据字段类型和配置进行匹配
@@ -281,54 +298,45 @@ export function useResourceFilter<T = any>(
     return true
   }
 
-  /**
-   * 筛选后的资源列表
-   */
+  function matchesSearch(item: T, query: string): boolean {
+    const name = getFieldValue<string>((item as { name?: unknown }).name) || ''
+    if (name.toLowerCase().includes(query)) return true
+
+    return filterConfigs.some(({ fieldAccessor, isArray }) => {
+      if (!fieldAccessor) return false
+      const value = fieldAccessor(item)
+      return isArray
+        ? Array.isArray(value) && value.some(entry => String(entry).toLowerCase().includes(query))
+        : String(value).toLowerCase().includes(query)
+    })
+  }
+
   const filteredItems = computed(() => {
-    let filtered = items.value.filter(item => {
-      // 获取资源名称用于搜索
-      const name = getFieldValue<string>((item as any).name) || ''
-      
-      // 搜索筛选
-      const searchLower = searchQuery.value.toLowerCase()
-      const matchesSearch = name.toLowerCase().includes(searchLower) ||
-        // 可以扩展搜索范围，从筛选配置中提取可搜索字段
-        filterConfigs.some(config => {
-          // 如果没有 fieldAccessor，跳过这个配置
-          if (!config.fieldAccessor) {
-            return false
-          }
-          const fieldValue = config.fieldAccessor(item)
-          if (config.isArray) {
-            const values = Array.isArray(fieldValue) ? fieldValue.map(v => String(v).toLowerCase()) : []
-            return values.some(v => v.includes(searchLower))
-          } else {
-            return String(fieldValue).toLowerCase().includes(searchLower)
-          }
-        })
+    const query = searchQuery.value.toLowerCase()
+    const predicates: Array<(item: T) => boolean> = []
+    for (const config of filterConfigs) {
+      const state = filterStates[config.key]
+      if (!state) continue
+      const selected = state.selected.value
+      const excluded = state.excluded.value
+      const match = config.matchFn
 
-      if (!matchesSearch) return false
-
-      // 对每个筛选配置进行匹配
-      for (const config of filterConfigs) {
-        const state = filterStates[config.key]
-        if (!state) continue
-
-        const selected = state.selected.value
-        const excluded = state.excluded.value
-
-        // 使用自定义匹配函数或默认匹配函数
-        const matches = config.matchFn
-          ? config.matchFn(item, selected, excluded, additionalData)
-          : defaultMatchFn(item, config, selected, excluded)
-
-        if (!matches) {
-          return false
+      if (match && !standardMatches.has(match)) {
+        // A caller-provided matcher may reject rows even without selected options.
+        predicates.push(item => match(item, selected, excluded, additionalData))
+      } else if (selected.length || excluded.length) {
+        if (match) {
+          predicates.push(item => match(item, selected, excluded, additionalData))
+        } else if (config.fieldAccessor) {
+          predicates.push(item => defaultMatchFn(item, config, selected, excluded))
         }
       }
+    }
 
-      return true
-    })
+    const collection = items.value
+    const filtered = query || predicates.length
+      ? collection.filter(item => (!query || matchesSearch(item, query)) && predicates.every(match => match(item)))
+      : collection
 
     // Optional sort-only source: the toolbar and comparator consume the same
     // definitions, while this page remains the owner of filter configuration.
@@ -339,7 +347,7 @@ export function useResourceFilter<T = any>(
       return sortByUtil(filtered, buildSortConfig(sortConfig))
     }
     
-    return filtered
+    return filtered === collection ? collection.slice() : filtered
   })
 
   /**
@@ -450,6 +458,7 @@ export function useResourceFilter<T = any>(
 
     // 方法
     extractAllFilters,
+    extractAvailabilityFilters,
     getFilterData,
 
     // 动态生成的筛选方法

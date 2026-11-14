@@ -81,6 +81,7 @@ function makeResource(typeKey: ExecutableType, id: string, overrides: Record<str
     tags: [],
     resourcePath: `C:\\QA\\${id}${typeKey === 'Novel' ? '.epub' : '.exe'}`,
     resourceType: descriptor.resourceTypeValue,
+    ...(typeKey === 'Game' || typeKey === 'Software' ? { folderSize: 1 } : {}),
     isFavorite: false,
     ...overrides,
   }

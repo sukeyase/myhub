@@ -321,6 +321,39 @@ function buildAncestors(db,startFolderId,expectedPageId){
   return chain.length>0?chain:null
 }
 
+function pageIdsByResource(db, matches) {
+  const pageIds = new Map()
+  if (matches.length === 0) return pageIds
+
+  const identitiesById = new Map()
+  for (const { resourceId, identity } of matches) {
+    let identities = identitiesById.get(resourceId)
+    if (!identities) {
+      identities = new Set()
+      identitiesById.set(resourceId, identities)
+    }
+    identities.add(identity)
+  }
+
+  const idBatches = chunks([...identitiesById.keys()])
+  for (const pageId of ALLOWED_PAGE_IDS) {
+    const table = pageId.replace(/-/g, '_') + '_page'
+    if (!tableExists(db, table)) continue
+    for (const ids of idBatches) {
+      const placeholders = ids.map(() => '?').join(',')
+      const rows = db.prepare('SELECT resourceId,resourceType FROM "' + table + '" WHERE resourceId IN (' + placeholders + ')').all(...ids)
+      for (const row of rows) {
+        const identity = canonicalResourceIdentity(row.resourceType)
+        if (identitiesById.get(row.resourceId)?.has(identity)) {
+          // Later entries in the canonical page order override earlier memberships.
+          pageIds.set(eKey('resource', identity, row.resourceId), pageId)
+        }
+      }
+    }
+  }
+  return pageIds
+}
+
 // ===== Collect =====
 // 两阶段收集（Phase 18 Round 1 §10.2）：
 //   Phase 1 收集全部资源/文件夹描述符（不含 Tag 读取）
@@ -393,9 +426,10 @@ function collectEntities(db,q,scopedCandidates=null){
   ]
   const tagMap=scopedCandidates?resolveTagEntriesScoped(db,tagEntities):resolveTagEntriesBatch(db,tagEntities)
 
-  // ---- Phase 3: 构建命中（过滤顺序与批量化前一致）----
+  // ---- Phase 3: 过滤命中后批量查询页面归属 ----
+  const matches = []
   for(const d of resDescs){
-    const identity=d.identity,resourceId=d.resourceId,p=d.p,table=d.table
+    const { identity, resourceId, p } = d
     const entries=tagMap.get(eKey('resource',identity,resourceId))||[]
     const canonicals=canonSetFromEntries(entries)
     if(!passTags(canonicals,inc,anyC,exc))continue
@@ -406,10 +440,12 @@ function collectEntities(db,q,scopedCandidates=null){
     if(q.updatedAtFrom&&(!p.updatedAt||new Date(p.updatedAt).getTime()<new Date(q.updatedAtFrom).getTime()))continue
     if(q.updatedAtTo&&p.updatedAt&&new Date(p.updatedAt).getTime()>new Date(q.updatedAtTo).getTime())continue
 
-    let pageId=IDENTITY_TO_DEFAULT_PAGE_ID[identity]||'other'
-    for(const pid of ALLOWED_PAGE_IDS){const pt=pid.replace(/-/g,'_')+'_page';if(!tableExists(db,pt))continue
-      const rows=db.prepare(`SELECT resourceType FROM "${pt}" WHERE resourceId=?`).all(resourceId)
-      for(const r of rows){if(canonicalResourceIdentity(r.resourceType)===identity){pageId=pid;break}}}
+    matches.push({ ...d, entries })
+  }
+
+  const pageIds = pageIdsByResource(db, matches)
+  for (const { identity, resourceId, p, table, entries } of matches) {
+    const pageId = pageIds.get(eKey('resource', identity, resourceId)) || IDENTITY_TO_DEFAULT_PAGE_ID[identity] || 'other'
 
     const catIds=[]
     if(tableExists(db,'category_members')){

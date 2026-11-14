@@ -2104,6 +2104,25 @@ export default defineComponent({
     const isLoadingData = collection.isLoadingData
     const hasLoadedData = collection.hasLoadedData
 
+    const folderTreeRootOwners = computed(() => {
+      const owners = new Map<string, Map<string, BaseResources>>()
+      for (const candidate of items.value) {
+        if (!(candidate instanceof BaseResources)) continue
+        const descriptor = registeredResourceInstanceDescriptor(candidate)
+        if (!descriptor) continue
+        const id = String(BaseResources.extractPrimitiveValue(candidate.id) ?? '')
+        if (!id) continue
+
+        let ownersForType = owners.get(descriptor.canonicalType)
+        if (!ownersForType) {
+          ownersForType = new Map()
+          owners.set(descriptor.canonicalType, ownersForType)
+        }
+        if (!ownersForType.has(id)) ownersForType.set(id, candidate)
+      }
+      return owners
+    })
+
     /**
      * Folder-tree IPC rows are plain JSON objects. Keep a stable, component-local
      * BaseResources instance for each exact row reference so every displayed and
@@ -2123,14 +2142,7 @@ export default defineComponent({
       const resourceId = String(rawId).trim()
       if (!resourceId) return null
 
-      const rootInstance = items.value.find((candidate) => {
-        if (!(candidate instanceof BaseResources)) return false
-        const candidateId = BaseResources.extractPrimitiveValue(candidate.id)
-        const candidateType = BaseResources.extractPrimitiveValue(candidate.resourceType)
-        return String(candidateId ?? '') === resourceId &&
-          normalizeMediaResourceIdentity(typeof candidateType === 'string' ? candidateType : null) === descriptor.canonicalType &&
-          candidate instanceof descriptor.resourceClass
-      })
+      const rootInstance = folderTreeRootOwners.value.get(descriptor.canonicalType)?.get(resourceId)
       if (rootInstance) {
         folderTreeResourceInstances.set(raw, rootInstance)
         return rootInstance
@@ -6397,6 +6409,12 @@ export default defineComponent({
       return null
     }
 
+    const availabilityRevisions = new WeakMap<object, number>()
+    function markAvailabilityChanged(item: object) {
+      const key = toRaw(item)
+      availabilityRevisions.set(key, (availabilityRevisions.get(key) ?? 0) + 1)
+    }
+
     // 设置文件存在性状态（辅助函数）
     const setFileExists = (item: any, exists: boolean): void => {
       if (item.fileExists && typeof item.fileExists === 'object' && 'value' in item.fileExists) {
@@ -6988,8 +7006,9 @@ export default defineComponent({
       }
 
       try {
+        markAvailabilityChanged(target.resource)
         setFileExists(target.resource, false)
-        if (typeof filterComposable.extractAllFilters === 'function') filterComposable.extractAllFilters()
+        filterComposable.extractAvailabilityFilters?.()
         const updateFilterData = (currentInstance?.proxy as any)?.updateFilterData
         if (typeof updateFilterData === 'function') updateFilterData.call(currentInstance?.proxy)
       } catch (error) {
@@ -7357,63 +7376,135 @@ export default defineComponent({
       }
     }
 
-    // 通用的文件存在性检查函数（批次门禁版；公开入口 checkFileExistence 在下方）
+    // Reuse checks for records that point at the same path and storage binding.
+    // Publish available batches during the scan, then rebuild the filters once.
     const checkFileExistenceGated = async (gen: number): Promise<void> => {
       if (!enrichment.isCurrent(gen)) return
       const localApi = isElectronEnvironment.value ? window.electronAPI : undefined
-      const targets = items.value.filter(item => !isRemoteWebsiteResource(item)).map(item => {
+      const groups = new Map<string, Array<{
+        item: typeof items.value[number]
+        path: string | null
+        binding: StorageBinding | null
+        bindingSnapshot: string
+        revision: number
+      }>>()
+      for (const item of items.value) {
+        if (isRemoteWebsiteResource(item)) continue
+        const path = getResourceFilePath(item)
         const binding: StorageBinding | null = BaseResources.extractPrimitiveValue(item.storageBinding) ?? null
-        return {
-          item,
-          path: getResourceFilePath(item),
-          binding,
-          bindingSnapshot: resourceOpenWithBindingSnapshot(item),
-        }
-      })
-
-      let missingCount = 0
-      for (const target of targets) {
-        if (!enrichment.isCurrent(gen)) return
-        let exists: boolean
-        let missing = false
-        try {
-          if (target.binding) {
-            if (!localApi?.resolveResourcePath) continue
-            const result = await resolveResourceAvailability(target.binding, target.path ?? undefined)
-            if (!result.success) continue
-            exists = result.status === 'AVAILABLE'
-            missing = result.status === 'RESOURCE_NOT_FOUND'
-          } else if (!localApi?.checkFileExists) {
-            exists = true
-          } else if (!target.path) {
-            exists = false
-            missing = true
-          } else {
-            const result = await localApi.checkFileExists(target.path)
-            if (!result.success) continue
-            exists = result.exists === true
-            missing = !exists
-          }
-        } catch (error) {
-          console.error('[GenericResourceView] 检测文件可用性失败:', error)
-          continue
-        }
-
-        enrichment.commit(gen, target.item, (current) => {
-          if (isRemoteWebsiteResource(current) ||
-              getResourceFilePath(current) !== target.path ||
-              target.bindingSnapshot === null ||
-              resourceOpenWithBindingSnapshot(current) !== target.bindingSnapshot) return
-          setFileExists(current, exists)
-          if (missing) missingCount++
-        })
+        const bindingSnapshot = resourceOpenWithBindingSnapshot(item)
+        if (bindingSnapshot === null) continue
+        const key = JSON.stringify([path, bindingSnapshot])
+        const group = groups.get(key)
+        const revision = availabilityRevisions.get(toRaw(item)) ?? 0
+        const target = { item, path, binding, bindingSnapshot, revision }
+        if (group) group.push(target)
+        else groups.set(key, [target])
       }
 
+      const work = Array.from(groups.values())
+      const results = new Map<typeof work[number], { exists: boolean; missing: boolean }>()
+      let nextGroup = 0
+      let flushQueued = false
+      let missingCount = 0
+
+      function flushResults() {
+        flushQueued = false
+        if (enrichment.isCurrent(gen)) {
+          for (const [group, { exists, missing }] of results) {
+            for (const target of group) {
+              enrichment.commit(gen, target.item, (current) => {
+                if (isRemoteWebsiteResource(current) ||
+                    (availabilityRevisions.get(toRaw(current)) ?? 0) !== target.revision ||
+                    getResourceFilePath(current) !== target.path ||
+                    resourceOpenWithBindingSnapshot(current) !== target.bindingSnapshot) return
+                setFileExists(current, exists)
+                if (missing) missingCount++
+              })
+            }
+          }
+        }
+        results.clear()
+      }
+
+      function accept(group: typeof work[number], exists: boolean, missing: boolean) {
+        if (!enrichment.isCurrent(gen)) return
+        results.set(group, { exists, missing })
+        if (!flushQueued) {
+          flushQueued = true
+          queueMicrotask(flushResults)
+        }
+      }
+
+      async function probe(groupsToCheck: typeof work, takeNext: () => number): Promise<void> {
+        while (enrichment.isCurrent(gen)) {
+          const group = groupsToCheck[takeNext()]
+          if (!group) return
+          const target = group[0]
+          try {
+            if (target.binding) {
+              if (!localApi?.resolveResourcePath) continue
+              const result = await resolveResourceAvailability(target.binding, target.path ?? undefined)
+              if (result.success) {
+                accept(group, result.status === 'AVAILABLE', result.status === 'RESOURCE_NOT_FOUND')
+              }
+            } else if (!localApi?.checkFileExists) {
+              accept(group, true, false)
+            } else if (!target.path) {
+              accept(group, false, true)
+            } else {
+              const result = await localApi.checkFileExists(target.path)
+              if (result.success) {
+                const exists = result.exists === true
+                accept(group, exists, !exists)
+              }
+            }
+          } catch (error) {
+            console.warn('[GenericResourceView] 检测文件可用性失败:', error)
+          }
+        }
+      }
+
+      const localGroups = localApi?.checkFilesExist
+        ? work.filter(group => !group[0].binding && group[0].path)
+        : []
+      const batchGroups = new Set(localGroups)
+      const singleGroups = work.filter(group => !batchGroups.has(group))
+      const singleRange = Array.from({ length: Math.min(8, singleGroups.length) }, () =>
+        probe(singleGroups, () => nextGroup++),
+      )
+
+      async function checkLocalPaths(): Promise<void> {
+        for (let offset = 0; offset < localGroups.length && enrichment.isCurrent(gen); offset += 64) {
+          const batch = localGroups.slice(offset, offset + 64)
+          try {
+            const reply = await localApi?.checkFilesExist?.(batch.map(group => group[0].path ?? ''))
+            if (reply?.success && reply.results?.length === batch.length) {
+              for (const [index, exists] of reply.results.entries()) {
+                if (typeof exists === 'boolean') accept(batch[index], exists, !exists)
+              }
+              continue
+            }
+          } catch (error) {
+            console.warn('[GenericResourceView] 批量检测不可用，改用逐项检查:', error)
+          }
+
+          let next = 0
+          await Promise.all(Array.from({ length: Math.min(8, batch.length) }, () =>
+            probe(batch, () => next++),
+          ))
+        }
+      }
+
+      await Promise.all([...singleRange, checkLocalPaths()])
       if (!enrichment.isCurrent(gen)) return
+
+      flushResults()
+
       if (missingCount > 0) {
         notify.toast('warning', '文件检测完成', `检测到 ${missingCount} 个文件不存在`)
       }
-      filterComposable.extractAllFilters?.()
+      filterComposable.extractAvailabilityFilters?.()
       await nextTick()
       if (enrichment.isCurrent(gen)) publishFilterData(filterComposable.getFilterData())
     }
