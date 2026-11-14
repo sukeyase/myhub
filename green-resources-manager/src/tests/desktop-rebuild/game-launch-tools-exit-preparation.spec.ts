@@ -876,7 +876,7 @@ describe('GameLaunchToolsSettings public exit preparation', () => {
     await expectEndedOwner(savedApi, 'committed owner original ID', 'launch-save-retry')
     await expectEndedOwner(savedApi, 'committed owner new ID', 'launch-save-after-commit')
 
-    const invalidRegistry = { version: 3, profiles: [] }
+    const invalidRegistry = { version: 999, profiles: [] }
     const repairResponse = createDeferred<unknown>('confirmed repair save', () => false)
     const repairCaller = createCaller('confirmed-repair', invalidRegistry)
     repairCaller.responses.push(() => repairResponse.promise)

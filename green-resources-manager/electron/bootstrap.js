@@ -25,10 +25,11 @@ if (launchRequest.ok !== true) {
     app.exit(busy ? 75 : 78)
   }
   try {
-    require('./utils/windows-portable').prepareWindowsPortableStartup({
+    require('./utils/windows-portable').prepareWindowsStartupDirectory({
       platform,
       isPackaged: app.isPackaged,
       env: process.env,
+      getExecutablePath: () => app.getPath('exe'),
       chdir: directory => process.chdir(directory),
     })
     // Keep Chromium configuration synchronous, before profile inspection or restore I/O.

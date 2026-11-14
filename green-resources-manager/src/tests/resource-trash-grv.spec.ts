@@ -110,6 +110,7 @@ function gameRow(id: string, extra: Record<string, unknown> = {}) {
     tags: [],
     resourcePath: 'D:\\Library\\' + id + '.exe',
     resourceType: 'game',
+    folderSize: 1,
     addedDate: '2026-01-01T00:00:00.000Z',
     isFavorite: false,
     fileExists: true,

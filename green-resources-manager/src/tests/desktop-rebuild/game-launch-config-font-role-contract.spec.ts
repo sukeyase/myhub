@@ -194,6 +194,13 @@ describe('game launch configuration typography roles (compiled production SFC CS
   it('keeps typography scoped and rem-scaled while preserving the icon glyph size', () => {
     expect(componentStyle.source).not.toMatch(/:global\s*\(/)
 
+    expectRole('.game-launch-config-editor__plan-preview dt', { fontSize: '0.75rem', lineHeight: '1.5' })
+    expectRole('.game-launch-config-editor__plan-preview dd', { fontSize: '0.8rem', lineHeight: '1.5' })
+    const planCode = oneUnconditionalRule('.game-launch-config-editor__plan-preview code', 'font-size')
+    expect(declaration(planCode, 'font-size')).toBe('0.78rem')
+    expect(declarations(planCode, 'line-height')).toHaveLength(0)
+    expect(declarations(planCode, 'font-weight')).toHaveLength(0)
+
     const allowedSelectors = new Set([
       '.game-launch-config-editor',
       '.game-launch-config-editor__heading h2',
@@ -206,11 +213,14 @@ describe('game launch configuration typography roles (compiled production SFC CS
       '.game-launch-config-editor select',
       '.game-launch-config-editor textarea',
       '.game-launch-config-editor__icon-button',
+      '.game-launch-config-editor__plan-preview dt',
+      '.game-launch-config-editor__plan-preview dd',
+      '.game-launch-config-editor__plan-preview code',
       '.game-launch-config-editor__secondary-button',
       '.game-launch-config-editor__text-button',
     ])
     const allowedValues: Record<(typeof typographyProperties)[number], Set<string>> = {
-      'font-size': new Set(['1.25rem', '0.875rem', '0.75rem', '18px']),
+      'font-size': new Set(['1.25rem', '0.875rem', '0.8rem', '0.78rem', '0.75rem', '18px']),
       'font-weight': new Set(['500', '600', 'var(--font-weight-medium, 500)']),
       'line-height': new Set(['1.25', '1.5', '1']),
     }

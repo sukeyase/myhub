@@ -788,7 +788,8 @@ import EbookReader from './epub-reader-v2/EbookReader.vue'
 import ContentView from './epub-reader-v2/ContentView.vue'
 import PathUpdateDialog from './PathUpdateDialog.vue'
 import { useBatchImportCoordinator } from '../composables/useBatchImportCoordinator'
-import { normalizePathForComparison } from '../services/BatchImportService'
+import { createResourceFromCandidate, normalizePathForComparison } from '../services/BatchImportService'
+import type { ParsedBookmark } from '../utils/BookmarkParser'
 import { activateFocusTrap, isolateBackground } from '../utils/modalFocus'
 import BatchAddTagDialog from './BatchAddTagDialog.vue'
 import BatchDeleteTagDialog from './BatchDeleteTagDialog.vue'
@@ -2230,6 +2231,7 @@ export default defineComponent({
       showBatchAddTagDialog.value = false
       showBatchDeleteTagDialog.value = false
       showBatchDeleteConfirmDialog.value = false
+      showBookmarkImportDialog.value = false
       // Only the new create/picker handoff is cancelled here; staged-cover edits
       // retain their existing close/finalize owner and cleanup behavior.
       if (folderDialogMode.value === 'add') {
@@ -2531,231 +2533,146 @@ export default defineComponent({
     const videoPlaybackComposable = useVideoPlayback()
     const videoThumbnailComposable = useVideoThumbnail()
     
-    /**
-     * 从文件路径提取资源名称
-     */
-    const extractNameFromPath = (filePath: string): string => {
-      if (!filePath) return '未知资源'
-      const fileName = filePath.split(/[\\/]/).pop() || ''
-      const nameWithoutExt = fileName.replace(/\.[^/.]+$/, '')
-      
-      let cleanName = nameWithoutExt
-        .replace(/[-_\s]+/g, ' ')
-        .trim()
-      
-      if (!cleanName) {
-        cleanName = nameWithoutExt
+    const resourceImportKey = (path: unknown): string | null => {
+      if (typeof path !== 'string' || !path.trim() || path.includes('\0')) return null
+      if (/^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+(?:[\\/]|$))/i.test(path)) {
+        return 'windows:' + normalizePathForComparison(path)
       }
-      
-      return cleanName.charAt(0).toUpperCase() + cleanName.slice(1)
+      return path.startsWith('/') ? 'posix:' + path : null
     }
 
-    const isWindowsAbsoluteFilePath = (filePath: string): boolean =>
-      /^[a-z]:[\\/]/i.test(filePath) ||
-      /^(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/.test(filePath)
+    type ImportedResources = { resources: BaseResources[]; failed: number; unsupported: number }
+    type ResourceImportScope = ReturnType<typeof captureBatchSaveScope>
 
-    const isValidLocalFilePath = (filePath: unknown): filePath is string => {
-      if (typeof filePath !== 'string' || filePath.trim() === '' || filePath.includes('\0')) {
-        return false
+    const importIntoCurrentCollection = (
+      scope: ResourceImportScope,
+      keyForPath: (path: unknown) => string | null,
+      build: (seen: Set<string>, isCurrent: () => boolean) => Promise<ImportedResources> | ImportedResources,
+    ) => enqueueResourceViewWrite(scope, async () => {
+      const isCurrent = () => isBatchSaveScopeCurrent(scope)
+      if (!isCurrent()) return null
+      const seen = new Set<string>()
+      for (const item of scope.items) {
+        const key = keyForPath(BaseResources.extractPrimitiveValue(item.resourcePath))
+        if (key) seen.add(key)
       }
-      if (/^(?:https?|data|file):/i.test(filePath)) return false
-      return isWindowsAbsoluteFilePath(filePath) || filePath.startsWith('/')
-    }
+      const { resources, failed, unsupported } = await build(seen, isCurrent)
+      if (!isCurrent()) return null
+      if (resources.length === 0) return { added: 0, failed, unsupported }
 
-    const areSameLocalFilePaths = (leftPath: string, rightPath: string): boolean => {
-      const leftIsWindows = isWindowsAbsoluteFilePath(leftPath)
-      const rightIsWindows = isWindowsAbsoluteFilePath(rightPath)
-      if (leftIsWindows !== rightIsWindows) return false
-      if (leftIsWindows) {
-        return normalizePathForComparison(leftPath) === normalizePathForComparison(rightPath)
+      const folderWindow = props.folderWindowScope
+      if (folderWindow) {
+        for (const item of resources) item.parentFolderId.value = folderWindow.folderId
+        const results = await Promise.allSettled(resources.map(item => scopedSaver.saveDirtyResources([item])))
+        const saved = resources.filter((_, index) => results[index].status === 'fulfilled')
+        if (!isCurrent()) return null
+        scope.items.push(...saved)
+        return { added: saved.length, failed: failed + resources.length - saved.length, unsupported }
       }
-      return leftPath === rightPath
-    }
-    
-    /**
-     * 处理拖拽文件
-     */
-    const handleFileDrop = async (files: File[]) => {
-      try {
-        
-        if (files.length === 0) {
-          notify.toast('error', '拖拽失败', '请拖拽文件到此处')
-          return
+
+      await persistPageScope(scope, [...scope.items, ...resources])
+      if (!isCurrent()) return null
+      scope.items.push(...resources)
+      return { added: resources.length, failed, unsupported }
+    }, pageWrites.track, false, true)
+
+    async function prepareDroppedResources(
+      files: File[],
+      seen: Set<string>,
+      isCurrent: () => boolean,
+    ): Promise<ImportedResources> {
+      const resources: BaseResources[] = []
+      let failed = 0
+      let unsupported = 0
+      const descriptors = (props.pageConfig?.resourceTypes ?? [resourceType.value])
+        .map(type => PRODUCTION_RESOURCE_CLASS_MAP[type]).filter(Boolean)
+      const api = isElectronEnvironment.value ? window.electronAPI : undefined
+
+      for (const file of files) {
+        if (!isCurrent()) break
+        const path = file.path
+        const key = resourceImportKey(path)
+        if (!key || seen.has(key)) {
+          failed++
+          continue
         }
-        
-        let addedCount = 0
-        let failedCount = 0
-        let typeMismatchCount = 0
-        
-        for (const file of files) {
-          const filePathValue = (file as any).path
-          if (!isValidLocalFilePath(filePathValue)) {
-            failedCount++
+
+        try {
+          const stats = await api?.getFileStats?.(path)
+          if (!isCurrent()) break
+          const dot = file.name.lastIndexOf('.')
+          const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : ''
+          const isFolder = stats?.isDirectory ?? (!file.type && !/\.\w+$/.test(file.name))
+          const descriptor = descriptors.find(({ resourceClass }) => {
+            const accepted: string[] = resourceClass.acceptedExtensions ?? []
+            return accepted.includes('*') || (isFolder
+              ? accepted.includes('<folder>')
+              : accepted.some(value => value.toLowerCase() === extension))
+          })
+          if (!descriptor) {
+            unsupported++
             continue
           }
-          const filePath = filePathValue
-            const fileName = file.name.toLowerCase()
-            
-            // 获取文件扩展名
-            const fileExt = fileName.includes('.') 
-              ? '.' + fileName.split('.').pop() 
-              : ''
-            
-            // 检测是否为文件夹
-            const isFolder = (() => {
-              // 方法1: 检查 webkitGetAsEntry
-              const entry = typeof (file as any).webkitGetAsEntry === 'function'
-                ? (file as any).webkitGetAsEntry()
-                : null
-              if (entry && entry.isDirectory) {
-                return true
-              }
-              
-              // 方法2: 检查文件类型和扩展名
-              // 文件夹通常没有文件类型，且没有扩展名（或扩展名不在常见文件扩展名列表中）
-              const hasExtension = /\.\w+$/.test(fileName)
-              const isLikelyDirectory = (!file.type || file.type === '') && !hasExtension
-              
-              return isLikelyDirectory
-            })()
-            
-            
-            // 检查是否已存在相同路径
-            const existingItem = items.value.find((item: any) => {
-              const itemPath = BaseResources.extractPrimitiveValue(
-                item.resourcePath?.value || item.resourcePath
-              )
-              return isValidLocalFilePath(itemPath) && areSameLocalFilePaths(itemPath, filePath)
-            })
-            
-            if (existingItem) {
-              failedCount++
-              continue
-            }
-            
-            // 根据页面配置的 resourceTypes 自动匹配资源类型
-            const pageResourceTypes = props.pageConfig?.resourceTypes || [resourceType.value]
-            
-            let matchedResourceType: string | null = null
-            let MatchedResourceClass: any = null
-            
-            // 遍历页面支持的资源类型，找到第一个匹配的
-            for (const resType of pageResourceTypes) {
-              const config = resourceClassMap[resType]
-              if (!config) {
-                console.warn(`[GenericResourceView] 未找到资源类型配置: ${resType}`)
-                continue
-              }
-              
-              const ResourceClassToCheck = config.resourceClass
-              const acceptedExtensions = ResourceClassToCheck.acceptedExtensions || []
-              
-              
-              // 检查是否接受所有文件类型
-              if (acceptedExtensions.includes('*')) {
-                matchedResourceType = resType
-                MatchedResourceClass = ResourceClassToCheck
-                break
-              }
-              
-              // 如果是文件夹，检查是否接受文件夹
-              if (isFolder && acceptedExtensions.includes('<folder>')) {
-                matchedResourceType = resType
-                MatchedResourceClass = ResourceClassToCheck
-                break
-              }
-              
-              // 检查文件扩展名是否匹配（非文件夹情况）
-              if (!isFolder && acceptedExtensions.some((ext: string) => ext.toLowerCase() === fileExt)) {
-                matchedResourceType = resType
-                MatchedResourceClass = ResourceClassToCheck
-                break
-              }
-            }
-            
-            // 如果没有匹配的资源类型
-            if (!matchedResourceType || !MatchedResourceClass) {
-              console.warn('[GenericResourceView] 文件不匹配页面的资源类型配置')
-              typeMismatchCount++
-              continue
-            }
-            
-            // 创建匹配到的资源类型
-            const resourceData: any = {
-              id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-              resourceType: matchedResourceType === 'Anime' ? 'videoFolder' : (matchedResourceType === 'Video' ? 'video' : matchedResourceType.toLowerCase()),
-              name: extractNameFromPath(file.name),
-              description: '',
-              tags: [],
-              resourcePath: filePath,
-              coverPath: '',
-              folderSize: 0,
-              playTime: 0,
-              playCount: 0,
-              visitedSessions: [],
-              addedDate: new Date().toISOString(),
-              fileExists: true
-            }
-            
-            if ((matchedResourceType === 'Image' || matchedResourceType === 'Manga') && isElectronEnvironment.value && window.electronAPI) {
-              try {
-                const listing = await readImageResourceEntries(window.electronAPI, filePath)
-                if (listing) resourceData.coverPath = chooseImageResourceCover(filePath, listing) ?? ''
-              } catch (error) {
-                console.warn('[GenericResourceView] 扫描图片失败:', error)
-              }
-            }
 
-            // 获取文件大小（失败则抛出，不静默吞错）
-            if (isElectronEnvironment.value && window.electronAPI) {
-              if (window.electronAPI.getFileStats) {
-                const result = await window.electronAPI.getFileStats(filePath)
-                if (result.success && result.size) {
-                  resourceData.folderSize = result.size
-                }
-              } else if (window.electronAPI.getFolderSize) {
-                const result = await window.electronAPI.getFolderSize(filePath)
-                if (result.success) {
-                  resourceData.folderSize = result.size
-                }
-              }
-            }
-            
-            // 使用匹配到的资源类创建实例
-            const resource = MatchedResourceClass.fromJSON(resourceData)
-            
-            // 添加到列表
-          items.value.push(resource)
-          addedCount++
+          const resource: BaseResources | null = createResourceFromCandidate({
+            absolutePath: path,
+            relativePath: file.name,
+            kind: isFolder ? 'folder' : 'file',
+            name: file.name,
+            extension: isFolder ? '' : extension,
+            suggestedResourceType: null,
+          }, descriptor, [])
+          if (!resource) {
+            failed++
+            continue
+          }
+
+          if (resource instanceof Manga && api) {
+            const listing = await readImageResourceEntries(api, path).catch(() => null)
+            if (!isCurrent()) break
+            if (listing) resource.coverPath.value = chooseImageResourceCover(path, listing) ?? ''
+          }
+          const size = typeof api?.getFileStats === 'function'
+            ? stats
+            : await api?.getFolderSize?.(path)
+          if (!isCurrent()) break
+          if (size?.success && typeof size.size === 'number' && 'folderSize' in resource) {
+            updateResourceSize(resource, size.size)
+          }
+          resource.fileExists.value = true
+          seen.add(key)
+          resources.push(resource)
+        } catch (error) {
+          console.warn('[GenericResourceView] 读取拖入的文件失败:', error)
+          failed++
         }
-        
-        if (addedCount > 0) {
-          await saveData()
-          notify.toast(
-            'success',
-            '添加成功',
-            `成功添加 ${addedCount} 个资源${failedCount > 0 ? `，${failedCount} 个失败` : ''}${typeMismatchCount > 0 ? `，${typeMismatchCount} 个类型不匹配` : ''}`
-          )
-        } else if (typeMismatchCount > 0) {
-          notify.toast(
-            'error',
-            '资源类型不匹配',
-            `${typeMismatchCount} 个文件的类型不匹配当前页面的配置`
-          )
-        } else if (failedCount > 0) {
-          notify.toast(
-            'error',
-            '添加失败',
-            `${failedCount} 个文件添加失败（可能已存在）`
-          )
+      }
+      return { resources, failed, unsupported }
+    }
+
+    const handleFileDrop = async (files: File[]) => {
+      if (pageWrites.isPreparing() || files.length === 0) return
+      const scope = captureBatchSaveScope()
+      try {
+        const result = await importIntoCurrentCollection(scope, resourceImportKey,
+          (seen, isCurrent) => prepareDroppedResources(files, seen, isCurrent))
+        if (!result || !isBatchSaveScopeCurrent(scope)) return
+        const { added, failed, unsupported } = result
+        if (added > 0) {
+          const rejected = failed > 0 ? '，' + failed + ' 个失败' : ''
+          const mismatched = unsupported > 0 ? '，' + unsupported + ' 个类型不匹配' : ''
+          notify.toast('success', '添加成功', '成功添加 ' + added + ' 个资源' + rejected + mismatched)
+        } else if (unsupported > 0) {
+          notify.toast('error', '资源类型不匹配', unsupported + ' 个文件的类型不匹配当前页面的配置')
+        } else if (failed > 0) {
+          notify.toast('error', '添加失败', failed + ' 个文件添加失败（可能已存在）')
         }
-      } catch (error: any) {
-        console.error('[GenericResourceView] 处理拖拽失败:', error)
-        notify.toast('error', '处理失败', `处理拖拽文件失败: ${error.message}`)
-        throw error
+      } catch (error) {
+        if (!isBatchSaveScopeCurrent(scope)) return
+        notify.toast('error', '处理失败', getBatchSaveErrorMessage(error, '保存拖入的文件失败'))
       }
     }
-    
+
     const { isDragOver, handleDragOver, handleDragEnter, handleDragLeave, handleDrop: handleDragDrop } = useDragAndDrop({
       acceptedExtensions: [],
       enabled: true,
@@ -2811,7 +2728,7 @@ export default defineComponent({
       return track(operation)
     }
 
-    const persistPageScope = async (scope: ReturnType<typeof captureBatchSaveScope>) => {
+    const persistPageScope = async (scope: ReturnType<typeof captureBatchSaveScope>, resources = scope.items) => {
         if (!isBatchSaveScopeCurrent(scope)) throw new Error('RESOURCE_SCOPE_CHANGED')
         if (isFolderWindow.value) {
           await scopedSaver.saveDirtyResources(scope.items)
@@ -2825,7 +2742,7 @@ export default defineComponent({
         }
 
         const saveableData = JSON.parse(JSON.stringify(
-          scope.items.map(item => (item as any).getSaveData()),
+          resources.map(item => (item as BaseResources).getSaveData()),
         ))
         const result = await window.electronAPI.sqliteSavePageResources(pageId, saveableData)
         if (!result || !result.ok) {
@@ -9089,72 +9006,49 @@ export default defineComponent({
     // 第21阶段 Round 3：关闭/确认已由 BatchImportCoordinator 统一处理
     // （不再需要 closeBatchImportDialog / handleBatchImportConfirm）
 
-    // 处理书签导入确认
-    const handleBookmarkImportConfirm = async (bookmarks: any[]) => {
+    const handleBookmarkImportConfirm = async (bookmarks: ParsedBookmark[]) => {
+      if (pageWrites.isPreparing() || !showBookmarkImportDialog.value) return
       if (bookmarks.length === 0) {
         notify.toast('warning', '提示', '请至少选择一个书签')
         return
       }
 
+      const scope = captureBatchSaveScope()
+      closeBookmarkImportDialog()
+      const submitted = bookmarks.map(bookmark => ({ ...bookmark, tags: [...(bookmark.tags ?? [])] }))
       try {
-        let addedCount = 0
-        let failedCount = 0
-
-        for (const bookmark of bookmarks) {
-          // 创建网站资源数据
-          const resourceData: any = {
-            id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-            resourceType: 'website',
-            name: bookmark.name || '未命名网站',
-            description: '',
-            resourcePath: bookmark.url,
-            tags: bookmark.tags || [],
-            visitedSessions: [],
-            addedDate: new Date().toISOString()
-          }
-
-          // 使用 Website 类创建实例
-          const resource = Website.fromJSON(resourceData)
-          
-          // 检查是否已存在相同URL
-          const existingItem = items.value.find((item: any) => {
-            const itemUrl = BaseResources.extractPrimitiveValue(
-              item.resourcePath?.value || item.resourcePath
-            )
-            return itemUrl === bookmark.url
+        const result = await importIntoCurrentCollection(scope,
+          path => typeof path === 'string' && path ? path : null,
+          seen => {
+            const resources: BaseResources[] = []
+            for (const bookmark of submitted) {
+              if (!bookmark.url || seen.has(bookmark.url)) continue
+              seen.add(bookmark.url)
+              resources.push(Website.fromJSON({
+                id: crypto.randomUUID(),
+                resourceType: 'website',
+                name: bookmark.name || '未命名网站',
+                description: '',
+                resourcePath: bookmark.url,
+                tags: bookmark.tags,
+                visitedSessions: [],
+                addedDate: new Date().toISOString(),
+              }))
+            }
+            return { resources, failed: submitted.length - resources.length, unsupported: 0 }
           })
-
-          if (existingItem) {
-            failedCount++
-            continue
-          }
-
-          // 添加到列表
-          items.value.push(resource)
-          addedCount++
-        }
-
-        // 保存数据
-        if (addedCount > 0) {
-          await saveData()
-        }
-
-        // 显示通知
-        if (addedCount > 0 || failedCount > 0) {
-          notify.toast(
-            addedCount > 0 ? 'success' : 'warning',
-            addedCount > 0 ? '导入成功' : '导入结果',
-            addedCount > 0 
-              ? `成功导入 ${addedCount} 个书签${failedCount > 0 ? `，${failedCount} 个失败` : ''}`
-              : `没有书签被导入（${failedCount} 个失败）`
-          )
-        }
-
-        // 关闭对话框
-        closeBookmarkImportDialog()
+        if (!result || !isBatchSaveScopeCurrent(scope)) return
+        const { added, failed } = result
+        notify.toast(
+          added > 0 ? 'success' : 'warning',
+          added > 0 ? '导入成功' : '导入结果',
+          added > 0
+            ? '成功导入 ' + added + ' 个书签' + (failed > 0 ? '，' + failed + ' 个失败' : '')
+            : '没有书签被导入（' + failed + ' 个失败）',
+        )
       } catch (error) {
-        console.error('[GenericResourceView] 书签导入确认失败:', error)
-        notify.toast('error', '导入失败', (error as any).message || '未知错误')
+        if (!isBatchSaveScopeCurrent(scope)) return
+        notify.toast('error', '导入失败', getBatchSaveErrorMessage(error, '保存书签失败'))
       }
     }
 

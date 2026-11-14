@@ -77,6 +77,7 @@ function makeResource(typeKey: 'Game' | 'Novel', id: string, overrides: Record<s
     tags: [],
     resourcePath: `C:\\QA\\${id}${typeKey === 'Novel' ? '.epub' : '.exe'}`,
     resourceType: descriptor.resourceTypeValue,
+    ...(typeKey === 'Game' ? { folderSize: 1 } : {}),
     isFavorite: false,
     ...overrides,
   }
@@ -92,6 +93,7 @@ function makeRawResource(typeKey: 'Game' | 'Novel', id: string, overrides: Recor
     tags: [],
     resourcePath: `C:\\QA\\${id}${typeKey === 'Novel' ? '.epub' : '.exe'}`,
     resourceType: descriptor.resourceTypeValue,
+    ...(typeKey === 'Game' ? { folderSize: 1 } : {}),
     isFavorite: false,
     ...overrides,
   }

@@ -22,15 +22,23 @@ function resolveWindowsPortableContext(options = {}) {
   return Object.freeze({ directory, executablePath })
 }
 
-function prepareWindowsPortableStartup(options = {}) {
-  const context = resolveWindowsPortableContext(options)
-  if (!context) return null
-  if (typeof options.chdir !== 'function') throw new TypeError('WINDOWS_PORTABLE_CHDIR_UNAVAILABLE')
-  options.chdir(context.directory)
-  return context
+function prepareWindowsStartupDirectory(options = {}) {
+  if (options.platform !== 'win32' || options.isPackaged !== true) return null
+
+  const portable = resolveWindowsPortableContext(options)
+  let directory = portable?.directory
+  if (!directory) {
+    if (options.env?.PORTABLE_EXECUTABLE_DIR || options.env?.PORTABLE_EXECUTABLE_FILE ||
+        options.env?.GRM_TEMP_DATA_ROOT || options.env?.GRM_SMOKE_TEST === '1') return null
+    const executable = options.getExecutablePath()
+    if (!path.win32.isAbsolute(executable)) throw new Error('WINDOWS_EXECUTABLE_PATH_UNAVAILABLE')
+    directory = path.win32.dirname(executable)
+  }
+  options.chdir(directory)
+  return directory
 }
 
 module.exports = {
   resolveWindowsPortableContext,
-  prepareWindowsPortableStartup,
+  prepareWindowsStartupDirectory,
 }

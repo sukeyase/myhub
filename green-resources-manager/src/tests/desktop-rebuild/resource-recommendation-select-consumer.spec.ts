@@ -191,6 +191,7 @@ function gameRow(id: string, name: string): Record<string, unknown> {
     name,
     resourceType: 'game',
     resourcePath: `synthetic-only/${id}.exe`,
+    folderSize: 1,
     tags: [],
     isFavorite: false,
   }

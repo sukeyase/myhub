@@ -109,7 +109,8 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
     const instance = f.wrapper.vm
     const range = f.wrapper.get('input[type="range"]')
     await range.setValue(namespace === 'images' ? '90' : '22')
-    const select = f.wrapper.get('select')
+    const selector = namespace === 'images' ? 'section[aria-labelledby="image-settings-render-title"] select' : 'select'
+    const select = f.wrapper.get(selector)
     await select.setValue(namespace === 'images' ? 'low' : 'internal')
     ;(select.element as HTMLSelectElement).focus()
     const snapshot = JSON.stringify(f.settings)
@@ -119,12 +120,12 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
       f.i18n.global.locale.value = locale
       await nextTick()
       expect(f.wrapper.vm).toBe(instance)
-      expect(f.wrapper.get('select').element).toBe(select.element)
+      expect(f.wrapper.get(selector).element).toBe(select.element)
       expect(document.activeElement).toBe(select.element)
       expect(JSON.stringify(f.settings)).toBe(snapshot)
       expect(f.wrapper.emitted('update:settings')?.length).toBe(emitCount)
       expect(f.wrapper.findAll('option').map(option => option.attributes('value'))).toEqual(options)
-      expect(f.wrapper.get('select').element.value).toBe(namespace === 'images' ? 'low' : 'internal')
+      expect(select.element.value).toBe(namespace === 'images' ? 'low' : 'internal')
       expect(f.wrapper.text()).toContain(f.i18n.global.t(`settings.${namespace}.testTitle`))
     }
     expect(f.saveSettings).not.toHaveBeenCalled()

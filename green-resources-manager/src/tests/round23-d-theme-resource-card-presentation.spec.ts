@@ -386,7 +386,7 @@ describe('MediaCard D 主题资源库表现', () => {
 })
 
 describe('GRV 主集合 MediaCard 真实接线', () => {
-  it('只在主资源 item 槽启用 D 表现，并保留详情与统一安全动作回调', () => {
+  it('主集合与类型化文件夹行保留 D 表现、详情及统一安全动作回调', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/components/GenericResourceView.vue'), 'utf8')
     const itemSlotStart = source.indexOf('<template #item="{ item }">')
     const supplementalStart = source.indexOf('<template #supplemental>', itemSlotStart)
@@ -413,17 +413,25 @@ describe('GRV 主集合 MediaCard 真实接线', () => {
     expect(folderCardEnd).toBeGreaterThan(folderCardStart)
     expect(supplemental.slice(folderCardStart, folderCardEnd + 2)).toContain(':resource-library-presentation="true"')
 
-    const nestedMediaCardStart = supplemental.indexOf('<MediaCard')
+    const folderRowSlot = supplemental.indexOf('<template #resource-card="{ resource }">')
+    expect(folderRowSlot).toBeGreaterThan(folderCardEnd)
+    const nestedMediaCardStart = supplemental.indexOf('<MediaCard', folderRowSlot)
     const nestedMediaCardEnd = supplemental.indexOf('/>', nestedMediaCardStart)
     expect(nestedMediaCardStart).toBeGreaterThanOrEqual(0)
     expect(nestedMediaCardEnd).toBeGreaterThan(nestedMediaCardStart)
     const nestedMediaCard = supplemental.slice(nestedMediaCardStart, nestedMediaCardEnd + 2)
-    expect(nestedMediaCard).toContain(':type="(resourceType || \'game\').toLowerCase()"')
-    expect(nestedMediaCard).toContain(':file-exists="getFileExists(resource)"')
-    expect(nestedMediaCard).toContain(':is-running="isResourceRunning(resource)"')
-    expect(nestedMediaCard).toContain(':is-selected="isItemSelected(resource)"')
+    const cardResource = 'getFolderTreeResourceInstance(resource) || resource'
+    expect(nestedMediaCard).toContain(':item="' + cardResource + '"')
+    expect(nestedMediaCard).toContain(':type="getFolderTreeMediaCardType(resource)"')
+    expect(nestedMediaCard).toContain(':file-exists="getFileExists(' + cardResource + ')"')
+    expect(nestedMediaCard).toContain(':is-running="isResourceRunning(' + cardResource + ')"')
+    expect(nestedMediaCard).toContain(':is-selected="isItemSelected(' + cardResource + ')"')
+    expect(nestedMediaCard).toContain(':is-detail-selected="showDetailDialog && selectedItem === (' + cardResource + ')"')
     expect(nestedMediaCard).toContain(':resource-library-presentation="true"')
-    expect(nestedMediaCard).toContain(':resource-library-meta="getResourceLibraryCardMeta(resource)"')
+    expect(nestedMediaCard).toContain(':resource-library-meta="getFolderTreeResourceMeta(resource)"')
+    expect(nestedMediaCard).toContain('@click="handleFolderTreeResourceClick(resource)"')
+    expect(nestedMediaCard).toContain('@contextmenu="handleFolderTreeResourceContextMenu($event, resource)"')
+    expect(nestedMediaCard).toContain('@toggle-select="toggleFolderTreeResourceSelection(resource)"')
     expect(nestedMediaCard).toContain(':tags-clickable="true"')
     expect(nestedMediaCard).toContain('@action="resourceLibraryActions.onResourceAction"')
     expect(nestedMediaCard).toContain('@tag-click="handleTagClick"')

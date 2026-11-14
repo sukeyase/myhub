@@ -830,7 +830,12 @@ async function cleanupAppMountFixtureTest(failures: FixtureFailure[], phase: str
   if (failures.length === startFailureCount) fixtureBaseline = null
 }
 
-async function mountApp(opts: { folderWindow?: boolean } = {}): Promise<AppMountContext> {
+async function mountApp(opts: {
+  folderWindow?: boolean
+  waitForStartup?: boolean
+  initialize?: () => Promise<boolean>
+  backgroundImagePath?: string
+} = {}): Promise<AppMountContext> {
   const baseline = fixtureBaseline
   if (!baseline) throw new Error('App fixture baseline was not registered before mount')
   const apiDescriptorBeforeMount = Object.getOwnPropertyDescriptor(window, 'electronAPI')
@@ -884,11 +889,11 @@ async function mountApp(opts: { folderWindow?: boolean } = {}): Promise<AppMount
 
     localeModule.setLanguage('zh-CN')
 
-    ownSpyOn(vi.spyOn(saveManager, 'loadSettings'), 'SaveManager.loadSettings').mockResolvedValue({ theme: 'auto', backgroundImagePath: '', lastView: 'home' })
+    ownSpyOn(vi.spyOn(saveManager, 'loadSettings'), 'SaveManager.loadSettings').mockResolvedValue({ theme: 'auto', backgroundImagePath: opts.backgroundImagePath || '', lastView: 'home' })
     ownSpyOn(vi.spyOn(saveManager, 'saveSettings'), 'SaveManager.saveSettings').mockResolvedValue(true)
     ownSpyOn(vi.spyOn(saveManager, 'loadUserProfile'), 'SaveManager.loadUserProfile').mockResolvedValue({ name: '', joinDate: '', loginHistory: [], checkInDays: [], totalUsageTime: 0 })
     ownSpyOn(vi.spyOn(saveManager, 'setDataDirectory'), 'SaveManager.setDataDirectory').mockReturnValue(true)
-    ownSpyOn(vi.spyOn(saveManager, 'initialize'), 'SaveManager.initialize').mockResolvedValue(true)
+    ownSpyOn(vi.spyOn(saveManager, 'initialize'), 'SaveManager.initialize').mockImplementation(opts.initialize || (() => Promise.resolve(true)))
     saveManager.__resetSettingsSaveStateForTest()
     appearanceManager.__resetForTest()
 
@@ -915,6 +920,9 @@ async function mountApp(opts: { folderWindow?: boolean } = {}): Promise<AppMount
     owned.w = w
     await flushPromises()
     const vm = w.vm as ComponentPublicInstance & ListenerHygieneVm
+    if (opts.waitForStartup === false) {
+      return { w, vm, api, router, owned }
+    }
     if (opts.folderWindow) {
       await vi.waitFor(() => { expect(vm.isLoading).toBe(false) }, { timeout: 5000, interval: 20 })
     } else {
@@ -1000,6 +1008,42 @@ describe('应用缩放提示遵循 Electron 的 1.2 ^ level 比例', () => {
 })
 
 describe('主窗口挂载：7 项均以稳定引用/退订句柄注册（行为 + 静态）', () => {
+  ownedFixtureIt('does not finish renderer startup when the pending initialization completes after unmount', async () => {
+    const init = createOwnedDeferredResponse('startup storage initialization', false)
+    const initialize = vi.fn(() => init.promise)
+    const addSpy = ownSpyOn(vi.spyOn(window, 'addEventListener'), 'window.addEventListener')
+    const { w, vm, api } = await mountApp({ initialize, waitForStartup: false })
+
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalledOnce())
+    expect(vm.isLoading).toBe(true)
+    await unmountOwnedApp(w, { preservePendingHydration: true })
+    init.resolve(true)
+    await flushPromises()
+
+    expect(vm.isLoading).toBe(true)
+    expect(addCallsFor(addSpy, 'plugin-navigation-updated')).toHaveLength(0)
+    for (const event of WINDOW_EVENTS) expect(addCallsFor(addSpy, event)).toHaveLength(0)
+    expect(api.onSafetyKeyTriggered).not.toHaveBeenCalled()
+    expect(api.checkWinRARInstalled).not.toHaveBeenCalled()
+  })
+
+  ownedFixtureIt('applies the saved background at startup and ignores stale images after clearing', async () => {
+    const saved = 'Z:/saved.png'
+    const deferred = createOwnedDeferredResponse<string | null>('stale background', null)
+    const { vm, api } = await mountApp({ backgroundImagePath: saved })
+    expect(api.readFileAsDataUrl).toHaveBeenCalledWith(saved)
+    expect(vm.backgroundImageUrl).toBe('data:image/png;base64,AAAA')
+
+    vi.mocked(api.readFileAsDataUrl).mockReturnValueOnce(deferred.promise)
+    window.dispatchEvent(new CustomEvent('background-image-changed', { detail: { path: 'Z:/older.png' } }))
+    window.dispatchEvent(new CustomEvent('background-image-changed', { detail: { path: '' } }))
+    deferred.resolve('data:image/png;base64,OLDER')
+    await flushPromises()
+
+    expect(vm.backgroundImagePath).toBe('')
+    expect(vm.backgroundImageUrl).toBe('')
+  })
+
   ownedFixtureIt('mount 后 6 个 window 事件各 addEventListener 恰一次，且监听器 === vm 稳定字段引用', async () => {
     const addSpy = ownSpyOn(vi.spyOn(window, 'addEventListener'), 'window.addEventListener')
     const { w, vm, api } = await mountApp()

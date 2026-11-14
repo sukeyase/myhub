@@ -1338,8 +1338,9 @@ describe('真实 Router + GenericResourceView 集成（不挂载 App.vue；navig
       ],
     })
     const { mount } = await import('@vue/test-utils')
+    const { default: i18n } = await import('../locales')
     const host = mount({ template: '<div id="app-host"><router-view /></div>' }, {
-      global: { plugins: [router], stubs: GRV_STUBS },
+      global: { plugins: [router, createPinia(), i18n], stubs: GRV_STUBS },
     })
     await router.push({ name: 'home' })
     await nextTick()

@@ -129,6 +129,7 @@ function makeResource(typeKey: ResourceTypeKey, id: string, overrides: Record<st
     tags: [],
     resourcePath: `C:\\QA\\${id}`,
     resourceType: descriptor.resourceTypeValue,
+    ...(typeKey === 'Game' || typeKey === 'Software' ? { folderSize: 1 } : {}),
     isFavorite: false,
     ...overrides,
   }
@@ -145,6 +146,7 @@ function makeRawResource(typeKey: ResourceTypeKey, id: string, overrides: Record
     tags: [],
     resourcePath: `C:\\QA\\${id}`,
     resourceType: descriptor.resourceTypeValue,
+    ...(typeKey === 'Game' || typeKey === 'Software' ? { folderSize: 1 } : {}),
     isFavorite: false,
     ...overrides,
   }

@@ -4,7 +4,7 @@
  * 覆盖：
  *   1. 视频默认播放方式为 internal（SaveManager 默认值），显式“使用系统默认程序打开”
  *      作为设置项与右键菜单项保留；
- *   2. VideoSettings 选项顺序 internal 置顶、外部打开文案明确；
+ *   2. VideoSettings 选项顺序 internal 置顶、系统默认程序文案明确；
  *   3. 设置页 SettingsView：AppPageHeader（设置）+ AdaptiveWorkspaceShell（左辅助区=分类导航），
  *      右辅助区无 slot 时右侧 toggle 自动隐藏；
  *   4. 动态资源页 GenericResourceView：AppPageHeader（pageConfig 驱动）+
@@ -132,16 +132,23 @@ describe('Round 4C 视频默认播放方式', () => {
     })
   })
 
-  it('VideoSettings 选项：internal 置顶（默认），external 明确标注“使用系统默认程序打开”', async () => {
+  it('VideoSettings 选项：内置播放器置顶，系统默认程序文案明确', async () => {
     vi.resetModules()
+    const { default: i18n, setLanguage } = await import('../locales')
+    const { default: FunUI } = await import('../fun-ui')
     const { default: VideoSettings } = await import('../components/settings/VideoSettings.vue')
-    const w = mount(VideoSettings as any, { props: { settings: {} } })
-    const options = (w.vm as any).videoPlayModeOptions as Array<{ value: string; label: string }>
-    expect(options[0].value).toBe('internal')
-    expect(options[0].label).toContain('默认')
-    expect(options[1].value).toBe('external')
-    expect(options[1].label).toContain('使用系统默认程序打开')
-    w.unmount()
+    setLanguage('zh-CN')
+    const w = mount(VideoSettings, { props: { settings: {} }, global: { plugins: [FunUI, i18n] } })
+    try {
+      const select = w.get<HTMLSelectElement>('select[data-testid="open-with-default-video"]')
+      expect(select.element.value).toBe('internal')
+      expect([...select.element.options].slice(0, 2).map(option => [option.value, option.text.trim()])).toEqual([
+        ['internal', i18n.global.t('settings.openWith.mode.internalPlayer')],
+        ['system', i18n.global.t('settings.openWith.mode.system')],
+      ])
+    } finally {
+      w.unmount()
+    }
   })
 
   it('Video 资源右键菜单含“使用系统默认程序打开”显式操作（openWithDefault）', async () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync as readSourceFile } from 'node:fs'
 import { dirname, resolve, win32 } from 'node:path'
 import { Script, createContext } from 'node:vm'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 // Native fs is read-only source loading; every filesystem call made by file-handlers uses MemoryFs.
 
@@ -301,6 +301,7 @@ function evaluateActualCommonJs(
       writeFile: async (p: string, content: string) => memoryFs.seedFile(p, content),
     } }
     if (request === 'node:path') return win32
+    if (filePath === PATH_UTILS_SOURCE && request === 'node:url') return { pathToFileURL }
     if (filePath === FILE_HANDLERS_SOURCE && request === '../services/save-data-backup') {
       return evaluateActualCommonJs(BACKUP_SERVICE_SOURCE, memoryFs, handlers)
     }

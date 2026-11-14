@@ -528,10 +528,10 @@ describe('PageManagementSettings exit preparation with the real child, manager, 
       { fileName: 'websites.json', order: 2, isDefault: false, isHidden: true },
       { fileName: 'games.json', order: 3, isDefault: true, isHidden: false },
     ], async () => {
-      const dragHandle = findPageRow(wrapper, '我的游戏库').get('.page-drag-handle').element
-      const dropTarget = findPageRow(wrapper, '课程站点').element
-      dragHandle.dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true }))
-      dropTarget.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }))
+      const source = findPageRow(wrapper, '我的游戏库')
+      await source.get('.page-drag-handle').trigger('dragstart')
+      expect(source.classes()).toContain('dragging')
+      await findPageRow(wrapper, '课程站点').trigger('drop')
     })
 
     expect(businessOperations('write').filter((operation) => operation.path === PAGE_ORDER_PATH)).toHaveLength(4)

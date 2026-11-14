@@ -205,6 +205,7 @@ function makeGameRow(id: string, name: string): unknown {
   game.id.value = id
   game.name.value = name
   game.resourceType.value = 'game'
+  game.folderSize.value = 1
   game.resourcePath.value = 'owned-fixture://games/' + id + '.exe'
   return game.getSaveData()
 }

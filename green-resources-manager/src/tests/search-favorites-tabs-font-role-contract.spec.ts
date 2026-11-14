@@ -194,6 +194,7 @@ const tabBar = compileSfc('components/TabBar.vue')
 const searchView = compileSfc('pages/SearchView.vue')
 const searchField = compileSfc('components/common/AppSearchField.vue')
 const favoritesView = compileSfc('pages/FavoritesView.vue')
+const contextMenu = compileSfc('components/common/AppContextMenu.vue')
 const tokens = postcss.parse(readFileSync(sourcePath('styles/base/tokens.css'), 'utf8'), {
   from: sourcePath('styles/base/tokens.css'),
 })
@@ -259,16 +260,22 @@ describe('search, favorites, and top-tab typography roles', () => {
   it('keeps favorites warnings, actions, filter labels, summaries, and counts in their roles', () => {
     expectTemplateRole(favoritesView.template, 'span', 'filter-label')
     expectTemplateRole(favoritesView.template, 'div', 'favorites-notice')
-    expectTemplateRole(favoritesView.template, 'div', 'favorites-context-item')
+    expectComponentBindingCount(favoritesView.template, 'FunContextMenu', 'menu-items', 'resourceMenuItems', 1)
+    const contextMenuEntry = readFileSync(sourcePath('fun-ui/feedback/ContextMenu/FunContextMenu.vue'), 'utf8')
+    expect(contextMenuEntry).toContain("export { default } from '../../../components/common/AppContextMenu.vue'")
+    expectTemplateRole(contextMenu.template, 'button', 'fun-context-item')
+    expectTemplateRole(contextMenu.template, 'span', 'fun-context-label')
     expectTemplateRole(favoritesView.template, 'p', 'favorites-result-summary')
 
     const notice = findRule(favoritesView.styles, '.favorites-notice')
     expect(declaration(notice, 'font-size')).toBe('var(--font-size-sm)')
     expect(declaration(notice, 'line-height')).toBe('var(--line-height-base)')
 
-    const contextItem = findRule(favoritesView.styles, '.favorites-context-item')
-    expect(declaration(contextItem, 'font-size')).toBe('var(--font-size-base)')
-    expect(declaration(contextItem, 'line-height')).toBe('var(--line-height-base)')
+    const contextItem = findRule(contextMenu.styles, '.fun-context-item')
+    expect(declaration(contextItem, 'font')).toBe('inherit')
+    const body = findRule(resetStyles, 'body')
+    expect(declaration(body, 'font-size')).toBe('var(--font-size-base)')
+    expect(declaration(body, 'line-height')).toBe('var(--line-height-base)')
 
     expect(declaration(findRule(favoritesView.styles, '.filter-label'), 'font-size'))
       .toBe('var(--font-size-base)')

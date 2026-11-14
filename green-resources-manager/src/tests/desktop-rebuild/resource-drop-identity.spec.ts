@@ -5,47 +5,53 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { defineComponent, h, nextTick, type PropType } from 'vue'
 import GenericResourceView from '../../components/GenericResourceView.vue'
+import BookmarkImportDialog from '../../components/BookmarkImportDialog.vue'
+import { Website } from '../../configs/resources/website'
 import { SingleImage } from '../../configs/resources/singleImage'
 import { Novel } from '../../configs/resources/novel'
 import notify from '../../utils/NotificationService.ts'
 
-const pageConfigs = vi.hoisted(() => ({
-  singleImage: {
-    id: 'single-image',
-    name: '单图',
-    icon: '',
-    settingsKey: 'single-image',
-    defaultPageSize: 20,
-    resourceTypes: ['SingleImage'],
-    type: 'SingleImage',
-    displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
-    sortOptions: [{ id: 'name-asc', label: '名称升序', field: 'name', order: 'asc' }],
-    emptyStateConfig: { icon: '', title: '暂无单图', description: '', buttonText: '添加', buttonAction: '' },
-    filterConfig: [],
-    dialogConfig: { addTitle: '添加', editTitle: '编辑', addButtonText: '添加', editButtonText: '保存' },
-    toolbarConfig: { items: [] },
-  },
-  novels: {
-    id: 'novels',
-    name: '小说',
-    icon: '',
-    settingsKey: 'novels',
-    defaultPageSize: 20,
-    resourceTypes: ['Novel'],
-    type: 'Novel',
-    displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
-    sortOptions: [{ id: 'name-asc', label: '名称升序', field: 'name', order: 'asc' }],
-    emptyStateConfig: { icon: '', title: '暂无小说', description: '', buttonText: '添加', buttonAction: '' },
-    filterConfig: [],
-    dialogConfig: { addTitle: '添加', editTitle: '编辑', addButtonText: '添加', editButtonText: '保存' },
-    toolbarConfig: { items: [] },
-  },
-}))
+const pageConfigs = vi.hoisted(() => {
+  const configs = {
+    singleImage: {
+      id: 'single-image',
+      name: '单图',
+      icon: '',
+      settingsKey: 'single-image',
+      defaultPageSize: 20,
+      resourceTypes: ['SingleImage'],
+      type: 'SingleImage',
+      displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
+      sortOptions: [{ id: 'name-asc', label: '名称升序', field: 'name', order: 'asc' }],
+      emptyStateConfig: { icon: '', title: '暂无单图', description: '', buttonText: '添加', buttonAction: '' },
+      filterConfig: [],
+      dialogConfig: { addTitle: '添加', editTitle: '编辑', addButtonText: '添加', editButtonText: '保存' },
+      toolbarConfig: { items: [] },
+    },
+    novels: {
+      id: 'novels',
+      name: '小说',
+      icon: '',
+      settingsKey: 'novels',
+      defaultPageSize: 20,
+      resourceTypes: ['Novel'],
+      type: 'Novel',
+      displayLayoutConfig: { minWidth: 150, maxWidth: 400 },
+      sortOptions: [{ id: 'name-asc', label: '名称升序', field: 'name', order: 'asc' }],
+      emptyStateConfig: { icon: '', title: '暂无小说', description: '', buttonText: '添加', buttonAction: '' },
+      filterConfig: [],
+      dialogConfig: { addTitle: '添加', editTitle: '编辑', addButtonText: '添加', editButtonText: '保存' },
+      toolbarConfig: { items: [] },
+    },
+  }
+  return { ...configs, websites: { ...configs.novels, id: 'websites', resourceTypes: ['Website'], type: 'Website' } }
+})
 
 vi.mock('../../configs/pages/PageConfigLoader.ts', () => {
   const configs = {
     'single-image': pageConfigs.singleImage,
     novels: pageConfigs.novels,
+    websites: pageConfigs.websites,
   }
   const loader = {
     getPageConfig: vi.fn((id: string) => configs[id as keyof typeof configs]),
@@ -117,6 +123,7 @@ function makeElectronApi(pageData: PageRow[]) {
     sqliteGetSettings: vi.fn(async () => ({ ok: true, settings: {} })),
     sqliteGetPageData: vi.fn(async (_pageId: string) => ({ ok: true, data: pageData })),
     sqliteSavePageResources: vi.fn(async (_pageId: string, _resources: unknown[]) => ({ ok: true })),
+    sqliteSaveResource: vi.fn(async (_type: string, _resource: unknown) => ({ ok: true })),
     folderList: vi.fn(async () => ({ ok: true, data: [] })),
     folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
     folderTreeChildren: vi.fn(async () => ({ ok: true, data: [] })),
@@ -141,13 +148,15 @@ function makeElectronApi(pageData: PageRow[]) {
   }
 }
 
-type DropPageType = 'SingleImage' | 'Novel'
+type DropPageType = 'SingleImage' | 'Novel' | 'Website'
 
 interface MountedPage {
   wrapper: VueWrapper
   api: ReturnType<typeof makeElectronApi>
   page: {
-    items: Array<SingleImage | Novel>
+    items: Array<SingleImage | Novel | Website>
+    handleButtonClick: (item: { action: string }) => Promise<void>
+    getPageExitOwners: () => Array<{ prepareExit: (id: string) => Promise<{ ok: boolean }> } | null>
   }
 }
 
@@ -171,7 +180,7 @@ function restoreElectronApi(): void {
   else Reflect.deleteProperty(window, 'electronAPI')
 }
 
-async function mountPage(type: DropPageType, pageData: PageRow[]): Promise<MountedPage> {
+async function mountPage(type: DropPageType, pageData: PageRow[], folderId?: string): Promise<MountedPage> {
   const api = makeElectronApi(pageData)
   Object.defineProperty(window, 'electronAPI', {
     configurable: true,
@@ -180,12 +189,14 @@ async function mountPage(type: DropPageType, pageData: PageRow[]): Promise<Mount
     value: api,
   })
 
-  const pageId = type === 'SingleImage' ? 'single-image' : 'novels'
+  const pageConfig = type === 'SingleImage' ? pageConfigs.singleImage : type === 'Novel' ? pageConfigs.novels : pageConfigs.websites
+  const pageId = pageConfig.id
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/single-image', name: 'single-image', component: { template: '<div />' } },
       { path: '/novels', name: 'novels', component: { template: '<div />' } },
+      { path: '/websites', name: 'websites', component: { template: '<div />' } },
     ],
   })
   await router.push({ name: pageId })
@@ -200,15 +211,15 @@ async function mountPage(type: DropPageType, pageData: PageRow[]): Promise<Mount
     fallbackWarn: false,
     missingWarn: false,
   })
-  const pageConfig = type === 'SingleImage' ? pageConfigs.singleImage : pageConfigs.novels
   const wrapper = shallowMount(GenericResourceView, {
-    props: { resourceType: type, pageConfig },
+    props: { resourceType: type, pageConfig, folderWindowScope: folderId ? { folderId, pageId } : null },
     global: { plugins: [pinia, router, i18n], stubs: TEST_STUBS },
   })
   mountedWrappers.push(wrapper)
 
   await vi.waitFor(() => {
-    expect(api.sqliteGetPageData).toHaveBeenCalledWith(pageId)
+    if (folderId) expect(api.folderChildren).toHaveBeenCalledWith({ folderId })
+    else expect(api.sqliteGetPageData).toHaveBeenCalledWith(pageId)
   })
   await flushPromises()
   await nextTick()
@@ -392,6 +403,110 @@ describe('GenericResourceView resource drop identity', () => {
       expect.stringContaining('1 个资源'),
     )
   })
+
+  it('waits for an admitted drop during exit and only publishes the row after SQLite accepts it', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const incoming = 'C:/qa/library/approved.png'
+    let releaseStats: (stats: { success: boolean; size: number }) => void = () => {}
+    api.getFileStats.mockReturnValueOnce(new Promise(resolve => { releaseStats = resolve }))
+    let releaseSave: (result: { ok: boolean }) => void = () => {}
+    api.sqliteSavePageResources.mockReturnValueOnce(new Promise(resolve => { releaseSave = resolve }))
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(incoming)]))
+    expect(api.getFileStats).toHaveBeenCalledWith(incoming)
+    const exitOwner = page.getPageExitOwners().find(Boolean)!
+    const exit = exitOwner.prepareExit('drop-save')
+    let settled = false
+    void exit.then(() => { settled = true })
+    await flushPromises()
+    expect(settled).toBe(false)
+    expect(page.items).toHaveLength(0)
+
+    releaseStats({ success: true, size: 12 })
+    await flushPromises()
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+    expect(page.items).toHaveLength(0)
+    expect(settled).toBe(false)
+
+    releaseSave({ ok: true })
+    await expect(exit).resolves.toEqual({ ok: true })
+    expect(page.items.map(item => item.resourcePath.value)).toEqual([incoming])
+  })
+
+  it('cancels the drop when its page scope changes while a file probe is pending', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const incoming = 'C:/qa/library/stale.png'
+    let releaseStats: (stats: { success: boolean; size: number }) => void = () => {}
+    api.getFileStats.mockReturnValueOnce(new Promise(resolve => { releaseStats = resolve }))
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(incoming)]))
+    expect(api.getFileStats).toHaveBeenCalledWith(incoming)
+    await wrapper.setProps({ pageConfig: pageConfigs.novels })
+    releaseStats({ success: true, size: 12 })
+    await flushPromises()
+
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(page.items).toHaveLength(0)
+  })
+
+  it('does not expose unsaved dropped rows when SQLite rejects the batch', async () => {
+    const { wrapper, api, page } = await mountPage('SingleImage', [])
+    const toastSpy = vi.spyOn(notify, 'toast')
+    api.sqliteSavePageResources.mockResolvedValueOnce({ ok: false })
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt('C:/qa/library/declined.png')]))
+
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+    expect(page.items).toHaveLength(0)
+    expect(toastSpy).toHaveBeenCalledWith('error', '处理失败', expect.any(String))
+    expect(toastSpy).not.toHaveBeenCalledWith('success', '添加成功', expect.any(String))
+  })
+
+
+  it('commits dropped files to the active folder without replacing the page collection', async () => {
+    const incoming = 'C:/qa/library/scoped.png'
+    const { wrapper, api, page } = await mountPage('SingleImage', [], 'qa-folder')
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt(incoming)]))
+
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+    expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('single-image', expect.objectContaining({
+      resourcePath: incoming,
+      parentFolderId: 'qa-folder',
+    }))
+    expect(page.items.map(item => item.resourcePath.value)).toEqual([incoming])
+  })
+
+  it('deduplicates confirmed bookmarks and leaves rejected database rows out of the website page', async () => {
+    const existingUrl = 'https://qa.invalid/already-present'
+    const importedUrl = 'https://qa.invalid/preserve#anchor'
+    const { wrapper, api, page } = await mountPage('Website', [{
+      id: 'qa-existing-site', name: 'Existing website', resourceType: 'website', resourcePath: existingUrl,
+    }])
+    const dialog = wrapper.getComponent(BookmarkImportDialog)
+    const addBookmarks = async () => {
+      await page.handleButtonClick({ action: 'showBookmarkImportDialog' })
+      expect(dialog.props('visible')).toBe(true)
+      dialog.vm.$emit('confirm', [
+        { name: 'Existing', url: existingUrl },
+        { name: 'Imported', url: importedUrl, tags: ['Browser folder'] },
+        { name: 'Duplicate', url: importedUrl },
+      ])
+      await flushPromises()
+    }
+    api.sqliteSavePageResources.mockResolvedValueOnce({ ok: false })
+    await addBookmarks()
+    expect(dialog.props('visible')).toBe(false)
+    expect(page.items.map(item => item.resourcePath.value)).toEqual([existingUrl])
+
+    await addBookmarks()
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(2)
+    expect(api.sqliteSavePageResources).toHaveBeenLastCalledWith('websites', [
+      expect.objectContaining({ resourcePath: existingUrl }),
+      expect.objectContaining({ name: 'Imported', resourcePath: importedUrl, tags: ['Browser folder'] }),
+    ])
+    expect(page.items.map(item => item.resourcePath.value)).toEqual([existingUrl, importedUrl])
+  })
+
 
   it('still imports same-named external files from different directories as separate resources', async () => {
     const { wrapper, api, page } = await mountPage('SingleImage', [])

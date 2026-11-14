@@ -316,6 +316,8 @@ export default {
       theme: 'light',
       version: '0.0.0',
       isLoading: true, // 应用加载状态
+      rendererMounted: false,
+      backgroundRequest: 0,
       showVersionModal: false, // 启动时版本更新弹窗（状态源保留在 App，宿主只负责显示/关闭转发）
       isInitialized: false, // 存档系统是否已初始化
       themeAppMarkFailed: false, // 主题 App mark 加载失败（回退既有产品标识）
@@ -1064,6 +1066,7 @@ export default {
       try {
         // 延迟执行，确保应用已经启动完成
         await new Promise(resolve => setTimeout(resolve, 1000))
+        if (!this.rendererMounted) return
         
         const drives = ['C:', 'D:', 'E:', 'F:', 'G:']
         
@@ -1105,6 +1108,7 @@ export default {
     // 预热资源页面
     prefetchResourceViews() {
       const run = () => {
+        if (!this.rendererMounted) return
         const loaders: Array<() => Promise<any>> = [
           () => import('./components/ResourceView.vue')
         ]
@@ -1131,7 +1135,9 @@ export default {
     async reloadCustomPages() {
       try {
         // 从配置文件读取页面列表（需要 await）
-        this.pages = await pageConfigManager.getPages()
+        const pages = await pageConfigManager.getPages()
+        if (!this.rendererMounted) return
+        this.pages = pages
 
         // 更新 viewConfig
         this.pages.forEach(page => {
@@ -1155,6 +1161,7 @@ export default {
         if (this.$router) {
           await updateDynamicRoutes(this.$router)
         }
+        if (!this.rendererMounted) return
 
         // 当前页面如果变为隐藏/已删除（仅资源视图会有 pageConfig）则回退
         const currentRouteName = this.$route.name as string
@@ -1443,32 +1450,29 @@ export default {
       return config?.description || '无描述'
     },
     async applyBackgroundImage(imagePath: string) {
+      const request = ++this.backgroundRequest
+      this.backgroundImagePath = imagePath
+      if (!imagePath) {
+        this.backgroundImageUrl = ''
+        return
+      }
+
+      let url = imagePath
       try {
-        this.backgroundImagePath = imagePath
-        // 使用 readFileAsDataUrl 或 getFileUrl 获取图片URL
-        if (window.electronAPI && window.electronAPI.readFileAsDataUrl) {
-          const dataUrl = await window.electronAPI.readFileAsDataUrl(imagePath)
-          if (dataUrl) {
-            this.backgroundImageUrl = dataUrl
-            console.log('背景图片已应用:', imagePath)
-            return
-          }
+        const dataUrl = await window.electronAPI?.readFileAsDataUrl?.(imagePath)
+        if (!this.rendererMounted || request !== this.backgroundRequest) return
+        if (dataUrl) {
+          url = dataUrl
+        } else {
+          const result = await window.electronAPI?.getFileUrl?.(imagePath)
+          if (result?.success && result.url) url = result.url
         }
-        // 降级到 getFileUrl
-        if (window.electronAPI && window.electronAPI.getFileUrl) {
-          const result = await window.electronAPI.getFileUrl(imagePath)
-          if (result && result.success && result.url) {
-            this.backgroundImageUrl = result.url
-            console.log('背景图片已应用（通过getFileUrl）:', imagePath)
-            return
-          }
-        }
-        // 如果都失败了，尝试直接使用路径（可能不工作，但至少不会报错）
-        console.warn('无法获取背景图片URL，尝试使用原始路径:', imagePath)
-        this.backgroundImageUrl = imagePath
       } catch (error) {
         console.error('应用背景图片失败:', error)
-        this.backgroundImageUrl = ''
+        url = ''
+      }
+      if (this.rendererMounted && request === this.backgroundRequest) {
+        this.backgroundImageUrl = url
       }
     },
     
@@ -1538,19 +1542,38 @@ export default {
         }
       }
     },
+    subscribeTabProjection() {
+      if (this._tabStateMounted) return
+      this._tabStateMounted = true
+      if (window.electronAPI?.onTabStateChanged) {
+        this._tabStateUnsubscribe = window.electronAPI.onTabStateChanged((projection) => {
+          if (!this._tabStateMounted) return
+          this.isMainRenderer = true
+          this.applyTabProjection(projection)
+        })
+      }
+    },
+    unsubscribeTabProjection() {
+      this._tabStateMounted = false
+      if (this._tabStateUnsubscribe) {
+        this._tabStateUnsubscribe()
+        this._tabStateUnsubscribe = null
+      }
+    },
     async hydrateTabProjection() {
       if (!window.electronAPI || !window.electronAPI.tabGetAll) return false
       try {
         const result = await window.electronAPI.tabGetAll()
-        if (!result.success) return false
+        if (!this._tabStateMounted || !result.success) return false
         this.isMainRenderer = true
         const responseRevision = Number.isInteger(result.revision) ? result.revision : null
-        if (this._tabStateMounted && result.success && (responseRevision !== null ? responseRevision > this.tabProjection.revision : this.tabProjection.revision < 0)) {
+        if (responseRevision !== null ? responseRevision > this.tabProjection.revision : this.tabProjection.revision < 0) {
           this.applyTabProjection({ revision: responseRevision === null ? 0 : responseRevision, opId: Number.isInteger(result.opId) ? result.opId : 0, activeTabId: result.activeTabId || 'home-tab', pendingTabId: result.pendingTabId || null, activeSurfaceStatus: result.activeSurfaceStatus || 'confirmed', tabs: result.tabs || [] })
         }
         return true
       } catch (error) {
-        if (this._tabStateMounted && this.tabProjection.revision < 0) this.applyTabProjection({ revision: 0, opId: 0, activeTabId: 'home-tab', tabs: [{ id: 'home-tab', title: '主页', isHome: true }] })
+        if (!this._tabStateMounted) return false
+        if (this.tabProjection.revision < 0) this.applyTabProjection({ revision: 0, opId: 0, activeTabId: 'home-tab', tabs: [{ id: 'home-tab', title: '主页', isHome: true }] })
         if ((this.$route.meta as any)?.isFolderWindow !== true) console.warn('初始化标签页状态失败:', error)
         return false
       }
@@ -1701,7 +1724,7 @@ export default {
     async loadSafetyKeySettings() {
       try {
         const settings = await saveManager.loadSettings()
-        if (settings) {
+        if (this.rendererMounted && settings) {
           this.safetyKeyEnabled = settings.safetyKeyEnabled || false
           this.safetyKeyUrl = settings.safetyKeyUrl || ''
           await this.setupSafetyKeyListener(settings.safetyKeyShortcut)
@@ -1716,6 +1739,7 @@ export default {
       try {
         if (window.electronAPI && window.electronAPI.checkWinRARInstalled) {
           const result = await window.electronAPI.checkWinRARInstalled()
+          if (!this.rendererMounted) return
           
           if (result.success) {
             this.winRARInstalled = result.installed
@@ -1759,7 +1783,13 @@ export default {
       } catch (error) {
         console.error('设置安全键监听失败:', error)
       }
-    }
+    },
+    subscribeBackgroundChanges() {
+      this._backgroundImageChangedHandler = async (event: CustomEvent) => {
+        await this.applyBackgroundImage(event.detail?.path || '')
+      }
+      window.addEventListener('background-image-changed', this._backgroundImageChangedHandler as EventListener)
+    },
   },
   created() {
     // Subscribe before child resource views mount so no session-change event can
@@ -1793,6 +1823,7 @@ export default {
     })
   },
   async mounted() {
+    this.rendererMounted = true
     this._exitNavigationGuard = this.$router.beforeEach(() => !this.applicationExitBlocked)
     // Keep themed navigation assets in sync with the appearance singleton.
     // Register before init(), because init() broadcasts the resolved theme immediately.
@@ -1813,14 +1844,9 @@ export default {
     // BrowserWindow, then keep the same subscription for the normal main shell.
     let tabProjectionHydrated = false
     if ((this.$route.meta as any)?.isFolderWindow === true && this.$route.query.workspaceTabId !== undefined) {
-      this._tabStateMounted = true
-      if (window.electronAPI?.onTabStateChanged) {
-        this._tabStateUnsubscribe = window.electronAPI.onTabStateChanged((projection) => {
-          this.isMainRenderer = true
-          this.applyTabProjection(projection)
-        })
-      }
+      this.subscribeTabProjection()
       tabProjectionHydrated = await this.hydrateTabProjection()
+      if (!this.rendererMounted) return
     }
 
     // Phase 11: folder-window shell — skip main window initialization
@@ -1830,13 +1856,16 @@ export default {
       this.batchImportCoordinator.setGlobalNotify({ toast: (type: string, title: string, msg: string) => { try { notificationService.toast(type, title, msg) } catch {} } })
       try {
         await saveManager.initialize()
+        if (!this.rendererMounted) return
         // 第21阶段 Round 1：folder window 初始化 appearance（每个 renderer 仅一套监听）
         await appearanceManager.init()
+        if (!this.rendererMounted) return
         const settings = await saveManager.loadSettings()
+        if (!this.rendererMounted) return
         this.safetyKeyEnabled = settings?.safetyKeyEnabled || false
         this.safetyKeyUrl = settings?.safetyKeyUrl || ''
       } catch {}
-      this.isLoading = false
+      if (this.rendererMounted) this.isLoading = false
       return
     }
 
@@ -1849,15 +1878,7 @@ export default {
     // keydown 监听、watcher 或焦点清理函数（避免新旧两套并存）。
 
     // 标签投影先订阅再 hydration，revision 负责丢弃竞态中的旧响应。
-    if (!this._tabStateMounted) {
-      this._tabStateMounted = true
-      if (window.electronAPI?.onTabStateChanged) {
-        this._tabStateUnsubscribe = window.electronAPI.onTabStateChanged((projection) => {
-          this.isMainRenderer = true
-          this.applyTabProjection(projection)
-        })
-      }
-    }
+    this.subscribeTabProjection()
     if (!tabProjectionHydrated) void this.hydrateTabProjection()
     this.initWorkspaceStartPage()
     this.initWorkspaceStartNavigation()
@@ -1888,8 +1909,10 @@ export default {
     // 读取版本号
     try {
       const packageJson = await import('../package.json')
+      if (!this.rendererMounted) return
       this.version = packageJson.version || '0.0.0'
     } catch (error) {
+      if (!this.rendererMounted) return
       console.warn('无法读取版本号:', error)
       this.version = '0.0.0'
     }
@@ -1898,30 +1921,33 @@ export default {
     try {
       console.log('正在初始化存档系统...')
       const initSuccess = await saveManager.initialize()
+      if (!this.rendererMounted) return
       if (initSuccess) {
         console.log('✅ 存档系统初始化成功')
-        this.isInitialized = true // 标记初始化完成
       } else {
         console.warn('⚠️ 存档系统初始化失败，但应用将继续运行')
-        this.isInitialized = true // 即使失败也标记为完成，避免阻塞
       }
     } catch (error) {
       console.error('存档系统初始化出错:', error)
-      this.isInitialized = true // 即使出错也标记为完成，避免阻塞
     }
+    if (!this.rendererMounted) return
+    this.isInitialized = true
 
     // 初始化自定义页面管理器
     // ✨ 新版：使用 PageConfigManager（异步操作，需要 await）
     try {
       await this.reloadCustomPages()
+      if (!this.rendererMounted) return
       console.log('✅ 页面配置加载成功:', this.pages.length, '个页面')
       console.log('📄 页面列表:', this.pages.map(p => `${p.name}(${p.id})`).join(', '))
     } catch (error) {
       console.error('❌ 页面配置加载失败:', error)
     }
+    if (!this.rendererMounted) return
 
     // 加载并恢复最后访问页面（读取/校验/导航/失败回退的唯一实现位于 useNavigation.restoreLastView）
     const lastView = await this.navigation.restoreLastView()
+    if (!this.rendererMounted) return
     console.log('🎯 已设置当前页面为:', lastView)
 
     // 监听路由变化（插件视图关闭、导航状态持久化；筛选器由 GenericResourceView 本地持有）
@@ -1946,10 +1972,13 @@ export default {
     // Round 23A-17：通知/Alert/Confirm 服务单例绑定已迁入 GlobalDialogHost（宿主挂载时执行）。
     // App.vue 不再通过 $refs 初始化这些服务单例；notificationService 仅保留 folder-window 通知转发。
 
+    // 外观初始化会广播背景状态，先注册主窗口的接收端。
+    this.subscribeBackgroundChanges()
     // 第21阶段 Round 1：唯一 appearance 初始化入口（App 不再独立读取旧 theme/background）
     // loadSettings → migrate → normalize(known) → 投影 → 应用 → 必要时保存一次
     try {
       const appearanceResult = await appearanceManager.init()
+      if (!this.rendererMounted) return
       const settings = appearanceResult.settings || {}
 
       // 加载个性化设置（非 appearance 字段，仅文案）
@@ -1966,7 +1995,9 @@ export default {
       // appearanceManager.init 内部已回退 auto（不丢失原设置）
     }
 
+    if (!this.rendererMounted) return
     await this.checkFirstLoginAchievement()
+    if (!this.rendererMounted) return
 
     // 在后台异步打印磁盘信息，不阻塞启动流程
     this.printDiskInfo().catch(error => {
@@ -1978,22 +2009,28 @@ export default {
     
     // 开始应用使用时长跟踪（唯一实现位于 useAppUsageTracking）
     await this.usageTracking.start()
+    if (!this.rendererMounted) return
     
     // 加载安全键设置
     await this.loadSafetyKeySettings()
+    if (!this.rendererMounted) return
     
     // 加载自动备份设置（唯一实现位于 useBackgroundTasks；register 只注册一次设置变更监听）
     this.backgroundTasks.register()
     await this.backgroundTasks.loadAutoBackupSettings()
+    if (!this.rendererMounted) return
     
     // 检测 WinRAR 安装状态
     await this.checkWinRARInstallation()
+    if (!this.rendererMounted) return
     
     // 初始化插件系统
     try {
       console.log('正在初始化插件系统...')
       await pluginManager.scanPlugins()
+      if (!this.rendererMounted) return
       await pluginManager.loadEnabledPlugins()
+      if (!this.rendererMounted) return
       console.log('✅ 插件系统初始化完成')
       
       // 更新插件导航项
@@ -2001,6 +2038,7 @@ export default {
     } catch (error) {
       console.error('插件系统初始化失败:', error)
     }
+    if (!this.rendererMounted) return
     
     // 监听插件导航项更新事件
     this.handlePluginNavigationUpdate = () => {
@@ -2037,18 +2075,6 @@ export default {
     }
     window.addEventListener('home-open-batch-import', this._homeOpenBatchImportHandler)
 
-    // 监听背景图片变化事件（稳定实例字段引用，卸载时对称移除）
-    this._backgroundImageChangedHandler = async (event: CustomEvent) => {
-      const { path } = event.detail
-      this.backgroundImagePath = path || ''
-      if (path) {
-        await this.applyBackgroundImage(path)
-      } else {
-        this.backgroundImageUrl = ''
-      }
-    }
-    window.addEventListener('background-image-changed', this._backgroundImageChangedHandler as EventListener)
-    
     // 监听安全键设置变化事件（稳定实例字段引用，卸载时对称移除）
     this._safetyKeyChangedHandler = async (event: CustomEvent) => {
       const { enabled, url } = event.detail
@@ -2077,34 +2103,31 @@ export default {
     // 根据存档 hasShowUpdateDialog 决定是否显示版本更新弹窗
     try {
       const settings = await saveManager.loadSettings()
-      if (settings && settings.hasShowUpdateDialog !== true) {
+      if (this.rendererMounted && settings && settings.hasShowUpdateDialog !== true) {
         this.$nextTick(() => {
-          this.showVersionModal = true
+          if (this.rendererMounted) this.showVersionModal = true
         })
       }
     } catch (e) {
       // 读取失败时默认显示一次
       this.$nextTick(() => {
-        this.showVersionModal = true
+        if (this.rendererMounted) this.showVersionModal = true
       })
     }
     // this.showVersionModal = true
   },
   beforeUnmount() {
+    this.rendererMounted = false
     this._gameRunningStore?.disconnect(this)
     this._gameRunningStore = null
     this._exitNavigationGuard?.()
     // GlobalBatchImportHost owns coordinator.close() on unmount; App only drops its source marker.
     this.workspaceStartImportOwner = null
-    this._tabStateMounted = false
+    this.unsubscribeTabProjection()
     this.tabCreatePending = false
     if (this._tabActionUnsubscribe) {
       this._tabActionUnsubscribe()
       this._tabActionUnsubscribe = null
-    }
-    if (this._tabStateUnsubscribe) {
-      this._tabStateUnsubscribe()
-      this._tabStateUnsubscribe = null
     }
     if (this._sidebarEscapeHandler) {
       document.removeEventListener('keydown', this._sidebarEscapeHandler)
@@ -2113,6 +2136,7 @@ export default {
     this.teardownNavigationOverlayFocus()
     // Round 22C3：卸载时清理左侧导航栏拖拽监听器与 body 样式（幂等；拖拽未结束也清理）
     this.shell.dispose()
+    this.navigation.dispose()
     // Round 22C4：卸载时清理自动备份定时器与设置变更监听（幂等）
     this.backgroundTasks.dispose()
     // 第21阶段 Round 1：释放 appearance 监听（matchMedia 移除，防泄漏）

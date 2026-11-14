@@ -2,6 +2,7 @@ import { compileStyle, parse } from '@vue/compiler-sfc'
 import { mount } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import postcss from 'postcss'
 import { toRaw } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import type { SidebarFooterItem, SidebarNavChild, SidebarNavGroup, SidebarNavItem, SidebarPluginNavigationItem } from '../components/app-shell/types'
@@ -491,7 +492,28 @@ describe('品牌、窄栏和滚动布局合同', () => {
     expect(menuCss).toContain('grid-template-columns: 56px;')
     expect(menuCss).toMatch(/\.grm-desktop-navigation__primary-scroll\[data-v-nav-menu\]\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/s)
     expect(menuCss).toMatch(/\.grm-desktop-navigation__category-items\[data-v-nav-menu\]\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/s)
-    expect([...menuCss.matchAll(/overflow-y:\s*(?:auto|scroll)/g)]).toHaveLength(2)
+    const stylesheet = postcss.parse(menuCss)
+    const scrollers: Array<{ selector: string; container?: string }> = []
+    stylesheet.walkDecls('overflow-y', decl => {
+      if (!['auto', 'scroll'].includes(decl.value) || decl.parent?.type !== 'rule') return
+      const owner = decl.parent.parent
+      scrollers.push({
+        selector: decl.parent.selector,
+        ...(owner?.type === 'atrule' && owner.name === 'container' ? { container: owner.params } : {}),
+      })
+    })
+    expect(scrollers).toEqual([
+      { selector: '.grm-desktop-navigation__primary-scroll[data-v-nav-menu]' },
+      { selector: '.grm-desktop-navigation__category-items[data-v-nav-menu]' },
+      {
+        selector: '.grm-desktop-navigation__category-column[data-v-nav-menu]',
+        container: 'grm-navigation-menu (max-height: 320px)',
+      },
+    ])
+    const compactMenu = stylesheet.nodes.find(node => node.type === 'atrule' &&
+      node.name === 'container' && node.params === 'grm-navigation-menu (max-height: 320px)')
+    expect(compactMenu?.toString())
+      .toMatch(/\.grm-desktop-navigation__category-items\[data-v-nav-menu\]\s*\{[^}]*overflow:\s*visible/s)
     expect(brandCss).toMatch(/\.grm-desktop-brand\[data-v-nav-brand\]\s*\{[^}]*width:\s*56px[^}]*height:\s*56px/s)
     expect(footerCss).toMatch(/\.grm-desktop-user-summary\[data-v-nav-footer\]\s*\{[^}]*flex:\s*0 0 auto[^}]*flex-direction:\s*column/s)
     expect(footerCss).toContain('width: 56px;')

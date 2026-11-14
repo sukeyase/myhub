@@ -926,21 +926,36 @@ describe('SettingsView 父退出终止与取消边界', () => {
       mounted.host.querySelector<HTMLButtonElement>('[data-category="' + category + '"]')!.click()
       await flushBoundedUiWork()
       const owner = callPublicMethod(mounted, 'resolveSettingsExitOwner', []) as {
-        updateSetting?: (key: string, value: unknown) => void
         prepareExit: (id: string) => Promise<ExitResult>
       }
       expect(owner).toBeTruthy()
-      if (category === 'videos') owner.updateSetting!('videoPlayMode', 'external')
+      const videoSelect = mounted.host.querySelector<HTMLSelectElement>('select[data-testid="open-with-default-video"]')
+      if (category === 'videos') {
+        expect(videoSelect).toBeTruthy()
+        videoSelect!.value = 'system'
+        videoSelect!.dispatchEvent(new Event('change', { bubbles: true }))
+        await flushBoundedUiWork()
+        expect(saveCallsFor(mounted)).toHaveLength(1)
+        expectSaveSnapshot(saveCallsFor(mounted)[0], {
+          resourceOpenWith: expect.objectContaining({ defaults: expect.objectContaining({ video: { mode: 'system' } }) }),
+        })
+      }
+      const previousSaveCount = saveCallsFor(mounted).length
       const heldSave = createDeferred<boolean>('basic final snapshot', () => false)
       queuedSaveResponses.push(heldSave)
       const first = observePromise(callPublicPromise(mounted, 'prepareExit', ['basic-first']), 'basic first')
       await flushBoundedUiWork()
       expectObservedPending(first)
-      expect(saveCallsFor(mounted)).toHaveLength(1)
-      if (category === 'videos') {
+      expect(saveCallsFor(mounted)).toHaveLength(previousSaveCount + 1)
+      if (videoSelect) {
         expect(mounted.host.querySelector<HTMLFieldSetElement>('fieldset')?.disabled).toBe(true)
-        owner.updateSetting!('videoPlayMode', 'internal')
-        expectSaveSnapshot(saveCallsFor(mounted)[0], { videoPlayMode: 'external' })
+        videoSelect.value = 'internal'
+        videoSelect.dispatchEvent(new Event('change', { bubbles: true }))
+        await flushBoundedUiWork()
+        expect(saveCallsFor(mounted)).toHaveLength(previousSaveCount + 1)
+        expectSaveSnapshot(saveCallsFor(mounted)[previousSaveCount], {
+          resourceOpenWith: expect.objectContaining({ defaults: expect.objectContaining({ video: { mode: 'system' } }) }),
+        })
       }
       heldSave.resolve(false)
       await flushBoundedUiWork()
@@ -951,7 +966,11 @@ describe('SettingsView 父退出终止与取消边界', () => {
       const retry = observePromise(callPublicPromise(mounted, 'prepareExit', ['basic-retry']), 'basic retry')
       await flushBoundedUiWork()
       expectObservedExit(retry, { ok: true })
-      if (category === 'videos') expectSaveSnapshot(saveCallsFor(mounted)[saveCallsFor(mounted).length - 1], { videoPlayMode: 'external' })
+      if (videoSelect) {
+        expectSaveSnapshot(saveCallsFor(mounted)[saveCallsFor(mounted).length - 1], {
+          resourceOpenWith: expect.objectContaining({ defaults: expect.objectContaining({ video: { mode: 'system' } }) }),
+        })
+      }
       const committed = observePromise(callPublicPromise(mounted, 'commitExit', ['basic-retry']), 'basic commit')
       await flushBoundedUiWork()
       expectObservedExit(committed, { ok: true })

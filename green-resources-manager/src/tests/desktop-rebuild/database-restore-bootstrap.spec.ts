@@ -21,6 +21,7 @@ type RunOptions = {
   mainError?: Error
   platform?: string
   isPackaged?: boolean
+  executablePath?: string
   env?: Record<string, string>
   ownedProfileSelected?: boolean
   windowsStartError?: Error
@@ -69,10 +70,11 @@ const realParser = requireFromTest('../../../electron/services/database-restore-
   parseDatabaseRestoreLaunchRequest: (argv: unknown) => LaunchRequestResult
 }
 const realWindowsPortable = requireFromTest('../../../electron/utils/windows-portable') as {
-  prepareWindowsPortableStartup: (options: {
+  prepareWindowsStartupDirectory: (options: {
     platform: string
     isPackaged: boolean
     env: Record<string, string>
+    getExecutablePath: () => string
     chdir: (directory: string) => void
   }) => unknown
 }
@@ -179,6 +181,11 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
     get(_target, property) {
       if (property === 'exit') return appExit
       if (property === 'isPackaged') return options.isPackaged === true
+      if (property === 'getPath' && options.executablePath) return (name: string) => {
+        if (name !== 'exe') throw new Error('Unexpected Electron path: ' + name)
+        trace.push('app.getPath:exe')
+        return options.executablePath
+      }
       blockedOperations.push('app.' + String(property))
       throw new Error('Denied Electron app property: ' + String(property))
     },
@@ -483,6 +490,30 @@ it('moves packaged portable startup to the outer renamed executable folder befor
   expect(run.mainLoads).toBe(1)
   expect(run.processReads).toEqual(['argv', 'platform', 'env', 'chdir'])
   expect(run.exitCodes).toEqual([])
+  expect(run.blockedOperations).toEqual([])
+})
+
+it('anchors a packaged installation to the executable before opening its default library', async () => {
+  const folder = 'D:\\收藏工具\\myhub'
+  const run = runPublicEntry([], { platform: 'win32', isPackaged: true, executablePath: folder + '\\藏宝箱.exe' })
+  await run.startupSettled
+
+  expect(run.cwdChanges).toEqual([folder])
+  expect(run.trace.indexOf('process.chdir:' + folder)).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
+  expect(run.mainLoads).toBe(1)
+  expect(run.exitCodes).toEqual([])
+  expect(run.blockedOperations).toEqual([])
+})
+
+it('keeps the explicit packaged QA data root independent of the executable', async () => {
+  const run = runPublicEntry([], {
+    platform: 'win32',
+    isPackaged: true,
+    env: { GRM_TEMP_DATA_ROOT: 'D:\\owned-qa' },
+  })
+  await run.startupSettled
+  expect(run.cwdChanges).toEqual([])
+  expect(run.mainLoads).toBe(1)
   expect(run.blockedOperations).toEqual([])
 })
 

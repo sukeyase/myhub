@@ -1,12 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick, reactive } from 'vue'
+import FunUI from '../../fun-ui'
+import i18n from '../../locales'
+import type { ResourceOpenWithSettingsV1 } from '../../types/resourceOpenWith'
 import AudioSettings from '../../components/settings/AudioSettings.vue'
 import VideoSettings from '../../components/settings/VideoSettings.vue'
 import WebsiteSettings from '../../components/settings/WebsiteSettings.vue'
 
 describe('basic synchronous settings exit owners', () => {
-  it.each([AudioSettings, VideoSettings, WebsiteSettings])('owns the attempt protocol for $name', async (component) => {
-    const wrapper = mount(component, { props: { settings: { videoPlayMode: 'internal' } } })
+  it.each([
+    { component: AudioSettings, retainsCommittedReceipt: false },
+    { component: VideoSettings, retainsCommittedReceipt: true },
+    { component: WebsiteSettings, retainsCommittedReceipt: true },
+  ])('owns the attempt protocol for $component.name', async ({ component, retainsCommittedReceipt }) => {
+    const wrapper = mount(component, {
+      props: { settings: { videoPlayMode: 'internal' } },
+      global: { plugins: [FunUI, i18n] },
+    })
     const vm = wrapper.vm as unknown as {
       prepareExit(id: string): Promise<unknown>
       commitExit(id: string): Promise<unknown>
@@ -40,27 +51,49 @@ describe('basic synchronous settings exit owners', () => {
       expect(vm.abortExit('retry')).toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
       expect(await vm.commitExit('new')).toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
     } finally { wrapper.unmount() }
-    expect(await vm.commitExit('retry')).toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
+    expect(await vm.commitExit('retry')).toEqual(retainsCommittedReceipt ? { ok: true } : { ok: false, code: 'EXIT_OWNER_ENDED' })
+    expect(await vm.commitExit('after-unmount')).toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
     expect(await vm.prepareExit('after-unmount')).toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
   })
 
-  it('blocks new Video DOM and method ingress during preparation and restores it on abort', async () => {
-    const onUpdate = vi.fn()
-    const wrapper = mount(VideoSettings, { props: { settings: { videoPlayMode: 'internal' }, 'onUpdate:settings': onUpdate } })
-    const vm = wrapper.vm as any
+  it('blocks Video open-with changes during preparation and restores them on abort', async () => {
+    const settings = reactive<{ videoPlayMode: string; resourceOpenWith?: ResourceOpenWithSettingsV1 }>({
+      videoPlayMode: 'internal',
+    })
+    const saveResourceOpenWith = vi.fn(async (candidate: unknown) => {
+      settings.resourceOpenWith = candidate as ResourceOpenWithSettingsV1
+      return { ok: true }
+    })
+    const wrapper = mount(VideoSettings, {
+      props: { settings, saveResourceOpenWith },
+      global: { plugins: [FunUI, i18n] },
+    })
+    const select = wrapper.get<HTMLSelectElement>('select[data-testid="open-with-default-video"]')
     try {
-      await wrapper.get('select').setValue('external')
-      expect(wrapper.emitted('update:settings')).toEqual([[{ key: 'videoPlayMode', value: 'external' }]])
-      await vm.prepareExit('lock')
+      await select.setValue('system')
+      await flushPromises()
+      expect(saveResourceOpenWith).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        defaults: expect.objectContaining({ video: { mode: 'system' } }),
+      }), {})
+      await expect(wrapper.vm.prepareExit('lock')).resolves.toEqual({ ok: true })
+      await nextTick()
       expect(wrapper.get('fieldset').element.disabled).toBe(true)
-      vm.updateSetting('videoPlayMode', 'internal')
-      await wrapper.get('select').trigger('change')
-      expect(wrapper.emitted('update:settings')).toHaveLength(1)
-      vm.abortExit('lock')
-      vm.updateSetting('videoPlayMode', 'internal')
-      expect(wrapper.emitted('update:settings')).toHaveLength(2)
+      select.element.value = 'internal'
+      select.element.dispatchEvent(new Event('change', { bubbles: true }))
+      await flushPromises()
+      expect(saveResourceOpenWith).toHaveBeenCalledTimes(1)
+      expect(wrapper.vm.abortExit('lock')).toEqual({ ok: true })
+      await nextTick()
+      expect(wrapper.get('fieldset').element.disabled).toBe(false)
+      await select.setValue('internal')
+      await flushPromises()
+      expect(saveResourceOpenWith).toHaveBeenCalledTimes(2)
+      expect(saveResourceOpenWith).toHaveBeenLastCalledWith(expect.objectContaining({
+        defaults: expect.objectContaining({ video: { mode: 'internal' } }),
+      }), {})
     } finally { wrapper.unmount() }
-    vm.updateSetting('videoPlayMode', 'external')
-    expect(onUpdate).toHaveBeenCalledTimes(2)
+    select.element.dispatchEvent(new Event('change', { bubbles: true }))
+    await flushPromises()
+    expect(saveResourceOpenWith).toHaveBeenCalledTimes(2)
   })
 })
