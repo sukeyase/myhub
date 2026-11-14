@@ -2,7 +2,7 @@
 
 藏宝箱把游戏、漫画、影音和网页收在一个可搜索的 Windows 收藏库里。当前版本为 **0.1.0 开发候选**，由 sukeyase 维护。
 
-[使用说明](https://github.com/sukeyase/myhub/blob/13b8a85dd37c1de94848e3cb73f3290262adf6cd/green-resources-manager/docs/user-guide.md) · [验收状态](https://github.com/sukeyase/myhub/blob/13b8a85dd37c1de94848e3cb73f3290262adf6cd/green-resources-manager/docs/release-status.md) · [English](README_EN.md)
+[使用说明](https://github.com/sukeyase/myhub/blob/ec4815be56522b7287bc71edc1d0eacdbb3541ac/green-resources-manager/docs/user-guide.md) · [验收状态](https://github.com/sukeyase/myhub/blob/ec4815be56522b7287bc71edc1d0eacdbb3541ac/green-resources-manager/docs/release-status.md) · [English](README_EN.md)
 
 ## 当前能力
 
@@ -14,6 +14,6 @@
 
 ## 源码与归属
 
-[0.1.0 开发源码](https://github.com/sukeyase/myhub/tree/13b8a85dd37c1de94848e3cb73f3290262adf6cd) · [源码来源和清理状态](https://github.com/sukeyase/myhub/blob/13b8a85dd37c1de94848e3cb73f3290262adf6cd/green-resources-manager/docs/source-ownership.md)
+[0.1.0 开发源码](https://github.com/sukeyase/myhub/tree/ec4815be56522b7287bc71edc1d0eacdbb3541ac) · [源码来源和清理状态](https://github.com/sukeyase/myhub/blob/ec4815be56522b7287bc71edc1d0eacdbb3541ac/green-resources-manager/docs/source-ownership.md)
 
 默认分支承载项目说明。开发分支还保留部分需要替换的上游源码与界面依赖。新增自有代码采用 [MIT](LICENSE)，沿用代码保留[原许可证](LICENSE.upstream.txt)。组件、素材与作品的归属见[来源说明](NOTICE.md)。
