@@ -205,6 +205,7 @@ async function mountSearch(): Promise<VueWrapper> {
     shallowMount(SearchView, {
       global: {
         plugins: [i18n, router],
+        stubs: { AppSearchField: false },
       },
     }),
   )

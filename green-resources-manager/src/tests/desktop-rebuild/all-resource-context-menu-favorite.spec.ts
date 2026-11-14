@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import Database from 'better-sqlite3'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -203,7 +203,6 @@ async function mountGrv(options: {
 } = {}) {
   currentPageRows = options.pageRows ?? []
   setActivePinia(createPinia())
-  const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
   const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
   await pageConfigLoader.ready()
   const router = createRouter({
@@ -298,6 +297,27 @@ function deferred<T>() {
   const promise = new Promise<T>((done) => { resolve = done })
   return { promise, resolve }
 }
+
+let GenericResourceView: typeof import('../../components/GenericResourceView.vue')['default']
+beforeAll(async () => {
+  const priorBridge = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+  Object.defineProperty(window, 'electronAPI', {
+    configurable: true,
+    value: { readJsonFile: async (filePath: string) => {
+      if (filePath === 'configs/pages/pageOrder.json') return { success: true, data: pageOrder }
+      if (filePath === 'configs/pages/GamePage.json') return { success: true, data: GAME_PAGE }
+      return { success: false, error: 'not found' }
+    } },
+  })
+  try {
+    GenericResourceView = (await import('../../components/GenericResourceView.vue')).default
+    const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
+    await pageConfigLoader.ready()
+  } finally {
+    if (priorBridge) Object.defineProperty(window, 'electronAPI', priorBridge)
+    else Reflect.deleteProperty(window, 'electronAPI')
+  }
+}, 15000)
 
 beforeEach(() => {
   previousElectronApi = (window as any).electronAPI
@@ -408,14 +428,15 @@ describe('all-resource context-menu favorite owner', () => {
       ...leaf,
       id: `favorite-${leaf.identity}`,
       json: makeResourceJson(leaf.rawType, `favorite-${leaf.identity}`, {
+        folderSize: 1,
         retainedField: { seed: leaf.identity },
         categoryIds: [`category-${leaf.identity}`],
       }),
     }))
     leaves[0].json.parentFolderId = cacheFolderId
     const sameIdRows = [
-      { table: 'games', pageId: 'games', rawType: 'game', id: 'same-cross-type', json: makeResourceJson('game', 'same-cross-type', { retainedField: 'game-row' }) },
-      { table: 'software', pageId: 'software', rawType: 'software', id: 'same-cross-type', json: makeResourceJson('software', 'same-cross-type', { retainedField: 'software-row' }) },
+      { table: 'games', pageId: 'games', rawType: 'game', id: 'same-cross-type', json: makeResourceJson('game', 'same-cross-type', { folderSize: 1, retainedField: 'game-row' }) },
+      { table: 'software', pageId: 'software', rawType: 'software', id: 'same-cross-type', json: makeResourceJson('software', 'same-cross-type', { folderSize: 1, retainedField: 'software-row' }) },
     ]
     const allRows = [...leaves, ...sameIdRows]
     const db = new Database(fixture.dbPath)

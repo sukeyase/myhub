@@ -258,10 +258,6 @@ function isResolvedCoverSource(value) {
   return /^(?:https?:\/\/|data:|file:|archive:\/\/)/.test(value)
 }
 
-function isAbsoluteCoverPath(value) {
-  return /^(?:[a-z]:[\\/]|[\\/])/i.test(value)
-}
-
 /**
  * 安全获取资源属性值的辅助函数
  * 如果属性是 ResourceField，返回其 value；否则直接返回属性值
@@ -1471,7 +1467,7 @@ export default {
     async loadCoverSource(value, bridge) {
       let source = ''
       try {
-        const path = isAbsoluteCoverPath(value) ? value : await coverManager.getCoverUrl(value)
+        const path = await coverManager.resolveCoverPath(value)
         if (isResolvedCoverSource(path)) {
           source = path
         } else if (bridge.readFileAsDataUrl) {

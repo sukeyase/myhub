@@ -4,11 +4,13 @@
  */
 import saveManager from './SaveManager.ts'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
+import { ResourceField } from '@resources/base/ResourceField.ts'
+import { localCoverUrl } from './localCoverUrl'
 
 /**
  * 封面字段列表，所有可能包含封面路径的字段
  */
-const COVER_FIELDS = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath']
+const COVER_FIELDS = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'] as const
 
 /**
  * 资源类型到保存目录的映射
@@ -27,157 +29,97 @@ const RESOURCE_TYPE_TO_DIR_MAP: Record<string, string> = {
   Other: 'other'
 }
 
-/**
- * 获取资源类型对应的目录名
- */
 function getResourceTypeDir(resourceType: string): string {
   return RESOURCE_TYPE_TO_DIR_MAP[resourceType] || 'other'
 }
 
-/**
- * 检查封面路径是否需要处理（不是相对路径且不是特殊协议）
- */
-function shouldProcessCover(coverPath: string): boolean {
-  if (!coverPath || typeof coverPath !== 'string') return false
-  
-  // 如果是相对路径（相对于 SaveData 目录），不需要处理
-  if (!coverPath.includes(':') && !coverPath.startsWith('file://') && !coverPath.startsWith('archive://') && !coverPath.startsWith('http://') && !coverPath.startsWith('https://') && !coverPath.startsWith('data:')) {
-    return false
-  }
-  
-  return true
+type CoverField = typeof COVER_FIELDS[number]
+type CoverPatch = Partial<Record<CoverField, ResourceField<string> | { value: string } | string>>
+type CoverWriteResult = { success: boolean; coverPath?: string }
+type CoverPathResult = { success: boolean; fullPath?: string }
+
+function coverSourceKind(source: string): 'local' | 'relative' | 'embedded' | 'url' | 'unsupported' {
+  if (!source.trim() || source.includes('\0')) return 'unsupported'
+  if (/^data:/i.test(source)) return 'embedded'
+  if (/^(?:https?:\/\/|archive:\/\/|file:)/i.test(source)) return 'url'
+  if (/^(?:[a-z]:[\\/]|\\\\|\/)/i.test(source)) return 'local'
+  if (/^[a-z][\w+.-]*:/i.test(source)) return 'unsupported'
+  return 'relative'
 }
 
-/**
- * 检查封面路径是否是 dataURL 格式
- */
-function isDataUrl(coverPath: string): boolean {
-  return coverPath.startsWith('data:')
-}
-
-/**
- * 从资源数据中提取封面字段
- */
-function extractCoverFromResource(resource: any): { field: string; value: string } | null {
+function extractCoverFromResource(resource: object) {
   for (const field of COVER_FIELDS) {
-    const value = BaseResources.extractPrimitiveValue(resource[field])
-    if (value && typeof value === 'string' && value.trim() !== '') {
-      return { field, value }
-    }
+    if (!(field in resource)) continue
+    const original = (resource as Record<string, unknown>)[field]
+    const source = BaseResources.extractPrimitiveValue(original)
+    if (typeof source === 'string' && source.trim()) return { field, original, source }
   }
   return null
 }
 
-/**
- * 处理单个资源的封面，保存到 cover 文件夹
- * @param resource - 资源对象
- * @param resourceType - 资源类型（Game, Image, Video 等）
- * @param resourceId - 资源 ID
- * @returns Promise<处理后的资源对象>
- */
+function copyCoverField(original: unknown, coverPath: string): CoverPatch[CoverField] {
+  if (original instanceof ResourceField) {
+    const field = new ResourceField<string>({
+      defaultValue: original.defaultValue,
+      saveable: original.saveable,
+      editType: original.editType ?? undefined,
+    })
+    field.value = coverPath
+    return field
+  }
+  if (original && typeof original === 'object' && 'value' in original) {
+    return { ...original, value: coverPath }
+  }
+  return coverPath
+}
+
+/** Return only the persisted cover field. The caller owns committing it to the current resource. */
 export async function processCoverForResource(
-  resource: any, 
-  resourceType: string, 
-  resourceId: string
-): Promise<any> {
+  resource: object,
+  resourceType: string,
+  resourceId: string,
+): Promise<CoverPatch | null> {
+  const api = window.electronAPI
+  const cover = api ? extractCoverFromResource(resource) : null
+  if (!cover) return null
+
+  const kind = coverSourceKind(cover.source)
+  const save = kind === 'local' ? api.saveCoverToFolder : kind === 'embedded' ? api.saveCoverFromDataUrl : null
+  if (typeof save !== 'function') return null
+
   try {
-    if (!window.electronAPI) {
-      console.warn('[CoverManager] Electron API 不可用，跳过封面处理')
-      return resource
-    }
-    
-    // 提取封面信息
-    const coverInfo = extractCoverFromResource(resource)
-    if (!coverInfo) {
-      console.log('[CoverManager] 资源没有封面信息，跳过处理')
-      return resource
-    }
-    
-    const { field, value: coverPath } = coverInfo
-    
-    // 检查是否需要处理
-    if (!shouldProcessCover(coverPath)) {
-      console.log('[CoverManager] 封面路径不需要处理:', coverPath)
-      return resource
-    }
-    
-    // 获取 SaveData 目录
-    const saveDataDir = saveManager.dataDirectory
-    const typeDir = getResourceTypeDir(resourceType)
-    
-    let result: any
-    
-    if (isDataUrl(coverPath)) {
-      // 处理 dataURL
-      console.log('[CoverManager] 保存 dataURL 封面到文件夹:', { resourceType, resourceId })
-      result = await window.electronAPI.saveCoverFromDataUrl(coverPath, saveDataDir, typeDir, resourceId)
-    } else {
-      // 处理文件路径
-      console.log('[CoverManager] 复制封面到文件夹:', { coverPath, resourceType, resourceId })
-      result = await window.electronAPI.saveCoverToFolder(coverPath, saveDataDir, typeDir, resourceId)
-    }
-    
-    if (result?.success && result?.coverPath) {
-      console.log('[CoverManager] 封面处理成功:', result.coverPath)
-      
-      // 更新资源对象中的封面字段
-      const newResource = { ...resource }
-      
-      // 更新找到的封面字段
-      if (newResource[field] && typeof newResource[field] === 'object' && 'value' in newResource[field]) {
-        newResource[field].value = result.coverPath
-      } else {
-        newResource[field] = result.coverPath
-      }
-      
-      return newResource
-    } else {
-      console.warn('[CoverManager] 封面处理失败:', result?.error)
-      return resource
-    }
-  } catch (error) {
-    console.error('[CoverManager] 处理封面时出错:', error)
-    return resource
+    const result: CoverWriteResult = await save(
+      cover.source, saveManager.dataDirectory, getResourceTypeDir(resourceType), resourceId,
+    )
+    if (!result?.success || !result.coverPath) return null
+    return { [cover.field]: copyCoverField(cover.original, result.coverPath) }
+  } catch {
+    // The original source remains displayable when copying the cover fails.
+    return null
   }
 }
 
-/**
- * 获取封面的完整 URL 用于显示
- * @param coverPath - 封面路径（可以是相对路径或绝对路径）
- * @returns Promise<string> - 完整的 URL 路径
- */
-export async function getCoverUrl(coverPath: string): Promise<string> {
+/** Resolve portable paths against the selected profile before local file IPC. */
+export async function resolveCoverPath(coverPath: string): Promise<string> {
+  if (coverSourceKind(coverPath) !== 'relative') return coverPath
   try {
-    if (!coverPath || typeof coverPath !== 'string') {
-      return ''
-    }
-    
-    // 如果是特殊协议，直接返回
-    if (coverPath.startsWith('file://') || 
-        coverPath.startsWith('archive://') || 
-        coverPath.startsWith('http://') || 
-        coverPath.startsWith('https://') || 
-        coverPath.startsWith('data:')) {
-      return coverPath
-    }
-    
-    // 检查 Electron API 是否可用
-    if (!window.electronAPI || !window.electronAPI.getCoverFullPath) {
-      // 如果没有 API，尝试直接返回
-      return coverPath
-    }
-    
-    // 获取完整路径
-    const result = await window.electronAPI.getCoverFullPath(coverPath, saveManager.dataDirectory)
-    if (result?.success && result?.fullPath) {
-      return result.fullPath
-    }
-    
-    return coverPath
-  } catch (error) {
-    console.error('[CoverManager] 获取封面 URL 失败:', error)
-    return coverPath
+    const result: CoverPathResult | undefined = await window.electronAPI?.getCoverFullPath?.(
+      coverPath, saveManager.dataDirectory,
+    )
+    if (result?.success && result.fullPath) return result.fullPath
+  } catch {
+    // Keep the original relative source if the profile resolver is not available.
   }
+  return coverPath
+}
+
+/** Provide a browser-ready source for direct image consumers such as folder cards. */
+export async function getCoverUrl(coverPath: string): Promise<string> {
+  if (typeof coverPath !== 'string') return ''
+  const path = await resolveCoverPath(coverPath)
+  const kind = coverSourceKind(path)
+  if (kind === 'unsupported') return ''
+  return kind === 'local' ? localCoverUrl(path) : path
 }
 
 // ---- Phase 9: Folder Cover Management ----
@@ -332,9 +274,7 @@ export async function getStagingPreviewDataUrl(
 export default {
   processCoverForResource,
   getCoverUrl,
-  extractCoverFromResource,
-  shouldProcessCover,
-  getResourceTypeDir,
+  resolveCoverPath,
   cacheFolderCover,
   finalizeFolderCover,
   discardStaging,
