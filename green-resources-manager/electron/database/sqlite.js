@@ -848,97 +848,86 @@ function notifyResourceTagsCommitted(onTagsCommitted) {
   try { onTagsCommitted() } catch (_) { /* the database commit already succeeded */ }
 }
 
-/**
- * 保存资源到对应的资源表（id + jsonData 格式）
- * @param {string} resourceType - 资源类型（表名）
- * @param {any} resource - 资源数据
- * @param {() => void} [onTagsCommitted] - 在资源与 Tag 索引事务提交后调用
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
-async function saveResourceToTable(resourceType, resource, onTagsCommitted) {
-  let db = null
-  try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    db = new Database(dbPath)
+function prepareJsonRowUpsert(db, table) {
+  return db.prepare(`
+    INSERT INTO "${table}" (id, jsonData, timestamp, version)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      jsonData = excluded.jsonData,
+      timestamp = excluded.timestamp,
+      version = excluded.version
+  `)
+}
 
-    if (!resource || !resource.id) {
-      return { ok: false, code: 'INVALID_INPUT', message: '资源缺少 id 字段' }
+// Use one writer per IMMEDIATE transaction so row data and its tag index commit together.
+function createResourceWriter(db) {
+  const statements = new Map()
+  const maintainTags = tagIndexTableExists(db)
+
+  return (table, identity, resource) => {
+    const payload = normalizeResourcePayloadForSave(db, table, resource, identity)
+    if (!payload.ok) throw bizError(payload.code)
+
+    let upsert = statements.get(table)
+    if (!upsert) {
+      upsert = prepareJsonRowUpsert(db, table)
+      statements.set(table, upsert)
     }
+    upsert.run(resource.id, payload.jsonToStore, payload.timestamp, payload.version)
 
-    // settings / user 与资源表统一结构 (id, jsonData, timestamp, version)
-    // Phase 12: 该分支保持原有语义，完全不经过收藏继承 helper
-    if (resourceType === 'settings' || resourceType === 'user') {
-      db.exec(`
-        CREATE TABLE IF NOT EXISTS "${resourceType}" (
-          id TEXT PRIMARY KEY DEFAULT 'main',
-          jsonData TEXT NOT NULL,
-          timestamp TEXT,
-          version TEXT
-        )
-      `)
-      const jsonToStore = (typeof resource.jsonData === 'string')
-        ? resource.jsonData
-        : JSON.stringify(resource)
-      const timestamp = resource.timestamp != null ? resource.timestamp : new Date().toISOString()
-      const version = resource.version != null ? resource.version : null
-      const insertStmt = db.prepare(`INSERT OR REPLACE INTO "${resourceType}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
-      insertStmt.run(resource.id, jsonToStore, timestamp, version)
+    if (maintainTags) {
+      const stored = JSON.parse(payload.jsonToStore)
+      syncEntityTagsTx(db, {
+        entityKind: 'resource',
+        resourceType: identity,
+        resourceId: resource.id,
+        tags: Array.isArray(stored?.tags) ? stored.tags : [],
+      })
+    }
+  }
+}
+
+async function saveResourceToTable(resourceType, resource, onTagsCommitted) {
+  if (!resource?.id) return { ok: false, code: 'INVALID_INPUT', message: '资源缺少 id 字段' }
+
+  let db
+  try {
+    const isProfile = profileTables.has(resourceType)
+    const identity = canonicalResourceIdentity(resourceType)
+    const table = isProfile ? resourceType : identityToTableName(identity)
+    if (!table) return { ok: false, code: 'INVALID_INPUT', message: 'invalid resourceType' }
+
+    const Database = require('better-sqlite3')
+    db = new Database(getDatabasePath())
+
+    if (isProfile) {
+      // The archive editor supports raw JSON wrappers and arbitrary row IDs.
+      ensureProfileTable(db, table)
+      const json = typeof resource.jsonData === 'string' ? resource.jsonData : JSON.stringify(resource)
+      prepareJsonRowUpsert(db, table).run(
+        resource.id,
+        json,
+        resource.timestamp ?? new Date().toISOString(),
+        resource.version ?? null,
+      )
       return { ok: true }
     }
 
-    const safeTableName = resolveTableName(resourceType)
-    if (!safeTableName) {
-      return { ok: false, code: 'INVALID_INPUT', message: 'invalid resourceType' }
-    }
     ensureResourceTablesExist(db)
-
-    const requestedIdentity = canonicalResourceIdentity(resourceType)
-    if (!requestedIdentity) {
-      return { ok: false, code: 'INVALID_INPUT', message: 'invalid resourceType' }
-    }
-
-    // Phase 12: "读取既有 isFavorite + 载荷规范化 + 写入"必须原子完成。
-    // IMMEDIATE 写事务在 SELECT 前取得写保留锁，其他连接（含 favorite-set）
-    // 在提交/回滚前无法写库 —— 禁止以"同一连接"或广播替代该原子性。
-    const run = db.transaction(() => {
-      const norm = normalizeResourcePayloadForSave(db, safeTableName, resource, requestedIdentity)
-      if (!norm.ok) {
-        const e = new Error(norm.code)
-        e.bizCode = norm.code
-        throw e
-      }
-      db.prepare(`INSERT OR REPLACE INTO "${safeTableName}" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
-        .run(resource.id, norm.jsonToStore, norm.timestamp, norm.version)
-
-      // Phase 17: Tag 索引使用真实持久化载荷中的 identity 和 tags
-      if (tagIndexTableExists(db)) {
-        let persistedTags = []
-        try {
-          const p = JSON.parse(norm.jsonToStore)
-          if (p && typeof p === 'object' && !Array.isArray(p)) {
-            persistedTags = Array.isArray(p.tags) ? p.tags : []
-          }
-        } catch (_) { /* malformed — skip tag sync */ }
-        syncEntityTagsTx(db, {
-          entityKind: 'resource',
-          resourceType: requestedIdentity,
-          resourceId: resource.id,
-          tags: persistedTags,
-        })
-      }
-    })
-    run.immediate()
+    db.transaction(() => createResourceWriter(db)(table, identity, resource)).immediate()
     notifyResourceTagsCommitted(onTagsCommitted)
-
     return { ok: true }
-  } catch (err) {
-    console.error(`[SQLite] 保存资源到 ${resourceType} 表失败:`, err && err.message)
-    return mapSaveError(err)
+  } catch (error) {
+    return mapSaveError(error)
   } finally {
-    try { if (db && db.open) db.close() } catch (_) { /* 关闭失败不掩盖主结果 */ }
+    try {
+      if (db?.open) db.close()
+    } catch {
+      // Closing cannot change the transaction result.
+    }
   }
 }
+
 
 async function addResourceToPage(pageId, resourceType, resourceId) {
   const pageTable = legacyPageIdToPageTableName(pageId)
@@ -988,9 +977,8 @@ async function savePageResources(pageId, resources, onTagsCommitted) {
     ensureResourceTablesExist(db)
 
     const count = db.transaction(() => {
-      const resourceWrites = new Map()
+      const writeResource = createResourceWriter(db)
       const pageEntries = []
-      const maintainTags = tagIndexTableExists(db)
 
       for (const resource of resources) {
         if (!resource?.id) continue
@@ -999,27 +987,10 @@ async function savePageResources(pageId, resources, onTagsCommitted) {
         const table = identityToTableName(identity)
         if (!table) continue
 
-        const saved = normalizeResourcePayloadForSave(db, table, resource, identity)
-        if (!saved.ok) throw bizError(saved.code)
-
-        let write = resourceWrites.get(table)
-        if (!write) {
-          write = db.prepare('INSERT OR REPLACE INTO "' + table + '" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)')
-          resourceWrites.set(table, write)
-        }
-        write.run(resource.id, saved.jsonToStore, saved.timestamp, saved.version)
+        writeResource(table, identity, resource)
         pageEntries.push({ id: resource.id, table })
-
-        if (maintainTags) {
-          const stored = JSON.parse(saved.jsonToStore)
-          syncEntityTagsTx(db, {
-            entityKind: 'resource',
-            resourceType: identity,
-            resourceId: resource.id,
-            tags: Array.isArray(stored?.tags) ? stored.tags : [],
-          })
-        }
       }
+
 
       const quotedPage = '"' + pageTable + '"'
       db.exec('CREATE TABLE IF NOT EXISTS ' + quotedPage +
@@ -1409,9 +1380,7 @@ function writeProfileRow(table, value, metadata = {}) {
   const timestamp = metadata.timestamp ?? new Date().toISOString()
   const version = metadata.version ?? require('../../package.json').version
   return withProfileTable(table, db => {
-    db.prepare('INSERT INTO "' + table + '" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?) ' +
-      'ON CONFLICT(id) DO UPDATE SET jsonData=excluded.jsonData, timestamp=excluded.timestamp, version=excluded.version'
-    ).run(profileRow, json, timestamp, version)
+    prepareJsonRowUpsert(db, table).run(profileRow, json, timestamp, version)
     return { ok: true }
   })
 }

@@ -146,6 +146,7 @@ function createMainWiringHarness(
     exit: vi.fn(),
     relaunch: vi.fn(),
     getAppPath: () => 'C:\\fixture\\app',
+    getName: () => 'myhub-test',
     getVersion: () => '0.0.0-test',
     getPath: () => 'C:\\fixture\\user-data',
   }

@@ -94,7 +94,7 @@ function createPdfDocument(numPages: number): PdfDocumentDouble {
       width: 600 * scale,
       height: 800 * scale,
     })),
-    render: vi.fn(() => ({ promise: Promise.resolve() })),
+    render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
   }
 
   return {
@@ -185,19 +185,14 @@ function installCanvasContext(): void {
   )
 }
 
-function mountReader(filePath: string, initialPage = 1): VueWrapper {
+function mountReader(filePath: string, initialPage = 1, attachTo?: HTMLElement): VueWrapper {
   const wrapper = mount(PdfReader, {
+    attachTo,
     props: { filePath, initialPage, initialScale: 1 },
     global: { stubs: { AppIcon: true } },
   })
   activeWrapper = wrapper
   return wrapper
-}
-
-async function advanceReaderStartup(): Promise<void> {
-  // PdfReader has two existing waits: 100 ms for worker setup and 50 ms before reading the file.
-  await vi.advanceTimersByTimeAsync(150)
-  await flushMicrotasks()
 }
 
 async function flushMicrotasks(): Promise<void> {
@@ -223,8 +218,6 @@ function bytesFromPdfData(data: unknown): number[] {
 }
 
 afterEach(async () => {
-  // Advance only the reader's bounded startup delay, then unmount and settle any owned deferreds.
-  await vi.advanceTimersByTimeAsync(150)
   activeWrapper?.unmount()
   activeWrapper = undefined
 
@@ -235,7 +228,6 @@ afterEach(async () => {
   }
   await flushMicrotasks()
 
-  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   restoreElectronApi?.()
@@ -245,7 +237,6 @@ afterEach(async () => {
 })
 
 it('keeps the newer file when an older PDF load resolves later', async () => {
-  vi.useFakeTimers()
   installCanvasContext()
 
   const pathA = '/synthetic/A.pdf'
@@ -262,12 +253,12 @@ it('keeps the newer file when an older PDF load resolves later', async () => {
   )
   const wrapper = mountReader(pathA)
 
-  await advanceReaderStartup()
+  await flushMicrotasks()
   expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
 
   await wrapper.setProps({ filePath: pathB })
-  await advanceReaderStartup()
+  await flushMicrotasks()
   expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA, pathB])
   expect(getDocumentMock).toHaveBeenCalledTimes(2)
   expect(harness.fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
@@ -290,7 +281,6 @@ it('keeps the newer file when an older PDF load resolves later', async () => {
 })
 
 it('does not let an older PDF rejection replace the newer document state', async () => {
-  vi.useFakeTimers()
   installCanvasContext()
 
   const pathA = '/synthetic/A.pdf'
@@ -310,12 +300,12 @@ it('does not let an older PDF rejection replace the newer document state', async
   )
   const wrapper = mountReader(pathA)
 
-  await advanceReaderStartup()
+  await flushMicrotasks()
   expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
 
   await wrapper.setProps({ filePath: pathB })
-  await advanceReaderStartup()
+  await flushMicrotasks()
   expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([pathA, pathB])
   expect(getDocumentMock).toHaveBeenCalledTimes(2)
   expect(harness.fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
@@ -340,7 +330,6 @@ it('does not let an older PDF rejection replace the newer document state', async
 })
 
 it('destroys the owned loading task and ignores a late completion after unmount', async () => {
-  vi.useFakeTimers()
   installCanvasContext()
 
   const filePath = '/synthetic/A.pdf'
@@ -352,7 +341,7 @@ it('destroys the owned loading task and ignores a late completion after unmount'
   )
   const wrapper = mountReader(filePath)
 
-  await advanceReaderStartup()
+  await flushMicrotasks()
   expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([filePath])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
 
@@ -373,7 +362,6 @@ it('destroys the owned loading task and ignores a late completion after unmount'
 })
 
 it('keeps public page navigation and zoom events working for a loaded document', async () => {
-  vi.useFakeTimers()
   installCanvasContext()
 
   const filePath = '/synthetic/C.pdf'
@@ -387,7 +375,7 @@ it('keeps public page navigation and zoom events working for a loaded document',
   )
   const wrapper = mountReader(filePath)
 
-  await advanceReaderStartup()
+  await flushMicrotasks()
   expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([filePath])
   expect(getDocumentMock).toHaveBeenCalledTimes(1)
   expect(wrapper.get('.page-info').text()).toContain('第 1 / 3 页')
@@ -415,7 +403,6 @@ it('keeps public page navigation and zoom events working for a loaded document',
 })
 
 it('renders the initially visible PDF pages into their canvases on first load', async () => {
-  vi.useFakeTimers()
 
   const contextByCanvas = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>()
   const contextRequests: Array<{ canvas: HTMLCanvasElement; contextId: string }> = []
@@ -465,7 +452,7 @@ it('renders the initially visible PDF pages into their canvases on first load', 
   )
   const wrapper = mountReader(filePath)
 
-  await advanceReaderStartup()
+  await flushMicrotasks()
 
   expect(harness.readFileAsDataUrl.mock.calls.map(([path]) => path)).toEqual([filePath])
   expect(harness.fetchMock).toHaveBeenCalledTimes(1)
@@ -501,7 +488,6 @@ it('renders the initially visible PDF pages into their canvases on first load', 
 
 
 it('restores the saved page viewport after close and reopen, once neighboring canvases are sized', async () => {
-  vi.useFakeTimers()
   installCanvasContext()
 
   const filePath = '/synthetic/C.pdf'
@@ -517,7 +503,7 @@ it('restores the saved page viewport after close and reopen, once neighboring ca
   )
 
   const first = mountReader(filePath)
-  await advanceReaderStartup()
+  await flushMicrotasks()
   await first.get('button.btn-nav[title="下一页"]').trigger('click')
   await flushMicrotasks()
   const pageEvents = first.emitted('page-changed') ?? []
@@ -527,10 +513,13 @@ it('restores the saved page viewport after close and reopen, once neighboring ca
   activeWrapper = undefined
   expect(firstDocument.destroy).toHaveBeenCalledTimes(1)
 
-  const reopened = mountReader(filePath, savedPage)
+  const reopened = mountReader(filePath, savedPage, document.body)
   const content = reopened.get('.pdf-content').element as HTMLDivElement
   const scrollTo = vi.fn(({ top }: ScrollToOptions) => { content.scrollTop = top ?? 0 })
   Object.defineProperty(content, 'scrollTo', { configurable: true, value: scrollTo })
+  // Connect the reader so the fixture can expose a computed padding value.
+  content.style.paddingTop = '20px'
+  expect(getComputedStyle(content).paddingTop).toBe('20px')
   // Model browser layout: canvas heights are assigned by PDF.js rendering. The
   // saved page starts after its preceding rendered neighbor, plus padding/gap.
   vi.spyOn(content, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect)
@@ -543,11 +532,110 @@ it('restores the saved page viewport after close and reopen, once neighboring ca
     return { top } as DOMRect
   })
 
-  await advanceReaderStartup()
+  await flushMicrotasks()
 
   expect(reopened.get('.page-info').text()).toContain('第 2 / 3 页')
   expect(reopened.findAll('canvas').map(canvas => canvas.attributes('data-page'))).toEqual(['1', '2', '3'])
   expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 820, behavior: 'auto' })
   expect((reopened.get('canvas[data-page="2"]').element as HTMLCanvasElement).getBoundingClientRect().top).toBe(120)
   expect(reopened.emitted('page-changed')).toBeUndefined()
+})
+
+it('waits for a cancelled canvas render before drawing the latest zoom', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/C.pdf'
+  const interrupted = deferred<void>()
+  const cancel = vi.fn()
+  const render = vi.fn()
+    .mockReturnValueOnce({ promise: interrupted.promise, cancel })
+    .mockImplementation(() => ({ promise: Promise.resolve(), cancel: vi.fn() }))
+  const document: PdfDocumentDouble = {
+    numPages: 1,
+    getPage: vi.fn(async () => ({
+      getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+      render,
+    })),
+    destroy: vi.fn(async () => undefined),
+  }
+  const ready = deferred<PdfDocumentDouble>()
+  ready.resolve(document)
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('C')]]), [createLoadingTask(ready)])
+  const wrapper = mountReader(filePath)
+
+  try {
+    await flushMicrotasks()
+    expect(render).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('button.btn-toolbar[title="放大"]').trigger('click')
+    await wrapper.get('button.btn-toolbar[title="放大"]').trigger('click')
+    await flushMicrotasks()
+    expect(cancel).toHaveBeenCalledExactlyOnceWith()
+    expect(render).toHaveBeenCalledTimes(1)
+
+    interrupted.reject(new Error('Rendering cancelled'))
+    await flushMicrotasks()
+    const canvas = wrapper.get('canvas[data-page="1"]').element as HTMLCanvasElement
+    expect(render).toHaveBeenCalledTimes(2)
+    expect(canvas.style.width).toBe('900px')
+    expect(canvas.style.transform).toBe('')
+    expect(wrapper.get('.zoom-info').text()).toBe('150%')
+    expect(wrapper.emitted('scale-changed')).toEqual([[1.25], [1.5]])
+    expect(wrapper.find('.error-content').exists()).toBe(false)
+  } finally {
+    interrupted.reject(new Error('Released test render'))
+  }
+})
+
+it('reports the selected PDF page before its canvas is ready when the reader closes immediately', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/C.pdf'
+  const pendingCanvas = deferred<void>()
+  const cancel = vi.fn()
+  const page = {
+    getViewport: vi.fn(() => ({ width: 600, height: 800 })),
+    render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
+  }
+  const delayedPage = {
+    getViewport: page.getViewport,
+    render: vi.fn(() => ({ promise: pendingCanvas.promise, cancel })),
+  }
+  const document: PdfDocumentDouble = {
+    numPages: 3,
+    getPage: vi.fn(async (number: number) => number === 3 ? delayedPage : page),
+    destroy: vi.fn(async () => undefined),
+  }
+  const loaded = deferred<PdfDocumentDouble>()
+  loaded.resolve(document)
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('C')]]), [createLoadingTask(loaded)])
+  const pageChanged = vi.fn()
+  const wrapper = mount(PdfReader, {
+    props: { filePath },
+    attrs: { onPageChanged: pageChanged },
+    global: { stubs: { AppIcon: true } },
+  })
+  activeWrapper = wrapper
+
+  try {
+    await flushMicrotasks()
+    expect(pageChanged).not.toHaveBeenCalled()
+    expect(delayedPage.render).not.toHaveBeenCalled()
+
+    const next = wrapper.get<HTMLButtonElement>('button.btn-nav[title="下一页"]')
+    expect(next.element.disabled).toBe(false)
+    const click = next.trigger('click')
+    expect(pageChanged).toHaveBeenCalledExactlyOnceWith(2)
+    await click
+    await flushMicrotasks()
+    expect(delayedPage.render).toHaveBeenCalledTimes(1)
+    expect(pendingCanvas.isSettled()).toBe(false)
+
+    wrapper.unmount()
+    activeWrapper = undefined
+    expect(cancel).toHaveBeenCalledTimes(1)
+    pendingCanvas.resolve(undefined)
+    await flushMicrotasks()
+    expect(pageChanged).toHaveBeenCalledExactlyOnceWith(2)
+  } finally {
+    pendingCanvas.resolve(undefined)
+  }
 })

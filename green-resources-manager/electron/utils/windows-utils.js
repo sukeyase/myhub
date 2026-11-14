@@ -42,6 +42,22 @@ public static class MyHubWindowApi
         return GetWindowThreadProcessId(foreground, out owner) == 0 ? 0 : owner;
     }
 
+    public static string[] VisibleWindowOwners()
+    {
+        var entries = new System.Collections.Generic.List<string>();
+        entries.Add("foreground=" + GetForegroundWindow().ToInt64().ToString(
+            System.Globalization.CultureInfo.InvariantCulture));
+        EnumWindows(delegate(IntPtr window, IntPtr parameter) {
+            uint owner;
+            if (IsWindowVisible(window) && GetWindowThreadProcessId(window, out owner) != 0) {
+                entries.Add(window.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "=" + owner.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return entries.ToArray();
+    }
+
     public static int RequestMinimize(uint processId)
     {
         int requests = 0;
@@ -66,6 +82,7 @@ function encodeScript(body) {
 
 const scripts = {
   foreground: encodeScript(`${WINDOW_API}\n[Console]::WriteLine([MyHubWindowApi]::ForegroundProcessId())`),
+  windowOwners: encodeScript(`${WINDOW_API}\n[MyHubWindowApi]::VisibleWindowOwners()`),
   title: encodeScript(`
 $target = Get-Process -Id ([int]$env:MYHUB_WINDOW_TARGET_PID) -ErrorAction SilentlyContinue
 if ($target) { [Console]::WriteLine($target.MainWindowTitle) }
@@ -134,6 +151,38 @@ function readCounter(output, message) {
 async function getActiveWindowPID() {
   requireWindows()
   return readCounter(await runPowerShell(scripts.foreground), '无法解析 PID')
+}
+
+function captureSourceHandle(sourceId) {
+  const match = /^window:(-?\d+):\d+$/.exec(sourceId)
+  return match ? BigInt.asIntN(64, BigInt(match[1])).toString() : null
+}
+
+async function getWindowSourceOwners(sourceIds) {
+  requireWindows()
+  const output = await runPowerShell(scripts.windowOwners)
+  const byHandle = new Map()
+  let foregroundHandle = null
+  for (const line of output.split(/\r?\n/)) {
+    const parts = /^(foreground|-?\d+)=(-?\d+)$/.exec(line)
+    if (!parts) continue
+    const [, handle, value] = parts
+    if (handle === 'foreground') foregroundHandle = value
+    else {
+      const pid = processId(value)
+      if (pid !== null) byHandle.set(handle, pid)
+    }
+  }
+
+  const owners = new Map()
+  let foregroundSourceId = null
+  for (const sourceId of sourceIds) {
+    const handle = captureSourceHandle(sourceId)
+    if (handle === null || !byHandle.has(handle)) continue
+    owners.set(sourceId, byHandle.get(handle))
+    if (handle === foregroundHandle) foregroundSourceId = sourceId
+  }
+  return { owners, foregroundSourceId }
 }
 
 async function getWindowTitleByPID(pid) {
@@ -218,6 +267,7 @@ async function getDiskType(filePath) {
 module.exports = {
   isWindows,
   getActiveWindowPID,
+  getWindowSourceOwners,
   getWindowTitleByPID,
   getAllWindowTitlesByPID,
   getParentProcessID,

@@ -17,12 +17,6 @@ const mockSaveManager = vi.hoisted(() => ({
   loadUserProfile: vi.fn(),
   saveUserProfile: vi.fn(),
   getUsageTimeSnapshot: vi.fn(),
-  loadGames: vi.fn(),
-  loadImages: vi.fn(),
-  loadVideos: vi.fn(),
-  loadNovels: vi.fn(),
-  loadWebsites: vi.fn(),
-  loadAudios: vi.fn(),
 }))
 
 vi.mock('../utils/SaveManager.ts', () => ({ default: mockSaveManager }))
@@ -152,40 +146,22 @@ function makeUserProfile() {
 function makePageData() {
   return {
     games: [
-      { folderSize: 1024, playCount: 1, playTime: 3600 },
+      { folderSize: 1024, playCount: 1, playTime: 3600, addedDate: localIso(2026, 10, 1, 10, 0, 0) },
       { folderSize: 2048, playCount: 0, playTime: 300 },
     ],
-    images: [{ clickCount: 1 }, { clickCount: 3 }],
-    videos: [{ clickCount: 2 }, { clickCount: 4 }],
-    'anime-series': [{ clickCount: 1 }],
-    novels: [{ clickCount: 0 }],
+    images: [{ clickCount: 1, addedDate: localIso(2026, 9, 30, 10, 0, 0) }, { clickCount: 3 }],
+    videos: [{ clickCount: 2, addedDate: localIso(2026, 10, 1, 12, 0, 0) }, { clickCount: 4 }],
+    'anime-series': [{ clickCount: 1, addedDate: localIso(2026, 10, 1, 13, 0, 0) }],
+    novels: [{ clickCount: 0, addedDate: localIso(2026, 10, 2, 10, 0, 0) }],
     websites: [{ clickCount: 1 }, { clickCount: 2 }],
     audio: [{ clickCount: 2 }],
   }
 }
 
-function makeMonthlyData() {
-  return {
-    games: [{ addedDate: localIso(2026, 10, 1, 10, 0, 0) }],
-    images: [{ addedDate: localIso(2026, 9, 30, 10, 0, 0) }],
-    videos: [{ addedDate: localIso(2026, 10, 2, 10, 0, 0) }],
-    novels: [{ addedDate: localIso(2026, 10, 3, 10, 0, 0) }],
-    websites: [],
-    audios: [],
-  }
-}
-
 function setupMocks() {
-  const monthly = makeMonthlyData()
   mockSaveManager.loadUserProfile.mockImplementation(async () => makeUserProfile())
   mockSaveManager.saveUserProfile.mockResolvedValue(undefined)
   mockSaveManager.getUsageTimeSnapshot.mockResolvedValue({ sessionSeconds: 1800, totalSeconds: 45000 })
-  mockSaveManager.loadGames.mockResolvedValue(monthly.games)
-  mockSaveManager.loadImages.mockResolvedValue(monthly.images)
-  mockSaveManager.loadVideos.mockResolvedValue(monthly.videos)
-  mockSaveManager.loadNovels.mockResolvedValue(monthly.novels)
-  mockSaveManager.loadWebsites.mockResolvedValue(monthly.websites)
-  mockSaveManager.loadAudios.mockResolvedValue(monthly.audios)
 }
 
 function deferred<T>() {
@@ -482,39 +458,27 @@ describe('StatisticsView presentation contract', () => {
     expect(components.every((component) => component.props('loading') === false)).toBe(true)
   })
 
-  it('keeps original monthly report copy and controls its six-load refresh state', async () => {
-    const pendingGames = deferred<unknown[]>()
-    mockSaveManager.loadGames
-      .mockImplementationOnce(async () => makeMonthlyData().games)
-      .mockImplementationOnce(() => pendingGames.promise)
-
-    const { wrapper } = await mountStatistics()
-
+  it('counts new media from SQLite and refreshes both views from the same read', async () => {
+    const { wrapper, electronApi } = await mountStatistics()
     expect(wrapper.find('.grm-desktop-statistics__report-title h6').text()).toBe('2026年十月月度报告')
     expect(wrapper.find('.grm-desktop-statistics__report-title p').text()).toBe('数据统计时间：2026年10月1日 - 1日')
     expect(wrapper.find('.grm-desktop-statistics__overview-number').text()).toBe('3')
-    const monthlyLoaders = [
-      mockSaveManager.loadGames,
-      mockSaveManager.loadImages,
-      mockSaveManager.loadVideos,
-      mockSaveManager.loadNovels,
-      mockSaveManager.loadWebsites,
-      mockSaveManager.loadAudios,
-    ]
-    expect(monthlyLoaders.map((load) => load.mock.calls.length)).toEqual([1, 1, 1, 1, 1, 1])
 
+    const pendingGames = deferred<{ ok: boolean; data: ReturnType<typeof makePageData>['games'] }>()
+    electronApi.sqliteGetPageData.mockImplementationOnce(() => pendingGames.promise)
     const refresh = wrapper.get('.grm-desktop-statistics__refresh')
     try {
       await refresh.trigger('click')
       await nextTick()
       expect((refresh.element as HTMLButtonElement).disabled).toBe(true)
     } finally {
-      pendingGames.resolve([])
+      pendingGames.resolve({ ok: true, data: [] })
       await flushPromises()
     }
 
     expect((refresh.element as HTMLButtonElement).disabled).toBe(false)
-    expect(monthlyLoaders.map((load) => load.mock.calls.length)).toEqual([2, 2, 2, 2, 2, 2])
+    expect(electronApi.sqliteGetPageData).toHaveBeenCalledTimes(14)
+    expect(wrapper.find('.grm-desktop-statistics__overview-number').text()).toBe('2')
   })
 
   it('updates the active session and clears only its own interval on unmount', async () => {

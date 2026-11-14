@@ -248,6 +248,8 @@
 import saveManager from '../../utils/SaveManager.ts'
 import AppIcon from '../../components/common/AppIcon.vue'
 
+const statisticsPageIds = ['games', 'images', 'videos', 'anime-series', 'novels', 'websites', 'audio'] as const
+
 type StatisticsExitResult = { ok: true } | { ok: false; code: string }
 
 type StatisticsExitOperation = {
@@ -367,6 +369,7 @@ export default {
       ],
       isLoading: true,
       isLoadingReport: false,
+      mediaStatisticsRequest: 0,
       // 各媒体类型的详细统计
       gameStats: {
         count: 0,
@@ -400,7 +403,7 @@ export default {
         title: '',
         subtitle: '',
         overview: {
-          newMediaCount: 0
+          newMediaCount: 0 as number | string
         }
       }
     }
@@ -925,45 +928,42 @@ export default {
       }
     },
     async loadMediaStatistics() {
+      const request = ++this.mediaStatisticsRequest
+      const api = window.electronAPI
+      const now = new Date()
+      this.isLoading = true
+      this.isLoadingReport = true
+      const isCurrent = () => this.isStatisticsViewActive && request === this.mediaStatisticsRequest
+
       try {
-        this.isLoading = true
-        console.log('开始加载媒体统计数据...')
-        
-        const api = (window as any).electronAPI
-        if (!api?.sqliteGetPageData) {
-          this.isLoading = false
-          return
+        if (!api?.sqliteGetPageData) return
+        const pages = await Promise.all(statisticsPageIds.map(async id => {
+          const response = await api.sqliteGetPageData(id)
+          if (!response?.ok || !Array.isArray(response.data)) throw new Error('Media page unavailable: ' + id)
+          return response.data
+        }))
+        if (!isCurrent()) return
+        const [games, images, videos, animeFolders, novels, websites, audios] = pages
+        const videoLibrary = [...videos, ...animeFolders]
+        for (const [type, count] of [
+          ['games', games.length], ['images', images.length], ['videos', videoLibrary.length],
+          ['novels', novels.length], ['websites', websites.length], ['audios', audios.length],
+        ]) {
+          this.updateMediaCount(type, count)
         }
-        const pageIds = ['games', 'images', 'videos', 'anime-series', 'novels', 'websites', 'audio'] as const
-        const results = await Promise.all(pageIds.map((id) => api.sqliteGetPageData(id)))
-        const [games, images, videos, animeFolders, novels, websites, audios] = results.map((r: any) => (r?.ok ? (r.data ?? []) : []))
-        
-        this.updateMediaCount('games', games.length)
-        this.updateMediaCount('images', images.length)
-        this.updateMediaCount('videos', videos.length + animeFolders.length)
-        this.updateMediaCount('novels', novels.length)
-        this.updateMediaCount('websites', websites.length)
-        this.updateMediaCount('audios', audios.length)
-        
-        this.calculateDetailedStats(games, images, [...videos, ...animeFolders], novels, websites, audios)
-        
-        console.log('媒体统计数据加载完成:', {
-          游戏: games.length,
-          图片: images.length,
-          视频: videos.length,
-          小说: novels.length,
-          网站: websites.length,
-          音频: audios.length
-        })
-        
+        this.calculateDetailedStats(games, images, videoLibrary, novels, websites, audios)
+        this.updateMonthlyReport(pages, now)
       } catch (error) {
-        console.error('加载媒体统计数据失败:', error)
-        // 显示错误状态
-        this.mediaStats.forEach(stat => {
-          stat.count = '?'
-        })
+        if (isCurrent()) {
+          console.error('加载媒体统计数据失败:', error)
+          this.mediaStats.forEach(stat => { stat.count = '?' })
+          this.updateMonthlyReport(null, now)
+        }
       } finally {
-        this.isLoading = false
+        if (isCurrent()) {
+          this.isLoading = false
+          this.isLoadingReport = false
+        }
       }
     },
     updateMediaCount(type, count) {
@@ -1109,65 +1109,26 @@ export default {
         return `${seconds}秒`
       }
     },
-    async generateMonthlyReport() {
-      try {
-        this.isLoadingReport = true
-        console.log('开始生成月度报告...')
-        
-        // 获取当前月份信息
-        const now = new Date()
-        const currentYear = now.getFullYear()
-        const currentMonth = now.getMonth() + 1
-        const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', 
-                           '七月', '八月', '九月', '十月', '十一月', '十二月']
-        
-        // 设置报告标题
-        this.currentMonthReport.title = `${currentYear}年${monthNames[currentMonth - 1]}月度报告`
-        this.currentMonthReport.subtitle = `数据统计时间：${currentYear}年${currentMonth}月1日 - ${now.getDate()}日`
-        
-        // 并行加载所有媒体数据
-        const [games, images, videos, novels, websites, audios] = await Promise.all([
-          saveManager.loadGames(),
-          saveManager.loadImages(),
-          saveManager.loadVideos(),
-          saveManager.loadNovels(),
-          saveManager.loadWebsites(),
-          saveManager.loadAudios()
-        ])
-        
-        // 计算本月新增媒体数量
-        const currentMonthStart = new Date(currentYear, currentMonth - 1, 1)
-        const newMediaCount = this.calculateNewMediaCount([games, images, videos, novels, websites, audios], currentMonthStart)
-        
-        // 更新报告数据
-        this.currentMonthReport.overview = {
-          newMediaCount
-        }
-        
-        console.log('月度报告生成完成:', this.currentMonthReport)
-        
-      } catch (error) {
-        console.error('生成月度报告失败:', error)
-      } finally {
-        this.isLoadingReport = false
+    updateMonthlyReport(pages: unknown[][] | null, now: Date) {
+      const year = now.getFullYear()
+      const month = now.getMonth()
+      const start = new Date(year, month, 1).getTime()
+      const end = new Date(year, month, now.getDate() + 1).getTime()
+      const months = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二']
+      const newMediaCount = pages === null ? '?' : pages.flat().filter(record => {
+        if (!record || typeof record !== 'object' || !('addedDate' in record)) return false
+        if (typeof record.addedDate !== 'string' || !record.addedDate) return false
+        const time = new Date(record.addedDate).getTime()
+        return time >= start && time < end
+      }).length
+      this.currentMonthReport = {
+        title: year + '年' + months[month] + '月月度报告',
+        subtitle: '数据统计时间：' + year + '年' + (month + 1) + '月1日 - ' + now.getDate() + '日',
+        overview: { newMediaCount },
       }
     },
-    calculateNewMediaCount(allMedia, monthStart) {
-      let totalNew = 0
-      allMedia.forEach(mediaList => {
-        mediaList.forEach(item => {
-          if (item.addedDate) {
-            const addedDate = new Date(item.addedDate)
-            if (addedDate >= monthStart) {
-              totalNew++
-            }
-          }
-        })
-      })
-      return totalNew
-    },
     async refreshMonthlyReport() {
-      await this.generateMonthlyReport()
+      await this.loadMediaStatistics()
     }
   },
   async mounted() {
@@ -1204,7 +1165,6 @@ export default {
     if (!this.isStatisticsViewActive || state.ended) return
     // 初始化使用时长跟踪（仅同步数据，startUsageTracking 已在 App.vue 中调用）
     await this.loadMediaStatistics()
-    await this.generateMonthlyReport()
   },
   beforeUnmount() {
     this.isStatisticsViewActive = false

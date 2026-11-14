@@ -7,6 +7,7 @@ type ChildResult = { output?: string; error?: Error & { code?: string | number }
 type ExecOptions = { shell: boolean; windowsHide: boolean; encoding: string; env: Record<string, string> }
 type Facade = {
   getActiveWindowPID(): Promise<number>
+  getWindowSourceOwners(ids: string[]): Promise<{ owners: Map<string, number>; foregroundSourceId: string | null }>
   getWindowTitleByPID(pid: string | number): Promise<string | null>
   getAllWindowTitlesByPID(pid: string | number): Promise<string[]>
   getParentProcessID(pid: string | number): Promise<number>
@@ -89,6 +90,25 @@ describe('Windows utility command transport', () => {
     })
     expect(execFile).toHaveBeenCalledTimes(5)
   })
+
+  it('maps desktop source IDs to visible HWND owners in one native snapshot', async () => {
+    const { facade, execFile } = loadFacade([
+      { output: 'foreground=12\r\n12=421\r\n13=422\r\n-2=423\r\ninvalid\r\n14=0\r\n' },
+    ])
+
+    const capture = await facade.getWindowSourceOwners([
+      'window:12:0', 'window:13:0', 'window:18446744073709551614:0', 'window:14:0', 'screen:12:0',
+    ])
+    expect(capture.foregroundSourceId).toBe('window:12:0')
+    expect([...capture.owners.entries()]).toEqual([
+      ['window:12:0', 421], ['window:13:0', 422], ['window:18446744073709551614:0', 423],
+    ])
+
+    expect(execFile).toHaveBeenCalledTimes(1)
+    const [, args] = execFile.mock.calls[0]
+    expect(Buffer.from(args[args.length - 1], 'base64').toString('utf16le')).toContain('VisibleWindowOwners()')
+  })
+
 
   it('maps diagnostics using only the drive letter and keeps non-Windows results', async () => {
     const { facade, execFile } = loadFacade([

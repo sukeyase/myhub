@@ -184,6 +184,32 @@ describe('T9: 普通保存保留数据库权威 isFavorite', () => {
     expect(u.ok).toBe(true)
   })
 
+  it('keeps existing resource and profile row IDs stable across edits', async () => {
+    const rowId = (table: 'games' | 'settings', id: string) =>
+      db.prepare(`SELECT rowid AS rowId FROM "${table}" WHERE id = ?`).get(id)
+    insertResourceRow(db, 'games', 'g1', makeResourceJson('game', 'g1'))
+    const resourceRowId = rowId('games', 'g1')
+    expect(resourceRowId).toEqual({ rowId: expect.any(Number) })
+
+    expect(await sqlite.saveResourceToTable('game', makeResourceJson('game', 'g1', { rating: 2 }))).toEqual({ ok: true })
+    expect(rowId('games', 'g1')).toEqual(resourceRowId)
+
+    expect(await sqlite.savePageResources('games', [makeResourceJson('game', 'g1', { rating: 4 })])).toEqual({ ok: true })
+    expect(rowId('games', 'g1')).toEqual(resourceRowId)
+    expect(objOf('games', 'g1').rating).toBe(4)
+
+    expect(await sqlite.saveSettingsToSqlite({ theme: 'a' })).toEqual({ ok: true })
+    const profileRowId = rowId('settings', 'main')
+    expect(profileRowId).toEqual({ rowId: expect.any(Number) })
+
+    const jsonData = '{"theme":"b", "legacyValue":true}'
+    const timestamp = '2026-07-01T12:00:00.000Z'
+    expect(await sqlite.saveResourceToTable('settings', { id: 'main', jsonData, timestamp, version: 'legacy' })).toEqual({ ok: true })
+    expect(rowId('settings', 'main')).toEqual(profileRowId)
+    expect(rawRow('settings', 'main')).toEqual({ id: 'main', jsonData, timestamp, version: 'legacy' })
+  })
+
+
   it('容器既有行历史 isFavorite=true 被普通保存被动保留（不隐式清洗）', async () => {
     insertResourceRow(db, 'audio', 'af1', makeResourceJson('audioFolder', 'af1', { isFavorite: true }))
     await sqlite.saveResourceToTable('audioFolder', makeResourceJson('audioFolder', 'af1', { isFavorite: false, description: '更新' }))

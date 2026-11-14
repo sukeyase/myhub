@@ -296,12 +296,6 @@ async function mountStatisticsFixture(readApi: UserReadApi): Promise<MountedStat
     )
     fixture.sessionDurationCallCount = () => sessionDurationSpy.mock.calls.length
 
-    trackSpy(fixture, vi.spyOn(saveManager, 'loadGames').mockResolvedValue([]))
-    trackSpy(fixture, vi.spyOn(saveManager, 'loadImages').mockResolvedValue([]))
-    trackSpy(fixture, vi.spyOn(saveManager, 'loadVideos').mockResolvedValue([]))
-    trackSpy(fixture, vi.spyOn(saveManager, 'loadNovels').mockResolvedValue([]))
-    trackSpy(fixture, vi.spyOn(saveManager, 'loadWebsites').mockResolvedValue([]))
-    trackSpy(fixture, vi.spyOn(saveManager, 'loadAudios').mockResolvedValue([]))
 
     fixture.app = createApp(StatisticsView)
     fixture.app.use(FunUI)

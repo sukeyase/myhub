@@ -2195,6 +2195,36 @@ async function findRufflePath() {
  * 获取当前运行的游戏进程数量。
  * @returns {number} 游戏进程数量。
  */
+function getScreenshotGameOwner(resourceId, pid) {
+  if (typeof resourceId !== 'string' || !resourceId.trim() || !Number.isSafeInteger(pid) || pid < 1) return null
+
+  const direct = gameProcesses.get(pid)
+  if (direct) {
+    const session = direct.session
+    // The older launch IPC has no resource ID. Its acknowledged child still owns this PID.
+    if (!direct.captureConfirmed || (session && session.resourceRef.resourceId !== resourceId)) return null
+    const isCurrent = () => gameProcesses.get(pid) === direct &&
+      (!session || (session.phase === 'running' && session.pid === pid &&
+        gameSessionsByResource.get(gameSessionResourceKey(session.resourceRef)) === session))
+    return isCurrent() ? {
+      isCurrent,
+      gameName: direct.gameName,
+      windowTitles: direct.windowTitles ?? [],
+    } : null
+  }
+
+  for (const session of gameSessionsByResource.values()) {
+    if (session.childSession !== true || session.phase !== 'running' ||
+        session.pid !== pid || session.resourceRef.resourceId !== resourceId) continue
+    const resourceKey = gameSessionResourceKey(session.resourceRef)
+    const identityKey = session.childIdentityKey
+    const isCurrent = () => gameSessionsByResource.get(resourceKey) === session &&
+      session.phase === 'running' && session.pid === pid &&
+      identityKey && boundChildProcessIdentities.get(identityKey) === session
+    if (isCurrent()) return { isCurrent, gameName: session.gameName, windowTitles: session.windowTitles ?? [] }
+  }
+  return null
+}
 function getGameProcessesCount() {
   const confirmedChildren = [...gameSessionsByResource.values()].filter(session =>
     session.childSession === true && session.phase === 'running' && Number.isSafeInteger(session.pid) &&
@@ -2594,6 +2624,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
 
     if (gameInfo.session) acknowledgeGameSession(gameInfo.session, gameInfo, windowTitles)
     acknowledged = true
+    gameInfo.captureConfirmed = true
     confirmationClosed = true
 
     return {
@@ -2775,6 +2806,7 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
 
     if (gameInfo.session) acknowledgeGameSession(gameInfo.session, gameInfo, windowTitles)
     acknowledged = true
+    gameInfo.captureConfirmed = true
     confirmationClosed = true
 
     return {
@@ -4205,6 +4237,7 @@ function registerIpcHandlers(ipcMain, getMainWindow) {
 
 module.exports = {
   getGameProcessesCount,
+  getScreenshotGameOwner,
   minimizeAllGameWindows,
   findGameInfoByPID,
   registerIpcHandlers,
