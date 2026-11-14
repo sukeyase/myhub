@@ -27,17 +27,6 @@ const fixedRoutes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/debug',
-    name: 'debug',
-    component: () => import('../pages/DebugView.vue'),
-    meta: {
-      title: 'Debug',
-      icon: '',
-      description: '用于各种调试和测试',
-      requiresFilter: false
-    }
-  },
-  {
     path: '/database',
     name: 'database',
     component: () => import('../pages/DatabaseView.vue'),

@@ -199,124 +199,6 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
   }
 
   /**
-   * 生成缩略图文件名：视频名+cover+_序号
-   */
-  const generateThumbnailFilename = async (videoName: string | null, filePath: string): Promise<string> => {
-    try {
-      // 如果没有提供视频名，从文件路径提取
-      let name = videoName
-      if (!name || !name.trim()) {
-        name = extractNameFromPath(filePath)
-      }
-      
-      // 清理文件名，移除特殊字符，只保留字母、数字、中文、下划线和连字符
-      const cleanName = name.replace(/[^\w\u4e00-\u9fa5\-_]/g, '_')
-      
-      // 获取当前最大的序号
-      const maxNumber = await getMaxThumbnailNumber(cleanName)
-      const nextNumber = maxNumber + 1
-      
-      const filename = `${cleanName}cover_${nextNumber}.jpg`
-      console.log('📝 生成缩略图文件名:', filename)
-      return filename
-    } catch (error) {
-      console.error('生成缩略图文件名失败:', error)
-      // 降级方案：使用时间戳
-      return `video_${Date.now()}.jpg`
-    }
-  }
-
-  /**
-   * 获取指定视频名的最大缩略图序号
-   */
-  const getMaxThumbnailNumber = async (videoName: string): Promise<number> => {
-    try {
-      if (!window.electronAPI || !window.electronAPI.listFiles) {
-        console.warn('Electron API 不可用，使用默认序号')
-        return 0
-      }
-
-      // 获取视频缩略图目录
-      const thumbnailDir = saveManager.thumbnailDirectories?.videos || 'SaveData/Video/Covers'
-      
-      // 列出目录中的所有文件
-      const result = await window.electronAPI.listFiles(thumbnailDir)
-      if (!result.success) {
-        console.warn('无法列出缩略图目录:', result.error)
-        return 0
-      }
-
-      const files = result.files || []
-      let maxNumber = 0
-      
-      // 查找匹配的文件名模式：视频名cover_数字.jpg
-      const pattern = new RegExp(`^${videoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}cover_(\\d+)\\.jpg$`)
-      
-      for (const file of files) {
-        const match = file.match(pattern)
-        if (match) {
-          const number = parseInt(match[1], 10)
-          if (number > maxNumber) {
-            maxNumber = number
-          }
-        }
-      }
-      
-      console.log(`📊 视频 "${videoName}" 的最大缩略图序号: ${maxNumber}`)
-      return maxNumber
-    } catch (error) {
-      console.error('获取最大缩略图序号失败:', error)
-      return 0
-    }
-  }
-
-  /**
-   * 获取文件夹视频的最大缩略图序号
-   */
-  const getMaxFolderVideoThumbnailNumber = async (folderName: string, videoName: string): Promise<number> => {
-    try {
-      if (!window.electronAPI || !window.electronAPI.listFiles) {
-        console.warn('Electron API 不可用，使用默认序号')
-        return 0
-      }
-
-      // 获取文件夹的缩略图目录
-      const thumbnailDir = `${saveManager.thumbnailDirectories?.videos || 'SaveData/Video/Covers'}/${folderName}`
-      
-      // 列出目录中的所有文件
-      const result = await window.electronAPI.listFiles(thumbnailDir)
-      if (!result.success) {
-        console.warn('无法列出文件夹缩略图目录:', result.error)
-        return 0
-      }
-
-      const files = result.files || []
-      let maxNumber = 0
-      
-      // 查找匹配的文件名模式：视频名_cover_数字.jpg
-      const pattern = new RegExp(`^${videoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_cover_(\\d+)\\.jpg$`)
-      
-      for (const file of files) {
-        // 只匹配文件名，不包含路径
-        const fileName = file.split(/[\\/]/).pop() || file
-        const match = fileName.match(pattern)
-        if (match) {
-          const number = parseInt(match[1], 10)
-          if (number > maxNumber) {
-            maxNumber = number
-          }
-        }
-      }
-      
-      console.log(`📊 文件夹 "${folderName}" 中视频 "${videoName}" 的最大缩略图序号: ${maxNumber}`)
-      return maxNumber
-    } catch (error) {
-      console.error('获取文件夹视频缩略图最大序号失败:', error)
-      return 0
-    }
-  }
-
-  /**
    * 删除旧的缩略图文件
    */
   const deleteOldThumbnail = async (thumbnailPath: string): Promise<void> => {
@@ -443,18 +325,15 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
   const generateThumbnail = async (
     filePath: string,
     videoName: string | null = null,
-    existingThumbnail: string | null = null,
     buildFileUrlFn?: (path: string) => string,
   ): Promise<string | null> => {
     const frame = await captureThumbnailFrame(filePath, buildFileUrlFn)
     if (!frame) return null
 
     try {
-      const filename = await generateThumbnailFilename(videoName, filePath)
-      const savedPath = await saveManager.saveThumbnail('videos', filename, frame)
-      if (savedPath && existingThumbnail && buildFileUrl(existingThumbnail) !== buildFileUrl(savedPath)) {
-        await deleteOldThumbnail(existingThumbnail)
-      }
+      const name = (videoName?.trim() || extractNameFromPath(filePath)).replace(/[^\w\u4e00-\u9fa5\-_]/g, '_')
+      const filename = `${name}_cover_${crypto.randomUUID()}.jpg`
+      const savedPath = await saveManager.saveThumbnail('generatedVideoCovers', filename, frame)
       return savedPath || frame
     } catch (error) {
       console.warn('[videoThumbnail] 保存视频封面失败', error)
@@ -471,7 +350,7 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
     if (!frame) return null
 
     try {
-      return await saveManager.saveThumbnail('videos', thumbnailFilename, frame)
+      return await saveManager.saveThumbnail('generatedVideoCovers', thumbnailFilename, frame)
     } catch (error) {
       console.warn('[videoThumbnail] 保存番剧封面失败', error)
       return null
@@ -494,9 +373,6 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
     handleThumbnailError,
     handleThumbnailPreviewError,
     extractNameFromPath,
-    generateThumbnailFilename,
-    getMaxThumbnailNumber,
-    getMaxFolderVideoThumbnailNumber,
     deleteOldThumbnail,
     generateThumbnail,
     generateThumbnailForFolderVideo,

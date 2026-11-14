@@ -189,6 +189,7 @@ class SaveManager {
     // 缩略图目录
     this.thumbnailDirectories = {
       videos: `${this.dataDirectories.videos}/Covers`,
+      generatedVideoCovers: `${this.dataDirectory}/covers/generated-video`,
       animeSeries: `${this.dataDirectories.animeSeries}/Covers`,
       images: `${this.dataDirectories.images}/Covers`,
       audios: `${this.dataDirectories.audios}/Covers`,
@@ -400,6 +401,7 @@ class SaveManager {
       
       this.thumbnailDirectories = {
         videos: `${this.dataDirectories.videos}/Covers`,
+        generatedVideoCovers: `${this.dataDirectory}/covers/generated-video`,
         animeSeries: `${this.dataDirectories.animeSeries}/Covers`,
         images: `${this.dataDirectories.images}/Covers`,
         audios: `${this.dataDirectories.audios}/Covers`,

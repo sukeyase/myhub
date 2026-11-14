@@ -11,11 +11,26 @@ import { BaseResources } from './base/ResourcesDataBase.ts'
 import { ResourceField } from './base/ResourceField.ts'
 import type { ResourceOpenWithChoice } from '../../types/resourceOpenWith'
 import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
+import type { FolderVideo } from '../../types/video'
 
 /**
  * 视频文件夹类
  */
 export class VideoFolder extends BaseResources {
+	static fromJSON<T extends BaseResources>(this: new () => T, data: any): T {
+		const resource = BaseResources.fromJSON.call(this, data) as T
+		const episodes = BaseResources.extractPrimitiveValue(data?.folderVideos)
+		if (resource instanceof VideoFolder && Array.isArray(episodes) && episodes.length) {
+			resource.folderVideos = episodes.map((episode: FolderVideo) => ({ ...episode, isGeneratingThumbnail: false }))
+			resource.videoCount = resource.folderVideos.length
+		}
+		return resource
+	}
+
+	folderVideos?: FolderVideo[]
+	videoCount?: number
+
+
 
 
 	static acceptedExtensions = [
@@ -115,6 +130,9 @@ export class VideoFolder extends BaseResources {
 			resourcePath: this.resourcePath.value || '',
 			openWith: cloneOpenWithJsonValue(this.openWith.value),
 			thumbnail: this.thumbnail.value || '',
+			...(this.folderVideos?.length ? {
+				folderVideos: this.folderVideos.map(({ name, path, size, thumbnail }) => ({ name, path, size, thumbnail })),
+			} : {}),
 			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
 			addedDate: this.addedDate.value || '',
 			rating: this.rating.value || 0,

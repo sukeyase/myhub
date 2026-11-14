@@ -1,3 +1,4 @@
+import { VideoFolder as VideoFolderResource } from '../configs/resources/videoFolder'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useVideoFolder } from '../composables/video/useVideoFolder'
 import type { VideoFolder } from '../types/video'
@@ -56,4 +57,14 @@ describe('video folder scan', () => {
     expect(data.folderVideos?.[0].isGeneratingThumbnail).toBe(true)
     expect(listFiles).not.toHaveBeenCalled()
   })
+})
+
+it('round-trips generated episode artwork through the saved resource without transient flags', () => {
+  const episode = { name: '第 1 集', path: 'D:/合成/# %.mp4', thumbnail: 'D:/covers/generated-video/fixture.jpg', size: 100 }
+  const series = VideoFolderResource.fromJSON({ id: 'qa-series', folderVideos: [{ ...episode, isGeneratingThumbnail: true }] })
+
+  expect(series.folderVideos).toEqual([{ ...episode, isGeneratingThumbnail: false }])
+  expect(series.getSaveData().folderVideos).toEqual([episode])
+  expect(VideoFolderResource.fromJSON(series.getSaveData()).folderVideos).toEqual(series.folderVideos)
+  expect(VideoFolderResource.fromJSON({ id: 'old-series' }).folderVideos).toBeUndefined()
 })

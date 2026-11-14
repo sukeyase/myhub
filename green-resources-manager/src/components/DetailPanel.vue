@@ -66,9 +66,9 @@
           </div>
           
           <!-- 描述信息 -->
-          <div class="detail-description" v-if="item.description?.value ?? item.description">
+          <div class="detail-description" v-if="detailDescription">
             <h4 class="description-title">{{ descriptionTitle }}</h4>
-            <p class="description-content">{{ item.description?.value ?? item.description }}</p>
+            <p class="description-content">{{ detailDescription }}</p>
           </div>
           
           <!-- 标签信息 -->
@@ -258,6 +258,10 @@ export default {
     favoriteAllowed() {
       const raw = this.item?.resourceType?.value ?? this.item?.resourceType
       return isFavoritableResourceType(raw)
+    },
+    detailDescription() {
+      const description = this.getFieldValue(this.item?.description)
+      return typeof description === 'string' ? description.trim() : ''
     },
     descriptionTitle() {
       // 从配置中读取，如果没有配置返回默认值

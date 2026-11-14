@@ -50,8 +50,8 @@
           <h3>表: {{ currentTable.tableName }}</h3>
           <div v-if="currentTable.rows && currentTable.rows.length && Object.keys(currentTable.rows[0] || {}).length > 0" class="table-wrap">
             <!-- 编辑模式提示 -->
-            <div v-if="editMode" class="edit-mode-hint">
-              双击单元格进行编辑，建议没事不要编辑！很容易坏档！！！编辑前记得备份存档！！
+            <div v-if="canEditRows" class="edit-mode-hint">
+              双击单元格可编辑。编辑前请备份存档。
             </div>
             <!-- 分页组件 -->
             <FunPagination
@@ -65,21 +65,18 @@
             />
             <FunDataTable
               :data="paginatedRows"
-              :show-actions="true"
-              :show-delete="true"
-              :editable="editMode"
+              class="database-data-table"
+              :show-actions="canDeleteRows"
+              :show-delete="canDeleteRows"
+              :editable="canEditRows"
               delete-title="删除此记录"
               :default-formatter="formatCellValue"
               @delete="handleDeleteRow"
               @cell-edit="handleCellEdit"
             >
               <template #cell="{ value }">
-                <template v-if="isJsonLike(value)">
-                  <VueJsonPretty :data="getJsonData(value) as any" :deep="3" class="db-json-cell" />
-                </template>
-                <template v-else>
-                  {{ formatCellValue(value) }}
-                </template>
+                <VueJsonPretty v-if="jsonCells.has(value)" :data="jsonCells.get(value)" :deep="3" class="db-json-cell" />
+                <template v-else>{{ formatCellValue(value) }}</template>
               </template>
             </FunDataTable>
           </div>
@@ -91,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import alertService from '../utils/AlertService.ts'
 import confirmService from '../utils/ConfirmService.ts'
 import { usePagination } from '../composables/usePagination'
@@ -103,12 +100,18 @@ import FunSwitch from '../fun-ui/basic/Switch/FunSwitch.vue'
 import VueJsonPretty from 'vue-json-pretty'
 import 'vue-json-pretty/lib/styles.css'
 
+type DatabaseRow = Record<string, unknown>
+type DatabaseTable = { tableName: string; rows: DatabaseRow[] }
+type JsonContainer = Record<string, unknown> | unknown[]
+
 const loading = ref(true)
 const error = ref('')
-const tables = ref<Array<{ tableName: string, rows: Array<any> }>>([])
+const tables = ref<DatabaseTable[]>([])
 const activeTable = ref<string>('')
 const converting = ref(false)
 const editMode = ref(false)
+let pendingMutation = false
+let disposed = false
 
 // 当前选中的表数据
 const currentTable = computed(() =>
@@ -147,64 +150,60 @@ watch(activeTable, () => {
   paginationComposable.resetToFirstPage()
 })
 
-// 判断是否为可高亮展示的 JSON（对象或数组，或可解析为对象/数组的字符串）
-const isJsonLike = (value: any): boolean => {
-  if (value === null || value === undefined) return false
-  if (typeof value === 'object') return true
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value)
-      return typeof parsed === 'object' && parsed !== null
-    } catch {
-      return false
-    }
-  }
-  return false
+function isJsonContainer(value: unknown): value is JsonContainer {
+  return typeof value === 'object' && value !== null
 }
 
-// 得到供 VueJsonPretty 使用的 data（对象或数组）
-const getJsonData = (value: any): object | any[] => {
-  if (value === null || value === undefined) return {}
-  if (typeof value === 'object') return value
-  if (typeof value === 'string') {
-    try {
-      return JSON.parse(value) as object | any[]
-    } catch {
-      return {}
-    }
+function decodeJsonContainer(value: unknown): JsonContainer | null {
+  if (typeof value !== 'string') return isJsonContainer(value) ? value : null
+  if (!/^\s*[\[{]/.test(value)) return null
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return isJsonContainer(parsed) ? parsed : null
+  } catch {
+    return null
   }
-  return {}
 }
 
-// 格式化单元格值（完全展示原始数据，不做格式化）
-const formatCellValue = (value: any): string => {
-  if (value === null || value === undefined) {
-    return ''
-  }
-  // 如果是数组或对象，转为格式化的 JSON 字符串
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify(value, null, 2)
-    } catch (e) {
-      return String(value)
+const jsonCells = computed(() => {
+  const cells = new Map<unknown, JsonContainer>()
+  for (const row of paginatedRows.value) {
+    for (const value of Object.values(row)) {
+      if (cells.has(value)) continue
+      const decoded = decodeJsonContainer(value)
+      if (decoded) cells.set(value, decoded)
     }
   }
-  // 如果是字符串，尝试检测是否为 JSON 并格式化
-  if (typeof value === 'string') {
-    // 尝试解析 JSON
-    try {
-      const parsed = JSON.parse(value)
-      // 如果解析成功且是对象或数组，格式化返回
-      if (typeof parsed === 'object' && parsed !== null) {
-        return JSON.stringify(parsed, null, 2)
-      }
-    } catch (e) {
-      // 不是有效的 JSON，返回原字符串
+  return cells
+})
+
+function formatCellValue(value: unknown): string {
+  const json = jsonCells.value.get(value) ?? decodeJsonContainer(value)
+  return json ? JSON.stringify(json, null, 2) : String(value ?? '')
+}
+
+type CellEdit = { value: unknown } | { error: string }
+
+function parseCellEdit(column: string, text: string, previous: unknown): CellEdit {
+  if (column === 'jsonData' || isJsonContainer(previous)) {
+    const parsed = decodeJsonContainer(text)
+    const expectsArray = column !== 'jsonData' && Array.isArray(previous)
+    if (!parsed || Array.isArray(parsed) !== expectsArray) {
+      return { error: expectsArray ? '请输入有效的 JSON 数组' : '请输入有效的 JSON 对象' }
     }
-    return value
+    return { value: column === 'jsonData' ? text : parsed }
   }
-  // 其他类型直接转为字符串
-  return String(value)
+  if (typeof previous === 'number') {
+    const number = text.trim() ? Number(text) : NaN
+    return Number.isFinite(number) ? { value: number } : { error: '请输入有效的数字' }
+  }
+  if (typeof previous === 'boolean') {
+    const token = text.trim().toLowerCase()
+    return token === 'true' || token === 'false'
+      ? { value: token === 'true' }
+      : { error: '请输入 true 或 false' }
+  }
+  return { value: previous === null && (text === '' || text === 'null') ? null : text }
 }
 
 // 字段映射配置：将旧存档的字段名映射到新存档的字段名
@@ -408,187 +407,143 @@ const handleConvertToNewArchive = async () => {
   }
 }
 
-// 加载数据
 const loadData = async () => {
-  const api = (window as any).electronAPI
+  const api = window.electronAPI
   if (!api?.sqliteGetAllTablesData) {
     error.value = '当前环境无法访问 SQLite（请使用 Electron 运行）'
     loading.value = false
     return
   }
   try {
-    const res = await api.sqliteGetAllTablesData()
-    if (res?.ok) {
-      // 支持新的多表格式：{ tables: [{ tableName, rows }, ...] }
-      if (Array.isArray(res.tables)) {
-        tables.value = res.tables
-        if (res.tables.length > 0 && !activeTable.value) {
-          activeTable.value = res.tables[0].tableName
-        }
-      }
-      // 兼容旧的单表格式：{ tableName, rows }
-      else if (res.tableName && Array.isArray(res.rows)) {
-        tables.value = [{ tableName: res.tableName, rows: res.rows }]
-        activeTable.value = res.tableName
-      }
-      else {
-        error.value = res?.message || '获取数据失败'
-      }
-    } else {
-      error.value = res?.message || '获取数据失败'
+    const result = await api.sqliteGetAllTablesData()
+    if (!result?.ok || !Array.isArray(result.tables)) {
+      error.value = result?.message || '获取数据失败'
+      return
     }
-  } catch (e: any) {
-    error.value = e?.message || '请求异常'
+
+    tables.value = result.tables
+    if (!result.tables.some(table => table.tableName === activeTable.value)) {
+      activeTable.value = result.tables[0]?.tableName ?? ''
+    }
+    error.value = ''
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '请求异常'
   } finally {
     loading.value = false
   }
 }
 
-// 处理单元格编辑
-const handleCellEdit = async (row: any, column: string, newValue: any, oldValue: any, index: number) => {
-  // 如果值没有变化，不提示保存
-  const formattedNewValue = formatCellValue(newValue)
-  const formattedOldValue = formatCellValue(oldValue)
-  if (formattedNewValue === formattedOldValue) {
+function isResourceTable(name: string): boolean {
+  // The overview also contains profile rows, achievements and legacy page membership tables.
+  return name !== 'achievements' && name !== 'pages' &&
+    name !== 'settings' && name !== 'user' && !name.endsWith('_page')
+}
+
+const canDeleteRows = computed(() => !!currentTable.value && isResourceTable(currentTable.value.tableName))
+const canEditRows = computed(() => {
+  const name = currentTable.value?.tableName
+  return editMode.value && !!name && (isResourceTable(name) || name === 'settings' || name === 'user')
+})
+
+function currentRowIn(table: DatabaseTable, row: DatabaseRow): boolean {
+  return !disposed && currentTable.value === table && table.rows.includes(row)
+}
+
+const handleCellEdit = async (row: DatabaseRow, column: string, text: string, oldValue: unknown) => {
+  const table = currentTable.value
+  if (!table || !canEditRows.value || !currentRowIn(table, row) || pendingMutation) return
+
+  if (column === 'id') {
+    await alertService.error('记录 ID 用于定位现有记录，无法在数据库页修改')
     return
   }
 
-  const confirmed = await confirmService.confirm(
-    `确定要保存修改吗？\n\n字段: ${column}\n原值: ${formattedOldValue}\n新值: ${formattedNewValue}`,
-    '确认保存',
-    true
-  )
-
-  if (!confirmed) {
-    // 用户取消，刷新数据恢复原值
-    await loadData()
+  const parsed = parseCellEdit(column, text, oldValue)
+  if ('error' in parsed) {
+    await alertService.error(parsed.error, '格式错误')
     return
   }
+  const oldText = formatCellValue(oldValue)
+  const newText = formatCellValue(parsed.value)
+  if (oldText === newText) return
 
-  const api = (window as any).electronAPI
+  const api = window.electronAPI
   if (!api?.sqliteSaveResource) {
     await alertService.error('当前环境无法访问 SQLite 保存功能（请使用 Electron 运行）')
-    // 刷新数据恢复原值
-    await loadData()
     return
   }
 
+  pendingMutation = true
   try {
-    // 尝试保持原始值的类型
-    let convertedValue: any = newValue
-    
-    // 如果原值是对象或数组，尝试解析 JSON
-    if (typeof oldValue === 'object' && oldValue !== null) {
-      try {
-        convertedValue = JSON.parse(newValue)
-      } catch (e) {
-        await alertService.error('格式错误', 'JSON 格式不正确，请检查输入')
-        await loadData()
-        return
-      }
-    } else if (typeof oldValue === 'number') {
-      convertedValue = Number(newValue)
-      if (isNaN(convertedValue)) {
-        await alertService.error('格式错误', '请输入有效的数字')
-        await loadData()
-        return
-      }
-    } else if (typeof oldValue === 'boolean') {
-      convertedValue = newValue === 'true' || newValue === true
-    } else if (oldValue === null) {
-      convertedValue = newValue === '' || newValue === 'null' ? null : newValue
-    }
-    
-    // 构建更新后的行对象
-    const updatedRow: Record<string, any> = {}
-    for (const key in row) {
-      const value = row[key]
-      if (value !== undefined && typeof value !== 'function' && typeof value !== 'symbol') {
-        updatedRow[key] = value
-      }
-    }
-    updatedRow[column] = convertedValue
+    const confirmed = await confirmService.confirm(
+      ['确定要保存修改吗？', '', '字段: ' + column, '原值: ' + oldText, '新值: ' + newText].join('\n'),
+      '确认保存',
+      true,
+    )
+    if (!confirmed || !canEditRows.value || !currentRowIn(table, row)) return
 
-    // 通过 JSON 序列化/反序列化得到纯对象，避免 Vue 代理等导致 IPC "could not be cloned"
-    let plainRow: Record<string, any>
-    try {
-      plainRow = JSON.parse(JSON.stringify(updatedRow))
-    } catch (e) {
-      console.error('序列化行数据失败:', e)
-      await alertService.error('数据格式错误', '无法序列化数据，请检查是否包含非法内容')
-      await loadData()
-      return
-    }
-
-    const tableName = currentTable.value?.tableName
-    if (!tableName) {
-      await alertService.error('无法确定表名')
-      await loadData()
-      return
-    }
-
-    const result = await api.sqliteSaveResource(tableName, plainRow)
-    
+    const original = table.tableName === 'audio' ? decodeJsonContainer(row.jsonData) : null
+    const resourceType = original && 'resourceType' in original &&
+      original.resourceType === 'audioFolder' ? 'audioFolder' : table.tableName
+    const data: DatabaseRow = JSON.parse(JSON.stringify({ ...row, [column]: parsed.value }))
+    const result = await api.sqliteSaveResource(resourceType, data)
     if (result?.ok) {
-      await alertService.success('保存成功', `已成功更新字段 "${column}"`)
-      // 刷新数据
       await loadData()
+      await alertService.success('已成功更新字段 "' + column + '"', '保存成功')
     } else {
-      await alertService.error('保存失败', result?.message || '未知错误')
-      // 刷新数据恢复原值
-      await loadData()
+      await alertService.error(result?.message || '未知错误', '保存失败')
     }
-  } catch (error: any) {
-    console.error('保存单元格编辑失败:', error)
-    await alertService.error('保存失败', error?.message || '未知错误')
-    // 刷新数据恢复原值
-    await loadData()
+  } catch (cause) {
+    await alertService.error(cause instanceof Error ? cause.message : '未知错误', '保存失败')
+  } finally {
+    pendingMutation = false
   }
 }
 
-// 删除记录
-const handleDeleteRow = async (row: any, index?: number) => {
-  if (!row.id) {
+const handleDeleteRow = async (row: DatabaseRow) => {
+  const table = currentTable.value
+  if (!table || !canDeleteRows.value || !currentRowIn(table, row) || pendingMutation) return
+
+  const id = row.id
+  if (typeof id !== 'string' || !id) {
     await alertService.error('无法删除：记录缺少 ID')
     return
   }
-
-  const rowName = row.name || row.id || '此记录'
-  const confirmed = await confirmService.confirm(
-    `确定要删除记录 "${rowName}" 吗？\n\n此操作不可恢复。`,
-    '确认删除',
-    true
-  )
-
-  if (!confirmed) {
-    return
-  }
-
-  const api = (window as any).electronAPI
+  const api = window.electronAPI
   if (!api?.sqliteDeleteResource) {
     await alertService.error('当前环境无法访问 SQLite 删除功能（请使用 Electron 运行）')
     return
   }
 
+  const rowName = typeof row.name === 'string' && row.name ? row.name : id
+  pendingMutation = true
   try {
-    const result = await api.sqliteDeleteResource(currentTable.value?.tableName, row.id)
-    
+    const confirmed = await confirmService.confirm(
+      '确定要删除记录 "' + rowName + '" 吗？\n\n此操作不可恢复。',
+      '确认删除',
+      true,
+    )
+    if (!confirmed || !currentRowIn(table, row)) return
+
+    const result = await api.sqliteDeleteResource(table.tableName, id)
     if (result?.ok) {
-      await alertService.success('删除成功', `已成功删除记录 "${rowName}"`)
-      // 刷新数据
       await loadData()
+      await alertService.success('已成功删除记录 "' + rowName + '"', '删除成功')
     } else {
-      await alertService.error('删除失败', result?.message || '未知错误')
+      await alertService.error(result?.message || '未知错误', '删除失败')
     }
-  } catch (error: any) {
-    console.error('删除记录失败:', error)
-    await alertService.error('删除失败', error?.message || '未知错误')
+  } catch (cause) {
+    await alertService.error(cause instanceof Error ? cause.message : '未知错误', '删除失败')
+  } finally {
+    pendingMutation = false
   }
 }
 
 onMounted(async () => {
   await loadData()
 })
+
+onBeforeUnmount(() => { disposed = true })
 </script>
 
 <style scoped>
@@ -718,6 +673,14 @@ onMounted(async () => {
   font-size: 0.9rem;
   border-left: 3px solid var(--accent-color, #4a90e2);
   flex-shrink: 0;
+}
+
+.database-data-table :deep(.fun-data-table__table) {
+  min-width: 36rem;
+}
+
+.database-data-table :deep(.fun-data-table__table th) {
+  white-space: nowrap;
 }
 
 .db-json-cell {

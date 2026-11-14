@@ -519,7 +519,6 @@ describe('B5 useVideoThumbnail — 统一缩略图降级 FSM（固定 video）',
 
   it('captures the same bounded frame for standalone and folder videos with distinct save fallbacks', async () => {
     const { v } = makeVideoThumbnail()
-    const original = 'C:\\covers\\previous.jpg'
     const file = 'C:\\videos\\片段 #10%.mp4'
     const frame = 'data:image/jpeg;base64,Y292ZXI='
     const drawImage = vi.fn()
@@ -547,18 +546,18 @@ describe('B5 useVideoThumbnail — 统一缩略图降级 FSM（固定 video）',
     }
 
     try {
-      const standalone = v.generateThumbnail(file, 'movie', original)
+      const standalone = v.generateThumbnail(file, 'movie')
       await seekToFrame()
       await expect(standalone).resolves.toBe(frame)
       expect(document.querySelector('video')).toBeNull()
-      expect(save).toHaveBeenLastCalledWith('videos', 'moviecover_1.jpg', frame)
+      expect(save).toHaveBeenLastCalledWith('generatedVideoCovers', expect.stringMatching(/^movie_cover_[\da-f-]{36}\.jpg$/), frame)
       expect(removeOld).not.toHaveBeenCalled()
 
       const folder = v.generateThumbnailForFolderVideo(file, 'series/movie_cover_1.jpg')
       await seekToFrame()
       await expect(folder).resolves.toBeNull()
       expect(document.querySelector('video')).toBeNull()
-      expect(save).toHaveBeenLastCalledWith('videos', 'series/movie_cover_1.jpg', frame)
+      expect(save).toHaveBeenLastCalledWith('generatedVideoCovers', 'series/movie_cover_1.jpg', frame)
     } finally {
       random.mockRestore()
       getContext.mockRestore()

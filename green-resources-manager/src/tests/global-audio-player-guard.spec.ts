@@ -138,6 +138,7 @@ function makeAudioItem(overrides: Record<string, any> = {}) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PlayerVM = {
   playAudio: (a: ReturnType<typeof makeAudioItem>) => Promise<boolean>
+  getAudioUrl: (filePath: string) => Promise<string>
   playResolvedPath: (c: ReturnType<typeof makeAudioItem>, idx: number, rp: string) => Promise<boolean>
   attemptTrackChange: (idx: number) => Promise<boolean>
   waitForMediaReady: (el: HTMLAudioElement, src: string) => Promise<void>
@@ -188,7 +189,7 @@ describe('GlobalAudioPlayer guard', () => {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(window as any).electronAPI = {
-      readFileAsDataUrl: vi.fn().mockResolvedValue({ success: true, dataUrl: 'data:audio/mpeg;base64,test' }),
+      readFileAsDataUrl: vi.fn().mockResolvedValue('data:audio/mpeg;base64,test'),
       getFileUrl: vi.fn().mockResolvedValue({ success: true, url: 'file:///test.mp3' }),
       showNotification: vi.fn(),
       resolveResourcePath: vi.fn(),
@@ -621,6 +622,45 @@ describe('GlobalAudioPlayer guard', () => {
   // Direct entry tests
   // =========================================================================
   describe('Direct entry points', () => {
+    it('uses the resolved file URL in the installed app without reading the track into memory', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const protocol = vi.spyOn(window.location, 'protocol', 'get').mockReturnValue('file:')
+      try {
+        await expect(vm.playAudio(makeAudioItem())).resolves.toBe(true)
+        expect(window.electronAPI.getFileUrl).toHaveBeenCalledWith('D:\\music\\song.mp3')
+        expect(window.electronAPI.readFileAsDataUrl).not.toHaveBeenCalled()
+        expect(vm.waitForMediaReady).toHaveBeenCalledWith(vm.$refs.audioElement, 'file:///test.mp3')
+      } finally {
+        protocol.mockRestore()
+      }
+    })
+
+    it('uses the preload Data URL response in the HTTP development window', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const protocol = vi.spyOn(window.location, 'protocol', 'get').mockReturnValue('http:')
+      try {
+        await expect(vm.getAudioUrl('D:\\music\\song.mp3')).resolves.toBe('data:audio/mpeg;base64,test')
+        expect(window.electronAPI.getFileUrl).not.toHaveBeenCalled()
+      } finally {
+        protocol.mockRestore()
+      }
+    })
+
+    it('encodes reserved filename characters when the preload has no usable URL', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const protocol = vi.spyOn(window.location, 'protocol', 'get').mockReturnValue('file:')
+      try {
+        vi.mocked(window.electronAPI.getFileUrl).mockRejectedValueOnce(new Error('Unavailable'))
+        vi.mocked(window.electronAPI.readFileAsDataUrl).mockResolvedValueOnce(null)
+        await expect(vm.getAudioUrl('D:\\music\\a #%.mp3')).resolves.toBe('file:///D:/music/a%20%23%25.mp3')
+      } finally {
+        protocol.mockRestore()
+      }
+    })
+
     it('24: playAudio AVAILABLE → returns true, adds to playlist', async () => {
       mountPlayer()
       const vm = wrapper.vm as unknown as PlayerVM

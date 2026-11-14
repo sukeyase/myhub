@@ -21,6 +21,14 @@ describe('resource detail editorial hierarchy', () => {
     expect(w.find('.detail-image--placeholder').exists()).toBe(false)
     expect(w.find('.detail-title').text()).toContain('蓝色收藏')
   })
+  it('shows a description only when the resource has text', () => {
+    const empty = panel(picture())
+    expect(empty.find('.detail-description').exists()).toBe(false)
+    empty.unmount()
+    const filled = panel({ name: 'Image', resourceType: 'single-image', description: { value: '  一段简介  ' } })
+    expect(filled.find('.description-content').text()).toBe('一段简介')
+    filled.unmount()
+  })
   it('keeps explicit artwork priority', () => {
     const w = panel({ name: 'Image', resourceType: 'single-image', resourcePath: '/tmp/original.png', coverPath: { value: 'https://example.com/cover.png' } })
     expect(w.find('.detail-image img').attributes('src')).toBe('https://example.com/cover.png')

@@ -435,9 +435,7 @@ export default {
       return true
     },
 
-    async attemptTrackChange(candidateIndex) {
-      if (candidateIndex < 0 || candidateIndex >= this.playlist.length) throw new Error('bad index')
-      const candidate = this.playlist[candidateIndex]
+    async playQueuedTrack(candidate, candidateIndex, resourceKey) {
       const binding = candidate.storageBinding || null
       const res = await resolveResourceAvailability(binding, candidate.filePath, false)
       const doPlay = async (resolvedPath) => {
@@ -447,31 +445,21 @@ export default {
         return doPlay(res.resolvedPath)
       }
       if (res.status === 'DRIVE_NOT_CONNECTED' || res.status === 'BINDING_UNRELIABLE') {
-        return await this._handleDriveDialog(res, binding, candidate, 'audio:' + (candidate.id || candidateIndex), doPlay)
+        return this._handleDriveDialog(res, binding, candidate, resourceKey, doPlay)
       }
       throw new Error(res.status || 'UNAVAILABLE')
     },
 
+    async attemptTrackChange(candidateIndex) {
+      if (candidateIndex < 0 || candidateIndex >= this.playlist.length) throw new Error('bad index')
+      const candidate = this.playlist[candidateIndex]
+      return this.playQueuedTrack(candidate, candidateIndex, 'audio:' + (candidate.id || candidateIndex))
+    },
+
     async loadAndPlay() {
-      if (!this.currentAudio) return
-      try {
-        const cp = this.currentAudio.filePath
-        const b = this.currentAudio.storageBinding || null
-        const r = await resolveResourceAvailability(b, cp, false)
-        const doPlay = async (resolvedPath) => {
-          await this.playResolvedPath(this.currentAudio, this.currentIndex >= 0 ? this.currentIndex : 0, resolvedPath)
-        }
-        if (r.success && r.status === 'AVAILABLE') {
-          return doPlay(r.resolvedPath)
-        }
-        if (r.status === 'DRIVE_NOT_CONNECTED' || r.status === 'BINDING_UNRELIABLE') {
-          return await this._handleDriveDialog(r, b, this.currentAudio, 'audio:' + this.currentAudio.id, doPlay)
-        }
-        throw new Error(r.status || 'UNAVAILABLE')
-      } catch (e) {
-        console.error('loadAndPlay:', e)
-        throw e
-      }
+      const candidate = this.currentAudio
+      if (!candidate) return
+      return this.playQueuedTrack(candidate, Math.max(0, this.currentIndex), 'audio:' + candidate.id)
     },
 
     async togglePlayPause() {
@@ -690,27 +678,27 @@ export default {
     async getAudioUrl(filePath) {
       if (!filePath) return ''
 
+      const electron = window.electronAPI
+      // The HTTP development window cannot load local file URLs.
+      const needsDataUrl = /^https?:$/.test(window.location.protocol) && electron?.readFileAsDataUrl
       try {
-        if (window.electronAPI && window.electronAPI.readFileAsDataUrl) {
-          const result = await window.electronAPI.readFileAsDataUrl(filePath)
-          if (result.success) {
-            return result.dataUrl
-          }
+        if (!needsDataUrl && electron?.getFileUrl) {
+          const result = await electron.getFileUrl(filePath)
+          if (result?.success && result.url) return result.url
         }
-
-        if (window.electronAPI && window.electronAPI.getFileUrl) {
-          const result = await window.electronAPI.getFileUrl(filePath)
-          if (result.success) {
-            return result.url
-          }
-        }
-
-        return filePath.startsWith('file://') ? filePath : `file://${filePath}`
-
       } catch (error) {
         console.error('获取音频URL失败:', error)
-        return filePath.startsWith('file://') ? filePath : `file://${filePath}`
       }
+
+      if (electron?.readFileAsDataUrl) {
+        try {
+          const dataUrl = await electron.readFileAsDataUrl(filePath)
+          if (dataUrl) return dataUrl
+        } catch (error) {
+          console.error('读取音频失败:', error)
+        }
+      }
+      return localCoverUrl(filePath)
     },
 
     getThumbnailUrl(thumbnailPath) {

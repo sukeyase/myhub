@@ -8329,43 +8329,50 @@ export default defineComponent({
       videoThumbnailComposable.handleThumbnailError(event)
     }
 
-    // 为番剧文件夹中的视频生成缩略图
-    const generateFolderVideoThumbnail = async (video: { name: string; path: string; thumbnail?: string; isGeneratingThumbnail?: boolean }, index: number) => {
+    const generateFolderVideoThumbnail = async (video: { name: string; path: string; thumbnail?: string; isGeneratingThumbnail?: boolean }) => {
       const selectedItem = resourcePage.selectedItem.value
-      if (!selectedItem) return
+      if (!selectedItem || video.isGeneratingThumbnail || pageWrites.isPreparing()) return
+      const scope = captureBatchSaveScope()
+      const id = BaseResources.extractPrimitiveValue(selectedItem.id?.value ?? selectedItem.id)
+      const original = scope.items.find(item => BaseResources.extractPrimitiveValue(item.id?.value ?? item.id) === id)
+      const source = video.path
+      const folderName = BaseResources.extractPrimitiveValue(selectedItem.name?.value ?? selectedItem.name) || '未命名'
+      const cleanFolderName = folderName.replace(/[^\w\u4e00-\u9fa5\-_]/g, '_')
+      const videoFileName = source.split(/[\\/]/).pop() || ''
+      const cleanVideoName = videoFileName.replace(/\.[^/.]+$/, '').replace(/[^\w\u4e00-\u9fa5\-_]/g, '_')
+
+      video.isGeneratingThumbnail = true
       try {
-        video.isGeneratingThumbnail = true
-        const folderName = BaseResources.extractPrimitiveValue(selectedItem.name?.value || selectedItem.name) || '未知'
-        const cleanFolderName = folderName.replace(/[^\w\u4e00-\u9fa5\-_]/g, '_')
-        const videoFileName = video.path.split(/[\\/]/).pop() || ''
-        const nameWithoutExt = videoFileName.replace(/\.[^/.]+$/, '')
-        const cleanVideoName = nameWithoutExt.replace(/[^\w\u4e00-\u9fa5\-_]/g, '_')
-        const maxNumber = await videoThumbnailComposable.getMaxFolderVideoThumbnailNumber(cleanFolderName, cleanVideoName)
-        const thumbnailFilename = `${cleanFolderName}/${cleanVideoName}_cover_${maxNumber + 1}.jpg`
-        if (video.thumbnail?.trim()) {
-          await videoThumbnailComposable.deleteOldThumbnail(video.thumbnail)
-        }
-        const thumbnailPath = await videoThumbnailComposable.generateThumbnailForFolderVideo(video.path, thumbnailFilename)
-        if (thumbnailPath) {
-          video.thumbnail = thumbnailPath
-          const videoInList = selectedItem.folderVideos?.[index]
-          if (videoInList) videoInList.thumbnail = thumbnailPath
-          const originalItem = items.value.find((i: any) => (i.id?.value || i.id) === (selectedItem.id?.value || selectedItem.id))
-          if (originalItem?.folderVideos?.[index]) {
-            originalItem.folderVideos[index].thumbnail = thumbnailPath
+        await enqueueResourceViewWrite(scope, async () => {
+          const filename = `${cleanFolderName}/${cleanVideoName}_cover_${crypto.randomUUID()}.jpg`
+          const thumbnail = await videoThumbnailComposable.generateThumbnailForFolderVideo(source, filename)
+          if (!thumbnail) throw new Error('无法生成缩略图，请检查视频文件是否有效')
+
+          const selectedVideo = selectedItem.folderVideos?.find(({ path }: { path: string }) => path === source)
+          const originalVideo = original?.folderVideos?.find(({ path }: { path: string }) => path === source)
+          if (!isBatchSaveScopeCurrent(scope) || selectedVideo !== video || !originalVideo) {
+            await videoThumbnailComposable.deleteOldThumbnail(thumbnail)
+            return
           }
+
+          const previous = [video.thumbnail, originalVideo.thumbnail]
+          video.thumbnail = thumbnail
+          originalVideo.thumbnail = thumbnail
           try {
-            await saveData()
-          } catch (e) {
-            console.warn('[GenericResourceView] 保存番剧缩略图失败:', e)
+            await persistPageScope(scope)
+          } catch (error) {
+            if (video.thumbnail === thumbnail) video.thumbnail = previous[0]
+            if (originalVideo.thumbnail === thumbnail) originalVideo.thumbnail = previous[1]
+            await videoThumbnailComposable.deleteOldThumbnail(thumbnail)
+            throw error
           }
-          notify.toast('success', '生成成功', `缩略图已生成: ${video.name}`)
-        } else {
-          notify.toast('error', '生成失败', '无法生成缩略图，请检查视频文件是否有效')
+
+          if (isBatchSaveScopeCurrent(scope)) notify.toast('success', '生成成功', `缩略图已生成: ${video.name}`)
+        })
+      } catch (error) {
+        if (isBatchSaveScopeCurrent(scope)) {
+          notify.toast('error', '生成失败', error instanceof Error ? error.message : '无法保存缩略图')
         }
-      } catch (error: any) {
-        console.error('[GenericResourceView] 生成番剧视频缩略图失败:', error)
-        notify.toast('error', '生成失败', `生成缩略图失败: ${error?.message || '未知错误'}`)
       } finally {
         video.isGeneratingThumbnail = false
       }
@@ -8380,9 +8387,7 @@ export default defineComponent({
         }
         
         const videoName = formData?.name || ''
-        const currentThumbnail = formData?.thumbnail || ''
-
-        const thumb = await videoThumbnailComposable.generateThumbnail(filePath, videoName, currentThumbnail)
+        const thumb = await videoThumbnailComposable.generateThumbnail(filePath, videoName)
 
         if (thumb) {
           if (updateThumbnail) {
