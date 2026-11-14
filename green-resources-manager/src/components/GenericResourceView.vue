@@ -7542,7 +7542,7 @@ export default defineComponent({
         if (!resourcePath || typeof resourcePath !== 'string' || !resourcePath.trim()) {
           return false
         }
-        const folderSize = BaseResources.extractPrimitiveValue(item.folderSize?.value ?? item.folderSize)
+        const folderSize = BaseResources.extractPrimitiveValue(item.folderSize)
         return folderSize === undefined || folderSize === null || folderSize === 0
       })
 

@@ -354,6 +354,30 @@ function pageIdsByResource(db, matches) {
   return pageIds
 }
 
+function customCategoryIdsByResource(db, matches) {
+  const categories = new Map()
+  if (matches.length === 0 || !tableExists(db, 'category_members')) return categories
+
+  const resourceIds = [...new Set(matches.map(match => match.resourceId))]
+  for (const ids of chunks(resourceIds)) {
+    const placeholders = ids.map(() => '?').join(',')
+    const rows = db.prepare('SELECT categoryId,resourceType,resourceId FROM category_members ' +
+      'WHERE resourceId IN (' + placeholders + ') ORDER BY rowid').all(...ids)
+    for (const { categoryId, resourceType, resourceId } of rows) {
+      const identity = canonicalResourceIdentity(resourceType)
+      if (!identity || !/^custom-/.test(categoryId)) continue
+      const key = eKey('resource', identity, resourceId)
+      let categoryIds = categories.get(key)
+      if (!categoryIds) {
+        categoryIds = new Set()
+        categories.set(key, categoryIds)
+      }
+      categoryIds.add(categoryId)
+    }
+  }
+  return categories
+}
+
 // ===== Collect =====
 // 两阶段收集（Phase 18 Round 1 §10.2）：
 //   Phase 1 收集全部资源/文件夹描述符（不含 Tag 读取）
@@ -444,14 +468,10 @@ function collectEntities(db,q,scopedCandidates=null){
   }
 
   const pageIds = pageIdsByResource(db, matches)
+  const categoryIds = customCategoryIdsByResource(db, matches)
   for (const { identity, resourceId, p, table, entries } of matches) {
-    const pageId = pageIds.get(eKey('resource', identity, resourceId)) || IDENTITY_TO_DEFAULT_PAGE_ID[identity] || 'other'
-
-    const catIds=[]
-    if(tableExists(db,'category_members')){
-      const cRows=db.prepare(`SELECT categoryId,resourceType FROM category_members WHERE resourceId=?`).all(resourceId)
-      for(const cr of cRows){if(canonicalResourceIdentity(cr.resourceType)===identity&&cr.categoryId&&/^custom-/.test(cr.categoryId))catIds.push(cr.categoryId)}
-    }
+    const key = eKey('resource', identity, resourceId)
+    const pageId = pageIds.get(key) || IDENTITY_TO_DEFAULT_PAGE_ID[identity] || 'other'
 
     let ancestors=null
     if(p.parentFolderId&&tableExists(db,'resource_folders')){ancestors=buildAncestors(db,p.parentFolderId,pageId)}
@@ -463,7 +483,7 @@ function collectEntities(db,q,scopedCandidates=null){
       resourceType:identity,resourceId,pageId,
       reference:{resourceId,resourceType:identity,pageId},
       resourcePayload:{...p},
-      parentFolderId:p.parentFolderId||null,ancestors,customCategoryIds:[...new Set(catIds)],
+      parentFolderId:p.parentFolderId||null,ancestors,customCategoryIds:[...categoryIds.get(key) ?? []],
       _availRp:p.resourcePath||null,_availBinding:p.storageBinding??null,
       sourceTable:table,_tagEntries:entries,
     })

@@ -51,6 +51,56 @@ beforeEach(() => {
 })
 
 describe('ResourceMetadataForm', () => {
+  it('discovers the form schema once across edits and rediscovers it when the resource class changes', async () => {
+    const construct = vi.fn()
+    class FixtureGame extends Game {
+      constructor() {
+        super()
+        construct()
+      }
+    }
+    const nextConstruct = vi.fn()
+    class AnotherGame extends Game {
+      constructor() {
+        super()
+        nextConstruct()
+      }
+    }
+    const wrapper = mount(ResourceMetadataForm, {
+      props: {
+        resourceClass: FixtureGame,
+        formData: { name: '', resourcePath: 'D:\\QA\\initial.exe' },
+        isElectronEnvironment: true,
+        enableScreenshotCover: true,
+      },
+      global: {
+        stubs: {
+          FunInput: makeStub('FunInput'),
+          FunTextarea: makeStub('FunTextarea'),
+          FunSelect: makeStub('FunSelect'),
+          FunTagInput: makeStub('FunTagInput'),
+          FunOption: makeStub('FunOption'),
+          FunSelectSlot: makeStub('FunSelectSlot'),
+        },
+      },
+    })
+    try {
+      for (let index = 0; index < 6; index++) {
+        await wrapper.setProps({ formData: { name: 'Updated ' + index, resourcePath: 'D:\\QA\\updated.exe' } })
+      }
+      await wrapper.setProps({ folderMode: true })
+      expect(wrapper.find('label[for="resourcePath"]').exists()).toBe(false)
+      expect(construct).toHaveBeenCalledTimes(1)
+
+      await wrapper.setProps({ folderMode: false, resourceClass: AnotherGame })
+      expect(wrapper.find('label[for="resourcePath"]').exists()).toBe(true)
+      expect(nextConstruct).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+
   // ===========================================================================
   // 基础实例化
   // ===========================================================================

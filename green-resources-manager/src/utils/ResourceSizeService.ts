@@ -37,6 +37,7 @@ async function probeSize(
   api: SizeBridge,
   resource: ResourceSizeTarget,
   includeContainingDirectory: boolean,
+  folderSize: (directory: string) => ReturnType<SizeBridge['getFolderSize']> | undefined = directory => api.getFolderSize?.(directory),
 ): Promise<number | null> {
   const filePath = resourceFilePath(resource)
   if (!filePath || !api.getFileStats) return null
@@ -47,12 +48,12 @@ async function probeSize(
 
     const fileBytes = bytes(stats)
     if (isArchiveFile(filePath)) return fileBytes
-    if (stats.isDirectory) return bytes(await api.getFolderSize?.(filePath))
+    if (stats.isDirectory) return bytes(await folderSize(filePath))
 
     const parent = includeContainingDirectory && fileBytes !== null ? containingDirectory(filePath) : ''
     if (!parent) return fileBytes
 
-    return bytes(await api.getFolderSize?.(parent)) ?? fileBytes
+    return bytes(await folderSize(parent)) ?? fileBytes
   } catch {
     return null
   }
@@ -108,19 +109,39 @@ export async function calculateResourceSizesBatch(
     console.warn('[ResourceSizeService] 缺少提交门禁，未启动批量探测')
     return 0
   }
-
   const total = resources.length
+  const files = new Map<string, Promise<number | null>>()
+  const directories = new Map<string, Promise<Awaited<ReturnType<SizeBridge['getFolderSize']>> | undefined>>()
   let committed = 0
-  for (const [index, resource] of resources.entries()) {
-    if (!gate.isAlive()) break
-    const size = await probeSize(api, resource, includeContainingDirectory)
-    if (!gate.isAlive()) break
+  let completed = 0
+  let nextIndex = 0
 
-    if (size !== null && gate.commit(resource, size)) committed += 1
-    onProgress?.(index + 1, total)
-
-    if (index + 1 < total) await new Promise(resolve => setTimeout(resolve, 10))
+  function folderSize(directory: string) {
+    const existing = directories.get(directory)
+    if (existing) return existing
+    const read = Promise.resolve().then(() => api.getFolderSize?.(directory))
+    directories.set(directory, read)
+    return read
   }
+
+  async function worker() {
+    while (gate.isAlive() && nextIndex < total) {
+      const resource = resources[nextIndex++]
+      const path = resourceFilePath(resource)
+      let sizeResult = files.get(path)
+      if (!sizeResult) {
+        sizeResult = probeSize(api, resource, includeContainingDirectory, folderSize)
+        files.set(path, sizeResult)
+      }
+
+      const size = await sizeResult
+      if (!gate.isAlive()) return
+      if (size !== null && gate.commit(resource, size)) committed += 1
+      onProgress?.(++completed, total)
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(4, total) }, worker))
 
   return committed
 }

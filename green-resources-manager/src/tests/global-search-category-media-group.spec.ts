@@ -55,7 +55,7 @@ describe('Category & Media Group', () => {
   beforeEach(() => { db = createDb() })
   afterEach(() => { try { db.close() } catch {} })
 
-  it('batches page-membership statements for large results without changing identity or page precedence', () => {
+  it('batches page and category metadata for large results while retaining membership semantics', () => {
     db.transaction(() => {
       for (let index = 0; index < 500; index++) {
         const id = 'game-' + index
@@ -69,6 +69,12 @@ describe('Category & Media Group', () => {
       seedR(db, 'video', 'same-id', 'video')
       seedPageIdx(db, 'videos', 'video', 'same-id')
       seedPageIdx(db, 'anime-series', 'audio', 'same-id')
+      const addCategory = db.prepare('INSERT INTO category_members (id,categoryId,resourceType,resourceId) VALUES (?,?,?,?)')
+      addCategory.run('first', CUSTOM_CATEGORY_IDS.cg07, 'audioFolder', 'same-id')
+      addCategory.run('second', CUSTOM_CATEGORY_IDS.cg02, 'audioFolder', 'same-id')
+      addCategory.run('duplicate', CUSTOM_CATEGORY_IDS.cg07, 'audioFolder', 'same-id')
+      addCategory.run('other-identity', CUSTOM_CATEGORY_IDS.cg03, 'video', 'same-id')
+      addCategory.run('system-id', 'audio', 'audioFolder', 'same-id')
     })()
 
     const prepare = vi.spyOn(db, 'prepare')
@@ -83,11 +89,19 @@ describe('Category & Media Group', () => {
       expect(pageIds.get('games:without-page')).toBe('games')
       expect(pageIds.get('audioFolder:same-id')).toBe('audio')
       expect(pageIds.get('video:same-id')).toBe('videos')
+      const categories = new Map(result.all.map(hit => [hit.resourceType + ':' + hit.id, hit.customCategoryIds]))
+      expect(categories.get('audioFolder:same-id')).toEqual([CUSTOM_CATEGORY_IDS.cg07, CUSTOM_CATEGORY_IDS.cg02])
+      expect(categories.get('video:same-id')).toEqual([CUSTOM_CATEGORY_IDS.cg03])
+      expect(categories.get('games:game-0')).toEqual([])
 
       const membershipStatements = prepare.mock.calls.filter(([sql]) =>
         typeof sql === 'string' && /\bFROM\s+"[^"]+_page"/.test(sql)
       )
       expect(membershipStatements).toHaveLength(3 * ALLOWED_PAGE_IDS.size)
+      const categoryQueries = prepare.mock.calls.filter(([sql]) =>
+        typeof sql === 'string' && /\bFROM\s+category_members\b/.test(sql)
+      )
+      expect(categoryQueries).toHaveLength(3)
     } finally {
       prepare.mockRestore()
     }

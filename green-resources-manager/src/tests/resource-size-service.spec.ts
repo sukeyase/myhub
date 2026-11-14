@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { calculateAndUpdateResourceSize, calculateResourceSize } from '../utils/ResourceSizeService'
+import { calculateAndUpdateResourceSize, calculateResourceSize, calculateResourceSizesBatch } from '../utils/ResourceSizeService'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -34,5 +34,22 @@ describe('resource size probe', () => {
 
     expect(await calculateResourceSize({ resourcePath: 'C:/media' }, true)).toBe(0)
     expect(getFolderSize).toHaveBeenCalledExactlyOnceWith('C:/media')
+  })
+
+  it('scans each executable and its containing folder only once per batch', async () => {
+    const getFileStats = vi.fn(async () => ({ success: true, isFile: true, size: 2 }))
+    const getFolderSize = vi.fn(async () => ({ success: true, size: 30 }))
+    vi.stubGlobal('electronAPI', { getFileStats, getFolderSize })
+    const resources = Array.from({ length: 30 }, (_, index) => ({
+      resourcePath: 'C:\\Games\\shared\\game-' + index % 3 + '.exe',
+    }))
+    const onProgress = vi.fn()
+    const commit = vi.fn(() => true)
+
+    expect(await calculateResourceSizesBatch(resources, true, true, onProgress, { isAlive: () => true, commit })).toBe(30)
+    expect(getFileStats).toHaveBeenCalledTimes(3)
+    expect(getFolderSize).toHaveBeenCalledExactlyOnceWith('C:\\Games\\shared')
+    expect(commit.mock.calls).toHaveLength(30)
+    expect(onProgress).toHaveBeenLastCalledWith(30, 30)
   })
 })

@@ -155,44 +155,17 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
     return { success: true, results }
   })
 
-  // 获取文件夹大小
-  secureHandle(ipcMain, 'get-folder-size', async (event, filePath) => {
+  secureHandle(ipcMain, 'get-folder-size', async (_event, filePath) => {
     try {
-      filePath = require('../utils/data-root').resolveAppDataPath(filePath)
-      if (!filePath || filePath.trim() === '') {
+      const resolved = require('../utils/data-root').resolveAppDataPath(filePath)
+      if (typeof resolved !== 'string' || !resolved.trim()) {
         return { success: false, error: '无效的文件路径' }
       }
-
-      const absolutePath = pathUtils ? pathUtils.normalizePath(filePath) : path.resolve(filePath)
-
-      if (!fs.existsSync(absolutePath)) {
-        return { success: false, error: `文件/文件夹不存在: ${absolutePath}` }
-      }
-
-      const stats = fs.statSync(absolutePath)
-      let targetFolderPath = absolutePath
-
-      if (stats.isFile()) {
-        targetFolderPath = path.dirname(absolutePath)
-      }
-
-      let totalSize = 0
-      const calculateSize = (itemPath) => {
-        const itemStats = fs.statSync(itemPath)
-        if (itemStats.isDirectory()) {
-          fs.readdirSync(itemPath).forEach(child => {
-            calculateSize(path.join(itemPath, child))
-          })
-        } else {
-          totalSize += itemStats.size
-        }
-      }
-
-      calculateSize(targetFolderPath)
-      return { success: true, size: totalSize }
+      const target = pathUtils ? pathUtils.normalizePath(resolved) : path.resolve(resolved)
+      const size = await require('../utils/folder-size').getFolderSize(target)
+      return { success: true, size }
     } catch (error) {
-      console.error('获取文件夹大小失败:', error)
-      return { success: false, error: error.message }
+      return { success: false, error: error.code === 'ENOENT' ? '文件或文件夹不存在' : error.message }
     }
   })
 

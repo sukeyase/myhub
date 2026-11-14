@@ -81,6 +81,41 @@ import FunSelectSlot from "../fun-ui/data-input/Select/FunSelectSlot.vue";
 
 const FOLDER_MODE_EXCLUDE_KEYS = new Set(['coverPath', 'thumbnail', 'resourcePath'])
 
+function isExecutableFileField(field: FormFieldType | undefined): field is FormField_SelectFile {
+  return field instanceof FormField_SelectFile &&
+    field.filters?.some(filter => filter.extensions?.some(extension => ['exe', 'dll', '*'].includes(extension.toLowerCase())))
+}
+
+function readFormSchema(constructor: (new () => object) | undefined) {
+  const fields: Record<string, FormFieldType> = {}
+  const textKeys: string[] = []
+  let executableKey: string | undefined
+  let folderKey: string | undefined
+  let fileKey: string | undefined
+  let engineKey: string | undefined
+  let hasGameCover = false
+  let sample: object | undefined
+  if (typeof constructor === 'function') {
+    try { sample = new constructor() } catch { /* Invalid model leaves the form empty. */ }
+  }
+
+  for (const [key, value] of Object.entries(sample ?? {})) {
+    const field = value instanceof ResourceField ? value.editType : value
+    if (!(field instanceof FormFieldType)) continue
+    fields[key] = field
+    if (field instanceof FormField_Text) textKeys.push(key)
+    if (field instanceof FormField_SelectEngine) engineKey ??= key
+    if (field instanceof FormField_SelectGameCover) hasGameCover = true
+    if (isExecutableFileField(field)) executableKey ??= key
+    const isFileField = field instanceof FormField_SelectFile
+    if (field instanceof FormField_SelectFolder || (isFileField && (key === 'folderPath' || key === 'resourcePath'))) {
+      folderKey ??= key
+    }
+    if (isFileField && (key === 'filePath' || key === 'resourcePath')) fileKey ??= key
+  }
+  return { fields, textKeys, executableKey, folderKey, fileKey, engineKey, hasGameCover }
+}
+
 export default {
   name: 'ResourceMetadataForm',
   components: { AppIcon, EngineOptionIcon, FunSelectSlot, FunOption, FunTagInput, FunTextarea, FunInput, FunSelect },
@@ -105,36 +140,23 @@ export default {
     // getImageUrl / computed 中只读 this.themePack（Vue 自动解包），禁止再 acquire / 创建 listener。
     const themePack = useThemePack()
 
+    const formSchema = computed(() => readFormSchema(props.resourceClass))
     const formFields = computed(() => {
-      if (!props.resourceClass || typeof props.resourceClass !== 'function') { return {} }
-      let resourceInstance: any
-      try { resourceInstance = new props.resourceClass() } catch (e) { return {} }
-      const fields: Record<string, FormFieldType> = {}
-      for (const key in resourceInstance) {
-        const value = (resourceInstance as any)[key]
-        if (value instanceof ResourceField) {
-          if (value.editType) {
-            if (props.folderMode && FOLDER_MODE_EXCLUDE_KEYS.has(key)) continue
-            fields[key] = value.editType
-          }
-        } else if (value instanceof FormFieldType) {
-          if (props.folderMode && FOLDER_MODE_EXCLUDE_KEYS.has(key)) continue
-          fields[key] = value
-        }
-      }
-      return fields
+      const fields = formSchema.value.fields
+      return props.folderMode
+        ? Object.fromEntries(Object.entries(fields).filter(([key]) => !FOLDER_MODE_EXCLUDE_KEYS.has(key)))
+        : fields
     })
-    return { formFields, themePack, FormField_Text, FormField_Textarea, FormField_Number, FormField_Select, FormField_Tags, FormField_Checkbox, FormField_SelectEngine, FormField_SelectFile, FormField_SelectFolder, FormField_SelectGameCover, FormField_SelectMangaCover, FormField_SelectVideoThumbnail, FormField_SelectSingleImageFile }
+    return { formSchema, formFields, themePack, FormField_Text, FormField_Textarea, FormField_Number, FormField_Select, FormField_Tags, FormField_Checkbox, FormField_SelectEngine, FormField_SelectFile, FormField_SelectFolder, FormField_SelectGameCover, FormField_SelectMangaCover, FormField_SelectVideoThumbnail, FormField_SelectSingleImageFile }
   },
   data() { return { localFormData: { ...(this as any).formData } as Record<string, any>, _updating: false, tagInputRefs: {} as Record<string, any> } },
   computed: {
     canGetGameScreenshotFolderPath(): boolean {
-      const ri = (this as any).createResourceInstance(); if (!ri) return false
-      let hasGC = false, nk = ''
-      for (const key in ri) { const v = (ri as any)[key]; let f: FormFieldType | null = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_SelectGameCover) hasGC = true; if (f instanceof FormField_Text && !nk) nk = key }
-      if (!hasGC || !nk) return false
-      const nm = ((this as any).localFormData[nk] || '').trim(); const hp = (this as any).getExecutablePathValue().trim()
-      return (this as any).isEditMode ? !!(nm && (this as any).localFormData.id) : !!(nm || hp)
+      const { hasGameCover, textKeys } = this.formSchema
+      if (!hasGameCover || textKeys.length === 0) return false
+      const name = this.formText(textKeys[0]).trim()
+      const executable = this.getExecutablePathValue().trim()
+      return this.isEditMode ? Boolean(name && this.localFormData.id) : Boolean(name || executable)
     }
   },
   watch: {
@@ -158,15 +180,22 @@ export default {
     },
   },
   methods: {
-    createResourceInstance() { if (!(this as any).resourceClass || typeof (this as any).resourceClass !== 'function') return null; try { return new (this as any).resourceClass() } catch (e) { return null } },
     getFieldLabel(key: string, field: any) { if (!field) return key; return field.required ? `${field.fieldName} *` : field.fieldName },
     getFieldPlaceholder(_key: string, field: any) { if (field instanceof FormField_Select) return `请选择${field.fieldName}`; if (field instanceof FormField_Textarea) return '输入简介或描述...'; if (field instanceof FormField_SelectFile) return `选择${field.fieldName}`; if (field instanceof FormField_SelectFolder) return `选择${field.fieldName}`; return `请输入${field.fieldName}` },
     getSelectOptions(_key: string, field: any) { if ('options' in field && Array.isArray(field.options)) { if (field.options.every((e: any) => typeof e === 'string')) return field.options.map((o: string) => ({ value: o, label: o, icon: null })); if (field.options.every((e: any) => typeof e === 'object')) return field.options.map((o: any) => ({ value: o.name, label: o.name, icon: o.icon || null })) } return [] },
     isCoverField(field: any) { return field instanceof FormField_SelectGameCover || field instanceof FormField_SelectMangaCover || field instanceof FormField_SelectVideoThumbnail || (field instanceof FormField_SelectFile && 'filters' in field && Array.isArray(field.filters) && field.filters.some((f: any) => f.extensions && f.extensions.some((e: string) => ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(e.toLowerCase())))) },
-    isExecutableFileField(field: any) { return field instanceof FormField_SelectFile && 'filters' in field && Array.isArray(field.filters) && field.filters.some((f: any) => f.extensions && f.extensions.some((e: string) => ['exe', 'dll', '*'].includes(e.toLowerCase()))) },
-    getExecutablePathValue() { const ri = (this as any).createResourceInstance(); if (!ri) return ''; for (const key in ri) { const v = (ri as any)[key]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_SelectFile && (this as any).isExecutableFileField(f)) return (this as any).localFormData[key] || '' } return '' },
-    getFolderPathValue() { const ri = (this as any).createResourceInstance(); if (!ri) return ''; for (const key in ri) { const v = (ri as any)[key]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_SelectFolder || (f instanceof FormField_SelectFile && (key === 'folderPath' || key === 'resourcePath'))) return (this as any).localFormData[key] || '' } return '' },
-    getFilePathValue() { const ri = (this as any).createResourceInstance(); if (!ri) return ''; for (const key in ri) { const v = (ri as any)[key]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_SelectFile && (key === 'filePath' || key === 'resourcePath')) return (this as any).localFormData[key] || '' } return '' },
+    isExecutableFileField,
+    formText(key: string | undefined): string {
+      const value = key && this.localFormData[key]
+      return typeof value === 'string' ? value : ''
+    },
+    getExecutablePathValue() { return this.formText(this.formSchema.executableKey) },
+    getFolderPathValue() { return this.formText(this.formSchema.folderKey) },
+    getFilePathValue() { return this.formText(this.formSchema.fileKey) },
+    prefillFirstEmptyText(value: string) {
+      const key = this.formSchema.textKeys.find(candidate => !this.formText(candidate).trim())
+      if (key) this.localFormData[key] = value
+    },
     getFileExtension(p: string) { const d = p.lastIndexOf('.'); return (d === -1 || d === p.length - 1) ? '' : p.substring(d + 1) },
     isImageFile(p: string) { if (!p) return false; const e = (this as any).getFileExtension(p).toLowerCase(); return ['jpg','jpeg','png','gif','bmp','webp','svg'].includes(e) || ['.jpg','.jpeg','.png','.gif','.bmp','.webp','.svg'].includes(`.${e}`) },
     isVideoFile(p: string) { if (!p) return false; const e = (this as any).getFileExtension(p).toLowerCase(); return ['mp4','avi','mkv','mov','wmv','flv','webm','m4v'].includes(e) || ['.mp4','.avi','.mkv','.mov','.wmv','.flv','.webm','.m4v'].includes(`.${e}`) },
@@ -183,8 +212,11 @@ export default {
         if (fp) {
           if (filters.length > 0) { const fe = self.getFileExtension(fp).toLowerCase(); const all: string[] = []; let wc = false; filters.forEach((f: any) => { if (f.extensions) f.extensions.forEach((e: string) => { const n = e.startsWith('.') ? e.substring(1).toLowerCase() : e.toLowerCase(); if (n === '*' || n === '其他') wc = true; else all.push(n) }) }); if (!wc && !all.includes(fe)) { await alertService.warning(`文件扩展名 .${fe} 不在允许的列表中`); return } }
           self.localFormData = { ...self.localFormData, [key]: fp }
-          if (self.isExecutableFileField(field)) { const ri = self.createResourceInstance(); if (ri) { for (const nk in ri) { const v = (ri as any)[nk]; let nf: any = null; if (v instanceof ResourceField) nf = v.editType; else if (v instanceof FormFieldType) nf = v; if (nf instanceof FormField_Text && (self.localFormData[nk] || '').trim() === '') { self.localFormData = { ...self.localFormData, [nk]: self.extractGameNameFromPath(fp) }; break } } } }
-          if (self.isImageFile(fp) && (key === 'folderPath' || key === 'resourcePath')) { const ri = self.createResourceInstance(); if (ri) { for (const nk in ri) { const v = (ri as any)[nk]; let nf: any = null; if (v instanceof ResourceField) nf = v.editType; else if (v instanceof FormFieldType) nf = v; if (nf instanceof FormField_Text && (self.localFormData[nk] || '').trim() === '') { self.localFormData = { ...self.localFormData, [nk]: (fp.split(/[\\/]/).pop() || '').replace(/\.[^/.]+$/, '') }; break } } } }
+          if (self.isExecutableFileField(field)) self.prefillFirstEmptyText(self.extractGameNameFromPath(fp))
+          if (self.isImageFile(fp) && (key === 'folderPath' || key === 'resourcePath')) {
+            const basename = fp.split(/[\\/]/).pop() || ''
+            self.prefillFirstEmptyText(basename.replace(/\.[^/.]+$/, ''))
+          }
           if ((key === 'filePath' || key === 'resourcePath') && self.isVideoFile(fp)) { self.$emit('video-file-selected', key, fp, { ...self.localFormData }) }
         }
       } catch (e: any) { console.error('选择文件失败:', e); await alertService.error('选择文件失败，请稍后重试') }
@@ -194,24 +226,52 @@ export default {
       try { if (!(field instanceof FormField_SelectFolder)) return; if (!self.isElectronEnvironment || !(window as any).electronAPI) { await alertService.warning('当前环境不支持文件夹选择功能'); return }; const api = (window as any).electronAPI; if (!api.selectFolder) { await alertService.error('当前环境不支持文件夹选择功能'); return }; const r = await api.selectFolder(); if (r?.success && r.path) self.localFormData = { ...self.localFormData, [key]: r.path } } catch (e: any) { console.error('选择文件夹失败:', e); await alertService.error('选择文件夹失败，请稍后重试') }
     },
     async handleBrowseImage(key: string) {
-      const self = this as any; const ri = self.createResourceInstance(); if (!ri) return
-      for (const fk in ri) { const v = (ri as any)[fk]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (fk === key && (f instanceof FormField_SelectFile || f instanceof FormField_SelectSingleImageFile || self.isCoverField(f))) { if (f instanceof FormField_SelectFile || f instanceof FormField_SelectSingleImageFile) { await self.handleBrowseFile(key, f) } else { const cf = new FormField_SelectFile('封面', [{ name: '图片文件', extensions: ['jpg','jpeg','png','gif','webp','bmp','svg'] }]); await self.handleBrowseFile(key, cf) }; break } }
+      const field = this.formSchema.fields[key]
+      if (field instanceof FormField_SelectFile || field instanceof FormField_SelectSingleImageFile) {
+        await this.handleBrowseFile(key, field)
+      } else if (this.isCoverField(field)) {
+        const cover = new FormField_SelectFile('封面', [{ name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'] }])
+        await this.handleBrowseFile(key, cover)
+      }
     },
     async handleUseScreenshotAsCover(key: string) {
       const self = this as any
-      try { const ri = self.createResourceInstance(); if (!ri) return; let nk = ''; for (const fk in ri) { const v = (ri as any)[fk]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_Text) { nk = fk; break } }; const rn = (nk ? (self.localFormData[nk] || '') : '').trim()
+      try { const rn = self.formText(self.formSchema.textKeys[0]).trim()
         if (self.isEditMode) { if (!rn) { await alertService.warning('请先输入游戏名称'); return }; if (!self.localFormData.id) { await alertService.warning('游戏ID不存在'); return }; const { getGameScreenshotFolderPath } = await import('../composables/game/useGameScreenshot'); const gsp = await getGameScreenshotFolderPath(self.localFormData.id, rn, self.isElectronEnvironment); if (self.isElectronEnvironment && (window as any).electronAPI) { const api = (window as any).electronAPI; if (api.selectScreenshotImage) { const fp = await api.selectScreenshotImage(gsp); if (fp) { self.localFormData = { ...self.localFormData, [key]: fp }; notify.native('设置成功', '已选择截图作为封面') } } else if (api.selectImageFile) { const fp = await api.selectImageFile(gsp); if (fp) { self.localFormData = { ...self.localFormData, [key]: fp }; notify.native('设置成功', '已选择截图作为封面') } } } }
         else { const ep = self.getExecutablePathValue(); if (!rn && !ep) { await alertService.warning('请先输入游戏名称或选择可执行文件'); return }; let fn = rn || self.extractGameNameFromPath(ep); if (!fn) { await alertService.error('无法确定游戏名称'); return }; const settings = await saveManager.loadSettings(); let base = settings.screenshotLocation === 'default' ? `${saveManager.dataDirectory}/Game/Screenshots` : (settings.screenshotsPath || `${saveManager.dataDirectory}/Game/Screenshots`); if (!base?.trim()) base = `${saveManager.dataDirectory}/Game/Screenshots`; const gsp = `${base}/${fn.replace(/[<>:"/\\|?*]/g,'_').trim()||'Screenshots'}`.replace(/\\/g,'/'); if (self.isElectronEnvironment && (window as any).electronAPI) { const api = (window as any).electronAPI; if (api.selectScreenshotImage) { const fp = await api.selectScreenshotImage(gsp); if (fp) { self.localFormData = { ...self.localFormData, [key]: fp }; notify.native('设置成功','已选择截图作为封面') } } else if (api.selectImageFile) { const fp = await api.selectImageFile(gsp); if (fp) { self.localFormData = { ...self.localFormData, [key]: fp }; notify.native('设置成功','已选择截图作为封面') } } } }
       } catch (e: any) { console.error('选择截图作为封面失败:', e) }
     },
-    async getGameScreenshotFolderPathForForm() { const self = this as any; const ri = self.createResourceInstance(); if (!ri) return null; let nk = ''; for (const fk in ri) { const v = (ri as any)[fk]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_Text) { nk = fk; break } }; const rn = (nk ? (self.localFormData[nk] || '') : '').trim(); if (self.isEditMode) { if (!rn || !self.localFormData.id) return null; const { getGameScreenshotFolderPath } = await import('../composables/game/useGameScreenshot'); return await getGameScreenshotFolderPath(self.localFormData.id, rn, self.isElectronEnvironment) }; const ep = self.getExecutablePathValue().trim(); if (!rn && !ep) return null; const fn = rn || self.extractGameNameFromPath(ep); if (!fn) return null; const settings = await saveManager.loadSettings(); let base = settings.screenshotLocation === 'default' ? `${saveManager.dataDirectory}/Game/Screenshots` : (settings.screenshotsPath || `${saveManager.dataDirectory}/Game/Screenshots`); if (!base?.trim()) base = `${saveManager.dataDirectory}/Game/Screenshots`; return `${base}/${fn.replace(/[<>:"/\\|?*]/g,'_').trim()||'Screenshots'}`.replace(/\\/g,'/') },
+    async getGameScreenshotFolderPathForForm() { const self = this as any; const rn = self.formText(self.formSchema.textKeys[0]).trim(); if (self.isEditMode) { if (!rn || !self.localFormData.id) return null; const { getGameScreenshotFolderPath } = await import('../composables/game/useGameScreenshot'); return await getGameScreenshotFolderPath(self.localFormData.id, rn, self.isElectronEnvironment) }; const ep = self.getExecutablePathValue().trim(); if (!rn && !ep) return null; const fn = rn || self.extractGameNameFromPath(ep); if (!fn) return null; const settings = await saveManager.loadSettings(); let base = settings.screenshotLocation === 'default' ? `${saveManager.dataDirectory}/Game/Screenshots` : (settings.screenshotsPath || `${saveManager.dataDirectory}/Game/Screenshots`); if (!base?.trim()) base = `${saveManager.dataDirectory}/Game/Screenshots`; return `${base}/${fn.replace(/[<>:"/\\|?*]/g,'_').trim()||'Screenshots'}`.replace(/\\/g,'/') },
     async handleUseFirstImageAsGameCover(key: string) { const self = this as any; if (!self.isElectronEnvironment || !(window as any).electronAPI?.listImageFiles) { notify.toast('warning','设置失败','当前环境不支持'); return }; const fp = await self.getGameScreenshotFolderPathForForm(); if (!fp) { notify.toast('error','设置失败', self.isEditMode ? '请先输入游戏名称并保存过' : '请先输入游戏名称或选择可执行文件'); return }; try { const api = (window as any).electronAPI; if (api.ensureDirectory) await api.ensureDirectory(fp); const r = await api.listImageFiles(fp); if (r?.success && r.files?.length > 0) { self.localFormData = { ...self.localFormData, [key]: r.files[0] }; notify.toast('success','设置成功','已使用第一张图片作为封面') } else { notify.toast('warning','设置失败','该游戏截图文件夹中没有找到图片') } } catch (e: any) { console.error('选择第一张封面失败:', e) } },
     async handleUseFirstImageAsCover(key: string) { const self = this as any; const fp = self.getFolderPathValue(); if (!fp?.trim()) { notify.toast('error','设置失败','请先选择漫画文件夹'); return }; if (self.isElectronEnvironment && (window as any).electronAPI?.listImageFiles) { try { const r = await (window as any).electronAPI.listImageFiles(fp.trim()); if (r?.success && r.files?.length > 0) { self.localFormData = { ...self.localFormData, [key]: r.files[0] }; notify.toast('success','设置成功','已使用第一张图片作为封面') } else { notify.toast('warning','设置失败','文件夹中没有找到图片文件') } } catch (e: any) { console.error('使用第一张图片作为封面失败:', e) }; return }; self.$emit('use-first-image-cover', key, { ...self.localFormData }, (cp: string) => { if (cp) self.localFormData = { ...self.localFormData, [key]: cp } }) },
     async handleSelectFromFolder(key: string) { const self = this as any; const fp = self.getFolderPathValue(); if (!fp?.trim()) { notify.toast('error','设置失败','请先选择漫画文件夹'); return }; if (self.isElectronEnvironment && (window as any).electronAPI) { try { const api = (window as any).electronAPI; let p: string|null = null; if (api.selectScreenshotImage) p = await api.selectScreenshotImage(fp.trim()); else if (api.selectImageFile) p = await api.selectImageFile(fp.trim()); if (p) { self.localFormData = { ...self.localFormData, [key]: p }; notify.toast('success','设置成功','已从文件夹选择封面') } } catch (e: any) { console.error('从文件夹选择封面失败:', e) }; return }; self.$emit('select-from-folder-cover', key, { ...self.localFormData }, (cp: string) => { if (cp) self.localFormData = { ...self.localFormData, [key]: cp } }) },
     async handleSelectFromFolderCovers(key: string) { (this as any).$emit('select-from-folder-covers', key, { ...(this as any).localFormData }, (tp: string) => { if (tp) (this as any).localFormData = { ...(this as any).localFormData, [key]: tp } }) },
     async handleRandomizeThumbnail(key: string) { (this as any).$emit('randomize-thumbnail', key, { ...(this as any).localFormData }, (tp: string) => { if (tp) (this as any).localFormData = { ...(this as any).localFormData, [key]: tp } }) },
     handleClearCover(key: string) { (this as any).localFormData = { ...(this as any).localFormData, [key]: '' } },
-    async handleAutoDetectEngine() { const self = this as any; const ep = self.getExecutablePathValue(); if (!ep) { notify.toast('warning','无法识别','请先选择游戏文件'); return }; if (!self.isElectronEnvironment || !(window as any).electronAPI?.listFiles) { notify.toast('warning','无法识别','当前环境不支持自动识别功能'); return }; try { notify.toast('info','正在识别','正在分析游戏目录结构...'); const de = await detectGameEngine(ep.trim()); if (de) { const ri = self.createResourceInstance(); if (ri) { for (const key in ri) { const v = (ri as any)[key]; let f: any = null; if (v instanceof ResourceField) f = v.editType; else if (v instanceof FormFieldType) f = v; if (f instanceof FormField_SelectEngine) { self.localFormData = { ...self.localFormData, [key]: de }; notify.toast('success','识别成功',`已识别为 ${de}`); break } } } } else { notify.toast('warning','识别失败','无法自动识别游戏引擎，请手动选择') } } catch (e: any) { console.error('自动识别引擎失败:', e); notify.toast('error','识别失败',`识别过程中发生错误: ${e.message}`) } },
+    async handleAutoDetectEngine() {
+      const executable = this.getExecutablePathValue()
+      if (!executable) { notify.toast('warning', '无法识别', '请先选择游戏文件'); return }
+      if (!this.isElectronEnvironment || !window.electronAPI?.listFiles) {
+        notify.toast('warning', '无法识别', '当前环境不支持自动识别功能')
+        return
+      }
+      try {
+        notify.toast('info', '正在识别', '正在分析游戏目录结构...')
+        const detected = await detectGameEngine(executable.trim())
+        if (!detected) {
+          notify.toast('warning', '识别失败', '无法自动识别游戏引擎，请手动选择')
+          return
+        }
+        const key = this.formSchema.engineKey
+        if (key) {
+          this.localFormData = { ...this.localFormData, [key]: detected }
+          notify.toast('success', '识别成功', '已识别为 ' + detected)
+        }
+      } catch (error) {
+        console.error('自动识别引擎失败:', error)
+        notify.toast('error', '识别失败', '识别过程中发生错误: ' + (error instanceof Error ? error.message : String(error)))
+      }
+    },
     handleImageError(event: Event) { const t = event.target as HTMLImageElement; if (t) t.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjI4MCIgdmlld0JveD0iMCAwIDIwMCAyODAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxyZWN0IHdpZHRoPSIyMDAiIGhlaWdodD0iMjgwIiBmaWxsPSIjRjNGNEY2Ii8+CjxwYXRoIGQ9Ik0xMDAgMTIwSDgwVjE2MEgxMjBWMTIwWiIgZmlsbD0iIzlDQTNBRiIvPgo8cGF0aCBkPSJNODAgMTIwTDEwMCAxMDBMMTIwIDEyMEwxMDAgMTQwTDgwIDEyMFoiIGZpbGw9IiM5Q0EzQUYiLz4KPC9zdmc+' },
     getImageFileName(p: string) { if (!p) return ''; return p.split(/[\\/]/).pop() || p },
     setTagInputRef(key: string, el: any) { if (el) { (this as any).tagInputRefs[key] = el } else { delete (this as any).tagInputRefs[key] } },
