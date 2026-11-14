@@ -21,6 +21,11 @@
         :key="video.id"
         class="video-item"
         :class="{ 'selected': isSelected(video.id) }"
+        role="button"
+        tabindex="0"
+        :aria-pressed="isSelected(video.id)"
+        @keydown.enter.prevent="toggleSelection(video.id)"
+        @keydown.space.prevent="toggleSelection(video.id)"
         @click="toggleSelection(video.id)"
       >
         <div class="video-thumbnail">
@@ -54,6 +59,8 @@
 import AppIcon from '../../components/common/AppIcon.vue'
 import { resolveCover } from '../../utils/themeRuntime'
 import { applyCoverFallback } from '../../utils/coverFallback'
+import { localCoverUrl } from '../../utils/localCoverUrl'
+import { formatVideoDuration } from '../../utils/formatters'
 import { acquireThemeAssets, getThemePack } from '../../composables/themeAssets/useThemeAssets'
 
 export default {
@@ -108,29 +115,8 @@ export default {
     },
     
     getThumbnailUrl(thumbnail) {
-      if (!thumbnail) {
-        return resolveCover('video', { themeId: getThemePack() })
-      }
-      
-      // 处理不同类型的缩略图路径
-      if (thumbnail.startsWith('data:')) {
-        return thumbnail
-      } else if (thumbnail.startsWith('http')) {
-        return thumbnail
-      } else {
-        // 本地文件路径处理
-        try {
-          const normalized = thumbnail.replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')
-          const encoded = normalized.split('/').map(seg => {
-            if (seg.includes(':')) return seg
-            return encodeURIComponent(seg)
-          }).join('/')
-          return 'file://' + encoded
-        } catch (error) {
-          console.error('转换缩略图路径失败:', error)
-          return resolveCover('video', { themeId: getThemePack() })
-        }
-      }
+      return (typeof thumbnail === 'string' ? localCoverUrl(thumbnail) : '')
+        || resolveCover('video', { themeId: getThemePack() })
     },
 
     handleImageError(event) {
@@ -143,18 +129,7 @@ export default {
     },
     
     formatDuration(minutes) {
-      if (!minutes || minutes === 0) return ''
-      
-      const totalSeconds = Math.floor(minutes * 60)
-      const hours = Math.floor(totalSeconds / 3600)
-      const mins = Math.floor((totalSeconds % 3600) / 60)
-      const secs = totalSeconds % 60
-      
-      if (hours > 0) {
-        return `${hours}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
-      } else {
-        return `${mins}:${secs.toString().padStart(2, '0')}`
-      }
+      return formatVideoDuration(minutes, '')
     }
   },
   created() {
@@ -240,6 +215,11 @@ export default {
   overflow: hidden;
   cursor: pointer;
   transition: all 0.3s ease;
+}
+
+.video-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .video-item:hover {

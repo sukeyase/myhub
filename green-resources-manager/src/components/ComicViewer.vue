@@ -2,7 +2,7 @@
   <Teleport to="body">
   <!-- 漫画阅读器 -->
   <div v-if="visible" class="comic-viewer-overlay" @click="closeViewer">
-    <div class="comic-viewer-content" @click.stop>
+    <div class="comic-viewer-content" ref="viewerContent" @click.stop>
       <!-- 阅读器头部 -->
       <div class="comic-viewer-header">
         <div class="comic-info">
@@ -27,13 +27,6 @@
           >
             <AppIcon name="search" decorative size="16" />
           </fun-button>
-          <div class="quality-controls">
-            <select v-model="imageQuality" @change="setImageQuality(imageQuality)" class="quality-select">
-              <option value="high">高质量</option>
-              <option value="medium">中等质量</option>
-              <option value="low">低质量</option>
-            </select>
-          </div>
           <fun-button
             type="secondary"
             @click="toggleFullscreen"
@@ -56,23 +49,26 @@
         <div class="sidebar-preview">
           <div class="sidebar-title">页面预览</div>
           <div class="thumbnail-list" ref="thumbnailList">
-            <div 
-              v-for="(page, index) in pages" 
+            <button
+              v-for="(page, index) in pages"
               :key="index"
+              type="button"
               class="thumbnail-item"
               :class="{ active: index === currentPageIndex }"
-              @click="jumpToThumbnailPage(index)"
+              :aria-current="index === currentPageIndex ? 'page' : undefined"
+              :aria-label="`第 ${index + 1} 页`"
+              @click="navigateTo(index)"
             >
-              <div class="thumbnail-number">{{ index + 1 }}</div>
+              <span class="thumbnail-number">{{ index + 1 }}</span>
               <img
                 :key="thumbnailKey(page, index)"
                 :src="getThumbnailUrl(page)"
-                :alt="`第 ${index + 1} 页`"
+                alt=""
+                loading="lazy"
                 class="thumbnail-image"
-                @load="onThumbnailLoad"
                 @error="onThumbnailError"
               >
-            </div>
+            </button>
           </div>
         </div>
         
@@ -85,8 +81,8 @@
               :src="currentPageImage"
               :alt="`第 ${currentPageIndex + 1} 页`"
               class="comic-image"
+              ref="readerImage"
               :style="{ transform: `translate3d(${imageOffsetX}px, ${imageOffsetY}px, 0) scale(${zoomLevel})` }"
-              @load="onImageLoad"
               @error="onImageError"
               @wheel="onImageWheel"
               @mousedown="onImageMouseDown"
@@ -127,6 +123,7 @@
               :max="pages.length"
               @keyup.enter="jumpToPageNumber"
               class="page-input"
+              aria-label="跳转页码"
             >
             <fun-button
               type="secondary"
@@ -163,6 +160,11 @@ function comicImageUrl(path) {
   if (path.startsWith('archive://')) return path
   return localCoverUrl(path)
 }
+
+function pageWithin(index, pages) {
+  return Math.max(0, Math.min(pages.length - 1, Number.isInteger(index) ? index : 0))
+}
+
 
 export default {
   name: 'ComicViewer',
@@ -201,75 +203,45 @@ export default {
       pageImageRequest: 0,
       zoomLevel: 1,
       jumpToPage: 1,
-      isFullscreen: false,
-      // 图片拖动相关
       isDragging: false,
       dragStartX: 0,
       dragStartY: 0,
       imageOffsetX: 0,
       imageOffsetY: 0,
-      // 图片质量设置
-      imageQuality: 'high',
-      // 优化的图片缓存系统
-      imageCache: new Map(),
-      imageCacheSize: 0,
-      maxCacheSize: 50 * 1024 * 1024, // 50MB缓存限制
-      preloadQueue: [],
-      isPreloading: false,
-      // 从设置中加载的配置
-      jpegQuality: 80,
-      thumbnailSize: 200,
-      cacheSize: 50,
-      preloadCount: 3,
-      hardwareAcceleration: true,
-      renderQuality: 'high',
+      preloadedImages: new Map(),
       _releaseThemeLease: null // 主题资产租约 disposer（created acquire / beforeUnmount release）
     }
   },
   watch: {
     visible: {
-      handler(newVal) {
-        if (newVal) {
-          this.currentPageIndex = this.initialPageIndex
-          this.jumpToPage = this.initialPageIndex + 1
-          this.loadCurrentPage()
-          // 添加键盘事件监听
+      handler(visible) {
+        if (visible) {
+          this.syncPage(this.initialPageIndex)
           document.addEventListener('keydown', this.handleKeydown)
         } else {
-          this.pageImageRequest += 1
-          this.currentFileSize = 0
-          // 移除键盘事件监听
           document.removeEventListener('keydown', this.handleKeydown)
+          this.cleanup()
         }
       },
       immediate: true
     },
-    initialPageIndex(newVal) {
-      if (this.visible) {
-        this.currentPageIndex = newVal
-        this.jumpToPage = newVal + 1
-        this.loadCurrentPage()
+    initialPageIndex(index) {
+      if (this.visible && pageWithin(index, this.pages) !== this.currentPageIndex) {
+        this.syncPage(index)
       }
     },
     pages() {
-      if (this.visible) this.loadCurrentPage()
+      if (this.visible) this.syncPage(this.currentPageIndex)
     },
-    currentPageIndex(newVal) {
-      if (this.visible) {
-        this.$nextTick(() => {
-          this.scrollThumbnailIntoView(newVal)
-        })
-      }
+    currentPageIndex() {
+      if (this.visible) this.$nextTick(() => this.scrollThumbnailIntoView(this.currentPageIndex))
     }
   },
   methods: {
-    // 关闭阅读器
     closeViewer() {
       this.$emit('close')
-      this.cleanup()
     },
 
-    // 清理资源
     cleanup() {
       this.pageImageRequest += 1
       this.currentPageIndex = 0
@@ -277,20 +249,33 @@ export default {
       this.currentFileSize = 0
       this.zoomLevel = 1
       this.jumpToPage = 1
-      
-      // 重置拖动状态
+      this.resetPan()
+      this.clearPreloadedImages()
+      this.exitOwnFullscreen()
+    },
+
+    resetPan() {
       this.endDragging()
       this.imageOffsetX = 0
       this.imageOffsetY = 0
-      
-      // 清理缓存以释放内存
-      this.clearImageCache()
-      
-      // 退出全屏
-      if (this.isFullscreen && document.fullscreenElement) {
-        document.exitFullscreen()
-        this.isFullscreen = false
-      }
+    },
+
+    syncPage(index) {
+      this.currentPageIndex = pageWithin(index, this.pages)
+      this.jumpToPage = this.currentPageIndex + 1
+      this.resetPan()
+      void this.loadCurrentPage()
+    },
+
+    navigateTo(index) {
+      if (!this.visible || !Number.isInteger(index) || index < 0 ||
+          index >= this.pages.length || index === this.currentPageIndex) return
+      // The parent can save the selection even if the reader closes before the image is ready.
+      this.currentPageIndex = index
+      this.jumpToPage = index + 1
+      this.resetPan()
+      this.$emit('page-change', index)
+      void this.loadCurrentPage()
     },
 
     async loadCurrentPage() {
@@ -298,9 +283,10 @@ export default {
       const index = this.currentPageIndex
       const imagePath = this.pages[index]
       this.currentFileSize = 0
+      this.currentPageImage = null
 
       if (!this.visible || index < 0 || index >= this.pages.length) {
-        this.currentPageImage = null
+        this.clearPreloadedImages()
         return
       }
 
@@ -310,236 +296,99 @@ export default {
       const url = await this.resolveImageAsync(imagePath)
       if (!isCurrentPage()) return
       this.currentPageImage = url
-      this.jumpToPage = index + 1
 
-      // File size can finish after the reader has moved to a different page.
       void this.getFileSize(imagePath).then(size => {
         if (isCurrentPage()) this.currentFileSize = size
       })
-
-      this.preloadImages(index, 2)
-      this.$emit('page-change', index)
+      this.preloadImages(index)
     },
 
-    // 下一页
-    async nextPage() {
-      if (this.currentPageIndex < this.pages.length - 1) {
-        this.currentPageIndex++
-        // 切换页面时重置拖动偏移
-        this.imageOffsetX = 0
-        this.imageOffsetY = 0
-        await this.loadCurrentPage()
-        // 预加载更多图片
-        this.preloadImages(this.currentPageIndex, 3)
-      }
+    nextPage() {
+      this.navigateTo(this.currentPageIndex + 1)
     },
 
-    // 上一页
-    async previousPage() {
-      if (this.currentPageIndex > 0) {
-        this.currentPageIndex--
-        // 切换页面时重置拖动偏移
-        this.imageOffsetX = 0
-        this.imageOffsetY = 0
-        await this.loadCurrentPage()
-        // 预加载更多图片
-        this.preloadImages(this.currentPageIndex, 3)
-      }
+    previousPage() {
+      this.navigateTo(this.currentPageIndex - 1)
     },
 
-    // 跳转到指定页
-    async jumpToPageNumber() {
-      const pageNum = parseInt(this.jumpToPage)
-      if (pageNum >= 1 && pageNum <= this.pages.length) {
-        this.currentPageIndex = pageNum - 1
-        // 跳转页面时重置拖动偏移
-        this.imageOffsetX = 0
-        this.imageOffsetY = 0
-        await this.loadCurrentPage()
-      }
+    jumpToPageNumber() {
+      this.navigateTo(Number(this.jumpToPage) - 1)
     },
 
-    // 放大
+    setZoom(value) {
+      this.zoomLevel = Math.min(3, Math.max(0.5, value))
+      if (this.zoomLevel <= 1) this.resetPan()
+      else this.$nextTick(() => this.constrainImagePosition())
+    },
+
     zoomIn() {
-      if (this.zoomLevel < 3) {
-        this.zoomLevel = Math.min(3, this.zoomLevel + 0.25)
-        // 如果缩放到1倍以下，重置拖动偏移
-        if (this.zoomLevel <= 1) {
-          this.imageOffsetX = 0
-          this.imageOffsetY = 0
-        } else {
-          // 缩放后重新约束位置
-          this.$nextTick(() => {
-            this.constrainImagePosition()
-          })
-        }
-      }
+      this.setZoom(this.zoomLevel + 0.25)
     },
 
-    // 缩小
     zoomOut() {
-      if (this.zoomLevel > 0.5) {
-        this.zoomLevel = Math.max(0.5, this.zoomLevel - 0.25)
-        // 如果缩放到1倍以下，重置拖动偏移
-        if (this.zoomLevel <= 1) {
-          this.imageOffsetX = 0
-          this.imageOffsetY = 0
-        } else {
-          // 缩放后重新约束位置
-          this.$nextTick(() => {
-            this.constrainImagePosition()
-          })
+      this.setZoom(this.zoomLevel - 0.25)
+    },
+
+    exitOwnFullscreen() {
+      const content = this.$refs.viewerContent
+      if (content && document.fullscreenElement === content) {
+        void document.exitFullscreen?.()?.catch(() => undefined)
+      }
+    },
+
+    async toggleFullscreen() {
+      const content = this.$refs.viewerContent
+      if (!content) return
+      if (document.fullscreenElement === content) this.exitOwnFullscreen()
+      else if (!document.fullscreenElement) {
+        try {
+          await content.requestFullscreen?.()
+        } catch {
+          // A platform-denied fullscreen request leaves the reader open.
         }
       }
     },
-
-    // 全屏切换
-    toggleFullscreen() {
-      if (!document.fullscreenElement) {
-        // 让整个漫画阅读器全屏，而不是只有图片部分
-        const comicViewerContent = document.querySelector('.comic-viewer-content')
-        if (comicViewerContent) {
-          comicViewerContent.requestFullscreen()
-          this.isFullscreen = true
-        }
-      } else {
-        document.exitFullscreen()
-        this.isFullscreen = false
-      }
-    },
-
-    // 设置图片质量
-    setImageQuality(quality) {
-      this.imageQuality = quality
-      console.log('图片质量设置为:', quality)
-      
-      // 根据质量调整缓存大小，优先使用设置中的值
-      const cacheSizeMB = this.cacheSize || 50
-      switch (quality) {
-        case 'high':
-          this.maxCacheSize = Math.max(cacheSizeMB, 100) * 1024 * 1024
-          break
-        case 'medium':
-          this.maxCacheSize = Math.max(cacheSizeMB, 50) * 1024 * 1024
-          break
-        case 'low':
-          this.maxCacheSize = Math.max(cacheSizeMB, 20) * 1024 * 1024
-          break
-      }
-      
-      // 如果当前缓存超过新限制，清理缓存
-      if (this.imageCacheSize > this.maxCacheSize) {
-        this.clearImageCache()
-      }
-    },
-
 
     async resolveImageAsync(imagePath) {
       return comicImageUrl(imagePath) || this.getThemeCover()
     },
 
-    // LRU缓存管理方法
-    addToCache(imagePath, url, size) {
-      // 如果缓存已满，清理最旧的条目
-      while (this.imageCacheSize + size > this.maxCacheSize && this.imageCache.size > 0) {
-        this.evictOldestCache()
+    preloadImages(index) {
+      const nearby = [index - 1, index + 1, index + 2]
+      const wanted = new Set(nearby.map(page => comicImageUrl(this.pages[page])).filter(Boolean))
+      wanted.delete(comicImageUrl(this.pages[index]))
+      for (const [url, image] of this.preloadedImages) {
+        if (wanted.has(url)) continue
+        image.removeAttribute('src')
+        this.preloadedImages.delete(url)
       }
-      
-      this.imageCache.set(imagePath, {
-        url: url,
-        size: size,
-        lastAccessed: Date.now()
-      })
-      this.imageCacheSize += size
-    },
-
-    evictOldestCache() {
-      let oldestKey = null
-      let oldestTime = Date.now()
-      
-      for (const [key, value] of this.imageCache.entries()) {
-        if (value.lastAccessed < oldestTime) {
-          oldestTime = value.lastAccessed
-          oldestKey = key
-        }
-      }
-      
-      if (oldestKey) {
-        const removed = this.imageCache.get(oldestKey)
-        this.imageCacheSize -= removed.size
-        this.imageCache.delete(oldestKey)
-        console.log('缓存清理:', oldestKey, '释放内存:', removed.size, 'bytes')
-      }
-    },
-
-    // 预加载图片
-    async preloadImages(startIndex, count = null) {
-      // 使用设置中的预加载数量，如果没有指定则使用默认值
-      const preloadCount = count || this.preloadCount || 3
-      if (this.isPreloading || !this.pages || this.pages.length === 0) return
-      
-      this.isPreloading = true
-      const preloadPromises = []
-      
-      // 预加载当前页前后的图片
-      for (let i = Math.max(0, startIndex - 1); i <= Math.min(this.pages.length - 1, startIndex + preloadCount); i++) {
-        if (i !== startIndex && !this.imageCache.has(this.pages[i])) {
-          preloadPromises.push(this.preloadImage(this.pages[i]))
-        }
-      }
-      
-      try {
-        await Promise.all(preloadPromises)
-      } catch (error) {
-        console.error('预加载图片失败:', error)
-      } finally {
-        this.isPreloading = false
-      }
-    },
-
-    async preloadImage(imagePath) {
-      const srcUrl = comicImageUrl(imagePath)
-      if (!srcUrl) return
-      if (!srcUrl.startsWith('archive://')) this.addToCache(imagePath, srcUrl, 0)
-
-      return new Promise((resolve, reject) => {
+      for (const url of wanted) {
+        if (this.preloadedImages.has(url)) continue
         const image = new Image()
-        image.onload = () => resolve(image)
-        image.onerror = reject
-        image.src = srcUrl
-      })
+        image.src = url
+        this.preloadedImages.set(url, image)
+      }
     },
 
-    // 获取文件大小（异步）
+    clearPreloadedImages() {
+      for (const image of this.preloadedImages.values()) image.removeAttribute('src')
+      this.preloadedImages.clear()
+    },
+
     async getFileSize(filePath) {
+      if (typeof filePath !== 'string' || !filePath || /^(archive:|data:)/i.test(filePath)) return 0
       try {
-        // archive:// 协议为 CBZ 内图片，暂无单独大小接口，返回 0 不影响显示
-        if (typeof filePath === 'string' && filePath.startsWith('archive://')) {
-          return 0
-        }
-        console.log('尝试获取文件大小:', filePath)
-        if (window.electronAPI && window.electronAPI.getFileStats) {
+        let bytes
+        if (!/^https?:/i.test(filePath) && window.electronAPI?.getFileStats) {
           const result = await window.electronAPI.getFileStats(filePath)
-          console.log('文件统计信息:', result)
-          if (result && result.success && result.stats) {
-            return result.stats.size || 0
-          } else {
-            console.error('获取文件统计信息失败:', result?.error || '未知错误')
-            return 0
-          }
-        } else {
-          console.log('Electron API 不可用，尝试使用 fetch 获取文件大小')
-          try {
-            const response = await fetch(filePath, { method: 'HEAD' })
-            const contentLength = response.headers.get('content-length')
-            return contentLength ? parseInt(contentLength) : 0
-          } catch (fetchError) {
-            console.log('fetch 方法也失败:', fetchError)
-            return 0
-          }
+          if (!result?.success) return 0
+          bytes = result.size ?? result.stats?.size
+        } else if (/^https?:/i.test(filePath)) {
+          const response = await fetch(filePath, { method: 'HEAD' })
+          bytes = Number(response.headers.get('content-length'))
         }
-      } catch (error) {
-        console.error('获取文件大小失败:', error)
+        return Number.isFinite(bytes) && bytes > 0 ? bytes : 0
+      } catch {
         return 0
       }
     },
@@ -572,11 +421,6 @@ export default {
       }
       const fileName = imagePath.split(/[\\/]/).pop()
       return fileName || imagePath
-    },
-
-    // 图片加载事件
-    onImageLoad() {
-      // 图片加载完成后的处理
     },
 
     onImageError(event) {
@@ -651,121 +495,46 @@ export default {
       }
     },
 
-    // 约束图片位置，防止拖出合理范围
     constrainImagePosition() {
-      const imageElement = document.querySelector('.comic-image')
-      const containerElement = document.querySelector('.comic-image-container')
-      
-      if (!imageElement || !containerElement) return
-      
-      // 获取容器尺寸
-      const containerRect = containerElement.getBoundingClientRect()
-      const containerWidth = containerRect.width
-      const containerHeight = containerRect.height
-      
-      // 获取图片原始尺寸
-      const imageWidth = imageElement.naturalWidth
-      const imageHeight = imageElement.naturalHeight
-      
-      if (imageWidth === 0 || imageHeight === 0) return
-      
-      // 计算缩放后的图片尺寸
-      const scaledWidth = imageWidth * this.zoomLevel
-      const scaledHeight = imageHeight * this.zoomLevel
-      
-      // 计算图片在容器中的显示尺寸（考虑 object-fit: contain）
-      const containerAspectRatio = containerWidth / containerHeight
-      const imageAspectRatio = imageWidth / imageHeight
-      
-      let displayWidth, displayHeight
-      if (imageAspectRatio > containerAspectRatio) {
-        // 图片更宽，以宽度为准
-        displayWidth = Math.min(scaledWidth, containerWidth)
-        displayHeight = displayWidth / imageAspectRatio
-      } else {
-        // 图片更高，以高度为准
-        displayHeight = Math.min(scaledHeight, containerHeight)
-        displayWidth = displayHeight * imageAspectRatio
-      }
-      
-      // 计算最大允许的偏移量
-      // 当图片放大后超出容器时，允许拖动的距离
-      const maxOffsetX = Math.max(0, (scaledWidth - containerWidth) / 2)
-      const maxOffsetY = Math.max(0, (scaledHeight - containerHeight) / 2)
-      
-      // 限制X轴偏移
-      if (scaledWidth <= containerWidth) {
-        // 图片宽度小于等于容器，不允许水平拖动
-        this.imageOffsetX = 0
-      } else {
-        // 图片宽度大于容器，限制拖动范围
-        this.imageOffsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, this.imageOffsetX))
-      }
-      
-      // 限制Y轴偏移
-      if (scaledHeight <= containerHeight) {
-        // 图片高度小于等于容器，不允许垂直拖动
-        this.imageOffsetY = 0
-      } else {
-        // 图片高度大于容器，限制拖动范围
-        this.imageOffsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, this.imageOffsetY))
-      }
+      const image = this.$refs.readerImage
+      const container = this.$refs.imageContainer
+      if (!image || !container || !image.naturalWidth || !image.naturalHeight) return
+
+      const { width, height } = container.getBoundingClientRect()
+      const fit = Math.min(1, width / image.naturalWidth, height / image.naturalHeight)
+      const limitX = Math.max(0, (image.naturalWidth * fit * this.zoomLevel - width) / 2)
+      const limitY = Math.max(0, (image.naturalHeight * fit * this.zoomLevel - height) / 2)
+      this.imageOffsetX = Math.min(limitX, Math.max(-limitX, this.imageOffsetX))
+      this.imageOffsetY = Math.min(limitY, Math.max(-limitY, this.imageOffsetY))
     },
 
-    // 清理图片缓存
-    clearImageCache() {
-      console.log('清理图片缓存，释放内存:', this.imageCacheSize, 'bytes')
-      this.imageCache.clear()
-      this.imageCacheSize = 0
-      this.preloadQueue = []
-      this.isPreloading = false
-    },
-
-    // 键盘快捷键处理
     handleKeydown(event) {
-      if (!this.visible) return
-      
-      switch (event.key) {
-        case 'ArrowLeft':
-          event.preventDefault()
-          this.previousPage()
-          break
-        case 'ArrowRight':
-          event.preventDefault()
-          this.nextPage()
-          break
-        case 'Escape':
-          event.preventDefault()
-          this.closeViewer()
-          break
-        case '+':
-        case '=':
-          event.preventDefault()
-          this.zoomIn()
-          break
-        case '-':
-          event.preventDefault()
-          this.zoomOut()
-          break
-        case '0':
-          event.preventDefault()
-          this.zoomLevel = 1
-          break
-        case 'f':
-        case 'F':
-          event.preventDefault()
-          this.toggleFullscreen()
-          break
+      if (!this.visible || event.defaultPrevented || event.isComposing ||
+          event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        this.closeViewer()
+        return
       }
+      if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+
+      const actions = {
+        ArrowLeft: this.previousPage,
+        ArrowRight: this.nextPage,
+        '+': this.zoomIn,
+        '=': this.zoomIn,
+        '-': this.zoomOut,
+        '0': () => this.setZoom(1),
+        f: this.toggleFullscreen,
+        F: this.toggleFullscreen
+      }
+      if (!Object.hasOwn(actions, event.key)) return
+      event.preventDefault()
+      actions[event.key]()
     },
 
     getThumbnailUrl(imagePath) {
       return comicImageUrl(imagePath) || this.getThemeCover()
-    },
-
-    // 缩略图加载完成
-    onThumbnailLoad() {
-      // 可以在这里添加加载完成的逻辑
     },
 
     // 缩略图加载失败
@@ -790,26 +559,11 @@ export default {
       return `thumb-${index}-${this.getThumbnailUrl(page)}-${getThemePack()}`
     },
 
-    // 点击缩略图跳转到指定页面
-    async jumpToThumbnailPage(index) {
-      if (index >= 0 && index < this.pages.length) {
-        this.currentPageIndex = index
-        this.imageOffsetX = 0
-        this.imageOffsetY = 0
-        await this.loadCurrentPage()
-        this.preloadImages(this.currentPageIndex, 3)
-        // 确保缩略图在可视区域内
-        this.$nextTick(() => {
-          this.scrollThumbnailIntoView(index)
-        })
-      }
-    },
-
     // 滚动缩略图到可视区域
     scrollThumbnailIntoView(index) {
       const thumbnailList = this.$refs.thumbnailList
       if (thumbnailList && thumbnailList.children[index]) {
-        thumbnailList.children[index].scrollIntoView({
+        thumbnailList.children[index].scrollIntoView?.({
           block: 'nearest',
           behavior: 'smooth'
         })
@@ -918,32 +672,6 @@ export default {
   text-align: center;
 }
 
-.quality-controls {
-  display: flex;
-  align-items: center;
-}
-
-.quality-select {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.quality-select:hover {
-  border-color: var(--accent-color);
-}
-
-.quality-select:focus {
-  outline: none;
-  border-color: var(--accent-color);
-  box-shadow: 0 0 0 2px rgba(102, 192, 244, 0.1);
-}
-
 .comic-viewer-body {
   flex: 1;
   display: flex;
@@ -1003,6 +731,9 @@ export default {
 }
 
 .thumbnail-item {
+  width: 100%;
+  background: transparent;
+  font: inherit;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1013,6 +744,11 @@ export default {
   transition: all 0.2s ease;
 }
 
+.thumbnail-item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
 .thumbnail-item:hover {
   background: var(--bg-secondary);
   border-color: var(--accent-color);
@@ -1020,8 +756,8 @@ export default {
 
 .thumbnail-item.active {
   border-color: var(--accent-color);
-  background: rgba(102, 192, 244, 0.15);
-  box-shadow: 0 0 10px rgba(102, 192, 244, 0.3);
+  background: var(--action-secondary-hover);
+
 }
 
 .thumbnail-number {

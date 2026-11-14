@@ -153,6 +153,12 @@ import { localCoverUrl } from '../utils/localCoverUrl'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
 
+const annotationRequests = new WeakMap()
+
+function clearAnnotationRequests() {
+  annotationRequests.delete(this)
+}
+
 export default {
   name: 'DetailPanel',
   components: { AppIcon },
@@ -215,6 +221,10 @@ export default {
     return {
       _releaseThemeLease: null // 主题资产租约 disposer（created acquire / beforeUnmount release）
     }
+  },
+  watch: {
+    item: { handler: clearAnnotationRequests, flush: 'sync' },
+    visible: { handler: clearAnnotationRequests, flush: 'sync' },
   },
   computed: {
     favoriteLabel() {
@@ -493,54 +503,46 @@ export default {
     handleAction(actionKey) {
       this.$emit('action', actionKey, this.item)
     },
-    async handleRatingChange(rating) {
-      // 检查 item 是否存在，避免在面板关闭时触发更新
-      const itemId = this.item?.id?.value ?? this.item?.id
-      if (!this.item || !itemId) {
-        return
-      }
-      
-      // 如果提供了统一的更新函数，直接调用
-      if (this.onUpdateResource && typeof this.onUpdateResource === 'function') {
-        try {
-          await this.onUpdateResource(itemId, { rating })
-          // 立即更新UI
-          if (this.item.rating?.value !== undefined) {
-            this.item.rating.value = rating
-          } else {
-            this.item.rating = rating
-          }
-        } catch (error) {
-          console.error('更新评分失败:', error)
-        }
-      } else {
-        // 否则 emit 事件（向后兼容）
-        this.$emit('update-rating', rating, this.item)
-      }
+    handleRatingChange(rating) {
+      return this.saveAnnotation('rating', rating)
     },
-    async handleCommentChange(comment) {
-      // 检查 item 是否存在，避免在面板关闭时触发更新
-      const itemId = this.item?.id?.value ?? this.item?.id
-      if (!this.item || !itemId) {
+    handleCommentChange(comment) {
+      return this.saveAnnotation('comment', comment)
+    },
+    async saveAnnotation(field, value) {
+      const item = this.item
+      const id = this.getFieldValue(item?.id)
+      if (!item || !this.visible || !id) return
+
+      if (typeof this.onUpdateResource !== 'function') {
+        this.$emit(field === 'rating' ? 'update-rating' : 'update-comment', value, item)
         return
       }
-      
-      // 如果提供了统一的更新函数，直接调用
-      if (this.onUpdateResource && typeof this.onUpdateResource === 'function') {
-        try {
-          await this.onUpdateResource(itemId, { comment })
-          // 立即更新UI
-          if (this.item.comment?.value !== undefined) {
-            this.item.comment.value = comment
-          } else {
-            this.item.comment = comment
-          }
-        } catch (error) {
-          console.error('更新评论失败:', error)
+
+      let requests = annotationRequests.get(this)
+      if (!requests) {
+        requests = new Map()
+        annotationRequests.set(this, requests)
+      }
+      const request = Symbol()
+      const before = this.getFieldValue(item[field])
+      requests.set(field, request)
+
+      try {
+        const saved = await this.onUpdateResource(id, { [field]: value })
+        if (saved === false || annotationRequests.get(this) !== requests || requests.get(field) !== request) return
+        // The update owner may already have projected the value or replaced it.
+        if (this.getFieldValue(item.id) !== id || this.getFieldValue(item[field]) !== before) return
+        const target = item[field]
+        if (target && typeof target === 'object' && 'value' in target) {
+          target.value = value
+        } else {
+          item[field] = value
         }
-      } else {
-        // 否则 emit 事件（向后兼容）
-        this.$emit('update-comment', comment, this.item)
+      } catch (error) {
+        if (annotationRequests.get(this) === requests && requests.get(field) === request) {
+          console.error('更新资源评价失败:', error)
+        }
       }
     },
     isArchiveFile(filePath) {
@@ -713,6 +715,7 @@ export default {
     this._releaseThemeLease = acquireThemeAssets()
   },
   beforeUnmount() {
+    annotationRequests.delete(this)
     // 释放主题资产租约（幂等）
     if (this._releaseThemeLease) {
       this._releaseThemeLease()

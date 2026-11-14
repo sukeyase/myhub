@@ -18,7 +18,7 @@ import { isArchiveFile } from '../composables/useArchive'
 import notify from './NotificationService.ts'
 import saveManager from './SaveManager.ts'
 import type { ResourceActivityAction } from '../types/resourceActivity'
-import { createAudioConfirmationListener, waitForAudioPlaybackConfirmation } from './audioPlaybackConfirmation'
+import { waitForAudioPlaybackConfirmation } from './audioPlaybackConfirmation'
 import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
 import { classifyNovelFile } from '../constants/novelExtensions'
 import type { ComicPagesResult, ComicViewerLease } from '../composables/useComicViewerSession'
@@ -1032,68 +1032,80 @@ export const openWebsiteHandler: ActionHandler = async (resource, context, resol
   }
 }
 
-/**
- * 播放音频的 Handler
- * 适用于 Audio 资源类型
- * 完全参考 AudioView.vue 中的 playAudio 实现
- */
-export const playAudioHandler: ActionHandler = async (resource, context, resolvedPath) => {
-  try {
-    const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
-    const rawAudPath = BaseResources.extractPrimitiveValue(resource.resourcePath?.value || resource.resourcePath)
-    const filePath = resolvedPath || rawAudPath
+type OpenableResource = Record<string, unknown>
 
+function actionField(resource: OpenableResource, name: string): unknown {
+  return BaseResources.extractPrimitiveValue(resource[name])
+}
+
+function preservedActionPath(resource: OpenableResource, resolved: string | undefined, allowLegacyFilePath = false) {
+  const path = resolved || actionField(resource, 'resourcePath') || (allowLegacyFilePath ? actionField(resource, 'filePath') : undefined)
+  return typeof path === 'string' && path.trim().length > 0 ? path : null
+}
+
+function actionList(resource: OpenableResource, name: string): string[] {
+  const value = actionField(resource, name)
+  return Array.isArray(value) ? value : []
+}
+
+async function appendAcknowledgedVisit(resource: OpenableResource, context: ActionHandlerContext) {
+  const id = actionField(resource, 'id')
+  if (!id || !context.updateResource) return
+  const visitedSessions = [...actionList(resource, 'visitedSessions'), new Date().toISOString()]
+  try {
+    await context.updateResource(String(id), { visitedSessions })
+  } catch (error) {
+    console.warn('[ResourceActionHandlers] 更新访问记录失败:', error)
+  }
+}
+
+/** Play through the shared player. Count a visit only after that request is confirmed. */
+export const playAudioHandler: ActionHandler = async (resource, context, resolvedPath) => {
+  const name = actionField(resource, 'name')
+  try {
+    const filePath = preservedActionPath(resource, resolvedPath)
     if (!filePath) {
-      notify.toast('error', '播放失败', `音频 "${resourceName}" 没有配置文件路径`)
+      notify.toast('error', '播放失败', `音频 "${name}" 没有配置文件路径`)
       return { ok: false, code: 'NO_PATH' }
     }
+    if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
 
-    const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
-    const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
-    const updates = { visitedSessions: [...visitedSessions, new Date().toISOString()] }
-    if (context.updateResource && resourceId) {
-      try { await context.updateResource(resourceId, updates) } catch (error) { console.warn('[ResourceActionHandlers] 更新播放统计失败:', error) }
-    }
-
+    const visited = actionList(resource, 'visitedSessions')
     const activityRequestId = `audio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-
-    const audioForPlayer: any = {
-      id: resourceId,
-      name: resourceName,
+    const audio = {
+      id: actionField(resource, 'id'),
+      name,
       filePath,
       resourcePath: filePath,
-      artist: BaseResources.extractPrimitiveValue(resource.artist?.value || resource.artist) || '',
-      duration: BaseResources.extractPrimitiveValue(resource.duration?.value || resource.duration) || 0,
-      playCount: updates.visitedSessions.length,
-      lastPlayed: updates.visitedSessions[updates.visitedSessions.length - 1],
-      firstPlayed: updates.visitedSessions[0] || null,
-      coverPath: BaseResources.extractPrimitiveValue(resource.coverPath?.value || resource.coverPath) || '',
-      tags: Array.isArray(resource.tags?.value) ? resource.tags.value : (Array.isArray(resource.tags) ? resource.tags : []),
-      actors: Array.isArray(resource.actors?.value) ? resource.actors.value : (Array.isArray(resource.actors) ? resource.actors : []),
-      description: BaseResources.extractPrimitiveValue(resource.description?.value || resource.description) || '',
-      addedDate: BaseResources.extractPrimitiveValue(resource.addedDate?.value || resource.addedDate) || '',
-      rating: BaseResources.extractPrimitiveValue(resource.rating?.value || resource.rating) || 0,
-      comment: BaseResources.extractPrimitiveValue(resource.comment?.value || resource.comment) || '',
-      isFavorite: BaseResources.extractPrimitiveValue(resource.isFavorite?.value ?? resource.isFavorite) || false,
+      artist: actionField(resource, 'artist') || '',
+      duration: actionField(resource, 'duration') || 0,
+      playCount: visited.length,
+      lastPlayed: visited[visited.length - 1],
+      firstPlayed: visited[0] || null,
+      coverPath: actionField(resource, 'coverPath') || '',
+      tags: actionList(resource, 'tags'),
+      actors: actionList(resource, 'actors'),
+      description: actionField(resource, 'description') || '',
+      addedDate: actionField(resource, 'addedDate') || '',
+      rating: actionField(resource, 'rating') || 0,
+      comment: actionField(resource, 'comment') || '',
+      isFavorite: actionField(resource, 'isFavorite') || false,
       activityRequestId,
     }
 
-    // Register listener BEFORE dispatching event
-    const confirmationPromise = waitForAudioPlaybackConfirmation(activityRequestId, 5000)
-    window.dispatchEvent(new CustomEvent('global-play-audio', { detail: audioForPlayer }))
+    const confirmation = waitForAudioPlaybackConfirmation(activityRequestId, 5000)
+    window.dispatchEvent(new CustomEvent('global-play-audio', { detail: audio }))
+    if (!await confirmation) return { ok: false, code: 'PLAY_TIMEOUT' }
+    if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
 
-    const confirmed = await confirmationPromise
-    if (confirmed) {
-      notify.native('开始播放', `正在播放: ${resourceName}`)
-      if (context.closeDetail) context.closeDetail()
-      return { ok: true, action: 'play' }
-    }
-    return { ok: false, code: 'PLAY_TIMEOUT' }
+    await appendAcknowledgedVisit(resource, context)
+    if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    notify.native('开始播放', `正在播放: ${name}`)
+    context.closeDetail?.()
+    return { ok: true, action: 'play' }
   } catch (error: any) {
     console.error('[ResourceActionHandlers] 播放音频失败:', error)
-    const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    notify.toast('error', '播放失败', `播放音频失败: ${error.message || '未知错误'}`)
+    notify.toast('error', '播放失败', `播放音频失败: ${error?.message || '未知错误'}`)
     return { ok: false, code: 'PLAY_FAILED' }
   }
 }
@@ -1149,46 +1161,36 @@ export const playVideoHandler: ActionHandler = async (resource, context, resolve
   }
 }
 
-/**
- * 用系统默认应用打开资源
- * 适用于 Other 等任意文件类型，调用 shell.openPath / openExternal 用系统默认程序打开
- */
+/** Open a file with its associated system application, then record the acknowledged visit. */
 export const launchDefaultHandler: ActionHandler = async (resource, context, resolvedPath) => {
+  const name = actionField(resource, 'name')
   try {
-    const resourceId = BaseResources.extractPrimitiveValue(resource.id?.value || resource.id)
-    const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    const rawDefPath = BaseResources.extractPrimitiveValue(
-      resource.resourcePath?.value || resource.resourcePath || resource.filePath?.value || resource.filePath
-    )
-    const filePath = resolvedPath || rawDefPath
-    if (!filePath || !filePath.trim()) {
-      notify.toast('error', '打开失败', `资源 "${resourceName}" 没有配置文件路径`)
-      return
+    const filePath = preservedActionPath(resource, resolvedPath, true)
+    if (!filePath) {
+      notify.toast('error', '打开失败', `资源 "${name}" 没有配置文件路径`)
+      return { ok: false, code: 'NO_PATH' }
     }
-    if (resourceId && context.updateResource && resource.visitedSessions) {
-      const visitedSessionsValue = BaseResources.extractPrimitiveValue(resource.visitedSessions?.value || resource.visitedSessions)
-      const visitedSessions = Array.isArray(visitedSessionsValue) ? visitedSessionsValue : []
-      try {
-        await context.updateResource(resourceId, { visitedSessions: [...visitedSessions, new Date().toISOString()] })
-      } catch (e) {
-        console.warn('[ResourceActionHandlers] 更新访问记录失败:', e)
-      }
-    }
-    if (!context.isElectronEnvironment || !window.electronAPI?.openExternal) {
+    if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+
+    const api = context.isElectronEnvironment ? window.electronAPI : undefined
+    if (!api?.openExternal) {
       notify.toast('warning', '打开失败', '当前环境无法用系统默认应用打开文件')
       return { ok: false, code: 'API_NOT_AVAILABLE' }
     }
-    const result = await window.electronAPI.openExternal(filePath)
-    if (!result.success) {
-      notify.toast('error', '打开失败', result.error || '未知错误')
+    const result = await api.openExternal(filePath)
+    if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    if (!result?.success) {
+      notify.toast('error', '打开失败', result?.error || '未知错误')
       return { ok: false, code: 'OPEN_FAILED' }
     }
-    if (context.closeDetail) context.closeDetail()
+
+    if (resource.visitedSessions) await appendAcknowledgedVisit(resource, context)
+    if (context.isCurrent && !context.isCurrent()) return { ok: false, code: 'RESOURCE_SCOPE_CHANGED' }
+    context.closeDetail?.()
     return { ok: true, action: 'open' }
   } catch (error: any) {
     console.error('[ResourceActionHandlers] 用默认应用打开失败:', error)
-    const resourceName = BaseResources.extractPrimitiveValue(resource.name?.value || resource.name)
-    notify.toast('error', '打开失败', `${resourceName}: ${error?.message || '未知错误'}`)
+    notify.toast('error', '打开失败', `${name}: ${error?.message || '未知错误'}`)
     return { ok: false, code: 'OPEN_FAILED' }
   }
 }

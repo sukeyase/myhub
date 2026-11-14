@@ -139,4 +139,60 @@ describe('T5: DetailPanel 收藏入口', () => {
     await (w.vm as any).handleRatingChange(4)
     expect(onUpdateResource).toHaveBeenCalledWith('g1', { rating: 4 })
   })
+
+  it('does not project a rating rejected by the resource update owner', async () => {
+    const item = makeGame()
+    item.rating.value = 1
+    const onUpdateResource = vi.fn().mockResolvedValue(false)
+    const w = mountPanel(item, { onUpdateResource })
+    try {
+      await (w.vm as any).handleRatingChange(4)
+      expect(onUpdateResource).toHaveBeenCalledExactlyOnceWith('g1', { rating: 4 })
+      expect(item.rating.value).toBe(1)
+    } finally {
+      w.unmount()
+    }
+  })
+
+  it('does not apply a late comment to a replacement with the same resource id', async () => {
+    const item = makeGame()
+    const replacement = makeGame()
+    replacement.comment.value = '当前资料'
+    const pending = deferred<void>()
+    const onUpdateResource = vi.fn().mockReturnValue(pending.promise)
+    const w = mountPanel(item, { onUpdateResource })
+    try {
+      const edit = (w.vm as any).handleCommentChange('旧资料')
+      expect(onUpdateResource).toHaveBeenCalledExactlyOnceWith('g1', { comment: '旧资料' })
+      await w.setProps({ item: replacement })
+      pending.resolve(undefined)
+      await edit
+      expect(replacement.comment.value).toBe('当前资料')
+    } finally {
+      pending.resolve(undefined)
+      w.unmount()
+    }
+  })
+
+  it('does not let an older rating acknowledgement overwrite the latest rating', async () => {
+    const item = makeGame()
+    const older = deferred<void>()
+    const newer = deferred<void>()
+    const onUpdateResource = vi.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const w = mountPanel(item, { onUpdateResource })
+    try {
+      const first = (w.vm as any).handleRatingChange(2)
+      const second = (w.vm as any).handleRatingChange(5)
+      newer.resolve(undefined)
+      await second
+      older.resolve(undefined)
+      await first
+      expect(item.rating.value).toBe(5)
+    } finally {
+      older.resolve(undefined)
+      newer.resolve(undefined)
+      w.unmount()
+    }
+  })
+
 })

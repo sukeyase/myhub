@@ -2,7 +2,7 @@
  * Synthetic GenericResourceView progress writes with typed Electron API mocks.
  * No database, SaveData, filesystem media, or real IPC is accessed.
  */
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { type Component, type ComponentPublicInstance } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -274,6 +274,11 @@ async function settle(): Promise<void> {
 let previousElectronApi: PropertyDescriptor | undefined
 let mounted: MountedPage[] = []
 let deferredReleases: Array<() => void> = []
+
+beforeAll(async () => {
+  // Warm Vite's renderer transform before timing any individual behavior case.
+  await import('../../components/GenericResourceView.vue')
+}, 15000)
 
 beforeEach(() => {
   previousElectronApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')

@@ -3,94 +3,47 @@ import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue'
 import saveManager from '../../utils/SaveManager.ts'
 import notify from '../../utils/NotificationService.ts'
 
-/**
- * 获取游戏截图文件夹路径（查找以ID开头的文件夹，找不到则返回期望路径）
- * 这是一个独立的工具函数，可以在任何地方使用
- * @param gameId - 游戏ID
- * @param gameName - 游戏名称
- * @param isElectronEnvironment - 是否为 Electron 环境
- * @returns 截图文件夹路径
- */
+function configuredScreenshotDirectory(settings: { screenshotLocation?: unknown; screenshotsPath?: unknown } | null | undefined) {
+  const fallback = saveManager.dataDirectory + '/Game/Screenshots'
+  if (settings?.screenshotLocation === 'default') return fallback
+  return typeof settings?.screenshotsPath === 'string' && settings.screenshotsPath.trim()
+    ? settings.screenshotsPath
+    : fallback
+}
+
+function screenshotNamePart(value: string) {
+  return value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim()
+}
+
 export async function getGameScreenshotFolderPath(
   gameId: string,
   gameName: string,
-  isElectronEnvironment: boolean = typeof window !== 'undefined' && !!(window as any).electronAPI,
+  isElectronEnvironment = typeof window !== 'undefined' && !!window.electronAPI,
   options: { readOnly?: boolean } = {}
 ): Promise<string> {
-  const settings = await saveManager.loadSettings()
+  const base = configuredScreenshotDirectory(await saveManager.loadSettings())
+  const prefix = screenshotNamePart(gameId) + '_'
+  const name = prefix + screenshotNamePart(gameName)
+  const expected = base + '/' + name
+  const api = isElectronEnvironment ? window.electronAPI : undefined
+  if (!api?.listFiles) return expected
 
-  // 确定基础截图路径
-  let baseScreenshotsPath = ''
-  if (settings.screenshotLocation === 'default') {
-    baseScreenshotsPath = `${saveManager.dataDirectory}/Game/Screenshots`
-  } else if (settings.screenshotLocation === 'custom') {
-    baseScreenshotsPath = settings.screenshotsPath || ''
-  } else {
-    baseScreenshotsPath = settings.screenshotsPath || `${saveManager.dataDirectory}/Game/Screenshots`
-  }
-
-  if (!baseScreenshotsPath || baseScreenshotsPath.trim() === '') {
-    baseScreenshotsPath = `${saveManager.dataDirectory}/Game/Screenshots`
-  }
-
-  // 永远寻找以ID开头的文件夹，找不到则创建新的
-  const cleanGameId = gameId.replace(/[<>:"/\\|?*]/g, '_').trim()
-  const cleanGameName = gameName.replace(/[<>:"/\\|?*]/g, '_').trim()
-  const expectedFolderName = `${cleanGameId}_${cleanGameName}`
-  let gameScreenshotPath = `${baseScreenshotsPath}/${expectedFolderName}`
-
-  // 查找以 gameId_ 开头的文件夹
-  if (isElectronEnvironment && window.electronAPI && window.electronAPI.listFiles) {
+  try {
+    const listing = await api.listFiles(base)
+    if (!listing.success || !Array.isArray(listing.files)) return expected
+    if (listing.files.includes(name)) return expected
+    const previous = listing.files.find(leaf => typeof leaf === 'string' && leaf.startsWith(prefix))
+    if (!previous) return expected
+    const existing = base + '/' + previous
+    if (options.readOnly || !api.renameFolder) return existing
     try {
-      const filesResult = await window.electronAPI.listFiles(baseScreenshotsPath)
-      if (filesResult.success && filesResult.files) {
-        // 查找所有以 gameId_ 开头的文件夹
-        const matchingFolder = filesResult.files.find((folder: string) => {
-          return folder.startsWith(`${cleanGameId}_`)
-        })
-        
-        if (matchingFolder) {
-          const existingFolderPath = `${baseScreenshotsPath}/${matchingFolder}`
-          console.log(`找到以ID开头的截图文件夹: ${matchingFolder}`)
-          
-          // 如果找到的文件夹名称与期望的不一致，只读调用保留现有目录路径
-          if (matchingFolder !== expectedFolderName) {
-            if (options.readOnly) {
-              gameScreenshotPath = existingFolderPath
-            } else if (window.electronAPI && window.electronAPI.renameFolder) {
-              try {
-                const renameResult = await window.electronAPI.renameFolder(existingFolderPath, gameScreenshotPath)
-                if (renameResult.success) {
-                  console.log(`✅ 已重命名截图文件夹: "${matchingFolder}" -> "${expectedFolderName}"`)
-                  gameScreenshotPath = `${baseScreenshotsPath}/${expectedFolderName}`
-                } else {
-                  console.warn(`⚠️ 重命名截图文件夹失败:`, renameResult.error)
-                  // 重命名失败，使用现有文件夹
-                  gameScreenshotPath = existingFolderPath
-                }
-              } catch (error) {
-                console.warn('重命名截图文件夹异常:', error)
-                // 重命名失败，使用现有文件夹
-                gameScreenshotPath = existingFolderPath
-              }
-            } else {
-              // 如果没有重命名 API，使用现有文件夹
-              gameScreenshotPath = existingFolderPath
-              console.log(`ℹ️ 检测到文件夹名称不匹配: "${matchingFolder}" != "${expectedFolderName}"，但无法重命名（API不可用）`)
-            }
-          } else {
-            gameScreenshotPath = existingFolderPath
-          }
-        } else {
-          console.log(`未找到现有文件夹，将使用: ${expectedFolderName}`)
-        }
-      }
-    } catch (error) {
-      console.warn('查找截图文件夹失败:', error)
+      return (await api.renameFolder(existing, expected)).success ? expected : existing
+    } catch {
+      return existing
     }
+  } catch {
+    return expected
   }
-
-  return gameScreenshotPath
 }
 
 /**
@@ -140,26 +93,13 @@ export function useGameScreenshot(
    */
   async function getScreenshotSettings() {
     const settings = await saveManager.loadSettings()
-    
-    // 根据截图位置设置确定实际路径
-    let screenshotsPath = ''
-    if (settings.screenshotLocation === 'default') {
-      screenshotsPath = `${saveManager.dataDirectory}/Game/Screenshots`
-    } else if (settings.screenshotLocation === 'custom') {
-      screenshotsPath = settings.screenshotsPath || ''
-    } else {
-      // 兼容旧设置
-      screenshotsPath = settings.screenshotsPath || `${saveManager.dataDirectory}/Game/Screenshots`
-    }
-
     return {
-      screenshotsPath,
-      format: settings.screenshotFormat || 'png',
-      quality: settings.screenshotQuality || 90,
-      showNotification: settings.screenshotNotification !== false,
-      autoOpenFolder: settings.autoOpenScreenshotFolder || false,
-      smartWindowDetection: settings.smartWindowDetection !== false,
-      screenshotKey: settings.screenshotKey || 'Ctrl+F12'
+      screenshotsPath: configuredScreenshotDirectory(settings),
+      format: settings?.screenshotFormat || 'png',
+      quality: settings?.screenshotQuality || 90,
+      showNotification: settings?.screenshotNotification !== false,
+      autoOpenFolder: settings?.autoOpenScreenshotFolder || false,
+      screenshotKey: settings?.screenshotKey || 'Ctrl+F12',
     }
   }
 
@@ -215,8 +155,7 @@ export function useGameScreenshot(
         runningGames: runningGamesInfo,
         screenshotLocation: settings.screenshotsPath,
         format: settings.format,
-        quality: settings.quality,
-        smartWindowDetection: settings.smartWindowDetection
+        quality: settings.quality
       })
 
       if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.takeScreenshot) {

@@ -272,7 +272,7 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
   })
 
   it('ComicViewer ignores delayed file sizes after navigating to another page', async () => {
-    type SizeReply = { success: boolean; stats: { size: number } }
+    type SizeReply = { success: boolean; size?: number; stats?: { size: number } }
     const stats = new Map<string, (reply: SizeReply) => void>()
     const getFileStats = vi.fn((path: string) => new Promise<SizeReply>(resolve => stats.set(path, resolve)))
     vi.stubGlobal('electronAPI', { getFileStats })
@@ -288,13 +288,54 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
     expect(w.find('.comic-image').attributes('src')).toBe('file:///D:/fixtures/two.png')
     expect(getFileStats).toHaveBeenCalledWith(pages[1])
 
-    stats.get(pages[1])?.({ success: true, stats: { size: 2_048 } })
+    stats.get(pages[1])?.({ success: true, size: 2_048 })
     await flushPromises()
     expect(w.get('.file-size').text()).toBe('(2 KB)')
     stats.get(pages[0])?.({ success: true, stats: { size: 4_096 } })
     await flushPromises()
     expect(w.get('.file-size').text()).toBe('(2 KB)')
-    expect(w.emitted('page-change')).toEqual([[0], [1]])
+    expect(w.emitted('page-change')).toBeUndefined()
+  })
+
+  it('ComicViewer reports user navigation before a page resolves and waits for parent close', async () => {
+    const pages = ['file:///first.png', 'file:///second.png']
+    const w = mountComicViewer({ pages })
+    await flushPromises()
+    const viewer = w.vm as any
+    let resolvePage!: (url: string) => void
+    vi.spyOn(viewer, 'resolveImageAsync').mockImplementationOnce(() =>
+      new Promise<string>(resolve => { resolvePage = resolve }),
+    )
+
+    const next = w.findAll('.navigation-controls button').slice(-1)[0]!
+    const clicked = next.trigger('click')
+    expect(w.emitted('page-change')).toEqual([[1]])
+    await clicked
+
+    await w.get('button[aria-label="关闭"]').trigger('click')
+    expect(w.emitted('close')).toHaveLength(1)
+    expect(w.get('.page-info').text()).toBe('2 / 2')
+
+    resolvePage(pages[1])
+    await flushPromises()
+    expect(w.get('.comic-image').attributes('src')).toBe(pages[1])
+    expect(w.get('.thumbnail-item[aria-current="page"]').attributes('aria-label')).toBe('第 2 页')
+    await w.setProps({ initialPageIndex: 1 })
+    expect(w.emitted('page-change')).toEqual([[1]])
+    await w.setProps({ visible: false })
+    expect(w.find('.comic-image').exists()).toBe(false)
+    expect(viewer.preloadedImages.size).toBe(0)
+  })
+
+  it('ComicViewer leaves page input arrows alone while supporting reader keyboard shortcuts', async () => {
+    const w = mountComicViewer({ pages: ['file:///first.png', 'file:///second.png'] })
+    await flushPromises()
+    await w.get('.page-input').trigger('keydown', { key: 'ArrowRight' })
+    expect(w.emitted('page-change')).toBeUndefined()
+
+    await w.get('.comic-viewer-content').trigger('keydown', { key: 'ArrowRight' })
+    expect(w.emitted('page-change')).toEqual([[1]])
+    expect(w.get('.page-input').attributes('aria-label')).toBe('跳转页码')
   })
 
   it('VideoSelector 视频封面使用 video', () => {
@@ -427,13 +468,13 @@ describe('B4 封面迁移 — onerror 有限回退状态机', () => {
     ])
     const imgs = w.findAll('img')
     expect(imgs).toHaveLength(2)
-    expect(imgs[0].attributes('src')).toBe('file://bad1.png')
-    expect(imgs[1].attributes('src')).toBe('file://bad2.png')
+    expect(imgs[0].attributes('src')).toBe('file:///bad1.png')
+    expect(imgs[1].attributes('src')).toBe('file:///bad2.png')
     await imgs[0].trigger('error')
     expect(imgs[0].attributes('src')).toBe('themes/a/covers/video.svg')
     expect((imgs[0].element as HTMLImageElement).dataset.coverFallbackStep).toBe('1')
     // 第二个元素不受影响
-    expect(imgs[1].attributes('src')).toBe('file://bad2.png')
+    expect(imgs[1].attributes('src')).toBe('file:///bad2.png')
     expect((imgs[1].element as HTMLImageElement).dataset.coverFallbackStep).toBeUndefined()
   })
 
@@ -562,7 +603,7 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     img = w.find('img')
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBeUndefined()
     expect((img.element as HTMLImageElement).style.display).not.toBe('none')
-    expect(img.attributes('src')).toBe('file://new1.png')
+    expect(img.attributes('src')).toBe('file:///new1.png')
     // 新封面失败 → 重新从主题封面开始
     await img.trigger('error')
     expect(img.attributes('src')).toBe('themes/a/covers/video.svg')
@@ -586,7 +627,7 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     expect(vi.isMockFunction(fetch)).toBe(true)
     const w = mountComicViewer({ pages: ['page1.png'] })
     const size = await (w.vm as any).getFileSize('page1.png')
-    expect(size).toBe(0) // 走 mocked fetch HEAD，返回 0，无真实网络
+    expect(size).toBe(0) // Local paths do not cause browser metadata requests.
     expect(vi.isMockFunction(fetch)).toBe(true)
   })
 
@@ -713,7 +754,7 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     img = w.find('img')
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBeUndefined()
     expect((img.element as HTMLImageElement).style.display).not.toBe('none')
-    expect(img.attributes('src')).toBe('file://user.png')
+    expect(img.attributes('src')).toBe('file:///user.png')
     // 新封面失败 → 从 B 主题视频封面开始
     await img.trigger('error')
     expect(img.attributes('src')).toBe('themes/b/covers/video.svg')
