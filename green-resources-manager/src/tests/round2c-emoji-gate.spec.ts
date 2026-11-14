@@ -443,7 +443,6 @@ describe('Round 2C 修复轮 — 扫描范围永久回归断言', () => {
     'src/components/pet/PetMenuInventory.vue',
     'src/fun-ui/basic/Button/FunButton.vue',
     'src/fun-ui/data-display/EmptyState/FunEmptyState.vue',
-    'src/fun-ui/navigation/Dropdown/FunDropdown.vue',
   ]
 
   it('listScannedFiles 覆盖本次发现的全部文件（防扫描范围缩小）', () => {

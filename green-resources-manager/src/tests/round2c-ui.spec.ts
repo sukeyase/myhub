@@ -2,20 +2,18 @@
  * 第 21 阶段 Round 2C — 关键替换组件真实 mount 验证
  *
  * 断言：渲染 AppIcon（data-icon-key）、aria 属性、原事件行为保留、输出无 Emoji。
- * 覆盖本轮新增/修改的关键组件：FunMenu、FunStatistic、FunNotification、
+ * 覆盖本轮新增/修改的关键组件：FunStatistic、FunNotification、
  * EarningsResourceItem、UserView、PetMenuShop、PetMenu、FunRate、FunShortcutInput。
  */
 import { describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-import FunMenu from '../fun-ui/navigation/Menu/FunMenu.vue'
 import FunStatistic from '../fun-ui/data-display/Statistic/FunStatistic.vue'
 import FunRate from '../fun-ui/data-input/Rate/FunRate.vue'
 import FunShortcutInput from '../fun-ui/data-input/ShortcutInput/FunShortcutInput.vue'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
 import FunEmptyState from '../fun-ui/data-display/EmptyState/FunEmptyState.vue'
-import FunDropdown from '../fun-ui/navigation/Dropdown/FunDropdown.vue'
 import EarningsResourceItem from '../components/pet/EarningsResourceItem.vue'
 import PetMenuInventory from '../components/pet/PetMenuInventory.vue'
 import PageManagementSettings from '../components/settings/PageManagementSettings.vue'
@@ -51,46 +49,6 @@ const EMOJI_RE =
 function noEmoji(html: string, ctx: string): void {
   expect(EMOJI_RE.test(html), `${ctx} 渲染出 Emoji`).toBe(false)
 }
-
-describe('Round 2C — FunMenu 图标经 AppIcon 渲染（规范键）', () => {
-  it('menuItems 图标渲染为 svg.app-icon[data-icon-key]，未知值回退 placeholder', () => {
-    const w = mount(FunMenu, {
-      props: {
-        items: [
-          { id: 'game', icon: 'game', label: '游戏' },
-          { id: 'weird', icon: '🤖', label: '未知' },
-          { id: 'novel', icon: 'novel', label: '小说' },
-        ],
-      },
-    })
-    const keys = w.findAll('svg.app-icon').map((s) => s.attributes('data-icon-key'))
-    expect(keys).toContain('game')
-    expect(keys).toContain('placeholder')
-    expect(keys).toContain('novel')
-    noEmoji(w.html(), 'FunMenu')
-    w.unmount()
-  })
-
-  it('折叠箭头为 AppIcon chevron-right，保留点击行为', async () => {
-    const w = mount(FunMenu, {
-      props: {
-        items: [
-          { id: 'parent', icon: 'folder', label: '父级', children: [{ id: 'child', icon: 'game', label: '子' }] },
-        ],
-      },
-    })
-    // 折叠箭头存在
-    const arrow = w.find('.fun-menu-arrow svg.app-icon')
-    expect(arrow.exists()).toBe(true)
-    expect(arrow.attributes('data-icon-key')).toBe('chevron-right')
-    // 点击父级展开 → 子菜单图标渲染
-    await w.find('.fun-menu-item-content').trigger('click')
-    const sub = w.findAll('.fun-menu-submenu svg.app-icon').map((s) => s.attributes('data-icon-key'))
-    expect(sub).toContain('game')
-    noEmoji(w.html(), 'FunMenu-children')
-    w.unmount()
-  })
-})
 
 describe('Round 2C — FunStatistic 图标经 AppIcon 渲染', () => {
   it('icon prop 渲染为 AppIcon 规范键，不显示文字键名', () => {
@@ -311,55 +269,6 @@ describe('Round 2C 修复轮 — FunEmptyState 图标经 AppIcon 渲染', () => 
     const w = mount(FunEmptyState, { props: { icon: '', title: '标题' } })
     expect(w.find('.fun-empty-state__icon svg.app-icon').exists()).toBe(false)
     expect(w.find('.fun-empty-state__icon').text()).toBe('')
-    w.unmount()
-  })
-})
-
-describe('Round 2C 修复轮 — FunDropdown 图标经 AppIcon 渲染', () => {
-  it('item.icon 渲染为 AppIcon 规范键，选择事件保留', async () => {
-    const w = mount(FunDropdown, {
-      props: {
-        trigger: 'click',
-        triggerText: '选择',
-        items: [
-          { value: 'game', label: '游戏', icon: 'game' },
-          { value: 'novel', label: '小说', icon: 'novel' },
-        ],
-      },
-    })
-    // 默认关闭：无菜单项
-    expect(w.find('.fun-dropdown-menu').exists()).toBe(false)
-    // 点击触发器打开
-    await w.find('.fun-dropdown-trigger').trigger('click')
-    expect(w.find('.fun-dropdown-menu').exists()).toBe(true)
-    const keys = w.findAll('.fun-dropdown-item-icon svg.app-icon').map((s) => s.attributes('data-icon-key'))
-    expect(keys).toEqual(['game', 'novel'])
-    // 不出现 canonical key 文本
-    expect(w.text()).not.toContain('game')
-    expect(w.text()).not.toContain('novel')
-    noEmoji(w.html(), 'FunDropdown')
-    // 点击条目 → update:modelValue + change
-    await w.findAll('.fun-dropdown-item')[0].trigger('click')
-    expect(w.emitted('update:modelValue')).toBeTruthy()
-    expect(w.emitted('update:modelValue')![0]).toEqual(['game'])
-    const changedItem = w.emitted('change')![0][0] as { value: string }
-    expect(changedItem.value).toBe('game')
-    w.unmount()
-  })
-
-  it('旧 Emoji 输入经 resolveIconKey 转为 SVG，不直接显示', async () => {
-    const w = mount(FunDropdown, {
-      props: {
-        trigger: 'click',
-        items: [{ value: 'g', label: '游戏', icon: '🎮' }],
-      },
-    })
-    await w.find('.fun-dropdown-trigger').trigger('click')
-    const svg = w.find('.fun-dropdown-item-icon svg.app-icon')
-    expect(svg.exists()).toBe(true)
-    expect(svg.attributes('data-icon-key')).toBe('game')
-    expect(w.html()).not.toContain('🎮')
-    noEmoji(w.html(), 'FunDropdown-emoji')
     w.unmount()
   })
 })

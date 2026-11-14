@@ -480,6 +480,30 @@ describe('卸载失效：pending 富集结果晚到不得写入或保存（要�
     expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
   })
 
+  it('keeps a page count recorded by the detail preview while background listing is pending', async () => {
+    const pending = deferred<{ success: boolean; files: string[] }>()
+    const listImageFilesImpl = vi.fn(() => pending.promise)
+    const { w } = await mountGrv({
+      resourceType: 'Manga',
+      pageData: [{ id: 'm1', name: 'M1', resourceType: 'manga', resourcePath: 'D:\\manga\\m1', pagesCount: 0 }],
+      listImageFilesImpl,
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    try {
+      await vi.waitFor(() => expect(listImageFilesImpl).toHaveBeenCalled())
+      const item = vm.items[0]
+      if (!isRecord(item) || !isRecord(item.pagesCount)) throw new Error('Expected a hydrated page count')
+      item.pagesCount.value = 12
+
+      pending.resolve({ success: true, files: ['1.jpg', '2.jpg', '3.jpg'] })
+      await settle()
+      expect(fieldValue(item, 'pagesCount')).toBe(12)
+    } finally {
+      pending.resolve({ success: true, files: [] })
+    }
+  })
+
   it('R4b: videoCount pending 时卸载，结果晚到——不发生晚到字段写入', async () => {
     const filesQueue: Deferred<{ success: boolean; files?: string[] }>[] = []
     const { w, api } = await mountGrv({

@@ -551,87 +551,84 @@ function getDatabasePath() {
 }
 
 
-/**
- * 将旧格式行对象转换为前端期望格式（用于迁移）
- * @param {object} row - 旧表的一行数据
- * @param {string} tableName - 表名
- * @returns {object} 转换后的对象
- */
-function migrateOldRowToObject(row, tableName) {
-  const obj = { ...row }
-  const jsonColumns = ['developers', 'tags', 'visitedSessions', 'actors', 'voiceActors', 'productionTeam']
-  for (const col of jsonColumns) {
-    if (col in obj && typeof obj[col] === 'string') {
-      try {
-        obj[col] = JSON.parse(obj[col])
-      } catch {
-        obj[col] = []
-      }
+const legacyJsonFields = ['developers', 'tags', 'visitedSessions', 'actors', 'voiceActors', 'productionTeam']
+
+function legacyResourcePayload(row, tableName) {
+  const payload = { ...row }
+  for (const field of legacyJsonFields) {
+    if (typeof payload[field] !== 'string') continue
+    const value = payload[field].trim()
+    try {
+      payload[field] = value ? JSON.parse(value) : []
+    } catch {
+      throw new Error(`表 ${tableName} 的 ${field} 字段包含无效 JSON，未转换数据库`)
     }
   }
-  if ('isFavorite' in obj && (obj.isFavorite === 1 || obj.isFavorite === 0)) {
-    obj.isFavorite = obj.isFavorite === 1
+  if (payload.isFavorite === 0 || payload.isFavorite === 1) {
+    payload.isFavorite = payload.isFavorite === 1
   }
-  return obj
+  return payload
 }
 
-/**
- * 检查表是否为旧格式（多列扁平结构，无 jsonData 列）
- * @param {object} db - Database 实例
- * @param {string} tableName - 表名
- * @returns {boolean}
- */
-function isOldFormatTable(db, tableName) {
-  const columns = db.prepare(`PRAGMA table_info("${tableName}")`).all()
-  const colNames = columns.map(c => c.name)
-  return !colNames.includes('jsonData')
-}
-
-/**
- * 确保资源表存在（新存档格式：id + jsonData + timestamp + version）
- * @param {object} db - Database 实例
- */
 function ensureResourceTablesExist(db) {
   for (const tableName of RESOURCE_TABLES) {
     db.exec(`CREATE TABLE IF NOT EXISTS "${tableName}" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
   }
 }
 
-/**
- * 将旧格式 SQL 表（多列）迁移为 id + jsonData + timestamp + version 格式
- * 由用户主动触发，例如在 DatabaseView 中点击按钮
- * @returns {Promise<{ ok: boolean, migratedTables?: string[], message?: string }>}
- */
-async function migrateOldSqlToJsonFormat() {
+function runLegacyWrite(operation) {
+  let db
   try {
     const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
-    const migratedTables = []
-
-    for (const tableName of RESOURCE_TABLES) {
-      const exists = db.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`).get(tableName)
-      if (!exists) continue
-      if (!isOldFormatTable(db, tableName)) continue
-
-      const rows = db.prepare(`SELECT * FROM "${tableName}"`).all()
-      db.exec(`CREATE TABLE "${tableName}_migrate" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
-      const insertStmt = db.prepare(`INSERT INTO "${tableName}_migrate" (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
-      for (const row of rows) {
-        const obj = migrateOldRowToObject(row, tableName)
-        insertStmt.run(row.id, JSON.stringify(obj), null, null)
-      }
-      db.exec(`DROP TABLE "${tableName}"`)
-      db.exec(`ALTER TABLE "${tableName}_migrate" RENAME TO "${tableName}"`)
-      migratedTables.push(`${tableName}(${rows.length})`)
+    db = new Database(getDatabasePath())
+    return db.transaction(() => operation(db)).immediate()
+  } catch (error) {
+    return { ok: false, message: error.message }
+  } finally {
+    try {
+      if (db?.open) db.close()
+    } catch {
+      // Closing the connection cannot undo a committed write.
     }
-
-    db.close()
-    return { ok: true, migratedTables }
-  } catch (err) {
-    console.error('[SQLite] 迁移到 JSON 格式失败:', err)
-    return { ok: false, message: err.message }
   }
+}
+
+function migrateLegacyTable(db, tableName) {
+  const columns = db.prepare(`PRAGMA table_info("${tableName}")`).all()
+  if (columns.length === 0 || columns.some(column => column.name.toLowerCase() === 'jsondata')) {
+    return null
+  }
+  const idColumn = columns.find(column => column.name.toLowerCase() === 'id')
+  if (!idColumn) throw new Error(`表 ${tableName} 缺少 id 列，未转换数据库`)
+
+  const { suffix } = db.prepare('SELECT lower(hex(randomblob(8))) AS suffix').get()
+  const stage = `"${tableName}_migrate_${suffix}"`
+  db.exec(`CREATE TABLE ${stage} (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
+  const insert = db.prepare(`INSERT INTO ${stage} (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
+  const rows = db.prepare(`SELECT * FROM "${tableName}"`).all()
+  for (const row of rows) {
+    const id = row[idColumn.name]
+    if (id == null || String(id).trim() === '') {
+      throw new Error(`表 ${tableName} 含有缺少 id 的记录，未转换数据库`)
+    }
+    const payload = legacyResourcePayload(row, tableName)
+    insert.run(id, JSON.stringify(payload), row.timestamp ?? null, row.version ?? null)
+  }
+
+  db.exec(`DROP TABLE "${tableName}"`)
+  db.exec(`ALTER TABLE ${stage} RENAME TO "${tableName}"`)
+  return `${tableName}(${rows.length})`
+}
+
+async function migrateOldSqlToJsonFormat() {
+  return runLegacyWrite(db => {
+    const migratedTables = []
+    for (const tableName of RESOURCE_TABLES) {
+      const result = migrateLegacyTable(db, tableName)
+      if (result !== null) migratedTables.push(result)
+    }
+    return { ok: true, migratedTables }
+  })
 }
 
 function getResourcesFromJsonTable(db, table, conditions) {
@@ -943,72 +940,28 @@ async function saveResourceToTable(resourceType, resource, onTagsCommitted) {
   }
 }
 
-/**
- * 在页面表中添加资源索引
- * @param {string} pageId - 页面ID
- * @param {string} resourceType - 资源类型
- * @param {string} resourceId - 资源ID
- * @returns {Promise<{ ok: boolean, message?: string }>}
- */
 async function addResourceToPage(pageId, resourceType, resourceId) {
-  // Phase 13: 动态页面表入口加固 —— 非法 pageId 直接拒绝，不进入 SQL 标识符
-  const safePageTable = legacyPageIdToPageTableName(pageId)
-  if (!safePageTable) {
-    return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
+  const pageTable = legacyPageIdToPageTableName(pageId)
+  if (!pageTable) return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
+
+  const identity = canonicalResourceIdentity(resourceType)
+  const resourceTable = identityToTableName(identity)
+  if (!resourceTable || typeof resourceId !== 'string' || !resourceId.trim()) {
+    return { ok: false, code: 'INVALID_INPUT', message: '资源类型或 ID 不合法' }
   }
-  try {
-    const Database = require('better-sqlite3')
-    const dbPath = getDatabasePath()
-    const db = new Database(dbPath)
 
-    const tableName = safePageTable
-    const quotedTableName = `"${tableName}"`
-
-    // 确保页面表存在
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS ${quotedTableName} (
-        id TEXT PRIMARY KEY,
-        resourceType TEXT NOT NULL,
-        resourceId TEXT NOT NULL
-      )
-    `)
-
-    // 检查是否已存在
-    const checkStmt = db.prepare(`
-      SELECT id FROM ${quotedTableName} 
-      WHERE resourceType = ? AND resourceId = ?
-    `)
-    const existing = checkStmt.get(resourceType, resourceId)
-
-    if (!existing) {
-      // 生成唯一ID
-      const id = `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
-
-      // 插入新记录
-      const insertStmt = db.prepare(`
-        INSERT INTO ${quotedTableName} (id, resourceType, resourceId) 
-        VALUES (?, ?, ?)
-      `)
-      insertStmt.run(id, resourceType, resourceId)
+  return runLegacyWrite(db => {
+    const page = `"${pageTable}"`
+    db.exec(`CREATE TABLE IF NOT EXISTS ${page} (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)`)
+    const links = db.prepare(`SELECT resourceType FROM ${page} WHERE resourceId = ?`).all(resourceId)
+    const present = links.some(link => identityToTableName(canonicalResourceIdentity(link.resourceType)) === resourceTable)
+    if (!present) {
+      db.prepare(`INSERT INTO ${page} (id, resourceType, resourceId) VALUES (lower(hex(randomblob(16))), ?, ?)`)
+        .run(identity, resourceId)
     }
-
-    db.close()
     return { ok: true }
-  } catch (err) {
-    console.error(`[SQLite] 添加资源到页面 ${pageId} 失败:`, err.message)
-    return { ok: false, message: err.message }
-  }
+  })
 }
-
-/**
- * 将 resourceType 映射到数据库表名
- * @param {string} resourceType - 资源类型（如 'game', 'audio'）
- * @returns {string} 数据库表名（如 'games', 'audio'）
- */
-function mapResourceTypeToTableName(resourceType) {
-  return resolveTableName(resourceType);
-}
-
 
 const pageResourceTypes = {
   games: 'game',

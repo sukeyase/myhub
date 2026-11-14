@@ -1,8 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
-import FunBusinessCard from '../../fun-ui/data-display/BusinessCard/FunBusinessCard.vue'
 import { applyCoverFallback, NEUTRAL_GENERIC_COVER } from '../../utils/coverFallback'
 import { resolveThemeCover } from '../../utils/themeRuntime'
 
@@ -79,13 +77,15 @@ describe('confirmed original-author image retirement', () => {
     const pet = readFileSync(resolve(root, 'src/components/pet/PetView.vue'), 'utf8')
     expect(pet).toContain('fallback-src="./pet-placeholder.svg"')
   })
-  it('keeps business-card caller images without supplying original-author defaults', () => {
-    const empty = mount(FunBusinessCard)
-    expect(empty.findAll('img')).toHaveLength(0)
-    empty.unmount()
-    const custom = mount(FunBusinessCard, { props: { frontImage: 'file:///front.png', backImage: 'file:///back.png' } })
-    expect(custom.findAll('img').map(image => image.attributes('src'))).toEqual(['file:///front.png', 'file:///back.png'])
-    custom.unmount()
+  it('retires the old examples from production source', () => {
+    for (const leaf of [
+      'data-display/BusinessCard/FunBusinessCard.vue',
+      'feedback/Tooltip/FunTooltip.vue',
+      'navigation/Dropdown/FunDropdown.vue',
+      'navigation/Menu/FunMenu.vue',
+    ]) {
+      expect(existsSync(resolve(root, 'src/fun-ui', leaf)), leaf).toBe(false)
+    }
   })
 })
 

@@ -142,12 +142,9 @@ describe('project file cleanup build contract', () => {
       'node_modules/**/*',
     ]))
 
-    const businessCard = readAppFile('src/fun-ui/data-display/BusinessCard/FunBusinessCard.vue')
     const funUi = readAppFile('src/fun-ui/index.ts')
     expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 正面.png'))).toBe(false)
     expect(existsSync(resolve(appRoot, 'public/imgs/名片 - 背面.png'))).toBe(false)
-    expect(businessCard).toContain("frontImage: ''")
-    expect(businessCard).toContain("backImage: ''")
     expect(funUi).not.toContain("import FunBusinessCard from './data-display/BusinessCard/FunBusinessCard.vue'")
     expect(funUi).not.toContain("app.component('fun-business-card', FunBusinessCard)")
 

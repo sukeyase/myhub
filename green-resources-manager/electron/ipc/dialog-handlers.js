@@ -39,8 +39,7 @@ function processDefaultPath(defaultPath) {
   }
 
   try {
-    // 确保路径格式正确（统一使用反斜杠，因为是 Windows）
-    const normalizedPath = defaultPath.replace(/\//g, '\\')
+    const normalizedPath = path.normalize(defaultPath)
 
     // 将相对路径转换为绝对路径
     let absolutePath = normalizedPath
@@ -87,8 +86,7 @@ function processScreenshotDir(screenshotDir) {
   }
 
   try {
-    // 确保路径格式正确（统一使用反斜杠，因为是 Windows）
-    const normalizedPath = screenshotDir.replace(/\//g, '\\')
+    const normalizedPath = path.normalize(screenshotDir)
 
     // 将相对路径转换为绝对路径
     let absolutePath = normalizedPath
@@ -135,243 +133,79 @@ function processScreenshotDir(screenshotDir) {
  * @param {Object} dialog - Electron 的 dialog 对象。
  */
 function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
-  // 选择可执行文件
-  secureHandle(ipcMain, 'select-executable-file', async () => {
-    try {
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, {
-        title: '选择游戏文件',
-        filters: [
-          { name: '可执行文件', extensions: ['exe', 'app', 'sh'] },
-          { name: 'Flash游戏', extensions: ['swf'] },
-          { name: '压缩包', extensions: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'] },
-          { name: '所有文件', extensions: ['*'] }
-        ],
-        properties: ['openFile']
-      })
+  const everything = { name: '所有文件', extensions: ['*'] }
+  const images = { name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'] }
 
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0]
-      }
-      return null
-    } catch (error) {
-      console.error('选择游戏文件失败:', error)
-      throw error
-    }
-  })
+  async function choose(options) {
+    const parent = getMainWindow()
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? null : result.filePaths[0] ?? null
+  }
 
-  // 选择图片文件
-  secureHandle(ipcMain, 'select-image-file', async (event, defaultPath = null) => {
-    try {
-      const dialogOptions = {
-        title: '选择图片',
-        filters: [
-          { name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'] },
-          { name: '所有文件', extensions: ['*'] }
-        ],
-        properties: ['openFile']
-      }
+  function chooseFile(title, filters, defaultPath) {
+    return choose({
+      title,
+      filters,
+      properties: ['openFile'],
+      ...(defaultPath ? { defaultPath } : {}),
+    })
+  }
 
-      // 如果提供了默认路径，设置为默认目录
-      const processedPath = processDefaultPath(defaultPath)
-      if (processedPath) {
-        dialogOptions.defaultPath = processedPath
-      }
+  const mediaChoices = [
+    ['select-executable-file', '选择游戏文件', [
+      { name: '可执行文件', extensions: ['exe', 'app', 'sh'] },
+      { name: 'Flash游戏', extensions: ['swf'] },
+      { name: '压缩包', extensions: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'] },
+    ]],
+    ['select-video-file', '选择视频文件', [
+      { name: '视频文件', extensions: ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm', 'm4v'] },
+    ]],
+    ['select-audio-file', '选择音频文件', [
+      { name: '音频文件', extensions: ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma', 'aiff'] },
+    ]],
+    ['select-novel-file', '选择小说文件', [
+      { name: '文本文件', extensions: ['txt', 'md', 'rtf'] },
+      { name: '电子书', extensions: ['epub', 'mobi', 'azw', 'azw3', 'pdf'] },
+    ]],
+  ]
+  for (const [channel, title, filters] of mediaChoices) {
+    secureHandle(ipcMain, channel, () => chooseFile(title, [...filters, everything]))
+  }
 
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, dialogOptions)
+  secureHandle(ipcMain, 'select-image-file', (_event, defaultPath) =>
+    chooseFile('选择图片', [images, everything], processDefaultPath(defaultPath)))
+  secureHandle(ipcMain, 'select-screenshot-image', (_event, screenshotDir) =>
+    chooseFile('选择截图作为封面', [images, everything], processScreenshotDir(screenshotDir)))
 
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0]
-      }
-      return null
-    } catch (error) {
-      console.error('选择图片文件失败:', error)
-      throw error
-    }
-  })
-
-  // 选择截图作为封面
-  secureHandle(ipcMain, 'select-screenshot-image', async (event, screenshotDir) => {
-    try {
-      const dialogOptions = {
-        title: '选择截图作为封面',
-        filters: [
-          { name: '图片文件', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'] },
-          { name: '所有文件', extensions: ['*'] }
-        ],
-        properties: ['openFile']
-      }
-
-      // 如果提供了截图目录路径，设置为默认目录
-      const processedPath = processScreenshotDir(screenshotDir)
-      if (processedPath) {
-        dialogOptions.defaultPath = processedPath
-      }
-
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, dialogOptions)
-
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0]
-      }
-      return null
-    } catch (error) {
-      console.error('选择截图图片失败:', error)
-      throw error
-    }
-  })
-
-  // 选择文件夹
   secureHandle(ipcMain, 'select-folder', async () => {
     try {
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, {
-        title: '选择文件夹',
-        properties: ['openDirectory']
-      })
-
-      if (!result.canceled && result.filePaths.length > 0) {
-        return { success: true, path: result.filePaths[0] }
-      }
-      return { success: false, error: '未选择文件夹' }
+      const selection = await choose({ title: '选择文件夹', properties: ['openDirectory'] })
+      return selection
+        ? { success: true, path: selection }
+        : { success: false, error: '未选择文件夹' }
     } catch (error) {
-      console.error('选择文件夹失败:', error)
       return { success: false, error: error.message }
     }
   })
 
-  // 选择视频文件
-  secureHandle(ipcMain, 'select-video-file', async () => {
-    try {
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, {
-        title: '选择视频文件',
-        filters: [
-          { name: '视频文件', extensions: ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm', 'm4v'] },
-          { name: '所有文件', extensions: ['*'] }
-        ],
-        properties: ['openFile']
-      })
-
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0]
+  secureHandle(ipcMain, 'select-file-with-extensions', (_event, filters = [], defaultPath = null, title = '选择文件') => {
+    const choices = []
+    for (const filter of Array.isArray(filters) ? filters : []) {
+      if (!filter?.name || !Array.isArray(filter.extensions)) continue
+      const extensions = filter.extensions
+        .filter(value => typeof value === 'string' && value && value !== '*' && value !== '其他')
+        .map(value => value.replace(/^\./, '').toLowerCase())
+        .filter(Boolean)
+      if (extensions.length) choices.push({ name: filter.name, extensions })
+      if (filter.extensions.some(value => value === '*' || value === '其他') && !choices.includes(everything)) {
+        choices.push(everything)
       }
-      return null
-    } catch (error) {
-      console.error('选择视频文件失败:', error)
-      throw error
     }
+    return chooseFile(title, choices.length ? choices : [everything], processDefaultPath(defaultPath))
   })
 
-  // 选择音频文件
-  secureHandle(ipcMain, 'select-audio-file', async () => {
-    try {
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, {
-        title: '选择音频文件',
-        filters: [
-          { name: '音频文件', extensions: ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma', 'aiff'] },
-          { name: '所有文件', extensions: ['*'] }
-        ],
-        properties: ['openFile']
-      })
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0]
-      }
-      return null
-    } catch (error) {
-      console.error('选择音频文件失败:', error)
-      throw error
-    }
-  })
-
-  // 选择小说文件
-  secureHandle(ipcMain, 'select-novel-file', async () => {
-    try {
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, {
-        title: '选择小说文件',
-        filters: [
-          { name: '文本文件', extensions: ['txt', 'md', 'rtf'] },
-          { name: '电子书', extensions: ['epub', 'mobi', 'azw', 'azw3', 'pdf'] },
-          { name: '所有文件', extensions: ['*'] }
-        ],
-        properties: ['openFile']
-      })
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0]
-      }
-      return null
-    } catch (error) {
-      console.error('选择小说文件失败:', error)
-      throw error
-    }
-  })
-
-  // 根据过滤器数组选择文件（统一入口）
-  // 接收过滤器数组，每个过滤器包含 name 和 extensions
-  secureHandle(ipcMain, 'select-file-with-extensions', async (event, filters = [], defaultPath = null, title = '选择文件') => {
-    try {
-      // 构建对话框选项
-      const dialogOptions = {
-        title: title,
-        filters: [],
-        properties: ['openFile']
-      }
-
-      // 处理过滤器数组
-      if (Array.isArray(filters) && filters.length > 0) {
-        // 标准化每个过滤器的扩展名
-        filters.forEach(filter => {
-          if (filter && filter.name && Array.isArray(filter.extensions)) {
-            const normalizedExtensions = filter.extensions
-              .filter(ext => ext && ext !== '其他' && ext !== '*')
-              .map(ext => {
-                const cleaned = ext.startsWith('.') ? ext.substring(1) : ext
-                return cleaned.toLowerCase()
-              })
-            
-            // 如果标准化后有扩展名，添加过滤器
-            if (normalizedExtensions.length > 0) {
-              dialogOptions.filters.push({
-                name: filter.name,
-                extensions: normalizedExtensions
-              })
-            }
-            
-            // 如果原始扩展名包含通配符，添加所有文件选项（只添加一次）
-            if ((filter.extensions.includes('其他') || filter.extensions.includes('*')) && 
-                !dialogOptions.filters.some(f => f.extensions.includes('*'))) {
-              dialogOptions.filters.push({ name: '所有文件', extensions: ['*'] })
-            }
-          }
-        })
-      }
-
-      // 如果没有有效的过滤器，显示所有文件
-      if (dialogOptions.filters.length === 0) {
-        dialogOptions.filters.push({ name: '所有文件', extensions: ['*'] })
-      }
-
-      // 如果提供了默认路径，设置为默认目录
-      const processedPath = processDefaultPath(defaultPath)
-      if (processedPath) {
-        dialogOptions.defaultPath = processedPath
-      }
-
-      const mainWindow = getMainWindow()
-      const result = await dialog.showOpenDialog(mainWindow, dialogOptions)
-
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0]
-      }
-      return null
-    } catch (error) {
-      console.error('根据过滤器选择文件失败:', error)
-      throw error
-    }
-  })
 
   // 自动识别转区工具（如 Locale Emulator）路径
   secureHandle(ipcMain, 'detect-locale-emulator', async () => {

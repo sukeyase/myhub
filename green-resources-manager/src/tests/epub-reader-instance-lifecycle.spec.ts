@@ -221,6 +221,41 @@ describe('EbookReader instance lifecycle', () => {
     expect(instances[1].book.destroy).not.toHaveBeenCalled()
   })
 
+  it('uses a literal Windows file URL for EPUB names with reserved characters', async () => {
+    installEpubFactory()
+    mountReader('C:\\fixtures\\书 #100%.epub')
+
+    await flushPromises()
+
+    expect(ePub).toHaveBeenCalledWith('file:///C:/fixtures/%E4%B9%A6%20%23100%25.epub')
+  })
+
+  it('previews slider input and waits for the change event before jumping', async () => {
+    const instances = installEpubFactory()
+    const wrapper = mountReader()
+    await flushPromises()
+    const instance = instances[0]
+    const slider = wrapper.get('.progress')
+    const input = slider.element as HTMLInputElement
+    input.value = '75'
+
+    await slider.trigger('input')
+
+    expect(wrapper.get('.page-info').text()).toBe('75%')
+    expect(input.getAttribute('aria-valuetext')).toBe('75%')
+    expect(input.style.getPropertyValue('--epub-progress')).toBe('75%')
+    expect(instance.rendition.display).toHaveBeenCalledTimes(1)
+    expect(instance.book.locations.cfiFromPercentage).not.toHaveBeenCalled()
+
+    await slider.trigger('change')
+    await flushPromises()
+
+    expect(instance.book.locations.cfiFromPercentage).toHaveBeenCalledWith(0.75)
+    expect(instance.rendition.display).toHaveBeenLastCalledWith('generated-cfi')
+    expect(wrapper.get('.page-info').text()).toBe('10%')
+  })
+
+
   it('keeps the ready, navigation, footer progress, next, and previous public contracts', async () => {
     const instance = makeEpubInstance()
     installEpubFactory(() => instance)

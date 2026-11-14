@@ -1359,7 +1359,7 @@ describe('源码所有权门禁（Round 22C9）', () => {
     expect(loaderSource).toContain('writePagesCount')
     expect(loaderSource).toContain('writeFolderVideos')
     expect(loaderSource).toContain('deps.getGameScreenshotFolderPath(')
-    expect(loaderSource).toContain('listImageFilesInArchive')
+    expect(loaderSource).toContain('await readImageResourceEntries(electronApi, resourcePath)')
   })
 
   it('14d: loader 不越界（不拥有 C8 详情状态/右栏/activity/推荐/媒体组/阅读器）', () => {

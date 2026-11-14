@@ -7,27 +7,30 @@
           <!-- 底部导航 -->
           <div class="reader-footer">
             <div class="reader-navigation">
-              <button class="btn-prev" @click="prevPage" :disabled="!canGoPrevious">
+              <button type="button" class="btn-prev" @click="prevPage" :disabled="!canGoPrevious">
                 <AppIcon name="chevron-left" decorative size="14" />
                 上一页
               </button>
               <div class="progress-section">
-                <span class="page-info">{{ progress }}%</span>
+                <span class="page-info" aria-hidden="true">{{ displayedProgress }}%</span>
                 <div class="progress-wrapper">
-                  <input 
-                    class="progress" 
-                    type="range" 
-                    max="100" 
+                  <input
+                    class="progress"
+                    type="range"
+                    max="100"
                     min="0"
-                    step="1" 
-                    @change="onProgressChange($event.target.value)"
-                    @input="onProgressInput($event.target.value)" 
-                    :value="progress"
-                    :disabled="!bookAvailable" 
-                    ref="progress">
+                    step="1"
+                    aria-label="阅读进度"
+                    :aria-valuetext="displayedProgress + '%'"
+                    :style="{ '--epub-progress': displayedProgress + '%' }"
+                    :value="displayedProgress"
+                    :disabled="!bookAvailable"
+                    @input="onProgressInput($event.currentTarget.valueAsNumber)"
+                    @change="onProgressChange($event.currentTarget.valueAsNumber)"
+                  />
                 </div>
               </div>
-              <button class="btn-next" @click="nextPage" :disabled="!canGoNext">
+              <button type="button" class="btn-next" @click="nextPage" :disabled="!canGoNext">
                 下一页
                 <AppIcon name="chevron-right" decorative size="14" />
               </button>
@@ -54,6 +57,7 @@
 <script>
 import MenuBar from './MenuBar.vue'
 import AppIcon from '../common/AppIcon.vue'
+import { localCoverUrl } from '../../utils/localCoverUrl'
 import ePub from 'epubjs'
 import { toRaw } from 'vue'
 
@@ -91,14 +95,17 @@ function captureOwner(component) {
     return isCurrentOwner(owner) ? owner : null
 }
 
-function runRenditionAction(owner, action, onSuccess, errorMessage) {
+function runRenditionAction(owner, action, onSuccess, errorMessage, onFailure) {
     if (!isCurrentOwner(owner)) return
 
     let result
     try {
         result = action(owner.rendition)
     } catch (error) {
-        if (isCurrentOwner(owner)) console.error(errorMessage, error)
+        if (isCurrentOwner(owner)) {
+            if (onFailure) onFailure()
+            console.error(errorMessage, error)
+        }
         return
     }
 
@@ -110,7 +117,10 @@ function runRenditionAction(owner, action, onSuccess, errorMessage) {
             if (onSuccess) onSuccess()
         })
         .catch(error => {
-            if (isCurrentOwner(owner)) console.error(errorMessage, error)
+            if (isCurrentOwner(owner)) {
+                if (onFailure) onFailure()
+                console.error(errorMessage, error)
+            }
         })
 }
 
@@ -301,7 +311,9 @@ export default {
             defaultFontColor: '#000000',
             bookAvailable :false,
             navigation: null,
-            progress:0,
+            progress: 0,
+            progressDraft: null,
+            progressRevision: 0,
             book: null,
             rendition: null,
             themes: null,
@@ -313,6 +325,9 @@ export default {
         }
     },
     computed: {
+        displayedProgress() {
+            return this.progressDraft ?? this.progress
+        },
         canGoPrevious() {
             // 检查是否可以上一页（进度大于0）
             return this.progress > 0
@@ -372,12 +387,9 @@ export default {
                 const percentage = locations.percentageFromCfi(currentLocation.start.cfi)
                 if (!isCurrentOwner(owner)) return
 
-                this.progress = Math.round(percentage * 100)
+                if (!Number.isFinite(percentage)) return
+                this.progress = Math.max(0, Math.min(100, Math.round(percentage * 100)))
                 void this.persistLocation(owner)
-                this.$nextTick(() => {
-                    if (!isCurrentOwner(owner) || !this.$refs.progress) return
-                    this.$refs.progress.style.backgroundSize = `${this.progress}% 100%`
-                })
             } catch (error) {
                 if (isCurrentOwner(owner)) console.error('更新 EPUB 阅读进度失败:', error)
             }
@@ -402,17 +414,31 @@ export default {
                 }
             }
         },
-        onProgressChange(progress){
+        onProgressInput(percent) {
+            if (!this.bookAvailable || !Number.isFinite(percent)) return
+            this.progressRevision += 1
+            this.progressDraft = percent
+        },
+        onProgressChange(percent) {
             const owner = captureOwner(this)
-            if (!owner || !this.bookAvailable || !this.locations) return
+            if (!owner || !this.bookAvailable || !this.locations || !Number.isFinite(percent) || percent < 0 || percent > 100) return
 
-            const percentage = progress / 100
+            const revision = ++this.progressRevision
+            this.progressDraft = percent
+            const finish = () => {
+                if (this.progressRevision === revision) this.progressDraft = null
+            }
             try {
-                const location = percentage > 0 ? owner.book.locations.cfiFromPercentage(percentage) : 0
-                if (!isCurrentOwner(owner)) return
-                runRenditionAction(owner, rendition => rendition.display(location), () => this.showProgress(owner), '跳转 EPUB 进度失败:')
+                const location = percent > 0 ? owner.book.locations.cfiFromPercentage(percent / 100) : 0
+                runRenditionAction(owner, rendition => rendition.display(location), () => {
+                    this.showProgress(owner)
+                    finish()
+                }, '跳转 EPUB 进度失败:', finish)
             } catch (error) {
-                if (isCurrentOwner(owner)) console.error('跳转 EPUB 进度失败:', error)
+                if (isCurrentOwner(owner)) {
+                    finish()
+                    console.error('跳转 EPUB 进度失败:', error)
+                }
             }
         },
         setTheme(index){
@@ -472,24 +498,9 @@ export default {
             let book = null
 
             try {
-                // 使用传入的文件路径
-                let epubUrl = this.filePath
-                
-                // 在 Electron 环境中，epubjs 可以直接使用文件路径
-                // 如果路径已经是 URL 格式（file://, http://, https://），直接使用
-                // 否则，尝试转换为 file:// URL
-                if (epubUrl && !epubUrl.startsWith('http://') && !epubUrl.startsWith('https://') && !epubUrl.startsWith('file://')) {
-                    // 转换为 file:// URL (Windows 路径处理)
-                    epubUrl = epubUrl.replace(/\\/g, '/')
-                    if (epubUrl.startsWith('/')) {
-                        epubUrl = 'file://' + epubUrl
-                    } else {
-                        epubUrl = 'file:///' + epubUrl
-                    }
-                }
-                
-                console.log('加载 EPUB 文件:', epubUrl)
-                
+                const epubUrl = localCoverUrl(this.filePath)
+                if (!epubUrl) throw new Error('无法打开 EPUB 文件路径')
+
                 // 等待 DOM 渲染完成
                 await this.$nextTick()
                 if (!isCurrentLifecycle(this, lifecycle, identity)) return
@@ -803,64 +814,53 @@ export default {
     
     .progress-section {
         flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 10px;
+        display: grid;
+        justify-items: center;
         min-width: 0;
-        
+
         .page-info {
-            color: var(--text-secondary, #666);
-            font-size: 14px;
-            font-weight: 500;
-            white-space: nowrap;
+            color: var(--text-secondary);
+            font-size: var(--font-size-base);
+            font-variant-numeric: tabular-nums;
         }
-        
+
         .progress-wrapper {
             width: 100%;
-            padding: 0 10px;
-            
-            .progress {
-                width: 100%;
-                -webkit-appearance: none;
-                appearance: none;
-                height: 4px;
-                background: -webkit-linear-gradient(#999, #999) no-repeat, #ddd;
-                background-size: 0 100%;
-                border-radius: 2px;
-                cursor: pointer;
-                outline: none;
-                
-                &:focus {
-                    outline: none;
-                }
-                
-                &::-webkit-slider-thumb {
-                    -webkit-appearance: none;
+            box-sizing: border-box;
+            padding-inline: var(--spacing-sm);
+        }
+
+        .progress {
+            width: 100%;
+            min-height: var(--control-min-block-size, 2.75rem);
+            margin: 0;
+            appearance: none;
+            background:
+                linear-gradient(var(--color-primary), var(--color-primary)) left center / var(--epub-progress, 0%) 4px no-repeat,
+                linear-gradient(var(--border-color-input), var(--border-color-input)) left center / 100% 4px no-repeat;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+
+            &:focus-visible {
+                outline: 2px solid var(--color-primary);
+                outline-offset: 2px;
+            }
+
+            @each $thumb in '::-webkit-slider-thumb', '::-moz-range-thumb' {
+                &#{ $thumb } {
                     appearance: none;
-                    height: 16px;
+                    box-sizing: border-box;
                     width: 16px;
-                    border-radius: 50%;
-                    background: var(--accent-color, #66c0f4);
-                    box-shadow: 0 2px 4px 0 rgba(0, 0, 0, .2);
-                    border: 2px solid white;
-                    cursor: pointer;
-                }
-                
-                &::-moz-range-thumb {
                     height: 16px;
-                    width: 16px;
+                    border: 2px solid var(--action-primary-fg);
                     border-radius: 50%;
-                    background: var(--accent-color, #66c0f4);
-                    box-shadow: 0 2px 4px 0 rgba(0, 0, 0, .2);
-                    border: 2px solid white;
-                    cursor: pointer;
+                    background: var(--color-primary);
                 }
-                
-                &:disabled {
-                    opacity: 0.6;
-                    cursor: not-allowed;
-                }
+            }
+
+            &:disabled {
+                opacity: 0.6;
+                cursor: not-allowed;
             }
         }
     }

@@ -247,11 +247,20 @@ import disguiseManager from '../utils/DisguiseManager'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { getGameScreenshotFolderPath } from '../composables/game/useGameScreenshot'
 import { ResourceField } from '@resources/base/ResourceField.ts'
+import { localCoverUrl } from '../utils/localCoverUrl'
 import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import coverManager from '../utils/CoverManager.ts'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
 import { acquireThemeAssets, getThemePack, getThemePackRef } from '../composables/themeAssets/useThemeAssets'
+
+function isResolvedCoverSource(value) {
+  return /^(?:https?:\/\/|data:|file:|archive:\/\/)/.test(value)
+}
+
+function isAbsoluteCoverPath(value) {
+  return /^(?:[a-z]:[\\/]|[\\/])/i.test(value)
+}
 
 /**
  * 安全获取资源属性值的辅助函数
@@ -474,7 +483,8 @@ export default {
   emits: ['click', 'contextmenu', 'action', 'toggle-select', 'tag-click', 'group-badge-click'],
   data() {
     return {
-      imageCache: {},
+      imageCache: Object.create(null),
+      pendingCoverSources: new Set(),
       disguiseImageCache: {}, // 伪装图片缓存
       disguiseTextCache: {}, // 伪装文字缓存
       disguiseTagCache: {}, // 伪装标签缓存
@@ -1412,11 +1422,7 @@ export default {
           window.__exeIconCache[cacheKey] = result.icon
           
           // 保存到本地缓存
-          if (this.$set) {
-            this.$set(this.exeIconCache, cacheKey, result.icon)
-          } else {
-            this.exeIconCache[cacheKey] = result.icon
-          }
+          this.exeIconCache[cacheKey] = result.icon
           
           // 更新加载状态以触发 computed 重新计算
           this.exeIconLoaded = !this.exeIconLoaded
@@ -1436,143 +1442,52 @@ export default {
         }
       }
     },
-    resolveImage(imagePath) {
-      // 如果传入的是 ResourceField 对象，提取其 value
-      if (imagePath instanceof ResourceField) {
-        imagePath = imagePath.value
-      }
-      
-      // 确保 imagePath 是字符串类型
-      if (imagePath && typeof imagePath !== 'string') {
-        console.warn('[resolveImage] imagePath 不是字符串，尝试转换:', typeof imagePath)
-        imagePath = String(imagePath)
-      }
-      
-      // 空值返回默认
-      if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
+    resolveImage(input) {
+      const value = getFieldValue(input)
+      if (typeof value !== 'string' || !value.trim() || (this.type === 'image' && this.fileExists === false)) {
         return this.getDefaultImage()
       }
-      
-      // 对于图片类型，如果文件不存在，直接返回默认图片（感叹号会通过 showFileError 显示）
-      if (this.type === 'image' && this.fileExists === false) {
-        return this.getDefaultImage()
-      }
-      
-      // 检查是否启用伪装模式（对所有类型有效）
-      // 依赖 disguiseModeState 以确保响应式更新
+
       if (this.disguiseModeState) {
-        // 检查伪装图片缓存
-        if (this.disguiseImageCache[imagePath]) {
-          return this.disguiseImageCache[imagePath]
-        }
-        
-        // 异步获取伪装图片
-        this.loadDisguiseImage(imagePath)
-        return this.getDefaultImage() // 先返回默认图片，等异步加载完成
+        if (this.disguiseImageCache[value]) return this.disguiseImageCache[value]
+        this.loadDisguiseImage(value)
+        return this.getDefaultImage()
       }
-      
-      // 网络资源直接返回
-      if (typeof imagePath === 'string' && (imagePath.startsWith('http://') || imagePath.startsWith('https://'))) {
-        return imagePath
+
+      if (isResolvedCoverSource(value)) return value
+      if (Object.prototype.hasOwnProperty.call(this.imageCache, value)) {
+        return this.imageCache[value] || this.getDefaultImage()
       }
-      // 已是 data: 或 file: 直接返回
-      if (typeof imagePath === 'string' && (imagePath.startsWith('data:') || imagePath.startsWith('file:'))) {
-        return imagePath
+
+      const bridge = this.isElectronEnvironment ? window.electronAPI : null
+      if (!bridge) return localCoverUrl(value) || this.getDefaultImage()
+
+      if (!this.pendingCoverSources.has(value)) {
+        this.pendingCoverSources.add(value)
+        void this.loadCoverSource(value, bridge)
       }
-      // 命中缓存
-      if (this.imageCache[imagePath]) return this.imageCache[imagePath]
-      
-      // 检查是否是相对路径（使用 coverManager 检查）
-      const isRelativePath = !imagePath.includes(':') && !imagePath.startsWith('archive://')
-      
-      if (isRelativePath) {
-        // 相对路径，异步使用 CoverManager 处理
-        if (this.isElectronEnvironment && window.electronAPI) {
-          coverManager.getCoverUrl(imagePath).then((coverUrl) => {
-            this.processImageUrl(coverUrl, imagePath)
-          }).catch((error) => {
-            console.error('[resolveImage] 获取封面 URL 失败:', error)
-            this.processImageUrl(imagePath, imagePath)
-          })
-        } else {
-          this.processImageUrl(imagePath, imagePath)
-        }
-      } else {
-        // 绝对路径，直接处理
-        this.processImageUrl(imagePath, imagePath)
-      }
-      
-      // 初次返回默认图，待异步完成后会自动刷新
-      return this.imageCache[imagePath] || this.getDefaultImage()
+      return this.getDefaultImage()
     },
-    processImageUrl(coverUrl, cacheKey) {
-      // 网络资源直接返回
-      if (coverUrl.startsWith('http://') || coverUrl.startsWith('https://')) {
-        this.$set ? this.$set(this.imageCache, cacheKey, coverUrl) : (this.imageCache[cacheKey] = coverUrl)
-        return
-      }
-      
-      // 已是 data: 或 file: 直接返回
-      if (coverUrl.startsWith('data:') || coverUrl.startsWith('file:')) {
-        this.$set ? this.$set(this.imageCache, cacheKey, coverUrl) : (this.imageCache[cacheKey] = coverUrl)
-        return
-      }
-      
-      // 对于视频和音频，使用专门的缩略图处理方法
-      if (this.type === 'video' || this.type === 'audio') {
-        // 使用 Electron API 处理缩略图
-        if (this.isElectronEnvironment && window.electronAPI && window.electronAPI.readFileAsDataUrl) {
-          window.electronAPI.readFileAsDataUrl(coverUrl).then((dataUrl) => {
-            if (dataUrl) {
-              this.$set ? this.$set(this.imageCache, cacheKey, dataUrl) : (this.imageCache[cacheKey] = dataUrl)
-            } else {
-              const defaultImage = this.getDefaultImage()
-              this.$set ? this.$set(this.imageCache, cacheKey, defaultImage) : (this.imageCache[cacheKey] = defaultImage)
-            }
-          }).catch(() => {
-            const defaultImage = this.getDefaultImage()
-            this.$set ? this.$set(this.imageCache, cacheKey, defaultImage) : (this.imageCache[cacheKey] = defaultImage)
-          })
-        } else if (this.isElectronEnvironment && window.electronAPI && window.electronAPI.getFileUrl) {
-          // 使用 getFileUrl API
-          window.electronAPI.getFileUrl(coverUrl).then((result) => {
-            if (result && result.success) {
-              this.$set ? this.$set(this.imageCache, cacheKey, result.url) : (this.imageCache[cacheKey] = result.url)
-            } else {
-              const defaultImage = this.getDefaultImage()
-              this.$set ? this.$set(this.imageCache, cacheKey, defaultImage) : (this.imageCache[cacheKey] = defaultImage)
-            }
-          }).catch(() => {
-            const defaultImage = this.getDefaultImage()
-            this.$set ? this.$set(this.imageCache, cacheKey, defaultImage) : (this.imageCache[cacheKey] = defaultImage)
-          })
+    async loadCoverSource(value, bridge) {
+      let source = ''
+      try {
+        const path = isAbsoluteCoverPath(value) ? value : await coverManager.getCoverUrl(value)
+        if (isResolvedCoverSource(path)) {
+          source = path
+        } else if (bridge.readFileAsDataUrl) {
+          source = await bridge.readFileAsDataUrl(path) || ''
+        } else if ((this.type === 'video' || this.type === 'audio') && bridge.getFileUrl) {
+          const result = await bridge.getFileUrl(path)
+          source = result?.success ? result.url || '' : ''
         } else {
-          // 降级处理：构建 file:// URL
-          const normalizedPath = String(coverUrl).replace(/\\/g, '/')
-          const fileUrl = `file:///${normalizedPath}`
-          this.$set ? this.$set(this.imageCache, cacheKey, fileUrl) : (this.imageCache[cacheKey] = fileUrl)
+          source = localCoverUrl(path)
         }
-      } else {
-        // 其他类型的媒体使用原有逻辑
-        if (this.isElectronEnvironment && window.electronAPI && window.electronAPI.readFileAsDataUrl) {
-          window.electronAPI.readFileAsDataUrl(coverUrl).then((dataUrl) => {
-            if (dataUrl) {
-              this.$set ? this.$set(this.imageCache, cacheKey, dataUrl) : (this.imageCache[cacheKey] = dataUrl)
-            } else {
-              const defaultImage = this.getDefaultImage()
-              this.$set ? this.$set(this.imageCache, cacheKey, defaultImage) : (this.imageCache[cacheKey] = defaultImage)
-            }
-          }).catch(() => {
-            const defaultImage = this.getDefaultImage()
-            this.$set ? this.$set(this.imageCache, cacheKey, defaultImage) : (this.imageCache[cacheKey] = defaultImage)
-          })
-        } else {
-          // 回退：尝试 file://
-          const normalizedPath = String(coverUrl).replace(/\\/g, '/')
-          const fileUrl = `file:///${normalizedPath}`
-          this.$set ? this.$set(this.imageCache, cacheKey, fileUrl) : (this.imageCache[cacheKey] = fileUrl)
-        }
+      } catch {
+        // Continue displaying the theme's fallback when the file cannot be read.
+      } finally {
+        this.pendingCoverSources.delete(value)
       }
+      if (!this.legacySideEffectsDisposed) this.imageCache[value] = source
     },
     getCurrentThemePack() {
       const pack = this.themePack
@@ -1633,7 +1548,7 @@ export default {
       try {
         const disguiseImage = await disguiseManager.getRandomDisguiseImage(imagePath)
         // 使用Vue的响应式更新
-        this.$set ? this.$set(this.disguiseImageCache, imagePath, disguiseImage) : (this.disguiseImageCache[imagePath] = disguiseImage)
+        this.disguiseImageCache[imagePath] = disguiseImage
         // 强制更新组件
         this.$forceUpdate()
       } catch (error) {
@@ -1651,7 +1566,7 @@ export default {
         const disguiseText = await disguiseManager.getRandomDisguiseText()
         // console.log('MediaCard: 获取到伪装文字:', disguiseText)
         // 使用Vue的响应式更新
-        this.$set ? this.$set(this.disguiseTextCache, itemId, disguiseText) : (this.disguiseTextCache[itemId] = disguiseText)
+        this.disguiseTextCache[itemId] = disguiseText
         // 强制更新组件
         this.$forceUpdate()
         // console.log('MediaCard: 伪装文字已更新到缓存')
@@ -1670,7 +1585,7 @@ export default {
         const disguiseTag = await disguiseManager.getDisguiseTag(tagName)
         // console.log('MediaCard: 获取到标签伪装:', disguiseTag)
         // 使用Vue的响应式更新
-        this.$set ? this.$set(this.disguiseTagCache, tagName, disguiseTag) : (this.disguiseTagCache[tagName] = disguiseTag)
+        this.disguiseTagCache[tagName] = disguiseTag
         // 强制更新组件
         this.$forceUpdate()
         // console.log('MediaCard: 标签伪装已更新到缓存')

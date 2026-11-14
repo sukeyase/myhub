@@ -1,4 +1,4 @@
-import { createArchiveEntryUrl } from '../utils/archiveUrl'
+import { readImageResourceEntries, resolveImageResourceEntry } from '../utils/imageResourceEntries'
 /**
  * Round 22C9 — 详情预览请求边界（useResourceViewers）。
  *
@@ -232,16 +232,10 @@ export function useResourceViewers(deps: ResourceViewerDeps): ResourceViewerCont
           const resourcePathValue = extractPrimitive(item, 'resourcePath')
           if (resourcePathValue) {
             const resourcePath = String(resourcePathValue)
-            if (/\.(cbz|zip)$/i.test(resourcePath) && electronApi.listImageFilesInArchive) {
-              const resp = await electronApi.listImageFilesInArchive(resourcePath)
-              if (!isCurrentRequest(gen)) return
-              if (resp.success && Array.isArray(resp.files) && resp.files.length > 0) {
-                files = resp.files.map((entry: string) => createArchiveEntryUrl(resourcePath, entry))
-              }
-            } else if (electronApi.listImageFiles) {
-              const resp = await electronApi.listImageFiles(resourcePath)
-              if (!isCurrentRequest(gen)) return
-              if (resp.success) files = resp.files || []
+            const listing = await readImageResourceEntries(electronApi, resourcePath)
+            if (!isCurrentRequest(gen)) return
+            if (listing) {
+              files = listing.entries.map(entry => resolveImageResourceEntry(resourcePath, entry, listing.archive))
             }
           }
         } else if (previewArea === 'useScreenshotFolder' && electronApi.listImageFiles) {

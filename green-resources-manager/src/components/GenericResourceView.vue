@@ -758,7 +758,7 @@
 </template>
 
 <script lang="ts">
-import { createArchiveEntryUrl } from '../utils/archiveUrl'
+import { chooseImageResourceCover, readImageResourceEntries } from '../utils/imageResourceEntries'
 import { defineComponent, ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, toRefs, getCurrentInstance, nextTick, toRaw } from 'vue'
 import BaseView from './BaseView.vue'
 import MediaCard from './MediaCard.vue'
@@ -2695,44 +2695,15 @@ export default defineComponent({
               fileExists: true
             }
             
-            // 自动扫描图片并设置封面（仅针对图片/漫画类型）
             if ((matchedResourceType === 'Image' || matchedResourceType === 'Manga') && isElectronEnvironment.value && window.electronAPI) {
-              
-              // 检查是否为压缩包
-              const isArchive = /\.(zip|rar|7z|cbz)$/i.test(filePath.toLowerCase())
-              
               try {
-                if (isArchive && window.electronAPI.listImageFilesInArchive) {
-                  const resp = await window.electronAPI.listImageFilesInArchive(filePath)
-                  if (resp.success && resp.files && resp.files.length > 0) {
-                    // 优先查找名为 cover 的图片
-                    const coverImage = resp.files.find((file: string) => {
-                      const fileName = file.toLowerCase()
-                      return fileName.includes('cover') || fileName.includes('front') || fileName.includes('thumb')
-                    })
-                    const targetImage = coverImage || resp.files[0]
-                    const coverPath = createArchiveEntryUrl(filePath, targetImage)
-                    resourceData.coverPath = coverPath
-                  }
-                } else if (window.electronAPI.listImageFiles) {
-                  const resp = await window.electronAPI.listImageFiles(filePath)
-                  if (resp.success && resp.files && resp.files.length > 0) {
-                    // 优先查找名为 cover 的图片
-                    const coverImage = resp.files.find((file: string) => {
-                      const fileName = file.toLowerCase()
-                      return fileName.includes('cover') || fileName.includes('front') || fileName.includes('thumb')
-                    })
-                    const targetImage = coverImage || resp.files[0]
-                    resourceData.coverPath = targetImage
-                  }
-                }
+                const listing = await readImageResourceEntries(window.electronAPI, filePath)
+                if (listing) resourceData.coverPath = chooseImageResourceCover(filePath, listing) ?? ''
               } catch (error) {
                 console.warn('[GenericResourceView] 扫描图片失败:', error)
-                // 扫描失败不影响添加，继续使用空封面
               }
-              
             }
-            
+
             // 获取文件大小（失败则抛出，不静默吞错）
             if (isElectronEnvironment.value && window.electronAPI) {
               if (window.electronAPI.getFileStats) {
@@ -7611,75 +7582,46 @@ export default defineComponent({
       }
     }
 
-    // 自动计算漫画/图片页数（仅针对配置了 pagesCount 且尚未有数据的资源；有值则不覆盖）
+    function pathForUnknownImageCount(item: unknown): string | null {
+      if (!isRecord(item)) return null
+      const count = BaseResources.extractPrimitiveValue(item.pagesCount)
+      if (count != null && count !== 0) return null
+      const path = BaseResources.extractPrimitiveValue(item.resourcePath)
+      return typeof path === 'string' && path.trim() ? path : null
+    }
+
     const calculateMangaPagesCounts = async (gen: number) => {
-      if (!enrichment.isCurrent(gen)) return
-      if (!isElectronEnvironment.value || !window.electronAPI) {
-        return
-      }
-      if (!window.electronAPI.listImageFiles && !window.electronAPI.listImageFilesInArchive) {
-        return
-      }
+      const api = window.electronAPI
+      if (!enrichment.isCurrent(gen) || !isElectronEnvironment.value || !api) return
 
-      const cardConfig = ResourceClass.cardDisplayConfig ||
-                        (typeof ResourceClass.getCardDisplayConfig === 'function'
-                          ? ResourceClass.getCardDisplayConfig()
-                          : null)
-      if (cardConfig?.badge?.field !== 'pagesCount') {
-        return
-      }
+      const cardConfig = ResourceClass.cardDisplayConfig || ResourceClass.getCardDisplayConfig?.()
+      if (cardConfig?.badge?.field !== 'pagesCount') return
 
-      // 筛选：有 resourcePath，且 pagesCount 为空（undefined、null 或 0）才计算
-      const resourcesToCalculate = items.value.filter((item: any) => {
-        const resourcePath = BaseResources.extractPrimitiveValue(
-          item.resourcePath?.value || item.resourcePath
-        )
-        if (!resourcePath || typeof resourcePath !== 'string' || !resourcePath.trim()) {
-          return false
-        }
-        const pagesCount = BaseResources.extractPrimitiveValue(item.pagesCount?.value ?? item.pagesCount)
-        return pagesCount === undefined || pagesCount === null || pagesCount === 0
+      const targets = items.value.flatMap(item => {
+        const path = pathForUnknownImageCount(item)
+        return path ? [{ item, path }] : []
       })
 
-      if (resourcesToCalculate.length === 0) {
-        return
-      }
-
-      for (let i = 0; i < resourcesToCalculate.length; i++) {
-        // 门禁：批次失效后立即停止
+      for (const [index, { item, path }] of targets.entries()) {
         if (!enrichment.isCurrent(gen)) return
-        const item = resourcesToCalculate[i]
-        const resourcePath = BaseResources.extractPrimitiveValue(
-          item.resourcePath?.value || item.resourcePath
-        )
-        if (!resourcePath || typeof resourcePath !== 'string' || !resourcePath.trim()) continue
         try {
-          let count = 0
-          if (/\.(cbz|zip)$/i.test(resourcePath) && window.electronAPI.listImageFilesInArchive) {
-            const resp = await window.electronAPI.listImageFilesInArchive(resourcePath)
-            count = resp?.success && Array.isArray(resp.files) ? resp.files.length : 0
-          } else {
-            const resp = await window.electronAPI.listImageFiles(resourcePath)
-            count = resp?.success && Array.isArray(resp.files) ? resp.files.length : 0
-          }
-          // await 返回后验证批次仍有效，再经身份门禁写入当前 items 中同身份实例
+          const listing = await readImageResourceEntries(api, path)
           if (!enrichment.isCurrent(gen)) return
-          enrichment.commit(gen, item, (current) => {
-            if (current.pagesCount && typeof current.pagesCount === 'object' && 'value' in current.pagesCount) {
-              current.pagesCount.value = count
-            } else if (current.pagesCount !== undefined) {
-              current.pagesCount = count
-            } else {
-              current.pagesCount = count
-            }
-          })
+          if (listing) {
+            enrichment.commit(gen, item, current => {
+              // A detail preview or a resource edit can finish while this probe is in flight.
+              if (pathForUnknownImageCount(current) !== path) return
+              if (isRecord(current.pagesCount) && 'value' in current.pagesCount) {
+                current.pagesCount.value = listing.entries.length
+              } else {
+                current.pagesCount = listing.entries.length
+              }
+            })
+          }
         } catch (error) {
           console.warn('[GenericResourceView] 获取漫画页数失败:', error)
         }
-        if (i < resourcesToCalculate.length - 1) {
-          await new Promise(resolve => setTimeout(resolve, 10))
-          if (!enrichment.isCurrent(gen)) return
-        }
+        if (index + 1 < targets.length) await new Promise(resolve => setTimeout(resolve, 10))
       }
     }
 
