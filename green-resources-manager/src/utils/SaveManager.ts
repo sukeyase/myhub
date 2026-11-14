@@ -127,6 +127,7 @@ class SaveManager {
   // 设置缓存
   settingsCache: Record<string, any> | null = null
   settingsCacheDirty: boolean = false  // 标记缓存是否已被修改，需要写入磁盘
+  private settingsReadInFlight: Promise<Record<string, unknown> | null> | null = null
   // settings 保存串行化队列（Phase 19 Round 1，设计报告 v11 §13.1）
   // tail 恒为已吞掉链错误的 Promise，后续任务在 A 的 IPC 完成前不会开始。
   settingsSaveTail: Promise<void> = Promise.resolve()
@@ -899,6 +900,7 @@ class SaveManager {
     this.pendingSettingsWrites.clear()
     this.settingsCache = null
     this.settingsCacheDirty = false
+    this.settingsReadInFlight = null
   }
 
   /**
@@ -944,44 +946,30 @@ class SaveManager {
     }
   }
 
-  /**
-   * 从 SQLite 加载设置数据
-   * @returns {Promise<Object>} 设置数据对象
-   */
   async loadSettings() {
-    // 优先使用缓存，减少数据库读取
-    if (this.settingsCache) {
-      console.log('从缓存加载设置数据')
-      return JSON.parse(JSON.stringify(this.settingsCache))
-    }
+    if (this.settingsCache) return JSON.parse(JSON.stringify(this.settingsCache))
 
-    // 只从 SQLite 读取
-    if (!window.electronAPI || !window.electronAPI.sqliteGetSettings) {
-      console.error('当前环境无法访问 SQLite（请使用 Electron 运行），返回默认设置')
-      this.settingsCache = this.defaultData.settings
-      return JSON.parse(JSON.stringify(this.defaultData.settings))
+    const read = this.settingsReadInFlight ??= this.readStoredSettings()
+    const stored = await read
+    if (this.settingsReadInFlight === read) {
+      // A save acknowledged while SQLite was reading takes precedence.
+      if (stored && !this.settingsCache) this.settingsCache = stored
+      this.settingsReadInFlight = null
     }
+    return JSON.parse(JSON.stringify(this.settingsCache ?? stored ?? this.defaultData.settings))
+  }
 
+  private async readStoredSettings(): Promise<Record<string, unknown> | null> {
     try {
-      const result = await window.electronAPI.sqliteGetSettings()
-      if (result?.ok && result.settings) {
-        console.log('从 SQLite 加载设置数据成功')
-        const sqliteSettings = result.settings
-        const resultSettings = { ...this.defaultData.settings, ...sqliteSettings }
-        this.settingsCache = resultSettings
-        return JSON.parse(JSON.stringify(resultSettings))
-      } else {
-        // SQLite 中未找到设置数据，返回默认设置
-        console.log('SQLite 中未找到设置数据，使用默认设置')
-        this.settingsCache = this.defaultData.settings
-        return JSON.parse(JSON.stringify(this.defaultData.settings))
+      const result = await window.electronAPI?.sqliteGetSettings?.()
+      if (result?.ok && isSettingsRecord(result.settings)) {
+        return JSON.parse(JSON.stringify({ ...this.defaultData.settings, ...result.settings }))
       }
     } catch (error) {
       console.error('从 SQLite 加载设置失败:', error)
-      // 出错时返回默认设置
-      this.settingsCache = this.defaultData.settings
-      return JSON.parse(JSON.stringify(this.defaultData.settings))
     }
+    // A temporary read failure leaves the next caller free to retry.
+    return null
   }
 
   /**

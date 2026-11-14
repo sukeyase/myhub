@@ -93,6 +93,13 @@ function withoutLaunchConfig(payload: Record<string, unknown>): Record<string, u
 	return copy
 }
 
+function expectHydratedConfigUnchanged(game: Game, original: unknown, owned: unknown, before: unknown): void {
+	expect(game.launchConfig.value).toBe(owned)
+	expect(game.launchConfig.value).toStrictEqual(before)
+	expect(game.launchConfig.value).not.toBe(original)
+	expect(original).toStrictEqual(before)
+}
+
 describe('Game launch configuration candidate snapshot', () => {
 	beforeEach(() => {
 		vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -104,7 +111,9 @@ describe('Game launch configuration candidate snapshot', () => {
 
 	it.each(configuredCandidates)('serializes $label through the real Game model', ({ candidate }) => {
 		const loadedConfig = validLoadedConfig()
+		const beforeHydration = structuredClone(loadedConfig)
 		const game = createGame({ launchConfig: loadedConfig })
+		const owned = game.launchConfig.value
 
 		expect(validateGameLaunchConfig(candidate)).toEqual({ ok: true, value: candidate })
 
@@ -113,17 +122,19 @@ describe('Game launch configuration candidate snapshot', () => {
 		expect(payload.launchConfig).toEqual(candidate)
 		expect(payload.launchConfig).not.toBe(candidate)
 		expect(payload.launchConfig.extraArgs).not.toBe(candidate.extraArgs)
-		expect(game.launchConfig.value).toBe(loadedConfig)
+		expectHydratedConfigUnchanged(game, loadedConfig, owned, beforeHydration)
 	})
 
 	it.each(clearingCandidates)('omits launchConfig for an explicit $label candidate', ({ candidate }) => {
 		const loadedConfig = validLoadedConfig()
+		const beforeHydration = structuredClone(loadedConfig)
 		const game = createGame({ launchConfig: loadedConfig })
+		const owned = game.launchConfig.value
 
 		const payload = game.getSaveDataWithLaunchConfig(candidate)
 
 		expect(Object.prototype.hasOwnProperty.call(payload, 'launchConfig')).toBe(false)
-		expect(game.launchConfig.value).toBe(loadedConfig)
+		expectHydratedConfigUnchanged(game, loadedConfig, owned, beforeHydration)
 	})
 
 	it('keeps the legacy save strict while allowing a clear or replacement snapshot for a bad loaded value', () => {
@@ -133,7 +144,9 @@ describe('Game launch configuration candidate snapshot', () => {
 			extraArgs: ['--loaded'],
 			workingDirectory: { mode: 'resource' },
 		}
+		const beforeHydration = structuredClone(invalidLoadedConfig)
 		const game = createGame({ launchConfig: invalidLoadedConfig })
+		const owned = game.launchConfig.value
 
 		expectGameLaunchConfigError(() => game.getSaveData())
 
@@ -143,7 +156,7 @@ describe('Game launch configuration candidate snapshot', () => {
 		const replacement = configuredCandidates[2].candidate
 		const replaced = game.getSaveDataWithLaunchConfig(replacement)
 		expect(replaced.launchConfig).toEqual(replacement)
-		expect(game.launchConfig.value).toBe(invalidLoadedConfig)
+		expectHydratedConfigUnchanged(game, invalidLoadedConfig, owned, beforeHydration)
 		expect(invalidLoadedConfig).toEqual({
 			version: 1,
 			mode: 'tool',
@@ -155,7 +168,9 @@ describe('Game launch configuration candidate snapshot', () => {
 
 	it('rejects accessor candidates with the stable code without invoking getters or changing Game fields', () => {
 		const loadedConfig = validLoadedConfig()
+		const beforeHydration = structuredClone(loadedConfig)
 		const game = createGame({ launchConfig: loadedConfig })
+		const owned = game.launchConfig.value
 		const before = game.getSaveData()
 		const modeGetter = vi.fn(() => 'direct')
 		const candidate: Record<string, unknown> = {
@@ -170,7 +185,7 @@ describe('Game launch configuration candidate snapshot', () => {
 
 		expect(modeGetter).not.toHaveBeenCalled()
 		expect(game.getSaveData()).toEqual(before)
-		expect(game.launchConfig.value).toBe(loadedConfig)
+		expectHydratedConfigUnchanged(game, loadedConfig, owned, beforeHydration)
 	})
 
 	it('isolates the candidate input, serialized configuration, and loaded configuration', () => {
@@ -182,7 +197,9 @@ describe('Game launch configuration candidate snapshot', () => {
 			extraArgs: ['--profile', 'literal argument'],
 			workingDirectory: { mode: 'custom', path: 'C:\\owned fixture\\candidate cwd' },
 		} satisfies GameLaunchConfig
+		const beforeHydration = structuredClone(loadedConfig)
 		const game = createGame({ launchConfig: loadedConfig })
+		const owned = game.launchConfig.value
 		const payload = game.getSaveDataWithLaunchConfig(candidate)
 
 		expect(payload.launchConfig.extraArgs).not.toBe(candidate.extraArgs)
@@ -197,7 +214,7 @@ describe('Game launch configuration candidate snapshot', () => {
 		payload.launchConfig.workingDirectory.path = 'C:\\changed output cwd'
 		expect(candidate.extraArgs[1]).toBe('literal argument')
 		expect(candidate.workingDirectory.path).toBe('C:\\changed input cwd')
-		expect(game.launchConfig.value).toBe(loadedConfig)
+		expectHydratedConfigUnchanged(game, loadedConfig, owned, beforeHydration)
 		expect(loadedConfig.extraArgs).toEqual(['--loaded'])
 	})
 

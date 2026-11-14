@@ -289,6 +289,24 @@ afterEach(() => {
 })
 
 describe('主窗口真实启动链', () => {
+  it('does not apply or persist appearance from a disposed startup that resolves after a new initialization', async () => {
+    let finishPrevious!: (settings: Record<string, unknown>) => void
+    const previousSettings = new Promise<Record<string, unknown>>(resolve => { finishPrevious = resolve })
+    const readPrevious = vi.fn(() => previousSettings)
+    const savePrevious = vi.fn(async () => true)
+    const previous = appearanceManager.init({ loader: readPrevious, saver: savePrevious })
+    await vi.waitFor(() => expect(readPrevious).toHaveBeenCalledOnce())
+
+    appearanceManager.dispose()
+    await appearanceManager.init({ loader: async () => ({ theme: 'b' }), saver: async () => true })
+    expect(document.documentElement.getAttribute('data-theme')).toBe('b')
+
+    finishPrevious({ theme: 'd', backgroundImagePath: 'Z:/stale.png' })
+    await expect(previous).resolves.toMatchObject({ loaded: false, changed: false, settings: null })
+    expect(savePrevious).not.toHaveBeenCalled()
+    expect(document.documentElement.getAttribute('data-theme')).toBe('b')
+  })
+
   it('SaveManager 初始化后调用唯一 appearance 入口：应用 + 迁移保存一次', async () => {
     const saveSpy = vi.mocked(saveManager.saveSettings)
     const router = await makeRouter('home')

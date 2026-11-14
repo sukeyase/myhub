@@ -4,20 +4,69 @@ import path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 const require = createRequire(import.meta.url)
-const { createDatabaseRestoreOutcomeService, registerDatabaseRestoreOutcomeHandlers } = require('../../../electron/services/database-restore-outcome')
 const { createDatabaseRestorePosixFiles } = require('../../../electron/services/database-restore-posix-files')
 const { registerTrustedWebContents, clearTrustedWebContents } = require('../../../electron/utils/trusted-webcontents')
 const { configureSenderValidation } = require('../../../electron/utils/validate-sender-frame')
 const roots: string[] = []
+const ownedPath = (input: string): string => {
+  const absolute = path.resolve(input)
+  const isOwned = roots.some(root => {
+    const relative = path.relative(root, absolute)
+    return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
+  })
+  if (!isOwned) throw new Error('outcome fixture rejected non-owned path')
+  return absolute
+}
+
+// Linux retains its real POSIX owner. Other hosts test the same Linux service
+// branch with an explicit platform and a narrow owned-file fixture; they do not
+// demonstrate POSIX filesystem identity or directory-fsync guarantees.
+function loadOutcomeService() {
+  const specifier = '../../../electron/services/database-restore-outcome'
+  if (process.platform === 'linux') return require(specifier)
+  const filename = require.resolve(specifier)
+  const nativeRequire = createRequire(filename)
+  const loaded = { exports: {} }
+  runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    module: loaded, exports: loaded.exports,
+    require: (name: string) => name === 'node:fs'
+      ? { lstatSync: (file: string) => fs.lstatSync(ownedPath(file)) }
+      : nativeRequire(name),
+    process: { platform: 'linux' }, Buffer,
+  })
+  return loaded.exports as ReturnType<typeof require>
+}
+const { createDatabaseRestoreOutcomeService, registerDatabaseRestoreOutcomeHandlers } = loadOutcomeService()
+
+function createFixtureOwner(root: string) {
+  if (process.platform === 'linux') {
+    return { ...createDatabaseRestorePosixFiles({ rootDirectory: root, Database: function () { throw new Error('No database open needed for notification acknowledgment') } }) }
+  }
+  return {
+    captureRegularFile(file: string) {
+      const absolute = ownedPath(file)
+      const stat = fs.lstatSync(absolute)
+      if (!stat.isFile() || stat.isSymbolicLink()) return { ok: false }
+      return { ok: true, identity: absolute }
+    },
+    readSmallFile(identity: string) { return { ok: true, bytes: fs.readFileSync(ownedPath(identity)) } },
+    writeExclusiveDurable(file: string, bytes: Buffer) {
+      const fd = fs.openSync(ownedPath(file), 'wx')
+      try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+      return { ok: true }
+    },
+  }
+}
 function fixture(outcome = 'restored') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grm-outcome-'))
   roots.push(root)
   const stage = path.join(root, '.restore')
   fs.mkdirSync(stage)
   for (const file of ['session.json', 'startup-admitted.json', 'started-fixture.json', 'original-retained.db']) fs.writeFileSync(path.join(stage, file), `retained ${file}`)
-  const owner = { ...createDatabaseRestorePosixFiles({ rootDirectory: root, Database: function () { throw new Error('No database open needed for notification acknowledgment') } }) }
+  const owner = createFixtureOwner(root)
   const current = { context: { stage, owner }, initiatingRequestId: String(randomUUID()), requestId: String(randomUUID()), outcome }
   const getOutcome = vi.fn(() => current as typeof current | null)
   const service = createDatabaseRestoreOutcomeService({ getOutcome })

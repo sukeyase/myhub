@@ -468,7 +468,10 @@ describe('Game launch configuration model', () => {
 			expect(caught.code).toBe(INVALID_GAME_LAUNCH_CONFIG)
 			expect(caught.message).not.toContain(FIXTURE_PRIVATE_TOOL_PATH)
 		}
-		expect(game.launchConfig.value).toBe(invalidLoadedConfig)
+		expect(game.launchConfig.value).toEqual(invalidLoadedConfig)
+		expect(game.launchConfig.value).not.toBe(invalidLoadedConfig)
+		invalidLoadedConfig.extraArgs[0] = 'changed outside the loaded row'
+		expect(game.launchConfig.value?.extraArgs[0]).toBe(FIXTURE_PRIVATE_TOOL_PATH)
 	})
 
 	it('rejects own accessors without invoking getters at any configuration level', () => {
@@ -499,6 +502,12 @@ describe('Game launch configuration model', () => {
 		expectInvalidConfig(topLevelAccessor)
 		expectInvalidConfig(nestedAccessor)
 		expectInvalidConfig(argumentAccessor)
+		for (const launchConfig of [topLevelAccessor, nestedAccessor, argumentAccessor]) {
+			expect(createGame({ launchConfig }).getLaunchConfigResult()).toEqual({
+				ok: false,
+				code: INVALID_GAME_LAUNCH_CONFIG,
+			})
+		}
 		expect(topLevelGetter).not.toHaveBeenCalled()
 		expect(pathGetter).not.toHaveBeenCalled()
 		expect(argumentGetter).not.toHaveBeenCalled()

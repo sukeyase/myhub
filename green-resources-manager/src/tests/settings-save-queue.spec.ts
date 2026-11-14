@@ -131,6 +131,49 @@ describe('FIFO-06 失败 snapshot 不得污染 loadSettings 返回值', () => {
   })
 })
 
+describe('settings cache hydration', () => {
+  it('coalesces initial reads and returns detached settings with legacy and default fields', async () => {
+    const settings = { theme: 'dark', custom: { title: 'saved' } }
+    getSettingsMock.mockResolvedValue({ ok: true, settings })
+
+    const [first, second] = await Promise.all([saveManager.loadSettings(), saveManager.loadSettings()])
+
+    expect(getSettingsMock).toHaveBeenCalledOnce()
+    expect(first).toMatchObject({ ...settings, videoPlayMode: 'internal' })
+    first.custom.title = 'edited'
+    settings.custom.title = 'edited SQLite response'
+    expect(second.custom.title).toBe('saved')
+    expect((await saveManager.loadSettings()).custom.title).toBe('saved')
+  })
+
+  it('preserves an acknowledged save when an older SQLite read completes later', async () => {
+    let deliver!: (result: { ok: true; settings: { theme: string } }) => void
+    getSettingsMock.mockReturnValue(new Promise(resolve => { deliver = resolve }))
+
+    const first = saveManager.loadSettings()
+    const second = saveManager.loadSettings()
+    expect(getSettingsMock).toHaveBeenCalledOnce()
+    expect(await saveManager.saveSettings({ theme: 'dark' })).toBe(true)
+    deliver({ ok: true, settings: { theme: 'light' } })
+
+    await expect(first).resolves.toMatchObject({ theme: 'dark' })
+    await expect(second).resolves.toMatchObject({ theme: 'dark' })
+    await expect(saveManager.loadSettings()).resolves.toEqual({ theme: 'dark' })
+  })
+
+  it('returns defaults on a read failure and retries on the next read', async () => {
+    getSettingsMock
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true, settings: { theme: 'dark' } })
+
+    const fallback = await saveManager.loadSettings()
+    expect(fallback).toEqual(saveManager.defaultData.settings)
+    expect(saveManager.settingsCache).toBeNull()
+    await expect(saveManager.loadSettings()).resolves.toMatchObject({ theme: 'dark' })
+    expect(getSettingsMock).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('FIFO-07 settingsSaveTail 吸收链错误，后续任务继续', () => {
   it('A 的 task 抛错后 B 仍执行（tail catch 语义）', async () => {
     saveMock

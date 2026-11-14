@@ -307,6 +307,7 @@ function readVersionConsumerSource() {
 async function runActualVersionConsumer() {
   const host = {
     showVersionModal: false,
+    rendererMounted: true,
     $nextTick: (callback: () => void) => callback(),
   }
   const context = vm.createContext({ host, saveManager })

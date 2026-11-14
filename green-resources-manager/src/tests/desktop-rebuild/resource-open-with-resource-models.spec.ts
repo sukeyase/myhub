@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { isReactive, reactive } from 'vue'
 import { Game } from '../../configs/resources/game'
+import { Audio } from '../../configs/resources/audio'
+import { AudioFolder } from '../../configs/resources/audioFolder'
+import { Other } from '../../configs/resources/other'
+import { Software } from '../../configs/resources/soft'
+import { BaseResources } from '../../configs/resources/base/ResourcesDataBase'
 import { Manga } from '../../configs/resources/manga'
 import { Novel } from '../../configs/resources/novel'
 import { SingleImage } from '../../configs/resources/singleImage'
@@ -158,5 +163,75 @@ describe('resource open-with model persistence', () => {
     expect(videoFolder.resourceType.value).toBe('animation')
     expect(videoFolder.getSaveData().resourceType).toBe('animation')
     expect(VideoFolder.actionConfig.key).toBe('open')
+  })
+})
+
+const allResourceModels: ReadonlyArray<readonly [string, string, { fromJSON(data: unknown): BaseResources }]> = [
+  ['Game', 'game', Game],
+  ['Software', 'software', Software],
+  ['Manga', 'manga', Manga],
+  ['SingleImage', 'single-image', SingleImage],
+  ['Video', 'movie', Video],
+  ['VideoFolder', 'animation', VideoFolder],
+  ['Novel', 'novel', Novel],
+  ['Audio', 'audio', Audio],
+  ['AudioFolder', 'audioFolder', AudioFolder],
+  ['Website', 'website', Website],
+  ['Other', 'other', Other],
+] as const
+
+describe('shared resource field hydration', () => {
+  it.each(allResourceModels)('%s keeps existing identity, unwraps legacy fields and detaches payloads', (_name, rawType, Model) => {
+    const source = reactive({
+      id: { value: 'legacy-id' },
+      resourceType: rawType,
+      resourcePath: { value: 'C:\\QA\\旧资源 #.asset' },
+      tags: { value: ['original'] },
+      rating: 0,
+      isFavorite: false,
+      parentFolderId: { value: 'folder-1' },
+      storageBinding: { stableId: 'qa-volume', metadata: { value: 'literal nested key' } },
+      unregistered: 'ignored',
+      fileExists: false,
+    })
+    const resource = Model.fromJSON(source)
+    expect(resource).toBeInstanceOf(BaseResources)
+    expect(resource.id.value).toBe('legacy-id')
+    expect(resource.resourceType.value).toBe(rawType)
+    expect(resource.resourcePath.value).toBe(source.resourcePath.value)
+    expect(resource.rating.value).toBe(0)
+    expect(resource.isFavorite.value).toBe(false)
+    expect(resource.parentFolderId.value).toBe('folder-1')
+    expect(resource.fileExists.value).toBe(false)
+    expect(resource).not.toHaveProperty('unregistered')
+
+    source.tags.value.push('input-only')
+    source.storageBinding.metadata.value = 'input-only'
+    const snapshot = BaseResources.getSaveableData(resource)
+    expect(snapshot.tags).toEqual(['original'])
+    expect(snapshot.storageBinding).toEqual({ stableId: 'qa-volume', metadata: { value: 'literal nested key' } })
+    expect(snapshot).not.toHaveProperty('fileExists')
+    expect(isReactive(snapshot.tags)).toBe(false)
+    if (!Array.isArray(snapshot.tags)) throw new Error('Generic snapshot omitted tags')
+    snapshot.tags.push('snapshot-only')
+    expect(resource.getSaveData().tags).toEqual(['original'])
+    expect(resource.getSaveData().id).toBe('legacy-id')
+  })
+
+  it('loads only own fields and generates fresh IDs for records without an identity', () => {
+    const input = Object.assign(Object.create({ id: 'prototype-id', resourcePath: 'prototype-path', rating: 10 }), {
+      name: 'Owned row name',
+      parentFolderId: { value: ' ' },
+      fileExists: false,
+    })
+    const first = Website.fromJSON(input)
+    const second = Website.fromJSON(null)
+    expect(first.id.value).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(second.id.value).not.toBe(first.id.value)
+    expect(first.resourcePath.value).not.toBe('prototype-path')
+    expect(first.rating.value).not.toBe(10)
+    expect(first.parentFolderId.value).toBeNull()
+    expect(first.name.value).toBe('Owned row name')
+    expect(first.fileExists.value).toBe(false)
   })
 })

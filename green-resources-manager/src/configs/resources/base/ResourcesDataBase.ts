@@ -1,6 +1,38 @@
 import { ResourceField } from './ResourceField.ts'
-import { FormField_Text } from './FormField.ts'
 import { cloneOpenWithJsonValue } from '../../../utils/resourceOpenWithSerialization.ts'
+
+function isResourceRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function copyResourceFieldValue(key: string, input: unknown): unknown {
+	if (key === 'openWith') return input === undefined ? undefined : cloneOpenWithJsonValue(input)
+
+	const value = BaseResources.extractPrimitiveValue(input)
+	if (key === 'parentFolderId') return typeof value === 'string' && value.trim() ? value : null
+
+	// Detach arrays and plain records received from IPC or a reactive collection row.
+	// Their nested values belong to the payload, including a literal key named "value".
+	return copyResourceData(value)
+}
+
+function copyResourceData(value: unknown, copies = new WeakMap<object, object>()): unknown {
+	if (!value || typeof value !== 'object') return value
+	const prototype = Object.getPrototypeOf(value)
+	if (prototype !== Array.prototype && prototype !== Object.prototype && prototype !== null) return value
+
+	const existing = copies.get(value)
+	if (existing) return existing
+	const copy = Array.isArray(value) ? [] : Object.create(prototype)
+	copies.set(value, copy)
+	const descriptors: Record<PropertyKey, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value)
+	for (const key of Reflect.ownKeys(descriptors)) {
+		const descriptor = descriptors[key]
+		// Keep unusual data shapes visible to the field's own validator without invoking getters.
+		if ('value' in descriptor) descriptor.value = copyResourceData(descriptor.value, copies)
+	}
+	return Object.defineProperties(copy, descriptors)
+}
 
 /**
  * 资源显示文本配置接口
@@ -177,171 +209,49 @@ export abstract class BaseResources {
 	 * @returns {string} 资源ID
 	 */
 	protected generateId(): string {
-		return Date.now().toString() + Math.random().toString(36).substr(2, 9)
+		return crypto.randomUUID()
 	}
 
-	/**
-	 * 辅助方法：提取所有 saveable 字段的值，返回纯 JSON 对象
-	 * 子类可以在 getSaveData() 中调用此方法
-	 * @returns {any} 包含所有 saveable 字段的纯 JSON 对象
-	 */
-	protected extractSaveableFields(): any {
-		const saveableData: any = {}
-		for (const key in this) {
-			const field = (this as any)[key]
-			if (field instanceof ResourceField && field.saveable) {
-				const valueToSave = field.value !== undefined ? field.value : field.defaultValue
-				const extracted = BaseResources.extractPrimitiveValue(valueToSave)
-				// 直接赋值，确保是原始类型或纯数组/对象
-				saveableData[key] = extracted
-			}
-		}
-		return saveableData
+	/** Collect the resource fields into a detached record for callers using the generic serializer. */
+	protected extractSaveableFields(): Record<string, unknown> {
+		return BaseResources.getSaveableData(this)
 	}
 
-	/**
-	 * 构造函数
-	 * 自动生成 id（如果还没有值）
-	 * 注意：fromJSON 会覆盖这个值（如果 JSON 中有 id）
-	 */
 	constructor() {
-		// 如果 id 还没有值，自动生成
-		if (!this.id.value) {
-			this.id.value = this.generateId()
-		}
+		this.id.value = this.generateId()
 	}
 
-	/**
-	 * 从任意值中提取原始值
-	 * 如果值是 ResourceField 对象，递归提取其 value
-	 * 如果值是包含 value 属性的对象，递归提取其 value
-	 * 否则直接返回原值（原始类型或数组）
-	 * @param value - 要提取的值
-	 * @returns 原始值
-	 */
+	/** Read actual fields and legacy value wrappers. Arrays are data rather than wrappers. */
 	static extractPrimitiveValue(value: any): any {
-		// 如果是 ResourceField 对象，递归提取
-		if (value instanceof ResourceField) {
-			return BaseResources.extractPrimitiveValue(value.value)
-		}
-		// 如果是普通对象且包含 value 属性，递归提取
 		if (value && typeof value === 'object' && !Array.isArray(value) && 'value' in value) {
 			return BaseResources.extractPrimitiveValue(value.value)
 		}
-		// 对于数组和对象，检查是否是 Proxy
-		if (value && typeof value === 'object') {
-			const isArray = Array.isArray(value)
-			const valueType = isArray ? 'array' : 'object'
-			const constructorName = value.constructor?.name
-			const hasProxyIndicator = constructorName !== (isArray ? 'Array' : 'Object')
-
-			// if (hasProxyIndicator || valueType === 'array') {
-			// 	console.log(`[BaseResources.extractPrimitiveValue] 检测到 ${valueType}，constructor: ${constructorName}，尝试序列化检查:`, {
-			// 		canStringify: (() => {
-			// 			try {
-			// 				JSON.stringify(value)
-			// 				return true
-			// 			} catch (e) {
-			// 				return `失败: ${e.message}`
-			// 			}
-			// 		})(),
-			// 		length: isArray ? value.length : Object.keys(value).length
-			// 	})
-			// }
-		}
-		// 否则直接返回（原始类型或数组）
 		return value
 	}
 
-	/**
-	 * 从资源实例中提取可保存的数据
-	 * @param instance - 资源类实例（Game、Novel、Audio 等）
-	 * @returns 只包含可保存字段的普通对象
-	 */
-	static getSaveableData(instance: BaseResources): any {
-		const saveableData: any = {}
-		console.log(`[BaseResources.getSaveableData] 开始提取，instance 类型:`, instance?.constructor?.name)
-
-		for (const key in instance) {
-			const field = (instance as any)[key]
-			if (field instanceof ResourceField && field.saveable) {
-				// 如果 value 是 undefined 但 defaultValue 存在，使用 defaultValue
-				const valueToSave = field.value !== undefined ? field.value : field.defaultValue
-				// 使用 extractPrimitiveValue 确保保存的是原始值
-				const extracted = BaseResources.extractPrimitiveValue(valueToSave)
-				saveableData[key] = extracted
-
-				// 记录关键字段的类型信息
-				if (key === 'id' || key === 'resourceType' || key === 'tags' || key === 'developers') {
-					console.log(`[BaseResources.getSaveableData] 字段 ${key}:`, {
-						valueType: typeof extracted,
-						isArray: Array.isArray(extracted),
-						constructor: extracted?.constructor?.name,
-						value: Array.isArray(extracted) ? `[数组，长度: ${extracted.length}]` : (typeof extracted === 'object' ? '[对象]' : extracted)
-					})
-				}
-			}
+	static getSaveableData(instance: BaseResources): Record<string, unknown> {
+		const data: Record<string, unknown> = {}
+		for (const [key, field] of Object.entries(instance)) {
+			if (!(field instanceof ResourceField) || !field.saveable) continue
+			const value = field.value === undefined ? field.defaultValue : field.value
+			data[key] = copyResourceFieldValue(key, value)
 		}
-
-		console.log(`[BaseResources.getSaveableData] 提取完成，返回对象 keys:`, Object.keys(saveableData))
-		return saveableData
+		return data
 	}
 
-	/**
-	 * 从 JSON 对象创建资源类实例
-	 * @param this - 资源类构造函数（Game、Novel、Audio 等）
-	 * @param jsonData - 从 JSON 加载的普通对象
-	 * @returns 资源类实例
-	 */
-	static fromJSON<T extends BaseResources>(
-		this: new () => T,
-		jsonData: any
-	): T {
+	static fromJSON<T extends BaseResources>(this: new () => T, jsonData: unknown): T {
 		const instance = new this()
+		if (!isResourceRecord(jsonData)) return instance
 
-		console.log('[BaseResources.fromJSON] 开始解析:', {
-			jsonData,
-			jsonDataKeys: Object.keys(jsonData || {})
-		})
-
-		// 遍历实例的所有属性，将 JSON 数据赋值给 ResourceField.value
-		for (const key in instance) {
-			const field = (instance as any)[key]
-			if (field instanceof ResourceField) {
-				// 如果 JSON 数据中有这个字段，赋值给 ResourceField.value
-				if (jsonData[key] !== undefined && jsonData[key] !== null) {
-					// openWith 是普通 JSON 数据，不是 ResourceField.value 包装；保留其完整结构。
-					let value = key === 'openWith'
-						? cloneOpenWithJsonValue(jsonData[key])
-						: BaseResources.extractPrimitiveValue(jsonData[key])
-					// parentFolderId 归一化：空字符串、非字符串 → null
-					if (key === 'parentFolderId') {
-						if (typeof value !== 'string' || value.trim() === '') {
-							value = null
-						}
-					}
-
-					// console.log('[BaseResources.fromJSON] 处理字段:', {
-					// 	key,
-					// 	originalValue: jsonData[key],
-					// 	extractedValue: value,
-					// 	valueType: typeof value,
-					// 	isObject: typeof value === 'object' && value !== null,
-					// 	isArray: Array.isArray(value)
-					// })
-
-					field.value = value
-
-					// console.log('[BaseResources.fromJSON] 赋值完成:', {
-					// 	key,
-					// 	finalValue: field.value,
-					// 	finalValueType: typeof field.value
-					// })
-				}
-			}
+		for (const [key, field] of Object.entries(instance)) {
+			if (!(field instanceof ResourceField)) continue
+			const property = Object.getOwnPropertyDescriptor(jsonData, key)
+			const stored = property?.value
+			if (stored === undefined || stored === null) continue
+			const value = copyResourceFieldValue(key, stored)
+			if (key === 'id' && (value === undefined || value === null || value === '')) continue
+			field.value = value
 		}
-
 		return instance
 	}
 }
-

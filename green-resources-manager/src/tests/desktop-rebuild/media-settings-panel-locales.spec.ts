@@ -110,7 +110,7 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
     const range = f.wrapper.get('input[type="range"]')
     await range.setValue(namespace === 'images' ? '90' : '22')
     const selector = namespace === 'images' ? 'section[aria-labelledby="image-settings-render-title"] select' : 'select'
-    const select = f.wrapper.get(selector)
+    const select = f.wrapper.get<HTMLSelectElement>(selector)
     await select.setValue(namespace === 'images' ? 'low' : 'internal')
     ;(select.element as HTMLSelectElement).focus()
     const snapshot = JSON.stringify(f.settings)

@@ -90,7 +90,7 @@ function executeActualMain(deps: {
   createApp: (component: unknown) => AppInstance
   createAppRouter: () => Promise<Harness['router']>
   App: unknown
-  pinia: unknown
+  createPinia: () => unknown
   FunUI: unknown
   i18n: unknown
 }): Promise<void> {
@@ -98,7 +98,7 @@ function executeActualMain(deps: {
 const createApp = __deps.createApp
 const App = __deps.App
 const createAppRouter = __deps.createAppRouter
-const pinia = __deps.pinia
+const createPinia = __deps.createPinia
 const FunUI = __deps.FunUI
 const i18n = __deps.i18n
 ${executableMainSource()}
@@ -152,7 +152,7 @@ function makeHarness(isFolderWindow: boolean, readyFailure?: Error): Harness {
     createApp,
     createAppRouter: async () => router,
     App: { name: 'App' },
-    pinia,
+    createPinia: () => pinia,
     FunUI,
     i18n,
   })

@@ -27,7 +27,6 @@ interface OwnedAppFixture {
 }
 
 interface AppStartupMethods {
-  printDiskInfo(): Promise<void>
   prefetchResourceViews(): void
   checkFirstLoginAchievement(): Promise<void>
 }
@@ -133,8 +132,6 @@ const activeFixtureDisposers = new Set<() => Promise<void>>()
 function hasAppStartupMethods(value: unknown): value is AppStartupMethods {
   return typeof value === 'object'
     && value !== null
-    && 'printDiskInfo' in value
-    && typeof value.printDiskInfo === 'function'
     && 'prefetchResourceViews' in value
     && typeof value.prefetchResourceViews === 'function'
     && 'checkFirstLoginAchievement' in value
@@ -494,7 +491,6 @@ async function mountOwnedApp(options: {
 
     const startupMethodsValue: unknown = App.methods
     if (!hasAppStartupMethods(startupMethodsValue)) throw new Error('App startup fixture methods were unavailable')
-    vi.spyOn(startupMethodsValue, 'printDiskInfo').mockResolvedValue(undefined)
     vi.spyOn(startupMethodsValue, 'prefetchResourceViews').mockImplementation(() => undefined)
     vi.spyOn(startupMethodsValue, 'checkFirstLoginAchievement').mockResolvedValue(undefined)
 

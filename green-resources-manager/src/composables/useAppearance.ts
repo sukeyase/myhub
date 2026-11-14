@@ -91,6 +91,7 @@ class AppearanceManager {
   private disposed = false
   private stopCommittedListener: (() => void) | null = null
   private committedReadGeneration = 0
+  private initializationGeneration = 0
   private initializing = false
   private committedWhileInitializing = false
 
@@ -136,13 +137,16 @@ class AppearanceManager {
 
   /** 刷新已安装主题包集合（主进程校验后脱敏数据） */
   async refreshKnownThemeIds(): Promise<string[]> {
+    const generation = this.initializationGeneration
+    let known: string[]
     try {
-      this.knownThemeIds = await getKnownThemeIds()
+      known = await getKnownThemeIds()
     } catch {
       // 失败时保持内置集（fail-soft：主题包 UI 不可用不影响内置主题）
-      this.knownThemeIds = []
+      known = []
     }
-    return this.getKnownThemeIds()
+    if (generation === this.initializationGeneration) this.knownThemeIds = known
+    return [...known]
   }
 
   /**
@@ -340,6 +344,14 @@ class AppearanceManager {
     // Round 1 修复：dispose 后重新 init 必须恢复系统主题监听等全部能力
     // （disposed 标志不得使重新初始化永久失效）
     this.disposed = false
+    const generation = ++this.initializationGeneration
+    const isCurrentInitialization = () => !this.disposed && generation === this.initializationGeneration
+    const inactiveResult = (): AppearanceInitResult => ({
+      appearance: this.getAppearance() ?? normalizeAppearance(DEFAULT_APPEARANCE),
+      settings: null,
+      loaded: false,
+      changed: false,
+    })
     this.initializing = true
     this.committedWhileInitializing = false
     this.listenForCommittedAppearance()
@@ -347,9 +359,11 @@ class AppearanceManager {
     // 已装包集合：主进程校验后脱敏；失败保持内置集
     const known = await this.refreshKnownThemeIds()
     try {
+      if (!isCurrentInitialization()) return inactiveResult()
       const settings = opts.loader
         ? await opts.loader()
         : await saveManager.loadSettings()
+      if (!isCurrentInitialization()) return inactiveResult()
       const raw = settings || {}
 
       const migrated = migrateAppearance(raw)
@@ -372,22 +386,26 @@ class AppearanceManager {
           console.warn('[useAppearance] 迁移保存失败（不影响本次应用）:', error)
         }
       }
+      if (!isCurrentInitialization()) return inactiveResult()
 
       this.applyAppearance(appearance)
       // 每次 init 都应用背景状态：user 广播路径 / none、theme 广播空（清理旧背景）
       this.applyBackgroundState(appearance.background)
       return { appearance: this.getAppearance()!, settings: projected, loaded: true, changed }
     } catch (error) {
+      if (!isCurrentInitialization()) return inactiveResult()
       console.warn('[useAppearance] 主题加载失败，回退 auto（不丢失原设置）:', error)
       const fallback = normalizeAppearance(DEFAULT_APPEARANCE, { knownThemeIds: known })
       this.applyAppearance({ ...fallback, themeId: 'auto' })
       this.applyBackgroundState(fallback.background)
       return { appearance: this.getAppearance()!, settings: null, loaded: false, changed: false }
     } finally {
-      this.initializing = false
-      if (this.committedWhileInitializing && !this.disposed) {
-        this.committedWhileInitializing = false
-        void this.refreshCommittedAppearance()
+      if (isCurrentInitialization()) {
+        this.initializing = false
+        if (this.committedWhileInitializing) {
+          this.committedWhileInitializing = false
+          void this.refreshCommittedAppearance()
+        }
       }
     }
   }
@@ -478,6 +496,9 @@ class AppearanceManager {
   /** 释放所有监听（防泄漏；beforeUnmount/dispose 时调用） */
   dispose(): void {
     this.disposed = true
+    this.initializationGeneration++
+    this.initializing = false
+    this.committedWhileInitializing = false
     projectCharacterSceneMetadata(null, this.resolvedTheme)
     this.committedReadGeneration++
     this.stopCommittedListener?.()

@@ -25,7 +25,6 @@ type ConfirmServiceInstance = typeof import('../../utils/ConfirmService').defaul
 type AppearanceManagerInstance = typeof import('../../composables/useAppearance').default
 
 interface AppStartupMethods {
-  printDiskInfo(): Promise<void>
   prefetchResourceViews(): void
   checkFirstLoginAchievement(): Promise<void>
 }
@@ -45,8 +44,6 @@ interface VtuMountContainerInspection {
 function hasAppStartupMethods(value: unknown): value is AppStartupMethods {
   return typeof value === 'object'
     && value !== null
-    && 'printDiskInfo' in value
-    && typeof value.printDiskInfo === 'function'
     && 'prefetchResourceViews' in value
     && typeof value.prefetchResourceViews === 'function'
     && 'checkFirstLoginAchievement' in value
@@ -324,11 +321,9 @@ async function mountTabOperationsApp(folderCapture?: () => Promise<{ success: bo
     const startupMethodsValue: unknown = App.methods
     if (!hasAppStartupMethods(startupMethodsValue)) throw new Error('App startup fixture methods were unavailable')
     const startupMethods = startupMethodsValue
-    const diskInfoSpy = vi.spyOn(startupMethods, 'printDiskInfo').mockResolvedValue(undefined)
     const prefetchSpy = vi.spyOn(startupMethods, 'prefetchResourceViews').mockImplementation(() => undefined)
     const firstLoginSpy = vi.spyOn(startupMethods, 'checkFirstLoginAchievement').mockResolvedValue(undefined)
     restoreActions.push(
-      () => diskInfoSpy.mockRestore(),
       () => prefetchSpy.mockRestore(),
       () => firstLoginSpy.mockRestore(),
     )

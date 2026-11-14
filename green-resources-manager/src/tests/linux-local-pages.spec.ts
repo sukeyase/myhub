@@ -1,8 +1,33 @@
 // @vitest-environment node
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
+import { pathToFileURL as nativePathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { runInNewContext } from 'node:vm'
 const require = createRequire(import.meta.url)
+// Spoofing process.platform does not change the host's node:path or node:url behavior.
+// Load the real window modules with explicit POSIX path/URL dependencies; no window or media is opened.
+const pathToFileURL = (file: string) => nativePathToFileURL(file, { windows: false })
+function loadPosixWindowModule(specifier: string): Record<string, any> {
+  const filename = require.resolve(specifier)
+  const nativeRequire = createRequire(filename)
+  const loaded = { exports: {} as Record<string, any> }
+  runInNewContext(readFileSync(filename, 'utf8'), {
+    module: loaded,
+    exports: loaded.exports,
+    require: (name: string) => {
+      if (name === 'electron') return { app: { getAppPath: () => '/opt/资源 #1?' }, BrowserView: class {}, BrowserWindow: class {}, shell: {} }
+      if (name === 'path') return path.posix
+      if (name === 'url') return { ...nativeRequire('url'), pathToFileURL }
+      if (name === 'fs') return { existsSync: () => false }
+      if (['../utils/ipc-gate', '../utils/validate-sender-frame', './workspace-tab-state'].includes(name)) return nativeRequire(name)
+      throw new Error('unexpected POSIX window fixture dependency: ' + name)
+    },
+    __dirname: '/opt/app/electron/window', __filename: filename, process, URL, console,
+  })
+  return loaded.exports
+}
 const validation = require('../../electron/utils/validate-sender-frame')
 const trusted = require('../../electron/utils/trusted-webcontents')
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
@@ -42,7 +67,7 @@ describe('Linux exact local pages', () => {
     expect(validation.sameLocalPath(candidate, '/opt/app/index.html')).toBe(false)
   })
   it('loads video and pet URLs through their real native navigation checks', () => {
-    const { buildVideoPageUrl, isAllowedVideoNavigation } = require('../../electron/window/video-window')
+    const { buildVideoPageUrl, isAllowedVideoNavigation } = loadPosixWindowModule('../../electron/window/video-window')
     const { isAllowedPetNavigation } = require('../../electron/window/pet-window')
     const video = '/opt/资源 #1/video-player.html'
     const videoUrl = buildVideoPageUrl(video, '/home/user/电影 #1.mp4', '标题?')
@@ -53,16 +78,8 @@ describe('Linux exact local pages', () => {
     expect(isAllowedPetNavigation('file:///opt/app/PET.html', false, '/opt/app/pet.html')).toBe(false)
   })
   it('builds a blank-tab URL without turning path # or ? into navigation suffixes', () => {
-    const Module = require('module')
-    const originalLoad = Module._load
-    const id = require.resolve('../../electron/window/tab-manager')
-    delete require.cache[id]
-    Module._load = function (request: string, ...args: any[]) {
-      if (request === 'electron') return { app: { getAppPath: () => '/opt/资源 #1?' } }
-      return originalLoad.call(this, request, ...args)
-    }
+    const tabs = loadPosixWindowModule('../../electron/window/tab-manager')
     try {
-      const tabs = require('../../electron/window/tab-manager')
       const manager = tabs.getTabManager(null, false)
       // Both packaged and development-layout candidates come from main process paths.
       expect(tabs.isAllowedTabUrl(pathToFileURL('/opt/资源 #1?/public/html/blank-tab.html').href, false)).toBe(true)
@@ -80,10 +97,8 @@ describe('Linux exact local pages', () => {
       expect(decodeURIComponent(blank.pathname)).toBe('/opt/资源 #1?/public/html/blank-tab.html')
       expect(blank.hash).toBe('')
       expect(blank.search).toBe('')
-      require('../../electron/window/tab-manager').resetTabManager()
     } finally {
-      Module._load = originalLoad
-      delete require.cache[id]
+      tabs.resetTabManager()
     }
   })
   it('keeps the Windows parser and native Windows comparison unchanged', () => {

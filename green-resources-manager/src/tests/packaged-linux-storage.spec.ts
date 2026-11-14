@@ -47,6 +47,30 @@ function productionPaths() {
   delete process.env.NODE_ENV
 }
 
+// Test Linux path-denial semantics on a non-Linux host without probing /home.
+// Native Linux continues to use the actual guard and filesystem owner checks.
+function createSimulatedLinuxGuard() {
+  const filename = require.resolve('../../electron/utils/destructive-path-guard')
+  const loaded = { exports: {} }
+  const absent = () => {
+    const error = new Error('synthetic path does not exist') as NodeJS.ErrnoException
+    error.code = 'ENOENT'
+    throw error
+  }
+  const syntheticFs = { lstatSync: absent, realpathSync: Object.assign(absent, { native: absent }) }
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    module: loaded, exports: loaded.exports,
+    require: (name: string) => {
+      if (name === 'path') return path.posix
+      if (name === 'fs') return syntheticFs
+      if (name === 'os') return { tmpdir: () => '/tmp', homedir: () => '/home/fixture' }
+      throw new Error('unexpected Linux guard fixture dependency: ' + name)
+    },
+    process: { platform: 'linux', cwd: () => '/opt/synthetic-app', getuid: () => 1000 },
+  })
+  return loaded.exports as typeof guard
+}
+
 describe('packaged Linux writable storage', () => {
   it('selects stable userData independent of cwd and never reads legacy cwd settings', () => {
     const legacy = path.join(cwd, 'SaveData', 'Settings')
@@ -200,8 +224,9 @@ describe('packaged Linux writable storage', () => {
     expect((await files.deleteFile('SaveData/covers/obsolete.png')).success).toBe(true)
     expect(fs.existsSync(path.join(selected, 'covers/obsolete.png'))).toBe(false)
     const homeLibrary = '/home/synthetic-user/profile/SaveData'
-    const homeGuard = guard.buildGuardConfig({ dataDirectory: homeLibrary, appRoot: cwd })
-    expect(guard.assertSafeDeletePath(homeLibrary + '/covers/obsolete.png', homeGuard, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
+    const homeGuardApi = process.platform === 'linux' ? guard : createSimulatedLinuxGuard()
+    const homeGuard = homeGuardApi.buildGuardConfig({ dataDirectory: homeLibrary, appRoot: process.platform === 'linux' ? cwd : '/opt/synthetic-app' })
+    expect(homeGuardApi.assertSafeDeletePath(homeLibrary + '/covers/obsolete.png', homeGuard, { kind: 'file' }).code).toBe('PATH_FORBIDDEN')
     expect(fs.existsSync(path.join(selected, 'database.db'))).toBe(true)
   })
 })
