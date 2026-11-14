@@ -248,11 +248,13 @@ function makeTransfer(files: File[], types: string[] = []): SyntheticTransfer {
 
 function dispatchDragEvent(
   target: Element,
-  type: 'dragstart' | 'drop',
+  type: 'dragstart' | 'dragenter' | 'dragover' | 'dragleave' | 'drop',
   transfer: SyntheticTransfer,
+  relatedTarget: Element | null = null,
 ): DragEvent {
   const event = new Event(type, { bubbles: true, cancelable: true }) as DragEvent
   Object.defineProperty(event, 'dataTransfer', { configurable: true, value: transfer })
+  Object.defineProperty(event, 'relatedTarget', { configurable: true, value: relatedTarget })
   target.dispatchEvent(event)
   return event
 }
@@ -321,6 +323,45 @@ afterEach(async () => {
 })
 
 describe('GenericResourceView resource drop identity', () => {
+  it('only advertises file drops and keeps the file hover while moving inside the content area', async () => {
+    const { wrapper, api } = await mountPage('SingleImage', [singleImageRow('C:/qa/library/existing.png')])
+    const content = wrapper.get('.resource-content')
+    const card = content.get('.media-card')
+
+    const link = makeTransfer([], ['text/uri-list'])
+    const linkEnter = dispatchDragEvent(card.element, 'dragenter', link)
+    const linkOver = dispatchDragEvent(card.element, 'dragover', link)
+    await nextTick()
+    expect(linkEnter.defaultPrevented).toBe(true)
+    expect(linkOver.defaultPrevented).toBe(true)
+    expect(link.dropEffect).toBe('none')
+    expect(content.classes()).not.toContain('drag-over')
+
+    // In protected drag mode, the file marker is visible before FileList is readable.
+    const protectedFile = makeTransfer([], ['Files'])
+    dispatchDragEvent(card.element, 'dragenter', protectedFile)
+    dispatchDragEvent(card.element, 'dragover', protectedFile)
+    await nextTick()
+    expect(protectedFile.dropEffect).toBe('copy')
+    expect(content.classes()).toContain('drag-over')
+
+    dispatchDragEvent(card.element, 'dragleave', protectedFile, content.element)
+    await nextTick()
+    expect(content.classes()).toContain('drag-over')
+
+    dispatchDragEvent(content.element, 'dragleave', protectedFile)
+    await nextTick()
+    expect(content.classes()).not.toContain('drag-over')
+    dispatchDragEvent(content.element, 'dragover', protectedFile)
+    await nextTick()
+    expect(content.classes()).toContain('drag-over')
+
+    await dropOnResourceContent(wrapper, makeTransfer([fileAt('C:/qa/library/imported.png')], ['Files']))
+    expect(content.classes()).not.toContain('drag-over')
+    expect(api.sqliteSavePageResources).toHaveBeenCalledTimes(1)
+  })
+
+
   it('renders the real card image with drag opt-out and ignores a URI-only test drop', async () => {
     const { wrapper, api, page } = await mountPage('SingleImage', [
       singleImageRow('C:/qa/library/existing.png'),

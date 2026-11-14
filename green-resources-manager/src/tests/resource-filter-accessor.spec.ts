@@ -27,12 +27,56 @@ vi.mock('../configs/pages/PageConfigLoader.ts', () => {
 
 import { useResourceFilter } from '../composables/useResourceFilter'
 import { setLanguage } from '../locales'
+import { sortBy } from '../utils/sortBy'
 
 const stops: Array<() => void> = []
 afterEach(() => {
   while (stops.length) { try { stops.pop()!() } catch { /* ignore */ } }
   alternateConfig.current = null
   setLanguage('zh-CN')
+})
+
+describe('resource sort accessor', () => {
+  it('reads each date once and returns the same stable descending order', () => {
+    let reads = 0
+    const items = Array.from({ length: 10_000 }, (_, id) => {
+      const date = new Date(Date.UTC(2026, 0, 1 + (id * 341) % 1095)).toISOString()
+      return { id, date: id % 31 === 0 ? null : date }
+    })
+    const expected = items.filter(item => item.date !== null)
+      .sort((left, right) => Date.parse(right.date!) - Date.parse(left.date!))
+      .concat(items.filter(item => item.date === null))
+
+    const sorted = sortBy(items, {
+      order: 'desc',
+      fieldAccessor: item => {
+        reads++
+        return item.date === null ? null : Date.parse(item.date)
+      },
+    })
+
+    expect(sorted.map(item => item.id)).toEqual(expected.map(item => item.id))
+    expect(items[0].id).toBe(0)
+    expect(reads).toBe(items.length)
+  })
+
+  it('uses the custom comparator for present keys and preserves sparse slots', () => {
+    const first = { name: '猫a' }
+    const second = { name: '猫b' }
+    const third = { name: '長い項目名' }
+    const empty = { name: null }
+    const items = [first, second, third, empty, undefined]
+    items.length = 6
+    const accessor = vi.fn(item => item.name)
+    const compare = vi.fn((left: string, right: string) => left.length - right.length)
+
+    const result = sortBy(items, { fieldAccessor: accessor, compareFn: compare, order: 'desc' })
+    expect(result.slice(0, 5)).toEqual([third, first, second, empty, undefined])
+    expect(result).toHaveLength(6)
+    expect(5 in result).toBe(false)
+    expect(accessor).toHaveBeenCalledTimes(4)
+    expect(compare.mock.calls.flat()).not.toContain(null)
+  })
 })
 
 describe('useResourceFilter fieldAccessor 收窄', () => {

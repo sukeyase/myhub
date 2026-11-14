@@ -1,4 +1,4 @@
-const fs = require('node:fs')
+const { readFile } = require('node:fs/promises')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -33,11 +33,11 @@ function getFileUrl(filePath) {
   }
 }
 
-function readFileAsDataUrl(filePath) {
+async function readFileAsDataUrl(filePath) {
   if (typeof filePath !== 'string' || !filePath.trim()) return null
 
   try {
-    const content = fs.readFileSync(filePath)
+    const content = await readFile(filePath)
     const mime = mimeTypes[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream'
     return 'data:' + mime + ';base64,' + content.toString('base64')
   } catch {

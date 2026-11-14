@@ -190,8 +190,17 @@ function createDatabaseRestoreWindowsOwners(dependencies) {
     try { return files.verifyCapturedFile(identity) } catch (_) { return { ok: false, code: 'FILESYSTEM_OPERATION_FAILED' } }
   }
 
-  function inspectSnapshot(directoryPath, receipt) {
-    const before = verifyReceipt(receipt)
+  function verifyReceiptPair(first, second) {
+    try {
+      const result = files.verifyCapturedFiles([first, second])
+      if (result && result.ok === true && Array.isArray(result.results) && result.results.length === 2) {
+        return result.results
+      }
+    } catch (_) { /* Fail closed if the shared verification cannot complete. */ }
+    return [{ ok: false, code: 'FILESYSTEM_OPERATION_FAILED' }, { ok: false, code: 'FILESYSTEM_OPERATION_FAILED' }]
+  }
+
+  function inspectSnapshotContent(directoryPath, before) {
     if (!before || before.ok !== true) {
       return {
         before,
@@ -205,14 +214,46 @@ function createDatabaseRestoreWindowsOwners(dependencies) {
     try { inspection = inspectDatabaseSnapshotBackup({ backupDirectory: directoryPath }) } catch (_) {
       inspection = { ok: false, code: 'SNAPSHOT_UNAVAILABLE' }
     }
-    const after = verifyReceipt(receipt)
     const schemaVersion = inspection && inspection.ok === true && inspection.manifest
       ? inspection.manifest.schemaVersion
       : null
+    return { before, inspection, after: null, schemaVersion, verified: false }
+  }
+
+  function finishSnapshot(snapshot, after) {
+    const { before, inspection, schemaVersion } = snapshot
     const verified = Boolean(before && before.ok === true && inspection && inspection.ok === true &&
       inspection.verification === 'database-only' && inspection.restoreReady === false &&
       Number.isSafeInteger(schemaVersion) && after && after.ok === true)
     return { before, inspection, after, schemaVersion, verified }
+  }
+
+  function inspectSnapshot(directoryPath, receipt) {
+    const snapshot = inspectSnapshotContent(directoryPath, verifyReceipt(receipt))
+    if (!snapshot.before || snapshot.before.ok !== true) return snapshot
+    return finishSnapshot(snapshot, verifyReceipt(receipt))
+  }
+
+  // Both snapshots remain bracketed by fresh checks in the same synchronous observation.
+  function inspectSnapshotPair(candidateReceipt, rollbackReceipt) {
+    const before = verifyReceiptPair(candidateReceipt, rollbackReceipt)
+    const candidate = inspectSnapshotContent(candidateDirectory, before[0])
+    const rollback = inspectSnapshotContent(rollbackDirectory, before[1])
+    const candidateReady = candidate.before && candidate.before.ok === true
+    const rollbackReady = rollback.before && rollback.before.ok === true
+    let candidateAfter = null
+    let rollbackAfter = null
+    if (candidateReady && rollbackReady) {
+      ;[candidateAfter, rollbackAfter] = verifyReceiptPair(candidateReceipt, rollbackReceipt)
+    } else if (candidateReady) {
+      candidateAfter = verifyReceipt(candidateReceipt)
+    } else if (rollbackReady) {
+      rollbackAfter = verifyReceipt(rollbackReceipt)
+    }
+    return [
+      candidateReady ? finishSnapshot(candidate, candidateAfter) : candidate,
+      rollbackReady ? finishSnapshot(rollback, rollbackAfter) : rollback,
+    ]
   }
 
   async function verifyLease(lease) {
@@ -360,8 +401,7 @@ function createDatabaseRestoreWindowsOwners(dependencies) {
     let targetInspection
     try { targetInspection = targetInspector.inspect() } catch (_) { targetInspection = { ok: false } }
     const originalVerification = verifyReceipt(originalReceipt)
-    const candidateVerification = inspectSnapshot(candidateDirectory, candidateReceipt)
-    const rollbackVerification = inspectSnapshot(rollbackDirectory, rollbackReceipt)
+    const [candidateVerification, rollbackVerification] = inspectSnapshotPair(candidateReceipt, rollbackReceipt)
     if (!targetInspection || targetInspection.ok !== true ||
         targetInspection.verification !== 'existing-database-readonly' || targetInspection.restoreReady !== false ||
         targetInspection.schemaVersion !== result.schemaVersion ||
@@ -411,8 +451,7 @@ function createDatabaseRestoreWindowsOwners(dependencies) {
       return facts
     }
 
-    const candidateVerification = inspectSnapshot(candidateDirectory, state.candidateReceipt)
-    const rollbackVerification = inspectSnapshot(rollbackDirectory, state.rollbackReceipt)
+    const [candidateVerification, rollbackVerification] = inspectSnapshotPair(state.candidateReceipt, state.rollbackReceipt)
     state.candidateVerification = candidateVerification
     state.rollbackVerification = rollbackVerification
     if (state.originalRetainedReceipt) {
@@ -491,8 +530,7 @@ function createDatabaseRestoreWindowsOwners(dependencies) {
     if (!context || !state.prepared || !state.targetReceipt || state.targetReceipt.kind !== 'candidate') return { ok: false }
     const leaseEvidence = await verifyLease(context.lease)
     if (!leaseEvidence || leaseEvidence.offline !== 'confirmed' || leaseEvidence.connections !== 'clear') return { ok: false }
-    const candidateVerification = inspectSnapshot(candidateDirectory, state.candidateReceipt)
-    const rollbackVerification = inspectSnapshot(rollbackDirectory, state.rollbackReceipt)
+    const [candidateVerification, rollbackVerification] = inspectSnapshotPair(state.candidateReceipt, state.rollbackReceipt)
     state.candidateVerification = candidateVerification
     state.rollbackVerification = rollbackVerification
     if (!candidateVerification.verified || candidateVerification.schemaVersion !== state.schemaVersion ||

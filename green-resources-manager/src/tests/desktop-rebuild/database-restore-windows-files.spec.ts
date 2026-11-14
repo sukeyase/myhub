@@ -311,6 +311,85 @@ describe.runIf(process.platform === 'win32')('Windows restore file owner (unwire
     expect(fs.readFileSync(source)).toEqual(replacement)
   })
 
+  it('checks two current receipts in one query and observes later changes afresh', () => {
+    fs.writeFileSync(destination, syntheticBytes, { flag: 'wx' })
+    const first = token(source)
+    const second = token(destination)
+    const callsBefore = attributeSpy.mock.calls.length
+
+    expect(owner.verifyCapturedFiles([first, second])).toEqual({
+      ok: true, results: [{ ok: true }, { ok: true }],
+    })
+    expect(attributeSpy.mock.calls.length - callsBefore).toBe(1)
+    expect(fs.readFileSync(source)).toEqual(syntheticBytes)
+    expect(fs.readFileSync(destination)).toEqual(syntheticBytes)
+
+    fs.writeFileSync(source, Buffer.from('changed owned synthetic bytes'))
+    const next = owner.verifyCapturedFiles([first, second])
+    expect(attributeSpy.mock.calls.length - callsBefore).toBe(2)
+    expect(next.results[0]).toMatchObject({ ok: false, code: 'FILE_CHANGED', recoveryRequired: false })
+    expect(next.results[1]).toEqual({ ok: true })
+  })
+
+  it('keeps another receipt usable when one identity, sidecar, or reparse point fails', () => {
+    fs.writeFileSync(destination, syntheticBytes, { flag: 'wx' })
+    const first = token(source)
+    const second = token(destination)
+    const foreignOwner = createDatabaseRestoreWindowsFiles({ rootDirectory: root })
+    const foreign = foreignOwner.captureRegularFile(source).identity
+
+    let result = owner.verifyCapturedFiles([foreign, second])
+    expect(result.results[0]).toMatchObject({ ok: false, code: 'IDENTITY_INVALID' })
+    expect(result.results[1]).toEqual({ ok: true })
+
+    attributeOverrides.set(pathKey(source), 0x20 | reparsePoint)
+    result = owner.verifyCapturedFiles([first, second])
+    expect(result.results[0]).toMatchObject({ ok: false, code: 'REPARSE_POINT' })
+    expect(result.results[1]).toEqual({ ok: true })
+    attributeOverrides.delete(pathKey(source))
+
+    fs.writeFileSync(source + '-wal', Buffer.from('synthetic sidecar'), { flag: 'wx' })
+    result = owner.verifyCapturedFiles([first, second])
+    expect(result.results[0]).toMatchObject({ ok: false, code: 'SIDECARS_PRESENT' })
+    expect(result.results[1]).toEqual({ ok: true })
+  })
+
+  it('isolates an unavailable attribute row while failing both receipts for a shared ancestor', () => {
+    fs.writeFileSync(destination, syntheticBytes, { flag: 'wx' })
+    const first = token(source)
+    const second = token(destination)
+    let unavailable = source
+    attributeSpy.mockImplementation((_command: string, _args: string[], options: any) => {
+      const input = String(options.input)
+      const paths = JSON.parse(input) as string[]
+      const response = JSON.parse(mockedAttributeRows(input))
+      const index = paths.findIndex(filePath => samePath(filePath, unavailable))
+      if (index < 0) throw new Error('Expected queried path was absent')
+      response.items[index] = { state: 2, attributes: null }
+      return { pid: 1234, output: [], stdout: JSON.stringify(response), stderr: '', status: 0, signal: null }
+    })
+
+    let result = owner.verifyCapturedFiles([first, second])
+    expect(result.results[0]).toMatchObject({ ok: false, code: 'ATTRIBUTE_QUERY_FAILED' })
+    expect(result.results[1]).toEqual({ ok: true })
+    unavailable = root
+    result = owner.verifyCapturedFiles([first, second])
+    expect(result.results[0]).toMatchObject({ ok: false, code: 'ATTRIBUTE_QUERY_FAILED' })
+    expect(result.results[1]).toMatchObject({ ok: false, code: 'ATTRIBUTE_QUERY_FAILED' })
+  })
+
+  it('fails both receipts closed when their shared attribute response is invalid', () => {
+    fs.writeFileSync(destination, syntheticBytes, { flag: 'wx' })
+    const first = token(source)
+    const second = token(destination)
+    attributeSpy.mockImplementation(() => ({ pid: 1234, output: [], stdout: '{}', stderr: '', status: 0, signal: null }))
+
+    const result = owner.verifyCapturedFiles([first, second])
+    expect(result.results[0]).toMatchObject({ ok: false, code: 'ATTRIBUTE_QUERY_OUTPUT_INVALID' })
+    expect(result.results[1]).toMatchObject({ ok: false, code: 'ATTRIBUTE_QUERY_OUTPUT_INVALID' })
+    expect(owner.verifyCapturedFiles([first])).toEqual({ ok: false, code: 'INVALID_ARGUMENT' })
+  })
+
   it('reads bytes only from a current identity minted by this owner', () => {
     const captured = owner.captureRegularFile(source)
     expect(captured).toMatchObject({ ok: true })

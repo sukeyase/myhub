@@ -10,16 +10,27 @@ export function useDragAndDrop({ onDrop, acceptedExtensions = [], enabled = true
   const isDragOver = ref(false)
   const extensions = acceptedExtensions.map(extension => extension.toLowerCase())
 
+  function updateFileHover(event: DragEvent): boolean {
+    // FileList is protected until drop. The drag type still identifies file drags.
+    const transfer = event.dataTransfer
+    const acceptsFiles = !!transfer && (
+      transfer.types.includes('Files') || (transfer.files?.length ?? 0) > 0
+    )
+    isDragOver.value = acceptsFiles
+    return acceptsFiles
+  }
+
   function handleDragOver(event: DragEvent) {
     if (!enabled) return
     event.preventDefault()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+    const acceptsFiles = updateFileHover(event)
+    if (event.dataTransfer) event.dataTransfer.dropEffect = acceptsFiles ? 'copy' : 'none'
   }
 
   function handleDragEnter(event: DragEvent) {
     if (!enabled) return
     event.preventDefault()
-    isDragOver.value = true
+    updateFileHover(event)
   }
 
   function handleDragLeave(event: DragEvent) {

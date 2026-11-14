@@ -42,6 +42,7 @@ const { normalizePath } = require('../utils/path-utils')
 
 /** CBZ/ZIP 漫画包扩展名 */
 const CBZ_ARCHIVE_EXT = ['.cbz', '.zip']
+const imageExtensions = new Set(SUPPORTED_IMAGE_FORMATS.map(format => '.' + format.toLowerCase()))
 
 /**
  * 注册与文件操作相关的 IPC 处理器。
@@ -177,13 +178,10 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
         return { success: false, error: '未提供文件夹路径' }
       }
 
-      // 将格式数组转换为扩展名集合（添加点号）
-      const supportedExt = new Set(SUPPORTED_IMAGE_FORMATS.map(fmt => `.${fmt.toLowerCase()}`))
-      const entries = fs.readdirSync(folderPath, { withFileTypes: true })
+      const entries = await fs.promises.readdir(folderPath, { withFileTypes: true })
       const files = entries
-        .filter(e => e.isFile())
-        .map(e => path.join(folderPath, e.name))
-        .filter(full => supportedExt.has(path.extname(full).toLowerCase()))
+        .filter(entry => entry.isFile() && imageExtensions.has(path.extname(entry.name).toLowerCase()))
+        .map(entry => path.join(folderPath, entry.name))
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
 
       return { success: true, files }
@@ -204,21 +202,17 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
       if (!CBZ_ARCHIVE_EXT.includes(ext)) {
         return { success: false, error: '仅支持 .cbz 或 .zip 格式' }
       }
-      if (!fs.existsSync(archivePath)) {
-        return { success: false, error: '压缩包不存在' }
-      }
-      const supportedExt = new Set(SUPPORTED_IMAGE_FORMATS.map(fmt => `.${fmt.toLowerCase()}`))
-      const zip = new AdmZip(archivePath)
+      const bytes = await fs.promises.readFile(archivePath)
+      const zip = new AdmZip(bytes)
       const entries = zip.getEntries()
       const files = entries
         .filter(e => !e.isDirectory)
         .map(e => e.entryName)
-        .filter(name => supportedExt.has(path.extname(name).toLowerCase()))
+        .filter(name => imageExtensions.has(path.extname(name).toLowerCase()))
         .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
       return { success: true, files }
     } catch (error) {
-      console.error('列出压缩包内图片失败:', error)
-      return { success: false, error: error.message }
+      return { success: false, error: error.code === 'ENOENT' ? '压缩包不存在' : error.message }
     }
   })
 

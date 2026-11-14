@@ -31,16 +31,13 @@ export interface ArchiveItem {
 
 export interface ArchiveOptions {
   isElectronEnvironment: Ref<boolean>
-  onShowPasswordDialog?: (config: {
-    title: string
-    message: string
-    onConfirm: (password: string | null) => Promise<void>
-  }) => void
   trackOperation?: (operation: Promise<ArchiveOperationResult>) => Promise<ArchiveOperationResult>
 }
 
 type PathParts = { parent: string; name: string }
-type ArchiveSource = PathParts & { path: string; isFile: boolean; isDirectory: boolean }
+type ArchiveSource = PathParts & { path: string }
+type Operation = 'compress' | 'extract'
+type Destination = 'choose' | 'beside'
 
 export function isArchiveFile(filePath: string | null | undefined): boolean {
   if (!filePath || typeof filePath !== 'string') return false
@@ -88,13 +85,9 @@ function joinPath(directory: string, name: string): string {
   return directory + (directory.includes('\\') ? '\\' : '/') + name
 }
 
-function archiveStem(filePath: string): string | null {
-  if (!isBasicExtractArchiveFile(filePath)) return null
-  const parts = pathParts(filePath)
-  if (!parts) return null
-  const extensionIndex = parts.name.lastIndexOf('.')
-  if (extensionIndex <= 0) return null
-  return parts.name.slice(0, extensionIndex)
+function archiveStem(name: string): string | null {
+  const extensionIndex = name.lastIndexOf('.')
+  return extensionIndex > 0 ? name.slice(0, extensionIndex) : null
 }
 
 function itemIsCurrent(item: ArchiveItem): boolean {
@@ -123,9 +116,6 @@ function failureMessage(result: ArchiveOperationResult, fallback: string): strin
 export function useArchive(options: ArchiveOptions) {
   const { isElectronEnvironment } = options
 
-  // 保留旧调用签名；基本解压流程不再打开密码对话框。
-  function setPasswordDialogCallback(_callback: NonNullable<ArchiveOptions['onShowPasswordDialog']>): void {}
-
   async function requestArchiveOperation(
     operation: () => Promise<ArchiveOperationResult>,
   ): Promise<ArchiveOperationResult> {
@@ -144,6 +134,7 @@ export function useArchive(options: ArchiveOptions) {
     action: '压缩' | '解压',
     requireFile: boolean,
     item: ArchiveItem,
+    plannedParts?: PathParts,
   ): Promise<ArchiveSource | null> {
     if (!itemIsCurrent(item)) return null
     if (!isElectronEnvironment.value || !isLocalArchivePath(filePath)) {
@@ -151,7 +142,7 @@ export function useArchive(options: ArchiveOptions) {
       return null
     }
 
-    const parts = pathParts(filePath)
+    const parts = plannedParts ?? pathParts(filePath)
     if (!parts) {
       notify.toast('error', action + '失败', '源路径无效或指向磁盘根目录')
       return null
@@ -175,8 +166,6 @@ export function useArchive(options: ArchiveOptions) {
       return {
         ...parts,
         path: filePath,
-        isFile: stats.isFile === true,
-        isDirectory: stats.isDirectory === true,
       }
     } catch {
       if (itemIsCurrent(item)) notify.toast('error', action + '失败', '无法读取源文件或文件夹')
@@ -228,170 +217,65 @@ export function useArchive(options: ArchiveOptions) {
     }
   }
 
-  async function performCompression(item: ArchiveItem, sourcePath: string, archivePath: string): Promise<void> {
-    const source = await inspectSource(sourcePath, '压缩', false, item)
-    if (!source || !itemIsCurrent(item)) return
-    if (!window.electronAPI?.compressFile) {
-      toastUnavailable('压缩')
+  async function runAction(item: ArchiveItem, operation: Operation, destination: Destination): Promise<void> {
+    if (!itemIsCurrent(item)) return
+    const extracting = operation === 'extract'
+    const action = extracting ? '解压' : '压缩'
+    const api = window.electronAPI
+    const nativeOperation = extracting ? api?.extractArchive : api?.compressFile
+    if (!nativeOperation) {
+      toastUnavailable(action)
       return
     }
-    if (pathParts(archivePath)?.name.toLowerCase() !== (source.name + '.zip').toLowerCase()) {
-      notify.toast('error', '压缩失败', 'ZIP 文件名必须使用源文件或文件夹的磁盘名称')
+    if (extracting && !isBasicExtractArchiveFile(item.path)) {
+      notify.toast('warning', '无法解压', '仅支持 ZIP、CBZ 和 7Z 压缩包。')
       return
     }
-    if (!await outputIsAvailable(archivePath, '压缩', item) || !itemIsCurrent(item)) return
 
-    notify.toast('info', '正在压缩', '正在压缩 ' + item.name + '…')
-    const result = await requestArchiveOperation(() => window.electronAPI!.compressFile(source.path, archivePath))
+    const source = await inspectSource(item.path, action, extracting, item)
+    if (!source || !itemIsCurrent(item)) return
+    const targetName = extracting ? archiveStem(source.name) : source.name + '.zip'
+    if (!targetName) {
+      notify.toast('error', '解压失败', '无法从压缩包磁盘名称生成目标文件夹')
+      return
+    }
+
+    const parent = destination === 'beside' ? source.parent : await chooseTargetParent(action, item)
+    if (!parent || !itemIsCurrent(item)) return
+    const output = joinPath(parent, targetName)
+    if (!await outputIsAvailable(output, action, item) || !itemIsCurrent(item)) return
+
+    const description = extracting ? '解压到新文件夹' : '压缩为 ZIP'
+    const title = '确认' + action + (destination === 'beside' ? '到所在目录' : '')
+    const confirmed = await confirmService.confirm(
+      '操作：' + description + '\n资源：' + item.name +
+        '\n源：' + source.path + '\n输出：' + output + '\n目标已存在时不会覆盖。',
+      title,
+    )
+    if (!confirmed || !itemIsCurrent(item)) return
+
+    const rechecked = await inspectSource(source.path, action, extracting, item, source)
+    if (!rechecked || !await outputIsAvailable(output, action, item) || !itemIsCurrent(item)) return
+    notify.toast('info', '正在' + action, '正在' + action + ' ' + item.name + '…')
+    const result = await requestArchiveOperation(() => nativeOperation(source.path, output))
     if (!itemIsCurrent(item)) return
     if (!result.success) {
-      notify.toast('error', '压缩失败', failureMessage(result, '压缩过程中发生错误'))
+      notify.toast('error', action + '失败', failureMessage(result, action + '过程中发生错误'))
       return
     }
 
-    const actualPath = result.archivePath || result.outputPath || archivePath
+    const actualOutput = (extracting ? result.outputDir : result.archivePath) || result.outputPath || output
     const suffix = result.warning
       ? '；' + result.warning + (result.partialOutput ? '：' + result.partialOutput : '')
       : ''
-    notify.toast('success', '压缩成功', 'ZIP 已保存到：' + actualPath + suffix)
-  }
-
-  async function confirmCompression(
-    item: ArchiveItem,
-    source: ArchiveSource,
-    outputPath: string,
-    title: string,
-  ): Promise<void> {
-    if (!await outputIsAvailable(outputPath, '压缩', item) || !itemIsCurrent(item)) return
-    const confirmed = await confirmService.confirm(
-      '操作：压缩为 ZIP\n资源：' + item.name +
-        '\n源：' + source.path +
-        '\n输出：' + outputPath +
-        '\n目标已存在时不会覆盖。',
-      title,
-    )
-    if (!confirmed || !itemIsCurrent(item)) return
-    await performCompression(item, source.path, outputPath)
-  }
-
-  async function compressFile(item: ArchiveItem): Promise<void> {
-    const source = await inspectSource(item.path, '压缩', false, item)
-    if (!source || !itemIsCurrent(item)) return
-    const parent = await chooseTargetParent('压缩', item)
-    if (!parent || !itemIsCurrent(item)) return
-    const outputPath = joinPath(parent, source.name + '.zip')
-    await confirmCompression(item, source, outputPath, '确认压缩')
-  }
-
-  async function compressFileToCurrentDir(item: ArchiveItem): Promise<void> {
-    const source = await inspectSource(item.path, '压缩', false, item)
-    if (!source || !itemIsCurrent(item)) return
-    const outputPath = joinPath(source.parent, source.name + '.zip')
-    await confirmCompression(item, source, outputPath, '确认压缩到所在目录')
-  }
-
-  async function performExtraction(
-    item: ArchiveItem,
-    outputDir: string,
-    password: string | null = null,
-    triedPasswords: string[] = [],
-  ): Promise<boolean> {
-    if (!itemIsCurrent(item)) return false
-    if (password || triedPasswords.length > 0) {
-      notify.toast('warning', '需要密码', '该压缩包需要密码，请使用外部工具解压。')
-      return false
-    }
-    if (!isBasicExtractArchiveFile(item.path)) {
-      notify.toast('warning', '无法解压', '仅支持 ZIP、CBZ 和 7Z 压缩包。')
-      return false
-    }
-    if (!isLocalArchivePath(outputDir) || !pathParts(outputDir)) {
-      notify.toast('error', '解压失败', '解压目标路径无效')
-      return false
-    }
-    const source = await inspectSource(item.path, '解压', true, item)
-    if (!source || !itemIsCurrent(item)) return false
-    if (!window.electronAPI?.extractArchive) {
-      toastUnavailable('解压')
-      return false
-    }
-    if (!await outputIsAvailable(outputDir, '解压', item) || !itemIsCurrent(item)) return false
-
-    notify.toast('info', '正在解压', '正在解压 ' + item.name + '…')
-    const result = await requestArchiveOperation(() => window.electronAPI!.extractArchive(source.path, outputDir))
-    if (!itemIsCurrent(item)) return false
-    if (!result.success) {
-      notify.toast('error', '解压失败', failureMessage(result, '解压过程中发生错误'))
-      return false
-    }
-
-    const actualPath = result.outputDir || result.outputPath || outputDir
-    const suffix = result.warning
-      ? '；' + result.warning + (result.partialOutput ? '：' + result.partialOutput : '')
-      : ''
-    notify.toast('success', '解压成功', '文件已解压到：' + actualPath + suffix)
-    return true
-  }
-
-  async function confirmExtraction(
-    item: ArchiveItem,
-    source: ArchiveSource,
-    outputPath: string,
-    title: string,
-  ): Promise<void> {
-    if (!await outputIsAvailable(outputPath, '解压', item) || !itemIsCurrent(item)) return
-    const confirmed = await confirmService.confirm(
-      '操作：解压到新文件夹\n资源：' + item.name +
-        '\n源：' + source.path +
-        '\n输出：' + outputPath +
-        '\n目标已存在时不会覆盖。',
-      title,
-    )
-    if (!confirmed || !itemIsCurrent(item)) return
-    await performExtraction(item, outputPath)
-  }
-
-  async function getArchiveSource(item: ArchiveItem): Promise<ArchiveSource | null> {
-    if (!isBasicExtractArchiveFile(item.path)) {
-      notify.toast('warning', '无法解压', '仅支持 ZIP、CBZ 和 7Z 压缩包。')
-      return null
-    }
-    return inspectSource(item.path, '解压', true, item)
-  }
-
-  async function extractArchive(item: ArchiveItem): Promise<void> {
-    const source = await getArchiveSource(item)
-    if (!source || !itemIsCurrent(item)) return
-    const parent = await chooseTargetParent('解压', item)
-    if (!parent || !itemIsCurrent(item)) return
-    const stem = archiveStem(source.path)
-    if (!stem) {
-      notify.toast('error', '解压失败', '无法从压缩包磁盘名称生成目标文件夹')
-      return
-    }
-    const outputPath = joinPath(parent, stem)
-    await confirmExtraction(item, source, outputPath, '确认解压')
-  }
-
-  async function extractArchiveToCurrentDir(item: ArchiveItem): Promise<void> {
-    const source = await getArchiveSource(item)
-    if (!source || !itemIsCurrent(item)) return
-    const stem = archiveStem(source.path)
-    if (!stem) {
-      notify.toast('error', '解压失败', '无法从压缩包磁盘名称生成目标文件夹')
-      return
-    }
-    const outputPath = joinPath(source.parent, stem)
-    await confirmExtraction(item, source, outputPath, '确认解压到所在目录')
+    const prefix = extracting ? '文件已解压到：' : 'ZIP 已保存到：'
+    notify.toast('success', action + '成功', prefix + actualOutput + suffix)
   }
 
   return {
-    compressFile,
-    compressFileToCurrentDir,
-    extractArchive,
-    extractArchiveToCurrentDir,
-    performCompression,
-    performExtraction,
-    setPasswordDialogCallback,
+    compressFile: (item: ArchiveItem) => runAction(item, 'compress', 'choose'),
+    compressFileToCurrentDir: (item: ArchiveItem) => runAction(item, 'compress', 'beside'),
+    extractArchive: (item: ArchiveItem) => runAction(item, 'extract', 'choose'),
+    extractArchiveToCurrentDir: (item: ArchiveItem) => runAction(item, 'extract', 'beside'),
   }
 }

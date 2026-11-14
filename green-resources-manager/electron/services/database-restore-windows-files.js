@@ -171,7 +171,7 @@ function uniqueAttributePaths(paths) {
   return unique
 }
 
-function parseAttributeQueryResult(result, unique) {
+function parseAttributeQueryResult(result, unique, allowIndividualErrors = false) {
   if (!result || result.error || result.status !== 0 || result.signal !== null ||
       typeof result.stdout !== 'string' || typeof result.stderr !== 'string' || result.stderr !== '' ||
       result.stdout.length < 2 || Buffer.byteLength(result.stdout, 'utf8') > MAX_QUERY_OUTPUT_BYTES ||
@@ -202,13 +202,13 @@ function parseAttributeQueryResult(result, unique) {
     } else if (item.attributes !== null) {
       reject('ATTRIBUTE_QUERY_OUTPUT_INVALID')
     }
-    if (item.state === 2) reject('ATTRIBUTE_QUERY_FAILED')
+    if (item.state === 2 && !allowIndividualErrors) reject('ATTRIBUTE_QUERY_FAILED')
     byPath.set(pathKey(unique[index]), { state: item.state, attributes: item.attributes })
   }
   return byPath
 }
 
-function queryAttributes(paths) {
+function queryAttributes(paths, allowIndividualErrors = false) {
   const unique = uniqueAttributePaths(paths)
   if (unique.length < 1 || unique.length > MAX_QUERY_PATHS) reject('ATTRIBUTE_QUERY_LIMIT')
 
@@ -230,7 +230,7 @@ function queryAttributes(paths) {
   } catch (_) {
     reject('ATTRIBUTE_QUERY_FAILED')
   }
-  return parseAttributeQueryResult(result, unique)
+  return parseAttributeQueryResult(result, unique, allowIndividualErrors)
 }
 
 function runAttributeQueryAsync(input, dependencies = {}) {
@@ -722,7 +722,7 @@ function createDatabaseRestoreWindowsFiles(options) {
     return paths
   }
 
-  function makeBatch(filePaths) {
+  function collectBatchPaths(filePaths) {
     const files = filePaths.map(filePath => scopedPath(filePath))
     const directories = new Map()
     for (const rootPath of rootPaths) directories.set(pathKey(rootPath), rootPath)
@@ -741,7 +741,18 @@ function createDatabaseRestoreWindowsFiles(options) {
       }
     }
 
-    const attributes = queryAttributes([...directories.values(), ...entries.values()])
+    return { files, directories, entries }
+  }
+
+  function makeBatch(filePaths, sharedAttributes = null) {
+    const { files, directories, entries } = collectBatchPaths(filePaths)
+    const allPaths = [...directories.values(), ...entries.values()]
+    const attributes = sharedAttributes || queryAttributes(allPaths)
+    if (sharedAttributes) {
+      for (const filePath of allPaths) {
+        if (requiredAttribute(attributes, filePath).state === 2) reject('ATTRIBUTE_QUERY_FAILED')
+      }
+    }
     const directoryMap = new Map()
     for (const directoryPath of directories.values()) {
       const current = observeDirectory(directoryPath, attributes)
@@ -879,6 +890,53 @@ function createDatabaseRestoreWindowsFiles(options) {
       assertCurrent(identity, batch)
       return {}
     })
+  }
+
+  // Verify only within this synchronous observation; never retain the shared attributes.
+  // A per-path query failure must not hide an independently valid rollback receipt.
+  function verifyCapturedFiles(identitiesInput) {
+    if (!Array.isArray(identitiesInput) || identitiesInput.length !== 2) {
+      return { ok: false, code: 'INVALID_ARGUMENT' }
+    }
+    const results = new Array(2)
+    const valid = []
+    for (let index = 0; index < 2; index += 1) {
+      try {
+        const identity = identitiesInput[index]
+        const record = ownedRecord(identity)
+        const plan = collectBatchPaths([record.path])
+        valid.push({ index, identity, record, plan })
+      } catch (error) {
+        results[index] = run(() => { throw error })
+      }
+    }
+    if (valid.length < 2) {
+      for (const item of valid) results[item.index] = verifyCapturedFile(item.identity)
+      return { ok: true, results }
+    }
+
+    const paths = uniqueAttributePaths(valid.flatMap(item => [
+      ...item.plan.directories.values(), ...item.plan.entries.values(),
+    ]))
+    if (paths.length > MAX_QUERY_PATHS || Buffer.byteLength(jsonAsAscii(paths), 'utf8') > MAX_QUERY_INPUT_BYTES) {
+      for (const item of valid) results[item.index] = verifyCapturedFile(item.identity)
+      return { ok: true, results }
+    }
+
+    let attributes
+    try { attributes = queryAttributes(paths, true) } catch (error) {
+      for (const item of valid) results[item.index] = run(() => { throw error })
+      return { ok: true, results }
+    }
+    for (const item of valid) {
+      results[item.index] = run(() => {
+        const batch = makeBatch([item.record.path], attributes)
+        assertNoSidecars(item.record.path, batch)
+        assertCurrent(item.identity, batch)
+        return {}
+      })
+    }
+    return { ok: true, results }
   }
 
   function readSmallFile(identity) {
@@ -1224,6 +1282,7 @@ function createDatabaseRestoreWindowsFiles(options) {
   return Object.freeze({
     captureRegularFile: captureRegularFile,
     verifyCapturedFile: verifyCapturedFile,
+    verifyCapturedFiles: verifyCapturedFiles,
     readSmallFile: readSmallFile,
     digestCapturedFile: digestCapturedFile,
     writeExclusiveFlushed: writeExclusiveFlushed,

@@ -17,8 +17,9 @@
  * - `get-app-root-path`: 获取应用根目录路径。
  */
 
-const fs = require('fs')
+const { access } = require('node:fs/promises')
 const { secureHandle } = require('../utils/ipc-gate')
+const { resolveAppDataPath } = require('../utils/data-root')
 
 /**
  * 注册与路径/URL 相关的 IPC 处理器。
@@ -29,14 +30,14 @@ function registerIpcHandlers(ipcMain, pathUtils) {
   // 获取文件URL，用于在渲染进程中正确显示本地文件
   secureHandle(ipcMain, 'get-file-url', async (event, filePath) => {
     try {
-      filePath = require('../utils/data-root').resolveAppDataPath(filePath)
+      filePath = resolveAppDataPath(filePath)
       if (!filePath || filePath.trim() === '') {
         return { success: false, error: '文件路径为空' }
       }
 
-      // 检查文件是否存在
-      if (!fs.existsSync(filePath)) {
-        console.warn('文件不存在:', filePath)
+      try {
+        await access(filePath)
+      } catch {
         return { success: false, error: '文件不存在' }
       }
 
@@ -55,11 +56,7 @@ function registerIpcHandlers(ipcMain, pathUtils) {
   // 将本地图片转为 data:URL 返回，避免 http(s) 环境下直接加载 file:// 被拦截
   secureHandle(ipcMain, 'read-file-as-data-url', async (event, filePath) => {
     try {
-      const dataUrl = pathUtils.readFileAsDataUrl(require('../utils/data-root').resolveAppDataPath(filePath))
-      if (!dataUrl) {
-        return null
-      }
-      return dataUrl
+      return await pathUtils.readFileAsDataUrl(resolveAppDataPath(filePath)) || null
     } catch (error) {
       console.error('读取文件为 Data URL 失败:', error)
       return null
