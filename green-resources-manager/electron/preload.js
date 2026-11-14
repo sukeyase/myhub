@@ -283,7 +283,7 @@ const electronApi = {
   },
   
   // Safety key
-  setSafetyKey: (enabled, url) => ipcRenderer.invoke('set-safety-key', enabled, url),
+  setSafetyKey: (enabled, url, shortcut) => ipcRenderer.invoke('set-safety-key', enabled, url, shortcut),
   onSafetyKeyTriggered: (callback) => {
     const fn = () => callback()
     ipcRenderer.on('safety-key-triggered', fn)

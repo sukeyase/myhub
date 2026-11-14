@@ -3,22 +3,33 @@ import { computed, nextTick, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 
 defineOptions({ name: 'FunShortcutInput' })
-const props = withDefaults(defineProps<{ modelValue?: string; defaultShortcut: string }>(), {
+const props = withDefaults(defineProps<{ modelValue?: string; defaultShortcut: string; commitOnFinish?: boolean }>(), {
   modelValue: '',
 })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const editing = ref(false)
+const draft = ref('')
 const field = ref<HTMLInputElement | null>(null)
 const keyParts = computed(() => props.modelValue.split('+').map(part => part.trim()))
 
 async function edit() {
+  draft.value = props.modelValue
   editing.value = true
   await nextTick()
   field.value?.focus()
 }
 
+function update(value: string) {
+  if (props.commitOnFinish) draft.value = value
+  else emit('update:modelValue', value)
+}
+
 function finish() {
-  if (!props.modelValue.trim()) emit('update:modelValue', props.defaultShortcut)
+  if (props.commitOnFinish) {
+    if (editing.value || !props.modelValue.trim()) emit('update:modelValue', draft.value.trim() || props.defaultShortcut)
+  } else if (!props.modelValue.trim()) {
+    emit('update:modelValue', props.defaultShortcut)
+  }
   editing.value = false
 }
 </script>
@@ -39,10 +50,10 @@ function finish() {
       ref="field"
       type="text"
       class="setting-input"
-      :value="modelValue"
+      :value="commitOnFinish ? draft : modelValue"
       :placeholder="defaultShortcut"
       aria-label="快捷键"
-      @input="emit('update:modelValue', ($event.currentTarget as HTMLInputElement).value)"
+      @input="update(($event.currentTarget as HTMLInputElement).value)"
       @blur="finish"
       @keydown.enter.prevent="finish"
     />

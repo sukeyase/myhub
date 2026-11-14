@@ -126,6 +126,7 @@
             :inert="isGeneralExitActionsBlocked"
             :model-value="settings.safetyKeyShortcut"
             :default-shortcut="'Esc'"
+            commit-on-finish
             @update:model-value="onSafetyKeyShortcutChange"
           />
         </div>
@@ -988,9 +989,30 @@ export default {
       this.$emit('request-recommendations-toggle', enabled)
     },
 
-    onSafetyKeyShortcutChange(shortcut: string) {
-      if (!this.canAdmitGeneralSettingsIntent()) return
-      this.settings.safetyKeyShortcut = shortcut
+    async onSafetyKeyShortcutChange(shortcut: string) {
+      if (shortcut === this.settings.safetyKeyShortcut) return
+      const settleWork = this.beginGeneralSettingsWork()
+      if (!settleWork) return
+      let succeeded = false
+      try {
+        if (this.settings.safetyKeyEnabled) {
+          const result = await window.electronAPI?.setSafetyKey?.(true, this.settings.safetyKeyUrl, shortcut)
+          if (!this.isGeneralSettingsAlive()) return
+          if (!isSuccessfulNativeResult(result)) {
+            notify.error(this.t('settings.general.safetyKeyFailed'), result?.error || this.t('settings.general.safetyKeyFailedDetail'))
+            return
+          }
+        }
+        this.updateSetting('safetyKeyShortcut', shortcut)
+        succeeded = true
+      } catch (error) {
+        if (this.isGeneralSettingsAlive()) {
+          notify.error(this.t('settings.general.safetyKeyFailed'), this.t('settings.general.safetyKeyFailedDetail'))
+          console.error('更新安全键失败:', error)
+        }
+      } finally {
+        settleWork(succeeded)
+      }
     },
     
     applyTheme(theme: string) {

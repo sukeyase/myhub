@@ -1704,7 +1704,7 @@ export default {
         if (settings) {
           this.safetyKeyEnabled = settings.safetyKeyEnabled || false
           this.safetyKeyUrl = settings.safetyKeyUrl || ''
-          this.setupSafetyKeyListener()
+          await this.setupSafetyKeyListener(settings.safetyKeyShortcut)
         }
       } catch (error) {
         console.warn('加载安全键设置失败:', error)
@@ -1746,12 +1746,12 @@ export default {
     },
     
     // 设置安全键监听
-    async setupSafetyKeyListener() {
+    async setupSafetyKeyListener(shortcut?: string) {
       try {
         if (window.electronAPI && window.electronAPI.setSafetyKey) {
-          const result = await window.electronAPI.setSafetyKey(this.safetyKeyEnabled, this.safetyKeyUrl)
+          const result = await window.electronAPI.setSafetyKey(this.safetyKeyEnabled, this.safetyKeyUrl, shortcut)
           if (result.success) {
-            console.log('✅ 安全键全局快捷键已', this.safetyKeyEnabled ? '启用' : '禁用', '(ESC)')
+            console.log('✅ 安全键全局快捷键已', this.safetyKeyEnabled ? '启用' : '禁用')
           } else {
             console.warn('设置安全键失败:', result.error)
           }
@@ -1835,7 +1835,6 @@ export default {
         const settings = await saveManager.loadSettings()
         this.safetyKeyEnabled = settings?.safetyKeyEnabled || false
         this.safetyKeyUrl = settings?.safetyKeyUrl || ''
-        this.setupSafetyKeyListener()
       } catch {}
       this.isLoading = false
       return
@@ -2054,10 +2053,7 @@ export default {
     this._safetyKeyChangedHandler = async (event: CustomEvent) => {
       const { enabled, url } = event.detail
       this.safetyKeyEnabled = enabled
-      if (url) {
-        this.safetyKeyUrl = url
-      }
-      await this.setupSafetyKeyListener()
+      this.safetyKeyUrl = url || ''
     }
     window.addEventListener('safety-key-changed', this._safetyKeyChangedHandler as EventListener)
     

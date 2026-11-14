@@ -837,6 +837,8 @@ import { pageConfigLoader, type PageConfig } from '../configs/pages/PageConfigLo
 import { executeActionHandler, getActionHandler, type ActionHandlerContext, type ActionExecutionResult, type NovelReaderKind, type NovelReaderProgressPatch } from '../utils/ResourceActionHandlers'
 import { reportResourceActionForAcceptance } from '../utils/resourceActionAcceptanceObservation'
 import { executeGuardedResourceAction } from '../services/executeGuardedResourceAction'
+import { resolveResourceAvailability } from '../services/ResourceAvailabilityService'
+import type { StorageBinding } from '../types/storageBinding'
 import { classifyNovelFile } from '../constants/novelExtensions'
 import { executeResourceFolderAction } from '../utils/genericResourceFolderAction'
 import { recordActivityFromParts } from '../services/ResourceActivityService'
@@ -7441,86 +7443,62 @@ export default defineComponent({
     // 通用的文件存在性检查函数（批次门禁版；公开入口 checkFileExistence 在下方）
     const checkFileExistenceGated = async (gen: number): Promise<void> => {
       if (!enrichment.isCurrent(gen)) return
-      if (!isElectronEnvironment.value || !window.electronAPI || !window.electronAPI.checkFileExists) {
-        // 如果API不可用，默认设置为存在（同步路径同样经身份门禁提交）
-        for (const item of items.value) {
-          if (isRemoteWebsiteResource(item)) continue
-          enrichment.commit(gen, item, (current) => setFileExists(current, true))
+      const localApi = isElectronEnvironment.value ? window.electronAPI : undefined
+      const targets = items.value.filter(item => !isRemoteWebsiteResource(item)).map(item => {
+        const binding: StorageBinding | null = BaseResources.extractPrimitiveValue(item.storageBinding) ?? null
+        return {
+          item,
+          path: getResourceFilePath(item),
+          binding,
+          bindingSnapshot: resourceOpenWithBindingSnapshot(item),
         }
-        // 更新筛选器数量（仅当前有效批次）
-        if (enrichment.isCurrent(gen) && filterComposable.extractAllFilters) {
-          filterComposable.extractAllFilters()
-          setTimeout(() => {
-            if (!enrichment.isCurrent(gen)) return
-            publishFilterData(filterComposable.getFilterData())
-          }, 100)
-        }
-        return
-      }
+      })
 
-      let checkedCount = 0
       let missingCount = 0
-
-      // 批次启动时快照目标资源；提交时按权威身份在当前 items 中重新定位，
-      // 晚到结果绝不写入批次启动时捕获的旧对象本身
-      const targets = items.value.slice()
-
-      for (const item of targets) {
-        // 门禁：批次失效（新批次启动或组件卸载）后立即停止
+      for (const target of targets) {
         if (!enrichment.isCurrent(gen)) return
-        if (isRemoteWebsiteResource(item)) continue
-        // 获取文件路径
-        const filePath = getResourceFilePath(item)
-
-        // 如果没有找到路径，标记为不存在
-        if (!filePath) {
-          enrichment.commit(gen, item, (current) => setFileExists(current, false))
-          missingCount++
-          checkedCount++
+        let exists: boolean
+        let missing = false
+        try {
+          if (target.binding) {
+            if (!localApi?.resolveResourcePath) continue
+            const result = await resolveResourceAvailability(target.binding, target.path ?? undefined)
+            if (!result.success) continue
+            exists = result.status === 'AVAILABLE'
+            missing = result.status === 'RESOURCE_NOT_FOUND'
+          } else if (!localApi?.checkFileExists) {
+            exists = true
+          } else if (!target.path) {
+            exists = false
+            missing = true
+          } else {
+            const result = await localApi.checkFileExists(target.path)
+            if (!result.success) continue
+            exists = result.exists === true
+            missing = !exists
+          }
+        } catch (error) {
+          console.error('[GenericResourceView] 检测文件可用性失败:', error)
           continue
         }
 
-        try {
-          const result = await window.electronAPI.checkFileExists(filePath)
-          // await 返回后验证批次仍有效，再经身份门禁写入
-          if (!enrichment.isCurrent(gen)) return
-          const exists = result.exists || false
-
-          // 更新 fileExists 字段（仅当前 items 中同权威身份的实例）
-          enrichment.commit(gen, item, (current) => setFileExists(current, exists))
-
-          if (!exists) {
-            missingCount++
-          }
-        } catch (error) {
-          console.error('[GenericResourceView] 检测文件存在性失败:', error)
-          if (!enrichment.isCurrent(gen)) return
-
-          // 出错时标记为不存在
-          enrichment.commit(gen, item, (current) => setFileExists(current, false))
-          missingCount++
-        }
-
-        checkedCount++
+        enrichment.commit(gen, target.item, (current) => {
+          if (isRemoteWebsiteResource(current) ||
+              getResourceFilePath(current) !== target.path ||
+              target.bindingSnapshot === null ||
+              resourceOpenWithBindingSnapshot(current) !== target.bindingSnapshot) return
+          setFileExists(current, exists)
+          if (missing) missingCount++
+        })
       }
 
-      // 门禁：批次失效后不显示晚到提醒、不发布陈旧筛选数据
       if (!enrichment.isCurrent(gen)) return
-
-      // 如果有丢失的文件，显示提醒
       if (missingCount > 0) {
         notify.toast('warning', '文件检测完成', `检测到 ${missingCount} 个文件不存在`)
       }
-
-      // 更新筛选器数量（特别是"丢失的资源"筛选器）
-      if (filterComposable.extractAllFilters) {
-        filterComposable.extractAllFilters()
-        // 延迟更新筛选器数据，确保数据已提取；晚到发布被门禁拦截
-        setTimeout(() => {
-          if (!enrichment.isCurrent(gen)) return
-          publishFilterData(filterComposable.getFilterData())
-        }, 100)
-      }
+      filterComposable.extractAllFilters?.()
+      await nextTick()
+      if (enrichment.isCurrent(gen)) publishFilterData(filterComposable.getFilterData())
     }
 
     /**

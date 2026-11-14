@@ -83,7 +83,7 @@
     "shortcutTitle": "安全键快捷键",
     "shortcutDesc": "输入自定义的安全键快捷键（如: Esc, Ctrl+Q）",
     "urlTitle": "安全网页URL",
-    "urlDesc": "按下ESC键时打开的网页地址"
+    "urlDesc": "按下安全键时打开的网页地址"
   },
   "showWindowShortcut": {
     "title": "启用打开软件快捷键",
@@ -153,7 +153,7 @@
     "safetyKeyShortcut": "安全键快捷键",
     "safetyKeyShortcutDesc": "输入自定义的安全键快捷键（如: Esc, Ctrl+Q）",
     "safetyKeyUrl": "安全网页URL",
-    "safetyKeyUrlDesc": "按下ESC键时打开的网页地址",
+    "safetyKeyUrlDesc": "按下安全键时打开的网页地址",
     "safetyKeyUrlPlaceholder": "输入网页URL",
     "resetSettings": "重置所有设置",
     "resetSettingsDesc": "将所有设置恢复为默认值，此操作不可撤销",
@@ -174,12 +174,12 @@
     "disguiseModeEnabled": "已开启伪装模式，图片封面和标签将随机替换",
     "disguiseModeDisabled": "已关闭伪装模式，显示原始封面和标签",
     "safetyKeyUpdated": "安全键设置已更新",
-    "safetyKeyEnabled": "已开启安全键功能，按下ESC键将快速最小化应用和游戏窗口并打开安全网页",
+    "safetyKeyEnabled": "已开启安全键功能，按下安全键将快速最小化应用和游戏窗口并打开安全网页",
     "safetyKeyDisabled": "已关闭安全键功能",
     "safetyKeyEnabledSuccess": "安全键全局快捷键已启用",
     "safetyKeyDisabledSuccess": "安全键全局快捷键已禁用",
     "safetyKeyFailed": "安全键设置失败",
-    "safetyKeyFailedDetail": "无法注册ESC全局快捷键，可能被其他应用占用",
+    "safetyKeyFailedDetail": "无法注册安全键，可能被其他应用占用",
     "showWindowShortcutUpdated": "快捷键设置已更新",
     "showWindowShortcutEnabled": "已启用打开软件快捷键功能",
     "showWindowShortcutDisabled": "已禁用打开软件快捷键功能",

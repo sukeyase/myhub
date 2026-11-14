@@ -420,7 +420,8 @@ declare global {
       // 安全键（主进程全局快捷键）
       setSafetyKey: (
         enabled: boolean,
-        url: string
+        url: string,
+        shortcut?: string
       ) => Promise<{
         success: boolean
         error?: string

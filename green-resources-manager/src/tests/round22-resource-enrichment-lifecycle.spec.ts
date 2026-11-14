@@ -35,6 +35,7 @@ import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { createI18n } from 'vue-i18n'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import type { ResolveResult, StorageBinding } from '../types/storageBinding'
 
 // ============================================================================
 // 模块 mock（与 C9/AID 同一模式；PageConfigLoader 提供六类富集页面）
@@ -241,7 +242,10 @@ interface GrvApiMock {
   listImageFilesInArchive: Mock<ListFilesFn>
 }
 
+type ResolveResourcePath = (binding: StorageBinding, path: string | undefined, isWebsite: boolean) => Promise<ResolveResult>
+
 interface GrvMountOptions {
+  resolveResourcePath?: ResolveResourcePath
   resourceType: string
   pageData?: unknown[]
   checkFileExistsImpl?: (filePath: string) => Promise<{ success: boolean; exists?: boolean }>
@@ -284,6 +288,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
     sqliteGetPageData: vi.fn(async () => ({ ok: true, data: opts.pageData ?? [] })),
     sqliteSavePageResources: vi.fn(async () => ({ ok: true })),
     sqliteSaveResource: vi.fn(async () => ({ ok: true })),
+    ...(opts.resolveResourcePath ? { resolveResourcePath: opts.resolveResourcePath } : {}),
     checkFileExists: vi.fn(opts.checkFileExistsImpl ?? (async () => ({ success: true, exists: true }))),
     getFileStats: vi.fn(opts.getFileStatsImpl ?? (async () => ({ success: true, isFile: true, size: 1 }))),
     getFolderSize: vi.fn(opts.getFolderSizeImpl ?? (async () => ({ success: true, size: 1 }))),
@@ -324,6 +329,7 @@ async function mountGrv(opts: GrvMountOptions): Promise<GrvMountResult> {
 interface GrvVm extends ComponentPublicInstance {
   items: unknown[]
   audioDurationInFlightKeys: () => string[]
+  checkFileExistence: () => Promise<void>
   pageFilterData: { filters: unknown[] }
 }
 
@@ -735,6 +741,53 @@ describe('当前有效批次正常完成（要求 7）', () => {
     track(w).unmount()
   })
 
+  it('uses the bound volume and discards a result after the resource path changes', async () => {
+    const oldPath = 'D:\\games\\g1.exe'
+    const newPath = 'D:\\games\\moved.exe'
+    const binding: StorageBinding = {
+      version: 1,
+      stableId: 'volser:ABCD-EF01',
+      identitySource: 'volume-serial',
+      identityReliable: true,
+      relativePath: 'games\\g1.exe',
+      entryKind: 'file',
+      originalDriveLetter: 'D',
+      volumeLabelHint: null,
+      createdAt: '2026-10-01T00:00:00.000Z',
+      updatedAt: '2026-10-01T00:00:00.000Z',
+    }
+    const resolveResourcePath = vi.fn<ResolveResourcePath>(async () => ({
+      success: true, status: 'AVAILABLE', resolvedPath: 'X:\\games\\g1.exe',
+    }))
+    const { w, api } = await mountGrv({
+      resourceType: 'Game',
+      pageData: [{ id: 'g1', name: 'G1', resourceType: 'game', resourcePath: oldPath, storageBinding: binding, fileExists: false }],
+      resolveResourcePath,
+    })
+    const vm = track(w).vm as GrvVm
+    await vi.waitFor(() => expect(resolveResourcePath).toHaveBeenCalledWith(binding, oldPath, false))
+    await waitMs(220)
+    await settle()
+    expect(api.checkFileExists).not.toHaveBeenCalled()
+    const item = vm.items[0]
+    expect(fieldValue(item, 'fileExists')).toBe(true)
+    expect(fieldValue(item, 'resourcePath')).toBe(oldPath)
+    if (!isRecord(item) || !isRecord(item.resourcePath)) throw new Error('Expected a resource path field')
+
+    vi.mocked(notify.toast).mockClear()
+    const pendingResult = deferred<ResolveResult>()
+    resolveResourcePath.mockImplementationOnce(() => pendingResult.promise)
+    const probe = vm.checkFileExistence()
+    item.resourcePath.value = newPath
+    pendingResult.resolve({ success: true, status: 'RESOURCE_NOT_FOUND', binding })
+    await probe
+
+    expect(fieldValue(item, 'resourcePath')).toBe(newPath)
+    expect(fieldValue(item, 'fileExists')).toBe(true)
+    expect(vi.mocked(notify.toast).mock.calls.some(([, title]) => title === '文件检测完成')).toBe(false)
+  })
+
+
   it('R7b: manga 页 pagesCount 正常写入（listImageFiles 成功 → 3 页）', async () => {
     const { w } = await mountGrv({
       resourceType: 'Manga',
@@ -908,8 +961,13 @@ describe('源码门禁', () => {
     expect(grvSource.match(/updatedCount > 0 && enrichment\.isCurrent\(gen\)/g)?.length ?? 0).toBe(3)
     // 音频 single-flight 为 probeKey → Promise（跨批次复用），不再是简单 Set
     expect(grvSource.includes('const audioDurationInFlight = new Map<string, Promise<number>>()')).toBe(true)
-    // 字段写入经统一身份门禁
-    expect(grvSource.match(/enrichment\.commit\(gen,/g)?.length ?? 0).toBeGreaterThanOrEqual(8)
+    const checkStart = grvSource.indexOf('const checkFileExistenceGated =')
+    const nextJobStart = grvSource.indexOf('const checkFileExistence =', checkStart)
+    expect(checkStart).toBeGreaterThanOrEqual(0)
+    expect(nextJobStart).toBeGreaterThan(checkStart)
+    const availabilityJob = grvSource.slice(checkStart, nextJobStart)
+    expect(availabilityJob.match(/setFileExists\(/g)).toHaveLength(1)
+    expect(availabilityJob).toMatch(/enrichment\.commit\(gen,[^\n]*\{\s*if[\s\S]*?setFileExists\(current, exists\)/)
   })
 
   it('C3: 新增/修改源码无类型逃逸（动态拼接模式自扫描 useResourceEnrichment 与本测试文件）', () => {

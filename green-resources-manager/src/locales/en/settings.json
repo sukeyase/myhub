@@ -79,11 +79,11 @@
   },
   "safetyKey": {
     "title": "Safety Key",
-    "description": "Quickly minimize and open a safety webpage when pressing ESC",
+    "description": "Quickly minimize and open a safety webpage when using the safety key",
     "shortcutTitle": "Safety Key Shortcut",
     "shortcutDesc": "Enter a custom safety key shortcut (e.g., Esc, Ctrl+Q)",
     "urlTitle": "Safety Webpage URL",
-    "urlDesc": "The webpage URL to open when pressing ESC"
+    "urlDesc": "The webpage URL to open when using the safety key"
   },
   "showWindowShortcut": {
     "title": "Enable Show Window Shortcut",
@@ -153,7 +153,7 @@
     "safetyKeyShortcut": "Safety Key Shortcut",
     "safetyKeyShortcutDesc": "Enter a custom safety key shortcut (e.g., Esc, Ctrl+Q)",
     "safetyKeyUrl": "Safety Webpage URL",
-    "safetyKeyUrlDesc": "The webpage URL to open when pressing ESC",
+    "safetyKeyUrlDesc": "The webpage URL to open when using the safety key",
     "safetyKeyUrlPlaceholder": "Enter webpage URL",
     "resetSettings": "Reset All Settings",
     "resetSettingsDesc": "Restore all settings to default values, this action cannot be undone",
@@ -174,12 +174,12 @@
     "disguiseModeEnabled": "Disguise mode enabled, image covers and tags will be randomly replaced",
     "disguiseModeDisabled": "Disguise mode disabled, showing original covers and tags",
     "safetyKeyUpdated": "Safety Key Settings Updated",
-    "safetyKeyEnabled": "Safety key feature enabled, pressing ESC will quickly minimize app and game windows and open a safety webpage",
+    "safetyKeyEnabled": "Safety key feature enabled, using the safety key will quickly minimize app and game windows and open a safety webpage",
     "safetyKeyDisabled": "Safety key feature disabled",
     "safetyKeyEnabledSuccess": "Safety key global shortcut enabled",
     "safetyKeyDisabledSuccess": "Safety key global shortcut disabled",
     "safetyKeyFailed": "Safety Key Settings Failed",
-    "safetyKeyFailedDetail": "Cannot register ESC global shortcut, may be occupied by another application",
+    "safetyKeyFailedDetail": "Cannot register the global safety key, may be occupied by another application",
     "showWindowShortcutUpdated": "Shortcut Settings Updated",
     "showWindowShortcutEnabled": "Show window shortcut feature enabled",
     "showWindowShortcutDisabled": "Show window shortcut feature disabled",

@@ -124,8 +124,6 @@ class SaveManager {
   filePaths: Record<string, string>
   thumbnailDirectories: Record<string, string>
   defaultData: Record<string, any>
-  // 数据缓存
-  dataCache: Record<string, any> = {}
   // 设置缓存
   settingsCache: Record<string, any> | null = null
   settingsCacheDirty: boolean = false  // 标记缓存是否已被修改，需要写入磁盘
@@ -437,131 +435,28 @@ class SaveManager {
     }
   }
 
-  /**
-   * 初始化数据文件
-   * 检查文件是否存在，如果不存在则创建默认文件
-   * @returns {Promise<void>}
-   */
   async initializeDataFiles() {
-    try {
-      // console.log('=== 初始化数据文件 ===')
-      
-      // 检查并创建各种数据文件
-      const dataTypes = ['games', 'images', 'videos', 'audios', 'websites', 'novels', 'settings', 'user', 'achievements', 'collections']
-      
-      for (const dataType of dataTypes) {
-        const filePath = this.filePaths[dataType]
-        const fileExists = await this.fileExists(filePath)
-        
-        if (!fileExists) {
-          console.log(`创建默认 ${dataType} 文件:`, filePath)
-          await this.createDefaultDataFile(dataType)
-        } else {
-          //文件存在，啥也不用干
-          // console.log(`✅ ${dataType} 文件已存在:`, filePath)
-        }
-      }
-    } catch (error) {
-      console.error('初始化数据文件失败:', error)
-      throw error
-    }
-  }
+    const api = window.electronAPI
+    if (!api?.checkFileExists || !api.writeJsonFile) return
 
-  /**
-   * 检查文件是否存在
-   * @param {string} filePath - 文件路径
-   * @returns {Promise<boolean>} 文件是否存在
-   */
-  async fileExists(filePath) {
-    try {
-      if (window.electronAPI && window.electronAPI.readJsonFile) {
-        const result = await window.electronAPI.readJsonFile(filePath)
-        return result.success
-      } else {
-        // 浏览器环境下的降级处理
-        return false
-      }
-    } catch (error) {
-      return false
+    // SQLite owns the resource library. Only create files still used by current startup/legacy import.
+    const initial = {
+      settings: { settings: this.defaultData.settings },
+      user: {
+        user: { name: '', joinDate: new Date().toISOString(), loginHistory: [], checkInDays: [], totalUsageTime: 0 },
+      },
+      achievements: { achievements: { unlockedAchievements: {}, lastCheckTime: new Date().toISOString() } },
+      collections: { collections: [] },
     }
-  }
-
-  /**
-   * 创建默认数据文件
-   * @param {string} dataType - 数据类型
-   * @returns {Promise<boolean>} 创建是否成功
-   */
-  async createDefaultDataFile(dataType) {
-    try {
-      const filePath = this.filePaths[dataType]
-      let defaultData = {}
-      
-      switch (dataType) {
-        case 'games':
-          defaultData = { games: [] }
-          break
-        case 'images':
-          defaultData = { images: [] }
-          break
-        case 'videos':
-          defaultData = { videos: [] }
-          break
-        case 'audios':
-          defaultData = { audios: [] }
-          break
-        case 'websites':
-          defaultData = { websites: [] }
-          break
-        case 'novels':
-          defaultData = { novels: [] }
-          break
-        case 'settings':
-          defaultData = { settings: this.defaultData.settings }
-          break
-        case 'user':
-          defaultData = { 
-            user: {
-              name: '',
-              joinDate: new Date().toISOString(),
-              loginHistory: [], // 登录时间队列，最多2个元素：[本次登录时间, 上一次登录时间]
-              checkInDays: [],
-              totalUsageTime: 0 // 总使用时长（秒）
-            }
-          }
-          break
-        case 'achievements':
-          defaultData = { 
-            achievements: {
-              unlockedAchievements: new Map(), // 存储已解锁的成就ID和状态
-              lastCheckTime: new Date().toISOString()
-            }
-          }
-          break
-        case 'collections':
-          defaultData = { collections: [] }
-          break
-        default:
-          console.warn('未知的数据类型:', dataType)
-          return false
+    for (const [key, contents] of Object.entries(initial)) {
+      const file = this.filePaths[key]
+      const existing = await api.checkFileExists(file)
+      if (!existing?.success || typeof existing.exists !== 'boolean') {
+        throw new Error('无法核对存档文件: ' + key)
       }
-      
-      // 写入默认数据
-      if (window.electronAPI && window.electronAPI.writeJsonFile) {
-        const result = await window.electronAPI.writeJsonFile(filePath, defaultData)
-        if (result.success) {
-          console.log(`✅ 默认 ${dataType} 文件创建成功:`, filePath)
-          return true
-        } else {
-          console.error(`❌ 创建默认 ${dataType} 文件失败:`, result.error)
-          return false
-        }
-      } else {
-        console.warn('Electron API 不可用，无法创建默认文件')
-        return false
-      }
-    } catch (error) {
-      console.error(`创建默认 ${dataType} 文件失败:`, error)
-      return false
+      if (existing.exists) continue
+      const created = await api.writeJsonFile(file, contents)
+      if (!created?.success) throw new Error('无法创建存档文件: ' + key)
     }
   }
 

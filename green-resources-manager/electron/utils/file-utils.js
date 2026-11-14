@@ -37,236 +37,127 @@ const { resolveJsonFilePath } = require('./path-resolution')
 const { resolveAppDataPath } = require('./data-root')
 const destructivePathGuard = require('./destructive-path-guard')
 
-/**
- * 写入 JSON 文件（带原子性写入和备份机制）
- * @param {string} filePath - 文件路径
- * @param {Object|string} data - 要写入的数据（对象或 JSON 字符串）
- * @returns {Promise<Object>} { success: boolean, error?: string }
- */
-async function writeJsonFile(filePath, data) {
-  let tempFilePath = null
+const pendingJsonWrites = new Map()
+const jsonBackupSuffix = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(?:-\d+)?$/
 
-  try {
-    // R5 v3：路径语义修复——configs/ 静态配置走应用配置根（开发=项目根，打包=win-unpacked），
-    // SaveData/ 等普通相对路径基于 process.cwd()；绝对路径原样；路径逃逸 fail-closed。
-    // 写入目标解析失败或逃逸 → 结构化写入失败，不回退其他危险目录。
-    const resolved = resolveJsonFilePath(filePath, { forWrite: true, forIO: true })
-    if (!resolved.path) {
-      return { success: false, error: resolved.error || '无效的文件路径' }
-    }
-    filePath = resolved.path
-    // 确保目录存在
-    const dir = path.dirname(filePath)
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true })
-    }
-    
-    // 生成临时文件路径
-    tempFilePath = filePath + '.tmp'
-    
-    // 验证数据是否可以序列化
-    let jsonString
-    try {
-      if (typeof data === 'string') {
-        jsonString = data
-      } else {
-        jsonString = JSON.stringify(data, null, 2)
-      }
-    } catch (serializeError) {
-      console.error('数据序列化失败:', serializeError)
-      return { success: false, error: `数据序列化失败: ${serializeError.message}` }
-    }
-    
-    // 第一步：先写入临时文件，并使用 fsync 确保数据真正写入磁盘
-    const tempFileHandle = fs.openSync(tempFilePath, 'w')
-    try {
-      const buffer = Buffer.from(jsonString, 'utf8')
-      fs.writeSync(tempFileHandle, buffer, 0, buffer.length)
-      // 强制同步到磁盘
-      fs.fsyncSync(tempFileHandle)
-      fs.closeSync(tempFileHandle)
-    } catch (writeError) {
-      try {
-        fs.closeSync(tempFileHandle)
-      } catch (closeError) {
-        // 忽略关闭错误
-      }
-      throw writeError
-    }
-    
-    // 第二步：验证临时文件写入成功
-    if (!fs.existsSync(tempFilePath)) {
-      console.error('临时文件写入后不存在!')
-      return { success: false, error: '临时文件写入失败' }
-    }
-    
-    const tempStats = fs.statSync(tempFilePath)
-    if (tempStats.size === 0) {
-      console.error('临时文件大小为0，写入失败')
-      try {
-        fs.unlinkSync(tempFilePath)
-      } catch (cleanupError) {
-        // 忽略清理错误
-      }
-      return { success: false, error: '临时文件写入失败（文件大小为0）' }
-    }
-    
-    // 验证临时文件的 JSON 格式是否正确
-    try {
-      const testData = fs.readFileSync(tempFilePath, 'utf8')
-      JSON.parse(testData)
-    } catch (parseError) {
-      console.error('临时文件 JSON 格式验证失败:', parseError)
-      try {
-        fs.unlinkSync(tempFilePath)
-      } catch (cleanupError) {
-        // 忽略清理错误
-      }
-      return { success: false, error: `临时文件 JSON 格式验证失败: ${parseError.message}` }
-    }
-    
-    // 第三步：创建备份文件（.backup.时间戳）
-    if (fs.existsSync(filePath)) {
-      try {
-        const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
-        const backupPath = `${filePath}.backup.${timestamp}`
-        fs.copyFileSync(filePath, backupPath)
-        console.log('✅ 已创建备份文件:', backupPath)
-        
-        // 清理旧备份（后台异步执行，不阻塞主线程）
-        setImmediate(() => {
-          try {
-            const dir = path.dirname(filePath)
-            const fileName = path.basename(filePath)
-            const backupPattern = `${fileName}.backup.`
-            
-            const files = fs.readdirSync(dir)
-            const backups = files
-              .filter(file => file.startsWith(backupPattern))
-              .map(file => {
-                const filePath = path.join(dir, file)
-                const stats = fs.statSync(filePath)
-                return {
-                  name: file,
-                  path: filePath,
-                  mtime: stats.mtime.getTime()
-                }
-              })
-              .sort((a, b) => b.mtime - a.mtime)
-            
-            // 删除超出数量的旧备份
-            if (backups.length > MAX_BACKUP_FILES) {
-              const toDelete = backups.slice(MAX_BACKUP_FILES)
-              for (const backup of toDelete) {
-                try {
-                  fs.unlinkSync(backup.path)
-                  console.log('🗑️ 已删除旧备份:', backup.name)
-                } catch (deleteError) {
-                  console.warn('删除旧备份失败:', backup.name, deleteError.message)
-                }
-              }
-            }
-          } catch (cleanupError) {
-            console.warn('清理旧备份失败（不影响使用）:', cleanupError.message)
-          }
-        })
-      } catch (backupError) {
-        console.warn('创建备份文件失败，继续执行:', backupError.message)
-      }
-    }
-    
-    // 第四步：创建 .old 文件（用于写入失败时的快速恢复）
-    let oldBackupPath = null
-    if (fs.existsSync(filePath)) {
-      oldBackupPath = filePath + '.old'
-      try {
-        if (fs.existsSync(oldBackupPath)) {
-          fs.unlinkSync(oldBackupPath)
-        }
-        fs.renameSync(filePath, oldBackupPath)
-      } catch (backupError) {
-        console.warn('创建旧文件备份失败，继续执行:', backupError.message)
-      }
-    }
-    
-    // 第五步：原子性替换 - 使用 renameSync 将临时文件重命名为目标文件
-    try {
-      fs.renameSync(tempFilePath, filePath)
-      tempFilePath = null // 标记已成功，不需要清理
-      
-      // 写入成功后，删除 .old 备份文件
-      if (oldBackupPath && fs.existsSync(oldBackupPath)) {
-        try {
-          fs.unlinkSync(oldBackupPath)
-        } catch (deleteError) {
-          console.warn('删除 .old 备份文件失败（不影响使用）:', deleteError.message)
-        }
-      }
-    } catch (renameError) {
-      // 如果重命名失败，尝试恢复原文件
-      if (oldBackupPath && fs.existsSync(oldBackupPath)) {
-        try {
-          fs.renameSync(oldBackupPath, filePath)
-          console.log('重命名失败，已恢复原文件')
-        } catch (restoreError) {
-          console.error('恢复原文件失败:', restoreError)
-        }
-      }
-      throw renameError
-    }
-    
-    // 最终验证：确认目标文件存在且有效
-    if (fs.existsSync(filePath)) {
-      const stats = fs.statSync(filePath)
-      if (stats.size === 0) {
-        console.error('目标文件大小为0!')
-        return { success: false, error: '目标文件写入失败（文件大小为0）' }
-      }
-    } else {
-      console.error('目标文件写入后不存在!')
-      return { success: false, error: '目标文件写入失败' }
-    }
-    
-    return { success: true }
-  } catch (error) {
-    console.error('写入 JSON 文件失败:', error)
-    console.error('错误堆栈:', error.stack)
-    
-    // 清理临时文件（如果存在）
-    if (tempFilePath && fs.existsSync(tempFilePath)) {
-      try {
-        fs.unlinkSync(tempFilePath)
-        console.log('已清理临时文件:', tempFilePath)
-      } catch (cleanupError) {
-        console.error('清理临时文件失败:', cleanupError)
-      }
-    }
-    
-    return { success: false, error: error.message }
+async function keepRecentJsonBackups(target) {
+  const dir = path.dirname(target)
+  const prefix = path.basename(target) + '.backup.'
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true })
+  const backups = entries
+    .filter(entry => entry.isFile() && entry.name.startsWith(prefix) && jsonBackupSuffix.test(entry.name.slice(prefix.length)))
+    .sort((left, right) => {
+      const leftStamp = left.name.slice(prefix.length)
+      const rightStamp = right.name.slice(prefix.length)
+      const timeOrder = rightStamp.slice(0, 24).localeCompare(leftStamp.slice(0, 24))
+      if (timeOrder) return timeOrder
+      return Number(rightStamp.slice(25)) - Number(leftStamp.slice(25))
+    })
+
+  for (const entry of backups.slice(MAX_BACKUP_FILES)) {
+    await fs.promises.unlink(path.join(dir, entry.name))
   }
 }
 
-/**
- * 读取 JSON 文件
- * @param {string} filePath - 文件路径
- * @returns {Promise<Object>} { success: boolean, data?: any, error?: string }
- */
-async function readJsonFile(filePath) {
+async function backUpJsonTarget(target) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  for (let suffix = 0; ; suffix++) {
+    const backup = target + '.backup.' + stamp + (suffix ? '-' + suffix : '')
+    try {
+      await fs.promises.copyFile(target, backup, fs.constants.COPYFILE_EXCL)
+      return true
+    } catch (error) {
+      if (error.code === 'ENOENT') return false
+      if (error.code !== 'EEXIST') {
+        console.warn('无法创建 JSON 备份:', error.message)
+        return false
+      }
+    }
+  }
+}
+
+async function commitJsonFile(target, content) {
+  let staging
   try {
-    // R5 v3：与 writeJsonFile 相同的路径语义（读取允许只读 asar 场景，但解析结果
-    // 优先外部 extraFiles configs；路径逃逸同样 fail-closed）
-    const resolved = resolveJsonFilePath(filePath, { forIO: true })
-    if (!resolved.path) {
-      return { success: false, error: resolved.error || '无效的文件路径' }
+    const dir = path.dirname(target)
+    await fs.promises.mkdir(dir, { recursive: true })
+    const current = await fs.promises.lstat(target).catch(error => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (current && !current.isFile()) return { success: false, error: 'JSON 写入目标必须是普通文件' }
+
+    const candidate = path.join(dir, '.json-write-' + require('node:crypto').randomUUID() + '.tmp')
+    const file = await fs.promises.open(candidate, 'wx', current?.mode)
+    staging = candidate
+    try {
+      await file.writeFile(content, 'utf8')
+      await file.sync()
+    } finally {
+      await file.close()
     }
-    if (!fs.existsSync(resolved.path)) {
-      return { success: false, error: '文件不存在' }
+
+    const backedUp = current && await backUpJsonTarget(target)
+    await fs.promises.rename(staging, target)
+    staging = undefined
+    if (backedUp) {
+      try {
+        await keepRecentJsonBackups(target)
+      } catch (error) {
+        console.warn('无法清理旧 JSON 备份:', error.message)
+      }
     }
-    
-    const data = JSON.parse(fs.readFileSync(resolved.path, 'utf8'))
-    return { success: true, data }
+    return { success: true }
   } catch (error) {
     return { success: false, error: error.message }
+  } finally {
+    if (staging) {
+      try {
+        await fs.promises.unlink(staging)
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.warn('无法清理 JSON 临时文件:', error.message)
+      }
+    }
+  }
+}
+
+async function writeJsonFile(filePath, data) {
+  let resolved
+  try {
+    resolved = resolveJsonFilePath(filePath, { forWrite: true, forIO: true })
+  } catch (error) {
+    return { success: false, error: error.message }
+  }
+  if (!resolved.path) return { success: false, error: resolved.error || '无效的文件路径' }
+
+  let content
+  try {
+    content = typeof data === 'string' ? data : JSON.stringify(data, null, 2)
+    JSON.parse(content)
+  } catch (error) {
+    return { success: false, error: '无效的 JSON 数据: ' + error.message }
+  }
+
+  const normalized = path.normalize(resolved.path)
+  const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized
+  const previous = pendingJsonWrites.get(key) || Promise.resolve()
+  const operation = previous.then(() => commitJsonFile(resolved.path, content))
+  pendingJsonWrites.set(key, operation)
+  try {
+    return await operation
+  } finally {
+    if (pendingJsonWrites.get(key) === operation) pendingJsonWrites.delete(key)
+  }
+}
+
+async function readJsonFile(filePath) {
+  try {
+    const resolved = resolveJsonFilePath(filePath, { forIO: true })
+    if (!resolved.path) return { success: false, error: resolved.error || '无效的文件路径' }
+    const content = await fs.promises.readFile(resolved.path, 'utf8')
+    return { success: true, data: JSON.parse(content) }
+  } catch (error) {
+    return { success: false, error: error.code === 'ENOENT' ? '文件不存在' : error.message }
   }
 }
 

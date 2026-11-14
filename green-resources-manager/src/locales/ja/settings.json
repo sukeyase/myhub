@@ -79,11 +79,11 @@
   },
   "safetyKey": {
     "title": "セーフティキー",
-    "description": "ESCキーを押すと素早く最小化してセーフティウェブページを開く",
+    "description": "セーフティキーを押すと素早く最小化してセーフティウェブページを開く",
     "shortcutTitle": "セーフティキーショートカット",
     "shortcutDesc": "カスタムセーフティキーショートカットを入力（例: Esc, Ctrl+Q）",
     "urlTitle": "セーフティウェブページURL",
-    "urlDesc": "ESCキーを押した時に開くウェブページのURL"
+    "urlDesc": "セーフティキーを押した時に開くウェブページのURL"
   },
   "showWindowShortcut": {
     "title": "ウィンドウ表示ショートカットを有効化",
@@ -153,7 +153,7 @@
     "safetyKeyShortcut": "セーフティキーショートカット",
     "safetyKeyShortcutDesc": "カスタムセーフティキーショートカットを入力（例: Esc, Ctrl+Q）",
     "safetyKeyUrl": "セーフティウェブページURL",
-    "safetyKeyUrlDesc": "ESCキーを押した時に開くウェブページのURL",
+    "safetyKeyUrlDesc": "セーフティキーを押した時に開くウェブページのURL",
     "safetyKeyUrlPlaceholder": "ウェブページURLを入力",
     "resetSettings": "すべての設定をリセット",
     "resetSettingsDesc": "すべての設定をデフォルト値に戻す、この操作は元に戻せません",
@@ -174,12 +174,12 @@
     "disguiseModeEnabled": "偽装モードが有効になり、画像カバーとタグがランダムに置き換えられます",
     "disguiseModeDisabled": "偽装モードが無効になり、元のカバーとタグが表示されます",
     "safetyKeyUpdated": "セーフティキー設定が更新されました",
-    "safetyKeyEnabled": "セーフティキー機能が有効になり、ESCキーを押すとアプリとゲームウィンドウが素早く最小化され、セーフティウェブページが開きます",
+    "safetyKeyEnabled": "セーフティキー機能が有効になり、セーフティキーを押すとアプリとゲームウィンドウが素早く最小化され、セーフティウェブページが開きます",
     "safetyKeyDisabled": "セーフティキー機能が無効になりました",
     "safetyKeyEnabledSuccess": "セーフティキーグローバルショートカットが有効になりました",
     "safetyKeyDisabledSuccess": "セーフティキーグローバルショートカットが無効になりました",
     "safetyKeyFailed": "セーフティキー設定に失敗しました",
-    "safetyKeyFailedDetail": "ESCグローバルショートカットを登録できません、他のアプリケーションで使用されている可能性があります",
+    "safetyKeyFailedDetail": "グローバルセーフティキーを登録できません、他のアプリケーションで使用されている可能性があります",
     "showWindowShortcutUpdated": "ショートカット設定が更新されました",
     "showWindowShortcutEnabled": "ウィンドウ表示ショートカット機能が有効になりました",
     "showWindowShortcutDisabled": "ウィンドウ表示ショートカット機能が無効になりました",
