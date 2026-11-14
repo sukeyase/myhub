@@ -208,6 +208,10 @@ export default {
       showPlaylist: false,
       isHidden: false,
       currentAudio: null,
+      playbackSequence: 0,
+      acceptedPlayback: 0,
+      mediaCommitTail: Promise.resolve(),
+      playbackReset: 0,
       listeners: []
     }
   },
@@ -305,7 +309,7 @@ export default {
         const b = bo || rb
         const r2 = await resolveResourceAvailability(b, audioItem.filePath, false)
         if (!r2.success || r2.status !== 'AVAILABLE') throw new Error(r2.status || 'FAIL')
-        await doPlay(r2.resolvedPath)
+        if (await doPlay(r2.resolvedPath) === false) throw new Error('PLAY_SUPERSEDED')
       })
 
       if (reqResult.disposition === 'NEW') {
@@ -333,33 +337,22 @@ export default {
     },
 
     async playAudio(audio) {
-      const oldPlaylist = [...this.playlist]
-      const oldIndex = this.currentIndex
-      const oldAudio = this.currentAudio
-      const existingIndex = oldPlaylist.findIndex(item => item.id === audio.id)
-      const candidateIndex = existingIndex === -1 ? oldPlaylist.length : existingIndex
+      const sequence = ++this.playbackSequence
       const binding = audio.storageBinding || null
       const res = await resolveResourceAvailability(binding, audio.filePath, false)
-      const doPlay = async (resolvedPath) => {
-        await this.playResolvedPath(audio, candidateIndex, resolvedPath)
-        if (existingIndex === -1) this.playlist = [...oldPlaylist, audio]
-        this.$emit('audio-started', audio)
-      }
+      if (sequence < this.acceptedPlayback) return false
+
+      const doPlay = resolvedPath => this.playResolvedPath(audio, -1, resolvedPath, sequence, true)
       if (res.success && res.status === 'AVAILABLE') {
-        try { await doPlay(res.resolvedPath) } catch (e) {
-          this.playlist = oldPlaylist; this.currentIndex = oldIndex; this.currentAudio = oldAudio
-          this.showNotification('play failed', '')
+        try {
+          return await doPlay(res.resolvedPath)
+        } catch (e) {
+          if (sequence === this.acceptedPlayback) this.showNotification('play failed', '')
           throw e
         }
-        return true
       }
       if (res.status === 'DRIVE_NOT_CONNECTED' || res.status === 'BINDING_UNRELIABLE') {
-        try {
-          return await this._handleDriveDialog(res, binding, audio, 'audio:' + audio.id, doPlay)
-        } catch (e) {
-          this.playlist = oldPlaylist; this.currentIndex = oldIndex; this.currentAudio = oldAudio
-          throw e
-        }
+        return this._handleDriveDialog(res, binding, audio, 'audio:' + audio.id, doPlay)
       }
       throw new Error(res.status || 'UNAVAILABLE')
     },
@@ -392,57 +385,93 @@ export default {
       })
     },
 
-    async playResolvedPath(candidate, candidateIndex, resolvedPath) {
-      const audioUrl = await this.getAudioUrl(resolvedPath)
-      const oldIndex = this.currentIndex
-      const oldAudio = this.currentAudio
-      const oldIsPlaying = this.isPlaying
-      const realEl = this.$refs.audioElement
-      const oldSrc = realEl.src
-      const oldTime = realEl.currentTime || 0
-      const oldPaused = realEl.paused
+    async playResolvedPath(candidate, candidateIndex, resolvedPath, sequence = ++this.playbackSequence, addToQueue = false) {
+      if (sequence < this.acceptedPlayback) return false
+      this.acceptedPlayback = sequence
+
       const tempAudio = new Audio()
+      let audioUrl
       try {
+        audioUrl = await this.getAudioUrl(resolvedPath)
+        if (sequence !== this.acceptedPlayback) return false
         await this.waitForMediaReady(tempAudio, audioUrl)
-        realEl.volume = this.isMuted ? 0 : this.volume
-        await this.waitForMediaReady(realEl, audioUrl)
-        await realEl.play()
-      } catch (e) {
-        realEl.src = oldSrc
-        if (oldSrc && oldSrc !== '') {
-          try { await this.waitForMediaReady(realEl, oldSrc) } catch (_) {}
-        }
-        realEl.currentTime = oldTime
-        if (oldPaused) {
-          realEl.pause()
-        } else {
-          try { await realEl.play() } catch (_) {}
-        }
-        this.currentIndex = oldIndex
-        this.currentAudio = oldAudio
-        this.isPlaying = oldIsPlaying
+      } catch {
+        if (sequence !== this.acceptedPlayback) return false
         throw new Error('PLAY_FAILED')
       } finally {
         try { tempAudio.pause() } catch (_) {}
         tempAudio.src = ''
         if (typeof tempAudio.load === 'function') { try { tempAudio.load() } catch (_) {} }
       }
-      this.currentIndex = candidateIndex
+
+      // Only one transaction can switch or restore the actual media element.
+      const commit = this.mediaCommitTail.then(() => {
+        if (sequence !== this.acceptedPlayback) return false
+        return this.commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue)
+      })
+      this.mediaCommitTail = commit.catch(() => {})
+      return commit
+    },
+
+    async commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue) {
+      const reset = this.playbackReset
+      const oldIsPlaying = this.isPlaying
+      const realEl = this.$refs.audioElement
+      const oldSrc = realEl.src
+      const oldTime = realEl.currentTime || 0
+      const oldPaused = realEl.paused
+      try {
+        realEl.volume = this.isMuted ? 0 : this.volume
+        await this.waitForMediaReady(realEl, audioUrl)
+        if (sequence === this.acceptedPlayback) await realEl.play()
+      } catch {
+        await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+        if (sequence !== this.acceptedPlayback) return false
+        throw new Error('PLAY_FAILED')
+      }
+      if (sequence !== this.acceptedPlayback) {
+        await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+        return false
+      }
+
+      const queueIndex = this.playlist.findIndex(item => item.id === candidate.id)
+      if (addToQueue && queueIndex === -1) {
+        this.currentIndex = this.playlist.length
+        this.playlist.push(candidate)
+      } else {
+        this.currentIndex = queueIndex === -1 ? candidateIndex : queueIndex
+      }
       this.currentAudio = candidate
       this.isPlaying = true
       dispatchAudioPlaybackConfirmed(candidate.activityRequestId || null)
       this.checkNocturneAchievement()
+      if (addToQueue) this.$emit('audio-started', candidate)
       return true
     },
 
+    async restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset) {
+      if (reset !== this.playbackReset) return
+      if (oldSrc) {
+        try { await this.waitForMediaReady(realEl, oldSrc) } catch (_) {}
+      } else {
+        realEl.src = oldSrc
+      }
+      if (reset !== this.playbackReset) return
+      realEl.currentTime = oldTime
+      if (oldPaused) realEl.pause()
+      else { try { await realEl.play() } catch (_) {} }
+      if (reset === this.playbackReset) this.isPlaying = oldIsPlaying
+    },
+
     async playQueuedTrack(candidate, candidateIndex, resourceKey) {
+      const sequence = ++this.playbackSequence
       const binding = candidate.storageBinding || null
       const res = await resolveResourceAvailability(binding, candidate.filePath, false)
-      const doPlay = async (resolvedPath) => {
-        await this.playResolvedPath(candidate, candidateIndex, resolvedPath)
-      }
+      if (sequence < this.acceptedPlayback) return false
+      const doPlay = resolvedPath => this.playResolvedPath(candidate, candidateIndex, resolvedPath, sequence)
       if (res.success && res.status === 'AVAILABLE') {
-        return doPlay(res.resolvedPath)
+        if (await doPlay(res.resolvedPath) === false) return false
+        return
       }
       if (res.status === 'DRIVE_NOT_CONNECTED' || res.status === 'BINDING_UNRELIABLE') {
         return this._handleDriveDialog(res, binding, candidate, resourceKey, doPlay)
@@ -506,14 +535,7 @@ export default {
           this.currentAudio = this.playlist[this.currentIndex]
           this.loadAndPlay()
         } else {
-          this.currentIndex = -1
-          this.currentAudio = null
-          this.isPlaying = false
-          const audioElement = this.$refs.audioElement
-          if (audioElement) {
-            audioElement.pause()
-            audioElement.src = ''
-          }
+          this.clearPlaylist()
         }
       }
 
@@ -521,6 +543,7 @@ export default {
     },
 
     clearPlaylist() {
+      this.invalidatePlayback()
       this.playlist = []
       this.currentIndex = -1
       this.currentAudio = null
@@ -531,6 +554,11 @@ export default {
         audioElement.src = ''
       }
       console.log('🧹 清空播放列表')
+    },
+
+    invalidatePlayback() {
+      this.acceptedPlayback = ++this.playbackSequence
+      this.playbackReset++
     },
 
     toggleShuffle() {
@@ -776,6 +804,7 @@ export default {
   },
 
   beforeUnmount() {
+    this.invalidatePlayback()
     this._layoutAlive = false
     window.removeEventListener('resize', this.positionCompact)
     window.visualViewport?.removeEventListener('resize', this.positionCompact)

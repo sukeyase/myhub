@@ -126,6 +126,8 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
   const needsLocalThumbnailUrl = (thumbnail: string): boolean =>
     !/^(?:\/|https?:\/\/|data:|file:)/.test(thumbnail)
 
+  const pendingThumbnailUrls = new Set<string>()
+
   const getThumbnailUrl = (thumbnail: string): string => {
     if (!thumbnail) return currentVideoCover()
 
@@ -133,6 +135,16 @@ export function useVideoThumbnail(options: VideoThumbnailOptions = {}) {
     const cached = cache.get(thumbnail)
     if (cached !== undefined) return cached
     if (!needsLocalThumbnailUrl(thumbnail)) return thumbnail
+
+    if (/^SaveData[\\/]/i.test(thumbnail) && window.electronAPI?.getFileUrl) {
+      if (!pendingThumbnailUrls.has(thumbnail)) {
+        pendingThumbnailUrls.add(thumbnail)
+        void window.electronAPI.getFileUrl(thumbnail).then(result => {
+          if (result?.success && result.url) cache.set(thumbnail, result.url)
+        }).catch(() => {}).finally(() => pendingThumbnailUrls.delete(thumbnail))
+      }
+      return currentVideoCover()
+    }
 
     const url = buildFileUrl(thumbnail)
     if (!url) return currentVideoCover()

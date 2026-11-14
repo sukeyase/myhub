@@ -41,6 +41,20 @@ describe('video folder scan', () => {
     await expect(getFolderVideos(folder('/films'))).resolves.toEqual([])
   })
 
+  it('re-scans the folder while retaining stored artwork for the same Windows episode path', async () => {
+    const listFiles = vi.fn().mockResolvedValueOnce({ success: true, files: ['第一集.mp4', '新一集.mp4'] })
+      .mockResolvedValueOnce({ success: false })
+    vi.stubGlobal('electronAPI', { listFiles })
+    const data: VideoFolder = {
+      ...folder('C:\\影视'),
+      folderVideos: [{ name: '第一集', path: 'c:\\影视\\第一集.mp4', size: 3, thumbnail: 'preserved.jpg', isGeneratingThumbnail: true }],
+    }
+
+    const getVideos = useVideoFolder().getFolderVideos
+    expect((await getVideos(data, true)).map(episode => episode.thumbnail)).toEqual(['preserved.jpg', null])
+    expect((await getVideos(data, true)).map(episode => episode.thumbnail)).toEqual(['preserved.jpg'])
+  })
+
   it('returns saved thumbnails and clears transient work on the returned list only', async () => {
     const listFiles = vi.fn()
     vi.stubGlobal('electronAPI', { listFiles })

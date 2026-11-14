@@ -250,7 +250,9 @@ describe('native application icon asset chain', () => {
     const notificationIconLine = systemHandlers.split(/\r?\n/).find((line) => line.includes('const iconPath = path.join'))
     expect(notificationIconLine).toMatch(/path\.join\(__dirname,\s*['"]\.\.\/\.\.\/public\/app-icon\.png['"]\)/)
     const tray = readProjectText('electron', 'tray', 'system-tray.js')
-    expect(tray).toContain("icon: nativeImage.createFromPath(path.join(__dirname, '../../public/app-icon.png'))")
+    expect(tray).toMatch(/const iconPath = path\.join\(__dirname,\s*['"]\.\.\/\.\.\/public\/app-icon\.png['"]\)/)
+    const showBalloon = tray.slice(tray.indexOf('function displayBalloon('), tray.indexOf('function registerIpcHandlers('))
+    expect(showBalloon).toMatch(/icon:\s*nativeImage\.createFromPath\(iconPath\)/)
   })
 
   it('classifies the known yellow legacy pixel as disallowed', () => {

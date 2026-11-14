@@ -8336,6 +8336,7 @@ export default defineComponent({
       const id = BaseResources.extractPrimitiveValue(selectedItem.id?.value ?? selectedItem.id)
       const original = scope.items.find(item => BaseResources.extractPrimitiveValue(item.id?.value ?? item.id) === id)
       const source = video.path
+      const folderPath = BaseResources.extractPrimitiveValue(selectedItem.resourcePath)
       const folderName = BaseResources.extractPrimitiveValue(selectedItem.name?.value ?? selectedItem.name) || '未命名'
       const cleanFolderName = folderName.replace(/[^\w\u4e00-\u9fa5\-_]/g, '_')
       const videoFileName = source.split(/[\\/]/).pop() || ''
@@ -8350,7 +8351,8 @@ export default defineComponent({
 
           const selectedVideo = selectedItem.folderVideos?.find(({ path }: { path: string }) => path === source)
           const originalVideo = original?.folderVideos?.find(({ path }: { path: string }) => path === source)
-          if (!isBatchSaveScopeCurrent(scope) || selectedVideo !== video || !originalVideo) {
+          if (!isBatchSaveScopeCurrent(scope) || selectedVideo !== video || !originalVideo ||
+              BaseResources.extractPrimitiveValue(original?.resourcePath) !== folderPath) {
             await videoThumbnailComposable.deleteOldThumbnail(thumbnail)
             return
           }

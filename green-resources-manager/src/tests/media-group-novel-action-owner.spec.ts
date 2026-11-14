@@ -102,6 +102,7 @@ function makeHostGameRow(id: string): Row {
     visitedSessions: [],
     playCount: 0,
     playTime: 0,
+    folderSize: 1,
     storageBinding: null,
   }
 }

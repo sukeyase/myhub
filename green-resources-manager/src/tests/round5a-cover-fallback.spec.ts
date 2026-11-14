@@ -566,6 +566,22 @@ describe('B5 useVideoThumbnail — 统一缩略图降级 FSM（固定 video）',
   })
 
 
+  it('resolves a stored relative cover against the active library before drawing it', async () => {
+    const { v, scope } = makeVideoThumbnail()
+    const relative = 'SaveData/covers/generated-video/synthetic.jpg'
+    const actual = 'file:///C:/library/SaveData/covers/generated-video/synthetic.jpg'
+    const getFileUrl = vi.fn().mockResolvedValue({ success: true, url: actual })
+    vi.stubGlobal('electronAPI', { getFileUrl })
+    try {
+      expect(v.getThumbnailUrl(relative)).toBe('themes/a/covers/video.svg')
+      await vi.waitFor(() => expect(v.getThumbnailUrl(relative)).toBe(actual))
+      expect(getFileUrl).toHaveBeenCalledExactlyOnceWith(relative)
+    } finally {
+      vi.unstubAllGlobals()
+      scope.stop()
+    }
+  })
+
   it('11. thumbnail 与 preview 状态互不污染', () => {
     const { scope, v } = makeVideoThumbnail()
     const img1 = imgWithSrc('file:///t1.png')

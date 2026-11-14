@@ -26,7 +26,7 @@
  * 不创建 pet-data.json。新代码不使用类型逃逸断言（双重断言或 any 别名）或编译器忽略指令；
  * 类型逃逸由 Part C 自扫描门禁（14f/14g）对 loader 与本测试文件共同强制。
  */
-import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref, type App, type Component, type ComponentPublicInstance, type Plugin, type Ref } from 'vue'
 import { createPinia, getActivePinia, setActivePinia, type Pinia } from 'pinia'
@@ -1120,6 +1120,10 @@ afterEach(async () => {
 })
 
 describe('真实 GRV 集成：预览请求边界（要求 1/3/4/6/7/8/13）', () => {
+  beforeAll(async () => {
+    await import('../components/GenericResourceView.vue')
+  }, 15000)
+
   it('B1: Manga 自目录 A 慢、B 快，只显示 B 且 pagesCount 只写当前身份（含 items 实例）', async () => {
     const calls: Array<{ path: string; d: Deferred<{ success: boolean; files?: string[] }> }> = []
     const listImageFilesImpl: ListFilesFn = async (dirPath) => {

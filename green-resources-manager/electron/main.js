@@ -374,7 +374,7 @@ if (!gotTheLock) {
     })
 
     // 创建系统托盘
-    systemTray.createTray(mainWindow, () => minimizeToTrayEnabled, (enabled) => { minimizeToTrayEnabled = enabled })
+    systemTray.createTray(() => mainWindowModule.getMainWindow())
     
     // 注册系统托盘相关的 IPC 处理器
     systemTray.registerIpcHandlers(

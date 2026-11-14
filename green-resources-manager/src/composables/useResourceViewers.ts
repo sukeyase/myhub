@@ -64,7 +64,7 @@ export interface ResourceViewerDeps {
   /** 游戏截图目录解析（生产 getGameScreenshotFolderPath）。 */
   getGameScreenshotFolderPath: (gameId: string, gameName: string, isElectronEnvironment: boolean) => Promise<string>
   /** Anime folderVideos 扫描（生产 useVideoFolder.getFolderVideos）。 */
-  getFolderVideos: (folder: VideoFolder) => Promise<FolderVideo[]>
+  getFolderVideos: (folder: VideoFolder, refresh?: boolean) => Promise<FolderVideo[]>
 }
 
 export interface ResourceViewerController {
@@ -120,13 +120,14 @@ function previewAreaOf(item: unknown): string | undefined {
   return typeof area === 'string' ? area : undefined
 }
 
-/** 构造 getFolderVideos 的最小 VideoFolder（生产只读取 folderPath；保持既有调用形态）。 */
+/** 目录扫描会按单集路径复用已保存的封面。 */
 function buildVideoFolder(item: unknown, folderPath: string): VideoFolder {
   return {
     id: toOptionalString(extractPrimitive(item, 'id')) ?? '',
     name: toOptionalString(extractPrimitive(item, 'name')) ?? '',
     folderPath,
     resourceType: toOptionalString(extractPrimitive(item, 'resourceType')),
+    folderVideos: extractPrimitive(item, 'folderVideos') as FolderVideo[] | undefined,
   }
 }
 
@@ -192,12 +193,11 @@ export function useResourceViewers(deps: ResourceViewerDeps): ResourceViewerCont
   async function loadAnimeFolderVideos(item: unknown, gen: number): Promise<void> {
     if (!isRecord(item)) return
     const folderPathValue = extractPrimitive(item, 'resourcePath') ?? extractPrimitive(item, 'folderPath')
-    const existingVideos = item['folderVideos']
-    if (!folderPathValue || existingVideos) return
+    if (!folderPathValue) return
     const folder = buildVideoFolder(item, typeof folderPathValue === 'string' ? folderPathValue : String(folderPathValue))
     try {
-      const videos = await deps.getFolderVideos(folder)
-      if (!isCurrentRequest(gen)) return
+      const videos = await deps.getFolderVideos(folder, true)
+      if (!isCurrentRequest(gen) || (extractPrimitive(item, 'resourcePath') ?? extractPrimitive(item, 'folderPath')) !== folderPathValue) return
       writeFolderVideos(item, videos)
       const same = findSameIdentity(item)
       if (same !== undefined) writeFolderVideos(same, videos)

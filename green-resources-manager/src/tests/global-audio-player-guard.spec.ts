@@ -622,6 +622,27 @@ describe('GlobalAudioPlayer guard', () => {
   // Direct entry tests
   // =========================================================================
   describe('Direct entry points', () => {
+    it('keeps the newer track playing when the older availability check completes last', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      let finishOlder!: (result: { success: boolean, status: string, resolvedPath: string }) => void
+      mockResolveResourceAvailability
+        .mockReturnValueOnce(new Promise(resolve => { finishOlder = resolve }))
+        .mockResolvedValueOnce({ success: true, status: 'AVAILABLE', resolvedPath: 'D:\\newer.mp3' })
+
+      const older = vm.playAudio(makeAudioItem({ id: 'older', filePath: 'D:\\older.mp3' }))
+      const newer = makeAudioItem({ id: 'newer', filePath: 'D:\\newer.mp3' })
+      await expect(vm.playAudio(newer)).resolves.toBe(true)
+      finishOlder({ success: true, status: 'AVAILABLE', resolvedPath: 'D:\\older.mp3' })
+
+      await expect(older).resolves.toBe(false)
+      expect(vm.currentAudio?.id).toBe('newer')
+      expect(vm.currentIndex).toBe(1)
+      expect(vm.playlist.map(item => item.id)).toEqual(['preloaded', 'newer'])
+      expect(vm.waitForMediaReady).toHaveBeenCalledTimes(2)
+      expect(wrapper.emitted('audio-started')).toEqual([[newer]])
+    })
+
     it('uses the resolved file URL in the installed app without reading the track into memory', async () => {
       mountPlayer()
       const vm = wrapper.vm as unknown as PlayerVM

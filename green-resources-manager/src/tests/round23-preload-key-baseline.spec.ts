@@ -90,6 +90,50 @@ it('actual preload exposes the independent semantic contract and stays inert bef
   expect(on).toHaveBeenCalledWith('app-ready', expect.any(Function))
 })
 
+it('requires three direct safety-key arguments and forwards them unchanged', () => {
+  const source = fs.readFileSync('electron/preload.js', 'utf8')
+  const accepted = preloadContract.analyzePreloadSemantics(source, manifest)
+  expect(accepted.ok, accepted.errors.join('\n')).toBe(true)
+  expect(manifest.defaultApis.invokes.filter((row: unknown) =>
+    Array.isArray(row) && row[0] === 'setSafetyKey'
+  )).toEqual([['setSafetyKey', 'set-safety-key', 3]])
+
+  const original = "setSafetyKey: (enabled, url, shortcut) => ipcRenderer.invoke('set-safety-key', enabled, url, shortcut)"
+  const invalid = [
+    "setSafetyKey: (enabled, url) => ipcRenderer.invoke('set-safety-key', enabled, url)",
+    "setSafetyKey: (enabled, url, shortcut) => ipcRenderer.invoke('set-safety-key', enabled, url)",
+    "setSafetyKey: (enabled, url, shortcut) => ipcRenderer.invoke('set-safety-key', enabled, shortcut, url)",
+    "setSafetyKey: (enabled, url, shortcut) => ipcRenderer.invoke('set-safety-key', enabled, url, 'Escape')",
+    "setSafetyKey: (enabled, url, shortcut) => ipcRenderer.invoke('set-safety-key', enabled, url, shortcut.trim())",
+  ]
+  for (const mutation of invalid) {
+    const result = preloadContract.analyzePreloadSemantics(replaceOnce(source, original, mutation), manifest)
+    expect(result.ok).toBe(false)
+    expect(result.errors.join('\n')).toContain('setSafetyKey')
+  }
+
+  const exposed: Array<Record<string, unknown>> = []
+  const invoke = vi.fn()
+  runInNewContext(source, {
+    require: (name: string) => {
+      if (name !== 'electron') throw new Error('unexpected preload dependency')
+      return {
+        contextBridge: { exposeInMainWorld: (_name: string, api: Record<string, unknown>) => exposed.push(api) },
+        ipcRenderer: { invoke, on: vi.fn(), removeListener: vi.fn(), removeAllListeners: vi.fn() },
+      }
+    },
+    window: { addEventListener: vi.fn() },
+    console: { log: vi.fn() },
+  })
+  expect(exposed).toHaveLength(1)
+  const setSafetyKey = exposed[0].setSafetyKey
+  if (typeof setSafetyKey !== 'function') throw new Error('missing setSafetyKey bridge')
+  const url = 'https://example.test/path?x=1&y=2'
+  const shortcut = '  Ctrl+Shift+F8  '
+  setSafetyKey(true, url, shortcut)
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('set-safety-key', true, url, shortcut)
+})
+
 it('rejects capability drift and same-key IPC channel or parameter changes', () => {
   const source = fs.readFileSync('electron/preload.js', 'utf8')
   const accepted = preloadContract.analyzePreloadSemantics(source, manifest)

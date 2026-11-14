@@ -137,7 +137,7 @@
       ["getMinimizeToTray", "get-minimize-to-tray", 0],
       ["checkForUpdates", "check-for-updates", 0],
       ["quitAndInstall", "quit-and-install", 0],
-      ["setSafetyKey", "set-safety-key", 2],
+      ["setSafetyKey", "set-safety-key", 3],
       ["backupSaveDataDirectory", "backup-save-data-directory", 2],
       ["saveCoverToFolder", "save-cover-to-folder", 4],
       ["saveCoverFromDataUrl", "save-cover-from-dataurl", 4],

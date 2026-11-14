@@ -1,212 +1,100 @@
-/**
- * ============================================================================
- * 系统托盘管理模块 (System Tray Manager)
- * ============================================================================
- * 
- * 功能说明：
- * 本模块负责管理系统托盘（系统通知区域图标），提供应用的后台运行和快速访问功能。
- * 支持最小化到托盘、托盘菜单、托盘通知等功能。
- * 
- * 主要功能：
- * 1. 创建和管理系统托盘图标
- * 2. 托盘右键菜单（显示主窗口、最小化到托盘、设置、退出）
- * 3. 托盘图标交互（单击、双击显示/隐藏主窗口）
- * 4. 托盘通知（显示系统通知气泡）
- * 5. 最小化到托盘功能管理
- * 6. 注册托盘相关的 IPC 处理器
- * 
- * 导出的函数：
- * - createTray()                创建系统托盘
- * - destroyTray()               销毁系统托盘
- * - getTray()                   获取托盘实例
- * - displayBalloon()            显示托盘通知
- * - registerIpcHandlers()      注册托盘相关的 IPC 处理器
- * 
- * IPC 处理器：
- * - create-tray                 创建系统托盘
- * - destroy-tray                销毁系统托盘
- * - set-tray-tooltip            设置托盘提示文本
- * - set-tray-context-menu       设置托盘右键菜单
- * - minimize-to-tray            最小化到托盘
- * - restore-from-tray           从托盘恢复
- * - set-minimize-to-tray        设置最小化到托盘功能
- * - get-minimize-to-tray        获取最小化到托盘功能状态
- * 
- * 托盘菜单功能：
- * - 显示主窗口：显示并聚焦主窗口
- * - 最小化到托盘：隐藏主窗口到托盘
- * - 设置：显示主窗口并跳转到设置页面
- * - 退出：退出应用
- * 
- * 托盘图标交互：
- * - 单击：切换主窗口显示/隐藏状态
- * - 双击：切换主窗口显示/隐藏状态
- * 
- * ============================================================================
- */
-
 const { Tray, Menu, nativeImage, app } = require('electron')
 const { secureHandle } = require('../utils/ipc-gate')
-const path = require('path')
+const path = require('node:path')
 
-// 托盘实例
+const productName = '藏宝箱'
+const iconPath = path.join(__dirname, '../../public/app-icon.png')
+const trayLabels = {
+  'zh-CN': ['显示主窗口', '最小化到托盘', '退出'],
+  'zh-TW': ['顯示主視窗', '縮小至系統匣', '結束'],
+  en: ['Show main window', 'Minimize to tray', 'Quit'],
+  ja: ['メインウィンドウを表示', 'トレイに最小化', '終了'],
+}
+
 let tray = null
 
-/**
- * 创建系统托盘
- * @param {BrowserWindow} mainWindow - 主窗口实例
- * @param {Function} getMinimizeToTrayEnabled - 获取最小化到托盘功能状态
- * @param {Function} setMinimizeToTrayEnabled - 设置最小化到托盘功能状态
- */
-function createTray(mainWindow, getMinimizeToTrayEnabled, setMinimizeToTrayEnabled) {
-  try {
-    // 如果托盘已存在，先销毁
-    if (tray) {
-      tray.destroy()
-      tray = null
-    }
+function getMenuLabels(locale) {
+  const tags = (locale || '').toLowerCase().split('-')
+  const language = tags[0]
+  if (language === 'en' || language === 'ja') return trayLabels[language]
+  if (language === 'zh' && tags.some(tag => ['hant', 'tw', 'hk', 'mo'].includes(tag))) {
+    return trayLabels['zh-TW']
+  }
+  return trayLabels['zh-CN']
+}
 
-    // 创建托盘图标
-    const iconPath = path.join(__dirname, '../../public/app-icon.png')
-    const trayIcon = nativeImage.createFromPath(iconPath)
-    
-    // 栅格资源无效时安全降级为空图标。
-    if (trayIcon.isEmpty()) {
-      console.warn('无法创建托盘图标，使用默认图标')
-      const defaultIcon = nativeImage.createEmpty()
-      tray = new Tray(defaultIcon)
-    } else {
-      tray = new Tray(trayIcon)
-    }
-    
-    // 设置托盘提示文本
-    tray.setToolTip('藏宝箱')
-    
-    // 创建托盘右键菜单
-    const contextMenu = Menu.buildFromTemplate([
-      {
-        label: '显示主窗口',
-        click: () => {
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.show()
-            mainWindow.focus()
-          }
-        }
-      },
-      {
-        label: '最小化到托盘',
-        click: () => {
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.hide()
-          }
-        }
-      },
+function getLiveWindow(getMainWindow) {
+  const window = getMainWindow()
+  return window && !window.isDestroyed() ? window : null
+}
+
+function showWindow(window) {
+  if (!window) return false
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+  return true
+}
+
+function hideWindow(window) {
+  if (!window) return false
+  window.hide()
+  return true
+}
+
+function createTray(getMainWindow) {
+  if (tray) return tray
+
+  const image = nativeImage.createFromPath(iconPath)
+  const icon = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image)
+  try {
+    const [show, hide, quit] = getMenuLabels(app.getLocale())
+    icon.setToolTip(productName)
+    icon.setContextMenu(Menu.buildFromTemplate([
+      { id: 'show-main-window', label: show, click: () => showWindow(getLiveWindow(getMainWindow)) },
+      { id: 'hide-main-window', label: hide, click: () => hideWindow(getLiveWindow(getMainWindow)) },
       { type: 'separator' },
-      {
-        label: '设置',
-        click: () => {
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.show()
-            mainWindow.focus()
-            // 跳转到设置页面
-            mainWindow.webContents.send('navigate-to-settings')
-          }
-        }
-      },
-      { type: 'separator' },
-      {
-        label: '退出',
-        click: () => {
-          // Explicit Quit bypasses tray hiding only after the exit barrier succeeds.
-          // Do not change the user's tray preference if they cancel preparation.
-          app.quit()
-        }
-      }
-    ])
-    
-    tray.setContextMenu(contextMenu)
-    
-    // 双击托盘图标显示主窗口
-    tray.on('double-click', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        if (mainWindow.isVisible()) {
-          mainWindow.hide()
-        } else {
-          mainWindow.show()
-          mainWindow.focus()
-        }
-      }
+      // Explicit quit still runs the application exit barrier.
+      { id: 'quit-app', label: quit, click: () => app.quit() },
+    ]))
+
+    // Electron delivers the first click of a double-click as the same activation.
+    icon.on('click', () => {
+      const window = getLiveWindow(getMainWindow)
+      if (!window) return
+      if (window.isVisible() && !window.isMinimized()) hideWindow(window)
+      else showWindow(window)
     })
-    
-    // 单击托盘图标显示/隐藏主窗口
-    tray.on('click', () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        if (mainWindow.isVisible()) {
-          mainWindow.hide()
-        } else {
-          mainWindow.show()
-          mainWindow.focus()
-        }
-      }
-    })
-    
-    console.log('系统托盘创建成功')
-    return tray
   } catch (error) {
-    console.error('创建系统托盘失败:', error)
+    icon.destroy()
     throw error
   }
+
+  tray = icon
+  return tray
 }
 
-/**
- * 销毁系统托盘
- */
 function destroyTray() {
-  if (tray) {
-    tray.destroy()
-    tray = null
-    console.log('系统托盘已销毁')
-  }
+  if (!tray) return
+  tray.destroy()
+  tray = null
 }
 
-/**
- * 获取托盘实例
- */
 function getTray() {
   return tray
 }
 
-/**
- * 显示托盘通知
- * @param {Object} options - 通知选项
- * @param {string} options.title - 通知标题
- * @param {string} options.content - 通知内容
- */
-function displayBalloon(options = {}) {
-  if (tray) {
-    const { title, content } = options
-    tray.displayBalloon({
-      title: title || '藏宝箱',
-      content: content || '',
-      icon: nativeImage.createFromPath(path.join(__dirname, '../../public/app-icon.png'))
-    })
-  }
+function displayBalloon({ title = productName, content = '' } = {}) {
+  tray?.displayBalloon({ title: title || productName, content: content || '', icon: nativeImage.createFromPath(iconPath) })
 }
 
-/**
- * 注册系统托盘相关的 IPC 处理器
- * @param {IpcMain} ipcMain - Electron IPC Main 对象
- * @param {Function} getMainWindow - 获取主窗口的函数
- * @param {Function} getMinimizeToTrayEnabled - 获取最小化到托盘功能状态
- * @param {Function} setMinimizeToTrayEnabled - 设置最小化到托盘功能状态
- */
+
 function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, setMinimizeToTrayEnabled) {
   // 创建系统托盘
   secureHandle(ipcMain, 'create-tray', async () => {
     try {
       if (!tray) {
-        const mainWindow = getMainWindow()
-        createTray(mainWindow, getMinimizeToTrayEnabled, setMinimizeToTrayEnabled)
+        createTray(getMainWindow)
         return { success: true, message: '系统托盘创建成功' }
       } else {
         return { success: true, message: '系统托盘已存在' }
@@ -266,9 +154,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   // 最小化到托盘
   secureHandle(ipcMain, 'minimize-to-tray', async () => {
     try {
-      const mainWindow = getMainWindow()
-      if (mainWindow && tray) {
-        mainWindow.hide()
+      if (tray && hideWindow(getLiveWindow(getMainWindow))) {
         return { success: true, message: '已最小化到系统托盘' }
       } else {
         return { success: false, error: '主窗口或系统托盘不存在' }
@@ -282,10 +168,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, getMinimizeToTrayEnabled, s
   // 从托盘恢复
   secureHandle(ipcMain, 'restore-from-tray', async () => {
     try {
-      const mainWindow = getMainWindow()
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.show()
-        mainWindow.focus()
+      if (showWindow(getLiveWindow(getMainWindow))) {
         return { success: true, message: '已从系统托盘恢复' }
       } else {
         return { success: false, error: '主窗口不存在' }

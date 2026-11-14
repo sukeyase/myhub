@@ -21,16 +21,21 @@ function episodePath(directory: string, entry: string): string {
 }
 
 export function useVideoFolder(_pageId?: string) {
-  async function getFolderVideos(folder: VideoFolder): Promise<FolderVideo[]> {
+  async function getFolderVideos(folder: VideoFolder, refresh = false): Promise<FolderVideo[]> {
     if (!folder?.folderPath) return []
 
-    if (Array.isArray(folder.folderVideos) && folder.folderVideos.length) {
-      return folder.folderVideos.map(video => ({ ...video, isGeneratingThumbnail: false }))
-    }
+    const saved = Array.isArray(folder.folderVideos)
+      ? folder.folderVideos.map(video => ({ ...video, isGeneratingThumbnail: false }))
+      : []
+    if (!refresh && saved.length) return saved
+
+    const windows = WINDOWS_DRIVE_PATH.test(folder.folderPath) || folder.folderPath.startsWith('\\\\') || folder.folderPath.startsWith('//')
+    const key = (path: string) => windows ? path.replace(/\\/g, '/').toLowerCase() : path
+    const byPath = new Map(saved.map(episode => [key(episode.path), episode]))
 
     try {
       const listing = await window.electronAPI?.listFiles?.(folder.folderPath)
-      if (!listing?.success || !Array.isArray(listing.files)) return []
+      if (!listing?.success || !Array.isArray(listing.files)) return saved
 
       const videos: FolderVideo[] = []
       for (const entry of listing.files) {
@@ -38,19 +43,20 @@ export function useVideoFolder(_pageId?: string) {
         if (!VIDEO_EXTENSION.test(candidate)) continue
 
         const path = episodePath(folder.folderPath, candidate)
+        const previous = byPath.get(key(path))
         const filename = path.slice(path.lastIndexOf('/') + 1)
         const extension = filename.lastIndexOf('.')
         videos.push({
           name: extension > 0 ? filename.slice(0, extension) : filename,
           path,
-          size: 0,
-          thumbnail: null,
+          size: previous?.size ?? 0,
+          thumbnail: previous?.thumbnail ?? null,
           isGeneratingThumbnail: false,
         })
       }
       return videos
     } catch {
-      return []
+      return saved
     }
   }
 

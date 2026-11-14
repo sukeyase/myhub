@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url)
 
 type ElectronBoundaryApp = EventEmitter & {
   getAppPath: () => string
+  getLocale: () => string
   quit: Mock<() => void>
 }
 
@@ -57,12 +58,15 @@ function installElectronModules() {
   const actions: string[] = []
   const app = new EventEmitter() as ElectronBoundaryApp
   app.getAppPath = vi.fn(() => process.cwd())
+  app.getLocale = vi.fn(() => 'zh-CN')
   const state: ElectronBoundaryState = { app, events, actions, windows: [], trays: [], applicationMenu: null }
 
   class MockBrowserWindow extends EventEmitter {
     webContents: any
     private destroyed = false
     private visible = false
+    minimized = false
+    restore = vi.fn(() => { this.minimized = false })
     loadURL: any
     loadFile: any
     show: any
@@ -91,6 +95,7 @@ function installElectronModules() {
 
     isDestroyed() { return this.destroyed }
     isVisible() { return this.visible }
+    isMinimized() { return this.minimized }
 
     close() {
       if (this.destroyed) return
@@ -206,7 +211,7 @@ function getMainMenuQuitItem(menu: any) {
 }
 
 function getTrayMenuQuitItem(menu: any) {
-  return menu.items.find((item: any) => item.label === '退出')
+  return menu.items.find((item: any) => item.id === 'quit-app')
 }
 
 const trustedWebContents = require('../../electron/utils/trusted-webcontents') as {
@@ -357,7 +362,7 @@ describe('主窗口关闭与应用退出合同', () => {
       displayBalloon,
     ) as any
 
-    tray = modules.systemTray.createTray(window, () => minimizeToTrayEnabled, setMinimizeToTrayEnabled)
+    tray = modules.systemTray.createTray(() => window)
     const quitItem = getTrayMenuQuitItem(tray.contextMenu)
     expect(quitItem).toBeDefined()
 
@@ -372,6 +377,45 @@ describe('主窗口关闭与应用退出合同', () => {
     expect(displayBalloon).not.toHaveBeenCalled()
     expect(modules.systemTray.getTray()).toBe(tray)
   })
+
+  it('托盘使用当前窗口与系统语言，一次双击只处理首次激活', () => {
+    const modules = installed!
+    vi.mocked(modules.state.app.getLocale).mockReturnValue('ja-JP')
+    const displayBalloon = vi.fn()
+    const createWindow = () => modules.mainWindow.createMainWindow(true, () => false, () => null, displayBalloon)
+    const first = createWindow()
+    let current = first
+    const tray = modules.systemTray.createTray(() => current)
+    const items = tray.contextMenu.items
+    expect(items.filter((item: { id?: string }) => item.id).map((item: { label: string }) => item.label))
+      .toEqual(['メインウィンドウを表示', 'トレイに最小化', '終了'])
+    expect(tray.setToolTip).toHaveBeenCalledWith('藏宝箱')
+    expect(modules.systemTray.createTray(() => current)).toBe(tray)
+    expect(modules.state.trays).toHaveLength(1)
+
+    first.close()
+    current = createWindow()
+    current.show.mockClear()
+    current.focus.mockClear()
+    current.minimized = true
+
+    items.find((item: { id?: string }) => item.id === 'show-main-window').click()
+    expect(current.restore).toHaveBeenCalledOnce()
+    expect(current.focus).toHaveBeenCalledOnce()
+    expect(first.focus).not.toHaveBeenCalled()
+
+    items.find((item: { id?: string }) => item.id === 'hide-main-window').click()
+    expect(current.isVisible()).toBe(false)
+
+    tray.emit('click')
+    tray.emit('double-click')
+    expect(current.isVisible()).toBe(true)
+    expect(current.show).toHaveBeenCalledTimes(2)
+    expect(current.hide).toHaveBeenCalledOnce()
+    tray.emit('click')
+    expect(current.isVisible()).toBe(false)
+  })
+
 
   it('退出意图监听由各自窗口注册和撤销，下一窗口不继承旧意图', () => {
     const modules = installed!
