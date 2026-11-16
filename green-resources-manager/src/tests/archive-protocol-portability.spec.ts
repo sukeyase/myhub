@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { createArchiveEntryUrl } from '../utils/archiveUrl'
 
 const require = createRequire(import.meta.url)
-const { parseArchiveRequestUrl, readArchiveEntryBuffer } = require('../../electron/utils/archive-protocol')
+const { parseArchiveRequestUrl, readArchiveEntryBuffer, openArchive } = require('../../electron/utils/archive-protocol')
 const AdmZip = require('adm-zip')
 
 describe('archive URL portability', () => {
@@ -31,7 +31,7 @@ describe('archive URL portability', () => {
   it('does not interpret an archive authority as a local file', () => {
     expect(parseArchiveRequestUrl('archive://example.com/tmp/book.cbz#1.jpg', 'linux')).toBeNull()
   })
-  it('reads real ZIP entry bytes for Unicode, spaces, percent and hash names', () => {
+  it('reads real ZIP entry bytes for Unicode, spaces, percent and hash names', async () => {
     const root = mkdtempSync(join(tmpdir(), 'grm-archive-'))
     try {
       const filePath = join(root, '漫画 #1 100%.cbz')
@@ -40,8 +40,29 @@ describe('archive URL portability', () => {
       const archive = new AdmZip()
       archive.addFile(entryName, bytes)
       archive.writeZip(filePath)
-      expect(readArchiveEntryBuffer(createArchiveEntryUrl(filePath, entryName))).toEqual(bytes)
-      expect(readArchiveEntryBuffer(createArchiveEntryUrl(filePath, 'missing.png'))).toEqual(Buffer.alloc(0))
+      expect(await readArchiveEntryBuffer(createArchiveEntryUrl(filePath, entryName))).toEqual(bytes)
+      expect(await readArchiveEntryBuffer(createArchiveEntryUrl(filePath, 'missing.png'))).toEqual(Buffer.alloc(0))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('shares a read across simultaneous requests and replaces cached data after the archive changes', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'myhub-archive-reload-'))
+    try {
+      const filePath = join(root, '漫画 #100%.cbz')
+      const rewrite = (message: string) => {
+        const archive = new AdmZip()
+        archive.addFile('2.png', Buffer.from(message))
+        archive.writeZip(filePath)
+      }
+      rewrite('old')
+      const [first, next] = await Promise.all([openArchive(filePath), openArchive(filePath)])
+      expect(first).toBe(next)
+      expect((await readArchiveEntryBuffer(createArchiveEntryUrl(filePath, '2.png'))).toString()).toBe('old')
+      rewrite('a larger replacement entry')
+      expect(await openArchive(filePath)).not.toBe(first)
+      expect((await readArchiveEntryBuffer(createArchiveEntryUrl(filePath, '2.png'))).toString()).toBe('a larger replacement entry')
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -346,12 +346,10 @@ if (!gotTheLock) {
     // 注册 archive 协议，用于 CBZ 漫画包内图片（archive:///path/to/file.cbz#entryName）
     const { readArchiveEntryBuffer } = require('./utils/archive-protocol')
     protocol.registerBufferProtocol('archive', (request, callback) => {
-      try {
-        callback(readArchiveEntryBuffer(request.url))
-      } catch (e) {
-        console.error('archive protocol error:', e)
+      void readArchiveEntryBuffer(request.url).then(callback, error => {
+        console.error('读取漫画页失败:', error.message)
         callback(Buffer.alloc(0))
-      }
+      })
     })
 
     // Phase 16: register web-contents-created BEFORE createWindow to catch main window

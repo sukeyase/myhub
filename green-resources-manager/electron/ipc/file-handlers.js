@@ -36,7 +36,6 @@ const fs = require('fs')
 const { secureHandle } = require('../utils/ipc-gate')
 const path = require('path')
 const { shell } = require('electron')
-const AdmZip = require('adm-zip')
 const { SUPPORTED_IMAGE_FORMATS, MAX_BACKUP_FILES } = require('../utils/constants')
 const { normalizePath } = require('../utils/path-utils')
 
@@ -202,8 +201,7 @@ function registerIpcHandlers(ipcMain, fileUtils, pathUtils) {
       if (!CBZ_ARCHIVE_EXT.includes(ext)) {
         return { success: false, error: '仅支持 .cbz 或 .zip 格式' }
       }
-      const bytes = await fs.promises.readFile(archivePath)
-      const zip = new AdmZip(bytes)
+      const zip = await require('../utils/archive-protocol').openArchive(archivePath)
       const entries = zip.getEntries()
       const files = entries
         .filter(e => !e.isDirectory)

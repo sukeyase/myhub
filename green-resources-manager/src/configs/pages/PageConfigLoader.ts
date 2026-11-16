@@ -74,6 +74,7 @@ interface PageOrderConfig {
   fileName: string
   order: number
   isDefault: boolean
+  isHidden?: boolean
 }
 
 /**
@@ -88,53 +89,42 @@ interface PageOrderConfig {
 
 // 页面配置文件名白名单（防止 fileName 注入任意路径）
 const PAGE_FILE_NAME_RE = /^[A-Za-z0-9._-]+\.json$/
+const PAGE_READ_BATCH_SIZE = 8
 
-// 动态读取所有JSON配置文件
-const loadAllPageConfigs = async (): Promise<{ metaConfigs: PageConfigMeta[], idToFileNameMap: Map<string, string>, fileNameToIdMap: Map<string, string> }> => {
-  // 结构化失败结果（不启用简化兜底）
-  const fail = (stage: string, detail: unknown): { metaConfigs: PageConfigMeta[], idToFileNameMap: Map<string, string>, fileNameToIdMap: Map<string, string> } => {
-    console.error(`[PageConfigLoader] 加载真实页面配置失败（${stage}）——不启用简化兜底，资源导航将为空直到配置恢复:`, detail)
-    return { metaConfigs: [], idToFileNameMap: new Map(), fileNameToIdMap: new Map() }
-  }
-
+async function loadAllPageConfigs(): Promise<Array<{ meta: PageConfigMeta; fileName: string }>> {
   try {
     // 读取页面顺序配置
     const pageOrderResult = await electronAPI.readJsonFile('configs/pages/pageOrder.json')
     if (!pageOrderResult.success || !pageOrderResult.data) {
-      return fail('pageOrder', pageOrderResult.error || 'pageOrder 缺失')
+      throw new Error(pageOrderResult.error || 'pageOrder 缺失')
     }
     if (!Array.isArray(pageOrderResult.data) || pageOrderResult.data.length === 0) {
-      return fail('pageOrder', 'pageOrder 数据不是非空数组')
+      throw new Error('pageOrder 数据不是非空数组')
     }
     const pageOrder = pageOrderResult.data as PageOrderConfig[]
 
-    // 读取所有页面配置文件
-    const pageConfigs: PageConfigMeta[] = []
-    const idToFileNameMap = new Map<string, string>()
-    const fileNameToIdMap = new Map<string, string>()
-
     for (const orderConfig of pageOrder) {
-      if (typeof orderConfig.fileName !== 'string' || !PAGE_FILE_NAME_RE.test(orderConfig.fileName)) {
-        throw new Error(`pageOrder 中包含非法 fileName: ${String(orderConfig.fileName)}`)
+      if (typeof orderConfig?.fileName !== 'string' || !PAGE_FILE_NAME_RE.test(orderConfig.fileName)) {
+        throw new Error(`pageOrder 中包含非法 fileName: ${String(orderConfig?.fileName)}`)
       }
-      const configResult = await electronAPI.readJsonFile(`configs/pages/${orderConfig.fileName}`)
-      if (!configResult.success || !configResult.data) {
-        throw new Error(`Failed to load page config ${orderConfig.fileName}: ${configResult.error}`)
-      }
-      const config = configResult.data as PageConfig
-      pageConfigs.push({
-        config,
-        order: orderConfig.order,
-        isDefault: orderConfig.isDefault,
-        isHidden: (orderConfig as any).isHidden
-      })
-      idToFileNameMap.set(config.id, orderConfig.fileName)
-      fileNameToIdMap.set(orderConfig.fileName, config.id)
     }
 
-    return { metaConfigs: pageConfigs, idToFileNameMap, fileNameToIdMap }
+    const entries: Array<{ meta: PageConfigMeta; fileName: string }> = []
+    for (let offset = 0; offset < pageOrder.length; offset += PAGE_READ_BATCH_SIZE) {
+      const wave = pageOrder.slice(offset, offset + PAGE_READ_BATCH_SIZE)
+      const results = await Promise.all(wave.map(async ({ fileName, order, isDefault, isHidden }) => {
+        const result = await electronAPI.readJsonFile(`configs/pages/${fileName}`)
+        if (!result.success || !result.data) {
+          throw new Error(`Failed to load page config ${fileName}: ${result.error}`)
+        }
+        return { fileName, meta: { config: result.data as PageConfig, order, isDefault, isHidden } }
+      }))
+      entries.push(...results)
+    }
+    return entries
   } catch (error) {
-    return fail('加载过程异常', error)
+    console.error('[PageConfigLoader] 加载真实页面配置失败，不启用简化兜底:', error)
+    return []
   }
 }
 
@@ -149,11 +139,11 @@ interface SavePageOrderItem {
 export class PageConfigLoader {
 	private static instance: PageConfigLoader
 	private configs: Map<string, PageConfig> = new Map()
-	private metaConfigs: PageConfigMeta[] = []
+	private orderedConfigs: PageConfigMeta[] = []
+	private firstMetaById: Map<string, PageConfigMeta> = new Map()
+	private fileOrderMetaById: Map<string, PageConfigMeta> = new Map()
 	private readyPromise: Promise<void> | null = null
-	// 存储文件名和配置ID的映射关系
-	private fileNameToIdMap: Map<string, string> = new Map()
-	// 反向映射：配置ID到文件名
+	private loadGeneration = 0
 	private idToFileNameMap: Map<string, string> = new Map()
 
 	private constructor() {
@@ -168,13 +158,29 @@ export class PageConfigLoader {
 	}
 
 	private async loadConfigs(): Promise<void> {
-		const { metaConfigs, idToFileNameMap, fileNameToIdMap } = await loadAllPageConfigs()
-		this.metaConfigs = metaConfigs
+		const generation = ++this.loadGeneration
+		const entries = await loadAllPageConfigs()
+		if (generation !== this.loadGeneration) return
+
+		const configs = new Map<string, PageConfig>()
+		const idToFileNameMap = new Map<string, string>()
+		const fileOrderMetaById = new Map<string, PageConfigMeta>()
+		for (const { meta, fileName } of entries) {
+			const id = meta.config.id
+			configs.set(id, meta.config)
+			idToFileNameMap.set(id, fileName)
+			if (!fileOrderMetaById.has(id)) fileOrderMetaById.set(id, meta)
+		}
+		const orderedConfigs = entries.map(entry => entry.meta).sort((a, b) => a.order - b.order)
+		const firstMetaById = new Map<string, PageConfigMeta>()
+		for (const meta of orderedConfigs) {
+			if (!firstMetaById.has(meta.config.id)) firstMetaById.set(meta.config.id, meta)
+		}
+		this.configs = configs
 		this.idToFileNameMap = idToFileNameMap
-		this.fileNameToIdMap = fileNameToIdMap
-		this.metaConfigs.forEach(meta => {
-			this.configs.set(meta.config.id, meta.config)
-		})
+		this.orderedConfigs = orderedConfigs
+		this.firstMetaById = firstMetaById
+		this.fileOrderMetaById = fileOrderMetaById
 	}
 
 	/**
@@ -199,7 +205,7 @@ export class PageConfigLoader {
 				if (!fileName) {
 					throw new Error(`Could not find file name for page ID: ${pageId}`)
 				}
-				const metaConfig = this.metaConfigs.find(m => m.config.id === pageId)
+				const metaConfig = this.fileOrderMetaById.get(pageId)
 				return {
 					fileName,
 					order: index + 1,
@@ -231,19 +237,19 @@ export class PageConfigLoader {
 	}
 
 	public getAllPageConfigs(): PageConfigMeta[] {
-		return [...this.metaConfigs].sort((a, b) => a.order - b.order)
+		return this.orderedConfigs.slice()
+	}
+
+	public getPageMeta(id: string): PageConfigMeta | undefined {
+		return this.firstMetaById.get(id)
 	}
 
 	public getVisiblePageConfigs(): PageConfigMeta[] {
-		return this.metaConfigs
-			.filter(meta => !meta.isHidden)
-			.sort((a, b) => a.order - b.order)
+		return this.orderedConfigs.filter(meta => !meta.isHidden)
 	}
 
 	public getDefaultPageConfigs(): PageConfigMeta[] {
-		return this.metaConfigs
-			.filter(meta => meta.isDefault)
-			.sort((a, b) => a.order - b.order)
+		return this.orderedConfigs.filter(meta => meta.isDefault)
 	}
 
 	public hasPage(id: string): boolean {
@@ -322,8 +328,7 @@ export const pageConfigLoader = PageConfigLoader.getInstance()
  * 根据 ID 获取页面配置
  */
 export function getPageConfigById(id: string): PageConfigMeta | undefined {
-	const meta = pageConfigLoader.getAllPageConfigs().find(meta => meta.config.id === id)
-	return meta
+	return pageConfigLoader.getPageMeta(id)
 }
 
 /**

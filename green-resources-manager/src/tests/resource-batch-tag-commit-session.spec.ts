@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, getActivePinia, setActivePinia, type Pinia } from 'pinia'
 import {
   createMemoryHistory,
@@ -855,6 +855,13 @@ function dialogIsVisible(dialog: VueWrapper): boolean {
   return publicProp(dialog, 'visible') === true
 }
 
+function dialogDom(dialog: VueWrapper): DOMWrapper<HTMLElement> {
+  const title = dialog.vm.$options.name === 'BatchAddTagDialog' ? '批量增加标签' : '批量删除标签'
+  const container = document.querySelector<HTMLElement>('[role="dialog"][aria-label="' + title + '"]')
+  if (!container) throw new Error('Expected the mounted batch-tag modal for ' + title)
+  return new DOMWrapper(container)
+}
+
 function dialogDraft(dialog: VueWrapper): string[] {
   const input = dialog.findComponent({ name: 'FunTagInput' })
   if (!input.exists()) throw new Error('Expected the real FunTagInput in the batch-tag dialog')
@@ -867,7 +874,7 @@ function dialogDraft(dialog: VueWrapper): string[] {
 
 async function enterTags(dialog: VueWrapper, tags: string[]): Promise<void> {
   for (const tag of tags) {
-    const input = dialog.find<HTMLInputElement>('input.fun-input')
+    const input = dialogDom(dialog).find<HTMLInputElement>('input.fun-input')
     if (!input.exists()) throw new Error('Expected the real FunInput inside FunTagInput')
     await input.setValue(tag)
     await input.trigger('keydown', { key: 'Enter', code: 'Enter' })
@@ -948,12 +955,12 @@ async function openBatchDialog(
   await activateResourceMenu(workspace, id, menuLabel)
   const dialog = dialogFor(workspace.wrapper, dialogName)
   expect(dialogIsVisible(dialog)).toBe(true)
-  expect(dialog.find('.btn-confirm').exists()).toBe(true)
+  expect(dialogDom(dialog).find('.fun-button--primary').exists()).toBe(true)
   return dialog
 }
 
 async function saveDialog(dialog: VueWrapper): Promise<void> {
-  const save = dialog.find<HTMLButtonElement>('.btn-confirm')
+  const save = dialogDom(dialog).find<HTMLButtonElement>('.fun-button--primary')
   if (!save.exists()) throw new Error('The real batch-tag dialog has no visible save button')
   await save.trigger('click')
   await flushOwnedWork()
@@ -1193,7 +1200,7 @@ describe('resource batch Tag write session: public GenericResourceView flow', ()
       await enterTags(dialogA, ['A Late Tag'])
       await saveDialog(dialogA)
       const callA = saveCall(workspace, 0)
-      await dialogA.find('.btn-cancel').trigger('click')
+      await dialogDom(dialogA).find('.fun-button--secondary').trigger('click')
       await flushOwnedWork()
 
       await toggleResourceSelection(workspace, 'alpha', false)

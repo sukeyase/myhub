@@ -301,6 +301,7 @@ function evaluateActualCommonJs(
       writeFile: async (p: string, content: string) => memoryFs.seedFile(p, content),
     } }
     if (request === 'node:path') return win32
+    if (filePath === PATH_UTILS_SOURCE && request === 'node:fs/promises') return { readFile: async () => { throw new Error('Unexpected file read in backup fixture') } }
     if (filePath === PATH_UTILS_SOURCE && request === 'node:url') return { pathToFileURL }
     if (filePath === FILE_HANDLERS_SOURCE && request === '../services/save-data-backup') {
       return evaluateActualCommonJs(BACKUP_SERVICE_SOURCE, memoryFs, handlers)
