@@ -385,7 +385,7 @@ export default {
       })
     },
 
-    async playResolvedPath(candidate, candidateIndex, resolvedPath, sequence = ++this.playbackSequence, addToQueue = false) {
+    async playResolvedPath(candidate, candidateIndex, resolvedPath, sequence = ++this.playbackSequence, addToQueue = false, requireQueueMembership = false) {
       if (sequence < this.acceptedPlayback) return false
       this.acceptedPlayback = sequence
 
@@ -407,29 +407,36 @@ export default {
       // Only one transaction can switch or restore the actual media element.
       const commit = this.mediaCommitTail.then(() => {
         if (sequence !== this.acceptedPlayback) return false
-        return this.commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue)
+        return this.commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue, requireQueueMembership)
       })
       this.mediaCommitTail = commit.catch(() => {})
       return commit
     },
 
-    async commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue) {
+    async commitAudioSource(candidate, candidateIndex, audioUrl, sequence, addToQueue, requireQueueMembership = false) {
       const reset = this.playbackReset
       const oldIsPlaying = this.isPlaying
       const realEl = this.$refs.audioElement
       const oldSrc = realEl.src
       const oldTime = realEl.currentTime || 0
       const oldPaused = realEl.paused
+      const isCurrent = () => sequence === this.acceptedPlayback &&
+        (addToQueue || !requireQueueMembership || this.playlist[candidateIndex] === candidate)
       try {
+        if (!isCurrent()) return false
         realEl.volume = this.isMuted ? 0 : this.volume
         await this.waitForMediaReady(realEl, audioUrl)
-        if (sequence === this.acceptedPlayback) await realEl.play()
+        if (!isCurrent()) {
+          await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
+          return false
+        }
+        await realEl.play()
       } catch {
         await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
-        if (sequence !== this.acceptedPlayback) return false
+        if (!isCurrent()) return false
         throw new Error('PLAY_FAILED')
       }
-      if (sequence !== this.acceptedPlayback) {
+      if (!isCurrent()) {
         await this.restoreAudioSource(realEl, oldSrc, oldTime, oldPaused, oldIsPlaying, reset)
         return false
       }
@@ -465,10 +472,11 @@ export default {
 
     async playQueuedTrack(candidate, candidateIndex, resourceKey) {
       const sequence = ++this.playbackSequence
+      const requireQueueMembership = this.playlist[candidateIndex] === candidate
       const binding = candidate.storageBinding || null
       const res = await resolveResourceAvailability(binding, candidate.filePath, false)
       if (sequence < this.acceptedPlayback) return false
-      const doPlay = resolvedPath => this.playResolvedPath(candidate, candidateIndex, resolvedPath, sequence)
+      const doPlay = resolvedPath => this.playResolvedPath(candidate, candidateIndex, resolvedPath, sequence, false, requireQueueMembership)
       if (res.success && res.status === 'AVAILABLE') {
         if (await doPlay(res.resolvedPath) === false) return false
         return
@@ -492,54 +500,94 @@ export default {
     },
 
     async togglePlayPause() {
-      if (!this.currentAudio) return; const el = this.$refs.audioElement; if (!el) return
-      try { if (this.isPlaying) el.pause(); else { if (el.src) await el.play(); else await this.loadAndPlay() } } catch (e) { throw e }
+      const audioElement = this.$refs.audioElement
+      if (!this.currentAudio || !audioElement) return
+
+      try {
+        if (this.isPlaying) audioElement.pause()
+        else if (audioElement.src) await audioElement.play()
+        else await this.loadAndPlay()
+      } catch (_) {
+        // Media events own playback state; failed play requests are contained here.
+      }
     },
 
     async previousTrack() {
-      if (!this.canGoPrevious) return; var i = this.currentIndex - 1
-      if (i < 0 && this.repeatMode === 'all') i = this.playlist.length - 1
-      if (i >= 0) await this.attemptTrackChange(i)
+      if (!this.canGoPrevious) return
+      let index = this.currentIndex - 1
+      if (index < 0 && this.repeatMode === 'all') index = this.playlist.length - 1
+      if (index < 0 || index >= this.playlist.length) return
+
+      try {
+        await this.attemptTrackChange(index)
+      } catch (_) {
+        // The existing playback transaction restores the prior source on failure.
+      }
     },
 
     async nextTrack() {
-      if (!this.canGoNext) return; var i = this.currentIndex + 1
-      if (i >= this.playlist.length && this.repeatMode === 'all') i = 0
-      if (i < this.playlist.length) await this.attemptTrackChange(i)
+      if (!this.canGoNext) return
+      let index = this.currentIndex + 1
+      if (index >= this.playlist.length && this.repeatMode === 'all') index = 0
+      if (index < 0 || index >= this.playlist.length) return
+
+      try {
+        await this.attemptTrackChange(index)
+      } catch (_) {
+        // The existing playback transaction restores the prior source on failure.
+      }
     },
 
     async playTrack(index) {
-      if (index < 0 || index >= this.playlist.length) return
-      await this.attemptTrackChange(index)
+      if (!Number.isInteger(index) || index < 0 || index >= this.playlist.length) return
+      try {
+        await this.attemptTrackChange(index)
+      } catch (_) {
+        // The existing playback transaction restores the prior source on failure.
+      }
     },
 
     addToPlaylist(audio) {
-      const exists = this.playlist.some(item => item.id === audio.id)
-      if (!exists) {
-        this.playlist.push(audio)
-        console.log('📋 添加到播放列表:', audio.name)
-      }
+      if (!audio || this.playlist.some(item => item.id === audio.id)) return
+      this.playlist.push(audio)
     },
 
-    removeFromPlaylist(index) {
-      if (index < 0 || index >= this.playlist.length) return
+    async removeFromPlaylist(index) {
+      if (!Number.isInteger(index) || index < 0 || index >= this.playlist.length) return
 
-      const removedAudio = this.playlist[index]
-      this.playlist.splice(index, 1)
+      const list = this.playlist
+      const removedAudio = list[index]
+      const oldCurrentAudio = this.currentAudio
+      const removesCurrent = removedAudio === oldCurrentAudio
 
-      if (index < this.currentIndex) {
-        this.currentIndex--
-      } else if (index === this.currentIndex) {
-        if (this.playlist.length > 0) {
-          this.currentIndex = Math.min(this.currentIndex, this.playlist.length - 1)
-          this.currentAudio = this.playlist[this.currentIndex]
-          this.loadAndPlay()
-        } else {
-          this.clearPlaylist()
-        }
+      if (!removesCurrent) {
+        list.splice(index, 1)
+        const currentIndex = oldCurrentAudio ? list.indexOf(oldCurrentAudio) : -1
+        if (currentIndex >= 0) this.currentIndex = currentIndex
+        else if (index < this.currentIndex) this.currentIndex -= 1
+        if (list.length === 0) this.clearPlaylist()
+        return
       }
 
-      console.log('🗑️ 从播放列表移除:', removedAudio.name)
+      if (list.length === 1) {
+        this.clearPlaylist()
+        return
+      }
+
+      const replacementIndex = index < list.length - 1 ? index + 1 : index - 1
+      const replacement = list[replacementIndex]
+      let accepted = false
+      try {
+        accepted = (await this.attemptTrackChange(replacementIndex)) !== false
+      } catch (_) {
+        accepted = false
+      }
+
+      if (!accepted || this.playlist !== list || list[index] !== removedAudio ||
+          list[replacementIndex] !== replacement || this.currentAudio !== replacement) return
+
+      list.splice(index, 1)
+      this.currentIndex = list.indexOf(replacement)
     },
 
     clearPlaylist() {
@@ -550,10 +598,14 @@ export default {
       this.isPlaying = false
       const audioElement = this.$refs.audioElement
       if (audioElement) {
-        audioElement.pause()
-        audioElement.src = ''
+        try {
+          audioElement.pause()
+          audioElement.removeAttribute('src')
+          if (typeof audioElement.load === 'function') audioElement.load()
+        } catch (_) {
+          // Queue clearing remains complete even if the browser rejects a media reset.
+        }
       }
-      console.log('🧹 清空播放列表')
     },
 
     invalidatePlayback() {
@@ -570,28 +622,27 @@ export default {
 
     shufflePlaylist() {
       const currentAudio = this.currentAudio
-      const shuffled = [...this.playlist]
+      const shuffled = this.playlist.slice()
 
       for (let i = shuffled.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
       }
 
-      const currentIndex = shuffled.findIndex(item => item.id === currentAudio.id)
-      if (currentIndex > 0) {
-        [shuffled[0], shuffled[currentIndex]] = [shuffled[currentIndex], shuffled[0]]
-        this.currentIndex = 0
+      if (currentAudio) {
+        const currentPosition = shuffled.indexOf(currentAudio)
+        if (currentPosition > 0) {
+          [shuffled[0], shuffled[currentPosition]] = [shuffled[currentPosition], shuffled[0]]
+        }
+        if (currentPosition >= 0) this.currentIndex = 0
       }
 
       this.playlist = shuffled
-      console.log('🔀 播放列表已随机排序')
     },
 
     toggleRepeat() {
-      const modes = ['none', 'one', 'all']
-      const currentModeIndex = modes.indexOf(this.repeatMode)
-      this.repeatMode = modes[(currentModeIndex + 1) % modes.length]
-      console.log('🔁 重复模式:', this.repeatMode)
+      this.repeatMode = this.repeatMode === 'none' ? 'one'
+        : this.repeatMode === 'one' ? 'all' : 'none'
     },
 
     seekTo(event) {
@@ -663,16 +714,24 @@ export default {
     },
 
     async onTrackEnded() {
-      console.log('🏁 音频播放结束')
+      if (!this.currentAudio) return
 
       if (this.repeatMode === 'one') {
         const audioElement = this.$refs.audioElement
         if (audioElement) {
-          audioElement.currentTime = 0
-          await audioElement.play()
+          try {
+            audioElement.currentTime = 0
+            await audioElement.play()
+          } catch (_) {
+            // A rejected replay request must not escape the ended event handler.
+          }
         }
       } else if (this.repeatMode === 'all' || this.currentIndex < this.playlist.length - 1) {
-        await this.nextTrack()
+        try {
+          await this.nextTrack()
+        } catch (_) {
+          // Track-change failures are contained by the existing playback transaction.
+        }
       } else {
         this.isPlaying = false
         this.$emit('playlist-ended')
@@ -751,15 +810,12 @@ export default {
 
     async checkNocturneAchievement() {
       try {
-        const now = new Date()
-        const currentHour = now.getHours()
-
+        const currentHour = new Date().getHours()
         if (currentHour >= 1 && currentHour < 6) {
-          console.log('🌙 检测到在半夜1点之后播放音乐，尝试解锁"夜曲"成就')
           await unlockAchievement('nocturne')
         }
-      } catch (error) {
-        console.error('检查夜曲成就失败:', error)
+      } catch (_) {
+        // Achievement storage failures do not escape the playback flow.
       }
     }
   },

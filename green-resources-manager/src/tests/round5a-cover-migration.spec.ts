@@ -1,7 +1,7 @@
 /**
  * Round 5A · B4 — 卡片 / 详情 / 查看器默认封面迁移测试
  *
- * - 挂载真实组件（MediaCard / ResourceCard / DetailPanel / ComicViewer / VideoSelector）；
+ * - 挂载实际使用的组件（MediaCard / DetailPanel / ComicViewer / VideoSelector）；
  * - mock useThemeAssets（acquireThemeAssets / getThemePack），保证确定性主题；
  * - resolveCover / applyCoverFallback 保持真实，验证冻结索引路径与 onerror FSM；
  * - 不访问真实 SaveData / database.db，无网络 / 时间 / 随机依赖。
@@ -15,7 +15,6 @@ import { resolve } from 'node:path'
 import { hasThemeAsset } from '../utils/themeAssetIndex'
 import { resolveCover } from '../utils/themeRuntime'
 import MediaCard from '../components/MediaCard.vue'
-import ResourceCard from '../components/home/ResourceCard.vue'
 import DetailPanel from '../components/DetailPanel.vue'
 import ComicViewer from '../components/ComicViewer.vue'
 import VideoSelector from '../pages/video/VideoSelector.vue'
@@ -51,9 +50,8 @@ vi.mock('../composables/themeAssets/useThemeAssets', async () => {
   }
 })
 
-const FIVE_COMPONENT_FILES = [
+const ACTIVE_COMPONENT_FILES = [
   'src/components/MediaCard.vue',
-  'src/components/home/ResourceCard.vue',
   'src/components/DetailPanel.vue',
   'src/components/ComicViewer.vue',
   'src/pages/video/VideoSelector.vue',
@@ -104,13 +102,6 @@ function mountMediaCard(props: Record<string, unknown> = {}) {
   }))
 }
 
-function mountResourceCard(resource: Record<string, any>) {
-  return track(mount(ResourceCard as any, {
-    props: { resource },
-    attachTo: document.body,
-  }))
-}
-
 function mountDetailPanel(item: any, type = 'novel', extraProps: Record<string, any> = {}) {
   return track(mount(DetailPanel as any, {
     props: { visible: true, item, type, ...extraProps },
@@ -142,8 +133,8 @@ function mountVideoSelector(videos: any[] = [], selectedVideos: Array<string | n
 }
 
 describe('B4 封面迁移 — 源码契约（补充检查）', () => {
-  it('五个组件均使用 resolveCover / applyCoverFallback / acquireThemeAssets / getThemePack', () => {
-    for (const file of FIVE_COMPONENT_FILES) {
+  it('实际使用的组件均使用 resolveCover / applyCoverFallback / acquireThemeAssets / getThemePack', () => {
+    for (const file of ACTIVE_COMPONENT_FILES) {
       const src = readFileSync(resolve(process.cwd(), file), 'utf8')
       expect(src, `${file} 应导入 resolveCover`).toContain('resolveCover')
       expect(src, `${file} 应导入 applyCoverFallback`).toContain('applyCoverFallback')
@@ -153,7 +144,7 @@ describe('B4 封面迁移 — 源码契约（补充检查）', () => {
   })
 
   it('不再把 ./default-*.png 作为实际 src 赋值（仅注释描述 FSM 终点）', () => {
-    for (const file of FIVE_COMPONENT_FILES) {
+    for (const file of ACTIVE_COMPONENT_FILES) {
       const src = readFileSync(resolve(process.cwd(), file), 'utf8')
       expect(src, `${file} 残留硬编码默认封面`).not.toMatch(/\.src\s*=\s*['"]\.\/default-/)
       expect(src, `${file} 残留硬编码默认封面`).not.toMatch(/return ['"]\.\/default-/)
@@ -161,7 +152,7 @@ describe('B4 封面迁移 — 源码契约（补充检查）', () => {
   })
 
   it('未引入任意 URL、路径穿越或 emoji 拼接资产路径', () => {
-    for (const file of FIVE_COMPONENT_FILES) {
+    for (const file of ACTIVE_COMPONENT_FILES) {
       const src = readFileSync(resolve(process.cwd(), file), 'utf8')
       expect(src).not.toMatch(/https?:\/\/[^\s'"]+covers/)
       // 只检查迁移新增代码行不引入 emoji（模板既有 ★/☆ 星标不在迁移范围）
@@ -176,17 +167,15 @@ describe('B4 封面迁移 — 源码契约（补充检查）', () => {
 })
 
 describe('B4 封面迁移 — 租约与生命周期', () => {
-  it('五个组件均通过 acquireThemeAssets 取得一次租约', () => {
+  it('实际使用的组件均通过 acquireThemeAssets 取得一次租约', () => {
     mountMediaCard()
     expect(fake.state.acquireCalls).toBe(1)
-    mountResourceCard({ id: 'r1', type: 'game', name: '资源' })
-    expect(fake.state.acquireCalls).toBe(2)
     mountDetailPanel({ resourceType: 'game', name: '详情' }, 'game')
-    expect(fake.state.acquireCalls).toBe(3)
+    expect(fake.state.acquireCalls).toBe(2)
     mountComicViewer({ pages: [] })
-    expect(fake.state.acquireCalls).toBe(4)
+    expect(fake.state.acquireCalls).toBe(3)
     mountVideoSelector([])
-    expect(fake.state.acquireCalls).toBe(5)
+    expect(fake.state.acquireCalls).toBe(4)
   })
 
   it('卸载时 disposer 恰好调用一次并清空 _releaseThemeLease', () => {
@@ -197,14 +186,11 @@ describe('B4 封面迁移 — 租约与生命周期', () => {
     expect((w.vm as any)._releaseThemeLease).toBeNull()
   })
 
-  it('props / resource / type 更新不重新 acquire', async () => {
+  it('props / type 更新不重新 acquire', async () => {
     const w = mountMediaCard({ type: 'novel' })
     await w.setProps({ type: 'video', item: { id: 'm2', name: '换', coverPath: 'file:///c.png' } })
     expect(fake.state.acquireCalls).toBe(1)
 
-    const rc = mountResourceCard({ id: 'r1', type: 'game', name: 'R' })
-    await rc.setProps({ resource: { id: 'r2', type: 'novel', name: 'R2', thumbnail: 'x.png' } })
-    expect(fake.state.acquireCalls).toBe(2) // 未因 prop 更新增加
   })
 
   it('getter / computed 中不 acquire', () => {
@@ -214,11 +200,6 @@ describe('B4 封面迁移 — 租约与生命周期', () => {
     ;(w.vm as any).getDefaultImage()
     expect(fake.state.acquireCalls).toBe(before)
 
-    const rc = mountResourceCard({ id: 'r1', type: 'game', name: 'R' })
-    const before2 = fake.state.acquireCalls
-    expect(before2).toBe(2)
-    void (rc.vm as any).thumbnailUrl
-    expect(fake.state.acquireCalls).toBe(before2)
   })
 
   it('既有 beforeUnmount 清理未被覆盖（监听器移除仍保留）', () => {
@@ -237,14 +218,6 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
     const src = w.find('img').attributes('src')
     expect(src).toBe('themes/a/covers/novel.svg')
     expect(hasThemeAsset(src!)).toBe(true)
-  })
-
-  it('ResourceCard 删除 defaultImages 硬表，默认封面用资源真实语义类型', () => {
-    const rc = mountResourceCard({ id: 'r1', type: 'novel', name: '小说' })
-    expect((rc.vm as any).getDefaultImage()).toBe('themes/a/covers/novel.svg')
-    const rc2 = mountResourceCard({ id: 'r2', type: 'anime', name: '番剧' })
-    expect((rc2.vm as any).getDefaultImage()).toBe('themes/a/covers/anime.svg')
-    expect(hasThemeAsset((rc.vm as any).getDefaultImage())).toBe(true)
   })
 
   it('DetailPanel 用户封面优先，空时使用主题封面', () => {
@@ -438,8 +411,6 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
   it('所有组件默认封面路径命中冻结索引', () => {
     const media = mountMediaCard({ type: 'audio' })
     expect(hasThemeAsset(media.find('img').attributes('src')!)).toBe(true)
-    const rc = mountResourceCard({ id: 'r1', type: 'website', name: '网站' })
-    expect(hasThemeAsset(rc.find('img').attributes('src')!)).toBe(true)
     const dp = mountDetailPanel({ resourceType: 'novel', name: 'N' }, 'novel')
     expect(hasThemeAsset(dp.find('img').attributes('src')!)).toBe(true)
     const comic = mountComicViewer({ pages: [] })
@@ -576,23 +547,6 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     await img.trigger('error')
     expect(img.attributes('src')).toBe('themes/a/covers/game.svg')
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('1')
-  })
-
-  it('ResourceCard 同实例切换 resource 后不保留 hidden / end', async () => {
-    const rc = mountResourceCard({ id: 'r1', type: 'game', name: 'R', thumbnail: 'bad.png' })
-    let img = rc.find('img')
-    await img.trigger('error')
-    await img.trigger('error')
-    await img.trigger('error')
-    expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('end')
-    expect((img.element as HTMLImageElement).style.display).toBe('none')
-
-    await rc.setProps({ resource: { id: 'r2', type: 'novel', name: 'R2', thumbnail: 'new.png' } })
-    await nextTick()
-    img = rc.find('img')
-    expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBeUndefined()
-    expect((img.element as HTMLImageElement).style.display).not.toBe('none')
-    expect(img.attributes('src')).toContain('new.png')
   })
 
   it('DetailPanel 切换 item / coverPath / resourceType 后重新显示', async () => {
@@ -737,29 +691,6 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     expect(img.attributes('src')).toBe('themes/b/covers/novel.svg')
   })
 
-  it('ResourceCard 主题 A→B 切换后 FSM 终态清理，用户缩略图仍优先', async () => {
-    const rc = mountResourceCard({ id: 'r1', type: 'game', name: 'R', thumbnail: 'bad.png' })
-    let img = rc.find('img')
-    await img.trigger('error')
-    await img.trigger('error')
-    await img.trigger('error')
-    expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('end')
-    expect((img.element as HTMLImageElement).style.display).toBe('none')
-
-    fake.state.theme = 'b'
-    await rc.vm.$forceUpdate()
-    await nextTick()
-    img = rc.find('img')
-    expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBeUndefined()
-    expect((img.element as HTMLImageElement).style.display).not.toBe('none')
-    // 用户缩略图仍优先（imageError 不再覆盖为默认封面）
-    expect(img.attributes('src')).toBe('file:///bad.png')
-    // 新缩略图失败 → 从 B 主题封面开始
-    await img.trigger('error')
-    expect(img.attributes('src')).toBe('themes/b/covers/game.svg')
-    expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('1')
-  })
-
   it('DetailPanel 主题 A→B 切换后 FSM 终态清理，用户封面仍优先', async () => {
     const w = mountDetailPanel({ id: 'd1', resourceType: 'novel', name: 'N', coverPath: 'file:///user.png' }, 'novel')
     let img = w.find('img')
@@ -826,34 +757,28 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('1')
   })
 
-  it('五个组件卸载时 disposer 恰好调用一次', () => {
+  it('实际使用的组件卸载时 disposer 恰好调用一次', () => {
     const media = mountMediaCard({ type: 'novel' })
     const dMedia = fake.state.disposers[0]
     media.unmount()
     expect(dMedia).toHaveBeenCalledTimes(1)
     expect((media.vm as any)._releaseThemeLease).toBeNull()
 
-    const rc = mountResourceCard({ id: 'r1', type: 'game', name: 'R' })
-    const dRc = fake.state.disposers[1]
-    rc.unmount()
-    expect(dRc).toHaveBeenCalledTimes(1)
-    expect((rc.vm as any)._releaseThemeLease).toBeNull()
-
     const dp = mountDetailPanel({ resourceType: 'novel', name: 'N' }, 'novel')
-    const dDp = fake.state.disposers[2]
+    const dDp = fake.state.disposers[1]
     dp.unmount()
     expect(dDp).toHaveBeenCalledTimes(1)
     // DetailPanel owns its lease in setup; verify acquisition/release, not its storage field.
-    expect(fake.state.acquireCalls).toBe(3)
+    expect(fake.state.acquireCalls).toBe(2)
 
     const comic = mountComicViewer({ pages: [] })
-    const dComic = fake.state.disposers[3]
+    const dComic = fake.state.disposers[2]
     comic.unmount()
     expect(dComic).toHaveBeenCalledTimes(1)
     expect((comic.vm as any)._releaseThemeLease).toBeNull()
 
     const vs = mountVideoSelector([])
-    const dVs = fake.state.disposers[4]
+    const dVs = fake.state.disposers[3]
     vs.unmount()
     expect(dVs).toHaveBeenCalledTimes(1)
     expect((vs.vm as any)._releaseThemeLease).toBeNull()

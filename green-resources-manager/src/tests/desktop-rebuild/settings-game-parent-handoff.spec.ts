@@ -133,6 +133,7 @@ const CANONICAL_SETTINGS_WITH_EMPTY_GAME_PATH = {
     },
   },
   autoCheckUpdates: true,
+  autoDownloadUpdates: false,
   appearance: {
     themeId: 'auto',
     accent: '',

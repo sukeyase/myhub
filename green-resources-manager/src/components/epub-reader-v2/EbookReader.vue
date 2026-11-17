@@ -664,7 +664,7 @@ export default {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  container: epub-reader / inline-size;
+  container: epub-reader / size;
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-family-base);
@@ -676,14 +676,14 @@ export default {
 #read { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 #read :deep(.epub-container) { max-width: 100%; overscroll-behavior: contain; }
 #read :deep(iframe) { display: block; border: 0; }
-.reader-footer { display: flex; justify-content: center; flex: 0 0 auto; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--surface-border-color, var(--border-color)); background: var(--surface-chrome-background, var(--bg-secondary)); }
-.reader-navigation { display: flex; align-items: center; justify-content: center; gap: 18px; width: min(760px, 100%); min-width: 0; }
-.btn-prev, .btn-next { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; gap: 6px; min-width: 96px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--action-secondary-border, var(--border-color)); border-radius: var(--radius-md); background: var(--action-secondary-bg, var(--bg-primary)); color: var(--text-primary); font-family: inherit; font-size: var(--control-font-size, var(--font-size-base)); font-weight: var(--control-action-font-weight, 500); line-height: var(--control-line-height, 1.5); cursor: pointer; }
+.reader-footer { display: flex; justify-content: center; flex: 0 0 auto; min-width: 0; padding: 8px 12px 4px; border-top: 1px solid var(--surface-border-color, var(--border-color)); background: var(--surface-chrome-background, var(--bg-secondary)); }
+.reader-navigation { display: flex; align-items: center; justify-content: center; gap: 8px; width: min(760px, 100%); min-width: 0; }
+.btn-prev, .btn-next { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; gap: 6px; min-width: 84px; min-height: 40px; padding: 8px 10px; border: 1px solid var(--action-secondary-border, var(--border-color)); border-radius: var(--radius-md); background: var(--action-secondary-bg, var(--bg-primary)); color: var(--text-primary); font-family: inherit; font-size: var(--control-font-size, var(--font-size-base)); font-weight: var(--control-action-font-weight, 500); line-height: var(--control-line-height, 1.5); cursor: pointer; }
 .btn-prev:hover:not(:disabled), .btn-next:hover:not(:disabled) { background: var(--action-secondary-hover, var(--bg-secondary)); }
 .btn-prev:disabled, .btn-next:disabled { color: var(--text-disabled); background: transparent; cursor: default; }
 .btn-prev:focus-visible, .btn-next:focus-visible, .progress:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.progress-section { display: flex; align-items: center; flex: 1 1 auto; gap: 10px; min-width: 0; }
-.page-info { flex: 0 0 auto; min-width: 3.5em; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: end; }
+.progress-section { display: flex; align-items: center; flex: 1 1 auto; gap: 6px; min-width: 0; }
+.page-info { flex: 0 0 auto; min-width: 3em; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: end; }
 .progress-wrapper { display: flex; align-items: center; flex: 1 1 auto; min-width: 48px; min-height: 32px; }
 .progress { width: 100%; min-width: 0; height: 6px; margin: 0; border: 0; border-radius: 100px; appearance: none; -webkit-appearance: none; background: linear-gradient(to right, var(--color-primary) 0 var(--epub-progress, 0%), var(--border-color-strong, var(--border-color)) var(--epub-progress, 0%) 100%); color: var(--color-primary); cursor: pointer; }
 .progress::-webkit-slider-thumb { width: 16px; height: 16px; border: 2px solid var(--bg-card); border-radius: 50%; appearance: none; -webkit-appearance: none; background: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
@@ -691,8 +691,8 @@ export default {
 .progress:disabled { background: var(--border-color); cursor: default; }
 .progress:disabled::-webkit-slider-thumb { background: var(--text-disabled); box-shadow: none; }
 .progress:disabled::-moz-range-thumb { background: var(--text-disabled); box-shadow: none; }
-.ebook > :deep(.epub-reader-settings) { position: relative; inset: auto; z-index: 2; flex: 0 0 auto; width: 100%; min-width: 0; background: var(--surface-chrome-background, var(--bg-secondary)); }
-@container epub-reader (max-width: 520px) {
+.ebook > :deep(.epub-reader-settings) { flex: 0 0 auto; width: 100%; min-width: 0; }
+@container epub-reader (max-width: 21rem) {
   .reader-footer { padding-inline: 10px; }
   .reader-navigation { flex-wrap: wrap; gap: 8px 12px; }
   .progress-section { order: 3; flex-basis: 100%; }

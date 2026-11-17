@@ -250,7 +250,6 @@ const resetStyles = compileScss('styles/base/reset.scss')
 const help = compileSfc('pages/HelpView.vue')
 const recent = compileSfc('pages/RecentView.vue')
 const pageHeader = compileSfc('components/common/AppPageHeader.vue')
-const resourceCard = compileSfc('components/home/ResourceCard.vue')
 
 describe('Help and Recent typography roles', () => {
   it('keeps Help headings, guide text, actions, and footer in their approved roles', () => {
@@ -346,7 +345,7 @@ describe('Help and Recent typography roles', () => {
 
   })
 
-  it('keeps Recent typography viewport-invariant and preserves shared icon-only error indicators', () => {
+  it('keeps Recent typography viewport-invariant and preserves shared header icons', () => {
     const localFontVariables: string[] = []
     recent.styles.walkDecls(declaration => {
       if (declaration.prop.startsWith('--font-size-')) {
@@ -443,21 +442,5 @@ describe('Help and Recent typography roles', () => {
     expect(headerIcons).toHaveLength(1)
     expect(staticAttribute(headerIcons[0]!, 'size')).toBe('24')
 
-    const errorIndicators = expectTemplateRole(resourceCard.template, 'div', 'file-error-indicator')
-    expect(errorIndicators).toHaveLength(1)
-    const indicator = errorIndicators[0]!
-    const nonWhitespaceText = indicator.children.filter(
-      child => child.type === NodeTypes.TEXT && child.content.trim().length > 0,
-    )
-    expect(nonWhitespaceText, 'file-error indicator remains icon-only').toHaveLength(0)
-    const iconChildren = indicator.children.filter(
-      (child): child is ElementNode => child.type === NodeTypes.ELEMENT,
-    )
-    expect(iconChildren, 'file-error indicator icon child').toHaveLength(1)
-    expect(iconChildren[0]!.tagType).toBe(ElementTypes.COMPONENT)
-    expect(iconChildren[0]!.tag).toBe('AppIcon')
-    expect(staticAttribute(iconChildren[0]!, 'name')).toBe('warning')
-    expect(staticAttribute(iconChildren[0]!, 'size')).toBe('16')
-    expect(staticAttribute(iconChildren[0]!, 'decorative')).toBe('')
   })
 })

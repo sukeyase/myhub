@@ -184,6 +184,7 @@ import SettingSlider from './SettingSlider.vue'
 import SettingFilePicker from './SettingFilePicker.vue'
 import FunShortcutInput from '../../fun-ui/data-input/ShortcutInput/FunShortcutInput.vue'
 import GameLaunchToolsSettings from './GameLaunchToolsSettings.vue'
+import { configuredScreenshotDirectory } from '../../composables/game/useGameScreenshot'
 
 type GameLaunchToolsSaveCallback = (
   registry: unknown,
@@ -855,38 +856,25 @@ export default {
       if (!this.gameSettingsCanAcceptInput) return
       const finishAcceptedWork = this.registerAcceptedNativeWork()
       if (!finishAcceptedWork) return
+      const screenshotPath = configuredScreenshotDirectory(this.settings)
       try {
-        if (window.electronAPI && window.electronAPI.openFolder) {
-          // 获取截图文件夹路径
-          let screenshotPath = ''
-          
-          if (this.settings.screenshotLocation === 'default') {
-            screenshotPath = 'SaveData/Game/Screenshots'
-          } else if (this.settings.screenshotLocation === 'custom') {
-            screenshotPath = this.settings.screenshotsPath
-          }
-          
-          if (!screenshotPath || screenshotPath.trim() === '') {
-            screenshotPath = 'SaveData/Game/Screenshots'
-          }
-          
-          console.log('尝试打开截图文件夹:', screenshotPath)
-          
-          // 确保目录存在
-          try {
-            if (window.electronAPI.ensureDirectory) {
-              const ensureResult = await window.electronAPI.ensureDirectory(screenshotPath)
+        const api = window.electronAPI
+        if (api?.openFolder) {
+          if (api.ensureDirectory) {
+            try {
+              const ensureResult = await api.ensureDirectory(screenshotPath)
+              if (!this.isGameSettingsOwnerActive()) return
               if (ensureResult.success) {
                 console.log('截图目录已确保存在:', screenshotPath)
               }
+            } catch (error) {
+              if (!this.isGameSettingsOwnerActive()) return
+              console.warn('创建截图目录失败:', error)
             }
-          } catch (error) {
             if (!this.isGameSettingsOwnerActive()) return
-            console.warn('创建截图目录失败:', error)
           }
-          
-          if (!this.isGameSettingsOwnerActive()) return
-          const result = await window.electronAPI.openFolder(screenshotPath)
+
+          const result = await api.openFolder(screenshotPath)
           if (!this.isGameSettingsOwnerActive()) return
           if (result.success) {
             console.log('截图文件夹已打开')
@@ -896,9 +884,7 @@ export default {
             notify.error('打开失败', `打开截图文件夹失败: ${result.error}`)
           }
         } else {
-          const screenshotPath = this.settings.screenshotLocation === 'default' 
-            ? 'SaveData/Game/Screenshots' 
-            : (this.settings.screenshotsPath || 'SaveData/Game/Screenshots')
+          if (!this.isGameSettingsOwnerActive()) return
           notify.info('截图文件夹路径', `${screenshotPath}\n\n在浏览器环境中无法直接打开文件夹，请手动导航到该路径`)
         }
       } catch (error: any) {

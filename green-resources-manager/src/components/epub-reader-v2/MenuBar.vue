@@ -167,90 +167,103 @@ defineExpose({ hideSetting, jumpTo, setFontColor })
 </template>
 
 <style scoped>
+/* Horizontal bottom toolbar; its popup stays inside the measured book frame. */
 .epub-reader-settings {
   position: relative;
-  flex: none;
-  border-inline-start: 1px solid var(--border-color);
-  background: var(--bg-secondary);
+  z-index: 2;
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  background: var(--surface-chrome-background, var(--bg-secondary));
+  color: var(--text-primary);
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
 }
-
 .epub-reader-settings__controls {
-  display: grid;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 4px 12px;
 }
-
 .epub-reader-settings__trigger {
+  flex: 0 0 auto;
   inline-size: var(--control-min-block-size, 2.75rem);
+  min-inline-size: var(--control-min-block-size, 2.75rem);
+  block-size: var(--control-min-block-size, 2.75rem);
+  min-block-size: var(--control-min-block-size, 2.75rem);
   padding: 0;
-  aspect-ratio: 1;
 }
-
 .epub-reader-settings__panel {
   position: absolute;
-  inset-block: 0;
-  inset-inline-end: 100%;
+  inset-block-start: auto;
+  inset-block-end: calc(100% + 8px);
+  inset-inline-start: auto;
+  inset-inline-end: 8px;
   z-index: 11;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  inline-size: min(19rem, calc(100vi - 7rem));
-  border-inline-start: 1px solid var(--border-color);
+  inline-size: min(20rem, calc(100% - 16px));
+  max-block-size: min(23rem, calc(100cqb - var(--control-min-block-size, 2.75rem) - 28px));
+  min-block-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg);
   background: var(--surface-popover-background, var(--bg-popover));
+  background-image: var(--surface-sheet-highlight, none);
   color: var(--text-primary);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-md));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
 }
-
 .epub-reader-settings__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-xs) var(--spacing-md);
-  border-block-end: 1px solid var(--border-color);
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
 }
-
 .epub-reader-settings__header h2 {
+  min-inline-size: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
 }
-
+.epub-reader-settings__close { flex: 0 0 auto; }
 .epub-reader-settings__choices {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-md);
+  flex: 1 1 auto;
+  gap: 8px;
   min-block-size: 0;
+  padding: 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
-
 .epub-reader-settings__option {
   justify-content: flex-start;
+  gap: 8px;
+  min-inline-size: 0;
   text-align: start;
   white-space: normal;
 }
-
-.epub-reader-settings__option[aria-pressed="true"] {
-  border-color: var(--color-primary);
-}
-
+.epub-reader-settings__option[aria-pressed="true"] { border-color: var(--color-primary); }
+.epub-reader-settings__trigger:focus-visible,
+.epub-reader-settings__close:focus-visible,
+.epub-reader-settings__option:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .epub-reader-settings__preview,
-.epub-reader-settings__swatch {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  inline-size: 2rem;
-}
-
-.epub-reader-settings__swatch {
-  block-size: 1.5rem;
-  box-sizing: border-box;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-}
-
-.epub-reader-settings__name {
-  flex: 1;
-  overflow-wrap: anywhere;
+.epub-reader-settings__swatch { display: inline-grid; place-items: center; flex: 0 0 auto; inline-size: 2rem; }
+.epub-reader-settings__swatch { block-size: 1.5rem; box-sizing: border-box; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.epub-reader-settings__name { flex: 1 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
+@container epub-reader (max-width: 21rem) {
+  .epub-reader-settings__choices { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

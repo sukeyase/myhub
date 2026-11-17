@@ -168,6 +168,7 @@ function expectedCanonicalNovelSnapshot(fontSize: number): SettingsSnapshot {
   return {
     ...cloneValue(UNRELATED_SETTINGS),
     autoCheckUpdates: true,
+    autoDownloadUpdates: false,
     appearance: cloneValue(DEFAULT_APPEARANCE),
     game: {
       listPageSize: 20,

@@ -134,4 +134,32 @@ describe('Personalization exit owns local drafts and native image picker', () =>
     await flushPromises()
     expect(f.updateBackground).not.toHaveBeenCalled()
   })
+
+  it('suppresses text input and blur publication after the owner ends', async () => {
+    const f = fixture()
+    const [title, subtitle] = f.wrapper.findAll('input:not([readonly])')
+    await title.setValue('Draft title')
+    await subtitle.setValue('Draft subtitle')
+    const vm = f.wrapper.vm as unknown as {
+      localCustomAppTitle: string
+      localCustomAppSubtitle: string
+      onCustomAppTitleInput(value: string): void
+      onCustomAppSubtitleInput(value: string): void
+      onCustomAppTitleBlur(): void
+      onCustomAppSubtitleBlur(): void
+    }
+    const dispatchEvent = vi.spyOn(window, 'dispatchEvent')
+    f.wrapper.unmount()
+    wrappers.splice(wrappers.indexOf(f.wrapper), 1)
+
+    vm.onCustomAppTitleInput('Late title')
+    vm.onCustomAppSubtitleInput('Late subtitle')
+    vm.onCustomAppTitleBlur()
+    vm.onCustomAppSubtitleBlur()
+
+    expect(vm.localCustomAppTitle).toBe('Draft title')
+    expect(vm.localCustomAppSubtitle).toBe('Draft subtitle')
+    expect(f.wrapper.emitted('update:settings')).toBeUndefined()
+    expect(dispatchEvent).not.toHaveBeenCalled()
+  })
 })

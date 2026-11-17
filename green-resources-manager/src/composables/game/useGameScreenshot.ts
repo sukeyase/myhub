@@ -3,7 +3,7 @@ import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue'
 import saveManager from '../../utils/SaveManager.ts'
 import notify from '../../utils/NotificationService.ts'
 
-function configuredScreenshotDirectory(settings: { screenshotLocation?: unknown; screenshotsPath?: unknown } | null | undefined) {
+export function configuredScreenshotDirectory(settings: { screenshotLocation?: unknown; screenshotsPath?: unknown } | null | undefined) {
   const fallback = saveManager.dataDirectory + '/Game/Screenshots'
   if (settings?.screenshotLocation === 'default') return fallback
   return typeof settings?.screenshotsPath === 'string' && settings.screenshotsPath.trim()
@@ -51,41 +51,64 @@ export async function getGameScreenshotFolderPath(
  */
 export function useGameScreenshot(
   isElectronEnvironment: Ref<boolean>,
-  getRunningGames: () => Map<string, any>, // 获取运行中游戏的函数
-  onScreenshotSuccess?: (result: { gameId?: string; filepath: string }) => void // 截图成功后的回调
+  getRunningGames: () => Map<string, any>,
+  onScreenshotSuccess?: (result: { gameId?: string; filepath: string }) => void
 ) {
   const isScreenshotInProgress = ref(false)
   const lastScreenshotTime = ref(0)
   let ownerDisposed = false
   const notificationTimers = new Set<ReturnType<typeof setTimeout>>()
 
+  function runBestEffort(action: () => unknown) {
+    try {
+      const result = action() as any
+      if (result && typeof result.then === 'function') {
+        void Promise.resolve(result).catch(() => undefined)
+      }
+    } catch {
+      // Sound, callbacks, and notifications must not delay or fail capture.
+    }
+  }
+
   function scheduleNotification(callback: () => void) {
     if (ownerDisposed) return
 
-    const timer = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout>
+    timer = setTimeout(() => {
       notificationTimers.delete(timer)
       if (ownerDisposed) return
-      callback()
+      runBestEffort(callback)
     }, 100)
     notificationTimers.add(timer)
+  }
+
+  function clearNotificationTimers() {
+    for (const timer of notificationTimers) clearTimeout(timer)
+    notificationTimers.clear()
   }
 
   function disposeScreenshotOwner() {
     if (ownerDisposed) return
     ownerDisposed = true
-    for (const timer of notificationTimers) {
-      clearTimeout(timer)
-    }
-    notificationTimers.clear()
+    clearNotificationTimers()
   }
 
   if (getCurrentScope()) onScopeDispose(disposeScreenshotOwner)
+
+  function getNativeApi() {
+    return typeof window === 'undefined' ? undefined : window.electronAPI
+  }
+
+  function showAlert(message: string) {
+    runBestEffort(() => alert(message))
+  }
 
   /**
    * 播放截图音效
    */
   function playScreenshotSound() {
-    playInterfaceCue('screenshot')
+    if (ownerDisposed) return
+    runBestEffort(() => playInterfaceCue('screenshot'))
   }
 
   /**
@@ -109,145 +132,119 @@ export function useGameScreenshot(
   function serializeRunningGames(runningGamesMap: Map<string, any>) {
     const runningGamesInfo: Record<string, any> = {}
     for (const [gameId, runtimeGameData] of runningGamesMap) {
-      const gameData = {
-        id: String(runtimeGameData.id),
-        pid: Number(runtimeGameData.pid),
-        windowTitles: Array.isArray(runtimeGameData.windowTitles)
-          ? runtimeGameData.windowTitles.map((title: string) => String(title)).filter((title: string) => title)
+      const id = String(gameId)
+      runningGamesInfo[id] = {
+        id,
+        pid: Number(runtimeGameData?.pid),
+        windowTitles: Array.isArray(runtimeGameData?.windowTitles)
+          ? runtimeGameData.windowTitles.map((title: unknown) => String(title)).filter((title: string) => title.length > 0)
           : [],
-        gameName: runtimeGameData.gameName ? String(runtimeGameData.gameName) : null,
-        startTime: Number(runtimeGameData.startTime)
+        gameName: runtimeGameData?.gameName ? String(runtimeGameData.gameName) : null,
+        startTime: Number(runtimeGameData?.startTime),
       }
-      runningGamesInfo[String(gameId)] = JSON.parse(JSON.stringify(gameData))
     }
-    return runningGamesInfo
+    return JSON.parse(JSON.stringify(runningGamesInfo))
+  }
+
+  async function reportScreenshotFailure(error: unknown, knownSettings?: { showNotification: boolean }) {
+    if (ownerDisposed) return
+    let settings = knownSettings
+    if (!settings) {
+      try {
+        settings = await getScreenshotSettings()
+      } catch {
+        if (ownerDisposed) return
+      }
+    }
+    if (ownerDisposed || settings?.showNotification === false) return
+    const message = error instanceof Error ? error.message : String(error ?? '截图失败')
+    scheduleNotification(() => notify.toast('error', '截图失败', message))
   }
 
   /**
    * 截图功能
    */
   async function takeScreenshot() {
-    if (ownerDisposed) return
-    console.log('[useGameScreenshot] takeScreenshot 被调用')
-    // 防止重复截图
+    if (ownerDisposed || isScreenshotInProgress.value) return
     const now = Date.now()
-    if (isScreenshotInProgress.value || (now - lastScreenshotTime.value < 1000)) {
-      console.log('[useGameScreenshot] 截图请求被忽略：正在截图或距离上次截图时间太短')
-      return
-    }
+    if (now - lastScreenshotTime.value < 1000) return
 
     isScreenshotInProgress.value = true
     lastScreenshotTime.value = now
 
-    console.log('开始截图，时间戳:', now)
-
+    let settings: Awaited<ReturnType<typeof getScreenshotSettings>> | undefined
     try {
-      // 获取运行中的游戏信息
-      const runningGamesMap = getRunningGames()
-      const runningGamesInfo = serializeRunningGames(runningGamesMap)
-
-      // 获取截图设置
-      if (ownerDisposed) return
-      const settings = await getScreenshotSettings()
+      settings = await getScreenshotSettings()
       if (ownerDisposed) return
 
-      console.log('截图设置:', {
-        runningGames: runningGamesInfo,
-        screenshotLocation: settings.screenshotsPath,
-        format: settings.format,
-        quality: settings.quality
-      })
-
-      if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.takeScreenshot) {
-        // 确保截图目录存在
-        try {
-          if (window.electronAPI.ensureDirectory) {
-            const result = await window.electronAPI.ensureDirectory(settings.screenshotsPath)
-            if (ownerDisposed) return
-            if (result.success) {
-              console.log('截图目录已确保存在:', settings.screenshotsPath)
-            } else {
-              console.warn('创建截图目录失败:', result.error)
-            }
-          }
-        } catch (error) {
-          if (!ownerDisposed) console.warn('创建截图目录失败:', error)
-        }
-
-        if (ownerDisposed) return
-        const result = await window.electronAPI.takeScreenshot(
-          settings.screenshotsPath,
-          settings.format,
-          settings.quality,
-          runningGamesInfo
-        )
-        if (ownerDisposed) return
-
-        if (result.success) {
-          console.log('截图成功:', result.filepath, '窗口:', result.windowName)
-
-          // 播放截图音效
-          playScreenshotSound()
-
-          // 调用截图成功回调（用于更新封面图等）
-          if (onScreenshotSuccess && result.gameId) {
-            try {
-              onScreenshotSuccess({
-                gameId: result.gameId,
-                filepath: result.filepath
-              })
-            } catch (error) {
-              if (!ownerDisposed) console.warn('执行截图成功回调失败:', error)
-            }
-          }
-          if (ownerDisposed) return
-
-          if (settings.showNotification) {
-            scheduleNotification(() => {
-              const folderInfo = result.matchedGame
-                ? `游戏文件夹: ${result.gameFolder}`
-                : `文件夹: ${result.gameFolder}`
-              notify.toast(
-                'success',
-                '截图成功',
-                `截图已保存为: ${result.filepath}\n${folderInfo}\n窗口: ${result.windowName}`
-              )
-            })
-          }
-
-          // 自动打开截图文件夹
-          if (settings.autoOpenFolder && isElectronEnvironment.value && window.electronAPI && window.electronAPI.openFolder) {
-            try {
-              await window.electronAPI.openFolder(result.filepath)
-            } catch (error) {
-              if (!ownerDisposed) console.error('打开文件夹失败:', error)
-            }
-          }
-        } else {
-          console.error('截图失败:', result.error)
-          if (settings.showNotification) {
-            scheduleNotification(() => {
-              notify.toast('error', '截图失败', result.error)
-            })
-          }
-        }
-      } else {
-        console.log('Electron API不可用，无法截图')
+      const native = isElectronEnvironment.value ? getNativeApi() : undefined
+      if (!native?.takeScreenshot) {
         if (settings.showNotification) {
-          scheduleNotification(() => {
-            notify.toast('error', '截图失败', '当前环境不支持截图功能')
-          })
+          scheduleNotification(() => notify.toast('error', '截图失败', '当前环境不支持截图功能'))
         }
+        return
       }
-    } catch (error: any) {
+
+      if (native.ensureDirectory) {
+        try {
+          await native.ensureDirectory(settings.screenshotsPath)
+        } catch {
+          if (ownerDisposed) return
+        }
+        if (ownerDisposed) return
+      }
+
+      const runningGamesInfo = serializeRunningGames(getRunningGames())
       if (ownerDisposed) return
-      console.error('截图过程中发生错误:', error)
-      const settings = await getScreenshotSettings()
+      const result = await native.takeScreenshot(
+        settings.screenshotsPath,
+        settings.format,
+        settings.quality,
+        runningGamesInfo
+      )
       if (ownerDisposed) return
-      if (settings.showNotification) {
-        scheduleNotification(() => {
-          notify.toast('error', '截图失败', error.message)
-        })
+
+      if (result.success) {
+        const filepath = result.filepath ?? ''
+        playScreenshotSound()
+
+        if (onScreenshotSuccess && result.gameId) {
+          runBestEffort(() => onScreenshotSuccess({
+            gameId: result.gameId ?? undefined,
+            filepath,
+          }))
+        }
+        if (ownerDisposed) return
+
+        if (settings.showNotification) {
+          const folderLabel = result.matchedGame ? '游戏文件夹: ' : '文件夹: '
+          scheduleNotification(() => notify.toast(
+            'success',
+            '截图成功',
+            '截图已保存为: ' + filepath
+              + '\n' + folderLabel + (result.gameFolder ?? '')
+              + '\n窗口: ' + (result.windowName ?? '')
+          ))
+        }
+
+        if (settings.autoOpenFolder && !ownerDisposed && native.openFolder) {
+          try {
+            await native.openFolder(filepath)
+            if (ownerDisposed) return
+          } catch {
+            if (ownerDisposed) return
+          }
+        }
+      } else if (settings.showNotification) {
+        const message = result.error ?? '截图失败'
+        scheduleNotification(() => notify.toast('error', '截图失败', message))
+      }
+    } catch (error) {
+      if (ownerDisposed) return
+      try {
+        await reportScreenshotFailure(error, settings)
+      } catch {
+        // A secondary settings or feedback failure must not escape this action.
       }
     } finally {
       isScreenshotInProgress.value = false
@@ -259,53 +256,60 @@ export function useGameScreenshot(
    */
   function getPrimitive(value: any): string | undefined {
     if (value == null) return undefined
-    if (typeof value === 'object' && value !== null && 'value' in value) return value.value
-    return String(value)
+    const primitive = typeof value === 'object' && 'value' in value ? value.value : value
+    return primitive == null ? undefined : String(primitive)
   }
 
   /**
    * 打开游戏截图文件夹
    */
-  async function openGameScreenshotFolder(game: { id?: string | { value?: string }; name: string | { value?: string }; executablePath?: string }) {
+  async function openGameScreenshotFolder(game: any) {
+    if (ownerDisposed) return
+    const gameId = getPrimitive(game?.id)
+    const gameName = getPrimitive(game?.name) ?? ''
+    if (!gameId) {
+      showAlert('游戏ID不存在，无法打开截图文件夹')
+      return
+    }
+
     try {
-      const gameId = getPrimitive(game.id)
-      const gameName = getPrimitive(game.name) ?? (typeof game.name === 'string' ? game.name : '')
-      if (!gameId) {
-        throw new Error('游戏ID不存在，无法打开截图文件夹')
+      const gameScreenshotPath = await getGameScreenshotFolderPath(
+        gameId,
+        gameName,
+        isElectronEnvironment.value
+      )
+      if (ownerDisposed) return
+
+      const native = isElectronEnvironment.value ? getNativeApi() : undefined
+      if (!native?.openFolder) {
+        if (ownerDisposed) return
+        showAlert(
+          gameName
+            ? gameName + ' 的截图文件夹路径:\n' + gameScreenshotPath + '\n\n在浏览器环境中无法直接打开文件夹，请手动导航到该路径'
+            : '截图文件夹路径:\n' + gameScreenshotPath + '\n\n在浏览器环境中无法直接打开文件夹，请手动导航到该路径'
+        )
+        return
       }
 
-      // 使用公共函数获取截图文件夹路径
-      const gameScreenshotPath = await getGameScreenshotFolderPath(gameId, gameName, isElectronEnvironment.value)
-
-      console.log('尝试打开游戏截图文件夹:', gameScreenshotPath)
-
-      if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.openFolder) {
-        // 确保目录存在
+      if (native.ensureDirectory) {
         try {
-          if (window.electronAPI.ensureDirectory) {
-            const ensureResult = await window.electronAPI.ensureDirectory(gameScreenshotPath)
-            if (ensureResult.success) {
-              console.log('游戏截图目录已确保存在:', gameScreenshotPath)
-            }
-          }
-        } catch (error) {
-          console.warn('创建游戏截图目录失败:', error)
+          await native.ensureDirectory(gameScreenshotPath)
+        } catch {
+          if (ownerDisposed) return
         }
-
-        const result = await window.electronAPI.openFolder(gameScreenshotPath)
-        if (result.success) {
-          console.log('游戏截图文件夹已打开:', gameScreenshotPath)
-          notify.native('文件夹已打开', `已打开 ${gameName} 的截图文件夹`)
-        } else {
-          console.error('打开游戏截图文件夹失败:', result.error)
-          alert(`打开截图文件夹失败: ${result.error}`)
-        }
-      } else {
-        alert(`${gameName} 的截图文件夹路径:\n${gameScreenshotPath}\n\n在浏览器环境中无法直接打开文件夹，请手动导航到该路径`)
+        if (ownerDisposed) return
       }
-    } catch (error: any) {
-      console.error('打开游戏截图文件夹失败:', error)
-      alert(`打开截图文件夹失败: ${error.message}`)
+
+      const result = await native.openFolder(gameScreenshotPath)
+      if (ownerDisposed) return
+      if (result.success) {
+        runBestEffort(() => notify.native('文件夹已打开', '已打开 ' + gameName + ' 的截图文件夹'))
+      } else {
+        showAlert('打开截图文件夹失败: ' + (result.error ?? '未知错误'))
+      }
+    } catch (error) {
+      if (ownerDisposed) return
+      showAlert('打开截图文件夹失败: ' + (error instanceof Error ? error.message : String(error)))
     }
   }
 
@@ -313,25 +317,18 @@ export function useGameScreenshot(
    * 初始化全局快捷键
    */
   async function initializeGlobalShortcut() {
+    if (ownerDisposed) return
     try {
       const settings = await getScreenshotSettings()
-      const screenshotKey = settings.screenshotKey
+      if (ownerDisposed) return
 
-      console.log('[useGameScreenshot] 初始化全局快捷键, key:', screenshotKey, ', isElectron:', isElectronEnvironment.value, ', hasUpdateAPI:', !!(window.electronAPI && window.electronAPI.updateGlobalShortcut))
-
-      if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.updateGlobalShortcut) {
-        const result = await window.electronAPI.updateGlobalShortcut(screenshotKey)
-        console.log('[useGameScreenshot] updateGlobalShortcut 结果:', result)
-        if (result.success) {
-          console.log('[useGameScreenshot] 全局快捷键注册成功:', result.key)
-        } else {
-          console.error('[useGameScreenshot] 全局快捷键注册失败:', result.error)
-        }
-      } else {
-        console.warn('[useGameScreenshot] 未调用 updateGlobalShortcut（非 Electron 或 API 不可用）')
+      const native = isElectronEnvironment.value ? getNativeApi() : undefined
+      if (native?.updateGlobalShortcut) {
+        await native.updateGlobalShortcut(settings.screenshotKey)
+        if (ownerDisposed) return
       }
-    } catch (error) {
-      console.error('[useGameScreenshot] 初始化全局快捷键失败:', error)
+    } catch {
+      if (ownerDisposed) return
     }
   }
 
@@ -339,14 +336,13 @@ export function useGameScreenshot(
    * 清理全局截图事件监听器
    */
   function cleanupGlobalScreenshotListener() {
-    if (isElectronEnvironment.value && window.electronAPI) {
-      if (window.electronAPI.removeGlobalScreenshotListener) {
-        window.electronAPI.removeGlobalScreenshotListener()
-        console.log('清理全局截图事件监听器')
-      } else if (window.electronAPI.removeAllListeners) {
-        window.electronAPI.removeAllListeners('global-screenshot-trigger')
-        console.log('清理所有全局截图事件监听器')
-      }
+    clearNotificationTimers()
+    if (ownerDisposed || !isElectronEnvironment.value) return
+    const native = getNativeApi()
+    if (native?.removeGlobalScreenshotListener) {
+      runBestEffort(() => native.removeGlobalScreenshotListener())
+    } else if (native?.removeAllListeners) {
+      runBestEffort(() => native.removeAllListeners('global-screenshot-trigger'))
     }
   }
 
@@ -360,4 +356,3 @@ export function useGameScreenshot(
     cleanupGlobalScreenshotListener
   }
 }
-

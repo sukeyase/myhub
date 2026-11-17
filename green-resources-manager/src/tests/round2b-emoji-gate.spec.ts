@@ -69,7 +69,6 @@ const MODIFIED_VUE = [
   'src/components/BaseView.vue',
   'src/components/Toolbar.vue',
   'src/components/FilterSidebar.vue',
-  'src/components/home/ResourceCard.vue',
   'src/components/category/CategoryDeleteConfirmDialog.vue',
   'src/components/category/CategoryEditDialog.vue',
   'src/components/category/CategoryPickerDialog.vue',

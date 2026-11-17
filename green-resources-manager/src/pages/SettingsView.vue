@@ -219,6 +219,7 @@ import PageManagementSettings from '../components/settings/PageManagementSetting
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AdaptiveWorkspaceShell from '../components/ui-shell/AdaptiveWorkspaceShell.vue'
 import { useWorkspacePanels } from '../composables/useWorkspacePanels'
+import { createSettingsFormDefaults } from '../models/settingsFormDefaults.ts'
 
 type SettingsExitResult = { ok: true } | { ok: false; code: string }
 type SettingsExitOwner = {
@@ -306,77 +307,7 @@ export default {
         { id: 'pet', name: '桌宠', icon: 'paw', description: '桌宠显示和管理设置' },
         { id: 'updates', name: '版本信息', icon: 'settings', description: '当前版本由本地安装包管理，尚未配置在线更新渠道' }
       ],
-      settings: {
-        theme: 'auto',
-        autoStart: false,
-        minimizeToTray: true,
-        disguiseMode: false,
-        safetyKeyEnabled: false,
-        safetyKeyUrl: '',
-        safetyKeyShortcut: 'Esc',
-        showWindowShortcut: 'F2',
-        showWindowShortcutEnabled: false,
-        // 个性化设置
-        customAppTitle: '',
-        customAppSubtitle: '',
-        // 背景图片设置
-        backgroundImagePath: '',
-        // 存档设置
-        saveDataLocation: 'default',
-        saveDataPath: '',
-        autoBackupEnabled: false, // 是否开启自动备份
-        autoBackupInterval: DEFAULT_AUTO_BACKUP_INTERVAL, // 自动备份时间间隔（分钟）
-        maxBackupCount: DEFAULT_MAX_BACKUP_COUNT, // 保留的备份数量
-        // 截图设置
-        screenshotKey: 'Ctrl+F12',
-        screenshotLocation: 'default',
-        screenshotsPath: '',
-        screenshotFormat: 'png',
-        screenshotQuality: 90,
-        screenshotNotification: true,
-        autoOpenScreenshotFolder: false,
-        smartWindowDetection: true,
-        // 视频播放设置（Round 4C: 默认内置播放，系统默认程序打开为显式操作）
-        videoPlayMode: 'internal',
-        // 小说设置
-        novelDefaultOpenMode: 'internal',
-        novelFontSize: 16,
-        novelLineHeight: 1.6,
-        novelFontFamily: 'Microsoft YaHei, sans-serif',
-        novelReaderColorMode: resolveTextReaderAppearance({}).persistableMode,
-        novelBackgroundColor: '#ffffff',
-        novelTextColor: '#333333',
-        novelWordsPerPage: 1000,
-        novelShowProgress: true,
-        // 分页设置
-        image: {
-          listPageSize: 20,
-          jpegQuality: 80,
-          thumbnailSize: 200,
-          cacheSize: 50,
-          enableThumbnails: true,
-          preloadCount: 3,
-          hardwareAcceleration: true,
-          renderQuality: 'high',
-          detailPageSize: 50
-        },
-        video: {
-          listPageSize: 20
-        },
-        audio: {
-          listPageSize: 20
-        },
-        game: {
-          listPageSize: 20,
-          localeEmulatorPath: '',
-          launchTools: undefined as unknown
-        },
-        novel: {
-          listPageSize: 20
-        },
-        // 更新设置
-        autoCheckUpdates: true
-      },
+      settings: createSettingsFormDefaults(),
       // 推荐开关状态机（Phase 19 Round 2，设计报告 v11 §10.1）
       recToggleSequence: 0,
       recToggleGeneration: 0,
@@ -1613,78 +1544,7 @@ export default {
           clearTimeout(this.autoSaveTimer)
           this.autoSaveTimer = null
         }
-        this.settings = {
-            theme: 'auto',
-            autoStart: false,
-            minimizeToTray: true,
-            disguiseMode: false,
-            safetyKeyEnabled: false,
-            safetyKeyUrl: '',
-            safetyKeyShortcut: 'Esc',
-            showWindowShortcut: 'F2',
-            showWindowShortcutEnabled: false,
-            // 存档设置
-            saveDataLocation: 'default',
-            saveDataPath: '',
-            autoBackupEnabled: false,
-            autoBackupInterval: DEFAULT_AUTO_BACKUP_INTERVAL,
-            maxBackupCount: DEFAULT_MAX_BACKUP_COUNT,
-            // 截图设置
-            screenshotKey: 'Ctrl+F12',
-            screenshotLocation: 'default',
-            screenshotsPath: '',
-            screenshotFormat: 'png',
-            screenshotQuality: 90,
-            screenshotNotification: true,
-            autoOpenScreenshotFolder: false,
-            smartWindowDetection: true,
-            // 视频播放设置（Round 4C: 默认内置播放）
-            videoPlayMode: 'internal',
-            // 小说设置
-            novelDefaultOpenMode: 'internal',
-            novelFontSize: 16,
-            novelLineHeight: 1.6,
-            novelFontFamily: 'Microsoft YaHei, sans-serif',
-            novelReaderColorMode: resolveTextReaderAppearance({}).persistableMode,
-            novelBackgroundColor: '#ffffff',
-            novelTextColor: '#333333',
-            novelWordsPerPage: 1000,
-            novelShowProgress: true,
-            // 分页设置
-            image: {
-              listPageSize: 20,
-              jpegQuality: 80,
-              thumbnailSize: 200,
-              cacheSize: 50,
-              enableThumbnails: true,
-              preloadCount: 3,
-              hardwareAcceleration: true,
-              renderQuality: 'high',
-              detailPageSize: 50
-            },
-            video: {
-              listPageSize: 20
-            },
-            audio: {
-              listPageSize: 20
-            },
-            game: {
-              listPageSize: 20,
-              localeEmulatorPath: '',
-              launchTools: undefined as unknown
-            },
-            novel: {
-              listPageSize: 20
-            },
-            // 更新设置
-            autoCheckUpdates: true,
-            autoDownloadUpdates: false,
-            // 个性化设置
-            customAppTitle: '',
-            customAppSubtitle: '',
-            // 背景图片设置
-            backgroundImagePath: ''
-          }
+        this.settings = createSettingsFormDefaults()
           
           // 第21阶段 Round 1: reset 契约（§6.3-3）
           // appearance = DEFAULT_APPEARANCE；theme='auto'；backgroundImagePath=''
@@ -1715,158 +1575,9 @@ export default {
         this.isResetSettingsPending = false
       }
     },
-    async showNotification(title, message) {
-      // 简单的通知实现
-      if (window.electronAPI && window.electronAPI.showNotification) {
-        window.electronAPI.showNotification(title, message)
-      } else {
-        // 降级处理：使用浏览器通知
-        if (Notification.permission === 'granted') {
-          new Notification(title, { body: message })
-        } else if (Notification.permission !== 'denied') {
-          Notification.requestPermission().then(permission => {
-            if (permission === 'granted') {
-              new Notification(title, { body: message })
-            }
-          })
-        }
-      }
-    },
-
-    // 显示 Toast 通知
-    async showToastNotification(title, message, results = null) {
-      try {
-        
-        if (results && results.length > 0) {
-          // 批量操作结果通知
-          notify.batchResult(title, results)
-        } else {
-          // 普通通知
-          const type = title.includes('失败') || title.includes('错误') ? 'error' : 'success'
-          notify[type](title, message)
-        }
-      } catch (error) {
-        console.error('显示 Toast 通知失败:', error)
-        // 降级到原来的通知方式
-        this.showNotification(title, message)
-      }
-    },
-    async openSaveDataFolder() {
-      try {
-        if (window.electronAPI && window.electronAPI.openFolder) {
-          // 获取存档文件夹路径
-          let saveDataPath = ''
-          
-          if (this.settings.saveDataLocation === 'default') {
-            // 使用默认路径
-            saveDataPath = 'SaveData'
-          } else if (this.settings.saveDataLocation === 'custom') {
-            // 使用自定义路径
-            saveDataPath = this.settings.saveDataPath
-          }
-          
-          // 如果自定义路径为空，回退到默认路径
-          if (!saveDataPath || saveDataPath.trim() === '') {
-            saveDataPath = 'SaveData'
-          }
-          
-          console.log('尝试打开存档文件夹:', saveDataPath)
-          
-          // 确保目录存在
-          try {
-            if (window.electronAPI.ensureDirectory) {
-              const ensureResult = await window.electronAPI.ensureDirectory(saveDataPath)
-              if (ensureResult.success) {
-                console.log('存档目录已确保存在:', saveDataPath)
-              }
-            }
-          } catch (error) {
-            console.warn('创建存档目录失败:', error)
-          }
-          
-          const result = await window.electronAPI.openFolder(saveDataPath)
-          if (result.success) {
-            console.log('存档文件夹已打开')
-            this.showToastNotification('文件夹已打开', `已打开存档文件夹: ${saveDataPath}`)
-          } else {
-            console.error('打开存档文件夹失败:', result.error)
-            this.showToastNotification(`打开存档文件夹失败: ${result.error}`)
-          }
-        } else {
-          // 降级处理：在浏览器中显示路径信息
-          const saveDataPath = this.settings.saveDataLocation === 'default' 
-            ? 'SaveData' 
-            : (this.settings.saveDataPath || 'SaveData')
-          this.showToastNotification(`存档文件夹路径: ${saveDataPath}\n\n在浏览器环境中无法直接打开文件夹，请手动导航到该路径`)
-        }
-      } catch (error) {
-        console.error('打开存档文件夹失败:', error)
-        this.showToastNotification(`打开存档文件夹失败: ${error.message}`)
-      }
-    },
-    async openScreenshotFolder() {
-      try {
-        if (window.electronAPI && window.electronAPI.openFolder) {
-          // 获取截图文件夹路径
-          let screenshotPath = ''
-          
-          if (this.settings.screenshotLocation === 'default') {
-            // 使用默认路径
-            screenshotPath = 'SaveData/Game/Screenshots'
-          } else if (this.settings.screenshotLocation === 'custom') {
-            // 使用自定义路径
-            screenshotPath = this.settings.screenshotsPath
-          }
-          
-          // 如果自定义路径为空，回退到默认路径
-          if (!screenshotPath || screenshotPath.trim() === '') {
-            screenshotPath = 'SaveData/Game/Screenshots'
-          }
-          
-          console.log('尝试打开截图文件夹:', screenshotPath)
-          
-          // 确保目录存在（特别是默认目录）
-          try {
-            if (window.electronAPI.ensureDirectory) {
-              const ensureResult = await window.electronAPI.ensureDirectory(screenshotPath)
-              if (ensureResult.success) {
-                console.log('截图目录已确保存在:', screenshotPath)
-              }
-            }
-          } catch (error) {
-            console.warn('创建截图目录失败:', error)
-          }
-          
-          const result = await window.electronAPI.openFolder(screenshotPath)
-          if (result.success) {
-            console.log('截图文件夹已打开')
-            this.showToastNotification('文件夹已打开', `已打开截图文件夹: ${screenshotPath}`)
-          } else {
-            console.error('打开截图文件夹失败:', result.error)
-            this.showToastNotification(`打开截图文件夹失败: ${result.error}`)
-          }
-        } else {
-          // 降级处理：在浏览器中显示路径信息
-          const screenshotPath = this.settings.screenshotLocation === 'default' 
-            ? 'SaveData/Game/Screenshots' 
-            : (this.settings.screenshotsPath || 'SaveData/Game/Screenshots')
-          this.showToastNotification(`截图文件夹路径: ${screenshotPath}\n\n在浏览器环境中无法直接打开文件夹，请手动导航到该路径`)
-        }
-      } catch (error) {
-        console.error('打开截图文件夹失败:', error)
-        this.showToastNotification(`打开截图文件夹失败: ${error.message}`)
-      }
-    },
     // 在线更新操作已退役；此分类只显示本地版本信息。
 
 
-    formatBytes(bytes) {
-      if (bytes === 0) return '0 Bytes'
-      const k = 1024
-      const sizes = ['Bytes', 'KB', 'MB', 'GB']
-      const i = Math.floor(Math.log(bytes) / Math.log(k))
-      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
-    }
   },
   async mounted() {
     try {

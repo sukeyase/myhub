@@ -866,7 +866,7 @@ export default {
       prepareExit,
       commitExit,
       abortExit,
-      isGeneralSettingsAlive: () => state.alive,
+      isGeneralSettingsAlive: () => state.alive && !state.ended,
       isGeneralExitActionsBlocked: continuationLock,
       saveDataPickerRef,
       databaseSnapshotSettingsRef: snapshotRef,
@@ -1512,20 +1512,35 @@ export default {
     },
     
     async showNotification(title: string, message: string) {
-      // 简单的通知实现
-      if (window.electronAPI && window.electronAPI.showNotification) {
-        window.electronAPI.showNotification(title, message)
-      } else {
-        // 降级处理：使用浏览器通知
-        if (Notification.permission === 'granted') {
-          new Notification(title, { body: message })
-        } else if (Notification.permission !== 'denied') {
-          Notification.requestPermission().then(permission => {
-            if (permission === 'granted') {
-              new Notification(title, { body: message })
-            }
-          })
+      if (!this.isGeneralSettingsAlive()) return
+
+      const api = window.electronAPI
+      if (api?.showNotification) {
+        try {
+          await api.showNotification(title, message)
+        } catch {
+          // Notification feedback must not undo a successfully applied setting.
         }
+        return
+      }
+
+      if (!('Notification' in window)) return
+      const BrowserNotification = window.Notification
+      if (BrowserNotification.permission === 'granted') {
+        if (this.isGeneralSettingsAlive()) {
+          new BrowserNotification(title, { body: message })
+        }
+        return
+      }
+      if (BrowserNotification.permission === 'denied') return
+
+      try {
+        const permission = await BrowserNotification.requestPermission()
+        if (permission === 'granted' && this.isGeneralSettingsAlive()) {
+          new BrowserNotification(title, { body: message })
+        }
+      } catch {
+        // A rejected permission request is optional feedback and stays contained.
       }
     }
   }

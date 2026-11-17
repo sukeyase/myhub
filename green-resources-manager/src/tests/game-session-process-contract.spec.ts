@@ -14,6 +14,11 @@ const SERVICE_SOURCE = readFileSync(SERVICE_PATH, 'utf8')
 const GAME_PATH = 'C:\\owned\\games\\session\\game.exe'
 const SECOND_GAME_PATH = 'C:\\owned\\games\\session\\second.exe'
 const LOCALE_PATH = 'C:\\owned\\tools\\LEProc.exe'
+const FLASH_PATH = 'C:\\owned\\games\\session\\fixture.swf'
+const CUSTOM_FLASH_PLAYER_PATH = 'C:\\owned\\tools\\custom-flash-player.exe'
+const RUFFLE_LEAF = 'ruffle-nightly-2025_12_20-windows-x86_64/ruffle.exe'
+const RUFFLE_RELATIVE_PATH = nodePath.win32.join('third-party', 'ruffle-nightly-2025_12_20-windows-x86_64', 'ruffle.exe')
+const DEV_RUFFLE_PATH = nodePath.win32.resolve(nodePath.win32.dirname(SERVICE_PATH), '../..', 'src', 'third-party', RUFFLE_LEAF)
 
 type Handler = (...args: any[]) => unknown
 type Deferred<T> = { promise: Promise<T>; resolve(value: T): void }
@@ -147,7 +152,15 @@ function canonicalType(value: unknown): string | null {
   return null
 }
 
-function createFixture() {
+function createFixture(options: {
+  settingsReply?: unknown
+  legacySettings?: unknown
+  isPackaged?: boolean
+  execPath?: string
+  appPath?: string
+  rufflePaths?: string[]
+  guardSoftwareLaunchConfig?: boolean
+} = {}) {
   const clock = new OwnedClock()
   const handlers = new Map<string, Handler>()
   const registrationOptions = new Map<string, any>()
@@ -158,6 +171,14 @@ function createFixture() {
   const records = new Map<string, any>()
   const queuedReads = new Map<string, Promise<any>>()
   const statsWrites: any[] = []
+  const settingsReads: unknown[] = []
+  const jsonSettingsReads: string[] = []
+  const gameLaunchConfigReads: string[] = []
+  const existingRufflePaths = new Set((options.rufflePaths ?? []).map(filePath => nodePath.win32.normalize(filePath).toLowerCase()))
+  const settingsReply = Object.prototype.hasOwnProperty.call(options, 'settingsReply')
+    ? options.settingsReply
+    : { ok: true, settings: {} }
+  const legacySettings = options.legacySettings ?? { useBuiltInFlashPlayer: true }
   let failedStatsWrites = 0
   let nextPid = 4100
   let forcedNextPid: number | null = null
@@ -217,6 +238,10 @@ function createFixture() {
   }
 
   const sqlite = {
+    async getSettingsFromSqlite() {
+      settingsReads.push(true)
+      return settingsReply
+    },
     async getResourceById(resourceTypeInput: string, resourceId: string) {
       const resourceType = canonicalType(resourceTypeInput)
       const resourceKey = resourceType ? key(resourceType, resourceId) : ''
@@ -226,7 +251,18 @@ function createFixture() {
         return copy(await queued)
       }
       const value = recordFor(resourceType || '', resourceId)
-      return value ? copy(value) : null
+      if (!value) return null
+      const result = copy(value)
+      if (options.guardSoftwareLaunchConfig && resourceType === 'software') {
+        Object.defineProperty(result, 'launchConfig', {
+          configurable: true,
+          get() {
+            gameLaunchConfigReads.push(resourceId)
+            throw new Error('Software sessions must not read game launch configuration')
+          },
+        })
+      }
+      return result
     },
     recordExecutableSessionStats(input: any) {
       statsWrites.push(copy(input))
@@ -284,14 +320,33 @@ function createFixture() {
         registrationOptions.set(channel, options)
       },
     }
-    if (specifier === 'fs') return { existsSync: () => true }
+    if (specifier === 'fs') return {
+      existsSync: (candidate: unknown) => {
+        const normalized = nodePath.win32.normalize(String(candidate))
+        if (normalized.toLowerCase().endsWith(`\\${RUFFLE_RELATIVE_PATH.toLowerCase()}`)) {
+          return existingRufflePaths.has(normalized.toLowerCase())
+        }
+        return true
+      },
+    }
     if (specifier === 'path') return nodePath.win32
-    if (specifier === 'electron') return { app: {} }
+    if (specifier === 'electron') return {
+      app: {
+        isPackaged: options.isPackaged ?? false,
+        getAppPath: () => options.appPath ?? 'C:\\owned\\application\\resources\\app.asar',
+      },
+    }
     if (specifier === '../utils/windows-utils') return {
       getAllWindowTitlesByPID: async (pid: number) => [`window-${pid}`],
       minimizeWindowByPID: async () => true,
     }
-    if (specifier === '../utils/file-utils') return {}
+    if (specifier === '../utils/file-utils') return {
+      readJsonFile: async (candidate: string) => {
+        jsonSettingsReads.push(candidate)
+        return { success: true, data: { settings: legacySettings } }
+      },
+    }
+    if (specifier === '../utils/data-root') return { usesRedirectedStorage: () => false }
     if (specifier === '../utils/round23-smoke-external-adapter') return {
       createRound23SmokeExternalAdapter: () => ({ requested: false, enabled: false, spawn: () => { throw new Error('unexpected adapter spawn') } }),
     }
@@ -308,6 +363,8 @@ function createFixture() {
   const ipcMain = { handle: () => undefined }
   const processStub = {
     env: { GRM_OWNED_GAME_PROCESS_FIXTURE: 'owned' },
+    platform: 'win32',
+    execPath: options.execPath ?? 'C:\\owned\\application\\GreenResourcesManager.exe',
     hrtime: { bigint: () => BigInt(Math.floor(clock.elapsedMs * 1e6)) },
   }
   const moduleObject = { exports: {} as any }
@@ -331,6 +388,7 @@ function createFixture() {
     Symbol,
     Error,
     console: { log() {}, warn() {}, error() {} },
+    __dirname: nodePath.dirname(SERVICE_PATH),
   }, { filename: SERVICE_PATH })
 
   moduleObject.exports.registerIpcHandlers(ipcMain, () => ({ isDestroyed: () => false, webContents: mainContents }))
@@ -407,7 +465,8 @@ function createFixture() {
     for (const child of children) child.removeAllListeners()
   }
   return {
-    clock, handlers, registrationOptions, children, spawnCalls, sentMessages, statsWrites,
+    clock, handlers, registrationOptions, children, spawnCalls, sentMessages, statsWrites, settingsReads, jsonSettingsReads,
+    gameLaunchConfigReads,
     records, seed, queueRead, service, invoke, flush, finishLaunch, cleanup,
     waitForSpawn,
     failNextStatsWrite: () => { failedStatsWrites += 1 },
@@ -430,6 +489,200 @@ function seedGame(fixture: ReturnType<typeof createFixture>, resourceId = 'game-
     visitedSessions: ['old-visit'],
   })
 }
+
+function startFlashSession(fixture: ReturnType<typeof createFixture>, resourceId: string) {
+  seedGame(fixture, resourceId)
+  return fixture.invoke('launch-game-session', {
+    resourceRef: gameRef(resourceId),
+    executablePath: FLASH_PATH,
+    gameName: 'Fixture Flash game',
+    launchRoute: 'normal',
+  })
+}
+
+async function expectFlashSettingsFailure(settingsReply: unknown) {
+  const fixture = createFixture({ settingsReply })
+  try {
+    const result = await startFlashSession(fixture, 'flash-settings-failure')
+    expect(result).toMatchObject({ success: false, error: '无法读取 Flash 播放器设置' })
+    expect(fixture.spawnCalls).toEqual([])
+    expect(fixture.settingsReads).toHaveLength(1)
+    expect(fixture.jsonSettingsReads).toEqual([])
+  } finally {
+    await fixture.cleanup()
+  }
+}
+
+describe('Flash support through the registered game-session callback', () => {
+  it('uses committed SQLite settings and ignores a conflicting JSON decoy', async () => {
+    const fixture = createFixture({
+      settingsReply: {
+        ok: true,
+        settings: { useBuiltInFlashPlayer: false, customFlashPlayerPath: CUSTOM_FLASH_PLAYER_PATH },
+      },
+      legacySettings: { useBuiltInFlashPlayer: true },
+    })
+    try {
+      const launchStart = fixture.spawnCalls.length
+      const launch = startFlashSession(fixture, 'flash-sqlite-settings')
+      const child = await fixture.waitForSpawn(CUSTOM_FLASH_PLAYER_PATH, launch, launchStart)
+      expect(fixture.spawnCalls).toEqual([{ command: CUSTOM_FLASH_PLAYER_PATH, args: [FLASH_PATH] }])
+      expect(fixture.settingsReads).toHaveLength(1)
+      expect(fixture.jsonSettingsReads).toEqual([])
+      const result = await fixture.finishLaunch(launch, child)
+      expect(result.success).toBe(true)
+    } finally {
+      await fixture.cleanup()
+    }
+  })
+
+  it('finds the fixed development Ruffle file under this checkout', async () => {
+    const fixture = createFixture({ rufflePaths: [DEV_RUFFLE_PATH] })
+    try {
+      const launchStart = fixture.spawnCalls.length
+      const launch = startFlashSession(fixture, 'flash-dev-ruffle')
+      const child = await fixture.waitForSpawn(DEV_RUFFLE_PATH, launch, launchStart)
+      expect(fixture.spawnCalls).toEqual([{ command: DEV_RUFFLE_PATH, args: [FLASH_PATH] }])
+      const result = await fixture.finishLaunch(launch, child)
+      expect(result.success).toBe(true)
+    } finally {
+      await fixture.cleanup()
+    }
+  })
+
+  it.each([
+    [
+      'packaged primary location',
+      {
+        isPackaged: true,
+        execPath: 'C:\\owned\\application\\GreenResourcesManager.exe',
+        appPath: 'C:\\owned\\application\\resources\\app.asar',
+        expectedPath: nodePath.win32.join('C:\\owned\\application', RUFFLE_RELATIVE_PATH),
+      },
+    ],
+    [
+      'packaged app-path fallback',
+      {
+        isPackaged: true,
+        execPath: 'C:\\owned\\application\\GreenResourcesManager.exe',
+        appPath: 'C:\\owned\\alternate\\resources\\app.asar',
+        expectedPath: nodePath.win32.resolve('C:\\owned\\alternate\\resources', '..', RUFFLE_RELATIVE_PATH),
+      },
+    ],
+  ])('finds Ruffle at the %s', async (_label, locations) => {
+    const { isPackaged, execPath, appPath, expectedPath } = locations as {
+      isPackaged: boolean
+      execPath: string
+      appPath: string
+      expectedPath: string
+    }
+    const fixture = createFixture({ isPackaged, execPath, appPath, rufflePaths: [expectedPath] })
+    try {
+      const launchStart = fixture.spawnCalls.length
+      const launch = startFlashSession(fixture, `flash-${String(_label).replace(/ /g, '-')}`)
+      const child = await fixture.waitForSpawn(expectedPath, launch, launchStart)
+      expect(fixture.spawnCalls).toEqual([{ command: expectedPath, args: [FLASH_PATH] }])
+      const result = await fixture.finishLaunch(launch, child)
+      expect(result.success).toBe(true)
+    } finally {
+      await fixture.cleanup()
+    }
+  })
+
+  it('fails without spawning when packaged Ruffle is absent', async () => {
+    const fixture = createFixture({
+      isPackaged: true,
+      execPath: 'C:\\owned\\application\\GreenResourcesManager.exe',
+      appPath: 'C:\\owned\\application\\resources\\app.asar',
+    })
+    try {
+      const result = await startFlashSession(fixture, 'flash-packaged-ruffle-absent')
+      expect(result).toMatchObject({ success: false })
+      expect(fixture.spawnCalls).toEqual([])
+      expect(fixture.settingsReads).toHaveLength(1)
+    } finally {
+      await fixture.cleanup()
+    }
+  })
+
+  it.each([
+    ['unsuccessful SQLite reply', { ok: false, code: 'SETTINGS_NOT_FOUND' }],
+    ['malformed SQLite settings root', { ok: true, settings: [] }],
+  ])('fails closed on an %s without spawning', async (_label, settingsReply) => {
+    await expectFlashSettingsFailure(settingsReply)
+  })
+
+  it('fails closed when the SQLite settings read rejects without spawning', async () => {
+    await expectFlashSettingsFailure(Promise.reject(new Error('synthetic SQLite failure')))
+  })
+})
+
+describe('software sessions through the registered game-session callback', () => {
+  it('records software-table stats without reading game launch config and terminates the exact session', async () => {
+    const fixture = createFixture({ guardSoftwareLaunchConfig: true })
+    const resourceRef = { resourceType: 'software' as const, resourceId: 'software-modern-session' }
+    fixture.seed('software', resourceRef.resourceId, {
+      id: resourceRef.resourceId,
+      resourceType: 'software',
+      name: 'Fixture software',
+      resourcePath: GAME_PATH,
+      playTime: 4,
+      playCount: 1,
+      visitedSessions: [],
+    })
+    const input = {
+      resourceRef,
+      executablePath: GAME_PATH,
+      gameName: 'Fixture software',
+      launchRoute: 'normal',
+    }
+    expect('launchConfig' in input).toBe(false)
+
+    try {
+      const spawnStart = fixture.spawnCalls.length
+      const launch = fixture.invoke('launch-game-session', input)
+      const child = await fixture.waitForSpawn(GAME_PATH, launch, spawnStart)
+      expect(fixture.spawnCalls).toContainEqual({ command: GAME_PATH, args: [] })
+
+      const running = await fixture.finishLaunch(launch, child)
+      expect(running).toMatchObject({
+        success: true,
+        session: { resourceRef, phase: 'running', statsStatus: 'saved' },
+      })
+      const sessionId = running.session.sessionId as string
+      expect(sessionId).toEqual(expect.any(String))
+      expect(fixture.gameLaunchConfigReads).toEqual([])
+      expect(fixture.settingsReads).toHaveLength(0)
+
+      const startWrites = fixture.statsWrites.filter(write => write.phase === 'start')
+      expect(startWrites).toHaveLength(1)
+      expect(startWrites[0]).toMatchObject({ resourceRef, sessionId })
+      expect(fixture.records.get(`software\u0000${resourceRef.resourceId}`)).toMatchObject({ playCount: 2 })
+
+      const stale = await fixture.invoke('terminate-game-session', {
+        resourceRef,
+        sessionId: 'different-session',
+      })
+      expect(stale).toMatchObject({ success: false, error: 'GAME_SESSION_CHANGED' })
+      expect(child.killCalls).toEqual([])
+
+      const terminating = fixture.invoke('terminate-game-session', { resourceRef, sessionId })
+      expect(child.killCalls).toEqual(['SIGTERM'])
+      child.exited = true
+      child.emit('exit', 0, null)
+      const ended = requireSuccessfulOperationResult(await terminating)
+      expect(ended.session).toMatchObject({ resourceRef, sessionId, phase: 'ended' })
+
+      const endWrites = fixture.statsWrites.filter(write => write.phase === 'end')
+      expect(endWrites).toHaveLength(1)
+      expect(endWrites[0]).toMatchObject({ resourceRef, sessionId })
+      expect(fixture.records.get(`software\u0000${resourceRef.resourceId}`)).toMatchObject({ playCount: 2 })
+      expect(fixture.gameLaunchConfigReads).toEqual([])
+    } finally {
+      await fixture.cleanup()
+    }
+  })
+})
 
 describe('game session service through its registered IPC entry points', () => {
   it.each([

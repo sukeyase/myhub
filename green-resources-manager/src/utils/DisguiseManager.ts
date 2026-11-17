@@ -1,240 +1,209 @@
-/**
- * 伪装图片管理器
- * 用于管理伪装模式下的图片替换功能
- *
- * Round 5A · B5：没有可用伪装图片时返回统一的 generic/other 主题封面。
- * - 单例不得在模块加载时 acquire，也不得注册永久 appearance listener；
- * - getRandomDisguiseImage(originalPath, themeId?) 传入 themeId 时必须使用该主题；
- * - 省略 themeId 时只在本次调用内读取一次权威 appearance（themePackForAppearance），不订阅；
- * - 默认封面统一经 resolveCover('other', { themeId })，不写回模型/数据库。
- */
 import appearanceManager from '../composables/useAppearance'
 import { resolveCover, themePackForAppearance } from './themeRuntime'
 
+const FALLBACK_DISGUISE_TEXTS = [
+  '工作台资料',
+  '归档笔记',
+  '项目清单',
+  '阅读记录',
+  '资料索引',
+  '本地文档',
+  '参考目录',
+  '待办合集',
+  '分类草稿',
+  '个人备忘',
+] as const
+
+type DisguiseImagesPayload = {
+  success?: unknown
+  imageUrls?: unknown
+  texts?: unknown
+}
+
+type DisguiseBridgeWindow = Window & {
+  electronAPI?: Window['electronAPI'] & {
+    readDisguiseImages?: () => Promise<unknown>
+  }
+}
+
+type DisguiseSnapshot = {
+  images: string[]
+  texts: string[]
+}
+
+type PendingTag = {
+  generation: number
+  promise: Promise<string>
+}
+
 class DisguiseManager {
   private disguiseImages: string[] = []
-  private disguiseCache = new Map<string, string>() // 缓存已选择的伪装图片
-  private isInitialized = false
-  private disguiseTexts: string[] = []
-  private globalTagCache = new Map<string, string>() // 全局标签伪装缓存，确保同一标签在不同地方显示相同的伪装文字
-  constructor() {
-    this.disguiseTexts = this.getDefaultDisguiseTexts()
-  }
+  private disguiseTexts: string[] = this.getDefaultDisguiseTexts()
+  private initialized = false
+  private loadGeneration = 0
+  private initializePromise: Promise<boolean> | null = null
+  private tagGeneration = 0
+  private disguiseTags = new Map<string, string>()
+  private pendingTags = new Map<string, PendingTag>()
 
-  /**
-   * 获取默认伪装文字列表
-   * @returns {string[]} 默认伪装文字数组
-   */
   getDefaultDisguiseTexts(): string[] {
-    return [
-      '神秘内容',
-      '神秘内容2',
-      '神秘内容3',
-      '神秘内容4',
-      '神秘内容5',
-      '神秘内容6',
-      '神秘内容7',
-      '神秘内容8',
-      '神秘内容9',
-      '神秘内容10',
-    ]
+    return [...FALLBACK_DISGUISE_TEXTS]
   }
 
-  /**
-   * 初始化伪装图片列表和伪装文字列表
-   * 从主进程选择的可选 disguise 文件夹加载图片 URL 和文字
-   * @param {boolean} forceReload - 是否强制重新加载（即使已初始化）
-   */
-  async initialize(forceReload = false) {
-    if (this.isInitialized && !forceReload) {
-      console.log('DisguiseManager已初始化，当前图片数量:', this.disguiseImages.length, '文字数量:', this.disguiseTexts.length)
-      return this.disguiseImages.length > 0
-    }
-    
-    if (forceReload) {
-      console.log('🔄 强制重新加载DisguiseManager...')
-      this.isInitialized = false
-      this.disguiseTexts = [] // 清空文字列表，准备重新加载
+  initialize(forceReload = false): Promise<boolean> {
+    if (!forceReload) {
+      if (this.initializePromise) return this.initializePromise
+      if (this.initialized) return Promise.resolve(this.disguiseImages.length > 0)
     }
 
-    console.log('开始初始化DisguiseManager...')
-    
-    try {
-      // 在 Electron 环境中读取主进程选择的 disguise 文件夹
-      if (window.electronAPI && window.electronAPI.readDisguiseImages) {
-        console.log('使用 Electron API 读取可选 disguise 文件夹...')
-        
-        const result = await window.electronAPI.readDisguiseImages()
-        console.log('读取disguise文件夹结果:', result)
-        
-        if (result.success) {
-          // 加载伪装图片
-          if (Array.isArray(result.imageUrls)) {
-            this.disguiseImages = result.imageUrls
-            console.log(`✅ 从可选 disguise 文件夹加载了 ${this.disguiseImages.length} 张伪装图片:`, this.disguiseImages)
-          } else {
-            this.disguiseImages = []
-            console.log('📁 没有可用的自定义伪装图片')
-          }
-          
-          // 加载伪装文字
-          if (result.texts && result.texts.length > 0) {
-            this.disguiseTexts = result.texts
-            console.log(`✅ 从disguise.txt加载了 ${this.disguiseTexts.length} 条伪装文字:`, this.disguiseTexts)
-          } else {
-            // 如果没有读取到文字，使用默认文字
-            if (this.disguiseTexts.length === 0) {
-              this.disguiseTexts = this.getDefaultDisguiseTexts()
-              console.log(`📝 disguise.txt不存在或为空，使用默认的 ${this.disguiseTexts.length} 条伪装文字`)
-            } else {
-              console.log(`📝 disguise.txt不存在或为空，保持现有的 ${this.disguiseTexts.length} 条伪装文字`)
-            }
-          }
-        } else {
-          console.warn('❌ 读取disguise文件夹失败:', result.error)
-          // 如果读取失败，设置为空数组，后续会使用默认图片
-          this.disguiseImages = []
-          // 使用默认文字
-          this.disguiseTexts = this.getDefaultDisguiseTexts()
-          console.log(`📝 使用默认的 ${this.disguiseTexts.length} 条伪装文字`)
+    const generation = ++this.loadGeneration
+    this.initialized = false
+    this.disguiseImages = []
+    this.disguiseTexts = this.getDefaultDisguiseTexts()
+
+    return this.startInitialization(generation)
+  }
+
+  private startInitialization(generation: number): Promise<boolean> {
+    let task: Promise<boolean>
+    task = this.readSnapshot()
+      .then(async (snapshot) => {
+        if (generation !== this.loadGeneration) {
+          return this.currentAvailabilityAfterSuperseded(task)
         }
-      } else {
-        // 在浏览器环境中的降级处理
-        console.warn('❌ 当前环境不支持读取disguise文件夹，electronAPI:', !!window.electronAPI, 'readDisguiseImages:', !!(window.electronAPI && window.electronAPI.readDisguiseImages))
-        // 设置为空数组，后续会使用默认图片
+        this.disguiseImages = snapshot.images
+        this.disguiseTexts = snapshot.texts
+        this.initialized = true
+        return this.disguiseImages.length > 0
+      })
+      .catch(async () => {
+        if (generation !== this.loadGeneration) {
+          return this.currentAvailabilityAfterSuperseded(task)
+        }
         this.disguiseImages = []
-        // 使用默认文字
         this.disguiseTexts = this.getDefaultDisguiseTexts()
-        console.log('✅ 降级处理：设置为空数组，将使用默认图片和文字')
+        this.initialized = true
+        return false
+      })
+      .finally(() => {
+        if (generation === this.loadGeneration && this.initializePromise === task) {
+          this.initializePromise = null
+        }
+      })
+    this.initializePromise = task
+    return task
+  }
+
+  private async currentAvailabilityAfterSuperseded(task: Promise<boolean>): Promise<boolean> {
+    const active = this.initializePromise
+    return active && active !== task ? active : this.disguiseImages.length > 0
+  }
+
+  private async readSnapshot(): Promise<DisguiseSnapshot> {
+    try {
+      if (typeof window === 'undefined') return this.emptySnapshot()
+      const bridge = (window as DisguiseBridgeWindow).electronAPI
+      if (typeof bridge?.readDisguiseImages !== 'function') return this.emptySnapshot()
+
+      const result = await bridge.readDisguiseImages()
+      if (!result || typeof result !== 'object' || (result as DisguiseImagesPayload).success !== true) {
+        return this.emptySnapshot()
       }
-    } catch (error) {
-      console.error('❌ 初始化伪装图片失败:', error)
-      // 即使出错也设置为空数组，后续会使用默认图片
-      this.disguiseImages = []
-      // 使用默认文字
-      this.disguiseTexts = this.getDefaultDisguiseTexts()
-      console.log('✅ 错误处理：设置为空数组，将使用默认图片和文字')
+
+      const payload = result as DisguiseImagesPayload
+      const images = Array.isArray(payload.imageUrls)
+        ? [...payload.imageUrls] as string[]
+        : []
+      const texts = Array.isArray(payload.texts)
+        ? payload.texts.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+        : []
+
+      return {
+        images,
+        texts: texts.length > 0 ? texts : this.getDefaultDisguiseTexts(),
+      }
+    } catch {
+      return this.emptySnapshot()
     }
-
-    this.isInitialized = true
-    console.log('DisguiseManager初始化完成，图片数量:', this.disguiseImages.length, '文字数量:', this.disguiseTexts.length)
-    console.log('当前伪装文字列表:', this.disguiseTexts)
-    return this.disguiseImages.length > 0
-  }
-  
-
-  /**
-   * 获取随机伪装图片
-   * @param {string} originalPath - 原始图片路径，用作缓存键
-   * @param {string} [themeId] - 显式主题包 id（a/b/d）；省略时只在本次调用内读取一次权威 appearance
-   * @returns {string} 伪装图片路径或主题封面路径
-   */
-  async getRandomDisguiseImage(originalPath = '', themeId?: string) {
-    console.log('getRandomDisguiseImage被调用，原始路径:', originalPath)
-
-    // 确保已初始化
-    const hasImages = await this.initialize()
-    console.log('初始化结果，是否有图片:', hasImages)
-
-    // 如果没有伪装图片，返回统一的 generic/other 主题封面
-    if (this.disguiseImages.length === 0) {
-      console.log('❌ 没有可用的伪装图片，返回主题封面')
-      // 显式 themeId 优先；省略 themeId 时只在本次调用内读取一次权威 appearance（不注册、不 acquire）
-      const pack = themeId !== undefined && themeId !== null && String(themeId).trim() !== ''
-        ? themeId
-        : themePackForAppearance(appearanceManager.getAppearance()?.themeId)
-      return resolveCover('other', { themeId: pack })
-    }
-
-     // 每次都随机选择一张伪装图片（不使用缓存，确保每次都是随机的）
-     const randomIndex = Math.floor(Math.random() * this.disguiseImages.length)
-     const selectedImage = this.disguiseImages[randomIndex]
-     
-     // Main returns the URL for the exact file it enumerated (including escaping).
-     return selectedImage
   }
 
-  /**
-   * 获取随机伪装文字
-   * @returns {string} 随机选择的伪装文字
-   */
-  async getRandomDisguiseText() {
-    // 确保已初始化
+  private emptySnapshot(): DisguiseSnapshot {
+    return {
+      images: [],
+      texts: this.getDefaultDisguiseTexts(),
+    }
+  }
+
+  async getRandomDisguiseImage(_originalPath = '', themeId?: string): Promise<string> {
     await this.initialize()
-    
-    if (this.disguiseTexts.length === 0) {
-      console.warn('⚠️ 伪装文字列表为空，使用默认文字')
-      this.disguiseTexts = this.getDefaultDisguiseTexts()
+    if (this.disguiseImages.length > 0) {
+      const index = Math.floor(Math.random() * this.disguiseImages.length)
+      return this.disguiseImages[index]
     }
-    
-    const randomIndex = Math.floor(Math.random() * this.disguiseTexts.length)
-    const selectedText = this.disguiseTexts[randomIndex]
-    console.log(`✅ 随机选择伪装文字: ${selectedText} (索引: ${randomIndex}, 总数量: ${this.disguiseTexts.length})`)
-    return selectedText
+
+    const selectedThemeId = typeof themeId === 'string' && themeId.trim().length > 0
+      ? themeId
+      : themePackForAppearance(appearanceManager.getAppearance()?.themeId)
+    return resolveCover('other', { themeId: selectedThemeId })
   }
 
-  /**
-   * 获取标签的全局伪装文字（确保同一标签在不同地方显示相同的伪装）
-   * @param {string} tagName - 原始标签名称
-   * @returns {Promise<string>} 伪装后的标签名称
-   */
-  async getDisguiseTag(tagName: string): Promise<string> {
-    // 确保已初始化
+  async getRandomDisguiseText(): Promise<string> {
     await this.initialize()
-    
-    // 检查全局缓存
-    if (this.globalTagCache.has(tagName)) {
-      const cached = this.globalTagCache.get(tagName)!
-      return cached
-    }
-    
-    // 生成新的伪装标签
-    const disguiseText = await this.getRandomDisguiseText()
-    this.globalTagCache.set(tagName, disguiseText)
-    return disguiseText
+    return this.pickDisguiseText()
   }
 
-  /**
-   * 清除伪装图片缓存
-   * 在伪装模式开关时调用
-   */
-  clearCache() {
-    this.disguiseCache.clear()
-    this.globalTagCache.clear()
-    console.log('伪装图片缓存和全局标签缓存已清除')
+  getDisguiseTag(tagName: string): Promise<string> {
+    const cached = this.disguiseTags.get(tagName)
+    if (cached !== undefined) return Promise.resolve(cached)
+
+    const pending = this.pendingTags.get(tagName)
+    if (pending?.generation === this.tagGeneration) return pending.promise
+
+    const generation = this.tagGeneration
+    let task: Promise<string>
+    task = this.initialize()
+      .then(() => {
+        const value = this.pickDisguiseText()
+        if (generation === this.tagGeneration) this.disguiseTags.set(tagName, value)
+        return value
+      })
+      .finally(() => {
+        const current = this.pendingTags.get(tagName)
+        if (current?.promise === task) this.pendingTags.delete(tagName)
+      })
+
+    this.pendingTags.set(tagName, { generation, promise: task })
+    return task
   }
 
-  /**
-   * 获取伪装图片数量
-   * @returns {number} 可用伪装图片数量
-   */
-  async getDisguiseImageCount() {
+  private pickDisguiseText(): string {
+    const texts = this.disguiseTexts.length > 0 ? this.disguiseTexts : this.getDefaultDisguiseTexts()
+    const index = Math.floor(Math.random() * texts.length)
+    return texts[index]
+  }
+
+  clearCache(): void {
+    this.tagGeneration += 1
+    this.disguiseTags.clear()
+    this.pendingTags.clear()
+  }
+
+  async reload(): Promise<void> {
+    this.clearCache()
+    await this.initialize(true)
+  }
+
+  async getDisguiseImageCount(): Promise<number> {
     await this.initialize()
     return this.disguiseImages.length
   }
 
-  /**
-   * 检查是否有可用的伪装图片
-   * @returns {boolean} 是否有可用伪装图片
-   */
-  async hasDisguiseImages() {
+  async hasDisguiseImages(): Promise<boolean> {
     await this.initialize()
     return this.disguiseImages.length > 0
   }
-
-  /**
-   * 重新加载伪装图片列表
-   * 在disguise文件夹内容变化时调用
-   */
-  async reload() {
-    this.disguiseCache.clear()
-    this.globalTagCache.clear()
-    await this.initialize(true) // 使用 forceReload 强制重新加载
-    console.log('伪装图片列表已重新加载')
-  }
 }
 
-// 创建单例实例
 const disguiseManager = new DisguiseManager()
 
 export default disguiseManager

@@ -6,15 +6,13 @@
  * 1. 启动游戏进程并跟踪进程信息（PID、启动时间、可执行路径、游戏名称等）。
  * 2. 监听游戏进程的退出事件，计算游戏运行时长并通知渲染进程。
  * 3. 通过可执行文件路径强制终止游戏进程。
- * 4. 通过 PID 查找游戏进程信息（包括子进程，通过进程树遍历）。
- * 5. 最小化所有正在运行的游戏窗口。
- * 6. 获取游戏进程的所有窗口标题。
- * 7. 注册与游戏进程相关的 IPC 处理器。
+ * 4. 最小化所有正在运行的游戏窗口。
+ * 5. 获取游戏进程的所有窗口标题。
+ * 6. 注册与游戏进程相关的 IPC 处理器。
  *
  * 导出的函数:
  * - `getGameProcessesCount()`: 获取当前运行的游戏进程数量。
  * - `minimizeAllGameWindows()`: 最小化所有正在运行的游戏窗口。
- * - `findGameInfoByPID(pid)`: 通过 PID 查找游戏信息（包括子进程）。
  * - `registerIpcHandlers(ipcMain, getMainWindow)`: 注册 IPC 处理器。
  *
  * 内部函数:
@@ -36,7 +34,7 @@
  * }
  */
 
-const { spawn: nativeSpawn, exec, execFile } = require('child_process')
+const { spawn: nativeSpawn, execFile } = require('child_process')
 const { secureHandle } = require('../utils/ipc-gate')
 const fs = require('fs')
 const path = require('path')
@@ -100,6 +98,49 @@ function spawnGameProcess(command, args, options) {
     return round23SmokeAdapter.spawn(command, args, options)
   }
   return nativeSpawn(command, args, options)
+}
+
+function planOrdinaryDispatch(executablePath, directLaunchConfig) {
+  const workingDirectory = directLaunchConfig && directLaunchConfig.workingDirectory
+  return {
+    command: executablePath,
+    args: directLaunchConfig ? directLaunchConfig.extraArgs : [],
+    cwd: workingDirectory && workingDirectory.mode === 'custom'
+      ? workingDirectory.path
+      : path.dirname(executablePath),
+    actualExecutablePath: executablePath,
+    isFlashGame: false,
+  }
+}
+
+function planFlashDispatch(swfPath, playerPath) {
+  return {
+    command: playerPath,
+    args: [swfPath],
+    cwd: path.dirname(swfPath),
+    actualExecutablePath: playerPath,
+    isFlashGame: true,
+  }
+}
+
+function planShortcutDispatch(shortcutPath, resolution) {
+  return {
+    command: resolution.targetPath,
+    args: resolution.arguments ? parseWindowsArgumentFragment(resolution.arguments) : [],
+    cwd: resolution.workingDir || path.dirname(shortcutPath),
+    actualExecutablePath: resolution.targetPath,
+    isFlashGame: false,
+  }
+}
+
+function planLocaleDispatch(localeEmulatorPath, executablePath) {
+  return {
+    command: localeEmulatorPath,
+    args: [executablePath],
+    cwd: path.dirname(executablePath),
+    actualExecutablePath: localeEmulatorPath,
+    isFlashGame: false,
+  }
 }
 
 function isOwnDataDescriptor(descriptor) {
@@ -2072,47 +2113,27 @@ async function checkpointApplicationQuit(attemptId) {
 }
 
 /**
- * 加载设置文件
- * @returns {Promise<Object|null>} 设置对象，如果加载失败则返回null
+ * 从 SQLite 加载已提交的应用设置。
+ * @returns {Promise<Object>} 设置对象；读取失败时抛出清晰错误。
  */
 async function loadSettings() {
   try {
-    // 获取当前文件所在目录（public/js/services/）
-    const currentDir = __dirname
-    // 获取应用根目录（public/）
-    const publicDir = path.join(currentDir, '../..')
-    // 获取项目根目录（green-resources-manager/）
-    const projectRoot = path.join(publicDir, '..')
-    
-    // 可能的设置文件路径
-    const possibleSettingsPaths = require('../utils/data-root').usesRedirectedStorage()
-      ? [path.join(require('../database/sqlite').getSaveDataDirectory(), 'Settings', 'settings.json')]
-      : [
-      path.join(projectRoot, 'SaveData', 'Settings', 'settings.json'),
-      path.join(publicDir, '..', 'SaveData', 'Settings', 'settings.json'),
-      path.join(process.cwd(), 'SaveData', 'Settings', 'settings.json')
-    ]
-    
-    for (const settingsPath of possibleSettingsPaths) {
-      try {
-        const normalizedPath = path.normalize(settingsPath)
-        if (fs.existsSync(normalizedPath)) {
-          const result = await fileUtils.readJsonFile(normalizedPath)
-          if (result.success && result.data && result.data.settings) {
-            console.log('✅ 成功加载设置文件:', normalizedPath)
-            return result.data.settings
-          }
-        }
-      } catch (error) {
-        continue
-      }
+    const reply = await require('../database/sqlite').getSettingsFromSqlite()
+    if (!reply || typeof reply !== 'object' || Array.isArray(reply) || reply.ok !== true) {
+      throw new Error('无法读取 Flash 播放器设置')
     }
-    
-    console.warn('⚠️ 未找到设置文件，使用默认设置')
-    return null
-  } catch (error) {
-    console.error('加载设置文件失败:', error)
-    return null
+
+    const settings = reply.settings
+    if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) {
+      throw new Error('无法读取 Flash 播放器设置')
+    }
+    const prototype = Object.getPrototypeOf(settings)
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new Error('无法读取 Flash 播放器设置')
+    }
+    return settings
+  } catch {
+    throw new Error('无法读取 Flash 播放器设置')
   }
 }
 
@@ -2122,71 +2143,40 @@ async function loadSettings() {
  */
 async function findRufflePath() {
   try {
-    // 获取当前文件所在目录（public/js/services/）
-    const currentDir = __dirname
-    // 获取项目根目录（开发环境）
-    const projectRoot = path.join(currentDir, '../../..')
-    
-    // 判断是否为打包环境
-    const isPackaged = app.isPackaged
-    
-    // 获取应用安装根目录
-    let appRootPath
-    if (isPackaged) {
-      // 打包环境：extraFiles 会将文件放到应用安装根目录（可执行文件所在目录）
-      // process.execPath 是可执行文件的路径，其目录就是应用安装根目录
-      appRootPath = path.dirname(process.execPath)
-      console.log('🔍 查找 Ruffle（打包环境）')
-      console.log('  可执行文件路径:', process.execPath)
-      console.log('  应用根目录:', appRootPath)
+    const leaf = 'ruffle-nightly-2025_12_20-windows-x86_64/ruffle.exe'
+    const candidates = []
+    if (app.isPackaged) {
+      candidates.push(path.join(path.dirname(process.execPath), 'third-party', leaf))
+      try {
+        candidates.push(path.resolve(path.dirname(app.getAppPath()), '..', 'third-party', leaf))
+      } catch {
+        // The packaged primary path can still work if Electron cannot report its app path.
+      }
     } else {
-      // 开发环境：使用项目根目录
-      appRootPath = projectRoot
-      console.log('🔍 查找 Ruffle（开发环境）')
-      console.log('  项目根目录:', appRootPath)
-    }
-    
-    // 可能的 Ruffle 路径（按优先级排序）
-    // 注意：打包后，extraFiles 会将文件放到应用安装根目录下的 third-party/ 目录
-    const possiblePaths = []
-    
-    if (isPackaged) {
-      // 打包环境的路径
-      possiblePaths.push(
-        // 应用安装根目录/third-party/ruffle-nightly-2025_12_20-windows-x86_64/ruffle.exe
-        path.join(appRootPath, 'third-party', 'ruffle-nightly-2025_12_20-windows-x86_64', 'ruffle.exe'),
-        // 备用路径：尝试在 resources 同级目录查找（某些打包配置可能不同）
-        path.join(path.dirname(app.getAppPath()), '..', 'third-party', 'ruffle-nightly-2025_12_20-windows-x86_64', 'ruffle.exe')
-      )
-    } else {
-      // 开发环境的路径
-      possiblePaths.push(
-        // src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/ruffle.exe
-        path.join(appRootPath, 'src', 'third-party', 'ruffle-nightly-2025_12_20-windows-x86_64', 'ruffle.exe')
-      )
+      candidates.push(path.resolve(__dirname, '../..', 'src', 'third-party', leaf))
     }
 
-    // 检查每个路径
-    for (const rufflePath of possiblePaths) {
+    const seen = new Set()
+    for (const candidate of candidates) {
+      let normalizedPath
       try {
-        const normalizedPath = path.normalize(rufflePath)
-        console.log('  📂 检查路径:', normalizedPath)
-        if (fs.existsSync(normalizedPath)) {
-          console.log('✅ 找到 Ruffle:', normalizedPath)
-          return normalizedPath
-        }
-      } catch (error) {
-        // 忽略路径错误，继续查找下一个
-        console.log('  ⚠️ 路径检查失败:', error.message)
+        normalizedPath = path.resolve(candidate)
+      } catch {
         continue
       }
+      const key = process.platform === 'win32' ? normalizedPath.toLowerCase() : normalizedPath
+      if (seen.has(key)) continue
+      seen.add(key)
+      try {
+        if (fs.existsSync(normalizedPath)) {
+          return normalizedPath
+        }
+      } catch {
+        // Treat an inaccessible candidate as unavailable and try the next fixed location.
+      }
     }
-
-    console.warn('⚠️ 未找到 Ruffle 可执行文件')
-    console.warn('已检查的路径:', possiblePaths.map(p => path.normalize(p)))
     return null
-  } catch (error) {
-    console.error('❌ 查找 Ruffle 路径时出错:', error)
+  } catch {
     return null
   }
 }
@@ -2231,52 +2221,6 @@ function getGameProcessesCount() {
     !gameProcesses.has(session.pid),
   )
   return gameProcesses.size + confirmedChildren.length
-}
-
-/**
- * 通过 PID 查找对应的游戏信息（包括子进程）。
- * 如果直接匹配失败，会通过向上遍历进程树来查找父进程。
- * @param {number} pid - 进程 ID。
- * @returns {Promise<Object|null>} 游戏信息对象或 null。
- */
-async function findGameInfoByPID(pid) {
-  // 首先检查直接匹配
-  if (gameProcesses.has(pid)) {
-    return gameProcesses.get(pid)
-  }
-
-  // 如果不是直接匹配，检查是否是某个游戏进程的子进程
-  // 通过向上遍历进程树来查找
-  let currentPid = pid
-  const maxDepth = 10 // 防止无限循环
-  let depth = 0
-
-  try {
-    while (depth < maxDepth) {
-      // 获取当前进程的父进程 PID
-      const parentPid = await windowsUtils.getParentProcessID(currentPid)
-
-      // 检查父进程是否在我们的游戏进程列表中
-      if (gameProcesses.has(parentPid)) {
-        console.log(`✅ 通过进程树匹配到游戏: PID ${pid} 是游戏进程 ${parentPid} 的子进程`)
-        return gameProcesses.get(parentPid)
-      }
-
-      // 如果父进程是系统进程（PID < 100），停止查找
-      if (parentPid < 100) {
-        break
-      }
-
-      currentPid = parentPid
-      depth++
-    }
-  } catch (error) {
-    // 如果获取父进程失败，返回 null
-    console.warn('检查进程树时出错:', error.message)
-    return null
-  }
-
-  return null
 }
 
 /**
@@ -2419,57 +2363,48 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
       }
 
       // 使用选定的播放器运行.swf文件
-      actualExecutablePath = flashPlayerPath
-      // 获取 .swf 文件所在目录作为工作目录
-      const swfDir = path.dirname(executablePath)
-      gameProcess = spawnGameProcess(flashPlayerPath, [executablePath], {
+      const dispatchPlan = planFlashDispatch(executablePath, flashPlayerPath)
+      actualExecutablePath = dispatchPlan.actualExecutablePath
+      gameProcess = spawnGameProcess(dispatchPlan.command, dispatchPlan.args, {
         detached: true,
         stdio: 'ignore',
-        cwd: swfDir,  // 设置工作目录为 .swf 文件所在目录
-        env: { ...process.env }  // 继承当前环境变量（包含 locale 相关设置）
+        cwd: dispatchPlan.cwd,
+        env: { ...process.env }
       })
       
       console.log(`✅ 使用 Flash 播放器运行: ${flashPlayerPath} "${executablePath}"`)
-      console.log(`   工作目录: ${swfDir}`)
+      console.log(`   工作目录: ${dispatchPlan.cwd}`)
     } else if (isShortcut) {
       // 快捷方式：先解析获取真实路径，然后直接启动真实程序
       console.log('🔗 检测到快捷方式，正在解析...')
       const shortcutInfo = await resolveShortcut(executablePath)
-      
-      let targetPath = shortcutInfo.targetPath
-      let workingDir = shortcutInfo.workingDir || path.dirname(executablePath)
-      let args = shortcutInfo.arguments ? parseWindowsArgumentFragment(shortcutInfo.arguments) : []
-      
-      if (!targetPath || !fs.existsSync(targetPath)) {
+
+      if (!shortcutInfo.targetPath || !fs.existsSync(shortcutInfo.targetPath)) {
         console.warn('⚠️ 无法解析快捷方式或目标文件不存在')
         throw new Error('SHORTCUT_RESOLUTION_FAILED')
       }
 
-      console.log('✅ 快捷方式解析成功，目标路径:', targetPath)
+      const dispatchPlan = planShortcutDispatch(executablePath, shortcutInfo)
+      console.log('✅ 快捷方式解析成功，目标路径:', dispatchPlan.command)
       // 直接启动真实的可执行文件
-      actualExecutablePath = targetPath
-      gameProcess = spawnGameProcess(targetPath, args, {
+      actualExecutablePath = dispatchPlan.actualExecutablePath
+      gameProcess = spawnGameProcess(dispatchPlan.command, dispatchPlan.args, {
         detached: true,
         stdio: 'ignore',
-        cwd: workingDir || path.dirname(targetPath),
+        cwd: dispatchPlan.cwd,
         env: { ...process.env }
       })
-      console.log(`✅ 快捷方式启动，工作目录: ${workingDir}`)
+      console.log(`✅ 快捷方式启动，工作目录: ${dispatchPlan.cwd}`)
     } else {
-      // 普通游戏：直接运行可执行文件
-      // 获取游戏可执行文件所在目录作为工作目录
-      const gameDir = path.dirname(executablePath)
-      const spawnArguments = directLaunchConfig ? directLaunchConfig.extraArgs : []
-      const workingDirectory = directLaunchConfig?.workingDirectory.mode === 'custom'
-        ? directLaunchConfig.workingDirectory.path
-        : gameDir
-      gameProcess = spawnGameProcess(executablePath, spawnArguments, {
+      const dispatchPlan = planOrdinaryDispatch(executablePath, directLaunchConfig)
+      actualExecutablePath = dispatchPlan.actualExecutablePath
+      gameProcess = spawnGameProcess(dispatchPlan.command, dispatchPlan.args, {
         detached: true,
         stdio: 'ignore',
-        cwd: workingDirectory,  // 设置工作目录为游戏所在目录或经验证的配置目录
-        env: { ...process.env }  // 继承当前环境变量（包含 locale 相关设置）
+        cwd: dispatchPlan.cwd,
+        env: { ...process.env }
       })
-      console.log('✅ 游戏启动，工作目录:', workingDirectory)
+      console.log('✅ 游戏启动，工作目录:', dispatchPlan.cwd)
     }
 
     // 记录游戏启动时间
@@ -2677,37 +2612,20 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
       return { success: false, error: '转区启动不支持 Flash 游戏，请使用普通启动' }
     }
 
-    const gameDir = path.dirname(executablePath)
-    let gameProcess
-    
-    if (fileExt === '.lnk') {
-      // 快捷方式：使用 Windows Shell 结合转区工具启动
-      console.log('🔗 转区启动 - 检测到快捷方式')
-      // 注意：这里可能需要先解析快捷方式获取真实路径，或者直接让转区工具处理
-      // 为了简单，我们先尝试直接传递快捷方式给转区工具
-      gameProcess = spawnGameProcess(localeEmulatorPath, [executablePath], {
-        detached: true,
-        stdio: 'ignore',
-        cwd: gameDir,
-        env: { ...process.env }
-      })
-    } else {
-      // 普通可执行文件
-      // 调用方式：LEProc.exe "C:\Path\To\Game.exe"
-      gameProcess = spawnGameProcess(localeEmulatorPath, [executablePath], {
-        detached: true,
-        stdio: 'ignore',
-        cwd: gameDir,
-        env: { ...process.env }
-      })
-    }
+    const dispatchPlan = planLocaleDispatch(localeEmulatorPath, executablePath)
+    const gameProcess = spawnGameProcess(dispatchPlan.command, dispatchPlan.args, {
+      detached: true,
+      stdio: 'ignore',
+      cwd: dispatchPlan.cwd,
+      env: { ...process.env }
+    })
 
     const startTime = Date.now()
     const gameInfo = {
       process: gameProcess,
       startTime: startTime,
       executablePath: executablePath,
-      actualExecutablePath: localeEmulatorPath,
+      actualExecutablePath: dispatchPlan.actualExecutablePath,
       gameName: gameName || null,
       isFlashGame: false,
       ...(internalSessionContext?.session ? { session: internalSessionContext.session } : {}),
@@ -4100,50 +4018,24 @@ async function cancelGameSessionBinding(input, event) {
  */
 async function minimizeAllGameWindows() {
   try {
+    const gameEntries = [...gameProcesses.entries()]
     const childSessions = [...gameSessionsByResource.values()].filter(session =>
       session.childSession === true && session.phase === 'running' && session.canMinimize === true &&
       session.tracker && session.trackerAvailable && typeof session.bindNonce === 'string',
     )
-    console.log('开始最小化所有游戏窗口...')
-    console.log(`当前有 ${getGameProcessesCount()} 个已确认游戏进程`)
+    let minimizedCount = 0
 
-    if (gameProcesses.size === 0 && childSessions.length === 0) {
-      console.log('⚠️ 没有正在运行的游戏进程')
-      return { success: true, minimizedCount: 0 }
-    }
-
-    const minimizedPids = []
-    const failedPids = []
-
-    // 遍历所有游戏进程
-    for (const [pid, gameInfo] of gameProcesses.entries()) {
+    for (const [pid, gameInfo] of gameEntries) {
       try {
-        console.log(`尝试最小化游戏窗口 (PID: ${pid}, 游戏: ${gameInfo.gameName || '未知'})`)
-
-        // 首先检查进程是否还存在
-        const checkProcess = await new Promise((resolve) => {
-          exec(`powershell -Command "Get-Process -Id ${pid} -ErrorAction SilentlyContinue"`, (error) => {
-            resolve(!error)
-          })
-        })
-
-        if (!checkProcess) {
-          console.log(`⚠️ 进程 ${pid} 已不存在，从列表中移除`)
-          gameProcesses.delete(pid)
-          continue
-        }
+        if (gameProcesses.get(pid) !== gameInfo) continue
+        const ownedProcess = gameInfo && gameInfo.process
+        if (!ownedProcess || ownedProcess.exitCode != null || ownedProcess.signalCode != null) continue
 
         const success = await windowsUtils.minimizeWindowByPID(pid)
-        if (success) {
-          minimizedPids.push(pid)
-          console.log(`✅ 已最小化游戏窗口 (PID: ${pid}, 游戏: ${gameInfo.gameName || '未知'})`)
-        } else {
-          failedPids.push(pid)
-          console.log(`⚠️ 无法最小化游戏窗口 (PID: ${pid})，可能没有可见窗口`)
-        }
-      } catch (error) {
-        failedPids.push(pid)
-        console.warn(`最小化游戏窗口失败 (PID: ${pid}):`, error.message)
+        if (gameProcesses.get(pid) !== gameInfo) continue
+        if (success) minimizedCount += 1
+      } catch (_) {
+        if (gameProcesses.get(pid) !== gameInfo) continue
       }
     }
 
@@ -4152,24 +4044,22 @@ async function minimizeAllGameWindows() {
       if (!lease.ok) continue
       try {
         const result = await session.tracker.minimize(session.bindNonce)
-        if (result && Number.isSafeInteger(result.minimizedCount) && result.minimizedCount > 0) {
-          minimizedPids.push(session.pid)
+        if (Number.isSafeInteger(result && result.minimizedCount) && result.minimizedCount > 0) {
+          minimizedCount += 1
         }
       } catch (_) {
-        if (Number.isSafeInteger(session.pid)) failedPids.push(session.pid)
+        // A failed tracker operation keeps the captured child session and stats intact.
       } finally {
         if (lease.owner) releaseGameLaunchTicket(lease.ticket)
       }
     }
 
-    if (gameProcesses.size === 0 && childSessions.length > 0 && minimizedPids.length === 0) {
+    if (gameProcesses.size === 0 && childSessions.length > 0 && minimizedCount === 0) {
       return { success: false, minimizedCount: 0, error: 'GAME_PROCESS_MINIMIZE_FAILED' }
     }
 
-    console.log(`最小化完成: 成功 ${minimizedPids.length} 个, 失败 ${failedPids.length} 个`)
-    return { success: true, minimizedCount: minimizedPids.length }
+    return { success: true, minimizedCount }
   } catch (error) {
-    console.error('最小化游戏窗口时出错:', error)
     return { success: false, error: error.message }
   }
 }
@@ -4239,7 +4129,6 @@ module.exports = {
   getGameProcessesCount,
   getScreenshotGameOwner,
   minimizeAllGameWindows,
-  findGameInfoByPID,
   registerIpcHandlers,
   beginApplicationExit,
   isApplicationExitCurrent,

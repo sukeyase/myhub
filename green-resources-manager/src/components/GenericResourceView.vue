@@ -7550,55 +7550,114 @@ export default defineComponent({
       await checkFileExistenceGated(gen)
     }
 
-    // 自动计算资源大小（仅针对配置了 folderSize 且尚未有数据的资源；有值则不覆盖）
-    const calculateResourceSizes = async (gen: number) => {
-      if (!enrichment.isCurrent(gen)) return
-      if (!isElectronEnvironment.value) {
-        return
-      }
+    type EnrichmentRecord = Record<string, unknown>
 
-      const cardConfig = ResourceClass.cardDisplayConfig ||
-                        (typeof ResourceClass.getCardDisplayConfig === 'function'
-                          ? ResourceClass.getCardDisplayConfig()
-                          : null)
-      if (cardConfig?.badge?.field !== 'folderSize') {
-        return
-      }
+    function isEnrichmentRecord(value: unknown): value is EnrichmentRecord {
+      return value !== null && typeof value === 'object' && !Array.isArray(value)
+    }
 
-      // 筛选：有 resourcePath，且 folderSize 为 undefined、null 或 0 才计算
-      const resourcesToCalculate = items.value.filter((item: any) => {
-        const resourcePath = BaseResources.extractPrimitiveValue(
-          item.resourcePath?.value || item.resourcePath || item.executablePath?.value || item.executablePath
-        )
-        if (!resourcePath || typeof resourcePath !== 'string' || !resourcePath.trim()) {
-          return false
+    /** Read ResourceField/ref-like wrappers using the shared resource field semantics. */
+    function readEnrichmentField(item: unknown, key: string): unknown {
+      if (!isEnrichmentRecord(item)) return undefined
+      return BaseResources.extractPrimitiveValue(item[key])
+    }
+
+    /** Write through an existing wrapper; add a plain field only when no wrapper exists. */
+    function writeEnrichmentField(item: unknown, key: string, value: unknown): boolean {
+      if (!isEnrichmentRecord(item)) return false
+      let field: unknown = item[key]
+      const visited = new Set<object>()
+      while (field !== null && typeof field === 'object' && !Array.isArray(field) && 'value' in field) {
+        if (visited.has(field)) return false
+        visited.add(field)
+        const nested = field.value
+        if (nested !== null && typeof nested === 'object' && !Array.isArray(nested) && 'value' in nested) {
+          field = nested
+          continue
         }
-        const folderSize = BaseResources.extractPrimitiveValue(item.folderSize)
-        return folderSize === undefined || folderSize === null || folderSize === 0
-      })
-
-      if (resourcesToCalculate.length === 0) {
-        return
+        field.value = value
+        return true
       }
+      item[key] = value
+      return true
+    }
 
-      // 计算与提交分离：batch 只负责探测，不再直接修改传入资源；
-      // 每次探测前后验证 isCurrent，写入必须经 enrichment.commit 身份门禁
+    function isUnknownEnrichmentValue(value: unknown): boolean {
+      return value === null || value === undefined || value === 0
+    }
+
+    function validPathValue(value: unknown): string | null {
+      return typeof value === 'string' && value.trim().length > 0 ? value : null
+    }
+
+    /** Sizes may use the executable path when the resource path is missing. */
+    function sizeProbePath(item: unknown): string | null {
+      return validPathValue(readEnrichmentField(item, 'resourcePath'))
+        ?? validPathValue(readEnrichmentField(item, 'executablePath'))
+    }
+
+    /** Folder counts and video durations are tied to the resource folder/file path. */
+    function resourceProbePath(item: unknown): string | null {
+      return validPathValue(readEnrichmentField(item, 'resourcePath'))
+    }
+
+    function stillMatchesProbe(item: unknown, field: string, path: string, capturedValue: unknown, useSizePath: boolean): boolean {
+      const currentPath = useSizePath ? sizeProbePath(item) : resourceProbePath(item)
+      const currentValue = readEnrichmentField(item, field)
+      return currentPath === path
+        && isUnknownEnrichmentValue(currentValue)
+        && Object.is(currentValue, capturedValue)
+    }
+
+    function currentBadgeField(): string | null {
+      const config = ResourceClass.cardDisplayConfig
+        || (typeof ResourceClass.getCardDisplayConfig === 'function' ? ResourceClass.getCardDisplayConfig() : null)
+      if (!isEnrichmentRecord(config)) return null
+      const badge = config['badge']
+      if (!isEnrichmentRecord(badge)) return null
+      return typeof badge['field'] === 'string' ? badge['field'] : null
+    }
+
+    // 自动计算资源大小（仅针对配置了 folderSize 且尚未有数据的资源；有值则不覆盖）
+    const calculateResourceSizes = async (gen: number): Promise<void> => {
+      if (!enrichment.isCurrent(gen)
+        || !isElectronEnvironment.value
+        || currentBadgeField() !== 'folderSize') return
+
+      const resourcesToCalculate: typeof items.value = []
+      const snapshots = new Map<unknown, { path: string; folderSize: unknown }>()
+      for (const item of items.value) {
+        const path = sizeProbePath(item)
+        const folderSize = readEnrichmentField(item, 'folderSize')
+        if (!path || !isUnknownEnrichmentValue(folderSize)) continue
+        resourcesToCalculate.push(item)
+        snapshots.set(item, { path, folderSize })
+      }
+      if (resourcesToCalculate.length === 0 || !enrichment.isCurrent(gen)) return
+
       const updatedCount = await calculateResourceSizesBatch(
         resourcesToCalculate,
         isElectronEnvironment.value,
-        resourceType.value === 'Game', // 游戏类型计算文件夹大小
+        resourceType.value === 'Game',
         undefined,
         {
           isAlive: () => enrichment.isCurrent(gen),
-          commit: (resource, size) => enrichment.commit(gen, resource, (current) => updateResourceSize(current, size)),
-        }
+          commit: (capturedItem, size) => {
+            const snapshot = snapshots.get(capturedItem)
+            if (!snapshot || !enrichment.isCurrent(gen)) return false
+            let wrote = false
+            const accepted = enrichment.commit(gen, capturedItem, currentItem => {
+              if (!enrichment.isCurrent(gen)
+                || !stillMatchesProbe(currentItem, 'folderSize', snapshot.path, snapshot.folderSize, true)) return
+              updateResourceSize(currentItem, size)
+              wrote = true
+            })
+            return accepted && wrote
+          },
+        },
       )
-      // 保存门禁：仅当前有效批次可触发整页保存
-      if (updatedCount > 0 && enrichment.isCurrent(gen)) {
-        await saveData()
-      }
+      if (updatedCount > 0 && enrichment.isCurrent(gen)) await saveData()
     }
-
     function pathForUnknownImageCount(item: unknown): string | null {
       if (!isRecord(item)) return null
       const count = BaseResources.extractPrimitiveValue(item.pagesCount)
@@ -7643,58 +7702,34 @@ export default defineComponent({
     }
 
     // 自动计算番剧/视频文件夹的视频数量（仅针对配置了 videoCount 且尚未有数据的资源；有值则不覆盖）
-    const calculateAnimeVideoCounts = async (gen: number) => {
-      if (!enrichment.isCurrent(gen)) return
-      const cardConfig = ResourceClass.cardDisplayConfig ||
-                        (typeof ResourceClass.getCardDisplayConfig === 'function'
-                          ? ResourceClass.getCardDisplayConfig()
-                          : null)
-      if (cardConfig?.badge?.field !== 'videoCount') {
-        return
-      }
+    const calculateAnimeVideoCounts = async (gen: number): Promise<void> => {
+      if (!enrichment.isCurrent(gen) || currentBadgeField() !== 'videoCount') return
 
-      // 筛选：有 resourcePath，且 videoCount 为空（undefined、null 或 0）才计算
-      const resourcesToCalculate = items.value.filter((item: any) => {
-        const resourcePath = BaseResources.extractPrimitiveValue(
-          item.resourcePath?.value || item.resourcePath
-        )
-        if (!resourcePath || typeof resourcePath !== 'string' || !resourcePath.trim()) {
-          return false
-        }
-        const videoCount = BaseResources.extractPrimitiveValue(item.videoCount)
-        return videoCount === undefined || videoCount === null || videoCount === 0
-      })
-
-      if (resourcesToCalculate.length === 0) {
-        return
-      }
-
-      for (let i = 0; i < resourcesToCalculate.length; i++) {
-        // 门禁：批次失效后立即停止
+      const resourcesToCalculate = items.value.slice()
+      for (let index = 0; index < resourcesToCalculate.length; index += 1) {
         if (!enrichment.isCurrent(gen)) return
-        const item = resourcesToCalculate[i]
-        const resourcePath = BaseResources.extractPrimitiveValue(
-          item.resourcePath?.value || item.resourcePath
-        )
-        if (!resourcePath || typeof resourcePath !== 'string' || !resourcePath.trim()) continue
-        try {
-          const folder = { ...item, folderPath: resourcePath }
-          const folderVideos = await videoFolderComposable.getFolderVideos(folder)
-          // await 返回后验证批次仍有效，再经身份门禁写入
+        const capturedItem = resourcesToCalculate[index]
+        const path = resourceProbePath(capturedItem)
+        const videoCount = readEnrichmentField(capturedItem, 'videoCount')
+        if (path && isUnknownEnrichmentValue(videoCount)) {
+          let count = 0
+          try {
+            const videos = await videoFolderComposable.getFolderVideos({ ...capturedItem, folderPath: path })
+            count = Array.isArray(videos) ? videos.length : 0
+          } catch (error) {
+            console.warn('[GenericResourceView] 获取番剧视频数量失败:', error)
+            count = 0
+          }
           if (!enrichment.isCurrent(gen)) return
-          const count = folderVideos?.length ?? 0
-          enrichment.commit(gen, item, (current) => {
-            current.videoCount = count
-          })
-        } catch (error) {
-          console.warn('[GenericResourceView] 获取番剧视频数量失败:', error)
-          if (!enrichment.isCurrent(gen)) return
-          enrichment.commit(gen, item, (current) => {
-            current.videoCount = 0
+          enrichment.commit(gen, capturedItem, currentItem => {
+            if (!enrichment.isCurrent(gen)
+              || !stillMatchesProbe(currentItem, 'videoCount', path, videoCount, false)) return
+            writeEnrichmentField(currentItem, 'videoCount', count)
           })
         }
-        if (i < resourcesToCalculate.length - 1) {
-          await new Promise(resolve => setTimeout(resolve, 10))
+
+        if (index + 1 < resourcesToCalculate.length) {
+          await new Promise<void>(resolve => setTimeout(resolve, 10))
           if (!enrichment.isCurrent(gen)) return
         }
       }
@@ -7703,42 +7738,38 @@ export default defineComponent({
     /**
      * 刷新未知时长的视频（仅对 duration 为 0 或未设置的项更新，已有时长的不刷新）
      */
-    const refreshUnknownVideoDurations = async (gen: number) => {
-      const toUpdate = items.value.filter((item: any) => {
-        const duration = BaseResources.extractPrimitiveValue(item.duration?.value ?? item.duration)
-        return (duration === undefined || duration === null || duration === 0) && item.resourcePath != null
-      })
-      if (toUpdate.length === 0) return
-      let updatedCount = 0
-      for (const item of toUpdate) {
-        // 门禁：批次失效后立即停止
-        if (!enrichment.isCurrent(gen)) return
-        const path = BaseResources.extractPrimitiveValue(item.resourcePath?.value || item.resourcePath)
-        if (!path || typeof path !== 'string' || !path.trim()) continue
-        try {
-          const duration = await getVideoDuration(path)
-          // await 返回后验证批次仍有效，再经身份门禁写入
-          if (!enrichment.isCurrent(gen)) return
-          if (duration > 0) {
-            const committed = enrichment.commit(gen, item, (current) => {
-              if (current.duration && typeof current.duration === 'object' && 'value' in current.duration) {
-                current.duration.value = duration
-              } else {
-                current.duration = duration
-              }
-            })
-            if (committed) updatedCount++
-          }
-        } catch (e) {
-          console.warn('[GenericResourceView] 获取视频时长失败:', e)
-        }
-      }
-      // 保存门禁：仅当前有效批次可触发整页保存
-      if (updatedCount > 0 && enrichment.isCurrent(gen)) {
-        await saveData()
-      }
-    }
+    const refreshUnknownVideoDurations = async (gen: number): Promise<void> => {
+      if (!enrichment.isCurrent(gen)) return
 
+      const resourcesToUpdate = items.value.slice()
+      let updatedCount = 0
+      for (const capturedItem of resourcesToUpdate) {
+        if (!enrichment.isCurrent(gen)) return
+        const path = resourceProbePath(capturedItem)
+        const durationBefore = readEnrichmentField(capturedItem, 'duration')
+        if (!path || !isUnknownEnrichmentValue(durationBefore)) continue
+
+        let duration: number
+        try {
+          duration = await getVideoDuration(path)
+        } catch (error) {
+          console.warn('[GenericResourceView] 获取视频时长失败:', error)
+          continue
+        }
+        if (!enrichment.isCurrent(gen)) return
+        if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) continue
+
+        let wrote = false
+        enrichment.commit(gen, capturedItem, currentItem => {
+          if (!enrichment.isCurrent(gen)
+            || !stillMatchesProbe(currentItem, 'duration', path, durationBefore, false)) return
+          wrote = writeEnrichmentField(currentItem, 'duration', duration)
+        })
+        if (wrote) updatedCount += 1
+      }
+
+      if (updatedCount > 0 && enrichment.isCurrent(gen)) await saveData()
+    }
     /**
      * 刷新未知时长的音频。
      *

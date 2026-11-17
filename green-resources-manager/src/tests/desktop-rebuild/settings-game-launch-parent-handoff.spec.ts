@@ -159,6 +159,7 @@ const CANONICAL_SETTINGS_WITHOUT_GAME = {
     },
   },
   autoCheckUpdates: true,
+  autoDownloadUpdates: false,
   appearance: {
     themeId: 'auto',
     accent: '',

@@ -173,6 +173,7 @@ const BASE_CANONICAL_SETTINGS: FixtureSettings = {
     },
   },
   autoCheckUpdates: true,
+  autoDownloadUpdates: false,
   appearance: {
     themeId: 'auto',
     accent: '',

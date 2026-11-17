@@ -79,6 +79,7 @@ describe('Personalization-only layout and copy', () => {
     const { wrapper, settings, i18n } = setup()
     await flushPromises()
     const [title, subtitle] = wrapper.findAll('input')
+    const dispatchEvent = vi.spyOn(window, 'dispatchEvent')
     expect(title.element.value).toBe(settings.customAppTitle)
     expect(subtitle.element.value).toBe(settings.customAppSubtitle)
     for (const locale of Object.keys(locales)) {
@@ -91,12 +92,22 @@ describe('Personalization-only layout and copy', () => {
     await title.setValue('New personal title')
     await subtitle.setValue('New personal subtitle')
     expect(wrapper.emitted('update:settings')).toBeUndefined()
+    for (const locale of Object.keys(locales)) {
+      i18n.global.locale.value = locale
+      await flushPromises()
+      expect(title.element.value).toBe('New personal title')
+      expect(subtitle.element.value).toBe('New personal subtitle')
+    }
+    expect(dispatchEvent).not.toHaveBeenCalled()
     await title.trigger('blur')
     await subtitle.trigger('blur')
     expect(wrapper.emitted('update:settings')).toEqual([
       [{ key: 'customAppTitle', value: 'New personal title' }],
       [{ key: 'customAppSubtitle', value: 'New personal subtitle' }],
     ])
+    expect(dispatchEvent).toHaveBeenCalledTimes(2)
+    expect(dispatchEvent.mock.calls[0][0]).toMatchObject({ type: 'custom-app-title-changed', detail: { title: 'New personal title' } })
+    expect(dispatchEvent.mock.calls[1][0]).toMatchObject({ type: 'custom-app-subtitle-changed', detail: { subtitle: 'New personal subtitle' } })
     expect(settings.customAppTitle).toBe('My unchanged title')
     await wrapper.setProps({ settings: { ...settings, customAppTitle: 'New personal title', customAppSubtitle: 'New personal subtitle' } })
     expect(title.element.value).toBe('New personal title')

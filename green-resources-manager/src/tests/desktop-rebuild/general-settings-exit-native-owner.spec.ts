@@ -259,6 +259,24 @@ function installElectronApi(api: object): void {
   })
 }
 
+function installBrowserNotification(
+  permission: NotificationPermission,
+  requestPermission: () => Promise<NotificationPermission>,
+) {
+  const created: Array<{ title: string; options?: NotificationOptions }> = []
+  class SyntheticNotification {
+    static permission = permission
+    static requestPermission = vi.fn(requestPermission)
+
+    constructor(title: string, options?: NotificationOptions) {
+      created.push({ title, options })
+    }
+  }
+
+  vi.stubGlobal('Notification', SyntheticNotification)
+  return { created, requestPermission: SyntheticNotification.requestPermission }
+}
+
 function createSyntheticElectronApi() {
   const setAutoStart = vi.fn((enabled: boolean): Promise<GeneralNativeResult> => (
     Promise.resolve({ success: true, enabled })
@@ -580,6 +598,7 @@ afterEach(async () => {
       } else {
         Reflect.deleteProperty(window, 'electronAPI')
       }
+      vi.unstubAllGlobals()
       vi.restoreAllMocks()
     }
   }
@@ -1209,3 +1228,90 @@ describe('GeneralSettings native exit owner contract', () => {
 function expectExitResult(value: unknown): void {
   expect(readExitResult(value)).toEqual({ ok: true })
 }
+
+describe('GeneralSettings browser notification native-action regressions', () => {
+  it('does not create a browser notification after the normal control owner unmounts during permission', async () => {
+    const permission = createDeferred<NotificationPermission>()
+    const browser = installBrowserNotification('default', () => permission.promise)
+    const api = createSyntheticElectronApi()
+    Reflect.deleteProperty(api, 'showNotification')
+    const harness = mountGeneralSettings()
+
+    requireToggle(harness.host, localized('settings.autoStart.title')).click()
+    await drainSettledUiWork()
+
+    expect(api.setAutoStart).toHaveBeenCalledWith(true)
+    expect(browser.requestPermission).toHaveBeenCalledTimes(1)
+    expect(browser.created).toHaveLength(0)
+
+    harness.cleanup()
+    permission.resolve('granted')
+    await drainSettledUiWork()
+
+    expect(harness.host.isConnected).toBe(false)
+    expect(harness.model.value.autoStart).toBe(true)
+    expect(browser.created).toHaveLength(0)
+  })
+
+  it('does not create a browser notification after terminal commit while still mounted', async () => {
+    const permission = createDeferred<NotificationPermission>()
+    const browser = installBrowserNotification('default', () => permission.promise)
+    const api = createSyntheticElectronApi()
+    Reflect.deleteProperty(api, 'showNotification')
+    const harness = mountGeneralSettings()
+
+    requireToggle(harness.host, localized('settings.autoStart.title')).click()
+    await drainSettledUiWork()
+    expect(browser.requestPermission).toHaveBeenCalledTimes(1)
+
+    const attemptId = 'browser-permission-terminal-commit'
+    expectExitResult(await requirePrepareExit(harness.general.vm)(attemptId))
+    expectExitResult(await requireCommitExit(harness.general.vm)(attemptId))
+    expect(harness.host.isConnected).toBe(true)
+
+    permission.resolve('granted')
+    await drainSettledUiWork()
+
+    expect(harness.host.isConnected).toBe(true)
+    expect(browser.created).toHaveLength(0)
+  })
+
+  it('keeps browser notifications available to another active GeneralSettings instance', async () => {
+    const browser = installBrowserNotification('granted', () => Promise.resolve('granted'))
+    const api = createSyntheticElectronApi()
+    Reflect.deleteProperty(api, 'showNotification')
+    const endedHarness = mountGeneralSettings()
+    const activeHarness = mountGeneralSettings()
+
+    const attemptId = 'sibling-browser-notification-terminal-commit'
+    expectExitResult(await requirePrepareExit(endedHarness.general.vm)(attemptId))
+    expectExitResult(await requireCommitExit(endedHarness.general.vm)(attemptId))
+
+    requireToggle(activeHarness.host, localized('settings.autoStart.title')).click()
+    await drainSettledUiWork()
+
+    expect(endedHarness.host.isConnected).toBe(true)
+    expect(activeHarness.host.isConnected).toBe(true)
+    expect(activeHarness.model.value.autoStart).toBe(true)
+    expect(browser.created).toHaveLength(1)
+    expect(browser.created[0].title).toBe(localized('settings.general.autoStartUpdated'))
+  })
+
+  it('contains a rejected browser permission request after a successful normal setting control', async () => {
+    const api = createSyntheticElectronApi()
+    Reflect.deleteProperty(api, 'showNotification')
+    const browser = installBrowserNotification(
+      'default',
+      () => Promise.reject(new Error('synthetic permission rejection')),
+    )
+    const harness = mountGeneralSettings()
+
+    requireToggle(harness.host, localized('settings.autoStart.title')).click()
+    await drainSettledUiWork()
+
+    expect(api.setAutoStart).toHaveBeenCalledWith(true)
+    expect(harness.model.value.autoStart).toBe(true)
+    expect(browser.requestPermission).toHaveBeenCalledTimes(1)
+    expect(browser.created).toHaveLength(0)
+  })
+})

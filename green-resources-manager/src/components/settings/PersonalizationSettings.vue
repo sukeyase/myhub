@@ -105,8 +105,8 @@ export default {
   },
   data() {
     return {
-      localCustomAppTitle: '',
-      localCustomAppSubtitle: '',
+      localCustomAppTitle: this.settings.customAppTitle || '',
+      localCustomAppSubtitle: this.settings.customAppSubtitle || '',
       exitLocked: false,
       exitAlive: true,
       exitAttempt: null as ExitAttempt | null,
@@ -132,11 +132,6 @@ export default {
     'settings.customAppSubtitle'(newValue) {
       this.localCustomAppSubtitle = newValue || ''
     }
-  },
-  mounted() {
-    // 初始化本地值
-    this.localCustomAppTitle = this.settings.customAppTitle || ''
-    this.localCustomAppSubtitle = this.settings.customAppSubtitle || ''
   },
   beforeUnmount() {
     this.exitAlive = false
@@ -233,34 +228,36 @@ export default {
     
     onCustomAppTitleBlur() {
       if (!this.exitAlive || this.exitLocked) return
-      const newTitle = this.localCustomAppTitle || ''
-      this.updateSetting('customAppTitle', newTitle)
+      const value = this.localCustomAppTitle || ''
+      this.updateSetting('customAppTitle', value)
       try {
-        const event = new CustomEvent('custom-app-title-changed', {
-          detail: { title: newTitle }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 custom-app-title-changed 事件')
-      } catch (error) {
-        console.error('触发标题变化事件失败:', error)
+        window.dispatchEvent(new CustomEvent('custom-app-title-changed', {
+          detail: { title: value }
+        }))
+      } catch {
+        // A window event failure must not block the settings update or its feedback.
       }
-      notify.success(this.t('settings.personalization.titleUpdated'), this.t('settings.personalization.titleSetTo', { title: newTitle || this.t('app.appTitle') }))
+      notify.success(
+        this.t('settings.personalization.titleUpdated'),
+        this.t('settings.personalization.titleSetTo', { title: value || this.t('app.appTitle') }),
+      )
     },
     
     onCustomAppSubtitleBlur() {
       if (!this.exitAlive || this.exitLocked) return
-      const newSubtitle = this.localCustomAppSubtitle || ''
-      this.updateSetting('customAppSubtitle', newSubtitle)
+      const value = this.localCustomAppSubtitle || ''
+      this.updateSetting('customAppSubtitle', value)
       try {
-        const event = new CustomEvent('custom-app-subtitle-changed', {
-          detail: { subtitle: newSubtitle }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 custom-app-subtitle-changed 事件')
-      } catch (error) {
-        console.error('触发副标题变化事件失败:', error)
+        window.dispatchEvent(new CustomEvent('custom-app-subtitle-changed', {
+          detail: { subtitle: value }
+        }))
+      } catch {
+        // A window event failure must not block the settings update or its feedback.
       }
-      notify.success(this.t('settings.personalization.subtitleUpdated'), this.t('settings.personalization.subtitleSetTo', { subtitle: newSubtitle || this.t('app.appSubtitle') }))
+      notify.success(
+        this.t('settings.personalization.subtitleUpdated'),
+        this.t('settings.personalization.subtitleSetTo', { subtitle: value || this.t('app.appSubtitle') }),
+      )
     },
     
     applyBackgroundChoice(patch: Record<string, any>) {

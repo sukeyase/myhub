@@ -1060,3 +1060,170 @@ describe('源码门禁', () => {
     expect(scan(violationSample).length).toBe(patterns.length)
   })
 })
+
+describe('pending ordinary enrichment results retain current paths and known values', () => {
+  function setFieldValue(item: unknown, key: string, value: unknown): void {
+    if (!isRecord(item)) throw new Error('Expected a resource record')
+    const field = item[key]
+    if (isRecord(field) && 'value' in field) {
+      field['value'] = value
+    } else {
+      item[key] = value
+    }
+  }
+
+  async function settleProbeWindow(): Promise<void> {
+    await waitMs(220)
+    await settle()
+  }
+
+  it('does not apply a pending folder size after its resource path changes', async () => {
+    const queue: Deferred<{ success: boolean; size?: number }>[] = []
+    const { w, api } = await mountGrv({
+      resourceType: 'Game',
+      pageData: [{ id: 'size-path', name: 'Size path', resourceType: 'game', resourcePath: 'D:\\games\\before.exe' }],
+      getFileStatsImpl: async () => ({ success: true, isDirectory: true, size: 0 }),
+      getFolderSizeImpl: () => {
+        const pending = deferred<{ success: boolean; size?: number }>()
+        queue.push(pending)
+        return pending.promise
+      },
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBeGreaterThan(0))
+    await settleProbeWindow()
+    const item = vm.items[0]
+    if (!isRecord(item) || !isRecord(item.resourcePath)) throw new Error('Expected a wrapped resource path')
+    const folderSizeBefore = fieldValue(item, 'folderSize')
+    item.resourcePath['value'] = 'D:\\games\\after.exe'
+    for (const pending of queue) pending.resolve({ success: true, size: 410 })
+    await settle()
+    expect(fieldValue(item, 'folderSize')).toBe(folderSizeBefore)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('does not replace a folder size entered while its probe is pending', async () => {
+    const queue: Deferred<{ success: boolean; size?: number }>[] = []
+    const { w, api } = await mountGrv({
+      resourceType: 'Game',
+      pageData: [{ id: 'size-known', name: 'Size known', resourceType: 'game', resourcePath: 'D:\\games\\known.exe' }],
+      getFileStatsImpl: async () => ({ success: true, isDirectory: true, size: 0 }),
+      getFolderSizeImpl: () => {
+        const pending = deferred<{ success: boolean; size?: number }>()
+        queue.push(pending)
+        return pending.promise
+      },
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBeGreaterThan(0))
+    await settleProbeWindow()
+    const item = vm.items[0]
+    setFieldValue(item, 'folderSize', 713)
+    for (const pending of queue) pending.resolve({ success: true, size: 410 })
+    await settle()
+    expect(fieldValue(item, 'folderSize')).toBe(713)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('does not apply a pending anime count after its resource path changes', async () => {
+    const queue: Deferred<{ success: boolean; files?: string[] }>[] = []
+    const { w, api } = await mountGrv({
+      resourceType: 'Anime',
+      pageData: [{ id: 'count-path', name: 'Count path', resourceType: 'animation', resourcePath: 'D:\\anime\\before' }],
+      listFilesImpl: () => {
+        const pending = deferred<{ success: boolean; files?: string[] }>()
+        queue.push(pending)
+        return pending.promise
+      },
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBeGreaterThan(0))
+    await settleProbeWindow()
+    const item = vm.items[0]
+    if (!isRecord(item) || !isRecord(item.resourcePath)) throw new Error('Expected a wrapped resource path')
+    item.resourcePath['value'] = 'D:\\anime\\after'
+    for (const pending of queue) pending.resolve({ success: true, files: ['ep1.mp4', 'ep2.mkv'] })
+    await settle()
+    expect(fieldValue(item, 'videoCount')).toBeUndefined()
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('does not replace an anime count entered while folder listing is pending', async () => {
+    const queue: Deferred<{ success: boolean; files?: string[] }>[] = []
+    const { w, api } = await mountGrv({
+      resourceType: 'Anime',
+      pageData: [{ id: 'count-known', name: 'Count known', resourceType: 'animation', resourcePath: 'D:\\anime\\known' }],
+      listFilesImpl: () => {
+        const pending = deferred<{ success: boolean; files?: string[] }>()
+        queue.push(pending)
+        return pending.promise
+      },
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBeGreaterThan(0))
+    await settleProbeWindow()
+    const item = vm.items[0]
+    setFieldValue(item, 'videoCount', 37)
+    for (const pending of queue) pending.resolve({ success: true, files: ['ep1.mp4', 'ep2.mkv'] })
+    await settle()
+    expect(fieldValue(item, 'videoCount')).toBe(37)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('does not apply a pending duration after its resource path changes', async () => {
+    const queue = queueDeferred(videoDurationImpl!.getVideoDuration)
+    const { w, api } = await mountGrv({
+      resourceType: 'Video',
+      pageData: [{ id: 'duration-path', name: 'Duration path', resourceType: 'movie', resourcePath: 'D:\\video\\before.mp4' }],
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBeGreaterThan(0))
+    await settleProbeWindow()
+    const item = vm.items[0]
+    if (!isRecord(item) || !isRecord(item.resourcePath)) throw new Error('Expected a wrapped resource path')
+    const durationBefore = fieldValue(item, 'duration')
+    item.resourcePath['value'] = 'D:\\video\\after.mp4'
+    for (const pending of queue) pending.resolve(91)
+    await settle()
+    expect(fieldValue(item, 'duration')).toBe(durationBefore)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('does not replace a duration entered while its probe is pending', async () => {
+    const queue = queueDeferred(videoDurationImpl!.getVideoDuration)
+    const { w, api } = await mountGrv({
+      resourceType: 'Video',
+      pageData: [{ id: 'duration-known', name: 'Duration known', resourceType: 'movie', resourcePath: 'D:\\video\\known.mp4' }],
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(queue.length).toBeGreaterThan(0))
+    await settleProbeWindow()
+    const item = vm.items[0]
+    setFieldValue(item, 'duration', 37)
+    for (const pending of queue) pending.resolve(91)
+    await settle()
+    expect(fieldValue(item, 'duration')).toBe(37)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('preserves nonblank path text when starting a normal duration probe', async () => {
+    const path = ' D:\\video\\file with spaces.mp4 '
+    videoDurationImpl!.getVideoDuration.mockResolvedValue(91)
+    const { w } = await mountGrv({
+      resourceType: 'Video',
+      pageData: [{ id: 'duration-whitespace', name: 'Whitespace path', resourceType: 'movie', resourcePath: path }],
+    })
+    track(w)
+    const vm = w.vm as GrvVm
+    await vi.waitFor(() => expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalled())
+    await settleProbeWindow()
+    expect(videoDurationImpl!.getVideoDuration).toHaveBeenCalledWith(path)
+    expect(fieldValue(vm.items[0], 'duration')).toBe(91)
+  })
+})

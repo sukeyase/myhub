@@ -1,12 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { defineComponent, h, nextTick, reactive, toRaw } from 'vue'
+import { defineComponent, h, nextTick, reactive, ref, toRaw } from 'vue'
 
 import GameSettings from '../../components/settings/GameSettings.vue'
+import { useGameScreenshot } from '../../composables/game/useGameScreenshot'
 import FunSlider from '../../fun-ui/basic/Slider/FunSlider.vue'
 import FunSwitch from '../../fun-ui/basic/Switch/FunSwitch.vue'
 import type { GameLaunchToolsV1 } from '../../types/gameLaunchTools'
 import notificationService from '../../utils/NotificationService'
+import saveManager from '../../utils/SaveManager.ts'
 
 type SettingsState = {
   screenshotKey: string
@@ -737,6 +739,126 @@ describe('GameSettings locale emulator live controls and unmount ownership', () 
       { kind: 'reject', error: new Error('controlled late detection rejection') },
     ] satisfies LateOutcome[]) {
       await runDetectUnmountScenario(outcome)
+    }
+  })
+
+  it('opens the same configured base path as the public screenshot producer', async () => {
+    const previousDataDirectory = saveManager.dataDirectory
+    const syntheticDataDirectory = 'S:/synthetic/custom-save-root'
+    saveManager.dataDirectory = syntheticDataDirectory
+    const api = Object.assign(createElectronApi([], []), {
+      ensureDirectory: vi.fn(async (_path: string) => ({ success: true })),
+      openFolder: vi.fn(async (_path: string) => ({ success: true })),
+      takeScreenshot: vi.fn(async (
+        path: string,
+        _format: string,
+        _quality: number,
+        _runningGames: Record<string, unknown>,
+      ) => ({
+        success: true,
+        filepath: path + '/public-producer.png',
+        windowName: 'Synthetic screenshot window',
+        gameId: 'synthetic-screenshot-game',
+        matchedGame: false,
+        gameFolder: path,
+      })),
+    })
+    installElectronApi(api)
+
+    const producerSettings = createSettings('screenshot-producer')
+    producerSettings.screenshotNotification = false
+    producerSettings.autoOpenScreenshotFolder = false
+    vi.spyOn(saveManager, 'loadSettings').mockResolvedValue(
+      producerSettings as unknown as Awaited<ReturnType<typeof saveManager.loadSettings>>,
+    )
+
+    const settingsHost = mountGameSettingsHost('screenshot-folder-targets')
+    const producerRoot = document.createElement('div')
+    document.body.appendChild(producerRoot)
+    const screenshotTasks: Promise<void>[] = []
+    const Producer = defineComponent({
+      name: 'PublicScreenshotFolderTargetProducer',
+      setup() {
+        const screenshot = useGameScreenshot(ref(true), () => new Map())
+        return () => h('button', {
+          type: 'button',
+          onClick: () => screenshotTasks.push(screenshot.takeScreenshot()),
+        }, 'Capture')
+      },
+    })
+    let producerWrapper: VueWrapper | null = null
+
+    try {
+      producerWrapper = mount(Producer, { attachTo: producerRoot })
+      await producerWrapper.get('button').trigger('click')
+      await drainPromises()
+      const screenshotTask = screenshotTasks[0]
+      if (!screenshotTask) throw new Error('The public screenshot producer did not start a capture')
+      await screenshotTask
+
+      const producerTarget = api.takeScreenshot.mock.calls[0]?.[0]
+      const expectedFallback = syntheticDataDirectory + '/Game/Screenshots'
+      expect(producerTarget).toBe(expectedFallback)
+
+      const openSettingsFolder = async () => {
+        api.ensureDirectory.mockClear()
+        api.openFolder.mockClear()
+        await settingsHost.wrapper.get('button.btn-open-screenshot-folder').trigger('click')
+        await drainPromises()
+      }
+
+      await openSettingsFolder()
+      expect(api.ensureDirectory).toHaveBeenCalledWith(producerTarget)
+      expect(api.openFolder).toHaveBeenCalledWith(producerTarget)
+
+      settingsHost.settings.screenshotLocation = 'custom'
+      settingsHost.settings.screenshotsPath = 'T:/synthetic/explicit-screenshots'
+      await openSettingsFolder()
+      expect(api.ensureDirectory).toHaveBeenCalledWith('T:/synthetic/explicit-screenshots')
+      expect(api.openFolder).toHaveBeenCalledWith('T:/synthetic/explicit-screenshots')
+
+      settingsHost.settings.screenshotsPath = '  \t '
+      await openSettingsFolder()
+      expect(api.ensureDirectory).toHaveBeenCalledWith(expectedFallback)
+      expect(api.openFolder).toHaveBeenCalledWith(expectedFallback)
+    } finally {
+      producerWrapper?.unmount()
+      producerRoot.remove()
+      settingsHost.unmount()
+      saveManager.dataDirectory = previousDataDirectory
+    }
+  })
+
+  it('does not open or report a folder after unmount while directory setup is pending', async () => {
+    const previousDataDirectory = saveManager.dataDirectory
+    const syntheticDataDirectory = 'S:/synthetic/pending-save-root'
+    saveManager.dataDirectory = syntheticDataDirectory
+    const ensure = createDeferred<{ success: boolean }>({ success: false })
+    const api = Object.assign(createElectronApi([], []), {
+      ensureDirectory: vi.fn((_path: string) => ensure.promise),
+      openFolder: vi.fn(async (_path: string) => ({ success: true })),
+    })
+    installElectronApi(api)
+    const host = mountGameSettingsHost('screenshot-folder-unmount')
+
+    try {
+      await host.wrapper.get('button.btn-open-screenshot-folder').trigger('click')
+      await drainPromises()
+      expect(api.ensureDirectory).toHaveBeenCalledWith(
+        syntheticDataDirectory + '/Game/Screenshots',
+      )
+      expect(api.openFolder).not.toHaveBeenCalled()
+
+      host.unmount()
+      ensure.resolve({ success: true })
+      await drainPromises()
+
+      expect(host.root.isConnected).toBe(false)
+      expect(api.openFolder).not.toHaveBeenCalled()
+      expect(notificationCalls).toEqual([])
+    } finally {
+      host.unmount()
+      saveManager.dataDirectory = previousDataDirectory
     }
   })
 })

@@ -780,4 +780,266 @@ describe('GlobalAudioPlayer guard', () => {
       expect(mockDialogShow).not.toHaveBeenCalled()
     })
   })
+
+  describe('queue transition regressions', () => {
+    it('keeps the current track and source when current-row replacement media is rejected', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const current = makeAudioItem({ id: 'queue-current' })
+      const replacement = makeAudioItem({ id: 'queue-replacement' })
+      vm.playlist = [current, replacement]
+      vm.currentIndex = 0
+      vm.currentAudio = current
+      vm.isPlaying = true
+      const el = vm.$refs.audioElement!
+      el.src = 'file:///queue-current.mp3'
+      const oldSource = el.src
+
+      let waits = 0
+      vm.waitForMediaReady = vi.fn(async () => {
+        waits += 1
+        if (waits === 2) throw new Error('replacement media failed')
+      })
+
+      await (wrapper.vm as unknown as { removeFromPlaylist(index: number): void | Promise<void> })
+        .removeFromPlaylist(0)
+
+      expect(vm.playlist).toEqual([current, replacement])
+      expect(vm.currentAudio).toStrictEqual(current)
+      expect(vm.currentIndex).toBe(0)
+      expect(vm.isPlaying).toBe(true)
+      expect(el.src).toBe(oldSource)
+    })
+
+    it('keeps the current row intact until the replacement media ACK commits', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const current = makeAudioItem({ id: 'atomic-current' })
+      const replacement = makeAudioItem({ id: 'atomic-replacement' })
+      vm.playlist = [current, replacement]
+      vm.currentIndex = 0
+      vm.currentAudio = current
+      const el = vm.$refs.audioElement!
+      el.src = 'file:///atomic-current.mp3'
+      const oldSource = el.src
+      vi.spyOn(el, 'play').mockResolvedValue(undefined)
+
+      let finishPreflight!: () => void
+      const preflight = new Promise<void>((resolve) => { finishPreflight = resolve })
+      vm.waitForMediaReady = vi.fn((mediaElement, src) => {
+        if (mediaElement !== el) return preflight
+        el.src = src
+        return Promise.resolve()
+      })
+
+      const removal = (wrapper.vm as unknown as {
+        removeFromPlaylist(index: number): Promise<void>
+      }).removeFromPlaylist(0)
+      await vi.waitFor(() => expect(vm.waitForMediaReady).toHaveBeenCalledTimes(1))
+
+      expect(vm.playlist.map((item) => item.id)).toEqual([current.id, replacement.id])
+      expect(vm.currentAudio).toStrictEqual(current)
+      expect(vm.currentIndex).toBe(0)
+      expect(el.src).toBe(oldSource)
+
+      finishPreflight()
+      await removal
+
+      expect(vm.playlist.map((item) => item.id)).toEqual([replacement.id])
+      expect(vm.currentAudio).toStrictEqual(replacement)
+      expect(vm.currentIndex).toBe(0)
+      expect(el.src).not.toBe(oldSource)
+    })
+
+    it('does not remove the current row when a shuffle supersedes its pending replacement', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const current = makeAudioItem({ id: 'shuffle-pending-current' })
+      const replacement = makeAudioItem({ id: 'shuffle-pending-replacement' })
+      const third = makeAudioItem({ id: 'shuffle-pending-third' })
+      vm.playlist = [current, replacement, third]
+      vm.currentIndex = 0
+      vm.currentAudio = current
+      const el = vm.$refs.audioElement!
+      el.src = 'file:///shuffle-pending-current.mp3'
+      const oldSource = el.src
+
+      let finishPreflight!: () => void
+      const preflight = new Promise<void>((resolve) => { finishPreflight = resolve })
+      vm.waitForMediaReady = vi.fn((mediaElement) => mediaElement === el
+        ? Promise.resolve()
+        : preflight)
+
+      const removal = (wrapper.vm as unknown as {
+        removeFromPlaylist(index: number): Promise<void>
+      }).removeFromPlaylist(0)
+      await vi.waitFor(() => expect(vm.waitForMediaReady).toHaveBeenCalledTimes(1))
+      expect(vm.playlist.map((item) => item.id)).toEqual([current.id, replacement.id, third.id])
+      expect(vm.currentAudio).toStrictEqual(current)
+
+      const random = vi.spyOn(Math, 'random')
+        .mockReturnValueOnce(0.5)
+        .mockReturnValueOnce(0.9)
+      try {
+        ;(wrapper.vm as unknown as { shufflePlaylist(): void }).shufflePlaylist()
+      } finally {
+        random.mockRestore()
+      }
+      expect(vm.playlist.map((item) => item.id)).toEqual([current.id, third.id, replacement.id])
+
+      finishPreflight()
+      await removal
+
+      expect(vm.playlist.map((item) => item.id)).toEqual([current.id, third.id, replacement.id])
+      expect(vm.currentAudio).toStrictEqual(current)
+      expect(vm.currentIndex).toBe(0)
+      expect(el.src).toBe(oldSource)
+    })
+
+    it('does not remove the current row when a newer track selection wins', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const current = makeAudioItem({ id: 'selection-pending-current' })
+      const replacement = makeAudioItem({ id: 'selection-pending-replacement' })
+      const newer = makeAudioItem({ id: 'selection-pending-newer' })
+      vm.playlist = [current, replacement, newer]
+      vm.currentIndex = 0
+      vm.currentAudio = current
+
+      let finishOldPreflight!: () => void
+      const oldPreflight = new Promise<void>((resolve) => { finishOldPreflight = resolve })
+      let preflightCount = 0
+      vm.waitForMediaReady = vi.fn((mediaElement) => {
+        if (mediaElement === vm.$refs.audioElement) return Promise.resolve()
+        preflightCount += 1
+        return preflightCount === 1 ? oldPreflight : Promise.resolve()
+      })
+
+      const removal = (wrapper.vm as unknown as {
+        removeFromPlaylist(index: number): Promise<void>
+      }).removeFromPlaylist(0)
+      await vi.waitFor(() => expect(preflightCount).toBe(1))
+
+      await (wrapper.vm as unknown as { playTrack(index: number): Promise<void> }).playTrack(2)
+      expect(vm.currentAudio).toStrictEqual(newer)
+      expect(vm.currentIndex).toBe(2)
+
+      finishOldPreflight()
+      await removal
+
+      expect(vm.playlist.map((item) => item.id)).toEqual([current.id, replacement.id, newer.id])
+      expect(vm.currentAudio).toStrictEqual(newer)
+      expect(vm.currentIndex).toBe(2)
+    })
+
+    it('retires a queued candidate removed while preflight media readiness is pending', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const current = makeAudioItem({ id: 'preflight-current' })
+      const candidate = makeAudioItem({ id: 'preflight-candidate' })
+      vm.playlist = [current, candidate]
+      vm.currentIndex = 0
+      vm.currentAudio = current
+      const el = vm.$refs.audioElement!
+      el.src = 'file:///preflight-current.mp3'
+      const oldSource = el.src
+
+      let finishPreflight!: () => void
+      const preflight = new Promise<void>((resolve) => { finishPreflight = resolve })
+      vm.waitForMediaReady = vi.fn((mediaElement) => mediaElement === el
+        ? Promise.resolve()
+        : preflight)
+
+      const playPromise = (wrapper.vm as unknown as {
+        playTrack(index: number): Promise<boolean | undefined>
+      }).playTrack(1)
+      await vi.waitFor(() => expect(vm.waitForMediaReady).toHaveBeenCalledTimes(1))
+      expect(el.src).toBe(oldSource)
+
+      ;(wrapper.vm as unknown as { removeFromPlaylist(index: number): void | Promise<void> })
+        .removeFromPlaylist(1)
+      finishPreflight()
+
+      await playPromise
+      expect(vm.playlist).toEqual([current])
+      expect(vm.currentAudio).toStrictEqual(current)
+      expect(vm.currentIndex).toBe(0)
+      expect(el.src).toBe(oldSource)
+      expect(vm.waitForMediaReady).toHaveBeenCalledTimes(1)
+    })
+
+    it('restores the old source when a queued candidate is removed during real media readiness', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const current = makeAudioItem({ id: 'real-ack-current' })
+      const candidate = makeAudioItem({ id: 'real-ack-candidate' })
+      vm.playlist = [current, candidate]
+      vm.currentIndex = 0
+      vm.currentAudio = current
+      const el = vm.$refs.audioElement!
+      el.src = 'file:///real-ack-current.mp3'
+      const oldSource = el.src
+      const play = vi.spyOn(el, 'play')
+
+      let finishRealAck!: () => void
+      const realAck = new Promise<void>((resolve) => { finishRealAck = resolve })
+      vm.waitForMediaReady = vi.fn((mediaElement, src) => {
+        if (mediaElement !== el) return Promise.resolve()
+        el.src = src
+        return src === oldSource ? Promise.resolve() : realAck
+      })
+
+      const playPromise = (wrapper.vm as unknown as {
+        playTrack(index: number): Promise<boolean | undefined>
+      }).playTrack(1)
+      await vi.waitFor(() => expect(vm.waitForMediaReady).toHaveBeenCalledTimes(2))
+      expect(el.src).not.toBe(oldSource)
+
+      ;(wrapper.vm as unknown as { removeFromPlaylist(index: number): void | Promise<void> })
+        .removeFromPlaylist(1)
+      finishRealAck()
+
+      await playPromise
+      expect(vm.playlist).toEqual([current])
+      expect(vm.currentAudio).toStrictEqual(current)
+      expect(vm.currentIndex).toBe(0)
+      expect(el.src).toBe(oldSource)
+      expect(play).not.toHaveBeenCalled()
+      expect(vm.waitForMediaReady).toHaveBeenCalledTimes(3)
+    })
+
+    it('shuffles a queue safely before the first track is played', () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM
+      const first = makeAudioItem({ id: 'shuffle-first' })
+      const second = makeAudioItem({ id: 'shuffle-second' })
+      vm.playlist = [first, second]
+      vm.currentAudio = null
+      vm.currentIndex = -1
+
+      expect(() => (wrapper.vm as unknown as { shufflePlaylist(): void }).shufflePlaylist()).not.toThrow()
+      expect(vm.playlist).toHaveLength(2)
+      expect(vm.playlist.map((item) => item.id)).toEqual(expect.arrayContaining([first.id, second.id]))
+      expect(vm.currentAudio).toBeNull()
+      expect(vm.currentIndex).toBe(-1)
+    })
+
+    it('does not restart repeat-one after the playlist is cleared', async () => {
+      mountPlayer()
+      const vm = wrapper.vm as unknown as PlayerVM & { repeatMode: string, clearPlaylist(): void }
+      const el = vm.$refs.audioElement!
+      const play = vi.spyOn(el, 'play')
+      vm.repeatMode = 'one'
+      vm.clearPlaylist()
+
+      await (wrapper.vm as unknown as { onTrackEnded(): Promise<void> }).onTrackEnded()
+
+      expect(play).not.toHaveBeenCalled()
+      expect(el.getAttribute('src')).toBeNull()
+      expect(el.src).toBe('')
+      expect(vm.currentAudio).toBeNull()
+      expect(vm.playlist).toEqual([])
+      expect(vm.currentIndex).toBe(-1)
+    })
+  })
 })

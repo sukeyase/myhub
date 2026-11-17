@@ -219,6 +219,33 @@ class FakeTracker extends EventEmitter {
   }
 }
 
+class FakeDirectChild extends EventEmitter {
+  exitCode: number | null = null
+  signalCode: string | null = null
+  killed = false
+
+  constructor(
+    readonly pid: number,
+    private readonly killCalls: Array<{ pid: number; signal: string }>,
+  ) {
+    super()
+  }
+
+  unref() { return this }
+
+  kill(signal: string) {
+    this.killCalls.push({ pid: this.pid, signal })
+    this.killed = true
+    return true
+  }
+
+  emitExit(code: number | null = 0, signal: string | null = null) {
+    this.exitCode = code
+    this.signalCode = signal
+    this.emit('exit', code, signal)
+  }
+}
+
 function createFixture(options: {
   oldMarker?: boolean
   failLaunchInitCode?: string
@@ -226,6 +253,7 @@ function createFixture(options: {
   failedStartWrites?: number
   failOperationBatches?: number
   metricsUnavailable?: boolean
+  directPids?: number[]
 } = {}) {
   const handlers = new Map<string, (...args: any[]) => any>()
   const registrationOptions = new Map<string, any>()
@@ -237,6 +265,7 @@ function createFixture(options: {
   const helperOpenRejectCode = options.openGameProcessTrackerRejectOnceCode ?? null
   let helperOpenRejects = helperOpenRejectCode ? 1 : 0
   const timerCallbacks: Array<() => void> = []
+  const timerIds: number[] = []
   let timerId = 0
   let fakeNow = Date.now()
   const timers = new Map<number, { callback: () => void; cleared: boolean }>()
@@ -244,6 +273,7 @@ function createFixture(options: {
     const id = ++timerId
     timers.set(id, { callback, cleared: false })
     timerCallbacks.push(callback)
+    timerIds.push(id)
     return { id, unref() {} }
   }
   const clearOwnedTimeout = (handle: any) => {
@@ -255,6 +285,13 @@ function createFixture(options: {
   const sent: Array<{ channel: string; payload: any }> = []
   const otherSent: Array<{ channel: string; payload: any }> = []
   const statsWrites: any[] = []
+  const directChildren: FakeDirectChild[] = []
+  const directKillCalls: Array<{ pid: number; signal: string }> = []
+  const execCommands: string[] = []
+  const minimizeCalls: number[] = []
+  const titleLookups: unknown[] = []
+  let minimizeImplementation: (pid: number) => Promise<boolean> = async () => true
+  let titleLookupImplementation: (pid: unknown) => Promise<unknown> = async () => []
   let failedStartWrites = options.failedStartWrites ?? 0
   let failedOperationBatches = options.failOperationBatches ?? 0
   let uuid = 0
@@ -420,7 +457,23 @@ function createFixture(options: {
     },
   }
   const dependencyModules: Record<string, unknown> = {
-    child_process: { spawn() { throw new Error('unexpected self spawn') }, exec() {}, execFile() {} },
+    child_process: {
+      spawn() {
+        const pid = options.directPids?.[directChildren.length]
+        if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
+          throw new Error('unexpected self spawn')
+        }
+        const child = new FakeDirectChild(pid, directKillCalls)
+        directChildren.push(child)
+        void Promise.resolve().then(() => child.emit('spawn'))
+        return child
+      },
+      exec(command: string, callback?: (error: Error | null, stdout: string, stderr: string) => void) {
+        execCommands.push(command)
+        callback?.(null, '', '')
+      },
+      execFile() {},
+    },
     '../utils/ipc-gate': {
       secureHandle: (_ipcMain: any, channel: string, handler: (...args: any[]) => unknown, registeredOptions: any) => {
         handlers.set(channel, handler)
@@ -439,9 +492,15 @@ function createFixture(options: {
     path: nodePath.win32,
     electron: { app },
     '../utils/windows-utils': {
-      getAllWindowTitlesByPID: async () => [],
+      getAllWindowTitlesByPID: async (pid: unknown) => {
+        titleLookups.push(pid)
+        return await titleLookupImplementation(pid)
+      },
       getParentProcessID: async () => 1,
-      minimizeWindowByPID: async () => true,
+      minimizeWindowByPID: async (pid: number) => {
+        minimizeCalls.push(pid)
+        return await minimizeImplementation(pid)
+      },
     },
     '../utils/file-utils': {},
     '../utils/data-root': { usesRedirectedStorage: () => false, getSaveDataDirectory: () => 'C:\\owned\\data' },
@@ -503,7 +562,15 @@ function createFixture(options: {
     if (originalPlatformDescriptor) Object.defineProperty(process, 'platform', originalPlatformDescriptor)
     activeFixtures.delete(fixtureOwner)
   }
-  const fixtureOwner = { cleanup, release: async () => { await service?.releaseChildProcessTrackers() } }
+  const fixtureOwner = {
+    cleanup,
+    release: async () => {
+      for (const child of directChildren) {
+        if (child.exitCode === null && child.listenerCount('exit') > 0) child.emitExit()
+      }
+      await service?.releaseChildProcessTrackers()
+    },
+  }
   activeFixtures.add(fixtureOwner)
 
   try {
@@ -526,10 +593,10 @@ function createFixture(options: {
     const loadedService = serviceRequire(SERVICE_PATH) as NonNullable<typeof service>
     service = loadedService
     loadedService.registerIpcHandlers(ipcMain, () => null)
-    const invoke = async (channel: string, event: any, input: any): Promise<any> => {
+    const invoke = async (channel: string, ...args: any[]): Promise<any> => {
       const handler = handlers.get(channel)
       if (!handler) throw new Error('Missing IPC channel: ' + channel)
-      return await handler(event, input)
+      return await handler(...args)
     }
     const event = { sender, senderFrame: mainFrame }
     const otherEvent = { sender: otherSender, senderFrame: otherFrame }
@@ -561,12 +628,33 @@ function createFixture(options: {
       },
       timerCallbacks,
       timers,
+      runNextTimerFrom(startIndex: number) {
+        for (let index = startIndex; index < timerCallbacks.length; index += 1) {
+          const timer = timers.get(timerIds[index])
+          if (!timer || timer.cleared) continue
+          timer.cleared = true
+          timer.callback()
+          return true
+        }
+        return false
+      },
       advanceTime(milliseconds: number) {
         fakeNow += milliseconds
         vi.setSystemTime(fakeNow)
       },
       records,
       statsWrites,
+      directChildren,
+      directKillCalls,
+      execCommands,
+      minimizeCalls,
+      setMinimizeImplementation(implementation: (pid: number) => Promise<boolean>) {
+        minimizeImplementation = implementation
+      },
+      setTitleLookupImplementation(implementation: (pid: unknown) => Promise<unknown>) {
+        titleLookupImplementation = implementation
+      },
+      titleLookups,
       sent,
       otherSent,
       app,
@@ -599,6 +687,27 @@ async function launchChildFor(
   })
   expect(result.success, `Child launch must succeed before session assertions; received ${JSON.stringify(result)}`).toBe(true)
   expect(result.session, `Successful child launch must include a session; received ${JSON.stringify(result)}`).toBeDefined()
+  return result
+}
+
+async function launchDirectGame(
+  fixture: ReturnType<typeof createFixture>,
+  executablePath: string,
+  gameName: string,
+) {
+  const timerStartIndex = fixture.timerCallbacks.length
+  let settled = false
+  const operation = fixture.invoke('launch-game', fixture.event, executablePath, gameName).then(result => {
+    settled = true
+    return result
+  })
+  for (let pass = 0; pass < 32 && !settled; pass += 1) {
+    fixture.runNextTimerFrom(timerStartIndex)
+    for (let microtask = 0; microtask < 4; microtask += 1) await Promise.resolve()
+  }
+  if (!settled) throw new Error('Direct game launch did not settle after its owned timers')
+  const result = await operation
+  expect(result.success, `Direct launch must succeed before window assertions; received ${JSON.stringify(result)}`).toBe(true)
   return result
 }
 
@@ -1405,12 +1514,139 @@ describe('custom child game-session Main bridge', () => {
     expect(fixture.tracker.terminateCalls).toEqual([])
 
     fixture.tracker.minimizeCount = 0
+    const statsBeforeFailure = copy(fixture.statsWrites)
     expect(await fixture.service.minimizeAllGameWindows()).toEqual({
       success: false,
       minimizedCount: 0,
       error: 'GAME_PROCESS_MINIMIZE_FAILED',
     })
+    expect(fixture.service.getGameProcessesCount()).toBe(1)
+    expect(fixture.statsWrites).toEqual(statsBeforeFailure)
     await fixture.service.releaseChildProcessTrackers()
+  })
+
+  it('ignores a delayed minimize success after an exited PID is reused by a new owned child', async () => {
+    const fixture = createFixture({ directPids: [404, 404] })
+    const delayedMinimize = deferred<boolean>()
+    fixture.setMinimizeImplementation(async () => await delayedMinimize.promise)
+    try {
+      await launchDirectGame(fixture, GAME_PATH, 'Old direct game')
+      expect(fixture.service.getGameProcessesCount()).toBe(1)
+
+      const oldMinimize = fixture.service.minimizeAllGameWindows()
+      expect(fixture.minimizeCalls).toEqual([404])
+
+      fixture.directChildren[0].emitExit()
+      expect(fixture.service.getGameProcessesCount()).toBe(0)
+
+      await launchDirectGame(fixture, SECOND_GAME_PATH, 'New direct game')
+      expect(fixture.service.getGameProcessesCount()).toBe(1)
+      const statsBeforeMinimizeSettles = copy(fixture.statsWrites)
+      const messagesBeforeMinimizeSettles = copy(fixture.sent)
+
+      delayedMinimize.resolve(true)
+      expect(await oldMinimize).toEqual({ success: true, minimizedCount: 0 })
+      expect(fixture.service.getGameProcessesCount()).toBe(1)
+
+      fixture.setMinimizeImplementation(async () => true)
+      expect(await fixture.service.minimizeAllGameWindows()).toEqual({ success: true, minimizedCount: 1 })
+      expect(fixture.minimizeCalls).toEqual([404, 404])
+      expect(fixture.service.getGameProcessesCount()).toBe(1)
+      expect(fixture.directKillCalls).toEqual([])
+      expect(fixture.execCommands).toEqual([])
+      expect(fixture.statsWrites).toEqual(statsBeforeMinimizeSettles)
+      expect(fixture.sent).toEqual(messagesBeforeMinimizeSettles)
+    } finally {
+      await fixture.service.releaseChildProcessTrackers()
+    }
+  })
+
+  it('keeps the title query PID validation, pass-through, fallback, and error contract', async () => {
+    const fixture = createFixture()
+    const channel = 'get-all-window-titles-by-pid'
+    try {
+      expect(await fixture.invoke(channel, fixture.event, 0)).toEqual({ success: false, error: 'PID 不能为空' })
+      expect(fixture.titleLookups).toEqual([])
+
+      fixture.setTitleLookupImplementation(async () => null)
+      expect(await fixture.invoke(channel, fixture.event, '404')).toEqual({ success: true, windowTitles: [] })
+      expect(fixture.titleLookups).toEqual(['404'])
+      expect(fixture.registrationOptions.get(channel)).toBeUndefined()
+
+      fixture.setTitleLookupImplementation(async () => { throw new Error('controlled title lookup failure') })
+      expect(await fixture.invoke(channel, fixture.event, '405')).toEqual({
+        success: false,
+        error: 'controlled title lookup failure',
+        windowTitles: [],
+      })
+      expect(fixture.titleLookups).toEqual(['404', '405'])
+    } finally {
+      await fixture.service.releaseChildProcessTrackers()
+    }
+  })
+
+  it('retains current direct registrations when minimization returns false or rejects', async () => {
+    const fixture = createFixture({ directPids: [404] })
+    try {
+      await launchDirectGame(fixture, GAME_PATH, 'Direct game')
+      const statsBeforeMinimize = copy(fixture.statsWrites)
+      const messagesBeforeMinimize = copy(fixture.sent)
+
+      fixture.setMinimizeImplementation(async () => false)
+      expect(await fixture.service.minimizeAllGameWindows()).toEqual({ success: true, minimizedCount: 0 })
+      expect(fixture.service.getGameProcessesCount()).toBe(1)
+
+      fixture.setMinimizeImplementation(async () => { throw new Error('controlled minimize failure') })
+      expect(await fixture.service.minimizeAllGameWindows()).toEqual({ success: true, minimizedCount: 0 })
+      expect(fixture.service.getGameProcessesCount()).toBe(1)
+      expect(fixture.minimizeCalls).toEqual([404, 404])
+      expect(fixture.directKillCalls).toEqual([])
+      expect(fixture.execCommands).toEqual([])
+      expect(fixture.statsWrites).toEqual(statsBeforeMinimize)
+      expect(fixture.sent).toEqual(messagesBeforeMinimize)
+    } finally {
+      await fixture.service.releaseChildProcessTrackers()
+    }
+  })
+
+  it('sums direct and child minimize results while preserving mixed and child-only failure policy', async () => {
+    const fixture = createFixture({ directPids: [404] })
+    fixture.tracker.canTerminate = false
+    try {
+      const launched = await launchChild(fixture)
+      const listed = await fixture.invoke('list-game-session-candidates', fixture.event, {
+        resourceRef: RESOURCE_REF,
+        sessionId: launched.session.sessionId,
+      })
+      const bound = await fixture.invoke('bind-game-session-candidate', fixture.event, {
+        resourceRef: RESOURCE_REF,
+        sessionId: launched.session.sessionId,
+        selectionId: listed.selectionId,
+        candidateId: listed.candidates[0].candidateId,
+      })
+      expect(bound.session.canTerminate).toBe(false)
+      await launchDirectGame(fixture, SECOND_GAME_PATH, 'Direct game')
+      expect(fixture.service.getGameProcessesCount()).toBe(2)
+      const statsBeforeMinimize = copy(fixture.statsWrites)
+      const messagesBeforeMinimize = copy(fixture.sent)
+
+      expect(await fixture.service.minimizeAllGameWindows()).toEqual({ success: true, minimizedCount: 2 })
+      fixture.setMinimizeImplementation(async () => false)
+      expect(await fixture.service.minimizeAllGameWindows()).toEqual({ success: true, minimizedCount: 1 })
+      fixture.tracker.minimizeCount = 0
+      expect(await fixture.service.minimizeAllGameWindows()).toEqual({ success: true, minimizedCount: 0 })
+
+      expect(fixture.minimizeCalls).toEqual([404, 404, 404])
+      expect(fixture.tracker.minimizeCalls).toEqual([BIND_NONCE, BIND_NONCE, BIND_NONCE])
+      expect(fixture.tracker.terminateCalls).toEqual([])
+      expect(fixture.directKillCalls).toEqual([])
+      expect(fixture.execCommands).toEqual([])
+      expect(fixture.statsWrites).toEqual(statsBeforeMinimize)
+      expect(fixture.sent).toEqual(messagesBeforeMinimize)
+      expect(fixture.service.getGameProcessesCount()).toBe(2)
+    } finally {
+      await fixture.service.releaseChildProcessTrackers()
+    }
   })
 
   it('checkpoints the helper watermark on quit and releases only the helper process', async () => {
