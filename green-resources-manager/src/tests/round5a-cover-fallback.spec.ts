@@ -10,7 +10,7 @@
  * - 全部异步断言 await；不允许 unhandled rejection / ECONNREFUSED / NetworkError。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { effectScope, type EffectScope } from 'vue'
+import { effectScope, nextTick, type EffectScope } from 'vue'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -25,6 +25,7 @@ import ResourcesEditDialog from '../components/ResourcesEditDialog.vue'
 import ResourceMetadataForm from '../components/ResourceMetadataForm.vue'
 import { Game } from '../configs/resources/game'
 import { VideoFolder } from '../configs/resources/videoFolder'
+import { FormField_SelectGameCover } from '../configs/resources/base/FormField'
 
 // ===========================================================================
 // 可控 appearanceManager（唯一主题权威来源，被 useThemeAssets / DisguiseManager 共享）
@@ -202,17 +203,20 @@ afterEach(() => {
 })
 
 describe('B5 源码契约（五个文件）', () => {
-  it('五个文件均使用 resolveCover / applyCoverFallback / 主题来源统一链', () => {
+  it('封面渲染入口使用统一主题链，编辑弹窗委托真实元数据表单', () => {
     const THEME_SOURCE_BY_FILE: Record<string, RegExp> = {
       'src/composables/image/useImageCache.ts': /useThemePack/,
       'src/composables/video/useVideoThumbnail.ts': /useThemePack/,
       // DisguiseManager 为 Vue-free 单例：禁止 useThemePack，只允许一次性 themePackForAppearance 读取
       'src/utils/DisguiseManager.ts': /themePackForAppearance/,
-      'src/components/ResourcesEditDialog.vue': /useThemePack/,
       'src/components/ResourceMetadataForm.vue': /useThemePack/,
     }
     for (const file of FIVE_B5_FILES) {
       const src = readFileSync(resolve(process.cwd(), file), 'utf8')
+      if (file === 'src/components/ResourcesEditDialog.vue') {
+        expect(src, '编辑弹窗应使用元数据表单渲染封面').toMatch(/<ResourceMetadataForm\b/)
+        continue
+      }
       expect(src, `${file} 应导入/引用 resolveCover`).toMatch(/resolveCover/)
       expect(src, `${file} 应引用 applyCoverFallback（编辑组件经 getImageUrl 走 resolveCover，无需 FSM）`).toMatch(
         /applyCoverFallback|resolveCover/,
@@ -728,18 +732,37 @@ describe('B5 生命周期与状态机', () => {
     expect(cache.resolveCoverImage('')).toBe('themes/b/covers/novel.svg')
   })
 
-  it('16a. 组件卸载时 lease 释放（ResourcesEditDialog / ResourceMetadataForm）', () => {
+  it('16a. 弹窗仅在可见时由真实表单持有 lease，隐藏及卸载均释放', async () => {
     fake.manager.getAppearance.mockReturnValue({ themeId: 'a' })
     const base = fake.unsubscribes.length
     const w = track(
       mount(ResourcesEditDialog, {
         props: { visible: false, resourceClass: Game },
-        global: { stubs: { TagSelectionPanel: true, ResourceMetadataForm: true } },
+        global: { stubs: { ...FORM_STUBS, TagSelectionPanel: true } },
       }),
     )
+    expect(w.findComponent(ResourceMetadataForm).exists()).toBe(false)
+    expect(fake.handlers.size).toBe(0)
+    expect(fake.unsubscribes.length).toBe(base)
+
+    await w.setProps({ visible: true })
+    const form = w.getComponent(ResourceMetadataForm)
+    expect(fake.handlers.size).toBe(1)
     expect(fake.unsubscribes.length).toBe(base + 1)
-    w.unmount()
+    for (let index = 0; index < 5; index++) (form.vm as any).getImageUrl('')
+    expect(fake.unsubscribes.length).toBe(base + 1)
+
+    await w.setProps({ visible: false })
+    expect(w.findComponent(ResourceMetadataForm).exists()).toBe(false)
+    expect(fake.handlers.size).toBe(0)
     expect(fake.unsubscribes[base]).toHaveBeenCalledTimes(1)
+
+    await w.setProps({ visible: true })
+    expect(fake.handlers.size).toBe(1)
+    expect(fake.unsubscribes.length).toBe(base + 2)
+    w.unmount()
+    expect(fake.handlers.size).toBe(0)
+    expect(fake.unsubscribes[base + 1]).toHaveBeenCalledTimes(1)
 
     const wf = track(
       mount(ResourceMetadataForm, {
@@ -747,55 +770,61 @@ describe('B5 生命周期与状态机', () => {
         global: { stubs: FORM_STUBS },
       }),
     )
-    expect(fake.unsubscribes.length).toBe(base + 2)
+    expect(fake.unsubscribes.length).toBe(base + 3)
     wf.unmount()
-    expect(fake.unsubscribes[base + 1]).toHaveBeenCalledTimes(1)
+    expect(fake.handlers.size).toBe(0)
+    expect(fake.unsubscribes[base + 2]).toHaveBeenCalledTimes(1)
   })
 })
 
-describe('B5 编辑组件 — getImageUrl 空路径主题封面', () => {
-  it('16. ResourcesEditDialog 按 resourceType 选择封面', () => {
-    fake.state.theme = 'a'
-    fake.manager.getAppearance.mockReturnValue({ themeId: 'a' })
-    const w = track(
-      mount(ResourcesEditDialog, {
-        props: { visible: false, resourceClass: Game },
-        global: { stubs: { TagSelectionPanel: true, ResourceMetadataForm: true } },
-      }),
-    )
-    expect((w.vm as any).themePack).toBe('a')
-    expect((w.vm as any).formFields).toBeDefined()
-    // Game.resourceType = 'game' → game 封面
-    expect((w.vm as any).getImageUrl('')).toBe('themes/a/covers/game.svg')
-    expect(hasThemeAsset((w.vm as any).getImageUrl(''))).toBe(true)
-
-    // VideoFolder.resourceType = 'animation' → anime 封面（别名链，不依赖 constructor.name）
-    const wv = track(
-      mount(ResourcesEditDialog, {
-        props: { visible: false, resourceClass: VideoFolder },
-        global: { stubs: { TagSelectionPanel: true, ResourceMetadataForm: true } },
-      }),
-    )
-    expect((wv.vm as any).getImageUrl('')).toBe('themes/a/covers/anime.svg')
-    expect(hasThemeAsset((wv.vm as any).getImageUrl(''))).toBe(true)
+describe('B5 编辑组件 — 真实表单封面预览与空路径解析', () => {
+  it('16. 可见 Game / VideoFolder 弹窗通过元数据表单预览，随 A/B/D 主题切换', async () => {
+    for (const [resourceClass, coverKey] of [[Game, 'coverPath'], [VideoFolder, 'thumbnail']] as const) {
+      fake.state.theme = 'a'
+      fake.manager.getAppearance.mockReturnValue({ themeId: 'a' })
+      const input = { id: 'preview-resource', name: 'Preview', resourcePath: 'C:\\resources', [coverKey]: ' ' }
+      const w = track(mount(ResourcesEditDialog, {
+        props: { visible: true, mode: 'edit', resourceClass, resourceData: input },
+        global: { stubs: { ...FORM_STUBS, TagSelectionPanel: true, ResourceOpenWithField: true } },
+      }))
+      const form = w.getComponent(ResourceMetadataForm)
+      expect(form.props('resourceClass')).toBe(resourceClass)
+      expect((form.vm as any).formFields).toBeDefined()
+      for (const theme of ['a', 'b', 'd'] as const) {
+        fake.state.theme = theme
+        fake.manager.getAppearance.mockReturnValue({ themeId: theme })
+        fake.emit({ themeId: theme })
+        await nextTick()
+        const expected = resolveCover('other', { themeId: theme })
+        expect(form.get('.cover-preview img').attributes('src')).toBe(expected)
+        expect(hasThemeAsset(expected)).toBe(true)
+        expect((form.vm as any).getImageUrl('')).toBe(expected)
+      }
+      expect(input[coverKey]).toBe(' ')
+      w.unmount()
+    }
+    expect(saveManager.saveSettings).not.toHaveBeenCalled()
+    expect(saveManager.saveThumbnail).not.toHaveBeenCalled()
   })
 
-  it('17. ResourcesEditDialog 无类型时使用 other 封面', () => {
+  it('17. 无类型资源的可见表单使用 other 封面', () => {
     fake.state.theme = 'd'
     fake.manager.getAppearance.mockReturnValue({ themeId: 'd' })
     class BareResource {
       id = ''
       name = ''
+      coverPath = new FormField_SelectGameCover('封面', false)
     }
     const w = track(
       mount(ResourcesEditDialog, {
-        props: { visible: false, resourceClass: BareResource as any },
-        global: { stubs: { TagSelectionPanel: true, ResourceMetadataForm: true } },
+        props: { visible: true, mode: 'edit', resourceClass: BareResource, resourceData: { id: 'bare', coverPath: ' ' } },
+        global: { stubs: { ...FORM_STUBS, TagSelectionPanel: true } },
       }),
     )
-    expect((w.vm as any).themePack).toBe('d')
-    expect((w.vm as any).getImageUrl('')).toBe('themes/d/covers/other.svg')
-    expect(hasThemeAsset((w.vm as any).getImageUrl(''))).toBe(true)
+    const form = w.getComponent(ResourceMetadataForm)
+    expect(form.get('.cover-preview img').attributes('src')).toBe('themes/d/covers/other.svg')
+    expect((form.vm as any).getImageUrl('')).toBe('themes/d/covers/other.svg')
+    expect(hasThemeAsset((form.vm as any).getImageUrl(''))).toBe(true)
   })
 
   it('18. ResourceMetadataForm 空路径使用 other 封面（既有 setup 返回字段未丢失）', () => {

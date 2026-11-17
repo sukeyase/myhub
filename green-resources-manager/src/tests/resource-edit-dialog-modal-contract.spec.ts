@@ -68,6 +68,12 @@ const mountedWrappers = new Set<VueWrapper>()
 const applicationHosts: HTMLElement[] = []
 const ownedOverlayNodes = new Set<HTMLElement>()
 
+function submitVisibleDialog() {
+  requiredDialogNode('form.resource-edit-form').dispatchEvent(
+    new Event('submit', { bubbles: true, cancelable: true }),
+  )
+}
+
 function resetAppearanceBoundary(): void {
   appearanceBoundary.handlers.clear()
   appearanceBoundary.unsubscribeCalls.length = 0
@@ -125,6 +131,40 @@ function mountDialog(visible = true, realForm = false, realTags = false): Dialog
   rememberVisibleOverlay()
   return { wrapper, applicationContent, onCloseCollector, onConfirmCollector }
 }
+
+describe('resource confirmation ownership', () => {
+  it('accepts one asynchronous confirmation and discards it after the dialog closes', async () => {
+    const harness = mountDialog()
+    let release!: (value: boolean) => void
+    const confirmation = vi.fn(() => new Promise<boolean>(resolve => { release = resolve }))
+    await harness.wrapper.setProps({ customValidation: () => true, customConfirmHandler: confirmation })
+    submitVisibleDialog()
+    submitVisibleDialog()
+    await flushPromises()
+    expect(confirmation).toHaveBeenCalledTimes(1)
+    await harness.wrapper.setProps({ visible: false })
+    release(true)
+    await flushPromises()
+    expect(harness.onConfirmCollector).not.toHaveBeenCalled()
+  })
+
+  it('allows retry after a declined confirmation and emits only its accepted result', async () => {
+    const harness = mountDialog()
+    const confirmation = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await harness.wrapper.setProps({ customValidation: () => true, customConfirmHandler: confirmation })
+    submitVisibleDialog()
+    await flushPromises()
+    expect(harness.onConfirmCollector).not.toHaveBeenCalled()
+    submitVisibleDialog()
+    await flushPromises()
+    expect(confirmation).toHaveBeenCalledTimes(2)
+    expect(harness.onConfirmCollector).toHaveBeenCalledTimes(1)
+    expect(harness.onConfirmCollector.mock.calls[0][0].id).toEqual(expect.any(String))
+    submitVisibleDialog()
+    await flushPromises()
+    expect(harness.onConfirmCollector).toHaveBeenCalledTimes(1)
+  })
+})
 
 function unmountDialog(wrapper: VueWrapper): void {
   wrapper.unmount()

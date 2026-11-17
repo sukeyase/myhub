@@ -1,1822 +1,571 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import AppIcon from '../../components/common/AppIcon.vue'
+import { FunStatistic } from '../../fun-ui'
+import saveManager from '../../utils/SaveManager'
+
+type ExitResult = { ok: boolean; code?: string }
+type Profile = Record<string, unknown> & {
+  name: string
+  joinDate: string
+  loginHistory: string[]
+  checkInDays: string[]
+  totalUsageTime: number
+}
+type Resource = Record<string, unknown>
+type MediaId = 'games' | 'images' | 'videos' | 'novels' | 'websites' | 'audio'
+type PageId = MediaId | 'anime-series'
+type PageRows = Record<PageId, Resource[] | null>
+type Metric = { label: string; value: number | string }
+type ExitAttempt = {
+  id: string
+  status: 'preparing' | 'ready' | 'failed' | 'committing'
+  cancelled: boolean
+  preparePromise: Promise<ExitResult>
+  commitPromise: Promise<ExitResult> | null
+}
+
+const pageIds: PageId[] = ['games', 'images', 'videos', 'anime-series', 'novels', 'websites', 'audio']
+const categories: { id: MediaId; name: string; icon: string }[] = [
+  { id: 'games', name: '游戏', icon: 'game' },
+  { id: 'images', name: '图片', icon: 'manga' },
+  { id: 'videos', name: '视频', icon: 'video' },
+  { id: 'novels', name: '小说', icon: 'novel' },
+  { id: 'websites', name: '网站', icon: 'website' },
+  { id: 'audio', name: '音频', icon: 'audio' },
+]
+const weekDays = ['日', '一', '二', '三', '四', '五', '六']
+const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月']
+const profile = shallowRef<Profile | null>(null)
+const profileError = ref('')
+const usageTotalSeconds = ref<number | null>(null)
+const sessionSeconds = ref<number | null>(null)
+const usageTimer = shallowRef<ReturnType<typeof setInterval> | null>(null)
+const today = ref(new Date())
+const selectedMonth = ref(new Date(today.value.getFullYear(), today.value.getMonth(), 1))
+const reportDate = ref(new Date())
+const pageRows = shallowRef<PageRows>({ games: null, images: null, videos: null, 'anime-series': null, novels: null, websites: null, audio: null })
+const loadingMedia = ref(true)
+const refreshingReport = ref(false)
+const reportHasLoaded = ref(false)
+const participantEnded = ref(false)
+let alive = false
+let ended = false
+let usageRevision = 0
+let mediaRevision = 0
+let usageReadPending = false
+let trustedProfile = false
+let failedWrite = false
+let initialization: Promise<ExitResult> = Promise.resolve({ ok: false, code: 'EXIT_INITIALIZATION_FAILED' })
+const acceptedWrites = new Set<Promise<ExitResult>>()
+const retiredIds = new Set<string>()
+let activeAttempt: ExitAttempt | null = null
+let completedCommit: { id: string; promise: Promise<ExitResult> } | null = null
+
+function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+function isDateKey(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  return localDateKey(new Date(year, month - 1, day)) === value
+}
+function isProfile(value: unknown): value is Profile {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const row = value as Record<string, unknown>
+  return typeof row.name === 'string'
+    && typeof row.joinDate === 'string' && Number.isFinite(Date.parse(row.joinDate))
+    && Array.isArray(row.loginHistory) && row.loginHistory.every(item => typeof item === 'string')
+    && Array.isArray(row.checkInDays) && row.checkInDays.every(item => typeof item === 'string' && isDateKey(item))
+    && typeof row.totalUsageTime === 'number' && Number.isFinite(row.totalUsageTime) && row.totalUsageTime >= 0
+}
+function copyProfile(row: Profile): Profile {
+  // Keep metadata the page does not own; only the check-in list is changed here.
+  return { ...row, loginHistory: [...row.loginHistory], checkInDays: [...row.checkInDays] }
+}
+function formatTimestamp(value: unknown): string {
+  if (typeof value !== 'string' || !value) return '未知'
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return '未知'
+  const pad = (number: number) => String(number).padStart(2, '0')
+  return `${date.getFullYear()}年${pad(date.getMonth() + 1)}月${pad(date.getDate())}日 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+function duration(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '未知'
+  const seconds = Math.max(0, Math.floor(value))
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  return `${hours ? `${hours}小时` : ''}${hours || minutes ? `${minutes}分` : ''}${seconds % 60}秒`
+}
+const timeRows = computed(() => [
+  { label: '第一次使用时间', value: formatTimestamp(profile.value?.joinDate) },
+  { label: '本次登录时间', value: formatTimestamp(profile.value?.loginHistory[0]) },
+  { label: '上一次登录时间', value: formatTimestamp(profile.value?.loginHistory[1]) },
+  { label: '总使用时长', value: duration(usageTotalSeconds.value ?? profile.value?.totalUsageTime) },
+  { label: '本次会话时长', value: duration(sessionSeconds.value) },
+])
+const checkedDates = computed(() => new Set(profile.value?.checkInDays ?? []))
+const calendarTitle = computed(() => `${selectedMonth.value.getFullYear()}年${selectedMonth.value.getMonth() + 1}月`)
+const calendarDays = computed(() => {
+  const first = new Date(selectedMonth.value.getFullYear(), selectedMonth.value.getMonth(), 1)
+  const start = new Date(first.getFullYear(), first.getMonth(), 1 - first.getDay())
+  return Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index)
+    const key = localDateKey(date)
+    return {
+      key, number: date.getDate(), inMonth: date.getMonth() === first.getMonth(),
+      today: key === localDateKey(today.value), checked: checkedDates.value.has(key),
+    }
+  })
+})
+const calendarStats = computed(() => {
+  const prefix = `${today.value.getFullYear()}-${String(today.value.getMonth() + 1).padStart(2, '0')}-`
+  let streak = 0
+  const cursor = new Date(today.value.getFullYear(), today.value.getMonth(), today.value.getDate())
+  while (checkedDates.value.has(localDateKey(cursor))) {
+    streak += 1
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  return [
+    { label: '总登录天数', value: checkedDates.value.size },
+    { label: '本月登录', value: [...checkedDates.value].filter(day => day.startsWith(prefix)).length },
+    { label: '连续登录', value: streak },
+  ]
+})
+function changeMonth(offset: number): void {
+  selectedMonth.value = new Date(selectedMonth.value.getFullYear(), selectedMonth.value.getMonth() + offset, 1)
+}
+
+function rowsFor(id: MediaId): Resource[] | null {
+  if (id !== 'videos') return pageRows.value[id]
+  const videos = pageRows.value.videos
+  const series = pageRows.value['anime-series']
+  return videos && series ? [...videos, ...series] : null
+}
+function countFor(id: MediaId): number | string { return rowsFor(id)?.length ?? '?' }
+function nonnegative(value: unknown): number { return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0 }
+function sum(rows: Resource[], key: string): number { return rows.reduce((total, row) => total + nonnegative(row[key]), 0) }
+function formatBytes(value: number): string {
+  if (value === 0) return '0B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const exponent = Math.max(0, Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1))
+  return `${Number((value / (1024 ** exponent)).toFixed(2))}${units[exponent]}`
+}
+function storageFor(rows: Resource[] | null, isGame = false): string {
+  if (!rows) return '?'
+  if (!rows.length) return '0B'
+  let total = 0
+  for (const row of rows) {
+    const value = isGame ? row.folderSize : (row.fileSize ?? row.size)
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '未知'
+    total += value
+  }
+  return formatBytes(total)
+}
+function gameDuration(rows: Resource[] | null): string {
+  if (!rows) return '?'
+  const minutes = Math.floor(sum(rows, 'playTime') / 60)
+  const hours = Math.floor(minutes / 60)
+  return `${hours ? `${hours}小时` : ''}${minutes % 60}分钟`
+}
+const detailGroups = computed(() => categories.map(category => {
+  const rows = rowsFor(category.id)
+  const metrics: Metric[] = [{ label: `${category.name}总数`, value: rows?.length ?? '?' }]
+  if (category.id === 'games') {
+    metrics.push(
+      { label: '空间占用', value: storageFor(rows, true) },
+      { label: '总游戏时长', value: gameDuration(rows) },
+      { label: '已启动游戏', value: rows ? rows.filter(row => nonnegative(row.playCount) > 0).length : '?' },
+    )
+  } else if (category.id === 'images' || category.id === 'videos') {
+    metrics.push(
+      { label: '空间占用', value: storageFor(rows) },
+      { label: '总浏览次数', value: rows ? sum(rows, 'clickCount') : '?' },
+    )
+  } else if (category.id === 'novels') {
+    metrics.push({ label: '空间占用', value: storageFor(rows) })
+  }
+  return { ...category, metrics, storage: storageFor(rows), hasStorageNote: category.id === 'audio' }
+}))
+const reportTitle = computed(() => `${reportDate.value.getFullYear()}年${monthNames[reportDate.value.getMonth()]}月度报告`)
+const reportPeriod = computed(() => `数据统计时间：${reportDate.value.getFullYear()}年${reportDate.value.getMonth() + 1}月1日 - ${reportDate.value.getDate()}日`)
+const reportCategories = computed(() => {
+  const year = reportDate.value.getFullYear()
+  const month = reportDate.value.getMonth()
+  const lower = new Date(year, month, 1).getTime()
+  const upper = new Date(year, month, reportDate.value.getDate() + 1).getTime()
+  return categories.map(category => {
+    const rows = rowsFor(category.id)
+    const count = rows ? rows.filter(row => {
+      if (typeof row.addedDate !== 'string' || !row.addedDate) return false
+      const value = new Date(row.addedDate).getTime()
+      return Number.isFinite(value) && value >= lower && value < upper
+    }).length : null
+    return { ...category, count }
+  })
+})
+const newResourceCount = computed(() => reportCategories.value.some(category => category.count === null)
+  ? '?' : reportCategories.value.reduce((total, category) => total + (category.count ?? 0), 0))
+const mediaReadFailed = computed(() => reportHasLoaded.value && pageIds.some(id => pageRows.value[id] === null))
+
+async function refreshMonthlyReport(): Promise<void> {
+  if (!alive || ended || refreshingReport.value) return
+  const revision = ++mediaRevision
+  refreshingReport.value = true
+  loadingMedia.value = true
+  const date = new Date()
+  const reads = await Promise.all(pageIds.map(async id => {
+    try {
+      const result = await window.electronAPI?.sqliteGetPageData?.(id)
+      if (result?.ok !== true || !Array.isArray(result.data)) return [id, null] as const
+      if (!result.data.every(row => row && typeof row === 'object' && !Array.isArray(row))) return [id, null] as const
+      return [id, result.data as Resource[]] as const
+    } catch { return [id, null] as const }
+  }))
+  if (!alive || ended || revision !== mediaRevision) return
+  pageRows.value = Object.fromEntries(reads) as PageRows
+  reportDate.value = date
+  reportHasLoaded.value = true
+  loadingMedia.value = false
+  refreshingReport.value = false
+}
+
+function persistProfile(snapshot: Profile): Promise<ExitResult> {
+  const operation = (async (): Promise<ExitResult> => {
+    try {
+      const acknowledged = await saveManager.saveUserProfile(snapshot)
+      if (acknowledged !== true) {
+        failedWrite = true
+        if (alive && !ended) profileError.value = '登录记录保存失败，请稍后重新打开统计页面。'
+        return { ok: false, code: 'SAVE_FAILED' }
+      }
+      return { ok: true }
+    } catch {
+      failedWrite = true
+      if (alive && !ended) profileError.value = '登录记录保存失败，请稍后重新打开统计页面。'
+      return { ok: false, code: 'SAVE_FAILED' }
+    }
+  })()
+  acceptedWrites.add(operation)
+  void operation.then(() => acceptedWrites.delete(operation))
+  return operation
+}
+async function saveUserProfile(): Promise<boolean> {
+  if (!alive || ended || activeAttempt || !trustedProfile || !profile.value) return false
+  return (await persistProfile(copyProfile(profile.value))).ok
+}
+async function synchronizeUsage(): Promise<void> {
+  if (!alive || ended || usageReadPending) return
+  usageReadPending = true
+  const revision = ++usageRevision
+  try {
+    const snapshot = await saveManager.getUsageTimeSnapshot()
+    if (!alive || ended || revision !== usageRevision) return
+    if (typeof snapshot?.sessionSeconds === 'number' && Number.isFinite(snapshot.sessionSeconds)) sessionSeconds.value = Math.max(0, snapshot.sessionSeconds)
+    if (typeof snapshot?.totalSeconds === 'number' && Number.isFinite(snapshot.totalSeconds)) usageTotalSeconds.value = Math.max(0, snapshot.totalSeconds)
+    today.value = new Date()
+  } catch {
+    // A read failure does not authorize a profile save or erase the last trusted value.
+  } finally { usageReadPending = false }
+}
+async function startReadOnlyUsage(): Promise<void> {
+  if (!alive || ended) return
+  try {
+    const loaded = await saveManager.loadUserProfile({ requireTrustedRead: true })
+    if (!alive || ended) return
+    if (isProfile(loaded)) profile.value = copyProfile(loaded)
+  } catch {
+    if (!alive || ended) return
+  }
+  if (!alive || ended) return
+  await synchronizeUsage()
+  if (!alive || ended || usageTimer.value !== null) return
+  usageTimer.value = setInterval(() => { void synchronizeUsage() }, 1000)
+}
+async function initializeProfile(): Promise<ExitResult> {
+  let loaded: unknown
+  try { loaded = await saveManager.loadUserProfile({ requireTrustedRead: true }) }
+  catch {
+    if (alive && !ended) profileError.value = '暂时无法读取登录记录。'
+    return { ok: false, code: 'PROFILE_READ_UNTRUSTED' }
+  }
+  if (!alive || ended) return { ok: false, code: 'EXIT_PARTICIPANT_ENDED' }
+  if (!isProfile(loaded)) {
+    profileError.value = '登录记录格式无法确认。'
+    return { ok: false, code: 'PROFILE_READ_UNTRUSTED' }
+  }
+  trustedProfile = true
+  const snapshot = copyProfile(loaded)
+  const key = localDateKey(new Date())
+  if (!snapshot.checkInDays.includes(key)) snapshot.checkInDays.push(key)
+  profile.value = snapshot
+  // Initialization was accepted on mount; a later prepare must wait for this one write.
+  const result = await persistProfile(copyProfile(snapshot))
+  if (result.ok && alive && !ended) void startReadOnlyUsage()
+  return result
+}
+function validAttemptId(id: string): boolean { return typeof id === 'string' && id.length > 0 && id.length <= 128 && id.trim() === id }
+function prepareExit(id: string): Promise<ExitResult> {
+  if (!validAttemptId(id)) return Promise.resolve({ ok: false, code: 'INVALID_EXIT_ATTEMPT' })
+  if (retiredIds.has(id)) return Promise.resolve({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
+  if (!alive || ended) return Promise.resolve({ ok: false, code: 'EXIT_PARTICIPANT_ENDED' })
+  if (activeAttempt) return activeAttempt.id === id ? activeAttempt.preparePromise : Promise.resolve({ ok: false, code: 'EXIT_ATTEMPT_BUSY' })
+  const attempt: ExitAttempt = { id, status: 'preparing', cancelled: false, preparePromise: Promise.resolve({ ok: true }), commitPromise: null }
+  activeAttempt = attempt
+  // Capture accepted initialization and writes, excluding the read-only usage projection.
+  const work = [initialization, ...acceptedWrites]
+  attempt.preparePromise = Promise.all(work).then((results): ExitResult => {
+    if (attempt.cancelled || activeAttempt !== attempt) return { ok: false, code: 'EXIT_PREPARE_CANCELLED' }
+    if (!alive || ended) return { ok: false, code: 'EXIT_PARTICIPANT_ENDED' }
+    const failure = results.find(result => !result.ok)
+    if (failure || failedWrite) {
+      attempt.status = 'failed'
+      return failure ?? { ok: false, code: 'SAVE_FAILED' }
+    }
+    attempt.status = 'ready'
+    return { ok: true }
+  }).catch((): ExitResult => {
+    if (attempt.cancelled || activeAttempt !== attempt) return { ok: false, code: 'EXIT_PREPARE_CANCELLED' }
+    attempt.status = 'failed'
+    return { ok: false, code: 'EXIT_INITIALIZATION_FAILED' }
+  })
+  return attempt.preparePromise
+}
+function abortExit(id: string): ExitResult {
+  if (!validAttemptId(id)) return { ok: false, code: 'INVALID_EXIT_ATTEMPT' }
+  if (!alive || ended || retiredIds.has(id) || activeAttempt?.id !== id) return { ok: false, code: 'STALE_EXIT_ATTEMPT' }
+  if (activeAttempt.status === 'committing') return { ok: false, code: 'EXIT_COMMIT_IN_PROGRESS' }
+  activeAttempt.cancelled = true
+  retiredIds.add(id)
+  activeAttempt = null
+  return { ok: true }
+}
+function clearUsageTimer(): void {
+  if (usageTimer.value !== null) clearInterval(usageTimer.value)
+  usageTimer.value = null
+}
+function commitExit(id: string): Promise<ExitResult> {
+  if (!validAttemptId(id)) return Promise.resolve({ ok: false, code: 'INVALID_EXIT_ATTEMPT' })
+  if (completedCommit?.id === id) return completedCommit.promise
+  if (retiredIds.has(id)) return Promise.resolve({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
+  if (!alive || ended) return Promise.resolve({ ok: false, code: 'EXIT_PARTICIPANT_ENDED' })
+  const attempt = activeAttempt
+  if (!attempt || attempt.id !== id) return Promise.resolve({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
+  if (attempt.commitPromise) return attempt.commitPromise
+  if (attempt.status !== 'ready') return Promise.resolve({ ok: false, code: 'EXIT_NOT_PREPARED' })
+  attempt.status = 'committing'
+  attempt.commitPromise = Promise.resolve().then((): ExitResult => {
+    if (!alive || attempt.cancelled || activeAttempt !== attempt) return { ok: false, code: 'EXIT_PREPARE_CANCELLED' }
+    ended = true
+    participantEnded.value = true
+    usageRevision += 1
+    mediaRevision += 1
+    clearUsageTimer()
+    retiredIds.add(id)
+    activeAttempt = null
+    return { ok: true }
+  })
+  completedCommit = { id, promise: attempt.commitPromise }
+  return attempt.commitPromise
+}
+
+onMounted(() => {
+  alive = true
+  initialization = initializeProfile().catch(() => {
+    if (alive && !ended) profileError.value = '登录记录初始化失败。'
+    return { ok: false, code: 'EXIT_INITIALIZATION_FAILED' }
+  })
+  void refreshMonthlyReport()
+})
+onBeforeUnmount(() => {
+  alive = false
+  ended = true
+  participantEnded.value = true
+  usageRevision += 1
+  mediaRevision += 1
+  clearUsageTimer()
+  if (activeAttempt) {
+    activeAttempt.cancelled = true
+    retiredIds.add(activeAttempt.id)
+    activeAttempt = null
+  }
+})
+defineExpose({ prepareExit, abortExit, commitExit, saveUserProfile, refreshMonthlyReport, usageTimer })
+</script>
+
 <template>
   <div class="grm-desktop-statistics">
-    <div class="grm-desktop-statistics__content">
-      <div class="grm-desktop-statistics__body">
-        <!-- 时间统计 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title">时间统计</h5>
-          <div class="grm-desktop-statistics__time-list">
-            <div class="grm-desktop-statistics__time-row">
-              <div class="grm-desktop-statistics__time-copy">
-                <div class="grm-desktop-statistics__time-label">第一次使用时间</div>
-                <div class="grm-desktop-statistics__time-value">{{ formatJoinDate }}</div>
-              </div>
-            </div>
-            <div class="grm-desktop-statistics__time-row">
-              <div class="grm-desktop-statistics__time-copy">
-                <div class="grm-desktop-statistics__time-label">本次登录时间</div>
-                <div class="grm-desktop-statistics__time-value">{{ formatCurrentLogin }}</div>
-              </div>
-            </div>
-            <div class="grm-desktop-statistics__time-row">
-              <div class="grm-desktop-statistics__time-copy">
-                <div class="grm-desktop-statistics__time-label">上一次登录时间</div>
-                <div class="grm-desktop-statistics__time-value">{{ formatLastActive }}</div>
-              </div>
-            </div>
-            <div class="grm-desktop-statistics__time-row">
-              <div class="grm-desktop-statistics__time-copy">
-                <div class="grm-desktop-statistics__time-label">总使用时长</div>
-                <div class="grm-desktop-statistics__time-value">{{ formatTotalUsageTimeWithSession }}</div>
-              </div>
-            </div>
-            <div class="grm-desktop-statistics__time-row">
-              <div class="grm-desktop-statistics__time-copy">
-                <div class="grm-desktop-statistics__time-label">本次会话时长</div>
-                <div class="grm-desktop-statistics__time-value">{{ formatCurrentSessionTime }}</div>
-              </div>
+    <div class="grm-desktop-statistics__body">
+      <section class="grm-desktop-statistics__time" aria-labelledby="statistics-time-title">
+        <div class="grm-desktop-statistics__section-title">
+          <AppIcon name="recent" :size="18" decorative /><h2 id="statistics-time-title">与收藏馆的时光</h2>
+        </div>
+        <dl class="grm-desktop-statistics__time-list">
+          <div v-for="row in timeRows" :key="row.label" class="grm-desktop-statistics__time-row">
+            <dt class="grm-desktop-statistics__time-label">{{ row.label }}</dt><dd class="grm-desktop-statistics__time-value">{{ row.value }}</dd>
+          </div>
+        </dl>
+        <p v-if="profileError" class="grm-desktop-statistics__status" role="status">{{ profileError }}</p>
+      </section>
+      <section class="grm-desktop-statistics__calendar" aria-labelledby="statistics-calendar-heading">
+        <div class="grm-desktop-statistics__calendar-header">
+          <div><h2 id="statistics-calendar-heading" class="grm-desktop-statistics__eyebrow">登录日历</h2><p class="grm-desktop-statistics__calendar-title" aria-live="polite">{{ calendarTitle }}</p></div>
+          <div class="grm-desktop-statistics__calendar-controls">
+            <button type="button" class="grm-desktop-statistics__calendar-nav" aria-label="上一个月" @click="changeMonth(-1)"><AppIcon name="chevron-left" :size="18" decorative /></button>
+            <button type="button" class="grm-desktop-statistics__calendar-nav" aria-label="下一个月" @click="changeMonth(1)"><AppIcon name="chevron-right" :size="18" decorative /></button>
+          </div>
+        </div>
+        <div class="grm-desktop-statistics__calendar-grid" role="table" :aria-label="calendarTitle + '登录记录'">
+          <div class="grm-desktop-statistics__weekdays" role="row"><span v-for="day in weekDays" :key="day" class="grm-desktop-statistics__weekday" role="columnheader">{{ day }}</span></div>
+          <div v-for="week in 6" :key="week" class="grm-desktop-statistics__week" role="row">
+            <div v-for="day in calendarDays.slice((week - 1) * 7, week * 7)" :key="day.key" class="grm-desktop-statistics__day" :class="{ 'is-current-month': day.inMonth, 'is-other-month': !day.inMonth, 'is-today': day.today, 'is-checked': day.checked }" role="cell" :aria-label="day.key + (day.checked ? ' 已登录' : '') + (day.today ? ' 今天' : '')" :aria-current="day.today ? 'date' : undefined">
+              <span class="grm-desktop-statistics__day-number">{{ day.number }}</span><span v-if="day.checked" class="grm-desktop-statistics__check-dot" aria-hidden="true"></span>
             </div>
           </div>
         </div>
-
-        <!-- 登录日历 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title">登录日历</h5>
-          <div class="grm-desktop-statistics__calendar">
-            <div class="grm-desktop-statistics__calendar-header">
-              <button type="button" aria-label="上一个月" @click="previousMonth" class="grm-desktop-statistics__calendar-nav">
-                ‹
-              </button>
-              <h6 class="grm-desktop-statistics__calendar-title">{{ currentMonthYear }}</h6>
-              <button type="button" aria-label="下一个月" @click="nextMonth" class="grm-desktop-statistics__calendar-nav">
-                ›
-              </button>
-            </div>
-            <div class="grm-desktop-statistics__calendar-grid">
-              <div class="grm-desktop-statistics__weekday" v-for="day in weekdays" :key="day">{{ day }}</div>
-              <div
-                v-for="day in calendarDays"
-                :key="day.key"
-                :class="['grm-desktop-statistics__day', {
-                  'is-other-month': !day.isCurrentMonth,
-                  'is-today': day.isToday,
-                  'is-checked': day.isChecked,
-                  'is-current-month': day.isCurrentMonth
-                }]"
-              >
-                <span class="grm-desktop-statistics__day-number">{{ day.day }}</span>
-                <span v-if="day.isChecked" class="grm-desktop-statistics__check-mark"><AppIcon name="check" decorative size="10" /></span>
-              </div>
-            </div>
-            <div class="grm-desktop-statistics__calendar-stats">
-              <div class="grm-desktop-statistics__calendar-stat">
-                <span class="grm-desktop-statistics__calendar-number">{{ totalCheckDays }}</span>
-                <span class="grm-desktop-statistics__calendar-label">总登录天数</span>
-              </div>
-              <div class="grm-desktop-statistics__calendar-stat">
-                <span class="grm-desktop-statistics__calendar-number">{{ currentMonthCheckDays }}</span>
-                <span class="grm-desktop-statistics__calendar-label">本月登录</span>
-              </div>
-              <div class="grm-desktop-statistics__calendar-stat">
-                <span class="grm-desktop-statistics__calendar-number">{{ currentStreak }}</span>
-                <span class="grm-desktop-statistics__calendar-label">连续登录</span>
-              </div>
-            </div>
-          </div>
+        <div class="grm-desktop-statistics__calendar-stats"><div v-for="stat in calendarStats" :key="stat.label" class="grm-desktop-statistics__calendar-stat"><strong class="grm-desktop-statistics__calendar-number">{{ stat.value }}</strong><span class="grm-desktop-statistics__calendar-label">{{ stat.label }}</span></div></div>
+      </section>
+      <section class="grm-desktop-statistics__media" aria-labelledby="statistics-media-title">
+        <div class="grm-desktop-statistics__section-title"><AppIcon name="archive" :size="18" decorative /><h2 id="statistics-media-title">收藏概览</h2><span class="grm-desktop-statistics__section-note">六类资源</span></div>
+        <div class="grm-desktop-statistics__media-counts"><FunStatistic v-for="category in categories" :key="category.id" class="grm-desktop-statistics__media-count" :label="category.name" :icon="category.icon" :value="countFor(category.id)" :loading="loadingMedia" /></div>
+        <div class="grm-desktop-statistics__details">
+          <article v-for="group in detailGroups" :key="group.id" class="grm-desktop-statistics__detail">
+            <h3 class="grm-desktop-statistics__detail-title"><AppIcon :name="group.icon" :size="18" decorative />{{ group.name }}</h3>
+            <div class="grm-desktop-statistics__detail-metrics"><FunStatistic v-for="metric in group.metrics" :key="metric.label" class="grm-desktop-statistics__detail-item" :label="metric.label" :value="metric.value" :loading="loadingMedia" /></div>
+            <p v-if="group.hasStorageNote" class="grm-desktop-statistics__storage-note">空间占用：{{ group.storage }}</p>
+          </article>
         </div>
-
-        <!-- 媒体数量总览 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title">媒体数量总览</h5>
-          <div class="grm-desktop-statistics__media-counts">
-            <div
-              class="grm-desktop-statistics__media-count"
-              :class="{ 'grm-desktop-statistics__media-count--loading': isLoading }"
-              v-for="stat in mediaStats"
-              :key="stat.type"
-            >
-              <fun-statistic
-                :value="stat.count"
-                :label="stat.label"
-                :icon="stat.icon"
-                :loading="isLoading"
-              />
-            </div>
-          </div>
+        <p v-if="mediaReadFailed" class="grm-desktop-statistics__status" role="status">部分资源暂时无法读取，相关统计显示为 ?。</p>
+      </section>
+      <section class="grm-desktop-statistics__report" aria-labelledby="statistics-report-title" :aria-busy="refreshingReport">
+        <div class="grm-desktop-statistics__report-header">
+          <div class="grm-desktop-statistics__report-title"><h6 id="statistics-report-title">{{ reportTitle }}</h6><p>{{ reportPeriod }}</p></div>
+          <button class="grm-desktop-statistics__refresh" type="button" :disabled="refreshingReport || participantEnded" @click="refreshMonthlyReport"><AppIcon name="refresh" :size="18" decorative /><span>{{ refreshingReport ? '刷新中' : '刷新' }}</span></button>
         </div>
-
-        <!-- 游戏数据总览 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title"><AppIcon name="game" decorative size="18" /> 游戏数据总览</h5>
-          <div class="grm-desktop-statistics__detail-grid grm-desktop-statistics__detail-grid--four">
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic
-                :value="gameStats.count"
-                label="游戏总数"
-                icon="chart"
-                :loading="isLoading"
-              />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic
-                :value="gameStats.storage"
-                label="空间占用"
-                icon="software"
-                :loading="isLoading"
-              />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic
-                :value="gameStats.totalTime"
-                label="总游戏时长"
-                :loading="isLoading"
-              />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic
-                :value="gameStats.playedCount"
-                label="已启动游戏"
-                :loading="isLoading"
-              />
-            </div>
-          </div>
-        </div>
-
-        <!-- 图片数据总览 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title"><AppIcon name="manga" decorative size="18" /> 图片数据总览</h5>
-          <div class="grm-desktop-statistics__detail-grid">
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="imageStats.count" label="图片总数" icon="chart" :loading="isLoading" />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="imageStats.storage" label="空间占用" icon="software" :loading="isLoading" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 视频数据总览 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title"><AppIcon name="video" decorative size="18" /> 视频数据总览</h5>
-          <div class="grm-desktop-statistics__detail-grid">
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="videoStats.count" label="视频总数" icon="chart" :loading="isLoading" />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="videoStats.storage" label="空间占用" icon="software" :loading="isLoading" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 小说数据总览 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title"><AppIcon name="novel" decorative size="18" /> 小说数据总览</h5>
-          <div class="grm-desktop-statistics__detail-grid">
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="novelStats.count" label="小说总数" icon="chart" :loading="isLoading" />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="novelStats.storage" label="空间占用" icon="software" :loading="isLoading" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 网站数据总览 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title"><AppIcon name="website" decorative size="18" /> 网站数据总览</h5>
-          <div class="grm-desktop-statistics__detail-grid">
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="websiteStats.count" label="网站总数" icon="chart" :loading="isLoading" />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="websiteStats.storage" label="空间占用" icon="software" :loading="isLoading" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 音频数据总览 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title"><AppIcon name="audio" decorative size="18" /> 音频数据总览</h5>
-          <div class="grm-desktop-statistics__detail-grid">
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="audioStats.count" label="音频总数" icon="chart" :loading="isLoading" />
-            </div>
-            <div class="grm-desktop-statistics__detail-item">
-              <fun-statistic :value="audioStats.storage" label="空间占用" icon="software" :loading="isLoading" />
-            </div>
-          </div>
-        </div>
-
-        <!-- 月度报告 -->
-        <div class="grm-desktop-statistics__section">
-          <h5 class="grm-desktop-statistics__section-title">月度报告</h5>
-          <div class="grm-desktop-statistics__report">
-            <div class="grm-desktop-statistics__report-header">
-              <div class="grm-desktop-statistics__report-title">
-                <h6>{{ currentMonthReport.title }}</h6>
-                <p>{{ currentMonthReport.subtitle }}</p>
-              </div>
-              <div class="grm-desktop-statistics__report-actions">
-                <button type="button" @click="refreshMonthlyReport" class="grm-desktop-statistics__refresh" :disabled="isLoadingReport">
-                  <span class="grm-desktop-statistics__button-icon"><AppIcon name="refresh" decorative size="14" /></span>
-                  <span>刷新</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="grm-desktop-statistics__report-content">
-              <!-- 使用概览 -->
-              <div class="grm-desktop-statistics__report-section">
-                <h6 class="grm-desktop-statistics__report-heading"><AppIcon name="chart" decorative size="16" /> 使用概览</h6>
-                <div class="grm-desktop-statistics__overview-grid">
-                  <div class="grm-desktop-statistics__overview-item">
-                    <div class="grm-desktop-statistics__overview-number">{{ currentMonthReport.overview.newMediaCount }}</div>
-                    <div class="grm-desktop-statistics__overview-label">新增媒体</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-      </div>
+        <div class="grm-desktop-statistics__report-overview"><div><span class="grm-desktop-statistics__overview-label">本月新增资源</span><strong class="grm-desktop-statistics__overview-number">{{ newResourceCount }}</strong></div><p>每一次收藏，都是兴趣的新一页。</p></div>
+        <h3 class="grm-desktop-statistics__report-heading">新增资源分布</h3>
+        <dl class="grm-desktop-statistics__report-breakdown"><div v-for="category in reportCategories" :key="category.id"><dt><AppIcon :name="category.icon" :size="16" decorative />{{ category.name }}</dt><dd>{{ category.count ?? '?' }}</dd></div></dl>
+      </section>
     </div>
   </div>
 </template>
 
-<script lang="ts">
-import saveManager from '../../utils/SaveManager.ts'
-import AppIcon from '../../components/common/AppIcon.vue'
-
-const statisticsPageIds = ['games', 'images', 'videos', 'anime-series', 'novels', 'websites', 'audio'] as const
-
-type StatisticsExitResult = { ok: true } | { ok: false; code: string }
-
-type StatisticsExitOperation = {
-  status: 'pending' | 'succeeded' | 'failed'
-  outcome: StatisticsExitResult | null
-  promise: Promise<StatisticsExitResult>
-  settle: (result: StatisticsExitResult) => void
-}
-
-type StatisticsExitLease = {
-  id: string
-  status: 'preparing' | 'ready' | 'committing' | 'retired'
-  cancelled: boolean
-  operations: StatisticsExitOperation[]
-  preparePromise: Promise<StatisticsExitResult>
-  commitPromise: Promise<StatisticsExitResult> | null
-}
-
-type StatisticsExitState = {
-  lease: StatisticsExitLease | null
-  retiredAttemptIds: Set<string>
-  ended: boolean
-  initialization: StatisticsExitOperation | null
-  pendingWrites: Set<StatisticsExitOperation>
-  lastWrite: StatisticsExitOperation | null
-  trustedProfileAvailable: boolean
-}
-
-const statisticsExitStates = new WeakMap<object, StatisticsExitState>()
-
-function getStatisticsExitState(statisticsView: object): StatisticsExitState {
-  let state = statisticsExitStates.get(statisticsView)
-  if (!state) {
-    state = {
-      lease: null,
-      retiredAttemptIds: new Set<string>(),
-      ended: false,
-      initialization: null,
-      pendingWrites: new Set<StatisticsExitOperation>(),
-      lastWrite: null,
-      trustedProfileAvailable: false
-    }
-    statisticsExitStates.set(statisticsView, state)
-  }
-  return state
-}
-
-function createStatisticsExitOperation(): StatisticsExitOperation {
-  let resolveOperation: (result: StatisticsExitResult) => void = () => {}
-  const promise = new Promise<StatisticsExitResult>((resolve) => {
-    resolveOperation = resolve
-  })
-  const operation: StatisticsExitOperation = {
-    status: 'pending',
-    outcome: null,
-    promise,
-    settle(result) {
-      if (operation.status !== 'pending') return
-      operation.status = result.ok ? 'succeeded' : 'failed'
-      operation.outcome = result
-      resolveOperation(result)
-    }
-  }
-  return operation
-}
-
-function isValidStatisticsExitAttemptId(id: string): boolean {
-  return typeof id === 'string' && id.length > 0 && id.length <= 128 && id.trim() === id
-}
-
-function isAcceptedStatisticsInitialization(
-  state: StatisticsExitState,
-  initialization?: StatisticsExitOperation
-): boolean {
-  return initialization !== undefined
-    && state.initialization === initialization
-    && initialization.status === 'pending'
-}
-
-function retireStatisticsExitLease(
-  state: StatisticsExitState,
-  lease: StatisticsExitLease,
-  endParticipant = false
-): void {
-  lease.status = 'retired'
-  lease.cancelled = true
-  state.retiredAttemptIds.add(lease.id)
-  if (state.lease === lease) state.lease = null
-  if (endParticipant) state.ended = true
-}
-
-export default {
-  name: 'StatisticsView',
-  components: { AppIcon },
-  data() {
-    return {
-      userProfile: {
-        name: '',
-        joinDate: null,
-        loginHistory: [], // 登录时间队列，最多2个元素：[本次登录时间, 上一次登录时间]
-        checkInDays: [], // 登录日期数组，格式：['2024-01-15', '2024-01-16']
-        totalUsageTime: 0 // 总使用时长（秒）
-      },
-      currentDate: new Date(),
-      weekdays: ['日', '一', '二', '三', '四', '五', '六'],
-      currentSessionTime: 0, // 当前会话使用时长（秒）
-      usageTotalSeconds: null as number | null, // 最近一次一致性读取的总使用时长
-      usageTimer: null, // 定时器引用
-      isStatisticsViewActive: false,
-      mediaStats: [
-        { type: 'games', label: '游戏', icon: 'game', count: 0 },
-        { type: 'images', label: '图片', icon: 'manga', count: 0 },
-        { type: 'videos', label: '视频', icon: 'video', count: 0 },
-        { type: 'novels', label: '小说', icon: 'novel', count: 0 },
-        { type: 'websites', label: '网站', icon: 'website', count: 0 },
-        { type: 'audios', label: '音频', icon: 'audio', count: 0 }
-      ],
-      isLoading: true,
-      isLoadingReport: false,
-      mediaStatisticsRequest: 0,
-      // 各媒体类型的详细统计
-      gameStats: {
-        count: 0,
-        storage: '0B',
-        totalTime: '0小时',
-        playedCount: 0
-      },
-      imageStats: {
-        count: 0,
-        storage: '0B',
-        clickCount: 0
-      },
-      videoStats: {
-        count: 0,
-        storage: '0B',
-        clickCount: 0
-      },
-      novelStats: {
-        count: 0,
-        storage: '0B'
-      },
-      websiteStats: {
-        count: 0,
-        storage: '0B'
-      },
-      audioStats: {
-        count: 0,
-        storage: '0B'
-      },
-      currentMonthReport: {
-        title: '',
-        subtitle: '',
-        overview: {
-          newMediaCount: 0 as number | string
-        }
-      }
-    }
-  },
-  computed: {
-    formatJoinDate() {
-      if (!this.userProfile.joinDate) return '未知'
-      const date = new Date(this.userProfile.joinDate)
-      if (isNaN(date.getTime())) return '未知'
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      const hours = String(date.getHours()).padStart(2, '0')
-      const minutes = String(date.getMinutes()).padStart(2, '0')
-      const seconds = String(date.getSeconds()).padStart(2, '0')
-      return `${year}年${month}月${day}日 ${hours}:${minutes}:${seconds}`
-    },
-    formatCurrentLogin() {
-      // 从登录队列读取本次登录时间（第一个元素）
-      const loginTime = (this.userProfile.loginHistory && this.userProfile.loginHistory.length > 0) 
-        ? this.userProfile.loginHistory[0] 
-        : null
-      
-      if (!loginTime) return '未知'
-      const date = new Date(loginTime)
-      if (isNaN(date.getTime())) return '未知'
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      const hours = String(date.getHours()).padStart(2, '0')
-      const minutes = String(date.getMinutes()).padStart(2, '0')
-      const seconds = String(date.getSeconds()).padStart(2, '0')
-      return `${year}年${month}月${day}日 ${hours}:${minutes}:${seconds}`
-    },
-    formatLastActive() {
-      // 从登录队列读取上一次登录时间（第二个元素），如果队列只有一个元素或为空，则显示"无记录"
-      if (!this.userProfile.loginHistory || this.userProfile.loginHistory.length < 2) {
-        return '无记录'
-      }
-      const lastLoginTime = this.userProfile.loginHistory[1]
-      if (!lastLoginTime) return '无记录'
-      const date = new Date(lastLoginTime)
-      if (isNaN(date.getTime())) return '无记录'
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      const hours = String(date.getHours()).padStart(2, '0')
-      const minutes = String(date.getMinutes()).padStart(2, '0')
-      const seconds = String(date.getSeconds()).padStart(2, '0')
-      return `${year}年${month}月${day}日 ${hours}:${minutes}:${seconds}`
-    },
-    currentMonthYear() {
-      return this.currentDate.toLocaleDateString('zh-CN', {
-        year: 'numeric',
-        month: 'long'
-      })
-    },
-    calendarDays() {
-      const year = this.currentDate.getFullYear()
-      const month = this.currentDate.getMonth()
-      
-      // 获取当月第一天和最后一天
-      const firstDay = new Date(year, month, 1)
-      const lastDay = new Date(year, month + 1, 0)
-      
-      // 获取第一天是星期几
-      const firstDayWeek = firstDay.getDay()
-      
-      // 获取上个月最后几天
-      const prevMonth = new Date(year, month, 0)
-      const prevMonthLastDay = prevMonth.getDate()
-      
-      const days = []
-      
-      // 添加上个月的末尾几天
-      for (let i = firstDayWeek - 1; i >= 0; i--) {
-        const day = prevMonthLastDay - i
-        days.push({
-          day,
-          key: `${year}-${month}-${day}`,
-          isCurrentMonth: false,
-          isToday: false,
-          isChecked: false
-        })
-      }
-      
-      // 添加当月的所有天
-      for (let day = 1; day <= lastDay.getDate(); day++) {
-        const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-        const isToday = this.isToday(year, month + 1, day)
-        const isChecked = this.userProfile.checkInDays.includes(dateStr)
-        
-        days.push({
-          day,
-          key: dateStr,
-          isCurrentMonth: true,
-          isToday,
-          isChecked
-        })
-      }
-      
-      // 添加下个月的开头几天，补齐6行
-      const remainingDays = 42 - days.length
-      for (let day = 1; day <= remainingDays; day++) {
-        days.push({
-          day,
-          key: `${year}-${month + 2}-${day}`,
-          isCurrentMonth: false,
-          isToday: false,
-          isChecked: false
-        })
-      }
-      
-      return days
-    },
-    totalCheckDays() {
-      return this.userProfile.checkInDays.length
-    },
-    currentMonthCheckDays() {
-      const year = this.currentDate.getFullYear()
-      const month = this.currentDate.getMonth() + 1
-      const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`
-      
-      return this.userProfile.checkInDays.filter(date => date.startsWith(monthPrefix)).length
-    },
-    currentStreak() {
-      if (this.userProfile.checkInDays.length === 0) return 0
-      
-      const sortedDays = [...this.userProfile.checkInDays].sort()
-      let streak = 0
-      const today = new Date()
-      const todayStr = this.formatDate(today)
-      
-      // 从今天开始往前计算连续登录天数
-      for (let i = 0; i < 365; i++) {
-        const checkDate = new Date(today)
-        checkDate.setDate(today.getDate() - i)
-        const checkDateStr = this.formatDate(checkDate)
-        
-        if (sortedDays.includes(checkDateStr)) {
-          streak++
-        } else {
-          break
-        }
-      }
-      
-      return streak
-    },
-    // 格式化当前会话时长显示
-    formatCurrentSessionTime() {
-      return this.formatUsageTime(this.currentSessionTime)
-    },
-    // 格式化总使用时长（包含当前会话）
-    formatTotalUsageTimeWithSession() {
-      const totalSeconds = this.usageTotalSeconds ?? this.userProfile.totalUsageTime
-      return this.formatUsageTime(totalSeconds)
-    }
-  },
-  methods: {
-    prepareExit(id: string): Promise<StatisticsExitResult> {
-      if (!isValidStatisticsExitAttemptId(id)) {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'INVALID_EXIT_ATTEMPT' })
-      }
-
-      const state = getStatisticsExitState(this)
-      if (state.retiredAttemptIds.has(id)) {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
-      }
-      if (!this.isStatisticsViewActive || state.ended) {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'EXIT_PARTICIPANT_ENDED' })
-      }
-      if (state.lease) {
-        if (state.lease.id === id) return state.lease.preparePromise
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'EXIT_ATTEMPT_BUSY' })
-      }
-      if (state.initialization?.status === 'failed' && state.initialization.outcome) {
-        state.retiredAttemptIds.add(id)
-        return Promise.resolve(state.initialization.outcome)
-      }
-      if (!state.trustedProfileAvailable && state.initialization?.status !== 'pending') {
-        state.retiredAttemptIds.add(id)
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'PROFILE_READ_UNTRUSTED' })
-      }
-
-      const operations: StatisticsExitOperation[] = []
-      if (state.initialization?.status === 'pending') {
-        operations.push(state.initialization)
-      }
-      for (const operation of state.pendingWrites) {
-        if (operation.status === 'pending' && !operations.includes(operation)) {
-          operations.push(operation)
-        }
-      }
-      if (state.lastWrite?.status === 'failed' && !operations.includes(state.lastWrite)) {
-        operations.push(state.lastWrite)
-      }
-
-      const lease: StatisticsExitLease = {
-        id,
-        status: 'preparing',
-        cancelled: false,
-        operations,
-        preparePromise: Promise.resolve<StatisticsExitResult>({ ok: false, code: 'EXIT_PREPARE_CANCELLED' }),
-        commitPromise: null
-      }
-      state.lease = lease
-      if (operations.length === 0) {
-        lease.preparePromise = Promise.resolve().then<StatisticsExitResult>(() => {
-          if (state.lease !== lease || lease.cancelled) {
-            return { ok: false, code: 'EXIT_PREPARE_CANCELLED' }
-          }
-          if (!this.isStatisticsViewActive || state.ended) {
-            retireStatisticsExitLease(state, lease, true)
-            return { ok: false, code: 'EXIT_PARTICIPANT_ENDED' }
-          }
-          lease.status = 'ready'
-          return { ok: true }
-        })
-        return lease.preparePromise
-      }
-
-      lease.preparePromise = Promise.all(operations.map((operation) => operation.promise)).then<StatisticsExitResult>((outcomes) => {
-        if (state.lease !== lease || lease.cancelled) {
-          return { ok: false, code: 'EXIT_PREPARE_CANCELLED' }
-        }
-        if (!this.isStatisticsViewActive || state.ended) {
-          retireStatisticsExitLease(state, lease, true)
-          return { ok: false, code: 'EXIT_PARTICIPANT_ENDED' }
-        }
-        for (const outcome of outcomes) {
-          if (!outcome.ok) {
-            retireStatisticsExitLease(state, lease)
-            return outcome
-          }
-        }
-        lease.status = 'ready'
-        return { ok: true }
-      })
-      return lease.preparePromise
-    },
-    abortExit(id: string): StatisticsExitResult {
-      if (!isValidStatisticsExitAttemptId(id)) {
-        return { ok: false, code: 'INVALID_EXIT_ATTEMPT' }
-      }
-
-      const state = getStatisticsExitState(this)
-      if (state.retiredAttemptIds.has(id)) {
-        return { ok: false, code: 'STALE_EXIT_ATTEMPT' }
-      }
-      const lease = state.lease
-      if (!lease || lease.id !== id) {
-        return { ok: false, code: 'STALE_EXIT_ATTEMPT' }
-      }
-      if (lease.status === 'committing') {
-        return { ok: false, code: 'EXIT_COMMIT_IN_PROGRESS' }
-      }
-
-      retireStatisticsExitLease(state, lease)
-      return { ok: true }
-    },
-    commitExit(id: string): Promise<StatisticsExitResult> {
-      if (!isValidStatisticsExitAttemptId(id)) {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'INVALID_EXIT_ATTEMPT' })
-      }
-
-      const state = getStatisticsExitState(this)
-      if (state.retiredAttemptIds.has(id)) {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
-      }
-      if (!this.isStatisticsViewActive || state.ended) {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'EXIT_PARTICIPANT_ENDED' })
-      }
-      const lease = state.lease
-      if (!lease || lease.id !== id) {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
-      }
-      if (lease.status === 'preparing') {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'EXIT_NOT_PREPARED' })
-      }
-      if (lease.status === 'committing' && lease.commitPromise) return lease.commitPromise
-      if (lease.status !== 'ready') {
-        return Promise.resolve<StatisticsExitResult>({ ok: false, code: 'STALE_EXIT_ATTEMPT' })
-      }
-
-      lease.status = 'committing'
-      lease.commitPromise = Promise.resolve().then<StatisticsExitResult>(() => {
-        if (state.lease !== lease || lease.cancelled || !this.isStatisticsViewActive || state.ended) {
-          return { ok: false, code: 'EXIT_PARTICIPANT_ENDED' }
-        }
-        retireStatisticsExitLease(state, lease, true)
-        if (this.usageTimer !== null) {
-          clearInterval(this.usageTimer)
-          this.usageTimer = null
-        }
-        return { ok: true }
-      })
-      return lease.commitPromise
-    },
-    async loadUserProfile(initialization?: StatisticsExitOperation) {
-      const state = getStatisticsExitState(this)
-      const acceptedInitialization = isAcceptedStatisticsInitialization(state, initialization)
-      if (!this.isStatisticsViewActive
-        || state.ended
-        || (state.lease && !acceptedInitialization)) return false
-      try {
-        console.log('加载用户资料...')
-        const profile = await saveManager.loadUserProfile({ requireTrustedRead: true })
-        if (!this.isStatisticsViewActive
-          || state.ended
-          || (state.lease && !acceptedInitialization)) return false
-        if (profile) {
-          state.trustedProfileAvailable = true
-          this.userProfile = { ...this.userProfile, ...profile }
-          // 确保 joinDate 有值
-          if (!this.userProfile.joinDate) {
-            this.userProfile.joinDate = new Date().toISOString()
-          }
-          // 确保 loginHistory 数组存在
-          if (!this.userProfile.loginHistory) {
-            this.userProfile.loginHistory = []
-          }
-          // 确保 checkInDays 数组存在
-          if (!this.userProfile.checkInDays) {
-            this.userProfile.checkInDays = []
-          }
-          console.log('用户资料加载成功:', this.userProfile)
-          return true
-        } else {
-          // 如果是新用户，设置加入日期
-          this.userProfile.joinDate = new Date().toISOString()
-          // 确保 loginHistory 数组存在
-          if (!this.userProfile.loginHistory) {
-            this.userProfile.loginHistory = []
-          }
-          // 确保 checkInDays 数组存在
-          if (!this.userProfile.checkInDays) {
-            this.userProfile.checkInDays = []
-          }
-          return false
-        }
-      } catch (error) {
-        if (!this.isStatisticsViewActive
-          || state.ended
-          || (state.lease && !acceptedInitialization)) return false
-        console.error('加载用户资料失败:', error)
-        // 即使出错，也设置默认值
-        if (!this.userProfile.joinDate) {
-          this.userProfile.joinDate = new Date().toISOString()
-        }
-        // 确保 loginHistory 数组存在
-        if (!this.userProfile.loginHistory) {
-          this.userProfile.loginHistory = []
-        }
-        // 确保 checkInDays 数组存在
-        if (!this.userProfile.checkInDays) {
-          this.userProfile.checkInDays = []
-        }
-        return false
-      }
-    },
-    async saveUserProfile(initialization?: StatisticsExitOperation) {
-      const state = getStatisticsExitState(this)
-      const acceptedInitialization = isAcceptedStatisticsInitialization(state, initialization)
-      if (!this.isStatisticsViewActive
-        || state.ended
-        || (state.lease && !acceptedInitialization)
-        || !state.trustedProfileAvailable) return false
-
-      const operation = createStatisticsExitOperation()
-      state.pendingWrites.add(operation)
-      state.lastWrite = operation
-      try {
-        // 确保 joinDate 有值（如果是新用户）
-        if (!this.userProfile.joinDate) {
-          this.userProfile.joinDate = new Date().toISOString()
-        }
-        // 确保 checkInDays 数组存在
-        if (!this.userProfile.checkInDays) {
-          this.userProfile.checkInDays = []
-        }
-        // lastActive 由 loginHistory 队列维护，不在这里更新
-        
-        // 自动记录登录日期：如果今天还没有记录，则自动记录
-        await this.autoRecordLogin()
-        if (!this.isStatisticsViewActive || state.ended) {
-          operation.settle({ ok: false, code: 'EXIT_PARTICIPANT_ENDED' })
-          return false
-        }
-        
-        const success = await saveManager.saveUserProfile(this.userProfile)
-        if (success === true) {
-          operation.settle({ ok: true })
-          console.log('用户资料保存成功')
-          return true
-        } else {
-          operation.settle({ ok: false, code: 'SAVE_FAILED' })
-          console.error('用户资料保存失败')
-          return false
-        }
-      } catch (error) {
-        operation.settle({ ok: false, code: 'SAVE_FAILED' })
-        console.error('保存用户资料失败:', error)
-        return false
-      } finally {
-        state.pendingWrites.delete(operation)
-      }
-    },
-    async autoRecordLogin() {
-      const today = new Date()
-      const todayStr = this.formatDate(today)
-      
-      // 如果今天还没有记录登录，则自动记录
-      if (!this.userProfile.checkInDays.includes(todayStr)) {
-        this.userProfile.checkInDays.push(todayStr)
-        console.log('自动记录登录日期:', todayStr)
-      }
-    },
-    formatDate(date) {
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      return `${year}-${month}-${day}`
-    },
-    isToday(year, month, day) {
-      const today = new Date()
-      return today.getFullYear() === year && 
-             today.getMonth() + 1 === month && 
-             today.getDate() === day
-    },
-    previousMonth() {
-      this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() - 1, 1)
-    },
-    nextMonth() {
-      this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + 1, 1)
-    },
-    // 格式化使用时长显示（精确到秒）
-    formatUsageTime(seconds) {
-      const totalSeconds = Math.floor(seconds)
-      if (totalSeconds < 60) {
-        return `${totalSeconds}秒`
-      } else if (totalSeconds < 3600) {
-        const minutes = Math.floor(totalSeconds / 60)
-        const remainingSeconds = totalSeconds % 60
-        return `${minutes}分${remainingSeconds}秒`
-      } else if (totalSeconds < 86400) {
-        const hours = Math.floor(totalSeconds / 3600)
-        const minutes = Math.floor((totalSeconds % 3600) / 60)
-        const remainingSeconds = totalSeconds % 60
-        return `${hours}小时${minutes}分${remainingSeconds}秒`
-      } else {
-        const days = Math.floor(totalSeconds / 86400)
-        const hours = Math.floor((totalSeconds % 86400) / 3600)
-        const minutes = Math.floor((totalSeconds % 3600) / 60)
-        const remainingSeconds = totalSeconds % 60
-        return `${days}天${hours}小时${minutes}分${remainingSeconds}秒`
-      }
-    },
-    async initializeUsageTracking(initialization?: StatisticsExitOperation) {
-      const state = getStatisticsExitState(this)
-      const acceptedInitialization = initialization !== undefined
-        && state.initialization === initialization
-      if (!this.isStatisticsViewActive
-        || state.ended
-        || (state.lease && !acceptedInitialization)) return false
-      try {
-        // 同步更新本地 userProfile（可能已经处理了未结束的会话）
-        const profile = await saveManager.loadUserProfile({ requireTrustedRead: true })
-        if (!this.isStatisticsViewActive
-          || state.ended
-          || (state.lease && !acceptedInitialization)) return false
-        if (profile) {
-          this.userProfile.loginHistory = profile.loginHistory || []
-          this.userProfile.totalUsageTime = profile.totalUsageTime
-          this.usageTotalSeconds = profile.totalUsageTime
-        } else {
-          return false
-        }
-        // 重置当前会话时长为0（新的会话开始）
-        this.currentSessionTime = 0
-        if (!this.isStatisticsViewActive
-          || state.ended
-          || (state.lease && !acceptedInitialization)) return false
-        this.startUsageTimer(initialization)
-        console.log('使用时长跟踪已初始化')
-        return true
-      } catch (error) {
-        if (this.isStatisticsViewActive) {
-          console.error('初始化使用时长跟踪失败:', error)
-        }
-        return false
-      }
-    },
-    // 开始定时器更新当前会话时长
-    startUsageTimer(initialization?: StatisticsExitOperation) {
-      const state = getStatisticsExitState(this)
-      const acceptedInitialization = initialization !== undefined
-        && state.initialization === initialization
-      if (!this.isStatisticsViewActive
-        || state.ended
-        || (state.lease && !acceptedInitialization)) return
-      this.updateCurrentSessionTime()
-      if (!this.isStatisticsViewActive
-        || state.ended
-        || (state.lease && !acceptedInitialization)) return
-      this.usageTimer = setInterval(() => {
-        this.updateCurrentSessionTime()
-      }, 1000) // 每秒更新一次
-    },
-    // 更新当前会话时长
-    async updateCurrentSessionTime() {
-      const state = getStatisticsExitState(this)
-      if (!this.isStatisticsViewActive || state.ended) return
-      try {
-        const snapshot = await saveManager.getUsageTimeSnapshot()
-        if (!this.isStatisticsViewActive || state.ended) return
-        this.currentSessionTime = snapshot.sessionSeconds
-        this.usageTotalSeconds = snapshot.totalSeconds
-      } catch (error) {
-        if (this.isStatisticsViewActive) {
-          console.error('更新当前会话时长失败:', error)
-        }
-      }
-    },
-    async loadMediaStatistics() {
-      const request = ++this.mediaStatisticsRequest
-      const api = window.electronAPI
-      const now = new Date()
-      this.isLoading = true
-      this.isLoadingReport = true
-      const isCurrent = () => this.isStatisticsViewActive && request === this.mediaStatisticsRequest
-
-      try {
-        if (!api?.sqliteGetPageData) return
-        const pages = await Promise.all(statisticsPageIds.map(async id => {
-          const response = await api.sqliteGetPageData(id)
-          if (!response?.ok || !Array.isArray(response.data)) throw new Error('Media page unavailable: ' + id)
-          return response.data
-        }))
-        if (!isCurrent()) return
-        const [games, images, videos, animeFolders, novels, websites, audios] = pages
-        const videoLibrary = [...videos, ...animeFolders]
-        for (const [type, count] of [
-          ['games', games.length], ['images', images.length], ['videos', videoLibrary.length],
-          ['novels', novels.length], ['websites', websites.length], ['audios', audios.length],
-        ]) {
-          this.updateMediaCount(type, count)
-        }
-        this.calculateDetailedStats(games, images, videoLibrary, novels, websites, audios)
-        this.updateMonthlyReport(pages, now)
-      } catch (error) {
-        if (isCurrent()) {
-          console.error('加载媒体统计数据失败:', error)
-          this.mediaStats.forEach(stat => { stat.count = '?' })
-          this.updateMonthlyReport(null, now)
-        }
-      } finally {
-        if (isCurrent()) {
-          this.isLoading = false
-          this.isLoadingReport = false
-        }
-      }
-    },
-    updateMediaCount(type, count) {
-      const stat = this.mediaStats.find(s => s.type === type)
-      if (stat) {
-        stat.count = count
-      }
-    },
-    async refreshStatistics() {
-      await this.loadMediaStatistics()
-    },
-    calculateDetailedStats(games, images, videos, novels, websites, audios) {
-      // 游戏统计
-      this.gameStats = {
-        count: games.length,
-        storage: this.calculateMediaStorage('games', games),
-        totalTime: this.calculateTotalGameTime(games),
-        playedCount: games.filter(g => g.playCount > 0).length
-      }
-      
-      // 图片统计
-      this.imageStats = {
-        count: images.length,
-        storage: this.calculateMediaStorage('images', images),
-        clickCount: this.calculateClickCount(images)
-      }
-      
-      // 视频统计
-      this.videoStats = {
-        count: videos.length,
-        storage: this.calculateMediaStorage('videos', videos),
-        clickCount: this.calculateClickCount(videos)
-      }
-      
-      // 小说统计
-      this.novelStats = {
-        count: novels.length,
-        storage: this.calculateMediaStorage('novels', novels)
-      }
-      
-      // 网站统计
-      this.websiteStats = {
-        count: websites.length,
-        storage: this.calculateMediaStorage('websites', websites)
-      }
-      
-      // 音频统计
-      this.audioStats = {
-        count: audios.length,
-        storage: this.calculateMediaStorage('audios', audios)
-      }
-    },
-    calculateMediaStorage(type, mediaList) {
-      let totalBytes = 0
-      
-      mediaList.forEach(item => {
-        if (type === 'games' && item.folderSize) {
-          // 游戏使用真实的文件夹大小
-          totalBytes += item.folderSize
-        } else {
-          // 其他媒体类型使用估算大小
-          const estimatedSizes = {
-            'images': 5 * 1024 * 1024,    // 图片: 5MB
-            'videos': 500 * 1024 * 1024,  // 视频: 500MB
-            'novels': 2 * 1024 * 1024,    // 小说: 2MB
-            'websites': 0,                 // 网站: 0MB (只是链接)
-            'audios': 10 * 1024 * 1024    // 音频: 10MB
-          }
-          totalBytes += estimatedSizes[type] || 0
-        }
-      })
-      
-      return this.formatBytes(totalBytes)
-    },
-    calculateClickCount(mediaList) {
-      let totalClicks = 0
-      mediaList.forEach(item => {
-        if (item.clickCount) {
-          totalClicks += item.clickCount
-        }
-      })
-      return totalClicks
-    },
-    calculateTotalStorageUsage(allMedia) {
-      let totalBytes = 0
-      
-      allMedia.forEach((mediaList, index) => {
-        mediaList.forEach(item => {
-          // 游戏使用 folderSize 字段
-          if (index === 0 && item.folderSize) { // games
-            totalBytes += item.folderSize
-          } else {
-            // 其他媒体类型使用估算大小
-            const estimatedSizes = {
-              1: 5 * 1024 * 1024,    // 图片: 5MB
-              2: 500 * 1024 * 1024,  // 视频: 500MB
-              3: 2 * 1024 * 1024,    // 小说: 2MB
-              4: 0,                   // 网站: 0MB (只是链接)
-              5: 10 * 1024 * 1024    // 音频: 10MB
-            }
-            totalBytes += estimatedSizes[index] || 0
-          }
-        })
-      })
-      
-      return this.formatBytes(totalBytes)
-    },
-    calculateTotalGameTime(games) {
-      let totalSeconds = 0
-      games.forEach(game => {
-        if (game.playTime) {
-          totalSeconds += game.playTime
-        }
-      })
-      
-      return this.formatTime(totalSeconds)
-    },
-    formatBytes(bytes) {
-      if (bytes === 0) return '0B'
-      
-      const k = 1024
-      const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-      const i = Math.floor(Math.log(bytes) / Math.log(k))
-      
-      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + sizes[i]
-    },
-    formatTime(totalSeconds) {
-      if (totalSeconds === 0) return '0分钟'
-      
-      const hours = Math.floor(totalSeconds / 3600)
-      const minutes = Math.floor((totalSeconds % 3600) / 60)
-      const seconds = totalSeconds % 60
-      
-      if (hours > 0) {
-        if (minutes > 0) {
-          return `${hours}小时${minutes}分钟`
-        } else {
-          return `${hours}小时`
-        }
-      } else if (minutes > 0) {
-        return `${minutes}分钟`
-      } else {
-        return `${seconds}秒`
-      }
-    },
-    updateMonthlyReport(pages: unknown[][] | null, now: Date) {
-      const year = now.getFullYear()
-      const month = now.getMonth()
-      const start = new Date(year, month, 1).getTime()
-      const end = new Date(year, month, now.getDate() + 1).getTime()
-      const months = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二']
-      const newMediaCount = pages === null ? '?' : pages.flat().filter(record => {
-        if (!record || typeof record !== 'object' || !('addedDate' in record)) return false
-        if (typeof record.addedDate !== 'string' || !record.addedDate) return false
-        const time = new Date(record.addedDate).getTime()
-        return time >= start && time < end
-      }).length
-      this.currentMonthReport = {
-        title: year + '年' + months[month] + '月月度报告',
-        subtitle: '数据统计时间：' + year + '年' + (month + 1) + '月1日 - ' + now.getDate() + '日',
-        overview: { newMediaCount },
-      }
-    },
-    async refreshMonthlyReport() {
-      await this.loadMediaStatistics()
-    }
-  },
-  async mounted() {
-    this.isStatisticsViewActive = true
-    const state = getStatisticsExitState(this)
-    const initialization = createStatisticsExitOperation()
-    state.initialization = initialization
-    console.log('统计页面已加载')
-    try {
-      const profileLoaded = await this.loadUserProfile(initialization)
-      if (!this.isStatisticsViewActive || state.ended) {
-        initialization.settle({ ok: false, code: 'EXIT_PARTICIPANT_ENDED' })
-        return
-      }
-      if (profileLoaded) {
-        const saveSucceeded = await this.saveUserProfile(initialization)
-        if (!this.isStatisticsViewActive || state.ended) {
-          initialization.settle({ ok: false, code: 'EXIT_PARTICIPANT_ENDED' })
-          return
-        }
-        initialization.settle(saveSucceeded
-          ? { ok: true }
-          : { ok: false, code: 'SAVE_FAILED' })
-        // Session timing follows the trusted read, independently of check-in persistence.
-        await this.initializeUsageTracking(initialization)
-        if (!this.isStatisticsViewActive || state.ended) return
-      } else {
-        initialization.settle({ ok: false, code: 'PROFILE_READ_UNTRUSTED' })
-      }
-    } catch (error) {
-      initialization.settle({ ok: false, code: 'EXIT_INITIALIZATION_FAILED' })
-      throw error
-    }
-    if (!this.isStatisticsViewActive || state.ended) return
-    // 初始化使用时长跟踪（仅同步数据，startUsageTracking 已在 App.vue 中调用）
-    await this.loadMediaStatistics()
-  },
-  beforeUnmount() {
-    this.isStatisticsViewActive = false
-    const state = getStatisticsExitState(this)
-    state.ended = true
-    if (state.lease) {
-      retireStatisticsExitLease(state, state.lease, true)
-    }
-    // 页面卸载时停止使用时长跟踪
-    if (this.usageTimer !== null) {
-      clearInterval(this.usageTimer)
-      this.usageTimer = null
-    }
-  }
-}
-</script>
-
 <style scoped>
 .grm-desktop-statistics {
   position: relative;
+  isolation: isolate;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
   color: var(--text-primary);
-  font: inherit;
-}
-
-.grm-desktop-statistics__content,
-.grm-desktop-statistics__body {
-  width: 100%;
-  min-width: 0;
-}
-
-.grm-desktop-statistics__body {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.grm-desktop-statistics__section {
-  min-width: 0;
-}
-
-.grm-desktop-statistics__section-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin: 0 0 12px;
-  padding: 0 0 8px;
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-primary);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.grm-desktop-statistics__time-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
-  min-width: 0;
-}
-
-.grm-desktop-statistics__time-row {
-  min-width: 0;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.grm-desktop-statistics__time-copy {
-  display: grid;
-  grid-template-columns: minmax(6.5rem, 0.72fr) minmax(0, 1.28fr);
-  align-items: baseline;
-  gap: 8px 12px;
-  min-width: 0;
-}
-
-.grm-desktop-statistics__time-label,
-.grm-desktop-statistics__calendar-label,
-.grm-desktop-statistics__overview-label {
-  min-width: 0;
-  color: var(--text-secondary);
-  font-size: var(--font-size-base, 14px);
-  font-weight: 400;
-  line-height: var(--line-height-base);
-}
-
-.grm-desktop-statistics__time-value {
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-base, 14px);
-  font-weight: 500;
-  line-height: var(--line-height-base);
   font-family: inherit;
-  overflow-wrap: anywhere;
+  --statistics-surface: color-mix(in srgb, var(--bg-page) 76%, transparent);
+  --statistics-inset: color-mix(in srgb, var(--color-primary-soft) 42%, transparent);
+  --statistics-edge: color-mix(in srgb, var(--border-color) 78%, transparent);
 }
-
-.grm-desktop-statistics__calendar,
-.grm-desktop-statistics__report {
-  min-width: 0;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-card, var(--bg-secondary));
-}
-
-.grm-desktop-statistics__calendar {
-  padding: 16px;
-}
-
-.grm-desktop-statistics__calendar-header {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.grm-desktop-statistics__calendar-nav {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  box-sizing: border-box;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.grm-desktop-statistics__calendar-nav:hover {
-  border-color: var(--color-primary, var(--accent-color));
-  background: var(--color-primary-soft, var(--bg-hover));
-}
-
-.grm-desktop-statistics__calendar-title {
-  min-width: 0;
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-statistics__calendar-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 1px;
-  min-width: 0;
-  border: 1px solid var(--border-color);
-  background: var(--border-color);
-}
-
-.grm-desktop-statistics__weekday,
-.grm-desktop-statistics__day {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  box-sizing: border-box;
-  background: var(--bg-card, var(--bg-secondary));
-}
-
-.grm-desktop-statistics__weekday {
-  min-height: 32px;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  line-height: var(--line-height-base);
-}
-
-.grm-desktop-statistics__day {
-  position: relative;
-  min-height: 38px;
-  color: var(--text-primary);
-  cursor: default;
-}
-
-.grm-desktop-statistics__day.is-other-month {
-  color: var(--text-secondary);
-  opacity: 0.62;
-}
-
-.grm-desktop-statistics__day.is-current-month {
-  opacity: 1;
-}
-
-.grm-desktop-statistics__day.is-today,
-.grm-desktop-statistics__day.is-checked {
-  background: var(--color-primary-soft, var(--bg-hover));
-  color: var(--text-primary);
-}
-
-.grm-desktop-statistics__day.is-today {
-  box-shadow: inset 0 0 0 1px var(--color-primary, var(--accent-color));
-}
-
-.grm-desktop-statistics__day-number {
-  font-size: var(--font-size-base, 14px);
-  font-weight: 500;
-  line-height: var(--line-height-base);
-}
-
-.grm-desktop-statistics__check-mark {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.grm-desktop-statistics__calendar-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-color);
-}
-
-.grm-desktop-statistics__calendar-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 4px 8px;
-  border-inline-end: 1px solid var(--border-color);
-  text-align: center;
-}
-
-.grm-desktop-statistics__calendar-stat:last-child {
-  border-inline-end: 0;
-}
-
-.grm-desktop-statistics__calendar-number {
-  order: 2;
-  min-width: 0;
-  color: var(--color-primary, var(--accent-color));
-  font-size: var(--font-size-lg, 18px);
-  font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-statistics__calendar-label {
-  order: 1;
-}
-
-.grm-desktop-statistics__media-counts {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  min-width: 0;
-  border-block: 1px solid var(--border-color);
-}
-
-.grm-desktop-statistics__media-count {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  padding: 12px 10px;
-  border-inline-end: 1px solid var(--border-color);
-}
-
-.grm-desktop-statistics__media-count:last-child {
-  border-inline-end: 0;
-}
-
-.grm-desktop-statistics__media-count--loading {
-  color: var(--text-secondary);
-}
-
-.grm-desktop-statistics__media-count :deep(.fun-statistic),
-.grm-desktop-statistics__detail-item :deep(.fun-statistic) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-
+.grm-desktop-statistics__body { display: grid; min-width: 0; gap: 24px; }
+.grm-desktop-statistics__body > section { min-width: 0; }
+.grm-desktop-statistics h2, .grm-desktop-statistics h3, .grm-desktop-statistics h6, .grm-desktop-statistics p, .grm-desktop-statistics dl, .grm-desktop-statistics dd { margin: 0; }
+.grm-desktop-statistics__section-title { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 2px 10px; border-bottom: 1px solid var(--statistics-edge); margin-bottom: 12px; color: var(--text-primary); font-size: 1rem; font-weight: 600; line-height: 1.35; }
+.grm-desktop-statistics__section-title h2 { font: inherit; }
+.grm-desktop-statistics__section-title > .app-icon { color: var(--color-primary); flex: 0 0 auto; }
+.grm-desktop-statistics__section-note { margin-inline-start: auto; color: var(--text-secondary); font-size: 12px; }
+.grm-desktop-statistics__time-list { display: grid; }
+.grm-desktop-statistics__time-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px 20px; min-width: 0; padding: 10px 12px; border-radius: 8px; line-height: 1.5; }
+.grm-desktop-statistics__time-row:nth-child(odd) { background: var(--statistics-inset); }
+.grm-desktop-statistics__time-label { color: var(--text-secondary); font-size: 0.875rem; font-weight: 400; line-height: 1.5; }
+.grm-desktop-statistics__time-value { color: var(--text-primary); font-size: 0.875rem; font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.grm-desktop-statistics__calendar, .grm-desktop-statistics__report { padding: 20px; border: 1px solid var(--statistics-edge); border-radius: 18px; background: var(--statistics-surface); }
+.grm-desktop-statistics__calendar-header, .grm-desktop-statistics__report-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.grm-desktop-statistics__eyebrow { color: var(--text-secondary); font-size: 12px; font-weight: 500; line-height: 1.5; }
+.grm-desktop-statistics__calendar-title { padding-top: 4px; font-size: 1rem; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.grm-desktop-statistics__calendar-controls { display: flex; gap: 6px; }
+.grm-desktop-statistics__calendar-nav, .grm-desktop-statistics__refresh { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; box-sizing: border-box; border: 1px solid var(--statistics-edge); border-radius: 10px; color: var(--text-primary); background: var(--statistics-inset); font: inherit; cursor: pointer; transition: background 150ms ease, border-color 150ms ease; }
+.grm-desktop-statistics__calendar-nav { min-width: 44px; padding: 8px; font-size: 1.5rem; line-height: 1; }
+.grm-desktop-statistics__refresh { flex: 0 0 auto; padding: 8px 12px; font-size: 0.875rem; line-height: 1.5; }
+.grm-desktop-statistics button:hover:enabled { background: var(--color-primary-soft); border-color: var(--color-primary); }
+.grm-desktop-statistics button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.grm-desktop-statistics button:disabled { cursor: default; opacity: 0.65; }
+.grm-desktop-statistics__calendar-grid { margin-top: 18px; }
+.grm-desktop-statistics__weekdays, .grm-desktop-statistics__week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.grm-desktop-statistics__weekdays { padding-bottom: 8px; text-align: center; color: var(--text-secondary); font-size: 12px; }
+.grm-desktop-statistics__weekday { font-size: 0.75rem; font-weight: 500; line-height: 1.5; }
+.grm-desktop-statistics__week { margin-top: 4px; }
+.grm-desktop-statistics__day { position: relative; display: flex; align-items: center; justify-content: center; min-height: 38px; border: 1px solid transparent; border-radius: 9px; font-size: 13px; font-variant-numeric: tabular-nums; cursor: default; }
+.grm-desktop-statistics__day-number { font-size: 0.875rem; font-weight: 500; line-height: 1.5; }
+.grm-desktop-statistics__day.is-other-month { color: var(--text-secondary); opacity: 0.62; }
+.grm-desktop-statistics__day.is-checked { color: var(--color-primary); background: var(--color-primary-soft, var(--bg-hover)); }
+.grm-desktop-statistics__day.is-today { border-color: var(--color-primary); }
+.grm-desktop-statistics__check-dot { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: currentColor; bottom: 4px; pointer-events: none; }
+.grm-desktop-statistics__calendar-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--statistics-edge); }
+.grm-desktop-statistics__calendar-stat { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px 8px; }
+.grm-desktop-statistics__calendar-number { font-size: 1.125rem; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.grm-desktop-statistics__calendar-label { color: var(--text-secondary); font-size: 0.875rem; font-weight: 400; line-height: 1.5; }
+.grm-desktop-statistics__media-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-bottom: 1px solid var(--statistics-edge); padding: 0 0 14px; }
+.grm-desktop-statistics__media-count { box-sizing: border-box; min-width: 0; gap: 10px; padding: 12px; }
 .grm-desktop-statistics__media-count :deep(.fun-statistic__icon),
-.grm-desktop-statistics__detail-item :deep(.fun-statistic__icon) {
-  display: inline-flex;
-  flex: 0 0 18px;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  min-width: 18px;
-  height: 18px;
-  margin: 0;
-  font-size: 18px;
-  line-height: 1;
-}
-
-.grm-desktop-statistics__media-count :deep(.fun-statistic__icon .app-icon),
-.grm-desktop-statistics__detail-item :deep(.fun-statistic__icon .app-icon) {
-  display: block;
-  width: 18px;
-  height: 18px;
-}
-
-.grm-desktop-statistics__media-count :deep(.fun-statistic__content),
-.grm-desktop-statistics__detail-item :deep(.fun-statistic__content) {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  min-width: 0;
-}
-
+.grm-desktop-statistics__detail-item :deep(.fun-statistic__icon) { min-inline-size: 18px; min-width: 18px; width: 18px; height: 18px; font-size: 18px; line-height: 1; }
+.grm-desktop-statistics__media-count :deep(.app-icon),
+.grm-desktop-statistics__detail-item :deep(.app-icon) { width: 18px; height: 18px; }
 .grm-desktop-statistics__media-count :deep(.fun-statistic__value),
-.grm-desktop-statistics__detail-item :deep(.fun-statistic__value) {
-  order: 2;
-  min-width: 0;
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-lg, 18px);
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-statistics__media-count :deep(.fun-statistic__suffix),
-.grm-desktop-statistics__detail-item :deep(.fun-statistic__suffix) {
-  font-size: var(--font-size-base, 14px);
-  line-height: var(--line-height-base);
-}
-
+.grm-desktop-statistics__detail-item :deep(.fun-statistic__value) { font-size: 1.125rem; font-weight: 600; line-height: 1.3; margin-bottom: 3px; }
 .grm-desktop-statistics__media-count :deep(.fun-statistic__label),
-.grm-desktop-statistics__detail-item :deep(.fun-statistic__label) {
-  order: 1;
-  min-width: 0;
-  color: var(--text-secondary);
-  font-size: var(--font-size-base, 14px);
-  font-weight: 400;
-  line-height: var(--line-height-base);
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-statistics__detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  min-width: 0;
-}
-
-.grm-desktop-statistics__detail-grid--four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.grm-desktop-statistics__detail-item {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  padding: 8px 12px;
-  border-inline-start: 1px solid var(--border-color);
-}
-
-.grm-desktop-statistics__detail-item:first-child {
-  padding-inline-start: 0;
-  border-inline-start: 0;
-}
-
-.grm-desktop-statistics__report {
-  overflow: visible;
-}
-
-.grm-desktop-statistics__report-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-  min-width: 0;
-  padding: 16px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.grm-desktop-statistics__report-title {
-  flex: 1 1 16rem;
-  min-width: 0;
-}
-
-.grm-desktop-statistics__report-title h6 {
-  margin: 0 0 4px;
-  color: var(--text-primary);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-statistics__report-title p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--font-size-base, 14px);
-  line-height: var(--line-height-base);
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-statistics__report-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.grm-desktop-statistics__refresh {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 88px;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 0 14px;
-  border: 1px solid var(--color-primary, var(--accent-color));
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-primary, var(--accent-color));
-  font: inherit;
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  cursor: pointer;
-}
-
-.grm-desktop-statistics__refresh:hover:not(:disabled) {
-  background: var(--color-primary-soft, var(--bg-hover));
-}
-
-.grm-desktop-statistics__refresh:disabled {
-  opacity: 0.58;
-  cursor: not-allowed;
-}
-
-.grm-desktop-statistics__button-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.grm-desktop-statistics__report-content {
-  min-width: 0;
-  padding: 12px 16px 16px;
-}
-
-.grm-desktop-statistics__report-section {
-  min-width: 0;
-}
-
-.grm-desktop-statistics__report-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  color: var(--text-primary);
-  font-size: var(--font-size-base, 14px);
-  font-weight: 600;
-  line-height: var(--line-height-base);
-}
-
-.grm-desktop-statistics__overview-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
-
-.grm-desktop-statistics__overview-item {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  min-width: 0;
-  padding: 8px 0;
-  border-top: 1px solid var(--border-color);
-}
-
-.grm-desktop-statistics__overview-number {
-  order: 2;
-  min-width: 0;
-  color: var(--color-primary, var(--accent-color));
-  font-size: var(--font-size-lg, 18px);
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.grm-desktop-statistics__overview-label {
-  order: 1;
-}
-
-.grm-desktop-statistics__calendar-nav:focus-visible,
-.grm-desktop-statistics__refresh:focus-visible {
-  outline: 2px solid var(--color-primary, var(--accent-color));
-  outline-offset: 2px;
-}
-
-html[data-theme="a"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-label,
-html[data-theme="b"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-label,
-html[data-theme="d"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-label {
-  font-weight: 500;
-}
-
-html[data-theme="a"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-value,
-html[data-theme="b"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-value,
-html[data-theme="d"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-value {
-  font-weight: 600;
-}
-
-html[data-theme="a"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__day.is-current-month .grm-desktop-statistics__day-number,
-html[data-theme="b"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__day.is-current-month .grm-desktop-statistics__day-number,
-html[data-theme="d"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__day.is-current-month .grm-desktop-statistics__day-number {
-  font-weight: 600;
-}
-
+.grm-desktop-statistics__detail-item :deep(.fun-statistic__label) { font-size: 0.875rem; font-weight: 400; line-height: 1.5; }
+.grm-desktop-statistics__media-count :deep(.fun-statistic__suffix),
+.grm-desktop-statistics__detail-item :deep(.fun-statistic__suffix) { font-size: 0.875rem; line-height: 1.5; }
+.grm-desktop-statistics__details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.grm-desktop-statistics__detail { min-width: 0; padding: 18px 2px; border-bottom: 1px solid var(--statistics-edge); }
+.grm-desktop-statistics__detail-title { display: flex; align-items: center; gap: 7px; color: var(--text-primary); font-size: 14px; font-weight: 650; }
+.grm-desktop-statistics__detail-title .app-icon { color: var(--color-primary); }
+.grm-desktop-statistics__detail-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; margin-top: 16px; }
+.grm-desktop-statistics__detail-metrics :deep(.fun-statistic) { display: block; }
+.grm-desktop-statistics__storage-note { color: var(--text-secondary); font-size: 12px; padding-top: 10px; }
+.grm-desktop-statistics__report-title { min-width: 0; }
+.grm-desktop-statistics__report-title h6 { color: var(--text-primary); font-size: 1rem; font-weight: 600; line-height: 1.35; }
+.grm-desktop-statistics__report-title p { margin-top: 4px; color: var(--text-secondary); font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
+.grm-desktop-statistics__report-overview { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 20px 0; }
+.grm-desktop-statistics__report-overview > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 14px; }
+.grm-desktop-statistics__overview-number { color: var(--color-primary); font-size: 1.125rem; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.grm-desktop-statistics__overview-label { color: var(--text-secondary); font-size: 0.875rem; font-weight: 400; line-height: 1.5; }
+.grm-desktop-statistics__report-heading { color: var(--text-primary); font-size: 0.875rem; font-weight: 600; line-height: 1.5; }
+.grm-desktop-statistics__report-overview p { color: var(--text-secondary); font-size: 12px; }
+.grm-desktop-statistics__report-breakdown { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; padding-top: 16px; border-top: 1px solid var(--statistics-edge); }
+.grm-desktop-statistics__report-breakdown > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.grm-desktop-statistics__report-breakdown dt { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.grm-desktop-statistics__report-breakdown dd { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.grm-desktop-statistics__status { padding: 12px 2px 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
 :global(html[data-theme="a"] #app .grm-desktop-statistics .grm-desktop-statistics__calendar),
-:global(html[data-theme="a"] #app .grm-desktop-statistics .grm-desktop-statistics__report) {
-  border-color: color-mix(in srgb, var(--color-primary, var(--accent-color)) 22%, var(--border-color));
-  background: var(--bg-card);
-}
-
-/* Keep the full B/module/page path together; a partial :global() drops its trailing selector here. */
+:global(html[data-theme="a"] #app .grm-desktop-statistics .grm-desktop-statistics__report) { background: color-mix(in srgb, var(--bg-page) 72%, transparent); backdrop-filter: blur(12px); }
 :global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__section-title),
-:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__section-title) {
-  width: auto;
-  max-width: 100%;
-  padding: 0 0 8px;
-  border: 0;
-  border-bottom-width: 1px;
-  border-bottom-style: solid;
-  border-bottom-color: var(--border-color);
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-primary);
-}
-
+:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__section-title) { background: transparent; border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--color-primary); border-radius: 0; }
 :global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__time-row),
-:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__time-row) {
-  border-bottom-color: color-mix(in srgb, var(--color-primary, var(--accent-color)) 24%, var(--border-color));
-}
-
+:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__time-row) { border-radius: 4px; }
 :global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__calendar),
 :global(html[data-theme="b"][data-color-scheme="light"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__report),
 :global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__calendar),
-:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__report) {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-:global(html[data-theme="d"] #app .grm-desktop-statistics .grm-desktop-statistics__section-title) {
-  padding-bottom: 9px;
-  border-bottom-color: color-mix(in srgb, var(--color-primary, var(--accent-color)) 36%, var(--border-color));
-  background-image: linear-gradient(90deg, var(--color-primary-soft), transparent 72%);
-  color: var(--color-primary, var(--text-primary));
-}
-
+:global(html[data-theme="b"][data-color-scheme="dark"] .user-content[data-reading-surface="module"] .grm-desktop-statistics .grm-desktop-statistics__report) { background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none; backdrop-filter: none; }
+:global(html[data-theme="d"] #app .grm-desktop-statistics .grm-desktop-statistics__section-title) { background-image: linear-gradient(90deg, var(--color-primary-soft), var(--color-accent-soft)); border-bottom-color: var(--color-accent); border-radius: 8px; padding-inline: 10px; }
 :global(html[data-theme="d"] #app .grm-desktop-statistics .grm-desktop-statistics__calendar),
-:global(html[data-theme="d"] #app .grm-desktop-statistics .grm-desktop-statistics__report) {
-  background: linear-gradient(180deg, var(--bg-card), color-mix(in srgb, var(--bg-card) 94%, var(--color-primary-soft)));
-  border-color: color-mix(in srgb, var(--color-primary, var(--accent-color)) 28%, var(--border-color));
+:global(html[data-theme="d"] #app .grm-desktop-statistics .grm-desktop-statistics__report) { background: linear-gradient(130deg, var(--color-primary-soft), transparent 68%), color-mix(in srgb, var(--bg-page) 80%, transparent); border-color: color-mix(in srgb, var(--color-primary) 25%, var(--border-color)); }
+:global(html[data-theme="d"] #app .grm-desktop-statistics::before) { content: none; pointer-events: none; }
+html[data-theme="a"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-label,
+html[data-theme="b"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-label,
+html[data-theme="d"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-label { font-weight: 500; }
+html[data-theme="a"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-value,
+html[data-theme="b"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-value,
+html[data-theme="d"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__time-value { font-weight: 600; }
+html[data-theme="a"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__day.is-current-month .grm-desktop-statistics__day-number,
+html[data-theme="b"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__day.is-current-month .grm-desktop-statistics__day-number,
+html[data-theme="d"]:lang(zh-CN) .grm-desktop-statistics .grm-desktop-statistics__day.is-current-month .grm-desktop-statistics__day-number { font-weight: 600; }
+@media (max-width: 520px) {
+  .grm-desktop-statistics__body { gap: 20px; }
+  .grm-desktop-statistics__calendar, .grm-desktop-statistics__report { padding: 14px; }
+  .grm-desktop-statistics__calendar-stats { gap: 4px; }
+  .grm-desktop-statistics__calendar-stat { flex-direction: column; }
+  .grm-desktop-statistics__media-count { padding: 12px 6px; gap: 7px; }
+  .grm-desktop-statistics__details { gap: 0 16px; }
+  .grm-desktop-statistics__detail-metrics { grid-template-columns: minmax(0, 1fr); }
+  .grm-desktop-statistics__report-breakdown { gap: 12px; }
 }
-
-:global(html[data-theme="d"] #app .grm-desktop-statistics::before) {
-  content: "";
-  position: absolute;
-  top: 3px;
-  right: 4px;
-  width: 9px;
-  height: 4px;
-  border-radius: 100% 0 100% 0;
-  background: var(--color-accent);
-  opacity: 0.26;
-  pointer-events: none;
-  transform: rotate(-20deg);
-}
-
-@media (max-width: 680px) {
-  .grm-desktop-statistics__time-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .grm-desktop-statistics__media-counts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .grm-desktop-statistics__media-count:nth-child(3n) {
-    border-inline-end: 0;
-  }
-
-  .grm-desktop-statistics__media-count:nth-child(n + 4) {
-    border-top: 1px solid var(--border-color);
-  }
-
-  .grm-desktop-statistics__detail-grid--four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 480px) {
-  .grm-desktop-statistics__calendar {
-    padding: 12px;
-  }
-
-  .grm-desktop-statistics__media-counts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .grm-desktop-statistics__media-count:nth-child(3n) {
-    border-inline-end: 1px solid var(--border-color);
-  }
-
-  .grm-desktop-statistics__media-count:nth-child(2n) {
-    border-inline-end: 0;
-  }
-
-  .grm-desktop-statistics__media-count:nth-child(n + 3) {
-    border-top: 1px solid var(--border-color);
-  }
-
-  .grm-desktop-statistics__detail-grid:not(.grm-desktop-statistics__detail-grid--four) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .grm-desktop-statistics__report-header {
-    align-items: flex-start;
-  }
-
-  .grm-desktop-statistics__report-actions,
-  .grm-desktop-statistics__refresh {
-    width: 100%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .grm-desktop-statistics__calendar-nav,
-  .grm-desktop-statistics__refresh {
-    transition: none;
-  }
-}
+@media (prefers-reduced-motion: reduce) { .grm-desktop-statistics button { transition: none; } }
 </style>
-

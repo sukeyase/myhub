@@ -4,6 +4,7 @@ import { reactive, toRaw } from 'vue'
 import saveManager from '../utils/SaveManager.ts'
 import ProfileView from '../pages/user/ProfileView.vue'
 import StatisticsView from '../pages/user/StatisticsView.vue'
+import FunUI from '../fun-ui'
 
 type TestProfile = {
   name: string
@@ -28,21 +29,6 @@ type InMemoryBridge = {
   getCloneFailure: () => unknown
 }
 
-type StatisticsContext = {
-  isStatisticsViewActive: boolean
-  userProfile: TestProfile
-  autoRecordLogin: () => Promise<void>
-  formatDate: (date: Date) => string
-}
-
-type StatisticsMethods = {
-  loadUserProfile: (this: StatisticsContext) => Promise<boolean>
-  saveUserProfile: (this: StatisticsContext) => Promise<void>
-  autoRecordLogin: (this: StatisticsContext) => Promise<void>
-  formatDate: (this: StatisticsContext, date: Date) => string
-}
-
-const statisticsMethods = (StatisticsView as unknown as { methods: StatisticsMethods }).methods
 const mountedWrappers: Array<ReturnType<typeof mount>> = []
 let priorElectronApiDescriptor: PropertyDescriptor | undefined
 let consoleLogSpy: ReturnType<typeof vi.spyOn>
@@ -103,18 +89,6 @@ function installInMemoryBridge(
     getPersistedProfile: () => persistedProfile,
     getCloneFailure: () => cloneFailure,
   }
-}
-
-function createStatisticsContext(profile: TestProfile): StatisticsContext {
-  const context: StatisticsContext = {
-    isStatisticsViewActive: true,
-    userProfile: reactive(profile),
-    autoRecordLogin: async () => undefined,
-    formatDate: () => '',
-  }
-  context.autoRecordLogin = () => statisticsMethods.autoRecordLogin.call(context)
-  context.formatDate = (date) => statisticsMethods.formatDate.call(context, date)
-  return context
 }
 
 async function mountProfile(): Promise<ReturnType<typeof mount>> {
@@ -225,23 +199,26 @@ describe('user profile IPC persistence', () => {
   it.each(['ok-false', 'rejected-bridge'] as const)(
     'does not report a Statistics save as successful when the bridge returns %s',
     async (failureMode) => {
-      vi.useFakeTimers()
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
       vi.setSystemTime(new Date(2026, 9, 1, 12, 0, 0))
       const initialProfile = { ...makeProfile(), checkInDays: [] }
       const bridge = installInMemoryBridge(initialProfile, async () => {
         if (failureMode === 'rejected-bridge') throw new Error('synthetic bridge rejection')
         return { ok: false, message: 'synthetic save failure' }
       })
-      const context = createStatisticsContext(initialProfile)
-      // Exercise the production trusted-read admission before attempting a save.
-      expect(await statisticsMethods.loadUserProfile.call(context)).toBe(true)
-      await statisticsMethods.saveUserProfile.call(context)
+      const wrapper = mount(StatisticsView, { global: { plugins: [FunUI] } })
+      mountedWrappers.push(wrapper)
+      await flushPromises()
+      // Mount exercises the real trusted-read admission and its accepted check-in write.
+      expect(bridge.sqliteGetUser).toHaveBeenCalledTimes(1)
       expect(bridge.sqliteSaveUser).toHaveBeenCalledTimes(1)
       expect(bridge.getPersistedProfile()).toEqual(initialProfile)
-
-      expect(context.userProfile.checkInDays).toEqual(['2026-10-01'])
+      expect(bridge.clonedPayloads[0].checkInDays).toEqual(['2026-10-01'])
+      expect(wrapper.get('.grm-desktop-statistics__day.is-today').classes()).toContain('is-checked')
+      expect(wrapper.findAll('[role="status"]').some(node => node.text().includes('保存失败'))).toBe(true)
+      const api = wrapper.vm as unknown as { prepareExit(id: string): Promise<{ ok: boolean; code?: string }> }
+      await expect(api.prepareExit('statistics-ipc-' + failureMode)).resolves.toEqual({ ok: false, code: 'SAVE_FAILED' })
       expect(consoleLogSpy).not.toHaveBeenCalledWith('用户资料保存成功')
-      expect(consoleErrorSpy).toHaveBeenCalledWith('用户资料保存失败')
       expect(bridge.getCloneFailure()).toBeUndefined()
     },
   )

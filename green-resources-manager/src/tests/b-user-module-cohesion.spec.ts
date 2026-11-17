@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { compileStyle, parse } from '@vue/compiler-sfc'
 import { defineComponent, h, type VNodeChild } from 'vue'
@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import UserView from '../pages/UserView.vue'
+import StatisticsView from '../pages/user/StatisticsView.vue'
+import FunUI from '../fun-ui'
 import i18n from '../locales'
 
 type PageKey = 'profile' | 'achievements' | 'statistics'
@@ -447,17 +449,53 @@ describe('B user module cohesion', () => {
     expect(getComputedStyle(wrapper.get('.user-body').element).overflow).toBe('auto')
   })
 
-  it('preserves the existing feedback, checked-day, and achievement state hooks in source templates', () => {
+  it('preserves feedback and achievement hooks and renders real checked-day and today states', async () => {
     expect(sfc.user.template.match(/data-reading-surface="module"/g)).toHaveLength(1)
     expect(sfc.profile.template).toContain('data-avatar-editor')
     expect(sfc.profile.template).toContain('role="alert"')
     expect(sfc.profile.template).toContain('aria-live="assertive"')
     expect(sfc.profile.template).toContain('aria-busy="true"')
     expect(sfc.profile.template).toContain(':disabled')
-    expect(sfc.statistics.template).toContain("'is-checked': day.isChecked")
-    expect(sfc.statistics.template).toContain("'is-today': day.isToday")
     expect(sfc.achievement.template).toContain('{{ achievementProgress }}%')
     expect(sfc.achievement.template).toContain('<fun-achievement-item')
     expect(sfc.achievement.style).not.toMatch(/:deep\(\s*\*\s*\)/)
+
+    const previousApi = Object.getOwnPropertyDescriptor(window, 'electronAPI')
+    if (previousApi?.configurable === false) throw new Error('Cannot replace the fixture electronAPI')
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 9, 1, 12))
+    let storedProfile = {
+      name: 'calendar-state-fixture', joinDate: new Date().toISOString(),
+      loginHistory: [] as string[], checkInDays: [] as string[], totalUsageTime: 0,
+    }
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true, writable: true,
+      value: {
+        sqliteGetUser: async () => ({ ok: true, user: storedProfile }),
+        sqliteSaveUser: async (profile: typeof storedProfile) => {
+          storedProfile = profile
+          return { ok: true }
+        },
+        sqliteGetPageData: async () => ({ ok: true, data: [] }),
+      },
+    })
+    try {
+      mountedWrapper = mount(StatisticsView, { global: { plugins: [FunUI, i18n] } })
+      await flushPromises()
+      expect(mountedWrapper.findAll('.grm-desktop-statistics__day')).toHaveLength(42)
+      const currentDay = mountedWrapper.get('.grm-desktop-statistics__day.is-current-month.is-today')
+      expect(currentDay.classes()).toContain('is-checked')
+      expect(currentDay.attributes('aria-current')).toBe('date')
+      expect(currentDay.attributes('aria-label')).toContain('2026-10-01 已登录 今天')
+      expect(currentDay.get('.grm-desktop-statistics__day-number').text()).toBe('1')
+      expect(mountedWrapper.find('.grm-desktop-statistics__day.is-other-month').exists()).toBe(true)
+      expect(storedProfile.checkInDays).toEqual(['2026-10-01'])
+    } finally {
+      mountedWrapper?.unmount()
+      mountedWrapper = null
+      if (previousApi) Object.defineProperty(window, 'electronAPI', previousApi)
+      else Reflect.deleteProperty(window, 'electronAPI')
+      vi.useRealTimers()
+    }
   })
 })

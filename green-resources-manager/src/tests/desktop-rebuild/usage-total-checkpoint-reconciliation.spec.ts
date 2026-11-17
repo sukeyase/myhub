@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import saveManager from '../../utils/SaveManager'
 import StatisticsView from '../../pages/user/StatisticsView.vue'
+import FunUI from '../../fun-ui'
 
 interface UserProfile {
   name: string
@@ -34,23 +36,7 @@ interface UsageTimeSnapshot {
   totalSeconds: number
 }
 
-interface StatisticsViewContext {
-  userProfile: Pick<UserProfile, 'totalUsageTime'>
-  currentSessionTime: number
-  usageTotalSeconds: number | null
-  formatUsageTime(seconds: number): string
-}
-
-interface StatisticsViewOptions {
-  computed: {
-    formatTotalUsageTimeWithSession(this: StatisticsViewContext): string
-  }
-  methods: {
-    formatUsageTime(this: StatisticsViewContext, seconds: number): string
-  }
-}
-
-const statisticsViewOptions = StatisticsView as unknown as StatisticsViewOptions
+const mountedStatistics = new Set<ReturnType<typeof mount>>()
 const FIXED_START = '2026-10-13T12:00:00.000Z'
 const INITIAL_PROFILE: UserProfile = {
   name: 'synthetic-usage-user',
@@ -86,6 +72,7 @@ function installSyntheticProfileStore(initial: UserProfile): SyntheticProfileSto
   let userReadCount = 0
 
   vi.stubGlobal('electronAPI', {
+    sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [] })),
     sqliteGetUser: vi.fn(async () => {
       userReadCount += 1
       return { ok: true, user: structuredClone(persistedProfile) }
@@ -119,17 +106,19 @@ function installSyntheticProfileStore(initial: UserProfile): SyntheticProfileSto
   }
 }
 
-function getStatisticsTotalDisplay(
-  persistedTotalSeconds: number,
-  snapshotTotalSeconds: number,
-  currentSessionTime: number,
-): string {
-  const context = {} as StatisticsViewContext
-  context.userProfile = { totalUsageTime: persistedTotalSeconds }
-  context.currentSessionTime = currentSessionTime
-  context.usageTotalSeconds = snapshotTotalSeconds
-  context.formatUsageTime = (seconds) => statisticsViewOptions.methods.formatUsageTime.call(context, seconds)
-  return statisticsViewOptions.computed.formatTotalUsageTimeWithSession.call(context)
+async function getStatisticsTotalDisplay(): Promise<string> {
+  const wrapper = mount(StatisticsView, { global: { plugins: [FunUI] } })
+  mountedStatistics.add(wrapper)
+  try {
+    await flushPromises()
+    const rows = wrapper.findAll('.grm-desktop-statistics__time-row')
+    const total = rows.find(row => row.get('.grm-desktop-statistics__time-label').text() === '总使用时长')
+    if (!total) throw new Error('Mounted StatisticsView did not render the total usage row')
+    return total.get('.grm-desktop-statistics__time-value').text()
+  } finally {
+    wrapper.unmount()
+    mountedStatistics.delete(wrapper)
+  }
 }
 
 function advanceClockBy(milliseconds: number): void {
@@ -159,6 +148,8 @@ async function startSyntheticSession(): Promise<SyntheticProfileStore> {
 }
 
 afterEach(() => {
+  for (const wrapper of mountedStatistics) wrapper.unmount()
+  mountedStatistics.clear()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   saveManager.__resetSettingsSaveStateForTest()
@@ -168,6 +159,7 @@ describe('usage total after a checkpoint in the current session', () => {
   it('does not add checkpointed seconds again when StatisticsView is re-entered', async () => {
     const store = await startSyntheticSession()
     const sessionStart = store.getPersistedProfile().loginHistory[0]
+    expect(await getStatisticsTotalDisplay()).toBe('16分40秒')
 
     advanceClockBy(60_000)
     expect(await saveManager.checkpointUsageTracking()).toBe(true)
@@ -179,11 +171,7 @@ describe('usage total after a checkpoint in the current session', () => {
     advanceClockBy(10_000)
     const snapshot = await saveManager.getUsageTimeSnapshot()
     expect(snapshot).toEqual({ sessionSeconds: 70, totalSeconds: 1070 })
-    expect(getStatisticsTotalDisplay(
-      store.getPersistedProfile().totalUsageTime,
-      snapshot.totalSeconds,
-      snapshot.sessionSeconds,
-    )).toBe('17分50秒')
+    expect(await getStatisticsTotalDisplay()).toBe('17分50秒')
   })
 
   it('includes an uncheckpointed session once', async () => {
@@ -193,11 +181,7 @@ describe('usage total after a checkpoint in the current session', () => {
     const snapshot = await saveManager.getUsageTimeSnapshot()
     expect(store.getPersistedProfile().totalUsageTime).toBe(1000)
     expect(snapshot).toEqual({ sessionSeconds: 70, totalSeconds: 1070 })
-    expect(getStatisticsTotalDisplay(
-      store.getPersistedProfile().totalUsageTime,
-      snapshot.totalSeconds,
-      snapshot.sessionSeconds,
-    )).toBe('17分50秒')
+    expect(await getStatisticsTotalDisplay()).toBe('17分50秒')
   })
 
   it('does not count a failed checkpoint as persisted time', async () => {
@@ -211,11 +195,7 @@ describe('usage total after a checkpoint in the current session', () => {
     advanceClockBy(10_000)
     const snapshot = await saveManager.getUsageTimeSnapshot()
     expect(snapshot).toEqual({ sessionSeconds: 70, totalSeconds: 1070 })
-    expect(getStatisticsTotalDisplay(
-      store.getPersistedProfile().totalUsageTime,
-      snapshot.totalSeconds,
-      snapshot.sessionSeconds,
-    )).toBe('17分50秒')
+    expect(await getStatisticsTotalDisplay()).toBe('17分50秒')
   })
 
   it('subtracts two successful checkpoints before adding only the remaining session time', async () => {
@@ -229,11 +209,7 @@ describe('usage total after a checkpoint in the current session', () => {
     const snapshot = await saveManager.getUsageTimeSnapshot()
     expect(store.getPersistedProfile().totalUsageTime).toBe(1080)
     expect(snapshot).toEqual({ sessionSeconds: 80, totalSeconds: 1080 })
-    expect(getStatisticsTotalDisplay(
-      store.getPersistedProfile().totalUsageTime,
-      snapshot.totalSeconds,
-      snapshot.sessionSeconds,
-    )).toBe('18分0秒')
+    expect(await getStatisticsTotalDisplay()).toBe('18分0秒')
   })
 
   it('waits for a pending checkpoint before reading the profile for a snapshot', async () => {

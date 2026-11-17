@@ -22,13 +22,15 @@ describe('resource modal responsive/action source contracts', () => {
     expect(cssRule(dialog, '.modal-body')).toContain('overflow-y: auto')
   })
   it('provides a narrow zoom and short-height single-scroller fallback', () => {
-    expect(dialog).toContain('@media (max-width: 720px), (max-height: 480px)')
-    const fallback = dialog.split('@media (max-width: 720px), (max-height: 480px)')[1]
+    expect(dialog).toContain('@media (max-width: 720px), (max-height: 620px)')
+    const fallback = dialog.split('@media (max-width: 720px), (max-height: 620px)')[1]
     expect(fallback).toContain('max-height: calc(100dvh - 24px)')
     expect(fallback).toContain('overflow-y: auto')
     expect(fallback).toContain('max-height: none; margin: 0')
     expect(fallback).toContain('.modal-body { overflow: visible; }')
     expect(fallback).toContain('grid-template-columns: minmax(0, 1fr)')
+    expect(fallback).toContain('grid-auto-rows: max-content')
+    expect(fallback).toContain('.modal-wrapper > .resource-tag-panel { max-height: none; margin: 0; overflow: visible; }')
     expect(fallback).not.toContain('margin: 20px')
   })
   it('reserves solid primary for Confirm and makes form utilities secondary', () => {

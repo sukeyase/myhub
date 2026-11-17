@@ -1,910 +1,570 @@
 <template>
   <Teleport to="body">
-    <div v-if="visible" class="modal-overlay" @mousedown="handleOverlayMouseDown">
-      <div class="modal-wrapper">
-        <div class="modal-content" @mousedown.stop>
-          <div class="modal-header">
-            <h3>{{ getTitle() }}</h3>
-            <button class="btn-close" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
-          </div>
-          <div class="modal-body">
-            <ResourceMetadataForm
-              :resource-class="resourceClass"
-              :form-data="formData"
-              :is-edit-mode="isEditMode"
-              :folder-mode="false"
-              :is-electron-environment="isElectronEnvironment"
-              :enable-engine-auto-detect="enableEngineAutoDetect"
-              :enable-screenshot-cover="enableScreenshotCover"
-              :enable-first-image-cover="enableFirstImageCover"
-              :enable-select-from-folder="enableSelectFromFolder"
-              :enable-select-from-folder-covers="enableSelectFromFolderCovers"
-              :enable-randomize-thumbnail="enableRandomizeThumbnail"
-              :available-tags="availableTags"
-              :available-tags-by-field="availableTagsByField"
-              @update:formData="formData = $event"
-              @video-file-selected="(key, path, data) => $emit('video-file-selected', key, path, data)"
-              @use-first-image-cover="(key, data, cb) => $emit('use-first-image-cover', key, data, cb)"
-              @select-from-folder-cover="(key, data, cb) => $emit('select-from-folder-cover', key, data, cb)"
-              @select-from-folder-covers="(key, data, cb) => $emit('select-from-folder-covers', key, data, cb)"
-              @randomize-thumbnail="(key, data, cb) => $emit('randomize-thumbnail', key, data, cb)"
-            >
-              <template #extra-fields="{ formData: fd, isEditMode: iem }">
-                <ResourceOpenWithField
-                  v-if="resourceOpenWithFieldDescriptor"
-                  :kind="resourceOpenWithFieldDescriptor.kind"
-                  :video-folder="resourceOpenWithFieldDescriptor.videoFolder"
-                  :model-value="fd.openWith ?? null"
-                  @update:model-value="value => setOpenWithDraft(fd, value)"
-                />
-                <slot name="extra-fields" :formData="fd" :isEditMode="iem" />
-              </template>
-            </ResourceMetadataForm>
-          </div>
-          <div class="modal-footer">
-            <button class="btn-cancel" @click="handleClose">取消</button>
-            <button class="btn-confirm" @click="() => { console.log('[ResourcesEditDialog] 确认按钮被点击，canConfirm:', canConfirm); handleConfirm() }" :disabled="!canConfirm">
-              {{ getConfirmButtonText() }}
+    <div v-if="visible" class="modal-overlay resource-edit-overlay" @mousedown.self="handleCancel">
+      <div class="modal-wrapper" role="dialog" aria-modal="true" :aria-labelledby="titleId">
+        <section ref="dialogContent" class="modal-content" tabindex="-1" :aria-busy="confirmPending">
+          <header class="modal-header">
+            <h3 :id="titleId">{{ dialogTitle }}</h3>
+            <button type="button" class="btn-close" aria-label="关闭" @click="handleCancel">
+              <AppIcon name="close" decorative size="16" />
             </button>
-          </div>
-        </div>
-        <!-- Tag 选择面板：支持多个 FormField_Tags，每个区块对应一个字段 -->
+          </header>
+          <form class="resource-edit-form" @submit.prevent="handleConfirm">
+            <div class="modal-body">
+              <p v-if="schemaError" class="resource-edit-error" role="alert">{{ schemaError }}</p>
+              <ResourceMetadataForm
+                v-else
+                :key="sessionGeneration"
+                :resource-class="resourceClass"
+                :form-data="formData"
+                :is-edit-mode="isEditMode"
+                :is-electron-environment="isElectronEnvironment"
+                :enable-engine-auto-detect="enableEngineAutoDetect"
+                :enable-screenshot-cover="enableScreenshotCover"
+                :enable-first-image-cover="enableFirstImageCover"
+                :enable-select-from-folder="enableSelectFromFolder"
+                :enable-select-from-folder-covers="enableSelectFromFolderCovers"
+                :enable-randomize-thumbnail="enableRandomizeThumbnail"
+                :available-tags="availableTags"
+                :available-tags-by-field="availableTagsByField"
+                @update:form-data="updateFormData"
+                @use-first-image-cover="forwardFirstImage"
+                @select-from-folder-cover="forwardFolderCover"
+                @select-from-folder-covers="forwardFolderCovers"
+                @randomize-thumbnail="forwardRandomThumbnail"
+                @video-file-selected="forwardVideoFile"
+              >
+                <template #extra-fields>
+                  <ResourceOpenWithField
+                    v-if="openWithField"
+                    :kind="openWithField.kind"
+                    :video-folder="openWithField.videoFolder"
+                    :model-value="formData.openWith"
+                    @update:model-value="updateOpenWith"
+                  />
+                  <slot name="extra-fields" :formData="formData" :isEditMode="isEditMode" />
+                </template>
+              </ResourceMetadataForm>
+              <p v-if="submitError" class="resource-edit-error" role="alert">{{ submitError }}</p>
+            </div>
+            <footer class="modal-footer">
+              <button type="button" class="btn-cancel" @click="handleCancel">取消</button>
+              <button type="submit" class="btn-confirm" :disabled="!isFormValid || confirmPending || sessionConfirmed">
+                {{ confirmPending ? '处理中…' : resolvedConfirmText }}
+              </button>
+            </footer>
+          </form>
+        </section>
         <TagSelectionPanel
           class="resource-tag-panel"
-          :visible="visible"
-          :tag-fields="tagFieldsForPanel"
+          :visible="visible && tagFields.length > 0"
+          :tag-fields="tagFields"
           :available-tags="availableTags"
-          @select-tag="handleSelectTag"
+          @select-tag="handleTagSelect"
         />
       </div>
     </div>
   </Teleport>
 </template>
 
-<script lang="ts">
-import {computed, nextTick, onBeforeUnmount, onMounted, PropType, watch} from 'vue'
-import {useThemePack} from '../composables/themeAssets/useThemeAssets'
-import {resolveCover} from '../utils/themeRuntime'
-import AppIcon from './common/AppIcon.vue'
-import TagSelectionPanel from './TagSelectionPanel.vue'
+<script setup lang="ts">
+import { computed, getCurrentInstance, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ResourceMetadataForm from './ResourceMetadataForm.vue'
-import {
-  FormField as FormFieldType,
-  FormField_Checkbox,
-  FormField_Number,
-  FormField_Tags
-} from '@resources/base/FormField.ts'
-import {ResourceField} from '@resources/base/ResourceField.ts'
-import {BaseResources} from '@resources/base/ResourcesDataBase.ts'
-import {Website} from '../configs/resources/website.ts'
-import {SingleImage} from '../configs/resources/singleImage.ts'
-import {Manga} from '../configs/resources/manga.ts'
-import {Video} from '../configs/resources/video.ts'
-import {VideoFolder} from '../configs/resources/videoFolder.ts'
-import {normalizeMediaResourceIdentity} from '../utils/mediaResourceIdentity'
-import {cloneOpenWithJsonValue} from '../utils/resourceOpenWithSerialization'
-import type {ResourceOpenWithKind} from '../types/resourceOpenWith'
 import ResourceOpenWithField from './ResourceOpenWithField.vue'
-type ResourceOpenWithFieldDescriptor = {
-  kind: ResourceOpenWithKind
-  canonicalType: string
-  videoFolder: boolean
+import TagSelectionPanel from './TagSelectionPanel.vue'
+import AppIcon from './common/AppIcon.vue'
+import { ResourceField } from '../configs/resources/base/ResourceField'
+import { FormField, FormField_Checkbox, FormField_Number, FormField_Tags } from '../configs/resources/base/FormField'
+import { Website } from '../configs/resources/website'
+import { SingleImage } from '../configs/resources/singleImage'
+import { Manga } from '../configs/resources/manga'
+import { Video } from '../configs/resources/video'
+import { VideoFolder } from '../configs/resources/videoFolder'
+import { cloneOpenWithJsonValue } from '../utils/resourceOpenWithSerialization'
+import type { ResourceOpenWithKind } from '../types/resourceOpenWith'
+
+type Draft = Record<string, any>
+type AvailableTag = string | { name: string; count?: number }
+type ResourceConstructor = (new () => Draft) & {
+  editDialogConfig?: { addTitle?: string; editTitle?: string }
+}
+type CoverEvent = 'use-first-image-cover' | 'select-from-folder-cover' | 'select-from-folder-covers' | 'randomize-thumbnail'
+type CoverCallback = (...args: any[]) => void
+
+const props = withDefaults(defineProps<{
+  resourceClass: Function
+  visible?: boolean
+  mode?: 'add' | 'edit'
+  resourceData?: Draft | null
+  title?: string
+  addTitle?: string
+  editTitle?: string
+  confirmButtonText?: string
+  addButtonText?: string
+  editButtonText?: string
+  isElectronEnvironment?: boolean
+  enableEngineAutoDetect?: boolean
+  enableScreenshotCover?: boolean
+  enableFirstImageCover?: boolean
+  enableSelectFromFolder?: boolean
+  enableSelectFromFolderCovers?: boolean
+  enableRandomizeThumbnail?: boolean
+  availableTags?: AvailableTag[]
+  availableTagsByField?: Record<string, AvailableTag[]>
+  customValidation?: (data: Draft, isEdit: boolean) => boolean
+  customConfirmHandler?: (data: Draft, isEdit: boolean) => unknown | Promise<unknown>
+}>(), {
+  visible: false,
+  mode: 'add',
+  resourceData: null,
+  title: '',
+  addTitle: '',
+  editTitle: '',
+  confirmButtonText: '',
+  addButtonText: '添加',
+  editButtonText: '保存修改',
+  isElectronEnvironment: false,
+  enableEngineAutoDetect: false,
+  enableScreenshotCover: false,
+  enableFirstImageCover: false,
+  enableSelectFromFolder: false,
+  enableSelectFromFolderCovers: false,
+  enableRandomizeThumbnail: false,
+  availableTags: () => [],
+  availableTagsByField: () => ({}),
+})
+
+const emit = defineEmits<{
+  close: []
+  confirm: [data: Draft]
+  'use-first-image-cover': [key: string, data: Draft, callback: CoverCallback]
+  'select-from-folder-cover': [key: string, data: Draft, callback: CoverCallback]
+  'select-from-folder-covers': [key: string, data: Draft, callback: CoverCallback]
+  'randomize-thumbnail': [key: string, data: Draft, callback: CoverCallback]
+  'video-file-selected': [key: string, path: string, data: Draft]
+}>()
+
+const titleId = `resource-edit-title-${getCurrentInstance()?.uid ?? 'dialog'}`
+const dialogContent = ref<HTMLElement | null>(null)
+const formData = ref<Draft>({ id: '' })
+const formFields = shallowRef<Record<string, FormField>>({})
+const schemaError = ref('')
+const submitError = ref('')
+const confirmPending = ref(false)
+const sessionConfirmed = ref(false)
+const sessionGeneration = ref(0)
+const defaultResourceType = ref('')
+const isEditMode = computed(() => props.mode === 'edit')
+let blueprint: Draft = {}
+let originalId: unknown = ''
+let dismissed = false
+let alive = true
+let listening = false
+let returnFocus: HTMLElement | null = null
+
+// Each session discovers its own field descriptors once. Draft edits never construct models.
+function unwrap(value: any): any {
+  return value instanceof ResourceField ? value.value : value
 }
 
-const RESOURCE_OPEN_WITH_FIELD_BY_CLASS = new Map<Function, ResourceOpenWithFieldDescriptor>([
-  [Website, { kind: 'website', canonicalType: 'website', videoFolder: false }],
-  [SingleImage, { kind: 'singleImage', canonicalType: 'singleImage', videoFolder: false }],
-  [Manga, { kind: 'manga', canonicalType: 'manga', videoFolder: false }],
-  [Video, { kind: 'video', canonicalType: 'video', videoFolder: false }],
-  [VideoFolder, { kind: 'video', canonicalType: 'videoFolder', videoFolder: true }],
-])
+function detach<T>(value: T, copies = new WeakMap<object, any>()): T {
+  if (value === null || typeof value !== 'object') return value
+  if (copies.has(value)) return copies.get(value)
+  if (value instanceof Date) return new Date(value.getTime()) as T
+  const result: any = Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value))
+  copies.set(value, result)
+  for (const key of Reflect.ownKeys(value)) {
+    if (Array.isArray(value) && key === 'length') continue
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (!descriptor) continue
+    if ('value' in descriptor) descriptor.value = detach(descriptor.value, copies)
+    Object.defineProperty(result, key, descriptor)
+  }
+  if (Array.isArray(value)) result.length = value.length
+  return result
+}
 
-function getResourceOpenWithFieldDescriptor(resourceClass: unknown): ResourceOpenWithFieldDescriptor | null {
-  if (typeof resourceClass !== 'function') return null
-  const descriptor = RESOURCE_OPEN_WITH_FIELD_BY_CLASS.get(resourceClass)
-  if (!descriptor) return null
+function scalarId(value: unknown): value is string | number {
+  return (typeof value === 'string' && value.trim().length > 0) ||
+    (typeof value === 'number' && Number.isFinite(value))
+}
 
+function fieldDefault(key: string, field: FormField): any {
+  const source = blueprint[key]
+  if (source instanceof ResourceField && source.defaultValue !== undefined) return detach(source.defaultValue)
+  const directDefault = (field as FormField & { defaultValue?: unknown }).defaultValue
+  if (directDefault !== undefined) return detach(directDefault)
+  if (field instanceof FormField_Tags) return []
+  if (field instanceof FormField_Checkbox) return false
+  if (field instanceof FormField_Number) return 0
+  return ''
+}
+
+function normalizeNumber(value: unknown): number {
+  const number = Number(value)
+  return Number.isFinite(number) ? number : 0
+}
+
+function normalizeBoolean(value: unknown): boolean {
+  if (typeof value === 'string') return value.trim().toLowerCase() === 'true' || value.trim() === '1'
+  return Boolean(value)
+}
+
+function beginSession() {
+  sessionGeneration.value += 1
+  dismissed = false
+  confirmPending.value = false
+  sessionConfirmed.value = false
+  submitError.value = ''
+  schemaError.value = ''
+  blueprint = {}
+  const fields: Record<string, FormField> = {}
   try {
-    const resource = new (resourceClass as new () => Record<string, unknown>)()
-    const rawDefault = resource.resourceType instanceof ResourceField
-      ? resource.resourceType.value
-      : resource.resourceType
-    const defaultIdentity = typeof rawDefault === 'string' ? normalizeMediaResourceIdentity(rawDefault) : null
-    if (defaultIdentity !== descriptor.canonicalType) return null
-    return descriptor
+    blueprint = new (props.resourceClass as ResourceConstructor)()
+    for (const [key, source] of Object.entries(blueprint)) {
+      const field = source instanceof ResourceField ? source.editType : source
+      if (field instanceof FormField) fields[key] = field
+    }
   } catch {
-    return null
+    schemaError.value = '无法加载资源表单，请关闭后重试。'
+  }
+  formFields.value = fields
+  const typeField = blueprint.resourceType
+  const type = typeField instanceof ResourceField ? typeField.defaultValue ?? typeField.value : typeField
+  defaultResourceType.value = typeof type === 'string' ? type : ''
+  const draft: Draft = { id: '' }
+  for (const [key, field] of Object.entries(fields)) draft[key] = fieldDefault(key, field)
+
+  const input = isEditMode.value ? props.resourceData : null
+  originalId = input ? unwrap(input.id) : ''
+  if (input) {
+    for (const [key, source] of Object.entries(input)) {
+      if (key === 'fileExists') continue
+      const value = unwrap(source)
+      if (value !== undefined && !(value instanceof FormField)) draft[key] = detach(value)
+    }
+    draft.id = scalarId(originalId) ? originalId : ''
+    if ('coverPath' in fields && !draft.coverPath && input.image !== undefined) {
+      draft.coverPath = detach(unwrap(input.image)) ?? ''
+    }
+  }
+  for (const [key, field] of Object.entries(fields)) {
+    if (field instanceof FormField_Tags) draft[key] = Array.isArray(draft[key]) ? [...draft[key]] : []
+    else if (field instanceof FormField_Number) draft[key] = normalizeNumber(draft[key])
+    else if (field instanceof FormField_Checkbox) draft[key] = normalizeBoolean(draft[key])
+  }
+  if (Object.prototype.hasOwnProperty.call(blueprint, 'openWith')) {
+    const savedChoice = input && Object.prototype.hasOwnProperty.call(input, 'openWith')
+      ? unwrap(input.openWith) : null
+    try {
+      draft.openWith = cloneOpenWithJsonValue(savedChoice === undefined ? null : savedChoice)
+    } catch {
+      // Keep a detached invalid draft so saving cannot silently replace damaged data with inheritance.
+      draft.openWith = detach(savedChoice)
+    }
+  }
+  formData.value = draft
+}
+
+const dialogTitle = computed(() => {
+  const config = typeof props.resourceClass === 'function'
+    ? (props.resourceClass as ResourceConstructor).editDialogConfig : undefined
+  return props.title || (isEditMode.value
+    ? props.editTitle || config?.editTitle || '编辑资源'
+    : props.addTitle || config?.addTitle || '添加资源')
+})
+const resolvedConfirmText = computed(() => props.confirmButtonText ||
+  (isEditMode.value ? props.editButtonText : props.addButtonText))
+
+function normalizedType(value: string): string {
+  const compact = value.trim().toLowerCase().replace(/[\s_-]/g, '')
+  if (compact === 'movie') return 'video'
+  if (compact === 'animation') return 'videofolder'
+  return compact
+}
+
+const openWithField = computed<{ kind: ResourceOpenWithKind; videoFolder: boolean } | null>(() => {
+  const type = normalizedType(defaultResourceType.value)
+  const constructor = props.resourceClass
+  if (constructor === Website && type === 'website') return { kind: 'website', videoFolder: false }
+  if (constructor === SingleImage && type === 'singleimage') return { kind: 'singleImage', videoFolder: false }
+  if (constructor === Manga && type === 'manga') return { kind: 'manga', videoFolder: false }
+  if (constructor === Video && type === 'video') return { kind: 'video', videoFolder: false }
+  if (constructor === VideoFolder && type === 'videofolder') return { kind: 'video', videoFolder: true }
+  return null
+})
+
+const tagFields = computed(() => Object.entries(formFields.value)
+  .filter(([, field]) => field instanceof FormField_Tags)
+  .map(([key, field]) => ({
+    key,
+    label: field.fieldName,
+    currentTags: Array.isArray(formData.value[key]) ? formData.value[key] : [],
+    availableTags: Object.prototype.hasOwnProperty.call(props.availableTagsByField, key)
+      ? props.availableTagsByField[key] : props.availableTags,
+  })))
+
+function validate(data: Draft): boolean {
+  if (schemaError.value) return false
+  if (props.customValidation) {
+    try { return Boolean(props.customValidation(detach(data), isEditMode.value)) } catch { return false }
+  }
+  if (isEditMode.value) return scalarId(originalId)
+  return Object.entries(formFields.value).every(([key, field]) => {
+    if (!field.required) return true
+    const value = data[key]
+    if (Array.isArray(value)) return value.length > 0
+    if (typeof value === 'string') return value.trim().length > 0
+    return value !== null && value !== undefined
+  })
+}
+const isFormValid = computed(() => validate(formData.value))
+
+function isCurrentSession(generation: number) {
+  return alive && props.visible && !dismissed && generation === sessionGeneration.value
+}
+
+function updateFormData(value: Draft) {
+  if (!props.visible || dismissed || sessionConfirmed.value) return
+  formData.value = detach(value)
+}
+function updateOpenWith(value: unknown) {
+  if (!props.visible || dismissed || sessionConfirmed.value) return
+  formData.value = { ...formData.value, openWith: cloneOpenWithJsonValue(value) }
+  submitError.value = ''
+}
+function handleTagSelect(selection: string | { fieldKey: string; tag: string }) {
+  if (!props.visible || dismissed || sessionConfirmed.value) return
+  const fieldKey = typeof selection === 'string' ? tagFields.value[0]?.key : selection.fieldKey
+  const tag = typeof selection === 'string' ? selection : selection.tag
+  if (!fieldKey || !(formFields.value[fieldKey] instanceof FormField_Tags)) return
+  const current = Array.isArray(formData.value[fieldKey]) ? formData.value[fieldKey] : []
+  formData.value = { ...formData.value, [fieldKey]: current.includes(tag)
+    ? current.filter((value: string) => value !== tag) : [...current, tag] }
+}
+
+function restoreFocus() {
+  const target = returnFocus
+  returnFocus = null
+  if (target?.isConnected) target.focus({ preventScroll: true })
+}
+function handleCancel() {
+  if (!props.visible || dismissed) return
+  dismissed = true
+  sessionGeneration.value += 1
+  confirmPending.value = false
+  emit('close')
+  restoreFocus()
+}
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.cancelBubble) return
+  if (props.visible && !dismissed) handleCancel()
+}
+function listenForEscape(enabled: boolean) {
+  if (enabled === listening) return
+  listening = enabled
+  if (enabled) document.addEventListener('keydown', handleDocumentKeydown)
+  else document.removeEventListener('keydown', handleDocumentKeydown)
+}
+
+function buildPayload(data: Draft, id: unknown): Draft {
+  const payload = detach(data)
+  delete payload.fileExists
+  for (const [key, field] of Object.entries(formFields.value)) {
+    const value = data[key]
+    payload[key] = field instanceof FormField_Tags ? (Array.isArray(value) ? [...value] : [])
+      : field instanceof FormField_Number ? normalizeNumber(value)
+      : field instanceof FormField_Checkbox ? normalizeBoolean(value)
+      : typeof value === 'string' ? value.trim() : detach(value)
+  }
+  payload.id = id
+  payload.resourceType = defaultResourceType.value
+  payload.fileExists = true
+  if (Object.prototype.hasOwnProperty.call(blueprint, 'openWith')) {
+    payload.openWith = cloneOpenWithJsonValue(data.openWith === undefined ? null : data.openWith)
+  }
+  return payload
+}
+
+async function handleConfirm() {
+  if (!props.visible || dismissed || confirmPending.value || sessionConfirmed.value || !isFormValid.value) return
+  const generation = sessionGeneration.value
+  const constructor = props.resourceClass
+  const edit = isEditMode.value
+  confirmPending.value = true
+  submitError.value = ''
+  try {
+    // A snapshot keeps async host work isolated from later draft edits and replacement sessions.
+    const submissionId = edit ? originalId : globalThis.crypto.randomUUID()
+    const candidate = buildPayload(formData.value, submissionId)
+    const result = props.customConfirmHandler ? await props.customConfirmHandler(candidate, edit) : undefined
+    if (!isCurrentSession(generation) || props.resourceClass !== constructor || isEditMode.value !== edit) return
+    if (result === false) return
+    // Reapply field normalization and identity after a custom handler has adjusted its candidate.
+    const payload = buildPayload(candidate, submissionId)
+    sessionConfirmed.value = true
+    emit('confirm', payload)
+  } catch {
+    if (isCurrentSession(generation)) submitError.value = '未能确认资源，请检查内容后重试。'
+  } finally {
+    if (isCurrentSession(generation)) confirmPending.value = false
   }
 }
 
-export default {
-  name: 'ResourcesEditDialog',
-  components: {
-    AppIcon,
-    ResourceOpenWithField,
-    TagSelectionPanel,
-    ResourceMetadataForm
-  },
-  props: {
-    visible: {
-      type: Boolean,
-      default: false
-    },
-    mode: {
-      type: String as () => 'add' | 'edit',
-      default: 'add',
-      validator: (value: string) => ['add', 'edit'].includes(value)
-    },
-    // 资源类构造函数（在 JavaScript/TypeScript 中，类构造函数是 Function 类型）
-    resourceClass: {
-      type: Function,
-      required: true
-    } as any,
-    // 资源数据（编辑模式）
-    resourceData: {
-      type: Object,
-      default: null
-    },
-    // 标题配置
-    title: {
-      type: String,
-      default: ''
-    },
-    addTitle: {
-      type: String,
-      default: ''
-    },
-    editTitle: {
-      type: String,
-      default: ''
-    },
-    // 确认按钮文本配置
-    confirmButtonText: {
-      type: String,
-      default: ''
-    },
-    addButtonText: {
-      type: String,
-      default: '添加'
-    },
-    editButtonText: {
-      type: String,
-      default: '保存修改'
-    },
-    // 功能开关
-    isElectronEnvironment: {
-      type: Boolean,
-      default: false
-    },
-    enableEngineAutoDetect: {
-      type: Boolean,
-      default: false
-    },
-    enableScreenshotCover: {
-      type: Boolean,
-      default: false
-    },
-    enableFirstImageCover: {
-      type: Boolean,
-      default: false
-    },
-    enableSelectFromFolder: {
-      type: Boolean,
-      default: false
-    },
-    enableSelectFromFolderCovers: {
-      type: Boolean,
-      default: false
-    },
-    enableRandomizeThumbnail: {
-      type: Boolean,
-      default: false
-    },
-    availableTags: {
-      type: Array as PropType<(string | { name: string; count?: number })[]>,
-      default: () => []
-    },
-    /** 按字段 key 的候选列表（如 developers / tags），未命中时用 availableTags */
-    availableTagsByField: {
-      type: Object as PropType<Record<string, (string | { name: string; count?: number })[]>>,
-      default: () => ({})
-    },
-    // 自定义验证函数
-    customValidation: {
-      type: Function as PropType<(formData: Record<string, any>, isEditMode: boolean) => boolean>,
-      default: null
-    },
-    // 自定义确认处理函数（返回 false 可以阻止默认行为）
-    customConfirmHandler: {
-      type: Function as PropType<(formData: Record<string, any>, isEditMode: boolean) => Promise<boolean | void>>,
-      default: null
-    }
-  },
-  emits: ['close', 'confirm', 'use-first-image-cover', 'select-from-folder-cover', 'select-from-folder-covers', 'randomize-thumbnail', 'video-file-selected'],
-  setup(props, {emit}) {
-    // Round 5A · B5：主题封面来源——setup 顶层只初始化一次 useThemePack（scope 销毁自动 release）。
-    // getImageUrl / computed 中只读 this.themePack（Vue 自动解包），禁止再 acquire / 创建 listener。
-    const themePack = useThemePack()
+function forwardCover(event: CoverEvent, key: string, data: Draft, callback: CoverCallback) {
+  const generation = sessionGeneration.value
+  if (!isCurrentSession(generation)) return
+  const complete = (...args: any[]) => {
+    if (isCurrentSession(generation) && !sessionConfirmed.value && typeof callback === 'function') callback(...args)
+  }
+  const snapshot = detach(data)
+  switch (event) {
+    case 'use-first-image-cover': emit('use-first-image-cover', key, snapshot, complete); break
+    case 'select-from-folder-cover': emit('select-from-folder-cover', key, snapshot, complete); break
+    case 'select-from-folder-covers': emit('select-from-folder-covers', key, snapshot, complete); break
+    case 'randomize-thumbnail': emit('randomize-thumbnail', key, snapshot, complete); break
+  }
+}
+const forwardFirstImage = (key: string, data: Draft, callback: CoverCallback) => forwardCover('use-first-image-cover', key, data, callback)
+const forwardFolderCover = (key: string, data: Draft, callback: CoverCallback) => forwardCover('select-from-folder-cover', key, data, callback)
+const forwardFolderCovers = (key: string, data: Draft, callback: CoverCallback) => forwardCover('select-from-folder-covers', key, data, callback)
+const forwardRandomThumbnail = (key: string, data: Draft, callback: CoverCallback) => forwardCover('randomize-thumbnail', key, data, callback)
+function forwardVideoFile(key: string, path: string, data: Draft) {
+  if (isCurrentSession(sessionGeneration.value)) emit('video-file-selected', key, path, detach(data))
+}
 
-    // Escape 只在本实例可见时接入；同一闭包引用贯穿注册、隐藏和卸载。
-    let escapeListenerAttached = false
-    const handleDocumentKeydown = (event: KeyboardEvent) => {
-      if (!props.visible || event.key !== 'Escape' || event.defaultPrevented || event.cancelBubble) return
-      event.preventDefault()
-      emit('close')
+watch(() => [props.visible, props.resourceClass, props.mode, props.resourceData] as const,
+  ([visible], previous) => {
+    listenForEscape(visible)
+    if (!visible) {
+      sessionGeneration.value += 1
+      confirmPending.value = false
+      restoreFocus()
+      return
     }
-    const syncEscapeListener = (visible: boolean) => {
-      if (visible && !escapeListenerAttached) {
-        document.addEventListener('keydown', handleDocumentKeydown)
-        escapeListenerAttached = true
-      } else if (!visible && escapeListenerAttached) {
-        document.removeEventListener('keydown', handleDocumentKeydown)
-        escapeListenerAttached = false
-      }
-    }
-    onMounted(() => syncEscapeListener(props.visible))
-    watch(() => props.visible, (visible) => syncEscapeListener(visible))
-    onBeforeUnmount(() => syncEscapeListener(false))
-
-    // 提取所有 FormField 类型的字段，保持类中定义的顺序
-    // 支持两种形式：直接使用 FormField 或使用 ResourceField（从 editType 中提取）
-    const formFields = computed(() => {
-      // 检查 resourceClass 是否是有效的构造函数
-      if (!props.resourceClass || typeof props.resourceClass !== 'function') {
-        console.warn('[ResourcesEditDialog] resourceClass is not a constructor:', props.resourceClass)
-        return {}
-      }
-      
-      // 创建资源实例用于提取字段定义
-      let resourceInstance: any
-      try {
-        resourceInstance = new props.resourceClass()
-      } catch (error) {
-        console.error('[ResourcesEditDialog] Failed to create resource instance:', error)
-        return {}
-      }
-      
-      const fields: Record<string, FormFieldType> = {}
-      // 遍历资源实例的所有属性，保持定义顺序
-      for (const key in resourceInstance) {
-        const value = (resourceInstance as any)[key]
-        if (value instanceof ResourceField) {
-          // 如果是 ResourceField，使用其 editType（只有当 editType 不为 null 时才添加）
-          if (value.editType) {
-            fields[key] = value.editType
-          }
-        } else if (value instanceof FormFieldType) {
-          // 如果是 FormField，直接使用
-          fields[key] = value
-        }
-      }
-      return fields
+    if (!previous?.[0]) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    beginSession()
+    const generation = sessionGeneration.value
+    void nextTick(() => {
+      if (isCurrentSession(generation)) dialogContent.value?.focus({ preventScroll: true })
     })
-    
-    return {
-      formFields,
-      themePack
-    }
-  },
-  data() {
-    // 初始化表单数据的函数（根据字段类型自动生成）
-    const initFormData = () => {
-      // 检查 resourceClass 是否是有效的构造函数
-      if (!this.resourceClass || typeof this.resourceClass !== 'function') {
-        console.warn('[ResourcesEditDialog] resourceClass is not a constructor in initFormData:', this.resourceClass)
-        return { id: '' }
-      }
-      
-      const resourceInstance = this.createResourceInstance()
-      if (!resourceInstance) {
-        return { id: '' }
-      }
-      
-      const data: Record<string, any> = { id: '' }
-      if (getResourceOpenWithFieldDescriptor(this.resourceClass)) data.openWith = null
-      
-      // 遍历资源实例的所有属性
-      for (const key in resourceInstance) {
-        const value = (resourceInstance as any)[key]
-        let field: FormFieldType | null = null
-        
-        // 支持 ResourceField 和 FormField 两种形式
-        if (value instanceof ResourceField) {
-          field = value.editType
-        } else if (value instanceof FormFieldType) {
-          field = value
-        }
-        
-        if (field) {
-          // 如果 ResourceField 有 defaultValue，优先使用它
-          if (value instanceof ResourceField && value.defaultValue !== undefined) {
-            data[key] = value.defaultValue
-          } else {
-            // 根据字段类型初始化默认值
-            if (field instanceof FormField_Tags) {
-              data[key] = []
-            } else if (field instanceof FormField_Checkbox) {
-              data[key] = false
-            } else if (field instanceof FormField_Number) {
-              data[key] = 0
-            } else {
-              data[key] = ''
-            }
-          }
-        }
-      }
-      return data
-    }
-    
-    return {
-      formData: initFormData(),
-      initFormData
-    }
-  },
-  computed: {
-    resourceOpenWithFieldDescriptor(): ResourceOpenWithFieldDescriptor | null {
-      return getResourceOpenWithFieldDescriptor(this.resourceClass)
-    },
-    isEditMode() {
-      return this.mode === 'edit'
-    },
-    canConfirm() {
-      // 如果有自定义验证函数，使用自定义验证
-      if (this.customValidation) {
-        const result = this.customValidation(this.formData, this.isEditMode)
-        console.log('[ResourcesEditDialog] canConfirm (customValidation):', result, 'formData:', this.formData)
-        return result
-      }
-      
-      // 默认验证：编辑模式只需要有ID即可，添加模式需要必填字段
-      if (this.isEditMode) {
-        return true
-      }
-      
-      // 检查必填字段
-      const resourceInstance = this.createResourceInstance()
-      if (!resourceInstance) return false
-      
-      for (const key in resourceInstance) {
-        const value = (resourceInstance as any)[key]
-        let field: FormFieldType | null = null
-        
-        // 支持 ResourceField 和 FormField 两种形式
-        if (value instanceof ResourceField) {
-          field = value.editType
-        } else if (value instanceof FormFieldType) {
-          field = value
-        }
-        
-        if (field && field.required) {
-          const formValue = this.formData[key]
-          if (!formValue || (typeof formValue === 'string' && formValue.trim() === '') || 
-              (Array.isArray(formValue) && formValue.length === 0)) {
-            console.log('[ResourcesEditDialog] canConfirm (required field missing):', key, formValue)
-            return false
-          }
-        }
-      }
-      return true
-    },
-    // 为 TagSelectionPanel 提供带当前值的标签字段列表（必须是 computed，否则子组件收到的是函数）
-    tagFieldsForPanel(): { key: string; label: string; currentTags: string[]; availableTags: (string | { name: string; count?: number })[] }[] {
-      return this.getTagsFields().map(({ key, label }) => ({
-        key,
-        label,
-        currentTags: Array.isArray(this.formData[key]) ? this.formData[key] : [],
-        availableTags: Array.isArray(this.availableTagsByField?.[key]) ? this.availableTagsByField[key] : (this.availableTags || [])
-      }))
-    }
-  },
-  watch: {
-    visible(newVal) {
-      if (newVal) {
-        // 使用 nextTick 确保 props 已经更新
-        nextTick(() => {
-          // 确保 resourceClass 存在后再执行操作
-          if (!this.resourceClass || typeof this.resourceClass !== 'function') {
-            console.warn('[ResourcesEditDialog] visible changed but resourceClass is not available yet:', this.resourceClass)
-            return
-          }
-          
-          if (this.isEditMode && this.resourceData) {
-            this.loadResourceData()
-          } else {
-            this.resetForm()
-          }
-        })
-      }
-    },
-    resourceData: {
-      handler(newVal) {
-        if (newVal && this.visible && this.isEditMode) {
-          // 确保 resourceClass 存在后再执行操作
-          if (!this.resourceClass || typeof this.resourceClass !== 'function') {
-            console.warn('[ResourcesEditDialog] resourceData changed but resourceClass is not available yet')
-            return
-          }
-          this.loadResourceData()
-        }
-      },
-      immediate: true
-    },
-    resourceClass: {
-      handler(newVal) {
-        // 资源类变化时重新初始化表单
-        if (newVal && typeof newVal === 'function') {
-          this.formData = this.initFormData()
-        } else {
-          console.warn('[ResourcesEditDialog] resourceClass changed but is not a valid constructor:', newVal)
-        }
-      }
-    }
-  },
-  methods: {
-    // 安全地创建资源实例的辅助方法
-    createResourceInstance() {
-      if (!this.resourceClass || typeof this.resourceClass !== 'function') {
-        console.warn('[ResourcesEditDialog] resourceClass is not a constructor:', this.resourceClass)
-        return null
-      }
-      try {
-        return new this.resourceClass()
-      } catch (error) {
-        console.error('[ResourcesEditDialog] Failed to create resource instance:', error)
-        return null
-      }
-    },
-    getTitle() {
-      const config = (this.resourceClass as any)?.editDialogConfig
-      if (this.isEditMode) {
-        return config?.editTitle || '编辑资源'
-      }
-      return config?.addTitle || '添加资源'
-    },
-    getConfirmButtonText() {
-      if (this.confirmButtonText) return this.confirmButtonText
-      return this.isEditMode ? this.editButtonText : this.addButtonText
-    },
-    // 判断是否是封面字段
-    // 获取所有 FormField_Tags 字段（用于 TagSelectionPanel 多区块展示）
-    getTagsFields(): { key: string; label: string }[] {
-      const resourceInstance = this.createResourceInstance()
-      if (!resourceInstance) return []
-      const list: { key: string; label: string }[] = []
-      for (const key in resourceInstance) {
-        const value = (resourceInstance as any)[key]
-        let field: FormFieldType | null = null
-        if (value instanceof ResourceField) {
-          field = value.editType
-        } else if (value instanceof FormFieldType) {
-          field = value
-        }
-        if (field instanceof FormField_Tags) {
-          list.push({ key, label: field.fieldName })
-        }
-      }
-      return list
-    },
-    resetForm() {
-      // 确保 resourceClass 存在
-      if (!this.resourceClass || typeof this.resourceClass !== 'function') {
-        console.warn('[ResourcesEditDialog] Cannot reset form: resourceClass is not available')
-        return
-      }
-      
-      const initData = this.initFormData()
-      initData.id = this.formData.id || ''
-      this.formData = initData
-    },
-    loadResourceData() {
-      if (!this.resourceData) return
-      
-      // 确保 resourceClass 存在
-      if (!this.resourceClass || typeof this.resourceClass !== 'function') {
-        console.warn('[ResourcesEditDialog] Cannot load resource data: resourceClass is not available')
-        return
-      }
-      
-      const initData = this.initFormData()
-      
-      // 确保 id 是字符串值，而不是 ResourceField 对象
-      const resourceDataId = this.resourceData.id
-      initData.id = resourceDataId instanceof ResourceField 
-        ? resourceDataId.value 
-        : (resourceDataId || '')
-      
-      console.log('[ResourcesEditDialog] loadResourceData 开始加载:', {
-        resourceData: this.resourceData,
-        resourceDataKeys: Object.keys(this.resourceData || {}),
-        initDataKeys: Object.keys(initData)
-      })
-      
-      const resourceInstance = this.createResourceInstance()
-      if (!resourceInstance) return
+  }, { immediate: true, flush: 'sync' })
 
-      if (getResourceOpenWithFieldDescriptor(this.resourceClass)) {
-        const storedOpenWith = (this.resourceData as any).openWith
-        const openWithValue = storedOpenWith instanceof ResourceField
-          ? storedOpenWith.value
-          : storedOpenWith
-        initData.openWith = openWithValue === undefined ? null : cloneOpenWithJsonValue(openWithValue)
-      }
-      
-      // 首先加载类中定义的字段
-      for (const key in resourceInstance) {
-        const value = (resourceInstance as any)[key]
-        let field: FormFieldType | null = null
-        
-        // 支持 ResourceField 和 FormField 两种形式
-        if (value instanceof ResourceField) {
-          field = value.editType
-        } else if (value instanceof FormFieldType) {
-          field = value
-        }
-        
-        if (field) {
-          let resourceValue = (this.resourceData as any)[key]
-          
-          // 如果 resourceValue 是 ResourceField 对象，提取其 value
-          if (resourceValue instanceof ResourceField) {
-            resourceValue = resourceValue.value
-          }
-          
-          // 向后兼容：如果字段是 coverPath 但没有值，尝试从 image 字段读取（游戏封面字段迁移）
-          if (key === 'coverPath' && (!resourceValue || resourceValue === '') && (this.resourceData as any).image) {
-            const imageValue = (this.resourceData as any).image
-            resourceValue = imageValue instanceof ResourceField ? imageValue.value : imageValue
-          }
-          
-          if (resourceValue !== undefined && resourceValue !== null) {
-            if (field instanceof FormField_Tags && Array.isArray(resourceValue)) {
-              initData[key] = [...resourceValue]
-            } else if (field instanceof FormField_Checkbox && typeof resourceValue === 'boolean') {
-              initData[key] = resourceValue
-            } else if (field instanceof FormField_Number && (typeof resourceValue === 'number' || typeof resourceValue === 'string')) {
-              initData[key] = typeof resourceValue === 'number' ? resourceValue : Number(resourceValue) || 0
-            } else if (typeof resourceValue === 'string' || typeof resourceValue === 'number' || typeof resourceValue === 'boolean') {
-              initData[key] = resourceValue
-            }
-          }
-        }
-      }
-      
-      // 然后保留其他不在类中定义但在 resourceData 中的字段（如 duration）
-      // 这些字段不会显示在表单中，但会在确认时保留
-      for (const key in this.resourceData) {
-        if (!(key in initData) && key !== 'id' && key !== 'fileExists') {
-          let value = (this.resourceData as any)[key]
-          // 如果值是 ResourceField 对象，提取其 value
-          if (value instanceof ResourceField) {
-            value = value.value
-          }
-          initData[key] = value
-        }
-      }
-      
-      this.formData = initData
-    },
-    handleClose() {
-      this.$emit('close')
-    },
-    setOpenWithDraft(formData: Record<string, unknown>, value: unknown) {
-      formData.openWith = cloneOpenWithJsonValue(value)
-    },
-    handleOverlayMouseDown(event: MouseEvent) {
-      if (event.target === event.currentTarget) {
-        this.handleClose()
-      }
-    },
-    /** 从资源实例读取 resourceType（支持 ResourceField / 原始字符串 / 带 value 的对象） */
-    getResourceTypeValue(): string {
-      const ri = this.createResourceInstance()
-      if (!ri) return ''
-      const rt = (ri as any).resourceType
-      if (rt instanceof ResourceField) {
-        const v = rt.value ?? rt.defaultValue
-        return typeof v === 'string' ? v : ''
-      }
-      if (typeof rt === 'string') return rt
-      if (rt && typeof rt === 'object' && ('value' in rt || 'defaultValue' in rt)) {
-        const v = (rt as any).value ?? (rt as any).defaultValue
-        return typeof v === 'string' ? v : ''
-      }
-      return ''
-    },
-    getImageUrl(filePath: string): string {
-      if (!filePath || (typeof filePath === 'string' && filePath.trim() === '')) {
-        // 路径为空/不可用：有明确 resourceType 用对应类型主题封面；否则 generic/other 封面。
-        // 只读 this.themePack（setup 已取得一次），禁止在此 acquire / 创建 listener。
-        const resourceType = this.getResourceTypeValue()
-        const themeId = this.themePack
-        return resourceType
-          ? resolveCover(resourceType, { themeId })
-          : resolveCover('other', { themeId })
-      }
-      if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
-        return filePath
-      }
-      if (filePath.startsWith('data:') || filePath.startsWith('file:')) {
-        return filePath
-      }
-      const normalizedPath = String(filePath).replace(/\\/g, '/')
-      return `file:///${normalizedPath}`
-    },
-    async handleConfirm() {
-      if (!this.visible) return
-      if (!this.canConfirm) {
-        console.warn('[ResourcesEditDialog] 确认按钮被禁用，canConfirm:', this.canConfirm)
-        return
-      }
+onBeforeUnmount(() => {
+  alive = false
+  sessionGeneration.value += 1
+  listenForEscape(false)
+  restoreFocus()
+})
 
-      try {
-        // 如果有自定义确认处理函数，先执行它
-        if (this.customConfirmHandler) {
-          const result = await this.customConfirmHandler(this.formData, this.isEditMode)
-          if (result === false) {
-            // 返回 false 表示阻止默认行为
-            console.log('[ResourcesEditDialog] customConfirmHandler 返回 false，阻止默认行为')
-            return
-          }
-        }
-
-        const resourceInstance = this.createResourceInstance()
-        if (!resourceInstance) {
-          console.error('[ResourcesEditDialog] Cannot create resource instance for confirmation')
-          return
-        }
-        
-        // 确保 id 是字符串值，而不是 ResourceField 对象
-        let resourceId: string
-        
-        // 首先检查 formData.id，确保它是字符串值
-        const formDataId = this.formData.id
-        if (formDataId) {
-          // 如果 formData.id 是 ResourceField，提取其 value；否则转换为字符串
-          resourceId = formDataId instanceof ResourceField 
-            ? String(formDataId.value || '')
-            : String(formDataId)
-        } else if (this.isEditMode && this.resourceData?.id) {
-          // 如果 resourceData.id 是 ResourceField，提取其 value；否则直接使用
-          const idValue = this.resourceData.id instanceof ResourceField 
-            ? this.resourceData.id.value 
-            : this.resourceData.id
-          resourceId = String(idValue || '')
-        } else {
-          resourceId = Date.now().toString()
-        }
-        
-        console.log('[ResourcesEditDialog] 构建 resource 对象:', {
-          formDataId: this.formData.id,
-          formDataIdType: typeof this.formData.id,
-          formDataIdIsResourceField: this.formData.id instanceof ResourceField,
-          resourceDataId: this.resourceData?.id,
-          resourceDataIdType: typeof this.resourceData?.id,
-          resourceDataIdIsResourceField: this.resourceData?.id instanceof ResourceField,
-          resourceId,
-          resourceIdType: typeof resourceId,
-          isEditMode: this.isEditMode
-        })
-        
-        const resource: Record<string, any> = {
-          id: resourceId,
-          fileExists: true
-        }
-
-        // 添加 resourceType 字段（从资源实例获取默认值）
-        if (resourceInstance && resourceInstance.resourceType) {
-          if (resourceInstance.resourceType instanceof ResourceField) {
-            resource.resourceType = resourceInstance.resourceType.defaultValue
-          }
-        }
-        
-        // 遍历资源类的字段定义，从 formData 中提取对应的值
-        for (const key in resourceInstance) {
-          const value = (resourceInstance as any)[key]
-          let field: FormFieldType | null = null
-          
-          // 支持 ResourceField 和 FormField 两种形式
-          if (value instanceof ResourceField) {
-            field = value.editType
-          } else if (value instanceof FormFieldType) {
-            field = value
-          }
-          
-          if (field) {
-            let formValue = BaseResources.extractPrimitiveValue(this.formData[key])
-            
-            if (field instanceof FormField_Tags) {
-              resource[key] = Array.isArray(formValue) ? [...formValue] : []
-            } else if (field instanceof FormField_Checkbox) {
-              resource[key] = Boolean(formValue)
-            } else if (field instanceof FormField_Number) {
-              resource[key] = typeof formValue === 'number' ? formValue : (typeof formValue === 'string' ? Number(formValue) || 0 : 0)
-            } else if (typeof formValue === 'string') {
-              resource[key] = formValue.trim()
-            } else {
-              resource[key] = formValue
-            }
-          }
-        }
-        
-        // 保留不在类中定义但在 formData 中的字段（如 duration 等）
-        for (const key in this.formData) {
-          if (!(key in resource) && key !== 'id' && key !== 'fileExists') {
-            const value = this.formData[key]
-            if (value !== undefined && value !== null) {
-              resource[key] = BaseResources.extractPrimitiveValue(value)
-            }
-          }
-        }
-
-        if (getResourceOpenWithFieldDescriptor(this.resourceClass)) {
-          const hasOpenWith = Object.prototype.hasOwnProperty.call(this.formData, 'openWith')
-          resource.openWith = cloneOpenWithJsonValue(hasOpenWith ? this.formData.openWith : null)
-        }
-
-        console.log('[ResourcesEditDialog] 准备触发 confirm 事件，resource:', resource)
-        console.log('[ResourcesEditDialog] resource 所有字段:', Object.keys(resource))
-        console.log('[ResourcesEditDialog] resourceType 字段:', resource.resourceType)
-        console.log('[ResourcesEditDialog] id 字段:', resource.id)
-        this.$emit('confirm', resource)
-      } catch (error) {
-        console.error('[ResourcesEditDialog] handleConfirm 执行出错:', error)
-        throw error
-      }
-    },
-    handleSelectTag(payload: string | { fieldKey: string; tag: string }) {
-      const fieldKey = typeof payload === 'object' ? payload?.fieldKey : undefined
-      const tag = typeof payload === 'object' ? payload?.tag : payload
-      if (!tag) return
-      const tagsKey = fieldKey
-      if (!tagsKey || !Array.isArray(this.formData[tagsKey])) return
-      const index = this.formData[tagsKey].indexOf(tag)
-      if (index > -1) {
-        this.formData[tagsKey].splice(index, 1)
-      } else {
-        this.formData[tagsKey].push(tag)
-      }
-    }
-  }
-}
+defineExpose({ formData, formFields, isFormValid, isEditMode, dialogTitle, handleConfirm, handleCancel, handleTagSelect })
 </script>
 
 <style scoped>
-/* 模态框样式 */
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--z-modal, 1050);
+.resource-edit-overlay {
+  box-sizing: border-box;
+  padding: 16px;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
-
 .modal-wrapper {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  position: relative;
-  width: min(820px, calc(100vw - 32px));
-  max-width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(220px, 3fr);
-}
-
-.modal-content {
-  background: var(--bg-secondary);
-  border-radius: 12px;
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  max-height: calc(100vh - 32px);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--spacing-lg, 20px);
+  width: min(820px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: 0 20px 40px var(--shadow-medium);
-  transition: background-color 0.3s ease;
-  flex-shrink: 0;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.modal-header h3 {
-  color: var(--text-primary);
-  margin: 0;
-  transition: color 0.3s ease;
-}
-
-.modal-body {
-  padding: 20px;
+  min-width: 0;
   min-height: 0;
+}
+.modal-content,
+.resource-tag-panel {
+  box-sizing: border-box;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-xl, 16px);
+  background: var(--surface-popover-background, var(--bg-popover));
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: var(--surface-sheet-filter, none);
+}
+.modal-content {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(100dvh - 32px);
+  margin: 0;
+  outline: none;
+}
+.modal-header,
+.modal-footer { padding: var(--spacing-lg, 20px) var(--spacing-xl, 24px); }
+.modal-header { gap: var(--spacing-md, 12px); }
+.modal-header h3 { min-width: 0; overflow-wrap: anywhere; }
+.resource-edit-form { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.modal-body {
+  min-height: 0;
+  padding: var(--spacing-xl, 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-
-.modal-header, .modal-footer { flex-shrink: 0; }
-.modal-wrapper > .resource-tag-panel {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
-  box-sizing: border-box;
-  overscroll-behavior: contain;
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-.btn-cancel {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
+.modal-footer { align-items: center; flex-wrap: wrap; }
+:is(.btn-close, .btn-cancel, .btn-confirm) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
   padding: 10px 20px;
-  border-radius: var(--radius-md);
+  border: 1px solid var(--action-secondary-border, var(--border-color));
+  border-radius: var(--radius-md, 8px);
+  background: var(--action-secondary-bg, var(--bg-tertiary));
+  color: var(--action-secondary-fg, var(--text-primary));
+  font: inherit;
   cursor: pointer;
-  transition: all 0.3s ease;
+  overflow-wrap: anywhere;
 }
-
-.btn-cancel:hover {
-  background: var(--bg-secondary);
-}
-
+.btn-close { flex: none; width: 44px; padding: 0; background: transparent; border-color: transparent; }
 .btn-confirm {
+  border-color: var(--color-primary);
   background: var(--color-primary);
   color: var(--action-primary-fg);
-  border: 1px solid transparent;
-  padding: 10px 20px;
-  border-radius: var(--radius-md, 6px);
-  cursor: pointer;
-  font-weight: 600;
-  transition: background 0.2s ease;
 }
-.btn-confirm:hover:not(:disabled) { background: var(--color-primary-hover); }
-.btn-confirm:active:not(:disabled) { background: var(--color-primary-active); }
-.btn-confirm:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-confirm, .btn-cancel, .btn-close { min-height: 44px; min-width: 44px; }
-.btn-confirm:focus-visible, .btn-cancel:focus-visible, .btn-close:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+.btn-close:hover,
+.btn-cancel:hover { background: var(--action-secondary-hover, var(--bg-tertiary)); }
+.btn-confirm:hover:not(:disabled) { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+.btn-confirm:active:not(:disabled) { background: var(--color-primary-active); border-color: var(--color-primary-active); }
+.btn-confirm:disabled { opacity: 0.55; cursor: default; }
+button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.resource-edit-error { color: var(--status-error-fg, var(--text-primary)); line-height: 1.5; overflow-wrap: anywhere; }
+.modal-wrapper > .resource-tag-panel {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  animation: none;
 }
-.modal-footer { background: var(--bg-card); flex-wrap: wrap; }
-
-/* A zoomed 800px native window can have a much narrower CSS viewport. */
-@media (max-width: 720px), (max-height: 480px) {
+.resource-tag-panel :deep(.tag-panel-header) { background: transparent; }
+@media (max-width: 720px), (max-height: 620px) {
+  .resource-edit-overlay { padding: 12px; }
   .modal-wrapper {
-    max-height: calc(100vh - 24px);
-    max-height: calc(100dvh - 24px);
     width: min(820px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
     overflow-y: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
+    align-items: start;
     overscroll-behavior: contain;
-    padding: 2px;
-    box-sizing: border-box;
   }
-  .modal-content, .modal-wrapper > .resource-tag-panel { max-height: none; margin: 0; }
+  .modal-content { max-height: none; margin: 0; overflow: visible; }
+  .resource-edit-form { flex: none; }
   .modal-body { overflow: visible; }
-}
-@media (max-width: 720px) {
-  .modal-wrapper { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .modal-header, .modal-body, .modal-footer { padding: 16px; }
+  .modal-wrapper > .resource-tag-panel { max-height: none; margin: 0; overflow: visible; }
+  .modal-header, .modal-footer, .modal-body { padding: var(--spacing-md, 12px) var(--spacing-lg, 20px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .modal-content, .btn-confirm, .btn-cancel, .btn-close { transition: none; animation: none; }
+  .resource-tag-panel { transition: none; }
 }
 </style>

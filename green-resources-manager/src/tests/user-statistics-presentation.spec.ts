@@ -130,6 +130,13 @@ function localIso(year: number, month: number, day: number, hour: number, minute
   return new Date(year, month - 1, day, hour, minute, second).toISOString()
 }
 
+function fontSizeInPixels(element: Element): number {
+  const size = getComputedStyle(element).fontSize
+  // This DOM engine leaves rem values unresolved; browser layout resolves them against the root.
+  if (size.endsWith('rem')) return Number.parseFloat(size) * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16)
+  return Number.parseFloat(size)
+}
+
 function makeUserProfile() {
   return {
     name: 'synthetic-user',
@@ -160,7 +167,7 @@ function makePageData() {
 
 function setupMocks() {
   mockSaveManager.loadUserProfile.mockImplementation(async () => makeUserProfile())
-  mockSaveManager.saveUserProfile.mockResolvedValue(undefined)
+  mockSaveManager.saveUserProfile.mockResolvedValue(true)
   mockSaveManager.getUsageTimeSnapshot.mockResolvedValue({ sessionSeconds: 1800, totalSeconds: 45000 })
 }
 
@@ -590,8 +597,8 @@ describe('StatisticsView presentation contract', () => {
       expect(getComputedStyle(wrapper.get('.grm-desktop-statistics__refresh').element).minHeight).toBe('44px')
       expect(getComputedStyle(icon.element).width).toBe('18px')
       expect(getComputedStyle(icon.element).height).toBe('18px')
-      expect(getComputedStyle(value.element).fontSize).toBe('18px')
-      expect(getComputedStyle(label.element).fontSize).toBe('14px')
+      expect(fontSizeInPixels(value.element)).toBe(18)
+      expect(fontSizeInPixels(label.element)).toBe(14)
       themeSignatures[theme] = [
         getComputedStyle(title.element).backgroundColor,
         getComputedStyle(title.element).backgroundImage,
