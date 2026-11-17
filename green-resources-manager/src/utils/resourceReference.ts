@@ -5,23 +5,6 @@
  */
 
 import type { ResourceReference } from '../types/resourceReference'
-import type { PageConfig } from '../types/page'
-
-/**
- * 获取所有可见页面的 ID 列表。
- * HomeView 和 RecentView 共用此函数，避免硬编码 pageId。
- */
-export async function getVisiblePageIds(): Promise<string[]> {
-  try {
-    const { default: customPageManager } = await import('./CustomPageManager')
-    await customPageManager.init()
-    const pages: PageConfig[] = customPageManager.getVisiblePages()
-    return pages.map(p => p.id).filter(Boolean)
-  } catch {
-    // 降级：返回默认常用页面
-    return ['games', 'software', 'images', 'single-image', 'videos', 'anime-series', 'novels', 'websites', 'audio', 'other']
-  }
-}
 
 /**
  * 规范化 resourceType 别名映射表

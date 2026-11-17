@@ -1,3 +1,4 @@
+<!-- Modified for myhub. The storage overview uses the current resource library categories. -->
 <template>
   <div class="resource-view">
     <div class="resource-content">
@@ -85,7 +86,7 @@
                 <label>按资源类型筛选:</label>
                 <select v-model="selectedResourceType" @change="applyFilters">
                   <option value="all">全部类型</option>
-                  <option v-for="type in resourceTypes" :key="type.id" :value="type.id"><AppIcon :name="resolveIconKey(type.icon)" decorative size="14" /> {{ type.name }}</option>
+                  <option v-for="type in resourceTypes" :key="type.id" :value="type.id">{{ $t(type.labelKey) }}</option>
                 </select>
               </div>
             </div>
@@ -153,13 +154,16 @@ export default {
       selectedDrive: 'all',
       selectedResourceType: 'all',
       resourceTypes: [
-        { id: 'game', name: '游戏', icon: 'game' },
-        { id: 'image', name: '图片', icon: 'manga' },
-        { id: 'video', name: '视频', icon: 'video' },
-        { id: 'anime', name: '动画', icon: 'anime' },
-        { id: 'novel', name: '小说', icon: 'novel' },
-        { id: 'website', name: '网站', icon: 'website' },
-        { id: 'audio', name: '音频', icon: 'audio' }
+        { id: 'game', pageId: 'games', labelKey: 'categories.types.games', icon: 'game' },
+        { id: 'software', pageId: 'software', labelKey: 'categories.types.software', icon: 'software' },
+        { id: 'image', pageId: 'images', labelKey: 'categories.types.manga', icon: 'manga' },
+        { id: 'singleImage', pageId: 'single-image', labelKey: 'categories.types.singleImage', icon: 'single-image' },
+        { id: 'video', pageId: 'videos', labelKey: 'categories.types.video', icon: 'video' },
+        { id: 'anime', pageId: 'anime-series', labelKey: 'categories.types.videoFolder', icon: 'anime' },
+        { id: 'novel', pageId: 'novels', labelKey: 'categories.types.novel', icon: 'novel' },
+        { id: 'website', pageId: 'websites', labelKey: 'categories.types.website', icon: 'website' },
+        { id: 'audio', pageId: 'audio', labelKey: 'categories.types.audio', icon: 'audio' },
+        { id: 'other', pageId: 'other', labelKey: 'categories.types.other', icon: 'other' }
       ]
     }
   },
@@ -190,8 +194,14 @@ export default {
       this.filteredResources.forEach(resource => {
         const type = resource.type
         if (!typeMap[type]) {
-          const typeInfo = this.resourceTypes.find(t => t.id === type) || { name: type, icon: 'other' }
-          typeMap[type] = { type, name: typeInfo.name, icon: typeInfo.icon, size: 0, count: 0 }
+          const typeInfo = this.resourceTypes.find(t => t.id === type)
+          typeMap[type] = {
+            type,
+            name: typeInfo ? this.$t(typeInfo.labelKey) : type,
+            icon: typeInfo?.icon ?? 'other',
+            size: 0,
+            count: 0,
+          }
         }
         typeMap[type].size += resource.size || 0
         typeMap[type].count += 1
@@ -255,20 +265,12 @@ export default {
           return
         }
         
-        const pageIds = ['games', 'images', 'videos', 'anime-series', 'novels', 'websites', 'audio'] as const
-        const results = await Promise.all(pageIds.map((id) => api.sqliteGetPageData(id)))
-        
-        const [games, images, videos, animeFolders, novels, websites, audios] = results.map((r: any) => (r?.ok ? (r.data ?? []) : []))
-        
-        this.allResources = [
-          ...games.map((g: any) => this.normalizeResource(g, 'game')),
-          ...images.map((img: any) => this.normalizeResource(img, 'image')),
-          ...videos.map((v: any) => this.normalizeResource(v, 'video')),
-          ...animeFolders.map((a: any) => this.normalizeResource(a, 'anime')),
-          ...novels.map((n: any) => this.normalizeResource(n, 'novel')),
-          ...websites.map((w: any) => this.normalizeResource(w, 'website')),
-          ...audios.map((a: any) => this.normalizeResource(a, 'audio'))
-        ]
+        const resourcesByType = await Promise.all(this.resourceTypes.map(async ({ id, pageId }) => {
+          const response = await api.sqliteGetPageData(pageId)
+          const rows = response?.ok ? response.data ?? [] : []
+          return rows.map(item => this.normalizeResource(item, id))
+        }))
+        this.allResources = resourcesByType.flat()
       } catch (error) {
         console.error('加载资源数据失败:', error)
       }
@@ -277,7 +279,7 @@ export default {
       let size = 0
       let path = ''
       
-      if (type === 'game') {
+      if (type === 'game' || type === 'software') {
         size = item.folderSize || item.size || 0
         path = item.installPath || item.folderPath || item.path || item.resourcePath || ''
       } else if (type === 'image') {
@@ -292,6 +294,9 @@ export default {
       } else if (type === 'audio') {
         size = item.fileSize || item.size || 10 * 1024 * 1024
         path = item.filePath || item.path || item.resourcePath || ''
+      } else if (type === 'singleImage' || type === 'other') {
+        size = item.folderSize || item.fileSize || item.size || 0
+        path = item.filePath || item.folderPath || item.path || item.resourcePath || ''
       }
       
       const drive = this.extractDriveFromPath(path)
@@ -333,14 +338,6 @@ export default {
       if (type.includes('ssd')) return 'software'
       if (type.includes('hdd')) return 'database'
       return 'other'
-    },
-    getResourceTypeIcon(type: string) {
-      const typeInfo = this.resourceTypes.find(t => t.id === type)
-      return typeInfo ? typeInfo.icon : 'other'
-    },
-    getResourceTypeName(type: string) {
-      const typeInfo = this.resourceTypes.find(t => t.id === type)
-      return typeInfo ? typeInfo.name : type
     },
     formatBytes(bytes: number) {
       if (bytes === 0 || !bytes) return '0B'

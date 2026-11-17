@@ -791,6 +791,40 @@ describe('listUngroupedResourcesTx', () => {
     db.close()
   })
 
+  it('only reads ungrouped resource payloads from SQLite, keyed by type and ID', () => withTx(db => {
+    seedVideo(db, 'shared', 'Grouped', '/m/shared.mp4', 'movie')
+    seedVideo(db, 'free-video', 'Free', '/m/free.mp4')
+    seedSingleImage(db, 'shared', 'Individual image', '/m/shared.jpg')
+    seedOther(db, 'attached', 'Attached', '/m/attached.txt')
+    repo.createGroupTx(db, {
+      pageId: 'videos',
+      members: [
+        { resourceType: 'video', resourceId: 'shared', role: 'main' },
+        { resourceType: 'other', resourceId: 'attached', role: 'attachment' },
+      ],
+    })
+
+    const loadedVideoIds: string[] = []
+    const prepare = db.prepare
+    db.prepare = function (sql) {
+      const statement = prepare.call(db, sql)
+      if (!/FROM "video"\s/i.test(sql)) return statement
+      const all = statement.all.bind(statement)
+      statement.all = (...args) => {
+        const rows = all(...args) as Array<{ id: string }>
+        loadedVideoIds.push(...rows.map(row => row.id))
+        return rows
+      }
+      return statement
+    } as typeof db.prepare
+
+    const result = repo.listUngroupedResourcesTx(db, 'videos', { limit: 50, offset: 0 })
+    expect(result).toHaveLength(2)
+    expect(result).toContainEqual({ resourceType: 'singleImage', resourceId: 'shared' })
+    expect(result).toContainEqual({ resourceType: 'video', resourceId: 'free-video' })
+    expect(loadedVideoIds).toEqual(['free-video'])
+  }))
+
   it('RLU-04: stable sort by identity then resourceId', () => {
     const db = openDb()
     seedSingleImage(db, 'sz', 'Z', '/m/z.jpg')

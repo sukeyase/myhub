@@ -1,132 +1,106 @@
-/**
- * 插件 API
- * 提供给插件使用的安全 API 接口
- */
-
+// Modified for myhub. Plugin navigation is scoped to the owning plugin.
 import notificationService from './NotificationService'
-import pluginNavigationManager from './PluginNavigationManager'
+import navigationManager from './PluginNavigationManager'
 
-interface PluginAPI {
-  // UI API
-  ui: {
-    showNotification: (title: string, type: string, options?: any) => void
-    showCustomView: (config: { title: string; content: string; onMount?: (container: HTMLElement) => void }) => void
-  }
-  
-  // 存储 API（使用 localStorage）
-  storage: {
-    get: (key: string) => Promise<any>
-    set: (key: string, value: any) => Promise<void>
-    remove: (key: string) => Promise<void>
-  }
-  
-  // 导航 API（占位，未来实现）
-  navigation: {
-    register: (config: any) => void
-    unregister: (id: string) => void
-  }
+type NotificationOptions = NonNullable<Parameters<typeof notificationService.show>[3]>
+
+interface CustomView {
+  title: string
+  content: string
+  onMount?: (container: HTMLElement) => void
 }
 
-class PluginAPIImplementation implements PluginAPI {
-  private pluginId: string
+interface NavigationOptions {
+  id?: string
+  name?: string
+  icon?: string
+  onClick?: () => void
+}
 
-  constructor(pluginId: string) {
-    this.pluginId = pluginId
+export function createPluginAPI(pluginId: string) {
+  const storagePrefix = `plugin-${pluginId}-`
+  const storageKey = (key: string) => storagePrefix + key
+  const defaultNavigationId = storagePrefix + 'nav'
+
+  function reportFailure(operation: string, error: unknown) {
+    console.error(`[插件 ${pluginId}] ${operation}失败:`, error)
   }
 
-  ui = {
-    showNotification: (title: string, type: string = 'info', options: any = {}) => {
-      try {
-        const message = options.message || ''
-        notificationService.show(type, title, message, options)
-      } catch (error) {
-        console.error(`[插件 ${this.pluginId}] 显示通知失败:`, error)
-      }
+  return {
+    ui: {
+      showNotification(title: string, type = 'info', options: NotificationOptions = {}) {
+        try {
+          notificationService.show(type, title, options.message || '', options)
+        } catch (error) {
+          reportFailure('显示通知', error)
+        }
+      },
+
+      showCustomView(config: CustomView) {
+        try {
+          const { title, content, onMount } = config
+          window.dispatchEvent(new CustomEvent('plugin-show-custom-view', {
+            detail: { pluginId, title, content, onMount },
+          }))
+        } catch (error) {
+          reportFailure('显示自定义视图', error)
+        }
+      },
     },
-    
-    showCustomView: (config: { title: string; content: string; onMount?: (container: HTMLElement) => void }) => {
-      try {
-        // 通过全局事件触发显示插件视图
-        window.dispatchEvent(new CustomEvent('plugin-show-custom-view', {
-          detail: {
-            pluginId: this.pluginId,
-            title: config.title,
-            content: config.content,
-            onMount: config.onMount
-          }
-        }))
-      } catch (error) {
-        console.error(`[插件 ${this.pluginId}] 显示自定义视图失败:`, error)
-      }
-    }
-  }
 
-  storage = {
-    get: async (key: string): Promise<any> => {
-      try {
-        // 使用插件ID作为前缀，避免键名冲突
-        const storageKey = `plugin-${this.pluginId}-${key}`
-        const stored = localStorage.getItem(storageKey)
-        if (stored === null) {
+    storage: {
+      async get(key: string) {
+        try {
+          const stored = localStorage.getItem(storageKey(key))
+          return stored === null ? null : JSON.parse(stored)
+        } catch (error) {
+          reportFailure('读取存储', error)
           return null
         }
-        return JSON.parse(stored)
-      } catch (error) {
-        console.error(`[插件 ${this.pluginId}] 读取存储失败:`, error)
-        return null
-      }
+      },
+
+      async set(key: string, value: unknown) {
+        try {
+          localStorage.setItem(storageKey(key), JSON.stringify(value))
+        } catch (error) {
+          reportFailure('写入存储', error)
+          throw error
+        }
+      },
+
+      async remove(key: string) {
+        try {
+          localStorage.removeItem(storageKey(key))
+        } catch (error) {
+          reportFailure('删除存储', error)
+          throw error
+        }
+      },
     },
 
-    set: async (key: string, value: any): Promise<void> => {
-      try {
-        const storageKey = `plugin-${this.pluginId}-${key}`
-        localStorage.setItem(storageKey, JSON.stringify(value))
-      } catch (error) {
-        console.error(`[插件 ${this.pluginId}] 写入存储失败:`, error)
-        throw error
-      }
+    navigation: {
+      register(config: NavigationOptions) {
+        try {
+          const id = config.id || defaultNavigationId
+          navigationManager.register({
+            id,
+            name: config.name || '未命名',
+            icon: config.icon || 'other',
+            onClick: config.onClick || (() => {}),
+            pluginId,
+          })
+        } catch (error) {
+          reportFailure('注册导航项', error)
+        }
+      },
+
+      unregister(id: string) {
+        try {
+          navigationManager.unregister(id, pluginId)
+        } catch (error) {
+          reportFailure('取消注册导航项', error)
+        }
+      },
     },
-
-    remove: async (key: string): Promise<void> => {
-      try {
-        const storageKey = `plugin-${this.pluginId}-${key}`
-        localStorage.removeItem(storageKey)
-      } catch (error) {
-        console.error(`[插件 ${this.pluginId}] 删除存储失败:`, error)
-        throw error
-      }
-    }
-  }
-
-  navigation = {
-    register: (config: any) => {
-      try {
-        pluginNavigationManager.register({
-          id: config.id || `plugin-${this.pluginId}-nav`,
-          name: config.name || '未命名',
-          icon: config.icon || 'other',
-          onClick: config.onClick || (() => {}),
-          pluginId: this.pluginId
-        })
-      } catch (error) {
-        console.error(`[插件 ${this.pluginId}] 注册导航项失败:`, error)
-      }
-    },
-
-    unregister: (id: string) => {
-      try {
-        pluginNavigationManager.unregister(id)
-      } catch (error) {
-        console.error(`[插件 ${this.pluginId}] 取消注册导航项失败:`, error)
-      }
-    }
   }
 }
-
-/**
- * 创建插件 API 实例
- */
-export function createPluginAPI(pluginId: string): PluginAPI {
-  return new PluginAPIImplementation(pluginId)
-}
-

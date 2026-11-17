@@ -431,7 +431,6 @@ describe('Round 2C 修复轮 — 注释后的真实行列映射', () => {
 // ---------------------------------------------------------------------------
 describe('Round 2C 修复轮 — 扫描范围永久回归断言', () => {
   const MUST_SCAN = [
-    'src/utils/CustomPageManager.ts',
     'src/utils/NotificationService.ts',
     'src/utils/PluginAPI.ts',
     'src/composables/pet/usePetShop.ts',

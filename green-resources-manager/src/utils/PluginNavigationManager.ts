@@ -1,3 +1,4 @@
+// Modified for myhub. Navigation retains the plugin ID that owns each item.
 interface PluginNavigationItem {
   id: string
   name: string
@@ -18,11 +19,13 @@ function getNavigationItemsByPluginId(pluginId: string) {
 
 export default {
   register(item: PluginNavigationItem) {
+    const existing = items.get(item.id)
+    if (existing && existing.pluginId !== item.pluginId) return
     items.set(item.id, item)
     publish()
   },
-  unregister(id: string) {
-    if (items.delete(id)) publish()
+  unregister(id: string, pluginId: string) {
+    if (items.get(id)?.pluginId === pluginId && items.delete(id)) publish()
   },
   getNavigationItems() {
     return [...items.values()]

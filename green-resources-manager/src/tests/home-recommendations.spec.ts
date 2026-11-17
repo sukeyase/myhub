@@ -4,7 +4,6 @@
 import { describe, it, expect } from 'vitest'
 import {
   normalizeResourceType,
-  getVisiblePageIds,
   createResourceReference,
   getResourceReferenceFromItem,
 } from '../utils/resourceReference'
@@ -33,18 +32,6 @@ describe('normalizeResourceType — HomeView 依赖的规范化', () => {
   it('未知类型返回空字符串', () => {
     expect(normalizeResourceType('')).toBe('')
     expect(normalizeResourceType('nonexistent')).toBe('')
-  })
-})
-
-describe('getVisiblePageIds — HomeView 调用的页面来源', () => {
-  it('返回非空数组（包含所有可见页面和自定义页面）', async () => {
-    const ids = await getVisiblePageIds()
-    expect(Array.isArray(ids)).toBe(true)
-    expect(ids.length).toBeGreaterThan(0)
-    for (const id of ids) {
-      expect(typeof id).toBe('string')
-      expect(id.length).toBeGreaterThan(0)
-    }
   })
 })
 

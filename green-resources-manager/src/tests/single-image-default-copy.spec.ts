@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
-import customPageManager from '../utils/CustomPageManager'
 import singleImageConfig from '../../configs/pages/singleImagePage.json'
 
 const require = createRequire(import.meta.url)
@@ -14,13 +13,10 @@ afterEach(() => {
 })
 
 describe('shipped single-image default copy', () => {
-  it('agrees with the existing page fallback and category reset seed without changing identity', () => {
+  it('agrees with the category reset seed without changing identity', () => {
     expect(singleImageConfig).toMatchObject({
       id: 'single-image', name: '单图', description: '可以管理单一图片文件',
       settingsKey: 'singleImage', resourceTypes: ['SingleImage'], icon: 'icon:single-image',
-    })
-    expect(customPageManager.getDefaultPages().find(page => page.id === singleImageConfig.id)).toMatchObject({
-      name: singleImageConfig.name, description: singleImageConfig.description, type: 'SingleImage',
     })
     expect(SYSTEM_CATEGORY_SEED.find((page: { id: string }) => page.id === singleImageConfig.id)).toMatchObject({
       displayName: singleImageConfig.name, description: singleImageConfig.description,

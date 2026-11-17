@@ -1007,4 +1007,60 @@ describe('Round 4B 状态块（AppStateBlock loading/empty/error）', () => {
     expect(w.find('.app-state-block--loading').exists()).toBe(true)
     w.unmount()
   })
+
+  it('ResourceView 在 C:、D: 的硬盘合计和类型筛选中显示软件、单图、其它', async () => {
+    const mb = 1024 * 1024
+    const drive = (driveLetter: string) => ({
+      driveLetter,
+      friendlyName: driveLetter,
+      totalBytes: 100 * mb,
+      usedBytes: 30 * mb,
+      freeBytes: 70 * mb,
+      usagePercent: 30,
+    })
+    const rows: Record<string, unknown[]> = {
+      games: [{ id: 'game', resourcePath: 'C:\\Games\\Demo.exe', folderSize: mb }],
+      software: [{ id: 'software', resourcePath: 'D:\\Apps\\Tool.exe', folderSize: 4 * mb }],
+      'single-image': [{ id: 'image', resourcePath: 'C:\\Images\\Cover.png' }],
+      other: [{ id: 'other', resourcePath: 'D:\\Documents\\Notes', folderSize: 2 * mb }],
+    }
+    const readPage = vi.fn(async (pageId: string) => ({ ok: true, data: rows[pageId] ?? [] }))
+    const w = await mountPage('../pages/ResourceView.vue', () => {
+      ;(window as any).electronAPI = {
+        getLogicalDrivesInfo: vi.fn(async () => ({ success: true, drives: [drive('C:'), drive('D:')] })),
+        sqliteGetPageData: readPage,
+      }
+    })
+
+    const driveCards = w.findAll('.disk-card')
+    expect(driveCards.map(card => card.get('.legend-resources + .legend-label').text())).toEqual([
+      '管理器资源: 1MB',
+      '管理器资源: 6MB',
+    ])
+    expect(readPage.mock.calls.map(([id]) => id).sort()).toEqual([
+      'anime-series', 'audio', 'games', 'images', 'novels', 'other', 'single-image', 'software', 'videos', 'websites',
+    ])
+
+    const [driveFilter, typeFilter] = w.findAll('.filter-section select')
+    const [byDrive, byType] = w.findAll('.distribution-card')
+    expect(byType.findAll('.distribution-label').map(label => label.text())).toEqual(['软件', '其它', '游戏', '单图'])
+    expect(byDrive.findAll('.distribution-value').map(value => value.text())).toEqual(['6MB (2个)', '1MB (2个)'])
+
+    await driveFilter.setValue('D:')
+    await typeFilter.setValue('software')
+    expect(byDrive.findAll('.distribution-label').map(label => label.text())).toEqual(['D:'])
+    expect(byType.findAll('.distribution-label').map(label => label.text())).toEqual(['软件'])
+    expect(byType.get('.distribution-value').text()).toBe('4MB (1个)')
+    expect(driveCards[1].get('.legend-resources + .legend-label').text()).toBe('管理器资源: 6MB')
+
+    await driveFilter.setValue('C:')
+    await typeFilter.setValue('singleImage')
+    expect(byType.findAll('.distribution-label').map(label => label.text())).toEqual(['单图'])
+    expect(byDrive.get('.distribution-value').text()).toBe('0B (1个)')
+
+    await driveFilter.setValue('D:')
+    await typeFilter.setValue('other')
+    expect(byType.findAll('.distribution-label').map(label => label.text())).toEqual(['其它'])
+    expect(byDrive.get('.distribution-value').text()).toBe('2MB (1个)')
+  })
 })

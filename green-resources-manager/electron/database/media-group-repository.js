@@ -32,6 +32,7 @@ const PERSISTED_ROLES = ['main', 'cover', 'alternateVideo', 'gallery', 'subtitle
 const VALID_ROLES = new Set(PERSISTED_ROLES)
 const MANUAL_MAIN_IDENTITIES = Object.freeze(['video', 'games', 'novel'])
 const PREPARED_IMPORT_MAIN_IDENTITIES = Object.freeze(['video'])
+const GROUP_MEMBER_IDENTITIES = Object.freeze(['video', 'games', 'novel', 'singleImage', 'manga', 'audio', 'other'])
 
 // Scanner and prepared-import contract; IPC draft preparation consumes this export.
 const ROLE_IDENTITY_COMPAT = Object.freeze({
@@ -386,22 +387,19 @@ function listGroupsTx(db, pageId, { limit = 24, offset = 0 } = {}) {
 function listUngroupedResourcesTx(db, pageId, { limit = 24, offset = 0 } = {}) {
   resolveGroupPagePolicyTx(db, pageId)
 
-  // Only identities that can be media group members
-  const MEMBER_IDENTITIES = new Set(['video', 'games', 'novel', 'singleImage', 'manga', 'audio', 'other'])
-
-  // Batch-load all currently-grouped (resourceType, resourceId) pairs
-  const groupedRows = db.prepare(
-    'SELECT resourceType, resourceId FROM media_group_members'
-  ).all()
-  const grouped = new Set(groupedRows.map(r => r.resourceType + '::' + r.resourceId))
-
   const allResults = []
-  for (const tableName of RESOURCE_TABLES) {
+  for (const resourceType of GROUP_MEMBER_IDENTITIES) {
+    const tableName = identityToTableName(resourceType)
     let rows
     try {
-      rows = db.prepare(
-        `SELECT id, jsonData FROM "${tableName}" WHERE json_valid(jsonData) = 1`
-      ).all()
+      rows = db.prepare(`
+        SELECT resource.id, resource.jsonData
+        FROM "${tableName}" AS resource
+        WHERE NOT EXISTS (
+          SELECT 1 FROM media_group_members AS member
+          WHERE member.resourceType = ? AND member.resourceId = resource.id
+        ) AND json_valid(resource.jsonData) = 1
+      `).all(resourceType)
     } catch (e) {
       if (e && e.code === 'SQLITE_BUSY') throw bizError('DATABASE_BUSY')
       throw bizError('DATABASE_ERROR')
@@ -409,21 +407,18 @@ function listUngroupedResourcesTx(db, pageId, { limit = 24, offset = 0 } = {}) {
     for (const row of rows) {
       let data
       try { data = JSON.parse(row.jsonData) } catch (_) { continue }
-      const identity = canonicalResourceIdentity(data.resourceType)
-      if (!identity) continue
-      if (!MEMBER_IDENTITIES.has(identity)) continue
-      // Verify identity matches table — reject corrupted/misplaced rows
-      if (identityToTableName(identity) !== tableName) continue
-      if (grouped.has(identity + '::' + row.id)) continue
-      allResults.push({ resourceType: identity, resourceId: row.id, jsonData: data })
+      if (canonicalResourceIdentity(data?.resourceType) !== resourceType) continue
+      allResults.push({
+        resourceType,
+        resourceId: row.id,
+        date: String(data.updatedAt || data.addedDate || ''),
+      })
     }
   }
 
   // Stable sort: updatedAt/addedDate DESC, then identity, then resourceId
   allResults.sort((a, b) => {
-    const da = a.jsonData.updatedAt || a.jsonData.addedDate || ''
-    const db2 = b.jsonData.updatedAt || b.jsonData.addedDate || ''
-    const cmp = String(db2).localeCompare(String(da))
+    const cmp = b.date.localeCompare(a.date)
     if (cmp !== 0) return cmp
     const ic = a.resourceType.localeCompare(b.resourceType)
     if (ic !== 0) return ic
