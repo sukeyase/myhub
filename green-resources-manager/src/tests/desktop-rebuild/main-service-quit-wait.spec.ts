@@ -433,11 +433,7 @@ function createMainFixture(): MainFixture {
     addResourceToPage: () => ({ ok: true }),
     savePageResources: () => ({ ok: true }),
     deleteResourceFromTable: () => ({ ok: true }),
-    migrateOldSqlToJsonFormat: () => ({ ok: true }),
-    migrateAchievementsFromJson: () => ({ ok: true }),
-    migrateSettingsFromJson: () => ({ ok: true }),
     saveSettingsToSqlite: () => ({ ok: true }),
-    migrateUserFromJson: () => ({ ok: true }),
     getUserFromSqlite: () => ({ ok: true }),
     saveUserToSqlite: () => ({ ok: true }),
   }

@@ -120,6 +120,32 @@ describe('非法 pageId 一律拒绝（不进入 SQL 标识符）', () => {
 })
 
 describe('合法 pageId 行为与加固前一致（回归对比）', () => {
+  it('reads a partially populated library without creating missing resource tables', async () => {
+    const db = new Database(dbPath)
+    try {
+      db.exec(`
+        CREATE TABLE games_page (id TEXT PRIMARY KEY, resourcetype TEXT, resourceid TEXT);
+        CREATE TABLE games (id TEXT PRIMARY KEY, jsonData TEXT, timestamp TEXT, version TEXT);
+      `)
+      const insert = db.prepare('INSERT INTO games_page VALUES (?, ?, ?)')
+      insert.run('a', 'game', 'present')
+      insert.run('b', 'audio', 'absent')
+      insert.run('c', 'game', 'present')
+      db.prepare('INSERT INTO games VALUES (?, ?, ?, ?)').run('present', '{"name":"同一条记录"}', '2026-11-18', '4')
+    } finally {
+      db.close()
+    }
+
+    const before = tableNames()
+    const result = await sqlite.getPageData('games')
+    expect(result.ok).toBe(true)
+    expect(result.data).toEqual([
+      { id: 'present', name: '同一条记录', timestamp: '2026-11-18', version: '4' },
+      { id: 'present', name: '同一条记录', timestamp: '2026-11-18', version: '4' },
+    ])
+    expect(tableNames()).toEqual(before)
+  })
+
   it('内置页与 custom-* 页全链路正常', async () => {
     // savePageResources：空数组=清空页面（合法路径）
     const save = await sqlite.savePageResources('games', [])

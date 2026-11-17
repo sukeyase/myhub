@@ -183,8 +183,6 @@
     "unavailable": "資源無法使用"
   },
   "database": {
-    "convert": "轉換舊存檔為新存檔",
-    "converting": "轉換中...",
     "enableEditMode": "啟用編輯模式",
     "emptyTable": "暫無資料"
   },

@@ -497,32 +497,13 @@ function getDatabasePath() {
 }
 
 
-const legacyJsonFields = ['developers', 'tags', 'visitedSessions', 'actors', 'voiceActors', 'productionTeam']
-
-function legacyResourcePayload(row, tableName) {
-  const payload = { ...row }
-  for (const field of legacyJsonFields) {
-    if (typeof payload[field] !== 'string') continue
-    const value = payload[field].trim()
-    try {
-      payload[field] = value ? JSON.parse(value) : []
-    } catch {
-      throw new Error(`表 ${tableName} 的 ${field} 字段包含无效 JSON，未转换数据库`)
-    }
-  }
-  if (payload.isFavorite === 0 || payload.isFavorite === 1) {
-    payload.isFavorite = payload.isFavorite === 1
-  }
-  return payload
-}
-
 function ensureResourceTablesExist(db) {
   for (const tableName of RESOURCE_TABLES) {
     db.exec(`CREATE TABLE IF NOT EXISTS "${tableName}" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
   }
 }
 
-function runLegacyWrite(operation) {
+function runSqliteWrite(operation) {
   let db
   try {
     const Database = require('better-sqlite3')
@@ -537,44 +518,6 @@ function runLegacyWrite(operation) {
       // Closing the connection cannot undo a committed write.
     }
   }
-}
-
-function migrateLegacyTable(db, tableName) {
-  const columns = db.prepare(`PRAGMA table_info("${tableName}")`).all()
-  if (columns.length === 0 || columns.some(column => column.name.toLowerCase() === 'jsondata')) {
-    return null
-  }
-  const idColumn = columns.find(column => column.name.toLowerCase() === 'id')
-  if (!idColumn) throw new Error(`表 ${tableName} 缺少 id 列，未转换数据库`)
-
-  const { suffix } = db.prepare('SELECT lower(hex(randomblob(8))) AS suffix').get()
-  const stage = `"${tableName}_migrate_${suffix}"`
-  db.exec(`CREATE TABLE ${stage} (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
-  const insert = db.prepare(`INSERT INTO ${stage} (id, jsonData, timestamp, version) VALUES (?, ?, ?, ?)`)
-  const rows = db.prepare(`SELECT * FROM "${tableName}"`).all()
-  for (const row of rows) {
-    const id = row[idColumn.name]
-    if (id == null || String(id).trim() === '') {
-      throw new Error(`表 ${tableName} 含有缺少 id 的记录，未转换数据库`)
-    }
-    const payload = legacyResourcePayload(row, tableName)
-    insert.run(id, JSON.stringify(payload), row.timestamp ?? null, row.version ?? null)
-  }
-
-  db.exec(`DROP TABLE "${tableName}"`)
-  db.exec(`ALTER TABLE ${stage} RENAME TO "${tableName}"`)
-  return `${tableName}(${rows.length})`
-}
-
-async function migrateOldSqlToJsonFormat() {
-  return runLegacyWrite(db => {
-    const migratedTables = []
-    for (const tableName of RESOURCE_TABLES) {
-      const result = migrateLegacyTable(db, tableName)
-      if (result !== null) migratedTables.push(result)
-    }
-    return { ok: true, migratedTables }
-  })
 }
 
 function getResourcesFromJsonTable(db, table, conditions) {
@@ -628,18 +571,6 @@ function decodeResourceRow(row) {
     timestamp: row.timestamp ?? undefined,
     version: row.version ?? undefined,
   }
-}
-
-function getResourcesByIds(db, table, ids) {
-  const resources = []
-  // Older SQLite builds can reject a query with more than 999 variables.
-  for (let offset = 0; offset < ids.length; offset += 900) {
-    const batch = ids.slice(offset, offset + 900)
-    const markers = batch.map(() => '?').join(',')
-    const rows = db.prepare('SELECT id, jsonData, timestamp, version FROM "' + table + '" WHERE id IN (' + markers + ')').all(...batch)
-    resources.push(...rows.map(decodeResourceRow))
-  }
-  return resources
 }
 
 function readResourceTable(table, query) {
@@ -749,38 +680,9 @@ async function getPageData(pageId) {
   let db
   try {
     const Database = require('better-sqlite3')
+    const { readPageResources } = require('./resource-page-query')
     db = new Database(getDatabasePath())
-    const registered = db.prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
-    ).get(pageTable)
-    if (!registered) return { ok: true, data: [] }
-
-    const pageEntries = db.prepare('SELECT * FROM "' + pageTable + '"').all()
-    if (pageEntries.length === 0) return { ok: true, data: [] }
-
-    const byTable = new Map()
-    const orderedKeys = []
-    for (const entry of pageEntries) {
-      const identity = canonicalResourceIdentity(entry.resourceType ?? entry.resourcetype)
-      const table = identityToTableName(identity)
-      const id = entry.resourceId ?? entry.resourceid
-      if (!table || !id) continue
-      orderedKeys.push([table, id])
-      let ids = byTable.get(table)
-      if (!ids) byTable.set(table, ids = new Set())
-      ids.add(id)
-    }
-
-    ensureResourceTablesExist(db)
-    const resources = new Map()
-    for (const [table, ids] of byTable) {
-      resources.set(table, getResourcesByIds(db, table, [...ids]))
-    }
-    const indexed = new Map([...resources].map(([table, rows]) => [
-      table, new Map(rows.map(row => [row.id, row])),
-    ]))
-
-    const data = orderedKeys.map(([table, id]) => indexed.get(table)?.get(id)).filter(Boolean)
+    const data = db.transaction(() => readPageResources(db, pageTable, decodeResourceRow))()
     return { ok: true, data }
   } catch (error) {
     return { ok: false, message: error.message }
@@ -788,6 +690,7 @@ async function getPageData(pageId) {
     if (db?.open) db.close()
   }
 }
+
 
 function notifyResourceTagsCommitted(onTagsCommitted) {
   if (typeof onTagsCommitted !== 'function') return
@@ -885,7 +788,7 @@ async function addResourceToPage(pageId, resourceType, resourceId) {
     return { ok: false, code: 'INVALID_INPUT', message: '资源类型或 ID 不合法' }
   }
 
-  return runLegacyWrite(db => {
+  return runSqliteWrite(db => {
     const page = `"${pageTable}"`
     db.exec(`CREATE TABLE IF NOT EXISTS ${page} (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)`)
     const links = db.prepare(`SELECT resourceType FROM ${page} WHERE resourceId = ?`).all(resourceId)
@@ -1220,80 +1123,6 @@ function deleteResourceFromTableTx(db, inputType, resourceId) {
   mgRepo.repairGroupAfterResourceDeletionTx(db, canonicalIdentity, resourceId)
 }
 
-function readLegacyProfile(customSaveDataPath, key, label) {
-  const directory = customSaveDataPath || getSaveDataDirectory()
-  const source = path.join(directory, 'Settings', key + '.json')
-  let text
-  try {
-    text = fs.readFileSync(source, 'utf8')
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('未找到' + label + ' JSON 文件')
-    throw error
-  }
-
-  const document = JSON.parse(text)
-  if (!isPlainRecord(document) || !document[key]) throw new Error('JSON 文件格式不正确')
-  return document
-}
-
-async function migrateAchievementsFromJson(customSaveDataPath) {
-  try {
-    const { achievements, timestamp } = readLegacyProfile(customSaveDataPath, 'achievements', '成就')
-    if (!isPlainRecord(achievements)) throw new Error('JSON 文件格式不正确')
-
-    const unlocked = achievements.unlockedAchievements || {}
-    if (!isPlainRecord(unlocked)) throw new Error('JSON 文件格式不正确')
-    const rows = Object.entries(unlocked).filter(([id]) => id && id !== '[object Object]')
-    const checkedAt = achievements.lastCheckTime || timestamp || new Date().toISOString()
-
-    const Database = require('better-sqlite3')
-    const db = new Database(getDatabasePath())
-    try {
-      db.transaction(() => {
-        db.exec(`CREATE TABLE IF NOT EXISTS achievements (
-          achievementId TEXT PRIMARY KEY,
-          unlocked INTEGER DEFAULT 0,
-          unlockTime TEXT
-        )`)
-        db.exec('DELETE FROM achievements')
-        const insert = db.prepare(
-          'INSERT INTO achievements (achievementId, unlocked, unlockTime) VALUES (?, ?, ?)'
-        )
-        for (const [id, isUnlocked] of rows) {
-          insert.run(id, isUnlocked ? 1 : 0, isUnlocked ? checkedAt : null)
-        }
-      })()
-    } finally {
-      db.close()
-    }
-
-    console.log(`[SQLite] 成就数据迁移完成，共迁移 ${rows.length} 个成就`)
-    return { ok: true, migratedCount: rows.length }
-  } catch (error) {
-    console.error('[SQLite] 迁移成就数据失败:', error)
-    return { ok: false, message: error.message }
-  }
-}
-
-function migrateLegacyProfile(customSaveDataPath, table, label) {
-  try {
-    const document = readLegacyProfile(customSaveDataPath, table, label)
-    const result = writeProfileRow(table, document[table], {
-      timestamp: document.timestamp || new Date().toISOString(),
-      version: document.version || '0.0.0',
-    })
-    console.log('[SQLite] ' + label + '数据迁移完成')
-    return result
-  } catch (error) {
-    console.error('[SQLite] 迁移' + label + '数据失败:', error)
-    return { ok: false, message: error.message }
-  }
-}
-
-async function migrateSettingsFromJson(customSaveDataPath) {
-  return migrateLegacyProfile(customSaveDataPath, 'settings', '设置')
-}
-
 const profileRow = 'main'
 const profileTables = new Set(['settings', 'user'])
 
@@ -1355,10 +1184,6 @@ async function saveSettingsToSqlite(settings) {
   } catch (error) {
     return { ok: false, message: error.message }
   }
-}
-
-async function migrateUserFromJson(customSaveDataPath) {
-  return migrateLegacyProfile(customSaveDataPath, 'user', '用户')
 }
 
 async function getUserFromSqlite() {
@@ -1465,4 +1290,4 @@ function getExistingDatabasePathForSnapshot() {
   })
 }
 
-module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, migrateOldSqlToJsonFormat, migrateAchievementsFromJson, migrateSettingsFromJson, getSettingsFromSqlite, saveSettingsToSqlite, migrateUserFromJson, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }
+module.exports = { getAllTablesData, getPageData, getTableResources, getResourceById, getSaveDataDirectory, getDatabasePath, getExistingDatabasePathForSnapshot, saveResourceToTable, addResourceToPage, savePageResources, deleteResourceFromTable, deleteResourceFromTableTx, createResourceRowTx, enumerateTrustedPageTableNames, getSettingsFromSqlite, saveSettingsToSqlite, getUserFromSqlite, saveUserToSqlite, initializeDatabase, normalizeResourcePayloadForSave, recordExecutableSessionStatsTx, recordExecutableSessionStats, __setTestDbPath, __resetTestDbPath }

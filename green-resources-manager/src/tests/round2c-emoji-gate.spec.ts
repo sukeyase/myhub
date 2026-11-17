@@ -278,15 +278,15 @@ describe('Round 2C 修复轮 — AST 全量扫描', () => {
     expect(hits.some((h) => h.char === '🏆')).toBe(true)
   })
 
-  it('usePetDebug 的 DOM textContent Emoji 能被发现', () => {
+  it('DOM textContent 中的 Emoji 能被发现', () => {
     const src = "marker.textContent = '❤️'"
-    const hits = scanTsJsStrings(src, 'src/composables/pet/usePetDebug.ts', process.cwd())
+    const hits = scanTsJsStrings(src, 'src/features/statusLabel.ts', process.cwd())
     expect(hits.some((h) => h.char === '❤')).toBe(true)
   })
 
   it('Vue <script setup> 中的 icon 字段 Emoji 能被发现', () => {
     const src = '<template><div class="x" /></template>\n<script setup lang="ts">\nconst cfg = { icon: "🎁" }\n</script>'
-    const hits = scanVueFile(src, 'src/components/pet/PetMenuShop.vue', process.cwd())
+    const hits = scanVueFile(src, 'src/components/shared/ExampleIcon.vue', process.cwd())
     expect(hits.some((h) => h.char === '🎁')).toBe(true)
   })
 
@@ -433,13 +433,13 @@ describe('Round 2C 修复轮 — 扫描范围永久回归断言', () => {
   const MUST_SCAN = [
     'src/utils/NotificationService.ts',
     'src/utils/PluginAPI.ts',
-    'src/composables/pet/usePetShop.ts',
-    'src/composables/pet/usePetDebug.ts',
+    'src/composables/pet/usePetInteraction.ts',
+    'src/composables/pet/usePetZoom.ts',
     'src/composables/useCategoryRegistryOverlay.ts',
     'src/composables/useResourcePage.ts',
     'src/data/changelog.ts',
     'src/components/settings/PageManagementSettings.vue',
-    'src/components/pet/PetMenuInventory.vue',
+    'src/components/pet/PetView.vue',
     'src/fun-ui/basic/Button/FunButton.vue',
     'src/fun-ui/data-display/EmptyState/FunEmptyState.vue',
   ]

@@ -3,8 +3,6 @@
  *
  * 覆盖：
  *  - 活动总开关默认关闭（PET_ACTIVITY_ENABLED === false）；
- *  - usePetResourceEarnings 关闭时：不调用 getPetResourceCounts、不产生收益、
- *    不修改 coins / lastEarningsTime、不调用 savePetData、不注册收益定时器；
  *  - PetView 挂载后：不调用 getPetResourceCounts / savePetData，活动 UI
  *    （菜单 / 输入 / 对话框 / 调试）不渲染，桌宠角色组件正常渲染；
  *  - AnimatedPetSprite：正常渲染；角色资源失败时显示安全占位；
@@ -13,12 +11,10 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { defineComponent } from 'vue'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { PET_ACTIVITY_ENABLED } from '../config/petActivity'
-import { usePetResourceEarnings } from '../composables/pet/usePetResourceEarnings'
 import AnimatedPetSprite from '../components/pet/AnimatedPetSprite.vue'
 
 describe('Round 5B-Fix 9 Lite — 活动总开关', () => {
@@ -30,68 +26,6 @@ describe('Round 5B-Fix 9 Lite — 活动总开关', () => {
     const src = readFileSync(join(process.cwd(), 'src/config/petActivity.ts'), 'utf8')
     expect(src).toContain("import petLayout from '../../shared/pet-layout.json'")
     expect(src).toContain('petLayout.activityEnabled')
-  })
-})
-
-describe('Round 5B-Fix 9 Lite — usePetResourceEarnings 关闭时纯 no-op', () => {
-  const coins = { value: 100 }
-  const lastEarningsTime = { value: '2026-01-01T00:00:00.000Z' }
-  let savePetData: () => Promise<void>
-  let setIntervalSpy: ReturnType<typeof vi.spyOn>
-  let getPetResourceCountsSpy: ReturnType<typeof vi.fn>
-
-  beforeEach(() => {
-    savePetData = vi.fn(async () => {}) as unknown as () => Promise<void>
-    getPetResourceCountsSpy = vi.fn(async () => ({ ok: true, data: { games: 5, novels: 1, videos: 2, images: 3, audios: 1, total: 12 } }))
-    ;(window as any).electronAPI = { getPetResourceCounts: getPetResourceCountsSpy }
-    setIntervalSpy = vi.spyOn(window, 'setInterval')
-    coins.value = 100
-    lastEarningsTime.value = '2026-01-01T00:00:00.000Z'
-  })
-  afterEach(() => {
-    vi.restoreAllMocks()
-    delete (window as any).electronAPI
-  })
-
-  function mountEarnings() {
-    const Wrapper = defineComponent({
-      setup() {
-        return usePetResourceEarnings(coins, lastEarningsTime, savePetData)
-      },
-      template: '<div />',
-    })
-    const w = mount(Wrapper)
-    return { w, api: (w.vm as any) }
-  }
-
-  it('挂载后不调用 getPetResourceCounts / 不启动收益定时器', async () => {
-    const { api } = mountEarnings()
-    await flushPromises()
-    // PET_ACTIVITY_ENABLED=false → onMounted 直接返回，不注册 setTimeout/setInterval
-    expect(getPetResourceCountsSpy).not.toHaveBeenCalled()
-    expect(setIntervalSpy).not.toHaveBeenCalled()
-    expect(api.countError).toBe(false) // vm 代理已解包 ref
-  })
-
-  it('调用 loadResourceCount / generateEarnings / startEarningsTimer 均为 no-op，不产生收益', async () => {
-    const { api } = mountEarnings()
-    await api.loadResourceCount()
-    await api.generateEarnings()
-    api.startEarningsTimer()
-    await flushPromises()
-    expect(getPetResourceCountsSpy).not.toHaveBeenCalled()
-    expect(savePetData).not.toHaveBeenCalled()
-    expect(coins.value).toBe(100) // coins 不变
-    expect(lastEarningsTime.value).toBe('2026-01-01T00:00:00.000Z') // lastEarningsTime 不变
-    expect(setIntervalSpy).not.toHaveBeenCalled() // 无收益定时器
-  })
-
-  it('即使 lastEarningsTime 为 null，也不设置收益初始时间 / 不保存', async () => {
-    lastEarningsTime.value = null
-    const { api } = mountEarnings()
-    await api.generateEarnings()
-    expect(lastEarningsTime.value).toBeNull()
-    expect(savePetData).not.toHaveBeenCalled()
   })
 })
 

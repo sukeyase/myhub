@@ -183,8 +183,6 @@
     "unavailable": "リソースを利用できません"
   },
   "database": {
-    "convert": "旧セーブを新セーブに変換",
-    "converting": "変換中...",
     "enableEditMode": "編集モードを有効化",
     "emptyTable": "データがありません"
   },

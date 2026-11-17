@@ -273,7 +273,7 @@ describe('GeneralSettings auto-start request lifecycle', () => {
     expect(alertWarning).not.toHaveBeenCalled()
     expect(notificationServiceCallSnapshot()).toBe(notificationServiceAtStart)
 
-    result.resolve({ success: true, enabled: true })
+    result.resolve({ success: true })
     await drainDeferredWork()
 
     expect(api.showNotification).toHaveBeenCalledTimes(1)

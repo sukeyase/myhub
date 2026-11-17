@@ -556,23 +556,11 @@ if (!gotTheLock) {
     // 从数据库删除资源
     secureHandle(ipcMain, 'sqlite-delete-resource', (event, tableName, resourceId) => sqlite.deleteResourceFromTable(tableName, resourceId, notifyResourceTagsCommitted))
     
-    // 将旧格式 SQL（多列）迁移为 id+jsonData 格式
-    secureHandle(ipcMain, 'sqlite-migrate-to-json-format', () => sqlite.migrateOldSqlToJsonFormat())
-    
-    // 从 JSON 迁移成就数据到 SQLite
-    secureHandle(ipcMain, 'sqlite-migrate-achievements', (event, customSaveDataPath) => sqlite.migrateAchievementsFromJson(customSaveDataPath))
-    
-    // 从 JSON 迁移设置数据到 SQLite
-    secureHandle(ipcMain, 'sqlite-migrate-settings', (event, customSaveDataPath) => sqlite.migrateSettingsFromJson(customSaveDataPath))
-    
     // 从 SQLite 读取设置数据
     secureHandle(ipcMain, 'sqlite-get-settings', () => sqlite.getSettingsFromSqlite())
     
     // 保存设置数据到 SQLite
     secureHandle(ipcMain, 'sqlite-save-settings', createAppearanceSettingsCommitHandler(sqlite, () => BrowserWindow.getAllWindows()))
-    
-    // 从 JSON 迁移用户数据到 SQLite
-    secureHandle(ipcMain, 'sqlite-migrate-user', (event, customSaveDataPath) => sqlite.migrateUserFromJson(customSaveDataPath))
     
     // 从 SQLite 读取用户数据
     secureHandle(ipcMain, 'sqlite-get-user', () => sqlite.getUserFromSqlite())

@@ -140,18 +140,10 @@ const electronApi = {
   sqliteSavePageResources: (pageId, resources) => ipcRenderer.invoke('sqlite-save-page-resources', pageId, resources),
   // Delete resource from database
   sqliteDeleteResource: (tableName, resourceId) => ipcRenderer.invoke('sqlite-delete-resource', tableName, resourceId),
-  // Migrate old SQL format to id+jsonData
-  sqliteMigrateToJsonFormat: () => ipcRenderer.invoke('sqlite-migrate-to-json-format'),
-  // Migrate achievements from JSON to SQLite
-  sqliteMigrateAchievements: (customSaveDataPath) => ipcRenderer.invoke('sqlite-migrate-achievements', customSaveDataPath),
-  // Migrate settings from JSON to SQLite
-  sqliteMigrateSettings: (customSaveDataPath) => ipcRenderer.invoke('sqlite-migrate-settings', customSaveDataPath),
   // Read settings from SQLite
   sqliteGetSettings: () => ipcRenderer.invoke('sqlite-get-settings'),
   // Save settings to SQLite
   sqliteSaveSettings: (settings) => ipcRenderer.invoke('sqlite-save-settings', settings),
-  // Migrate user from JSON to SQLite
-  sqliteMigrateUser: (customSaveDataPath) => ipcRenderer.invoke('sqlite-migrate-user', customSaveDataPath),
   // Read user from SQLite
   sqliteGetUser: () => ipcRenderer.invoke('sqlite-get-user'),
   // Save user to SQLite

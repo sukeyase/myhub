@@ -1036,10 +1036,9 @@ export default {
             const result = await window.electronAPI.setAutoStart(newValue)
             if (!this.isGeneralSettingsAlive()) return
             if (result.success) {
-              console.log('开机自启设置更新成功:', result.enabled)
               this.showNotification(
                 this.t('settings.general.autoStartUpdated'),
-                result.enabled ? this.t('settings.general.autoStartEnabled') : this.t('settings.general.autoStartDisabled')
+                this.t(newValue ? 'settings.general.autoStartEnabled' : 'settings.general.autoStartDisabled')
               )
               operationSucceeded = isSuccessfulNativeResult(result)
             } else {

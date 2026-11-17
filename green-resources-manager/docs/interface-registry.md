@@ -382,12 +382,8 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | `sqliteAddResourceToPage(pageId, resourceType, resourceId)` | `sqlite-add-resource-to-page` | `electron/main.js:493` | src 非测试文本未检出 |
 | `sqliteSavePageResources(pageId, resources)` | `sqlite-save-page-resources` | `electron/main.js:496` | `src/utils/scopedResourceSaver.ts`、`src/components/GenericResourceView.vue` |
 | `sqliteDeleteResource(tableName, resourceId)` | `sqlite-delete-resource` | `electron/main.js:499` | `src/components/GenericResourceView.vue`、`src/pages/DatabaseView.vue` |
-| `sqliteMigrateToJsonFormat()` | `sqlite-migrate-to-json-format` | `electron/main.js:502` | src 非测试文本未检出 |
-| `sqliteMigrateAchievements(customSaveDataPath)` | `sqlite-migrate-achievements` | `electron/main.js:505` | `src/pages/DatabaseView.vue` |
-| `sqliteMigrateSettings(customSaveDataPath)` | `sqlite-migrate-settings` | `electron/main.js:508` | `src/pages/DatabaseView.vue` |
 | `sqliteGetSettings()` | `sqlite-get-settings` | `electron/main.js:511` | `src/utils/SaveManager.ts` |
 | `sqliteSaveSettings(settings)` | `sqlite-save-settings` | `electron/main.js:514` | `src/utils/SaveManager.ts` |
-| `sqliteMigrateUser(customSaveDataPath)` | `sqlite-migrate-user` | `electron/main.js:517` | `src/pages/DatabaseView.vue` |
 | `sqliteGetUser()` | `sqlite-get-user` | `electron/main.js:520` | `src/utils/SaveManager.ts` |
 | `sqliteSaveUser(user)` | `sqlite-save-user` | `electron/main.js:523` | `src/utils/SaveManager.ts` |
 | `activityAdd(input)` | `activity-add` | `electron/main.js:526` | `src/services/ResourceActivityService.ts`、`src/utils/searchResultActions.ts` |
@@ -553,8 +549,8 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | `resizePetWindow(width, height)` | `resize-pet-window` | `electron/window/pet-window.js:634` | src 非测试文本未检出 |
 | `getPetAffection()` | `get-pet-affection` | `electron/window/pet-window.js:616` | src 非测试文本未检出 |
 | `savePetAffection(affection)` | `save-pet-affection` | `electron/window/pet-window.js:682` | src 非测试文本未检出 |
-| `getPetData()` | `get-pet-data` | `electron/window/pet-window.js:593` | `src/composables/pet/usePetData.ts` |
-| `savePetData(data)` | `save-pet-data` | `electron/window/pet-window.js:654` | `src/config/petActivity.ts`、`src/components/pet/PetView.vue`、`src/composables/pet/usePetResourceEarnings.ts` |
+| `getPetData()` | `get-pet-data` | `electron/window/pet-window.js:572` | 保留的桌宠 IPC，当前轻量界面无调用 |
+| `savePetData(data)` | `save-pet-data` | `electron/window/pet-window.js:634` | 保留的桌宠 IPC，当前轻量界面无调用 |
 | `setPetWindowZoom(zoomLevel)` | `set-pet-window-zoom` | `electron/window/pet-window.js:699` | `src/composables/pet/usePetZoom.ts` |
 | `getPetWindowZoom()` | `get-pet-window-zoom` | `electron/window/pet-window.js:708` | `src/composables/pet/usePetZoom.ts` |
 | `adjustPetWindowZoom(delta)` | `adjust-pet-window-zoom` | `electron/window/pet-window.js:716` | src 非测试文本未检出 |

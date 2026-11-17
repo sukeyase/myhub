@@ -183,8 +183,6 @@
     "unavailable": "Resource unavailable"
   },
   "database": {
-    "convert": "Convert old archive to new archive",
-    "converting": "Converting...",
     "enableEditMode": "Enable edit mode",
     "emptyTable": "No data"
   },

@@ -3,7 +3,7 @@
  *
  * 断言：渲染 AppIcon（data-icon-key）、aria 属性、原事件行为保留、输出无 Emoji。
  * 覆盖本轮新增/修改的关键组件：FunStatistic、FunNotification、
- * EarningsResourceItem、UserView、PetMenuShop、PetMenu、FunRate、FunShortcutInput。
+ * UserView、FunRate、FunShortcutInput 和页面管理。
  */
 import { describe, it, expect, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -14,12 +14,8 @@ import FunRate from '../fun-ui/data-input/Rate/FunRate.vue'
 import FunShortcutInput from '../fun-ui/data-input/ShortcutInput/FunShortcutInput.vue'
 import FunButton from '../fun-ui/basic/Button/FunButton.vue'
 import FunEmptyState from '../fun-ui/data-display/EmptyState/FunEmptyState.vue'
-import EarningsResourceItem from '../components/pet/EarningsResourceItem.vue'
-import PetMenuInventory from '../components/pet/PetMenuInventory.vue'
 import PageManagementSettings from '../components/settings/PageManagementSettings.vue'
 import UserView from '../pages/UserView.vue'
-import PetMenuShop from '../components/pet/PetMenuShop.vue'
-import PetMenu from '../components/pet/PetMenu.vue'
 
 // 仅 PageManagementSettings 依赖 PageConfigManager：mock 数据源，纯内存，不触碰 SaveData
 vi.mock('../utils/PageConfigManager', () => {
@@ -92,37 +88,6 @@ describe('Round 2C — FunShortcutInput 编辑图标经 AppIcon 渲染', () => {
   })
 })
 
-describe('Round 2C — EarningsResourceItem 图标经 AppIcon 渲染（规范键）', () => {
-  it('icon=game 渲染 data-icon-key=game，不显示文字键名', () => {
-    const w = mount(EarningsResourceItem, {
-      props: {
-        icon: 'game', label: '游戏数量', count: 3, isLoading: false,
-        lastEarningsTime: null, currentTime: Date.now(),
-      },
-    })
-    const icon = w.find('.earnings-icon svg.app-icon')
-    expect(icon.exists()).toBe(true)
-    expect(icon.attributes('data-icon-key')).toBe('game')
-    expect(icon.attributes('aria-hidden')).toBe('true')
-    expect(w.text()).not.toContain('game')
-    expect(w.text()).toContain('游戏数量')
-    noEmoji(w.html(), 'EarningsResourceItem')
-    w.unmount()
-  })
-
-  it('加载态保留 loading 文案与进度条条件', () => {
-    const w = mount(EarningsResourceItem, {
-      props: {
-        icon: 'novel', label: '小说数量', count: 0, isLoading: true,
-        lastEarningsTime: null, currentTime: Date.now(),
-      },
-    })
-    expect(w.find('.earnings-value.loading').exists()).toBe(true)
-    noEmoji(w.html(), 'EarningsResourceItem-loading')
-    w.unmount()
-  })
-})
-
 describe('Round 2C — UserView 子页导航图标经 AppIcon 渲染', () => {
   it('userTabs 渲染为 AppIcon 规范键（user/trophy/chart），原跳转保留', async () => {
     const pinia = createPinia()
@@ -157,54 +122,8 @@ describe('Round 2C — UserView 子页导航图标经 AppIcon 渲染', () => {
   })
 })
 
-describe('Round 2C — PetMenuShop 商店物品图标经 AppIcon 渲染', () => {
-  it('shopItems 图标渲染为 AppIcon 规范键（apple/gift），购买事件保留', async () => {
-    const w = mount(PetMenuShop, { props: { coins: 200 } })
-    const keys = w.findAll('.item-icon svg.app-icon').map((s) => s.attributes('data-icon-key'))
-    expect(keys).toContain('apple')
-    expect(keys).toContain('gift')
-    noEmoji(w.html(), 'PetMenuShop')
-    // 点击购买发出 buy
-    await w.find('.buy-button').trigger('click')
-    expect(w.emitted('buy')).toBeTruthy()
-    w.unmount()
-  })
-})
-
-describe('Round 2C — PetMenu 侧边栏标签图标经 AppIcon 渲染', () => {
-  it('tabs 渲染为 AppIcon 规范键，保留 tab 切换事件', async () => {
-    const w = mount(PetMenu, {
-      props: {
-        isVisible: true,
-        affectionLevel: 1, affectionExp: 0, affectionExpRequired: 100,
-        affectionExpProgress: 0, affectionTotalExp: 0,
-        appetite: 50, sleepiness: 50, libido: 50,
-        debugMode: false, debugInfo: { mode: 'x', clickData: null },
-        coins: 100,
-        inventoryItems: [],
-        lastEarningsTime: null,
-      },
-      global: {
-        stubs: {
-          PetMenuStatus: true, PetMenuAffection: true, PetMenuShop: true,
-          PetMenuInventory: true, PetMenuEarnings: true, PetMenuRules: true,
-        },
-      },
-    })
-    const keys = w.findAll('.sidebar-icon svg.app-icon').map((s) => s.attributes('data-icon-key'))
-    expect(keys).toEqual(['chart', 'favorites', 'shopping-cart', 'other', 'coins', 'novel'])
-    noEmoji(w.html(), 'PetMenu')
-    // 点击「商店」标签 → 内容区切到商店
-    const shopBtn = w.findAll('.sidebar-item').find((b) => b.text().includes('商店'))
-    expect(shopBtn).toBeTruthy()
-    await shopBtn!.trigger('click')
-    await flushPromises()
-    w.unmount()
-  })
-})
-
 // ---------------------------------------------------------------------------
-// 修复轮：本轮 5 个动态图标组件真实 mount（canonical key → SVG，无键名文本/Emoji）
+// 修复轮：动态图标组件真实 mount（canonical key → SVG，无键名文本/Emoji）
 // ---------------------------------------------------------------------------
 describe('Round 2C 修复轮 — FunButton 图标经 AppIcon 渲染', () => {
   it('icon 渲染为 AppIcon 规范键，不显示键名文字，点击事件保留', async () => {
@@ -269,27 +188,6 @@ describe('Round 2C 修复轮 — FunEmptyState 图标经 AppIcon 渲染', () => 
     const w = mount(FunEmptyState, { props: { icon: '', title: '标题' } })
     expect(w.find('.fun-empty-state__icon svg.app-icon').exists()).toBe(false)
     expect(w.find('.fun-empty-state__icon').text()).toBe('')
-    w.unmount()
-  })
-})
-
-describe('Round 2C 修复轮 — PetMenuInventory 图标经 AppIcon 渲染', () => {
-  it('inventoryItems 图标渲染为 AppIcon 规范键（apple/medicine），使用事件保留', async () => {
-    const w = mount(PetMenuInventory, {
-      props: {
-        inventoryItems: [
-          { id: 'food-1', name: '苹果', count: 2, icon: 'apple', usable: true },
-          { id: 'sleep-1', name: '安眠药', count: 1, icon: 'medicine', usable: true },
-        ],
-      },
-    })
-    const keys = w.findAll('.item-icon svg.app-icon').map((s) => s.attributes('data-icon-key'))
-    expect(keys).toEqual(['apple', 'medicine'])
-    expect(w.text()).not.toContain('apple')
-    expect(w.text()).not.toContain('medicine')
-    noEmoji(w.html(), 'PetMenuInventory')
-    await w.find('.use-button').trigger('click')
-    expect(w.emitted('use')).toBeTruthy()
     w.unmount()
   })
 })
