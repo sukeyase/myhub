@@ -49,11 +49,11 @@ describe('Round 5B-Fix 7 — 收益链路移除 SaveManager 依赖', () => {
     expect(src).toContain('ja')
     expect(src).not.toMatch(/💰/)
   })
-  it('废弃 usePetEarnings.ts 已删除且无残留引用', () => {
+  it('废弃 usePetEarnings.ts 已删除，轻量桌宠不加载收益逻辑', () => {
     expect(existsSync(join(process.cwd(), 'src/composables/pet/usePetEarnings.ts'))).toBe(false)
     const view = read('src/components/pet/PetView.vue')
     expect(view).not.toContain('usePetEarnings')
-    expect(view).toContain('usePetResourceEarnings')
+    expect(view).not.toContain('usePetResourceEarnings')
   })
 })
 

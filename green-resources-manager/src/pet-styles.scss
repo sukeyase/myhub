@@ -1,56 +1,11 @@
-/**
- * 桌宠窗口专用样式
- * 不导入主应用的全局样式，保持窗口透明
- */
-
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-/* Round 5B-Fix 9 Lite：铺满 BrowserWindow（1200x700），保持透明，无横向滚动条 */
 html,
-body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: transparent !important;
-  cursor: default;
-  user-select: none;
-  position: relative;
-  margin: 0;
-  padding: 0;
-}
-
+body,
 #app {
   width: 100%;
   height: 100%;
-  background: transparent !important;
-  position: relative;
+  margin: 0;
   overflow: hidden;
+  background: transparent;
+  pointer-events: none;
+  user-select: none;
 }
-
-/* 全局动画，确保动态创建的元素也能应用 */
-@keyframes debugClickFade {
-  0% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1.5);
-  }
-}
-
-@keyframes debugClickFadeCircle {
-  0% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(2);
-  }
-}
-

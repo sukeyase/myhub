@@ -118,12 +118,13 @@ describe('Round 5B-Fix 9 Lite — PetView 挂载（仅显示）', () => {
     delete (window as any).electronAPI
   })
 
-  it('挂载后不调用 getPetResourceCounts / savePetData，且活动 UI 不渲染', async () => {
+  it('挂载桌宠时不读取、不写入活动数据，也不渲染活动界面', async () => {
     const PetView = (await import('../components/pet/PetView.vue')).default
     const w = mount(PetView as any)
     await flushPromises()
     // 仅显示：不查询资源统计数据库、不保存
     expect(getPetResourceCountsSpy).not.toHaveBeenCalled()
+    expect(getPetDataSpy).not.toHaveBeenCalled()
     expect(savePetDataSpy).not.toHaveBeenCalled()
     // 活动 UI 隐藏
     expect(w.find('.pet-menu').exists()).toBe(false)
