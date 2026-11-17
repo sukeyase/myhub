@@ -1,471 +1,256 @@
-<template> 
-       <div class="menu-bar">
-            <div class="menu-wrapper" :class="{'hide-box-shadow':ifSettingShow}">
-                <div class="icon-wrapper">
-                <span class="icon-bright icon" @click="showSetting(1)"><AppIcon name="sun" decorative size="16" /></span>
-                </div>
-                <div class="icon-wrapper">
-                    <span class="icon-a icon" @click="showSetting(0)">A</span>
-                </div>
-                <!-- 暂时隐藏字体颜色选项 -->
-                <!-- <div class="icon-wrapper">
-                    <span class="icon-color icon" @click="showSetting(2)">🎨</span>
-                </div> -->
-            </div>
-            <transition name="slide-left">
-                <div class="setting-wrapper" v-show="ifSettingShow">
-                <div class="setting-header">
-                    <span class="setting-title">{{ getSettingTitle() }}</span>
-                    <button class="btn-close-setting" @click="hideSetting" title="关闭">
-                        <AppIcon name="close" decorative size="14" />
-                    </button>
-                </div>
-                <div class="setting-font-size" v-if="showTag === 0">
-                    <ul class="font-size-list">
-                        <li 
-                            v-for="(item,index) in fontSizeList" 
-                            :key="index"
-                            class="font-size-item"
-                            :class="{'active': defaultFontSize === item.fontSize}"
-                            @click="setFontSize(item.fontSize)">
-                            <span class="font-size-preview" :style="{fontSize: item.fontSize + 'px'}">A</span>
-                            <span class="font-size-value">{{ item.fontSize }}px</span>
-                            <AppIcon v-if="defaultFontSize === item.fontSize" name="check" decorative size="14" />
-                        </li>
-                    </ul>
-                </div>
-                <div class="setting-theme" v-else-if="showTag === 1">
-                    <div class="setting-theme-item" v-for="(item,index) in themeList" :key="index"
-                    @click="setTheme(index)">
-                        <div class="preview" :style="{background:item.style.body.background}"
-                        :class="{'no-border':item.style.body.background!=='#fff'}"></div>
-                        <div class="text" :class="{'selected':index=== defaultTheme}">{{item.name}}</div>
-                    </div>
-                </div>
-                <div class="setting-font-color" v-else-if="showTag === 2">
-                    <ul class="font-color-list">
-                        <li 
-                            v-for="(item,index) in fontColorList" 
-                            :key="index"
-                            class="font-color-item"
-                            :class="{'active': defaultFontColor === item.color}"
-                            @click="setFontColor(item.color)">
-                            <span class="font-color-preview" :style="{color: item.color}">A</span>
-                            <span class="font-color-name">{{ item.name }}</span>
-                            <AppIcon v-if="defaultFontColor === item.color" name="check" decorative size="14" />
-                        </li>
-                    </ul>
-                </div>
-            </div>
-            </transition>
-       </div>
-</template>
-<script>
+<script setup lang="ts">
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import AppButton from '../common/AppButton.vue'
 import AppIcon from '../common/AppIcon.vue'
+import i18n from '../../locales'
 
-export default {
-    components: {
-        AppIcon
-    },
-    props:{
-        ifTitleAndMenuShow :{
-            type:Boolean,
-            default:false
-        },
-        fontSizeList:Array,
-        defaultFontSize:Number,
-        themeList:Array,
-        defaultTheme:Number,
-        fontColorList:Array,
-        defaultFontColor:String,
-        bookAvailable : {
-            type: Boolean,
-            default:false
-        }
-    },
-    data(){
-        return{
-            ifSettingShow:false,
-            showTag: 0,
-        }
-    },
-    watch:{
-        bookAvailable:{
-            handler:function(){
-                this.getCurrentLocation()
-            }
-        },
-    },
-    methods:{
-        getCurrentLocation(){
-            this.$emit('getCurrentLocation')
-        },
-        jumpTo(target){
-            this.$emit('jumpTo',target)
-        },
-        setTheme(index){
-            this.$emit('setTheme',index)
-        },
-        setFontSize(fontSize){
-            this.$emit('setFontSize',fontSize)
-        },
-        setFontColor(color){
-            this.$emit('setFontColor',color)
-        },
-        showSetting(tag){
-            // 如果点击的是同一个按钮且菜单已打开，则关闭
-            if(this.showTag === tag && this.ifSettingShow){
-                this.hideSetting()
-            } else {
-                this.showTag = tag
-                this.ifSettingShow = true
-            }
-        },
-        getSettingTitle(){
-            switch(this.showTag){
-                case 0:
-                    return '字体大小'
-                case 1:
-                    return '背景颜色'
-                case 2:
-                    return '字体颜色'
-                default:
-                    return '设置'
-            }
-        },
-        hideSetting(){
-            this.ifSettingShow = false
-        }
-    }
+type Setting = 'fontSize' | 'backgroundColor'
+type ReaderTheme = {
+  name: string
+  style: { body: { background: string } }
 }
+
+const props = withDefaults(defineProps<{
+  ifTitleAndMenuShow?: boolean
+  fontSizeList?: { fontSize: number }[]
+  defaultFontSize?: number
+  themeList?: ReaderTheme[]
+  defaultTheme?: number
+  fontColorList?: { name: string; color: string }[]
+  defaultFontColor?: string
+  bookAvailable?: boolean
+}>(), {
+  fontSizeList: () => [],
+  themeList: () => [],
+})
+
+const emit = defineEmits<{
+  getCurrentLocation: []
+  setFontSize: [size: number]
+  setTheme: [index: number]
+  setFontColor: [color: string]
+  jumpTo: [target: string | number]
+}>()
+
+const settings = ['backgroundColor', 'fontSize'] as const
+const openSetting = ref<Setting | null>(null)
+const toolbar = ref<HTMLElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+const panelId = useId()
+const { t } = i18n.global
+const title = computed(() => openSetting.value ? settingLabel(openSetting.value) : '')
+
+function settingLabel(setting: Setting) {
+  return t('settings.novels.' + setting)
+}
+
+function hideSetting() {
+  const setting = openSetting.value
+  if (!setting) return false
+  const focusedInPanel = panel.value?.contains(document.activeElement)
+  openSetting.value = null
+  if (focusedInPanel) toolbar.value?.querySelector<HTMLButtonElement>('[data-setting="' + setting + '"]')?.focus()
+  return true
+}
+
+async function toggleSetting(setting: Setting) {
+  if (openSetting.value === setting) {
+    hideSetting()
+    return
+  }
+
+  openSetting.value = setting
+  await nextTick()
+  if (openSetting.value === setting) {
+    const choice = panel.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+      ?? panel.value?.querySelector<HTMLButtonElement>('.epub-reader-settings__close')
+    choice?.focus()
+  }
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (!openSetting.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  hideSetting()
+}
+
+watch(() => props.bookAvailable, () => emit('getCurrentLocation'))
+
+function jumpTo(target: string | number) {
+  emit('jumpTo', target)
+}
+
+function setFontColor(color: string) {
+  emit('setFontColor', color)
+}
+
+defineExpose({ hideSetting, jumpTo, setFontColor })
 </script>
 
-<style scoped lang='scss'>
-/* Mixin */
-@mixin center() {
+<template>
+  <div class="epub-reader-settings" @keydown.esc="handleEscape">
+    <div ref="toolbar" class="epub-reader-settings__controls">
+      <AppButton
+        v-for="setting in settings"
+        :key="setting"
+        :type="openSetting === setting ? 'secondary' : 'tertiary'"
+        class="epub-reader-settings__trigger"
+        :data-setting="setting"
+        :aria-label="settingLabel(setting)"
+        :title="settingLabel(setting)"
+        :aria-expanded="openSetting === setting"
+        :aria-controls="openSetting === setting ? panelId : undefined"
+        @click="toggleSetting(setting)"
+      >
+        <AppIcon v-if="setting === 'backgroundColor'" name="sun" decorative size="18" />
+        <span v-else aria-hidden="true">Aa</span>
+      </AppButton>
+    </div>
+
+    <section
+      v-if="openSetting"
+      :id="panelId"
+      ref="panel"
+      class="epub-reader-settings__panel"
+      :aria-labelledby="panelId + '-title'"
+    >
+      <header class="epub-reader-settings__header">
+        <h2 :id="panelId + '-title'">{{ title }}</h2>
+        <AppButton
+          type="tertiary"
+          icon="close"
+          class="epub-reader-settings__close"
+          :aria-label="t('common.close')"
+          :title="t('common.close')"
+          @click="hideSetting"
+        />
+      </header>
+
+      <div class="epub-reader-settings__choices">
+        <template v-if="openSetting === 'fontSize'">
+          <AppButton
+            v-for="{ fontSize } in fontSizeList"
+            :key="fontSize"
+            type="secondary"
+            class="epub-reader-settings__option"
+            :aria-pressed="defaultFontSize === fontSize"
+            @click="emit('setFontSize', fontSize)"
+          >
+            <span class="epub-reader-settings__preview" aria-hidden="true" :style="{ fontSize: fontSize + 'px' }">Aa</span>
+            <span class="epub-reader-settings__name">{{ fontSize }} px</span>
+            <AppIcon v-if="defaultFontSize === fontSize" name="check" decorative size="16" />
+          </AppButton>
+        </template>
+
+        <template v-else>
+          <AppButton
+            v-for="(theme, index) in themeList"
+            :key="theme.name"
+            type="secondary"
+            class="epub-reader-settings__option"
+            :aria-pressed="defaultTheme === index"
+            @click="emit('setTheme', index)"
+          >
+            <span
+              class="epub-reader-settings__swatch"
+              aria-hidden="true"
+              :style="{ background: theme.style.body.background }"
+            />
+            <span class="epub-reader-settings__name">{{ theme.name }}</span>
+            <AppIcon v-if="defaultTheme === index" name="check" decorative size="16" />
+          </AppButton>
+        </template>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.epub-reader-settings {
+  position: relative;
+  flex: none;
+  border-inline-start: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.epub-reader-settings__controls {
+  display: grid;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs);
+}
+
+.epub-reader-settings__trigger {
+  inline-size: var(--control-min-block-size, 2.75rem);
+  padding: 0;
+  aspect-ratio: 1;
+}
+
+.epub-reader-settings__panel {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  z-index: 11;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: min(19rem, calc(100vi - 7rem));
+  border-inline-start: 1px solid var(--border-color);
+  background: var(--surface-popover-background, var(--bg-popover));
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+}
+
+.epub-reader-settings__header {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-md);
+  border-block-end: 1px solid var(--border-color);
 }
 
-/* Icon样式 */
-[class^="icon-"], [class*=" icon-"] {
-  display: inline-block;
-  font-style: normal;
-  font-weight: normal;
-  line-height: 1;
-  vertical-align: middle;
+.epub-reader-settings__header h2 {
+  margin: 0;
+  font-size: var(--font-size-md);
 }
 
-.icon {
-  color: #333;
-  font-size: 28px;
-  display: inline-block;
+.epub-reader-settings__choices {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md);
+  min-block-size: 0;
+  overflow-y: auto;
 }
 
-/* 过渡动画 */
-.slide-left-enter, .slide-left-leave-to {
-  transform: translate3d(100%, 0, 0);
-}
-.slide-left-enter-to, .slide-left-leave {
-  transform: translate3d(0, 0, 0);
-}
-.slide-left-enter-active, .slide-left-leave-active {
-  transition: all .3s linear;
+.epub-reader-settings__option {
+  justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
 }
 
-    .menu-bar{
-        position: relative;
-        width: 60px;
-        height: 100%;
-        flex-shrink: 0;
-        background: var(--bg-secondary, #f5f5f5);
-        border-left: 1px solid var(--border-color, #e0e0e0);
-        display: flex;
-        flex-direction: column;
-        
-        .menu-wrapper{
-            display: flex;
-            flex-direction: column;
-            width: 100%;
-            height: 100%;
-            z-index: 10;
-            background: var(--bg-secondary, #f5f5f5);
-            box-shadow: -2px 0 8px rgba(0,0,0,.1);
-            &.hide-box-shadow{
-                box-shadow: none;
-            }
-            .icon-wrapper{
-                flex: 0 0 60px;
-                width: 100%;
-                @include center;
-                cursor: pointer;
-                border-bottom: 1px solid var(--border-color, #e0e0e0);
-                transition: background 0.2s ease;
-                &:hover {
-                    background: var(--bg-tertiary, #e8e8e8);
-                }
-                &:last-child {
-                    border-bottom: none;
-                }
-                .icon {
-                    font-size: 24px;
-                    color: var(--text-primary, #333);
-                }
-                .icon-a{
-                    font-size: 20px;
-                    font-weight: 600;
-                }
-            }
-        }        
-        .setting-wrapper{
-            position: absolute;
-            top: 0;
-            right: 60px;
-            z-index: 11;
-            width: 300px;
-            height: 100%;
-            background: var(--bg-secondary, white);
-            box-shadow: -2px 0 8px rgba(0,0,0,.15);
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-            
-            .setting-header{
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                padding: 15px 20px;
-                border-bottom: 1px solid var(--border-color, #e0e0e0);
-                background: var(--bg-tertiary, #f5f5f5);
-                flex-shrink: 0;
-                
-                .setting-title{
-                    font-size: 16px;
-                    font-weight: 600;
-                    color: var(--text-primary, #333);
-                }
-                
-                .btn-close-setting{
-                    background: none;
-                    border: none;
-                    cursor: pointer;
-                    padding: 4px 8px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    border-radius: 4px;
-                    transition: background 0.2s ease;
-                    
-                    &:hover{
-                        background: var(--bg-secondary, #e8e8e8);
-                    }
-                    
-                    .close-icon{
-                        font-size: 18px;
-                        color: var(--text-secondary, #666);
-                        line-height: 1;
-                    }
-                }
-            }
-            
-            .setting-font-size{
-                display: flex;
-                flex-direction: column;
-                padding: 20px;
-                flex: 1;
-                min-height: 0;
-                overflow: hidden;
-                
-                .font-size-list{
-                    list-style: none;
-                    margin: 0;
-                    padding: 0;
-                    flex: 1;
-                    min-height: 0;
-                    overflow-y: auto;
-                    
-                    .font-size-item{
-                        display: flex;
-                        align-items: center;
-                        padding: 12px 15px;
-                        margin-bottom: 8px;
-                        border: 1px solid var(--border-color, #e0e0e0);
-                        border-radius: 6px;
-                        background: var(--bg-tertiary, #f5f5f5);
-                        cursor: pointer;
-                        transition: all 0.2s ease;
-                        
-                        &:hover{
-                            background: var(--bg-secondary, #e8e8e8);
-                            border-color: var(--accent-color, #66c0f4);
-                        }
-                        
-                        &.active{
-                            background: var(--accent-color, #66c0f4);
-                            border-color: var(--accent-color, #66c0f4);
-                            color: white;
-                            
-                            .font-size-preview{
-                                color: white;
-                            }
-                            
-                            .font-size-value{
-                                color: white;
-                                font-weight: 600;
-                            }
-                            
-                            .font-size-check{
-                                color: white;
-                            }
-                        }
-                        
-                        .font-size-preview{
-                            flex: 0 0 auto;
-                            width: 40px;
-                            text-align: center;
-                            font-weight: 600;
-                            color: var(--text-primary, #333);
-                            margin-right: 15px;
-                        }
-                        
-                        .font-size-value{
-                            flex: 1;
-                            font-size: 14px;
-                            color: var(--text-secondary, #666);
-                        }
-                        
-                        .font-size-check{
-                            flex: 0 0 auto;
-                            width: 20px;
-                            text-align: center;
-                            font-size: 16px;
-                            font-weight: 600;
-                            color: var(--accent-color, #66c0f4);
-                        }
-                    }
-                }
-            }
+.epub-reader-settings__option[aria-pressed="true"] {
+  border-color: var(--color-primary);
+}
 
-            .setting-theme{
-                padding: 20px;
-                display:flex;
-                flex-direction: column;
-                gap: 15px;
-                flex: 1;
-                    .setting-theme-item{
-                    flex: 0 0 auto;
-                    display:flex;
-                    flex-direction:row;
-                    align-items: center;
-                    gap: 10px;
-                    padding: 10px;
-                    box-sizing:border-box;
-                    cursor: pointer;
-                    border: 1px solid var(--border-color, #e0e0e0);
-                    border-radius: 4px;
-                    transition: all 0.2s ease;
-                    &:hover {
-                        background: var(--bg-tertiary, #f5f5f5);
-                    }
-                    .preview{
-                        flex: 0 0 40px;
-                        width: 40px;
-                        height: 40px;
-                        border: 1px solid #ccc;
-                        box-sizing:border-box;
-                        border-radius: 4px;
-                        &.no-border{
-                            border:none
-                        }
-                    }
-                
-                    .text{
-                        flex: 1;
-                        font-size: 16px;
-                        color: var(--text-secondary, #999);
-                        &.selected{
-                            color: var(--text-primary, #333);
-                            font-weight: 600;
-                        }
-                    }
-                }
-            }
+.epub-reader-settings__preview,
+.epub-reader-settings__swatch {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 2rem;
+}
 
-            .setting-font-color{
-                display: flex;
-                flex-direction: column;
-                padding: 20px;
-                flex: 1;
-                min-height: 0;
-                overflow: hidden;
-                
-                .font-color-list{
-                    list-style: none;
-                    margin: 0;
-                    padding: 0;
-                    flex: 1;
-                    min-height: 0;
-                    overflow-y: auto;
-                    
-                    .font-color-item{
-                        display: flex;
-                        align-items: center;
-                        padding: 12px 15px;
-                        margin-bottom: 8px;
-                        border: 1px solid var(--border-color, #e0e0e0);
-                        border-radius: 6px;
-                        background: var(--bg-tertiary, #f5f5f5);
-                        cursor: pointer;
-                        transition: all 0.2s ease;
-                        
-                        &:hover{
-                            background: var(--bg-secondary, #e8e8e8);
-                            border-color: var(--accent-color, #66c0f4);
-                        }
-                        
-                        &.active{
-                            background: var(--accent-color, #66c0f4);
-                            border-color: var(--accent-color, #66c0f4);
-                            
-                            .font-color-preview,
-                            .font-color-name,
-                            .font-color-check{
-                                color: white;
-                            }
-                            
-                            .font-color-name{
-                                font-weight: 600;
-                            }
-                        }
-                        
-                        .font-color-preview{
-                            flex: 0 0 auto;
-                            width: 40px;
-                            text-align: center;
-                            font-weight: 600;
-                            font-size: 18px;
-                            margin-right: 15px;
-                        }
-                        
-                        .font-color-name{
-                            flex: 1;
-                            font-size: 14px;
-                            color: var(--text-secondary, #666);
-                        }
-                        
-                        .font-color-check{
-                            flex: 0 0 auto;
-                            width: 20px;
-                            text-align: center;
-                            font-size: 16px;
-                            font-weight: 600;
-                            color: var(--accent-color, #66c0f4);
-                        }
-                    }
-                }
-            }
-        }
-    }
+.epub-reader-settings__swatch {
+  block-size: 1.5rem;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.epub-reader-settings__name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
 </style>
-

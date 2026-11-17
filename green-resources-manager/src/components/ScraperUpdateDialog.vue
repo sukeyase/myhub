@@ -1,266 +1,341 @@
 <template>
-  <div v-if="visible" class="modal-overlay" @mousedown="handleOverlayMouseDown">
-    <div class="modal-content scraper-dialog" @mousedown.stop>
-      <div class="modal-header">
-        <h3>刮削补全</h3>
-        <button class="btn-close" @click="handleCancel" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
-      </div>
-      <div class="modal-body">
-        <p v-if="matches.length === 0" class="empty-hint">未找到匹配的刮削数据</p>
-        <template v-else>
-          <p class="match-summary">找到 {{ matches.length }} 条匹配的刮削数据{{ matches.length > 1 ? '，请选择一条应用' : '' }}</p>
-          <div v-if="matches.length > 1" class="match-list">
-            <label
-              v-for="(m, idx) in matches"
-              :key="m._id"
-              class="match-item"
-              :class="{ selected: selectedIndex === idx }"
-            >
-              <input type="radio" :value="idx" v-model="selectedIndex" />
-              <span class="match-name">{{ getMatchName(m) }}</span>
-              <span class="match-type">{{ getMatchTypeLabel(m.matchType) }}</span>
-            </label>
-          </div>
-          <div v-else class="match-single">
-            <span class="match-name">{{ getMatchName(matches[0]) }}</span>
-            <span class="match-type">{{ getMatchTypeLabel(matches[0].matchType) }}</span>
-          </div>
-          <div v-if="selectedMatch" class="update-preview">
-            <h4>更新内容（将补全以下空字段）：</h4>
-            <div class="diff-list">
-              <div
-                v-for="entry in updateEntries"
-                :key="entry.key"
-                class="diff-row"
-              >
-                <span class="field-key">{{ entry.key }}</span>
-                <span class="field-value">{{ formatValue(entry.value) }}</span>
+  <Teleport to="body">
+    <div
+      v-if="visible"
+      ref="dialog"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+      tabindex="-1"
+      @keydown.esc.capture.stop.prevent="cancel"
+    >
+      <AppModal
+        :model-value="true"
+        :title="title"
+        :close-label="$t('common.close')"
+        max-width="38rem"
+        @update:model-value="handleVisibilityChange"
+      >
+        <div class="scraper-update-dialog__body">
+          <p v-if="!selectedOption" class="scraper-update-dialog__hint" role="status">未找到匹配的刮削数据</p>
+          <template v-else>
+            <fieldset v-if="options.length > 1" class="scraper-update-dialog__choices">
+              <legend>找到 {{ options.length }} 条匹配的刮削数据，请选择一条应用</legend>
+              <div class="scraper-update-dialog__list">
+                <label
+                  v-for="({ match, name, type }, index) in options"
+                  :key="match._id"
+                  class="scraper-update-dialog__match"
+                  :class="{ 'scraper-update-dialog__match--selected': index === activeIndex }"
+                >
+                  <input
+                    v-model="activeIndex"
+                    type="radio"
+                    :name="choiceGroup"
+                    :value="index"
+                    :tabindex="index === activeIndex ? 0 : -1"
+                  />
+                  <span class="scraper-update-dialog__match-details">
+                    <span class="scraper-update-dialog__name">{{ name }}</span>
+                    <span v-if="type" class="scraper-update-dialog__type">{{ type }}</span>
+                  </span>
+                </label>
               </div>
-              <p v-if="updateEntries.length === 0" class="no-update">主存档已有完整数据，无需更新</p>
+            </fieldset>
+            <div v-else class="scraper-update-dialog__single">
+              <p class="scraper-update-dialog__hint">找到 1 条匹配的刮削数据</p>
+              <div class="scraper-update-dialog__match-details">
+                <span class="scraper-update-dialog__name">{{ selectedOption.name }}</span>
+                <span v-if="selectedOption.type" class="scraper-update-dialog__type">{{ selectedOption.type }}</span>
+              </div>
             </div>
-          </div>
-          <p class="update-question">是否更新？</p>
+
+            <section class="scraper-update-dialog__preview" :aria-labelledby="previewHeadingId">
+              <h4 :id="previewHeadingId">更新预览</h4>
+              <p class="scraper-update-dialog__hint" role="status">
+                <template v-if="!selectedOption.data">无法读取这条刮削数据</template>
+                <template v-else-if="updateEntries.length">将补全 {{ updateEntries.length }} 个空字段</template>
+                <template v-else>主存档已有完整数据，无需更新</template>
+              </p>
+              <dl v-if="updateEntries.length" class="scraper-update-dialog__fields">
+                <div v-for="{ key, value } in updateEntries" :key="key" class="scraper-update-dialog__field">
+                  <dt>{{ key }}</dt>
+                  <dd>{{ formatValue(value) }}</dd>
+                </div>
+              </dl>
+            </section>
+          </template>
+        </div>
+
+        <template #footer>
+          <AppButton type="secondary" class="scraper-update-dialog__cancel" @click="cancel">取消</AppButton>
+          <AppButton type="primary" :disabled="updateEntries.length === 0" @click="confirm">更新</AppButton>
         </template>
-      </div>
-      <div class="modal-footer">
-        <button class="btn-cancel" @click="handleCancel">取消</button>
-        <button
-          class="btn-confirm"
-          :disabled="matches.length === 0 || (selectedMatch && updateEntries.length === 0)"
-          @click="handleConfirm"
-        >
-          更新
-        </button>
-      </div>
+      </AppModal>
     </div>
-  </div>
+  </Teleport>
 </template>
 
-<script>
-// 刮削数据专有字段，不写入主存档
-const SCRAPER_ONLY_KEYS = ['resourceFileName', 'resourceFolderName']
-import AppIcon from './common/AppIcon.vue'
+<script setup lang="ts">
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import AppButton from './common/AppButton.vue'
+import AppModal from './common/AppModal.vue'
+import { activateFocusTrap, isolateBackground } from '../utils/modalFocus'
 
-export default {
-  name: 'ScraperUpdateDialog',
-  components: { AppIcon },
-  props: {
-    visible: { type: Boolean, default: false },
-    matches: { type: Array, default: () => [] },
-    currentItem: { type: Object, default: null }
-  },
-  emits: ['confirm', 'cancel'],
-  data() {
-    return { selectedIndex: 0 }
-  },
-  computed: {
-    selectedMatch() {
-      if (this.matches.length === 0) return null
-      return this.matches[this.selectedIndex] ?? this.matches[0]
-    },
-    updateEntries() {
-      if (!this.selectedMatch || !this.currentItem) return []
-      let scraped
-      try {
-        scraped = typeof this.selectedMatch.jsonData === 'string'
-          ? JSON.parse(this.selectedMatch.jsonData)
-          : this.selectedMatch.jsonData
-      } catch (e) {
-        return []
-      }
-      const entries = []
-      for (const [key, value] of Object.entries(scraped)) {
-        if (key === 'id' || SCRAPER_ONLY_KEYS.includes(key)) continue
-        const current = this.getCurrentValue(this.currentItem, key)
-        const isEmpty = current === null || current === undefined || current === ''
-        const hasNew = value !== null && value !== undefined && value !== ''
-        if (isEmpty && hasNew) {
-          entries.push({ key, value })
-        }
-      }
-      return entries
-    }
-  },
-  watch: {
-    matches() {
-      this.selectedIndex = 0
-    }
-  },
-  methods: {
-    getMatchName(m) {
-      try {
-        const d = typeof m.jsonData === 'string' ? JSON.parse(m.jsonData) : m.jsonData
-        return d?.name || d?.resourcePath || `刮削 #${m._id}`
-      } catch (e) {
-        return `刮削 #${m._id}`
-      }
-    },
-    getMatchTypeLabel(type) {
-      const map = { name: '同名', folder: '同文件夹', 'name+folder': '同名+同文件夹' }
-      return map[type] || ''
-    },
-    getCurrentValue(item, key) {
-      if (!item) return undefined
-      const v = item[key]
-      if (v && typeof v === 'object' && 'value' in v) return v.value
-      return v
-    },
-    formatValue(v) {
-      if (typeof v === 'object') return JSON.stringify(v)
-      return String(v)
-    },
-    handleConfirm() {
-      if (this.selectedMatch && this.updateEntries.length > 0) {
-        this.$emit('confirm', this.selectedMatch)
-      } else if (this.selectedMatch && this.updateEntries.length === 0) {
-        this.$emit('cancel')
-      }
-    },
-    handleCancel() {
-      this.$emit('cancel')
-    },
-    handleOverlayMouseDown(event) {
-      if (event.target === event.currentTarget) this.handleCancel()
-    }
+interface ScraperMatch {
+  _id: string | number
+  jsonData?: unknown
+  matchType?: string
+}
+
+const props = withDefaults(defineProps<{
+  visible?: boolean
+  matches?: ScraperMatch[]
+  currentItem?: Record<string, unknown> | null
+}>(), {
+  visible: false,
+  matches: () => [],
+  currentItem: null,
+})
+
+const emit = defineEmits<{ confirm: [match: ScraperMatch]; cancel: [] }>()
+const title = '刮削补全'
+const id = useId()
+const choiceGroup = `scraper-match-${id}`
+const previewHeadingId = `scraper-preview-${id}`
+const matchTypes = new Map([
+  ['name', '同名'],
+  ['folder', '同文件夹'],
+  ['name+folder', '同名+同文件夹'],
+])
+// 与刮削库写入规则一致，身份字段、匹配字段和保留键不出现在补全预览。
+const excludedKeys = new Set([
+  'id', 'resourceType', 'resource_type', 'resourceFileName', 'resourceFolderName',
+  '__proto__', 'constructor', 'prototype',
+])
+
+const dialog = ref<HTMLElement | null>(null)
+const selectedIndex = ref(0)
+const activeIndex = computed({
+  get: () => props.matches[selectedIndex.value] ? selectedIndex.value : 0,
+  set: (index: number) => { selectedIndex.value = index },
+})
+const options = computed(() => props.matches.map(match => {
+  const data = readRecord(match.jsonData)
+  return {
+    match,
+    data,
+    name: data?.name || data?.resourcePath || `刮削 #${match._id}`,
+    type: matchTypes.get(match.matchType ?? ''),
+  }
+}))
+const selectedOption = computed(() => options.value[activeIndex.value])
+const updateEntries = computed(() => {
+  const currentItem = props.currentItem
+  const data = selectedOption.value?.data
+  if (!currentItem || !data) return []
+
+  const entries = []
+  for (const [key, value] of Object.entries(data)) {
+    if (excludedKeys.has(key) || isEmpty(value)) continue
+    const field = currentItem[key]
+    const current = field && typeof field === 'object' && 'value' in field ? field.value : field
+    if (isEmpty(current)) entries.push({ key, value })
+  }
+  return entries
+})
+
+function readRecord(input: unknown): Record<string, unknown> | null {
+  try {
+    const value: unknown = typeof input === 'string' ? JSON.parse(input) : input
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+  } catch {
+    return null
   }
 }
+
+function isEmpty(value: unknown) {
+  return value === null || value === undefined || value === ''
+}
+
+function formatValue(value: unknown) {
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
+function confirm() {
+  const match = selectedOption.value?.match
+  if (match && updateEntries.value.length) emit('confirm', match)
+}
+
+function cancel() {
+  emit('cancel')
+}
+
+function handleVisibilityChange(visible: boolean) {
+  if (!visible) cancel()
+}
+
+watch(() => props.matches, () => { selectedIndex.value = 0 })
+
+watch(() => props.visible, (visible, _, onCleanup) => {
+  if (!visible) return
+
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  let release: (() => void) | undefined
+  let active = true
+  onCleanup(() => {
+    active = false
+    release?.()
+    if (opener?.isConnected) opener.focus()
+  })
+
+  void nextTick(() => {
+    const host = dialog.value
+    if (!active || !host) return
+    const initialFocus = host.querySelector<HTMLElement>('input[type="radio"]:checked') ??
+      host.querySelector<HTMLElement>('.scraper-update-dialog__cancel') ?? host
+    const releaseTrap = activateFocusTrap({ container: host, initialFocus })
+    const restoreBackground = isolateBackground({ root: document.body, modalElement: host })
+    release = () => {
+      releaseTrap()
+      restoreBackground()
+    }
+  })
+}, { immediate: true, flush: 'post' })
 </script>
 
 <style scoped>
-.modal-overlay {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
+.scraper-update-dialog__body,
+.scraper-update-dialog__list,
+.scraper-update-dialog__single,
+.scraper-update-dialog__preview {
+  display: grid;
+  min-inline-size: 0;
 }
-.modal-content {
-  background: var(--bg-primary);
-  border-radius: 12px;
-  border: 1px solid var(--border-color);
-  max-width: 520px;
-  width: 90%;
-  max-height: 85vh;
-  overflow-y: auto;
-  box-shadow: 0 20px 40px var(--shadow-dark);
+
+.scraper-update-dialog__body {
+  gap: var(--spacing-lg);
 }
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-.modal-header h3 { margin: 0; font-size: 18px; color: var(--text-primary); }
-.modal-body { padding: 20px; }
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--border-color);
-}
-.empty-hint { color: var(--text-secondary); margin: 0; }
-.match-summary { margin: 0 0 12px 0; color: var(--text-primary); }
-.match-list { margin-bottom: 16px; }
-.match-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  margin-bottom: 4px;
-}
-.match-item:hover, .match-item.selected { background: var(--bg-secondary); }
-.match-item input { cursor: pointer; }
-.match-name { flex: 1; color: var(--text-primary); }
-.match-type {
-  font-size: 12px;
+
+.scraper-update-dialog__hint,
+.scraper-update-dialog__choices legend {
+  margin: 0;
   color: var(--text-secondary);
-  background: var(--bg-tertiary);
-  padding: 2px 8px;
-  border-radius: 4px;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
 }
-.match-single {
+
+.scraper-update-dialog__choices {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.scraper-update-dialog__choices legend {
+  margin-block-end: var(--spacing-sm);
+  padding: 0;
+}
+
+.scraper-update-dialog__list,
+.scraper-update-dialog__single,
+.scraper-update-dialog__preview {
+  gap: var(--spacing-sm);
+}
+
+.scraper-update-dialog__match,
+.scraper-update-dialog__single,
+.scraper-update-dialog__preview {
+  padding: var(--spacing-md);
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-md);
+  background: var(--surface-card-background, var(--bg-card));
+}
+
+.scraper-update-dialog__match {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  margin-bottom: 16px;
+  gap: var(--spacing-md);
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: var(--control-min-block-size);
+  cursor: pointer;
 }
-.update-preview { margin: 16px 0; }
-.update-preview h4 { margin: 0 0 10px 0; font-size: 14px; color: var(--text-primary); }
-.diff-list {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 12px;
-  max-height: 200px;
-  overflow-y: auto;
+
+.scraper-update-dialog__match:hover {
+  background: var(--action-secondary-bg);
 }
-.diff-row {
+
+.scraper-update-dialog__match--selected {
+  border-color: var(--color-primary);
+  background: var(--action-secondary-hover);
+}
+
+.scraper-update-dialog__match:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.scraper-update-dialog__match input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: inherit;
+}
+
+.scraper-update-dialog__match-details {
   display: flex;
-  gap: 12px;
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-.diff-row:last-child { margin-bottom: 0; }
-.field-key { min-width: 100px; color: var(--text-secondary); }
-.field-value {
   flex: 1;
-  word-break: break-all;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-xs) var(--spacing-md);
+  min-inline-size: 0;
+}
+
+.scraper-update-dialog__name {
+  min-inline-size: 0;
   color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
 }
-.no-update { margin: 0; color: var(--text-secondary); font-size: 13px; }
-.update-question { text-align: center; margin: 16px 0 0 0; font-weight: 500; color: var(--text-primary); }
-.btn-cancel, .btn-confirm {
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-size: 14px;
-  cursor: pointer;
-}
-.btn-cancel {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-}
-.btn-confirm {
-  background: var(--accent-color);
-  color: var(--action-accent-fg);
-  border: none;
-}
-.btn-confirm:hover:not(:disabled) { background: var(--accent-hover); }
-.btn-confirm:disabled { opacity: 0.6; cursor: not-allowed; }
-.btn-close {
-  background: none;
-  border: none;
-  font-size: 18px;
-  cursor: pointer;
+
+.scraper-update-dialog__type {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
+  background: var(--action-secondary-bg);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.scraper-update-dialog__preview h4,
+.scraper-update-dialog__fields,
+.scraper-update-dialog__field dd {
+  margin: 0;
+}
+
+.scraper-update-dialog__preview h4 {
+  font-size: var(--font-size-md);
+}
+
+.scraper-update-dialog__field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--spacing-md);
+  padding-block: var(--spacing-sm);
+  border-block-start: 1px solid var(--surface-border-color, var(--border-color));
+  font-size: var(--font-size-base);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.scraper-update-dialog__field dt {
+  color: var(--text-secondary);
+}
+
+.scraper-update-dialog__field dd {
+  white-space: pre-wrap;
 }
 </style>

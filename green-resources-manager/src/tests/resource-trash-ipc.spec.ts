@@ -193,6 +193,19 @@ function makeFixture(options: FixtureOptions = {}) {
   return { service, payload, db, volume, filesystem, directoryFilesystem, resolver, shell }
 }
 
+function makeDirectoryFixture(inspectDirectory: NonNullable<FixtureOptions['inspectDirectory']>) {
+  const directoryPath = 'D:\\Media\\Collections\\comic'
+  return makeFixture({
+    payload: {
+      id: 'resource-1',
+      resourceType: 'manga',
+      resourcePath: directoryPath,
+      storageBinding: makeStorageBinding('directory'),
+    },
+    inspectDirectory,
+  })
+}
+
 function requestFor(resourceType = 'website', resourceId = 'resource-1') {
   return { resourceRef: { resourceType, resourceId } }
 }
@@ -454,6 +467,83 @@ describe('resource trash IPC service', () => {
     expect(fixture.directoryFilesystem.inspectDirectory).toHaveBeenCalledTimes(2)
     expect(fixture.shell.trashItem).toHaveBeenCalledTimes(1)
     expect(fixture.shell.trashItem).toHaveBeenCalledWith(directoryPath)
+  })
+
+  it('allows changed ancestor metadata when preview and commit retain the same directory identities', async () => {
+    const fixture = makeDirectoryFixture((filePath, callIndex) => {
+      const inspection = makeDirectoryInspection(filePath)
+      if (callIndex === 1) {
+        const parent = inspection.parentChain[inspection.parentChain.length - 1].identity
+        Object.assign(parent, { size: '2049', mtimeNs: '2000', ctimeNs: '1900', nlink: '3' })
+      }
+      return inspection
+    })
+    const owner = makeOwner()
+    const preview = await fixture.service.preview(owner, requestFor('manga'))
+    expect(preview).toMatchObject({ ok: true, targetKind: 'directory' })
+
+    const result = await fixture.service.commit(owner, { previewToken: previewToken(preview) })
+
+    expect(result).toMatchObject({ ok: true, targetKind: 'directory' })
+    expect(fixture.directoryFilesystem.inspectDirectory).toHaveBeenCalledTimes(2)
+    expect(fixture.shell.trashItem).toHaveBeenCalledOnce()
+    expect(fixture.shell.trashItem).toHaveBeenCalledWith('D:\\Media\\Collections\\comic')
+  })
+
+  it.each(['path', 'dev', 'ino'])('rejects a changed ancestor %s between preview and commit', async field => {
+    const fixture = makeDirectoryFixture((filePath, callIndex) => {
+      const inspection = makeDirectoryInspection(filePath)
+      if (callIndex === 1) {
+        const parent = inspection.parentChain[inspection.parentChain.length - 1]
+        if (field === 'path') parent.path = 'D:\\Media\\Replaced'
+        if (field === 'dev') parent.identity.dev = 'replaced-volume'
+        if (field === 'ino') parent.identity.ino = 'replaced-ancestor'
+      }
+      return inspection
+    })
+    const owner = makeOwner()
+    const preview = await fixture.service.preview(owner, requestFor('manga'))
+    expect(preview).toMatchObject({ ok: true, targetKind: 'directory' })
+
+    const result = await fixture.service.commit(owner, { previewToken: previewToken(preview) })
+
+    expect(result).toEqual({ ok: false, code: 'PREVIEW_STALE' })
+    expect(fixture.shell.trashItem).not.toHaveBeenCalled()
+  })
+
+  it.each(['target', 'child directory', 'child file'])('rejects changed %s metadata between preview and commit', async entry => {
+    const fixture = makeDirectoryFixture((filePath, callIndex) => {
+      const inspection = makeDirectoryInspection(filePath)
+      if (callIndex === 1) {
+        if (entry === 'target') inspection.rootIdentity.ctimeNs = '1900'
+        if (entry === 'child directory') inspection.manifest[0].ctimeNs = '1900'
+        if (entry === 'child file') inspection.manifest[1].ctimeNs = '1900'
+      }
+      return inspection
+    })
+    const owner = makeOwner()
+    const preview = await fixture.service.preview(owner, requestFor('manga'))
+    expect(preview).toMatchObject({ ok: true, targetKind: 'directory' })
+
+    const result = await fixture.service.commit(owner, { previewToken: previewToken(preview) })
+
+    expect(result).toEqual({ ok: false, code: 'PREVIEW_STALE' })
+    expect(fixture.shell.trashItem).not.toHaveBeenCalled()
+  })
+
+  it('rejects a reparse point reported by the directory inspector before commit', async () => {
+    const fixture = makeDirectoryFixture((filePath, callIndex) => callIndex === 0
+      ? makeDirectoryInspection(filePath)
+      : { ok: false, code: 'REPARSE_POINT' })
+    const owner = makeOwner()
+    const preview = await fixture.service.preview(owner, requestFor('manga'))
+    expect(preview).toMatchObject({ ok: true, targetKind: 'directory' })
+
+    const result = await fixture.service.commit(owner, { previewToken: previewToken(preview) })
+
+    expect(result).toEqual({ ok: false, code: 'REPARSE_POINT' })
+    expect(fixture.directoryFilesystem.inspectDirectory).toHaveBeenCalledTimes(2)
+    expect(fixture.shell.trashItem).not.toHaveBeenCalled()
   })
 
   it('switches an unbound directory-capable resource only after the regular inspector affirms a directory', async () => {

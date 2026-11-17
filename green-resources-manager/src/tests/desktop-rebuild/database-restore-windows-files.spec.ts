@@ -14,6 +14,9 @@ const { createDatabaseRestoreWindowsFiles, inspectWindowsDirectoryManifest } = r
   createDatabaseRestoreWindowsFiles: (options: unknown) => any
   inspectWindowsDirectoryManifest: (value: string, options?: Record<string, unknown>) => Promise<any>
 }
+const { createResourceTrashService } = requireFromTest('../../../electron/ipc/resource-trash-handlers') as {
+  createResourceTrashService: (options: Record<string, unknown>) => any
+}
 
 const fixturePrefix = 'grm-database-restore-windows-files-20261024-'
 const markerName = '.grm-owned-fixture'
@@ -1007,6 +1010,207 @@ describe.runIf(process.platform === 'win32')('Windows restore file owner (unwire
       expect(Buffer.byteLength(jsonAsAscii(paths), 'utf8')).toBeLessThanOrEqual(32 * 1024)
     }
     expect(attributeSpy.mock.calls.length).toBe(spawnCallsBefore)
+  })
+
+  it('allows real sibling changes during inspection and between preview and commit', async () => {
+    const directory = path.join(root, 'owned-collection')
+    const child = path.join(directory, 'issue.cbz')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(child, syntheticBytes, { flag: 'wx' })
+    const nativePromises = fs.promises
+    let beforeDuringScan: any
+    let afterDuringScan: any
+    let changedDuringScan = false
+    const fsApi = {
+      lstat: nativePromises.lstat.bind(nativePromises),
+      realpath: nativePromises.realpath.bind(nativePromises),
+      opendir: async (filePath: string) => {
+        if (!changedDuringScan && samePath(filePath, directory)) {
+          changedDuringScan = true
+          beforeDuringScan = fs.lstatSync(root, { bigint: true })
+          await new Promise(resolve => setTimeout(resolve, 30))
+          fs.writeFileSync(path.join(root, 'unrelated-during-scan.txt'), 'sibling', { flag: 'wx' })
+          afterDuringScan = fs.lstatSync(root, { bigint: true })
+        }
+        return nativePromises.opendir(filePath)
+      },
+    }
+    const handoff = vi.fn(async () => undefined)
+    const driveLetter = path.win32.parse(directory).root.slice(0, 2).toUpperCase()
+    const service = createResourceTrashService({
+      platform: 'win32',
+      pathApi: path.win32,
+      readResource: async () => ({
+        rowId: 'owned-manga',
+        payload: { id: 'owned-manga', resourceType: 'manga', resourcePath: directory, storageBinding: null },
+      }),
+      listStorageVolumes: async () => ({ success: true, data: [{
+        stableId: 'owned-volume', identitySource: 'volume-guid', identityReliable: true,
+        driveLetters: [driveLetter], isReady: true, fileSystem: 'NTFS', volumeLabel: 'Owned fixture',
+      }] }),
+      getProtectedRoots: () => [path.join(root, 'protected-fixture')],
+      inspectPath: async (filePath: string) => ({ ok: false, code: 'DIRECTORY_TARGET', path: filePath }),
+      inspectDirectory: (filePath: string) => inspectWindowsDirectoryManifest(filePath, { fsApi }),
+      trashItem: handoff,
+      now: () => 1_000,
+      createPreviewToken: () => 'owned-preview-token-0001',
+    })
+    const event = { sender: {}, senderFrame: { parent: null } }
+    const preview = await service.preview(event, { resourceRef: { resourceType: 'manga', resourceId: 'owned-manga' } })
+
+    expect(preview).toMatchObject({ ok: true, targetKind: 'directory', fileCount: 1, sizeBytes: syntheticBytes.length })
+    expect(changedDuringScan).toBe(true)
+    expect([afterDuringScan.dev, afterDuringScan.ino]).toEqual([beforeDuringScan.dev, beforeDuringScan.ino])
+    expect([afterDuringScan.mtimeNs, afterDuringScan.ctimeNs]).not.toEqual([beforeDuringScan.mtimeNs, beforeDuringScan.ctimeNs])
+
+    const beforeCommit = fs.lstatSync(root, { bigint: true })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    fs.writeFileSync(path.join(root, 'unrelated-before-commit.txt'), 'another sibling', { flag: 'wx' })
+    const afterCommit = fs.lstatSync(root, { bigint: true })
+    expect([afterCommit.dev, afterCommit.ino]).toEqual([beforeCommit.dev, beforeCommit.ino])
+    expect([afterCommit.mtimeNs, afterCommit.ctimeNs]).not.toEqual([beforeCommit.mtimeNs, beforeCommit.ctimeNs])
+
+    const result = await service.commit(event, { previewToken: preview.previewToken })
+
+    expect(result).toMatchObject({ ok: true, targetKind: 'directory', targetPath: directory, fileCount: 1 })
+    expect(handoff).toHaveBeenCalledOnce()
+    expect(handoff).toHaveBeenCalledWith(directory)
+    expect(fs.readFileSync(child).equals(syntheticBytes)).toBe(true)
+  }, 90_000)
+
+  it('rejects a real ancestor directory swap during the final recheck', async () => {
+    const ancestor = path.join(root, 'ancestor')
+    const parked = path.join(root, 'parked-ancestor')
+    const directory = path.join(ancestor, 'collection')
+    fs.mkdirSync(directory, { recursive: true })
+    fs.writeFileSync(path.join(directory, 'issue.cbz'), syntheticBytes, { flag: 'wx' })
+    let ancestorQueries = 0
+    let previousIno: bigint | undefined
+    let replacementIno: bigint | undefined
+    const queryAttributes = async (paths: string[]) => {
+      if (paths.length === 1 && samePath(paths[0], ancestor) && ++ancestorQueries === 2) {
+        previousIno = fs.lstatSync(ancestor, { bigint: true }).ino
+        fs.renameSync(ancestor, parked)
+        fs.mkdirSync(ancestor)
+        fs.renameSync(path.join(parked, 'collection'), directory)
+        replacementIno = fs.lstatSync(ancestor, { bigint: true }).ino
+      }
+      return mockedAttributeMap(paths)
+    }
+
+    const result = await inspectWindowsDirectoryManifest(directory, { platform: 'win32', queryAttributes })
+
+    expect(ancestorQueries).toBe(2)
+    expect(previousIno).toBeDefined()
+    expect(replacementIno).toBeDefined()
+    expect(replacementIno).not.toBe(previousIno)
+    expect(result).toEqual({ ok: false, code: 'DIRECTORY_CHANGED' })
+    expect(fs.readFileSync(path.join(directory, 'issue.cbz')).equals(syntheticBytes)).toBe(true)
+  })
+
+  it('rejects an ancestor newly marked as a reparse point on the final recheck', async () => {
+    const ancestor = path.join(root, 'ancestor')
+    const directory = path.join(ancestor, 'collection')
+    fs.mkdirSync(directory, { recursive: true })
+    let ancestorQueries = 0
+    const queryAttributes = async (paths: string[]) => {
+      if (paths.length === 1 && samePath(paths[0], ancestor) && ++ancestorQueries === 2) {
+        attributeOverrides.set(pathKey(ancestor), 0x10 | reparsePoint)
+      }
+      return mockedAttributeMap(paths)
+    }
+
+    const result = await inspectWindowsDirectoryManifest(directory, { platform: 'win32', queryAttributes })
+
+    expect(ancestorQueries).toBe(2)
+    expect(result).toEqual({ ok: false, code: 'REPARSE_POINT' })
+  })
+
+  it('rejects a real ancestor junction swapped in during the final recheck', async () => {
+    const ancestor = path.join(root, 'ancestor')
+    const parked = path.join(root, 'parked-ancestor')
+    const directory = path.join(ancestor, 'collection')
+    fs.mkdirSync(directory, { recursive: true })
+    fs.writeFileSync(path.join(directory, 'issue.cbz'), syntheticBytes, { flag: 'wx' })
+    let ancestorQueries = 0
+    let junctionCreated = false
+    const queryAttributes = async (paths: string[]) => {
+      if (paths.length === 1 && samePath(paths[0], ancestor) && ++ancestorQueries === 2) {
+        fs.renameSync(ancestor, parked)
+        fs.symlinkSync(parked, ancestor, 'junction')
+        junctionCreated = true
+      }
+      // The seam deliberately omits the reparse attribute for a symlink; the
+      // independent lstat/realpath check must still reject the redirect.
+      return mockedAttributeMap(paths)
+    }
+
+    try {
+      const result = await inspectWindowsDirectoryManifest(directory, { platform: 'win32', queryAttributes })
+
+      expect(ancestorQueries).toBe(2)
+      expect(fs.lstatSync(ancestor).isSymbolicLink()).toBe(true)
+      expect(samePath(fs.realpathSync.native(ancestor), parked)).toBe(true)
+      expect(result).toEqual({ ok: false, code: 'REPARSE_POINT' })
+    } finally {
+      if (junctionCreated) {
+        if (!fs.lstatSync(ancestor).isSymbolicLink() || !samePath(fs.realpathSync.native(ancestor), parked)) {
+          throw new Error('Refusing to remove an unexpected fixture path.')
+        }
+        fs.rmdirSync(ancestor)
+      }
+    }
+  })
+
+  it('rejects target directory contents changed after enumeration', async () => {
+    const directory = path.join(root, 'collection')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(path.join(directory, 'issue.cbz'), syntheticBytes, { flag: 'wx' })
+    let parentQueries = 0
+    let before: any
+    let after: any
+    const queryAttributes = async (paths: string[]) => {
+      if (paths.length === 1 && samePath(paths[0], root) && ++parentQueries === 2) {
+        before = fs.lstatSync(directory, { bigint: true })
+        await new Promise(resolve => setTimeout(resolve, 30))
+        fs.writeFileSync(path.join(directory, 'late.cbz'), 'late', { flag: 'wx' })
+        after = fs.lstatSync(directory, { bigint: true })
+      }
+      return mockedAttributeMap(paths)
+    }
+
+    const result = await inspectWindowsDirectoryManifest(directory, { platform: 'win32', queryAttributes })
+
+    expect(parentQueries).toBe(2)
+    expect([after.dev, after.ino]).toEqual([before.dev, before.ino])
+    expect([after.mtimeNs, after.ctimeNs]).not.toEqual([before.mtimeNs, before.ctimeNs])
+    expect(result).toEqual({ ok: false, code: 'DIRECTORY_CHANGED' })
+  })
+
+  it('rejects a descendant file changed after enumeration', async () => {
+    const directory = path.join(root, 'collection')
+    const child = path.join(directory, 'issue.cbz')
+    fs.mkdirSync(directory)
+    fs.writeFileSync(child, syntheticBytes, { flag: 'wx' })
+    let childQueries = 0
+    let before: any
+    let after: any
+    const queryAttributes = async (paths: string[]) => {
+      if (paths.length === 1 && samePath(paths[0], child) && ++childQueries === 2) {
+        before = fs.lstatSync(child, { bigint: true })
+        await new Promise(resolve => setTimeout(resolve, 30))
+        fs.writeFileSync(child, Buffer.alloc(syntheticBytes.length, 0x61))
+        after = fs.lstatSync(child, { bigint: true })
+      }
+      return mockedAttributeMap(paths)
+    }
+
+    const result = await inspectWindowsDirectoryManifest(directory, { platform: 'win32', queryAttributes })
+
+    expect(childQueries).toBe(2)
+    expect([after.dev, after.ino, after.size]).toEqual([before.dev, before.ino, before.size])
+    expect([after.mtimeNs, after.ctimeNs]).not.toEqual([before.mtimeNs, before.ctimeNs])
+    expect(result).toEqual({ ok: false, code: 'FILE_CHANGED' })
   })
 
   it('uses execFile asynchronously with the same fixed script and bounded options for directory queries', async () => {

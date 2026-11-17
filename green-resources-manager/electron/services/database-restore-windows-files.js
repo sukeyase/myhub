@@ -643,7 +643,12 @@ async function inspectWindowsDirectoryManifest(value, options = {}) {
       const attributes = await queryDirectoryAttributes([parentPath], queryAttributes, checkBudget)
       const current = await observeDirectoryPathAsync(parentPath, attributes, fsApi, rootDevice)
       const expected = expectedDirectories.get(pathKey(parentPath))
-      if (!expected || !sameIdentity(current.identity, expected.identity)) reject('DIRECTORY_CHANGED')
+      // Siblings can change an ancestor's timestamps without replacing the ancestor.
+      // Keep the full content identity for the target itself and every descendant.
+      const same = samePath(parentPath, directoryPath)
+        ? expected && sameIdentity(current.identity, expected.identity)
+        : expected && current.identity.dev === expected.identity.dev && current.identity.ino === expected.identity.ino
+      if (!same) reject('DIRECTORY_CHANGED')
     }
     const manifestDepths = [...new Set(manifest.map(entry => entry.relativePath.split('/').length))].sort((a, b) => a - b)
     for (const depth of manifestDepths) {

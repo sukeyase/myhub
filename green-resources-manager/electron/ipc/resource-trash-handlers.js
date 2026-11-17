@@ -193,7 +193,8 @@ function sameDirectoryInspection(left, right) {
   for (let index = 0; index < left.parentChain.length; index += 1) {
     const prior = left.parentChain[index]
     const current = right.parentChain[index]
-    if (!samePath(prior.path, current.path) || !sameFileIdentity(prior.identity, current.identity)) return false
+    if (!samePath(prior.path, current.path) || !isRecord(prior.identity) || !isRecord(current.identity) ||
+        prior.identity.dev !== current.identity.dev || prior.identity.ino !== current.identity.ino) return false
   }
   for (let index = 0; index < left.manifest.length; index += 1) {
     const prior = left.manifest[index]
