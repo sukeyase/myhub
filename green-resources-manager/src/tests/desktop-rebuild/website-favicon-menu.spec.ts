@@ -121,13 +121,13 @@ function mediaCardFor(wrapper: VueWrapper, resource: Website) {
   return card
 }
 
-function detailCoverSource(item: Website): string {
-  const component = DetailPanel as any
-  return component.computed.detailCoverSource.call({
-    item,
-    type: 'website',
-    getFieldValue: component.methods.getFieldValue,
+function mountWebsiteDetail(item: Website): VueWrapper {
+  const wrapper = mount(DetailPanel, {
+    props: { item, type: 'website', visible: true, embedded: true },
+    global: { stubs: { 'fun-rate': simpleStub(), 'fun-tag': simpleStub() } },
   })
+  wrappers.add(wrapper)
+  return wrapper
 }
 
 async function openMenu(wrapper: VueWrapper, resource: Website): Promise<MenuItem[]> {
@@ -398,10 +398,12 @@ describe('website refresh favicon menu owner', () => {
 
     const websiteCard = mediaCardFor(mounted.wrapper, website)
     const coveredCard = mediaCardFor(mounted.wrapper, coveredWebsite)
+    const websiteDetail = mountWebsiteDetail(website)
+    const coveredDetail = mountWebsiteDetail(coveredWebsite)
     expect(websiteCard.vm.coverImagePath).toBe(website.favicon.value)
     expect(coveredCard.vm.coverImagePath).toBe(coveredWebsite.coverPath.value)
-    expect(detailCoverSource(website)).toBe(website.favicon.value)
-    expect(detailCoverSource(coveredWebsite)).toBe(coveredWebsite.coverPath.value)
+    expect(websiteDetail.get('.detail-image img').attributes('src')).toBe(website.favicon.value)
+    expect(coveredDetail.get('.detail-image img').attributes('src')).toBe('file:///C:/Owned/selected-cover.png')
 
     const items = await openMenu(mounted.wrapper, website)
     expect(flatten(items).map(item => item.key)).toContain('refresh-favicon')
@@ -440,15 +442,17 @@ describe('website refresh favicon menu owner', () => {
     })
     expect(website.favicon.value).toBe('https://site.test:8443/old-favicon.png')
     expect(websiteCard.vm.coverImagePath).toBe('https://site.test:8443/old-favicon.png')
+    expect(websiteDetail.get('.detail-image img').attributes('src')).toBe('https://site.test:8443/old-favicon.png')
+    expect(coveredDetail.get('.detail-image img').attributes('src')).toBe('file:///C:/Owned/selected-cover.png')
 
     pageAck.resolve({ ok: true })
     await flushPromises()
     await nextTick()
     expect(website.favicon.value).toBe('https://site.test:8443/favicon.ico?__grm_favicon_refresh=1')
     expect(websiteCard.vm.coverImagePath).toBe(website.favicon.value)
-    expect(detailCoverSource(website)).toBe(website.favicon.value)
+    expect(websiteDetail.get('.detail-image img').attributes('src')).toBe(website.favicon.value)
     expect(coveredCard.vm.coverImagePath).toBe(coveredWebsite.coverPath.value)
-    expect(detailCoverSource(coveredWebsite)).toBe(coveredWebsite.coverPath.value)
+    expect(coveredDetail.get('.detail-image img').attributes('src')).toBe('file:///C:/Owned/selected-cover.png')
   })
 
   it('uses scoped-window and cache-only resource savers without falling back to a page save', async () => {

@@ -1,273 +1,280 @@
+import { BaseResources } from './base/ResourcesDataBase'
+import { ResourceField } from './base/ResourceField'
 import {
-	FormField_Text,
-	FormField_Textarea,
-	FormField_Tags,
-	FormField_SelectFile,
-	FormField_SelectGameCover,
-	FormField as FormFieldType,
-	FormField
-} from './base/FormField.ts'
-import { BaseResources } from './base/ResourcesDataBase.ts'
-import { ResourceField } from './base/ResourceField.ts'
+  FormField_SelectFile,
+  FormField_SelectGameCover,
+  FormField_Tags,
+  FormField_Text,
+  FormField_Textarea,
+} from './base/FormField'
 
-/**
- * 其它资源类
- * 用于存储任意类型的文件或资源
- */
+/** Resource fields, presentation metadata, and persistence for Other. */
 export class Other extends BaseResources {
+  resourceType = new ResourceField<string>({
+    saveable: true,
+    defaultValue: "other",
+  })
 
-	// 接受的文件扩展名（接受所有类型）
-	static acceptedExtensions = ['*']  // * 表示接受所有文件类型
+  name = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Text("资源名称", false),
+  })
 
-	resourceType: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		defaultValue: 'other'
-	})
+  description = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Textarea("资源简介", false),
+  })
 
-	name: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Text('资源名称', false)
-	})
+  category = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Text("资源分类", false),
+  })
 
-	description: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Textarea('资源简介', false)
-	})
+  tags = new ResourceField<string[]>({
+    saveable: true,
+    editType: new FormField_Tags("资源标签", false),
+  })
 
-	category: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Text('资源分类', false)
-	})
+  resourcePath = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_SelectFile("资源文件", [
+        {
+          name: "所有文件",
+          extensions: ["*"]
+        }
+      ], true),
+  })
 
-	tags: ResourceField<string[]> = new ResourceField<string[]>({
-		saveable: true,
-		editType: new FormField_Tags('资源标签', false)
-	})
+  coverPath = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_SelectGameCover("资源封面", false),
+  })
 
-	resourcePath: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_SelectFile('资源文件', [
-			{ name: '所有文件', extensions: ['*'] }
-		], true)
-	})
+  folderSize = new ResourceField<number>({
+    saveable: true,
+    defaultValue: 0,
+  })
 
-	coverPath: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_SelectGameCover('资源封面', false)
-	})
+  visitedSessions = new ResourceField<string[]>({
+    saveable: true,
+    defaultValue: [],
+  })
 
-	// 文件夹大小（字节）
-	folderSize: ResourceField<number> = new ResourceField<number>({
-		saveable: true,
-		defaultValue: 0
-	})
+  static acceptedExtensions = ["*"]
 
-	// 每次访问的时间记录（ISO 字符串数组）
-	visitedSessions: ResourceField<string[]> = new ResourceField<string[]>({
-		saveable: true,
-		defaultValue: []
-	})
+  static editDialogConfig = {
+    addTitle: "添加资源",
+    editTitle: "编辑资源"
+  }
 
-	get lastPlayed(): string | null {
-		const arr = this.visitedSessions.value
-		return Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null
-	}
+  static contextMenuItems = [
+    {
+      key: "detail",
+      icon: "icon:eye",
+      label: "查看详情"
+    },
+    {
+      key: "launch",
+      icon: "icon:play",
+      label: "打开资源"
+    },
+    {
+      key: "folder",
+      icon: "icon:folder",
+      label: "打开文件夹"
+    },
+    {
+      key: "update-folder-size",
+      icon: "icon:chart",
+      label: "更新文件夹大小"
+    },
+    {
+      key: "edit",
+      icon: "icon:edit",
+      label: "编辑信息"
+    },
+    {
+      key: "remove",
+      icon: "icon:trash",
+      label: "删除资源"
+    }
+  ]
 
-	get firstPlayed(): string | null {
-		const arr = this.visitedSessions.value
-		return Array.isArray(arr) && arr.length > 0 ? arr[0] : null
-	}
+  static toolbarConfig = {
+    title: "其它资源",
+    enableSearch: true,
+    enableSort: true,
+    enableAdd: true,
+    enableExport: true
+  }
 
-	get playCount(): number {
-		const arr = this.visitedSessions.value
-		return Array.isArray(arr) ? arr.length : 0
-	}
+  static actionConfig = {
+    key: "launch",
+    icon: "icon:play",
+    label: "打开资源",
+    handlerName: "launchDefault"
+  }
 
-	/** 可被刮削的字段（导入刮削库时只保存这些） */
-	static getScrapableFieldKeys(): string[] {
-		return ['resourceType', 'name', 'description', 'category', 'tags', 'resourcePath', 'coverPath']
-	}
+  static cardDisplayConfig = {
+    title: "name",
+    subtitle: "category",
+    extra: "description",
+    tags: "tags",
+    maxTags: 9,
+    stats: [
+      {
+        type: "text",
+        field: "playTime",
+        label: "总时长:",
+        formatter: "formatPlayTime"
+      },
+      {
+        type: "text",
+        field: "lastPlayed",
+        label: "",
+        formatter: "formatLastPlayed",
+        showRunningStatus: false
+      }
+    ],
+    badge: {
+      field: "folderSize",
+      formatter: "formatFolderSize"
+    }
+  }
 
-	/**
-	 * 获取可保存的数据（纯 JSON 对象）
-	 * @returns {any} 可保存的纯 JSON 对象
-	 */
-	getSaveData(): any {
-		return {
-			id: this.id.value || this.id.defaultValue || '',
-			resourceType: this.resourceType.value || this.resourceType.defaultValue || 'other',
-			name: this.name.value || '',
-			description: this.description.value || '',
-			category: this.category.value || '',
-			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
-			resourcePath: this.resourcePath.value || '',
-			coverPath: this.coverPath.value || '',
-			folderSize: this.folderSize.value ?? 0,
-			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
-			addedDate: this.addedDate.value || '',
-			rating: this.rating.value || 0,
-			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false,
-			storageBinding: this.storageBinding.value ?? null,
-			parentFolderId: this.parentFolderId.value ?? null,
-		}
-	}
+  static detailPanelConfig = {
+    type: "other",
+    title: {
+      field: "name",
+      formatter: undefined
+    },
+    objectiveInfo: [
+      {
+        field: "category",
+        label: "资源分类",
+        formatter: undefined
+      },
+      {
+        field: "resourcePath",
+        label: "资源路径",
+        formatter: undefined
+      }
+    ],
+    dataRecords: [
+      {
+        field: "playTime",
+        label: "总使用时长",
+        formatter: "formatPlayTime",
+        defaultValue: "0 分钟"
+      },
+      {
+        field: "playCount",
+        label: "使用次数",
+        formatter: undefined,
+        defaultValue: "0 次"
+      },
+      {
+        field: "lastPlayed",
+        label: "最后使用",
+        formatter: "formatLastPlayed",
+        defaultValue: "从未使用"
+      },
+      {
+        field: "firstPlayed",
+        label: "第一次使用",
+        formatter: "formatFirstPlayed",
+        defaultValue: "从未使用"
+      },
+      {
+        field: "addedDate",
+        label: "添加时间",
+        formatter: "formatDate",
+        defaultValue: "未知"
+      }
+    ],
+    actions: [
+      {
+        key: "launch",
+        icon: "icon:play",
+        label: "打开资源",
+        class: "btn-play",
+        showCondition: {
+          notArchive: true
+        }
+      },
+      {
+        key: "folder",
+        icon: "icon:folder",
+        label: "打开文件夹",
+        class: "btn-open-folder"
+      },
+      {
+        key: "edit",
+        icon: "icon:edit",
+        label: "编辑信息",
+        class: "btn-edit"
+      },
+      {
+        key: "remove",
+        icon: "icon:trash",
+        label: "删除资源",
+        class: "btn-remove"
+      }
+    ]
+  }
 
-	// 静态配置：编辑对话框配置
-	static editDialogConfig = {
-		addTitle: '添加资源',
-		editTitle: '编辑资源',
-	}
+  static override getScrapableFieldKeys(): string[] {
+    return ["resourceType", "name", "description", "category", "tags", "resourcePath", "coverPath"]
+  }
 
-	// 静态配置：右键菜单项
-	static contextMenuItems = [
-		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
-		{ key: 'launch', icon: 'icon:play', label: '打开资源' },
-		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
-		{ key: 'update-folder-size', icon: 'icon:chart', label: '更新文件夹大小' },
-		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
-		{ key: 'remove', icon: 'icon:trash', label: '删除资源' }
-	]
+  static override getDisplayTexts() {
+    return {
+      neverAccessed: "从未打开",
+      justAccessed: "刚刚",
+      accessAction: "打开",
+      yesterdayAccessed: "昨天"
+    }
+  }
 
-	// 静态配置：工具栏配置
-	static toolbarConfig = {
-		title: '其它资源',
-		enableSearch: true,
-		enableSort: true,
-		enableAdd: true,
-		enableExport: true
-	}
+  static override getDefaultIcon(): string {
+    return "./cover-placeholder.svg"
+  }
 
-	// 静态配置：启动方式配置（用系统默认应用打开）
-	static actionConfig = {
-		key: 'launch',
-		icon: 'icon:play',
-		label: '打开资源',
-		handlerName: 'launchDefault' // 用系统默认应用打开文件
-	}
+  get lastPlayed(): string | null {
+    const sessions = this.visitedSessions.value
+    if (!Array.isArray(sessions) || sessions.length === 0) return null
+    return sessions[sessions.length - 1]
+  }
 
-	// 静态方法：获取显示文本配置（支持多态）
-	static getDisplayTexts() {
-		return {
-			neverAccessed: '从未打开',
-			justAccessed: '刚刚',
-			accessAction: '打开',
-			yesterdayAccessed: '昨天'
-		}
-	}
+  get firstPlayed(): string | null {
+    const sessions = this.visitedSessions.value
+    if (!Array.isArray(sessions) || sessions.length === 0) return null
+    return sessions[0]
+  }
 
-	// 静态方法：获取默认图标路径
-	static getDefaultIcon() {
-		return './cover-placeholder.svg'
-	}
+  get playCount(): number {
+    return Array.isArray(this.visitedSessions.value) ? this.visitedSessions.value.length : 0
+  }
 
-	// 静态配置：卡片显示配置
-	static cardDisplayConfig = {
-		title: 'name', // 标题：使用 name 字段
-		subtitle: 'category', // 副标题：分类字段
-		extra: 'description', // 额外信息：描述字段
-		tags: 'tags', // 标签字段
-		maxTags: 9, // 最多显示 9 个标签
-		stats: [
-			{
-				type: 'text' as const,
-				field: 'playTime',
-				label: '总时长:',
-				formatter: 'formatPlayTime'
-			},
-			{
-				type: 'text' as const,
-				field: 'lastPlayed',
-				label: '',
-				formatter: 'formatLastPlayed',
-				showRunningStatus: false
-			}
-		],
-		badge: {
-			field: 'folderSize',
-			formatter: 'formatFolderSize'
-		}
-	}
-
-	// 静态配置：详情页显示配置
-	static detailPanelConfig = {
-		type: 'other', // 用于 DetailPanel 的 type prop
-		title: {
-			field: 'name',
-			formatter: undefined
-		},
-		objectiveInfo: [
-			{
-				field: 'category',
-				label: '资源分类',
-				formatter: undefined
-			},
-			{
-				field: 'resourcePath',
-				label: '资源路径',
-				formatter: undefined
-			}
-		],
-		dataRecords: [
-			{
-				field: 'playTime',
-				label: '总使用时长',
-				formatter: 'formatPlayTime',
-				defaultValue: '0 分钟'
-			},
-			{
-				field: 'playCount',
-				label: '使用次数',
-				formatter: undefined,
-				defaultValue: '0 次'
-			},
-			{
-				field: 'lastPlayed',
-				label: '最后使用',
-				formatter: 'formatLastPlayed',
-				defaultValue: '从未使用'
-			},
-			{
-				field: 'firstPlayed',
-				label: '第一次使用',
-				formatter: 'formatFirstPlayed',
-				defaultValue: '从未使用'
-			},
-			{
-				field: 'addedDate',
-				label: '添加时间',
-				formatter: 'formatDate',
-				defaultValue: '未知'
-			}
-		],
-		actions: [
-			{
-				key: 'launch',
-				icon: 'icon:play',
-				label: '打开资源',
-				class: 'btn-play',
-				showCondition: {
-					notArchive: true
-				}
-			},
-			{
-				key: 'folder',
-				icon: 'icon:folder',
-				label: '打开文件夹',
-				class: 'btn-open-folder'
-			},
-			{
-				key: 'edit',
-				icon: 'icon:edit',
-				label: '编辑信息',
-				class: 'btn-edit'
-			},
-			{
-				key: 'remove',
-				icon: 'icon:trash',
-				label: '删除资源',
-				class: 'btn-remove'
-			}
-		]
-	}
+  getSaveData(): Record<string, any> {
+    const data: Record<string, any> = {
+      id: this.id.value || this.id.defaultValue || '',
+      resourceType: this.resourceType.value || this.resourceType.defaultValue || "other",
+      name: this.name.value || "",
+      description: this.description.value || "",
+      category: this.category.value || "",
+      tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
+      resourcePath: this.resourcePath.value || "",
+      coverPath: this.coverPath.value || "",
+      folderSize: this.folderSize.value ?? 0,
+      visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
+      addedDate: this.addedDate.value || "",
+      rating: this.rating.value || 0,
+      comment: this.comment.value || "",
+      isFavorite: this.isFavorite.value || false,
+      storageBinding: this.storageBinding.value ?? null,
+      parentFolderId: this.parentFolderId.value ?? null,
+    }
+    return data
+  }
 }

@@ -826,7 +826,7 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     expect((img.element as HTMLImageElement).dataset.coverFallbackStep).toBe('1')
   })
 
-  it('五个组件卸载时 disposer 恰好调用一次并清空', () => {
+  it('五个组件卸载时 disposer 恰好调用一次', () => {
     const media = mountMediaCard({ type: 'novel' })
     const dMedia = fake.state.disposers[0]
     media.unmount()
@@ -843,7 +843,8 @@ describe('B4 封面迁移 — 图片元素复用 FSM 终态清理', () => {
     const dDp = fake.state.disposers[2]
     dp.unmount()
     expect(dDp).toHaveBeenCalledTimes(1)
-    expect((dp.vm as any)._releaseThemeLease).toBeNull()
+    // DetailPanel owns its lease in setup; verify acquisition/release, not its storage field.
+    expect(fake.state.acquireCalls).toBe(3)
 
     const comic = mountComicViewer({ pages: [] })
     const dComic = fake.state.disposers[3]

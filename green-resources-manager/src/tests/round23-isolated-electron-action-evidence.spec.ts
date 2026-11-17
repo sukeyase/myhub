@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import vm from 'node:vm'
 import { mount } from '@vue/test-utils'
+import { toRaw } from 'vue'
 import DetailPanel from '../components/DetailPanel.vue'
+import { Game } from '../configs/resources/game'
 
 const { evaluateRound23ExternalActionEvidence } = require('../../scripts/round23-resource-accept.cjs')
 
@@ -171,23 +173,32 @@ async function collectActionResultFromRunner(alerts: string[], mode: 'none' | 'c
 }
 
 describe('Round 23 isolated Electron action evidence predicate', () => {
-  it('accepts the actual game config and DetailPanel shape with one launch target among four actions', () => {
-    const gameConfig = readFileSync(resolve(process.cwd(), 'src/configs/resources/game.ts'), 'utf8')
-    const detailPanel = readFileSync(resolve(process.cwd(), 'src/components/DetailPanel.vue'), 'utf8')
-    expect(gameConfig).toContain("key: 'launch'")
-    expect(gameConfig).toContain("class: 'btn-play'")
-    expect(gameConfig).toContain("class: 'btn-open-folder'")
-    expect(gameConfig).toContain("class: 'btn-edit'")
-    expect(gameConfig).toContain("class: 'btn-remove'")
-    expect(detailPanel).toContain('resource-type-badge')
-    expect(detailPanel).toContain('v-for="action in primaryDetailActions"')
-    expect(detailPanel).toContain('v-for="action in secondaryRemovalActions"')
-    expect(detailPanel).toContain("this.computedActions.filter(action => action.key !== 'remove') : this.computedActions")
-    expect(detailPanel).toContain("this.computedActions.filter(action => action.key === 'remove') : []")
-    expect(detailPanel.match(/@click="handleAction\(action.key\)"/g)).toHaveLength(2)
-    expect(detailPanel).toContain("this.$emit('action', actionKey, this.item)")
-    expect(detailPanel).toContain(':class="action.class"')
-
+  it.each([false, true])('accepts the actual Game config with one launch target among four actions, embedded=%s', async embedded => {
+    const item = Game.fromJSON({ id: EXPECTED.resourceId, name: EXPECTED.name, resourceType: 'game' })
+    const wrapper = mount(DetailPanel, {
+      props: { visible: true, embedded, item, type: 'game' },
+      global: { stubs: { 'fun-rate': true, 'fun-tag': true } },
+    })
+    try {
+      expect(wrapper.get('.detail-title').text()).toContain(EXPECTED.name)
+      expect(wrapper.get('.resource-type-badge').text()).toBeTruthy()
+      expect(wrapper.findAll('.detail-actions button')).toHaveLength(4)
+      expect(wrapper.findAll('.detail-actions:not(.detail-actions--removal) button')).toHaveLength(embedded ? 3 : 4)
+      expect(wrapper.findAll('.detail-actions--removal button')).toHaveLength(embedded ? 1 : 0)
+      const expectedActions = [
+        ['btn-play', 'launch'], ['btn-open-folder', 'folder'], ['btn-edit', 'edit'], ['btn-remove', 'remove'],
+      ]
+      for (const [className] of expectedActions) {
+        const buttons = wrapper.findAll(`.detail-actions button.${className}`)
+        expect(buttons).toHaveLength(1)
+        await buttons[0].trigger('click')
+      }
+      const emitted = wrapper.emitted('action') ?? []
+      expect(emitted.map(event => event[0])).toEqual(expectedActions.map(([, key]) => key))
+      emitted.forEach(event => { expect(toRaw(event[1] as object)).toBe(item) })
+    } finally {
+      wrapper.unmount()
+    }
     const evidence = evaluateRound23ExternalActionEvidence(validEvidence(), EXPECTED)
     expect(evidence.pass).toBe(true)
     expect(evidence.status).toBe('PASS')

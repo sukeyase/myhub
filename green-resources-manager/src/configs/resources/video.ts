@@ -1,274 +1,281 @@
+import { BaseResources } from './base/ResourcesDataBase'
+import { ResourceField } from './base/ResourceField'
 import {
-	FormField_Text,
-	FormField_Textarea,
-	FormField_Tags,
-	FormField_SelectFile,
-	FormField_SelectVideoThumbnail,
-	FormField as FormFieldType,
-	FormField
-} from './base/FormField.ts'
-import { BaseResources } from './base/ResourcesDataBase.ts'
-import { ResourceField } from './base/ResourceField.ts'
-import type { ResourceOpenWithChoice } from '../../types/resourceOpenWith'
+  FormField_SelectFile,
+  FormField_SelectVideoThumbnail,
+  FormField_Tags,
+  FormField_Text,
+  FormField_Textarea,
+} from './base/FormField'
 import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 
-/**
- * 视频类
- */
+/** Resource fields, presentation metadata, and persistence for Video. */
 export class Video extends BaseResources {
+  resourceType = new ResourceField<string>({
+    saveable: true,
+    defaultValue: "movie",
+  })
 
-	// 接受的文件扩展名
-	static acceptedExtensions = [
-		'.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm',  // 常见视频格式
-		'.m4v', '.mpg', '.mpeg', '.3gp', '.ogv', '.ts', '.m2ts'  // 其他视频格式
-	]
+  name = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Text("视频名称", false),
+  })
 
-	resourceType: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		defaultValue: 'movie'
-	})
+  description = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Textarea("视频描述", false),
+  })
 
-	name: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Text('视频名称', false)
-	})
+  series = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Text("系列名", false),
+  })
 
-	description: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Textarea('视频描述', false)
-	})
+  tags = new ResourceField<string[]>({
+    saveable: true,
+    editType: new FormField_Tags("视频标签", false),
+  })
 
-	series: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Text('系列名', false)
-	})
+  actors = new ResourceField<string[]>({
+    saveable: true,
+    editType: new FormField_Tags("演员", false),
+  })
 
-	tags: ResourceField<string[]> = new ResourceField<string[]>({
-		saveable: true,
-		editType: new FormField_Tags('视频标签', false)
-	})
+  resourcePath = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_SelectFile("视频文件", [
+        {
+          name: "视频文件",
+          extensions: ["mp4", "avi", "mkv", "mov", "wmv", "flv", "webm", "m4v"]
+        },
+        {
+          name: "所有文件",
+          extensions: ["*"]
+        }
+      ], true),
+  })
 
-	actors: ResourceField<string[]> = new ResourceField<string[]>({
-		saveable: true,
-		editType: new FormField_Tags('演员', false)
-	})
+  openWith = new ResourceField<unknown>({
+    saveable: true,
+    defaultValue: null,
+  })
 
-	resourcePath: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_SelectFile('视频文件', [
-			{ name: '视频文件', extensions: ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm', 'm4v'] },
-			{ name: '所有文件', extensions: ['*'] }
-		], true)
-	})
+  thumbnail = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_SelectVideoThumbnail("缩略图", false),
+  })
 
-	openWith: ResourceField<ResourceOpenWithChoice | null> = new ResourceField<ResourceOpenWithChoice | null>({
-		saveable: true,
-		defaultValue: null
-	})
+  duration = new ResourceField<number>({
+    saveable: true,
+    defaultValue: 0,
+  })
 
-	thumbnail: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_SelectVideoThumbnail('缩略图', false)
-	})
+  visitedSessions = new ResourceField<string[]>({
+    saveable: true,
+    defaultValue: [],
+  })
 
-	// 视频时长（分钟）
-	duration: ResourceField<number> = new ResourceField<number>({
-		saveable: true,
-		defaultValue: 0
-	})
+  static acceptedExtensions = [".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".3gp", ".ogv", ".ts", ".m2ts"]
 
-	visitedSessions: ResourceField<string[]> = new ResourceField<string[]>({
-		saveable: true,
-		defaultValue: []
-	})
+  static editDialogConfig = {
+    addTitle: "添加视频",
+    editTitle: "编辑视频"
+  }
 
-	get lastWatched(): string | null {
-		const arr = this.visitedSessions.value
-		return Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null
-	}
+  static contextMenuItems = [
+    {
+      key: "detail",
+      icon: "icon:eye",
+      label: "查看详情"
+    },
+    {
+      key: "play",
+      icon: "icon:play",
+      label: "播放视频"
+    },
+    {
+      key: "openWithDefault",
+      icon: "icon:window",
+      label: "使用系统默认程序打开"
+    },
+    {
+      key: "folder",
+      icon: "icon:folder",
+      label: "打开文件夹"
+    },
+    {
+      key: "edit",
+      icon: "icon:edit",
+      label: "编辑信息"
+    },
+    {
+      key: "remove",
+      icon: "icon:trash",
+      label: "删除视频"
+    }
+  ]
 
-	get watchCount(): number {
-		const arr = this.visitedSessions.value
-		return Array.isArray(arr) ? arr.length : 0
-	}
+  static actionConfig = {
+    key: "play",
+    icon: "icon:play",
+    label: "播放视频",
+    handlerName: "playVideo"
+  }
 
-	/** 可被刮削的字段（导入刮削库时只保存这些） */
-	static getScrapableFieldKeys(): string[] {
-		return ['resourceType', 'name', 'description', 'series', 'tags', 'actors', 'resourcePath', 'thumbnail', 'duration']
-	}
+  static cardDisplayConfig = {
+    title: "name",
+    subtitle: "series",
+    extra: "description",
+    tags: "tags",
+    maxTags: 3,
+    badge: {
+      field: "duration",
+      formatter: "formatDuration"
+    },
+    specialItems: [
+      {
+        field: "actors",
+        label: "演员:",
+        isArray: true,
+        maxArrayItems: 2,
+        arrayJoin: ", "
+      }
+    ],
+    stats: [
+      {
+        type: "count",
+        field: "watchCount",
+        label: "观看",
+        formatter: "formatWatchCount"
+      },
+      {
+        type: "date",
+        field: "lastWatched",
+        label: "",
+        formatter: "formatLastWatched"
+      }
+    ]
+  }
 
-	/**
-	 * 获取可保存的数据（纯 JSON 对象）
-	 * @returns {any} 可保存的纯 JSON 对象
-	 */
-		getSaveData(): any {
-		return {
-			id: this.id.value || this.id.defaultValue || '',
-			resourceType: this.resourceType.value || this.resourceType.defaultValue || 'video',
-			name: this.name.value || '',
-			description: this.description.value || '',
-			series: this.series.value || '',
-			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
-			actors: Array.isArray(this.actors.value) ? [...this.actors.value] : [],
-			resourcePath: this.resourcePath.value || '',
-			openWith: cloneOpenWithJsonValue(this.openWith.value),
-			thumbnail: this.thumbnail.value || '',
-			duration: this.duration.value ?? 0,
-			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
-			addedDate: this.addedDate.value || '',
-			rating: this.rating.value || 0,
-			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false,
-			storageBinding: this.storageBinding.value ?? null,
-			parentFolderId: this.parentFolderId.value ?? null,
-		}
-	}
+  static detailPanelConfig = {
+    title: {
+      field: "name",
+      formatter: undefined
+    },
+    objectiveInfo: [
+      {
+        field: "series",
+        label: "系列名",
+        formatter: undefined
+      },
+      {
+        field: "actors",
+        label: "演员",
+        formatter: undefined,
+        arrayJoin: "、"
+      },
+      {
+        field: "resourcePath",
+        label: "视频路径",
+        formatter: undefined
+      }
+    ],
+    dataRecords: [
+      {
+        field: "watchCount",
+        label: "观看次数",
+        formatter: undefined,
+        defaultValue: "0 次"
+      },
+      {
+        field: "lastWatched",
+        label: "最后观看",
+        formatter: "formatLastPlayed",
+        defaultValue: "从未观看"
+      },
+      {
+        field: "addedDate",
+        label: "添加时间",
+        formatter: "formatDate",
+        defaultValue: "未知"
+      }
+    ],
+    actions: [
+      {
+        key: "play",
+        icon: "icon:play",
+        label: "播放视频",
+        class: "btn-play"
+      },
+      {
+        key: "folder",
+        icon: "icon:folder",
+        label: "打开文件夹",
+        class: "btn-open-folder"
+      },
+      {
+        key: "edit",
+        icon: "icon:edit",
+        label: "编辑信息",
+        class: "btn-edit"
+      },
+      {
+        key: "remove",
+        icon: "icon:trash",
+        label: "删除视频",
+        class: "btn-remove"
+      }
+    ]
+  }
 
-	// 静态配置：编辑对话框配置
-	static editDialogConfig = {
-		addTitle: '添加视频',
-		editTitle: '编辑视频',
-	}
+  static override getScrapableFieldKeys(): string[] {
+    return ["resourceType", "name", "description", "series", "tags", "actors", "resourcePath", "thumbnail", "duration"]
+  }
 
-	// 静态配置：右键菜单项
-	// Round 4C: 默认内置播放；「使用系统默认程序打开」作为显式外部打开操作保留
-	static contextMenuItems = [
-		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
-		{ key: 'play', icon: 'icon:play', label: '播放视频' },
-		{ key: 'openWithDefault', icon: 'icon:window', label: '使用系统默认程序打开' },
-		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
-		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
-		{ key: 'remove', icon: 'icon:trash', label: '删除视频' }
-	]
+  static override getDisplayTexts() {
+    return {
+      neverAccessed: "从未观看",
+      justAccessed: "刚刚",
+      accessAction: "观看",
+      yesterdayAccessed: "昨天"
+    }
+  }
 
-	// 静态配置：启动方式配置
-	static actionConfig = {
-		key: 'play',
-		icon: 'icon:play',
-		label: '播放视频',
-		handlerName: 'playVideo' // 组件中对应的方法名
-	}
+  static override getDefaultIcon(): string {
+    return "./cover-placeholder.svg"
+  }
 
-	// 静态方法：获取显示文本配置（支持多态）
-	static getDisplayTexts() {
-		return {
-			neverAccessed: '从未观看',
-			justAccessed: '刚刚',
-			accessAction: '观看',
-			yesterdayAccessed: '昨天'
-		}
-	}
+  get lastWatched(): string | null {
+    const sessions = this.visitedSessions.value
+    if (!Array.isArray(sessions) || sessions.length === 0) return null
+    return sessions[sessions.length - 1]
+  }
 
-	// 静态方法：获取默认图标路径
-	static getDefaultIcon() {
-		return './cover-placeholder.svg'
-	}
+  get watchCount(): number {
+    return Array.isArray(this.visitedSessions.value) ? this.visitedSessions.value.length : 0
+  }
 
-	// 静态配置：卡片显示配置
-	static cardDisplayConfig = {
-		title: 'name', // 标题：使用 name 字段
-		subtitle: 'series', // 副标题：系列名字段
-		extra: 'description', // 额外信息：描述字段
-		tags: 'tags', // 标签字段
-		maxTags: 3, // 最多显示 3 个标签
-		badge: {
-			field: 'duration',
-			formatter: 'formatDuration'
-		},
-		specialItems: [
-			{
-				field: 'actors',
-				label: '演员:',
-				isArray: true,
-				maxArrayItems: 2,
-				arrayJoin: ', '
-			}
-		],
-		stats: [
-			{
-				type: 'count' as const,
-				field: 'watchCount',
-				label: '观看',
-				formatter: 'formatWatchCount'
-			},
-			{
-				type: 'date' as const,
-				field: 'lastWatched',
-				label: '',
-				formatter: 'formatLastWatched'
-			}
-		]
-	}
-
-	// 静态配置：详情页显示配置
-	static detailPanelConfig = {
-		title: {
-			field: 'name',
-			formatter: undefined
-		},
-		objectiveInfo: [
-			{
-				field: 'series',
-				label: '系列名',
-				formatter: undefined
-			},
-			{
-				field: 'actors',
-				label: '演员',
-				formatter: undefined,
-				arrayJoin: '、'
-			},
-			{
-				field: 'resourcePath',
-				label: '视频路径',
-				formatter: undefined
-			}
-		],
-		dataRecords: [
-			{
-				field: 'watchCount',
-				label: '观看次数',
-				formatter: undefined,
-				defaultValue: '0 次'
-			},
-			{
-				field: 'lastWatched',
-				label: '最后观看',
-				formatter: 'formatLastPlayed',
-				defaultValue: '从未观看'
-			},
-			{
-				field: 'addedDate',
-				label: '添加时间',
-				formatter: 'formatDate',
-				defaultValue: '未知'
-			}
-		],
-		actions: [
-			{
-				key: 'play',
-				icon: 'icon:play',
-				label: '播放视频',
-				class: 'btn-play'
-			},
-			{
-				key: 'folder',
-				icon: 'icon:folder',
-				label: '打开文件夹',
-				class: 'btn-open-folder'
-			},
-			{
-				key: 'edit',
-				icon: 'icon:edit',
-				label: '编辑信息',
-				class: 'btn-edit'
-			},
-			{
-				key: 'remove',
-				icon: 'icon:trash',
-				label: '删除视频',
-				class: 'btn-remove'
-			}
-		]
-	}
+  getSaveData(): Record<string, any> {
+    const data: Record<string, any> = {
+      id: this.id.value || this.id.defaultValue || '',
+      resourceType: this.resourceType.value || this.resourceType.defaultValue || "video",
+      name: this.name.value || "",
+      description: this.description.value || "",
+      series: this.series.value || "",
+      tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
+      actors: Array.isArray(this.actors.value) ? [...this.actors.value] : [],
+      resourcePath: this.resourcePath.value || "",
+      openWith: cloneOpenWithJsonValue(this.openWith.value ?? null),
+      thumbnail: this.thumbnail.value || "",
+      duration: this.duration.value ?? 0,
+      visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
+      addedDate: this.addedDate.value || "",
+      rating: this.rating.value || 0,
+      comment: this.comment.value || "",
+      isFavorite: this.isFavorite.value || false,
+      storageBinding: this.storageBinding.value ?? null,
+      parentFolderId: this.parentFolderId.value ?? null,
+    }
+    return data
+  }
 }

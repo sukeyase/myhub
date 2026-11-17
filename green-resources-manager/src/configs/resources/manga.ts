@@ -1,275 +1,258 @@
+import { BaseResources } from './base/ResourcesDataBase'
+import { ResourceField } from './base/ResourceField'
 import {
-	FormField_Text,
-	FormField_Textarea,
-	FormField_Tags,
-	FormField_SelectFile,
-	FormField_SelectMangaCover,
-	FormField_SelectFolder,
-	FormField as FormFieldType,
-	FormField
-} from './base/FormField.ts'
-import { BaseResources } from './base/ResourcesDataBase.ts'
-import { ResourceField } from './base/ResourceField.ts'
-import type { ResourceOpenWithChoice } from '../../types/resourceOpenWith'
+  FormField_SelectFolder,
+  FormField_SelectMangaCover,
+  FormField_Tags,
+  FormField_Text,
+  FormField_Textarea,
+} from './base/FormField'
 import { cloneOpenWithJsonValue } from '../../utils/resourceOpenWithSerialization'
 
-/**
- * 漫画/图片专辑类
- */
+/** Resource fields, presentation metadata, and persistence for Manga. */
 export class Manga extends BaseResources {
+  resourceType = new ResourceField<string>({
+    saveable: true,
+    defaultValue: "manga",
+  })
 
-	// 接受的文件扩展名（只允许压缩包和文件夹）
-	// 注意：使用 '<folder>' 标记表示接受文件夹（无扩展名）
-	static acceptedExtensions = [
-		'.zip', '.rar', '.7z', '.cbr', '.cbz',  // 漫画压缩包格式
-		'.pdf',  // PDF 格式漫画
-		'<folder>'  // 文件夹标记（无扩展名）
-	]
+  name = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Text("漫画名称", false),
+  })
 
-	resourceType: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		defaultValue: 'manga'
-	})
+  description = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Textarea("漫画简介", false),
+  })
 
-	name: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Text('漫画名称', false)
-	})
+  author = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_Text("作者", false),
+  })
 
-	description: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Textarea('漫画简介', false)
-	})
+  tags = new ResourceField<string[]>({
+    saveable: true,
+    editType: new FormField_Tags("漫画标签", false),
+  })
 
-	author: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_Text('作者', false)
-	})
+  resourcePath = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_SelectFolder("漫画文件夹路径", true),
+  })
 
-	tags: ResourceField<string[]> = new ResourceField<string[]>({
-		saveable: true,
-		editType: new FormField_Tags('漫画标签', false)
-	})
+  openWith = new ResourceField<unknown>({
+    saveable: true,
+    defaultValue: null,
+  })
 
-	resourcePath: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_SelectFolder('漫画文件夹路径', true)
-	})
+  coverPath = new ResourceField<string>({
+    saveable: true,
+    editType: new FormField_SelectMangaCover("封面图片", false),
+  })
 
-	openWith: ResourceField<ResourceOpenWithChoice | null> = new ResourceField<ResourceOpenWithChoice | null>({
-		saveable: true,
-		defaultValue: null
-	})
+  pagesCount = new ResourceField<number>({
+    saveable: false,
+    defaultValue: 0,
+  })
 
-	coverPath: ResourceField<string> = new ResourceField<string>({
-		saveable: true,
-		editType: new FormField_SelectMangaCover('封面图片', false)
-	})
+  currentPage = new ResourceField<number>({
+    saveable: true,
+    defaultValue: 0,
+  })
 
-	// 图片专辑特有字段
-	pagesCount: ResourceField<number> = new ResourceField<number>({
-		saveable: false,
-		defaultValue: 0
-	})
+  visitedSessions = new ResourceField<string[]>({
+    saveable: true,
+    defaultValue: [],
+  })
 
-	/** 最后阅读页（1-based；0 表示尚未记录位置） */
-	currentPage: ResourceField<number> = new ResourceField<number>({
-		saveable: true,
-		defaultValue: 0
-	})
+  static acceptedExtensions = [".zip", ".rar", ".7z", ".cbr", ".cbz", ".pdf", "<folder>"]
 
-	// 每次查看的时间记录（ISO 字符串数组，按时间升序）
-	visitedSessions: ResourceField<string[]> = new ResourceField<string[]>({
-		saveable: true,
-		defaultValue: []
-	})
+  static editDialogConfig = {
+    addTitle: "添加漫画",
+    editTitle: "编辑漫画"
+  }
 
-	/** 最后查看时间（从 visitedSessions 派生） */
-	get lastViewed(): string | null {
-		const arr = this.visitedSessions.value
-		return Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null
-	}
+  static contextMenuItems = [
+    {
+      key: "detail",
+      icon: "icon:eye",
+      label: "查看详情"
+    },
+    {
+      key: "open",
+      icon: "icon:novel",
+      label: "打开漫画"
+    },
+    {
+      key: "folder",
+      icon: "icon:folder",
+      label: "打开文件夹"
+    },
+    {
+      key: "edit",
+      icon: "icon:edit",
+      label: "编辑信息"
+    },
+    {
+      key: "remove",
+      icon: "icon:trash",
+      label: "删除漫画"
+    }
+  ]
 
-	/** 浏览次数（从 visitedSessions 派生） */
-	get viewCount(): number {
-		const arr = this.visitedSessions.value
-		return Array.isArray(arr) ? arr.length : 0
-	}
+  static actionConfig = {
+    key: "open",
+    icon: "icon:novel",
+    label: "打开漫画",
+    handlerName: "openAlbum"
+  }
 
-	/** 可被刮削的字段（导入刮削库时只保存这些） */
-	static getScrapableFieldKeys(): string[] {
-		return ['resourceType', 'name', 'description', 'author', 'tags', 'resourcePath', 'coverPath']
-	}
+  static cardDisplayConfig = {
+    title: "name",
+    subtitle: "description",
+    extra: "author",
+    tags: "tags",
+    maxTags: 3,
+    badge: {
+      field: "pagesCount",
+      render: (value: any) => `${value || 0} 页`
+    },
+    stats: [
+      {
+        type: "count",
+        field: "viewCount",
+        label: "浏览",
+        formatter: "formatViewCount"
+      },
+      {
+        type: "date",
+        field: "lastViewed",
+        label: "",
+        formatter: "formatLastViewed"
+      }
+    ]
+  }
 
-	/**
-	 * 获取可保存的数据（纯 JSON 对象）
-	 * @returns {any} 可保存的纯 JSON 对象
-	 */
-	getSaveData(): any {
-		const id = this.id.value || this.id.defaultValue
-		if (!id) {
-			console.warn('[Manga.getSaveData] id 为空，生成新 id')
-		}
-		return {
-			id: id || '',
-			resourceType: this.resourceType.value || this.resourceType.defaultValue || 'manga',
-			name: this.name.value || '',
-			description: this.description.value || '',
-			author: this.author.value || '',
-			tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
-			resourcePath: this.resourcePath.value || '',
-			openWith: cloneOpenWithJsonValue(this.openWith.value),
-			coverPath: this.coverPath.value || '',
-			currentPage: this.currentPage.value ?? 0,
-			visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
-			addedDate: this.addedDate.value || '',
-			rating: this.rating.value || 0,
-			comment: this.comment.value || '',
-			isFavorite: this.isFavorite.value || false,
-			storageBinding: this.storageBinding.value ?? null,
-			parentFolderId: this.parentFolderId.value ?? null,
-		}
-	}
+  static detailPanelConfig = {
+    title: {
+      field: "name",
+      formatter: undefined
+    },
+    objectiveInfo: [
+      {
+        field: "author",
+        label: "作者",
+        formatter: undefined
+      },
+      {
+        field: "resourcePath",
+        label: "漫画路径",
+        formatter: undefined
+      }
+    ],
+    dataRecords: [
+      {
+        field: "pagesCount",
+        label: "总页数",
+        formatter: undefined,
+        defaultValue: "0"
+      },
+      {
+        field: "viewCount",
+        label: "浏览次数",
+        formatter: undefined,
+        defaultValue: "0 次"
+      },
+      {
+        field: "lastViewed",
+        label: "最后查看",
+        formatter: "formatDate",
+        defaultValue: "从未查看"
+      },
+      {
+        field: "addedDate",
+        label: "添加时间",
+        formatter: "formatDate",
+        defaultValue: "未知"
+      }
+    ],
+    actions: [
+      {
+        key: "open",
+        icon: "icon:novel",
+        label: "开始阅读",
+        class: "btn-play"
+      },
+      {
+        key: "folder",
+        icon: "icon:folder",
+        label: "打开文件夹",
+        class: "btn-open-folder"
+      },
+      {
+        key: "edit",
+        icon: "icon:edit",
+        label: "编辑信息",
+        class: "btn-edit"
+      },
+      {
+        key: "remove",
+        icon: "icon:trash",
+        label: "删除漫画",
+        class: "btn-remove"
+      }
+    ],
+    previewArea: "useSelfFolder"
+  }
 
-	// 静态配置：编辑对话框配置
-	static editDialogConfig = {
-		addTitle: '添加漫画',
-		editTitle: '编辑漫画',
-	}
+  static override getScrapableFieldKeys(): string[] {
+    return ["resourceType", "name", "description", "author", "tags", "resourcePath", "coverPath"]
+  }
 
-	// 静态配置：右键菜单项
-	static contextMenuItems = [
-		{ key: 'detail', icon: 'icon:eye', label: '查看详情' },
-		{ key: 'open', icon: 'icon:novel', label: '打开漫画' },
-		{ key: 'folder', icon: 'icon:folder', label: '打开文件夹' },
-		{ key: 'edit', icon: 'icon:edit', label: '编辑信息' },
-		{ key: 'remove', icon: 'icon:trash', label: '删除漫画' }
-	]
+  static override getDisplayTexts() {
+    return {
+      neverAccessed: "从未观看",
+      justAccessed: "刚刚",
+      accessAction: "观看",
+      yesterdayAccessed: "昨天"
+    }
+  }
 
-	// 静态配置：启动方式配置
-	static actionConfig = {
-		key: 'open',
-		icon: 'icon:novel',
-		label: '打开漫画',
-		handlerName: 'openAlbum' // 组件中对应的方法名
-	}
+  static override getDefaultIcon(): string {
+    return "./cover-placeholder.svg"
+  }
 
-	// 静态方法：获取显示文本配置（支持多态）
-	static getDisplayTexts() {
-		return {
-			neverAccessed: '从未观看',
-			justAccessed: '刚刚',
-			accessAction: '观看',
-			yesterdayAccessed: '昨天'
-		}
-	}
+  get lastViewed(): string | null {
+    const sessions = this.visitedSessions.value
+    if (!Array.isArray(sessions) || sessions.length === 0) return null
+    return sessions[sessions.length - 1]
+  }
 
-	// 静态方法：获取默认图标路径
-	static getDefaultIcon() {
-		return './cover-placeholder.svg'
-	}
+  get viewCount(): number {
+    return Array.isArray(this.visitedSessions.value) ? this.visitedSessions.value.length : 0
+  }
 
-	// 静态配置：卡片显示配置
-	static cardDisplayConfig = {
-		title: 'name', // 标题：使用 name 字段
-		subtitle: 'description', // 副标题：作者字段
-		extra: 'author', // 额外信息：描述字段
-		tags: 'tags', // 标签字段
-		maxTags: 3, // 最多显示 3 个标签
-		badge: {
-			field: 'pagesCount',
-			render: (value: any) => {
-				const count = value || 0
-				return `${count} 页`
-			}
-		},
-		stats: [
-			{
-				type: 'count' as const,
-				field: 'viewCount',
-				label: '浏览',
-				formatter: 'formatViewCount'
-			},
-			{
-				type: 'date' as const,
-				field: 'lastViewed',
-				label: '',
-				formatter: 'formatLastViewed'
-			}
-		]
-	}
-
-	// 静态配置：详情页显示配置
-	static detailPanelConfig = {
-		title: {
-			field: 'name',
-			formatter: undefined
-		},
-		objectiveInfo: [
-			{
-				field: 'author',
-				label: '作者',
-				formatter: undefined
-			},
-			{
-				field: 'resourcePath',
-				label: '漫画路径',
-				formatter: undefined
-			}
-		],
-		dataRecords: [
-			{
-				field: 'pagesCount',
-				label: '总页数',
-				formatter: undefined,
-				defaultValue: '0'
-			},
-			{
-				field: 'viewCount',
-				label: '浏览次数',
-				formatter: undefined,
-				defaultValue: '0 次'
-			},
-			{
-				field: 'lastViewed',
-				label: '最后查看',
-				formatter: 'formatDate',
-				defaultValue: '从未查看'
-			},
-			{
-				field: 'addedDate',
-				label: '添加时间',
-				formatter: 'formatDate',
-				defaultValue: '未知'
-			}
-		],
-		actions: [
-			{
-				key: 'open',
-				icon: 'icon:novel',
-				label: '开始阅读',
-				class: 'btn-play'
-			},
-			{
-				key: 'folder',
-				icon: 'icon:folder',
-				label: '打开文件夹',
-				class: 'btn-open-folder'
-			},
-			{
-				key: 'edit',
-				icon: 'icon:edit',
-				label: '编辑信息',
-				class: 'btn-edit'
-			},
-			{
-				key: 'remove',
-				icon: 'icon:trash',
-				label: '删除漫画',
-				class: 'btn-remove'
-			}
-		],
-		// 预览区域指令：使用资源自身文件夹内的图片作为详情预览
-		previewArea: 'useSelfFolder'
-	}
+  getSaveData(): Record<string, any> {
+    const data: Record<string, any> = {
+      id: this.id.value || this.id.defaultValue || '',
+      resourceType: this.resourceType.value || this.resourceType.defaultValue || "manga",
+      name: this.name.value || "",
+      description: this.description.value || "",
+      author: this.author.value || "",
+      tags: Array.isArray(this.tags.value) ? [...this.tags.value] : [],
+      resourcePath: this.resourcePath.value || "",
+      openWith: cloneOpenWithJsonValue(this.openWith.value ?? null),
+      coverPath: this.coverPath.value || "",
+      currentPage: this.currentPage.value ?? 0,
+      visitedSessions: Array.isArray(this.visitedSessions.value) ? [...this.visitedSessions.value] : [],
+      addedDate: this.addedDate.value || "",
+      rating: this.rating.value || 0,
+      comment: this.comment.value || "",
+      isFavorite: this.isFavorite.value || false,
+      storageBinding: this.storageBinding.value ?? null,
+      parentFolderId: this.parentFolderId.value ?? null,
+    }
+    return data
+  }
 }
