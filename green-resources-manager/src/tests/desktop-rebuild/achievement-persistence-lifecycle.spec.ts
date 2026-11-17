@@ -727,7 +727,7 @@ describe('AchievementView persistence lifecycle', () => {
         ).map((element) => compactText(element.textContent))
 
         const imageRow = Array.from(host.querySelectorAll('.fun-achievement-item')).find(
-          (row) => row.querySelector('.fun-achievement-item__title')?.textContent?.includes('图片新手'),
+          (row) => row.querySelector('.fun-achievement-item__title')?.textContent?.includes('第一面影像墙'),
         )
 
         return {
@@ -758,9 +758,9 @@ describe('AchievementView persistence lifecycle', () => {
       writePayloads: [makeExpectedSavedDocument()],
       persistedDocument: makeExpectedSavedDocument(),
       completedTitles: expect.arrayContaining([
-        '图片新手已完成',
-        '值得纪念的一天已完成',
-        '夜曲已完成',
+        '第一面影像墙已完成',
+        '仓库初开已完成',
+        '凌晨电台已完成',
       ]),
       imageProgress: '50/50',
       statValues: ['3', '23', '13%'],

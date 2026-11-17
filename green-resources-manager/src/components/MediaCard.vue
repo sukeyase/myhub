@@ -178,9 +178,9 @@
 
         <!-- 特殊项（如演员列表等） -->
         <template v-for="specialItem in cardSpecialItems" :key="specialItem.field">
-          <div class="media-actors" v-if="getSpecialItemValue(specialItem) && scale >= 50">
+          <div class="media-actors" v-if="scale >= 50">
             <span class="actors-label">{{ specialItem.label }}</span>
-            <span class="actors-list">{{ formatSpecialItem(specialItem) }}</span>
+            <span class="actors-list">{{ specialItem.value }}</span>
           </div>
         </template>
 
@@ -198,7 +198,7 @@
         <div class="media-stats" v-if="cardStats.length > 0 && scale >= 40">
           <template v-for="(stat, index) in cardStats" :key="index">
             <span
-              v-if="stat.rendered"
+              v-if="stat.rendered || (stat.showRunningStatus && isRunning)"
               class="stat-item"
               :class="{ 'running-status': stat.showRunningStatus && isRunning }"
             >
@@ -238,7 +238,14 @@
 </template>
 
 <script>
-import { formatPlayTime, formatLastPlayed, formatDuration, formatVideoDuration } from '../utils/formatters'
+import {
+  formatPlayTime,
+  projectMediaCard,
+  readField,
+  resolveCardConfig as getCardDisplayConfig,
+  unwrapField as getFieldValue,
+  isExeIconEligible,
+} from '../utils/mediaCardPresentation'
 import AppIcon from './common/AppIcon.vue'
 import { resolveIconKey } from '../utils/iconRegistry'
 import i18n from '../locales'
@@ -246,9 +253,7 @@ import { useGameRunningStore } from '../stores/game-running'
 import disguiseManager from '../utils/DisguiseManager'
 import { isDisguiseModeEnabled } from '../utils/disguiseMode'
 import { getGameScreenshotFolderPath } from '../composables/game/useGameScreenshot'
-import { ResourceField } from '@resources/base/ResourceField.ts'
 import { localCoverUrl } from '../utils/localCoverUrl'
-import { BaseResources } from '@resources/base/ResourcesDataBase.ts'
 import coverManager from '../utils/CoverManager.ts'
 import { resolveCover } from '../utils/themeRuntime'
 import { applyCoverFallback } from '../utils/coverFallback'
@@ -256,28 +261,6 @@ import { acquireThemeAssets, getThemePack, getThemePackRef } from '../composable
 
 function isResolvedCoverSource(value) {
   return /^(?:https?:\/\/|data:|file:|archive:\/\/)/.test(value)
-}
-
-/**
- * 安全获取资源属性值的辅助函数
- * 如果属性是 ResourceField，返回其 value；否则直接返回属性值
- * @param {any} field - 可能是 ResourceField 或普通值
- * @returns {any} 字段的实际值
- */
-function getFieldValue(field) {
-  if (field instanceof ResourceField) {
-    let result = field.value
-    
-    // 如果提取的值仍然是 ResourceField 对象，递归提取（处理嵌套情况）
-    if (result instanceof ResourceField) {
-      console.warn('[getFieldValue] 检测到嵌套 ResourceField，递归提取')
-      result = getFieldValue(result)
-    }
-    
-    return result
-  }
-  
-  return field
 }
 
 function getGameSessionResourceRef(item) {
@@ -299,103 +282,6 @@ function getGameSessionResourceRef(item) {
  */
 function getExecutablePath(item) {
   return getFieldValue(item?.resourcePath)
-}
-
-/**
- * 获取资源类的显示文本配置
- * 注意：虽然静态方法的多态由编译时类型决定，但这里通过 item.constructor
- * 获取的是运行时的实际构造函数，所以能正确调用子类的静态方法
- * 
- * 这是因为：
- * - item.constructor 指向创建该实例的实际类（运行时类型）
- * - 例如：new Game() 创建的实例，item.constructor 就是 Game
- * - 调用 item.constructor.getDisplayTexts() 等同于调用 Game.getDisplayTexts()
- * 
- * @param item - 资源实例
- * @returns 显示文本配置
- */
-function getDisplayTexts(item) {
-  // 通过 item.constructor 获取运行时的实际构造函数
-  // 这样可以绕过 TypeScript 的编译时类型检查，实现真正的运行时多态
-  if (item && item.constructor && typeof item.constructor.getDisplayTexts === 'function') {
-    // 直接调用构造函数上的静态方法（运行时类型）
-    return item.constructor.getDisplayTexts()
-  }
-  // 否则返回默认配置
-  return BaseResources.getDisplayTexts()
-}
-
-/**
- * 获取资源类的卡片显示配置
- * @param item - 资源实例
- * @returns 卡片显示配置
- */
-function getCardDisplayConfig(item) {
-  if (!item) {
-    return null
-  }
-  
-  if (item.constructor) {
-    // 优先使用 getCardDisplayConfig 静态方法
-    if (typeof item.constructor.getCardDisplayConfig === 'function') {
-      const methodResult = item.constructor.getCardDisplayConfig()
-      // 如果方法返回的不是 null，使用方法的返回值
-      if (methodResult !== null) {
-        return methodResult
-      }
-    }
-    // 如果方法返回 null 或不存在，尝试直接访问 cardDisplayConfig 静态属性
-    if (item.constructor.cardDisplayConfig) {
-      return item.constructor.cardDisplayConfig
-    }
-    // 检查原型链
-    let proto = Object.getPrototypeOf(item.constructor)
-    while (proto && proto !== Object) {
-      if (proto.cardDisplayConfig) {
-        return proto.cardDisplayConfig
-      }
-      proto = Object.getPrototypeOf(proto)
-    }
-  }
-  return null
-}
-
-/**
- * 获取嵌套字段值（支持 'developers.0' 这样的路径）
- * @param item - 资源实例
- * @param fieldPath - 字段路径
- * @returns 字段值
- */
-function getNestedFieldValue(item, fieldPath) {
-  if (!item || !fieldPath) return null
-  
-  const parts = fieldPath.split('.')
-  let value = item
-  
-  for (const part of parts) {
-    if (value == null) return null
-    value = getFieldValue(value[part])
-  }
-  
-  return value
-}
-
-/**
- * 从字段列表中获取第一个有值的字段
- * @param item - 资源实例
- * @param fields - 字段名列表
- * @returns 第一个有值的字段值
- */
-function getFirstAvailableField(item, fields) {
-  if (!fields || !Array.isArray(fields)) return null
-  
-  for (const field of fields) {
-    const value = getNestedFieldValue(item, field)
-    if (value != null && value !== '') {
-      return value
-    }
-  }
-  return null
 }
 
 export default {
@@ -598,287 +484,93 @@ export default {
       return getFieldValue(this.item.name)
     },
     
-    // 获取卡片显示配置
+    // Session display belongs to the existing running store; projection receives only seconds.
+    livePlayTimeOverride() {
+      if (!this.isRunning || typeof window.electronAPI?.launchGameSession !== 'function' || !this.gameRunningStore) {
+        return undefined
+      }
+      const resourceRef = getGameSessionResourceRef(this.item)
+      if (!resourceRef) return undefined
+      const value = readField(this.item, 'playTime')
+      const numeric = typeof value === 'number' ? value : Number(value)
+      const fallback = Number.isFinite(numeric) && numeric >= 0 ? numeric : 0
+      return this.gameRunningStore.getGameSessionDisplayPlayTime(resourceRef, fallback)
+    },
+    cardPresentation() {
+      const itemId = getFieldValue(this.item.id)
+      const titleOverride = this.disguiseModeState ? this.disguiseTextCache[itemId] || undefined : undefined
+      return projectMediaCard(this.item, {
+        titleOverride,
+        playTimeOverride: this.livePlayTimeOverride,
+        isRunning: this.isRunning,
+        fileExists: this.fileExists,
+        resourceType: this.type,
+      })
+    },
     cardDisplayConfig() {
       return getCardDisplayConfig(this.item)
     },
-    
-    // 获取标题（根据配置，默认使用 name）
     cardTitle() {
-      const config = this.cardDisplayConfig
-      if (config && config.title) {
-        return getNestedFieldValue(this.item, config.title)
-      }
-      // 默认使用 name 字段
-      return getFieldValue(this.item.name)
+      // Keep asynchronous disguise discovery in its existing cache owner.
+      if (this.disguiseModeState) void this.displayName
+      return this.cardPresentation.title
     },
-    
-    // 获取副标题（根据配置）
     cardSubtitle() {
-      const config = this.cardDisplayConfig
-      if (!config || !config.subtitle) return null
-      const value = getNestedFieldValue(this.item, config.subtitle)
-      
-      // 如果没有值或值为空，返回 null（不显示）
-      if (value == null || value === '') return null
-      
-      // 如果是数组，返回数组（用于标签显示）
-      if (Array.isArray(value)) {
-        return value.length > 0 ? value : null
-      }
-      
-      // 字符串直接返回
-      return String(value)
+      return this.cardPresentation.subtitle
     },
-    
-    // 获取额外信息（根据配置，替代原来的 tertiary）
     cardExtra() {
-      const config = this.cardDisplayConfig
-      if (!config || !config.extra) return null
-      
-      const value = getNestedFieldValue(this.item, config.extra)
-      
-      // 如果没有值或值为空，返回 null（不显示）
-      if (value == null || value === '') return null
-      
-      // 如果是数组，返回数组（用于标签显示）
-      if (Array.isArray(value)) {
-        return value.length > 0 ? value : null
-      }
-      
-      // 字符串直接返回
-      return String(value)
+      return this.cardPresentation.extra
     },
-    
-    // 获取描述（根据配置，如果 subtitle 或 extra 不是 description，则显示 description）
     cardDescription() {
-      const config = this.cardDisplayConfig
-      // 如果没有配置，使用默认的 description 字段
-      if (!config) {
-        return getFieldValue(this.item.description)
-      }
-      
-      // 如果 subtitle 或 extra 已经是 description，就不重复显示
-      if (config.subtitle === 'description' || config.extra === 'description') {
-        return null
-      }
-      
-      // 否则显示 description 字段
-      const desc = getFieldValue(this.item.description)
-      return desc && desc !== '' ? desc : null
+      return this.cardPresentation.description
     },
-    
-    // 获取最大标签显示数量
     maxDisplayTags() {
-      const config = this.cardDisplayConfig
-      return config?.maxTags || 3
+      return this.cardPresentation.maxTags
     },
-    
-    // 获取特殊项列表
     cardSpecialItems() {
-      const config = this.cardDisplayConfig
-      return config?.specialItems || []
+      return this.cardPresentation.specialItems
     },
-    
-    // 获取进度条配置
     cardProgress() {
-      const config = this.cardDisplayConfig
-      return config?.progress || null
+      return this.cardDisplayConfig?.progress || null
     },
-    
-    // 获取进度条值
     cardProgressValue() {
-      const progress = this.cardProgress
-      if (!progress) return null
-      const value = getNestedFieldValue(this.item, progress.field)
-      return value != null ? Number(value) : 0
+      return this.cardProgress ? this.cardPresentation.progressValue : null
     },
-    
-    // 获取进度条文本
     cardProgressText() {
-      const progress = this.cardProgress
-      if (!progress || !progress.textField) return null
-      const value = getNestedFieldValue(this.item, progress.textField)
-      const progressValue = this.cardProgressValue
-      const unit = progress.unit || '%'
-      return value || `${progressValue}${unit}`
+      return this.cardPresentation.progressText
     },
-    
-    // 获取统计信息列表（已渲染）
     cardStats() {
-      const config = this.cardDisplayConfig
-      if (!config || !config.stats || !Array.isArray(config.stats)) {
-        return []
-      }
-      
-      return config.stats.map(statConfig => {
-        const fieldValue = getNestedFieldValue(this.item, statConfig.field)
-        let displayValue = fieldValue
-        if (
-          this.isRunning &&
-          statConfig.field === 'playTime' &&
-          typeof window.electronAPI?.launchGameSession === 'function' &&
-          this.gameRunningStore
-        ) {
-          const resourceRef = getGameSessionResourceRef(this.item)
-          if (resourceRef) {
-            const numericFallback = typeof fieldValue === 'number' ? fieldValue : Number(fieldValue)
-            const fallbackPlayTime = Number.isFinite(numericFallback) && numericFallback >= 0 ? numericFallback : 0
-            displayValue = this.gameRunningStore.getGameSessionDisplayPlayTime(resourceRef, fallbackPlayTime)
-          }
-        }
-        let rendered = ''
-        
-        if (statConfig.render) {
-          // 使用自定义渲染函数
-          rendered = statConfig.render(displayValue, this.item)
-        } else if (statConfig.formatter) {
-          // 使用格式化函数
-          const formatter = this[statConfig.formatter]
-          if (typeof formatter === 'function') {
-            rendered = formatter(displayValue)
-          } else {
-            rendered = String(displayValue || '')
-          }
-        } else {
-          // 默认显示
-          rendered = String(displayValue || '')
-        }
-        
-        return {
-          ...statConfig,
-          rendered,
-          value: displayValue
-        }
-      }).filter(stat => {
-        const hasEmptyValue = stat.value === null || stat.value === undefined || stat.value === ''
-        const keepsRunningStatus = stat.showRunningStatus && this.isRunning
-        const hidesEmptyValue = stat.hideWhenEmpty && hasEmptyValue && !keepsRunningStatus
-        return !hidesEmptyValue && stat.rendered !== '' && stat.rendered != null
-      })
+      // Preserve the public facade's raw value / rendered text distinction.
+      return this.cardPresentation.stats.map(stat => ({ ...stat, rendered: stat.value, value: stat.rawValue }))
     },
-    
-    // 获取显示的标签（支持伪装模式和配置）
     displayTags() {
-      const config = this.cardDisplayConfig
-      const tagsField = config?.tags || 'tags'
-      const tags = getNestedFieldValue(this.item, tagsField)
-      
-      if (!tags || tags.length === 0) {
-        return []
-      }
-      
-      // 依赖 disguiseModeState 以确保响应式更新
-      const disguiseModeEnabled = this.disguiseModeState
-      //console.log(`[displayTags] 伪装模式状态: ${disguiseModeEnabled}, 项目ID: ${getFieldValue(this.item.id)}, 原始标签:`, tags)
-      
-      if (disguiseModeEnabled) {
-        // 为每个标签使用全局伪装方法（确保在所有地方显示一致）
-        // 使用缓存，如果缓存中没有则异步加载
-        const disguisedTags = tags.map(tag => {
-          // 检查标签缓存
-          if (this.disguiseTagCache[tag]) {
-            return this.disguiseTagCache[tag]
-          }
-          
-          // 异步加载标签伪装（不阻塞渲染）
+      const tags = this.cardPresentation.tags
+      if (this.disguiseModeState) {
+        return tags.map(tag => {
+          if (this.disguiseTagCache[tag]) return this.disguiseTagCache[tag]
           this.loadDisguiseTag(tag)
-          return tag // 先返回原始标签，等异步加载完成后再更新
+          return tag
         })
-        
-        // console.log(`[displayTags] 最终伪装标签:`, disguisedTags)
-        return disguisedTags
       }
-      
-      // console.log(`[displayTags] 伪装模式未启用，返回原始标签:`, tags)
       return tags
     },
     badgeText() {
-      const config = this.cardDisplayConfig
-      
-      // 优先使用配置的 badge
-      if (config && config.badge) {
-        // folderSize 可能是普通属性，不是 ResourceField
-        // 先尝试直接访问，如果是 ResourceField 就用 getFieldValue，否则直接使用
-        let fieldValue = null
-        const rawField = this.item[config.badge.field]
-        
-        if (rawField != null) {
-          // 如果是 ResourceField，使用 getFieldValue 提取值
-          if (rawField instanceof ResourceField) {
-            fieldValue = getFieldValue(rawField)
-          } else {
-            // 否则直接使用
-            fieldValue = rawField
-          }
-        }
-        
-        // 如果直接访问失败，尝试用 getNestedFieldValue（支持嵌套路径）
-        if (fieldValue == null) {
-          fieldValue = getNestedFieldValue(this.item, config.badge.field)
-        }
-        
-        if (config.badge.render) {
-          // 使用自定义渲染函数
-          const result = config.badge.render(fieldValue, this.item)
-          return result
-        } else if (config.badge.formatter) {
-          // 使用格式化函数
-          const formatter = this[config.badge.formatter]
-          if (typeof formatter === 'function') {
-            return formatter(fieldValue)
-          }
-        }
-        
-        // 如果没有格式化函数，返回字段值
-        return fieldValue != null ? String(fieldValue) : ''
-      }
-      
-      // 如果没有配置 badge，则不显示徽章
-      return ''
+      return this.cardPresentation.badge
     },
     showFileError() {
-      // 优先使用 item.fileExists（如果存在），否则使用 prop 的 fileExists
-      // 这样可以避免 prop 默认值导致的误判
-      const itemFileExists = getFieldValue(this.item?.fileExists)
-      const fileExistsValue = itemFileExists !== undefined ? itemFileExists : this.fileExists
-      const shouldShow = ['game', 'audio', 'image', 'singleimage', 'novel', 'video', 'folder', 'anime'].includes(this.type) && fileExistsValue === false
-      return shouldShow
+      return this.cardPresentation.isFileMissing
     },
     isArchive() {
-      if (this.type === 'game') {
-        const isArchive = getFieldValue(this.item?.isArchive)
-        const executablePath = getExecutablePath(this.item)
-        return isArchive || (executablePath && this.isArchiveFile(executablePath))
-      } else if (this.type === 'image') {
-        const isArchive = getFieldValue(this.item?.isArchive)
-        const folderPath = getFieldValue(this.item?.folderPath)
-        return isArchive || (folderPath && this.isArchiveFile(folderPath))
-      }
-      return false
+      return this.cardPresentation.isArchive
     },
     showArchiveIcon() {
       return (this.type === 'game' || this.type === 'image') && this.isArchive
     },
     // 获取 exe 图标
     exeIcon() {
-      const config = this.cardDisplayConfig
-      // 只有配置了 showExeIcon 才显示
-      if (!config?.showExeIcon) {
-        return null
-      }
-      
+      if (!isExeIconEligible(this.item, this.cardDisplayConfig)) return null
       const executablePath = getExecutablePath(this.item)
-      if (!executablePath) {
-        return null
-      }
-      
-      // 检查是否为 exe 文件
-      const ext = executablePath.toLowerCase().split('.').pop()
-      if (ext !== 'exe') {
-        return null
-      }
-      
+
       // 检查缓存
       const cacheKey = executablePath
       if (this.exeIconCache[cacheKey]) {
@@ -906,13 +598,8 @@ export default {
       }
       return this.gameRunningStore.getSessionDuration(getFieldValue(this.item.id))
     },
-    // 根据评分获取边框类名
     ratingBorderClass() {
-      const rating = getFieldValue(this.item?.rating)
-      if (!rating || rating < 1 || rating > 5) {
-        return '' // 没有评分或评分无效时返回空，保持原样
-      }
-      return `rating-border-${rating}`
+      return this.cardPresentation.ratingBorderClass
     },
     // 获取封面图片路径
     // 优先使用 coverPath，如果没有则从截图文件夹读取第一张图片，最后使用默认图片
@@ -1117,9 +804,7 @@ export default {
     },
     /** Phase 14: 取原始标签（伪装模式下 displayTags 是伪装文本，契约按真实数据 emit 原始 tag） */
     originalTagAt(index) {
-      const config = this.cardDisplayConfig
-      const tagsField = config?.tags || 'tags'
-      const tags = getNestedFieldValue(this.item, tagsField)
+      const tags = this.cardPresentation.tags
       const original = Array.isArray(tags) ? tags[index] : undefined
       if (typeof original === 'string') return original
       const shown = this.displayTags[index]
@@ -1173,169 +858,7 @@ export default {
       if (this.aggregateReadOnly) return
       this.$emit('action', this.item)
     },
-    // 获取特殊项的值
-    getSpecialItemValue(specialItem) {
-      const value = getNestedFieldValue(this.item, specialItem.field)
-      if (specialItem.isArray) {
-        return Array.isArray(value) && value.length > 0 ? value : null
-      }
-      return value != null && value !== '' ? value : null
-    },
-    
-    // 格式化特殊项显示
-    formatSpecialItem(specialItem) {
-      const value = getNestedFieldValue(this.item, specialItem.field)
-      if (!value) return ''
-      
-      if (specialItem.isArray && Array.isArray(value)) {
-        const maxItems = specialItem.maxArrayItems || 2
-        const join = specialItem.arrayJoin || ', '
-        const displayItems = value.slice(0, maxItems)
-        let result = displayItems.join(join)
-        if (value.length > maxItems) {
-          result += `等${value.length}人`
-        }
-        return result
-      }
-      
-      return String(value)
-    },
     formatPlayTime,
-    // 包装 formatLastPlayed，使其使用配置
-    formatLastPlayed(dateString) {
-      const texts = getDisplayTexts(this.item)
-      if (!dateString) return texts.neverAccessed
-      return formatLastPlayed(dateString, texts)
-    },
-    formatReadTime(seconds) {
-      if (!seconds) return '未阅读'
-      return formatPlayTime(seconds)
-    },
-    formatLastRead(dateString) {
-      const texts = getDisplayTexts(this.item)
-      if (!dateString) return texts.neverAccessed
-      const date = new Date(dateString)
-      const now = new Date()
-      const diffTime = Math.abs(now - date)
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24))
-      const diffHours = Math.floor(diffTime / (1000 * 60 * 60))
-      const diffMinutes = Math.floor(diffTime / (1000 * 60))
-      
-      if (diffDays === 0) {
-        if (diffMinutes < 1) return texts.justAccessed
-        if (diffMinutes < 60) return `${diffMinutes}分钟前`
-        if (diffHours < 24) return `${diffHours}小时前`
-      }
-      
-      if (diffDays === 1) return texts.yesterdayAccessed
-      if (diffDays < 7) return `${diffDays}天前`
-      if (diffDays < 30) return `${Math.floor(diffDays / 7)}周前`
-      return this.formatDateTime(date)
-    },
-    formatViewCount(count) {
-      if (!count || count === 0) return '未浏览'
-      return `已浏览 ${count} 次`
-    },
-    formatLastViewed(dateString) {
-      const texts = getDisplayTexts(this.item)
-      if (!dateString) return texts.neverAccessed
-      const date = new Date(dateString)
-      const now = new Date()
-      const diffTime = Math.abs(now - date)
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24))
-      const diffHours = Math.floor(diffTime / (1000 * 60 * 60))
-      const diffMinutes = Math.floor(diffTime / (1000 * 60))
-      
-      if (diffDays === 0) {
-        if (diffMinutes < 1) return `刚刚${texts.accessAction}`
-        if (diffMinutes < 60) return `${diffMinutes}分钟前${texts.accessAction}`
-        if (diffHours < 24) return `${diffHours}小时前${texts.accessAction}`
-      }
-      
-      if (diffDays === 1) return `昨天${texts.accessAction}`
-      if (diffDays < 7) return `${diffDays}天前${texts.accessAction}`
-      if (diffDays < 30) return `${Math.floor(diffDays / 7)}周前${texts.accessAction}`
-      return this.formatDateTime(date)
-    },
-    formatLastWatched(dateString) {
-      const texts = getDisplayTexts(this.item)
-      if (!dateString) return texts.neverAccessed
-      const date = new Date(dateString)
-      const now = new Date()
-      const diffTime = Math.abs(now - date)
-      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24))
-      const diffHours = Math.floor(diffTime / (1000 * 60 * 60))
-      const diffMinutes = Math.floor(diffTime / (1000 * 60))
-      
-      if (diffDays === 0) {
-        if (diffMinutes < 1) return `刚刚${texts.accessAction}`
-        if (diffMinutes < 60) return `${diffMinutes}分钟前${texts.accessAction}`
-        if (diffHours < 24) return `${diffHours}小时前${texts.accessAction}`
-      }
-      
-      if (diffDays === 1) return `昨天${texts.accessAction}`
-      if (diffDays < 7) return `${diffDays}天前${texts.accessAction}`
-      if (diffDays < 30) return `${Math.floor(diffDays / 7)}周前${texts.accessAction}`
-      return this.formatDateTime(date)
-    },
-    formatAddedDate(dateString) {
-      if (!dateString) return ''
-      
-      const date = new Date(dateString)
-      const now = new Date()
-      const diffTime = Math.abs(now.getTime() - date.getTime())
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-      
-      if (diffDays === 0) return '今天'
-      if (diffDays === 1) return '昨天'
-      if (diffDays < 7) return `${diffDays}天前`
-      if (diffDays < 30) return `${Math.ceil(diffDays / 7)}周前`
-      if (diffDays < 365) return `${Math.ceil(diffDays / 30)}个月前`
-      return `${Math.ceil(diffDays / 365)}年前`
-    },
-    formatDuration(minutes) {
-      return formatVideoDuration(minutes, '未知时长')
-    },
-    formatAudioDuration(seconds) {
-      return formatDuration(seconds, '未知时长')
-    },
-    formatDateTime(date) {
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const day = String(date.getDate()).padStart(2, '0')
-      const hours = String(date.getHours()).padStart(2, '0')
-      const minutes = String(date.getMinutes()).padStart(2, '0')
-      return `${year}-${month}-${day} ${hours}:${minutes}`
-    },
-    formatWordCount(wordCount) {
-      if (!wordCount || wordCount === 0) return '未知字数'
-      
-      if (wordCount < 1000) {
-        return `${wordCount} 字`
-      } else if (wordCount < 10000) {
-        return `${(wordCount / 1000).toFixed(1)} 千字`
-      } else if (wordCount < 100000) {
-        return `${(wordCount / 10000).toFixed(1)} 万字`
-      } else {
-        return `${(wordCount / 10000).toFixed(0)} 万字`
-      }
-    },
-    formatFolderSize(sizeInBytes) {
-      if (!sizeInBytes || sizeInBytes === 0) return '未知大小'
-      
-      const units = ['B', 'KB', 'MB', 'GB', 'TB']
-      let size = sizeInBytes
-      let unitIndex = 0
-      
-      while (size >= 1024 && unitIndex < units.length - 1) {
-        size /= 1024
-        unitIndex++
-      }
-      
-      // 保留1位小数，但如果是整数则不显示小数
-      const formattedSize = size % 1 === 0 ? size.toString() : size.toFixed(1)
-      return `${formattedSize} ${units[unitIndex]}`
-    },
     // 加载 exe 图标（使用全局缓存避免重复加载）
     async loadExeIcon() {
       if (this.aggregateReadOnly || this.legacySideEffectsDisposed) return
@@ -1623,24 +1146,6 @@ export default {
         //console.log('MediaCard: 检测到设置变化，更新伪装模式状态')
         this.updateDisguiseModeState()
       }
-    },
-    
-    /**
-     * 检查文件是否为压缩包
-     */
-    isArchiveFile(filePath) {
-      if (!filePath) {
-        return false
-      }
-      
-      if (typeof filePath !== 'string') {
-        console.error('[isArchiveFile] filePath 不是字符串类型:', typeof filePath)
-        return false
-      }
-      
-      const fileName = filePath.toLowerCase()
-      const archiveExtensions = ['.zip', '.rar', '.7z', '.tar', '.gz', '.tar.gz', '.bz2', '.tar.bz2', '.xz', '.tar.xz']
-      return archiveExtensions.some(ext => fileName.endsWith(ext))
     },
     
     /**

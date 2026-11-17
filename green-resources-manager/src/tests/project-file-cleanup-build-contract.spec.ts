@@ -101,7 +101,7 @@ describe('project file cleanup build contract', () => {
     }
   })
 
-  it('retires the standalone help source chain while keeping recoverable copies', () => {
+  it('keeps retired standalone help sources out of the current source distribution and builds', () => {
     const archiveRoot = resolve(
       projectRoot,
       'deepseek-tasks/archive/project-file-optimization-20261002/retired-runtime/green-resources-manager',
@@ -109,12 +109,14 @@ describe('project file cleanup build contract', () => {
 
     for (const relativePath of retiredHelpPaths) {
       expect(existsSync(resolve(appRoot, relativePath)), `${relativePath} should leave the runtime source tree`).toBe(false)
-      expect(existsSync(resolve(archiveRoot, relativePath)), `${relativePath} should remain recoverable`).toBe(true)
+      expect(existsSync(resolve(archiveRoot, relativePath)), `${relativePath} should leave the current source archive`).toBe(false)
     }
+    // Recovery copies live outside this source distribution; its historical record remains.
+    expect(existsSync(resolve(projectRoot, 'deepseek-tasks/archive/project-file-optimization-20261002/README.md'))).toBe(true)
     expect(readProjectFile('README.md')).not.toContain('./help-site/index.html')
     expect(readProjectFile('README_EN.md')).not.toContain('./help-site/index.html')
-    expect(readProjectFile('README.md')).toContain('应用内帮助页')
-    expect(readProjectFile('README_EN.md')).toContain('in-app Help page')
+    expect(readProjectFile('README.md')).toContain('(green-resources-manager/docs/user-guide.md)')
+    expect(readProjectFile('README_EN.md')).toContain('(green-resources-manager/docs/user-guide.md)')
   })
 
   it('removes only stale package payload entries and preserves active app identity and assets', () => {

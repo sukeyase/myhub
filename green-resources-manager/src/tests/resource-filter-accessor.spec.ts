@@ -155,4 +155,123 @@ describe('useResourceFilter fieldAccessor 收窄', () => {
     expect(customExtract).toHaveBeenCalledTimes(2)
   })
 
+  it('uses isArray to choose generic extraction and default-match semantics', () => {
+    alternateConfig.current = {
+      filterConfig: [
+        { key: 'scalar', title: 'Scalar', fieldAccessor: 'scalarValue', isArray: false },
+        { key: 'array', title: 'Array', fieldAccessor: 'arrayValue', isArray: true },
+      ],
+      sortOptions: [],
+    }
+    const items = ref([
+      { id: 'array-scalar-a', name: 'Array Scalar A', scalarValue: ['left', 'right'], arrayValue: 'legacy' },
+      { id: 'array-scalar-b', name: 'Array Scalar B', scalarValue: ['left', 'right'], arrayValue: 'legacy' },
+      { id: 'mixed', name: 'Mixed', scalarValue: 'left,right', arrayValue: ['needle', 'other'] },
+    ])
+    const filter = useResourceFilter(items, ref(''), ref(''), 'custom')
+    stops.push(filter.stopLocaleWatch)
+
+    filter.extractAllFilters()
+    expect(filter.filterStates.scalar.items.value).toEqual([{ name: 'left,right', count: 3 }])
+    expect(filter.filterStates.array.items.value).toEqual([
+      { name: 'needle', count: 1 },
+      { name: 'other', count: 1 },
+    ])
+
+    filter.filterByScalar('left,right')
+    expect(filter.filteredItems.value.map(item => item.id)).toEqual([
+      'array-scalar-a',
+      'array-scalar-b',
+      'mixed',
+    ])
+    filter.clearScalarFilter()
+
+    filter.filterByArray('legacy')
+    expect(filter.filteredItems.value).toEqual([])
+    filter.clearArrayFilter()
+    filter.filterByArray('needle')
+    expect(filter.filteredItems.value.map(item => item.id)).toEqual(['mixed'])
+  })
+
+  it('search follows isArray and short-circuits names and earlier field matches', () => {
+    const fieldReads = { scalar: 0, array: 0 }
+    alternateConfig.current = {
+      filterConfig: [
+        {
+          key: 'scalar',
+          title: 'Scalar',
+          isArray: false,
+          fieldAccessor: (item: { scalarValue: unknown }) => {
+            fieldReads.scalar++
+            return item.scalarValue
+          },
+        },
+        {
+          key: 'array',
+          title: 'Array',
+          isArray: true,
+          fieldAccessor: (item: { arrayValue: unknown }) => {
+            fieldReads.array++
+            return item.arrayValue
+          },
+        },
+      ],
+      sortOptions: [],
+    }
+    const items = ref([
+      { id: 'name', name: 'left,right', scalarValue: ['ignored'], arrayValue: ['ignored'] },
+      { id: 'scalar-array', name: 'Alpha', scalarValue: ['left', 'right'], arrayValue: ['ignored'] },
+      { id: 'scalar-text', name: 'Beta', scalarValue: 'left,right', arrayValue: ['ignored'] },
+      { id: 'array-search', name: 'Gamma', scalarValue: 'other', arrayValue: ['needle', 'other'] },
+      { id: 'array-scalar', name: 'Delta', scalarValue: 'other', arrayValue: 'needle' },
+    ])
+    const query = ref('left,right')
+    const filter = useResourceFilter(items, query, ref(''), 'custom')
+    stops.push(filter.stopLocaleWatch)
+
+    expect(filter.filteredItems.value.map(item => item.id)).toEqual([
+      'name',
+      'scalar-array',
+      'scalar-text',
+    ])
+    expect(fieldReads).toEqual({ scalar: 4, array: 2 })
+
+    fieldReads.scalar = 0
+    fieldReads.array = 0
+    query.value = 'needle'
+    expect(filter.filteredItems.value.map(item => item.id)).toEqual(['array-search'])
+    expect(fieldReads).toEqual({ scalar: 5, array: 5 })
+  })
+
+  it('runs resourceField custom extractors during availability-only extraction', () => {
+    const customExtract = vi.fn(() => [{ name: 'custom', count: 1 }])
+    const items = ref([{ name: 'A', tags: ['t'], fileExists: true }])
+    alternateConfig.current = {
+      filterConfig: [
+        { key: 'tags', title: 'Tags', filterType: 'resourceField', params: { field: 'tags' }, isArray: true },
+        {
+          key: 'custom-tags',
+          title: 'Custom tags',
+          filterType: 'resourceField',
+          params: { field: 'tags' },
+          isArray: true,
+          extractFn: customExtract,
+        },
+      ],
+      sortOptions: [],
+    }
+    const filter = useResourceFilter(items, ref(''), ref(''), 'custom')
+    stops.push(filter.stopLocaleWatch)
+
+    filter.extractAllFilters()
+    const originalTags = filter.filterStates.tags.items.value
+    const originalCustomItems = filter.filterStates['custom-tags'].items.value
+    expect(customExtract).toHaveBeenCalledTimes(1)
+
+    filter.extractAvailabilityFilters()
+
+    expect(customExtract).toHaveBeenCalledTimes(2)
+    expect(filter.filterStates.tags.items.value).toBe(originalTags)
+    expect(filter.filterStates['custom-tags'].items.value).not.toBe(originalCustomItems)
+  })
 })

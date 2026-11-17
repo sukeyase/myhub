@@ -150,443 +150,260 @@ export function useImageCache(options: ImageCacheOptions = {}) {
     fsmRecords.delete(target)
   }
 
-  /**
-   * 规范化图片路径
-   */
-  function normalizePath(imagePath: string): string {
-    return String(imagePath).replace(/\\/g, '/')
+  const pendingPreloadImages = new Map<string, Promise<HTMLImageElement | null>>()
+  let lastCacheAccess = 0
+
+  function cacheAccessTime(): number {
+    lastCacheAccess = Math.max(Date.now(), lastCacheAccess + 1)
+    return lastCacheAccess
   }
 
-  /**
-   * 构建文件 URL（正确处理 Windows 路径和中文）
-   */
-  function buildFileUrl(filePath: string): string {
-    try {
-      // 将反斜杠转换为正斜杠，并确保路径以 / 开头（Windows 盘符处理）
-      const normalized = String(filePath).replace(/\\/g, '/').replace(/^([A-Za-z]:)/, '/$1')
-      
-      // 对路径进行编码，处理中文和特殊字符
-      const encoded = normalized.split('/').map(seg => {
-        if (seg.includes(':')) {
-          // 处理 Windows 盘符（如 C:），保持原样
-          return seg
-        }
-        return encodeURIComponent(seg)
-      }).join('/')
-      
-      return `file://${encoded}`
-    } catch (error) {
-      console.error('构建文件URL失败:', error)
-      // 降级处理：简单拼接
-      const normalizedPath = String(filePath).replace(/\\/g, '/')
-      return `file:///${normalizedPath}`
-    }
+  function normalizePath(path: string): string {
+    return path.replace(/\\/g, '/')
   }
 
-  /**
-   * 检查是否为有效图片路径
-   */
-  function isValidImagePath(imagePath: string | null | undefined): boolean {
-    if (!imagePath || (typeof imagePath === 'string' && imagePath.trim() === '')) {
-      return false
-    }
-    return true
+  function isDirectImageSource(path: string): boolean {
+    return /^(?:https?:\/\/|data:|file:|archive:\/\/)/i.test(path)
   }
 
-  /**
-   * 检查是否为外部 URL
-   */
-  function isExternalUrl(imagePath: string): boolean {
-    return typeof imagePath === 'string' && 
-           (imagePath.startsWith('http://') || imagePath.startsWith('https://'))
-  }
-
-  /**
-   * 检查是否为 Data URL 或 File URL
-   */
-  function isDataOrFileUrl(imagePath: string): boolean {
-    return typeof imagePath === 'string' && 
-           (imagePath.startsWith('data:') || imagePath.startsWith('file:'))
-  }
-
-  /**
-   * 检查是否为 CBZ/压缩包内图片的 archive 协议 URL
-   */
-  function isArchiveUrl(imagePath: string): boolean {
-    return typeof imagePath === 'string' && imagePath.startsWith('archive://')
-  }
-
-  /**
-   * 添加缓存条目
-   */
-  function addToCache(imagePath: string, url: string, size: number) {
-    const previous = imageCache.value.get(imagePath)
-    if (previous) {
-      imageCache.value.delete(imagePath)
-      imageCacheSize.value -= previous.size
-    }
-
-    // 如果缓存已满，清理最旧的条目
-    while (imageCacheSize.value + size > maxCacheSize && imageCache.value.size > 0) {
-      evictOldestCache()
-    }
-    
-    imageCache.value.set(imagePath, {
-      url: url,
-      size: size,
-      lastAccessed: Date.now()
-    })
-    imageCacheSize.value += size
-  }
-
-  /**
-   * 清理最旧的缓存条目（LRU）
-   */
-  function evictOldestCache() {
-    let oldestKey: string | null = null
-    let oldestTime = Infinity
-    
-    for (const [key, value] of imageCache.value.entries()) {
-      if (value.lastAccessed < oldestTime) {
-        oldestTime = value.lastAccessed
-        oldestKey = key
-      }
-    }
-    
-    if (oldestKey !== null) {
-      const removed = imageCache.value.get(oldestKey)!
-      imageCacheSize.value -= removed.size
-      imageCache.value.delete(oldestKey)
-      console.log('缓存清理:', oldestKey, '释放内存:', removed.size, 'bytes')
-    }
+  function buildFileUrl(path: string): string {
+    if (isDirectImageSource(path)) return path
+    const normalized = normalizePath(path)
+    const drive = /^[A-Za-z]:\//.test(normalized)
+    const encoded = normalized.split('/').map((segment, index) =>
+      drive && index === 0 ? segment : encodeURIComponent(segment),
+    ).join('/')
+    return `file://${drive ? '/' : ''}${encoded}`
   }
 
   function cachedImage(key: string): string | undefined {
     const entry = imageCache.value.get(key)
-    if (entry) {
-      entry.lastAccessed = Date.now()
-      return entry.url
-    }
+    if (!entry) return undefined
+    // Order tied clock readings without changing reactive Map membership on a hit.
+    entry.lastAccessed = cacheAccessTime()
+    return entry.url
   }
 
-  function loadCachedImage(key: string, load: () => Promise<{ url: string, size: number }>): Promise<string> {
-    const cached = cachedImage(key)
-    if (cached !== undefined) return Promise.resolve(cached)
-
-    const pending = pendingImages.get(key)
-    if (pending) return pending
-
-    const request: Promise<string> = load()
-      .then(({ url, size }) => {
-        if (pendingImages.get(key) === request) addToCache(key, url, size)
-        return url
-      })
-      .finally(() => {
-        if (pendingImages.get(key) === request) pendingImages.delete(key)
-      })
-    pendingImages.set(key, request)
-    return request
-  }
-
-  /**
-   * 使用 Canvas 创建缩略图
-   */
-  async function createCanvasThumbnail(imagePath: string, maxWidth: number, maxHeight: number): Promise<string> {
-    // 优先使用 Electron API 生成缩略图
-    if (window.electronAPI && (window.electronAPI as any).generateThumbnail) {
-      try {
-        const result = await (window.electronAPI as any).generateThumbnail(imagePath, maxWidth, maxHeight)
-        if (result && result.success && result.dataUrl) {
-          return result.dataUrl
-        }
-      } catch (error) {
-        console.warn('Electron 缩略图生成失败，使用 Canvas:', error)
+  function evictOldestCache(): void {
+    let oldestKey: string | undefined
+    let oldestTime = Infinity
+    for (const [key, entry] of imageCache.value) {
+      if (oldestKey === undefined || entry.lastAccessed < oldestTime) {
+        oldestKey = key
+        oldestTime = entry.lastAccessed
       }
     }
-    
-    // 降级到 Canvas 方案
+    if (oldestKey === undefined) return
+    const removed = imageCache.value.get(oldestKey)!
+    imageCache.value.delete(oldestKey)
+    imageCacheSize.value -= removed.size
+  }
+
+  function addToCache(key: string, url: string, size = 0): void {
+    const previous = imageCache.value.get(key)
+    if (previous) {
+      imageCacheSize.value -= previous.size
+      imageCache.value.delete(key)
+    }
+    while (imageCache.value.size > 0 && imageCacheSize.value + size > maxCacheSize) {
+      evictOldestCache()
+    }
+    imageCache.value.set(key, { url, size, lastAccessed: cacheAccessTime() })
+    imageCacheSize.value += size
+  }
+
+  function loadCachedImage(
+    key: string,
+    load: () => Promise<{ url: string; size: number }>,
+  ): Promise<string> {
+    const hit = cachedImage(key)
+    if (hit !== undefined) return Promise.resolve(hit)
+    const pending = pendingImages.get(key)
+    if (pending) return pending
+    const work = load().then(result => {
+      if (pendingImages.get(key) === work) addToCache(key, result.url, result.size)
+      return result.url
+    }).finally(() => {
+      // A cleared operation must not remove a newer operation with the same key.
+      if (pendingImages.get(key) === work) pendingImages.delete(key)
+    })
+    pendingImages.set(key, work)
+    return work
+  }
+
+  function clearCache(): void {
+    pendingImages.clear()
+    pendingPreloadImages.clear()
+    imageCache.value.clear()
+    imageCacheSize.value = 0
+    lastCacheAccess = 0
+  }
+
+  function resolveFullImage(imagePath: string): string {
+    if (!imagePath || !imagePath.trim()) return currentThemeCover()
+    if (isDirectImageSource(imagePath)) return imagePath
+    const url = buildFileUrl(imagePath)
+    addToCache(imagePath, url, 0)
+    return url
+  }
+
+  function resolveCoverImage(imagePath: string): string {
+    if (!imagePath || !imagePath.trim()) return currentThemeCover()
+    if (isDirectImageSource(imagePath)) return imagePath
+    const key = `cover_${imagePath}`
+    const hit = cachedImage(key)
+    if (hit !== undefined) return hit
+    const url = buildFileUrl(imagePath)
+    addToCache(key, url, 0)
+    return url
+  }
+
+  function resolveThumbnailImage(imagePath: string): string {
+    if (!imagePath || !imagePath.trim()) return currentThemeCover()
+    if (isDirectImageSource(imagePath)) return imagePath
+    if (!enableThumbnails) return resolveFullImage(imagePath)
+    const hit = cachedImage(`thumb_${imagePath}`)
+    if (hit !== undefined) return hit
+    void generateThumbnail(imagePath, normalizePath(imagePath))
+    return buildFileUrl(imagePath)
+  }
+
+  function resolveImage(imagePath: string): string {
+    if (!imagePath || !imagePath.trim()) return currentThemeCover()
+    if (isDirectImageSource(imagePath)) return imagePath
+    if (isComicViewer.value) return buildFileUrl(imagePath)
+    const hit = cachedImage(imagePath)
+    return hit === undefined ? resolveThumbnailImage(imagePath) : hit
+  }
+
+  function resolveImageAsync(imagePath: string): Promise<string> {
+    if (!imagePath || !imagePath.trim()) return Promise.resolve(currentThemeCover())
+    if (isDirectImageSource(imagePath)) return Promise.resolve(imagePath)
+    if (isComicViewer.value) {
+      const key = `full_${imagePath}`
+      const hit = cachedImage(key)
+      if (hit !== undefined) return Promise.resolve(hit)
+      const url = buildFileUrl(imagePath)
+      addToCache(key, url, 0)
+      return Promise.resolve(url)
+    }
+    const original = cachedImage(imagePath)
+    if (original !== undefined) return Promise.resolve(original)
+    const thumbnail = cachedImage(`thumb_${imagePath}`)
+    if (thumbnail !== undefined) return Promise.resolve(thumbnail)
+    if (pendingImages.has(`thumb_${imagePath}`)) return Promise.resolve(buildFileUrl(imagePath))
+    return loadCachedImage(imagePath, async () => {
+      if (typeof window.electronAPI?.readFileAsDataUrl !== 'function') {
+        return { url: buildFileUrl(imagePath), size: 0 }
+      }
+      try {
+        const result = await window.electronAPI.readFileAsDataUrl(imagePath)
+        return result
+          ? { url: result, size: result.length * 2 }
+          : { url: currentThemeCover(), size: 0 }
+      } catch {
+        return { url: currentThemeCover(), size: 0 }
+      }
+    })
+  }
+
+  async function createCanvasThumbnail(imagePath: string, maxWidth = thumbnailSize, maxHeight = thumbnailSize): Promise<string> {
+    const electron = window.electronAPI as (typeof window.electronAPI & { generateThumbnail?: (path: string, width: number, height: number) => Promise<{ success: boolean; dataUrl?: string }> })
+    if (typeof electron?.generateThumbnail === 'function') {
+      try {
+        const result = await electron.generateThumbnail(imagePath, maxWidth, maxHeight)
+        if (result?.success && result.dataUrl) return result.dataUrl
+      } catch {
+        // Browser rendering remains available when the native helper fails.
+      }
+    }
     return new Promise((resolve, reject) => {
-      const img = new Image()
-      img.crossOrigin = 'anonymous'
-      
-      img.onload = () => {
+      const image = new Image()
+      image.crossOrigin = 'anonymous'
+      image.onload = () => {
         try {
-          // 计算缩略图尺寸
-          let { width, height } = img
-          const aspectRatio = width / height
-          
-          if (width > height) {
-            width = Math.min(maxWidth, width)
-            height = width / aspectRatio
-          } else {
-            height = Math.min(maxHeight, height)
-            width = height * aspectRatio
-          }
-          
-          // 创建 Canvas
+          const width = image.naturalWidth || image.width
+          const height = image.naturalHeight || image.height
+          const scale = Math.min(1, maxWidth / width, maxHeight / height)
           const canvas = document.createElement('canvas')
-          const ctx = canvas.getContext('2d')
-          if (!ctx) {
-            reject(new Error('无法获取 Canvas 上下文'))
-            return
-          }
-          
-          canvas.width = width
-          canvas.height = height
-          
-          // 绘制缩略图
-          ctx.drawImage(img, 0, 0, width, height)
-          
-          // 转换为 DataURL，使用设置中的 JPEG 质量
-          const quality = jpegQuality / 100 // 转换为 0-1 范围
-          const dataUrl = canvas.toDataURL('image/jpeg', quality)
-          resolve(dataUrl)
+          canvas.width = Math.max(1, Math.round(width * scale))
+          canvas.height = Math.max(1, Math.round(height * scale))
+          const context = canvas.getContext('2d')
+          if (!context) throw new Error('Canvas context is unavailable')
+          context.drawImage(image, 0, 0, canvas.width, canvas.height)
+          resolve(canvas.toDataURL('image/jpeg', jpegQuality / 100))
         } catch (error) {
           reject(error)
         }
       }
-      
-      img.onerror = () => reject(new Error('图片加载失败'))
-      img.src = imagePath
+      image.onerror = () => reject(new Error('Image could not be loaded'))
+      image.src = buildFileUrl(imagePath)
     })
   }
 
-  /**
-   * 生成缩略图
-   */
-  function generateThumbnail(imagePath: string, normalizedPath: string): Promise<string> {
-    return loadCachedImage(`thumb_${imagePath}`, async () => {
+  function generateThumbnail(originalPath: string, normalizedPath = normalizePath(originalPath)): Promise<string> {
+    return loadCachedImage(`thumb_${originalPath}`, async () => {
       try {
         const url = await createCanvasThumbnail(normalizedPath, thumbnailSize, thumbnailSize)
         if (url) return { url, size: url.length * 2 }
-      } catch (error) {
-        console.warn('生成缩略图失败，使用原图:', error)
+      } catch {
+        // A failed browser fallback keeps the original full-resolution URL.
       }
-      return { url: buildFileUrl(imagePath), size: 0 }
+      return { url: buildFileUrl(normalizedPath), size: 0 }
     })
   }
 
-  /**
-   * 解析缩略图 - 用于预览和列表显示
-   */
-  function resolveThumbnailImage(imagePath: string): string {
-    if (isArchiveUrl(imagePath)) return imagePath
-    if (enableThumbnails) {
-      const thumbnailKey = `thumb_${imagePath}`
-      const thumbnail = cachedImage(thumbnailKey)
-      if (thumbnail !== undefined) return thumbnail
-
-      if (!pendingImages.has(thumbnailKey)) {
-        void generateThumbnail(imagePath, normalizePath(imagePath)).catch(error => {
-          console.warn('缩略图生成失败，继续使用原图:', error)
-        })
-      }
-      return buildFileUrl(imagePath)
-    }
-
-    const fileUrl = buildFileUrl(imagePath)
-    addToCache(imagePath, fileUrl, 0)
-    return fileUrl
-  }
-
-  /**
-   * 解析原图 - 用于阅读器
-   */
-  function resolveFullImage(imagePath: string): string {
-    // 使用 buildFileUrl 函数正确处理 Windows 路径和中文
-    const fileUrl = buildFileUrl(imagePath)
-    
-    // 缓存文件 URL
-    addToCache(imagePath, fileUrl, 0)
-    
-    return fileUrl
-  }
-
-  /**
-   * 解析封面图
-   */
-  function resolveCoverImage(imagePath: string): string {
-    if (!isValidImagePath(imagePath)) {
-      return currentThemeCover()
-    }
-    
-    if (isExternalUrl(imagePath)) {
-      return imagePath
-    }
-    
-    if (isDataOrFileUrl(imagePath)) {
-      return imagePath
-    }
-    
-    // 封面图始终使用原图，创建专用的封面缓存键
-    const coverKey = `cover_${imagePath}`
-    if (imageCache.value.has(coverKey)) {
-      const cached = imageCache.value.get(coverKey)!
-      cached.lastAccessed = Date.now()
-      return cached.url
-    }
-    
-    // 使用正确的路径编码构建 file URL（处理 Windows 路径和中文）
-    const fileUrl = buildFileUrl(imagePath)
-    
-    // 缓存封面图 URL
-    addToCache(coverKey, fileUrl, 0)
-    
-    console.log('封面图加载:', imagePath, 'URL:', fileUrl)
-    return fileUrl
-  }
-
-  /**
-   * 解析图片 - 根据使用场景选择不同的加载策略
-   */
-  function resolveImage(imagePath: string): string {
-    if (!isValidImagePath(imagePath)) {
-      return currentThemeCover()
-    }
-    
-    if (isExternalUrl(imagePath)) {
-      return imagePath
-    }
-    
-    if (isDataOrFileUrl(imagePath)) {
-      return imagePath
-    }
-    
-    if (isArchiveUrl(imagePath)) {
-      return imagePath
-    }
-    
-    // 对于阅读器，强制使用原图，忽略所有缓存
-    if (isComicViewer.value) {
-      // 使用 buildFileUrl 函数正确处理 Windows 路径和中文
-      const fileUrl = buildFileUrl(imagePath)
-      console.log('阅读器加载原图:', imagePath)
-      return fileUrl
-    }
-    
-    return cachedImage(imagePath) ?? resolveThumbnailImage(imagePath)
-  }
-
-  /**
-   * 异步图片解析 - 用于需要 DataURL 的场景（如封面预览）
-   */
-  async function resolveImageAsync(imagePath: string): Promise<string> {
-    if (!isValidImagePath(imagePath)) {
-      return currentThemeCover()
-    }
-    
-    if (isExternalUrl(imagePath)) {
-      return imagePath
-    }
-    
-    if (isDataOrFileUrl(imagePath)) {
-      return imagePath
-    }
-    
-    if (isArchiveUrl(imagePath)) {
-      return imagePath
-    }
-    
-    // 对于阅读器，强制使用原图，忽略缩略图缓存
-    if (isComicViewer.value) {
-      // 使用 buildFileUrl 函数正确处理 Windows 路径和中文
-      const fileUrl = buildFileUrl(imagePath)
-      
-      // 为阅读器创建专用的原图缓存键
-      const fullImageKey = `full_${imagePath}`
-      addToCache(fullImageKey, fileUrl, 0)
-      
-      console.log('阅读器加载原图:', imagePath)
-      return fileUrl
-    }
-    
-    const thumbnailKey = `thumb_${imagePath}`
-    const cached = cachedImage(imagePath) ?? cachedImage(thumbnailKey)
-    if (cached !== undefined) return cached
-    if (pendingImages.has(thumbnailKey)) return buildFileUrl(imagePath)
-
-    return loadCachedImage(imagePath, async () => {
-      const electron = window.electronAPI
-      if (electron?.readFileAsDataUrl) {
-        try {
-          const url = await electron.readFileAsDataUrl(imagePath)
-          if (url) return { url, size: url.length * 2 }
-        } catch (error) {
-          console.error('读取图片文件失败:', error)
-        }
-        return { url: currentThemeCover(), size: 0 }
-      }
-      return { url: buildFileUrl(imagePath), size: 0 }
+  function preloadImage(imagePath: string): Promise<HTMLImageElement | null> {
+    if (!imagePath || !imagePath.trim()) return Promise.resolve(null)
+    const pending = pendingPreloadImages.get(imagePath)
+    if (pending) return pending
+    const url = buildFileUrl(imagePath)
+    const work = new Promise<HTMLImageElement | null>(resolve => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => resolve(null)
+      image.src = url
+    }).catch(() => null).then(image => {
+      if (image && !/^archive:\/\//i.test(imagePath) && pendingPreloadImages.get(imagePath) === work) addToCache(imagePath, url, 0)
+      return image
+    }).finally(() => {
+      if (pendingPreloadImages.get(imagePath) === work) pendingPreloadImages.delete(imagePath)
     })
+    pendingPreloadImages.set(imagePath, work)
+    return work
   }
 
-  /**
-   * 预加载单张图片
-   */
-  async function preloadImage(imagePath: string): Promise<HTMLImageElement | null> {
-    try {
-      const srcUrl = isArchiveUrl(imagePath) ? imagePath : buildFileUrl(imagePath)
-      if (!isArchiveUrl(imagePath)) {
-        addToCache(imagePath, srcUrl, 0)
-      }
-      
-      return new Promise((resolve, reject) => {
-        const img = new Image()
-        img.onload = () => resolve(img)
-        img.onerror = reject
-        img.src = srcUrl
-      })
-    } catch (error) {
-      console.error('预加载单张图片失败:', imagePath, error)
-      return null
-    }
-  }
-
-  /**
-   * 预加载图片
-   */
-  async function preloadImages(startIndex: number, count?: number) {
-    const actualPreloadCount = count || preloadCount
-    if (isPreloading.value || !pages.value || pages.value.length === 0) return
-    
+  async function preloadImages(startIndex: number, count?: number): Promise<void> {
+    if (isPreloading.value || pages.value.length === 0) return
     isPreloading.value = true
-    const preloadPromises: Promise<HTMLImageElement | null>[] = []
-    
-    // 预加载当前页前后的图片
-    for (let i = Math.max(0, startIndex - 1); i <= Math.min(pages.value.length - 1, startIndex + actualPreloadCount); i++) {
-      const page = pages.value[i]
-      if (i !== startIndex && !imageCache.value.has(page) && !imageCache.value.has(`thumb_${page}`)) {
-        preloadPromises.push(preloadImage(page))
-      }
-    }
-    
     try {
-      await Promise.all(preloadPromises)
-    } catch (error) {
-      console.error('预加载图片失败:', error)
+      const first = Math.max(0, startIndex - 1)
+      const last = Math.min(pages.value.length - 1, startIndex + (count || preloadCount))
+      const jobs: Promise<HTMLImageElement | null>[] = []
+      for (let index = first; index <= last; index += 1) {
+        const path = pages.value[index]
+        if (index === startIndex || imageCache.value.has(path) || imageCache.value.has(`thumb_${path}`)) continue
+        jobs.push(preloadImage(path))
+      }
+      await Promise.all(jobs)
     } finally {
       isPreloading.value = false
     }
   }
 
-  /**
-   * 获取图片文件名
-   */
   function getImageFileName(imagePath: string): string {
-    if (!imagePath) return ''
-    // archive:// 协议 URL：取 # 后的条目名
-    if (isArchiveUrl(imagePath)) {
+    if (!imagePath || !imagePath.trim()) return ''
+    if (/^archive:\/\//i.test(imagePath)) {
       const hashIndex = imagePath.indexOf('#')
-      if (hashIndex >= 0) {
-        try {
-          return decodeURIComponent(imagePath.slice(hashIndex + 1)).split(/[/\\]/).pop() || imagePath
-        } catch {
-          return imagePath.slice(hashIndex + 1)
-        }
+      if (hashIndex < 0) return normalizePath(imagePath).split('/').pop() || ''
+      const fragment = imagePath.slice(hashIndex + 1)
+      try {
+        return normalizePath(decodeURIComponent(fragment)).split('/').pop() || ''
+      } catch {
+        return fragment
       }
     }
-    const fileName = imagePath.split(/[\\/]/).pop()
-    return fileName || imagePath
+    return normalizePath(imagePath).split('/').pop() || ''
   }
 
   /**
@@ -619,15 +436,6 @@ export function useImageCache(options: ImageCacheOptions = {}) {
       themeId,
       originalOnerror: existing && existing.originalOnerror !== undefined ? existing.originalOnerror : capturedOnerror,
     })
-  }
-
-  /**
-   * 清除所有缓存
-   */
-  function clearCache() {
-    pendingImages.clear()
-    imageCache.value.clear()
-    imageCacheSize.value = 0
   }
 
   return {

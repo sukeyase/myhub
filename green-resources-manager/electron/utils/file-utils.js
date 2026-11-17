@@ -161,6 +161,24 @@ async function readJsonFile(filePath) {
   }
 }
 
+async function persistUniqueCover(coversDirectory, resourceId, extension, persist) {
+  await fs.promises.mkdir(coversDirectory, { recursive: true })
+  const timestamp = Date.now()
+
+  for (let attempt = 0; ; attempt += 1) {
+    const suffix = attempt === 0 ? '' : `_${attempt}`
+    const filename = `cover_${resourceId}_${timestamp}${suffix}${extension}`
+    const coverPath = path.join(coversDirectory, filename)
+
+    try {
+      await persist(coverPath)
+      return coverPath
+    } catch (error) {
+      if (!error || error.code !== 'EEXIST') throw error
+    }
+  }
+}
+
 /**
  * 写入普通文件（Buffer）
  * @param {string} filePath - 文件路径
@@ -169,28 +187,11 @@ async function readJsonFile(filePath) {
  */
 async function writeFile(filePath, buffer) {
   try {
-    filePath = resolveAppDataPath(filePath)
-    // 确保目录存在
-    const dir = path.dirname(filePath)
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true })
-    }
-    
-    // 写入文件
-    fs.writeFileSync(filePath, buffer)
-    
-    // 验证文件是否真的写入了
-    if (fs.existsSync(filePath)) {
-      const stats = fs.statSync(filePath)
-      // 文件写入成功
-    } else {
-      console.error('文件写入后不存在!')
-    }
-    
+    const destination = resolveAppDataPath(filePath)
+    await fs.promises.mkdir(path.dirname(destination), { recursive: true })
+    await fs.promises.writeFile(destination, buffer)
     return { success: true }
   } catch (error) {
-    console.error('写入文件失败:', error)
-    console.error('错误堆栈:', error.stack)
     return { success: false, error: error.message }
   }
 }
@@ -203,42 +204,15 @@ async function writeFile(filePath, buffer) {
  */
 async function saveThumbnail(filePath, dataUrl) {
   try {
-    filePath = resolveAppDataPath(filePath)
-    // 确保目录存在
-    const dir = path.dirname(filePath)
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true })
-    }
-    
-    // 解析 base64 数据
-    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+    if (typeof dataUrl !== 'string' || !/^data:image\//i.test(dataUrl)) {
       throw new Error('无效的 dataURL 格式')
     }
-    
-    // 提取 base64 数据部分
-    const base64Data = dataUrl.split(',')[1]
-    if (!base64Data) {
-      throw new Error('无法从 dataURL 中提取 base64 数据')
-    }
-    
-    // 转换为 Buffer
-    const buffer = Buffer.from(base64Data, 'base64')
-    
-    // 写入文件
-    fs.writeFileSync(filePath, buffer)
-    
-    // 验证文件是否真的写入了
-    if (fs.existsSync(filePath)) {
-      const stats = fs.statSync(filePath)
-      // 缩略图保存成功
-    } else {
-      console.error('缩略图文件写入后不存在!')
-    }
-    
-    return { success: true }
+
+    const base64 = dataUrl.split(',')[1]
+    if (!base64) throw new Error('无法从 dataURL 中提取 base64 数据')
+
+    return await writeFile(filePath, Buffer.from(base64, 'base64'))
   } catch (error) {
-    console.error('保存缩略图失败:', error)
-    console.error('错误堆栈:', error.stack)
     return { success: false, error: error.message }
   }
 }
@@ -451,46 +425,34 @@ async function searchMatchingFiles(rootDir, extensions) {
  */
 async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, resourceId) {
   try {
-    saveDataDir = resolveAppDataPath(saveDataDir)
     if (!sourceImagePath || !saveDataDir || !resourceType || !resourceId) {
-      return { success: false, error: '缺少必要参数' }
+      throw new Error('缺少必要参数')
     }
 
-    // 检查源文件是否存在
-    if (!fs.existsSync(sourceImagePath)) {
-      return { success: false, error: '源图片文件不存在' }
+    try {
+      await fs.promises.access(sourceImagePath)
+    } catch {
+      throw new Error('源图片文件不存在')
     }
 
-    // 构建目标封面文件夹路径
-    const coverDir = path.join(saveDataDir, resourceType, 'covers')
-    
-    // 确保封面文件夹存在
-    if (!fs.existsSync(coverDir)) {
-      fs.mkdirSync(coverDir, { recursive: true })
+    const root = resolveAppDataPath(saveDataDir)
+    const coversDirectory = path.join(root, resourceType, 'covers')
+    const extension = path.extname(sourceImagePath) || '.jpg'
+    const destination = await persistUniqueCover(
+      coversDirectory,
+      resourceId,
+      extension,
+      (coverPath) => fs.promises.copyFile(sourceImagePath, coverPath, fs.constants.COPYFILE_EXCL)
+    )
+
+    try {
+      await fs.promises.access(destination)
+    } catch {
+      throw new Error('封面文件复制失败')
     }
 
-    // 获取源文件的扩展名
-    const ext = path.extname(sourceImagePath) || '.jpg'
-    
-    // 构建目标文件路径（使用资源 ID + 时间戳 + 扩展名）
-    const timestamp = Date.now()
-    const targetFileName = `${resourceId}_${timestamp}${ext}`
-    const targetFilePath = path.join(coverDir, targetFileName)
-
-    // 复制文件
-    fs.copyFileSync(sourceImagePath, targetFilePath)
-
-    // 验证复制是否成功
-    if (!fs.existsSync(targetFilePath)) {
-      return { success: false, error: '封面文件复制失败' }
-    }
-
-    // 返回相对路径（相对于 SaveData 目录）
-    const relativePath = path.join(resourceType, 'covers', targetFileName).replace(/\\/g, '/')
-    
-    return { success: true, coverPath: relativePath }
+    return { success: true, coverPath: path.relative(root, destination).split(path.sep).join('/') }
   } catch (error) {
-    console.error('保存封面失败:', error)
     return { success: false, error: error.message }
   }
 }
@@ -505,52 +467,34 @@ async function saveCoverToFolder(sourceImagePath, saveDataDir, resourceType, res
  */
 async function saveCoverFromDataUrl(dataUrl, saveDataDir, resourceType, resourceId) {
   try {
-    saveDataDir = resolveAppDataPath(saveDataDir)
     if (!dataUrl || !saveDataDir || !resourceType || !resourceId) {
-      return { success: false, error: '缺少必要参数' }
+      throw new Error('缺少必要参数')
     }
 
-    // 解析 dataURL 获取扩展名
-    let ext = '.jpg'
-    const match = dataUrl.match(/^data:image\/([a-zA-Z0-9]+);/)
-    if (match && match[1]) {
-      ext = '.' + match[1].toLowerCase()
-      if (ext === '.jpeg') ext = '.jpg'
+    const base64 = typeof dataUrl === 'string' ? dataUrl.split(',')[1] : undefined
+    if (!base64) throw new Error('无效的 dataURL 格式')
+
+    const mime = /^data:image\/([a-z0-9!#$&^_.+-]+)[;,]/i.exec(dataUrl)
+    const subtype = mime ? mime[1].toLowerCase() : 'jpg'
+    const extension = `.${subtype === 'jpeg' ? 'jpg' : subtype}`
+    const root = resolveAppDataPath(saveDataDir)
+    const coversDirectory = path.join(root, resourceType, 'covers')
+    const buffer = Buffer.from(base64, 'base64')
+    const destination = await persistUniqueCover(
+      coversDirectory,
+      resourceId,
+      extension,
+      (coverPath) => fs.promises.writeFile(coverPath, buffer, { flag: 'wx' })
+    )
+
+    try {
+      await fs.promises.access(destination)
+    } catch {
+      throw new Error('封面文件保存失败')
     }
 
-    // 构建目标封面文件夹路径
-    const coverDir = path.join(saveDataDir, resourceType, 'covers')
-    
-    // 确保封面文件夹存在
-    if (!fs.existsSync(coverDir)) {
-      fs.mkdirSync(coverDir, { recursive: true })
-    }
-
-    // 构建目标文件路径
-    const timestamp = Date.now()
-    const targetFileName = `${resourceId}_${timestamp}${ext}`
-    const targetFilePath = path.join(coverDir, targetFileName)
-
-    // 提取 base64 数据并保存
-    const base64Data = dataUrl.split(',')[1]
-    if (!base64Data) {
-      return { success: false, error: '无效的 dataURL 格式' }
-    }
-
-    const buffer = Buffer.from(base64Data, 'base64')
-    fs.writeFileSync(targetFilePath, buffer)
-
-    // 验证保存是否成功
-    if (!fs.existsSync(targetFilePath)) {
-      return { success: false, error: '封面文件保存失败' }
-    }
-
-    // 返回相对路径
-    const relativePath = path.join(resourceType, 'covers', targetFileName).replace(/\\/g, '/')
-    
-    return { success: true, coverPath: relativePath }
+    return { success: true, coverPath: path.relative(root, destination).split(path.sep).join('/') }
   } catch (error) {
-    console.error('从 dataURL 保存封面失败:', error)
     return { success: false, error: error.message }
   }
 }

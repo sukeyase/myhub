@@ -692,6 +692,338 @@ async function performArchiveExtraction(archiveValue, outputValue, passwordValue
   return { success: true, code: 'OK', outputDir: output.path, outputPath: output.path, message: '解压成功' }
 }
 
+function createSystemCapabilityHandlers({ fs, path, spawn, Notification, app, windowsUtils, getMainWindow, iconPath = path.join(__dirname, '../../public/app-icon.png') }) {
+  const windowsMessage = '此功能仅在 Windows 系统上可用'
+  const gibibyte = 1024 ** 3
+
+  function failure(error) {
+    return { success: false, error: typeof error?.message === 'string' ? error.message : String(error) }
+  }
+
+  function runWindowsCommand(command, args, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+      let child
+      let settled = false
+      let output = ''
+      let errors = ''
+      const finish = (error, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolve(value)
+      }
+      const timer = setTimeout(() => {
+        finish(new Error('系统命令执行超时'))
+        try { child?.kill() } catch {}
+      }, timeoutMs)
+
+      try {
+        child = spawn(command, args, { windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+        child.stdout?.setEncoding?.('utf8')
+        child.stderr?.setEncoding?.('utf8')
+        child.stdout?.on('data', chunk => { if (!settled) output += chunk })
+        child.stderr?.on('data', chunk => { if (!settled) errors += chunk })
+        child.on('error', error => finish(error))
+        child.on('close', (code, signal) => {
+          if (code === 0) finish(null, output.replace(/^\uFEFF/, '').trim())
+          else finish(new Error(errors.trim() || `系统命令失败 (${signal || code})`))
+        })
+      } catch (error) {
+        finish(error)
+        try { child?.kill() } catch {}
+      }
+    })
+  }
+
+  function powershell(script) {
+    const command = [
+      "$ErrorActionPreference = 'Stop'",
+      '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
+      script,
+    ].join('\n')
+    return runWindowsCommand('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], 5000)
+  }
+
+  function jsonRows(output) {
+    if (!output) return []
+    const decoded = JSON.parse(output)
+    return decoded == null ? [] : Array.isArray(decoded) ? decoded : [decoded]
+  }
+
+  function value(row, ...keys) {
+    for (const key of keys) if (row?.[key] != null) return row[key]
+    return undefined
+  }
+
+  function finiteBytes(input) {
+    const number = Number(input)
+    return Number.isFinite(number) ? number : 0
+  }
+
+  function driveLetter(input) {
+    const match = /^([a-z]):?(?:[\\/].*)?$/i.exec(String(input ?? ''))
+    return match ? match[1].toUpperCase() + ':' : null
+  }
+
+  const logicalDriveScript = [
+    '$physicalDisks = @()',
+    '$partitions = @()',
+    'try { $physicalDisks = @(Get-PhysicalDisk -ErrorAction Stop) } catch {}',
+    'try { $partitions = @(Get-Partition -ErrorAction Stop) } catch {}',
+    '$rows = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -match "^[A-Za-z]$" } | ForEach-Object {',
+    '  $drive = $_',
+    '  $partition = $partitions | Where-Object { [string]$_.DriveLetter -eq $drive.Name } | Select-Object -First 1',
+    '  $physical = $null',
+    '  if ($null -ne $partition) { $physical = $physicalDisks | Where-Object { [string]$_.DeviceID -eq [string]$partition.DiskNumber } | Select-Object -First 1 }',
+    '  [PSCustomObject]@{ DriveLetter = $drive.Name; Used = $drive.Used; Free = $drive.Free; DeviceID = $physical.DeviceID; FriendlyName = $physical.FriendlyName; MediaType = [string]$physical.MediaType; BusType = [string]$physical.BusType }',
+    '})',
+    'ConvertTo-Json -InputObject $rows -Compress -Depth 4',
+  ].join('\n')
+
+  async function listLogicalDrives() {
+    if (process.platform !== 'win32') return { success: false, error: windowsMessage }
+    try {
+      const script = [
+        '$names = @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -match "^[A-Za-z]$" } | Select-Object -ExpandProperty Name)',
+        'ConvertTo-Json -InputObject $names -Compress',
+      ].join('\n')
+      const drives = jsonRows(await powershell(script)).map(row => driveLetter(
+        typeof row === 'string' ? row : value(row, 'Name', 'Root', 'DriveLetter', 'driveLetter')
+      )).filter(Boolean)
+      return { success: true, drives: [...new Set(drives)] }
+    } catch (error) {
+      return failure(error)
+    }
+  }
+
+  async function getDiskInfo() {
+    if (process.platform !== 'win32') return { success: false, error: windowsMessage }
+    try {
+      const script = [
+        '$rows = @(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {',
+        '  [PSCustomObject]@{ DeviceID = $_.DeviceID; FriendlyName = $_.FriendlyName; MediaType = [string]$_.MediaType; Size = $_.Size; BusType = [string]$_.BusType }',
+        '})',
+        'ConvertTo-Json -InputObject $rows -Compress -Depth 4',
+      ].join('\n')
+      const disks = jsonRows(await powershell(script)).map(row => {
+        const size = finiteBytes(value(row, 'Size', 'size'))
+        return {
+          deviceId: value(row, 'DeviceID', 'DeviceId', 'deviceId'),
+          friendlyName: value(row, 'FriendlyName', 'friendlyName') || '未知磁盘',
+          mediaType: value(row, 'MediaType', 'mediaType') || 'Unknown',
+          size,
+          busType: value(row, 'BusType', 'busType') || 'Unknown',
+          sizeGB: Math.round(size / gibibyte),
+        }
+      })
+      return { success: true, disks }
+    } catch (error) {
+      return failure(error)
+    }
+  }
+
+  async function getLogicalDrivesInfo() {
+    if (process.platform !== 'win32') return { success: false, error: windowsMessage }
+    try {
+      const drives = jsonRows(await powershell(logicalDriveScript)).map(row => {
+        const freeBytes = finiteBytes(value(row, 'Free', 'freeBytes', 'FreeBytes', 'FreeSpace'))
+        const usedBytes = finiteBytes(value(row, 'Used', 'usedBytes', 'UsedBytes'))
+        const totalBytes = usedBytes + freeBytes
+        return {
+          driveLetter: driveLetter(value(row, 'DriveLetter', 'driveLetter', 'Name', 'Root')),
+          usedBytes,
+          freeBytes,
+          totalBytes,
+          usedGB: Math.round(usedBytes / gibibyte),
+          freeGB: Math.round(freeBytes / gibibyte),
+          totalGB: Math.round(totalBytes / gibibyte),
+          usagePercent: totalBytes > 0 ? Math.round(usedBytes / totalBytes * 100) : 0,
+          mediaType: value(row, 'MediaType', 'mediaType') || 'Unknown',
+          friendlyName: value(row, 'FriendlyName', 'friendlyName') || '未知磁盘',
+          busType: value(row, 'BusType', 'busType') || 'Unknown',
+          deviceId: value(row, 'DeviceID', 'DeviceId', 'deviceId') ?? null,
+        }
+      }).filter(row => row.driveLetter)
+      return { success: true, drives }
+    } catch (error) {
+      return failure(error)
+    }
+  }
+
+  async function checkWinrarInstalled() {
+    if (process.platform !== 'win32') return { success: false, installed: false, error: windowsMessage }
+    const absent = { success: true, installed: false, path: null, executable: null }
+    try {
+      const roots = [...new Set([
+        process.env.ProgramFiles,
+        process.env['ProgramFiles(x86)'],
+        process.env.ProgramW6432,
+        'C:\\Program Files',
+        'C:\\Program Files (x86)',
+      ].filter(Boolean))]
+      const candidates = roots.flatMap(root => ['WinRAR.exe', 'unrar.exe'].map(name => path.join(root, 'WinRAR', name)))
+      for (const executable of candidates) {
+        if (fs.existsSync(executable)) return { success: true, installed: true, path: executable, executable: path.basename(executable) }
+      }
+
+      const registryScript = [
+        "$winrar = Get-Item -LiteralPath 'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRAR' -ErrorAction SilentlyContinue",
+        "$paths = @('exe64', 'exe32' | ForEach-Object { if ($null -ne $winrar) { $entry = $winrar.GetValue($_); if ($entry) { [string]$entry } } })",
+        "$keys = @('Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WinRAR.exe', 'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WinRAR.exe', 'Registry::HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WinRAR.exe')",
+        '$paths += @($keys | ForEach-Object { $key = Get-Item -LiteralPath $_ -ErrorAction SilentlyContinue; if ($null -ne $key) { $entry = $key.GetValue(\'\'); if ($entry) { [string]$entry } } })',
+        'ConvertTo-Json -InputObject $paths -Compress',
+      ].join('\n')
+      for (const entry of jsonRows(await powershell(registryScript))) {
+        if (typeof entry !== 'string') continue
+        const executable = entry.trim().replace(/^"(.*)"$/, '$1').replace(/%([^%]+)%/g, (literal, key) => process.env[key] || literal)
+        if (/\.exe$/i.test(executable) && fs.existsSync(executable)) {
+          return { success: true, installed: true, path: executable, executable: path.basename(executable) }
+        }
+      }
+      return absent
+    } catch (error) {
+      return { ...failure(error), installed: false }
+    }
+  }
+
+  async function getFileIcon(_event, filePath, size) {
+    if (process.platform !== 'win32') return { success: false, error: windowsMessage }
+    try {
+      if (typeof filePath !== 'string' || !filePath || !fs.existsSync(filePath)) return { success: false, error: '文件不存在' }
+      if (!/\.(exe|lnk)$/i.test(filePath)) return { success: false, error: '仅支持 EXE 和 LNK 文件' }
+
+      try {
+        const image = await app.getFileIcon(filePath, { size: size === 16 ? 'small' : 'normal' })
+        if (image && !image.isEmpty()) {
+          const png = image.toPNG()
+          if (png?.length) return { success: true, icon: 'data:image/png;base64,' + Buffer.from(png).toString('base64') }
+        }
+      } catch {}
+
+      const literal = "'" + filePath.replace(/'/g, "''") + "'"
+      const script = [
+        'Add-Type -AssemblyName System.Drawing',
+        `$icon = [System.Drawing.Icon]::ExtractAssociatedIcon(${literal})`,
+        "if ($null -eq $icon) { throw '无法提取文件图标' }",
+        '$bitmap = $null; $stream = $null',
+        'try {',
+        '  $bitmap = $icon.ToBitmap()',
+        '  $stream = [System.IO.MemoryStream]::new()',
+        '  $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)',
+        '  [Convert]::ToBase64String($stream.ToArray())',
+        '} finally {',
+        '  if ($null -ne $stream) { $stream.Dispose() }',
+        '  if ($null -ne $bitmap) { $bitmap.Dispose() }',
+        '  $icon.Dispose()',
+        '}',
+      ].join('\n')
+      const encoded = (await powershell(script)).replace(/\s+/g, '')
+      if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || Buffer.from(encoded, 'base64').length === 0) {
+        return { success: false, error: '无法获取文件图标' }
+      }
+      return { success: true, icon: 'data:image/png;base64,' + encoded }
+    } catch (error) {
+      return failure(error)
+    }
+  }
+
+  async function showNotification(_event, title, body) {
+    try {
+      if (!Notification.isSupported()) return
+      const target = getMainWindow()
+      const notification = new Notification({
+        title,
+        body,
+        icon: iconPath,
+        silent: false,
+      })
+      notification.on('click', () => {
+        try {
+          if (!target || (typeof target.isDestroyed === 'function' && target.isDestroyed())) return
+          target.show()
+          target.focus()
+        } catch {}
+      })
+      notification.show()
+    } catch {}
+  }
+
+  return {
+    'get-app-version': () => app.getVersion(),
+    'get-system-info': () => ({ platform: process.platform, arch: process.arch, version: process.version, electronVersion: process.versions.electron }),
+    'list-logical-drives': listLogicalDrives,
+    'get-disk-info': getDiskInfo,
+    'get-logical-drives-info': getLogicalDrivesInfo,
+    'get-disk-type-by-path': async (_event, filePath) => {
+      try { return await windowsUtils.getDiskType(filePath) } catch (error) { return failure(error) }
+    },
+    'show-notification': showNotification,
+    'check-winrar-installed': checkWinrarInstalled,
+    'get-file-icon': getFileIcon,
+  }
+}
+
+function createArchivePasswordHandlers({ fs, path, dataRoot, sqlite }) {
+  async function getSaveDataDirectory() {
+    if (dataRoot.usesRedirectedStorage()) return sqlite.getSaveDataDirectory()
+    const temporaryRoot = dataRoot.getTempDataRoot()
+    if (temporaryRoot) return path.join(temporaryRoot, 'SaveData')
+    const defaultDirectory = dataRoot.getSaveDataDir()
+    try {
+      const content = fs.readFileSync(path.join(defaultDirectory, 'Settings', 'settings.json'), 'utf8')
+      const settings = JSON.parse(content)?.settings
+      if (settings?.saveDataLocation === 'custom' && settings.saveDataPath) {
+        return path.join(settings.saveDataPath, 'SaveData')
+      }
+    } catch {}
+    return defaultDirectory
+  }
+
+  async function readArchivePasswords(_event, options) {
+    try {
+      const filePath = path.join(await getSaveDataDirectory(), 'passwords.txt')
+      let fileCreated = false
+      let content
+      try {
+        content = fs.readFileSync(filePath, 'utf8')
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error
+        if (options?.createIfMissing === false) return { success: true, passwords: [], filePath, fileCreated }
+        fs.mkdirSync(path.dirname(filePath), { recursive: true })
+        const defaults = ['123456', 'password', '1234', '12345', '12345678', '123456789', '1234567890', '000000', '888888', '666666']
+        try {
+          fs.writeFileSync(filePath, defaults.join('\n') + '\n', { encoding: 'utf8', flag: 'wx' })
+          fileCreated = true
+        } catch (writeError) {
+          if (writeError.code !== 'EEXIST') throw writeError
+        }
+        content = fs.readFileSync(filePath, 'utf8')
+      }
+      const passwords = content.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+      return { success: true, passwords, filePath, fileCreated }
+    } catch {
+      return { success: false, passwords: [], error: '无法读取密码列表' }
+    }
+  }
+
+  async function writeArchivePasswords(_event, passwords) {
+    try {
+      const filePath = path.join(await getSaveDataDirectory(), 'passwords.txt')
+      fs.mkdirSync(path.dirname(filePath), { recursive: true })
+      fs.writeFileSync(filePath, Array.isArray(passwords) ? passwords.join('\n') : passwords, 'utf8')
+      return { success: true, filePath }
+    } catch (error) {
+      return { success: false, error: error.message }
+    }
+  }
+
+  return {
+    'read-archive-passwords': readArchivePasswords,
+    'write-archive-passwords': writeArchivePasswords,
+  }
+}
+
 /**
  * 注册与系统信息相关的 IPC 处理器。
  * @param {Object} ipcMain - Electron 的 ipcMain 对象。
@@ -703,279 +1035,42 @@ async function performArchiveExtraction(archiveValue, outputValue, passwordValue
  */
 function registerIpcHandlers(ipcMain, app, windowsUtils, shell, getMainWindow, options = {}) {
   const resourceOpenWithService = options.resourceOpenWithService || createResourceOpenWithService({ shell })
+  const iconPath = path.join(__dirname, '../../public/app-icon.png')
+  const systemCapabilityHandlers = createSystemCapabilityHandlers({ fs, path, spawn, Notification, app, windowsUtils, getMainWindow, iconPath })
+  const archivePasswordHandlers = createArchivePasswordHandlers({
+    fs, path,
+    dataRoot: {
+      usesRedirectedStorage: () => require('../utils/data-root').usesRedirectedStorage(),
+      getTempDataRoot: () => require('../utils/data-root').getTempDataRoot(),
+      getSaveDataDir: () => require('../utils/data-root').getSaveDataDir(),
+    },
+    sqlite: { getSaveDataDirectory: () => require('../database/sqlite').getSaveDataDirectory() },
+  })
 
   // 获取应用版本
-  secureHandle(ipcMain, 'get-app-version', () => {
-    return app.getVersion()
-  })
+  secureHandle(ipcMain, 'get-app-version', systemCapabilityHandlers["get-app-version"])
 
   // 获取系统信息
-  secureHandle(ipcMain, 'get-system-info', () => {
-    return {
-      platform: process.platform,
-      arch: process.arch,
-      version: process.version,
-      electronVersion: process.versions.electron
-    }
-  })
+  secureHandle(ipcMain, 'get-system-info', systemCapabilityHandlers["get-system-info"])
 
   // 列出逻辑磁盘（盘符）
-  secureHandle(ipcMain, 'list-logical-drives', async () => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-      return new Promise((resolve) => {
-        const powershell = spawn('powershell', [
-          '-Command',
-          'Get-PSDrive -PSProvider FileSystem | Select-Object -ExpandProperty Root | ConvertTo-Json -Depth 10'
-        ])
-        let output = ''
-        let errorOutput = ''
-        powershell.stdout.on('data', (data) => { output += data.toString() })
-        powershell.stderr.on('data', (data) => { errorOutput += data.toString() })
-        powershell.on('close', (code) => {
-          if (code !== 0) {
-            resolve({ success: false, error: errorOutput || '获取逻辑磁盘失败' })
-            return
-          }
-          try {
-            const roots = JSON.parse(output.trim())
-            const arr = Array.isArray(roots) ? roots : [roots]
-            const drives = arr
-              .map(r => (typeof r === 'string' ? r : '').trim())
-              .filter(r => /^[A-Za-z]:\\$/.test(r))
-              .map(r => r.replace(/\\$/,'').toUpperCase())
-            resolve({ success: true, drives })
-          } catch (e) {
-            resolve({ success: false, error: '解析逻辑磁盘失败: ' + e.message })
-          }
-        })
-      })
-    } catch (error) {
-      return { success: false, error: error.message }
-    }
-  })
+  secureHandle(ipcMain, 'list-logical-drives', systemCapabilityHandlers["list-logical-drives"])
 
   // 获取所有物理磁盘信息（包括类型：SSD/HDD）
-  secureHandle(ipcMain, 'get-disk-info', async () => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-
-      return new Promise((resolve) => {
-        // 使用 PowerShell 命令获取磁盘信息
-        const powershell = spawn('powershell', [
-          '-Command',
-          'Get-PhysicalDisk | Select-Object DeviceID, FriendlyName, MediaType, Size, BusType | ConvertTo-Json -Depth 10'
-        ])
-
-        let output = ''
-        let errorOutput = ''
-
-        powershell.stdout.on('data', (data) => {
-          output += data.toString()
-        })
-
-        powershell.stderr.on('data', (data) => {
-          errorOutput += data.toString()
-        })
-
-        powershell.on('close', (code) => {
-          if (code !== 0) {
-            console.error('获取磁盘信息失败:', errorOutput)
-            resolve({ success: false, error: errorOutput || '获取磁盘信息失败' })
-            return
-          }
-
-          try {
-            // 解析 PowerShell 输出的 JSON
-            const disks = JSON.parse(output.trim())
-            // 如果是单个对象，转换为数组
-            const diskArray = Array.isArray(disks) ? disks : [disks]
-
-            // 格式化磁盘信息
-            const formattedDisks = diskArray.map(disk => ({
-              deviceId: disk.DeviceID,
-              friendlyName: disk.FriendlyName || '未知磁盘',
-              mediaType: disk.MediaType || 'Unknown', // SSD, HDD, 或其他
-              size: disk.Size || 0,
-              busType: disk.BusType || 'Unknown',
-              sizeGB: disk.Size ? Math.round(disk.Size / (1024 * 1024 * 1024)) : 0
-            }))
-
-            resolve({ success: true, disks: formattedDisks })
-          } catch (parseError) {
-            console.error('解析磁盘信息失败:', parseError, '原始输出:', output)
-            resolve({ success: false, error: '解析磁盘信息失败: ' + parseError.message })
-          }
-        })
-      })
-    } catch (error) {
-      console.error('获取磁盘信息异常:', error)
-      return { success: false, error: error.message }
-    }
-  })
+  secureHandle(ipcMain, 'get-disk-info', systemCapabilityHandlers["get-disk-info"])
 
   // 获取所有逻辑磁盘的完整信息（包括盘符、容量、使用情况、磁盘类型）
-  secureHandle(ipcMain, 'get-logical-drives-info', async () => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-
-      return new Promise((resolve) => {
-        const psCommand = `
-$results = @()
-$drives = Get-PSDrive -PSProvider FileSystem
-foreach ($drive in $drives) {
-    $driveLetter = $drive.Root.TrimEnd('\\')
-    if (-not $driveLetter) { continue }
-    
-    $usedBytes = $drive.Used
-    $freeBytes = $drive.Free
-    $totalBytes = if ($usedBytes -and $freeBytes) { $usedBytes + $freeBytes } else { 0 }
-    
-    $mediaType = 'Unknown'
-    $friendlyName = '未知磁盘'
-    $busType = 'Unknown'
-    $deviceId = $null
-    
-    try {
-        $partition = Get-Partition -DriveLetter $driveLetter[0] -ErrorAction SilentlyContinue
-        if ($partition) {
-            $disk = Get-Disk -Number $partition.DiskNumber -ErrorAction SilentlyContinue
-            if ($disk) {
-                $physicalDisk = Get-PhysicalDisk -DeviceId $disk.Number -ErrorAction SilentlyContinue
-                if ($physicalDisk) {
-                    $mediaType = $physicalDisk.MediaType
-                    $friendlyName = $physicalDisk.FriendlyName
-                    $busType = $physicalDisk.BusType
-                    $deviceId = $physicalDisk.DeviceID
-                }
-            }
-        }
-    } catch {
-        # 忽略错误，继续使用默认值
-    }
-    
-    $results += @{
-        driveLetter = $driveLetter
-        usedBytes = if ($usedBytes) { $usedBytes } else { 0 }
-        freeBytes = if ($freeBytes) { $freeBytes } else { 0 }
-        totalBytes = $totalBytes
-        mediaType = $mediaType
-        friendlyName = $friendlyName
-        busType = $busType
-        deviceId = $deviceId
-    }
-}
-$results | ConvertTo-Json -Depth 10
-`
-        const powershell = spawn('powershell', [
-          '-Command',
-          psCommand
-        ])
-
-        let output = ''
-        let errorOutput = ''
-
-        powershell.stdout.on('data', (data) => {
-          output += data.toString()
-        })
-
-        powershell.stderr.on('data', (data) => {
-          errorOutput += data.toString()
-        })
-
-        powershell.on('close', (code) => {
-          if (code !== 0) {
-            console.error('获取逻辑磁盘信息失败:', errorOutput)
-            resolve({ success: false, error: errorOutput || '获取逻辑磁盘信息失败' })
-            return
-          }
-
-          try {
-            const drives = JSON.parse(output.trim())
-            const driveArray = Array.isArray(drives) ? drives : [drives]
-
-            const formattedDrives = driveArray.map(drive => ({
-              driveLetter: drive.driveLetter || 'Unknown',
-              usedBytes: drive.usedBytes || 0,
-              freeBytes: drive.freeBytes || 0,
-              totalBytes: drive.totalBytes || 0,
-              usedGB: drive.usedBytes ? Math.round(drive.usedBytes / (1024 * 1024 * 1024)) : 0,
-              freeGB: drive.freeBytes ? Math.round(drive.freeBytes / (1024 * 1024 * 1024)) : 0,
-              totalGB: drive.totalBytes ? Math.round(drive.totalBytes / (1024 * 1024 * 1024)) : 0,
-              usagePercent: drive.totalBytes > 0 ? Math.round((drive.usedBytes / drive.totalBytes) * 100) : 0,
-              mediaType: drive.mediaType || 'Unknown',
-              friendlyName: drive.friendlyName || '未知磁盘',
-              busType: drive.busType || 'Unknown',
-              deviceId: drive.deviceId
-            }))
-
-            resolve({ success: true, drives: formattedDrives })
-          } catch (parseError) {
-            console.error('解析逻辑磁盘信息失败:', parseError, '原始输出:', output)
-            resolve({ success: false, error: '解析逻辑磁盘信息失败: ' + parseError.message })
-          }
-        })
-      })
-    } catch (error) {
-      console.error('获取逻辑磁盘信息异常:', error)
-      return { success: false, error: error.message }
-    }
-  })
+  secureHandle(ipcMain, 'get-logical-drives-info', systemCapabilityHandlers["get-logical-drives-info"])
 
   // 压缩文件或文件夹
   secureHandle(ipcMain, 'compress-file', (event, sourcePath, archivePath) => (
     trackArchiveOperation(() => performArchiveCompression(sourcePath, archivePath))
   ))
   // 根据文件路径获取所在磁盘的类型（SSD/HDD）
-  secureHandle(ipcMain, 'get-disk-type-by-path', async (event, filePath) => {
-    try {
-      return await windowsUtils.getDiskType(filePath)
-    } catch (error) {
-      console.error('获取磁盘类型失败:', error)
-      return { success: false, error: error.message }
-    }
-  })
+  secureHandle(ipcMain, 'get-disk-type-by-path', systemCapabilityHandlers["get-disk-type-by-path"])
 
   // 显示系统通知
-  secureHandle(ipcMain, 'show-notification', (event, title, body) => {
-    try {
-      if (Notification.isSupported()) {
-        const mainWindow = getMainWindow()
-        const iconPath = path.join(__dirname, '../../public/app-icon.png')
-        
-        const notification = new Notification({
-          title: title,
-          body: body,
-          icon: iconPath,
-          silent: false
-        })
-
-        notification.show()
-
-        // 可选：点击通知时的处理
-        notification.on('click', () => {
-          console.log('通知被点击')
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.show()
-            mainWindow.focus()
-          }
-        })
-
-        console.log('系统通知已显示:', title, body)
-      } else {
-        console.log('系统不支持通知:', title, body)
-      }
-    } catch (error) {
-      console.error('显示通知失败:', error)
-      console.log('通知内容:', title, body)
-    }
-  })
+  secureHandle(ipcMain, 'show-notification', systemCapabilityHandlers["show-notification"])
 
   // 打开外部链接或文件（使用系统默认程序）
   secureHandle(ipcMain, 'get-resource-open-with-options', (_event, request) => (
@@ -1031,347 +1126,24 @@ $results | ConvertTo-Json -Depth 10
   }, { allowedRoles: ['main', 'folder', 'video'] })
 
   // 检测 WinRAR 是否已安装
-  secureHandle(ipcMain, 'check-winrar-installed', async () => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, installed: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-
-      const fs = require('fs')
-      const path = require('path')
-
-      // WinRAR 常见的安装路径
-      const possiblePaths = [
-        'C:\\Program Files\\WinRAR\\WinRAR.exe',
-        'C:\\Program Files\\WinRAR\\unrar.exe',
-        'C:\\Program Files (x86)\\WinRAR\\WinRAR.exe',
-        'C:\\Program Files (x86)\\WinRAR\\unrar.exe',
-        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WinRAR', 'WinRAR.exe'),
-        path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'WinRAR', 'WinRAR.exe'),
-        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'WinRAR', 'unrar.exe'),
-        path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'WinRAR', 'unrar.exe')
-      ]
-
-      // 检查每个可能的路径
-      for (const winrarPath of possiblePaths) {
-        if (fs.existsSync(winrarPath)) {
-          console.log('✅ 找到 WinRAR:', winrarPath)
-          return {
-            success: true,
-            installed: true,
-            path: winrarPath,
-            executable: path.basename(winrarPath) // WinRAR.exe 或 unrar.exe
-          }
-        }
-      }
-
-      // 如果常见路径都没找到，尝试通过注册表查找（Windows）
-      try {
-        const { execSync } = require('child_process')
-        // 查询注册表中 WinRAR 的安装路径
-        const regQuery = 'reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe64" 2>nul || reg query "HKLM\\SOFTWARE\\WinRAR" /v "exe32" 2>nul'
-        const result = execSync(regQuery, { encoding: 'utf-8', timeout: 3000 })
-        
-        // 解析注册表输出，查找路径
-        const pathMatch = result.match(/REG_SZ\s+(.+)/i)
-        if (pathMatch && pathMatch[1]) {
-          const regPath = pathMatch[1].trim()
-          if (fs.existsSync(regPath)) {
-            console.log('✅ 通过注册表找到 WinRAR:', regPath)
-            return {
-              success: true,
-              installed: true,
-              path: regPath,
-              executable: path.basename(regPath)
-            }
-          }
-        }
-      } catch (regError) {
-        // 注册表查询失败，继续使用文件系统检测结果
-        console.log('注册表查询失败（可能未安装）:', regError.message)
-      }
-
-      console.log('❌ 未找到 WinRAR')
-      return {
-        success: true,
-        installed: false,
-        path: null,
-        executable: null
-      }
-    } catch (error) {
-      console.error('检测 WinRAR 安装状态失败:', error)
-      return {
-        success: false,
-        installed: false,
-        error: error.message
-      }
-    }
-  })
+  secureHandle(ipcMain, 'check-winrar-installed', systemCapabilityHandlers["check-winrar-installed"])
 
   // 解压压缩包文件
   secureHandle(ipcMain, 'extract-archive', (event, archivePath, outputDir, password) => (
     trackArchiveOperation(() => performArchiveExtraction(archivePath, outputDir, password))
   ))
-  // 获取真正的 SaveData 目录路径（考虑自定义路径）
-  function getSaveDataDirectory() {
-    // Round 21A：临时数据根覆盖（开发/冒烟隔离）
-    const dataRoot = require('../utils/data-root')
-    if (dataRoot.usesRedirectedStorage()) return require('../database/sqlite').getSaveDataDirectory()
-    const tempRoot = dataRoot.getTempDataRoot()
-    if (tempRoot) {
-      return path.join(tempRoot, 'SaveData')
-    }
-    try {
-      // 先尝试从设置文件读取自定义路径
-      const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
-      const settingsPath = path.join(defaultSaveDataPath, 'Settings', 'settings.json')
-      
-      if (fs.existsSync(settingsPath)) {
-        try {
-          const settingsData = fs.readFileSync(settingsPath, 'utf8')
-          const settings = JSON.parse(settingsData)
-          
-          if (settings.settings && settings.settings.saveDataLocation === 'custom' && settings.settings.saveDataPath) {
-            // 使用自定义路径
-            const customPath = path.join(settings.settings.saveDataPath, 'SaveData')
-            console.log('使用自定义 SaveData 路径:', customPath)
-            return customPath
-          }
-        } catch (error) {
-          console.warn('读取设置文件失败，使用默认路径:', error)
-        }
-      }
-      
-      // 使用默认路径
-      console.log('使用默认 SaveData 路径:', defaultSaveDataPath)
-      return defaultSaveDataPath
-    } catch (error) {
-      console.error('获取 SaveData 路径失败:', error)
-      // 降级到默认路径
-      return require('../utils/data-root').getSaveDataDir()
-    }
-  }
-
   // 测试压缩包密码（不实际解压，只验证密码）
   secureHandle(ipcMain, 'test-archive-password', (event, archivePath, password) => (
     trackArchiveOperation(() => performArchivePasswordTest(archivePath, password))
   ))
   // 读取常用密码列表
-  secureHandle(ipcMain, 'read-archive-passwords', async (event, options) => {
-    try {
-      // 获取真正的 SaveData 目录路径
-      const saveDataDir = getSaveDataDirectory()
-      // 密码文件路径：SaveData/passwords.txt
-      const passwordsPath = path.join(saveDataDir, 'passwords.txt')
-      
-      let fileCreated = false
-      const createIfMissing = !(options && typeof options === 'object' && options.createIfMissing === false)
-      
-      // 如果文件不存在，创建默认文件
-      if (!fs.existsSync(passwordsPath)) {
-        if (!createIfMissing) {
-          return {
-            success: true,
-            passwords: [],
-            filePath: passwordsPath,
-            fileCreated: false,
-          }
-        }
-        console.log('📝 密码文件不存在，创建默认文件...')
-        const defaultPasswords = [
-          '123456',
-          'password',
-          '1234',
-          '12345',
-          '12345678',
-          '123456789',
-          '1234567890',
-          '000000',
-          '888888',
-          '666666'
-        ].join('\n')
-        
-        // 确保目录存在
-        const passwordsDir = path.dirname(passwordsPath)
-        if (!fs.existsSync(passwordsDir)) {
-          fs.mkdirSync(passwordsDir, { recursive: true })
-        }
-        
-        // 创建默认密码文件
-        fs.writeFileSync(passwordsPath, defaultPasswords, 'utf8')
-        console.log('✅ 创建默认密码文件:', passwordsPath)
-        fileCreated = true
-      }
-      
-      // 读取密码文件
-      const content = fs.readFileSync(passwordsPath, 'utf8')
-      const passwords = content
-        .split('\n')
-        .map(line => line.trim())
-        .filter(line => line.length > 0)
-      
-      return {
-        success: true,
-        passwords: passwords,
-        filePath: passwordsPath,
-        fileCreated: fileCreated // 标记文件是否是新创建的
-      }
-    } catch (_) {
-      return {
-        success: false,
-        passwords: [],
-        error: '无法读取密码列表',
-      }
-    }
-  })
+  secureHandle(ipcMain, 'read-archive-passwords', archivePasswordHandlers["read-archive-passwords"])
 
   // 写入密码列表到文件
-  secureHandle(ipcMain, 'write-archive-passwords', async (event, passwords) => {
-    try {
-      // 获取真正的 SaveData 目录路径
-      const saveDataDir = getSaveDataDirectory()
-      const passwordsPath = path.join(saveDataDir, 'passwords.txt')
-      
-      // 确保目录存在
-      const passwordsDir = path.dirname(passwordsPath)
-      if (!fs.existsSync(passwordsDir)) {
-        fs.mkdirSync(passwordsDir, { recursive: true })
-      }
-      
-      // 写入密码文件（每行一个密码）
-      const content = Array.isArray(passwords) 
-        ? passwords.join('\n') 
-        : passwords
-      
-      fs.writeFileSync(passwordsPath, content, 'utf8')
-      
-      return {
-        success: true,
-        filePath: passwordsPath
-      }
-    } catch (error) {
-      console.error('写入密码文件失败:', error)
-      return {
-        success: false,
-        error: error.message
-      }
-    }
-  })
+  secureHandle(ipcMain, 'write-archive-passwords', archivePasswordHandlers["write-archive-passwords"])
 
   // 获取文件图标（主要用于 exe 文件）
-  secureHandle(ipcMain, 'get-file-icon', async (event, filePath, size = 32) => {
-    try {
-      if (process.platform !== 'win32') {
-        return { success: false, error: '此功能仅在 Windows 系统上可用' }
-      }
-
-      const { nativeImage } = require('electron')
-      const fs = require('fs')
-
-      // 检查文件是否存在
-      if (!fs.existsSync(filePath)) {
-        return { success: false, error: '文件不存在' }
-      }
-
-      // 检查是否为 exe 文件
-      const ext = path.extname(filePath).toLowerCase()
-      if (ext !== '.exe' && ext !== '.lnk') {
-        return { success: false, error: '仅支持 .exe 和 .lnk 文件' }
-      }
-
-      // 使用 Electron 的 app.getFileIcon 方法（如果可用）
-      if (app.getFileIcon) {
-        try {
-          const icon = await app.getFileIcon(filePath, { size: size === 16 ? 'small' : 'normal' })
-          if (icon && !icon.isEmpty()) {
-            // 转换为 base64 data URL
-            const pngBuffer = icon.toPNG()
-            const base64 = pngBuffer.toString('base64')
-            const dataUrl = `data:image/png;base64,${base64}`
-            return { success: true, icon: dataUrl }
-          }
-        } catch (iconError) {
-          console.warn('使用 app.getFileIcon 失败，尝试备用方法:', iconError.message)
-        }
-      }
-
-      // 备用方法：使用 PowerShell 提取图标
-      return new Promise((resolve) => {
-        // 转义 PowerShell 字符串中的特殊字符
-        const escapedPath = filePath.replace(/'/g, "''").replace(/\$/g, '`$')
-        
-        const powershell = spawn('powershell', [
-          '-Command',
-          `
-          try {
-            Add-Type -AssemblyName System.Drawing
-            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon('${escapedPath}')
-            if ($icon) {
-              $bitmap = $icon.ToBitmap()
-              $ms = New-Object System.IO.MemoryStream
-              $bitmap.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-              $bytes = $ms.ToArray()
-              $base64 = [Convert]::ToBase64String($bytes)
-              Write-Output $base64
-              $icon.Dispose()
-              $bitmap.Dispose()
-              $ms.Dispose()
-            } else {
-              Write-Output "ERROR: 无法提取图标"
-            }
-          } catch {
-            Write-Output "ERROR: $($_.Exception.Message)"
-          }
-          `
-        ])
-        
-        // 设置超时（5秒）
-        const timeout = setTimeout(() => {
-          if (powershell && !powershell.killed) {
-            powershell.kill()
-          }
-          resolve({ success: false, error: '提取图标超时' })
-        }, 5000)
-
-        let output = ''
-        let errorOutput = ''
-
-        powershell.stdout.on('data', (data) => {
-          output += data.toString()
-        })
-
-        powershell.stderr.on('data', (data) => {
-          errorOutput += data.toString()
-        })
-
-        powershell.on('close', (code) => {
-          clearTimeout(timeout)
-          if (code !== 0 || errorOutput) {
-            console.error('提取图标失败:', errorOutput)
-            resolve({ success: false, error: errorOutput || '提取图标失败' })
-            return
-          }
-
-          const base64 = output.trim()
-          if (base64 && !base64.startsWith('ERROR:')) {
-            const dataUrl = `data:image/png;base64,${base64}`
-            resolve({ success: true, icon: dataUrl })
-          } else {
-            resolve({ success: false, error: '无法提取图标' })
-          }
-        })
-        
-        powershell.on('error', (error) => {
-          clearTimeout(timeout)
-          console.error('PowerShell 进程错误:', error)
-          resolve({ success: false, error: error.message || 'PowerShell 进程启动失败' })
-        })
-      })
-    } catch (error) {
-      console.error('获取文件图标异常:', error)
-      return { success: false, error: error.message }
-    }
-  })
+  secureHandle(ipcMain, 'get-file-icon', systemCapabilityHandlers["get-file-icon"])
 }
 
 module.exports = {
