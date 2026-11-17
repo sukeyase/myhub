@@ -183,6 +183,33 @@ describe('createRebinding — 路径穿越拒绝', () => {
 // 三入口正常行为回归
 // ============================================================================
 describe('三入口回归', () => {
+  it('skips only unbound recommendation when the caller only needs the readable path', async () => {
+    const tmp = createTempWithFile('Books/one.txt')
+    try {
+      const m = makeMocks({ getPathInfo: vi.fn().mockResolvedValue(makeVol('g1')) })
+      const resolver = createStorageBindingService(m)
+      const readOptions = { recommendBinding: false }
+      expect(await resolver.resolveResourcePath(null, tmp.filePath, false, readOptions))
+        .toEqual({ success: true, status: 'AVAILABLE', resolvedPath: tmp.filePath, bindingRecommended: false })
+      expect(await resolver.resolveResourcePath(null, path.join(tmp.dir, 'missing.txt'), false, readOptions))
+        .toEqual({ success: true, status: 'RESOURCE_NOT_FOUND' })
+      expect(m.getPathInfo).not.toHaveBeenCalled()
+      expect(m.listVolumes).not.toHaveBeenCalled()
+
+      expect(await resolver.resolveResourcePath(null, tmp.filePath))
+        .toEqual({ success: true, status: 'AVAILABLE', resolvedPath: tmp.filePath, bindingRecommended: true })
+      expect(m.getPathInfo).toHaveBeenCalledExactlyOnceWith(tmp.filePath)
+
+      const binding = {
+        version: 1, stableId: 'g1', identitySource: 'volume-guid',
+        identityReliable: true, entryKind: 'file', relativePath: 'Books\\one.txt',
+      }
+      expect(await resolver.resolveResourcePath(binding, tmp.filePath, false, readOptions))
+        .toEqual({ success: true, status: 'DRIVE_NOT_CONNECTED', binding })
+      expect(m.listVolumes).toHaveBeenCalledOnce()
+    } finally { tmp.cleanup() }
+  })
+
   it('SB-08: createStorageBinding fields', async () => {
     const tmp = createTempWithFile('MyFolder/data.bin')
     const root = path.parse(tmp.filePath).root

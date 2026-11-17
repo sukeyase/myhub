@@ -93,7 +93,7 @@ function createStorageBindingService({
   // ------------------------------------------------------------------
   // resolve-resource-path
   // ------------------------------------------------------------------
-  async function resolveResourcePath(storageBinding, originalPath, isWebsite = false) {
+  async function resolveResourcePath(storageBinding, originalPath, isWebsite = false, { recommendBinding = true } = {}) {
     // 网站跳过
     if (isWebsite) {
       return { success: true, status: 'WEBSITE_SKIP' }
@@ -105,6 +105,8 @@ function createStorageBindingService({
       if (originalPath && typeof originalPath === 'string') {
         try {
           if (fs.existsSync(originalPath)) {
+            if (!recommendBinding) return { success: true, status: 'AVAILABLE', resolvedPath: originalPath, bindingRecommended: false }
+
             // 路径存在，检查是否可建议绑定
             let bindingRecommended = false
             try {

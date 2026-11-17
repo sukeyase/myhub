@@ -81,6 +81,7 @@ const toastNotification = ref<unknown>(null)
 const alert = ref<unknown>(null)
 const confirm = ref<unknown>(null)
 const insertDriveDialog = ref<InstanceType<typeof InsertDriveDialog> | null>(null)
+let releaseNotification: (() => void) | undefined
 let stopRestoreOutcome: (() => void) | undefined
 
 // 版本弹窗：v-model 双向映射到 App 携带的 showVersionModal。
@@ -104,7 +105,7 @@ function handleRebindComplete(opId: string, binding: StorageBinding) {
 
 onMounted(() => {
   // 服务单例与宿主内的对话框组件引用绑定（原 App.vue mounted 职责迁入宿主）。
-  try { notificationService.init(toastNotification.value) } catch { /* 忽略 */ }
+  try { releaseNotification = notificationService.init(toastNotification.value) } catch { /* 忽略 */ }
   try { alertService.init(alert.value) } catch { /* 忽略 */ }
   try { confirmService.init(confirm.value) } catch { /* 忽略 */ }
   if (insertDriveDialog.value) registerInsertDriveDialog(insertDriveDialog.value)
@@ -124,6 +125,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopRestoreOutcome?.()
+  releaseNotification?.()
   unregisterInsertDriveDialog()
   confirmService.release(confirm.value)
 })

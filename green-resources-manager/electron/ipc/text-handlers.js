@@ -191,7 +191,8 @@ function registerTextIpcHandlers(ipcMain, deps = {}) {
       const resolveResult = await binding.resolveResourcePath(
         resource.storageBinding || null,
         resource.resourcePath || '',
-        ref.resourceType === 'website'
+        ref.resourceType === 'website',
+        { recommendBinding: false }
       )
       if (!resolveResult || !resolveResult.success) {
         return { ok: false, code: 'FILE_UNREADABLE', message: '资源路径解析失败' }

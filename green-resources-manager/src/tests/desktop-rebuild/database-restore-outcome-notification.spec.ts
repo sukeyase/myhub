@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h, type Component } from 'vue'
 import GlobalDialogHost from '../../components/app-shell/GlobalDialogHost.vue'
 import { subscribeDatabaseRestoreOutcome } from '../../composables/useDatabaseRestoreOutcome'
 import FunNotification from '../../fun-ui/feedback/Notification/FunNotification.vue'
@@ -281,13 +282,17 @@ describe('main GlobalDialogHost restore outcome integration', () => {
     })
   })
 
-  function mountHost(api: ReturnType<typeof bridge>['api'] | undefined, isFolderWindow = false) {
+  function mountHost(
+    api: ReturnType<typeof bridge>['api'] | undefined,
+    isFolderWindow = false,
+    toastHost: Component = FunNotification,
+  ) {
     Object.defineProperty(window, 'electronAPI', { configurable: true, value: api })
     const wrapper = mount(GlobalDialogHost, {
       props: { showVersionModal: false, isFolderWindow },
       global: {
         plugins: [i18n],
-        components: { 'fun-notification': FunNotification },
+        components: { 'fun-notification': toastHost },
         stubs: {
           InsertDriveDialog: { template: '<div />' },
           FunModal: { template: '<div />' },
@@ -297,7 +302,7 @@ describe('main GlobalDialogHost restore outcome integration', () => {
         },
       },
     })
-    cleanups.push(() => wrapper.unmount())
+    cleanups.push(() => { if (wrapper.exists()) wrapper.unmount() })
     return wrapper
   }
 
@@ -329,6 +334,47 @@ describe('main GlobalDialogHost restore outcome integration', () => {
     value.ready()
     await flushPromises()
     expect(notificationStore.getMessages()).toHaveLength(originalCount + 1)
+  })
+
+  it('keeps a refused presenter delivery retryable and adds history only when accepted', async () => {
+    const value = bridge()
+    const showToast = vi.fn().mockReturnValueOnce(0).mockReturnValueOnce(9)
+    const toastHost = defineComponent({
+      setup(_, { expose }) {
+        expose({ showToast })
+        return () => h('div')
+      },
+    })
+    const originalCount = notificationStore.getMessages().length
+    mountHost(value.api, false, toastHost)
+
+    await flushPromises()
+    expect(showToast).toHaveBeenCalledTimes(1)
+    expect(notificationStore.getMessages()).toHaveLength(originalCount)
+    expect(value.api.databaseRestoreAcknowledgeOutcome).not.toHaveBeenCalled()
+
+    value.ready()
+    await flushPromises()
+    expect(showToast).toHaveBeenCalledTimes(2)
+    expect(notificationStore.getMessages()).toHaveLength(originalCount + 1)
+    expect(value.api.databaseRestoreAcknowledgeOutcome).toHaveBeenCalledExactlyOnceWith(identity)
+  })
+
+  it('releases its own presenter without detaching a more recently mounted presenter', () => {
+    const first = mountHost(undefined)
+    const firstPresenter = notificationService.toastComponent
+    const second = mountHost(undefined)
+    const secondPresenter = notificationService.toastComponent
+
+    expect(firstPresenter).toBeTruthy()
+    expect(secondPresenter).toBeTruthy()
+    expect(secondPresenter).not.toBe(firstPresenter)
+    first.unmount()
+    expect(notificationService.toastComponent).toBe(secondPresenter)
+    expect(notificationService.isInitialized).toBe(true)
+    second.unmount()
+    expect(notificationService.toastComponent).toBeNull()
+    expect(notificationService.isInitialized).toBe(false)
   })
 
   it('does not subscribe or query from a folder window', async () => {
