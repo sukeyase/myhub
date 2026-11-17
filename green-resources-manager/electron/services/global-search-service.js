@@ -306,19 +306,34 @@ function sv(e,sort){
 function ek(e){return e.kind==='resource'?eKey('resource',e.resourceType,e.resourceId):eKey(e.kind,e.id,e.id)}
 
 // ===== Ancestors =====
-function buildAncestors(db,startFolderId,expectedPageId){
-  const chain=[];const seen=new Set();let fid=startFolderId;let depth=0
-  while(fid&&depth<MAX_DEPTH){
-    if(seen.has(fid))break;seen.add(fid)
-    const row=db.prepare(`SELECT id,jsonData FROM resource_folders WHERE id=?`).get(fid);if(!row)break
-    const p=safeParse(row.jsonData);if(!p)break
-    // pageId boundary check:
-    const fPage=db.prepare(`SELECT pageId FROM resource_folders WHERE id=?`).get(fid)
-    if(fPage&&fPage.pageId!==expectedPageId)break
-    chain.push({folderId:row.id,name:p.name||''})
-    fid=p.parentFolderId||null;depth++
+function createAncestorResolver(db){
+  // This resolver belongs to one search request, including its broadened set.
+  const rows=new Map();let statement=null
+  function readFolder(id){
+    if(!rows.has(id)){
+      if(!statement)statement=db.prepare('SELECT id,pageId,jsonData FROM resource_folders WHERE id=?')
+      rows.set(id,statement.get(id)||null)
+    }
+    return rows.get(id)
   }
-  return chain.length>0?chain:null
+  return function resolveAncestors(startFolderId,expectedPageId){
+    const chain=[];const seen=new Set();let fid=startFolderId;let depth=0
+    while(fid&&depth<MAX_DEPTH){
+      if(seen.has(fid))break;seen.add(fid)
+      const row=readFolder(fid);if(!row)break
+      // Parse per traversal so even malformed non-string names are not shared
+      // between independent hits; cache only the raw database row.
+      const p=safeParse(row.jsonData);if(!p)break
+      if(row.pageId!==expectedPageId)break
+      chain.push({folderId:row.id,name:p.name||''})
+      fid=p.parentFolderId||null;depth++
+    }
+    return chain.length>0?chain:null
+  }
+}
+
+function buildAncestors(db,startFolderId,expectedPageId){
+  return createAncestorResolver(db)(startFolderId,expectedPageId)
 }
 
 function pageIdsByResource(db, matches) {
@@ -383,7 +398,7 @@ function customCategoryIdsByResource(db, matches) {
 //   Phase 1 收集全部资源/文件夹描述符（不含 Tag 读取）
 //   Phase 2 单次 resolveTagEntriesBatch 批量解析全部 Tag（零 N+1）
 //   Phase 3 构建命中实体（过滤顺序与批量化前完全一致）
-function collectEntities(db,q,scopedCandidates=null){
+function collectEntities(db,q,scopedCandidates=null,resolveAncestors=createAncestorResolver(db)){
   const resources=[];const folders=[]
   const inc=q._includeCanonical;const anyC=q._anyCanonical;const exc=q._excludeCanonical
   const rtFilter=q.resourceTypes.length>0?new Set(q.resourceTypes):null
@@ -419,7 +434,8 @@ function collectEntities(db,q,scopedCandidates=null){
     }
   }
   const folderDescs=[]
-  if(tableExists(db,'resource_folders')){
+  const hasResourceFolders=tableExists(db,'resource_folders')
+  if(hasResourceFolders){
     let fRows
     if(scopedCandidates){
       fRows=[]
@@ -474,7 +490,7 @@ function collectEntities(db,q,scopedCandidates=null){
     const pageId = pageIds.get(key) || IDENTITY_TO_DEFAULT_PAGE_ID[identity] || 'other'
 
     let ancestors=null
-    if(p.parentFolderId&&tableExists(db,'resource_folders')){ancestors=buildAncestors(db,p.parentFolderId,pageId)}
+    if(p.parentFolderId&&hasResourceFolders){ancestors=resolveAncestors(p.parentFolderId,pageId)}
 
     resources.push({
       kind:'resource',id:resourceId,name:p.name||'',description:p.description||'',
@@ -501,7 +517,7 @@ function collectEntities(db,q,scopedCandidates=null){
     if(q.createdAtFrom){if(!p.createdAt||new Date(p.createdAt).getTime()<new Date(q.createdAtFrom).getTime())continue}
     if(q.createdAtTo&&p.createdAt&&new Date(p.createdAt).getTime()>new Date(q.createdAtTo).getTime())continue
     let ancestors=null
-    if(p.parentFolderId) ancestors=buildAncestors(db,p.parentFolderId,f.pageId)
+    if(p.parentFolderId) ancestors=resolveAncestors(p.parentFolderId,f.pageId)
     folders.push({kind:'folder',id:f.id,folderId:f.id,pageId:f.pageId,resourceType:identity,name:p.name||'',description:p.description||'',tags:displayTags(entries),cover:p.cachedCoverPath||undefined,parentFolderId:p.parentFolderId||null,ancestors,createdAt:p.createdAt||null,updatedAt:p.updatedAt||null,_availRp:p.physicalFolderPath||null,_availBinding:p.storageBinding??null,_tagEntries:entries})
   }
   return {resources:deduped,folders}
@@ -682,14 +698,14 @@ function sortAndPaginate(entities,sort,qh,cursor,pageSize){
 // ===== Strip internal fields =====
 function stripInternal(hits){for(const h of hits){delete h._availRp;delete h._availBinding;delete h.sourceTable;delete h._tagEntries}}
 
-function prepareScopedSearch(db,q,cursor,warnings){
+function prepareScopedSearch(db,q,cursor,warnings,resolveAncestors){
   const categoryResult=validateScopedCategories(db,q.categoryIds)
   if(!categoryResult.ok)return{ok:false,code:categoryResult.code,warnings}
   if(!scopedTagIndexReady(db))return{ok:false,code:'DATABASE_ERROR',warnings}
   try{
     const selectedTags=[...new Set([...q._includeCanonical,...q._anyCanonical])]
     const selectedCandidates=collectScopedCandidates(db,q,categoryResult.categories,selectedTags)
-    const selected=collectEntities(db,q,selectedCandidates)
+    const selected=collectEntities(db,q,selectedCandidates,resolveAncestors)
     const selectedGroups=collectMediaGroups(db,q,selectedCandidates)
     const finalRes=selected.resources.filter((resource)=>!selectedGroups.groupedResIds.has(eKey('resource',resource.resourceType,resource.resourceId)))
     const all=filterByCategories(db,[...finalRes,...selected.folders,...selectedGroups.mgs],q.categoryIds)
@@ -701,7 +717,7 @@ function prepareScopedSearch(db,q,cursor,warnings){
       // selected category. It is still identity-bounded by the trusted page or
       // direct-membership index before any resource JSON is hydrated.
       const broadenCandidates=collectScopedCandidates(db,bq,categoryResult.categories,q._includeCanonical)
-      const broadenEntities=collectEntities(db,bq,broadenCandidates)
+      const broadenEntities=collectEntities(db,bq,broadenCandidates,resolveAncestors)
       const broadenGroups=collectMediaGroups(db,bq,broadenCandidates)
       const broadenResources=broadenEntities.resources.filter((resource)=>!broadenGroups.groupedResIds.has(eKey('resource',resource.resourceType,resource.resourceId)))
       broaden=filterByCategories(db,[...broadenResources,...broadenEntities.folders,...broadenGroups.mgs],q.categoryIds)
@@ -721,9 +737,10 @@ function prepareSearch(db,rawQuery){
   const cursor=validateCursor(rawQuery.cursor,q.sort,q._queryHash)
   if(cursor&&cursor.invalid)return{ok:false,code:cursor.code,warnings}
 
-  if(scopedTagQueryEnabled(q))return prepareScopedSearch(db,q,cursor,warnings)
+  const resolveAncestors=createAncestorResolver(db)
+  if(scopedTagQueryEnabled(q))return prepareScopedSearch(db,q,cursor,warnings,resolveAncestors)
 
-  const {resources,folders}=collectEntities(db,q)
+  const {resources,folders}=collectEntities(db,q,null,resolveAncestors)
   const {mgs,groupedResIds}=collectMediaGroups(db,q)
   const finalRes=resources.filter(r=>!groupedResIds.has(eKey('resource',r.resourceType,r.resourceId)))
   let all=[...finalRes,...folders,...mgs]
@@ -734,7 +751,7 @@ function prepareSearch(db,rawQuery){
   let broaden=[]
   if(q._anyCanonical.length>0){
     const bq={...q,_anyCanonical:[]}
-    const br=collectEntities(db,bq);const bmg=collectMediaGroups(db,bq)
+    const br=collectEntities(db,bq,null,resolveAncestors);const bmg=collectMediaGroups(db,bq)
     let bAll=[...br.resources.filter(r=>!bmg.groupedResIds.has(eKey('resource',r.resourceType,r.resourceId))),...br.folders,...bmg.mgs]
     try{if(q.categoryIds.length>0)bAll=filterByCategories(db,bAll,q.categoryIds)}catch{}
     broaden=bAll

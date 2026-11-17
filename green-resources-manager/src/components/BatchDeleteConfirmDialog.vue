@@ -1,199 +1,122 @@
-<template>
-  <div v-if="visible" class="modal-overlay" @mousedown="handleOverlayMouseDown">
-    <div class="modal-wrapper">
-      <div class="modal-content" @mousedown.stop>
-        <div class="modal-header">
-          <h3>{{ $t('common.resourceTrash.batchRemoveTitle') }}</h3>
-          <button class="btn-close" @click="handleClose" :aria-label="$t('common.close')"><AppIcon name="close" decorative size="14" /></button>
-        </div>
-        <div class="modal-body">
-          <div class="delete-warning">
-            <div class="warning-icon"><AppIcon name="warning" decorative size="24" /></div>
-            <div class="warning-content">
-              <p class="warning-title">{{ $t('common.resourceTrash.batchRemovePrompt') }}</p>
-              <p class="warning-description">{{ $t('common.resourceTrash.batchRemoveDescription', { count }) }}</p>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn-cancel" @click="handleClose">{{ $t('common.cancel') }}</button>
-          <button class="btn-confirm" @click="handleConfirm">{{ $t('common.resourceTrash.batchRemoveConfirm') }}</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</template>
-
-<script lang="ts">
-import { defineComponent } from 'vue'
+<script setup lang="ts">
+import { nextTick, ref, watch } from 'vue'
+import { activateFocusTrap, isolateBackground } from '../utils/modalFocus'
+import AppButton from './common/AppButton.vue'
 import AppIcon from './common/AppIcon.vue'
+import AppModal from './common/AppModal.vue'
 
-export default defineComponent({
-  name: 'BatchDeleteConfirmDialog',
-  components: { AppIcon },
-  props: {
-    visible: {
-      type: Boolean,
-      default: false
-    },
-    count: {
-      type: Number,
-      default: 0
-    }
-  },
-  emits: ['close', 'confirm'],
-  setup(props, { emit }) {
-    const handleOverlayMouseDown = () => {
-      handleClose()
-    }
+const props = withDefaults(defineProps<{
+  visible?: boolean
+  count?: number
+}>(), { visible: false, count: 0 })
+const emit = defineEmits<{ close: []; confirm: [] }>()
+const dialog = ref<HTMLElement | null>(null)
 
-    const handleClose = () => {
-      emit('close')
-    }
+function requestClose() {
+  emit('close')
+}
 
-    const handleConfirm = () => {
-      emit('confirm')
-    }
+watch(() => props.visible, (visible, _, onCleanup) => {
+  if (!visible) return
 
-    return {
-      handleOverlayMouseDown,
-      handleClose,
-      handleConfirm
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  let release: (() => void) | undefined
+  let current = true
+
+  onCleanup(() => {
+    current = false
+    release?.()
+    if (opener?.isConnected) opener.focus()
+  })
+
+  void nextTick(() => {
+    const host = dialog.value
+    if (!current || !host) return
+    const restore = isolateBackground({ root: document.body, modalElement: host })
+    const deactivate = activateFocusTrap({
+      container: host,
+      initialFocus: host.querySelector<HTMLElement>('.batch-delete-confirm-dialog__cancel') ?? host,
+    })
+
+    release = () => {
+      deactivate()
+      restore()
     }
-  }
-})
+  })
+}, { immediate: true, flush: 'post' })
 </script>
 
-<style scoped lang="scss">
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10000;
+<template>
+  <Teleport to="body">
+    <div
+      v-if="visible"
+      ref="dialog"
+      class="batch-delete-confirm-dialog"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="$t('common.resourceTrash.batchRemoveTitle')"
+      tabindex="-1"
+      @keydown.esc.capture.stop.prevent="requestClose"
+    >
+      <AppModal
+        :model-value="true"
+        :title="$t('common.resourceTrash.batchRemoveTitle')"
+        :close-label="$t('common.close')"
+        max-width="28.125rem"
+        @update:model-value="requestClose"
+      >
+        <div class="batch-delete-confirm-dialog__content">
+          <AppIcon name="warning" decorative size="24" />
+          <div class="batch-delete-confirm-dialog__copy">
+            <p class="batch-delete-confirm-dialog__prompt">{{ $t('common.resourceTrash.batchRemovePrompt') }}</p>
+            <p class="batch-delete-confirm-dialog__description">
+              {{ $t('common.resourceTrash.batchRemoveDescription', { count }) }}
+            </p>
+          </div>
+        </div>
+
+        <template #footer>
+          <AppButton
+            type="secondary"
+            class="batch-delete-confirm-dialog__cancel"
+            @click="requestClose"
+          >{{ $t('common.cancel') }}</AppButton>
+          <AppButton
+            type="danger"
+            class="batch-delete-confirm-dialog__confirm"
+            @click="emit('confirm')"
+          >{{ $t('common.resourceTrash.batchRemoveConfirm') }}</AppButton>
+        </template>
+      </AppModal>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.batch-delete-confirm-dialog__content {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-sm);
 }
 
-.modal-wrapper {
-  width: 100%;
-  max-width: 450px;
-  padding: 20px;
+.batch-delete-confirm-dialog__copy {
+  display: grid;
+  gap: var(--spacing-xs);
+  min-width: 0;
 }
 
-.modal-content {
-  background: var(--bg-primary);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-  display: flex;
-  flex-direction: column;
-  max-height: 90vh;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-
-  h3 {
-    margin: 0;
-    font-size: 1.1rem;
-    color: var(--text-primary);
-  }
-
-  .btn-close {
-    background: transparent;
-    border: none;
-    color: var(--text-secondary);
-    cursor: pointer;
-    padding: 4px 8px;
-    border-radius: 4px;
-    transition: background 0.2s;
-
-    &:hover {
-      background: var(--bg-tertiary);
-      color: var(--text-primary);
-    }
-  }
-}
-
-.modal-body {
-  padding: 20px;
-  overflow-y: auto;
-}
-
-.delete-warning {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.warning-icon {
-  font-size: 2rem;
-  flex-shrink: 0;
-}
-
-.warning-content {
-  flex: 1;
-}
-
-.warning-title {
-  margin: 0 0 8px 0;
-  font-size: 1rem;
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.warning-description {
+.batch-delete-confirm-dialog__prompt,
+.batch-delete-confirm-dialog__description {
   margin: 0;
-  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.batch-delete-confirm-dialog__prompt {
+  font-weight: var(--font-weight-semibold);
+}
+
+.batch-delete-confirm-dialog__description {
   color: var(--text-secondary);
-  line-height: 1.5;
-
-  strong {
-    color: var(--text-primary);
-    font-weight: 600;
-  }
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-.btn-cancel,
-.btn-confirm {
-  padding: 8px 20px;
-  border-radius: var(--radius-md);
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition: all 0.2s;
-  border: none;
-}
-
-.btn-cancel {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-
-  &:hover {
-    background: var(--bg-hover);
-  }
-}
-
-.btn-confirm {
-  background: #ef4444;
-  color: white;
-
-  &:hover {
-    opacity: 0.9;
-  }
 }
 </style>

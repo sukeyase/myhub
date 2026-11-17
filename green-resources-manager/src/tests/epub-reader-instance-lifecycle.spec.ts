@@ -54,7 +54,7 @@ function unmountTracked<T extends { unmount: () => void }>(wrapper: T): void {
 
 function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
   let currentCfi = 'initial'
-  const listeners = new Map<string, () => void>()
+  const listeners = new Map<string, (...args: unknown[]) => void>()
   const navigation = { toc: [{ label: 'Chapter 1', href: 'chapter-1.xhtml' }] }
   const locations = {
     generate: vi.fn(async () => []),
@@ -73,10 +73,10 @@ function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
   }
   const rendition = {
     display: vi.fn(async (target?: string) => { if (target) currentCfi = target }),
-    on: vi.fn((name: string, callback: () => void) => listeners.set(name, callback)),
+    on: vi.fn((name: string, callback: (...args: unknown[]) => void) => listeners.set(name, callback)),
     next: vi.fn(async () => { currentCfi = 'next' }),
     prev: vi.fn(async () => { currentCfi = 'previous' }),
-    currentLocation: vi.fn(() => ({ start: { cfi: currentCfi } })),
+    currentLocation: vi.fn(() => ({ start: { cfi: currentCfi }, atStart: currentCfi === 'initial', atEnd: currentCfi === 'end' })),
     themes,
     destroy: vi.fn(),
   }
@@ -109,7 +109,8 @@ function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
     }),
   }
   return { book, rendition, resolvedTargets,
-    relocate: (cfi: string) => { currentCfi = cfi; listeners.get('relocated')?.() },
+    dispatch: (name: string, ...args: unknown[]) => listeners.get(name)?.(...args),
+    relocate: (cfi: string) => { currentCfi = cfi; listeners.get('relocated')?.(rendition.currentLocation()) },
   }
 }
 
@@ -147,6 +148,63 @@ afterEach(async () => {
 })
 
 describe('EbookReader instance lifecycle', () => {
+  it('enables chapter links and page navigation before progress locations are generated', async () => {
+    const pendingLocations = deferred<unknown[]>()
+    const instance = makeEpubInstance()
+    instance.book.locations.generate.mockReturnValueOnce(pendingLocations.promise)
+    installEpubFactory(() => instance)
+    const wrapper = mountReader()
+
+    await flushPromises()
+    const slider = wrapper.get('input.progress')
+    expect(slider.attributes('disabled')).toBeDefined()
+    expect(wrapper.emitted('navigation-updated')?.[0]).toEqual([instance.book.navigation])
+    const previous = wrapper.get<HTMLButtonElement>('.btn-prev').element
+    const next = wrapper.get<HTMLButtonElement>('.btn-next')
+    expect(previous.disabled).toBe(true)
+    expect(next.element.disabled).toBe(false)
+
+    await next.trigger('click')
+    await flushPromises()
+    expect(instance.rendition.next).toHaveBeenCalledTimes(1)
+    expect(previous.disabled).toBe(false)
+    expect(slider.attributes('disabled')).toBeDefined()
+
+    wrapper.vm.jumpTo('chapter-2.xhtml')
+    expect(instance.rendition.display).toHaveBeenLastCalledWith('chapter-2.xhtml')
+    await flushPromises()
+    instance.relocate('end')
+    await nextTick()
+    expect(next.element.disabled).toBe(true)
+    expect(slider.attributes('disabled')).toBeDefined()
+
+    pendingLocations.resolve([])
+    await flushPromises()
+    expect(slider.attributes('disabled')).toBeUndefined()
+  })
+
+  it('makes the owned chapter frame reachable and forwards only its live Escape key', async () => {
+    const instance = makeEpubInstance()
+    installEpubFactory(() => instance)
+    const onReaderEscape = vi.fn()
+    const wrapper = mountReader(undefined, { onReaderEscape })
+    await flushPromises()
+
+    const frame = document.createElement('iframe')
+    wrapper.get('#read').element.appendChild(frame)
+    instance.dispatch('rendered', null, { iframe: frame })
+    expect(frame.getAttribute('tabindex')).toBe('0')
+
+    const escape = new KeyboardEvent('keydown', { key: 'Escape' })
+    instance.dispatch('keydown', new KeyboardEvent('keydown', { key: 'a' }))
+    instance.dispatch('keydown', escape)
+    expect(onReaderEscape).toHaveBeenCalledExactlyOnceWith(escape)
+
+    unmountTracked(wrapper)
+    instance.dispatch('keydown', escape)
+    expect(onReaderEscape).toHaveBeenCalledExactlyOnceWith(escape)
+  })
+
   it('does not initialize epubjs when unmounted before the mounted nextTick continuation', async () => {
     const instances = installEpubFactory()
     const wrapper = mountReader()

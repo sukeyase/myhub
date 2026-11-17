@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import BookmarkImportDialog from '../components/BookmarkImportDialog.vue'
 import type { ParsedBookmark } from '../utils/BookmarkParser.ts'
@@ -142,7 +142,7 @@ function mountDialog() {
     })
 
     return {
-      wrapper,
+      dom: new DOMWrapper(document.body),
       root,
       confirm,
       async setVisible(value: boolean) {
@@ -168,7 +168,7 @@ async function dispatchFileChange(
   mounted: ReturnType<typeof mountDialog>,
   file: File
 ): Promise<void> {
-  const inputWrapper = mounted.wrapper.get('input[type="file"]')
+  const inputWrapper = mounted.dom.get('input[type="file"]')
   const input = inputWrapper.element as HTMLInputElement
   const originalFilesDescriptor = Object.getOwnPropertyDescriptor(input, 'files')
 
@@ -191,15 +191,15 @@ async function drainVue(): Promise<void> {
 }
 
 function displayedNames(mounted: ReturnType<typeof mountDialog>): string[] {
-  return mounted.wrapper.findAll('.bookmark-import__bookmark-name').map((element) => element.text())
+  return mounted.dom.findAll('.bookmark-import__bookmark-name').map((element) => element.text())
 }
 
 function selectedCount(mounted: ReturnType<typeof mountDialog>): string {
-  return mounted.wrapper.get('.bookmark-import__count').text()
+  return mounted.dom.get('.bookmark-import__count').text()
 }
 
 async function selectBookmark(mounted: ReturnType<typeof mountDialog>, index: number): Promise<void> {
-  const checkbox = mounted.wrapper.findAll('.bookmark-import__bookmark-item input[type="checkbox"]')[index]
+  const checkbox = mounted.dom.findAll('.bookmark-import__bookmark-item input[type="checkbox"]')[index]
   if (!checkbox) {
     throw new Error(`Expected bookmark checkbox ${index + 1} to exist`)
   }
@@ -207,7 +207,7 @@ async function selectBookmark(mounted: ReturnType<typeof mountDialog>, index: nu
 }
 
 function bookmarkCheckboxIsChecked(mounted: ReturnType<typeof mountDialog>, index: number): boolean {
-  const checkbox = mounted.wrapper.findAll('.bookmark-import__bookmark-item input[type="checkbox"]')[index]
+  const checkbox = mounted.dom.findAll('.bookmark-import__bookmark-item input[type="checkbox"]')[index]
   if (!checkbox) {
     throw new Error(`Expected bookmark checkbox ${index + 1} to exist`)
   }
@@ -259,10 +259,10 @@ describe('BookmarkImportDialog parse-session behavior', () => {
 
     await dispatchFileChange(mounted, new File([htmlA], 'old-a.html', { type: 'text/html' }))
     expect(readers.reads).toHaveLength(1)
-    expect(mounted.wrapper.get('.bookmark-import__loading-text').text()).toBe('正在解析书签文件...')
+    expect(mounted.dom.get('.bookmark-import__loading-text').text()).toBe('正在解析书签文件...')
 
-    await mounted.wrapper.get('button.bookmark-import__button--cancel').trigger('click')
-    expect(mounted.wrapper.find('.bookmark-import-overlay').exists()).toBe(false)
+    await mounted.dom.get('button.bookmark-import__button--cancel').trigger('click')
+    expect(mounted.dom.find('.bookmark-import-overlay').exists()).toBe(false)
     await mounted.setVisible(true)
 
     await dispatchFileChange(mounted, new File([htmlB], 'new-b.html', { type: 'text/html' }))
@@ -282,7 +282,7 @@ describe('BookmarkImportDialog parse-session behavior', () => {
     expect(selectedCount(mounted)).toBe('1/1')
     expect(bookmarkCheckboxIsChecked(mounted, 0)).toBe(true)
 
-    await mounted.wrapper.get('button.bookmark-import__button--confirm').trigger('click')
+    await mounted.dom.get('button.bookmark-import__button--confirm').trigger('click')
     expect(mounted.confirm).toHaveBeenCalledTimes(1)
     expect(mounted.confirm).toHaveBeenCalledWith([{
       name: 'New import B',
@@ -301,7 +301,7 @@ describe('BookmarkImportDialog parse-session behavior', () => {
 
     await dispatchFileChange(mounted, new File([htmlA], 'failed-a.html', { type: 'text/html' }))
     expect(readers.reads).toHaveLength(1)
-    await mounted.wrapper.get('button.bookmark-import__button--cancel').trigger('click')
+    await mounted.dom.get('button.bookmark-import__button--cancel').trigger('click')
     await mounted.setVisible(true)
 
     await dispatchFileChange(mounted, new File([htmlB], 'ready-b.html', { type: 'text/html' }))
@@ -315,9 +315,9 @@ describe('BookmarkImportDialog parse-session behavior', () => {
 
     expect(displayedNames(mounted)).toEqual(['Ready import B'])
     expect(selectedCount(mounted)).toBe('1/1')
-    expect(mounted.wrapper.find('.bookmark-import__error').exists()).toBe(false)
+    expect(mounted.dom.find('.bookmark-import__error').exists()).toBe(false)
 
-    await mounted.wrapper.get('button.bookmark-import__button--confirm').trigger('click')
+    await mounted.dom.get('button.bookmark-import__button--confirm').trigger('click')
     expect(mounted.confirm).toHaveBeenCalledTimes(1)
     expect(mounted.confirm).toHaveBeenCalledWith([{
       name: 'Ready import B',
@@ -342,11 +342,11 @@ describe('BookmarkImportDialog parse-session behavior', () => {
     expect(selectedCount(mounted)).toBe('1/1')
 
     await mounted.setVisible(false)
-    expect(mounted.wrapper.find('.bookmark-import-overlay').exists()).toBe(false)
+    expect(mounted.dom.find('.bookmark-import-overlay').exists()).toBe(false)
     await mounted.setVisible(true)
 
-    expect(mounted.wrapper.find('input[type="file"]').exists()).toBe(true)
-    expect(mounted.wrapper.find('.bookmark-import__bookmark-item').exists()).toBe(false)
+    expect(mounted.dom.find('input[type="file"]').exists()).toBe(true)
+    expect(mounted.dom.find('.bookmark-import__bookmark-item').exists()).toBe(false)
 
     await dispatchFileChange(mounted, new File([htmlB], 'reopened-b.html', { type: 'text/html' }))
     expect(readers.reads).toHaveLength(2)
@@ -355,7 +355,7 @@ describe('BookmarkImportDialog parse-session behavior', () => {
     expect(displayedNames(mounted)).toEqual(['Reopened import B'])
     await selectBookmark(mounted, 0)
 
-    await mounted.wrapper.get('button.bookmark-import__button--cancel').trigger('click')
+    await mounted.dom.get('button.bookmark-import__button--cancel').trigger('click')
     expect(mounted.confirm).not.toHaveBeenCalled()
   })
 
@@ -371,13 +371,13 @@ describe('BookmarkImportDialog parse-session behavior', () => {
     await drainVue()
 
     expect(displayedNames(mounted)).toEqual(['Start guide', 'Notes index'])
-    expect(mounted.wrapper.findAll('.bookmark-import__bookmark-url').map((element) => element.text())).toEqual([
+    expect(mounted.dom.findAll('.bookmark-import__bookmark-url').map((element) => element.text())).toEqual([
       'https://docs.example.test/start',
       'https://notes.example.test/index'
     ])
-    expect(mounted.wrapper.findAll('.bookmark-import__tag').map((element) => element.text())).toEqual(['Reading', 'Reading'])
+    expect(mounted.dom.findAll('.bookmark-import__tag').map((element) => element.text())).toEqual(['Reading', 'Reading'])
 
-    const selectAll = mounted.wrapper.get('.bookmark-import__select-all input[type="checkbox"]')
+    const selectAll = mounted.dom.get('.bookmark-import__select-all input[type="checkbox"]')
     await selectAll.setValue(true)
     expect(selectedCount(mounted)).toBe('2/2')
     await selectAll.setValue(false)
@@ -385,7 +385,7 @@ describe('BookmarkImportDialog parse-session behavior', () => {
     await selectBookmark(mounted, 0)
     expect(selectedCount(mounted)).toBe('1/2')
 
-    const confirmButton = mounted.wrapper.get('button.bookmark-import__button--confirm')
+    const confirmButton = mounted.dom.get('button.bookmark-import__button--confirm')
     expect((confirmButton.element as HTMLButtonElement).disabled).toBe(false)
     await confirmButton.trigger('click')
 
@@ -407,7 +407,7 @@ describe('BookmarkImportDialog parse-session behavior', () => {
     readerAt(readers, 1).load(cancellationHtml)
     await drainVue()
     await selectBookmark(cancellation, 0)
-    await cancellation.wrapper.get('button.bookmark-import__button--cancel').trigger('click')
+    await cancellation.dom.get('button.bookmark-import__button--cancel').trigger('click')
 
     expect(cancellation.confirm).not.toHaveBeenCalled()
     expect(mounted.confirm).toHaveBeenCalledTimes(1)

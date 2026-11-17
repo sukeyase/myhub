@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Database from 'better-sqlite3'
 
-const { prepareSearch, computeFacets, sortAndPaginate, collectMediaGroups, ALLOWED_PAGE_IDS } = require('../../electron/services/global-search-service')
+const { prepareSearch, computeFacets, sortAndPaginate, collectMediaGroups, buildAncestors, ALLOWED_PAGE_IDS } = require('../../electron/services/global-search-service')
 const { validateCategoryId } = require('../../electron/database/category-ids')
 const migration007 = require('../../electron/database/migrations/migrations/007-tag-search-index')
 const { syncEntityTagsTx } = require('../../electron/database/tag-index-repository')
@@ -15,8 +15,8 @@ const CUSTOM_CATEGORY_IDS = {
   cg07: 'custom-1700000000002-abcdef14',
 }
 
-function createDb() {
-  const db = new Database(':memory:')
+function createDb(verbose?: (sql: string) => void) {
+  const db = new Database(':memory:', verbose ? { verbose } : undefined)
   for (const t of RT) db.exec(`CREATE TABLE "${t}" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
   db.exec(`CREATE TABLE resource_folders (id TEXT PRIMARY KEY, pageId TEXT NOT NULL, resourceType TEXT NOT NULL, jsonData TEXT NOT NULL, timestamp TEXT, version TEXT)`)
   db.exec(`CREATE TABLE media_groups (id TEXT PRIMARY KEY, pageId TEXT NOT NULL, canonicalGroupKey TEXT NOT NULL, displayName TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)`)
@@ -32,6 +32,15 @@ function seedR(db, table, id, resourceType, tags = [], opts = {}) {
   const obj = { resourceType, name: id, tags, ...opts }
   db.prepare(`INSERT INTO "${table}" (id,jsonData,timestamp,version) VALUES (?,?,?,?)`).run(id, JSON.stringify(obj), new Date().toISOString(), 1)
   try { syncEntityTagsTx(db, { entityKind: 'resource', resourceType: require('../../electron/database/resource-identity').canonicalResourceIdentity(resourceType), resourceId: id, tags }) } catch {}
+}
+
+function seedFolder(db, id: string, pageId: string, payload: unknown, resourceType = 'games') {
+  db.prepare('INSERT INTO resource_folders (id,pageId,resourceType,jsonData,timestamp,version) VALUES (?,?,?,?,?,?)')
+    .run(id, pageId, resourceType, JSON.stringify(payload), '2026-01-01', 1)
+}
+
+function ancestorLookups(statements: string[]) {
+  return statements.filter(sql => /\bFROM\s+resource_folders\s+WHERE\s+id\s*=/i.test(sql))
 }
 
 function seedPageIdx(db, pageId, resourceType, resourceId) {
@@ -54,6 +63,140 @@ describe('Category & Media Group', () => {
   let db
   beforeEach(() => { db = createDb() })
   afterEach(() => { try { db.close() } catch {} })
+
+  it('bounds actual ancestor lookups for 503 siblings across selected and broadened results', () => {
+    const statements: string[] = []
+    db.close()
+    db = createDb(sql => statements.push(sql))
+    db.transaction(() => {
+      seedFolder(db, 'root', 'games', { name: 'Root' })
+      seedFolder(db, 'branch', 'games', { name: 'Branch', parentFolderId: 'root' })
+      for (let index = 0; index < 503; index++) {
+        seedR(db, 'games', `sibling-${index}`, 'game', ['focus'], { parentFolderId: 'branch' })
+      }
+    })()
+    statements.length = 0
+
+    const result = prepareSearch(db, { anyTags: ['focus'] })
+    expect(result.ok).toBe(true)
+    const selected = result.all.filter(hit => hit.kind === 'resource')
+    const broadened = result.broaden.filter(hit => hit.kind === 'resource')
+    const expected = [{ folderId: 'branch', name: 'Branch' }, { folderId: 'root', name: 'Root' }]
+    expect(selected).toHaveLength(503)
+    expect(broadened).toHaveLength(503)
+    expect(selected.every(hit => JSON.stringify(hit.ancestors) === JSON.stringify(expected))).toBe(true)
+    expect(broadened.every(hit => JSON.stringify(hit.ancestors) === JSON.stringify(expected))).toBe(true)
+    expect(selected[0].ancestors).not.toBe(selected[1].ancestors)
+    expect(selected[0].ancestors).not.toBe(broadened[0].ancestors)
+    const lookups = ancestorLookups(statements)
+    expect(lookups).toHaveLength(2)
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${lookups[0]}`).all()
+    expect(plan.some(row => /\bSEARCH\b.*\bUSING\b.*\bINDEX\b/i.test(row.detail))).toBe(true)
+  })
+
+  it('caches missing and invalid rows without crossing page boundaries, then reads changes next request', () => {
+    const statements: string[] = []
+    db.close()
+    db = createDb(sql => statements.push(sql))
+    seedFolder(db, 'shared', 'games', { name: 'Before' })
+    db.prepare('INSERT INTO resource_folders (id,pageId,resourceType,jsonData) VALUES (?,?,?,?)')
+      .run('invalid', 'games', 'games', '{broken')
+    for (const id of ['missing-a', 'missing-b']) seedR(db, 'games', id, 'game', [], { parentFolderId: 'missing' })
+    for (const id of ['invalid-a', 'invalid-b']) seedR(db, 'games', id, 'game', [], { parentFolderId: 'invalid' })
+    seedR(db, 'games', 'same-page', 'game', [], { parentFolderId: 'shared' })
+    seedR(db, 'video', 'other-page', 'video', [], { parentFolderId: 'shared' })
+    statements.length = 0
+
+    const first = prepareSearch(db, {})
+    expect(first.ok).toBe(true)
+    const firstById = new Map(first.all.filter(hit => hit.kind === 'resource').map(hit => [hit.id, hit.ancestors]))
+    expect(firstById.get('missing-a')).toBeNull()
+    expect(firstById.get('missing-b')).toBeNull()
+    expect(firstById.get('invalid-a')).toBeNull()
+    expect(firstById.get('invalid-b')).toBeNull()
+    expect(firstById.get('same-page')).toEqual([{ folderId: 'shared', name: 'Before' }])
+    expect(firstById.get('other-page')).toBeNull()
+    expect(ancestorLookups(statements)).toHaveLength(3)
+
+    seedFolder(db, 'missing', 'games', { name: 'Added' })
+    db.prepare('UPDATE resource_folders SET jsonData=? WHERE id=?').run(JSON.stringify({ name: 'Fixed' }), 'invalid')
+    db.prepare('UPDATE resource_folders SET jsonData=? WHERE id=?').run(JSON.stringify({ name: 'After' }), 'shared')
+    statements.length = 0
+    const second = prepareSearch(db, {})
+    expect(second.ok).toBe(true)
+    const secondById = new Map(second.all.filter(hit => hit.kind === 'resource').map(hit => [hit.id, hit.ancestors]))
+    expect(secondById.get('missing-a')).toEqual([{ folderId: 'missing', name: 'Added' }])
+    expect(secondById.get('invalid-a')).toEqual([{ folderId: 'invalid', name: 'Fixed' }])
+    expect(secondById.get('same-page')).toEqual([{ folderId: 'shared', name: 'After' }])
+    expect(secondById.get('other-page')).toBeNull()
+    expect(ancestorLookups(statements)).toHaveLength(3)
+  })
+
+  it('does not share mutable malformed folder names between results', () => {
+    seedFolder(db, 'unusual', 'games', { name: { label: 'Original' } })
+    seedR(db, 'games', 'one', 'game', [], { parentFolderId: 'unusual' })
+    seedR(db, 'games', 'two', 'game', [], { parentFolderId: 'unusual' })
+    const result = prepareSearch(db, {})
+    const one = result.all.find(hit => hit.kind === 'resource' && hit.id === 'one').ancestors[0]
+    const two = result.all.find(hit => hit.kind === 'resource' && hit.id === 'two').ancestors[0]
+    expect(one.name).toEqual({ label: 'Original' })
+    expect(one.name).not.toBe(two.name)
+    one.name.label = 'Changed'
+    expect(two.name).toEqual({ label: 'Original' })
+  })
+
+  it('retains the exported ancestor contract for null, invalid rows, page boundaries, cycles and depth', () => {
+    seedFolder(db, 'cycle-a', 'games', { name: 'A', parentFolderId: 'cycle-b' })
+    seedFolder(db, 'cycle-b', 'games', { name: 'B', parentFolderId: 'cycle-a' })
+    seedFolder(db, 'other-page', 'videos', { name: 'Other' }, 'video')
+    seedFolder(db, 'boundary', 'games', { name: 'Boundary', parentFolderId: 'other-page' })
+    seedFolder(db, 'invalid-array', 'games', [])
+    seedFolder(db, 'invalid-parent', 'games', { name: 'Valid', parentFolderId: 'invalid-array' })
+    for (let index = 0; index < 70; index++) {
+      seedFolder(db, `depth-${index}`, 'games', { name: `Depth ${index}`, parentFolderId: `depth-${index + 1}` })
+    }
+    expect(buildAncestors(db, null, 'games')).toBeNull()
+    expect(buildAncestors(db, 'missing', 'games')).toBeNull()
+    expect(buildAncestors(db, 'invalid-array', 'games')).toBeNull()
+    expect(buildAncestors(db, 'invalid-parent', 'games')).toEqual([{ folderId: 'invalid-parent', name: 'Valid' }])
+    expect(buildAncestors(db, 'other-page', 'games')).toBeNull()
+    expect(buildAncestors(db, 'boundary', 'games')).toEqual([{ folderId: 'boundary', name: 'Boundary' }])
+    expect(buildAncestors(db, 'cycle-a', 'games')).toEqual([
+      { folderId: 'cycle-a', name: 'A' }, { folderId: 'cycle-b', name: 'B' },
+    ])
+    const chain = buildAncestors(db, 'depth-0', 'games')
+    expect(chain).toHaveLength(64)
+    expect(chain[0]).toEqual({ folderId: 'depth-0', name: 'Depth 0' })
+    expect(chain[63]).toEqual({ folderId: 'depth-63', name: 'Depth 63' })
+  })
+
+  it('shares the request cache across scoped selected and broadened sets without reading other-page ancestors', () => {
+    const statements: string[] = []
+    db.close()
+    db = createDb(sql => statements.push(sql))
+    db.exec('ALTER TABLE categories ADD COLUMN kind TEXT')
+    db.prepare('INSERT INTO categories (id,kind) VALUES (?,?)').run('games', 'system')
+    seedFolder(db, 'root', 'games', { name: 'Root' })
+    seedFolder(db, 'branch', 'games', { name: 'Branch', parentFolderId: 'root' })
+    seedFolder(db, 'outside', 'videos', { name: 'Outside' }, 'video')
+    seedR(db, 'games', 'selected', 'game', ['focus', 'pick'], { parentFolderId: 'branch' })
+    seedR(db, 'games', 'broadened', 'game', ['focus'], { parentFolderId: 'branch' })
+    seedR(db, 'video', 'excluded', 'video', ['focus', 'pick'], { parentFolderId: 'outside' })
+    seedPageIdx(db, 'games', 'games', 'selected')
+    seedPageIdx(db, 'games', 'games', 'broadened')
+    seedPageIdx(db, 'videos', 'video', 'excluded')
+    statements.length = 0
+
+    const result = prepareSearch(db, { categoryIds: ['games'], includeTags: ['focus'], anyTags: ['pick'] })
+    expect(result.ok).toBe(true)
+    expect(result.all.map(hit => hit.id)).toEqual(['selected'])
+    expect(result.broaden.map(hit => hit.id).sort()).toEqual(['broadened', 'selected'])
+    expect(result.all[0].ancestors).toEqual([{ folderId: 'branch', name: 'Branch' }, { folderId: 'root', name: 'Root' }])
+    expect(result.broaden.every(hit => hit.ancestors.length === 2)).toBe(true)
+    const lookups = ancestorLookups(statements)
+    expect(lookups).toHaveLength(2)
+    expect(lookups.some(sql => sql.includes('outside'))).toBe(false)
+  })
 
   it('batches page and category metadata for large results while retaining membership semantics', () => {
     db.transaction(() => {

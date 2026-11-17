@@ -370,6 +370,41 @@ describe('explicit EPUB V2 resource action contract', () => {
     expect(store.api.sqliteSaveResource).toHaveBeenCalled()
   })
 
+  it('keeps keyboard focus inside the EPUB dialog and gives settings the first Escape', async () => {
+    const store = createSourceStore([novelRow('epub-focus', 'epub')])
+    const wrapper = await mountNovelPage(store)
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+
+    const vm = wrapper.vm as any
+    const novel = vm.items.find((item: Novel) => item.id.value === 'epub-focus')
+    await vm.handleDetailAction('read-v2', novel)
+    await flushPromises()
+    const dialog = document.querySelector<HTMLElement>('.novel-reader-content--epub[role="dialog"]')
+    expect(dialog?.getAttribute('aria-modal')).toBe('true')
+    expect(document.getElementById(dialog?.getAttribute('aria-labelledby') ?? '')?.textContent).toContain('epub-focus')
+    expect(document.activeElement).toBe(dialog)
+    expect(opener.hasAttribute('inert')).toBe(true)
+
+    opener.focus()
+    expect(dialog?.contains(document.activeElement)).toBe(true)
+    const target = document.activeElement as HTMLElement
+    target.addEventListener('keydown', event => {
+      event.preventDefault()
+      event.stopPropagation()
+    }, { once: true })
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(document.querySelector('.novel-reader-content--epub')).toBe(dialog)
+
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(document.querySelector('.novel-reader-content--epub')).toBeNull()
+    expect(opener.hasAttribute('inert')).toBe(false)
+    expect(document.activeElement).toBe(opener)
+  })
+
   it('persists EPUB location changes through the committed V2 session', async () => {
     const store = createSourceStore([novelRow('epub-progress', 'epub')])
     const wrapper = await mountNovelPage(store)

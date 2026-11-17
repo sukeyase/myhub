@@ -499,10 +499,20 @@
     
     <!-- EPUB阅读器V2（用于 Novel 资源类型） -->
     <div v-if="showEbookReaderV2" class="novel-reader-overlay" @click="closeEbookReaderV2">
-      <div class="novel-reader-content" @click.stop>
+      <div
+        ref="ebookReaderDialog"
+        class="novel-reader-content novel-reader-content--epub"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="novelReaderTitleId"
+        :aria-describedby="readerCloseError ? novelReaderCloseErrorId : undefined"
+        tabindex="-1"
+        @keydown.esc="handleEbookReaderEscape"
+        @click.stop
+      >
         <div class="reader-header">
           <div class="reader-title">
-            <h3>{{ getNovelNameByPath(ebookReaderV2FilePath) }}</h3>
+            <h3 :id="novelReaderTitleId">{{ getNovelNameByPath(ebookReaderV2FilePath) }}</h3>
           </div>
           <div class="reader-controls">
             <button class="btn-close-reader" @click="closeEbookReaderV2" title="关闭阅读器" aria-label="关闭阅读器">
@@ -510,6 +520,7 @@
             </button>
           </div>
         </div>
+        <p v-if="readerCloseError" :id="novelReaderCloseErrorId" class="reader-close-error" role="alert">{{ readerCloseError }}</p>
         <div class="reader-content-wrapper ebook-reader-v2-content">
           <!-- 左侧章节导航栏 -->
           <div class="chapter-navigation-sidebar">
@@ -532,6 +543,7 @@
               :save-location="epubReadingSession?.saveLocation"
               :file-path="ebookReaderV2FilePath"
               @close="closeEbookReaderV2"
+              @reader-escape="handleEbookReaderEscape"
               @navigation-updated="handleNavigationUpdated"
               @rendition-ready="handleRenditionReady"
             />
@@ -3337,6 +3349,7 @@ export default defineComponent({
     const showNovelReader = ref(false)
     const textReaderRef = ref<unknown | null>(null)
     const novelReaderDialog = ref<HTMLElement | null>(null)
+    const ebookReaderDialog = ref<HTMLElement | null>(null)
     const novelReaderTitleId = `novel-reader-title-${++nextNovelReaderDialogId}`
     const novelReaderCloseErrorId = `${novelReaderTitleId}-close-error`
     const readerCloseError = ref<string | null>(null)
@@ -3824,6 +3837,7 @@ export default defineComponent({
       const opener = novelReaderOpener
       novelReaderOpener = null
       void nextTick(() => {
+        if (novelReaderFocusScope || novelReaderFocusReturnPending) return
         if (!opener?.isConnected || opener.closest('[inert], [aria-hidden="true"]')) {
           focusNovelReaderFallback()
           return
@@ -3881,10 +3895,18 @@ export default defineComponent({
       }
     }, { flush: 'sync' })
 
+    watch(showEbookReaderV2, (visible) => {
+      if (visible && !novelReaderFocusReturnPending) rememberNovelReaderOpener()
+    }, { flush: 'sync' })
+
     watch(
-      () => [isTextNovelReader.value, novelReaderDialog.value, novelReaderResourceRef.value?.resourceId] as const,
+      () => [
+        isTextNovelReader.value || showEbookReaderV2.value,
+        showEbookReaderV2.value ? ebookReaderDialog.value : novelReaderDialog.value,
+        novelReaderResourceRef.value?.resourceId,
+      ] as const,
       ([visible, dialog, resourceId]) => {
-        if (!showNovelReader.value) {
+        if (!showNovelReader.value && !showEbookReaderV2.value) {
           releaseNovelReaderFocusScope(true)
           return
         }
@@ -5670,6 +5692,14 @@ export default defineComponent({
       void closeNovelReader()
     }
 
+    const handleEbookReaderEscape = (event: KeyboardEvent) => {
+      if (!showEbookReaderV2.value || event.defaultPrevented || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (ebookReaderRef.value?.dismissSettings?.()) return
+      void closeEbookReaderV2()
+    }
+
     const closeEbookReaderV2 = async () => {
       if (activeNovelCloseAttempt) return
       const session = novelReaderSession.value
@@ -5704,6 +5734,7 @@ export default defineComponent({
         session.progressOwner.owner.abortExit(attemptId)
         if (generation === novelReaderGeneration && novelReaderSession.value === session &&
             epubReadingSession.value === epubSession && currentReadingNovel.value === novel && showEbookReaderV2.value) {
+          readerCloseError.value = '保存阅读位置失败，请重试关闭阅读器，以免丢失阅读位置。'
           notify.toast('error', '保存阅读位置失败', '请重试关闭阅读器，以免丢失阅读位置')
         }
       } finally {
@@ -9279,10 +9310,12 @@ export default defineComponent({
       currentReadingNovel,
       isTextNovelReader,
       novelReaderDialog,
+      ebookReaderDialog,
       novelReaderTitleId,
       novelReaderCloseErrorId,
       readerCloseError,
       handleTextReaderEscape,
+      handleEbookReaderEscape,
       showEbookReaderV2,
       ebookReaderV2FilePath,
       novelReaderSession,
@@ -10360,7 +10393,8 @@ export default defineComponent({
   outline-offset: 2px;
 }
 
-.novel-reader-content--text .reader-close-error {
+.novel-reader-content--text .reader-close-error,
+.novel-reader-content--epub .reader-close-error {
   flex: 0 0 auto;
   margin: 0;
   padding: 8px 16px;

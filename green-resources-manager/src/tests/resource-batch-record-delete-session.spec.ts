@@ -835,20 +835,24 @@ async function openBatchDeleteDialog(workspace: MountedWorkspace, contextCardNam
   await flushOwnedWork()
   findBatchDeleteMenuItem().click()
   await flushOwnedWork()
-  const dialog = workspace.fixture.root.querySelector('.modal-overlay')
+  const dialog = findBatchDeleteDialog()
   expect(dialog, 'real BatchDeleteConfirmDialog').not.toBeNull()
   const selectedCount = Array.from(workspace.fixture.root.querySelectorAll<HTMLInputElement>('.multi-select-checkbox input'))
     .filter((checkbox) => checkbox.checked).length
-  expect(dialog?.querySelector('.warning-description')?.textContent?.trim()).toBe(
+  expect(dialog?.querySelector('.batch-delete-confirm-dialog__description')?.textContent?.trim()).toBe(
     String(i18n.global.t('common.resourceTrash.batchRemoveDescription', { count: selectedCount })),
   )
 }
 
-function findDialogButton(workspace: MountedWorkspace, selector: '.btn-confirm' | '.btn-cancel') {
-  const dialog = workspace.fixture.root.querySelector('.modal-overlay')
+function findBatchDeleteDialog() {
+  return document.body.querySelector<HTMLElement>('.batch-delete-confirm-dialog[role="dialog"]')
+}
+
+function findDialogButton(action: 'confirm' | 'cancel') {
+  const dialog = findBatchDeleteDialog()
   if (!dialog) throw new Error('Expected the public batch-delete confirmation dialog')
-  const button = dialog.querySelector<HTMLButtonElement>(selector)
-  if (!button) throw new Error('Expected the public batch-delete dialog button ' + selector)
+  const button = dialog.querySelector<HTMLButtonElement>('.batch-delete-confirm-dialog__' + action)
+  if (!button) throw new Error('Expected the public batch-delete dialog button for ' + action)
   return button
 }
 
@@ -974,11 +978,11 @@ describe('resource batch record removal through the real games-page public flow'
       await selectResource(workspace, 'Alpha')
       await openBatchDeleteDialog(workspace, 'Alpha')
 
-      findDialogButton(workspace, '.btn-confirm').click()
+      findDialogButton('confirm').click()
       await flushOwnedWork()
 
       expect({
-        dialogStillOpen: workspace.fixture.root.querySelector('.modal-overlay') !== null,
+        dialogStillOpen: findBatchDeleteDialog() !== null,
         resourceNames: visibleResourceNames(workspace.wrapper),
         alphaStillSelected: isResourceSelected(workspace.wrapper, 'Alpha'),
         errorFeedback: notificationMock.toast.mock.calls.some(([type, title]) => type === 'error' && title === String(i18n.global.t('common.resourceTrash.batchRemoveTitle'))),
@@ -992,14 +996,14 @@ describe('resource batch record removal through the real games-page public flow'
       })
 
       queueSaveResult(fixture, { ok: true })
-      findDialogButton(workspace, '.btn-confirm').click()
+      findDialogButton('confirm').click()
       await flushOwnedWork()
 
       expect(fixture.saveRequests).toHaveLength(2)
       expectSaveRequest(fixture, 0, ['beta', 'gamma'])
       expectSaveRequest(fixture, 1, ['beta', 'gamma'])
       expect(successToastCount()).toBe(1)
-      expect(workspace.fixture.root.querySelector('.modal-overlay')).toBeNull()
+      expect(findBatchDeleteDialog()).toBeNull()
       expect(visibleResourceNames(workspace.wrapper)).toEqual(['Beta', 'Gamma'])
       expectNoPhysicalDeletion(fixture)
     })
@@ -1015,14 +1019,14 @@ describe('resource batch record removal through the real games-page public flow'
       await selectResource(workspace, 'Beta')
       await openBatchDeleteDialog(workspace, 'Alpha')
 
-      findDialogButton(workspace, '.btn-confirm').click()
+      findDialogButton('confirm').click()
       await flushOwnedWork()
       expect(fixture.saveRequests).toHaveLength(1)
       expectSaveRequest(fixture, 0, ['gamma'])
       const firstRequest = fixture.saveRequests[0]
       if (!firstRequest) throw new Error('Expected the first held page-save request')
 
-      const pendingConfirm = workspace.fixture.root.querySelector<HTMLButtonElement>('.modal-overlay .btn-confirm')
+      const pendingConfirm = findBatchDeleteDialog()?.querySelector<HTMLButtonElement>('.batch-delete-confirm-dialog__confirm')
       if (pendingConfirm && !pendingConfirm.disabled) {
         pendingConfirm.click()
         await flushOwnedWork()
@@ -1036,7 +1040,7 @@ describe('resource batch record removal through the real games-page public flow'
       expect(fixture.saveRequests).toHaveLength(1)
       expectSaveRequest(fixture, 0, ['gamma'])
       expect(successToastCount()).toBe(1)
-      expect(workspace.fixture.root.querySelector('.modal-overlay')).toBeNull()
+      expect(findBatchDeleteDialog()).toBeNull()
       expect(visibleResourceNames(workspace.wrapper)).toEqual(['Gamma'])
       expect(isMultiSelectActive(workspace.wrapper)).toBe(false)
       expectNoPhysicalDeletion(fixture)
@@ -1052,21 +1056,21 @@ describe('resource batch record removal through the real games-page public flow'
       await enterMultiSelect(workspace)
       await selectResource(workspace, 'Alpha')
       await openBatchDeleteDialog(workspace, 'Alpha')
-      findDialogButton(workspace, '.btn-confirm').click()
+      findDialogButton('confirm').click()
       await flushOwnedWork()
       expect(fixture.saveRequests).toHaveLength(1)
       expectSaveRequest(fixture, 0, ['beta', 'gamma'])
 
-      findDialogButton(workspace, '.btn-cancel').click()
+      findDialogButton('cancel').click()
       await flushOwnedWork()
-      expect(workspace.fixture.root.querySelector('.modal-overlay')).toBeNull()
+      expect(findBatchDeleteDialog()).toBeNull()
       expect(fixture.deferredSaves.has(saveA)).toBe(true)
 
       await exitMultiSelect(workspace)
       await enterMultiSelect(workspace)
       await selectResource(workspace, 'Beta')
       await openBatchDeleteDialog(workspace, 'Beta')
-      expect(workspace.fixture.root.querySelector('.modal-overlay')).not.toBeNull()
+      expect(findBatchDeleteDialog()).not.toBeNull()
       const betaCheckboxBeforeACompletes = findResourceCard(workspace.wrapper, 'Beta').find<HTMLInputElement>(
         '.multi-select-checkbox input',
       )
@@ -1076,7 +1080,7 @@ describe('resource batch record removal through the real games-page public flow'
       await flushOwnedWork()
 
       expect({
-        dialogStillOpen: workspace.fixture.root.querySelector('.modal-overlay') !== null,
+        dialogStillOpen: findBatchDeleteDialog() !== null,
         resourceNames: visibleResourceNames(workspace.wrapper),
         betaStillSelected: isResourceSelected(workspace.wrapper, 'Beta'),
         multiSelectStillActive: isMultiSelectActive(workspace.wrapper),
@@ -1091,13 +1095,13 @@ describe('resource batch record removal through the real games-page public flow'
         successFeedbacks: 1,
       })
 
-      findDialogButton(workspace, '.btn-confirm').click()
+      findDialogButton('confirm').click()
       await flushOwnedWork()
       expect(fixture.saveRequests).toHaveLength(2)
       expectSaveRequest(fixture, 1, ['gamma'])
       expectSaveRequest(fixture, 0, ['beta', 'gamma'])
       expect(successToastCount()).toBe(2)
-      expect(workspace.fixture.root.querySelector('.modal-overlay')).toBeNull()
+      expect(findBatchDeleteDialog()).toBeNull()
       expect(visibleResourceNames(workspace.wrapper)).toEqual(['Gamma'])
       expect(isMultiSelectActive(workspace.wrapper)).toBe(false)
       expectNoPhysicalDeletion(fixture)
@@ -1113,8 +1117,12 @@ describe('resource batch record removal through the real games-page public flow'
       await selectResource(workspace, 'Beta')
       await openBatchDeleteDialog(workspace, 'Alpha')
 
-      findDialogButton(workspace, '.btn-cancel').click()
+      const cancel = findDialogButton('cancel')
+      expect(document.activeElement).toBe(cancel)
+      expect(findBatchDeleteDialog()?.getAttribute('aria-modal')).toBe('true')
+      cancel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
       await flushOwnedWork()
+      expect(findBatchDeleteDialog()).toBeNull()
       expect(fixture.saveRequests).toHaveLength(0)
       expect(visibleResourceNames(workspace.wrapper)).toEqual(['Alpha', 'Beta', 'Gamma'])
       expectNoPhysicalDeletion(fixture)
@@ -1124,7 +1132,7 @@ describe('resource batch record removal through the real games-page public flow'
       await selectResource(workspace, 'Alpha')
       await selectResource(workspace, 'Beta')
       await openBatchDeleteDialog(workspace, 'Alpha')
-      findDialogButton(workspace, '.btn-confirm').click()
+      findDialogButton('confirm').click()
       await flushOwnedWork()
 
       expect(fixture.readPageIds).toEqual(['games'])
@@ -1133,7 +1141,7 @@ describe('resource batch record removal through the real games-page public flow'
       expectSaveRequest(fixture, 0, ['gamma'])
       expect(visibleResourceNames(workspace.wrapper)).toEqual(['Gamma'])
       expect(successToastCount()).toBe(1)
-      expect(workspace.fixture.root.querySelector('.modal-overlay')).toBeNull()
+      expect(findBatchDeleteDialog()).toBeNull()
       expect(isMultiSelectActive(workspace.wrapper)).toBe(false)
       expectNoPhysicalDeletion(fixture)
     })
@@ -1153,7 +1161,7 @@ describe('resource batch record removal through the real games-page public flow'
       const feedbackCallsBeforeConfirm = notificationMock.toast.mock.calls.length
       let settlementDeadline: ReturnType<typeof setTimeout> | undefined
       try {
-        findDialogButton(workspace, '.btn-confirm').click()
+        findDialogButton('confirm').click()
         await vi.waitFor(() => {
           expect(fixture.saveRequests, 'held full-page save request').toHaveLength(1)
         }, { timeout: 1000 })
@@ -1195,7 +1203,7 @@ describe('resource batch record removal through the real games-page public flow'
         expect(successToastCount()).toBe(0)
         expect(notificationMock.toast.mock.calls.some(([type]) => type === 'error')).toBe(false)
         expect(fixture.root.innerHTML).toBe(unmountedMarkup)
-        expect(fixture.root.querySelector('.modal-overlay')).toBeNull()
+        expect(findBatchDeleteDialog()).toBeNull()
       } finally {
         if (settlementDeadline !== undefined) clearTimeout(settlementDeadline)
       }
@@ -1215,7 +1223,7 @@ describe('resource batch record removal through the real games-page public flow'
       const feedbackCallsBeforeConfirm = notificationMock.toast.mock.calls.length
       let settlementDeadline: ReturnType<typeof setTimeout> | undefined
       try {
-        findDialogButton(workspace, '.btn-confirm').click()
+        findDialogButton('confirm').click()
         await vi.waitFor(() => {
           expect(fixture.saveRequests, 'held full-page save request').toHaveLength(1)
         }, { timeout: 1000 })
@@ -1257,7 +1265,7 @@ describe('resource batch record removal through the real games-page public flow'
         expect(successToastCount()).toBe(0)
         expect(notificationMock.toast.mock.calls.some(([type]) => type === 'error')).toBe(false)
         expect(fixture.root.innerHTML).toBe(unmountedMarkup)
-        expect(fixture.root.querySelector('.modal-overlay')).toBeNull()
+        expect(findBatchDeleteDialog()).toBeNull()
       } finally {
         if (settlementDeadline !== undefined) clearTimeout(settlementDeadline)
       }

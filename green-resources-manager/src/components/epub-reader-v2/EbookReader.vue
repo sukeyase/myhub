@@ -150,6 +150,7 @@ export default {
             required: true
         }
     },
+    emits: ['close', 'reader-escape', 'navigation-updated', 'rendition-ready'],
     data(){
         return{
             fontSizeList:[
@@ -314,6 +315,7 @@ export default {
             progress: 0,
             progressDraft: null,
             progressRevision: 0,
+            pagePosition: null,
             book: null,
             rendition: null,
             themes: null,
@@ -329,12 +331,10 @@ export default {
             return this.progressDraft ?? this.progress
         },
         canGoPrevious() {
-            // 检查是否可以上一页（进度大于0）
-            return this.progress > 0
+            return this.pagePosition !== null && !this.pagePosition.atStart
         },
         canGoNext() {
-            // 检查是否可以下一页（进度小于100）
-            return this.progress < 100 && this.bookAvailable
+            return this.pagePosition !== null && !this.pagePosition.atEnd
         }
     },
     methods:{
@@ -374,16 +374,17 @@ export default {
             const owner = captureOwner(this)
             if (owner && this.bookAvailable) this.showProgress(owner)
         },
-        // 进度条跳转更新
-        showProgress(owner = captureOwner(this)){
-            if (!isCurrentOwner(owner) || !this.bookAvailable || !owner.book.locations) return
+        // Pagination follows the rendered location. The full-book index only serves percentages.
+        showProgress(owner = captureOwner(this), reportedLocation) {
+            if (!isCurrentOwner(owner)) return
 
             try {
-                const currentLocation = owner.rendition.currentLocation()
-                if (!isCurrentOwner(owner)) return
+                const currentLocation = reportedLocation ?? owner.rendition.currentLocation()
+                if (!isCurrentOwner(owner) || !currentLocation?.start?.cfi) return
 
+                this.pagePosition = { atStart: currentLocation.atStart === true, atEnd: currentLocation.atEnd === true }
                 const locations = owner.book.locations
-                if (!this.locations || !locations) return
+                if (!this.bookAvailable || !this.locations || !locations) return
                 const percentage = locations.percentageFromCfi(currentLocation.start.cfi)
                 if (!isCurrentOwner(owner)) return
 
@@ -394,10 +395,10 @@ export default {
                 if (isCurrentOwner(owner)) console.error('更新 EPUB 阅读进度失败:', error)
             }
         },
-        // 根据链接跳转到指定位置
+        // Chapter links use the rendition. Generated locations are only needed for percentage jumps.
         jumpTo(href){
             const owner = captureOwner(this)
-            if (owner && this.bookAvailable) {
+            if (owner) {
                 runRenditionAction(
                     owner,
                     rendition => rendition.display(href),
@@ -406,13 +407,10 @@ export default {
                 )
             }
             // 隐藏菜单栏弹出的设置栏
-            if (isCurrentLifecycle(this, this.readerLifecycle, this.readerLifecycle.identity) && this.$refs.menuBar) {
-                this.$refs.menuBar.hideSetting()
-                // 隐藏目录（如果还在菜单中）
-                if(this.$refs.menuBar.hideContent){
-                    this.$refs.menuBar.hideContent()
-                }
-            }
+            this.dismissSettings()
+        },
+        dismissSettings() {
+            return this.$refs.menuBar?.hideSetting?.() === true
         },
         onProgressInput(percent) {
             if (!this.bookAvailable || !Number.isFinite(percent)) return
@@ -534,9 +532,17 @@ export default {
                     this.initialLocation.startsWith('epubcfi(') && this.initialLocation.length <= 10000
                     ? this.initialLocation : '' 
                 if (typeof rendition.on === 'function') {
-                    rendition.on('relocated', () => {
+                    rendition.on('rendered', (_section, view) => {
+                        if (isCurrentOwner(owner) && view?.iframe && container.contains(view.iframe)) {
+                            view.iframe.tabIndex = 0
+                        }
+                    })
+                    rendition.on('keydown', event => {
+                        if (isCurrentOwner(owner) && event.key === 'Escape') this.$emit('reader-escape', event)
+                    })
+                    rendition.on('relocated', location => {
                         if (!isCurrentOwner(owner) || !lifecycle.displayReady) return
-                        this.showProgress(owner)
+                        this.showProgress(owner, location)
                         void this.persistLocation(owner)
                     })
                 }
@@ -551,7 +557,7 @@ export default {
                     }
                     if (!isCurrentOwner(owner)) return
                     lifecycle.displayReady = true
-                    if (initialLocation) this.showProgress(owner)
+                    this.showProgress(owner)
                     void this.persistLocation(owner)
                 }
                 const initialDisplay = displayInitial()
@@ -614,6 +620,7 @@ export default {
                 this.rendition = null
                 this.themes = null
                 this.locations = null
+                this.pagePosition = null
                 this.navigation = null
                 this.bookAvailable = false
                 if (ownedBook) destroyBookSafely(ownedBook, '清理 EPUB 阅读器失败:')
@@ -637,6 +644,7 @@ export default {
         this.rendition = null
         this.themes = null
         this.locations = null
+        this.pagePosition = null
         this.navigation = null
         this.bookAvailable = false
 
