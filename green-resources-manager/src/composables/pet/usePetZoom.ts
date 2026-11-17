@@ -1,96 +1,135 @@
-/**
- * 桌宠缩放管理 Composable
- * 负责管理桌宠窗口的缩放功能
- */
+import { onMounted, onUnmounted, ref } from 'vue';
 
-import { ref, onMounted, onUnmounted } from 'vue'
+interface PetWindowZoomResult {
+  success: boolean;
+  zoomLevel?: number;
+}
 
-const MIN_ZOOM = -3 // 最小缩放级别（Electron 的 zoom level）
-const MAX_ZOOM = 3 // 最大缩放级别
-const ZOOM_STEP = 0.1 // 每次滚轮的缩放步长
+interface PetWindowZoomBridge {
+  getPetWindowZoom?: () => Promise<PetWindowZoomResult>;
+  setPetWindowZoom?: (level: number) => Promise<PetWindowZoomResult>;
+}
 
-export function usePetZoom() {
-  const zoomLevel = ref(0) // 当前缩放级别
+const ZOOM_STORAGE_KEY = 'petZoomLevel';
+const WHEEL_ZOOM_STEP = 0.1;
 
-  // 加载保存的缩放级别
-  async function loadZoomLevel() {
-    try {
-      const savedZoom = localStorage.getItem('petZoomLevel')
-      if (savedZoom !== null) {
-        const zoom = parseFloat(savedZoom)
-        if (!isNaN(zoom)) {
-          await setZoomLevel(zoom)
-        }
-      } else if (window.electronAPI && window.electronAPI.getPetWindowZoom) {
-        // 如果没有保存的值，从窗口获取当前缩放级别
-        const result = await window.electronAPI.getPetWindowZoom()
-        if (result && result.success) {
-          zoomLevel.value = result.zoomLevel || 0
-        }
-      }
-    } catch (error) {
-      console.error('加载缩放级别失败:', error)
-    }
-  }
+function clampZoom(level: number): number {
+  return Math.max(-3, Math.min(3, level));
+}
 
-  // 设置缩放级别
-  async function setZoomLevel(level: number) {
-    // 限制在有效范围内
-    const clampedLevel = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, level))
-    zoomLevel.value = clampedLevel
+function getZoomBridge(): PetWindowZoomBridge | undefined {
+  const host = window as unknown as { electronAPI?: PetWindowZoomBridge };
+  return host.electronAPI;
+}
 
-    if (window.electronAPI && window.electronAPI.setPetWindowZoom) {
-      try {
-        await window.electronAPI.setPetWindowZoom(clampedLevel)
-        // 保存到本地存储
-        localStorage.setItem('petZoomLevel', String(clampedLevel))
-      } catch (error) {
-        console.error('设置缩放级别失败:', error)
-      }
-    }
-  }
+function readStoredZoom(): number | undefined {
+  try {
+    const stored = window.localStorage.getItem(ZOOM_STORAGE_KEY);
+    if (stored === null || stored.trim() === '') return undefined;
 
-  // 调整缩放（相对调整）
-  async function adjustZoom(delta: number) {
-    const newLevel = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoomLevel.value + delta))
-    await setZoomLevel(newLevel)
-  }
-
-  // 处理滚轮事件
-  function handleWheel(e: WheelEvent) {
-    // 检查是否在菜单区域（菜单在左侧 0-500px）
-    const isInMenuArea = e.clientX < 500
-    
-    // 如果在菜单区域，不处理缩放，让菜单正常滚动
-    if (isInMenuArea) {
-      return
-    }
-    
-    // 在交互区域（图片区域）进行缩放
-    // 阻止默认滚动行为
-    e.preventDefault()
-    e.stopPropagation()
-
-    // 计算缩放增量（向下滚动缩小，向上滚动放大）
-    const delta = e.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP
-    adjustZoom(delta)
-  }
-
-  // 重置缩放
-  async function resetZoom() {
-    await setZoomLevel(0)
-  }
-
-  onMounted(() => {
-    loadZoomLevel()
-  })
-
-  return {
-    zoomLevel,
-    setZoomLevel,
-    adjustZoom,
-    handleWheel,
-    resetZoom
+    const level = Number(stored);
+    return Number.isFinite(level) ? clampZoom(level) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
+export function usePetZoom() {
+  const zoomLevel = ref(0);
+  let active = true;
+  let pending = Promise.resolve();
+
+  function enqueue(operation: () => Promise<void>): Promise<void> {
+    pending = pending.then(async () => {
+      if (active) await operation();
+    });
+    return pending;
+  }
+
+  async function applyZoomLevel(level: number): Promise<boolean> {
+    let confirmedLevel = clampZoom(level);
+
+    try {
+      const bridge = getZoomBridge();
+      if (bridge?.setPetWindowZoom) {
+        const result = await bridge.setPetWindowZoom(confirmedLevel);
+        if (!result.success) return false;
+
+        if (typeof result.zoomLevel === 'number' && Number.isFinite(result.zoomLevel)) {
+          confirmedLevel = clampZoom(result.zoomLevel);
+        }
+      }
+    } catch {
+      return false;
+    }
+
+    if (!active) return false;
+    zoomLevel.value = confirmedLevel;
+
+    try {
+      if (active) window.localStorage.setItem(ZOOM_STORAGE_KEY, String(confirmedLevel));
+    } catch {
+      // The confirmed zoom remains available for this session.
+    }
+
+    return true;
+  }
+
+  async function restoreZoomLevel(): Promise<void> {
+    const storedLevel = readStoredZoom();
+    if (storedLevel !== undefined && await applyZoomLevel(storedLevel)) return;
+    if (!active) return;
+
+    try {
+      const bridge = getZoomBridge();
+      if (!bridge?.getPetWindowZoom) return;
+
+      const result = await bridge.getPetWindowZoom();
+      const level = result.zoomLevel;
+      if (active && result.success && typeof level === 'number' && Number.isFinite(level)) {
+        zoomLevel.value = clampZoom(level);
+      }
+    } catch {
+      // Keep the last confirmed zoom if the native read fails.
+    }
+  }
+
+  async function setZoomLevel(level: number): Promise<void> {
+    if (!Number.isFinite(level)) return;
+
+    await enqueue(async () => {
+      await applyZoomLevel(level);
+    });
+  }
+
+  async function adjustZoom(delta: number): Promise<void> {
+    if (!Number.isFinite(delta)) return;
+
+    await enqueue(async () => {
+      const requestedLevel = (zoomLevel.value * 10 + delta * 10) / 10;
+      await applyZoomLevel(requestedLevel);
+    });
+  }
+
+  function resetZoom(): Promise<void> {
+    return setZoomLevel(0);
+  }
+
+  function handleWheel(event: WheelEvent): void {
+    if (!active || event.deltaY === 0) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    void adjustZoom(event.deltaY < 0 ? WHEEL_ZOOM_STEP : -WHEEL_ZOOM_STEP);
+  }
+
+  onMounted(() => {
+    void enqueue(restoreZoomLevel);
+  });
+
+  onUnmounted(() => {
+    active = false;
+  });
+
+  return { zoomLevel, setZoomLevel, adjustZoom, resetZoom, handleWheel };
+}

@@ -139,6 +139,24 @@ describe('workspace tab adapter real module seam', () => {
     expect(manager.getActiveTabId()).toBe(first.tabId)
   })
 
+  it('commits browser-tab close only after WebContents emits asynchronous destruction', async () => {
+    const managerModule = loadManager(fakeElectron())
+    const manager = managerModule.getTabManager(new FakeMainWindow(), true)
+    const tab = await manager.createTab('http://localhost:5173/', 'Disposable')
+    const contents = manager.nativeViews.get(tab.tabId).webContents as FakeWebContents
+    const destroy = vi.spyOn(contents, 'destroy').mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        contents.destroyed = true
+        contents.emit('destroyed')
+      })
+    })
+
+    expect(await manager.closeTab(tab.tabId)).toMatchObject({ success: true, activeTabId: 'home-tab' })
+    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(contents.listenerCount('destroyed')).toBe(0)
+    expect(manager.nativeViews.has(tab.tabId)).toBe(false)
+  })
+
   it('uses a real CommonJS preload load and returns the exact listener unsubscribe', () => {
     const on = vi.fn()
     const removeListener = vi.fn()

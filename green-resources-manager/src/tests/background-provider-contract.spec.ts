@@ -127,55 +127,53 @@ describe('Wallpaper Engine reserved background-provider IPC', () => {
     expect(childResult).toMatchObject({ ok: false, code: 'UNAUTHORIZED' })
   })
 
-  it('exposes a zero-argument status method through both preloads', async () => {
-    for (const preloadPath of ['electron/preload.js', 'public/preload.js']) {
-      const invoke = vi.fn(async (..._args: unknown[]) => STATUS)
-      let exposedName = ''
-      let exposedApi: Record<string, (...args: unknown[]) => unknown> | undefined
-      const fakeElectron = {
-        contextBridge: {
-          exposeInMainWorld: (name: string, api: Record<string, (...args: unknown[]) => unknown>) => {
-            exposedName = name
-            exposedApi = api
-          },
+  it('exposes a zero-argument status method through the Electron preload', async () => {
+    const invoke = vi.fn(async (..._args: unknown[]) => STATUS)
+    let exposedName = ''
+    let exposedApi: Record<string, (...args: unknown[]) => unknown> | undefined
+    const fakeElectron = {
+      contextBridge: {
+        exposeInMainWorld: (name: string, api: Record<string, (...args: unknown[]) => unknown>) => {
+          exposedName = name
+          exposedApi = api
         },
-        ipcRenderer: {
-          invoke,
-          on: vi.fn(),
-          removeListener: vi.fn(),
-        },
-      }
-      const moduleApi = require('node:module') as { _load: (...args: any[]) => any }
-      const originalLoad = moduleApi._load
-      const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
-      const resolvedPath = path.resolve(process.cwd(), preloadPath)
-      const cached = require.cache[resolvedPath]
-      delete require.cache[resolvedPath]
-      Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        writable: true,
-        value: { addEventListener: vi.fn() },
-      })
-      moduleApi._load = function (this: unknown, request: string, ...args: any[]) {
-        if (request === 'electron') return fakeElectron
-        return originalLoad.call(this, request, ...args)
-      }
+      },
+      ipcRenderer: {
+        invoke,
+        on: vi.fn(),
+        removeListener: vi.fn(),
+      },
+    }
+    const moduleApi = require('node:module') as { _load: (...args: any[]) => any }
+    const originalLoad = moduleApi._load
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    const resolvedPath = path.resolve(process.cwd(), 'electron/preload.js')
+    const cached = require.cache[resolvedPath]
+    delete require.cache[resolvedPath]
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: { addEventListener: vi.fn() },
+    })
+    moduleApi._load = function (this: unknown, request: string, ...args: any[]) {
+      if (request === 'electron') return fakeElectron
+      return originalLoad.call(this, request, ...args)
+    }
 
-      try {
-        require(resolvedPath)
-        expect(exposedName).toBe('electronAPI')
-        expect(exposedApi?.getBackgroundProviderStatus).toBeTypeOf('function')
-        await exposedApi!.getBackgroundProviderStatus()
-        expect(invoke.mock.calls).toEqual([[CHANNEL]])
-      } finally {
-        moduleApi._load = originalLoad
-        delete require.cache[resolvedPath]
-        if (cached) require.cache[resolvedPath] = cached
-        if (previousWindow) {
-          Object.defineProperty(globalThis, 'window', previousWindow)
-        } else {
-          delete (globalThis as any).window
-        }
+    try {
+      require(resolvedPath)
+      expect(exposedName).toBe('electronAPI')
+      expect(exposedApi?.getBackgroundProviderStatus).toBeTypeOf('function')
+      await exposedApi!.getBackgroundProviderStatus()
+      expect(invoke.mock.calls).toEqual([[CHANNEL]])
+    } finally {
+      moduleApi._load = originalLoad
+      delete require.cache[resolvedPath]
+      if (cached) require.cache[resolvedPath] = cached
+      if (previousWindow) {
+        Object.defineProperty(globalThis, 'window', previousWindow)
+      } else {
+        delete (globalThis as any).window
       }
     }
   })

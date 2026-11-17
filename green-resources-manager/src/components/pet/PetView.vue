@@ -17,10 +17,12 @@
       id="interaction-area"
       class="interaction-area"
       :style="spriteBoxStyle"
-      @mousedown="handleMouseDown"
-      @mousemove="handleMouseMove"
-      @mouseup="handleMouseUp"
-      @mouseleave="handleMouseLeave"
+      @pointerdown="interaction.handlePointerDown"
+      @pointermove="handlePointerMove"
+      @pointerup="handlePointerUp"
+      @pointercancel="handlePointerCancel"
+      @lostpointercapture="handlePointerCancel"
+      @pointerleave="handlePointerLeave"
       @wheel="handleWheel"
     ></div>
 
@@ -143,91 +145,109 @@ if (PET_ACTIVITY_ENABLED) {
   usePetResourceEarnings(petData.coins, petData.lastEarningsTime, petData.savePetData)
 }
 
-// 处理鼠标事件（拖动窗口保留；活动互动在开关关闭时跳过）
-function handleMouseDown(e: MouseEvent) {
-  interaction.handleMouseDown(e)
-}
-
-function handleMouseMove(e: MouseEvent) {
-  interaction.handleMouseMove(e)
-  const bounds = petImageRef.value?.$el?.getBoundingClientRect()
-  if (interaction.isWindowDragging.value) {
-    petImageRef.value?.playMovement(e.movementX < 0 ? 'left' : 'right')
-  } else if (bounds) {
-    petImageRef.value?.lookAt(e.clientX, e.clientY, bounds)
-  }
-}
-
-function handleMouseUp(e: MouseEvent) {
-  const wasDragging = interaction.isDragging.value || interaction.isWindowDragging.value
-  const clickData = interaction.handleMouseUp(e)
-
-  // 只有在不是拖动的情况下才处理点击
-  if (!wasDragging) {
-    if (!PET_ACTIVITY_ENABLED) {
-      // 仅显示版本：点击只做动画反馈，不进行好感度/对话框/点击标记等互动
-      petImageRef.value?.playWave()
-    } else if (clickData) {
-      petImageRef.value?.playWave()
-      // 显示点击标记
-      showClickMarker(e.clientX, e.clientY, clickData.region.name)
-
-      // 调试模式：显示点击信息
-      if (debugMode.value) {
-        updateDebugInfo('点击检测', clickData)
-      }
-
-      // 增加好感度
-      petData.increaseAffection(1)
-
-      // 显示对话框
-      if (dialog.isVisible.value) {
-        dialog.hideDialog()
-        setTimeout(() => {
-          dialog.showDialog(clickData.region)
-        }, 200)
-      } else {
-        dialog.showDialog(clickData.region)
-      }
+function handlePointerMove(e: PointerEvent) {
+  const movement = interaction.handlePointerMove(e)
+  if (movement === 'left' || movement === 'right') {
+    petImageRef.value?.playMovement(movement)
+  } else if (movement === 'idle') {
+    petImageRef.value?.playIdle()
+  } else if (movement === 'hover') {
+    const bounds = interactionAreaRef.value?.getBoundingClientRect()
+    if (
+      bounds &&
+      e.clientX >= bounds.left && e.clientX <= bounds.right &&
+      e.clientY >= bounds.top && e.clientY <= bounds.bottom
+    ) {
+      petImageRef.value?.lookAt(e.clientX, e.clientY, bounds)
     } else {
-      petImageRef.value?.playWave()
-      // 点击位置不在任何区域内（但确实是点击，不是拖动）
-      showClickMarker(e.clientX, e.clientY, '无区域')
-
-      if (debugMode.value) {
-        if (petImageRef.value) {
-          const imageRect = petImageRef.value.$el.getBoundingClientRect()
-          updateDebugInfo('点击位置不在任何区域内', {
-            region: { name: '无', x: [0, 0], y: [0, 0], color: '#000000', dialogs: [] },
-            relativeX: (e.clientX - imageRect.left) / imageRect.width,
-            relativeY: (e.clientY - imageRect.top) / imageRect.height,
-            pixelX: e.clientX - imageRect.left,
-            pixelY: e.clientY - imageRect.top
-          })
-        }
-      }
-
-      // 增加好感度
-      petData.increaseAffection(1)
-
-      // 显示默认对话框
-      if (dialog.isVisible.value) {
-        dialog.hideDialog()
-        setTimeout(() => {
-          dialog.showDialog(null)
-        }, 200)
-      } else {
-        dialog.showDialog(null)
-      }
+      petImageRef.value?.stopLook()
     }
   }
-  if (wasDragging) petImageRef.value?.playIdle()
-  // 如果是拖动，不处理点击事件，直接返回
 }
 
-function handleMouseLeave() {
-  interaction.handleMouseLeave()
+function handlePointerUp(e: PointerEvent) {
+  const release = interaction.handlePointerUp(e)
+  if (!release) return
+  if (release.type === 'drag') {
+    petImageRef.value?.playIdle()
+    return
+  }
+
+  petImageRef.value?.playWave()
+  if (!PET_ACTIVITY_ENABLED) return
+
+  const { clickData } = release
+  if (clickData) {
+    // 显示点击标记
+    showClickMarker(e.clientX, e.clientY, clickData.region.name)
+
+    // 调试模式：显示点击信息
+    if (debugMode.value) {
+      updateDebugInfo('点击检测', clickData)
+    }
+
+    // 增加好感度
+    petData.increaseAffection(1)
+
+    // 显示对话框
+    if (dialog.isVisible.value) {
+      dialog.hideDialog()
+      setTimeout(() => {
+        dialog.showDialog(clickData.region)
+      }, 200)
+    } else {
+      dialog.showDialog(clickData.region)
+    }
+  } else {
+    // 点击位置不在任何区域内（但确实是点击，不是拖动）
+    showClickMarker(e.clientX, e.clientY, '无区域')
+
+    if (debugMode.value) {
+      if (petImageRef.value) {
+        const imageRect = petImageRef.value.$el.getBoundingClientRect()
+        updateDebugInfo('点击位置不在任何区域内', {
+          region: { name: '无', x: [0, 0], y: [0, 0], color: '#000000', dialogs: [] },
+          relativeX: (e.clientX - imageRect.left) / imageRect.width,
+          relativeY: (e.clientY - imageRect.top) / imageRect.height,
+          pixelX: e.clientX - imageRect.left,
+          pixelY: e.clientY - imageRect.top
+        })
+      }
+    }
+
+    // 增加好感度
+    petData.increaseAffection(1)
+
+    // 显示默认对话框
+    if (dialog.isVisible.value) {
+      dialog.hideDialog()
+      setTimeout(() => {
+        dialog.showDialog(null)
+      }, 200)
+    } else {
+      dialog.showDialog(null)
+    }
+  }
+}
+
+function handlePointerCancel(e: PointerEvent) {
+  if (interaction.cancelPointer(e)) petImageRef.value?.playIdle()
+}
+
+function handlePointerLeave() {
   petImageRef.value?.stopLook()
+}
+
+function handleWindowInterruption() {
+  if (interaction.cancelGesture()) {
+    petImageRef.value?.playIdle()
+  } else {
+    petImageRef.value?.stopLook()
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) handleWindowInterruption()
 }
 
 // 处理发送消息
@@ -315,6 +335,10 @@ function setupMenuScroll() {
 }
 
 onMounted(async () => {
+  window.addEventListener('blur', handleWindowInterruption)
+  window.addEventListener('pagehide', handleWindowInterruption)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+
   // Round 5B-Fix 9 Lite：加载桌宠数据为只读初始化（不保存、不修改 coins/lastEarningsTime）
   await petData.loadPetData()
 
@@ -329,6 +353,10 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('blur', handleWindowInterruption)
+  window.removeEventListener('pagehide', handleWindowInterruption)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  interaction.cancelGesture()
   document.removeEventListener('keydown', handleKeyDown)
   petImageRef.value?.dispose()
 })
@@ -353,6 +381,7 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 2;
   pointer-events: auto;
+  touch-action: none;
 }
 
 .pet-image {

@@ -4,6 +4,27 @@ const { pathToFileURL } = require('url')
 const { sameLocalPath } = require('../utils/validate-sender-frame')
 const { createWorkspaceTabState } = require('./workspace-tab-state')
 
+async function destroyBrowserContents(contents) {
+  if (contents.isDestroyed()) return
+
+  let timer
+  let onDestroyed
+  const destroyed = new Promise(resolve => {
+    onDestroyed = () => resolve(true)
+    contents.once('destroyed', onDestroyed)
+    timer = setTimeout(() => resolve(contents.isDestroyed()), 2000)
+  })
+  try {
+    contents.destroy()
+    if (!contents.isDestroyed() && !await destroyed) {
+      throw new Error('TAB_NATIVE_DESTROY_INCOMPLETE')
+    }
+  } finally {
+    clearTimeout(timer)
+    contents.removeListener('destroyed', onDestroyed)
+  }
+}
+
 // Main-process-owned candidates shared by creation and navigation admission.
 function getBlankPagePaths() {
   const appPath = require('electron').app.getAppPath()
@@ -221,8 +242,7 @@ class TabManager {
       }
       if (target) {
         if (started.wasActive) this.mainWindow.removeBrowserView(target)
-        if (!target.webContents.isDestroyed()) target.webContents.destroy()
-        if (!target.webContents.isDestroyed()) throw new Error('TAB_NATIVE_DESTROY_INCOMPLETE')
+        await destroyBrowserContents(target.webContents)
       }
       this.nativeViews.delete(tabId)
       const committed = this.core.commitClose({ opId: started.opId, tabId })

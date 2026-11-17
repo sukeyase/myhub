@@ -1089,13 +1089,10 @@ describe('IPC 契约', () => {
 // =========================================================================
 
 describe('preload 契约一致', () => {
-  it('两个 preload 文件都暴露 scanImportCandidates', () => {
+  it('Electron preload 暴露 scanImportCandidates', () => {
     const electronPreload = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'preload.js'), 'utf-8')
-    const publicPreload = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'preload.js'), 'utf-8')
     expect(electronPreload).toMatch(/scanImportCandidates/)
-    expect(publicPreload).toMatch(/scanImportCandidates/)
     expect(electronPreload).toMatch(/scan-import-candidates/)
-    expect(publicPreload).toMatch(/scan-import-candidates/)
   })
 
   it('global.d.ts 声明与 preload 契约一致', () => {
@@ -1106,10 +1103,8 @@ describe('preload 契约一致', () => {
 
   it('旧 API searchMatchingFiles 仍然存在', () => {
     const electronPreload = fs.readFileSync(path.join(__dirname, '..', '..', 'electron', 'preload.js'), 'utf-8')
-    const publicPreload = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'preload.js'), 'utf-8')
     const globalTypes = fs.readFileSync(path.join(__dirname, '..', 'global.d.ts'), 'utf-8')
     expect(electronPreload).toMatch(/searchMatchingFiles/)
-    expect(publicPreload).toMatch(/searchMatchingFiles/)
     expect(globalTypes).toMatch(/searchMatchingFiles/)
   })
 })

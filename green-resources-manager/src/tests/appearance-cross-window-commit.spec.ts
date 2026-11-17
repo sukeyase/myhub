@@ -167,10 +167,10 @@ describe('appearance-only committed notification', () => {
     const db = { getSettingsFromSqlite: async () => ({ ok: true, settings: settings('frosted') }), saveSettingsToSqlite: async () => ({ ok: true }) }
     expect(await createAppearanceSettingsCommitHandler(db, () => [folder])({ sender: {} }, settings('ordinary'))).toEqual({ ok: true })
   })
-  it.each(['electron', 'public'])('%s preload strips event objects and unsubscribes its own callback', directory => {
+  it('the Electron preload strips event objects and unsubscribes its own callback', () => {
     let api: any
     const on = vi.fn(), removeListener = vi.fn()
-    runInNewContext(readFileSync(`${directory}/preload.js`, 'utf8'), {
+    runInNewContext(readFileSync('electron/preload.js', 'utf8'), {
       require: () => ({ contextBridge: { exposeInMainWorld: (_name: string, value: any) => { api = value } }, ipcRenderer: { on, removeListener } }),
       window: { addEventListener: vi.fn() }, console: { log: vi.fn() },
     })

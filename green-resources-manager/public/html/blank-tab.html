@@ -1,77 +1,108 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>新标签页</title>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
+    :root {
+      color-scheme: light dark;
+      --paper: #f8f5f0;
+      --ink: #312a25;
+      --muted: #6e6055;
+      --tile: #eee5db;
+      --tab-front: #785c46;
+      --tab-back: #9c8572;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #231f1c;
+        --ink: #f1e8de;
+        --muted: #bbab9b;
+        --tile: #372e27;
+        --tab-front: #d9b79a;
+        --tab-back: #957d69;
+      }
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-      background: #f5f5f5;
-      color: #333;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      height: 100vh;
-      overflow: hidden;
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
     }
 
-    .blank-content {
+    main {
+      box-sizing: border-box;
+      display: grid;
+      min-block-size: 100vh;
+      min-block-size: 100dvh;
+      place-content: center;
+      justify-items: center;
+      gap: clamp(.5rem, 2vmin, .875rem);
+      padding: clamp(.625rem, 5vmin, 2rem);
       text-align: center;
-      padding: 40px;
+      overflow-wrap: anywhere;
     }
 
-    .blank-icon {
-      font-size: 64px;
-      margin-bottom: 20px;
-      opacity: 0.5;
+    .mark {
+      position: relative;
+      inline-size: 1em;
+      block-size: 1em;
+      border-radius: .25em;
+      background: var(--tile);
+      font-size: clamp(2rem, 14vmin, 3.25rem);
     }
 
-    .blank-title {
-      font-size: 24px;
+    .mark::before,
+    .mark::after {
+      position: absolute;
+      box-sizing: border-box;
+      inline-size: .43em;
+      block-size: .34em;
+      border: 1.5px solid;
+      border-radius: .07em;
+      background: var(--tile);
+      content: "";
+    }
+
+    .mark::before {
+      inset-block-start: .28em;
+      inset-inline-start: .23em;
+      color: var(--tab-back);
+    }
+
+    .mark::after {
+      inset-block-start: .38em;
+      inset-inline-start: .35em;
+      color: var(--tab-front);
+    }
+
+    h1,
+    .brand {
+      margin: 0;
+    }
+
+    h1 {
+      font-size: clamp(1.125rem, 4vmin, 1.5rem);
       font-weight: 600;
-      margin-bottom: 10px;
-      color: #666;
+      line-height: 1.35;
     }
 
-    .blank-subtitle {
-      font-size: 14px;
-      color: #999;
-    }
-
-    /* 暗色主题 */
-    @media (prefers-color-scheme: dark) {
-      body {
-        background: #1e1e1e;
-        color: #e0e0e0;
-      }
-
-      .blank-title {
-        color: #b0b0b0;
-      }
-
-      .blank-subtitle {
-        color: #808080;
-      }
+    .brand {
+      color: var(--muted);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: .8125rem;
+      line-height: 1.4;
     }
   </style>
 </head>
 <body>
-  <div class="blank-content">
-    <div class="blank-icon">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-        <path d="M14 3v5h5" />
-      </svg>
-    </div>
-    <div class="blank-title">新标签页</div>
-    <div class="blank-subtitle">这是一个空白标签页</div>
-  </div>
+  <main aria-labelledby="page-title">
+    <span class="mark" aria-hidden="true"></span>
+    <h1 id="page-title">新标签页</h1>
+    <p class="brand" lang="en">myhub</p>
+  </main>
 </body>
 </html>

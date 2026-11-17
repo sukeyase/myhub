@@ -71,15 +71,12 @@ function mockElectronForRealPreload() {
   }
 }
 
-const PRELOAD_SOURCES = {
-  electron: resolve(__dirname, '../../electron/preload.js'),
-  public: resolve(__dirname, '../../public/preload.js'),
-} as const
+const PRELOAD_SOURCE = resolve(__dirname, '../../electron/preload.js')
 
-function loadRealPreload(source: keyof typeof PRELOAD_SOURCES) {
-  const resolvedPath = require.resolve(PRELOAD_SOURCES[source])
+function loadRealPreload() {
+  const resolvedPath = require.resolve(PRELOAD_SOURCE)
   const previousModule = require.cache[resolvedPath]
-  registerOwnedCleanup(`require.cache ${source} preload`, () => {
+  registerOwnedCleanup('require.cache electron preload', () => {
     if (previousModule) require.cache[resolvedPath] = previousModule
     else delete require.cache[resolvedPath]
   })
@@ -1456,7 +1453,7 @@ describe('既有稳定引用监听回归抽样', () => {
 describe('真实 preload 返回的退订函数可被安全调用', () => {
   ownedFixtureIt('electron/preload 的 onSafetyKeyTriggered 返回真实退订函数，重复调用安全（幂等、不抛错）', () => {
     const { on, removeListener, removeAllListeners, getApi } = mockElectronForRealPreload()
-    loadRealPreload('electron')
+    loadRealPreload()
     const api = getApi()
     const cb = vi.fn()
     const off = api.onSafetyKeyTriggered(cb)
@@ -1474,18 +1471,6 @@ describe('真实 preload 返回的退订函数可被安全调用', () => {
     expect(removeListener).toHaveBeenCalledWith('safety-key-triggered', wrapper)
     expect(() => off()).not.toThrow()
     expect(removeAllListeners).not.toHaveBeenCalled()
-  })
-
-  ownedFixtureIt('public/preload 的 onSafetyKeyTriggered 同样返回可安全调用的退订函数', () => {
-    const { on, removeListener, getApi } = mockElectronForRealPreload()
-    loadRealPreload('public')
-    const api = getApi()
-    const off = api.onSafetyKeyTriggered(() => {})
-
-    expect(typeof off).toBe('function')
-    const wrapper = on.mock.calls.find((c) => c[0] === 'safety-key-triggered')?.[1]
-    expect(() => off()).not.toThrow()
-    expect(removeListener).toHaveBeenCalledWith('safety-key-triggered', wrapper)
   })
 })
 

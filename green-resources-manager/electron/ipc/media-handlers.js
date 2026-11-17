@@ -1,147 +1,95 @@
-/**
- * @module MediaHandlers
- * @description 管理应用程序的媒体文件相关特殊操作的 IPC 处理器。
- *
- * 主要功能:
- * 1. 打开文件夹（使用系统文件管理器）。
- * 2. 读取伪装图片和文本。
- * 3. 注册与媒体相关的 IPC 处理器。
- *
- * 导出的函数:
- * - `registerIpcHandlers(ipcMain, shell, pathUtils)`: 注册 IPC 处理器。
- *
- * IPC 处理器:
- * - `open-folder`: 打开文件夹。
- * - `read-disguise-images`: 读取伪装图片和文本。
- */
-
-const fs = require('fs')
-const { secureHandle } = require('../utils/ipc-gate')
+const fs = require('fs').promises
 const path = require('path')
-const { spawn } = require('child_process')
-const { shell } = require('electron')
 
-/**
- * 注册与媒体相关的 IPC 处理器。
- * @param {Object} ipcMain - Electron 的 ipcMain 对象。
- * @param {Object} shell - Electron 的 shell 对象（可选，如果未提供则使用 require）。
- * @param {Object} pathUtils - path-utils 模块（可选）。
- */
-function registerIpcHandlers(ipcMain, shell, pathUtils) {
-  // 打开文件夹
-  secureHandle(ipcMain, 'open-folder', async (event, folderPath) => {
+const { secureHandle } = require('../utils/ipc-gate')
+const { resolveAppDataPath } = require('../utils/data-root')
+const { readDisguiseFiles } = require('../utils/disguise-files')
+
+function isPath(value) {
+  return typeof value === 'string' && value.trim() !== '' && !value.includes('\0')
+}
+
+function errorMessage(error, fallback) {
+  return typeof error?.message === 'string' && error.message ? error.message : fallback
+}
+
+async function readEntry(filePath, inspect = fs.stat) {
+  try {
+    return await inspect(filePath)
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+function registerIpcHandlers(ipcMain, shell) {
+  secureHandle(ipcMain, 'open-folder', async (_event, target) => {
+    if (!isPath(target)) return { success: false, error: '请提供有效的文件夹路径' }
+
+    const normalized = path.normalize(target)
+    if (normalized === '.' || normalized === '.' + path.sep) {
+      return { success: false, error: '请指定要打开的文件夹' }
+    }
+
     try {
-      folderPath = require('../utils/data-root').resolveAppDataPath(folderPath)
-      // 处理空路径或无效路径
-      if (!folderPath || folderPath.trim() === '' || folderPath === '.') {
-        return { success: false, error: '无效的文件夹路径' }
-      }
+      const folderPath = path.resolve(resolveAppDataPath(target))
+      const entry = await readEntry(folderPath)
+      if (!entry) return { success: false, error: '指定的文件夹不存在' }
+      if (!entry.isDirectory()) return { success: false, error: '指定路径不是文件夹' }
 
-      // 规范化路径
-      let normalizedPath = folderPath.replace(/\\/g, '/')
-
-      // 判断是否为绝对路径
-      const isAbsolute = /^[A-Za-z]:/.test(normalizedPath) || path.isAbsolute(normalizedPath)
-
-      // 转换为绝对路径并规范化
-      let absolutePath
-      if (!isAbsolute) {
-        absolutePath = path.resolve(process.cwd(), normalizedPath)
-      } else {
-        absolutePath = path.normalize(normalizedPath)
-      }
-
-      // 在 Windows 上，确保路径格式正确
-      if (process.platform === 'win32') {
-        absolutePath = absolutePath.replace(/\//g, '\\')
-      }
-
-
-      // 确保文件夹存在
-      if (!fs.existsSync(absolutePath)) {
-        console.error('文件夹不存在:', absolutePath)
-        return { success: false, error: `文件夹不存在: ${absolutePath}` }
-      }
-
-      // 检查是否为文件夹
-      const stats = fs.statSync(absolutePath)
-      if (!stats.isDirectory()) {
-        return { success: false, error: '指定路径不是文件夹' }
-      }
-
-
-      // 在 Windows 上，使用 explorer 命令确保正确定位文件夹
-      if (process.platform === 'win32') {
-        spawn('explorer', [absolutePath], { detached: true, stdio: 'ignore' })
-        console.log('使用 explorer 打开文件夹:', absolutePath)
-      } else {
-        // 在其他平台上使用 shell.openPath
-        await shell.openPath(absolutePath)
-      }
-
+      const error = await shell.openPath(folderPath)
+      if (error) return { success: false, error }
       return { success: true }
     } catch (error) {
-      console.error('打开文件夹失败:', error)
-      return { success: false, error: error.message }
+      return { success: false, error: errorMessage(error, '无法打开文件夹') }
     }
   })
 
-  // 重命名文件夹
-  secureHandle(ipcMain, 'rename-folder', async (event, oldPath, newPath) => {
+  async function renameFolder(source, destination) {
+    if (!isPath(source) || !isPath(destination)) {
+      return { success: false, error: '请提供有效的源路径和目标路径' }
+    }
+
     try {
-      if (!oldPath || !newPath || oldPath.trim() === '' || newPath.trim() === '') {
-        return { success: false, error: '无效的文件夹路径' }
+      const sourcePath = path.resolve(source)
+      const destinationPath = path.resolve(destination)
+      const entry = await readEntry(sourcePath)
+      if (!entry) return { success: false, error: '源文件夹不存在' }
+      if (!entry.isDirectory()) return { success: false, error: '源路径不是文件夹' }
+
+      if (await readEntry(destinationPath, fs.lstat)) {
+        return { success: false, error: '目标路径已存在' }
       }
 
-      // 规范化路径
-      const normalizedOldPath = path.normalize(oldPath)
-      const normalizedNewPath = path.normalize(newPath)
-
-      // 检查旧文件夹是否存在
-      if (!fs.existsSync(normalizedOldPath)) {
-        return { success: false, error: `源文件夹不存在: ${normalizedOldPath}` }
+      const relativeDestination = path.relative(sourcePath, destinationPath)
+      if (relativeDestination && relativeDestination !== '..' &&
+          !relativeDestination.startsWith('..' + path.sep) && !path.isAbsolute(relativeDestination)) {
+        return { success: false, error: '不能将文件夹移动到自身的子目录' }
       }
 
-      // 检查是否为文件夹
-      const stats = fs.statSync(normalizedOldPath)
-      if (!stats.isDirectory()) {
-        return { success: false, error: '源路径不是文件夹' }
-      }
-
-      // 检查新路径是否已存在
-      if (fs.existsSync(normalizedNewPath)) {
-        return { success: false, error: `目标文件夹已存在: ${normalizedNewPath}` }
-      }
-
-      // 确保目标目录的父目录存在
-      const parentDir = path.dirname(normalizedNewPath)
-      if (!fs.existsSync(parentDir)) {
-        fs.mkdirSync(parentDir, { recursive: true })
-      }
-
-      // 重命名文件夹
-      fs.renameSync(normalizedOldPath, normalizedNewPath)
-      console.log(`✅ 文件夹重命名成功: "${normalizedOldPath}" -> "${normalizedNewPath}"`)
-
+      await fs.mkdir(path.dirname(destinationPath), { recursive: true })
+      await fs.rename(sourcePath, destinationPath)
       return { success: true }
     } catch (error) {
-      console.error('重命名文件夹失败:', error)
-      return { success: false, error: error.message }
+      return { success: false, error: errorMessage(error, '无法重命名文件夹') }
     }
+  }
+
+  // Keep the occupancy check and rename ordered across concurrent IPC calls.
+  let lastRename = Promise.resolve()
+  secureHandle(ipcMain, 'rename-folder', (_event, source, destination) => {
+    const nextRename = lastRename.then(() => renameFolder(source, destination))
+    lastRename = nextRename.then(() => undefined, () => undefined)
+    return nextRename
   })
 
-  // 专门用于读取伪装图片的 API
   secureHandle(ipcMain, 'read-disguise-images', async () => {
     try {
-      return require('../utils/disguise-files').readDisguiseFiles()
+      return await readDisguiseFiles()
     } catch (error) {
-      console.error('❌ 读取伪装图片失败:', error)
-      return { success: false, error: error.message, images: [], texts: [] }
+      return { success: false, error: errorMessage(error, '无法读取伪装界面文件'), images: [], texts: [] }
     }
   })
 }
 
-module.exports = {
-  registerIpcHandlers
-}
-
+module.exports = { registerIpcHandlers }

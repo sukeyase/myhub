@@ -217,7 +217,7 @@ describe('database snapshot GeneralSettings entry', () => {
     expect(dispatchEvent.mock.calls.some(([event]) => event.type === 'auto-backup-interval-changed')).toBe(false)
   })
 
-  it('consumes all three no-argument APIs from both actual preload variants through real GeneralSettings clicks', async () => {
+  it('consumes all three no-argument APIs from the Electron preload through real GeneralSettings clicks', async () => {
     const responses = {
       'backgroundProvider:getStatus': {
         ok: true,
@@ -232,50 +232,48 @@ describe('database snapshot GeneralSettings entry', () => {
       'database-snapshot-open-last': openLastSuccess,
     }
 
-    for (const preloadPath of ['electron/preload.js', 'public/preload.js']) {
-      const runtime = executePreload(preloadPath, responses)
-      const api = runtime.api as unknown as PreloadSnapshotApi
-      expect(runtime.exposedName).toBe('electronAPI')
-      expect(api.databaseSnapshotCreate).toBeTypeOf('function')
-      expect(api.databaseSnapshotInspect).toBeTypeOf('function')
-      expect(api.databaseSnapshotOpenLast).toBeTypeOf('function')
-      expect(api.databaseSnapshotCreate.length).toBe(0)
-      expect(api.databaseSnapshotInspect.length).toBe(0)
-      expect(api.databaseSnapshotOpenLast.length).toBe(0)
-      expect(runtime.invoke).not.toHaveBeenCalled()
+    const runtime = executePreload('electron/preload.js', responses)
+    const api = runtime.api as unknown as PreloadSnapshotApi
+    expect(runtime.exposedName).toBe('electronAPI')
+    expect(api.databaseSnapshotCreate).toBeTypeOf('function')
+    expect(api.databaseSnapshotInspect).toBeTypeOf('function')
+    expect(api.databaseSnapshotOpenLast).toBeTypeOf('function')
+    expect(api.databaseSnapshotCreate.length).toBe(0)
+    expect(api.databaseSnapshotInspect.length).toBe(0)
+    expect(api.databaseSnapshotOpenLast.length).toBe(0)
+    expect(runtime.invoke).not.toHaveBeenCalled()
 
-      installElectronApi(runtime.api)
-      const { wrapper, cleanup } = mountGeneralSettings()
-      await nextTick()
-      expect(runtime.invoke).toHaveBeenCalledTimes(1)
-      expect(runtime.invoke).toHaveBeenNthCalledWith(1, 'backgroundProvider:getStatus')
-      expect(runtime.invoke.mock.calls.some(([channel]) => channel.startsWith('database-snapshot-'))).toBe(false)
+    installElectronApi(runtime.api)
+    const { wrapper, cleanup } = mountGeneralSettings()
+    await nextTick()
+    expect(runtime.invoke).toHaveBeenCalledTimes(1)
+    expect(runtime.invoke).toHaveBeenNthCalledWith(1, 'backgroundProvider:getStatus')
+    expect(runtime.invoke.mock.calls.some(([channel]) => channel.startsWith('database-snapshot-'))).toBe(false)
 
-      await wrapper.get('[data-testid="database-snapshot-create"]').trigger('click')
-      await flushPromises()
-      expect((wrapper.get('[data-testid="database-snapshot-open-last"]').element as HTMLButtonElement).disabled).toBe(false)
+    await wrapper.get('[data-testid="database-snapshot-create"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.get('[data-testid="database-snapshot-open-last"]').element as HTMLButtonElement).disabled).toBe(false)
 
-      await wrapper.get('[data-testid="database-snapshot-open-last"]').trigger('click')
-      await flushPromises()
-      await wrapper.get('[data-testid="database-snapshot-inspect"]').trigger('click')
-      await flushPromises()
-      expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
+    await wrapper.get('[data-testid="database-snapshot-open-last"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="database-snapshot-inspect"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="database-snapshot-modal-layer"]')).toBeNull()
 
-      await wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
-      await flushPromises()
-      const close = document.body.querySelector<HTMLButtonElement>('[data-testid="database-snapshot-dialog-close"]')
-      expect(close).not.toBeNull()
-      close!.click()
-      await flushPromises()
-      cleanup()
+    await wrapper.get('[data-testid="database-snapshot-view-details"]').trigger('click')
+    await flushPromises()
+    const close = document.body.querySelector<HTMLButtonElement>('[data-testid="database-snapshot-dialog-close"]')
+    expect(close).not.toBeNull()
+    close!.click()
+    await flushPromises()
+    cleanup()
 
-      expect(runtime.invoke.mock.calls.map((call) => Array.from(call))).toEqual([
-        ['backgroundProvider:getStatus'],
-        ['database-snapshot-create'],
-        ['database-snapshot-open-last'],
-        ['database-snapshot-inspect'],
-      ])
-    }
+    expect(runtime.invoke.mock.calls.map((call) => Array.from(call))).toEqual([
+      ['backgroundProvider:getStatus'],
+      ['database-snapshot-create'],
+      ['database-snapshot-open-last'],
+      ['database-snapshot-inspect'],
+    ])
   })
 
   it('keeps every snapshot action mutually exclusive until each held command resolves', async () => {

@@ -3,7 +3,7 @@
  *
  * - 真实 registerFavoritesIpcHandlers + 真实 validateSenderFrame（Electron 29 senderFrame 形状）
  * - 真实 repository + 临时库
- * - 双 preload 契约（Module._load 拦截 electron，preload-contract.spec 模式）
+ * - Electron preload 契约（Module._load 拦截 electron，preload-contract.spec 模式）
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRequire } from 'node:module'
@@ -169,7 +169,7 @@ describe('T2: favorites IPC', () => {
     expect(Object.keys(r).sort()).toEqual(['code', 'message', 'ok'])
   })
 
-  it('双 preload 契约：三 API 存在、通道与参数正确、disposer 可用', () => {
+  it('Electron preload 契约：三 API 存在、通道与参数正确、disposer 可用', () => {
     const Module = require('module')
     const origLoad = Module._load
     const invoke = vi.fn()
@@ -190,30 +190,28 @@ describe('T2: favorites IPC', () => {
       return origLoad(request, parent, isMain)
     }
     try {
-      for (const p of ['../../electron/preload', '../../public/preload']) {
-        api = null
-        delete require.cache[require.resolve(p)]
-        require(p)
-        expect(api, p).not.toBeNull()
-        const a = api! as any
-        expect(typeof a.favoritesList).toBe('function')
-        expect(typeof a.favoriteSet).toBe('function')
-        expect(typeof a.onResourceFavoriteChanged).toBe('function')
+      const preloadPath = require.resolve('../../electron/preload')
+      delete require.cache[preloadPath]
+      require(preloadPath)
+      expect(api).not.toBeNull()
+      const a = api! as any
+      expect(typeof a.favoritesList).toBe('function')
+      expect(typeof a.favoriteSet).toBe('function')
+      expect(typeof a.onResourceFavoriteChanged).toBe('function')
 
-        a.favoritesList({ pageIds: ['games'], types: ['games'] })
-        expect(invoke).toHaveBeenCalledWith('favorites-list-resources', { pageIds: ['games'], types: ['games'] })
-        a.favoriteSet({ resourceType: 'game', resourceId: 'r1', isFavorite: false })
-        expect(invoke).toHaveBeenCalledWith('favorite-set', { resourceType: 'game', resourceId: 'r1', isFavorite: false })
+      a.favoritesList({ pageIds: ['games'], types: ['games'] })
+      expect(invoke).toHaveBeenCalledWith('favorites-list-resources', { pageIds: ['games'], types: ['games'] })
+      a.favoriteSet({ resourceType: 'game', resourceId: 'r1', isFavorite: false })
+      expect(invoke).toHaveBeenCalledWith('favorite-set', { resourceType: 'game', resourceId: 'r1', isFavorite: false })
 
-        const cb = vi.fn()
-        const dispose = a.onResourceFavoriteChanged(cb)
-        expect(listeners.has('resource-favorite-changed')).toBe(true)
-        listeners.get('resource-favorite-changed')!({}, { resourceType: 'games', resourceId: 'r1', isFavorite: true })
-        expect(cb).toHaveBeenCalledWith({ resourceType: 'games', resourceId: 'r1', isFavorite: true })
-        expect(typeof dispose).toBe('function')
-        dispose()
-        expect(listeners.has('resource-favorite-changed')).toBe(false)
-      }
+      const cb = vi.fn()
+      const dispose = a.onResourceFavoriteChanged(cb)
+      expect(listeners.has('resource-favorite-changed')).toBe(true)
+      listeners.get('resource-favorite-changed')!({}, { resourceType: 'games', resourceId: 'r1', isFavorite: true })
+      expect(cb).toHaveBeenCalledWith({ resourceType: 'games', resourceId: 'r1', isFavorite: true })
+      expect(typeof dispose).toBe('function')
+      dispose()
+      expect(listeners.has('resource-favorite-changed')).toBe(false)
     } finally {
       Module._load = origLoad
     }

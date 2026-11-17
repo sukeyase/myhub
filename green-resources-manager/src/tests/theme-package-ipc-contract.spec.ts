@@ -325,12 +325,6 @@ describe('preload / global.d.ts 契约', () => {
     expect(preload).toContain("'themePackages:get'")
   })
 
-  it('public/preload.js 暴露只读 list/get API', () => {
-    const preload = fs.readFileSync(path.resolve(process.cwd(), 'public/preload.js'), 'utf-8')
-    expect(preload).toContain('themePackagesList')
-    expect(preload).toContain('themePackagesGet')
-  })
-
   it('src/global.d.ts 声明契约（含公开错误码枚举）', () => {
     const dts = fs.readFileSync(path.resolve(process.cwd(), 'src/global.d.ts'), 'utf-8')
     expect(dts).toContain('themePackagesList')

@@ -1,11 +1,3 @@
-/**
- * 桌宠交互管理 Composable
- * 负责处理点击交互、区域检测、拖动检测等
- */
-
-import { ref } from 'vue'
-import type { Ref } from 'vue'
-
 export interface Region {
   name: string
   x: [number, number]
@@ -22,166 +14,171 @@ export interface ClickData {
   pixelY: number
 }
 
-export function usePetInteraction(
-  petImageRef: Ref<HTMLElement | null>,
-  regionConfig: Region[]
-) {
-  const clickHistory = ref<ClickData[]>([])
-  const isDragging = ref(false)
-  const isWindowDragging = ref(false)
+type Position = { x: number; y: number }
+type Direction = 'left' | 'right'
+type PointerMove = Direction | 'hover' | 'idle' | null
+type PointerRelease = { type: 'drag' } | { type: 'click'; clickData: ClickData | null } | null
 
-  const DRAG_THRESHOLD = 10 // 拖动阈值（像素）- 增加到10像素，避免微小移动被误判
-  const CLICK_MAX_TIME = 300 // 点击最大时间（毫秒）
-
-  let mouseDownX = 0
-  let mouseDownY = 0
-  let mouseDownTime = 0
-  let dragStartX = 0
-  let dragStartY = 0
-  let windowStartX = 0
-  let windowStartY = 0
-  let hasStartedDragging = false // 标记是否已经开始拖动
-
-  // 根据点击坐标判断区域
-  function getRegionByClick(clientX: number, clientY: number): ClickData | null {
-    if (!petImageRef.value) return null
-
-    const imageRect = petImageRef.value.getBoundingClientRect()
-    const relativeX = (clientX - imageRect.left) / imageRect.width
-    const relativeY = (clientY - imageRect.top) / imageRect.height
-
-    for (const region of regionConfig) {
-      if (
-        relativeX >= region.x[0] &&
-        relativeX < region.x[1] &&
-        relativeY >= region.y[0] &&
-        relativeY < region.y[1]
-      ) {
-        return {
-          region,
-          relativeX,
-          relativeY,
-          pixelX: clientX - imageRect.left,
-          pixelY: clientY - imageRect.top
-        }
-      }
-    }
-    return null
-  }
-
-  // 处理鼠标按下
-  function handleMouseDown(e: MouseEvent) {
-    mouseDownX = e.clientX
-    mouseDownY = e.clientY
-    mouseDownTime = Date.now()
-    isDragging.value = false
-    hasStartedDragging = false // 重置拖动标记
-
-    // 记录拖动起始位置（屏幕坐标）
-    dragStartX = e.screenX
-    dragStartY = e.screenY
-
-    // 获取窗口当前位置
-    if (window.electronAPI && window.electronAPI.getPetWindowPosition) {
-      window.electronAPI
-        .getPetWindowPosition()
-        .then((pos) => {
-          if (pos && pos.success) {
-            windowStartX = pos.x
-            windowStartY = pos.y
-          }
-        })
-        .catch((err) => console.error('获取窗口位置失败:', err))
-    }
-  }
-
-  // 处理鼠标移动
-  function handleMouseMove(e: MouseEvent) {
-    if (mouseDownTime > 0) {
-      const deltaX = Math.abs(e.clientX - mouseDownX)
-      const deltaY = Math.abs(e.clientY - mouseDownY)
-      const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-
-      // 只有移动距离超过阈值时，才认为是拖动
-      if (distance > DRAG_THRESHOLD) {
-        // 标记为拖动状态
-        if (!isDragging.value) {
-          isDragging.value = true
-          isWindowDragging.value = true
-          hasStartedDragging = true
-        }
-
-        // 只有在已经确认是拖动状态后，才移动窗口
-        // 这样可以避免单击时的微小移动导致窗口移动
-        if (hasStartedDragging && isWindowDragging.value && window.electronAPI && window.electronAPI.movePetWindow) {
-          const deltaScreenX = e.screenX - dragStartX
-          const deltaScreenY = e.screenY - dragStartY
-          const newX = windowStartX + deltaScreenX
-          const newY = windowStartY + deltaScreenY
-
-          window.electronAPI.movePetWindow(newX, newY).catch((err) => {
-            console.error('移动窗口失败:', err)
-          })
-        }
-      }
-    }
-  }
-
-  // 处理鼠标抬起（检测点击）
-  function handleMouseUp(e: MouseEvent): ClickData | null {
-    if (mouseDownTime > 0) {
-      const timeDiff = Date.now() - mouseDownTime
-      const deltaX = Math.abs(e.clientX - mouseDownX)
-      const deltaY = Math.abs(e.clientY - mouseDownY)
-      const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-
-      // 如果是点击（不是拖动）：距离小于阈值 且 时间小于最大点击时间 且 没有开始拖动
-      if (!hasStartedDragging && distance <= DRAG_THRESHOLD && timeDiff < CLICK_MAX_TIME) {
-        const clickData = getRegionByClick(e.clientX, e.clientY)
-        if (clickData) {
-          clickHistory.value.push(clickData)
-          // 保持历史记录在合理范围内
-          if (clickHistory.value.length > 100) {
-            clickHistory.value.shift()
-          }
-        }
-        
-        // 重置状态
-        mouseDownTime = 0
-        isDragging.value = false
-        isWindowDragging.value = false
-        hasStartedDragging = false
-        
-        return clickData
-      }
-
-      // 如果是拖动，不处理点击，直接重置状态
-      // 重置状态
-      mouseDownTime = 0
-      isDragging.value = false
-      isWindowDragging.value = false
-      hasStartedDragging = false
-    }
-    return null
-  }
-
-  // 处理鼠标离开
-  function handleMouseLeave() {
-    mouseDownTime = 0
-    isDragging.value = false
-    isWindowDragging.value = false
-    hasStartedDragging = false
-  }
-
-  return {
-    clickHistory,
-    isDragging,
-    isWindowDragging,
-    getRegionByClick,
-    handleMouseDown,
-    handleMouseMove,
-    handleMouseUp,
-    handleMouseLeave
-  }
+interface Gesture {
+  pointerId: number
+  target: HTMLElement
+  startedAt: number
+  start: Position
+  lastScreenX: number
+  direction: Direction
+  pressed: boolean
+  dragging: boolean
+  origin: Position | null
+  pending: Position | null
 }
 
+const DRAG_THRESHOLD = 10
+const CLICK_DURATION = 300
+
+export function usePetInteraction(
+  petElementRef: Readonly<{ value: HTMLElement | null }>,
+  regionConfig: Region[]
+) {
+  let current: Gesture | null = null
+  let moveInFlight: Promise<void> | null = null
+
+  function getClickData(event: PointerEvent): ClickData | null {
+    const bounds = petElementRef.value?.getBoundingClientRect()
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null
+
+    const pixelX = event.clientX - bounds.left
+    const pixelY = event.clientY - bounds.top
+    const relativeX = pixelX / bounds.width
+    const relativeY = pixelY / bounds.height
+    const region = regionConfig.find(({ x, y }) =>
+      relativeX >= x[0] && relativeX <= x[1] && relativeY >= y[0] && relativeY <= y[1]
+    )
+    return region ? { region, relativeX, relativeY, pixelX, pixelY } : null
+  }
+
+  async function moveWindow(x: number, y: number) {
+    try {
+      await window.electronAPI?.movePetWindow?.(x, y)
+    } catch {
+      console.error('移动桌宠窗口失败')
+    }
+  }
+
+  function sendPendingMove(gesture: Gesture) {
+    // 只有当前手势可以发送新位置。正常松手保留最后一次移动，供在途请求完成后发送。
+    if (current !== gesture || moveInFlight || !gesture.origin || !gesture.pending) return
+
+    const { origin, pending } = gesture
+    gesture.pending = null
+    const sentMove = moveWindow(origin.x + pending.x, origin.y + pending.y)
+    moveInFlight = sentMove
+    void sentMove.then(() => {
+      moveInFlight = null
+      sendPendingMove(gesture)
+    })
+  }
+
+  async function readOrigin(gesture: Gesture) {
+    // 新手势的起点需要包含上一手势已经发给主进程的移动。
+    if (moveInFlight) await moveInFlight
+    if (current !== gesture) return
+
+    try {
+      const position = await window.electronAPI?.getPetWindowPosition?.()
+      if (current !== gesture || !position?.success) return
+
+      const { x, y } = position
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return
+      gesture.origin = { x, y }
+      sendPendingMove(gesture)
+    } catch {
+      if (current === gesture) console.error('读取桌宠窗口位置失败')
+    }
+  }
+
+  function releaseCapture(gesture: Gesture) {
+    const { target, pointerId } = gesture
+    if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
+  }
+
+  function handlePointerDown(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0 || current?.pressed) return
+    const target = event.currentTarget
+    if (!(target instanceof HTMLElement)) return
+
+    try {
+      target.setPointerCapture(event.pointerId)
+    } catch {
+      return
+    }
+
+    const gesture: Gesture = {
+      pointerId: event.pointerId,
+      target,
+      startedAt: event.timeStamp,
+      start: { x: event.screenX, y: event.screenY },
+      lastScreenX: event.screenX,
+      direction: 'right',
+      pressed: true,
+      dragging: false,
+      origin: null,
+      pending: null
+    }
+    current = gesture
+    void readOrigin(gesture)
+  }
+
+  function handlePointerMove(event: PointerEvent): PointerMove {
+    if (!event.isPrimary) return null
+    const gesture = current
+    if (!gesture?.pressed) return 'hover'
+    if (gesture.pointerId !== event.pointerId) return null
+    if ((event.buttons & 1) === 0) return cancelGesture() ? 'idle' : null
+
+    const offset = { x: event.screenX - gesture.start.x, y: event.screenY - gesture.start.y }
+    if (event.screenX !== gesture.lastScreenX) {
+      gesture.direction = event.screenX < gesture.lastScreenX ? 'left' : 'right'
+      gesture.lastScreenX = event.screenX
+    }
+    if (!gesture.dragging && Math.hypot(offset.x, offset.y) <= DRAG_THRESHOLD) return 'hover'
+
+    gesture.dragging = true
+    gesture.pending = offset
+    sendPendingMove(gesture)
+    return gesture.direction
+  }
+
+  function handlePointerUp(event: PointerEvent): PointerRelease {
+    const gesture = current
+    if (!gesture?.pressed || gesture.pointerId !== event.pointerId || !event.isPrimary || event.button !== 0) {
+      return null
+    }
+
+    gesture.pressed = false
+    releaseCapture(gesture)
+    if (gesture.dragging) return { type: 'drag' }
+
+    current = null
+    const distance = Math.hypot(event.screenX - gesture.start.x, event.screenY - gesture.start.y)
+    if (distance > DRAG_THRESHOLD) return { type: 'drag' }
+    if (event.timeStamp - gesture.startedAt >= CLICK_DURATION) return null
+
+    return { type: 'click', clickData: getClickData(event) }
+  }
+
+  function cancelGesture(): boolean {
+    const gesture = current
+    current = null
+    if (!gesture?.pressed) return false
+
+    releaseCapture(gesture)
+    return gesture.dragging
+  }
+
+  function cancelPointer(event: PointerEvent): boolean {
+    if (!current?.pressed || current.pointerId !== event.pointerId) return false
+    return cancelGesture()
+  }
+
+  return { handlePointerDown, handlePointerMove, handlePointerUp, cancelGesture, cancelPointer }
+}
