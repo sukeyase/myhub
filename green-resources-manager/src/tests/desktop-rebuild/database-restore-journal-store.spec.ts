@@ -1247,7 +1247,40 @@ describe('database restore journal checkpoint public store', () => {
     expect(ownedFds.size).toBe(0)
   })
 
-  it('detects a real directory rename and same-path replacement after both read and write opens', () => {
+  it.runIf(process.platform === 'win32')('keeps a journal intact when Windows refuses to rename its open directory', () => {
+    const root = path.join(fixtureRoot, 'checkpoints')
+    const moved = path.join(fixtureRoot, 'locked-root-moved')
+    const slot = path.join(root, ID_A + '.r0.json')
+    fs.writeFileSync(slot, CANONICAL_A, 'utf8')
+    const baseRead = fs.readSync
+    let attempted = false
+    let deniedCode: string | undefined
+    fs.readSync = ((fd: number, buffer: Uint8Array, offset: number, length: number, position?: number | null) => {
+      if (!attempted && ownedFds.get(fd) === slot) {
+        attempted = true
+        try {
+          fs.renameSync(root, moved)
+        } catch (error) {
+          deniedCode = (error as NodeJS.ErrnoException).code
+          throw error
+        }
+      }
+      return baseRead(fd, buffer, offset, length, position)
+    }) as typeof fs.readSync
+    let result: StoreDecision
+    try {
+      result = readDatabaseRestoreJournalCheckpoint({ journalDirectory: root, expected: EXPECTED_A })
+    } finally {
+      fs.readSync = baseRead
+    }
+    expect(attempted).toBe(true)
+    expect(deniedCode).toBe('EPERM')
+    expect(result).toEqual({ ok: false, code: 'RESTORE_JOURNAL_FILE_READ_FAILED' })
+    expect(fs.existsSync(moved)).toBe(false)
+    expect(fs.readFileSync(slot, 'utf8')).toBe(CANONICAL_A)
+  })
+
+  it.skipIf(process.platform === 'win32')('detects a POSIX directory rename and replacement while its files are open', () => {
     const readRoot = path.join(fixtureRoot, 'read-root')
     const readMoved = path.join(fixtureRoot, 'read-root-moved')
     const writeRoot = path.join(fixtureRoot, 'write-root')

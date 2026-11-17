@@ -11,6 +11,8 @@ import { AudioFolder } from '../configs/resources/audioFolder'
 import { Other } from '../configs/resources/other'
 import { Website } from '../configs/resources/website'
 import { ResourceField } from '../configs/resources/base/ResourceField'
+import { BaseResources } from '../configs/resources/base/ResourcesDataBase'
+import { ref } from 'vue'
 
 /**
  * A mock storage binding object used in round-trip tests.
@@ -35,6 +37,11 @@ function roundTrip<T>(
 }
 
 describe('StorageBinding model persistence', () => {
+  it('keeps generated identity for empty IDs and unwraps Vue field references', () => {
+    expect(Game.fromJSON({ id: '' }).id.value).toEqual(expect.any(String))
+    expect(Game.fromJSON({ id: '' }).id.value).not.toBe('')
+    expect(BaseResources.extractPrimitiveValue(ref('stored-id'))).toBe('stored-id')
+  })
   // --- 1. Game.getSaveData() includes storageBinding field (null by default) ---
   it('Game.getSaveData() includes storageBinding field with null by default', () => {
     const game = new Game()

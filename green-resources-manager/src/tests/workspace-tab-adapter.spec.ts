@@ -78,10 +78,199 @@ function fakeElectron(loadError: Error | null = null, destroyError: Error | null
 
 afterEach(() => {
   restoreModuleLoader()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
 describe('workspace tab adapter real module seam', () => {
+  it('retains its WebContents owner when Electron detaches it from the disposed view', async () => {
+    const manager = loadManager(fakeElectron()).getTabManager(new FakeMainWindow(), true)
+    const tab = await manager.createTab('http://localhost:5173/', 'Disposed native owner')
+    const view = manager.nativeViews.get(tab.tabId) as FakeView
+    const contents = view.webContents
+    vi.spyOn(contents, 'destroy').mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        contents.destroyed = true
+        Object.defineProperty(view, 'webContents', { value: undefined })
+        contents.emit('destroyed')
+      })
+    })
+    expect(await manager.closeTab(tab.tabId)).toMatchObject({ success: true, activeTabId: 'home-tab' })
+    expect(manager.nativeViews.size).toBe(0)
+    expect(manager.nativeContents.size).toBe(0)
+    expect(contents.listenerCount('destroyed')).toBe(0)
+  })
+  it('retires the closed window owner and isolates a replacement from its captured old callback', async () => {
+    const managerModule = loadManager(fakeElectron(null, new Error('destroy failed'), false))
+    const window = new FakeMainWindow()
+    const externalResize = () => undefined
+    const externalClosed = () => undefined
+    window.on('resize', externalResize)
+    window.on('closed', externalClosed)
+    const manager = managerModule.getTabManager(window, true)
+    const capturedClosed = window.listeners('closed').find(listener => listener !== externalClosed)!
+    const tab = await manager.createTab('http://localhost:5173/', 'Old window')
+    const retained = manager.nativeViews.get(tab.tabId).webContents as FakeWebContents
+
+    try {
+      window.destroyed = true
+      window.emit('closed')
+      expect(manager.getTabSnapshot().tabs).toEqual([])
+      expect(window.listeners('resize')).toEqual([externalResize])
+      expect(window.listeners('closed')).toEqual([externalClosed])
+      expect(managerModule.drainRetiredManagers()).toEqual({ remaining: 1 })
+
+      const replacement = managerModule.getTabManager(new FakeMainWindow(), true)
+      expect(replacement).not.toBe(manager)
+      const newTab = await replacement.createTab()
+      capturedClosed()
+      expect(replacement.getActiveTabId()).toBe(newTab.tabId)
+      expect(await replacement.setActiveTab('home-tab')).toMatchObject({ success: true })
+
+      retained.destroyError = null
+      retained.destroyMarksDestroyed = true
+      expect(managerModule.drainRetiredManagers()).toEqual({ remaining: 0 })
+      expect(manager.nativeViews.size).toBe(0)
+    } finally {
+      retained.destroyError = null
+      retained.destroyMarksDestroyed = true
+      managerModule.drainRetiredManagers()
+    }
+  })
+
+  it('requires the current renderer ACK and rejects a superseded activation without mutating the replacement', async () => {
+    const window = new FakeMainWindow()
+    const manager = loadManager(fakeElectron()).getTabManager(window, true)
+    const actions = () => window.webContents.send.mock.calls.filter(([channel]) => channel === 'tab-action').map(([, action]) => action)
+    const first = manager.openFolderInTab({ folderId: 'first', pageId: 'games', mode: 'explicit-new-tab' })
+    const firstAction = actions()[0]
+    const second = manager.openFolderInTab({ folderId: 'second', pageId: 'games', mode: 'explicit-new-tab' })
+    const secondAction = actions()[1]
+
+    await expect(first).resolves.toMatchObject({ success: false, error: 'STALE_TAB_ACTIVATION' })
+    const beforeLateAck = manager.getTabSnapshot()
+    expect(manager.completeFolderRoute({ ...firstAction, routeKey: 'games:first' })).toMatchObject({ success: false, error: 'STALE_ROUTE_READY' })
+    expect(manager.getTabSnapshot()).toEqual(beforeLateAck)
+    expect(manager.completeFolderRoute({ ...secondAction, routeKey: 'games:wrong' })).toMatchObject({ success: false, error: 'ROUTE_MISMATCH' })
+    expect(manager.getActiveTabId()).toBe('home-tab')
+    expect(manager.completeFolderRoute({ ...secondAction, routeKey: 'games:second' })).toMatchObject({ success: true })
+    await expect(second).resolves.toMatchObject({ success: true, tabId: secondAction.tabId })
+    expect(manager.getTabSnapshot()).toMatchObject({ activeTabId: secondAction.tabId, pendingTabId: null, activeSurfaceStatus: 'confirmed' })
+  })
+
+  it('cancels a superseded navigation while retaining the committed route until the matching ACK', async () => {
+    const window = new FakeMainWindow()
+    const manager = loadManager(fakeElectron()).getTabManager(window, true)
+    const actions = () => window.webContents.send.mock.calls.filter(([channel]) => channel === 'tab-action').map(([, action]) => action)
+    const opening = manager.openFolderInTab({ folderId: 'root', pageId: 'games', mode: 'explicit-new-tab' })
+    const initial = actions()[0]
+    manager.completeFolderRoute({ ...initial, routeKey: 'games:root' })
+    await opening
+    const first = manager.navigateFolder({ tabId: initial.tabId, folderId: 'childa', pageId: 'games' })
+    const firstAction = actions()[1]
+    const second = manager.navigateFolder({ tabId: initial.tabId, folderId: 'childb', pageId: 'games' })
+    const secondAction = actions()[2]
+    await expect(first).resolves.toMatchObject({ success: false, error: 'STALE_FOLDER_NAVIGATION' })
+    const beforeLateAck = manager.getTabSnapshot()
+    expect(manager.completeFolderRoute({ ...firstAction, routeKey: 'games:childa' })).toMatchObject({ success: false, error: 'STALE_NAVIGATION' })
+    expect(manager.getTabSnapshot()).toEqual(beforeLateAck)
+    expect(manager.getTabSnapshot().tabs.find((tab: { id: string }) => tab.id === initial.tabId)).toMatchObject({ currentRouteKey: 'games:root', pendingRouteKey: 'games:childb' })
+    manager.completeFolderRoute({ ...secondAction, routeKey: 'games:childb' })
+    await expect(second).resolves.toMatchObject({ success: true, tabId: initial.tabId })
+    expect(manager.getTabSnapshot().tabs.find((tab: { id: string }) => tab.id === initial.tabId)).toMatchObject({ currentRouteKey: 'games:childb', pendingRouteKey: null })
+  })
+
+  it('expires an unacknowledged folder activation at ten seconds and removes its new pending tab', async () => {
+    vi.useFakeTimers()
+    const manager = loadManager(fakeElectron()).getTabManager(new FakeMainWindow(), true)
+    const opening = manager.openFolderInTab({ folderId: 'root', pageId: 'games', mode: 'explicit-new-tab' })
+    await vi.advanceTimersByTimeAsync(9999)
+    expect(manager.getTabSnapshot()).toMatchObject({ activeTabId: 'home-tab', activeSurfaceStatus: 'pending' })
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(opening).resolves.toMatchObject({ success: false, error: 'FOLDER_ROUTE_READY_TIMEOUT' })
+    expect(manager.getTabSnapshot()).toMatchObject({ activeTabId: 'home-tab', activeSurfaceStatus: 'confirmed', tabs: [{ id: 'home-tab' }] })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('expires folder navigation and waits for a fresh activation ACK to restore its committed route', async () => {
+    vi.useFakeTimers()
+    const window = new FakeMainWindow()
+    const manager = loadManager(fakeElectron()).getTabManager(window, true)
+    const actions = () => window.webContents.send.mock.calls.filter(([channel]) => channel === 'tab-action').map(([, action]) => action)
+    const opening = manager.openFolderInTab({ folderId: 'root', pageId: 'games', mode: 'explicit-new-tab' })
+    const initial = actions()[0]
+    manager.completeFolderRoute({ ...initial, routeKey: 'games:root' })
+    await opening
+    const navigating = manager.navigateFolder({ tabId: initial.tabId, folderId: 'child', pageId: 'games' })
+    const navigation = actions()[1]
+    await vi.advanceTimersByTimeAsync(10000)
+    await expect(navigating).resolves.toMatchObject({ success: false, error: 'FOLDER_NAVIGATION_TIMEOUT' })
+    const rollback = actions()[2]
+    expect(rollback).toMatchObject({ phase: 'activation', route: { folderId: 'root', pageId: 'games' } })
+    expect(manager.getTabSnapshot()).toMatchObject({ pendingTabId: initial.tabId, activeSurfaceStatus: 'pending' })
+    const beforeLateAck = manager.getTabSnapshot()
+    expect(manager.completeFolderRoute({ ...navigation, routeKey: 'games:child' }).success).toBe(false)
+    expect(manager.getTabSnapshot()).toEqual(beforeLateAck)
+    manager.completeFolderRoute({ ...rollback, routeKey: 'games:root' })
+    expect(manager.getTabSnapshot()).toMatchObject({ pendingTabId: null, activeSurfaceStatus: 'confirmed' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps the native owner and tab when destruction is still incomplete after its deadline', async () => {
+    vi.useFakeTimers()
+    const manager = loadManager(fakeElectron()).getTabManager(new FakeMainWindow(), true)
+    const tab = await manager.createTab('http://localhost:5173/', 'Held owner')
+    const contents = manager.nativeViews.get(tab.tabId).webContents as FakeWebContents
+    contents.destroyMarksDestroyed = false
+    const closing = manager.closeTab(tab.tabId)
+    await vi.advanceTimersByTimeAsync(2000)
+    await expect(closing).resolves.toMatchObject({ success: false, error: 'TAB_NATIVE_DESTROY_INCOMPLETE' })
+    expect(manager.nativeViews.has(tab.tabId)).toBe(true)
+    expect(manager.getTabSnapshot().tabs.some((candidate: { id: string }) => candidate.id === tab.tabId)).toBe(true)
+    expect(contents.listenerCount('destroyed')).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+    contents.destroyMarksDestroyed = true
+    expect(await manager.closeTab(tab.tabId)).toMatchObject({ success: true })
+    expect(manager.nativeViews.has(tab.tabId)).toBe(false)
+  })
+
+  it('ends a failed rollback after its own deadline with an unknown surface and no recurring timers', async () => {
+    vi.useFakeTimers()
+    const window = new FakeMainWindow()
+    const manager = loadManager(fakeElectron()).getTabManager(window, true)
+    const actions = () => window.webContents.send.mock.calls.filter(([channel]) => channel === 'tab-action').map(([, action]) => action)
+    const opening = manager.openFolderInTab({ folderId: 'root', pageId: 'games', mode: 'explicit-new-tab' })
+    const initial = actions()[0]
+    manager.completeFolderRoute({ ...initial, routeKey: 'games:root' })
+    await opening
+    const navigating = manager.navigateFolder({ tabId: initial.tabId, folderId: 'child', pageId: 'games' })
+    const navigation = actions()[1]
+    const rollback = manager.failFolderRoute({ ...navigation, code: 'ROUTE_LOAD_FAILED' })
+    await expect(navigating).resolves.toMatchObject({ success: false, error: 'ROUTE_LOAD_FAILED' })
+    expect(actions()).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(10000)
+    await expect(rollback).resolves.toEqual({ success: false, rolledBack: false, error: 'ACTIVATION_RESTORE_FAILED' })
+    expect(manager.getTabSnapshot()).toMatchObject({ activeSurfaceStatus: 'unknown', pendingTabId: null })
+    expect(actions()).toHaveLength(3)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('rejects a late failed load as a destroyed-manager operation without publishing new state', async () => {
+    let rejectLoad!: (error: Error) => void
+    const loadPromise = new Promise<void>((_resolve, reject) => { rejectLoad = reject })
+    const managerModule = loadManager(fakeElectron(null, null, true, loadPromise))
+    const window = new FakeMainWindow()
+    const manager = managerModule.getTabManager(window, true)
+    const creation = manager.createTab('http://localhost:5173/', 'Late failure')
+    managerModule.resetTabManager()
+    const sendsAfterReset = window.webContents.send.mock.calls.length
+    rejectLoad(new Error('late failed load'))
+    await expect(creation).resolves.toMatchObject({ success: false, error: 'TAB_MANAGER_DESTROYED' })
+    expect(manager.getTabSnapshot().tabs).toEqual([])
+    expect(window.webContents.send.mock.calls.length).toBe(sendsAfterReset)
+    expect(manager.nativeViews.size).toBe(0)
+  })
+
   it('creates asynchronously, projects kind, and closes current tab to its left neighbor', async () => {
     const managerModule = loadManager(fakeElectron())
     const window = new FakeMainWindow()

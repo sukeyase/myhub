@@ -899,12 +899,11 @@ describe('claimDatabaseRestoreRequestFile', () => {
     expect(fs.existsSync(claimFile(linkedAncestorRoot, secondRequestId))).toBe(false)
   })
 
-  it('rejects missing, directory, hard-linked, and symlinked request files without changing their targets', () => {
+  it('rejects missing, directory and hard-linked request files without changing their targets', () => {
     const directory = createOwnedDirectory()
     const missingId = validRequestId
     const directoryId = secondRequestId
     const hardlinkId = nextRequestId(2)
-    const symlinkId = nextRequestId(3)
     const directoryRequestPath = requestFile(directory, directoryId)
     fs.mkdirSync(directoryRequestPath)
 
@@ -914,11 +913,6 @@ describe('claimDatabaseRestoreRequestFile', () => {
     fs.writeFileSync(hardlinkSource, hardlinkBytes)
     fs.linkSync(hardlinkSource, hardlinkPath)
 
-    const symlinkTarget = path.join(directory, 'symlink-target.json')
-    const symlinkPath = requestFile(directory, symlinkId)
-    const symlinkBytes = Buffer.from(makeRequestText(symlinkId), 'utf8')
-    fs.writeFileSync(symlinkTarget, symlinkBytes)
-    fs.symlinkSync(symlinkTarget, symlinkPath, 'file')
 
     expect(
       claimDatabaseRestoreRequestFile(makeInput(directory, missingId)),
@@ -929,17 +923,34 @@ describe('claimDatabaseRestoreRequestFile', () => {
     expect(
       claimDatabaseRestoreRequestFile(makeInput(directory, hardlinkId)),
     ).toEqual(failure('RESTORE_REQUEST_FILE_INVALID'))
-    expect(
-      claimDatabaseRestoreRequestFile(makeInput(directory, symlinkId)),
-    ).toEqual(failure('RESTORE_REQUEST_FILE_INVALID'))
 
     expect(fs.readFileSync(hardlinkSource)).toEqual(hardlinkBytes)
-    expect(fs.readFileSync(symlinkTarget)).toEqual(symlinkBytes)
     expect(fs.existsSync(hardlinkPath)).toBe(true)
-    expect(fs.existsSync(symlinkPath)).toBe(true)
-    for (const requestId of [missingId, directoryId, hardlinkId, symlinkId]) {
+    for (const requestId of [missingId, directoryId, hardlinkId]) {
       expect(fs.existsSync(claimFile(directory, requestId))).toBe(false)
     }
+  })
+
+  it('rejects a file symlink without changing its target when the OS permits creating one', context => {
+    const directory = createOwnedDirectory()
+    const requestId = nextRequestId(3)
+    const target = path.join(directory, 'symlink-target.json')
+    const linked = requestFile(directory, requestId)
+    const bytes = Buffer.from(makeRequestText(requestId), 'utf8')
+    fs.writeFileSync(target, bytes)
+    try {
+      fs.symlinkSync(target, linked, 'file')
+    } catch (error) {
+      if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') {
+        context.skip()
+        return
+      }
+      throw error
+    }
+    expect(claimDatabaseRestoreRequestFile(makeInput(directory, requestId))).toEqual(failure('RESTORE_REQUEST_FILE_INVALID'))
+    expect(fs.readFileSync(target)).toEqual(bytes)
+    expect(fs.lstatSync(linked).isSymbolicLink()).toBe(true)
+    expect(fs.existsSync(claimFile(directory, requestId))).toBe(false)
   })
 
   it('rejects empty and oversized files but accepts exactly 65536 valid ASCII bytes', () => {
@@ -1440,18 +1451,16 @@ describe('claimDatabaseRestoreRequestFile', () => {
     expect(fs.existsSync(claimFile(directory, bodyId))).toBe(false)
   })
 
-  it('treats every existing marker form as already claimed and preserves the original object', () => {
+  it('treats ordinary, directory and malformed markers as claimed and preserves them', () => {
     const directory = createOwnedDirectory()
     const ordinaryId = validRequestId
     const directoryId = secondRequestId
     const malformedId = nextRequestId(50)
-    const linkId = nextRequestId(51)
     const ordinaryMarker = claimFile(directory, ordinaryId)
     const directoryMarker = claimFile(directory, directoryId)
     const malformedMarker = claimFile(directory, malformedId)
-    const linkMarker = claimFile(directory, linkId)
 
-    for (const requestId of [ordinaryId, directoryId, malformedId, linkId]) {
+    for (const requestId of [ordinaryId, directoryId, malformedId]) {
       writeRequest(directory, requestId)
     }
     const ordinaryMarkerBytes = Buffer.from('claimed\n', 'ascii')
@@ -1459,12 +1468,8 @@ describe('claimDatabaseRestoreRequestFile', () => {
     fs.mkdirSync(directoryMarker)
     const malformedBytes = Buffer.from('partial-marker-owned', 'ascii')
     fs.writeFileSync(malformedMarker, malformedBytes)
-    const linkTarget = path.join(directory, 'marker-link-target')
-    const linkTargetBytes = Buffer.from('owned-marker-target', 'ascii')
-    fs.writeFileSync(linkTarget, linkTargetBytes)
-    fs.symlinkSync(linkTarget, linkMarker, 'file')
 
-    for (const requestId of [ordinaryId, directoryId, malformedId, linkId]) {
+    for (const requestId of [ordinaryId, directoryId, malformedId]) {
       expect(
         claimDatabaseRestoreRequestFile(makeInput(directory, requestId)),
       ).toEqual(failure('RESTORE_REQUEST_ALREADY_CLAIMED'))
@@ -1473,8 +1478,28 @@ describe('claimDatabaseRestoreRequestFile', () => {
     expect(fs.readFileSync(ordinaryMarker)).toEqual(ordinaryMarkerBytes)
     expect(fs.statSync(directoryMarker).isDirectory()).toBe(true)
     expect(fs.readFileSync(malformedMarker)).toEqual(malformedBytes)
-    expect(fs.readFileSync(linkTarget)).toEqual(linkTargetBytes)
-    expect(fs.lstatSync(linkMarker).isSymbolicLink()).toBe(true)
+  })
+
+  it('preserves an existing symlink marker when the OS permits creating one', context => {
+    const directory = createOwnedDirectory()
+    const requestId = nextRequestId(51)
+    writeRequest(directory, requestId)
+    const target = path.join(directory, 'marker-link-target')
+    const linked = claimFile(directory, requestId)
+    const bytes = Buffer.from('owned-marker-target', 'ascii')
+    fs.writeFileSync(target, bytes)
+    try {
+      fs.symlinkSync(target, linked, 'file')
+    } catch (error) {
+      if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') {
+        context.skip()
+        return
+      }
+      throw error
+    }
+    expect(claimDatabaseRestoreRequestFile(makeInput(directory, requestId))).toEqual(failure('RESTORE_REQUEST_ALREADY_CLAIMED'))
+    expect(fs.readFileSync(target)).toEqual(bytes)
+    expect(fs.lstatSync(linked).isSymbolicLink()).toBe(true)
   })
 
   it('loops over marker short writes and leaves zero, thrown, or fsync-failed claims terminal', () => {

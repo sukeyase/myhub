@@ -1,257 +1,183 @@
 import { ResourceField } from './ResourceField.ts'
-import { cloneOpenWithJsonValue } from '../../../utils/resourceOpenWithSerialization.ts'
+import { cloneOpenWithJsonValue } from '../../../utils/resourceOpenWithSerialization'
+import { isRef } from 'vue'
 
-function isResourceRecord(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function copyResourceFieldValue(key: string, input: unknown): unknown {
-	if (key === 'openWith') return input === undefined ? undefined : cloneOpenWithJsonValue(input)
-
-	const value = BaseResources.extractPrimitiveValue(input)
-	if (key === 'parentFolderId') return typeof value === 'string' && value.trim() ? value : null
-
-	// Detach arrays and plain records received from IPC or a reactive collection row.
-	// Their nested values belong to the payload, including a literal key named "value".
-	return copyResourceData(value)
-}
-
-function copyResourceData(value: unknown, copies = new WeakMap<object, object>()): unknown {
-	if (!value || typeof value !== 'object') return value
-	const prototype = Object.getPrototypeOf(value)
-	if (prototype !== Array.prototype && prototype !== Object.prototype && prototype !== null) return value
-
-	const existing = copies.get(value)
-	if (existing) return existing
-	const copy = Array.isArray(value) ? [] : Object.create(prototype)
-	copies.set(value, copy)
-	const descriptors: Record<PropertyKey, PropertyDescriptor> = Object.getOwnPropertyDescriptors(value)
-	for (const key of Reflect.ownKeys(descriptors)) {
-		const descriptor = descriptors[key]
-		// Keep unusual data shapes visible to the field's own validator without invoking getters.
-		if ('value' in descriptor) descriptor.value = copyResourceData(descriptor.value, copies)
-	}
-	return Object.defineProperties(copy, descriptors)
-}
-
-/**
- * 资源显示文本配置接口
- */
 export interface ResourceDisplayTexts {
-	/**
-	 * 从未访问的默认文本（当没有访问记录时显示）
-	 */
-	neverAccessed: string
-
-	/**
-	 * 刚刚访问的文本（1分钟内）
-	 */
-	justAccessed: string
-
-	/**
-	 * 访问动作的文本（用于"X分钟前访问"等）
-	 */
-	accessAction: string
-
-	/**
-	 * 昨天访问的文本
-	 */
-	yesterdayAccessed: string
+  neverAccessed: string
+  justAccessed: string
+  accessAction: string
+  yesterdayAccessed: string
 }
 
-/**
- * 资源基类（抽象类）
- * 定义所有资源类型必须实现的基础字段
- * 子类必须实现或重写这些抽象属性
- */
+/** Copy stored values without evaluating accessors or changing their validation shape. */
+function cloneFieldValue(
+  value: unknown,
+  copies = new WeakMap<object, unknown>(),
+  rejectAccessors = false,
+): any {
+  if (value === null || typeof value !== 'object') return value
+  if (copies.has(value)) return copies.get(value)
+
+  const prototype = Object.getPrototypeOf(value)
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return value
+  const copy = Array.isArray(value) ? [] : Object.create(prototype)
+  if (Array.isArray(value) && Object.getPrototypeOf(copy) !== prototype) {
+    Object.setPrototypeOf(copy, prototype)
+  }
+  copies.set(value, copy)
+
+  for (const key of Reflect.ownKeys(value)) {
+    // Array length must be restored after its indexed properties, including holes.
+    if (Array.isArray(value) && key === 'length') continue
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (!descriptor) continue
+    if ('value' in descriptor) {
+      Object.defineProperty(copy, key, {
+        ...descriptor,
+        value: cloneFieldValue(descriptor.value, copies, rejectAccessors),
+      })
+    } else {
+      if (rejectAccessors) throw new TypeError('openWith must be JSON-compatible')
+      Object.defineProperty(copy, key, descriptor)
+    }
+  }
+  if (Array.isArray(value)) {
+    const length = Object.getOwnPropertyDescriptor(value, 'length')
+    if (length) Object.defineProperty(copy, 'length', length)
+  }
+  return copy
+}
+
+function detachedFieldData(key: string, value: unknown): any {
+  if (key === 'openWith') {
+    return cloneOpenWithJsonValue(cloneFieldValue(value, new WeakMap(), true))
+  }
+  return cloneFieldValue(value)
+}
+
+/** Shared fields and persistence boundaries for each resource model. */
 export abstract class BaseResources {
+  id = new ResourceField<string>({ saveable: true })
+  addedDate = new ResourceField<string>({ saveable: true })
+  rating = new ResourceField<number>({ saveable: true })
+  comment = new ResourceField<string>({ saveable: true })
+  isFavorite = new ResourceField<boolean>({ saveable: true })
+  storageBinding = new ResourceField<any>({ saveable: true, defaultValue: null })
+  parentFolderId = new ResourceField<string | null>({ saveable: true, defaultValue: null })
 
-	/**
-	 * 静态方法：获取显示文本配置
-	 * 子类可以覆盖此方法来自定义显示文本
-	 * 使用静态方法而不是静态字段，支持真正的多态
-	 * @returns 显示文本配置
-	 */
-	static getDisplayTexts(): ResourceDisplayTexts {
-		return {
-			neverAccessed: '从未访问',
-			justAccessed: '刚刚',
-			accessAction: '访问',
-			yesterdayAccessed: '昨天'
-		}
-	}
+  fileExists = new ResourceField<boolean>({ saveable: false })
+  isArchive = new ResourceField<boolean>({ saveable: false })
 
-	/**
-	 * 静态方法：获取卡片显示配置
-	 * 子类可以覆盖此方法来自定义卡片显示
-	 * @returns 卡片显示配置
-	 */
-	static getCardDisplayConfig(): any {
-		return null // 默认无配置，子类需要实现
-	}
+  abstract name: ResourceField<string>
+  abstract tags: ResourceField<string[]>
+  abstract description: ResourceField<string>
+  abstract resourcePath: ResourceField<string>
+  abstract resourceType: ResourceField<string>
+  abstract getSaveData(): any
 
-	/**
-	 * 静态方法：获取默认图标路径
-	 * 子类可以覆盖此方法来自定义默认图标
-	 * @returns 默认图标路径
-	 */
-	static getDefaultIcon(): string {
-		return './cover-placeholder.svg'
-	}
+  constructor() {
+    this.id.value = this.generateId()
+  }
 
-	/**
-	 * 静态方法：获取 action handler 名称
-	 * 子类可以覆盖此方法来自定义 action handler
-	 * 这个方法返回页面组件中处理资源打开/启动的方法名
-	 * @returns action handler 方法名
-	 */
-	static getActionHandlerName(): string | null {
-		// 如果子类定义了 actionConfig，返回其 handlerName
-		if ((this as any).actionConfig && (this as any).actionConfig.handlerName) {
-			return (this as any).actionConfig.handlerName
-		}
-		return null
-	}
+  protected generateId(): string {
+    return globalThis.crypto.randomUUID()
+  }
 
-	/**
-	 * 静态方法：返回可被刮削的字段名列表（从存档导入刮削库时只保存这些字段）
-	 * 子类应重写此方法，返回如 name、description、tags、resourcePath、coverPath 等
-	 * @returns 字段名数组，不包含 id
-	 */
-	static getScrapableFieldKeys(): string[] {
-		return []
-	}
+  protected extractSaveableFields(): Record<string, any> {
+    return BaseResources.getSaveableData(this)
+  }
 
-	//内部字段
+  /** Unwrap the outer field/ref chain; arrays and nested data remain intact. */
+  static extractPrimitiveValue(value: any): any {
+    const visited = new WeakSet<object>()
+    let current = value
+    while (current !== null && typeof current === 'object' && !Array.isArray(current)) {
+      if (visited.has(current)) break
+      visited.add(current)
+      if (isRef(current)) {
+        current = current.value
+        continue
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(current, 'value')
+      if (!descriptor || !('value' in descriptor)) break
+      // Read through the object so Vue records the field as a dependency.
+      current = current.value
+    }
+    return current
+  }
 
-	// 资源唯一标识符
-	id: ResourceField<string> = new ResourceField<string>({
-		saveable: true
-	})
+  static getSaveableData(resource: BaseResources): Record<string, any> {
+    const data: Record<string, any> = {}
+    for (const key of Object.getOwnPropertyNames(resource)) {
+      const descriptor = Object.getOwnPropertyDescriptor(resource, key)
+      if (!descriptor || !('value' in descriptor)) continue
+      const field = descriptor.value
+      if (!(field instanceof ResourceField) || field.saveable !== true) continue
+      const value = field.value === undefined ? field.defaultValue : field.value
+      Object.defineProperty(data, key, {
+        value: detachedFieldData(key, value),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
+    }
+    return data
+  }
 
-	/**
-	 * 是否存在文件
-	 */
-	fileExists: ResourceField<boolean> = new ResourceField<boolean>({
-		saveable: false
-	})
+  static fromJSON<T extends BaseResources>(this: new () => T, data: any): T {
+    const resource = new this()
+    if (data === null || typeof data !== 'object') return resource
 
-	/**
-	 * 添加日期
-	 */
-	addedDate: ResourceField<string> = new ResourceField<string>({
-		saveable: true
-	})
+    for (const key of Object.getOwnPropertyNames(resource)) {
+      const fieldDescriptor = Object.getOwnPropertyDescriptor(resource, key)
+      if (!fieldDescriptor || !('value' in fieldDescriptor)) continue
+      const field = fieldDescriptor.value
+      if (!(field instanceof ResourceField)) continue
 
-	/**
-	 * 评分
-	 */
-	rating: ResourceField<number> = new ResourceField<number>({
-		saveable: true
-	})
+      const inputDescriptor = Object.getOwnPropertyDescriptor(data, key)
+      if (!inputDescriptor || !('value' in inputDescriptor)) continue
+      let value = inputDescriptor.value
+      if (value === null || value === undefined) continue
+      if (key === 'openWith') {
+        // A JSON choice may itself have a literal `value` key.
+        if (value instanceof ResourceField) value = value.value
+      } else {
+        value = BaseResources.extractPrimitiveValue(value)
+      }
+      if (value === null || value === undefined) continue
+      if (key === 'id' && value === '') continue
 
-	/**
-	 * 评论
-	 */
-	comment: ResourceField<string> = new ResourceField<string>({
-		saveable: true
-	})
+      if (key === 'parentFolderId') {
+        field.value = typeof value === 'string' && value.trim().length > 0 ? value : null
+      } else {
+        field.value = detachedFieldData(key, value)
+      }
+    }
+    return resource
+  }
 
-	/**
-	 * 是否为收藏
-	 */
-	isFavorite: ResourceField<boolean> = new ResourceField<boolean>({
-		saveable: true
-	})
+  static getDisplayTexts(): ResourceDisplayTexts {
+    return {
+      neverAccessed: '从未访问',
+      justAccessed: '刚刚',
+      accessAction: '访问',
+      yesterdayAccessed: '昨天',
+    }
+  }
 
+  static getDefaultIcon(): string {
+    return './cover-placeholder.svg'
+  }
 
-	/**
-	 * 是否为压缩包文件
-	 */
-	isArchive: ResourceField<boolean> = new ResourceField<boolean>({
-			saveable: false
-		})
+  static getCardDisplayConfig(): any {
+    return null
+  }
 
-	storageBinding: ResourceField<any> = new ResourceField<any>({
-		saveable: true,
-		defaultValue: null
-	})
+  static getScrapableFieldKeys(): string[] {
+    return []
+  }
 
-	/**
-	 * 父文件夹 ID。
-	 * 无 editType — 不出现在普通资源编辑表单中。
-	 * 缺失 / null / 空字符串 / 非字符串归一为 null。
-	 */
-	parentFolderId: ResourceField<string | null> = new ResourceField<string | null>({
-		saveable: true,
-		defaultValue: null
-	})
-
-
-
-    //子类必须实现的字段
-	abstract tags: ResourceField<string[]> // 资源标签
-	abstract name: ResourceField<string> // 资源名称
-	abstract description: ResourceField<string> // 资源描述
-	abstract resourcePath: ResourceField<string> // 资源路径
-
-	abstract resourceType: ResourceField<string> // 资源类型
-
-	/**
-	 * 获取可保存的数据（纯 JSON 对象）
-	 * 子类必须实现此方法，返回可直接序列化的纯数据对象
-	 * @returns {any} 可保存的纯 JSON 对象
-	 */
-	abstract getSaveData(): any
-
-	/**
-	 * 生成唯一的资源ID
-	 * @returns {string} 资源ID
-	 */
-	protected generateId(): string {
-		return crypto.randomUUID()
-	}
-
-	/** Collect the resource fields into a detached record for callers using the generic serializer. */
-	protected extractSaveableFields(): Record<string, unknown> {
-		return BaseResources.getSaveableData(this)
-	}
-
-	constructor() {
-		this.id.value = this.generateId()
-	}
-
-	/** Read actual fields and legacy value wrappers. Arrays are data rather than wrappers. */
-	static extractPrimitiveValue(value: any): any {
-		if (value && typeof value === 'object' && !Array.isArray(value) && 'value' in value) {
-			return BaseResources.extractPrimitiveValue(value.value)
-		}
-		return value
-	}
-
-	static getSaveableData(instance: BaseResources): Record<string, unknown> {
-		const data: Record<string, unknown> = {}
-		for (const [key, field] of Object.entries(instance)) {
-			if (!(field instanceof ResourceField) || !field.saveable) continue
-			const value = field.value === undefined ? field.defaultValue : field.value
-			data[key] = copyResourceFieldValue(key, value)
-		}
-		return data
-	}
-
-	static fromJSON<T extends BaseResources>(this: new () => T, jsonData: unknown): T {
-		const instance = new this()
-		if (!isResourceRecord(jsonData)) return instance
-
-		for (const [key, field] of Object.entries(instance)) {
-			if (!(field instanceof ResourceField)) continue
-			const property = Object.getOwnPropertyDescriptor(jsonData, key)
-			const stored = property?.value
-			if (stored === undefined || stored === null) continue
-			const value = copyResourceFieldValue(key, stored)
-			if (key === 'id' && (value === undefined || value === null || value === '')) continue
-			field.value = value
-		}
-		return instance
-	}
+  static getActionHandlerName(): string | null {
+    return (this as any).actionConfig?.handlerName ?? null
+  }
 }

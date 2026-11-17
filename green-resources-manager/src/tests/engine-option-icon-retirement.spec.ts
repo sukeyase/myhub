@@ -23,19 +23,21 @@ describe('engine option icon retirement', () => {
     wrapper.unmount()
   })
 
-  it('keeps all twenty named engine entries selectable with a neutral glyph', () => {
+  it('keeps all 56 named engine entries selectable with a neutral glyph', () => {
     const options = new FormField_SelectEngine('engine').options as {name: string; icon: string}[]
     expect(options.some(option => option.icon === 'default.png')).toBe(false)
     const icons = [...new Set(options.map(option => option.icon).filter(Boolean))]
-    expect(icons).toHaveLength(20)
+    expect(options).toHaveLength(56)
+    expect(new Set(options.map(option => option.name)).size).toBe(56)
+    expect(icons).toEqual(['icon:software'])
     for (const icon of icons) {
       const wrapper = mount(EngineOptionIcon, { props: { icon } })
       expect(wrapper.find('img').exists()).toBe(false)
       expect(wrapper.get('svg').attributes('data-icon-key')).toBe('software')
       wrapper.unmount()
     }
-    expect(options.find(option => option.name === 'CryEngine')?.icon).toBe('')
-    expect(options.find(option => option.name === '其他')?.icon).toBe('')
+    expect(options.find(option => option.name === 'CryEngine')?.icon).toBe('icon:software')
+    expect(options.find(option => option.name === '其他')?.icon).toBe('icon:software')
   })
 
   it('ignores legacy and custom logo filenames when the option changes', async () => {
