@@ -1,14 +1,9 @@
 <template>
-  <div
-    v-if="visible"
-    class="tag-selection-panel"
-    @mousedown.stop
-  >
+  <div v-if="visible" class="tag-selection-panel" @mousedown.stop>
     <div class="tag-panel-header">
-      <h4>{{ title || '标签选择' }}</h4>
+      <h4>{{ panelTitle }}</h4>
     </div>
     <div class="tag-panel-body">
-      <!-- 搜索框（可选） -->
       <div v-if="showSearch" class="tag-search">
         <AppSearchField
           v-model="searchQuery"
@@ -21,190 +16,125 @@
         />
       </div>
 
-      <!-- 多区块：每个 FormField_Tags 一个区块，用各自 availableTags 数据源，点击填入对应字段 -->
-      <template v-if="tagFields && tagFields.length > 0">
-        <div
-          v-for="field in tagFields"
-          :key="field.key"
-          class="tag-list-section"
-        >
+      <template v-for="section in sections" :key="section.fieldKey">
+        <div v-if="section.fieldKey !== null || section.tags.length" class="tag-list-section">
           <div class="tag-list-title">
-            <span>{{ field.label }}</span>
-            <span class="tag-count-badge">{{ getFilteredAvailableTagsForField(field).length }}</span>
+            <span>{{ section.label }}</span>
+            <span class="tag-count-badge">{{ section.tags.length }}</span>
           </div>
-          <div v-if="getFilteredAvailableTagsForField(field).length > 0" class="tag-list">
+          <div v-if="section.tags.length" class="tag-list">
             <button
-              v-for="tagItem in getFilteredAvailableTagsForField(field)"
-              :key="field.key + '-' + getTagName(tagItem)"
+              v-for="tag in section.tags"
+              :key="tag.name"
               class="tag-item-btn"
               type="button"
-              :class="{ 'tag-item-selected': isTagSelectedInField(tagItem, field.currentTags) }"
-              :aria-pressed="isTagSelectedInField(tagItem, field.currentTags)"
-              @click="handleTagClickForField(tagItem, field.key)"
+              :class="{ 'tag-item-selected': tag.selected }"
+              :aria-pressed="tag.selected"
+              @click="selectTag(section.fieldKey, tag.name)"
             >
-              <span class="tag-name">{{ getTagName(tagItem) }}</span>
-              <span v-if="getTagCount(tagItem)" class="tag-count">{{ getTagCount(tagItem) }}</span>
-              <span v-if="isTagSelectedInField(tagItem, field.currentTags)" class="tag-check"><AppIcon name="check" decorative size="12" /></span>
+              <span class="tag-name">{{ tag.name }}</span>
+              <span v-if="tag.count" class="tag-count">{{ tag.count }}</span>
+              <span v-if="tag.selected" class="tag-check"><AppIcon name="check" decorative size="12" /></span>
             </button>
           </div>
           <div v-else class="tag-empty-state tag-empty-inline">
-            <p>{{ searchQuery.trim() ? '没有匹配的标签' : (emptyMessage || '暂无可用标签') }}</p>
+            <p>{{ emptyText }}</p>
           </div>
         </div>
-      </template>
-
-      <!-- 单区块（兼容旧用法：只传 currentTags + availableTags） -->
-      <template v-else>
-        <div v-if="filteredAvailableTags && filteredAvailableTags.length > 0" class="tag-list-section">
-          <div class="tag-list-title">
-            <span>{{ title || '标签选择' }}</span>
-            <span class="tag-count-badge">{{ filteredAvailableTags.length }}</span>
-          </div>
-          <div class="tag-list">
-            <button
-              v-for="tagItem in filteredAvailableTags"
-              :key="getTagName(tagItem)"
-              class="tag-item-btn"
-              type="button"
-              :class="{ 'tag-item-selected': isTagSelected(tagItem) }"
-              :aria-pressed="isTagSelected(tagItem)"
-              @click="handleTagClick(tagItem)"
-            >
-              <span class="tag-name">{{ getTagName(tagItem) }}</span>
-              <span v-if="getTagCount(tagItem)" class="tag-count">{{ getTagCount(tagItem) }}</span>
-              <span v-if="isTagSelected(tagItem)" class="tag-check"><AppIcon name="check" decorative size="12" /></span>
-            </button>
-          </div>
-        </div>
-
         <div v-else class="tag-empty-state">
-          <p>{{ searchQuery.trim() ? '没有匹配的标签' : (emptyMessage || '暂无可用标签') }}</p>
-
+          <p>{{ emptyText }}</p>
         </div>
       </template>
     </div>
   </div>
 </template>
 
-<script lang="ts">
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from './common/AppIcon.vue'
 import AppSearchField from './common/AppSearchField.vue'
 
-export default {
-  name: 'TagSelectionPanel',
-  components: { AppIcon, AppSearchField },
-  props: {
-    visible: {
-      type: Boolean,
-      default: false
-    },
-    title: {
-      type: String,
-      default: '标签选择'
-    },
-    /** 多区块模式：每个 FormField_Tags 一个区块，点击填入对应 key 的字段；每项可带 availableTags 使用各自数据源 */
-    tagFields: {
-      type: Array as () => { key: string; label: string; currentTags: string[]; availableTags?: (string | { name: string; count?: number })[] }[],
-      default: () => []
-    },
-    /** 单区块模式（与 tagFields 二选一） */
-    currentTags: {
-      type: Array as () => string[],
-      default: () => []
-    },
-    availableTags: {
-      type: Array as () => (string | { name: string; count?: number })[],
-      default: () => []
-    },
-    showSearch: {
-      type: Boolean,
-      default: true
-    },
-    searchPlaceholder: {
-      type: String,
-      default: '搜索标签...'
-    },
-    emptyMessage: {
-      type: String,
-      default: '暂无可用标签，可在表单中输入新标签'
-    }
-  },
-  emits: ['select-tag'],
-  setup(props, { emit }) {
-    const searchQuery = ref('')
+defineOptions({ name: 'TagSelectionPanel' })
 
-    // 过滤可用标签
-    const filteredAvailableTags = computed(() => {
-      if (!props.availableTags || props.availableTags.length === 0) {
-        return []
-      }
-      if (!searchQuery.value.trim()) {
-        return props.availableTags
-      }
-      const query = searchQuery.value.toLowerCase().trim()
-      return props.availableTags.filter((tag: string | { name: string; count?: number }) => {
-        const tagName = typeof tag === 'string' ? tag : tag.name
-        return tagName.toLowerCase().includes(query)
-      })
-    })
+type AvailableTag = string | { name: string; count?: number }
 
-    // 获取标签名称
-    const getTagName = (tag: string | { name: string; count?: number }): string => {
-      return typeof tag === 'string' ? tag : tag.name
-    }
+interface TagField {
+  key: string
+  label: string
+  currentTags: string[]
+  availableTags?: AvailableTag[]
+}
 
-    // 获取标签数量
-    const getTagCount = (tag: string | { name: string; count?: number }): number | null => {
-      return typeof tag === 'object' && tag.count !== undefined ? tag.count : null
-    }
+const props = withDefaults(defineProps<{
+  visible?: boolean
+  title?: string
+  tagFields?: TagField[]
+  currentTags?: string[]
+  availableTags?: AvailableTag[]
+  showSearch?: boolean
+  searchPlaceholder?: string
+  emptyMessage?: string
+}>(), {
+  visible: false,
+  title: '标签选择',
+  tagFields: () => [],
+  currentTags: () => [],
+  availableTags: () => [],
+  showSearch: true,
+  searchPlaceholder: '搜索标签...',
+  emptyMessage: '暂无可用标签，可在表单中输入新标签',
+})
 
-    // 检查标签是否已选中（单区块）
-    const isTagSelected = (tag: string | { name: string; count?: number }): boolean => {
-      const tagName = getTagName(tag)
-      return props.currentTags.includes(tagName)
-    }
+const emit = defineEmits<{ 'select-tag': [selection: string | { fieldKey: string; tag: string }] }>()
+const searchQuery = ref('')
+const panelTitle = computed(() => props.title || '标签选择')
+const query = computed(() => searchQuery.value.trim().toLowerCase())
+const emptyText = computed(() => (
+  query.value ? '没有匹配的标签' : props.emptyMessage || '暂无可用标签'
+))
 
-    // 检查标签在指定字段的 currentTags 中是否已选中（多区块）
-    const isTagSelectedInField = (tag: string | { name: string; count?: number }, currentTags: string[]): boolean => {
-      const tagName = getTagName(tag)
-      return Array.isArray(currentTags) && currentTags.includes(tagName)
-    }
+function readTags(values: AvailableTag[]) {
+  return values.map(value => {
+    const name = typeof value === 'string' ? value : value.name
+    const count = typeof value === 'string' ? undefined : value.count
+    return { name, count, searchName: name.toLowerCase() }
+  })
+}
 
-    // 处理标签点击（单区块）
-    const handleTagClick = (tag: string | { name: string; count?: number }) => {
-      emit('select-tag', getTagName(tag))
-    }
-
-    // 处理标签点击（多区块）：带上 fieldKey，填入对应区域
-    const handleTagClickForField = (tag: string | { name: string; count?: number }, fieldKey: string) => {
-      emit('select-tag', { fieldKey, tag: getTagName(tag) })
-    }
-
-    // 多区块时每个区块用各自数据源，再按搜索过滤
-    const getFilteredAvailableTagsForField = (field: { availableTags?: (string | { name: string; count?: number })[] }) => {
-      const source = (field.availableTags != null && Array.isArray(field.availableTags)) ? field.availableTags : props.availableTags
-      if (!source || source.length === 0) return []
-      if (!searchQuery.value.trim()) return source
-      const query = searchQuery.value.toLowerCase().trim()
-      return source.filter((tag: string | { name: string; count?: number }) => {
-        const tagName = typeof tag === 'string' ? tag : tag.name
-        return tagName.toLowerCase().includes(query)
-      })
-    }
-
-    return {
-      searchQuery,
-      filteredAvailableTags,
-      getFilteredAvailableTagsForField,
-      getTagName,
-      getTagCount,
-      isTagSelected,
-      isTagSelectedInField,
-      handleTagClick,
-      handleTagClickForField
-    }
+const defaultTags = computed(() => readTags(props.availableTags))
+const availableSections = computed(() => {
+  if (!props.tagFields?.length) {
+    return [{
+      fieldKey: null,
+      label: panelTitle.value,
+      tags: defaultTags.value,
+      currentTags: props.currentTags,
+    }]
   }
+
+  return props.tagFields.map(field => ({
+    fieldKey: field.key,
+    label: field.label,
+    tags: Array.isArray(field.availableTags) ? readTags(field.availableTags) : defaultTags.value,
+    currentTags: field.currentTags,
+  }))
+})
+
+const sections = computed(() => {
+  const text = query.value
+  return availableSections.value.map(({ fieldKey, label, tags, currentTags }) => {
+    const selected = new Set(currentTags)
+    const visibleTags = []
+    for (const tag of tags) {
+      if (text && !tag.searchName.includes(text)) continue
+      visibleTags.push({ name: tag.name, count: tag.count, selected: selected.has(tag.name) })
+    }
+    return { fieldKey, label, tags: visibleTags }
+  })
+})
+
+function selectTag(fieldKey: string | null, tag: string) {
+  emit('select-tag', fieldKey === null ? tag : { fieldKey, tag })
 }
 </script>
 

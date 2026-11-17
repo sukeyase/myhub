@@ -238,10 +238,11 @@ describe('resource-open-with video and episode consumers', () => {
       global: { plugins: [messages], stubs: { AppIcon: true } },
     })
 
-    await wrapper.find('.folder-video-card').trigger('contextmenu', { button: 2 })
+    await wrapper.find('.folder-video-card').trigger('contextmenu', { button: 2, clientX: 32, clientY: 48 })
     let emitted = wrapper.emitted('open-with')
     expect(emitted).toHaveLength(1)
     expect(emitted?.[0]?.[0]).toBeInstanceOf(MouseEvent)
+    expect(emitted?.[0]?.[0]).toMatchObject({ button: 2, clientX: 32, clientY: 48 })
     expect(sameResourceObjectReference(emitted?.[0]?.[1], episode)).toBe(true)
 
     await wrapper.find('.open-with-btn').trigger('click')
@@ -251,5 +252,51 @@ describe('resource-open-with video and episode consumers', () => {
     expect(sameResourceObjectReference(emitted?.[1]?.[1], episode)).toBe(true)
     wrapper.unmount()
     await flushPromises()
+  })
+
+  it('keeps an episode button with its path after reorder and loads its thumbnail lazily', async () => {
+    const messages = createI18n({
+      legacy: false,
+      locale: 'en',
+      messages: { en: { settings: { openWith: { temporary: { title: 'Open once' } } } } },
+    })
+    const first: FolderVideo = {
+      name: 'Episode 01', path: 'D:/owned/episode-01.mp4', size: 1,
+      thumbnail: 'file:///owned/episode-01.jpg', isGeneratingThumbnail: false,
+    }
+    const second: FolderVideo = {
+      name: 'Episode 02', path: 'D:/owned/episode-02.mp4', size: 2,
+      thumbnail: null, isGeneratingThumbnail: true,
+    }
+    const handleThumbnailError = vi.fn()
+    const wrapper = mount(FolderVideosGrid, {
+      attachTo: document.body,
+      props: { videos: [first, second], getThumbnailUrl: (path: string) => path, handleThumbnailError },
+      global: { plugins: [messages], stubs: { AppIcon: true } },
+    })
+
+    try {
+      const firstOpener = wrapper.get<HTMLButtonElement>('.open-with-btn').element
+      firstOpener.focus()
+      await wrapper.setProps({ videos: [second, first] })
+
+      const cards = wrapper.findAll('.folder-video-card')
+      expect(cards[0].text()).toContain('Episode 02')
+      expect(cards[0].get('button.generate-thumbnail-btn').attributes('disabled')).toBeDefined()
+      expect(cards[1].get('button.open-with-btn').element).toBe(firstOpener)
+      expect(document.activeElement).toBe(firstOpener)
+
+      const thumbnail = cards[1].get('img')
+      expect(thumbnail.attributes()).toMatchObject({ loading: 'lazy', decoding: 'async' })
+      await thumbnail.trigger('error')
+      expect(handleThumbnailError).toHaveBeenCalledExactlyOnceWith(expect.any(Event))
+      await cards[1].get('.play-btn').trigger('click')
+      expect(sameResourceObjectReference(wrapper.emitted('play-video')?.[0]?.[0], first)).toBe(true)
+      await cards[1].get('.generate-thumbnail-btn').trigger('click')
+      expect(sameResourceObjectReference(wrapper.emitted('generate-thumbnail')?.[0]?.[0], first)).toBe(true)
+      expect(wrapper.emitted('generate-thumbnail')?.[0]?.[1]).toBe(1)
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

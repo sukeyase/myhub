@@ -1,266 +1,173 @@
 <template>
-  <div class="folder-videos-section">
+  <section ref="episodeSection" class="folder-videos-section">
     <h4>文件夹中的视频 ({{ videos.length }} 个)</h4>
-    <div class="folder-videos-grid" v-if="videos.length > 0">
-      <div 
-        v-for="(video, index) in videos" 
-        :key="index"
+    <div v-if="videos.length" class="folder-videos-grid">
+      <AppCard
+        v-for="(video, index) in videos"
+        :key="video.path"
         class="folder-video-card"
-        @contextmenu.prevent.stop="handleOpenWith($event, video)"
+        :shadow="false"
+        @contextmenu.prevent.stop="emit('open-with', $event, video)"
       >
-        <div class="folder-video-thumbnail-wrapper">
-          <div class="folder-video-thumbnail" v-if="video.thumbnail">
-            <img 
-              :src="getThumbnailUrl(video.thumbnail)" 
-              :alt="video.name" 
-              @error="(event: Event) => handleThumbnailError(event)"
-            >
-          </div>
-          <div class="folder-video-thumbnail placeholder" v-else>
-            <AppIcon name="video" decorative size="32" />
-          </div>
-          <div class="video-overlay">
-            <button
-              class="overlay-action-button play-btn"
-              @click.stop="handlePlayVideo(video)"
-              title="播放视频"
-            >
-              <AppIcon name="play" decorative size="20" />
-            </button>
-          </div>
+        <div class="folder-video-preview">
+          <img
+            v-if="video.thumbnail"
+            :key="video.thumbnail"
+            :src="getThumbnailUrl(video.thumbnail)"
+            :alt="video.name"
+            loading="lazy"
+            decoding="async"
+            @error="handleThumbnailError"
+          >
+          <AppIcon v-else name="video" decorative size="32" />
         </div>
         <div class="folder-video-info">
           <div class="video-name" :title="video.name">{{ video.name }}</div>
           <div class="video-actions">
-            <button
-              type="button"
-              class="action-button open-with-btn"
+            <AppButton
+              class="play-btn"
+              type="secondary"
+              icon="play"
+              aria-label="播放视频"
+              title="播放视频"
+              @click.stop="emit('play-video', video)"
+            />
+            <AppButton
+              class="open-with-btn"
+              type="tertiary"
+              icon="more"
               :aria-label="$t('settings.openWith.temporary.title')"
               :title="$t('settings.openWith.temporary.title')"
-              @click.stop="handleOpenWith($event, video)"
-            >
-              <AppIcon name="more" decorative size="18" />
-            </button>
-            <button 
-              class="action-button generate-thumbnail-btn" 
-              @click.stop="handleGenerateThumbnail(video, index)"
+              @click.stop="emit('open-with', $event, video)"
+            />
+            <AppButton
+              class="generate-thumbnail-btn"
+              type="tertiary"
+              :icon="video.isGeneratingThumbnail ? 'spinner' : 'camera'"
               :disabled="video.isGeneratingThumbnail"
+              :aria-label="video.thumbnail ? '重新生成缩略图' : '生成缩略图'"
               :title="video.thumbnail ? '重新生成缩略图' : '生成缩略图'"
-            >
-              <AppIcon v-if="video.isGeneratingThumbnail" name="spinner" decorative size="16" />
-              <AppIcon v-else name="camera" decorative size="16" />
-            </button>
+              @click.stop="emit('generate-thumbnail', video, index)"
+            />
           </div>
         </div>
-      </div>
+      </AppCard>
     </div>
-    <div v-else class="no-videos">
-      <p>该文件夹中没有找到视频文件</p>
-    </div>
-  </div>
+    <p v-else class="no-videos">该文件夹中没有找到视频文件</p>
+  </section>
 </template>
 
-<script lang="ts">
+<script setup lang="ts">
+import { onBeforeUpdate, onUpdated, ref } from 'vue'
+import AppButton from '../common/AppButton.vue'
+import AppCard from '../common/AppCard.vue'
 import AppIcon from '../common/AppIcon.vue'
 import type { FolderVideo } from '../../types/video'
 
-export default {
-  name: 'FolderVideosGrid',
-  components: { AppIcon },
-  props: {
-    videos: {
-      type: Array as () => FolderVideo[],
-      required: true
-    },
-    getThumbnailUrl: {
-      type: Function,
-      required: true
-    },
-    handleThumbnailError: {
-      type: Function,
-      required: true
-    }
-  },
-  emits: ['play-video', 'generate-thumbnail', 'open-with'],
-  methods: {
-    handlePlayVideo(video: FolderVideo) {
-      this.$emit('play-video', video)
-    },
-    handleOpenWith(event: MouseEvent, video: FolderVideo) {
-      this.$emit('open-with', event, video)
-    },
-    handleGenerateThumbnail(video: FolderVideo, index: number) {
-      this.$emit('generate-thumbnail', video, index)
-    }
+defineOptions({ name: 'FolderVideosGrid' })
+defineProps<{
+  videos: FolderVideo[]
+  getThumbnailUrl: (thumbnail: string) => string
+  handleThumbnailError: (event: Event) => void
+}>()
+const emit = defineEmits<{
+  'play-video': [video: FolderVideo]
+  'generate-thumbnail': [video: FolderVideo, index: number]
+  'open-with': [event: MouseEvent, video: FolderVideo]
+}>()
+
+const episodeSection = ref<HTMLElement | null>(null)
+let focusedButton: HTMLButtonElement | null = null
+
+onBeforeUpdate(() => {
+  const active = document.activeElement
+  focusedButton = active instanceof HTMLButtonElement && episodeSection.value?.contains(active) ? active : null
+})
+
+onUpdated(() => {
+  // A keyed episode can move in the grid without transferring focus to a different episode.
+  if (focusedButton?.isConnected && document.activeElement === document.body) {
+    focusedButton.focus({ preventScroll: true })
   }
-}
+  focusedButton = null
+})
 </script>
 
 <style scoped>
 .folder-videos-section {
-  margin-top: 20px;
-  padding: 20px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
+  display: grid;
+  gap: var(--spacing-md);
+  min-inline-size: 0;
+  margin-block-start: var(--spacing-lg);
 }
 
 .folder-videos-section h4 {
-  margin: 0 0 20px 0;
+  margin: 0;
   color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
 }
 
 .folder-videos-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 16px;
-  max-height: 500px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--spacing-md);
+  max-block-size: 500px;
   overflow-y: auto;
-  padding: 4px;
+  padding: var(--spacing-xs);
 }
 
-.folder-video-card {
-  background: var(--bg-primary);
-  border-radius: 8px;
+.folder-videos-grid > .folder-video-card {
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  transition: all 0.3s ease;
-  cursor: pointer;
+  padding: 0;
 }
 
-.folder-video-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 16px var(--shadow-medium);
-  border-color: var(--accent-color);
-}
-
-.folder-video-thumbnail-wrapper {
-  position: relative;
-  width: 100%;
-  padding-top: 56.25%; /* 16:9 aspect ratio */
+.folder-video-preview {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
   background: var(--bg-secondary);
+  color: var(--text-secondary);
 }
 
-.folder-video-thumbnail {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.folder-video-thumbnail img {
-  width: 100%;
-  height: 100%;
+.folder-video-preview img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
   object-fit: cover;
 }
 
-.folder-video-thumbnail.placeholder {
-  background: var(--bg-tertiary);
-  color: var(--text-tertiary);
-  font-size: 48px;
-}
-
-.video-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.folder-video-card:hover .video-overlay {
-  opacity: 1;
-}
-
-.overlay-action-button {
-  background: rgba(255, 255, 255, 0.9);
-  border: none;
-  border-radius: 50%;
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-size: 20px;
-  transition: all 0.3s ease;
-}
-
-.overlay-action-button:hover {
-  background: white;
-  transform: scale(1.1);
-}
-
 .folder-video-info {
-  padding: 12px;
+  display: grid;
+  gap: var(--spacing-sm);
+  min-inline-size: 0;
+  padding: var(--spacing-sm);
 }
 
 .video-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-  margin-bottom: 8px;
   overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .video-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
 }
 
-.action-button {
-  padding: 4px 8px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 14px;
-  transition: all 0.2s;
-}
-
-.open-with-btn {
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.action-button:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: var(--accent-color);
-}
-
-.action-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.video-actions > button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
 }
 
 .no-videos {
-  padding: 40px;
-  text-align: center;
-  color: var(--text-tertiary);
-}
-
-.no-videos p {
   margin: 0;
-  font-size: 14px;
+  padding: var(--spacing-lg);
+  color: var(--text-secondary);
 }
 </style>
-

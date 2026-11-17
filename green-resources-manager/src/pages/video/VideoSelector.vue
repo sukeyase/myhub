@@ -16,37 +16,36 @@
     </div>
     
     <div class="video-grid">
-      <div 
-        v-for="video in videos" 
+      <button
+        v-for="{ video, thumbnailKey, thumbnailUrl, durationText, selected } in selectableCards"
         :key="video.id"
+        type="button"
         class="video-item"
-        :class="{ 'selected': isSelected(video.id) }"
-        role="button"
-        tabindex="0"
-        :aria-pressed="isSelected(video.id)"
-        @keydown.enter.prevent="toggleSelection(video.id)"
-        @keydown.space.prevent="toggleSelection(video.id)"
+        :class="{ selected }"
+        :aria-pressed="selected"
         @click="toggleSelection(video.id)"
       >
-        <div class="video-thumbnail">
+        <span class="video-thumbnail">
           <img
-            :key="videoThumbKey(video)"
-            :src="getThumbnailUrl(video.thumbnail)"
-            :alt="video.name"
+            :key="thumbnailKey"
+            :src="thumbnailUrl"
+            alt=""
+            loading="lazy"
+            decoding="async"
             @error="handleImageError"
           >
-          <div class="selection-overlay">
-            <div class="checkbox" :class="{ 'checked': isSelected(video.id) }">
-              <span v-if="isSelected(video.id)" class="checkmark"><AppIcon name="check" decorative size="14" /></span>
-            </div>
-          </div>
-        </div>
-        <div class="video-info">
-          <h5 class="video-title">{{ video.name }}</h5>
-          <p v-if="video.series" class="video-series">{{ video.series }}</p>
-          <p v-if="video.duration" class="video-duration">{{ formatDuration(video.duration) }}</p>
-        </div>
-      </div>
+          <span class="selection-overlay" aria-hidden="true">
+            <span class="checkbox" :class="{ checked: selected }">
+              <span v-if="selected" class="checkmark"><AppIcon name="check" decorative size="14" /></span>
+            </span>
+          </span>
+        </span>
+        <span class="video-info">
+          <span class="video-title">{{ video.name }}</span>
+          <span v-if="video.series" class="video-series">{{ video.series }}</span>
+          <span v-if="video.duration" class="video-duration">{{ durationText }}</span>
+        </span>
+      </button>
     </div>
     
     <div v-if="videos.length === 0" class="empty-state">
@@ -86,17 +85,28 @@ export default {
       _releaseThemeLease: null // 主题资产租约 disposer（created acquire / beforeUnmount release）
     }
   },
+  computed: {
+    videoCards() {
+      const themeId = getThemePack()
+      const themeCover = resolveCover('video', { themeId })
+      return this.videos.map(video => {
+        const { id, thumbnail, duration } = video
+        const localCover = typeof thumbnail === 'string' ? localCoverUrl(thumbnail) : ''
+        return {
+          video,
+          // A changed source or theme starts a new image fallback lifecycle.
+          thumbnailKey: `${id ?? ''}::${thumbnail || ''}::${themeId}`,
+          thumbnailUrl: localCover || themeCover,
+          durationText: duration ? formatVideoDuration(duration, '') : '',
+        }
+      })
+    },
+    selectableCards() {
+      const selectedIds = new Set(this.selectedVideos)
+      return this.videoCards.map(card => ({ ...card, selected: selectedIds.has(card.video.id) }))
+    }
+  },
   methods: {
-    // 缩略图 img key（方法，随每次渲染重新求值）：视频身份 + 缩略图来源 + 当前主题包。
-    // 来源或主题包变化时重新创建 img，避免复用旧图片元素的 FSM 终态。只读 getThemePack()，不 acquire。
-    videoThumbKey(video) {
-      return `${video?.id ?? ''}::${video?.thumbnail || ''}::${getThemePack()}`
-    },
-
-    isSelected(videoId) {
-      return this.selectedVideos.includes(videoId)
-    },
-    
     toggleSelection(videoId) {
       const newSelection = [...this.selectedVideos]
       const index = newSelection.indexOf(videoId)
@@ -114,11 +124,6 @@ export default {
       this.$emit('update:selectedVideos', [])
     },
     
-    getThumbnailUrl(thumbnail) {
-      return (typeof thumbnail === 'string' ? localCoverUrl(thumbnail) : '')
-        || resolveCover('video', { themeId: getThemePack() })
-    },
-
     handleImageError(event) {
       // 有限回退状态机：用户封面失败 → 当前主题封面 → ./cover-placeholder.svg → 隐藏终止
       const img = event?.currentTarget || event?.target
@@ -126,10 +131,6 @@ export default {
       applyCoverFallback(img, {
         themeCoverPath: resolveCover('video', { themeId: getThemePack() })
       })
-    },
-    
-    formatDuration(minutes) {
-      return formatVideoDuration(minutes, '')
     }
   },
   created() {
@@ -209,6 +210,10 @@ export default {
 .video-item {
   display: flex;
   flex-direction: column;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   background: var(--bg-secondary);
   border: 2px solid var(--border-color);
   border-radius: 8px;

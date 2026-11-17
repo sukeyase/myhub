@@ -31,21 +31,25 @@ const fake = vi.hoisted(() => {
   return { state }
 })
 
-vi.mock('../composables/themeAssets/useThemeAssets', () => ({
-  acquireThemeAssets: vi.fn(() => {
-    fake.state.acquireCalls += 1
-    const d = vi.fn()
-    fake.state.disposers.push(d)
-    return d
-  }),
-  getThemePack: vi.fn(() => fake.state.theme),
-  getThemePackRef: vi.fn(() => ({ get value() { return fake.state.theme } })),
-  useThemePack: vi.fn(),
-  useThemeCover: vi.fn(),
-  useThemeEmptyState: vi.fn(),
-  useThemeAppMark: vi.fn(),
-  __resetThemeAssetsForTest: vi.fn(),
-}))
+vi.mock('../composables/themeAssets/useThemeAssets', async () => {
+  const { reactive } = await import('vue')
+  fake.state = reactive(fake.state)
+  return {
+    acquireThemeAssets: vi.fn(() => {
+      fake.state.acquireCalls += 1
+      const d = vi.fn()
+      fake.state.disposers.push(d)
+      return d
+    }),
+    getThemePack: vi.fn(() => fake.state.theme),
+    getThemePackRef: vi.fn(() => ({ get value() { return fake.state.theme } })),
+    useThemePack: vi.fn(),
+    useThemeCover: vi.fn(),
+    useThemeEmptyState: vi.fn(),
+    useThemeAppMark: vi.fn(),
+    __resetThemeAssetsForTest: vi.fn(),
+  }
+})
 
 const FIVE_COMPONENT_FILES = [
   'src/components/MediaCard.vue',
@@ -130,9 +134,9 @@ function mountComicViewer(props: Record<string, any> = {}) {
   }))
 }
 
-function mountVideoSelector(videos: any[] = []) {
+function mountVideoSelector(videos: any[] = [], selectedVideos: Array<string | number> = [], title = '选择视频') {
   return track(mount(VideoSelector, {
-    props: { videos, selectedVideos: [] },
+    props: { videos, selectedVideos, title },
     attachTo: document.body,
   }))
 }
@@ -342,6 +346,67 @@ describe('B4 封面迁移 — 各组件默认封面', () => {
     const w = mountVideoSelector([{ id: 'v1', name: '视频1', thumbnail: '' }])
     const img = w.find('img')
     expect(img.attributes('src')).toBe('themes/a/covers/video.svg')
+  })
+
+  it('VideoSelector 线性读取选中编号，更新选中状态时复用缩略图', async () => {
+    let idReads = 0
+    let thumbnailReads = 0
+    const selectedIds = Array.from({ length: 60 }, (_, index) => `v${index * 2}`)
+    const observedIds = new Proxy(selectedIds, {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) idReads += 1
+        return Reflect.get(target, property, receiver)
+      },
+    })
+    const videos = Array.from({ length: 120 }, (_, index) => ({
+      id: `v${index}`,
+      name: `视频 ${index}`,
+      get thumbnail() {
+        thumbnailReads += 1
+        return ''
+      },
+    }))
+
+    const w = mountVideoSelector()
+    await w.setProps({ videos, selectedVideos: observedIds })
+    expect(idReads).toBe(selectedIds.length)
+    expect(thumbnailReads).toBe(videos.length)
+    const images = w.findAll('img')
+    expect(images).toHaveLength(videos.length)
+    expect(images.every(img => img.attributes('loading') === 'lazy')).toBe(true)
+
+    await w.setProps({ selectedVideos: ['v1'] })
+    expect(thumbnailReads).toBe(videos.length)
+    expect(w.findAll('[aria-pressed="true"]').map(button => button.text())).toEqual(['视频 1'])
+    expect(w.findAll('img').every((img, index) => img.element === images[index].element)).toBe(true)
+  })
+
+  it('VideoSelector 保留来序、编号类型和多选操作', async () => {
+    const videos = [
+      { id: 9, name: '末场', series: '系列', duration: 2 },
+      { id: '9', name: '序章', thumbnail: '' },
+      { id: '7', name: '中场', thumbnail: '' },
+    ]
+    const initialIds = ['9', 'external', '9']
+    const w = mountVideoSelector(videos, initialIds, '加入合辑')
+    const buttons = w.findAll<HTMLButtonElement>('button.video-item')
+
+    expect(w.get('h4').text()).toBe('加入合辑')
+    expect(buttons.map(button => button.get('.video-title').text())).toEqual(['末场', '序章', '中场'])
+    expect(buttons.map(button => button.attributes('aria-pressed'))).toEqual(['false', 'true', 'false'])
+    expect(buttons.every(button => button.element.type === 'button')).toBe(true)
+    expect(buttons[0].get('.video-series').text()).toBe('系列')
+    expect(buttons[0].get('.video-duration').text()).toBe('02:00')
+
+    await buttons[1].trigger('click')
+    await buttons[0].trigger('click')
+    await w.get('.btn-clear').trigger('click')
+    expect(w.emitted('update:selectedVideos')).toEqual([
+      [['external', '9']],
+      [['9', 'external', '9', 9]],
+      [[]],
+    ])
+    expect(initialIds).toEqual(['9', 'external', '9'])
   })
 
   it('Anime 真实 resourceType 解析到 themes/{a|b|d}/covers/anime.svg，不依赖 constructor.name', () => {

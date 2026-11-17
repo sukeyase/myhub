@@ -4,6 +4,7 @@ import { nextTick } from 'vue'
 import { Game } from '../configs/resources/game'
 import { __resetThemeAssetsForTest } from '../composables/themeAssets/useThemeAssets'
 import ResourcesEditDialog from '../components/ResourcesEditDialog.vue'
+import TagSelectionPanel from '../components/TagSelectionPanel.vue'
 
 const appearanceBoundary = vi.hoisted(() => {
   const listeners = new Set<(detail: Record<string, unknown>) => void>()
@@ -189,6 +190,60 @@ afterEach(() => {
   vi.clearAllMocks()
 
   expect(remainingAppearanceListeners).toBe(0)
+})
+
+describe('TagSelectionPanel projection', () => {
+  it('reads each tag name once and reuses it across search while preserving per-field selection', async () => {
+    const namesRead = vi.fn()
+    const available = Array.from({ length: 64 }, (_, index) => {
+      const tag = {
+        get name() {
+          namesRead()
+          return 'Alpha ' + index
+        },
+        count: index + 1,
+      }
+      // Keep test-utils' mount-time ref scan out of the component's getter count.
+      return Object.defineProperty(tag, 'name', { enumerable: false })
+    })
+    const wrapper = mount(TagSelectionPanel, {
+      props: {
+        visible: true,
+        availableTags: ['Beta shared', 'Alpha shared'],
+        tagFields: [
+          { key: 'tags', label: 'Tags', currentTags: ['Alpha 0'], availableTags: available },
+          { key: 'people', label: 'People', currentTags: [], availableTags: [] },
+          { key: 'project', label: 'Project', currentTags: [] },
+        ],
+      },
+    })
+    mountedWrappers.add(wrapper)
+    const mountReads = namesRead.mock.calls.length
+    namesRead.mockClear()
+
+    await wrapper.get('input').setValue('  aLpHa  ')
+    const searchReads = namesRead.mock.calls.length
+    expect([mountReads, searchReads]).toEqual([64, 0])
+
+    const [tags, people, project] = wrapper.findAll('.tag-list-section')
+    expect(tags.get('.tag-count-badge').text()).toBe('64')
+    expect(tags.findAll('button')).toHaveLength(64)
+    expect(tags.get('button').attributes('aria-pressed')).toBe('true')
+    expect(tags.get('.tag-count').text()).toBe('1')
+    expect(people.text()).toContain('没有匹配的标签')
+    expect(people.find('button').exists()).toBe(false)
+    const shared = project.get('button')
+    expect(shared.text()).toBe('Alpha shared')
+    expect(shared.attributes('aria-pressed')).toBe('false')
+    await shared.trigger('click')
+    expect(wrapper.emitted('select-tag')).toEqual([[{ fieldKey: 'project', tag: 'Alpha shared' }]])
+
+    await wrapper.setProps({ tagFields: [], currentTags: ['Alpha shared'] })
+    const single = wrapper.get('.tag-list button')
+    expect(single.attributes('aria-pressed')).toBe('true')
+    await single.trigger('click')
+    expect(wrapper.emitted('select-tag')?.[1]).toEqual(['Alpha shared'])
+  })
 })
 
 describe('ResourcesEditDialog 上层浮层与受控取消契约', () => {
