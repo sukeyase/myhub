@@ -122,10 +122,13 @@ describe('project file cleanup build contract', () => {
     const files = build.files as string[]
 
     expect(manifest.main).toBe('electron/bootstrap.js')
-    expect(manifest.name).toBe('green-resources-manager')
+    expect(manifest.name).toBe('myhub')
+    expect(lock.name).toBe(manifest.name)
+    expect(lock.packages[''].name).toBe(manifest.name)
     expect(manifest.version).toBe('0.1.0')
     expect(manifest.author).toEqual({ name: '藏宝箱' })
-    expect(build.appId).toBe('com.example.green-resources-manager')
+    expect(build.appId).toBe('io.github.sukeyase.myhub')
+    expect(build.nsis.guid).toBeUndefined()
     expect(build.productName).toBe('藏宝箱')
     expect(build.copyright).toBe('Copyright (c) 2026 sukeyase')
     expect(files).not.toContain('public/imgs/**/*')

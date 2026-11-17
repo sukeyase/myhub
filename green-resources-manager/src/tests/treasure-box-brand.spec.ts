@@ -20,9 +20,9 @@ describe('藏宝箱 public brand', () => {
     expect(document.title).toBe(brand)
     const manifest = JSON.parse(read('package.json'))
     expect(manifest.build.productName).toBe(brand)
-    // Display-name changes must not fork the existing application identity.
-    expect(manifest.name).toBe('green-resources-manager')
-    expect(manifest.build.appId).toBe('com.example.green-resources-manager')
+    expect(manifest.name).toBe('myhub')
+    expect(manifest.build.appId).toBe('io.github.sukeyase.myhub')
+    expect(manifest.appUserModelId).toBe(manifest.build.appId)
   })
 
   it('renders the boot default and preserves an explicit custom name', async () => {

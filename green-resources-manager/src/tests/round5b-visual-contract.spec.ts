@@ -340,11 +340,11 @@ describe('Round 5B — 修改文件卫生', () => {
     expect(kindBlock).not.toMatch(/saveManager|database|INSERT|UPDATE|DELETE/)
   })
 
-  it('15. 本轮修改不引入新依赖 / 不修改 package.json', () => {
-    const pkg = read('package.json')
-    const parsed = JSON.parse(pkg)
-    expect(parsed.name).toBe('green-resources-manager')
-    // 关键脚本保持存在（不因本轮改动破坏构建链）
-    expect(typeof parsed.scripts?.['test:run']).toBe('string')
+  it('15. 包清单与锁文件的直接依赖一致，保留测试入口', () => {
+    const manifest = JSON.parse(read('package.json'))
+    const lock = JSON.parse(read('package-lock.json'))
+    expect(lock.packages[''].dependencies).toEqual(manifest.dependencies)
+    expect(lock.packages[''].devDependencies).toEqual(manifest.devDependencies)
+    expect(typeof manifest.scripts?.['test:run']).toBe('string')
   })
 })

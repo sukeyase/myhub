@@ -16,7 +16,7 @@ Linux 兼容范围见 [Linux 说明](docs/linux-compatibility.md)，测试前提
 
 ## 目录职责
 
-- `src/`：Vue渲染端、页面、类型和测试；[渲染端源码索引](./src/README.md)说明当前模块入口。`src/fun-ui/`是已初始化子模块，保留其现有修改，不覆盖或向上游推送。
+- `src/` 包含 Vue 渲染端、页面、类型和测试。项目控件位于 `src/components/common/`，`src/fun-ui/` 保留旧组件的导入入口。[渲染端源码索引](./src/README.md)
 - `src/config/`与`src/configs/`用途不同：前者放渲染端的局部配置/映射（如`homeTypeChips.ts`、`petActivity.ts`），后者放资源类型定义及页面、筛选配置；Vite别名`@resources`指向`src/configs/resources/`。
 - `electron/`：Electron主进程、窗口和IPC实现。
 - `shared/`：当前宠物布局资产为`pet-layout.json`；渲染端的`src/config/petActivity.ts`与`src/components/pet/PetView.vue`、主进程的`electron/window/pet-window.js`读取其中的活动开关或窗口/角色几何参数。它目前是共享JSON资产，不是通用TypeScript合同层。

@@ -1,5 +1,6 @@
 {
-  "name": "green-resources-manager",
+  "name": "myhub",
+  "appUserModelId": "io.github.sukeyase.myhub",
   "version": "0.1.0",
   "private": true,
   "description": "藏宝箱：以 A/B/D 主题收藏、整理与浏览个人本地资源",
@@ -61,7 +62,7 @@
     "vue-router": "^4.6.4"
   },
   "build": {
-    "appId": "com.example.green-resources-manager",
+    "appId": "io.github.sukeyase.myhub",
     "productName": "藏宝箱",
     "copyright": "Copyright (c) 2026 sukeyase",
     "directories": {

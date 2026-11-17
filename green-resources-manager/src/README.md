@@ -4,7 +4,7 @@
 
 ## 应用入口与界面
 
-- [`main.ts`](./main.ts) 创建 Vue 应用并注册路由、Pinia、Fun UI 和 i18n，随后挂载 [`App.vue`](./App.vue)。`App.vue` 汇总应用级导航、全局弹窗/导入宿主和页面协调逻辑。
+- `main.ts` 创建 Vue 应用、注册路由和 Pinia、挂载项目控件与 i18n。`App.vue` 汇总应用级导航、全局弹窗、导入宿主和页面协调逻辑。 [启动入口](./main.ts) · [应用外壳](./App.vue)
 - [`components/app-shell/`](./components/app-shell/AppSidebar.vue) 放应用外层导航及全局宿主。`App.vue` 使用 `AppSidebar.vue`，它再组合 `AppNavMenu.vue`。
 - [`components/ui-shell/`](./components/ui-shell/AdaptiveWorkspaceShell.vue) 放工作区布局壳。`AdaptiveWorkspaceShell.vue` 被首页、资料设置和分类中心的工作区组件复用。
 - [`pages/`](./pages/HomeView.vue) 放页面级视图，例如首页、收藏页和资料设置页；页面会组合 `components/` 中的界面组件。
@@ -28,5 +28,5 @@
 ## 测试与维护边界
 
 - [`tests/`](./tests/achievement-utils.spec.ts) 放 Vitest 用例及测试辅助代码；目录存在不代表本批或整个项目的测试已运行或通过。
-- [`fun-ui/`](./fun-ui) 是独立的 Git 子模块，应用由 `main.ts` 注册它提供的组件。保留其子模块状态和既有修改。
+- `fun-ui/` 为旧导入路径提供兼容入口，当前控件集中在 `components/common/`。[控件注册](./fun-ui/index.ts) · [控件实现](./components/common)
 - [`third-party/`](./third-party/ruffle-nightly-2025_12_20-windows-x86_64/LICENSE.md) 放随应用分发的第三方代码及其许可证/声明。维护或分发时保留对应授权文本和来源信息。

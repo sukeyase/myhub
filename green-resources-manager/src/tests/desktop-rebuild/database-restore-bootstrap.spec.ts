@@ -13,6 +13,7 @@ type LaunchRequestResult =
 
 type PackageMetadata = {
   main?: unknown
+  appUserModelId?: unknown
   build?: { files?: unknown; portable?: { unpackDirName?: unknown } }
 }
 
@@ -59,6 +60,8 @@ const earlyStartupSpecifier = './services/electron-early-startup'
 const windowsEntrySpecifier = './services/database-restore-windows-entry'
 const windowsPortableSpecifier = './utils/windows-portable'
 const electronSpecifier = 'electron'
+const packageSpecifier = '../package.json'
+const windowsIdentity = 'app.setAppUserModelId:io.github.sukeyase.myhub'
 const mainSpecifier = './main'
 const validRequestId = '123e4567-e89b-42d3-a456-426614174000'
 const secondValidRequestId = 'fedcba98-7654-4321-b987-6543210bcdde'
@@ -181,6 +184,9 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
     get(_target, property) {
       if (property === 'exit') return appExit
       if (property === 'isPackaged') return options.isPackaged === true
+      if (property === 'setAppUserModelId') return (id: string) => {
+        trace.push('app.setAppUserModelId:' + id)
+      }
       if (property === 'getPath' && options.executablePath) return (name: string) => {
         if (name !== 'exe') throw new Error('Unexpected Electron path: ' + name)
         trace.push('app.getPath:exe')
@@ -254,6 +260,10 @@ function executeBootstrap(source: string, argv: unknown, options: RunOptions = {
       }
     }
     if (specifier === electronSpecifier) return electronModule
+    if (specifier === packageSpecifier && options.platform === 'win32' && options.isPackaged === true) {
+      // electron-builder removes build options from the packaged manifest.
+      return { appUserModelId: readPackageMetadata().appUserModelId }
+    }
     if (specifier === mainSpecifier) {
       mainLoads += 1
       mainArgv = argv
@@ -484,6 +494,8 @@ it('moves packaged portable startup to the outer renamed executable folder befor
   await run.startupSettled
 
   expect(run.thrown).toBeUndefined()
+  expect(run.trace).toContain(windowsIdentity)
+  expect(run.trace.indexOf(windowsIdentity)).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
   expect(run.cwdChanges).toEqual([outerDirectory])
   expect(run.trace.indexOf('process.chdir:' + outerDirectory)).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
   expect(run.windowsStartCalls).toHaveLength(1)
@@ -498,6 +510,8 @@ it('anchors a packaged installation to the executable before opening its default
   const run = runPublicEntry([], { platform: 'win32', isPackaged: true, executablePath: folder + '\\藏宝箱.exe' })
   await run.startupSettled
 
+  expect(run.trace).toContain(windowsIdentity)
+  expect(run.trace.indexOf(windowsIdentity)).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
   expect(run.cwdChanges).toEqual([folder])
   expect(run.trace.indexOf('process.chdir:' + folder)).toBeLessThan(run.trace.indexOf('startWindowsProfile'))
   expect(run.mainLoads).toBe(1)
@@ -548,6 +562,7 @@ it('does not change cwd for development or invalid portable wrapper paths', asyn
   for (const options of cases) {
     const run = runPublicEntry([], options)
     await run.startupSettled
+    expect(run.trace.includes(windowsIdentity)).toBe(options.isPackaged === true)
     expect(run.cwdChanges).toEqual([])
     expect(run.windowsStartCalls).toHaveLength(1)
     expect(run.mainLoads).toBe(1)

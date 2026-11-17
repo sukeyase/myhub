@@ -25,6 +25,7 @@ if (launchRequest.ok !== true) {
     app.exit(busy ? 75 : 78)
   }
   try {
+    if (app.isPackaged) app.setAppUserModelId(require('../package.json').appUserModelId)
     require('./utils/windows-portable').prepareWindowsStartupDirectory({
       platform,
       isPackaged: app.isPackaged,
