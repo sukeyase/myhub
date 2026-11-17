@@ -1,132 +1,105 @@
 <!-- Modified for myhub. The storage overview uses the current resource library categories. -->
 <template>
   <div class="resource-view">
-    <div class="resource-content">
-      <!-- Round 4B：统一共享页头 -->
+    <div class="storage-scroll">
       <AppPageHeader
         :title="$t('views.resource-view.name')"
         :description="$t('views.resource-view.description')"
         icon="resource-view"
       />
-      <div class="resources-container">
-        <AppStateBlock v-if="isLoading" state="loading" :description="$t('app.loading')" />
 
-        <div v-else>
-          <!-- 硬盘信息总览 -->
-          <div class="disk-section">
-            <h3 class="section-title"><AppIcon name="software" decorative size="18" /> 硬盘存储概览</h3>
-            <div class="disk-grid">
-              <div v-for="disk in diskInfo" :key="disk.drive" class="disk-card">
-                <div class="disk-header">
-                  <div class="disk-info-left">
-                    <span class="disk-icon"><AppIcon :name="resolveIconKey(getDiskIcon(disk.mediaType))" decorative size="18" /></span>
-                    <div class="disk-info">
-                      <h4 class="disk-name">{{ disk.drive }}</h4>
-                    </div>
+      <div v-if="isLoading" class="storage-section">
+        <AppStateBlock state="loading" :description="$t('app.loading')" />
+      </div>
+
+      <div v-else class="resource-layout">
+        <section class="storage-section disk-section" aria-labelledby="resource-storage-disks">
+          <h2 id="resource-storage-disks" class="section-title">
+            <AppIcon name="software" decorative size="18" /> 硬盘存储概览
+          </h2>
+          <div class="disk-grid">
+            <div v-for="disk in diskInfo" :key="disk.drive" class="disk-card">
+              <h3 class="disk-name">
+                <AppIcon :name="resolveIconKey(getDiskIcon(disk.mediaType))" decorative size="18" />
+                {{ disk.drive }}
+              </h3>
+
+              <div class="storage-bars" aria-hidden="true">
+                <span class="storage-bar-used" :style="{ width: disk.usagePercent + '%' }"></span>
+                <span class="storage-bar-resources" :style="{ width: getResourceUsagePercent(disk) + '%' }"></span>
+              </div>
+
+              <ul class="storage-legend">
+                <li class="legend-item">
+                  <span class="legend-dot legend-total" aria-hidden="true"></span>
+                  <span class="legend-label">总容量: {{ formatBytes(disk.totalBytes) }}</span>
+                </li>
+                <li class="legend-item">
+                  <span class="legend-dot legend-used" aria-hidden="true"></span>
+                  <span class="legend-label">硬盘已用: {{ formatBytes(disk.usedBytes) }} ({{ disk.usagePercent }}%)</span>
+                </li>
+                <li class="legend-item">
+                  <span class="legend-dot legend-resources" aria-hidden="true"></span>
+                  <span class="legend-label">管理器资源: {{ formatBytes(getResourceSizeByDrive(disk.drive)) }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="storage-section distribution-section" aria-labelledby="resource-storage-distribution">
+          <h2 id="resource-storage-distribution" class="section-title">
+            <AppIcon name="chart" decorative size="18" /> 资源分布
+          </h2>
+
+          <div class="filter-section">
+            <div class="filter-group">
+              <label for="resource-storage-drive-filter">按硬盘筛选:</label>
+              <select id="resource-storage-drive-filter" v-model="selectedDrive" @change="applyFilters">
+                <option value="all">全部硬盘</option>
+                <option v-for="disk in diskInfo" :key="disk.drive" :value="disk.drive">{{ disk.drive }} - {{ disk.friendlyName }}</option>
+              </select>
+            </div>
+            <div class="filter-group">
+              <label for="resource-storage-type-filter">按资源类型筛选:</label>
+              <select id="resource-storage-type-filter" v-model="selectedResourceType" @change="applyFilters">
+                <option value="all">全部类型</option>
+                <option v-for="type in resourceTypes" :key="type.id" :value="type.id">{{ $t(type.labelKey) }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="distribution-grid">
+            <div class="distribution-card">
+              <h3>按硬盘分布</h3>
+              <div class="distribution-list">
+                <div v-for="item in distributionByDrive" :key="item.drive" class="distribution-item">
+                  <span class="distribution-label">{{ item.drive }}</span>
+                  <div class="distribution-bar-wrapper" aria-hidden="true">
+                    <div class="distribution-bar" :style="{ width: (item.percent || 0) + '%' }"></div>
                   </div>
+                  <span class="distribution-value">{{ formatBytes(item.size) }} ({{ item.count }}个)</span>
                 </div>
+              </div>
+            </div>
 
-                <!-- 容量条 - Steam 风格 -->
-                <div class="storage-bars">
-                  <!-- 总容量背景条 -->
-                  <div class="storage-bar-container">
-                    <div class="storage-bar-total"></div>
+            <div class="distribution-card">
+              <h3>按类型分布</h3>
+              <div class="distribution-list">
+                <div v-for="item in distributionByType" :key="item.type" class="distribution-item">
+                  <span class="distribution-label">
+                    <AppIcon :name="resolveIconKey(item.icon)" decorative size="14" />
+                    <span>{{ item.name }}</span>
+                  </span>
+                  <div class="distribution-bar-wrapper" aria-hidden="true">
+                    <div class="distribution-bar" :style="{ width: (item.percent || 0) + '%' }"></div>
                   </div>
-                  
-                  <!-- 硬盘总占用 -->
-                  <div class="storage-bar-container">
-                    <div 
-                      class="storage-bar-used" 
-                      :style="{ width: disk.usagePercent + '%' }"
-                    ></div>
-                  </div>
-                  
-                  <!-- 管理器资源占用 -->
-                  <div class="storage-bar-container">
-                    <div 
-                      class="storage-bar-resources" 
-                      :style="{ width: getResourceUsagePercent(disk) + '%' }"
-                    ></div>
-                  </div>
-                </div>
-
-                <!-- 容量信息 -->
-                <div class="storage-legend">
-                  <div class="legend-item">
-                    <span class="legend-dot legend-total"></span>
-                    <span class="legend-label">总容量: {{ formatBytes(disk.totalBytes) }}</span>
-                  </div>
-                  <div class="legend-item">
-                    <span class="legend-dot legend-used"></span>
-                    <span class="legend-label">硬盘已用: {{ formatBytes(disk.usedBytes) }} ({{ disk.usagePercent }}%)</span>
-                  </div>
-                  <div class="legend-item">
-                    <span class="legend-dot legend-resources"></span>
-                    <span class="legend-label">管理器资源: {{ formatBytes(getResourceSizeByDrive(disk.drive)) }}</span>
-                  </div>
+                  <span class="distribution-value">{{ formatBytes(item.size) }} ({{ item.count }}个)</span>
                 </div>
               </div>
             </div>
           </div>
-
-          <!-- 资源分布 -->
-          <div class="distribution-section">
-            <h3 class="section-title"><AppIcon name="chart" decorative size="18" /> 资源分布</h3>
-            
-            <!-- 筛选器 -->
-            <div class="filter-section">
-              <div class="filter-group">
-                <label>按硬盘筛选:</label>
-                <select v-model="selectedDrive" @change="applyFilters">
-                  <option value="all">全部硬盘</option>
-                  <option v-for="disk in diskInfo" :key="disk.drive" :value="disk.drive">{{ disk.drive }} - {{ disk.friendlyName }}</option>
-                </select>
-              </div>
-              <div class="filter-group">
-                <label>按资源类型筛选:</label>
-                <select v-model="selectedResourceType" @change="applyFilters">
-                  <option value="all">全部类型</option>
-                  <option v-for="type in resourceTypes" :key="type.id" :value="type.id">{{ $t(type.labelKey) }}</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- 分布统计 -->
-            <div class="distribution-grid">
-              <div class="distribution-card">
-                <h4>按硬盘分布</h4>
-                <div class="distribution-list">
-                  <div v-for="item in distributionByDrive" :key="item.drive" class="distribution-item">
-                    <span class="distribution-label">{{ item.drive }}</span>
-                    <div class="distribution-bar-wrapper">
-                      <div 
-                        class="distribution-bar" 
-                        :style="{ width: (item.percent || 0) + '%' }"
-                      ></div>
-                    </div>
-                    <span class="distribution-value">{{ formatBytes(item.size) }} ({{ item.count }}个)</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="distribution-card">
-                <h4>按类型分布</h4>
-                <div class="distribution-list">
-                  <div v-for="item in distributionByType" :key="item.type" class="distribution-item">
-                    <span class="distribution-label"><AppIcon :name="resolveIconKey(item.icon)" decorative size="14" /> {{ item.name }}</span>
-                    <div class="distribution-bar-wrapper">
-                      <div 
-                        class="distribution-bar" 
-                        :style="{ width: (item.percent || 0) + '%' }"
-                      ></div>
-                    </div>
-                    <span class="distribution-value">{{ formatBytes(item.size) }} ({{ item.count }}个)</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   </div>
@@ -363,249 +336,256 @@ export default {
 
 <style scoped>
 .resource-view {
-  height: 100%;
   display: flex;
   flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  block-size: 100%;
   overflow: hidden;
+  container: storage-view / inline-size;
+  --storage-panel-tint: color-mix(in srgb, var(--bg-popover) 88%, var(--color-primary));
+  --storage-track: color-mix(in srgb, var(--text-secondary) 23%, var(--bg-popover));
+  --storage-used: color-mix(in srgb, var(--color-primary) 61%, var(--bg-popover));
 }
 
-.resource-content {
+.storage-scroll {
   flex: 1;
-  padding: var(--spacing-2xl);
+  min-block-size: 0;
+  padding: clamp(var(--spacing-md), 2.5cqi, var(--spacing-2xl));
   overflow-y: auto;
-  background: var(--bg-page);
+  scrollbar-gutter: stable;
 }
 
-.resources-container {
-  background: var(--bg-card);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-xl);
-  box-shadow: var(--shadow-sm);
+.resource-layout {
+  display: grid;
+  gap: var(--spacing-md);
+  align-items: start;
 }
 
-.disk-section,
-.distribution-section {
-  margin-bottom: 2rem;
+.storage-section {
+  min-inline-size: 0;
+  padding: var(--spacing-md);
+  border: 1px solid var(--storage-track);
+  border-radius: var(--radius-xl);
+  background: var(--bg-popover);
+  background: color-mix(in srgb, var(--storage-panel-tint) 38%, var(--surface-card-background, var(--bg-card)));
+  backdrop-filter: var(--surface-backdrop-filter, none);
+  -webkit-backdrop-filter: var(--surface-backdrop-filter, none);
+  box-shadow: var(--shadow-xs);
+  color: var(--text-primary);
+}
+
+@container storage-view (min-width: 55rem) {
+  .resource-layout {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+.section-title,
+.disk-name,
+.distribution-card h3 {
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+}
+
+.section-title,
+.disk-name {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
 }
 
 .section-title {
-  font-size: 1.3rem;
-  font-weight: 600;
-  margin: 0 0 1rem 0;
-  color: var(--text-primary);
-  padding-bottom: 0.5rem;
-  border-bottom: 2px solid var(--border-color);
+  margin-bottom: var(--spacing-md);
+  font-size: var(--font-size-md);
+}
+
+.section-title :deep(.app-icon),
+.disk-name :deep(.app-icon),
+.distribution-label :deep(.app-icon) {
+  flex: none;
+  color: var(--color-primary);
+}
+
+.disk-grid,
+.filter-section,
+.distribution-grid {
+  display: grid;
+  gap: var(--spacing-sm);
 }
 
 .disk-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(450px, 1fr));
-  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
 }
 
-.disk-card {
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-xl);
-  padding: 1.5rem;
-  color: var(--text-primary);
+.disk-card,
+.distribution-card {
+  min-inline-size: 0;
+  padding: var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-soft);
+  background: color-mix(in srgb, var(--storage-panel-tint) 55%, transparent);
 }
 
-.disk-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 1.5rem;
+.disk-name,
+.distribution-card h3 {
+  font-size: var(--font-size-base);
 }
 
-.disk-info-left {
-  display: flex;
-  align-items: center;
-}
-
-.disk-icon {
-  font-size: 2.5rem;
-  margin-right: 1rem;
-}
-
-.disk-info {
-  flex: 1;
-}
-
-.disk-name {
-  font-size: 1.1rem;
-  font-weight: 600;
-  margin: 0 0 0.25rem 0;
-  color: var(--text-primary);
-}
-
-.disk-type {
-  font-size: 0.85rem;
-  color: var(--text-tertiary);
-}
-
-.disk-drive {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--accent-color);
+.storage-bars,
+.distribution-bar-wrapper {
+  position: relative;
+  block-size: 0.45rem;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--storage-track);
 }
 
 .storage-bars {
-  position: relative;
-  height: 32px;
-  margin-bottom: 1rem;
+  margin-block: var(--spacing-sm);
 }
 
-.storage-bar-container {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-}
-
-.storage-bar-total {
-  height: 100%;
-  background: var(--border-color);
-  border-radius: var(--radius-sm);
-}
-
-.storage-bar-used {
-  height: 100%;
-  background: linear-gradient(90deg, var(--success-color), #a4d007);
-  border-radius: var(--radius-sm);
-  transition: width var(--transition-slow) ease;
-}
-
+.storage-bar-used,
 .storage-bar-resources {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent-color), var(--accent-hover));
-  border-radius: var(--radius-sm);
-  transition: width var(--transition-slow) ease;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: inherit;
+}
+
+.storage-bar-used,
+.legend-used {
+  background: var(--storage-used);
+}
+
+.storage-bar-resources,
+.legend-resources,
+.distribution-bar {
+  background: var(--color-primary);
 }
 
 .storage-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.5rem;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .legend-item {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  align-items: baseline;
+  gap: var(--spacing-xs);
 }
 
 .legend-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
+  flex: 0 0 0.45rem;
+  block-size: 0.45rem;
+  border-radius: var(--radius-sm);
 }
 
 .legend-total {
-  background: var(--border-color);
+  background: var(--storage-track);
 }
 
-.legend-used {
-  background: linear-gradient(90deg, var(--success-color), #a4d007);
-}
-
-.legend-resources {
-  background: linear-gradient(90deg, var(--accent-color), var(--accent-hover));
-}
-
-.legend-label {
-  font-size: 0.85rem;
+.legend-label,
+.distribution-value {
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.legend-label,
+.filter-group label,
+.distribution-item {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
 }
 
 .filter-section {
-  display: flex;
-  gap: 1.5rem;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  margin-bottom: var(--spacing-md);
 }
 
 .filter-group {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  display: grid;
+  gap: var(--spacing-xs);
+  min-inline-size: 0;
 }
 
 .filter-group label {
-  font-size: 0.9rem;
   color: var(--text-secondary);
-  font-weight: 500;
 }
 
 .filter-group select {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--border-color);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--control-min-block-size);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--border-color-input, var(--border-color));
   border-radius: var(--radius-md);
-  font-size: 0.9rem;
-  background: var(--bg-secondary);
+  background: var(--bg-popover);
   color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-base);
   cursor: pointer;
 }
 
+.filter-group select:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .distribution-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-  gap: 1.5rem;
-}
-
-.distribution-card {
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-xl);
-  padding: 1.5rem;
-  border: 1px solid var(--border-color);
-}
-
-.distribution-card h4 {
-  font-size: 1.1rem;
-  font-weight: 600;
-  margin: 0 0 1rem 0;
-  color: var(--text-primary);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
 }
 
 .distribution-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  display: grid;
+  gap: var(--spacing-sm);
 }
 
 .distribution-item {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  grid-template-areas:
+    "label value"
+    "bar bar";
+  align-items: start;
+  gap: var(--spacing-xs) var(--spacing-sm);
+}
+
+.distribution-list:not(:empty) {
+  margin-top: var(--spacing-sm);
 }
 
 .distribution-label {
-  width: 80px;
-  font-size: 0.9rem;
-  color: var(--text-secondary);
-  flex-shrink: 0;
+  grid-area: label;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
-.distribution-bar-wrapper {
-  flex: 1;
-  height: 20px;
-  background: var(--border-color);
-  border-radius: 10px;
-  overflow: hidden;
-}
-
-.distribution-bar {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent-color), var(--accent-hover));
-  border-radius: 10px;
-  transition: width var(--transition-slow) ease;
+.distribution-label :deep(.app-icon) {
+  margin-top: 2px;
 }
 
 .distribution-value {
-  width: 150px;
-  text-align: right;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  flex-shrink: 0;
+  grid-area: value;
+  text-align: end;
+}
+
+.distribution-bar-wrapper {
+  grid-area: bar;
+  block-size: 0.35rem;
+}
+
+.distribution-bar {
+  block-size: 100%;
+  border-radius: inherit;
 }
 </style>
