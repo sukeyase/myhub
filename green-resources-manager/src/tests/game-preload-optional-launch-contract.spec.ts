@@ -86,10 +86,10 @@ it('accepts the full preload against the fixed optional launch contract and 247-
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(272)
-  expect(new Set(analysis.keys).size).toBe(272)
+  expect(analysis.keys).toHaveLength(269)
+  expect(new Set(analysis.keys).size).toBe(269)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(272)
+  expect(analysis.expectedKeys).toHaveLength(269)
   expect(analysis.keys.filter((key: string) => [...openWithApis, ...gameSessionApis].includes(key)).sort())
     .toEqual([...openWithApis, ...gameSessionApis].sort())
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
@@ -113,7 +113,7 @@ it('accepts the full preload against the fixed optional launch contract and 247-
     ...gameSessionApis,
     ...resourceTrashApis,
     'checkFilesExist',
-  ].includes(key))).toHaveLength(247)
+  ].includes(key))).toHaveLength(244)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
     ['databaseSnapshotCreate', 'database-snapshot-create', 0],
     ['databaseSnapshotInspect', 'database-snapshot-inspect', 0],

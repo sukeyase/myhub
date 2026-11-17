@@ -1,82 +1,51 @@
-/**
- * @module PathHandlers
- * @description 管理应用程序的路径和 URL 转换相关的 IPC 处理器。
- *
- * 主要功能:
- * 1. 将本地文件路径转换为 file:// URL。
- * 2. 将本地文件读取为 Data URL（Base64 编码）。
- * 3. 获取应用根目录路径。
- * 4. 注册与路径/URL 相关的 IPC 处理器。
- *
- * 导出的函数:
- * - `registerIpcHandlers(ipcMain, pathUtils)`: 注册 IPC 处理器。
- *
- * IPC 处理器:
- * - `get-file-url`: 获取文件的 file:// URL。
- * - `read-file-as-data-url`: 将本地文件读取为 Data URL。
- * - `get-app-root-path`: 获取应用根目录路径。
- */
-
-const { access } = require('node:fs/promises')
+const { access, constants } = require('node:fs/promises')
 const { secureHandle } = require('../utils/ipc-gate')
 const { resolveAppDataPath } = require('../utils/data-root')
 
-/**
- * 注册与路径/URL 相关的 IPC 处理器。
- * @param {Object} ipcMain - Electron 的 ipcMain 对象。
- * @param {Object} pathUtils - path-utils 模块。
- */
 function registerIpcHandlers(ipcMain, pathUtils) {
-  // 获取文件URL，用于在渲染进程中正确显示本地文件
-  secureHandle(ipcMain, 'get-file-url', async (event, filePath) => {
+  secureHandle(ipcMain, 'get-file-url', async (_event, filePath) => {
+    if (typeof filePath !== 'string' || !filePath.trim()) {
+      return { success: false, error: '文件路径为空' }
+    }
+
     try {
-      filePath = resolveAppDataPath(filePath)
-      if (!filePath || filePath.trim() === '') {
-        return { success: false, error: '文件路径为空' }
-      }
-
-      try {
-        await access(filePath)
-      } catch {
-        return { success: false, error: '文件不存在' }
-      }
-
-      const fileUrl = pathUtils.getFileUrl(filePath)
-      if (!fileUrl) {
-        return { success: false, error: '无法生成文件 URL' }
-      }
-
-      return { success: true, url: fileUrl }
+      const resolvedPath = resolveAppDataPath(filePath)
+      await access(resolvedPath, constants.R_OK)
+      const url = pathUtils.getFileUrl(resolvedPath)
+      if (typeof url !== 'string' || !url) return { success: false, error: '无法生成文件 URL' }
+      return { success: true, url }
     } catch (error) {
-      console.error('获取文件URL失败:', error)
-      return { success: false, error: error.message }
+      switch (error?.code) {
+        case 'ENOENT':
+        case 'ENOTDIR':
+          return { success: false, error: '文件不存在' }
+        case 'EACCES':
+        case 'EPERM':
+          return { success: false, error: '无权读取文件' }
+        default:
+          return { success: false, error: '无法访问文件' }
+      }
     }
   })
 
-  // 将本地图片转为 data:URL 返回，避免 http(s) 环境下直接加载 file:// 被拦截
-  secureHandle(ipcMain, 'read-file-as-data-url', async (event, filePath) => {
+  secureHandle(ipcMain, 'read-file-as-data-url', async (_event, filePath) => {
+    if (typeof filePath !== 'string' || !filePath.trim()) return null
+
     try {
-      return await pathUtils.readFileAsDataUrl(resolveAppDataPath(filePath)) || null
-    } catch (error) {
-      console.error('读取文件为 Data URL 失败:', error)
+      const dataUrl = await pathUtils.readFileAsDataUrl(resolveAppDataPath(filePath))
+      return typeof dataUrl === 'string' && dataUrl ? dataUrl : null
+    } catch {
       return null
     }
   })
 
-  // 获取应用根目录路径
-  secureHandle(ipcMain, 'get-app-root-path', async () => {
+  secureHandle(ipcMain, 'get-app-root-path', () => {
     try {
-      const appRootPath = pathUtils.getAppRootPath()
-      console.log('应用根目录路径:', appRootPath)
-      return { success: true, path: appRootPath }
-    } catch (error) {
-      console.error('获取应用根目录路径失败:', error)
-      return { success: false, error: error.message }
+      return { success: true, path: pathUtils.getAppRootPath() }
+    } catch {
+      return { success: false, error: '无法获取应用根目录' }
     }
   })
 }
 
-module.exports = {
-  registerIpcHandlers
-}
-
+module.exports = { registerIpcHandlers }

@@ -5,6 +5,7 @@
     "globalName": "electronAPI"
   },
   "defaultApis": {
+    "nativeFilePath": ["getPathForFile", "webUtils.getPathForFile", 1],
     "invokes": [
       ["getAppVersion", "get-app-version", 0],
       ["listLogicalDrives", "list-logical-drives", 0],
@@ -146,10 +147,6 @@
       ["getPetWindowPosition", "get-pet-window-position", 0],
       ["movePetWindow", "move-pet-window", 2],
       ["resizePetWindow", "resize-pet-window", 2],
-      ["getPetAffection", "get-pet-affection", 0],
-      ["savePetAffection", "save-pet-affection", 1],
-      ["getPetData", "get-pet-data", 0],
-      ["savePetData", "save-pet-data", 1],
       ["setPetWindowZoom", "set-pet-window-zoom", 1],
       ["getPetWindowZoom", "get-pet-window-zoom", 0],
       ["adjustPetWindowZoom", "adjust-pet-window-zoom", 1],

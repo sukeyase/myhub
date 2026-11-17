@@ -160,15 +160,6 @@ interface VolumeInfo {
   identityReliable: boolean
 }
 
-// Electron 环境中的 File 扩展
-// 注意：path 属性已�?Electron 官方弃用，建议未来使�?webUtils.getPathForFile
-declare global {
-  interface File {
-    /** @deprecated 使用 webUtils.getPathForFile 替代 */
-    path?: string
-  }
-}
-
 // Electron API 类型声明
 declare global {
   interface GameProcessEndedEventPayload {
@@ -327,6 +318,7 @@ declare global {
       writeFile: (filePath: string, buffer: Buffer) => Promise<{ success: boolean; error?: string }>
       saveThumbnail: (filePath: string, dataUrl: string) => Promise<{ success: boolean; error?: string }>
       getFileStats: (filePath: string) => Promise<{ success: boolean; size?: number; isFile?: boolean; isDirectory?: boolean; mtime?: Date; ctime?: Date; atime?: Date; birthtime?: Date; error?: string }>
+      getPathForFile: (file: File) => string
       listFiles: (dirPath: string) => Promise<{ success: boolean; files?: string[]; error?: string }>
       searchMatchingFiles: (rootDir: string, extensions: string[]) => Promise<{ success: boolean; files?: string[]; error?: string }>
       // 异步导入候选扫描器（第6阶段�?
@@ -440,14 +432,10 @@ declare global {
       getPetWindowPosition: () => Promise<{ success: boolean; x?: number; y?: number; error?: string }>
       movePetWindow: (x: number, y: number) => Promise<{ success: boolean; error?: string }>
       resizePetWindow: (width: number, height: number) => Promise<{ success: boolean; error?: string }>
-      getPetData: () => Promise<any>
-      savePetData: (data: any) => Promise<any>
       // 桌宠窗口缩放
       setPetWindowZoom: (zoomLevel: number) => Promise<{ success: boolean; zoomLevel?: number; error?: string }>
       getPetWindowZoom: () => Promise<{ success: boolean; zoomLevel?: number; error?: string }>
       adjustPetWindowZoom: (delta: number) => Promise<{ success: boolean; zoomLevel?: number; error?: string }>
-      // 桌宠资源数量（收益页面真实 SQLite 聚合计数，Round 5B-Fix 7）
-      getPetResourceCounts: () => Promise<{ ok: boolean; data?: { games: number; novels: number; videos: number; images: number; audios: number; total: number }; code?: string; message?: string }>
 
       // SQLite 数据库操�?
       sqliteGetAllTablesData: () => Promise<{ ok: boolean; tables?: Array<{ tableName: string; rows: Array<any> }>; message?: string }>

@@ -163,9 +163,15 @@ describe('Round 5B-Fix 5 — 视频 / 宠物生产注册处角色契约', () => 
     expect(pw).toContain("registerTrustedWebContents(trustedContents, 'pet', { type: 'pet', path: petHtmlPath })")
     expect(pw).toContain("const PET_MAIN_ROLES = ['pet', 'main']")
     expect(pw).toContain("const PET_ONLY_ROLES = ['pet']")
-    // 15 个宠物通道全部带 allowedRoles
-    const count = (pw.match(/allowedRoles:/g) || []).length
-    expect(count).toBe(15)
+    const scoped = [...pw.matchAll(/secureHandle\(ipcMain, '([^']+)'[\s\S]*?\{ allowedRoles: (PET_(?:MAIN|ONLY)_ROLES) \}\)/g)]
+    expect(scoped.filter(([, , role]) => role === 'PET_MAIN_ROLES').map(([, channel]) => channel)).toEqual([
+      'show-pet-window', 'hide-pet-window', 'toggle-pet-window', 'is-pet-window-visible',
+    ])
+    expect(scoped.filter(([, , role]) => role === 'PET_ONLY_ROLES').map(([, channel]) => channel)).toEqual([
+      'get-pet-window-position', 'move-pet-window', 'resize-pet-window',
+      'set-pet-window-zoom', 'get-pet-window-zoom', 'adjust-pet-window-zoom',
+    ])
+    expect(scoped).toHaveLength((pw.match(/secureHandle\(ipcMain,/g) || []).length)
   })
   it('open-external（视频 preload 唯一通道）允许 main/folder/video', () => {
     const sh = require('node:fs').readFileSync(require('node:path').join(process.cwd(), 'electron/ipc/system-handlers.js'), 'utf8')

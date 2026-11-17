@@ -35,14 +35,16 @@ function loadPreload(p: string) {
 describe('preload contract', () => {
   afterEach(restore)
 
-  it('the Electron preload omits the obsolete pet games bridge', () => {
+  it('the Electron preload omits retired pet activity methods', () => {
     const { invoke, getApi } = mockElectron()
     loadPreload('../../electron/preload')
     const api = getApi()
     expect(api).not.toBeNull()
-    expect(api).not.toHaveProperty('getPetGamesData')
+    for (const name of ['getPetGamesData', 'getPetAffection', 'savePetAffection', 'getPetData', 'savePetData', 'getPetResourceCounts']) {
+      expect(api).not.toHaveProperty(name)
+    }
     expect(readFileSync(resolve(process.cwd(), 'electron', 'preload.js'), 'utf8'))
-      .not.toContain('get-pet-games-data')
+      .not.toMatch(/(?:get|save)-pet-(?:data|affection)|get-pet-(?:games-data|resource-counts)/)
     expect(invoke).not.toHaveBeenCalled()
   })
 

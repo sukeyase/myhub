@@ -40,7 +40,7 @@
     "@vitejs/plugin-vue": "^4.5.0",
     "@vue/test-utils": "^2.4.6",
     "@vue/tsconfig": "^0.8.1",
-    "electron": "^29.0.0",
+    "electron": "45.3.3",
     "electron-builder": "^24.6.4",
     "electron-rebuild": "^3.2.9",
     "happy-dom": "^20.4.0",
@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
-    "better-sqlite3": "12.8.0",
+    "better-sqlite3": "13.2.0",
     "electron-updater": "^6.6.2",
     "epubjs": "^0.3.93",
     "pdfjs-dist": "5.4.394",
@@ -85,7 +85,8 @@
       "node_modules/**/*"
     ],
     "asarUnpack": [
-      "node_modules/7zip-bin/**/*"
+      "node_modules/7zip-bin/**/*",
+      "node_modules/better-sqlite3/prebuilds/*.node"
     ],
     "extraFiles": [
       {

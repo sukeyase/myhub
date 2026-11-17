@@ -26,6 +26,7 @@ const OPTIONAL_LAUNCH_GAME_EXPECTED = Object.freeze({
   ]),
   optionalTailNullish: 2,
 })
+const NATIVE_FILE_PATH_ROW = ['getPathForFile', 'webUtils.getPathForFile', 1]
 
 function fail(errors, code, detail) {
   errors.push(code + ': ' + detail)
@@ -492,6 +493,15 @@ function normalizeManifest(manifest, errors) {
     add(row[0], 'invoke', row, { kind: 'invoke', params: row[2], channel: row[1], args })
   }
 
+  const nativeFilePath = manifest.defaultApis.nativeFilePath
+  if (nativeFilePath !== undefined) {
+    if (!sameJson(nativeFilePath, NATIVE_FILE_PATH_ROW)) {
+      fail(errors, 'MANIFEST_NATIVE_FILE_PATH', 'the preload can only resolve a supplied File through webUtils')
+    } else {
+      add(nativeFilePath[0], 'native-file-path', nativeFilePath, { kind: 'native-file-path', params: 1 })
+    }
+  }
+
   for (const row of manifest.defaultApis.events) {
     const forwards = ['direct', 'payload', 'no-args']
     const cleanups = ['on-result', 'none', 'remove-listener', 'remove-listener-idempotent']
@@ -555,7 +565,18 @@ function isConstObjectDeclaration(statement, name) {
     ts.isObjectLiteralExpression(statement.declarationList.declarations[0].initializer)
 }
 
-function parseElectronRequire(statement, errors) {
+function parseNativeFilePath(initializer, errors) {
+  const names = isPlainArrow(initializer) && parameterNames(initializer)
+  const body = names && initializer.body
+  if (!names || names.length !== 1 || !isCall(body, 'webUtils', 'getPathForFile') ||
+      body.arguments.length !== 1 || argumentIndex(body.arguments[0], names) !== 0) {
+    fail(errors, 'API_NATIVE_FILE_PATH', 'preload must forward its one File to webUtils.getPathForFile')
+    return null
+  }
+  return { kind: 'native-file-path', params: 1 }
+}
+
+function parseElectronRequire(statement, errors, nativeFilePath) {
   if (!ts.isVariableStatement(statement) ||
       (statement.declarationList.flags & ts.NodeFlags.Const) === 0 ||
       statement.declarationList.declarations.length !== 1) {
@@ -564,6 +585,7 @@ function parseElectronRequire(statement, errors) {
   }
   const declaration = statement.declarationList.declarations[0]
   const initializer = declaration.initializer
+  const bindings = nativeFilePath ? ['contextBridge', 'ipcRenderer', 'webUtils'] : ['contextBridge', 'ipcRenderer']
   if (!ts.isObjectBindingPattern(declaration.name) ||
       !ts.isCallExpression(initializer) ||
       initializer.questionDotToken ||
@@ -571,16 +593,15 @@ function parseElectronRequire(statement, errors) {
       !ts.isIdentifier(initializer.expression) || initializer.expression.text !== 'require' ||
       initializer.arguments.length !== 1 ||
       !isStringCallArgument(initializer.arguments[0], 'electron') ||
-      declaration.name.elements.length !== 2 ||
-      !declaration.name.elements.every(element =>
+      declaration.name.elements.length !== bindings.length ||
+      !declaration.name.elements.every((element, index) =>
         ts.isIdentifier(element.name) &&
+        element.name.text === bindings[index] &&
         !element.propertyName &&
         !element.dotDotDotToken &&
         !element.initializer
-      ) ||
-      declaration.name.elements[0].name.text !== 'contextBridge' ||
-      declaration.name.elements[1].name.text !== 'ipcRenderer') {
-    fail(errors, 'TOP_LEVEL_REQUIRE', 'only contextBridge and ipcRenderer from Electron are allowed')
+      )) {
+    fail(errors, 'TOP_LEVEL_REQUIRE', 'preload must use the declared Electron bindings in order')
     return false
   }
   return true
@@ -739,7 +760,7 @@ function analyzePreloadSemantics(source, manifest) {
     return { ok: false, errors, keys: [], expectedKeys: expected ? expected.keys : [], noEagerInvoke: false }
   }
 
-  parseElectronRequire(statements[0], errors)
+  parseElectronRequire(statements[0], errors, expected?.entries.has(NATIVE_FILE_PATH_ROW[0]))
   if (!isConstObjectDeclaration(statements[1], 'electronApi')) {
     fail(errors, 'API_OBJECT', 'second statement must define one explicit electronApi object')
   }
@@ -787,6 +808,7 @@ function analyzePreloadSemantics(source, manifest) {
       if (entry.kind === 'invoke') actual = parseInvoke(key, members[0].initializer, errors, entry.expected)
       else if (entry.kind === 'event') actual = parseEvent(key, members[0].initializer, entry.expected, errors)
       else if (entry.kind === 'remover') actual = parseRemover(key, members[0].initializer, entry.expected, errors)
+      else if (entry.kind === 'native-file-path') actual = parseNativeFilePath(members[0].initializer, errors)
       if (actual && !sameJson(actual, entry.expected)) {
         fail(errors, 'API_SEMANTIC_MISMATCH', key + ' no longer matches its explicit IPC contract')
       }

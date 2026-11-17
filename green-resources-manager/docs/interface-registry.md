@@ -547,19 +547,9 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | `getPetWindowPosition()` | `get-pet-window-position` | `electron/window/pet-window.js:568` | `src/composables/pet/usePetInteraction.ts` |
 | `movePetWindow(x, y)` | `move-pet-window` | `electron/window/pet-window.js:578` | `src/composables/pet/usePetInteraction.ts` |
 | `resizePetWindow(width, height)` | `resize-pet-window` | `electron/window/pet-window.js:634` | src 非测试文本未检出 |
-| `getPetAffection()` | `get-pet-affection` | `electron/window/pet-window.js:616` | src 非测试文本未检出 |
-| `savePetAffection(affection)` | `save-pet-affection` | `electron/window/pet-window.js:682` | src 非测试文本未检出 |
-| `getPetData()` | `get-pet-data` | `electron/window/pet-window.js:572` | 保留的桌宠 IPC，当前轻量界面无调用 |
-| `savePetData(data)` | `save-pet-data` | `electron/window/pet-window.js:634` | 保留的桌宠 IPC，当前轻量界面无调用 |
 | `setPetWindowZoom(zoomLevel)` | `set-pet-window-zoom` | `electron/window/pet-window.js:699` | `src/composables/pet/usePetZoom.ts` |
 | `getPetWindowZoom()` | `get-pet-window-zoom` | `electron/window/pet-window.js:708` | `src/composables/pet/usePetZoom.ts` |
 | `adjustPetWindowZoom(delta)` | `adjust-pet-window-zoom` | `electron/window/pet-window.js:716` | src 非测试文本未检出 |
-
-### 遗留暴露：未发现对应 handler
-
-| JS 方法签名 | IPC 精确名称 | 实现定位 | 代表调用方 |
-|---|---|---|---|
-| `getPetGamesData()` | `get-pet-games-data` | 全 electron 源码复核未发现 handler；遗留暴露，不应新增依赖 | src 非测试文本未检出 |
 
 ### electron/ipc/tab-handlers.js
 
@@ -711,13 +701,13 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | `databaseSnapshotInspect()` | `database-snapshot-inspect` | `electron/ipc/database-snapshot-handlers.js:289` | `src/components/settings/GeneralSettings.vue` |
 | `databaseSnapshotOpenLast()` | `database-snapshot-open-last` | `electron/ipc/database-snapshot-handlers.js:289` | `src/components/settings/GeneralSettings.vue` |
 
-动态注册已人工补核：media-group 的七个 CRUD 通道通过 crudSpecs 循环注册；database-snapshot 三通道通过局部 register 包装注册。唯一未定位 handler 的主 preload 调用为 getPetGamesData，保留为显式缺口。
+动态注册已人工补核：media-group 的七个 CRUD 通道通过 crudSpecs 循环注册；database-snapshot 三通道通过局部 register 包装注册。
 
 ## 8. 辅助窗口与诊断接口
 
 | 暴露范围 | 实际接口 | 限制 |
 |---|---|---|
-| `electron/preload/pet-preload.js` | getPetData/savePetData/getPetResourceCounts/getPetWindowPosition/movePetWindow/getPetWindowZoom/setPetWindowZoom | 冻结最小 API；savePetData 白名单 affection/appetite/sleepiness/libido/coins/lastEarningsTime/affectionLevel/affectionExp，数值校验与钳制；不可复用主 preload 全部文件/数据库能力 |
+| `electron/preload/pet-preload.js` | getPetWindowPosition/movePetWindow/getPetWindowZoom/setPetWindowZoom | 桌宠窗口的坐标与缩放接口，限定桌宠角色 |
 | `electron/preload/video-preload.js` | openExternal(filePath) → open-external | 冻结最小 API，只有受控外部打开能力 |
 | 主 preload 条件诊断 | round23NativeWindowWitness(challenge) → round23-native-window-witness，实际 IPC 参数 `{challenge}` | 受源码条件控制，仅验收诊断，不是正式业务接口；不要添加产品依赖 |
 

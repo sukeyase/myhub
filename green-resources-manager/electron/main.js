@@ -395,7 +395,7 @@ if (!gotTheLock) {
           const Database = require('better-sqlite3')
           return new Database(sqlite.getDatabasePath())
         }
-    petWindowModule.registerIpcHandlers(ipcMain, isDev, { dbFactory })
+    petWindowModule.registerIpcHandlers(ipcMain, isDev)
     
     // 注册游戏进程相关的 IPC 处理器
     gameProcess.registerIpcHandlers(ipcMain, () => mainWindowModule.getMainWindow())

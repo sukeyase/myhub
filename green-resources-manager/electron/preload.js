@@ -1,7 +1,8 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Expose secure APIs to renderer process
 const electronApi = {
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   onAppearanceCommitted: (callback) => {
     const fn = () => callback()
     ipcRenderer.on('appearance-committed', fn)
@@ -299,10 +300,6 @@ const electronApi = {
   getPetWindowPosition: () => ipcRenderer.invoke('get-pet-window-position'),
   movePetWindow: (x, y) => ipcRenderer.invoke('move-pet-window', x, y),
   resizePetWindow: (width, height) => ipcRenderer.invoke('resize-pet-window', width, height),
-  getPetAffection: () => ipcRenderer.invoke('get-pet-affection'),
-  savePetAffection: (affection) => ipcRenderer.invoke('save-pet-affection', affection),
-  getPetData: () => ipcRenderer.invoke('get-pet-data'),
-  savePetData: (data) => ipcRenderer.invoke('save-pet-data', data),
   // Pet window zoom
   setPetWindowZoom: (zoomLevel) => ipcRenderer.invoke('set-pet-window-zoom', zoomLevel),
   getPetWindowZoom: () => ipcRenderer.invoke('get-pet-window-zoom'),

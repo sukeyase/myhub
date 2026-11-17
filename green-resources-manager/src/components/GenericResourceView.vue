@@ -2614,7 +2614,7 @@ export default defineComponent({
 
       for (const file of files) {
         if (!isCurrent()) break
-        const path = file.path
+        const path = api?.getPathForFile?.(file) ?? ''
         const key = resourceImportKey(path)
         if (!key || seen.has(key)) {
           failed++

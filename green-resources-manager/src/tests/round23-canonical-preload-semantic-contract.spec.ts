@@ -88,6 +88,20 @@ const DIAGNOSTIC_KEY = extractNamedStringConstant(
 const actualPreloadSource = fs.readFileSync(PRELOAD_PATH, 'utf8')
 const actualManifestText = fs.readFileSync(MANIFEST_PATH, 'utf8')
 
+it('admits the native File path helper and rejects substituting an IPC call', () => {
+  const manifest = JSON.parse(actualManifestText)
+  const analysis = preloadContract.analyzePreloadSemantics(actualPreloadSource, manifest)
+  expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
+  expect(analysis.expectedKeys).toContain('getPathForFile')
+  const altered = actualPreloadSource.replace(
+    'webUtils.getPathForFile(file)', "ipcRenderer.invoke('read-json-file', file)",
+  )
+  expect(altered).not.toBe(actualPreloadSource)
+  const invalid = preloadContract.analyzePreloadSemantics(altered, manifest)
+  expect(invalid.ok).toBe(false)
+  expect(invalid.errors).toEqual(expect.arrayContaining([expect.stringMatching(/^API_NATIVE_FILE_PATH:/)]))
+})
+
 type Baseline = {
   sourcePath: string
   manifestPath: string

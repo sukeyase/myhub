@@ -118,6 +118,8 @@ interface PageRow {
   tags?: string[]
 }
 
+const nativeFilePaths = new WeakMap<File, string>()
+
 function makeElectronApi(pageData: PageRow[]) {
   return {
     sqliteGetSettings: vi.fn(async () => ({ ok: true, settings: {} })),
@@ -130,6 +132,7 @@ function makeElectronApi(pageData: PageRow[]) {
     folderGet: vi.fn(async () => ({ ok: true, data: null })),
     checkFileExists: vi.fn(async (_filePath: string) => ({ exists: true })),
     getFileStats: vi.fn(async (_filePath: string) => ({ success: true, size: 1 })),
+    getPathForFile: vi.fn((file: File) => nativeFilePaths.get(file) ?? ''),
     resolveResourcePath: vi.fn(async (_binding: unknown, originalPath: string) => ({
       success: true,
       status: 'AVAILABLE',
@@ -271,7 +274,7 @@ async function dropOnResourceContent(wrapper: VueWrapper, transfer: SyntheticTra
 function fileAt(path: string): File {
   const name = path.split(/[\\/]/).pop() || 'resource.png'
   const file = new File(['qa fixture'], name, { type: 'image/png' })
-  Object.defineProperty(file, 'path', { configurable: true, value: path })
+  nativeFilePaths.set(file, path)
   return file
 }
 

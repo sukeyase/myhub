@@ -4,9 +4,9 @@
  *
  * 覆盖：
  *  - pet-preload.js 真实存在、basename 为 pet-preload.js、不等于主窗口 preload；
- *  - pet-preload 暴露真实宠物页面源码调用链所需的 7 个白名单 API；
+ *  - pet-preload 暴露真实宠物页面源码调用链所需的 4 个白名单 API；
  *  - pet-preload 明确禁止高风险通道（删除 / SQLite / 外部程序 / 通用 invoke 包装器）；
- *  - API 对象 Object.freeze；输入基础类型与数值范围校验（savePetData 0-100、
+ *  - API 对象 Object.freeze；输入基础类型与数值范围校验（
  *    movePetWindow 坐标有限数字、setPetWindowZoom 钳制 -3..3）；
  *  - mock BrowserWindow 断言 webPreferences.preload 指向 pet-preload.js；
  *  - pet-preload 文件缺失 → 创建 BrowserWindow 前 fail-closed（未创建、未登记）。
@@ -42,7 +42,7 @@ describe('Round 5B-Fix 6 — pet-preload 文件契约', () => {
     // 不得暴露通用 ipcRenderer.send / on 或任意 invoke 包装器
     expect(src).not.toMatch(/ipcRenderer\.(send|on)\(/)
     expect(src).not.toMatch(/invoke:\s*ipcRenderer/)
-    expect(src).not.toMatch(/ipcRenderer\.invoke\('(?!get-pet-data|save-pet-data|get-pet-resource-counts|get-pet-window-position|move-pet-window|get-pet-window-zoom|set-pet-window-zoom)/)
+    expect(src).not.toMatch(/ipcRenderer\.invoke\('(?!get-pet-window-position|move-pet-window|get-pet-window-zoom|set-pet-window-zoom)/)
   })
 })
 
@@ -72,17 +72,18 @@ describe('Round 5B-Fix 6 — pet-preload 运行时 API 白名单', () => {
   })
   afterEach(() => { require('module')._load = origLoad })
 
-  it('暴露 7 个真实宠物页面所需白名单 API（Fix 7：getPetGamesData 已移除，改为 getPetResourceCounts）', () => {
+  it('桌宠只暴露实际调用的 4 个窗口 API', () => {
     expect(exposed).toBeTruthy()
     const keys = Object.keys(exposed).sort()
     expect(keys).toEqual([
-      'getPetData', 'getPetResourceCounts', 'getPetWindowPosition', 'getPetWindowZoom',
-      'movePetWindow', 'savePetData', 'setPetWindowZoom',
+      'getPetWindowPosition', 'getPetWindowZoom', 'movePetWindow', 'setPetWindowZoom',
     ].sort())
   })
 
-  it('不暴露删除 / SQLite / 外部程序 / 通用通道（含废弃 getPetGamesData）', () => {
-    for (const bad of ['deleteFile', 'deleteDirectory', 'sqliteGetPageData', 'openExternal', 'openFolder', 'showNotification', 'getAppVersion', 'getPetGamesData']) {
+  it('桌宠隔离接口禁止访问文件、数据库和旧活动', () => {
+    for (const bad of ['deleteFile', 'deleteDirectory', 'sqliteGetPageData', 'openExternal', 'openFolder', 'showNotification', 'getAppVersion',
+      'getPetGamesData', 'getPetData', 'savePetData', 'getPetAffection', 'savePetAffection', 'getPetResourceCounts',
+    ]) {
       expect(exposed[bad], `不得暴露 ${bad}`).toBeUndefined()
     }
   })
@@ -91,33 +92,12 @@ describe('Round 5B-Fix 6 — pet-preload 运行时 API 白名单', () => {
     expect(Object.isFrozen(exposed)).toBe(true)
   })
 
-  it('getPetData / getPetResourceCounts / getPetWindowPosition / getPetWindowZoom 调用正确通道', async () => {
-    await exposed.getPetData()
-    await exposed.getPetResourceCounts()
+  it('位置和缩放查询使用准确通道', async () => {
     await exposed.getPetWindowPosition()
     await exposed.getPetWindowZoom()
     expect(invoked.map(i => i[0])).toEqual([
-      'get-pet-data', 'get-pet-resource-counts', 'get-pet-window-position', 'get-pet-window-zoom',
+      'get-pet-window-position', 'get-pet-window-zoom',
     ])
-  })
-
-  it('savePetData 数值范围校验：0-100 钳制、coins 非负（负数拒绝）、非法对象拒绝', async () => {
-    await exposed.savePetData({ affection: 500, appetite: -10, libido: 50, coins: 5 })
-    expect(invoked).toHaveLength(1)
-    expect(invoked[0][0]).toBe('save-pet-data')
-    expect(invoked[0][1]).toMatchObject({ affection: 100, appetite: 0, libido: 50, coins: 5 })
-
-    // coins 负数 → 拒绝，不触发 invoke
-    await exposed.savePetData({ coins: -5 })
-    await exposed.savePetData('not-an-object')
-    await exposed.savePetData({ lastEarningsTime: 'not-a-date' })
-    expect(invoked).toHaveLength(1) // 非法输入不触发 invoke
-  })
-
-  it('savePetData 只保留白名单字段，禁止任意未知键', async () => {
-    await exposed.savePetData({ affection: 10, evilField: 'hack', resourcePath: 'C:\\secret', coins: 100 })
-    expect(invoked).toHaveLength(1)
-    expect(Object.keys(invoked[0][1] as Record<string, unknown>).sort()).toEqual(['affection', 'coins'])
   })
 
   it('movePetWindow 坐标必须为有限数字；setPetWindowZoom 钳制 -3..3', async () => {

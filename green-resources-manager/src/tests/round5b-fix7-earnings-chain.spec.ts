@@ -6,10 +6,13 @@ import { join } from 'node:path'
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), 'utf8')
 
 describe('Round 5B-Fix 7 — pet-preload 资源计数能力', () => {
-  it('pet-preload 暴露 getPetResourceCounts，不暴露 getPetGamesData / readJsonFile / sqlite', () => {
+  it('pet-preload 与主进程窗口模块均无旧活动通道', () => {
     const src = read('electron/preload/pet-preload.js')
-    expect(src).toContain("getPetResourceCounts: () => ipcRenderer.invoke('get-pet-resource-counts')")
-    expect(src).not.toContain('get-pet-games-data')
+    const main = read('electron/window/pet-window.js')
+    const retired = /(?:get|save)-pet-(?:data|affection)|get-pet-(?:games-data|resource-counts)/
+    expect(src).not.toMatch(retired)
+    expect(main).not.toMatch(retired)
+    expect(main).not.toContain('pet-data.json')
     expect(src).not.toMatch(/readJsonFile/)
     expect(src).not.toMatch(/sqlite-/)
   })
