@@ -1,69 +1,36 @@
 {
   "id": "single-image",
   "name": "单图",
+  "description": "收藏并浏览独立的图片文件",
   "icon": "icon:single-image",
-  "description": "可以管理单一图片文件",
   "settingsKey": "singleImage",
-  "defaultPageSize": 20,
   "resourceTypes": [
     "SingleImage"
   ],
+  "defaultPageSize": 20,
   "displayLayoutConfig": {
     "minWidth": 150,
     "maxWidth": 500
-  },
-  "sortOptions": [
-    {
-      "id": "name-asc",
-      "label": "按名称排序",
-      "field": "name",
-      "order": "asc"
-    },
-    {
-      "id": "name-desc",
-      "label": "按名称排序（降序）",
-      "field": "name",
-      "order": "desc"
-    },
-    {
-      "id": "addedDate-asc",
-      "label": "按添加时间（升序）",
-      "field": "addedDate",
-      "order": "asc"
-    },
-    {
-      "id": "addedDate-desc",
-      "label": "按添加时间（降序）",
-      "field": "addedDate",
-      "order": "desc"
-    }
-  ],
-  "emptyStateConfig": {
-    "icon": "icon:single-image",
-    "title": "你的单图库是空的",
-    "description": "点击\"添加单图\"按钮来添加你的第一张图片",
-    "buttonText": "添加第一张图片",
-    "buttonAction": "showAddDialog"
   },
   "toolbarConfig": {
     "items": [
       {
         "type": "button",
-        "label": "添加单图",
         "action": "showAddDialog",
+        "label": "添加单图",
         "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
-        "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
         "icon": "icon:import"
       },
       {
         "type": "search",
-        "placeholder": "搜索单图...",
-        "action": "filterBySearch"
+        "action": "filterBySearch",
+        "placeholder": "搜索单图..."
       },
       {
         "type": "multi-select"
@@ -76,12 +43,32 @@
       }
     ]
   },
-  "dialogConfig": {
-    "addTitle": "添加单图",
-    "editTitle": "编辑单图",
-    "addButtonText": "添加单图",
-    "editButtonText": "保存修改"
-  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
   "filterConfig": [
     {
       "key": "missing-resources",
@@ -111,5 +98,18 @@
       },
       "isArray": false
     }
-  ]
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:single-image",
+    "title": "还没有收藏单图",
+    "description": "选一张图片，建立第一条单图收藏。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加单图"
+  },
+  "dialogConfig": {
+    "addTitle": "添加单图",
+    "editTitle": "编辑单图",
+    "addButtonText": "添加单图",
+    "editButtonText": "保存修改"
+  }
 }

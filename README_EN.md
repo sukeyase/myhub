@@ -1,5 +1,7 @@
 # myhub · Treasure Chest
 
+The in-app Help page covers everyday actions and settings.
+
 Give your hard-drive collection a home. Put the game in “New Folder (17)”, the comic you left halfway through, and the website you keep meaning to revisit on one searchable Windows shelf.
 
 [简体中文](README.md) · [User guide (Chinese)](green-resources-manager/docs/user-guide.md) · [Acceptance status](green-resources-manager/docs/release-status.md)

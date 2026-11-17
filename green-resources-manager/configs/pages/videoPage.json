@@ -1,69 +1,36 @@
 {
   "id": "videos",
   "name": "电影",
+  "description": "收藏电影和独立视频文件",
   "icon": "icon:video",
-  "description": "可以管理电影等单一的视频",
   "settingsKey": "video",
-  "defaultPageSize": 20,
   "resourceTypes": [
     "Video"
   ],
+  "defaultPageSize": 20,
   "displayLayoutConfig": {
     "minWidth": 150,
     "maxWidth": 400
-  },
-  "sortOptions": [
-    {
-      "id": "name-asc",
-      "label": "按名称排序",
-      "field": "name",
-      "order": "asc"
-    },
-    {
-      "id": "name-desc",
-      "label": "按名称排序（降序）",
-      "field": "name",
-      "order": "desc"
-    },
-    {
-      "id": "addedDate-asc",
-      "label": "按添加时间（升序）",
-      "field": "addedDate",
-      "order": "asc"
-    },
-    {
-      "id": "addedDate-desc",
-      "label": "按添加时间（降序）",
-      "field": "addedDate",
-      "order": "desc"
-    }
-  ],
-  "emptyStateConfig": {
-    "icon": "icon:video",
-    "title": "你的电影库是空的",
-    "description": "点击\"添加电影\"按钮来添加你的第一部电影",
-    "buttonText": "添加第一部电影",
-    "buttonAction": "showAddDialog"
   },
   "toolbarConfig": {
     "items": [
       {
         "type": "button",
-        "label": "添加视频",
         "action": "showAddDialog",
+        "label": "添加视频",
         "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
-        "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
         "icon": "icon:import"
       },
       {
         "type": "search",
-        "placeholder": "搜索视频...",
-        "action": "filterBySearch"
+        "action": "filterBySearch",
+        "placeholder": "搜索视频..."
       },
       {
         "type": "multi-select"
@@ -76,13 +43,32 @@
       }
     ]
   },
-  "dialogConfig": {
-    "addTitle": "添加视频",
-    "editTitle": "编辑视频",
-    "addButtonText": "添加视频",
-    "editButtonText": "保存",
-    "enableRandomizeThumbnail": true
-  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
   "filterConfig": [
     {
       "key": "missing-resources",
@@ -122,5 +108,19 @@
       },
       "isArray": false
     }
-  ]
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:video",
+    "title": "还没有收藏电影",
+    "description": "添加一个本地视频，开始建立影片收藏。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加视频"
+  },
+  "dialogConfig": {
+    "addTitle": "添加视频",
+    "editTitle": "编辑视频",
+    "addButtonText": "添加视频",
+    "editButtonText": "保存",
+    "enableRandomizeThumbnail": true
+  }
 }

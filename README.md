@@ -6,6 +6,8 @@
 
 [使用说明](green-resources-manager/docs/user-guide.md) · [验收状态](green-resources-manager/docs/release-status.md) · [English](README_EN.md)
 
+应用内帮助页提供常用操作和设置说明。
+
 ## 书架上能放什么
 
 - **随手收藏。** 游戏、软件、漫画、图片、影视、小说、音频和网页都能放进库里。用文件夹整理位置，用 Tag 记住「为什么要留」，跨库搜索时再按大类缩小范围。

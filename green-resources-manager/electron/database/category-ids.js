@@ -44,16 +44,16 @@ const CATEGORY_TABLES = Object.freeze([
 
 /** 系统分类种子（displayName/icon/description 为默认值，恢复默认操作也从这里取值；icon 为规范图标键） */
 const SYSTEM_CATEGORY_SEED = Object.freeze([
-  Object.freeze({ id: 'games', displayName: '游戏', icon: 'icon:game', description: '可以管理游戏等exe、bat文件', sortOrder: 1, allowedResourceTypes: Object.freeze(['games']) }),
-  Object.freeze({ id: 'software', displayName: '软件', icon: 'icon:software', description: '可以管理软件、应用等exe、bat文件', sortOrder: 2, allowedResourceTypes: Object.freeze(['software']) }),
-  Object.freeze({ id: 'images', displayName: '漫画', icon: 'icon:manga', description: '可以管理图片文件夹', sortOrder: 3, allowedResourceTypes: Object.freeze(['manga']) }),
-  Object.freeze({ id: 'single-image', displayName: '单图', icon: 'icon:single-image', description: '可以管理单一图片文件', sortOrder: 4, allowedResourceTypes: Object.freeze(['singleImage']) }),
-  Object.freeze({ id: 'videos', displayName: '电影', icon: 'icon:video', description: '可以管理电影等单一的视频', sortOrder: 5, allowedResourceTypes: Object.freeze(['video']) }),
-  Object.freeze({ id: 'anime-series', displayName: '番剧', icon: 'icon:anime', description: '可以管理番剧和电视剧', sortOrder: 6, allowedResourceTypes: Object.freeze(['videoFolder']) }),
-  Object.freeze({ id: 'novels', displayName: '小说', icon: 'icon:novel', description: '可以管理txt、pdf、epub文件', sortOrder: 7, allowedResourceTypes: Object.freeze(['novel']) }),
-  Object.freeze({ id: 'websites', displayName: '网站', icon: 'icon:website', description: '可以管理网站，需要手动传入网址，也可以拖拽收藏夹进来', sortOrder: 8, allowedResourceTypes: Object.freeze(['website']) }),
-  Object.freeze({ id: 'audio', displayName: '声音', icon: 'icon:audio', description: '可以管理mp3、wav等常见音频文件', sortOrder: 9, allowedResourceTypes: Object.freeze(['audio', 'audioFolder']) }),
-  Object.freeze({ id: 'other', displayName: '其它', icon: 'icon:other', description: '可以管理任何类型的文件和文件夹', sortOrder: 10, allowedResourceTypes: Object.freeze(['other']) }),
+  Object.freeze({ id: 'games', displayName: '游戏', icon: 'icon:game', description: '收藏本地游戏并记录游玩时长', sortOrder: 1, allowedResourceTypes: Object.freeze(['games']) }),
+  Object.freeze({ id: 'software', displayName: '软件', icon: 'icon:software', description: '集中整理和启动本地软件', sortOrder: 2, allowedResourceTypes: Object.freeze(['software']) }),
+  Object.freeze({ id: 'images', displayName: '漫画', icon: 'icon:manga', description: '整理漫画图片目录和 CBZ 文件', sortOrder: 3, allowedResourceTypes: Object.freeze(['manga']) }),
+  Object.freeze({ id: 'single-image', displayName: '单图', icon: 'icon:single-image', description: '收藏并浏览独立的图片文件', sortOrder: 4, allowedResourceTypes: Object.freeze(['singleImage']) }),
+  Object.freeze({ id: 'videos', displayName: '电影', icon: 'icon:video', description: '收藏电影和独立视频文件', sortOrder: 5, allowedResourceTypes: Object.freeze(['video']) }),
+  Object.freeze({ id: 'anime-series', displayName: '番剧', icon: 'icon:anime', description: '按目录管理番剧或电视剧的分集', sortOrder: 6, allowedResourceTypes: Object.freeze(['videoFolder']) }),
+  Object.freeze({ id: 'novels', displayName: '小说', icon: 'icon:novel', description: '收藏 TXT、EPUB、PDF 等本地读物', sortOrder: 7, allowedResourceTypes: Object.freeze(['novel']) }),
+  Object.freeze({ id: 'websites', displayName: '网站', icon: 'icon:website', description: '收藏常用网址，也可导入浏览器书签', sortOrder: 8, allowedResourceTypes: Object.freeze(['website']) }),
+  Object.freeze({ id: 'audio', displayName: '声音', icon: 'icon:audio', description: '整理本地音频文件和专辑目录', sortOrder: 9, allowedResourceTypes: Object.freeze(['audio', 'audioFolder']) }),
+  Object.freeze({ id: 'other', displayName: '其它', icon: 'icon:other', description: '收纳暂时没有专属页面的文件和文件夹', sortOrder: 10, allowedResourceTypes: Object.freeze(['other']) }),
 ])
 
 /**

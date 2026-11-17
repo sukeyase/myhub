@@ -457,97 +457,43 @@ const RESOURCE_TABLES = [
   'software', 'website', 'singleImage', 'other', 'videoFolder'
 ]
 
-/**
- * 获取 SaveData 目录路径（考虑自定义路径）
- * @returns {string} SaveData 目录路径
- */
 function getSaveDataDirectory() {
-  // Round 21A：临时数据根覆盖（开发/冒烟隔离），优先级最高，绝不读取真实设置文件。
-  const tempRoot = dataRoot.getTempDataRoot()
-  if (tempRoot) {
-    console.log('[SQLite] 使用临时数据根（真实 SaveData 不受影响）:', tempRoot)
-    return path.join(tempRoot, 'SaveData')
+  if (dataRoot.usesRedirectedStorage()) {
+    return dataRoot.getSelectedSaveDataDir()
   }
-  if (dataRoot.isSmokeTest()) {
-    // fail-closed：冒烟测试必须显式提供临时数据根，禁止回退真实 SaveData
-    throw new Error('GRM_TEMP_DATA_ROOT must be set in smoke test mode; refusing real SaveData')
-  }
-  if (dataRoot.isPackagedLinux()) return dataRoot.getSelectedSaveDataDir()
+
+  const defaultDirectory = dataRoot.getSaveDataDir()
+  const settingsFile = path.join(defaultDirectory, 'Settings', 'settings.json')
   try {
-    // 先尝试从设置文件读取自定义路径
-    const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
-    const settingsPath = path.join(defaultSaveDataPath, 'Settings', 'settings.json')
-
-    if (fs.existsSync(settingsPath)) {
-      try {
-        const settingsData = fs.readFileSync(settingsPath, 'utf8')
-        const settings = JSON.parse(settingsData)
-
-        if (settings.settings && settings.settings.saveDataLocation === 'custom' && settings.settings.saveDataPath) {
-          // 使用自定义路径
-          const customPath = path.join(settings.settings.saveDataPath, 'SaveData')
-          // 检查自定义路径是否存在或能否创建
-          try {
-            if (!fs.existsSync(settings.settings.saveDataPath)) {
-              console.warn('[SQLite] 自定义存档目录不存在:', settings.settings.saveDataPath)
-              console.warn('[SQLite] 回退到默认路径')
-              return defaultSaveDataPath
-            }
-            console.log('[SQLite] 使用自定义 SaveData 路径:', customPath)
-            return customPath
-          } catch (pathError) {
-            console.warn('[SQLite] 检查自定义路径失败，使用默认路径:', pathError)
-          }
-        }
-      } catch (error) {
-        console.warn('[SQLite] 读取设置文件失败，使用默认路径:', error)
-      }
+    const selection = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))?.settings
+    const parent = selection?.saveDataPath
+    if (selection?.saveDataLocation === 'custom' && typeof parent === 'string' && parent
+        && fs.statSync(parent).isDirectory()) {
+      return path.join(parent, 'SaveData')
     }
-
-    // 使用默认路径
-    console.log('[SQLite] 使用默认 SaveData 路径:', defaultSaveDataPath)
-    return defaultSaveDataPath
-  } catch (error) {
-    console.error('[SQLite] 获取 SaveData 路径失败:', error)
-    // 降级到默认路径
-    return require('../utils/data-root').getSaveDataDir()
+  } catch {
+    // An unavailable Windows or development location uses the default library.
   }
+  return defaultDirectory
 }
 
-/**
- * 获取数据库文件路径
- * @returns {string} 数据库文件路径
- */
 function getDatabasePath() {
-  if (__testDbPath) return __testDbPath;
-  // Phase 17: fail-closed —— 测试环境未注入测试数据库时立即抛错，绝不回退到真实 SaveData
+  if (__testDbPath) return __testDbPath
   if (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test') {
     throw new Error('TEST_DB_NOT_CONFIGURED: sqlite 公开方法需要 __setTestDbPath 注入, 测试中禁止打开真实 SaveData 数据库')
   }
-  let saveDataDir = getSaveDataDirectory()
-  
-  try {
-    // 确保 SaveData 目录存在
-    if (!fs.existsSync(saveDataDir)) {
-      fs.mkdirSync(saveDataDir, { recursive: true })
-      console.log('[SQLite] 已创建 SaveData 目录:', saveDataDir)
-    }
-  } catch (error) {
-    console.error('[SQLite] 无法创建 SaveData 目录:', saveDataDir, error)
-    // Never silently open another database after redirected storage fails.
-    if (require('../utils/data-root').usesRedirectedStorage()) throw error
-    // 回退到默认路径
-    const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
-    console.warn('[SQLite] 回退到默认 SaveData 路径:', defaultSaveDataPath)
-    saveDataDir = defaultSaveDataPath
-    // 确保默认路径存在
-    if (!fs.existsSync(saveDataDir)) {
-      fs.mkdirSync(saveDataDir, { recursive: true })
-    }
-  }
 
-  const dbPath = path.join(saveDataDir, 'database.db')
-  return dbPath
+  const directory = getSaveDataDirectory()
+  try {
+    fs.mkdirSync(directory, { recursive: true })
+    return path.join(directory, 'database.db')
+  } catch (error) {
+    if (dataRoot.usesRedirectedStorage()) throw error
+    const defaultDirectory = dataRoot.getSaveDataDir()
+    if (directory === defaultDirectory) throw error
+    fs.mkdirSync(defaultDirectory, { recursive: true })
+    return path.join(defaultDirectory, 'database.db')
+  }
 }
 
 

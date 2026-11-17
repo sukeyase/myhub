@@ -11,7 +11,7 @@
  *  - 旧窗口晚到回调 / 旧 cleanup 不得清理新窗口。
  * 全部使用内存 mock / 临时状态，不访问真实 SaveData / database.db。
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
@@ -60,6 +60,7 @@ function installElectronMock(): void {
         this.isVisible = () => this._visible
         this.setPosition = () => {}
         this.setSize = () => {}
+        this.getSize = () => [opts.width, opts.height]
         this.loadURL = (url: string) => controls.loadURL(url, this)
         this.loadFile = (p: string) => controls.loadFile(p, this)
         this.on = (e: string, f: Function) => { (listeners[e] ??= []).push(f) }
@@ -75,7 +76,10 @@ function installElectronMock(): void {
       return {
         app: { getAppPath: () => process.cwd() },
         BrowserWindow: mockBW,
-        screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) },
+        screen: {
+          getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }),
+          getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }],
+        },
       }
     }
     if (request === 'fs') {
@@ -99,6 +103,16 @@ function loadPetWindowModule(): any {
 }
 
 let tw: any
+
+function delayLoad() {
+  let finish!: () => void
+  let fail!: (error: Error) => void
+  const promise = new Promise<void>((resolve, reject) => {
+    finish = resolve
+    fail = reject
+  })
+  return { promise, finish, fail }
+}
 
 beforeEach(() => {
   tw = require('../../electron/utils/trusted-webcontents')
@@ -199,5 +213,130 @@ describe('Round 5B-Fix 5 — 宠物窗口失败路径', () => {
     winA.emitEvent('destroyed')
     expect(getPetWindow()).toBe(winB)
     void aId
+  })
+})
+
+describe('桌宠窗口并发可见性', () => {
+  it('并发创建等待同一次页面加载，重复显示不提前呈现窗口', async () => {
+    const load = delayLoad()
+    controls.loadURL = () => load.promise
+    const { createPetWindow, showPetWindow } = loadPetWindowModule()
+
+    const first = createPetWindow(true)
+    const second = createPetWindow(true)
+    const duplicateShow = showPetWindow(true)
+    const secondSettled = vi.fn()
+    void second.then(secondSettled)
+    await Promise.resolve()
+
+    expect(instances).toHaveLength(1)
+    const win = instances[0]
+    expect(tw.getTrustedRole(win.webContents)).toBe('pet')
+    expect(secondSettled).not.toHaveBeenCalled()
+    expect(win.isVisible()).toBe(false)
+    load.finish()
+    expect(await first).toBe(win)
+    expect(await second).toBe(win)
+    expect(await duplicateShow).toEqual({ success: true })
+    expect(win.isVisible()).toBe(false)
+
+    win.emitEvent('ready-to-show')
+    expect(win.isVisible()).toBe(true)
+  })
+
+  it('加载中隐藏会撤销开窗请求，并保留同一窗口供重开', async () => {
+    const load = delayLoad()
+    controls.loadURL = () => load.promise
+    const { togglePetWindow, hidePetWindow, showPetWindow, isPetWindowVisible } = loadPetWindowModule()
+
+    const opening = togglePetWindow(true)
+    const win = instances[0]
+    hidePetWindow()
+    win.emitEvent('ready-to-show')
+    load.finish()
+
+    expect(await opening).toEqual({ success: true, visible: false })
+    expect(win.isVisible()).toBe(false)
+    expect(isPetWindowVisible()).toBe(false)
+    expect(await showPetWindow(true)).toEqual({ success: true })
+    expect(instances).toHaveLength(1)
+    expect(win.isVisible()).toBe(true)
+  })
+
+  it('设置开关确认实际显示，第二次切换可取消尚未就绪的窗口', async () => {
+    const load = delayLoad()
+    controls.loadURL = () => load.promise
+    const { togglePetWindow } = loadPetWindowModule()
+
+    const openingA = togglePetWindow(true)
+    const win = instances[0]
+    expect(await togglePetWindow(true)).toEqual({ success: true, visible: false })
+    load.finish()
+    expect(await openingA).toEqual({ success: true, visible: false })
+
+    const openingB = togglePetWindow(true)
+    const acknowledged = vi.fn()
+    void openingB.then(acknowledged)
+    await Promise.resolve()
+    expect(acknowledged).not.toHaveBeenCalled()
+    expect(win.isVisible()).toBe(false)
+
+    win.emitEvent('ready-to-show')
+    expect(await openingB).toEqual({ success: true, visible: true })
+    expect(win.isVisible()).toBe(true)
+  })
+
+  it('就绪事件先到而页面加载失败时，窗口始终隐藏且请求返回可重试错误', async () => {
+    const load = delayLoad()
+    controls.loadURL = () => load.promise
+    const { togglePetWindow, showPetWindow, getPetWindow } = loadPetWindowModule()
+
+    const toggling = togglePetWindow(true)
+    const showing = showPetWindow(true)
+    const win = instances[0]
+    win.emitEvent('ready-to-show')
+    const flashBeforeFailure = win._shown
+    load.fail(new Error('private internal failure'))
+
+    expect(await toggling).toEqual({ success: false, visible: false, error: '操作失败，请稍后重试' })
+    expect(await showing).toEqual({ success: false, error: '操作失败，请稍后重试' })
+    expect(flashBeforeFailure).toBe(false)
+    expect(getPetWindow()).toBeNull()
+    expect(tw.getTrustedRole(win.webContents)).toBeNull()
+    expect(win.isDestroyed()).toBe(true)
+
+    controls.loadURL = async () => {}
+    expect(await showPetWindow(true)).toEqual({ success: true })
+    const replacement = instances[1]
+    replacement.emitEvent('ready-to-show')
+    expect(replacement.isVisible()).toBe(true)
+  })
+
+  it('加载中关闭后立即释放旧请求，迟到事件不会撤销新窗口', async () => {
+    const load = delayLoad()
+    controls.loadURL = () => load.promise
+    const { createPetWindow, togglePetWindow, getPetWindow } = loadPetWindowModule()
+
+    const oldCreate = createPetWindow(true)
+    const oldOutcome = oldCreate.catch((error: Error) => error)
+    const stale = instances[0]
+    stale.emitEvent('closed')
+    expect(getPetWindow()).toBeNull()
+    expect(tw.getTrustedRole(stale.webContents)).toBeNull()
+
+    controls.loadURL = async () => {}
+    const reopening = togglePetWindow(true)
+    const replacement = instances[1]
+    replacement.emitEvent('ready-to-show')
+    expect(await reopening).toEqual({ success: true, visible: true })
+    expect(await oldOutcome).toBeInstanceOf(Error)
+
+    load.finish()
+    stale.emitEvent('ready-to-show')
+    stale.emitEvent('destroyed')
+    await Promise.resolve()
+    expect(getPetWindow()).toBe(replacement)
+    expect(replacement.isVisible()).toBe(true)
+    expect(tw.getTrustedRole(replacement.webContents)).toBe('pet')
   })
 })

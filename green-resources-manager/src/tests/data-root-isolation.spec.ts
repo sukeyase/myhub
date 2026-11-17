@@ -8,8 +8,10 @@
  *   - 默认生产启动仍使用正常路径（<cwd>/SaveData）
  *   - sqlite.getSaveDataDirectory / resource-activity.getDatabasePath 与隔离一致
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { existsSync } from 'node:fs'
 import { join } from 'path'
+import { createTempDir } from './helpers/temp-dir'
 
 const ENV_ROOT = 'GRM_TEMP_DATA_ROOT'
 const ENV_SMOKE = 'GRM_SMOKE_TEST'
@@ -83,5 +85,32 @@ describe('data-root 临时数据隔离', () => {
     process.env[ENV_SMOKE] = '1'
     const { getSaveDataDirectory } = await import('../../electron/database/sqlite.js')
     expect(getSaveDataDirectory).toThrow(/拒绝访问真实 SaveData|GRM_TEMP_DATA_ROOT/)
+  })
+
+  it('selects a configured storage directory and ignores a path pointing to a file', async () => {
+    snapshotEnv()
+    delete process.env[ENV_ROOT]
+    delete process.env[ENV_SMOKE]
+    const temp = createTempDir()
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(temp.path)
+    try {
+      const { getSaveDataDirectory } = await import('../../electron/database/sqlite.js')
+      const selected = temp.mkdir('用户库 #100%')
+      const file = temp.writeFile('文件误选.txt', 'data')
+      function configure(saveDataPath: string) {
+        temp.writeFile('SaveData/Settings/settings.json', JSON.stringify({
+          settings: { saveDataLocation: 'custom', saveDataPath },
+        }))
+      }
+      configure(selected)
+      expect(getSaveDataDirectory()).toBe(join(selected, 'SaveData'))
+      expect(existsSync(join(selected, 'SaveData'))).toBe(false)
+      configure(file)
+      expect(getSaveDataDirectory()).toBe(join(temp.path, 'SaveData'))
+      expect(existsSync(join(file, 'SaveData'))).toBe(false)
+    } finally {
+      cwd.mockRestore()
+      temp.cleanup()
+    }
   })
 })

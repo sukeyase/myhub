@@ -318,215 +318,195 @@ function isAllowedPetNavigation(navigationUrl, isDev, petHtmlPath) {
   return sameLocalPath(navigationUrl, petHtmlPath)
 }
 
-// 桌宠窗口实例
-let petWindow = null
+let petOwner = null
+const PET_WINDOW_FAILURE = '操作失败，请稍后重试'
 
-/**
- * 创建桌宠窗口（Round 5B-Fix 5：全部失败路径完整 cleanup + 幂等 + 身份校验）。
- * @param {boolean} isDev - 是否为开发环境
- * @returns {Promise<BrowserWindow>} 桌宠窗口实例
- */
-async function createPetWindow(isDev) {
-  // 如果窗口已存在，直接返回
-  if (petWindow && !petWindow.isDestroyed()) {
-    return petWindow
+function currentPetOwner() {
+  return petOwner && !petOwner.window.isDestroyed() ? petOwner : null
+}
+
+function requestPetPresentation(owner) {
+  if (!owner.presentation) {
+    let settle
+    const result = new Promise(resolve => { settle = resolve })
+    owner.presentation = { result, settle }
   }
+  const { result } = owner.presentation
+  presentPetWhenReady(owner)
+  return result
+}
 
-  // 获取应用路径（在打包后也能正确工作）
-  const appPath = app.getAppPath()
+function presentPetWhenReady(owner) {
+  const { window: win, presentation } = owner
+  if (currentPetOwner() !== owner || !owner.loaded || !owner.painted || !presentation) return
 
-  // Round 5B-Fix 4/5：先确定生产模式的 pet.html 绝对路径（供 will-navigate 精确授权与加载复用）。
-  // 生产环境找不到 pet.html 时**不得先创建并登记窗口** —— 在创建 BrowserWindow 之前抛出。
-  let petHtmlPath = null
-  if (!isDev) {
-    const possiblePaths = [
-      path.join(appPath, 'dist', 'pet.html'),
-      path.join(appPath, 'pet.html'),
-      path.join(__dirname, '../../pet.html'),
-    ]
-    petHtmlPath = possiblePaths.find(p => fs.existsSync(p)) || null
-    if (!petHtmlPath) {
-      const errorMsg = '找不到 pet.html 文件'
-      console.error('[pet-window]', errorMsg)
-      throw new Error(errorMsg)
+  try {
+    if (!owner.positioned) {
+      const { x, y, width, height } = screen.getPrimaryDisplay().workArea
+      const [windowWidth, windowHeight] = win.getSize()
+      const right = x + width - windowWidth - 16
+      const bottom = y + height - windowHeight - 16
+      const initial = clampPetWindowPosition(right, bottom, windowWidth, windowHeight, screen.getAllDisplays())
+      win.setPosition(initial.x, initial.y)
+      owner.positioned = true
     }
+    if (!win.isVisible()) win.show()
+    presentation.settle({ success: true, visible: win.isVisible() })
+  } catch (error) {
+    owner.release(error)
   }
+}
 
-  // Round 5B-Fix 6：桌宠窗口使用独立最小 preload（禁止 electron/preload.js 或
-  // public/preload.js 完整 preload）。开发/生产统一解析到真实存在的
-  // electron/preload/pet-preload.js；文件不存在时在创建 BrowserWindow 之前
-  // fail-closed（绝不使用不存在的路径，也不静默回退到完整 preload）。
-  const petPreloadPath = path.join(__dirname, '..', 'preload', 'pet-preload.js')
-  if (!fs.existsSync(petPreloadPath)) {
-    const errorMsg = '找不到 pet-preload.js 文件'
-    console.error('[pet-window]', errorMsg)
-    throw new Error(errorMsg)
-  }
+function startPetWindow(isDev) {
+  const current = currentPetOwner()
+  if (current) return current
 
-  // Round 5B-Fix 10 Lite：布局/活动配置唯一事实来源。
-  // 活动关闭（仅显示）→ 紧贴角色的小窗口（避免大面积透明遮挡桌面）；
-  // 活动未来重新启用 → 恢复旧菜单大窗口（activityWindow*）。
-  const isLite = !petLayout.activityEnabled
-  const winWidth = isLite ? petLayout.liteWindowWidth : petLayout.activityWindowWidth
-  const winHeight = isLite ? petLayout.liteWindowHeight : petLayout.activityWindowHeight
+  const appPath = app.getAppPath()
+  const petHtmlPath = isDev ? null : [
+    path.join(appPath, 'dist', 'pet.html'),
+    path.join(appPath, 'pet.html'),
+    path.join(__dirname, '../../pet.html'),
+  ].find(candidate => fs.existsSync(candidate))
+  if (!isDev && !petHtmlPath) throw new Error('找不到 pet.html 文件')
 
-  // 创建桌宠窗口
+  const preload = path.join(__dirname, '..', 'preload', 'pet-preload.js')
+  if (!fs.existsSync(preload)) throw new Error('找不到 pet-preload.js 文件')
+
   const win = new BrowserWindow({
-    width: winWidth,
-    height: winHeight,
-    frame: false,  // 无边框
-    transparent: true,  // 透明背景
-    alwaysOnTop: true,  // 始终置顶
-    skipTaskbar: true,  // 不在任务栏显示
-    resizable: true,  // 允许调整大小（尺寸变化后自动回钳到可见区域）
-    movable: true,  // 可移动（通过前端实现拖动）
+    width: petLayout.activityEnabled ? petLayout.activityWindowWidth : petLayout.liteWindowWidth,
+    height: petLayout.activityEnabled ? petLayout.activityWindowHeight : petLayout.liteWindowHeight,
+    frame: false,
+    transparent: true,
+    show: false,
+    movable: true,
+    resizable: true,
+    skipTaskbar: true,
+    alwaysOnTop: true,
     webPreferences: {
-      nodeIntegration: false,
+      preload,
       contextIsolation: true,
+      nodeIntegration: false,
       enableRemoteModule: false,
-      // Round 5B-Fix 6：独立最小 pet-preload.js（已在上方 fail-closed 解析）
-      preload: petPreloadPath,
-      // Round 5B-Fix 4：恢复 webSecurity:true（宠物页与本地资源同源；不再为兼容本地资源关闭安全策略）
-      webSecurity: true
+      webSecurity: true,
     },
-    show: false  // 先不显示，等加载完成后再显示
   })
-  petWindow = win
 
-  // Round 5B-Fix 5：创建后立即捕获 window 与 webContents 原始引用，
-  // 并在任何可能抛错 / 异步失败之前定义并绑定幂等 cleanup。
   const { registerTrustedWebContents, unregisterTrustedWebContents } = require('../utils/trusted-webcontents')
   const trustedContents = win.webContents
-  // Round 5B-Fix 7：登记携带该窗口绑定的页面策略（pet → 创建时确定的精确 pet.html 路径）
-  registerTrustedWebContents(trustedContents, 'pet', { type: 'pet', path: petHtmlPath })
-
-  let cleaned = false
-  const cleanup = () => {
-    if (cleaned) return
-    cleaned = true
-    // 1. 注销登记时的原始 webContents（=== 身份，绝不传 {id} 临时对象）
-    unregisterTrustedWebContents(trustedContents)
-    // 2. 只清除本次创建的实例；不得清除后来创建的新窗口
-    if (petWindow === win) petWindow = null
-    // 3. 销毁仍存活的失败窗口（正常 closed/destroyed 时窗口已销毁，此分支不触发）
-    if (!win.isDestroyed()) {
-      try { win.destroy() } catch (_) { /* 忽略 */ }
-    }
+  let cancelLoad
+  const cancelled = new Promise((_, reject) => { cancelLoad = reject })
+  const owner = {
+    window: win,
+    loading: null,
+    presentation: null,
+    loaded: false,
+    painted: false,
+    positioned: false,
+    closed: false,
+    release(error) {
+      if (owner.closed) return
+      owner.closed = true
+      if (petOwner === owner) petOwner = null
+      unregisterTrustedWebContents(trustedContents)
+      owner.presentation?.settle(error
+        ? { success: false, visible: false, error: PET_WINDOW_FAILURE }
+        : { success: true, visible: false })
+      owner.presentation = null
+      cancelLoad(error || new Error('桌宠窗口已关闭'))
+      if (!win.isDestroyed()) {
+        try { win.destroy() } catch (_) { /* The owner is already detached. */ }
+      }
+    },
   }
+  petOwner = owner
+  requestPetPresentation(owner)
 
-  // Round 5B-Fix 4：限制导航与新建窗口（只允许精确宠物页面路径）
-  win.webContents.on('will-navigate', (event, navigationUrl) => {
-    if (!isAllowedPetNavigation(navigationUrl, isDev, petHtmlPath)) {
-      console.warn('[pet-window] 阻止导航到非宠物页面:', navigationUrl)
-      event.preventDefault()
-    }
-  })
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-
-  // Round 5B-Fix 5：晚到回调（ready-to-show）必须校验窗口身份，不得操作后来创建的新窗口
-  // Round 5B-Fix 10 Lite：初始定位到主显示器工作区右下角（按实际窗口尺寸计算，紧贴角色）
-  win.once('ready-to-show', () => {
-    if (petWindow !== win || win.isDestroyed()) return
-    const primaryWork = screen.getPrimaryDisplay().workArea
-    const margin = 16
-    const x = primaryWork.x + primaryWork.width - winWidth - margin
-    const y = primaryWork.y + primaryWork.height - winHeight - margin
-    const clamped = clampPetWindowPosition(x, y, winWidth, winHeight, screen.getAllDisplays())
-    win.setPosition(clamped.x, clamped.y)
-    win.show()
-  })
-
-  // Round 5B-Fix 10 Lite：尺寸变化后重新检查位置，避免角色留在屏幕外
-  win.on('resize', () => {
-    if (petWindow !== win || win.isDestroyed()) return
-    const size = win.getSize()
-    const pos = win.getPosition()
-    const clamped = clampPetWindowPosition(pos[0], pos[1], size[0], size[1], screen.getAllDisplays())
-    if (clamped.x !== pos[0] || clamped.y !== pos[1]) {
-      win.setPosition(clamped.x, clamped.y)
-    }
-  })
-
-  // 当窗口被关闭时触发（幂等清理；closed/destroyed 重复触发只执行一次）
-  win.on('closed', cleanup)
-  win.on('destroyed', cleanup)
-
-  // Round 5B-Fix 5：开发 / 生产 loadURL / loadFile 的 rejection 必须 await 处理
-  // （禁止 catch 后异步 throw 形成未处理 rejection）；失败统一 cleanup 后再抛脱敏错误。
-  try {
-    if (isDev) {
-      await win.loadURL('http://localhost:5173/pet.html')
-    } else {
-      await win.loadFile(petHtmlPath)
-    }
-  } catch (err) {
-    cleanup()
-    const msg = `无法加载桌宠页面: ${(err && err.message) || '加载失败'}`
-    console.error('[pet-window]', msg)
-    throw new Error(msg)
+  const loadPage = async () => {
+    win.on('closed', () => owner.release())
+    win.on('destroyed', () => owner.release())
+    trustedContents.on('destroyed', () => owner.release())
+    const registered = registerTrustedWebContents(trustedContents, 'pet', { type: 'pet', path: petHtmlPath })
+    if (!registered) throw new Error('无法登记桌宠窗口')
+    trustedContents.on('will-navigate', (event, url) => {
+      if (!isAllowedPetNavigation(url, isDev, petHtmlPath)) event.preventDefault()
+    })
+    trustedContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.once('ready-to-show', () => {
+      owner.painted = true
+      presentPetWhenReady(owner)
+    })
+    win.on('resize', () => {
+      if (currentPetOwner() !== owner) return
+      const [width, height] = win.getSize()
+      const [x, y] = win.getPosition()
+      const position = clampPetWindowPosition(x, y, width, height, screen.getAllDisplays())
+      if (position.x !== x || position.y !== y) win.setPosition(position.x, position.y)
+    })
+    if (isDev) await win.loadURL('http://localhost:5173/pet.html')
+    else await win.loadFile(petHtmlPath)
   }
-
-  return win
+  owner.loading = Promise.race([loadPage(), cancelled]).then(() => {
+    if (currentPetOwner() !== owner) throw new Error('桌宠窗口已关闭')
+    owner.loaded = true
+    presentPetWhenReady(owner)
+    if (owner.closed) throw new Error('无法呈现桌宠窗口')
+    return win
+  }).catch(error => {
+    owner.release(error)
+    throw new Error(`无法加载桌宠页面: ${error?.message || '加载失败'}`)
+  })
+  // Opening from Settings awaits presentation, which also settles when load fails.
+  void owner.loading.catch(() => {})
+  return owner
 }
 
-/**
- * 获取桌宠窗口实例
- * @returns {BrowserWindow|null} 桌宠窗口实例
- */
+async function createPetWindow(isDev) {
+  return startPetWindow(isDev).loading
+}
+
 function getPetWindow() {
-  return petWindow
+  return currentPetOwner()?.window ?? null
 }
 
-/**
- * 显示桌宠窗口（Round 5B-Fix 5：await 创建过程，失败返回脱敏错误，不形成未处理 rejection）
- * @param {boolean} isDev - 是否为开发环境
- * @returns {Promise<{ success: boolean, error?: string }>}
- */
 async function showPetWindow(isDev) {
   try {
-    if (!petWindow || petWindow.isDestroyed()) {
-      await createPetWindow(isDev)
-    } else {
-      petWindow.show()
-    }
+    const owner = startPetWindow(isDev)
+    requestPetPresentation(owner)
+    await owner.loading
+    if (owner.closed) return { success: false, error: PET_WINDOW_FAILURE }
     return { success: true }
-  } catch (error) {
+  } catch (_) {
     console.error('[pet-window] 显示桌宠失败')
-    return { success: false, error: '操作失败，请稍后重试' }
+    return { success: false, error: PET_WINDOW_FAILURE }
   }
 }
 
-/**
- * 隐藏桌宠窗口
- */
 function hidePetWindow() {
-  if (petWindow && !petWindow.isDestroyed()) {
-    petWindow.hide()
-  }
+  const owner = currentPetOwner()
+  if (!owner) return
+  const { presentation, window: win } = owner
+  owner.presentation = null
+  if (win.isVisible()) win.hide()
+  presentation?.settle({ success: true, visible: false })
 }
 
-/**
- * 切换桌宠显示/隐藏
- * @param {boolean} isDev - 是否为开发环境
- * @returns {Promise<{ success: boolean, visible?: boolean, error?: string }>}
- */
 async function togglePetWindow(isDev) {
-  if (!petWindow || petWindow.isDestroyed()) {
-    return showPetWindow(isDev)
-  } else if (petWindow.isVisible()) {
+  const owner = currentPetOwner()
+  // Before the first presentation, toggling reverses the pending request.
+  const opening = owner?.presentation && !(owner.loaded && owner.painted)
+  if (opening || owner?.window.isVisible()) {
     hidePetWindow()
     return { success: true, visible: false }
-  } else {
-    return showPetWindow(isDev)
+  }
+  try {
+    return await requestPetPresentation(startPetWindow(isDev))
+  } catch (_) {
+    return { success: false, visible: false, error: PET_WINDOW_FAILURE }
   }
 }
 
-/**
- * 检查桌宠是否可见
- * @returns {boolean} 是否可见
- */
 function isPetWindowVisible() {
-  return petWindow && !petWindow.isDestroyed() && petWindow.isVisible()
+  return getPetWindow()?.isVisible() ?? false
 }
 
 /**
@@ -554,10 +534,7 @@ function registerIpcHandlers(ipcMain, isDev, opts = {}) {
   }, { allowedRoles: PET_MAIN_ROLES })
 
   // 切换桌宠显示/隐藏
-  secureHandle(ipcMain, 'toggle-pet-window', async () => {
-    const r = await togglePetWindow(isDev)
-    return { ...r, visible: isPetWindowVisible() }
-  }, { allowedRoles: PET_MAIN_ROLES })
+  secureHandle(ipcMain, 'toggle-pet-window', () => togglePetWindow(isDev), { allowedRoles: PET_MAIN_ROLES })
 
   // 检查桌宠是否可见
   secureHandle(ipcMain, 'is-pet-window-visible', () => {
@@ -566,7 +543,8 @@ function registerIpcHandlers(ipcMain, isDev, opts = {}) {
 
   // 获取桌宠窗口位置
   secureHandle(ipcMain, 'get-pet-window-position', () => {
-    if (petWindow && !petWindow.isDestroyed()) {
+    const petWindow = getPetWindow()
+    if (petWindow) {
       const position = petWindow.getPosition()
       return { success: true, x: position[0], y: position[1] }
     }
@@ -576,7 +554,8 @@ function registerIpcHandlers(ipcMain, isDev, opts = {}) {
   // 移动桌宠窗口（Round 5B-Fix 10 Lite：校验坐标 + 主进程按所在显示器工作区钳制，
   // 不信任 renderer 越界位置；返回钳制后的实际位置）
   secureHandle(ipcMain, 'move-pet-window', (event, x, y) => {
-    if (petWindow && !petWindow.isDestroyed()) {
+    const petWindow = getPetWindow()
+    if (petWindow) {
       const pos = sanitizePetPosition(x, y)
       if (pos === null) return { success: false, error: '坐标必须是数字' }
       const size = petWindow.getSize()
@@ -632,7 +611,8 @@ function registerIpcHandlers(ipcMain, isDev, opts = {}) {
 
   // 调整桌宠窗口大小（Round 5B-Fix 10 Lite：校验尺寸 + 尺寸变化后回钳到可见区域）
   secureHandle(ipcMain, 'resize-pet-window', (event, width, height) => {
-    if (petWindow && !petWindow.isDestroyed()) {
+    const petWindow = getPetWindow()
+    if (petWindow) {
       const pos = sanitizePetPosition(width, height)
       if (pos === null) return { success: false, error: '尺寸必须是数字' }
       const w = Math.max(50, pos.x)
@@ -697,7 +677,8 @@ function registerIpcHandlers(ipcMain, isDev, opts = {}) {
 
   // 设置桌宠窗口缩放级别
   secureHandle(ipcMain, 'set-pet-window-zoom', (event, zoomLevel) => {
-    if (petWindow && !petWindow.isDestroyed()) {
+    const petWindow = getPetWindow()
+    if (petWindow) {
       petWindow.webContents.setZoomLevel(zoomLevel)
       return { success: true, zoomLevel }
     }
@@ -706,7 +687,8 @@ function registerIpcHandlers(ipcMain, isDev, opts = {}) {
 
   // 获取桌宠窗口缩放级别
   secureHandle(ipcMain, 'get-pet-window-zoom', () => {
-    if (petWindow && !petWindow.isDestroyed()) {
+    const petWindow = getPetWindow()
+    if (petWindow) {
       return { success: true, zoomLevel: petWindow.webContents.getZoomLevel() }
     }
     return { success: false, error: '窗口不存在', zoomLevel: 0 }
@@ -714,7 +696,8 @@ function registerIpcHandlers(ipcMain, isDev, opts = {}) {
 
   // 调整桌宠窗口缩放（相对调整）
   secureHandle(ipcMain, 'adjust-pet-window-zoom', (event, delta) => {
-    if (petWindow && !petWindow.isDestroyed()) {
+    const petWindow = getPetWindow()
+    if (petWindow) {
       const currentZoom = petWindow.webContents.getZoomLevel()
       const newZoom = Math.max(-3, Math.min(3, currentZoom + delta)) // 限制在 -3 到 3 之间
       petWindow.webContents.setZoomLevel(newZoom)

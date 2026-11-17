@@ -1,93 +1,36 @@
 {
   "id": "games",
   "name": "游戏",
+  "description": "收藏本地游戏并记录游玩时长",
   "icon": "icon:game",
-  "description": "可以管理游戏、应用等exe文件",
   "settingsKey": "game",
-  "defaultPageSize": 8,
   "resourceTypes": [
     "Game"
   ],
+  "defaultPageSize": 8,
   "displayLayoutConfig": {
     "minWidth": 80,
     "maxWidth": 400
-  },
-  "sortOptions": [
-    {
-      "id": "name-asc",
-      "label": "按名称排序",
-      "field": "name",
-      "order": "asc"
-    },
-    {
-      "id": "name-desc",
-      "label": "按名称排序（降序）",
-      "field": "name",
-      "order": "desc"
-    },
-    {
-      "id": "lastPlayed-asc",
-      "label": "按最后游玩时间",
-      "field": "lastPlayed",
-      "order": "asc"
-    },
-    {
-      "id": "lastPlayed-desc",
-      "label": "按最后游玩时间（降序）",
-      "field": "lastPlayed",
-      "order": "desc"
-    },
-    {
-      "id": "playTime-asc",
-      "label": "按游戏时长（升序）",
-      "field": "playTime",
-      "order": "asc"
-    },
-    {
-      "id": "playTime-desc",
-      "label": "按游戏时长（降序）",
-      "field": "playTime",
-      "order": "desc"
-    },
-    {
-      "id": "addedDate-asc",
-      "label": "按添加时间",
-      "field": "addedDate",
-      "order": "asc"
-    },
-    {
-      "id": "addedDate-desc",
-      "label": "按添加时间（降序）",
-      "field": "addedDate",
-      "order": "desc"
-    }
-  ],
-  "emptyStateConfig": {
-    "icon": "icon:game",
-    "title": "你的游戏库是空的",
-    "description": "点击\"添加游戏\"按钮来添加你的第一个游戏，或直接拖拽游戏文件到此处",
-    "buttonText": "添加第一个游戏",
-    "buttonAction": "showAddDialog"
   },
   "toolbarConfig": {
     "items": [
       {
         "type": "button",
-        "label": "添加游戏",
         "action": "showAddDialog",
+        "label": "添加游戏",
         "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
-        "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
         "icon": "icon:import"
       },
       {
         "type": "search",
-        "placeholder": "搜索游戏...",
-        "action": "filterBySearch"
+        "action": "filterBySearch",
+        "placeholder": "搜索游戏..."
       },
       {
         "type": "multi-select"
@@ -100,14 +43,56 @@
       }
     ]
   },
-  "dialogConfig": {
-    "addTitle": "添加游戏",
-    "editTitle": "编辑游戏",
-    "addButtonText": "添加游戏",
-    "editButtonText": "保存修改",
-    "enableEngineAutoDetect": true,
-    "enableScreenshotCover": true
-  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "lastPlayed-asc",
+      "field": "lastPlayed",
+      "order": "asc",
+      "label": "按最后游玩时间"
+    },
+    {
+      "id": "lastPlayed-desc",
+      "field": "lastPlayed",
+      "order": "desc",
+      "label": "按最后游玩时间（降序）"
+    },
+    {
+      "id": "playTime-asc",
+      "field": "playTime",
+      "order": "asc",
+      "label": "按游戏时长（升序）"
+    },
+    {
+      "id": "playTime-desc",
+      "field": "playTime",
+      "order": "desc",
+      "label": "按游戏时长（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
   "filterConfig": [
     {
       "key": "missing-resources",
@@ -165,5 +150,20 @@
         "runningLabel": "正在游玩"
       }
     }
-  ]
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:game",
+    "title": "还没有收藏游戏",
+    "description": "选择游戏文件，或把现有游戏拖进库里。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加游戏"
+  },
+  "dialogConfig": {
+    "addTitle": "添加游戏",
+    "editTitle": "编辑游戏",
+    "addButtonText": "添加游戏",
+    "editButtonText": "保存修改",
+    "enableEngineAutoDetect": true,
+    "enableScreenshotCover": true
+  }
 }

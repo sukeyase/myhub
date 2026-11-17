@@ -1,48 +1,36 @@
 {
   "id": "anime-series",
   "name": "番剧",
+  "description": "按目录管理番剧或电视剧的分集",
   "icon": "icon:anime",
-  "description": "可以管理番剧和电视剧",
   "settingsKey": "anime",
+  "resourceTypes": [
+    "Anime"
+  ],
   "defaultPageSize": 20,
-  "resourceTypes": ["Anime"],
-  "showFolderVideosInDetail": true,
   "displayLayoutConfig": {
     "minWidth": 150,
     "maxWidth": 400
-  },
-  "sortOptions": [
-    { "id": "name-asc", "label": "按名称排序", "field": "name", "order": "asc" },
-    { "id": "name-desc", "label": "按名称排序（降序）", "field": "name", "order": "desc" },
-    { "id": "addedDate-asc", "label": "按添加时间（升序）", "field": "addedDate", "order": "asc" },
-    { "id": "addedDate-desc", "label": "按添加时间（降序）", "field": "addedDate", "order": "desc" }
-  ],
-  "emptyStateConfig": {
-    "icon": "icon:anime",
-    "title": "你的番剧库是空的",
-    "description": "点击\"添加番剧\"按钮来添加你的第一部番剧",
-    "buttonText": "添加第一部番剧",
-    "buttonAction": "showAddDialog"
   },
   "toolbarConfig": {
     "items": [
       {
         "type": "button",
-        "label": "添加番剧",
         "action": "showAddDialog",
+        "label": "添加番剧",
         "icon": "icon:plus",
         "buttonType": "primary"
       },
       {
         "type": "button",
-        "label": "批量导入本地资源",
         "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
         "icon": "icon:import"
       },
       {
         "type": "search",
-        "placeholder": "搜索番剧...",
-        "action": "filterBySearch"
+        "action": "filterBySearch",
+        "placeholder": "搜索番剧..."
       },
       {
         "type": "multi-select"
@@ -55,12 +43,32 @@
       }
     ]
   },
-  "dialogConfig": {
-    "addTitle": "添加番剧",
-    "editTitle": "编辑番剧",
-    "addButtonText": "添加番剧",
-    "editButtonText": "保存修改"
-  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
   "filterConfig": [
     {
       "key": "missing-resources",
@@ -120,5 +128,19 @@
       },
       "isArray": true
     }
-  ]
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:anime",
+    "title": "还没有收藏番剧",
+    "description": "加入一个剧集目录，在详情中查看分集。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加番剧"
+  },
+  "dialogConfig": {
+    "addTitle": "添加番剧",
+    "editTitle": "编辑番剧",
+    "addButtonText": "添加番剧",
+    "editButtonText": "保存修改"
+  },
+  "showFolderVideosInDetail": true
 }
