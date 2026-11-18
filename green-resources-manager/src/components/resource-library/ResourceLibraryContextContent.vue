@@ -24,117 +24,11 @@
 
 <template>
   <div class="resource-library-context" data-testid="resource-library-context">
-    <AvailabilityHint
-      :status="availabilityProbe.status.value"
-      :probing="availabilityProbe.probing.value"
-      :drive-hint="availabilityProbe.driveHint.value"
-      :can-redetect="availabilityProbe.canRedetect.value"
-      :display-message="availabilityProbe.displayMessage.value"
-      @redetect="availabilityProbe.redetect()"
-    />
-
-    <!-- 第23阶段 23A-12：所在文件夹（只读路径条；来自真实 folderGet + folderAncestors） -->
-    <div
-      v-if="folderVisible"
-      class="resource-library-context__section resource-library-context__folder"
-      data-testid="resource-library-context-folder"
-    >
-      <h4 class="resource-library-context__section-title">{{ $t('home.contextFolder') }}</h4>
-      <p v-if="folderStatus === 'loading'" class="resource-library-context__section-note">{{ $t('home.contextFolderLoading') }}</p>
-      <div v-else-if="folderStatus === 'error'" class="resource-library-context__section-error" role="alert">
-        <span class="resource-library-context__section-error-text">{{ $t('home.contextFolderLoadFailed') }}</span>
-        <button
-          type="button"
-          class="resource-library-context__section-retry"
-          data-testid="resource-library-folder-retry"
-          @click="folderRetry"
-        >{{ $t('home.retry') }}</button>
-      </div>
-      <nav
-        v-else
-        class="resource-library-context__folder-path"
-        :aria-label="$t('home.contextFolder')"
-        data-testid="resource-library-folder-path"
-      >
-        <template v-for="(crumb, idx) in displayFolderPath" :key="crumb.id">
-          <span v-if="idx > 0" class="resource-library-context__folder-sep" aria-hidden="true">›</span>
-          <button
-            type="button"
-            class="resource-library-context__folder-crumb"
-            :class="{ 'resource-library-context__folder-crumb--current': idx === displayFolderPath.length - 1 }"
-            :title="crumb.name"
-            :aria-label="folderCrumbAria(crumb)"
-            @click="emit('folder-open', crumb)"
-          >{{ crumb.name }}</button>
-        </template>
-      </nav>
-    </div>
-
-    <!-- 第23阶段 23A-12：资源包成员（只读概览；来自真实 mediaGroupGetByResource + 水合） -->
-    <div
-      v-if="groupVisible"
-      class="resource-library-context__section resource-library-context__group"
-      data-testid="resource-library-context-group"
-    >
-      <div class="resource-library-context__section-header">
-        <h4 class="resource-library-context__section-title">{{ $t('home.contextGroup') }}</h4>
-        <span
-          v-if="groupStatus === 'ready' && groupCountLabel"
-          class="resource-library-context__group-count"
-          data-testid="resource-library-group-count"
-        >{{ groupCountLabel }}</span>
-      </div>
-      <p v-if="groupStatus === 'loading'" class="resource-library-context__section-note">{{ $t('home.contextGroupLoading') }}</p>
-      <div v-else-if="groupStatus === 'error'" class="resource-library-context__section-error" role="alert">
-        <span class="resource-library-context__section-error-text">{{ $t('home.contextGroupLoadFailed') }}</span>
-        <button
-          type="button"
-          class="resource-library-context__section-retry"
-          data-testid="resource-library-group-retry"
-          @click="groupRetry"
-        >{{ $t('home.retry') }}</button>
-      </div>
-      <div
-        v-else-if="groupStatus === 'ready' && groupMembers.length > 0"
-        class="resource-library-context__group-members"
-        role="list"
-        data-testid="resource-library-group-members"
-      >
-        <button
-          v-for="m in groupMembers"
-          :key="m.key"
-          type="button"
-          class="resource-library-context__group-member"
-          :class="{
-            'resource-library-context__group-member--current': m.isCurrent,
-            'resource-library-context__group-member--disabled': !m.clickable,
-          }"
-          :disabled="!m.clickable"
-          :title="groupMemberTitle(m)"
-          :aria-label="groupMemberAria(m)"
-          data-testid="resource-library-group-member"
-          @click="handleGroupMemberSelect(m)"
-        >
-          <span class="resource-library-context__group-member-thumb">
-            <img
-              v-if="m.cover && !brokenGroupCovers.has(m.key)"
-              :src="m.cover"
-              :alt="m.name"
-              class="resource-library-context__group-member-img"
-              @error="markGroupCoverBroken(m.key)"
-            />
-            <AppIcon v-else :name="m.iconKey" decorative size="20" class="resource-library-context__group-member-fallback" />
-          </span>
-          <span class="resource-library-context__group-member-label">{{ groupMemberLabel(m) }}</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- 既有 DetailPanel 详情内容；#extra（图片/漫画预览、Anime folderVideos）由 GRV 槽透传，
+    <!-- 文件夹与资源包按 reference 独立呈现；仅选中实体时渲染详情主体。
+         #extra（图片/漫画预览、Anime folderVideos）由 GRV 槽透传，
          详情推荐结果（RecommendationSection）由本组件经推荐投影 props 直接渲染，事件经 typed events 回传 GRV。 -->
     <DetailPanel
-      v-if="selectedItem !== null"
-      :visible="visible"
+      :visible="visible && selectedItem !== null"
       :embedded="true"
       :item="selectedItem"
       :type="detailPanelType"
@@ -146,6 +40,114 @@
       @action="handleAction"
       @tag-click="handleTagClick"
     >
+      <template #availability>
+        <AvailabilityHint
+          :status="availabilityProbe.status.value"
+          :probing="availabilityProbe.probing.value"
+          :drive-hint="availabilityProbe.driveHint.value"
+          :can-redetect="availabilityProbe.canRedetect.value"
+          :display-message="availabilityProbe.displayMessage.value"
+          @redetect="availabilityProbe.redetect()"
+        />
+      </template>
+      <template #related>
+        <!-- 第23阶段 23A-12：所在文件夹（只读路径条；来自真实 folderGet + folderAncestors） -->
+        <div
+          v-if="folderVisible"
+          class="resource-library-context__section resource-library-context__folder"
+          data-testid="resource-library-context-folder"
+        >
+          <h4 class="resource-library-context__section-title">{{ $t('home.contextFolder') }}</h4>
+          <p v-if="folderStatus === 'loading'" class="resource-library-context__section-note">{{ $t('home.contextFolderLoading') }}</p>
+          <div v-else-if="folderStatus === 'error'" class="resource-library-context__section-error" role="alert">
+            <span class="resource-library-context__section-error-text">{{ $t('home.contextFolderLoadFailed') }}</span>
+            <button
+              type="button"
+              class="resource-library-context__section-retry"
+              data-testid="resource-library-folder-retry"
+              @click="folderRetry"
+            >{{ $t('home.retry') }}</button>
+          </div>
+          <nav
+            v-else
+            class="resource-library-context__folder-path"
+            :aria-label="$t('home.contextFolder')"
+            data-testid="resource-library-folder-path"
+          >
+            <template v-for="(crumb, idx) in displayFolderPath" :key="crumb.id">
+              <span v-if="idx > 0" class="resource-library-context__folder-sep" aria-hidden="true">›</span>
+              <button
+                type="button"
+                class="resource-library-context__folder-crumb"
+                :class="{ 'resource-library-context__folder-crumb--current': idx === displayFolderPath.length - 1 }"
+                :title="crumb.name"
+                :aria-label="folderCrumbAria(crumb)"
+                @click="emit('folder-open', crumb)"
+              >{{ crumb.name }}</button>
+            </template>
+          </nav>
+        </div>
+
+        <!-- 第23阶段 23A-12：资源包成员（只读概览；来自真实 mediaGroupGetByResource + 水合） -->
+        <div
+          v-if="groupVisible"
+          class="resource-library-context__section resource-library-context__group"
+          data-testid="resource-library-context-group"
+        >
+          <div class="resource-library-context__section-header">
+            <h4 class="resource-library-context__section-title">{{ $t('home.contextGroup') }}</h4>
+            <span
+              v-if="groupStatus === 'ready' && groupCountLabel"
+              class="resource-library-context__group-count"
+              data-testid="resource-library-group-count"
+            >{{ groupCountLabel }}</span>
+          </div>
+          <p v-if="groupStatus === 'loading'" class="resource-library-context__section-note">{{ $t('home.contextGroupLoading') }}</p>
+          <div v-else-if="groupStatus === 'error'" class="resource-library-context__section-error" role="alert">
+            <span class="resource-library-context__section-error-text">{{ $t('home.contextGroupLoadFailed') }}</span>
+            <button
+              type="button"
+              class="resource-library-context__section-retry"
+              data-testid="resource-library-group-retry"
+              @click="groupRetry"
+            >{{ $t('home.retry') }}</button>
+          </div>
+          <div
+            v-else-if="groupStatus === 'ready' && groupMembers.length > 0"
+            class="resource-library-context__group-members"
+            role="list"
+            data-testid="resource-library-group-members"
+          >
+            <button
+              v-for="m in groupMembers"
+              :key="m.key"
+              type="button"
+              class="resource-library-context__group-member"
+              :class="{
+                'resource-library-context__group-member--current': m.isCurrent,
+                'resource-library-context__group-member--disabled': !m.clickable,
+              }"
+              :disabled="!m.clickable"
+              :title="groupMemberTitle(m)"
+              :aria-label="groupMemberAria(m)"
+              data-testid="resource-library-group-member"
+              @click="handleGroupMemberSelect(m)"
+            >
+              <span class="resource-library-context__group-member-thumb">
+                <img
+                  v-if="m.cover && !brokenGroupCovers.has(m.key)"
+                  :src="m.cover"
+                  :alt="m.name"
+                  class="resource-library-context__group-member-img"
+                  @error="markGroupCoverBroken(m.key)"
+                />
+                <AppIcon v-else :name="m.iconKey" decorative size="20" class="resource-library-context__group-member-fallback" />
+              </span>
+              <span class="resource-library-context__group-member-label">{{ groupMemberLabel(m) }}</span>
+            </button>
+          </div>
+        </div>
+      </template>
       <template #extra>
         <slot name="extra" />
         <section
@@ -617,307 +619,25 @@ function handleTagClick(tag: string): void {
 
 <style scoped lang="scss">
 .resource-library-context {
-  container-type: inline-size;
-  container-name: resource-detail;
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-  gap: var(--spacing-sm);
-  overflow-x: hidden;
 }
 
-/* This host embeds the existing detail content; standalone DetailPanel stays a modal. */
-.resource-library-context :deep(.detail-overlay) {
-  position: static;
-  inset: auto;
-  display: block;
-  width: 100%;
-  min-width: 0;
-  background: transparent;
-  z-index: auto;
-}
-
-.resource-library-context :deep(.detail-content) {
-  width: 100%;
-  max-width: 100%;
-  max-height: none;
-  margin: 0;
-  overflow: visible;
-  position: relative;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.resource-library-context :deep(.detail-header) {
-  position: absolute;
-  inset: 8px 8px auto auto;
-  z-index: 1;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.resource-library-context :deep(.detail-favorite) {
-  background: color-mix(in srgb, var(--bg-card) 90%, transparent);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-xs);
-  backdrop-filter: blur(8px);
-}
-
-/* Keep the five stars intact; narrow context panels move the whole label below
- * rather than squeezing CJK rating text into a vertical column. */
-.resource-library-context :deep(.detail-rating .fun-rate__stars) {
+.resource-library-context :deep(.resource-library-availability) {
   flex-wrap: wrap;
-}
-.resource-library-context :deep(.detail-rating .fun-rate__star) {
-  flex: 0 0 auto;
-}
-.resource-library-context :deep(.detail-rating .fun-rate__text) {
-  flex: 0 0 auto;
-  white-space: nowrap;
-  margin-left: 0;
-}
-
-.resource-library-context :deep(.detail-favorite),
-.resource-library-context :deep(.detail-close) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: var(--spacing-xs);
-  border-radius: var(--radius-md);
-}
-
-.resource-library-context :deep(.detail-body) {
-  flex-direction: column;
-  min-width: 0;
-  gap: var(--spacing-md);
-  padding: 0;
-}
-
-.resource-library-context :deep(.extra-section) {
-  padding-inline: 0;
-}
-
-.resource-library-context :deep(.detail-left) {
-  width: 100%;
-  min-width: 0;
-}
-
-.resource-library-context :deep(.detail-image) {
-  height: clamp(8rem, 22vh, 11rem);
-  min-height: 8rem;
-  max-height: 11rem;
-  border-radius: var(--radius-lg);
-  background: var(--bg-page);
-  box-shadow: var(--shadow-xs);
-}
-
-
-
-.resource-library-context :deep(.detail-image--placeholder) {
-  height: 6rem;
-  min-height: 6rem;
-}
-
-.resource-library-context :deep(.detail-image img) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  object-fit: contain;
-  background: var(--bg-page);
-}
-
-.resource-library-context :deep(.detail-title) {
-  align-items: flex-start;
-  flex-direction: column;
-  gap: 6px;
-  font-size: var(--font-size-xl);
-  line-height: var(--line-height-tight);
-  word-break: normal;
-  overflow-wrap: anywhere;
-}
-
-.resource-library-context :deep(.resource-type-badge) {
-  flex: 0 0 auto;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-}
-
-.resource-library-context :deep(.detail-info) {
-  gap: 14px;
-}
-.resource-library-context :deep(.detail-metadata) {
-  display: grid;
-  gap: 8px;
-  padding-block: 12px;
-  border-block: 1px solid var(--border-color);
-}
-.resource-library-context :deep(.detail-metadata p) {
   margin: 0;
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-  font-style: normal;
-  overflow-wrap: anywhere;
 }
-.resource-library-context :deep(.detail-metadata .detail-folder .info-value) {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.resource-library-context :deep(.info-label) {
-  color: var(--text-tertiary);
-  font-weight: 400;
-}
-.resource-library-context :deep(.detail-description),
-.resource-library-context :deep(.detail-tags),
-.resource-library-context :deep(.detail-rating),
-.resource-library-context :deep(.detail-stats) {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
+
+.resource-library-context :deep(.home-availability-badge--normal) {
+  max-width: 100%;
   background: transparent;
-  box-shadow: none;
-}
-.resource-library-context :deep(.detail-rating) {
-  padding-top: 12px;
-  border-top: 1px solid var(--border-color);
-}
-.resource-library-context :deep(.detail-stats) {
-  gap: 12px;
-  padding: 12px;
-  border-radius: var(--radius-md);
-  background: var(--color-primary-soft);
-}
-.resource-library-context :deep(.stat-label) { font-size: var(--font-size-xs); }
-.resource-library-context :deep(.stat-value) { font-size: var(--font-size-sm); }
-.resource-library-context :deep(.description-content) { font-size: var(--font-size-sm); }
-
-.resource-library-context :deep(.description-title),
-.resource-library-context :deep(.tags-title),
-.resource-library-context :deep(.rating-title) {
-  margin-bottom: var(--spacing-sm);
 }
 
-.resource-library-context :deep(.tags-container) {
-  gap: var(--spacing-xs);
-}
-
-.resource-library-context :deep(.detail-tag-clickable) {
-  min-height: 2rem;
-  align-items: center;
-}
-
-.resource-library-context :deep(.detail-actions) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.resource-library-context :deep(.detail-actions > button:first-child) {
-  grid-column: 1 / -1;
-}
-.resource-library-context :deep(.detail-actions button) {
-  font-size: var(--font-size-sm);
+.resource-library-context :deep(.home-availability-badge__label),
+.resource-library-context :deep(.home-availability-badge__hint) {
   min-width: 0;
+  flex-shrink: 1;
+  white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.resource-library-context :deep(.detail-actions button) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-xs);
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  font: inherit;
-  cursor: pointer;
-  transition:
-    color var(--duration-fast) var(--ease-out),
-    background-color var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
-}
-
-.resource-library-context :deep(.detail-actions button:focus-visible) {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-.resource-library-context :deep(.detail-actions button:disabled) {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.resource-library-context :deep(.detail-actions :is(.btn-play, .btn-open, .btn-visit)) {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--text-inverse, #fff);
-}
-
-.resource-library-context :deep(.detail-actions :is(.btn-play, .btn-open, .btn-visit):hover:not(:disabled)) {
-  border-color: var(--color-primary-hover);
-  background: var(--color-primary-hover);
-}
-
-.resource-library-context :deep(.detail-actions :is(.btn-open-folder, .btn-edit, .btn-refresh-favicon, .btn-update-duration, .btn-add-to-playlist)) {
-  border-color: var(--border-color-strong);
-  background: var(--bg-card);
-  color: var(--text-primary);
-}
-
-.resource-library-context :deep(.detail-actions :is(.btn-open-folder, .btn-edit, .btn-refresh-favicon, .btn-update-duration, .btn-add-to-playlist):hover:not(:disabled)) {
-  border-color: var(--color-primary);
-  background: var(--bg-input-hover);
-  color: var(--color-primary);
-}
-
-.resource-library-context :deep(.detail-actions :is(.btn-remove, .btn-stop-game, .btn-stop-software)) {
-  border-color: color-mix(in srgb, var(--status-error) 42%, var(--border-color));
-  background: var(--status-error-soft);
-  color: var(--status-error);
-}
-
-.resource-library-context :deep(.detail-actions :is(.btn-remove, .btn-stop-game, .btn-stop-software):hover:not(:disabled)) {
-  border-color: var(--status-error);
-  background: color-mix(in srgb, var(--status-error) 18%, var(--bg-card));
-}
-
-/* Compact secondary labels retain their complete accessible text. */
-.resource-library-context :deep(.detail-actions button) {
-  font-size: 13px;
-  line-height: 1.3;
-  min-width: 0;
-  min-height: 40px;
-  padding: 7px 6px;
-  gap: 4px;
-}
-.resource-library-context :deep(.detail-actions--removal) {
-  padding-top: 4px;
-  border-top: 1px solid var(--border-color);
-}
-.resource-library-context :deep(.detail-actions--removal .btn-remove) {
-  justify-content: flex-start;
-  min-height: 36px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-tertiary);
-  font-weight: 400;
-}
-.resource-library-context :deep(.detail-actions--removal .btn-remove:hover:not(:disabled)) {
-  border-color: transparent;
-  background: var(--status-error-soft);
-  color: var(--status-error);
 }
 
 .resource-library-context__section {
@@ -925,7 +645,7 @@ function handleTagClick(tag: string): void {
   border: 0;
   border-top: 1px solid var(--border-color);
   border-radius: 0;
-  padding: var(--spacing-md) 0;
+  padding: var(--spacing-md) 0 0;
   background: transparent;
   box-shadow: none;
 }
@@ -1153,93 +873,14 @@ function handleTagClick(tag: string): void {
 .resource-library-context__launch-config-status--error {
   color: var(--color-danger, #a23b3b);
 }
-@container resource-detail (max-width: 280px) {
-  .resource-library-context :deep(.detail-actions) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .resource-library-context :deep(.detail-image) {
-    height: 8rem;
-    max-height: 8rem;
-  }
-  .resource-library-context :deep(.detail-title) {
-    font-size: var(--font-size-lg);
-    line-height: 1.35;
-  }
-}
 </style>
 
 <style>
-/* Embedded details never blur the permanent workspace. An opened overlay
-   owns its material outside this component; long-form facts stay open. */
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded {
-  background: transparent;
-  background-image: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
-}
-:root[data-surface-material="frosted"] .resource-library-context .detail-favorite {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
 :root[data-surface-material="frosted"] .resource-library-context__launch-config-content {
   background: transparent;
   border-color: var(--surface-border-color);
   border-inline: 0;
   border-radius: 0;
   padding-inline: 0;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-info {
-  box-sizing: border-box;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--surface-border-color, var(--border-color));
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--color-primary) 5%, transparent);
-  color: var(--text-primary);
-  font-size: var(--font-size-base);
-  line-height: 1.5;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-image {
-  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-  box-shadow: none;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-image img {
-  background: transparent;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-metadata {
-  padding-block: 0;
-  border-block: 0;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-metadata p,
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .description-content {
-  color: var(--text-primary);
-  font-size: var(--font-size-base);
-  line-height: 1.5;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .info-label,
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-stats .stat-label {
-  color: var(--text-secondary);
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-stats .stat-value {
-  color: var(--text-primary);
-  font-size: var(--font-size-base);
-  line-height: 1.5;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-actions :is(.btn-open-folder, .btn-edit, .btn-refresh-favicon, .btn-update-duration, .btn-add-to-playlist) {
-  border-color: var(--surface-border-color, var(--border-color));
-  background: transparent;
-}
-
-:root[data-surface-material="frosted"] .resource-library-context .detail-content--embedded .detail-actions :is(.btn-open-folder, .btn-edit, .btn-refresh-favicon, .btn-update-duration, .btn-add-to-playlist):hover:not(:disabled) {
-  background: var(--color-primary-soft);
 }
 </style>

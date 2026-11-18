@@ -870,6 +870,43 @@ describe('resource Tag owner: real GenericResourceView public DOM contract', () 
     })
   })
 
+  it('resets all active groups through GenericResourceView while retaining the independent search and sort', async () => {
+    await withOwnedFixture(async (fixture) => {
+      const workspace = await mountWorkspace(fixture, {
+        pageData: [...DEFAULT_ROWS, gameRow('game-other', 'Unrelated', ['RPG'], ['Studio One'])],
+      })
+      await expectResourceCardNames(workspace, ['Asset Alpha', 'Asset Beta', 'Asset Delta', 'Asset Gamma', 'Unrelated'])
+
+      const search = workspace.wrapper.get<HTMLInputElement>('.grm-desktop-toolbar__search-input')
+      const sort = workspace.wrapper.get<HTMLSelectElement>('.grm-desktop-toolbar__sort')
+      await search.setValue('Asset')
+      await sort.setValue('name-desc')
+      await expectResourceCardNames(workspace, ['Asset Gamma', 'Asset Delta', 'Asset Beta', 'Asset Alpha'])
+
+      workspace.wrapper.get<HTMLDetailsElement>('.more-filter-groups').element.open = true
+      await findUniqueButtonByLabel(workspace.wrapper, '包含 Studio One').trigger('click')
+      const tagToggle = workspace.wrapper.get('[data-testid="resource-filter-summary-tags-toggle"]')
+      await tagToggle.trigger('click')
+      await findSummaryButton(workspace, '包含 RPG').trigger('click')
+      await findSummaryButton(workspace, '排除 Mystery').trigger('click')
+      await expectResourceCardNames(workspace, ['Asset Alpha'])
+
+      const reset = workspace.wrapper.get<HTMLButtonElement>('[data-testid="filter-summary-reset-active"]')
+      reset.element.focus()
+      reset.element.click()
+      await expectResourceCardNames(workspace, ['Asset Gamma', 'Asset Delta', 'Asset Beta', 'Asset Alpha'])
+
+      expect(search.element.value).toBe('Asset')
+      expect(sort.element.value).toBe('name-desc')
+      expect(workspace.wrapper.findAll('.resource-filter-summary__condition')).toHaveLength(0)
+      expect(findSummaryButton(workspace, '包含 RPG').attributes('aria-pressed')).toBe('false')
+      expect(findSummaryButton(workspace, '排除 Mystery').attributes('aria-pressed')).toBe('false')
+      expect(findUniqueButtonByLabel(workspace.wrapper, '包含 Studio One').attributes('aria-pressed')).toBe('false')
+      expect(tagToggle.attributes('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(tagToggle.element)
+    })
+  })
+
   it('keeps a selected condition removable when its candidate is absent from current Tag items', async () => {
     await withOwnedFixture(async (fixture) => {
       const presentation = mountPresentation(fixture)

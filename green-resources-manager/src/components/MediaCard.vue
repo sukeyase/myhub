@@ -101,7 +101,7 @@
         </div>
       </div>
     </div>
-    <div class="media-info">
+    <div class="media-info" :class="{ 'media-info--with-menu': hasResourceMenu }">
       <h3 class="media-title" v-if="aggregateReadOnly || scale >= 30 || (cardDisplayConfig?.showExeIcon && exeIcon && scale >= 20)">
         <img 
           v-if="!aggregateReadOnly && cardDisplayConfig?.showExeIcon && exeIcon && scale >= 20"
@@ -118,6 +118,18 @@
           :style="aggregateReadOnly ? undefined : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }"
         >{{ aggregateReadOnly ? aggregateCardTitle : (cardTitle || displayName) }}</span>
       </h3>
+      <button
+        v-if="hasResourceMenu"
+        type="button"
+        class="resource-library-more"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        :aria-label="resourceMenuLabel"
+        :title="resourceMenuLabel"
+        @click.stop="handleCardContextMenu"
+      >
+        <AppIcon name="more" decorative size="18" />
+      </button>
 
       <div v-if="resourceLibraryPresentation && !aggregateReadOnly && (!resourceLibrarySummaryOnly || showFileError)" class="resource-library-meta" data-testid="resource-library-meta">
         <span v-if="!resourceLibrarySummaryOnly" class="resource-library-type">{{ resourceLibraryTypeLabel }}</span>
@@ -338,6 +350,10 @@ export default {
       default: false
     },
     /** 资源库摘要卡：只保留封面、标题、必要状态和选择态。 */
+    showResourceMenu: {
+      type: Boolean,
+      default: false
+    },
     resourceLibrarySummaryOnly: {
       type: Boolean,
       default: false
@@ -439,6 +455,12 @@ export default {
       const key = typeKeys[this.type] || 'categories.types.other'
       const label = i18n.global.t(key)
       return label === key ? this.type : label
+    },
+    hasResourceMenu() {
+      return this.showResourceMenu && this.resourceLibraryPresentation && !this.aggregateReadOnly
+    },
+    resourceMenuLabel() {
+      return i18n.global.t('common.resourceCard.actions.more', { name: this.cardTitle || this.displayName })
     },
     resourceActionAriaLabel() {
       const actionKey = this.type === 'game' && this.isRunning
@@ -1607,6 +1629,54 @@ export default {
   font-size: max(var(--font-size-sm, 0.75rem), calc(var(--font-size-base, 0.875rem) * var(--card-scale, 1)));
   font-weight: 600;
   line-height: 1.5;
+}
+
+.media-card--resource-library .media-info--with-menu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--spacing-xs, 4px);
+  align-items: center;
+  padding-block: var(--spacing-2xs, 2px);
+}
+
+.media-info--with-menu > .media-title {
+  grid-area: 1 / 1;
+  margin-block-end: 0;
+}
+
+.media-info--with-menu > :not(.media-title, .resource-library-more) {
+  grid-column: 1 / -1;
+}
+
+.resource-library-more {
+  grid-area: 1 / 2;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.resource-library-more:hover,
+.resource-library-more[aria-expanded="true"] {
+  background: var(--action-secondary-hover);
+}
+
+.resource-library-more:focus-visible {
+  outline: 2px solid var(--media-card-accent);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .resource-library-more:focus-visible {
+    outline-color: Highlight;
+  }
 }
 
 /* Caption typography is a content role, independent of local material. */

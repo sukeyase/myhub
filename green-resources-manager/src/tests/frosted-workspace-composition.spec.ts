@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { compileString } from 'sass'
 import { parse, type Rule } from 'postcss'
+import { parse as parseSfc } from '@vue/compiler-sfc'
 
 const source = readFileSync('src/styles/components/surface-material.scss', 'utf8')
 const css = parse(compileString(source).css)
@@ -324,11 +325,19 @@ describe('scene navigation and control-row material without material-owned geome
       expect(props(rootNavPaint)).not.toHaveProperty(property)
     }
     expect(find('.grm-desktop-folder-breadcrumb__item').filter(rule => 'min-block-size' in props(rule))).toEqual([])
-    for (const path of ['src/components/resource-library/ResourceFilterSummary.vue', 'src/styles/components/library-shell.scss']) {
-      const controls = readFileSync(path, 'utf8')
-      expect(controls).toContain('min-height: 2.75rem')
-      expect(controls).toContain('flex-wrap: wrap')
-    }
+    const summary = readFileSync('src/components/resource-library/ResourceFilterSummary.vue', 'utf8')
+    const summaryStyle = parse(parseSfc(summary).descriptor.styles[0]!.content)
+    const tagToggle = summaryStyle.nodes.find((node): node is Rule =>
+      node.type === 'rule' && node.selector.endsWith('.resource-filter-summary__tag-toggle'),
+    )!
+    expect(props(tagToggle)).toMatchObject({
+      'min-height': 'max(2.75rem, 44px)',
+      'flex-wrap': 'wrap',
+      background: 'transparent',
+    })
+    const libraryShell = readFileSync('src/styles/components/library-shell.scss', 'utf8')
+    expect(libraryShell).toContain('min-height: 2.75rem')
+    expect(libraryShell).toContain('flex-wrap: wrap')
   })
 
   it('matches full row owners only in bundled frosted scenes, including both color schemes', () => {

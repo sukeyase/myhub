@@ -167,10 +167,13 @@
   "detail": {
     "localFileMissing": "ローカルファイルが見つかりません",
     "myReview": "自分の評価",
+    "expandValue": "全文を表示",
+    "collapseValue": "折りたたむ",
     "rightEmptyHint": "左のリストからリソースを選択して詳細を表示"
   },
   "resourceCard": {
     "actions": {
+      "more": "{name}のその他の操作",
       "execute": "リソース操作を実行",
       "launch": "リソースを起動",
       "play": "リソースを再生",

@@ -512,7 +512,7 @@ describe('desktop rebuild: central resource tags', () => {
     expect(summarySource).toMatch(/\.resource-filter-summary__tag-exclude\s*\{(?=[^}]*min-width:\s*4\.5rem;)(?=[^}]*white-space:\s*nowrap;)[^}]*\}/s)
     expect(summarySource).toMatch(/\.resource-filter-summary__tag-name\s*\{[^}]*overflow-wrap:\s*anywhere/s)
     expect(summarySource).toMatch(/resource-filter-summary__tag-(?:include|exclude):focus-visible/)
-    expect(summarySource).toContain('min-height: 2.75rem;')
+    expect(summarySource).toContain('min-height: max(2.75rem, 44px);')
     expect(sharedSearchSource).toContain('text-align: start;')
     expect(toolbarSource).toContain("import AppSearchField from './common/AppSearchField.vue'")
     expect(toolbarSource).toContain('<AppSearchField')

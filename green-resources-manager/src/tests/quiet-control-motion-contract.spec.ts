@@ -71,11 +71,20 @@ describe('Quiet progress and control feedback', () => {
   })
 
   it.each([
-    '.detail-favorite', '.btn-open-folder', '.btn-update-duration',
-    '.btn-refresh-favicon', '.btn-edit', '.btn-remove', '.btn-add-to-playlist',
-  ])('%s only transitions painted colors and never moves on hover', selector => {
+    ['.detail-favorite', '.detail-favorite'],
+    ['.detail-actions button', '.detail-actions'],
+  ] as const)('%s only transitions painted colors and never moves on hover', (selector, controlClass) => {
     expect(declarations(detail.css, selector).transition).toBe(paintedColors)
-    expect(declarations(detail.css, `${selector}:hover`).transform).toBeUndefined()
+    expect(mediaDeclarations(detail.css, selector).transition).toBe('none')
+    let hoverRules = 0
+    detail.css.walkRules(rule => {
+      if (!rule.selectors.some(candidate => candidate.includes(controlClass) && candidate.includes(':hover'))) return
+      hoverRules += 1
+      rule.walkDecls(declaration => {
+        expect(declaration.prop).toMatch(/^(?:color|background(?:-color)?|border-color)$/)
+      })
+    })
+    expect(hoverRules).toBeGreaterThan(0)
   })
 
   it('SettingInput keeps tokenized color feedback and visible theme focus immediate', () => {

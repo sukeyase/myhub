@@ -8,7 +8,7 @@ import type { ResolveResult, StorageBinding } from '../types/storageBinding'
 const DetailPanelStub = {
   props: ['visible', 'item', 'type', 'isRunning', 'onUpdateResource', 'onToggleFavorite'],
   emits: ['close', 'action', 'tag-click'],
-  template: '<div data-testid="resource-context-detail-panel"><slot name="extra" /></div>',
+  template: '<div data-testid="resource-context-detail-panel"><slot name="availability" /><slot name="extra" /></div>',
 }
 
 const AppIconStub = {

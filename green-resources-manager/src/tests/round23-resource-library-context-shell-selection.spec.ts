@@ -192,7 +192,7 @@ const DetailPanelStub = {
     '<button class="dp-close" data-testid="dp-close" @click="$emit(\'close\')" />',
     '<button class="dp-action" data-testid="dp-action" @click="$emit(\'action\', \'launch\', $props.item)" />',
     '<button class="dp-tag" data-testid="dp-tag" @click="$emit(\'tag-click\', \'tagX\')" />',
-    '<slot name="extra" />',
+    '<slot name="availability" /><slot name="related" /><slot name="extra" />',
     '</div>',
   ].join(''),
 }
@@ -418,21 +418,13 @@ describe('Part A｜ResourceLibraryContextContent 表现层适配器', () => {
   })
   it('A15 内嵌详情只使用资源库材质，外层右栏保持唯一纵向滚动 owner，操作目标不小于 44px', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/components/resource-library/ResourceLibraryContextContent.vue'), 'utf8')
-    expect(src).toContain('.resource-library-context :deep(.detail-content)')
-    expect(src).toMatch(/\.resource-library-context :deep\(\.detail-content\)\s*\{[^}]*background: transparent;/)
-    expect(src).toContain('overflow: visible;')
+    const detail = readFileSync(resolve(process.cwd(), 'src/components/DetailPanel.vue'), 'utf8')
+    expect(src).toContain(':embedded="true"')
     expect(src).not.toContain('overflow-y: auto')
-    expect(src).toContain('.resource-library-context :deep(.detail-favorite)')
-    expect(src).toContain('min-width: 2.75rem;')
-    expect(src).toContain('min-height: 2.75rem;')
-    expect(src).toContain('.resource-library-context :deep(.detail-actions button)')
-    expect(src).toContain('height: clamp(8rem, 22vh, 11rem);')
-    expect(src).toMatch(/:deep\(\.detail-image--placeholder\)\s*\{[^}]*height: 6rem;/)
-    expect(src).toMatch(/:deep\(\.detail-actions button\)\s*\{[^}]*min-width: 2.75rem;[^}]*min-height: 2.75rem;/)
-    expect(src).toMatch(/:deep\(\.detail-actions > button:first-child\)\s*\{[^}]*grid-column: 1 \/ -1;/)
-    expect(src).toContain('object-fit: contain;')
-    expect(src).toContain('.resource-library-context :deep(.detail-actions :is(.btn-play, .btn-open, .btn-visit))')
-    expect(src).toContain('.resource-library-context :deep(.detail-actions :is(.btn-remove, .btn-stop-game, .btn-stop-software))')
+    expect(detail).toMatch(/\.detail-content--embedded\s*\{[^}]*overflow: visible;[^}]*background: transparent;/)
+    expect(detail).toMatch(/\.detail-content--embedded \.detail-favorite\s*\{[^}]*width: 2.75rem;[^}]*height: 2.75rem;/)
+    expect(detail).toMatch(/\.detail-content--embedded \.detail-actions button\s*\{[^}]*min-height: 2.75rem;/)
+    expect(detail).toContain('object-fit: contain;')
   })
 })
 

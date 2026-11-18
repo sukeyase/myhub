@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import { defineComponent, nextTick } from 'vue'
+import { nextTick } from 'vue'
 
 import HomeResourceContextContent from '../components/home/HomeResourceContextContent.vue'
 import ResourceLibraryContextContent from '../components/resource-library/ResourceLibraryContextContent.vue'
@@ -244,10 +244,6 @@ function makeHomeDetail(): HomeDetail {
   }
 }
 
-const DetailPanelPassThroughStub = defineComponent({
-  template: '<div><slot name="extra" /></div>',
-})
-
 function homeMemberButtons(wrapper: VueWrapper) {
   const group = wrapper.get('[data-testid="home-context-group"]')
   return {
@@ -308,7 +304,6 @@ async function withLibraryConsumer(
         stubs: {
           AppIcon: true,
           AvailabilityHint: true,
-          DetailPanel: DetailPanelPassThroughStub,
           RecommendationSection: true,
           GameLaunchConfigEditor: true,
         },
@@ -317,6 +312,7 @@ async function withLibraryConsumer(
     activeWrapper = wrapper
     await flushPromises()
     await nextTick()
+    expect(wrapper.find('.detail-identity').exists()).toBe(false)
     await verify(wrapper)
   } finally {
     await cleanupActiveConsumer()

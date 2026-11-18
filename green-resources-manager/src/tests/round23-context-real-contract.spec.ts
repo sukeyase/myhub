@@ -308,9 +308,9 @@ describe('real context and acceptance contracts', () => {
       return values
     }
     expect(properties(modal, '.detail-overlay[data-v-detail]').position).toBe('fixed')
-    expect(properties(embedded, '.resource-library-context[data-v-context] .detail-overlay')).toMatchObject({ position: 'static', 'z-index': 'auto' })
-    expect(properties(embedded, '.resource-library-context[data-v-context] .detail-content')['max-height']).toBe('none')
-    expect(properties(embedded, '.resource-library-context[data-v-context] .detail-body')['flex-direction']).toBe('column')
+    expect(properties(modal, '.detail-overlay--embedded[data-v-detail]')).toMatchObject({ position: 'static', 'z-index': 'auto' })
+    expect(properties(modal, '.detail-content--embedded[data-v-detail]')).toMatchObject({ 'max-height': 'none', overflow: 'visible' })
+    expect(properties(modal, '.detail-content--embedded .detail-body[data-v-detail]')['flex-direction']).toBe('column')
     embedded.walkRules(rule => {
       if (rule.selector.includes('.detail-')) expect(rule.selector.startsWith('.resource-library-context[data-v-context] ')).toBe(true)
     })

@@ -20,13 +20,17 @@ const props = withDefaults(defineProps<{
   visible?: boolean
   position?: Point
   menuItems?: ContextMenuItem[]
+  focusTrigger?: HTMLButtonElement | null
 }>(), {
   visible: false,
   position: () => ({ x: 0, y: 0 }),
   menuItems: () => [],
 })
 
-const emit = defineEmits<{ 'item-click': [item: ContextMenuItem] }>()
+const emit = defineEmits<{
+  'item-click': [item: ContextMenuItem]
+  dismiss: [restoreFocus: boolean]
+}>()
 const panel = ref<HTMLElement | null>(null)
 const panelPosition = ref<Point>({ x: 0, y: 0 })
 const branch = shallowRef<{ key: string; position: Point } | null>(null)
@@ -38,12 +42,14 @@ function coordinates(point: Point) {
   return { left: point.x + 'px', top: point.y + 'px' }
 }
 
-function fit(point: Point, element: HTMLElement): Point {
+function fit(point: Point, element: HTMLElement, triggerBounds?: DOMRect): Point {
   const { width, height } = element.getBoundingClientRect()
-  const left = point.x + width > window.innerWidth ? point.x - width : point.x
+  const left = point.x + width > window.innerWidth ? (triggerBounds?.right ?? point.x) - width : point.x
+  const above = triggerBounds ? triggerBounds.top - height : -1
+  const top = point.y + height > window.innerHeight && above >= 0 ? above : point.y
   return {
     x: Math.max(0, Math.min(left, window.innerWidth - width)),
-    y: Math.max(0, Math.min(point.y, window.innerHeight - height)),
+    y: Math.max(0, Math.min(top, window.innerHeight - height)),
   }
 }
 
@@ -62,7 +68,9 @@ function closeBranch() {
 function scheduleClose(key: string) {
   if (branch.value?.key !== key) return
   cancelLeave()
-  leaveTimer = window.setTimeout(closeBranch, 150)
+  leaveTimer = window.setTimeout(() => {
+    if (!props.focusTrigger || !branchElement.value?.contains(document.activeElement)) closeBranch()
+  }, 150)
 }
 
 function openBranch(item: ContextMenuItem, row: HTMLElement) {
@@ -88,18 +96,84 @@ function activateLeaf(item: ContextMenuItem) {
   if (!item.children?.length) emit('item-click', item)
 }
 
+function hoverBranch(item: ContextMenuItem, row: HTMLElement) {
+  if (props.focusTrigger && branchElement.value?.contains(document.activeElement)) return
+  openBranch(item, row)
+}
+
+function focusBranch(item: ContextMenuItem, button: HTMLButtonElement) {
+  const row = button.closest<HTMLElement>('.fun-context-item-wrapper')
+  if (!row) return
+  openBranch(item, row)
+  void nextTick(() => {
+    if (props.focusTrigger && branch.value?.key === item.key) {
+      branchElement.value?.querySelector<HTMLButtonElement>('.fun-context-item')?.focus()
+    }
+  })
+}
+
 function select(item: ContextMenuItem, event: MouseEvent) {
   if (item.children?.length) {
-    const row = (event.currentTarget as HTMLElement).closest<HTMLElement>('.fun-context-item-wrapper')
-    if (row) openBranch(item, row)
+    const button = event.currentTarget as HTMLButtonElement
+    if (props.focusTrigger && event.detail === 0) {
+      focusBranch(item, button)
+    } else {
+      const row = button.closest<HTMLElement>('.fun-context-item-wrapper')
+      if (row) openBranch(item, row)
+    }
     return
   }
   activateLeaf(item)
 }
 
+function handleFocusOut(event: FocusEvent) {
+  if (!props.focusTrigger || event.relatedTarget === props.focusTrigger) return
+  if (event.relatedTarget instanceof Node && panel.value?.contains(event.relatedTarget)) return
+  emit('dismiss', false)
+}
+
+function handleMenuKeydown(event: KeyboardEvent, item?: ContextMenuItem) {
+  if (!props.focusTrigger) return
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    event.stopPropagation()
+    if (event.key === 'Escape') event.preventDefault()
+    emit('dismiss', true)
+    return
+  }
+
+  const button = event.currentTarget as HTMLButtonElement
+  const submenu = button.closest<HTMLElement>('.fun-context-submenu')
+  if (event.key === 'ArrowRight' && item?.children?.length) {
+    event.preventDefault()
+    event.stopPropagation()
+    focusBranch(item, button)
+    return
+  }
+  if (event.key === 'ArrowLeft' && submenu) {
+    event.preventDefault()
+    event.stopPropagation()
+    submenu.parentElement?.querySelector<HTMLButtonElement>('.fun-context-item')?.focus()
+    closeBranch()
+    return
+  }
+
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  const items = Array.from((submenu ?? panel.value)?.querySelectorAll<HTMLButtonElement>(
+    ':scope > .fun-context-item, :scope > .fun-context-item-wrapper > .fun-context-item',
+  ) ?? [])
+  if (!items.length) return
+  const index = items.indexOf(button)
+  const next = event.key === 'Home' ? 0
+    : event.key === 'End' ? items.length - 1
+      : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+  items[next]?.focus()
+}
+
 watch(
-  () => [props.visible, props.position.x, props.position.y, props.menuItems] as const,
-  ([visible, x, y], _, onCleanup) => {
+  () => [props.visible, props.position.x, props.position.y, props.menuItems, props.focusTrigger] as const,
+  ([visible, x, y, , focusTrigger], _, onCleanup) => {
     closeBranch()
     if (!visible) return
     const anchor = { x, y }
@@ -107,7 +181,12 @@ watch(
     let current = true
     onCleanup(() => { current = false })
     void nextTick(() => {
-      if (current && panel.value) panelPosition.value = fit(anchor, panel.value)
+      if (!current || !panel.value) return
+      const trigger = focusTrigger?.isConnected ? focusTrigger : null
+      panelPosition.value = fit(anchor, panel.value, trigger?.getBoundingClientRect())
+      if (trigger) {
+        panel.value.querySelector<HTMLButtonElement>('.fun-context-item')?.focus({ preventScroll: true })
+      }
     })
   },
   { immediate: true },
@@ -123,21 +202,29 @@ onBeforeUnmount(closeBranch)
       ref="panel"
       class="fun-context-menu"
       :style="coordinates(panelPosition)"
+      :role="focusTrigger ? 'menu' : undefined"
+      :aria-label="focusTrigger?.getAttribute('aria-label') || undefined"
       @click.stop
+      @focusout="handleFocusOut"
     >
       <div
         v-for="item in menuItems"
         :key="item.key"
         class="fun-context-item-wrapper"
-        @mouseenter="openBranch(item, $event.currentTarget as HTMLElement)"
+        :role="focusTrigger ? 'none' : undefined"
+        @mouseenter="hoverBranch(item, $event.currentTarget as HTMLElement)"
         @mouseleave="scheduleClose(item.key)"
       >
         <button
           type="button"
           class="fun-context-item"
           :class="{ 'has-submenu': !!item.children?.length }"
+          :role="focusTrigger ? 'menuitem' : undefined"
+          :tabindex="focusTrigger ? -1 : undefined"
+          :aria-haspopup="focusTrigger && item.children?.length ? 'menu' : undefined"
           :aria-expanded="item.children?.length ? branch?.key === item.key : undefined"
           @click.stop="select(item, $event)"
+          @keydown="handleMenuKeydown($event, item)"
         >
           <span class="fun-context-icon"><AppIcon :name="resolveIconKey(item.icon)" decorative size="16" /></span>
           <span class="fun-context-label">{{ item.label }}</span>
@@ -148,6 +235,8 @@ onBeforeUnmount(closeBranch)
           :ref="el => { if (el && (el as HTMLElement).nodeType === 1) branchElement = el as HTMLElement }"
           class="fun-context-submenu"
           :style="coordinates(fittedBranchPosition ?? branch.position)"
+          :role="focusTrigger ? 'menu' : undefined"
+          :aria-label="focusTrigger ? item.label : undefined"
           @mouseenter="cancelLeave"
           @mouseleave="scheduleClose(item.key)"
           @click.stop
@@ -157,7 +246,10 @@ onBeforeUnmount(closeBranch)
             :key="child.key"
             type="button"
             class="fun-context-item"
+            :role="focusTrigger ? 'menuitem' : undefined"
+            :tabindex="focusTrigger ? -1 : undefined"
             @click.stop="activateLeaf(child)"
+            @keydown="handleMenuKeydown($event)"
           >
             <span class="fun-context-icon"><AppIcon :name="resolveIconKey(child.icon)" decorative size="16" /></span>
             <span class="fun-context-label">{{ child.label }}</span>

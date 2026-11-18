@@ -167,10 +167,13 @@
   "detail": {
     "localFileMissing": "本地文件不存在",
     "myReview": "我的评价",
+    "expandValue": "展开全文",
+    "collapseValue": "收起",
     "rightEmptyHint": "从左侧列表选择资源查看详情"
   },
   "resourceCard": {
     "actions": {
+      "more": "更多操作：{name}",
       "execute": "执行资源操作",
       "launch": "启动资源",
       "play": "播放资源",

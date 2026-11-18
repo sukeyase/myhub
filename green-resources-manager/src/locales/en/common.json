@@ -167,10 +167,13 @@
   "detail": {
     "localFileMissing": "Local file not found",
     "myReview": "My review",
+    "expandValue": "Show full value",
+    "collapseValue": "Show less",
     "rightEmptyHint": "Select a resource from the list to view details"
   },
   "resourceCard": {
     "actions": {
+      "more": "More actions: {name}",
       "execute": "Execute resource action",
       "launch": "Launch resource",
       "play": "Play resource",

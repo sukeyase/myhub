@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import AppIcon from './common/AppIcon.vue'
 import i18n from '../locales'
 import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
@@ -110,10 +110,10 @@ function format(value: any, descriptor: FieldConfig): string {
 }
 function configuredValue(descriptor: FieldConfig): any {
   const first = fieldValue(descriptor.field)
-  if (first) return first
+  if (first || first === 0) return first
   for (const fallback of descriptor.fallbackFields ?? []) {
     const candidate = fieldValue(fallback)
-    if (candidate) return candidate
+    if (candidate || candidate === 0) return candidate
   }
   return first
 }
@@ -143,9 +143,48 @@ const tags = computed<string[]>(() => {
 const rating = computed(() => Number(fieldValue('rating')) || 0)
 const comment = computed(() => text(fieldValue('comment') || fieldValue('notes')))
 const objectiveInfo = computed(() => (config.value.objectiveInfo ?? []).flatMap(descriptor => {
-  const value = configuredValue(descriptor)
-  return value ? [{ ...descriptor, value: format(value, descriptor) }] : []
+  const raw = configuredValue(descriptor)
+  if (!raw && raw !== 0) return []
+  const value = format(raw, descriptor)
+  return value.trim() ? [{ ...descriptor, value }] : []
 }))
+const metadataId = useId()
+const metadataElement = ref<HTMLElement | null>(null)
+const overflowingFields = ref(new Set<string>())
+const expandedFields = ref(new Set<string>())
+
+function canExpandField(field: string): boolean {
+  return props.embedded && /(?:path|url)$/i.test(field)
+}
+function measureMetadata(element: HTMLElement): void {
+  const next = new Set<string>()
+  for (const value of element.querySelectorAll<HTMLElement>('[data-detail-field]')) {
+    const lineHeight = Number.parseFloat(getComputedStyle(value).lineHeight)
+    if (value.dataset.detailField && value.scrollHeight > lineHeight * 2 + 1) {
+      next.add(value.dataset.detailField)
+    }
+  }
+  const previous = overflowingFields.value
+  if (previous.size !== next.size || [...next].some(field => !previous.has(field))) {
+    overflowingFields.value = next
+  }
+}
+
+watch([metadataElement, objectiveInfo], ([element], _, onCleanup) => {
+  if (!props.embedded || !element) return
+  measureMetadata(element)
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => measureMetadata(element))
+    observer.observe(element)
+    onCleanup(() => observer.disconnect())
+  }
+}, { flush: 'post' })
+
+function toggleMetadataField(field: string): void {
+  if (expandedFields.value.has(field)) expandedFields.value.delete(field)
+  else expandedFields.value.add(field)
+}
+
 function objectiveClass(field: string): string {
   if (field === 'author' || field === 'authors') return 'detail-author'
   if (field === 'developer' || field === 'developers') return 'detail-developer'
@@ -222,7 +261,10 @@ function tagKeydown(event: KeyboardEvent, tag: string): void {
 let mounted = true
 let ownerEpoch = 0
 const revisions = { rating: 0, comment: 0 }
-watch(() => [props.item, props.visible, fieldValue('id')], () => { ownerEpoch += 1 }, { flush: 'sync' })
+watch(() => [props.item, props.visible, fieldValue('id')], () => {
+  ownerEpoch += 1
+  expandedFields.value.clear()
+}, { flush: 'sync' })
 async function updateField(field: 'rating' | 'comment', value: number | string): Promise<void> {
   const owner = props.item
   if (!mounted || !props.visible || !owner) return
@@ -270,21 +312,8 @@ onBeforeUnmount(() => {
       :aria-label="title || typeLabel"
       @mousedown.stop
     >
-      <header class="detail-header">
+      <header v-if="!embedded" class="detail-header">
         <button
-          v-if="favoriteVisible"
-          type="button"
-          class="detail-favorite"
-          :class="{ 'detail-favorite--active': favorited }"
-          :title="favoriteLabel"
-          :aria-label="favoriteLabel"
-          :aria-pressed="favorited"
-          @click="toggleFavorite"
-        >
-          <AppIcon :name="favorited ? 'star-filled' : 'star-outline'" decorative size="20" />
-        </button>
-        <button
-          v-if="!embedded"
           type="button"
           class="detail-close"
           :title="t('common.close')"
@@ -295,19 +324,36 @@ onBeforeUnmount(() => {
         </button>
       </header>
       <div class="detail-body">
-        <div class="detail-left">
-          <div class="detail-image" :class="{ 'detail-image--placeholder': !detailCoverSource }">
-            <img :key="imageKey" :src="imageSource" :alt="title" @error="coverError" />
+        <div class="detail-identity">
+          <div class="detail-hero">
+            <div class="detail-image" :class="{ 'detail-image--placeholder': !detailCoverSource }">
+              <img :key="imageKey" :src="imageSource" :alt="title" @error="coverError" />
+            </div>
+            <div class="detail-heading">
+              <div class="detail-heading-text">
+                <h2 class="detail-title">{{ title }}</h2>
+                <div class="detail-type">
+                  <span class="resource-type-badge">{{ typeLabel }}</span>
+                  <span v-if="missingFile" class="file-error-icon" :title="t('common.detail.localFileMissing')" :aria-label="t('common.detail.localFileMissing')" role="img">
+                    <AppIcon name="warning" decorative size="18" />
+                  </span>
+                </div>
+              </div>
+              <button
+                v-if="favoriteVisible"
+                type="button"
+                class="detail-favorite"
+                :class="{ 'detail-favorite--active': favorited }"
+                :title="favoriteLabel"
+                :aria-label="favoriteLabel"
+                :aria-pressed="favorited"
+                @click="toggleFavorite"
+              >
+                <AppIcon :name="favorited ? 'star-filled' : 'star-outline'" decorative size="20" />
+              </button>
+            </div>
           </div>
-        </div>
-        <div class="detail-info">
-          <h2 class="detail-title">
-            <span>{{ title }}</span>
-            <span class="resource-type-badge">{{ typeLabel }}</span>
-            <span v-if="missingFile" class="file-error-icon" :title="t('common.detail.localFileMissing')" :aria-label="t('common.detail.localFileMissing')" role="img">
-              <AppIcon name="warning" decorative size="18" />
-            </span>
-          </h2>
+          <slot name="availability" />
           <div v-if="primaryActions.length" class="detail-actions">
             <button
               v-for="action in primaryActions"
@@ -322,12 +368,30 @@ onBeforeUnmount(() => {
               <span>{{ action.label }}</span>
             </button>
           </div>
-          <div v-if="objectiveInfo.length" class="detail-metadata">
-            <p v-for="info in objectiveInfo" :key="info.field" :class="objectiveClass(info.field)" :title="info.value">
-              <span class="info-label">{{ info.label || info.field }}</span>
-              <span class="info-value">{{ info.value }}</span>
-            </p>
-          </div>
+        </div>
+        <div class="detail-info">
+          <dl v-if="objectiveInfo.length" ref="metadataElement" class="detail-metadata">
+            <div v-for="(info, index) in objectiveInfo" :key="info.field" class="detail-metadata-row" :class="objectiveClass(info.field)">
+              <dt :id="canExpandField(info.field) ? `${metadataId}-label-${index}` : undefined" class="info-label">{{ info.label || info.field }}</dt>
+              <dd class="info-body">
+                <span
+                  :id="canExpandField(info.field) ? `${metadataId}-${index}` : undefined"
+                  class="info-value"
+                  :class="{ 'info-value--clamped': canExpandField(info.field) && !expandedFields.has(info.field) }"
+                  :data-detail-field="canExpandField(info.field) ? info.field : undefined"
+                >{{ info.value }}</span>
+                <button
+                  v-if="overflowingFields.has(info.field)"
+                  type="button"
+                  class="info-disclosure"
+                  :aria-controls="`${metadataId}-${index}`"
+                  :aria-describedby="`${metadataId}-label-${index}`"
+                  :aria-expanded="expandedFields.has(info.field)"
+                  @click="toggleMetadataField(info.field)"
+                >{{ t(expandedFields.has(info.field) ? 'common.detail.collapseValue' : 'common.detail.expandValue') }}</button>
+              </dd>
+            </div>
+          </dl>
           <div v-if="displayStats.length" class="detail-stats">
             <div v-for="(stat, index) in displayStats" :key="index" class="stat-item" :class="stat.class">
               <span class="stat-label">{{ stat.label }}</span>
@@ -361,6 +425,7 @@ onBeforeUnmount(() => {
             <span v-if="groupMemberRole" class="group-role">{{ groupMemberRole }}</span>
             <AppIcon name="chevron-right" decorative size="16" />
           </button>
+          <slot name="related" />
           <section class="detail-rating">
             <h3 class="rating-title">{{ t('common.detail.myReview') }}</h3>
             <fun-rate
@@ -391,6 +456,10 @@ onBeforeUnmount(() => {
       <div v-if="$slots.extra" class="extra-section"><slot name="extra" /></div>
     </section>
   </div>
+  <template v-else-if="embedded">
+    <slot name="availability" />
+    <slot name="related" />
+  </template>
 </template>
 
 <style scoped lang="scss">
@@ -443,9 +512,22 @@ onBeforeUnmount(() => {
 .detail-favorite--active { color: var(--status-warning, var(--color-primary)); }
 .detail-favorite:hover,
 .detail-close:hover { background-color: var(--bg-hover, var(--bg-tertiary)); color: var(--color-primary); border-color: var(--color-primary); }
-.detail-body { display: flex; align-items: flex-start; gap: clamp(22px, 4vw, 40px); padding: 72px 32px 32px; min-width: 0; }
-.detail-left { flex: 0 0 31%; min-width: 0; }
+.detail-body {
+  display: grid;
+  grid-template-columns: minmax(0, 31%) minmax(0, 1fr);
+  align-items: start;
+  gap: 22px clamp(22px, 4vw, 40px);
+  padding: 64px 32px 32px;
+  min-width: 0;
+}
+.detail-identity,
+.detail-hero { display: contents; }
+.detail-body > .detail-info,
+.detail-identity > .detail-actions,
+.detail-heading { grid-column: 2; min-width: 0; }
 .detail-image {
+  grid-column: 1;
+  grid-row: 1 / span 3;
   display: grid;
   place-items: center;
   width: 100%;
@@ -458,9 +540,11 @@ onBeforeUnmount(() => {
 .detail-image img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .detail-image--placeholder { aspect-ratio: 1; }
 .detail-image--placeholder img { width: 74%; height: 74%; }
-.detail-info { display: flex; flex: 1 1 0; flex-direction: column; gap: 22px; min-width: 0; }
-.detail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; font-size: var(--font-size-2xl, 26px); line-height: 1.35; font-weight: var(--font-weight-bold, 700); overflow-wrap: anywhere; }
-.detail-title > span:first-child { flex: 1 1 100%; min-width: 0; }
+.detail-info { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.detail-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.detail-heading-text { display: grid; gap: 6px; min-width: 0; }
+.detail-title { margin: 0; font-size: var(--font-size-2xl, 26px); line-height: 1.25; font-weight: var(--font-weight-bold, 700); overflow-wrap: anywhere; }
+.detail-type { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .resource-type-badge { display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 100%; padding: 4px 9px; border-radius: var(--radius-sm, 6px); background: var(--color-primary-soft); color: var(--color-primary); font-size: var(--font-size-xs, 12px); line-height: 1.4; font-weight: var(--font-weight-medium, 500); }
 .file-error-icon { display: inline-flex; color: var(--status-error); }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
@@ -485,29 +569,38 @@ onBeforeUnmount(() => {
   transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
 }
 .detail-actions button .app-icon { flex: 0 0 auto; }
-.detail-actions button:hover,
-.btn-open-folder:hover,
-.btn-update-duration:hover,
-.btn-refresh-favicon:hover,
-.btn-edit:hover,
-.btn-remove:hover,
-.btn-add-to-playlist:hover { border-color: var(--color-primary); background-color: var(--color-primary-soft); color: var(--color-primary); }
+.detail-actions button:hover:not(:disabled) { border-color: var(--color-primary); background-color: var(--color-primary-soft); color: var(--color-primary); }
 .detail-actions button:disabled { opacity: .5; cursor: default; }
-.detail-actions .btn-play { background: var(--color-primary); border-color: var(--color-primary); color: var(--action-primary-fg, var(--text-inverse)); }
-.detail-actions .btn-play:hover { background-color: var(--color-primary-hover, var(--color-primary)); color: var(--action-primary-fg, var(--text-inverse)); }
-.btn-open-folder,
-.btn-update-duration,
-.btn-refresh-favicon,
-.btn-edit,
-.btn-remove,
-.btn-add-to-playlist { transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease; }
+.detail-actions :is(.btn-play, .btn-open, .btn-visit) { background: var(--color-primary); border-color: var(--color-primary); color: var(--action-primary-fg, var(--text-inverse)); }
+.detail-actions :is(.btn-play, .btn-open, .btn-visit):hover:not(:disabled) { background-color: var(--color-primary-hover, var(--color-primary)); color: var(--action-primary-fg, var(--text-inverse)); }
 .detail-actions .btn-stop-game,
-.detail-actions .btn-stop-software { color: var(--status-error); border-color: currentColor; }
-.detail-metadata { display: grid; gap: 10px; min-width: 0; padding-block: 18px; border-block: 1px solid var(--border-color); }
-.detail-metadata p { display: grid; grid-template-columns: minmax(4.5em, auto) minmax(0, 1fr); gap: 16px; margin: 0; font-size: var(--font-size-sm, 13px); line-height: 1.6; overflow-wrap: anywhere; }
+.detail-actions .btn-stop-software { color: var(--status-error); border-color: currentColor; background: var(--status-error-soft); }
+.detail-actions :is(.btn-stop-game, .btn-stop-software):hover:not(:disabled) { color: var(--status-error); border-color: currentColor; background: color-mix(in srgb, var(--status-error) 18%, transparent); }
+.detail-metadata { display: grid; gap: 10px; margin: 0; min-width: 0; padding-block: 16px; border-block: 1px solid var(--surface-border-color, var(--border-color)); }
+.detail-metadata-row { display: grid; grid-template-columns: minmax(4.5em, 29%) minmax(0, 1fr); align-items: start; gap: 10px; font-size: var(--font-size-sm, 13px); line-height: 1.55; overflow-wrap: anywhere; }
 .info-label { color: var(--text-secondary); }
-.info-value { min-width: 0; }
-.detail-folder .info-value { font-size: var(--font-size-xs, 12px); color: var(--text-secondary); word-break: break-all; }
+.info-body { min-width: 0; margin: 0; }
+.info-value { display: block; color: var(--text-primary); }
+.info-value--clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.info-disclosure {
+  display: block;
+  min-height: 2rem;
+  max-width: 100%;
+  margin-block-start: 2px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-link, var(--color-primary));
+  font: inherit;
+  font-weight: var(--font-weight-medium, 500);
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.info-disclosure:hover { color: var(--text-primary); }
 .detail-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; min-width: 0; }
 .stat-item { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .stat-label { color: var(--text-secondary); font-size: var(--font-size-xs, 12px); line-height: 1.5; }
@@ -530,33 +623,74 @@ onBeforeUnmount(() => {
 .group-info:hover { border-color: var(--color-primary); }
 .detail-rating { padding-top: 20px; border-top: 1px solid var(--border-color); }
 .detail-rating :deep(.fun-rate__stars) { flex-wrap: wrap; }
-.detail-rating :deep(.fun-rate__text) { flex-shrink: 0; white-space: nowrap; }
+.detail-rating :deep(.fun-rate__star) { flex: 0 0 auto; }
+.detail-rating :deep(.fun-rate__text) { flex: 0 0 auto; white-space: nowrap; margin-left: 0; }
 .detail-actions--removal { padding-top: 14px; border-top: 1px solid var(--border-color); }
 .detail-actions--removal .btn-remove { min-height: 34px; padding-inline: 0; border-color: transparent; background: transparent; color: var(--text-secondary); font-size: var(--font-size-xs, 12px); font-weight: var(--font-weight-normal, 400); }
-.detail-actions--removal .btn-remove:hover { background: transparent; color: var(--status-error); }
+.detail-actions--removal .btn-remove:hover:not(:disabled) { border-color: transparent; background: var(--status-error-soft); color: var(--status-error); }
 .extra-section { min-width: 0; padding: 0 32px 32px; }
 .detail-favorite:focus-visible,
 .detail-close:focus-visible,
 .detail-actions button:focus-visible,
+.info-disclosure:focus-visible,
 .detail-tag-clickable:focus-visible,
 .group-info:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.detail-overlay--embedded { position: static; display: block; padding: 0; background: transparent; z-index: auto; }
+.detail-overlay--embedded { position: static; display: block; width: 100%; min-width: 0; padding: 0; background: transparent; z-index: auto; }
 .detail-content--embedded { width: 100%; max-height: none; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; scrollbar-gutter: auto; }
-.detail-content--embedded .detail-body { flex-direction: column; gap: 18px; padding: 0; }
-.detail-content--embedded .detail-left { width: 100%; flex-basis: auto; }
-.detail-content--embedded .detail-image { aspect-ratio: auto; height: clamp(8rem, 22vh, 11rem); }
-.detail-content--embedded .detail-image--placeholder { height: 6rem; }
-.detail-content--embedded .detail-info { width: 100%; gap: 16px; }
+.detail-content--embedded .detail-body { display: flex; flex-direction: column; align-items: stretch; gap: 16px; padding: 0; }
+.detail-content--embedded .detail-identity {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg, 14px);
+  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+}
+.detail-content--embedded .detail-hero {
+  display: grid;
+  grid-template-columns: clamp(3.5rem, 21%, 4.5rem) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.detail-content--embedded .detail-heading { align-self: center; }
+.detail-content--embedded .detail-image {
+  grid-row: auto;
+  height: clamp(4.5rem, 13vh, 5.5rem);
+  aspect-ratio: auto;
+  border-radius: var(--radius-md, 10px);
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+}
+.detail-content--embedded .detail-image--placeholder img { width: 82%; height: 82%; }
+.detail-content--embedded .detail-favorite { width: 2.75rem; height: 2.75rem; border-color: transparent; background: transparent; }
+.detail-content--embedded .detail-favorite:hover { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .detail-content--embedded .detail-title { font-size: var(--font-size-xl, 20px); }
-.detail-content--embedded .detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-.detail-content--embedded .detail-actions > button:first-child { grid-column: 1 / -1; }
-.detail-content--embedded .extra-section { padding: 18px 0 0; }
+.detail-content--embedded .resource-type-badge { color: var(--text-secondary); }
+.detail-content--embedded .detail-actions { grid-column: 1; }
+.detail-content--embedded .detail-identity > .detail-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr));
+  gap: 6px;
+}
+.detail-content--embedded .detail-actions button {
+  min-height: 2.75rem;
+  padding: 7px 8px;
+  gap: 5px;
+}
+.detail-content--embedded .detail-info { gap: 14px; }
+.detail-content--embedded .detail-metadata { padding: 0 0 12px; border-block-start: 0; }
+.detail-content--embedded .detail-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); gap: 10px 12px; }
+.detail-content--embedded .stat-item { gap: 3px; }
+.detail-content--embedded .detail-rating { padding-top: 12px; }
+.detail-content--embedded .detail-actions--removal { padding-top: 4px; }
+.detail-content--embedded .extra-section { display: grid; gap: 14px; padding: 14px 0 0; }
 @media (max-width: 620px) {
   .detail-content:not(.detail-content--embedded) { max-height: calc(100dvh - 24px); }
-  .detail-body { flex-direction: column; gap: 22px; padding: 68px 20px 24px; }
-  .detail-left { width: 100%; }
-  .detail-image { aspect-ratio: auto; height: min(32vh, 240px); }
-  .detail-info { width: 100%; }
+  .detail-body { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 64px 20px 24px; }
+  .detail-body > .detail-info,
+  .detail-identity > .detail-actions,
+  .detail-heading { grid-column: 1; }
+  .detail-image { grid-row: auto; aspect-ratio: auto; height: min(30vh, 220px); }
   .extra-section { padding: 0 20px 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -574,7 +708,7 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: var(--surface-sheet-filter);
   box-shadow: var(--surface-sheet-shadow);
 }
-:root[data-surface-material="frosted"] .detail-content :is(.detail-description, .detail-tags, .detail-stats, .detail-rating) {
+:root[data-surface-material="frosted"] .detail-content--embedded {
   background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;

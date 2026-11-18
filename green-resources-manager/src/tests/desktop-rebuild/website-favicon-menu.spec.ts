@@ -132,7 +132,9 @@ function mountWebsiteDetail(item: Website): VueWrapper {
 
 async function openMenu(wrapper: VueWrapper, resource: Website): Promise<MenuItem[]> {
   const card = mediaCardFor(wrapper, resource)
-  await card.trigger('contextmenu', { button: 2, clientX: 110, clientY: 130 })
+  card.element.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, button: 2, clientX: 110, clientY: 130,
+  }))
   await nextTick()
   await flushPromises()
   return menuItemsOf(wrapper)
