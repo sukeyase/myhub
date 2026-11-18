@@ -1,6 +1,8 @@
 <template>
   <div class="grm-help-view">
     <div class="grm-help-view__content">
+      <BundledUserGuide />
+
       <section class="grm-help-view__guides" aria-labelledby="grm-help-guides-heading">
         <h2 id="grm-help-guides-heading" class="grm-help-view__guides-heading">
           <AppIcon name="help" size="24" decorative />
@@ -92,6 +94,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from '../components/common/AppIcon.vue'
+import BundledUserGuide from '../components/help/BundledUserGuide.vue'
 import i18n from '../locales'
 import packageJson from '../../package.json'
 

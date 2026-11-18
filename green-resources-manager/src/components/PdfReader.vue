@@ -3,15 +3,17 @@
     <!-- PDF 工具栏（仅缩放控制） -->
     <div class="pdf-toolbar">
       <div class="toolbar-right">
-        <button type="button" class="btn-toolbar" @click="zoomOut" :disabled="scale <= 0.5" title="缩小">
-          <span class="btn-icon">−</span>
-        </button>
-        <span class="zoom-info">{{ Math.round(scale * 100) }}%</span>
-        <button type="button" class="btn-toolbar" @click="zoomIn" :disabled="scale >= 3" title="放大">
-          <span class="btn-icon">+</span>
-        </button>
-        <button type="button" class="btn-toolbar" @click="resetZoom" title="重置缩放">
-          <AppIcon name="home" decorative size="14" />
+        <div class="reader-tool-group" role="group" aria-label="缩放">
+          <button type="button" class="btn-toolbar btn-zoom-step" @click="zoomOut" :disabled="scale <= 0.5" title="缩小" aria-label="缩小">
+            <AppIcon name="minus" decorative size="16" />
+          </button>
+          <span class="zoom-info">{{ Math.round(scale * 100) }}%</span>
+          <button type="button" class="btn-toolbar btn-zoom-step" @click="zoomIn" :disabled="scale >= 3" title="放大" aria-label="放大">
+            <AppIcon name="plus" decorative size="16" />
+          </button>
+        </div>
+        <button type="button" class="btn-toolbar" @click="resetZoom" title="重置缩放" aria-label="重置缩放">
+          <AppIcon name="refresh" decorative size="16" />
         </button>
       </div>
     </div>
@@ -39,19 +41,19 @@
     </div>
 
     <!-- 底部导航栏 -->
-    <div class="pdf-navigation">
+    <nav class="pdf-navigation" aria-label="PDF 分页">
       <button type="button" class="btn-nav" @click="previousPage" :disabled="currentPage <= 1" title="上一页">
         <AppIcon name="chevron-left" decorative size="14" />
         上一页
       </button>
       <span class="page-info" aria-live="polite">
-        第 {{ currentPage }} / {{ totalPages }} 页
+        <template v-if="totalPages">第 <strong>{{ currentPage }}</strong> / {{ totalPages }} 页</template>
       </span>
       <button type="button" class="btn-nav" @click="nextPage" :disabled="currentPage >= totalPages" title="下一页">
         下一页
         <AppIcon name="chevron-right" decorative size="14" />
       </button>
-    </div>
+    </nav>
   </div>
 </template>
 
@@ -299,7 +301,7 @@ export default {
       currentPage.value = next
       // The parent can close while the canvases are still drawing. Record the selection now.
       if (report) emit('page-changed', next)
-      pendingScroll = 'smooth'
+      pendingScroll = 'auto'
       void renderViewport(request)
     }
 
@@ -348,7 +350,7 @@ export default {
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--bg-secondary);
+  background: var(--reader-stage, var(--bg-secondary));
   color: var(--text-primary);
   font-family: var(--font-family-base);
 }
@@ -359,18 +361,19 @@ export default {
   flex: none;
   align-items: center;
   gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--surface-chrome-background, var(--bg-card));
-  border-color: var(--surface-border-color, var(--border-color));
+  padding: 6px var(--reader-inset, 12px);
+  background: var(--reader-chrome, var(--surface-chrome-background, var(--bg-card)));
+  border-color: var(--reader-line, var(--border-color));
   border-style: solid;
   border-width: 0;
 }
 
 .pdf-toolbar { justify-content: flex-end; border-bottom-width: 1px; }
-.pdf-navigation { justify-content: space-between; border-top-width: 1px; }
+.pdf-navigation { justify-content: center; border-top-width: 1px; }
 
 .toolbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-xs);
 }
@@ -388,7 +391,7 @@ export default {
   padding: var(--spacing-xs) var(--spacing-md);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: var(--action-secondary-bg, var(--bg-card));
+  background: var(--reader-group, var(--action-secondary-bg, var(--bg-card)));
   color: var(--text-primary);
   font: inherit;
   font-size: var(--font-size-sm);
@@ -397,7 +400,7 @@ export default {
 }
 
 .btn-toolbar { min-width: var(--control-min-block-size); padding-inline: var(--spacing-sm); }
-.btn-icon { font-size: var(--font-size-lg); line-height: 1; }
+.btn-zoom-step { border-color: transparent; background: transparent; }
 
 .btn-toolbar:hover:not(:disabled),
 .btn-nav:hover:not(:disabled) {
@@ -429,13 +432,18 @@ export default {
 }
 
 .zoom-info { min-width: 4.5em; }
-.page-info { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.page-info {
+  min-width: min(8rem, 30%);
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+}
+.page-info strong { color: var(--text-primary); font-weight: var(--font-weight-semibold); }
 
 .pdf-content {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: var(--spacing-lg);
+  padding: var(--reader-inset, 16px);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -445,7 +453,7 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--spacing-lg);
+  gap: var(--reader-inset, 16px);
   width: max-content;
   min-width: 100%;
 }
@@ -454,7 +462,7 @@ export default {
   display: block;
   flex: none;
   background: #fff;
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 0 0 1px var(--reader-line, var(--border-color)), var(--reader-paper-shadow, var(--shadow-md));
 }
 
 .loading-content,

@@ -76,8 +76,10 @@ export function useVideoPlayback(options: VideoPlaybackOptions = {}) {
     if (!isCurrent()) throw Object.assign(new Error('RESOURCE_SCOPE_CHANGED'), { code: 'RESOURCE_SCOPE_CHANGED' })
     if (!accessCheck.accessible) throw Object.assign(new Error(accessCheck.error || '视频文件不可访问'), { code: 'OPEN_WITH_TARGET_UNAVAILABLE' })
     if (!window.electronAPI?.openVideoWindow) throw Object.assign(new Error('内部播放器不可用'), { code: 'OPEN_WITH_API_UNAVAILABLE' })
+    const { themePack, colorScheme } = document.documentElement.dataset
     const result = await window.electronAPI.openVideoWindow(resolvedPath, {
       title: video.name, width: 1200, height: 800, resizable: true, minimizable: true, maximizable: true,
+      themePack, colorScheme,
     })
     if (!result?.success) throw Object.assign(new Error(result?.error || 'SHELL_API_FAILED'), { code: 'OPEN_WITH_DISPATCH_FAILED' })
   }

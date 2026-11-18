@@ -26,11 +26,14 @@
     </button>
     <Teleport :to="overlayReady ? overlayTarget : 'body'" :disabled="!isCompact || !overlayReady">
     <div v-show="!isCompact || (compactOpen && (currentAudio || playlist.length))" :id="isCompact ? 'compact-audio-panel' : undefined"
-         :style="isCompact ? panelPosition : undefined" ref="compactPanel" class="player-presentation" :class="{ 'compact-audio-panel': isCompact, 'global-audio-player--compact': isCompact }"
+         :style="isCompact ? panelPosition : undefined" ref="compactPanel" class="player-presentation" :data-layout="isCompact ? 'mainbar' : 'bottom'" :class="{ 'compact-audio-panel': isCompact, 'global-audio-player--compact': isCompact }"
          :role="isCompact ? 'dialog' : undefined" :aria-label="isCompact ? audioLabel('title') : undefined"
          @keydown.esc.stop.prevent="isCompact ? closeCompact() : closePlaylist()">
-      <div v-if="isCompact" class="compact-panel-header"><span>{{ audioLabel('nowPlaying') }}</span>
-        <button ref="compactClose" type="button" class="control-btn" :aria-label="audioLabel('collapse')" @click="closeCompact"><AppIcon name="close" decorative size="16" /></button>
+      <div v-if="isCompact" class="compact-panel-header">
+        <span>{{ audioLabel('nowPlaying') }}</span>
+        <button ref="compactClose" type="button" class="control-btn" :aria-label="audioLabel('collapse')" :title="audioLabel('collapse')" @click="closeCompact">
+          <AppIcon name="close" decorative size="16" />
+        </button>
       </div>
     <!-- Keep the singleton media node mounted before the first playback commits. -->
     <!-- 播放器主体 -->
@@ -40,32 +43,33 @@
         <div class="audio-thumbnail">
           <img v-if="coverSource(currentAudio?.coverPath)"
                :src="coverSource(currentAudio.coverPath)" @error="markCoverFailed(currentAudio.coverPath)"
-               :alt="currentAudio.name"
+               alt=""
                class="thumbnail-img">
           <div v-else class="thumbnail-icon"><AppIcon name="audio" decorative size="22" /></div>
         </div>
         <div class="audio-details">
-          <h4 class="audio-title">{{ currentAudio ? currentAudio.name : '无音频' }}</h4>
-          <p class="audio-artist">{{ currentAudio ? (currentAudio.artist || '未知艺术家') : '' }}</p>
+          <h4 class="audio-title" :title="currentAudio?.name">{{ currentAudio ? currentAudio.name : '无音频' }}</h4>
+          <p class="audio-artist" :title="currentAudio?.artist">{{ currentAudio ? (currentAudio.artist || '未知艺术家') : '' }}</p>
         </div>
       </div>
 
       <!-- 播放控制 -->
       <div class="player-controls">
-        <button class="control-btn" @click="previousTrack" :disabled="!canGoPrevious" aria-label="上一首">
+        <button class="control-btn" @click="previousTrack" :disabled="!canGoPrevious" aria-label="上一首" title="上一首">
           <span class="btn-icon"><AppIcon name="skip-back" decorative size="18" /></span>
         </button>
-        <button class="control-btn play-btn" @click="togglePlayPause" :disabled="!currentAudio" :aria-label="isPlaying ? '暂停' : '播放'">
+        <button class="control-btn play-btn" @click="togglePlayPause" :disabled="!currentAudio" :aria-label="isPlaying ? '暂停' : '播放'" :title="isPlaying ? '暂停' : '播放'">
           <span class="btn-icon"><AppIcon :name="isPlaying ? 'pause' : 'play'" decorative size="18" /></span>
         </button>
-        <button class="control-btn" @click="nextTrack" :disabled="!canGoNext" aria-label="下一首">
+        <button class="control-btn" @click="nextTrack" :disabled="!canGoNext" aria-label="下一首" title="下一首">
           <span class="btn-icon"><AppIcon name="skip-forward" decorative size="18" /></span>
         </button>
-        <button class="control-btn" @click="toggleShuffle" :class="{ active: isShuffled }" :aria-pressed="isShuffled" aria-label="随机播放">
+        <button class="control-btn" @click="toggleShuffle" :class="{ active: isShuffled }" :aria-pressed="isShuffled" aria-label="随机播放" title="随机播放">
           <span class="btn-icon"><AppIcon name="shuffle" decorative size="16" /></span>
         </button>
-        <button class="control-btn" @click="toggleRepeat" :class="{ active: repeatMode !== 'none' }" :aria-label="repeatLabel" :title="repeatLabel">
+        <button class="control-btn repeat-btn" @click="toggleRepeat" :class="{ active: repeatMode !== 'none' }" :aria-label="repeatLabel" :title="repeatLabel">
           <span class="btn-icon"><AppIcon :name="repeatIcon" decorative size="16" /></span>
+          <span v-if="repeatMode === 'one'" class="repeat-one" aria-hidden="true">1</span>
         </button>
       </div>
 
@@ -87,7 +91,7 @@
 
       <!-- 音量控制 -->
       <div class="volume-section">
-        <button class="control-btn" @click="toggleMute" :aria-label="isMuted ? '取消静音' : '静音'">
+        <button class="control-btn" @click="toggleMute" :aria-label="isMuted ? '取消静音' : '静音'" :title="isMuted ? '取消静音' : '静音'">
           <span class="btn-icon"><AppIcon :name="isMuted ? 'volume-mute' : 'volume'" decorative size="18" /></span>
         </button>
         <div class="volume-bar">
@@ -103,7 +107,7 @@
       </div>
 
       <!-- 播放列表按钮 -->
-      <button v-if="!isCompact" ref="playlistButton" class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }" :aria-expanded="showPlaylist" aria-controls="global-audio-playlist" aria-label="播放列表">
+      <button v-if="!isCompact" ref="playlistButton" class="control-btn playlist-btn" @click="togglePlaylist" :class="{ active: showPlaylist }" :aria-expanded="showPlaylist" aria-controls="global-audio-playlist" aria-label="播放列表" title="播放列表">
         <span class="btn-icon"><AppIcon name="clipboard" decorative size="16" /></span>
         <span class="playlist-count" v-if="playlist.length > 0">{{ playlist.length }}</span>
       </button>
@@ -133,12 +137,12 @@
             <span class="item-thumbnail">
               <img v-if="coverSource(audio.coverPath)"
                    :src="coverSource(audio.coverPath)" @error="markCoverFailed(audio.coverPath)"
-                   :alt="audio.name"
+                   alt=""
                    class="item-thumbnail-img">
               <span v-else class="item-thumbnail-icon"><AppIcon name="audio" decorative size="18" /></span>
             </span>
             <span class="item-info">
-              <span class="item-title">{{ audio.name }}</span>
+              <span class="item-title" :title="audio.name">{{ audio.name }}</span>
               <span class="item-artist">{{ audio.artist || '未知艺术家' }}</span>
             </span>
             <span class="item-duration">{{ formatDuration(audio.duration) }}</span>
@@ -907,16 +911,42 @@ export default {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 12px 16px;
+  padding: 8px 16px;
 }
-.audio-info { grid-area: info; display: flex; align-items: center; gap: 10px; flex: 0 1 230px; min-width: 0; }
-.audio-thumbnail { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; overflow: hidden; border-radius: var(--radius-md); background: var(--bg-secondary); color: var(--color-primary); }
+.audio-info {
+  grid-area: info;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 1 230px;
+  min-width: 0;
+}
+.audio-thumbnail {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg);
+  background: var(--action-secondary-bg, var(--bg-secondary));
+  color: var(--color-primary);
+}
 .thumbnail-img { width: 100%; height: 100%; object-fit: cover; }
 .thumbnail-icon { display: grid; place-items: center; width: 100%; height: 100%; }
 .audio-details { flex: 1 1 auto; min-width: 0; }
 .audio-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); line-height: 1.4; }
 .audio-artist { margin: 3px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: 1.4; }
-.player-controls { grid-area: controls; display: flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 4px; }
+.player-controls {
+  grid-area: controls;
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
 .control-btn, .btn-close-playlist, .btn-remove {
   display: inline-flex;
   align-items: center;
@@ -935,12 +965,51 @@ export default {
 }
 .control-btn:hover:not(:disabled), .btn-close-playlist:hover, .btn-remove:hover { color: var(--text-primary); background: var(--action-secondary-bg, var(--bg-secondary)); border-color: var(--action-secondary-border, var(--border-color)); }
 .control-btn:disabled { color: var(--text-disabled); cursor: default; }
-.control-btn.active { color: var(--color-primary); background: var(--action-secondary-bg, var(--bg-secondary)); }
-.play-btn { width: 40px; height: 40px; background: var(--accent-color); color: var(--text-primary); border-color: color-mix(in srgb, var(--accent-color) 70%, var(--border-color)); border-radius: 50%; }
-.play-btn:hover:not(:disabled) { background: var(--accent-hover, var(--action-secondary-hover)); color: var(--text-primary); }
+.control-btn.active {
+  color: var(--color-primary);
+  background: var(--action-secondary-bg, var(--bg-secondary));
+  border-color: var(--action-secondary-border, var(--border-color));
+}
+.play-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent-color);
+  color: var(--action-accent-fg, var(--text-inverse));
+}
+.play-btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-hover, var(--action-secondary-hover));
+  color: var(--action-accent-fg, var(--text-inverse));
+}
+.play-btn:disabled {
+  background: var(--action-secondary-bg, var(--bg-secondary));
+  color: var(--text-disabled);
+}
+.repeat-btn { position: relative; }
+.repeat-one {
+  position: absolute;
+  inset-inline-end: 4px;
+  inset-block-end: 3px;
+  padding-inline: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--action-secondary-bg, var(--bg-card));
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
 .btn-icon { display: inline-flex; align-items: center; justify-content: center; }
 .progress-section { grid-area: progress; display: flex; flex: 1 1 240px; align-items: center; gap: 9px; min-width: 0; }
-.time-display { flex: 0 0 auto; min-width: 3.25em; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: center; }
+.time-display {
+  flex: 0 0 auto;
+  min-width: 3.25em;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.time-display:first-child { color: var(--text-primary); }
 .progress-bar { position: relative; display: flex; align-items: center; flex: 1 1 auto; min-width: 60px; height: 32px; }
 .volume-section { grid-area: volume; display: flex; flex: 0 0 116px; align-items: center; gap: 4px; min-width: 0; }
 .volume-bar { position: relative; display: flex; align-items: center; flex: 1 1 auto; min-width: 60px; height: 32px; }
@@ -968,16 +1037,31 @@ export default {
   max-height: min(360px, 50dvh);
   overflow: hidden;
   border: 1px solid var(--surface-border-color, var(--border-color));
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--surface-popover-background, var(--bg-card, var(--bg-secondary)));
   box-shadow: var(--surface-sheet-shadow, var(--shadow-md));
 }
 .playlist-header { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--surface-border-color, var(--border-color)); }
 .playlist-header h4 { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
-.playlist-content { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 5px; }
-.playlist-item { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-md); border: 1px solid transparent; }
+.playlist-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 6px 9px 9px;
+}
+.playlist-item { display: flex; align-items: center; flex: 0 0 auto; min-width: 0; border-radius: var(--radius-md); border: 1px solid transparent; }
 .playlist-item:hover { background: var(--action-secondary-bg, var(--bg-secondary)); }
-.playlist-item.current { background: var(--action-secondary-bg, var(--bg-secondary)); border-color: var(--action-secondary-border, var(--border-color)); }
+.playlist-item.current {
+  border-color: var(--action-secondary-border, var(--border-color));
+  background: var(--action-secondary-bg, var(--bg-secondary));
+  box-shadow: inset 2px 0 var(--color-primary);
+}
+.playlist-item.current .item-title { font-weight: var(--font-weight-semibold); }
 .playlist-track { display: flex; align-items: center; gap: 9px; flex: 1 1 auto; width: 0; min-width: 0; min-height: 54px; padding: 6px; border: 0; border-radius: inherit; background: transparent; color: var(--text-primary); font: inherit; text-align: start; cursor: pointer; }
 .item-thumbnail { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-secondary); color: var(--color-primary); }
 .item-thumbnail-img { width: 100%; height: 100%; object-fit: cover; }
@@ -996,19 +1080,38 @@ export default {
 .show-btn-icon, .show-btn-arrow { display: inline-flex; flex: 0 0 auto; color: var(--color-primary); }
 .show-btn-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .global-audio-player.global-audio-player--compact { width: auto; border: 0; background: transparent; container: none; }
-.compact-player-trigger { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 3px; border: 1px solid var(--surface-border-color, var(--border-color)); border-radius: var(--radius-md); background: var(--surface-card-background, var(--bg-secondary)); color: var(--color-primary); cursor: pointer; }
+.compact-player-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg);
+  background: var(--surface-card-background, var(--bg-secondary));
+  color: var(--color-primary);
+  cursor: pointer;
+}
+.compact-player-trigger:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--color-primary);
+  background: var(--action-secondary-bg, var(--bg-secondary));
+}
 .compact-player-cover { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--radius-sm); }
 .compact-player-cover > img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-.compact-playing-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border: 2px solid var(--bg-card); border-radius: 50%; background: var(--color-primary); }
+.compact-playing-dot { position: absolute; inset-inline-end: -2px; inset-block-end: -2px; width: 10px; height: 10px; border: 2px solid var(--bg-card); border-radius: 50%; background: var(--color-primary); }
 .compact-audio-panel {
   position: fixed;
   z-index: 450;
   display: flex;
   flex-direction: column;
+  width: min(360px, calc(100dvw - 24px));
   min-width: 0;
+  max-height: calc(100dvh - 24px);
   overflow: hidden;
+  container: compact-audio / inline-size;
   border: 1px solid var(--surface-border-color, var(--border-color));
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--surface-popover-background, var(--bg-card, var(--bg-secondary)));
   color: var(--text-primary);
   box-shadow: var(--surface-sheet-shadow, var(--shadow-lg));
@@ -1016,12 +1119,60 @@ export default {
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
 }
-.compact-panel-header { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; gap: 12px; padding: 5px 12px; border-bottom: 1px solid var(--surface-border-color, var(--border-color)); color: var(--text-secondary); font-size: var(--font-size-sm); }
-.compact-audio-panel .player-main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "info" "controls" "progress" "volume"; flex: 0 0 auto; gap: 8px; padding: 12px; }
+.compact-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 6px 10px 0 14px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.compact-audio-panel .player-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "info info" "controls controls" "progress volume";
+  flex: 0 0 auto;
+  gap: 7px 12px;
+  padding: 5px 14px 10px;
+}
 .compact-audio-panel .audio-info { width: 100%; }
-.compact-audio-panel .volume-section { justify-self: center; width: 140px; }
-.compact-audio-panel .playlist-panel { position: relative; right: auto; bottom: auto; z-index: auto; flex: 1 1 180px; width: 100%; max-width: 100%; max-height: 240px; min-height: 0; border: 0; border-top: 1px solid var(--surface-border-color, var(--border-color)); border-radius: 0; background: transparent; box-shadow: none; }
-.compact-audio-panel .playlist-header { padding-block: 9px; }
+.compact-audio-panel .audio-thumbnail { flex-basis: 58px; width: 58px; height: 58px; }
+.compact-audio-panel .audio-title {
+  font-family: var(--font-family-display, var(--font-family-base));
+  font-size: var(--font-size-lg);
+}
+.compact-audio-panel .play-btn { width: 44px; height: 44px; }
+.compact-audio-panel .volume-section { justify-self: center; width: 105px; }
+.compact-audio-panel .playlist-panel {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  max-height: 216px;
+  min-height: 0;
+  border: 0;
+  border-top: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.compact-audio-panel .playlist-header { padding: 9px 14px 3px; border: 0; }
+@container compact-audio (max-width: 308px) {
+  .compact-audio-panel .player-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "info" "controls" "progress" "volume";
+  }
+}
+@media (max-height: 410px) {
+  .compact-audio-panel { overflow: auto; }
+  .compact-audio-panel .playlist-panel { flex: 0 0 auto; }
+}
 :global(:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .global-audio-player),
 :global(:is([data-theme="a"], [data-theme="b"], [data-theme="d"]) .compact-audio-panel) { --audio-player-control-color: var(--color-primary); }
 @container audio-player (max-width: 1000px) {

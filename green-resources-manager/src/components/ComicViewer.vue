@@ -2,33 +2,38 @@
   <Teleport to="body">
   <!-- 漫画阅读器 -->
   <div v-if="visible" class="comic-viewer-overlay" @click="closeViewer">
-    <div class="comic-viewer-content" ref="viewerContent" @click.stop>
+    <div class="comic-viewer-content reader-workspace" ref="viewerContent" @click.stop>
       <!-- 阅读器头部 -->
       <div class="comic-viewer-header">
-        <div class="comic-info">
-          <h3 class="comic-title" :title="albumTitle">{{ albumTitle }}</h3>
-          <span class="page-info">{{ currentPageIndex + 1 }} / {{ pages.length }}</span>
+        <div class="comic-info reader-identity">
+          <span class="reader-identity-mark"><AppIcon :name="isSingleImage ? 'single-image' : 'manga'" decorative size="19" /></span>
+          <h3 class="comic-title reader-heading" :title="albumTitle">{{ albumTitle }}</h3>
+          <span v-if="!isSingleImage && pages.length" class="page-info" aria-live="polite">
+            <strong>{{ currentPageIndex + 1 }}</strong> / {{ pages.length }}
+          </span>
         </div>
         <div class="comic-controls">
-          <fun-button
-            type="secondary"
-            @click="zoomOut"
-            :disabled="zoomLevel <= 0.5"
-            aria-label="缩小"
-            title="缩小"
-          >
-            <AppIcon name="minus" decorative size="16" />
-          </fun-button>
-          <span class="zoom-level">{{ Math.round(zoomLevel * 100) }}%</span>
-          <fun-button
-            type="secondary"
-            @click="zoomIn"
-            :disabled="zoomLevel >= 3"
-            aria-label="放大"
-            title="放大"
-          >
-            <AppIcon name="plus" decorative size="16" />
-          </fun-button>
+          <div class="reader-tool-group" role="group" aria-label="缩放">
+            <fun-button
+              type="tertiary"
+              @click="zoomOut"
+              :disabled="zoomLevel <= 0.5"
+              aria-label="缩小"
+              title="缩小"
+            >
+              <AppIcon name="minus" decorative size="16" />
+            </fun-button>
+            <span class="zoom-level">{{ Math.round(zoomLevel * 100) }}%</span>
+            <fun-button
+              type="tertiary"
+              @click="zoomIn"
+              :disabled="zoomLevel >= 3"
+              aria-label="放大"
+              title="放大"
+            >
+              <AppIcon name="plus" decorative size="16" />
+            </fun-button>
+          </div>
           <fun-button
             type="secondary"
             @click="toggleFullscreen"
@@ -36,9 +41,10 @@
             全屏
           </fun-button>
           <fun-button
-            type="danger"
+            type="secondary"
             @click="closeViewer"
             aria-label="关闭"
+            title="关闭"
           >
             <AppIcon name="close" decorative size="16" />
           </fun-button>
@@ -48,7 +54,7 @@
       <!-- 阅读器主体 -->
       <div class="comic-viewer-body" ref="comicViewerBody">
         <!-- 左侧预览栏 -->
-        <div class="sidebar-preview">
+        <div v-if="!isSingleImage" class="sidebar-preview">
           <div class="sidebar-title">页面预览</div>
           <div class="thumbnail-list" ref="thumbnailList">
             <button
@@ -100,24 +106,22 @@
         </div>
       </div>
       
-      <!-- 图片文件名显示 -->
-      <div class="image-filename" v-if="currentPageImage && pages[currentPageIndex]">
-        {{ getImageFileName(pages[currentPageIndex]) }}
-        <span v-if="currentFileSize > 0" class="file-size">({{ formatFileSize(currentFileSize) }})</span>
-      </div>
-      
       <!-- 阅读器底部导航 -->
-      <div class="comic-viewer-footer">
-        <div class="navigation-controls">
+      <div v-if="!isSingleImage || currentPageImage" class="comic-viewer-footer">
+        <div v-if="currentPageImage && pages[currentPageIndex]" class="image-filename" :title="getImageFileName(pages[currentPageIndex])">
+          {{ getImageFileName(pages[currentPageIndex]) }}
+          <span v-if="currentFileSize > 0" class="file-size">({{ formatFileSize(currentFileSize) }})</span>
+        </div>
+        <nav v-if="!isSingleImage" class="navigation-controls" aria-label="漫画分页">
           <fun-button
-            type="primary"
+            type="secondary"
             @click="previousPage"
             :disabled="currentPageIndex <= 0"
           >
             <AppIcon name="chevron-left" decorative size="16" />
             上一页
           </fun-button>
-          <div class="page-jump">
+          <div class="page-jump reader-tool-group">
             <input 
               type="number" 
               v-model.number="jumpToPage" 
@@ -128,21 +132,21 @@
               aria-label="跳转页码"
             >
             <fun-button
-              type="secondary"
+              type="tertiary"
               @click="jumpToPageNumber"
             >
               跳转
             </fun-button>
           </div>
           <fun-button
-            type="primary"
+            type="secondary"
             @click="nextPage"
             :disabled="currentPageIndex >= pages.length - 1"
           >
             <AppIcon name="chevron-right" decorative size="16" />
             下一页
           </fun-button>
-        </div>
+        </nav>
       </div>
     </div>
   </div>
@@ -193,6 +197,10 @@ export default {
   },
   emits: ['close', 'page-change', 'view-count-update'],
   computed: {
+    isSingleImage() {
+      return this.pages.length === 1 &&
+        BaseResources.extractPrimitiveValue(this.album?.resourceType) === 'singleImage'
+    },
     albumTitle() {
       return BaseResources.extractPrimitiveValue(this.album?.name) || '漫画阅读器'
     }
@@ -599,7 +607,8 @@ export default {
   z-index: 1200;
   display: grid;
   place-items: center;
-  padding: 16px;
+  box-sizing: border-box;
+  padding: clamp(8px, 2vw, 16px);
   overflow: hidden;
   container: comic-reader / inline-size;
   background: var(--bg-overlay);
@@ -611,66 +620,71 @@ export default {
 .comic-viewer-content {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   width: min(1160px, 100%);
-  height: min(900px, calc(100dvh - 32px));
+  height: min(900px, 100%);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--surface-border-color, var(--border-color));
-  border-radius: var(--radius-lg);
-  background: var(--surface-popover-background, var(--bg-primary));
-  background-image: var(--surface-sheet-highlight, none);
+  border: 1px solid var(--reader-accent-line);
+  border-radius: var(--radius-xl);
+  background: var(--reader-chrome, var(--bg-card));
   box-shadow: var(--surface-sheet-shadow, var(--shadow-lg));
-  backdrop-filter: var(--surface-sheet-filter, none);
-  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
 }
-.comic-viewer-content:fullscreen { width: 100vw; height: 100dvh; border: 0; border-radius: 0; background: var(--bg-primary); }
-.comic-viewer-header { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; flex-wrap: wrap; gap: 10px 20px; padding: 10px 16px; border-bottom: 1px solid var(--surface-border-color, var(--border-color)); }
-.comic-info { display: flex; align-items: baseline; gap: 12px; flex: 1 1 180px; min-width: 0; }
-.comic-title { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); line-height: 1.35; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :global(:root[data-surface-material="frosted"] .comic-viewer-content:not(:fullscreen)) {
+    background-color: var(--surface-popover-background, var(--reader-chrome, var(--bg-card)));
+    background-image: var(--surface-sheet-highlight, none);
+    backdrop-filter: var(--surface-sheet-filter, none);
+    -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+  }
+}
+.comic-viewer-content:fullscreen { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+.comic-viewer-header { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; flex-wrap: wrap; gap: 6px 16px; padding: 6px var(--reader-inset); border-bottom: 1px solid var(--reader-accent-line); }
+.comic-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-info { flex: 0 0 auto; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.comic-controls { display: flex; align-items: center; flex: 0 0 auto; gap: 6px; }
-.comic-controls :deep(button) { min-width: 40px; min-height: 40px; padding: 7px 10px; }
+.page-info strong { color: var(--text-primary); font-weight: var(--font-weight-semibold); }
+.comic-controls { display: flex; align-items: center; flex-wrap: wrap; flex: 0 1 auto; gap: 6px; }
+.comic-controls :deep(button) { min-width: var(--control-min-block-size); }
 .comic-controls :deep(button:focus-visible), .navigation-controls :deep(button:focus-visible), .page-input:focus-visible, .thumbnail-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.zoom-level { min-width: 4.25em; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: center; }
-.comic-viewer-body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
-.sidebar-preview { display: flex; flex-direction: column; flex: 0 0 clamp(112px, 16%, 174px); min-width: 0; min-height: 0; border-right: 1px solid var(--surface-border-color, var(--border-color)); }
-.sidebar-title { flex: 0 0 auto; padding: 12px; color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); text-align: center; }
-.thumbnail-list { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 2px 12px 12px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.thumbnail-item { position: relative; display: grid; place-items: center; flex: 0 0 auto; min-height: 84px; padding: 5px; border: 2px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
+.zoom-level { min-width: 3.25em; color: var(--text-primary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: center; }
+.comic-viewer-body { display: flex; flex: 1 1 auto; gap: var(--reader-inset); min-width: 0; min-height: 0; overflow: hidden; padding: var(--reader-inset); background: var(--reader-stage); }
+.sidebar-preview { display: flex; flex-direction: column; flex: 0 0 clamp(104px, 16%, 168px); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--reader-line); border-radius: var(--radius-md); background: var(--reader-chrome); }
+.sidebar-title { flex: 0 0 auto; padding: 10px 12px; border-block-end: 1px solid var(--reader-line); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.thumbnail-list { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 8px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.thumbnail-item { position: relative; display: grid; place-items: center; flex: 0 0 auto; min-height: 74px; padding: 5px; border: 1px solid var(--reader-line); border-radius: var(--radius-md); background: var(--reader-group); color: var(--text-primary); font: inherit; cursor: pointer; }
 .thumbnail-item:hover { background: var(--action-secondary-bg, var(--bg-secondary)); }
-.thumbnail-item.active { border-color: var(--color-primary); background: var(--action-secondary-bg, var(--bg-secondary)); }
+.thumbnail-item.active { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .thumbnail-number { position: absolute; z-index: 1; top: 7px; left: 7px; display: grid; place-items: center; min-width: 24px; min-height: 24px; padding-inline: 4px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; line-height: 1.4; }
-.thumbnail-image { display: block; width: 100%; height: 128px; border-radius: var(--radius-sm); object-fit: contain; background: var(--bg-secondary); }
-.main-reading-area { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-secondary); }
+.thumbnail-image { display: block; width: 100%; height: 104px; border-radius: var(--radius-sm); object-fit: contain; }
+.main-reading-area { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--reader-line); border-radius: var(--radius-md); background: color-mix(in srgb, var(--reader-stage) 64%, var(--bg-card)); }
 .comic-image-container { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate; }
-.comic-image { display: block; flex: 0 0 auto; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; user-select: none; -webkit-user-drag: none; cursor: grab; }
+.comic-image { display: block; flex: 0 0 auto; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: var(--reader-paper-shadow); transform-origin: center; user-select: none; -webkit-user-drag: none; cursor: grab; }
 .comic-image:active { cursor: grabbing; }
 .loading-placeholder { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; padding: 24px; color: var(--text-secondary); font-size: var(--font-size-base); text-align: center; }
 .loading-placeholder p { margin: 0; }
 .loading-spinner { width: 28px; height: 28px; border: 3px solid var(--border-color-strong, var(--border-color)); border-top-color: var(--color-primary); border-radius: 50%; animation: comic-page-wait 900ms linear infinite; }
-.image-filename { flex: 0 0 auto; min-width: 0; padding: 6px 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-top: 1px solid var(--surface-border-color, var(--border-color)); color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: center; }
+.image-filename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .file-size { margin-inline-start: 6px; }
-.comic-viewer-footer { display: flex; justify-content: center; flex: 0 0 auto; padding: 10px 16px; border-top: 1px solid var(--surface-border-color, var(--border-color)); }
-.navigation-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px 18px; min-width: 0; }
-.navigation-controls :deep(button) { min-height: 40px; font-size: var(--control-font-size, var(--font-size-base)); }
+.comic-viewer-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; flex: 0 0 auto; gap: 6px 16px; padding: 6px var(--reader-inset); border-top: 1px solid var(--reader-line); }
+.comic-viewer-footer:has(> .image-filename:only-child) { grid-template-columns: minmax(0, 1fr); min-height: 32px; }
+.navigation-controls { grid-column: 2; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.navigation-controls :deep(button) { font-size: var(--control-font-size, var(--font-size-base)); }
 .page-jump { display: flex; align-items: center; gap: 8px; }
-.page-input { box-sizing: border-box; width: 72px; min-height: 40px; padding: 7px 8px; border: 1px solid var(--border-color-input, var(--border-color)); border-radius: var(--radius-md); background: var(--bg-input, var(--bg-primary)); color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; text-align: center; }
+.page-input { box-sizing: border-box; width: 64px; min-height: var(--control-min-block-size); padding: 7px 8px; border: 1px solid var(--border-color-input, var(--border-color)); border-radius: var(--radius-md); background: var(--bg-input, var(--bg-primary)); color: var(--text-primary); font: inherit; font-variant-numeric: tabular-nums; text-align: center; }
 @container comic-reader (max-width: 680px) {
-  .comic-viewer-header { gap: 8px; padding: 10px 12px; }
-  .comic-info { flex-basis: 100%; }
-  .comic-controls { justify-content: flex-end; width: 100%; }
   .sidebar-preview { flex-basis: 100px; }
-  .thumbnail-list { padding-inline: 8px; }
-  .thumbnail-image { height: 108px; }
-  .sidebar-title { padding-inline: 6px; }
-  .navigation-controls { gap: 8px; }
-  .comic-viewer-footer { padding: 8px; }
+  .thumbnail-image { height: 92px; }
+  .comic-viewer-footer { grid-template-columns: minmax(0, 1fr); }
+  .image-filename { text-align: center; }
+  .navigation-controls { grid-column: 1; }
 }
-@container comic-reader (max-width: 440px) {
-  .comic-controls { justify-content: center; gap: 4px; }
+@container comic-reader (max-width: 512px) {
+  .comic-info { flex-basis: 100%; }
+  .comic-controls { margin-inline-start: auto; gap: 4px; }
   .comic-controls :deep(button) { padding-inline: 8px; }
   .sidebar-preview { flex-basis: 76px; }
+  .sidebar-title { padding-inline: 6px; }
   .thumbnail-list { padding-inline: 5px; }
   .thumbnail-image { height: 86px; }
   .thumbnail-number { top: 5px; left: 5px; min-width: 21px; min-height: 21px; }

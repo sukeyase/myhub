@@ -3,11 +3,12 @@
     <!-- 工具栏：标题 + 编码选择 + 搜索 + 从头阅读 -->
     <div class="reader-toolbar" :inert="reading.fileChanged.value" :aria-hidden="reading.fileChanged.value ? 'true' : undefined">
       <div v-if="showTitle" class="toolbar-left">
-        <span class="reader-title" :title="title">{{ title }}</span>
+        <h3 class="reader-title reader-heading" :title="title">{{ title }}</h3>
       </div>
       <div class="toolbar-right">
         <button
           ref="searchButton"
+          type="button"
           class="btn-tool"
           :title="t('reading.search')"
           :aria-expanded="showSearch"
@@ -15,18 +16,22 @@
           :class="{ active: showSearch }"
           @click="toggleSearch"
         >
+          <AppIcon name="search" decorative size="15" />
           {{ t('reading.search') }}
         </button>
         <button
+          type="button"
           class="btn-tool"
           :disabled="reading.loading.value || reading.fileChanged.value"
           :title="t('reading.restartFromBeginning')"
           @click="handleRestart"
         >
+          <AppIcon name="refresh" decorative size="15" />
           {{ t('reading.restartFromBeginning') }}
         </button>
         <button
           ref="encodingButton"
+          type="button"
           class="btn-tool"
           :class="{ active: showEncodingPicker }"
           :aria-expanded="showEncodingPicker"
@@ -34,6 +39,7 @@
           @click="toggleEncodingPicker"
         >
           {{ t('reading.currentEncoding') }}: {{ encodingName(reading.encoding.value) }}
+          <AppIcon name="chevron-down" decorative size="14" />
         </button>
       </div>
     </div>
@@ -103,7 +109,7 @@
 
     <!-- 文本内容区域：只保存并渲染当前分块 -->
     <div
-      class="text-content"
+      class="text-content reader-paper"
       :style="contentStyle"
       :inert="reading.fileChanged.value"
       :aria-hidden="reading.fileChanged.value ? 'true' : undefined"
@@ -175,6 +181,7 @@
         min="0"
         max="100"
         :aria-label="t('reading.readingProgress')"
+        :aria-valuetext="reading.progress.value + '%'"
         :value="reading.progress.value"
         :disabled="reading.fileChanged.value"
         @change="handleProgressJump"
@@ -633,6 +640,7 @@ export default {
 <style scoped>
 .text-reader {
   position: relative;
+  container: text-reader / inline-size;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -640,7 +648,7 @@ export default {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg-card);
+  background: var(--reader-stage, var(--bg-page));
   color: var(--text-primary);
 }
 
@@ -651,9 +659,9 @@ export default {
   justify-content: space-between;
   align-items: center;
   min-width: 0;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-card);
+  padding: 6px var(--reader-inset, 12px);
+  border-bottom: 1px solid var(--reader-line, var(--border-color));
+  background: var(--reader-chrome, var(--bg-card));
   gap: 8px;
 }
 
@@ -663,6 +671,7 @@ export default {
 }
 
 .reader-title {
+  margin: 0;
   font-weight: 600;
   color: var(--text-primary);
   line-height: 1.4;
@@ -679,13 +688,17 @@ export default {
 }
 
 .btn-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   box-sizing: border-box;
   min-width: 44px;
   min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: var(--bg-input, var(--bg-card));
+  background: var(--reader-group, var(--bg-input));
   color: var(--text-primary);
   font: inherit;
   font-size: 0.875rem;
@@ -700,6 +713,7 @@ export default {
 
 .btn-tool.active {
   border-color: var(--color-primary);
+  background: var(--color-primary-soft);
   color: var(--color-primary);
 }
 
@@ -726,9 +740,9 @@ export default {
   max-height: min(30dvh, 220px);
   min-width: 0;
   overflow: auto;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-card);
+  padding: 8px var(--reader-inset, 12px);
+  border-bottom: 1px solid var(--reader-line, var(--border-color));
+  background: var(--reader-group, var(--bg-card));
 }
 
 :deep(.picker-select) {
@@ -746,9 +760,9 @@ export default {
   max-height: min(30dvh, 220px);
   min-width: 0;
   overflow: auto;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-card);
+  padding: 8px var(--reader-inset, 12px);
+  border-bottom: 1px solid var(--reader-line, var(--border-color));
+  background: var(--reader-group, var(--bg-card));
 }
 
 .search-input-row {
@@ -829,7 +843,9 @@ export default {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 24px;
+  margin: var(--reader-inset, 12px);
+  padding: clamp(16px, 4cqi, 40px);
+  scrollbar-gutter: stable both-edges;
   background: var(--bg-card);
 }
 
@@ -856,7 +872,7 @@ export default {
   justify-content: center;
   min-height: 100%;
   color: var(--text-primary);
-  background: var(--bg-card);
+  background: transparent;
   gap: 12px;
 }
 
@@ -980,9 +996,9 @@ export default {
   align-items: center;
   min-width: 0;
   gap: 8px 16px;
-  padding: 8px 16px;
-  border-top: 1px solid var(--border-color);
-  background: var(--bg-card);
+  padding: 6px var(--reader-inset, 12px);
+  border-top: 1px solid var(--reader-line, var(--border-color));
+  background: var(--reader-chrome, var(--bg-card));
 }
 
 .btn-nav {
@@ -996,7 +1012,7 @@ export default {
   padding: 8px 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: var(--bg-card);
+  background: var(--reader-group, var(--bg-card));
   color: var(--text-primary);
   font: inherit;
   line-height: 1.35;
@@ -1019,14 +1035,17 @@ export default {
 .page-info {
   display: flex;
   grid-area: info;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   color: var(--text-secondary);
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1.4;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+.page-num { font-weight: var(--font-weight-semibold); color: var(--text-primary); }
+.page-count { white-space: nowrap; }
 
 .progress-slider {
   box-sizing: border-box;
@@ -1038,11 +1057,7 @@ export default {
   accent-color: var(--color-primary);
 }
 
-@media (max-width: 640px) {
-  .text-content {
-    padding: 16px;
-  }
-
+@container text-reader (max-width: 38rem) {
   .text-navigation {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas:
@@ -1052,7 +1067,15 @@ export default {
 
   .page-info {
     justify-content: center;
-    gap: 8px;
+    text-align: center;
+  }
+}
+
+@container text-reader (max-width: 28rem) {
+  .text-navigation {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'info progress' 'previous next';
+    gap: 4px 8px;
   }
 }
 
