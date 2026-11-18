@@ -1,3 +1,4 @@
+<!-- The resource termination dialog includes styles adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
   <div ref="workspaceRoot" class="generic-resource-view">
     <!-- Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区；窄窗覆盖弹出/隐藏） -->

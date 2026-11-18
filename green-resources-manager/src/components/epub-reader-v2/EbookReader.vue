@@ -1,3 +1,4 @@
+<!-- Reading appearance presets were adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
   <div class="ebook">
       <div class="read-container">

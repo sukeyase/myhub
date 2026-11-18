@@ -1,3 +1,4 @@
+<!-- The PDF reader includes layout styles adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
   <div class="pdf-reader">
     <!-- PDF 工具栏（仅缩放控制） -->

@@ -546,32 +546,61 @@ function collectMediaGroups(db,q,scopedCandidates=null){
   }else{
     mgRows=db.prepare(`SELECT id,pageId,displayName,createdAt,updatedAt FROM media_groups`).all()
   }
+  const eligibleGroups=[]
   for(const mg of mgRows){
     if(!ALLOWED_PAGE_IDS.has(mg.pageId))continue
-    const members=db.prepare(`SELECT resourceType,resourceId,role FROM media_group_members WHERE groupId=? ORDER BY sortOrder`).all(mg.id)
-    if(members.length===0)continue
     if(q.createdAtFrom&&(!mg.createdAt||new Date(mg.createdAt).getTime()<new Date(q.createdAtFrom).getTime()))continue
     if(q.createdAtTo&&mg.createdAt&&new Date(mg.createdAt).getTime()>new Date(q.createdAtTo).getTime())continue
     if(q.updatedAtFrom&&(!mg.updatedAt||new Date(mg.updatedAt).getTime()<new Date(q.updatedAtFrom).getTime()))continue
     if(q.updatedAtTo&&mg.updatedAt&&new Date(mg.updatedAt).getTime()>new Date(q.updatedAtTo).getTime())continue
+    eligibleGroups.push(mg)
+  }
+
+  // Keep the extra raw JSON cache within one group batch. The parsed members
+  // retained for tag resolution below are unchanged. Deduplicate resource IDs
+  // per physical table; audio/audioFolder still need per-member identity checks.
+  for(const groupChunk of chunks(eligibleGroups)){
+    const membersByGroup=new Map();const resourcesByTable=new Map()
+    const inGroups=groupChunk.map(()=>'?').join(',')
+    const memberRows=db.prepare(`SELECT groupId,resourceType,resourceId,role FROM media_group_members WHERE groupId IN (${inGroups}) ORDER BY groupId,sortOrder`).all(...groupChunk.map(mg=>mg.id))
+    for(const mem of memberRows){
+      if(!membersByGroup.has(mem.groupId))membersByGroup.set(mem.groupId,[])
+      membersByGroup.get(mem.groupId).push(mem)
+      const identity=canonicalResourceIdentity(mem.resourceType)
+      const table=identity&&trustedResourceTable(identity);if(!table)continue
+      if(!resourcesByTable.has(table))resourcesByTable.set(table,new Map())
+      resourcesByTable.get(table).set(mem.resourceId,null)
+    }
+    for(const [table,rowsById] of resourcesByTable){
+      for(const idChunk of chunks([...rowsById.keys()])){
+        const inIds=idChunk.map(()=>'?').join(',')
+        const rows=db.prepare(`SELECT id,jsonData FROM "${table}" WHERE id IN (${inIds})`).all(...idChunk)
+        for(const row of rows)rowsById.set(row.id,row)
+      }
+    }
+
+    for(const mg of groupChunk){
+      const members=membersByGroup.get(mg.id)||[]
+      if(members.length===0)continue
 
     // (1) allValidMembers：组内所有经过真实身份验证的有效成员。
     //     media_group_members 声明的 resourceType 不可信——必须读取真实资源行，
     //     校验 canonicalResourceIdentity(jsonData.resourceType) 与声明身份、
     //     实际表名三者一致（audio/audioFolder 共表同样按真实身份隔离）。
-    const allValidMembers=[]
-    for(const mem of members){
-      const declIdent=canonicalResourceIdentity(mem.resourceType);if(!declIdent)continue
-      const mTable=scopedCandidates?trustedResourceTable(declIdent):identityToTableName(declIdent);if(!mTable)continue
-      const mRow=db.prepare(`SELECT jsonData FROM "${mTable}" WHERE id=?`).get(mem.resourceId);if(!mRow)continue
-      const mp=safeParse(mRow.jsonData);if(!mp)continue
-      const actualIdent=canonicalResourceIdentity(typeof mp.resourceType==='string'?mp.resourceType:null)
-      if(!actualIdent||actualIdent!==declIdent||identityToTableName(actualIdent)!==mTable)continue
-      tagDescriptors.push({entityKind:'resource',resourceType:actualIdent,resourceId:mem.resourceId,rawTags:mp.tags})
-      allValidMembers.push({mem,ident:actualIdent,mp})
+      const allValidMembers=[]
+      for(const mem of members){
+        const declIdent=canonicalResourceIdentity(mem.resourceType);if(!declIdent)continue
+        const mTable=scopedCandidates?trustedResourceTable(declIdent):identityToTableName(declIdent);if(!mTable)continue
+        const mRow=resourcesByTable.get(mTable)?.get(mem.resourceId);if(!mRow)continue
+        const mp=safeParse(mRow.jsonData);if(!mp)continue
+        const actualIdent=canonicalResourceIdentity(typeof mp.resourceType==='string'?mp.resourceType:null)
+        if(!actualIdent||actualIdent!==declIdent||identityToTableName(actualIdent)!==mTable)continue
+        tagDescriptors.push({entityKind:'resource',resourceType:actualIdent,resourceId:mem.resourceId,rawTags:mp.tags})
+        allValidMembers.push({mem,ident:actualIdent,mp})
+      }
+      if(allValidMembers.length===0)continue
+      groups.push({mg,allValidMembers})
     }
-    if(allValidMembers.length===0)continue
-    groups.push({mg,allValidMembers})
   }
 
   // ---- Phase 2: 单次批量 Tag 解析 ----

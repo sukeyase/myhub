@@ -766,7 +766,7 @@ function handleTagClick(tag: string): void {
   font-style: normal;
   overflow-wrap: anywhere;
 }
-.resource-library-context :deep(.detail-metadata .detail-folder) {
+.resource-library-context :deep(.detail-metadata .detail-folder .info-value) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

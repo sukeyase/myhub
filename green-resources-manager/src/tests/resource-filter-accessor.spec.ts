@@ -274,4 +274,64 @@ describe('useResourceFilter fieldAccessor 收窄', () => {
     expect(filter.filterStates.tags.items.value).toBe(originalTags)
     expect(filter.filterStates['custom-tags'].items.value).not.toBe(originalCustomItems)
   })
+
+  it('refreshes prepared conditions after in-place edits and preserves duplicate identities and stable order', () => {
+    alternateConfig.current = {
+      filterConfig: [{ key: 'tags', title: 'Tags', fieldAccessor: 'tags', isArray: true }],
+      sortOptions: [{ id: 'rank', field: 'rank', order: 'asc' }],
+    }
+    const shared = { id: 'shared', rank: 1, tags: { value: ['a', 'b', '0', 'false'] as unknown[] } }
+    const items = ref([
+      { id: 'first', rank: 1, tags: { value: [{ value: 'a' }, 0, false, '', null, undefined] as unknown[] } },
+      shared,
+      shared,
+      { id: 'blocked', rank: 0, tags: { value: ['a', 'b', '0', 'false', 'blocked'] as unknown[] } },
+      { id: 'unknown', rank: 0, tags: { value: [null, undefined, { value: undefined }] as unknown[] } },
+    ])
+    const filter = useResourceFilter(items, ref(''), ref('rank'), 'custom')
+    stops.push(filter.stopLocaleWatch)
+    const state = filter.filterStates.tags
+    state.selected.value = ['a', 'a', '0', 'false']
+    state.excluded.value = ['blocked']
+    const result = filter.filteredItems.value
+    expect(result).toEqual(items.value.slice(0, 3))
+    expect(result[0]).toBe(items.value[0])
+    expect(result[1]).toBe(result[2])
+
+    state.selected.value.push('b')
+    expect(filter.filteredItems.value).toEqual([items.value[1], items.value[2]])
+    items.value[0].tags.value.push('b')
+    expect(filter.filteredItems.value).toEqual(items.value.slice(0, 3))
+    state.excluded.value.push('0')
+    expect(filter.filteredItems.value).toEqual([])
+    state.excluded.value.splice(1, 1)
+    expect(filter.filteredItems.value).toEqual(items.value.slice(0, 3))
+
+    const snapshot = filter.getFilterData().filters.find(entry => entry.key === 'tags')!
+    snapshot.selected.push('unselected')
+    expect(state.selected.value).toEqual(['a', 'a', '0', 'false', 'b'])
+    expect(state.excluded.value).toEqual(['blocked'])
+  })
+
+  it('keeps custom matchers on live arrays and observes a later filter activated by the callback', () => {
+    let filter: ReturnType<typeof useResourceFilter>
+    const matchFn = vi.fn((_item, selected, excluded) => {
+      expect(selected).toBe(filter.filterStates.custom.selected.value)
+      expect(excluded).toBe(filter.filterStates.custom.excluded.value)
+      filter.filterStates.tags.selected.value = ['b']
+      return true
+    })
+    alternateConfig.current = {
+      filterConfig: [
+        { key: 'custom', title: 'Custom', matchFn },
+        { key: 'tags', title: 'Tags', fieldAccessor: 'tags', isArray: true },
+      ],
+      sortOptions: [],
+    }
+    const items = ref([{ name: 'Alpha', tags: ['a'] }, { name: 'Beta', tags: ['b'] }])
+    filter = useResourceFilter(items, ref(''), ref(''), 'custom')
+    stops.push(filter.stopLocaleWatch)
+    expect(filter.filteredItems.value).toEqual([items.value[1]])
+    expect(matchFn).toHaveBeenCalledTimes(2)
+  })
 })
