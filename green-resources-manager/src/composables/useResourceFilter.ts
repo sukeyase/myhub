@@ -368,8 +368,26 @@ export function useResourceFilter<T>(
     if (!hasSearch && activeFilters.length === 0) {
       filtered = allItems.slice()
     } else {
+      // Built-in matchers only read conditions. Snapshot their reactive arrays once
+      // per evaluation, and leave custom callbacks on the live, ordered path below.
+      const preparedFilters = activeFilters.some(filter => filter.matcherKind === 'custom')
+        ? null
+        : activeFilters.map(filter => {
+            const state = filterStates[filter.config.key]
+            return { filter, selected: state.selected.value.slice(), excluded: state.excluded.value.slice() }
+          })
       filtered = allItems.filter(item => {
         if (hasSearch && !matchesSearch(item, query, resolvedFilters)) return false
+        if (preparedFilters) {
+          for (const { filter, selected, excluded } of preparedFilters) {
+            if (filter.matchFn) {
+              if (!filter.matchFn(item, selected, excluded, additionalData)) return false
+            } else if (filter.fieldAccessor && !matchesDefaultFilter(filter, item, selected, excluded)) {
+              return false
+            }
+          }
+          return true
+        }
         for (const filter of resolvedFilters) {
           const state = filterStates[filter.config.key]
           if (!state) continue

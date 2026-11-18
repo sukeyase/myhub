@@ -1,3 +1,4 @@
+<!-- The video selection layout includes styles adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
   <div class="video-selector">
     <div class="video-selector-header">

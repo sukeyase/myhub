@@ -33,7 +33,7 @@ const emit = defineEmits<{ jumpTo: [href: string] }>()
   flex: 1;
   overflow: auto;
   color: var(--text-primary);
-  background: var(--surface-section-background, var(--bg-sidebar));
+  background: var(--bg-card);
 }
 
 .epub-chapters__list {
