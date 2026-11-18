@@ -1,21 +1,25 @@
 <template>
-  <nav class="home-type-chips" :aria-label="$t('home.typeNavLabel')" data-testid="home-type-chips" ref="rootEl">
-    <!--
-      第23阶段 23A-03｜首页资源类型导航（单行胶囊 + 更多溢出菜单）
+  <nav class="home-type-chips" :aria-label="$t('home.typeNavLabel')" data-testid="home-type-chips">
+    <div class="home-type-chips__summary">
+      <p class="home-type-chips__scope">
+        <span>{{ $t('home.typeNavLabel') }}</span>
+        <span class="home-type-chips__current" role="status" data-testid="home-type-chips-current">
+          {{ $t('home.typeCurrent', { type: selectedTypeLabel }) }}
+        </span>
+      </p>
+      <button
+        v-if="searchableSelection"
+        type="button"
+        class="home-type-chips__search"
+        data-testid="home-type-chips-search"
+        @click="requestSearch"
+      >
+        <AppIcon name="search" decorative size="14" />
+        <span>{{ $t('home.typeSearchInLibrary', { type: selectedTypeLabel }) }}</span>
+      </button>
+    </div>
 
-      契约（含 ACCEPT-049 修复）：
-      - 类型映射只来自 src/config/homeTypeChips.ts（单一事实来源），本组件零硬编码规范身份。
-      - 单行布局 = 胶囊滚动区（只含非 overflowOnly 主行胶囊）+ 更多控制区 + 全库搜索，三者同级。
-      - 全部 overflowOnly 胶囊只出现在“更多”菜单，任何宽度都不进主行；
-        胶囊滚动区 flex-wrap: nowrap + 需要时横向滚动，绝不换行。
-      - 更多控制区与滚动区是兄弟关系，绝不在 overflow-x:auto 滚动节点内部，
-        因此“更多”菜单浮层不被滚动祖先裁切，四项全部可点击。
-      - “更多”只是界面溢出控制：不成为过滤值、不写 resourceTypes、不改 URL、不参与类型比较。
-      - “混合包”只表达资源组/资源包聚焦状态：不写搜索 query、不伪造 resourceType。
-      - 打开/关闭菜单绝不改变当前选择；选择溢出项是显式动作（更新选择并关闭菜单）。
-      - 键盘：胶囊为原生 button（Tab 可达，Enter/Space 激活）；触发按钮 aria-haspopup/aria-expanded；
-        菜单项 role="menuitem"；Escape / 外部点击关闭菜单并（Escape 时）把焦点还给触发按钮。
-    -->
+    <!-- “更多”位于滚动区外，菜单展开时可覆盖下方分区。 -->
     <div class="home-type-chips__scroll" data-testid="home-type-chips-scroll">
       <button
         v-for="chip in mainChips"
@@ -32,70 +36,67 @@
       </button>
     </div>
 
-    <!-- 更多控制区：与胶囊滚动区是兄弟关系，绝不在可横向滚动节点的后代中 -->
-    <div class="home-type-chips__overflow" data-testid="home-type-chips-overflow">
-        <button
-          ref="overflowTriggerRef"
-          type="button"
-          class="home-type-chips__chip home-type-chips__overflow-trigger"
-          :class="{
-            'home-type-chips__chip--active': hiddenSelectionActive,
-            'home-type-chips__overflow-trigger--open': overflowOpen,
-          }"
-          :aria-haspopup="'menu'"
-          :aria-expanded="overflowOpen ? 'true' : 'false'"
-          :aria-label="overflowTriggerLabel"
-          data-chip-id="overflow"
-          @click="toggleOverflow"
-          @keydown.esc="closeOverflow"
-        >
-          <AppIcon name="chevron-down" decorative size="15" class="home-type-chips__chip-icon" />
-          <span class="home-type-chips__chip-label">{{ $t('home.typeMore') }}</span>
-        </button>
-
-        <div
-          v-if="overflowOpen"
-          ref="overflowMenuRef"
-          class="home-type-chips__overflow-menu"
-          role="menu"
-          :aria-label="$t('home.typeMore')"
-          data-testid="home-type-chips-overflow-menu"
-          @keydown.esc="closeOverflow"
-        >
-          <button
-            v-for="chip in overflowChips"
-            :key="chip.id"
-            type="button"
-            role="menuitem"
-            class="home-type-chips__overflow-item"
-            :class="{ 'home-type-chips__overflow-item--active': isSelected(chip.id) }"
-            :aria-checked="isSelected(chip.id) ? 'true' : 'false'"
-            :data-chip-id="chip.id"
-            @click="selectChip(chip)"
-          >
-            <AppIcon :name="chip.iconKey" decorative size="15" class="home-type-chips__overflow-item-icon" />
-            <span>{{ $t(chip.labelKey) }}</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 进入全库搜索（只对真实类型选择出现；只经 buildSearchLocation 构造规范搜索路由）。
-           与滚动区/更多控制区同级，保证 900px 下“更多”按钮无需横向滚动即可访问。 -->
+    <div
+      ref="overflowControlRef"
+      class="home-type-chips__overflow"
+      data-testid="home-type-chips-overflow"
+      @focusout="handleOverflowFocusOut"
+    >
       <button
-        v-if="searchableSelection"
+        ref="overflowTriggerRef"
         type="button"
-        class="home-type-chips__search"
-        data-testid="home-type-chips-search"
-        @click="requestSearch"
+        class="home-type-chips__chip home-type-chips__overflow-trigger"
+        :class="{
+          'home-type-chips__chip--active': hiddenSelectionActive,
+          'home-type-chips__overflow-trigger--open': overflowOpen,
+        }"
+        aria-haspopup="menu"
+        :aria-expanded="overflowOpen"
+        :aria-controls="overflowOpen ? overflowMenuId : undefined"
+        :aria-label="overflowTriggerLabel"
+        data-chip-id="overflow"
+        @click="toggleOverflow"
+        @keydown.down.prevent="openOverflow('first')"
+        @keydown.up.prevent="openOverflow('last')"
+        @keydown.esc="handleOverflowEscape"
       >
-        <AppIcon name="search" decorative size="14" />
-        <span>{{ $t('home.typeSearchInLibrary') }}</span>
+        <span class="home-type-chips__chip-label">{{ $t('home.typeMore') }}</span>
+        <AppIcon name="chevron-down" decorative size="15" class="home-type-chips__chip-icon" />
       </button>
+
+      <div
+        v-if="overflowOpen"
+        :id="overflowMenuId"
+        ref="overflowMenuRef"
+        class="home-type-chips__overflow-menu"
+        role="menu"
+        :aria-label="$t('home.typeNavLabel')"
+        data-testid="home-type-chips-overflow-menu"
+        @keydown="handleOverflowNavigation"
+        @keydown.esc="handleOverflowEscape"
+      >
+        <button
+          v-for="chip in overflowChips"
+          :key="chip.id"
+          type="button"
+          role="menuitemradio"
+          tabindex="-1"
+          class="home-type-chips__overflow-item"
+          :class="{ 'home-type-chips__overflow-item--active': isSelected(chip.id) }"
+          :aria-checked="isSelected(chip.id)"
+          :data-chip-id="chip.id"
+          @click="selectChip(chip)"
+        >
+          <AppIcon :name="chip.iconKey" decorative size="15" class="home-type-chips__overflow-item-icon" />
+          <span>{{ $t(chip.labelKey) }}</span>
+        </button>
+      </div>
+    </div>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import {
@@ -118,9 +119,10 @@ const emit = defineEmits<{
   'searchRequest': [types: readonly string[]]
 }>()
 
-const rootEl = ref<HTMLElement | null>(null)
+const overflowControlRef = ref<HTMLElement | null>(null)
 const overflowTriggerRef = ref<HTMLButtonElement | null>(null)
 const overflowMenuRef = ref<HTMLDivElement | null>(null)
+const overflowMenuId = useId()
 const overflowOpen = ref(false)
 
 /** 主行胶囊：非 overflowOnly 且排除 overflow 控制项（含 all 起点与 mixedPackage 聚焦态） */
@@ -141,7 +143,12 @@ const selectedChip = computed<HomeTypeChip | null>(() =>
   findHomeTypeChip(props.selectedId),
 )
 
-/** 当前选择是否藏在“更多”菜单内（触发按钮显示选中态小圆点，菜单项 aria-checked=true）。 */
+const selectedTypeLabel = computed(() => {
+  const chip = selectedChip.value
+  return t(chip?.localFilterAllowed ? chip.labelKey : 'home.typeAll')
+})
+
+/** 当前选择是否藏在“更多”菜单内。 */
 const hiddenSelectionActive = computed<boolean>(() => {
   const chip = selectedChip.value
   return chip !== null && chip.overflowOnly
@@ -151,7 +158,7 @@ const hiddenSelectionActive = computed<boolean>(() => {
 const overflowTriggerLabel = computed<string>(() => {
   const chip = selectedChip.value
   if (chip !== null && chip.overflowOnly) {
-    return `${t('home.typeMore')}（${t(chip.labelKey)}）`
+    return `${t('home.typeMore')}, ${t('home.typeCurrent', { type: selectedTypeLabel.value })}`
   }
   return t('home.typeMore')
 })
@@ -174,8 +181,7 @@ function selectChip(chip: HomeTypeChip): void {
   }
   emit('update:selectedId', chip.id)
   if (overflowOpen.value && chip.overflowOnly) {
-    overflowOpen.value = false
-    overflowTriggerRef.value?.focus()
+    closeOverflow()
   }
 }
 
@@ -189,34 +195,83 @@ function requestSearch(): void {
   emit('searchRequest', chip.resourceTypes)
 }
 
-async function toggleOverflow(): Promise<void> {
-  overflowOpen.value = !overflowOpen.value
-  await nextTick()
+function toggleOverflow(): void {
   if (overflowOpen.value) {
-    // 打开后聚焦第一个菜单项（键盘与鼠标统一路径）
-    const first = overflowMenuRef.value?.querySelector<HTMLButtonElement>('[role="menuitem"]')
-    first?.focus()
+    closeOverflow()
   } else {
-    overflowTriggerRef.value?.focus()
+    void openOverflow('current')
   }
 }
 
-function closeOverflow(): void {
+function overflowItems(): HTMLButtonElement[] {
+  return Array.from(overflowMenuRef.value?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+}
+
+async function openOverflow(position: 'first' | 'last' | 'current'): Promise<void> {
+  overflowOpen.value = true
+  await nextTick()
   if (!overflowOpen.value) return
+  const items = overflowItems()
+  if (position === 'last') {
+    items.at(-1)?.focus()
+    return
+  }
+  const selected = position === 'current'
+    ? items.find((item) => item.dataset.chipId === props.selectedId)
+    : undefined
+  const item = selected ?? items[0]
+  item?.focus()
+}
+
+function closeOverflow(): void {
   overflowOpen.value = false
   overflowTriggerRef.value?.focus()
 }
 
-/** 点击组件外部时关闭菜单（不改变当前选择）。 */
-function onDocumentPointerDown(event: PointerEvent): void {
+function handleOverflowEscape(event: KeyboardEvent): void {
   if (!overflowOpen.value) return
-  const target = event.target
-  if (!(target instanceof Node)) return
-  const root = rootEl.value
-  if (!root) return
-  if (!root.contains(target)) {
+  event.preventDefault()
+  event.stopPropagation()
+  closeOverflow()
+}
+
+function handleOverflowNavigation(event: KeyboardEvent): void {
+  const items = overflowItems()
+  const current = items.findIndex((item) => item === document.activeElement)
+  if (current === -1) return
+  let next: number
+  switch (event.key) {
+    case 'Home':
+      next = 0
+      break
+    case 'End':
+      next = items.length - 1
+      break
+    case 'ArrowDown':
+      next = (current + 1) % items.length
+      break
+    case 'ArrowUp':
+      next = (current - 1 + items.length) % items.length
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  items[next]?.focus()
+}
+
+function closeOutsideOverflow(target: EventTarget | null): void {
+  if (overflowOpen.value && target instanceof Node && !overflowControlRef.value?.contains(target)) {
     overflowOpen.value = false
   }
+}
+
+function handleOverflowFocusOut(event: FocusEvent): void {
+  closeOutsideOverflow(event.relatedTarget)
+}
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  closeOutsideOverflow(event.target)
 }
 
 onMounted(() => {
@@ -229,25 +284,47 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* 首页类型导航：单行、紧凑、轻量（D 首页文字规格 §7.3/§23.3）。
-   全部使用语义令牌，无硬编码颜色；不复制页头、不重构整页布局。
-
-   结构（ACCEPT-049 修复）：
-   - 外层 .home-type-chips 是单行 flex 容器，position: relative + z-index 建立堆叠上下文，
-     使“更多”菜单浮层不被首页后续内容（推荐区等）覆盖；本身不设置任何裁切纵向浮层的 overflow。
-   - .home-type-chips__scroll 只包裹主要类型胶囊：overflow-x: auto + flex-wrap: nowrap，
-     空间不足时只在该区域内横向滚动，绝不换行。
-   - .home-type-chips__overflow（更多控制区）与滚动区是兄弟关系，绝不在可横向滚动节点内部，
-     因此菜单（绝对定位，top 在触发器下方）不会被滚动祖先裁切。 */
+/* Only the chip rail scrolls, so the menu can expand over the next section. */
 .home-type-chips {
   position: relative;
   z-index: 5;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-lg);
+  gap: var(--spacing-xs) var(--spacing-sm);
   min-width: 0;
-  /* 注意：本容器不得设置任何会裁切纵向浮层的溢出属性（auto / hidden / scroll） */
+  margin-top: var(--spacing-md);
+  padding-top: var(--spacing-xs);
+  border-top: 1px solid var(--workspace-glass-border, var(--border-color));
+}
+
+.home-type-chips__summary {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--spacing-sm);
+  min-width: 0;
+  min-height: 38px;
+}
+
+.home-type-chips__scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--spacing-sm);
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
+}
+
+.home-type-chips__current {
+  color: var(--text-secondary);
+  font-weight: var(--font-weight-regular);
 }
 
 /* 胶囊滚动区：只负责主类型胶囊；可横向滚动；单行不换行 */
@@ -258,8 +335,8 @@ onBeforeUnmount(() => {
   gap: var(--spacing-sm);
   overflow-x: auto;
   scrollbar-width: thin;
-  flex: 1;
   min-width: 0;
+  padding-block: 2px;
 }
 
 .home-type-chips__chip {
@@ -291,14 +368,14 @@ onBeforeUnmount(() => {
 
 .home-type-chips__chip:focus-visible {
   outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-/* 当前项：明确但不过度高亮的选中态（淡蓝底 + 主色文字 + 主色边框） */
 .home-type-chips__chip--active {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
-  color: var(--color-primary);
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .home-type-chips__chip-icon {
@@ -330,7 +407,7 @@ onBeforeUnmount(() => {
 .home-type-chips__overflow-menu {
   position: absolute;
   top: calc(100% + var(--spacing-xs));
-  right: 0;
+  inset-inline-end: 0;
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -378,30 +455,26 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-/* 进入全库搜索：次级辅助动作，视觉上弱于类型胶囊 */
 .home-type-chips__search {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-xs);
-  flex-shrink: 0;
-  margin-left: var(--spacing-xs);
-  min-height: 44px;
-  padding: var(--spacing-xs) var(--spacing-md);
-  border: 1px dashed var(--border-color);
-  border-radius: var(--radius-pill);
+  min-height: 38px;
+  padding: var(--spacing-xs);
+  border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--text-primary);
+  font: inherit;
   font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-base);
+  text-align: start;
   cursor: pointer;
-  white-space: nowrap;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out);
 }
 
 .home-type-chips__search:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+  background: var(--color-primary-soft);
 }
 
 .home-type-chips__search:focus-visible {

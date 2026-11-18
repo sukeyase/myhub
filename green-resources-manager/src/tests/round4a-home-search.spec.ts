@@ -20,6 +20,7 @@ import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import i18n, { setLanguage } from '../locales'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { compileStyle, parse as parseVueSfc } from '@vue/compiler-sfc'
 
 vi.mock('../utils/SaveManager.ts', () => ({
   default: {
@@ -346,8 +347,60 @@ describe('SearchView Round 4A', () => {
 describe('Home recent status rail geometry contract', () => {
   it('keeps themed illustration, wrapped status and retry within a compact local rail', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/pages/HomeView.vue'), 'utf8')
-    expect(source).toMatch(/\.recent-section :deep\(\.app-state-block\)\s*\{[^}]*flex-direction: row;[^}]*flex-wrap: wrap;[^}]*min-height: 76px;/)
-    expect(source).toMatch(/\.recent-section :deep\(\.app-state-block__illustration\)\s*\{[^}]*width: 48px;[^}]*height: 48px;[^}]*object-fit: contain;/)
+    const emptyRail = '.home-content :is(.recent-section, .home-gallery)'
+    const emptyLayout = source.split(`${emptyRail} :deep(.app-state-block--empty) {`)[1]?.split('}')[0]
+    expect(emptyLayout).toContain('display: grid;')
+    expect(emptyLayout).toContain('grid-template-columns: 48px minmax(0, 1fr);')
+    expect(emptyLayout).toContain('min-height: 64px;')
+    expect(source).toMatch(/\.recent-section :deep\(\.app-state-block:not\(\.app-state-block--empty\)\)\s*\{[^}]*flex-wrap: wrap;[^}]*min-height: 76px;/)
+    const illustration = source.split(`${emptyRail} :deep(.app-state-block--empty .app-state-block__illustration) {`)[1]?.split('}')[0]
+    expect(illustration).toMatch(/width: 48px;[^}]*height: 48px;[^}]*object-fit: contain;/)
+    expect(source).toContain(`${emptyRail} :deep(.app-state-block--empty .app-state-block__action),`)
     expect(source).toMatch(/\.recent-section :deep\(\.app-state-block__action\)\s*\{[^}]*min-height: 44px;/)
+    const sharedState = readFileSync(resolve(process.cwd(), 'src/components/common/AppStateBlock.vue'), 'utf8')
+    expect(sharedState).toMatch(/\.app-state-block__title\s*\{[^}]*overflow-wrap: anywhere;/)
+    expect(sharedState).toMatch(/\.app-state-block__desc\s*\{[^}]*overflow-wrap: anywhere;/)
+  })
+})
+
+describe('Home type menu layer', () => {
+  it('raises the paint layer of the search surface only while the menu is open', async () => {
+    stubHomeApi()
+    const w = await mountHome(makeHomeRouter())
+    const style = document.createElement('style')
+    try {
+      const surface = w.get('[data-testid="home-search-type-surface"]').element
+      const recent = w.get('.recent-section').element
+      expect(surface.nextElementSibling).toBe(recent)
+      expect(surface.getAttribute('data-reading-surface')).toBe('module')
+      expect(recent.getAttribute('data-reading-surface')).toBe('module')
+      const scopeId = surface.getAttributeNames().find((name) => name.startsWith('data-v-')) ?? ''
+      expect(scopeId).toMatch(/^data-v-/)
+      const filename = resolve(process.cwd(), 'src/pages/HomeView.vue')
+      const { descriptor } = parseVueSfc(readFileSync(filename, 'utf8'), { filename })
+      const compiled = compileStyle({
+        filename,
+        source: descriptor.styles.find((candidate) => candidate.scoped)?.content ?? '',
+        id: scopeId,
+        scoped: true,
+      })
+      expect(compiled.errors).toEqual([])
+      style.textContent = compiled.code
+      document.head.append(style)
+
+      const trigger = w.get('[data-chip-id="overflow"]')
+      expect(getComputedStyle(surface).zIndex).not.toBe('1')
+      await trigger.trigger('click')
+      expect(w.find('[data-testid="home-type-chips-overflow-menu"]').exists()).toBe(true)
+      expect(getComputedStyle(surface).position).toBe('relative')
+      expect(getComputedStyle(surface).zIndex).toBe('1')
+      expect(getComputedStyle(recent).zIndex).not.toBe('1')
+      await trigger.trigger('keydown.esc')
+      expect(w.find('[data-testid="home-type-chips-overflow-menu"]').exists()).toBe(false)
+      expect(getComputedStyle(surface).zIndex).not.toBe('1')
+    } finally {
+      style.remove()
+      w.unmount()
+    }
   })
 })

@@ -24,7 +24,7 @@
       <template #main>
         <div class="home-content">
       <!-- 第23阶段 23A-02：首页搜索入口（只构造规范搜索路由，真正搜索由 SearchView 执行） -->
-      <div class="home-search-type-surface" data-reading-surface="module">
+      <div class="home-search-type-surface" data-testid="home-search-type-surface" data-reading-surface="module">
         <HomeSearchBar
           ref="searchBarRef"
           :max-length="homeSearchMaxLength"
@@ -1210,13 +1210,17 @@ export default {
 
 .home-search-type-surface {
   min-width: 0;
+  margin-bottom: var(--spacing-lg);
+  padding: var(--spacing-md) var(--spacing-lg);
+  border: 1px solid var(--workspace-glass-border, var(--border-color));
+  border-radius: var(--radius-lg);
+  background: var(--workspace-glass-soft, var(--bg-card));
 }
 
-:root[data-theme="b"][data-color-scheme="light"] .home-search-type-surface,
-:root[data-theme="b"][data-color-scheme="dark"] .home-search-type-surface {
-  padding: var(--spacing-lg);
-  border-radius: var(--radius-lg);
-  margin-block-end: var(--spacing-xl);
+/* The frosted reading surface paints its menu as part of the same layer. */
+.home-search-type-surface:has(.home-type-chips__overflow-menu) {
+  position: relative;
+  z-index: 1;
 }
 
 /* A small header action leaves the gallery as the primary content. */
@@ -1281,7 +1285,7 @@ export default {
 
 /* The recent rail stays compact even before any activity exists. Keep the shared
    status/retry component and trusted theme illustration, only change its layout. */
-.recent-section :deep(.app-state-block) {
+.recent-section :deep(.app-state-block:not(.app-state-block--empty)) {
   box-sizing: border-box;
   flex-direction: row;
   flex-wrap: wrap;
@@ -1289,19 +1293,62 @@ export default {
   padding: var(--spacing-sm);
   gap: var(--spacing-md);
 }
-.recent-section :deep(.app-state-block__illustration) {
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty) {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-areas: 'visual title' 'visual detail';
+  align-content: center;
+  align-items: center;
+  min-height: 64px;
+  gap: 0 var(--spacing-md);
+  padding: var(--spacing-xs) 0;
+  text-align: start;
+}
+
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty :is(.app-state-block__illustration, .app-state-block__icon)) {
+  grid-area: visual;
+  justify-self: center;
+}
+
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__illustration) {
   width: 48px;
   height: 48px;
   max-width: 100%;
   object-fit: contain;
 }
+
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__title),
 .recent-section :deep(.app-state-block__title) {
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
 }
+
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__title) {
+  grid-area: title;
+}
+
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__desc) {
+  grid-area: detail;
+  color: var(--text-secondary);
+}
+
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__action) {
+  grid-area: detail;
+  justify-self: start;
+}
+
+.home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty .app-state-block__action),
 .recent-section :deep(.app-state-block__action) {
   margin-top: 0;
   min-height: 44px;
+}
+
+@container home-content (min-width: 42rem) {
+  .home-content :is(.recent-section, .home-gallery) :deep(.app-state-block--empty:has(.app-state-block__action)) {
+    grid-template-columns: 48px minmax(0, 1fr) max-content;
+    grid-template-areas: 'visual title detail';
+  }
 }
 
 .grm-desktop-home-section-header {

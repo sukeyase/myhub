@@ -292,6 +292,7 @@ describe('HomeView 集成与 HomeSearchBar', () => {
         plugins: [router, i18n],
         stubs: { RecommendationSection: { template: '<div class="stub-recommendations" />' } },
       },
+      attachTo: document.body,
     })
     await flushPromises()
     await w.find('.home-search-bar__input').setValue('塞尔达')
@@ -322,7 +323,9 @@ describe('HomeView 集成与 HomeSearchBar', () => {
     const { w, router } = await mountHome()
     const input = w.find('.home-search-bar__input')
     const button = w.find('.home-search-bar__submit')
-    // Enter 提交
+    await w.get('[data-chip-id="video"]').trigger('click')
+    expect(w.get('[data-testid="home-type-chips-current"]').text()).toContain(zhCNHome.typeVideo)
+    // 关键词入口仍搜索全库，保留独立的类型搜索动作。
     await input.setValue('塞尔达')
     await input.trigger('keydown.enter')
     await flushPromises()
@@ -357,7 +360,11 @@ describe('HomeView 集成与 HomeSearchBar', () => {
     try {
       const field = w.getComponent(AppSearchField)
       const input = w.get<HTMLInputElement>('.home-search-bar__input')
+      const form = w.get('form[role="search"]')
+      const label = form.get<HTMLLabelElement>('.home-search-bar__label')
 
+      expect(label.element.htmlFor).toBe(input.element.id)
+      expect(label.text()).toBe(i18n.global.t('home.searchInputLabel'))
       expect(field.props('type')).toBe('text')
       expect(field.props('inputClass')).toBe('home-search-bar__input')
       expect(field.props('maxLength')).toBe(HOME_SEARCH_KEYWORD_MAX_CODE_UNITS)
@@ -367,13 +374,14 @@ describe('HomeView 集成与 HomeSearchBar', () => {
       expect(input.attributes('aria-label')).toBe(i18n.global.t('home.searchInputLabel'))
       expect(field.find('.app-search-field__clear').exists()).toBe(false)
       expect(w.find('.home-search-bar__icon').exists()).toBe(false)
-      expect(w.find('.home-search-bar__submit').exists()).toBe(true)
+      expect(w.get('.home-search-bar__submit').attributes('type')).toBe('submit')
+      expect(form.get('.home-search-bar__key').text()).toBe('Enter')
       expect(w.find('.home-search-bar__hint').text()).toBe(hint)
 
       const source = readFileSync(resolve(process.cwd(), 'src/components/home/HomeSearchBar.vue'), 'utf-8')
       expect(source).toContain(':model-value="keyword"')
       expect(source).toContain('@input="onInput"')
-      expect(source).toContain('@keydown.enter="submit"')
+      expect(source).toContain('@keydown.enter="submitFromKeyboard"')
       expect(source).not.toContain('@update:modelValue')
     } finally {
       w.unmount()
@@ -408,7 +416,7 @@ describe('HomeView 集成与 HomeSearchBar', () => {
     }
   })
 
-  it('IME composition input alone does not navigate from the home page', async () => {
+  it('Enter commits an IME candidate before it can submit the keyword', async () => {
     const { w, router } = await mountHome()
     try {
       const input = w.get<HTMLInputElement>('.home-search-bar__input')
@@ -421,12 +429,19 @@ describe('HomeView 集成与 HomeSearchBar', () => {
         inputType: 'insertCompositionText',
         isComposing: true,
       }))
+      await input.trigger('keydown', { key: 'Enter', isComposing: true })
+      await input.trigger('keydown', { key: 'Enter' })
       await flushPromises()
       expect(router.currentRoute.value.name).toBe('home')
 
       input.element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '日本語' }))
       await flushPromises()
       expect(router.currentRoute.value.name).toBe('home')
+
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('search')
+      expect(router.currentRoute.value.query).toEqual({ keyword: '日本語' })
     } finally {
       try {
         w.unmount()

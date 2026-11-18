@@ -118,9 +118,11 @@ function findRule(
   root: postcss.Root,
   selectorMatches: (selector: string) => boolean,
   context: string,
+  property?: string,
 ): postcss.Rule {
   const matches: postcss.Rule[] = []
   root.walkRules(rule => {
+    if (property && !rule.nodes.some(node => node.type === 'decl' && node.prop === property)) return
     if (rule.selectors.some(selectorMatches)) matches.push(rule)
   })
   expect(matches, context).toHaveLength(1)
@@ -248,6 +250,7 @@ describe('AppChip typography', () => {
         styleRoot,
         selector => selector === fontStack.selector,
         fontStack.theme + '/' + fontStack.lang + ' real font selector',
+        '--font-family-base',
       )
       const declaredStack = declarationValue(fontRule, '--font-family-base')
       expect(declaredStack, fontStack.theme + '/' + fontStack.lang + ' source stack').toBe(

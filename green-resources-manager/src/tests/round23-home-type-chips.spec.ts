@@ -22,7 +22,7 @@
  *       菜单 z-index 足以覆盖首页普通内容）；
  *   12c. 菜单逐项真实点击回归：software/audio/website/other 每项点击 emit 正确 selectedId、
  *       菜单关闭、焦点归还触发按钮（不只测首项）；
- *   13. 键盘与 aria 行为（原生 button、aria-haspopup/expanded、role=menu/menuitem、
+ *   13. 键盘与 aria 行为（原生 button、aria-haspopup/expanded、role=menu/menuitemradio、
  *       Escape 关闭并归还焦点、外部点击关闭）；
  *   14. 四语言 home.json 新增键树一致且非空；
  *   15. 源码门禁：除 homeTypeChips.ts 外，首页相关文件不得硬编码规范身份字符串；
@@ -103,7 +103,7 @@ const EXPECTED_CHIPS: Record<string, {
 const HOME_TYPE_I18N_KEYS = [
   'typeNavLabel', 'typeAll', 'typeGames', 'typeVideo', 'typeManga', 'typeNovel',
   'typeSingleImage', 'typeSoftware', 'typeAudio', 'typeWebsite', 'typeOther',
-  'typeMixedPackage', 'typeMore', 'typeSearchInLibrary', 'typeEmptyFiltered', 'typeClearFilter',
+  'typeMixedPackage', 'typeMore', 'typeCurrent', 'typeSearchInLibrary', 'typeEmptyFiltered', 'typeClearFilter',
 ]
 
 beforeEach(() => {
@@ -233,6 +233,9 @@ describe('HomeTypeChips 组件行为', () => {
     const allChip = w.find('[data-chip-id="all"]')
     expect(allChip.exists()).toBe(true)
     expect(allChip.attributes('aria-pressed')).toBe('true')
+    expect(w.get('[data-testid="home-type-chips-current"]').text()).toBe(
+      i18n.global.t('home.typeCurrent', { type: zhCNHome.typeAll }),
+    )
     for (const id of ['games', 'video', 'manga', 'novel', 'singleImage', 'mixedPackage']) {
       expect(w.find('[data-chip-id="' + id + '"]').attributes('aria-pressed')).toBe('false')
     }
@@ -337,9 +340,19 @@ describe('HomeTypeChips 组件行为', () => {
     expect(trigger.attributes('aria-expanded')).toBe('true')
     const menu = w.find('[role="menu"]')
     expect(menu.exists()).toBe(true)
-    const items = w.findAll('[role="menuitem"]')
+    const items = w.findAll('[role="menuitemradio"]')
     expect(items.length).toBe(4)
     expect(document.activeElement).toBe(items[0].element)
+    expect(trigger.attributes('aria-controls')).toBe(menu.attributes('id'))
+    await items[0].trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(items[3].element)
+    await items[3].trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(items[0].element)
+    await items[0].trigger('keydown', { key: 'End' })
+    expect(document.activeElement).toBe(items[3].element)
+    await items[3].trigger('keydown', { key: 'Home' })
+    expect(document.activeElement).toBe(items[0].element)
+    expect(w.emitted('update:selectedId')).toBeUndefined()
     await items[0].trigger('keydown.esc')
     await flushPromises()
     expect(w.find('[role="menu"]').exists()).toBe(false)
@@ -358,7 +371,7 @@ describe('HomeTypeChips 组件行为', () => {
     const w = mountChips()
     await w.find('[data-chip-id="overflow"]').trigger('click')
     await flushPromises()
-    const software = w.find('[role="menuitem"][data-chip-id="software"]')
+    const software = w.find('[role="menuitemradio"][data-chip-id="software"]')
     expect(software.exists()).toBe(true)
     expect(software.attributes('aria-checked')).toBe('false')
     await software.trigger('click')
@@ -371,9 +384,22 @@ describe('HomeTypeChips 组件行为', () => {
     await flushPromises()
     expect(w.find('[data-testid="home-type-chips-overflow-menu"]').exists()).toBe(false)
     expect(w.find('[data-chip-id="overflow"]').attributes('aria-label')).toContain('软件')
+    expect(w.get('[data-testid="home-type-chips-current"]').text()).toBe(
+      i18n.global.t('home.typeCurrent', { type: zhCNHome.typeSoftware }),
+    )
+    const action = w.get<HTMLButtonElement>('[data-testid="home-type-chips-search"]')
+    expect(action.text()).toBe(
+      i18n.global.t('home.typeSearchInLibrary', { type: zhCNHome.typeSoftware }),
+    )
     await w.find('[data-chip-id="overflow"]').trigger('click')
     await flushPromises()
-    expect(w.find('[role="menuitem"][data-chip-id="software"]').attributes('aria-checked')).toBe('true')
+    const selected = w.get('[role="menuitemradio"][data-chip-id="software"]')
+    expect(selected.attributes('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(selected.element)
+    action.element.focus()
+    await flushPromises()
+    expect(w.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(action.element)
     w.unmount()
   })
 })
@@ -481,7 +507,7 @@ describe('响应式行为（1672px 与 900px）', () => {
       expect(scroll.contains(trigger.element)).toBe(false)
       await trigger.trigger('click')
       await flushPromises()
-      const menuItemIds = w.findAll('[role="menuitem"]').map((b) => b.attributes('data-chip-id'))
+      const menuItemIds = w.findAll('[role="menuitemradio"]').map((b) => b.attributes('data-chip-id'))
       expect(menuItemIds).toEqual(['software', 'audio', 'website', 'other'])
       w.unmount()
     }
@@ -514,7 +540,7 @@ describe('响应式行为（1672px 与 900px）', () => {
     const searchBtn = w.find('[data-testid="home-type-chips-search"]')
     expect(searchBtn.exists()).toBe(true)
     expect(searchBtn.element.tagName).toBe('BUTTON')
-    // 全库搜索与更多控制区同级，更多触发按钮仍存在且无需滚动
+    // 全库搜索在范围行，更多触发按钮仍存在且无需滚动
     expect(w.find('[data-chip-id="overflow"]').exists()).toBe(true)
     const scroll = w.find('[data-testid="home-type-chips-scroll"]').element as HTMLElement
     const trigger = w.find('[data-chip-id="overflow"]').element as HTMLElement
@@ -529,7 +555,7 @@ describe('响应式行为（1672px 与 900px）', () => {
       const trigger = w.find('[data-chip-id="overflow"]')
       await trigger.trigger('click')
       await flushPromises()
-      const item = w.find('[role="menuitem"][data-chip-id="' + id + '"]')
+      const item = w.find('[role="menuitemradio"][data-chip-id="' + id + '"]')
       expect(item.exists(), '缺少菜单项: ' + id).toBe(true)
       await item.trigger('click')
       await flushPromises()
@@ -634,8 +660,9 @@ describe('HomeView 集成', () => {
     await flushPromises()
     expect(w.find('[data-testid="home-type-chips"]').exists()).toBe(true)
     expect(w.find('[data-chip-id="all"]').attributes('aria-pressed')).toBe('true')
-    const searchEl = w.find('.home-search-bar')
-    const chipsEl = w.find('[data-testid="home-type-chips"]')
+    const surface = w.get('[data-testid="home-search-type-surface"]')
+    const searchEl = surface.find('.home-search-bar')
+    const chipsEl = surface.find('[data-testid="home-type-chips"]')
     expect(searchEl.exists()).toBe(true)
     // chips 元素位于搜索框之后（compareDocumentPosition 返回 searchEl 相对 chipsEl 的位置）
     const position = chipsEl.element.compareDocumentPosition(searchEl.element)

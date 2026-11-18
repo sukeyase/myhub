@@ -86,6 +86,7 @@ export default defineComponent({
 
 .app-page-header__title {
   margin: 0;
+  font-family: var(--font-family-display, var(--font-family-base));
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);

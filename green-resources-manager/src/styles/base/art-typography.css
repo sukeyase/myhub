@@ -4,6 +4,43 @@
   --font-family-base: "DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
 }
 
+/* 只由页面级展示标题使用。中日韩字形按界面语言回退。 */
+:root[data-theme="a"] {
+  --font-family-display: "Segoe UI Variable", "Segoe UI", var(--font-family-base);
+}
+
+:root[data-theme="b"] {
+  --font-family-display: Georgia, "Charter", "Liberation Serif", var(--font-family-display-cjk, var(--font-family-base));
+}
+
+:root[data-theme="b"]:lang(zh-CN) {
+  --font-family-display-cjk: "Noto Serif SC", "Songti SC", "SimSun", var(--font-family-base);
+}
+
+:root[data-theme="b"]:lang(zh-TW) {
+  --font-family-display-cjk: "Noto Serif TC", "Songti TC", "PMingLiU", "MingLiU", var(--font-family-base);
+}
+
+:root[data-theme="b"]:lang(ja) {
+  --font-family-display-cjk: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "MS PMincho", var(--font-family-base);
+}
+
+:root[data-theme="d"] {
+  --font-family-display: "Trebuchet MS", "Avenir Next", var(--font-family-display-cjk, var(--font-family-base));
+}
+
+:root[data-theme="d"]:lang(zh-CN) {
+  --font-family-display-cjk: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", var(--font-family-base);
+}
+
+:root[data-theme="d"]:lang(zh-TW) {
+  --font-family-display-cjk: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", var(--font-family-base);
+}
+
+:root[data-theme="d"]:lang(ja) {
+  --font-family-display-cjk: "Meiryo", "Hiragino Sans", "MS PGothic", var(--font-family-base);
+}
+
 :root[data-theme="a"]:lang(zh-CN) .user-view h1,
 :root[data-theme="a"]:lang(zh-CN) .user-view h2,
 :root[data-theme="a"]:lang(zh-CN) .user-view h3,
