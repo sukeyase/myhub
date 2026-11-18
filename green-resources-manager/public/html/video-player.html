@@ -1,108 +1,215 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="a" data-color-scheme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src file:; base-uri 'none'; form-action 'none'">
   <title>myhub（我的仓库）视频播放器</title>
   <style>
+    /* The standalone file mirrors the app's palette roles without loading app CSS. */
     :root {
-      color-scheme: dark;
-      background: #101419;
-      color: #edf0f3;
-      font: 15px/1.5 system-ui, sans-serif;
+      color-scheme: light;
+      --page: light-dark(#f7fcff, #172833);
+      --surface: light-dark(#ffffff, #203542);
+      --text: light-dark(#23495e, #e7f3fb);
+      --muted: light-dark(#547486, #b4cedd);
+      --primary: light-dark(#2d718d, #91c8e0);
+      --on-primary: light-dark(#ffffff, #142632);
+      --title-font: "Segoe UI Variable", "Segoe UI", "DengXian", "Microsoft YaHei UI", sans-serif;
+      --edge: color-mix(in srgb, var(--muted) 28%, var(--surface));
+      --primary-soft: color-mix(in srgb, var(--primary) 12%, var(--surface));
+      --matte: #090b0e;
+      background: var(--page);
+      color: var(--text);
+      font: 14px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif;
     }
 
+    :root[data-theme="b"] {
+      --page: light-dark(#f4f0e8, #252a23);
+      --surface: light-dark(#f4eee3, #30372c);
+      --text: light-dark(#3d4039, #eef0e6);
+      --muted: light-dark(#51594b, #c4ccba);
+      --primary: light-dark(#60745e, #b7c3a4);
+      --on-primary: light-dark(#ffffff, #22291e);
+      --title-font: Georgia, "Noto Serif SC", "Songti SC", "SimSun", serif;
+    }
+
+    :root[data-theme="d"] {
+      --page: light-dark(#f2f4fb, #202638);
+      --surface: light-dark(#fffdf9, #2b3349);
+      --text: light-dark(#2b3c58, #edf0fc);
+      --muted: light-dark(#606b80, #c2cbe2);
+      --primary: light-dark(#496eaf, #a9c4f4);
+      --on-primary: light-dark(#ffffff, #20283b);
+      --title-font: "Trebuchet MS", "Microsoft YaHei UI", sans-serif;
+    }
+
+    :root[data-color-scheme="dark"] { color-scheme: dark; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
 
     body {
+      --gutter: clamp(6px, 1.4vw, 18px);
       display: grid;
       grid-template-rows: auto minmax(0, 1fr);
-      min-height: 100vh;
-      height: 100vh;
+      height: 100dvh;
       margin: 0;
+      padding: 0 var(--gutter) var(--gutter);
     }
 
-    header {
-      padding: 0.7rem 1.25rem;
-      border-bottom: 1px solid #353d46;
+    .video-window-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      padding: 10px 2px;
     }
+
+    .video-mark {
+      position: relative;
+      display: grid;
+      place-items: center;
+      flex: 0 0 38px;
+      height: 38px;
+      border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--surface));
+      border-radius: 10px;
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .video-mark::before,
+    .video-mark::after {
+      grid-area: 1 / 1;
+      content: "";
+    }
+
+    .video-mark::before {
+      width: 19px;
+      height: 14px;
+      border: 1.5px solid currentColor;
+      border-radius: 3px;
+    }
+
+    .video-mark::after {
+      width: 0;
+      height: 0;
+      margin-inline-start: 1px;
+      border-block: 3px solid transparent;
+      border-inline-start: 5px solid currentColor;
+    }
+
+    .video-identity { min-width: 0; }
 
     h1 {
       margin: 0;
       overflow: hidden;
-      font-size: 1rem;
-      font-weight: 600;
+      font: 600 1.2rem/1.25 var(--title-font);
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    main {
+    #video-details {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 0.875rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .video-stage {
       position: relative;
+      min-block-size: 0;
       display: grid;
-      place-items: center;
-      min-height: 0;
-      background: #080a0c;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      overflow: hidden;
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      background: var(--matte);
     }
 
     video {
       display: block;
+      grid-area: 1 / 1;
       width: 100%;
       height: 100%;
       min-width: 0;
       min-height: 0;
+      background: var(--matte);
+      color-scheme: dark;
       object-fit: contain;
     }
 
+    video:focus-visible { outline: 2px solid #ecf5ff; outline-offset: -3px; }
+
     #playback-status {
       position: absolute;
-      inset: auto 1rem 4.5rem;
-      margin: 0;
+      inset: auto 1rem min(4.5rem, 18%);
+      width: fit-content;
+      max-width: calc(100% - 2rem);
+      margin: 0 auto;
       text-align: center;
       pointer-events: none;
     }
 
     #playback-status:not(:empty) {
-      width: fit-content;
-      max-width: calc(100% - 2rem);
-      margin-inline: auto;
       padding: 0.4rem 0.75rem;
-      border-radius: 0.5rem;
-      background: #232a31;
+      border: 1px solid #444951;
+      border-radius: 8px;
+      background: #24282f;
+      color: #f4f6f8;
+    }
+
+    .video-stage:has(.failure:not([hidden])) {
+      overflow: auto;
+      background: var(--primary-soft);
     }
 
     .failure {
-      width: min(28rem, calc(100% - 2rem));
-      padding: 1.5rem;
-      border: 1px solid #424e5b;
-      border-radius: 0.75rem;
-      background: #181f26;
+      place-self: safe center;
+      width: min(27rem, calc(100% - 2rem));
+      margin: 1rem;
+      padding: clamp(1rem, 4vw, 1.75rem);
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      background: var(--surface);
     }
 
-    .failure h2 { margin: 0; font-size: 1.15rem; }
-    .failure p { margin: 0.6rem 0; color: #cbd3da; }
-    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+    .failure h2 { margin: 0; font: 600 1.25rem/1.4 var(--title-font); }
+    .failure p { margin: 0.6rem 0 0; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.1rem; }
 
     button {
-      min-height: 2.75rem;
-      padding: 0.5rem 0.9rem;
-      border: 1px solid #617084;
-      border-radius: 0.4rem;
-      background: #293442;
+      min-height: 2.5rem;
+      padding: 0.4rem 0.85rem;
+      border: 1px solid var(--edge);
+      border-radius: 7px;
+      background: var(--surface);
       color: inherit;
       font: inherit;
+      font-weight: 600;
       cursor: pointer;
     }
 
-    button:hover { background: #354357; }
+    button:hover:not(:disabled) { background: var(--primary-soft); }
+    #open-system { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+    #open-system:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 85%, var(--text)); }
     button:disabled { opacity: 0.65; cursor: default; }
-    button:focus-visible { outline: 2px solid #b6dbff; outline-offset: 2px; }
+    button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+    @media (max-height: 380px) {
+      .video-window-header { padding-block: 5px; }
+      .video-stage { border-radius: 8px; }
+    }
   </style>
 </head>
 <body>
-  <header><h1 id="video-title">视频播放器</h1></header>
-  <main>
+  <header class="video-window-header">
+    <span class="video-mark" aria-hidden="true"></span>
+    <div class="video-identity">
+      <h1 id="video-title">视频播放器</h1>
+      <p id="video-details" hidden></p>
+    </div>
+  </header>
+  <main class="video-stage">
     <video id="player" controls playsinline preload="metadata" aria-labelledby="video-title" hidden>
       此环境无法播放视频。
     </video>
@@ -127,8 +234,26 @@
     const filePath = params.get('path') || ''
     const extensions = new Set(['mp4', 'webm', 'ogg', 'avi', 'mov', 'mkv', 'flv', 'wmv'])
 
+    const theme = params.get('theme')
+    const scheme = params.get('scheme')
+    if (['a', 'b', 'd'].includes(theme)) document.documentElement.dataset.theme = theme
+    if (['light', 'dark'].includes(scheme)) document.documentElement.dataset.colorScheme = scheme
+
+    const heading = document.querySelector('#video-title')
+    const details = document.querySelector('#video-details')
+    const extension = filePath.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
     document.title = title
-    document.querySelector('#video-title').textContent = title
+    heading.textContent = title
+    heading.title = title
+
+    function updateDetails() {
+      const parts = []
+      if (extensions.has(extension)) parts.push(extension.toUpperCase())
+      if (video.videoWidth && video.videoHeight) parts.push(`${video.videoWidth} × ${video.videoHeight}`)
+      details.textContent = parts.join(' · ')
+      details.hidden = parts.length === 0
+    }
+    updateDetails()
 
     function localVideoUrl(path) {
       if (!path || /[\u0000-\u001f\u007f]/.test(path)) return null
@@ -166,7 +291,11 @@
     })
     document.querySelector('#close-player').addEventListener('click', () => window.close())
 
-    video.addEventListener('loadedmetadata', () => { status.textContent = '' })
+    video.addEventListener('loadedmetadata', () => {
+      status.textContent = ''
+      updateDetails()
+    })
+    video.addEventListener('resize', updateDetails)
     video.addEventListener('error', () => {
       const errors = {
         1: '读取已中断。请确认文件仍可访问。',
@@ -206,7 +335,6 @@
     video.addEventListener('playing', () => { status.textContent = '' })
 
     const source = localVideoUrl(filePath)
-    const extension = filePath.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
     if (!source || source.protocol !== 'file:' || source.hostname) {
       showFailure(filePath ? '请选择本地视频文件。' : '没有收到要播放的视频。')
     } else if (!extensions.has(extension)) {

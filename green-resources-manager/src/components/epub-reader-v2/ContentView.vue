@@ -32,18 +32,17 @@ const emit = defineEmits<{ jumpTo: [href: string] }>()
   min-height: 0;
   flex: 1;
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   color: var(--text-primary);
-  background: var(--bg-card);
 }
 
 .epub-chapters__list {
+  display: grid;
+  gap: 4px;
   margin: 0;
-  padding: 0;
+  padding: 6px;
   list-style: none;
-}
-
-.epub-chapters__list li + li {
-  border-block-start: 1px solid var(--border-color);
 }
 
 .epub-chapters__entry {
@@ -51,8 +50,9 @@ const emit = defineEmits<{ jumpTo: [href: string] }>()
   width: 100%;
   min-height: var(--control-min-block-size);
   padding: var(--control-padding-block) var(--control-padding-inline);
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--reader-line, var(--border-color));
+  border-radius: var(--radius-sm);
+  background: var(--reader-group, var(--bg-card));
   color: inherit;
   font: inherit;
   text-align: start;
@@ -61,6 +61,7 @@ const emit = defineEmits<{ jumpTo: [href: string] }>()
 }
 
 .epub-chapters__entry:hover {
+  border-color: var(--color-primary);
   background: var(--action-secondary-hover);
 }
 

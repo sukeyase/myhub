@@ -452,7 +452,7 @@
     <div v-if="showNovelReader && currentReadingNovel" class="novel-reader-overlay" @click="closeNovelReader">
       <div
         ref="novelReaderDialog"
-        class="novel-reader-content"
+        class="novel-reader-content reader-workspace"
         :class="{ 'novel-reader-content--text': isTextNovelReader }"
         :role="isTextNovelReader ? 'dialog' : undefined"
         :aria-modal="isTextNovelReader ? 'true' : undefined"
@@ -463,9 +463,12 @@
         @click.stop
       >
         <div class="reader-header">
-          <div class="reader-title">
-            <h3 :id="isTextNovelReader ? novelReaderTitleId : undefined" :title="isTextNovelReader ? getNovelName(currentReadingNovel) : undefined">{{ getNovelName(currentReadingNovel) }}</h3>
-            <p v-if="!isTextNovelReader || getNovelAuthor(currentReadingNovel)" class="reader-author">{{ getNovelAuthor(currentReadingNovel) }}</p>
+          <div class="reader-identity">
+            <span class="reader-identity-mark"><AppIcon :name="isTextNovelReader ? 'novel' : 'file'" decorative size="19" /></span>
+            <div class="reader-title">
+              <h3 class="reader-heading" :id="isTextNovelReader ? novelReaderTitleId : undefined" :title="getNovelName(currentReadingNovel)">{{ getNovelName(currentReadingNovel) }}</h3>
+              <p v-if="getNovelAuthor(currentReadingNovel)" class="reader-author">{{ getNovelAuthor(currentReadingNovel) }}</p>
+            </div>
           </div>
           <div class="reader-controls">
             <button class="btn-close-reader" @click="closeNovelReader" title="关闭阅读器" aria-label="关闭阅读器">
@@ -503,7 +506,7 @@
     <div v-if="showEbookReaderV2" class="novel-reader-overlay" @click="closeEbookReaderV2">
       <div
         ref="ebookReaderDialog"
-        class="novel-reader-content novel-reader-content--epub"
+        class="novel-reader-content novel-reader-content--epub reader-workspace"
         role="dialog"
         aria-modal="true"
         :aria-labelledby="novelReaderTitleId"
@@ -513,8 +516,11 @@
         @click.stop
       >
         <div class="reader-header">
-          <div class="reader-title">
-            <h3 :id="novelReaderTitleId">{{ getNovelNameByPath(ebookReaderV2FilePath) }}</h3>
+          <div class="reader-identity">
+            <span class="reader-identity-mark"><AppIcon name="novel" decorative size="19" /></span>
+            <div class="reader-title">
+              <h3 class="reader-heading" :id="novelReaderTitleId" :title="getNovelNameByPath(ebookReaderV2FilePath)">{{ getNovelNameByPath(ebookReaderV2FilePath) }}</h3>
+            </div>
           </div>
           <div class="reader-controls">
             <button class="btn-close-reader" @click="closeEbookReaderV2" title="关闭阅读器" aria-label="关闭阅读器">
@@ -10574,7 +10580,7 @@ export default defineComponent({
   }
 }
 
-/* Reader hosts share the app sheet, chrome and action roles. */
+/* The reader shells own their modal boundary and layout. */
 .novel-reader-overlay {
   position: fixed;
   inset: 0;
@@ -10590,161 +10596,65 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  max-width: 76rem;
-  max-height: 58rem;
+  width: min(100%, 76rem);
+  height: min(100%, 58rem);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--surface-border-color, var(--border-color));
+  border: 1px solid var(--reader-accent-line);
   border-radius: var(--radius-xl);
-  background: var(--bg-card);
+  background: var(--reader-chrome);
   color: var(--text-primary);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-lg));
 }
 
 .novel-reader-content--text {
-  box-sizing: border-box;
-  width: min(1100px, calc(100vw - 32px));
-  height: min(900px, calc(100dvh - 32px));
-  min-width: 0;
-  min-height: 0;
-  border-radius: var(--radius-lg);
-  background: var(--bg-card);
+  max-width: 1100px;
+  max-height: 900px;
 }
 
 .reader-header {
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-md);
+  gap: 12px;
   min-width: 0;
-  padding: var(--spacing-sm) var(--spacing-lg);
-  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
-  background: var(--surface-chrome-background, var(--bg-card));
+  padding: 8px var(--reader-inset);
+  border-block-end: 1px solid var(--reader-accent-line);
+  background: var(--reader-chrome);
 }
 
-.novel-reader-content--text .reader-header {
-  flex: 0 0 auto;
-  min-width: 0;
-  gap: 16px;
-  padding: 8px 16px;
-  border-color: var(--border-color);
-  background: var(--bg-card);
-}
-
-.novel-reader-content--text .reader-title {
+.reader-title {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.novel-reader-content--text .reader-title h3 {
-  display: -webkit-box;
-  max-width: 72ch;
+.reader-title h3,
+.reader-author {
   overflow: hidden;
-  color: var(--text-primary);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.novel-reader-content--text .reader-author {
-  margin: 4px 0 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.novel-reader-content--text .reader-controls {
-  flex: 0 0 auto;
-}
-
-.novel-reader-content--text .btn-close-reader {
-  box-sizing: border-box;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-popover);
-  color: var(--text-primary);
-}
-
-.novel-reader-content--text .btn-close-reader:hover {
-  border-color: var(--color-primary);
-  background: var(--bg-input);
-}
-
-.novel-reader-content--text .btn-close-reader:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
-
-.novel-reader-content--text .reader-close-error,
-.novel-reader-content--epub .reader-close-error {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.reader-title { flex: 1 1 auto; min-width: 0; }
-
-.reader-title h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
-  overflow-wrap: anywhere;
-}
-
-.novel-reader-content:not(.novel-reader-content--text) .reader-title h3 {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .reader-author {
-  margin: var(--spacing-xs) 0 0;
+  margin: 2px 0 0;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
-  line-height: var(--line-height-base);
-  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
-.novel-reader-content:not(.novel-reader-content--text) .reader-author {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.reader-controls { display: flex; flex: none; align-items: center; gap: var(--spacing-xs); }
+.reader-controls { flex: none; }
 
 .btn-close-reader {
   display: inline-grid;
-  flex: none;
   place-items: center;
   box-sizing: border-box;
   width: var(--control-min-block-size);
   height: var(--control-min-block-size);
   padding: 0;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--reader-line);
   border-radius: var(--radius-md);
-  background: var(--action-secondary-bg);
+  background: var(--reader-group);
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -10753,62 +10663,21 @@ export default defineComponent({
 .btn-close-reader:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .btn-close-reader .btn-icon { display: inline-flex; line-height: 1; }
 
-.reader-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-}
-
-.novel-reader-content--text .reader-content--text {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  padding: 0;
-  background: var(--bg-card);
-}
-
-.reader-content-wrapper {
-  display: grid;
-  grid-template-columns: clamp(10.5rem, 24%, 17rem) minmax(0, 1fr);
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.ebook-reader-v2-content { background: var(--bg-card); }
-
-.chapter-navigation-sidebar {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  border-inline-end: 1px solid var(--surface-border-color, var(--border-color));
-  background: var(--surface-chrome-background, var(--bg-card));
-}
-
-.chapter-nav-header {
-  flex: none;
-  padding: var(--spacing-sm) var(--spacing-md);
-  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
-}
-
-.chapter-nav-header h4 {
+.reader-close-error {
+  flex: 0 0 auto;
   margin: 0;
-  color: var(--text-secondary);
+  padding: 8px var(--reader-inset);
+  border-block-end: 1px solid var(--reader-line);
+  background: var(--bg-card);
+  color: var(--text-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-base);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
+.reader-content,
+.reader-content-wrapper,
 .reader-content-main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -10818,19 +10687,54 @@ export default defineComponent({
   overflow: hidden;
 }
 
+.reader-content,
+.reader-content-wrapper { flex: 1 1 auto; }
+
+.reader-content-wrapper {
+  grid-template-columns: clamp(10.5rem, 24%, 16rem) minmax(0, 1fr);
+}
+
+.ebook-reader-v2-content { background: var(--reader-stage); }
+
+.chapter-navigation-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: var(--reader-inset) 0 var(--reader-inset) var(--reader-inset);
+  overflow: hidden;
+  border: 1px solid var(--reader-line);
+  border-radius: var(--radius-md);
+  background: var(--reader-chrome);
+}
+
+.chapter-nav-header {
+  flex: none;
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--reader-line);
+}
+
+.chapter-nav-header h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
+}
+
 @media (max-width: 42rem) {
   .reader-content-wrapper {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(5rem, 25%) minmax(0, 1fr);
   }
   .chapter-navigation-sidebar {
-    border-inline-end: 0;
-    border-block-end: 1px solid var(--surface-border-color, var(--border-color));
+    margin: var(--reader-inset) var(--reader-inset) 0;
   }
 }
 
 @media (max-height: 479px) {
   .novel-reader-content--text .reader-content--text {
+    display: flex;
     overflow: auto;
     overscroll-behavior: contain;
   }
@@ -10930,3 +10834,5 @@ export default defineComponent({
   margin-top: 4px;
 }
 </style>
+
+<style src="../styles/components/reader-workspace.css"></style>

@@ -90,7 +90,7 @@ defineExpose({ hideSetting, jumpTo, setFontColor })
 
 <template>
   <div class="epub-reader-settings" @keydown.esc="handleEscape">
-    <div ref="toolbar" class="epub-reader-settings__controls">
+    <div ref="toolbar" class="epub-reader-settings__controls reader-tool-group" role="group" aria-label="阅读设置">
       <AppButton
         v-for="setting in settings"
         :key="setting"
@@ -167,13 +167,10 @@ defineExpose({ hideSetting, jumpTo, setFontColor })
 </template>
 
 <style scoped>
-/* Horizontal bottom toolbar; its popup stays inside the measured book frame. */
+/* The reader footer anchors the popup across the full reading pane. */
 .epub-reader-settings {
-  position: relative;
-  z-index: 2;
   flex: 0 0 auto;
   min-inline-size: 0;
-  background: var(--surface-chrome-background, var(--bg-secondary));
   color: var(--text-primary);
   font-family: var(--font-family-base);
   font-size: var(--font-size-base);
@@ -184,8 +181,6 @@ defineExpose({ hideSetting, jumpTo, setFontColor })
   flex-direction: row;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
-  padding: 4px 12px;
 }
 .epub-reader-settings__trigger {
   flex: 0 0 auto;
@@ -206,7 +201,7 @@ defineExpose({ hideSetting, jumpTo, setFontColor })
   flex-direction: column;
   box-sizing: border-box;
   inline-size: min(20rem, calc(100% - 16px));
-  max-block-size: min(23rem, calc(100cqb - var(--control-min-block-size, 2.75rem) - 28px));
+  max-block-size: min(23rem, max(7rem, calc(100cqb - 100% - 16px)));
   min-block-size: 0;
   overflow: hidden;
   border: 1px solid var(--surface-border-color, var(--border-color));
@@ -238,7 +233,7 @@ defineExpose({ hideSetting, jumpTo, setFontColor })
 .epub-reader-settings__close { flex: 0 0 auto; }
 .epub-reader-settings__choices {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
   align-content: start;
   flex: 1 1 auto;
   gap: 8px;
@@ -263,7 +258,4 @@ defineExpose({ hideSetting, jumpTo, setFontColor })
 .epub-reader-settings__swatch { display: inline-grid; place-items: center; flex: 0 0 auto; inline-size: 2rem; }
 .epub-reader-settings__swatch { block-size: 1.5rem; box-sizing: border-box; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
 .epub-reader-settings__name { flex: 1 1 auto; min-inline-size: 0; overflow-wrap: anywhere; }
-@container epub-reader (max-width: 21rem) {
-  .epub-reader-settings__choices { grid-template-columns: minmax(0, 1fr); }
-}
 </style>

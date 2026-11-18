@@ -1,57 +1,57 @@
 <template>
   <div class="ebook">
-      <div class="read-container">
-          <div class="read-wrapper">
-              <div id="read" ref="readContainer"></div>
-          </div>
-          <!-- 底部导航 -->
-          <div class="reader-footer">
-            <div class="reader-navigation">
-              <button type="button" class="btn-prev" @click="prevPage" :disabled="!canGoPrevious">
-                <AppIcon name="chevron-left" decorative size="14" />
-                上一页
-              </button>
-              <div class="progress-section">
-                <span class="page-info" aria-hidden="true">{{ displayedProgress }}%</span>
-                <div class="progress-wrapper">
-                  <input
-                    class="progress"
-                    type="range"
-                    max="100"
-                    min="0"
-                    step="1"
-                    aria-label="阅读进度"
-                    :aria-valuetext="displayedProgress + '%'"
-                    :style="{ '--epub-progress': displayedProgress + '%' }"
-                    :value="displayedProgress"
-                    :disabled="!bookAvailable"
-                    @input="onProgressInput($event.currentTarget.valueAsNumber)"
-                    @change="onProgressChange($event.currentTarget.valueAsNumber)"
-                  />
-                </div>
-              </div>
-              <button type="button" class="btn-next" @click="nextPage" :disabled="!canGoNext">
-                下一页
-                <AppIcon name="chevron-right" decorative size="14" />
-              </button>
+    <div class="read-container">
+      <div class="read-wrapper reader-paper" :style="{ '--epub-paper': themeList[defaultTheme].style.body.background }">
+        <div id="read" ref="readContainer"></div>
+      </div>
+      <div class="reader-footer">
+        <nav class="reader-navigation" aria-label="电子书分页">
+          <button type="button" class="btn-prev" @click="prevPage" :disabled="!canGoPrevious">
+            <AppIcon name="chevron-left" decorative size="14" />
+            上一页
+          </button>
+          <div class="progress-section">
+            <span class="page-info" aria-hidden="true">{{ displayedProgress }}%</span>
+            <div class="progress-wrapper">
+              <input
+                class="progress"
+                type="range"
+                max="100"
+                min="0"
+                step="1"
+                aria-label="阅读进度"
+                :aria-valuetext="displayedProgress + '%'"
+                :style="{ '--epub-progress': displayedProgress + '%' }"
+                :value="displayedProgress"
+                :disabled="!bookAvailable"
+                @input="onProgressInput($event.currentTarget.valueAsNumber)"
+                @change="onProgressChange($event.currentTarget.valueAsNumber)"
+              />
             </div>
           </div>
+          <button type="button" class="btn-next" @click="nextPage" :disabled="!canGoNext">
+            下一页
+            <AppIcon name="chevron-right" decorative size="14" />
+          </button>
+        </nav>
+        <menu-bar
+          :ifTitleAndMenuShow="true"
+          @getCurrentLocation="getCurrentLocation"
+          :fontSizeList="fontSizeList"
+          :defaultFontSize="defaultFontSize"
+          @setFontSize="setFontSize"
+          :themeList="themeList"
+          :defaultTheme="defaultTheme"
+          @setTheme="setTheme"
+          :fontColorList="fontColorList"
+          :defaultFontColor="defaultFontColor"
+          @setFontColor="setFontColor"
+          :bookAvailable="bookAvailable"
+          @jumpTo="jumpTo"
+          ref="menuBar"
+        />
       </div>
-        <menu-bar :ifTitleAndMenuShow="true" 
-                @getCurrentLocation="getCurrentLocation"
-                :fontSizeList = "fontSizeList" 
-                :defaultFontSize="defaultFontSize"
-                @setFontSize="setFontSize" 
-                :themeList="themeList" 
-                :defaultTheme="defaultTheme"
-                @setTheme = "setTheme" 
-                :fontColorList="fontColorList"
-                :defaultFontColor="defaultFontColor"
-                @setFontColor="setFontColor"
-                :bookAvailable = "bookAvailable" 
-                @jumpTo="jumpTo"
-                ref="menuBar">
-        </menu-bar>
+    </div>
   </div>
 </template>
 <script>
@@ -527,7 +527,7 @@ export default {
 </script>
 
 <style scoped>
-/* Give epubjs a stable measured viewport; preferences still own book typography. */
+/* The rendition measures the inner paper independently of the surrounding controls. */
 .ebook {
   position: relative;
   display: flex;
@@ -538,38 +538,91 @@ export default {
   min-height: 0;
   overflow: hidden;
   container: epub-reader / size;
-  background: var(--bg-primary);
+  background: var(--reader-stage, var(--bg-page));
   color: var(--text-primary);
   font-family: var(--font-family-base);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
 }
 .read-container { display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-.read-wrapper { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
+.read-wrapper {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin: var(--reader-inset, 12px);
+  overflow: hidden;
+  background: var(--epub-paper, var(--bg-card));
+}
 #read { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 #read :deep(.epub-container) { max-width: 100%; overscroll-behavior: contain; }
 #read :deep(iframe) { display: block; border: 0; }
-.reader-footer { display: flex; justify-content: center; flex: 0 0 auto; min-width: 0; padding: 8px 12px 4px; border-top: 1px solid var(--surface-border-color, var(--border-color)); background: var(--surface-chrome-background, var(--bg-secondary)); }
-.reader-navigation { display: flex; align-items: center; justify-content: center; gap: 8px; width: min(760px, 100%); min-width: 0; }
-.btn-prev, .btn-next { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; gap: 6px; min-width: 84px; min-height: 40px; padding: 8px 10px; border: 1px solid var(--action-secondary-border, var(--border-color)); border-radius: var(--radius-md); background: var(--action-secondary-bg, var(--bg-primary)); color: var(--text-primary); font-family: inherit; font-size: var(--control-font-size, var(--font-size-base)); font-weight: var(--control-action-font-weight, 500); line-height: var(--control-line-height, 1.5); cursor: pointer; }
+.reader-footer {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 8px 14px;
+  min-width: 0;
+  padding: 6px var(--reader-inset, 12px);
+  border-block-start: 1px solid var(--reader-line, var(--border-color));
+  background: var(--reader-chrome, var(--bg-card));
+}
+.reader-navigation { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+.btn-prev,
+.btn-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  min-height: var(--control-min-block-size);
+  padding: 6px 10px;
+  border: 1px solid var(--action-secondary-border, var(--border-color));
+  border-radius: var(--radius-md);
+  background: var(--reader-group, var(--bg-card));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--control-action-font-weight, 500);
+  cursor: pointer;
+}
 .btn-prev:hover:not(:disabled), .btn-next:hover:not(:disabled) { background: var(--action-secondary-hover, var(--bg-secondary)); }
-.btn-prev:disabled, .btn-next:disabled { color: var(--text-disabled); background: transparent; cursor: default; }
-.btn-prev:focus-visible, .btn-next:focus-visible, .progress:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.progress-section { display: flex; align-items: center; flex: 1 1 auto; gap: 6px; min-width: 0; }
+.btn-prev:disabled, .btn-next:disabled { opacity: .5; cursor: default; }
+.btn-prev:focus-visible, .btn-next:focus-visible, .progress:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.progress-section { display: flex; align-items: center; flex: 1 1 auto; gap: 8px; min-width: 0; }
 .page-info { flex: 0 0 auto; min-width: 3em; color: var(--text-secondary); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-align: end; }
-.progress-wrapper { display: flex; align-items: center; flex: 1 1 auto; min-width: 48px; min-height: 32px; }
-.progress { width: 100%; min-width: 0; height: 6px; margin: 0; border: 0; border-radius: 100px; appearance: none; -webkit-appearance: none; background: linear-gradient(to right, var(--color-primary) 0 var(--epub-progress, 0%), var(--border-color-strong, var(--border-color)) var(--epub-progress, 0%) 100%); color: var(--color-primary); cursor: pointer; }
-.progress::-webkit-slider-thumb { width: 16px; height: 16px; border: 2px solid var(--bg-card); border-radius: 50%; appearance: none; -webkit-appearance: none; background: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+.progress-wrapper { flex: 1 1 auto; min-width: 32px; }
+.progress {
+  --epub-track: linear-gradient(to right, var(--color-primary) 0 var(--epub-progress, 0%), var(--border-color-strong, var(--border-color)) var(--epub-progress, 0%) 100%);
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-min-block-size);
+  margin: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.progress::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: var(--epub-track); }
+.progress::-moz-range-track { height: 6px; border-radius: 999px; background: var(--epub-track); }
+.progress::-webkit-slider-thumb { width: 16px; height: 16px; box-sizing: border-box; margin-top: -5px; border: 2px solid var(--bg-card); border-radius: 50%; appearance: none; background: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
 .progress::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--bg-card); border-radius: 50%; background: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
-.progress:disabled { background: var(--border-color); cursor: default; }
+.progress:disabled { --epub-track: var(--border-color); cursor: default; }
 .progress:disabled::-webkit-slider-thumb { background: var(--text-disabled); box-shadow: none; }
 .progress:disabled::-moz-range-thumb { background: var(--text-disabled); box-shadow: none; }
-.ebook > :deep(.epub-reader-settings) { flex: 0 0 auto; width: 100%; min-width: 0; }
-@container epub-reader (max-width: 21rem) {
-  .reader-footer { padding-inline: 10px; }
-  .reader-navigation { flex-wrap: wrap; gap: 8px 12px; }
+@container epub-reader (max-width: 25rem) {
+  .reader-footer { align-items: start; gap: 4px 8px; }
+  .reader-navigation { flex-wrap: wrap; gap: 4px 6px; }
   .progress-section { order: 3; flex-basis: 100%; }
   .btn-prev, .btn-next { flex: 1 1 auto; }
 }
+@container epub-reader (max-width: 16rem) {
+  .reader-footer { grid-template-columns: minmax(0, 1fr); }
+  .reader-footer > :deep(.epub-reader-settings) { justify-self: end; }
+}
 </style>
-

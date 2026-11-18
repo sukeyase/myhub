@@ -862,7 +862,8 @@ export default {
 
       // 分组 C：系统
       const systemItems: any[] = [
-        { id: 'messages', label: t('views.messages.name'), icon: resolveIconKey(vc.messages?.icon || ''), isActive: route.name === 'messages' }
+        { id: 'messages', label: t('views.messages.name'), icon: resolveIconKey(vc.messages?.icon || ''), isActive: route.name === 'messages' },
+        { id: 'help', label: t('views.help.name'), icon: resolveIconKey(vc.help?.icon || ''), isActive: route.name === 'help' }
       ]
       groups.push({ key: 'system', title: t('nav.sections.system'), items: systemItems })
 

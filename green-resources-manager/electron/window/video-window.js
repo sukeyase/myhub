@@ -71,12 +71,15 @@ function isAllowedVideoNavigation(navigationUrl, videoPagePath) {
  * @param {string} videoPlayerHtmlPath - 视频页面绝对路径
  * @param {string} filePath - 视频文件路径（进入 query 参数）
  * @param {string} [title]
+ * @param {{ themePack?: string, colorScheme?: string }} [appearance]
  * @returns {string}
  */
-function buildVideoPageUrl(videoPlayerHtmlPath, filePath, title) {
+function buildVideoPageUrl(videoPlayerHtmlPath, filePath, title, { themePack, colorScheme } = {}) {
   const u = pathToFileURL(videoPlayerHtmlPath)
   u.searchParams.set('path', filePath)
   u.searchParams.set('title', title || '视频播放器')
+  if (['a', 'b', 'd'].includes(themePack)) u.searchParams.set('theme', themePack)
+  if (['light', 'dark'].includes(colorScheme)) u.searchParams.set('scheme', colorScheme)
   return u.toString()
 }
 
@@ -202,7 +205,7 @@ async function openVideoWindow(filePath, options = {}, isDev = false) {
     videoWindow.on('destroyed', cleanup)
 
     // Round 5B-Fix 6：pathToFileURL + searchParams 构造规范 file:/// URL
-    const url = buildVideoPageUrl(videoPlayerHtmlPath, filePath, options.title)
+    const url = buildVideoPageUrl(videoPlayerHtmlPath, filePath, options.title, options)
 
     try {
       await videoWindow.loadURL(url)

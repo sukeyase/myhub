@@ -1138,9 +1138,11 @@ export const playVideoHandler: ActionHandler = async (resource, context, resolve
       if (!window.electronAPI?.openVideoWindow) {
         return { ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' }
       }
+      const { themePack, colorScheme } = document.documentElement.dataset
       const result = await window.electronAPI.openVideoWindow(filePath, {
         title: resourceName, width: 1200, height: 800,
         resizable: true, minimizable: true, maximizable: true,
+        themePack, colorScheme,
       })
       if (!result?.success) {
         return { ok: false, code: 'OPEN_WITH_DISPATCH_FAILED' }
