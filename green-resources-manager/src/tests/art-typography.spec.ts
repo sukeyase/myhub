@@ -11,6 +11,7 @@ const mainScss = readSource('main.scss')
 const typographyCss = readSource('styles', 'base', 'art-typography.css')
 const tokenCss = readSource('styles', 'base', 'tokens.css')
 const resetScss = readSource('styles', 'base', 'reset.scss')
+const appPageHeader = readSource('components', 'common', 'AppPageHeader.vue')
 const userView = readSource('pages', 'UserView.vue')
 const categoryTreeRow = readSource('components', 'category', 'center', 'MyCategoryTreeRow.vue')
 const categoryContextContent = readSource('components', 'category', 'center', 'CategoryContextContent.vue')
@@ -28,6 +29,19 @@ const expectedBadgeSelectors = themes.flatMap(theme => [
   `:root[data-theme="${theme}"]:lang(zh-CN) .category-context-summary__kind`,
 ])
 const expectedChipSelectors = themes.map(theme => `:root[data-theme="${theme}"]:lang(zh-CN) .category-tree-chip`)
+const displayStacks = [
+  [':root[data-theme="a"]', '"Segoe UI Variable"'],
+  [':root[data-theme="b"]', 'Georgia'],
+  [':root[data-theme="d"]', '"Trebuchet MS"'],
+] as const
+const displayCjkStacks = [
+  [':root[data-theme="b"]:lang(zh-CN)', '"Noto Serif SC"', '"SimSun"'],
+  [':root[data-theme="b"]:lang(zh-TW)', '"Noto Serif TC"', '"PMingLiU"'],
+  [':root[data-theme="b"]:lang(ja)', '"Noto Serif JP"', '"Yu Mincho"'],
+  [':root[data-theme="d"]:lang(zh-CN)', '"Microsoft YaHei UI"', '"Noto Sans SC"'],
+  [':root[data-theme="d"]:lang(zh-TW)', '"Microsoft JhengHei"', '"Noto Sans TC"'],
+  [':root[data-theme="d"]:lang(ja)', '"Meiryo"', '"MS PGothic"'],
+] as const
 
 const typographyRules: postcss.Rule[] = []
 typographyRoot.walkRules(rule => {
@@ -71,12 +85,10 @@ describe('A/B/D 简体中文排版范围', () => {
       '"DengXian", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif',
     )
     expect(resetScss).toMatch(/body\s*\{[^}]*font-family:\s*var\(--font-family-base\);/s)
-    const allExpectedSelectors = [
-      ...expectedFontSelectors, ...expectedHeadingSelectors, ...expectedBadgeSelectors, ...expectedChipSelectors,
-    ].sort()
-    expect(typographyRules.flatMap(item => item.selectors).sort()).toEqual(allExpectedSelectors)
-    expect(typographyCss).not.toMatch(/:lang\((?:zh-TW|ja|en)\)/)
-    expect(typographyCss).not.toMatch(/data-theme="(?:dark|legacy|custom|ukiyoe|chinese|forest|ocean|cream)"/)
+    const baseFontRules = typographyRules.filter(item =>
+      item.nodes?.some(node => node.type === 'decl' && node.prop === '--font-family-base'),
+    )
+    expect(baseFontRules).toEqual([rule])
   })
 
   it('只调整 UserView 中 h1–h4 的行高与字距，不指定标题字号', () => {
@@ -87,6 +99,37 @@ describe('A/B/D 简体中文排版范围', () => {
     expect(rule.nodes?.some(node => node.type === 'decl' && node.prop === 'font-size')).toBe(false)
     expect(userView).toContain('class="user-view"')
     expect(userView).toContain('<router-view')
+  })
+})
+
+describe('A/B/D 页面级展示字体', () => {
+  it('以主题区分标题字形，并为简中、繁中和日文提供各自的字形回退', () => {
+    for (const [selector, preferredFamily] of displayStacks) {
+      const stack = declarationValue(findRule([selector]), '--font-family-display')
+      expect(stack.startsWith(preferredFamily + ',')).toBe(true)
+      expect(stack).toContain('var(--font-family-base)')
+    }
+    for (const [selector, preferredFamily, fallbackFamily] of displayCjkStacks) {
+      const stack = declarationValue(findRule([selector]), '--font-family-display-cjk')
+      expect(stack.startsWith(preferredFamily + ',')).toBe(true)
+      expect(stack).toContain(fallbackFamily)
+      expect(stack.endsWith(', var(--font-family-base)')).toBe(true)
+    }
+    for (const [selector] of displayStacks.slice(1)) {
+      const stack = declarationValue(findRule([selector]), '--font-family-display')
+      expect(stack.endsWith(', var(--font-family-display-cjk, var(--font-family-base))')).toBe(true)
+    }
+  })
+
+  it('展示字体只接入共享页头 h1 并保留字体尺度和长标题换行', () => {
+    expect(appPageHeader).toMatch(/<h1 class="app-page-header__title">/)
+    const titleStyle = appPageHeader.match(/\.app-page-header__title\s*\{[^}]*\}/)?.[0]
+    expect(titleStyle).toContain('font-family: var(--font-family-display, var(--font-family-base));')
+    expect(titleStyle).toContain('font-size: var(--font-size-xl);')
+    expect(titleStyle).toContain('font-weight: var(--font-weight-semibold);')
+    expect(titleStyle).toContain('line-height: var(--line-height-tight);')
+    expect(titleStyle).toContain('overflow-wrap: anywhere;')
+    expect(appPageHeader.match(/--font-family-display/g)).toHaveLength(1)
   })
 })
 
@@ -121,7 +164,8 @@ describe('分类中心的小标签与可操作子分类胶囊', () => {
 describe('CSS 写入边界', () => {
   it('只包含已批准的字体与小标签排版声明，不加入颜色、材质、阴影或全局重置', () => {
     const allowedProperties = new Set([
-      '--font-family-base', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'padding', 'border-radius',
+      '--font-family-base', '--font-family-display', '--font-family-display-cjk',
+      'font-size', 'font-weight', 'line-height', 'letter-spacing', 'padding', 'border-radius',
     ])
     const atRules: string[] = []
     const disallowedProperties: string[] = []
@@ -135,7 +179,11 @@ describe('CSS 写入边界', () => {
       if (declaration.important) importantDeclarations.push(declaration.toString())
     })
 
-    expect(typographyRules).toHaveLength(4)
+    const allExpectedSelectors = [
+      ...expectedFontSelectors, ...expectedHeadingSelectors, ...expectedBadgeSelectors, ...expectedChipSelectors,
+      ...displayStacks.map(([selector]) => selector), ...displayCjkStacks.map(([selector]) => selector),
+    ].sort()
+    expect(typographyRules.flatMap(rule => rule.selectors).sort()).toEqual(allExpectedSelectors)
     expect(atRules).toEqual([])
     expect(disallowedProperties).toEqual([])
     expect(importantDeclarations).toEqual([])

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -42,6 +42,7 @@ const PAGE_ORDER = [
   { fileName: 'VideoPage.json', order: 2, isDefault: true, isHidden: false },
 ]
 const wrappers = new Set<VueWrapper>()
+let activeFixtureOwner: symbol | undefined
 let previousElectronApi: unknown
 let previousLocale: typeof i18n.global.locale.value
 
@@ -238,11 +239,19 @@ async function mountWebsiteLibrary(options: {
     onResourceFavoriteChanged: vi.fn(() => () => {}),
     favoriteSet: vi.fn(async () => ({ ok: true })),
   }
+  const owner = activeFixtureOwner
+  const requireCurrentFixture = () => {
+    if (!owner || activeFixtureOwner !== owner || window.electronAPI !== api) {
+      throw new Error('Website library fixture has already been disposed')
+    }
+  }
   Object.assign(window, { electronAPI: api })
 
   const { default: GenericResourceView } = await import('../../components/GenericResourceView.vue')
   const { pageConfigLoader } = await import('../../configs/pages/PageConfigLoader.ts')
+  requireCurrentFixture()
   await pageConfigLoader.ready()
+  requireCurrentFixture()
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -253,6 +262,7 @@ async function mountWebsiteLibrary(options: {
   })
   await router.push('/websites')
   await router.isReady()
+  requireCurrentFixture()
   const wrapper = mount(GenericResourceView, {
     props: options.folderWindowScope
       ? { resourceType: 'Website', pageConfig: PAGE_CONFIG, folderWindowScope: options.folderWindowScope, workspaceTabState: null }
@@ -308,6 +318,7 @@ async function mountWebsiteLibrary(options: {
   wrappers.add(wrapper)
   await flushPromises()
   await nextTick()
+  requireCurrentFixture()
   return {
     wrapper,
     router,
@@ -318,7 +329,13 @@ async function mountWebsiteLibrary(options: {
   }
 }
 
+beforeAll(async () => {
+  // Load the page module once. Each fixture still loads config with its own preload API.
+  await import('../../components/GenericResourceView.vue')
+})
+
 beforeEach(() => {
+  activeFixtureOwner = Symbol()
   previousElectronApi = (window as any).electronAPI
   previousLocale = i18n.global.locale.value
   i18n.global.locale.value = 'zh-CN'
@@ -328,6 +345,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  activeFixtureOwner = undefined
   for (const wrapper of [...wrappers].reverse()) {
     if (wrapper.exists()) wrapper.unmount()
   }

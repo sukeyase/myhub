@@ -1,29 +1,35 @@
-# myhub · My Repository
+# myhub
 
-Give your hard-drive collection a home. Put the game in “New Folder (17)”, the comic you left halfway through, and the website you keep meaning to revisit on one searchable Windows shelf.
+Find the game you want to play, the comic you left halfway through, and the website you meant to revisit. myhub is a Windows desktop catalog for local games, comics, books, video, audio, images, apps, and website bookmarks.
 
-[简体中文](README.md) · [User guide (Chinese)](green-resources-manager/docs/user-guide.md) · [Acceptance status](green-resources-manager/docs/release-status.md)
+[User guide (Chinese)](green-resources-manager/docs/user-guide.md) · [Run from source](green-resources-manager/README.md) · [简体中文](README.md)
 
-- Collect games, comics, images, video, audio, books, apps and websites. Organize them with folders, categories, tags and favorites.
-- Browse supported media inside the app or choose an external program per item. Saved comic progress lets you pick up where you left off.
-- Remove a catalog record or preview moving a supported local item to the Recycle Bin. Database snapshots cover catalog data. Keep your original media separately.
-- Choose from the A, B and D themes, each with its own icons and artwork.
+![The myhub home screen in theme B, with a search field and resource categories](docs/screenshots/myhub-home-b.webp)
 
-## Current build
+<sub>Theme B · The demo Home screen in the Windows build, with the theme background enabled.</sub>
 
-**0.1.0** is the first standalone version of myhub and is currently a Windows x64 release candidate. An isolated Windows library was used to verify portable cold starts, database backup and restore in the unpacked app, and data retention after uninstall and reinstall.
+Themes A, B, and D have their own palettes, icons, and heading fonts. Choose a theme background and translucent panels in Settings.
 
-The app uses Vue 3, Electron, TypeScript and Vite. See the [application README](green-resources-manager/README.md) for development entry points and [testing layers](green-resources-manager/docs/testing-layers.md) for test scope.
+## Import, organize, filter
 
-## License and credits
+Import local items from a folder, then tag or favorite them. Search across your library by keyword and narrow the results by resource type or tag. Select an item to see its details and available actions.
 
-sukeyase maintains myhub. Original myhub code is available under the [MIT License](LICENSE). Third-party components, A/B/D characters and artwork retain their respective licenses and rights. See the [source and asset notices](NOTICE.md).
+![The myhub website library in theme D with the item details panel open](docs/screenshots/myhub-library-d.webp)
 
-- Flash compatibility uses [Ruffle](https://ruffle.rs) under its [own license](green-resources-manager/src/third-party/ruffle-nightly-2025_12_20-windows-x86_64/LICENSE.md).
-- The EPUB reader design references [vue-epub-reader](https://github.com/lyh-create/vue-epub-reader).
+<sub>Theme D · Filters, website cards, and the selected item’s details sit side by side.</sub>
 
-## Development and verification
+## Open from your library
 
-The default branch contains the current full source. Enter `green-resources-manager` and follow the [application README](green-resources-manager/README.md) for dependencies, startup, tests and Windows builds.
+Set up how to launch a local game, then start it from its library entry. Read comics, EPUBs, and PDFs in myhub. The comic reader can remember your page. For supported items, you can choose the system default app or a specific external program.
 
-The current Windows portable test layer passed **12,682 tests with 117 skipped and no failures**. TypeScript and the Vue build passed. The separate Windows-native layer passed **112 tests with 3 platform-capability skips**. Portable cold starts, installation, retained synthetic data after uninstall, and reinstall readback were tested. See the [acceptance status](green-resources-manager/docs/release-status.md) for scope and remaining gaps.
+![The EPUB reader in theme A, with the chapter list on the left and the book text on the right](docs/screenshots/myhub-reader-a.webp)
+
+<sub>Theme A · Jump to a chapter or choose a reading paper color. Linen is selected here.</sub>
+
+## Run and build
+
+**0.1.0 · Windows x64 release candidate.** The default branch contains the [application source](green-resources-manager/). The [app README](green-resources-manager/README.md) explains how to run from source and build the Windows installer and portable executable. See the [verification status](green-resources-manager/docs/release-status.md) for the scenarios tested.
+
+## License and assets
+
+sukeyase maintains myhub. Original myhub code is available under the [MIT License](LICENSE). Third-party components and the A/B/D characters and artwork retain their respective licenses and rights. See the [license and attribution notices](NOTICE.md).
