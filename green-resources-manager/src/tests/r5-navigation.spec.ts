@@ -272,7 +272,8 @@ describe('侧栏 nav-menu/footer 结构与滚动契约（真实 sass 编译）',
     // sidebar 固定整体高度且不整体滚动
     expect(css).toMatch(/\.sidebar\s*\{[^}]*height\s*:\s*calc\(100vh\s*-\s*40px\)/im)
     expect(css).toMatch(/\.sidebar\s*\{[^}]*overflow\s*:\s*hidden/im)
-    // 展开子菜单上限足够容纳全部系统页（导航可滚动访问）
-    expect(css).toMatch(/\.nav-submenu\.expanded\s*\{[^}]*max-height\s*:\s*1000px/im)
+    // 展开子菜单由内容决定高度，所有分组都留在 nav-menu 的滚动范围内。
+    expect(css).toMatch(/\.nav-submenu\.expanded\s*\{[^}]*display\s*:\s*block/im)
+    expect(css).not.toMatch(/\.nav-submenu(?:\.expanded)?\s*\{[^}]*max-height\s*:/im)
   })
 })

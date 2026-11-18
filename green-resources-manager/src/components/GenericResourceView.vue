@@ -1,4 +1,3 @@
-<!-- The resource termination dialog includes styles adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
   <div ref="workspaceRoot" class="generic-resource-view">
     <!-- Round 4C：个人媒体库工作区外壳（左筛选辅助区 + 主内容区；窄窗覆盖弹出/隐藏） -->
@@ -558,15 +557,7 @@
     <!-- 路径更新确认对话框 -->
     <PathUpdateDialog
       :visible="showPathUpdateDialog"
-      :title="pathUpdateDialogTitle"
-      :description="pathUpdateDialogDescription"
-      :item-name-label="pathUpdateItemNameLabel"
-      :item-name="pathUpdateItemName"
-      :old-path="pathUpdateOldPath"
-      :new-path="pathUpdateNewPath"
-      :missing-label="pathUpdateMissingLabel"
-      :found-label="pathUpdateFoundLabel"
-      :question="pathUpdateQuestion"
+      v-bind="pathUpdatePresentation"
       @confirm="confirmPathUpdate"
       @cancel="closePathUpdateDialog"
     />
@@ -613,24 +604,32 @@
     />
     
     <!-- 强制结束程序确认对话框 -->
-    <div v-if="showTerminateConfirmDialog" class="modal-overlay" @click="closeTerminateConfirmDialog()">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h3>强制结束程序</h3>
-          <button class="btn-close" @click="closeTerminateConfirmDialog()" aria-label="关闭"><AppIcon name="close" decorative size="16" /></button>
-        </div>
-        <div class="modal-body">
-          <p>确定要强制结束程序 <strong>{{ terminateResourceName }}</strong> 吗？</p>
-          <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 10px;">
-            此操作将立即终止程序进程，未保存的数据可能会丢失。
-          </p>
-        </div>
-        <div class="modal-footer">
-          <button class="btn-cancel" @click="closeTerminateConfirmDialog()">取消</button>
-          <button class="btn-confirm" @click="confirmTerminateGame" style="background: #ef4444;">确认结束</button>
-        </div>
+    <Teleport to="body">
+      <div
+        v-if="showTerminateConfirmDialog"
+        ref="terminateDialog"
+        class="resource-terminate-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="强制结束程序"
+        tabindex="-1"
+        @keydown.esc.capture.stop.prevent="closeTerminateConfirmDialog()"
+      >
+        <AppModal
+          :model-value="true"
+          title="强制结束程序"
+          max-width="30rem"
+          @update:model-value="closeTerminateConfirmDialog()"
+        >
+          <p class="resource-terminate-dialog__question">确定要强制结束程序 <strong>{{ terminateResourceName }}</strong> 吗？</p>
+          <p class="resource-terminate-dialog__warning">此操作将立即终止程序进程，未保存的数据可能会丢失。</p>
+          <template #footer>
+            <AppButton type="secondary" class="resource-terminate-dialog__cancel" @click="closeTerminateConfirmDialog()">取消</AppButton>
+            <AppButton type="danger" @click="confirmTerminateGame">确认结束</AppButton>
+          </template>
+        </AppModal>
       </div>
-    </div>
+    </Teleport>
   </div>
 
   <!-- 批量导入由 App.vue 的 BatchImportCoordinator 接管（第21阶段 Round 3） -->
@@ -804,6 +803,8 @@ import { useBatchImportCoordinator } from '../composables/useBatchImportCoordina
 import { createResourceFromCandidate, normalizePathForComparison } from '../services/BatchImportService'
 import type { ParsedBookmark } from '../utils/BookmarkParser'
 import { activateFocusTrap, isolateBackground } from '../utils/modalFocus'
+import AppModal from './common/AppModal.vue'
+import AppButton from './common/AppButton.vue'
 import BatchAddTagDialog from './BatchAddTagDialog.vue'
 import BatchDeleteTagDialog from './BatchDeleteTagDialog.vue'
 import BatchDeleteConfirmDialog from './BatchDeleteConfirmDialog.vue'
@@ -1105,6 +1106,8 @@ export default defineComponent({
     MediaCard,
     DetailPanel,
     AppIcon,
+    AppModal,
+    AppButton,
     AppPageHeader,
     AdaptiveWorkspaceShell,
     LibraryPageFrame,
@@ -4094,6 +4097,30 @@ export default defineComponent({
     
     // 强制结束程序确认对话框状态
     const showTerminateConfirmDialog = ref(false)
+    const terminateDialog = ref<HTMLElement | null>(null)
+    // A visible confirmation can receive another session for the same resource.
+    // Focus ownership follows visibility only; confirmation keeps its existing target guards.
+    watch(showTerminateConfirmDialog, (visible, _, onCleanup) => {
+      if (!visible) return
+      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      let release: (() => void) | undefined
+      let active = true
+      onCleanup(() => {
+        active = false
+        release?.()
+        if (opener?.isConnected && !opener.closest('[inert], [aria-hidden="true"]')) opener.focus()
+      })
+      void nextTick(() => {
+        const dialog = terminateDialog.value
+        if (!active || !dialog) return
+        const restoreBackground = isolateBackground({ root: document.body, modalElement: dialog })
+        const releaseTrap = activateFocusTrap({
+          container: dialog,
+          initialFocus: dialog.querySelector<HTMLElement>('.resource-terminate-dialog__cancel') ?? dialog,
+        })
+        release = () => { releaseTrap(); restoreBackground() }
+      })
+    }, { flush: 'sync' })
     const showScraperDialog = ref(false)
     const scraperMatches = ref<any[]>([])
     const scraperCurrentItem = ref<any>(null)
@@ -6245,43 +6272,26 @@ export default defineComponent({
       ) || '未知资源'
     })
 
-    // 路径更新对话框的计算属性（根据资源类型动态生成）
-    const pathUpdateDialogTitle = computed(() => {
-      const itemType = pageConfig.value?.name || '资源'
-      return `更新${itemType}路径`
+    // One read-only snapshot supplies the comparison; mutation stays in confirmPathUpdate.
+    const pathUpdatePresentation = computed(() => {
+      const kind = pageConfig.value?.name || '资源'
+      const { existingItem, newPath } = resourcePage.pathUpdateInfo.value
+      const name = existingItem ? BaseResources.extractPrimitiveValue(existingItem.name) : ''
+      const paths = existingItem
+        ? [existingItem.resourcePath, existingItem.executablePath].map(value => BaseResources.extractPrimitiveValue(value))
+        : []
+      return {
+        title: `更新${kind}路径`,
+        description: `发现同名但路径不同的${kind}文件：`,
+        itemNameLabel: `${kind}名称`,
+        itemName: name || '',
+        oldPath: paths.find(value => typeof value === 'string' && value.length > 0) || '',
+        newPath: newPath || '',
+        missingLabel: '文件丢失',
+        foundLabel: '文件存在',
+        question: '是否要更新路径？',
+      }
     })
-
-    const pathUpdateDialogDescription = computed(() => {
-      const itemType = pageConfig.value?.name || '资源'
-      return `发现同名但路径不同的${itemType}文件：`
-    })
-
-    const pathUpdateItemNameLabel = computed(() => {
-      const itemType = pageConfig.value?.name || '资源'
-      return `${itemType}名称`
-    })
-
-    const pathUpdateItemName = computed(() => {
-      const existingItem = resourcePage.pathUpdateInfo.value.existingItem
-      if (!existingItem) return ''
-      return BaseResources.extractPrimitiveValue(existingItem.name?.value || existingItem.name) || ''
-    })
-
-    const pathUpdateOldPath = computed(() => {
-      const existingItem = resourcePage.pathUpdateInfo.value.existingItem
-      if (!existingItem) return ''
-      return BaseResources.extractPrimitiveValue(
-        existingItem.resourcePath?.value || existingItem.executablePath?.value || existingItem.resourcePath || existingItem.executablePath
-      ) || ''
-    })
-
-    const pathUpdateNewPath = computed(() => {
-      return resourcePage.pathUpdateInfo.value.newPath || ''
-    })
-
-    const pathUpdateMissingLabel = computed(() => '文件丢失')
-    const pathUpdateFoundLabel = computed(() => '文件存在')
-    const pathUpdateQuestion = computed(() => '是否要更新路径？')
 
     // 使用工厂函数创建资源页面（简化版）
     // 使用图片缓存 composable（完全复刻 ImageView.vue，需要在 resourcePage 之前创建）
@@ -9756,17 +9766,10 @@ export default defineComponent({
       pathUpdateInfo: resourcePage.pathUpdateInfo,
       closePathUpdateDialog: resourcePage.closePathUpdateDialog,
       confirmPathUpdate,
-      pathUpdateDialogTitle,
-      pathUpdateDialogDescription,
-      pathUpdateItemNameLabel,
-      pathUpdateItemName,
-      pathUpdateOldPath,
-      pathUpdateNewPath,
-      pathUpdateMissingLabel,
-      pathUpdateFoundLabel,
-      pathUpdateQuestion,
+      pathUpdatePresentation,
       // 强制结束程序确认对话框相关
       showTerminateConfirmDialog,
+      terminateDialog,
       resourceToTerminate,
       terminateResourceName,
       closeTerminateConfirmDialog,
@@ -10569,28 +10572,34 @@ export default defineComponent({
   }
 }
 
-/* 小说阅读器样式 */
+/* Reader hosts share the app sheet, chrome and action roles. */
 .novel-reader-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
-  z-index: 10000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  inset: 0;
+  z-index: calc(var(--z-modal, 1050) + 10);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: clamp(8px, 2vw, 16px);
+  background: var(--bg-overlay);
 }
 
 .novel-reader-content {
-  width: 90%;
-  height: 90%;
-  background: var(--bg-primary);
-  border-radius: 8px;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: 76rem;
+  max-height: 58rem;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
 }
 
 .novel-reader-content--text {
@@ -10605,11 +10614,14 @@ export default defineComponent({
 
 .reader-header {
   display: flex;
-  justify-content: space-between;
+  flex: none;
   align-items: center;
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-secondary);
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  min-width: 0;
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
+  background: var(--surface-chrome-background, var(--bg-card));
 }
 
 .novel-reader-content--text .reader-header {
@@ -10685,45 +10697,69 @@ export default defineComponent({
   overflow-wrap: anywhere;
 }
 
+.reader-title { flex: 1 1 auto; min-width: 0; }
+
 .reader-title h3 {
   margin: 0;
-  font-size: 1.2rem;
   color: var(--text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
+}
+
+.novel-reader-content:not(.novel-reader-content--text) .reader-title h3 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .reader-author {
-  margin: 4px 0 0 0;
-  font-size: 0.9rem;
+  margin: var(--spacing-xs) 0 0;
   color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
 }
 
-.reader-controls {
-  display: flex;
-  gap: 8px;
+.novel-reader-content:not(.novel-reader-content--text) .reader-author {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
+
+.reader-controls { display: flex; flex: none; align-items: center; gap: var(--spacing-xs); }
 
 .btn-close-reader {
-  background: transparent;
-  border: none;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--control-min-block-size);
+  height: var(--control-min-block-size);
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--action-secondary-bg);
   color: var(--text-primary);
   cursor: pointer;
-  padding: 8px;
-  border-radius: 4px;
-  transition: background 0.2s;
 }
 
-.btn-close-reader:hover {
-  background: var(--bg-tertiary);
-}
-
-.btn-icon {
-  font-size: 1.2rem;
-}
+.btn-close-reader:hover { background: var(--action-secondary-hover); border-color: var(--color-primary); }
+.btn-close-reader:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.btn-close-reader .btn-icon { display: inline-flex; line-height: 1; }
 
 .reader-content {
-  flex: 1;
-  overflow: auto;
-  padding: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 .novel-reader-content--text .reader-content--text {
@@ -10737,37 +10773,58 @@ export default defineComponent({
 }
 
 .reader-content-wrapper {
-  display: flex;
-  height: 100%;
+  display: grid;
+  grid-template-columns: clamp(10.5rem, 24%, 17rem) minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
 }
 
-.ebook-reader-v2-content {
-  display: flex;
-  height: 100%;
-}
+.ebook-reader-v2-content { background: var(--bg-card); }
 
 .chapter-navigation-sidebar {
-  width: 250px;
-  border-right: 1px solid var(--border-color);
-  overflow-y: auto;
-  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-inline-end: 1px solid var(--surface-border-color, var(--border-color));
+  background: var(--surface-chrome-background, var(--bg-card));
 }
 
 .chapter-nav-header {
-  padding: 16px;
-  border-bottom: 1px solid var(--border-color);
+  flex: none;
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-block-end: 1px solid var(--surface-border-color, var(--border-color));
 }
 
 .chapter-nav-header h4 {
   margin: 0;
-  font-size: 1rem;
-  color: var(--text-primary);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
 }
 
 .reader-content-main {
-  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
+}
+
+@media (max-width: 42rem) {
+  .reader-content-wrapper {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(5rem, 25%) minmax(0, 1fr);
+  }
+  .chapter-navigation-sidebar {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--surface-border-color, var(--border-color));
+  }
 }
 
 @media (max-height: 479px) {
@@ -10789,113 +10846,18 @@ export default defineComponent({
   }
 }
 
-/* 强制结束程序确认对话框样式 */
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--z-modal-backdrop);
-}
-
-.modal-content {
-  background: var(--bg-secondary);
-  border-radius: var(--radius-xl);
-  width: 500px;
-  max-width: 90vw;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: 0 20px 40px var(--shadow-medium);
-  transition: background-color var(--transition-base);
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--spacing-xl);
-  border-bottom: 1px solid var(--border-color);
-
-  h3 {
-    color: var(--text-primary);
-    margin: 0;
-    transition: color var(--transition-base);
-  }
-}
-
-.btn-close {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 1.5rem;
-  cursor: pointer;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-md);
-  transition: all var(--transition-base);
-
-  &:hover {
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
-  }
-}
-
-.modal-body {
-  padding: var(--spacing-xl);
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--spacing-md);
-  padding: var(--spacing-xl);
-  border-top: 1px solid var(--border-color);
-}
-
-.btn-cancel {
-  background: var(--bg-tertiary);
+/* Shared modal and action components own the sheet and controls. */
+.resource-terminate-dialog__question {
+  margin: 0;
   color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  padding: var(--spacing-md) var(--spacing-xl);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--transition-base);
-
-  &:hover {
-    background: var(--bg-secondary);
-  }
+  overflow-wrap: anywhere;
 }
 
-.btn-confirm {
-  background: var(--accent-color);
-  color: white;
-  border: none;
-  padding: var(--spacing-md) var(--spacing-xl);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  font-weight: 600;
-  transition: background var(--transition-base);
-
-  &:hover:not(:disabled) {
-    background: var(--accent-hover);
-  }
-}
-
-/* 响应式设计 */
-@media (max-width: 768px) {
-  .modal-content {
-    width: 95vw;
-    margin: var(--spacing-xl);
-  }
+.resource-terminate-dialog__warning {
+  margin: var(--spacing-md) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
 }
 
 /* 文件夹卡片样式（第8阶段） */

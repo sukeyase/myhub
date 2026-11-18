@@ -1,9 +1,9 @@
 /* ============================================================================
-   第 21 阶段设计令牌（Round 1 基础设施版）
+   共享设计令牌
    ----------------------------------------------------------------------------
-   本文件只定义"令牌与机制"，不锁定最终美术风格：
-   - 全部颜色/尺寸均为**中性临时候选值**（与既有页面当前值一致，零视觉回归）；
-   - 最终主色/字体/图标/背景风格须等 Style Gate 用户确认后另行定稿（§21）。
+   默认色阶使用 myhub 的雾灰表面、蓝灰操作色与灰紫强调色。
+   主题文件覆盖各自角色，用户自定义强调色通过内联变量生效。
+   字体、尺寸、密度、旧名别名与无主题时的系统深色兜底保持各自合同。
    ----------------------------------------------------------------------------
    层级约定（main.scss 导入顺序）：
    variables.css → tokens.css（本文件） → reset → themes/*.css
@@ -50,14 +50,14 @@
   --control-action-font-weight: var(--font-weight-medium);
   --control-line-height: var(--line-height-base);
 
-  /* ---- 品牌/强调色（中性候选；--color-accent 默认=primary，可自定义） ---- */
-  --color-primary: #007bff;
-  --color-primary-hover: #0056b3;
-  --color-primary-active: #003d80;
-  --color-primary-soft: rgba(0, 123, 255, 0.12);
-  --color-accent: #667eea;
-  --color-accent-hover: #5a67d8;
-  --color-accent-soft: rgba(102, 126, 234, 0.12);
+  /* ---- 默认操作与装饰角色；主题与用户强调色可覆盖 ---- */
+  --color-primary: #4c627a;
+  --color-primary-hover: #3d5168;
+  --color-primary-active: #304155;
+  --color-primary-soft: rgba(76, 98, 122, 0.12);
+  --color-accent: #79647f;
+  --color-accent-hover: #654f6c;
+  --color-accent-soft: rgba(121, 100, 127, 0.12);
 
   /* Shared action hierarchy. References preserve user-supplied theme colors. */
   --action-primary-fg: #ffffff;
@@ -67,37 +67,37 @@
   --action-secondary-border: color-mix(in srgb, var(--color-primary) 28%, var(--border-color));
   --action-secondary-fg: var(--text-primary);
 
-  /* ---- 表面 / 边框（中性 Slate） ---- */
-  --bg-page: #f8fafc;
-  --bg-card: #ffffff;
-  --bg-sidebar: #ffffff;
-  --bg-sidebar-header: #ffffff;
-  --bg-sidebar-hover: #f1f5f9;
-  --bg-sidebar-active: #e2e8f0;
+  /* ---- 雾灰表面、石墨文本与边框 ---- */
+  --bg-page: #f2f3f4;
+  --bg-card: #fcfcfd;
+  --bg-sidebar: #f8f9fa;
+  --bg-sidebar-header: #f8f9fa;
+  --bg-sidebar-hover: #e9edf0;
+  --bg-sidebar-active: #dde4e9;
   --bg-popover: #ffffff;
-  --bg-overlay: rgba(15, 23, 42, 0.5);
-  --bg-input: #ffffff;
-  --bg-input-hover: #f8fafc;
+  --bg-overlay: rgba(28, 36, 45, 0.54);
+  --bg-input: #fcfcfd;
+  --bg-input-hover: #f3f5f7;
 
-  --text-primary: #1a202c;
-  --text-secondary: #4a5568;
-  --text-tertiary: #718096;
-  --text-disabled: rgba(26, 32, 44, 0.35);
+  --text-primary: #29333e;
+  --text-secondary: #536171;
+  --text-tertiary: #5f6e7e;
+  --text-disabled: rgba(41, 51, 62, 0.38);
   --text-inverse: #ffffff;
 
-  --border-color: #e2e8f0;
-  --border-color-strong: #cbd5e1;
-  --border-color-input: #cbd5e1;
+  --border-color: #c7d0d9;
+  --border-color-strong: #778a9d;
+  --border-color-input: #778a9d;
 
   /* ---- 语义状态色（含 soft 底） ---- */
-  --status-success: #48bb78;
-  --status-success-soft: rgba(72, 187, 120, 0.12);
-  --status-warning: #ed8936;
-  --status-warning-soft: rgba(237, 137, 54, 0.12);
-  --status-error: #f56565;
-  --status-error-soft: rgba(245, 101, 101, 0.12);
-  --status-info: #4299e1;
-  --status-info-soft: rgba(66, 153, 225, 0.12);
+  --status-success: #327052;
+  --status-success-soft: rgba(50, 112, 82, 0.12);
+  --status-warning: #90641f;
+  --status-warning-soft: rgba(144, 100, 31, 0.12);
+  --status-error: #ac494c;
+  --status-error-soft: rgba(172, 73, 76, 0.12);
+  --status-info: #426c91;
+  --status-info-soft: rgba(66, 108, 145, 0.12);
 
   /* 收藏星标（Round 4A：SearchView 已收藏指示的语义色，主题无关） */
   --color-favorite: #f59e0b;
@@ -155,6 +155,19 @@
   --success-color: var(--status-success);
   --warning-color: var(--status-warning);
   --danger-color: var(--status-error);
+}
+
+/* Pack palettes own their surfaces and actions. Shared status messages need
+   lighter ink on those night surfaces, independent of the selected pack. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"] {
+  --status-success: #87c5a1;
+  --status-success-soft: rgba(135, 197, 161, 0.15);
+  --status-warning: #d3b474;
+  --status-warning-soft: rgba(211, 180, 116, 0.15);
+  --status-error: #e5a1a0;
+  --status-error-soft: rgba(229, 161, 160, 0.15);
+  --status-info: #94badc;
+  --status-info-soft: rgba(148, 186, 220, 0.15);
 }
 
 /* 系统深色偏好兜底：JS 尚未写入 data-theme 时按系统深浅展示（auto 支持） */

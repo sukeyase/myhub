@@ -1,10 +1,24 @@
-/* The legacy color palettes are adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. */
-/* ============================================================================
-   内置遗留命名主题轻材质
-   ----------------------------------------------------------------------------
-   dark / ukiyoe / chinese / forest / ocean / cream：补充低对比材质与主题阴影。
-   旧名别名自动跟随，业务结构和各主题颜色保持现状。
-   ============================================================================ */
+/* Additional built-in choices use the same surface/control roles as A/B/D.
+   Each keeps its familiar theme ID and material; its palette is maintained here. */
+:is([data-theme="ukiyoe"], [data-theme="chinese"], [data-theme="forest"], [data-theme="ocean"], [data-theme="cream"]) {
+  --bg-sidebar: var(--text-primary);
+  --bg-sidebar-header: var(--bg-sidebar);
+  --bg-sidebar-hover: color-mix(in srgb, var(--bg-sidebar) 85%, white);
+  --bg-sidebar-active: color-mix(in srgb, var(--bg-sidebar) 72%, white);
+  --sidebar-bg-start: var(--bg-sidebar);
+  --sidebar-bg-end: color-mix(in srgb, var(--bg-sidebar) 82%, var(--color-accent));
+  --sidebar-text: var(--text-inverse);
+  --text-inverse: #ffffff;
+  --text-disabled: color-mix(in srgb, var(--text-primary) 38%, transparent);
+  --action-primary-fg: var(--text-inverse);
+  --action-accent-fg: var(--text-inverse);
+  --bg-input: var(--bg-card);
+  --bg-input-hover: var(--bg-popover);
+  --border-color-input: color-mix(in srgb, var(--text-secondary) 72%, var(--bg-card));
+  --border-color-strong: var(--border-color-input);
+  --cover-placeholder-bg: var(--bg-popover);
+  --cover-placeholder-fg: var(--text-secondary);
+}
 
 [data-theme="dark"] {
   --theme-canvas-material: repeating-linear-gradient(135deg, rgba(184, 207, 232, 0.018) 0 1px, transparent 1px 12px);
@@ -22,16 +36,20 @@
 }
 
 [data-theme="ukiyoe"] {
-  --bg-page: #f5f1e8;
-  --bg-card: #fff8f0;
-  --bg-popover: #f0e6d2;
-  --text-primary: #2c1810;
-  --text-secondary: #5d4037;
-  --text-tertiary: #8d6e63;
-  --border-color: #d7ccc8;
-  --color-accent: #d32f2f;
-  --color-accent-hover: #b71c1c;
-  --color-accent-soft: rgba(211, 47, 47, 0.15);
+  --bg-page: #f3efe6;
+  --bg-card: #fffaf1;
+  --bg-popover: #e8dfd0;
+  --text-primary: #342d29;
+  --text-secondary: #55493e;
+  --text-tertiary: #63574c;
+  --border-color: #c8bbaa;
+  --color-primary: #915042;
+  --color-primary-hover: #774034;
+  --color-primary-active: #64352b;
+  --color-primary-soft: rgba(145, 80, 66, 0.14);
+  --color-accent: #874c36;
+  --color-accent-hover: #703d2a;
+  --color-accent-soft: rgba(135, 76, 54, 0.14);
 
   /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
   --bg-primary: var(--bg-page);
@@ -60,16 +78,20 @@
 }
 
 [data-theme="chinese"] {
-  --bg-page: #f6f3ef;
-  --bg-card: #e7e2dc;
-  --bg-popover: #cbb7a2;
-  --text-primary: #4a3c39;
-  --text-secondary: #6c7a7c;
-  --text-tertiary: #b8745f;
-  --border-color: #cbb7a2;
-  --color-accent: #c6493a;
-  --color-accent-hover: #8c3b2a;
-  --color-accent-soft: rgba(198, 73, 58, 0.15);
+  --bg-page: #f2eee6;
+  --bg-card: #fbf8ef;
+  --bg-popover: #e5ded0;
+  --text-primary: #3e3932;
+  --text-secondary: #5c5547;
+  --text-tertiary: #655f52;
+  --border-color: #c8c0ad;
+  --color-primary: #735c41;
+  --color-primary-hover: #624f39;
+  --color-primary-active: #51412f;
+  --color-primary-soft: rgba(115, 92, 65, 0.14);
+  --color-accent: #805034;
+  --color-accent-hover: #694027;
+  --color-accent-soft: rgba(128, 80, 52, 0.14);
 
   /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
   --bg-primary: var(--bg-page);
@@ -84,7 +106,7 @@
   --warning-color: var(--status-warning);
   --danger-color: var(--status-error);
   --theme-canvas-material: repeating-linear-gradient(0deg, rgba(86, 68, 56, 0.018) 0 1px, transparent 1px 8px), linear-gradient(155deg, rgba(255, 255, 255, 0.18), transparent 50%);
-  --theme-sidebar-material: linear-gradient(90deg, transparent calc(100% - 2px), rgba(198, 73, 58, 0.22) calc(100% - 2px));
+  --theme-sidebar-material: linear-gradient(90deg, transparent calc(100% - 2px), color-mix(in srgb, var(--color-accent) 22%, transparent) calc(100% - 2px));
   --theme-surface-edge: rgba(117, 87, 68, 0.2);
   --theme-surface-blur: 0.08rem;
   --theme-surface-saturation: 100%;
@@ -98,16 +120,20 @@
 }
 
 [data-theme="forest"] {
-  --bg-page: #f1f8e9;
-  --bg-card: #e8f5e8;
-  --bg-popover: #dcedc8;
-  --text-primary: #1b5e20;
-  --text-secondary: #2e7d32;
-  --text-tertiary: #4caf50;
-  --border-color: #c8e6c9;
-  --color-accent: #4caf50;
-  --color-accent-hover: #388e3c;
-  --color-accent-soft: rgba(76, 175, 80, 0.15);
+  --bg-page: #edf2ed;
+  --bg-card: #f9fcf7;
+  --bg-popover: #dee8dc;
+  --text-primary: #273c33;
+  --text-secondary: #465b4b;
+  --text-tertiary: #536659;
+  --border-color: #b8c9b6;
+  --color-primary: #47694f;
+  --color-primary-hover: #36543e;
+  --color-primary-active: #2c4533;
+  --color-primary-soft: rgba(71, 105, 79, 0.14);
+  --color-accent: #52663b;
+  --color-accent-hover: #40532b;
+  --color-accent-soft: rgba(82, 102, 59, 0.14);
 
   /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
   --bg-primary: var(--bg-page);
@@ -136,16 +162,20 @@
 }
 
 [data-theme="ocean"] {
-  --bg-page: #e3f2fd;
-  --bg-card: #e1f5fe;
-  --bg-popover: #b3e5fc;
-  --text-primary: #0d47a1;
-  --text-secondary: #1565c0;
-  --text-tertiary: #1976d2;
-  --border-color: #90caf9;
-  --color-accent: #2196f3;
-  --color-accent-hover: #1976d2;
-  --color-accent-soft: rgba(33, 150, 243, 0.15);
+  --bg-page: #edf4f6;
+  --bg-card: #fbfeff;
+  --bg-popover: #ddebf0;
+  --text-primary: #24404c;
+  --text-secondary: #455f6b;
+  --text-tertiary: #506a76;
+  --border-color: #b8cdd5;
+  --color-primary: #356c80;
+  --color-primary-hover: #285769;
+  --color-primary-active: #204654;
+  --color-primary-soft: rgba(53, 108, 128, 0.14);
+  --color-accent: #356479;
+  --color-accent-hover: #285064;
+  --color-accent-soft: rgba(53, 100, 121, 0.14);
 
   /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
   --bg-primary: var(--bg-page);
@@ -175,16 +205,20 @@
 
 /* 奶油冰淇淋主题 */
 [data-theme="cream"] {
-  --bg-page: #f7f6f5;
-  --bg-card: #ffffff;
-  --bg-popover: #f0dfea;
-  --text-primary: #5d5063;
-  --text-secondary: #8b7d94;
-  --text-tertiary: #a495ae;
-  --border-color: #ddd1e9;
-  --color-accent: #eabcdd;
-  --color-accent-hover: #d8a9cc;
-  --color-accent-soft: rgba(234, 188, 221, 0.2);
+  --bg-page: #f6f0ed;
+  --bg-card: #fffbf7;
+  --bg-popover: #eee1e4;
+  --text-primary: #493b43;
+  --text-secondary: #69555f;
+  --text-tertiary: #735f69;
+  --border-color: #d2bec7;
+  --color-primary: #7e5a70;
+  --color-primary-hover: #704e64;
+  --color-primary-active: #5d4053;
+  --color-primary-soft: rgba(126, 90, 112, 0.14);
+  --color-accent: #7e514c;
+  --color-accent-hover: #663e39;
+  --color-accent-soft: rgba(126, 81, 76, 0.14);
 
   /* 旧名别名（§5.1）：本主题块后加载、同优先级，确保旧变量始终解析为新令牌 */
   --bg-primary: var(--bg-page);

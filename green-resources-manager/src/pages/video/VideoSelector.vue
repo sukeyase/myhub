@@ -1,22 +1,21 @@
-<!-- The video selection layout includes styles adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
-  <div class="video-selector">
-    <div class="video-selector-header">
+  <section class="video-selector" :aria-label="title">
+    <header class="video-selector-header">
       <h4>{{ title }}</h4>
       <div class="selection-info">
-        <span class="selected-count">已选择 {{ selectedVideos.length }} 个视频</span>
-        <button 
+        <output class="selected-count" aria-live="polite">已选择 {{ selectedVideos.length }} 个视频</output>
+        <button
+          v-if="selectedVideos.length"
           type="button"
-          v-if="selectedVideos.length > 0" 
-          @click="clearSelection" 
           class="btn-clear"
+          @click="$emit('update:selectedVideos', [])"
         >
           清空选择
         </button>
       </div>
-    </div>
+    </header>
     
-    <div class="video-grid">
+    <div v-if="videos.length" class="video-grid" role="group" :aria-label="title">
       <button
         v-for="{ video, thumbnailKey, thumbnailUrl, durationText, selected } in selectableCards"
         :key="video.id"
@@ -49,10 +48,10 @@
       </button>
     </div>
     
-    <div v-if="videos.length === 0" class="empty-state">
+    <div v-else class="empty-state" role="status">
       <p>没有可选择的视频</p>
     </div>
-  </div>
+  </section>
 </template>
 
 <script>
@@ -109,20 +108,14 @@ export default {
   },
   methods: {
     toggleSelection(videoId) {
-      const newSelection = [...this.selectedVideos]
-      const index = newSelection.indexOf(videoId)
-      
-      if (index > -1) {
-        newSelection.splice(index, 1)
-      } else {
-        newSelection.push(videoId)
-      }
-      
-      this.$emit('update:selectedVideos', newSelection)
-    },
-    
-    clearSelection() {
-      this.$emit('update:selectedVideos', [])
+      // Remove only the first matching occurrence; preserve external IDs,
+      // duplicate entries, order, and the distinction between 9 and '9'.
+      const ids = this.selectedVideos
+      const position = ids.indexOf(videoId)
+      const next = position < 0
+        ? ids.concat([videoId])
+        : ids.slice(0, position).concat(ids.slice(position + 1))
+      this.$emit('update:selectedVideos', next)
     },
     
     handleImageError(event) {
@@ -150,205 +143,202 @@ export default {
 
 <style scoped>
 .video-selector {
+  min-width: 0;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-primary);
+  border-radius: var(--radius-xl);
+  background: var(--bg-card);
+  color: var(--text-primary);
   overflow: hidden;
 }
 
 .video-selector-header {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 16px 20px;
-  background: var(--bg-secondary);
+  gap: var(--spacing-sm) var(--spacing-lg);
+  padding: var(--spacing-md) var(--spacing-lg);
   border-bottom: 1px solid var(--border-color);
 }
 
 .video-selector-header h4 {
+  flex: 1 1 10rem;
   margin: 0;
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
 }
 
 .selection-info {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--spacing-sm);
+  min-width: 0;
 }
 
 .selected-count {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--radius-pill);
+  background: var(--bg-popover);
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .btn-clear {
-  padding: 6px 12px;
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  font-size: 12px;
+  min-height: var(--control-min-block-size);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid var(--action-secondary-border);
+  border-radius: var(--radius-lg);
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-fg);
+  font: inherit;
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
 }
 
 .btn-clear:hover {
-  background: var(--bg-secondary);
-  border-color: var(--accent-color);
+  background: var(--action-secondary-hover);
+  border-color: var(--color-primary);
 }
 
 .video-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 16px;
-  padding: 20px;
-  max-height: 400px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  align-items: start;
+  gap: var(--spacing-md);
+  max-height: 25rem;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: var(--spacing-md);
 }
 
 .video-item {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
   padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-color-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
   color: inherit;
   font: inherit;
   text-align: start;
-  background: var(--bg-secondary);
-  border: 2px solid var(--border-color);
-  border-radius: 8px;
-  overflow: hidden;
   cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.video-item:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
+  transition: border-color var(--duration-fast), background-color var(--duration-fast);
 }
 
 .video-item:hover {
-  border-color: var(--accent-color);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px var(--shadow-medium);
+  border-color: var(--color-primary);
+  background: var(--bg-input-hover);
 }
 
 .video-item.selected {
-  border-color: var(--accent-color);
-  background: var(--accent-color-10);
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--bg-card));
+  box-shadow: inset 0 -3px var(--color-primary);
+}
+
+.video-item:focus-visible,
+.btn-clear:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: -3px;
 }
 
 .video-thumbnail {
   position: relative;
+  display: block;
   width: 100%;
-  height: 120px;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
+  background: var(--cover-placeholder-bg);
 }
 
 .video-thumbnail img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s ease;
-}
-
-.video-item:hover .video-thumbnail img {
-  transform: scale(1.05);
 }
 
 .selection-overlay {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 10;
+  inset-block-start: var(--spacing-sm);
+  inset-inline-end: var(--spacing-sm);
+  pointer-events: none;
 }
 
 .checkbox {
-  width: 24px;
-  height: 24px;
-  border: 2px solid rgba(255, 255, 255, 0.8);
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.3s ease;
-  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--border-color-strong);
+  border-radius: var(--radius-pill);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-xs);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
 }
 
 .checkbox.checked {
-  background: var(--accent-color);
-  border-color: var(--accent-color);
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--action-primary-fg);
 }
 
 .checkmark {
-  color: white;
-  font-size: 14px;
-  font-weight: bold;
+  display: inline-flex;
+  color: inherit;
 }
 
 .video-info {
-  padding: 12px;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  padding: var(--spacing-sm) var(--spacing-md) var(--spacing-md);
 }
 
 .video-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.3;
   display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
 }
 
 .video-series {
-  margin: 0;
-  font-size: 12px;
-  color: var(--accent-color);
-  font-weight: 500;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
 }
 
 .video-duration {
-  margin: 0;
-  font-size: 11px;
   color: var(--text-secondary);
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .empty-state {
-  padding: 40px 20px;
-  text-align: center;
+  margin: var(--spacing-md);
+  padding: var(--spacing-xl) var(--spacing-lg);
+  border: 1px dashed var(--border-color-strong);
+  border-radius: var(--radius-lg);
   color: var(--text-secondary);
+  text-align: center;
 }
 
 .empty-state p {
   margin: 0;
-  font-size: 14px;
-}
-
-/* 响应式设计 */
-@media (max-width: 768px) {
-  .video-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 12px;
-    padding: 16px;
-  }
-  
-  .video-thumbnail {
-    height: 100px;
-  }
-  
-  .video-selector-header {
-    flex-direction: column;
-    gap: 8px;
-    align-items: flex-start;
-  }
+  font-size: var(--font-size-base);
 }
 </style>

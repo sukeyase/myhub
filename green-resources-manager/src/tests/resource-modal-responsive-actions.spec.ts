@@ -1,13 +1,76 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import postcss from 'postcss'
+import postcss, { type Root } from 'postcss'
+import { compileStyle, parse } from '@vue/compiler-sfc'
+import { compile } from 'sass'
 
 const source = (file: string) => readFileSync(resolve(file), 'utf8')
 const dialog = source('src/components/ResourcesEditDialog.vue')
 const form = source('src/components/ResourceMetadataForm.vue')
 const tags = source('src/components/TagSelectionPanel.vue')
 const cssRule = (text: string, selector: string) => text.slice(text.indexOf('<style')).split(`${selector} {`)[1]?.split('}')[0] || ''
+
+function componentCss(text: string, filename: string): Root {
+  const parsed = parse(text, { filename })
+  if (parsed.errors.length) throw parsed.errors[0]
+  expect(parsed.descriptor.styles).toHaveLength(1)
+  const style = parsed.descriptor.styles[0]!
+  const compiled = compileStyle({
+    source: style.content, filename, id: 'resource-modal-actions', scoped: false,
+    preprocessLang: style.lang as 'scss' | undefined,
+  })
+  if (compiled.errors.length) throw compiled.errors[0]
+  return postcss.parse(compiled.code)
+}
+
+const dialogCss = componentCss(dialog, 'ResourcesEditDialog.vue')
+const formCss = componentCss(form, 'ResourceMetadataForm.vue')
+const tagsCss = componentCss(tags, 'TagSelectionPanel.vue')
+const buttonCss = postcss.parse(compile(resolve('src/styles/components/button.scss')).css)
+const tokensCss = postcss.parse(source('src/styles/base/tokens.css'))
+const defaultRoles: Record<string, string> = {}
+tokensCss.walkRules(rule => {
+  if (rule.parent?.type !== 'root' || rule.selector !== ':root') return
+  rule.nodes.forEach(node => { if (node.type === 'decl') defaultRoles[node.prop] = node.value })
+})
+
+// These are compiled-CSS consumers, with explicit state/media selection.
+// They verify authored roles and floors; native painting remains a runtime gate.
+function actionValues(root: Root, classes: string, states: string[] = [], reduced = false): Record<string, string> {
+  const element = document.createElement('button')
+  element.className = classes
+  states.forEach(state => element.setAttribute(`data-state-${state}`, ''))
+  const values: Record<string, string> = {}
+  root.walkRules(rule => {
+    if (rule.parent?.type !== 'root') {
+      if (rule.parent?.type !== 'atrule' || rule.parent.name !== 'media') return
+      const activeMedia = rule.parent.params === '(hover: hover)' && states.includes('hover') ||
+        rule.parent.params === '(prefers-reduced-motion: reduce)' && reduced
+      if (!activeMedia) return
+    }
+    if (!rule.selectors.some(selector => !selector.includes('::') && !selector.includes(':deep(') && element.matches(
+      selector.replace(/:(focus-visible|hover|active)\b/g, '[data-state-$1]'),
+    ))) return
+    rule.nodes.forEach(node => { if (node.type === 'decl') values[node.prop] = node.value })
+  })
+  return values
+}
+
+function roleValue(value: string | undefined, localRoles: Record<string, string> = {}, depth = 0): string {
+  expect(value, 'required CSS value').toBeDefined()
+  if (depth > 12) throw new Error('Circular CSS role')
+  const variable = /^var\(\s*(--[\w-]+)\s*(?:,([\s\S]*))?\)$/.exec(value!.trim())
+  if (!variable) return value!.trim()
+  return roleValue(localRoles[variable[1]!] ?? defaultRoles[variable[1]!] ?? variable[2]?.trim(), localRoles, depth + 1)
+}
+
+function defaultPixels(value: string | undefined): number {
+  const length = /^(\d+(?:\.\d+)?)(px|rem)$/.exec(roleValue(value))
+  expect(length, 'native target floor in px or rem').not.toBeNull()
+  // useAppearance uses 16px * fontScale. This is the default fontScale=1 contract.
+  return Number(length![1]) * (length![2] === 'rem' ? 16 : 1)
+}
 
 // These assert authored layout contracts, not computed geometry or native screenshots.
 describe('resource modal responsive/action source contracts', () => {
@@ -34,23 +97,63 @@ describe('resource modal responsive/action source contracts', () => {
     expect(fallback).not.toContain('margin: 20px')
   })
   it('reserves solid primary for Confirm and makes form utilities secondary', () => {
-    expect(cssRule(dialog, '.btn-confirm')).toContain('background: var(--color-primary)')
-    expect(cssRule(dialog, '.btn-confirm')).toContain('color: var(--action-primary-fg)')
-    for (const selector of ['.btn-browse', '.btn-cover-action']) {
-      expect(cssRule(form, selector)).toContain('background: var(--action-secondary-bg)')
-      expect(cssRule(form, selector)).toContain('color: var(--action-secondary-fg)')
-      expect(cssRule(form, selector)).not.toContain('color: white')
+    for (const [states, fill] of [
+      [[], '--color-primary'], [['hover'], '--color-primary-hover'], [['active'], '--color-primary-active'],
+    ] as const) {
+      const confirm = actionValues(dialogCss, 'btn-confirm', [...states])
+      expect(roleValue(confirm.background)).toBe(roleValue(`var(${fill})`))
+      expect(roleValue(confirm.color)).toBe(roleValue('var(--action-primary-fg)'))
     }
+    for (const classes of ['btn-browse', 'btn-cover-action']) {
+      const utility = actionValues(formCss, classes)
+      expect(roleValue(utility.background)).toBe(roleValue('var(--action-secondary-bg)'))
+      expect(roleValue(utility.color)).toBe(roleValue('var(--text-primary)'))
+      expect(roleValue(utility.background)).not.toBe(roleValue('var(--color-primary)'))
+    }
+    const cancel = actionValues(dialogCss, 'btn-cancel')
+    expect(roleValue(cancel.background)).toBe(roleValue('var(--action-secondary-bg)'))
+    expect(roleValue(cancel.color)).toBe(roleValue('var(--text-primary)'))
+    const selectedTag = actionValues(tagsCss, 'tag-item-btn tag-item-selected')
+    for (const states of [[], ['hover']]) {
+      const tag = actionValues(tagsCss, 'tag-item-btn tag-item-selected', states)
+      expect(roleValue(tag.color)).toBe(roleValue('var(--text-primary)'))
+    }
+    expect(roleValue(selectedTag.background)).toBe(roleValue('var(--color-primary-soft)'))
+    expect(roleValue(selectedTag['border-color'])).toBe(roleValue('var(--color-primary)'))
     expect(form).not.toContain('background: #ef4444')
-    expect(cssRule(tags, '.tag-item-selected')).toContain('color: var(--text-primary)')
   })
   it('retains visible keyboard focus, 44px targets and reduced-motion support', () => {
-    for (const text of [dialog, form, tags]) {
-      expect(text).toContain('min-height: 44px')
-      expect(text).toContain(':focus-visible')
-      expect(text).toContain('outline: 2px solid var(--color-primary)')
-      expect(text).toContain('@media (prefers-reduced-motion: reduce)')
+    for (const [root, classes] of [
+      [dialogCss, 'btn-confirm'], [dialogCss, 'btn-cancel'], [dialogCss, 'btn-close'],
+      [formCss, 'btn-browse'], [formCss, 'btn-cover-action'], [formCss, 'btn-auto-detect'],
+      [tagsCss, 'tag-item-btn tag-item-selected'],
+    ] as const) {
+      const values = actionValues(root, classes, ['focus-visible'])
+      expect(defaultPixels(values['min-block-size'] ?? values['min-height']), classes).toBeGreaterThanOrEqual(44)
+      expect(values.outline, classes).toBe('2px solid var(--color-primary)')
+      expect(values['outline-offset'], classes).toBe('2px')
+      // Every consumer is covered by the actual global preference rule, even
+      // when a component intentionally has no transition/animation of its own.
+      expect(actionValues(tokensCss, classes, [], true), classes).toMatchObject({
+        'animation-duration': '0.01ms', 'animation-iteration-count': '1',
+        'transition-duration': '0.01ms', 'scroll-behavior': 'auto',
+      })
     }
+    for (const classes of ['btn-confirm', 'btn-cancel', 'btn-close']) {
+      expect(actionValues(buttonCss, classes, [], true).transition).toBe('none')
+    }
+    for (const classes of ['btn-browse', 'btn-cover-action', 'btn-auto-detect']) {
+      expect(actionValues(formCss, classes, [], true).transition).toBe('none')
+    }
+    const preferencePriority: Record<string, boolean> = {}
+    tokensCss.walkAtRules('media', media => {
+      if (media.params !== '(prefers-reduced-motion: reduce)') return
+      media.walkDecls(declaration => { preferencePriority[declaration.prop] = Boolean(declaration.important) })
+    })
+    expect(preferencePriority).toMatchObject({
+      'animation-duration': true, 'animation-iteration-count': true,
+      'transition-duration': true, 'scroll-behavior': true,
+    })
     expect(tags).not.toContain('debug-info')
   })
   it.each([['a', 'light'], ['b', 'light'], ['d', 'light'], ['a', 'dark'], ['b', 'dark'], ['d', 'dark'], ['dark', 'dark']])('%s/%s primary foreground exceeds 4.5:1 in every button state', (theme, scheme) => {

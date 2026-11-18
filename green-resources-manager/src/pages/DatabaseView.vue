@@ -24,13 +24,14 @@
         illustration-semantic="error"
       />
       <template v-else>
-        <nav class="table-nav">
+        <nav class="table-nav" aria-label="数据库表">
           <button
             v-for="(table, index) in tables"
             :key="table.tableName"
             type="button"
             class="table-nav-item"
             :class="{ active: activeTable === table.tableName }"
+            :aria-pressed="activeTable === table.tableName"
             :data-table-index="index"
             @click="activeTable = table.tableName"
           >
@@ -39,7 +40,7 @@
         </nav>
         <div v-if="currentTable" class="database-section">
           <h3>表: {{ currentTable.tableName }}</h3>
-          <div v-if="currentTable.rows && currentTable.rows.length && Object.keys(currentTable.rows[0] || {}).length > 0" class="table-wrap">
+          <div v-if="currentTable.rows && currentTable.rows.length && Object.keys(currentTable.rows[0] || {}).length > 0" class="table-wrap" tabindex="0" role="region" :aria-label="currentTable.tableName + ' 数据表'">
             <!-- 编辑模式提示 -->
             <div v-if="canEditRows" class="edit-mode-hint">
               双击单元格可编辑。编辑前请备份存档。
@@ -337,120 +338,123 @@ onBeforeUnmount(() => { disposed = true })
 
 <style scoped>
 .database-view {
-  height: 100%;
-  overflow-y: auto;
-  background: var(--bg-primary);
+  display: grid;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--bg-page);
+  color: var(--text-primary);
 }
 
 .database-content {
-  width: 100%;
-  height: 100%;
-  padding: var(--spacing-md);
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
+  min-inline-size: 0;
+  min-block-size: 0;
+  box-sizing: border-box;
+  padding: var(--spacing-md);
   overflow: hidden;
 }
 
 .edit-mode-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--spacing-sm);
+  min-block-size: var(--control-min-block-size);
   cursor: pointer;
-  user-select: none;
 }
 
-.edit-mode-label {
-  color: var(--text-primary);
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
+.edit-mode-label { font-size: var(--font-size-sm); line-height: var(--line-height-base); }
 
 .table-nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-md);
-  padding-bottom: var(--spacing-sm);
-  border-bottom: 2px solid var(--border-color);
-  flex-shrink: 0;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-inline-size: 0;
+  padding: var(--spacing-xs);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg);
+  background: var(--surface-chrome-background, var(--bg-card));
 }
 
 .table-nav-item {
-  padding: var(--spacing-sm) var(--spacing-lg);
-  border: none;
+  flex: none;
+  min-block-size: var(--control-min-block-size);
+  padding: var(--control-padding-block) var(--control-padding-inline);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--bg-tertiary);
+  background: transparent;
   color: var(--text-secondary);
-  font-size: 0.95rem;
-  cursor: pointer;
+  font: inherit;
+  font-size: var(--control-font-size);
+  line-height: var(--control-line-height);
   white-space: nowrap;
-  transition: background 0.2s, color 0.2s;
+  cursor: pointer;
 }
 
-.table-nav-item:hover {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-}
-
-.table-nav-item.active {
-  background: var(--accent-color, #4a90e2);
-  color: var(--action-accent-fg);
-}
+.table-nav-item:hover { background: var(--action-secondary-hover); color: var(--text-primary); }
+.table-nav-item.active { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--text-primary); }
+.table-nav-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 
 .database-section {
-  flex: 1;
-  min-height: 0;
-  background: var(--bg-secondary);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-lg);
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-color);
+  flex: 1 1 auto;
+  gap: var(--spacing-md);
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--spacing-md);
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
   overflow: hidden;
 }
 
 .database-section h3 {
-  font-size: 1.1rem;
+  flex: none;
+  margin: 0;
   color: var(--text-primary);
-  margin: 0 0 var(--spacing-md) 0;
-  padding-bottom: var(--spacing-sm);
-  border-bottom: 2px solid var(--border-color);
-  flex-shrink: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
 }
 
 .table-wrap {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 0;
   overflow: auto;
-  flex: 1;
-  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
+
+.table-wrap:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 
 .edit-mode-hint {
+  margin-block-end: var(--spacing-md);
   padding: var(--spacing-sm) var(--spacing-md);
-  margin-bottom: var(--spacing-md);
-  background: color-mix(in srgb, var(--accent-color, #4a90e2) 15%, var(--bg-secondary));
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--status-info-soft);
   color: var(--text-primary);
-  border-radius: var(--radius-md);
-  font-size: 0.9rem;
-  border-left: 3px solid var(--accent-color, #4a90e2);
-  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
 }
 
-.database-data-table :deep(.fun-data-table__table) {
-  min-width: 36rem;
-}
-
-.database-data-table :deep(.fun-data-table__table th) {
-  white-space: nowrap;
-}
+/* The named native region owns table scrolling, including wide column sets. */
+.database-data-table :deep(.fun-data-table__wrap) { overflow: visible; }
+.database-data-table :deep(.fun-data-table__table) { min-inline-size: 36rem; }
+.database-data-table :deep(.fun-data-table__table th) { white-space: nowrap; }
 
 .db-json-cell {
-  font-size: 0.85rem;
-
-  /* 单元格的最大高度，防止数据过长 */
-  max-height: 800px;
+  max-block-size: 50rem;
   overflow: auto;
+  font-size: var(--font-size-sm);
 }
 </style>

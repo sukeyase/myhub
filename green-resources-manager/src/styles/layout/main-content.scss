@@ -1,47 +1,67 @@
-// 主内容区域样式
+// HTML plugin compatibility only; main.scss supplies the .plugin-view-body scope.
+// These two defaults match the public plugin sidebar adapter's reserved tracks.
 .main-content {
-  flex: 1;
-  margin-left: 280px;
-  padding-top: 40px; /* 为固定标签栏留出空间 */
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  min-height: 100vh;
-  min-width: 0;
-  transition: background-color var(--transition-slow) ease, margin-left var(--transition-slow) ease;
-}
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: 0;
+  block-size: 100%;
+  margin-inline-start: var(--plugin-navigation-space, 280px);
+  padding-block-start: var(--plugin-titlebar-space, 40px);
+  background: var(--bg-page);
+  color: var(--text-primary);
 
-/* 当有标签页时，移除左侧边距（因为侧边栏被隐藏） */
-.main-content.with-tabs {
-  margin-left: 0;
+  &.with-tabs {
+    margin-inline-start: 0;
+  }
 }
 
 .content-header {
-  background: var(--bg-secondary);
-  padding: 30px 40px;
-  border-bottom: 1px solid var(--border-color);
-  box-shadow: 0 2px 4px var(--shadow-light);
-  transition: background-color var(--transition-slow) ease, border-color var(--transition-slow) ease, box-shadow var(--transition-slow) ease;
+  grid-row: 1;
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-lg) var(--spacing-2xl);
+  border-block-end: 1px solid var(--border-color);
+  background: var(--bg-card);
+
+  h2,
+  p {
+    min-inline-size: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
 
   h2 {
     color: var(--text-primary);
-    font-size: 2rem;
-    font-weight: 700;
-    margin-bottom: 8px;
-    transition: color var(--transition-slow) ease;
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
   }
 
   p {
     color: var(--text-secondary);
-    font-size: 1.1rem;
-    transition: color var(--transition-slow) ease;
+    font-size: var(--font-size-base);
+    line-height: var(--line-height-base);
   }
 }
 
 .content-body {
-  flex: 1;
-  padding: 0 2px 0 0; // 为右侧主滚动条留出微小呼吸空间
-  background: var(--bg-primary);
-  transition: background-color var(--transition-slow) ease;
+  grid-row: 2;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--spacing-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: var(--bg-page);
 }
 
+// Plugin HTML can be narrower than the app window when navigation is docked.
+@container (max-width: 48rem) {
+  .content-header,
+  .content-body {
+    padding: var(--spacing-md);
+  }
+}

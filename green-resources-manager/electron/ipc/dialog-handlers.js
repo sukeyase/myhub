@@ -28,102 +28,40 @@ const { resolvePageImportPolicy } = require('../services/import-policy')
 const sourceToken = require('../services/import-source-token')
 const draftSession = require('../services/import-draft-session')
 
-/**
- * 处理默认路径，将其转换为绝对路径并验证。
- * @param {string|null} defaultPath - 默认路径。
- * @returns {string|undefined} 处理后的绝对路径或 undefined。
- */
-function processDefaultPath(defaultPath) {
-  if (!defaultPath) {
-    return undefined
+// A native chooser needs a directory, even when its caller remembers a file.
+// Only an absent screenshot destination may be created; other presets are read-only.
+function resolveChooserDirectory(preset, createDestination = false) {
+  if (typeof preset !== 'string' || preset.length === 0) return undefined
+
+  function inspect(candidate) {
+    try {
+      return fs.statSync(candidate)
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+      throw error
+    }
   }
 
   try {
-    const normalizedPath = path.normalize(defaultPath)
+    const requested = path.resolve(preset)
+    const entry = inspect(requested)
+    if (entry?.isDirectory()) return requested
 
-    // 将相对路径转换为绝对路径
-    let absolutePath = normalizedPath
-    if (!path.isAbsolute(normalizedPath)) {
-      // 如果是相对路径，基于应用目录
-      absolutePath = path.join(process.cwd(), normalizedPath)
-    }
-
-    // 检查路径是否存在
-    if (fs.existsSync(absolutePath)) {
-      const stats = fs.statSync(absolutePath)
-      if (stats.isDirectory()) {
-        // 使用绝对路径作为 defaultPath
-        return absolutePath
-      } else {
-        // 如果路径是文件，使用其父目录
-        const parentDir = path.dirname(absolutePath)
-        if (fs.existsSync(parentDir) && fs.statSync(parentDir).isDirectory()) {
-          return parentDir
-        }
-      }
-    } else {
-      // 如果路径不存在，尝试使用父目录
-      const parentDir = path.dirname(absolutePath)
-      if (fs.existsSync(parentDir) && fs.statSync(parentDir).isDirectory()) {
-        return parentDir
-      }
-    }
-  } catch (error) {
-    console.warn('处理默认路径时出错:', error)
-  }
-
-  return undefined
-}
-
-/**
- * 处理截图目录路径，支持自动创建目录。
- * @param {string|null} screenshotDir - 截图目录路径。
- * @returns {string|undefined} 处理后的绝对路径或 undefined。
- */
-function processScreenshotDir(screenshotDir) {
-  if (!screenshotDir) {
-    return undefined
-  }
-
-  try {
-    const normalizedPath = path.normalize(screenshotDir)
-
-    // 将相对路径转换为绝对路径
-    let absolutePath = normalizedPath
-    if (!path.isAbsolute(normalizedPath)) {
-      absolutePath = path.join(process.cwd(), normalizedPath)
-    }
-
-    // 检查路径是否存在
-    if (fs.existsSync(absolutePath)) {
-      const stats = fs.statSync(absolutePath)
-      if (stats.isDirectory()) {
-        return absolutePath
-      } else {
-        // 如果路径是文件，使用其父目录
-        const parentDir = path.dirname(absolutePath)
-        if (fs.existsSync(parentDir) && fs.statSync(parentDir).isDirectory()) {
-          return parentDir
-        }
-      }
-    } else {
-      // 如果路径不存在，尝试创建目录
+    if (!entry && createDestination) {
       try {
-        fs.mkdirSync(absolutePath, { recursive: true })
-        return absolutePath
-      } catch (mkdirError) {
-        // 如果创建失败，尝试使用父目录
-        const parentDir = path.dirname(absolutePath)
-        if (fs.existsSync(parentDir) && fs.statSync(parentDir).isDirectory()) {
-          return parentDir
-        }
+        fs.mkdirSync(requested, { recursive: true })
+        if (inspect(requested)?.isDirectory()) return requested
+      } catch (_) {
+        // A denied or raced creation may still leave the immediate parent usable.
       }
     }
-  } catch (error) {
-    console.warn('处理截图目录路径时出错:', error)
-  }
 
-  return undefined
+    const parent = path.dirname(requested)
+    return inspect(parent)?.isDirectory() ? parent : undefined
+  } catch (error) {
+    console.warn('[file-chooser] Unable to resolve directory preset:', error)
+    return undefined
+  }
 }
 
 /**
@@ -175,9 +113,9 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
   }
 
   secureHandle(ipcMain, 'select-image-file', (_event, defaultPath) =>
-    chooseFile('选择图片', [images, everything], processDefaultPath(defaultPath)))
+    chooseFile('选择图片', [images, everything], resolveChooserDirectory(defaultPath)))
   secureHandle(ipcMain, 'select-screenshot-image', (_event, screenshotDir) =>
-    chooseFile('选择截图作为封面', [images, everything], processScreenshotDir(screenshotDir)))
+    chooseFile('选择截图作为封面', [images, everything], resolveChooserDirectory(screenshotDir, true)))
 
   secureHandle(ipcMain, 'select-folder', async () => {
     try {
@@ -203,7 +141,7 @@ function registerIpcHandlers(ipcMain, getMainWindow, dialog) {
         choices.push(everything)
       }
     }
-    return chooseFile(title, choices.length ? choices : [everything], processDefaultPath(defaultPath))
+    return chooseFile(title, choices.length ? choices : [everything], resolveChooserDirectory(defaultPath))
   })
 
 

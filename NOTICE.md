@@ -3,7 +3,6 @@
 myhub（我的仓库） is maintained by sukeyase.
 
 - Original myhub code is licensed under the accompanying MIT license. This grant covers material owned by its contributors.
-- Some legacy theme presets, navigation and reader layouts, and resource dialog styles are adapted from GreenResourcesManager. Copyright (c) 2024 YanChenXiang. The applicable original terms are in [LICENSE.upstream.txt](LICENSE.upstream.txt). Relevant source files identify their modified portions.
 - Electron, Chromium, Vue and other dependencies retain the licenses and notices supplied by their authors. Windows packages retain Electron and Chromium notices in their original distribution locations.
 - Ruffle is distributed under its own license in `third-party/ruffle-nightly-2025_12_20-windows-x86_64/` in the Windows package and `green-resources-manager/src/third-party/` in the source tree.
 - The EPUB reader design references [vue-epub-reader](https://github.com/lyh-create/vue-epub-reader). The packaged EPUB dependency retains its own license.

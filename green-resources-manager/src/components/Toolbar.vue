@@ -93,6 +93,44 @@ function normalizeLayoutScale(value) {
   return Math.min(150, Math.max(15, value))
 }
 
+// The legacy text props are adapters into the same item stream as configured controls.
+const defaultButtonDefinitions = [
+  { textProp: 'addButtonText', action: 'add-item', icon: 'plus', buttonType: 'primary' },
+  { textProp: 'addFolderButtonText', action: 'add-folder', icon: 'folder', buttonType: 'secondary' },
+  { textProp: 'importBookmarkButtonText', action: 'import-bookmark', icon: 'bookmark', buttonType: 'secondary' }
+]
+const dedicatedButtonEvents = new Set(defaultButtonDefinitions.map(({ action }) => action))
+const itemRegions = new Map([
+  ['button', 'left'],
+  ['search', 'left'],
+  ['multi-select', 'right'],
+  ['layout', 'right'],
+  ['sort', 'right']
+])
+
+function* defaultToolbarItems(toolbar) {
+  for (const { textProp, ...button } of defaultButtonDefinitions) {
+    const label = toolbar[textProp]
+    if (label) yield { type: 'button', label, ...button }
+  }
+  if (toolbar.searchPlaceholder) {
+    yield { type: 'search', placeholder: toolbar.searchPlaceholder, action: 'search' }
+  }
+  yield { type: 'multi-select' }
+  if (toolbar.showLayoutControl) yield { type: 'layout' }
+  if (toolbar.sortOptions?.length) yield { type: 'sort' }
+}
+
+function projectToolbarItems(toolbar) {
+  const regions = { left: [], right: [] }
+  const source = toolbar.items?.length ? toolbar.items : defaultToolbarItems(toolbar)
+  for (const item of source) {
+    const region = itemRegions.get(item.type)
+    if (region) regions[region].push(item)
+  }
+  return regions
+}
+
 export default {
   name: 'Toolbar',
   components: {
@@ -176,66 +214,14 @@ export default {
     clearSearchLabel() {
       return i18n.global.t('search.clearSearch')
     },
+    toolbarProjection() {
+      return projectToolbarItems(this)
+    },
     leftItems() {
-      if (this.items && this.items.length > 0) {
-        return this.items.filter(item => {
-          return item.type === 'button' || item.type === 'search'
-        })
-      }
-      
-      const result = []
-      if (this.addButtonText) {
-        result.push({
-          type: 'button',
-          label: this.addButtonText,
-          action: 'add-item',
-          icon: 'plus',
-          buttonType: 'primary'
-        })
-      }
-      if (this.addFolderButtonText) {
-        result.push({
-          type: 'button',
-          label: this.addFolderButtonText,
-          action: 'add-folder',
-          icon: 'folder',
-          buttonType: 'secondary'
-        })
-      }
-      if (this.importBookmarkButtonText) {
-        result.push({
-          type: 'button',
-          label: this.importBookmarkButtonText,
-          action: 'import-bookmark',
-          icon: 'bookmark',
-          buttonType: 'secondary'
-        })
-      }
-      if (this.searchPlaceholder) {
-        result.push({
-          type: 'search',
-          placeholder: this.searchPlaceholder,
-          action: 'search'
-        })
-      }
-      return result
+      return this.toolbarProjection.left
     },
     rightItems() {
-      if (this.items && this.items.length > 0) {
-        return this.items.filter(item => {
-          return item.type === 'multi-select' || item.type === 'layout' || item.type === 'sort'
-        })
-      }
-      
-      const result = []
-      result.push({ type: 'multi-select' })
-      if (this.showLayoutControl) {
-        result.push({ type: 'layout' })
-      }
-      if (this.sortOptions && this.sortOptions.length > 0) {
-        result.push({ type: 'sort' })
-      }
-      return result
+      return this.toolbarProjection.right
     }
   },
   data() {
@@ -271,16 +257,9 @@ export default {
       return item.type
     },
     handleButtonClick(item) {
-      console.log(`🔘 Toolbar 按钮被点击: ${item.label}, action: ${item.action}`)
       this.$emit('button-click', item)
-      
-      if (item.action === 'add-item') {
-        this.$emit('add-item')
-      } else if (item.action === 'add-folder') {
-        this.$emit('add-folder')
-      } else if (item.action === 'import-bookmark') {
-        this.$emit('import-bookmark')
-      }
+      // Generic handlers run first; only the three public shortcut actions get a second event.
+      if (dedicatedButtonEvents.has(item.action)) this.$emit(item.action)
     },
     handleToggleMultiSelect() {
       this.$emit('toggle-multi-select')

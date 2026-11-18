@@ -44,6 +44,55 @@ function setApplicationExitCoordinator(coordinator) {
   applicationExit = coordinator
 }
 
+// Startup work belongs to this BrowserWindow, never to a later singleton value.
+function startMainWindowContent(window, isDev, indexPath) {
+  let disposed = false
+  let retryTimer = null
+  const isCurrent = () => !disposed && mainWindow === window && !window.isDestroyed()
+  window.once('closed', () => {
+    disposed = true
+    if (retryTimer !== null) clearTimeout(retryTimer)
+    retryTimer = null
+  })
+  window.once('ready-to-show', () => {
+    if (!isCurrent()) return
+    window.show()
+    if (isDev) window.webContents.openDevTools()
+  })
+
+  async function openDevelopment(retriesLeft) {
+    if (!isCurrent()) return
+    try {
+      await window.loadURL('http://localhost:5173')
+    } catch (error) {
+      console.error('[main-window] Development entry load failed:', error)
+      if (!isCurrent() || retriesLeft === 0) return
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        void openDevelopment(retriesLeft - 1)
+      }, 2000)
+    }
+  }
+
+  async function openProduction() {
+    if (!isCurrent()) return
+    const fs = require('fs')
+    try {
+      // The existing main-page policy admits only this canonical entry.
+      if (!fs.statSync(indexPath).isFile()) {
+        console.error('[main-window] Production entry is not a file:', indexPath)
+        return
+      }
+      await window.loadFile(indexPath)
+    } catch (error) {
+      console.error('[main-window] Production entry could not be opened:', indexPath, error)
+    }
+  }
+
+  if (isDev) void openDevelopment(1)
+  else void openProduction()
+}
+
 /**
  * 创建主窗口
  * @param {boolean} isDev - 是否为开发环境
@@ -133,67 +182,6 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
   // 默认拒绝新窗口（外部网站必须经主进程受控 shell.openExternal 打开）
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
-  // 加载应用
-  console.log('当前环境:', isDev ? '开发环境' : '生产环境')
-  
-  if (isDev) {
-    // 开发环境：加载Vite开发服务器
-    console.log('正在加载: http://localhost:5173')
-    mainWindow.loadURL('http://localhost:5173').catch(err => {
-      console.error('加载失败:', err)
-      // 如果Vite服务器还没启动，等待一下再重试
-      setTimeout(() => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.loadURL('http://localhost:5173').catch(console.error)
-        }
-      }, 2000)
-    })
-  } else {
-    // ============================================================================
-    // 生产环境：加载构建后的文件
-    // ============================================================================
-    // 
-    // 【修复后的正确代码】
-    // ✅ 使用 appPath 构建路径，确保在打包后也能正确找到文件
-    //（indexPath 已在 createMainWindow 顶部计算，供 will-navigate 精确白名单复用）
-    console.log('应用路径:', appPath)
-    console.log('正在加载文件:', indexPath)
-    
-    // 检查文件是否存在（用于调试和错误提示）
-    const fs = require('fs')
-    if (!fs.existsSync(indexPath)) {
-      console.error('错误: 找不到 index.html 文件:', indexPath)
-      // 尝试备用路径（相对于当前文件位置，仅作为最后的备用方案）
-      // ⚠️ 注意：这个备用路径在打包后通常不会工作，但保留用于调试
-      const altPath = path.join(__dirname, '../../dist/index.html')
-      console.log('尝试备用路径:', altPath)
-      if (fs.existsSync(altPath)) {
-        mainWindow.loadFile(altPath)
-      } else {
-        console.error('错误: 备用路径也不存在')
-        // 即使文件不存在也尝试加载，让 Electron 显示错误信息
-        mainWindow.loadFile(indexPath).catch(err => {
-          console.error('加载文件失败:', err)
-        })
-      }
-    } else {
-      // ✅ 文件存在，正常加载
-      mainWindow.loadFile(indexPath)
-    }
-  }
-
-  // 窗口准备好后显示
-  mainWindow.once('ready-to-show', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show()
-      
-      // 开发环境下自动打开开发者工具
-      if (isDev) {
-        mainWindow.webContents.openDevTools()
-      }
-    }
-  })
-  
   // 检查 electronAPI 是否已加载（用于调试 + Round 21A 冒烟标记）
   mainWindow.webContents.once('did-finish-load', () => {
     // 在页面加载完成后，检查 electronAPI 是否可用，并把结果返回给主进程
@@ -293,6 +281,8 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
     // 可以在这里添加窗口大小变化的处理逻辑
   })
 
+  // Subscribe to trust, smoke and close events before beginning any navigation.
+  startMainWindowContent(mainWindow, isDev, indexPath)
   return mainWindow
 }
 

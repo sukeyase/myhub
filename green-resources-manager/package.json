@@ -94,10 +94,6 @@
         "to": "LICENSE.application.txt"
       },
       {
-        "from": "../LICENSE.upstream.txt",
-        "to": "LICENSE.upstream.txt"
-      },
-      {
         "from": "../NOTICE.md",
         "to": "NOTICE.md"
       },

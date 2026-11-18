@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
@@ -126,6 +126,14 @@ async function clickMenuKey(wrapper: VueWrapper, key: string): Promise<void> {
   menuItemDom(item.label).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   await nextTick()
   await flushPromises()
+}
+
+function terminationButton(label: string) {
+  const dialog = document.querySelector<HTMLElement>('.resource-terminate-dialog[role="dialog"]')
+  const button = Array.from(dialog?.querySelectorAll('button') ?? [])
+    .find(candidate => candidate.textContent?.trim() === label || candidate.getAttribute('aria-label') === label)
+  if (!button) throw new Error('Missing termination button: ' + label)
+  return new DOMWrapper(button)
 }
 
 function deferred<T>() {
@@ -284,7 +292,6 @@ async function mountGrv(resources: BaseResources[] = []) {
         TextReader: simpleStub(),
         EbookReader: simpleStub(),
         ContentView: simpleStub(),
-        PathUpdateDialog: simpleStub(),
         ScraperUpdateDialog: simpleStub(),
         ResourceFolderEditDialog: simpleStub(),
         ExpandableResourceFolderCard: simpleStub(),
@@ -319,6 +326,77 @@ async function mountGrv(resources: BaseResources[] = []) {
 }
 
 describe('running executable context-menu state projection', () => {
+  it('projects a pending path comparison without probing or saving either path', async () => {
+    const game = makeResource('Game', 'path-presentation', { name: '路径展示 #100%', resourcePath: '' })
+    const oldPath = 'C:\\旧目录\\app #100%.exe'
+    const newPath = 'D:\\新目录\\app #100%.exe'
+    Object.assign(game, { executablePath: { value: oldPath } })
+    const mounted = await mountGrv([game])
+    const effects = [mounted.api.resolveResourcePath, mounted.api.getFileStats,
+      mounted.api.sqliteSaveResource, mounted.api.sqliteSavePageResources]
+    effects.forEach(effect => effect.mockClear())
+    mounted.wrapper.vm.pathUpdateInfo = { existingItem: game, newPath, newFileName: 'app #100%.exe' }
+    mounted.wrapper.vm.showPathUpdateDialog = true
+    await nextTick()
+    await flushPromises()
+
+    const dialog = document.querySelector<HTMLElement>('.path-update-dialog')!
+    expect(dialog.getAttribute('aria-label')).toBe('更新游戏路径')
+    expect(dialog.textContent).toContain('路径展示 #100%')
+    expect(Array.from(dialog.querySelectorAll('code')).map(element => element.textContent)).toEqual([oldPath, newPath])
+    effects.forEach(effect => expect(effect).not.toHaveBeenCalled())
+    expect(BaseResources.extractPrimitiveValue(game.resourcePath)).toBe('')
+    expect((game as any).executablePath.value).toBe(oldPath)
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(document.querySelector('.path-update-dialog')).toBeNull()
+    effects.forEach(effect => expect(effect).not.toHaveBeenCalled())
+  })
+
+  it('opens the shared termination sheet from the real menu and releases focus for every dismissal', async () => {
+    const game = makeResource('Game', 'modal-focus-target')
+    const mounted = await mountGrv([game])
+    useGameRunningStore().addRunningGame({ id: 'modal-focus-target', pid: 4481, windowTitles: [], gameName: 'Focus target' })
+    const opener = resourceCard(mounted.wrapper, game).element as HTMLElement
+    opener.tabIndex = 0
+
+    for (const dismissal of ['Escape', '关闭', '取消', 'backdrop']) {
+      opener.focus()
+      await openResourceMenu(mounted.wrapper, game)
+      await clickMenuKey(mounted.wrapper, 'terminate')
+      const dialog = document.querySelector<HTMLElement>('.resource-terminate-dialog')!
+      expect(dialog.closest('.generic-resource-view')).toBeNull()
+      expect(dialog.getAttribute('aria-modal')).toBe('true')
+      expect(dialog.querySelector('.fun-modal__content')).not.toBeNull()
+      const cancel = terminationButton('取消').element
+      expect(document.activeElement).toBe(cancel)
+      expect(opener.closest('[inert]')).not.toBeNull()
+      const close = terminationButton('关闭').element
+      const confirm = terminationButton('确认结束').element
+      confirm.focus()
+      confirm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      expect(document.activeElement).toBe(close)
+      close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+      expect(document.activeElement).toBe(confirm)
+
+      if (dismissal === 'Escape') dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      else if (dismissal === 'backdrop') dialog.querySelector('.fun-modal__overlay')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      else await terminationButton(dismissal).trigger('click')
+      await nextTick()
+      expect(document.querySelector('.resource-terminate-dialog')).toBeNull()
+      expect(opener.closest('[inert]')).toBeNull()
+      expect(document.activeElement).toBe(opener)
+      expect(mounted.api.terminateGame).not.toHaveBeenCalled()
+    }
+
+    await openResourceMenu(mounted.wrapper, game)
+    await clickMenuKey(mounted.wrapper, 'terminate')
+    mounted.wrapper.unmount()
+    await nextTick()
+    expect(document.querySelector('.resource-terminate-dialog')).toBeNull()
+    expect(document.body.querySelector('[inert]')).toBeNull()
+  })
+
   it('projects only actual game/software executables and preserves normal launch/locale/card behavior', async () => {
     const game = makeResource('Game', 'menu-running-game', { name: 'QA menu game' })
     const software = makeResource('Software', 'menu-running-software', { name: 'QA menu software' })
@@ -344,14 +422,14 @@ describe('running executable context-menu state projection', () => {
     expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
     expect(toRaw(mounted.wrapper.vm.resourceToTerminate)).toBe(toRaw(game))
     expect(mounted.api.terminateGame).not.toHaveBeenCalled()
-    await mounted.wrapper.find('.modal-overlay .btn-cancel').trigger('click')
+    await terminationButton('取消').trigger('click')
     expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(false)
     expect(mounted.api.terminateGame).not.toHaveBeenCalled()
 
     await openResourceMenu(mounted.wrapper, game)
     await clickMenuKey(mounted.wrapper, 'terminate')
     mounted.api.terminateGame.mockResolvedValueOnce({ success: true, pid: 3201 })
-    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await terminationButton('确认结束').trigger('click')
     await flushPromises()
     expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
     expect(mounted.api.terminateGame).toHaveBeenCalledWith('C:\\QA\\menu-running-game.exe', 'QA menu game')
@@ -389,7 +467,7 @@ describe('running executable context-menu state projection', () => {
     expect(runningSoftwareItems.some((item) => item.key === 'launch')).toBe(false)
     await clickMenuKey(mounted.wrapper, 'terminate')
     expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
-    await mounted.wrapper.find('.modal-overlay .btn-cancel').trigger('click')
+    await terminationButton('取消').trigger('click')
     expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
 
     runningStore.addRunningGame({ id: 'menu-running-game', pid: 3203, windowTitles: [], gameName: 'QA menu game' })
@@ -547,7 +625,7 @@ describe('running executable context-menu state projection', () => {
     now.mockReturnValue(200)
     runningStore.addRunningGame({ id: 'menu-confirm-target', pid: 4401, windowTitles: [], gameName: 'QA replacement session' })
     toast.mockClear()
-    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await terminationButton('确认结束').trigger('click')
     await flushPromises()
     expect(toast).toHaveBeenCalledWith(...stateChangedToast())
     expect(mounted.api.terminateGame).not.toHaveBeenCalled()
@@ -559,7 +637,7 @@ describe('running executable context-menu state projection', () => {
     mounted.api.terminateGame.mockImplementationOnce(() => firstTermination.promise)
     await openResourceMenu(mounted.wrapper, game)
     await clickMenuKey(mounted.wrapper, 'terminate')
-    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await terminationButton('确认结束').trigger('click')
     expect(mounted.api.terminateGame).toHaveBeenCalledTimes(1)
 
     runningStore.removeRunningGame('menu-confirm-target')

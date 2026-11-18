@@ -441,6 +441,31 @@ const funPaginationStyle = compileScopedSfcStyle('components/common/AppPaginatio
 const buttonScssPath = path.resolve(sourceRoot, 'styles', 'components', 'button.scss')
 const buttonScssRoot = postcss.parse(compileSass(buttonScssPath).css, { from: buttonScssPath })
 
+// Public native actions combine a shared foundation with role declarations.
+// Match the consumer and its state, excluding unrelated system-preference rules,
+// then resolve only action-local variables so theme references remain asserted.
+function nativeActionValue(selector: string, property: string, state = ''): string {
+  const element = document.createElement('button')
+  element.className = selector.slice(1)
+  if (state) element.setAttribute(`data-state-${state}`, '')
+  if (state === 'active') element.setAttribute('data-state-hover', '')
+  const values: Record<string, string> = {}
+  buttonScssRoot.walkRules(rule => {
+    if (rule.parent?.type !== 'root' && !(
+      rule.parent?.type === 'atrule' && rule.parent.name === 'media' && rule.parent.params === '(hover: hover)'
+    )) return
+    if (!rule.selectors.some(candidate => element.matches(
+      candidate.replace(/:(focus-visible|focus|hover|active)\b/g, '[data-state-$1]'),
+    ))) return
+    rule.nodes.forEach(node => { if (node.type === 'decl') values[node.prop] = node.value })
+  })
+  expect(values[property], `${selector} ${state} ${property}`).toBeDefined()
+  return values[property]!.replace(/var\((--_action-[\w-]+)\)/g, (_, token: string) => {
+    expect(values[token], `${selector} local role ${token}`).toBeDefined()
+    return values[token]!
+  })
+}
+
 describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
   it('sRGB 对比度计算复现已知黑白与旧 D/B 辅助字结果，并拒绝非纯色输入', () => {
     expect(contrastRatio('#000000', '#ffffff')).toBe(21)
@@ -556,33 +581,28 @@ describe('A/B/D 按钮语义与纯色对比度（真实源 AST）', () => {
 
   it('共享 button.scss 的主按钮状态用 primary，次按钮保持中性并以 primary 标示 hover', () => {
     for (const selector of ['.btn-primary', '.btn-confirm', '.btn-play']) {
-      const primary = exactRule(buttonScssRoot, selector)
-      expectVariable(oneDeclaration(primary, 'background'), '--color-primary')
-      expect(oneDeclaration(primary, 'color')).toBe('var(--action-primary-fg)')
+      expectVariable(nativeActionValue(selector, 'background'), '--color-primary')
+      expect(nativeActionValue(selector, 'color')).toBe('var(--action-primary-fg)')
       expectVariable(
-        oneDeclaration(exactRule(buttonScssRoot, `${selector}:hover:not(:disabled)`), 'background'),
+        nativeActionValue(selector, 'background', 'hover'),
         '--color-primary-hover',
       )
       expectVariable(
-        oneDeclaration(exactRule(buttonScssRoot, `${selector}:active:not(:disabled)`), 'background'),
+        nativeActionValue(selector, 'background', 'active'),
         '--color-primary-active',
       )
-      expectValueUsesVariable(oneDeclaration(exactRule(buttonScssRoot, `${selector}:focus-visible`), 'outline'), '--color-primary')
+      expectValueUsesVariable(nativeActionValue(selector, 'outline', 'focus-visible'), '--color-primary')
     }
 
-    const secondary = exactRule(buttonScssRoot, '.btn-secondary')
-    expectVariable(oneDeclaration(secondary, 'background'), '--action-secondary-bg')
-    expectVariable(oneDeclaration(secondary, 'color'), '--action-secondary-fg')
-    const secondaryHover = exactRule(buttonScssRoot, '.btn-secondary:hover:not(:disabled)')
-    expectVariable(oneDeclaration(secondaryHover, 'background'), '--bg-tertiary')
-    expectVariable(oneDeclaration(secondaryHover, 'border-color'), '--color-primary')
+    expectVariable(nativeActionValue('.btn-secondary', 'background'), '--action-secondary-bg')
+    expectVariable(nativeActionValue('.btn-secondary', 'color'), '--action-secondary-fg')
+    expectVariable(nativeActionValue('.btn-secondary', 'background', 'hover'), '--action-secondary-hover')
+    expectVariable(nativeActionValue('.btn-secondary', 'border-color', 'hover'), '--color-primary')
 
-    const fileSelect = exactRule(buttonScssRoot, '.btn-select-file')
-    expectVariable(oneDeclaration(fileSelect, 'background'), '--bg-secondary')
-    expectVariable(oneDeclaration(fileSelect, 'color'), '--text-primary')
-    const fileSelectHover = exactRule(buttonScssRoot, '.btn-select-file:hover:not(:disabled)')
-    expectVariable(oneDeclaration(fileSelectHover, 'background'), '--bg-tertiary')
-    expectVariable(oneDeclaration(fileSelectHover, 'border-color'), '--color-primary')
+    expectVariable(nativeActionValue('.btn-select-file', 'background'), '--bg-input')
+    expectVariable(nativeActionValue('.btn-select-file', 'color'), '--action-secondary-fg')
+    expectVariable(nativeActionValue('.btn-select-file', 'background', 'hover'), '--action-secondary-hover')
+    expectVariable(nativeActionValue('.btn-select-file', 'border-color', 'hover'), '--color-primary')
   })
 
   it('A/B/D 装饰 accent 保持各自角色色，不被普通主按钮消费', () => {
