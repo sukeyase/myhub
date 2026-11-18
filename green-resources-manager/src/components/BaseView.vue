@@ -91,6 +91,7 @@ export default defineComponent({
     return {
       showContextMenu: false,
       menuAnchor: { x: 0, y: 0 },
+      menuTrigger: null as HTMLButtonElement | null,
       // Actions edit the same reactive resource used by the cards and detail view.
       selectedItem: null as unknown,
       activeContextMenuItems: shallowRef<ContextMenuItem[]>([]),
@@ -157,6 +158,7 @@ export default defineComponent({
   },
   beforeUnmount() {
     document.removeEventListener('click', this.closeContextMenu)
+    this.closeContextMenu()
   },
   methods: {
     resolveIconKey,
@@ -180,7 +182,21 @@ export default defineComponent({
         return
       }
       event.preventDefault()
-      this.menuAnchor = { x: event.clientX, y: event.clientY }
+      // The resource card relays the original native click through its existing context-menu path.
+      const source = event.currentTarget
+      const trigger = event.type === 'click' && source instanceof HTMLButtonElement &&
+        source.getAttribute('aria-haspopup') === 'menu' ? source : null
+      if (trigger && this.menuTrigger === trigger) {
+        this.dismissAnchoredContextMenu(true)
+        return
+      }
+      this.menuTrigger?.setAttribute('aria-expanded', 'false')
+      this.menuTrigger = trigger
+      trigger?.setAttribute('aria-expanded', 'true')
+      const bounds = trigger?.getBoundingClientRect()
+      this.menuAnchor = bounds
+        ? { x: bounds.left, y: bounds.bottom }
+        : { x: event.clientX, y: event.clientY }
       this.selectedItem = target
       this.activeContextMenuItems = items.slice()
       this.showContextMenu = true
@@ -191,12 +207,19 @@ export default defineComponent({
       if (!item) return
 
       const selectedItem = this.selectedItem
-      this.closeContextMenu()
+      this.dismissAnchoredContextMenu(true)
       this.$emit('context-menu-click', { item, selectedItem })
+    },
+    dismissAnchoredContextMenu(restoreFocus: boolean) {
+      const trigger = this.menuTrigger
+      this.closeContextMenu()
+      if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true })
     },
     closeContextMenu() {
       if (!this.showContextMenu) return
       this.showContextMenu = false
+      this.menuTrigger?.setAttribute('aria-expanded', 'false')
+      this.menuTrigger = null
       this.selectedItem = null
       this.activeContextMenuItems = []
     },
@@ -262,7 +285,9 @@ export default defineComponent({
       :visible="showContextMenu"
       :position="menuAnchor"
       :menu-items="activeContextMenuItems"
+      :focus-trigger="menuTrigger"
       @item-click="handleContextMenuClick"
+      @dismiss="dismissAnchoredContextMenu"
     />
   </div>
 </template>

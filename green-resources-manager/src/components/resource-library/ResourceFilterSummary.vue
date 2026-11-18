@@ -1,18 +1,29 @@
 <template>
   <section
+    ref="summaryRoot"
     class="resource-filter-summary"
     :class="{ 'resource-filter-summary--tag-options': showTagOptions, 'resource-filter-summary--idle': conditions.length === 0 }"
     :data-scope-key="scopeKey"
-    aria-labelledby="resource-filter-summary-title"
+    :aria-labelledby="summaryTitleId"
   >
     <div class="resource-filter-summary__heading">
-      <h2 id="resource-filter-summary-title">{{ t('search.conditionBar.selectedTitle') }}</h2>
+      <h2 :id="summaryTitleId" tabindex="-1">{{ t('search.conditionBar.selectedTitle') }}</h2>
+      <button
+        v-if="hasOtherActiveFilters"
+        type="button"
+        class="resource-filter-summary__clear-tags resource-filter-summary__reset"
+        data-testid="filter-summary-reset-active"
+        @click="resetActiveFilters($event)"
+      >
+        <AppIcon name="refresh" decorative :size="14" />
+        {{ t('views.resourceLibraryAggregate.resetActiveFilters') }}
+      </button>
       <button
         v-if="tagFilter && hasActiveConditions(tagFilter)"
         type="button"
         class="resource-filter-summary__clear-tags"
         data-testid="filter-summary-clear-tags"
-        @click="emit('filter-clear', tagFilter.key)"
+        @click="clearFilter(tagFilter.key, $event)"
       >
         {{ t('views.resourceLibraryAggregate.clearTags') }}
       </button>
@@ -20,7 +31,7 @@
 
     <div class="resource-filter-summary__conditions" aria-live="polite">
       <span v-if="conditions.length === 0 && !showTagOptions" class="resource-filter-summary__empty">
-        {{ t('search.conditionBar.selectedTitle') }}：—
+        —
       </span>
       <div
         v-for="condition in conditions"
@@ -28,18 +39,20 @@
         class="resource-filter-summary__condition"
         :class="'resource-filter-summary__condition--' + condition.mode"
       >
-        <span class="resource-filter-summary__kind">{{ condition.groupTitle }}</span>
-        <span class="resource-filter-summary__mode">
-          {{ condition.mode === 'include' ? t('search.facet.includeLabel') : t('search.facet.excludeLabel') }}
+        <span class="resource-filter-summary__condition-label">
+          <span class="resource-filter-summary__kind">{{ condition.groupTitle }}</span>
+          <span class="resource-filter-summary__mode">
+            {{ condition.mode === 'include' ? t('search.facet.includeLabel') : t('search.facet.excludeLabel') }}
+          </span>
+          <span class="resource-filter-summary__name">{{ condition.displayName }}</span>
         </span>
-        <span class="resource-filter-summary__name">{{ condition.displayName }}</span>
         <button
           type="button"
           class="resource-filter-summary__remove"
           :data-testid="'filter-summary-remove-' + condition.filterKey + '-' + condition.mode + '-' + condition.index"
           :aria-label="removeLabel(condition)"
           :title="removeLabel(condition)"
-          @click="removeCondition(condition)"
+          @click="removeCondition(condition, $event)"
         >
           <AppIcon name="close" decorative :size="16" />
         </button>
@@ -128,7 +141,6 @@
               class="resource-filter-summary__tag-include"
               :class="{
                 'resource-filter-summary__tag-include--active': isTagSelected(item.name),
-                'resource-filter-summary__tag-include--excluded': isTagExcluded(item.name),
               }"
               :aria-pressed="isTagSelected(item.name)"
               :aria-label="tagActionLabel('include', item.name)"
@@ -159,7 +171,7 @@
               :data-testid="'tag-option-exclude-' + index"
               @click="excludeTag(item.name)"
             >
-              <AppIcon name="x-circle" decorative :size="16" />
+              <AppIcon :name="isTagExcluded(item.name) ? 'check-circle' : 'x-circle'" decorative :size="16" />
               <span>{{ t('search.facet.excludeLabel') }}</span>
             </button>
           </div>
@@ -170,7 +182,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, ref } from 'vue'
+import { computed, getCurrentInstance, nextTick, ref } from 'vue'
 import AppIcon from '../common/AppIcon.vue'
 import i18n from '../../locales'
 import type { ResourceFilterPresentation } from './resourceFilterPresentation'
@@ -224,7 +236,10 @@ const emit = defineEmits<{
 
 const t = (key: string, values?: Record<string, string | number>): string => String(i18n.global.t(key, values))
 const tagOptionsExpanded = ref(false)
-const tagOptionsRegionId = `resource-filter-summary-tag-region-${getCurrentInstance()?.uid ?? 0}`
+const summaryRoot = ref<HTMLElement | null>(null)
+const summaryId = getCurrentInstance()?.uid ?? 0
+const summaryTitleId = `resource-filter-summary-title-${summaryId}`
+const tagOptionsRegionId = `resource-filter-summary-tag-region-${summaryId}`
 const tagFilter = computed(() => props.filters.find((filter) => filter.key === 'tags'))
 const tagItems = computed<ResourceFilterItem[]>(() => (
   Array.isArray(tagFilter.value?.items) ? tagFilter.value.items : []
@@ -237,6 +252,10 @@ function activeNames(names: string[] | null): string[] {
 function hasActiveConditions(filter: ResourceFilterGroup): boolean {
   return activeNames(filter.selected).length > 0 || activeNames(filter.excluded).length > 0
 }
+
+const hasOtherActiveFilters = computed(() => props.filters.some(
+  (filter) => filter.key !== 'tags' && hasActiveConditions(filter),
+))
 
 const conditions = computed<SummaryCondition[]>(() => props.filters.flatMap((filter) => {
   const groupTitle = filter.key === 'tags'
@@ -269,10 +288,45 @@ function removeLabel(condition: SummaryCondition): string {
   return `${condition.groupTitle}: ${action}`
 }
 
-function removeCondition(condition: SummaryCondition): void {
+function updateWithFocus(event: MouseEvent, action: () => void): void {
+  const root = summaryRoot.value
+  const trigger = event.currentTarget
+  const scopeKey = props.scopeKey
+  const restoreFocus = trigger instanceof HTMLElement && document.activeElement === trigger
+  const previousIndex = root && trigger instanceof HTMLElement
+    ? Array.from(root.querySelectorAll('.resource-filter-summary__remove')).indexOf(trigger)
+    : -1
+  action()
+  if (!restoreFocus) return
+  void nextTick(() => {
+    if (!root?.isConnected || props.scopeKey !== scopeKey || trigger.isConnected) return
+    // A parent may navigate or move focus while handling the filter event.
+    if (document.activeElement !== document.body && document.activeElement !== null) return
+    const remaining = root.querySelectorAll<HTMLButtonElement>('.resource-filter-summary__remove')
+    const nextCondition = remaining[Math.min(Math.max(previousIndex, 0), remaining.length - 1)]
+    const nextControl = nextCondition ?? root.querySelector<HTMLElement>(
+      '.resource-filter-summary__tag-toggle, .resource-filter-summary__tag-include',
+    ) ?? root.querySelector<HTMLElement>('h2')
+    nextControl?.focus()
+  })
+}
+
+function clearFilter(filterKey: string, event: MouseEvent): void {
+  updateWithFocus(event, () => emit('filter-clear', filterKey))
+}
+
+function resetActiveFilters(event: MouseEvent): void {
+  // Snapshot the active groups before the existing synchronous dispatch updates props.
+  const keys = [...new Set(props.filters.filter(hasActiveConditions).map((filter) => filter.key))]
+  updateWithFocus(event, () => keys.forEach((key) => emit('filter-clear', key)))
+}
+
+function removeCondition(condition: SummaryCondition, event: MouseEvent): void {
   const payload = { filterKey: condition.filterKey, itemName: condition.rawName }
-  if (condition.mode === 'include') emit('filter-select', payload)
-  else emit('filter-exclude', payload)
+  updateWithFocus(event, () => {
+    if (condition.mode === 'include') emit('filter-select', payload)
+    else emit('filter-exclude', payload)
+  })
 }
 
 function isTagSelected(rawName: string): boolean {
@@ -315,14 +369,14 @@ function toggleTagOptions(): void {
   gap: var(--spacing-xs);
   padding: var(--spacing-sm) var(--spacing-md);
   border-block-end: 1px solid var(--border-color);
-  background: color-mix(in srgb, var(--bg-card) 78%, transparent);
+  background: transparent;
   color: var(--text-primary);
 }
 
 .resource-filter-summary__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   min-width: 0;
   gap: var(--spacing-sm);
 }
@@ -341,17 +395,31 @@ function toggleTagOptions(): void {
   align-items: center;
   justify-content: center;
   min-height: 2rem;
-  border: 1px solid var(--border-color);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-primary);
+  color: var(--text-primary);
   cursor: pointer;
   font: inherit;
 }
 
 .resource-filter-summary__clear-tags {
+  min-width: 2rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  gap: var(--spacing-xs);
   padding: 0 var(--spacing-sm);
   font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.resource-filter-summary__reset {
+  border-color: var(--border-color);
+  font-weight: var(--font-weight-semibold);
+}
+
+.resource-filter-summary__reset > :first-child {
+  flex: 0 0 auto;
 }
 
 .resource-filter-summary__clear-tags:hover,
@@ -364,8 +432,14 @@ function toggleTagOptions(): void {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  align-content: start;
   min-width: 0;
   gap: var(--spacing-xs);
+  max-block-size: min(8rem, 25vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-secondary) 45%, transparent) transparent;
 }
 
 .resource-filter-summary__tag-options {
@@ -373,6 +447,7 @@ function toggleTagOptions(): void {
   flex-direction: column;
   min-width: 0;
   gap: var(--spacing-xs);
+  container: resource-tags / inline-size;
 }
 
 .resource-filter-summary__tag-options h3 {
@@ -391,13 +466,13 @@ function toggleTagOptions(): void {
   gap: var(--spacing-xs);
 }
 
-.resource-filter-summary__tag-toggle {
+.resource-filter-summary .resource-filter-summary__tag-toggle {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   width: 100%;
   min-width: 0;
-  min-height: 2.75rem;
+  min-height: max(2.75rem, 44px);
   box-sizing: border-box;
   gap: var(--spacing-xs) var(--spacing-sm);
   padding: var(--spacing-xs) var(--spacing-sm);
@@ -443,7 +518,7 @@ function toggleTagOptions(): void {
   margin-inline-start: auto;
 }
 
-.resource-filter-summary__tag-toggle:hover {
+.resource-filter-summary .resource-filter-summary__tag-toggle:hover {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
 }
@@ -468,6 +543,24 @@ function toggleTagOptions(): void {
   overflow-y: auto;
   padding: 0.375rem;
   scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-secondary) 45%, transparent) transparent;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.resource-filter-summary__tag-candidates::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
+.resource-filter-summary__tag-candidates::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.resource-filter-summary__tag-candidates::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+  background-clip: padding-box;
 }
 
 .resource-filter-summary__tag-option {
@@ -475,9 +568,9 @@ function toggleTagOptions(): void {
   grid-template-columns: minmax(0, 1fr) minmax(4.5rem, max-content);
   align-items: stretch;
   min-width: 0;
+  min-height: max(2.75rem, 44px);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
 }
 
 .resource-filter-summary__tag-include,
@@ -485,28 +578,27 @@ function toggleTagOptions(): void {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.75rem;
+  min-height: max(2.75rem, 44px);
   gap: var(--spacing-xs);
   padding: var(--spacing-xs);
   border: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   cursor: pointer;
   font: inherit;
 }
 
 .resource-filter-summary__tag-include {
   display: grid;
-  position: relative;
-  grid-template-columns: 1rem minmax(0, 1fr);
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
   align-content: center;
   justify-items: start;
   column-gap: var(--spacing-xs);
   row-gap: 0.125rem;
   min-width: 0;
-  justify-content: flex-start;
-  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  border-start-start-radius: var(--radius-md);
+  border-end-start-radius: var(--radius-md);
   text-align: start;
 }
 
@@ -518,25 +610,24 @@ function toggleTagOptions(): void {
 .resource-filter-summary__tag-include:hover,
 .resource-filter-summary__tag-include--active {
   background: var(--color-primary-soft);
+}
+
+.resource-filter-summary__tag-include--active .resource-filter-summary__tag-name,
+.resource-filter-summary__tag-exclude--active {
+  font-weight: var(--font-weight-semibold);
+}
+
+.resource-filter-summary__tag-include--active > :first-child {
   color: var(--color-primary);
 }
 
-.resource-filter-summary__tag-include--excluded {
-  color: var(--danger-color);
-}
-
 .resource-filter-summary__tag-include-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  grid-column: 2;
+  grid-row: 2;
   white-space: nowrap;
-  border: 0;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--font-size-xs);
+  line-height: 1.25;
 }
 
 .resource-filter-summary__tag-name {
@@ -550,18 +641,20 @@ function toggleTagOptions(): void {
 }
 
 .resource-filter-summary__tag-count {
-  grid-column: 2;
-  grid-row: 2;
+  grid-column: 3;
+  grid-row: 1 / span 2;
   justify-self: start;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .resource-filter-summary__tag-exclude {
   min-width: 4.5rem;
   border-inline-start: 1px solid var(--border-color);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  border-start-end-radius: var(--radius-md);
+  border-end-end-radius: var(--radius-md);
   font-size: var(--font-size-xs);
   white-space: nowrap;
 }
@@ -572,8 +665,27 @@ function toggleTagOptions(): void {
 
 .resource-filter-summary__tag-exclude:hover,
 .resource-filter-summary__tag-exclude--active {
-  background: var(--danger-color-soft, color-mix(in srgb, var(--danger-color) 10%, var(--bg-card)));
+  background: var(--status-error-soft, color-mix(in srgb, var(--danger-color) 10%, transparent));
+}
+
+.resource-filter-summary__tag-exclude--active > :first-child {
   color: var(--danger-color);
+}
+
+@container resource-tags (max-width: 13rem) {
+  .resource-filter-summary__tag-option {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .resource-filter-summary__tag-include {
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+
+  .resource-filter-summary__tag-exclude {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border-color);
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+  }
 }
 
 .resource-filter-summary__empty {
@@ -582,12 +694,15 @@ function toggleTagOptions(): void {
 }
 
 .resource-filter-summary__condition {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   min-width: 0;
   min-height: 2rem;
+  max-width: 100%;
+  box-sizing: border-box;
   gap: 0.25rem;
-  padding: 0 var(--spacing-xs);
+  padding-inline-start: var(--spacing-sm);
   border: 1px solid color-mix(in srgb, var(--color-primary) 32%, var(--border-color));
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--color-primary-soft) 72%, transparent);
@@ -597,49 +712,54 @@ function toggleTagOptions(): void {
 
 .resource-filter-summary__condition--exclude {
   border-color: color-mix(in srgb, var(--danger-color) 42%, var(--border-color));
-  background: color-mix(in srgb, var(--danger-color) 9%, var(--bg-card));
+  background: var(--status-error-soft, color-mix(in srgb, var(--danger-color) 10%, transparent));
 }
 
-.resource-filter-summary__kind,
-.resource-filter-summary__mode {
-  flex: 0 0 auto;
-  color: var(--text-secondary);
-}
-
-.resource-filter-summary__name {
+.resource-filter-summary__condition-label {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.resource-filter-summary__condition--exclude .resource-filter-summary__mode {
-  color: var(--danger-color);
+.resource-filter-summary__kind,
+.resource-filter-summary__mode {
+  color: var(--text-secondary);
+  margin-inline-end: 0.25rem;
+}
+
+.resource-filter-summary__name {
+  font-weight: var(--font-weight-medium);
+}
+
+.resource-filter-summary__mode {
+  color: var(--text-primary);
   font-weight: var(--font-weight-semibold);
 }
 
 .resource-filter-summary__remove {
-  flex: 0 0 2rem;
   width: 2rem;
   padding: 0;
+  border-radius: var(--radius-pill);
   color: inherit;
 }
 
+.resource-filter-summary__heading h2:focus-visible,
 .resource-filter-summary__clear-tags:focus-visible,
 .resource-filter-summary__tag-toggle:focus-visible,
 .resource-filter-summary__remove:focus-visible,
 .resource-filter-summary__tag-include:focus-visible,
 .resource-filter-summary__tag-exclude:focus-visible {
   outline: 0.125rem solid var(--color-primary);
-  outline-offset: 0.125rem;
+  outline-offset: -0.125rem;
 }
 
 .resource-filter-summary--tag-options .resource-filter-summary__clear-tags {
-  min-height: 2.75rem;
+  min-width: max(2.75rem, 44px);
+  min-height: max(2.75rem, 44px);
 }
 
 .resource-filter-summary--tag-options .resource-filter-summary__remove {
-  flex-basis: 2.75rem;
-  width: 2.75rem;
-  min-height: 2.75rem;
+  width: max(2.75rem, 44px);
+  min-height: max(2.75rem, 44px);
 }
 
 @media (max-width: 50rem) {

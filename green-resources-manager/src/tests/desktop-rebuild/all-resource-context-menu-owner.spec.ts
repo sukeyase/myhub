@@ -687,6 +687,109 @@ describe('all-resource instance context menu business owners', () => {
     expect(BaseResources.extractPrimitiveValue(mounted.wrapper.vm.items[0]?.coverPath)).toBe('games/covers/accepted.png')
   })
 
+  it('opens the real card menu from its caption without selecting or launching the resource', async () => {
+    const mounted = await mountGrv({ type: 'Game' })
+    const resource = makeResource('Game', 'caption-menu', { isFavorite: true })
+    mounted.wrapper.vm.items.push(resource)
+    await flushPromises()
+
+    const card = mediaCardWithin(mounted.wrapper, '.resource-library-collection', resource)
+    const trigger = card.get<HTMLButtonElement>('.media-info .resource-library-more')
+    expect(trigger.attributes('aria-label')).toContain('QA-Game-caption-menu')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(card.find('.media-image .favorite-indicator').exists()).toBe(true)
+    const triggerRect = vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(84, 44, 32, 32))
+    const nativeRect = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('fun-context-menu') ? new DOMRect(0, 0, 196, 240) : nativeRect.call(this)
+    })
+
+    await trigger.trigger('click', { detail: 1, clientX: 99, clientY: 61 })
+    await flushPromises()
+    const anchoredItems = menuItemsOf(mounted.wrapper)
+    const menu = document.body.querySelector<HTMLElement>('.fun-context-menu')!
+    const first = menu.querySelector<HTMLButtonElement>('[role="menuitem"]')!
+    expect(menu.getAttribute('role')).toBe('menu')
+    expect(menu.style.left).toBe('84px')
+    expect(menu.style.top).toBe('76px')
+    expect(trigger.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(first)
+    expect(mounted.wrapper.vm.showDetailDialog).toBe(false)
+    expect(mounted.api.resolveResourcePath).not.toHaveBeenCalled()
+
+    const compress = anchoredItems.find(item => item.key === 'compress')!
+    const branchButton = menuItemDom(compress.label)
+    branchButton.focus()
+    branchButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(document.activeElement).toBe(menuItemDom(compress.children![0]!.label))
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(document.activeElement).toBe(branchButton)
+    expect(menu.querySelector('.fun-context-submenu')).toBeNull()
+
+    const end = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true })
+    branchButton.dispatchEvent(end)
+    const menuItems = menu.querySelectorAll('[role="menuitem"]')
+    expect(document.activeElement).toBe(menuItems[menuItems.length - 1])
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    document.activeElement!.dispatchEvent(escape)
+    await nextTick()
+    expect(escape.defaultPrevented).toBe(true)
+    expect(mounted.wrapper.findComponent(FunContextMenu).exists()).toBe(false)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(trigger.element)
+
+    triggerRect.mockReturnValue(new DOMRect(window.innerWidth - 40, window.innerHeight - 40, 32, 32))
+    await trigger.trigger('click')
+    await flushPromises()
+    const edgeMenu = document.body.querySelector<HTMLElement>('.fun-context-menu')!
+    expect(edgeMenu.style.left).toBe(`${window.innerWidth - 204}px`)
+    expect(edgeMenu.style.top).toBe(`${window.innerHeight - 280}px`)
+    card.element.focus()
+    await nextTick()
+    expect(mounted.wrapper.findComponent(FunContextMenu).exists()).toBe(false)
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(card.element)
+    trigger.element.focus()
+
+    const pointerItems = await openResourceMenu(mounted.wrapper, resource)
+    expect(pointerItems).toEqual(anchoredItems)
+    const pointerMenu = document.body.querySelector<HTMLElement>('.fun-context-menu')!
+    expect(pointerMenu.style.left).toBe('120px')
+    expect(pointerMenu.style.top).toBe('160px')
+    expect(pointerMenu.hasAttribute('role')).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+    await clickMenuKey(mounted.wrapper, 'detail')
+    expect(toRaw(mounted.wrapper.vm.selectedItem)).toBe(toRaw(resource))
+  })
+
+  it('opens the existing batch-only menu from the focused card button without changing selection', async () => {
+    const mounted = await mountGrv({ type: 'Game' })
+    const resource = makeResource('Game', 'caption-batch')
+    mounted.wrapper.vm.items.push(resource)
+    mounted.wrapper.vm.toggleMultiSelectMode()
+    await flushPromises()
+    const card = mediaCardWithin(mounted.wrapper, '.resource-library-collection', resource)
+    const checkbox = card.get<HTMLInputElement>('.media-image input[type="checkbox"]')
+    await checkbox.setValue(true)
+    const trigger = card.get<HTMLButtonElement>('.media-info .resource-library-more')
+    trigger.element.focus()
+    // A browser dispatches a click with detail 0 for native button keyboard activation.
+    trigger.element.click()
+    await flushPromises()
+
+    expect(menuItemsOf(mounted.wrapper).map(item => item.key)).toEqual([
+      'batchAddTag', 'batchDeleteTag', 'batchAddCategory', 'batchRemoveCategory', 'batchDelete',
+    ])
+    expect(checkbox.element.checked).toBe(true)
+    expect(mounted.wrapper.vm.showDetailDialog).toBe(false)
+    expect(document.activeElement).toBe(document.body.querySelector('[role="menuitem"]'))
+    await clickMenuKey(mounted.wrapper, 'batchAddTag')
+    expect(mounted.wrapper.vm.showBatchAddTagDialog).toBe(true)
+    expect(checkbox.element.checked).toBe(true)
+  })
+
   it('uses each registered leaf instance menu and keeps AudioFolder and VideoFolder container actions separate', async () => {
     const mounted = await mountGrv({ type: 'Game' })
     const expectedPrimary: Array<[ResourceTypeKey, string]> = [
@@ -905,7 +1008,10 @@ describe('all-resource instance context menu business owners', () => {
     const childCard = mediaCardWithin(mounted.wrapper, '.folder-tree-children')
     const childResource = childCard.props('item') as BaseResources
     expect(childResource).toBeInstanceOf(PRODUCTION_RESOURCE_CLASS_MAP.Game.resourceClass)
-    const childMenu = flattenItems(await openResourceMenu(mounted.wrapper, childResource, '.folder-tree-children'))
+    const childTrigger = childCard.get('.resource-library-more')
+    await childTrigger.trigger('click')
+    await flushPromises()
+    const childMenu = flattenItems(menuItemsOf(mounted.wrapper))
     expect(childMenu.map((item) => item.key)).toContain('toggleFavorite')
     await clickMenuKey(mounted.wrapper, 'detail')
     expect(toRaw(mounted.wrapper.vm.selectedItem)).toBe(toRaw(childResource))
@@ -995,7 +1101,10 @@ describe('all-resource instance context menu business owners', () => {
     })
     const scopedResource = scoped.wrapper.vm.items[0] as BaseResources
     expect(scopedResource).toBeTruthy()
-    const scopedMenu = flattenItems(await openResourceMenu(scoped.wrapper, scopedResource))
+    const scopedCard = mediaCardWithin(scoped.wrapper, '.resource-library-collection', scopedResource)
+    await scopedCard.get('.resource-library-more').trigger('click')
+    await flushPromises()
+    const scopedMenu = flattenItems(menuItemsOf(scoped.wrapper))
     expect(scopedMenu.map((item) => item.key)).toContain('toggleFavorite')
     await clickMenuKey(scoped.wrapper, 'detail')
     expect(toRaw(scoped.wrapper.vm.selectedItem)).toBe(toRaw(scopedResource))

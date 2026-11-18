@@ -156,6 +156,7 @@
             :tags-clickable="true"
             :resource-library-presentation="true"
             :resource-library-meta="getResourceLibraryCardMeta(item)"
+            show-resource-menu
             @click="showDetail(item)"
             @contextmenu.prevent="resourceLibraryActions.onResourceContextMenu($event, item)"
             @action="resourceLibraryActions.onResourceAction"
@@ -209,6 +210,7 @@
                     :tags-clickable="true"
                     :resource-library-presentation="true"
                     :resource-library-meta="getFolderTreeResourceMeta(resource)"
+                    :show-resource-menu="Boolean(getFolderTreeResourceInstance(resource))"
                     @click="handleFolderTreeResourceClick(resource)"
                     @contextmenu="handleFolderTreeResourceContextMenu($event, resource)"
                     @action="resourceLibraryActions.onResourceAction"

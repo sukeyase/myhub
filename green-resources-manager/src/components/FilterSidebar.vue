@@ -12,7 +12,7 @@
             type="button"
             class="btn-clear-filter"
             data-testid="filter-sidebar-clear-tags"
-            @click="clearFilter(tagFilter.key)"
+            @click="clearFilter(tagFilter.key, $event)"
           >
             {{ translate('views.resourceLibraryAggregate.clearTags', '清除标签筛选') }}
           </button>
@@ -68,7 +68,7 @@
                 :title="itemActionLabel(tagFilter, item, 'exclude')"
                 @click.stop="excludeFilter(tagFilter?.key || 'tags', item.name)"
               >
-                <AppIcon name="x-circle" decorative :size="16" />
+                <AppIcon :name="isExcluded(tagFilter, item.name) ? 'check-circle' : 'x-circle'" decorative :size="16" />
                 <span>{{ translate('search.facet.excludeLabel', '排除') }}</span>
               </button>
             </div>
@@ -95,7 +95,7 @@
               v-if="hasActiveConditions(filter)"
               type="button"
               class="btn-clear-filter"
-              @click="clearFilter(filter.key)"
+              @click="clearFilter(filter.key, $event)"
             >
               <AppIcon name="close" decorative :size="12" />
               {{ translate('views.resourceLibraryAggregate.clearFilters', '清除筛选') }}
@@ -134,13 +134,13 @@
                   :title="itemActionLabel(filter, item, 'exclude')"
                   @click.stop="excludeFilter(filter.key, item.name)"
                 >
-                  <AppIcon name="x-circle" decorative :size="14" />
+                  <AppIcon :name="isExcluded(filter, item.name) ? 'check-circle' : 'x-circle'" decorative :size="14" />
                   <span>{{ translate('search.facet.excludeLabel', '排除') }}</span>
                 </button>
               </div>
             </div>
             <div v-if="filter.items.length === 0" class="no-filters">
-              {{ translate('views.resourceLibraryAggregate.emptyTagFacets', '暂无筛选项') }}
+              {{ translate('views.resourceLibraryAggregate.emptyFilterFacets', '暂无可用筛选项。') }}
             </div>
           </div>
         </section>
@@ -241,8 +241,22 @@ export default {
     excludeFilter(filterKey, itemName) {
       this.$emit('filter-exclude', { filterKey, itemName })
     },
-    clearFilter(filterKey) {
+    clearFilter(filterKey, event) {
+      const trigger = event?.currentTarget
+      const scopeKey = this.scopeKey
+      const restoreFocus = trigger instanceof HTMLElement && document.activeElement === trigger
+      const group = trigger?.closest('.filter-section')
       this.$emit('filter-clear', filterKey)
+      if (!restoreFocus) return
+      this.$nextTick(() => {
+        if (!this.$el?.isConnected || this.scopeKey !== scopeKey || trigger.isConnected) return
+        if (document.activeElement !== document.body && document.activeElement !== null) return
+        const groupControl = group?.isConnected
+          ? group.querySelector('.filter-item--include') || group.querySelector('.tag-filter-search input')
+          : null
+        const nextControl = groupControl || this.$el.querySelector('.more-filter-groups__summary, .tag-filter-search input')
+        nextControl?.focus()
+      })
     },
     translate(key, fallback, values) {
       const translated = i18n.global.t(key, values || {})
@@ -312,9 +326,27 @@ export default {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
-  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  scrollbar-color: color-mix(in srgb, var(--text-secondary) 45%, transparent) transparent;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  background: transparent;
   border-block-start: 1px solid var(--border-color);
   color: var(--text-primary);
+}
+
+.grm-desktop-filter::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
+.grm-desktop-filter::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.grm-desktop-filter::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+  background-clip: padding-box;
 }
 
 .grm-desktop-filter .filter-section {
@@ -339,10 +371,10 @@ export default {
 }
 
 .grm-desktop-filter .filter-header h3 {
-  flex: 1 1 9rem;
-  min-width: min(100%, 9rem);
+  flex: 1 1 6rem;
+  min-width: min(100%, 6rem);
   margin: 0;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-base);
@@ -354,23 +386,31 @@ export default {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
+  justify-content: center;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 2rem;
   gap: 0.25rem;
   padding: 0 var(--spacing-xs);
-  border: 1px solid var(--border-color);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-primary);
+  color: var(--text-secondary);
   cursor: pointer;
   font: inherit;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-base);
-  align-self: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.grm-desktop-filter .btn-clear-filter > :first-child {
+  flex: 0 0 auto;
 }
 
 .grm-desktop-filter .btn-clear-filter:hover {
   background: var(--color-primary-soft);
   border-color: var(--color-primary);
+  color: var(--text-primary);
 }
 
 .grm-desktop-filter .btn-clear-filter:focus-visible,
@@ -382,7 +422,7 @@ export default {
 .grm-desktop-filter .filter-list {
   container-type: inline-size;
   container-name: filter-list;
-  padding: 0 var(--spacing-xs) var(--spacing-sm);
+  padding: 0 var(--spacing-sm) var(--spacing-xs);
   overflow: visible;
 }
 
@@ -412,11 +452,10 @@ export default {
 .grm-desktop-filter .filter-item-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   min-width: 0;
   gap: 0.375rem;
-  padding-block: var(--spacing-sm);
-  border-radius: var(--radius-sm);
+  padding-block: var(--spacing-xs);
 }
 
 .grm-desktop-filter .filter-item-info {
@@ -430,15 +469,14 @@ export default {
 .grm-desktop-filter .filter-item-actions {
   display: flex;
   flex-wrap: wrap;
-  align-content: start;
   min-width: 0;
   gap: var(--spacing-xs);
 }
 
 .grm-desktop-filter .filter-item.filter-item--include {
-  flex: 1 1 max-content;
+  flex: 1 1 6rem;
   width: auto;
-  min-width: min(100%, 4.5rem);
+  min-width: min(100%, max(4.5rem, 44px));
   max-width: 100%;
   justify-content: center;
   text-align: start;
@@ -469,9 +507,9 @@ export default {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 1 1 max-content;
+  flex: 1 1 6rem;
   width: auto;
-  min-width: min(100%, 4.5rem);
+  min-width: min(100%, max(4.5rem, 44px));
   max-width: 100%;
   min-height: max(2.75rem, 44px);
   gap: var(--spacing-xs);
@@ -491,13 +529,15 @@ export default {
 .grm-desktop-filter .filter-item-exclude--active {
   border-color: var(--danger-color);
   background: var(--status-error-soft, color-mix(in srgb, var(--danger-color) 10%, transparent));
+}
+
+.grm-desktop-filter .filter-item-exclude--active > :first-child {
   color: var(--danger-color);
 }
 
 .grm-desktop-filter .more-filter-groups {
-  margin-block-start: var(--spacing-sm);
+  margin-block-start: 0;
   padding: var(--spacing-xs);
-  border-block-start: 1px solid var(--border-color);
 }
 
 .grm-desktop-filter .more-filter-groups__summary {
@@ -507,12 +547,17 @@ export default {
   min-height: max(2.75rem, 44px);
   gap: var(--spacing-xs);
   padding: 0 var(--spacing-xs);
+  border-radius: var(--radius-sm);
   color: var(--text-primary);
   cursor: pointer;
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-base);
   list-style: none;
+}
+
+.grm-desktop-filter .more-filter-groups__summary:hover {
+  background: var(--color-primary-soft);
 }
 
 .grm-desktop-filter .more-filter-groups__summary::-webkit-details-marker {
@@ -547,6 +592,10 @@ export default {
   height: 1rem;
 }
 
+.grm-desktop-filter .more-filter-groups:not([open]) > .more-filter-groups__summary > :last-child {
+  rotate: -90deg;
+}
+
 .grm-desktop-filter .more-filter-groups__summary:focus-visible {
   outline: 0.125rem solid var(--color-primary);
   outline-offset: -0.125rem;
@@ -564,6 +613,11 @@ export default {
   color: var(--text-primary);
 }
 
+.grm-desktop-filter .filter-item.active .filter-action-text,
+.grm-desktop-filter .filter-item-exclude--active {
+  font-weight: var(--font-weight-semibold);
+}
+
 .grm-desktop-filter .include-indicator {
   display: inline-grid;
   place-items: center;
@@ -571,9 +625,6 @@ export default {
   width: 1rem;
   height: 1rem;
   margin: 0;
-}
-
-.grm-desktop-filter .include-indicator {
   color: var(--color-primary);
 }
 
@@ -594,7 +645,7 @@ export default {
 
 .grm-desktop-filter .filter-count {
   flex: 0 0 auto;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -605,16 +656,17 @@ export default {
 }
 
 .grm-desktop-filter .more-filter-groups > .filter-section {
-  margin: 0 0 var(--spacing-sm);
-  padding: var(--spacing-sm);
-  border: 1px solid color-mix(in srgb, var(--border-color) 72%, var(--color-primary));
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--color-primary-soft) 28%, transparent);
+  margin: 0;
+  padding: var(--spacing-xs) 0;
+  border: 0;
+  border-block-start: 1px solid var(--border-color);
+  border-radius: 0;
+  background: transparent;
 }
 
-@container filter-list (min-width: 17.25rem) {
+@container filter-list (min-width: 21rem) {
   .grm-desktop-filter .filter-item-row {
-    grid-template-columns: minmax(7.5rem, 0.85fr) minmax(0, 1.15fr);
+    grid-template-columns: minmax(0, 1fr) minmax(12.5rem, 1fr);
     column-gap: var(--spacing-sm);
   }
 }
@@ -651,10 +703,9 @@ export default {
 }
 
 @media (max-width: 50rem) {
-  .grm-desktop-filter .filter-item,
-  .grm-desktop-filter .filter-item-exclude,
   .grm-desktop-filter .btn-clear-filter {
-    min-height: 2.75rem;
+    min-width: max(2.75rem, 44px);
+    min-height: max(2.75rem, 44px);
   }
 }
 

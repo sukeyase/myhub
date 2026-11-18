@@ -167,10 +167,13 @@
   "detail": {
     "localFileMissing": "本機檔案不存在",
     "myReview": "我的評價",
+    "expandValue": "展開全文",
+    "collapseValue": "收合",
     "rightEmptyHint": "從左側列表選擇資源查看詳情"
   },
   "resourceCard": {
     "actions": {
+      "more": "更多操作：{name}",
       "execute": "執行資源操作",
       "launch": "啟動資源",
       "play": "播放資源",

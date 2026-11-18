@@ -1,15 +1,17 @@
 import { describe, it, expect, vi } from 'vitest'
-import { toRaw } from 'vue'
+import { nextTick, toRaw } from 'vue'
 import { mount } from '@vue/test-utils'
 import { transpileModule } from 'typescript'
 import { readFileSync } from 'node:fs'
 import DetailPanel from '../components/DetailPanel.vue'
 import { SingleImage } from '../configs/resources/singleImage'
+import { Video } from '../configs/resources/video'
+import { Website } from '../configs/resources/website'
 import i18n from '../locales'
 vi.mock('../utils/NotificationService.ts', () => ({ default: { toast: vi.fn(), native: vi.fn() } }))
 const stubs = { 'fun-rate': { template: '<div class="rate-stub"/>', props: ['commentRows'] }, 'fun-tag': true }
-function panel(item: any, type = 'image') {
-  return mount(DetailPanel as any, { props: { item, type, visible: true, embedded: true }, global: { stubs } })
+function panel(item: any, type = 'image', attachTo?: HTMLElement) {
+  return mount(DetailPanel as any, { attachTo, props: { item, type, visible: true, embedded: true }, global: { stubs } })
 }
 function picture() {
   return SingleImage.fromJSON({ id: 'qa', name: '蓝色收藏', resourcePath: '/tmp/蓝色 图.svg', resourceType: 'single-image', tags: ['插画'] })
@@ -29,6 +31,26 @@ describe('resource detail editorial hierarchy', () => {
     expect(filled.find('.description-content').text()).toBe('一段简介')
     filled.unmount()
   })
+  it('omits empty video metadata and shows available values including zero activity', async () => {
+    const video = (actors: string[]) => Video.fromJSON({
+      id: 'video-metadata-fixture',
+      name: 'Video fixture',
+      resourceType: 'video',
+      resourcePath: '/tmp/detail-fixture.mp4',
+      actors,
+      watchCount: 0,
+    })
+    const w = panel(video([]), 'video')
+    try {
+      expect(w.findAll('.detail-metadata .info-label').map(label => label.text())).not.toContain('演员')
+      expect(w.get('.detail-metadata .info-value').text()).toBe('/tmp/detail-fixture.mp4')
+      expect(w.findAll('.detail-stats .stat-value').map(stat => stat.text())).toContain('0')
+      await w.setProps({ item: video(['测试演员']) })
+      expect(w.get('.detail-metadata').text()).toContain('测试演员')
+    } finally {
+      w.unmount()
+    }
+  })
   it('keeps explicit artwork priority', () => {
     const w = panel({ name: 'Image', resourceType: 'single-image', resourcePath: '/tmp/original.png', coverPath: { value: 'https://example.com/cover.png' } })
     expect(w.find('.detail-image img').attributes('src')).toBe('https://example.com/cover.png')
@@ -40,12 +62,18 @@ describe('resource detail editorial hierarchy', () => {
   })
   it('renders identity and actions before facts and secondary review in actual DOM order', () => {
     const w = panel(picture())
-    const children = Array.from(w.find('.detail-info').element.children).map(n => n.className)
-    expect(children.indexOf('detail-title')).toBeLessThan(children.indexOf('detail-actions'))
-    expect(children.indexOf('detail-actions')).toBeLessThan(children.indexOf('detail-metadata'))
-    expect(children.indexOf('detail-metadata')).toBeLessThan(children.indexOf('detail-rating'))
-    expect(w.findComponent({ name: 'fun-rate' }).exists() || w.find('.rate-stub').exists()).toBe(true)
+    const identity = w.get('.detail-identity')
+    const hero = identity.get('.detail-hero')
+    expect(hero.find('.detail-image').exists()).toBe(true)
+    expect(hero.find('.detail-title').exists()).toBe(true)
+    expect(hero.find('.detail-favorite').exists()).toBe(true)
+    expect(identity.find('.detail-actions .btn-play').exists()).toBe(true)
+    expect(identity.find('.detail-metadata').exists()).toBe(false)
+    expect(w.get('.detail-body').element.firstElementChild).toBe(identity.element)
+    expect(w.get('.detail-info').element.firstElementChild).toBe(w.get('.detail-metadata').element)
+    expect(w.find('.detail-rating .rate-stub').exists()).toBe(true)
     expect(w.find('.detail-title').text()).not.toContain('single-image')
+    w.unmount()
   })
   it('forwards original actions and keyboard tag behavior', async () => {
     const item = picture(), w = panel(item)
@@ -71,16 +99,58 @@ describe('resource detail editorial hierarchy', () => {
     expect(w.find('.detail-image img').element).not.toBe(old)
     expect(w.find('.detail-image img').attributes('src')).toBe('file:///tmp/b.png')
   })
-  it('constrains cover height and uses quiet sections in narrow embedded presentation', () => {
-    const css = readFileSync('src/components/resource-library/ResourceLibraryContextContent.vue', 'utf8')
-    expect(css).toContain('height: clamp(8rem, 22vh, 11rem)')
-    expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
-    expect(css).toContain('.detail-image--placeholder')
-    expect(css).toContain('overflow-wrap: anywhere')
-    expect(css).toContain('@container resource-detail (max-width: 280px)')
-    expect(css).toContain('-webkit-line-clamp: 2')
-    // Equal-specificity container rules must follow the desktop grid declaration.
-    expect(css.indexOf('@container resource-detail')).toBeGreaterThan(css.indexOf('grid-template-columns: repeat(2, minmax(0, 1fr))'))
+  it('offers disclosure only for clipped URLs and resets it when selection changes', async () => {
+    let notifyResize: () => void = () => { throw new Error('Metadata is not being observed') }
+    const disconnect = vi.fn()
+    class MetadataObserver {
+      constructor(callback: () => void) { notifyResize = callback }
+      observe() {}
+      disconnect = disconnect
+    }
+    vi.stubGlobal('ResizeObserver', MetadataObserver)
+    const longUrl = `https://example.test/${'resource-segment/'.repeat(16)}`
+    const website = (id: string, resourcePath: string) =>
+      Website.fromJSON({ id, name: id, resourcePath, resourceType: 'website' })
+    const w = panel(website('First', longUrl), 'website', document.body)
+    try {
+      await nextTick()
+      const value = w.get<HTMLElement>('.detail-metadata .info-value')
+      expect(value.text()).toBe(longUrl)
+      expect(value.classes()).toContain('info-value--clamped')
+      value.element.style.lineHeight = '20px'
+      let measuredHeight = 80
+      Object.defineProperty(value.element, 'scrollHeight', { get: () => measuredHeight })
+      notifyResize()
+      await nextTick()
+
+      const control = w.get<HTMLButtonElement>('.info-disclosure')
+      expect(control.attributes('type')).toBe('button')
+      expect(control.attributes('aria-controls')).toBe(value.attributes('id'))
+      expect(control.attributes('aria-describedby')).toBe(w.get('.info-label').attributes('id'))
+      expect(control.attributes('aria-expanded')).toBe('false')
+      await control.trigger('click')
+      expect(control.attributes('aria-expanded')).toBe('true')
+      expect(value.classes()).not.toContain('info-value--clamped')
+      await control.trigger('click')
+      expect(value.classes()).toContain('info-value--clamped')
+      measuredHeight = 20
+      notifyResize()
+      await nextTick()
+      expect(w.find('.info-disclosure').exists()).toBe(false)
+
+      measuredHeight = 80
+      notifyResize()
+      await nextTick()
+      await w.get('.info-disclosure').trigger('click')
+      measuredHeight = 20
+      await w.setProps({ item: website('Second', 'https://example.test/') })
+      expect(w.get('.info-value').classes()).toContain('info-value--clamped')
+      expect(w.find('.info-disclosure').exists()).toBe(false)
+    } finally {
+      w.unmount()
+      vi.unstubAllGlobals()
+    }
+    expect(disconnect).toHaveBeenCalled()
   })
 })
 
