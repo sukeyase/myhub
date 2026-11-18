@@ -34,6 +34,7 @@ function tagIndexTableExists(db) {
 const SAVE_BIZ_MESSAGES = {
   INVALID_INPUT: '保存失败：资源数据无效或与目标类型不符',
   EXISTING_ROW_CORRUPTED: '保存失败：该资源现有数据已损坏，收藏状态无法安全保留，请先修复或删除该资源',
+  RESOURCE_ID_CONFLICT: '该资源 ID 已存在，请刷新后重试',
 }
 
 /**
@@ -778,14 +779,58 @@ async function saveResourceToTable(resourceType, resource, onTagsCommitted) {
 }
 
 
-async function addResourceToPage(pageId, resourceType, resourceId) {
+async function addResourceToPage(pageId, resourceType, resourceIdOrCandidate, onTagsCommitted) {
   const pageTable = legacyPageIdToPageTableName(pageId)
   if (!pageTable) return { ok: false, code: 'INVALID_INPUT', message: '页面 ID 不合法' }
 
   const identity = canonicalResourceIdentity(resourceType)
   const resourceTable = identityToTableName(identity)
+  const isCandidate = isPlainRecord(resourceIdOrCandidate)
+  const resourceId = isCandidate ? resourceIdOrCandidate.id : resourceIdOrCandidate
   if (!resourceTable || typeof resourceId !== 'string' || !resourceId.trim()) {
     return { ok: false, code: 'INVALID_INPUT', message: '资源类型或 ID 不合法' }
+  }
+
+  if (isCandidate) {
+    const candidateIdentity = canonicalResourceIdentity(resourceIdOrCandidate.resourceType)
+    const prototype = Object.getPrototypeOf(resourceIdOrCandidate)
+    if ((prototype !== Object.prototype && prototype !== null) ||
+        candidateIdentity !== identity || identityToTableName(candidateIdentity) !== resourceTable) {
+      return { ok: false, code: 'INVALID_INPUT', message: '资源类型或 ID 不合法' }
+    }
+
+    let db
+    try {
+      const Database = require('better-sqlite3')
+      db = new Database(getDatabasePath())
+      db.transaction(() => {
+        ensureResourceTablesExist(db)
+        const existing = db.prepare(`SELECT 1 FROM "${resourceTable}" WHERE id = ?`).get(resourceId)
+        if (existing) throw bizError('RESOURCE_ID_CONFLICT')
+
+        const writeResource = createResourceWriter(db)
+        writeResource(resourceTable, identity, resourceIdOrCandidate)
+
+        const page = `"${pageTable}"`
+        db.exec(`CREATE TABLE IF NOT EXISTS ${page} (id TEXT PRIMARY KEY, resourceType TEXT NOT NULL, resourceId TEXT NOT NULL)`)
+        const links = db.prepare(`SELECT resourceType FROM ${page} WHERE resourceId = ?`).all(resourceId)
+        const present = links.some(link => identityToTableName(canonicalResourceIdentity(link.resourceType)) === resourceTable)
+        if (!present) {
+          db.prepare(`INSERT INTO ${page} (id, resourceType, resourceId) VALUES (lower(hex(randomblob(16))), ?, ?)`)
+            .run(identity, resourceId)
+        }
+      }).immediate()
+      notifyResourceTagsCommitted(onTagsCommitted)
+      return { ok: true }
+    } catch (error) {
+      return mapSaveError(error)
+    } finally {
+      try {
+        if (db?.open) db.close()
+      } catch (_) {
+        // Closing cannot change the transaction result.
+      }
+    }
   }
 
   return runSqliteWrite(db => {

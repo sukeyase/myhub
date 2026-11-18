@@ -577,6 +577,82 @@ describe('MediaCard 聚合只读入口', () => {
     }
   })
 
+  it('stale EXE operation releases only its captured queue and cannot reset newer loading', async () => {
+    vi.useFakeTimers()
+    const electronApi = mockElectronApi()
+    vi.stubGlobal('electronAPI', electronApi)
+    type IconFixtureWindow = Window & {
+      __exeIconCache?: Record<string, string>
+      __exeIconLoadingQueue?: Set<string>
+    }
+    const iconFixtureWindow = window as IconFixtureWindow
+    const path = 'C:/owned-fixture/QueueOwner.exe'
+    const previousQueue = iconFixtureWindow.__exeIconLoadingQueue
+    const previousCache = iconFixtureWindow.__exeIconCache
+    const hadCacheEntry = Boolean(previousCache && Object.prototype.hasOwnProperty.call(previousCache, path))
+    const previousCacheEntry = previousCache?.[path]
+    const oldQueue = new Set<string>()
+    const currentQueue = new Set<string>()
+    const oldIcon = deferred<{ success: boolean; icon: string }>()
+    const currentIcon = deferred<{ success: boolean; icon: string }>()
+    electronApi.getFileIcon
+      .mockReturnValueOnce(oldIcon.promise as never)
+      .mockReturnValueOnce(currentIcon.promise as never)
+    let wrapper: VueWrapper | undefined
+    let oldLoad: Promise<void> | undefined
+    let currentLoad: Promise<void> | undefined
+    try {
+      if (previousCache) Reflect.deleteProperty(previousCache, path)
+      iconFixtureWindow.__exeIconLoadingQueue = oldQueue
+      const mountedCard = mountCard({
+        isElectronEnvironment: true,
+        item: makeItem({ resourcePath: path }),
+      })
+      wrapper = mountedCard.wrapper
+      const vm = wrapper.vm as any
+      oldLoad = vm.loadExeIcon()
+      expect(electronApi.getFileIcon).toHaveBeenCalledTimes(1)
+      expect(oldQueue.has(path)).toBe(true)
+
+      await wrapper.setProps({ aggregateReadOnly: true })
+      await wrapper.setProps({ aggregateReadOnly: false })
+      iconFixtureWindow.__exeIconLoadingQueue = currentQueue
+      currentLoad = vm.loadExeIcon()
+      expect(electronApi.getFileIcon).toHaveBeenCalledTimes(2)
+      expect(currentQueue.has(path)).toBe(true)
+      expect(vm.exeIconLoading).toBe(true)
+
+      oldIcon.resolve({ success: true, icon: 'stale-queue-icon' })
+      await oldLoad
+      expect(vm.exeIconCache[path]).toBeUndefined()
+      expect(iconFixtureWindow.__exeIconCache?.[path]).toBeUndefined()
+      expect(oldQueue.has(path)).toBe(false)
+      expect(currentQueue.has(path)).toBe(true)
+      expect(vm.exeIconLoading).toBe(true)
+
+      currentIcon.resolve({ success: true, icon: 'current-queue-icon' })
+      await currentLoad
+      expect(vm.exeIconCache[path]).toBe('current-queue-icon')
+      expect(iconFixtureWindow.__exeIconCache?.[path]).toBe('current-queue-icon')
+      expect(currentQueue.has(path)).toBe(false)
+      expect(vm.exeIconLoading).toBe(false)
+    } finally {
+      oldIcon.resolve({ success: true, icon: 'stale-queue-icon' })
+      currentIcon.resolve({ success: true, icon: 'current-queue-icon' })
+      if (wrapper) unmountCard(wrapper)
+      if (oldLoad) await Promise.allSettled([oldLoad])
+      if (currentLoad) await Promise.allSettled([currentLoad])
+      if (previousQueue) iconFixtureWindow.__exeIconLoadingQueue = previousQueue
+      else Reflect.deleteProperty(iconFixtureWindow, '__exeIconLoadingQueue')
+      if (!iconFixtureWindow.__exeIconCache && previousCache) iconFixtureWindow.__exeIconCache = previousCache
+      const cache = iconFixtureWindow.__exeIconCache
+      if (cache) {
+        if (hadCacheEntry) Reflect.set(cache, path, previousCacheEntry)
+        else Reflect.deleteProperty(cache, path)
+      }
+    }
+  })
+
   it('卸载 readonly 卡片会释放本卡 storage、disguise 与主题监听器', () => {
     const addListener = vi.spyOn(window, 'addEventListener')
     const removeListener = vi.spyOn(window, 'removeEventListener')

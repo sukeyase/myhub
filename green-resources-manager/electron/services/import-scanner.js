@@ -20,7 +20,7 @@
  * 9. launcher-candidates 返回全部候选，不擅自选择最终导入项。
  *
  * 禁止在新扫描路径使用 fs.readdirSync / fs.statSync / fs.lstatSync 等同步递归 API。
- * 旧 searchMatchingFiles 兼容层继续保留其现有实现不变。
+ * searchMatchingFiles 兼容入口保留结果契约，使用独立异步遍历。
  *
  * ============================================================================
  */
@@ -486,69 +486,64 @@ async function scanImportCandidates(options) {
 
 async function searchMatchingFiles(rootDir, extensions) {
   try {
-    if (!fs.existsSync(rootDir)) {
-      return { success: false, error: '目录不存在' }
+    if (!Array.isArray(extensions) || extensions.some(value => typeof value !== 'string')) {
+      throw new TypeError('文件扩展名必须为字符串数组')
+    }
+    const suffixes = [...new Set(extensions.map(value => value.toLowerCase()))]
+    const accepts = name => suffixes.some(suffix => name.toLowerCase().endsWith(suffix))
+
+    // Dirents avoid stat calls for ordinary files. Follow links for this legacy
+    // ABI, while the canonical directory set below cuts junction/symlink loops.
+    async function list(directory) {
+      const entries = await fs.promises.readdir(directory, { withFileTypes: true })
+      const files = []
+      const directories = []
+      for (const entry of entries) {
+        const absolute = path.join(directory, entry.name)
+        let kind = entry
+        if (entry.isSymbolicLink()) {
+          try { kind = await fs.promises.stat(absolute) } catch { continue }
+        }
+        if (kind.isFile()) files.push(absolute)
+        else if (kind.isDirectory()) directories.push(absolute)
+      }
+      return { files, directories }
     }
 
-    const matchedFiles = []
-    const lowerExtensions = extensions.map(ext => ext.toLowerCase())
-
-    const searchFolder = (dirPath) => {
-      const items = fs.readdirSync(dirPath)
-
-      for (const item of items) {
-        const itemPath = path.join(dirPath, item)
-        let stats
-        try { stats = fs.statSync(itemPath) } catch { continue }
-
-        if (stats.isFile()) {
-          const lowerItem = item.toLowerCase()
-          if (lowerExtensions.some(ext => lowerItem.endsWith(ext))) {
-            matchedFiles.push(path.relative(rootDir, itemPath))
-            return true
+    let canonicalRoot
+    try { canonicalRoot = await fs.promises.realpath(rootDir) } catch (error) {
+      if (error.code === 'ENOENT') return { success: false, error: '目录不存在' }
+      throw error
+    }
+    const root = await list(rootDir)
+    const matches = root.files.filter(file => accepts(path.basename(file)))
+    if (suffixes.length > 0) {
+      for (const branch of root.directories) {
+        const visited = new Set([canonicalRoot])
+        const pending = [branch]
+        while (pending.length > 0) {
+          const directory = pending.pop()
+          let canonical
+          try { canonical = await fs.promises.realpath(directory) } catch (error) {
+            if (error.code === 'ENOENT') continue
+            throw error
+          }
+          if (visited.has(canonical)) continue
+          visited.add(canonical)
+          const listing = await list(directory)
+          const winner = listing.files.find(file => accepts(path.basename(file)))
+          if (winner) {
+            matches.push(winner)
+            break
+          }
+          // Reverse the stack insertion so enumeration order remains unchanged.
+          for (let index = listing.directories.length - 1; index >= 0; index--) {
+            pending.push(listing.directories[index])
           }
         }
       }
-
-      for (const item of items) {
-        const itemPath = path.join(dirPath, item)
-        let stats
-        try { stats = fs.statSync(itemPath) } catch { continue }
-
-        if (stats.isDirectory()) {
-          if (searchFolder(itemPath)) return true
-        }
-      }
-
-      return false
     }
-
-    const rootItems = fs.readdirSync(rootDir)
-
-    for (const item of rootItems) {
-      const itemPath = path.join(rootDir, item)
-      let stats
-      try { stats = fs.statSync(itemPath) } catch { continue }
-
-      if (stats.isFile()) {
-        const lowerItem = item.toLowerCase()
-        if (lowerExtensions.some(ext => lowerItem.endsWith(ext))) {
-          matchedFiles.push(item)
-        }
-      }
-    }
-
-    for (const item of rootItems) {
-      const itemPath = path.join(rootDir, item)
-      let stats
-      try { stats = fs.statSync(itemPath) } catch { continue }
-
-      if (stats.isDirectory()) {
-        searchFolder(itemPath)
-      }
-    }
-
-    return { success: true, files: matchedFiles }
+    return { success: true, files: matches.map(file => path.relative(rootDir, file)) }
   } catch (error) {
     return { success: false, error: error.message }
   }

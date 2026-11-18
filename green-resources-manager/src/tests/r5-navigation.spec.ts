@@ -113,7 +113,7 @@ describe('registry overlay 不误删可见系统分类', () => {
 
 describe('静态 pageConfig：真实配置路径加载 + 失败时结构化空配置（无简化兜底）', () => {
   it('readJsonFile 不可用 → 结构化错误 + 空配置（不静默启用简化兜底）', async () => {
-    // 顶层 electronAPI 在模块加载时捕获——重置模块后重新加载
+    // 先安装本次 preload fixture，再导入页面配置 loader。
     ;(window as any).electronAPI = {
       readJsonFile: vi.fn(async () => ({ success: false, error: 'configs 不可读' })),
       writeJsonFile: vi.fn(async () => ({ success: true })),

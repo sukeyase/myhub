@@ -133,15 +133,15 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
     expect(saveManager.loadSettings).not.toHaveBeenCalled()
   })
 
-  it.each(locales)('localizes successful save and readback feedback in %s', async locale => {
+  it.each(locales)('localizes confirmed save feedback in %s', async locale => {
     const f = fixture(locale)
     expect(await f.run()).toBe(true)
     expect(f.saveSettings).toHaveBeenCalledTimes(1)
-    expect(saveManager.loadSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.loadSettings).not.toHaveBeenCalled()
     expect(notify.success).toHaveBeenCalledWith(f.i18n.global.t(`settings.${namespace}.successTitle`), f.i18n.global.t(`settings.${namespace}.successDescription`))
   })
 
-  it.each(locales)('localizes save failure and reload exceptions in %s', async locale => {
+  it.each(locales)('localizes refused saves and save exceptions in %s', async locale => {
     const f = fixture(locale)
     const t = (key: string) => f.i18n.global.t(`settings.${namespace}.${key}`)
     f.saveSettings.mockResolvedValueOnce(false)
@@ -149,9 +149,9 @@ describe.each(panels)('real $namespace panel localization', ({ namespace, compon
     expect(saveManager.loadSettings).not.toHaveBeenCalled()
     if (namespace === 'images') expect(alertService.error).toHaveBeenCalledWith(t('saveFailed'), t('errorTitle'))
     else expect(notify.error).toHaveBeenCalledWith(t('saveFailedTitle'), t('saveFailed'))
-    vi.mocked(saveManager.loadSettings).mockRejectedValueOnce(new Error('synthetic readback error'))
+    f.saveSettings.mockRejectedValueOnce(new Error('synthetic save error'))
     expect(await f.run()).toBe(false)
-    const expected = f.i18n.global.t(`settings.${namespace}.testFailed`, { error: 'synthetic readback error' })
+    const expected = f.i18n.global.t(`settings.${namespace}.testFailed`, { error: 'synthetic save error' })
     if (namespace === 'images') expect(alertService.error).toHaveBeenLastCalledWith(expected, t('errorTitle'))
     else expect(window.alert).toHaveBeenCalledWith(expected)
   })

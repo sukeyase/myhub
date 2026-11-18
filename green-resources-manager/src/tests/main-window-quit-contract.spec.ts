@@ -271,7 +271,7 @@ describe('主窗口关闭与应用退出合同', () => {
     expect(window.isDestroyed()).toBe(false)
     expect(window.hide).toHaveBeenCalledTimes(1)
     expect(displayBalloon).toHaveBeenCalledWith({
-      title: '藏宝箱',
+      title: 'myhub（我的仓库）',
       content: '应用已最小化到系统托盘',
     })
     expect(modules.state.app.quit).not.toHaveBeenCalled()
@@ -389,7 +389,7 @@ describe('主窗口关闭与应用退出合同', () => {
     const items = tray.contextMenu.items
     expect(items.filter((item: { id?: string }) => item.id).map((item: { label: string }) => item.label))
       .toEqual(['メインウィンドウを表示', 'トレイに最小化', '終了'])
-    expect(tray.setToolTip).toHaveBeenCalledWith('藏宝箱')
+    expect(tray.setToolTip).toHaveBeenCalledWith('myhub（我的仓库）')
     expect(modules.systemTray.createTray(() => current)).toBe(tray)
     expect(modules.state.trays).toHaveLength(1)
 

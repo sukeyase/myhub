@@ -2,7 +2,7 @@ const { Tray, Menu, nativeImage, app } = require('electron')
 const { secureHandle } = require('../utils/ipc-gate')
 const path = require('node:path')
 
-const productName = '藏宝箱'
+const productName = 'myhub（我的仓库）'
 const iconPath = path.join(__dirname, '../../public/app-icon.png')
 const trayLabels = {
   'zh-CN': ['显示主窗口', '最小化到托盘', '退出'],

@@ -88,6 +88,11 @@ import { resolveIconKey } from '../utils/iconRegistry'
 import saveManager from '../utils/SaveManager.ts'
 import i18n from '../locales'
 
+function normalizeLayoutScale(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 100
+  return Math.min(150, Math.max(15, value))
+}
+
 export default {
   name: 'Toolbar',
   components: {
@@ -236,6 +241,9 @@ export default {
   data() {
     return {
       isInitializing: true,
+      layoutOwnerAlive: false,
+      layoutOwnerGeneration: 0,
+      layoutReadGeneration: 0,
       composingSearchInputs: new WeakSet(),
       clearSearchEscapeInputs: new WeakSet(),
       compositionSearchValues: new WeakMap()
@@ -244,6 +252,11 @@ export default {
   watch: {
     sortBy(newValue, oldValue) {
       console.log('🔍 Toolbar sortBy 变化:', oldValue, '→', newValue)
+    },
+    pageType(newPageType, oldPageType) {
+      if (newPageType === oldPageType) return
+      this.layoutOwnerGeneration += 1
+      void this.loadLayoutSetting(newPageType)
     }
   },
   methods: {
@@ -335,52 +348,93 @@ export default {
       this.$emit('update:sortBy', newSortBy)
       this.$emit('sort-changed', { pageType: this.pageType, sortBy: newSortBy })
     },
+    hasLayoutControl() {
+      return this.rightItems.some(item => item.type === 'layout')
+    },
+    isCurrentLayoutOwner(generation, pageType) {
+      return this.layoutOwnerAlive
+        && this.layoutOwnerGeneration === generation
+        && this.pageType === pageType
+    },
+    isCurrentLayoutRead(request, ownerGeneration, pageType) {
+      return this.layoutReadGeneration === request
+        && this.isCurrentLayoutOwner(ownerGeneration, pageType)
+    },
     handleScaleUpdate(newScale) {
-      this.$emit('update:scale', newScale)
+      this.layoutReadGeneration += 1
+      this.isInitializing = false
+      this.$emit('update:scale', normalizeLayoutScale(newScale))
     },
-    async handleScaleChanged(newScale) {
-      if (!this.isInitializing && this.pageType) {
-        try {
-          const saved = await saveManager.saveLayoutSetting(this.pageType, newScale)
-          if (!saved) {
-            console.warn('保存布局缩放失败:', this.pageType)
-            return
-          }
-          console.log(`✅ 已保存${this.pageType}页面布局缩放:`, newScale)
-          this.$emit('layout-changed', { pageType: this.pageType, scale: newScale })
-        } catch (error) {
-          console.warn('保存布局缩放失败:', error)
-        }
+    handleScaleChanged(newScale) {
+      const pageType = this.pageType
+      const scale = normalizeLayoutScale(newScale)
+      const ownerGeneration = this.layoutOwnerGeneration
+      this.layoutReadGeneration += 1
+      this.isInitializing = false
+      if (!pageType) return
+
+      let save
+      try {
+        save = saveManager.saveLayoutSetting(pageType, scale)
+      } catch (error) {
+        console.warn('保存布局缩放失败:', error)
+        return
       }
+
+      void Promise.resolve(save).then(saved => {
+        if (saved !== true) {
+          console.warn('保存布局缩放失败:', pageType)
+          return
+        }
+        if (!this.isCurrentLayoutOwner(ownerGeneration, pageType)) return
+        console.log(`✅ 已保存${pageType}页面布局缩放:`, scale)
+        this.$emit('layout-changed', { pageType, scale })
+      }).catch(error => {
+        console.warn('保存布局缩放失败:', error)
+      })
     },
-    async loadLayoutSetting() {
-      if (!this.pageType) {
+    async loadLayoutSetting(pageType = this.pageType) {
+      const ownerGeneration = this.layoutOwnerGeneration
+      const request = ++this.layoutReadGeneration
+      if (!pageType || !this.hasLayoutControl() || !this.layoutOwnerAlive) {
         this.isInitializing = false
         return
       }
-      
+
+      this.isInitializing = true
       try {
-        this.isInitializing = true
-        const savedScale = await saveManager.getLayoutSetting(this.pageType)
-        if (savedScale !== undefined && savedScale !== null && savedScale !== this.scale) {
-          console.log(`✅ 已加载${this.pageType}页面布局缩放:`, savedScale)
-          this.$emit('update:scale', savedScale)
+        const savedScale = await saveManager.getLayoutSetting(pageType)
+        if (!this.isCurrentLayoutRead(request, ownerGeneration, pageType)) return
+        const scale = normalizeLayoutScale(savedScale)
+        if (scale !== this.scale) {
+          console.log(`✅ 已加载${pageType}页面布局缩放:`, scale)
+          this.$emit('update:scale', scale)
         }
       } catch (error) {
-        console.warn('加载布局缩放失败:', error)
+        if (this.isCurrentLayoutRead(request, ownerGeneration, pageType)) {
+          console.warn('加载布局缩放失败:', error)
+        }
       } finally {
-        await this.$nextTick()
-        this.isInitializing = false
+        if (this.isCurrentLayoutRead(request, ownerGeneration, pageType)) {
+          await this.$nextTick()
+          if (this.isCurrentLayoutRead(request, ownerGeneration, pageType)) this.isInitializing = false
+        }
       }
     }
   },
   async mounted() {
     console.log('🔍 Toolbar mounted, 初始 sortBy:', this.sortBy)
-    if (this.showLayoutControl && this.pageType) {
-      await this.loadLayoutSetting()
+    this.layoutOwnerAlive = true
+    if (this.hasLayoutControl() && this.pageType) {
+      void this.loadLayoutSetting(this.pageType)
     } else {
       this.isInitializing = false
     }
+  },
+  beforeUnmount() {
+    this.layoutOwnerAlive = false
+    this.layoutOwnerGeneration += 1
+    this.layoutReadGeneration += 1
   }
 }
 </script>

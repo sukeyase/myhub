@@ -1,9 +1,9 @@
 {
-  "title": "藏宝箱",
+  "title": "myhub（我的仓库）",
   "loading": "加载中...",
   "initializing": "正在初始化应用...",
   "zoomTo": "缩放至",
-  "appTitle": "藏宝箱",
+  "appTitle": "myhub（我的仓库）",
   "appSubtitle": "收藏喜欢的，留住重要的",
   "tabCreateFailed": "创建标签页失败",
   "tabCloseFailed": "关闭标签页失败",

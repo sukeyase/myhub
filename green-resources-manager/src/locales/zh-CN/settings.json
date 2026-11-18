@@ -124,7 +124,7 @@
     "backgroundUpdateFailedDesc": "请选择有效的本地 PNG、JPG、JPEG 或 WebP 图片",
     "customAppTitle": "侧栏名称",
     "customAppTitleDesc": "给侧栏顶部的仓库起一个自己的名字。",
-    "customAppTitlePlaceholder": "例如：我的资源馆（默认：藏宝箱）",
+    "customAppTitlePlaceholder": "例如：我的资源馆（默认：myhub（我的仓库））",
     "customAppSubtitle": "自定义软件副标题",
     "customAppSubtitleDesc": "用一行短句介绍这个仓库，显示在标题下方。",
     "customAppSubtitlePlaceholder": "例如：收藏每一份喜爱",
@@ -338,13 +338,13 @@
     "qualityHigh": "高质量",
     "qualityMedium": "中等质量",
     "qualityLow": "低质量",
-    "testTitle": "测试设置",
-    "testDescription": "测试当前图片设置是否正确保存",
-    "successTitle": "图片设置测试完成",
-    "successDescription": "图片设置已保存并验证，请查看控制台输出",
+    "testTitle": "立即保存",
+    "testDescription": "保存当前图片设置，并确认保存结果。",
+    "successTitle": "图片设置已保存",
+    "successDescription": "当前图片设置已保存。",
     "saveFailed": "图片设置保存失败！",
     "errorTitle": "错误",
-    "testFailed": "测试图片设置失败: {error}"
+    "testFailed": "图片设置保存失败: {error}"
   },
   "openWith": {
     "title": "打开方式",
@@ -468,13 +468,13 @@
     "fontKaiTi": "楷体",
     "fontArial": "Arial",
     "fontTimes": "Times New Roman",
-    "testTitle": "测试设置",
-    "testDescription": "测试当前设置是否正确保存",
-    "successTitle": "测试完成",
-    "successDescription": "设置已保存并验证，请查看控制台输出",
+    "testTitle": "立即保存",
+    "testDescription": "保存当前阅读设置，并确认保存结果。",
+    "successTitle": "阅读设置已保存",
+    "successDescription": "当前阅读设置已保存。",
     "saveFailedTitle": "设置保存失败",
     "saveFailed": "设置保存失败！",
-    "testFailed": "测试设置失败: {error}"
+    "testFailed": "阅读设置保存失败: {error}"
   },
   "gameLaunchTools": {
     "lifecycleLabel": "自定义启动器跟踪方式",

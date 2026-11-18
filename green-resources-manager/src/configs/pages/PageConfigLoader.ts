@@ -1,5 +1,15 @@
-// 在Electron中，我们需要通过预加载脚本暴露的API获取配置
-const electronAPI = window.electronAPI
+// Read the preload API at use time: this module can be imported before preload
+// setup, and the host may replace the API object between isolated sessions.
+type PageConfigApi = NonNullable<typeof window.electronAPI>
+
+function getPageConfigApi(): PageConfigApi | undefined {
+	if (typeof window === 'undefined') return undefined
+	return window.electronAPI as PageConfigApi | undefined
+}
+
+function canReadPageConfig(api: PageConfigApi | undefined): api is PageConfigApi {
+	return Boolean(api && typeof api.readJsonFile === 'function')
+}
 
 export interface PageConfig {
 	id: string
@@ -91,10 +101,10 @@ interface PageOrderConfig {
 const PAGE_FILE_NAME_RE = /^[A-Za-z0-9._-]+\.json$/
 const PAGE_READ_BATCH_SIZE = 8
 
-async function loadAllPageConfigs(): Promise<Array<{ meta: PageConfigMeta; fileName: string }>> {
+async function loadAllPageConfigs(api: PageConfigApi): Promise<Array<{ meta: PageConfigMeta; fileName: string }>> {
   try {
     // 读取页面顺序配置
-    const pageOrderResult = await electronAPI.readJsonFile('configs/pages/pageOrder.json')
+    const pageOrderResult = await api.readJsonFile('configs/pages/pageOrder.json')
     if (!pageOrderResult.success || !pageOrderResult.data) {
       throw new Error(pageOrderResult.error || 'pageOrder 缺失')
     }
@@ -113,7 +123,7 @@ async function loadAllPageConfigs(): Promise<Array<{ meta: PageConfigMeta; fileN
     for (let offset = 0; offset < pageOrder.length; offset += PAGE_READ_BATCH_SIZE) {
       const wave = pageOrder.slice(offset, offset + PAGE_READ_BATCH_SIZE)
       const results = await Promise.all(wave.map(async ({ fileName, order, isDefault, isHidden }) => {
-        const result = await electronAPI.readJsonFile(`configs/pages/${fileName}`)
+        const result = await api.readJsonFile(`configs/pages/${fileName}`)
         if (!result.success || !result.data) {
           throw new Error(`Failed to load page config ${fileName}: ${result.error}`)
         }
@@ -145,9 +155,15 @@ export class PageConfigLoader {
 	private readyPromise: Promise<void> | null = null
 	private loadGeneration = 0
 	private idToFileNameMap: Map<string, string> = new Map()
+	private loadingApi: PageConfigApi | undefined
+	private configsApi: PageConfigApi | undefined
 
 	private constructor() {
-		this.readyPromise = this.loadConfigs()
+		const api = getPageConfigApi()
+		if (canReadPageConfig(api)) {
+			this.loadingApi = api
+			this.readyPromise = this.loadConfigs(api)
+		}
 	}
 
 	public static getInstance(): PageConfigLoader {
@@ -157,10 +173,18 @@ export class PageConfigLoader {
 		return PageConfigLoader.instance
 	}
 
-	private async loadConfigs(): Promise<void> {
+	private loadConfigs(api: PageConfigApi | undefined = getPageConfigApi()): Promise<void> {
+		if (!canReadPageConfig(api)) return Promise.resolve()
+		const pending = this.readConfigs(api)
+		this.readyPromise = pending
+		return pending
+	}
+
+	private async readConfigs(api: PageConfigApi): Promise<void> {
+		this.loadingApi = api
 		const generation = ++this.loadGeneration
-		const entries = await loadAllPageConfigs()
-		if (generation !== this.loadGeneration) return
+		const entries = await loadAllPageConfigs(api)
+		if (generation !== this.loadGeneration || getPageConfigApi() !== api) return
 
 		const configs = new Map<string, PageConfig>()
 		const idToFileNameMap = new Map<string, string>()
@@ -181,6 +205,8 @@ export class PageConfigLoader {
 		this.orderedConfigs = orderedConfigs
 		this.firstMetaById = firstMetaById
 		this.fileOrderMetaById = fileOrderMetaById
+		this.configsApi = api
+		this.loadingApi = undefined
 	}
 
 	/**
@@ -199,6 +225,15 @@ export class PageConfigLoader {
 	 */
 	public async savePageOrder(pageIds: string[], hiddenPageIds: string[] = []): Promise<boolean> {
 		try {
+			const api = getPageConfigApi()
+			if (!api || typeof api.writeJsonFile !== 'function') {
+				throw new Error('Page configuration write API unavailable')
+			}
+			await this.ready()
+			if (getPageConfigApi() !== api) {
+				throw new Error('Page configuration API changed before order save')
+			}
+
 			// 创建新的页面顺序配置
 			const newPageOrder: SavePageOrderItem[] = pageIds.map((pageId, index) => {
 				const fileName = this.idToFileNameMap.get(pageId)
@@ -215,14 +250,17 @@ export class PageConfigLoader {
 			})
 
 			// 写入pageOrder.json文件
-			const result = await electronAPI.writeJsonFile('configs/pages/pageOrder.json', newPageOrder)
+			const result = await api.writeJsonFile('configs/pages/pageOrder.json', newPageOrder)
 			if (!result.success) {
 				throw new Error(`Failed to save page order: ${result.error}`)
 			}
 
 			// 重新加载配置
-			this.readyPromise = this.loadConfigs()
-			await this.readyPromise
+			if (getPageConfigApi() === api) {
+				this.loadingApi = api
+				this.readyPromise = this.loadConfigs(api)
+				await this.readyPromise
+			}
 
 			console.log('[PageConfigLoader] Page order saved successfully')
 			return true
@@ -260,9 +298,19 @@ export class PageConfigLoader {
 	 * 等待配置加载完成
 	 */
 	public async ready(): Promise<void> {
-		if (this.readyPromise) {
-			await this.readyPromise
+		const api = getPageConfigApi()
+		if (!canReadPageConfig(api)) return
+
+		// A completed configuration snapshot remains usable if another host API
+		// facade replaces preload. ready() waits for initialization; explicit
+		// loadConfigs() and order saves are the existing refresh entry points.
+		if (this.configsApi && !this.loadingApi && (this.configs.size > 0 || this.configsApi === api)) return
+		if (this.loadingApi !== api || !this.readyPromise) {
+			this.readyPromise = this.loadConfigs(api)
 		}
+		const pending = this.readyPromise
+		if (pending) await pending
+		if (getPageConfigApi() !== api) await this.ready()
 	}
 
 	public getEmptyStateConfig(id: string) {

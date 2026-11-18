@@ -437,15 +437,19 @@ function makeReadJsonFile() {
 
 function makeApi(fixture: OwnedFixture, pageData: SyntheticGameRow[] = DEFAULT_ROWS) {
   const saveResponses: Array<Promise<SavePageResponse>> = []
+  const addResourceResponses: Array<Promise<SavePageResponse>> = []
+  const saveResourceResponses: Array<Promise<SavePageResponse>> = []
+  let committedPageData: Array<Record<string, unknown>> = pageData.map((row) => ({
+    ...row,
+    developers: [...row.developers],
+    tags: [...row.tags],
+    visitedSessions: [...row.visitedSessions],
+  }))
+  const copyRecord = (record: Record<string, unknown>) => JSON.parse(JSON.stringify(record)) as Record<string, unknown>
   const readJsonFile = makeReadJsonFile()
   const sqliteGetPageData = vi.fn(async (_pageId: string) => ({
     ok: true,
-    data: pageData.map((row) => ({
-      ...row,
-      developers: [...row.developers],
-      tags: [...row.tags],
-      visitedSessions: [...row.visitedSessions],
-    })),
+    data: committedPageData.map(copyRecord),
   }))
   const sqliteSavePageResources = vi.fn((
     _pageId: string,
@@ -454,6 +458,42 @@ function makeApi(fixture: OwnedFixture, pageData: SyntheticGameRow[] = DEFAULT_R
     const response = saveResponses.shift() ?? Promise.resolve({ ok: true })
     fixture.pendingPromises.push(response)
     return response
+  })
+  const sqliteAddResourceToPage = vi.fn((
+    _pageId: string,
+    resourceType: string,
+    resourceIdOrCandidate: string | Record<string, unknown>,
+  ): Promise<SavePageResponse> => {
+    const response = addResourceResponses.shift() ?? Promise.resolve({ ok: true })
+    const committed = response.then(result => {
+      if (result.ok && typeof resourceIdOrCandidate !== 'string') {
+        const candidate = copyRecord(resourceIdOrCandidate)
+        const index = committedPageData.findIndex(row =>
+          String(row.id ?? '') === String(candidate.id ?? '') && String(row.resourceType ?? '') === resourceType)
+        if (index >= 0) committedPageData[index] = candidate
+        else committedPageData.push(candidate)
+      }
+      return result
+    })
+    fixture.pendingPromises.push(committed)
+    return committed
+  })
+  const sqliteSaveResource = vi.fn((
+    resourceType: string,
+    resource: Record<string, unknown>,
+  ): Promise<SavePageResponse> => {
+    const response = saveResourceResponses.shift() ?? Promise.resolve({ ok: true })
+    const committed = response.then(result => {
+      if (result.ok) {
+        const candidate = copyRecord(resource)
+        const index = committedPageData.findIndex(row =>
+          String(row.id ?? '') === String(candidate.id ?? '') && String(row.resourceType ?? '') === resourceType)
+        if (index >= 0) committedPageData[index] = candidate
+      }
+      return result
+    })
+    fixture.pendingPromises.push(committed)
+    return committed
   })
   const api = {
     readJsonFile,
@@ -480,8 +520,9 @@ function makeApi(fixture: OwnedFixture, pageData: SyntheticGameRow[] = DEFAULT_R
     folderMoveResources: vi.fn(async () => ({ ok: true })),
     sqliteGetPageData,
     sqliteSavePageResources,
-    sqliteSaveResource: vi.fn(async (_resourceType: string, _resource: unknown) => ({ ok: true })),
+    sqliteSaveResource,
     sqliteDeleteResource: vi.fn(async (_resourceType: string, _resourceId: string) => ({ ok: true })),
+    sqliteAddResourceToPage,
     checkFileExists: vi.fn(async (_filePath: string) => ({ success: true, exists: false })),
     getFileStats: vi.fn(async (_filePath: string) => ({ success: true, isFile: false, size: 0 })),
     openFolderWindow: vi.fn(async (_input: { folderId: string }) => ({ ok: true })),
@@ -526,8 +567,16 @@ function makeApi(fixture: OwnedFixture, pageData: SyntheticGameRow[] = DEFAULT_R
     api,
     sqliteGetPageData,
     sqliteSavePageResources,
+    sqliteSaveResource,
+    sqliteAddResourceToPage,
     queueSaveResponse(response) {
       saveResponses.push(response)
+    },
+    queueSaveResourceResponse(response) {
+      saveResourceResponses.push(response)
+    },
+    queueAddResourceResponse(response) {
+      addResourceResponses.push(response)
     },
   }
 }
@@ -1962,6 +2011,10 @@ async function runCoverScopeChange(
   savedCoverPath: string,
 ): Promise<CoverScopeFacts> {
   const workspace = await mountCoverScopeWorkspace(fixture)
+  const candidateWriteCallCount = () =>
+    workspace.sqliteAddResourceToPage.mock.calls.length +
+    workspace.sqliteSaveResource.mock.calls.length +
+    workspace.sqliteSavePageResources.mock.calls.length
   const viewBefore = workspace.view
   const instanceBefore = workspace.publicComponentRef.value
   if (instanceBefore === null) throw new Error('The initial GenericResourceView parent ref is empty')
@@ -1992,7 +2045,7 @@ async function runCoverScopeChange(
       && nativeCall?.[2] === 'games'
       && nativeCall?.[3] === resourceId
     const handlerPendingAtNativeGate = nativeGate.ready && !oldOperation.isSettled()
-    const sqliteCallsAtNativeGate = workspace.sqliteSavePageResources.mock.calls.length
+    const sqliteCallsAtNativeGate = candidateWriteCallCount()
 
     workspace.updatePageScope()
     await flushOwnedWork()
@@ -2015,7 +2068,7 @@ async function runCoverScopeChange(
       ? visibleCoverPath(alphaAtB)
       : undefined
     const successToastBaseline = successToasts().length
-    const sqliteCallBaseline = workspace.sqliteSavePageResources.mock.calls.length
+    const sqliteCallBaseline = candidateWriteCallCount()
 
     coverGateReleased = true
     workspace.coverGate.resolve({ success: true, coverPath: savedCoverPath })
@@ -2033,8 +2086,7 @@ async function runCoverScopeChange(
       : undefined
     const alphaInstancePreserved = mode === 'add'
       || (alphaAtB !== undefined && alphaAfterOldOperation === alphaAtB)
-    const oldCallbackSaveCallCount =
-      workspace.sqliteSavePageResources.mock.calls.length - sqliteCallBaseline
+    const oldCallbackSaveCallCount = candidateWriteCallCount() - sqliteCallBaseline
     const staleSuccessToastCount = successToasts().length - successToastBaseline
 
     const controlStartIndex = workspace.sqliteSavePageResources.mock.calls.length
@@ -2122,7 +2174,8 @@ interface NormalCoverFacts {
   handlerOutcome: PublicOperationOutcome | undefined
   sqliteCallCount: number
   pageId: string | null
-  resources: unknown[] | null
+  resourceType: string | null
+  resources: unknown | null
   successToastCount: number
   errorToastCount: number
 }
@@ -2133,6 +2186,9 @@ async function runNormalCoverControl(
   savedCoverPath: string,
 ): Promise<NormalCoverFacts> {
   const workspace = await mountCoverScopeWorkspace(fixture)
+  const writeCallCount = mode === 'add'
+    ? () => workspace.sqliteAddResourceToPage.mock.calls.length
+    : () => workspace.sqliteSaveResource.mock.calls.length
   const viewBefore = workspace.view
   const instanceBefore = workspace.publicComponentRef.value
   if (instanceBefore === null) throw new Error('The initial GenericResourceView parent ref is empty')
@@ -2143,7 +2199,7 @@ async function runNormalCoverControl(
     && publicProp(viewBefore, 'resourceType') === 'Game'
     && publicProp(viewBefore, 'folderWindowScope') === null
   const initialVisibleIds = visibleCoverResourceIds(viewBefore)
-  const sqliteCallBaseline = workspace.sqliteSavePageResources.mock.calls.length
+  const sqliteCallBaseline = writeCallCount()
   const successToastBaseline = successToasts().length
   const errorToastBaseline = errorToasts().length
   const resourceId = mode === 'add' ? 'cover-scope-add' : 'alpha'
@@ -2166,10 +2222,12 @@ async function runNormalCoverControl(
       && nativeCall?.[2] === 'games'
       && nativeCall?.[3] === resourceId
     const handlerPendingAtNativeGate = nativeGate.ready && !operation.isSettled()
-    const sqliteCallsAtNativeGate =
-      workspace.sqliteSavePageResources.mock.calls.length - sqliteCallBaseline
+    const sqliteCallsAtNativeGate = writeCallCount() - sqliteCallBaseline
 
-    if (nativeGate.ready) workspace.queueSaveResponse(Promise.resolve({ ok: true }))
+    if (nativeGate.ready) {
+      if (mode === 'add') workspace.queueAddResourceResponse(Promise.resolve({ ok: true }))
+      else workspace.queueSaveResourceResponse(Promise.resolve({ ok: true }))
+    }
     coverGateReleased = true
     workspace.coverGate.resolve({ success: true, coverPath: savedCoverPath })
     const handlerCompletion = await observePublicCoverOperation(
@@ -2187,7 +2245,12 @@ async function runNormalCoverControl(
       && publicProp(currentView, 'resourceType') === 'Game'
       && publicProp(currentView, 'folderWindowScope') === null
     const instanceAfter = workspace.publicComponentRef.value
-    const pageCall = workspace.sqliteSavePageResources.mock.calls[sqliteCallBaseline]
+    const addCall = mode === 'add'
+      ? workspace.sqliteAddResourceToPage.mock.calls[sqliteCallBaseline]
+      : undefined
+    const resourceCall = mode === 'edit'
+      ? workspace.sqliteSaveResource.mock.calls[sqliteCallBaseline]
+      : undefined
 
     return {
       mode,
@@ -2203,10 +2266,10 @@ async function runNormalCoverControl(
       sqliteCallsAtNativeGate,
       handlerCompletion,
       handlerOutcome: operation.outcome(),
-      sqliteCallCount:
-        workspace.sqliteSavePageResources.mock.calls.length - sqliteCallBaseline,
-      pageId: pageCall?.[0] ?? null,
-      resources: pageCall?.[1] ?? null,
+      sqliteCallCount: writeCallCount() - sqliteCallBaseline,
+      pageId: addCall?.[0] ?? null,
+      resourceType: mode === 'add' ? addCall?.[1] ?? null : resourceCall?.[0] ?? null,
+      resources: mode === 'add' ? addCall?.[2] ?? null : resourceCall?.[1] ?? null,
       successToastCount: successToasts().length - successToastBaseline,
       errorToastCount: errorToasts().length - errorToastBaseline,
     }
@@ -2268,16 +2331,13 @@ describe('resource batch Tag write session: cover processing scope', () => {
       expect(facts.sameVueInstanceAtB).toBe(true)
       expect(facts.scopePropsUpdatedAtB).toBe(true)
       expect(facts.visibleIdsAtB).toEqual(['alpha', 'beta', 'gamma'])
-      expect(facts.alphaCoverPathAtB).toBe(COVER_SCOPE_DATA_URL)
+      expect(facts.alphaCoverPathAtB).toBe('synthetic-covers/alpha.png')
       expect(facts.oldHandlerCompletion.ready).toBe(true)
       expect(facts.oldHandlerOutcome?.status).toBe('fulfilled')
       expect(facts.oldCallbackSaveCallCount).toBe(0)
       expect(facts.visibleIdsAfterOldOperation).toEqual(facts.visibleIdsAtB)
       expect(facts.alphaInstancePreserved).toBe(true)
-      expect(
-        [COVER_SCOPE_DATA_URL, COVER_SCOPE_EDIT_PATH]
-          .includes(facts.alphaCoverPathAfterOldOperation ?? ''),
-      ).toBe(true)
+      expect(facts.alphaCoverPathAfterOldOperation).toBe(facts.alphaCoverPathAtB)
       expect(facts.staleSuccessToastCount).toBe(0)
       expect(facts.controlCallObserved).toBe(true)
       expect(facts.controlCallCount).toBe(1)
@@ -2333,10 +2393,8 @@ describe('resource batch Tag write session: cover processing scope', () => {
     expect(addFacts.handlerOutcome?.status).toBe('fulfilled')
     expect(addFacts.sqliteCallCount).toBe(1)
     expect(addFacts.pageId).toBe('games')
-    expect(addFacts.resources).toEqual([
-      ...expectedDefaultGameSaveData(),
-      expectedCoverAddSaveData(),
-    ])
+    expect(addFacts.resourceType).toBe('game')
+    expect(addFacts.resources).toEqual(expectedCoverAddSaveData())
     expect(addFacts.successToastCount).toBe(1)
     expect(addFacts.errorToastCount).toBe(0)
 
@@ -2354,8 +2412,12 @@ describe('resource batch Tag write session: cover processing scope', () => {
     expect(editFacts.handlerCompletion.ready).toBe(true)
     expect(editFacts.handlerOutcome?.status).toBe('fulfilled')
     expect(editFacts.sqliteCallCount).toBe(1)
-    expect(editFacts.pageId).toBe('games')
-    expect(editFacts.resources).toEqual(expectedGamesWithAlphaCover(COVER_NORMAL_EDIT_PATH))
+    expect(editFacts.pageId).toBeNull()
+    expect(editFacts.resourceType).toBe('game')
+    expect(editFacts.resources).toEqual({
+      ...expectedGameSaveData('alpha', ['Keep', 'Shared']),
+      coverPath: COVER_NORMAL_EDIT_PATH,
+    })
     expect(editFacts.successToastCount).toBe(1)
     expect(editFacts.errorToastCount).toBe(0)
   })

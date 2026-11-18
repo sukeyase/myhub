@@ -43,6 +43,13 @@ const localeFiles = [
   'src/locales/zh-TW/help.json',
 ]
 
+const currentProjectNotices: Record<string, string> = {
+  "src/locales/zh-CN/help.json": "myhub 自有代码采用 MIT。第三方组件、角色与素材分别保留其许可证和权利说明。",
+  "src/locales/zh-TW/help.json": "myhub 自有程式碼採用 MIT。第三方元件、角色與素材分別保留其授權條款和權利說明。",
+  "src/locales/en/help.json": "Original myhub code is licensed under MIT. Third-party components, characters, and artwork retain their respective licenses and rights.",
+  "src/locales/ja/help.json": "myhub 独自のコードには MIT ライセンスが適用されます。サードパーティ製コンポーネント、キャラクター、素材には、それぞれのライセンスおよび権利に関する表記が適用されます。"
+}
+
 const originalEntries = changelogEntries.slice()
 const originalLanguage = getCurrentLanguage()
 const mountedWrappers: VueWrapper[] = []
@@ -185,7 +192,7 @@ describe('upstream content retirement', () => {
         }
       }
       const { licenses, ...productCopy } = locale
-      expect(licenses.project).toContain('PolyForm Noncommercial 1.0.0')
+      expect(licenses.project).toBe(currentProjectNotices[path])
       expect(JSON.stringify(productCopy)).not.toMatch(/PolyForm|developer|author|GitHub/i)
     }
   })

@@ -15,7 +15,7 @@ withDefaults(defineProps<{
   visible: boolean
   appTitle?: string
 }>(), {
-  appTitle: '藏宝箱',
+  appTitle: 'myhub（我的仓库）',
 })
 
 const { t } = useI18n()

@@ -185,6 +185,7 @@ import SettingFilePicker from './SettingFilePicker.vue'
 import FunShortcutInput from '../../fun-ui/data-input/ShortcutInput/FunShortcutInput.vue'
 import GameLaunchToolsSettings from './GameLaunchToolsSettings.vue'
 import { configuredScreenshotDirectory } from '../../composables/game/useGameScreenshot'
+import { selectedSettingsPath } from '../../utils/settingsPickerReply'
 
 type GameLaunchToolsSaveCallback = (
   registry: unknown,
@@ -706,55 +707,44 @@ export default {
       this.$emit('update:settings', { key, value })
     },
     
-    async onScreenshotKeyChange(newKey: string) {
-      if (!this.gameSettingsCanAcceptInput) return
-      const finishAcceptedWork = this.registerAcceptedNativeWork()
-      if (!finishAcceptedWork) return
+    async onScreenshotKeyChange(key: string) {
+      const finish = this.registerAcceptedNativeWork()
+      if (!finish) return
       try {
-        this.updateSetting('screenshotKey', newKey)
-        // 实时更新全局快捷键
-        try {
-          if (window.electronAPI && window.electronAPI.updateGlobalShortcut) {
-            const result = await window.electronAPI.updateGlobalShortcut(newKey)
-            if (!this.isGameSettingsOwnerActive()) return
-            if (result.success) {
-              console.log('全局快捷键更新成功:', result.key)
-            } else {
-              console.error('全局快捷键更新失败:', result.error)
-              await alertService.warning(`快捷键设置失败: ${result.error}\n将使用应用内快捷键。`, '快捷键设置失败')
-            }
-          }
-        } catch (error: any) {
-          if (!this.isGameSettingsOwnerActive()) return
-          console.error('更新全局快捷键失败:', error)
-          await alertService.error('更新快捷键失败: ' + error.message, '错误')
+        this.updateSetting('screenshotKey', key)
+        const api = window.electronAPI
+        if (!api?.updateGlobalShortcut) return
+        const reply = await api.updateGlobalShortcut(key)
+        if (!this.isGameSettingsOwnerActive()) return
+        if (reply?.success !== true) {
+          await alertService.warning(`快捷键设置失败: ${reply?.error || '未知错误'}\n将使用应用内快捷键。`, '快捷键设置失败')
+        }
+      } catch (error: unknown) {
+        if (this.isGameSettingsOwnerActive()) {
+          await alertService.error('更新快捷键失败: ' + (error instanceof Error ? error.message : String(error)), '错误')
         }
       } finally {
-        finishAcceptedWork()
+        finish()
       }
     },
-    
-    onScreenshotLocationChange(newLocation: string) {
-      if (!this.gameSettingsCanAcceptInput) return
-      this.updateSetting('screenshotLocation', newLocation)
-      // 当选择默认目录时，清空自定义路径
-      if (newLocation === 'default') {
-        this.updateSetting('screenshotsPath', '')
-        console.log('已切换到默认截图目录')
-        notify.success('截图位置已更新', '已切换到默认截图目录 (SaveData/Game/Screenshots)')
-      }
+
+    onScreenshotLocationChange(location: string) {
+      if (!this.gameSettingsCanAcceptInput || (location !== 'default' && location !== 'custom')) return
+      this.updateSetting('screenshotLocation', location)
+      if (location !== 'default') return
+      this.updateSetting('screenshotsPath', '')
+      notify.success('截图位置已更新', '已切换到默认截图目录 (SaveData/Game/Screenshots)')
     },
-    
-    handleScreenshotsBrowse({ path }: { path: string }) {
-      if (!this.isGameSettingsOwnerActive()) return
-      if (path) {
-        this.updateSettingFromAcceptedChild('screenshotsPath', path)
-        this.updateSettingFromAcceptedChild('screenshotLocation', 'custom')
-        this.$emit('action', { type: 'save-settings' })
-        notify.success('截图目录已更新', `已设置自定义截图目录: ${path}`)
-      }
+
+    handleScreenshotsBrowse(selection: { path: unknown }) {
+      const path = selectedSettingsPath(selection.path)
+      if (!this.isGameSettingsOwnerActive() || path === null) return
+      this.updateSettingFromAcceptedChild('screenshotsPath', path)
+      this.updateSettingFromAcceptedChild('screenshotLocation', 'custom')
+      this.$emit('action', { type: 'save-settings' })
+      notify.success('截图目录已更新', `已设置自定义截图目录: ${path}`)
     },
-    
+
     onUseBuiltInFlashPlayerChange(enabled: boolean) {
       if (!this.gameSettingsCanAcceptInput) return
       this.updateSetting('useBuiltInFlashPlayer', enabled)
@@ -768,21 +758,20 @@ export default {
       }
     },
     
-    handleFlashPlayerBrowse({ path }: { path: string }) {
+    handleFlashPlayerBrowse(selection: { path: unknown }) {
       if (!this.isGameSettingsOwnerActive()) return
-      if (path) {
-        // 验证是否为exe文件
-        if (!path.toLowerCase().endsWith('.exe')) {
-          notify.error('文件格式错误', '请选择.exe格式的可执行文件')
-          return
-        }
-        this.updateSettingFromAcceptedChild('customFlashPlayerPath', path)
-        this.updateSettingFromAcceptedChild('useBuiltInFlashPlayer', false)
-        this.$emit('action', { type: 'save-settings' })
-        notify.success('Flash播放器已设置', `已设置自定义Flash播放器: ${path}`)
+      const path = selectedSettingsPath(selection.path)
+      if (path === null) return
+      if (!/\.exe$/i.test(path)) {
+        notify.error('文件格式错误', '请选择.exe格式的可执行文件')
+        return
       }
+      this.updateSettingFromAcceptedChild('customFlashPlayerPath', path)
+      this.updateSettingFromAcceptedChild('useBuiltInFlashPlayer', false)
+      this.$emit('action', { type: 'save-settings' })
+      notify.success('Flash播放器已设置', `已设置自定义Flash播放器: ${path}`)
     },
-    
+
     /** 校验路径是否为 LEProc.exe（仅允许 LEProc.exe 作为转区工具） */
     isLEProcExe(filePath: string): boolean {
       if (!filePath || !filePath.trim()) return false
@@ -790,68 +779,61 @@ export default {
       return fileName.toLowerCase() === 'leproc.exe'
     },
     
-    async handleLocaleEmulatorBrowse() {
-      if (!this.gameSettingsCanAcceptInput || !this.localeEmulatorAlive) return
-      const finishAcceptedWork = this.registerAcceptedNativeWork()
-      if (!finishAcceptedWork) return
+    applyLocaleEmulatorSelection(reply: unknown, detected: boolean) {
+      if (!this.isGameSettingsOwnerActive() || !this.localeEmulatorAlive) return
+      const path = selectedSettingsPath(reply)
+      if (path === null) {
+        if (detected) notify.warning('未检测到', '未在常见位置检测到 Locale Emulator，请手动选择 LEProc.exe。')
+        return
+      }
+      if (!detected && !/\.exe$/i.test(path)) {
+        notify.error('文件格式错误', '请选择 .exe 格式的可执行文件')
+        return
+      }
+      if (!this.isLEProcExe(path)) {
+        if (detected) notify.warning('请选择 LEProc.exe', '自动识别到的不是 LEProc.exe，转区启动需使用 LEProc.exe。请通过「浏览」手动选择 LEProc.exe。')
+        else notify.error('请选择 LEProc.exe', '转区工具必须指定为 Locale Emulator 的 LEProc.exe，不能使用 LEInstaller.exe 或其他程序。')
+        return
+      }
+      this.updateSettingFromAcceptedChild('game.localeEmulatorPath', path)
+      this.$emit('action', { type: 'save-settings' })
+      notify.success(detected ? '已识别转区工具' : '转区工具已设置', path)
+    },
+
+    async requestLocaleEmulatorSelection(detected: boolean) {
+      if (!this.localeEmulatorAlive) return
+      const finish = this.registerAcceptedNativeWork()
+      if (!finish) return
       try {
-        if (window.electronAPI && window.electronAPI.selectExecutableFile) {
-          const path = await window.electronAPI.selectExecutableFile()
-          if (!this.isGameSettingsOwnerActive() || !this.localeEmulatorAlive) return
-          if (path) {
-            if (!path.toLowerCase().endsWith('.exe')) {
-              notify.error('文件格式错误', '请选择 .exe 格式的可执行文件')
-              return
-            }
-            if (!this.isLEProcExe(path)) {
-              notify.error('请选择 LEProc.exe', '转区工具必须指定为 Locale Emulator 的 LEProc.exe，不能使用 LEInstaller.exe 或其他程序。')
-              return
-            }
-            this.updateSettingFromAcceptedChild('game.localeEmulatorPath', path)
-            this.$emit('action', { type: 'save-settings' })
-            notify.success('转区工具已设置', path)
+        const api = window.electronAPI
+        if (detected) {
+          if (!api?.detectLocaleEmulator) {
+            notify.warning('不可用', '当前环境不支持自动识别，请使用浏览选择 LEProc.exe。')
+            return
           }
+          const path = await api.detectLocaleEmulator()
+          this.applyLocaleEmulatorSelection(path, true)
+        } else if (api?.selectExecutableFile) {
+          const path = await api.selectExecutableFile()
+          this.applyLocaleEmulatorSelection(path, false)
         }
-      } catch (error: any) {
-        if (!this.isGameSettingsOwnerActive() || !this.localeEmulatorAlive) return
-        console.error('选择转区工具失败:', error)
-        notify.error('选择失败', error.message)
+      } catch (error: unknown) {
+        if (this.isGameSettingsOwnerActive() && this.localeEmulatorAlive) {
+          notify.error(detected ? '识别失败' : '选择失败', error instanceof Error ? error.message : String(error))
+        }
       } finally {
-        finishAcceptedWork()
+        finish()
       }
     },
-    
-    async handleLocaleEmulatorDetect() {
-      if (!this.gameSettingsCanAcceptInput || !this.localeEmulatorAlive) return
-      const finishAcceptedWork = this.registerAcceptedNativeWork()
-      if (!finishAcceptedWork) return
-      try {
-        if (window.electronAPI && window.electronAPI.detectLocaleEmulator) {
-          const path = await window.electronAPI.detectLocaleEmulator()
-          if (!this.isGameSettingsOwnerActive() || !this.localeEmulatorAlive) return
-          if (path) {
-            if (!this.isLEProcExe(path)) {
-              notify.warning('请选择 LEProc.exe', '自动识别到的不是 LEProc.exe，转区启动需使用 LEProc.exe。请通过「浏览」手动选择 LEProc.exe。')
-              return
-            }
-            this.updateSettingFromAcceptedChild('game.localeEmulatorPath', path)
-            this.$emit('action', { type: 'save-settings' })
-            notify.success('已识别转区工具', path)
-          } else {
-            notify.warning('未检测到', '未在常见位置检测到 Locale Emulator，请手动选择 LEProc.exe。')
-          }
-        } else {
-          notify.warning('不可用', '当前环境不支持自动识别，请使用浏览选择 LEProc.exe。')
-        }
-      } catch (error: any) {
-        if (!this.isGameSettingsOwnerActive() || !this.localeEmulatorAlive) return
-        console.error('自动识别转区工具失败:', error)
-        notify.error('识别失败', error.message)
-      } finally {
-        finishAcceptedWork()
-      }
+
+    handleLocaleEmulatorBrowse() {
+      return this.requestLocaleEmulatorSelection(false)
     },
-    
+
+    handleLocaleEmulatorDetect() {
+      return this.requestLocaleEmulatorSelection(true)
+    },
+
     async openScreenshotFolder() {
       if (!this.gameSettingsCanAcceptInput) return
       const finishAcceptedWork = this.registerAcceptedNativeWork()

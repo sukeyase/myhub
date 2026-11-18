@@ -124,7 +124,7 @@
     "backgroundUpdateFailedDesc": "請選擇有效的本機 PNG、JPG、JPEG 或 WebP 圖片",
     "customAppTitle": "自訂軟體標題",
     "customAppTitleDesc": "為側欄頂部的倉庫取一個自己的名字。",
-    "customAppTitlePlaceholder": "例如：藏寶箱",
+    "customAppTitlePlaceholder": "例如：我的資源館（預設：myhub（我的倉庫））",
     "customAppSubtitle": "自訂軟體副標題",
     "customAppSubtitleDesc": "以一行短句介紹這個倉庫，顯示在標題下方。",
     "customAppSubtitlePlaceholder": "例如：收藏每一份喜愛",
@@ -338,13 +338,13 @@
     "qualityHigh": "高品質",
     "qualityMedium": "中等品質",
     "qualityLow": "低品質",
-    "testTitle": "儲存並驗證設定",
-    "testDescription": "儲存目前的圖片設定並重新載入，以驗證儲存結果",
-    "successTitle": "圖片設定驗證完成",
-    "successDescription": "圖片設定已儲存並重新載入，詳情請查看主控台輸出",
+    "testTitle": "立即儲存",
+    "testDescription": "儲存目前的圖片設定，並確認儲存結果。",
+    "successTitle": "圖片設定已儲存",
+    "successDescription": "目前的圖片設定已儲存。",
     "saveFailed": "無法儲存圖片設定！",
     "errorTitle": "錯誤",
-    "testFailed": "圖片設定驗證失敗：{error}"
+    "testFailed": "圖片設定儲存失敗：{error}"
   },
   "openWith": {
     "title": "開啟方式",
@@ -468,13 +468,13 @@
     "fontKaiTi": "楷體",
     "fontArial": "Arial",
     "fontTimes": "Times New Roman",
-    "testTitle": "儲存並驗證設定",
-    "testDescription": "儲存目前的小說設定並重新載入，以驗證儲存結果",
-    "successTitle": "小說設定驗證完成",
-    "successDescription": "小說設定已儲存並重新載入，詳情請查看主控台輸出",
+    "testTitle": "立即儲存",
+    "testDescription": "儲存目前的閱讀設定，並確認儲存結果。",
+    "successTitle": "閱讀設定已儲存",
+    "successDescription": "目前的閱讀設定已儲存。",
     "saveFailedTitle": "無法儲存設定",
     "saveFailed": "無法儲存小說設定！",
-    "testFailed": "小說設定驗證失敗：{error}"
+    "testFailed": "閱讀設定儲存失敗：{error}"
   },
   "gameLaunchTools": {
     "lifecycleLabel": "自訂啟動器追蹤方式",

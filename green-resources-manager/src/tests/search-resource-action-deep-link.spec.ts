@@ -142,7 +142,7 @@ function baseApi() {
     folderChildren: vi.fn(async () => ({ ok: true, data: [] })),
     folderGet: vi.fn(async () => ({ ok: true, data: null })),
     sqliteGetPageData: vi.fn(async () => ({ ok: true, data: [] })),
-    sqliteSavePageResources: vi.fn(async () => ({ ok: true })),
+    sqliteSavePageResources: vi.fn(async (_pageId: string, _resources: any[]) => ({ ok: true })),
     checkFileExists: vi.fn(async () => ({ exists: true })),
     getFileStats: vi.fn(async () => ({ success: true, size: 0 })),
     activityAdd: vi.fn(async () => ({ ok: true, data: { id: 'a1' } })),
@@ -475,4 +475,27 @@ describe('权威身份 / 失败语义 / resolvedPath 不写回（SRD）', () => 
     expect(saved.resourcePath).toBe('D:\\g\\g1.exe')
     w.unmount()
   })
+
+  it.each(['false', 'reject'])('SRD-17: real launch preserves live statistics when page candidate ACK %s', async failure => {
+    const api = baseApi()
+    api.sqliteSavePageResources.mockImplementation(async (_pageId, resources) => {
+      const hasLaunchStatistics = resources.some(resource => Array.isArray(resource.visitedSessions) && resource.visitedSessions.length > 0)
+      if (!hasLaunchStatistics) return { ok: true }
+      if (failure === 'reject') throw new Error('owned statistics rejection')
+      return { ok: false, message: 'owned statistics false' }
+    })
+    const id = `launch-ack-${failure}`
+    const { w } = await mountPage('games', 'Game', row('game', id, { resourcePath: 'D:/synthetic/game.exe' }), api)
+    try {
+      expect(api.launchGame).toHaveBeenCalledTimes(1)
+      const savedAttempts = api.sqliteSavePageResources.mock.calls.flatMap(call => call[1])
+        .filter(resource => resource.id === id && resource.playCount === 1)
+      expect(savedAttempts).toHaveLength(1)
+      expect(savedAttempts[0].visitedSessions).toHaveLength(1)
+      const live = (w.vm as any).items.find((resource: any) => String(resource.id?.value ?? resource.id) === id).getSaveData()
+      expect(live.playCount).toBe(0)
+      expect(live.visitedSessions).toEqual([])
+    } finally { w.unmount() }
+  })
+
 })

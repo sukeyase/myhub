@@ -180,7 +180,7 @@ async function loadSettingsView() {
   return SettingsView
 }
 
-async function mountSettings(): Promise<VueWrapper> {
+async function mountSettingsPending(): Promise<VueWrapper> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', name: 'game-launch-tools-settings', component: { template: '<div />' } }],
@@ -193,6 +193,11 @@ async function mountSettings(): Promise<VueWrapper> {
     global: { plugins: [router, i18n as unknown as Plugin] },
   })
   ownedWrappers.add(wrapper)
+  return wrapper
+}
+
+async function mountSettings(): Promise<VueWrapper> {
+  const wrapper = await mountSettingsPending()
   await flushPromises()
   await wrapper.vm.$nextTick()
   await flushPromises()
@@ -254,6 +259,12 @@ function captureError(action: () => unknown): unknown {
 function errorCode(error: unknown): unknown {
   if (typeof error !== 'object' || error === null) return undefined
   return (error as { code?: unknown }).code
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise })
+  return { promise, resolve }
 }
 
 beforeEach(() => {
@@ -565,6 +576,84 @@ describe('SettingsView shared game-tool settings projection', () => {
     }
   })
 
+  it('hydrates media fields, saves a form edit, and reloads the saved values through SettingsView', async () => {
+    const wrapper = await mountSettings()
+    const vm = viewModel(wrapper)
+
+    const image = record(vm.settings.image)
+    expect(image.listPageSize).toBe(32)
+    expect(vm.settings.novelShowProgress).toBe(false)
+    image.jpegQuality = 91
+    vm.settings.novelShowProgress = true
+    await vm.$nextTick()
+    clearAutoSaveTimer(vm)
+
+    memoryApi.sqliteSaveSettings.mockClear()
+    expect(await vm.autoSave()).toBe(true)
+    await saveManager.settingsSaveTail
+    expect(memoryApi.sqliteSaveSettings).toHaveBeenCalledTimes(1)
+    const saved = record(memoryApi.sqliteSaveSettings.mock.calls[0][0])
+    expect(record(saved.image).jpegQuality).toBe(91)
+    expect(record(record(saved.novel).readerSettings).showProgress).toBe(true)
+
+    wrapper.unmount()
+    ownedWrappers.delete(wrapper)
+    saveManager.__resetSettingsSaveStateForTest()
+    memoryApi.sqliteGetSettings.mockClear()
+
+    const reloadedWrapper = await mountSettings()
+    const reloadedVm = viewModel(reloadedWrapper)
+    expect(memoryApi.sqliteGetSettings).toHaveBeenCalledTimes(1)
+    expect(record(reloadedVm.settings.image).jpegQuality).toBe(91)
+    expect(reloadedVm.settings.novelShowProgress).toBe(true)
+  })
+
+  it('does not continue a delayed settings read after the mounted owner is unmounted', async () => {
+    const pendingRead = deferred<{ ok: true; settings: Record<string, unknown> }>()
+    memoryApi.sqliteGetSettings.mockImplementationOnce(() => pendingRead.promise)
+    const getSaveDataDirectory = vi.fn(async () => 'C:\\Fixture\\SaveData')
+    Object.assign(memoryApi, { getSaveDataDirectory })
+    const applyTheme = vi.spyOn(appearanceManager, 'applyThemeOnly')
+
+    const wrapper = await mountSettingsPending()
+    const vm = viewModel(wrapper)
+    wrapper.unmount()
+    ownedWrappers.delete(wrapper)
+    pendingRead.resolve({
+      ok: true,
+      settings: { ...createSettingsSeed(), saveDataLocation: 'custom', saveDataPath: '' },
+    })
+    await flushPromises()
+
+    expect(vm.settings.saveDataLocation).toBe('default')
+    expect(getSaveDataDirectory).not.toHaveBeenCalled()
+    expect(applyTheme).not.toHaveBeenCalled()
+  })
+
+  it('ignores a delayed native custom-path result after the mounted owner is unmounted', async () => {
+    storedSettings = { ...storedSettings, saveDataLocation: 'custom', saveDataPath: '' }
+    const pendingPath = deferred<string>()
+    const getSaveDataDirectory = vi.fn(() => pendingPath.promise)
+    Object.assign(memoryApi, { getSaveDataDirectory })
+    const applyTheme = vi.spyOn(appearanceManager, 'applyThemeOnly')
+
+    const wrapper = await mountSettingsPending()
+    const vm = viewModel(wrapper)
+    await flushPromises()
+    expect(getSaveDataDirectory).toHaveBeenCalledTimes(1)
+    expect(vm.settings.saveDataPath).toBe('')
+    const themeApplyCount = applyTheme.mock.calls.length
+
+    wrapper.unmount()
+    ownedWrappers.delete(wrapper)
+    pendingPath.resolve('C:\\Fixture\\DelayedSaveData')
+    await flushPromises()
+
+    expect(vm.settings.saveDataPath).toBe('')
+    expect(applyTheme).toHaveBeenCalledTimes(themeApplyCount)
+    expect(memoryApi.sqliteSaveSettings).not.toHaveBeenCalled()
+  })
+
   it('uses the real SaveManager FIFO and memory SQLite boundary for detached save and reload copies', async () => {
     const wrapper = await mountSettings()
     const vm = viewModel(wrapper)
@@ -713,6 +802,31 @@ describe('SettingsView shared game-tool settings projection', () => {
     })
     await vm.$nextTick()
     vm.isInitializing = false
+    expect(getterCalls).toBe(0)
+  })
+
+  it('keeps a loaded game launchTools accessor as an invalid marker without evaluating it', async () => {
+    const loadedSettings = createSettingsSeed()
+    const loadedGame = gameOf(loadedSettings)
+    let getterCalls = 0
+    Object.defineProperty(loadedGame, 'launchTools', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        getterCalls++
+        return registryWith()
+      },
+    })
+    vi.spyOn(saveManager, 'loadSettings').mockResolvedValue(loadedSettings as any)
+
+    const wrapper = await mountSettings()
+    const vm = viewModel(wrapper)
+    const marker = vm.settings.game.launchTools as PropertyDescriptor
+
+    expect(getterCalls).toBe(0)
+    expect(marker).toMatchObject({ configurable: true, enumerable: true })
+    const error = captureError(() => vm.buildCleanSettingsSnapshot())
+    expect(errorCode(error)).toBe('INVALID_GAME_LAUNCH_TOOLS')
     expect(getterCalls).toBe(0)
   })
 

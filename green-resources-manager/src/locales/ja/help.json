@@ -86,7 +86,7 @@
   },
   "sourceVersion": "ソースコードのバージョン",
   "licenses": {
-    "project": "myhub の新規コードには MIT、継承した GreenResourcesManager のコードには元の PolyForm Noncommercial 1.0.0 が適用されます。",
+    "project": "myhub 独自のコードには MIT ライセンスが適用されます。サードパーティ製コンポーネント、キャラクター、素材には、それぞれのライセンスおよび権利に関する表記が適用されます。",
     "thirdParty": "サードパーティ製コンポーネントには、それぞれのライセンスが適用されます。"
   }
 }

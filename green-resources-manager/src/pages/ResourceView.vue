@@ -40,7 +40,7 @@
                 </li>
                 <li class="legend-item">
                   <span class="legend-dot legend-resources" aria-hidden="true"></span>
-                  <span class="legend-label">管理器资源: {{ formatBytes(getResourceSizeByDrive(disk.drive)) }}</span>
+                  <span class="legend-label">已记录资源大小: {{ formatBytes(getResourceSizeByDrive(disk.drive)) }}</span>
                 </li>
               </ul>
             </div>
@@ -51,12 +51,29 @@
           <h2 id="resource-storage-distribution" class="section-title">
             <AppIcon name="chart" decorative size="18" /> 资源分布
           </h2>
+          <p class="storage-note">资源容量只汇总记录中明确的正尺寸；0 或缺失显示“未知”，远程网站链接不适用，本地网站文件仍按记录统计；数值不代表硬盘实际占用。</p>
+          <p
+            v-if="pageReadStatus !== 'loading' && pageReadStatus !== 'complete'"
+            class="storage-note storage-note--status"
+            role="status"
+            :title="pageReadFailedIds.join('、')"
+          >
+            <template v-if="pageReadStatus === 'partial'">
+              部分资源页面读取失败（{{ pageReadFailedIds.length }}/{{ pageReadPageCount }}），当前统计不完整。
+            </template>
+            <template v-else-if="pageReadStatus === 'failed'">
+              资源页面读取失败（{{ pageReadFailedIds.length }}/{{ pageReadPageCount }}），无法提供完整统计。
+            </template>
+            <template v-else>资源页面配置不可用，无法确认当前统计是否完整。</template>
+          </p>
 
           <div class="filter-section">
             <div class="filter-group">
               <label for="resource-storage-drive-filter">按硬盘筛选:</label>
               <select id="resource-storage-drive-filter" v-model="selectedDrive" @change="applyFilters">
                 <option value="all">全部硬盘</option>
+                <option value="unknown">未知 / 未映射</option>
+                <option value="not-applicable">不适用</option>
                 <option v-for="disk in diskInfo" :key="disk.drive" :value="disk.drive">{{ disk.drive }} - {{ disk.friendlyName }}</option>
               </select>
             </div>
@@ -78,7 +95,7 @@
                   <div class="distribution-bar-wrapper" aria-hidden="true">
                     <div class="distribution-bar" :style="{ width: (item.percent || 0) + '%' }"></div>
                   </div>
-                  <span class="distribution-value">{{ formatBytes(item.size) }} ({{ item.count }}个)</span>
+                  <span class="distribution-value">{{ formatDistributionSize(item) }} ({{ item.count }}个)</span>
                 </div>
               </div>
             </div>
@@ -94,7 +111,7 @@
                   <div class="distribution-bar-wrapper" aria-hidden="true">
                     <div class="distribution-bar" :style="{ width: (item.percent || 0) + '%' }"></div>
                   </div>
-                  <span class="distribution-value">{{ formatBytes(item.size) }} ({{ item.count }}个)</span>
+                  <span class="distribution-value">{{ formatDistributionSize(item) }} ({{ item.count }}个)</span>
                 </div>
               </div>
             </div>
@@ -109,7 +126,195 @@
 import AppIcon from '../components/common/AppIcon.vue'
 import AppPageHeader from '../components/common/AppPageHeader.vue'
 import AppStateBlock from '../components/common/AppStateBlock.vue'
+import { pageConfigLoader } from '../configs/pages/PageConfigLoader'
+import {
+  NOT_APPLICABLE_RESOURCE_DRIVE,
+  projectResourceStorage,
+  summarizeResourceStorage,
+  UNKNOWN_RESOURCE_DRIVE,
+  type ResourceStorageBucket,
+  type ResourceStoragePageRows,
+  type ResourceStorageResource,
+} from '../utils/resourceStorageOverview'
 import { resolveIconKey } from '../utils/iconRegistry'
+
+interface ResourceStorageApi {
+  getLogicalDrivesInfo?: () => Promise<unknown>
+  sqliteGetPageData?: (pageId: string) => Promise<unknown>
+}
+
+interface NativeDriveView {
+  drive: string
+  friendlyName: string
+  mediaType: string
+  totalBytes: number
+  usedBytes: number
+  freeBytes: number
+  usagePercent: number
+}
+
+interface OverviewResource extends ResourceStorageResource {
+  id: string
+  type: string
+  drive: string
+  size: number | null
+}
+
+interface DriveDistributionItem extends ResourceStorageBucket {
+  drive: string
+  size: number | null
+  percent: number
+}
+
+interface TypeDistributionItem extends ResourceStorageBucket {
+  type: string
+  name: string
+  icon: string
+  size: number | null
+  percent: number
+}
+
+interface NativeDriveRecord {
+  driveLetter?: unknown
+  friendlyName?: unknown
+  mediaType?: unknown
+  totalBytes?: unknown
+  usedBytes?: unknown
+  freeBytes?: unknown
+  usagePercent?: unknown
+}
+
+interface NativeDriveResult {
+  success?: unknown
+  drives?: unknown
+}
+
+interface NativePageDataResult {
+  ok?: unknown
+  data?: unknown
+}
+
+type PageReadStatus = 'loading' | 'complete' | 'partial' | 'failed' | 'unavailable'
+
+interface ConfiguredPageRowsResult {
+  pages: ResourceStoragePageRows[]
+  failedPageIds: string[]
+  pageCount: number
+  status: Exclude<PageReadStatus, 'loading'>
+}
+
+function resourceStorageApi(): ResourceStorageApi | undefined {
+  return (window as unknown as { electronAPI?: ResourceStorageApi }).electronAPI
+}
+
+function recordOf(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function normalizeDriveLetter(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const match = /^([a-z]):?$/i.exec(value.trim())
+  return match ? match[1].toUpperCase() + ':' : null
+}
+
+function finiteNonNegative(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function nativeDriveViews(result: unknown): NativeDriveView[] {
+  const payload = recordOf(result) as NativeDriveResult | null
+  if (!payload || payload.success !== true || !Array.isArray(payload.drives)) return []
+
+  const disks: NativeDriveView[] = []
+  for (const driveValue of payload.drives) {
+    const drive = recordOf(driveValue) as NativeDriveRecord | null
+    if (!drive) continue
+    const letter = normalizeDriveLetter(drive.driveLetter)
+    const totalBytes = finiteNonNegative(drive.totalBytes)
+    const usedBytes = finiteNonNegative(drive.usedBytes)
+    const freeBytes = finiteNonNegative(drive.freeBytes)
+    const usagePercent = finiteNonNegative(drive.usagePercent)
+    if (!letter || totalBytes === null || usedBytes === null || freeBytes === null || usagePercent === null) continue
+
+    disks.push({
+      drive: letter,
+      friendlyName: typeof drive.friendlyName === 'string' ? drive.friendlyName : letter,
+      mediaType: typeof drive.mediaType === 'string' ? drive.mediaType : 'Unknown',
+      totalBytes,
+      usedBytes,
+      freeBytes,
+      usagePercent,
+    })
+  }
+  return disks
+}
+
+async function configuredPageRows(api: ResourceStorageApi | undefined): Promise<ConfiguredPageRowsResult> {
+  let pagesById: Map<string, { pageId: string; resourceTypes: string[] }>
+  try {
+    await pageConfigLoader.ready()
+    const metas = pageConfigLoader.getAllPageConfigs()
+    if (!Array.isArray(metas)) {
+      return { pages: [], failedPageIds: [], pageCount: 0, status: 'unavailable' }
+    }
+    pagesById = new Map<string, { pageId: string; resourceTypes: string[] }>()
+    for (const meta of metas) {
+      const config = meta?.config
+      const pageId = typeof config?.id === 'string' ? config.id.trim() : ''
+      const resourceTypes = Array.isArray(config?.resourceTypes) ? config.resourceTypes : []
+      if (!pageId || resourceTypes.length === 0 || pagesById.has(pageId)) continue
+      pagesById.set(pageId, { pageId, resourceTypes })
+    }
+  } catch {
+    return { pages: [], failedPageIds: [], pageCount: 0, status: 'unavailable' }
+  }
+
+  const configuredPages = Array.from(pagesById.values())
+  if (configuredPages.length === 0) {
+    return { pages: [], failedPageIds: [], pageCount: 0, status: 'unavailable' }
+  }
+
+  const results = await Promise.all(configuredPages.map(async page => {
+    if (!api?.sqliteGetPageData) return { ok: false as const, pageId: page.pageId }
+    try {
+      const result = recordOf(await api.sqliteGetPageData(page.pageId)) as NativePageDataResult | null
+      if (!result || result.ok !== true || !Array.isArray(result.data)) {
+        return { ok: false as const, pageId: page.pageId }
+      }
+      return {
+        ok: true as const,
+        page: { ...page, rows: result.data as unknown[] },
+      }
+    } catch {
+      return { ok: false as const, pageId: page.pageId }
+    }
+  }))
+
+  const pages: ResourceStoragePageRows[] = []
+  const failedPageIds: string[] = []
+  for (const result of results) {
+    if (result.ok) pages.push(result.page)
+    else failedPageIds.push(result.pageId)
+  }
+  const status = failedPageIds.length === 0
+    ? 'complete'
+    : pages.length === 0
+      ? 'failed'
+      : 'partial'
+
+  return { pages, failedPageIds, pageCount: configuredPages.length, status }
+}
+
+async function nativeDriveResult(api: ResourceStorageApi | undefined): Promise<unknown> {
+  if (!api?.getLogicalDrivesInfo) return null
+  try {
+    return await api.getLogicalDrivesInfo()
+  } catch {
+    return null
+  }
+}
 
 export default {
   name: 'ResourceView',
@@ -121,215 +326,162 @@ export default {
   data() {
     return {
       isLoading: true,
-      diskInfo: [],
-      allResources: [],
-      filteredResources: [],
+      diskInfo: [] as NativeDriveView[],
+      allResources: [] as OverviewResource[],
+      filteredResources: [] as OverviewResource[],
       selectedDrive: 'all',
       selectedResourceType: 'all',
+      pageReadStatus: 'loading' as PageReadStatus,
+      pageReadFailedIds: [] as string[],
+      pageReadPageCount: 0,
       resourceTypes: [
-        { id: 'game', pageId: 'games', labelKey: 'categories.types.games', icon: 'game' },
+        { id: 'games', pageId: 'games', labelKey: 'categories.types.games', icon: 'game' },
         { id: 'software', pageId: 'software', labelKey: 'categories.types.software', icon: 'software' },
-        { id: 'image', pageId: 'images', labelKey: 'categories.types.manga', icon: 'manga' },
+        { id: 'manga', pageId: 'images', labelKey: 'categories.types.manga', icon: 'manga' },
         { id: 'singleImage', pageId: 'single-image', labelKey: 'categories.types.singleImage', icon: 'single-image' },
         { id: 'video', pageId: 'videos', labelKey: 'categories.types.video', icon: 'video' },
-        { id: 'anime', pageId: 'anime-series', labelKey: 'categories.types.videoFolder', icon: 'anime' },
+        { id: 'videoFolder', pageId: 'anime-series', labelKey: 'categories.types.videoFolder', icon: 'anime' },
         { id: 'novel', pageId: 'novels', labelKey: 'categories.types.novel', icon: 'novel' },
         { id: 'website', pageId: 'websites', labelKey: 'categories.types.website', icon: 'website' },
         { id: 'audio', pageId: 'audio', labelKey: 'categories.types.audio', icon: 'audio' },
+        { id: 'audioFolder', pageId: 'audio', labelKey: 'categories.types.audio', icon: 'audio' },
         { id: 'other', pageId: 'other', labelKey: 'categories.types.other', icon: 'other' }
-      ]
+      ],
+      ownerActive: true,
+      requestId: 0,
+      ownerIdentity: {} as object,
     }
   },
   computed: {
-    distributionByDrive() {
-      const driveMap = {}
-      
-      this.filteredResources.forEach(resource => {
-        const drive = resource.drive || '未知'
-        if (!driveMap[drive]) {
-          driveMap[drive] = { drive, size: 0, count: 0 }
-        }
-        driveMap[drive].size += resource.size || 0
-        driveMap[drive].count += 1
-      })
-      
-      const result = Object.values(driveMap)
-      const totalSize = result.reduce((sum, item) => sum + item.size, 0)
-      
-      return result.map(item => ({
-        ...item,
-        percent: totalSize > 0 ? Math.round((item.size / totalSize) * 100) : 0
-      })).sort((a, b) => b.size - a.size)
+    distributionByDrive(): DriveDistributionItem[] {
+      const buckets = Object.values(summarizeResourceStorage(this.filteredResources).byDrive)
+      const totalSize = buckets.reduce((sum, bucket) => sum + bucket.knownBytes, 0)
+      return buckets.map(bucket => ({
+        ...bucket,
+        drive: bucket.key === UNKNOWN_RESOURCE_DRIVE
+          ? '未知 / 未映射'
+          : bucket.key === NOT_APPLICABLE_RESOURCE_DRIVE
+            ? '不适用'
+            : bucket.key,
+        size: bucket.knownCount > 0 ? bucket.knownBytes : null,
+        percent: totalSize > 0 ? Math.round((bucket.knownBytes / totalSize) * 100) : 0,
+      })).sort((left, right) => right.knownBytes - left.knownBytes)
     },
-    distributionByType() {
-      const typeMap = {}
-      
-      this.filteredResources.forEach(resource => {
-        const type = resource.type
-        if (!typeMap[type]) {
-          const typeInfo = this.resourceTypes.find(t => t.id === type)
-          typeMap[type] = {
-            type,
-            name: typeInfo ? this.$t(typeInfo.labelKey) : type,
-            icon: typeInfo?.icon ?? 'other',
-            size: 0,
-            count: 0,
-          }
+    distributionByType(): TypeDistributionItem[] {
+      const buckets = Object.values(summarizeResourceStorage(this.filteredResources).byType)
+      const totalSize = buckets.reduce((sum, bucket) => sum + bucket.knownBytes, 0)
+      return buckets.map(bucket => {
+        const typeInfo = this.resourceTypes.find(type => type.id === bucket.key)
+        return {
+          ...bucket,
+          type: bucket.key,
+          name: typeInfo ? this.$t(typeInfo.labelKey) : bucket.key,
+          icon: typeInfo?.icon ?? 'other',
+          size: bucket.knownCount > 0 ? bucket.knownBytes : null,
+          percent: totalSize > 0 ? Math.round((bucket.knownBytes / totalSize) * 100) : 0,
         }
-        typeMap[type].size += resource.size || 0
-        typeMap[type].count += 1
-      })
-      
-      const result = Object.values(typeMap)
-      const totalSize = result.reduce((sum, item) => sum + item.size, 0)
-      
-      return result.map(item => ({
-        ...item,
-        percent: totalSize > 0 ? Math.round((item.size / totalSize) * 100) : 0
-      })).sort((a, b) => b.size - a.size)
+      }).sort((left, right) => right.knownBytes - left.knownBytes)
     }
   },
   methods: {
     resolveIconKey,
     async loadData() {
+      const owner = this.ownerIdentity
+      const request = ++this.requestId
+      this.isLoading = true
+      const api = resourceStorageApi()
       try {
-        this.isLoading = true
-        await Promise.all([
-          this.loadDiskInfo(),
-          this.loadAllResources()
+        const [driveResult, pageResult] = await Promise.all([
+          this.loadDiskInfo(api),
+          this.loadAllResources(api),
         ])
+        if (!this.ownerActive || this.ownerIdentity !== owner || this.requestId !== request) return
+
+        const nativeDrives = recordOf(driveResult)
+        const availableDrives = nativeDrives?.success === true && Array.isArray(nativeDrives.drives)
+          ? nativeDrives.drives
+          : []
+        this.diskInfo = nativeDriveViews(driveResult)
+        this.allResources = projectResourceStorage(pageResult.pages, availableDrives).resources.map(resource => ({
+          ...resource,
+          id: resource.resourceId,
+          type: resource.resourceType,
+          drive: resource.driveKey,
+          size: resource.sizeBytes,
+        }))
+        this.pageReadStatus = pageResult.status
+        this.pageReadFailedIds = pageResult.failedPageIds
+        this.pageReadPageCount = pageResult.pageCount
         this.applyFilters()
       } catch (error) {
-        console.error('加载数据失败:', error)
+        if (this.ownerActive && this.ownerIdentity === owner && this.requestId === request) {
+          this.pageReadStatus = 'unavailable'
+          this.pageReadFailedIds = []
+          this.pageReadPageCount = 0
+          console.error('加载数据失败:', error)
+        }
       } finally {
-        this.isLoading = false
-      }
-    },
-    async loadDiskInfo() {
-      try {
-        const api = (window as any).electronAPI
-        if (!api?.getLogicalDrivesInfo) {
-          return
+        if (this.ownerActive && this.ownerIdentity === owner && this.requestId === request) {
+          this.isLoading = false
         }
-        
-        const result = await api.getLogicalDrivesInfo()
-        
-        if (result.success && result.drives) {
-          this.diskInfo = result.drives.map(drive => ({
-            drive: drive.driveLetter,
-            friendlyName: drive.friendlyName || drive.driveLetter,
-            mediaType: drive.mediaType || '未知',
-            deviceId: drive.deviceId,
-            busType: drive.busType || '未知',
-            totalBytes: drive.totalBytes,
-            usedBytes: drive.usedBytes,
-            freeBytes: drive.freeBytes,
-            usagePercent: drive.usagePercent
-          }))
-        }
-      } catch (error) {
-        console.error('加载硬盘信息失败:', error)
       }
     },
-    async loadAllResources() {
-      try {
-        const api = (window as any).electronAPI
-        if (!api?.sqliteGetPageData) {
-          return
-        }
-        
-        const resourcesByType = await Promise.all(this.resourceTypes.map(async ({ id, pageId }) => {
-          const response = await api.sqliteGetPageData(pageId)
-          const rows = response?.ok ? response.data ?? [] : []
-          return rows.map(item => this.normalizeResource(item, id))
-        }))
-        this.allResources = resourcesByType.flat()
-      } catch (error) {
-        console.error('加载资源数据失败:', error)
-      }
+    async loadDiskInfo(api: ResourceStorageApi | undefined = resourceStorageApi()): Promise<unknown> {
+      return nativeDriveResult(api)
     },
-    normalizeResource(item: any, type: string) {
-      let size = 0
-      let path = ''
-      
-      if (type === 'game' || type === 'software') {
-        size = item.folderSize || item.size || 0
-        path = item.installPath || item.folderPath || item.path || item.resourcePath || ''
-      } else if (type === 'image') {
-        size = item.folderSize || item.size || (item.pagesCount ? item.pagesCount * 5 * 1024 * 1024 : 0)
-        path = item.folderPath || item.path || item.resourcePath || ''
-      } else if (type === 'video' || type === 'anime') {
-        size = item.fileSize || item.size || (item.duration ? item.duration * 1024 * 1024 : 0)
-        path = item.filePath || item.folderPath || item.path || item.resourcePath || ''
-      } else if (type === 'novel') {
-        size = item.fileSize || item.size || 2 * 1024 * 1024
-        path = item.filePath || item.folderPath || item.path || item.resourcePath || ''
-      } else if (type === 'audio') {
-        size = item.fileSize || item.size || 10 * 1024 * 1024
-        path = item.filePath || item.path || item.resourcePath || ''
-      } else if (type === 'singleImage' || type === 'other') {
-        size = item.folderSize || item.fileSize || item.size || 0
-        path = item.filePath || item.folderPath || item.path || item.resourcePath || ''
-      }
-      
-      const drive = this.extractDriveFromPath(path)
-      
-      return {
-        id: item.id,
-        type,
-        name: item.name,
-        path,
-        drive,
-        size,
-        addedDate: item.addedDate || null
-      }
+    async loadAllResources(api: ResourceStorageApi | undefined = resourceStorageApi()): Promise<ConfiguredPageRowsResult> {
+      return configuredPageRows(api)
     },
-    extractDriveFromPath(path: string) {
-      if (!path) return null
-      const match = path.match(/^([A-Za-z]):/)
-      return match ? match[1].toUpperCase() + ':' : null
+    getResourceSizeByDrive(drive: string): number | null {
+      const resources = this.allResources.filter(resource => resource.drive === drive && resource.locationStatus === 'known')
+      if (resources.length === 0) return 0
+      const knownResources = resources.filter(resource => resource.sizeStatus === 'known' && resource.size !== null)
+      if (knownResources.length === 0) return null
+      return knownResources.reduce((sum, resource) => sum + (resource.size ?? 0), 0)
     },
-    getResourceSizeByDrive(drive: string) {
-      return this.allResources
-        .filter(r => r.drive === drive)
-        .reduce((sum, r) => sum + (r.size || 0), 0)
+    getResourceUsagePercent(disk: NativeDriveView): number {
+      if (disk.totalBytes <= 0) return 0
+      const knownSize = this.getResourceSizeByDrive(disk.drive)
+      if (knownSize === null) return 0
+      return Math.min(100, Math.round((knownSize / disk.totalBytes) * 100))
     },
-    getResourceUsagePercent(disk: any) {
-      if (!disk.totalBytes) return 0
-      const resourceSize = this.getResourceSizeByDrive(disk.drive)
-      return Math.min(100, Math.round((resourceSize / disk.totalBytes) * 100))
-    },
-    applyFilters() {
+    applyFilters(): void {
       this.filteredResources = this.allResources.filter(resource => {
-        const driveMatch = this.selectedDrive === 'all' || resource.drive === this.selectedDrive
-        const typeMatch = this.selectedResourceType === 'all' || resource.type === this.selectedResourceType
-        return driveMatch && typeMatch
+        const driveMatches = this.selectedDrive === 'all' || resource.drive === this.selectedDrive
+        const typeMatches = this.selectedResourceType === 'all' || resource.type === this.selectedResourceType
+        return driveMatches && typeMatches
       })
     },
-    getDiskIcon(mediaType: string) {
+    formatDistributionSize(item: ResourceStorageBucket): string {
+      if (item.count > 0 && item.notApplicableCount === item.count) return '不适用'
+      if (item.knownCount === 0 && item.unknownSizeCount > 0 && item.notApplicableCount === 0) return '未知'
+      const parts: string[] = []
+      if (item.knownCount > 0) parts.push(this.formatBytes(item.knownBytes))
+      if (item.unknownSizeCount > 0) parts.push(item.unknownSizeCount + '项未知')
+      if (item.notApplicableCount > 0) parts.push(item.notApplicableCount + '项不适用')
+      return parts.length > 0 ? parts.join(' + ') : '未知'
+    },
+    getDiskIcon(mediaType: string): string {
       const type = (mediaType || '').toLowerCase()
       if (type.includes('ssd')) return 'software'
       if (type.includes('hdd')) return 'database'
       return 'other'
     },
-    formatBytes(bytes: number) {
-      if (bytes === 0 || !bytes) return '0B'
-      
-      const k = 1024
-      const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-      const i = Math.floor(Math.log(bytes) / Math.log(k))
-      
-      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + sizes[i]
-    },
-    formatDate(dateStr: string) {
-      if (!dateStr) return '-'
-      const date = new Date(dateStr)
-      if (isNaN(date.getTime())) return '-'
-      return date.toLocaleDateString('zh-CN')
+    formatBytes(bytes: number | null | undefined): string {
+      if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '未知'
+      if (bytes === 0) return '0B'
+
+      const units = ['B', 'KB', 'MB', 'GB', 'TB']
+      const unitIndex = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
+      return parseFloat((bytes / Math.pow(1024, unitIndex)).toFixed(1)) + units[unitIndex]
     }
   },
-  async mounted() {
-    await this.loadData()
+  mounted() {
+    void this.loadData()
+  },
+  beforeUnmount() {
+    this.ownerActive = false
+    this.requestId += 1
   }
 }
 </script>
@@ -587,5 +739,16 @@ export default {
 .distribution-bar {
   block-size: 100%;
   border-radius: inherit;
+}
+
+.storage-note {
+  margin: calc(var(--spacing-md) * -1) 0 var(--spacing-md);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
+}
+
+.storage-note--status {
+  margin-top: 0;
 }
 </style>

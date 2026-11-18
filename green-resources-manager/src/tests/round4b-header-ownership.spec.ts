@@ -999,6 +999,7 @@ describe('Round 4B 状态块（AppStateBlock loading/empty/error）', () => {
       '../pages/ResourceView.vue',
       () => {
         ;(window as any).electronAPI = {
+            readJsonFile: makeReadJsonFile(),
           getLogicalDrivesInfo: vi.fn(() => new Promise(() => { /* 保持 loading */ })),
           sqliteGetPageData: vi.fn(() => new Promise(() => { /* 保持 loading */ })),
         }
@@ -1008,7 +1009,7 @@ describe('Round 4B 状态块（AppStateBlock loading/empty/error）', () => {
     w.unmount()
   })
 
-  it('ResourceView 在 C:、D: 的硬盘合计和类型筛选中显示软件、单图、其它', async () => {
+  it('ResourceView 在 C:、D: 显示已知登记容量并支持类型筛选', async () => {
     const mb = 1024 * 1024
     const drive = (driveLetter: string) => ({
       driveLetter,
@@ -1027,6 +1028,7 @@ describe('Round 4B 状态块（AppStateBlock loading/empty/error）', () => {
     const readPage = vi.fn(async (pageId: string) => ({ ok: true, data: rows[pageId] ?? [] }))
     const w = await mountPage('../pages/ResourceView.vue', () => {
       ;(window as any).electronAPI = {
+        readJsonFile: makeReadJsonFile(),
         getLogicalDrivesInfo: vi.fn(async () => ({ success: true, drives: [drive('C:'), drive('D:')] })),
         sqliteGetPageData: readPage,
       }
@@ -1034,8 +1036,8 @@ describe('Round 4B 状态块（AppStateBlock loading/empty/error）', () => {
 
     const driveCards = w.findAll('.disk-card')
     expect(driveCards.map(card => card.get('.legend-resources + .legend-label').text())).toEqual([
-      '管理器资源: 1MB',
-      '管理器资源: 6MB',
+      '已记录资源大小: 1MB',
+      '已记录资源大小: 6MB',
     ])
     expect(readPage.mock.calls.map(([id]) => id).sort()).toEqual([
       'anime-series', 'audio', 'games', 'images', 'novels', 'other', 'single-image', 'software', 'videos', 'websites',
@@ -1044,19 +1046,22 @@ describe('Round 4B 状态块（AppStateBlock loading/empty/error）', () => {
     const [driveFilter, typeFilter] = w.findAll('.filter-section select')
     const [byDrive, byType] = w.findAll('.distribution-card')
     expect(byType.findAll('.distribution-label').map(label => label.text())).toEqual(['软件', '其它', '游戏', '单图'])
-    expect(byDrive.findAll('.distribution-value').map(value => value.text())).toEqual(['6MB (2个)', '1MB (2个)'])
+    expect(byDrive.findAll('.distribution-value').map(value => value.text())).toEqual([
+      '6MB (2个)',
+      '1MB + 1项未知 (2个)',
+    ])
 
     await driveFilter.setValue('D:')
     await typeFilter.setValue('software')
     expect(byDrive.findAll('.distribution-label').map(label => label.text())).toEqual(['D:'])
     expect(byType.findAll('.distribution-label').map(label => label.text())).toEqual(['软件'])
     expect(byType.get('.distribution-value').text()).toBe('4MB (1个)')
-    expect(driveCards[1].get('.legend-resources + .legend-label').text()).toBe('管理器资源: 6MB')
+    expect(driveCards[1].get('.legend-resources + .legend-label').text()).toBe('已记录资源大小: 6MB')
 
     await driveFilter.setValue('C:')
     await typeFilter.setValue('singleImage')
     expect(byType.findAll('.distribution-label').map(label => label.text())).toEqual(['单图'])
-    expect(byDrive.get('.distribution-value').text()).toBe('0B (1个)')
+    expect(byDrive.get('.distribution-value').text()).toBe('未知 (1个)')
 
     await driveFilter.setValue('D:')
     await typeFilter.setValue('other')

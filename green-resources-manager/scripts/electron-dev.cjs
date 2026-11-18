@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict'
 /**
- * Round 21A：GreenResourcesManager 一键启动器。
+ * Round 21A：myhub（我的仓库）一键启动器。
  *
  * 目标：一条命令启动真实 Electron 桌面应用，不要求用户先打开浏览器页面。
  *
@@ -41,7 +41,7 @@ function devUrl(port) {
 
 function printHelp() {
   console.log(`
-GreenResourcesManager 一键启动器
+myhub（我的仓库）一键启动器
 
 用法:
   node scripts/electron-dev.cjs                      开发模式（自动启动 Vite，就绪后启动 Electron）

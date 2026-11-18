@@ -272,7 +272,7 @@ function createMainWindow(isDev, getMinimizeToTrayEnabled, getSystemTray, displa
       // 显示托盘通知
       if (displayBalloon) {
         displayBalloon({
-          title: '藏宝箱',
+          title: 'myhub（我的仓库）',
           content: '应用已最小化到系统托盘'
         })
       }

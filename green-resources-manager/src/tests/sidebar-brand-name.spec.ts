@@ -6,7 +6,7 @@
  * window.electronAPI / SaveManager 边界使用隔离 mock，不访问真实 SaveData。
  *
  * 覆盖：
- * 1. 简体中文默认品牌为“藏宝箱”；已有 customAppTitle 优先；
+ * 1. 简体中文默认品牌为“myhub（我的仓库）”；已有 customAppTitle 优先；
  * 2. 公开的个性化分类与输入 blur 驱动侧栏更新，并经内存保存后由新 App 实例读取；
  * 3. 清空名称保存并重新加载后回到默认品牌；恶意 HTML 字符串保留为属性值且不创建节点。
  *
@@ -306,10 +306,10 @@ afterEach(() => {
 })
 
 describe('侧栏默认品牌与既有自定义优先级', () => {
-  it('简体中文默认显示“藏宝箱”，既有自定义名称优先保留', async () => {
+  it('简体中文默认显示“myhub（我的仓库）”，既有自定义名称优先保留', async () => {
     store.save(settingsFixture())
     const defaultApp = await mountAppFromStoredSettings()
-    expectBrandAccessibleName(defaultApp, '藏宝箱')
+    expectBrandAccessibleName(defaultApp, 'myhub（我的仓库）')
     unmountOwned(defaultApp)
 
     store.save(settingsFixture('我的资源书架'))
@@ -350,7 +350,7 @@ describe('个性化名称事件与保存链', () => {
     expect((settings.get('input.setting-input').element as HTMLInputElement).value).toBe('我的私人书库')
     await updateTitle(settings, '')
     await reloadedApp.vm.$nextTick()
-    expectBrandAccessibleName(reloadedApp, '藏宝箱')
+    expectBrandAccessibleName(reloadedApp, 'myhub（我的仓库）')
 
     useControlledNotificationUi()
     await (settings.vm as any).autoSave()
@@ -372,7 +372,7 @@ describe('个性化名称事件与保存链', () => {
     unmountOwned(reloadedApp)
     unmountOwned(settings)
     const reloadedDefaultApp = await mountAppFromStoredSettings()
-    expectBrandAccessibleName(reloadedDefaultApp, '藏宝箱')
+    expectBrandAccessibleName(reloadedDefaultApp, 'myhub（我的仓库）')
   })
 
   it('品牌名称作为属性字符串保留，输入的 HTML 不会变成节点', async () => {

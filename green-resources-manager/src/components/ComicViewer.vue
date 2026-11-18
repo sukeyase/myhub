@@ -15,8 +15,9 @@
             @click="zoomOut"
             :disabled="zoomLevel <= 0.5"
             aria-label="缩小"
+            title="缩小"
           >
-            <AppIcon name="search" decorative size="16" />
+            <AppIcon name="minus" decorative size="16" />
           </fun-button>
           <span class="zoom-level">{{ Math.round(zoomLevel * 100) }}%</span>
           <fun-button
@@ -24,8 +25,9 @@
             @click="zoomIn"
             :disabled="zoomLevel >= 3"
             aria-label="放大"
+            title="放大"
           >
-            <AppIcon name="search" decorative size="16" />
+            <AppIcon name="plus" decorative size="16" />
           </fun-button>
           <fun-button
             type="secondary"

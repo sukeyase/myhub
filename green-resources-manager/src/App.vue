@@ -272,6 +272,18 @@ import pluginNavigationManager from './utils/PluginNavigationManager.ts'
 import { unlockAchievement } from './utils/achievementUtils'
 import { useGameRunningStore } from './stores/game-running'
 
+type PluginViewConfig = {
+  title: string
+  content: string
+  onMount?: (container: HTMLElement) => void
+}
+
+interface PluginViewMountOwner {
+  generation: number
+  config: PluginViewConfig
+  onMount: PluginViewConfig['onMount'] | null
+  mounted: boolean
+}
 
 // Round 23A-17：宿主组件公开方法的明确本地契约（供 App.vue 静态调用，无需 any/unknown 逃逸）。
 interface GlobalBatchImportHostApi {
@@ -358,6 +370,9 @@ export default {
         content: '',
         onMount: null as ((container: HTMLElement) => void) | null
       },
+      pluginViewMountGeneration: 0,
+      pluginViewMountOwner: null as PluginViewMountOwner | null,
+      pluginViewMountDisposed: false,
       viewConfig: {
         // 固定页面（icon 为规范图标键，渲染前一律经 resolveIconKey）
         home: {
@@ -1304,13 +1319,19 @@ export default {
     },
     // 处理插件导航项点击
     handlePluginNavigation(navItem: any) {
-      try {
-        if (navItem.onClick && typeof navItem.onClick === 'function') {
-          navItem.onClick()
+      if (typeof navItem?.onClick === 'function') {
+        try {
+          void Promise.resolve(navItem.onClick()).catch((error) => {
+            console.error(`执行插件导航项 ${navItem.id} 的 onClick 失败:`, error)
+          })
+        } catch (error) {
+          console.error(`执行插件导航项 ${navItem?.id} 的 onClick 失败:`, error)
         }
+      }
+      try {
         this.closeSidebarAfterNavigation()
       } catch (error) {
-        console.error(`执行插件导航项 ${navItem.id} 的 onClick 失败:`, error)
+        console.error('关闭插件导航栏失败:', error)
       }
     },
     // 更新插件导航项列表
@@ -1318,26 +1339,49 @@ export default {
       this.pluginNavigationItems = pluginNavigationManager.getNavigationItems()
     },
     // 显示插件视图
-    showPluginView(config: { title: string; content: string; onMount?: (container: HTMLElement) => void }) {
+    showPluginView(config: PluginViewConfig) {
+      if (this.pluginViewMountDisposed) return
+
+      const owner = markRaw<PluginViewMountOwner>({
+        generation: this.pluginViewMountGeneration + 1,
+        config,
+        onMount: config.onMount || null,
+        mounted: false,
+      })
+      this.pluginViewMountGeneration = owner.generation
+      this.pluginViewMountOwner = owner
       this.pluginView.visible = true
       this.pluginView.title = config.title
       this.pluginView.content = config.content
-      this.pluginView.onMount = config.onMount || null
-      
-      // 在下一个tick执行onMount回调
+      this.pluginView.onMount = owner.onMount
+
+      if (typeof owner.onMount !== 'function') return
+      const capturedGeneration = owner.generation
       this.$nextTick(() => {
-        const bodyElement = this.$refs.pluginViewBody as HTMLElement
-        if (bodyElement && this.pluginView.onMount) {
-          try {
-            this.pluginView.onMount(bodyElement)
-          } catch (error) {
+        if (this.pluginViewMountDisposed
+          || this.pluginViewMountOwner !== owner
+          || this.pluginViewMountGeneration !== capturedGeneration
+          || owner.config !== config
+          || owner.mounted
+          || !this.pluginView.visible) return
+
+        const bodyElement = this.$refs.pluginViewBody as HTMLElement | undefined
+        if (!bodyElement) return
+
+        owner.mounted = true
+        try {
+          void Promise.resolve(owner.onMount?.(bodyElement)).catch((error) => {
             console.error('执行插件视图 onMount 回调失败:', error)
-          }
+          })
+        } catch (error) {
+          console.error('执行插件视图 onMount 回调失败:', error)
         }
       })
     },
     // 关闭插件视图
     closePluginView() {
+      this.pluginViewMountGeneration += 1
+      this.pluginViewMountOwner = null
       this.pluginView.visible = false
       this.pluginView.title = ''
       this.pluginView.content = ''
@@ -2068,6 +2112,9 @@ export default {
     // this.showVersionModal = true
   },
   beforeUnmount() {
+    this.pluginViewMountDisposed = true
+    this.pluginViewMountGeneration += 1
+    this.pluginViewMountOwner = null
     this.rendererMounted = false
     this._gameRunningStore?.disconnect(this)
     this._gameRunningStore = null

@@ -21,13 +21,14 @@ import {
 } from '../../utils/mediaCardPresentation'
 
 const disguise = vi.hoisted(() => ({
+  enabled: true,
   getRandomDisguiseText: vi.fn(),
   getRandomDisguiseImage: vi.fn(async (value: string) => value),
   getDisguiseTag: vi.fn(async (value: string) => value),
 }))
 
 vi.mock('../../utils/DisguiseManager', () => ({ default: disguise }))
-vi.mock('../../utils/disguiseMode', () => ({ isDisguiseModeEnabled: () => true }))
+vi.mock('../../utils/disguiseMode', () => ({ isDisguiseModeEnabled: () => disguise.enabled }))
 
 const wrappers: VueWrapper[] = []
 const field = <T>(value: T) => new ResourceField({ defaultValue: value, saveable: false })
@@ -60,9 +61,18 @@ function card(item: object, props: Record<string, unknown> = {}) {
   return wrapper
 }
 
+function unmountCard(wrapper: VueWrapper): void {
+  wrapper.unmount()
+  const index = wrappers.indexOf(wrapper)
+  if (index >= 0) wrappers.splice(index, 1)
+}
+
 beforeEach(() => {
   setActivePinia(createPinia())
+  disguise.enabled = true
   disguise.getRandomDisguiseText.mockReset()
+  disguise.getRandomDisguiseImage.mockReset().mockImplementation(async (value: string) => value)
+  disguise.getDisguiseTag.mockReset().mockImplementation(async (value: string) => value)
 })
 
 afterEach(() => {
@@ -203,5 +213,130 @@ describe('configured title disguise integration', () => {
     expect(wrapper.get('.media-title').text()).toBe('Disguised B')
     await wrapper.setProps({ item: itemA })
     expect(wrapper.get('.media-title').text()).toBe('Disguised A')
+  })
+
+  it('coalesces the same key and an invalidated finally cannot remove its replacement', async () => {
+    const stale = deferred<string>()
+    const current = deferred<string>()
+    disguise.getRandomDisguiseText.mockReturnValueOnce(stale.promise).mockReturnValueOnce(current.promise)
+    const wrapper = card(new TitleResource('stable-id', 'Original name', { title: 'Configured title' }))
+    const vm = wrapper.vm as any
+    await flushPromises()
+
+    const staleRequest = vm.pendingDisguiseRequests.get('disguiseTextCache:stable-id')
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(1)
+    void vm.loadDisguiseText('stable-id')
+    await flushPromises()
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(1)
+
+    vm.clearDisguiseCaches()
+    const currentLoad = vm.loadDisguiseText('stable-id')
+    await flushPromises()
+    const currentRequest = vm.pendingDisguiseRequests.get('disguiseTextCache:stable-id')
+    expect(currentRequest).toBeDefined()
+    expect(currentRequest).not.toBe(staleRequest)
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(2)
+
+    stale.resolve('stale title')
+    await staleRequest
+    expect(vm.disguiseTextCache['stable-id']).toBeUndefined()
+    expect(vm.pendingDisguiseRequests.get('disguiseTextCache:stable-id')).toBe(currentRequest)
+    void vm.loadDisguiseText('stable-id')
+    await flushPromises()
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(2)
+
+    current.resolve('current title')
+    await currentLoad
+    expect(vm.disguiseTextCache['stable-id']).toBe('current title')
+    expect(vm.pendingDisguiseRequests.has('disguiseTextCache:stable-id')).toBe(false)
+  })
+
+  it('drops delayed image, text and tag results after unmount', async () => {
+    const image = deferred<string>()
+    const text = deferred<string>()
+    const tag = deferred<string>()
+    disguise.getRandomDisguiseImage.mockReturnValueOnce(image.promise)
+    disguise.getRandomDisguiseText.mockReturnValueOnce(text.promise)
+    disguise.getDisguiseTag.mockReturnValueOnce(tag.promise)
+    const item = new TitleResource('unmounted-id', 'Original name', { title: 'Configured title' })
+    item.coverPath = ''
+    const wrapper = card(item)
+    const vm = wrapper.vm as any
+    await flushPromises()
+    const imageLoad = vm.loadDisguiseImage('C:/owned/cover.png')
+    const textLoad = vm.loadDisguiseText('unmounted-id')
+    const tagLoad = vm.loadDisguiseTag('Owned Tag')
+    await flushPromises()
+
+    const cacheGeneration = vm.disguiseCacheGeneration
+    unmountCard(wrapper)
+    image.resolve('stale cover')
+    text.resolve('stale title')
+    tag.resolve('stale tag')
+    await Promise.all([imageLoad, textLoad, tagLoad])
+
+    expect(vm.disguiseCacheGeneration).toBeGreaterThan(cacheGeneration)
+    expect(vm.disguiseImageCache['C:/owned/cover.png']).toBeUndefined()
+    expect(vm.disguiseTextCache['unmounted-id']).toBeUndefined()
+    expect(vm.disguiseTagCache['Owned Tag']).toBeUndefined()
+    expect(vm.pendingDisguiseRequests.size).toBe(0)
+  })
+
+  it('storage mode off/on retires the previous generation while retaining the current result', async () => {
+    const stale = deferred<string>()
+    const current = deferred<string>()
+    disguise.getRandomDisguiseText.mockReturnValueOnce(stale.promise).mockReturnValueOnce(current.promise)
+    const wrapper = card(new TitleResource('mode-id', 'Original name', { title: 'Configured title' }))
+    const vm = wrapper.vm as any
+    await flushPromises()
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(1)
+
+    disguise.enabled = false
+    vm.handleStorageChange({ key: 'butter-manager-settings' })
+    expect(vm.disguiseModeState).toBe(false)
+    expect(vm.disguiseTextCache).toEqual({})
+    disguise.enabled = true
+    vm.handleStorageChange({ key: 'butter-manager-settings' })
+    expect(vm.disguiseModeState).toBe(true)
+    await flushPromises()
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(2)
+
+    stale.resolve('stale mode title')
+    await flushPromises()
+    expect(vm.disguiseTextCache['mode-id']).toBeUndefined()
+    expect(vm.pendingDisguiseRequests.has('disguiseTextCache:mode-id')).toBe(true)
+    current.resolve('current mode title')
+    await flushPromises()
+    expect(vm.disguiseTextCache['mode-id']).toBe('current mode title')
+    unmountCard(wrapper)
+  })
+
+  it('aggregate readonly prevents initial and late disguise cache effects until ordinary mode returns', async () => {
+    const stale = deferred<string>()
+    const current = deferred<string>()
+    disguise.getRandomDisguiseText.mockReturnValueOnce(stale.promise).mockReturnValueOnce(current.promise)
+    const wrapper = card(
+      new TitleResource('aggregate-id', 'Original name', { title: 'Configured title' }),
+      { aggregateReadOnly: true },
+    )
+    const vm = wrapper.vm as any
+    await flushPromises()
+    expect(disguise.getRandomDisguiseText).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ aggregateReadOnly: false })
+    await flushPromises()
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ aggregateReadOnly: true })
+    stale.resolve('late aggregate title')
+    await flushPromises()
+    expect(vm.disguiseTextCache['aggregate-id']).toBeUndefined()
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ aggregateReadOnly: false })
+    await flushPromises()
+    expect(disguise.getRandomDisguiseText).toHaveBeenCalledTimes(2)
+    current.resolve('ordinary title')
+    await flushPromises()
+    expect(vm.disguiseTextCache['aggregate-id']).toBe('ordinary title')
   })
 })

@@ -442,7 +442,8 @@ declare global {
       sqliteGetPageData: (pageId: string) => Promise<{ ok: boolean; data?: Array<any>; message?: string }>
       sqliteDeleteResource: (tableName: string, resourceId: string) => Promise<{ ok: boolean; message?: string }>
       sqliteSaveResource: (resourceType: string, resource: any) => Promise<{ ok: boolean; message?: string }>
-      sqliteAddResourceToPage: (pageId: string, resourceType: string, resourceId: string) => Promise<{ ok: boolean; message?: string }>
+      /** String keeps association-only behavior; a candidate creates its row and page link atomically. */
+      sqliteAddResourceToPage: (pageId: string, resourceType: string, resourceIdOrCandidate: string | ({ id: string; resourceType: string } & Record<string, any>)) => Promise<{ ok: boolean; message?: string }>
       sqliteSavePageResources: (pageId: string, resources: Array<any>) => Promise<{ ok: boolean; message?: string }>
       onAppearanceCommitted: (callback: () => void) => () => void
       sqliteGetSettings: () => Promise<{ ok: boolean; settings?: any; timestamp?: string; version?: string; message?: string }>
@@ -634,7 +635,16 @@ declare global {
       scraperDbGetAll: () => Promise<{ ok: boolean; data?: Array<any>; message?: string }>
       scraperDbClear: () => Promise<{ ok: boolean; message?: string }>
       scraperDbSearch: (sourceTable: string, name: string, resourcePath: string) => Promise<{ ok: boolean; matches?: Array<any>; message?: string }>
-      scraperDbApply: (sourceTable: string, mainResourceId: number, jsonData: string) => Promise<{ ok: boolean; message?: string }>
+      scraperDbApply: (
+        sourceTable: string,
+        mainResourceId: string | number,
+        jsonData: string | Record<string, unknown>,
+      ) => Promise<{
+        ok: boolean
+        message?: string
+        committedData?: Record<string, unknown>
+        filledFields?: string[]
+      }>
       scraperDbReadExternal: (dbPath: string) => Promise<{ ok: boolean; data?: Array<{ _id: number; sourceTable: string; updateTime: string; author: string | null; jsonData: string }>; message?: string }>
       scraperDbMerge: (overwrites: Array<{ localId: number; sourceTable: string; jsonData: string; updateTime: string; author: string | null }>, adds: Array<{ sourceTable: string; jsonData: string; updateTime: string; author: string | null }>) => Promise<{ ok: boolean; overwritten?: number; added?: number; message?: string }>
 

@@ -529,8 +529,8 @@ afterEach(async () => {
   }
 })
 
-describe('真实设置诊断按钮把保存结果交回保存所有者', () => {
-  it('小说 callback pending 时不重载或报成功，返回 true 后只重载一次并反馈成功', async () => {
+describe('真实立即保存按钮把保存结果交回保存所有者', () => {
+  it('小说 callback pending 时不重载或报成功，返回 true 后不额外读取并反馈成功', async () => {
     const deferred = createDeferred()
     const saveSettings = vi.fn(() => deferred.promise)
     const host = await mountNovelSettings(saveSettings)
@@ -552,7 +552,7 @@ describe('真实设置诊断按钮把保存结果交回保存所有者', () => {
     await flushPromises()
     await nextTick()
 
-    expect(externalReadCalls - readStart).toBe(1)
+    expect(externalReadCalls - readStart).toBe(0)
     expect(externalSaveSnapshots.slice(saveStart)).toEqual([])
     expect(nativeSaveCalls).toBe(0)
     expectSingleFeedback(feedbackStart, 'success')
@@ -598,12 +598,12 @@ describe('真实设置诊断按钮把保存结果交回保存所有者', () => {
     expect(nativeSaveCalls).toBe(0)
     expectSingleFeedback(feedbackStart, 'error')
     expect(globalAlertMessages.slice(globalAlertStart)).toEqual([
-      '测试设置失败: synthetic novel save rejection',
+      '阅读设置保存失败: synthetic novel save rejection',
     ])
     expect(unhandledEvents).toEqual([])
   })
 
-  it('图片 callback pending 时不重载或报成功，返回 true 后只重载一次并反馈成功', async () => {
+  it('图片 callback pending 时不重载或报成功，返回 true 后不额外读取并反馈成功', async () => {
     const deferred = createDeferred()
     const saveSettings = vi.fn(() => deferred.promise)
     const host = await mountImageSettings(saveSettings)
@@ -625,7 +625,7 @@ describe('真实设置诊断按钮把保存结果交回保存所有者', () => {
     await flushPromises()
     await nextTick()
 
-    expect(externalReadCalls - readStart).toBe(1)
+    expect(externalReadCalls - readStart).toBe(0)
     expect(externalSaveSnapshots.slice(saveStart)).toEqual([])
     expect(nativeSaveCalls).toBe(0)
     expectSingleFeedback(feedbackStart, 'success')

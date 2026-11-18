@@ -184,6 +184,7 @@ import {
   RESOURCE_OPEN_WITH_PROGRAM_KIND_BY_KIND,
 } from '../utils/resourceOpenWith'
 import { resolveTextReaderAppearance } from '../utils/textReaderAppearance'
+import { projectSettingsFormMedia } from '../models/settingsFormHydration'
 import packageJson from '../../package.json'
 
 const DEFAULT_MAX_BACKUP_COUNT = 5
@@ -1581,23 +1582,22 @@ export default {
   },
   async mounted() {
     try {
-      // 先初始化存档设置的默认值，确保UI可以立即显示
-      if (!this.settings.saveDataLocation) {
-        this.settings.saveDataLocation = 'default'
-      }
-      
-      // 立即尝试加载设置，不等待父组件初始化（SaveManager可以直接读取文件）
+      if (!this.settings.saveDataLocation) this.settings.saveDataLocation = 'default'
+
+      const isLoadOwnerCurrent = () => this.settingsViewAlive && !this.exitLocked
       const loadSettingsData = async () => {
         try {
-          // 直接使用 SaveManager 加载设置，不需要等待父组件初始化
           const loadedSettings = await saveManager.loadSettings()
-          if (!this.settingsViewAlive) return
+          if (!isLoadOwnerCurrent()) return
           console.log('加载的设置:', loadedSettings)
-          
+
           if (loadedSettings) {
             const loadedReaderAppearance = resolveTextReaderAppearance(loadedSettings)
-            // 合并加载的设置到当前settings（保留已显示的默认值）
-            Object.assign(this.settings, loadedSettings)
+            const mediaDefaults = createSettingsFormDefaults()
+            const hydratedSettings: Record<string, any> = Object.assign(
+              createSettingsFormDefaults(),
+              loadedSettings,
+            )
             const loadedNovelSettings: Record<string, any> = loadedSettings.novel &&
               typeof loadedSettings.novel === 'object' && !Array.isArray(loadedSettings.novel)
               ? loadedSettings.novel
@@ -1621,324 +1621,225 @@ export default {
               }
             }
             if (copiedLegacyReaderColor) {
-              if (!this.settings.novel || typeof this.settings.novel !== 'object' || Array.isArray(this.settings.novel)) this.settings.novel = {}
-              this.settings.novel.readerSettings = loadedReaderSettings
+              const novel = hydratedSettings.novel &&
+                typeof hydratedSettings.novel === 'object' && !Array.isArray(hydratedSettings.novel)
+                ? hydratedSettings.novel
+                : {}
+              hydratedSettings.novel = { ...novel, readerSettings: loadedReaderSettings }
             }
-            // Preserve ambiguity for old color values: the form can display
-            // the inferred choice while the persisted adapter stays absent.
-            this.settings.novelReaderColorMode = loadedReaderAppearance.persistableMode
-        
-            // 从novel对象中读取小说设置到表单字段
-            if (this.settings.novel) {
-              this.settings.novelDefaultOpenMode = this.settings.novel.defaultOpenMode || 'internal'
-              if (this.settings.novel.readerSettings) {
-                this.settings.novelFontSize = this.settings.novel.readerSettings.fontSize || 16
-                this.settings.novelLineHeight = this.settings.novel.readerSettings.lineHeight || 1.6
-                this.settings.novelFontFamily = this.settings.novel.readerSettings.fontFamily || 'Microsoft YaHei, sans-serif'
-                this.settings.novelBackgroundColor = this.settings.novel.readerSettings.backgroundColor || '#ffffff'
-                this.settings.novelTextColor = this.settings.novel.readerSettings.textColor || '#333333'
-                this.settings.novelWordsPerPage = this.settings.novel.readerSettings.wordsPerPage || 1000
-                this.settings.novelShowProgress = this.settings.novel.readerSettings.showProgress !== undefined ? this.settings.novel.readerSettings.showProgress : true
-              }
-            }
-            
-            // 从image对象中读取图片设置到表单字段
-            if (this.settings.image) {
-              this.settings.image = {
-                listPageSize: parseInt(this.settings.image.listPageSize) || 20,
-                jpegQuality: this.settings.image.jpegQuality || 80,
-                thumbnailSize: this.settings.image.thumbnailSize || 200,
-                cacheSize: this.settings.image.cacheSize || 50,
-                enableThumbnails: this.settings.image.enableThumbnails !== undefined ? this.settings.image.enableThumbnails : true,
-                preloadCount: this.settings.image.preloadCount || 3,
-                hardwareAcceleration: this.settings.image.hardwareAcceleration !== undefined ? this.settings.image.hardwareAcceleration : true,
-                renderQuality: this.settings.image.renderQuality || 'high',
-                detailPageSize: parseInt(this.settings.image.detailPageSize) || 50
-              }
-            } else {
-              // 如果没有image对象，创建默认的
-              this.settings.image = {
-                listPageSize: 20,
-                jpegQuality: 80,
-                thumbnailSize: 200,
-                cacheSize: 50,
-                enableThumbnails: true,
-                preloadCount: 3,
-                hardwareAcceleration: true,
-                renderQuality: 'high',
-                detailPageSize: 50
-              }
-            }
-            
-            // 从video对象中读取视频设置到表单字段
-            if (this.settings.video) {
-              this.settings.video = {
-                listPageSize: parseInt(this.settings.video.listPageSize) || 20
-              }
-            } else {
-              this.settings.video = {
-                listPageSize: 20
-              }
-            }
-            
-            // 从audio对象中读取音频设置到表单字段
-            if (this.settings.audio) {
-              this.settings.audio = {
-                listPageSize: parseInt(this.settings.audio.listPageSize) || 20
-              }
-            } else {
-              this.settings.audio = {
-                listPageSize: 20
-              }
-            }
-            
-            // 从game对象中读取游戏设置到表单字段
-            if (this.settings.game) {
-              const loadedGameSettings = this.settings.game
-              let loadedLaunchTools: unknown = undefined
-              if (typeof loadedGameSettings === 'object' && loadedGameSettings !== null) {
-                try {
-                  const launchToolsDescriptor = Object.getOwnPropertyDescriptor(loadedGameSettings, 'launchTools')
-                  if (launchToolsDescriptor) {
-                    loadedLaunchTools = 'value' in launchToolsDescriptor
-                      ? launchToolsDescriptor.value
-                      : launchToolsDescriptor
-                  }
-                } catch {
-                  loadedLaunchTools = false
+
+            const media = projectSettingsFormMedia(mediaDefaults, hydratedSettings)
+            const loadedGameSettings = hydratedSettings.game
+            let loadedLaunchTools: unknown = undefined
+            if (typeof loadedGameSettings === 'object' && loadedGameSettings !== null) {
+              try {
+                const launchToolsDescriptor = Object.getOwnPropertyDescriptor(loadedGameSettings, 'launchTools')
+                if (launchToolsDescriptor) {
+                  loadedLaunchTools = 'value' in launchToolsDescriptor
+                    ? launchToolsDescriptor.value
+                    : launchToolsDescriptor
                 }
-              }
-              this.settings.game = {
-                listPageSize: parseInt(this.settings.game.listPageSize) || 20,
-                localeEmulatorPath: this.settings.game.localeEmulatorPath || '',
-                launchTools: loadedLaunchTools
-              }
-            } else {
-              this.settings.game = {
-                listPageSize: 20,
-                localeEmulatorPath: '',
-                launchTools: undefined as unknown
+              } catch {
+                loadedLaunchTools = false
               }
             }
-            
-            // 从novel对象中读取小说分页设置到表单字段
-            const novelPaginationSettings = this.settings.novel
-            const preservedNovelSettings = novelPaginationSettings &&
-              typeof novelPaginationSettings === 'object' && !Array.isArray(novelPaginationSettings)
-              ? novelPaginationSettings
-              : {}
-            this.settings.novel = {
-              ...preservedNovelSettings,
-              listPageSize: parseInt(novelPaginationSettings?.listPageSize) || 20,
+            media.game.launchTools = loadedLaunchTools
+
+            Object.assign(hydratedSettings, {
+              image: media.image,
+              video: media.video,
+              audio: media.audio,
+              game: media.game,
+              novel: media.novel,
+              novelDefaultOpenMode: media.novelDefaultOpenMode,
+              novelFontSize: media.novelFontSize,
+              novelLineHeight: media.novelLineHeight,
+              novelFontFamily: media.novelFontFamily,
+              novelBackgroundColor: media.novelBackgroundColor,
+              novelTextColor: media.novelTextColor,
+              novelWordsPerPage: media.novelWordsPerPage,
+              novelShowProgress: media.novelShowProgress,
+              novelReaderColorMode: loadedReaderAppearance.persistableMode,
+            })
+            if (hydratedSettings.novelReaderColorMode === undefined) {
+              hydratedSettings.novelReaderColorMode = resolveTextReaderAppearance(hydratedSettings).persistableMode
             }
-            
-            // 确保小说设置字段存在并设置默认值
-            if (!this.settings.novelDefaultOpenMode) {
-              this.settings.novelDefaultOpenMode = 'internal'
+
+            hydratedSettings.safetyKeyEnabled =
+              hydratedSettings.safetyKeyEnabled === undefined || hydratedSettings.safetyKeyEnabled === null
+                ? false
+                : hydratedSettings.safetyKeyEnabled
+            hydratedSettings.safetyKeyUrl = hydratedSettings.safetyKeyUrl || ''
+            hydratedSettings.saveDataLocation = hydratedSettings.saveDataLocation || 'default'
+            hydratedSettings.autoBackupEnabled =
+              hydratedSettings.autoBackupEnabled === undefined || hydratedSettings.autoBackupEnabled === null
+                ? false
+                : hydratedSettings.autoBackupEnabled
+            if (!hydratedSettings.autoBackupInterval || hydratedSettings.autoBackupInterval < 5) {
+              hydratedSettings.autoBackupInterval = DEFAULT_AUTO_BACKUP_INTERVAL
             }
-            if (!this.settings.novelFontSize) {
-              this.settings.novelFontSize = 16
+            if (!hydratedSettings.maxBackupCount || hydratedSettings.maxBackupCount < 3) {
+              hydratedSettings.maxBackupCount = DEFAULT_MAX_BACKUP_COUNT
             }
-            if (!this.settings.novelLineHeight) {
-              this.settings.novelLineHeight = 1.6
+            hydratedSettings.screenshotLocation = hydratedSettings.screenshotLocation || 'default'
+            if (hydratedSettings.screenshotLocation === 'default') hydratedSettings.screenshotsPath = ''
+
+            const saveDataIntent = {
+              location: hydratedSettings.saveDataLocation,
+              path: hydratedSettings.saveDataPath,
             }
-            if (!this.settings.novelFontFamily) {
-              this.settings.novelFontFamily = 'Microsoft YaHei, sans-serif'
+            const screenshotIntent = {
+              location: hydratedSettings.screenshotLocation,
+              path: hydratedSettings.screenshotsPath,
             }
-            if (!this.settings.novelBackgroundColor) {
-              this.settings.novelBackgroundColor = '#ffffff'
-            }
-            if (!this.settings.novelTextColor) {
-              this.settings.novelTextColor = '#333333'
-            }
-            if (this.settings.novelReaderColorMode === undefined) {
-              this.settings.novelReaderColorMode = resolveTextReaderAppearance(this.settings).persistableMode
-            }
-            if (!this.settings.novelWordsPerPage) {
-              this.settings.novelWordsPerPage = 1000
-            }
-            if (this.settings.novelShowProgress === undefined) {
-              this.settings.novelShowProgress = true
-            }
-            
-            // 初始化安全键设置（如果未设置）
-            if (this.settings.safetyKeyEnabled === undefined || this.settings.safetyKeyEnabled === null) {
-              this.settings.safetyKeyEnabled = false
-            }
-            if (!this.settings.safetyKeyUrl) {
-              this.settings.safetyKeyUrl = ''
-            }
-            
-            // 加载设置后立即应用主题
-            if (this.settings.theme) {
+            const loadedEnabled = loadedSettings.recommendations?.enabled !== false
+
+            if (!isLoadOwnerCurrent()) return
+            this.settings = hydratedSettings
+            this.recCommittedEnabled = loadedEnabled
+            this.recLastBroadcastEnabled = loadedEnabled
+
+            if (this.settings.theme && isLoadOwnerCurrent()) {
               this.applyTheme(this.settings.theme)
             }
-            
-            // 初始化存档设置（如果未设置）
-            if (!this.settings.saveDataLocation) {
-              this.settings.saveDataLocation = 'default'
-            }
-            
-            // 如果使用自定义目录但没有设置路径，尝试获取（后台异步，不阻塞UI）
-            if (this.settings.saveDataLocation === 'custom' && !this.settings.saveDataPath) {
+
+            if (saveDataIntent.location === 'custom' && !saveDataIntent.path) {
               try {
-                if (window.electronAPI && window.electronAPI.getSaveDataDirectory) {
-                  const path = await window.electronAPI.getSaveDataDirectory()
-                  if (!this.settingsViewAlive) return
-                  if (path) {
+                const api = window.electronAPI
+                if (typeof api?.getSaveDataDirectory === 'function') {
+                  const path = await api.getSaveDataDirectory()
+                  if (!isLoadOwnerCurrent()) return
+                  if (this.settings.saveDataLocation === saveDataIntent.location &&
+                      this.settings.saveDataPath === saveDataIntent.path && path) {
                     this.settings.saveDataPath = path
                   }
                 }
               } catch (error) {
-                if (!this.settingsViewAlive) return
+                if (!isLoadOwnerCurrent()) return
                 console.error('获取默认存档目录失败:', error)
               }
             }
-            
-            // 根据设置更新SaveManager的数据目录
+            if (!isLoadOwnerCurrent()) return
+
             try {
               let saveDataPath = ''
               if (this.settings.saveDataLocation === 'default') {
-                saveDataPath = 'SaveData' // 默认根目录下的SaveData
+                saveDataPath = 'SaveData'
               } else if (this.settings.saveDataLocation === 'custom' && this.settings.saveDataPath) {
-                saveDataPath = this.settings.saveDataPath + '/SaveData' // 自定义目录下的SaveData
+                saveDataPath = this.settings.saveDataPath + '/SaveData'
               }
-              
               if (saveDataPath) {
                 const saveManagerUpdated = saveManager.setDataDirectory(saveDataPath)
-                if (saveManagerUpdated) {
-                  console.log('SaveManager数据目录已设置为:', saveDataPath)
-                }
+                if (saveManagerUpdated) console.log('SaveManager数据目录已设置为:', saveDataPath)
               }
             } catch (error) {
+              if (!isLoadOwnerCurrent()) return
               console.error('设置SaveManager数据目录失败:', error)
             }
-            
-            // 初始化自动备份设置（如果未设置）
-            if (this.settings.autoBackupEnabled === undefined || this.settings.autoBackupEnabled === null) {
-              this.settings.autoBackupEnabled = false
-            }
-            if (!this.settings.autoBackupInterval || this.settings.autoBackupInterval < 5) {
-              this.settings.autoBackupInterval = DEFAULT_AUTO_BACKUP_INTERVAL
-            }
-            if (!this.settings.maxBackupCount || this.settings.maxBackupCount < 3) {
-              this.settings.maxBackupCount = DEFAULT_MAX_BACKUP_COUNT
-            }
-            
-            // 初始化截图设置（如果未设置）
-            if (!this.settings.screenshotLocation) {
-              this.settings.screenshotLocation = 'default'
-            }
-            
-            // 如果使用默认目录，清空自定义路径
-            if (this.settings.screenshotLocation === 'default') {
-              this.settings.screenshotsPath = ''
-            } else if (this.settings.screenshotLocation === 'custom' && !this.settings.screenshotsPath) {
-              // 如果使用自定义目录但没有设置路径，尝试获取
+
+            if (screenshotIntent.location === 'custom' && !screenshotIntent.path) {
               try {
-                if (window.electronAPI && window.electronAPI.getScreenshotsDirectory) {
-                  const path = await window.electronAPI.getScreenshotsDirectory()
-                  if (!this.settingsViewAlive) return
-                  this.settings.screenshotsPath = path
-                }
-              } catch (error) {
-                if (!this.settingsViewAlive) return
-                console.error('获取默认截图目录失败:', error)
-              }
-            }
-            
-            // 获取当前开机自启状态（仅在设置文件中没有值时获取）
-            if (this.settings.autoStart === undefined || this.settings.autoStart === null) {
-              try {
-                if (window.electronAPI && window.electronAPI.getAutoStart) {
-                  const result = await window.electronAPI.getAutoStart()
-                  if (!this.settingsViewAlive) return
-                  if (result.success) {
-                    this.settings.autoStart = result.enabled
-                    console.log('从系统获取开机自启状态:', result.enabled)
+                const api = window.electronAPI
+                if (typeof api?.getScreenshotsDirectory === 'function') {
+                  const path = await api.getScreenshotsDirectory()
+                  if (!isLoadOwnerCurrent()) return
+                  if (this.settings.screenshotLocation === screenshotIntent.location &&
+                      this.settings.screenshotsPath === screenshotIntent.path) {
+                    this.settings.screenshotsPath = path
                   }
                 }
               } catch (error) {
-                if (!this.settingsViewAlive) return
+                if (!isLoadOwnerCurrent()) return
+                console.error('获取默认截图目录失败:', error)
+              }
+            }
+            if (!isLoadOwnerCurrent()) return
+
+            if (this.settings.autoStart === undefined || this.settings.autoStart === null) {
+              try {
+                const api = window.electronAPI
+                if (typeof api?.getAutoStart === 'function') {
+                  const result = await api.getAutoStart()
+                  if (!isLoadOwnerCurrent()) return
+                  if (this.settings.autoStart === undefined || this.settings.autoStart === null) {
+                    if (result.success) {
+                      this.settings.autoStart = result.enabled
+                      console.log('从系统获取开机自启状态:', result.enabled)
+                    }
+                  }
+                }
+              } catch (error) {
+                if (!isLoadOwnerCurrent()) return
                 console.error('获取开机自启状态失败:', error)
-                // 如果获取失败，使用默认值
-                this.settings.autoStart = false
+                if (this.settings.autoStart === undefined || this.settings.autoStart === null) {
+                  this.settings.autoStart = false
+                }
               }
             } else {
               console.log('使用设置文件中的开机自启状态:', this.settings.autoStart)
             }
-            
-            // 获取当前最小化到托盘状态（仅在设置文件中没有值时获取）
+            if (!isLoadOwnerCurrent()) return
+
             if (this.settings.minimizeToTray === undefined || this.settings.minimizeToTray === null) {
               try {
-                if (window.electronAPI && window.electronAPI.getMinimizeToTray) {
-                  const result = await window.electronAPI.getMinimizeToTray()
-                  if (!this.settingsViewAlive) return
-                  if (result.success) {
-                    this.settings.minimizeToTray = result.enabled
-                    console.log('从系统获取最小化到托盘状态:', result.enabled)
+                const api = window.electronAPI
+                if (typeof api?.getMinimizeToTray === 'function') {
+                  const result = await api.getMinimizeToTray()
+                  if (!isLoadOwnerCurrent()) return
+                  if (this.settings.minimizeToTray === undefined || this.settings.minimizeToTray === null) {
+                    if (result.success) {
+                      this.settings.minimizeToTray = result.enabled
+                      console.log('从系统获取最小化到托盘状态:', result.enabled)
+                    }
                   }
                 }
               } catch (error) {
-                if (!this.settingsViewAlive) return
+                if (!isLoadOwnerCurrent()) return
                 console.error('获取最小化到托盘状态失败:', error)
-                // 如果获取失败，使用默认值
-                this.settings.minimizeToTray = true
+                if (this.settings.minimizeToTray === undefined || this.settings.minimizeToTray === null) {
+                  this.settings.minimizeToTray = true
+                }
               }
             } else {
               console.log('使用设置文件中的最小化到托盘状态:', this.settings.minimizeToTray)
             }
-            
-            // Phase 19 Round 2: 初始化推荐开关状态（设计报告 §10.3）
-            const loadedEnabled = loadedSettings?.recommendations?.enabled !== false
-            this.recCommittedEnabled = loadedEnabled
-            this.recLastBroadcastEnabled = loadedEnabled
+            if (!isLoadOwnerCurrent()) return
 
-            // 第21阶段 Round 1: 保证 settings.appearance 为完整规范对象
-            // （loadSettings → 已装包集合 → migrate → normalize(known) → 投影(known)）
             try {
               const known = await getKnownThemeIds()
-              if (!this.settingsViewAlive) return
+              if (!isLoadOwnerCurrent()) return
               this.knownThemeIds = known
-              // Round 1 修复：同步外观单例已验证集（白名单仍来自主进程列表），
-              // 保证 manager 的白名单与当前已装包一致（已装自定义主题可立即应用）
               appearanceManager.setKnownThemeIds(known)
               const migrated = migrateAppearance(this.settings)
               const appearance = normalizeAppearance(migrated.settings.appearance, { knownThemeIds: known })
-              // Round 1 修复：投影必须携带 knownThemeIds——否则已安装自定义主题 id
-              // 会被空集合回退成 auto（加载链破坏自定义主题）
               const projected = syncLegacyProjection({ ...migrated.settings, appearance }, { knownThemeIds: known })
               if (JSON.stringify(projected) !== JSON.stringify(this.settings)) {
+                if (!isLoadOwnerCurrent()) return
                 this.settings = projected
-                // 迁移落盘：复用 SaveManager 队列（isInitializing=true 期间 watcher no-op）
                 const migrationWrite = saveManager.saveSettings(projected).catch(() => false)
                 this.trackAcceptedExitWork(migrationWrite)
               }
             } catch (error) {
-              if (!this.settingsViewAlive) return
+              if (!isLoadOwnerCurrent()) return
               console.warn('appearance 规范化失败（保持原值）:', error)
             }
 
-            // 设置初始保存时间，启用自动保存
+            if (!isLoadOwnerCurrent()) return
             this.lastSaveTime = new Date()
             this.recLastObservedSettingsSnapshot = JSON.parse(JSON.stringify(this.settings))
-            // 初始化完成，启用watcher
             this.isInitializing = false
             console.log('设置页面已加载，自动保存功能已启用')
           }
         } catch (error) {
-          if (!this.settingsViewAlive) return
+          if (!isLoadOwnerCurrent()) return
           console.error('加载设置失败:', error)
-          // 即使加载失败，也要启用watcher，避免界面卡死
           this.isInitializing = false
           this.lastSaveTime = new Date()
         }
       }
-      
-      // 立即加载设置，不等待父组件初始化
+
       this.trackAcceptedExitWork(loadSettingsData())
-      
-      // 获取当前版本信息（不阻塞UI）
+
       if (window.electronAPI && window.electronAPI.getAppVersion) {
         window.electronAPI.getAppVersion().then(version => {
           if (this.settingsViewAlive) this.currentVersion = version
@@ -1946,17 +1847,15 @@ export default {
           console.error('获取版本信息失败:', error)
         })
       }
-      
+
       // 版本信息面板为只读内容，不注册在线更新事件监听。
     } catch (error) {
-      if (!this.settingsViewAlive) return
+      if (!this.settingsViewAlive || this.exitLocked) return
       console.error('初始化设置页面失败:', error)
-      // 确保即使出错也能正常使用
       this.isInitializing = false
       this.lastSaveTime = new Date()
     }
   },
-  
   beforeUnmount() {
     this.settingsViewAlive = false
     this.settingsFocusRestoreGeneration += 1

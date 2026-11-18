@@ -5,7 +5,7 @@ const path = require('path')
 const windowsUtils = require('../utils/windows-utils')
 const { getScreenshotGameOwner } = require('./game-process')
 
-const systemWindowName = /desktop|taskbar|start menu|藏宝箱|electron|chrome|browser|system|windows|notification|通知/i
+const systemWindowName = /desktop|taskbar|start menu|myhub|electron|chrome|browser|system|windows|notification|通知/i
 const previewSize = { width: 200, height: 150 }
 const captureSize = { width: 1920, height: 1080 }
 const imageFormats = new Set(['png', 'jpg', 'jpeg', 'webp'])

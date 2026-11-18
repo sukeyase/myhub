@@ -13,7 +13,7 @@ describe('shared packaged runtime files', () => {
     expect(config.build.win).toBeDefined()
     expect(config.build.linux.target).toEqual(expect.arrayContaining(['AppImage', 'tar.gz']))
     // electron-builder 24's empty/default AppImage arguments disable the sandbox.
-    expect(config.build.appImage.executableArgs).toEqual(['--class=green-resources-manager'])
+    expect(config.build.appImage.executableArgs).toEqual(['--class=myhub'])
   })
   it('ships the pet layout that the main process requires before opening a window', () => {
     const source = readFileSync(resolve(root, 'electron/window/pet-window.js'), 'utf8')

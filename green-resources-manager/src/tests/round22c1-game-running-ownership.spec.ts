@@ -3,8 +3,8 @@
  *
  * 目标：以 src/stores/game-running.ts 的 Pinia store 为全应用唯一运行注册表，
  * 验证 App.vue 不再创建第二份 runningGames Map / 重复链，并验证 store 作为
- * 唯一所有者的契约（重复登记、重复移除、窗口标题去重、会话时长、晚到异步
- * 会话判别、游戏/软件共享、保存失败、GenericResourceView/MediaCard 消费契约）。
+ * 唯一所有者的契约（重复登记、重复移除、会话时长、晚到异步
+ * 会话判别、游戏/软件共享、GenericResourceView/MediaCard 消费契约）。
  *
  * 隔离：纯内存 store 单元测试 + App.vue 源码守卫；不挂载真实
  * GenericResourceView/MediaCard、不访问真实 SaveData、不触发 Electron IPC。
@@ -75,13 +75,6 @@ describe('Round 22C1 游戏运行状态单一所有权（store 唯一所有者�
     expect(store.runningGames.size).toBe(0)
   })
 
-  it('窗口标题合并去重', () => {
-    const store = useGameRunningStore()
-    store.addRunningGame({ id: 'game-1', pid: 10, windowTitles: ['A', 'B'], gameName: 'Game' })
-    store.updateGameWindowTitles('game-1', ['B', 'C', 'B'])
-    expect(store.getRunningGame('game-1')?.windowTitles).toEqual(['A', 'B', 'C'])
-  })
-
   it('旧会话的晚到异步检查结果不能删除同 ID 的新会话（startTime 会话 token）', () => {
     const store = useGameRunningStore()
     mockNow()
@@ -116,30 +109,6 @@ describe('Round 22C1 游戏运行状态单一所有权（store 唯一所有者�
     expect(store.runningGameIds).toEqual(['game-1', 'soft-1'])
   })
 
-  it('保存任务失败：队列不卡死、无未处理拒绝、运行状态不变', async () => {
-    const store = useGameRunningStore()
-    store.addRunningGame({ id: 'game-1', pid: 10, windowTitles: [], gameName: 'Game' })
-    let rejectedError: Error | null = null
-    let resolved = false
-
-    store.saveQueue.push({
-      id: 'task-1',
-      execute: () => Promise.reject(new Error('save failed')),
-      resolve: () => { resolved = true },
-      reject: (error: Error) => { rejectedError = error },
-      timestamp: Date.now(),
-    })
-
-    await store.processSaveQueue()
-
-    expect(rejectedError?.message).toBe('save failed')
-    expect(resolved).toBe(false)
-    expect(store.saveQueue.length).toBe(0)
-    expect(store.isProcessingQueue).toBe(false)
-    expect(store.runningGames.size).toBe(1)
-    expect(store.isGameRunning('game-1')).toBe(true)
-  })
-
   it('store 暴露 GenericResourceView/MediaCard 依赖的 Pinia 消费契约', () => {
     const store = useGameRunningStore()
     expect(store.addRunningGame).toBeTypeOf('function')
@@ -149,7 +118,6 @@ describe('Round 22C1 游戏运行状态单一所有权（store 唯一所有者�
     expect(store.getRunningGamesMap).toBeTypeOf('function')
     expect(store.getCurrentPlayTime).toBeTypeOf('function')
     expect(store.getSessionDuration).toBeTypeOf('function')
-    expect(store.updateGameWindowTitles).toBeTypeOf('function')
     expect(store.runningGameIds).toBeInstanceOf(Array)
     expect(store.runningGames).toBeInstanceOf(Map)
     expect(store.getRunningGamesMap()).toBe(store.runningGames)

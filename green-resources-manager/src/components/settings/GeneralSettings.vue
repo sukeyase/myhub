@@ -270,6 +270,7 @@ import { useI18n } from 'vue-i18n'
 import AppIcon from '../common/AppIcon.vue'
 import { setLanguage, getCurrentLanguage, availableLanguages } from '../../locales'
 import saveManager from '../../utils/SaveManager'
+import { readSaveDataPickerReply } from '../../utils/settingsPickerReply'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService'
 import appearanceManager from '../../composables/useAppearance'
@@ -1024,302 +1025,331 @@ export default {
       this.$emit('theme-changed', actualTheme)
     },
     
-    async onAutoStartChange(newValue: boolean) {
-      const settleWork = this.beginGeneralSettingsWork()
-      if (!settleWork) return
+    async onAutoStartChange(requestedValue: boolean) {
+      const settle = this.beginGeneralSettingsWork()
+      if (!settle) return
+
       let operationSucceeded = false
       try {
         if (!this.isGeneralSettingsAlive()) return
-        this.updateSetting('autoStart', newValue)
+        this.updateSetting('autoStart', requestedValue)
+
+        if (!window.electronAPI?.setAutoStart) {
+          console.warn('当前环境不支持开机自启功能')
+          alertService.warning(this.t('settings.general.autoStartNotSupported'))
+          this.updateSetting('autoStart', !requestedValue)
+          return
+        }
+
         try {
-          if (window.electronAPI && window.electronAPI.setAutoStart) {
-            const result = await window.electronAPI.setAutoStart(newValue)
-            if (!this.isGeneralSettingsAlive()) return
-            if (result.success) {
-              this.showNotification(
-                this.t('settings.general.autoStartUpdated'),
-                this.t(newValue ? 'settings.general.autoStartEnabled' : 'settings.general.autoStartDisabled')
-              )
-              operationSucceeded = isSuccessfulNativeResult(result)
-            } else {
-              console.error('开机自启设置更新失败:', result.error)
-              alertService.error(this.t('settings.general.autoStartFailed', { error: result.error }))
-              this.updateSetting('autoStart', !newValue)
-            }
-          } else {
-            console.warn('当前环境不支持开机自启功能')
-            alertService.warning(this.t('settings.general.autoStartNotSupported'))
-            this.updateSetting('autoStart', !newValue)
+          const result = await window.electronAPI.setAutoStart(requestedValue)
+          if (!this.isGeneralSettingsAlive()) return
+
+          if (!isSuccessfulNativeResult(result)) {
+            console.error('开机自启设置更新失败:', result?.error)
+            alertService.error(this.t('settings.general.autoStartFailed', { error: result?.error }))
+            this.updateSetting('autoStart', !requestedValue)
+            return
           }
+
+          this.showNotification(
+            this.t('settings.general.autoStartUpdated'),
+            this.t(requestedValue ? 'settings.general.autoStartEnabled' : 'settings.general.autoStartDisabled')
+          )
+          operationSucceeded = true
         } catch (error: any) {
           if (!this.isGeneralSettingsAlive()) return
           console.error('更新开机自启设置失败:', error)
-          alertService.error(this.t('settings.general.autoStartUpdateFailed', { error: error.message }))
-          this.updateSetting('autoStart', !newValue)
+          alertService.error(this.t('settings.general.autoStartUpdateFailed', { error: error?.message }))
+          this.updateSetting('autoStart', !requestedValue)
         }
       } finally {
-        settleWork(operationSucceeded)
+        settle(operationSucceeded)
       }
     },
-    
-    async onMinimizeToTrayChange(newValue: boolean) {
-      const settleWork = this.beginGeneralSettingsWork()
-      if (!settleWork) return
+
+    async onMinimizeToTrayChange(requestedValue: boolean) {
+      const settle = this.beginGeneralSettingsWork()
+      if (!settle) return
+
       let operationSucceeded = false
       try {
         if (!this.isGeneralSettingsAlive()) return
-        this.updateSetting('minimizeToTray', newValue)
+        this.updateSetting('minimizeToTray', requestedValue)
+
+        if (!window.electronAPI?.setMinimizeToTray) {
+          console.warn('当前环境不支持最小化到托盘功能')
+          notify.warning(this.t('common.warning'), this.t('settings.general.minimizeToTrayNotSupported'))
+          this.updateSetting('minimizeToTray', !requestedValue)
+          return
+        }
+
         try {
-          if (window.electronAPI && window.electronAPI.setMinimizeToTray) {
-            const result = await window.electronAPI.setMinimizeToTray(newValue)
-            if (!this.isGeneralSettingsAlive()) return
-            if (result.success) {
-              console.log('最小化到托盘设置更新成功:', result.enabled)
-              this.showNotification(
-                this.t('settings.general.minimizeToTrayUpdated'),
-                result.enabled ? this.t('settings.general.minimizeToTrayEnabled') : this.t('settings.general.minimizeToTrayDisabled')
-              )
-              operationSucceeded = isSuccessfulNativeResult(result)
-            } else {
-              console.error('最小化到托盘设置更新失败:', result.error)
-              notify.error(this.t('messages.error'), this.t('settings.general.minimizeToTrayFailed', { error: result.error }))
-              this.updateSetting('minimizeToTray', !newValue)
-            }
-          } else {
-            console.warn('当前环境不支持最小化到托盘功能')
-            notify.warning(this.t('common.warning'), this.t('settings.general.minimizeToTrayNotSupported'))
-            this.updateSetting('minimizeToTray', !newValue)
+          const result = await window.electronAPI.setMinimizeToTray(requestedValue)
+          if (!this.isGeneralSettingsAlive()) return
+
+          if (!isSuccessfulNativeResult(result)) {
+            console.error('最小化到托盘设置更新失败:', result?.error)
+            notify.error(
+              this.t('messages.error'),
+              this.t('settings.general.minimizeToTrayFailed', { error: result?.error })
+            )
+            this.updateSetting('minimizeToTray', !requestedValue)
+            return
           }
+
+          const committedValue = typeof result.enabled === 'boolean' ? result.enabled : requestedValue
+          this.showNotification(
+            this.t('settings.general.minimizeToTrayUpdated'),
+            this.t(committedValue
+              ? 'settings.general.minimizeToTrayEnabled'
+              : 'settings.general.minimizeToTrayDisabled')
+          )
+          operationSucceeded = true
         } catch (error: any) {
           if (!this.isGeneralSettingsAlive()) return
           console.error('更新最小化到托盘设置失败:', error)
-          notify.error(this.t('messages.error'), this.t('settings.general.minimizeToTrayUpdateFailed', { error: error.message }))
-          this.updateSetting('minimizeToTray', !newValue)
+          notify.error(
+            this.t('messages.error'),
+            this.t('settings.general.minimizeToTrayUpdateFailed', { error: error?.message })
+          )
+          this.updateSetting('minimizeToTray', !requestedValue)
         }
       } finally {
-        settleWork(operationSucceeded)
+        settle(operationSucceeded)
       }
     },
-    
-    async onDisguiseModeChange(newValue: boolean) {
-      const settleWork = this.beginGeneralSettingsWork()
-      if (!settleWork) return
+
+    async onDisguiseModeChange(requestedValue: boolean) {
+      const settle = this.beginGeneralSettingsWork()
+      if (!settle) return
+
       let operationSucceeded = false
       try {
         if (!this.isGeneralSettingsAlive()) return
-        this.updateSetting('disguiseMode', newValue)
-        console.log('伪装模式设置已更新:', newValue)
+        this.updateSetting('disguiseMode', requestedValue)
 
-      try {
-        const disguiseManager = await import('../../utils/DisguiseManager.js')
-        if (!this.isGeneralSettingsAlive()) {
-          return
-        }
-        disguiseManager.default.clearCache()
-        operationSucceeded = true
-        console.log('伪装图片缓存已清除')
-      } catch (error) {
-        if (!this.isGeneralSettingsAlive()) {
-          return
-        }
-        console.error('清除伪装图片缓存失败:', error)
-      }
-      
-      try {
-        const event = new CustomEvent('disguise-mode-changed', {
-          detail: { enabled: newValue }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 disguise-mode-changed 事件')
-      } catch (error) {
-        console.error('触发伪装模式变化事件失败:', error)
-      }
-      
-      notify.success(
-        this.t('settings.general.disguiseModeUpdated'), 
-        newValue ? this.t('settings.general.disguiseModeEnabled') : this.t('settings.general.disguiseModeDisabled')
-      )
-      } finally {
-        settleWork(operationSucceeded)
-      }
-    },
-    
-    async onSafetyKeyChange(newValue: boolean) {
-      const settleWork = this.beginGeneralSettingsWork()
-      if (!settleWork) return
-      let operationSucceeded = false
-      let nativeSucceeded = false
-      try {
-        if (!this.isGeneralSettingsAlive()) return
-        this.updateSetting('safetyKeyEnabled', newValue)
-        console.log('安全键设置已更新:', newValue)
-
-      if (window.electronAPI && window.electronAPI.setSafetyKey) {
         try {
-        const result = await window.electronAPI.setSafetyKey(
-          newValue, 
-          this.settings.safetyKeyUrl,
-          this.settings.safetyKeyShortcut
-        )
-          if (!this.isGeneralSettingsAlive()) {
-            return
-          }
-          if (result.success) {
-            nativeSucceeded = isSuccessfulNativeResult(result)
-            console.log('✅ 安全键全局快捷键已', newValue ? '启用' : '禁用')
-          } else {
-            console.warn('设置安全键失败:', result.error)
-            notify.error(
-              this.t('settings.general.safetyKeyFailed'), 
-              result.error || this.t('settings.general.safetyKeyFailedDetail')
-            )
-            this.updateSetting('safetyKeyEnabled', !newValue)
-            return
-          }
-        } catch (error: any) {
-          if (!this.isGeneralSettingsAlive()) {
-            return
-          }
-          console.error('设置安全键失败:', error)
-          notify.error(this.t('settings.general.safetyKeyFailed'), error.message)
-          this.updateSetting('safetyKeyEnabled', !newValue)
-          return
+          const disguiseManager = await import('../../utils/DisguiseManager.js')
+          if (!this.isGeneralSettingsAlive()) return
+          disguiseManager.default.clearCache()
+          operationSucceeded = true
+        } catch (error) {
+          if (!this.isGeneralSettingsAlive()) return
+          console.error('清除伪装图片缓存失败:', error)
         }
-      }
-      
-      try {
-        const event = new CustomEvent('safety-key-changed', {
-          detail: { 
-            enabled: newValue,
-            url: this.settings.safetyKeyUrl
-          }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 safety-key-changed 事件')
-      } catch (error) {
-        console.error('触发安全键变化事件失败:', error)
-      }
-      
-      notify.success(
-        this.t('settings.general.safetyKeyUpdated'), 
-        newValue ? this.t('settings.general.safetyKeyEnabled') : this.t('settings.general.safetyKeyDisabled')
-      )
-        operationSucceeded = nativeSucceeded
+
+        if (!this.isGeneralSettingsAlive()) return
+        try {
+          window.dispatchEvent(new CustomEvent('disguise-mode-changed', {
+            detail: { enabled: requestedValue },
+          }))
+        } catch (error) {
+          console.error('触发伪装模式变化事件失败:', error)
+        }
+        if (!this.isGeneralSettingsAlive()) return
+
+        notify.success(
+          this.t('settings.general.disguiseModeUpdated'),
+          requestedValue
+            ? this.t('settings.general.disguiseModeEnabled')
+            : this.t('settings.general.disguiseModeDisabled')
+        )
       } finally {
-        settleWork(operationSucceeded)
+        settle(operationSucceeded)
       }
     },
-    
+
+    async onSafetyKeyChange(requestedValue: boolean) {
+      const settle = this.beginGeneralSettingsWork()
+      if (!settle) return
+
+      let operationSucceeded = false
+      try {
+        if (!this.isGeneralSettingsAlive()) return
+        this.updateSetting('safetyKeyEnabled', requestedValue)
+
+        if (window.electronAPI?.setSafetyKey) {
+          try {
+            const result = await window.electronAPI.setSafetyKey(
+              requestedValue,
+              this.settings.safetyKeyUrl,
+              this.settings.safetyKeyShortcut
+            )
+            if (!this.isGeneralSettingsAlive()) return
+
+            if (!isSuccessfulNativeResult(result)) {
+              console.warn('设置安全键失败:', result?.error)
+              notify.error(
+                this.t('settings.general.safetyKeyFailed'),
+                result?.error || this.t('settings.general.safetyKeyFailedDetail')
+              )
+              this.updateSetting('safetyKeyEnabled', !requestedValue)
+              return
+            }
+            operationSucceeded = true
+          } catch (error: any) {
+            if (!this.isGeneralSettingsAlive()) return
+            console.error('设置安全键失败:', error)
+            notify.error(this.t('settings.general.safetyKeyFailed'), error?.message)
+            this.updateSetting('safetyKeyEnabled', !requestedValue)
+            return
+          }
+        }
+
+        if (!this.isGeneralSettingsAlive()) return
+        try {
+          window.dispatchEvent(new CustomEvent('safety-key-changed', {
+            detail: {
+              enabled: requestedValue,
+              url: this.settings.safetyKeyUrl,
+            },
+          }))
+        } catch (error) {
+          console.error('触发安全键变化事件失败:', error)
+        }
+        if (!this.isGeneralSettingsAlive()) return
+
+        notify.success(
+          this.t('settings.general.safetyKeyUpdated'),
+          requestedValue
+            ? this.t('settings.general.safetyKeyEnabled')
+            : this.t('settings.general.safetyKeyDisabled')
+        )
+      } finally {
+        settle(operationSucceeded)
+      }
+    },
+
     async onSafetyKeyUrlChange(newUrl: string) {
-      const settleWork = this.beginGeneralSettingsWork()
-      if (!settleWork) return
+      const settle = this.beginGeneralSettingsWork()
+      if (!settle) return
+
       let operationSucceeded = !this.settings.safetyKeyEnabled
       try {
         if (!this.isGeneralSettingsAlive()) return
         this.updateSetting('safetyKeyUrl', newUrl)
-      // 当安全键URL变化时，更新全局快捷键设置
-      if (this.settings.safetyKeyEnabled && window.electronAPI && window.electronAPI.setSafetyKey) {
-        try {
-          const result = await window.electronAPI.setSafetyKey(true, newUrl, this.settings.safetyKeyShortcut)
-          if (!this.isGeneralSettingsAlive()) {
-            return
-          }
-          operationSucceeded = isSuccessfulNativeResult(result)
-          if (result.success) {
-            console.log('✅ 安全键URL已更新')
-          } else {
-            console.warn('更新安全键URL失败:', result.error)
-          }
-        } catch (error) {
-          if (!this.isGeneralSettingsAlive()) {
-            return
-          }
-          console.error('更新安全键URL失败:', error)
-        }
-      } else if (this.settings.safetyKeyEnabled) {
-        operationSucceeded = false
-      }
-      
-      // 触发自定义事件，通知 App.vue
-      if (this.settings.safetyKeyEnabled) {
-        try {
-          const event = new CustomEvent('safety-key-changed', {
-            detail: { 
-              enabled: this.settings.safetyKeyEnabled,
-              url: newUrl
+
+        const enabled = this.settings.safetyKeyEnabled
+        if (enabled && window.electronAPI?.setSafetyKey) {
+          try {
+            const result = await window.electronAPI.setSafetyKey(
+              true,
+              newUrl,
+              this.settings.safetyKeyShortcut
+            )
+            if (!this.isGeneralSettingsAlive()) return
+            operationSucceeded = isSuccessfulNativeResult(result)
+            if (!operationSucceeded) {
+              console.warn('更新安全键URL失败:', result?.error)
             }
-          })
-          window.dispatchEvent(event)
-        } catch (error) {
-          console.error('触发安全键URL变化事件失败:', error)
+          } catch (error) {
+            if (!this.isGeneralSettingsAlive()) return
+            operationSucceeded = false
+            console.error('更新安全键URL失败:', error)
+          }
+        } else if (enabled) {
+          operationSucceeded = false
         }
-      }
+
+        if (!this.isGeneralSettingsAlive()) return
+        if (enabled) {
+          try {
+            window.dispatchEvent(new CustomEvent('safety-key-changed', {
+              detail: { enabled, url: newUrl },
+            }))
+          } catch (error) {
+            console.error('触发安全键URL变化事件失败:', error)
+          }
+        }
       } finally {
-        settleWork(operationSucceeded)
+        settle(operationSucceeded)
       }
     },
 
-    async onShowWindowShortcutEnabledChange(newValue: boolean) {
-      const settleWork = this.beginGeneralSettingsWork()
-      if (!settleWork) return
+    async onShowWindowShortcutEnabledChange(requestedValue: boolean) {
+      const settle = this.beginGeneralSettingsWork()
+      if (!settle) return
+
       let operationSucceeded = false
       try {
         if (!this.isGeneralSettingsAlive()) return
-        this.updateSetting('showWindowShortcutEnabled', newValue)
-        if (window.electronAPI && window.electronAPI.updateShowWindowShortcut) {
-          try {
-            const result = await window.electronAPI.updateShowWindowShortcut(newValue ? this.settings.showWindowShortcut : '')
-            if (!this.isGeneralSettingsAlive()) return
-            if (result.success) {
-              console.log('✅ 打开软件快捷键已', newValue ? '启用' : '禁用')
-              notify.success(this.t('settings.general.showWindowShortcutUpdated'), newValue ? this.t('settings.general.showWindowShortcutEnabled') : this.t('settings.general.showWindowShortcutDisabled'))
-              operationSucceeded = isSuccessfulNativeResult(result)
-            } else {
-              console.warn('更新打开软件快捷键失败:', result.error)
-              notify.error(this.t('messages.error'), result.error || this.t('settings.general.showWindowShortcutUpdateFailed'))
-              this.updateSetting('showWindowShortcutEnabled', !newValue)
-            }
-          } catch (error: any) {
-            if (!this.isGeneralSettingsAlive()) return
-            console.error('更新打开软件快捷键失败:', error)
-            notify.error(this.t('messages.error'), error.message)
-            this.updateSetting('showWindowShortcutEnabled', !newValue)
+        this.updateSetting('showWindowShortcutEnabled', requestedValue)
+
+        if (!window.electronAPI?.updateShowWindowShortcut) return
+
+        try {
+          const key = requestedValue ? this.settings.showWindowShortcut : ''
+          const result = await window.electronAPI.updateShowWindowShortcut(key)
+          if (!this.isGeneralSettingsAlive()) return
+
+          if (!isSuccessfulNativeResult(result)) {
+            console.warn('更新打开软件快捷键失败:', result?.error)
+            notify.error(
+              this.t('messages.error'),
+              result?.error || this.t('settings.general.showWindowShortcutUpdateFailed')
+            )
+            this.updateSetting('showWindowShortcutEnabled', !requestedValue)
+            return
           }
+
+          notify.success(
+            this.t('settings.general.showWindowShortcutUpdated'),
+            this.t(requestedValue
+              ? 'settings.general.showWindowShortcutEnabled'
+              : 'settings.general.showWindowShortcutDisabled')
+          )
+          operationSucceeded = true
+        } catch (error: any) {
+          if (!this.isGeneralSettingsAlive()) return
+          console.error('更新打开软件快捷键失败:', error)
+          notify.error(this.t('messages.error'), error?.message)
+          this.updateSetting('showWindowShortcutEnabled', !requestedValue)
         }
       } finally {
-        settleWork(operationSucceeded)
+        settle(operationSucceeded)
       }
     },
 
-    async onShowWindowShortcutChange(newKey: string) {
-      const settleWork = this.beginGeneralSettingsWork()
-      if (!settleWork) return
-      let operationSucceeded = !this.settings.showWindowShortcutEnabled
+    async onShowWindowShortcutChange(requestedKey: string) {
+      const settle = this.beginGeneralSettingsWork()
+      if (!settle) return
+
+      const enabled = this.settings.showWindowShortcutEnabled
+      let operationSucceeded = !enabled
       try {
         if (!this.isGeneralSettingsAlive()) return
-        this.updateSetting('showWindowShortcut', newKey)
-        if (this.settings.showWindowShortcutEnabled && window.electronAPI && window.electronAPI.updateShowWindowShortcut) {
-          try {
-            const result = await window.electronAPI.updateShowWindowShortcut(newKey)
-            if (!this.isGeneralSettingsAlive()) return
-            if (result.success) {
-              console.log('✅ 打开软件快捷键已更新为:', newKey)
-              notify.success(this.t('settings.general.showWindowShortcutUpdated'), this.t('settings.general.showWindowShortcutSet', { key: newKey }))
-              operationSucceeded = isSuccessfulNativeResult(result)
-            } else {
-              console.warn('更新打开软件快捷键失败:', result.error)
-              notify.error(this.t('messages.error'), result.error || this.t('settings.general.showWindowShortcutUpdateFailed'))
-              this.updateSetting('showWindowShortcut', this.settings.showWindowShortcut)
-            }
-          } catch (error: any) {
-            if (!this.isGeneralSettingsAlive()) return
-            console.error('更新打开软件快捷键失败:', error)
-            notify.error(this.t('messages.error'), error.message)
+        this.updateSetting('showWindowShortcut', requestedKey)
+
+        if (!enabled || !window.electronAPI?.updateShowWindowShortcut) return
+
+        try {
+          const result = await window.electronAPI.updateShowWindowShortcut(requestedKey)
+          if (!this.isGeneralSettingsAlive()) return
+
+          if (!isSuccessfulNativeResult(result)) {
+            console.warn('更新打开软件快捷键失败:', result?.error)
+            notify.error(
+              this.t('messages.error'),
+              result?.error || this.t('settings.general.showWindowShortcutUpdateFailed')
+            )
             this.updateSetting('showWindowShortcut', this.settings.showWindowShortcut)
+            return
           }
+
+          notify.success(
+            this.t('settings.general.showWindowShortcutUpdated'),
+            this.t('settings.general.showWindowShortcutSet', { key: requestedKey })
+          )
+          operationSucceeded = true
+        } catch (error: any) {
+          if (!this.isGeneralSettingsAlive()) return
+          console.error('更新打开软件快捷键失败:', error)
+          notify.error(this.t('messages.error'), error?.message)
+          this.updateSetting('showWindowShortcut', this.settings.showWindowShortcut)
         }
       } finally {
-        settleWork(operationSucceeded)
+        settle(operationSucceeded)
       }
     },
     
@@ -1329,113 +1359,64 @@ export default {
       return
     },
     
-    onAutoBackupEnabledChange(newValue: boolean) {
+    onAutoBackupEnabledChange(enabled: boolean) {
       if (!this.canAdmitGeneralSettingsIntent()) return
-      this.updateSetting('autoBackupEnabled', newValue)
-      console.log('自动备份开关已更新:', newValue)
-      
-      if (!newValue) {
-        this.updateSetting('autoBackupInterval', 0)
-      } else {
-        if (this.settings.autoBackupInterval < 5) {
-          this.updateSetting('autoBackupInterval', 5)
-        }
-      }
-      
-      try {
-        const event = new CustomEvent('auto-backup-interval-changed', {
-          detail: { 
-            interval: newValue ? this.settings.autoBackupInterval : 0
-          }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 auto-backup-interval-changed 事件')
-      } catch (error) {
-        console.error('触发自动备份时间间隔变化事件失败:', error)
-      }
-      
-      if (newValue) {
-        notify.success(this.t('settings.general.autoBackupEnabled'), this.t('settings.general.autoBackupIntervalSet', { interval: this.settings.autoBackupInterval }))
-      } else {
-        notify.success(this.t('settings.general.autoBackupDisabled'), this.t('settings.general.autoBackupDisabledDetail'))
-      }
+      const currentInterval = this.settings.autoBackupInterval
+      const interval = enabled
+        ? Number.isFinite(currentInterval) && currentInterval >= 5 ? currentInterval : 5
+        : 0
+      this.updateSetting('autoBackupEnabled', enabled)
+      if (interval !== currentInterval) this.updateSetting('autoBackupInterval', interval)
+      window.dispatchEvent(new CustomEvent('auto-backup-interval-changed', { detail: { interval } }))
+      notify.success(
+        this.t(enabled ? 'settings.general.autoBackupEnabled' : 'settings.general.autoBackupDisabled'),
+        enabled ? this.t('settings.general.autoBackupIntervalSet', { interval })
+          : this.t('settings.general.autoBackupDisabledDetail')
+      )
     },
-    
-    onAutoBackupIntervalChange(newInterval: number) {
-      if (!this.canAdmitGeneralSettingsIntent()) return
-      this.updateSetting('autoBackupInterval', newInterval)
-      console.log('自动备份时间间隔已更新:', newInterval, '分钟')
-      
-      try {
-        const event = new CustomEvent('auto-backup-interval-changed', {
-          detail: { 
-            interval: this.settings.autoBackupEnabled ? newInterval : 0
-          }
-        })
-        window.dispatchEvent(event)
-        console.log('已触发 auto-backup-interval-changed 事件')
-      } catch (error) {
-        console.error('触发自动备份时间间隔变化事件失败:', error)
-      }
-      
-      notify.success(this.t('settings.general.autoBackupIntervalUpdated'), this.t('settings.general.autoBackupIntervalSet', { interval: newInterval }))
+
+    onAutoBackupIntervalChange(interval: number) {
+      if (!this.canAdmitGeneralSettingsIntent() || !Number.isFinite(interval) || interval < 5) return
+      this.updateSetting('autoBackupInterval', interval)
+      window.dispatchEvent(new CustomEvent('auto-backup-interval-changed', {
+        detail: { interval: this.settings.autoBackupEnabled ? interval : 0 }
+      }))
+      notify.success(this.t('settings.general.autoBackupIntervalUpdated'), this.t('settings.general.autoBackupIntervalSet', { interval }))
     },
-    
-    onMaxBackupCountChange(newCount: number) {
-      if (!this.canAdmitGeneralSettingsIntent()) return
-      this.updateSetting('maxBackupCount', newCount)
-      console.log('保留备份数量已更新:', newCount, '个')
-      notify.success(this.t('settings.general.backupCountUpdated'), this.t('settings.general.backupCountSet', { count: newCount }))
+
+    onMaxBackupCountChange(count: number) {
+      if (!this.canAdmitGeneralSettingsIntent() || !Number.isInteger(count) || count < 3 || count > 10) return
+      this.updateSetting('maxBackupCount', count)
+      notify.success(this.t('settings.general.backupCountUpdated'), this.t('settings.general.backupCountSet', { count }))
     },
-    
-    async handleSaveDataBrowse({ result }: { result: any }) {
-      const settleWork = this.beginGeneralSettingsWork(true)
-      if (!settleWork) return
-      let continuationCompleted = false
+
+    async handleSaveDataBrowse({ result }: { result: unknown }) {
+      const settle = this.beginGeneralSettingsWork(true)
+      if (!settle) return
+      let completed = false
       try {
         if (!this.isGeneralSettingsAlive()) return
-        if (result && result.success) {
-          this.updateSetting('saveDataPath', result.directory)
+        const reply = readSaveDataPickerReply(result)
+        if (reply.kind === 'selected') {
+          this.updateSetting('saveDataPath', reply.directory)
+          if (!this.isGeneralSettingsAlive()) return
           this.updateSetting('saveDataLocation', 'custom')
-        
-          const newSaveDataPath = result.directory + '/SaveData'
-          const saveManagerUpdated = saveManager.setDataDirectory(newSaveDataPath)
-          if (saveManagerUpdated) {
-            console.log('SaveManager数据目录已更新为:', newSaveDataPath)
-          }
-        
-        // 路径和位置更新后的设置持久化由父 SettingsView 现有 watcher 负责。
-        
-          const message = result.message || this.t('settings.general.saveDataDirectoryUpdated')
-          let detailMessage = this.t('settings.general.saveDataDirectorySet', { directory: result.directory })
-        
-          if (result.copiedFiles && result.copiedFiles > 0) {
-            detailMessage += `\n\n${this.t('settings.general.saveDataFilesCopied', { count: result.copiedFiles })}`
-            detailMessage += `\n${message}`
-          } else {
-            detailMessage += `\n\n${message}`
-          }
-        
-          notify.success(this.t('settings.general.saveDataDirectoryUpdated'), detailMessage)
-        
-          if (result.copiedFiles && result.copiedFiles > 0) {
-            console.log('存档数据复制完成:', {
-              directory: result.directory,
-              copiedFiles: result.copiedFiles,
-              message: result.message
-            })
-          }
-        } else if (result && !result.success) {
-          const errorMessage = result.error || this.t('settings.general.saveDataUnknownError')
-          notify.error(this.t('settings.general.saveDataFailed'), errorMessage)
-          console.error('设置存档目录失败:', result.error)
+          if (!this.isGeneralSettingsAlive()) return
+          saveManager.setDataDirectory(`${reply.directory}/SaveData`)
+          const details = [this.t('settings.general.saveDataDirectorySet', { directory: reply.directory })]
+          if (reply.copiedFiles > 0) details.push(this.t('settings.general.saveDataFilesCopied', { count: reply.copiedFiles }))
+          details.push(reply.message || this.t('settings.general.saveDataDirectoryUpdated'))
+          notify.success(this.t('settings.general.saveDataDirectoryUpdated'), details.join('\n\n'))
+        } else if (reply.kind === 'failed') {
+          notify.error(this.t('settings.general.saveDataFailed'), reply.error || this.t('settings.general.saveDataUnknownError'))
         }
-        continuationCompleted = true
+        // The parent settings owner persists emitted changes; refusals do not relocate data.
+        completed = reply.kind !== 'invalid'
       } finally {
-        settleWork(continuationCompleted)
+        settle(completed)
       }
     },
-    
+
     async openSaveDataFolder() {
       const settleWork = this.beginGeneralSettingsWork()
       if (!settleWork) return

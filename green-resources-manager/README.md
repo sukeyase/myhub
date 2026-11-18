@@ -1,42 +1,56 @@
-# 藏宝箱应用目录
+# myhub 应用目录
 
-本目录是 Vue 3 / Electron 产品源码根。当前进度、已验证结果与发布阻断请阅读
-[发布验收状态](docs/release-status.md)。当前分支仍是开发版，不是已验收发行包。
+myhub（我的仓库）0.1.0 的 Vue/Electron 应用源码位于本目录。仓库默认分支包含完整源码，普通开发无需任务激活或内部验收目录。
 
-本快照未包含部分历史 `deepseek-tasks` 文档；不要把不可访问的旧链接当作当前验收依据。
-Linux 兼容范围见 [Linux 说明](docs/linux-compatibility.md)，测试前提见 [测试分层](docs/testing-layers.md)。
+## 准备与启动
 
-应用内帮助页面的实现位于 [HelpView.vue](./src/pages/HelpView.vue)。
+本轮使用 Node.js 24、Electron 45.3.3、better-sqlite3 13.2.0 和 SQLite 3.54.1 验证。当前 SQLite 驱动采用 Node-API，同一份匹配平台和架构的驱动已在 Node 24 与 Electron 45 下验证，不需要因二者切换反复重建。
 
-## 开发前先查
+从仓库根进入 `green-resources-manager` 后安装锁定依赖并启动。
 
-- [模块状态表](docs/development-status.md)：实现、测试、实机验收分别记录；未验收不等于未开发
-- [接口表](docs/interface-registry.md)：复用已有渲染端、IPC、服务与数据合同，避免并行重复实现
-- [记录维护约定](docs/development-records.md)：每批变更同步状态与接口证据
-
-## 目录职责
-
-- `src/` 包含 Vue 渲染端、页面、类型和测试。项目控件位于 `src/components/common/`，`src/fun-ui/` 保留旧组件的导入入口。[渲染端源码索引](./src/README.md)
-- `src/config/`与`src/configs/`用途不同：前者放渲染端的局部配置/映射（如`homeTypeChips.ts`、`petActivity.ts`），后者放资源类型定义及页面、筛选配置；Vite别名`@resources`指向`src/configs/resources/`。
-- `electron/`：Electron主进程、窗口和IPC实现。
-- `shared/`：当前宠物布局资产为`pet-layout.json`；渲染端的`src/config/petActivity.ts`与`src/components/pet/PetView.vue`、主进程的`electron/window/pet-window.js`读取其中的活动开关或窗口/角色几何参数。它目前是共享JSON资产，不是通用TypeScript合同层。
-- R顶层的`configs/`、`public/`：应用配置及静态资源；此处`configs/`与`src/configs/`是不同路径，后者见上条。
-- `scripts/`：开发、运行和原生模块准备脚本；npm生命周期hook可能重建依赖或访问网络。
-- `node_modules/`：R内的物理依赖目录，与隔离运行根的依赖及原生ABI分开管理。
-- 项目根 `deepseek-tasks/`：当前状态、设计、目录说明和验收证据，不是产品源码。
-- 项目根 `.grm-workspaces/`：隔离运行副本和证据目录，不会自动与R同步，也不因此成为额外Git工作树或可删除目录；当前owned Node/Electron根见运行根登记。
-- `SaveData/`、`Backups/`：本地个人数据，保留原文件；禁止让测试、SQLite或未授权应用运行打开、复制或清理它们。
-
-## 直接验证入口
-
-只有在依赖已经存在、当前批次明确授权且运行于批次指定的应用/owned环境时，才使用已安装的本地工具。以下是既有入口示例，不授予本批运行权限：
-
-```shell
-node node_modules/typescript/bin/tsc --noEmit
-node node_modules/vitest/vitest.mjs run src/tests/workspace-tabs-contract.spec.ts
-node node_modules/vite/bin/vite.js build
+```powershell
+npm ci
+npm run electron-dev
 ```
 
-测试只运行当前批次白名单中的准确spec；上述单文件示例不代表全量测试通过。需要验证完整应用时，使用[工作树与运行根登记](../deepseek-tasks/WORKSPACE-REGISTRY.md)中当前批次指定的owned Node或Electron根和独立临时数据根。Node与Electron的better-sqlite3 ABI不同；不得在一个根重建后假设另一个根仍可用，也不得接触真实`SaveData/`或`Backups/`。
+启动器会检查原生驱动，并启动 Vite 和 Electron。仅调前端可运行 `npm run dev`。启动选项见 `node scripts/electron-dev.cjs --help`。
 
-`npm run test:run`会触发`pretest:run`，再调用`npm run rebuild:node`重建Node原生模块。`npm run electron-dev`会触发`preelectron-dev`，运行`ensure-electron-native.cjs`，尝试获取Electron预编译模块并在失败后回退到`electron-rebuild`；它还会启动Vite与Electron。不要把这些生命周期hook当作纯测试命令，执行重建、下载或启动前须有对应批次授权。Vite Build通过不等于Electron实际运行、安装包或业务链验收通过。
+开发或测试前保护自己的 `SaveData`、`Backups` 和媒体文件。测试使用独立临时目录，勿让测试连接个人资料。
+
+## 检查与测试
+
+```powershell
+node node_modules/typescript/bin/tsc --noEmit
+npm run build
+npm run test:portable
+```
+
+TypeScript 项目检查与 Vite 的 Vue 编译相互补充。三类测试按实际前提使用。
+
+- 可移植组合 `test:portable` 执行普通单元和集成规格。配置排除六份依赖历史证据的规格和五份独立 Windows 原生规格。本次 Windows 机器另对 `packaged-linux-config-overlay.spec.ts` 使用显式排除，原因是其 Linux 符号链接夹具无法在当前权限下创建。
+- Windows 原生层 `npm run test:windows-native` 仅在 Windows 执行，使用受控的文件系统与恢复夹具。平台无法提供的符号链接和目录重命名能力会按规格标明跳过。
+- 历史证据与构建产物层分别为 `npm run test:historical`、`npm run test:artifacts`，需对应证据或已生成的产物。它们的前提见 [测试分层](docs/testing-layers.md)，不作为普通启动的前提。
+
+本次完整 Windows 可执行组合使用下面的命令。`test:run` 仍保留旧的原生重建前置脚本，当前已验证的 Node-API 环境使用上述分层入口即可。
+
+```powershell
+node node_modules/vitest/vitest.mjs run --config vitest.portable.config.js --exclude src/tests/packaged-linux-config-overlay.spec.ts
+```
+
+## 构建 Windows 安装版和便携版
+
+```powershell
+npm run build:game-process-tracker
+npm run build
+node --require ./scripts/electron-builder-nsis-compat.cjs ./node_modules/electron-builder/cli.js --win --x64 --publish never --config.npmRebuild=false --config.nodeGypRebuild=false
+```
+
+构建器使用清单锁定的 Electron，默认输出在 `dist-electron/v0.1.0`。本机已有经验证的 Electron 分发时，可显式传入 `--config.electronDist=<目录>`。输出目录可用 `--config.directories.output=<目录>` 指定。不会自动创建 GitHub Release 或上传 EXE。
+
+当前 Windows 产物命名为 `myhub_Setup_0.1.0.exe` 与 `myhub_Portable_0.1.0.exe`。构建成功和实际安装验收分别记录，覆盖范围见 [验收状态](docs/release-status.md)。
+
+## 使用说明与来源
+
+[使用说明](docs/user-guide.md) · [当前源码与素材说明](docs/source-ownership.md) · [本地 HTTP 接口状态](docs/local-http-api.md)
+
+myhub 自有代码使用根目录 MIT。第三方组件、角色与素材分别保留其许可证和权利说明，见根目录 NOTICE。

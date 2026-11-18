@@ -24,6 +24,11 @@ function parseRecord(text) {
   }
 }
 
+function parseIncomingRecord(value) {
+  if (typeof value === 'string') return parseRecord(value)
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
 function withDatabase(file, options, use) {
   const Database = require('better-sqlite3')
   const db = new Database(file, options)
@@ -209,7 +214,7 @@ function isEmpty(value) {
 
 async function scraperDbApplyToResource(sourceTable, mainResourceId, jsonData) {
   if (!RESOURCE_TABLES.has(sourceTable)) return { ok: false, message: '无效的资源表: ' + sourceTable }
-  const incoming = parseRecord(jsonData)
+  const incoming = parseIncomingRecord(jsonData)
   if (!incoming) return { ok: false, message: '解析刮削数据失败' }
 
   return attempt('应用', () => withDatabase(sqlite.getDatabasePath(), { fileMustExist: true }, db => {
@@ -225,18 +230,22 @@ async function scraperDbApplyToResource(sourceTable, mainResourceId, jsonData) {
         !IDENTITY_FIELDS.has(key) && !MATCH_FIELDS.has(key) && !RESERVED_KEYS.has(key) &&
         isEmpty(current[key]) && !isEmpty(value)
       ))
-      if (Object.keys(additions).length === 0) return { ok: true, message: '无需更新（主存档已有完整数据）' }
+      if (Object.keys(additions).length === 0) {
+        return { ok: true, message: '无需更新（主存档已有完整数据）', committedData: current, filledFields: [] }
+      }
 
       const norm = sqlite.normalizeResourcePayloadForSave(db, sourceTable, {
         id: row.id,
         jsonData: JSON.stringify({ ...current, ...additions }),
       }, identity)
       if (!norm.ok) return { ok: false, message: '主存档资源数据无法安全更新' }
+      const committedData = parseRecord(norm.jsonToStore)
+      if (!committedData) return { ok: false, message: '主存档资源数据无法安全更新' }
       db.prepare('UPDATE "' + sourceTable + '" SET jsonData = ? WHERE id = ?').run(norm.jsonToStore, row.id)
       if (Object.hasOwn(additions, 'tags') && hasTable(db, 'resource_tags')) {
         syncEntityTagsTx(db, { entityKind: 'resource', resourceType: identity, resourceId: String(row.id), tags: additions.tags })
       }
-      return { ok: true }
+      return { ok: true, committedData, filledFields: Object.keys(additions) }
     }).immediate()
   }))
 }

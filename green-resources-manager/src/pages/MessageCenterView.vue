@@ -149,6 +149,8 @@
 </template>
 
 <script lang="ts">
+import { defineComponent } from 'vue'
+import type { NotificationMessage } from '../fun-ui/feedback/Notification/NotificationStore'
 import notificationService from '../utils/NotificationService.ts'
 import notificationStore from '../fun-ui/feedback/Notification/NotificationStore'
 import confirmService from '../utils/ConfirmService'
@@ -158,7 +160,40 @@ import MessageFilterBar from '../components/message-center/MessageFilterBar.vue'
 import i18n from '../locales'
 import { resolveIconKey } from '../utils/iconRegistry'
 
-export default {
+type MessageTab = {
+  type: string
+  label: string
+  icon: string
+  count?: number
+}
+
+type ReadMessages = () => NotificationMessage[] | Promise<NotificationMessage[]>
+
+const messageTabs: Omit<MessageTab, 'count'>[] = [
+  { type: 'all', label: '全部', icon: 'clipboard' },
+  { type: 'success', label: '成功', icon: 'check-circle' },
+  { type: 'error', label: '错误', icon: 'x-circle' },
+  { type: 'warning', label: '警告', icon: 'warning' },
+  { type: 'info', label: '信息', icon: 'messages' },
+]
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return Boolean(value && typeof (value as { then?: unknown }).then === 'function')
+}
+
+function notifySafely(action: () => unknown): void {
+  try {
+    action()
+  } catch {
+    // Keep a service failure from escaping an event or lifecycle callback.
+  }
+}
+
+function messageIdentityWitness(message: NotificationMessage): string {
+  return JSON.stringify([message.type, message.title, message.content, message.timestamp])
+}
+
+export default defineComponent({
   name: 'MessageCenterView',
   components: { AppIcon, AppPageHeader, MessageFilterBar },
   data() {
@@ -167,227 +202,233 @@ export default {
       searchQuery: '',
       currentPage: 1,
       pageSize: 20,
-      messageTabs: [
-        { type: 'all', label: '全部', icon: 'clipboard' },
-        { type: 'success', label: '成功', icon: 'check-circle' },
-        { type: 'error', label: '错误', icon: 'x-circle' },
-        { type: 'warning', label: '警告', icon: 'warning' },
-        { type: 'info', label: '信息', icon: 'messages' }
-      ],
-      unsubscribe: null,
-      localMessages: []
+      messageTabs,
+      unsubscribe: null as (() => void) | null,
+      localMessages: [] as NotificationMessage[],
+      viewIsActive: true,
+      loadRequest: 0,
     }
   },
   computed: {
-    messagePageTitle() {
+    messagePageTitle(): string {
       return i18n.global.t('views.messages.name')
     },
-    messagePageDescription() {
+    messagePageDescription(): string {
       return i18n.global.t('views.messages.description')
     },
-    // 使用本地消息副本
-    messages() {
+    messages(): NotificationMessage[] {
       return this.localMessages
     },
-
-    // 只为展示组件提供状态数量，筛选仍由父页面负责
-    messageFilterOptions() {
+    messageFilterOptions(): MessageTab[] {
       return this.messageTabs.map(tab => ({
         ...tab,
-        count: this.getMessagesByType(tab.type).length
+        count: this.getMessagesByType(tab.type).length,
       }))
     },
-    
-    // 根据类型筛选消息
-    messagesByType() {
+    messagesByType(): NotificationMessage[] {
       return this.getMessagesByType(this.activeTab)
     },
-    
-    // 搜索筛选
-    filteredMessages() {
-      let messages = this.messagesByType
-      
-      if (this.searchQuery.trim()) {
-        const query = this.searchQuery.toLowerCase()
-        messages = messages.filter(message => 
-          message.title.toLowerCase().includes(query) ||
-          (message.content && message.content.toLowerCase().includes(query))
-        )
-      }
-      
-      // 按时间倒序排列
-      messages.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-      
-      return messages
+    filteredMessages(): NotificationMessage[] {
+      const query = this.searchQuery.trim().toLowerCase()
+      const matchingMessages = this.messagesByType.filter(message => {
+        if (!query) return true
+        return message.title.toLowerCase().includes(query)
+          || (message.content || '').toLowerCase().includes(query)
+      })
+
+      return matchingMessages
+        .map((message, index) => ({ message, index, timestamp: Date.parse(message.timestamp) }))
+        .sort((left, right) => {
+          const leftTime = Number.isFinite(left.timestamp) ? left.timestamp : Number.NEGATIVE_INFINITY
+          const rightTime = Number.isFinite(right.timestamp) ? right.timestamp : Number.NEGATIVE_INFINITY
+          return rightTime - leftTime || left.index - right.index
+        })
+        .map(entry => entry.message)
     },
-    
-    // 分页
-    totalPages() {
-      return Math.ceil(this.filteredMessages.length / this.pageSize)
+    totalPages(): number {
+      return Math.max(1, Math.ceil(this.filteredMessages.length / this.pageSize))
     },
-    
-    paginatedMessages() {
+    paginatedMessages(): NotificationMessage[] {
       const start = (this.currentPage - 1) * this.pageSize
-      const end = start + this.pageSize
-      return this.filteredMessages.slice(start, end)
-    }
+      return this.filteredMessages.slice(start, start + this.pageSize)
+    },
   },
   methods: {
     resolveIconKey,
-    getMessageStatus(type) {
+    getMessageStatus(type: NotificationMessage['type']) {
       const status = this.messageTabs.find(tab => tab.type === type && tab.type !== 'all')
       return status || { label: '信息', icon: 'messages' }
     },
-    // 根据类型获取消息
-    getMessagesByType(type) {
-      if (type === 'all') {
-        return this.messages
-      }
-      return this.messages.filter(msg => msg.type === type)
+    getMessagesByType(type: string): NotificationMessage[] {
+      if (type === 'all') return this.messages
+      return this.messages.filter(message => message.type === type)
     },
-    
-    // 获取空状态消息
-    getEmptyMessage() {
+    getEmptyMessage(): string {
       if (this.activeTab !== 'all') {
-        const tab = this.messageTabs.find(t => t.type === this.activeTab)
+        const tab = this.messageTabs.find(candidate => candidate.type === this.activeTab)
         return `暂无${tab ? tab.label : ''}消息`
       }
-      if (this.searchQuery.trim()) {
-        return '没有找到匹配的消息'
-      }
+      if (this.searchQuery.trim()) return '没有找到匹配的消息'
       return '还没有任何系统消息'
     },
-    
-    // 格式化时间
-    formatTime(timestamp) {
-      const now = Date.now()
-      const msgTime = new Date(timestamp).getTime()
-      const diff = now - msgTime
-      
-      if (diff < 60000) { // 1分钟内
-        return '刚刚'
-      } else if (diff < 3600000) { // 1小时内
-        return `${Math.floor(diff / 60000)}分钟前`
-      } else if (diff < 86400000) { // 1天内
-        return `${Math.floor(diff / 3600000)}小时前`
-      } else {
-        const date = new Date(timestamp)
-        return date.toLocaleString()
+    formatTime(timestamp: string): string {
+      const milliseconds = new Date(timestamp).getTime()
+      if (!Number.isFinite(milliseconds)) return '未知时间'
+
+      const difference = Date.now() - milliseconds
+      if (difference < 60_000) return '刚刚'
+      if (difference < 3_600_000) return `${Math.floor(difference / 60_000)}分钟前`
+      if (difference < 86_400_000) return `${Math.floor(difference / 3_600_000)}小时前`
+      return new Date(milliseconds).toLocaleString()
+    },
+    loadMessages(onLoaded?: () => void): void {
+      const request = ++this.loadRequest
+      let result: NotificationMessage[] | Promise<NotificationMessage[]>
+
+      try {
+        result = (notificationStore.getMessages as ReadMessages)()
+      } catch {
+        if (this.viewIsActive && request === this.loadRequest) {
+          notifySafely(() => notificationService.error('刷新失败', '无法刷新消息列表', { silent: true }))
+        }
+        return
+      }
+
+      const applySnapshot = (snapshot: NotificationMessage[]) => {
+        if (!this.viewIsActive || request !== this.loadRequest) return
+        this.localMessages = snapshot.slice()
+        onLoaded?.()
+      }
+      const reportLoadFailure = () => {
+        if (!this.viewIsActive || request !== this.loadRequest) return
+        notifySafely(() => notificationService.error('刷新失败', '无法刷新消息列表', { silent: true }))
+      }
+
+      if (isPromiseLike(result)) {
+        void Promise.resolve(result).then(applySnapshot).catch(reportLoadFailure)
+        return
+      }
+      applySnapshot(result)
+    },
+    markMessageAsRead(id: string): void {
+      if (!this.viewIsActive || !this.messages.some(message => message.id === id)) return
+      try {
+        void Promise.resolve(notificationStore.markAsRead(id)).catch(() => {
+          if (this.viewIsActive) notifySafely(() => notificationService.error('标记失败', '无法更新消息状态', { silent: true }))
+        })
+      } catch {
+        if (this.viewIsActive) notifySafely(() => notificationService.error('标记失败', '无法更新消息状态', { silent: true }))
       }
     },
-    
-    // 删除消息
-    async removeMessage(id) {
+    async removeMessage(id: string): Promise<void> {
+      if (!this.viewIsActive) return
+      const captured = this.messages.find(message => message.id === id)
+      if (!captured) return
+      const witness = messageIdentityWitness(captured)
+
+      let confirmed: boolean
       try {
-        const confirmed = await confirmService.confirm(
+        confirmed = await confirmService.confirm(
           '删除后，这条本地记录将从信息中心移除。',
-          '删除这条通知？'
+          '删除这条通知？',
         )
-        if (!confirmed) return
+      } catch {
+        if (this.viewIsActive) notifySafely(() => notificationService.error('删除失败', '无法确认删除操作', { silent: true }))
+        return
+      }
 
-        console.log('=== 删除消息 ===')
-        console.log('Message ID:', id)
-        notificationStore.removeMessage(id)
-        console.log('消息删除成功')
-        console.log('=== 删除消息结束 ===')
-      } catch (error) {
-        console.error('删除消息失败:', error)
+      if (!this.viewIsActive || !confirmed) return
+      const current = this.messages.find(message => message.id === id)
+      if (!current || messageIdentityWitness(current) !== witness) return
+
+      try {
+        await Promise.resolve(notificationStore.removeMessage(id))
+      } catch {
+        if (this.viewIsActive) notifySafely(() => notificationService.error('删除失败', '无法删除这条通知', { silent: true }))
       }
     },
-
-    // 标记单条通知为已读
-    markMessageAsRead(id) {
-      notificationStore.markAsRead(id)
-    },
-    
-    // 清空所有消息
-    async clearAllMessages() {
+    async clearAllMessages(): Promise<void> {
+      if (!this.viewIsActive || this.messages.length === 0) return
+      let confirmed: boolean
       try {
-        const confirmed = await confirmService.confirm(
+        confirmed = await confirmService.confirm(
           '清空后，信息中心中的所有通知记录都将被移除。',
-          '清空所有通知？'
+          '清空所有通知？',
         )
-        if (!confirmed) return
+      } catch {
+        if (this.viewIsActive) notifySafely(() => notificationService.error('清空失败', '无法确认清空操作', { silent: true }))
+        return
+      }
 
-        console.log('=== 清空所有消息 ===')
-        notificationStore.clearAllMessages()
-        console.log('消息清空成功')
-        console.log('=== 清空所有消息结束 ===')
-      } catch (error) {
-        console.error('清空消息失败:', error)
+      if (!this.viewIsActive || !confirmed) return
+      try {
+        await Promise.resolve(notificationStore.clearAllMessages())
+      } catch {
+        if (this.viewIsActive) notifySafely(() => notificationService.error('清空失败', '无法清空消息列表', { silent: true }))
       }
     },
-    
-    // 复制消息
-    async copyMessage(message) {
+    isCurrentMessage(message: NotificationMessage): boolean {
+      const current = this.messages.find(candidate => candidate.id === message.id)
+      return Boolean(current && messageIdentityWitness(current) === messageIdentityWitness(message))
+    },
+    async copyMessage(message: NotificationMessage): Promise<void> {
+      if (!this.viewIsActive || !this.isCurrentMessage(message)) return
       const text = `${message.title}\n${message.content || ''}\n时间: ${this.formatTime(message.timestamp)}`
+
       try {
-        await navigator.clipboard.writeText(text)
-        // 显示复制成功提示
-        console.log('=== 复制消息 ===')
-        console.log('Message:', message)
-        notificationService.success('复制成功', '消息已复制到剪贴板', { silent: true })
-        console.log('复制成功提示已发送')
-      } catch (error) {
-        console.error('复制失败:', error)
-        notificationService.error('复制失败', '无法复制到剪贴板')
+        const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
+        if (!clipboard || typeof clipboard.writeText !== 'function') throw new Error('Clipboard API is unavailable')
+        await clipboard.writeText(text)
+      } catch {
+        if (this.viewIsActive && this.isCurrentMessage(message)) {
+          notifySafely(() => notificationService.error('复制失败', '无法复制到剪贴板'))
+        }
+        return
+      }
+
+      if (this.viewIsActive && this.isCurrentMessage(message)) {
+        notifySafely(() => notificationService.success('复制成功', '消息已复制到剪贴板', { silent: true }))
       }
     },
-    
-    // 刷新消息
-    refreshMessages() {
-      try {
-        console.log('=== 刷新消息 ===')
-        this.$forceUpdate()
-        notificationService.info('刷新完成', '消息列表已更新', { silent: true })
-        console.log('刷新完成提示已发送')
-      } catch (error) {
-        console.error('刷新消息失败:', error)
-        notificationService.error('刷新失败', '无法刷新消息列表')
-      }
+    refreshMessages(): void {
+      if (!this.viewIsActive) return
+      this.loadMessages(() => {
+        if (this.viewIsActive) {
+          notifySafely(() => notificationService.info('刷新完成', '消息列表已更新', { silent: true }))
+        }
+      })
     },
-    
-    // 测试通知
-    async testNotifications() {
-      try {
-        console.log('=== 测试通知 ===')
-        console.log('NotificationService:', notificationService)
-        notificationService.testNotifications()
-        console.log('测试通知已发送')
-      } catch (error) {
-        console.error('测试通知失败:', error)
-      }
-    }
+    testNotifications(): void {
+      if (!this.viewIsActive) return
+      notifySafely(() => notificationService.testNotifications())
+    },
   },
-  
-  // 监听搜索和分页变化
   watch: {
-    searchQuery() {
+    searchQuery(): void {
       this.currentPage = 1
     },
-    activeTab() {
+    activeTab(): void {
       this.currentPage = 1
-    }
+    },
+    totalPages(pages: number): void {
+      if (this.currentPage > pages) this.currentPage = pages
+      else if (this.currentPage < 1) this.currentPage = 1
+    },
   },
-
   mounted() {
-    // 初始化本地消息
-    this.localMessages = [...notificationStore.getMessages()]
-    // 订阅消息变化
+    this.viewIsActive = true
     this.unsubscribe = notificationStore.subscribe(() => {
-      console.log('=== 收到消息更新通知 ===')
-      this.localMessages = [...notificationStore.getMessages()]
-      console.log('本地消息已更新:', this.localMessages)
+      if (this.viewIsActive) this.loadMessages()
     })
+    this.loadMessages()
   },
-
   beforeUnmount() {
-    if (this.unsubscribe) {
-      this.unsubscribe()
-      this.unsubscribe = null
-    }
-  }
-}
+    this.viewIsActive = false
+    this.loadRequest += 1
+    this.unsubscribe?.()
+    this.unsubscribe = null
+  },
+})
 </script>
 
 <style scoped>

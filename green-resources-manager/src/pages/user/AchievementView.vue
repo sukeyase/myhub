@@ -1,14 +1,6 @@
 <template>
   <div class="achievement-view">
     <div class="achievement-content">
-      <div class="achievement-header">
-        <!-- <div class="test-buttons">
-          <button @click="resetAchievementStates" class="test-button reset-button">
-            重置成就状态
-          </button>
-        </div> -->
-      </div>
-      
       <div class="achievement-body">
         <!-- 成就统计 -->
         <div class="achievement-stats">
@@ -46,6 +38,7 @@ import  notify  from '../../utils/NotificationService.ts'
 
 import { playInterfaceCue } from '../../utils/interfaceCues'
 import { createAchievementCatalogue } from '../../config/achievementCatalogue'
+import { readAchievementSnapshot, projectAchievementProgress, planAchievementPersistence } from '../../utils/achievementSnapshot'
 
 type AchievementExitResult = { ok: true } | { ok: false; code: string }
 type AchievementInitializationOutcome = 'pending' | 'saved' | 'save-failed' | 'initialization-failed' | 'cancelled'
@@ -161,7 +154,7 @@ export default {
       videoCount: 0,
       totalGameTime: 0, // 总游戏时长（秒）
       savedAchievementStates: new Map(), // 存储已保存的成就状态，用于检测新解锁的成就
-      achievementStates: allAchievementDefinitions,
+      achievementStates: createAchievementCatalogue(),
       isComponentActive: false,
       achievementNotificationTimers: new Set<ReturnType<typeof setTimeout>>()
     }
@@ -333,55 +326,21 @@ export default {
 
       try {
         this.isLoading = true
-        console.log('开始加载成就数据...')
-        
-        const api = (window as any).electronAPI
-        const [imgRes, gamesRes, vidRes, animeRes, achievementStates] = await Promise.all([
-          api?.sqliteGetPageData?.('images') ?? Promise.resolve({ ok: false }),
-          api?.sqliteGetPageData?.('games') ?? Promise.resolve({ ok: false }),
-          api?.sqliteGetPageData?.('videos') ?? Promise.resolve({ ok: false }),
-          api?.sqliteGetPageData?.('anime-series') ?? Promise.resolve({ ok: false }),
-          saveManager.loadAchievementStates()
-        ])
+        const api = window.electronAPI
+        const snapshot = await readAchievementSnapshot(
+          pageId => api?.sqliteGetPageData?.(pageId) ?? Promise.resolve({ ok: false }),
+          () => saveManager.loadAchievementStates(),
+        )
         if (!this.isComponentActive || operation.cancelled) {
           operation.cancelled = true
           operation.outcome = 'cancelled'
           return
         }
 
-        const images = (imgRes as any)?.ok ? ((imgRes as any).data ?? []) : []
-        const games = (gamesRes as any)?.ok ? ((gamesRes as any).data ?? []) : []
-        const videos = [
-          ...((vidRes as any)?.ok ? ((vidRes as any).data ?? []) : []),
-          ...((animeRes as any)?.ok ? ((animeRes as any).data ?? []) : [])
-        ]
-        
-        // 加载已保存的成就状态
-        this.savedAchievementStates = achievementStates.unlockedAchievements || new Map()
-        console.log('已加载成就状态:', this.savedAchievementStates.size, '个成就')
-        
-        this.imageCount = images.length
-        this.gameCount = games.length
-        this.videoCount = videos.length
-        
-        // 计算总游戏时长
-        this.totalGameTime = this.calculateTotalGameTime(games)
-        
-        // 更新所有成就
+        const { saved, ...metrics } = snapshot
+        Object.assign(this, metrics, { savedAchievementStates: saved })
         this.updateAchievementProgress()
-        
-        // 检测新解锁的成就并发送通知
         await this.checkNewlyUnlockedAchievements(operation)
-        if (!this.isComponentActive || operation.cancelled) return
-        
-        console.log('成就数据加载完成:', {
-          图片数量: this.imageCount,
-          游戏数量: this.gameCount,
-          视频数量: this.videoCount,
-          总游戏时长: Math.floor(this.totalGameTime / 3600) + '小时',
-          已解锁成就: this.unlockedAchievements
-        })
-        
       } catch (error) {
         if (operation.outcome !== 'save-failed' && operation.outcome !== 'cancelled') {
           operation.outcome = 'initialization-failed'
@@ -396,37 +355,12 @@ export default {
         }
       }
     },
-    calculateTotalGameTime(games) {
-      let totalSeconds = 0
-      games.forEach(game => {
-        if (game.playTime) {
-          totalSeconds += game.playTime
-        }
-      })
-      return totalSeconds
-    },
     updateAchievementProgress() {
-      const totalHours = Math.floor(this.totalGameTime / 3600) // 转换为小时
-      const currentValuesByGroup = {
-        imageCollector: this.imageCount,
-        gameCollector: this.gameCount,
-        videoCollector: this.videoCount,
-        gameTime: totalHours
-      }
-
-      this.achievementStates.forEach(achievement => {
-        const savedState = this.savedAchievementStates.get(achievement.id)
-        const isSavedUnlocked = savedState === true
-        
-        if (achievement.kind === 'progress') {
-          achievement.current = currentValuesByGroup[achievement.group] ?? 0
-          const target = achievement.target ?? 0
-          achievement.unlocked = isSavedUnlocked || achievement.current >= target
-        } else {
-          achievement.current = null
-          achievement.unlocked = isSavedUnlocked
-        }
-      })
+      this.achievementStates = projectAchievementProgress(
+        this.achievementStates,
+        this,
+        this.savedAchievementStates,
+      )
     },
     async refreshAchievements() {
       await this.loadAchievementData()
@@ -464,21 +398,11 @@ export default {
         || !exitState.pendingInitializations.has(operation)
       ) return false
 
-      const newlyUnlocked = []
-      const currentAchievementStates = new Map()
-      
-      this.allAchievements.forEach(achievement => {
-        const savedState = this.savedAchievementStates.get(achievement.id)
-        
-        // 如果之前未解锁，现在解锁了，则认为是新解锁的成就
-        if (!savedState && achievement.unlocked) {
-          newlyUnlocked.push(achievement)
-        }
-        
-        // 记录当前成就状态
-        currentAchievementStates.set(achievement.id, achievement.unlocked)
-      })
-      
+      const { changes: currentAchievementStates, newlyUnlocked } = planAchievementPersistence(
+        this.allAchievements,
+        this.savedAchievementStates,
+      )
+
       if (!this.isComponentActive || operation.cancelled) return false
 
       let saveSucceeded: boolean
@@ -500,11 +424,10 @@ export default {
       operation.outcome = 'saved'
       if (!this.isComponentActive || operation.cancelled) return false
 
-      const savedAchievementStates = new Map(this.savedAchievementStates)
-      currentAchievementStates.forEach((unlocked, achievementId) => {
-        savedAchievementStates.set(achievementId, unlocked)
-      })
-      this.savedAchievementStates = savedAchievementStates
+      this.savedAchievementStates = new Map([
+        ...this.savedAchievementStates,
+        ...currentAchievementStates,
+      ])
 
       if (newlyUnlocked.length > 0) {
         console.log('检测到新解锁的成就:', newlyUnlocked.map(a => a.title))
@@ -526,26 +449,7 @@ export default {
       return true
     },
     
-    // 重置成就状态（用于测试）
-    async resetAchievementStates() {
-      try {
-        // 清空保存的成就状态
-        this.savedAchievementStates.clear()
-        
-        // 重置文件中的成就状态
-        const emptyStates = new Map()
-        await saveManager.updateAchievementStates(emptyStates)
-        
-        console.log('成就状态已重置')
-        notify.success('成就状态已重置', '下次进入成就页面时会重新检测解锁的成就')
-        
-        // 重新加载成就数据以触发通知
-        await this.loadAchievementData()
-      } catch (error) {
-        console.error('重置成就状态失败:', error)
-        notify.error('重置失败', '无法重置成就状态')
-      }
-    }
+
   },
   beforeUnmount() {
     this.isComponentActive = false
@@ -584,38 +488,6 @@ export default {
 }
 
 
-
-.test-buttons {
-  margin-top: 12px;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.test-button {
-  padding: 8px 16px;
-  background: var(--accent-color);
-  color: var(--action-accent-fg);
-  border: none;
-  border-radius: 6px;
-  font-size: 0.9rem;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.test-button:hover {
-  background: var(--accent-color-dark, #0056b3);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-}
-
-.test-button.reset-button {
-  background: #dc3545;
-}
-
-.test-button.reset-button:hover {
-  background: #c82333;
-}
 
 .achievement-body {
   flex: 1;

@@ -832,8 +832,8 @@ describe('R8 runner control contract', () => {
     )
     const harmlessHtmlChange = replaceSourceExactlyOnce(
       iconChangedHtml,
-      '<title>藏宝箱</title>',
-      '<title>藏宝箱 Local</title>',
+      '<title>myhub（我的仓库）</title>',
+      '<title>myhub（我的仓库） Local</title>',
     )
     const htmlFixture = makeVirtualSourceFixture({ sourceTexts: { 'index.html': harmlessHtmlChange } })
     expect(() => runner.verifyBatchImportR8Anchors({ fsImpl: htmlFixture.fsImpl, root: htmlFixture.root, runnerPath: htmlFixture.runnerPath })).not.toThrow()

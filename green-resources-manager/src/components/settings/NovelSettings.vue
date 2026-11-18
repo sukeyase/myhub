@@ -110,7 +110,7 @@
         <strong>{{ $t('settings.novels.testTitle') }}</strong>
         <span>{{ $t('settings.novels.testDescription') }}</span>
       </div>
-      <button class="novel-settings__test-button" @click="testNovelSettings">
+      <button :disabled="!saveSettings" class="novel-settings__test-button" @click="testNovelSettings">
         {{ $t('settings.novels.testTitle') }}
       </button>
     </div>
@@ -120,7 +120,6 @@
 <script lang="ts">
 import type { PropType } from 'vue'
 import { useMediaSettingsExit } from '../../composables/useMediaSettingsExit'
-import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import SettingToggle from './SettingToggle.vue'
 import SettingSelect from './SettingSelect.vue'
@@ -208,39 +207,19 @@ export default {
     testNovelSettings() {
       return this.runSettingsTest(async () => {
         try {
-          console.log('=== 测试小说设置 ===')
-          console.log('当前设置:', {
-            novelDefaultOpenMode: this.settings.novelDefaultOpenMode,
-            novelFontSize: this.settings.novelFontSize,
-            novelLineHeight: this.settings.novelLineHeight,
-            novelFontFamily: this.settings.novelFontFamily,
-            novelReaderColorMode: this.settings.novelReaderColorMode,
-            novelBackgroundColor: this.settings.novelBackgroundColor,
-            novelTextColor: this.settings.novelTextColor,
-            novelWordsPerPage: this.settings.novelWordsPerPage,
-            novelShowProgress: this.settings.novelShowProgress
-          })
-        
-          // 保存设置
-          const success = await (this.saveSettings
-            ? this.saveSettings()
-            : saveManager.saveSettings(this.settings))
-          if (success) {
-            console.log('设置保存成功')
-          
-            // 重新加载设置验证
-            const reloadedSettings = await saveManager.loadSettings()
-            console.log('重新加载的设置:', reloadedSettings)
-          
-            if (this.isSettingsOwnerAlive()) notify.success(this.$t('settings.novels.successTitle'), this.$t('settings.novels.successDescription'))
-          } else {
+          const writer = this.saveSettings
+          const acknowledged = writer ? await writer() === true : false
+          if (!acknowledged) {
             if (this.isSettingsOwnerAlive()) notify.error(this.$t('settings.novels.saveFailedTitle'), this.$t('settings.novels.saveFailed'))
             return false
           }
+          if (this.isSettingsOwnerAlive()) {
+            notify.success(this.$t('settings.novels.successTitle'), this.$t('settings.novels.successDescription'))
+          }
           return true
-        } catch (error: any) {
-          console.error('测试设置失败:', error)
-          if (this.isSettingsOwnerAlive()) alert(this.$t('settings.novels.testFailed', { error: error.message }))
+        } catch (error: unknown) {
+          const detail = error instanceof Error ? error.message : String(error)
+          if (this.isSettingsOwnerAlive()) alert(this.$t('settings.novels.testFailed', { error: detail }))
           return false
         }
       })

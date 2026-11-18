@@ -124,7 +124,7 @@
     "backgroundUpdateFailedDesc": "Choose a valid local PNG, JPG, JPEG, or WebP image",
     "customAppTitle": "Custom App Title",
     "customAppTitleDesc": "Give the collection a name at the top of the sidebar.",
-    "customAppTitlePlaceholder": "e.g., 藏宝箱",
+    "customAppTitlePlaceholder": "e.g., My collection (default: myhub (My Repository))",
     "customAppSubtitle": "Custom App Subtitle",
     "customAppSubtitleDesc": "Add a short introduction beneath the sidebar title.",
     "customAppSubtitlePlaceholder": "e.g., My personal collection",
@@ -338,13 +338,13 @@
     "qualityHigh": "High quality",
     "qualityMedium": "Medium quality",
     "qualityLow": "Low quality",
-    "testTitle": "Save and verify settings",
-    "testDescription": "Save the current image settings and reload them to verify persistence",
-    "successTitle": "Image settings verified",
-    "successDescription": "Image settings were saved and reloaded. See the console for details.",
+    "testTitle": "Save now",
+    "testDescription": "Save the current image settings and confirm the result.",
+    "successTitle": "Image settings saved",
+    "successDescription": "Your current image settings have been saved.",
     "saveFailed": "Could not save image settings.",
     "errorTitle": "Error",
-    "testFailed": "Image settings verification failed: {error}"
+    "testFailed": "Could not save image settings: {error}"
   },
   "openWith": {
     "title": "Open with",
@@ -468,13 +468,13 @@
     "fontKaiTi": "KaiTi",
     "fontArial": "Arial",
     "fontTimes": "Times New Roman",
-    "testTitle": "Save and verify settings",
-    "testDescription": "Save the current novel settings and reload them to verify persistence",
-    "successTitle": "Novel settings verified",
-    "successDescription": "Novel settings were saved and reloaded. See the console for details.",
+    "testTitle": "Save now",
+    "testDescription": "Save the current reading settings and confirm the result.",
+    "successTitle": "Reading settings saved",
+    "successDescription": "Your current reading settings have been saved.",
     "saveFailedTitle": "Could not save settings",
     "saveFailed": "Could not save novel settings.",
-    "testFailed": "Novel settings verification failed: {error}"
+    "testFailed": "Could not save reading settings: {error}"
   },
   "gameLaunchTools": {
     "lifecycleLabel": "Custom launcher tracking",

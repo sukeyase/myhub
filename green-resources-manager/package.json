@@ -3,7 +3,7 @@
   "appUserModelId": "io.github.sukeyase.myhub",
   "version": "0.1.0",
   "private": true,
-  "description": "藏宝箱：以 A/B/D 主题收藏、整理与浏览个人本地资源",
+  "description": "myhub（我的仓库）：以 A/B/D 主题收藏、整理与浏览个人本地资源",
   "main": "electron/bootstrap.js",
   "homepage": "./",
   "scripts": {
@@ -33,7 +33,7 @@
     "app"
   ],
   "author": {
-    "name": "藏宝箱"
+    "name": "myhub"
   },
   "devDependencies": {
     "@types/node": "^24.8.0",
@@ -63,7 +63,7 @@
   },
   "build": {
     "appId": "io.github.sukeyase.myhub",
-    "productName": "藏宝箱",
+    "productName": "myhub",
     "copyright": "Copyright (c) 2026 sukeyase",
     "directories": {
       "output": "dist-electron/v${version}",
@@ -92,10 +92,6 @@
       {
         "from": "../LICENSE",
         "to": "LICENSE.application.txt"
-      },
-      {
-        "from": "../LICENSE.upstream.txt",
-        "to": "LICENSE.upstream.txt"
       },
       {
         "from": "../NOTICE.md",
@@ -172,7 +168,7 @@
     },
     "appImage": {
       "executableArgs": [
-        "--class=green-resources-manager"
+        "--class=myhub"
       ]
     }
   }

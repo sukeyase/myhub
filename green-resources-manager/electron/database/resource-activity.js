@@ -67,43 +67,6 @@ const VALID_ACTIONS = new Set(['view', 'open', 'play', 'read'])
 // ============================================================
 
 /**
- * 获取 SaveData 目录路径
- * @returns {string}
- */
-function getSaveDataDirectory() {
-  const dataRoot = require('../utils/data-root')
-  if (dataRoot.usesRedirectedStorage()) return dataRoot.getSelectedSaveDataDir()
-  try {
-    const defaultSaveDataPath = require('../utils/data-root').getSaveDataDir()
-    const settingsPath = path.join(defaultSaveDataPath, 'Settings', 'settings.json')
-
-    if (fs.existsSync(settingsPath)) {
-      try {
-        const settingsData = fs.readFileSync(settingsPath, 'utf8')
-        const settings = JSON.parse(settingsData)
-
-        if (settings.settings && settings.settings.saveDataLocation === 'custom' && settings.settings.saveDataPath) {
-          const customPath = path.join(settings.settings.saveDataPath, 'SaveData')
-          try {
-            if (!fs.existsSync(settings.settings.saveDataPath)) {
-              return defaultSaveDataPath
-            }
-            return customPath
-          } catch (_) {
-            return defaultSaveDataPath
-          }
-        }
-      } catch (_) {
-        // 读取设置失败，使用默认路径
-      }
-    }
-    return defaultSaveDataPath
-  } catch (_) {
-    return require('../utils/data-root').getSaveDataDir()
-  }
-}
-
-/**
  * 获取数据库文件路径。测试可设置环境变量 GRM_ACTIVITY_TEST_DB_PATH。
  * @returns {string}
  */
@@ -120,7 +83,7 @@ function getDatabasePath() {
   if (dataRoot.isSmokeTest()) {
     throw new Error('GRM_TEMP_DATA_ROOT must be set in smoke test mode; refusing real SaveData')
   }
-  const saveDataDir = getSaveDataDirectory()
+  const saveDataDir = require('./sqlite').getSaveDataDirectory()
   if (!fs.existsSync(saveDataDir)) {
     fs.mkdirSync(saveDataDir, { recursive: true })
   }

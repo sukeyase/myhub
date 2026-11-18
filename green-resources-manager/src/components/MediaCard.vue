@@ -284,6 +284,17 @@ function getExecutablePath(item) {
   return getFieldValue(item?.resourcePath)
 }
 
+function readCachedExeIcon(cache, cacheKey) {
+  if (!cache || !Object.prototype.hasOwnProperty.call(cache, cacheKey)) return null
+  const icon = cache[cacheKey]
+  return typeof icon === 'string' && icon ? icon : null
+}
+
+function readExeIconResult(result) {
+  if (!result || result.success !== true) return null
+  return typeof result.icon === 'string' && result.icon ? result.icon : null
+}
+
 export default {
   name: 'MediaCard',
   components: { AppIcon },
@@ -371,6 +382,8 @@ export default {
       disguiseTextCache: {}, // 伪装文字缓存
       disguiseTagCache: {}, // 伪装标签缓存
       disguiseModeState: false, // 伪装模式状态，用于触发响应式更新
+      disguiseCacheGeneration: 0,
+      pendingDisguiseRequests: new Map(),
       exeIconCache: {}, // exe 图标缓存
       exeIconLoaded: false, // 图标加载状态，用于触发响应式更新
       exeIconLoading: false, // 图标加载中标志，避免重复加载
@@ -469,6 +482,7 @@ export default {
     displayName() {
       // 依赖 disguiseModeState 以确保响应式更新
       const disguiseModeEnabled = this.disguiseModeState
+      void this.disguiseCacheGeneration
       
       if (disguiseModeEnabled) {
         // 检查伪装文字缓存
@@ -545,6 +559,7 @@ export default {
     },
     displayTags() {
       const tags = this.cardPresentation.tags
+      void this.disguiseCacheGeneration
       if (this.disguiseModeState) {
         return tags.map(tag => {
           if (this.disguiseTagCache[tag]) return this.disguiseTagCache[tag]
@@ -862,30 +877,20 @@ export default {
     // 加载 exe 图标（使用全局缓存避免重复加载）
     async loadExeIcon() {
       if (this.aggregateReadOnly || this.legacySideEffectsDisposed) return
+      if (!isExeIconEligible(this.item, this.cardDisplayConfig)) return
       const executablePath = getExecutablePath(this.item)
-      if (this.type !== 'game' || !executablePath) {
-        return
-      }
-      
-      // 检查是否为 exe 文件
-      const ext = executablePath.toLowerCase().split('.').pop()
-      if (ext !== 'exe') {
-        return
-      }
-      
+      if (typeof executablePath !== 'string' || !executablePath) return
       const cacheKey = executablePath
       
-      // 检查全局缓存（如果存在）
-      if (window.__exeIconCache && window.__exeIconCache[cacheKey]) {
-        this.exeIconCache[cacheKey] = window.__exeIconCache[cacheKey]
+      // Reuse either cache without probing the native bridge.
+      const globalIcon = readCachedExeIcon(window.__exeIconCache, cacheKey)
+      if (globalIcon) {
+        this.exeIconCache[cacheKey] = globalIcon
         this.exeIconLoaded = !this.exeIconLoaded
         return
       }
       
-      // 如果已经在本地缓存中，直接返回
-      if (this.exeIconCache[cacheKey]) {
-        return
-      }
+      if (readCachedExeIcon(this.exeIconCache, cacheKey)) return
       
       // 如果正在加载中，避免重复加载
       if (this.exeIconLoading) {
@@ -901,6 +906,7 @@ export default {
       if (!window.__exeIconLoadingQueue) {
         window.__exeIconLoadingQueue = new Set()
       }
+      const loadingQueue = window.__exeIconLoadingQueue
 
       const operationId = this.exeIconOperationId + 1
       this.exeIconOperationId = operationId
@@ -913,35 +919,37 @@ export default {
         // Wait for another card's owned queue entry, while keeping this wait
         // cancellable by this card's own mode/unmount invalidation.
         let waitCount = 0
-        while (window.__exeIconLoadingQueue.has(cacheKey) && waitCount < 50) {
+        while (loadingQueue.has(cacheKey) && waitCount < 50) {
           await this.waitForExeIconQueue(operationId, 100)
           if (!isCurrent()) return
           waitCount++
-          if (window.__exeIconCache && window.__exeIconCache[cacheKey]) {
-            this.exeIconCache[cacheKey] = window.__exeIconCache[cacheKey]
+          const sharedIcon = readCachedExeIcon(window.__exeIconCache, cacheKey)
+          if (sharedIcon) {
+            this.exeIconCache[cacheKey] = sharedIcon
             this.exeIconLoaded = !this.exeIconLoaded
             return
           }
         }
-        if (window.__exeIconLoadingQueue.has(cacheKey) || !isCurrent()) return
+        if (loadingQueue.has(cacheKey) || !isCurrent()) return
 
         // Claim only after the wait ends. A stale finally may release only
         // the queue entry that this operation actually claimed.
-        window.__exeIconLoadingQueue.add(cacheKey)
+        loadingQueue.add(cacheKey)
         ownsGlobalQueueEntry = true
         const result = await window.electronAPI.getFileIcon(executablePath, 32)
         if (!isCurrent()) return
-        if (result.success && result.icon) {
+        const icon = readExeIconResult(result)
+        if (icon) {
           // 初始化全局缓存
           if (!window.__exeIconCache) {
             window.__exeIconCache = {}
           }
           
           // 保存到全局缓存
-          window.__exeIconCache[cacheKey] = result.icon
+          window.__exeIconCache[cacheKey] = icon
           
           // 保存到本地缓存
-          this.exeIconCache[cacheKey] = result.icon
+          this.exeIconCache[cacheKey] = icon
           
           // 更新加载状态以触发 computed 重新计算
           this.exeIconLoaded = !this.exeIconLoaded
@@ -949,7 +957,7 @@ export default {
       } catch (error) {
         if (isCurrent()) console.warn('加载 exe 图标失败:', error)
       } finally {
-        if (ownsGlobalQueueEntry) window.__exeIconLoadingQueue.delete(cacheKey)
+        if (ownsGlobalQueueEntry) loadingQueue.delete(cacheKey)
         if (this.exeIconOperationId === operationId) {
           const timer = this.exeIconQueueWaitTimer
           const resolveWait = this.exeIconQueueWaitResolver
@@ -1064,15 +1072,9 @@ export default {
      * @param {string} imagePath - 原始图片路径
      */
     async loadDisguiseImage(imagePath) {
-      try {
-        const disguiseImage = await disguiseManager.getRandomDisguiseImage(imagePath)
-        // 使用Vue的响应式更新
-        this.disguiseImageCache[imagePath] = disguiseImage
-        // 强制更新组件
-        this.$forceUpdate()
-      } catch (error) {
-        console.error('MediaCard: 加载伪装图片失败:', error)
-      }
+      return this.loadDisguiseValue('disguiseImageCache', imagePath, () => (
+        disguiseManager.getRandomDisguiseImage(imagePath)
+      ), '加载伪装图片失败')
     },
     
     /**
@@ -1080,18 +1082,9 @@ export default {
      * @param {string} itemId - 项目ID
      */
     async loadDisguiseText(itemId) {
-      // console.log('MediaCard: 开始加载伪装文字，项目ID:', itemId)
-      try {
-        const disguiseText = await disguiseManager.getRandomDisguiseText()
-        // console.log('MediaCard: 获取到伪装文字:', disguiseText)
-        // 使用Vue的响应式更新
-        this.disguiseTextCache[itemId] = disguiseText
-        // 强制更新组件
-        this.$forceUpdate()
-        // console.log('MediaCard: 伪装文字已更新到缓存')
-      } catch (error) {
-        console.error('MediaCard: 加载伪装文字失败:', error)
-      }
+      return this.loadDisguiseValue('disguiseTextCache', itemId, () => (
+        disguiseManager.getRandomDisguiseText()
+      ), '加载伪装文字失败')
     },
     
     /**
@@ -1099,18 +1092,64 @@ export default {
      * @param {string} tagName - 标签名称
      */
     async loadDisguiseTag(tagName) {
-      // console.log('MediaCard: 开始加载标签伪装，标签:', tagName)
-      try {
-        const disguiseTag = await disguiseManager.getDisguiseTag(tagName)
-        // console.log('MediaCard: 获取到标签伪装:', disguiseTag)
-        // 使用Vue的响应式更新
-        this.disguiseTagCache[tagName] = disguiseTag
-        // 强制更新组件
-        this.$forceUpdate()
-        // console.log('MediaCard: 标签伪装已更新到缓存')
-      } catch (error) {
-        console.error('MediaCard: 加载标签伪装失败:', error)
+      return this.loadDisguiseValue('disguiseTagCache', tagName, () => (
+        disguiseManager.getDisguiseTag(tagName)
+      ), '加载标签伪装失败')
+    },
+
+    canStartDisguiseRequest() {
+      return !this.legacySideEffectsDisposed
+        && !this.aggregateReadOnly
+        && this.disguiseModeState
+    },
+
+    isDisguiseRequestCurrent(generation) {
+      return this.canStartDisguiseRequest()
+        && this.disguiseCacheGeneration === generation
+    },
+
+    retireDisguiseRequests() {
+      this.disguiseCacheGeneration += 1
+      this.pendingDisguiseRequests.clear()
+    },
+
+    loadDisguiseValue(cacheName, key, request, errorLabel) {
+      if (!this.canStartDisguiseRequest()) return Promise.resolve(undefined)
+      const cacheKey = String(key)
+      const cache = this[cacheName]
+      if (Object.prototype.hasOwnProperty.call(cache, cacheKey)) {
+        return Promise.resolve(cache[cacheKey])
       }
+
+      const requestKey = cacheName + ':' + cacheKey
+      const existing = this.pendingDisguiseRequests.get(requestKey)
+      if (existing) return existing
+
+      const generation = this.disguiseCacheGeneration
+      let pending
+      pending = Promise.resolve()
+        .then(() => {
+          if (!this.isDisguiseRequestCurrent(generation)) return undefined
+          return request()
+        })
+        .then(value => {
+          if (!this.isDisguiseRequestCurrent(generation)) return undefined
+          this[cacheName][cacheKey] = value
+          return value
+        })
+        .catch(error => {
+          if (this.isDisguiseRequestCurrent(generation)) {
+            console.error('MediaCard: ' + errorLabel + ':', error)
+          }
+          return undefined
+        })
+        .finally(() => {
+          if (this.pendingDisguiseRequests.get(requestKey) === pending) {
+            this.pendingDisguiseRequests.delete(requestKey)
+          }
+        })
+      this.pendingDisguiseRequests.set(requestKey, pending)
+      return pending
     },
     
     /**
@@ -1131,11 +1170,10 @@ export default {
      * 清除所有伪装相关的缓存
      */
     clearDisguiseCaches() {
+      this.retireDisguiseRequests()
       this.disguiseImageCache = {}
       this.disguiseTextCache = {}
       this.disguiseTagCache = {}
-      // 强制组件重新渲染
-      this.$forceUpdate()
     },
     
     /**
@@ -1218,6 +1256,7 @@ export default {
   },
   beforeUnmount() {
     this.legacySideEffectsDisposed = true
+    this.retireDisguiseRequests()
     this.invalidateScreenshotCoverOperation()
     this.cancelScheduledLegacySideEffects()
 
@@ -1281,6 +1320,7 @@ export default {
       this.resetResourceLibraryCoverFallback()
     },
     aggregateReadOnly(newValue) {
+      this.retireDisguiseRequests()
       this.resetResourceLibraryCoverFallback()
       if (newValue) {
         this.invalidateScreenshotCoverOperation()

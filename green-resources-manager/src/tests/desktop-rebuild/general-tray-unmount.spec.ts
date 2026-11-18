@@ -301,6 +301,23 @@ afterEach(async () => {
 })
 
 describe('GeneralSettings minimize-to-tray request lifecycle', () => {
+  it('uses the requested tray value when a successful setter omits its optional enabled echo', async () => {
+    const api = createElectronApi([Promise.resolve({ success: true })])
+    const mounted = mountGeneralSettings()
+
+    requireMinimizeToTrayButton(mounted.host).click()
+    await drainDeferredWork()
+
+    expect(api.setMinimizeToTray).toHaveBeenCalledWith(true)
+    expect(api.showNotification).toHaveBeenCalledWith(
+      localized('settings.general.minimizeToTrayUpdated'),
+      localized('settings.general.minimizeToTrayEnabled'),
+    )
+    expect(mounted.wrapper.emitted('update:settings')).toEqual([
+      [{ key: 'minimizeToTray', value: true }],
+    ])
+  })
+
   it('shows native success only after the live tray request settles successfully', async () => {
     const result = deferredMinimizeToTray()
     const api = createElectronApi([result.promise])

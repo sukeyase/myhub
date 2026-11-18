@@ -32,6 +32,7 @@
 
 <script lang="ts">
 import { getCurrentInstance, nextTick, onBeforeUnmount, ref, type Ref } from 'vue'
+import { readSaveDataPickerReply, selectedSettingsPath } from '../../utils/settingsPickerReply'
 
 type SettingFilePickerExitCode =
   | 'INVALID_EXIT_ATTEMPT'
@@ -120,14 +121,6 @@ function registerAcceptedGamePickerWork(
     state.activeGamePickerWork.delete(work)
     resolveWork(completedSuccessfully)
   }
-}
-
-function isSuccessfulSaveDataResult(
-  result: unknown,
-): result is { success: true; directory: string } {
-  if (typeof result !== 'object' || result === null) return false
-  if (!('success' in result) || result.success !== true || !('directory' in result)) return false
-  return typeof result.directory === 'string' && result.directory.trim().length > 0
 }
 
 let nextSettingFileControlId = 0
@@ -277,138 +270,68 @@ export default {
       return { ok: true }
     },
     async handleBrowse(this: SettingFilePickerInstance) {
-      const isSaveDataRequest = this.pickerType === 'saveData'
-      const isGamePickerRequest = this.pickerType === 'screenshots' || this.pickerType === 'executable' || this.pickerType === 'image'
       const state = getSettingFilePickerExitState(this)
-      if ((isSaveDataRequest || isGamePickerRequest) && (!state.alive || state.ended || state.lease)) {
+      if (!state.alive || state.ended || state.lease) return
+      const type = this.pickerType
+      const api = window.electronAPI
+      const requests: Record<string, (() => Promise<unknown>) | undefined> = {
+        screenshots: api?.setScreenshotsDirectory && (() => api.setScreenshotsDirectory()),
+        saveData: api?.setSaveDataDirectory && (() => api.setSaveDataDirectory()),
+        directory: api?.selectFolder && (() => api.selectFolder()),
+        file: api?.selectFile && (() => api.selectFile()),
+        executable: api?.selectExecutableFile && (() => api.selectExecutableFile()),
+        image: api?.selectImageFile && (() => api.selectImageFile()),
+      }
+      const request = requests[type]
+      if (!request) {
+        alert(type === 'saveData'
+          ? '当前环境不支持自定义存档功能。请确保在 Electron 环境中运行，并且 preload.js 已正确加载。'
+          : '当前环境不支持选择文件/目录功能')
         return
       }
-      let finishSaveDataWork: ((completedSuccessfully: boolean) => void) | null = null
-      let saveDataWorkCompletedSuccessfully = false
-      let finishGamePickerWork: ((completedSuccessfully: boolean) => void) | null = null
-      let gamePickerWorkCompletedSuccessfully = false
+      const owned = type === 'saveData' || ['screenshots', 'executable', 'image'].includes(type)
+      const settle = type === 'saveData'
+        ? registerAcceptedSaveDataWork(state)
+        : owned ? registerAcceptedGamePickerWork(state) : null
+      if (owned && !settle) return
+      let completed = false
       try {
-        let result: any = null
-        
-        // 调试信息
-        console.log('SettingFilePicker handleBrowse:', {
-          pickerType: this.pickerType,
-          hasElectronAPI: !!window.electronAPI,
-          hasSetSaveDataDirectory: !!window.electronAPI?.setSaveDataDirectory,
-          hasSetScreenshotsDirectory: !!window.electronAPI?.setScreenshotsDirectory,
-          hasSelectFolder: !!window.electronAPI?.selectFolder,
-          hasSelectFile: !!window.electronAPI?.selectFile,
-          hasSelectExecutableFile: !!window.electronAPI?.selectExecutableFile
-        })
-        
-        if (this.pickerType === 'screenshots' && window.electronAPI?.setScreenshotsDirectory) {
-          finishGamePickerWork = registerAcceptedGamePickerWork(state)
-          if (!finishGamePickerWork) return
-          result = await window.electronAPI.setScreenshotsDirectory()
-          if (!state.alive) return
-          if (typeof result === 'string') {
-            if (result.length > 0) {
-              this.$emit('update:modelValue', result)
-              this.$emit('browse', { type: 'screenshots', path: result })
-              await nextTick()
-            }
-            gamePickerWorkCompletedSuccessfully = true
-          } else if (!result) {
-            gamePickerWorkCompletedSuccessfully = true
-          }
-        } else if (this.pickerType === 'saveData' && window.electronAPI?.setSaveDataDirectory) {
-          finishSaveDataWork = registerAcceptedSaveDataWork(state)
-          if (!finishSaveDataWork) return
-          result = await window.electronAPI.setSaveDataDirectory()
-          if (!state.alive) {
+        const reply = await request()
+        if (!state.alive || state.ended) return
+        let path: string | null = null
+        if (type === 'saveData') {
+          const selection = readSaveDataPickerReply(reply)
+          if (selection.kind === 'unsupported') alert(this.storageRelocationNotice)
+          if (selection.kind === 'failed') alert(`设置存档目录失败: ${selection.error || '未知错误'}`)
+          if (selection.kind !== 'selected') {
+            completed = selection.kind === 'cancelled' || selection.kind === 'unsupported'
             return
           }
-          if (result === null || result === undefined) {
-            saveDataWorkCompletedSuccessfully = true
-          } else if (isSuccessfulSaveDataResult(result)) {
-            this.$emit('update:modelValue', result.directory)
-            this.$emit('browse', { type: 'saveData', result })
-            await nextTick()
-            saveDataWorkCompletedSuccessfully = true
-          } else if (typeof result === 'object' && result !== null
-            && 'success' in result && result.success === false) {
-            // 如果 API 调用失败，显示错误信息
-            console.error('设置存档目录失败:', result.error)
-            if (result.code === 'STORAGE_RELOCATION_UNSUPPORTED') {
-              alert(this.storageRelocationNotice)
-              // An intentional no-op refusal must not obstruct settings exit.
-              saveDataWorkCompletedSuccessfully = true
-            } else {
-              alert(`设置存档目录失败: ${result.error || '未知错误'}`)
-            }
-          }
-        } else if (this.pickerType === 'directory' && window.electronAPI?.selectFolder) {
-          // 修复：使用 selectFolder 而不是 selectDirectory
-          result = await window.electronAPI.selectFolder()
-          if (result && result.success) {
-            this.$emit('update:modelValue', result.path)
-            this.$emit('browse', { type: 'directory', path: result.path })
-          } else if (result && !result.success) {
-            console.error('选择目录失败:', result.error)
+          path = selection.directory
+        } else if (type === 'directory') {
+          if (reply === null || reply === undefined) { completed = true; return }
+          const result = reply as { success?: unknown; path?: unknown; error?: unknown }
+          if (result.success === false) {
             alert(`选择目录失败: ${result.error || '未知错误'}`)
+            return
           }
-        } else if (this.pickerType === 'file' && window.electronAPI?.selectFile) {
-          result = await window.electronAPI.selectFile()
-          if (result) {
-            this.$emit('update:modelValue', result)
-            this.$emit('browse', { type: 'file', path: result })
-          }
-        } else if (this.pickerType === 'executable' && window.electronAPI?.selectExecutableFile) {
-          finishGamePickerWork = registerAcceptedGamePickerWork(state)
-          if (!finishGamePickerWork) return
-          result = await window.electronAPI.selectExecutableFile()
-          if (!state.alive) return
-          if (typeof result === 'string') {
-            if (result.length > 0) {
-              this.$emit('update:modelValue', result)
-              this.$emit('browse', { type: 'executable', path: result })
-              await nextTick()
-            }
-            gamePickerWorkCompletedSuccessfully = true
-          } else if (!result) {
-            gamePickerWorkCompletedSuccessfully = true
-          }
-        } else if (this.pickerType === 'image' && window.electronAPI?.selectImageFile) {
-          finishGamePickerWork = registerAcceptedGamePickerWork(state)
-          if (!finishGamePickerWork) return
-          result = await window.electronAPI.selectImageFile()
-          if (!state.alive) return
-          if (typeof result === 'string') {
-            if (result.length > 0) {
-              this.$emit('update:modelValue', result)
-              this.$emit('browse', { type: 'image', path: result })
-              await nextTick()
-            }
-            gamePickerWorkCompletedSuccessfully = true
-          } else if (result === null || result === undefined) {
-            gamePickerWorkCompletedSuccessfully = true
-          }
+          if (result.success === true) path = selectedSettingsPath(result.path)
         } else {
-          // 提供更详细的错误信息
-          const errorMsg = this.pickerType === 'saveData' 
-            ? '当前环境不支持自定义存档功能。请确保在 Electron 环境中运行，并且 preload.js 已正确加载。'
-            : '当前环境不支持选择文件/目录功能'
-          console.error('选择文件/目录失败:', {
-            pickerType: this.pickerType,
-            hasElectronAPI: !!window.electronAPI,
-            electronAPIKeys: window.electronAPI ? Object.keys(window.electronAPI) : []
-          })
-          alert(errorMsg)
+          if (reply === null || reply === undefined || reply === '') { completed = true; return }
+          path = selectedSettingsPath(reply)
         }
-      } catch (error: any) {
-        if ((isSaveDataRequest || isGamePickerRequest) && !state.alive) {
-          return
+        if (path === null) return
+        this.$emit('update:modelValue', path)
+        if (!state.alive || state.ended) return
+        this.$emit('browse', type === 'saveData' ? { type, result: reply } : { type, path })
+        await nextTick()
+        completed = true
+      } catch (error: unknown) {
+        if (state.alive && !state.ended) {
+          alert('选择失败: ' + (error instanceof Error ? error.message : String(error)))
         }
-        console.error('选择文件/目录失败:', error)
-        alert('选择失败: ' + error.message)
       } finally {
-        finishSaveDataWork?.(saveDataWorkCompletedSuccessfully)
-        finishGamePickerWork?.(gamePickerWorkCompletedSuccessfully)
+        settle?.(completed)
       }
     }
   }

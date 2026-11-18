@@ -250,6 +250,50 @@ afterEach(() => {
 })
 
 describe('Electron MediaCard 聚合只读兼容', () => {
+  it('不可用或失败的 EXE icon 保留普通标题回退且不写缓存', async () => {
+    const electronApi = mockElectronApi()
+    electronApi.getFileIcon.mockResolvedValue({ success: false, icon: '' })
+    vi.stubGlobal('electronAPI', electronApi)
+    const unavailablePath = 'C:/owned-fixture/Unavailable-unique.exe'
+    const unavailable = mountCard({
+      item: makeItem({ resourcePath: unavailablePath }),
+      type: 'game',
+      isElectronEnvironment: false,
+    })
+    const unavailableVm = unavailable.vm as any
+
+    try {
+      await unavailableVm.loadExeIcon()
+      expect(electronApi.getFileIcon).not.toHaveBeenCalled()
+      expect(unavailableVm.exeIconCache[unavailablePath]).toBeUndefined()
+      expect(unavailable.find('.media-title').text()).toContain('Electron compatibility card')
+    } finally {
+      unavailable.unmount()
+      const index = mounted.indexOf(unavailable)
+      if (index >= 0) mounted.splice(index, 1)
+    }
+
+    const failurePath = 'C:/owned-fixture/Failure-unique.exe'
+    const failure = mountCard({
+      item: makeItem({ resourcePath: failurePath }),
+      type: 'game',
+      isElectronEnvironment: true,
+    })
+    const failureVm = failure.vm as any
+    try {
+      await failureVm.loadExeIcon()
+      expect(electronApi.getFileIcon).toHaveBeenCalledWith(failurePath, 32)
+      expect(failureVm.exeIconCache[failurePath]).toBeUndefined()
+      expect(failureVm.exeIcon).toBeNull()
+      expect(failure.find('.media-title').text()).toContain('Electron compatibility card')
+      expect(failure.find('.exe-icon').exists()).toBe(false)
+    } finally {
+      failure.unmount()
+      const index = mounted.indexOf(failure)
+      if (index >= 0) mounted.splice(index, 1)
+    }
+  })
+
   it.each([30, 60, 100, 150])('摘要底栏随短标题收紧，scale=%i 保留长标题全文与现有双行规则', scale => {
     const short = mountCard({
       item: makeItem({ name: 'QA 1' }), type: 'image', scale,

@@ -111,7 +111,7 @@
         <strong>{{ $t('settings.images.testTitle') }}</strong>
         <span>{{ $t('settings.images.testDescription') }}</span>
       </div>
-      <button class="image-settings__test-button" @click="testImageSettings">
+      <button :disabled="!saveSettings" class="image-settings__test-button" @click="testImageSettings">
         {{ $t('settings.images.testTitle') }}
       </button>
     </div>
@@ -122,7 +122,6 @@
 import { ref, type PropType } from 'vue'
 import { useMediaSettingsExit } from '../../composables/useMediaSettingsExit'
 import { useResourceOpenWithSettingsExit } from '../../composables/useResourceOpenWithSettingsExit'
-import saveManager from '../../utils/SaveManager'
 import notify from '../../utils/NotificationService'
 import alertService from '../../utils/AlertService.ts'
 import SettingToggle from './SettingToggle.vue'
@@ -182,47 +181,19 @@ export default {
     testImageSettings() {
       return this.runSettingsTest(async () => {
         try {
-          console.log('=== 测试图片设置 ===')
-          console.log('当前图片设置:', {
-            jpegQuality: this.settings.image.jpegQuality,
-            thumbnailSize: this.settings.image.thumbnailSize,
-            cacheSize: this.settings.image.cacheSize,
-            enableThumbnails: this.settings.image.enableThumbnails,
-            preloadCount: this.settings.image.preloadCount,
-            hardwareAcceleration: this.settings.image.hardwareAcceleration,
-            renderQuality: this.settings.image.renderQuality,
-            detailPageSize: parseInt(this.settings.image.detailPageSize)
-          })
-        
-          // 保存设置
-          const success = await (this.saveSettings
-            ? this.saveSettings()
-            : saveManager.saveSettings(this.settings))
-          if (success) {
-            console.log('图片设置保存成功')
-          
-            // 重新加载设置验证
-            const reloadedSettings = await saveManager.loadSettings()
-            console.log('重新加载的图片设置:', {
-              jpegQuality: reloadedSettings.image?.jpegQuality,
-              thumbnailSize: reloadedSettings.image?.thumbnailSize,
-              cacheSize: reloadedSettings.image?.cacheSize,
-              enableThumbnails: reloadedSettings.image?.enableThumbnails,
-              preloadCount: reloadedSettings.image?.preloadCount,
-              hardwareAcceleration: reloadedSettings.image?.hardwareAcceleration,
-              renderQuality: reloadedSettings.image?.renderQuality,
-              detailPageSize: reloadedSettings.image?.detailPageSize
-            })
-          
-            if (this.isSettingsOwnerAlive()) notify.success(this.$t('settings.images.successTitle'), this.$t('settings.images.successDescription'))
-          } else {
+          const writer = this.saveSettings
+          const acknowledged = writer ? await writer() === true : false
+          if (!acknowledged) {
             if (this.isSettingsOwnerAlive()) await alertService.error(this.$t('settings.images.saveFailed'), this.$t('settings.images.errorTitle'))
             return false
           }
+          if (this.isSettingsOwnerAlive()) {
+            notify.success(this.$t('settings.images.successTitle'), this.$t('settings.images.successDescription'))
+          }
           return true
-        } catch (error: any) {
-          console.error('测试图片设置失败:', error)
-          if (this.isSettingsOwnerAlive()) await alertService.error(this.$t('settings.images.testFailed', { error: error.message }), this.$t('settings.images.errorTitle'))
+        } catch (error: unknown) {
+          const detail = error instanceof Error ? error.message : String(error)
+          if (this.isSettingsOwnerAlive()) await alertService.error(this.$t('settings.images.testFailed', { error: detail }), this.$t('settings.images.errorTitle'))
           return false
         }
       })

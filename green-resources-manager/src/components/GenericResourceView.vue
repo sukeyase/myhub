@@ -811,7 +811,7 @@ import BookmarkImportDialog from './BookmarkImportDialog.vue'
 import { createResourcePage } from '../composables/createResourcePage'
 import { createPendingWriteExitOwner } from '../composables/createPendingWriteExitOwner'
 import confirmService from '../utils/ConfirmService'
-import type { ResourceSortSaveExitOwner } from '../composables/useResourcePage'
+import type { PathUpdateInfo, ResourceSortSaveExitOwner } from '../composables/useResourcePage'
 import { useDragAndDrop } from '../composables/useDragAndDrop'
 import { useResourceFolders } from '../composables/useResourceFolders'
 import { useResourceFolderActions } from '../composables/useResourceFolderActions'
@@ -856,6 +856,13 @@ import { classifyNovelFile } from '../constants/novelExtensions'
 import { executeResourceFolderAction } from '../utils/genericResourceFolderAction'
 import { recordActivityFromParts } from '../services/ResourceActivityService'
 import { createScopedResourceSaver } from '../utils/scopedResourceSaver'
+import {
+  buildResourceFormCandidate,
+  buildResourceModelCandidate,
+  buildResourceModelFieldPatch,
+  isResourceModelFieldPatchCurrent,
+  resourceModelFieldPatchValue,
+} from '../utils/resourceModelCandidate'
 // Phase 12: 统一收藏切换入口 + 广播订阅 + 深链消费
 import { toggleFavorite as toggleFavoriteService, onFavoriteChanged } from '../services/favoriteService'
 import { canonicalTypeOf, isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
@@ -2389,7 +2396,9 @@ export default defineComponent({
       const currentData = target.resource.getSaveData()
       const candidateData = { ...currentData }
       for (const [key, value] of Object.entries(updates)) {
-        candidateData[key] = BaseResources.extractPrimitiveValue(value)
+        // Static model hydration understands ResourceField/ref wrappers while
+        // preserving structured JSON members such as openWith.value.
+        candidateData[key] = value
       }
       const candidateId = BaseResources.extractPrimitiveValue(candidateData.id)
       const candidateType = BaseResources.extractPrimitiveValue(candidateData.resourceType)
@@ -4088,8 +4097,94 @@ export default defineComponent({
     const scraperMatches = ref<any[]>([])
     const scraperCurrentItem = ref<any>(null)
     const scraperContextTarget = ref<ResourceMenuMutationTarget | null>(null)
+    let scraperIntentSequence = 0
+    let scraperApplyOperation: {
+      intent: number
+      target: ResourceMenuMutationTarget
+      match: unknown
+      promise: Promise<void>
+    } | null = null
+    let pathUpdateOperation: {
+      dialog: PathUpdateInfo
+      resource: BaseResources
+      target: ResourceMenuMutationTarget
+      promise: Promise<void>
+    } | null = null
     const resourceToTerminate = ref<any>(null)
     let activeExecutableMenuTerminateTarget: ExecutableMenuActionSnapshot | null = null
+
+    const isScraperEmptyValue = (value: unknown): boolean => value === null || value === undefined || value === ''
+    const scraperExcludedFields = new Set([
+      'id', 'resourceType', 'resource_type', ...SCRAPER_ONLY_KEYS,
+      '__proto__', 'constructor', 'prototype',
+    ])
+    const scraperFillUpdates = (resource: BaseResources, incoming: Record<string, unknown>): Record<string, unknown> => {
+      const updates: Record<string, unknown> = {}
+      for (const [key, value] of Object.entries(incoming)) {
+        if (scraperExcludedFields.has(key) || isScraperEmptyValue(value)) continue
+        const field = Reflect.get(resource, key)
+        const current = field instanceof ResourceField ? field.value : field
+        if (isScraperEmptyValue(current)) updates[key] = value
+      }
+      return updates
+    }
+    const resourceModelPatchForField = (
+      resource: BaseResources,
+      patches: ReturnType<typeof buildResourceModelFieldPatch>,
+      fieldName: string,
+    ) => {
+      const descriptor = Object.getOwnPropertyDescriptor(resource, fieldName)
+      const field = descriptor && 'value' in descriptor ? descriptor.value : Reflect.get(resource, fieldName)
+      return field instanceof ResourceField
+        ? patches.find(patch => patch.target === field && patch.key === 'value')
+        : patches.find(patch => patch.target === resource && patch.key === fieldName)
+    }
+    const projectResourceMenuCandidateFields = (
+      target: ResourceMenuMutationTarget,
+      candidateData: Record<string, unknown>,
+      patches: ReturnType<typeof buildResourceModelFieldPatch>,
+      fieldNames: readonly string[],
+    ): { projected: number; skipped: number } => {
+      const resource = target.resource
+      const eligible: Array<{ key: string; patch: (typeof patches)[number] }> = []
+      let skipped = 0
+      for (const key of fieldNames) {
+        const patch = resourceModelPatchForField(resource, patches, key)
+        if (!patch || !isResourceModelFieldPatchCurrent(patch)) {
+          skipped += 1
+          continue
+        }
+        eligible.push({ key, patch })
+      }
+
+      if (target.cacheOnly && eligible.length > 0) {
+        const before = resource.getSaveData() as Record<string, unknown>
+        const after = { ...before }
+        for (const { key } of eligible) {
+          if (Object.prototype.hasOwnProperty.call(candidateData, key)) after[key] = candidateData[key]
+        }
+        projectSavedCandidateToCache(target, before, after)
+      }
+      for (const { patch } of eligible) {
+        Reflect.set(patch.target, patch.key, resourceModelFieldPatchValue(patch))
+      }
+      return { projected: eligible.length, skipped }
+    }
+    const captureResourceFieldPreimage = (resource: BaseResources, fieldName: string) => {
+      const descriptor = Object.getOwnPropertyDescriptor(resource, fieldName)
+      const field = descriptor && 'value' in descriptor ? descriptor.value : Reflect.get(resource, fieldName)
+      if (field instanceof ResourceField) {
+        return { target: field, key: 'value', before: JSON.stringify(field.value) }
+      }
+      return { target: resource, key: fieldName, before: JSON.stringify(field) }
+    }
+    const readResourceModelValue = (resource: BaseResources, fieldName: string): unknown => {
+      const field = Reflect.get(resource, fieldName)
+      return field instanceof ResourceField ? field.value : BaseResources.extractPrimitiveValue(field)
+    }
+    const serializeResourceModelValue = (value: unknown): string | undefined => {
+      try { return JSON.stringify(value) } catch { return undefined }
+    }
 
     // 检查运行状态：modern入口按完整类型+ID；缺少modern API的旧环境保留裸ID facade。
     const isResourceRunning = (resource: any): boolean => {
@@ -5208,6 +5303,8 @@ export default defineComponent({
         }
       }
 
+      const actionMutationTarget = captureResourceMenuMutationTarget(resource)
+
       // 构建 handler 上下文
       const context: ActionHandlerContext = {
         isElectronEnvironment: isElectronEnvironment.value,
@@ -5229,23 +5326,33 @@ export default defineComponent({
             throw error
           }
         },
-        updateResource: async (id: string, updates: any) => {
-          const idStr = String(id ?? '')
-          const actionIdentity = resourceIdentityKey(resource)
-          const item = items.value.find((candidate: any) =>
-            String(candidate.id?.value ?? candidate.id ?? '') === idStr &&
-            (!actionNeedsCurrentGuard || (actionIdentity !== null && resourceIdentityKey(candidate) === actionIdentity)),
-          )
-          if (item) {
-            Object.keys(updates).forEach(key => {
-              if (item[key] && typeof item[key] === 'object' && 'value' in item[key]) {
-                item[key].value = updates[key]
-              } else {
-                item[key] = updates[key]
-              }
-            })
-            await saveData()
-          }
+        updateResource: async (id: string, updates: unknown) => {
+          const target = actionMutationTarget
+          const isTargetCurrent = () => !!target && isSourceCurrent() && isResourceMenuMutationTargetCurrent(target)
+          if (!target || String(id ?? '') !== target.id || !isTargetCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
+          if (!updates || typeof updates !== 'object' || Array.isArray(updates)) throw new Error('RESOURCE_UPDATE_INVALID')
+          // Own the submitted data before admission; the caller cannot retarget queued work.
+          const submitted = JSON.parse(JSON.stringify(updates)) as Record<string, unknown>
+          await enqueueResourceViewWrite(target.scope, async () => {
+            if (!isTargetCurrent()) throw new Error('RESOURCE_SCOPE_CHANGED')
+            const candidate = buildResourceModelCandidate(target.resource, submitted)
+            const data = candidate.getSaveData() as Record<string, unknown>
+            const patches = buildResourceModelFieldPatch(target.resource, candidate, data)
+            const fields = Object.keys(submitted).filter(key => resourceModelPatchForField(target.resource, patches, key))
+            if (fields.length === 0) return
+            if (target.cacheOnly) {
+              await getCacheOnlyResourceSaver(target).saveResourceCandidate(target.resource, data)
+            } else if (isFolderWindow.value) {
+              await scopedSaver.saveResourceCandidate(target.resource, data)
+            } else {
+              const candidatePage = target.scope.items.map(current =>
+                sameResourceObjectReference(current, target.resource) ? candidate : current,
+              )
+              await persistPageScope(target.scope, candidatePage)
+            }
+            if (!isTargetCurrent()) return
+            projectResourceMenuCandidateFields(target, data, patches, fields)
+          })
         },
         isResourceRunning: (resource: any) => {
           return isResourceRunning(resource)
@@ -5875,18 +5982,38 @@ export default defineComponent({
         }
       },
       scraper: async (item: any) => {
+        const intent = ++scraperIntentSequence
+        showScraperDialog.value = false
+        scraperMatches.value = []
+        scraperCurrentItem.value = null
+        scraperContextTarget.value = null
         const target = captureResourceMenuMutationTarget(item)
         const scraperTable = scraperTableForResource(item)
         if (!target || !scraperTable || !isResourceMenuMutationTargetCurrent(target)) return
+        const rawName = Reflect.get(item, 'name')
+        const nameValue = rawName instanceof ResourceField ? rawName.value : BaseResources.extractPrimitiveValue(rawName)
+        const name = typeof nameValue === 'string' ? nameValue : String(nameValue ?? '')
+        const resourcePath = getResourceFilePath(item) || BaseResources.extractPrimitiveValue(
+          Reflect.get(item, 'folderPath'),
+        ) || ''
+        const isCurrentSearch = () => intent === scraperIntentSequence &&
+          isResourceMenuMutationTargetCurrent(target) &&
+          scraperTableForResource(item) === scraperTable &&
+          (() => {
+            const currentName = Reflect.get(item, 'name')
+            const value = currentName instanceof ResourceField ? currentName.value : BaseResources.extractPrimitiveValue(currentName)
+            const currentPath = getResourceFilePath(item) || BaseResources.extractPrimitiveValue(
+              Reflect.get(item, 'folderPath'),
+            ) || ''
+            return (typeof value === 'string' ? value : String(value ?? '')) === name && currentPath === resourcePath
+          })()
         if (!isElectronEnvironment.value || !window.electronAPI?.scraperDbSearch) {
-          notify.toast('error', '刮削', '当前环境不支持刮削功能')
+          if (isCurrentSearch()) notify.toast('error', '刮削', '当前环境不支持刮削功能')
           return
         }
-        const name = BaseResources.extractPrimitiveValue(item.name?.value || item.name) || ''
-        const resourcePath = getResourceFilePath(item) || BaseResources.extractPrimitiveValue(item.folderPath?.value ?? item.folderPath) || ''
         try {
           const res = await window.electronAPI.scraperDbSearch(scraperTable, name, resourcePath)
-          if (!isResourceMenuMutationTargetCurrent(target)) return
+          if (!isCurrentSearch()) return
           if (!res?.ok) {
             notify.toast('error', '刮削', res?.message || '搜索刮削库失败')
             return
@@ -5901,7 +6028,7 @@ export default defineComponent({
           scraperContextTarget.value = target
           showScraperDialog.value = true
         } catch (e: any) {
-          notify.toast('error', '刮削', e?.message || '搜索失败')
+          if (isCurrentSearch()) notify.toast('error', '刮削', e?.message || '搜索失败')
         }
       },
       'update-folder-size': async (item: any) => {
@@ -5958,68 +6085,115 @@ export default defineComponent({
 
     // 路径更新对话框相关方法
     const confirmPathUpdate = async () => {
-      try {
-        const { existingItem, newPath } = resourcePage.pathUpdateInfo.value
+      const dialog = resourcePage.pathUpdateInfo.value
+      const existingItem = dialog.existingItem as BaseResources | null
+      const newPath = dialog.newPath
+      if (!existingItem || typeof newPath !== 'string' || !newPath.trim()) return
+      if (pathUpdateOperation?.dialog === dialog && pathUpdateOperation.resource === existingItem) {
+        return pathUpdateOperation.promise
+      }
 
-        if (!existingItem || !newPath) {
-          console.error('[GenericResourceView] 路径更新信息不完整')
-          return
-        }
+      const target = captureResourceMenuMutationTarget(existingItem)
+      const descriptor = registeredResourceInstanceDescriptor(existingItem)
+      if (!target || !descriptor || !isResourceMenuMutationTargetCurrent(target)) return
+      const itemNameValue = readResourceModelValue(existingItem, 'name')
+      const itemName = typeof itemNameValue === 'string' ? itemNameValue : String(itemNameValue ?? '')
+      const initialData = existingItem.getSaveData() as Record<string, unknown>
+      const pathField = Object.prototype.hasOwnProperty.call(initialData, 'resourcePath')
+        ? 'resourcePath'
+        : Object.prototype.hasOwnProperty.call(initialData, 'executablePath') ? 'executablePath' : null
+      if (!pathField) return
 
-        const itemName = BaseResources.extractPrimitiveValue(existingItem.name?.value || existingItem.name)
-        const oldPath = BaseResources.extractPrimitiveValue(
-          existingItem.resourcePath?.value || existingItem.executablePath?.value || existingItem.resourcePath || existingItem.executablePath
-        )
+      const updates: Record<string, unknown> = { [pathField]: newPath, fileExists: true }
+      const pathPreimages = [
+        captureResourceFieldPreimage(existingItem, pathField),
+        captureResourceFieldPreimage(existingItem, 'fileExists'),
+      ]
+      const initialSize = readResourceModelValue(existingItem, 'folderSize')
+      const initialSizeSerialized = serializeResourceModelValue(initialSize)
+      const sizePreimage = captureResourceFieldPreimage(existingItem, 'folderSize')
+      const isDialogTargetCurrent = (scope = target.scope) =>
+        resourcePage.showPathUpdateDialog.value &&
+        resourcePage.pathUpdateInfo.value === dialog &&
+        dialog.existingItem === existingItem && dialog.newPath === newPath &&
+        isBatchSaveScopeCurrent(scope) && isResourceMenuMutationTargetCurrent(target)
+      const arePathPreimagesCurrent = () => pathPreimages.every(isResourceModelFieldPatchCurrent)
 
-        // 更新资源路径
-        if (existingItem.resourcePath && typeof existingItem.resourcePath === 'object' && 'value' in existingItem.resourcePath) {
-          existingItem.resourcePath.value = newPath
-        } else if (existingItem.executablePath && typeof existingItem.executablePath === 'object' && 'value' in existingItem.executablePath) {
-          existingItem.executablePath.value = newPath
-        } else {
-          existingItem.resourcePath = newPath
-          existingItem.executablePath = newPath
-        }
-        
-        if (existingItem.fileExists && typeof existingItem.fileExists === 'object' && 'value' in existingItem.fileExists) {
-          existingItem.fileExists.value = true
-        } else {
-          existingItem.fileExists = true
-        }
-
-        // 重新计算文件夹大小（如果资源类型支持）
-        if (isElectronEnvironment.value && window.electronAPI && window.electronAPI.getFolderSize) {
+      const operation = (async () => {
+        let sizeUpdate: unknown
+        if (isElectronEnvironment.value && Object.prototype.hasOwnProperty.call(initialData, 'folderSize')) {
+          const sizeCandidate = buildResourceModelCandidate(existingItem, updates)
           try {
-            const result = await window.electronAPI.getFolderSize(newPath)
-            if (result.success) {
-              if (existingItem.folderSize && typeof existingItem.folderSize === 'object' && 'value' in existingItem.folderSize) {
-                existingItem.folderSize.value = result.size
-              } else {
-                existingItem.folderSize = result.size
-              }
+            await calculateAndUpdateResourceSize(sizeCandidate, true, descriptor.pageType === 'Game')
+            if (!isDialogTargetCurrent() || !arePathPreimagesCurrent()) return
+            const measuredSize = readResourceModelValue(sizeCandidate, 'folderSize')
+            const currentSize = readResourceModelValue(existingItem, 'folderSize')
+            if (serializeResourceModelValue(measuredSize) !== initialSizeSerialized &&
+                serializeResourceModelValue(currentSize) === initialSizeSerialized &&
+                isResourceModelFieldPatchCurrent(sizePreimage)) {
+              sizeUpdate = measuredSize
             }
           } catch (error) {
-            console.error('[GenericResourceView] 获取文件夹大小失败:', error)
+            console.warn('[GenericResourceView] 获取资源大小失败，继续更新路径:', error)
           }
         }
+        if (!isDialogTargetCurrent() || !arePathPreimagesCurrent()) return
 
-        // 保存更新后的数据
-        await saveData()
+        const saveResult = await enqueueResourceViewWrite(target.scope, async currentScope => {
+          if (!isDialogTargetCurrent(currentScope) || !arePathPreimagesCurrent()) return { saved: false, stale: true }
+          const candidateUpdates = { ...updates }
+          if (sizeUpdate !== undefined && isResourceModelFieldPatchCurrent(sizePreimage)) {
+            candidateUpdates.folderSize = sizeUpdate
+          }
+          const candidate = buildResourceModelCandidate(existingItem, candidateUpdates)
+          const candidateData = candidate.getSaveData() as Record<string, unknown>
+          const patches = buildResourceModelFieldPatch(existingItem, candidate, candidateData)
+          const affectedFields = [pathField, 'fileExists']
+          if (Object.prototype.hasOwnProperty.call(candidateUpdates, 'folderSize')) affectedFields.push('folderSize')
+          const changedFields = affectedFields.filter(key => resourceModelPatchForField(existingItem, patches, key))
+          if (changedFields.length === 0) return { saved: false, stale: false }
+          if (changedFields.some(key => {
+            const patch = resourceModelPatchForField(existingItem, patches, key)
+            return !patch || !isResourceModelFieldPatchCurrent(patch)
+          })) return { saved: false, stale: true }
 
-        // 关闭对话框
-        resourcePage.closePathUpdateDialog()
+          if (target.cacheOnly) {
+            await getCacheOnlyResourceSaver(target).saveResourceCandidate(existingItem, candidateData)
+          } else {
+            await scopedSaver.saveDirtyResources([candidate])
+          }
+          if (!isDialogTargetCurrent(currentScope)) return { saved: true, stale: true }
 
-        // 显示成功通知
-        notify.toast(
-          'success',
-          '路径更新成功',
-          `资源 "${itemName}" 的路径已更新`
-        )
+          const projection = projectResourceMenuCandidateFields(target, candidateData, patches, changedFields)
+          if (!isDialogTargetCurrent(currentScope)) return { saved: true, stale: true }
+          resourcePage.closePathUpdateDialog()
+          if (projection.skipped > 0) {
+            notify.toast('warning', '路径已写入', `资源 "${itemName}" 已保存；当前字段已有变化，界面未覆盖`)
+          } else {
+            notify.toast('success', '路径更新成功', `资源 "${itemName}" 的路径已更新`)
+          }
+          if (target.cacheOnly && target.cacheFolderId) {
+            try {
+              await folderTree.loadChildren(target.cacheFolderId, cacheOnlyPageIdForTarget(target))
+            } catch (error) {
+              console.warn('[GenericResourceView] 路径已写入，但文件夹子资源刷新失败:', error)
+            }
+          }
+          return { saved: true, stale: false }
+        })
+        if (saveResult.stale || !saveResult.saved) return
+      })()
 
-
+      pathUpdateOperation = { dialog, resource: existingItem, target, promise: operation }
+      try {
+        await operation
       } catch (error: any) {
-        console.error('[GenericResourceView] 更新资源路径失败:', error)
-        notify.toast('error', '更新失败', `更新资源路径失败: ${error.message}`)
+        if (isDialogTargetCurrent()) {
+          console.error('[GenericResourceView] 更新资源路径失败:', error)
+          notify.toast('error', '更新失败', `更新资源路径失败: ${error?.message || String(error)}`)
+        }
+      } finally {
+        if (pathUpdateOperation?.promise === operation) pathUpdateOperation = null
       }
     }
 
@@ -6140,64 +6314,83 @@ export default defineComponent({
         onAdd: async (data: any) => {
           const scope = captureBatchSaveScope()
           if (!isBatchSaveScopeCurrent(scope)) return null
-          const newItem = new ResourceClass()
-          
-          for (const key in data) {
-            if (key in newItem) {
-              const field = (newItem as any)[key]
-              if (field && typeof field === 'object' && 'value' in field) {
-                field.value = BaseResources.extractPrimitiveValue(data[key])
-              } else {
-                (newItem as any)[key] = data[key]
+          const capturedPageId = pageConfig.value?.id ?? null
+          try {
+            return await enqueueResourceViewWrite(scope, async currentScope => {
+              if (!isBatchSaveScopeCurrent(currentScope)) return null
+              let newItem: any = buildResourceFormCandidate(ResourceClass, data)
+              const rawId = BaseResources.extractPrimitiveValue(newItem.id)
+              const resourceId = typeof rawId === 'string' ? rawId.trim() : ''
+              const rawType = BaseResources.extractPrimitiveValue(newItem.resourceType)
+              if (!resourceId || typeof rawType !== 'string' || !rawType.trim()) {
+                throw new Error('新增资源身份无效')
               }
+
+              const coverPatch = await coverManager.processCoverForResource(
+                newItem,
+                resourceType.value,
+                resourceId,
+              )
+              if (!isBatchSaveScopeCurrent(currentScope)) return null
+              if (coverPatch) newItem = buildResourceModelCandidate(newItem, coverPatch)
+
+              const cardConfig = newItem.constructor?.cardDisplayConfig ||
+                (typeof newItem.constructor?.getCardDisplayConfig === 'function'
+                  ? newItem.constructor.getCardDisplayConfig()
+                  : null)
+              if (cardConfig?.badge?.field === 'folderSize' && isElectronEnvironment.value) {
+                await calculateAndUpdateResourceSize(
+                  newItem,
+                  isElectronEnvironment.value,
+                  resourceType.value === 'Game',
+                )
+                if (!isBatchSaveScopeCurrent(currentScope)) return null
+              }
+
+              if (!isBatchSaveScopeCurrent(currentScope)) return null
+              if (isFolderWindow.value) {
+                await scopedSaver.saveDirtyResources([newItem])
+              } else {
+                if (!capturedPageId) throw new Error('无法保存数据：pageId 不存在')
+                const candidateData = newItem.getSaveData()
+                const api = window.electronAPI
+                if (!api || typeof api.sqliteAddResourceToPage !== 'function') {
+                  throw new Error('资源添加服务不可用')
+                }
+                const result = await api.sqliteAddResourceToPage(
+                  capturedPageId,
+                  candidateData.resourceType,
+                  candidateData,
+                )
+                if (!result?.ok) {
+                  throw new Error(result?.message || '添加资源到页面失败')
+                }
+              }
+
+              if (isBatchSaveScopeCurrent(currentScope) && !currentScope.items.includes(newItem)) {
+                currentScope.items.push(newItem)
+              }
+              // A committed candidate remains an executed add even if its view retired before ACK.
+              return newItem
+            })
+          } catch (error) {
+            if (error instanceof Error && (error.message === 'RESOURCE_SCOPE_CHANGED' || error.message === 'EXIT_IN_PROGRESS')) {
+              return null
             }
+            throw error
           }
-          
-          
-          // 处理封面：保存到 cover 文件夹
-          const resourceId = BaseResources.extractPrimitiveValue(newItem.id?.value || newItem.id)
-          if (resourceId) {
-            const processedItem = await coverManager.processCoverForResource(newItem, resourceType.value, resourceId)
-            if (!isBatchSaveScopeCurrent(scope)) return null
-            if (processedItem) {
-              Object.assign(newItem, processedItem)
-            }
-          }
-          
-          // 如果资源有 folderSize 字段配置，自动计算大小
-          const cardConfig = newItem.constructor?.cardDisplayConfig || 
-                           (typeof newItem.constructor?.getCardDisplayConfig === 'function' 
-                             ? newItem.constructor.getCardDisplayConfig() 
-                             : null)
-          if (cardConfig?.badge?.field === 'folderSize' && isElectronEnvironment.value) {
-            await calculateAndUpdateResourceSize(
-              newItem, 
-              isElectronEnvironment.value, 
-              resourceType.value === 'Game' // 游戏类型计算文件夹大小
-            )
-            if (!isBatchSaveScopeCurrent(scope)) return null
-          }
-          
-          if (!isBatchSaveScopeCurrent(scope)) return null
-          scope.items.push(newItem)
-          
-          // 保存数据
-          if (!isBatchSaveScopeCurrent(scope)) return null
-          await saveData()
-          
-          return newItem
         },
         onUpdate: async (id: string, updates: any): Promise<void | false> => {
           const activeMenuTarget = menuEditTarget.value
           if (activeMenuTarget && resourcePage.showEditDialog.value && activeMenuTarget.id !== id) return false
           const menuTarget = activeMenuTarget?.id === id ? activeMenuTarget : null
           const scope = menuTarget?.scope ?? captureBatchSaveScope()
-          if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
+          if (!isBatchSaveScopeCurrent(scope)) return false
           if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
           const item: any = menuTarget
             ? menuTarget.resource
-            : scope.items.find((candidate: any) => String(candidate.id?.value ?? candidate.id ?? '') === id)
-          if (!item) return menuTarget ? false : undefined
+            : scope.items.find((candidate: any) => String(BaseResources.extractPrimitiveValue(candidate.id) ?? '') === id)
+          if (!item) return false
 
           if (menuTarget?.cacheOnly) {
             const before = item.getSaveData()
@@ -6253,55 +6446,81 @@ export default defineComponent({
           const descriptor = registeredResourceInstanceDescriptor(item)
           if (menuTarget && !descriptor) return false
 
-          // Update the existing current page instance only. Menu snapshots prevent
-          // a same-id replacement from being selected by this id-only CRUD API.
-          Object.keys(updates).forEach(key => {
-            if (item[key] && typeof item[key] === 'object' && 'value' in item[key]) {
-              item[key].value = BaseResources.extractPrimitiveValue(updates[key])
-            } else {
-              item[key] = updates[key]
-            }
-          })
+          const capturedId = BaseResources.extractPrimitiveValue(item.id)
+          const capturedType = BaseResources.extractPrimitiveValue(item.resourceType)
+          if (String(capturedId ?? '').trim() !== id || typeof capturedType !== 'string') return false
+          const isCapturedTargetCurrent = () => isBatchSaveScopeCurrent(scope) &&
+            scope.items.some((candidate) => sameResourceObjectReference(candidate, item)) &&
+            String(BaseResources.extractPrimitiveValue(item.id) ?? '').trim() === id &&
+            BaseResources.extractPrimitiveValue(item.resourceType) === capturedType &&
+            (!menuTarget || (menuTarget.resource === item && isResourceMenuMutationTargetCurrent(menuTarget)))
 
-          const hasCoverUpdate = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'].some(
-            field => updates[field] !== undefined,
-          )
-          if (hasCoverUpdate) {
-            const resourceId = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
-            if (resourceId) {
-              const processedItem = await coverManager.processCoverForResource(
-                item,
-                descriptor?.pageType ?? resourceType.value,
-                resourceId,
+          try {
+            const result = await enqueueResourceViewWrite(scope, async currentScope => {
+              if (!isBatchSaveScopeCurrent(currentScope) || !isCapturedTargetCurrent()) return false
+              let candidate = buildResourceModelCandidate(item, updates)
+              const hasCoverUpdate = ['coverPath', 'cover', 'thumbnail', 'thumbnailPath'].some(
+                field => updates[field] !== undefined,
               )
-              if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
-              if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
-              if (processedItem) Object.assign(item, processedItem)
-            }
-          }
-
-          if (updates.resourcePath && isElectronEnvironment.value) {
-            const cardConfig = item.constructor?.cardDisplayConfig ||
-              (typeof item.constructor?.getCardDisplayConfig === 'function'
-                ? item.constructor.getCardDisplayConfig()
-                : null)
-            if (cardConfig?.badge?.field === 'folderSize') {
-              const folderSize = BaseResources.extractPrimitiveValue(item.folderSize?.value ?? item.folderSize)
-              if (folderSize === undefined || folderSize === null) {
-                await calculateAndUpdateResourceSize(
-                  item,
-                  isElectronEnvironment.value,
-                  descriptor?.pageType === 'Game',
+              if (hasCoverUpdate) {
+                const coverPatch = await coverManager.processCoverForResource(
+                  candidate,
+                  descriptor?.pageType ?? resourceType.value,
+                  id,
                 )
-                if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
-                if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
+                if (!isCapturedTargetCurrent()) return false
+                if (coverPatch) candidate = buildResourceModelCandidate(candidate, coverPatch)
               }
-            }
-          }
 
-          if (!isBatchSaveScopeCurrent(scope)) return menuTarget ? false : undefined
-          if (menuTarget && !isResourceMenuMutationTargetCurrent(menuTarget)) return false
-          await saveData()
+              if (updates.resourcePath && isElectronEnvironment.value) {
+                const candidateItem: any = candidate
+                const cardConfig = candidateItem.constructor?.cardDisplayConfig ||
+                  (typeof candidateItem.constructor?.getCardDisplayConfig === 'function'
+                    ? candidateItem.constructor.getCardDisplayConfig()
+                    : null)
+                if (cardConfig?.badge?.field === 'folderSize') {
+                  const folderSize = BaseResources.extractPrimitiveValue(candidateItem.folderSize)
+                  if (folderSize === undefined || folderSize === null) {
+                    await calculateAndUpdateResourceSize(
+                      candidateItem,
+                      isElectronEnvironment.value,
+                      descriptor?.pageType === 'Game',
+                    )
+                    if (!isCapturedTargetCurrent()) return false
+                  }
+                }
+              }
+
+              if (!isCapturedTargetCurrent()) return false
+              const before = item.getSaveData()
+              const candidateData = candidate.getSaveData()
+              const modelFieldPatch = menuTarget ? null : buildResourceModelFieldPatch(item, candidate, candidateData)
+              if (isFolderWindow.value) {
+                await scopedSaver.saveResourceCandidate(item, candidateData)
+              } else {
+                await scopedSaver.saveDirtyResources([candidate])
+              }
+
+              if (isCapturedTargetCurrent()) {
+                if (menuTarget) projectSavedCandidateToCache(menuTarget, before, candidateData)
+                else {
+                  for (const patch of modelFieldPatch ?? []) {
+                    if (isResourceModelFieldPatchCurrent(patch)) {
+                      Reflect.set(patch.target, patch.key, resourceModelFieldPatchValue(patch))
+                    }
+                  }
+                }
+              }
+              // The backend ACK owns the write even if the captured view retired while it was pending.
+              return undefined
+            })
+            return result === false ? false : undefined
+          } catch (error) {
+            if (error instanceof Error && (error.message === 'RESOURCE_SCOPE_CHANGED' || error.message === 'EXIT_IN_PROGRESS')) {
+              return false
+            }
+            throw error
+          }
         },
         onDelete: async (id: string): Promise<void | false> => {
           const menuTarget = menuRemoveTargets.get(id) ?? null
@@ -6606,6 +6825,38 @@ export default defineComponent({
       }
     }
 
+    const openResourceScreenshotFolder = async (item: BaseResources) => {
+      const id = BaseResources.extractPrimitiveValue(item?.id)
+      const name = String(BaseResources.extractPrimitiveValue(item?.name) ?? '')
+      if (id === null || id === undefined || String(id).length === 0) {
+        notify.toast('error', '打开失败', '游戏ID不存在，无法打开截图文件夹')
+        return
+      }
+      const api = isElectronEnvironment.value ? window.electronAPI : undefined
+      if (!api?.openFolder) {
+        notify.toast('error', '打开失败', '当前环境不支持')
+        return
+      }
+      const target = captureResourceMenuMutationTarget(item)
+      const isCurrent = () => !!target && isResourceMenuMutationTargetCurrent(target) && !pageWrites.isPreparing()
+      if (!isCurrent()) return
+      try {
+        const directory = await getGameScreenshotFolderPath(String(id), name, true)
+        if (!isCurrent()) return
+        if (api.ensureDirectory) {
+          const ensured = await api.ensureDirectory(directory)
+          if (!isCurrent()) return
+          if (ensured?.success !== true) throw new Error(ensured?.error || '无法创建截图目录')
+        }
+        const opened = await api.openFolder(directory)
+        if (!isCurrent()) return
+        if (opened?.success !== true) throw new Error(opened?.error || '未知错误')
+        notify.toast('success', '已打开', `已打开 ${name} 的截图文件夹`)
+      } catch (error: unknown) {
+        if (isCurrent()) notify.toast('error', '打开失败', error instanceof Error ? error.message : String(error))
+      }
+    }
+
     /**
      * 详情面板 / 右键菜单 共用操作：根据 actionKey 执行对应逻辑，便于复用。
      */
@@ -6644,38 +6895,8 @@ export default defineComponent({
             return (resourcePage as any).deleteItem(item)
           }
           break
-        case 'screenshot-folder': {
-          const gameId = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
-          const gameName = BaseResources.extractPrimitiveValue(item.name?.value ?? item.name) ?? ''
-          if (!gameId) {
-            notify.toast('error', '打开失败', '游戏ID不存在，无法打开截图文件夹')
-            break
-          }
-          if (!isElectronEnvironment.value || !window.electronAPI?.openFolder) {
-            notify.toast('error', '打开失败', '当前环境不支持')
-            break
-          }
-          return getGameScreenshotFolderPath(gameId, gameName, isElectronEnvironment.value)
-            .then(async (gameScreenshotPath) => {
-              try {
-                if (window.electronAPI?.ensureDirectory) {
-                  await window.electronAPI.ensureDirectory(gameScreenshotPath)
-                }
-                const result = await window.electronAPI!.openFolder(gameScreenshotPath)
-                if (result.success) {
-                  notify.toast('success', '已打开', `已打开 ${gameName} 的截图文件夹`)
-                } else {
-                  notify.toast('error', '打开失败', result.error || '未知错误')
-                }
-              } catch (err: any) {
-                notify.toast('error', '打开失败', err.message || '未知错误')
-              }
-            })
-            .catch((err: any) => {
-              notify.toast('error', '打开失败', err.message || '未知错误')
-            })
-          break
-        }
+        case 'screenshot-folder':
+          return openResourceScreenshotFolder(item)
         default:
           break
       }
@@ -6684,78 +6905,176 @@ export default defineComponent({
     const confirmScraperUpdate = async (match: any) => {
       const item = scraperCurrentItem.value
       const target = scraperContextTarget.value
-      if (!item || !target || target.resource !== item || !isResourceMenuMutationTargetCurrent(target) ||
-          !window.electronAPI?.scraperDbApply || !isElectronEnvironment.value) {
-        closeScraperDialog()
+      const intent = scraperIntentSequence
+      const isCurrentMatch = () => !!match && typeof match === 'object' && scraperMatches.value.some(
+        candidate => candidate === match || toRaw(candidate) === toRaw(match),
+      )
+      const isCurrentDialog = () => intent === scraperIntentSequence && showScraperDialog.value &&
+        scraperCurrentItem.value === item && scraperContextTarget.value === target &&
+        !!item && !!target && target.resource === item && isCurrentMatch() &&
+        isResourceMenuMutationTargetCurrent(target)
+      if (!item || !target || target.resource !== item || !isCurrentMatch() ||
+          !isResourceMenuMutationTargetCurrent(target)) return
+      if (scraperApplyOperation?.intent === intent && scraperApplyOperation.target === target &&
+          (scraperApplyOperation.match === match ||
+            (scraperApplyOperation.match !== null && typeof scraperApplyOperation.match === 'object' &&
+              toRaw(scraperApplyOperation.match) === toRaw(match)))) return scraperApplyOperation.promise
+      if (!window.electronAPI?.scraperDbApply || !isElectronEnvironment.value) {
+        if (isCurrentDialog()) {
+          notify.toast('error', '刮削', '当前环境不支持刮削功能')
+          closeScraperDialog(intent)
+        }
         return
       }
       const scraperTable = scraperTableForResource(item)
       const mainId = BaseResources.extractPrimitiveValue(item.id?.value ?? item.id)
-      if (!mainId || !scraperTable || !match?.jsonData) {
-        notify.toast('error', '刮削', '参数不完整')
-        closeScraperDialog()
+      const jsonData = match?.jsonData
+      let scraped: unknown = jsonData
+      if (typeof jsonData === 'string') {
+        try { scraped = JSON.parse(jsonData) } catch { scraped = null }
+      }
+      if (mainId === null || mainId === undefined || String(mainId).trim() === '' || !scraperTable ||
+          scraped === null || typeof scraped !== 'object' || Array.isArray(scraped)) {
+        if (isCurrentDialog()) {
+          notify.toast('error', '刮削', '参数不完整')
+          closeScraperDialog(intent)
+        }
         return
       }
-      try {
-        const before = item.getSaveData()
-        const scraped = typeof match.jsonData === 'string' ? JSON.parse(match.jsonData) : match.jsonData
-        const updates: Record<string, unknown> = {}
-        for (const [key, value] of Object.entries(scraped)) {
-          if (key === 'id' || key === 'resourceType' || SCRAPER_ONLY_KEYS.includes(key)) continue
-          const field = item[key]
-          const current = field && typeof field === 'object' && 'value' in field ? field.value : item[key]
-          if ((current === null || current === undefined || current === '') && value !== null && value !== undefined && value !== '') {
-            updates[key] = value
+      const parsedScraperData = scraped as Record<string, unknown>
+      const fillUpdates = scraperFillUpdates(item, parsedScraperData)
+      const fillCandidate = buildResourceModelCandidate(item, fillUpdates)
+      const fillCandidateData = fillCandidate.getSaveData() as Record<string, unknown>
+      const fillPatches = buildResourceModelFieldPatch(item, fillCandidate, fillCandidateData)
+      const fillableFields = Object.keys(fillUpdates).filter(key => resourceModelPatchForField(item, fillPatches, key))
+      const fillPatchByField = new Map(fillableFields.map(key => [key, resourceModelPatchForField(item, fillPatches, key)!]))
+      let backendInput: string
+      if (typeof jsonData === 'string') {
+        backendInput = jsonData
+      } else {
+        try {
+          const serialized = JSON.stringify(parsedScraperData)
+          if (typeof serialized !== 'string') throw new Error('SCRAPER_DATA_NOT_SERIALIZABLE')
+          backendInput = serialized
+        } catch {
+          if (isCurrentDialog()) {
+            notify.toast('error', '刮削', '刮削数据无法安全传递')
+            closeScraperDialog(intent)
           }
-        }
-
-        const result = await enqueueResourceViewWrite(target.scope, async currentScope => {
-          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
-            return { stale: true as const }
-          }
-          const applied = await window.electronAPI!.scraperDbApply!(scraperTable, mainId, match.jsonData)
-          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
-            return { stale: true as const }
-          }
-          if (!applied?.ok) return { stale: false as const, applied }
-
-          if (target.cacheOnly) {
-            const candidate = buildResourceMenuEditCandidate(target, updates)
-            const saver = getCacheOnlyResourceSaver(target)
-            const candidateData = candidate.getSaveData()
-            await saver.saveResourceCandidate(item, candidateData)
-            if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
-              return { stale: true as const }
-            }
-            projectSavedCandidateToCache(target, before, candidateData)
-            await folderTree.loadChildren(target.cacheFolderId!, cacheOnlyPageIdForTarget(target))
-          } else {
-            for (const [key, value] of Object.entries(updates)) {
-              const field = item[key]
-              if (field && typeof field === 'object' && 'value' in field) field.value = value
-              else item[key] = value
-            }
-            await persistPageScope(currentScope)
-          }
-          return { stale: false as const, applied }
-        })
-        if (result.stale) {
-          notify.toast('warning', '刮削', '资源上下文已变化，未更新当前界面')
-        } else if (result.applied?.ok) {
-          notify.toast('success', '刮削', '补全成功')
-        } else {
-          notify.toast('error', '刮削', result.applied?.message || '更新失败')
-        }
-      } catch (e: any) {
-        if (e instanceof Error && e.message === 'RESOURCE_SCOPE_CHANGED') {
-          notify.toast('warning', '刮削', '资源上下文已变化，未更新当前界面')
-        } else {
-          notify.toast('error', '刮削', e?.message || '更新失败')
+          return
         }
       }
-      closeScraperDialog()
+
+      const operation = (async () => {
+        const result = await enqueueResourceViewWrite(target.scope, async currentScope => {
+          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
+            return { kind: 'stale' as const }
+          }
+          const applied = await window.electronAPI!.scraperDbApply!(scraperTable, mainId, backendInput)
+          if (!applied?.ok) return { kind: 'failed' as const, message: applied?.message || '更新失败' }
+          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
+            return { kind: 'committed-stale' as const }
+          }
+
+          let projectionIncomplete = false
+          let committedFieldNames: string[] = []
+          try {
+            const committedData = applied.committedData
+            const actualFields = Array.isArray(applied.filledFields)
+              ? [...new Set(applied.filledFields.filter((key): key is string =>
+                typeof key === 'string' && !scraperExcludedFields.has(key),
+              ))]
+              : null
+            if (!committedData || typeof committedData !== 'object' || Array.isArray(committedData) || !actualFields) {
+              projectionIncomplete = fillableFields.length > 0
+            } else {
+              const committedUpdates: Record<string, unknown> = {}
+              for (const key of actualFields) {
+                if (!fillableFields.includes(key) || !Object.prototype.hasOwnProperty.call(committedData, key)) {
+                  projectionIncomplete = true
+                  continue
+                }
+                const value = committedData[key]
+                if (isScraperEmptyValue(value)) {
+                  projectionIncomplete = true
+                  continue
+                }
+                committedUpdates[key] = value
+              }
+              committedFieldNames = Object.keys(committedUpdates)
+              const committedCandidate = buildResourceModelCandidate(item, committedUpdates)
+              const committedCandidateData = committedCandidate.getSaveData() as Record<string, unknown>
+              const committedPatches = buildResourceModelFieldPatch(item, committedCandidate, committedCandidateData)
+              const guardedPatches = committedFieldNames.flatMap(key => {
+                const beforePatch = fillPatchByField.get(key)
+                const afterPatch = resourceModelPatchForField(item, committedPatches, key)
+                if (!beforePatch || !afterPatch) {
+                  projectionIncomplete = true
+                  return []
+                }
+                return [{ ...afterPatch, before: beforePatch.before, shape: beforePatch.shape }]
+              })
+              if (committedFieldNames.length !== guardedPatches.length) projectionIncomplete = true
+              if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
+                return { kind: 'committed-stale' as const }
+              }
+              const projection = projectResourceMenuCandidateFields(
+                target,
+                committedCandidateData,
+                guardedPatches,
+                committedFieldNames,
+              )
+              if (projection.skipped > 0 || projection.projected !== committedFieldNames.length) {
+                projectionIncomplete = true
+              }
+            }
+          } catch (error) {
+            projectionIncomplete = true
+            console.error('[GenericResourceView] 刮削数据已提交，但界面字段同步失败:', error)
+          }
+
+          if (!isBatchSaveScopeCurrent(currentScope) || !isResourceMenuMutationTargetCurrent(target)) {
+            return { kind: 'committed-stale' as const }
+          }
+          if (isCurrentDialog()) {
+            closeScraperDialog(intent)
+            if (projectionIncomplete) {
+              notify.toast('warning', '刮削已写入', '刮削数据已保存，当前界面未能完整同步')
+            } else {
+              notify.toast('success', '刮削', '补全成功')
+            }
+          }
+          if (target.cacheOnly && target.cacheFolderId) {
+            try {
+              await folderTree.loadChildren(target.cacheFolderId, cacheOnlyPageIdForTarget(target))
+            } catch (error) {
+              console.warn('[GenericResourceView] 刮削数据已提交，但文件夹子资源刷新失败:', error)
+            }
+          }
+          return { kind: 'committed' as const }
+        })
+        if (result.kind === 'failed' && isCurrentDialog()) {
+          notify.toast('error', '刮削', result.message)
+          closeScraperDialog(intent)
+        }
+      })()
+
+      const pending = { intent, target, match, promise: operation }
+      scraperApplyOperation = pending
+      try {
+        await operation
+      } catch (error: any) {
+        if (isCurrentDialog()) {
+          notify.toast('error', '刮削', error?.message || '更新失败')
+          closeScraperDialog(intent)
+        }
+      } finally {
+        if (scraperApplyOperation === pending) scraperApplyOperation = null
+      }
     }
-    const closeScraperDialog = () => {
+    const closeScraperDialog = (expectedIntent?: number) => {
+      if (expectedIntent !== undefined && expectedIntent !== scraperIntentSequence) return
+      scraperIntentSequence += 1
       showScraperDialog.value = false
       scraperMatches.value = []
       scraperCurrentItem.value = null
@@ -7835,51 +8154,18 @@ export default defineComponent({
       }
     }
 
-    // 监听请求更新游戏时长事件（实时更新总时长）
-    const handleRequestUpdatePlaytime = (event: CustomEvent) => {
-      const { gameId } = event.detail
-      const resource = items.value.find((i: any) => (i.id?.value || i.id) === gameId)
-      if (resource && gameRunningStore && gameInitialPlayTimes.value) {
-        // 如果还没有保存初始值，先保存（第一次更新时）
-        if (!gameInitialPlayTimes.value.has(gameId)) {
-          const playTimeValue = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
-          gameInitialPlayTimes.value.set(gameId, playTimeValue)
+    const refreshLegacyPlaytimeDisplays = () => {
+      if (batchSaveDisposed || !supportsRunningTracking.value) return
+      for (const runningId of gameRunningStore.runningGameIds) {
+        const id = String(runningId)
+        const resource = items.value.find(item => String(BaseResources.extractPrimitiveValue(item.id) ?? '') === id)
+        if (!resource) continue
+        if (!gameInitialPlayTimes.value.has(id)) {
+          const stored = Number(BaseResources.extractPrimitiveValue(resource.playTime))
+          gameInitialPlayTimes.value.set(id, Number.isFinite(stored) && stored >= 0 ? stored : 0)
         }
-        
-        // 获取初始 playTime（启动时的值）
-        const initialPlayTime = gameInitialPlayTimes.value.get(gameId) || 0
-        // 计算当前总时长 = 初始时长 + 会话时长
-        const totalPlayTime = gameRunningStore.getCurrentPlayTime(gameId, initialPlayTime)
-        // 更新游戏时长（用于显示）
-        if (resource.playTime && typeof resource.playTime === 'object' && 'value' in resource.playTime) {
-          resource.playTime.value = totalPlayTime
-        } else {
-          resource.playTime = totalPlayTime
-        }
-      }
-    }
-    
-    // 监听请求最终游戏时长事件（游戏结束时）
-    const handleRequestFinalPlaytime = (event: CustomEvent) => {
-      const { gameId } = event.detail
-      const resource = items.value.find((i: any) => (i.id?.value || i.id) === gameId)
-      if (resource && gameRunningStore && gameInitialPlayTimes.value) {
-        // 获取初始 playTime（从保存的初始值获取，如果不存在则使用当前值）
-        const currentPlayTime = BaseResources.extractPrimitiveValue(resource.playTime?.value || resource.playTime) || 0
-        const initialPlayTime = gameInitialPlayTimes.value.get(gameId) || currentPlayTime
-        // 计算最终总时长
-        const totalPlayTime = gameRunningStore.getCurrentPlayTime(gameId, initialPlayTime)
-        // 更新并保存
-        if (resource.playTime && typeof resource.playTime === 'object' && 'value' in resource.playTime) {
-          resource.playTime.value = totalPlayTime
-        } else {
-          resource.playTime = totalPlayTime
-        }
-        // 清除保存的初始值
-        gameInitialPlayTimes.value.delete(gameId)
-        
-        // 注意：这里不调用保存方法，因为 GenericResourceView 是通用组件，保存逻辑由上层管理
-        // 如果需要保存，可以通过事件通知上层组件
+        const baseline = gameInitialPlayTimes.value.get(id) ?? 0
+        setGameSessionStatValue(resource, 'playTime', gameRunningStore.getCurrentPlayTime(id, baseline))
       }
     }
 
@@ -8029,7 +8315,7 @@ export default defineComponent({
       // Modern sessions are owned by the App-level listener in both renderers.
       // Keep the old path/PID consumer only for environments with no session API.
       const useLegacyGameLifecycle = !isModernGameSessionApiAvailable()
-      if (useLegacyGameLifecycle && isElectronEnvironment.value && window.electronAPI && window.electronAPI.onGameProcessEnded) {
+      if (useLegacyGameLifecycle && !batchSaveDisposed && isElectronEnvironment.value && window.electronAPI && window.electronAPI.onGameProcessEnded) {
         gameProcessEndedUnsubscribe = window.electronAPI.onGameProcessEnded((_event: unknown, data: GameProcessEndedEventPayload) => {
           handleGameProcessEnded(data)
         })
@@ -8053,26 +8339,10 @@ export default defineComponent({
         console.warn('[GenericResourceView] 未注册截图监听，条件不满足')
       }
       
-      if (useLegacyGameLifecycle) {
-        window.addEventListener('game-request-update-playtime', handleRequestUpdatePlaytime as EventListener)
-        window.addEventListener('game-request-final-playtime', handleRequestFinalPlaytime as EventListener)
-
-        // Legacy environments still use the local ID-based display/update path.
-        playtimeUpdateTimer = setInterval(() => {
-          if (supportsRunningTracking.value) {
-            const runningIds = gameRunningStore.runningGameIds
-            if (runningIds && runningIds.length > 0) {
-              runningIds.forEach((resourceId: string) => {
-                const event = new CustomEvent('game-request-update-playtime', {
-                  detail: { gameId: resourceId }
-                })
-                window.dispatchEvent(event)
-              })
-            }
-          }
-        }, 1000)
+      if (useLegacyGameLifecycle && !batchSaveDisposed) {
+        playtimeUpdateTimer = setInterval(refreshLegacyPlaytimeDisplays, 1000)
       }
-      
+
       // 组件挂载后自动运行富集批次（第22阶段：统一门禁 runEnrichmentBatch；最新批次胜出）
       // 注意：数据加载在前面已经处理了，这里的 items.value 检查是为了处理传入 props.items 的情况
       if (items.value && items.value.length > 0) {
@@ -8123,8 +8393,6 @@ export default defineComponent({
         try { (filterComposable as any).stopLocaleWatch() } catch (_) { /* 忽略 */ }
       }
 
-      window.removeEventListener('game-request-update-playtime', handleRequestUpdatePlaytime as EventListener)
-      window.removeEventListener('game-request-final-playtime', handleRequestFinalPlaytime as EventListener)
       // 进程结束事件：精确退订（幂等，不 removeAllListeners）
       if (gameProcessEndedUnsubscribe) {
         gameProcessEndedUnsubscribe()
@@ -9601,6 +9869,7 @@ export default defineComponent({
       // 且其属性多为 ref/computed，直接展开即可；以无保留前缀名称暴露引用供 methods 使用。
       ...filterComposable,
       filterComposable,
+      canAcceptResourceFilterInput: () => !workspaceTabDisposed,
       // 明确暴露 filteredItems 和 paginatedItems，确保模板能正确访问
       // 重要：使用 filterComposable.filteredGames（即 filteredItems），而不是 resourcePage.filteredItems
       // 因为 resourcePage.filteredItems 可能没有正确响应筛选变化
@@ -9850,51 +10119,28 @@ export default defineComponent({
       ]
       ;(this.$refs.baseView as any)?.showContextMenuHandler(event, { contextMenuItems: menuItems })
     },
-    // 更新筛选器数据到 App.vue（Round 5B-Fix 4：去除高频调试日志，保留必要 warn）
     updateFilterData() {
-      const getFilterDataFn = (this as any).getFilterData
-      if (getFilterDataFn && typeof getFilterDataFn === 'function') {
-        const filterData = getFilterDataFn()
-        this.publishFilterData(filterData)
-      } else {
-        console.warn('[GenericResourceView] getFilterData 方法不存在，无法更新筛选器数据')
-      }
+      if (!this.canAcceptResourceFilterInput()) return
+      this.publishFilterData(this.filterComposable.getFilterData())
     },
-    // 处理来自 App.vue 的筛选器事件（动态支持所有筛选器，完全按照 GameView 的方式）
     handleFilterEvent(event, data) {
-      const filterKey = data?.filterKey || data
-
-      // 动态获取筛选方法名
-      const filterMethodName = `filterBy${filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}`
-      const excludeMethodName = `excludeBy${filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}`
-      const clearMethodName = `clear${filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}Filter`
-
+      if (!this.canAcceptResourceFilterInput()) return
+      const filters = this.filterComposable
+      const key = typeof data === 'string' ? data : data?.filterKey
+      if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(filters.filterStates, key)) return
+      const suffix = key.charAt(0).toUpperCase() + key.slice(1)
+      let method: string
       switch (event) {
-        case 'filter-select':
-          if (this[filterMethodName] && typeof this[filterMethodName] === 'function') {
-            this[filterMethodName](data.itemName)
-            this.updateFilterData()
-          } else {
-            console.warn('[GenericResourceView] 筛选方法不存在:', filterMethodName)
-          }
-          break
-        case 'filter-exclude':
-          if (this[excludeMethodName] && typeof this[excludeMethodName] === 'function') {
-            this[excludeMethodName](data.itemName)
-            this.updateFilterData()
-          } else {
-            console.warn('[GenericResourceView] 排除方法不存在:', excludeMethodName)
-          }
-          break
-        case 'filter-clear':
-          if (this[clearMethodName] && typeof this[clearMethodName] === 'function') {
-            this[clearMethodName]()
-            this.updateFilterData()
-          } else {
-            console.warn('[GenericResourceView] 清除方法不存在:', clearMethodName)
-          }
-          break
+        case 'filter-select': method = `filterBy${suffix}`; break
+        case 'filter-exclude': method = `excludeBy${suffix}`; break
+        case 'filter-clear': method = `clear${suffix}Filter`; break
+        default: return
       }
+      if (event !== 'filter-clear' && (typeof data !== 'object' || data === null || typeof data.itemName !== 'string')) return
+      if (!Object.prototype.hasOwnProperty.call(filters, method) || typeof filters[method] !== 'function') return
+      if (event === 'filter-clear') filters[method]()
+      else filters[method](data.itemName)
+      this.updateFilterData()
     }
   },
   async mounted() {

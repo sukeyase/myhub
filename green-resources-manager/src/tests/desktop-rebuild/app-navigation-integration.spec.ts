@@ -321,6 +321,84 @@ describe('DesktopFrame 真实 App 导航集成', () => {
     expect(unmountedHost?.querySelector('.stub-notification')).toBeNull()
   })
 
+  it('真实插件事件只挂载当前插件视图，并隔离回调失败与卸载竞态', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await withRealApp(async ({ wrapper, vm, dispose }) => {
+      const navigation = (await import('../../utils/PluginNavigationManager')).default
+      const navItem = {
+        id: 'plugin-view-owner-nav',
+        name: '稳定插件入口',
+        icon: 'home',
+        pluginId: 'plugin-view-owner-test',
+        onClick: vi.fn(),
+      }
+      navigation.register(navItem)
+      await nextTick()
+      expect(vm.pluginNavigationItems.find((item) => item.id === navItem.id)).toMatchObject({
+        id: navItem.id,
+        name: navItem.name,
+        icon: navItem.icon,
+        pluginId: navItem.pluginId,
+      })
+
+      const closeSidebar = vi.spyOn(vm as any, 'closeSidebarAfterNavigation').mockImplementation(() => {})
+      expect(() => (vm as any).handlePluginNavigation({
+        id: 'sync-failure',
+        onClick() { throw new Error('sync navigation failure') },
+      })).not.toThrow()
+      ;(vm as any).handlePluginNavigation({
+        id: 'async-failure',
+        onClick: async () => { throw new Error('async navigation failure') },
+      })
+      await flushPromises()
+      expect(closeSidebar).toHaveBeenCalledTimes(2)
+
+      const mountA = vi.fn()
+      const mountB = vi.fn(async (_container: HTMLElement) => {
+        throw new Error('async view mount failure')
+      })
+      window.dispatchEvent(new CustomEvent('plugin-show-custom-view', {
+        detail: { title: 'A', content: '<span>A</span>', onMount: mountA },
+      }))
+      window.dispatchEvent(new CustomEvent('plugin-show-custom-view', {
+        detail: { title: 'B', content: '<span>B</span>', onMount: mountB },
+      }))
+      await nextTick()
+      await flushPromises()
+
+      expect(wrapper.find('.plugin-view-header h3').text()).toBe('B')
+      const body = wrapper.find('.plugin-view-body')
+      expect(body.element.innerHTML).toBe('<span>B</span>')
+      expect(mountA).not.toHaveBeenCalled()
+      expect(mountB).toHaveBeenCalledTimes(1)
+      expect(mountB).toHaveBeenCalledWith(body.element)
+      expect(consoleError).toHaveBeenCalledWith('执行插件视图 onMount 回调失败:', expect.any(Error))
+
+      const closedMount = vi.fn()
+      window.dispatchEvent(new CustomEvent('plugin-show-custom-view', {
+        detail: { title: 'closed', content: '<span>closed</span>', onMount: closedMount },
+      }))
+      ;(vm as any).closePluginView()
+      await nextTick()
+      expect(closedMount).not.toHaveBeenCalled()
+      expect(wrapper.find('.plugin-view-container').exists()).toBe(false)
+
+      navigation.unregister(navItem.id, navItem.pluginId)
+      const unmountedMount = vi.fn()
+      window.dispatchEvent(new CustomEvent('plugin-show-custom-view', {
+        detail: { title: 'unmounted', content: '<span>unmounted</span>', onMount: unmountedMount },
+      }))
+      dispose()
+      window.dispatchEvent(new CustomEvent('plugin-show-custom-view', {
+        detail: { title: 'after-unmount', content: '<span>after</span>', onMount: vi.fn() },
+      }))
+      expect((vm as any).pluginView.visible).toBe(false)
+      await nextTick()
+      await flushPromises()
+      expect(unmountedMount).not.toHaveBeenCalled()
+    })
+  })
+
   it('独立根挂载真实 GlobalDialogHost 时保留通知实例的 target 生命周期与 persistent 状态', async () => {
     vi.resetModules()
     const notificationService = (await import('../../utils/NotificationService')).default

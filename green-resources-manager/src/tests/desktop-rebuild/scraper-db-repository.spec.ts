@@ -93,7 +93,18 @@ describe('scraper database compatibility', () => {
       description: 'Imported summary',
       tags: ['测试'],
     })
-    expect(await scraper.scraperDbApplyToResource('games', 'game-a', jsonData)).toEqual({ ok: true })
+    expect(await scraper.scraperDbApplyToResource('games', 'game-a', jsonData)).toMatchObject({
+      ok: true,
+      filledFields: ['description', 'tags'],
+      committedData: {
+        id: 'game-a',
+        resourceType: 'game',
+        name: 'Same Title',
+        description: 'Imported summary',
+        isFavorite: true,
+        tags: ['测试'],
+      },
+    })
     useDatabase(archivePath, db => {
       const row = db.prepare('SELECT * FROM games WHERE id = ?').get('game-a')
       expect(row).toMatchObject({ timestamp: 'existing timestamp', version: 'legacy version' })
@@ -106,6 +117,24 @@ describe('scraper database compatibility', () => {
       expect(db.prepare('SELECT resourceType, resourceId, tagDisplay FROM resource_tags').all()).toEqual([
         { resourceType: 'games', resourceId: 'game-a', tagDisplay: '测试' },
       ])
+    })
+    const noOp = await scraper.scraperDbApplyToResource('games', 'game-a', {
+      name: 'Replacement title',
+      description: 'Replacement summary',
+      isFavorite: false,
+      tags: ['replacement'],
+    })
+    expect(noOp).toMatchObject({
+      ok: true,
+      filledFields: [],
+      committedData: {
+        id: 'game-a',
+        resourceType: 'game',
+        name: 'Same Title',
+        description: 'Imported summary',
+        isFavorite: true,
+        tags: ['测试'],
+      },
     })
     expect(await scraper.scraperDbApplyToResource('games', 'missing', jsonData)).toMatchObject({ ok: false })
     expect(await scraper.scraperDbApplyToResource('games', 'game-a', 'null')).toMatchObject({ ok: false })

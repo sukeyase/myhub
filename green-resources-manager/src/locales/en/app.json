@@ -1,9 +1,9 @@
 {
-  "title": "藏宝箱",
+  "title": "myhub (My Repository)",
   "loading": "Loading...",
   "initializing": "Initializing application...",
   "zoomTo": "Zoom to",
-  "appTitle": "藏宝箱",
+  "appTitle": "myhub (My Repository)",
   "appSubtitle": "A home for your personal collection",
   "tabCreateFailed": "Could not create tab",
   "tabCloseFailed": "Could not close tab",

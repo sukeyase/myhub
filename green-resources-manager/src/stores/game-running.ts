@@ -40,19 +40,9 @@ interface GameSessionStateWatermark {
   mutationVersion: number
 }
 
-interface SaveTask {
-  id: string
-  execute: () => Promise<void>
-  resolve: () => void
-  reject: (error: Error) => void
-  timestamp: number
-}
-
 export const useGameRunningStore = defineStore('gameRunning', () => {
   // 状态
   const runningGames = ref(new Map<string, GameRuntimeInfo>())
-  const saveQueue = ref<SaveTask[]>([])
-  const isProcessingQueue = ref(false)
   const committedGameSessionStats = ref(new Map<string, CommittedGameSessionStats>())
   const pendingGameSessions = ref(new Map<string, GameSessionBindingSnapshot>())
   const gameSessionRevision = ref(0)
@@ -861,85 +851,9 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     return runningGames.value
   }
 
-  function updateGameWindowTitles(gameId: string, titles: string[]) {
-    const game = getLegacyRuntimeEntry(gameId)?.[1]
-    if (game) {
-      const oldTitles = game.windowTitles || []
-      const allTitles = [...new Set([...oldTitles, ...titles])]
-      
-      if (allTitles.length !== oldTitles.length) {
-        game.windowTitles = allTitles
-        console.log(`✅ 更新游戏窗口标题: ${gameId}`, allTitles)
-      }
-    }
-  }
-
-  // Actions - 保存队列管理
-  function enqueueSaveTask(task: Omit<SaveTask, 'id' | 'timestamp'>): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const saveTask: SaveTask = {
-        id: `task-${Date.now()}-${Math.random()}`,
-        ...task,
-        timestamp: Date.now()
-      }
-      
-      saveQueue.value.push(saveTask)
-      console.log(`📝 保存任务已加入队列，当前队列长度: ${saveQueue.value.length}`)
-      
-      // 如果队列处理程序没有运行，启动它
-      if (!isProcessingQueue.value) {
-        processSaveQueue()
-      }
-    })
-  }
-
-  async function processSaveQueue() {
-    if (isProcessingQueue.value) {
-      return
-    }
-
-    isProcessingQueue.value = true
-    console.log('🔄 开始处理保存队列')
-
-    while (saveQueue.value.length > 0) {
-      const task = saveQueue.value.shift()
-      
-      if (!task) {
-        continue
-      }
-
-      try {
-        console.log(`💾 执行保存任务 (队列剩余: ${saveQueue.value.length})`)
-        await task.execute()
-        console.log('✅ 保存任务完成')
-        task.resolve()
-      } catch (error) {
-        console.error('❌ 保存任务失败:', error)
-        task.reject(error as Error)
-      }
-
-      // 任务之间稍作延迟，避免过于频繁的写入
-      if (saveQueue.value.length > 0) {
-        await new Promise(resolve => setTimeout(resolve, 50))
-      }
-    }
-
-    isProcessingQueue.value = false
-    console.log('✅ 保存队列处理完成')
-  }
-
-  // 清理函数（如果需要）
-  function cleanup() {
-    // 清理保存队列
-    saveQueue.value = []
-    isProcessingQueue.value = false
-  }
-
   return {
     // State
     runningGames,
-    saveQueue,
-    isProcessingQueue,
     gameSessionRevision,
     // Computed
     runningGameIds,
@@ -951,7 +865,6 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     isGameRunning,
     getRunningGame,
     getRunningGamesMap,
-    updateGameWindowTitles,
     getSessionLookupId,
     getGameSessionRuntime,
     getPendingGameSession,
@@ -963,11 +876,8 @@ export const useGameRunningStore = defineStore('gameRunning', () => {
     syncGameSessionTarget,
     connect,
     disconnect,
-    enqueueSaveTask,
-    processSaveQueue,
     getCurrentPlayTime,
     getSessionDuration,
-    cleanup
   }
 })
 

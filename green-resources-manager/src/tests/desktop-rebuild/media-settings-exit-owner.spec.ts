@@ -61,7 +61,7 @@ afterEach(() => {
 describe.each([
   { name: 'Images', component: ImageSettings, command: 'testImageSettings' as const },
   { name: 'Novels', component: NovelSettings, command: 'testNovelSettings' as const }
-])('$name accepted settings verification exit owner', ({ component, command }) => {
+])('$name accepted settings save exit owner', ({ component, command }) => {
   function fixture(saveSettings: (() => Promise<boolean>) | undefined = vi.fn().mockResolvedValue(true)) {
     const settings = settingsFixture()
     const wrapper = mount(component, { props: { settings, saveSettings }, global })
@@ -70,10 +70,8 @@ describe.each([
     return { wrapper, owner, saveSettings, run: () => owner[command]!() }
   }
 
-  it('drains save and reload, locks every UI and method ingress, and commits idempotently', async () => {
+  it('drains the acknowledged save, locks every UI and method ingress, and commits idempotently', async () => {
     const save = deferred<boolean>()
-    const reload = deferred<any>()
-    vi.mocked(saveManager.loadSettings).mockReturnValue(reload.promise)
     const f = fixture(vi.fn().mockReturnValue(save.promise))
     const accepted = f.run()
     const preparation = f.owner.prepareExit('one')
@@ -95,9 +93,7 @@ describe.each([
     expect(f.saveSettings).toHaveBeenCalledTimes(1)
     save.resolve(true)
     await flushPromises()
-    expect(saveManager.loadSettings).toHaveBeenCalledTimes(1)
-    expect(ready).toBe(false)
-    reload.resolve({ image: {} })
+    expect(saveManager.loadSettings).not.toHaveBeenCalled()
     await expect(accepted).resolves.toBe(true)
     await expect(preparation).resolves.toEqual({ ok: true })
     await expect(f.owner.commitExit('one')).resolves.toEqual({ ok: true })
@@ -105,6 +101,22 @@ describe.each([
     await expect(f.owner.prepareExit('later')).resolves.toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
     await f.run()
     expect(f.saveSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([1, 'true', { success: true }, undefined])('requires exact Boolean true ACK, rejecting %j', async ack => {
+    const f = fixture(vi.fn().mockResolvedValue(ack))
+    await expect(f.run()).resolves.toBe(false)
+    expect(notify.success).not.toHaveBeenCalled()
+    expect(saveManager.loadSettings).not.toHaveBeenCalled()
+    await expect(f.owner.prepareExit('bad-ack')).resolves.toEqual({ ok: false, code: 'SETTINGS_TEST_FAILED' })
+  })
+
+  it('finishes a confirmed save without a diagnostic reread', async () => {
+    vi.mocked(saveManager.loadSettings).mockRejectedValue(new Error('irrelevant diagnostic read'))
+    const f = fixture()
+    await expect(f.run()).resolves.toBe(true)
+    expect(saveManager.loadSettings).not.toHaveBeenCalled()
+    expect(saveManager.saveSettings).not.toHaveBeenCalled()
   })
 
   it('rejects invalid, busy, stale and unprepared attempts, and unlocks after abort', async () => {
@@ -128,11 +140,11 @@ describe.each([
     await expect(f.owner.prepareExit('two')).resolves.toEqual({ ok: true })
   })
 
-  it.each(['false', 'save-reject', 'reload-reject'])('retains %s failure until a successful retry after abort', async failure => {
+  it.each(['false', 'save-reject', 'invalid-ack'])('retains %s failure until a successful retry after abort', async failure => {
     const save = vi.fn().mockResolvedValue(true)
     if (failure === 'false') save.mockResolvedValueOnce(false)
     if (failure === 'save-reject') save.mockRejectedValueOnce(new Error('save failed'))
-    if (failure === 'reload-reject') vi.mocked(saveManager.loadSettings).mockRejectedValueOnce(new Error('reload failed'))
+    if (failure === 'invalid-ack') save.mockResolvedValueOnce({ success: true })
     const f = fixture(save)
     await expect(f.run()).resolves.toBe(false)
     await expect(f.owner.prepareExit('failed')).resolves.toEqual({ ok: false, code: 'SETTINGS_TEST_FAILED' })
@@ -163,7 +175,7 @@ describe.each([
     second.resolve(true)
     await Promise.all([command1, command2])
     await expect(retry).resolves.toEqual({ ok: true })
-    expect(saveManager.loadSettings).toHaveBeenCalledTimes(2)
+    expect(saveManager.loadSettings).not.toHaveBeenCalled()
   })
 
   it('does not let an overlapping success hide an accepted failure', async () => {
@@ -188,7 +200,7 @@ describe.each([
     await expect(preparation).resolves.toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
     save.resolve(true)
     await expect(accepted).resolves.toBe(true)
-    expect(saveManager.loadSettings).toHaveBeenCalledTimes(1)
+    expect(saveManager.loadSettings).not.toHaveBeenCalled()
     expect(notify.success).not.toHaveBeenCalled()
     expect(alertService.error).not.toHaveBeenCalled()
     await expect(f.owner.prepareExit('later')).resolves.toEqual({ ok: false, code: 'EXIT_OWNER_ENDED' })
@@ -208,13 +220,14 @@ describe.each([
     expect(notify.error).not.toHaveBeenCalled()
   })
 
-  it('uses the fallback writer only when no parent writer is supplied', async () => {
+  it('requires the parent writer and never creates a second persistence owner', async () => {
     const f = fixture()
     await f.wrapper.setProps({ saveSettings: undefined })
-    await expect(f.run()).resolves.toBe(true)
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
-    await expect(f.owner.prepareExit('final')).resolves.toEqual({ ok: true })
-    expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
+    expect(f.wrapper.get('button[class$="__test-button"]').attributes()).toHaveProperty('disabled')
+    await expect(f.run()).resolves.toBe(false)
+    expect(saveManager.saveSettings).not.toHaveBeenCalled()
+    expect(saveManager.loadSettings).not.toHaveBeenCalled()
+    await expect(f.owner.prepareExit('missing-writer')).resolves.toEqual({ ok: false, code: 'SETTINGS_TEST_FAILED' })
   })
 })
 
@@ -401,19 +414,16 @@ describe.each([
     return { wrapper, owner, child }
   }
 
-  it('saves the parent final snapshot only after accepted save and reload finish', async () => {
+  it('saves the parent final snapshot only after the accepted child save ACK', async () => {
     const f = await fixture()
     const save = deferred<boolean>()
-    const reload = deferred<any>()
     vi.mocked(saveManager.saveSettings).mockReturnValueOnce(save.promise)
-    vi.mocked(saveManager.loadSettings).mockReturnValueOnce(reload.promise)
     const accepted = f.child[command]()
     const preparation = f.owner.prepareExit('parent')
     expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
-    save.resolve(true)
     await flushPromises()
     expect(saveManager.saveSettings).toHaveBeenCalledTimes(1)
-    reload.resolve(settingsFixture())
+    save.resolve(true)
     await accepted
     await expect(preparation).resolves.toEqual({ ok: true })
     expect(saveManager.saveSettings).toHaveBeenCalledTimes(2)

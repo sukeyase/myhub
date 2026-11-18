@@ -548,7 +548,7 @@ if (!gotTheLock) {
     secureHandle(ipcMain, 'sqlite-save-resource', (event, resourceType, resource) => sqlite.saveResourceToTable(resourceType, resource, notifyResourceTagsCommitted))
     
     // 添加资源到页面索引
-    secureHandle(ipcMain, 'sqlite-add-resource-to-page', (event, pageId, resourceType, resourceId) => sqlite.addResourceToPage(pageId, resourceType, resourceId))
+    secureHandle(ipcMain, 'sqlite-add-resource-to-page', (event, pageId, resourceType, resourceIdOrCandidate) => sqlite.addResourceToPage(pageId, resourceType, resourceIdOrCandidate, notifyResourceTagsCommitted))
     
     // 保存页面资源（批量）
     secureHandle(ipcMain, 'sqlite-save-page-resources', (event, pageId, resources) => sqlite.savePageResources(pageId, resources, notifyResourceTagsCommitted))

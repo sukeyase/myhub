@@ -128,11 +128,17 @@ describe('project file cleanup build contract', () => {
     expect(lock.name).toBe(manifest.name)
     expect(lock.packages[''].name).toBe(manifest.name)
     expect(manifest.version).toBe('0.1.0')
-    expect(manifest.author).toEqual({ name: '藏宝箱' })
+    expect(manifest.author).toEqual({ name: 'myhub' })
     expect(build.appId).toBe('io.github.sukeyase.myhub')
     expect(build.nsis.guid).toBeUndefined()
-    expect(build.productName).toBe('藏宝箱')
+    expect(build.productName).toBe('myhub')
     expect(build.copyright).toBe('Copyright (c) 2026 sukeyase')
+    expect(build.extraFiles).not.toContainEqual({ from: '../LICENSE.upstream.txt', to: 'LICENSE.upstream.txt' })
+    expect(build.extraFiles).toEqual(expect.arrayContaining([
+      { from: '../LICENSE', to: 'LICENSE.application.txt' },
+      { from: '../NOTICE.md', to: 'NOTICE.md' },
+      expect.objectContaining({ from: 'src/third-party', to: 'third-party' }),
+    ]))
     expect(files).not.toContain('public/imgs/**/*')
     expect(files).not.toContain('public/pdf.worker.min.mjs')
     expect(files).toEqual(expect.arrayContaining([

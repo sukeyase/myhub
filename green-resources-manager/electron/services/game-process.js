@@ -109,7 +109,6 @@ function planOrdinaryDispatch(executablePath, directLaunchConfig) {
       ? workingDirectory.path
       : path.dirname(executablePath),
     actualExecutablePath: executablePath,
-    isFlashGame: false,
   }
 }
 
@@ -119,8 +118,42 @@ function planFlashDispatch(swfPath, playerPath) {
     args: [swfPath],
     cwd: path.dirname(swfPath),
     actualExecutablePath: playerPath,
-    isFlashGame: true,
   }
+}
+
+async function resolveFlashDispatch(swfPath) {
+  const settings = await loadSettings()
+  if (settings?.useBuiltInFlashPlayer !== false) {
+    const builtInPlayerPath = await findRufflePath()
+    if (!builtInPlayerPath) {
+      return { ok: false, error: '内置 Flash 播放器不可用，请检查 Ruffle 安装。' }
+    }
+    return { ok: true, plan: planFlashDispatch(swfPath, builtInPlayerPath) }
+  }
+
+  const customPlayerPath = typeof settings.customFlashPlayerPath === 'string'
+    ? settings.customFlashPlayerPath
+    : ''
+  if (!customPlayerPath.trim()) {
+    return {
+      ok: false,
+      error: '自定义 Flash 播放器路径未配置。',
+      flashPlayerError: {
+        type: 'no-path',
+        message: '自定义 Flash 播放器路径未配置，请到设置中填写。',
+      },
+    }
+  }
+  if (!fs.existsSync(customPlayerPath)) {
+    const message = `找不到自定义 Flash 播放器：${customPlayerPath}`
+    return {
+      ok: false,
+      error: message,
+      flashPlayerError: { type: 'path-not-found', message },
+    }
+  }
+
+  return { ok: true, plan: planFlashDispatch(swfPath, customPlayerPath) }
 }
 
 function planShortcutDispatch(shortcutPath, resolution) {
@@ -129,7 +162,6 @@ function planShortcutDispatch(shortcutPath, resolution) {
     args: resolution.arguments ? parseWindowsArgumentFragment(resolution.arguments) : [],
     cwd: resolution.workingDir || path.dirname(shortcutPath),
     actualExecutablePath: resolution.targetPath,
-    isFlashGame: false,
   }
 }
 
@@ -139,8 +171,21 @@ function planLocaleDispatch(localeEmulatorPath, executablePath) {
     args: [executablePath],
     cwd: path.dirname(executablePath),
     actualExecutablePath: localeEmulatorPath,
-    isFlashGame: false,
   }
+}
+
+function resolveLocaleDispatchPlan(localeEmulatorPath, executablePath) {
+  if (!fs.existsSync(localeEmulatorPath)) {
+    return { ok: false, error: `转区工具不存在: ${localeEmulatorPath}` }
+  }
+  if (!fs.existsSync(executablePath)) {
+    return { ok: false, error: '游戏文件不存在' }
+  }
+  if (path.extname(executablePath).toLowerCase() === '.swf') {
+    return { ok: false, error: '转区启动不支持 Flash 游戏，请使用普通启动' }
+  }
+
+  return { ok: true, plan: planLocaleDispatch(localeEmulatorPath, executablePath) }
 }
 
 function isOwnDataDescriptor(descriptor) {
@@ -2315,55 +2360,20 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
       })
       console.log('✅ 自定义启动已启动:', plan.value.command, '工作目录:', plan.value.cwd)
     } else if (isFlashGame) {
-      // Flash游戏：根据设置选择播放器
       console.log('🎮 检测到Flash游戏')
-      
-      // 加载设置
-      const settings = await loadSettings()
-      const useBuiltInFlashPlayer = settings?.useBuiltInFlashPlayer !== false // 默认为true
-      const customFlashPlayerPath = settings?.customFlashPlayerPath || ''
-      
-      let flashPlayerPath = null
-      
-      if (useBuiltInFlashPlayer) {
-        // 使用内置 Ruffle
-        console.log('📦 使用内置 Flash 播放器 (Ruffle)')
-        flashPlayerPath = await findRufflePath()
-        if (!flashPlayerPath) {
-          throw new Error('未找到内置 Ruffle。请确保 Ruffle 已正确安装到 third-party 目录。')
-        }
-      } else {
-        // 使用自定义播放器
-        console.log('🔧 使用自定义 Flash 播放器')
-        if (!customFlashPlayerPath || customFlashPlayerPath.trim() === '') {
-          // 通知主窗口显示错误（通过返回错误信息）
+
+      const selection = await resolveFlashDispatch(executablePath)
+      if (!selection.ok) {
+        if (selection.flashPlayerError) {
           const mainWindow = getMainWindow()
           if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('flash-player-error', {
-              type: 'no-path',
-              message: '已选择使用自定义 Flash 播放器，但未指定播放器路径。请在设置中配置自定义播放器路径。'
-            })
+            mainWindow.webContents.send('flash-player-error', selection.flashPlayerError)
           }
-          throw new Error('未指定自定义 Flash 播放器路径。请在设置中配置。')
         }
-        
-        // 验证自定义播放器路径
-        if (!fs.existsSync(customFlashPlayerPath)) {
-          const mainWindow = getMainWindow()
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('flash-player-error', {
-              type: 'path-not-found',
-              message: `自定义 Flash 播放器路径不存在: ${customFlashPlayerPath}`
-            })
-          }
-          throw new Error(`自定义 Flash 播放器路径不存在: ${customFlashPlayerPath}`)
-        }
-        
-        flashPlayerPath = customFlashPlayerPath
+        throw new Error(selection.error)
       }
 
-      // 使用选定的播放器运行.swf文件
-      const dispatchPlan = planFlashDispatch(executablePath, flashPlayerPath)
+      const dispatchPlan = selection.plan
       actualExecutablePath = dispatchPlan.actualExecutablePath
       gameProcess = spawnGameProcess(dispatchPlan.command, dispatchPlan.args, {
         detached: true,
@@ -2371,8 +2381,8 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
         cwd: dispatchPlan.cwd,
         env: { ...process.env }
       })
-      
-      console.log(`✅ 使用 Flash 播放器运行: ${flashPlayerPath} "${executablePath}"`)
+
+      console.log(`✅ 使用 Flash 播放器运行: ${dispatchPlan.command} "${executablePath}"`)
       console.log(`   工作目录: ${dispatchPlan.cwd}`)
     } else if (isShortcut) {
       // 快捷方式：先解析获取真实路径，然后直接启动真实程序
@@ -2498,7 +2508,7 @@ async function launchGame(executablePath, gameName, getMainWindow, launchConfig,
           const errorMessage = error.message || String(error)
           mainWindow.webContents.send('flash-player-error', {
             type: 'launch-failed',
-            message: `Flash 游戏启动失败: ${errorMessage}\n\n可能的原因：\n1. Flash 播放器路径不正确\n2. .swf文件损坏或格式不正确\n3. Flash 播放器版本不兼容`
+            message: `Flash 播放器启动失败：${errorMessage}`
           })
         }
         console.error('Flash游戏启动失败，可能的原因：')
@@ -2591,7 +2601,7 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
   if (!ticketLease.ok) return { success: false, error: ticketLease.code }
   let reservationToken = null
   try {
-    if (!localeEmulatorPath || !localeEmulatorPath.trim()) {
+    if (typeof localeEmulatorPath !== 'string' || localeEmulatorPath.trim().length === 0) {
       return { success: false, error: '未配置转区工具路径' }
     }
     if (typeof executablePath === 'string') {
@@ -2600,19 +2610,10 @@ async function launchGameWithLocale(localeEmulatorPath, executablePath, gameName
         return { success: false, error: 'GAME_ALREADY_RUNNING' }
       }
     }
-    if (!fs.existsSync(localeEmulatorPath)) {
-      return { success: false, error: `转区工具不存在: ${localeEmulatorPath}` }
-    }
-    if (!fs.existsSync(executablePath)) {
-      return { success: false, error: '游戏文件不存在' }
-    }
+    const selection = resolveLocaleDispatchPlan(localeEmulatorPath, executablePath)
+    if (!selection.ok) return { success: false, error: selection.error }
 
-    const fileExt = path.extname(executablePath).toLowerCase()
-    if (fileExt === '.swf') {
-      return { success: false, error: '转区启动不支持 Flash 游戏，请使用普通启动' }
-    }
-
-    const dispatchPlan = planLocaleDispatch(localeEmulatorPath, executablePath)
+    const dispatchPlan = selection.plan
     const gameProcess = spawnGameProcess(dispatchPlan.command, dispatchPlan.args, {
       detached: true,
       stdio: 'ignore',

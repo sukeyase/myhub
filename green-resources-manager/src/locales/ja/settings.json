@@ -124,7 +124,7 @@
     "backgroundUpdateFailedDesc": "有効なローカルの PNG、JPG、JPEG、WebP 画像を選択してください",
     "customAppTitle": "カスタムアプリタイトル",
     "customAppTitleDesc": "サイドバー上部に表示する、自分の倉庫の名前を付けます。",
-    "customAppTitlePlaceholder": "例：藏宝箱",
+    "customAppTitlePlaceholder": "例：マイコレクション（既定：myhub（マイリポジトリ））",
     "customAppSubtitle": "カスタムアプリサブタイトル",
     "customAppSubtitleDesc": "サイドバーの名前の下に、短い紹介文を添えます。",
     "customAppSubtitlePlaceholder": "例：お気に入りのコレクション",
@@ -338,13 +338,13 @@
     "qualityHigh": "高画質",
     "qualityMedium": "標準画質",
     "qualityLow": "低画質",
-    "testTitle": "設定を保存して確認",
-    "testDescription": "現在の画像設定を保存し、再読み込みして保存結果を確認します",
-    "successTitle": "画像設定の確認が完了",
-    "successDescription": "画像設定を保存して再読み込みしました。詳細はコンソールをご確認ください。",
+    "testTitle": "今すぐ保存",
+    "testDescription": "現在の画像設定を保存し、保存結果を確認します。",
+    "successTitle": "画像設定を保存しました",
+    "successDescription": "現在の画像設定を保存しました。",
     "saveFailed": "画像設定を保存できませんでした。",
     "errorTitle": "エラー",
-    "testFailed": "画像設定の確認に失敗しました: {error}"
+    "testFailed": "画像設定を保存できませんでした: {error}"
   },
   "openWith": {
     "title": "開き方",
@@ -468,13 +468,13 @@
     "fontKaiTi": "KaiTi（楷書体）",
     "fontArial": "Arial",
     "fontTimes": "Times New Roman",
-    "testTitle": "設定を保存して確認",
-    "testDescription": "現在の小説設定を保存し、再読み込みして保存結果を確認します",
-    "successTitle": "小説設定の確認が完了",
-    "successDescription": "小説設定を保存して再読み込みしました。詳細はコンソールをご確認ください。",
+    "testTitle": "今すぐ保存",
+    "testDescription": "現在の読書設定を保存し、保存結果を確認します。",
+    "successTitle": "読書設定を保存しました",
+    "successDescription": "現在の読書設定を保存しました。",
     "saveFailedTitle": "設定を保存できませんでした",
     "saveFailed": "小説設定を保存できませんでした。",
-    "testFailed": "小説設定の確認に失敗しました: {error}"
+    "testFailed": "読書設定を保存できませんでした: {error}"
   },
   "gameLaunchTools": {
     "lifecycleLabel": "カスタムランチャーの追跡対象",
