@@ -133,9 +133,9 @@ describe('project file cleanup build contract', () => {
     expect(build.nsis.guid).toBeUndefined()
     expect(build.productName).toBe('myhub')
     expect(build.copyright).toBe('Copyright (c) 2026 sukeyase')
+    expect(build.extraFiles).not.toContainEqual({ from: '../LICENSE.upstream.txt', to: 'LICENSE.upstream.txt' })
     expect(build.extraFiles).toEqual(expect.arrayContaining([
       { from: '../LICENSE', to: 'LICENSE.application.txt' },
-      { from: '../LICENSE.upstream.txt', to: 'LICENSE.upstream.txt' },
       { from: '../NOTICE.md', to: 'NOTICE.md' },
       expect.objectContaining({ from: 'src/third-party', to: 'third-party' }),
     ]))

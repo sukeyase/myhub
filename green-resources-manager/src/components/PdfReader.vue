@@ -1,4 +1,3 @@
-<!-- The PDF reader includes layout styles adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
   <div class="pdf-reader">
     <!-- PDF 工具栏（仅缩放控制） -->
@@ -342,168 +341,167 @@ export default {
 
 <style scoped>
 .pdf-reader {
+  container: pdf-reader / inline-size;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   height: 100%;
-  background: var(--bg-primary);
+  overflow: hidden;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-family-base);
 }
 
-.pdf-toolbar {
+.pdf-toolbar,
+.pdf-navigation {
   display: flex;
-  justify-content: flex-end;
+  flex: none;
   align-items: center;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-secondary);
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--surface-chrome-background, var(--bg-card));
+  border-color: var(--surface-border-color, var(--border-color));
+  border-style: solid;
+  border-width: 0;
 }
+
+.pdf-toolbar { justify-content: flex-end; border-bottom-width: 1px; }
+.pdf-navigation { justify-content: space-between; border-top-width: 1px; }
 
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-xs);
 }
 
-.btn-toolbar {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+.btn-toolbar,
+.btn-nav,
+.btn-retry {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  min-height: var(--control-min-block-size);
+  box-sizing: border-box;
+  padding: var(--spacing-xs) var(--spacing-md);
   border: 1px solid var(--border-color);
-  padding: 6px 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-md);
+  background: var(--action-secondary-bg, var(--bg-card));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
-  min-width: 32px;
-  height: 32px;
 }
 
-.btn-toolbar:hover:not(:disabled) {
-  background: var(--accent-color);
-  color: var(--action-accent-fg);
-  border-color: var(--accent-color);
-}
+.btn-toolbar { min-width: var(--control-min-block-size); padding-inline: var(--spacing-sm); }
+.btn-icon { font-size: var(--font-size-lg); line-height: 1; }
 
-.btn-toolbar:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-nav {
-  background: var(--accent-color);
-  color: var(--action-accent-fg);
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: background 0.3s ease;
-  font-size: 14px;
-  min-width: auto;
-  height: auto;
-}
-
+.btn-toolbar:hover:not(:disabled),
 .btn-nav:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--action-secondary-hover, var(--bg-tertiary));
+  border-color: var(--border-color-strong, var(--border-color));
 }
 
+.btn-toolbar:focus-visible,
+.btn-nav:focus-visible,
+.btn-retry:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.btn-toolbar:disabled,
 .btn-nav:disabled {
-  background: var(--bg-tertiary);
-  color: var(--text-tertiary);
-  cursor: not-allowed;
-  opacity: 0.6;
+  background: transparent;
+  color: var(--text-disabled);
+  border-color: var(--border-color);
+  cursor: default;
 }
 
-.zoom-info {
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  min-width: 80px;
-  text-align: center;
-}
-
-.pdf-content {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: auto;
-  padding: 20px;
-  background: var(--bg-primary);
-}
-
-.pdf-navigation {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 15px 20px;
-  border-top: 1px solid var(--border-color);
-  background: var(--bg-secondary);
-  flex-shrink: 0;
-}
-
+.zoom-info,
 .page-info {
   color: var(--text-secondary);
-  font-size: 0.9rem;
-  font-weight: 500;
-  flex: 1;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.zoom-info { min-width: 4.5em; }
+.page-info { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+.pdf-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--spacing-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .pdf-pages {
-  min-width: 100%;
-  width: max-content;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: var(--spacing-lg);
+  width: max-content;
+  min-width: 100%;
 }
 
 .pdf-page {
   display: block;
-  margin: 0 auto;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  background: white;
+  flex: none;
+  background: #fff;
+  box-shadow: var(--shadow-md);
 }
 
 .loading-content,
 .error-content {
   display: flex;
   flex-direction: column;
+  gap: var(--spacing-md);
   align-items: center;
   justify-content: center;
-  height: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-md);
   color: var(--text-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
 }
+
+.loading-content p,
+.error-content p { max-width: 100%; margin: 0; }
 
 .loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--border-color);
-  border-top: 3px solid var(--accent-color);
+  width: var(--control-min-block-size);
+  height: var(--control-min-block-size);
+  box-sizing: border-box;
+  border: 3px solid var(--border-color-strong, var(--border-color));
+  border-top-color: var(--color-primary);
   border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: 15px;
+  animation: pdf-loading 0.9s linear infinite;
 }
 
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
+@keyframes pdf-loading { to { transform: rotate(1turn); } }
 
 .btn-retry {
-  background: var(--accent-color);
-  color: var(--action-accent-fg);
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  margin-top: 10px;
-  transition: background 0.3s ease;
+  background: var(--action-primary-bg, var(--color-primary));
+  border-color: var(--action-primary-bg, var(--color-primary));
+  color: var(--action-primary-fg);
 }
 
-.btn-retry:hover {
-  background: var(--accent-hover);
+.btn-retry:hover { background: var(--action-primary-hover, var(--color-primary-hover)); }
+
+@container pdf-reader (max-width: 21rem) {
+  .pdf-toolbar,
+  .pdf-navigation { padding-inline: var(--spacing-sm); }
+  .pdf-navigation { flex-wrap: wrap; }
+  .pdf-navigation .page-info { order: -1; flex-basis: 100%; }
+  .btn-nav { flex: 1 1 auto; }
+  .pdf-content { padding: var(--spacing-sm); }
 }
 
 @media (prefers-reduced-motion: reduce) {

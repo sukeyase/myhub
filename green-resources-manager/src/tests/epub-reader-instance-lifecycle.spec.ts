@@ -4,6 +4,11 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import ePub from 'epubjs'
 import EbookReader from '../components/epub-reader-v2/EbookReader.vue'
 import { Novel } from '../configs/resources/novel'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const InstalledThemes = require('epubjs/lib/themes').default
+const InstalledContents = require('epubjs/lib/contents').default
 
 vi.mock('epubjs', () => ({ default: vi.fn() }))
 
@@ -70,6 +75,7 @@ function makeEpubInstance(ready: Promise<unknown> = Promise.resolve()) {
     select: vi.fn(),
     fontSize: vi.fn(),
     override: vi.fn(),
+    removeOverride: vi.fn(),
   }
   const rendition = {
     display: vi.fn(async (target?: string) => { if (target) currentCfi = target }),
@@ -148,6 +154,81 @@ afterEach(async () => {
 })
 
 describe('EbookReader instance lifecycle', () => {
+  it('keeps paper ink readable without an initial color override and clears custom ink on paper changes', async () => {
+    const instance = makeEpubInstance()
+    installEpubFactory(() => instance)
+    const wrapper = mountReader()
+    await flushPromises()
+
+    const reader = wrapper.vm as any
+    expect(reader.themeList[0].style.body).toEqual({ color: '#000000', background: '#ffffff' })
+    expect(instance.rendition.themes.override).not.toHaveBeenCalled()
+    reader.setFontColor('#24465e')
+    expect(instance.rendition.themes.override).toHaveBeenCalledExactlyOnceWith('color', '#24465e', true)
+    const night = reader.themeList.findIndex((theme: any) => theme.name === '夜纸')
+    reader.setTheme(night)
+    expect(instance.rendition.themes.select).toHaveBeenLastCalledWith(reader.themeList[night].key)
+    expect(instance.rendition.themes.removeOverride).toHaveBeenLastCalledWith('color')
+    expect(reader.defaultFontColor).toBe('#edf2f6')
+
+    unmountTracked(wrapper)
+    const calls = instance.rendition.themes.removeOverride.mock.calls.length
+    reader.setTheme(0)
+    reader.setFontColor('#101820')
+    expect(instance.rendition.themes.removeOverride).toHaveBeenCalledTimes(calls)
+    expect(instance.rendition.themes.override).toHaveBeenCalledTimes(1)
+  })
+
+  it('round-trips white/night/white through installed epubjs body classes while inactive paper sheets stay injected', async () => {
+    const instance = makeEpubInstance()
+    const frame = document.createElement('iframe')
+    createAttachedHost().appendChild(frame)
+    const chapterDocument = frame.contentDocument!
+    chapterDocument.head.innerHTML = '<style>body { background: #dce4e8; color: #334455; } p { color: #112233; }</style>'
+    chapterDocument.body.innerHTML = '<p style="color:#112233">Book-authored ordinary copy</p>'
+    // Use epubjs DOM/style methods without starting its unrelated page-layout observers.
+    const contents = Object.assign(Object.create(InstalledContents.prototype), {
+      document: chapterDocument, content: chapterDocument.body, window: frame.contentWindow,
+    })
+    const themes = new InstalledThemes({
+      getContents: () => [contents], hooks: { content: { register: vi.fn() } },
+    })
+    instance.rendition.themes = themes
+    installEpubFactory(() => instance)
+    const wrapper = mountReader()
+    await flushPromises()
+    const reader = wrapper.vm as any
+    const night = reader.themeList.findIndex((theme: any) => theme.name === '夜纸')
+    const paper = () => {
+      const body = frame.contentWindow!.getComputedStyle(chapterDocument.body)
+      return [body.backgroundColor, body.color]
+    }
+
+    expect(chapterDocument.body.classList.contains('myhub-paper-white')).toBe(true)
+    const authoredParagraphStyle = chapterDocument.querySelector('p')!.getAttribute('style')
+    expect(paper()).toEqual(['#ffffff', '#000000'])
+    reader.setTheme(night)
+    expect(chapterDocument.body.classList.contains('myhub-paper-night')).toBe(true)
+    expect(paper()).toEqual(['#202a34', '#edf2f6'])
+    reader.setFontColor('#24465e')
+    expect(paper().slice(1)).toEqual(['#24465e'])
+    reader.setTheme(0)
+    expect(reader.defaultTheme).toBe(0)
+    expect(chapterDocument.body.classList.contains('myhub-paper-night')).toBe(false)
+    expect(paper()).toEqual(['#ffffff', '#000000'])
+    expect(chapterDocument.head.querySelectorAll('style').length).toBeGreaterThanOrEqual(3)
+    for (const theme of reader.themeList) {
+      expect(theme.key).toMatch(/^myhub-paper-[a-z]+$/)
+      expect(Object.keys(themes._themes[theme.key].rules).every(selector => selector === (`body.${theme.key}`))).toBe(true)
+    }
+    // Removing the selected class exposes the book's CSS again: no unscoped paper rule remains.
+    themes.select('default')
+    expect(paper()).toEqual(['#dce4e8', '#334455'])
+    expect(instance.rendition.currentLocation().start.cfi).toBe('initial')
+    expect(chapterDocument.querySelector('p')!.getAttribute('style')).toBe(authoredParagraphStyle)
+    expect(instance.book.destroy).not.toHaveBeenCalled()
+  })
+
   it('enables chapter links and page navigation before progress locations are generated', async () => {
     const pendingLocations = deferred<unknown[]>()
     const instance = makeEpubInstance()

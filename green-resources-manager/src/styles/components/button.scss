@@ -1,251 +1,159 @@
-// 按钮组件样式 - 可复用
-.btn {
-  padding: var(--control-padding-block) var(--control-padding-inline);
-  border-radius: var(--radius-md);
-  font-size: var(--control-font-size);
-  font-weight: var(--control-action-font-weight);
-  line-height: var(--control-line-height);
-  min-height: var(--control-min-block-size);
-  cursor: pointer;
-  transition: all var(--transition-base);
-  border: none;
+// Public action classes also serve native controls rendered by plugins.
+// Each action owns its surface variables; nested actions never inherit a role.
+$action-controls: '.btn', '.btn-primary', '.btn-secondary', '.btn-confirm', '.btn-cancel',
+  '.btn-danger', '.btn-select-file', '.btn-play', '.btn-edit', '.btn-remove', '.btn-tertiary',
+  '.btn-sm', '.btn-lg', '.btn-close', 'button.btn-icon', 'a.btn-icon', '[role="button"].btn-icon';
+
+#{$action-controls} {
+  --_action-fill: var(--action-secondary-bg);
+  --_action-hover: var(--action-secondary-hover);
+  --_action-active: color-mix(in srgb, var(--color-primary) 23%, var(--bg-card));
+  --_action-ink: var(--action-secondary-fg);
+  --_action-edge: var(--action-secondary-border);
+  --_action-hover-edge: var(--color-primary);
+
   display: inline-flex;
+  box-sizing: border-box;
   align-items: center;
   justify-content: center;
   gap: var(--spacing-sm);
-  white-space: nowrap;
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-}
-
-// 主要按钮
-.btn-primary {
-  background: var(--color-primary);
-  color: var(--action-primary-fg);
-
-  &:hover:not(:disabled) {
-    background: var(--color-primary-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px var(--shadow-medium);
-  }
-
-  &:active:not(:disabled) {
-    background: var(--color-primary-active);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-  }
-}
-
-// 次要按钮
-.btn-secondary {
-  background: var(--action-secondary-bg);
-  color: var(--action-secondary-fg);
-  border: 1px solid var(--action-secondary-border);
-
-  &:hover:not(:disabled) {
-    background: var(--bg-tertiary);
-    border-color: var(--color-primary);
-  }
-}
-
-// 取消按钮
-.btn-cancel {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-
-  &:hover:not(:disabled) {
-    background: var(--bg-tertiary);
-  }
-}
-
-// 确认按钮
-.btn-confirm {
-  background: var(--color-primary);
-  color: var(--action-primary-fg);
-
-  &:hover:not(:disabled) {
-    background: var(--color-primary-hover);
-  }
-
-  &:active:not(:disabled) {
-    background: var(--color-primary-active);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-  }
-}
-
-// 危险按钮
-.btn-danger {
-  background: var(--danger-color);
-  color: white;
-
-  &:hover:not(:disabled) {
-    background: #e53e3e;
-  }
-}
-
-// 文件选择按钮
-.btn-select-file {
+  max-inline-size: 100%;
+  min-width: 0;
+  min-height: var(--control-min-block-size);
   padding: var(--control-padding-block) var(--control-padding-inline);
-  border: 1px solid var(--border-color);
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  border: 1px solid var(--_action-edge);
+  border-radius: var(--radius-md);
+  background: var(--_action-fill);
+  color: var(--_action-ink);
+  font-family: inherit;
   font-size: var(--control-font-size);
   font-weight: var(--control-action-font-weight);
   line-height: var(--control-line-height);
-  min-height: var(--control-min-block-size);
-  transition: all var(--transition-base);
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast), opacity var(--transition-fast);
 
-  &:hover:not(:disabled) {
-    background: var(--bg-tertiary);
-    border-color: var(--color-primary);
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
 
-  &:disabled {
+  &:active:not(:disabled):not([aria-disabled="true"]),
+  &[aria-pressed="true"]:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--_action-active);
+  }
+
+  &:disabled,
+  &[aria-disabled="true"] {
     opacity: 0.5;
     cursor: not-allowed;
   }
 }
 
-// 按钮尺寸变体
+@media (hover: hover) {
+  #{$action-controls} {
+    &:hover:not(:active):not([aria-pressed="true"]):not(:disabled):not([aria-disabled="true"]) {
+      background: var(--_action-hover);
+      border-color: var(--_action-hover-edge);
+    }
+  }
+}
+
+.btn-primary,
+.btn-confirm,
+.btn-play {
+  --_action-fill: var(--color-primary);
+  --_action-hover: var(--color-primary-hover);
+  --_action-active: var(--color-primary-active);
+  --_action-ink: var(--action-primary-fg);
+  --_action-edge: transparent;
+}
+
+.btn-cancel,
+.btn-edit,
+.btn-select-file {
+  --_action-fill: var(--bg-input);
+  --_action-edge: var(--border-color-input);
+}
+
+.btn-danger,
+.btn-remove {
+  --_action-fill: color-mix(in srgb, var(--status-error) 12%, var(--bg-card));
+  --_action-hover: color-mix(in srgb, var(--status-error) 20%, var(--bg-card));
+  --_action-active: color-mix(in srgb, var(--status-error) 30%, var(--bg-card));
+  --_action-edge: color-mix(in srgb, var(--status-error) 60%, var(--border-color));
+  --_action-hover-edge: var(--status-error);
+  --_action-ink: var(--text-primary);
+
+  &:focus-visible {
+    outline-color: var(--status-error);
+  }
+}
+
+.btn-tertiary,
+.btn-close {
+  --_action-fill: transparent;
+  --_action-ink: var(--text-secondary);
+  --_action-edge: transparent;
+}
+
+.btn-play {
+  flex: 1 1 auto;
+}
+
+// Size modifiers change density without reducing the shared hit target.
 .btn-sm {
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-xs) var(--spacing-sm);
   font-size: var(--font-size-sm);
 }
 
 .btn-lg {
-  padding: var(--spacing-lg) var(--spacing-2xl);
+  padding: var(--spacing-md) var(--spacing-xl);
   font-size: var(--font-size-md);
 }
 
-// 图标按钮
+// A span.btn-icon is an adornment, not another interactive surface.
 .btn-icon {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-// 关闭按钮 - 用于对话框和模态框
-.btn-close {
-  background: none;
-  border: none;
-  font-size: 1.5rem;
-  cursor: pointer;
-  color: var(--text-secondary);
-  padding: 5px;
-  border-radius: 4px;
-  transition: all 0.3s ease;
-  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  line-height: 1;
+}
 
-  &:hover {
-    background: var(--bg-tertiary);
-    color: var(--text-primary);
+button.btn-icon,
+a.btn-icon,
+[role="button"].btn-icon,
+.btn-close {
+  flex: none;
+  inline-size: var(--control-min-block-size);
+  aspect-ratio: 1;
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #{$action-controls} {
+    transition: none;
   }
 }
 
-// 播放/开始按钮 - 用于播放视频、开始阅读、开始游戏等
-.btn-play {
-  background: var(--color-primary);
-  color: var(--action-primary-fg);
-  border: none;
-  padding: var(--control-padding-block) var(--control-padding-inline);
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: var(--control-font-size);
-  font-weight: var(--control-action-font-weight);
-  line-height: var(--control-line-height);
-  min-height: var(--control-min-block-size);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  transition: background 0.3s ease;
-  flex: 1;
-  justify-content: center;
+@media (forced-colors: active) {
+  #{$action-controls} {
+    border-color: ButtonText;
 
-  &:hover:not(:disabled) {
-    background: var(--color-primary-hover);
+    &:focus-visible {
+      outline-color: Highlight;
+    }
+
+    &:disabled,
+    &[aria-disabled="true"] {
+      color: GrayText;
+      border-color: GrayText;
+      opacity: 1;
+    }
   }
-
-  &:active:not(:disabled) {
-    background: var(--color-primary-active);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
-  }
-}
-
-// 编辑按钮 - 用于编辑信息
-.btn-edit {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  padding: var(--control-padding-block) var(--control-padding-inline);
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: var(--control-font-size);
-  font-weight: var(--control-action-font-weight);
-  line-height: var(--control-line-height);
-  min-height: var(--control-min-block-size);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  transition: all 0.3s ease;
-
-  &:hover:not(:disabled) {
-    background: var(--bg-secondary);
-  }
-}
-
-// 删除按钮 - 用于删除操作
-.btn-remove {
-  background: #fee2e2;
-  color: #dc2626;
-  border: 1px solid #fecaca;
-  padding: var(--control-padding-block) var(--control-padding-inline);
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: var(--control-font-size);
-  font-weight: var(--control-action-font-weight);
-  line-height: var(--control-line-height);
-  min-height: var(--control-min-block-size);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  transition: all 0.3s ease;
-
-  &:hover:not(:disabled) {
-    background: #fecaca;
-  }
-}
-
-
-.btn-tertiary {
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid transparent;
-  &:hover:not(:disabled) { background: var(--action-secondary-bg); color: var(--text-primary); }
-}
-:is(.btn, .btn-secondary, .btn-cancel, .btn-select-file, .btn-tertiary):focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
@@ -149,6 +149,12 @@ const ResourceContextPanelSlotStub = defineComponent({
 const wrappers = new Set<VueWrapper>()
 const stores: Array<ReturnType<typeof useGameRunningStore>> = []
 let previousElectronApi: PropertyDescriptor | undefined
+
+function terminationConfirm() {
+  const button = document.querySelector<HTMLButtonElement>('.resource-terminate-dialog .fun-button--danger')
+  if (!button) throw new Error('The termination confirmation is not visible')
+  return new DOMWrapper(button)
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -777,7 +783,7 @@ describe('GenericResourceView game-session integration', () => {
     expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
 
     mounted.store.applyGameSessionSnapshot(replacement)
-    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await terminationConfirm().trigger('click')
     await flushPromises()
     expect(toast).toHaveBeenCalledWith(
       'warning',
@@ -805,7 +811,7 @@ describe('GenericResourceView game-session integration', () => {
     })
     const terminationReply = deferred<{ success: true; session: GameSessionSnapshot }>()
     mounted.api.terminateGameSession.mockReturnValueOnce(terminationReply.promise)
-    const confirmPromise = mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    const confirmPromise = terminationConfirm().trigger('click')
     await flushPromises()
 
     const newest = makeSnapshot(GAME_REF, 'newest-session', {
@@ -866,7 +872,7 @@ describe('GenericResourceView game-session integration', () => {
       binding: 'manual',
       canTerminate: false,
     }))
-    await mounted.wrapper.find('.modal-overlay .btn-confirm').trigger('click')
+    await terminationConfirm().trigger('click')
     await flushPromises()
 
     expect(mounted.api.terminateGameSession).not.toHaveBeenCalled()
@@ -880,7 +886,7 @@ describe('GenericResourceView game-session integration', () => {
     mounted.wrapper.vm.handleDetailAction('terminate', game)
     expect(mounted.wrapper.vm.showTerminateConfirmDialog).toBe(true)
     await nextTick()
-    const detailConfirmButton = mounted.wrapper.find('.modal-overlay .btn-confirm')
+    const detailConfirmButton = terminationConfirm()
     expect(detailConfirmButton.exists()).toBe(true)
     mounted.store.applyGameSessionSnapshot(makeSnapshot(GAME_REF, 'manual-session', {
       runtimeSequence: 7,
@@ -888,7 +894,7 @@ describe('GenericResourceView game-session integration', () => {
       canTerminate: false,
     }))
     await nextTick()
-    const changedCapabilityConfirmButton = mounted.wrapper.find('.modal-overlay .btn-confirm')
+    const changedCapabilityConfirmButton = terminationConfirm()
     expect(changedCapabilityConfirmButton.exists()).toBe(true)
     await changedCapabilityConfirmButton.trigger('click')
     await flushPromises()

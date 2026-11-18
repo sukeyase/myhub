@@ -61,7 +61,7 @@ vi.mock('../../utils/ConfirmService.ts', () => ({
   default: { confirm: vi.fn() },
 }))
 
-function mountDatabase(tables: Array<{ tableName: string; rows: Array<Record<string, unknown>> }>) {
+function mountDatabase(tables: Array<{ tableName: string; rows: Array<Record<string, unknown>> }>, attachTo?: HTMLElement) {
   const api = {
     sqliteGetAllTablesData: vi.fn(async () => ({ ok: true, tables })),
     sqliteSaveResource: vi.fn(async () => ({ ok: true })),
@@ -70,6 +70,7 @@ function mountDatabase(tables: Array<{ tableName: string; rows: Array<Record<str
   vi.stubGlobal('electronAPI', api)
   vi.clearAllMocks()
   const wrapper = mount(DatabaseView, {
+    attachTo,
     global: {
       mocks: { $t: (key: string) => key },
       stubs: { AppPageHeader: { template: '<header><slot name="actions" /></header>' }, AppStateBlock: true, VueJsonPretty: true },
@@ -83,6 +84,42 @@ async function setEditing(wrapper: VueWrapper) {
 }
 
 describe('database page write ownership', () => {
+  it('keeps native scrolling focus and table selection available while protected rows remain read only', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const { wrapper, api } = mountDatabase([
+      { tableName: 'achievements', rows: [{ id: 'protected', value: 'saved' }] },
+      { tableName: 'games', rows: [{ id: 'game', value: 'local' }] },
+    ], host)
+    try {
+      await flushPromises()
+      const navigation = wrapper.get('nav[aria-label="数据库表"]')
+      expect(navigation.get('[data-table-index="0"]').attributes('aria-pressed')).toBe('true')
+      const region = wrapper.get<HTMLElement>('.table-wrap[role="region"]')
+      expect(region.attributes('aria-label')).toBe('achievements 数据表')
+      expect(region.attributes('tabindex')).toBe('0')
+      region.element.focus()
+      expect(document.activeElement).toBe(region.element)
+      await setEditing(wrapper)
+      const table = wrapper.getComponent(DataTable)
+      expect(table.props('editable')).toBe(false)
+      expect(table.props('showDelete')).toBe(false)
+      await table.get('td').trigger('dblclick')
+      expect(table.find('input, textarea').exists()).toBe(false)
+
+      await navigation.get('[data-table-index="1"]').trigger('click')
+      expect(navigation.get('[data-table-index="1"]').attributes('aria-pressed')).toBe('true')
+      expect(wrapper.get('.table-wrap').attributes('aria-label')).toBe('games 数据表')
+      expect(wrapper.getComponent(DataTable).props('editable')).toBe(true)
+      expect(api.sqliteSaveResource).not.toHaveBeenCalled()
+      expect(api.sqliteDeleteResource).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      host.remove()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it.each(['edit', 'delete'] as const)('discards a pending %s when the active table changes', async kind => {
     const row = { id: 'same', jsonData: '{"name":"game"}' }
     const { wrapper, api } = mountDatabase([

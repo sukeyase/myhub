@@ -474,70 +474,78 @@ export default {
 
 <style scoped>
 .achievement-view {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
+  container: achievements / inline-size;
+  display: grid;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  color: var(--text-primary);
 }
 
 .achievement-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  min-inline-size: 0;
+  min-block-size: 0;
   overflow: hidden;
 }
 
-
-
 .achievement-body {
-  flex: 1;
-  padding: 20px;
-  overflow-y: auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--spacing-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
-/* 成就统计样式 */
 .achievement-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 16px;
-  margin-bottom: 32px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-md);
+  margin-block-end: var(--spacing-xl);
+  padding-block: var(--spacing-md);
+  border-block-end: 1px solid var(--border-color);
 }
 
 .stat-item {
-  text-align: center;
-  padding: 20px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  transition: all 0.3s ease;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  min-inline-size: 0;
+  padding: var(--spacing-sm) var(--spacing-md);
 }
 
-.stat-item:hover {
-  background: var(--bg-hover);
-  border-color: var(--accent-color);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-}
+.stat-item + .stat-item { border-inline-start: 1px solid var(--border-color); }
 
 .stat-number {
-  font-size: 2rem;
-  font-weight: 700;
-  color: var(--accent-color);
-  line-height: 1;
-  margin-bottom: 8px;
+  color: var(--color-primary);
+  font-size: clamp(1.5rem, 5cqi, 2.25rem);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .stat-label {
-  font-size: 0.9rem;
   color: var(--text-secondary);
-  font-weight: 500;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-base);
 }
 
-/* 成就列表样式 */
 .achievement-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid;
+  gap: var(--spacing-md);
+  min-inline-size: 0;
+}
+
+@container achievements (max-width: 22rem) {
+  .achievement-body { padding: var(--spacing-md); }
+  .achievement-stats { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .stat-item { flex-direction: row; align-items: baseline; justify-content: space-between; }
+  .stat-item + .stat-item { border-inline-start: 0; border-block-start: 1px solid var(--border-color); }
 }
 
 /* Full B/module/page selectors keep this consumer-only override out of other themes and routes. */

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { compileStyle, parse } from '@vue/compiler-sfc'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { compile as compileSass } from 'sass'
+import { compileString as compileSass } from 'sass'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 type SettingsComponent = {
@@ -49,7 +50,10 @@ function installProductionStyleFixture(scopeId: string): HTMLStyleElement {
   const style = document.createElement('style')
   style.dataset.settingsLegacySelectorFixture = 'true'
   style.textContent = [
-    ...layoutStylePaths.map(path => compileSass(path).css),
+    ...layoutStylePaths.map(path => compileSass(
+      `:where(.plugin-view-body) {\n${readFileSync(path, 'utf8')}\n}`,
+      { url: pathToFileURL(path) },
+    ).css),
     compiledPageStyle.code,
   ].join('\n')
   document.head.append(style)
@@ -58,6 +62,7 @@ function installProductionStyleFixture(scopeId: string): HTMLStyleElement {
 
 function createLegacyControls() {
   const root = document.createElement('div')
+  root.className = 'plugin-view-body'
   const contentHeader = document.createElement('div')
   const activeNavItem = document.createElement('div')
   const navIcon = document.createElement('span')
@@ -166,13 +171,13 @@ describe('SettingsView legacy selector isolation', () => {
         categoryIcon.matches('.nav-icon'),
       ],
       settingsComputedStyles: {
-        contentHeaderShadow: window.getComputedStyle(contentHeader).boxShadow,
+        contentHeaderDisplay: window.getComputedStyle(contentHeader).display,
         activeCategoryShadow: window.getComputedStyle(activeCategory).boxShadow,
         categoryIconWidth: window.getComputedStyle(categoryIcon).width,
         settingsRailTextAlign: window.getComputedStyle(settingsRail).textAlign,
       },
       legacyControlStyles: {
-        contentHeaderShadow: window.getComputedStyle(legacyControls.contentHeader).boxShadow,
+        contentHeaderDisplay: window.getComputedStyle(legacyControls.contentHeader).display,
         activeNavShadow: window.getComputedStyle(legacyControls.activeNavItem).boxShadow,
         navIconWidth: window.getComputedStyle(legacyControls.navIcon).width,
         sidebarHeaderTextAlign: window.getComputedStyle(legacyControls.sidebarHeader).textAlign,
@@ -186,12 +191,14 @@ describe('SettingsView legacy selector isolation', () => {
     expect(activeCategory.matches('button.settings-category--active')).toBe(true)
     expect(categoryIcon.matches('.settings-category__icon')).toBe(true)
     expect(observations.legacyControlStyles).toEqual({
-      contentHeaderShadow: expect.stringContaining('0 2px 4px'),
-      activeNavShadow: expect.stringContaining('inset 0 0 10px'),
-      navIconWidth: '30px',
+      contentHeaderDisplay: 'grid',
+      activeNavShadow: '',
+      navIconWidth: '28px',
       sidebarHeaderTextAlign: 'center',
     })
-    expect(observations.settingsComputedStyles.contentHeaderShadow).not.toContain('0 2px 4px')
+    expect(observations.settingsComputedStyles.contentHeaderDisplay).not.toBe(
+      observations.legacyControlStyles.contentHeaderDisplay,
+    )
     expect(observations.settingsComputedStyles.activeCategoryShadow).not.toContain('inset 0 0 10px')
     expect(observations.settingsComputedStyles.categoryIconWidth).not.toBe(
       observations.legacyControlStyles.navIconWidth,

@@ -1,366 +1,287 @@
-/* Plugin navigation includes layout styles adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. */
-// 侧边栏样式
+// Public navigation classes for HTML mounted inside .plugin-view-body.
+// The app shell owns its own navigation; main.scss scopes this adapter to plugins.
 .sidebar {
+  --plugin-nav-fg: var(--sidebar-text);
+  --plugin-nav-muted: color-mix(in srgb, var(--plugin-nav-fg) 72%, transparent);
+  --plugin-nav-hover: color-mix(in srgb, var(--plugin-nav-fg) 9%, transparent);
+  --plugin-nav-selected: color-mix(in srgb, var(--plugin-nav-fg) 15%, transparent);
+  position: fixed;
+  top: 40px;
   min-width: 280px;
-  background: linear-gradient(135deg, var(--sidebar-bg-start) 0%, var(--sidebar-bg-end) 100%);
-  color: var(--sidebar-text);
+  height: calc(100vh - 40px);
   display: flex;
   flex-direction: column;
-  box-shadow: 2px 0 10px var(--shadow-light);
-  position: fixed;
-  top: 40px; /* 标签栏高度，避免被标签栏遮挡 */
-  height: calc(100vh - 40px); /* 减去标签栏高度：固定整体高度 */
-  /* R5 修复：整体不滚动——由中间 nav-menu 独立滚动，nav-footer 固定底部 */
   overflow: hidden;
-  transition: box-shadow var(--transition-slow) ease;
+  color: var(--plugin-nav-fg);
+  background: var(--bg-sidebar);
+  box-shadow: var(--shadow-md);
 }
 
 .sidebar-header {
-  padding: 20px 15px 15px 15px;
+  display: grid;
+  justify-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-lg);
+  border-bottom: 1px solid color-mix(in srgb, var(--plugin-nav-fg) 16%, transparent);
   text-align: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
 
   h1 {
-    font-size: 1.5rem;
-    font-weight: 700;
-    margin-bottom: 5px;
-    background: linear-gradient(45deg, #fff, #f0f0f0);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
+    margin: 0;
+    color: inherit;
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
   }
 
   p {
-    font-size: 0.8rem;
-    opacity: 0.8;
-    color: rgba(255, 255, 255, 0.9);
-    margin-bottom: 2px;
+    margin: 0;
+    color: var(--plugin-nav-muted);
+    font-size: var(--font-size-sm);
   }
 }
 
-// 品牌区 header 版本号（从 App.vue scoped 迁移；作用域收窄到 .sidebar，避免全局泄漏）
 .sidebar .version {
-  font-size: 0.75rem;
-  color: rgba(255, 255, 255, 0.9);
   margin: 0;
-  opacity: 0.8;
-  font-weight: 400;
+  color: var(--plugin-nav-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+}
+
+// The middle list remains the scroll owner; the header and footer never shrink.
+.sidebar-header,
+.nav-footer {
+  flex-shrink: 0;
 }
 
 .nav-menu {
-  list-style: none;
-  padding: 20px 0;
-  flex: 1;
-  /* R5 修复：中间导航区独立滚动——展开子菜单后所有核心入口可滚动访问；
-     800px 窗口高度与 125%/150% Windows 缩放下 footer 始终固定在底部 */
-  overflow-y: auto;
+  flex: 1 1 0;
   min-height: 0;
+  margin: 0;
+  padding: var(--spacing-sm);
+  overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 
+  &,
   li {
     list-style: none;
   }
 }
 
-// 第21阶段 Round 3：导航分组标题（11px 半透明小字，navGroups 驱动）
 .nav-group-title {
-  padding: 16px 20px 6px 20px;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: rgba(255, 255, 255, 0.45);
+  padding: var(--spacing-lg) var(--spacing-sm) var(--spacing-xs);
+  color: var(--plugin-nav-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--letter-spacing-title);
   user-select: none;
   pointer-events: none;
-  list-style: none;
 }
 
-// 侧边栏窄模式（<200px）：隐藏分组标题
-.sidebar-narrow .nav-group-title {
-  display: none;
-}
-
-// 导航项包装器
 .nav-item-wrapper {
-  margin: 2px 0;
+  margin-block: var(--spacing-xs);
 }
 
-.nav-item {
+.nav-item,
+.settings-item,
+.messages-item {
+  --plugin-nav-depth: 0;
   display: flex;
   align-items: center;
-  padding: 12px 20px;
+  gap: var(--spacing-sm);
+  min-height: var(--control-min-block-size);
+  padding: var(--spacing-sm) var(--spacing-md);
+  padding-inline-start: calc(var(--spacing-md) + var(--plugin-nav-depth) * var(--spacing-xl));
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  color: inherit;
   cursor: pointer;
-  transition: all var(--transition-slow) ease;
-  border-left: 3px solid transparent;
-  position: relative;
+  transition: background-color var(--duration-fast), border-color var(--duration-fast);
 
   &:hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-left-color: rgba(255, 255, 255, 0.5);
+    background: var(--plugin-nav-hover);
   }
 
   &.active {
-    background: rgba(255, 255, 255, 0.15);
-    border-left-color: #fff;
-    box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.1);
+    background: var(--plugin-nav-selected);
+    border-color: color-mix(in srgb, var(--plugin-nav-fg) 26%, transparent);
+    font-weight: var(--font-weight-semibold);
   }
 }
 
-// 展开箭头统一样式（所有层级统一）
+.nav-item:focus-visible,
+.settings-item:focus-visible,
+.messages-item:focus-visible,
+.nav-arrow:focus-visible,
+.nav-item-content:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
 .nav-arrow {
-  margin-left: auto;
-  font-size: 0.75rem;
-  transition: transform var(--transition-slow) ease, opacity var(--transition-slow) ease;
-  opacity: 0.7;
-  color: rgba(255, 255, 255, 0.8);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 2rem;
+  min-height: 2rem;
+  margin-inline-start: auto;
+  padding: var(--spacing-xs);
+  border-radius: var(--radius-md);
+  color: var(--plugin-nav-muted);
+  font-size: var(--font-size-sm);
   cursor: pointer;
-  padding: 4px 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
   user-select: none;
-  flex-shrink: 0;
-  
+  transition: transform var(--duration-base) var(--ease-out), color var(--duration-fast);
+
   &:hover {
-    opacity: 1;
-    color: rgba(255, 255, 255, 1);
+    color: var(--plugin-nav-fg);
   }
-  
+
   &.expanded {
     transform: rotate(90deg);
   }
 }
 
-
-// 子菜单项
 .nav-item-child {
-  padding-left: 50px; // 增加缩进
-  font-size: 0.95rem;
-  
-  .nav-icon {
-    font-size: 1.3rem;
-    margin-right: 12px;
-  }
-  
-  // 子菜单项中的展开箭头也使用统一样式
-  .nav-arrow {
-    margin-left: auto;
-  }
+  --plugin-nav-depth: 1;
 }
 
-// 三级子菜单项（管理页面）
 .nav-item-grandchild {
-  padding-left: 80px !important; // 更多缩进
-  font-size: 0.9rem;
-  
-  .nav-icon {
-    font-size: 1.2rem;
-    margin-right: 10px;
-  }
+  --plugin-nav-depth: 2;
 }
 
-// 子菜单容器
 .nav-submenu {
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height var(--transition-slow) ease;
-  list-style: none;
-  padding: 0;
+  display: none;
   margin: 0;
-  
+  padding: 0;
+  list-style: none;
+
   &.expanded {
-    max-height: 1000px; // 足够大的值以容纳所有子项
+    display: block;
   }
-  
+
   .nav-item {
-    margin: 1px 0;
+    margin-block: var(--spacing-xs);
   }
 }
 
-// 二级子菜单（资源主页下的管理页面）
 .nav-submenu-level2 {
-  padding-left: 0;
-  
-  .nav-item {
-    margin: 1px 0;
-  }
+  padding-inline-start: 0;
 }
 
-// 子菜单项包装器
 .nav-submenu-item {
   list-style: none;
 }
 
-// 父级菜单项内容区域（可点击导航）
 .nav-item-content {
-  flex: 1;
   display: flex;
+  flex: 1 1 0;
   align-items: center;
+  gap: var(--spacing-sm);
+  min-width: 0;
 }
 
-.nav-icon {
-  font-size: 1.5rem;
-  margin-right: 15px;
-  width: 30px;
-  text-align: center;
-}
-
-// 第21阶段 Round 3：批量导入图标（CSS 占位，无 Emoji）
+.nav-icon,
 .nav-icon-import {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  margin-right: 15px;
-  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: var(--font-size-lg);
 }
 
 .nav-icon-import-arrow {
-  display: block;
+  position: relative;
   width: 0;
   height: 0;
-  border-left: 6px solid transparent;
-  border-right: 6px solid transparent;
-  border-top: 8px solid currentColor;
-  position: relative;
-}
+  border-inline: 0.3rem solid transparent;
+  border-block-start: 0.4rem solid currentColor;
 
-.nav-icon-import-arrow::before {
-  content: '';
-  position: absolute;
-  top: -14px;
-  left: -10px;
-  width: 20px;
-  height: 10px;
-  border: 2px solid currentColor;
-  border-top: none;
-  border-radius: 0 0 3px 3px;
+  &::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -0.5rem;
+    inset-block-start: -0.75rem;
+    width: 1rem;
+    height: 0.5rem;
+    border: 1.5px solid currentColor;
+    border-block-start: 0;
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  }
 }
 
 .nav-text {
-  font-size: 1.1rem;
-  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
 }
 
-// 导航栏底部按钮（R5：固定在底部，不随 nav-menu 滚动）
 .nav-footer {
-  padding: 20px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm);
+  border-top: 1px solid color-mix(in srgb, var(--plugin-nav-fg) 16%, transparent);
 
   .version {
+    padding-block: var(--spacing-xs);
     text-align: center;
-    font-size: 0.7rem;
-    opacity: 0.4;
-    color: rgba(255, 255, 255, 0.8);
-    margin: 0;
-    padding: 4px 0 0 0;
     user-select: none;
   }
 }
 
-.settings-item,
-.messages-item {
-  display: flex;
-  align-items: center;
-  padding: 12px 20px;
-  cursor: pointer;
-  transition: all var(--transition-slow) ease;
-  border-left: 3px solid transparent;
-  margin: 2px 0;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-left-color: rgba(255, 255, 255, 0.5);
-  }
-
-  &.active {
-    background: rgba(255, 255, 255, 0.15);
-    border-left-color: #fff;
-    box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.1);
-  }
-}
-
-// 滚动条美化（R5：作用于独立滚动的 nav-menu）
 .nav-menu::-webkit-scrollbar {
-  width: 6px;
+  width: var(--scrollbar-width-sub);
 }
 
 .nav-menu::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 3px;
+  background: transparent;
 }
 
 .nav-menu::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.3);
-  border-radius: 3px;
-  transition: background-color var(--transition-slow) ease;
+  background: color-mix(in srgb, var(--plugin-nav-fg) 30%, transparent);
+  border-radius: var(--radius-pill);
 }
 
 .nav-menu::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: color-mix(in srgb, var(--plugin-nav-fg) 52%, transparent);
 }
 
-// ============================================================================
-// Round 23A-16：从 App.vue scoped 迁移的导航子树结构样式（AppSidebar 及其子组件
-// AppBrandMark / AppNavMenu / AppUserSummaryCard 共同命中；不重复定义，只做结构等价迁移）
-// ============================================================================
-
 .sidebar-logo {
-  width: 80px;
-  height: 80px;
-  object-fit: contain;
-  margin: 0 auto;
   display: block;
-  margin-bottom: 8px;
-  border-radius: 50%;
-  box-shadow: 0 0 15px rgba(0, 0, 0, 0.4);
-  transition: all 0.3s ease;
+  width: 4rem;
+  height: 4rem;
+  margin: 0 auto var(--spacing-xs);
+  object-fit: contain;
+  border-radius: var(--radius-xl);
   cursor: pointer;
 }
 
-// 窄屏（sidebarWidth < 200px）：只显示图标
+.sidebar-narrow .nav-group-title,
 .sidebar.sidebar-narrow .sidebar-header h1,
-.sidebar.sidebar-narrow .sidebar-header p {
-  display: none;
-}
-.sidebar.sidebar-narrow .sidebar-header {
-  padding: 12px 8px;
-}
+.sidebar.sidebar-narrow .sidebar-header p,
 .sidebar.sidebar-narrow .nav-text {
   display: none;
 }
-.sidebar.sidebar-narrow .nav-item,
-.sidebar.sidebar-narrow .nav-item-content {
-  justify-content: center;
-  padding-left: 0;
-  padding-right: 0;
-}
-.sidebar.sidebar-narrow .nav-item {
-  padding: 12px 8px;
-}
-.sidebar.sidebar-narrow .nav-item-child {
-  padding-left: 0;
-  justify-content: center;
-}
-.sidebar.sidebar-narrow .nav-footer .nav-item {
-  justify-content: center;
-  padding: 12px 8px;
+
+.sidebar.sidebar-narrow .sidebar-header {
+  padding: var(--spacing-md) var(--spacing-sm);
 }
 
-// 窄窗覆盖侧边栏（<800px：fixed 遮罩，不再挤压主内容）
+.sidebar.sidebar-narrow .nav-item,
+.sidebar.sidebar-narrow .nav-item-content,
+.sidebar.sidebar-narrow .nav-item-child,
+.sidebar.sidebar-narrow .nav-item-grandchild {
+  justify-content: center;
+  padding-inline: var(--spacing-xs);
+}
+
 @media (max-width: 800px) {
   .sidebar {
-    position: fixed;
-    top: 40px;
     left: 0;
-    height: calc(100vh - 40px);
-    z-index: 1030;
+    z-index: var(--z-fixed);
     width: min(82vw, 22rem) !important;
     min-width: 0 !important;
   }

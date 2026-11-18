@@ -435,9 +435,10 @@ describe('B user module cohesion', () => {
       expect(matchingDeclarations(sfc.achievement.css, achievementItem, 'box-shadow')).toContain('none')
       expect(matchingDeclarations(sfc.funAchievement.css, badge, 'background-color')).toContain('var(--status-success-soft)')
       const tokens = readFileSync(resolve(process.cwd(), 'src/styles/base/tokens.css'), 'utf8')
-      const successPaint = [...tokens.matchAll(/--status-success-soft:\s*rgba\([^)]+,\s*(\d*\.?\d+)\);/g)]
-      expect(successPaint).toHaveLength(2)
-      expect(successPaint.every(match => Number(match[1]) > 0)).toBe(true)
+      const successPaint = matchingDeclarations(tokens, document.documentElement, '--status-success-soft')
+      expect(successPaint.length, scheme + ' success role resolves on the active root').toBeGreaterThan(0)
+      const opacity = /rgba\([^)]+,\s*(\d*\.?\d+)\)$/.exec(successPaint[successPaint.length - 1])?.[1]
+      expect(Number(opacity), scheme + ' completion badge stays visible').toBeGreaterThan(0)
       expect(matchingSelectors(sfc.achievement.css, externalItem, '.fun-achievement-item')).toHaveLength(0)
       expect(matchingSelectors(sfc.achievement.css, badge, '.fun-achievement-item')).toHaveLength(0)
       expect(matchingSelectors(sfc.achievement.css, progress, '.fun-achievement-item')).toHaveLength(0)

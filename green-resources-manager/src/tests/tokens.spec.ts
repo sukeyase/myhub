@@ -257,8 +257,57 @@ describe('主题骨架文件', () => {
   it('custom.css 为 [data-theme="custom"] 占位（JS 注入位）', () => {
     expect(customCss).toContain('[data-theme="custom"]')
   })
-  it('保留 ukiyoe 值并移除旧 light 黄油表面', () => {
-    expect(legacyCss).toContain('--bg-page: #f5f1e8;') // ukiyoe 原值
+  it('ukiyoe 使用当前纸墨色阶并移除旧 light 黄油表面', () => {
+    expect(extractBlock(legacyCss, '[data-theme="ukiyoe"]')).toContain('--bg-page: #f3efe6;')
     expect(legacyCss).not.toContain('--bg-page: #fffcf7;')
+  })
+})
+
+describe('默认配色的可读性', () => {
+  function color(role: string, source = rootBlock): string {
+    const value = source.match(new RegExp(`${role}:\\s*(#[0-9a-f]{6});`, 'i'))?.[1]
+    if (!value) throw new Error(`Missing default color: ${role}`)
+    return value
+  }
+
+  function luminance(hex: string): number {
+    const channels = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  }
+
+  function contrast(first: string, second: string): number {
+    const values = [luminance(first), luminance(second)]
+    return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05)
+  }
+
+  it('正文、次要文本和语义色在默认内容表面达到 4.5:1', () => {
+    for (const foreground of [
+      '--text-primary', '--text-secondary', '--text-tertiary', '--color-primary', '--color-accent',
+      '--status-success', '--status-warning', '--status-error', '--status-info',
+    ]) {
+      for (const background of ['--bg-page', '--bg-card', '--bg-popover']) {
+        expect(contrast(color(foreground), color(background)), `${foreground}/${background}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('默认输入边界在页面和卡片表面达到 3:1', () => {
+    for (const background of ['--bg-page', '--bg-card']) {
+      expect(contrast(color('--border-color-input'), color(background)), background).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('A/B/D 深色语义文字在各主题内容表面达到 4.5:1', () => {
+    const abdCss = fs.readFileSync(resolveStyles('themes', 'abd.css'), 'utf-8')
+    const nightStatuses = extractBlock(tokensCss, ':is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"]')
+    for (const theme of ['a', 'b', 'd']) {
+      const themeNight = extractBlock(abdCss, `[data-theme="${theme}"][data-color-scheme="dark"]`)
+      for (const status of ['success', 'warning', 'error', 'info']) {
+        for (const surface of ['page', 'card', 'popover']) {
+          expect(contrast(color(`--status-${status}`, nightStatuses), color(`--bg-${surface}`, themeNight)), `${theme}/${status}/${surface}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
   })
 })

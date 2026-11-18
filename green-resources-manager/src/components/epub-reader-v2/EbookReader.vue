@@ -1,4 +1,3 @@
-<!-- Reading appearance presets were adapted from GreenResourcesManager. Modified for myhub. See LICENSE.upstream.txt for the terms. -->
 <template>
   <div class="ebook">
       <div class="read-container">
@@ -154,162 +153,30 @@ export default {
     emits: ['close', 'reader-escape', 'navigation-updated', 'rendition-ready'],
     data(){
         return{
-            fontSizeList:[
-                {
-                    fontSize:12
-                },
-                {
-                    fontSize:14
-                },
-                {
-                    fontSize:16
-                },
-                {
-                    fontSize:18
-                },
-                {
-                    fontSize:20
-                },
-                {
-                    fontSize:22
-                },
-                {
-                    fontSize:24
-                }
-            ],
-            defaultFontSize:16,
-            themeList:[{
-                name:'默认',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background':'#fff'
-                    }
-                }
-            },{
-                name:'护眼绿',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background':'#ceeaba'
-                    }
-                }
-            },{
-                name:'夜间模式',
-                style:{
-                    body:{
-                        'color':'#fff',
-                        'background':'#000'
-                    }
-                }
-            },{
-                name:'米黄色',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background': 'rgb(238, 232, 170)'
-                    }
-                }
-            },{
-                name:'浅蓝色',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background':'#e6f3ff'
-                    }
-                }
-            },{
-                name:'浅灰色',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background':'#f5f5f5'
-                    }
-                }
-            },{
-                name:'深灰色',
-                style:{
-                    body:{
-                        'color':'#fff',
-                        'background':'#2d2d2d'
-                    }
-                }
-            },{
-                name:'羊皮纸',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background':'#f4e4bc'
-                    }
-                }
-            },{
-                name:'淡紫色',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background':'#f0e6ff'
-                    }
-                }
-            },{
-                name:'淡粉色',
-                style:{
-                    body:{
-                        'color':'#000',
-                        'background':'#ffe6f0'
-                    }
-                }
-            }],
+            fontSizeList: [13, 16, 18, 21, 24, 28, 32].map(fontSize => ({ fontSize })),
+            defaultFontSize: 16,
+            // Reading-paper pairs are independent of the surrounding app theme.
+            themeList: [
+                { key: 'white', name: '白纸', color: '#000000', background: '#ffffff' },
+                { key: 'linen', name: '亚麻', color: '#3c3328', background: '#f6f0e3' },
+                { key: 'bamboo', name: '竹影', color: '#293c32', background: '#e7eee6' },
+                { key: 'sea', name: '海盐', color: '#273d48', background: '#e6eff2' },
+                { key: 'cloud', name: '云雾', color: '#303a46', background: '#e9edf1' },
+                { key: 'rose', name: '藕纸', color: '#503844', background: '#f3e7ec' },
+                { key: 'wisteria', name: '藤萝', color: '#423653', background: '#ede8f5' },
+                { key: 'night', name: '夜纸', color: '#edf2f6', background: '#202a34' },
+                { key: 'dusk', name: '暮棕', color: '#f2e7da', background: '#302721' },
+                { key: 'graphite', name: '石墨', color: '#f0f2f4', background: '#292c30' },
+            ].map(({ key, name, color, background }) => ({
+                key: `myhub-paper-${key}`, name, style: { body: { color, background } },
+            })),
             defaultTheme: 0,
-            fontColorList:[
-                {
-                    name: '黑色',
-                    color: '#000000'
-                },
-                {
-                    name: '深灰',
-                    color: '#333333'
-                },
-                {
-                    name: '灰色',
-                    color: '#666666'
-                },
-                {
-                    name: '浅灰',
-                    color: '#999999'
-                },
-                {
-                    name: '深蓝',
-                    color: '#1e3a8a'
-                },
-                {
-                    name: '蓝色',
-                    color: '#3b82f6'
-                },
-                {
-                    name: '深绿',
-                    color: '#166534'
-                },
-                {
-                    name: '绿色',
-                    color: '#22c55e'
-                },
-                {
-                    name: '深红',
-                    color: '#991b1b'
-                },
-                {
-                    name: '红色',
-                    color: '#ef4444'
-                },
-                {
-                    name: '深棕',
-                    color: '#78350f'
-                },
-                {
-                    name: '棕色',
-                    color: '#d97706'
-                }
-            ],
+            fontColorList: [
+                ['墨黑', '#101820'], ['铅灰', '#424a53'], ['黛蓝', '#24465e'],
+                ['松绿', '#285447'], ['栗棕', '#674536'], ['绛紫', '#68485d'],
+                ['青石', '#375d65'], ['靛墨', '#414775'], ['陶红', '#814638'],
+                ['纸白', '#f8f4eb'], ['银灰', '#d8e2e7'], ['浅杏', '#ebd3b2'],
+            ].map(([name, color]) => ({ name, color })),
             defaultFontColor: '#000000',
             bookAvailable :false,
             navigation: null,
@@ -444,9 +311,12 @@ export default {
             if (this.readerLifecycle.disposed || !this.themes || !this.themeList[index]) return
             const lifecycle = this.readerLifecycle
             const identity = lifecycle.identity
-            this.themes.select(this.themeList[index].name)
+            this.themes.select(this.themeList[index].key)
             if (!isCurrentLifecycle(this, lifecycle, identity)) return
+            // A paper selection owns its ink; an earlier manual override must not mask it.
+            this.themes.removeOverride('color')
             this.defaultTheme = index
+            this.defaultFontColor = this.themeList[index].style.body.color
         },
         registerTheme(){
             if (this.readerLifecycle.disposed || !this.themes) return
@@ -454,7 +324,15 @@ export default {
             const identity = lifecycle.identity
             this.themeList.forEach(theme=>{
                 if (!isCurrentLifecycle(this, lifecycle, identity) || !this.themes) return
-                this.themes.register(theme.name,theme.style)
+                // epubjs keeps injected sheets and changes the real body class on selection.
+                // Scope every paper rule so an earlier sheet cannot repaint the next paper.
+                const body = `body.${theme.key}`
+                this.themes.register(theme.key, {
+                    [body]: {
+                        color: theme.style.body.color + ' !important',
+                        background: theme.style.body.background + ' !important',
+                    },
+                })
             })
         },
         setFontSize(fontSize){
@@ -468,11 +346,7 @@ export default {
             if (this.readerLifecycle.disposed) return
             this.defaultFontColor = color
             if(this.themes){
-                this.themes.override({
-                    body: {
-                        color: color + ' !important'
-                    }
-                })
+                this.themes.override('color', color, true)
             }
         },
         prevPage(){
@@ -574,8 +448,6 @@ export default {
                 this.registerTheme()
                 // this.themes.select(name)
                 this.setTheme(this.defaultTheme)
-                // 设置默认字体颜色
-                this.setFontColor(this.defaultFontColor)
 
                 if (!isCurrentOwner(owner)) return
 

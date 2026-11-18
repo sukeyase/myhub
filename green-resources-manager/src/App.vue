@@ -2241,25 +2241,27 @@ export default {
   outline-offset: 2px;
 }
 
-/* 应用缩放提示：屏幕上方中央，菜单/快捷键改变整体缩放时短暂显示 */
+/* Zoom feedback uses the same surface and ink roles as the desktop chrome. */
 .app-zoom-hint {
   position: fixed;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  inset-block-start: var(--spacing-lg);
+  inset-inline-end: var(--spacing-lg);
   z-index: 10000;
-  padding: 8px 16px;
-  background: rgba(0, 0, 0, 0.75);
-  color: #fff;
+  box-sizing: border-box;
+  max-inline-size: calc(100vw - 2 * var(--spacing-lg));
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-inline-start: var(--spacing-xs) solid var(--color-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-popover);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-family-base);
   font-size: var(--font-size-sm);
-  font-weight: 500;
-  border-radius: 8px;
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
   pointer-events: none;
-  animation: app-zoom-hint-fade 0.2s ease-out;
-}
-@keyframes app-zoom-hint-fade {
-  from { opacity: 0; transform: translateX(-50%) translateY(-8px); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
 /* DesktopFrame 是 App 的真实工作区根：grid 负责导航轨道，主内容不再依赖 margin-left。 */
@@ -2419,71 +2421,70 @@ export default {
   position: relative;
   z-index: 1;
 }
-/* 筛选器侧边栏样式 */
-.filter-sidebar-container {
-  display: flex;
-  flex-direction: column;
-  width: 250px;
-  background: var(--bg-secondary);
-  border-right: 1px solid var(--border-color);
-  overflow-y: auto;
-  transition: background-color 0.3s ease;
-  flex-shrink: 0;
-}
-
-/* 插件视图样式 */
+/* The title stays visible while plugin HTML owns the bounded content row. */
 .plugin-view-container {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 0;
   overflow: hidden;
-  background: var(--bg-primary);
+  background: var(--bg-page);
+  color: var(--text-primary);
 }
 
 .plugin-view-header {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  padding: 20px;
-  border-bottom: 1px solid var(--border-color);
-  flex-shrink: 0;
-  background: var(--bg-secondary);
+  gap: var(--spacing-lg);
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-block-end: 1px solid var(--border-color);
+  background: var(--bg-card);
 }
 
-.plugin-view-header h3 {
+.plugin-view-header > h3 {
+  min-inline-size: 0;
   margin: 0;
-  color: var(--text-primary);
+  color: inherit;
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
 }
 
 .plugin-view-close {
-  background: transparent;
-  border: none;
-  font-size: 24px;
-  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--control-min-block-size);
+  min-block-size: var(--control-min-block-size);
+  padding: var(--spacing-xs);
+  border: 1px solid var(--action-secondary-border);
+  border-radius: var(--radius-md);
+  background: var(--action-secondary-bg);
+  color: var(--action-secondary-fg);
+  font: inherit;
   cursor: pointer;
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  transition: background-color 0.2s;
 }
 
 .plugin-view-close:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+  border-color: var(--color-primary);
+  background: var(--action-secondary-hover);
+}
+
+.plugin-view-close:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .plugin-view-body {
-  padding: 20px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--spacing-lg);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  container-type: inline-size;
 }
 
 </style>

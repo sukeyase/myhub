@@ -209,16 +209,16 @@ describe('FunInput control foundation', () => {
       compiledFormStyle,
       selectors =>
         selectors.length === 3 &&
-        ['.form-group input', '.form-group textarea', '.form-group select'].every(selector =>
-          selectors.includes(selector),
-        ),
+        ['.form-group textarea', '.form-group select'].every(selector => selectors.includes(selector)) &&
+        selectors.some(selector => selector.startsWith('.form-group input:not(')),
       'compiled form input/textarea/select rule',
     )
     const singleLineControlRule = findRule(
       compiledFormStyle,
       selectors =>
         selectors.length === 2 &&
-        ['.form-group input', '.form-group select'].every(selector => selectors.includes(selector)),
+        selectors.includes('.form-group select') &&
+        selectors.some(selector => selector.startsWith('.form-group input:not(')),
       'compiled single-line form control rule',
     )
     const textareaRule = findRule(
