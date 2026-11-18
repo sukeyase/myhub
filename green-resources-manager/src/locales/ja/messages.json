@@ -1,0 +1,17 @@
+{
+  "saveSuccess": "保存しました",
+  "saveFailed": "保存できませんでした",
+  "deleteConfirm": "削除しますか？",
+  "deleteSuccess": "削除しました",
+  "deleteFailed": "削除できませんでした",
+  "copySuccess": "コピーしました",
+  "copyFailed": "コピーできませんでした",
+  "updateSuccess": "更新しました",
+  "updateFailed": "更新できませんでした",
+  "loadFailed": "読み込めませんでした",
+  "operationSuccess": "完了しました",
+  "operationFailed": "操作を完了できませんでした",
+  "autoSaveSuccess": "設定を自動保存しました",
+  "autoSaveFailed": "設定を自動保存できませんでした",
+  "error": "エラーが発生しました"
+}

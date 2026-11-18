@@ -1,0 +1,40 @@
+{
+  "sourceCommit": "50d4109688d3442aa4791fc2b1d7047f2b4b8fca",
+  "sourceRepository": "sukeyase/resourcemanage",
+  "purpose": "Opt-in illustrated category cards; never compact icons",
+  "mappingNote": "A/B books maps only novel, not manga; other resource types use semantic theme cover",
+  "files": [
+    [
+      "/workspace/scratch/6722a1f7932d/theme-canonical-audit-20261015/a/large/game.png",
+      "public/themes/a/category-art/game-v4.png"
+    ],
+    [
+      "/workspace/scratch/6722a1f7932d/theme-canonical-audit-20261015/a/large/books.png",
+      "public/themes/a/category-art/books-v4.png"
+    ],
+    [
+      "/workspace/scratch/6722a1f7932d/theme-canonical-audit-20261015/b/large/game.png",
+      "public/themes/b/category-art/game-v4.png"
+    ],
+    [
+      "/workspace/scratch/6722a1f7932d/theme-canonical-audit-20261015/b/large/books.png",
+      "public/themes/b/category-art/books-v4.png"
+    ],
+    [
+      "/workspace/scratch/6722a1f7932d/category-art-audit-20261015/d-L3/game.png",
+      "public/themes/d/category-art/game-v3.png"
+    ],
+    [
+      "/workspace/scratch/6722a1f7932d/category-art-audit-20261015/d-L3/video.png",
+      "public/themes/d/category-art/video-v3.png"
+    ],
+    [
+      "/workspace/scratch/6722a1f7932d/category-art-audit-20261015/d-L3/novel.png",
+      "public/themes/d/category-art/novel-v3.png"
+    ],
+    [
+      "/workspace/scratch/6722a1f7932d/category-art-audit-20261015/d-L3/single-image.png",
+      "public/themes/d/category-art/single-image-v3.png"
+    ]
+  ]
+}

@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src file:; base-uri 'none'; form-action 'none'">
+  <title>myhub（我的仓库）视频播放器</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      background: #101419;
+      color: #edf0f3;
+      font: 15px/1.5 system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    body {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-height: 100vh;
+      height: 100vh;
+      margin: 0;
+    }
+
+    header {
+      padding: 0.7rem 1.25rem;
+      border-bottom: 1px solid #353d46;
+    }
+
+    h1 {
+      margin: 0;
+      overflow: hidden;
+      font-size: 1rem;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    main {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 0;
+      background: #080a0c;
+    }
+
+    video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      object-fit: contain;
+    }
+
+    #playback-status {
+      position: absolute;
+      inset: auto 1rem 4.5rem;
+      margin: 0;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    #playback-status:not(:empty) {
+      width: fit-content;
+      max-width: calc(100% - 2rem);
+      margin-inline: auto;
+      padding: 0.4rem 0.75rem;
+      border-radius: 0.5rem;
+      background: #232a31;
+    }
+
+    .failure {
+      width: min(28rem, calc(100% - 2rem));
+      padding: 1.5rem;
+      border: 1px solid #424e5b;
+      border-radius: 0.75rem;
+      background: #181f26;
+    }
+
+    .failure h2 { margin: 0; font-size: 1.15rem; }
+    .failure p { margin: 0.6rem 0; color: #cbd3da; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
+
+    button {
+      min-height: 2.75rem;
+      padding: 0.5rem 0.9rem;
+      border: 1px solid #617084;
+      border-radius: 0.4rem;
+      background: #293442;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button:hover { background: #354357; }
+    button:disabled { opacity: 0.65; cursor: default; }
+    button:focus-visible { outline: 2px solid #b6dbff; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <header><h1 id="video-title">视频播放器</h1></header>
+  <main>
+    <video id="player" controls playsinline preload="metadata" aria-labelledby="video-title" hidden>
+      此环境无法播放视频。
+    </video>
+    <p id="playback-status" role="status"></p>
+    <section id="playback-failure" class="failure" aria-labelledby="failure-title" hidden>
+      <h2 id="failure-title">无法播放视频</h2>
+      <p id="failure-message" role="alert"></p>
+      <div class="actions">
+        <button id="open-system" type="button" hidden>用系统播放器打开</button>
+        <button id="close-player" type="button">关闭窗口</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    const video = document.querySelector('#player')
+    const status = document.querySelector('#playback-status')
+    const failure = document.querySelector('#playback-failure')
+    const message = document.querySelector('#failure-message')
+    const openSystem = document.querySelector('#open-system')
+    const params = new URLSearchParams(window.location.search)
+    const title = params.get('title')?.trim() || '视频播放器'
+    const filePath = params.get('path') || ''
+    const extensions = new Set(['mp4', 'webm', 'ogg', 'avi', 'mov', 'mkv', 'flv', 'wmv'])
+
+    document.title = title
+    document.querySelector('#video-title').textContent = title
+
+    function localVideoUrl(path) {
+      if (!path || /[\u0000-\u001f\u007f]/.test(path)) return null
+      const drive = /^[A-Za-z]:[\\/]/.test(path) ? path.slice(0, 2) : ''
+      const absolutePath = drive ? path.slice(2).replace(/\\/g, '/') : path
+      if (!absolutePath.startsWith('/') || (!drive && (absolutePath.startsWith('//') || absolutePath.includes('\\')))) {
+        return null
+      }
+
+      const encodedPath = absolutePath.split('/').map(segment => encodeURIComponent(segment)).join('/')
+      return new URL('file:///' + drive + encodedPath.slice(drive ? 0 : 1))
+    }
+
+    function showFailure(description, canOpenExternally = false) {
+      video.hidden = true
+      status.textContent = ''
+      message.textContent = description
+      openSystem.hidden = !canOpenExternally || typeof window.electronAPI?.openExternal !== 'function'
+      failure.hidden = false
+    }
+
+    openSystem.addEventListener('click', async () => {
+      openSystem.disabled = true
+      try {
+        const result = await window.electronAPI.openExternal(filePath)
+        if (result?.success) {
+          window.close()
+          return
+        }
+      } catch {
+        // A failed handoff keeps this window open so the user can retry.
+      }
+      message.textContent = '系统播放器未能打开此文件。请检查文件和默认播放器。'
+      openSystem.disabled = false
+    })
+    document.querySelector('#close-player').addEventListener('click', () => window.close())
+
+    video.addEventListener('loadedmetadata', () => { status.textContent = '' })
+    video.addEventListener('error', () => {
+      const errors = {
+        1: '读取已中断。请确认文件仍可访问。',
+        2: '无法读取文件。请检查文件位置和访问权限。',
+        3: '视频解码失败。可以改用系统播放器。',
+        4: '此文件的格式或编码无法在应用内播放。可以改用系统播放器。',
+      }
+      showFailure(errors[video.error?.code] || '播放失败。请检查视频文件。', true)
+    })
+
+    document.addEventListener('keydown', event => {
+      if (event.code === 'Escape' && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {})
+        return
+      }
+      if (event.defaultPrevented || video.hidden || event.altKey || event.ctrlKey || event.metaKey ||
+          event.target instanceof Element && event.target.closest('video, button, input, select, textarea, a, [contenteditable]')) return
+
+      if (event.code === 'Space') {
+        event.preventDefault()
+        if (video.paused) {
+          video.play().catch(() => {
+            if (!video.error) status.textContent = '请使用播放器控件开始播放。'
+          })
+        } else {
+          video.pause()
+        }
+        return
+      }
+
+      if ((event.code === 'ArrowLeft' || event.code === 'ArrowRight') && Number.isFinite(video.duration)) {
+        event.preventDefault()
+        const step = event.code === 'ArrowLeft' ? -10 : 10
+        video.currentTime = Math.min(video.duration, Math.max(0, video.currentTime + step))
+      }
+    })
+    video.addEventListener('playing', () => { status.textContent = '' })
+
+    const source = localVideoUrl(filePath)
+    const extension = filePath.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase()
+    if (!source || source.protocol !== 'file:' || source.hostname) {
+      showFailure(filePath ? '请选择本地视频文件。' : '没有收到要播放的视频。')
+    } else if (!extensions.has(extension)) {
+      showFailure('此格式无法在应用内播放。可以改用系统播放器。', true)
+    } else {
+      status.textContent = '正在读取视频…'
+      video.hidden = false
+      video.src = source.href
+    }
+  </script>
+</body>
+</html>

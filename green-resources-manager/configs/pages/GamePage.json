@@ -1,0 +1,169 @@
+{
+  "id": "games",
+  "name": "游戏",
+  "description": "收藏本地游戏并记录游玩时长",
+  "icon": "icon:game",
+  "settingsKey": "game",
+  "resourceTypes": [
+    "Game"
+  ],
+  "defaultPageSize": 8,
+  "displayLayoutConfig": {
+    "minWidth": 80,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加游戏",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索游戏..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "lastPlayed-asc",
+      "field": "lastPlayed",
+      "order": "asc",
+      "label": "按最后游玩时间"
+    },
+    {
+      "id": "lastPlayed-desc",
+      "field": "lastPlayed",
+      "order": "desc",
+      "label": "按最后游玩时间（降序）"
+    },
+    {
+      "id": "playTime-asc",
+      "field": "playTime",
+      "order": "asc",
+      "label": "按游戏时长（升序）"
+    },
+    {
+      "id": "playTime-desc",
+      "field": "playTime",
+      "order": "desc",
+      "label": "按游戏时长（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "game",
+        "field": "tags"
+      },
+      "isArray": true
+    },
+    {
+      "key": "developers",
+      "title": "开发商筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "game",
+        "field": "developers"
+      },
+      "isArray": true
+    },
+    {
+      "key": "publishers",
+      "title": "发行商筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "game",
+        "field": "publisher"
+      },
+      "isArray": false
+    },
+    {
+      "key": "engines",
+      "title": "引擎筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "game",
+        "field": "engine"
+      },
+      "isArray": false
+    },
+    {
+      "key": "others",
+      "title": "其他筛选",
+      "filterType": "runningStatus",
+      "params": {
+        "runningLabel": "正在游玩"
+      }
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:game",
+    "title": "还没有收藏游戏",
+    "description": "选择游戏文件，或把现有游戏拖进库里。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加游戏"
+  },
+  "dialogConfig": {
+    "addTitle": "添加游戏",
+    "editTitle": "编辑游戏",
+    "addButtonText": "添加游戏",
+    "editButtonText": "保存修改",
+    "enableEngineAutoDetect": true,
+    "enableScreenshotCover": true
+  }
+}

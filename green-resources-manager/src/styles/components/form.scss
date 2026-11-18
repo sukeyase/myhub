@@ -1,0 +1,99 @@
+// 表单组件样式 - 可复用
+.form-group {
+  margin-bottom: var(--spacing-xl);
+
+  label {
+    display: block;
+    margin-bottom: var(--spacing-sm);
+    font-weight: 500;
+    color: var(--text-primary);
+    font-size: var(--font-size-base);
+    font-family: inherit;
+    line-height: var(--control-line-height, var(--line-height-base, 1.5));
+  }
+
+  input,
+  textarea,
+  select {
+    width: 100%;
+    padding-block: var(--control-padding-block, var(--spacing-sm, 8px));
+    padding-inline: var(--control-padding-inline, var(--spacing-md, 12px));
+    border: 1px solid var(--border-color-input);
+    border-radius: var(--radius-md);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: var(--control-font-size, var(--font-size-base, 0.875rem));
+    font-weight: 400;
+    line-height: var(--control-line-height, var(--line-height-base, 1.5));
+    transition: all var(--transition-slow);
+    box-sizing: border-box;
+    font-family: inherit;
+    min-width: 0;
+
+    &:focus {
+      outline: none;
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px var(--color-primary-soft);
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+
+  input,
+  select {
+    min-height: var(--control-min-block-size, 2.75rem);
+  }
+
+  textarea {
+    resize: vertical;
+    min-height: 80px;
+  }
+}
+
+// 文件输入组
+.file-input-group {
+  display: flex;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-md);
+
+  input {
+    flex: 1;
+  }
+}
+
+// 表单行（两列布局）
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--spacing-xl);
+
+  @media (max-width: 768px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+// 缩略图预览
+.thumb-preview-wrapper {
+  margin-top: var(--spacing-md);
+}
+
+.thumb-preview {
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  object-fit: cover;
+}
+
+.thumb-placeholder {
+  padding: var(--spacing-3xl);
+  text-align: center;
+  color: var(--text-tertiary);
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+}
+

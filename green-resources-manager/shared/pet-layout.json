@@ -1,0 +1,11 @@
+{
+  "activityEnabled": false,
+  "liteWindowWidth": 390,
+  "liteWindowHeight": 460,
+  "spriteWidth": 350,
+  "spriteHeight": 379,
+  "safeMargin": 20,
+  "spriteTopSpace": 61,
+  "activityWindowWidth": 1200,
+  "activityWindowHeight": 700
+}

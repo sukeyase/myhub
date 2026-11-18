@@ -1,0 +1,17 @@
+{
+  "saveSuccess": "已保存",
+  "saveFailed": "未能保存",
+  "deleteConfirm": "确认删除？",
+  "deleteSuccess": "已删除",
+  "deleteFailed": "未能删除",
+  "copySuccess": "已复制",
+  "copyFailed": "未能复制",
+  "updateSuccess": "已更新",
+  "updateFailed": "未能更新",
+  "loadFailed": "未能加载",
+  "operationSuccess": "操作已完成",
+  "operationFailed": "未能完成操作",
+  "autoSaveSuccess": "已自动保存设置",
+  "autoSaveFailed": "未能自动保存设置",
+  "error": "操作出错"
+}

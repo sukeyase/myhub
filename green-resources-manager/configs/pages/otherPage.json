@@ -1,0 +1,115 @@
+{
+  "id": "other",
+  "name": "其它",
+  "description": "收纳暂时没有专属页面的文件和文件夹",
+  "icon": "icon:other",
+  "settingsKey": "other",
+  "resourceTypes": [
+    "Other"
+  ],
+  "defaultPageSize": 20,
+  "displayLayoutConfig": {
+    "minWidth": 150,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加资源",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索资源..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "other",
+        "field": "tags"
+      },
+      "isArray": true
+    },
+    {
+      "key": "category",
+      "title": "分类筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "other",
+        "field": "category"
+      },
+      "isArray": false
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:other",
+    "title": "还没有收藏其它",
+    "description": "选择一个文件或文件夹，先把它收进仓库。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加资源"
+  },
+  "dialogConfig": {
+    "addTitle": "添加资源",
+    "editTitle": "编辑资源",
+    "addButtonText": "添加资源",
+    "editButtonText": "保存修改"
+  }
+}

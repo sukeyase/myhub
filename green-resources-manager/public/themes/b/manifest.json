@@ -1,0 +1,166 @@
+{
+  "id": "b",
+  "name": "柔和个人收藏馆",
+  "version": 2,
+  "generatedAt": "2026-08-10T20:09:45.577Z",
+  "sourceIconCount": 75,
+  "functionalIconCount": 112,
+  "conceptKeysMerged": 16,
+  "extraFutureKeys": [
+    "sidebar",
+    "panel",
+    "menu",
+    "download",
+    "upload",
+    "external-link",
+    "maximize",
+    "minimize",
+    "zoom-in",
+    "zoom-out",
+    "reset-zoom",
+    "info",
+    "lock",
+    "cloud-off",
+    "wifi",
+    "wifi-off",
+    "device-mobile",
+    "monitor",
+    "package-add",
+    "package-remove",
+    "layers"
+  ],
+  "assets": {
+    "logos": [
+      "logo.svg",
+      "app-mark.svg"
+    ],
+    "emptyStates": [
+      "empty-states/empty-library.svg",
+      "empty-states/empty-search.svg",
+      "empty-states/empty-favorites.svg",
+      "empty-states/empty-folder.svg",
+      "empty-states/empty-offline.svg",
+      "empty-states/empty-filter.svg"
+    ],
+    "covers": [
+      "covers/game.svg",
+      "covers/software.svg",
+      "covers/manga.svg",
+      "covers/single-image.svg",
+      "covers/video.svg",
+      "covers/anime.svg",
+      "covers/novel.svg",
+      "covers/website.svg",
+      "covers/audio.svg",
+      "covers/other.svg"
+    ],
+    "decor": [
+      "decor/divider-leaf.svg",
+      "decor/divider-thread.svg",
+      "decor/corner-leaves.svg",
+      "decor/paper-grain.svg",
+      "decor/sage-wash.svg",
+      "decor/book-spines.svg",
+      "decor/label-ribbon.svg",
+      "decor/shelf-edge.svg"
+    ],
+    "rasterBackgrounds": [
+      {
+        "path": "raster/widescreen-light.png",
+        "width": 1672,
+        "height": 941,
+        "safeArea": "center 60% width × 70% height",
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-dark.png",
+        "width": 1672,
+        "height": 941,
+        "safeArea": "center 60% width × 70% height",
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/sidebar-panel.png",
+        "width": 864,
+        "height": 1821,
+        "safeArea": "center-left 65% width; decoration concentrated on right edge",
+        "fit": "cover",
+        "position": "right center"
+      },
+      {
+        "path": "raster/splash-background.png",
+        "width": 1672,
+        "height": 941,
+        "safeArea": "center 46% width × 40% height",
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-character-day-v5.png",
+        "width": 1672,
+        "height": 941,
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-character-night-v5.png",
+        "width": 1672,
+        "height": 941,
+        "fit": "cover",
+        "position": "center"
+      }
+    ]
+  },
+  "constraints": {
+    "functionalViewBox": "0 0 24 24",
+    "testedSizes": [
+      14,
+      16,
+      20,
+      24,
+      32,
+      48
+    ],
+    "transparentFunctionalBackground": true,
+    "minimumStrokeWidth": 1.75,
+    "rasterScaleRange": "100%-200% page zoom",
+    "rasterCropMode": "cover"
+  },
+  "countDefinitions": {
+    "sourceIconCount": "Current registered icon keys in src/assets/icons/icon-data.json; an inventory count, not authorship or license evidence.",
+    "functionalIconCount": "Current registered keys plus extra/concept future keys; equals physical icons/*.svg files."
+  },
+  "categoryGeometry": {
+    "source": "src/assets/icons/icon-data.json",
+    "generator": "scripts/generate-category-icons.cjs",
+    "count": 10,
+    "runtime": "Trusted AppIcon VNodes; compact below24px, standard at24px and above",
+    "strokeWidths": {
+      "compact": 2,
+      "standard": 1.8
+    },
+    "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
+    "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
+  },
+  "activeBackgrounds": {
+    "revision": 5,
+    "light": "raster/widescreen-character-day-v5.png",
+    "dark": "raster/widescreen-character-night-v5.png",
+    "characterIntegrated": true,
+    "characterName": "日代千鹤",
+    "separateCharacterPanel": false,
+    "referenceProvenance": {
+      "repository": "sukeyase/myhub",
+      "commit": "50d4109688d3442aa4791fc2b1d7047f2b4b8fca",
+      "directory": "deepseek-tasks/assets/phase21-theme-packs/v4",
+      "status": "Identity reference from audited candidate pack; not previously runtime-approved"
+    }
+  },
+  "categoryArtwork": [
+    "category-art/game-v4.png",
+    "category-art/books-v4.png"
+  ],
+  "runtimeAssetCount": 147
+}

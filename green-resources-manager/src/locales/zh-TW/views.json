@@ -1,0 +1,157 @@
+{
+  "home": {
+    "name": "首頁",
+    "description": "歡迎頁面，快速存取各個功能模組"
+  },
+  "search": {
+    "name": "搜尋",
+    "description": "在所有資源中搜尋內容"
+  },
+  "debug": {
+    "name": "Debug",
+    "description": "用於各種除錯和測試"
+  },
+  "database": {
+    "name": "本地存檔",
+    "description": "展示存檔的資料"
+  },
+  "users": {
+    "name": "用戶",
+    "description": "記錄您的個人資料已經本軟體的各種資料",
+    "navLabel": "用戶頁面",
+    "profile": "用戶資料",
+    "achievements": "成就",
+    "statistics": "統計"
+  },
+  "messages": {
+    "name": "資訊中心",
+    "description": "檢視系統通知和操作歷史"
+  },
+  "help": {
+    "name": "說明",
+    "description": "了解應用功能和使用方法"
+  },
+  "changelog": {
+    "name": "更新記錄",
+    "description": "版本更新與功能變更記錄"
+  },
+  "settings": {
+    "name": "設定",
+    "description": "管理應用設定和偏好"
+  },
+  "collections": {
+    "name": "合集",
+    "description": "管理你的合集"
+  },
+  "resource-view": {
+    "name": "資源視圖",
+    "description": "資源視圖頁面"
+  },
+  "resource-library": {
+    "name": "資源庫",
+    "description": "瀏覽全部資源"
+  },
+  "favorites": {
+    "name": "收藏中心",
+    "description": "跨類型收藏中心，集中查看全部收藏資源"
+  },
+  "category-center": {
+    "name": "分類中心",
+    "description": "管理系統分類與自訂分類"
+  },
+  "recent": {
+    "name": "最近瀏覽",
+    "description": "檢視最近瀏覽的內容"
+  },
+  "resourceLibraryAggregate": {
+    "searchLabel": "搜尋",
+    "searchPlaceholder": "搜尋資源名稱",
+    "clearSearch": "清除搜尋",
+    "subtitle": "在同一個唯讀頁面瀏覽可用資源。",
+    "categoryPagesTitle": "既有分類頁面入口",
+    "categoryPagesDescription": "前往既有分類頁面；下方篩選只會改變目前清單。",
+    "filtersTitle": "篩選目前清單",
+    "typeTitle": "大類",
+    "allTypes": "全部大類",
+    "tagsTitle": "目前範圍的 Tag",
+    "emptyTypeFacets": "目前沒有可篩選的大類。",
+    "emptyTagFacets": "目前範圍沒有可篩選的 Tag。",
+    "clearTags": "清除 Tag",
+    "clearFilters": "清除篩選",
+    "collectionLabel": "聚合資源",
+    "collectionControls": "清單顯示設定",
+    "matchedCount": "共 {count} 項",
+    "loadedCount": "已載入 {count} 項",
+    "partialFailures": "{count} 個分類頁面載入失敗。",
+    "retry": "重試",
+    "panelPersistenceError": "側欄配置無法儲存，請再試一次。",
+    "loadingTitle": "正在載入資源",
+    "loadingDescription": "正在讀取可用的分類頁面。",
+    "emptyTitle": "尚無資源",
+    "emptyDescription": "目前可用頁面沒有傳回資源。",
+    "noMatchesTitle": "沒有符合條件的資源",
+    "noMatchesDescription": "調整或清除篩選條件後查看資源。",
+    "errorTitle": "資源庫載入失敗",
+    "errorDescription": "無法讀取可用的分類頁面。",
+    "filterByType": "依大類篩選",
+    "filterByTag": "依 Tag 篩選：{tag}",
+    "sortLabel": "排序",
+    "sortNameAscending": "名稱：升冪",
+    "sortNameDescending": "名稱：降冪",
+    "sortTypeAscending": "大類：升冪",
+    "sortTypeDescending": "大類：降冪",
+    "pageSizeLabel": "每頁筆數",
+    "paginationLabel": "資源分頁",
+    "previousPage": "上一頁",
+    "nextPage": "下一頁",
+    "pageStatus": "第 {page} / {pages} 頁",
+    "leftPanelLabel": "篩選",
+    "rightPanelLabel": "資源詳情",
+    "detail": {
+      "title": "資源詳情",
+      "type": "大類",
+      "page": "來源頁面",
+      "tags": "Tag",
+      "description": "簡介",
+      "emptyTitle": "選擇資源查看詳情",
+      "emptyDescription": "選擇一張卡片，在此查看唯讀詳情。",
+      "noTags": "暫無 Tag",
+      "noDescription": "暫無簡介",
+      "untitled": "未命名資源",
+      "tagAction": "依此 Tag 篩選"
+    }
+  },
+  "gameProcessBinding": {
+    "entry": "選擇遊戲程序",
+    "launchUnconfirmed": "尚未確認啟動，計時尚未開始。若遊戲已開啟，可以手動選擇實際程序。",
+    "nonTerminable": "收藏館無法強制結束此程序，請在遊戲內退出。",
+    "title": "選擇實際遊戲程序",
+    "timing": "確認後開始計時",
+    "candidates": "可選程序",
+    "candidateCount": "{count} 項",
+    "refresh": "重新整理",
+    "loading": "正在讀取可選程序…",
+    "empty": "找不到可選程序。請確認遊戲已開啟，再重新整理。",
+    "unavailable": "暫時無法讀取程序，請重新整理後再試。",
+    "truncated": "僅顯示部分程序。若找不到遊戲，請重新整理後再查看。",
+    "expired": "程序清單已過期，請重新整理後再選擇。",
+    "stale": "所選程序已結束或狀態已變更。請重新整理後再選擇。",
+    "alreadyBound": "此程序已用於其他計時。請選擇其他程序或重新整理。",
+    "exitFinishing": "收藏館正在結束，暫時無法綁定程序。",
+    "attemptEnded": "此次追蹤已結束。",
+    "confirming": "正在綁定…",
+    "checkingResult": "正在確認綁定狀態…",
+    "previousOperation": "正在確認先前操作的狀態…",
+    "canceling": "正在放棄此次追蹤…",
+    "unconfirmed": "暫時無法確認綁定狀態。請稍後重新開啟此次追蹤。",
+    "cancelFailed": "暫時無法放棄此次追蹤，請重試。",
+    "confirm": "綁定並開始計時",
+    "later": "稍後選擇",
+    "abandon": "放棄追蹤",
+    "close": "關閉",
+    "hint": "選擇目前正在執行的遊戲程序。綁定確認後開始計時。",
+    "pid": "PID {pid}",
+    "windowTitle": "視窗：{title}",
+    "startedAt": "啟動於 {date}"
+  }
+}

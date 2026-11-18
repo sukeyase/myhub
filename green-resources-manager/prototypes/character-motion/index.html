@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>D · 独立分层 2.5D 动效原型</title>
+<link rel="stylesheet" href="./scene.css">
+<main>
+  <div class="scene" id="scene" role="img" aria-label="湖畔少女独立分层动效预览：轻微呼吸、头部轻摆与前后景视差">
+    <div class="scenery" id="scenery"></div>
+    <div class="light" id="light"></div>
+    <div class="character" id="character">
+      <img class="static" src="./assets/static-character.png" alt="">
+      <div class="rig" id="rig">
+        <img id="body" class="body" src="./assets/body.png" alt="">
+        <div class="head-pivot" id="head"><img class="head" src="./assets/head.png" alt=""></div>
+      </div>
+    </div>
+    <div class="foreground" id="foreground"><i></i><i></i><i></i></div>
+  </div>
+  <section class="controls" aria-label="原型控制">
+    <small>独立实验 · 非正式主题</small><h1>轻轻呼吸，慢慢靠近</h1>
+    <p>身体、头部与前景分别运动。移动指针观察微弱视差。</p>
+    <p class="note">自定义分层 2.5D，尚非 Live2D Cubism。当前无眨眼、无真实三维转头。</p>
+    <div class="time-control">
+      <label for="scene-time">场景时段</label>
+      <select id="scene-time">
+        <option value="auto">自动 · 本机时间</option>
+        <option value="dawn">手动 · 清晨</option>
+        <option value="day">手动 · 白天</option>
+        <option value="dusk">手动 · 黄昏</option>
+        <option value="night">手动 · 夜晚</option>
+      </select>
+      <output id="time-status" aria-live="polite">静态白天 · 时段功能尚未加载</output>
+    </div>
+    <button id="toggle" type="button" aria-pressed="false">暂停动作</button>
+    <button id="layers" type="button" aria-pressed="false">查看拆层</button>
+    <output id="status" aria-live="polite">静态预览</output>
+  </section>
+</main>
+<script type="module" src="./scene.mjs"></script>
+</html>

@@ -1,0 +1,70 @@
+/**
+ * Fresh defaults for the Settings form, shared by initial state and reset.
+ * Keep mutable nested values inside the factory so each form state owns them.
+ */
+export function createSettingsFormDefaults() {
+  return {
+    theme: 'auto',
+    autoStart: false,
+    minimizeToTray: true,
+    disguiseMode: false,
+    safetyKeyEnabled: false,
+    safetyKeyUrl: '',
+    safetyKeyShortcut: 'Esc',
+    showWindowShortcut: 'F2',
+    showWindowShortcutEnabled: false,
+    customAppTitle: '',
+    customAppSubtitle: '',
+    backgroundImagePath: '',
+    saveDataLocation: 'default',
+    saveDataPath: '',
+    autoBackupEnabled: false,
+    autoBackupInterval: 5,
+    maxBackupCount: 5,
+    screenshotKey: 'Ctrl+F12',
+    screenshotLocation: 'default',
+    screenshotsPath: '',
+    screenshotFormat: 'png',
+    screenshotQuality: 90,
+    screenshotNotification: true,
+    autoOpenScreenshotFolder: false,
+    smartWindowDetection: true,
+    videoPlayMode: 'internal',
+    novelDefaultOpenMode: 'internal',
+    novelFontSize: 16,
+    novelLineHeight: 1.6,
+    novelFontFamily: 'Microsoft YaHei, sans-serif',
+    novelReaderColorMode: 'theme',
+    novelBackgroundColor: '#ffffff',
+    novelTextColor: '#333333',
+    novelWordsPerPage: 1000,
+    novelShowProgress: true,
+    image: {
+      listPageSize: 20,
+      jpegQuality: 80,
+      thumbnailSize: 200,
+      cacheSize: 50,
+      enableThumbnails: true,
+      preloadCount: 3,
+      hardwareAcceleration: true,
+      renderQuality: 'high',
+      detailPageSize: 50,
+    },
+    video: {
+      listPageSize: 20,
+    },
+    audio: {
+      listPageSize: 20,
+    },
+    game: {
+      listPageSize: 20,
+      localeEmulatorPath: '',
+      launchTools: undefined as unknown,
+    },
+    novel: {
+      listPageSize: 20,
+    },
+    autoCheckUpdates: true,
+    autoDownloadUpdates: false,
+  }
+}

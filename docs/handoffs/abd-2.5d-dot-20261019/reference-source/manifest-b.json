@@ -1,0 +1,314 @@
+{
+  "id": "b",
+  "name": "柔和个人收藏馆",
+  "version": 2,
+  "generatedAt": "2026-08-10T20:09:45.577Z",
+  "sourceIconCount": 75,
+  "functionalIconCount": 112,
+  "conceptKeysMerged": 16,
+  "extraFutureKeys": [
+    "sidebar",
+    "panel",
+    "menu",
+    "download",
+    "upload",
+    "external-link",
+    "maximize",
+    "minimize",
+    "zoom-in",
+    "zoom-out",
+    "reset-zoom",
+    "info",
+    "lock",
+    "cloud-off",
+    "wifi",
+    "wifi-off",
+    "device-mobile",
+    "monitor",
+    "package-add",
+    "package-remove",
+    "layers"
+  ],
+  "assets": {
+    "logos": [
+      "logo.svg",
+      "app-mark.svg"
+    ],
+    "emptyStates": [
+      "empty-states/empty-library.svg",
+      "empty-states/empty-search.svg",
+      "empty-states/empty-favorites.svg",
+      "empty-states/empty-folder.svg",
+      "empty-states/empty-offline.svg",
+      "empty-states/empty-filter.svg"
+    ],
+    "covers": [
+      "covers/game.svg",
+      "covers/software.svg",
+      "covers/manga.svg",
+      "covers/single-image.svg",
+      "covers/video.svg",
+      "covers/anime.svg",
+      "covers/novel.svg",
+      "covers/website.svg",
+      "covers/audio.svg",
+      "covers/other.svg"
+    ],
+    "decor": [
+      "decor/divider-leaf.svg",
+      "decor/divider-thread.svg",
+      "decor/corner-leaves.svg",
+      "decor/paper-grain.svg",
+      "decor/sage-wash.svg",
+      "decor/book-spines.svg",
+      "decor/label-ribbon.svg",
+      "decor/shelf-edge.svg"
+    ],
+    "rasterBackgrounds": [
+      {
+        "path": "raster/widescreen-light.png",
+        "width": 1672,
+        "height": 941,
+        "safeArea": "center 60% width × 70% height",
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-dark.png",
+        "width": 1672,
+        "height": 941,
+        "safeArea": "center 60% width × 70% height",
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/sidebar-panel.png",
+        "width": 864,
+        "height": 1821,
+        "safeArea": "center-left 65% width; decoration concentrated on right edge",
+        "fit": "cover",
+        "position": "right center"
+      },
+      {
+        "path": "raster/splash-background.png",
+        "width": 1672,
+        "height": 941,
+        "safeArea": "center 46% width × 40% height",
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-character-day-v5.png",
+        "width": 1672,
+        "height": 941,
+        "fit": "cover",
+        "position": "center"
+      },
+      {
+        "path": "raster/widescreen-character-night-v5.png",
+        "width": 1672,
+        "height": 941,
+        "fit": "cover",
+        "position": "center"
+      }
+    ]
+  },
+  "constraints": {
+    "functionalViewBox": "0 0 24 24",
+    "testedSizes": [
+      14,
+      16,
+      20,
+      24,
+      32,
+      48
+    ],
+    "transparentFunctionalBackground": true,
+    "minimumStrokeWidth": 1.75,
+    "rasterScaleRange": "100%-200% page zoom",
+    "rasterCropMode": "cover"
+  },
+  "countDefinitions": {
+    "sourceIconCount": "Current registered icon keys in src/assets/icons/icon-data.json; an inventory count, not authorship or license evidence.",
+    "functionalIconCount": "Current registered keys plus extra/concept future keys; equals physical icons/*.svg files."
+  },
+  "categoryGeometry": {
+    "source": "src/assets/icons/icon-data.json",
+    "generator": "scripts/generate-category-icons.cjs",
+    "count": 10,
+    "runtime": "Trusted AppIcon VNodes; compact below24px, standard at24px and above",
+    "strokeWidths": {
+      "compact": 2,
+      "standard": 1.8
+    },
+    "palette": "Existing src/styles/themes/abd.css tokens; compact runtime inherits currentColor",
+    "provenance": "New coordinate drawings authored for the 2026-10-14 category proposal; not an audit of other assets"
+  },
+  "activeBackgrounds": {
+    "revision": 5,
+    "light": "raster/widescreen-character-day-v5.png",
+    "dark": "raster/widescreen-character-night-v5.png",
+    "characterIntegrated": true,
+    "characterName": "日代千鹤",
+    "separateCharacterPanel": false,
+    "referenceProvenance": {
+      "repository": "sukeyase/resourcemanage",
+      "commit": "50d4109688d3442aa4791fc2b1d7047f2b4b8fca",
+      "directory": "deepseek-tasks/assets/phase21-theme-packs/v4",
+      "status": "Identity reference from audited candidate pack; not previously runtime-approved"
+    }
+  },
+  "categoryArtwork": [
+    "category-art/game-v4.png",
+    "category-art/books-v4.png"
+  ],
+  "runtimeAssetCount": 155,
+  "preservedSceneAssets": [
+    "motion/subject-v2.png",
+    "motion/subject-base-v3.png",
+    "motion/local-atlas-v1.png"
+  ],
+  "layeredScene": {
+    "revision": "v4",
+    "defaultEnabled": false,
+    "assetCount": 5,
+    "provenance": {
+      "generator": "built-in imagegen",
+      "model": "unverified",
+      "registration": "Initial main-reviewed placement; runtime visual verification pending"
+    },
+    "paths": {
+      "day": "motion/far-day-v2.png",
+      "night": "motion/far-night-v2.png",
+      "subject": "motion/coordinated-v1/base.png",
+      "foreground": "motion/foreground-v2.png"
+    },
+    "frame": {
+      "width": 1672,
+      "height": 941,
+      "overscan": 16,
+      "anchor": "right center",
+      "mapping": "Shared cover camera; foreground maps to the full frame"
+    },
+    "subjectRect": {
+      "x": 1218,
+      "y": 278,
+      "width": 360,
+      "height": 540
+    },
+    "sourcePixels": {
+      "far-day-v2": [
+        1672,
+        941
+      ],
+      "far-night-v2": [
+        1672,
+        941
+      ],
+      "foreground-v2": [
+        1671,
+        941
+      ],
+      "coordinated-v1/base": [
+        360,
+        540
+      ],
+      "coordinated-v1/body-atlas": [
+        1464,
+        2008
+      ]
+    },
+    "approximateDecodedBytes": 31412908,
+    "decodedBudgetDefinition": "Sum of width * height * 4 for active far-day/far-night/foreground, coordinated base and all atlas pages; preserved inactive assets excluded. Not measured GPU memory or PNG size",
+    "clock": {
+      "source": "local Date",
+      "keyHours": [
+        5,
+        8,
+        17,
+        20
+      ],
+      "interpolation": "smoothstep weights with finite opacity interpolation",
+      "sampleIntervalMs": 60000,
+      "independentOfInterfaceMode": true
+    },
+    "motion": {
+      "far": {
+        "distance": 2,
+        "duration": 24000
+      },
+      "middle": {
+        "distance": 6,
+        "duration": 20000
+      },
+      "near": {
+        "distance": 12,
+        "duration": 18000
+      }
+    },
+    "coordinatedLoop": {
+      "schemaVersion": 1,
+      "kind": "coordinated-loop",
+      "pack": "b",
+      "sourceSize": [
+        360,
+        540
+      ],
+      "frameCount": 96,
+      "durationMs": 6000,
+      "nominalIntervalMs": 62.5,
+      "basePath": "motion/coordinated-v1/base.png",
+      "composite": "plus-lighter-isolated",
+      "tiles": [
+        {
+          "id": "body",
+          "rect": [
+            119,
+            16,
+            118,
+            247
+          ],
+          "gutterPx": 2,
+          "cellSize": [
+            122,
+            251
+          ],
+          "viewportRect": [
+            117,
+            14,
+            122,
+            251
+          ],
+          "pages": [
+            {
+              "path": "motion/coordinated-v1/body-atlas.png",
+              "atlasSize": [
+                1464,
+                2008
+              ],
+              "grid": [
+                12,
+                8
+              ],
+              "firstFrame": 0,
+              "frameCount": 96
+            }
+          ]
+        }
+      ],
+      "groupClip": [
+        0,
+        0,
+        360,
+        540
+      ],
+      "firstSample": 0,
+      "lastSample": 95,
+      "virtualEndpoint": {
+        "globalFrame": 96,
+        "reuseGlobalFrame": 0
+      },
+      "runtimeIntent": "Shared startTime and global96 step phase; exactly one active page per tile; page0 only at reduced/static zero. Group opacity once."
+    }
+  }
+}

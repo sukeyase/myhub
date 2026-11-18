@@ -1,0 +1,193 @@
+/* Bundled character scenes are independent of the surface material.
+   Cards keep their own ordinary/frosted treatment; user/None backgrounds and
+   settings windows do not participate in this canvas rule. */
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center,
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell,
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > :is(.adaptive-workspace-shell__header, .adaptive-workspace-shell__main),
+:root:is([data-surface-material="ordinary"], [data-surface-material="frosted"]):is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__header::before,
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Ordinary opened details and selection must stay opaque over the scene. */
+:root[data-surface-material="ordinary"] .category-center
+.category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay):not(:has(.category-center-workspace__guide)) {
+  background: var(--bg-card);
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="ordinary"] .category-center .category-card.category-card--selected,
+:root[data-surface-material="ordinary"] .category-center .category-card.category-card--selected:hover,
+:root[data-surface-material="ordinary"] .category-center .category-card.category-card--selected:active {
+  background: var(--bg-card);
+  border-color: var(--color-primary);
+  box-shadow: inset 3px 0 var(--color-primary);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Frosted composition: material belongs to sheets, not every nested row.
+   Ordinary mode, component geometry, handlers and focus owners are untouched. */
+:root[data-surface-material="frosted"] :is(.settings-view, .category-center) {
+  background: transparent;
+}
+
+:root[data-surface-material="frosted"] :is(.settings-workspace, .category-center-workspace__shell).adaptive-workspace-shell {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-surface-material="frosted"] :is(.settings-workspace, .category-center-workspace__shell) > .adaptive-workspace-shell__main {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Settings is an explicitly opened surface. Main-page chrome is not glass. */
+:root[data-surface-material="frosted"] .settings-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__header {
+  background: var(--surface-chrome-background, var(--bg-card));
+  background-image: var(--surface-sheet-highlight, none);
+  border-block-end-color: var(--surface-border-color, var(--border-color));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+}
+
+:root[data-surface-material="frosted"] :is(.settings-workspace, .category-center-workspace__shell).adaptive-workspace-shell > .adaptive-workspace-shell__header::before {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* One readable main sheet for settings, rather than a card around every option. */
+:root[data-surface-material="frosted"] .settings-view .settings-main {
+  background: var(--surface-card-background, var(--bg-card));
+  background-image: var(--surface-sheet-highlight, none);
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
+}
+
+:root[data-surface-material="frosted"] .settings-view .settings-workspace > .adaptive-workspace-shell__panel--left {
+  background: var(--surface-rail-background, var(--bg-card));
+  background-image: var(--surface-sheet-highlight, none);
+  border-color: var(--surface-border-color, var(--border-color));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
+}
+
+/* Drawers overlap content, so use the denser popover role. Keep their scrims. */
+:root[data-surface-material="frosted"] :is(.settings-workspace, .category-center-workspace__shell) > .adaptive-workspace-shell__panel.adaptive-workspace-shell__panel--overlay {
+  background-color: var(--surface-popover-background, var(--bg-popover));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+}
+
+:root[data-surface-material="frosted"] .settings-view .settings-main :is(
+  .settings-main__heading, .settings-main__scroll, .settings-main__inner,
+  .settings-section, .settings-grid, .grm-desktop-general-settings__surface,
+  .grm-desktop-general-settings__rows, .archive-settings__group,
+  .password-editor-container, .password-editor-header, .password-list,
+  .password-item, .password-editor-footer
+) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root[data-surface-material="frosted"] .settings-view .settings-main .archive-settings__group {
+  border-color: transparent;
+}
+
+:root[data-surface-material="frosted"] .settings-view .settings-main :is(.setting-item, .grm-desktop-general-settings__row) {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: inset 0 -1px 0 0 var(--surface-border-color, var(--border-color));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Danger remains explicit after removing the decorative per-row frames. */
+:root[data-surface-material="frosted"] .settings-view .settings-main .grm-desktop-general-settings__row--danger {
+  box-shadow:
+    inset 3px 0 0 0 var(--status-error),
+    inset 0 -1px 0 0 var(--surface-border-color, var(--border-color));
+}
+
+/* Editing wells stay opaque. Do not paint switches, ranges or action buttons. */
+:root[data-surface-material="frosted"] .settings-view .settings-main :is(.setting-input, .setting-select, .password-input) {
+  background: var(--bg-input, var(--bg-card));
+  color: var(--text-primary);
+}
+
+/* Keep the page/character canvas clear; dense content owns local material. */
+:root[data-surface-material="frosted"] .category-center .category-center-workspace__shell > .adaptive-workspace-shell__header,
+:root[data-surface-material="frosted"] .category-center .category-center-workspace__shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+:root[data-surface-material="frosted"] .category-center .category-card {
+  background: var(--surface-reading-background, var(--bg-card));
+  background-image: var(--surface-sheet-highlight, none);
+  backdrop-filter: var(--surface-reading-filter, none);
+  -webkit-backdrop-filter: var(--surface-reading-filter, none);
+  border-color: var(--surface-border-color, var(--border-color));
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
+}
+
+:root[data-surface-material="frosted"] .category-center .category-card.category-card--selected {
+  background-color: var(--surface-reading-background, var(--bg-card));
+  border-color: var(--color-primary);
+  box-shadow: inset 3px 0 var(--color-primary);
+}
+
+:root[data-surface-material="frosted"] .category-center :is(.category-card-main, .category-card-head, .category-card-actions, .category-row-main) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material="frosted"] .category-center .category-card-icon {
+  background: transparent;
+}
+
+/* The inspector parent owns material; nested context never adds blur. */
+:root[data-surface-material="frosted"] .category-center .category-center-workspace__context.resource-context-panel {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Docked inspector headings stay clear instead of masking the character. */
+:root[data-surface-material="frosted"] .category-center .category-center-workspace__context > .resource-context-panel__header {
+  background: transparent;
+  border-block-end-color: var(--surface-border-color, var(--border-color));
+}
+
+/* Actual opened details need the same reading plane in every theme. Empty
+   guidance stays compact/clear, and overlays retain their denser owner. */
+:root[data-surface-material="frosted"] .category-center
+.category-center-workspace__shell.adaptive-workspace-shell > .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay):not(:has(.category-center-workspace__guide)) {
+  background: var(--surface-card-background, var(--bg-card));
+  background-image: var(--surface-sheet-highlight, none);
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+}
+
+/* Illustrated cards share their outer glass; no second tinted image tile. */
+:root[data-surface-material="frosted"] .category-center .category-card .category-card-art-strip {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}

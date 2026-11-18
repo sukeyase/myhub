@@ -1,0 +1,1836 @@
+{
+ "icons": {
+  "placeholder": {
+   "aria": "通用占位图标",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 8.5,
+      "stroke-dasharray": "3 3"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 1.6
+     }
+    }
+   ]
+  },
+  "home": {
+   "aria": "主页",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3 10.5L12 3l9 7.5"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 9.5V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9.5"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9.5 21v-6h5v6"
+     }
+    }
+   ]
+  },
+  "search": {
+   "aria": "搜索",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 11,
+      "cy": 11,
+      "r": 7
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M20.6 20.6l-4.3-4.3"
+     }
+    }
+   ]
+  },
+  "favorites": {
+   "aria": "收藏中心",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 2.8l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.7l-5.8 3 1.1-6.4-4.7-4.6 6.5-.9z"
+     }
+    }
+   ]
+  },
+  "category-center": {
+   "aria": "分类中心",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 4,
+      "y": 4,
+      "width": 7,
+      "height": 7,
+      "rx": 2
+     }
+    },
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 13,
+      "y": 4,
+      "width": 7,
+      "height": 7,
+      "rx": 2
+     }
+    },
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 4,
+      "y": 13,
+      "width": 7,
+      "height": 7,
+      "rx": 2
+     }
+    },
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 13,
+      "y": 13,
+      "width": 7,
+      "height": 7,
+      "rx": 2
+     }
+    }
+   ]
+  },
+  "recent": {
+   "aria": "最近使用",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 9
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 7v5l3 2"
+     }
+    }
+   ]
+  },
+  "resource-view": {
+   "aria": "资源视图",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 3,
+      "y": 4,
+      "width": 18,
+      "height": 16,
+      "rx": 2
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3 9h18"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 9v11"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 13h12"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 17h12"
+     }
+    }
+   ]
+  },
+  "database": {
+   "aria": "本地存档",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "ellipse",
+     "attrs": {
+      "cx": 12,
+      "cy": 5,
+      "rx": 8,
+      "ry": 3
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"
+     }
+    }
+   ]
+  },
+  "messages": {
+   "aria": "信息中心",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M21 11.5a8.4 8.4 0 0 1-8.4 8.4 8.3 8.3 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 1 1 16.1-3.8z"
+     }
+    }
+   ]
+  },
+  "help": {
+   "aria": "帮助",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 9
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.9-2.9 2.9"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 16.9h.01"
+     }
+    }
+   ]
+  },
+  "changelog": {
+   "aria": "更新记录",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 8,
+      "y": 3,
+      "width": 8,
+      "height": 4,
+      "rx": 1
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M16 5h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 11h6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 15h6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 19h4"
+     }
+    }
+   ]
+  },
+  "user": {
+   "aria": "用户",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 7,
+      "r": 4
+     }
+    }
+   ]
+  },
+  "settings": {
+   "aria": "设置",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 3
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+     }
+    }
+   ]
+  },
+  "import": {
+   "aria": "批量导入",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7 10l5 5 5-5"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 15V3"
+     }
+    }
+   ]
+  },
+  "game": {
+   "aria": "游戏",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7.5 6.5h9c2 0 3 1.5 3.5 3.7l1 6.5c.3 2-1.6 3.2-3 1.7l-2.5-2.6h-7L6 18.4c-1.4 1.5-3.3.3-3-1.7l1-6.5c.5-2.2 1.5-3.7 3.5-3.7Z"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": "15.55",
+      "cy": "10.5",
+      "r": "1",
+      "fill": "currentColor",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": "18.05",
+      "cy": "13",
+      "r": "1",
+      "fill": "currentColor",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M8 9.5v5 M5.5 12h5 M15.5 10.5h.1 M18 13h.1"
+     }
+    }
+   ],
+   "categoryOptical": true
+  },
+  "software": {
+   "aria": "软件",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 3.5h14A1.5 1.5 0 0 1 20.5 5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7.5 11.5h3v5h-3Z",
+      "fill": "currentColor",
+      "fill-opacity": ".25",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3.5 7.5h17 M7.5 11.5h3v5h-3Z M14.5 11.5h2 M14.5 16.5h2"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6.5 5.5h1"
+     },
+     "standardOnly": true
+    }
+   ],
+   "categoryOptical": true
+  },
+  "manga": {
+   "aria": "漫画",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 3.5h14A1.5 1.5 0 0 1 20.5 5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M14.5 13h3v2h-1.3l-1.7 1Z",
+      "fill": "currentColor",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3.5 10h17 M12 3.5V10 M10 10v10.5"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6.5 14v3"
+     },
+     "standardOnly": true
+    }
+   ],
+   "categoryOptical": true
+  },
+  "single-image": {
+   "aria": "单图",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": "15.8",
+      "cy": "7.7",
+      "r": "1.35",
+      "fill": "currentColor",
+      "stroke": "none"
+     },
+     "paintRole": "ink"
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3.5 16.5 9 11l4 4 3-3 4.5 4.5"
+     }
+    }
+   ],
+   "categoryOptical": true
+  },
+  "video": {
+   "aria": "视频",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5.5 3.5h13A1.5 1.5 0 0 1 20 5v14a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19V5a1.5 1.5 0 0 1 1.5-1.5Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m10 10 5 2-5 2Z",
+      "fill": "currentColor",
+      "stroke": "none"
+     },
+     "paintRole": "ink"
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M4 7.5h16 M4 16.5h16"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M8 3.5v4 M16 3.5v4 M8 16.5v4 M16 16.5v4"
+     },
+     "standardOnly": true
+    }
+   ],
+   "categoryOptical": true
+  },
+  "anime": {
+   "aria": "番剧",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M4.5 7.5h15A1.5 1.5 0 0 1 21 9v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19V9a1.5 1.5 0 0 1 1.5-1.5Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m10 11 5 3-5 3Z",
+      "fill": "currentColor",
+      "stroke": "none"
+     },
+     "paintRole": "ink"
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M8 3.5 12 7.5l4-4"
+     }
+    }
+   ],
+   "categoryOptical": true
+  },
+  "novel": {
+   "aria": "小说",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 5.5C9.5 4 6.5 3.5 3.5 4.5v15c3-1 6-.5 8.5 1 2.5-1.5 5.5-2 8.5-1v-15c-3-1-6-.5-8.5 1Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M16 4.2v5.3l1.5-1 1.5 1V4.2",
+      "fill": "currentColor",
+      "fill-opacity": ".55",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 5.5v15"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6.5 9h2 M6.5 13h2"
+     },
+     "standardOnly": true
+    }
+   ],
+   "categoryOptical": true
+  },
+  "website": {
+   "aria": "网站",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 3.5h14A1.5 1.5 0 0 1 20.5 5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 9.3a4.7 4.7 0 0 1 0 9.4Z",
+      "fill": "currentColor",
+      "fill-opacity": ".18",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3.5 7.5h17 M16.7 14a4.7 4.7 0 1 1-9.4 0 4.7 4.7 0 0 1 9.4 0Z M12 9.3v9.4 M7.3 14h9.4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6.5 5.5h1"
+     },
+     "standardOnly": true
+    }
+   ],
+   "categoryOptical": true
+  },
+  "audio": {
+   "aria": "音频",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9.5 17.5V5.5L19 3.8V16"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9.5 5.5 19 3.8v3L9.5 8.5Z",
+      "fill": "currentColor",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9.5 17.5c0 1.6-1.7 2.8-3.5 2.8S3 19.4 3 18.1s1.3-2.6 3.1-2.6c1.3 0 2.4.5 3.4 1 M19 16c0 1.6-1.7 2.8-3.5 2.8s-3-.9-3-2.2 1.3-2.6 3.1-2.6c1.3 0 2.4.5 3.4 1"
+     }
+    }
+   ],
+   "categoryOptical": true
+  },
+  "other": {
+   "aria": "其它",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m12 3.5 8 4.5v8L12 20.5l-8-4.5V8Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m12 3.5 8 4.5-8 4.5L4 8Z",
+      "fill": "currentColor",
+      "fill-opacity": ".18",
+      "stroke": "none"
+     },
+     "paintRole": "accent",
+     "standardOnly": true
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m4 8 8 4.5L20 8 M12 12.5v8"
+     }
+    }
+   ],
+   "categoryOptical": true
+  },
+  "folder": {
+   "aria": "文件夹",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+     }
+    }
+   ]
+  },
+  "folder-open": {
+   "aria": "展开文件夹",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M1.6 9.4A2 2 0 0 1 3.5 8H14l1.6 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V11l1.6-1.6z"
+     }
+    }
+   ]
+  },
+  "plus": {
+   "aria": "添加",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 5v14"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 12h14"
+     }
+    }
+   ]
+  },
+  "minus": {
+   "aria": "减少",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 12h14"
+     }
+    }
+   ]
+  },
+  "edit": {
+   "aria": "编辑",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 20h9"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"
+     }
+    }
+   ]
+  },
+  "trash": {
+   "aria": "删除",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3 6h18"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M10 11v6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M14 11v6"
+     }
+    }
+   ]
+  },
+  "eye": {
+   "aria": "查看",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 3
+     }
+    }
+   ]
+  },
+  "close": {
+   "aria": "关闭",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M18 6L6 18"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6 6l12 12"
+     }
+    }
+   ]
+  },
+  "check": {
+   "aria": "勾选",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M20 6L9 17l-5-5"
+     }
+    }
+   ]
+  },
+  "chevron-up": {
+   "aria": "上移",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M18 15l-6-6-6 6"
+     }
+    }
+   ]
+  },
+  "chevron-down": {
+   "aria": "下移",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6 9l6 6 6-6"
+     }
+    }
+   ]
+  },
+  "chevron-left": {
+   "aria": "左移",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M15 18l-6-6 6-6"
+     }
+    }
+   ]
+  },
+  "chevron-right": {
+   "aria": "右移",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 18l6-6-6-6"
+     }
+    }
+   ]
+  },
+  "refresh": {
+   "aria": "刷新",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M23 4v6h-6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M1 20v-6h6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3.51 9a9 9 0 0 1 14.85-3.36L23 10"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+     }
+    }
+   ]
+  },
+  "warning": {
+   "aria": "警告",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 9v4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 17h.01"
+     }
+    }
+   ]
+  },
+  "check-circle": {
+   "aria": "成功",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 10
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M8 12l3 3 5-6"
+     }
+    }
+   ]
+  },
+  "x-circle": {
+   "aria": "失败",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 10
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M15 9l-6 6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M9 9l6 6"
+     }
+    }
+   ]
+  },
+  "spinner": {
+   "aria": "加载中",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 8.5,
+      "stroke-dasharray": "18 35.5"
+     }
+    }
+   ]
+  },
+  "play": {
+   "aria": "播放",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6 4.5l13 7.5-13 7.5z"
+     }
+    }
+   ]
+  },
+  "stop": {
+   "aria": "停止",
+   "mode": "mixed",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 6,
+      "y": 6,
+      "width": 12,
+      "height": 12,
+      "rx": 2,
+      "fill": "currentColor",
+      "stroke": "none"
+     }
+    }
+   ]
+  },
+  "star-filled": {
+   "aria": "已收藏",
+   "mode": "fill",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"
+     }
+    }
+   ]
+  },
+  "star-outline": {
+   "aria": "未收藏",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"
+     }
+    }
+   ]
+  },
+  "file": {
+   "aria": "文件",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M14 2v6h6"
+     }
+    }
+   ]
+  },
+  "palette": {
+   "aria": "个性化外观",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 3a9 9 0 1 0 0 18c1.66 0 2.6-1.2 2.6-2.7 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.2 0-1.1.9-2 2-2h1.4A4.5 4.5 0 0 0 21 10.6 7.6 7.6 0 0 0 12 3z"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 7,
+      "cy": 10,
+      "r": 1.2
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 10.5,
+      "cy": 6.8,
+      "r": 1.2
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 14.5,
+      "cy": 7.3,
+      "r": 1.2
+     }
+    }
+   ]
+  },
+  "puzzle": {
+   "aria": "插件拼图",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"
+     }
+    }
+   ]
+  },
+  "paw": {
+   "aria": "桌宠",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 6.5,
+      "cy": 9,
+      "r": 1.8
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 6.5,
+      "r": 2
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 17.5,
+      "cy": 9,
+      "r": 1.8
+     }
+    },
+    {
+     "tag": "ellipse",
+     "attrs": {
+      "cx": 12,
+      "cy": 15,
+      "rx": 4.5,
+      "ry": 3.5
+     }
+    }
+   ]
+  },
+  "tag": {
+   "aria": "标签",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7 7h.01"
+     }
+    }
+   ]
+  },
+  "unlock": {
+   "aria": "解除锁定",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 3,
+      "y": 11,
+      "width": 18,
+      "height": 11,
+      "rx": 2
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7 11V7a5 5 0 0 1 9.9-1"
+     }
+    }
+   ]
+  },
+  "link": {
+   "aria": "链接",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+     }
+    }
+   ]
+  },
+  "clipboard": {
+   "aria": "剪贴板",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 8,
+      "y": 2,
+      "width": 8,
+      "height": 4,
+      "rx": 1
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"
+     }
+    }
+   ]
+  },
+  "pause": {
+   "aria": "暂停",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 6,
+      "y": 4,
+      "width": 4,
+      "height": 16,
+      "rx": 1
+     }
+    },
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": 14,
+      "y": 4,
+      "width": 4,
+      "height": 16,
+      "rx": 1
+     }
+    }
+   ]
+  },
+  "skip-back": {
+   "aria": "上一首",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M19 20L9 12l10-8z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 4v16"
+     }
+    }
+   ]
+  },
+  "skip-forward": {
+   "aria": "下一首",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5 4l10 8-10 8z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M19 4v16"
+     }
+    }
+   ]
+  },
+  "shuffle": {
+   "aria": "随机播放",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M16 3h5v5"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M4 20L21 3"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M21 16v5h-5"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M15 15l6 6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M4 4l5 5"
+     }
+    }
+   ]
+  },
+  "volume": {
+   "aria": "音量",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M11 5L6 9H2v6h4l5 4z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M15.5 8.5a5 5 0 0 1 0 7"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M18.5 5.5a9 9 0 0 1 0 13"
+     }
+    }
+   ]
+  },
+  "volume-mute": {
+   "aria": "静音",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M11 5L6 9H2v6h4l5 4z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M22 9l-6 6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M16 9l6 6"
+     }
+    }
+   ]
+  },
+  "camera": {
+   "aria": "截图",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 13,
+      "r": 4
+     }
+    }
+   ]
+  },
+  "chart": {
+   "aria": "统计图表",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M18 20V10"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 20V4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M6 20v-6"
+     }
+    }
+   ]
+  },
+  "archive": {
+   "aria": "压缩归档",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M21 8v13H3V8"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M1 3h22v5H1z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M10 12h4"
+     }
+    }
+   ]
+  },
+  "bookmark": {
+   "aria": "书签",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"
+     }
+    }
+   ]
+  },
+  "repeat": {
+   "aria": "循环播放",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M17 1l4 4-4 4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M3 11V9a4 4 0 0 1 4-4h14"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7 23l-4-4 4-4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M21 13v2a4 4 0 0 1-4 4H3"
+     }
+    }
+   ]
+  },
+  "trophy": {
+   "aria": "成就",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M8 21h8"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 17v4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7 4h10v7a5 5 0 0 1-10 0V4z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7 6H4v1a4 4 0 0 0 4 4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M17 6h3v1a4 4 0 0 1-4 4"
+     }
+    }
+   ]
+  },
+  "shopping-cart": {
+   "aria": "商店",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": "9",
+      "cy": "21",
+      "r": "1"
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": "20",
+      "cy": "21",
+      "r": "1"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"
+     }
+    }
+   ]
+  },
+  "coins": {
+   "aria": "金币",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": "8",
+      "cy": "8",
+      "r": "6"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M18.09 10.37A6 6 0 1 1 10.34 18"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M7 6h1v4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m16.71 13.88.7.71-2.82 2.82"
+     }
+    }
+   ]
+  },
+  "apple": {
+   "aria": "食物",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M10 2c1 .5 2 2 2 5"
+     }
+    }
+   ]
+  },
+  "gift": {
+   "aria": "礼物",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "polyline",
+     "attrs": {
+      "points": "20 12 20 22 4 22 4 12"
+     }
+    },
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": "2",
+      "y": "7",
+      "width": "20",
+      "height": "5"
+     }
+    },
+    {
+     "tag": "line",
+     "attrs": {}
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"
+     }
+    }
+   ]
+  },
+  "window": {
+   "aria": "新窗口",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": "3",
+      "y": "4",
+      "width": "18",
+      "height": "16",
+      "rx": "2"
+     }
+    },
+    {
+     "tag": "line",
+     "attrs": {}
+    },
+    {
+     "tag": "line",
+     "attrs": {}
+    }
+   ]
+  },
+  "sun": {
+   "aria": "亮度",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": "12",
+      "cy": "12",
+      "r": "4"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 2v2"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M12 20v2"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m4.93 4.93 1.41 1.41"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m17.66 17.66 1.41 1.41"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M2 12h2"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M20 12h2"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m6.34 17.66-1.41 1.41"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "m19.07 4.93-1.41 1.41"
+     }
+    }
+   ]
+  },
+  "medicine": {
+   "aria": "药品",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": "2",
+      "y": "8.5",
+      "width": "20",
+      "height": "7",
+      "rx": "3.5"
+     }
+    },
+    {
+     "tag": "line",
+     "attrs": {
+      "x1": "12",
+      "y1": "8.5",
+      "x2": "12",
+      "y2": "15.5"
+     }
+    }
+   ]
+  },
+  "save": {
+   "aria": "保存",
+   "mode": "stroke",
+   "nodes": [
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M5.25 3.75h10.5l4.5 4.5v10.5a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5V5.25a1.5 1.5 0 0 1 1.5-1.5Z"
+     }
+    },
+    {
+     "tag": "path",
+     "attrs": {
+      "d": "M8 4v4.5h7V4"
+     }
+    },
+    {
+     "tag": "rect",
+     "attrs": {
+      "x": "7",
+      "y": "12",
+      "width": "10",
+      "height": "6.25",
+      "rx": ".6"
+     }
+    }
+   ]
+  },
+  "more": {
+   "aria": "更多操作",
+   "mode": "fill",
+   "nodes": [
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 5,
+      "cy": 12,
+      "r": 1.8
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 12,
+      "cy": 12,
+      "r": 1.8
+     }
+    },
+    {
+     "tag": "circle",
+     "attrs": {
+      "cx": 19,
+      "cy": 12,
+      "r": 1.8
+     }
+    }
+   ]
+  }
+ }
+}

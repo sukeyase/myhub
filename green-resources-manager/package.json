@@ -1,0 +1,175 @@
+{
+  "name": "myhub",
+  "appUserModelId": "io.github.sukeyase.myhub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "myhub（我的仓库）：以 A/B/D 主题收藏、整理与浏览个人本地资源",
+  "main": "electron/bootstrap.js",
+  "homepage": "./",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "pretest:run": "npm run rebuild:node",
+    "build": "vite build",
+    "electron-dev": "node scripts/electron-dev.cjs",
+    "preelectron-dev": "node scripts/ensure-electron-native.cjs",
+    "electron:prod": "node scripts/electron-dev.cjs --prod",
+    "electron:smoke": "node scripts/electron-smoke.cjs",
+    "electron-build:linux": "npm run build && electron-builder --linux",
+    "build:game-process-tracker": "powershell.exe -NoProfile -File \"scripts/build-game-process-tracker.ps1\"",
+    "electron-build": "npm run build:game-process-tracker && npm run build && node --require ./scripts/electron-builder-nsis-compat.cjs ./node_modules/electron-builder/cli.js --win",
+    "rebuild:node": "npm rebuild better-sqlite3",
+    "rebuild:electron": "npx electron-rebuild",
+    "test:portable": "vitest run --config vitest.portable.config.js",
+    "test:windows-native": "vitest run --config vitest.windows-native.config.js",
+    "test:historical": "vitest run --config vitest.historical.config.js",
+    "test:artifacts": "vitest run --config vitest.artifacts.config.js"
+  },
+  "keywords": [
+    "vue",
+    "electron",
+    "desktop",
+    "app"
+  ],
+  "author": {
+    "name": "myhub"
+  },
+  "devDependencies": {
+    "@types/node": "^24.8.0",
+    "@vitejs/plugin-vue": "^4.5.0",
+    "@vue/test-utils": "^2.4.6",
+    "@vue/tsconfig": "^0.8.1",
+    "electron": "45.3.3",
+    "electron-builder": "^24.6.4",
+    "electron-rebuild": "^3.2.9",
+    "happy-dom": "^20.4.0",
+    "sass": "^1.97.1",
+    "typescript": "^5.9.3",
+    "vite": "^5.0.0",
+    "vitest": "^4.0.18"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "better-sqlite3": "13.2.0",
+    "electron-updater": "^6.6.2",
+    "epubjs": "^0.3.93",
+    "pdfjs-dist": "5.4.394",
+    "pinia": "^3.0.4",
+    "vue": "^3.3.8",
+    "vue-i18n": "^9.14.5",
+    "vue-json-pretty": "^2.6.0",
+    "vue-router": "^4.6.4"
+  },
+  "build": {
+    "appId": "io.github.sukeyase.myhub",
+    "productName": "myhub",
+    "copyright": "Copyright (c) 2026 sukeyase",
+    "directories": {
+      "output": "dist-electron/v${version}",
+      "buildResources": "build"
+    },
+    "artifactName": "${productName} ${version}.${ext}",
+    "files": [
+      "dist/**/*",
+      "!dist/icon/engine/**/*",
+      "!dist/default-{audio,game,image,novel,video,web}.png",
+      "electron/**/*",
+      "shared/**/*",
+      "public/app-icon.ico",
+      "public/app-icon.png",
+      "public/app-mark-generic.svg",
+      "public/cover-placeholder.svg",
+      "public/pet-placeholder.svg",
+      "public/html/**/*",
+      "node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/7zip-bin/**/*",
+      "node_modules/better-sqlite3/prebuilds/*.node"
+    ],
+    "extraFiles": [
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.application.txt"
+      },
+      {
+        "from": "../NOTICE.md",
+        "to": "NOTICE.md"
+      },
+      {
+        "from": "disguise",
+        "to": "disguise"
+      },
+      {
+        "from": "src/third-party",
+        "to": "third-party",
+        "filter": [
+          "**/*",
+          "!ruffle-nightly-2025_12_20-windows-x86_64/setup.msi"
+        ]
+      },
+      {
+        "from": "configs",
+        "to": "configs",
+        "filter": [
+          "**/*",
+          "!**/*.backup",
+          "!**/*.backup.*"
+        ]
+      }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "${productName}_Setup_${version}.${ext}",
+      "warningsAsErrors": false
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "public/app-icon.png"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "public/app-icon.ico",
+      "extraResources": [
+        {
+          "from": "build/game-process-tracker/GrmGameProcessTracker.exe",
+          "to": "game-process-tracker/GrmGameProcessTracker.exe"
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "${productName}_Portable_${version}.${ext}",
+      "unpackDirName": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "icon": "public/app-icon.png",
+      "category": "Utility"
+    },
+    "appImage": {
+      "executableArgs": [
+        "--class=myhub"
+      ]
+    }
+  }
+}

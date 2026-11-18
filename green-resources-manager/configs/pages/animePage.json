@@ -1,0 +1,146 @@
+{
+  "id": "anime-series",
+  "name": "番剧",
+  "description": "按目录管理番剧或电视剧的分集",
+  "icon": "icon:anime",
+  "settingsKey": "anime",
+  "resourceTypes": [
+    "Anime"
+  ],
+  "defaultPageSize": 20,
+  "displayLayoutConfig": {
+    "minWidth": 150,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加番剧",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索番剧..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "anime",
+        "field": "tags"
+      },
+      "isArray": true
+    },
+    {
+      "key": "actors",
+      "title": "演员筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "anime",
+        "field": "actors"
+      },
+      "isArray": true
+    },
+    {
+      "key": "series",
+      "title": "系列筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "anime",
+        "field": "series"
+      },
+      "isArray": false
+    },
+    {
+      "key": "voiceActors",
+      "title": "声优筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "anime",
+        "field": "voiceActors"
+      },
+      "isArray": true
+    },
+    {
+      "key": "productionTeam",
+      "title": "制作组筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "anime",
+        "field": "productionTeam"
+      },
+      "isArray": true
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:anime",
+    "title": "还没有收藏番剧",
+    "description": "加入一个剧集目录，在详情中查看分集。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加番剧"
+  },
+  "dialogConfig": {
+    "addTitle": "添加番剧",
+    "editTitle": "编辑番剧",
+    "addButtonText": "添加番剧",
+    "editButtonText": "保存修改"
+  },
+  "showFolderVideosInDetail": true
+}

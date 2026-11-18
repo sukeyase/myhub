@@ -1,0 +1,583 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, watch } from 'vue'
+import AppIcon from './common/AppIcon.vue'
+import i18n from '../locales'
+import { isFavoritableResourceType, isResourceFavorited } from '../utils/favoriteStatus'
+import { localCoverUrl } from '../utils/localCoverUrl'
+import { resolveCover } from '../utils/themeRuntime'
+import { applyCoverFallback } from '../utils/coverFallback'
+import { acquireThemeAssets, getThemePack } from '../composables/themeAssets/useThemeAssets'
+
+type DetailType = 'game' | 'software' | 'image' | 'album' | 'video' | 'audio' | 'novel' | 'website' | 'file' | 'folder'
+type Formatter = string | ((value: any, item?: any) => unknown)
+interface FieldConfig {
+  field: string
+  label?: string
+  formatter?: Formatter
+  fallbackFields?: string[]
+  arrayJoin?: string
+  defaultValue?: unknown
+}
+interface DetailAction {
+  key: string
+  label: string
+  icon?: string
+  class?: string
+  title?: string
+  disabled?: boolean
+  showCondition?: { notArchive?: boolean; runningAlternative?: DetailAction }
+}
+interface DetailStat { label: string; value: unknown; class?: string }
+interface PanelConfig {
+  title?: FieldConfig
+  objectiveInfo?: FieldConfig[]
+  dataRecords?: FieldConfig[]
+  actions?: DetailAction[]
+  checkFileExists?: boolean
+  showRunningStatus?: boolean
+  descriptionTitle?: string
+  tagsTitle?: string
+}
+const props = withDefaults(defineProps<{
+  visible?: boolean
+  embedded?: boolean
+  item?: any
+  type: DetailType
+  isRunning?: boolean
+  canTerminate?: boolean
+  stats?: DetailStat[]
+  actions?: DetailAction[]
+  onUpdateResource?: (id: any, patch: Record<string, unknown>) => unknown | Promise<unknown>
+  onToggleFavorite?: (item: any) => unknown | Promise<unknown>
+  groupData?: any
+  groupMemberRole?: string
+}>(), {
+  visible: false,
+  embedded: false,
+  item: null,
+  isRunning: false,
+  canTerminate: true,
+  stats: () => [],
+  actions: () => [],
+  groupData: null,
+  groupMemberRole: '',
+})
+const emit = defineEmits<{
+  close: []
+  action: [key: string, item: any]
+  'update-rating': [value: number, item: any]
+  'update-comment': [value: string, item: any]
+  'toggle-favorite': [item: any]
+  'tag-click': [tag: string]
+  'open-group': [id: any]
+}>()
+const t = i18n.global.t
+const releaseThemeAssets = acquireThemeAssets()
+const themePack = computed(() => getThemePack())
+const config = computed<PanelConfig>(() => props.item?.constructor?.detailPanelConfig ?? {})
+
+// ResourceField instances and plain records share the same rendering boundary.
+function getFieldValue(field: unknown): any {
+  return field !== null && typeof field === 'object' && 'value' in field
+    ? (field as { value: unknown }).value
+    : field
+}
+function fieldValue(key: string, item = props.item): any { return getFieldValue(item?.[key]) }
+function text(value: unknown, separator = '、'): string {
+  if (value == null) return ''
+  if (Array.isArray(value)) return value.map(value => text(getFieldValue(value), separator)).filter(Boolean).join(separator)
+  return String(value)
+}
+function formatPlayTime(value: unknown): string {
+  const minutes = Math.max(0, Math.floor((Number(value) || 0) / 60))
+  const hours = Math.floor(minutes / 60)
+  return hours ? `${hours} 小时 ${minutes % 60} 分钟` : `${minutes} 分钟`
+}
+function formatDate(value: unknown): string {
+  if (!value) return '未知'
+  const date = new Date(value as string | number)
+  return Number.isNaN(date.getTime()) ? '未知' : date.toLocaleString('zh-CN')
+}
+function format(value: any, descriptor: FieldConfig): string {
+  const formatter = descriptor.formatter
+  if (typeof formatter === 'function') return text(formatter(value, props.item), descriptor.arrayJoin)
+  if (formatter === 'formatPlayTime') return formatPlayTime(value)
+  if (formatter === 'formatDate') return formatDate(value)
+  if (formatter === 'formatLastPlayed' || formatter === 'formatFirstPlayed') {
+    return value ? formatDate(value) : '从未游玩'
+  }
+  return text(value, descriptor.arrayJoin)
+}
+function configuredValue(descriptor: FieldConfig): any {
+  const first = fieldValue(descriptor.field)
+  if (first) return first
+  for (const fallback of descriptor.fallbackFields ?? []) {
+    const candidate = fieldValue(fallback)
+    if (candidate) return candidate
+  }
+  return first
+}
+const title = computed(() => {
+  const descriptor = config.value.title
+  const value = descriptor ? configuredValue(descriptor) : fieldValue('name')
+  return (descriptor ? format(value, descriptor) : text(value)) || text(fieldValue('name'))
+})
+const rawType = computed(() => text(fieldValue('resourceType')) || props.type)
+const typeLabel = computed(() => {
+  const aliases: Record<string, string> = {
+    game: 'games', image: 'singleImage', 'single-image': 'singleImage',
+    animation: 'videoFolder', album: 'audioFolder', file: 'other',
+  }
+  const key = `categories.types.${aliases[rawType.value] ?? rawType.value}`
+  return i18n.global.te(key) ? t(key) : rawType.value
+})
+const missingFile = computed(() => config.value.checkFileExists !== false && fieldValue('fileExists') === false)
+const favoriteVisible = computed(() => isFavoritableResourceType(rawType.value))
+const favorited = computed(() => isResourceFavorited(props.item))
+const favoriteLabel = computed(() => t(favorited.value ? 'home.favoriteToggleOn' : 'home.favoriteToggleOff'))
+const description = computed(() => text(fieldValue('description')).trim())
+const tags = computed<string[]>(() => {
+  const value = fieldValue('tags')
+  return Array.isArray(value) ? value.map(tag => text(getFieldValue(tag))).filter(Boolean) : []
+})
+const rating = computed(() => Number(fieldValue('rating')) || 0)
+const comment = computed(() => text(fieldValue('comment') || fieldValue('notes')))
+const objectiveInfo = computed(() => (config.value.objectiveInfo ?? []).flatMap(descriptor => {
+  const value = configuredValue(descriptor)
+  return value ? [{ ...descriptor, value: format(value, descriptor) }] : []
+}))
+function objectiveClass(field: string): string {
+  if (field === 'author' || field === 'authors') return 'detail-author'
+  if (field === 'developer' || field === 'developers') return 'detail-developer'
+  if (field === 'publisher') return 'detail-publisher'
+  if (field === 'engine') return 'detail-engine'
+  if (/path$/i.test(field)) return 'detail-folder'
+  return 'detail-fact'
+}
+const displayStats = computed<DetailStat[]>(() => {
+  const records = props.stats.length ? [...props.stats] : (config.value.dataRecords ?? []).map(descriptor => {
+    const raw = configuredValue(descriptor)
+    const value = raw === undefined || raw === null || raw === ''
+      ? descriptor.defaultValue ?? format(raw, descriptor)
+      : format(raw, descriptor)
+    return { label: descriptor.label ?? descriptor.field, value }
+  })
+  if (props.isRunning && config.value.showRunningStatus !== false) {
+    records.unshift({ label: '运行状态', value: '正在运行', class: 'stat-running' })
+  }
+  return records
+})
+const archive = computed(() => Boolean(fieldValue('isArchive')) || /\.(?:zip|rar|7z|tar|gz|bz2|xz)$/i.test(text(fieldValue('resourcePath') || fieldValue('executablePath'))))
+const displayActions = computed(() => (props.actions.length ? props.actions : config.value.actions ?? []).flatMap(action => {
+  if (action.showCondition?.notArchive && archive.value) return []
+  const active = props.isRunning && action.showCondition?.runningAlternative ? action.showCondition.runningAlternative : action
+  if (active.key === 'terminate' && !props.canTerminate) return []
+  return [{ ...active, label: isRemoval(active) ? t('common.resourceTrash.removeRecord') : active.label }]
+}))
+function isRemoval(action: DetailAction): boolean { return action.key === 'remove' || action.key === 'delete' }
+const primaryActions = computed(() => props.embedded ? displayActions.value.filter(action => !isRemoval(action)) : displayActions.value)
+const removalActions = computed(() => props.embedded ? displayActions.value.filter(isRemoval) : [])
+const groupId = computed(() => getFieldValue(props.groupData?.id))
+const groupName = computed(() => text(getFieldValue(props.groupData?.displayName)) || text(groupId.value))
+
+const detailCoverSource = computed(() => {
+  for (const key of ['coverPath', 'image', 'cover', 'thumbnail', 'favicon']) {
+    const candidate = fieldValue(key)
+    if (typeof candidate !== 'string' || !candidate.trim()) continue
+    // Relative generated video thumbnails already belong to the renderer asset root.
+    if (key === 'thumbnail' && /^(?:video|animation|videoFolder)$/.test(rawType.value)
+      && !/^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(candidate)
+      && !/(?:^|[\\/])SaveData(?:[\\/]|$)/i.test(candidate)) return candidate
+    return localCoverUrl(candidate)
+  }
+  if (props.type === 'image' || ['image', 'single-image', 'singleImage'].includes(rawType.value)) {
+    const original = fieldValue('resourcePath')
+    if (typeof original === 'string') return localCoverUrl(original)
+  }
+  return ''
+})
+function getThemeCoverPath(): string { return resolveCover(rawType.value, { themeId: themePack.value }) }
+const imageSource = computed(() => detailCoverSource.value || getThemeCoverPath())
+const imageKey = computed(() => JSON.stringify([fieldValue('id'), rawType.value, props.type, detailCoverSource.value, themePack.value]))
+function coverError(event: Event): void {
+  applyCoverFallback(event.target as HTMLImageElement, { themeCoverPath: getThemeCoverPath() })
+}
+function actionClick(action: DetailAction): void {
+  if (!action.disabled && !(action.key === 'terminate' && !props.canTerminate)) emit('action', action.key, props.item)
+}
+async function toggleFavorite(): Promise<void> {
+  if (!favoriteVisible.value) return
+  const owner = props.item
+  if (!props.onToggleFavorite) { emit('toggle-favorite', owner); return }
+  try { await props.onToggleFavorite(owner) } catch { /* The update owner retains the saved favorite state. */ }
+}
+function tagKeydown(event: KeyboardEvent, tag: string): void {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  emit('tag-click', tag)
+}
+
+// Each field has an independent acknowledgement lane. Replacing or hiding the
+// selected resource revokes every outstanding projection, even for the same id.
+let mounted = true
+let ownerEpoch = 0
+const revisions = { rating: 0, comment: 0 }
+watch(() => [props.item, props.visible, fieldValue('id')], () => { ownerEpoch += 1 }, { flush: 'sync' })
+async function updateField(field: 'rating' | 'comment', value: number | string): Promise<void> {
+  const owner = props.item
+  if (!mounted || !props.visible || !owner) return
+  const updater = props.onUpdateResource
+  if (!updater) {
+    if (field === 'rating') emit('update-rating', value as number, owner)
+    else emit('update-comment', value as string, owner)
+    return
+  }
+  const id = fieldValue('id', owner)
+  const previous = fieldValue(field, owner)
+  const epoch = ownerEpoch
+  const revision = ++revisions[field]
+  try {
+    const result = await updater(id, { [field]: value })
+    if (result === false || !mounted || !props.visible || props.item !== owner
+      || ownerEpoch !== epoch || fieldValue('id', owner) !== id
+      || revisions[field] !== revision || !Object.is(fieldValue(field, owner), previous)) return
+    const target = owner[field]
+    if (target !== null && typeof target === 'object' && 'value' in target) target.value = value
+    else owner[field] = value
+  } catch { /* Rejected persistence never changes the resource displayed here. */ }
+}
+function handleRatingChange(value: number): Promise<void> { return updateField('rating', value) }
+function handleCommentChange(value: string): Promise<void> { return updateField('comment', value) }
+onBeforeUnmount(() => {
+  mounted = false
+  ownerEpoch += 1
+  releaseThemeAssets()
+})
+</script>
+
+<template>
+  <div
+    v-if="visible"
+    class="detail-overlay"
+    :class="{ 'detail-overlay--embedded': embedded }"
+    @mousedown.self="!embedded && emit('close')"
+  >
+    <section
+      class="detail-content"
+      :class="{ 'detail-content--embedded': embedded }"
+      :role="embedded ? undefined : 'dialog'"
+      :aria-modal="embedded ? undefined : true"
+      :aria-label="title || typeLabel"
+      @mousedown.stop
+    >
+      <header class="detail-header">
+        <button
+          v-if="favoriteVisible"
+          type="button"
+          class="detail-favorite"
+          :class="{ 'detail-favorite--active': favorited }"
+          :title="favoriteLabel"
+          :aria-label="favoriteLabel"
+          :aria-pressed="favorited"
+          @click="toggleFavorite"
+        >
+          <AppIcon :name="favorited ? 'star-filled' : 'star-outline'" decorative size="20" />
+        </button>
+        <button
+          v-if="!embedded"
+          type="button"
+          class="detail-close"
+          :title="t('common.close')"
+          :aria-label="t('common.close')"
+          @click="emit('close')"
+        >
+          <AppIcon name="close" decorative size="20" />
+        </button>
+      </header>
+      <div class="detail-body">
+        <div class="detail-left">
+          <div class="detail-image" :class="{ 'detail-image--placeholder': !detailCoverSource }">
+            <img :key="imageKey" :src="imageSource" :alt="title" @error="coverError" />
+          </div>
+        </div>
+        <div class="detail-info">
+          <h2 class="detail-title">
+            <span>{{ title }}</span>
+            <span class="resource-type-badge">{{ typeLabel }}</span>
+            <span v-if="missingFile" class="file-error-icon" :title="t('common.detail.localFileMissing')" :aria-label="t('common.detail.localFileMissing')" role="img">
+              <AppIcon name="warning" decorative size="18" />
+            </span>
+          </h2>
+          <div v-if="primaryActions.length" class="detail-actions">
+            <button
+              v-for="action in primaryActions"
+              :key="action.key"
+              type="button"
+              :class="[action.class, { 'btn-remove': isRemoval(action) }]"
+              :title="action.title || action.label"
+              :disabled="action.disabled"
+              @click="actionClick(action)"
+            >
+              <AppIcon v-if="action.icon" :name="action.icon" decorative size="18" />
+              <span>{{ action.label }}</span>
+            </button>
+          </div>
+          <div v-if="objectiveInfo.length" class="detail-metadata">
+            <p v-for="info in objectiveInfo" :key="info.field" :class="objectiveClass(info.field)" :title="info.value">
+              <span class="info-label">{{ info.label || info.field }}</span>
+              <span class="info-value">{{ info.value }}</span>
+            </p>
+          </div>
+          <div v-if="displayStats.length" class="detail-stats">
+            <div v-for="(stat, index) in displayStats" :key="index" class="stat-item" :class="stat.class">
+              <span class="stat-label">{{ stat.label }}</span>
+              <span class="stat-value">{{ stat.value }}</span>
+            </div>
+          </div>
+          <section v-if="description" class="detail-description">
+            <h3 class="description-title">{{ config.descriptionTitle || '简介' }}</h3>
+            <p class="description-content">{{ description }}</p>
+          </section>
+          <section v-if="tags.length" class="detail-tags">
+            <h3 class="tags-title">{{ config.tagsTitle || '标签' }}</h3>
+            <div class="tags-container">
+              <fun-tag
+                v-for="(tag, index) in tags"
+                :key="`${index}:${tag}`"
+                :text="tag"
+                class="detail-tag-clickable"
+                role="button"
+                tabindex="0"
+                :aria-label="t('categories.tag.searchAria', { tag })"
+                @click="emit('tag-click', tag)"
+                @keydown="tagKeydown($event, tag)"
+              >{{ tag }}</fun-tag>
+            </div>
+          </section>
+          <button v-if="groupData" type="button" class="group-info" @click="emit('open-group', groupId)">
+            <AppIcon name="link" decorative size="18" />
+            <span class="group-label">所属媒体组</span>
+            <span class="group-name">{{ groupName }}</span>
+            <span v-if="groupMemberRole" class="group-role">{{ groupMemberRole }}</span>
+            <AppIcon name="chevron-right" decorative size="16" />
+          </button>
+          <section class="detail-rating">
+            <h3 class="rating-title">{{ t('common.detail.myReview') }}</h3>
+            <fun-rate
+              :model-value="rating"
+              :comment="comment"
+              :show-comment="true"
+              :comment-rows="embedded ? 3 : 4"
+              @update:model-value="handleRatingChange"
+              @update:comment="handleCommentChange"
+            />
+          </section>
+          <div v-if="removalActions.length" class="detail-actions detail-actions--removal">
+            <button
+              v-for="action in removalActions"
+              :key="action.key"
+              type="button"
+              class="btn-remove"
+              :title="action.label"
+              :disabled="action.disabled"
+              @click="actionClick(action)"
+            >
+              <AppIcon :name="action.icon || 'trash'" decorative size="16" />
+              <span>{{ action.label }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div v-if="$slots.extra" class="extra-section"><slot name="extra" /></div>
+    </section>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.detail-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 1000);
+  display: grid;
+  place-items: center;
+  padding: clamp(12px, 3vw, 40px);
+  background: var(--bg-overlay, color-mix(in srgb, var(--text-primary) 35%, transparent));
+}
+.detail-content {
+  position: relative;
+  width: min(100%, 920px);
+  max-height: calc(100dvh - 64px);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--surface-border-color, var(--border-color));
+  border-radius: var(--radius-xl, 20px);
+  background: var(--surface-popover-background, var(--bg-card));
+  box-shadow: var(--shadow-xl, var(--shadow-lg));
+  color: var(--text-primary);
+  scrollbar-gutter: stable;
+}
+.detail-header {
+  position: absolute;
+  inset: 14px 14px auto auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.detail-favorite,
+.detail-close {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 10px);
+  background: var(--surface-card-background, var(--bg-card));
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
+}
+.detail-favorite--active { color: var(--status-warning, var(--color-primary)); }
+.detail-favorite:hover,
+.detail-close:hover { background-color: var(--bg-hover, var(--bg-tertiary)); color: var(--color-primary); border-color: var(--color-primary); }
+.detail-body { display: flex; align-items: flex-start; gap: clamp(22px, 4vw, 40px); padding: 72px 32px 32px; min-width: 0; }
+.detail-left { flex: 0 0 31%; min-width: 0; }
+.detail-image {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg, 14px);
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--bg-page));
+}
+.detail-image img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.detail-image--placeholder { aspect-ratio: 1; }
+.detail-image--placeholder img { width: 74%; height: 74%; }
+.detail-info { display: flex; flex: 1 1 0; flex-direction: column; gap: 22px; min-width: 0; }
+.detail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; font-size: var(--font-size-2xl, 26px); line-height: 1.35; font-weight: var(--font-weight-bold, 700); overflow-wrap: anywhere; }
+.detail-title > span:first-child { flex: 1 1 100%; min-width: 0; }
+.resource-type-badge { display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 100%; padding: 4px 9px; border-radius: var(--radius-sm, 6px); background: var(--color-primary-soft); color: var(--color-primary); font-size: var(--font-size-xs, 12px); line-height: 1.4; font-weight: var(--font-weight-medium, 500); }
+.file-error-icon { display: inline-flex; color: var(--status-error); }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.detail-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 9px 13px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 10px);
+  background: var(--surface-card-background, var(--bg-card));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm, 13px);
+  font-weight: var(--font-weight-medium, 500);
+  line-height: 1.4;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease;
+}
+.detail-actions button .app-icon { flex: 0 0 auto; }
+.detail-actions button:hover,
+.btn-open-folder:hover,
+.btn-update-duration:hover,
+.btn-refresh-favicon:hover,
+.btn-edit:hover,
+.btn-remove:hover,
+.btn-add-to-playlist:hover { border-color: var(--color-primary); background-color: var(--color-primary-soft); color: var(--color-primary); }
+.detail-actions button:disabled { opacity: .5; cursor: default; }
+.detail-actions .btn-play { background: var(--color-primary); border-color: var(--color-primary); color: var(--action-primary-fg, var(--text-inverse)); }
+.detail-actions .btn-play:hover { background-color: var(--color-primary-hover, var(--color-primary)); color: var(--action-primary-fg, var(--text-inverse)); }
+.btn-open-folder,
+.btn-update-duration,
+.btn-refresh-favicon,
+.btn-edit,
+.btn-remove,
+.btn-add-to-playlist { transition: color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease; }
+.detail-actions .btn-stop-game,
+.detail-actions .btn-stop-software { color: var(--status-error); border-color: currentColor; }
+.detail-metadata { display: grid; gap: 10px; min-width: 0; padding-block: 18px; border-block: 1px solid var(--border-color); }
+.detail-metadata p { display: grid; grid-template-columns: minmax(4.5em, auto) minmax(0, 1fr); gap: 16px; margin: 0; font-size: var(--font-size-sm, 13px); line-height: 1.6; overflow-wrap: anywhere; }
+.info-label { color: var(--text-secondary); }
+.info-value { min-width: 0; }
+.detail-folder .info-value { font-size: var(--font-size-xs, 12px); color: var(--text-secondary); word-break: break-all; }
+.detail-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; min-width: 0; }
+.stat-item { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.stat-label { color: var(--text-secondary); font-size: var(--font-size-xs, 12px); line-height: 1.5; }
+.stat-value { color: var(--text-primary); font-size: var(--font-size-sm, 13px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stat-running .stat-value { color: var(--status-success, var(--color-primary)); }
+.detail-description,
+.detail-tags,
+.detail-rating { min-width: 0; margin: 0; }
+.description-title,
+.tags-title,
+.rating-title { margin: 0 0 10px; color: var(--text-secondary); font-size: var(--font-size-xs, 12px); font-weight: var(--font-weight-semibold, 600); line-height: 1.5; }
+.description-content { margin: 0; color: var(--text-primary); font-size: var(--font-size-sm, 13px); line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tags-container { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.detail-tag-clickable { display: inline-flex; align-items: center; min-height: 30px; max-width: 100%; border: 1px solid var(--border-color); cursor: pointer; }
+.detail-tag-clickable:hover { color: var(--color-primary); border-color: var(--color-primary); }
+.group-info { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px); background: transparent; color: var(--text-primary); font: inherit; font-size: var(--font-size-sm, 13px); text-align: left; cursor: pointer; }
+.group-label,
+.group-role { color: var(--text-secondary); font-size: var(--font-size-xs, 12px); }
+.group-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.group-info:hover { border-color: var(--color-primary); }
+.detail-rating { padding-top: 20px; border-top: 1px solid var(--border-color); }
+.detail-rating :deep(.fun-rate__stars) { flex-wrap: wrap; }
+.detail-rating :deep(.fun-rate__text) { flex-shrink: 0; white-space: nowrap; }
+.detail-actions--removal { padding-top: 14px; border-top: 1px solid var(--border-color); }
+.detail-actions--removal .btn-remove { min-height: 34px; padding-inline: 0; border-color: transparent; background: transparent; color: var(--text-secondary); font-size: var(--font-size-xs, 12px); font-weight: var(--font-weight-normal, 400); }
+.detail-actions--removal .btn-remove:hover { background: transparent; color: var(--status-error); }
+.extra-section { min-width: 0; padding: 0 32px 32px; }
+.detail-favorite:focus-visible,
+.detail-close:focus-visible,
+.detail-actions button:focus-visible,
+.detail-tag-clickable:focus-visible,
+.group-info:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.detail-overlay--embedded { position: static; display: block; padding: 0; background: transparent; z-index: auto; }
+.detail-content--embedded { width: 100%; max-height: none; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; scrollbar-gutter: auto; }
+.detail-content--embedded .detail-body { flex-direction: column; gap: 18px; padding: 0; }
+.detail-content--embedded .detail-left { width: 100%; flex-basis: auto; }
+.detail-content--embedded .detail-image { aspect-ratio: auto; height: clamp(8rem, 22vh, 11rem); }
+.detail-content--embedded .detail-image--placeholder { height: 6rem; }
+.detail-content--embedded .detail-info { width: 100%; gap: 16px; }
+.detail-content--embedded .detail-title { font-size: var(--font-size-xl, 20px); }
+.detail-content--embedded .detail-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+.detail-content--embedded .detail-actions > button:first-child { grid-column: 1 / -1; }
+.detail-content--embedded .extra-section { padding: 18px 0 0; }
+@media (max-width: 620px) {
+  .detail-content:not(.detail-content--embedded) { max-height: calc(100dvh - 24px); }
+  .detail-body { flex-direction: column; gap: 22px; padding: 68px 20px 24px; }
+  .detail-left { width: 100%; }
+  .detail-image { aspect-ratio: auto; height: min(32vh, 240px); }
+  .detail-info { width: 100%; }
+  .extra-section { padding: 0 20px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-favorite,
+  .detail-close,
+  .detail-actions button { transition: none; }
+}
+</style>
+
+<style lang="scss">
+:root[data-surface-material="frosted"] .detail-content:not(.detail-content--embedded) {
+  background: var(--surface-popover-background);
+  border-color: var(--surface-border-color);
+  backdrop-filter: var(--surface-sheet-filter);
+  -webkit-backdrop-filter: var(--surface-sheet-filter);
+  box-shadow: var(--surface-sheet-shadow);
+}
+:root[data-surface-material="frosted"] .detail-content :is(.detail-description, .detail-tags, .detail-stats, .detail-rating) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+</style>

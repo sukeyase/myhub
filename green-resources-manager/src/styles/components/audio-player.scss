@@ -1,0 +1,7 @@
+// The player component owns the dock placement. This rule supplies the shared surface.
+.global-audio-player {
+  z-index: var(--z-fixed);
+  background: var(--surface-content-background, var(--bg-card));
+  border-block-start: 1px solid var(--surface-border-color, var(--border-color));
+  box-shadow: var(--shadow-md);
+}

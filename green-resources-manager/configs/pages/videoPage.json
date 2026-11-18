@@ -1,0 +1,126 @@
+{
+  "id": "videos",
+  "name": "电影",
+  "description": "收藏电影和独立视频文件",
+  "icon": "icon:video",
+  "settingsKey": "video",
+  "resourceTypes": [
+    "Video"
+  ],
+  "defaultPageSize": 20,
+  "displayLayoutConfig": {
+    "minWidth": 150,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加视频",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索视频..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "video",
+        "field": "tags"
+      },
+      "isArray": true
+    },
+    {
+      "key": "actors",
+      "title": "演员筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "video",
+        "field": "actors"
+      },
+      "isArray": true
+    },
+    {
+      "key": "series",
+      "title": "系列筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "video",
+        "field": "series"
+      },
+      "isArray": false
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:video",
+    "title": "还没有收藏电影",
+    "description": "添加一个本地视频，开始建立影片收藏。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加视频"
+  },
+  "dialogConfig": {
+    "addTitle": "添加视频",
+    "editTitle": "编辑视频",
+    "addButtonText": "添加视频",
+    "editButtonText": "保存",
+    "enableRandomizeThumbnail": true
+  }
+}

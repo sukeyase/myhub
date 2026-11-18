@@ -1,0 +1,136 @@
+/* Frosted composition: one wallpaper plane and clear navigation.
+   The separate ordinary branch below opens only the bundled-theme canvas. */
+:root[data-surface-material="frosted"] .grm-desktop-frame-host {
+  background: transparent;
+  border-radius: 0;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__workspace {
+  background: transparent;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host :is(
+  .grm-desktop-frame__main,
+  .grm-desktop-frame__main-surface,
+  .grm-desktop-frame__content-body,
+  .grm-desktop-frame__page-content
+) {
+  background: transparent;
+  background-image: none;
+}
+
+/* Bundled scenery is also visible through ordinary canvas coats. Navigation,
+   cards and opened surfaces retain their material; no layout properties change. */
+:root[data-surface-material="ordinary"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .grm-desktop-frame-host,
+:root[data-surface-material="ordinary"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .grm-desktop-frame-host :is(
+  .grm-desktop-frame__workspace,
+  .grm-desktop-frame__main,
+  .grm-desktop-frame__main-surface,
+  .grm-desktop-frame__content-body,
+  .grm-desktop-frame__page-content
+) {
+  background: transparent;
+  background-image: none;
+}
+
+/* Docked navigation stays light and clear; opened overlays use local sheet material. */
+:root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__navigation {
+  background: color-mix(in srgb, var(--bg-card) 38%, transparent);
+  background-image: var(--surface-sheet-highlight, none);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__navigation.grm-desktop-frame__navigation--overlay {
+  background-color: var(--surface-popover-background, var(--bg-popover));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host :is(
+  .grm-desktop-navigation,
+  .grm-desktop-navigation__primary-rail,
+  .grm-desktop-navigation__category-column,
+  .grm-desktop-navigation__identity,
+  .grm-desktop-navigation__footer,
+  .grm-desktop-user-summary,
+  .grm-desktop-brand
+) {
+  background: transparent;
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: var(--surface-border-color, var(--border-color));
+}
+
+/* Inline navigation width is the layout authority; place the sheet's edge
+   outside that track so a 56px collapsed rail and its player still fit. */
+:root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__navigation {
+  border-color: transparent;
+  outline: 1px solid var(--surface-border-color, var(--border-color));
+  outline-offset: -1px;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host :is(
+  .grm-desktop-frame__titlebar,
+  .grm-desktop-frame__header
+) {
+  background: color-mix(in srgb, var(--bg-card) 38%, transparent);
+  background-image: var(--surface-sheet-highlight, none);
+  border-color: transparent;
+  border-radius: var(--radius-xl);
+  outline: 1px solid var(--surface-border-color, var(--border-color));
+  outline-offset: -1px;
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-sm));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host :is(
+  .grm-desktop-tabs,
+  .grm-desktop-frame__header-content
+) {
+  background: transparent;
+  border-bottom-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host :is(
+  .grm-desktop-tabs__tab--active,
+  .grm-desktop-navigation__import-action,
+  .grm-desktop-navigation__collapse-button
+) {
+  background: var(--action-secondary-bg);
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host :is(
+  .grm-desktop-tabs__tab:hover,
+  .grm-desktop-brand__mark-button:hover
+) {
+  background: var(--action-secondary-hover);
+}
+
+/* Theme scenery keeps the existing #app owner; never draw a second copy. */
+
+/* Custom wallpaper already resolved by App is projected once behind the whole
+   frame. Disabled/None and theme artwork never activate this owner. */
+:root[data-surface-material="frosted"][data-background-source="user"] .grm-desktop-frame-host::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--bg-image-url, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.3;
+  mix-blend-mode: multiply;
+}
+
+:root[data-surface-material="frosted"] .grm-desktop-frame-host .grm-desktop-frame__page-content--has-background::before {
+  display: none;
+}

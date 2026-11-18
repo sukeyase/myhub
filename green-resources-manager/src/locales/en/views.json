@@ -1,0 +1,157 @@
+{
+  "home": {
+    "name": "Home",
+    "description": "Welcome page, quick access to all modules"
+  },
+  "search": {
+    "name": "Search",
+    "description": "Search content in all resources"
+  },
+  "debug": {
+    "name": "Debug",
+    "description": "For debugging and testing"
+  },
+  "database": {
+    "name": "Local Save",
+    "description": "Show save data"
+  },
+  "users": {
+    "name": "Users",
+    "description": "Record your personal data and various software data",
+    "navLabel": "User pages",
+    "profile": "Profile",
+    "achievements": "Achievements",
+    "statistics": "Statistics"
+  },
+  "messages": {
+    "name": "Messages",
+    "description": "View system notifications and operation history"
+  },
+  "help": {
+    "name": "Help",
+    "description": "Learn about app features and usage"
+  },
+  "changelog": {
+    "name": "Changelog",
+    "description": "Version updates and feature changes"
+  },
+  "settings": {
+    "name": "Settings",
+    "description": "Manage app settings and preferences"
+  },
+  "collections": {
+    "name": "Collections",
+    "description": "Manage your collections"
+  },
+  "resource-view": {
+    "name": "Resource View",
+    "description": "Resource view page"
+  },
+  "resource-library": {
+    "name": "Resource Library",
+    "description": "Browse all resources"
+  },
+  "favorites": {
+    "name": "Favorites",
+    "description": "Cross-type favorites center for all starred resources"
+  },
+  "category-center": {
+    "name": "Category Center",
+    "description": "Manage system and custom categories"
+  },
+  "recent": {
+    "name": "Recent",
+    "description": "View recently browsed content"
+  },
+  "resourceLibraryAggregate": {
+    "searchLabel": "Search",
+    "searchPlaceholder": "Search resource names",
+    "clearSearch": "Clear search",
+    "subtitle": "Browse the available resources in one read-only view.",
+    "categoryPagesTitle": "Existing category pages",
+    "categoryPagesDescription": "Open a category page. Filters below stay in this list.",
+    "filtersTitle": "Filter this list",
+    "typeTitle": "Resource type",
+    "allTypes": "All types",
+    "tagsTitle": "Tags in this scope",
+    "emptyTypeFacets": "No resource types are available.",
+    "emptyTagFacets": "No tags are available in this scope.",
+    "clearTags": "Clear tags",
+    "clearFilters": "Clear filters",
+    "collectionLabel": "Aggregated resources",
+    "collectionControls": "Collection controls",
+    "matchedCount": "{count} matches",
+    "loadedCount": "{count} loaded",
+    "partialFailures": "{count} category page(s) could not be loaded.",
+    "retry": "Retry",
+    "panelPersistenceError": "Panel layout could not be saved. Try again.",
+    "loadingTitle": "Loading resources",
+    "loadingDescription": "Reading the available category pages.",
+    "emptyTitle": "No resources yet",
+    "emptyDescription": "The available pages returned no resources.",
+    "noMatchesTitle": "No matching resources",
+    "noMatchesDescription": "Change or clear the filters to see resources.",
+    "errorTitle": "Resources could not be loaded",
+    "errorDescription": "The available category pages could not be read.",
+    "filterByType": "Filter by resource type",
+    "filterByTag": "Filter by tag: {tag}",
+    "sortLabel": "Sort",
+    "sortNameAscending": "Name, A to Z",
+    "sortNameDescending": "Name, Z to A",
+    "sortTypeAscending": "Type, A to Z",
+    "sortTypeDescending": "Type, Z to A",
+    "pageSizeLabel": "Items per page",
+    "paginationLabel": "Resource pages",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "pageStatus": "Page {page} of {pages}",
+    "leftPanelLabel": "Filters",
+    "rightPanelLabel": "Resource details",
+    "detail": {
+      "title": "Resource details",
+      "type": "Resource type",
+      "page": "Category page",
+      "tags": "Tags",
+      "description": "Description",
+      "emptyTitle": "Choose a resource",
+      "emptyDescription": "Select a card to view its read-only details here.",
+      "noTags": "No tags",
+      "noDescription": "No description",
+      "untitled": "Untitled resource",
+      "tagAction": "Filter by this tag"
+    }
+  },
+  "gameProcessBinding": {
+    "entry": "Choose game process",
+    "launchUnconfirmed": "Startup has not been confirmed, so playtime has not started. If the game is already open, you can select its actual process.",
+    "nonTerminable": "The library cannot force this process to close. Quit from the game itself.",
+    "title": "Choose the running game process",
+    "timing": "Playtime starts after confirmation",
+    "candidates": "Available processes",
+    "candidateCount": "{count} available",
+    "refresh": "Refresh",
+    "loading": "Reading available processes…",
+    "empty": "No selectable process was found. Make sure the game is open, then refresh.",
+    "unavailable": "Processes are temporarily unavailable. Refresh and try again.",
+    "truncated": "Only some processes are shown. If the game is missing, refresh the list.",
+    "expired": "This process list has expired. Refresh and choose again.",
+    "stale": "The selected process has exited or changed. Refresh and choose again.",
+    "alreadyBound": "This process is already tracked for another resource. Choose another process or refresh.",
+    "exitFinishing": "The library is closing and cannot bind a process right now.",
+    "attemptEnded": "This tracking attempt has ended.",
+    "confirming": "Binding…",
+    "checkingResult": "Checking the binding status…",
+    "previousOperation": "Checking the status of the previous operation…",
+    "canceling": "Discarding this tracking attempt…",
+    "unconfirmed": "The binding status could not be confirmed. Reopen this tracking attempt later.",
+    "cancelFailed": "This tracking attempt could not be discarded. Try again later.",
+    "confirm": "Bind and start tracking",
+    "later": "Choose later",
+    "abandon": "Discard tracking attempt",
+    "close": "Close",
+    "hint": "Choose a running game process. Tracking starts after the binding is confirmed.",
+    "pid": "PID {pid}",
+    "windowTitle": "Window: {title}",
+    "startedAt": "Started {date}"
+  }
+}

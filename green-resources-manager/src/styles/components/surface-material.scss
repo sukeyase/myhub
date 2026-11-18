@@ -1,0 +1,442 @@
+/* Material is local to reading surfaces and opened windows, never a scene veil.
+   Each surface has one owner; previews and character space stay clear. */
+:root[data-surface-material] {
+  --surface-card-background: var(--bg-card);
+  --surface-popover-background: var(--bg-popover);
+  --surface-backdrop-filter: none;
+  --surface-border-color: var(--border-color);
+  --surface-chrome-background: var(--bg-card);
+  --surface-rail-background: var(--bg-card);
+  --surface-sheet-filter: none;
+  --surface-sheet-highlight: none;
+  --surface-sheet-shadow: var(--shadow-sm);
+  --surface-content-background: var(--bg-card);
+  --surface-reading-background: var(--bg-card);
+  --surface-reading-filter: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
+  :root[data-surface-material="frosted"] {
+    --surface-card-background: color-mix(in srgb, var(--bg-card) 72%, transparent);
+    --surface-popover-background: color-mix(in srgb, var(--bg-popover) 88%, transparent);
+    --surface-backdrop-filter: blur(12px) saturate(112%);
+    --surface-border-color: color-mix(in srgb, var(--border-color) 46%, transparent);
+    --surface-chrome-background: color-mix(in srgb, var(--bg-card) 58%, transparent);
+    --surface-rail-background: color-mix(in srgb, var(--bg-card) 68%, transparent);
+    --surface-sheet-filter: blur(18px) saturate(112%);
+    --surface-sheet-highlight: linear-gradient(150deg, color-mix(in srgb, var(--bg-card) 24%, transparent), transparent 60%);
+    --surface-sheet-shadow: 0 4px 18px color-mix(in srgb, var(--text-primary) 6%, transparent), inset 0 1px 0 color-mix(in srgb, var(--bg-card) 40%, transparent);
+    --surface-content-background: color-mix(in srgb, var(--bg-card) 36%, transparent);
+    --surface-reading-background: color-mix(in srgb, var(--bg-card) 44%, transparent);
+    --surface-reading-filter: blur(18px) saturate(108%);
+  }
+  :root[data-surface-material="frosted"][data-color-scheme="dark"] {
+    --surface-reading-background: color-mix(in srgb, var(--bg-card) 40%, transparent);
+  }
+}
+
+/* Solid fallback and ordinary card material. Frosted cards below own one
+   local backdrop; actual images, fields and status badges stay sharp. */
+:root[data-surface-material] .media-card[data-type],
+:root[data-surface-material] .home-resource-card,
+:root[data-surface-material] .home-package-card {
+  background: var(--surface-content-background);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="ordinary"] .archive-settings__group {
+  background: var(--bg-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material] .resource-collection__items > .resource-collection__item {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material] .global-audio-player:not(.global-audio-player--compact) {
+  background: var(--surface-content-background);
+  border-top-color: var(--surface-border-color);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Open content canvas: never add geometry or force an artwork preference. */
+:root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell,
+:root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__main {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="frosted"] .generic-resource-workspace .resource-content:not(.drag-over) {
+  background: transparent;
+}
+
+/* Clear structural defaults; bundled frosted scenes receive row material below. */
+:root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__header,
+:root[data-surface-material="frosted"] .generic-resource-workspace :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination) {
+  background: transparent;
+  box-shadow: none;
+  border-color: var(--surface-border-color);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__header::before {
+  content: none;
+}
+
+/* Docked context stays open to the scene. Only a drawer opened above content
+   receives window glass; its existing scrim/focus/position owners are untouched. */
+:root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay) {
+  background: transparent;
+  box-shadow: none;
+  border-color: var(--surface-border-color);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__panel--overlay {
+  background: var(--surface-popover-background);
+  background-image: var(--surface-sheet-highlight);
+  border-color: var(--surface-border-color);
+  box-shadow: var(--surface-sheet-shadow);
+  backdrop-filter: var(--surface-sheet-filter);
+  -webkit-backdrop-filter: var(--surface-sheet-filter);
+}
+:root[data-surface-material="frosted"] :is(.generic-resource-workspace, .home-workspace-shell__workspace) :is(.grm-desktop-filter, .resource-context-panel, .resource-library-folder-tree, .resource-library-context__section) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="frosted"] .home-workspace-shell__context.resource-context-panel {
+  border-color: transparent;
+}
+
+/* Home headings group content without large painted section boxes. */
+:root[data-surface-material="frosted"] :is(.home-favorite-grid, .home-package-section, .grm-desktop-home-recent-section) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-surface-material="frosted"] .media-card[data-type]:is(.media-card--resource-library, .media-card--aggregate-readonly) {
+  --media-card-cover-surface: transparent;
+}
+
+/* One local glass owner per card; nothing blurs the scene outside its bounds. */
+:root[data-surface-material="frosted"] .media-card[data-type],
+:root[data-surface-material="frosted"] .home-resource-card,
+:root[data-surface-material="frosted"] .home-package-card,
+:root[data-surface-material="frosted"] .home-recent-strip > .home-recent-strip__item,
+:root[data-surface-material="frosted"] .recent-view .resources-grid > .resource-card {
+  background: var(--surface-reading-background);
+  backdrop-filter: var(--surface-reading-filter);
+  -webkit-backdrop-filter: var(--surface-reading-filter);
+}
+
+/* Clear redundant inner paint without changing real preview images or badges. */
+:root[data-surface-material="frosted"] .recent-view .resource-card > .resource-thumbnail,
+:root[data-surface-material="frosted"] .media-card[data-type] > .media-info,
+:root[data-surface-material="frosted"] .home-resource-card :is(.home-resource-card__info, .home-resource-card__cover),
+:root[data-surface-material="frosted"] .home-package-card :is(.home-package-card__header, .home-package-card__preview, .home-package-card__main, .home-package-card__member) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Keep the recent strip's corners local without changing card bounds. */
+:root[data-surface-material="frosted"] .home-recent-strip > .home-recent-strip__item {
+  border-radius: var(--radius-md);
+}
+
+/* Both material presets reveal bundled character scenes. Clear only scene-facing
+   structural coats for bundled theme scenes; user images and None keep their
+   existing behavior. Cards/inputs retain the ordinary opaque material. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell,
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__main,
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay),
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace) :is(.grm-desktop-filter, .resource-context-panel, .resource-library-folder-tree, .resource-library-context__section) {
+    background: transparent;
+    box-shadow: none;
+  }
+  .generic-resource-workspace .resource-content:not(.drag-over),
+  .generic-resource-workspace .resource-content:not(.drag-over):hover {
+    background: transparent;
+  }
+}
+
+/* Ordinary canvas only: opened details and side panels keep their opaque paint. */
+:root[data-surface-material="ordinary"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell,
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__main {
+    background: transparent;
+    box-shadow: none;
+  }
+  .generic-resource-workspace .resource-content:not(.drag-over),
+  .generic-resource-workspace .resource-content:not(.drag-over):hover {
+    background: transparent;
+  }
+}
+
+/* Match caption paint to the cover silhouette without changing its layout. */
+:root[data-surface-material="frosted"] .media-card[data-type]:is(.media-card--resource-library, .media-card--aggregate-readonly) > .media-info {
+  border-end-start-radius: calc(var(--media-card-radius) - 1px);
+  border-end-end-radius: calc(var(--media-card-radius) - 1px);
+}
+
+/* Labels directly over bundled scenes need full semantic contrast. Preserve
+   active/disabled button palettes and leave fields and artwork untouched. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] .generic-resource-workspace :is(.app-page-header__desc, .type-capsule-bar__compact-label, .grm-desktop-toolbar__layout .scale-label) {
+  color: var(--text-primary);
+}
+
+/* Readable scene labels preserve active, warning and disabled semantics. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  .generic-resource-workspace :is(.fun-pagination__info-text, .fun-pagination__info-range, .resource-library-folder-tree__state, .resource-library-folder-tree__row-path),
+  .generic-resource-workspace .resource-library-folder-tree__row-meta:not(.resource-library-folder-tree__row-meta--error),
+  .generic-resource-workspace .fun-pagination :is(.fun-pagination__button, .fun-pagination__jump-button):not(:disabled),
+  .grm-desktop-folder-breadcrumb .breadcrumb-sep,
+  .grm-desktop-folder-breadcrumb__item:not(:disabled):not(.breadcrumb-item--recovered),
+  .grm-desktop-folder-window-page .grm-desktop-folder-window-page__root-button {
+    color: var(--text-primary);
+  }
+}
+
+/* One continuous material owner per navigation/control row, rather than a
+   capsule around each label. These rules change paint and keep base geometry. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  .grm-desktop-folder-window-page > .grm-desktop-folder-breadcrumb,
+  :is(.generic-resource-workspace, .home-workspace-shell__workspace).adaptive-workspace-shell > .adaptive-workspace-shell__header,
+  .grm-desktop-folder-window-page > .grm-desktop-folder-window-page__root-nav {
+    background: var(--surface-chrome-background);
+    border-color: var(--surface-border-color);
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: var(--surface-reading-filter);
+    -webkit-backdrop-filter: var(--surface-reading-filter);
+  }
+
+  /* No inner glass: retain only real control states and field surfaces. */
+  .generic-resource-workspace :is(.app-page-header__leading, .grm-desktop-toolbar__group, .fun-pagination__info, .fun-pagination__controls) {
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+}
+
+/* Paint only heading text, the recent link, and state copy over bundled scenes.
+   Keep section, state-root, illustration, and action-button material untouched. */
+:root[data-surface-material="frosted"]:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  .home-scene-readable-text,
+  .grm-desktop-home-recent-section .grm-desktop-home-view-more,
+  .grm-desktop-home-recent-section > .app-state-block .app-state-block__title,
+  .grm-desktop-home-recent-section > .app-state-block .app-state-block__desc,
+  .home-favorite-grid > .app-state-block .app-state-block__title,
+  .home-favorite-grid > .app-state-block .app-state-block__desc,
+  .home-package-section > .app-state-block .app-state-block__title,
+  .home-package-section > .app-state-block .app-state-block__desc {
+    background: var(--bg-card);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 0 0 2px var(--bg-card);
+  }
+}
+
+/* B light and dark reading modules own one continuous paper surface. The solid
+   rule is also the fallback when color-mix or backdrop-filter is unavailable. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"],
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] {
+    background: color-mix(in srgb, var(--bg-card) 86%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] {
+    background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+
+/* Keep module headings and state copy on the shared reading plane. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .home-scene-readable-text,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].grm-desktop-home-recent-section .grm-desktop-home-view-more,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .home-scene-readable-text,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].grm-desktop-home-recent-section .grm-desktop-home-view-more,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].grm-desktop-home-recent-section > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-favorite-grid > .app-state-block .app-state-block__desc,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__title,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"].home-package-section > .app-state-block .app-state-block__desc {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Nested Home and Favorites cards keep their content and controls, but do not
+   add a second paper fill or blur inside the module surface. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] :is(.media-card[data-type], .home-resource-card, .home-package-card, .home-recent-strip__item),
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] :is(.media-card[data-type], .home-resource-card, .home-package-card, .home-recent-strip__item) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] :is(
+  .home-resource-card__info,
+  .home-package-card__header,
+  .home-package-card__main,
+  .home-package-card__member,
+  .media-card[data-type] > .media-info
+),
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] :is(
+  .home-resource-card__info,
+  .home-package-card__header,
+  .home-package-card__main,
+  .home-package-card__member,
+  .media-card[data-type] > .media-info
+) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Search results read as rows within the module, not nested white cards. */
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .result-item,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .result-item {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--border-color);
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-theme="b"][data-color-scheme="light"] [data-reading-surface="module"] .result-item:hover,
+:root[data-theme="b"][data-color-scheme="dark"] [data-reading-surface="module"] .result-item:hover {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+  box-shadow: none;
+}
+
+/* The workbench root only lays out its tracks; three local sibling modules own
+   the visible surface, so no workspace ancestor becomes a blur/overlay owner. */
+:root[data-surface-material] .generic-resource-workspace {
+  --grv-workbench-background: var(--bg-card);
+  --grv-workbench-filter: none;
+  --grv-workbench-border: var(--border-color);
+  --grv-workbench-shadow: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__main,
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace.adaptive-workspace-shell > .adaptive-workspace-shell__panel:not(.adaptive-workspace-shell__panel--overlay) {
+  border-color: var(--surface-border-color);
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.library-page-frame, .grv-left-column, .grv-right-context-panel, .resource-context-panel) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.grm-desktop-filter, .resource-library-folder-tree, .resource-library-context__section) {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.media-card[data-type], .media-card[data-type] > .media-info) {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.library-page-frame__categories, .grm-desktop-toolbar, .fun-pagination, .resource-filter-summary, .resource-content:not(.drag-over)),
+:root[data-surface-material] .generic-resource-workspace .resource-content:not(.drag-over):hover {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+:root[data-surface-material] .generic-resource-workspace .resource-content:not(.drag-over) {
+  border-color: transparent;
+}
+
+:root[data-surface-material] .generic-resource-workspace :is(.library-page-frame, .grv-left-column, .adaptive-workspace-shell__panel--right:not(.adaptive-workspace-shell__panel--overlay))::before {
+  border: 1px solid var(--grv-workbench-border, var(--border-color));
+  background: var(--grv-workbench-background, var(--bg-card));
+  box-shadow: var(--grv-workbench-shadow, none);
+  backdrop-filter: var(--grv-workbench-filter, none);
+  -webkit-backdrop-filter: var(--grv-workbench-filter, none);
+  pointer-events: none;
+}
+
+/* Overlay panels already own the sheet surface and its single blur plane. */
+:root[data-surface-material] .generic-resource-workspace .adaptive-workspace-shell__panel--overlay .grv-left-column::before {
+  content: none;
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white 50%, transparent)) {
+  :root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="light"] .generic-resource-workspace,
+  :root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="light"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 72%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: var(--shadow-sm);
+  }
+
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="light"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 76%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: var(--shadow-sm);
+  }
+
+  :root[data-surface-material="frosted"][data-theme="a"][data-color-scheme="dark"] .generic-resource-workspace,
+  :root[data-surface-material="frosted"][data-theme="d"][data-color-scheme="dark"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: none;
+  }
+
+  :root[data-surface-material="frosted"][data-theme="b"][data-color-scheme="dark"] .generic-resource-workspace {
+    --grv-workbench-background: color-mix(in srgb, var(--bg-card) 84%, transparent);
+    --grv-workbench-filter: blur(16px) saturate(108%);
+    --grv-workbench-border: color-mix(in srgb, var(--border-color) 70%, transparent);
+    --grv-workbench-shadow: none;
+  }
+}

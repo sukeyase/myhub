@@ -1,0 +1,17 @@
+{
+  "saveSuccess": "Saved",
+  "saveFailed": "Couldn’t save",
+  "deleteConfirm": "Delete this item?",
+  "deleteSuccess": "Deleted",
+  "deleteFailed": "Couldn’t delete",
+  "copySuccess": "Copied",
+  "copyFailed": "Couldn’t copy",
+  "updateSuccess": "Updated",
+  "updateFailed": "Couldn’t update",
+  "loadFailed": "Couldn’t load",
+  "operationSuccess": "Done",
+  "operationFailed": "Couldn’t complete the action",
+  "autoSaveSuccess": "Settings saved automatically",
+  "autoSaveFailed": "Couldn’t save settings automatically",
+  "error": "Something went wrong"
+}

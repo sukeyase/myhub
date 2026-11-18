@@ -1,0 +1,151 @@
+{
+  "id": "novels",
+  "name": "小说",
+  "description": "收藏 TXT、EPUB、PDF 等本地读物",
+  "icon": "icon:novel",
+  "settingsKey": "novel",
+  "resourceTypes": [
+    "Novel"
+  ],
+  "defaultPageSize": 8,
+  "displayLayoutConfig": {
+    "minWidth": 150,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加小说",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索小说..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "author-asc",
+      "field": "author",
+      "order": "asc",
+      "label": "按作者排序"
+    },
+    {
+      "id": "author-desc",
+      "field": "author",
+      "order": "desc",
+      "label": "按作者排序（降序）"
+    },
+    {
+      "id": "readProgress-asc",
+      "field": "readProgress",
+      "order": "asc",
+      "label": "按阅读进度（升序）"
+    },
+    {
+      "id": "readProgress-desc",
+      "field": "readProgress",
+      "order": "desc",
+      "label": "按阅读进度（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    },
+    {
+      "id": "lastRead-asc",
+      "field": "lastRead",
+      "order": "asc",
+      "label": "按最后阅读（升序）"
+    },
+    {
+      "id": "lastRead-desc",
+      "field": "lastRead",
+      "order": "desc",
+      "label": "按最后阅读（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "novel",
+        "field": "tags"
+      },
+      "isArray": true
+    },
+    {
+      "key": "authors",
+      "title": "作者筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "novel",
+        "field": "author"
+      },
+      "isArray": false
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:novel",
+    "title": "还没有收藏小说",
+    "description": "加入一本本地读物，稍后可以接着读。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加小说"
+  },
+  "dialogConfig": {
+    "addTitle": "添加小说",
+    "editTitle": "编辑小说",
+    "addButtonText": "添加小说",
+    "editButtonText": "保存修改"
+  }
+}

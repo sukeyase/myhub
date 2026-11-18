@@ -1,0 +1,9 @@
+/* Resource-library card tokens. Scoped to the pilot; inherits all existing themes. */
+.media-card--resource-library {
+  --resource-card-radius: var(--media-card-radius, 12px);
+  --resource-card-preview-surface: color-mix(in srgb, var(--bg-card, #fff) 75%, var(--bg-page, #f8fafc));
+  --resource-card-meta-color: color-mix(in srgb, var(--text-secondary) 75%, var(--text-primary));
+  --resource-card-cover-fit: contain;
+  --resource-card-title-lines: 2;
+  --resource-card-motion: 140ms;
+}

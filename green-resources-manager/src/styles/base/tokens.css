@@ -1,0 +1,282 @@
+/* ============================================================================
+   第 21 阶段设计令牌（Round 1 基础设施版）
+   ----------------------------------------------------------------------------
+   本文件只定义"令牌与机制"，不锁定最终美术风格：
+   - 全部颜色/尺寸均为**中性临时候选值**（与既有页面当前值一致，零视觉回归）；
+   - 最终主色/字体/图标/背景风格须等 Style Gate 用户确认后另行定稿（§21）。
+   ----------------------------------------------------------------------------
+   层级约定（main.scss 导入顺序）：
+   variables.css → tokens.css（本文件） → reset → themes/*.css
+   - :root             → light 默认（中性）
+   - [data-theme="*"]  → themes/dark.css / themes/legacy.css / themes/custom.css
+   - 旧变量名 = 新令牌别名（var(--new)）：现有页面立即跟随新令牌，不失效（§5.1）
+   ============================================================================ */
+
+:root {
+  /* ---- 字体栈（§5.2，Windows 面向；Noto/思源仅作已安装时的自然回退，不写进默认栈） ---- */
+  --font-family-base: "Segoe UI", Arial, sans-serif;
+  --font-family-mono: "Cascadia Mono", Consolas, monospace;
+
+  /* 按语言选择字体栈（html lang 由 i18n 维护，:lang() 无需 JS 干预） */
+  /* zh-CN: Segoe UI → Microsoft YaHei UI → Microsoft YaHei */
+  /* zh-TW: Segoe UI → Microsoft JhengHei UI → Microsoft JhengHei */
+  /* ja:    Segoe UI → Yu Gothic UI → Meiryo */
+  /* en:    Segoe UI → Arial */
+
+  /* ---- 字号（rem；html font-size = 16px × font-scale，由 useAppearance 写入） ---- */
+  /* 值为旧 px 的 rem 等价（÷16），fontScale=1 时渲染尺寸与第 20 阶段完全一致 */
+  --font-scale: 1;
+  --font-size-xs: 0.6875rem;   /* 11px @1.0 */
+  --font-size-sm: 0.75rem;     /* 12px */
+  --font-size-base: 0.875rem;  /* 14px */
+  --font-size-md: 1rem;        /* 16px */
+  --font-size-lg: 1.125rem;    /* 18px */
+  --font-size-xl: 1.25rem;     /* 20px */
+  --font-size-2xl: 1.5rem;     /* 24px */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-tight: 1.25;
+  --line-height-base: 1.5;
+  --line-height-relaxed: 1.75;
+  --letter-spacing-title: 0.02em;
+
+  /* ---- 共享控件尺寸与文字角色 ---- */
+  --control-min-block-size: 2.75rem;
+  --control-padding-inline: var(--spacing-md);
+  --control-padding-block: var(--spacing-sm);
+  --control-font-size: var(--font-size-base);
+  --control-action-font-weight: var(--font-weight-medium);
+  --control-line-height: var(--line-height-base);
+
+  /* ---- 品牌/强调色（中性候选；--color-accent 默认=primary，可自定义） ---- */
+  --color-primary: #007bff;
+  --color-primary-hover: #0056b3;
+  --color-primary-active: #003d80;
+  --color-primary-soft: rgba(0, 123, 255, 0.12);
+  --color-accent: #667eea;
+  --color-accent-hover: #5a67d8;
+  --color-accent-soft: rgba(102, 126, 234, 0.12);
+
+  /* Shared action hierarchy. References preserve user-supplied theme colors. */
+  --action-primary-fg: #ffffff;
+  --action-accent-fg: #ffffff;
+  --action-secondary-bg: color-mix(in srgb, var(--color-primary) 9%, var(--bg-card));
+  --action-secondary-hover: color-mix(in srgb, var(--color-primary) 16%, var(--bg-card));
+  --action-secondary-border: color-mix(in srgb, var(--color-primary) 28%, var(--border-color));
+  --action-secondary-fg: var(--text-primary);
+
+  /* ---- 表面 / 边框（中性 Slate） ---- */
+  --bg-page: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-sidebar: #ffffff;
+  --bg-sidebar-header: #ffffff;
+  --bg-sidebar-hover: #f1f5f9;
+  --bg-sidebar-active: #e2e8f0;
+  --bg-popover: #ffffff;
+  --bg-overlay: rgba(15, 23, 42, 0.5);
+  --bg-input: #ffffff;
+  --bg-input-hover: #f8fafc;
+
+  --text-primary: #1a202c;
+  --text-secondary: #4a5568;
+  --text-tertiary: #718096;
+  --text-disabled: rgba(26, 32, 44, 0.35);
+  --text-inverse: #ffffff;
+
+  --border-color: #e2e8f0;
+  --border-color-strong: #cbd5e1;
+  --border-color-input: #cbd5e1;
+
+  /* ---- 语义状态色（含 soft 底） ---- */
+  --status-success: #48bb78;
+  --status-success-soft: rgba(72, 187, 120, 0.12);
+  --status-warning: #ed8936;
+  --status-warning-soft: rgba(237, 137, 54, 0.12);
+  --status-error: #f56565;
+  --status-error-soft: rgba(245, 101, 101, 0.12);
+  --status-info: #4299e1;
+  --status-info-soft: rgba(66, 153, 225, 0.12);
+
+  /* 收藏星标（Round 4A：SearchView 已收藏指示的语义色，主题无关） */
+  --color-favorite: #f59e0b;
+
+  /* ---- 默认封面占位 ---- */
+  --cover-placeholder-bg: #eef2f7;
+  --cover-placeholder-fg: #94a3b8;
+  --cover-placeholder-radius: var(--radius-md);
+
+  /* ---- 阴影（完整 box-shadow 值；旧 --shadow-light/medium/dark 色值变量保持不动） ---- */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+
+  /* ---- 间距（乘 --density 系数；density=comfortable 时为 1，与既有值一致） ---- */
+  --density: 1;
+  --spacing-xs: calc(4px * var(--density));
+  --spacing-sm: calc(8px * var(--density));
+  --spacing-md: calc(12px * var(--density));
+  --spacing-lg: calc(16px * var(--density));
+  --spacing-xl: calc(20px * var(--density));
+  --spacing-2xl: calc(24px * var(--density));
+  --spacing-3xl: calc(30px * var(--density));
+
+  /* ---- 圆角（medium = 既有值；small/large 档位覆盖） ---- */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 999px;
+
+  /* ---- 动效（仅作用于 transform/opacity/color；尊重 prefers-reduced-motion） ---- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+
+  /* ---- 背景图片令牌桥（渲染层在 Round 5 接入；useAppearance 写入 URL/模糊/遮罩） ---- */
+  --app-background-url: none;
+  --app-background-fit: cover;
+  --app-background-fixed: fixed;
+  --app-background-blur: 0;
+  --app-background-overlay: transparent;
+
+  /* ==================== 旧变量名别名层（§5.1，同值并存） ==================== */
+  --bg-primary: var(--bg-page);
+  --bg-secondary: var(--bg-card);
+  --bg-tertiary: var(--bg-popover);
+  --accent-color: var(--color-accent);
+  --accent-hover: var(--color-accent-hover);
+  --accent-color-20: var(--color-accent-soft);
+  --primary-color: var(--color-primary);
+  --primary-hover: var(--color-primary-hover);
+  --success-color: var(--status-success);
+  --warning-color: var(--status-warning);
+  --danger-color: var(--status-error);
+}
+
+/* 系统深色偏好兜底：JS 尚未写入 data-theme 时按系统深浅展示（auto 支持） */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --action-primary-fg: #241f19;
+    --action-accent-fg: #241f19;
+    --bg-page: #22211f;
+    --bg-card: #2d2b28;
+    --bg-sidebar: #22211f;
+    --bg-sidebar-header: #22211f;
+    --bg-sidebar-hover: #2d2b28;
+    --bg-sidebar-active: #393631;
+    --bg-popover: #393631;
+    --bg-overlay: rgba(0, 0, 0, 0.6);
+    --bg-input: #2d2b28;
+    --bg-input-hover: #393631;
+    --text-primary: #f1ece5;
+    --text-secondary: #c6beb3;
+    --text-tertiary: #a69d91;
+    --text-disabled: rgba(241, 236, 229, 0.35);
+    --text-inverse: #241f19;
+    --border-color: #514a42;
+    --border-color-strong: #716659;
+    --border-color-input: #716659;
+    --color-primary: #c6af92;
+    --color-primary-hover: #d5bea3;
+    --color-primary-active: #b39a7c;
+    --color-primary-soft: rgba(198, 175, 146, 0.15);
+    --color-accent: #c6af92;
+    --color-accent-hover: #d5bea3;
+    --color-accent-soft: rgba(198, 175, 146, 0.15);
+    --status-success: #5cb85c;
+    --status-warning: #f0ad4e;
+    --status-error: #d9534f;
+    --status-info: #4299e1;
+    --status-success-soft: rgba(92, 184, 92, 0.15);
+    --status-warning-soft: rgba(240, 173, 78, 0.15);
+    --status-error-soft: rgba(217, 83, 79, 0.15);
+    --status-info-soft: rgba(66, 153, 225, 0.15);
+    --cover-placeholder-bg: #2d2b28;
+    --cover-placeholder-fg: #b7aa99;
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* ---- 语言字体栈（§5.2） ---- */
+:root:lang(zh-CN) {
+  --font-family-base: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+:root:lang(zh-TW) {
+  --font-family-base: "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif;
+}
+:root:lang(ja) {
+  --font-family-base: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
+}
+
+/* ---- 密度档位（§5.4）：compact .875 / comfortable 1 / relaxed 1.125 ---- */
+[data-density="compact"] {
+  --density: 0.875;
+}
+[data-density="relaxed"] {
+  --density: 1.125;
+}
+
+/* ---- 圆角档位（§5.3）：small / medium(默认) / large ---- */
+[data-radius="small"] {
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+}
+[data-radius="large"] {
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+}
+
+/* ---- 阴影档位（§5.3）：specificity 高于主题默认，normal 保持主题自己的值 ---- */
+:root[data-shadow="flat"] {
+  --shadow-xs: none;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-light: transparent;
+  --shadow-medium: transparent;
+  --shadow-dark: transparent;
+}
+:root[data-shadow="soft"] {
+  --shadow-xs: 0 1px 3px rgba(15, 23, 42, 0.055);
+  --shadow-sm: 0 3px 9px rgba(15, 23, 42, 0.065);
+  --shadow-md: 0 8px 22px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 20px 52px rgba(15, 23, 42, 0.11);
+  --shadow-light: rgba(15, 23, 42, 0.04);
+  --shadow-medium: rgba(15, 23, 42, 0.055);
+  --shadow-dark: rgba(15, 23, 42, 0.07);
+}
+
+/* The persistent player has a legacy literal shadow; route its normal value through the active theme token. */
+:root[data-theme] .global-audio-player,
+:root:not([data-theme]) .global-audio-player {
+  box-shadow: 0 -2px 10px var(--shadow-medium);
+}
+:root[data-shadow="soft"] .global-audio-player {
+  box-shadow: var(--shadow-sm);
+}
+:root[data-shadow="flat"] :not(:focus-visible) {
+  box-shadow: none !important;
+}
+
+/* ---- prefers-reduced-motion（§22 可访问性强化） ---- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

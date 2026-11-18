@@ -1,0 +1,164 @@
+{
+  "id": "images",
+  "name": "漫画",
+  "description": "整理漫画图片目录和 CBZ 文件",
+  "icon": "icon:manga",
+  "settingsKey": "image",
+  "resourceTypes": [
+    "Image",
+    "Manga"
+  ],
+  "defaultPageSize": 8,
+  "displayLayoutConfig": {
+    "minWidth": 150,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加漫画",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索漫画..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "pagesCount-asc",
+      "field": "pagesCount",
+      "order": "asc",
+      "label": "按页数（升序）"
+    },
+    {
+      "id": "pagesCount-desc",
+      "field": "pagesCount",
+      "order": "desc",
+      "label": "按页数（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    },
+    {
+      "id": "lastViewed-asc",
+      "field": "lastViewed",
+      "order": "asc",
+      "label": "按最后查看（升序）"
+    },
+    {
+      "id": "lastViewed-desc",
+      "field": "lastViewed",
+      "order": "desc",
+      "label": "按最后查看（降序）"
+    },
+    {
+      "id": "author-asc",
+      "field": "author",
+      "order": "asc",
+      "label": "按作者排序"
+    },
+    {
+      "id": "author-desc",
+      "field": "author",
+      "order": "desc",
+      "label": "按作者排序（降序）"
+    },
+    {
+      "id": "viewCount-asc",
+      "field": "viewCount",
+      "order": "asc",
+      "label": "按查看次数（升序）"
+    },
+    {
+      "id": "viewCount-desc",
+      "field": "viewCount",
+      "order": "desc",
+      "label": "按查看次数（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "manga",
+        "field": "tags"
+      },
+      "isArray": true
+    },
+    {
+      "key": "authors",
+      "title": "作者筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "manga",
+        "field": "author"
+      },
+      "isArray": false
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:manga",
+    "title": "还没有收藏漫画",
+    "description": "添加漫画目录或 CBZ 文件，开始整理阅读收藏。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加漫画"
+  },
+  "dialogConfig": {
+    "addTitle": "添加漫画",
+    "editTitle": "编辑漫画",
+    "addButtonText": "添加漫画",
+    "editButtonText": "保存修改"
+  }
+}

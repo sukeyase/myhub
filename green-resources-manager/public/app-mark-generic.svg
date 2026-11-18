@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="多类型资源标记">
+  <rect x="7.8" y="20" width="27" height="34" rx="5" transform="rotate(-7 7.8 20)" fill="#35445E" stroke="#26364F" stroke-width="1.5"/>
+  <rect x="29" y="12" width="26" height="37" rx="5.5" transform="rotate(5 29 12)" fill="#DCE7F4" stroke="#8296B1" stroke-width="1.5"/>
+  <rect x="14.5" y="8.5" width="35" height="45" rx="6" fill="#F7F9FC" stroke="#536A87" stroke-width="1.8"/>
+  <rect x="21" y="15.5" width="22" height="15" rx="2.7" fill="#DCE8F6" stroke="#A8BCD5" stroke-width="1.2"/>
+  <path d="m23.5 27 5-4.4 3.6 2.7 3.8-4.6 4.6 6.3" stroke="#5E83B0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M21.8 37h20M21.8 42h13" stroke="#8094AE" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M41.5 8.8h11v18l-5.5-3.8-5.5 3.8z" fill="#477EBF" stroke="#365F95" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="m47 12.1 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3z" fill="#F7F9FC"/>
+</svg>

@@ -1,0 +1,111 @@
+{
+  "id": "websites",
+  "name": "网站",
+  "description": "收藏常用网址，也可导入浏览器书签",
+  "icon": "icon:website",
+  "settingsKey": "website",
+  "resourceTypes": [
+    "Website"
+  ],
+  "defaultPageSize": 20,
+  "displayLayoutConfig": {
+    "minWidth": 150,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加网站",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBookmarkImportDialog",
+        "label": "导入书签",
+        "icon": "icon:bookmark"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索网站..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "website",
+        "field": "tags"
+      },
+      "isArray": true
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:website",
+    "title": "还没有收藏网站",
+    "description": "粘贴一个网址，或从浏览器导入已有书签。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加网站"
+  },
+  "dialogConfig": {
+    "addTitle": "添加网站",
+    "editTitle": "编辑网站",
+    "addButtonText": "添加网站",
+    "editButtonText": "保存修改"
+  }
+}

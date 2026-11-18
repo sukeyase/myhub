@@ -1,0 +1,58 @@
+{
+  "generatedAt": "2026-10-15",
+  "mode": "built-in image_gen reference edits only; no CLI/API fallback",
+  "referenceRepository": "sukeyase/resourcemanage",
+  "referenceCommit": "50d4109688d3442aa4791fc2b1d7047f2b4b8fca",
+  "referenceRoot": "deepseek-tasks/assets/phase21-theme-packs/v4",
+  "referenceStatus": "Canonical identity references and candidate role scene pack; not prior runtime visual acceptance.",
+  "dimensions": {
+    "width": 1672,
+    "height": 941,
+    "format": "PNG",
+    "channels": "RGB"
+  },
+  "assets": [
+    {
+      "path": "public/themes/a/raster/widescreen-character-day-v5.png",
+      "theme": "a",
+      "variant": "day",
+      "referencePaths": [
+        "references/a/approved-character-concept.png",
+        "a/workspace-background-character-left.png"
+      ],
+      "prompt": "Use case: identity-preserve compositing. Asset: continuous 16:9 desktop workspace wallpaper, 1672x941 or larger. Image 1 is the approved Hiyuki character identity/outfit reference; image 2 is the theme A scene/style reference. Generate a newly composed snowy crystalline floral courtyard, wide and spacious. Preserve EXACT character identity from image 1: long flowing silver-white hair with high gathered knot, red eyes, red ribbons and white blossom hair accent, white off-shoulder flowing outer sleeves with red lining, white-red-black outfit with detailed black-gold hardware and long dark red skirt. Do not substitute another anime girl or simplify her into generic white clothing. Place ONE full character in the far right only, centered x=87%, silhouette entirely within x=78–96%, maximum width about15% and height50–55%, head at y=34%, feet y=88%. Ground her naturally on snow-dusted crystalline stone floor with contact shadow and light shared with environment. Face, hair and outfit remain clear; NO haze or blur over character. Scene quieter than image 2: misty distant icy pavilion, white blossoms and tiny crystal accents at extreme margins, pale cool blue-white sky and courtyard, huge continuous quiet left/center for application content. Red only restrained character/clothing accents. Avoid large crystals behind center, reflected second face, duplicate character, cutout portrait pane, frames, card shapes or sharp seams. No text, symbols resembling text, UI, logos or watermark. Scenery must be continuous edge to edge. Daylight.",
+      "correctionPrompt": "Precise composition correction of the supplied wallpaper. Keep same Hiyuki identity, exact outfit, color, painting style and landscape. The character is MUCH too large. Make her full figure exactly 60 percent of its current size (shrink both width and height), reposition with feet at y=88% and center x=88%. Her head should begin at y=40%, not near top. All hair/ribbons/sleeves within rightmost 20% of image. Keep feet grounded on scene floor. Do NOT zoom the camera or recrop the canvas; keep 1672x941 landscape. Repaint vacated character area as continuous scenery. Simplify center/left: remove detailed floor circle pattern, most snowflakes, and close foreground railing; pale smooth snow/frost ground and soft distant silhouettes instead. Preserve clear character face and red/white/black-gold costume without haze or blur on her. Do not add a second character or any UI/text. This is a spacious desktop wallpaper, tiny full figure in far-right environment rather than hero illustration."
+    },
+    {
+      "path": "public/themes/a/raster/widescreen-character-night-v5.png",
+      "theme": "a",
+      "variant": "night",
+      "referencePaths": [
+        "public/themes/a/raster/widescreen-character-day-v5.png"
+      ],
+      "prompt": "Use case: lighting-weather. Create NIGHT variant of supplied finished A workspace wallpaper. Preserve exact canvas, scene composition, Hiyuki identity, outfit, pose, scale and position. Change only illumination/time: quiet midnight slate-blue snowy crystalline garden, cool silver moonlight on white hair and robes, restrained dark crimson red ribbons and skirt, black-gold outfit details still clear. Character remains crisply readable, no haze or blur over her, no white spotlight or pasted sticker look. Snow and crystalline floor reflect low soft moonlight, distant pavilion silhouettes are subdued, no new stars/sparkles or objects. Huge quiet left-center in desaturated deep blue, no busy high contrast accents. No purple or pink shift, no text/UI/cards/panels/logos/watermark. Keep image 16:9 1672x941 or larger."
+    },
+    {
+      "path": "public/themes/b/raster/widescreen-character-day-v5.png",
+      "theme": "b",
+      "variant": "day",
+      "referencePaths": [
+        "references/b/approved-character-concept.png",
+        "b/workspace-background-character-left.png"
+      ],
+      "prompt": "Use case: identity-preserve compositing. Asset: a spacious 16:9 desktop workspace wallpaper. Image 1 is the approved Chizuru Hishiro identity and exact outfit reference. Image 2 supplies only quiet library setting/style. Generate a warm peaceful library interior with one SMALL full-body Chizuru standing naturally at far RIGHT. Preserve image1 identity: black straight bangs, long paired tied black side strands, green eyes, gentle restrained expression; exact cream cardigan with dark sleeve band, pale blue sailor collar and dark navy necktie, navy skirt, black thigh-high socks and black loafers. Do NOT use the maid costume in image2. Full figure height exactly50–55% image height, head y=35%, feet y=89%, body center x=88%, entire silhouette within x=82–94%. Camera is a wide establishing environmental shot, not a portrait: figure must be small and distant enough to occupy only about10% of image width. Ground feet on wooden library floor with soft contact shadow; shared daylight. Character clear, no haze or blur over her. Leave left75% and center as quiet warm cream wall and a soft broad daylight gradient with very low detail, shelves only at far sides and subdued silhouettes, a subtle small black-cat motif on a far-right book or mug. Sparse sage greenery at outer right corner. Continuous scene, no giant blank rectangular UI panel. No readable text, logos, watermark, interface, cards, buttons, foreground tables blocking character, extra people, pink. Daylight through upper-right window. Aspect ratio16:9, 1672x941 or larger.",
+      "correctionPrompt": "Precise correction: shrink ONLY the character to75% of her current width and height and move her slightly right. Keep feet y=89%, place body center x=88%. Her head now begins around y=36%; her full height about53%. She must be smaller in the environment. Preserve EXACT same face, hairstyle, outfit, pose, daylight, library scene, wide aspect ratio, and frame. Repaint vacated area as continuous bookshelf/window/floor; no duplicate. Leave clear character face and clothing, no blur or haze. Do not zoom/crop the whole image. No other changes; no text/UI."
+    },
+    {
+      "path": "public/themes/b/raster/widescreen-character-night-v5.png",
+      "theme": "b",
+      "variant": "night",
+      "referencePaths": [
+        "public/themes/b/raster/widescreen-character-day-v5.png"
+      ],
+      "prompt": "Use case: lighting-weather. Night version of supplied B workspace wallpaper. Preserve EXACT Chizuru identity, hairstyle, green eyes, cream cardigan/navy skirt/black thigh-high socks outfit, pose, full figure scale and location. Preserve library composition and camera. Change only lighting/time: quiet nighttime library, dark charcoal warm brown walls and shelves, navy-blue night visible through right windows, subdued warm amber lamp illumination from off-frame above-right. Soft warm light clearly illuminates character face and cream cardigan and grounds feet; no haze/blur on her, no spotlight circle. Left and central wall remain calm dark low contrast gradients; remove daytime sunbeam/leaf shadows, replace with subtle diffuse lamplight. Cat mug stays far right. No extra people, text, UI, cards, logos, watermark, pink, purple, new bright objects. Same16:9 composition."
+    }
+  ],
+  "validation": "All four final outputs individually viewed; local PNG header/dimensions verified. Day originals oversized, corrected via image_gen; rejected originals retained outside runtime in staging. A full figure y36–91%, torso x80–89%, flowing hair/sleeves x72–94% (wider than requested15%; native review required). B figure x80–87%, y32–85%. No baked UI, logos, intentional text or character blur. All art flattened static, not rigged/independently animatable. D unchanged.",
+  "unchanged": "No runtime/index/manifests/styles edited by generation worker; existing v3 and canonical source assets preserved."
+}

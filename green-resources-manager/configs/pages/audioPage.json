@@ -1,0 +1,125 @@
+{
+  "id": "audio",
+  "name": "声音",
+  "description": "整理本地音频文件和专辑目录",
+  "icon": "icon:audio",
+  "settingsKey": "audio",
+  "resourceTypes": [
+    "Audio"
+  ],
+  "defaultPageSize": 20,
+  "displayLayoutConfig": {
+    "minWidth": 150,
+    "maxWidth": 400
+  },
+  "toolbarConfig": {
+    "items": [
+      {
+        "type": "button",
+        "action": "showAddDialog",
+        "label": "添加音频",
+        "icon": "icon:plus",
+        "buttonType": "primary"
+      },
+      {
+        "type": "button",
+        "action": "showBatchImportDialog",
+        "label": "批量导入本地资源",
+        "icon": "icon:import"
+      },
+      {
+        "type": "search",
+        "action": "filterBySearch",
+        "placeholder": "搜索音频..."
+      },
+      {
+        "type": "multi-select"
+      },
+      {
+        "type": "layout"
+      },
+      {
+        "type": "sort"
+      }
+    ]
+  },
+  "sortOptions": [
+    {
+      "id": "name-asc",
+      "field": "name",
+      "order": "asc",
+      "label": "按名称排序"
+    },
+    {
+      "id": "name-desc",
+      "field": "name",
+      "order": "desc",
+      "label": "按名称排序（降序）"
+    },
+    {
+      "id": "addedDate-asc",
+      "field": "addedDate",
+      "order": "asc",
+      "label": "按添加时间（升序）"
+    },
+    {
+      "id": "addedDate-desc",
+      "field": "addedDate",
+      "order": "desc",
+      "label": "按添加时间（降序）"
+    }
+  ],
+  "filterConfig": [
+    {
+      "key": "missing-resources",
+      "title": "丢失的资源",
+      "filterType": "missingResources",
+      "params": {
+        "missingLabel": "丢失的资源"
+      }
+    },
+    {
+      "key": "tags",
+      "title": "标签筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "audio",
+        "field": "tags"
+      },
+      "isArray": true
+    },
+    {
+      "key": "artist",
+      "title": "艺术家筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "audio",
+        "field": "artist"
+      },
+      "isArray": false
+    },
+    {
+      "key": "actors",
+      "title": "演员筛选",
+      "filterType": "resourceField",
+      "params": {
+        "resource": "audio",
+        "field": "actors"
+      },
+      "isArray": true
+    }
+  ],
+  "emptyStateConfig": {
+    "icon": "icon:audio",
+    "title": "还没有收藏声音",
+    "description": "加入音频文件，开始整理声音收藏。",
+    "buttonAction": "showAddDialog",
+    "buttonText": "添加音频"
+  },
+  "dialogConfig": {
+    "addTitle": "添加音频",
+    "editTitle": "编辑音频",
+    "addButtonText": "添加音频",
+    "editButtonText": "保存修改"
+  }
+}

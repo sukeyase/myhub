@@ -1,0 +1,42 @@
+{
+  "title": "myhub（マイリポジトリ）",
+  "loading": "読み込み中...",
+  "initializing": "アプリケーションを初期化中...",
+  "zoomTo": "ズーム",
+  "appTitle": "myhub（マイリポジトリ）",
+  "appSubtitle": "大切なコレクションを、ひとつの場所に",
+  "tabCreateFailed": "タブを作成できませんでした",
+  "tabCloseFailed": "タブを閉じられませんでした",
+  "tabOperationRetry": "しばらくしてからもう一度お試しください。",
+  "workspaceStart": {
+    "title": "お気に入りを見てみましょう",
+    "subtitle": "大分類を選んでタグから探すか、そのまま検索できます。",
+    "shortcutsGroup": "ショートカット",
+    "openFavorites": "お気に入り",
+    "openLibrary": "リソースライブラリ",
+    "searchInput": "リソースを検索",
+    "searchPlaceholder": "キーワードを入力してリソースを検索",
+    "searchButton": "検索",
+    "categoriesGroup": "リソースカテゴリ",
+    "categoriesHeading": "リソースカテゴリ",
+    "tagsGroup": "現在のカテゴリのタグ",
+    "tagsHeading": "このカテゴリのタグ",
+    "chooseCategory": "カテゴリを選ぶと、そのタグを表示します。",
+    "tagsNotReady": "タグの準備ができていませんが、このカテゴリのすべてのリソースを閲覧できます。",
+    "tagsLoading": "このカテゴリのタグを読み込み中…",
+    "tagsError": "タグを読み込めませんでした。もう一度お試しください。",
+    "tagsEmpty": "このカテゴリにはタグがありません。",
+    "selectedTagUnavailable": "選択したタグは利用できません。別のタグを選んでください。",
+    "tagsScopeNote": "表示されるタグは現在のカテゴリのものです。",
+    "retryTags": "再試行",
+    "allTags": "すべてのタグ",
+    "enterCategory": "「{category}」を開く",
+    "chooseCategoryAction": "カテゴリを選択",
+    "addResources": "リソースを追加"
+  },
+  "workspaceNavigation": {
+    "backToStart": "スタートページに戻る",
+    "opening": "開いています…",
+    "failed": "開けませんでした。もう一度お試しください。"
+  }
+}

@@ -1,0 +1,335 @@
+/* Phase 21 built-in personal-library themes. Raster URLs are injected by useAppearance. */
+[data-theme="a"],
+[data-theme="b"],
+[data-theme="d"] {
+  --bg-primary: color-mix(in srgb, var(--bg-page) 86%, transparent);
+  --bg-secondary: color-mix(in srgb, var(--bg-card) 88%, transparent);
+  --sidebar-text: #f8fbff;
+  /* Legacy interactive consumers share the theme's primary role. Decorative
+     --color-accent remains available to artwork and noninteractive flourishes. */
+  --accent-color: var(--color-primary);
+  --accent-hover: var(--color-primary-hover);
+  --accent-color-20: var(--color-primary-soft);
+  --action-accent-fg: var(--action-primary-fg);
+  --bg-input: var(--bg-card);
+  --bg-input-hover: var(--bg-popover);
+  --border-color-input: color-mix(in srgb, var(--text-secondary) 42%, var(--bg-card));
+  --border-color-strong: color-mix(in srgb, var(--text-secondary) 48%, var(--bg-card));
+  --theme-frame-background: transparent;
+}
+
+[data-theme="a"] {
+  --color-primary: #2d718d;
+  --color-primary-hover: #28637d;
+  --color-primary-active: #20546d;
+  --color-primary-soft: rgba(45, 113, 141, 0.14);
+  --color-accent: #78a9eb;
+  --color-accent-hover: #6b9cde;
+  --color-accent-soft: rgba(120, 169, 235, 0.14);
+  --bg-page: #f7fcff;
+  --bg-card: #ffffff;
+  --bg-popover: #edf8fd;
+  --bg-sidebar: rgba(28, 55, 93, 0.78);
+  --text-primary: #23495e;
+  --text-secondary: #547486;
+  --border-color: rgba(106, 162, 193, 0.24);
+  --sidebar-bg-start: rgba(31, 65, 108, 0.9);
+  --sidebar-bg-end: rgba(61, 106, 166, 0.78);
+  --theme-canvas-material: linear-gradient(148deg, rgba(255, 255, 255, 0.3), transparent 42%), linear-gradient(180deg, rgba(193, 230, 247, 0.08), transparent 72%);
+  --theme-sidebar-material: linear-gradient(155deg, rgba(226, 240, 255, 0.11), transparent 58%);
+  --theme-surface-edge: rgba(215, 241, 252, 0.50);
+  --theme-background-opacity: 0.2;
+  --theme-sidebar-blur: 0.55rem;
+  --theme-content-blur: 0.3rem;
+  --theme-surface-saturation: 118%;
+  --shadow-xs: 0 1px 2px rgba(62, 128, 164, 0.035);
+  --shadow-sm: 0 2px 5px rgba(62, 128, 164, 0.045);
+  --shadow-md: 0 4px 11px rgba(62, 128, 164, 0.055);
+  --shadow-lg: 0 12px 28px rgba(62, 128, 164, 0.075);
+  --shadow-light: rgba(62, 128, 164, 0.035);
+  --shadow-medium: rgba(62, 128, 164, 0.05);
+  --shadow-dark: rgba(62, 128, 164, 0.07);
+}
+
+[data-theme="b"] {
+  --color-primary: #60745e;
+  --color-primary-hover: #50624e;
+  --color-primary-active: #455441;
+  --color-primary-soft: rgba(96, 116, 94, 0.16);
+  --color-accent: #c48d73;
+  --color-accent-hover: #b78067;
+  --color-accent-soft: rgba(196, 141, 115, 0.14);
+  --bg-page: #f4f0e8;
+  --bg-card: #fffdf8;
+  --bg-popover: #eee7dc;
+  --bg-sidebar: rgba(77, 86, 72, 0.8);
+  --text-primary: #3d4039;
+  --text-secondary: #626b5e;
+  --border-color: rgba(111, 103, 87, 0.2);
+  --sidebar-bg-start: rgba(72, 82, 69, 0.92);
+  --sidebar-bg-end: rgba(125, 126, 101, 0.82);
+  --theme-canvas-material: repeating-linear-gradient(0deg, rgba(121, 113, 86, 0.018) 0 1px, transparent 1px 7px), linear-gradient(132deg, rgba(255, 252, 239, 0.25), transparent 52%);
+  --theme-sidebar-material: repeating-linear-gradient(0deg, rgba(245, 240, 221, 0.035) 0 1px, transparent 1px 6px);
+  --theme-surface-edge: rgba(245, 240, 222, 0.3);
+  --theme-background-opacity: 0.18;
+  --theme-sidebar-blur: 0.18rem;
+  --theme-content-blur: 0.12rem;
+  --theme-surface-saturation: 100%;
+  --shadow-xs: 0 1px 3px rgba(93, 88, 68, 0.045);
+  --shadow-sm: 0 3px 8px rgba(93, 88, 68, 0.06);
+  --shadow-md: 0 7px 18px rgba(93, 88, 68, 0.075);
+  --shadow-lg: 0 16px 36px rgba(93, 88, 68, 0.095);
+  --shadow-light: rgba(93, 88, 68, 0.045);
+  --shadow-medium: rgba(93, 88, 68, 0.065);
+  --shadow-dark: rgba(93, 88, 68, 0.085);
+}
+
+[data-theme="d"] {
+  --color-primary: #496eaf;
+  --color-primary-hover: #3d609e;
+  --color-primary-active: #31518a;
+  --color-primary-soft: rgba(73, 110, 175, 0.16);
+  --color-accent: #efa9c6;
+  --color-accent-hover: #e49bbb;
+  --color-accent-soft: rgba(239, 169, 198, 0.14);
+  --bg-page: #f2f4fb;
+  --bg-card: #fffdf9;
+  --bg-popover: #e9edf7;
+  --bg-sidebar: rgba(31, 48, 76, 0.84);
+  --text-primary: #2b3c58;
+  --text-secondary: #606b80;
+  --border-color: rgba(119, 137, 174, 0.23);
+  --sidebar-bg-start: rgba(30, 49, 79, 0.94);
+  --sidebar-bg-end: rgba(58, 83, 124, 0.86);
+  --theme-canvas-material: radial-gradient(ellipse 1.4rem 0.75rem at 91% 12%, rgba(239, 169, 198, 0.12) 0 44%, transparent 58%), linear-gradient(152deg, rgba(225, 229, 247, 0.24), transparent 55%);
+  --theme-sidebar-material: linear-gradient(155deg, rgba(220, 239, 255, 0.13), transparent 62%);
+  --theme-surface-edge: rgba(234, 238, 253, 0.38);
+  --theme-background-opacity: 0.2;
+  --theme-sidebar-blur: 0.48rem;
+  --theme-content-blur: 0.28rem;
+  --theme-surface-saturation: 112%;
+  --shadow-xs: 0 1px 2px rgba(73, 99, 158, 0.04);
+  --shadow-sm: 0 2px 6px rgba(73, 99, 158, 0.055);
+  --shadow-md: 0 5px 13px rgba(73, 99, 158, 0.07);
+  --shadow-lg: 0 12px 30px rgba(73, 99, 158, 0.09);
+  --shadow-light: rgba(73, 99, 158, 0.04);
+  --shadow-medium: rgba(73, 99, 158, 0.06);
+  --shadow-dark: rgba(73, 99, 158, 0.08);
+}
+
+/* Round 5B-Fix 2：重新设计层叠上下文 —— 基底色移到 body，#app 不再用不透明背景
+   压住装饰层（此前 reset.scss 的 #app background:var(--bg-primary) 完全不透明，
+   把 z-index:-2 的主题背景与 z-index:-1 的 D 人物全部遮挡）。 */
+[data-theme="a"] body,
+[data-theme="b"] body,
+[data-theme="d"] body {
+  background: var(--bg-page);
+}
+
+[data-theme="a"] #app,
+[data-theme="b"] #app,
+[data-theme="d"] #app {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+
+[data-theme="a"] #app::before,
+[data-theme="b"] #app::before,
+[data-theme="d"] #app::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background-image: var(--theme-background-image);
+  background-position: center;
+  background-size: cover;
+  opacity: var(--theme-background-opacity, 0.2);
+}
+
+[data-theme="d"] #app::after {
+  content: '';
+  position: fixed;
+  top: 4rem;
+  right: 0;
+  bottom: 0;
+  z-index: -1;
+  width: clamp(13rem, 24vw, 24rem);
+  pointer-events: none;
+  background: var(--theme-character-image) right bottom / contain no-repeat;
+  opacity: 0.78;
+}
+
+[data-theme="a"] :where(.plugin-view-body) .sidebar,
+[data-theme="b"] :where(.plugin-view-body) .sidebar,
+[data-theme="d"] :where(.plugin-view-body) .sidebar {
+  border-right: 1px solid var(--theme-surface-edge);
+  background-image: var(--theme-sidebar-material), linear-gradient(135deg, var(--sidebar-bg-start), var(--sidebar-bg-end));
+  backdrop-filter: blur(var(--theme-sidebar-blur)) saturate(var(--theme-surface-saturation));
+  -webkit-backdrop-filter: blur(var(--theme-sidebar-blur)) saturate(var(--theme-surface-saturation));
+}
+
+[data-theme="a"] :where(.plugin-view-body) .page-content,
+[data-theme="b"] :where(.plugin-view-body) .page-content,
+[data-theme="d"] :where(.plugin-view-body) .page-content,
+[data-theme="a"] :where(.plugin-view-body) .content-body,
+[data-theme="b"] :where(.plugin-view-body) .content-body,
+[data-theme="d"] :where(.plugin-view-body) .content-body {
+  background: color-mix(in srgb, var(--bg-page) 78%, transparent);
+  background-image: var(--theme-canvas-material);
+  backdrop-filter: blur(var(--theme-content-blur));
+  -webkit-backdrop-filter: blur(var(--theme-content-blur));
+}
+
+@supports not (background: color-mix(in srgb, white 50%, transparent)) {
+  [data-theme="a"] :where(.plugin-view-body) .page-content,
+  [data-theme="b"] :where(.plugin-view-body) .page-content,
+  [data-theme="d"] :where(.plugin-view-body) .page-content,
+  [data-theme="a"] :where(.plugin-view-body) .content-body,
+  [data-theme="b"] :where(.plugin-view-body) .content-body,
+  [data-theme="d"] :where(.plugin-view-body) .content-body {
+    background: var(--bg-page);
+    background-image: var(--theme-canvas-material);
+  }
+}
+
+@media (max-width: 800px), (prefers-reduced-motion: reduce) {
+  [data-theme="d"] #app::after {
+    display: none;
+  }
+}
+
+/* The rebuilt desktop uses a different DOM from plugin views. Keep its canvas
+   open to the existing #app artwork; cards, headers and dialogs stay readable. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])
+.grm-desktop-frame-host .grm-desktop-frame__content-body {
+  background: transparent;
+}
+
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])
+.grm-desktop-frame-host .grm-desktop-frame__page-content {
+  background: transparent;
+  background-image: var(--theme-canvas-material);
+}
+
+/* Integrated v3 scenery already includes its intended atmospheric lighting.
+   Keep it clear in both materials; user pictures retain their own paint path. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"] {
+  --theme-background-opacity: 1;
+}
+
+/* A custom picture wins over built-in art. "None" and disabled backgrounds
+   suppress both the scenery and D character, including system-theme changes. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"]):not([data-background-source="theme"]) #app::before,
+[data-theme="d"]:not([data-background-source="theme"]) #app::after {
+  display: none;
+}
+
+/* Home's nested shell and main previously each applied an 88% canvas fill,
+   almost completely hiding the approved artwork. Remove only these two coats
+   in theme-background mode; cards, header and context panels retain their glass. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
+.home-workspace-shell__workspace.adaptive-workspace-shell,
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-background-source="theme"]
+.home-workspace-shell__workspace > .adaptive-workspace-shell__main {
+  background: transparent;
+}
+
+/* Night keeps each pack's daylight hue family. Material and wallpaper only
+   affect compositing; neither selects a different palette. */
+:is([data-theme="a"], [data-theme="b"], [data-theme="d"])[data-color-scheme="dark"] {
+  --bg-overlay: rgba(0, 0, 0, 0.6);
+  --bg-sidebar-header: var(--bg-sidebar);
+  --bg-sidebar-hover: var(--bg-popover);
+  --bg-sidebar-active: var(--border-color);
+  --text-inverse: var(--action-primary-fg);
+  --border-color-input: var(--border-color-strong);
+  --cover-placeholder-bg: var(--bg-popover);
+  --cover-placeholder-fg: var(--text-tertiary);
+}
+
+/* A: airy blue → deep ocean blue. */
+[data-theme="a"][data-color-scheme="dark"] {
+  --bg-page: #172833;
+  --bg-card: #203542;
+  --bg-popover: #294451;
+  --bg-sidebar: #192e3c;
+  --text-primary: #e7f3fb;
+  --text-secondary: #b4cedd;
+  --text-tertiary: #97b4c5;
+  --text-disabled: rgba(231, 243, 251, 0.35);
+  --border-color: #3c5a6c;
+  --border-color-strong: #638498;
+  --action-primary-fg: #142632;
+  --color-primary: #91c8e0;
+  --color-primary-hover: #acd9ec;
+  --color-primary-active: #7ab4ce;
+  --color-primary-soft: rgba(145, 200, 224, 0.15);
+  --color-accent: #a4c5f3;
+  --color-accent-hover: #bad5f8;
+  --color-accent-soft: rgba(164, 197, 243, 0.15);
+  --theme-surface-edge: rgba(172, 217, 236, 0.18);
+  --sidebar-bg-start: #1b3041;
+  --sidebar-bg-end: #28475d;
+}
+
+/* B: warm cream and sage → muted forest and olive. */
+[data-theme="b"][data-color-scheme="dark"] {
+  --bg-page: #252a23;
+  --bg-card: #30372c;
+  --bg-popover: #3d4537;
+  --bg-sidebar: #272e24;
+  --text-primary: #eef0e6;
+  --text-secondary: #c4ccba;
+  --text-tertiary: #abb69e;
+  --text-disabled: rgba(238, 240, 230, 0.35);
+  --border-color: #505b47;
+  --border-color-strong: #78856b;
+  --action-primary-fg: #22291e;
+  --color-primary: #b7c3a4;
+  --color-primary-hover: #c8d3b7;
+  --color-primary-active: #a1ae8e;
+  --color-primary-soft: rgba(183, 195, 164, 0.15);
+  --color-accent: #d6a58d;
+  --color-accent-hover: #e4bba5;
+  --color-accent-soft: rgba(214, 165, 141, 0.15);
+  --theme-surface-edge: rgba(200, 211, 183, 0.18);
+  --sidebar-bg-start: #2b3327;
+  --sidebar-bg-end: #3c4634;
+}
+
+/* D: pale blue-lavender → midnight blue; rose remains decorative. */
+[data-theme="d"][data-color-scheme="dark"] {
+  --bg-page: #202638;
+  --bg-card: #2b3349;
+  --bg-popover: #37425b;
+  --bg-sidebar: #232c40;
+  --text-primary: #edf0fc;
+  --text-secondary: #c2cbe2;
+  --text-tertiary: #a0afcf;
+  --text-disabled: rgba(237, 240, 252, 0.35);
+  --border-color: #4d5b7b;
+  --border-color-strong: #7384a8;
+  --action-primary-fg: #20283b;
+  --color-primary: #a9c4f4;
+  --color-primary-hover: #c0d5fa;
+  --color-primary-active: #91afe5;
+  --color-primary-soft: rgba(169, 196, 244, 0.15);
+  --color-accent: #efb8d0;
+  --color-accent-hover: #f5ccde;
+  --color-accent-soft: rgba(239, 184, 208, 0.15);
+  --theme-surface-edge: rgba(192, 213, 250, 0.18);
+  --sidebar-bg-start: #26314a;
+  --sidebar-bg-end: #354767;
+}
+
+/* B light uses the warmer reading palette; the night palette stays independent. */
+:root[data-theme="b"][data-color-scheme="light"] {
+  --bg-card: #f4eee3;
+  --bg-input: #e7e0d4;
+  --bg-input-hover: #e1dacd;
+  --bg-popover: #f6f0e5;
+  --text-secondary: #51594b;
+  --text-tertiary: #51594b;
+}

@@ -1,0 +1,705 @@
+// =============================================================================
+// 第 21 阶段 Fix1：批量导入覆盖层共享样式（非 scoped）
+//
+// 背景：App.vue 的“目标分类选择”覆盖层与 BatchImportDialog 的“扫描/候选/导入”
+// 覆盖层是不同组件渲染的节点，此前定位/遮罩/居中样式只存在于
+// BatchImportDialog.vue 的 scoped style，App.vue 节点无法命中，导致选择器
+// 挤在窗口最右侧。Fix1 将这些布局样式提取为全局共享文件，由真实拥有节点的
+// 组件（App.vue / BatchImportDialog.vue）共同命中；不再跨组件借用 scoped 样式。
+//
+// 契约：
+//   - overlay 固定定位铺满视口并显示遮罩（覆盖应用内容区，背景不可交互）
+//   - content 居中、限宽限高、flex 列布局；仅 body 区纵向滚动，头部/底部保持可见
+//   - 交互目标最小 44×44（关闭按钮、分类项）
+//   - 窄窗口不产生横向滚动（width: min(92vw, Npx)）
+//   - 仅使用语义令牌；正式 UI 无 Emoji
+// =============================================================================
+
+.batch-import-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-modal, 3000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  padding: var(--spacing-md, 12px);
+  box-sizing: border-box;
+}
+
+.batch-import-content {
+  background: var(--bg-secondary);
+  border-radius: var(--radius-xl, 12px);
+  box-shadow: 0 20px 40px var(--shadow-medium, rgba(0, 0, 0, 0.3));
+  width: min(92vw, 680px);
+  max-height: min(85vh, 720px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  animation: batch-import-slide-in var(--transition-slow, 0.25s) ease-out;
+  outline: none;
+}
+
+@keyframes batch-import-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .batch-import-content {
+    animation: none;
+  }
+}
+
+// 头部：保持可见（flex-shrink 0）
+.batch-import__header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+  padding: var(--spacing-md, 12px) var(--spacing-lg, 20px);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+.batch-import__title {
+  margin: 0;
+  font-size: var(--font-size-xl, 18px);
+  font-weight: 600;
+  color: var(--text-primary);
+  flex: 1;
+  min-width: 0;
+}
+
+// 关闭按钮：44×44 命中目标，仅图标
+.batch-import__close-btn {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary, #666);
+  cursor: pointer;
+  border-radius: var(--radius-md, 8px);
+
+  &:hover {
+    background: var(--bg-tertiary);
+    color: var(--text-primary, #333);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.batch-import__x-icon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  position: relative;
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: 1px;
+    left: 6px;
+    width: 2px;
+    height: 12px;
+    background: currentColor;
+    border-radius: 1px;
+  }
+  &::before { transform: rotate(45deg); }
+  &::after { transform: rotate(-45deg); }
+}
+
+// 主体：唯一允许纵向滚动的区域
+.batch-import__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--spacing-xl, 20px) var(--spacing-lg, 20px);
+  box-sizing: border-box;
+}
+
+// 目标分类列表：分类很多时仅列表区滚动
+.target-page-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(50vh, 360px);
+  overflow-y: auto;
+}
+
+.target-page-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  border: 1px solid var(--border-color, #e2e8f0);
+  box-sizing: border-box;
+
+  &:hover {
+    background: var(--bg-sidebar-hover, rgba(37, 99, 235, 0.08));
+    border-color: var(--color-primary, #2563eb);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 1px;
+  }
+}
+
+.target-page-icon {
+  font-size: 1.25rem;
+  width: 32px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.target-page-name {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-primary, #333);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+// =============================================================================
+// 第 23 阶段 23B-01：独立流程宿主视觉细化（仅入口宿主 / 外层遮罩 / 尺寸 / 响应式）。
+// 只消费既有主题 token，不改变 A/B/D 主题业务；不重画 23B-02 冲突/分组或
+// 23B-03 元数据/Tag/摘要界面。
+// =============================================================================
+
+// 头部步骤徽章：让“独立工作流”而非“后台表单”的语义可见。
+.batch-import__step-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--accent-color-soft, rgba(0, 0, 0, 0.08));
+  color: var(--accent-color, #2563eb);
+  border: 1px solid var(--border-color);
+}
+
+.batch-import__step-badge-index {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  line-height: 1;
+}
+
+// 当前步骤上下文条：标题之外的步骤说明，清晰表达“正在做什么”。
+.batch-import__step-context {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  margin: 0 0 var(--spacing-lg, 16px) 0;
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary, #666);
+  font-size: var(--font-size-sm);
+}
+
+.batch-import__step-context::before {
+  content: '';
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-color, #2563eb);
+}
+
+.batch-import__step-context-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 目标分类项：明确 hover / 键盘（focus-visible）/ 按压（active）状态。
+.target-page-item {
+  position: relative;
+
+  &:hover {
+    background: var(--bg-sidebar-hover, rgba(37, 99, 235, 0.08));
+    border-color: var(--color-primary, #2563eb);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 1px var(--bg-secondary);
+  }
+
+  &:active {
+    background: var(--bg-primary);
+    border-color: var(--accent-color, #2563eb);
+  }
+
+  // 键盘导航时的“当前项”视觉（聚焦即选中意图）。
+  &.is-selected {
+    background: rgba(37, 99, 235, 0.12);
+    border-color: var(--color-primary, #2563eb);
+  }
+}
+// =============================================================================
+// 第 23 阶段 23B-02：批量导入扫描冲突与分组流程（共享非 scoped 样式）
+//
+// 这些类由 BatchImportDialog / batch-import 子组件共同持有（冲突列表、分组步骤、
+// 扫描步骤），全部消费既有主题令牌，不使用 Emoji，窄窗不横向溢出。
+// 仅新增流程相关的候选列表 / 搜索 / 分组开关 / 图标状态样式。
+// =============================================================================
+
+.batch-import__search-bar {
+  margin: 0;
+}
+
+.batch-import__search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  outline: none;
+  transition: border-color var(--transition-fast, 0.15s ease);
+
+  &:focus {
+    border-color: var(--accent-color);
+  }
+
+  &::placeholder {
+    color: var(--text-placeholder, var(--text-secondary));
+  }
+}
+
+.batch-import__group-toggle {
+  font-size: var(--font-size-sm, 13px);
+}
+
+.batch-import__group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm, 8px);
+  cursor: pointer;
+  color: var(--text-secondary);
+
+  input {
+    cursor: pointer;
+  }
+}
+
+.batch-import__select-all-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+}
+
+.batch-import__select-all {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+  padding: var(--spacing-xs, 4px) var(--spacing-sm, 8px);
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: background-color var(--transition-fast, 0.15s ease);
+
+  &:hover {
+    background: var(--bg-tertiary);
+  }
+}
+
+.batch-import__select-all-text {
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  font-weight: 500;
+}
+
+.batch-import__partial {
+  font-size: var(--font-size-sm, 13px);
+  color: var(--text-secondary);
+}
+
+.batch-import__file-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs, 4px);
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--spacing-xs, 4px);
+  min-width: 0;
+  word-break: break-all;
+}
+
+.batch-import__group {
+  margin-bottom: var(--spacing-sm, 8px);
+}
+
+.batch-import__group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacing-xs, 4px) var(--spacing-md, 12px);
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-sm, 4px);
+  font-size: var(--font-size-sm, 13px);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.batch-import__group-name {
+  color: var(--text-primary);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-import__group-count {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  flex-shrink: 0;
+}
+
+.batch-import__file-item {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md, 12px);
+  padding: var(--spacing-xs, 4px) var(--spacing-md, 12px);
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  transition: background-color var(--transition-fast, 0.15s ease);
+  min-width: 0;
+
+  &:hover {
+    background: var(--bg-tertiary);
+  }
+
+  &--selected {
+    background: rgba(37, 99, 235, 0.06);
+  }
+}
+
+.batch-import__checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.batch-import__file-icon {
+  flex-shrink: 0;
+  font-size: var(--font-size-base, 14px);
+}
+
+.batch-import__file-icon--folder {
+  display: inline-block; width: 14px; height: 12px;
+  border: 2px solid currentColor; border-radius: 2px; opacity: 0.6;
+}
+.batch-import__file-icon--file {
+  display: inline-block; width: 10px; height: 13px;
+  border: 2px solid currentColor; border-radius: 1px 3px 3px 1px; opacity: 0.6;
+}
+
+.batch-import__filename {
+  flex: 1;
+  color: var(--text-primary);
+  font-size: var(--font-size-base, 14px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.batch-import__file-relpath {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+
+.batch-import__path-icon {
+  display: inline-block; width: 14px; height: 12px;
+  border: 2px solid currentColor; border-radius: 2px 2px 0 0;
+  vertical-align: middle; margin-right: 3px; opacity: 0.6;
+  &--open { border-radius: 2px; }
+}
+
+.batch-import__empty {
+  text-align: center;
+  color: var(--text-secondary);
+  padding: var(--spacing-3xl, 32px);
+}
+
+/* 23B-02 顶层扫描告警（权限/读取/符号链接等） */
+.batch-import__warnings {
+  margin: 0 0 var(--spacing-md, 12px);
+  padding: var(--spacing-sm, 8px) var(--spacing-md, 12px);
+  border: 1px solid var(--color-warning-border, rgba(255, 180, 0, 0.35));
+  background: var(--color-warning-bg, rgba(255, 180, 0, 0.06));
+  border-radius: 6px;
+  font-size: var(--font-size-sm, 13px);
+}
+.batch-import__warning-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  color: var(--text-primary);
+}
+.batch-import__warning-icon {
+  display: inline-block;
+  width: 12px; height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  flex-shrink: 0;
+  position: relative;
+}
+.batch-import__warning-icon::after {
+  content: '';
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 1.5px; height: 5px;
+  transform: translate(-50%, -50%);
+  background: currentColor;
+}
+.batch-import__warning-text {
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-import__warning-path {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs, 12px);
+  flex-shrink: 0;
+  margin-left: auto;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+// =============================================================================
+// 第 23 阶段 23B-03：公共标签编辑器（元数据/Tag 步骤共享，非 scoped）
+//
+// 标签编辑从 BatchImportDialog scoped 迁出到 BatchImportMetadataStep 后，
+// 需由共享文件持有，保证子组件渲染的标签芯片/输入框命中既有设计令牌。
+// =============================================================================
+
+.batch-import__tags-input-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  min-height: 36px;
+  align-items: center;
+  &:focus-within { border-color: var(--accent-color); }
+}
+
+.batch-import__tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--accent-color);
+  color: var(--action-accent-fg);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+}
+
+.batch-import__tag-remove {
+  background: transparent;
+  border: none;
+  color: white;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 0;
+  line-height: 1;
+  opacity: 0.8;
+  &:hover { opacity: 1; }
+}
+
+.batch-import__tag-input {
+  flex: 1;
+  min-width: 120px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  padding: 2px 0;
+  &::placeholder { color: var(--text-placeholder, var(--text-secondary)); }
+}
+
+// B 的导入流程保持为独立弹窗，但各步骤共用同一层轻纸面；仅消费已有主题与动作令牌。
+:root[data-theme="b"][data-color-scheme="light"] .batch-import-overlay,
+:root[data-theme="b"][data-color-scheme="dark"] .batch-import-overlay {
+  .batch-import-content {
+    background: var(--bg-popover);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+  }
+
+  .batch-import__close-btn {
+    color: var(--text-secondary);
+
+    &:hover {
+      background: var(--action-secondary-bg);
+      color: var(--text-primary);
+    }
+  }
+
+  .batch-import__step-context {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .target-page-item {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0;
+
+    &:hover,
+    &.is-selected {
+      background: var(--color-primary-soft);
+      border-bottom-color: var(--color-primary);
+    }
+
+    &:focus-visible {
+      border-bottom-color: var(--color-primary);
+    }
+  }
+
+  .batch-import__file-item {
+    background: transparent;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0;
+
+    &:hover,
+    &--selected {
+      background: var(--color-primary-soft);
+    }
+  }
+
+  .batch-import__group-header {
+    background: transparent;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0;
+  }
+
+  .batch-import-confirm__grid {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+  }
+
+  .batch-import-confirm__row + .batch-import-confirm__row {
+    border-top: 1px solid var(--border-color);
+    padding-top: var(--spacing-sm, 8px);
+  }
+
+  .batch-import-confirm__counts {
+    border-top: 1px solid var(--border-color);
+    padding-top: var(--spacing-sm, 8px);
+  }
+
+  .batch-import-confirm__count {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .batch-import-result__item {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .batch-import-result__group-item {
+    background: transparent;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+
+  .batch-import__tag-remove {
+    color: inherit;
+  }
+
+  .batch-import__button--back,
+  .batch-import__button--cancel {
+    background: var(--action-secondary-bg);
+    border-color: var(--action-secondary-border);
+    color: var(--action-secondary-fg);
+
+    &:hover:not(:disabled) {
+      background: var(--action-secondary-hover);
+      border-color: var(--color-primary);
+    }
+  }
+
+  .batch-import__button--confirm {
+    background: var(--color-primary);
+    border-color: var(--color-primary);
+    color: var(--action-primary-fg);
+
+    &:hover:not(:disabled) {
+      background: var(--color-primary-hover);
+      box-shadow: none;
+      transform: none;
+    }
+  }
+}
+
+// Surface tokens resolve to a solid popover and no filter when the browser
+// cannot provide frosted material, so this rule shares the existing fallback.
+:root[data-theme="b"][data-color-scheme="light"][data-surface-material="frosted"] .batch-import-overlay .batch-import-content,
+:root[data-theme="b"][data-color-scheme="dark"][data-surface-material="frosted"] .batch-import-overlay .batch-import-content {
+  background: var(--surface-popover-background, var(--bg-popover));
+  border-color: var(--surface-border-color, var(--border-color));
+  box-shadow: var(--surface-sheet-shadow, var(--shadow-medium, rgba(0, 0, 0, 0.3)));
+  backdrop-filter: var(--surface-sheet-filter, none);
+  -webkit-backdrop-filter: var(--surface-sheet-filter, none);
+}
