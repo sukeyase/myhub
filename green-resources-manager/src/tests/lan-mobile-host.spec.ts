@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { request } from 'node:http'
 import { networkInterfaces, tmpdir } from 'node:os'
-import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { expect, test } from 'vitest'
@@ -11,6 +11,11 @@ const Database = nodeRequire('better-sqlite3')
 const { RESOURCE_TABLES } = nodeRequire('../../electron/database/resource-table-map')
 const { createLanMobileHost, isLocalPeer } = nodeRequire('../../electron/lan/lan-server')
 const { createLanLibraryReader } = nodeRequire('../../electron/lan/lan-library')
+const { createLanCoverReader } = nodeRequire('../../electron/lan/lan-cover')
+const samplePng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5h0AAAAASUVORK5CYII=',
+  'base64',
+)
 
 type HttpResult = { status: number, body: any, headers: Record<string, unknown> }
 
@@ -30,14 +35,16 @@ function api(
   if (options.origin) headers.Origin = options.origin
   return new Promise((resolve, reject) => {
     const outgoing = request(new URL(path, base), { method: options.method ?? (json ? 'POST' : 'GET'), headers }, incoming => {
-      let content = ''
-      incoming.setEncoding('utf8')
-      incoming.on('data', chunk => { content += chunk })
-      incoming.on('end', () => resolve({
-        status: incoming.statusCode ?? 0,
-        body: JSON.parse(content),
-        headers: incoming.headers,
-      }))
+      const chunks: Buffer[] = []
+      incoming.on('data', chunk => { chunks.push(chunk) })
+      incoming.on('end', () => {
+        const bytes = Buffer.concat(chunks)
+        resolve({
+          status: incoming.statusCode ?? 0,
+          body: incoming.headers['content-type'] === 'image/png' ? bytes : JSON.parse(bytes.toString('utf8')),
+          headers: incoming.headers,
+        })
+      })
       incoming.on('error', reject)
     })
     outgoing.on('error', reject)
@@ -106,6 +113,72 @@ test('projects only bounded, authorized-scope resource metadata from read-only S
     database.close()
     unlinkSync(databasePath)
     rmdirSync(directory)
+  }
+})
+
+test('lists and reads saved and registered local raster sources without following other cover locations', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-cover-'))
+  const data = join(directory, 'SaveData')
+  const game = join(data, 'Game')
+  const covers = join(game, 'Covers')
+  const databasePath = join(data, 'database.db')
+  const savedImage = join(covers, 'preview.png')
+  const originalImage = join(directory, 'single-image.png')
+  mkdirSync(covers, { recursive: true })
+  writeFileSync(savedImage, samplePng)
+  writeFileSync(originalImage, samplePng)
+  const database = new Database(databasePath)
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    const insert = (table: string, id: string, data: object) =>
+      database.prepare('INSERT INTO "' + table + '" VALUES (?, ?)').run(id, JSON.stringify(data))
+    const binding = { stableId: 'fixture', version: 1 }
+    insert('games', 'game-canonical', { name: 'Cover', resourceType: 'game', coverPath: { value: 'Game/Covers/preview.png' } })
+    insert('games', 'game-outside', { name: 'Outside', coverPath: originalImage, cover: 'Game/Covers/../../../single-image.png' })
+    insert('website', 'site-local', { name: 'Local icon', favicon: 'data:image/png;base64,' + samplePng.toString('base64') })
+    insert('website', 'site-remote', { name: 'Remote icon', favicon: 'https://assets.example.invalid/preview.png' })
+    insert('singleImage', 'image-local', { name: 'Photo', resourcePath: originalImage, storageBinding: binding })
+    database.prepare('INSERT INTO games VALUES (?, ?)').run('malformed', 'not-json')
+
+    const readLibrary = createLanLibraryReader({ Database, resolveDatabasePath: () => databasePath, includeCoverReferences: true })
+    const rows = readLibrary({ query: '', type: '', page: 1 }).items
+    const sources = rows.filter((row: any) => row.coverReference).map((row: any) => row.name)
+    expect(sources).toEqual(['Cover', 'Local icon', 'Photo'])
+    const reference = (name: string) => rows.find((row: any) => row.name === name)?.coverReference
+    const scaleRequests: { width?: number; height?: number }[] = []
+    const decode = (bytes: Buffer, extension: string) => {
+      expect(bytes).toEqual(samplePng)
+      expect(extension).toBe('.png')
+      return {
+        ok: true,
+        size: { width: 500, height: 1000 },
+        image: {
+          resize: (size: { width?: number; height?: number }) => {
+            scaleRequests.push(size)
+            return { toPNG: () => samplePng }
+          },
+        },
+      }
+    }
+    const resolveSingleImage = (stored: unknown, source: string) => {
+      expect(stored).toEqual(binding)
+      expect(source).toBe(originalImage)
+      return { success: true, status: 'AVAILABLE', resolvedPath: source }
+    }
+    const readCover = createLanCoverReader({ Database, resolveDatabasePath: () => databasePath, decode, resolveSingleImage })
+    expect(await readCover(reference('Cover'))).toEqual(samplePng)
+    expect(await readCover(reference('Local icon'))).toEqual(samplePng)
+    expect(await readCover(reference('Photo'))).toEqual(samplePng)
+    expect(scaleRequests).toEqual([{ height: 320 }, { height: 320 }, { height: 320 }])
+    expect(await readCover({ databasePath, id: 'game-outside', type: 'games' })).toBeNull()
+    expect(await readCover({ databasePath, id: 'site-remote', type: 'website' })).toBeNull()
+    expect(await readCover({ id: 'game-canonical', type: 'games', databasePath: join(directory, 'stale.db') })).toBeNull()
+  } finally {
+    database.close()
+    for (const file of [databasePath, savedImage, originalImage]) unlinkSync(file)
+    for (const folder of [covers, game, data, directory]) rmdirSync(folder)
   }
 })
 
@@ -199,6 +272,50 @@ test.skipIf(!networkAddress)('a stop issued while the interface is binding cance
     expect(await starting).toEqual({ ok: false, error: 'LAN_BUSY' })
     expect(await stopping).toMatchObject({ ok: true, enabled: false })
     expect(host.status().url).toBeUndefined()
+  } finally {
+    await host.stop()
+  }
+})
+
+test.skipIf(!networkAddress)('serves opaque PNG covers only to the session that received the resource', async () => {
+  const reference = { id: 'opaque-resource-id', type: 'games', databasePath: 'owned-synthetic-library' }
+  const host = createLanMobileHost({
+    readLibrary: () => ({
+      items: [
+        { name: 'Cover', type: 'games', tags: ['demo'], coverReference: reference },
+        { name: 'No cover', type: 'games', tags: [] },
+        { name: 'Missing', type: 'games', tags: [], coverReference: { ...reference, id: 'missing' } },
+      ],
+      total: 3,
+      page: 1,
+      pageSize: 24,
+    }),
+    readCover: (source: typeof reference) => source.id === reference.id ? samplePng : null,
+  })
+  try {
+    const start = await host.start({ address: networkAddress })
+    const address = start.url as string
+    const token = (await api(address, '/api/pair', { code: start.code })).body.token
+    const listing = (await api(address, '/api/library', { token })).body
+    const [cover, none, missing] = listing.items
+    expect(cover.coverId).toMatch(/^[a-z0-9_-]{22}$/i)
+    expect(cover).toEqual({ name: 'Cover', type: 'games', tags: ['demo'], coverId: cover.coverId })
+    expect(none).toEqual({ name: 'No cover', type: 'games', tags: [] })
+    expect(JSON.stringify(listing)).not.toContain(reference.databasePath)
+    const file = '/api/cover/' + cover.coverId
+    expect((await api(address, file)).status).toBe(401)
+    expect((await api(address, file, { token, origin: address })).status).toBe(403)
+    expect((await api(address, file + '?path=anything', { token })).status).toBe(404)
+    const preview = await api(address, file, { token })
+    expect(preview.status).toBe(200)
+    expect(preview.headers['content-type']).toBe('image/png')
+    expect(preview.body).toEqual(samplePng)
+    expect((await api(address, '/api/cover/' + missing.coverId, { token })).status).toBe(404)
+    expect((await api(address, '/api/library', { token })).body.items[0].coverId).toBe(cover.coverId)
+    expect((await api(address, '/api/unpair', { token, method: 'POST' })).status).toBe(200)
+    expect((await api(address, file, { token })).status).toBe(401)
+    const newToken = (await api(address, '/api/pair', { code: host.renewCode().code })).body.token
+    expect((await api(address, file, { token: newToken })).status).toBe(404)
   } finally {
     await host.stop()
   }

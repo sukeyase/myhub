@@ -3,12 +3,14 @@ const { isIPv4 } = require('node:net')
 const { networkInterfaces } = require('node:os')
 const { randomBytes, randomInt, timingSafeEqual } = require('node:crypto')
 const { LAN_RESOURCE_TYPES, PAGE_SIZE } = require('./lan-library')
+const { MAX_THUMBNAIL_BYTES } = require('./lan-cover')
 
 const CODE_TTL = 5 * 60 * 1000
 const SESSION_TTL = 12 * 60 * 60 * 1000
 const MAX_ATTEMPTS = 8
 const MAX_SESSIONS = 8
 const MAX_BODY_BYTES = 1024
+const MAX_COVER_REFERENCES = 192
 
 function ipNumber(address) {
   return address.split('.').reduce((total, part) => (total << 8) | Number(part), 0)
@@ -38,17 +40,38 @@ function isLocalPeer(address, adapter) {
   return isPrivateIPv4(address) && (ipNumber(address) & adapter.mask) === adapter.subnet
 }
 
-function send(response, status, data) {
+function sendBody(response, status, body, contentType) {
   if (response.destroyed) return
-  const body = JSON.stringify(data)
   response.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Type': contentType,
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     Connection: 'close',
   })
   response.end(body)
+}
+
+function send(response, status, data) {
+  return sendBody(response, status, JSON.stringify(data), 'application/json; charset=utf-8')
+}
+
+function registerCoverReference(covers, reference) {
+  for (const [id, previous] of covers) {
+    if (previous.id === reference.id && previous.type === reference.type &&
+        previous.databasePath === reference.databasePath) {
+      covers.delete(id)
+      covers.set(id, reference)
+      return id
+    }
+  }
+  let id
+  do {
+    id = randomBytes(16).toString('base64url')
+  } while (covers.has(id))
+  covers.set(id, reference)
+  if (covers.size > MAX_COVER_REFERENCES) covers.delete(covers.keys().next().value)
+  return id
 }
 
 function readPairBody(request) {
@@ -86,7 +109,7 @@ function libraryFilter(params) {
   return { type, query, page, pageSize: PAGE_SIZE }
 }
 
-function createLanMobileHost({ readLibrary, getInterfaces = networkInterfaces, now = Date.now }) {
+function createLanMobileHost({ readLibrary, readCover, getInterfaces = networkInterfaces, now = Date.now }) {
   let current = null
   const failure = error => ({ ok: false, error })
 
@@ -147,7 +170,7 @@ function createLanMobileHost({ readLibrary, getInterfaces = networkInterfaces, n
     if (existingToken) state.sessions.delete(existingToken)
     state.code = null
     const token = randomBytes(32).toString('base64url')
-    state.sessions.set(token, { address, expiresAt: now() + SESSION_TTL })
+    state.sessions.set(token, { address, expiresAt: now() + SESSION_TTL, covers: new Map() })
     return send(response, 200, { ok: true, token })
   }
 
@@ -164,8 +187,11 @@ function createLanMobileHost({ readLibrary, getInterfaces = networkInterfaces, n
       if (request.method !== 'POST') return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
       return pair(state, request, response)
     }
-    if (route !== '/api/library' && route !== '/api/unpair') return send(response, 404, { error: 'NOT_FOUND' })
-    if (request.method !== (route === '/api/library' ? 'GET' : 'POST')) {
+    const coverId = queryStart === -1 && /^\/api\/cover\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
+    if (route !== '/api/library' && route !== '/api/unpair' && !coverId) {
+      return send(response, 404, { error: 'NOT_FOUND' })
+    }
+    if (request.method !== (route === '/api/unpair' ? 'POST' : 'GET')) {
       return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
     }
 
@@ -178,6 +204,19 @@ function createLanMobileHost({ readLibrary, getInterfaces = networkInterfaces, n
       state.sessions.delete(token)
       return send(response, 200, { ok: true })
     }
+    if (coverId) {
+      const reference = session.covers.get(coverId)
+      if (!reference || !readCover) return send(response, 404, { error: 'NOT_FOUND' })
+      const preview = await readCover(reference)
+      if (state.stopping || response.destroyed) return
+      if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
+        return send(response, 401, { error: 'UNAUTHORIZED' })
+      }
+      if (!Buffer.isBuffer(preview) || preview.length === 0 || preview.length > MAX_THUMBNAIL_BYTES) {
+        return send(response, 404, { error: 'NOT_FOUND' })
+      }
+      return sendBody(response, 200, preview, 'image/png')
+    }
     const filter = libraryFilter(new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1)))
     if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
     const catalog = await readLibrary(filter)
@@ -185,7 +224,12 @@ function createLanMobileHost({ readLibrary, getInterfaces = networkInterfaces, n
     if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
       return send(response, 401, { error: 'UNAUTHORIZED' })
     }
-    return send(response, 200, catalog)
+    const items = catalog.items.map(({ name, type, tags, coverReference }) => {
+      const item = { name, type, tags }
+      if (readCover && coverReference) item.coverId = registerCoverReference(session.covers, coverReference)
+      return item
+    })
+    return send(response, 200, { items, total: catalog.total, page: catalog.page, pageSize: catalog.pageSize })
   }
 
   async function start(input) {

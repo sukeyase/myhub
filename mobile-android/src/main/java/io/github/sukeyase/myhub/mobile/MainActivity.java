@@ -3,7 +3,9 @@ package io.github.sukeyase.myhub.mobile;
 import android.app.Activity;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -32,7 +34,11 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
@@ -41,6 +47,9 @@ public final class MainActivity extends Activity {
     private static final MobileModel MODEL = new MobileModel();
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+    private static final int PREVIEW_SIZE = 56;
+    private static final int RESOURCE_INSET = 13;
+    private static final int RESOURCE_GAP = 10;
     private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     private enum Tab {
@@ -58,6 +67,7 @@ public final class MainActivity extends Activity {
     }
 
     private final Runnable onStateChanged = this::render;
+    private final Runnable onCoversChanged = this::invalidatePreviews;
     private final int[] scrollPositions = new int[Tab.values().length];
     private final TabButton[] tabs = new TabButton[Tab.values().length];
 
@@ -111,13 +121,20 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        MODEL.covers.attach(onCoversChanged);
         MODEL.attach(onStateChanged);
+        invalidatePreviews();
     }
 
     @Override
     protected void onStop() {
+        MODEL.covers.detach(onCoversChanged);
         MODEL.detach(onStateChanged);
         super.onStop();
+    }
+
+    private void invalidatePreviews() {
+        if (scroll != null) scroll.invalidate();
     }
 
     @Override
@@ -182,6 +199,10 @@ public final class MainActivity extends Activity {
         }
         add(shell, nav, 0);
         setContentView(shell);
+        viewport.getViewTreeObserver().addOnPreDrawListener(() -> {
+            if (listingView != null) listingView.renderPreviews();
+            return true;
+        });
     }
 
     private void render() {
@@ -232,6 +253,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showScreen() {
+        MODEL.covers.clearVisible();
         for (Tab tab : Tab.values()) tabs[tab.ordinal()].setActive(tab == activeTab);
         address = null;
         pairCode = null;
@@ -437,6 +459,8 @@ public final class MainActivity extends Activity {
         private final Button previous;
         private final Button next;
         private final TextView pageIndicator;
+        private final List<ResourcePreview> previews = new ArrayList<>();
+        private final Rect visibleBounds = new Rect();
         private LanClient.Page paintedPage;
 
         ResultsView(MobileModel.Listing listing, TextView heroSummary) {
@@ -496,11 +520,15 @@ public final class MainActivity extends Activity {
             retry.setVisibility(failed ? View.VISIBLE : View.GONE);
 
             if (paintedPage != page) {
+                MODEL.covers.clearVisible();
+                previews.clear();
                 group.removeAllViews();
                 if (page != null) {
                     for (LanClient.Resource resource : page.items) {
-                        if (group.getChildCount() > 0) add(group, divider(62), 0);
-                        add(group, resourceRow(resource), 0);
+                        if (group.getChildCount() > 0) {
+                            add(group, divider(RESOURCE_INSET + PREVIEW_SIZE + RESOURCE_GAP), 0);
+                        }
+                        add(group, resourceRow(resource, previews), 0);
                     }
                 }
                 paintedPage = page;
@@ -514,13 +542,23 @@ public final class MainActivity extends Activity {
                 pageIndicator.setText("第 " + page.number + " / " + page.pageCount + " 页");
             }
         }
+
+        void renderPreviews() {
+            if (previews.isEmpty()) return;
+            Set<String> pending = new LinkedHashSet<>();
+            for (ResourcePreview preview : previews) {
+                if (preview.hasImage || !preview.getGlobalVisibleRect(visibleBounds)) continue;
+                Bitmap bitmap = MODEL.covers.cached(preview.coverId);
+                if (bitmap == null) pending.add(preview.coverId);
+                else preview.show(bitmap);
+            }
+            MODEL.covers.show(pending);
+        }
     }
 
-    private LinearLayout resourceRow(LanClient.Resource resource) {
+    private LinearLayout resourceRow(LanClient.Resource resource, List<ResourcePreview> previews) {
         LinearLayout row = row();
-        row.setGravity(Gravity.TOP);
-        row.setMinimumHeight(dp(62));
-        row.setPadding(dp(13), dp(11), dp(13), dp(11));
+        row.setPadding(dp(RESOURCE_INSET), dp(8), dp(RESOURCE_INSET), dp(8));
 
         Icon icon = Icon.BOX;
         int fill = colors.neutralSurface;
@@ -565,13 +603,13 @@ public final class MainActivity extends Activity {
                 mark = colors.blue;
                 break;
         }
-        IconView glyph = new IconView(this, icon, mark, 21);
-        glyph.setBackground(shape(fill, Color.TRANSPARENT, 12));
-        row.addView(glyph, new LinearLayout.LayoutParams(dp(39), dp(39)));
+        ResourcePreview preview = new ResourcePreview(resource.coverId, icon, fill, mark);
+        row.addView(preview, new LinearLayout.LayoutParams(dp(PREVIEW_SIZE), dp(PREVIEW_SIZE)));
+        if (resource.coverId != null) previews.add(preview);
 
         LinearLayout details = column();
         LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(0, WRAP, 1);
-        detailsParams.setMarginStart(dp(10));
+        detailsParams.setMarginStart(dp(RESOURCE_GAP));
         row.addView(details, detailsParams);
         TextView name = text(resource.name.isEmpty() ? "未命名资源" : resource.name, 16, colors.ink);
         name.setTypeface(MEDIUM);
@@ -580,6 +618,36 @@ public final class MainActivity extends Activity {
         if (!resource.tags.isEmpty()) metadata += " · " + String.join(" · ", resource.tags);
         add(details, text(metadata, 13, colors.muted), 2);
         return row;
+    }
+
+    private final class ResourcePreview extends FrameLayout {
+        final String coverId;
+        private final IconView glyph;
+        private final ImageView image;
+        private boolean hasImage;
+
+        ResourcePreview(String coverId, Icon icon, int fill, int mark) {
+            super(MainActivity.this);
+            this.coverId = coverId;
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            setBackground(shape(fill, Color.TRANSPARENT, 10));
+            setClipToOutline(true);
+
+            glyph = new IconView(MainActivity.this, icon, mark, 24);
+            addView(glyph, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+            image = new ImageView(MainActivity.this);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setVisibility(View.INVISIBLE);
+            addView(image, new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+
+        void show(Bitmap bitmap) {
+            image.setImageBitmap(bitmap);
+            image.setVisibility(View.VISIBLE);
+            glyph.setVisibility(View.INVISIBLE);
+            hasImage = true;
+        }
     }
 
     private LinearLayout emptyCard(Icon icon) {
