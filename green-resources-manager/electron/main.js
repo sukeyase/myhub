@@ -44,6 +44,9 @@ const { createCategoriesChangedBroadcaster } = require('./ipc/category-change-ev
 const { createAppearanceSettingsCommitHandler } = require('./ipc/appearance-commit-events')
 const themePackageHandlers = require('./ipc/theme-package-handlers')
 const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
+const { createLanMobileHost } = require('./lan/lan-server')
+const { createLanLibraryReader } = require('./lan/lan-library')
+const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
 const pathUtils = require('./utils/path-utils')
@@ -71,6 +74,14 @@ require('./services/electron-early-startup').configureEarlyStartup(app)
 // 是否启用最小化到托盘功能
 let minimizeToTrayEnabled = true
 
+const lanMobile = createLanMobileHost({
+  readLibrary: createLanLibraryReader({
+    Database: require('better-sqlite3'),
+    resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
+  }),
+})
+let lanMobileSuspended = false
+
 let databaseSnapshotControl = null
 const { createApplicationExitCoordinator } = require('./services/application-exit')
 const applicationExit = createApplicationExitCoordinator({
@@ -85,7 +96,9 @@ const applicationExit = createApplicationExitCoordinator({
         : { ok: false }
     }
     if (!gameProcess.isApplicationExitCurrent(attemptContext.attemptId, attemptContext.kind)) return { ok: false }
+    lanMobileSuspended = true
     const results = await Promise.allSettled([
+      lanMobile.stop(),
       databaseSnapshotControl
         ? Promise.resolve().then(() => databaseSnapshotControl.stopAndWait())
         : Promise.resolve({ ok: true }),
@@ -100,7 +113,10 @@ const applicationExit = createApplicationExitCoordinator({
     }
     return { ok: true }
   },
-  onExitAborted: (attemptId, code) => gameProcess.abortApplicationExit(attemptId, code),
+  onExitAborted: (attemptId, code) => {
+    lanMobileSuspended = false
+    return gameProcess.abortApplicationExit(attemptId, code)
+  },
   quit: () => app.quit(),
   notifyFailure: (code) => {
     console.error('[Main] Application exit kept open:', code)
@@ -196,12 +212,15 @@ secureHandle(ipcMain, 'app-exit-cancel', (event) => {
 
 function createWindow() {
   // 使用主窗口模块创建窗口
-  return mainWindowModule.createMainWindow(
+  const existing = mainWindowModule.getMainWindow()
+  const window = mainWindowModule.createMainWindow(
     isDev,
     () => minimizeToTrayEnabled,
     () => systemTray.getTray(),
     (options) => systemTray.displayBalloon(options)
   )
+  if (window !== existing) window.once('closed', () => { void lanMobile.stop().catch(() => {}) })
+  return window
 }
 
 function failWindowsMainStartup(code) {
@@ -520,6 +539,7 @@ if (!gotTheLock) {
     })
 
     backgroundProviderHandlers.registerIpcHandlers(ipcMain)
+    registerLanMobileIpcHandlers(ipcMain, lanMobile, () => !lanMobileSuspended)
 
     // 注册统一分类注册表 IPC 处理器（第13阶段）
     categoryHandlers.registerCategoryIpcHandlers(ipcMain)
@@ -746,6 +766,7 @@ app.on('web-contents-created', (event, contents) => {
 
 // 应用退出时注销快捷键和销毁托盘
 app.on('will-quit', () => {
+  void lanMobile.stop().catch(() => {})
   void gameProcess.releaseChildProcessTrackers()
   // 清理文件夹窗口（第11阶段）
   folderWindowModule.cleanupAll()

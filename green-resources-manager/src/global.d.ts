@@ -30,6 +30,7 @@ import type {
   GameSessionOperationResult,
 } from './types/gameSession'
 import type { BackgroundProviderStatusResult } from './types/backgroundProvider'
+import type { LanMobileStatusResult } from './types/lanMobile'
 import type {
   OpenResourceWithIpcResult,
   OpenResourceWithRequest,
@@ -313,6 +314,11 @@ declare global {
 
       // Wallpaper Engine 只读预留状态（默认关闭，不代表已安装、已连接或正在播放）
       getBackgroundProviderStatus: () => Promise<BackgroundProviderStatusResult>
+
+      getLanMobileStatus?: () => Promise<LanMobileStatusResult>
+      startLanMobile?: (input: { address: string }) => Promise<LanMobileStatusResult>
+      stopLanMobile?: () => Promise<LanMobileStatusResult>
+      renewLanMobileCode?: () => Promise<LanMobileStatusResult>
 
       // 文件读写
       writeFile: (filePath: string, buffer: Buffer) => Promise<{ success: boolean; error?: string }>

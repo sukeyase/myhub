@@ -1,0 +1,258 @@
+const http = require('node:http')
+const { isIPv4 } = require('node:net')
+const { networkInterfaces } = require('node:os')
+const { randomBytes, randomInt, timingSafeEqual } = require('node:crypto')
+const { LAN_RESOURCE_TYPES, PAGE_SIZE } = require('./lan-library')
+
+const CODE_TTL = 5 * 60 * 1000
+const SESSION_TTL = 12 * 60 * 60 * 1000
+const MAX_ATTEMPTS = 8
+const MAX_SESSIONS = 8
+const MAX_BODY_BYTES = 1024
+
+function ipNumber(address) {
+  return address.split('.').reduce((total, part) => (total << 8) | Number(part), 0)
+}
+
+function isPrivateIPv4(address) {
+  if (typeof address !== 'string' || !isIPv4(address)) return false
+  const [first, second] = address.split('.').map(Number)
+  return first === 10 || (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168)
+}
+
+function privateInterfaces(getInterfaces) {
+  const known = new Map()
+  for (const [name, addresses] of Object.entries(getInterfaces())) {
+    for (const entry of addresses ?? []) {
+      if (entry.internal || !isPrivateIPv4(entry.address) || !isIPv4(entry.netmask)) continue
+      const mask = ipNumber(entry.netmask)
+      if (!mask || known.has(entry.address)) continue
+      known.set(entry.address, { address: entry.address, name, mask, subnet: ipNumber(entry.address) & mask })
+    }
+  }
+  return [...known.values()]
+}
+
+function isLocalPeer(address, adapter) {
+  return isPrivateIPv4(address) && (ipNumber(address) & adapter.mask) === adapter.subnet
+}
+
+function send(response, status, data) {
+  if (response.destroyed) return
+  const body = JSON.stringify(data)
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    Connection: 'close',
+  })
+  response.end(body)
+}
+
+function readPairBody(request) {
+  return new Promise(resolve => {
+    const chunks = []
+    let size = 0
+    request.on('data', chunk => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) resolve({ error: 'PAYLOAD_TOO_LARGE' })
+      else chunks.push(chunk)
+    })
+    request.once('end', () => {
+      if (size > MAX_BODY_BYTES) return
+      try {
+        const { code } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        resolve(typeof code === 'string' && /^\d{6}$/.test(code) ? { code } : {})
+      } catch {
+        resolve({})
+      }
+    })
+    const interrupted = () => resolve({ error: 'INVALID_REQUEST' })
+    request.once('error', interrupted)
+    request.once('close', interrupted)
+  })
+}
+
+function libraryFilter(params) {
+  const requestedType = params.get('type') ?? ''
+  const type = requestedType === 'all' ? '' : requestedType
+  const query = (params.get('q') ?? '').trim()
+  const rawPage = params.get('page') ?? '1'
+  const page = Number(rawPage)
+  if ((type && !LAN_RESOURCE_TYPES.has(type)) || query.length > 120 ||
+      !/^\d{1,6}$/.test(rawPage) || page < 1) return null
+  return { type, query, page, pageSize: PAGE_SIZE }
+}
+
+function createLanMobileHost({ readLibrary, getInterfaces = networkInterfaces, now = Date.now }) {
+  let current = null
+  const failure = error => ({ ok: false, error })
+
+  function pruneSessions(state) {
+    const time = now()
+    for (const [token, session] of state.sessions) {
+      if (session.expiresAt <= time) state.sessions.delete(token)
+    }
+  }
+
+  function status() {
+    const interfaces = privateInterfaces(getInterfaces).map(({ address, name }) => ({ address, name }))
+    const state = current
+    if (!state?.url || state.stopping) return { ok: true, enabled: false, interfaces }
+    pruneSessions(state)
+    const code = state.code && state.failedAttempts < MAX_ATTEMPTS && state.codeExpiresAt > now()
+      ? { code: state.code, codeExpiresAt: state.codeExpiresAt }
+      : {}
+    return { ok: true, enabled: true, interfaces, url: state.url, connectedDevices: state.sessions.size, ...code }
+  }
+
+  function issueCode(state) {
+    let code
+    do {
+      code = String(randomInt(1000000)).padStart(6, '0')
+    } while (code === state.lastCode)
+    state.code = state.lastCode = code
+    state.codeExpiresAt = now() + CODE_TTL
+    state.failedAttempts = 0
+  }
+
+  function renewCode() {
+    if (!current?.url || current.stopping) return failure('LAN_DISABLED')
+    issueCode(current)
+    return status()
+  }
+
+  async function pair(state, request, response) {
+    if ((request.headers['content-type'] ?? '').split(';')[0].trim() !== 'application/json') {
+      return send(response, 415, { error: 'INVALID_REQUEST' })
+    }
+    const body = await readPairBody(request)
+    if (response.destroyed || state.stopping) return
+    if (body.error) return send(response, body.error === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: body.error })
+    if (state.failedAttempts >= MAX_ATTEMPTS) return send(response, 429, { error: 'RATE_LIMITED' })
+    if (!state.code || state.codeExpiresAt <= now()) return send(response, 409, { error: 'CODE_UNAVAILABLE' })
+    if (!body.code || !timingSafeEqual(Buffer.from(body.code), Buffer.from(state.code))) {
+      state.failedAttempts += 1
+      return send(response, 403, { error: 'INVALID_CODE' })
+    }
+
+    pruneSessions(state)
+    const address = request.socket.remoteAddress
+    const existingToken = [...state.sessions].find(([, session]) => session.address === address)?.[0]
+    if (!existingToken && state.sessions.size >= MAX_SESSIONS) {
+      return send(response, 409, { error: 'DEVICE_LIMIT' })
+    }
+    if (existingToken) state.sessions.delete(existingToken)
+    state.code = null
+    const token = randomBytes(32).toString('base64url')
+    state.sessions.set(token, { address, expiresAt: now() + SESSION_TTL })
+    return send(response, 200, { ok: true, token })
+  }
+
+  async function handle(state, request, response) {
+    const address = request.socket.remoteAddress
+    if (!state.url || state.stopping || request.headers.host !== state.host ||
+        request.headers.origin !== undefined || !isLocalPeer(address, state.adapter)) {
+      return send(response, 403, { error: 'FORBIDDEN' })
+    }
+
+    const queryStart = request.url.indexOf('?')
+    const route = queryStart === -1 ? request.url : request.url.slice(0, queryStart)
+    if (route === '/api/pair') {
+      if (request.method !== 'POST') return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
+      return pair(state, request, response)
+    }
+    if (route !== '/api/library' && route !== '/api/unpair') return send(response, 404, { error: 'NOT_FOUND' })
+    if (request.method !== (route === '/api/library' ? 'GET' : 'POST')) {
+      return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
+    }
+
+    pruneSessions(state)
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '')?.[1]
+    const session = state.sessions.get(token)
+    if (!session || session.address !== address) return send(response, 401, { error: 'UNAUTHORIZED' })
+
+    if (route === '/api/unpair') {
+      state.sessions.delete(token)
+      return send(response, 200, { ok: true })
+    }
+    const filter = libraryFilter(new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1)))
+    if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
+    const catalog = await readLibrary(filter)
+    if (state.stopping || response.destroyed) return
+    if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
+      return send(response, 401, { error: 'UNAUTHORIZED' })
+    }
+    return send(response, 200, catalog)
+  }
+
+  async function start(input) {
+    const address = input?.address
+    if (!isPrivateIPv4(address)) return failure('INTERFACE_UNAVAILABLE')
+    if (current) {
+      if (current.stopping || !current.url) return failure('LAN_BUSY')
+      return current.adapter.address === address ? status() : failure('LAN_ALREADY_ENABLED')
+    }
+    const adapter = privateInterfaces(getInterfaces).find(entry => entry.address === address)
+    if (!adapter) return failure('INTERFACE_UNAVAILABLE')
+
+    const state = { adapter, sessions: new Map(), failedAttempts: 0, code: null, stopping: false }
+    const server = http.createServer({
+      maxHeaderSize: 8192,
+      requestTimeout: 10000,
+      headersTimeout: 5000,
+      connectionsCheckingInterval: 1000,
+    }, (request, response) => {
+      void handle(state, request, response).catch(() => {
+        if (!response.headersSent) send(response, 503, { error: 'LAN_UNAVAILABLE' })
+      })
+    })
+    state.server = server
+    current = state
+    server.maxConnections = 32
+    state.opening = new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen({ host: address, port: 0 }, resolve)
+    })
+
+    try {
+      await state.opening
+      if (state.stopping) return failure('LAN_BUSY')
+      state.host = address + ':' + server.address().port
+      state.url = 'http://' + state.host
+      issueCode(state)
+      return status()
+    } catch {
+      if (current === state && !state.stopping) current = null
+      return failure('LAN_START_FAILED')
+    }
+  }
+
+  async function stop() {
+    const state = current
+    if (!state) return status()
+    if (!state.closing) {
+      state.stopping = true
+      state.code = null
+      state.sessions.clear()
+      state.closing = state.opening.catch(() => {}).then(() => new Promise(resolve => {
+        if (!state.server.listening) {
+          resolve()
+          return
+        }
+        state.server.close(resolve)
+        state.server.closeAllConnections()
+      })).finally(() => {
+        if (current === state) current = null
+      })
+    }
+    await state.closing
+    return status()
+  }
+
+  return { status, start, stop, renewCode }
+}
+
+module.exports = { createLanMobileHost, isLocalPeer }

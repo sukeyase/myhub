@@ -127,6 +127,11 @@
                 @update:settings="handleSettingUpdate"
               />
 
+              <LanMobileSettings
+                v-if="currentCategory === 'lanMobile'"
+                ref="lanMobileSettingsRef"
+              />
+
               <UpdateSettings
                 ref="updateSettingsRef"
                 v-if="currentCategory === 'updates'"
@@ -212,6 +217,7 @@ import VideoSettings from '../components/settings/VideoSettings.vue'
 import AudioSettings from '../components/settings/AudioSettings.vue'
 import NovelSettings from '../components/settings/NovelSettings.vue'
 import WebsiteSettings from '../components/settings/WebsiteSettings.vue'
+import LanMobileSettings from '../components/settings/LanMobileSettings.vue'
 import UpdateSettings from '../components/settings/UpdateSettings.vue'
 import ArchiveSettings from '../components/settings/ArchiveSettings.vue'
 import PetSettings from '../components/settings/PetSettings.vue'
@@ -264,6 +270,7 @@ export default {
     AudioSettings,
     NovelSettings,
     WebsiteSettings,
+    LanMobileSettings,
     UpdateSettings,
     ArchiveSettings,
     PetSettings,
@@ -306,6 +313,7 @@ export default {
         { id: 'websites', name: '网站', icon: 'website', description: '网站收藏和管理设置' },
         { id: 'archive', name: '解压/压缩', icon: 'other', description: '压缩包解压和压缩相关设置' },
         { id: 'pet', name: '桌宠', icon: 'paw', description: '桌宠显示和管理设置' },
+        { id: 'lanMobile', icon: 'link' },
         { id: 'updates', name: '版本信息', icon: 'settings', description: '当前版本由本地安装包管理，尚未配置在线更新渠道' }
       ],
       settings: createSettingsFormDefaults(),
@@ -555,6 +563,7 @@ export default {
         websites: 'websiteSettingsRef',
         archive: 'archiveSettingsRef',
         pet: 'petSettingsRef',
+        lanMobile: 'lanMobileSettingsRef',
         updates: 'updateSettingsRef'
       }
       const refName = ownerRefs[this.currentCategory]
