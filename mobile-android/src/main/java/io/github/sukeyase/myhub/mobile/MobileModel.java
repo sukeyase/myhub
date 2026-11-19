@@ -33,15 +33,30 @@ final class MobileModel {
     boolean pairMessageIsError;
     boolean pairing;
     boolean disconnecting;
+    boolean connectionUnavailable;
     LanClient.Session session;
 
     String queryDraft = "";
-    int typeIndex;
-    LanClient.Page page;
-    boolean loading;
-    String libraryError = "";
-    private int requestedPage = 1;
-    private String query = "";
+    final Listing library = new Listing();
+    final Listing search = new Listing();
+
+    static final class Listing {
+        int typeIndex;
+        LanClient.Page page;
+        boolean loading;
+        String error = "";
+        private int requestedPage = 1;
+        private String query = "";
+
+        private void clear() {
+            page = null;
+            loading = false;
+            error = "";
+            typeIndex = 0;
+            requestedPage = 1;
+            query = "";
+        }
+    }
 
     void attach(Runnable listener) {
         observer = listener;
@@ -79,10 +94,7 @@ final class MobileModel {
                     pairing = false;
                     pairMessage = "";
                     session = paired;
-                    queryDraft = "";
-                    query = "";
-                    typeIndex = 0;
-                    load(1);
+                    load(library, 1);
                 });
             } catch (LanClient.ApiError error) {
                 main.post(() -> pairFailure(pairError(error)));
@@ -119,29 +131,29 @@ final class MobileModel {
     }
 
     void search(String text, int type) {
-        if (session == null || loading) return;
-        query = text.trim();
-        typeIndex = type;
-        load(1);
+        if (session == null || search.loading) return;
+        search.query = text.trim();
+        search.typeIndex = type;
+        load(search, 1);
     }
 
-    void goTo(int number) {
-        if (session == null || loading || number < 1) return;
-        load(number);
+    void goTo(Listing listing, int number) {
+        if (session == null || listing.loading || number < 1) return;
+        load(listing, number);
     }
 
-    void retry() {
-        goTo(requestedPage);
+    void reload(Listing listing) {
+        goTo(listing, listing.requestedPage);
     }
 
-    private void load(int number) {
+    private void load(Listing listing, int number) {
         LanClient.Session requestedSession = session;
-        String requestedQuery = query;
-        String requestedType = TYPES[typeIndex];
-        page = null;
-        loading = true;
-        libraryError = "";
-        requestedPage = number;
+        String requestedQuery = listing.query;
+        String requestedType = TYPES[listing.typeIndex];
+        listing.page = null;
+        listing.loading = true;
+        listing.error = "";
+        listing.requestedPage = number;
         changed();
 
         network.execute(() -> {
@@ -151,11 +163,12 @@ final class MobileModel {
                 main.post(() -> {
                     if (session != requestedSession) return;
                     if (number > result.pageCount) {
-                        load(result.pageCount);
+                        load(listing, result.pageCount);
                         return;
                     }
-                    loading = false;
-                    page = result;
+                    connectionUnavailable = false;
+                    listing.loading = false;
+                    listing.page = result;
                     changed();
                 });
             } catch (LanClient.ApiError error) {
@@ -168,22 +181,23 @@ final class MobileModel {
                         changed();
                         return;
                     }
-                    libraryFailure(requestedSession, error.status == 429
+                    libraryFailure(listing, requestedSession, error.status == 429
                             ? "请求过于频繁，请稍后重试。"
                             : "电脑未能读取资源库，请稍后重试。");
                 });
             } catch (IOException error) {
-                main.post(() -> libraryFailure(requestedSession, NETWORK_ERROR));
+                main.post(() -> libraryFailure(listing, requestedSession, NETWORK_ERROR));
             } catch (JSONException error) {
-                main.post(() -> libraryFailure(requestedSession, RESPONSE_ERROR));
+                main.post(() -> libraryFailure(listing, requestedSession, RESPONSE_ERROR));
             }
         });
     }
 
-    private void libraryFailure(LanClient.Session requestedSession, String message) {
+    private void libraryFailure(Listing listing, LanClient.Session requestedSession, String message) {
         if (session != requestedSession) return;
-        loading = false;
-        libraryError = message;
+        connectionUnavailable = true;
+        listing.loading = false;
+        listing.error = message;
         changed();
     }
 
@@ -218,9 +232,9 @@ final class MobileModel {
 
     private void clearLibrary() {
         session = null;
-        page = null;
-        loading = false;
-        libraryError = "";
+        connectionUnavailable = false;
+        library.clear();
+        search.clear();
         queryDraft = "";
     }
 
