@@ -432,9 +432,13 @@ export default {
   outline-offset: 2px;
 }
 
-/* The narrow context card keeps the frozen gallery typography roles. */
 .recommendation-card[data-layout='context'] {
   box-sizing: border-box;
+  display: grid;
+  grid-template-columns: min(4rem, 24%) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm);
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -449,9 +453,10 @@ export default {
   box-shadow: none;
 }
 
-.recommendation-card[data-layout='context'] .rc-cover,
-.recommendation-card[data-layout='context'] .rc-group-placeholder {
+.recommendation-card[data-layout='context'] .rc-cover {
   min-width: 0;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
   background: var(--bg-page);
 }
 
@@ -462,7 +467,7 @@ export default {
 .recommendation-card[data-layout='context'] .rc-info {
   min-width: 0;
   gap: var(--spacing-xs);
-  padding: var(--spacing-sm);
+  padding: 0;
 }
 
 .recommendation-card[data-layout='context'] .rc-title {

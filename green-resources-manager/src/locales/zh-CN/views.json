@@ -17,7 +17,7 @@
   },
   "users": {
     "name": "用户",
-    "description": "记录您的个人数据已经本软件的各种数据",
+    "description": "查看个人资料、成就和使用统计",
     "navLabel": "用户页面",
     "profile": "用户资料",
     "achievements": "成就",

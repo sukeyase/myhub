@@ -88,7 +88,7 @@ function createLoadingTask(pending: Deferred<PdfDocumentDouble>): LoadingTaskDou
   return task
 }
 
-function createPdfDocument(numPages: number): PdfDocumentDouble {
+function createPdfDocument(numPages: number) {
   const page = {
     getViewport: vi.fn(({ scale }: { scale: number }) => ({
       width: 600 * scale,
@@ -193,6 +193,25 @@ function mountReader(filePath: string, initialPage = 1, attachTo?: HTMLElement):
   })
   activeWrapper = wrapper
   return wrapper
+}
+
+function installViewportLayout(wrapper: VueWrapper) {
+  const content = wrapper.get('.pdf-content').element as HTMLDivElement
+  const scrollTo = vi.fn(({ top }: ScrollToOptions) => { content.scrollTop = top ?? 0 })
+  Object.defineProperty(content, 'scrollTo', { configurable: true, value: scrollTo })
+  content.style.paddingTop = '20px'
+  vi.spyOn(content, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect)
+  // Model the browser's vertical layout from the requested sizes and the page gap.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLCanvasElement) {
+    let top = 120 - content.scrollTop
+    for (const canvas of wrapper.findAll<HTMLCanvasElement>('canvas[data-page]')) {
+      if (canvas.element === this) break
+      top += parseFloat(canvas.element.style.height || '0') + 20
+    }
+    const height = parseFloat(this.style.height || '0')
+    return { top, height, bottom: top + height } as DOMRect
+  })
+  return { content, scrollTo }
 }
 
 async function flushMicrotasks(): Promise<void> {
@@ -514,23 +533,8 @@ it('restores the saved page viewport after close and reopen, once neighboring ca
   expect(firstDocument.destroy).toHaveBeenCalledTimes(1)
 
   const reopened = mountReader(filePath, savedPage, document.body)
-  const content = reopened.get('.pdf-content').element as HTMLDivElement
-  const scrollTo = vi.fn(({ top }: ScrollToOptions) => { content.scrollTop = top ?? 0 })
-  Object.defineProperty(content, 'scrollTo', { configurable: true, value: scrollTo })
-  // Connect the reader so the fixture can expose a computed padding value.
-  content.style.paddingTop = '20px'
+  const { content, scrollTo } = installViewportLayout(reopened)
   expect(getComputedStyle(content).paddingTop).toBe('20px')
-  // Model browser layout: canvas heights are assigned by PDF.js rendering. The
-  // saved page starts after its preceding rendered neighbor, plus padding/gap.
-  vi.spyOn(content, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect)
-  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLCanvasElement) {
-    let top = 120 - content.scrollTop
-    for (const canvas of reopened.findAll<HTMLCanvasElement>('canvas[data-page]')) {
-      if (canvas.element === this) break
-      top += parseFloat(canvas.element.style.height || '0') + 20
-    }
-    return { top } as DOMRect
-  })
 
   await flushMicrotasks()
 
@@ -539,6 +543,76 @@ it('restores the saved page viewport after close and reopen, once neighboring ca
   expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 820, behavior: 'auto' })
   expect((reopened.get('canvas[data-page="2"]').element as HTMLCanvasElement).getBoundingClientRect().top).toBe(120)
   expect(reopened.emitted('page-changed')).toBeUndefined()
+})
+
+it('keeps the page actually being read and its relative offset when zooming and resetting', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/C.pdf'
+  const ready = deferred<PdfDocumentDouble>()
+  ready.resolve(createPdfDocument(3))
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('C')]]), [createLoadingTask(ready)])
+  const wrapper = mountReader(filePath, 2, document.body)
+  const { content, scrollTo } = installViewportLayout(wrapper)
+  await flushMicrotasks()
+
+  // The selected page is still 2, but the reader has scrolled a quarter into page 3.
+  expect(content.scrollTop).toBe(820)
+  content.scrollTop = 1840
+  scrollTo.mockClear()
+
+  for (const [button, top] of [['放大', 2290], ['缩小', 1840], ['缩小', 1390], ['重置缩放', 1840]] as const) {
+    await wrapper.get(`button[title="${button}"]`).trigger('click')
+    await flushMicrotasks()
+    expect(scrollTo).toHaveBeenLastCalledWith({ top, behavior: 'auto' })
+  }
+  expect(scrollTo).toHaveBeenCalledTimes(4)
+  expect(wrapper.get('.page-info').text()).toContain('第 2 / 3 页')
+  expect(wrapper.emitted('page-changed')).toBeUndefined()
+})
+
+it('keeps the original zoom anchor through partial redraws and gives explicit navigation priority', async () => {
+  installCanvasContext()
+  const filePath = '/synthetic/C.pdf'
+  const pdf = createPdfDocument(3)
+  const page = await pdf.getPage(1)
+  const ready = deferred<PdfDocumentDouble>()
+  ready.resolve(pdf)
+  installReaderHarness(new Map([[filePath, syntheticPdfFile('C')]]), [createLoadingTask(ready)])
+  const wrapper = mountReader(filePath, 2, document.body)
+  const { content, scrollTo } = installViewportLayout(wrapper)
+  await flushMicrotasks()
+
+  content.scrollTop = 1020 // One quarter of the way into page 2.
+  const zoomIn = wrapper.get('button[title="放大"]')
+  const firstZoom = deferred<void>()
+  const laterZoom = deferred<void>()
+  try {
+    page.render.mockReturnValueOnce({ promise: firstZoom.promise, cancel: vi.fn() })
+    await zoomIn.trigger('click')
+    await flushMicrotasks()
+    expect(wrapper.get<HTMLCanvasElement>('canvas[data-page="1"]').element.style.height).toBe('1000px')
+    expect(wrapper.get<HTMLCanvasElement>('canvas[data-page="2"]').element.style.height).toBe('800px')
+
+    await zoomIn.trigger('click')
+    firstZoom.resolve(undefined)
+    await flushMicrotasks()
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1520, behavior: 'auto' })
+
+    page.render.mockReturnValueOnce({ promise: laterZoom.promise, cancel: vi.fn() })
+    await wrapper.get('button[title="缩小"]').trigger('click')
+    await flushMicrotasks()
+    await wrapper.get('button[title="下一页"]').trigger('click')
+    await flushMicrotasks()
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1020, behavior: 'auto' })
+    expect(wrapper.emitted('page-changed')).toEqual([[3]])
+
+    laterZoom.resolve(undefined)
+    await flushMicrotasks()
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1020, behavior: 'auto' })
+  } finally {
+    firstZoom.resolve(undefined)
+    laterZoom.resolve(undefined)
+  }
 })
 
 it('waits for a cancelled canvas render before drawing the latest zoom', async () => {

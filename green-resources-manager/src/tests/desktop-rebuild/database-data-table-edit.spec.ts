@@ -84,6 +84,43 @@ async function setEditing(wrapper: VueWrapper) {
 }
 
 describe('database page write ownership', () => {
+  it('requires edit mode when requesting and confirming a resource deletion', async () => {
+    const { wrapper, api } = mountDatabase([{ tableName: 'website', rows: [{ id: 'site' }] }])
+    const deleteButton = 'button[aria-label="删除此记录"]'
+    try {
+      await flushPromises()
+      const table = wrapper.getComponent(DataTable)
+      const row = table.props('data')[0]
+      const editMode = wrapper.get<HTMLInputElement>('input#database-edit-mode')
+      expect(wrapper.get('label.edit-mode-label').attributes('for')).toBe(editMode.element.id)
+      expect(table.find(deleteButton).exists()).toBe(false)
+      table.vm.$emit('delete', row, 0)
+      expect(confirmService.confirm).not.toHaveBeenCalled()
+
+      let completeConfirmation: (confirmed: boolean) => void = () => {}
+      vi.mocked(confirmService.confirm).mockReturnValueOnce(new Promise(resolve => {
+        completeConfirmation = resolve
+      }))
+      await editMode.setValue(true)
+      await table.get(deleteButton).trigger('click')
+      expect(confirmService.confirm).toHaveBeenCalledTimes(1)
+      await editMode.setValue(false)
+      expect(table.find(deleteButton).exists()).toBe(false)
+      completeConfirmation(true)
+      await flushPromises()
+      expect(api.sqliteDeleteResource).not.toHaveBeenCalled()
+
+      vi.mocked(confirmService.confirm).mockResolvedValueOnce(true)
+      await editMode.setValue(true)
+      await table.get(deleteButton).trigger('click')
+      await flushPromises()
+      expect(api.sqliteDeleteResource).toHaveBeenCalledExactlyOnceWith('website', 'site')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('keeps native scrolling focus and table selection available while protected rows remain read only', async () => {
     const host = document.createElement('div')
     document.body.append(host)

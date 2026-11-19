@@ -52,7 +52,7 @@
             <p>{{ getCurrentCategoryDescription() }}</p>
           </header>
 
-          <div id="settings-category-content" class="settings-main__scroll">
+          <div id="settings-category-content" ref="categoryContent" class="settings-main__scroll">
             <div class="settings-main__inner">
               <GeneralSettings
                 v-if="currentCategory === 'general'"
@@ -348,6 +348,13 @@ export default {
     }
   },
   watch: {
+    currentCategory: {
+      flush: 'post',
+      handler() {
+        const content = this.$refs.categoryContent
+        if (content instanceof HTMLElement) content.scrollTop = 0
+      },
+    },
     // 监听所有设置变化（Phase 19 Round 2，设计报告 v11 §12 权威分支顺序）
     settings: {
       handler(newSettings) {

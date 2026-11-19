@@ -104,6 +104,11 @@ interface CanvasRender {
   cancelled: boolean
 }
 
+interface ReadingAnchor {
+  page: number
+  fraction: number
+}
+
 async function openSource(filePath: string, signal: AbortSignal): Promise<{ data: ArrayBuffer } | { url: string }> {
   if (!filePath) throw new Error('没有可打开的 PDF 文件')
   const bridge = window.electronAPI
@@ -154,7 +159,7 @@ export default {
     let mounted = false
     let activeRequest: ReaderRequest | undefined
     let renderRevision = 0
-    let pendingScroll: ScrollBehavior | undefined
+    let pendingScroll: ReadingAnchor | undefined
 
     function owns(request: ReaderRequest) {
       return mounted && activeRequest === request && !request.abort.signal.aborted
@@ -217,13 +222,31 @@ export default {
       }
     }
 
-    function scrollToPage(page: number, behavior: ScrollBehavior) {
+    function readingTop(container: HTMLDivElement) {
+      const inset = parseFloat(getComputedStyle(container).paddingTop) || 0
+      return container.getBoundingClientRect().top + inset
+    }
+
+    function captureReadingAnchor(): ReadingAnchor | undefined {
+      const container = pdfContainer.value
+      if (!container) return
+      const top = readingTop(container)
+
+      for (const page of visiblePages.value) {
+        const bounds = canvases.get(page)?.getBoundingClientRect()
+        if (bounds && bounds.height > 0 && bounds.bottom > top) {
+          return { page, fraction: Math.max(0, (top - bounds.top) / bounds.height) }
+        }
+      }
+    }
+
+    function restoreReadingAnchor({ page, fraction }: ReadingAnchor) {
       const container = pdfContainer.value
       const canvas = canvases.get(page)
       if (!container || !canvas) return
-      const inset = parseFloat(getComputedStyle(container).paddingTop) || 0
-      const position = container.scrollTop + canvas.getBoundingClientRect().top - container.getBoundingClientRect().top - inset
-      container.scrollTo?.({ top: position, behavior })
+      const bounds = canvas.getBoundingClientRect()
+      const top = container.scrollTop + bounds.top + fraction * bounds.height - readingTop(container)
+      container.scrollTo?.({ top, behavior: 'auto' })
     }
 
     async function renderViewport(request: ReaderRequest) {
@@ -231,7 +254,6 @@ export default {
       if (!document || !owns(request)) return
       const revision = cancelRenders()
       const isCurrent = () => owns(request) && revision === renderRevision
-      const page = currentPage.value
       const pages = visiblePages.value
       const zoom = scale.value
 
@@ -248,9 +270,9 @@ export default {
       }
       if (!isCurrent()) return
 
-      const scroll = pendingScroll
+      const anchor = pendingScroll
       pendingScroll = undefined
-      if (scroll) scrollToPage(page, scroll)
+      if (anchor) restoreReadingAnchor(anchor)
     }
 
     function clampPage(page: number) {
@@ -283,7 +305,7 @@ export default {
         totalPages.value = document.numPages
         currentPage.value = clampPage(props.initialPage)
         loading.value = false
-        pendingScroll = 'auto'
+        pendingScroll = { page: currentPage.value, fraction: 0 }
         await renderViewport(request)
       } catch (failure) {
         if (!owns(request)) return
@@ -301,7 +323,7 @@ export default {
       currentPage.value = next
       // The parent can close while the canvases are still drawing. Record the selection now.
       if (report) emit('page-changed', next)
-      pendingScroll = 'auto'
+      pendingScroll = { page: next, fraction: 0 }
       void renderViewport(request)
     }
 
@@ -309,6 +331,8 @@ export default {
       if (!mounted) return
       const zoom = Math.min(3, Math.max(0.5, next))
       if (zoom === scale.value) return
+      // A superseded render may already have resized a neighboring canvas.
+      pendingScroll ??= captureReadingAnchor()
       scale.value = zoom
       emit('scale-changed', zoom)
       if (activeRequest && !error.value) void renderViewport(activeRequest)

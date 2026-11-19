@@ -11,6 +11,7 @@ import { resolve } from 'node:path'
 import { parse, compileStyle } from '@vue/compiler-sfc'
 import GlobalAudioPlayer from '../components/GlobalAudioPlayer.vue'
 import AudioSettings from '../components/settings/AudioSettings.vue'
+import i18n from '../locales'
 
 const loadSettings = vi.hoisted(() => vi.fn())
 vi.mock('../utils/SaveManager', () => ({ default: { loadSettings, loadUserProfile: vi.fn().mockResolvedValue({}) } }))
@@ -47,6 +48,26 @@ describe('compact mainbar player', () => {
     panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await nextTick()
     expect(trigger().getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(trigger())
+  })
+  it('updates the compact caption after pause and queue completion', async () => {
+    await wrapper.setData({ playlist: [track], currentIndex: 0 })
+    trigger().click()
+    await nextTick()
+    const caption = panel().querySelector('.compact-panel-header span')!
+    const media = wrapper.get('audio')
+    const playing = i18n.global.t('settings.audioPlayer.nowPlaying')
+
+    await media.trigger('playing')
+    expect(caption.textContent).toBe(playing)
+    await media.trigger('ended')
+    expect(wrapper.emitted('playlist-ended')).toHaveLength(1)
+    const currentTrack = i18n.global.t('settings.audioPlayer.currentTrack')
+    expect(caption.textContent).toBe(currentTrack)
+
+    await media.trigger('playing')
+    expect(caption.textContent).toBe(playing)
+    await media.trigger('pause')
+    expect(caption.textContent).toBe(currentTrack)
   })
   it('dismisses on outside interaction without stealing focus and supports repeated toggles', async () => {
     trigger().click(); await nextTick()

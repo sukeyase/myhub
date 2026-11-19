@@ -18,7 +18,7 @@
             <span class="resource-thumbnail">
               <img v-if="coverOf(entry)" :key="entry.cover" :src="coverOf(entry)" alt=""
                 @error="markCoverBroken(entry, $event)" />
-              <AppIcon v-else :name="entry.iconKey" decorative size="32" />
+              <AppIcon v-else :name="entry.iconKey" decorative size="24" />
             </span>
             <span class="resource-info">
               <span class="resource-title">{{ entry.name }}</span>
@@ -144,11 +144,15 @@ const resourceMenuItems = referenceMenu.menuItems
 
 <style scoped>
 
-/* Preserve the existing recent grid and 16:9 cards, with truthful activity metadata. */
 .resource-card {
-  display: block;
-  padding: 0;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--spacing-sm);
+  inline-size: 100%;
+  max-inline-size: 26rem;
+  min-inline-size: 0;
+  padding: var(--spacing-sm);
   text-align: start;
   font: inherit;
   color: var(--text-primary);
@@ -156,6 +160,10 @@ const resourceMenuItems = referenceMenu.menuItems
   border: 1px solid var(--surface-border-color, var(--border-color));
   border-radius: var(--radius-lg);
   cursor: pointer;
+}
+.resource-card:hover {
+  outline: 1px solid var(--color-primary);
+  outline-offset: -1px;
 }
 .resource-card:focus-visible {
   outline: 2px solid var(--color-primary);
@@ -165,8 +173,10 @@ const resourceMenuItems = referenceMenu.menuItems
   display: flex;
   align-items: center;
   justify-content: center;
-  aspect-ratio: 16 / 9;
+  inline-size: 3rem;
+  block-size: 3rem;
   overflow: hidden;
+  border-radius: var(--radius-sm);
   background: var(--bg-secondary);
   color: var(--text-secondary);
 }
@@ -177,9 +187,8 @@ const resourceMenuItems = referenceMenu.menuItems
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.resource-title { font-weight: 600; margin-bottom: var(--spacing-sm); }
+.resource-title { font-weight: 600; }
 .resource-category, .resource-status { color: var(--text-secondary); }
-.resource-category { margin-bottom: var(--spacing-xs); }
 
 .recent-view {
   height: 100%;
@@ -199,7 +208,7 @@ const resourceMenuItems = referenceMenu.menuItems
   overflow-x: hidden;
   background: transparent;
   --recent-card-min: 16rem;
-  --recent-grid-gap: var(--spacing-xl);
+  --recent-grid-gap: var(--spacing-md);
 }
 
 .resources-container {
@@ -216,19 +225,9 @@ const resourceMenuItems = referenceMenu.menuItems
   display: grid;
   width: 100%;
   min-width: 0;
-  /* Match the resource-library density rule: shrink preferred tracks to keep two
-     readable cards where they fit, then admit additional columns on wider grids. */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--recent-card-min), max(11rem, calc((100% - var(--recent-grid-gap)) / 2))), 1fr));
+  /* Empty tracks keep a short history aligned with the same card columns as a full one. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--recent-card-min), max(11rem, calc((100% - var(--recent-grid-gap)) / 2))), 1fr));
   gap: var(--recent-grid-gap);
-}
-
-.resources-grid :deep(.resource-card) {
-  width: 100%;
-  min-width: 0;
-}
-
-.resources-grid :deep(.resource-info) {
-  padding: clamp(12px, 1.1vw, 16px);
 }
 
 .resources-grid :deep(.resource-title) {
@@ -323,7 +322,6 @@ const resourceMenuItems = referenceMenu.menuItems
 @media (min-width: 851px) and (max-width: 1100px) {
   .recent-content {
     --recent-card-min: 15rem;
-    --recent-grid-gap: var(--spacing-lg);
     padding: var(--spacing-xl);
   }
 

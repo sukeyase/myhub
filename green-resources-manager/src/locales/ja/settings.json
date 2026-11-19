@@ -492,6 +492,7 @@
     "bottom": "下部プレーヤー",
     "title": "オーディオプレーヤー",
     "nowPlaying": "再生中",
+    "currentTrack": "現在の曲",
     "collapse": "プレーヤーを閉じる"
   },
   "surfaceMaterial": {
