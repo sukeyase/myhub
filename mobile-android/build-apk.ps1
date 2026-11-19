@@ -57,7 +57,7 @@ try {
     Invoke-NativeBuildTool $aapt2 @(
         'link', '-I', $platformJar, '--manifest', (Join-Path $sourceDirectory 'AndroidManifest.xml'),
         '--java', $javaDirectory, '--min-sdk-version', '26', '--target-sdk-version', '34',
-        '--version-code', '1', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources
+        '--version-code', '2', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources
     )
 
     $sourcePaths = @((Join-Path $sourceDirectory 'java'), $javaDirectory)

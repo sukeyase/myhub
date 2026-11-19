@@ -2,7 +2,7 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#19231D</item>
-        <item name="android:colorAccent">#A9D9AF</item>
+        <item name="android:windowBackground">#15211A</item>
+        <item name="android:colorAccent">#BCDFBB</item>
     </style>
 </resources>
