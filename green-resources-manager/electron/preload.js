@@ -96,6 +96,11 @@ const electronApi = {
   // Wallpaper Engine 只读预留状态；此 API 不探测、不启动外部引擎
   getBackgroundProviderStatus: () => ipcRenderer.invoke('backgroundProvider:getStatus'),
 
+  getLanMobileStatus: () => ipcRenderer.invoke('lan-mobile:status'),
+  startLanMobile: (input) => ipcRenderer.invoke('lan-mobile:start', input),
+  stopLanMobile: () => ipcRenderer.invoke('lan-mobile:stop'),
+  renewLanMobileCode: () => ipcRenderer.invoke('lan-mobile:renew-code'),
+
   // File URL operations
   getFileUrl: (filePath) => ipcRenderer.invoke('get-file-url', filePath),
   // Convert local file to data:URL to avoid CORS issues

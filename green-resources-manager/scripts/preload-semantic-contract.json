@@ -246,7 +246,11 @@
       ["databaseRestoreAcknowledgeOutcome", "database-restore-acknowledge-outcome", 1],
       ["getBackgroundProviderStatus", "backgroundProvider:getStatus", 0],
       ["resourceTrashPreview", "resource-trash-preview", 1],
-      ["resourceTrashCommit", "resource-trash-commit", 1]
+      ["resourceTrashCommit", "resource-trash-commit", 1],
+      ["getLanMobileStatus", "lan-mobile:status", 0],
+      ["startLanMobile", "lan-mobile:start", 1],
+      ["stopLanMobile", "lan-mobile:stop", 0],
+      ["renewLanMobileCode", "lan-mobile:renew-code", 0]
     ],
     "events": [
       ["onDatabaseRestoreOutcomeReady", "database-restore-outcome-ready", 1, "no-args", "remove-listener"],

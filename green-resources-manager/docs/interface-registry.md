@@ -278,9 +278,9 @@ D实验性动态接口：`characterMotionEnabled:boolean`默认false，沿现有
 | scraperDbImport/GetAll/Clear/Search/Apply/ReadExternal/Merge | `electron/database/scraper-db.js`、主进程注册 | 外部数据库读取/刮削元数据合并/清理；不是资源主库通用 CRUD |
 | themePackagesList/Get | `electron/ipc/theme-package-handlers.js`、`src/types/themePackage.ts` | 只读校验后的主题摘要；封套是 `{ok,themes?/theme?,error?}`，并非 `{ok,data}` |
 
-## 5. 旧本机 HTTP 接口
+## 5. 局域网手机连接
 
-藏宝箱已退役原本机 HTTP 服务。资源库的桌面界面通过受信任的 Electron IPC 操作。旧接口的配置与地址见[退役说明](local-http-api.md)。
+旧本机 HTTP 服务已退役。桌面界面继续通过受信任的 Electron IPC 操作。Android 配对使用独立的、默认关闭的局域网入口，桌面入口为「设置 → 手机连接」。连接状态、启停和更新配对码由主窗口 IPC 管理，移动端仅可读取资源目录。见[局域网手机连接](local-http-api.md)。
 
 ## 6. 关键验证边界与现有测试
 

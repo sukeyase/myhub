@@ -83,13 +83,14 @@ it('accepts the full preload against the fixed optional launch contract and 247-
   ]
   const backgroundProviderApis = ['getBackgroundProviderStatus']
   const resourceTrashApis = ['resourceTrashPreview', 'resourceTrashCommit']
+  const lanMobileApis = ['getLanMobileStatus', 'startLanMobile', 'stopLanMobile', 'renewLanMobileCode']
 
   expect(analysis.ok, analysis.errors.join('\n')).toBe(true)
   expect(analysis.noEagerInvoke).toBe(true)
-  expect(analysis.keys).toHaveLength(269)
-  expect(new Set(analysis.keys).size).toBe(269)
+  expect(analysis.keys).toHaveLength(273)
+  expect(new Set(analysis.keys).size).toBe(273)
   expect([...analysis.keys].sort()).toEqual([...analysis.expectedKeys].sort())
-  expect(analysis.expectedKeys).toHaveLength(269)
+  expect(analysis.expectedKeys).toHaveLength(273)
   expect(analysis.keys.filter((key: string) => [...openWithApis, ...gameSessionApis].includes(key)).sort())
     .toEqual([...openWithApis, ...gameSessionApis].sort())
   const exitApis = ['onAppExitRequest', 'respondAppExit', 'requestAppExit', 'cancelAppExit']
@@ -112,6 +113,7 @@ it('accepts the full preload against the fixed optional launch contract and 247-
     ...openWithApis,
     ...gameSessionApis,
     ...resourceTrashApis,
+    ...lanMobileApis,
     'checkFilesExist',
   ].includes(key))).toHaveLength(244)
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && snapshotApis.includes(row[0]))).toEqual([
@@ -127,6 +129,12 @@ it('accepts the full preload against the fixed optional launch contract and 247-
   ])
   expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && backgroundProviderApis.includes(row[0]))).toEqual([
     ['getBackgroundProviderStatus', 'backgroundProvider:getStatus', 0],
+  ])
+  expect(manifest.defaultApis.invokes.filter((row: unknown) => Array.isArray(row) && lanMobileApis.includes(row[0]))).toEqual([
+    ['getLanMobileStatus', 'lan-mobile:status', 0],
+    ['startLanMobile', 'lan-mobile:start', 1],
+    ['stopLanMobile', 'lan-mobile:stop', 0],
+    ['renewLanMobileCode', 'lan-mobile:renew-code', 0],
   ])
   expect(analysis.keys.filter((key: string) => resourceTrashApis.includes(key)).sort())
     .toEqual([...resourceTrashApis].sort())

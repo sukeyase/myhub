@@ -1,0 +1,237 @@
+package io.github.sukeyase.myhub.mobile;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONException;
+
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+final class MobileModel {
+    static final int QUERY_LIMIT = 120;
+    static final String[] TYPES = {
+            "", "games", "software", "manga", "singleImage", "video", "videoFolder",
+            "novel", "website", "audio", "audioFolder", "other"
+    };
+    static final String[] TYPE_LABELS = {
+            "全部类型", "游戏", "软件", "漫画", "图片", "视频", "视频文件夹",
+            "小说", "网站", "音频", "音频文件夹", "其他"
+    };
+    private static final String NETWORK_ERROR =
+            "无法连接电脑，请检查 Wi-Fi、电脑地址和手机连接开关。";
+    private static final String RESPONSE_ERROR =
+            "电脑返回了无法读取的内容，请确认电脑端 myhub 已更新。";
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private Runnable observer;
+
+    String addressDraft = "";
+    String pairMessage = "";
+    boolean pairMessageIsError;
+    boolean pairing;
+    boolean disconnecting;
+    LanClient.Session session;
+
+    String queryDraft = "";
+    int typeIndex;
+    LanClient.Page page;
+    boolean loading;
+    String libraryError = "";
+    private int requestedPage = 1;
+    private String query = "";
+
+    void attach(Runnable listener) {
+        observer = listener;
+        changed();
+    }
+
+    void detach(Runnable listener) {
+        if (observer == listener) observer = null;
+    }
+
+    void pair(String rawAddress, String rawCode) {
+        if (session != null || pairing || disconnecting) return;
+        addressDraft = rawAddress;
+        String address = LanClient.normalizeAddress(rawAddress);
+        if (address == null) {
+            pairFailure("请输入带端口的局域网 IPv4 地址，例如 192.168.1.20:5566。");
+            return;
+        }
+
+        String code = rawCode.trim();
+        if (!code.matches("[0-9]{6}")) {
+            pairFailure("请输入电脑端显示的 6 位数字配对码。");
+            return;
+        }
+
+        pairing = true;
+        pairMessage = "正在配对…";
+        pairMessageIsError = false;
+        changed();
+
+        network.execute(() -> {
+            try {
+                LanClient.Session paired = LanClient.pair(address, code);
+                main.post(() -> {
+                    pairing = false;
+                    pairMessage = "";
+                    session = paired;
+                    queryDraft = "";
+                    query = "";
+                    typeIndex = 0;
+                    load(1);
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> pairFailure(pairError(error)));
+            } catch (IOException error) {
+                main.post(() -> pairFailure(NETWORK_ERROR));
+            } catch (JSONException error) {
+                main.post(() -> pairFailure(RESPONSE_ERROR));
+            }
+        });
+    }
+
+    private void pairFailure(String message) {
+        pairing = false;
+        pairMessage = message;
+        pairMessageIsError = true;
+        changed();
+    }
+
+    private static String pairError(LanClient.ApiError error) {
+        switch (error.code) {
+            case "FORBIDDEN":
+                return "电脑拒绝了当前网络的请求，请确认两台设备处于同一局域网。";
+            case "INVALID_CODE":
+                return "配对码不正确，请核对后重试。";
+            case "CODE_UNAVAILABLE":
+                return "配对码已失效，请在电脑端重新生成。";
+            case "RATE_LIMITED":
+                return "尝试次数过多，请在电脑端重新生成配对码。";
+            case "DEVICE_LIMIT":
+                return "电脑端已达到连接上限，请先断开其他设备。";
+            default:
+                return "电脑拒绝了配对请求，请检查手机连接是否已开启。";
+        }
+    }
+
+    void search(String text, int type) {
+        if (session == null || loading) return;
+        query = text.trim();
+        typeIndex = type;
+        load(1);
+    }
+
+    void goTo(int number) {
+        if (session == null || loading || number < 1) return;
+        load(number);
+    }
+
+    void retry() {
+        goTo(requestedPage);
+    }
+
+    private void load(int number) {
+        LanClient.Session requestedSession = session;
+        String requestedQuery = query;
+        String requestedType = TYPES[typeIndex];
+        page = null;
+        loading = true;
+        libraryError = "";
+        requestedPage = number;
+        changed();
+
+        network.execute(() -> {
+            try {
+                LanClient.Page result =
+                        LanClient.library(requestedSession, requestedQuery, requestedType, number);
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    if (number > result.pageCount) {
+                        load(result.pageCount);
+                        return;
+                    }
+                    loading = false;
+                    page = result;
+                    changed();
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    if (error.status == 401) {
+                        clearLibrary();
+                        pairMessage = "连接已过期或已被电脑断开，请重新配对。";
+                        pairMessageIsError = true;
+                        changed();
+                        return;
+                    }
+                    libraryFailure(requestedSession, error.status == 429
+                            ? "请求过于频繁，请稍后重试。"
+                            : "电脑未能读取资源库，请稍后重试。");
+                });
+            } catch (IOException error) {
+                main.post(() -> libraryFailure(requestedSession, NETWORK_ERROR));
+            } catch (JSONException error) {
+                main.post(() -> libraryFailure(requestedSession, RESPONSE_ERROR));
+            }
+        });
+    }
+
+    private void libraryFailure(LanClient.Session requestedSession, String message) {
+        if (session != requestedSession) return;
+        loading = false;
+        libraryError = message;
+        changed();
+    }
+
+    void disconnect() {
+        LanClient.Session oldSession = session;
+        if (oldSession == null) return;
+
+        clearLibrary();
+        disconnecting = true;
+        pairMessage = "正在断开连接…";
+        pairMessageIsError = false;
+        changed();
+
+        network.execute(() -> {
+            boolean revoked;
+            try {
+                LanClient.unpair(oldSession);
+                revoked = true;
+            } catch (LanClient.ApiError error) {
+                revoked = error.status == 401;
+            } catch (IOException | JSONException error) {
+                revoked = false;
+            }
+            String message = revoked ? "已断开连接。" : "手机已断开，请在电脑端检查连接设备。";
+            main.post(() -> {
+                disconnecting = false;
+                pairMessage = message;
+                changed();
+            });
+        });
+    }
+
+    private void clearLibrary() {
+        session = null;
+        page = null;
+        loading = false;
+        libraryError = "";
+        queryDraft = "";
+    }
+
+    static String typeLabel(String type) {
+        for (int index = 1; index < TYPES.length; index++) {
+            if (TYPES[index].equals(type)) return TYPE_LABELS[index];
+        }
+        return "其他";
+    }
+
+    private void changed() {
+        if (observer != null) observer.run();
+    }
+}
