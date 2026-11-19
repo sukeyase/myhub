@@ -7,10 +7,10 @@
         icon="database"
       >
         <template #actions>
-          <label class="edit-mode-toggle">
-            <FunSwitch v-model="editMode" />
-            <span class="edit-mode-label">{{ $t('common.database.enableEditMode') }}</span>
-          </label>
+          <div class="edit-mode-toggle">
+            <FunSwitch v-model="editMode" input-id="database-edit-mode" />
+            <label for="database-edit-mode" class="edit-mode-label">{{ $t('common.database.enableEditMode') }}</label>
+          </div>
         </template>
       </AppPageHeader>
 
@@ -229,7 +229,7 @@ function isResourceTable(name: string): boolean {
     name !== 'settings' && name !== 'user' && !name.endsWith('_page')
 }
 
-const canDeleteRows = computed(() => !!currentTable.value && isResourceTable(currentTable.value.tableName))
+const canDeleteRows = computed(() => editMode.value && !!currentTable.value && isResourceTable(currentTable.value.tableName))
 const canEditRows = computed(() => {
   const name = currentTable.value?.tableName
   return editMode.value && !!name && (isResourceTable(name) || name === 'settings' || name === 'user')
@@ -313,7 +313,7 @@ const handleDeleteRow = async (row: DatabaseRow) => {
       '确认删除',
       true,
     )
-    if (!confirmed || !currentRowIn(table, row)) return
+    if (!confirmed || !canDeleteRows.value || !currentRowIn(table, row)) return
 
     const result = await api.sqliteDeleteResource(table.tableName, id)
     if (result?.ok) {
@@ -363,10 +363,9 @@ onBeforeUnmount(() => { disposed = true })
   align-items: center;
   gap: var(--spacing-sm);
   min-block-size: var(--control-min-block-size);
-  cursor: pointer;
 }
 
-.edit-mode-label { font-size: var(--font-size-sm); line-height: var(--line-height-base); }
+.edit-mode-label { font-size: var(--font-size-sm); line-height: var(--line-height-base); cursor: pointer; }
 
 .table-nav {
   display: flex;
@@ -455,6 +454,36 @@ onBeforeUnmount(() => { disposed = true })
 .db-json-cell {
   max-block-size: 50rem;
   overflow: auto;
+  color: var(--text-primary);
   font-size: var(--font-size-sm);
+}
+
+.db-json-cell :deep(.vjs-value-string) {
+  color: var(--text-primary);
+  color: color-mix(in srgb, var(--color-primary) 38%, var(--text-primary));
+}
+
+.db-json-cell :deep(.vjs-value-boolean),
+.db-json-cell :deep(.vjs-value-number) {
+  color: var(--text-primary);
+  color: color-mix(in srgb, var(--status-info) 34%, var(--text-primary));
+}
+
+.db-json-cell :deep(.vjs-value-null),
+.db-json-cell :deep(.vjs-value-undefined),
+.db-json-cell :deep(.vjs-comment) {
+  color: var(--text-primary);
+  color: color-mix(in srgb, var(--text-secondary) 65%, var(--text-primary));
+}
+
+.db-json-cell :deep(.vjs-tree-node:is(:hover, .is-highlight)),
+.db-json-cell :deep(.vjs-tree-node-actions) {
+  background: var(--bg-popover);
+}
+
+.db-json-cell :deep(.vjs-tree-brackets:hover),
+.db-json-cell :deep(.vjs-carets:hover),
+.db-json-cell :deep(.vjs-tree-node-actions-item:hover) {
+  color: var(--text-primary);
 }
 </style>

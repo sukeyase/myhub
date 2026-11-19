@@ -492,6 +492,7 @@
     "bottom": "底部播放器",
     "title": "音频播放器",
     "nowPlaying": "正在播放",
+    "currentTrack": "当前曲目",
     "collapse": "收起播放器"
   },
   "surfaceMaterial": {

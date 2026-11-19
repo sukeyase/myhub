@@ -199,6 +199,26 @@ afterEach(() => {
 })
 
 describe('设置页宿主宽度响应', () => {
+  it.each([1188, 800])('切换分类时回到内容顶部，重复选择当前分类时保持滚动和焦点（%i）', async width => {
+    const wrapper = await mountSettings(width)
+    const general = wrapper.get<HTMLButtonElement>('button[data-category="general"]')
+    const personalization = wrapper.get<HTMLButtonElement>('button[data-category="personalization"]')
+    const content = wrapper.get<HTMLElement>('#settings-category-content').element
+
+    general.element.focus()
+    content.scrollTop = 90
+    await general.trigger('click')
+    expect(content.scrollTop).toBe(90)
+    expect(document.activeElement).toBe(general.element)
+
+    personalization.element.focus()
+    await personalization.trigger('click')
+    expect(personalization.attributes('aria-current')).toBe('page')
+    expect(wrapper.get('#settings-category-content').element).toBe(content)
+    expect(content.scrollTop).toBe(0)
+    expect(document.activeElement).toBe(personalization.element)
+  })
+
   it('按根rem把分类栏转为可关闭浮层，并在宽度恢复后还原停靠', async () => {
     const wrapper = await mountSettings()
     try {

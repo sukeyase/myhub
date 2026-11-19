@@ -103,13 +103,13 @@ describe('Recent real cards join the existing material without material-owned si
     expect(gridRules).toHaveLength(1)
     const declaration = gridRules[0].nodes.find(n => n.type === 'decl' && n.prop === 'grid-template-columns')
     expect(declaration && 'value' in declaration ? declaration.value : '').toBe(
-      'repeat(auto-fit, minmax(min(100%, var(--recent-card-min), max(11rem, calc((100% - var(--recent-grid-gap)) / 2))), 1fr))',
+      'repeat(auto-fill, minmax(min(100%, var(--recent-card-min), max(11rem, calc((100% - var(--recent-grid-gap)) / 2))), 1fr))',
     )
     const columns = (width: number, preferred: number, gap: number) => {
       const minimum = Math.min(width, preferred, Math.max(176, (width - gap) / 2))
       return Math.floor((width + gap) / (minimum + gap))
     }
-    // Existing 14/15/16rem preferences and 8/12/16/24px gaps remain authoritative.
+    // Exercise the column fitting formula across preferred widths and both tight and loose gaps.
     for (const preferred of [224, 240, 256]) {
       for (const gap of [8, 12, 16, 24]) {
         expect(columns(376, preferred, gap)).toBe(2)
@@ -125,6 +125,16 @@ describe('Recent real cards join the existing material without material-owned si
     // an arbitrary viewport breakpoint; 24px gaps correctly yield at375.
     expect(columns(375, 240, 16)).toBe(2)
     expect(columns(375, 240, 24)).toBe(1)
+  })
+
+  it('lays out a single entry as a bounded horizontal card with a square thumbnail', async () => {
+    const w = await render('b', 'ordinary', 'none')
+    const card = w.get('button.resource-card').element
+    const thumbnail = w.get('.resource-thumbnail').element
+    expect(matches(card, 'grid-template-columns').map(match => match.value)).toEqual(['auto minmax(0, 1fr)'])
+    expect(matches(card, 'max-inline-size').map(match => match.value)).toEqual(['26rem'])
+    expect(matches(thumbnail, 'inline-size').map(match => match.value)).toEqual(['3rem'])
+    expect(matches(thumbnail, 'block-size').map(match => match.value)).toEqual(['3rem'])
   })
 
   it('leaves Recent grid sizing with its component and leaves real images untouched', () => {

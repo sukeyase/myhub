@@ -30,7 +30,7 @@
          :role="isCompact ? 'dialog' : undefined" :aria-label="isCompact ? audioLabel('title') : undefined"
          @keydown.esc.stop.prevent="isCompact ? closeCompact() : closePlaylist()">
       <div v-if="isCompact" class="compact-panel-header">
-        <span>{{ audioLabel('nowPlaying') }}</span>
+        <span>{{ audioLabel(isPlaying ? 'nowPlaying' : 'currentTrack') }}</span>
         <button ref="compactClose" type="button" class="control-btn" :aria-label="audioLabel('collapse')" :title="audioLabel('collapse')" @click="closeCompact">
           <AppIcon name="close" decorative size="16" />
         </button>

@@ -473,11 +473,11 @@ export default {
 </script>
 
 <style scoped>
+/* UserView's .user-body scrolls the full achievement list. */
 .achievement-view {
   container: achievements / inline-size;
   display: grid;
   inline-size: 100%;
-  block-size: 100%;
   min-inline-size: 0;
   min-block-size: 0;
   color: var(--text-primary);
@@ -487,16 +487,12 @@ export default {
   display: grid;
   min-inline-size: 0;
   min-block-size: 0;
-  overflow: hidden;
 }
 
 .achievement-body {
   min-inline-size: 0;
   min-block-size: 0;
   padding: var(--spacing-lg);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 }
 
 .achievement-stats {

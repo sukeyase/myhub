@@ -10557,9 +10557,19 @@ export default defineComponent({
     overflow: visible;
   }
 
+  // Let the empty state size the area while keeping the drop target underneath it.
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .resource-content:has(+ .fun-empty-state)) {
+    position: absolute;
+    inset: 0;
+  }
+
   .generic-resource-workspace :deep(.base-view .content-wrapper > .fun-empty-state) {
-    position: static;
+    position: relative;
     inset: auto;
+  }
+
+  .generic-resource-workspace :deep(.base-view .content-wrapper > .fun-empty-state .base-view-empty-state-illustration) {
+    inline-size: clamp(4rem, 14vh, 7rem);
   }
 }
 

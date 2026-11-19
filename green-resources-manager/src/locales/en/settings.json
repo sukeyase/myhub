@@ -492,6 +492,7 @@
     "bottom": "Bottom player",
     "title": "Audio player",
     "nowPlaying": "Now playing",
+    "currentTrack": "Current track",
     "collapse": "Collapse player"
   },
   "surfaceMaterial": {
