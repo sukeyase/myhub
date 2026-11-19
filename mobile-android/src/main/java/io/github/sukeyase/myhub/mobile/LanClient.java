@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
@@ -27,6 +28,7 @@ final class LanClient {
                     + ":([1-9][0-9]{0,4})/?",
             Pattern.CASE_INSENSITIVE);
     private static final int MAX_BODY_BYTES = 512 * 1024;
+    private static final Pattern COVER_ID = Pattern.compile("[A-Za-z0-9_-]{22}");
 
     static String normalizeAddress(String input) {
         Matcher match = ADDRESS.matcher(input.trim());
@@ -72,9 +74,32 @@ final class LanClient {
         if (!response.optBoolean("ok")) throw new JSONException("Invalid unpair response");
     }
 
-    private static JSONObject request(
-            String address, String path, String method, String token, JSONObject payload
-    ) throws IOException, JSONException, ApiError {
+    static byte[] cover(Session session, String coverId) throws IOException {
+        if (!COVER_ID.matcher(coverId).matches()) return null;
+        HttpURLConnection connection =
+                open(session.address, "/api/cover/" + coverId, "GET", session.token);
+        connection.setRequestProperty("Accept", "image/png");
+        connection.setRequestProperty("Accept-Encoding", "identity");
+        connection.setConnectTimeout(2500);
+        connection.setReadTimeout(2500);
+        try {
+            if (connection.getResponseCode() != 200
+                    || connection.getContentLengthLong() > MAX_BODY_BYTES) return null;
+            String contentType = connection.getContentType();
+            if (contentType == null
+                    || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("image/png")) {
+                return null;
+            }
+            try (InputStream stream = connection.getInputStream()) {
+                return readBytes(stream);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static HttpURLConnection open(String address, String path, String method, String token)
+            throws IOException {
         URL url = new URL("http://" + address + path);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
         connection.setInstanceFollowRedirects(false);
@@ -82,8 +107,15 @@ final class LanClient {
         connection.setConnectTimeout(4000);
         connection.setReadTimeout(4000);
         connection.setRequestMethod(method);
-        connection.setRequestProperty("Accept", "application/json");
         if (token != null) connection.setRequestProperty("Authorization", "Bearer " + token);
+        return connection;
+    }
+
+    private static JSONObject request(
+            String address, String path, String method, String token, JSONObject payload
+    ) throws IOException, JSONException, ApiError {
+        HttpURLConnection connection = open(address, path, method, token);
+        connection.setRequestProperty("Accept", "application/json");
 
         try {
             if ("POST".equals(method)) {
@@ -125,17 +157,22 @@ final class LanClient {
     }
 
     private static String readBody(InputStream stream) throws IOException {
+        return new String(readBytes(stream), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] readBytes(InputStream stream) throws IOException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] buffer = new byte[4096];
         int bytes;
         while ((bytes = stream.read(buffer)) != -1) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             if (output.size() + bytes > MAX_BODY_BYTES || System.nanoTime() > deadline) {
                 throw new IOException("Response exceeded the size or time limit");
             }
             output.write(buffer, 0, bytes);
         }
-        return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        return output.toByteArray();
     }
 
     static final class Session {
@@ -162,11 +199,13 @@ final class LanClient {
         final String name;
         final String type;
         final List<String> tags;
+        final String coverId;
 
-        private Resource(String name, String type, List<String> tags) {
+        private Resource(String name, String type, List<String> tags, String coverId) {
             this.name = name;
             this.type = type;
             this.tags = Collections.unmodifiableList(tags);
+            this.coverId = coverId;
         }
 
         private static Resource read(JSONObject object) throws JSONException {
@@ -175,7 +214,10 @@ final class LanClient {
             for (int index = 0; index < items.length(); index++) {
                 tags.add(items.getString(index));
             }
-            return new Resource(object.getString("name"), object.getString("type"), tags);
+            Object value = object.opt("coverId");
+            String coverId = value instanceof String && COVER_ID.matcher((String) value).matches()
+                    ? (String) value : null;
+            return new Resource(object.getString("name"), object.getString("type"), tags, coverId);
         }
     }
 

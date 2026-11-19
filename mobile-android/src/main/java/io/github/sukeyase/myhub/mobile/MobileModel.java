@@ -26,6 +26,7 @@ final class MobileModel {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    final CoverLoader covers = new CoverLoader();
     private Runnable observer;
 
     String addressDraft = "";
@@ -94,6 +95,7 @@ final class MobileModel {
                     pairing = false;
                     pairMessage = "";
                     session = paired;
+                    covers.setSession(paired);
                     load(library, 1);
                 });
             } catch (LanClient.ApiError error) {
@@ -143,6 +145,7 @@ final class MobileModel {
     }
 
     void reload(Listing listing) {
+        covers.clearCache();
         goTo(listing, listing.requestedPage);
     }
 
@@ -232,6 +235,7 @@ final class MobileModel {
 
     private void clearLibrary() {
         session = null;
+        covers.setSession(null);
         connectionUnavailable = false;
         library.clear();
         search.clear();

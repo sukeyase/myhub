@@ -46,6 +46,7 @@ const themePackageHandlers = require('./ipc/theme-package-handlers')
 const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
 const { createLanMobileHost } = require('./lan/lan-server')
 const { createLanLibraryReader } = require('./lan/lan-library')
+const { createLanCoverReader } = require('./lan/lan-cover')
 const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
@@ -74,11 +75,13 @@ require('./services/electron-early-startup').configureEarlyStartup(app)
 // 是否启用最小化到托盘功能
 let minimizeToTrayEnabled = true
 
+const lanCatalogStorage = {
+  Database: require('better-sqlite3'),
+  resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
+}
 const lanMobile = createLanMobileHost({
-  readLibrary: createLanLibraryReader({
-    Database: require('better-sqlite3'),
-    resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
-  }),
+  readLibrary: createLanLibraryReader({ ...lanCatalogStorage, includeCoverReferences: true }),
+  readCover: createLanCoverReader(lanCatalogStorage),
 })
 let lanMobileSuspended = false
 
