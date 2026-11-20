@@ -13,7 +13,7 @@ final class MobilePalette {
         this.background = background;
         this.surface = surface;
         this.popover = popover;
-        this.input = input;
+        this.input = mix(surface, input, 70);
         this.border = border;
         this.inputBorder = dark ? darkInputBorder : mix(surface, muted, 42);
         this.ink = ink;
@@ -21,7 +21,7 @@ final class MobilePalette {
         this.primary = primary;
         this.onPrimary = onPrimary;
         this.primarySoft = mix(surface, primary, primaryPercent);
-        this.accentText = mix(ink, primary, 50);
+        this.accentText = mix(ink, primary, 40);
         this.activeSurface = mix(surface, primary, primaryPercent + 7);
         this.error = dark ? 0xFFFFB6AA : 0xFF943B2F;
         this.errorSurface = mix(surface, error, 16);

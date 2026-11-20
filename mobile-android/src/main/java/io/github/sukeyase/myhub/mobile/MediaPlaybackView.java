@@ -4,7 +4,9 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -14,7 +16,6 @@ import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -40,10 +41,13 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private final AudioManager audioManager;
     private final AudioAttributes audioAttributes;
     private final AudioFocusRequest focus;
-    private final Button playback;
+    private final ImageButton playback;
     private final TextView status;
     private final SeekBar progress;
     private final TextView times;
+    private final TextView audioState;
+    private final TextView totalTime;
+    private final LinearLayout audioTimes;
     private final VideoChrome videoChrome;
     private final TextureView video;
     private final Runnable prepareTimeout = () -> fail("加载超时，请检查电脑连接后重试。");
@@ -91,6 +95,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 .build();
 
         status = ui.liveText();
+        playback = playerButton(this::togglePlayback, ui.colors.primary, ui.colors.onPrimary);
         progress = new SeekBar(ui.context);
         progress.setContentDescription("播放进度");
         progress.setMinimumHeight(ui.dp(48));
@@ -116,9 +121,12 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             }
         });
         times = ui.text("", 13, ui.colors.muted);
+        times.setTypeface(Typeface.MONOSPACE);
 
         if (isVideo) {
-            playback = null;
+            audioState = null;
+            totalTime = null;
+            audioTimes = null;
             video = new TextureView(ui.context);
             video.setOpaque(false);
             video.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -129,11 +137,30 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         } else {
             videoChrome = null;
             video = null;
-            playback = ui.button("", true, view -> togglePlayback());
-            ui.add(this, playback, 0);
-            ui.add(this, status, 6);
-            ui.add(this, progress, 0);
-            ui.add(this, times, 0);
+            setBackground(ui.shape(ui.colors.primarySoft, ui.colors.border, 16));
+            setPadding(ui.dp(14), ui.dp(10), ui.dp(10), ui.dp(10));
+            LinearLayout actionRow = ui.row();
+            LinearLayout info = ui.weightedColumn(actionRow, 1, 0);
+            info.setPaddingRelative(0, 0, ui.dp(12), 0);
+            ui.add(info, ui.heading("音频播放", 15), 0);
+            audioState = ui.text("", 13, ui.colors.muted);
+            ui.add(info, audioState, 2);
+            ui.add(info, status, 2);
+            actionRow.addView(playback, new LayoutParams(ui.dp(48), ui.dp(48)));
+            ui.add(this, actionRow, 0);
+
+            // Keep the seek track aligned with its elapsed and total time labels.
+            progress.setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0);
+            ui.add(this, progress, 2);
+            totalTime = ui.text("", 13, ui.colors.muted);
+            totalTime.setTypeface(Typeface.MONOSPACE);
+            totalTime.setGravity(Gravity.END);
+            audioTimes = ui.row();
+            audioTimes.setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0);
+            audioTimes.addView(times, new LayoutParams(0, WRAP, 1));
+            audioTimes.addView(totalTime, new LayoutParams(WRAP, WRAP));
+            ui.add(this, audioTimes, 0);
+            showStatus("", false);
         }
         renderControls();
     }
@@ -300,22 +327,34 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         if (playing) label = "暂停";
         else if (finished) label = "重新播放";
         else if (duration > 0) label = "继续播放";
+        playback.setImageResource(playing ? R.drawable.myhub_pause : R.drawable.myhub_play);
+        playback.setContentDescription(label);
+        playback.setEnabled(!preparing);
+        int timelineVisibility = duration > 0 ? VISIBLE : GONE;
+        progress.setVisibility(timelineVisibility);
         if (videoChrome == null) {
-            playback.setText(label);
-            ui.leadingIcon(playback, playing ? Icon.PAUSE : Icon.PLAY, 16, 6);
-            playback.setEnabled(!preparing);
+            audioState.setText(playing ? "播放中"
+                    : finished ? "播放完毕" : duration > 0 ? "已暂停" : "未播放");
+            audioTimes.setVisibility(timelineVisibility);
         } else {
-            videoChrome.playback.setImageResource(playing ? R.drawable.myhub_pause : R.drawable.myhub_play);
-            videoChrome.playback.setContentDescription(label);
-            videoChrome.playback.setEnabled(!preparing);
+            times.setVisibility(timelineVisibility);
             videoChrome.frame.setKeepScreenOn(playing);
         }
-        progress.setVisibility(duration > 0 ? VISIBLE : GONE);
-        times.setVisibility(duration > 0 ? VISIBLE : GONE);
     }
 
     private void showTime(int position) {
-        times.setText(formatTime(position) + " / " + formatTime(duration));
+        String elapsed = formatTime(position);
+        String total = formatTime(duration);
+        if (totalTime == null) {
+            updateTimeText(times, elapsed + " / " + total);
+        } else {
+            updateTimeText(times, elapsed);
+            updateTimeText(totalTime, total);
+        }
+    }
+
+    private void updateTimeText(TextView view, String value) {
+        if (!value.contentEquals(view.getText())) view.setText(value);
     }
 
     private static String formatTime(int millis) {
@@ -327,7 +366,9 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     private void showStatus(String message, boolean error) {
-        status.setTextColor(error ? ui.colors.error : ui.colors.muted);
+        if (audioState != null) audioState.setVisibility(message.isEmpty() ? VISIBLE : GONE);
+        int normalColor = videoChrome == null ? ui.colors.muted : 0xFFE4E7EB;
+        status.setTextColor(error ? ui.colors.error : normalColor);
         ui.setStatus(status, message);
         if (error && videoChrome != null) videoChrome.setControlsVisible(true);
     }
@@ -432,15 +473,29 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         surface = null;
     }
 
+    private ImageButton playerButton(Runnable onClick, int fill, int foreground) {
+        ImageButton button = new ImageButton(ui.context);
+        int padding = ui.dp(12);
+        button.setPadding(padding, padding, padding, padding);
+        button.setScaleType(ImageButton.ScaleType.CENTER_INSIDE);
+        button.setImageTintList(new ColorStateList(
+                new int[][] { new int[] { -android.R.attr.state_enabled }, new int[0] },
+                new int[] { ui.colors.muted, foreground }));
+        button.setBackground(ui.actionBackground(fill, Color.TRANSPARENT, foreground, 24));
+        button.setOnClickListener(view -> onClick.run());
+        return button;
+    }
+
     private final class VideoChrome {
-        private static final int EDGE_SHADE = 0xE8000000;
-        private static final int CONTROL_SHADE = 0xC0000000;
+        private static final int PANEL = 0xF51A1C20;
+        private static final int PANEL_BORDER = 0x6672747D;
+        private static final int ROUND_ACTION = 0xDE26282D;
         final FrameLayout frame = new FrameLayout(ui.context);
         final View toggleControls = new View(ui.context);
         final LinearLayout top = ui.row();
-        final LinearLayout bottom = ui.column();
-        final LinearLayout transport = ui.row();
-        final ImageButton playback = button(MediaPlaybackView.this::togglePlayback);
+        final FrameLayout bottom = new FrameLayout(ui.context);
+        final LinearLayout transportPanel = ui.column();
+        final LinearLayout timeline = ui.row();
         final ImageButton fullscreen;
         boolean controlsVisible;
 
@@ -448,59 +503,63 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             int target = ui.dp(48);
             frame.setBackgroundColor(Color.BLACK);
             frame.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH));
+
             toggleControls.setFocusable(true);
+            toggleControls.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            StateListDrawable surfaceFocus = new StateListDrawable();
+            surfaceFocus.addState(new int[] { android.R.attr.state_focused },
+                    ui.shape(Color.TRANSPARENT, Color.WHITE, 0));
+            surfaceFocus.addState(new int[0], ui.shape(Color.TRANSPARENT, Color.TRANSPARENT, 0));
+            toggleControls.setBackground(surfaceFocus);
             toggleControls.setOnClickListener(view -> setControlsVisible(!controlsVisible));
             frame.addView(toggleControls, new FrameLayout.LayoutParams(MATCH, MATCH));
 
             top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[] { EDGE_SHADE, CONTROL_SHADE, Color.TRANSPARENT }));
-            ImageButton back = button(onBack);
-            back.setImageResource(R.drawable.myhub_chevron_left);
+                    new int[] { 0xF5000000, 0xD0000000, Color.TRANSPARENT }));
+            ImageButton back = playerButton(onBack, ROUND_ACTION, Color.WHITE);
+            back.setImageDrawable(Icon.BACK.drawable(ui.context, ui.dp(24)));
             back.setContentDescription("返回资源详情");
             top.addView(back, new LayoutParams(target, target));
-            TextView heading = ui.text(title, 16, Color.WHITE);
+            TextView heading = ui.text(title, 18, Color.WHITE);
             heading.setTypeface(MobileUi.MEDIUM);
             heading.setMaxLines(1);
             heading.setEllipsize(TextUtils.TruncateAt.END);
+            heading.setShadowLayer(ui.dp(2), 0, ui.dp(1), Color.BLACK);
             LayoutParams headingParams = new LayoutParams(0, WRAP, 1);
-            headingParams.setMarginStart(ui.dp(10));
+            headingParams.setMarginStart(ui.dp(12));
             top.addView(heading, headingParams);
             frame.addView(top, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
 
             status.setGravity(Gravity.CENTER);
-            status.setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9));
-            status.setBackground(ui.shape(0xEA121212, Color.TRANSPARENT, 10));
+            status.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
+            status.setBackground(ui.shape(PANEL, PANEL_BORDER, 14));
             FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
             statusParams.setMarginStart(ui.dp(24));
             statusParams.setMarginEnd(ui.dp(24));
             frame.addView(status, statusParams);
 
             bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[] { EDGE_SHADE, CONTROL_SHADE, Color.TRANSPARENT }));
-            progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xFFB0B0B0));
-            bottom.addView(progress, new LayoutParams(MATCH, target));
+                    new int[] { 0xCC000000, 0x5C000000, Color.TRANSPARENT }));
+            transportPanel.setBackground(ui.shape(PANEL, PANEL_BORDER, 20));
+            transportPanel.setPadding(ui.dp(5), ui.dp(4), ui.dp(5), ui.dp(4));
+            progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF80838D));
+            transportPanel.addView(progress, new LayoutParams(MATCH, target));
+            LinearLayout transport = ui.row();
             transport.addView(playback, new LayoutParams(target, target));
             times.setTextColor(Color.WHITE);
-            times.setSingleLine(true);
-            times.setPaddingRelative(ui.dp(8), 0, ui.dp(8), 0);
-            transport.addView(times, new LayoutParams(WRAP, WRAP));
-            fullscreen = button(onFullscreen);
+            times.setMaxLines(2);
+            times.setEllipsize(TextUtils.TruncateAt.END);
+            times.setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0);
+            timeline.addView(times, new LayoutParams(WRAP, WRAP));
+            transport.addView(timeline, new LayoutParams(0, WRAP, 1));
+            fullscreen = playerButton(onFullscreen, Color.TRANSPARENT, Color.WHITE);
             transport.addView(fullscreen, new LayoutParams(target, target));
-            bottom.addView(transport, new LayoutParams(MATCH, WRAP));
+            transportPanel.addView(transport, new LayoutParams(MATCH, WRAP));
+            bottom.addView(transportPanel, new FrameLayout.LayoutParams(MATCH, WRAP));
             frame.addView(bottom, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
             setInsets(0, 0, 0, 0);
             setFullscreen(false, true);
             setControlsVisible(true);
-        }
-
-        private ImageButton button(Runnable onClick) {
-            ImageButton button = new ImageButton(ui.context);
-            button.setPadding(0, 0, 0, 0);
-            button.setScaleType(ImageButton.ScaleType.CENTER);
-            button.setImageTintList(ColorStateList.valueOf(Color.WHITE));
-            button.setBackground(ui.actionBackground(0xB51A1A1A, Color.TRANSPARENT, Color.WHITE, 24));
-            button.setOnClickListener(view -> onClick.run());
-            return button;
         }
 
         void setFullscreen(boolean landscape, boolean canRotate) {
@@ -509,22 +568,20 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             fullscreen.setContentDescription(landscape ? "退出全屏" : "全屏播放");
             fullscreen.setVisibility(canRotate ? VISIBLE : GONE);
 
-            boolean progressInTransport = progress.getParent() == transport;
-            if (landscape && !progressInTransport) {
-                bottom.removeView(progress);
-                transport.addView(progress, 1, new LayoutParams(0, ui.dp(48), 1));
-            } else if (!landscape && progressInTransport) {
-                transport.removeView(progress);
-                bottom.addView(progress, 0, new LayoutParams(MATCH, ui.dp(48)));
+            boolean progressInTimeline = progress.getParent() == timeline;
+            if (landscape && !progressInTimeline) {
+                transportPanel.removeView(progress);
+                timeline.addView(progress, 0, new LayoutParams(0, ui.dp(48), 1));
+            } else if (!landscape && progressInTimeline) {
+                timeline.removeView(progress);
+                transportPanel.addView(progress, 0, new LayoutParams(MATCH, ui.dp(48)));
             }
-            ((LayoutParams) times.getLayoutParams()).weight = landscape ? 0 : 1;
-            times.requestLayout();
         }
 
         void setInsets(int left, int topInset, int right, int bottomInset) {
-            int gutter = ui.dp(12);
-            top.setPadding(gutter + left, ui.dp(6) + topInset, gutter + right, ui.dp(6));
-            bottom.setPadding(gutter + left, 0, gutter + right, ui.dp(8) + bottomInset);
+            int gutter = ui.dp(14);
+            top.setPadding(gutter + left, ui.dp(8) + topInset, gutter + right, ui.dp(18));
+            bottom.setPadding(gutter + left, ui.dp(8), gutter + right, ui.dp(10) + bottomInset);
         }
 
         void setControlsVisible(boolean visible) {

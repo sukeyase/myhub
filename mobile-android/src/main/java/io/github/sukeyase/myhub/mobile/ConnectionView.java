@@ -1,5 +1,6 @@
 package io.github.sukeyase.myhub.mobile;
 
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.text.InputType;
 import android.view.Gravity;
@@ -14,13 +15,13 @@ import java.util.function.Consumer;
 
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
 
-import static io.github.sukeyase.myhub.mobile.MobileUi.MATCH;
 import static io.github.sukeyase.myhub.mobile.MobileUi.MEDIUM;
 import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
 final class ConnectionView extends LinearLayout {
     private final MobileUi ui;
     private final TextView status;
+    private final TextView deviceStatus;
     private final Button action;
     private EditText address;
     private EditText pairCode;
@@ -30,36 +31,34 @@ final class ConnectionView extends LinearLayout {
         super(ui.context);
         this.ui = ui;
         setOrientation(VERTICAL);
-        ui.add(this, ui.heading("手机连接", 27), 0);
-
-        boolean connected = model.session != null;
-        LinearLayout guidance = ui.card(15);
-        LinearLayout top = ui.row();
-        IconView icon = new IconView(ui.context, Icon.DEVICE, ui.colors.primary, 24);
-        icon.setBackground(ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 9));
-        top.addView(icon, new LayoutParams(ui.dp(44), ui.dp(44)));
-        LinearLayout description = ui.weightedColumn(top, 1, 10);
-        TextView title = ui.text(connected ? "当前电脑" : "连接桌面端", 16, ui.colors.ink);
-        title.setTypeface(MEDIUM);
-        ui.add(description, title, 0);
-        ui.add(description, ui.text(connected ? model.session.address : "手机和电脑需接入同一局域网",
-                13, ui.colors.muted), 2);
-        ui.add(guidance, top, 0);
-        if (!connected) {
-            ui.add(guidance, ui.text("在电脑端打开「设置 → 手机连接」，开启服务后填入显示的地址和配对码。",
-                    14, ui.colors.muted), 10);
-        }
-
         status = ui.liveText();
-        if (connected) {
+        ui.setStatus(status, "");
+        ui.add(this, ui.heading(model.session == null ? "连接电脑" : "手机连接", 26), 0);
+
+        if (model.session != null) {
+            LinearLayout device = ui.card(16);
+            LinearLayout header = ui.row();
+            addDeviceIcon(header);
+            LinearLayout labels = ui.weightedColumn(header, 1, 12);
+            deviceStatus = ui.text("电脑已连接", 17, ui.colors.ink);
+            deviceStatus.setTypeface(MEDIUM);
+            deviceStatus.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+            ui.add(labels, deviceStatus, 0);
+            TextView endpoint = ui.text(model.session.address, 14, ui.colors.muted);
+            endpoint.setTextIsSelectable(true);
+            ui.add(labels, endpoint, 4);
+            ui.add(device, header, 0);
+            ui.add(device, status, 10);
             action = ui.button("断开连接", false, view -> model.disconnect());
-            ui.add(guidance, status, 8);
-            ui.add(guidance, action, 12);
-            ui.add(this, guidance, 12);
+            LayoutParams actionParams = new LayoutParams(WRAP, WRAP);
+            actionParams.topMargin = ui.dp(16);
+            device.addView(action, actionParams);
+            ui.add(this, device, 16);
             return;
         }
+        deviceStatus = null;
 
-        LinearLayout form = ui.card(15);
+        LinearLayout form = ui.card(16);
         address = ui.entry("192.168.1.20:5566",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 96);
         address.setText(model.addressDraft);
@@ -71,47 +70,66 @@ final class ConnectionView extends LinearLayout {
         ui.observeText(pairCode, onCodeChange);
         pairCode.setImeOptions(EditorInfo.IME_ACTION_DONE);
         address.setNextFocusForwardId(pairCode.getId());
+        address.setNextFocusDownId(pairCode.getId());
 
-        LinearLayout addressField = form;
-        LinearLayout codeField = form;
-        if (wide) {
-            LinearLayout fields = ui.row();
-            fields.setGravity(Gravity.TOP);
-            addressField = ui.weightedColumn(fields, 3, 0);
-            codeField = ui.weightedColumn(fields, 2, 12);
-            ui.add(form, fields, 0);
-        }
-        ui.add(addressField, ui.label("电脑地址", address), 0);
-        ui.add(addressField, address, 5);
-        ui.add(codeField, ui.label("配对码", pairCode), wide ? 0 : 10);
-        ui.add(codeField, pairCode, 5);
+        ui.add(form, ui.label("电脑地址", address), 0);
+        ui.add(form, address, 6);
+        ui.add(form, ui.label("配对码", pairCode), 12);
+        ui.add(form, pairCode, 6);
 
         action = ui.button("配对并连接", true, view ->
                 onPair.accept(address.getText().toString(), pairCode.getText().toString()));
         pairCode.setOnEditorActionListener((view, id, event) -> ui.handleSubmit(id, event, action));
-        ui.add(form, action, 12);
-        ui.add(form, status, 8);
+        ui.add(form, action, 16);
+        ui.add(form, status, 10);
 
-        if (wide) {
+        LinearLayout guidance = pairingGuidance();
+        Configuration configuration = getResources().getConfiguration();
+        if (wide && configuration.screenWidthDp >= 640 && configuration.fontScale <= 1.3f) {
             LinearLayout panels = ui.row();
             panels.setGravity(Gravity.TOP);
-            panels.addView(guidance, new LayoutParams(0, MATCH, 4));
-            LayoutParams formParams = new LayoutParams(0, WRAP, 6);
-            formParams.setMarginStart(ui.dp(12));
-            panels.addView(form, formParams);
-            ui.add(this, panels, 12);
+            panels.addView(form, new LayoutParams(0, WRAP, 6));
+            LayoutParams guidanceParams = new LayoutParams(0, WRAP, 5);
+            guidanceParams.setMarginStart(ui.dp(16));
+            panels.addView(guidance, guidanceParams);
+            ui.add(this, panels, 16);
         } else {
+            ui.add(this, form, 16);
             ui.add(this, guidance, 12);
-            ui.add(this, form, 10);
         }
+    }
+
+    private LinearLayout pairingGuidance() {
+        LinearLayout guidance = ui.card(16);
+        LinearLayout header = ui.row();
+        addDeviceIcon(header);
+        LinearLayout labels = ui.weightedColumn(header, 1, 12);
+        ui.add(labels, ui.heading("在电脑上获取配对信息", 16), 0);
+        ui.add(guidance, header, 0);
+        TextView instructions = ui.text(
+                "在电脑端 myhub 打开「设置 → 手机连接」，开启服务后查看地址和配对码。",
+                14, ui.colors.ink);
+        instructions.setLineSpacing(ui.dp(3), 1);
+        ui.add(guidance, instructions, 10);
+        ui.add(guidance, ui.text("手机和电脑需连接同一局域网。", 14, ui.colors.muted), 8);
+        return guidance;
+    }
+
+    private void addDeviceIcon(LinearLayout row) {
+        IconView icon = new IconView(ui.context, Icon.DEVICE, ui.colors.accentText, 24);
+        icon.setBackground(ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 12));
+        row.addView(icon, new LayoutParams(ui.dp(44), ui.dp(44)));
     }
 
     void render(MobileModel model) {
         boolean locked = model.pairing || model.disconnecting;
         action.setEnabled(!locked);
-        if (address == null) {
+        if (deviceStatus != null) {
+            String readiness = model.connectionUnavailable ? "电脑暂不可用" : "电脑已连接";
+            if (!readiness.contentEquals(deviceStatus.getText())) deviceStatus.setText(readiness);
+            deviceStatus.setTextColor(model.connectionUnavailable ? ui.colors.error : ui.colors.ink);
             status.setTextColor(ui.colors.error);
-            ui.setStatus(status, model.connectionUnavailable ? "电脑暂不可用，可回到资源库重试。" : "");
+            ui.setStatus(status, model.connectionUnavailable ? "可回到资源库重试。" : "");
             return;
         }
         address.setEnabled(!locked);
