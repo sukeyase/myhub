@@ -37,7 +37,7 @@ final class BottomNavigation extends LinearLayout {
         super(ui.context);
         setGravity(Gravity.CENTER_VERTICAL);
         setBackgroundColor(ui.colors.surface);
-        setPadding(ui.dp(gutter), ui.dp(4), ui.dp(gutter), ui.dp(4));
+        setPadding(ui.dp(gutter), 0, ui.dp(gutter), 0);
         for (Tab tab : Tab.values()) {
             Item item = new Item(ui, tab);
             item.setOnClickListener(view -> onSelect.accept(tab));
@@ -63,15 +63,15 @@ final class BottomNavigation extends LinearLayout {
             this.ui = ui;
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER);
-            setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(4));
-            setMinimumHeight(ui.dp(50));
+            setPadding(ui.dp(3), ui.dp(2), ui.dp(3), ui.dp(2));
+            setMinimumHeight(ui.dp(48));
             setFocusable(true);
             setContentDescription(tab.title);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-            setBackground(ui.toggleBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 8));
+            setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 8));
 
-            icon = new IconView(ui.context, tab.icon, ui.colors.muted, 21);
-            addView(icon, new LayoutParams(ui.dp(44), ui.dp(23)));
+            icon = new IconView(ui.context, tab.icon, ui.colors.muted, 20);
+            addView(icon, new LayoutParams(ui.dp(44), ui.dp(22)));
             label = ui.text(tab.title, 12, ui.colors.muted);
             label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             label.setGravity(Gravity.CENTER);
@@ -82,6 +82,7 @@ final class BottomNavigation extends LinearLayout {
             setSelected(active);
             int foreground = active ? ui.colors.ink : ui.colors.muted;
             icon.setColor(active ? ui.colors.primary : foreground);
+            icon.setBackground(active ? ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 10) : null);
             label.setTextColor(foreground);
             label.setTypeface(active ? MEDIUM : Typeface.DEFAULT);
         }
