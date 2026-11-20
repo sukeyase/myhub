@@ -7,7 +7,7 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.text.TextUtils;
-import android.view.Gravity;
+import android.os.Build;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -27,45 +27,38 @@ import static io.github.sukeyase.myhub.mobile.MobileUi.MEDIUM;
 import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
 final class ResourceViews {
-    static final int ROW_INSET = 12;
-    static final int COVER_GAP = 12;
-    static final int ROW_COVER_SIZE = 54;
-
     private ResourceViews() {
     }
 
-    static final class Row extends LinearLayout {
+    static final class Card extends LinearLayout {
         final Cover cover;
 
-        Row(MobileUi ui, LanClient.Resource resource, boolean card, Runnable onOpen) {
+        Card(MobileUi ui, LanClient.Resource resource, int maxCoverHeight, Runnable onOpen) {
             super(ui.context);
-            setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(ui.dp(ROW_INSET), ui.dp(9), ui.dp(ROW_INSET), ui.dp(9));
+            setOrientation(VERTICAL);
             setFocusable(true);
-            setBackground(ui.actionBackground(card ? ui.colors.surface : Color.TRANSPARENT,
-                    card ? ui.colors.border : Color.TRANSPARENT,
-                    ui.colors.primary, card ? 12 : 0));
+            if (Build.VERSION.SDK_INT >= 28) setScreenReaderFocusable(true);
+            setBackground(ui.actionBackground(ui.colors.surface, Color.TRANSPARENT, ui.colors.primary, 8));
             setOnClickListener(view -> onOpen.run());
 
-            cover = new Cover(ui, resource, 22);
-            addView(cover, new LayoutParams(ui.dp(ROW_COVER_SIZE), ui.dp(ROW_COVER_SIZE)));
-            LinearLayout info = ui.weightedColumn(this, 1, COVER_GAP);
-            TextView name = ui.text(displayName(resource.name), 16, ui.colors.ink);
+            cover = new Cover(ui, resource, 30, maxCoverHeight);
+            addView(cover, new LayoutParams(MATCH, WRAP));
+            LinearLayout info = ui.column();
+            info.setPaddingRelative(ui.dp(5), ui.dp(4), ui.dp(5), ui.dp(4));
+            TextView name = ui.text(displayName(resource.name), 15, ui.colors.ink);
             name.setTypeface(MEDIUM);
+            name.setIncludeFontPadding(false);
             name.setMaxLines(2);
             name.setEllipsize(TextUtils.TruncateAt.END);
             ui.add(info, name, 0);
             String metadata = MobileModel.typeLabel(resource.type);
             if (!resource.tags.isEmpty()) metadata += " · " + String.join(" · ", resource.tags);
-            TextView type = ui.text(metadata, 13, ui.colors.muted);
+            TextView type = ui.text(metadata, 12, ui.colors.muted);
+            type.setIncludeFontPadding(false);
             type.setMaxLines(1);
             type.setEllipsize(TextUtils.TruncateAt.END);
-            ui.add(info, type, 2);
-
-            IconView arrow = new IconView(ui.context, Icon.CHEVRON, ui.colors.muted, 18);
-            LayoutParams arrowParams = new LayoutParams(ui.dp(20), ui.dp(24));
-            arrowParams.setMarginStart(ui.dp(8));
-            addView(arrow, arrowParams);
+            ui.add(info, type, 1);
+            ui.add(this, info, 0);
         }
 
         @Override
@@ -169,11 +162,17 @@ final class ResourceViews {
         final String coverId;
         private final IconView glyph;
         private final ImageView image;
+        private final int maxHeight;
         private boolean hasImage;
 
         Cover(MobileUi ui, LanClient.Resource resource, int glyphSize) {
+            this(ui, resource, glyphSize, 0);
+        }
+
+        Cover(MobileUi ui, LanClient.Resource resource, int glyphSize, int maxHeight) {
             super(ui.context);
             coverId = resource.coverId;
+            this.maxHeight = ui.dp(maxHeight);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             setBackground(ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 8));
             setClipToOutline(true);
@@ -185,6 +184,16 @@ final class ResourceViews {
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             image.setVisibility(INVISIBLE);
             addView(image, new LayoutParams(MATCH, MATCH));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (maxHeight > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                int width = MeasureSpec.getSize(widthMeasureSpec);
+                int height = Math.min(maxHeight, Math.round(width * 9f / 16));
+                heightMeasureSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
 
         private void show(Bitmap bitmap) {

@@ -1,6 +1,8 @@
 package io.github.sukeyase.myhub.mobile;
 
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
@@ -20,16 +22,18 @@ final class CategoryFilterView extends HorizontalScrollView {
         super(ui.context);
         setHorizontalScrollBarEnabled(true);
         setScrollbarFadingEnabled(false);
-        setScrollBarStyle(SCROLLBARS_INSIDE_INSET);
-        setScrollBarSize(ui.dp(3));
-        setPadding(0, 0, 0, ui.dp(2));
+        setScrollBarStyle(SCROLLBARS_INSIDE_OVERLAY);
+        setScrollBarSize(ui.dp(2));
         if (Build.VERSION.SDK_INT >= 29) {
             setHorizontalScrollbarThumbDrawable(ui.shape(ui.colors.primary, Color.TRANSPARENT, 2));
-            setHorizontalScrollbarTrackDrawable(ui.shape(ui.colors.popover, Color.TRANSPARENT, 2));
+            setHorizontalScrollbarTrackDrawable(ui.shape(ui.colors.border, Color.TRANSPARENT, 2));
         }
 
         choices = new Button[labels.length];
         LinearLayout strip = ui.row();
+        ColorStateList labelColors = new ColorStateList(
+                new int[][] { new int[] { android.R.attr.state_selected }, new int[0] },
+                new int[] { ui.colors.ink, ui.colors.muted });
         for (int index = 0; index < labels.length; index++) {
             int option = index;
             Button choice = ui.button(labels[index], false, view -> {
@@ -37,12 +41,13 @@ final class CategoryFilterView extends HorizontalScrollView {
             });
             choice.setMinWidth(ui.dp(48));
             choice.setMinimumWidth(ui.dp(48));
-            choice.setBackground(ui.toggleBackground(
-                    ui.colors.surface, ui.colors.border, ui.colors.primary, 8));
-            choice.setPaddingRelative(ui.dp(9), ui.dp(7), ui.dp(9), ui.dp(7));
-            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(WRAP, WRAP);
-            if (index + 1 < labels.length) chipParams.setMarginEnd(ui.dp(6));
-            strip.addView(choice, chipParams);
+            choice.setTextColor(labelColors);
+            choice.setBackground(new InsetDrawable(ui.toggleBackground(
+                    Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 8),
+                    ui.dp(1), ui.dp(5), ui.dp(1), ui.dp(5)));
+            choice.setPaddingRelative(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
+            choice.setSingleLine(true);
+            strip.addView(choice, new LinearLayout.LayoutParams(WRAP, WRAP));
             choices[index] = choice;
         }
         addView(strip, new LayoutParams(WRAP, WRAP));
@@ -54,8 +59,10 @@ final class CategoryFilterView extends HorizontalScrollView {
             Button choice = choices[index];
             boolean active = index == selected;
             choice.setEnabled(enabled);
-            choice.setSelected(active);
-            choice.setTypeface(active ? MEDIUM : null);
+            if (choice.isSelected() != active) {
+                choice.setSelected(active);
+                choice.setTypeface(active ? MEDIUM : null);
+            }
         }
     }
 
