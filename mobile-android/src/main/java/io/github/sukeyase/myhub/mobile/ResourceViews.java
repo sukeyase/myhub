@@ -2,6 +2,7 @@ package io.github.sukeyase.myhub.mobile;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -18,6 +19,7 @@ import android.view.Gravity;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -46,15 +48,15 @@ final class ResourceViews {
             setOrientation(VERTICAL);
             setFocusable(true);
             if (Build.VERSION.SDK_INT >= 28) setScreenReaderFocusable(true);
-            setBackground(ui.shape(ui.colors.surface, Color.TRANSPARENT, 9));
-            setForeground(ui.actionBackground(Color.TRANSPARENT, ui.colors.border, ui.colors.primary, 9));
+            setBackground(ui.shape(ui.colors.surface, Color.TRANSPARENT, 12));
+            setForeground(ui.actionBackground(Color.TRANSPARENT, ui.colors.border, ui.colors.primary, 12));
             setClipToOutline(true);
             setOnClickListener(view -> onOpen.run());
 
-            cover = new Cover(ui, resource, 27, maxCoverHeight);
+            cover = new Cover(ui, resource, 25, maxCoverHeight, false);
             addView(cover, new LayoutParams(MATCH, WRAP));
             LinearLayout info = ui.column();
-            info.setPaddingRelative(ui.dp(7), ui.dp(4), ui.dp(7), ui.dp(4));
+            info.setPaddingRelative(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
             TextView name = ui.text(displayName(resource.name), 15, ui.colors.ink);
             name.setTypeface(MEDIUM);
             name.setIncludeFontPadding(false);
@@ -71,7 +73,7 @@ final class ResourceViews {
             type.setIncludeFontPadding(false);
             type.setMaxLines(1);
             type.setEllipsize(TextUtils.TruncateAt.END);
-            ui.add(info, type, 1);
+            ui.add(info, type, 2);
             ui.add(this, info, 0);
         }
 
@@ -89,51 +91,74 @@ final class ResourceViews {
         private final TextView type;
         private final String resourceId;
         private final LinearLayout mediaArea;
+        private final LinearLayout actions;
+        private final Button website;
+        private final Button watch;
         private final Consumer<LanClient.Session> onSessionExpired;
-        private final Consumer<String> onPlayVideo;
-        private final Button favorite;
+        private final ImageButton favorite;
         private final TextView favoriteStatus;
         private final LinearLayout extra;
         private final TextView status;
         private final Button retry;
+        private Uri websiteAddress;
         private LanClient.Detail paintedDetail;
         private MediaPlaybackView playback;
         private Boolean paintedFavorite;
 
-        Detail(MobileUi ui, LanClient.Resource resource, Runnable onClose, Runnable onRetry,
+        Detail(MobileUi ui, LanClient.Resource resource, Runnable onRetry,
                Runnable onFavorite, Consumer<LanClient.Session> onSessionExpired,
                Consumer<String> onPlayVideo) {
             super(ui.context);
             this.ui = ui;
             this.resourceId = resource.resourceId;
             this.onSessionExpired = onSessionExpired;
-            this.onPlayVideo = onPlayVideo;
             setOrientation(VERTICAL);
-            LinearLayout toolbar = ui.row();
-            Button back = ui.button("返回", false, view -> onClose.run());
-            ui.leadingIcon(back, Icon.BACK, 16, 5);
-            toolbar.addView(back, new LayoutParams(WRAP, WRAP));
-            LayoutParams headingParams = new LayoutParams(0, WRAP, 1);
-            headingParams.setMarginStart(ui.dp(12));
-            toolbar.addView(ui.heading("资源详情", 21), headingParams);
-            ui.add(this, toolbar, 0);
 
-            LinearLayout panel = ui.card(15);
-            LinearLayout header = ui.row();
-            cover = new Cover(ui, resource, 34);
-            header.addView(cover, new LayoutParams(ui.dp(84), ui.dp(84)));
-            LinearLayout title = ui.weightedColumn(header, 1, 14);
-            name = ui.heading(displayName(resource.name), 21);
-            ui.add(title, name, 0);
-            type = ui.text(MobileModel.typeLabel(resource.type), 14, ui.colors.accentText);
-            ui.add(title, type, 6);
-            ui.add(panel, header, 0);
+            Configuration configuration = getResources().getConfiguration();
+            boolean split = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    && configuration.screenWidthDp >= 640 && configuration.fontScale <= 1.3f;
+            int heroHeight = split ? Math.min(320, Math.max(120, configuration.screenHeightDp - 96)) : 328;
+            cover = new Cover(ui, resource, 36, heroHeight, true);
+            LinearLayout panel = ui.column();
+            panel.setPaddingRelative(ui.dp(2), 0, ui.dp(2), ui.dp(2));
+            if (split) {
+                LinearLayout columns = ui.row();
+                columns.setGravity(Gravity.TOP);
+                columns.addView(cover, new LayoutParams(0, WRAP, 5));
+                LayoutParams panelParams = new LayoutParams(0, WRAP, 6);
+                panelParams.setMarginStart(ui.dp(20));
+                columns.addView(panel, panelParams);
+                ui.add(this, columns, 0);
+            } else {
+                ui.add(this, cover, 0);
+                ui.add(this, panel, 16);
+            }
+
+            name = ui.heading(displayName(resource.name), 24);
+            ui.add(panel, name, 0);
+            type = ui.text(MobileModel.typeLabel(resource.type), 13, ui.colors.accentText);
+            type.setTypeface(MEDIUM);
+            ui.add(panel, type, 4);
+
             mediaArea = ui.column();
-            ui.add(panel, mediaArea, 12);
+            ui.add(panel, mediaArea, 14);
             mediaArea.setVisibility(GONE);
-            favorite = ui.button("", false, view -> onFavorite.run());
+
+            actions = ui.row();
+            actions.setBaselineAligned(false);
+            watch = action("播放视频", Icon.PLAY, () -> onPlayVideo.accept(resourceId));
+            website = action("打开网站", Icon.LINK, this::openWebsite);
+            actions.addView(watch, new LayoutParams(0, WRAP, 1));
+            actions.addView(website, new LayoutParams(0, WRAP, 1));
+            watch.setVisibility(GONE);
+            website.setVisibility(GONE);
+            favorite = ui.iconButton(Icon.STAR_OUTLINE, "收藏", view -> onFavorite.run());
+            favorite.setBackground(ui.toggleBackground(ui.colors.surface, ui.colors.border,
+                    ui.colors.accentText, 12));
             favorite.setVisibility(GONE);
-            ui.add(panel, favorite, 8);
+            actions.addView(favorite, new LayoutParams(ui.dp(48), ui.dp(48)));
+            actions.setVisibility(GONE);
+            ui.add(panel, actions, 14);
             favoriteStatus = ui.liveText();
             ui.setStatus(favoriteStatus, "");
             ui.add(panel, favoriteStatus, 6);
@@ -142,9 +167,9 @@ final class ResourceViews {
             status = ui.liveText();
             ui.add(panel, status, 10);
             retry = ui.button("重试", false, view -> onRetry.run());
+            retry.setVisibility(GONE);
             ui.add(panel, retry, 8);
-            ui.add(this, panel, 12);
-            applyExtra(resource.tags, "", "");
+            applyExtra(resource.tags, "");
         }
 
         void render(MobileModel model) {
@@ -152,17 +177,30 @@ final class ResourceViews {
             if (detail != null && detail != paintedDetail) {
                 name.setText(displayName(detail.name));
                 type.setText(MobileModel.typeLabel(detail.type));
-                applyExtra(detail.tags, detail.description, detail.websiteUrl);
+                applyExtra(detail.tags, detail.description);
+                websiteAddress = detail.websiteUrl.isEmpty() ? null : Uri.parse(detail.websiteUrl).normalizeScheme();
+                website.setVisibility(websiteAddress == null ? GONE : VISIBLE);
                 updatePlayback(model.session, detail.mediaKind);
                 paintedDetail = detail;
             }
             Boolean value = model.detailFavorite;
+            boolean hasPrimary = watch.getVisibility() == VISIBLE || website.getVisibility() == VISIBLE;
+            actions.setVisibility(hasPrimary || value != null ? VISIBLE : GONE);
             favorite.setVisibility(value == null ? GONE : VISIBLE);
             favorite.setEnabled(value != null && !model.favoriteSaving);
+            LayoutParams favoriteParams = (LayoutParams) favorite.getLayoutParams();
+            int favoriteMargin = hasPrimary ? ui.dp(8) : 0;
+            if (favoriteParams.getMarginStart() != favoriteMargin) {
+                favoriteParams.setMarginStart(favoriteMargin);
+                favorite.setLayoutParams(favoriteParams);
+            }
             if (value != null && !value.equals(paintedFavorite)) {
                 boolean saved = value;
-                favorite.setText(saved ? "取消收藏" : "收藏");
-                ui.leadingIcon(favorite, saved ? Icon.STAR_FILLED : Icon.STAR_OUTLINE, 16, 6);
+                favorite.setSelected(saved);
+                favorite.setContentDescription(saved ? "取消收藏" : "收藏");
+                favorite.setTooltipText(saved ? "取消收藏" : "收藏");
+                Icon star = saved ? Icon.STAR_FILLED : Icon.STAR_OUTLINE;
+                favorite.setImageDrawable(star.drawable(ui.context, ui.dp(20)));
                 paintedFavorite = value;
             }
             favoriteStatus.setTextColor(model.favoriteError.isEmpty() ? ui.colors.muted : ui.colors.error);
@@ -177,57 +215,57 @@ final class ResourceViews {
             releasePlayback();
             mediaArea.removeAllViews();
             playback = null;
-            if (session == null || kind.isEmpty() || resourceId.isEmpty()) {
-                mediaArea.setVisibility(GONE);
-                return;
-            }
-            if ("video".equals(kind)) {
-                Button watch = ui.button("播放视频", true, view -> onPlayVideo.accept(resourceId));
-                ui.leadingIcon(watch, Icon.PLAY, 16, 6);
-                ui.add(mediaArea, watch, 0);
-            } else {
+            boolean available = session != null && !resourceId.isEmpty();
+            watch.setVisibility(available && "video".equals(kind) ? VISIBLE : GONE);
+            boolean audio = available && "audio".equals(kind);
+            if (audio) {
                 playback = new MediaPlaybackView(ui, session, resourceId,
                         () -> onSessionExpired.accept(session));
                 ui.add(mediaArea, playback, 0);
             }
-            mediaArea.setVisibility(VISIBLE);
+            mediaArea.setVisibility(audio ? VISIBLE : GONE);
         }
 
         void releasePlayback() {
             if (playback != null) playback.release();
         }
 
-        private void applyExtra(List<String> tags, String description, String websiteUrl) {
+        private Button action(String label, Icon icon, Runnable onClick) {
+            Button button = ui.button(label, true, view -> onClick.run());
+            button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            ui.leadingIcon(button, icon, 20, 8);
+            return button;
+        }
+
+        private void applyExtra(List<String> tags, String description) {
             extra.removeAllViews();
-            Uri website = websiteUrl.isEmpty() ? null : Uri.parse(websiteUrl).normalizeScheme();
-            if (tags.isEmpty() && description.isEmpty() && website == null) {
+            if (tags.isEmpty() && description.isEmpty()) {
                 extra.setVisibility(GONE);
                 return;
             }
             extra.setVisibility(VISIBLE);
-            ui.add(extra, ui.divider(0), 14);
+            ui.add(extra, ui.divider(0), 16);
             if (!tags.isEmpty()) {
-                ui.add(extra, ui.heading("标签", 14), 12);
-                ui.add(extra, ui.text(String.join(" · ", tags), 14, ui.colors.muted), 4);
+                TextView labels = ui.text("#" + String.join("   #", tags), 14, ui.colors.accentText);
+                labels.setLineSpacing(ui.dp(3), 1);
+                ui.add(extra, labels, 10);
             }
             if (!description.isEmpty()) {
-                ui.add(extra, ui.heading("说明", 14), 12);
                 TextView body = ui.text(description, 15, ui.colors.ink);
+                body.setLineSpacing(ui.dp(4), 1);
                 body.setTextIsSelectable(true);
-                ui.add(extra, body, 4);
+                ui.add(extra, body, 12);
             }
-            if (website != null) {
-                Button open = ui.button("打开网站", true, view -> {
-                    Intent intent = new Intent(Intent.ACTION_VIEW, website)
-                            .addCategory(Intent.CATEGORY_BROWSABLE);
-                    try {
-                        ui.context.startActivity(intent);
-                    } catch (ActivityNotFoundException exception) {
-                        Toast.makeText(ui.context, "设备上没有可打开网站的应用。", Toast.LENGTH_SHORT).show();
-                    }
-                });
-                ui.leadingIcon(open, Icon.LINK, 16, 6);
-                ui.add(extra, open, 14);
+        }
+
+        private void openWebsite() {
+            if (websiteAddress == null) return;
+            Intent intent = new Intent(Intent.ACTION_VIEW, websiteAddress)
+                    .addCategory(Intent.CATEGORY_BROWSABLE);
+            try {
+                ui.context.startActivity(intent);
+            } catch (ActivityNotFoundException exception) {
+                Toast.makeText(ui.context, "设备上没有可打开网站的应用。", Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -240,29 +278,31 @@ final class ResourceViews {
         private final Paint motif = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int imageBackground;
         private final int maxHeight;
+        private final int compactHeight;
+        private final boolean detailHero;
         private boolean hasImage;
+        private float imageAspectHeight = 9f / 16;
 
-        Cover(MobileUi ui, LanClient.Resource resource, int glyphSize) {
-            this(ui, resource, glyphSize, 0);
-        }
-
-        Cover(MobileUi ui, LanClient.Resource resource, int glyphSize, int maxHeight) {
+        private Cover(MobileUi ui, LanClient.Resource resource, int glyphSize, int maxHeight,
+                      boolean detailHero) {
             super(ui.context);
             coverId = resource.coverId;
             this.maxHeight = ui.dp(maxHeight);
-            imageBackground = ui.colors.primarySoft;
+            this.detailHero = detailHero;
+            compactHeight = ui.dp(104);
+            imageBackground = detailHero ? ui.colors.surface : ui.colors.primarySoft;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             setWillNotDraw(false);
             Icon icon = Icon.forResourceType(resource.type);
             int tone = coverTone(ui.colors.primary, icon);
-            backdrop = ui.shape(imageBackground, Color.TRANSPARENT, maxHeight == 0 ? 9 : 0);
+            backdrop = ui.shape(imageBackground, Color.TRANSPARENT, detailHero ? 14 : 0);
             backdrop.setOrientation(GradientDrawable.Orientation.TL_BR);
             backdrop.setColors(new int[] {
                     MobilePalette.mix(ui.colors.surface, tone, 8),
                     MobilePalette.mix(ui.colors.surface, tone, 28)
             });
             setBackground(backdrop);
-            setClipToOutline(maxHeight == 0);
+            setClipToOutline(detailHero);
 
             motif.setStyle(Paint.Style.STROKE);
             motif.setStrokeWidth(ui.dp(1));
@@ -274,16 +314,18 @@ final class ResourceViews {
             addView(glyph, new LayoutParams(badgeSize, badgeSize, Gravity.CENTER));
 
             image = new ImageView(ui.context);
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setScaleType(detailHero ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             image.setVisibility(INVISIBLE);
             addView(image, new LayoutParams(MATCH, MATCH));
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            if (maxHeight > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            if (maxHeight > 0 && MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
                 int width = MeasureSpec.getSize(widthMeasureSpec);
-                int height = Math.min(maxHeight, Math.round(width * 9f / 16));
+                int height = Math.round(width * imageAspectHeight);
+                if (detailHero) height = coverId == null ? compactHeight : Math.max(compactHeight, height);
+                height = Math.min(maxHeight, height);
                 heightMeasureSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
             }
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
@@ -311,6 +353,10 @@ final class ResourceViews {
             glyph.setVisibility(INVISIBLE);
             backdrop.setColor(imageBackground);
             hasImage = true;
+            if (detailHero) {
+                imageAspectHeight = (float) bitmap.getHeight() / bitmap.getWidth();
+                requestLayout();
+            }
         }
     }
 

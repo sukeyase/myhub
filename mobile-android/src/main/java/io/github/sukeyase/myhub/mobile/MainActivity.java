@@ -5,24 +5,22 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -41,7 +39,7 @@ public final class MainActivity extends Activity {
     private static final MobileModel MODEL = new MobileModel();
     private static final int WIDE_LAYOUT_MIN_DP = 640;
     private static final int WIDE_CONTENT_MAX_DP = 920;
-    private static final int FEED_GUTTER_DP = 8;
+    private static final int FEED_GUTTER_DP = 12;
     private static final int GRID_GAP_DP = 8;
 
     private final Runnable onStateChanged = this::render;
@@ -56,6 +54,7 @@ public final class MainActivity extends Activity {
     private boolean shortFeed;
     private boolean started;
     private boolean scrollRestorePending;
+    private boolean restoreSearchFocus;
     private int lastRecordedScrollY;
     private int detailScrollY;
     private Tab activeTab;
@@ -66,21 +65,19 @@ public final class MainActivity extends Activity {
     private FrameLayout viewport;
     private ScrollView scroll;
     private LinearLayout content;
+    private LinearLayout toolbar;
+    private LinearLayout categories;
+    private FrameLayout navigationDivider;
     private BottomNavigation navigation;
-    private LinearLayout headerCenter;
-    private TextView headerSummary;
-    private LinearLayout connectionBadge;
-    private View connectionDot;
-    private TextView connectionLabel;
 
     private String pairCodeDraft = "";
     private ConnectionView connectionView;
 
     private EditText search;
-    private Spinner typeFilter;
     private Button searchButton;
     private Button refreshButton;
-    private CategoryFilterView libraryFilters;
+    private Button connectionWarning;
+    private CategoryFilterView typeFilters;
     private ResultsView listingView;
 
     @Override
@@ -106,6 +103,7 @@ public final class MainActivity extends Activity {
         if (savedInstanceState != null
                 && savedInstanceState.getBoolean("connected") == (renderedSession != null)) {
             activeTab = Tab.values()[savedInstanceState.getInt("tab", activeTab.ordinal())];
+            restoreSearchFocus = savedInstanceState.getBoolean("searchFocused");
             if (renderedDetailResource != null) detailScrollY = savedInstanceState.getInt("detailScrollY");
             for (Tab tab : Tab.values()) {
                 scrollPositions[tab.ordinal()] = ScrollPosition.read(savedInstanceState, tab);
@@ -147,6 +145,7 @@ public final class MainActivity extends Activity {
         rememberScroll();
         state.putInt("tab", activeTab.ordinal());
         state.putBoolean("connected", renderedSession != null);
+        state.putBoolean("searchFocused", search != null && search.hasFocus());
         state.putInt("detailScrollY", detailScrollY);
         for (Tab tab : Tab.values()) {
             ScrollPosition position = scrollPositions[tab.ordinal()];
@@ -187,65 +186,22 @@ public final class MainActivity extends Activity {
         LinearLayout shell = ui.column();
         shell.setBackgroundColor(colors.background);
 
-        LinearLayout header = ui.row();
-        header.setPaddingRelative(ui.dp(feedGutter()), 0, ui.dp(feedGutter()), 0);
-        header.setMinimumHeight(ui.dp(48));
-        header.setBackgroundColor(colors.surface);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.myhub_icon);
-        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        header.addView(logo, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
-        TextView brand = ui.heading("myhub", 19);
-        brand.setSingleLine(true);
-        brand.setLetterSpacing(-0.015f);
-        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(WRAP, WRAP);
-        brandParams.setMarginStart(ui.dp(6));
-        header.addView(brand, brandParams);
-
-        headerCenter = ui.row();
-        headerCenter.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        headerCenter.setPaddingRelative(ui.dp(10), 0, ui.dp(8), 0);
-        header.addView(headerCenter, new LinearLayout.LayoutParams(0, WRAP, 1));
-        headerSummary = ui.liveText();
-        headerSummary.setTextSize(12);
-        headerSummary.setSingleLine(true);
-        headerSummary.setEllipsize(TextUtils.TruncateAt.END);
-        headerCenter.addView(headerSummary, new LinearLayout.LayoutParams(WRAP, WRAP));
-
-        connectionBadge = ui.row();
-        connectionBadge.setPadding(ui.dp(7), ui.dp(3), ui.dp(7), ui.dp(3));
-        connectionDot = new View(this);
-        connectionDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        connectionBadge.addView(connectionDot, new LinearLayout.LayoutParams(ui.dp(6), ui.dp(6)));
-        connectionLabel = ui.text("", 12, colors.muted);
-        connectionLabel.setSingleLine(true);
-        connectionLabel.setTypeface(MEDIUM);
-        LinearLayout.LayoutParams badgeLabel = new LinearLayout.LayoutParams(WRAP, WRAP);
-        badgeLabel.setMarginStart(ui.dp(4));
-        connectionBadge.addView(connectionLabel, badgeLabel);
-        header.addView(connectionBadge, new LinearLayout.LayoutParams(WRAP, WRAP));
-
-        refreshButton = ui.button("", false, view -> {
-            resetScroll();
-            MODEL.reload(activeTab == Tab.FAVORITES ? MODEL.favorites : MODEL.library);
-        });
-        refreshButton.setContentDescription("刷新资源");
-        refreshButton.setTextColor(new ColorStateList(
-                new int[][] { new int[] { -android.R.attr.state_enabled }, new int[0] },
-                new int[] { colors.muted, colors.accentText }));
-        ui.leadingIcon(refreshButton, Icon.REFRESH, 20, 0);
-        refreshButton.setPaddingRelative(ui.dp(14), 0, ui.dp(14), 0);
-        refreshButton.setBackground(ui.actionBackground(colors.surface, Color.TRANSPARENT, colors.primary, 8));
-        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(ui.dp(48), WRAP);
-        refreshParams.setMarginStart(ui.dp(4));
-        header.addView(refreshButton, refreshParams);
-        ui.add(shell, header, 0);
-        ui.add(shell, ui.divider(0), 0);
+        LinearLayout appBar = ui.column();
+        appBar.setBackgroundColor(colors.surface);
+        toolbar = ui.row();
+        toolbar.setMinimumHeight(ui.dp(52));
+        ui.add(appBar, toolbar, 0);
+        categories = ui.column();
+        categories.setPaddingRelative(ui.dp(feedGutter()), 0, ui.dp(feedGutter()), 0);
+        ui.add(appBar, categories, 0);
+        ui.add(appBar, ui.divider(0), 0);
+        ui.add(shell, appBar, 0);
 
         viewport = new FrameLayout(this);
         shell.addView(viewport, new LinearLayout.LayoutParams(MATCH, 0, 1));
 
-        ui.add(shell, ui.divider(0), 0);
+        navigationDivider = ui.divider(0);
+        ui.add(shell, navigationDivider, 0);
         navigation = new BottomNavigation(ui, Math.max(8, gutter(540) - 6), this::selectTab);
         ui.add(shell, navigation, 0);
         setContentView(shell);
@@ -272,9 +228,11 @@ public final class MainActivity extends Activity {
             renderedSession = MODEL.session;
             activeTab = renderedSession == null ? Tab.CONNECTION : Tab.LIBRARY;
             pairCodeDraft = "";
+            restoreSearchFocus = false;
             Arrays.fill(scrollPositions, null);
         } else if (detailChanged || themeChanged) {
             rememberScroll();
+            if (themeChanged && search != null && search.hasFocus()) restoreSearchFocus = true;
         }
         if (favoritesUnavailable) activeTab = MODEL.session == null ? Tab.CONNECTION : Tab.LIBRARY;
         if (sessionChanged || detailChanged) detailScrollY = 0;
@@ -283,25 +241,22 @@ public final class MainActivity extends Activity {
         if (sessionChanged || detailChanged || scroll == null || favoritesUnavailable) showScreen();
         navigation.render(activeTab, MODEL.favoritesEnabled);
 
-        boolean connected = MODEL.session != null;
-        boolean unavailable = connected && MODEL.connectionUnavailable;
-        int color = unavailable ? colors.error : connected ? colors.accentText : colors.muted;
-        connectionBadge.setBackground(ui.shape(unavailable ? colors.errorSurface
-                : connected ? colors.primarySoft : colors.popover, Color.TRANSPARENT, 8));
-        connectionDot.setBackground(ui.shape(connected && !unavailable ? colors.primary : color,
-                Color.TRANSPARENT, 7));
-        connectionLabel.setTextColor(color);
-        ui.setStatus(connectionLabel, unavailable ? "暂不可用" : connected ? "已连接" : "未连接");
-
+        if (connectionWarning != null) {
+            connectionWarning.setVisibility(MODEL.connectionUnavailable ? View.VISIBLE : View.GONE);
+        }
         if (connectionView != null) connectionView.render(MODEL);
         if (detailView != null) detailView.render(MODEL);
         if (search != null) {
             search.setEnabled(!MODEL.search.loading);
             searchButton.setEnabled(!MODEL.search.loading);
-            typeFilter.setEnabled(!MODEL.search.loading);
         }
-        if (libraryFilters != null) libraryFilters.render(MODEL.library.typeIndex, !MODEL.library.loading);
-        refreshButton.setEnabled(!(activeTab == Tab.FAVORITES ? MODEL.favorites : MODEL.library).loading);
+        if (typeFilters != null) {
+            MobileModel.Listing filtered = activeTab == Tab.SEARCH ? MODEL.search : MODEL.library;
+            typeFilters.render(filtered.typeIndex, !filtered.loading);
+        }
+        if (refreshButton != null) {
+            refreshButton.setEnabled(!(activeTab == Tab.FAVORITES ? MODEL.favorites : MODEL.library).loading);
+        }
         if (listingView != null) listingView.render();
     }
 
@@ -340,6 +295,7 @@ public final class MainActivity extends Activity {
     private void restoreScroll() {
         if (!scrollRestorePending || scroll == null || !scroll.isLaidOut()) return;
         ScrollPosition position = scrollPositions[activeTab.ordinal()];
+        if (position != null && position.y > 0 && listingView != null && listingView.listing.loading) return;
         int y = position == null ? 0 : listingView == null
                 ? position.y : listingView.resolveScroll(position);
         if (renderedDetailResource != null) y = detailScrollY;
@@ -388,20 +344,25 @@ public final class MainActivity extends Activity {
         if (detailView != null) detailView.releasePlayback();
         connectionView = null;
         search = null;
-        typeFilter = null;
         searchButton = null;
-        if (libraryFilters != null && libraryFilters.getParent() == headerCenter) {
-            headerCenter.removeView(libraryFilters);
-        }
-        libraryFilters = null;
+        refreshButton = null;
+        connectionWarning = null;
+        typeFilters = null;
         listingView = null;
         detailView = null;
         boolean feed = renderedDetailResource == null && activeTab != Tab.CONNECTION && MODEL.session != null;
-        refreshButton.setVisibility(feed && (activeTab == Tab.LIBRARY || activeTab == Tab.FAVORITES)
-                ? View.VISIBLE : View.GONE);
-        ui.setStatus(headerSummary, "");
+        boolean inDetail = renderedDetailResource != null;
+        navigation.setVisibility(inDetail ? View.GONE : View.VISIBLE);
+        navigationDivider.setVisibility(inDetail ? View.GONE : View.VISIBLE);
+        toolbar.removeAllViews();
+        int toolbarGutter = ui.dp(inDetail ? gutter() : feedGutter());
+        toolbar.setPaddingRelative(toolbarGutter, ui.dp(2), toolbarGutter, ui.dp(2));
+        categories.removeAllViews();
+        categories.setVisibility(View.GONE);
+
         ScrollView newScroll = new ScrollView(this);
         newScroll.setFillViewport(true);
+        if (feed) newScroll.setVerticalScrollBarEnabled(false);
         if (Build.VERSION.SDK_INT >= 28) {
             newScroll.setAccessibilityPaneTitle(renderedDetailResource == null ? activeTab.title : "资源详情");
         }
@@ -410,20 +371,22 @@ public final class MainActivity extends Activity {
 
         content = ui.column();
         int horizontal = ui.dp(feed ? feedGutter() : gutter());
-        int top = feed ? 2 : wideLayout ? 12 : 17;
-        int bottom = feed ? 10 : wideLayout ? 16 : 22;
+        int top = feed ? 6 : wideLayout ? 12 : 16;
+        int bottom = feed ? 16 : wideLayout ? 16 : 22;
         content.setPadding(horizontal, ui.dp(top), horizontal, ui.dp(bottom));
         content.setFocusableInTouchMode(true);
         scroll.addView(content, new ScrollView.LayoutParams(MATCH, WRAP));
         viewport.removeAllViews();
         viewport.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        if (renderedDetailResource != null) {
-            detailView = new ResourceViews.Detail(ui, renderedDetailResource, MODEL::closeDetail,
+        if (inDetail) {
+            toolbarAction(Icon.BACK, "返回", view -> MODEL.closeDetail());
+            detailView = new ResourceViews.Detail(ui, renderedDetailResource,
                     MODEL::retryDetail, MODEL::toggleFavorite, MODEL::mediaSessionExpired,
                     resourceId -> startActivity(VideoPlayerActivity.intent(this, resourceId)));
             ui.add(content, detailView, 0);
         } else if (activeTab == Tab.CONNECTION) {
+            addBrand(true);
             connectionView = new ConnectionView(ui, MODEL, wideLayout, pairCodeDraft,
                     value -> pairCodeDraft = value, (address, code) -> {
                         hideKeyboard();
@@ -431,107 +394,160 @@ public final class MainActivity extends Activity {
                     });
             ui.add(content, connectionView, 0);
         } else if (MODEL.session == null) {
-            ui.add(content, ui.heading(activeTab.title, 27), 0);
-            ui.add(content, emptyCard(activeTab.icon), 14);
+            addTitle(activeTab.title);
+            ui.add(content, emptyCard(activeTab.icon), 0);
         } else if (activeTab == Tab.LIBRARY) {
             buildLibrary();
         } else if (activeTab == Tab.FAVORITES) {
-            listingView = new ResultsView(MODEL.favorites, headerSummary);
+            addTitle(activeTab.title);
+            addConnectionWarning();
+            addRefresh(MODEL.favorites, "刷新收藏");
+            listingView = new ResultsView(MODEL.favorites);
         } else {
             buildSearch();
         }
 
-        if (getCurrentFocus() == null) content.requestFocus();
+        content.requestFocus();
+        if (restoreSearchFocus && search != null) focusSearch(false);
+        restoreSearchFocus = false;
     }
 
     private void buildLibrary() {
-        libraryFilters = new CategoryFilterView(ui, typeIndex -> {
+        addBrand(getResources().getConfiguration().fontScale <= 1.3f);
+        Button find = ui.button(shortFeed ? "" : "搜索资源", false, view -> {
+            selectTab(Tab.SEARCH);
+            focusSearch(true);
+        });
+        find.setContentDescription("搜索资源");
+        find.setTextColor(colors.muted);
+        find.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        find.setSingleLine(true);
+        find.setEllipsize(TextUtils.TruncateAt.END);
+        find.setBackground(ui.actionBackground(colors.input, colors.border, colors.primary, 16));
+        ui.leadingIcon(find, Icon.SEARCH, 20, 8);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                shortFeed ? ui.dp(48) : 0, WRAP, shortFeed ? 0 : 1);
+        searchParams.setMarginStart(ui.dp(12));
+        toolbar.addView(find, searchParams);
+
+        addCategories(new CategoryFilterView(ui, typeIndex -> {
             if (MODEL.library.loading) return;
             resetScroll();
             MODEL.filterLibrary(typeIndex);
-        });
-        if (shortFeed) {
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, WRAP, 1);
-            params.setMarginEnd(ui.dp(8));
-            headerCenter.addView(libraryFilters, 0, params);
-        } else {
-            ui.add(content, libraryFilters, 0);
-        }
-        listingView = new ResultsView(MODEL.library, headerSummary);
+        }));
+        addConnectionWarning();
+        addRefresh(MODEL.library, "刷新资源");
+        listingView = new ResultsView(MODEL.library);
     }
 
     private void buildSearch() {
-        search = ui.entry("输入资源名称", InputType.TYPE_CLASS_TEXT, MobileModel.QUERY_LIMIT);
+        search = ui.entry("搜索资源名称", InputType.TYPE_CLASS_TEXT, MobileModel.QUERY_LIMIT);
         search.setText(MODEL.queryDraft);
         ui.observeText(search, value -> MODEL.queryDraft = value);
+        StateListDrawable queryBackground = new StateListDrawable();
+        queryBackground.addState(new int[] { android.R.attr.state_focused },
+                ui.shape(colors.input, colors.primary, 16));
+        queryBackground.addState(new int[0], ui.shape(colors.input, colors.border, 16));
+        search.setBackground(queryBackground);
+        ui.leadingIcon(search, Icon.SEARCH, 19, 9);
+        search.setCompoundDrawableTintList(ColorStateList.valueOf(colors.muted));
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setOnEditorActionListener((view, action, event) ->
                 view == search && ui.handleSubmit(action, event, searchButton));
-        searchButton = ui.button("搜索", true, view -> submitSearch());
-        ui.leadingIcon(searchButton, Icon.SEARCH, 16, 6);
-        LinearLayout.LayoutParams searchAction = new LinearLayout.LayoutParams(WRAP, WRAP);
-        searchAction.setMarginStart(ui.dp(8));
+        toolbar.addView(search, new LinearLayout.LayoutParams(
+                shortFeed ? ui.dp(244) : 0, WRAP, shortFeed ? 0 : 1));
+        searchButton = ui.button("搜索", true, view -> submitSearch(MODEL.search.typeIndex));
+        searchButton.setSingleLine(true);
+        searchButton.setBackground(ui.actionBackground(colors.primary, Color.TRANSPARENT, colors.onPrimary, 16));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(WRAP, WRAP);
+        actionParams.setMarginStart(ui.dp(8));
+        toolbar.addView(searchButton, actionParams);
 
-        typeFilter = new Spinner(this, Spinner.MODE_DROPDOWN);
-        typeFilter.setId(View.generateViewId());
-        typeFilter.setMinimumHeight(ui.dp(48));
-        typeFilter.setContentDescription("资源类型");
-        typeFilter.setPadding(ui.dp(3), 0, ui.dp(10), 0);
-        typeFilter.setBackgroundTintList(ColorStateList.valueOf(colors.primary));
-        typeFilter.setPopupBackgroundDrawable(ui.shape(colors.popover, colors.border, 8));
-        ArrayAdapter<String> filterItems = new ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, MobileModel.TYPE_LABELS) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                TextView item = (TextView) super.getView(position, convertView, parent);
-                item.setTextSize(14);
-                item.setSingleLine(true);
-                item.setEllipsize(TextUtils.TruncateAt.END);
-                item.setTextColor(colors.ink);
-                return item;
-            }
-
-            @Override
-            public View getDropDownView(int position, View convertView, ViewGroup parent) {
-                TextView item = (TextView) super.getDropDownView(position, convertView, parent);
-                item.setTextColor(colors.ink);
-                return item;
-            }
-        };
-        filterItems.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        typeFilter.setAdapter(filterItems);
-        typeFilter.setSelection(MODEL.search.typeIndex, false);
-        typeFilter.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (parent == typeFilter && position != MODEL.search.typeIndex) submitSearch();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-
-        LinearLayout searchRow = ui.row();
-        searchRow.addView(search, new LinearLayout.LayoutParams(0, WRAP, 1));
-        Configuration configuration = getResources().getConfiguration();
-        boolean inlineType = configuration.screenWidthDp >= 360 * Math.max(1f, configuration.fontScale);
-        if (inlineType) {
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP, WRAP);
-            params.setMarginStart(ui.dp(6));
-            searchRow.addView(typeFilter, params);
-        }
-        searchRow.addView(searchButton, searchAction);
-        ui.add(content, searchRow, 0);
-        if (!inlineType) {
-            content.addView(typeFilter, new LinearLayout.LayoutParams(WRAP, WRAP));
-        }
-        listingView = new ResultsView(MODEL.search, null);
+        addCategories(new CategoryFilterView(ui, this::submitSearch));
+        addConnectionWarning();
+        listingView = new ResultsView(MODEL.search);
     }
 
-    private void submitSearch() {
-        int selected = typeFilter.getSelectedItemPosition();
-        if (selected < 0 || MODEL.search.loading) return;
+    private void addBrand(boolean showWordmark) {
+        LinearLayout brand = ui.row();
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.myhub_icon);
+        logo.setImportantForAccessibility(showWordmark ? View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                : View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        logo.setContentDescription("myhub");
+        brand.addView(logo, new LinearLayout.LayoutParams(ui.dp(30), ui.dp(30)));
+        if (showWordmark) {
+            TextView wordmark = ui.heading("myhub", 21);
+            wordmark.setSingleLine(true);
+            wordmark.setLetterSpacing(-0.025f);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(WRAP, WRAP);
+            params.setMarginStart(ui.dp(6));
+            brand.addView(wordmark, params);
+        }
+        toolbar.addView(brand, new LinearLayout.LayoutParams(WRAP, WRAP));
+    }
+
+    private void addTitle(String title) {
+        TextView heading = ui.heading(title, 23);
+        heading.setSingleLine(true);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        toolbar.addView(heading, new LinearLayout.LayoutParams(0, WRAP, 1));
+    }
+
+    private void addCategories(CategoryFilterView filters) {
+        typeFilters = filters;
+        if (shortFeed) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, WRAP, 1);
+            params.setMarginStart(ui.dp(10));
+            toolbar.addView(typeFilters, params);
+        } else {
+            categories.setVisibility(View.VISIBLE);
+            ui.add(categories, typeFilters, 0);
+        }
+    }
+
+    private void addConnectionWarning() {
+        connectionWarning = toolbarAction(Icon.LINK, "电脑暂不可用，查看连接",
+                view -> selectTab(Tab.CONNECTION));
+        connectionWarning.setTextColor(colors.error);
+        connectionWarning.setCompoundDrawableTintList(connectionWarning.getTextColors());
+        connectionWarning.setVisibility(View.GONE);
+    }
+
+    private void addRefresh(MobileModel.Listing listing, String label) {
+        refreshButton = toolbarAction(Icon.REFRESH, label, view -> {
+            resetScroll();
+            MODEL.reload(listing);
+        });
+    }
+
+    private Button toolbarAction(Icon icon, String label, View.OnClickListener onClick) {
+        Button action = ui.button("", false, onClick);
+        action.setContentDescription(label);
+        action.setTooltipText(label);
+        action.setGravity(Gravity.CENTER);
+        action.setPaddingRelative(ui.dp(14), 0, ui.dp(14), 0);
+        action.setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, colors.primary, 12));
+        ui.leadingIcon(action, icon, 20, 0);
+        toolbar.addView(action, new LinearLayout.LayoutParams(ui.dp(48), WRAP));
+        return action;
+    }
+
+    private void focusSearch(boolean showKeyboard) {
+        EditText field = search;
+        if (field == null) return;
+        field.post(() -> {
+            if (field != search || !field.isEnabled() || !field.requestFocus()) return;
+            field.setSelection(field.length());
+            if (showKeyboard) {
+                InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+                keyboard.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+    }
+
+    private void submitSearch(int selected) {
+        if (search == null || MODEL.search.loading) return;
         hideKeyboard();
         resetScroll();
         MODEL.search(search.getText().toString(), selected);
@@ -541,6 +557,7 @@ public final class MainActivity extends Activity {
         private final MobileModel.Listing listing;
         private final TextView summary;
         private final LinearLayout feedback;
+        private final ProgressBar progress;
         private final TextView feedbackText;
         private final Button retry;
         private final LinearLayout group;
@@ -549,36 +566,42 @@ public final class MainActivity extends Activity {
         private final Button next;
         private final TextView pageIndicator;
         private final int columns = feedColumns();
-        private final int maxCoverHeight = shortFeed ? 83
-                : getResources().getConfiguration().screenWidthDp >= 600 ? 128 : 95;
+        private final int maxCoverHeight = shortFeed ? 83 : columns > 2 ? 200 : 92;
         private final List<View> resourceRows = new ArrayList<>();
         private final List<ResourceViews.Cover> previews = new ArrayList<>();
         private final Rect visibleBounds = new Rect();
         private LanClient.Page paintedPage;
 
-        ResultsView(MobileModel.Listing listing, TextView headerSummary) {
+        ResultsView(MobileModel.Listing listing) {
             this.listing = listing;
-            summary = headerSummary == null ? ui.liveText() : headerSummary;
-            if (headerSummary == null) {
-                summary.setTextSize(12);
-                summary.setPaddingRelative(ui.dp(4), ui.dp(4), ui.dp(4), 0);
-                ui.add(content, summary, 0);
-            }
+            summary = ui.liveText();
+            summary.setTextSize(13);
+            summary.setPaddingRelative(ui.dp(3), 0, ui.dp(3), ui.dp(8));
+            ui.add(content, summary, 0);
 
-            feedback = ui.card(14);
+            feedback = ui.card(16);
+            LinearLayout feedbackRow = ui.row();
+            progress = new ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleSmall);
+            progress.setIndeterminateTintList(ColorStateList.valueOf(colors.accentText));
+            progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            feedbackRow.addView(progress, new LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)));
             feedbackText = ui.liveText();
-            ui.add(feedback, feedbackText, 0);
+            feedbackRow.addView(feedbackText, new LinearLayout.LayoutParams(0, WRAP, 1));
+            ui.add(feedback, feedbackRow, 0);
             retry = ui.button("重试", false, view -> MODEL.reload(listing));
-            ui.add(feedback, retry, 9);
-            ui.add(content, feedback, 12);
+            LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(WRAP, WRAP);
+            retryParams.topMargin = ui.dp(12);
+            feedback.addView(retry, retryParams);
+            ui.add(content, feedback, 0);
 
             group = ui.column();
-            ui.add(content, group, 5);
+            ui.add(content, group, 0);
 
             pager = ui.row();
             previous = ui.button("上一页", false, view -> changePage(-1));
             pager.addView(previous, new LinearLayout.LayoutParams(WRAP, WRAP));
-            pageIndicator = ui.text("", 13, colors.muted);
+            pageIndicator = ui.liveText();
+            pageIndicator.setTextSize(13);
             pageIndicator.setGravity(Gravity.CENTER);
             pager.addView(pageIndicator, new LinearLayout.LayoutParams(0, WRAP, 1));
             next = ui.button("下一页", false, view -> changePage(1));
@@ -599,23 +622,27 @@ public final class MainActivity extends Activity {
             String summaryText = "";
             String message = "";
             if (listing.loading) {
-                summaryText = "正在读取…";
+                message = "正在读取资源…";
             } else if (failed) {
                 message = listing.error;
             } else if (page == null) {
-                message = "输入名称或选择类型，查找电脑上的资源。";
+                if (listing == MODEL.search) message = "输入名称或选择类型，查找电脑上的资源。";
             } else {
                 boolean favorites = listing == MODEL.favorites;
-                summaryText = "共 " + page.total + (favorites ? " 项收藏" : " 项资源");
                 if (page.total == 0) {
-                    if (favorites) message = "暂无收藏。";
-                    else message = library && listing.typeIndex == 0 ? "资源库暂无资源。" : "没有匹配的资源。";
+                    if (favorites) message = "还没有收藏。可在资源详情中添加。";
+                    else if (library && listing.typeIndex == 0) message = "资源库暂无资源。";
+                    else message = "没有匹配的资源。";
+                } else if (!library) {
+                    summaryText = page.total + (favorites ? " 项收藏" : " 项结果");
                 }
             }
             ui.setStatus(summary, summaryText);
             ui.setStatus(feedbackText, message);
             feedbackText.setTextColor(failed ? colors.error : colors.muted);
+            feedbackText.setPaddingRelative(listing.loading ? ui.dp(10) : 0, 0, 0, 0);
             feedback.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+            progress.setVisibility(listing.loading ? View.VISIBLE : View.GONE);
             retry.setVisibility(failed ? View.VISIBLE : View.GONE);
 
             if (paintedPage != page) {
@@ -632,7 +659,7 @@ public final class MainActivity extends Activity {
             if (showPager) {
                 previous.setEnabled(page.number > 1);
                 next.setEnabled(page.number < page.pageCount);
-                pageIndicator.setText("第 " + page.number + " / " + page.pageCount + " 页");
+                ui.setStatus(pageIndicator, page.number + " / " + page.pageCount + " 页");
             }
         }
 

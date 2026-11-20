@@ -3,6 +3,7 @@ package io.github.sukeyase.myhub.mobile;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -38,7 +39,7 @@ final class BottomNavigation extends LinearLayout {
         super(ui.context);
         setGravity(Gravity.CENTER_VERTICAL);
         setBackgroundColor(ui.colors.surface);
-        setPadding(ui.dp(gutter), 0, ui.dp(gutter), 0);
+        setPaddingRelative(ui.dp(gutter), 0, ui.dp(gutter), 0);
         for (Tab tab : Tab.values()) {
             Item item = new Item(ui, tab);
             item.setOnClickListener(view -> onSelect.accept(tab));
@@ -57,6 +58,7 @@ final class BottomNavigation extends LinearLayout {
 
     private static final class Item extends LinearLayout {
         private final MobileUi ui;
+        private final View keyline;
         private final IconView icon;
         private final TextView label;
 
@@ -65,15 +67,23 @@ final class BottomNavigation extends LinearLayout {
             this.ui = ui;
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER);
-            setPadding(ui.dp(3), ui.dp(2), ui.dp(3), ui.dp(2));
-            setMinimumHeight(ui.dp(48));
+            setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(5));
+            setMinimumHeight(ui.dp(52));
             setFocusable(true);
             setContentDescription(tab.title);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-            setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 8));
+            setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 10));
+
+            keyline = new View(ui.context);
+            keyline.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            keyline.setBackground(ui.shape(ui.colors.primary, Color.TRANSPARENT, 2));
+            keyline.setVisibility(INVISIBLE);
+            LayoutParams marker = new LayoutParams(ui.dp(20), ui.dp(2));
+            marker.bottomMargin = ui.dp(3);
+            addView(keyline, marker);
 
             icon = new IconView(ui.context, tab.icon, ui.colors.muted, 20);
-            addView(icon, new LayoutParams(ui.dp(46), ui.dp(22)));
+            addView(icon, new LayoutParams(ui.dp(28), ui.dp(22)));
             label = ui.text(tab.title, 12, ui.colors.muted);
             label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             label.setGravity(Gravity.CENTER);
@@ -84,7 +94,7 @@ final class BottomNavigation extends LinearLayout {
             setSelected(active);
             int foreground = active ? ui.colors.accentText : ui.colors.muted;
             icon.setColor(foreground);
-            icon.setBackground(active ? ui.shape(ui.colors.activeSurface, Color.TRANSPARENT, 11) : null);
+            keyline.setVisibility(active ? VISIBLE : INVISIBLE);
             label.setTextColor(foreground);
             label.setTypeface(active ? MEDIUM : Typeface.DEFAULT);
         }

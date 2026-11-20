@@ -19,6 +19,8 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -28,6 +30,9 @@ final class MobileUi {
     static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    private static final Typeface TITLE = Build.VERSION.SDK_INT >= 28
+            ? Typeface.create(Typeface.DEFAULT, 625, false) : MEDIUM;
+    private static final int CONTROL_HEIGHT = 48;
     final Context context;
     final MobilePalette colors;
 
@@ -63,7 +68,7 @@ final class MobileUi {
     LinearLayout card(int padding) {
         LinearLayout layout = column();
         layout.setPadding(dp(padding), dp(padding), dp(padding), dp(padding));
-        layout.setBackground(shape(colors.surface, colors.border, 12));
+        layout.setBackground(shape(colors.surface, colors.border, 16));
         return layout;
     }
 
@@ -93,7 +98,7 @@ final class MobileUi {
 
     TextView heading(String value, int size) {
         TextView view = text(value, size, colors.ink);
-        view.setTypeface(MEDIUM);
+        view.setTypeface(TITLE);
         if (Build.VERSION.SDK_INT >= 28) view.setAccessibilityHeading(true);
         return view;
     }
@@ -129,10 +134,10 @@ final class MobileUi {
         field.setTextColor(colors.ink);
         field.setHintTextColor(colors.muted);
         field.setPadding(dp(12), dp(7), dp(12), dp(7));
-        field.setMinimumHeight(dp(48));
+        field.setMinimumHeight(dp(CONTROL_HEIGHT));
         StateListDrawable outlines = new StateListDrawable();
-        outlines.addState(new int[] { android.R.attr.state_focused }, shape(colors.input, colors.primary, 9));
-        outlines.addState(new int[0], shape(colors.input, colors.inputBorder, 9));
+        outlines.addState(new int[] { android.R.attr.state_focused }, shape(colors.surface, colors.primary, 14));
+        outlines.addState(new int[0], shape(colors.input, colors.inputBorder, 14));
         field.setBackground(outlines);
         return field;
     }
@@ -143,9 +148,10 @@ final class MobileUi {
         button.setAllCaps(false);
         button.setTextSize(14);
         button.setLetterSpacing(0);
-        button.setMinWidth(0);
-        button.setMinHeight(dp(48));
-        button.setMinimumHeight(dp(48));
+        button.setMinWidth(dp(CONTROL_HEIGHT));
+        button.setMinimumWidth(dp(CONTROL_HEIGHT));
+        button.setMinHeight(dp(CONTROL_HEIGHT));
+        button.setMinimumHeight(dp(CONTROL_HEIGHT));
         button.setPadding(dp(14), dp(7), dp(14), dp(7));
         button.setStateListAnimator(null);
         int foreground = primary ? colors.onPrimary : colors.ink;
@@ -153,7 +159,23 @@ final class MobileUi {
                 new int[][] { new int[] { -android.R.attr.state_enabled }, new int[0] },
                 new int[] { colors.muted, foreground }));
         button.setBackground(actionBackground(primary ? colors.primary : colors.popover,
-                primary ? Color.TRANSPARENT : colors.border, foreground, 9));
+                primary ? Color.TRANSPARENT : colors.border, foreground, 14));
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    ImageButton iconButton(IconView.Icon icon, String label, View.OnClickListener listener) {
+        ImageButton button = new ImageButton(context);
+        button.setContentDescription(label);
+        button.setMinimumWidth(dp(CONTROL_HEIGHT));
+        button.setMinimumHeight(dp(CONTROL_HEIGHT));
+        button.setPadding(dp(13), dp(13), dp(13), dp(13));
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setImageDrawable(icon.drawable(context, dp(20)));
+        button.setImageTintList(new ColorStateList(
+                new int[][] { new int[] { -android.R.attr.state_enabled }, new int[0] },
+                new int[] { colors.muted, colors.ink }));
+        button.setBackground(actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, colors.primary, 14));
         button.setOnClickListener(listener);
         return button;
     }
