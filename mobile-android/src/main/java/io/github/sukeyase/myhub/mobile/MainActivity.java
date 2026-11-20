@@ -50,6 +50,9 @@ public final class MainActivity extends Activity {
     private static final int PREVIEW_SIZE = 56;
     private static final int RESOURCE_INSET = 13;
     private static final int RESOURCE_GAP = 10;
+    private static final int WIDE_LAYOUT_MIN_DP = 640;
+    private static final int WIDE_CONTENT_MAX_DP = 920;
+    private static final int GRID_GAP = 10;
     private static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     private enum Tab {
@@ -68,10 +71,14 @@ public final class MainActivity extends Activity {
 
     private final Runnable onStateChanged = this::render;
     private final Runnable onCoversChanged = this::invalidatePreviews;
-    private final int[] scrollPositions = new int[Tab.values().length];
+    private final ScrollPosition[] scrollPositions = new ScrollPosition[Tab.values().length];
     private final TabButton[] tabs = new TabButton[Tab.values().length];
 
     private Palette colors;
+    private boolean wideLayout;
+    private boolean started;
+    private boolean scrollRestorePending;
+    private int lastRecordedScrollY;
     private Tab activeTab;
     private LanClient.Session renderedSession;
     private FrameLayout viewport;
@@ -96,7 +103,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+        Configuration configuration = getResources().getConfiguration();
+        wideLayout = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                && configuration.screenWidthDp >= WIDE_LAYOUT_MIN_DP;
+        boolean dark = (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
         colors = new Palette(dark);
         getWindow().setStatusBarColor(colors.background);
@@ -107,20 +117,29 @@ public final class MainActivity extends Activity {
 
         renderedSession = MODEL.session;
         activeTab = renderedSession == null ? Tab.CONNECTION : Tab.LIBRARY;
+        Object retainedDraft = getLastNonConfigurationInstance();
+        if (renderedSession == null && retainedDraft instanceof String) {
+            pairCodeDraft = (String) retainedDraft;
+        }
         if (savedInstanceState != null
                 && savedInstanceState.getBoolean("connected") == (renderedSession != null)) {
             activeTab = Tab.values()[savedInstanceState.getInt("tab", activeTab.ordinal())];
-            int[] savedScroll = savedInstanceState.getIntArray("scroll");
-            if (savedScroll != null && savedScroll.length == scrollPositions.length) {
-                System.arraycopy(savedScroll, 0, scrollPositions, 0, scrollPositions.length);
+            for (Tab tab : Tab.values()) {
+                scrollPositions[tab.ordinal()] = ScrollPosition.read(savedInstanceState, tab);
             }
         }
         buildShell();
     }
 
     @Override
+    public Object onRetainNonConfigurationInstance() {
+        return pairCodeDraft;
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
+        started = true;
         MODEL.covers.attach(onCoversChanged);
         MODEL.attach(onStateChanged);
         invalidatePreviews();
@@ -128,6 +147,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        started = false;
         MODEL.covers.detach(onCoversChanged);
         MODEL.detach(onStateChanged);
         super.onStop();
@@ -143,7 +163,10 @@ public final class MainActivity extends Activity {
         rememberScroll();
         state.putInt("tab", activeTab.ordinal());
         state.putBoolean("connected", renderedSession != null);
-        state.putIntArray("scroll", scrollPositions);
+        for (Tab tab : Tab.values()) {
+            ScrollPosition position = scrollPositions[tab.ordinal()];
+            if (position != null) position.save(state, tab);
+        }
     }
 
     @Override
@@ -190,7 +213,7 @@ public final class MainActivity extends Activity {
         add(shell, divider(0), 0);
         LinearLayout nav = row();
         nav.setBackgroundColor(colors.surface);
-        int navPadding = dp(Math.max(8, gutter() - 6));
+        int navPadding = dp(Math.max(8, gutter(540) - 6));
         nav.setPadding(navPadding, dp(5), navPadding, dp(5));
         for (Tab tab : Tab.values()) {
             TabButton item = new TabButton(tab);
@@ -200,7 +223,10 @@ public final class MainActivity extends Activity {
         add(shell, nav, 0);
         setContentView(shell);
         viewport.getViewTreeObserver().addOnPreDrawListener(() -> {
-            if (listingView != null) listingView.renderPreviews();
+            if (started) {
+                restoreScroll();
+                if (listingView != null) listingView.renderPreviews();
+            }
             return true;
         });
     }
@@ -211,7 +237,7 @@ public final class MainActivity extends Activity {
             renderedSession = MODEL.session;
             activeTab = renderedSession == null ? Tab.CONNECTION : Tab.LIBRARY;
             pairCodeDraft = "";
-            Arrays.fill(scrollPositions, 0);
+            Arrays.fill(scrollPositions, null);
             showScreen();
         } else if (scroll == null) {
             showScreen();
@@ -249,7 +275,58 @@ public final class MainActivity extends Activity {
     }
 
     private void rememberScroll() {
-        if (scroll != null) scrollPositions[activeTab.ordinal()] = scroll.getScrollY();
+        if (scroll == null || scrollRestorePending) return;
+        int y = scroll.getScrollY();
+        // A taller viewport can clamp the requested position. Keep the anchor until we move.
+        if (y == lastRecordedScrollY) return;
+        scrollPositions[activeTab.ordinal()] = listingView == null
+                ? new ScrollPosition(y) : listingView.captureScroll(y);
+        lastRecordedScrollY = y;
+    }
+
+    private void restoreScroll() {
+        if (!scrollRestorePending || scroll == null || !scroll.isLaidOut()) return;
+        ScrollPosition position = scrollPositions[activeTab.ordinal()];
+        int y = position == null ? 0 : listingView == null
+                ? position.y : listingView.resolveScroll(position);
+        scroll.scrollTo(0, y);
+        lastRecordedScrollY = scroll.getScrollY();
+        scrollRestorePending = false;
+    }
+
+    private void resetScroll() {
+        scrollPositions[activeTab.ordinal()] = null;
+        scrollRestorePending = false;
+        lastRecordedScrollY = 0;
+        scroll.scrollTo(0, 0);
+    }
+
+    private static final class ScrollPosition {
+        final int y;
+        final int pageNumber;
+        final int resourceIndex;
+        final int rowOffset;
+
+        ScrollPosition(int y) {
+            this(y, 0, -1, 0);
+        }
+
+        ScrollPosition(int y, int pageNumber, int resourceIndex, int rowOffset) {
+            this.y = y;
+            this.pageNumber = pageNumber;
+            this.resourceIndex = resourceIndex;
+            this.rowOffset = rowOffset;
+        }
+
+        static ScrollPosition read(Bundle state, Tab tab) {
+            int[] values = state.getIntArray("position_" + tab.name());
+            if (values == null || values.length != 4) return null;
+            return new ScrollPosition(values[0], values[1], values[2], values[3]);
+        }
+
+        void save(Bundle state, Tab tab) {
+            state.putIntArray("position_" + tab.name(), new int[] { y, pageNumber, resourceIndex, rowOffset });
+        }
     }
 
     private void showScreen() {
@@ -268,10 +345,11 @@ public final class MainActivity extends Activity {
         newScroll.setFillViewport(true);
         if (Build.VERSION.SDK_INT >= 28) newScroll.setAccessibilityPaneTitle(activeTab.title);
         scroll = newScroll;
+        scrollRestorePending = true;
 
         content = column();
         int horizontal = dp(gutter());
-        content.setPadding(horizontal, dp(17), horizontal, dp(22));
+        content.setPadding(horizontal, dp(wideLayout ? 12 : 17), horizontal, dp(wideLayout ? 16 : 22));
         content.setFocusableInTouchMode(true);
         scroll.addView(content, new ScrollView.LayoutParams(MATCH, WRAP));
         viewport.removeAllViews();
@@ -290,11 +368,9 @@ public final class MainActivity extends Activity {
         }
 
         if (getCurrentFocus() == null) content.requestFocus();
-        int position = scrollPositions[activeTab.ordinal()];
-        if (position != 0) newScroll.post(() -> newScroll.scrollTo(0, position));
     }
 
-    private void buildConnectionHero(String subtitle) {
+    private LinearLayout buildConnectionPanels(String subtitle, String instructions) {
         LinearLayout panel = hero();
         LinearLayout introduction = row();
         LinearLayout details = weightedColumn(introduction);
@@ -306,22 +382,32 @@ public final class MainActivity extends Activity {
         iconParams.setMarginStart(dp(12));
         introduction.addView(glyph, iconParams);
         add(panel, introduction, 0);
-        add(content, panel, 0);
+        LinearLayout form = card(16);
+        if (wideLayout) {
+            if (!instructions.isEmpty()) add(panel, text(instructions, 14, colors.heroMuted), 14);
+            LinearLayout panels = row();
+            panels.setGravity(Gravity.TOP);
+            panels.addView(panel, new LinearLayout.LayoutParams(0, MATCH, 4));
+            LinearLayout.LayoutParams formParams = new LinearLayout.LayoutParams(0, MATCH, 6);
+            formParams.setMarginStart(dp(14));
+            panels.addView(form, formParams);
+            add(content, panels, 0);
+        } else {
+            add(content, panel, 0);
+            if (!instructions.isEmpty()) add(content, text(instructions, 14, colors.muted), 13);
+            add(content, form, 14);
+        }
+        return form;
     }
 
     private void buildPairing() {
-        buildConnectionHero("在同一局域网配对");
-        add(content, text("打开电脑端的「设置 → 手机连接」，开启服务后填入地址和配对码。", 14, colors.muted), 13);
-
-        LinearLayout form = card(16);
-        add(content, form, 14);
+        LinearLayout form = buildConnectionPanels("在同一局域网配对",
+                "打开电脑端的「设置 → 手机连接」，开启服务后填入地址和配对码。");
         address = entry("192.168.1.20:5566",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, 96);
         address.setText(MODEL.addressDraft);
         observeText(address, value -> MODEL.addressDraft = value);
         address.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        add(form, label("电脑地址", address), 0);
-        add(form, address, 5);
 
         pairCode = entry("6 位数字", InputType.TYPE_CLASS_NUMBER, 6);
         pairCode.setText(pairCodeDraft);
@@ -330,8 +416,20 @@ public final class MainActivity extends Activity {
         pairCode.setOnEditorActionListener((view, action, event) ->
                 view == pairCode && handleSubmit(action, event, pairButton));
         address.setNextFocusForwardId(pairCode.getId());
-        add(form, label("配对码", pairCode), 12);
-        add(form, pairCode, 5);
+
+        LinearLayout addressField = form;
+        LinearLayout codeField = form;
+        if (wideLayout) {
+            LinearLayout fields = row();
+            fields.setGravity(Gravity.TOP);
+            addressField = weightedColumn(fields, 3, 0);
+            codeField = weightedColumn(fields, 2, 12);
+            add(form, fields, 0);
+        }
+        add(addressField, label("电脑地址", address), 0);
+        add(addressField, address, 5);
+        add(codeField, label("配对码", pairCode), wideLayout ? 0 : 12);
+        add(codeField, pairCode, 5);
 
         pairButton = button("配对并连接", true, view -> {
             hideKeyboard();
@@ -352,8 +450,7 @@ public final class MainActivity extends Activity {
     }
 
     private void buildConnected() {
-        buildConnectionHero("当前电脑");
-        LinearLayout panel = card(16);
+        LinearLayout panel = buildConnectionPanels("当前电脑", "");
         add(panel, text("电脑地址", 13, colors.muted), 0);
         TextView connectedAddress = text(MODEL.session.address, 17, colors.ink);
         connectedAddress.setTypeface(MEDIUM);
@@ -362,7 +459,6 @@ public final class MainActivity extends Activity {
         pairStatus.setTextColor(colors.error);
         add(panel, pairStatus, 8);
         add(panel, button("断开连接", false, view -> MODEL.disconnect()), 12);
-        add(content, panel, 14);
     }
 
     private void buildLibrary() {
@@ -373,7 +469,10 @@ public final class MainActivity extends Activity {
         TextView summary = liveText();
         summary.setTextColor(colors.heroMuted);
         add(details, summary, 3);
-        refreshButton = button("刷新", false, view -> MODEL.reload(MODEL.library));
+        refreshButton = button("刷新", false, view -> {
+            resetScroll();
+            MODEL.reload(MODEL.library);
+        });
         refreshButton.setContentDescription("刷新资源");
         refreshButton.setTextColor(new ColorStateList(
                 new int[][] { new int[] { -android.R.attr.state_enabled }, new int[0] },
@@ -389,8 +488,8 @@ public final class MainActivity extends Activity {
 
     private void buildSearch() {
         add(content, heading("搜索", colors.ink), 0);
-        LinearLayout filterCard = card(14);
-        add(content, filterCard, 13);
+        LinearLayout filterCard = card(wideLayout ? 12 : 14);
+        add(content, filterCard, wideLayout ? 9 : 13);
 
         search = entry("输入资源名称", InputType.TYPE_CLASS_TEXT, MobileModel.QUERY_LIMIT);
         search.setText(MODEL.queryDraft);
@@ -398,15 +497,9 @@ public final class MainActivity extends Activity {
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setOnEditorActionListener((view, action, event) ->
                 view == search && handleSubmit(action, event, searchButton));
-        add(filterCard, label("资源名称", search), 0);
-
-        LinearLayout searchRow = row();
-        searchRow.addView(search, new LinearLayout.LayoutParams(0, WRAP, 1));
         searchButton = button("搜索", true, view -> submitSearch());
         LinearLayout.LayoutParams searchAction = new LinearLayout.LayoutParams(WRAP, WRAP);
         searchAction.setMarginStart(dp(8));
-        searchRow.addView(searchButton, searchAction);
-        add(filterCard, searchRow, 5);
 
         typeFilter = new Spinner(this, Spinner.MODE_DROPDOWN);
         typeFilter.setId(View.generateViewId());
@@ -436,15 +529,34 @@ public final class MainActivity extends Activity {
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        add(filterCard, label("资源类型", typeFilter), 10);
-        add(filterCard, typeFilter, 2);
+
+        LinearLayout searchRow = row();
+        if (wideLayout) {
+            searchRow.setGravity(Gravity.BOTTOM);
+            LinearLayout nameField = weightedColumn(searchRow, 3, 0);
+            add(nameField, label("资源名称", search), 0);
+            add(nameField, search, 5);
+            LinearLayout typeField = weightedColumn(searchRow, 2, 12);
+            add(typeField, label("资源类型", typeFilter), 0);
+            add(typeField, typeFilter, 5);
+            searchRow.addView(searchButton, searchAction);
+            add(filterCard, searchRow, 0);
+        } else {
+            add(filterCard, label("资源名称", search), 0);
+            searchRow.addView(search, new LinearLayout.LayoutParams(0, WRAP, 1));
+            searchRow.addView(searchButton, searchAction);
+            add(filterCard, searchRow, 5);
+            add(filterCard, label("资源类型", typeFilter), 10);
+            add(filterCard, typeFilter, 2);
+        }
         listingView = new ResultsView(MODEL.search, null);
     }
 
     private void submitSearch() {
         int selected = typeFilter.getSelectedItemPosition();
-        if (selected < 0) return;
+        if (selected < 0 || MODEL.search.loading) return;
         hideKeyboard();
+        resetScroll();
         MODEL.search(search.getText().toString(), selected);
     }
 
@@ -459,6 +571,8 @@ public final class MainActivity extends Activity {
         private final Button previous;
         private final Button next;
         private final TextView pageIndicator;
+        private final int columns = wideLayout ? 2 : 1;
+        private final List<View> resourceRows = new ArrayList<>();
         private final List<ResourcePreview> previews = new ArrayList<>();
         private final Rect visibleBounds = new Rect();
         private LanClient.Page paintedPage;
@@ -466,7 +580,7 @@ public final class MainActivity extends Activity {
         ResultsView(MobileModel.Listing listing, TextView heroSummary) {
             this.listing = listing;
             summary = heroSummary == null ? liveText() : heroSummary;
-            if (heroSummary == null) add(content, summary, 13);
+            if (heroSummary == null) add(content, summary, wideLayout ? 9 : 13);
 
             feedback = card(14);
             feedbackText = liveText();
@@ -476,7 +590,7 @@ public final class MainActivity extends Activity {
             add(content, feedback, 12);
 
             group = column();
-            group.setBackground(shape(colors.surface, colors.border, 17));
+            if (!wideLayout) group.setBackground(shape(colors.surface, colors.border, 17));
             add(content, group, heroSummary == null ? 8 : 13);
 
             pager = row();
@@ -492,7 +606,7 @@ public final class MainActivity extends Activity {
 
         private void changePage(int offset) {
             if (listing.page == null) return;
-            scroll.scrollTo(0, 0);
+            resetScroll();
             MODEL.goTo(listing, listing.page.number + offset);
         }
 
@@ -522,15 +636,9 @@ public final class MainActivity extends Activity {
             if (paintedPage != page) {
                 MODEL.covers.clearVisible();
                 previews.clear();
+                resourceRows.clear();
                 group.removeAllViews();
-                if (page != null) {
-                    for (LanClient.Resource resource : page.items) {
-                        if (group.getChildCount() > 0) {
-                            add(group, divider(RESOURCE_INSET + PREVIEW_SIZE + RESOURCE_GAP), 0);
-                        }
-                        add(group, resourceRow(resource, previews), 0);
-                    }
-                }
+                if (page != null) addResources(page.items);
                 paintedPage = page;
             }
             group.setVisibility(group.getChildCount() == 0 ? View.GONE : View.VISIBLE);
@@ -541,6 +649,49 @@ public final class MainActivity extends Activity {
                 next.setEnabled(page.number < page.pageCount);
                 pageIndicator.setText("第 " + page.number + " / " + page.pageCount + " 页");
             }
+        }
+
+        private void addResources(List<LanClient.Resource> items) {
+            for (int index = 0; index < items.size(); index += columns) {
+                View first = resourceRow(items.get(index), previews);
+                if (columns == 1) {
+                    if (index > 0) add(group, divider(RESOURCE_INSET + PREVIEW_SIZE + RESOURCE_GAP), 0);
+                    add(group, first, 0);
+                    resourceRows.add(first);
+                    continue;
+                }
+
+                LinearLayout pair = row();
+                pair.addView(first, new LinearLayout.LayoutParams(0, MATCH, 1));
+                View second = index + 1 < items.size()
+                        ? resourceRow(items.get(index + 1), previews) : new View(MainActivity.this);
+                LinearLayout.LayoutParams secondParams = new LinearLayout.LayoutParams(0, MATCH, 1);
+                secondParams.setMarginStart(dp(GRID_GAP));
+                pair.addView(second, secondParams);
+                add(group, pair, index == 0 ? 0 : GRID_GAP);
+                resourceRows.add(pair);
+            }
+        }
+
+        ScrollPosition captureScroll(int y) {
+            int localY = y - group.getTop();
+            if (paintedPage != null && localY >= 0) {
+                for (int index = 0; index < resourceRows.size(); index++) {
+                    View row = resourceRows.get(index);
+                    if (row.getBottom() > localY) {
+                        return new ScrollPosition(y, paintedPage.number, index * columns, localY - row.getTop());
+                    }
+                }
+            }
+            return new ScrollPosition(y);
+        }
+
+        int resolveScroll(ScrollPosition position) {
+            if (position.resourceIndex < 0) return position.y;
+            if (paintedPage == null || paintedPage.number != position.pageNumber
+                    || position.resourceIndex >= paintedPage.items.size()) return 0;
+            View row = resourceRows.get(position.resourceIndex / columns);
+            return group.getTop() + row.getTop() + Math.min(position.rowOffset, row.getHeight() - 1);
         }
 
         void renderPreviews() {
@@ -559,6 +710,7 @@ public final class MainActivity extends Activity {
     private LinearLayout resourceRow(LanClient.Resource resource, List<ResourcePreview> previews) {
         LinearLayout row = row();
         row.setPadding(dp(RESOURCE_INSET), dp(8), dp(RESOURCE_INSET), dp(8));
+        if (wideLayout) row.setBackground(shape(colors.surface, colors.border, 14));
 
         Icon icon = Icon.BOX;
         int fill = colors.neutralSurface;
@@ -731,8 +883,14 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout weightedColumn(LinearLayout parent) {
+        return weightedColumn(parent, 1, 0);
+    }
+
+    private LinearLayout weightedColumn(LinearLayout parent, int weight, int marginStart) {
         LinearLayout details = column();
-        parent.addView(details, new LinearLayout.LayoutParams(0, WRAP, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, WRAP, weight);
+        params.setMarginStart(dp(marginStart));
+        parent.addView(details, params);
         return details;
     }
 
@@ -886,7 +1044,11 @@ public final class MainActivity extends Activity {
     }
 
     private int gutter() {
-        return Math.max(18, (getResources().getConfiguration().screenWidthDp - 540) / 2);
+        return gutter(wideLayout ? WIDE_CONTENT_MAX_DP : 540);
+    }
+
+    private int gutter(int contentMaxWidth) {
+        return Math.max(18, (getResources().getConfiguration().screenWidthDp - contentMaxWidth) / 2);
     }
 
     private int dp(int value) {
