@@ -23,6 +23,7 @@ final class MobileModel {
             "无法连接电脑，请检查 Wi-Fi、电脑地址和手机连接开关。";
     private static final String RESPONSE_ERROR =
             "电脑返回了无法读取的内容，请确认电脑端 myhub 已更新。";
+    private static final String DEFAULT_THEME_PACK = "b";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
@@ -36,10 +37,17 @@ final class MobileModel {
     boolean disconnecting;
     boolean connectionUnavailable;
     LanClient.Session session;
+    String themePack = DEFAULT_THEME_PACK;
 
     String queryDraft = "";
     final Listing library = new Listing();
     final Listing search = new Listing();
+
+    LanClient.Resource detailResource;
+    LanClient.Detail detail;
+    boolean detailLoading;
+    String detailError = "";
+    private long detailRequest;
 
     static final class Listing {
         int typeIndex;
@@ -139,6 +147,13 @@ final class MobileModel {
         load(search, 1);
     }
 
+    void filterLibrary(int typeIndex) {
+        if (session == null || library.loading || typeIndex < 0 || typeIndex >= TYPES.length
+                || library.typeIndex == typeIndex) return;
+        library.typeIndex = typeIndex;
+        load(library, 1);
+    }
+
     void goTo(Listing listing, int number) {
         if (session == null || listing.loading || number < 1) return;
         load(listing, number);
@@ -170,6 +185,7 @@ final class MobileModel {
                         return;
                     }
                     connectionUnavailable = false;
+                    if (!result.themePack.isEmpty()) themePack = result.themePack;
                     listing.loading = false;
                     listing.page = result;
                     changed();
@@ -178,10 +194,7 @@ final class MobileModel {
                 main.post(() -> {
                     if (session != requestedSession) return;
                     if (error.status == 401) {
-                        clearLibrary();
-                        pairMessage = "连接已过期或已被电脑断开，请重新配对。";
-                        pairMessageIsError = true;
-                        changed();
+                        expireSession();
                         return;
                     }
                     libraryFailure(listing, requestedSession, error.status == 429
@@ -201,6 +214,74 @@ final class MobileModel {
         connectionUnavailable = true;
         listing.loading = false;
         listing.error = message;
+        changed();
+    }
+
+    void openDetail(LanClient.Resource resource) {
+        if (session == null || resource == null) return;
+        LanClient.Session requestedSession = session;
+        long request = ++detailRequest;
+        detailResource = resource;
+        detail = LanClient.Detail.summary(resource);
+        detailError = "";
+        detailLoading = !resource.resourceId.isEmpty();
+        changed();
+        if (!detailLoading) return;
+
+        network.execute(() -> {
+            try {
+                LanClient.Detail result = LanClient.detail(requestedSession, resource.resourceId);
+                main.post(() -> {
+                    if (!isCurrentDetail(requestedSession, request)) return;
+                    detailLoading = false;
+                    detail = result;
+                    connectionUnavailable = false;
+                    changed();
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> {
+                    if (!isCurrentDetail(requestedSession, request)) return;
+                    if (error.status == 401) {
+                        expireSession();
+                    } else {
+                        detailFailure(requestedSession, request, error.status == 404
+                                ? "资源详情暂不可用，请刷新资源列表。"
+                                : "暂时无法读取资源详情，请重试。");
+                    }
+                });
+            } catch (IOException error) {
+                main.post(() -> detailFailure(requestedSession, request, NETWORK_ERROR));
+            } catch (JSONException error) {
+                main.post(() -> detailFailure(requestedSession, request, RESPONSE_ERROR));
+            }
+        });
+    }
+
+    void retryDetail() {
+        if (!detailLoading && detailResource != null) openDetail(detailResource);
+    }
+
+    void closeDetail() {
+        if (detailResource == null) return;
+        clearDetail();
+        changed();
+    }
+
+    private boolean isCurrentDetail(LanClient.Session requestedSession, long request) {
+        return session == requestedSession && detailRequest == request;
+    }
+
+    private void detailFailure(LanClient.Session requestedSession, long request, String message) {
+        if (!isCurrentDetail(requestedSession, request)) return;
+        detailLoading = false;
+        detailError = message;
+        changed();
+    }
+
+    private void expireSession() {
+        clearLibrary();
+        pairMessage = "连接已过期或已被电脑断开，请重新配对。";
+        pairMessageIsError = true;
         changed();
     }
 
@@ -237,9 +318,19 @@ final class MobileModel {
         session = null;
         covers.setSession(null);
         connectionUnavailable = false;
+        themePack = DEFAULT_THEME_PACK;
         library.clear();
         search.clear();
         queryDraft = "";
+        clearDetail();
+    }
+
+    private void clearDetail() {
+        detailRequest++;
+        detailResource = null;
+        detail = null;
+        detailLoading = false;
+        detailError = "";
     }
 
     static String typeLabel(String type) {

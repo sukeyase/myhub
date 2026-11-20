@@ -12,6 +12,7 @@ const { RESOURCE_TABLES } = nodeRequire('../../electron/database/resource-table-
 const { createLanMobileHost, isLocalPeer } = nodeRequire('../../electron/lan/lan-server')
 const { createLanLibraryReader } = nodeRequire('../../electron/lan/lan-library')
 const { createLanCoverReader } = nodeRequire('../../electron/lan/lan-cover')
+const { createLanResourceReader } = nodeRequire('../../electron/lan/lan-catalog')
 const samplePng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5h0AAAAASUVORK5CYII=',
   'base64',
@@ -116,6 +117,78 @@ test('projects only bounded, authorized-scope resource metadata from read-only S
   }
 })
 
+test('reads the saved theme pack and sanitized details for a single canonical resource', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-detail-'))
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  try {
+    for (const table of ['settings', 'website', 'audio']) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    const save = (table: string, id: string, data: object) =>
+      database.prepare('INSERT OR REPLACE INTO "' + table + '" VALUES (?, ?)').run(id, JSON.stringify(data))
+    const website = {
+      name: 'N'.repeat(200),
+      tags: ['a'.repeat(100), true, ...Array(20).fill('demo')],
+      description: { value: 'D'.repeat(1100) },
+      resourcePath: { value: ' HTTPS://EXAMPLE.TEST:443/library?from=phone#preview ' },
+      coverPath: 'private-cover.png',
+    }
+    save('website', '1', website)
+    save('audio', '1', { name: 'Recording', resourceType: 'audioFolder', resourcePath: 'https://example.test/' })
+    save('settings', 'not-main', { appearance: { themeId: 'a' } })
+    const storage = { Database, resolveDatabasePath: () => databasePath }
+    const library = createLanLibraryReader({ ...storage, includeResourceReferences: true })
+    const detail = createLanResourceReader(storage)
+    const readList = () => library({ type: 'website', query: '', page: 1 })
+    const expected = { name: 'N'.repeat(180), tags: ['a'.repeat(80), ...Array(11).fill('demo')], type: 'website' }
+    expect(readList().themePack).toBe('b')
+    for (const [settings, themePack] of [
+      [{ appearance: { themeId: 'd' }, theme: 'a' }, 'd'],
+      [{ appearance: { themeId: 'auto' } }, 'a'],
+      [{ theme: 'light' }, 'a'],
+      [{ theme: 'd' }, 'd'],
+      [{ appearance: {}, theme: 'light' }, 'a'],
+      [{ appearance: { themeId: 'custom' }, theme: 'd' }, 'b'],
+    ] as const) {
+      save('settings', 'main', settings)
+      expect(readList().themePack).toBe(themePack)
+    }
+    const [{ resourceReference, ...summary }] = readList().items
+    expect(summary).toEqual(expected)
+    expect(detail(resourceReference)).toEqual({
+      ...expected,
+      description: 'D'.repeat(1000),
+      websiteUrl: 'https://example.test/library?from=phone#preview',
+    })
+    for (const resourcePath of [
+      'file:///C:/private/file.html',
+      'javascript:alert(1)',
+      'https://user:password@example.test/',
+      'https:\\\\example.test',
+      'https:///example.test',
+      'https://example.test/\0private',
+      'not a link',
+      'https://example.test/' + 'a'.repeat(2048),
+    ]) {
+      save('website', '1', { ...website, resourcePath })
+      expect(detail(resourceReference)).toEqual({ ...expected, description: 'D'.repeat(1000) })
+    }
+    expect(detail({ ...resourceReference, type: 'audioFolder' })).toEqual({
+      name: 'Recording', type: 'audioFolder', tags: [],
+    })
+    expect(detail({ ...resourceReference, type: 'audio' })).toBeNull()
+    expect(detail({ ...resourceReference, type: 'settings' })).toBeNull()
+    expect(detail({ ...resourceReference, databasePath: 'old-save.db' })).toBeNull()
+    database.prepare('DELETE FROM website WHERE id = ?').run('1')
+    expect(detail(resourceReference)).toBeNull()
+  } finally {
+    database.close()
+    unlinkSync(databasePath)
+    rmdirSync(directory)
+  }
+})
+
 test('lists and reads saved and registered local raster sources without following other cover locations', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-cover-'))
   const data = join(directory, 'SaveData')
@@ -184,6 +257,64 @@ test('lists and reads saved and registered local raster sources without followin
 
 const adapterHost = createLanMobileHost({ readLibrary: () => { throw new Error('not active') } })
 const networkAddress = adapterHost.status().interfaces[0]?.address
+
+test.skipIf(!networkAddress)('details require an explicit request and a live pairing while covers remain compatible', async () => {
+  const reference = { id: 'raw-row-id', type: 'website', databasePath: 'synthetic-library.db' }
+  const summary = { name: 'Web bookmark', type: 'website', tags: ['demo'] }
+  const details = { ...summary, description: 'Fixture description', websiteUrl: 'https://example.test/' }
+  let detailReads = 0
+  const host = createLanMobileHost({
+    readLibrary: () => ({
+      items: [{ ...summary, resourceReference: reference, coverReference: reference }],
+      total: 1,
+      page: 1,
+      pageSize: 24,
+      themePack: 'd',
+    }),
+    readResource: (source: typeof reference) => {
+      expect(source).toEqual(reference)
+      detailReads += 1
+      return { ...details, raw: reference }
+    },
+    readCover: () => samplePng,
+  })
+  try {
+    const start = await host.start({ address: networkAddress })
+    const address = start.url as string
+    const token = (await api(address, '/api/pair', { code: start.code })).body.token
+    const listing = await api(address, '/api/library', { token })
+    const [{ resourceId, coverId }] = listing.body.items
+    expect(resourceId).toMatch(/^[a-z0-9_-]{22}$/i)
+    expect(listing.body).toEqual({
+      items: [{ ...summary, resourceId, coverId }],
+      total: 1,
+      page: 1,
+      pageSize: 24,
+      themePack: 'd',
+    })
+    expect(detailReads).toBe(0)
+    const endpoint = '/api/resource/' + resourceId
+    expect((await api(address, endpoint)).status).toBe(401)
+    expect((await api(address, endpoint, { token, origin: address })).status).toBe(403)
+    expect((await api(address, endpoint, { token, host: 'different-host.test' })).status).toBe(403)
+    expect((await api(address, endpoint, { token, method: 'POST' })).status).toBe(405)
+    expect((await api(address, endpoint + '?path=raw-row-id', { token })).status).toBe(404)
+    expect((await api(address, '/api/resource/raw-row-id', { token })).status).toBe(404)
+    expect(detailReads).toBe(0)
+    const result = await api(address, endpoint, { token })
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual(details)
+    expect(detailReads).toBe(1)
+    expect((await api(address, '/api/cover/' + coverId, { token })).body).toEqual(samplePng)
+    expect((await api(address, '/api/library', { token })).body).toEqual(listing.body)
+    expect((await api(address, '/api/unpair', { token, method: 'POST' })).status).toBe(200)
+    expect((await api(address, endpoint, { token })).status).toBe(401)
+    const newToken = (await api(address, '/api/pair', { code: host.renewCode().code })).body.token
+    expect((await api(address, endpoint, { token: newToken })).status).toBe(404)
+  } finally {
+    await host.stop()
+  }
+})
 
 test('private IPv4 admission rejects loopback and unconfigured addresses', async () => {
   const host = createLanMobileHost({

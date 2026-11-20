@@ -43,6 +43,10 @@ $null = New-Item -ItemType Directory -Force -Path $classesDirectory, $dexDirecto
 
 $sourceDirectory = Join-Path $PSScriptRoot 'src/main'
 $compiledResources = Join-Path $buildDirectory 'resources.zip'
+$brandDirectory = Join-Path $buildDirectory 'brand-res'
+$brandDrawable = Join-Path $brandDirectory 'drawable-nodpi'
+$compiledBrand = Join-Path $buildDirectory 'brand.zip'
+$desktopLogo = Join-Path (Split-Path -Parent $PSScriptRoot) 'green-resources-manager/public/app-icon.png'
 $unsignedApk = Join-Path $buildDirectory 'unsigned.apk'
 $alignedApk = Join-Path $buildDirectory 'aligned.apk'
 $apkPath = Join-Path $buildDirectory 'myhub-mobile-0.1.0.apk'
@@ -51,13 +55,16 @@ $previousJavaHome = $env:JAVA_HOME
 $env:JAVA_HOME = $JavaHome
 
 try {
+    $null = New-Item -ItemType Directory -Path $brandDrawable
+    Copy-Item -LiteralPath $desktopLogo -Destination (Join-Path $brandDrawable 'myhub_icon.png')
     Invoke-NativeBuildTool $aapt2 @(
         'compile', '--dir', (Join-Path $sourceDirectory 'res'), '-o', $compiledResources
     )
+    Invoke-NativeBuildTool $aapt2 @('compile', '--dir', $brandDirectory, '-o', $compiledBrand)
     Invoke-NativeBuildTool $aapt2 @(
         'link', '-I', $platformJar, '--manifest', (Join-Path $sourceDirectory 'AndroidManifest.xml'),
         '--java', $javaDirectory, '--min-sdk-version', '26', '--target-sdk-version', '34',
-        '--version-code', '4', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources
+        '--version-code', '5', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources, $compiledBrand
     )
 
     $sourcePaths = @((Join-Path $sourceDirectory 'java'), $javaDirectory)

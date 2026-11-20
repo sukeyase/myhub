@@ -47,6 +47,7 @@ const backgroundProviderHandlers = require('./ipc/background-provider-handlers')
 const { createLanMobileHost } = require('./lan/lan-server')
 const { createLanLibraryReader } = require('./lan/lan-library')
 const { createLanCoverReader } = require('./lan/lan-cover')
+const { createLanResourceReader } = require('./lan/lan-catalog')
 const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
@@ -80,8 +81,11 @@ const lanCatalogStorage = {
   resolveDatabasePath: sqlite.getExistingDatabasePathForSnapshot,
 }
 const lanMobile = createLanMobileHost({
-  readLibrary: createLanLibraryReader({ ...lanCatalogStorage, includeCoverReferences: true }),
+  readLibrary: createLanLibraryReader({
+    ...lanCatalogStorage, includeCoverReferences: true, includeResourceReferences: true,
+  }),
   readCover: createLanCoverReader(lanCatalogStorage),
+  readResource: createLanResourceReader(lanCatalogStorage),
 })
 let lanMobileSuspended = false
 

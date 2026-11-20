@@ -11,6 +11,8 @@ import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -28,7 +30,7 @@ final class LanClient {
                     + ":([1-9][0-9]{0,4})/?",
             Pattern.CASE_INSENSITIVE);
     private static final int MAX_BODY_BYTES = 512 * 1024;
-    private static final Pattern COVER_ID = Pattern.compile("[A-Za-z0-9_-]{22}");
+    private static final Pattern PAIRED_HANDLE = Pattern.compile("[A-Za-z0-9_-]{22}");
 
     static String normalizeAddress(String input) {
         Matcher match = ADDRESS.matcher(input.trim());
@@ -74,8 +76,18 @@ final class LanClient {
         if (!response.optBoolean("ok")) throw new JSONException("Invalid unpair response");
     }
 
+    static Detail detail(Session session, String resourceId)
+            throws IOException, JSONException, ApiError {
+        if (!PAIRED_HANDLE.matcher(resourceId).matches()) {
+            throw new JSONException("Invalid resource identifier");
+        }
+        JSONObject response = request(session.address, "/api/resource/" + resourceId,
+                "GET", session.token, null);
+        return Detail.read(response);
+    }
+
     static byte[] cover(Session session, String coverId) throws IOException {
-        if (!COVER_ID.matcher(coverId).matches()) return null;
+        if (!PAIRED_HANDLE.matcher(coverId).matches()) return null;
         HttpURLConnection connection =
                 open(session.address, "/api/cover/" + coverId, "GET", session.token);
         connection.setRequestProperty("Accept", "image/png");
@@ -200,25 +212,85 @@ final class LanClient {
         final String type;
         final List<String> tags;
         final String coverId;
+        final String resourceId;
 
-        private Resource(String name, String type, List<String> tags, String coverId) {
+        private Resource(String name, String type, List<String> tags, String coverId,
+                         String resourceId) {
             this.name = name;
             this.type = type;
-            this.tags = Collections.unmodifiableList(tags);
+            this.tags = tags;
             this.coverId = coverId;
+            this.resourceId = resourceId;
         }
 
         private static Resource read(JSONObject object) throws JSONException {
-            JSONArray items = object.getJSONArray("tags");
-            List<String> tags = new ArrayList<>(items.length());
-            for (int index = 0; index < items.length(); index++) {
-                tags.add(items.getString(index));
-            }
-            Object value = object.opt("coverId");
-            String coverId = value instanceof String && COVER_ID.matcher((String) value).matches()
-                    ? (String) value : null;
-            return new Resource(object.getString("name"), object.getString("type"), tags, coverId);
+            String coverId = readHandle(object, "coverId");
+            String resourceId = readHandle(object, "resourceId");
+            return new Resource(object.getString("name"), object.getString("type"),
+                    readTags(object), coverId, resourceId == null ? "" : resourceId);
         }
+    }
+
+    static final class Detail {
+        final String name;
+        final String type;
+        final List<String> tags;
+        final String description;
+        final String websiteUrl;
+
+        private Detail(String name, String type, List<String> tags, String description,
+                       String websiteUrl) {
+            this.name = name;
+            this.type = type;
+            this.tags = tags;
+            this.description = description;
+            this.websiteUrl = websiteUrl;
+        }
+
+        static Detail summary(Resource resource) {
+            return new Detail(resource.name, resource.type, resource.tags, "", "");
+        }
+
+        private static Detail read(JSONObject object) throws JSONException {
+            String type = object.getString("type");
+            String url = "website".equals(type) ? safeWebsiteUrl(readText(object, "websiteUrl")) : "";
+            return new Detail(object.getString("name"), type, readTags(object),
+                    readText(object, "description"), url);
+        }
+    }
+
+    private static List<String> readTags(JSONObject object) throws JSONException {
+        JSONArray items = object.getJSONArray("tags");
+        List<String> tags = new ArrayList<>(items.length());
+        for (int index = 0; index < items.length(); index++) {
+            tags.add(items.getString(index));
+        }
+        return Collections.unmodifiableList(tags);
+    }
+
+    private static String readText(JSONObject object, String key) {
+        Object value = object.opt(key);
+        return value instanceof String ? (String) value : "";
+    }
+
+    private static String readHandle(JSONObject object, String key) {
+        String value = readText(object, key);
+        return PAIRED_HANDLE.matcher(value).matches() ? value : null;
+    }
+
+    private static String safeWebsiteUrl(String value) {
+        try {
+            URI address = new URI(value);
+            String scheme = address.getScheme();
+            if (("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && address.getHost() != null && address.getRawUserInfo() == null
+                    && (address.getPort() == -1 || (address.getPort() > 0 && address.getPort() <= 65535))) {
+                return address.toASCIIString();
+            }
+        } catch (URISyntaxException ignored) {
+            // Invalid or unsupported URLs have no mobile open action.
+        }
+        return "";
     }
 
     static final class Page {
@@ -226,12 +298,14 @@ final class LanClient {
         final int total;
         final int number;
         final int pageCount;
+        final String themePack;
 
-        private Page(List<Resource> items, int total, int number, int pageSize) {
+        private Page(List<Resource> items, int total, int number, int pageSize, String themePack) {
             this.items = Collections.unmodifiableList(items);
             this.total = total;
             this.number = number;
             this.pageCount = total == 0 ? 1 : (total - 1) / pageSize + 1;
+            this.themePack = themePack;
         }
 
         private static Page read(JSONObject object) throws JSONException {
@@ -248,7 +322,9 @@ final class LanClient {
             for (int index = 0; index < array.length(); index++) {
                 items.add(Resource.read(array.getJSONObject(index)));
             }
-            return new Page(items, total, page, pageSize);
+            String theme = readText(object, "themePack");
+            if (!"a".equals(theme) && !"b".equals(theme) && !"d".equals(theme)) theme = "";
+            return new Page(items, total, page, pageSize, theme);
         }
     }
 }

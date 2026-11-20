@@ -7,7 +7,7 @@ import android.graphics.Path;
 import android.view.View;
 
 final class IconView extends View {
-    enum Icon { LIBRARY, SEARCH, LINK, DEVICE, GAME, BOOK, IMAGE, VIDEO, AUDIO, WEB, BOX }
+    enum Icon { LIBRARY, SEARCH, LINK, DEVICE, GAME, BOOK, IMAGE, VIDEO, AUDIO, WEB, BOX, CHEVRON }
 
     private final Icon icon;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -96,6 +96,13 @@ final class IconView extends View {
                 canvas.drawRoundRect(4, 6, 20, 19, 2, 2, paint);
                 canvas.drawLine(4, 10, 20, 10, paint);
                 canvas.drawLine(10, 13.5f, 14, 13.5f, paint);
+                break;
+            case CHEVRON:
+                if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) {
+                    canvas.translate(24, 0);
+                    canvas.scale(-1, 1);
+                }
+                stroke(canvas, 9, 6, 15, 12, 9, 18);
                 break;
         }
         canvas.restore();
