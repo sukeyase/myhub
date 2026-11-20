@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStop() {
         started = false;
+        if (detailView != null) detailView.releasePlayback();
         MODEL.covers.detach(onCoversChanged);
         MODEL.detach(onStateChanged);
         super.onStop();
@@ -215,7 +216,7 @@ public final class MainActivity extends Activity {
 
         refreshButton = ui.button("", false, view -> {
             resetScroll();
-            MODEL.reload(MODEL.library);
+            MODEL.reload(activeTab == Tab.FAVORITES ? MODEL.favorites : MODEL.library);
         });
         refreshButton.setContentDescription("刷新资源");
         refreshButton.setTextColor(new ColorStateList(
@@ -254,6 +255,7 @@ public final class MainActivity extends Activity {
         boolean sessionChanged = renderedSession != MODEL.session;
         boolean themeChanged = !renderedTheme.equals(MODEL.themePack);
         boolean detailChanged = renderedDetailResource != MODEL.detailResource;
+        boolean favoritesUnavailable = activeTab == Tab.FAVORITES && !MODEL.favoritesEnabled;
         if (sessionChanged) {
             hideKeyboard();
             renderedSession = MODEL.session;
@@ -263,10 +265,12 @@ public final class MainActivity extends Activity {
         } else if (detailChanged || themeChanged) {
             rememberScroll();
         }
+        if (favoritesUnavailable) activeTab = MODEL.session == null ? Tab.CONNECTION : Tab.LIBRARY;
         if (sessionChanged || detailChanged) detailScrollY = 0;
         renderedDetailResource = MODEL.detailResource;
         if (themeChanged) applyTheme();
-        if (sessionChanged || detailChanged || scroll == null) showScreen();
+        if (sessionChanged || detailChanged || scroll == null || favoritesUnavailable) showScreen();
+        navigation.render(activeTab, MODEL.favoritesEnabled);
 
         boolean connected = MODEL.session != null;
         boolean unavailable = connected && MODEL.connectionUnavailable;
@@ -286,14 +290,17 @@ public final class MainActivity extends Activity {
             typeFilter.setEnabled(!MODEL.search.loading);
         }
         if (libraryFilters != null) libraryFilters.render(MODEL.library.typeIndex, !MODEL.library.loading);
-        refreshButton.setEnabled(!MODEL.library.loading);
+        refreshButton.setEnabled(!(activeTab == Tab.FAVORITES ? MODEL.favorites : MODEL.library).loading);
         if (listingView != null) listingView.render();
     }
 
     private void selectTab(Tab tab) {
+        if (tab == Tab.FAVORITES && !MODEL.favoritesEnabled) return;
+        boolean openFavorites = tab == Tab.FAVORITES && tab != activeTab;
         if (renderedDetailResource != null) {
             activeTab = tab;
             MODEL.closeDetail();
+            if (openFavorites) MODEL.showFavorites();
             return;
         }
         if (tab == activeTab) return;
@@ -301,7 +308,8 @@ public final class MainActivity extends Activity {
         hideKeyboard();
         activeTab = tab;
         showScreen();
-        render();
+        if (openFavorites && !MODEL.favorites.loading) MODEL.showFavorites();
+        else render();
     }
 
     private void rememberScroll() {
@@ -366,7 +374,7 @@ public final class MainActivity extends Activity {
 
     private void showScreen() {
         MODEL.covers.clearVisible();
-        navigation.select(activeTab);
+        if (detailView != null) detailView.releasePlayback();
         connectionView = null;
         search = null;
         typeFilter = null;
@@ -378,7 +386,8 @@ public final class MainActivity extends Activity {
         listingView = null;
         detailView = null;
         boolean feed = renderedDetailResource == null && activeTab != Tab.CONNECTION && MODEL.session != null;
-        refreshButton.setVisibility(feed && activeTab == Tab.LIBRARY ? View.VISIBLE : View.GONE);
+        refreshButton.setVisibility(feed && (activeTab == Tab.LIBRARY || activeTab == Tab.FAVORITES)
+                ? View.VISIBLE : View.GONE);
         ui.setStatus(headerSummary, "");
         ScrollView newScroll = new ScrollView(this);
         newScroll.setFillViewport(true);
@@ -399,7 +408,8 @@ public final class MainActivity extends Activity {
         viewport.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         if (renderedDetailResource != null) {
-            detailView = new ResourceViews.Detail(ui, renderedDetailResource, MODEL::closeDetail, MODEL::retryDetail);
+            detailView = new ResourceViews.Detail(ui, renderedDetailResource, MODEL::closeDetail,
+                    MODEL::retryDetail, MODEL::toggleFavorite, MODEL::mediaSessionExpired);
             ui.add(content, detailView, 0);
         } else if (activeTab == Tab.CONNECTION) {
             connectionView = new ConnectionView(ui, MODEL, wideLayout, pairCodeDraft,
@@ -413,6 +423,8 @@ public final class MainActivity extends Activity {
             ui.add(content, emptyCard(activeTab.icon), 14);
         } else if (activeTab == Tab.LIBRARY) {
             buildLibrary();
+        } else if (activeTab == Tab.FAVORITES) {
+            listingView = new ResultsView(MODEL.favorites, headerSummary);
         } else {
             buildSearch();
         }
@@ -581,9 +593,11 @@ public final class MainActivity extends Activity {
             } else if (page == null) {
                 message = "输入名称或选择类型，查找电脑上的资源。";
             } else {
-                summaryText = "共 " + page.total + " 项资源";
+                boolean favorites = listing == MODEL.favorites;
+                summaryText = "共 " + page.total + (favorites ? " 项收藏" : " 项资源");
                 if (page.total == 0) {
-                    message = library && listing.typeIndex == 0 ? "资源库暂无资源。" : "没有匹配的资源。";
+                    if (favorites) message = "暂无收藏。";
+                    else message = library && listing.typeIndex == 0 ? "资源库暂无资源。" : "没有匹配的资源。";
                 }
             }
             ui.setStatus(summary, summaryText);

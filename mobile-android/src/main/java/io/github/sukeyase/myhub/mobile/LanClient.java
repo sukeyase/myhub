@@ -1,5 +1,7 @@
 package io.github.sukeyase.myhub.mobile;
 
+import android.media.MediaDataSource;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -18,6 +20,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -62,11 +65,12 @@ final class LanClient {
         return new Session(address, token);
     }
 
-    static Page library(Session session, String query, String type, int page)
+    static Page library(Session session, String query, String type, int page, boolean favorites)
             throws IOException, JSONException, ApiError {
         String path = "/api/library?page=" + page
                 + "&q=" + URLEncoder.encode(query, "UTF-8")
                 + "&type=" + URLEncoder.encode(type, "UTF-8");
+        if (favorites) path += "&favorite=1";
         JSONObject response = request(session.address, path, "GET", session.token, null);
         return Page.read(response);
     }
@@ -78,12 +82,31 @@ final class LanClient {
 
     static Detail detail(Session session, String resourceId)
             throws IOException, JSONException, ApiError {
+        JSONObject response = request(session.address, resourcePath(resourceId),
+                "GET", session.token, null);
+        return Detail.read(response);
+    }
+
+    static boolean setFavorite(Session session, String resourceId, boolean favorite)
+            throws IOException, JSONException, ApiError {
+        JSONObject payload = new JSONObject();
+        payload.put("favorite", favorite);
+        JSONObject response = request(session.address, resourcePath(resourceId) + "/favorite",
+                "PUT", session.token, payload);
+        Object saved = response.opt("favorite");
+        if (!(saved instanceof Boolean)) throw new JSONException("Invalid favorite response");
+        return (Boolean) saved;
+    }
+
+    static MediaSource media(Session session, String resourceId, String kind) throws JSONException {
+        return new MediaSource(session, resourcePath(resourceId) + "/media", kind);
+    }
+
+    private static String resourcePath(String resourceId) throws JSONException {
         if (!PAIRED_HANDLE.matcher(resourceId).matches()) {
             throw new JSONException("Invalid resource identifier");
         }
-        JSONObject response = request(session.address, "/api/resource/" + resourceId,
-                "GET", session.token, null);
-        return Detail.read(response);
+        return "/api/resource/" + resourceId;
     }
 
     static byte[] cover(Session session, String coverId) throws IOException {
@@ -130,7 +153,7 @@ final class LanClient {
         connection.setRequestProperty("Accept", "application/json");
 
         try {
-            if ("POST".equals(method)) {
+            if ("POST".equals(method) || payload != null) {
                 byte[] bytes = payload == null ? new byte[0]
                         : payload.toString().getBytes(StandardCharsets.UTF_8);
                 if (payload != null) {
@@ -197,6 +220,147 @@ final class LanClient {
         }
     }
 
+    static final class MediaSource extends MediaDataSource {
+        private static final int CHUNK_SIZE = 512 * 1024;
+        private static final int MAX_CACHED_CHUNKS = 3;
+        private final Session session;
+        private final String path;
+        private final String kind;
+        // Extractors can alternate between metadata and samples at different offsets.
+        private final LinkedHashMap<Long, byte[]> chunks =
+                new LinkedHashMap<>(MAX_CACHED_CHUNKS, 1f, true);
+        private volatile boolean closed;
+        private volatile HttpURLConnection active;
+        volatile int httpStatus;
+        private long length = -1;
+        private InputStream stream;
+        private long streamOffset = -1;
+
+        private MediaSource(Session session, String path, String kind) {
+            this.session = session;
+            this.path = path;
+            this.kind = kind;
+        }
+
+        @Override
+        public synchronized long getSize() throws IOException {
+            if (closed) throw new InterruptedIOException();
+            if (length < 0) openStream(0);
+            return length;
+        }
+
+        @Override
+        public synchronized int readAt(long position, byte[] buffer, int offset, int size)
+                throws IOException {
+            if (size == 0) return 0;
+            long total = getSize();
+            if (position < 0 || position >= total) return -1;
+            int requested = (int) Math.min(size, total - position);
+            int copied = 0;
+            while (copied < requested) {
+                long start = position - position % CHUNK_SIZE;
+                byte[] chunk = chunks.get(start);
+                if (chunk == null) {
+                    if (chunks.size() == MAX_CACHED_CHUNKS) {
+                        chunks.remove(chunks.keySet().iterator().next());
+                    }
+                    int count = (int) Math.min(CHUNK_SIZE, total - start);
+                    chunk = readChunk(start, count);
+                    chunks.put(start, chunk);
+                }
+                int index = (int) (position - start);
+                int count = Math.min(requested - copied, chunk.length - index);
+                System.arraycopy(chunk, index, buffer, offset + copied, count);
+                position += count;
+                copied += count;
+            }
+            return copied;
+        }
+
+        private byte[] readChunk(long start, int count) throws IOException {
+            if (streamOffset != start) openStream(start);
+            byte[] buffer = new byte[count];
+            try {
+                try {
+                    fillChunk(buffer);
+                } catch (IOException error) {
+                    if (closed) throw error;
+                    // A paused stream can outlive the server's idle timeout. Retry from
+                    // the start of this chunk so partial reads never shift the media bytes.
+                    openStream(start);
+                    fillChunk(buffer);
+                }
+            } catch (IOException error) {
+                disconnect();
+                throw error;
+            }
+            streamOffset += count;
+            if (streamOffset == length) disconnect();
+            return buffer;
+        }
+
+        private void fillChunk(byte[] buffer) throws IOException {
+            int offset = 0;
+            while (offset < buffer.length) {
+                if (closed) throw new InterruptedIOException();
+                int received = stream.read(buffer, offset, buffer.length - offset);
+                if (received < 0) throw new IOException("Incomplete media response");
+                offset += received;
+            }
+        }
+
+        private void openStream(long start) throws IOException {
+            disconnect();
+            if (closed) throw new InterruptedIOException();
+            httpStatus = 0;
+            HttpURLConnection connection = open(session.address, path, "GET", session.token);
+            connection.setRequestProperty("Accept", kind + "/*");
+            connection.setRequestProperty("Accept-Encoding", "identity");
+            connection.setRequestProperty("Range", "bytes=" + start + "-");
+            active = connection;
+            try {
+                if (closed) throw new InterruptedIOException();
+                httpStatus = connection.getResponseCode();
+                String type = connection.getContentType();
+                if (httpStatus != HttpURLConnection.HTTP_PARTIAL
+                        || type == null || !type.startsWith(kind + "/")) {
+                    throw new IOException("Unexpected media response");
+                }
+                long remaining = connection.getContentLengthLong();
+                if (remaining <= 0 || remaining > Long.MAX_VALUE - start) {
+                    throw new IOException("Invalid media length");
+                }
+                long size = start + remaining;
+                String range = "bytes " + start + "-" + (size - 1) + "/" + size;
+                if (!range.equals(connection.getHeaderField("Content-Range"))
+                        || (length >= 0 && length != size)) {
+                    throw new IOException("Invalid media range");
+                }
+                stream = connection.getInputStream();
+                streamOffset = start;
+                length = size;
+            } catch (IOException error) {
+                disconnect();
+                throw error;
+            }
+        }
+
+        private void disconnect() {
+            HttpURLConnection connection = active;
+            active = null;
+            stream = null;
+            streamOffset = -1;
+            if (connection != null) connection.disconnect();
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+            HttpURLConnection connection = active;
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     static final class ApiError extends Exception {
         final int status;
         final String code;
@@ -237,25 +401,33 @@ final class LanClient {
         final List<String> tags;
         final String description;
         final String websiteUrl;
+        final Boolean favorite;
+        final String mediaKind;
 
         private Detail(String name, String type, List<String> tags, String description,
-                       String websiteUrl) {
+                       String websiteUrl, Boolean favorite, String mediaKind) {
             this.name = name;
             this.type = type;
             this.tags = tags;
             this.description = description;
             this.websiteUrl = websiteUrl;
+            this.favorite = favorite;
+            this.mediaKind = mediaKind;
         }
 
         static Detail summary(Resource resource) {
-            return new Detail(resource.name, resource.type, resource.tags, "", "");
+            return new Detail(resource.name, resource.type, resource.tags, "", "", null, "");
         }
 
         private static Detail read(JSONObject object) throws JSONException {
             String type = object.getString("type");
             String url = "website".equals(type) ? safeWebsiteUrl(readText(object, "websiteUrl")) : "";
+            Object favorite = object.opt("favorite");
+            String kind = readText(object, "mediaKind");
+            if (!"audio".equals(kind) && !"video".equals(kind)) kind = "";
             return new Detail(object.getString("name"), type, readTags(object),
-                    readText(object, "description"), url);
+                    readText(object, "description"), url,
+                    favorite instanceof Boolean ? (Boolean) favorite : null, kind);
         }
     }
 
@@ -299,13 +471,16 @@ final class LanClient {
         final int number;
         final int pageCount;
         final String themePack;
+        final boolean favoritesEnabled;
 
-        private Page(List<Resource> items, int total, int number, int pageSize, String themePack) {
+        private Page(List<Resource> items, int total, int number, int pageSize, String themePack,
+                     boolean favoritesEnabled) {
             this.items = Collections.unmodifiableList(items);
             this.total = total;
             this.number = number;
             this.pageCount = total == 0 ? 1 : (total - 1) / pageSize + 1;
             this.themePack = themePack;
+            this.favoritesEnabled = favoritesEnabled;
         }
 
         private static Page read(JSONObject object) throws JSONException {
@@ -324,7 +499,8 @@ final class LanClient {
             }
             String theme = readText(object, "themePack");
             if (!"a".equals(theme) && !"b".equals(theme) && !"d".equals(theme)) theme = "";
-            return new Page(items, total, page, pageSize, theme);
+            return new Page(items, total, page, pageSize, theme,
+                    Boolean.TRUE.equals(object.opt("favoritesEnabled")));
         }
     }
 }

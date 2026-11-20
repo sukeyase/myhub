@@ -47,7 +47,7 @@
   },
   "lanMobile": {
     "title": "与 Android 版 myhub 配对",
-    "networkTip": "让手机和电脑连接到同一局域网。",
+    "networkTip": "让手机和电脑连接到同一局域网。配对后可浏览、播放受支持的媒体，并修改资源收藏。",
     "checking": "正在检查",
     "unavailable": "此版本无法开启手机连接",
     "statusUnknown": "状态未知",

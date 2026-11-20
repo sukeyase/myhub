@@ -17,6 +17,27 @@ const { secureHandle } = require('../utils/ipc-gate')
 /** 广播事件名（渲染进程经 preload onResourceFavoriteChanged 订阅） */
 const FAVORITE_CHANGED_CHANNEL = 'resource-favorite-changed'
 
+function getFavoriteWindows() {
+  try {
+    const { BrowserWindow } = require('electron')
+    return BrowserWindow.getAllWindows()
+  } catch (_) {
+    return []
+  }
+}
+
+function broadcastFavoriteChanged(payload, getAllWindows = getFavoriteWindows) {
+  try {
+    for (const window of getAllWindows()) {
+      try {
+        if (!window.isDestroyed()) {
+          window.webContents.send(FAVORITE_CHANGED_CHANNEL, payload)
+        }
+      } catch (_) { /* Continue notifying the remaining windows. */ }
+    }
+  } catch (_) { /* A committed favorite remains successful. */ }
+}
+
 /**
  * 注册收藏相关 IPC
  * @param {Electron.IpcMain} ipcMain
@@ -24,14 +45,6 @@ const FAVORITE_CHANGED_CHANNEL = 'resource-favorite-changed'
  */
 function registerFavoritesIpcHandlers(ipcMain, deps = {}) {
   const validate = deps.validateSender || validateSenderFrame
-  const getAllWindows = deps.getAllWindows || (() => {
-    try {
-      const { BrowserWindow } = require('electron')
-      return BrowserWindow.getAllWindows()
-    } catch (_) {
-      return []
-    }
-  })
 
   secureHandle(ipcMain, 'favorites-list-resources', (event, input) => {
     if (!validate(event)) {
@@ -47,24 +60,10 @@ function registerFavoritesIpcHandlers(ipcMain, deps = {}) {
     }
     const result = repo.setFavorite(input)
     if (result && result.ok && result.data) {
-      // 广播完整身份（库内真实规范身份 + id + 新状态）；跳过已销毁窗口
-      const payload = {
-        resourceType: result.data.resourceType,
-        resourceId: result.data.resourceId,
-        isFavorite: result.data.isFavorite,
-      }
-      try {
-        for (const w of getAllWindows()) {
-          try {
-            if (!w.isDestroyed()) {
-              w.webContents.send(FAVORITE_CHANGED_CHANNEL, payload)
-            }
-          } catch (_) { /* 单窗口投递失败不影响其余窗口与主结果 */ }
-        }
-      } catch (_) { /* 广播失败不影响写入结果 */ }
+      broadcastFavoriteChanged(result.data, deps.getAllWindows)
     }
     return result
   })
 }
 
-module.exports = { registerFavoritesIpcHandlers, FAVORITE_CHANGED_CHANNEL }
+module.exports = { registerFavoritesIpcHandlers, broadcastFavoriteChanged, FAVORITE_CHANGED_CHANNEL }

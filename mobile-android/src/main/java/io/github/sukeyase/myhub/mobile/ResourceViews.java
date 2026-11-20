@@ -26,6 +26,7 @@ import android.widget.Toast;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
 
@@ -86,14 +87,24 @@ final class ResourceViews {
         private final MobileUi ui;
         private final TextView name;
         private final TextView type;
+        private final String resourceId;
+        private final LinearLayout mediaArea;
+        private final Consumer<LanClient.Session> onSessionExpired;
+        private final Button favorite;
+        private final TextView favoriteStatus;
         private final LinearLayout extra;
         private final TextView status;
         private final Button retry;
         private LanClient.Detail paintedDetail;
+        private MediaPlaybackView playback;
+        private Boolean paintedFavorite;
 
-        Detail(MobileUi ui, LanClient.Resource resource, Runnable onClose, Runnable onRetry) {
+        Detail(MobileUi ui, LanClient.Resource resource, Runnable onClose, Runnable onRetry,
+               Runnable onFavorite, Consumer<LanClient.Session> onSessionExpired) {
             super(ui.context);
             this.ui = ui;
+            this.resourceId = resource.resourceId;
+            this.onSessionExpired = onSessionExpired;
             setOrientation(VERTICAL);
             LinearLayout toolbar = ui.row();
             Button back = ui.button("返回", false, view -> onClose.run());
@@ -114,6 +125,15 @@ final class ResourceViews {
             type = ui.text(MobileModel.typeLabel(resource.type), 14, ui.colors.accentText);
             ui.add(title, type, 6);
             ui.add(panel, header, 0);
+            mediaArea = ui.column();
+            ui.add(panel, mediaArea, 12);
+            mediaArea.setVisibility(GONE);
+            favorite = ui.button("", false, view -> onFavorite.run());
+            favorite.setVisibility(GONE);
+            ui.add(panel, favorite, 8);
+            favoriteStatus = ui.liveText();
+            ui.setStatus(favoriteStatus, "");
+            ui.add(panel, favoriteStatus, 6);
             extra = ui.column();
             ui.add(panel, extra, 0);
             status = ui.liveText();
@@ -130,12 +150,42 @@ final class ResourceViews {
                 name.setText(displayName(detail.name));
                 type.setText(MobileModel.typeLabel(detail.type));
                 applyExtra(detail.tags, detail.description, detail.websiteUrl);
+                updatePlayback(model.session, detail.mediaKind);
                 paintedDetail = detail;
             }
+            Boolean value = model.detailFavorite;
+            favorite.setVisibility(value == null ? GONE : VISIBLE);
+            favorite.setEnabled(value != null && !model.favoriteSaving);
+            if (value != null && !value.equals(paintedFavorite)) {
+                boolean saved = value;
+                favorite.setText(saved ? "取消收藏" : "收藏");
+                ui.leadingIcon(favorite, saved ? Icon.STAR_FILLED : Icon.STAR_OUTLINE, 16, 6);
+                paintedFavorite = value;
+            }
+            favoriteStatus.setTextColor(model.favoriteError.isEmpty() ? ui.colors.muted : ui.colors.error);
+            ui.setStatus(favoriteStatus, model.favoriteSaving ? "正在保存收藏…" : model.favoriteError);
             boolean failed = !model.detailError.isEmpty();
             status.setTextColor(failed ? ui.colors.error : ui.colors.muted);
             ui.setStatus(status, model.detailLoading ? "正在读取详情…" : model.detailError);
             retry.setVisibility(failed && !model.detailLoading ? VISIBLE : GONE);
+        }
+
+        private void updatePlayback(LanClient.Session session, String kind) {
+            releasePlayback();
+            mediaArea.removeAllViews();
+            playback = null;
+            if (session == null || kind.isEmpty() || resourceId.isEmpty()) {
+                mediaArea.setVisibility(GONE);
+                return;
+            }
+            playback = new MediaPlaybackView(ui, session, resourceId, kind,
+                    () -> onSessionExpired.accept(session));
+            ui.add(mediaArea, playback, 0);
+            mediaArea.setVisibility(VISIBLE);
+        }
+
+        void releasePlayback() {
+            if (playback != null) playback.release();
         }
 
         private void applyExtra(List<String> tags, String description, String websiteUrl) {

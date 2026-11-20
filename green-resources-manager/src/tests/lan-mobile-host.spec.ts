@@ -23,9 +23,10 @@ type HttpResult = { status: number, body: any, headers: Record<string, unknown> 
 function api(
   base: string,
   path: string,
-  options: { code?: string, token?: string, host?: string, origin?: string, method?: string } = {},
+  options: { code?: string, token?: string, host?: string, origin?: string, method?: string, json?: unknown } = {},
 ): Promise<HttpResult> {
-  const json = options.code === undefined ? undefined : JSON.stringify({ code: options.code })
+  const json = options.json !== undefined ? JSON.stringify(options.json)
+    : options.code === undefined ? undefined : JSON.stringify({ code: options.code })
   const headers: Record<string, string | number> = {}
   if (json) {
     headers['Content-Type'] = 'application/json'
@@ -42,7 +43,7 @@ function api(
         const bytes = Buffer.concat(chunks)
         resolve({
           status: incoming.statusCode ?? 0,
-          body: incoming.headers['content-type'] === 'image/png' ? bytes : JSON.parse(bytes.toString('utf8')),
+          body: !bytes.length ? null : incoming.headers['content-type'] === 'image/png' ? bytes : JSON.parse(bytes.toString('utf8')),
           headers: incoming.headers,
         })
       })
@@ -447,6 +448,94 @@ test.skipIf(!networkAddress)('serves opaque PNG covers only to the session that 
     expect((await api(address, file, { token })).status).toBe(401)
     const newToken = (await api(address, '/api/pair', { code: host.renewCode().code })).body.token
     expect((await api(address, file, { token: newToken })).status).toBe(404)
+  } finally {
+    await host.stop()
+  }
+})
+
+test.skipIf(!networkAddress)('restricts phone actions to granted resource handles and aborts playback on unpair', async () => {
+  const resource = { name: 'Synthetic track', type: 'audio', tags: [] }
+  const reference = { id: 'test-track', type: 'audio', databasePath: 'isolated-test' }
+  let favorite = false
+  let mutations = 0
+  let mediaStarted: () => void
+  let mediaAborted: () => void
+  const started = new Promise<void>(resolve => { mediaStarted = resolve })
+  let mediaFinished: (wasAborted: boolean) => void
+  const finished = new Promise<boolean>(resolve => { mediaFinished = resolve })
+  const aborted = new Promise<void>(resolve => { mediaAborted = resolve })
+  const host = createLanMobileHost({
+    readLibrary: ({ favoriteOnly }: { favoriteOnly?: boolean }) => {
+      const items = !favoriteOnly || favorite ? [{ ...resource, resourceReference: reference }] : []
+      return { items, total: items.length, page: 1, pageSize: 24 }
+    },
+    readResource: () => resource,
+    readFavorite: () => favorite,
+    setFavorite: (target: typeof reference, value: boolean) => {
+      expect(target).toEqual(reference)
+      favorite = value
+      mutations += 1
+      return { favorite }
+    },
+    readMediaKind: () => 'audio',
+    serveMedia: ({ reference: target, signal, request: incoming, response }: {
+      reference: typeof reference,
+      signal: AbortSignal,
+      request: import('node:http').IncomingMessage,
+      response: import('node:http').ServerResponse,
+    }) => new Promise<boolean>(resolve => {
+      expect(target).toEqual(reference)
+      if (incoming.method === 'HEAD') {
+        response.once('close', () => {
+          mediaFinished(signal.aborted)
+          resolve(true)
+        })
+        response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': 64 })
+        response.end()
+        return
+      }
+      signal.addEventListener('abort', () => {
+        mediaAborted()
+        response.destroy()
+        resolve(true)
+      }, { once: true })
+      mediaStarted()
+    }),
+  })
+  try {
+    const initial = await host.start({ address: networkAddress })
+    const address = initial.url as string
+    const token = (await api(address, '/api/pair', { code: initial.code })).body.token
+    const list = await api(address, '/api/library', { token })
+    expect(list.body.favoritesEnabled).toBe(true)
+    const endpoint = '/api/resource/' + list.body.items[0].resourceId
+    expect((await api(address, endpoint, { token })).body).toEqual({
+      ...resource, favorite: false, mediaKind: 'audio',
+    })
+    const favorites = () => api(address, '/api/library?favorite=1', { token })
+    expect((await favorites()).body.total).toBe(0)
+    const put = { method: 'PUT', json: { favorite: true } }
+    expect((await api(address, endpoint + '/favorite', put)).status).toBe(401)
+    expect((await api(address, endpoint + '/favorite', { ...put, token, origin: address })).status).toBe(403)
+    expect((await api(address, endpoint + '/favorite', { ...put, token, json: { favorite: 'true' } })).status).toBe(400)
+    expect((await api(address, '/api/resource/AAAAAAAAAAAAAAAAAAAAAA/favorite', { ...put, token })).status).toBe(404)
+    expect(mutations).toBe(0)
+    expect((await api(address, endpoint + '/favorite', { ...put, token })).body).toEqual({ favorite: true })
+    expect((await favorites()).body.total).toBe(1)
+    expect((await api(address, endpoint + '/favorite', { ...put, token, json: { favorite: false } })).body)
+      .toEqual({ favorite: false })
+    expect((await favorites()).body.total).toBe(0)
+    expect((await api(address, endpoint + '/media')).status).toBe(401)
+    expect((await api(address, endpoint + '/media?path=private', { token })).status).toBe(404)
+
+    expect((await api(address, endpoint + '/media', { token, method: 'HEAD' })).status).toBe(200)
+    expect(await finished).toBe(false)
+    const interrupted = api(address, endpoint + '/media', { token }).catch(error => error)
+    await started
+    expect((await api(address, '/api/unpair', { method: 'POST', token })).status).toBe(200)
+    await aborted
+    expect(await interrupted).toBeInstanceOf(Error)
+    expect((await api(address, endpoint + '/media', { token })).status).toBe(401)
   } finally {
     await host.stop()
   }

@@ -47,7 +47,7 @@
   },
   "lanMobile": {
     "title": "與 Android 版 myhub 配對",
-    "networkTip": "讓手機和電腦連上同一個區域網路。",
+    "networkTip": "讓手機與電腦連上同一區域網路。配對後可瀏覽、播放支援的媒體，並修改資源收藏。",
     "checking": "正在檢查",
     "unavailable": "此版本無法啟用手機連線",
     "statusUnknown": "狀態未知",

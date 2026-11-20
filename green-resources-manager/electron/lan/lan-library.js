@@ -3,6 +3,7 @@ const { RESOURCE_TABLES } = require('../database/resource-table-map')
 const { COVER_FIELDS } = require('../utils/folder-cover-cache')
 const { LAN_RESOURCE_TYPES, projectCatalogItem, readLanThemePack, selectCatalogTable } = require('./lan-catalog')
 const { hasSavedCoverHint, hasOriginalImageHint } = require('./lan-cover')
+const { FAVORITE_FILTER_SQL } = require('./lan-favorites')
 const path = require('node:path')
 
 const PAGE_SIZE = 24
@@ -22,7 +23,7 @@ function createLanLibraryReader({
   includeCoverReferences = false,
   includeResourceReferences = false,
 }) {
-  return function readLanLibrary({ type, query, page }) {
+  return function readLanLibrary({ type, query, page, favoriteOnly = false }) {
     if (type && !LAN_RESOURCE_TYPES.has(type)) throw new Error('INVALID_RESOURCE_TYPE')
     const databasePath = resolveDatabasePath()
     const database = new Database(databasePath, { readonly: true, fileMustExist: true, timeout: 200 })
@@ -30,7 +31,8 @@ function createLanLibraryReader({
       const tables = type ? [identityToTableName(type)] : [...RESOURCE_TABLES]
       const from = ' FROM (' + tables.map(selectCatalogTable).join(' UNION ALL ') + ') WHERE type IS NOT NULL' +
         " AND typeof(name) = 'text' AND length(trim(name)) > 0" +
-        " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)"
+        " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)" +
+        (favoriteOnly ? FAVORITE_FILTER_SQL : '')
       const filters = { type, query }
       return database.transaction(() => {
         const { total } = database.prepare('SELECT COUNT(*) AS total' + from).get(filters)
