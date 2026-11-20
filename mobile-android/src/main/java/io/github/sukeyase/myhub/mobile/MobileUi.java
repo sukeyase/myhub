@@ -158,6 +158,12 @@ final class MobileUi {
         return button;
     }
 
+    void leadingIcon(TextView text, IconView.Icon icon, int size, int spacing) {
+        text.setCompoundDrawablesRelative(icon.drawable(context, dp(size)), null, null, null);
+        text.setCompoundDrawablePadding(dp(spacing));
+        text.setCompoundDrawableTintList(text.getTextColors());
+    }
+
     RippleDrawable actionBackground(int fill, int stroke, int foreground, int radius) {
         return action(fill, stroke, foreground, radius, false);
     }
@@ -168,11 +174,15 @@ final class MobileUi {
 
     private RippleDrawable action(int fill, int stroke, int foreground, int radius, boolean toggle) {
         StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] { -android.R.attr.state_enabled }, shape(colors.popover, stroke, radius));
-        states.addState(new int[] { android.R.attr.state_focused }, shape(fill, foreground, radius));
         if (toggle) {
-            states.addState(new int[] { android.R.attr.state_selected }, shape(colors.primarySoft, Color.TRANSPARENT, radius));
+            states.addState(new int[] { android.R.attr.state_selected, android.R.attr.state_focused },
+                    shape(colors.activeSurface, foreground, radius));
+            states.addState(new int[] { android.R.attr.state_selected },
+                    shape(colors.activeSurface, stroke, radius));
         }
+        states.addState(new int[] { -android.R.attr.state_enabled },
+                shape(toggle ? fill : colors.popover, stroke, radius));
+        states.addState(new int[] { android.R.attr.state_focused }, shape(fill, foreground, radius));
         states.addState(new int[0], shape(fill, stroke, radius));
         int ripple = (foreground & 0x00FFFFFF) | 0x24000000;
         return new RippleDrawable(ColorStateList.valueOf(ripple), states, shape(Color.WHITE, Color.TRANSPARENT, radius));

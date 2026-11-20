@@ -10,6 +10,8 @@ import android.widget.LinearLayout;
 
 import java.util.function.IntConsumer;
 
+import io.github.sukeyase.myhub.mobile.IconView.Icon;
+
 import static io.github.sukeyase.myhub.mobile.MobileUi.MEDIUM;
 import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
@@ -18,7 +20,7 @@ final class CategoryFilterView extends HorizontalScrollView {
     private int selectedIndex;
     private boolean revealSelection = true;
 
-    CategoryFilterView(MobileUi ui, String[] labels, IntConsumer onSelect) {
+    CategoryFilterView(MobileUi ui, IntConsumer onSelect) {
         super(ui.context);
         setHorizontalScrollBarEnabled(true);
         setScrollbarFadingEnabled(false);
@@ -29,23 +31,25 @@ final class CategoryFilterView extends HorizontalScrollView {
             setHorizontalScrollbarTrackDrawable(ui.shape(ui.colors.border, Color.TRANSPARENT, 2));
         }
 
-        choices = new Button[labels.length];
+        choices = new Button[MobileModel.TYPES.length];
         LinearLayout strip = ui.row();
         ColorStateList labelColors = new ColorStateList(
                 new int[][] { new int[] { android.R.attr.state_selected }, new int[0] },
-                new int[] { ui.colors.ink, ui.colors.muted });
-        for (int index = 0; index < labels.length; index++) {
+                new int[] { ui.colors.accentText, ui.colors.muted });
+        for (int index = 0; index < choices.length; index++) {
             int option = index;
-            Button choice = ui.button(labels[index], false, view -> {
+            Button choice = ui.button(MobileModel.TYPE_LABELS[index], false, view -> {
                 if (selectedIndex != option) onSelect.accept(option);
             });
             choice.setMinWidth(ui.dp(48));
             choice.setMinimumWidth(ui.dp(48));
+            choice.setTextSize(13);
             choice.setTextColor(labelColors);
+            ui.leadingIcon(choice, Icon.forResourceType(MobileModel.TYPES[index]), 15, 4);
             choice.setBackground(new InsetDrawable(ui.toggleBackground(
                     Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 8),
                     ui.dp(1), ui.dp(5), ui.dp(1), ui.dp(5)));
-            choice.setPaddingRelative(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
+            choice.setPaddingRelative(ui.dp(7), ui.dp(4), ui.dp(7), ui.dp(4));
             choice.setSingleLine(true);
             strip.addView(choice, new LinearLayout.LayoutParams(WRAP, WRAP));
             choices[index] = choice;

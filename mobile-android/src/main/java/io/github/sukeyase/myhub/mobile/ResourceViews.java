@@ -3,11 +3,18 @@ package io.github.sukeyase.myhub.mobile;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.text.TextUtils;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -38,22 +45,28 @@ final class ResourceViews {
             setOrientation(VERTICAL);
             setFocusable(true);
             if (Build.VERSION.SDK_INT >= 28) setScreenReaderFocusable(true);
-            setBackground(ui.actionBackground(ui.colors.surface, Color.TRANSPARENT, ui.colors.primary, 8));
+            setBackground(ui.shape(ui.colors.surface, Color.TRANSPARENT, 9));
+            setForeground(ui.actionBackground(Color.TRANSPARENT, ui.colors.border, ui.colors.primary, 9));
+            setClipToOutline(true);
             setOnClickListener(view -> onOpen.run());
 
-            cover = new Cover(ui, resource, 30, maxCoverHeight);
+            cover = new Cover(ui, resource, 27, maxCoverHeight);
             addView(cover, new LayoutParams(MATCH, WRAP));
             LinearLayout info = ui.column();
-            info.setPaddingRelative(ui.dp(5), ui.dp(4), ui.dp(5), ui.dp(4));
+            info.setPaddingRelative(ui.dp(7), ui.dp(4), ui.dp(7), ui.dp(4));
             TextView name = ui.text(displayName(resource.name), 15, ui.colors.ink);
             name.setTypeface(MEDIUM);
             name.setIncludeFontPadding(false);
             name.setMaxLines(2);
             name.setEllipsize(TextUtils.TruncateAt.END);
             ui.add(info, name, 0);
-            String metadata = MobileModel.typeLabel(resource.type);
-            if (!resource.tags.isEmpty()) metadata += " · " + String.join(" · ", resource.tags);
-            TextView type = ui.text(metadata, 12, ui.colors.muted);
+            String category = MobileModel.typeLabel(resource.type);
+            String tags = resource.tags.isEmpty() ? "" : " · " + String.join(" · ", resource.tags);
+            SpannableString metadata = new SpannableString(category + tags);
+            metadata.setSpan(new ForegroundColorSpan(ui.colors.accentText), 0, category.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            TextView type = ui.text("", 12, ui.colors.muted);
+            type.setText(metadata);
             type.setIncludeFontPadding(false);
             type.setMaxLines(1);
             type.setEllipsize(TextUtils.TruncateAt.END);
@@ -84,6 +97,7 @@ final class ResourceViews {
             setOrientation(VERTICAL);
             LinearLayout toolbar = ui.row();
             Button back = ui.button("返回", false, view -> onClose.run());
+            ui.leadingIcon(back, Icon.BACK, 16, 5);
             toolbar.addView(back, new LayoutParams(WRAP, WRAP));
             LayoutParams headingParams = new LayoutParams(0, WRAP, 1);
             headingParams.setMarginStart(ui.dp(12));
@@ -97,7 +111,7 @@ final class ResourceViews {
             LinearLayout title = ui.weightedColumn(header, 1, 14);
             name = ui.heading(displayName(resource.name), 21);
             ui.add(title, name, 0);
-            type = ui.text(MobileModel.typeLabel(resource.type), 14, ui.colors.muted);
+            type = ui.text(MobileModel.typeLabel(resource.type), 14, ui.colors.accentText);
             ui.add(title, type, 6);
             ui.add(panel, header, 0);
             extra = ui.column();
@@ -153,6 +167,7 @@ final class ResourceViews {
                         Toast.makeText(ui.context, "设备上没有可打开网站的应用。", Toast.LENGTH_SHORT).show();
                     }
                 });
+                ui.leadingIcon(open, Icon.LINK, 16, 6);
                 ui.add(extra, open, 14);
             }
         }
@@ -162,6 +177,9 @@ final class ResourceViews {
         final String coverId;
         private final IconView glyph;
         private final ImageView image;
+        private final GradientDrawable backdrop;
+        private final Paint motif = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int imageBackground;
         private final int maxHeight;
         private boolean hasImage;
 
@@ -173,12 +191,28 @@ final class ResourceViews {
             super(ui.context);
             coverId = resource.coverId;
             this.maxHeight = ui.dp(maxHeight);
+            imageBackground = ui.colors.primarySoft;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            setBackground(ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 8));
-            setClipToOutline(true);
+            setWillNotDraw(false);
+            Icon icon = Icon.forResourceType(resource.type);
+            int tone = coverTone(ui.colors.primary, icon);
+            backdrop = ui.shape(imageBackground, Color.TRANSPARENT, maxHeight == 0 ? 9 : 0);
+            backdrop.setOrientation(GradientDrawable.Orientation.TL_BR);
+            backdrop.setColors(new int[] {
+                    MobilePalette.mix(ui.colors.surface, tone, 8),
+                    MobilePalette.mix(ui.colors.surface, tone, 28)
+            });
+            setBackground(backdrop);
+            setClipToOutline(maxHeight == 0);
 
-            glyph = new IconView(ui.context, typeIcon(resource.type), ui.colors.primary, glyphSize);
-            addView(glyph, new LayoutParams(MATCH, MATCH));
+            motif.setStyle(Paint.Style.STROKE);
+            motif.setStrokeWidth(ui.dp(1));
+            motif.setColor((tone & 0x00FFFFFF) | 0x35000000);
+            glyph = new IconView(ui.context, icon, MobilePalette.mix(ui.colors.ink, tone, 45), glyphSize);
+            glyph.setBackground(ui.shape(MobilePalette.mix(ui.colors.surface, tone, 9),
+                    MobilePalette.mix(ui.colors.surface, tone, 32), 12));
+            int badgeSize = ui.dp(glyphSize + 16);
+            addView(glyph, new LayoutParams(badgeSize, badgeSize, Gravity.CENTER));
 
             image = new ImageView(ui.context);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -196,10 +230,27 @@ final class ResourceViews {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
 
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (hasImage) return;
+            float height = getHeight();
+            float centerX = getLayoutDirection() == LAYOUT_DIRECTION_RTL
+                    ? getWidth() * .16f : getWidth() * .84f;
+            canvas.save();
+            canvas.rotate(getLayoutDirection() == LAYOUT_DIRECTION_RTL ? -28f : 28f, centerX, height * .37f);
+            canvas.drawRoundRect(centerX - height * .26f, -height * .21f,
+                    centerX + height * .28f, height * .68f, height * .09f, height * .09f, motif);
+            canvas.drawRoundRect(centerX - height * .12f, -height * .10f,
+                    centerX + height * .42f, height * .79f, height * .09f, height * .09f, motif);
+            canvas.restore();
+        }
+
         private void show(Bitmap bitmap) {
             image.setImageBitmap(bitmap);
             image.setVisibility(VISIBLE);
             glyph.setVisibility(INVISIBLE);
+            backdrop.setColor(imageBackground);
             hasImage = true;
         }
     }
@@ -219,19 +270,17 @@ final class ResourceViews {
         return name.isEmpty() ? "未命名资源" : name;
     }
 
-    private static Icon typeIcon(String type) {
-        switch (type) {
-            case "games": return Icon.GAME;
-            case "software": return Icon.DEVICE;
-            case "manga":
-            case "novel": return Icon.BOOK;
-            case "singleImage": return Icon.IMAGE;
-            case "video":
-            case "videoFolder": return Icon.VIDEO;
-            case "audio":
-            case "audioFolder": return Icon.AUDIO;
-            case "website": return Icon.WEB;
-            default: return Icon.BOX;
+    private static int coverTone(int primary, Icon icon) {
+        switch (icon) {
+            case GAME:
+            case VIDEO:
+            case AUDIO: return MobilePalette.mix(primary, 0xFF9083A2, 52);
+            case MANGA:
+            case NOVEL:
+            case IMAGE: return MobilePalette.mix(primary, 0xFFB69072, 52);
+            case SOFTWARE:
+            case WEBSITE: return MobilePalette.mix(primary, 0xFF6E98A5, 52);
+            default: return primary;
         }
     }
 }

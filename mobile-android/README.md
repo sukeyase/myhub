@@ -1,6 +1,6 @@
 # myhub Android
 
-myhub 的原生 Android 客户端。可在同一局域网内配对桌面端，按名称搜索、按类型筛选和分页浏览资源。资源库和搜索使用以封面为主的多列卡片。卡片上有名称、类型和可用的预览图，缺图时显示类型图标。点开资源可查看桌面端提供的说明，网站资源可交给手机系统打开。配对后跟随桌面端 A/B/D 配色，亮暗模式跟随手机系统。会话和已加载的预览图保留在手机进程内存中。
+myhub 的原生 Android 客户端。可在同一局域网内配对桌面端，按名称搜索、按类型筛选和分页浏览资源。资源库和搜索使用以封面为主的多列卡片。卡片上有名称、类型和可用的预览图，缺图时使用跟随主题的类型封面。点开资源可查看桌面端提供的说明，网站资源可交给手机系统打开。配对后跟随桌面端 A/B/D 配色，亮暗模式跟随手机系统。会话和已加载的预览图保留在手机进程内存中。
 
 ## 使用
 
@@ -14,7 +14,7 @@ myhub 的原生 Android 客户端。可在同一局域网内配对桌面端，�
 
 ## 构建
 
-在 Windows 上使用 JDK 17、Android SDK Platform 34 和 Build Tools 34.0.0。脚本直接调用 SDK 和 JDK 工具，无需 Gradle 依赖。请从完整仓库运行脚本，构建时读取桌面端的 myhub 图标。
+在 Windows 上使用 JDK 17、Android SDK Platform 34 和 Build Tools 34.0.0。脚本直接调用 SDK 和 JDK 工具，无需 Gradle 依赖。请从完整仓库运行脚本，构建时从桌面端的图标注册表生成 Android 矢量图，并读取同一份 myhub 应用图标。
 
 ```powershell
 .\build-apk.ps1 -OutputDirectory 'E:\myhub-mobile-build' -JavaHome 'D:\jdk-17'
