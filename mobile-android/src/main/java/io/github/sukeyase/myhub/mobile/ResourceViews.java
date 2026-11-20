@@ -90,6 +90,7 @@ final class ResourceViews {
         private final String resourceId;
         private final LinearLayout mediaArea;
         private final Consumer<LanClient.Session> onSessionExpired;
+        private final Consumer<String> onPlayVideo;
         private final Button favorite;
         private final TextView favoriteStatus;
         private final LinearLayout extra;
@@ -100,11 +101,13 @@ final class ResourceViews {
         private Boolean paintedFavorite;
 
         Detail(MobileUi ui, LanClient.Resource resource, Runnable onClose, Runnable onRetry,
-               Runnable onFavorite, Consumer<LanClient.Session> onSessionExpired) {
+               Runnable onFavorite, Consumer<LanClient.Session> onSessionExpired,
+               Consumer<String> onPlayVideo) {
             super(ui.context);
             this.ui = ui;
             this.resourceId = resource.resourceId;
             this.onSessionExpired = onSessionExpired;
+            this.onPlayVideo = onPlayVideo;
             setOrientation(VERTICAL);
             LinearLayout toolbar = ui.row();
             Button back = ui.button("返回", false, view -> onClose.run());
@@ -178,9 +181,15 @@ final class ResourceViews {
                 mediaArea.setVisibility(GONE);
                 return;
             }
-            playback = new MediaPlaybackView(ui, session, resourceId, kind,
-                    () -> onSessionExpired.accept(session));
-            ui.add(mediaArea, playback, 0);
+            if ("video".equals(kind)) {
+                Button watch = ui.button("播放视频", true, view -> onPlayVideo.accept(resourceId));
+                ui.leadingIcon(watch, Icon.PLAY, 16, 6);
+                ui.add(mediaArea, watch, 0);
+            } else {
+                playback = new MediaPlaybackView(ui, session, resourceId,
+                        () -> onSessionExpired.accept(session));
+                ui.add(mediaArea, playback, 0);
+            }
             mediaArea.setVisibility(VISIBLE);
         }
 

@@ -4,14 +4,19 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -23,6 +28,7 @@ import java.util.Locale;
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
 
 import static io.github.sukeyase.myhub.mobile.MobileUi.MATCH;
+import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
 final class MediaPlaybackView extends LinearLayout implements TextureView.SurfaceTextureListener {
     private static final int PREPARE_TIMEOUT_MS = 16000;
@@ -38,7 +44,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private final TextView status;
     private final SeekBar progress;
     private final TextView times;
-    private final FrameLayout videoFrame;
+    private final VideoChrome videoChrome;
     private final TextureView video;
     private final Runnable prepareTimeout = () -> fail("加载超时，请检查电脑连接后重试。");
     private final Runnable tick = this::updateProgress;
@@ -55,19 +61,25 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private boolean finished;
     private boolean focused;
 
-    MediaPlaybackView(MobileUi ui, LanClient.Session session, String resourceId, String kind,
+    MediaPlaybackView(MobileUi ui, LanClient.Session session, String resourceId,
                       Runnable onSessionExpired) {
+        this(ui, session, resourceId, onSessionExpired, null, null, null);
+    }
+
+    MediaPlaybackView(MobileUi ui, LanClient.Session session, String resourceId,
+                      Runnable onSessionExpired, String title, Runnable onBack, Runnable fullscreen) {
         super(ui.context);
         this.ui = ui;
         this.session = session;
         this.resourceId = resourceId;
-        this.kind = kind;
+        boolean isVideo = title != null;
+        kind = isVideo ? "video" : "audio";
         this.onSessionExpired = onSessionExpired;
         setOrientation(VERTICAL);
         audioManager = ui.context.getSystemService(AudioManager.class);
         audioAttributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType("video".equals(kind) ? AudioAttributes.CONTENT_TYPE_MOVIE
+                .setContentType(isVideo ? AudioAttributes.CONTENT_TYPE_MOVIE
                         : AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -78,10 +90,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 })
                 .build();
 
-        playback = ui.button("", true, view -> togglePlayback());
-        ui.add(this, playback, 0);
         status = ui.liveText();
-        ui.add(this, status, 6);
         progress = new SeekBar(ui.context);
         progress.setContentDescription("播放进度");
         progress.setMinimumHeight(ui.dp(48));
@@ -106,47 +115,58 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 seek(seekBar.getProgress());
             }
         });
-        ui.add(this, progress, 0);
         times = ui.text("", 13, ui.colors.muted);
-        ui.add(this, times, 0);
 
-        if ("video".equals(kind)) {
-            videoFrame = new FrameLayout(ui.context);
-            videoFrame.setBackground(ui.shape(Color.BLACK, Color.TRANSPARENT, 8));
-            videoFrame.setClipToOutline(true);
-            videoFrame.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (isVideo) {
+            playback = null;
             video = new TextureView(ui.context);
+            video.setOpaque(false);
+            video.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             video.setSurfaceTextureListener(this);
-            videoFrame.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH));
-            int height = ui.context.getResources().getConfiguration().screenHeightDp;
-            LayoutParams params = new LayoutParams(MATCH, ui.dp(Math.min(224, Math.max(128, height / 3))));
-            params.topMargin = ui.dp(8);
-            addView(videoFrame, params);
-            videoFrame.setVisibility(GONE);
+            video.setVisibility(INVISIBLE);
+            videoChrome = new VideoChrome(title, onBack, fullscreen);
+            addView(videoChrome.frame, new LayoutParams(MATCH, MATCH));
         } else {
-            videoFrame = null;
+            videoChrome = null;
             video = null;
+            playback = ui.button("", true, view -> togglePlayback());
+            ui.add(this, playback, 0);
+            ui.add(this, status, 6);
+            ui.add(this, progress, 0);
+            ui.add(this, times, 0);
         }
         renderControls();
     }
 
+    void setVideoFullscreen(boolean landscape, boolean canRotate) {
+        videoChrome.setFullscreen(landscape, canRotate);
+    }
+
+    void setOverlayInsets(int left, int top, int right, int bottom) {
+        videoChrome.setInsets(left, top, right, bottom);
+    }
+
     private void togglePlayback() {
         if (preparing) return;
-        if (playing) {
-            pause();
-        } else if (player != null) {
+        if (playing) pause();
+        else play();
+    }
+
+    void play() {
+        if (preparing || playing) return;
+        if (player != null) {
             start();
+            return;
+        }
+        preparing = true;
+        showStatus("正在加载…", false);
+        renderControls();
+        postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS);
+        if (video == null) {
+            prepare(null);
         } else {
-            preparing = true;
-            showStatus("正在加载…", false);
-            renderControls();
-            postDelayed(prepareTimeout, PREPARE_TIMEOUT_MS);
-            if (videoFrame == null) {
-                prepare(null);
-            } else {
-                videoFrame.setVisibility(VISIBLE);
-                if (video.isAvailable()) prepare(video.getSurfaceTexture());
-            }
+            video.setVisibility(VISIBLE);
+            if (video.isAvailable()) prepare(video.getSurfaceTexture());
         }
     }
 
@@ -157,10 +177,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             MediaPlayer next = new MediaPlayer();
             player = next;
             next.setAudioAttributes(audioAttributes);
-            if (texture != null) {
-                surface = new Surface(texture);
-                next.setSurface(surface);
-            }
+            if (texture != null) attachSurface(texture);
             next.setOnPreparedListener(ready -> {
                 if (ready != player) return;
                 removeCallbacks(prepareTimeout);
@@ -279,16 +296,22 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     }
 
     private void renderControls() {
-        String playLabel = "video".equals(kind) ? "播放视频" : "播放音频";
-        if (playing) playback.setText("暂停");
-        else if (finished) playback.setText("重新播放");
-        else if (duration > 0) playback.setText("继续播放");
-        else playback.setText(playLabel);
-        ui.leadingIcon(playback, playing ? Icon.PAUSE : Icon.PLAY, 16, 6);
-        playback.setEnabled(!preparing);
+        String label = video == null ? "播放音频" : "播放视频";
+        if (playing) label = "暂停";
+        else if (finished) label = "重新播放";
+        else if (duration > 0) label = "继续播放";
+        if (videoChrome == null) {
+            playback.setText(label);
+            ui.leadingIcon(playback, playing ? Icon.PAUSE : Icon.PLAY, 16, 6);
+            playback.setEnabled(!preparing);
+        } else {
+            videoChrome.playback.setImageResource(playing ? R.drawable.myhub_pause : R.drawable.myhub_play);
+            videoChrome.playback.setContentDescription(label);
+            videoChrome.playback.setEnabled(!preparing);
+            videoChrome.frame.setKeepScreenOn(playing);
+        }
         progress.setVisibility(duration > 0 ? VISIBLE : GONE);
         times.setVisibility(duration > 0 ? VISIBLE : GONE);
-        if (videoFrame != null) videoFrame.setKeepScreenOn(playing);
     }
 
     private void showTime(int position) {
@@ -306,6 +329,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private void showStatus(String message, boolean error) {
         status.setTextColor(error ? ui.colors.error : ui.colors.muted);
         ui.setStatus(status, message);
+        if (error && videoChrome != null) videoChrome.setControlsVisible(true);
     }
 
     private void fail(String message) {
@@ -329,10 +353,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             source = null;
         }
         if (previous != null) previous.release();
-        if (surface != null) {
-            surface.release();
-            surface = null;
-        }
+        releaseSurface();
         abandonFocus();
         preparing = false;
         playing = false;
@@ -341,7 +362,10 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         duration = 0;
         videoWidth = 0;
         videoHeight = 0;
-        if (videoFrame != null) videoFrame.setVisibility(GONE);
+        if (video != null) {
+            video.setVisibility(INVISIBLE);
+            videoChrome.setControlsVisible(true);
+        }
         showStatus("", false);
         renderControls();
     }
@@ -364,7 +388,15 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
 
     @Override
     public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) {
-        prepare(texture);
+        if (player == null) prepare(texture);
+        else if (surface == null) {
+            try {
+                attachSurface(texture);
+                fitVideo();
+            } catch (IllegalStateException error) {
+                fail("播放画面已中断，请重试。");
+            }
+        }
     }
 
     @Override
@@ -374,11 +406,132 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
 
     @Override
     public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
-        if (player != null) release();
+        if (player != null) {
+            try {
+                player.setSurface(null);
+            } catch (IllegalStateException error) {
+                fail("播放画面已中断，请重试。");
+            }
+        }
+        releaseSurface();
         return true;
     }
 
     @Override
     public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+    }
+
+    private void attachSurface(SurfaceTexture texture) {
+        surface = new Surface(texture);
+        player.setSurface(surface);
+    }
+
+    private void releaseSurface() {
+        if (surface == null) return;
+        surface.release();
+        surface = null;
+    }
+
+    private final class VideoChrome {
+        private static final int EDGE_SHADE = 0xE8000000;
+        private static final int CONTROL_SHADE = 0xC0000000;
+        final FrameLayout frame = new FrameLayout(ui.context);
+        final View toggleControls = new View(ui.context);
+        final LinearLayout top = ui.row();
+        final LinearLayout bottom = ui.column();
+        final LinearLayout transport = ui.row();
+        final ImageButton playback = button(MediaPlaybackView.this::togglePlayback);
+        final ImageButton fullscreen;
+        boolean controlsVisible;
+
+        VideoChrome(String title, Runnable onBack, Runnable onFullscreen) {
+            int target = ui.dp(48);
+            frame.setBackgroundColor(Color.BLACK);
+            frame.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH));
+            toggleControls.setFocusable(true);
+            toggleControls.setOnClickListener(view -> setControlsVisible(!controlsVisible));
+            frame.addView(toggleControls, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+            top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] { EDGE_SHADE, CONTROL_SHADE, Color.TRANSPARENT }));
+            ImageButton back = button(onBack);
+            back.setImageResource(R.drawable.myhub_chevron_left);
+            back.setContentDescription("返回资源详情");
+            top.addView(back, new LayoutParams(target, target));
+            TextView heading = ui.text(title, 16, Color.WHITE);
+            heading.setTypeface(MobileUi.MEDIUM);
+            heading.setMaxLines(1);
+            heading.setEllipsize(TextUtils.TruncateAt.END);
+            LayoutParams headingParams = new LayoutParams(0, WRAP, 1);
+            headingParams.setMarginStart(ui.dp(10));
+            top.addView(heading, headingParams);
+            frame.addView(top, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
+
+            status.setGravity(Gravity.CENTER);
+            status.setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9));
+            status.setBackground(ui.shape(0xEA121212, Color.TRANSPARENT, 10));
+            FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
+            statusParams.setMarginStart(ui.dp(24));
+            statusParams.setMarginEnd(ui.dp(24));
+            frame.addView(status, statusParams);
+
+            bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                    new int[] { EDGE_SHADE, CONTROL_SHADE, Color.TRANSPARENT }));
+            progress.setProgressBackgroundTintList(ColorStateList.valueOf(0xFFB0B0B0));
+            bottom.addView(progress, new LayoutParams(MATCH, target));
+            transport.addView(playback, new LayoutParams(target, target));
+            times.setTextColor(Color.WHITE);
+            times.setSingleLine(true);
+            times.setPaddingRelative(ui.dp(8), 0, ui.dp(8), 0);
+            transport.addView(times, new LayoutParams(WRAP, WRAP));
+            fullscreen = button(onFullscreen);
+            transport.addView(fullscreen, new LayoutParams(target, target));
+            bottom.addView(transport, new LayoutParams(MATCH, WRAP));
+            frame.addView(bottom, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+            setInsets(0, 0, 0, 0);
+            setFullscreen(false, true);
+            setControlsVisible(true);
+        }
+
+        private ImageButton button(Runnable onClick) {
+            ImageButton button = new ImageButton(ui.context);
+            button.setPadding(0, 0, 0, 0);
+            button.setScaleType(ImageButton.ScaleType.CENTER);
+            button.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+            button.setBackground(ui.actionBackground(0xB51A1A1A, Color.TRANSPARENT, Color.WHITE, 24));
+            button.setOnClickListener(view -> onClick.run());
+            return button;
+        }
+
+        void setFullscreen(boolean landscape, boolean canRotate) {
+            fullscreen.setImageResource(landscape ? R.drawable.myhub_fullscreen_exit
+                    : R.drawable.myhub_fullscreen_enter);
+            fullscreen.setContentDescription(landscape ? "退出全屏" : "全屏播放");
+            fullscreen.setVisibility(canRotate ? VISIBLE : GONE);
+
+            boolean progressInTransport = progress.getParent() == transport;
+            if (landscape && !progressInTransport) {
+                bottom.removeView(progress);
+                transport.addView(progress, 1, new LayoutParams(0, ui.dp(48), 1));
+            } else if (!landscape && progressInTransport) {
+                transport.removeView(progress);
+                bottom.addView(progress, 0, new LayoutParams(MATCH, ui.dp(48)));
+            }
+            ((LayoutParams) times.getLayoutParams()).weight = landscape ? 0 : 1;
+            times.requestLayout();
+        }
+
+        void setInsets(int left, int topInset, int right, int bottomInset) {
+            int gutter = ui.dp(12);
+            top.setPadding(gutter + left, ui.dp(6) + topInset, gutter + right, ui.dp(6));
+            bottom.setPadding(gutter + left, 0, gutter + right, ui.dp(8) + bottomInset);
+        }
+
+        void setControlsVisible(boolean visible) {
+            controlsVisible = visible;
+            top.setVisibility(visible ? VISIBLE : INVISIBLE);
+            bottom.setVisibility(visible ? VISIBLE : INVISIBLE);
+            toggleControls.setContentDescription(visible ? "隐藏播放控件" : "显示播放控件");
+        }
     }
 }

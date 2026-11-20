@@ -165,6 +165,17 @@ public final class MainActivity extends Activity {
         else selectTab(home);
     }
 
+    static VideoPlayerActivity.VideoResource resolveVideo(String resourceId) {
+        if (MODEL.session == null || MODEL.detailResource == null || MODEL.detail == null
+                || !MODEL.detailResource.resourceId.equals(resourceId)
+                || !"video".equals(MODEL.detail.mediaKind)) return null;
+        return new VideoPlayerActivity.VideoResource(MODEL.session, MODEL.detail.name, MODEL.themePack);
+    }
+
+    static void videoSessionExpired(LanClient.Session session) {
+        MODEL.mediaSessionExpired(session);
+    }
+
     private void applyTheme() {
         renderedTheme = MODEL.themePack;
         colors = MobilePalette.of(renderedTheme, dark);
@@ -409,7 +420,8 @@ public final class MainActivity extends Activity {
 
         if (renderedDetailResource != null) {
             detailView = new ResourceViews.Detail(ui, renderedDetailResource, MODEL::closeDetail,
-                    MODEL::retryDetail, MODEL::toggleFavorite, MODEL::mediaSessionExpired);
+                    MODEL::retryDetail, MODEL::toggleFavorite, MODEL::mediaSessionExpired,
+                    resourceId -> startActivity(VideoPlayerActivity.intent(this, resourceId)));
             ui.add(content, detailView, 0);
         } else if (activeTab == Tab.CONNECTION) {
             connectionView = new ConnectionView(ui, MODEL, wideLayout, pairCodeDraft,
