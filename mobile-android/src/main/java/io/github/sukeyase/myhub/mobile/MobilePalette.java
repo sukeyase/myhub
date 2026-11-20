@@ -4,7 +4,7 @@ import android.graphics.Color;
 
 final class MobilePalette {
     final int background, surface, popover, input, border, inputBorder, ink, muted, primary;
-    final int onPrimary, primarySoft, error, errorSurface;
+    final int onPrimary, primarySoft, accentText, activeSurface, error, errorSurface;
 
     private MobilePalette(
             boolean dark, int background, int surface, int popover, int input,
@@ -21,6 +21,8 @@ final class MobilePalette {
         this.primary = primary;
         this.onPrimary = onPrimary;
         this.primarySoft = mix(surface, primary, primaryPercent);
+        this.accentText = mix(ink, primary, 50);
+        this.activeSurface = mix(surface, primary, primaryPercent + 7);
         this.error = dark ? 0xFFFFB6AA : 0xFF943B2F;
         this.errorSurface = mix(surface, error, 16);
     }
@@ -49,7 +51,7 @@ final class MobilePalette {
         }
     }
 
-    private static int mix(int base, int color, int percent) {
+    static int mix(int base, int color, int percent) {
         int basePercent = 100 - percent;
         return Color.rgb(
                 (Color.red(base) * basePercent + Color.red(color) * percent) / 100,

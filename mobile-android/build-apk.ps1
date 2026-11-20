@@ -57,6 +57,8 @@ $env:JAVA_HOME = $JavaHome
 try {
     $null = New-Item -ItemType Directory -Path $brandDrawable
     Copy-Item -LiteralPath $desktopLogo -Destination (Join-Path $brandDrawable 'myhub_icon.png')
+    $iconRegistry = Join-Path (Split-Path -Parent $PSScriptRoot) 'green-resources-manager/src/assets/icons/icon-data.json'
+    & (Join-Path $PSScriptRoot 'write-desktop-icon-resources.ps1') -RegistryPath $iconRegistry -OutputDirectory (Join-Path $brandDirectory 'drawable')
     Invoke-NativeBuildTool $aapt2 @(
         'compile', '--dir', (Join-Path $sourceDirectory 'res'), '-o', $compiledResources
     )
@@ -64,7 +66,7 @@ try {
     Invoke-NativeBuildTool $aapt2 @(
         'link', '-I', $platformJar, '--manifest', (Join-Path $sourceDirectory 'AndroidManifest.xml'),
         '--java', $javaDirectory, '--min-sdk-version', '26', '--target-sdk-version', '34',
-        '--version-code', '6', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources, $compiledBrand
+        '--version-code', '7', '--version-name', '0.1.0', '-o', $unsignedApk, $compiledResources, $compiledBrand
     )
 
     $sourcePaths = @((Join-Path $sourceDirectory 'java'), $javaDirectory)

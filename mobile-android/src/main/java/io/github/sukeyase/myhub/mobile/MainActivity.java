@@ -185,6 +185,7 @@ public final class MainActivity extends Activity {
         header.addView(logo, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
         TextView brand = ui.heading("myhub", 19);
         brand.setSingleLine(true);
+        brand.setLetterSpacing(-0.015f);
         LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(WRAP, WRAP);
         brandParams.setMarginStart(ui.dp(6));
         header.addView(brand, brandParams);
@@ -212,16 +213,18 @@ public final class MainActivity extends Activity {
         connectionBadge.addView(connectionLabel, badgeLabel);
         header.addView(connectionBadge, new LinearLayout.LayoutParams(WRAP, WRAP));
 
-        refreshButton = ui.button("刷新", false, view -> {
+        refreshButton = ui.button("", false, view -> {
             resetScroll();
             MODEL.reload(MODEL.library);
         });
         refreshButton.setContentDescription("刷新资源");
-        refreshButton.setMinWidth(ui.dp(48));
-        refreshButton.setMinimumWidth(ui.dp(48));
-        refreshButton.setPaddingRelative(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4));
+        refreshButton.setTextColor(new ColorStateList(
+                new int[][] { new int[] { -android.R.attr.state_enabled }, new int[0] },
+                new int[] { colors.muted, colors.accentText }));
+        ui.leadingIcon(refreshButton, Icon.REFRESH, 20, 0);
+        refreshButton.setPaddingRelative(ui.dp(14), 0, ui.dp(14), 0);
         refreshButton.setBackground(ui.actionBackground(colors.surface, Color.TRANSPARENT, colors.primary, 8));
-        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(WRAP, WRAP);
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(ui.dp(48), WRAP);
         refreshParams.setMarginStart(ui.dp(4));
         header.addView(refreshButton, refreshParams);
         ui.add(shell, header, 0);
@@ -267,7 +270,7 @@ public final class MainActivity extends Activity {
 
         boolean connected = MODEL.session != null;
         boolean unavailable = connected && MODEL.connectionUnavailable;
-        int color = unavailable ? colors.error : colors.muted;
+        int color = unavailable ? colors.error : connected ? colors.accentText : colors.muted;
         connectionBadge.setBackground(ui.shape(unavailable ? colors.errorSurface
                 : connected ? colors.primarySoft : colors.popover, Color.TRANSPARENT, 8));
         connectionDot.setBackground(ui.shape(connected && !unavailable ? colors.primary : color,
@@ -418,7 +421,7 @@ public final class MainActivity extends Activity {
     }
 
     private void buildLibrary() {
-        libraryFilters = new CategoryFilterView(ui, MobileModel.TYPE_LABELS, typeIndex -> {
+        libraryFilters = new CategoryFilterView(ui, typeIndex -> {
             if (MODEL.library.loading) return;
             resetScroll();
             MODEL.filterLibrary(typeIndex);
@@ -441,6 +444,7 @@ public final class MainActivity extends Activity {
         search.setOnEditorActionListener((view, action, event) ->
                 view == search && ui.handleSubmit(action, event, searchButton));
         searchButton = ui.button("搜索", true, view -> submitSearch());
+        ui.leadingIcon(searchButton, Icon.SEARCH, 16, 6);
         LinearLayout.LayoutParams searchAction = new LinearLayout.LayoutParams(WRAP, WRAP);
         searchAction.setMarginStart(ui.dp(8));
 

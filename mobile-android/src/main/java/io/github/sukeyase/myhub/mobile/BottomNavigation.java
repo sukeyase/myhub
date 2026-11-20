@@ -71,7 +71,7 @@ final class BottomNavigation extends LinearLayout {
             setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 8));
 
             icon = new IconView(ui.context, tab.icon, ui.colors.muted, 20);
-            addView(icon, new LayoutParams(ui.dp(44), ui.dp(22)));
+            addView(icon, new LayoutParams(ui.dp(46), ui.dp(22)));
             label = ui.text(tab.title, 12, ui.colors.muted);
             label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             label.setGravity(Gravity.CENTER);
@@ -80,9 +80,9 @@ final class BottomNavigation extends LinearLayout {
 
         void setActive(boolean active) {
             setSelected(active);
-            int foreground = active ? ui.colors.ink : ui.colors.muted;
-            icon.setColor(active ? ui.colors.primary : foreground);
-            icon.setBackground(active ? ui.shape(ui.colors.primarySoft, Color.TRANSPARENT, 10) : null);
+            int foreground = active ? ui.colors.accentText : ui.colors.muted;
+            icon.setColor(foreground);
+            icon.setBackground(active ? ui.shape(ui.colors.activeSurface, Color.TRANSPARENT, 11) : null);
             label.setTextColor(foreground);
             label.setTypeface(active ? MEDIUM : Typeface.DEFAULT);
         }
