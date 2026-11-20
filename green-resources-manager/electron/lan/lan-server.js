@@ -10,7 +10,7 @@ const SESSION_TTL = 12 * 60 * 60 * 1000
 const MAX_ATTEMPTS = 8
 const MAX_SESSIONS = 8
 const MAX_BODY_BYTES = 1024
-const MAX_COVER_REFERENCES = 192
+const MAX_SESSION_REFERENCES = 192
 
 function ipNumber(address) {
   return address.split('.').reduce((total, part) => (total << 8) | Number(part), 0)
@@ -56,21 +56,21 @@ function send(response, status, data) {
   return sendBody(response, status, JSON.stringify(data), 'application/json; charset=utf-8')
 }
 
-function registerCoverReference(covers, reference) {
-  for (const [id, previous] of covers) {
+function registerReference(references, reference) {
+  for (const [id, previous] of references) {
     if (previous.id === reference.id && previous.type === reference.type &&
         previous.databasePath === reference.databasePath) {
-      covers.delete(id)
-      covers.set(id, reference)
+      references.delete(id)
+      references.set(id, reference)
       return id
     }
   }
   let id
   do {
     id = randomBytes(16).toString('base64url')
-  } while (covers.has(id))
-  covers.set(id, reference)
-  if (covers.size > MAX_COVER_REFERENCES) covers.delete(covers.keys().next().value)
+  } while (references.has(id))
+  references.set(id, reference)
+  if (references.size > MAX_SESSION_REFERENCES) references.delete(references.keys().next().value)
   return id
 }
 
@@ -109,7 +109,7 @@ function libraryFilter(params) {
   return { type, query, page, pageSize: PAGE_SIZE }
 }
 
-function createLanMobileHost({ readLibrary, readCover, getInterfaces = networkInterfaces, now = Date.now }) {
+function createLanMobileHost({ readLibrary, readCover, readResource, getInterfaces = networkInterfaces, now = Date.now }) {
   let current = null
   const failure = error => ({ ok: false, error })
 
@@ -170,7 +170,9 @@ function createLanMobileHost({ readLibrary, readCover, getInterfaces = networkIn
     if (existingToken) state.sessions.delete(existingToken)
     state.code = null
     const token = randomBytes(32).toString('base64url')
-    state.sessions.set(token, { address, expiresAt: now() + SESSION_TTL, covers: new Map() })
+    state.sessions.set(token, {
+      address, expiresAt: now() + SESSION_TTL, covers: new Map(), resources: new Map(),
+    })
     return send(response, 200, { ok: true, token })
   }
 
@@ -188,7 +190,8 @@ function createLanMobileHost({ readLibrary, readCover, getInterfaces = networkIn
       return pair(state, request, response)
     }
     const coverId = queryStart === -1 && /^\/api\/cover\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
-    if (route !== '/api/library' && route !== '/api/unpair' && !coverId) {
+    const resourceId = queryStart === -1 && /^\/api\/resource\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
+    if (route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
       return send(response, 404, { error: 'NOT_FOUND' })
     }
     if (request.method !== (route === '/api/unpair' ? 'POST' : 'GET')) {
@@ -217,6 +220,20 @@ function createLanMobileHost({ readLibrary, readCover, getInterfaces = networkIn
       }
       return sendBody(response, 200, preview, 'image/png')
     }
+    if (resourceId) {
+      const reference = session.resources.get(resourceId)
+      if (!reference || !readResource) return send(response, 404, { error: 'NOT_FOUND' })
+      const resource = await readResource(reference)
+      if (state.stopping || response.destroyed) return
+      if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
+        return send(response, 401, { error: 'UNAUTHORIZED' })
+      }
+      if (!resource) return send(response, 404, { error: 'NOT_FOUND' })
+      const { name, type, tags, description, websiteUrl } = resource
+      return send(response, 200, {
+        name, type, tags, description, websiteUrl: type === 'website' ? websiteUrl : undefined,
+      })
+    }
     const filter = libraryFilter(new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1)))
     if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
     const catalog = await readLibrary(filter)
@@ -224,12 +241,14 @@ function createLanMobileHost({ readLibrary, readCover, getInterfaces = networkIn
     if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
       return send(response, 401, { error: 'UNAUTHORIZED' })
     }
-    const items = catalog.items.map(({ name, type, tags, coverReference }) => {
+    const items = catalog.items.map(({ name, type, tags, coverReference, resourceReference }) => {
       const item = { name, type, tags }
-      if (readCover && coverReference) item.coverId = registerCoverReference(session.covers, coverReference)
+      if (readCover && coverReference) item.coverId = registerReference(session.covers, coverReference)
+      if (readResource && resourceReference) item.resourceId = registerReference(session.resources, resourceReference)
       return item
     })
-    return send(response, 200, { items, total: catalog.total, page: catalog.page, pageSize: catalog.pageSize })
+    const themePack = ['a', 'b', 'd'].includes(catalog.themePack) ? catalog.themePack : undefined
+    return send(response, 200, { items, total: catalog.total, page: catalog.page, pageSize: catalog.pageSize, themePack })
   }
 
   async function start(input) {

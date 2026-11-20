@@ -1,29 +1,11 @@
-const {
-  IDENTITY_ALIAS_MAP,
-  TABLE_LEGACY_DEFAULT_TYPE,
-  canonicalResourceIdentity,
-  identityToTableName,
-} = require('../database/resource-identity')
+const { identityToTableName } = require('../database/resource-identity')
 const { RESOURCE_TABLES } = require('../database/resource-table-map')
 const { COVER_FIELDS } = require('../utils/folder-cover-cache')
+const { LAN_RESOURCE_TYPES, projectCatalogItem, readLanThemePack, selectCatalogTable } = require('./lan-catalog')
 const { hasSavedCoverHint, hasOriginalImageHint } = require('./lan-cover')
 const path = require('node:path')
 
 const PAGE_SIZE = 24
-const LAN_RESOURCE_TYPES = new Set(Object.values(IDENTITY_ALIAS_MAP))
-
-// Interpolated identifiers and aliases exclusively come from the existing resource registry.
-function selectTable(table) {
-  const cases = Object.entries(IDENTITY_ALIAS_MAP)
-    .filter(([, type]) => identityToTableName(type) === table)
-    .map(([alias, type]) => "WHEN '" + alias + "' THEN '" + type + "'")
-    .join(' ')
-  const defaultType = canonicalResourceIdentity(TABLE_LEGACY_DEFAULT_TYPE[table])
-  const value = field => "CASE WHEN json_valid(jsonData) THEN json_extract(jsonData, '$." + field + "') END"
-  return "SELECT id, " + value('name') + " AS name, " + value('tags') + " AS tags, " +
-    "CASE coalesce(" + value('resourceType') + ", '" + defaultType + "') " + cases +
-    " END AS type, jsonData FROM \"" + table + "\""
-}
 
 const coverHintFields = [...COVER_FIELDS, 'favicon', 'resourcePath']
 // Only a small prefix of each possible source is needed for a hint. Full image
@@ -34,26 +16,19 @@ const coverHintSql = coverHintFields.map(field => {
     key + ".value') ELSE json_extract(jsonData, '" + key + "') END, 1, 4097) AS " + field
 }).join(', ')
 
-function readTags(tagsJson) {
-  if (typeof tagsJson !== 'string') return []
-  try {
-    const tags = JSON.parse(tagsJson)
-    return Array.isArray(tags)
-      ? tags.filter(tag => typeof tag === 'string').slice(0, 12).map(tag => tag.slice(0, 80))
-      : []
-  } catch {
-    return []
-  }
-}
-
-function createLanLibraryReader({ Database, resolveDatabasePath, includeCoverReferences = false }) {
+function createLanLibraryReader({
+  Database,
+  resolveDatabasePath,
+  includeCoverReferences = false,
+  includeResourceReferences = false,
+}) {
   return function readLanLibrary({ type, query, page }) {
     if (type && !LAN_RESOURCE_TYPES.has(type)) throw new Error('INVALID_RESOURCE_TYPE')
     const databasePath = resolveDatabasePath()
     const database = new Database(databasePath, { readonly: true, fileMustExist: true, timeout: 200 })
     try {
       const tables = type ? [identityToTableName(type)] : [...RESOURCE_TABLES]
-      const from = ' FROM (' + tables.map(selectTable).join(' UNION ALL ') + ') WHERE type IS NOT NULL' +
+      const from = ' FROM (' + tables.map(selectCatalogTable).join(' UNION ALL ') + ') WHERE type IS NOT NULL' +
         " AND typeof(name) = 'text' AND length(trim(name)) > 0" +
         " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)"
       const filters = { type, query }
@@ -68,16 +43,22 @@ function createLanLibraryReader({ Database, resolveDatabasePath, includeCoverRef
         const root = path.dirname(databasePath)
         return {
           items: rows.map(row => {
-            const item = { name: row.name.slice(0, 180), type: row.type, tags: readTags(row.tags) }
+            const item = projectCatalogItem(row)
+            const reference = { id: row.id, type: row.type, databasePath }
+            if (includeResourceReferences && typeof row.id === 'string' && row.id) {
+              item.resourceReference = reference
+            }
             if (!includeCoverReferences) return item
             const coverFields = row.type === 'website' ? [...COVER_FIELDS, 'favicon'] : COVER_FIELDS
             const hasCover = coverFields.some(field => hasSavedCoverHint(row[field], root)) ||
               (row.type === 'singleImage' && hasOriginalImageHint(row.resourcePath))
-            return hasCover ? { ...item, coverReference: { id: row.id, type: row.type, databasePath } } : item
+            if (hasCover) item.coverReference = reference
+            return item
           }),
           total,
           page,
           pageSize: PAGE_SIZE,
+          ...(includeResourceReferences ? { themePack: readLanThemePack(database) } : {}),
         }
       })()
     } finally {
