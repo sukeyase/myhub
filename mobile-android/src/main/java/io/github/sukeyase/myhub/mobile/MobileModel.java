@@ -42,11 +42,17 @@ final class MobileModel {
     String queryDraft = "";
     final Listing library = new Listing();
     final Listing search = new Listing();
+    final Listing favorites = new Listing();
+    boolean favoritesEnabled;
+    private long favoritesRevision;
 
     LanClient.Resource detailResource;
     LanClient.Detail detail;
     boolean detailLoading;
     String detailError = "";
+    Boolean detailFavorite;
+    boolean favoriteSaving;
+    String favoriteError = "";
     private long detailRequest;
 
     static final class Listing {
@@ -154,6 +160,10 @@ final class MobileModel {
         load(library, 1);
     }
 
+    void showFavorites() {
+        if (favoritesEnabled) goTo(favorites, favorites.requestedPage);
+    }
+
     void goTo(Listing listing, int number) {
         if (session == null || listing.loading || number < 1) return;
         load(listing, number);
@@ -168,6 +178,8 @@ final class MobileModel {
         LanClient.Session requestedSession = session;
         String requestedQuery = listing.query;
         String requestedType = TYPES[listing.typeIndex];
+        boolean requestedFavorites = listing == favorites;
+        long requestedRevision = favoritesRevision;
         listing.page = null;
         listing.loading = true;
         listing.error = "";
@@ -177,9 +189,20 @@ final class MobileModel {
         network.execute(() -> {
             try {
                 LanClient.Page result =
-                        LanClient.library(requestedSession, requestedQuery, requestedType, number);
+                        LanClient.library(requestedSession, requestedQuery, requestedType, number,
+                                requestedFavorites);
                 main.post(() -> {
                     if (session != requestedSession) return;
+                    favoritesEnabled = result.favoritesEnabled;
+                    if (requestedFavorites && !favoritesEnabled) {
+                        favorites.clear();
+                        changed();
+                        return;
+                    }
+                    if (requestedFavorites && requestedRevision != favoritesRevision) {
+                        load(listing, number);
+                        return;
+                    }
                     if (number > result.pageCount) {
                         load(listing, result.pageCount);
                         return;
@@ -224,6 +247,7 @@ final class MobileModel {
         detailResource = resource;
         detail = LanClient.Detail.summary(resource);
         detailError = "";
+        clearFavorite();
         detailLoading = !resource.resourceId.isEmpty();
         changed();
         if (!detailLoading) return;
@@ -235,6 +259,7 @@ final class MobileModel {
                     if (!isCurrentDetail(requestedSession, request)) return;
                     detailLoading = false;
                     detail = result;
+                    detailFavorite = result.favorite;
                     connectionUnavailable = false;
                     changed();
                 });
@@ -259,6 +284,55 @@ final class MobileModel {
 
     void retryDetail() {
         if (!detailLoading && detailResource != null) openDetail(detailResource);
+    }
+
+    void toggleFavorite() {
+        if (session == null || detailResource == null || detailFavorite == null || favoriteSaving) return;
+        LanClient.Session requestedSession = session;
+        long request = detailRequest;
+        String resourceId = detailResource.resourceId;
+        boolean target = !detailFavorite;
+        favoriteSaving = true;
+        favoriteError = "";
+        changed();
+
+        network.execute(() -> {
+            try {
+                boolean saved = LanClient.setFavorite(requestedSession, resourceId, target);
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    favoritesRevision++;
+                    if (isCurrentDetail(requestedSession, request)) {
+                        detailFavorite = saved;
+                        favoriteSaving = false;
+                    }
+                    if (favorites.page != null && favoritesEnabled) showFavorites();
+                    else changed();
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> {
+                    if (session != requestedSession) return;
+                    if (error.status == 401) expireSession();
+                    else favoriteFailure(requestedSession, request, error.status == 404
+                            ? "此资源现在无法收藏，请刷新列表。"
+                            : "电脑未确认收藏状态，请重试。");
+                });
+            } catch (IOException | JSONException error) {
+                main.post(() -> favoriteFailure(requestedSession, request,
+                        "未能确认收藏状态，请检查连接后重试。"));
+            }
+        });
+    }
+
+    private void favoriteFailure(LanClient.Session requestedSession, long request, String message) {
+        if (!isCurrentDetail(requestedSession, request)) return;
+        favoriteSaving = false;
+        favoriteError = message;
+        changed();
+    }
+
+    void mediaSessionExpired(LanClient.Session requestedSession) {
+        if (session == requestedSession) expireSession();
     }
 
     void closeDetail() {
@@ -321,6 +395,8 @@ final class MobileModel {
         themePack = DEFAULT_THEME_PACK;
         library.clear();
         search.clear();
+        favorites.clear();
+        favoritesEnabled = false;
         queryDraft = "";
         clearDetail();
     }
@@ -331,6 +407,13 @@ final class MobileModel {
         detail = null;
         detailLoading = false;
         detailError = "";
+        clearFavorite();
+    }
+
+    private void clearFavorite() {
+        detailFavorite = null;
+        favoriteSaving = false;
+        favoriteError = "";
     }
 
     static String typeLabel(String type) {

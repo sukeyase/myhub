@@ -47,7 +47,7 @@
   },
   "lanMobile": {
     "title": "Pair with myhub for Android",
-    "networkTip": "Connect the phone and computer to the same local network.",
+    "networkTip": "Connect your phone and PC to the same local network. Paired devices can browse, play supported media, and change favorites.",
     "checking": "Checking",
     "unavailable": "Phone connection unavailable in this version",
     "statusUnknown": "Status unknown",

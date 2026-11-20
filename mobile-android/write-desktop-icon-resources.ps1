@@ -51,7 +51,8 @@ function Get-VectorPathData {
 $keys = @(
     'resource-view', 'category-center', 'search', 'link', 'window',
     'software', 'game', 'manga', 'novel', 'single-image', 'video', 'audio',
-    'website', 'other', 'folder-open', 'refresh', 'chevron-left'
+    'website', 'other', 'folder-open', 'refresh', 'chevron-left',
+    'favorites', 'star-filled', 'star-outline', 'play', 'pause'
 )
 [IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
 foreach ($key in $keys) {

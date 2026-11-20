@@ -299,7 +299,7 @@ function listFavorites(input) {
  * @returns {{ ok: true, data: { resourceType: string, resourceId: string, isFavorite: boolean } }
  *          |{ ok: false, code: string, message: string }}
  */
-function setFavorite(input) {
+function setFavorite(input, { openDatabase = acquireDb } = {}) {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) {
     return fail('INVALID_INPUT')
   }
@@ -327,7 +327,7 @@ function setFavorite(input) {
 
   let db = null
   try {
-    db = acquireDb()
+    db = openDatabase()
 
     let outcome = null
     const run = db.transaction(() => {

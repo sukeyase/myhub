@@ -48,6 +48,8 @@ const { createLanMobileHost } = require('./lan/lan-server')
 const { createLanLibraryReader } = require('./lan/lan-library')
 const { createLanCoverReader } = require('./lan/lan-cover')
 const { createLanResourceReader } = require('./lan/lan-catalog')
+const { createLanFavorites } = require('./lan/lan-favorites')
+const { createLanMedia } = require('./lan/lan-media')
 const { registerLanMobileIpcHandlers } = require('./lan/lan-ipc')
 // 引入工具模块
 const fileUtils = require('./utils/file-utils')
@@ -86,6 +88,8 @@ const lanMobile = createLanMobileHost({
   }),
   readCover: createLanCoverReader(lanCatalogStorage),
   readResource: createLanResourceReader(lanCatalogStorage),
+  ...createLanFavorites(lanCatalogStorage),
+  ...createLanMedia(lanCatalogStorage),
 })
 let lanMobileSuspended = false
 

@@ -11,6 +11,7 @@ const MAX_ATTEMPTS = 8
 const MAX_SESSIONS = 8
 const MAX_BODY_BYTES = 1024
 const MAX_SESSION_REFERENCES = 192
+const MAX_MEDIA_STREAMS_PER_DEVICE = 4
 
 function ipNumber(address) {
   return address.split('.').reduce((total, part) => (total << 8) | Number(part), 0)
@@ -74,7 +75,7 @@ function registerReference(references, reference) {
   return id
 }
 
-function readPairBody(request) {
+function readJsonBody(request) {
   return new Promise(resolve => {
     const chunks = []
     let size = 0
@@ -86,8 +87,7 @@ function readPairBody(request) {
     request.once('end', () => {
       if (size > MAX_BODY_BYTES) return
       try {
-        const { code } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        resolve(typeof code === 'string' && /^\d{6}$/.test(code) ? { code } : {})
+        resolve({ data: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
       } catch {
         resolve({})
       }
@@ -106,18 +106,42 @@ function libraryFilter(params) {
   const page = Number(rawPage)
   if ((type && !LAN_RESOURCE_TYPES.has(type)) || query.length > 120 ||
       !/^\d{1,6}$/.test(rawPage) || page < 1) return null
-  return { type, query, page, pageSize: PAGE_SIZE }
+  const favorite = params.get('favorite')
+  if (favorite !== null && favorite !== '1') return null
+  return { type, query, page, pageSize: PAGE_SIZE, ...(favorite === '1' ? { favoriteOnly: true } : {}) }
 }
 
-function createLanMobileHost({ readLibrary, readCover, readResource, getInterfaces = networkInterfaces, now = Date.now }) {
+function createLanMobileHost({
+  readLibrary,
+  readCover,
+  readResource,
+  readFavorite,
+  setFavorite,
+  readMediaKind,
+  serveMedia,
+  getInterfaces = networkInterfaces,
+  now = Date.now,
+}) {
+  const favoritesEnabled = typeof readFavorite === 'function' && typeof setFavorite === 'function'
   let current = null
   const failure = error => ({ ok: false, error })
+
+  function revokeSession(state, token) {
+    const session = state.sessions.get(token)
+    if (!session) return
+    state.sessions.delete(token)
+    for (const operation of session.media) operation.abort()
+  }
 
   function pruneSessions(state) {
     const time = now()
     for (const [token, session] of state.sessions) {
-      if (session.expiresAt <= time) state.sessions.delete(token)
+      if (session.expiresAt <= time) revokeSession(state, token)
     }
+  }
+
+  function sessionIsActive(state, token, session) {
+    return !state.stopping && state.sessions.get(token) === session && session.expiresAt > now()
   }
 
   function status() {
@@ -151,12 +175,13 @@ function createLanMobileHost({ readLibrary, readCover, readResource, getInterfac
     if ((request.headers['content-type'] ?? '').split(';')[0].trim() !== 'application/json') {
       return send(response, 415, { error: 'INVALID_REQUEST' })
     }
-    const body = await readPairBody(request)
+    const body = await readJsonBody(request)
+    const code = body.data?.code
     if (response.destroyed || state.stopping) return
     if (body.error) return send(response, body.error === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: body.error })
     if (state.failedAttempts >= MAX_ATTEMPTS) return send(response, 429, { error: 'RATE_LIMITED' })
     if (!state.code || state.codeExpiresAt <= now()) return send(response, 409, { error: 'CODE_UNAVAILABLE' })
-    if (!body.code || !timingSafeEqual(Buffer.from(body.code), Buffer.from(state.code))) {
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code) || !timingSafeEqual(Buffer.from(code), Buffer.from(state.code))) {
       state.failedAttempts += 1
       return send(response, 403, { error: 'INVALID_CODE' })
     }
@@ -167,11 +192,11 @@ function createLanMobileHost({ readLibrary, readCover, readResource, getInterfac
     if (!existingToken && state.sessions.size >= MAX_SESSIONS) {
       return send(response, 409, { error: 'DEVICE_LIMIT' })
     }
-    if (existingToken) state.sessions.delete(existingToken)
+    if (existingToken) revokeSession(state, existingToken)
     state.code = null
     const token = randomBytes(32).toString('base64url')
     state.sessions.set(token, {
-      address, expiresAt: now() + SESSION_TTL, covers: new Map(), resources: new Map(),
+      address, expiresAt: now() + SESSION_TTL, covers: new Map(), resources: new Map(), media: new Set(),
     })
     return send(response, 200, { ok: true, token })
   }
@@ -190,13 +215,16 @@ function createLanMobileHost({ readLibrary, readCover, readResource, getInterfac
       return pair(state, request, response)
     }
     const coverId = queryStart === -1 && /^\/api\/cover\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
-    const resourceId = queryStart === -1 && /^\/api\/resource\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
+    const resourceRoute = queryStart === -1 && /^\/api\/resource\/([A-Za-z0-9_-]{22})(?:\/(favorite|media))?$/.exec(route)
+    const resourceId = resourceRoute?.[1]
+    const action = resourceRoute?.[2]
     if (route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
       return send(response, 404, { error: 'NOT_FOUND' })
     }
-    if (request.method !== (route === '/api/unpair' ? 'POST' : 'GET')) {
-      return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
-    }
+    const methods = action === 'media' ? ['GET', 'HEAD']
+      : action === 'favorite' ? ['PUT']
+        : route === '/api/unpair' ? ['POST'] : ['GET']
+    if (!methods.includes(request.method)) return send(response, 405, { error: 'METHOD_NOT_ALLOWED' })
 
     pruneSessions(state)
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '')?.[1]
@@ -204,7 +232,7 @@ function createLanMobileHost({ readLibrary, readCover, readResource, getInterfac
     if (!session || session.address !== address) return send(response, 401, { error: 'UNAUTHORIZED' })
 
     if (route === '/api/unpair') {
-      state.sessions.delete(token)
+      revokeSession(state, token)
       return send(response, 200, { ok: true })
     }
     if (coverId) {
@@ -222,20 +250,67 @@ function createLanMobileHost({ readLibrary, readCover, readResource, getInterfac
     }
     if (resourceId) {
       const reference = session.resources.get(resourceId)
-      if (!reference || !readResource) return send(response, 404, { error: 'NOT_FOUND' })
+      if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
+      if (action === 'media') {
+        if (!serveMedia) return send(response, 404, { error: 'NOT_FOUND' })
+        if (session.media.size >= MAX_MEDIA_STREAMS_PER_DEVICE) {
+          return send(response, 429, { error: 'MEDIA_STREAM_LIMIT' })
+        }
+        const operation = new AbortController()
+        const abort = () => operation.abort()
+        const expiry = setTimeout(abort, Math.max(0, session.expiresAt - now()))
+        expiry.unref()
+        const abortBeforeFinish = () => {
+          if (!response.writableFinished) abort()
+        }
+        response.once('close', abortBeforeFinish)
+        session.media.add(operation)
+        try {
+          const handled = await serveMedia({ reference, request, response, signal: operation.signal })
+          if (!handled && !response.headersSent && !response.destroyed) {
+            if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+            return send(response, 404, { error: 'NOT_FOUND' })
+          }
+        } finally {
+          clearTimeout(expiry)
+          response.removeListener('close', abortBeforeFinish)
+          session.media.delete(operation)
+        }
+        return
+      }
+      if (action === 'favorite') {
+        if (!favoritesEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+        if ((request.headers['content-type'] ?? '').split(';')[0].trim() !== 'application/json') {
+          return send(response, 415, { error: 'INVALID_REQUEST' })
+        }
+        const body = await readJsonBody(request)
+        if (state.stopping || response.destroyed) return
+        if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        if (body.error) return send(response, body.error === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: body.error })
+        if (typeof body.data?.favorite !== 'boolean') return send(response, 400, { error: 'INVALID_REQUEST' })
+        const result = setFavorite(reference, body.data.favorite)
+        if (!result) return send(response, 404, { error: 'NOT_FOUND' })
+        return send(response, 200, { favorite: result.favorite })
+      }
+      if (!readResource) return send(response, 404, { error: 'NOT_FOUND' })
       const resource = await readResource(reference)
       if (state.stopping || response.destroyed) return
-      if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
-        return send(response, 401, { error: 'UNAUTHORIZED' })
-      }
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       if (!resource) return send(response, 404, { error: 'NOT_FOUND' })
+      const favorite = favoritesEnabled ? readFavorite(reference) : undefined
+      const mediaKind = readMediaKind && serveMedia ? await readMediaKind(reference) : undefined
+      if (state.stopping || response.destroyed) return
+      if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
       const { name, type, tags, description, websiteUrl } = resource
       return send(response, 200, {
         name, type, tags, description, websiteUrl: type === 'website' ? websiteUrl : undefined,
+        ...(typeof favorite === 'boolean' ? { favorite } : {}),
+        ...(type === mediaKind && (mediaKind === 'audio' || mediaKind === 'video') ? { mediaKind } : {}),
       })
     }
     const filter = libraryFilter(new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1)))
     if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
+    if (filter.favoriteOnly && !favoritesEnabled) return send(response, 404, { error: 'NOT_FOUND' })
     const catalog = await readLibrary(filter)
     if (state.stopping || response.destroyed) return
     if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
@@ -248,7 +323,10 @@ function createLanMobileHost({ readLibrary, readCover, readResource, getInterfac
       return item
     })
     const themePack = ['a', 'b', 'd'].includes(catalog.themePack) ? catalog.themePack : undefined
-    return send(response, 200, { items, total: catalog.total, page: catalog.page, pageSize: catalog.pageSize, themePack })
+    return send(response, 200, {
+      items, total: catalog.total, page: catalog.page, pageSize: catalog.pageSize, themePack,
+      ...(favoritesEnabled ? { favoritesEnabled: true } : {}),
+    })
   }
 
   async function start(input) {
@@ -299,7 +377,7 @@ function createLanMobileHost({ readLibrary, readCover, readResource, getInterfac
     if (!state.closing) {
       state.stopping = true
       state.code = null
-      state.sessions.clear()
+      for (const token of state.sessions.keys()) revokeSession(state, token)
       state.closing = state.opening.catch(() => {}).then(() => new Promise(resolve => {
         if (!state.server.listening) {
           resolve()

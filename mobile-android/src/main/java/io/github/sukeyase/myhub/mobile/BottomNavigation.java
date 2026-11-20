@@ -20,6 +20,7 @@ final class BottomNavigation extends LinearLayout {
     enum Tab {
         LIBRARY("资源库", Icon.LIBRARY),
         SEARCH("搜索", Icon.SEARCH),
+        FAVORITES("收藏", Icon.FAVORITES),
         CONNECTION("连接", Icon.LINK);
 
         final String title;
@@ -49,7 +50,8 @@ final class BottomNavigation extends LinearLayout {
         }
     }
 
-    void select(Tab active) {
+    void render(Tab active, boolean favoritesEnabled) {
+        items[Tab.FAVORITES.ordinal()].setVisibility(favoritesEnabled ? VISIBLE : GONE);
         for (Tab tab : Tab.values()) items[tab.ordinal()].setActive(tab == active);
     }
 
