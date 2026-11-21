@@ -103,6 +103,7 @@ public final class VideoPlayerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (playerView != null && playerView.dismissSpeedOverlay()) return;
         if (landscape && !isInMultiWindowMode()
                 && getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
             toggleFullscreen();

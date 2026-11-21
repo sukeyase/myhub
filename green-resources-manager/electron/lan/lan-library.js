@@ -17,6 +17,12 @@ const coverHintSql = coverHintFields.map(field => {
     key + ".value') ELSE json_extract(jsonData, '" + key + "') END, 1, 4097) AS " + field
 }).join(', ')
 
+// Durations are stored in seconds as a number or a resource field's value.
+const durationSql = `CASE WHEN type IN ('audio', 'video') THEN CASE
+  WHEN json_type(jsonData, '$.duration') IN ('integer', 'real') THEN json_extract(jsonData, '$.duration')
+  WHEN json_type(jsonData, '$.duration.value') IN ('integer', 'real') THEN json_extract(jsonData, '$.duration.value')
+END END AS duration`
+
 function createLanLibraryReader({
   Database,
   resolveDatabasePath,
@@ -39,13 +45,17 @@ function createLanLibraryReader({
         const pageQuery = 'SELECT name, type, tags, id, jsonData' + from +
           ' ORDER BY name COLLATE NOCASE, type, id LIMIT @limit OFFSET @offset'
         const rows = database.prepare(
-          'SELECT name, type, tags, id' + (includeCoverReferences ? ', ' + coverHintSql : '') +
+          'SELECT name, type, tags, id, ' + durationSql + (includeCoverReferences ? ', ' + coverHintSql : '') +
             ' FROM (' + pageQuery + ')',
         ).all({ ...filters, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
         const root = path.dirname(databasePath)
         return {
           items: rows.map(row => {
             const item = projectCatalogItem(row)
+            const seconds = Math.floor(row.duration)
+            if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2147483647) {
+              item.durationSeconds = seconds
+            }
             const reference = { id: row.id, type: row.type, databasePath }
             if (includeResourceReferences && typeof row.id === 'string' && row.id) {
               item.resourceReference = reference

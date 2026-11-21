@@ -6314,6 +6314,22 @@ export default defineComponent({
       pages: detailPages
     })
     
+    async function refreshEditedFolderChild(target: ResourceMenuMutationTarget): Promise<void> {
+      const folderId = target.cacheFolderId
+      if (folderId === null) return
+      await folderTree.loadChildren(folderId, cacheOnlyPageIdForTarget(target))
+      if (!isBatchSaveScopeCurrent(target.scope) || !detailPanel.isOpen.value ||
+          !sameResourceObjectReference(detailPanel.selectedItem.value, target.resource)) return
+
+      const matches = folderTree.getCachedChildren(folderId)?.resources.filter(row =>
+        String(BaseResources.extractPrimitiveValue(row?.id) ?? '').trim() === target.id &&
+        registeredResourceDescriptor(row)?.canonicalType === target.canonicalType,
+      )
+      if (matches?.length !== 1) return
+      const refreshed = getFolderTreeResourceInstance(matches[0])
+      if (refreshed && isResourceLibraryPayloadCurrent(refreshed)) detailPanel.show(refreshed)
+    }
+
     const resourcePage = createResourcePage({
       pageConfig: {
         pageType: pageConfig.value?.id || 'games',
@@ -6451,7 +6467,7 @@ export default defineComponent({
                   return { persisted: true, projected: false }
                 }
                 projectSavedCandidateToCache(menuTarget, before, candidateData)
-                await folderTree.loadChildren(menuTarget.cacheFolderId!, cacheOnlyPageIdForTarget(menuTarget))
+                await refreshEditedFolderChild(menuTarget)
                 return { persisted: true, projected: true }
               })
               return saved.persisted ? undefined : false
@@ -6904,10 +6920,8 @@ export default defineComponent({
             item, notify, isElectronEnvironment.value, window.electronAPI, getResourceFilePath
           )
         case 'edit':
-          if ((resourcePage as any).showEdit) {
-            return (resourcePage as any).showEdit(item)
-          }
-          break
+          if (!detailPanel.isOpen.value || !sameResourceObjectReference(detailPanel.selectedItem.value, item)) return
+          return openResourceEdit(item, { keepDetail: true })
         case 'remove':
         case 'delete':
           if ((resourcePage as any).deleteItem) {
@@ -7100,25 +7114,23 @@ export default defineComponent({
       scraperContextTarget.value = null
     }
 
-    // 右键菜单与详情面板复用同一套逻辑：按 key 派发到 handleDetailActionImpl
-    const openContextMenuEdit = (item: BaseResources) => {
+    const openResourceEdit = (item: unknown, { keepDetail = false } = {}) => {
       if (menuEditTarget.value || resourcePage.showEditDialog.value) {
         notify.toast('warning', '编辑信息', '已有资源编辑正在进行')
         return
       }
       const target = captureResourceMenuMutationTarget(item)
       if (!target) {
-        notify.toast('warning', '编辑信息', '资源已变化，请重新打开菜单后重试')
+        notify.toast('warning', '编辑信息', '资源已变化，请重新选择后重试')
         return
       }
       menuEditTarget.value = target
       menuEditResourceClass.value = target.resourceClass
-      const result = handleDetailActionImpl('edit', item)
+      resourcePage.showEdit(target.resource, { keepDetail })
       if (!resourcePage.showEditDialog.value) {
         menuEditTarget.value = null
         menuEditResourceClass.value = ResourceClass
       }
-      return result
     }
 
     const removeContextMenuResource = async (item: BaseResources): Promise<void> => {
@@ -7403,7 +7415,7 @@ export default defineComponent({
     contextMenuHandlers['compress-here'] = (item: BaseResources) => executeArchiveMenuAction('compress-here', item)
     contextMenuHandlers.extract = (item: BaseResources) => executeArchiveMenuAction('extract', item)
     contextMenuHandlers['extract-here'] = (item: BaseResources) => executeArchiveMenuAction('extract-here', item)
-    contextMenuHandlers.edit = (item: any) => openContextMenuEdit(item)
+    contextMenuHandlers.edit = (item: any) => openResourceEdit(item)
     contextMenuHandlers.remove = (item: any) => removeContextMenuResource(item)
     contextMenuHandlers.delete = (item: any) => removeContextMenuResource(item)
     contextMenuHandlers['resource-trash'] = (item: BaseResources) => moveResourceToRecycleBin(item)
