@@ -65,12 +65,13 @@ final class LanClient {
         return new Session(address, token);
     }
 
-    static Page library(Session session, String query, String type, int page, boolean favorites)
+    static Page library(Session session, String query, String type, int page, boolean favorites, String tag)
             throws IOException, JSONException, ApiError {
         String path = "/api/library?page=" + page
                 + "&q=" + URLEncoder.encode(query, "UTF-8")
                 + "&type=" + URLEncoder.encode(type, "UTF-8");
         if (favorites) path += "&favorite=1";
+        if (!tag.isEmpty()) path += "&tag=" + URLEncoder.encode(tag, "UTF-8");
         JSONObject response = request(session.address, path, "GET", session.token, null);
         return Page.read(response);
     }
@@ -85,6 +86,19 @@ final class LanClient {
         JSONObject response = request(session.address, resourcePath(resourceId),
                 "GET", session.token, null);
         return Detail.read(response);
+    }
+
+    static List<Resource> similar(Session session, String resourceId)
+            throws IOException, JSONException, ApiError {
+        JSONObject response = request(session.address, resourcePath(resourceId) + "/similar",
+                "GET", session.token, null);
+        JSONArray array = response.getJSONArray("items");
+        List<Resource> items = new ArrayList<>(Math.min(array.length(), 6));
+        for (int index = 0; index < array.length() && index < 6; index++) {
+            Resource item = Resource.read(array.getJSONObject(index));
+            if (!item.resourceId.isEmpty() && !item.resourceId.equals(resourceId)) items.add(item);
+        }
+        return Collections.unmodifiableList(items);
     }
 
     static boolean setFavorite(Session session, String resourceId, boolean favorite)
@@ -475,15 +489,19 @@ final class LanClient {
         final int pageCount;
         final String themePack;
         final boolean favoritesEnabled;
+        final boolean tagFilterEnabled;
+        final boolean similarEnabled;
 
         private Page(List<Resource> items, int total, int number, int pageSize, String themePack,
-                     boolean favoritesEnabled) {
+                     boolean favoritesEnabled, boolean tagFilterEnabled, boolean similarEnabled) {
             this.items = Collections.unmodifiableList(items);
             this.total = total;
             this.number = number;
             this.pageCount = total == 0 ? 1 : (total - 1) / pageSize + 1;
             this.themePack = themePack;
             this.favoritesEnabled = favoritesEnabled;
+            this.tagFilterEnabled = tagFilterEnabled;
+            this.similarEnabled = similarEnabled;
         }
 
         private static Page read(JSONObject object) throws JSONException {
@@ -503,7 +521,9 @@ final class LanClient {
             String theme = readText(object, "themePack");
             if (!"a".equals(theme) && !"b".equals(theme) && !"d".equals(theme)) theme = "";
             return new Page(items, total, page, pageSize, theme,
-                    Boolean.TRUE.equals(object.opt("favoritesEnabled")));
+                    Boolean.TRUE.equals(object.opt("favoritesEnabled")),
+                    Boolean.TRUE.equals(object.opt("tagFilterEnabled")),
+                    Boolean.TRUE.equals(object.opt("similarEnabled")));
         }
     }
 }

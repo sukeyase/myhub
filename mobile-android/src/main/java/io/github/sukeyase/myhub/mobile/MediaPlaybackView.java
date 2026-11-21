@@ -175,6 +175,10 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         videoChrome.setFullscreen(landscape, canRotate);
     }
 
+    int portraitTransportHeight() {
+        return 2 * ui.dp(48) + 2 * ui.dp(4) + ui.dp(8) + ui.dp(10);
+    }
+
     void setOverlayInsets(int left, int top, int right, int bottom) {
         videoChrome.setInsets(left, top, right, bottom);
     }
@@ -536,10 +540,12 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         final FrameLayout bottom = new FrameLayout(ui.context);
         final LinearLayout transportPanel = ui.column();
         final LinearLayout timeline = ui.row();
+        final TextView heading;
         final Button speed;
         final ImageButton fullscreen;
         final VideoSpeedOverlay speedOverlay;
         boolean controlsVisible;
+        boolean landscape;
 
         VideoChrome(String title, Runnable onBack, Runnable onFullscreen) {
             int target = ui.dp(48);
@@ -563,7 +569,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             back.setImageDrawable(Icon.BACK.drawable(ui.context, ui.dp(24)));
             back.setContentDescription("返回资源详情");
             top.addView(back, new LayoutParams(target, target));
-            TextView heading = ui.text(title, 18, Color.WHITE);
+            heading = ui.text(title, 18, Color.WHITE);
             heading.setTypeface(MobileUi.MEDIUM);
             heading.setMaxLines(1);
             heading.setEllipsize(TextUtils.TruncateAt.END);
@@ -613,6 +619,15 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         }
 
         void setFullscreen(boolean landscape, boolean canRotate) {
+            this.landscape = landscape;
+            heading.setVisibility(landscape ? VISIBLE : GONE);
+            int portraitReserve = landscape ? 0 : portraitTransportHeight();
+            FrameLayout.LayoutParams videoParams = (FrameLayout.LayoutParams) video.getLayoutParams();
+            videoParams.bottomMargin = portraitReserve;
+            video.setLayoutParams(videoParams);
+            FrameLayout.LayoutParams statusParams = (FrameLayout.LayoutParams) status.getLayoutParams();
+            statusParams.bottomMargin = portraitReserve;
+            status.setLayoutParams(statusParams);
             fullscreen.setImageResource(landscape ? R.drawable.myhub_fullscreen_exit
                     : R.drawable.myhub_fullscreen_enter);
             fullscreen.setContentDescription(landscape ? "退出全屏" : "全屏播放");
@@ -627,6 +642,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                 timeline.removeView(progress);
                 transportPanel.addView(progress, 0, new LayoutParams(MATCH, ui.dp(48)));
             }
+            setControlsVisible(controlsVisible);
         }
 
         void setInsets(int left, int topInset, int right, int bottomInset) {
@@ -660,8 +676,10 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         void setControlsVisible(boolean visible) {
             controlsVisible = visible;
             top.setVisibility(visible ? VISIBLE : INVISIBLE);
-            bottom.setVisibility(visible ? VISIBLE : INVISIBLE);
-            toggleControls.setContentDescription(visible ? "隐藏播放控件" : "显示播放控件");
+            bottom.setVisibility(visible || !landscape ? VISIBLE : INVISIBLE);
+            toggleControls.setContentDescription(landscape
+                    ? (visible ? "隐藏播放控件" : "显示播放控件")
+                    : (visible ? "隐藏返回按钮" : "显示返回按钮"));
         }
     }
 }

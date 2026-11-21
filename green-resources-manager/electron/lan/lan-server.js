@@ -4,6 +4,8 @@ const { networkInterfaces } = require('node:os')
 const { randomBytes, randomInt, timingSafeEqual } = require('node:crypto')
 const { LAN_RESOURCE_TYPES, PAGE_SIZE } = require('./lan-library')
 const { MAX_THUMBNAIL_BYTES } = require('./lan-cover')
+const { canonicalizeTag } = require('../utils/tag-normalization')
+const { SIMILAR_LIMIT } = require('./lan-similar')
 
 const CODE_TTL = 5 * 60 * 1000
 const SESSION_TTL = 12 * 60 * 60 * 1000
@@ -108,13 +110,22 @@ function libraryFilter(params) {
       !/^\d{1,6}$/.test(rawPage) || page < 1) return null
   const favorite = params.get('favorite')
   if (favorite !== null && favorite !== '1') return null
-  return { type, query, page, pageSize: PAGE_SIZE, ...(favorite === '1' ? { favoriteOnly: true } : {}) }
+  const rawTag = params.get('tag')
+  const tag = rawTag === null ? null : canonicalizeTag(rawTag)
+  if (rawTag !== null && (!tag || params.getAll('tag').length !== 1)) return null
+  return {
+    type, query, page, pageSize: PAGE_SIZE,
+    ...(favorite === '1' ? { favoriteOnly: true } : {}),
+    ...(tag ? { tag: tag.tagCanonical } : {}),
+  }
 }
 
 function createLanMobileHost({
   readLibrary,
   readCover,
   readResource,
+  readSimilar,
+  tagFilterEnabled = false,
   readFavorite,
   setFavorite,
   readMediaKind,
@@ -123,8 +134,21 @@ function createLanMobileHost({
   now = Date.now,
 }) {
   const favoritesEnabled = typeof readFavorite === 'function' && typeof setFavorite === 'function'
+  const similarEnabled = typeof readSimilar === 'function' && typeof readResource === 'function'
+  const discoveryCapabilities = {
+    ...(tagFilterEnabled ? { tagFilterEnabled: true } : {}),
+    ...(similarEnabled ? { similarEnabled: true } : {}),
+  }
   let current = null
   const failure = error => ({ ok: false, error })
+
+  function publishCatalogItem(session, { name, type, tags, durationSeconds, coverReference, resourceReference }) {
+    const item = { name, type, tags }
+    if (durationSeconds) item.durationSeconds = durationSeconds
+    if (readCover && coverReference) item.coverId = registerReference(session.covers, coverReference)
+    if (readResource && resourceReference) item.resourceId = registerReference(session.resources, resourceReference)
+    return item
+  }
 
   function revokeSession(state, token) {
     const session = state.sessions.get(token)
@@ -215,7 +239,7 @@ function createLanMobileHost({
       return pair(state, request, response)
     }
     const coverId = queryStart === -1 && /^\/api\/cover\/([A-Za-z0-9_-]{22})$/.exec(route)?.[1]
-    const resourceRoute = queryStart === -1 && /^\/api\/resource\/([A-Za-z0-9_-]{22})(?:\/(favorite|media))?$/.exec(route)
+    const resourceRoute = queryStart === -1 && /^\/api\/resource\/([A-Za-z0-9_-]{22})(?:\/(favorite|media|similar))?$/.exec(route)
     const resourceId = resourceRoute?.[1]
     const action = resourceRoute?.[2]
     if (route !== '/api/library' && route !== '/api/unpair' && !coverId && !resourceId) {
@@ -251,6 +275,15 @@ function createLanMobileHost({
     if (resourceId) {
       const reference = session.resources.get(resourceId)
       if (!reference) return send(response, 404, { error: 'NOT_FOUND' })
+      if (action === 'similar') {
+        if (!similarEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+        const similar = await readSimilar(reference)
+        if (state.stopping || response.destroyed) return
+        if (!sessionIsActive(state, token, session)) return send(response, 401, { error: 'UNAUTHORIZED' })
+        if (!similar) return send(response, 404, { error: 'NOT_FOUND' })
+        const items = similar.slice(0, SIMILAR_LIMIT).map(item => publishCatalogItem(session, item))
+        return send(response, 200, { items })
+      }
       if (action === 'media') {
         if (!serveMedia) return send(response, 404, { error: 'NOT_FOUND' })
         if (session.media.size >= MAX_MEDIA_STREAMS_PER_DEVICE) {
@@ -306,27 +339,24 @@ function createLanMobileHost({
         name, type, tags, description, websiteUrl: type === 'website' ? websiteUrl : undefined,
         ...(typeof favorite === 'boolean' ? { favorite } : {}),
         ...(type === mediaKind && (mediaKind === 'audio' || mediaKind === 'video') ? { mediaKind } : {}),
+        ...discoveryCapabilities,
       })
     }
     const filter = libraryFilter(new URLSearchParams(queryStart === -1 ? '' : request.url.slice(queryStart + 1)))
     if (!filter) return send(response, 400, { error: 'INVALID_REQUEST' })
     if (filter.favoriteOnly && !favoritesEnabled) return send(response, 404, { error: 'NOT_FOUND' })
+    if (filter.tag && !tagFilterEnabled) return send(response, 404, { error: 'NOT_FOUND' })
     const catalog = await readLibrary(filter)
     if (state.stopping || response.destroyed) return
     if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
       return send(response, 401, { error: 'UNAUTHORIZED' })
     }
-    const items = catalog.items.map(({ name, type, tags, durationSeconds, coverReference, resourceReference }) => {
-      const item = { name, type, tags }
-      if (durationSeconds) item.durationSeconds = durationSeconds
-      if (readCover && coverReference) item.coverId = registerReference(session.covers, coverReference)
-      if (readResource && resourceReference) item.resourceId = registerReference(session.resources, resourceReference)
-      return item
-    })
+    const items = catalog.items.map(item => publishCatalogItem(session, item))
     const themePack = ['a', 'b', 'd'].includes(catalog.themePack) ? catalog.themePack : undefined
     return send(response, 200, {
       items, total: catalog.total, page: catalog.page, pageSize: catalog.pageSize, themePack,
       ...(favoritesEnabled ? { favoritesEnabled: true } : {}),
+      ...discoveryCapabilities,
     })
   }
 

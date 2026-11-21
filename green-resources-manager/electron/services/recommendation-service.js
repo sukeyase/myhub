@@ -568,7 +568,16 @@ function collectSnapshot(db, context, nowFn, stageRuntime) {
 }
 
 // ===== 服务 =====
-function createRecommendationService({ acquireDb: acquireDbOpt, availabilityResolver = null, nowFn = Date.now, stageProbe = null } = {}) {
+function readRecommendationsEnabled(db) {
+  const row = db.prepare("SELECT jsonData FROM settings WHERE id='main'").get()
+  if (typeof row?.jsonData !== 'string') return true
+  return safeParse(row.jsonData)?.recommendations?.enabled !== false
+}
+
+function createRecommendationService({
+  acquireDb: acquireDbOpt, availabilityResolver = null, nowFn = Date.now, stageProbe = null,
+  resourceTagMatchesOnly = false,
+} = {}) {
   const open = acquireDbOpt || acquireDb
   const stageRuntime = createStageProbeRuntime(stageProbe)
 
@@ -642,13 +651,14 @@ function createRecommendationService({ acquireDb: acquireDbOpt, availabilityReso
     for (const r of resourceMap.values()) {
       const key = eKeyResource(r.identity, r.id)
       if (excludedKeys.has(key)) continue
+      const entries = tagMap.get(key) || []
+      if (resourceTagMatchesOnly && !entries.some(entry => Tc?.has(entry.tagCanonical))) continue
       if (hasTagFilter) {
-        const entries = tagMap.get(key) || []
         if (!passTags(new Set(entries.map(e => e.tagCanonical)), includeTags, anyTags, excludeTags)) continue
       }
       atomicResources.push(r)
     }
-    for (const f of folders) {
+    for (const f of resourceTagMatchesOnly ? [] : folders) {
       const key = eKeyFolder(f.id)
       if (excludedKeys.has(key)) continue
       if (hasTagFilter) {
@@ -790,7 +800,7 @@ function createRecommendationService({ acquireDb: acquireDbOpt, availabilityReso
     }
 
     // ---- 步骤 9：媒体组聚合 ----
-    for (const g of groups) {
+    for (const g of resourceTagMatchesOnly ? [] : groups) {
       // context 模式排除自身（媒体组 context 自身不产生候选）
       if (excludedKeys.has(eKeyGroup(g.id))) continue
       // eligibleMembers = allValidMembers ∩ {availability ∈ {available, drive-offline}} ∩ 通过 Tag 硬过滤
@@ -863,7 +873,7 @@ function createRecommendationService({ acquireDb: acquireDbOpt, availabilityReso
 
     // ---- 步骤 10：文件夹折叠（最深优先）----
     const folderCollapseStartedAt = stageRuntime ? stageRuntime.start() : null
-    const folderOrder = folders.slice().sort((a, b) =>
+    const folderOrder = (resourceTagMatchesOnly ? [] : folders.slice()).sort((a, b) =>
       ((depthOf.get(b.id) || 0) - (depthOf.get(a.id) || 0)) || a.id.localeCompare(b.id)
     )
     for (const f of folderOrder) {
@@ -1051,6 +1061,7 @@ function sanitizeResourcePayload(raw) {
 
 module.exports = {
   createRecommendationService,
+  readRecommendationsEnabled,
   __setRecommendationDbFactory, __resetRecommendationDbFactory,
   // 纯函数导出（测试）
   validateTags, normalizeWeights, normalizeLimit, normalizeContext, normalizeRecommendationInput,
