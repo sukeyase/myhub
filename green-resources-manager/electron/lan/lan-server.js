@@ -316,8 +316,9 @@ function createLanMobileHost({
     if (state.sessions.get(token) !== session || session.expiresAt <= now()) {
       return send(response, 401, { error: 'UNAUTHORIZED' })
     }
-    const items = catalog.items.map(({ name, type, tags, coverReference, resourceReference }) => {
+    const items = catalog.items.map(({ name, type, tags, durationSeconds, coverReference, resourceReference }) => {
       const item = { name, type, tags }
+      if (durationSeconds) item.durationSeconds = durationSeconds
       if (readCover && coverReference) item.coverId = registerReference(session.covers, coverReference)
       if (readResource && resourceReference) item.resourceId = registerReference(session.resources, resourceReference)
       return item

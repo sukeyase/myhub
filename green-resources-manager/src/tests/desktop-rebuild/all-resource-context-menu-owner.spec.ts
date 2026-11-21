@@ -219,6 +219,7 @@ type FixtureOptions = {
   modernSession?: boolean
   type?: 'Game' | 'Audio' | 'Anime'
   useActualEditDialog?: boolean
+  useActualDetail?: boolean
   folderRows?: Array<Record<string, unknown>>
   childRows?: Array<Record<string, unknown>>
   treeChildFolderRows?: Array<Record<string, unknown>>
@@ -338,11 +339,13 @@ async function mountGrv(options: FixtureOptions = {}) {
       plugins: [router, i18n],
       components: { 'fun-context-menu': FunContextMenu },
       stubs: {
-        AdaptiveWorkspaceShell: { template: '<div><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>' },
+        AdaptiveWorkspaceShell: options.useActualDetail ? false : {
+          template: '<div><slot name="header" /><slot name="left" /><slot name="main" /><slot name="right" /></div>',
+        },
         AppPageHeader: simpleStub(),
         LibraryPageFrame: { template: '<div><slot name="categories" /><slot /></div>' },
-        ResourceContextPanel: simpleStub(),
-        ResourceLibraryContextContent: simpleStub(),
+        ResourceContextPanel: options.useActualDetail ? false : simpleStub(),
+        ResourceLibraryContextContent: options.useActualDetail ? false : simpleStub(),
         ResourceLibraryFolderTree: simpleStub(),
         TypeCapsuleBar: simpleStub(),
         FilterSidebar: simpleStub(),
@@ -911,6 +914,124 @@ describe('all-resource instance context menu business owners', () => {
     expect(BaseResources.extractPrimitiveValue(audioFolder.artist)).toBe('QA audio artist')
     expect(mounted.api.sqliteSavePageResources).not.toHaveBeenCalled()
     expect(mounted.api.sqliteSaveResource).not.toHaveBeenCalled()
+  })
+
+  it('returns focus to the chosen detail after Escape and shows saved metadata after its ACK', async () => {
+    const originalMatchMedia = window.matchMedia.bind(window)
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      const result = originalMatchMedia(query)
+      if (query === '(max-width: 800px)' || query === '(max-width: 1100px)') {
+        Object.defineProperty(result, 'matches', { value: true })
+      }
+      return result
+    })
+    const { wrapper, api, router } = await mountGrv({ type: 'Audio', useActualDetail: true, useActualEditDialog: true })
+    const resource = makeResource('AudioFolder', 'detail-edit', { name: 'Owned album before', artist: 'Owned artist' })
+    wrapper.vm.items.push(resource)
+    await nextTick()
+    await mediaCardWithin(wrapper, '.resource-library-collection', resource).trigger('click')
+    const panel = wrapper.get('[data-workspace-panel="right"]')
+    expect(panel.classes()).toContain('adaptive-workspace-shell__panel--overlay')
+    const edit = panel.get<HTMLButtonElement>('.btn-edit')
+
+    edit.element.focus()
+    await edit.trigger('click')
+    const modal = document.querySelector<HTMLElement>('.resource-edit-overlay .modal-content')!
+    expect(document.activeElement).toBe(modal)
+    expect(panel.get('.detail-title').text()).toBe('Owned album before')
+    expect(toRaw(wrapper.vm.selectedItem)).toBe(toRaw(resource))
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    modal.dispatchEvent(escape)
+    await nextTick()
+    expect(escape.defaultPrevented).toBe(true)
+    expect(wrapper.get('[data-workspace-panel="right"] .detail-title').text()).toBe('Owned album before')
+    expect(document.activeElement).toBe(edit.element)
+    expect(api.sqliteSaveResource).not.toHaveBeenCalled()
+
+    const ack = deferred<{ ok: boolean }>()
+    api.sqliteSaveResource.mockImplementationOnce(() => ack.promise)
+    await edit.trigger('click')
+    const name = document.querySelector<HTMLInputElement>('.resource-edit-overlay input#name')!
+    const form = document.querySelector<HTMLFormElement>('.resource-edit-overlay form')!
+    name.value = 'Owned album after'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+
+    expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('audioFolder', expect.objectContaining({
+      id: 'detail-edit', name: 'Owned album after', artist: 'Owned artist',
+    }))
+    expect(wrapper.get('[data-workspace-panel="right"] .detail-title').text()).toBe('Owned album before')
+    expect(wrapper.vm.showEditDialog).toBe(true)
+
+    ack.resolve({ ok: true })
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('audio')
+    expect(wrapper.vm.showEditDialog).toBe(false)
+    expect(toRaw(wrapper.vm.selectedItem)).toBe(toRaw(resource))
+    expect(wrapper.get('[data-workspace-panel="right"] .detail-title').text()).toBe('Owned album after')
+    expect(document.activeElement).toBe(edit.element)
+    expect(api.sqliteSavePageResources).not.toHaveBeenCalled()
+  })
+
+  it('keeps a later same-id selection and its dialog when an earlier edit is acknowledged', async () => {
+    const { wrapper, api } = await mountGrv({ type: 'Game', useActualDetail: true })
+    const game = makeResource('Game', 'shared-detail-id', { name: 'Owned game' })
+    const software = makeResource('Software', 'shared-detail-id', { name: 'Owned software' })
+    wrapper.vm.items.push(game, software)
+    await nextTick()
+    const ack = deferred<{ ok: boolean }>()
+    api.sqliteSaveResource.mockImplementationOnce(() => ack.promise)
+    await mediaCardWithin(wrapper, '.resource-library-collection', game).trigger('click')
+    await wrapper.get('.btn-edit').trigger('click')
+    const dialog = wrapper.findAllComponents(ResourcesEditDialogStub).find((component) => component.props('mode') === 'edit')!
+    await dialog.get('[data-testid="confirm-edit"]').trigger('click')
+    await flushPromises()
+    expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('game', expect.objectContaining({
+      id: 'shared-detail-id', name: 'QA menu edit confirmation',
+    }))
+
+    await dialog.get('[data-testid="cancel-edit"]').trigger('click')
+    await mediaCardWithin(wrapper, '.resource-library-collection', software).trigger('click')
+    await wrapper.get('.btn-edit').trigger('click')
+    expect(dialog.props('resourceClass')).toBe(Software)
+    ack.resolve({ ok: true })
+    await flushPromises()
+
+    expect(wrapper.vm.showEditDialog).toBe(true)
+    expect(toRaw(wrapper.vm.selectedItem)).toBe(toRaw(software))
+    expect(wrapper.get('.detail-title').text()).toBe('Owned software')
+    expect(BaseResources.extractPrimitiveValue(game.name)).toBe('QA menu edit confirmation')
+    expect(BaseResources.extractPrimitiveValue(software.name)).toBe('Owned software')
+    expect(api.sqliteSaveResource).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a folder-only detail tied to the refreshed card after editing', async () => {
+    const folder = { id: 'detail-edit-folder', name: 'Owned folder', pageId: 'games', resourceType: 'game', parentFolderId: null }
+    const child = makeRawResource('Game', 'owned-child', { parentFolderId: folder.id, name: 'Owned child before' })
+    const { wrapper, api } = await mountGrv({ folderRows: [folder], childRows: [child], useActualDetail: true })
+    await wrapper.vm.folderTree.expand(folder.id, 'games')
+    await flushPromises()
+
+    const card = mediaCardWithin(wrapper, '.folder-tree-children')
+    const original = card.props('item')
+    await card.trigger('click')
+    await wrapper.get('.btn-edit').trigger('click')
+    const dialog = wrapper.findAllComponents(ResourcesEditDialogStub).find((component) => component.props('mode') === 'edit')!
+    await dialog.get('[data-testid="confirm-edit"]').trigger('click')
+    await flushPromises()
+
+    const refreshed = mediaCardWithin(wrapper, '.folder-tree-children').props('item')
+    expect(api.sqliteSaveResource).toHaveBeenCalledExactlyOnceWith('game', expect.objectContaining({
+      id: 'owned-child', parentFolderId: folder.id, name: 'QA menu edit confirmation',
+    }))
+    expect(wrapper.vm.showEditDialog).toBe(false)
+    expect(toRaw(refreshed)).not.toBe(toRaw(original))
+    expect(toRaw(wrapper.vm.selectedItem)).toBe(toRaw(refreshed))
+    expect(wrapper.get('.detail-title').text()).toBe('QA menu edit confirmation')
+    await wrapper.get('.btn-edit').trigger('click')
+    expect(wrapper.vm.showEditDialog).toBe(true)
   })
 
   it('rejects late same-id edit and remove confirmations without writing or reporting success', async () => {

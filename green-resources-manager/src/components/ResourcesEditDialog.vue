@@ -358,7 +358,9 @@ function handleCancel() {
 }
 function handleDocumentKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || event.cancelBubble) return
-  if (props.visible && !dismissed) handleCancel()
+  if (!props.visible || dismissed) return
+  event.preventDefault()
+  handleCancel()
 }
 function listenForEscape(enabled: boolean) {
   if (enabled === listening) return

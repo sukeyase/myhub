@@ -11,22 +11,26 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.PlaybackParams;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONException;
 
 import java.util.Locale;
 
 import io.github.sukeyase.myhub.mobile.IconView.Icon;
+import io.github.sukeyase.myhub.mobile.VideoSpeedOverlay.Rate;
 
 import static io.github.sukeyase.myhub.mobile.MobileUi.MATCH;
 import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
@@ -64,6 +68,8 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private boolean scrubbing;
     private boolean finished;
     private boolean focused;
+    private Rate selectedSpeed = Rate.NORMAL;
+    private Rate appliedSpeed = Rate.NORMAL;
 
     MediaPlaybackView(MobileUi ui, LanClient.Session session, String resourceId,
                       Runnable onSessionExpired) {
@@ -171,6 +177,10 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
 
     void setOverlayInsets(int left, int top, int right, int bottom) {
         videoChrome.setInsets(left, top, right, bottom);
+    }
+
+    boolean dismissSpeedOverlay() {
+        return videoChrome.dismissSpeedOverlay();
     }
 
     private void togglePlayback() {
@@ -311,6 +321,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
     private void updateProgress() {
         if (!playing || player == null) return;
         try {
+            applySelectedSpeed();
             if (!scrubbing) {
                 int position = player.getCurrentPosition();
                 progress.setProgress(position);
@@ -319,6 +330,30 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             postDelayed(tick, 350);
         } catch (IllegalStateException error) {
             fail("播放已中断，请重试。");
+        }
+    }
+
+    private void selectSpeed(Rate speed) {
+        selectedSpeed = speed;
+        videoChrome.renderSpeed(speed, true);
+        applySelectedSpeed();
+        videoChrome.dismissSpeedOverlay();
+    }
+
+    private void applySelectedSpeed() {
+        if (!playing || selectedSpeed == appliedSpeed) return;
+        try {
+            // A positive PlaybackParams speed can start a paused player.
+            if (!player.isPlaying()) return;
+            player.setPlaybackParams(new PlaybackParams()
+                    .setPitch(1f)
+                    .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_FAIL)
+                    .setSpeed(selectedSpeed.value));
+            appliedSpeed = selectedSpeed;
+        } catch (IllegalArgumentException | IllegalStateException error) {
+            selectedSpeed = appliedSpeed;
+            videoChrome.renderSpeed(selectedSpeed, true);
+            Toast.makeText(ui.context, "此视频暂不支持所选倍速。", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -339,6 +374,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         } else {
             times.setVisibility(timelineVisibility);
             videoChrome.frame.setKeepScreenOn(playing);
+            videoChrome.renderSpeed(selectedSpeed, player != null && !preparing);
         }
     }
 
@@ -346,14 +382,14 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         String elapsed = formatTime(position);
         String total = formatTime(duration);
         if (totalTime == null) {
-            updateTimeText(times, elapsed + " / " + total);
+            setTextIfChanged(times, elapsed + " / " + total);
         } else {
-            updateTimeText(times, elapsed);
-            updateTimeText(totalTime, total);
+            setTextIfChanged(times, elapsed);
+            setTextIfChanged(totalTime, total);
         }
     }
 
-    private void updateTimeText(TextView view, String value) {
+    private void setTextIfChanged(TextView view, String value) {
         if (!value.contentEquals(view.getText())) view.setText(value);
     }
 
@@ -404,6 +440,9 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         videoWidth = 0;
         videoHeight = 0;
         if (video != null) {
+            selectedSpeed = Rate.NORMAL;
+            appliedSpeed = Rate.NORMAL;
+            videoChrome.dismissSpeedOverlay();
             video.setVisibility(INVISIBLE);
             videoChrome.setControlsVisible(true);
         }
@@ -491,18 +530,22 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
         private static final int PANEL_BORDER = 0x6672747D;
         private static final int ROUND_ACTION = 0xDE26282D;
         final FrameLayout frame = new FrameLayout(ui.context);
+        final FrameLayout chrome = new FrameLayout(ui.context);
         final View toggleControls = new View(ui.context);
         final LinearLayout top = ui.row();
         final FrameLayout bottom = new FrameLayout(ui.context);
         final LinearLayout transportPanel = ui.column();
         final LinearLayout timeline = ui.row();
+        final Button speed;
         final ImageButton fullscreen;
+        final VideoSpeedOverlay speedOverlay;
         boolean controlsVisible;
 
         VideoChrome(String title, Runnable onBack, Runnable onFullscreen) {
             int target = ui.dp(48);
             frame.setBackgroundColor(Color.BLACK);
             frame.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH));
+            frame.addView(chrome, new FrameLayout.LayoutParams(MATCH, MATCH));
 
             toggleControls.setFocusable(true);
             toggleControls.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -512,7 +555,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             surfaceFocus.addState(new int[0], ui.shape(Color.TRANSPARENT, Color.TRANSPARENT, 0));
             toggleControls.setBackground(surfaceFocus);
             toggleControls.setOnClickListener(view -> setControlsVisible(!controlsVisible));
-            frame.addView(toggleControls, new FrameLayout.LayoutParams(MATCH, MATCH));
+            chrome.addView(toggleControls, new FrameLayout.LayoutParams(MATCH, MATCH));
 
             top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[] { 0xF5000000, 0xD0000000, Color.TRANSPARENT }));
@@ -528,7 +571,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             LayoutParams headingParams = new LayoutParams(0, WRAP, 1);
             headingParams.setMarginStart(ui.dp(12));
             top.addView(heading, headingParams);
-            frame.addView(top, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
+            chrome.addView(top, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
 
             status.setGravity(Gravity.CENTER);
             status.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
@@ -536,7 +579,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER);
             statusParams.setMarginStart(ui.dp(24));
             statusParams.setMarginEnd(ui.dp(24));
-            frame.addView(status, statusParams);
+            chrome.addView(status, statusParams);
 
             bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                     new int[] { 0xCC000000, 0x5C000000, Color.TRANSPARENT }));
@@ -552,11 +595,18 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             times.setPaddingRelative(ui.dp(10), 0, ui.dp(10), 0);
             timeline.addView(times, new LayoutParams(WRAP, WRAP));
             transport.addView(timeline, new LayoutParams(0, WRAP, 1));
+            speed = ui.button(Rate.NORMAL.label, false, view -> openSpeedOverlay());
+            speed.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+            speed.setBackground(ui.actionBackground(ROUND_ACTION, Color.TRANSPARENT, ui.colors.primary, 14));
+            transport.addView(speed, new LayoutParams(WRAP, WRAP));
             fullscreen = playerButton(onFullscreen, Color.TRANSPARENT, Color.WHITE);
             transport.addView(fullscreen, new LayoutParams(target, target));
             transportPanel.addView(transport, new LayoutParams(MATCH, WRAP));
             bottom.addView(transportPanel, new FrameLayout.LayoutParams(MATCH, WRAP));
-            frame.addView(bottom, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+            chrome.addView(bottom, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
+
+            speedOverlay = new VideoSpeedOverlay(ui, MediaPlaybackView.this::selectSpeed, this::dismissSpeedOverlay);
+            frame.addView(speedOverlay, new FrameLayout.LayoutParams(MATCH, MATCH));
             setInsets(0, 0, 0, 0);
             setFullscreen(false, true);
             setControlsVisible(true);
@@ -567,6 +617,7 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
                     : R.drawable.myhub_fullscreen_enter);
             fullscreen.setContentDescription(landscape ? "退出全屏" : "全屏播放");
             fullscreen.setVisibility(canRotate ? VISIBLE : GONE);
+            speedOverlay.setLandscape(landscape && canRotate);
 
             boolean progressInTimeline = progress.getParent() == timeline;
             if (landscape && !progressInTimeline) {
@@ -582,6 +633,28 @@ final class MediaPlaybackView extends LinearLayout implements TextureView.Surfac
             int gutter = ui.dp(14);
             top.setPadding(gutter + left, ui.dp(8) + topInset, gutter + right, ui.dp(18));
             bottom.setPadding(gutter + left, ui.dp(8), gutter + right, ui.dp(10) + bottomInset);
+            speedOverlay.setInsets(left, topInset, right, bottomInset);
+        }
+
+        void renderSpeed(Rate rate, boolean available) {
+            setTextIfChanged(speed, rate.label);
+            speed.setContentDescription("播放速度，" + rate.label);
+            speed.setEnabled(available);
+        }
+
+        private void openSpeedOverlay() {
+            chrome.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+            chrome.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            speedOverlay.show(selectedSpeed);
+        }
+
+        boolean dismissSpeedOverlay() {
+            if (speedOverlay.getVisibility() != VISIBLE) return false;
+            speedOverlay.setVisibility(GONE);
+            chrome.setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
+            chrome.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            VideoSpeedOverlay.focusControl(speed);
+            return true;
         }
 
         void setControlsVisible(boolean visible) {

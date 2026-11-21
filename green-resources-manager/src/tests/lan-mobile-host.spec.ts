@@ -80,8 +80,10 @@ test('projects only bounded, authorized-scope resource metadata from read-only S
       coverPath: 'synthetic-no-exposure.png',
       tags: ['demo', { ignore: true }, 'a'.repeat(150)],
     })
-    insert('audio', '1', { name: 'One track', resourceType: 'audio' })
-    insert('audio', '2', { name: 'One album', resourceType: 'audioFolder' })
+    insert('audio', '1', { name: 'One track', resourceType: 'audio', duration: { value: 72.8 } })
+    insert('audio', '2', { name: 'One album', resourceType: 'audioFolder', duration: 900 })
+    insert('audio', '3', { name: 'Invalid saved duration', resourceType: 'audio', duration: true })
+    insert('video', '1', { name: 'Flat saved duration', resourceType: 'video', duration: 31 })
     insert('website', '1', { name: 'Legacy website' })
     for (let i = 0; i < 25; i += 1) {
       insert('website', 'page' + i, { name: 'Page ' + i })
@@ -107,6 +109,12 @@ test('projects only bounded, authorized-scope resource metadata from read-only S
       page: 2,
       items: [{ type: 'website' }, { type: 'website' }],
     })
+    expect(read({ type: 'audio', query: 'One track', page: 1 }).items)
+      .toEqual([{ name: 'One track', type: 'audio', tags: [], durationSeconds: 72 }])
+    expect(read({ type: 'audio', query: 'Invalid saved', page: 1 }).items)
+      .toEqual([{ name: 'Invalid saved duration', type: 'audio', tags: [] }])
+    expect(read({ type: 'video', query: 'Flat saved', page: 1 }).items)
+      .toEqual([{ name: 'Flat saved duration', type: 'video', tags: [], durationSeconds: 31 }])
     expect(read({ type: 'audioFolder', query: '', page: 1 }).items)
       .toEqual([{ name: 'One album', type: 'audioFolder', tags: [] }])
     expect(() => read({ type: 'settings', query: '', page: 1 })).toThrow('INVALID_RESOURCE_TYPE')
@@ -466,7 +474,7 @@ test.skipIf(!networkAddress)('restricts phone actions to granted resource handle
   const aborted = new Promise<void>(resolve => { mediaAborted = resolve })
   const host = createLanMobileHost({
     readLibrary: ({ favoriteOnly }: { favoriteOnly?: boolean }) => {
-      const items = !favoriteOnly || favorite ? [{ ...resource, resourceReference: reference }] : []
+      const items = !favoriteOnly || favorite ? [{ ...resource, durationSeconds: 72, resourceReference: reference }] : []
       return { items, total: items.length, page: 1, pageSize: 24 }
     },
     readResource: () => resource,
@@ -508,6 +516,7 @@ test.skipIf(!networkAddress)('restricts phone actions to granted resource handle
     const token = (await api(address, '/api/pair', { code: initial.code })).body.token
     const list = await api(address, '/api/library', { token })
     expect(list.body.favoritesEnabled).toBe(true)
+    expect(list.body.items[0].durationSeconds).toBe(72)
     const endpoint = '/api/resource/' + list.body.items[0].resourceId
     expect((await api(address, endpoint, { token })).body).toEqual({
       ...resource, favorite: false, mediaKind: 'audio',

@@ -11,10 +11,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
@@ -27,6 +24,7 @@ import android.widget.Toast;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -64,17 +62,40 @@ final class ResourceViews {
             name.setEllipsize(TextUtils.TruncateAt.END);
             ui.add(info, name, 0);
             String category = MobileModel.typeLabel(resource.type);
-            String tags = resource.tags.isEmpty() ? "" : " · " + String.join(" · ", resource.tags);
-            SpannableString metadata = new SpannableString(category + tags);
-            metadata.setSpan(new ForegroundColorSpan(ui.colors.accentText), 0, category.length(),
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            TextView type = ui.text("", 12, ui.colors.muted);
-            type.setText(metadata);
+            TextView type = ui.text(category, 12, ui.colors.muted);
+            ui.leadingIcon(type, Icon.forResourceType(resource.type), 12, 4);
             type.setIncludeFontPadding(false);
             type.setMaxLines(1);
             type.setEllipsize(TextUtils.TruncateAt.END);
+            if (resource.durationSeconds > 0 && ("video".equals(resource.type) || "audio".equals(resource.type))) {
+                String duration = formatDuration(resource.durationSeconds);
+                addDurationBadge(ui, duration);
+                type.setContentDescription(category + "，时长 " + duration);
+            }
             ui.add(info, type, 2);
             ui.add(this, info, 0);
+        }
+
+        private void addDurationBadge(MobileUi ui, String duration) {
+            TextView badge = ui.text(duration, 11, Color.WHITE);
+            badge.setTypeface(MEDIUM);
+            badge.setIncludeFontPadding(false);
+            badge.setSingleLine(true);
+            badge.setEllipsize(TextUtils.TruncateAt.END);
+            badge.setPaddingRelative(ui.dp(5), ui.dp(2), ui.dp(5), ui.dp(2));
+            badge.setBackground(ui.shape(0xDD000000, Color.TRANSPARENT, 5));
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.END);
+            params.setMarginEnd(ui.dp(5));
+            params.bottomMargin = ui.dp(5);
+            cover.addView(badge, params);
+        }
+
+        private static String formatDuration(int seconds) {
+            int hours = seconds / 3600;
+            if (hours > 0) {
+                return String.format(Locale.getDefault(), "%d:%02d:%02d", hours, seconds / 60 % 60, seconds % 60);
+            }
+            return String.format(Locale.getDefault(), "%d:%02d", seconds / 60, seconds % 60);
         }
 
         @Override

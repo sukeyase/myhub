@@ -96,15 +96,13 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
   }
 
   /**
-   * 显示编辑对话框
-   * Round 22C8：编辑前调用注入 controller.closeDetail（同一控制器），
-   * 详情打开/选择状态不再由 CRUD 拥有。
+   * 从选中资源的详情打开编辑时保留详情，其余入口沿用关闭详情的行为。
    */
-  const showEdit = (item: T) => {
+  const showEdit = (item: T, { keepDetail = false } = {}) => {
     if (!alive) return
     editForm.value = { ...item } as Partial<T>
     showEditDialog.value = true
-    detailPanel?.closeDetail()
+    if (!keepDetail) detailPanel?.closeDetail()
   }
 
   /**
@@ -122,7 +120,9 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
   const handleEditConfirm = async (updatedData: Partial<T> & { id: string }) => {
     if (!alive) return
     const isPresentationCurrent = capturePresentationGuard?.() ?? (() => true)
-    if (!isPresentationCurrent()) return
+    const submittedForm = editForm.value
+    const isEditCurrent = () => alive && editForm.value === submittedForm && isPresentationCurrent()
+    if (!isEditCurrent()) return
     try {
       console.log('[handleEditConfirm] 准备更新资源:', {
         updatedData,
@@ -131,16 +131,16 @@ export function useResourceCRUD<T>(config: ResourceCRUDConfig<T>) {
         idString: String(updatedData.id)
       })
       const updateResult = await onUpdate(updatedData.id, updatedData)
-      if (!alive || !isPresentationCurrent() || updateResult === false) return
+      if (!isEditCurrent() || updateResult === false) return
       if (onLoad) {
         await onLoad()
-        if (!alive || !isPresentationCurrent()) return
+        if (!isEditCurrent()) return
       }
       closeEdit()
       notify.toast('success', '保存成功', `${itemType}信息已更新`)
     } catch (error: any) {
       console.error(`保存编辑失败:`, error)
-      if (!alive || !isPresentationCurrent()) return
+      if (!isEditCurrent()) return
       notify.toast('error', '保存失败', `保存编辑失败: ${error.message}`)
     }
   }

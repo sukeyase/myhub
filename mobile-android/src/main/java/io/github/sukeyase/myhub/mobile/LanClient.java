@@ -377,21 +377,24 @@ final class LanClient {
         final List<String> tags;
         final String coverId;
         final String resourceId;
+        final int durationSeconds;
 
         private Resource(String name, String type, List<String> tags, String coverId,
-                         String resourceId) {
+                         String resourceId, int durationSeconds) {
             this.name = name;
             this.type = type;
             this.tags = tags;
             this.coverId = coverId;
             this.resourceId = resourceId;
+            this.durationSeconds = durationSeconds;
         }
 
         private static Resource read(JSONObject object) throws JSONException {
             String coverId = readHandle(object, "coverId");
             String resourceId = readHandle(object, "resourceId");
             return new Resource(object.getString("name"), object.getString("type"),
-                    readTags(object), coverId, resourceId == null ? "" : resourceId);
+                    readTags(object), coverId, resourceId == null ? "" : resourceId,
+                    Math.max(0, object.optInt("durationSeconds", 0)));
         }
     }
 
