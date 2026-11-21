@@ -6,6 +6,10 @@ import android.os.Looper;
 import org.json.JSONException;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -27,6 +31,7 @@ final class MobileModel {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService recommendations = Executors.newSingleThreadExecutor();
     final CoverLoader covers = new CoverLoader();
     private Runnable observer;
 
@@ -44,16 +49,39 @@ final class MobileModel {
     final Listing search = new Listing();
     final Listing favorites = new Listing();
     boolean favoritesEnabled;
+    boolean tagFilterEnabled;
+    private boolean similarEnabled;
     private long favoritesRevision;
 
+    ExplorePage explorePage;
+    private final Deque<ExplorePage> exploreHistory = new ArrayDeque<>();
     LanClient.Resource detailResource;
     LanClient.Detail detail;
     boolean detailLoading;
     String detailError = "";
+    List<LanClient.Resource> detailSimilar = Collections.emptyList();
+    boolean detailSimilarLoading;
+    String detailSimilarError = "";
     Boolean detailFavorite;
     boolean favoriteSaving;
     String favoriteError = "";
     private long detailRequest;
+
+    static final class ExplorePage {
+        final LanClient.Resource resource;
+        final Listing listing;
+        int scrollY;
+
+        ExplorePage(LanClient.Resource resource) {
+            this.resource = resource;
+            listing = null;
+        }
+
+        ExplorePage(String tag) {
+            resource = null;
+            listing = new Listing(tag);
+        }
+    }
 
     static final class Listing {
         int typeIndex;
@@ -62,6 +90,15 @@ final class MobileModel {
         String error = "";
         private int requestedPage = 1;
         private String query = "";
+        final String tag;
+
+        Listing() {
+            this("");
+        }
+
+        private Listing(String tag) {
+            this.tag = tag;
+        }
 
         private void clear() {
             page = null;
@@ -190,10 +227,12 @@ final class MobileModel {
             try {
                 LanClient.Page result =
                         LanClient.library(requestedSession, requestedQuery, requestedType, number,
-                                requestedFavorites);
+                                requestedFavorites, listing.tag);
                 main.post(() -> {
                     if (session != requestedSession) return;
                     favoritesEnabled = result.favoritesEnabled;
+                    tagFilterEnabled = result.tagFilterEnabled;
+                    similarEnabled = result.similarEnabled;
                     if (requestedFavorites && !favoritesEnabled) {
                         favorites.clear();
                         changed();
@@ -242,12 +281,39 @@ final class MobileModel {
 
     void openDetail(LanClient.Resource resource) {
         if (session == null || resource == null) return;
+        pushExplore(new ExplorePage(resource));
+        requestDetail(resource);
+    }
+
+    void openTag(String tag) {
+        if (session == null || !tagFilterEnabled || tag.trim().isEmpty()) return;
+        pushExplore(new ExplorePage(tag));
+        clearDetail();
+        load(explorePage.listing, 1);
+    }
+
+    private void pushExplore(ExplorePage page) {
+        if (explorePage != null) exploreHistory.push(explorePage);
+        explorePage = page;
+    }
+
+    void backFromExplore() {
+        if (explorePage == null) return;
+        explorePage = exploreHistory.pollFirst();
+        if (explorePage != null && explorePage.resource != null) {
+            requestDetail(explorePage.resource);
+        } else {
+            clearDetail();
+            changed();
+        }
+    }
+
+    private void requestDetail(LanClient.Resource resource) {
+        clearDetail();
         LanClient.Session requestedSession = session;
-        long request = ++detailRequest;
+        long request = detailRequest;
         detailResource = resource;
         detail = LanClient.Detail.summary(resource);
-        detailError = "";
-        clearFavorite();
         detailLoading = !resource.resourceId.isEmpty();
         changed();
         if (!detailLoading) return;
@@ -261,6 +327,7 @@ final class MobileModel {
                     detail = result;
                     detailFavorite = result.favorite;
                     connectionUnavailable = false;
+                    if (similarEnabled) loadSimilar(requestedSession, request, resource.resourceId);
                     changed();
                 });
             } catch (LanClient.ApiError error) {
@@ -283,7 +350,44 @@ final class MobileModel {
     }
 
     void retryDetail() {
-        if (!detailLoading && detailResource != null) openDetail(detailResource);
+        if (!detailLoading && detailResource != null) requestDetail(detailResource);
+    }
+
+    void retrySimilar() {
+        if (!similarEnabled || detailResource == null || detailLoading || detailSimilarLoading) return;
+        loadSimilar(session, detailRequest, detailResource.resourceId);
+        changed();
+    }
+
+    private void loadSimilar(LanClient.Session requestedSession, long request, String resourceId) {
+        detailSimilarLoading = true;
+        detailSimilarError = "";
+        recommendations.execute(() -> {
+            try {
+                List<LanClient.Resource> result = LanClient.similar(requestedSession, resourceId);
+                main.post(() -> {
+                    if (!isCurrentDetail(requestedSession, request)) return;
+                    detailSimilar = result;
+                    detailSimilarLoading = false;
+                    changed();
+                });
+            } catch (LanClient.ApiError error) {
+                main.post(() -> {
+                    if (!isCurrentDetail(requestedSession, request)) return;
+                    if (error.status == 401) expireSession();
+                    else similarFailure(requestedSession, request);
+                });
+            } catch (IOException | JSONException error) {
+                main.post(() -> similarFailure(requestedSession, request));
+            }
+        });
+    }
+
+    private void similarFailure(LanClient.Session requestedSession, long request) {
+        if (!isCurrentDetail(requestedSession, request)) return;
+        detailSimilarLoading = false;
+        detailSimilarError = "暂时无法读取相似推荐。";
+        changed();
     }
 
     void toggleFavorite() {
@@ -335,8 +439,10 @@ final class MobileModel {
         if (session == requestedSession) expireSession();
     }
 
-    void closeDetail() {
-        if (detailResource == null) return;
+    void closeExplore() {
+        if (explorePage == null) return;
+        explorePage = null;
+        exploreHistory.clear();
         clearDetail();
         changed();
     }
@@ -397,7 +503,11 @@ final class MobileModel {
         search.clear();
         favorites.clear();
         favoritesEnabled = false;
+        tagFilterEnabled = false;
+        similarEnabled = false;
         queryDraft = "";
+        exploreHistory.clear();
+        explorePage = null;
         clearDetail();
     }
 
@@ -407,6 +517,9 @@ final class MobileModel {
         detail = null;
         detailLoading = false;
         detailError = "";
+        detailSimilar = Collections.emptyList();
+        detailSimilarLoading = false;
+        detailSimilarError = "";
         clearFavorite();
     }
 

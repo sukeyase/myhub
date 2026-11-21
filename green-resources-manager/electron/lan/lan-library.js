@@ -1,7 +1,10 @@
 const { identityToTableName } = require('../database/resource-identity')
 const { RESOURCE_TABLES } = require('../database/resource-table-map')
 const { COVER_FIELDS } = require('../utils/folder-cover-cache')
-const { LAN_RESOURCE_TYPES, projectCatalogItem, readLanThemePack, selectCatalogTable } = require('./lan-catalog')
+const { canonicalizeTag } = require('../utils/tag-normalization')
+const {
+  LAN_RESOURCE_TYPES, hasCatalogTagIndex, projectCatalogItem, readLanThemePack, selectCatalogTable,
+} = require('./lan-catalog')
 const { hasSavedCoverHint, hasOriginalImageHint } = require('./lan-cover')
 const { FAVORITE_FILTER_SQL } = require('./lan-favorites')
 const path = require('node:path')
@@ -23,50 +26,84 @@ const durationSql = `CASE WHEN type IN ('audio', 'video') THEN CASE
   WHEN json_type(jsonData, '$.duration.value') IN ('integer', 'real') THEN json_extract(jsonData, '$.duration.value')
 END END AS duration`
 
+const visibleResource = "type IS NOT NULL AND typeof(name) = 'text' AND length(trim(name)) > 0"
+const listColumns = 'name, type, tags, id, ' + durationSql
+
+function tagFilter(database) {
+  if (hasCatalogTagIndex(database)) {
+    return " AND EXISTS (SELECT 1 FROM resource_tags WHERE entityKind = 'resource' AND " +
+      'resourceType = catalog.type AND resourceId = catalog.id AND tagCanonical = @tag)'
+  }
+  database.function('lan_canonical_tag', { deterministic: true }, value => canonicalizeTag(value)?.tagCanonical ?? null)
+  return " AND EXISTS (SELECT 1 FROM json_each(catalog.tags) " +
+    "WHERE json_each.type = 'text' AND lan_canonical_tag(json_each.value) = @tag)"
+}
+
+function projectLibraryRow(row, databasePath, includeCoverReferences, includeResourceReferences) {
+  const item = projectCatalogItem(row)
+  const seconds = Math.floor(row.duration)
+  if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2147483647) {
+    item.durationSeconds = seconds
+  }
+  const reference = { id: row.id, type: row.type, databasePath }
+  if (includeResourceReferences && typeof row.id === 'string' && row.id) {
+    item.resourceReference = reference
+  }
+  if (!includeCoverReferences) return item
+  const coverFields = row.type === 'website' ? [...COVER_FIELDS, 'favicon'] : COVER_FIELDS
+  const root = path.dirname(databasePath)
+  const hasCover = coverFields.some(field => hasSavedCoverHint(row[field], root)) ||
+    (row.type === 'singleImage' && hasOriginalImageHint(row.resourcePath))
+  if (hasCover) item.coverReference = reference
+  return item
+}
+
+function readRankedCatalogItems(database, databasePath, hits) {
+  const rowsByTable = new Map()
+  const rows = []
+  for (const hit of hits) {
+    const table = identityToTableName(hit.resourceType)
+    if (!table) continue
+    let select = rowsByTable.get(table)
+    if (!select) {
+      select = database.prepare('SELECT ' + listColumns + ', ' + coverHintSql +
+        ' FROM (' + selectCatalogTable(table) + ') WHERE id = ? AND type = ? AND ' + visibleResource)
+      rowsByTable.set(table, select)
+    }
+    const row = select.get(hit.resourceId, hit.resourceType)
+    if (row) rows.push(projectLibraryRow(row, databasePath, true, true))
+  }
+  return rows
+}
+
 function createLanLibraryReader({
   Database,
   resolveDatabasePath,
   includeCoverReferences = false,
   includeResourceReferences = false,
 }) {
-  return function readLanLibrary({ type, query, page, favoriteOnly = false }) {
+  return function readLanLibrary({ type, query, page, favoriteOnly = false, tag }) {
     if (type && !LAN_RESOURCE_TYPES.has(type)) throw new Error('INVALID_RESOURCE_TYPE')
+    const normalizedTag = tag === undefined ? undefined : canonicalizeTag(tag)
+    if (normalizedTag === null) throw new Error('INVALID_TAG')
     const databasePath = resolveDatabasePath()
     const database = new Database(databasePath, { readonly: true, fileMustExist: true, timeout: 200 })
     try {
       const tables = type ? [identityToTableName(type)] : [...RESOURCE_TABLES]
-      const from = ' FROM (' + tables.map(selectCatalogTable).join(' UNION ALL ') + ') WHERE type IS NOT NULL' +
-        " AND typeof(name) = 'text' AND length(trim(name)) > 0" +
-        " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)" +
-        (favoriteOnly ? FAVORITE_FILTER_SQL : '')
-      const filters = { type, query }
       return database.transaction(() => {
+        const from = ' FROM (' + tables.map(selectCatalogTable).join(' UNION ALL ') + ') AS catalog WHERE ' +
+          visibleResource + " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)" +
+          (favoriteOnly ? FAVORITE_FILTER_SQL : '') + (normalizedTag ? tagFilter(database) : '')
+        const filters = normalizedTag ? { type, query, tag: normalizedTag.tagCanonical } : { type, query }
         const { total } = database.prepare('SELECT COUNT(*) AS total' + from).get(filters)
         const pageQuery = 'SELECT name, type, tags, id, jsonData' + from +
           ' ORDER BY name COLLATE NOCASE, type, id LIMIT @limit OFFSET @offset'
         const rows = database.prepare(
-          'SELECT name, type, tags, id, ' + durationSql + (includeCoverReferences ? ', ' + coverHintSql : '') +
+          'SELECT ' + listColumns + (includeCoverReferences ? ', ' + coverHintSql : '') +
             ' FROM (' + pageQuery + ')',
         ).all({ ...filters, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
-        const root = path.dirname(databasePath)
         return {
-          items: rows.map(row => {
-            const item = projectCatalogItem(row)
-            const seconds = Math.floor(row.duration)
-            if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2147483647) {
-              item.durationSeconds = seconds
-            }
-            const reference = { id: row.id, type: row.type, databasePath }
-            if (includeResourceReferences && typeof row.id === 'string' && row.id) {
-              item.resourceReference = reference
-            }
-            if (!includeCoverReferences) return item
-            const coverFields = row.type === 'website' ? [...COVER_FIELDS, 'favicon'] : COVER_FIELDS
-            const hasCover = coverFields.some(field => hasSavedCoverHint(row[field], root)) ||
-              (row.type === 'singleImage' && hasOriginalImageHint(row.resourcePath))
-            if (hasCover) item.coverReference = reference
-            return item
-          }),
+          items: rows.map(row => projectLibraryRow(row, databasePath, includeCoverReferences, includeResourceReferences)),
           total,
           page,
           pageSize: PAGE_SIZE,
@@ -79,4 +116,4 @@ function createLanLibraryReader({
   }
 }
 
-module.exports = { createLanLibraryReader, LAN_RESOURCE_TYPES, PAGE_SIZE }
+module.exports = { createLanLibraryReader, LAN_RESOURCE_TYPES, PAGE_SIZE, readRankedCatalogItems }

@@ -33,7 +33,9 @@
 
 const { validateSenderFrame } = require('../utils/validate-sender-frame')
 const { secureHandle } = require('../utils/ipc-gate')
-const { createRecommendationService, normalizeRecommendationInput } = require('../services/recommendation-service')
+const {
+  createRecommendationService, normalizeRecommendationInput, readRecommendationsEnabled,
+} = require('../services/recommendation-service')
 const { createAsyncAvailabilityResolver } = require('../services/availability-resolver')
 const { listStorageVolumes } = require('../services/storage-resolver')
 
@@ -56,9 +58,6 @@ const MSG = {
 }
 
 const RECOMMENDATIONS_DISABLED_WARNING = 'RECOMMENDATIONS_DISABLED'
-
-/** settings 表 SQL：固定字面量，用户输入绝不进入 SQL */
-const SETTINGS_SELECT_SQL = `SELECT jsonData FROM settings WHERE id='main'`
 
 // ============================================================================
 // 模块级状态
@@ -217,33 +216,6 @@ function getAvailabilityResolver() {
 // ============================================================================
 // settings 读取（#C1 / #C3 共用；只访问 settings 表）
 // ============================================================================
-
-/**
- * 读取推荐开关。连接由调用方打开/关闭，本函数只做一次 settings 查询。
- * 键缺失 / JSON 解析失败 → 默认开启（true）。
- * @returns {boolean}
- */
-function readRecommendationsEnabled(db) {
-  let row = null
-  try {
-    row = db.prepare(SETTINGS_SELECT_SQL).get()
-  } catch (err) {
-    // 表缺失或查询异常：不在这里吞掉 SQLITE_BUSY / 未知异常——
-    // 交给调用方 mapPublicError 折叠（DATABASE_BUSY / DATABASE_ERROR）
-    throw err
-  }
-  if (!row || typeof row.jsonData !== 'string') return true
-  let parsed = null
-  try {
-    parsed = JSON.parse(row.jsonData)
-  } catch (_) {
-    return true // settings JSON 异常 → 与键缺失一致，默认开启
-  }
-  if (!parsed || typeof parsed !== 'object') return true
-  const rec = parsed.recommendations
-  if (!rec || typeof rec !== 'object') return true
-  return rec.enabled !== false
-}
 
 /**
  * 打开独立连接 → 读开关 → finally 真实关闭。

@@ -4,6 +4,7 @@ const {
   canonicalResourceIdentity,
   identityToTableName,
 } = require('../database/resource-identity')
+const { canonicalizeTag } = require('../utils/tag-normalization')
 
 const LAN_RESOURCE_TYPES = new Set(Object.values(IDENTITY_ALIAS_MAP))
 const MAX_DESCRIPTION_LENGTH = 1000
@@ -17,7 +18,9 @@ function selectCatalogTable(table) {
     .join(' ')
   const defaultType = canonicalResourceIdentity(TABLE_LEGACY_DEFAULT_TYPE[table])
   const value = field => "CASE WHEN json_valid(jsonData) THEN json_extract(jsonData, '$." + field + "') END"
-  return "SELECT id, " + value('name') + " AS name, " + value('tags') + " AS tags, " +
+  const tags = "CASE WHEN json_valid(jsonData) THEN CASE WHEN json_type(jsonData, '$.tags') = 'array' " +
+    "THEN json_extract(jsonData, '$.tags') END END"
+  return "SELECT id, " + value('name') + " AS name, " + tags + " AS tags, " +
     "CASE coalesce(" + value('resourceType') + ", '" + defaultType + "') " + cases +
     " END AS type, jsonData FROM \"" + table + "\""
 }
@@ -36,6 +39,28 @@ function readTags(tagsJson) {
 
 function projectCatalogItem(row) {
   return { name: row.name.slice(0, 180), type: row.type, tags: readTags(row.tags) }
+}
+
+function hasCatalogTagIndex(database) {
+  return !!database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'resource_tags'").get()
+}
+
+function readCatalogTags(database, id, type, tagsJson) {
+  if (hasCatalogTagIndex(database)) {
+    return database.prepare(`
+      SELECT tagDisplay FROM resource_tags
+      WHERE entityKind = 'resource' AND resourceType = ? AND resourceId = ?
+      ORDER BY tagCanonical LIMIT 12
+    `).pluck().all(type, id)
+  }
+  const parsed = tagsJson ? JSON.parse(tagsJson) : []
+  const tags = new Map()
+  for (const value of parsed) {
+    const tag = canonicalizeTag(value)
+    if (tag && !tags.has(tag.tagCanonical)) tags.set(tag.tagCanonical, tag.tagDisplay)
+    if (tags.size === 12) break
+  }
+  return [...tags.values()]
 }
 
 function readLanThemePack(database) {
@@ -101,6 +126,7 @@ function createLanResourceReader({ Database, resolveDatabasePath }) {
       ).get(id, type)
       if (!row) return null
       const resource = projectCatalogItem(row)
+      resource.tags = readCatalogTags(database, id, type, row.tags)
       const description = row.description?.slice(0, MAX_DESCRIPTION_LENGTH).trim()
       if (description) resource.description = description
       const websiteUrl = normalizeWebsiteUrl(row.websiteUrl)
@@ -112,4 +138,7 @@ function createLanResourceReader({ Database, resolveDatabasePath }) {
   }
 }
 
-module.exports = { createLanResourceReader, LAN_RESOURCE_TYPES, projectCatalogItem, readLanThemePack, selectCatalogTable }
+module.exports = {
+  createLanResourceReader, LAN_RESOURCE_TYPES, hasCatalogTagIndex, projectCatalogItem,
+  readLanThemePack, selectCatalogTable,
+}

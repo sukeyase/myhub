@@ -13,6 +13,7 @@ const { createLanMobileHost, isLocalPeer } = nodeRequire('../../electron/lan/lan
 const { createLanLibraryReader } = nodeRequire('../../electron/lan/lan-library')
 const { createLanCoverReader } = nodeRequire('../../electron/lan/lan-cover')
 const { createLanResourceReader } = nodeRequire('../../electron/lan/lan-catalog')
+const { createLanSimilarReader } = nodeRequire('../../electron/lan/lan-similar')
 const samplePng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5h0AAAAASUVORK5CYII=',
   'base64',
@@ -165,9 +166,9 @@ test('reads the saved theme pack and sanitized details for a single canonical re
     }
     const [{ resourceReference, ...summary }] = readList().items
     expect(summary).toEqual(expected)
+    const expectedDetail = { ...expected, tags: ['a'.repeat(100), 'demo'], description: 'D'.repeat(1000) }
     expect(detail(resourceReference)).toEqual({
-      ...expected,
-      description: 'D'.repeat(1000),
+      ...expectedDetail,
       websiteUrl: 'https://example.test/library?from=phone#preview',
     })
     for (const resourcePath of [
@@ -181,7 +182,7 @@ test('reads the saved theme pack and sanitized details for a single canonical re
       'https://example.test/' + 'a'.repeat(2048),
     ]) {
       save('website', '1', { ...website, resourcePath })
-      expect(detail(resourceReference)).toEqual({ ...expected, description: 'D'.repeat(1000) })
+      expect(detail(resourceReference)).toEqual(expectedDetail)
     }
     expect(detail({ ...resourceReference, type: 'audioFolder' })).toEqual({
       name: 'Recording', type: 'audioFolder', tags: [],
@@ -266,6 +267,144 @@ test('lists and reads saved and registered local raster sources without followin
 
 const adapterHost = createLanMobileHost({ readLibrary: () => { throw new Error('not active') } })
 const networkAddress = adapterHost.status().interfaces[0]?.address
+
+test('filters tags exactly with legacy fallback and uses the indexed identities once migrated', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-tag-'))
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    const insert = (id: string, name: string, tags: unknown) =>
+      database.prepare('INSERT INTO website VALUES (?, ?)').run(id, JSON.stringify({ name, tags }))
+    const longTag = '标'.repeat(94)
+    insert('one', 'Alpha', ['ＳＣＩ  ＦＩ', 'Sci Fi', longTag])
+    insert('two', 'Beta', ['Sci Fi bonus'])
+    insert('three', 'Gamma', '["Sci Fi"]')
+    const storage = { Database, resolveDatabasePath: () => databasePath }
+    const read = createLanLibraryReader(storage)
+    const detail = createLanResourceReader(storage)
+    const list = (tag: string) => read({ type: 'website', query: '', page: 1, tag })
+    const detailFor = (id: string) => detail({ id, type: 'website', databasePath })
+    expect(list('sci fi')).toMatchObject({ total: 1, items: [{ name: 'Alpha' }] })
+    expect(list('sci').total).toBe(0)
+    expect(list(longTag)).toMatchObject({ total: 1, items: [{ name: 'Alpha' }] })
+    expect(detailFor('one').tags).toEqual(['ＳＣＩ  ＦＩ', longTag])
+    expect(detailFor('three').tags).toEqual([])
+
+    database.exec(`
+      CREATE TABLE resource_tags (
+        entityKind TEXT, resourceType TEXT, resourceId TEXT, tagDisplay TEXT, tagCanonical TEXT,
+        PRIMARY KEY (entityKind, resourceType, resourceId, tagCanonical)
+      );
+      INSERT INTO resource_tags VALUES ('folder', 'website', 'one', 'Sci Fi', 'sci fi');
+      INSERT INTO resource_tags VALUES ('resource', 'other', 'one', 'Sci Fi', 'sci fi');
+      INSERT INTO resource_tags VALUES ('resource', 'website', 'two', 'Sci Fi', 'sci fi');
+    `)
+    expect(list('ＳＣＩ  ＦＩ')).toMatchObject({ total: 1, items: [{ name: 'Beta' }] })
+    expect(detailFor('one').tags).toEqual([])
+    expect(detailFor('two').tags).toEqual(['Sci Fi'])
+    expect(read({ type: 'website', query: 'Alpha', page: 1, tag: 'sci fi' }).total).toBe(0)
+    expect(() => list(' ')).toThrow('INVALID_TAG')
+  } finally {
+    database.close()
+    unlinkSync(databasePath)
+    rmdirSync(directory)
+  }
+})
+
+test.skipIf(!networkAddress)('publishes shared-tag recommendations with live opaque handles and respects the desktop setting', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-similar-'))
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  let currentPath = databasePath
+  let availabilityReads = 0
+  let disableDuringRead = false
+  const storage = { Database, resolveDatabasePath: () => currentPath }
+  const saveSettings = (enabled: boolean) => database.prepare("INSERT OR REPLACE INTO settings VALUES ('main', ?)").run(
+    JSON.stringify({ recommendations: { enabled } }),
+  )
+  const readSimilar = createLanSimilarReader({
+    ...storage,
+    availabilityResolver: {
+      async resolveAvailabilityBatchAsync(entries: Array<{ resourcePath: string }>) {
+        availabilityReads += 1
+        expect(entries.map(entry => entry.resourcePath).sort()).toEqual(['https://example.test/matching-a', 'https://example.test/matching-b'])
+        if (disableDuringRead) saveSettings(false)
+        return new Map(entries.map((_entry, index) => [index, 'available']))
+      },
+    },
+  })
+  let rejectSimilar = false
+  const host = createLanMobileHost({
+    readLibrary: createLanLibraryReader({ ...storage, includeCoverReferences: true, includeResourceReferences: true }),
+    readResource: createLanResourceReader(storage),
+    readSimilar: (reference: unknown) => {
+      if (rejectSimilar) throw new Error('Fake unavailable recommendation engine')
+      return readSimilar(reference)
+    },
+    readCover: () => samplePng,
+    tagFilterEnabled: true,
+  })
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    database.exec(`
+      CREATE TABLE settings (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL);
+      CREATE TABLE resource_folders (id TEXT, pageId TEXT, resourceType TEXT, jsonData TEXT);
+    `)
+    const insert = (id: string, name: string, tags: string[], other = {}) =>
+      database.prepare('INSERT INTO website VALUES (?, ?)').run(id, JSON.stringify({
+        name, tags, resourceType: 'website', resourcePath: 'https://example.test/' + id, ...other,
+      }))
+    insert('source', 'Current bookmark', ['Sci Fi', 'RPG'])
+    insert('matching-a', 'One shared tag', ['Sci Fi'])
+    insert('matching-b', 'Two shared tags', ['ＳＣＩ ＦＩ', 'RPG'], { coverPath: 'SavedCover.png' })
+    insert('unrelated', 'Unrelated favorite', ['Sci Fi bonus'], { isFavorite: true })
+    saveSettings(true)
+
+    const start = await host.start({ address: networkAddress })
+    const address = start.url as string
+    const token = (await api(address, '/api/pair', { code: start.code })).body.token
+    const list = await api(address, '/api/library?tag=' + encodeURIComponent('ＳＣＩ  ＦＩ'), { token })
+    expect(list.body).toMatchObject({ total: 3, tagFilterEnabled: true, similarEnabled: true })
+    const source = list.body.items.find((item: { name: string }) => item.name === 'Current bookmark')
+    const bestMatch = list.body.items.find((item: { name: string }) => item.name === 'Two shared tags')
+    const endpoint = '/api/resource/' + source.resourceId
+    expect((await api(address, endpoint, { token })).body).toMatchObject({ tagFilterEnabled: true, similarEnabled: true })
+    expect(availabilityReads).toBe(0)
+    expect((await api(address, '/api/library?tag=one&tag=two', { token })).status).toBe(400)
+    expect((await api(address, endpoint + '/similar')).status).toBe(401)
+    expect((await api(address, '/api/resource/AAAAAAAAAAAAAAAAAAAAAA/similar', { token })).status).toBe(404)
+    const response = await api(address, endpoint + '/similar', { token })
+    expect(response.status).toBe(200)
+    expect(response.body.items[0]).toEqual(bestMatch)
+    expect(response.body.items.map((item: { name: string }) => item.name)).toEqual(['Two shared tags', 'One shared tag'])
+    expect(response.body.items[0].resourceId).toMatch(/^[a-z0-9_-]{22}$/i)
+    expect(JSON.stringify(response.body)).not.toContain(databasePath)
+    expect(JSON.stringify(response.body)).not.toContain('matching-b')
+    expect((await api(address, '/api/resource/' + response.body.items[0].resourceId, { token })).status).toBe(200)
+
+    disableDuringRead = true
+    expect((await api(address, endpoint + '/similar', { token })).body).toEqual({ items: [] })
+    expect((await api(address, endpoint + '/similar', { token })).body).toEqual({ items: [] })
+    expect(availabilityReads).toBe(2)
+    saveSettings(true)
+    rejectSimilar = true
+    expect((await api(address, endpoint + '/similar', { token })).status).toBe(503)
+    expect((await api(address, endpoint, { token })).status).toBe(200)
+    rejectSimilar = false
+    currentPath = join(directory, 'other.db')
+    expect((await api(address, endpoint + '/similar', { token })).status).toBe(404)
+  } finally {
+    await host.stop()
+    database.close()
+    unlinkSync(databasePath)
+    rmdirSync(directory)
+  }
+})
 
 test.skipIf(!networkAddress)('details require an explicit request and a live pairing while covers remain compatible', async () => {
   const reference = { id: 'raw-row-id', type: 'website', databasePath: 'synthetic-library.db' }

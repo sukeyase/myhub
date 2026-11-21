@@ -25,7 +25,6 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 
 import io.github.sukeyase.myhub.mobile.BottomNavigation.Tab;
@@ -36,7 +35,7 @@ import static io.github.sukeyase.myhub.mobile.MobileUi.MEDIUM;
 import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
 public final class MainActivity extends Activity {
-    private static final MobileModel MODEL = new MobileModel();
+    static final MobileModel MODEL = new MobileModel();
     private static final int WIDE_LAYOUT_MIN_DP = 640;
     private static final int WIDE_CONTENT_MAX_DP = 920;
     private static final int FEED_GUTTER_DP = 12;
@@ -56,10 +55,9 @@ public final class MainActivity extends Activity {
     private boolean scrollRestorePending;
     private boolean restoreSearchFocus;
     private int lastRecordedScrollY;
-    private int detailScrollY;
     private Tab activeTab;
     private LanClient.Session renderedSession;
-    private LanClient.Resource renderedDetailResource;
+    private MobileModel.ExplorePage renderedExplore;
     private ResourceViews.Detail detailView;
     private final Rect detailCoverBounds = new Rect();
     private FrameLayout viewport;
@@ -94,7 +92,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
 
         renderedSession = MODEL.session;
-        renderedDetailResource = MODEL.detailResource;
+        renderedExplore = MODEL.explorePage;
         activeTab = renderedSession == null ? Tab.CONNECTION : Tab.LIBRARY;
         Object retainedDraft = getLastNonConfigurationInstance();
         if (renderedSession == null && retainedDraft instanceof String) {
@@ -104,7 +102,6 @@ public final class MainActivity extends Activity {
                 && savedInstanceState.getBoolean("connected") == (renderedSession != null)) {
             activeTab = Tab.values()[savedInstanceState.getInt("tab", activeTab.ordinal())];
             restoreSearchFocus = savedInstanceState.getBoolean("searchFocused");
-            if (renderedDetailResource != null) detailScrollY = savedInstanceState.getInt("detailScrollY");
             for (Tab tab : Tab.values()) {
                 scrollPositions[tab.ordinal()] = ScrollPosition.read(savedInstanceState, tab);
             }
@@ -146,7 +143,6 @@ public final class MainActivity extends Activity {
         state.putInt("tab", activeTab.ordinal());
         state.putBoolean("connected", renderedSession != null);
         state.putBoolean("searchFocused", search != null && search.hasFocus());
-        state.putInt("detailScrollY", detailScrollY);
         for (Tab tab : Tab.values()) {
             ScrollPosition position = scrollPositions[tab.ordinal()];
             if (position != null) position.save(state, tab);
@@ -155,8 +151,8 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (renderedDetailResource != null) {
-            MODEL.closeDetail();
+        if (renderedExplore != null) {
+            MODEL.backFromExplore();
             return;
         }
         Tab home = MODEL.session == null ? Tab.CONNECTION : Tab.LIBRARY;
@@ -210,8 +206,7 @@ public final class MainActivity extends Activity {
                 restoreScroll();
                 if (listingView != null) listingView.renderPreviews();
                 if (detailView != null) {
-                    ResourceViews.loadVisible(MODEL.covers, Collections.singletonList(detailView.cover),
-                            detailCoverBounds);
+                    ResourceViews.loadVisible(MODEL.covers, detailView.covers(), detailCoverBounds);
                 }
             }
             return true;
@@ -221,7 +216,7 @@ public final class MainActivity extends Activity {
     private void render() {
         boolean sessionChanged = renderedSession != MODEL.session;
         boolean themeChanged = !renderedTheme.equals(MODEL.themePack);
-        boolean detailChanged = renderedDetailResource != MODEL.detailResource;
+        boolean exploreChanged = renderedExplore != MODEL.explorePage;
         boolean favoritesUnavailable = activeTab == Tab.FAVORITES && !MODEL.favoritesEnabled;
         if (sessionChanged) {
             hideKeyboard();
@@ -230,15 +225,14 @@ public final class MainActivity extends Activity {
             pairCodeDraft = "";
             restoreSearchFocus = false;
             Arrays.fill(scrollPositions, null);
-        } else if (detailChanged || themeChanged) {
+        } else if (exploreChanged || themeChanged) {
             rememberScroll();
             if (themeChanged && search != null && search.hasFocus()) restoreSearchFocus = true;
         }
         if (favoritesUnavailable) activeTab = MODEL.session == null ? Tab.CONNECTION : Tab.LIBRARY;
-        if (sessionChanged || detailChanged) detailScrollY = 0;
-        renderedDetailResource = MODEL.detailResource;
+        renderedExplore = MODEL.explorePage;
         if (themeChanged) applyTheme();
-        if (sessionChanged || detailChanged || scroll == null || favoritesUnavailable) showScreen();
+        if (sessionChanged || exploreChanged || scroll == null || favoritesUnavailable) showScreen();
         navigation.render(activeTab, MODEL.favoritesEnabled);
 
         if (connectionWarning != null) {
@@ -263,9 +257,9 @@ public final class MainActivity extends Activity {
     private void selectTab(Tab tab) {
         if (tab == Tab.FAVORITES && !MODEL.favoritesEnabled) return;
         boolean openFavorites = tab == Tab.FAVORITES && tab != activeTab;
-        if (renderedDetailResource != null) {
+        if (renderedExplore != null) {
             activeTab = tab;
-            MODEL.closeDetail();
+            MODEL.closeExplore();
             if (openFavorites) MODEL.showFavorites();
             return;
         }
@@ -281,8 +275,8 @@ public final class MainActivity extends Activity {
     private void rememberScroll() {
         if (scroll == null || scrollRestorePending) return;
         int y = scroll.getScrollY();
-        if (renderedDetailResource != null) {
-            detailScrollY = y;
+        if (renderedExplore != null) {
+            renderedExplore.scrollY = y;
             return;
         }
         // A taller viewport can clamp the requested position. Keep the anchor until we move.
@@ -294,11 +288,17 @@ public final class MainActivity extends Activity {
 
     private void restoreScroll() {
         if (!scrollRestorePending || scroll == null || !scroll.isLaidOut()) return;
-        ScrollPosition position = scrollPositions[activeTab.ordinal()];
-        if (position != null && position.y > 0 && listingView != null && listingView.listing.loading) return;
-        int y = position == null ? 0 : listingView == null
-                ? position.y : listingView.resolveScroll(position);
-        if (renderedDetailResource != null) y = detailScrollY;
+        int y;
+        if (renderedExplore != null) {
+            y = renderedExplore.scrollY;
+            if (y > 0 && (MODEL.detailLoading || MODEL.detailSimilarLoading
+                    || (listingView != null && listingView.listing.loading))) return;
+        } else {
+            ScrollPosition position = scrollPositions[activeTab.ordinal()];
+            if (position != null && position.y > 0 && listingView != null && listingView.listing.loading) return;
+            y = position == null ? 0 : listingView == null
+                    ? position.y : listingView.resolveScroll(position);
+        }
         scroll.scrollTo(0, y);
         lastRecordedScrollY = scroll.getScrollY();
         scrollRestorePending = false;
@@ -350,10 +350,12 @@ public final class MainActivity extends Activity {
         typeFilters = null;
         listingView = null;
         detailView = null;
-        boolean feed = renderedDetailResource == null && activeTab != Tab.CONNECTION && MODEL.session != null;
-        boolean inDetail = renderedDetailResource != null;
-        navigation.setVisibility(inDetail ? View.GONE : View.VISIBLE);
-        navigationDivider.setVisibility(inDetail ? View.GONE : View.VISIBLE);
+        boolean exploring = renderedExplore != null;
+        boolean inDetail = exploring && renderedExplore.resource != null;
+        boolean inTag = exploring && !inDetail;
+        boolean feed = inTag || (!exploring && activeTab != Tab.CONNECTION && MODEL.session != null);
+        navigation.setVisibility(exploring ? View.GONE : View.VISIBLE);
+        navigationDivider.setVisibility(exploring ? View.GONE : View.VISIBLE);
         toolbar.removeAllViews();
         int toolbarGutter = ui.dp(inDetail ? gutter() : feedGutter());
         toolbar.setPaddingRelative(toolbarGutter, ui.dp(2), toolbarGutter, ui.dp(2));
@@ -364,7 +366,7 @@ public final class MainActivity extends Activity {
         newScroll.setFillViewport(true);
         if (feed) newScroll.setVerticalScrollBarEnabled(false);
         if (Build.VERSION.SDK_INT >= 28) {
-            newScroll.setAccessibilityPaneTitle(renderedDetailResource == null ? activeTab.title : "资源详情");
+            newScroll.setAccessibilityPaneTitle(inDetail ? "资源详情" : inTag ? "标签资源" : activeTab.title);
         }
         scroll = newScroll;
         scrollRestorePending = true;
@@ -380,11 +382,16 @@ public final class MainActivity extends Activity {
         viewport.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         if (inDetail) {
-            toolbarAction(Icon.BACK, "返回", view -> MODEL.closeDetail());
-            detailView = new ResourceViews.Detail(ui, renderedDetailResource,
+            toolbarAction(Icon.BACK, "返回", view -> MODEL.backFromExplore());
+            detailView = new ResourceViews.Detail(ui, renderedExplore.resource,
                     MODEL::retryDetail, MODEL::toggleFavorite, MODEL::mediaSessionExpired,
-                    resourceId -> startActivity(VideoPlayerActivity.intent(this, resourceId)));
+                    resourceId -> startActivity(VideoPlayerActivity.intent(this, resourceId)),
+                    MODEL::openTag, MODEL::openDetail, MODEL::retrySimilar);
             ui.add(content, detailView, 0);
+        } else if (inTag) {
+            toolbarAction(Icon.BACK, "返回", view -> MODEL.backFromExplore());
+            addTitle("#" + renderedExplore.listing.tag);
+            listingView = new ResultsView(renderedExplore.listing);
         } else if (activeTab == Tab.CONNECTION) {
             addBrand(true);
             connectionView = new ConnectionView(ui, MODEL, wideLayout, pairCodeDraft,

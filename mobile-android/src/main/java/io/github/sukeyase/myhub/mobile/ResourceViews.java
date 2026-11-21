@@ -13,6 +13,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -22,6 +24,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -42,8 +46,14 @@ final class ResourceViews {
         final Cover cover;
 
         Card(MobileUi ui, LanClient.Resource resource, int maxCoverHeight, Runnable onOpen) {
+            this(ui, resource, maxCoverHeight, false, onOpen);
+        }
+
+        private Card(MobileUi ui, LanClient.Resource resource, int maxCoverHeight, boolean inline,
+                     Runnable onOpen) {
             super(ui.context);
-            setOrientation(VERTICAL);
+            setOrientation(inline ? HORIZONTAL : VERTICAL);
+            if (inline) setGravity(Gravity.CENTER_VERTICAL);
             setFocusable(true);
             if (Build.VERSION.SDK_INT >= 28) setScreenReaderFocusable(true);
             setBackground(ui.shape(ui.colors.surface, Color.TRANSPARENT, 12));
@@ -51,8 +61,8 @@ final class ResourceViews {
             setClipToOutline(true);
             setOnClickListener(view -> onOpen.run());
 
-            cover = new Cover(ui, resource, 25, maxCoverHeight, false);
-            addView(cover, new LayoutParams(MATCH, WRAP));
+            cover = new Cover(ui, resource, 25, maxCoverHeight, false, 0);
+            addView(cover, new LayoutParams(inline ? ui.dp(112) : MATCH, WRAP));
             LinearLayout info = ui.column();
             info.setPaddingRelative(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
             TextView name = ui.text(displayName(resource.name), 15, ui.colors.ink);
@@ -67,13 +77,14 @@ final class ResourceViews {
             type.setIncludeFontPadding(false);
             type.setMaxLines(1);
             type.setEllipsize(TextUtils.TruncateAt.END);
-            if (resource.durationSeconds > 0 && ("video".equals(resource.type) || "audio".equals(resource.type))) {
-                String duration = formatDuration(resource.durationSeconds);
+            String duration = durationLabel(resource.type, resource.durationSeconds);
+            if (!duration.isEmpty()) {
                 addDurationBadge(ui, duration);
                 type.setContentDescription(category + "，时长 " + duration);
             }
             ui.add(info, type, 2);
-            ui.add(this, info, 0);
+            if (inline) addView(info, new LayoutParams(0, WRAP, 1));
+            else ui.add(this, info, 0);
         }
 
         private void addDurationBadge(MobileUi ui, String duration) {
@@ -90,14 +101,6 @@ final class ResourceViews {
             cover.addView(badge, params);
         }
 
-        private static String formatDuration(int seconds) {
-            int hours = seconds / 3600;
-            if (hours > 0) {
-                return String.format(Locale.getDefault(), "%d:%02d:%02d", hours, seconds / 60 % 60, seconds % 60);
-            }
-            return String.format(Locale.getDefault(), "%d:%02d", seconds / 60, seconds % 60);
-        }
-
         @Override
         public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
@@ -106,11 +109,11 @@ final class ResourceViews {
     }
 
     static final class Detail extends LinearLayout {
-        final Cover cover;
+        private final Cover cover;
         private final MobileUi ui;
         private final TextView name;
         private final TextView type;
-        private final String resourceId;
+        private final LanClient.Resource resource;
         private final LinearLayout mediaArea;
         private final LinearLayout actions;
         private final Button website;
@@ -118,7 +121,9 @@ final class ResourceViews {
         private final Consumer<LanClient.Session> onSessionExpired;
         private final ImageButton favorite;
         private final TextView favoriteStatus;
-        private final LinearLayout extra;
+        private final RelatedContent related;
+        private final List<Cover> covers = new ArrayList<>();
+        private List<Cover> lastRelatedCovers = Collections.emptyList();
         private final TextView status;
         private final Button retry;
         private Uri websiteAddress;
@@ -128,21 +133,34 @@ final class ResourceViews {
 
         Detail(MobileUi ui, LanClient.Resource resource, Runnable onRetry,
                Runnable onFavorite, Consumer<LanClient.Session> onSessionExpired,
-               Consumer<String> onPlayVideo) {
+               Consumer<String> onPlayVideo, Consumer<String> onTag,
+               Consumer<LanClient.Resource> onOpenSimilar, Runnable onRetrySimilar) {
             super(ui.context);
             this.ui = ui;
-            this.resourceId = resource.resourceId;
+            this.resource = resource;
             this.onSessionExpired = onSessionExpired;
             setOrientation(VERTICAL);
 
             Configuration configuration = getResources().getConfiguration();
             boolean split = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                     && configuration.screenWidthDp >= 640 && configuration.fontScale <= 1.3f;
-            int heroHeight = split ? Math.min(320, Math.max(120, configuration.screenHeightDp - 96)) : 328;
-            cover = new Cover(ui, resource, 36, heroHeight, true);
+            boolean portrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT;
+            int heroHeight = split ? Math.min(320, Math.max(120, configuration.screenHeightDp - 96))
+                    : portrait ? 280 : 328;
+            cover = new Cover(ui, resource, 36, heroHeight, true, portrait ? 0 : 14);
+            covers.add(cover);
             LinearLayout panel = ui.column();
-            panel.setPaddingRelative(ui.dp(2), 0, ui.dp(2), ui.dp(2));
-            if (split) {
+            LinearLayout sections;
+            if (portrait) {
+                LinearLayout overview = ui.card(0);
+                overview.setClipToOutline(true);
+                ui.add(overview, cover, 0);
+                panel.setPaddingRelative(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(16));
+                ui.add(overview, panel, 0);
+                ui.add(this, overview, 0);
+                sections = this;
+            } else if (split) {
+                panel.setPaddingRelative(ui.dp(2), 0, ui.dp(2), ui.dp(2));
                 LinearLayout columns = ui.row();
                 columns.setGravity(Gravity.TOP);
                 columns.addView(cover, new LayoutParams(0, WRAP, 5));
@@ -150,15 +168,19 @@ final class ResourceViews {
                 panelParams.setMarginStart(ui.dp(20));
                 columns.addView(panel, panelParams);
                 ui.add(this, columns, 0);
+                sections = panel;
             } else {
+                panel.setPaddingRelative(ui.dp(2), 0, ui.dp(2), ui.dp(2));
                 ui.add(this, cover, 0);
                 ui.add(this, panel, 16);
+                sections = panel;
             }
 
             name = ui.heading(displayName(resource.name), 24);
             ui.add(panel, name, 0);
-            type = ui.text(MobileModel.typeLabel(resource.type), 13, ui.colors.accentText);
+            type = ui.text("", 13, ui.colors.accentText);
             type.setTypeface(MEDIUM);
+            showType(resource.type);
             ui.add(panel, type, 4);
 
             mediaArea = ui.column();
@@ -167,7 +189,7 @@ final class ResourceViews {
 
             actions = ui.row();
             actions.setBaselineAligned(false);
-            watch = action("播放视频", Icon.PLAY, () -> onPlayVideo.accept(resourceId));
+            watch = action("播放视频", Icon.PLAY, () -> onPlayVideo.accept(resource.resourceId));
             website = action("打开网站", Icon.LINK, this::openWebsite);
             actions.addView(watch, new LayoutParams(0, WRAP, 1));
             actions.addView(website, new LayoutParams(0, WRAP, 1));
@@ -183,27 +205,40 @@ final class ResourceViews {
             favoriteStatus = ui.liveText();
             ui.setStatus(favoriteStatus, "");
             ui.add(panel, favoriteStatus, 6);
-            extra = ui.column();
-            ui.add(panel, extra, 0);
             status = ui.liveText();
             ui.add(panel, status, 10);
             retry = ui.button("重试", false, view -> onRetry.run());
             retry.setVisibility(GONE);
             ui.add(panel, retry, 8);
-            applyExtra(resource.tags, "");
+
+            related = new RelatedContent(ui, onTag, onOpenSimilar, onRetrySimilar);
+            ui.add(sections, related, 18);
+        }
+
+        List<Cover> covers() {
+            List<Cover> recommendations = related.covers();
+            if (recommendations != lastRelatedCovers) {
+                lastRelatedCovers = recommendations;
+                covers.clear();
+                covers.add(cover);
+                covers.addAll(recommendations);
+            }
+            return covers;
         }
 
         void render(MobileModel model) {
             LanClient.Detail detail = model.detail;
             if (detail != null && detail != paintedDetail) {
                 name.setText(displayName(detail.name));
-                type.setText(MobileModel.typeLabel(detail.type));
-                applyExtra(detail.tags, detail.description);
+                showType(detail.type);
+                related.showDescription(detail.description);
                 websiteAddress = detail.websiteUrl.isEmpty() ? null : Uri.parse(detail.websiteUrl).normalizeScheme();
                 website.setVisibility(websiteAddress == null ? GONE : VISIBLE);
                 updatePlayback(model.session, detail.mediaKind);
                 paintedDetail = detail;
             }
+            related.render(detail == null ? resource.tags : detail.tags, model.tagFilterEnabled,
+                    model.detailSimilar, model.detailSimilarLoading, model.detailSimilarError);
             Boolean value = model.detailFavorite;
             boolean hasPrimary = watch.getVisibility() == VISIBLE || website.getVisibility() == VISIBLE;
             actions.setVisibility(hasPrimary || value != null ? VISIBLE : GONE);
@@ -236,11 +271,11 @@ final class ResourceViews {
             releasePlayback();
             mediaArea.removeAllViews();
             playback = null;
-            boolean available = session != null && !resourceId.isEmpty();
+            boolean available = session != null && !resource.resourceId.isEmpty();
             watch.setVisibility(available && "video".equals(kind) ? VISIBLE : GONE);
             boolean audio = available && "audio".equals(kind);
             if (audio) {
-                playback = new MediaPlaybackView(ui, session, resourceId,
+                playback = new MediaPlaybackView(ui, session, resource.resourceId,
                         () -> onSessionExpired.accept(session));
                 ui.add(mediaArea, playback, 0);
             }
@@ -258,25 +293,12 @@ final class ResourceViews {
             return button;
         }
 
-        private void applyExtra(List<String> tags, String description) {
-            extra.removeAllViews();
-            if (tags.isEmpty() && description.isEmpty()) {
-                extra.setVisibility(GONE);
-                return;
-            }
-            extra.setVisibility(VISIBLE);
-            ui.add(extra, ui.divider(0), 16);
-            if (!tags.isEmpty()) {
-                TextView labels = ui.text("#" + String.join("   #", tags), 14, ui.colors.accentText);
-                labels.setLineSpacing(ui.dp(3), 1);
-                ui.add(extra, labels, 10);
-            }
-            if (!description.isEmpty()) {
-                TextView body = ui.text(description, 15, ui.colors.ink);
-                body.setLineSpacing(ui.dp(4), 1);
-                body.setTextIsSelectable(true);
-                ui.add(extra, body, 12);
-            }
+        private void showType(String value) {
+            String category = MobileModel.typeLabel(value);
+            String duration = durationLabel(value, resource.durationSeconds);
+            type.setText(duration.isEmpty() ? category : category + "  ·  " + duration);
+            type.setContentDescription(duration.isEmpty() ? null : category + "，时长 " + duration);
+            ui.leadingIcon(type, Icon.forResourceType(value), 14, 5);
         }
 
         private void openWebsite() {
@@ -287,6 +309,217 @@ final class ResourceViews {
                 ui.context.startActivity(intent);
             } catch (ActivityNotFoundException exception) {
                 Toast.makeText(ui.context, "设备上没有可打开网站的应用。", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    static final class RelatedContent extends LinearLayout {
+        private final MobileUi ui;
+        private final Consumer<String> onTag;
+        private final Consumer<LanClient.Resource> onOpenSimilar;
+        private final LinearLayout labels;
+        private final TagFlow chips;
+        private final LinearLayout introduction;
+        private final TextView description;
+        private final LinearLayout similar;
+        private final LinearLayout similarCards;
+        private final TextView similarStatus;
+        private final Button similarRetry;
+        private int columns;
+        private List<Cover> covers = Collections.emptyList();
+        private List<String> paintedTags = Collections.emptyList();
+        private List<LanClient.Resource> paintedSimilar = Collections.emptyList();
+        private boolean paintedTagFilterEnabled;
+
+        RelatedContent(MobileUi ui, Consumer<String> onTag, Consumer<LanClient.Resource> onOpenSimilar,
+                       Runnable onRetrySimilar) {
+            super(ui.context);
+            this.ui = ui;
+            this.onTag = onTag;
+            this.onOpenSimilar = onOpenSimilar;
+            setOrientation(VERTICAL);
+            setVisibility(GONE);
+
+            labels = ui.column();
+            ui.add(labels, ui.heading("标签", 16), 0);
+            chips = new TagFlow(ui);
+            ui.add(labels, chips, 8);
+            labels.setVisibility(GONE);
+            ui.add(this, labels, 0);
+
+            introduction = ui.column();
+            ui.add(introduction, ui.heading("简介", 16), 0);
+            description = ui.text("", 15, ui.colors.ink);
+            description.setLineSpacing(ui.dp(4), 1);
+            description.setTextIsSelectable(true);
+            ui.add(introduction, description, 5);
+            introduction.setVisibility(GONE);
+            ui.add(this, introduction, 0);
+
+            similar = ui.column();
+            ui.add(similar, ui.heading("相似推荐", 18), 0);
+            similarStatus = ui.liveText();
+            similarStatus.setTextColor(ui.colors.error);
+            ui.add(similar, similarStatus, 6);
+            similarRetry = ui.button("重试推荐", false, view -> onRetrySimilar.run());
+            similarRetry.setVisibility(GONE);
+            ui.add(similar, similarRetry, 8);
+            similarCards = ui.column();
+            ui.add(similar, similarCards, 8);
+            similar.setVisibility(GONE);
+            ui.add(this, similar, 0);
+            columns = columnsFor(getResources().getConfiguration());
+        }
+
+        @Override
+        protected void onConfigurationChanged(Configuration configuration) {
+            super.onConfigurationChanged(configuration);
+            int updatedColumns = columnsFor(configuration);
+            if (columns == updatedColumns) return;
+            columns = updatedColumns;
+            rebuildSimilarCards(paintedSimilar);
+        }
+
+        private static int columnsFor(Configuration configuration) {
+            return configuration.screenWidthDp >= 356 && configuration.fontScale <= 1.3f ? 2 : 1;
+        }
+
+        List<Cover> covers() {
+            return covers;
+        }
+
+        private void showDescription(String text) {
+            description.setText(text);
+            introduction.setVisibility(text.isEmpty() ? GONE : VISIBLE);
+        }
+
+        void render(List<String> tags, boolean tagFilterEnabled, List<LanClient.Resource> items,
+                    boolean loading, String error) {
+            renderTags(tags, tagFilterEnabled);
+            if (items != paintedSimilar) {
+                paintedSimilar = items;
+                rebuildSimilarCards(items);
+            }
+            boolean failed = !loading && !error.isEmpty();
+            similar.setVisibility(items.isEmpty() && !failed ? GONE : VISIBLE);
+            similarCards.setVisibility(items.isEmpty() ? GONE : VISIBLE);
+            ui.setStatus(similarStatus, failed ? error : "");
+            similarRetry.setVisibility(failed ? VISIBLE : GONE);
+
+            boolean hasTags = labels.getVisibility() == VISIBLE;
+            boolean hasIntro = introduction.getVisibility() == VISIBLE;
+            setTopMargin(introduction, hasTags ? ui.dp(16) : 0);
+            setTopMargin(similar, hasTags || hasIntro ? ui.dp(20) : 0);
+            setVisibility(hasTags || hasIntro || similar.getVisibility() == VISIBLE ? VISIBLE : GONE);
+        }
+
+        private void setTopMargin(View section, int margin) {
+            LayoutParams params = (LayoutParams) section.getLayoutParams();
+            if (params.topMargin == margin) return;
+            params.topMargin = margin;
+            section.setLayoutParams(params);
+        }
+
+        private void renderTags(List<String> tags, boolean interactive) {
+            if (tags.equals(paintedTags) && interactive == paintedTagFilterEnabled) return;
+            paintedTags = tags;
+            paintedTagFilterEnabled = interactive;
+            chips.removeAllViews();
+            for (String tag : new LinkedHashSet<>(tags)) {
+                if (tag.trim().isEmpty()) continue;
+                String label = "#" + tag;
+                TextView chip;
+                if (interactive) {
+                    chip = ui.button(label, false, view -> onTag.accept(tag));
+                    chip.setTextSize(13);
+                    chip.setTextColor(ui.colors.accentText);
+                    chip.setBackground(ui.actionBackground(ui.colors.primarySoft, ui.colors.border,
+                            ui.colors.accentText, 12));
+                    chip.setContentDescription("浏览标签 " + tag);
+                } else {
+                    chip = ui.text(label, 13, ui.colors.muted);
+                    chip.setMinimumHeight(ui.dp(48));
+                    chip.setBackground(ui.shape(ui.colors.surface, ui.colors.border, 12));
+                }
+                chip.setTypeface(MEDIUM);
+                chip.setGravity(Gravity.CENTER);
+                chip.setPaddingRelative(ui.dp(12), ui.dp(5), ui.dp(12), ui.dp(5));
+                chips.addView(chip, new ViewGroup.LayoutParams(WRAP, WRAP));
+            }
+            labels.setVisibility(chips.getChildCount() == 0 ? GONE : VISIBLE);
+        }
+
+        private void rebuildSimilarCards(List<LanClient.Resource> items) {
+            similarCards.removeAllViews();
+            List<Cover> updatedCovers = new ArrayList<>(items.size());
+            for (int index = 0; index < items.size(); index += columns) {
+                LinearLayout row = ui.row();
+                row.setGravity(Gravity.TOP);
+                for (int column = 0; column < columns; column++) {
+                    int itemIndex = index + column;
+                    LayoutParams params = new LayoutParams(0, WRAP, 1);
+                    if (column > 0) params.setMarginStart(ui.dp(8));
+                    if (itemIndex == items.size()) {
+                        row.addView(new View(ui.context), params);
+                        break;
+                    }
+                    LanClient.Resource item = items.get(itemIndex);
+                    boolean inline = columns == 1;
+                    Card card = new Card(ui, item, inline ? 80 : 112, inline, () -> onOpenSimilar.accept(item));
+                    row.addView(card, params);
+                    updatedCovers.add(card.cover);
+                }
+                ui.add(similarCards, row, index == 0 ? 0 : 8);
+            }
+            covers = updatedCovers;
+        }
+    }
+
+    private static final class TagFlow extends ViewGroup {
+        private final int gap;
+        private final List<Rect> positions = new ArrayList<>();
+
+        TagFlow(MobileUi ui) {
+            super(ui.context);
+            gap = ui.dp(7);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            positions.clear();
+            boolean bounded = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED;
+            int maxWidth = bounded ? MeasureSpec.getSize(widthSpec) : Integer.MAX_VALUE;
+            int chipWidth = bounded ? MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST) : widthSpec;
+            int x = 0;
+            int y = 0;
+            int rowHeight = 0;
+            int widest = 0;
+            for (int index = 0; index < getChildCount(); index++) {
+                View chip = getChildAt(index);
+                chip.measure(chipWidth, MeasureSpec.UNSPECIFIED);
+                int width = chip.getMeasuredWidth();
+                int height = chip.getMeasuredHeight();
+                if (x > 0 && width > maxWidth - x) {
+                    x = 0;
+                    y += rowHeight + gap;
+                    rowHeight = 0;
+                }
+                positions.add(new Rect(x, y, x + width, y + height));
+                widest = Math.max(widest, x + width);
+                x += width + gap;
+                rowHeight = Math.max(rowHeight, height);
+            }
+            setMeasuredDimension(resolveSize(widest, widthSpec), resolveSize(y + rowHeight, heightSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            int width = right - left;
+            for (int index = 0; index < getChildCount(); index++) {
+                Rect position = positions.get(index);
+                int start = rtl ? width - position.right : position.left;
+                getChildAt(index).layout(start, position.top, start + position.width(), position.bottom);
             }
         }
     }
@@ -305,7 +538,7 @@ final class ResourceViews {
         private float imageAspectHeight = 9f / 16;
 
         private Cover(MobileUi ui, LanClient.Resource resource, int glyphSize, int maxHeight,
-                      boolean detailHero) {
+                      boolean detailHero, int radius) {
             super(ui.context);
             coverId = resource.coverId;
             this.maxHeight = ui.dp(maxHeight);
@@ -316,14 +549,14 @@ final class ResourceViews {
             setWillNotDraw(false);
             Icon icon = Icon.forResourceType(resource.type);
             int tone = coverTone(ui.colors.primary, icon);
-            backdrop = ui.shape(imageBackground, Color.TRANSPARENT, detailHero ? 14 : 0);
+            backdrop = ui.shape(imageBackground, Color.TRANSPARENT, radius);
             backdrop.setOrientation(GradientDrawable.Orientation.TL_BR);
             backdrop.setColors(new int[] {
                     MobilePalette.mix(ui.colors.surface, tone, 8),
                     MobilePalette.mix(ui.colors.surface, tone, 28)
             });
             setBackground(backdrop);
-            setClipToOutline(detailHero);
+            setClipToOutline(radius > 0);
 
             motif.setStyle(Paint.Style.STROKE);
             motif.setStrokeWidth(ui.dp(1));
@@ -394,6 +627,15 @@ final class ResourceViews {
 
     private static String displayName(String name) {
         return name.isEmpty() ? "未命名资源" : name;
+    }
+
+    private static String durationLabel(String type, int seconds) {
+        if (seconds <= 0 || (!"video".equals(type) && !"audio".equals(type))) return "";
+        int hours = seconds / 3600;
+        if (hours > 0) {
+            return String.format(Locale.getDefault(), "%d:%02d:%02d", hours, seconds / 60 % 60, seconds % 60);
+        }
+        return String.format(Locale.getDefault(), "%d:%02d", seconds / 60, seconds % 60);
     }
 
     private static int coverTone(int primary, Icon icon) {
