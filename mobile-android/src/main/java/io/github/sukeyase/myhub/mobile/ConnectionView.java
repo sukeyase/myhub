@@ -129,7 +129,7 @@ final class ConnectionView extends LinearLayout {
             if (!readiness.contentEquals(deviceStatus.getText())) deviceStatus.setText(readiness);
             deviceStatus.setTextColor(model.connectionUnavailable ? ui.colors.error : ui.colors.ink);
             status.setTextColor(ui.colors.error);
-            ui.setStatus(status, model.connectionUnavailable ? "可回到资源库重试。" : "");
+            ui.setStatus(status, model.connectionUnavailable ? "可回到推荐或分类重试。" : "");
             return;
         }
         address.setEnabled(!locked);

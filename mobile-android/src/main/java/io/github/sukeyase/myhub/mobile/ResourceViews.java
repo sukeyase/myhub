@@ -537,7 +537,7 @@ final class ResourceViews {
         private boolean hasImage;
         private float imageAspectHeight = 9f / 16;
 
-        private Cover(MobileUi ui, LanClient.Resource resource, int glyphSize, int maxHeight,
+        Cover(MobileUi ui, LanClient.Resource resource, int glyphSize, int maxHeight,
                       boolean detailHero, int radius) {
             super(ui.context);
             coverId = resource.coverId;

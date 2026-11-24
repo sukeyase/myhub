@@ -52,7 +52,8 @@ $keys = @(
     'resource-view', 'category-center', 'search', 'link', 'window',
     'software', 'game', 'manga', 'novel', 'single-image', 'video', 'audio',
     'website', 'other', 'folder-open', 'refresh', 'chevron-left',
-    'favorites', 'star-filled', 'star-outline', 'play', 'pause'
+    'favorites', 'star-filled', 'star-outline', 'play', 'pause',
+    'home', 'settings', 'palette', 'chevron-right', 'chevron-down'
 )
 [IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
 foreach ($key in $keys) {

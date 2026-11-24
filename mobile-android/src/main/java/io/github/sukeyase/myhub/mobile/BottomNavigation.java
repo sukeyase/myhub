@@ -19,8 +19,9 @@ import static io.github.sukeyase.myhub.mobile.MobileUi.WRAP;
 
 final class BottomNavigation extends LinearLayout {
     enum Tab {
-        LIBRARY("资源库", Icon.LIBRARY),
+        HOME("推荐", Icon.HOME),
         SEARCH("搜索", Icon.SEARCH),
+        CATEGORIES("分类", Icon.CATEGORIES),
         FAVORITES("收藏", Icon.FAVORITES),
         CONNECTION("连接", Icon.LINK);
 
@@ -45,14 +46,13 @@ final class BottomNavigation extends LinearLayout {
             item.setOnClickListener(view -> onSelect.accept(tab));
             items[tab.ordinal()] = item;
             LayoutParams params = new LayoutParams(0, WRAP, 1);
-            params.setMarginStart(ui.dp(3));
-            params.setMarginEnd(ui.dp(3));
+            params.setMarginStart(ui.dp(1));
+            params.setMarginEnd(ui.dp(1));
             addView(item, params);
         }
     }
 
-    void render(Tab active, boolean favoritesEnabled) {
-        items[Tab.FAVORITES.ordinal()].setVisibility(favoritesEnabled ? VISIBLE : GONE);
+    void render(Tab active) {
         for (Tab tab : Tab.values()) items[tab.ordinal()].setActive(tab == active);
     }
 
@@ -67,20 +67,12 @@ final class BottomNavigation extends LinearLayout {
             this.ui = ui;
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER);
-            setPadding(ui.dp(3), ui.dp(4), ui.dp(3), ui.dp(5));
-            setMinimumHeight(ui.dp(52));
+            setPadding(ui.dp(2), ui.dp(5), ui.dp(2), ui.dp(4));
+            setMinimumHeight(ui.dp(56));
             setFocusable(true);
             setContentDescription(tab.title);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             setBackground(ui.actionBackground(Color.TRANSPARENT, Color.TRANSPARENT, ui.colors.primary, 10));
-
-            keyline = new View(ui.context);
-            keyline.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            keyline.setBackground(ui.shape(ui.colors.primary, Color.TRANSPARENT, 2));
-            keyline.setVisibility(INVISIBLE);
-            LayoutParams marker = new LayoutParams(ui.dp(20), ui.dp(2));
-            marker.bottomMargin = ui.dp(3);
-            addView(keyline, marker);
 
             icon = new IconView(ui.context, tab.icon, ui.colors.muted, 20);
             addView(icon, new LayoutParams(ui.dp(28), ui.dp(22)));
@@ -88,11 +80,19 @@ final class BottomNavigation extends LinearLayout {
             label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             label.setGravity(Gravity.CENTER);
             addView(label, new LayoutParams(MATCH, WRAP));
+
+            keyline = new View(ui.context);
+            keyline.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            keyline.setBackground(ui.shape(ui.colors.editorialAccent, Color.TRANSPARENT, 2));
+            keyline.setVisibility(INVISIBLE);
+            LayoutParams marker = new LayoutParams(ui.dp(18), ui.dp(2));
+            marker.topMargin = ui.dp(2);
+            addView(keyline, marker);
         }
 
         void setActive(boolean active) {
             setSelected(active);
-            int foreground = active ? ui.colors.accentText : ui.colors.muted;
+            int foreground = active ? ui.colors.editorialAccent : ui.colors.muted;
             icon.setColor(foreground);
             keyline.setVisibility(active ? VISIBLE : INVISIBLE);
             label.setTextColor(foreground);

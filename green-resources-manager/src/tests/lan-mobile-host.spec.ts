@@ -14,6 +14,7 @@ const { createLanLibraryReader } = nodeRequire('../../electron/lan/lan-library')
 const { createLanCoverReader } = nodeRequire('../../electron/lan/lan-cover')
 const { createLanResourceReader } = nodeRequire('../../electron/lan/lan-catalog')
 const { createLanSimilarReader } = nodeRequire('../../electron/lan/lan-similar')
+const { createLanDiscoveryReader } = nodeRequire('../../electron/lan/lan-discovery')
 const samplePng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5h0AAAAASUVORK5CYII=',
   'base64',
@@ -267,6 +268,128 @@ test('lists and reads saved and registered local raster sources without followin
 
 const adapterHost = createLanMobileHost({ readLibrary: () => { throw new Error('not active') } })
 const networkAddress = adapterHost.status().interfaces[0]?.address
+
+test.skipIf(!networkAddress)('exposes paired home ranking, category scopes and the current desktop theme', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-home-'))
+  const databasePath = join(directory, 'library.db')
+  const database = new Database(databasePath)
+  const storage = { Database, resolveDatabasePath: () => databasePath }
+  const custom = 'custom-1720000000000-abcdef01'
+  const hidden = 'custom-1720000000000-abcdef02'
+  let availabilityReads = 0
+  let disableDuringHomeRead = false
+  const saveSettings = (enabled: boolean, themeId = 'a') =>
+    database.prepare("INSERT OR REPLACE INTO settings VALUES ('main', ?)").run(
+      JSON.stringify({ recommendations: { enabled }, appearance: { themeId } }),
+    )
+  const host = createLanMobileHost({
+    readLibrary: createLanLibraryReader({ ...storage, includeCoverReferences: true, includeResourceReferences: true }),
+    readResource: createLanResourceReader(storage),
+    readCover: () => samplePng,
+    readHome: createLanDiscoveryReader({
+      ...storage,
+      availabilityResolver: {
+        async resolveAvailabilityBatchAsync(entries: unknown[]) {
+          availabilityReads += 1
+          if (disableDuringHomeRead) saveSettings(false, 'd')
+          return new Map(entries.map((_entry, index) => [index, 'available']))
+        },
+      },
+    }),
+    categoryFilterEnabled: true,
+  })
+  try {
+    for (const table of RESOURCE_TABLES) {
+      database.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL)')
+    }
+    database.exec(`
+      CREATE TABLE settings (id TEXT PRIMARY KEY, jsonData TEXT NOT NULL);
+      CREATE TABLE resource_folders (id TEXT, pageId TEXT, resourceType TEXT, jsonData TEXT);
+      CREATE TABLE categories (id TEXT PRIMARY KEY, kind TEXT, displayName TEXT, sortOrder INTEGER, isHidden INTEGER);
+      CREATE TABLE category_members (categoryId TEXT, resourceType TEXT, resourceId TEXT,
+        PRIMARY KEY (categoryId, resourceType, resourceId));
+      CREATE TABLE websites_page (id TEXT PRIMARY KEY, resourceType TEXT, resourceId TEXT);
+      INSERT INTO categories VALUES ('websites', 'system', '我的站点', 1, 0);
+      INSERT INTO categories VALUES ('novels', 'system', '小说', 3, 0);
+      INSERT INTO websites_page VALUES ('valid-legacy', 'websites', 'one');
+      INSERT INTO websites_page VALUES ('stale', 'website', 'missing');
+      INSERT INTO websites_page VALUES ('wrong-kind', 'games', 'two');
+    `)
+    const insertCategory = database.prepare('INSERT INTO categories VALUES (?, ?, ?, ?, ?)')
+    insertCategory.run(custom, 'custom', '收集箱', 2, 0)
+    insertCategory.run(hidden, 'custom', '隐藏分类', 4, 1)
+    const member = database.prepare('INSERT INTO category_members VALUES (?, ?, ?)')
+    member.run(custom, 'website', 'two')
+    member.run(custom, 'video', 'one')
+    member.run(custom, 'website', 'missing')
+    member.run(hidden, 'website', 'one')
+    const addWebsite = database.prepare('INSERT INTO website VALUES (?, ?)')
+    addWebsite.run('one', JSON.stringify({
+      name: 'Favorite bookmark', resourceType: 'website', resourcePath: 'https://example.test/one',
+      isFavorite: true, coverPath: 'data:image/png;base64,' + samplePng.toString('base64'),
+    }))
+    addWebsite.run('two', JSON.stringify({ name: 'Other bookmark', resourceType: 'website', resourcePath: 'https://example.test/two' }))
+    database.prepare('INSERT INTO video VALUES (?, ?)').run('one', JSON.stringify({
+      name: 'Video with shared ID', resourceType: 'movie', resourcePath: 'fixture.mp4',
+    }))
+    saveSettings(true)
+
+    const start = await host.start({ address: networkAddress })
+    const address = start.url as string
+    expect((await api(address, '/api/home')).status).toBe(401)
+    expect(availabilityReads).toBe(0)
+    const token = (await api(address, '/api/pair', { code: start.code })).body.token
+    const home = await api(address, '/api/home', { token })
+    const categories = [
+      { id: 'websites', title: '我的站点', kind: 'system', count: 1, type: 'website' },
+      { id: custom, title: '收集箱', kind: 'custom', count: 2 },
+      { id: 'novels', title: '小说', kind: 'system', count: 0, type: 'novel' },
+    ]
+    expect(home.status).toBe(200)
+    expect(home.body).toMatchObject({ recommendationsStatus: 'ready', categories, themePack: 'a' })
+    const favorite = home.body.recommendations[0]
+    expect(favorite).toEqual({
+      name: 'Favorite bookmark', type: 'website', tags: [], resourceId: expect.stringMatching(/^[a-z0-9_-]{22}$/i),
+      coverId: expect.stringMatching(/^[a-z0-9_-]{22}$/i),
+    })
+    expect((await api(address, '/api/cover/' + favorite.coverId, { token })).body).toEqual(samplePng)
+    expect((await api(address, '/api/resource/' + favorite.resourceId, { token })).status).toBe(200)
+    expect(JSON.stringify(home.body)).not.toContain(databasePath)
+    expect(JSON.stringify(home.body)).not.toContain(samplePng.toString('base64'))
+
+    const websites = await api(address, '/api/library?category=websites', { token })
+    expect(websites.body).toMatchObject({
+      total: 1, items: [favorite], homeEnabled: true, categoryFilterEnabled: true,
+    })
+    const customItems = await api(address, '/api/library?category=' + custom, { token })
+    expect(customItems.body).toMatchObject({
+      total: 2, items: [{ name: 'Other bookmark' }, { name: 'Video with shared ID' }],
+    })
+    expect((await api(address, '/api/library?category=' + custom + '&type=video', { token })).body)
+      .toMatchObject({ total: 1, items: [{ name: 'Video with shared ID' }] })
+    expect((await api(address, '/api/library?category=novels', { token })).body).toMatchObject({ total: 0, items: [] })
+    expect((await api(address, '/api/library?category=' + hidden, { token })).status).toBe(404)
+    expect((await api(address, '/api/library?category=websites&category=novels', { token })).status).toBe(400)
+    expect((await api(address, '/api/library?category=website_page', { token })).status).toBe(400)
+
+    disableDuringHomeRead = true
+    const expectedDisabled = { recommendationsStatus: 'disabled', recommendations: [], categories, themePack: 'd' }
+    expect((await api(address, '/api/home', { token })).body).toEqual(expectedDisabled)
+    expect((await api(address, '/api/home', { token })).body).toEqual(expectedDisabled)
+    expect(availabilityReads).toBe(2)
+
+    disableDuringHomeRead = false
+    saveSettings(true, 'b')
+    database.exec('DROP TABLE resource_folders')
+    expect((await api(address, '/api/home', { token })).body)
+      .toEqual({ recommendationsStatus: 'unavailable', recommendations: [], categories, themePack: 'b' })
+  } finally {
+    await host.stop()
+    database.close()
+    unlinkSync(databasePath)
+    rmdirSync(directory)
+  }
+})
 
 test('filters tags exactly with legacy fallback and uses the indexed identities once migrated', () => {
   const directory = mkdtempSync(join(tmpdir(), 'myhub-lan-tag-'))

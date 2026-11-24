@@ -4,7 +4,9 @@ const { COVER_FIELDS } = require('../utils/folder-cover-cache')
 const { canonicalizeTag } = require('../utils/tag-normalization')
 const {
   LAN_RESOURCE_TYPES, hasCatalogTagIndex, projectCatalogItem, readLanThemePack, selectCatalogTable,
+  visibleCatalogFrom, VISIBLE_CATALOG_RESOURCE,
 } = require('./lan-catalog')
+const { readLanCategory, categoryScope } = require('./lan-categories')
 const { hasSavedCoverHint, hasOriginalImageHint } = require('./lan-cover')
 const { FAVORITE_FILTER_SQL } = require('./lan-favorites')
 const path = require('node:path')
@@ -26,7 +28,6 @@ const durationSql = `CASE WHEN type IN ('audio', 'video') THEN CASE
   WHEN json_type(jsonData, '$.duration.value') IN ('integer', 'real') THEN json_extract(jsonData, '$.duration.value')
 END END AS duration`
 
-const visibleResource = "type IS NOT NULL AND typeof(name) = 'text' AND length(trim(name)) > 0"
 const listColumns = 'name, type, tags, id, ' + durationSql
 
 function tagFilter(database) {
@@ -67,7 +68,7 @@ function readRankedCatalogItems(database, databasePath, hits) {
     let select = rowsByTable.get(table)
     if (!select) {
       select = database.prepare('SELECT ' + listColumns + ', ' + coverHintSql +
-        ' FROM (' + selectCatalogTable(table) + ') WHERE id = ? AND type = ? AND ' + visibleResource)
+        ' FROM (' + selectCatalogTable(table) + ') WHERE id = ? AND type = ? AND ' + VISIBLE_CATALOG_RESOURCE)
       rowsByTable.set(table, select)
     }
     const row = select.get(hit.resourceId, hit.resourceType)
@@ -82,7 +83,7 @@ function createLanLibraryReader({
   includeCoverReferences = false,
   includeResourceReferences = false,
 }) {
-  return function readLanLibrary({ type, query, page, favoriteOnly = false, tag }) {
+  return function readLanLibrary({ type, query, page, favoriteOnly = false, tag, category }) {
     if (type && !LAN_RESOURCE_TYPES.has(type)) throw new Error('INVALID_RESOURCE_TYPE')
     const normalizedTag = tag === undefined ? undefined : canonicalizeTag(tag)
     if (normalizedTag === null) throw new Error('INVALID_TAG')
@@ -91,10 +92,17 @@ function createLanLibraryReader({
     try {
       const tables = type ? [identityToTableName(type)] : [...RESOURCE_TABLES]
       return database.transaction(() => {
-        const from = ' FROM (' + tables.map(selectCatalogTable).join(' UNION ALL ') + ') AS catalog WHERE ' +
-          visibleResource + " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)" +
-          (favoriteOnly ? FAVORITE_FILTER_SQL : '') + (normalizedTag ? tagFilter(database) : '')
-        const filters = normalizedTag ? { type, query, tag: normalizedTag.tagCanonical } : { type, query }
+        const scopedCategory = category === undefined ? null : readLanCategory(database, category)
+        if (category !== undefined && !scopedCategory) return null
+        const from = visibleCatalogFrom(tables) +
+          " AND (@type = '' OR type = @type) AND (@query = '' OR instr(lower(name), lower(@query)) > 0)" +
+          (favoriteOnly ? FAVORITE_FILTER_SQL : '') + (normalizedTag ? tagFilter(database) : '') +
+          (scopedCategory ? categoryScope(database, scopedCategory) : '')
+        const filters = {
+          type, query,
+          ...(normalizedTag ? { tag: normalizedTag.tagCanonical } : {}),
+          ...(scopedCategory?.kind === 'custom' ? { category } : {}),
+        }
         const { total } = database.prepare('SELECT COUNT(*) AS total' + from).get(filters)
         const pageQuery = 'SELECT name, type, tags, id, jsonData' + from +
           ' ORDER BY name COLLATE NOCASE, type, id LIMIT @limit OFFSET @offset'
